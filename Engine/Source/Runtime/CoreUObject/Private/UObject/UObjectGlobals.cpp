@@ -36,6 +36,7 @@
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "Templates/Casts.h"
@@ -4045,6 +4046,15 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
+#if WITH_EDITORONLY_DATA
+	// Activate tracking of initialized property state for Verse objects.
+	// The Class of the Class may not be available during very early initialization of CoreUObject.
+	if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->GetClass()->IsChildOf<UVerseClass>())
+	{
+		UE::ActivateTrackingPropertyValueInitialized(Class, Obj);
+	}
+#endif
+
 	if (bShouldInitializePropsFromArchetype)
 	{
 		UClass* BaseClass = (bIsCDO && !GIsDuplicatingClassForReinstancing) ? SuperClass : Class;
@@ -4277,35 +4287,19 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 		bCopyTransientsFromClassDefaults = false;
 	}
 
-	auto SetupPropertyValueInitializedState = [](UObject* TargetObject, UObject* Default, FProperty* Property)
-	{
 #if WITH_EDITORONLY_DATA
-		if (!UE::SupportsPropertyInitStateTracking())
+	auto SetUpPropertyInitializedFlag = [Obj, Class, bTrackInitializedProperties = UE::IsTrackingPropertyValueInitialized(Class, Obj)](UObject* Defaults, FProperty* Property)
+	{
+		if (bTrackInitializedProperties)
 		{
-			return;
+			// A required property is only initialized if the copied default is initialized.
+			const bool bInitialized =
+				!Property->HasAllPropertyFlags(CPF_RequiredParm) ||
+				Defaults->GetClass()->HasPropertyValueFlag(EPropertyValueFlags::Initialized, Defaults, Property);
+			Class->SetPropertyValueFlag(EPropertyValueFlags::Initialized, bInitialized, Obj, Property);
 		}
-		UClass* TargetClass = TargetObject->GetClass();
-		UClass* DefaultsClass = Default->GetClass();
-		
-		// PropertyValueInitialized state tracking only possible for UVerseClass types at this time
-		if (Cast<UVerseClass>(TargetClass) != nullptr)
-		{
-			// For RequiredParm properties, check if the template's property is initialized.
-			// if it is, then data just copied in was initialized data.
-			const bool bHasRequiredParam = Property->HasAllPropertyFlags(CPF_RequiredParm);
-			bool bIsTemplateCounterpartInitialized = UE::IsPropertyValueInitialized(DefaultsClass, Default, Property);
-			
-			if (!bHasRequiredParam || bIsTemplateCounterpartInitialized)
-			{
-				UE::SetPropertyValueInitialized(TargetClass, TargetObject, Property);
-			}
-			else
-			{
-				UE::ClearPropertyValueInitialized(TargetClass, TargetObject, Property);
-			}
-		}
-#endif
 	};
+#endif // WITH_EDITORONLY_DATA
 
 	if (!bNeedInitialize && bCanUsePostConstructLink)
 	{
@@ -4339,7 +4333,9 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 						if (P->IsInContainer(DefaultsClass))
 						{
 							P->CopyCompleteValue_InContainer(Obj, DefaultData);
-							SetupPropertyValueInitializedState(Obj, DefaultData, P);
+						#if WITH_EDITORONLY_DATA
+							SetUpPropertyInitializedFlag(DefaultData, P);
+						#endif
 						}
 					}
 				}
@@ -4357,7 +4353,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 		for (FProperty* P = bCanUsePostConstructLink ? Class->PostConstructLink : Class->PropertyLink; P; P = bCanUsePostConstructLink ? P->PostConstructLinkNext : P->PropertyLinkNext)
 		{
 			if (bNeedInitialize)
-			{		
+			{
 				bNeedInitialize = InitNonNativeProperty(P, Obj);
 			}
 
@@ -4369,12 +4365,16 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 					// This is a duplicate. The value for all transient or non-duplicatable properties should be copied
 					// from the source class's defaults.
 					P->CopyCompleteValue_InContainer(Obj, ClassDefaults);
-					SetupPropertyValueInitializedState(Obj, ClassDefaults, P);
+				#if WITH_EDITORONLY_DATA
+					SetUpPropertyInitializedFlag(ClassDefaults, P);
+				#endif
 				}
 				else if (P->IsInContainer(DefaultsClass))
 				{
 					P->CopyCompleteValue_InContainer(Obj, DefaultData);
-					SetupPropertyValueInitializedState(Obj, DefaultData, P);					
+				#if WITH_EDITORONLY_DATA
+					SetUpPropertyInitializedFlag(DefaultData, P);
+				#endif
 				}
 			}
 		}

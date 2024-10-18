@@ -6,6 +6,8 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "UObject/PropertyStateTracking.h" // Temporary...
+
 #define UE_API COREUOBJECT_API
 
 class FFieldVariant;
@@ -41,28 +43,12 @@ UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
 /** Generate a UClass that contains the union of the properties of PropertyTree and OwnerClass. */
 UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, UClass* OwnerClass, UObject* Outer);
 
-/** Notify that a property in an struct was set when the struct was deserialized. */
-void MarkPropertyValueSerialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
-/** Query whether a property in the struct was set when the struct was deserialized. */
-bool WasPropertyValueSerialized(const UStruct* Struct, const void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
 /** Copy whether each property was set by serialization from one IDO to another. */
 void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
-
 
 UE_API bool SupportsPropertyInitStateTracking();
 
 UE_API bool SupportsPropertyInitStateTracking(const UStruct* Struct, void* StructData);
-	
-/** Query whether the property value is initialized for a property in the struct. */
-UE_API bool IsPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
-/** Set the flag that the property value is initialized for a property in the struct. */
-UE_API void SetPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
-/** Clear the flag that the property value is initialized for a property in the struct. */
-UE_API void ClearPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
-/** Reset the property value initialized flags for every property in the struct. */
-UE_API void ResetPropertyValueInitialized(const UStruct* Struct, void* StructData);
-		
-UE_API void SerializePropertyValueInitializationState(UObject& Object, FStructuredArchiveRecord& ObjectRecord);
 
 } // UE
 

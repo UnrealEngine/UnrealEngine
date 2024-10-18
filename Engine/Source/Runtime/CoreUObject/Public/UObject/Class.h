@@ -86,8 +86,10 @@ class FField;
 class FOutputDevice;
 class FProperty;
 class FStructProperty;
+class FStructuredArchiveRecord;
 class UPropertyWrapper;
 struct CGetTypeHashable;
+struct FArchiveFieldName;
 struct FAssetData;
 struct FBlake3Hash;
 struct FColor;
@@ -350,6 +352,19 @@ class UField : public UObject
 
 	using FLinkedListBuilder = TLinkedListBuilder<UField>;
 };
+
+#if WITH_EDITORONLY_DATA
+/**
+ * Flags that are optionally tracked per property by struct and class instances.
+ */
+enum class EPropertyValueFlags : uint8
+{
+	/** Whether the property value is initialized. */
+	Initialized,
+	/** Whether the property value was written during serialization. */
+	Serialized,
+};
+#endif // WITH_EDITORONLY_DATA
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 class FStructBaseChain
@@ -688,6 +703,28 @@ public:
 #endif // WITH_METADATA
 
 #if WITH_EDITORONLY_DATA
+	/**
+	 * Try to activate tracking of this type of flag for the instance.
+	 *
+	 * @return Whether the instance is tracking this type of flag.
+	 */
+	UE_INTERNAL COREUOBJECT_API virtual bool ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const;
+
+	/** Query whether the instance is tracking this type of flag. */
+	UE_INTERNAL COREUOBJECT_API virtual bool IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const;
+
+	/** Query whether the instance has the flag set for the property. True if tracking is inactive. */
+	UE_INTERNAL COREUOBJECT_API virtual bool HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex = 0) const;
+
+	/** Set the value of the flag for the property on the instance. Ignored if tracking is inactive. */
+	UE_INTERNAL COREUOBJECT_API virtual void SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex = 0) const;
+
+	/** Reset the flag to false for every property on the instance. */
+	UE_INTERNAL COREUOBJECT_API virtual void ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const;
+
+	/** Serialize the flag for every property on the instance. NOT FOR PERSISTENT SERIALIZATION! */
+	UE_INTERNAL COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const;
+
 	/* Returns true if this struct has Asset Registry searchable properties */
 	FORCEINLINE bool HasAssetRegistrySearchableProperties() const
 	{
@@ -3245,6 +3282,15 @@ public:
 	COREUOBJECT_API virtual void SetSuperStruct(UStruct* NewSuperStruct) override;
 	COREUOBJECT_API virtual bool IsStructTrashed() const override;
 	// End of UStruct interface.
+
+#if WITH_EDITORONLY_DATA
+	UE_INTERNAL COREUOBJECT_API virtual bool ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const override;
+	UE_INTERNAL COREUOBJECT_API virtual bool IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const override;
+	UE_INTERNAL COREUOBJECT_API virtual bool HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
+	UE_INTERNAL COREUOBJECT_API virtual void SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
+	UE_INTERNAL COREUOBJECT_API virtual void ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const override;
+	UE_INTERNAL COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const override;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Returns class path name as a package + class FName pair

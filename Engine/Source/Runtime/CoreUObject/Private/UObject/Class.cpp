@@ -40,6 +40,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPathNameTree.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/StructScriptLoader.h"
 #include "UObject/PropertyHelper.h"
@@ -1391,18 +1392,15 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				Tag.ArrayIndex = ItemIndex;
 				Tag.Name = PropertyName;
 
-				#if WITH_EDITORONLY_DATA
-				const auto SetInitialized = [bTrackInitializedProperties = SerializeContext->bTrackInitializedProperties](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex)
+				const auto SetInitialized = [SerializeContext](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex)
 				{
-				
-					if (bTrackInitializedProperties)
+				#if WITH_EDITORONLY_DATA
+					if (SerializeContext->bTrackInitializedProperties)
 					{
 						UE::SetPropertyValueInitialized(Struct, Data, Property, ArrayIndex);
 					}
-				};
-				#else
-				const auto SetInitialized = [](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex) {};
 				#endif
+				};
 
 				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
 				{
@@ -2581,6 +2579,37 @@ const UStruct* UStruct::HasMetaDataHierarchical(const FName& Key) const
 }
 
 #endif // WITH_METADATA
+
+#if WITH_EDITORONLY_DATA
+
+bool UStruct::ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const
+{
+	return false;
+}
+
+bool UStruct::IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const
+{
+	return false;
+}
+
+bool UStruct::HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex) const
+{
+	return true;
+}
+
+void UStruct::SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex) const
+{
+}
+
+void UStruct::ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const
+{
+}
+
+void UStruct::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const
+{
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	/**
@@ -5680,6 +5709,144 @@ bool UClass::IsStructTrashed() const
 {
 	return Children == nullptr && ChildProperties == nullptr && ClassDefaultObject == nullptr;
 }
+
+#if WITH_EDITORONLY_DATA
+
+int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, int32 ArrayIndex)
+{
+	checkf(Struct->IsChildOf(Property->GetOwnerStruct()),
+		TEXT("Property %s in %s is not related to the provided type %s."),
+		*Property->GetAuthoredName(), *Property->GetOwnerStruct()->GetPathName(), *Struct->GetPathName());
+
+	const int32 IndexInOwner = Property->GetIndexInOwner();
+	checkf(IndexInOwner >= 0,
+		TEXT("Property %s in %s does not have an index within its owner."),
+		*Property->GetAuthoredName(), *Struct->GetPathName());
+
+	checkf(ArrayIndex < Property->ArrayDim,
+		TEXT("Property %s in %s has out of range array index %d with capacity %d."),
+		*Property->GetAuthoredName(), *Struct->GetPathName(), ArrayIndex, Property->ArrayDim);
+
+	return IndexInOwner + ArrayIndex;
+}
+
+struct FPropertyValueFlagsAnnotationData
+{
+	TBitArray<> FlagByIndex;
+};
+
+struct FPropertyValueFlagsAnnotation
+{
+	bool IsDefault() const
+	{
+		return !Data.IsValid();
+	}
+
+	TSharedPtr<FPropertyValueFlagsAnnotationData> Data;
+};
+
+using FPropertyValueFlagsAnnotationStore = FUObjectAnnotationSparse<FPropertyValueFlagsAnnotation, /*bAutoRemove*/ true>;
+
+template <EPropertyValueFlags Flags>
+UE_AUTORTFM_ALWAYS_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
+{
+	static FPropertyValueFlagsAnnotationStore Annotations;
+	return Annotations;
+}
+
+static FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations(EPropertyValueFlags Flags)
+{
+	switch (Flags)
+	{
+	default:
+		checkNoEntry();
+		[[fallthrough]];
+	case EPropertyValueFlags::Initialized:
+		return GetPropertyValueFlagsAnnotations<EPropertyValueFlags::Initialized>();
+	case EPropertyValueFlags::Serialized:
+		return GetPropertyValueFlagsAnnotations<EPropertyValueFlags::Serialized>();
+	}
+}
+
+bool UClass::ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const
+{
+	UObjectBase* Object = static_cast<UObjectBase*>(Data);
+	FPropertyValueFlagsAnnotationStore& Store = GetPropertyValueFlagsAnnotations(Flags);
+	TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = Store.GetAnnotation(Object).Data;
+	if (!AnnotationData)
+	{
+		AnnotationData = MakeShared<FPropertyValueFlagsAnnotationData>();
+		Store.AddAnnotation(Object, {AnnotationData});
+	}
+	return true;
+}
+
+bool UClass::IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const
+{
+	const UObjectBase* Object = static_cast<const UObjectBase*>(Data);
+	return GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data.IsValid();
+}
+
+bool UClass::HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex) const
+{
+	const UObjectBase* Object = static_cast<const UObjectBase*>(Data);
+	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	{
+		const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
+		if (AnnotationData->FlagByIndex.IsValidIndex(PropertyIndex))
+		{
+			return AnnotationData->FlagByIndex[PropertyIndex];
+		}
+		// Default to uninitialized when tracking is active and a flag has not been stored.
+		return false;
+	}
+	// Default to initialized when tracking is inactive.
+	return true;
+}
+
+void UClass::SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex) const
+{
+	UObjectBase* Object = static_cast<UObjectBase*>(Data);
+	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	{
+		const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
+		if (AnnotationData->FlagByIndex.Num() <= PropertyIndex)
+		{
+			checkf(PropertyIndex < TotalFieldCount,
+				TEXT("Property %s in %s has out of range index %d with capacity for %d."),
+				*Property->GetAuthoredName(), *GetPathName(), PropertyIndex, TotalFieldCount);
+			AnnotationData->FlagByIndex.SetNum(TotalFieldCount, /*bValue*/ false);
+		}
+		AnnotationData->FlagByIndex[PropertyIndex] = bValue;
+	}
+}
+
+void UClass::ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const
+{
+	UObjectBase* Object = static_cast<UObjectBase*>(Data);
+	if (TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = GetPropertyValueFlagsAnnotations(Flags).GetAnnotation(Object).Data)
+	{
+		AnnotationData->FlagByIndex.SetRange(0, AnnotationData->FlagByIndex.Num(), /*bValue*/ false);
+	}
+}
+
+void UClass::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const
+{
+	UObjectBase* Object = static_cast<UObjectBase*>(Data);
+	FPropertyValueFlagsAnnotationStore& Store = GetPropertyValueFlagsAnnotations(Flags);
+	TSharedPtr<FPropertyValueFlagsAnnotationData> AnnotationData = Store.GetAnnotation(Object).Data;
+	if (TOptional<FStructuredArchiveSlot> Slot = Record.TryEnterField(Name, AnnotationData.IsValid()))
+	{
+		if (!AnnotationData)
+		{
+			AnnotationData = MakeShared<FPropertyValueFlagsAnnotationData>();
+			Store.AddAnnotation(Object, {AnnotationData});
+		}
+		*Slot << AnnotationData->FlagByIndex;
+	}
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 void UClass::Serialize( FArchive& Ar )
 {

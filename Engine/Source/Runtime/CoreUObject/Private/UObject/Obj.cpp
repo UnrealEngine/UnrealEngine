@@ -39,6 +39,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/UnrealType.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectSaveContext.h"
@@ -473,54 +474,20 @@ void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 #if WITH_EDITORONLY_DATA
 	if (const FProperty* Property = PropertyChangedEvent.MemberProperty)
 	{
-		if (UE::SupportsPropertyInitStateTracking())
+		switch (PropertyChangedEvent.ChangeType)
 		{
-			// Set property initialized state when a property is changed
-
-			auto SetPropertyValueInitializedHelper = [&PropertyChangedEvent](UObject* Object, const FProperty* P)
-			{
-				int32 ChangedIndex = 0;
-				switch (PropertyChangedEvent.ChangeType)
-				{
-				case EPropertyChangeType::ArrayAdd:
-				case EPropertyChangeType::ArrayRemove:
-				case EPropertyChangeType::ArrayMove:
-					// No tracking for elements of container.  Any change counts as initialization
-					UE::SetPropertyValueInitialized(Object->GetClass(), Object, P);
-					break;
-				case EPropertyChangeType::ArrayClear: // Clearing the entire array. No need for an index. Clear also counts as initialization of the property
-				case EPropertyChangeType::ValueSet:
-				case EPropertyChangeType::Interactive:
-					UE::SetPropertyValueInitialized(Object->GetClass(), Object, P);
-					break;
-				default:
-					// No op for now
-						break;
-				}
-			};
-	
-			if (!UE::IsInstanceDataObjectSupportEnabled())
-			{
-				// IDOs as a general system are disabled
-				UVerseClass* VerseClass = Cast<UVerseClass>(GetClass());
-				if (VerseClass)
-				{
-					SetPropertyValueInitializedHelper(this, Property);
-				}
-			}
-			else if (UE::IsInstanceDataObjectSupportEnabled(this))
-			{
-				// IDOs as a general system are enabled AND they are enabled on this object
-				// IDO Enabled case
-				UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-		
-				UObject* ChangedIDO = UE::IsClassOfInstanceDataObjectClass(this->GetClass()) ?
-										this : Repository.FindInstanceDataObject(this);
-				if (ChangedIDO)
-				{
-					SetPropertyValueInitializedHelper(ChangedIDO, Property);
-				}
-			}
+		case EPropertyChangeType::ArrayAdd:
+		case EPropertyChangeType::ArrayRemove:
+		case EPropertyChangeType::ArrayClear: // Clearing the entire array. No need for an index. Clear also counts as initialization of the property.
+		case EPropertyChangeType::ArrayMove:
+		case EPropertyChangeType::ValueSet:
+		case EPropertyChangeType::Interactive:
+			// No tracking for elements of container. Any change counts as initialization.
+			UE::SetPropertyValueInitialized(GetClass(), this, Property);
+			break;
+		default:
+			// No op for now
+			break;
 		}
 	}
 #endif
@@ -1766,7 +1733,7 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 			{
 				FOverridableManager::Get().SerializeOverriddenProperties(*this, Record);
 #if WITH_EDITORONLY_DATA
-				UE::SerializePropertyValueInitializationState(*this, Record);
+				UE::SerializePropertyValueInitialized(GetClass(), this, Record);
 #endif
 			}
 
