@@ -359,6 +359,7 @@ void URigHierarchy::Load(FArchive& Ar)
 
 	TUniquePtr<FRigHierarchyMemoryReader> MemoryReader;
 	TArray<uint8> UncompressedBytes;
+	TArray<uint8> CompressedBytes;
 	TArray<FName> UniqueNames;
 	if(bUseCompressedArchive)
 	{
@@ -373,7 +374,6 @@ void URigHierarchy::Load(FArchive& Ar)
 		bool bStoreCompressedBytes = false;
 		Ar << bStoreCompressedBytes;
 
-		TArray<uint8> CompressedBytes;
 		Ar << CompressedBytes;
 
 		if(bStoreCompressedBytes)
