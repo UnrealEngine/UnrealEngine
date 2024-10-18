@@ -31,6 +31,12 @@ namespace StreamedAudioChunkSeekTable_Private
 	}
 }
 
+int16 FStreamedAudioChunkSeekTable::GetVersion()
+{
+	static constexpr int16 Version = 0;		
+	return Version;
+}
+
 void FStreamedAudioChunkSeekTable::SetMode(EChunkSeekTableMode InMode)
 {
 	Mode = InMode;

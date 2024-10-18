@@ -23,8 +23,13 @@ enum class EChunkSeekTableMode : uint8
  */
 class FStreamedAudioChunkSeekTable
 {
-public:
-	
+public:	
+	/**
+	 * Gets the current version of Seek table. This can be used in the DDC key.
+	 * @return int16 Seek-table version
+	 */
+	static ENGINE_API int16 GetVersion();
+
 	/**
 	 * Parse a seek-table from memory.
 	 *

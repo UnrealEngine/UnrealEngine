@@ -242,6 +242,7 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 	)
 {
 	uint16 Version = 0;
+	bool bFormatUsingStreamingSeekTables = false;
 
 	// get the version for this soundwave's platform format
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
@@ -251,6 +252,7 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 		if (AudioFormat)
 		{
 			Version = AudioFormat->GetVersion(AudioFormatName);
+			bFormatUsingStreamingSeekTables = AudioFormat->RequiresStreamingSeekTable();
 		}
 	}
 
@@ -260,6 +262,13 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 	if (CompressionOverrides)
 	{
 		FPlatformAudioCookOverrides::GetHashSuffix(CompressionOverrides, AudioFormatNameString);
+	}
+
+	// If format uses streaming seek-tables append the version into the hash.
+	// Initial version '0' won't change the key.
+	if (const int16 SeekTableVersion = FStreamedAudioChunkSeekTable::GetVersion(); SeekTableVersion != 0 && bFormatUsingStreamingSeekTables)
+	{
+		AudioFormatNameString += FString::Printf(TEXT("_STVER=%d"), SeekTableVersion);
 	}
 
 	const FString SoundWaveHash = GetSoundWaveHash(SoundWave, InTargetPlatform);
