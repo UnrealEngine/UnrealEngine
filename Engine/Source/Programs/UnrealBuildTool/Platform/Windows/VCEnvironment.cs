@@ -267,13 +267,9 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference HostBinDir = DirectoryReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64");
 			DirectoryReference CrossBinDir = DirectoryReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64");
-			foreach (FileReference Binary in DirectoryReference.EnumerateFiles(HostBinDir, "*.exe", SearchOption.AllDirectories))
+			if (FileReference.Exists(HostBinDir) && FileReference.Exists(CrossBinDir))
 			{
-				FileReference CrossBinary = FileReference.Combine(CrossBinDir, Path.GetRelativePath(HostBinDir.FullName, Binary.FullName));
-				if (FileReference.Exists(CrossBinary))
-				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(Binary.FullName, CrossBinary.FullName);
-				}
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
 			}
 		}
 
