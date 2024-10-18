@@ -741,12 +741,13 @@ public:
 
 	/** Open a file for async reading. This call does hit the disk; it is synchronous open. 
 	*
-	* @param Filename file to be mapped. This doesn't actually map anything, just opens the file.
+	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
+	* @param OpenOptions	Allows specifying map to be writable via AllowWrite or be ReadOnly by deafault.
 	* @return Close the file by delete'ing the handle. A non-null return value does mean the file exists. 
 	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
 	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
 	*/
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename)
+	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None)
 	{
 		return nullptr;
 	}
@@ -839,7 +840,7 @@ public:
 	 * @param From				File to copy from.
 	 * @param ReadFlags			Source file read options.
 	 * @param WriteFlags		Destination file write options.
-	 * @return			true if the file was copied sucessfully.
+	 * @return					true if the file was copied successfully.
 	**/
 	CORE_API virtual bool CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFileRead ReadFlags = EPlatformFileRead::None, EPlatformFileWrite WriteFlags = EPlatformFileWrite::None);
 

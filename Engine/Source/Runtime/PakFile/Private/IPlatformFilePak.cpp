@@ -3923,7 +3923,7 @@ public:
 	{
 		// we don't own lower level, it is shared
 	}
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) override
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
 		//check(Offset + OffsetInPak < PakSize); // don't map zero bytes and don't map off the end of the (real) file
 		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the (virtual) file
@@ -3931,7 +3931,7 @@ public:
 		check(BytesToMap > 0); // don't map zero bytes
 		//check(Offset + BytesToMap <= GetFileSize()); // don't map zero bytes and don't map off the end of the (virtual) file
 		//check(Offset + OffsetInPak + BytesToMap <= PakSize); // don't map zero bytes and don't map off the end of the (real) file
-		return LowerLevel->MapRegion(Offset + OffsetInPak, BytesToMap, bPreloadHint);
+		return LowerLevel->MapRegion(Offset + OffsetInPak, BytesToMap, Flags);
 	}
 };
 
@@ -4590,7 +4590,7 @@ bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
 }
 #endif //HAS_PLATFORM_PAK_INSTALL_CHECK
 
-IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename)
+IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	if (!GMMIO_Enable)
 	{
@@ -4600,7 +4600,7 @@ IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename)
 #if !UE_BUILD_SHIPPING
 	if (bLookLooseFirst && IsNonPakFilenameAllowed(Filename))
 	{
-		IMappedFileHandle* Handle = LowerLevel->OpenMapped(Filename);
+		IMappedFileHandle* Handle = LowerLevel->OpenMapped(Filename, OpenOptions);
 		if (Handle != nullptr)
 		{
 			return Handle;
@@ -4621,7 +4621,7 @@ IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename)
 		FScopeLock Lock(&PakEntry->MappedFileHandleCriticalSection);
 		if (!PakEntry->MappedFileHandle)
 		{
-			PakEntry->MappedFileHandle = LowerLevel->OpenMapped(*PakEntry->GetFilename());
+			PakEntry->MappedFileHandle = LowerLevel->OpenMapped(*PakEntry->GetFilename(), OpenOptions);
 		}
 		if (!PakEntry->MappedFileHandle)
 		{
@@ -4631,7 +4631,7 @@ IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename)
 	}
 	if (IsNonPakFilenameAllowed(Filename))
 	{
-		return LowerLevel->OpenMapped(Filename);
+		return LowerLevel->OpenMapped(Filename, OpenOptions);
 	}
 	return nullptr;
 }

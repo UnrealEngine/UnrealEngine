@@ -223,9 +223,9 @@ public:
 		// we must not record the "open" here...what matters is when we start reading the file!
 		return new FLoggingAsyncReadFileHandle(this, Filename, LowerLevel->OpenAsyncRead(Filename, bAllowWrite));
 	}
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename) override
+	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
 	{
-		return LowerLevel->OpenMapped(Filename);
+		return LowerLevel->OpenMapped(Filename, OpenOptions);
 	}
 
 	void AddToOpenLog(const TCHAR* Filename)

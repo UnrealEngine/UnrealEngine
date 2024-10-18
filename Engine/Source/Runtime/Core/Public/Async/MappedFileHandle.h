@@ -81,6 +81,25 @@ public:
 	IMappedFileRegion& operator=(const IMappedFileRegion&) = delete;
 };
 
+enum class EMappedFileFlags
+{
+	ENone = 0,				// Do nothing
+	EPreloadHint = 1,		// Preload the data. This is only a hint and might be ignored, see IMappedFileRegion::PreloadHint
+	EFileWritable = 2,		// Make the mapped file writable. Requires OpenMapped to be called with OpenOptions set to EPlatformFileOpenOptions::AllowWrite
+	EMapShared = 4			// If content of mapping is changed, it will be shared with other processes that might have this mapping opened and\or written to disc
+};
+
+ENUM_CLASS_FLAGS(EMappedFileFlags);
+
+
+struct FFileMappingFlags
+{
+	FFileMappingFlags() : Flags(EMappedFileFlags::ENone) {}
+	FFileMappingFlags(bool bPreloadHint) : Flags(bPreloadHint ? EMappedFileFlags::EPreloadHint : EMappedFileFlags::ENone) {}
+	FFileMappingFlags(EMappedFileFlags InFlags) : Flags(InFlags) {}
+	EMappedFileFlags Flags;
+};
+
 class IMappedFileHandle
 {
 	size_t MappedFileSize;
@@ -109,10 +128,10 @@ public:
 	* Map a region of the file.
 	* @param Offset				Offset into the file to start mapping.
 	* @param BytesToMap			Number of bytes to map. Clamped to the size of the file.
-	* @param bPreloadHint		If true, preload the data. This is only a hint and might be ignored, see IMappedFileRegion::PreloadHint
+	* @param Flags				A combination of EMappingFlags values
 	* @return the mapped region interface. Returns nullptr on failure.
 	**/
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) = 0;
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) = 0;
 
 	// Non-copyable
 	IMappedFileHandle(const IMappedFileHandle&) = delete;

@@ -983,14 +983,14 @@ void FSandboxPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Prio
 {
 	LowerLevel->SetAsyncMinimumPriority(Priority);
 }
-IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename)
+IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
 	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
-		return LowerLevel->OpenMapped(*UserFilename);
+		return LowerLevel->OpenMapped(*UserFilename, OpenOptions);
 	}
-	return LowerLevel->OpenMapped(Filename);
+	return LowerLevel->OpenMapped(Filename, OpenOptions);
 }
 
 /**

@@ -511,7 +511,7 @@ public:
 		close(FileHandle);
 	}
 	
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) override
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
 		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the file
@@ -519,7 +519,7 @@ public:
 		check(BytesToMap > 0); // don't map zero bytes
 
 		
-		// const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_PRIVATE | (bPreloadHint ? MAP_POPULATE : 0), FileHandle, Offset);
+		// const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_PRIVATE | (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint) ? MAP_POPULATE : 0), FileHandle, Offset);
 		// const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_PRIVATE, FileHandle, Offset);
 		//		const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_SHARED, FileHandle, Offset);
 		
@@ -527,7 +527,13 @@ public:
 		//File mapping can extend beyond file size. It's OK, kernel will just fill any leftover page data with zeros
 		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
 		
-		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, PROT_READ, MAP_PRIVATE, FileHandle, AlignedOffset);
+		int Protection = PROT_READ;
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
+		{
+			Protection |= PROT_WRITE;
+		}
+
+		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, MAP_PRIVATE, FileHandle, AlignedOffset);
 		if (AlignedMapPtr == (const uint8*)-1 || AlignedMapPtr == nullptr)
 		{
 			UE_LOG(LogIOS, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
@@ -904,25 +910,26 @@ IFileHandle* FIOSPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bo
 	return NULL;
 }
 
-IMappedFileHandle* FIOSPlatformFile::OpenMapped(const TCHAR* Filename)
+IMappedFileHandle* FIOSPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None)
 {
 	FString NormalizedFilename = NormalizeFilename(Filename);
 	
 	// check the read path
 	FString FinalPath = ConvertToIOSPath(NormalizedFilename, false, false);
 	FILE* FP;
-	FP = fopen(TCHAR_TO_UTF8(*FinalPath), "r");
+	const char* OpenMode = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? "r+" : "r";
+	FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
 	if(FP == nullptr)
 	{
 		// if not in the read path, check the private write path
 		FinalPath = ConvertToIOSPath(NormalizedFilename, true, false);
-		FP = fopen(TCHAR_TO_UTF8(*FinalPath), "r");
+		FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
 
 		if(FP == nullptr)
 		{
 			// if not in the private write path, check the public write path
 			FinalPath = ConvertToIOSPath(NormalizedFilename, true, true);
-			FP = fopen(TCHAR_TO_UTF8(*FinalPath), "r");
+			FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
 		}
 	}
 	

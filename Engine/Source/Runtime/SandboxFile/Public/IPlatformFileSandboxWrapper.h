@@ -223,7 +223,7 @@ public:
 
 	SANDBOXFILE_API virtual IAsyncReadFileHandle*	OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite = false) override;
 	SANDBOXFILE_API virtual void					SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority) override;
-	SANDBOXFILE_API virtual IMappedFileHandle*		OpenMapped(const TCHAR* Filename) override;
+	SANDBOXFILE_API virtual IMappedFileHandle*		OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override;
 
 	friend class FSandboxVisitor;
 	friend class FSandboxStatVisitor;

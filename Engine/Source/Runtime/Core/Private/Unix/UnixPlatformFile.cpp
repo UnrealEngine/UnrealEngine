@@ -808,7 +808,7 @@ public:
 		close(FileHandle);
 	}
 
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) override
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
 		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the file
@@ -819,13 +819,19 @@ public:
 		//File mapping can extend beyond file size. It's OK, kernel will just fill any leftover page data with zeros
 		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
 
-		int Flags = MAP_PRIVATE;
-		if (bPreloadHint)
+		int InternalFlags = (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EMapShared)) ? MAP_SHARED : MAP_PRIVATE;
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint))
 		{
-			Flags |= MAP_POPULATE;
+			InternalFlags |= MAP_POPULATE;
 		}
 
-		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, PROT_READ, Flags, FileHandle, AlignedOffset));
+		int Protection = PROT_READ;
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
+		{
+			Protection |= PROT_WRITE;
+		}
+
+		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset));
 		if (AlignedMapPtr == MAP_FAILED || AlignedMapPtr == nullptr)
 		{
 			UE_LOG(LogUnixPlatformFile, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
@@ -1220,11 +1226,11 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 	return nullptr;
 }
 
-IMappedFileHandle* FUnixPlatformFile::OpenMapped(const TCHAR* Filename)
+IMappedFileHandle* FUnixPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	const FString NormalizedFilename = NormalizeFilename(Filename, false);
 
-	constexpr int Flags = O_RDONLY;
+	const int Flags = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? O_RDWR : O_RDONLY;
 	const int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
 	if (Handle == -1)
 	{

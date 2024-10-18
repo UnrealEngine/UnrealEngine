@@ -1111,7 +1111,7 @@ public:
 		close(FileHandle);
 	}
 
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) override
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags InFlags = EMappedFileFlags::ENone) override
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
 		const int64 CurrentFileSize = GetCurrentFileSize();
@@ -1124,12 +1124,18 @@ public:
 		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
 
 		int Flags = MAP_PRIVATE;
-		if (bPreloadHint)
+		if (EnumHasAnyFlags(InFlags.Flags, EMappedFileFlags::EPreloadHint))
 		{
 			Flags |= MAP_POPULATE;
 		}
 
-		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, PROT_READ, Flags, FileHandle, AlignedOffset));
+		int Protection = PROT_READ;
+		if (EnumHasAnyFlags(InFlags.Flags, EMappedFileFlags::EFileWritable))
+		{
+			Protection |= PROT_WRITE;
+		}
+
+		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, Protection, Flags, FileHandle, AlignedOffset));
 		if (AlignedMapPtr == MAP_FAILED || AlignedMapPtr == nullptr)
 		{
 #if LOG_ANDROID_FILE
@@ -1441,7 +1447,7 @@ public:
 		return result;
 	}
 
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename) override
+	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
 	{
 		FString LocalPath;
 		FString AssetPath;
@@ -1449,7 +1455,7 @@ public:
 
 		const FString NormalizedFilename = LocalPath;
 
-		constexpr int Flags = O_RDONLY;
+		const int Flags = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? O_RDWR : O_RDONLY;
 		const int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
 		if (Handle == -1)
 		{

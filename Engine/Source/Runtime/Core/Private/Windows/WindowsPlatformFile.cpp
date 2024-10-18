@@ -998,13 +998,17 @@ public:
 		(void)CloseResult;
 #endif
 	}
-	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, bool bPreloadHint = false) override
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
 		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the file
 		BytesToMap = FMath::Min<int64>(BytesToMap, GetFileSize() - Offset);
 		check(BytesToMap > 0); // don't map zero bytes
 
 		DWORD OpenMappingAccess = FILE_MAP_READ;
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
+		{
+			OpenMappingAccess |= FILE_MAP_WRITE;
+		}
 
 		SIZE_T VirtualMemoryGranularity = FWindowsPlatformMemory::GetConstants().OsAllocationGranularity;
 		int64 AlignedOffset = AlignDown(Offset, VirtualMemoryGranularity);
@@ -1013,7 +1017,7 @@ public:
 		ULARGE_INTEGER LI;
 		LI.QuadPart = AlignedOffset;
 
-		const uint8* AlignedMapPtr = (const uint8*)MapViewOfFile(MappingHandle, FILE_MAP_READ, LI.HighPart, LI.LowPart, AlignedSize + AlignedOffset > GetFileSize() ? 0 : AlignedSize);
+		const uint8* AlignedMapPtr = (const uint8*)MapViewOfFile(MappingHandle, OpenMappingAccess, LI.HighPart, LI.LowPart, AlignedSize + AlignedOffset > GetFileSize() ? 0 : AlignedSize);
 		if (!AlignedMapPtr)
 		{
 			return nullptr;
@@ -1504,16 +1508,20 @@ IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 	}
 }
 
-IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename)
+IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	int64 Size = FileSize(Filename);
 	if (Size < 1)
 	{
 		return nullptr;
 	}
-	uint32  Access = GENERIC_READ;
-	uint32  WinFlags = FILE_SHARE_READ;
-	uint32  Create = OPEN_EXISTING;
+	uint32 Access = GENERIC_READ;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		Access |= GENERIC_WRITE;
+	}
+	uint32 WinFlags = FILE_SHARE_READ;
+	uint32 Create = OPEN_EXISTING;
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
 	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
@@ -1525,7 +1533,7 @@ IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename)
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
 		return nullptr;
 	}
-	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, PAGE_READONLY, 0, 0, NULL);
+	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? PAGE_READWRITE : PAGE_READONLY, 0, 0, NULL);
 	if (MappingHandle == NULL)
 	{
 		TRACE_PLATFORMFILE_BEGIN_CLOSE(Handle);

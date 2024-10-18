@@ -503,9 +503,9 @@ public:
 		//@todo no wrapped logging for async file handles (yet)
 		return Result;
 	}
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename) override
+	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
 	{
-		return LowerLevel->OpenMapped(Filename);
+		return LowerLevel->OpenMapped(Filename, OpenOptions);
 	}
 	virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority) override
 	{
