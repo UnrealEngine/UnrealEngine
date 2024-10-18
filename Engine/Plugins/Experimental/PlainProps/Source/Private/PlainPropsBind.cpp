@@ -2,6 +2,7 @@
 
 #include "PlainPropsBind.h"
 #include "PlainPropsIndex.h"
+#include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"

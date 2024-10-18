@@ -3,6 +3,7 @@
 #include "PlainPropsLoad.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsBind.h"
+#include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
 #include "Algo/Find.h"

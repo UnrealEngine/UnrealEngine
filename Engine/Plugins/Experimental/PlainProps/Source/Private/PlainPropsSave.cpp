@@ -2,6 +2,7 @@
 
 #include "PlainPropsSave.h"
 #include "PlainPropsBind.h"
+#include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsSaveMember.h"
