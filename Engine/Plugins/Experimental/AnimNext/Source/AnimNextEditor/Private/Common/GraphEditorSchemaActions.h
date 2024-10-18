@@ -10,6 +10,7 @@
 #include "Styling/AppStyle.h"
 #include "GraphEditorSchemaActions.generated.h"
 
+struct FAnimNextParamType;
 struct FSlateBrush;
 class URigVMLibraryNode;
 
@@ -99,7 +100,7 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 
 	FAnimNextSchemaAction_Variable() = default;
 
-	FAnimNextSchemaAction_Variable(const FRigVMExternalVariable& InExternalVariable, const EVariableAccessorChoice InVariableAccessorChoice);
+	FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice);
 
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true) override;
@@ -116,7 +117,9 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 	}
 
 private:
-	FRigVMExternalVariable ExternalVariable;
+	FName Name;
+	FString ObjectPath;
+	FString TypeName;
 	EVariableAccessorChoice VariableAccessorChoice = EVariableAccessorChoice::Set;
 	FLinearColor VariableColor;
 };

@@ -12,6 +12,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SWidget.h"
 
+class UAnimNextRigVMAssetEditorData;
 class URigVMSchema;
 class SEditableTextBox;
 class SGraphActionMenu;
@@ -64,6 +65,7 @@ private:
 	URigVMHost* RigVMHost = nullptr;
 	IRigVMClientHost* RigVMClientHost = nullptr;
 	URigVMController* RigVMController = nullptr;
+	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
 	bool bAutoExpandActionMenu = false;
 	bool bActionExecuted = false;
 

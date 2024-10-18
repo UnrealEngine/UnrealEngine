@@ -42,6 +42,7 @@ namespace UE::AnimNext::Editor
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
 	struct FPublicVariablesImpl;
+	class SActionMenu;
 }
 
 namespace UE::AnimNext::Tests
@@ -175,6 +176,7 @@ protected:
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend class UAnimNextDataInterfaceEntry;
 	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
+	friend UE::AnimNext::Editor::SActionMenu;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -414,6 +416,10 @@ protected:
 	// Gets any public variables that this asset has. Variables have no specified order.
 	// May recurse into implemented data interfaces, so public variables returned by this function may not be directly owned by this asset.
 	void GetPublicVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
+
+	// Gets any variables that this asset has. Variables have no specified order.
+	// May recurse into implemented data interfaces (for public variables only), so variables returned by this function may not be directly owned by this asset.
+	void GetAllVariables(TArray<UAnimNextVariableEntry*>& OutPublicVariables) const;
 
 	// Refresh the 'external' models for the RigVM client to reference
 	void RefreshExternalModels();

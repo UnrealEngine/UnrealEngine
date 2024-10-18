@@ -18,6 +18,8 @@
 #include "Units/RigUnit.h"
 #include "UncookedOnlyUtils.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Entries/AnimNextVariableEntry.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditor"
 
@@ -148,11 +150,12 @@ void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuB
 		}
 	}
 
-	TArray<FRigVMExternalVariable> ExternalVariables = RigVMHost->GetVM()->GetExternalVariables(RigVMHost->GetRigVMExtendedExecuteContext());
-	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+	TArray<UAnimNextVariableEntry*> Variables;
+	EditorData->GetAllVariables(Variables);
+	for(UAnimNextVariableEntry* VariableEntry : Variables)
 	{
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
 	}
 
 	MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
@@ -185,6 +188,8 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
 	check(RigVMController);
 	RigVMSchema = RigVMController->GetGraph()->GetSchema();
 	check(RigVMSchema);
+	EditorData = Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	check(EditorData);
 
 	SBorder::Construct(SBorder::FArguments()
 		.BorderImage(FAppStyle::Get().GetBrush("Menu.Background"))

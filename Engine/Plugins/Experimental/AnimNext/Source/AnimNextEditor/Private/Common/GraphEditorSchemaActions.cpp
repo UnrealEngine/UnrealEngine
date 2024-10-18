@@ -139,10 +139,17 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 	return NewNode;
 }
 
-FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(const FRigVMExternalVariable& InExternalVariable, const EVariableAccessorChoice InVariableAccessorChoice)
-	: ExternalVariable(InExternalVariable)
+FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
+	: Name(InName)
 	, VariableAccessorChoice(InVariableAccessorChoice)
 {
+	if(InType.IsObjectType())
+	{
+		ObjectPath = InType.GetValueTypeObject()->GetPathName();
+	}
+
+	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();
+
 	static const FText VariablesCategory = LOCTEXT("Variables", "Variables");
 	static const FTextFormat GetVariableFormat = LOCTEXT("GetVariableFormat", "Get {0}");
 	static const FTextFormat SetVariableFormat = LOCTEXT("SetVariableFormat", "Set {0}");
@@ -152,28 +159,28 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(const FRigVMExter
 
 	if(InVariableAccessorChoice == EVariableAccessorChoice::Get)
 	{
-		MenuDesc = FText::Format(GetVariableFormat, FText::FromName(ExternalVariable.Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *ExternalVariable.Name.ToString()));
+		MenuDesc = FText::Format(GetVariableFormat, FText::FromName(Name));
+		ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *Name.ToString()));
 	}
 	else if (InVariableAccessorChoice == EVariableAccessorChoice::Set)
 	{
-		MenuDesc = FText::Format(SetVariableFormat, FText::FromName(ExternalVariable.Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *ExternalVariable.Name.ToString()));
+		MenuDesc = FText::Format(SetVariableFormat, FText::FromName(Name));
+		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *Name.ToString()));
 	}
 	else
 	{
-		MenuDesc = FText::FromName(ExternalVariable.Name);
+		MenuDesc = FText::FromName(Name);
 	}
 
 	UpdateSearchData(MenuDesc, ToolTip, VariablesCategory, FText::GetEmpty());
 
-	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(ExternalVariable);
+	FEdGraphPinType PinType = UE::AnimNext::UncookedOnly::FUtils::GetPinTypeFromParamType(InType);
 	VariableColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
 }
 
 UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
 {
-	const auto AddNodeLambda = [](UEdGraph* ParentGraph, FRigVMExternalVariable ExtVariable, const FVector2D Location, const bool bIsGetter) -> URigVMEdGraphNode*
+	const auto AddNodeLambda = [](UEdGraph* ParentGraph, FName InName, const FString& InTypeName, const FString& InObjectPath, const FVector2D Location, const bool bIsGetter) -> URigVMEdGraphNode*
 	{
 		IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 		if(Host == nullptr)
@@ -189,24 +196,12 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		URigVMEdGraphNode* NewNode = nullptr;
 
-		FString ObjectPath;
-		if (ExtVariable.TypeObject)
-		{
-			ObjectPath = ExtVariable.TypeObject->GetPathName();
-		}
-
-		FString TypeName = ExtVariable.TypeName.ToString();
-		if (ExtVariable.bIsArray)
-		{
-			TypeName = FString::Printf(TEXT("TArray<%s>"), *TypeName);
-		}
-
 		FString NodeName;
 
-		URigVMController* Controller = Host->GetRigVMClient()->GetController(ParentGraph);	
+		URigVMController* Controller = Host->GetRigVMClient()->GetController(ParentGraph);
 		Controller->OpenUndoBracket(TEXT("Add Variable"));
 
-		if (URigVMNode* ModelNode = Controller->AddVariableNodeFromObjectPath(ExtVariable.Name, TypeName, ObjectPath, bIsGetter, FString(), Location, NodeName, true, true))
+		if (URigVMNode* ModelNode = Controller->AddVariableNodeFromObjectPath(InName, InTypeName, InObjectPath, bIsGetter, FString(), Location, NodeName, true, true))
 		{
 			for (UEdGraphNode* Node : ParentGraph->Nodes)
 			{
@@ -238,31 +233,31 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 	if (VariableAccessorChoice == EVariableAccessorChoice::Deferred)
 	{
 		FMenuBuilder MenuBuilder(true, NULL);
-		const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *ExternalVariable.Name.ToString()));
+		const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *Name.ToString()));
 
 		MenuBuilder.BeginSection("VariableDropped", SectionText);
 
 		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Get %s"), *ExternalVariable.Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *ExternalVariable.Name.ToString())),
+			FText::FromString(FString::Printf(TEXT("Get %s"), *Name.ToString())),
+			FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *Name.ToString())),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, ExtVariable = ExternalVariable, Location]
+				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, TypeName = TypeName, ObjectPath = ObjectPath]
 				{
-					AddNodeLambda(ParentGraph, ExtVariable, Location, true);
+					AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, true);
 				}),
 				FCanExecuteAction()
 			)
 		);
 
 		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Set %s"), *ExternalVariable.Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *ExternalVariable.Name.ToString())),
+			FText::FromString(FString::Printf(TEXT("Set %s"), *Name.ToString())),
+			FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *Name.ToString())),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, ExtVariable = ExternalVariable]
+				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, TypeName = TypeName, ObjectPath = ObjectPath]
 				{
-					AddNodeLambda(ParentGraph, ExtVariable, Location, false);
+					AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, false);
 				}),
 				FCanExecuteAction()
 			)
@@ -283,7 +278,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 	else
 	{
 		const bool bIsGetter = VariableAccessorChoice == EVariableAccessorChoice::Get;
-		return AddNodeLambda(ParentGraph, ExternalVariable, Location, bIsGetter);
+		return AddNodeLambda(ParentGraph, Name, TypeName, ObjectPath, Location, bIsGetter);
 	}
 }
 
