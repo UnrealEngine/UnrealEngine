@@ -136,8 +136,8 @@ namespace uba
 		u32 m_connectionCount = 0;
 
 		ReaderWriterLock m_binKeysLock;
-		CasKey m_detoursBinaryKey;
-		CasKey m_agentBinaryKey;
+		CasKey m_detoursBinaryKey[2];
+		CasKey m_agentBinaryKey[2];
 
 		struct ClientSession
 		{
