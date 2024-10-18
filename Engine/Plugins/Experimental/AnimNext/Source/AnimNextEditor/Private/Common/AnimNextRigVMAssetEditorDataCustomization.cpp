@@ -59,9 +59,9 @@ void FAnimNextRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutB
 				LOCTEXT("DisableExternalPackagesTooltip", "Set this asset to use a single package.\nThis will remove any external packages for existing entries, remove them from version control if enabled and save all packages.\nWarning: This operation cannot be undone, so a connection to version control is recommended.") :
 				LOCTEXT("EnableExternalPackagesTooltip", "Set this asset to use external packaging for its entries (graphs, variables etc.)\nThis will create the external packages for all entries, add them to version control if enabled and save all packages.\nWarning: This operation cannot be undone, so a connection to version control is recommended.");
 		})
-		.OnClicked_Lambda([EditorData]()
+		.OnClicked_Lambda([Asset, EditorData]() mutable
 		{
-			EditorData->SetUseExternalPackages(!EditorData->IsUsingExternalPackages());
+			UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*>(&Asset, 1), !EditorData->IsUsingExternalPackages());
 			return FReply::Handled();
 		})
 	]

@@ -39,6 +39,8 @@
 #include "PackageSourceControlHelper.h"
 #endif
 
+#define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEditorData"
+
 void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
 	RecompileVM();
@@ -1899,97 +1901,169 @@ void UAnimNextRigVMAssetEditorData::RemoveEntryInternal(UAnimNextRigVMAssetEntry
 
 #if WITH_EDITOR
 
-void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(bool bInUseExternalPackages)
+void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages)
 {
-	if(bInUseExternalPackages != bUsesExternalPackages)
+	TArray<UAnimNextRigVMAssetEditorData*> EditorDatas;
+	for(UAnimNextRigVMAsset* Asset : InAssets)
 	{
-		if(bInUseExternalPackages)
+		if(Asset == nullptr)
 		{
-			UPackage* ThisPackage = GetPackage();
-			TArray<UPackage*> AllPackages;
-			AllPackages.Add(ThisPackage);
+			continue;
+		}
 
-			// Prompt the user to check out this package, allowing user to decide against this operation
-			if(!FEditorFileUtils::PromptToCheckoutPackages(false, { ThisPackage }))
-			{
-				return;
-			}
+		UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		if(EditorData == nullptr)
+		{
+			continue;
+		}
 
-			MarkPackageDirty();
+		if(bInUseExternalPackages != EditorData->bUsesExternalPackages)
+		{
+			EditorDatas.Add(EditorData);
+		}
+	}
+
+	if(EditorDatas.Num() == 0)
+	{
+		return;
+	}
+
+	if(bInUseExternalPackages)
+	{
+		TArray<UPackage*> PackagesToCheckOut;
+		TArray<UPackage*> PackagesToSave;
+		TArray<UPackage*> PackagesToAdd;
+
+		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		{
+			UPackage* Package = EditorData->GetPackage();
+			PackagesToCheckOut.Add(Package);
+			PackagesToSave.Add(Package);
+		}
+
+		// Prompt the user to check out this package, allowing user to decide against this operation
+		if(!FEditorFileUtils::PromptToCheckoutPackages(false, PackagesToCheckOut))
+		{
+			return;
+		}
+
+		FScopedSlowTask SlowTask(3.0f, LOCTEXT("ConvertingAssets", "Converting Assets"));
+		SlowTask.MakeDialog();
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
+
+		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		{
+			EditorData->MarkPackageDirty();
 
 			// Set all internal entries to use external packages
 			TArray<UPackage*> ExternalPackages;
-			for (UAnimNextRigVMAssetEntry* Entry : InternalEntries)
+			for (UAnimNextRigVMAssetEntry* Entry : EditorData->InternalEntries)
 			{
-				FExternalPackageHelper::SetPackagingMode(Entry, this, bInUseExternalPackages, true, PKG_None);
+				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
 				UPackage* ExternalPackage = Entry->GetExternalPackage();
-				check(ExternalPackage);
-				ExternalPackages.Add(ExternalPackage);
-				AllPackages.Add(ExternalPackage);
-			}
 
-			// Add (or revert delete) packages to source control
-			FPackageSourceControlHelper SCCHelper;
-			bool bAdded = SCCHelper.AddToSourceControl(ExternalPackages);
+				// Switch any graphs to be packaged externally
+				if(IAnimNextRigVMGraphInterface* GraphEntry = Cast<IAnimNextRigVMGraphInterface>(Entry))
+				{
+					GraphEntry->GetRigVMGraph()->SetExternalPackage(ExternalPackage);
+				}
+
+				check(ExternalPackage);
+				PackagesToAdd.Add(ExternalPackage);
+				PackagesToSave.Add(ExternalPackage);
+			}
 
 			// Clear all internal packages, switch to discovery on PostLoad rather than serialized entries
-			InternalEntries.Empty();
-			bUsesExternalPackages = bInUseExternalPackages;
-
-			// Finally save all packages, they need to be consistent on disk after this operation
-			FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-			SaveParams.bAlreadyCheckedOut = true;
-			SaveParams.bCanBeDeclined = false;
-			SaveParams.bPromptToSave = false;
-			FEditorFileUtils::PromptForCheckoutAndSave(AllPackages, SaveParams);
+			EditorData->InternalEntries.Empty();
+			EditorData->bUsesExternalPackages = bInUseExternalPackages;
 		}
-		else
+
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("AddOrRevertVersionControl", "Adding/Reverting In Version Control"));
+
+		// Add (or revert delete) packages to source control
+		FPackageSourceControlHelper SCCHelper;
+		bool bAdded = SCCHelper.AddToSourceControl(PackagesToAdd);
+
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SavingPackages", "Saving Packages"));
+
+		// Finally save all packages, they need to be consistent on disk after this operation
+		FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+		SaveParams.bAlreadyCheckedOut = true;
+		SaveParams.bCanBeDeclined = false;
+		SaveParams.bPromptToSave = false;
+		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, SaveParams);
+	}
+	else
+	{
+		// Gather packages we will modify/delete
+		TArray<UPackage*> PackagesToCheckOut;
+		TArray<UPackage*> PackagesToSave;
+		TArray<UObject*> ObjectsToDelete;
+		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
 		{
-			// Gather packages we will modify
-			UPackage* ThisPackage = GetPackage();
-			TArray<UPackage*> AllPackages;
-			AllPackages.Add(GetPackage());
-			TArray<UObject*> ExternalPackages;
-			for (UAnimNextRigVMAssetEntry* Entry : Entries)
+			UPackage* ThisPackage = EditorData->GetPackage();
+			PackagesToCheckOut.Add(ThisPackage);
+			for (UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
 			{
 				UPackage* ExternalPackage = Entry->GetExternalPackage();
 				check(ExternalPackage);
-				ExternalPackages.Add(ExternalPackage);
-				AllPackages.Add(ExternalPackage);
+				ObjectsToDelete.Add(ExternalPackage);
+				PackagesToCheckOut.Add(ExternalPackage);
 			}
+		}
 
-			// Prompt the user to check out files, allowing user to decide against this operation
-			if(!FEditorFileUtils::PromptToCheckoutPackages(false, AllPackages))
-			{
-				return;
-			}
+		// Prompt the user to check out files, allowing user to decide against this operation
+		if(!FEditorFileUtils::PromptToCheckoutPackages(false, PackagesToCheckOut))
+		{
+			return;
+		}
 
-			MarkPackageDirty();
+		FScopedSlowTask SlowTask(3.0f, LOCTEXT("ConvertingAssets", "Converting Assets"));
+		SlowTask.MakeDialog();
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
 
-			ensure(InternalEntries.IsEmpty());
-			InternalEntries.Empty();
+		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		{
+			EditorData->MarkPackageDirty();
+
+			ensure(EditorData->InternalEntries.IsEmpty());
+			EditorData->InternalEntries.Empty();
 
 			// Set all entries to not use external packages
-			for (UAnimNextRigVMAssetEntry* Entry : Entries)
+			for (UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
 			{
-				FExternalPackageHelper::SetPackagingMode(Entry, this, bInUseExternalPackages, true, PKG_None);
+				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
+
+				// Switch any graphs to be packaged internally
+				if(IAnimNextRigVMGraphInterface* GraphEntry = Cast<IAnimNextRigVMGraphInterface>(Entry))
+				{
+					GraphEntry->GetRigVMGraph()->SetExternalPackage(nullptr);
+				}
 			}
 
-			// Delete the old external packages
-			ObjectTools::DeleteObjectsUnchecked(ExternalPackages);
-
 			// Ensure we save all of our entries if we are not using external packages
-			InternalEntries.Append(Entries);
-			bUsesExternalPackages = bInUseExternalPackages;
+			EditorData->InternalEntries.Append(EditorData->Entries);
+			EditorData->bUsesExternalPackages = bInUseExternalPackages;
 
-			// Finally save our package, it needs to be consistent on disk after this operation
-			FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-			SaveParams.bAlreadyCheckedOut = true;
-			SaveParams.bCanBeDeclined = false;
-			SaveParams.bPromptToSave = false;
-			FEditorFileUtils::PromptForCheckoutAndSave({ ThisPackage }, SaveParams);
+			PackagesToSave.Add(EditorData->GetPackage());
 		}
+
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("DeletingOldPackages", "Deleting Old Packages"));
+
+		// Delete the old external packages
+		ObjectTools::DeleteObjectsUnchecked(ObjectsToDelete);
+
+		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SavingPackages", "Saving Packages"));
+
+		// Finally save our packages, they needs to be consistent on disk after this operation
+		FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+		SaveParams.bAlreadyCheckedOut = true;
+		SaveParams.bCanBeDeclined = false;
+		SaveParams.bPromptToSave = false;
+		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, SaveParams);
 	}
 }
 
 #endif
+
+#undef LOCTEXT_NAMESPACE

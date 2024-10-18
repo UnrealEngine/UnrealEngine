@@ -139,7 +139,7 @@ public:
 
 #if WITH_EDITOR
 	// Switch the external packaging status of this asset
-	void SetUseExternalPackages(bool bInUseExternalPackages);
+	static void SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages);
 
 	// UI helper function
 	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, bUsesExternalPackages); }

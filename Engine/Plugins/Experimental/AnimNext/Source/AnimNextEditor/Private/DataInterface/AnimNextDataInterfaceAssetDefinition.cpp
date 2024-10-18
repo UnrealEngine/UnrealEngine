@@ -48,6 +48,7 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 					return;
 				}
 
+				TArray<UAnimNextRigVMAsset*> Assets;
 				for (const FAssetData& AssetData : AssetContext->SelectedAssets)
 				{
 					if(!AssetData.GetClass()->IsChildOf(UAnimNextRigVMAsset::StaticClass()))
@@ -70,6 +71,8 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 						continue;
 					}
 
+					Assets.Add(Asset);
+
 					UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
 					if(EditorData == nullptr)
 					{
@@ -77,8 +80,9 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 					}
 
 					ensure(EditorData->IsUsingExternalPackages() == bUsesExternalPackages);
-					EditorData->SetUseExternalPackages(bInUseExternalPackaging);
 				}
+
+				UAnimNextRigVMAssetEditorData::SetUseExternalPackages(Assets, bInUseExternalPackaging);
 			};
 
 			auto ExternalPackagingStatusMatches = [](const FToolMenuContext& InContext, bool bInUsesExternalPackaging)
