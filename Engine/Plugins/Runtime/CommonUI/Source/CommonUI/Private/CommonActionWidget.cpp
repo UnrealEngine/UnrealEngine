@@ -251,13 +251,14 @@ void UCommonActionWidget::SetEnhancedInputAction(UInputAction* InInputAction)
 {
 	UpdateBindingHandleInternal(FUIActionBindingHandle());
 	EnhancedInputAction = InInputAction;
+	InputActions.Reset();
 	UpdateActionWidget();
 }
 
 void UCommonActionWidget::SetInputAction(FDataTableRowHandle InputActionRow)
 {
 	UpdateBindingHandleInternal(FUIActionBindingHandle());
-	
+	EnhancedInputAction = nullptr;
 	InputActions.Reset();
 	InputActions.Add(InputActionRow);
 
@@ -269,16 +270,17 @@ void UCommonActionWidget::SetInputActionBinding(FUIActionBindingHandle BindingHa
 	UpdateBindingHandleInternal(BindingHandle);
 	if (TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(BindingHandle))
 	{
-		if (CommonUI::IsEnhancedInputSupportEnabled())
-		{
-			if (const UInputAction* InputAction = Binding->InputAction.Get())
-			{
-				EnhancedInputAction = const_cast<UInputAction*>(InputAction);
-			}
-		}
-
 		InputActions.Reset();
-		InputActions.Add(Binding->LegacyActionTableRow);
+
+		const UInputAction* InputAction = Binding->InputAction.Get();
+		if (CommonUI::IsEnhancedInputSupportEnabled() && InputAction)
+		{
+			EnhancedInputAction = const_cast<UInputAction*>(InputAction);
+		}
+		else
+		{
+			InputActions.Add(Binding->LegacyActionTableRow);
+		}
 
 		UpdateActionWidget();
 	}
@@ -287,6 +289,7 @@ void UCommonActionWidget::SetInputActionBinding(FUIActionBindingHandle BindingHa
 void UCommonActionWidget::SetInputActions(TArray<FDataTableRowHandle> InInputActions)
 {
 	UpdateBindingHandleInternal(FUIActionBindingHandle());
+	EnhancedInputAction = nullptr;
 	InputActions = InInputActions;
 
 	UpdateActionWidget();
@@ -345,16 +348,22 @@ void UCommonActionWidget::UpdateActionWidget()
 						MyIcon->Invalidate(EInvalidateWidgetReason::Layout);
 					}
 
-					if (IsHeldAction())
+					if (MyProgressImage.IsValid())
 					{
-						MyProgressImage->SetVisibility(EVisibility::SelfHitTestInvisible);
-					}
-					else
-					{
-						MyProgressImage->SetVisibility(EVisibility::Collapsed);
+						if (IsHeldAction())
+						{
+							MyProgressImage->SetVisibility(EVisibility::SelfHitTestInvisible);
+						}
+						else
+						{
+							MyProgressImage->SetVisibility(EVisibility::Collapsed);
+						}
 					}
 
-					MyKeyBox->Invalidate(EInvalidateWidget::LayoutAndVolatility);
+					if (MyKeyBox.IsValid())
+					{
+						MyKeyBox->Invalidate(EInvalidateWidget::LayoutAndVolatility);
+					}
 
 					if (!IsDesignTime())
 					{
@@ -449,7 +458,10 @@ void UCommonActionWidget::SetProgressMaterial(const FSlateBrush& InProgressMater
 		ProgressDynamicMaterial = nullptr;
 	}
 
-	MyProgressImage->SetImage(&ProgressMaterialBrush);
+	if (MyProgressImage.IsValid())
+	{
+		MyProgressImage->SetImage(&ProgressMaterialBrush);
+	}
 }
 
 void UCommonActionWidget::SetHidden(bool bAlwaysHidden)

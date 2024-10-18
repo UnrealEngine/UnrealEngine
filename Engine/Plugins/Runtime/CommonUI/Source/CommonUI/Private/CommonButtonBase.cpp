@@ -583,7 +583,12 @@ void UCommonButtonBase::UpdateHoldData(ECommonInputType CurrentInputType)
 
 void UCommonButtonBase::BindTriggeringInputActionToClick()
 {
-	if (CommonUI::IsEnhancedInputSupportEnabled() && TriggeringEnhancedInputAction)
+	if (!TriggeredInputAction.IsNull())
+	{
+		return;
+	}
+
+	if (CommonUI::IsEnhancedInputSupportEnabled() && TriggeringEnhancedInputAction && !TriggeringBindingHandle.IsValid())
 	{
 		FBindUIActionArgs BindArgs(TriggeringEnhancedInputAction, false, FSimpleDelegate::CreateUObject(this, &UCommonButtonBase::HandleTriggeringActionCommited));
 		BindArgs.OnHoldActionProgressed.BindUObject(this, &UCommonButtonBase::NativeOnActionProgress);
@@ -594,16 +599,8 @@ void UCommonButtonBase::BindTriggeringInputActionToClick()
 		BindArgs.InputMode = InputModeOverride;
 
 		TriggeringBindingHandle = RegisterUIActionBinding(BindArgs);
-
-		return;
 	}
-
-	if (TriggeringInputAction.IsNull() || !TriggeredInputAction.IsNull())
-	{
-		return;
-	}
-
-	if (!TriggeringBindingHandle.IsValid())
+	else if (!TriggeringInputAction.IsNull() && !TriggeringBindingHandle.IsValid())
 	{
 		FBindUIActionArgs BindArgs(TriggeringInputAction, false, FSimpleDelegate::CreateUObject(this, &UCommonButtonBase::HandleTriggeringActionCommited));
 		BindArgs.OnHoldActionProgressed.BindUObject(this, &UCommonButtonBase::NativeOnActionProgress);
@@ -619,15 +616,8 @@ void UCommonButtonBase::BindTriggeringInputActionToClick()
 }
 
 void UCommonButtonBase::UnbindTriggeringInputActionToClick()
-{
-	if (CommonUI::IsEnhancedInputSupportEnabled() && TriggeringEnhancedInputAction)
-	{
-		TriggeringBindingHandle.Unregister();
-
-		return;
-	}
-
-	if (TriggeringInputAction.IsNull() || !TriggeredInputAction.IsNull())
+{	
+	if (!TriggeredInputAction.IsNull())
 	{
 		return;
 	}
@@ -1151,14 +1141,14 @@ void UCommonButtonBase::SetMinDimensions(int32 InMinWidth, int32 InMinHeight)
 
 void UCommonButtonBase::SetTriggeredInputAction(const FDataTableRowHandle &InputActionRow)
 {
-	if (ensure(TriggeringInputAction.IsNull()))
-	{
-		TriggeredInputAction = InputActionRow;
-		UpdateInputActionWidget();
+	UnbindTriggeringInputActionToClick();
 
-		OnTriggeredInputActionChanged(InputActionRow);
-	}
+	TriggeringInputAction = {};
+	TriggeringEnhancedInputAction = nullptr;
+	TriggeredInputAction = InputActionRow;
+	UpdateInputActionWidget();
 
+	OnTriggeredInputActionChanged(InputActionRow);
 }
 
 void UCommonButtonBase::SetTriggeringInputAction(const FDataTableRowHandle & InputActionRow)
@@ -1167,6 +1157,8 @@ void UCommonButtonBase::SetTriggeringInputAction(const FDataTableRowHandle & Inp
 	{
 		UnbindTriggeringInputActionToClick();
 
+		TriggeredInputAction = {};
+		TriggeringEnhancedInputAction = nullptr;
 		TriggeringInputAction = InputActionRow;
 
 		if (!IsDesignTime())
@@ -1187,6 +1179,8 @@ void UCommonButtonBase::SetTriggeringEnhancedInputAction(UInputAction* InInputAc
 	{
 		UnbindTriggeringInputActionToClick();
 
+		TriggeredInputAction = {};
+		TriggeringInputAction = {};
 		TriggeringEnhancedInputAction = InInputAction;
 
 		if (!IsDesignTime())
@@ -1260,29 +1254,16 @@ void UCommonButtonBase::UpdateInputActionWidget()
 			InputActionWidget->SetInputAction(TriggeredInputAction);
 		}
 		// Visualize the default click action when neither input action is bound and when the widget is enabled and hovered
-		else if (bShouldUseFallbackDefaultInputAction && bButtonEnabled)
+		else if (bShouldUseFallbackDefaultInputAction && bButtonEnabled && IsHovered())
 		{
-			FDataTableRowHandle HoverStateHandle;
-			UInputAction* HoverEnhancedInputAction = nullptr;
-			if (IsHovered())
+			UInputAction* DefaultEnhancedClickAction = bIsEnhancedInputSupportEnabled ? ICommonInputModule::GetSettings().GetEnhancedInputClickAction() : nullptr;
+			if (DefaultEnhancedClickAction)
 			{
-				if (bIsEnhancedInputSupportEnabled)
-				{
-					HoverEnhancedInputAction = ICommonInputModule::GetSettings().GetEnhancedInputClickAction();
-				}
-				else
-				{
-					HoverStateHandle = ICommonInputModule::GetSettings().GetDefaultClickAction();
-				}
-			}
-
-			if (bIsEnhancedInputSupportEnabled)
-			{
-				InputActionWidget->SetEnhancedInputAction(HoverEnhancedInputAction);
+				InputActionWidget->SetEnhancedInputAction(DefaultEnhancedClickAction);
 			}
 			else
 			{
-				InputActionWidget->SetInputAction(HoverStateHandle);
+				InputActionWidget->SetInputAction(ICommonInputModule::GetSettings().GetDefaultClickAction());
 			}
 		}
 		else
