@@ -52,13 +52,6 @@ UCEEffectorComponent::UCEEffectorComponent()
 
 		UCEEffectorSubsystem::OnEffectorSetEnabled().AddUObject(this, &UCEEffectorComponent::OnEffectorSetEnabled);
 		TransformUpdated.AddUObject(this, &UCEEffectorComponent::OnTransformUpdated);
-
-#if WITH_EDITOR
-		if (UCEClonerEffectorSettings* ClonerEffectorSettings = GetMutableDefault<UCEClonerEffectorSettings>())
-		{
-			ClonerEffectorSettings->OnSettingChanged().AddUObject(this, &UCEEffectorComponent::OnEffectorDeveloperSettingsChanged);
-		}
-#endif
 	}
 }
 
@@ -454,6 +447,18 @@ void UCEEffectorComponent::UpdateVisualizer(int32 InVisualizerIndex, TFunctionRe
 		MeshComponent->SetMaterial(0, VisualizerMaterial);
 	}
 }
+
+void UCEEffectorComponent::SetVisualizerColor(int32 InVisualizerIndex, const FLinearColor& InColor)
+{
+	UMaterialInstanceDynamic* VisualizerMaterial = VisualizerMaterialsWeak.IsValidIndex(InVisualizerIndex) ? VisualizerMaterialsWeak[InVisualizerIndex].Get() : nullptr;
+
+	if (!IsValid(VisualizerMaterial))
+	{
+		return;
+	}
+
+	VisualizerMaterial->SetVectorParameterValue(VisualizerColorName, InColor);
+}
 #endif
 
 void UCEEffectorComponent::SetColor(const FLinearColor& InColor)
@@ -683,38 +688,8 @@ void UCEEffectorComponent::OnExtensionsChanged()
 }
 
 #if WITH_EDITOR
-void UCEEffectorComponent::OnEffectorDeveloperSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent)
-{
-	OnVisualizerOptionsChanged();
-}
-
 void UCEEffectorComponent::OnVisualizerOptionsChanged()
 {
-	const UCEClonerEffectorSettings* ClonerEffectorSettings = GetDefault<UCEClonerEffectorSettings>();
-
-	if (!ClonerEffectorSettings)
-	{
-		return;
-	}
-
-	int32 MaterialIndex = 0;
-	if (VisualizerMaterialsWeak.IsValidIndex(MaterialIndex))
-	{
-		if (UMaterialInstanceDynamic* VisualizerMaterials = VisualizerMaterialsWeak[MaterialIndex].Get())
-		{
-			VisualizerMaterials->SetVectorParameterValue(VisualizerColorName, ClonerEffectorSettings->GetVisualizerInnerColor());
-		}
-	}
-
-	MaterialIndex = 1;
-	if (VisualizerMaterialsWeak.IsValidIndex(MaterialIndex))
-	{
-		if (UMaterialInstanceDynamic* VisualizerMaterials = VisualizerMaterialsWeak[MaterialIndex].Get())
-		{
-			VisualizerMaterials->SetVectorParameterValue(VisualizerColorName, ClonerEffectorSettings->GetVisualizerOuterColor());
-		}
-	}
-
 	for (const TWeakObjectPtr<UDynamicMeshComponent>& VisualizerComponentWeak : VisualizerComponentsWeak)
 	{
 		if (UDynamicMeshComponent* VisualizerComponent = VisualizerComponentWeak.Get())

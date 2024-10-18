@@ -44,6 +44,8 @@ public:
 protected:
 	//~ Begin UCEEffectorExtensionBase
 	virtual void OnExtensionParametersChanged(UCEEffectorComponent* InComponent) override;
+	virtual void OnExtensionActivated() override;
+	virtual void OnExtensionDeactivated() override;
 	//~ End UCEEffectorExtensionBase
 
 	//~ Begin UObject
@@ -51,6 +53,10 @@ protected:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
+	
+#if WITH_EDITOR
+	void OnEffectorDeveloperSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent);
+#endif
 
 	/** Invert the type effect, instead of affecting the inside of a zone, will affect the outside */
 	UPROPERTY(EditInstanceOnly, Setter="SetInvertType", Getter="GetInvertType", Category="Shape")

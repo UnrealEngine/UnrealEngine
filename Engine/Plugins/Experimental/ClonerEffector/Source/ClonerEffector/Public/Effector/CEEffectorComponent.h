@@ -118,6 +118,8 @@ public:
 
 	/** Updates a specific mesh visualizers based on its index */
 	void UpdateVisualizer(int32 InVisualizerIndex, TFunctionRef<void(UDynamicMesh*)> InMeshFunction) const;
+
+	void SetVisualizerColor(int32 InVisualizerIndex, const FLinearColor& InColor);
 #endif
 
 	/** Get linked cloners */
@@ -258,7 +260,6 @@ private:
 	void OnExtensionsChanged();
 
 #if WITH_EDITOR
-	void OnEffectorDeveloperSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent);
 	void OnVisualizerOptionsChanged();
 #endif
 
