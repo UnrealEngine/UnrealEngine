@@ -702,7 +702,7 @@ EVisibility SDocumentationToolTip::GetFullTipVisibility() const
 
 EVisibility SDocumentationToolTip::GetControlVisibility() const
 {
-	if (IsDisplayingDocumentationLink && (IsShowingFullTip || !DocumentationPage.IsValid() || !DocumentationPage->HasExcerpt(ExcerptName)))
+	if (IsDisplayingDocumentationLink && (IsShowingFullTip || !DocumentationPage.IsValid() || !DocumentationPage->HasExcerpt(ExcerptName)) && !OverrideFullTooltipContent.IsValid())
 	{
 		return EVisibility::Visible;
 	}
