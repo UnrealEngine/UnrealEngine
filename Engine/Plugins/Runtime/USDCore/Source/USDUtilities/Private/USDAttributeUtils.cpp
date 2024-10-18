@@ -316,6 +316,11 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 
 	TFunction<void()> RemoveInstanceables = [Prim = UE::FUsdPrim{Prim}]()
 	{
+		if (!Prim)
+		{
+			return;
+		}
+
 		UE::FUsdStage Stage = Prim.GetStage();
 		if (!Stage)
 		{
