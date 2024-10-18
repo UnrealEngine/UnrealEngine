@@ -137,6 +137,12 @@ public:
 
 	void DestroyObject(UReplicatedTestObject*, EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy);
 
+	// Returns true if the NetRefHandle can still be resolved to an object.
+	bool IsResolvableNetRefHandle(FNetRefHandle RefHandle);
+
+	// Returns true if the NetRefHandleManager considers the NetRefHandle valid.
+	bool IsValidNetRefHandle(FNetRefHandle RefHandle);
+
 	// Connection
 	uint32 AddConnection();
 	void RemoveConnection(uint32 ConnectionId);
@@ -168,8 +174,8 @@ public:
 
 public:
 	TUniquePtr<UE::Net::FNetTokenStore> NetTokenStore;
-	UReplicationSystem* ReplicationSystem;
-	UReplicatedTestObjectBridge* ReplicationBridge;
+	UReplicationSystem* ReplicationSystem = nullptr;
+	UReplicatedTestObjectBridge* ReplicationBridge = nullptr;
 	TArray<TStrongObjectPtr<UObject>> CreatedObjects;
 	EReplicationSystemSendPass CurrentSendPass = EReplicationSystemSendPass::Invalid;
 

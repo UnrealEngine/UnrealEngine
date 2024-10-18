@@ -3,6 +3,7 @@
 #include "ReplicationSystemServerClientTestFixture.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Iris/Core/IrisLog.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
@@ -225,6 +226,16 @@ void FReplicationSystemTestNode::DestroyObject(UReplicatedTestObject* Object, EE
 
 	// Mark as garbage
 	Object->MarkAsGarbage();
+}
+
+bool FReplicationSystemTestNode::IsResolvableNetRefHandle(FNetRefHandle RefHandle)
+{
+	return ReplicationBridge->GetReplicatedObject(RefHandle) != nullptr;
+}
+
+bool FReplicationSystemTestNode::IsValidNetRefHandle(FNetRefHandle RefHandle)
+{
+	return ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager().IsValidNetRefHandle(RefHandle);
 }
 
 uint32 FReplicationSystemTestNode::AddConnection()
@@ -522,12 +533,11 @@ void FReplicationSystemServerClientTestFixture::SetUp()
 
 void FReplicationSystemServerClientTestFixture::TearDown()
 {
-	delete Server;
-	for (FReplicationSystemTestClient* Client : Clients)
+	for (TArray<FReplicationSystemTestClient*> TempClients = Clients; FReplicationSystemTestClient* Client : TempClients)
 	{
 		delete Client;
 	}
-	Clients.Empty();
+	delete Server;
 	DataStreamUtil.TearDown();
 
 	FNetworkAutomationTestSuiteFixture::TearDown();
