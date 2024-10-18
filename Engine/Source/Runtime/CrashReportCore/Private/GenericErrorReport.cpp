@@ -205,6 +205,8 @@ void FGenericErrorReport::SetPrimaryCrashProperties( FPrimaryCrashProperties& ou
 			FSHA1::HashBuffer(*StringToHash, StringToHash.Len() * sizeof(FString::ElementType), PCallStackHash.Hash);
 			out_PrimaryCrashProperties.PCallStackHashProperty = PCallStackHash.ToString();
 		}
+		
+		out_PrimaryCrashProperties.Threads = Helper->CrashInfo.Threads;
 		out_PrimaryCrashProperties.Modules = Helper->CrashInfo.ModuleNames;
 		out_PrimaryCrashProperties.SourceContext = Helper->CrashInfo.SourceContext;
 

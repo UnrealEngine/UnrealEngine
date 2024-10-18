@@ -43,11 +43,14 @@ class FCrashThreadInfo
 {
 public:
 	FString Report;
+	FString ThreadName;
 
 	uint32 ThreadId = 0;
 	uint32 SuspendCount = 0;
+	bool IsCrashing = false;
 
 	TArray<uint64> CallStack;
+	FString PortableCallStackString;
 };
 
 /** 

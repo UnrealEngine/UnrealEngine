@@ -109,6 +109,44 @@ FCrashPropertyXmlNode& FCrashPropertyXmlNode::operator=(const FXmlNode* Node)
 	return *this;
 }
 
+FCrashPropertyThreadsNode::FCrashPropertyThreadsNode(const FString& InMainCategory, const FString& InSecondCategory, FPrimaryCrashProperties* InOwner)
+: Owner(InOwner)
+	, MainCategory(InMainCategory)
+	, SecondCategory(InSecondCategory)
+	, bSet(false)
+{ }
+
+
+#if WITH_CRASHREPORTER
+FCrashPropertyThreadsNode& FCrashPropertyThreadsNode::operator=(const TArray<FCrashThreadInfo>& ThreadsInfo)
+{
+	if (ThreadsInfo.Num() <= 0)
+	{
+		return *this;
+	}
+	
+	bSet = true;
+	FXmlNode* RuntimePropertiesNode = Owner->XmlFile->GetRootNode()->FindChildNode( FGenericCrashContext::RuntimePropertiesTag );
+	RuntimePropertiesNode->AppendChildNode(TEXT("Threads"));
+	FXmlNode* ThreadsNode = RuntimePropertiesNode->GetChildrenNodes().Last();
+	for (int32 Idx = 0; Idx < ThreadsInfo.Num(); ++Idx)
+	{
+		ThreadsNode->AppendChildNode(TEXT("Thread"));
+		FXmlNode* ThreadNode = ThreadsNode->GetChildrenNodes().Last();
+		
+		const FCrashThreadInfo& ThreadInfo = ThreadsInfo[Idx];
+		ThreadNode->AppendChildNode(TEXT("CallStack"), ThreadInfo.PortableCallStackString);
+		ThreadNode->AppendChildNode(TEXT("IsCrashed"), ThreadInfo.IsCrashing ? TEXT("true") : TEXT("false"));
+		// TODO: do we need thread register states?
+		ThreadNode->AppendChildNode(TEXT("Registers"));
+		ThreadNode->AppendChildNode(TEXT("ThreadID"), FString::Printf(TEXT("%d"), ThreadInfo.ThreadId));
+		ThreadNode->AppendChildNode(TEXT("ThreadName"), ThreadInfo.ThreadName);
+	}
+	
+	return *this;
+}
+#endif
+
 /*-----------------------------------------------------------------------------
 	FPrimaryCrashProperties
 -----------------------------------------------------------------------------*/

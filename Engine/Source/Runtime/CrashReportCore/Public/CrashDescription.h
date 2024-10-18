@@ -13,6 +13,10 @@
 #include "XmlFile.h"
 #include "XmlNode.h"
 
+#if WITH_CRASHREPORTER
+#include "CrashDebugHelper.h"
+#endif
+
 enum class ECrashDescVersions : int32;
 enum class ECrashDumpMode : int32;
 class FXmlNode;
@@ -170,11 +174,38 @@ protected:
 	mutable bool bSet;
 };
 
+struct FCrashPropertyThreadsNode
+{
+	friend struct FPrimaryCrashProperties;
+	
+#if WITH_CRASHREPORTER
+	/** Assignment operator for . */
+	FCrashPropertyThreadsNode& operator=(const TArray<FCrashThreadInfo>& ThreadsInfo);
+#endif
+	
+protected:
+	/** Initialization constructor. */
+	FCrashPropertyThreadsNode(const FString& InMainCategory, const FString& InSecondCategory, FPrimaryCrashProperties* InOwner);
+
+protected:
+	/** Owner of the property. */
+	FPrimaryCrashProperties* Owner;
+
+	/** Main category in the crash context. */
+	FString MainCategory;
+
+	/** Second category in the crash context. */
+	FString SecondCategory;
+
+	mutable bool bSet;
+};
+
 /** Primary crash properties required by the crash report system. */
 struct FPrimaryCrashProperties
 {
 	friend struct FCrashProperty;
 	friend struct FCrashPropertyXmlNode;
+	friend struct FCrashPropertyThreadsNode;
 
 	/** Version. */
 	ECrashDescVersions CrashVersion;
@@ -436,7 +467,7 @@ struct FPrimaryCrashProperties
 	/**
 	 *	Thread contexts, XML elements containing info specific to an active thread, e.g. callstacks
 	 */
-	FCrashPropertyXmlNode Threads;
+	FCrashPropertyThreadsNode Threads;
 
 	/**
 	 *	Optional additional data for platform properties

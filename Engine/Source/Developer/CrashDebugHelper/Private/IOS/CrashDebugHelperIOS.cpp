@@ -662,10 +662,6 @@ bool FCrashDebugHelperIOS::CreateMinidumpDiagnosticReport( const FString& InCras
 			Result = ParseExceptionCode(*CrashDump, CrashInfo.Exception.Code);
 			check(Result == 1);
 			
-			FCrashThreadInfo ThreadInfo;
-			ThreadInfo.ThreadId = CrashInfo.Exception.ThreadId;
-			ThreadInfo.SuspendCount = 0;
-			
 			// Parse modules now for symbolication - if we don't have the running process we need to symbolicate by UUID
 			TCHAR const* ModuleLine = FindModules(*CrashDump);
 			while(ModuleLine)
@@ -689,94 +685,130 @@ bool FCrashDebugHelperIOS::CreateMinidumpDiagnosticReport( const FString& InCras
 			
 			FPlatformSymbolDatabaseSet SymbolCache;
 			
-			bool bIsCrashLocation = true;
-			TCHAR const* ThreadStackLine = FindCrashedThreadStack(*CrashDump);
-			uint32 Index = 0;
-			while(ThreadStackLine)
+			
+			uint32 CrashedThreadNumber = 0;
+			ParseCrashedThread(*CrashDump, CrashedThreadNumber);
+			
+			for (int ThreadNumber = 0; true; ++ThreadNumber)
 			{
-				if(CrashInfo.Exception.Code == SIGTRAP)
+				TCHAR const* ThreadStackLine = FindThreadStack(*CrashDump, ThreadNumber);
+				if (!ThreadStackLine)
 				{
-					// For ensures strip the first three lines as they are PLCrashReporter nonsense
-					if(Index < 3)
+					break;
+				}
+				
+				FCrashThreadInfo ThreadInfo;
+				ThreadInfo.SuspendCount = 0;
+				ThreadInfo.IsCrashing = (CrashedThreadNumber == ThreadNumber);
+				ThreadInfo.ThreadId = ThreadNumber; // PLReporter does not preserve ThreadId, just use index number
+				ThreadInfo.ThreadName = FString::Printf(TEXT("Thread %d"), ThreadInfo.ThreadId); // PLReporter does not preserve ThreadName either
+				
+				bool bIsCrashLocation = true;
+				uint32 Index = 0;
+				while(ThreadStackLine)
+				{
+					if(ThreadInfo.IsCrashing && CrashInfo.Exception.Code == SIGTRAP)
 					{
-						ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
-						if(ThreadStackLine)
+						// For ensures strip the first three lines as they are PLCrashReporter nonsense
+						if(Index < 3)
 						{
-							ThreadStackLine += 1;
+							ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
+							if(ThreadStackLine)
+							{
+								ThreadStackLine += 1;
+							}
+							++Index;
+							continue;
 						}
-						++Index;
-						continue;
+						
+						// Crash location is the 5th entry in the stack.
+						bIsCrashLocation = (Index == 5);
 					}
 					
-					// Crash location is the 5th entry in the stack.
-					bIsCrashLocation = (Index == 5);
-				}
-				
-				Result = ParseThreadStackLine(ThreadStackLine, ModuleName, ProgramCounter, FunctionName, FileName, LineNumber, FunctionAddress, FunctionOffset);
-				
-				// If we got the modulename & program counter but didn't parse the filename & linenumber we can resymbolise
-				if(Result > 1 && Result < 4)
-				{
-					// Attempt to resymbolise using CoreSymbolication
-					Result += SymboliseStackInfo(SymbolCache, CrashInfo.Modules, ModuleName, ProgramCounter, FunctionName, FileName, LineNumber);
-				}
-				
-				// Output in our format based on the fields we actually have
-				CrashInfo.Exception.PortableCallStackString.Push( FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), 40, *ModuleName, FunctionAddress, FunctionOffset));
-				switch (Result)
-				{
-					case 2:
-						CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "Unknown() Address = 0x%lx (filename not found) [in %s]" ), ProgramCounter, *ModuleName ) );
-						ThreadInfo.CallStack.Push(ProgramCounter);
-						
-						ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
-						check(ThreadStackLine);
-						ThreadStackLine += 1;
-						break;
-						
-					case 3:
-					case 4:
-						CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "%s Address = 0x%lx (filename not found) [in %s]" ), *FunctionName, ProgramCounter, *ModuleName ) );
-						ThreadInfo.CallStack.Push(ProgramCounter);
-						
-						ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
-						check(ThreadStackLine);
-						ThreadStackLine += 1;
-						break;
-						
-					case 5:
-					case 6: // Function name might be parsed twice
-						if(bIsCrashLocation)
-						{
-							if( FileName.Len() > 0 && LineNumber > 0 )
+					Result = ParseThreadStackLine(ThreadStackLine, ModuleName, ProgramCounter, FunctionName, FileName, LineNumber, FunctionAddress, FunctionOffset);
+					
+					// If we got the modulename & program counter but didn't parse the filename & linenumber we can resymbolise
+					if(Result > 1 && Result < 4)
+					{
+						// Attempt to resymbolise using CoreSymbolication
+						Result += SymboliseStackInfo(SymbolCache, CrashInfo.Modules, ModuleName, ProgramCounter, FunctionName, FileName, LineNumber);
+					}
+					
+					if (ThreadInfo.IsCrashing)
+					{
+						// Output in our format based on the fields we actually have
+						CrashInfo.Exception.PortableCallStackString.Push( FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), 40, *ModuleName, FunctionAddress, FunctionOffset));
+					}
+					ThreadInfo.PortableCallStackString += FString::Printf(TEXT("%-*s 0x%016llx + %-16llx\n"), 40, *ModuleName, FunctionAddress, FunctionOffset);
+					
+					switch (Result)
+					{
+						case 2:
+							if (ThreadInfo.IsCrashing)
 							{
-								// Sync the source file where the crash occurred
-								CrashInfo.SourceFile = ExtractRelativePath( TEXT( "source" ), *FileName );
-								CrashInfo.SourceLineNumber = LineNumber;
-								
-								// Add the standard source context
-								AddSourceToReport();
+								CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "Unknown() Address = 0x%lx (filename not found) [in %s]" ), ProgramCounter, *ModuleName ) );
 							}
-						}
-						
-						CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "%s Address = 0x%lx [%s, line %d] [in %s]" ), *FunctionName, ProgramCounter, *FileName, LineNumber, *ModuleName ) );
-						ThreadInfo.CallStack.Push(ProgramCounter);
-						
-						ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
-						check(ThreadStackLine);
-						ThreadStackLine += 1;
-						break;
-						
-					default:
-						ThreadStackLine = nullptr;
-						break;
+							ThreadInfo.CallStack.Push(ProgramCounter);
+							
+							ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
+							check(ThreadStackLine);
+							ThreadStackLine += 1;
+							break;
+							
+						case 3:
+						case 4:
+							if (ThreadInfo.IsCrashing)
+							{
+								CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "%s Address = 0x%lx (filename not found) [in %s]" ), *FunctionName, ProgramCounter, *ModuleName ) );
+							}
+							ThreadInfo.CallStack.Push(ProgramCounter);
+							
+							ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
+							check(ThreadStackLine);
+							ThreadStackLine += 1;
+							break;
+							
+						case 5:
+						case 6: // Function name might be parsed twice
+							if(ThreadInfo.IsCrashing && bIsCrashLocation)
+							{
+								if( FileName.Len() > 0 && LineNumber > 0 )
+								{
+									// Sync the source file where the crash occurred
+									CrashInfo.SourceFile = ExtractRelativePath( TEXT( "source" ), *FileName );
+									CrashInfo.SourceLineNumber = LineNumber;
+									
+									// Add the standard source context
+									AddSourceToReport();
+								}
+							}
+							
+							if (ThreadInfo.IsCrashing)
+							{
+								CrashInfo.Exception.CallStackString.Push( FString::Printf( TEXT( "%s Address = 0x%lx [%s, line %d] [in %s]" ), *FunctionName, ProgramCounter, *FileName, LineNumber, *ModuleName ) );
+							}
+							ThreadInfo.CallStack.Push(ProgramCounter);
+							
+							ThreadStackLine = FCStringWide::Strchr(ThreadStackLine, TEXT('\n'));
+							check(ThreadStackLine);
+							ThreadStackLine += 1;
+							break;
+							
+						default:
+							ThreadStackLine = nullptr;
+							break;
+					}
+					
+					++Index;
+					bIsCrashLocation = false;
 				}
 				
-				++Index;
-				bIsCrashLocation = false;
+				CrashInfo.Threads.Push(ThreadInfo);
 			}
 			
-			CrashInfo.Threads.Push(ThreadInfo);
+			TCHAR const* ThreadStackLine = FindCrashedThreadStack(*CrashDump);
+			
+			
 			
 			bOK = true;
 		}
