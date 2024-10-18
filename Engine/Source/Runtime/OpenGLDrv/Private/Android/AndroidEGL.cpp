@@ -41,71 +41,77 @@ static TAutoConsoleVariable<int32> CVarAndroidGLESFlipYMethod(
 		 " 2: Force flip Y by BlitFrameBuffer."),
 	ECVF_RenderThreadSafe);
 
-
-const  int EGLMinRedBits		= 5;
-const  int EGLMinGreenBits		= 6;
-const  int EGLMinBlueBits		= 5;
-const  int EGLMinAlphaBits		= 0;
-const  int EGLMinDepthBits		= 16;
-const  int EGLMinStencilBits	= 8; // This is required for UMG clipping
-const  int EGLMinSampleBuffers	= 0;
-const  int EGLMinSampleSamples	= 0;
-
-
+const int EGLMinRedBits       = 5;
+const int EGLMinGreenBits     = 6;
+const int EGLMinBlueBits      = 5;
+const int EGLMinAlphaBits     = 0;
+const int EGLMinDepthBits     = 16;
+const int EGLMinStencilBits	  = 8; // This is required for UMG clipping
+const int EGLMinSampleBuffers = 0;
+const int EGLMinSampleSamples = 0;
 
 struct EGLConfigParms
 {
 	/** Whether this is a valid configuration or not */
-	int validConfig;
+	int validConfig = 0;
 	/** The number of bits requested for the red component */
-	int redSize ;
+	int redSize = 8;
 	/** The number of bits requested for the green component */
-	int greenSize  ;
+	int greenSize = 8;
 	/** The number of bits requested for the blue component */
-	int blueSize;
+	int blueSize = 8;
 	/** The number of bits requested for the alpha component */
-	int alphaSize ;
+	int alphaSize = 0;
 	/** The number of bits requested for the depth component */
-	int depthSize;
+	int depthSize = 24;
 	/** The number of bits requested for the stencil component */
-	int stencilSize ;
+	int stencilSize = 0;
 	/** The number of multisample buffers requested */
-	int sampleBuffers;
+	int sampleBuffers = 0;
 	/** The number of samples requested */
-	int sampleSamples;
+	int sampleSamples = 0;
 
-	EGLConfigParms();
-	EGLConfigParms(const EGLConfigParms& Parms);
+	EGLConfigParms()
+	{
+		// If not default, set the preference
+		int DepthBufferPreference = (int)FAndroidWindow::GetDepthBufferPreference();
+		if (DepthBufferPreference > 0)
+		{
+			depthSize = DepthBufferPreference;
+		}
+
+		if (FAndroidMisc::GetMobilePropagateAlphaSetting() > 0)
+		{
+			alphaSize = 8;
+		}
+	}
 };
 
 
 struct AndroidESPImpl
 {
-	FPlatformOpenGLContext	SharedContext;
 	FPlatformOpenGLContext	RenderingContext;
-	FPlatformOpenGLContext	SingleThreadedContext;
 
-	EGLDisplay eglDisplay;
-	EGLint eglNumConfigs;
-	EGLint eglFormat;
-	EGLConfig eglConfigParam;
-	EGLSurface eglSurface;
-	EGLSurface auxSurface;
-	EGLint eglWidth;
-	EGLint eglHeight;
-	EGLint NativeVisualID;
-	float eglRatio;
+	EGLDisplay     eglDisplay         = EGL_NO_DISPLAY;
+	EGLint         eglNumConfigs      = 0;
+	EGLint         eglFormat          = -1;
+	EGLConfig      eglConfigParam     = nullptr;
+	EGLSurface     eglSurface         = EGL_NO_SURFACE;
+	EGLSurface     auxSurface         = EGL_NO_SURFACE;
+	EGLint         eglWidth           = 8; // required for Gear VR apps with internal win surf mgmt
+	EGLint         eglHeight          = 8; // required for Gear VR apps with internal win surf mgmt
+	EGLint         NativeVisualID     = 0;
 	EGLConfigParms Parms;
-	int DepthSize;
-	ANativeWindow* Window;
-	bool Initalized ;
-	EOpenGLCurrentContext CurrentContextType;
-	GLuint ResolveFrameBuffer;
-	GLuint DummyFrameBuffer;
-	FPlatformRect CachedWindowRect;
-	bool bIsDebug = false;
+	float          eglRatio           = 0;
+	int            DepthSize          = 0;
+	ANativeWindow* Window             = nullptr;
+	GLuint         ResolveFrameBuffer = 0;
+	GLuint         DummyFrameBuffer   = 0;
+	FPlatformRect  CachedWindowRect {};
+	bool           Initalized         = false;
+	bool           bIsDebug           = false;
 
-	AndroidESPImpl();
+	AndroidESPImpl() = default;
 };
 
 const EGLint Attributes[] = {
@@ -123,46 +129,7 @@ const EGLint Attributes[] = {
 	EGL_NONE
 };
 
-
-EGLConfigParms::EGLConfigParms(const EGLConfigParms& Parms)
-{
-	validConfig = Parms.validConfig;
-	redSize = Parms.redSize;
-	greenSize = Parms.greenSize;
-	blueSize = Parms.blueSize;
-	alphaSize = Parms.alphaSize;
-	depthSize = Parms.depthSize;
-	stencilSize = Parms.stencilSize;
-	sampleBuffers = Parms.sampleBuffers;
-	sampleSamples = Parms.sampleSamples;
-}
-
-EGLConfigParms::EGLConfigParms()  : 
-validConfig (0)
-	,redSize(8)
-	,greenSize(8)
-	,blueSize(8)
-	,alphaSize(0)
-	,depthSize(24)
-	,stencilSize(0)
-	,sampleBuffers(0)
-	,sampleSamples(0)
-{
-	// If not default, set the preference
-	int DepthBufferPreference = (int)FAndroidWindow::GetDepthBufferPreference();
-	if (DepthBufferPreference > 0)
-		depthSize = DepthBufferPreference;
-	if (FAndroidMisc::GetMobilePropagateAlphaSetting() > 0)
-	{
-		alphaSize = 8;
-	}
-}
-
 AndroidEGL::AndroidEGL()
-:	bSupportsKHRCreateContext(false)
-,	bSupportsKHRSurfacelessContext(false)
-,	bSupportsKHRNoErrorContext(false)
-,	ContextAttributes(nullptr)
 {
 	PImplData = new AndroidESPImpl();
 
@@ -181,7 +148,6 @@ void AndroidEGL::ResetDisplay()
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::ResetDisplay()" ));
 		eglMakeCurrent(PImplData->eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-		PImplData->CurrentContextType = CONTEXT_Invalid;
 	}
 }
 
@@ -196,20 +162,6 @@ void AndroidEGL::DestroyRenderSurface()
 	}
 
 	PImplData->RenderingContext.eglSurface = EGL_NO_SURFACE;
-	PImplData->SingleThreadedContext.eglSurface = EGL_NO_SURFACE;
-}
-
-void AndroidEGL::DestroySharedSurface()
-{
-	VERIFY_EGL_SCOPE();
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::DestroySharedSurface()"));
-	if( PImplData->auxSurface != EGL_NO_SURFACE )
-	{
-		eglDestroySurface( PImplData->eglDisplay, PImplData->auxSurface);
-		PImplData->auxSurface = EGL_NO_SURFACE;
-	}
-
-	PImplData->SharedContext.eglSurface = EGL_NO_SURFACE;
 }
 
 void AndroidEGL::TerminateEGL()
@@ -230,13 +182,14 @@ EGLBoolean AndroidEGL::SetCurrentContext(EGLContext InContext, EGLSurface InSurf
 	EGLContext CurrentContext = GetCurrentContext();
 
 	// activate the context
-	if( CurrentContext != InContext)
+	if (CurrentContext != InContext)
 	{
-		if (CurrentContext !=EGL_NO_CONTEXT )
+		if (CurrentContext !=EGL_NO_CONTEXT)
 		{
 			glFlush();
 		}
-		if(InContext == EGL_NO_CONTEXT && InSurface == EGL_NO_SURFACE)
+
+		if (InContext == EGL_NO_CONTEXT && InSurface == EGL_NO_SURFACE)
 		{
 			ResetDisplay();
 		}
@@ -255,7 +208,9 @@ EGLBoolean AndroidEGL::SetCurrentContext(EGLContext InContext, EGLSurface InSurf
 					EGL_TEXTURE_FORMAT, EGL_NO_TEXTURE,
 					EGL_NONE
 				};
+
 				PImplData->auxSurface = eglCreatePbufferSurface(PImplData->eglDisplay, PImplData->eglConfigParam, PBufferAttribs);
+
 				if (PImplData->auxSurface == EGL_NO_SURFACE)
 				{
 					checkf(PImplData->auxSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
@@ -305,7 +260,7 @@ void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWnd
 
 		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface() %p" ), PImplData->eglSurface);
 
-		if(PImplData->eglSurface == EGL_NO_SURFACE )
+		if (PImplData->eglSurface == EGL_NO_SURFACE)
 		{
 			checkf(PImplData->eglSurface != EGL_NO_SURFACE, TEXT("eglCreateWindowSurface error : 0x%x"), eglGetError());
 			ResetInternal();
@@ -366,42 +321,6 @@ void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWnd
 		}
 	}
 }
-
-void AndroidEGL::CreateEGLSharedSurface()
-{
-	VERIFY_EGL_SCOPE();
-
-	// due to possible early initialization, don't redo this
-	if (PImplData->auxSurface != EGL_NO_SURFACE)
-	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::CreateEGLSharedSurface() Already initialized: %p"), PImplData->auxSurface);
-		return;
-	}
-
-	EGLint pbufferAttribs[] =
-	{
-		EGL_WIDTH, 1,
-		EGL_HEIGHT, 1,
-		EGL_TEXTURE_TARGET, EGL_NO_TEXTURE,
-		EGL_TEXTURE_FORMAT, EGL_NO_TEXTURE,
-		EGL_NONE
-	};
-
-	checkf(PImplData->eglWidth != 0, TEXT("eglWidth is ZERO; could be a problem!"));
-	checkf(PImplData->eglHeight != 0, TEXT("eglHeight is ZERO; could be a problem!"));
-	pbufferAttribs[1] = PImplData->eglWidth;
-	pbufferAttribs[3] = PImplData->eglHeight;
-
-	FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::CreateEGLSharedSurface(), auxSurface = eglCreatePbufferSurface(), %dx%d" ),
-		pbufferAttribs[1], pbufferAttribs[3]);
-	PImplData->auxSurface = eglCreatePbufferSurface(PImplData->eglDisplay, PImplData->eglConfigParam, pbufferAttribs);
-	if(PImplData->auxSurface== EGL_NO_SURFACE )
-	{
-		checkf(PImplData->auxSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
-		ResetInternal();
-	}
-}
-
 
 void AndroidEGL::InitEGL(APIVariant API)
 {
@@ -540,29 +459,6 @@ void AndroidEGL::InitEGL(APIVariant API)
 #endif
 }
 
-
-
-AndroidESPImpl::AndroidESPImpl():
-eglDisplay(EGL_NO_DISPLAY)
-	,eglNumConfigs(0)
-	,eglFormat(-1)
-	,eglConfigParam(NULL)
-	,eglSurface(EGL_NO_SURFACE)
-	,auxSurface(EGL_NO_SURFACE)
-	,eglWidth(8)  // required for Gear VR apps with internal win surf mgmt
-	,eglHeight(8) // required for Gear VR apps with internal win surf mgmt
-	,eglRatio(0)
-	,DepthSize(0)
-	,Window(NULL)
-	,Initalized(false)
-	,ResolveFrameBuffer(0)
-	,DummyFrameBuffer(0)
-	,NativeVisualID(0)
-	,CurrentContextType(CONTEXT_Invalid)
-	,CachedWindowRect(FPlatformRect(0,0,0,0))
-{
-}
-
 // call out to JNI to see if the application was packaged for Oculus Mobile
 extern bool AndroidThunkCpp_IsOculusMobileApplication();
 
@@ -571,15 +467,20 @@ void AndroidEGL::SetRenderContextWindowSurface()
 	VERIFY_GL_SCOPE();
 
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetRenderContextWindowSurface  recreating context! tid: %d"),  FPlatformTLS::GetCurrentThreadId());
-	UnBind();
-	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
 
-	//SetRenderContextWindowSurface is called only when the window lock is successful.
-	PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
-	check(PImplData->Window);
-	InitSurface(false, bCreateSurface);
+	UnBindRender();
+
+	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
+	{
+		bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+
+		// SetRenderContextWindowSurface is called only when the window lock is successful.
+		PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
+		check(PImplData->Window);
+		InitRenderSurface(false, bCreateSurface);
+	}
 	SetCurrentRenderingContext();
+
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetRenderContextWindowSurface  DONE! tid: %d"),  FPlatformTLS::GetCurrentThreadId());
 }
 
@@ -588,40 +489,29 @@ void AndroidEGL::ResizeRenderContextSurface()
 	VERIFY_GL_SCOPE();
 
 	// Resize render originates from the gamethread, we cant use Window_Event here.
-	if (PImplData->Window && 
-		(PImplData->eglWidth != (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left)
-		|| PImplData->eglHeight != (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top))
-		)
+	if (PImplData->Window)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeRenderContextSurface, PImplData->Window=%p, PImplData->eglWidth=%d, PImplData->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"), 
-			PImplData->Window, PImplData->eglWidth, PImplData->eglHeight, (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left), (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top), FPlatformTLS::GetCurrentThreadId());
-		UnBindRender();
-		SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-		bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-		InitRenderSurface(false, bCreateSurface);
-		SetCurrentRenderingContext();
-	}
-}
+		if (PImplData->eglWidth != (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left) || 
+			PImplData->eglHeight != (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top))
+		{
+			UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeRenderContextSurface, PImplData->Window=%p, PImplData->eglWidth=%d, PImplData->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"), 
+				PImplData->Window,
+				PImplData->eglWidth,
+				PImplData->eglHeight,
+				(PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left),
+				(PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top),
+				FPlatformTLS::GetCurrentThreadId()
+			);
 
-void AndroidEGL::ResizeSharedContextSurface()
-{
-	VERIFY_GL_SCOPE();
+			UnBindRender();
 
-	check(IsInGameThread());
-
-	// Resize shared is in gamethread, we cant use Window_Event here.
-	if (PImplData->Window &&
-		(PImplData->eglWidth != (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left)
-			|| PImplData->eglHeight != (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top))
-		)
-	{
-		UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeSharedContextSurface, PImplData->Window=%p, PImplData->eglWidth=%d, PImplData->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"),
-			PImplData->Window, PImplData->eglWidth, PImplData->eglHeight, (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left), (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top), FPlatformTLS::GetCurrentThreadId());
-		UnBindShared();
-		SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-		bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-		InitSharedSurface(false);
-		SetCurrentSharedContext();
+			SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
+			{
+				bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+				InitRenderSurface(false, bCreateSurface);
+			}
+			SetCurrentRenderingContext();
+		}
 	}
 }
 
@@ -637,16 +527,16 @@ AndroidEGL* AndroidEGL::GetInstance()
 
 void AndroidEGL::DestroyBackBuffer()
 {
-	VERIFY_GL_SCOPE();
-
-	if(PImplData->ResolveFrameBuffer)
+	if (PImplData->ResolveFrameBuffer)
 	{
+		VERIFY_GL_SCOPE();
 		glDeleteFramebuffers(1, &PImplData->ResolveFrameBuffer);
 		PImplData->ResolveFrameBuffer = 0 ;
 	}
 
-	if(PImplData->DummyFrameBuffer)
+	if (PImplData->DummyFrameBuffer)
 	{
+		VERIFY_GL_SCOPE();
 		glDeleteFramebuffers(1, &PImplData->DummyFrameBuffer);
 		PImplData->DummyFrameBuffer = 0;
 	}
@@ -655,17 +545,9 @@ void AndroidEGL::DestroyBackBuffer()
 void AndroidEGL::InitBackBuffer()
 {
 	PImplData->RenderingContext.ViewportFramebuffer = GetResolveFrameBuffer();
-	PImplData->SharedContext.ViewportFramebuffer = GetResolveFrameBuffer();
-	PImplData->SingleThreadedContext.ViewportFramebuffer = GetResolveFrameBuffer();
 }
 
 extern void AndroidThunkCpp_SetDesiredViewSize(int32 Width, int32 Height);
-
-void AndroidEGL::InitSurface(bool bUseSmallSurface, bool bCreateWndSurface)
-{
-	InitRenderSurface(bUseSmallSurface, bCreateWndSurface);
-	InitSharedSurface(bUseSmallSurface);
-}
 
 void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface)
 {
@@ -708,48 +590,6 @@ void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface
 	CreateEGLRenderSurface(PImplData->Window, bCreateWndSurface);
 
 	PImplData->RenderingContext.eglSurface = PImplData->eglSurface;
-	PImplData->SingleThreadedContext.eglSurface = PImplData->eglSurface;
-}
-
-void AndroidEGL::InitSharedSurface(bool bUseSmallSurface)
-{
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitSharedSurface %d"), int(bUseSmallSurface));
-
-	check(PImplData->Window);
-
-	int32 Width = 8, Height = 8;
-	if (!bUseSmallSurface)
-	{
-		FPlatformRect WindowSize = FAndroidWindow::GetScreenRect();
-
-		if (PImplData->CachedWindowRect.Right > 0 && PImplData->CachedWindowRect.Bottom > 0)
-		{
-			// If we resumed from a lost window reuse the window size, the game thread will update the window dimensions.
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitSharedSurface, Using CachedWindowRect, left: %d, top: %d, right: %d, bottom: %d "), PImplData->CachedWindowRect.Left, PImplData->CachedWindowRect.Top, PImplData->CachedWindowRect.Right, PImplData->CachedWindowRect.Bottom);
-			WindowSize = PImplData->CachedWindowRect;
-		}
-#if USE_ANDROID_STANDALONE
-		if (WindowSize.Left != 0 || WindowSize.Top != 0)
-		{
-			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::InitSharedSurface, WARNING!!! WindowSize is offset, left: %d, top: %d, right: %d, bottom: %d "), WindowSize.Left, WindowSize.Top, WindowSize.Right, WindowSize.Bottom);
-		}
-		Width = WindowSize.Right - WindowSize.Left;
-		Height = WindowSize.Bottom - WindowSize.Top;
-#else
-
-		Width = WindowSize.Right;
-		Height = WindowSize.Bottom;
-#endif
-
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitSharedSurface, Using width: %d, height %d "), Width, Height);
-		AndroidThunkCpp_SetDesiredViewSize(Width, Height);
-	}
-
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitSharedSurface, width: %d, height %d "), Width, Height);
-	CreateEGLSharedSurface();
-
-	PImplData->SharedContext.eglSurface = PImplData->auxSurface;
-
 }
 
 void AndroidEGL::ReInit()
@@ -762,10 +602,10 @@ void AndroidEGL::ReInit()
 
 	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
 	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-	InitSurface(false, bCreateSurface);
-	SetCurrentSharedContext();
+	InitRenderSurface(false, bCreateSurface);
+	
+	SetCurrentContext(PImplData->RenderingContext.eglContext, PImplData->RenderingContext.eglSurface);
 }
-
 
 // EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT is enabled if configrules asks for it or the command line specifies it.
 // If -OpenGLRobustContext=[0/1] is specified on the command line it takes precedence.
@@ -887,10 +727,10 @@ void AndroidEGL::DestroyContext(EGLContext InContext)
 	}
 }
 
-EGLContext AndroidEGL::CreateContext(EGLContext InSharedContext)
+EGLContext AndroidEGL::CreateContext(EGLContext InParentContext)
 {
 	VERIFY_EGL_SCOPE();
-	return eglCreateContext(PImplData->eglDisplay, PImplData->eglConfigParam,  InSharedContext , ContextAttributes);
+	return eglCreateContext(PImplData->eglDisplay, PImplData->eglConfigParam, InParentContext, ContextAttributes);
 }
 
 int32 AndroidEGL::GetError()
@@ -906,13 +746,6 @@ bool AndroidEGL::IsInitialized()
 GLuint AndroidEGL::GetResolveFrameBuffer()
 {
 	return PImplData->ResolveFrameBuffer;
-}
-
-bool AndroidEGL::IsCurrentContextValid()
-{
-	VERIFY_EGL_SCOPE();
-	EGLContext eglContext =  eglGetCurrentContext();
-	return ( eglContext != EGL_NO_CONTEXT);
 }
 
 EGLContext AndroidEGL::GetCurrentContext()
@@ -950,28 +783,8 @@ ANativeWindow* AndroidEGL::GetNativeWindow() const
 
 bool AndroidEGL::InitContexts()
 {
-	PImplData->SharedContext.eglContext = CreateContext();
-	
-	PImplData->RenderingContext.eglContext = CreateContext(PImplData->SharedContext.eglContext);
-	
-	PImplData->SingleThreadedContext.eglContext = CreateContext();
-
-	return PImplData->SharedContext.eglContext != EGL_NO_CONTEXT;
-}
-
-void AndroidEGL::SetCurrentSharedContext()
-{
-	check(IsInGameThread());
-	PImplData->CurrentContextType = CONTEXT_Shared;
-
-	if(GUseThreadedRendering)
-	{
-		SetCurrentContext(PImplData->SharedContext.eglContext, PImplData->SharedContext.eglSurface);
-	}
-	else
-	{
-		SetCurrentContext(PImplData->SingleThreadedContext.eglContext, PImplData->SingleThreadedContext.eglSurface);
-	}
+	PImplData->RenderingContext.eglContext = CreateContext(EGL_NO_CONTEXT);
+	return PImplData->RenderingContext.eglContext != EGL_NO_CONTEXT;
 }
 
 void AndroidEGL::AcquireCurrentRenderingContext()
@@ -983,8 +796,6 @@ void AndroidEGL::AcquireCurrentRenderingContext()
 		// Dummy FBO we bind right after SwapBuffers to tell driver that backbuffer is no longer in use by the App
 		glGenFramebuffers(1, &PImplData->DummyFrameBuffer);
 		PImplData->RenderingContext.DummyFrameBuffer = PImplData->DummyFrameBuffer;
-		PImplData->SharedContext.DummyFrameBuffer = PImplData->DummyFrameBuffer;
-		PImplData->SingleThreadedContext.DummyFrameBuffer = PImplData->DummyFrameBuffer;
 	}
 
 	if (IsOfflineSurfaceRequired())
@@ -1004,20 +815,12 @@ void AndroidEGL::AcquireCurrentRenderingContext()
 
 void AndroidEGL::SetCurrentRenderingContext()
 {
-	PImplData->CurrentContextType = CONTEXT_Rendering;
-	if (GUseThreadedRendering)
-	{
-		SetCurrentContext(PImplData->RenderingContext.eglContext, PImplData->RenderingContext.eglSurface);
-	}
-	else
-	{
-		SetCurrentContext(PImplData->SingleThreadedContext.eglContext, PImplData->SingleThreadedContext.eglSurface);
-	}
+	SetCurrentContext(PImplData->RenderingContext.eglContext, PImplData->RenderingContext.eglSurface);
 }
 
 void AndroidEGL::ReleaseContextOwnership()
 {
-	if (GetCurrentContextType() == CONTEXT_Rendering)
+	if (PlatformOpenGLThreadHasRenderingContext())
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::  ReleaseContextOwnership,  thread releasing rendering context tid: %d"), FPlatformTLS::GetCurrentThreadId());
 		SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
@@ -1033,65 +836,22 @@ void AndroidEGL::Terminate()
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL:: Terminate! tid: %d"), FPlatformTLS::GetCurrentThreadId());
 
 	ResetDisplay();
-	DestroyContext(PImplData->SharedContext.eglContext);
-	PImplData->SharedContext.Reset();
+
 	DestroyContext(PImplData->RenderingContext.eglContext);
 	PImplData->RenderingContext.Reset();
-	DestroyContext(PImplData->SingleThreadedContext.eglContext);
-	PImplData->SingleThreadedContext.Reset();
+
 	DestroyRenderSurface();
-	DestroySharedSurface();
 	TerminateEGL();
 }
 
-uint32_t AndroidEGL::GetCurrentContextType()
+bool AndroidEGL::ThreadHasRenderingContext()
 {
-	if(GUseThreadedRendering)
-	{
-		EGLContext CurrentContext = GetCurrentContext();
-		if (CurrentContext == PImplData->RenderingContext.eglContext)
-		{
-			return CONTEXT_Rendering;
-		}
-		else if (CurrentContext == PImplData->SharedContext.eglContext)
-		{
-			return CONTEXT_Shared;
-		}
-		else if (CurrentContext != EGL_NO_CONTEXT)
-		{
-			return CONTEXT_Other;
-		}
-	}
-	else
-	{
-		return CONTEXT_Shared;//make sure current context is valid one. //check(GetCurrentContext != NULL);
-	}
-
-	return CONTEXT_Invalid;
+	return GetCurrentContext() == PImplData->RenderingContext.eglContext;
 }
 
 FPlatformOpenGLContext* AndroidEGL::GetRenderingContext()
 {
-	if (GUseThreadedRendering)
-	{
-		return &PImplData->RenderingContext;
-	}
-	else
-	{
-		return &PImplData->SingleThreadedContext;
-	}
-}
-
-FPlatformOpenGLContext* AndroidEGL::GetSharedContext()
-{
-	if (GUseThreadedRendering)
-	{
-		return &PImplData->SharedContext;
-	}
-	else
-	{
-		return &PImplData->SingleThreadedContext;
-	}
+	return &PImplData->RenderingContext;
 }
 
 bool AndroidEGL::GetSupportsNoErrorContext()
@@ -1099,26 +859,11 @@ bool AndroidEGL::GetSupportsNoErrorContext()
 	return bSupportsKHRNoErrorContext;
 }
 
-void AndroidEGL::UnBind()
-{
-	FPlatformMisc::LowLevelOutputDebugString(TEXT("AndroidEGL::UnBind()"));
-	ResetDisplay();
-	DestroyRenderSurface();
-	DestroySharedSurface();
-}
-
 void AndroidEGL::UnBindRender()
 {
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("AndroidEGL::UnBindRender()"));
 	ResetDisplay();
 	DestroyRenderSurface();
-}
-
-void AndroidEGL::UnBindShared()
-{
-	FPlatformMisc::LowLevelOutputDebugString(TEXT("AndroidEGL::UnBindShared()"));
-	ResetDisplay();
-	DestroySharedSurface();
 }
 
 void FAndroidAppEntry::ReInitWindow(void* NewNativeWindowHandle)
@@ -1153,8 +898,6 @@ void AndroidEGL::RefreshWindowSize()
 	FPlatformRect WindowRect = FAndroidWindow::GetScreenRect();
 	UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d"), WindowRect.Right, WindowRect.Bottom, PImplData->CachedWindowRect.Right, PImplData->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
 	PImplData->CachedWindowRect = WindowRect;
-
-	ResizeSharedContextSurface();
 
 	ENQUEUE_RENDER_COMMAND(EGLResizeRenderContextSurface)(
 		[](FRHICommandListImmediate& RHICmdList)
@@ -1325,7 +1068,7 @@ void SetSharedContextGameCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> GTBlock
 	check(IsInGameThread());
 	AndroidEGL* EGL = AndroidEGL::GetInstance();
 	EGL->SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-	EGL->SetCurrentSharedContext();
+
 	GTBlockedTrigger->Trigger();
 }
 
@@ -1345,9 +1088,9 @@ void BlockRendering()
 #if !USE_ANDROID_ALTERNATIVE_SUSPEND
 	// Flush GT first in case it has any dependency on RT work to complete
 	FGraphEventRef GTBlockTask = FFunctionGraphTask::CreateAndDispatchWhenReady([BlockedTrigger]()
-		{
-			SetSharedContextGameCommand(BlockedTrigger);
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+	{
+		SetSharedContextGameCommand(BlockedTrigger);
+	}, TStatId(), NULL, ENamedThreads::GameThread);
 
 	UE_LOG(LogAndroid, Log, TEXT("Waiting for game thread to release EGL context/surface."));
 	BlockedTrigger->Wait();

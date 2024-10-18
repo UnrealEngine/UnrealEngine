@@ -173,25 +173,28 @@ void PlatformReleaseOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
 /** Platform specific OpenGL device. */
 struct FPlatformOpenGLDevice
 {
-	FPlatformOpenGLContext	SharedContext;
+	static FPlatformOpenGLDevice* Singleton;
+
 	FPlatformOpenGLContext	RenderingContext;
-	int32					NumUsedContexts;
 
 	/** Guards against operating on viewport contexts from more than one thread at the same time. */
 	FCriticalSection* ContextUsageGuard;
 
-	FPlatformOpenGLDevice() : NumUsedContexts(0)
+	FPlatformOpenGLDevice()
 	{
+		check(!Singleton);
+		Singleton = this;
+
 		extern void InitDebugContext();
 
 		ContextUsageGuard = new FCriticalSection;
 
 		verifyf(SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0) == 0, TEXT("SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0) failed: %s\n."), UTF8_TO_TCHAR(SDL_GetError()));
 
-		Linux_PlatformCreateDummyGLWindow(&SharedContext);
-		Linux_PlatformCreateOpenGLContextCore(&SharedContext);
+		Linux_PlatformCreateDummyGLWindow(&RenderingContext);
+		Linux_PlatformCreateOpenGLContextCore(&RenderingContext);
 
-		if (SharedContext.hGLContext == nullptr)
+		if (RenderingContext.hGLContext == nullptr)
 		{
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok,
 				*(NSLOCTEXT("Renderer", "LinuxInsufficientDriversText", "Cannot create OpenGL context. Check that the drivers and hardware support at least OpenGL 4.3 (or re-run with -opengl3)").ToString()),
@@ -201,44 +204,30 @@ struct FPlatformOpenGLDevice
 			return;
 		}
 
-		{
-			FScopeContext ScopeContext(&SharedContext);
-			InitDebugContext();
-			glGenVertexArrays(1, &SharedContext.VertexArrayObject);
-			glBindVertexArray(SharedContext.VertexArrayObject);
-			InitDefaultGLContextState();
-		}
+		Linux_ContextMakeCurrent(RenderingContext.hWnd, RenderingContext.hGLContext);
+
+		InitDebugContext();
+		glGenVertexArrays(1, &RenderingContext.VertexArrayObject);
+		glBindVertexArray(RenderingContext.VertexArrayObject);
+		InitDefaultGLContextState();
 
 		verifyf(SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1) == 0, TEXT("SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1) failed: %s\n."), UTF8_TO_TCHAR(SDL_GetError()));
-
-		Linux_ContextMakeCurrent(SharedContext.hWnd, SharedContext.hGLContext);
-
-		Linux_PlatformCreateDummyGLWindow(&RenderingContext);
-		Linux_PlatformCreateOpenGLContextCore(&RenderingContext);
-
-		check(RenderingContext.hGLContext);
-
-		{
-			FScopeContext ScopeContext(&RenderingContext);
-			InitDebugContext();
-			glGenVertexArrays(1, &RenderingContext.VertexArrayObject);
-			glBindVertexArray(RenderingContext.VertexArrayObject);
-			InitDefaultGLContextState();
-		}
 	}
 
 	~FPlatformOpenGLDevice()
 	{
-		check(NumUsedContexts == 0);
-
 		Linux_ContextMakeCurrent(NULL, NULL);
 
 		PlatformReleaseOpenGLContext(this, &RenderingContext);
-		PlatformReleaseOpenGLContext(this, &SharedContext);
 
 		delete ContextUsageGuard;
+
+		check(Singleton == this);
+		Singleton = nullptr;
 	}
 };
+
+FPlatformOpenGLDevice* FPlatformOpenGLDevice::Singleton = nullptr;
 
 FPlatformOpenGLDevice* PlatformCreateOpenGLDevice()
 {
@@ -266,9 +255,10 @@ FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Devic
 	Context->hWnd = (SDL_HWindow)InWindowHandle;
 	Context->bReleaseWindowOnDestroy = false;
 
-	check(Device->SharedContext.hGLContext)
+	check(Device->RenderingContext.hGLContext);
+
 	{
-		FScopeContext Scope(&(Device->SharedContext));
+		FScopeContext Scope(&Device->RenderingContext);
 		verifyf(SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1) == 0, TEXT("SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1) failed: %s\n."), UTF8_TO_TCHAR(SDL_GetError()));
 		Linux_PlatformCreateOpenGLContextCore(Context);
 	}
@@ -531,20 +521,6 @@ void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device)
 	Linux_ContextMakeCurrent(Device->RenderingContext.hWnd, Device->RenderingContext.hGLContext);
 }
 
-void PlatformSharedContextSetup(FPlatformOpenGLDevice* Device)
-{
-	check(Device && Device->SharedContext.hWnd && Device->SharedContext.hGLContext);
-
-	// no need to glFlush() on Windows, it does flush by itself before switching contexts
-	if (Linux_GetCurrentContext())
-	{
-		glFlush();
-	}
-
-	Linux_ContextMakeCurrent(Device->SharedContext.hWnd, Device->SharedContext.hGLContext);
-}
-
-
 void PlatformNULLContextSetup()
 {
 	if (Linux_GetCurrentContext())
@@ -554,8 +530,6 @@ void PlatformNULLContextSetup()
 
 	Linux_ContextMakeCurrent(NULL, NULL);
 }
-
-
 
 /**
  * Resize the GL context.
@@ -820,41 +794,17 @@ bool PlatformInitOpenGL()
 	return bOpenGLSupported;
 }
 
-bool PlatformOpenGLContextValid()
-{
-	return (Linux_GetCurrentContext() != NULL);
-}
-
 int32 PlatformGlGetError()
 {
 	return glGetError();
 }
 
-EOpenGLCurrentContext PlatformOpenGLCurrentContext(FPlatformOpenGLDevice* Device)
+bool PlatformOpenGLThreadHasRenderingContext()
 {
-	SDL_HGLContext hGLContext = Linux_GetCurrentContext();
-
-	if (LIKELY(hGLContext == Device->RenderingContext.hGLContext))	// most common case
-	{
-		return CONTEXT_Rendering;
-	}
-	else if (hGLContext == Device->SharedContext.hGLContext)
-	{
-		return CONTEXT_Shared;
-	}
-	else if (hGLContext)
-	{
-		return CONTEXT_Other;
-	}
-	return CONTEXT_Invalid;
+	return Linux_GetCurrentContext() == FPlatformOpenGLDevice::Singleton->RenderingContext.hGLContext;
 }
 
 // =============================================================
-
-bool PlatformContextIsCurrent(uint64 QueryContext)
-{
-	return (uint64)Linux_GetCurrentContext() == QueryContext;
-}
 
 FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY)
 {

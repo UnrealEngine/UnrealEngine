@@ -1126,7 +1126,7 @@ static void MarkShaderParameterCachesDirty(FOpenGLShaderParameterCache* ShaderPa
 	}
 }
 
-void FOpenGLDynamicRHI::BindUniformBufferBase(FOpenGLContextState& ContextState, int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate)
+void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate)
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLUniformBindTime);
 	VERIFY_GL_SCOPE();
@@ -1163,7 +1163,7 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(FOpenGLContextState& ContextState,
 				FMemory::Memzero(ZeroBuffer,ZERO_FILLED_DUMMY_UNIFORM_BUFFER_SIZE);
 				FOpenGL::GenBuffers(1, &PendingState.ZeroFilledDummyUniformBuffer);
 				check(PendingState.ZeroFilledDummyUniformBuffer != 0);
-				CachedBindUniformBuffer(ContextState,PendingState.ZeroFilledDummyUniformBuffer);
+				CachedBindUniformBuffer(PendingState.ZeroFilledDummyUniformBuffer);
 				glBufferData(GL_UNIFORM_BUFFER, ZERO_FILLED_DUMMY_UNIFORM_BUFFER_SIZE, ZeroBuffer, GL_STATIC_DRAW);
 				FMemory::Free(ZeroBuffer);
 
@@ -2575,7 +2575,7 @@ void FOpenGLDynamicRHI::LinkComputeProgram(FRHIComputeShader* ComputeShaderRHI)
 	if (ComputeShader->LinkedProgram == nullptr)
 	{
 		// Make sure we have OpenGL context set up, and invalidate the parameters cache and current program (as we'll link a new one soon)
-		GetContextStateForCurrentContext().Program = -1;
+		ContextState.Program = -1;
 		MarkShaderParameterCachesDirty(PendingState.ShaderParameters, true);
 		PendingState.LinkedProgramAndDirtyFlag = nullptr;
 
@@ -2821,7 +2821,7 @@ FBoundShaderStateRHIRef FOpenGLDynamicRHI::RHICreateBoundShaderState_Internal(
 	else
 	{
 		// Make sure we have OpenGL context set up, and invalidate the parameters cache and current program (as we'll link a new one soon)
-		GetContextStateForCurrentContext().Program = -1;
+		ContextState.Program = -1;
 		MarkShaderParameterCachesDirty(PendingState.ShaderParameters, false);
 		PendingState.LinkedProgramAndDirtyFlag = nullptr;
 
@@ -2853,7 +2853,7 @@ void DestroyShadersAndPrograms()
 	}
 }
 
-void FOpenGLDynamicRHI::BindPendingShaderState( FOpenGLContextState& ContextState )
+void FOpenGLDynamicRHI::BindPendingShaderState()
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLShaderBindTime);
 	VERIFY_GL_SCOPE();
@@ -2897,7 +2897,6 @@ void FOpenGLDynamicRHI::BindPendingShaderState( FOpenGLContextState& ContextStat
 		if (PendingState.bAnyDirtyRealUniformBuffers[SF_Vertex])
 		{
 			BindUniformBufferBase(
-				ContextState,
 				NumUniformBuffers[SF_Vertex],
 				PendingState.BoundUniformBuffers[SF_Vertex],
 				PendingState.BoundUniformBuffersDynamicOffset[SF_Vertex],
@@ -2909,7 +2908,6 @@ void FOpenGLDynamicRHI::BindPendingShaderState( FOpenGLContextState& ContextStat
 		if (PendingState.bAnyDirtyRealUniformBuffers[SF_Pixel])
 		{
 			BindUniformBufferBase(
-				ContextState,
 				NumUniformBuffers[SF_Pixel],
 				PendingState.BoundUniformBuffers[SF_Pixel],
 				PendingState.BoundUniformBuffersDynamicOffset[SF_Pixel],
@@ -2921,7 +2919,6 @@ void FOpenGLDynamicRHI::BindPendingShaderState( FOpenGLContextState& ContextStat
 		if (NumUniformBuffers[SF_Geometry] >= 0 && PendingState.bAnyDirtyRealUniformBuffers[SF_Geometry])
 		{
 			BindUniformBufferBase(
-				ContextState,
 				NumUniformBuffers[SF_Geometry],
 				PendingState.BoundUniformBuffers[SF_Geometry],
 				PendingState.BoundUniformBuffersDynamicOffset[SF_Geometry],
@@ -3013,7 +3010,7 @@ FOpenGLBoundShaderState::~FOpenGLBoundShaderState()
 			StaticLastReleasedProgramsIndex = 0;
 		}
 
-		OnProgramDeletion(LinkedProgram->Program);
+		FOpenGLDynamicRHI::Get().OnProgramDeletion(LinkedProgram->Program);
 	}
 }
 
@@ -3084,7 +3081,7 @@ bool FOpenGLComputeShader::NeedsUAVStage(int32 UAVStageIndex) const
 	return LinkedProgram->UAVStageNeeds[UAVStageIndex];
 }
 
-void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLContextState& ContextState, FOpenGLComputeShader* ComputeShader)
+void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLComputeShader* ComputeShader)
 {
 	VERIFY_GL_SCOPE();
 	bool ForceUniformBindingUpdate = false;
@@ -3105,7 +3102,6 @@ void FOpenGLDynamicRHI::BindPendingComputeShaderState(FOpenGLContextState& Conte
 	if (PendingState.bAnyDirtyRealUniformBuffers[SF_Compute])
 	{
 		BindUniformBufferBase(
-			ContextState,
 			ComputeShader->Bindings.NumUniformBuffers,
 			PendingState.BoundUniformBuffers[SF_Compute],
 			PendingState.BoundUniformBuffersDynamicOffset[SF_Compute],

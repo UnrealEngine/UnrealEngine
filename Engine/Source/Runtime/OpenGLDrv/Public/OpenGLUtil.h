@@ -49,13 +49,13 @@ int32 GetOGLDebugOutputLevel();
 */
 GLenum GetOpenGLCubeFace(ECubeFace Face);
 
-extern bool PlatformOpenGLContextValid();
+extern bool PlatformOpenGLThreadHasRenderingContext();
 
 #if ENABLE_VERIFY_GL_THREAD
 	#define CHECK_EXPECTED_GL_THREAD() \
-		if (!PlatformOpenGLContextValid()) \
+		if (!PlatformOpenGLThreadHasRenderingContext()) \
 		{ \
-			UE_LOG(LogRHI, Fatal, TEXT("Potential use of GL context from incorrect thread. [ValidContext = %d] && [IsInGameThread() = %d, IsInRenderingThread() = %d, IsInRHIThread() = %d, IsRunningRHIInSeparateThread() = %d]"), PlatformOpenGLContextValid(), IsInGameThread(), IsInRenderingThread(), IsInRHIThread(), IsRunningRHIInSeparateThread()); \
+			UE_LOG(LogRHI, Fatal, TEXT("Potential use of GL context from incorrect thread. [IsInGameThread() = %d, IsInRenderingThread() = %d, IsInRHIThread() = %d, IsRunningRHIInSeparateThread() = %d]"), IsInGameThread(), IsInRenderingThread(), IsInRHIThread(), IsRunningRHIInSeparateThread()); \
 		}
 #else
 	#define CHECK_EXPECTED_GL_THREAD() 
@@ -99,7 +99,7 @@ extern bool PlatformOpenGLContextValid();
 
 		void CheckForErrors(int32 BeforeOrAfter)
 		{
-			check(PlatformOpenGLContextValid());
+			check(PlatformOpenGLThreadHasRenderingContext());
 
 			GLenum ErrorCode = PlatformGlGetError();
 			if (ErrorCode != GL_NO_ERROR)

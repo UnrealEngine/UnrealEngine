@@ -78,60 +78,39 @@ void FOpenGLRenderQuery::Unlink()
 	Prev = nullptr;
 }
 
-void FOpenGLRenderQuery::CheckContext()
-{
-	check(Resource);
-	if (bSharedContext)
-	{
-		check(FOpenGLDynamicRHI::GetCurrentContext() == CONTEXT_Shared);
-	}
-	else
-	{
-		check(FOpenGLDynamicRHI::GetCurrentContext() == CONTEXT_Rendering);
-	}
-}
-
 void FOpenGLRenderQuery::AcquireGlQuery()
 {
+	VERIFY_GL_SCOPE();
+
 	if (Resource != 0)
 	{
 		// Already acquired
 		return;
 	}
 
-	EOpenGLCurrentContext Context = FOpenGLDynamicRHI::GetCurrentContext();
-	if (Context == CONTEXT_Shared)
+	while (ActiveQueries.First && ActiveQueries.Count >= GRHIMaximumInFlightQueries)
 	{
-		// Don't do any pooling on the shared context.
-		bSharedContext = true;
-		FOpenGL::GenQueries(1, &Resource);
+		// We can't start another query until more become available, due to the query count limit.
+		// Block for results on the oldest in-flight queries.
+		ActiveQueries.First->CacheResult(true);
+	}
+
+	ActiveQueries.Count++;
+
+	if (PooledQueries[Type].Num())
+	{
+		Resource = PooledQueries[Type].Pop();
 	}
 	else
 	{
-		check(Context == CONTEXT_Rendering);
-
-		while (ActiveQueries.First && ActiveQueries.Count >= GRHIMaximumInFlightQueries)
-		{
-			// We can't start another query until more become available, due to the query count limit.
-			// Block for results on the oldest in-flight queries.
-			ActiveQueries.First->CacheResult(true);
-		}
-
-		ActiveQueries.Count++;
-
-		if (PooledQueries[Type].Num())
-		{
-			Resource = PooledQueries[Type].Pop();
-		}
-		else
-		{
-			FOpenGL::GenQueries(1, &Resource);
-		}
+		FOpenGL::GenQueries(1, &Resource);
 	}
 }
 
 void FOpenGLRenderQuery::ReleaseGlQuery()
 {
+	VERIFY_GL_SCOPE();
+
 	if (Resource == 0)
 	{
 		// Already released
@@ -139,22 +118,11 @@ void FOpenGLRenderQuery::ReleaseGlQuery()
 		return;
 	}
 
-	CheckContext();
+	check(ActiveQueries.Count > 0);
+	ActiveQueries.Count--;
 
-	if (bSharedContext)
-	{
-		// Don't do any pooling on the shared context.
-		FOpenGL::DeleteQueries(1, &Resource);
-		bSharedContext = false;
-	}
-	else
-	{
-		check(ActiveQueries.Count > 0);
-		ActiveQueries.Count--;
+	PooledQueries[Type].Add(Resource);
 
-		PooledQueries[Type].Add(Resource);
-	}
-	
 	Resource = 0;
 
 	Unlink();
@@ -164,10 +132,10 @@ void FOpenGLRenderQuery::Begin()
 {
 	VERIFY_GL_SCOPE();
 
-	check(Resource == 0);
+	check(!IsLinked());
 	AcquireGlQuery();
 
-	CheckContext();
+	check(Resource);
 
 	switch(Type)
 	{
@@ -196,7 +164,7 @@ void FOpenGLRenderQuery::End()
 	VERIFY_GL_SCOPE();
 	AcquireGlQuery();
 	
-	CheckContext();
+	check(Resource);
 
 	switch (Type)
 	{
@@ -224,6 +192,8 @@ void FOpenGLRenderQuery::End()
 
 bool FOpenGLRenderQuery::CacheResult(bool bWait)
 {
+	VERIFY_GL_SCOPE();
+
 	if (BOPCounter == LastCachedBOPCounter.load(std::memory_order_relaxed))
 	{
 		// Value has been cached and no newer query operation has started.
@@ -231,7 +201,7 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 		return true;
 	}
 
-	CheckContext();
+	check(Resource);
 
 	if (!bWait)
 	{
@@ -335,19 +305,16 @@ bool FOpenGLRenderQuery_RHI::GetResult(bool bWait, uint64& OutResult)
 	// The query has not yet completed, and we want to wait for results.
 	// Append an RHI thread command that will force a readback of the GL query, then flush the RHI thread.
 	//	
-	RHICmdList.EnqueueLambda([Counter = TOPCounter, this](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this](FRHICommandListImmediate&)
 	{
-		if (BOPCounter != Counter)
-		{
-			// Query result is not ready yet. Fetch it...
-			CacheResult(true);
-		}
+		// Fetch the query result if it hasn't arrived yet...
+		CacheResult(true);
 	});
 
 	// Wait for the above lambda to execute
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
-	checkf(TOPCounter == BOPCounter, TEXT("Attempting to get data from an RHI render query which was never issued."));
+	checkf(TOPCounter == LastCachedBOPCounter, TEXT("Attempting to get data from an RHI render query which was never issued."));
 	check(!IsLinked());
 
 	OutResult = FOpenGLRenderQuery::GetResult();
@@ -356,6 +323,12 @@ bool FOpenGLRenderQuery_RHI::GetResult(bool bWait, uint64& OutResult)
 
 void FOpenGLRenderQuery::PollQueryResults()
 {
+	if (!PlatformOpenGLThreadHasRenderingContext())
+	{
+		// Don't poll queries if this thread doesn't own the GL context.
+		return;
+	}
+
 	if (ActiveQueries.First)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PollQueryResults);
@@ -802,7 +775,7 @@ void FOpenGLGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPU
 
 void FOpenGLGPUFence::PollFencesUntil(FGraphEvent* Target)
 {
-	if (FOpenGLDynamicRHI::GetCurrentContext() != CONTEXT_Rendering && !Target)
+	if (!PlatformOpenGLThreadHasRenderingContext() && !Target)
 	{
 		// Don't poll fences if this thread doesn't own the GL context.
 		return;

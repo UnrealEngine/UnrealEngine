@@ -48,17 +48,12 @@ struct FPlatformOpenGLDevice
 {
 	bool TargetDirty;
 
-	void SetCurrentSharedContext();
 	void SetCurrentRenderingContext();
-	void SetupCurrentContext();
-	void SetCurrentNULLContext();
 
 	FPlatformOpenGLDevice();
 	~FPlatformOpenGLDevice();
 	void Init();
 	void LoadEXT();
-	void Terminate();
-	void ReInit();
 };
 
 
@@ -178,17 +173,23 @@ void FPlatformOpenGLDevice::Init()
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FPlatformOpenGLDevice:Init"));
 	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-	AndroidEGL::GetInstance()->InitSurface(false, bCreateSurface);
+	AndroidEGL::GetInstance()->InitRenderSurface(false, bCreateSurface);
 
 	LoadEXT();
 	PlatformRenderingContextSetup(this);
-
-	InitDefaultGLContextState();
 	InitDebugContext();
+	{
+		VERIFY_GL_SCOPE();
 
-	PlatformSharedContextSetup(this);
+		GLuint* DefaultVao = &AndroidEGL::GetInstance()->GetRenderingContext()->DefaultVertexArrayObject;
+
+		if (*DefaultVao == 0)
+		{
+			glGenVertexArrays(1, DefaultVao);
+			glBindVertexArray(*DefaultVao);
+		}
+	}
 	InitDefaultGLContextState();
-	InitDebugContext();
 
 	AndroidEGL::GetInstance()->InitBackBuffer(); //can be done only after context is made current.
 
@@ -299,17 +300,10 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device)
 {
 	Device->SetCurrentRenderingContext();
-	Device->SetupCurrentContext();
 }
 
 void PlatformFlushIfNeeded()
 {
-}
-
-void PlatformSharedContextSetup(FPlatformOpenGLDevice* Device)
-{
-	Device->SetCurrentSharedContext();
-	Device->SetupCurrentContext();
 }
 
 void PlatformNULLContextSetup()
@@ -317,9 +311,9 @@ void PlatformNULLContextSetup()
 	AndroidEGL::GetInstance()->ReleaseContextOwnership();
 }
 
-EOpenGLCurrentContext PlatformOpenGLCurrentContext(FPlatformOpenGLDevice* Device)
+bool PlatformOpenGLThreadHasRenderingContext()
 {
-	return (EOpenGLCurrentContext)AndroidEGL::GetInstance()->GetCurrentContextType();
+	return AndroidEGL::GetInstance()->ThreadHasRenderingContext();
 }
 
 void PlatformRestoreDesktopDisplayMode()
@@ -392,21 +386,7 @@ bool PlatformInitOpenGL()
 	return true;
 }
 
-bool PlatformOpenGLContextValid()
-{
-	return AndroidEGL::GetInstance()->IsCurrentContextValid();
-}
-
 // =============================================================
-
-void PlatformGetNewOcclusionQuery( GLuint* OutQuery, uint64* OutQueryContext )
-{
-}
-
-bool PlatformContextIsCurrent( uint64 QueryContext )
-{
-	return true;
-}
 
 void FPlatformOpenGLDevice::LoadEXT()
 {
@@ -520,15 +500,6 @@ int32 PlatformGlGetError()
 
 // =============================================================
 
-void PlatformReleaseOcclusionQuery( GLuint Query, uint64 QueryContext )
-{
-}
-
-void FPlatformOpenGLDevice::SetCurrentSharedContext()
-{
-	AndroidEGL::GetInstance()->SetCurrentSharedContext();
-}
-
 void PlatformDestroyOpenGLDevice(FPlatformOpenGLDevice* Device)
 {
 	delete Device;
@@ -537,32 +508,6 @@ void PlatformDestroyOpenGLDevice(FPlatformOpenGLDevice* Device)
 void FPlatformOpenGLDevice::SetCurrentRenderingContext()
 {
 	AndroidEGL::GetInstance()->AcquireCurrentRenderingContext();
-}
-
-void FPlatformOpenGLDevice::SetupCurrentContext()
-{
-	GLuint* DefaultVao = nullptr;
-	EOpenGLCurrentContext ContextType = (EOpenGLCurrentContext)AndroidEGL::GetInstance()->GetCurrentContextType();
-
-	if (ContextType == CONTEXT_Rendering)
-	{
-		DefaultVao = &AndroidEGL::GetInstance()->GetRenderingContext()->DefaultVertexArrayObject;
-	}
-	else if (ContextType == CONTEXT_Shared)
-	{
-		DefaultVao = &AndroidEGL::GetInstance()->GetSharedContext()->DefaultVertexArrayObject;
-	}
-	else
-	{
-		//Invalid or Other return
-		return;
-	}
-	
-	if (*DefaultVao == 0)
-	{
-		glGenVertexArrays(1, DefaultVao);
-		glBindVertexArray(*DefaultVao);
-	}
 }
 
 //--------------------------------

@@ -36,17 +36,6 @@ class FOpenGLLinkedProgram;
 class FOpenGLTexture;
 typedef TArray<ANSICHAR> FAnsiCharArray;
 
-
-extern void OnBufferDeletion( GLuint BufferResource );
-extern void OnPixelBufferDeletion( GLuint PixelBufferResource );
-extern void OnUniformBufferDeletion( GLuint UniformBufferResource, uint32 AllocatedSize, bool bStreamDraw, uint32 Offset, uint8* Pointer );
-extern void OnProgramDeletion( GLint ProgramResource );
-
-extern void CachedBindBuffer( GLenum Type, GLuint Buffer );
-extern void CachedBindPixelUnpackBuffer( GLenum Type, GLuint Buffer );
-extern void CachedBindUniformBuffer( GLuint Buffer );
-extern bool IsUniformBufferBound( GLuint Buffer );
-
 namespace OpenGLConsoleVariables
 {
 	extern int32 bUseMapBuffer;
@@ -105,10 +94,23 @@ private:
 	class FOpenGLView* LinkedViews = nullptr;
 };
 
-typedef void (*BufferBindFunction)( GLenum Type, GLuint Buffer );
+class FOpenGLBufferBase
+{
+protected:
+	FOpenGLBufferBase(GLenum Type)
+		: Type(Type)
+	{}
 
-template <typename BaseType, BufferBindFunction BufBind>
-class TOpenGLBuffer : public BaseType
+public:
+	GLenum Type;
+	GLuint Resource = 0;
+
+	void Bind();
+	void OnBufferDeletion();
+};
+
+template <typename BaseType>
+class TOpenGLBuffer : public BaseType, public FOpenGLBufferBase
 {
 	void LoadData(uint32 InOffset, uint32 InSize, const void* InData)
 	{
@@ -145,14 +147,7 @@ class TOpenGLBuffer : public BaseType
 public:
 	TOpenGLBuffer(FRHICommandListBase* RHICmdList, GLenum InType, FRHIBufferDesc const& BufferDesc, const void *InData)
 		: BaseType(BufferDesc)
-		, Resource(0)
-		, Type(InType)
-		, bIsLocked(false)
-		, bIsLockReadOnly(false)
-		, bLockBufferWasAllocated(false)
-		, LockSize(0)
-		, LockOffset(0)
-		, LockBuffer(nullptr)
+		, FOpenGLBufferBase(InType)
 	{
 		if (RHICmdList && RHICmdList->IsTopOfPipe() && InData)
 		{
@@ -166,7 +161,6 @@ public:
 			VERIFY_GL_SCOPE();
 
 			FOpenGL::GenBuffers(1, &Resource);
-			check(Type != GL_UNIFORM_BUFFER || !IsUniformBufferBound(Resource));
 
 			Bind();
 
@@ -200,13 +194,7 @@ public:
 		ReleaseOwnership();
 	}
 
-	void Bind()
-	{
-		VERIFY_GL_SCOPE();
-		BufBind(Type, Resource);
-	}
-
-	uint8 *Lock(uint32 InOffset, uint32 InSize, bool bReadOnly, bool bDiscard)
+	uint8* Lock(uint32 InOffset, uint32 InSize, bool bReadOnly, bool bDiscard)
 	{
 		SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLMapBufferTime);
 		check(InOffset + InSize <= BaseType::GetSize());
@@ -304,7 +292,7 @@ public:
 		return Data;
 	}
 
-	uint8 *LockWriteOnlyUnsynchronized(uint32 InOffset, uint32 InSize, bool bDiscard)
+	uint8* LockWriteOnlyUnsynchronized(uint32 InOffset, uint32 InSize, bool bDiscard)
 	{
 		//SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLMapBufferTime);
 		check(InOffset + InSize <= BaseType::GetSize());
@@ -505,11 +493,10 @@ public:
 				}
 			}
 
-			if (BaseType::OnDelete(Resource, BaseType::GetSize(), false, 0))
-			{
-				FOpenGL::DeleteBuffers(1, &Resource);
-				Resource = 0;
-			}
+			OnBufferDeletion();
+
+			FOpenGL::DeleteBuffers(1, &Resource);
+			Resource = 0;
 
 			LockBuffer = nullptr;
 			OpenGLBufferStats::UpdateBufferStats(BaseType::GetDesc(), false);
@@ -520,17 +507,14 @@ public:
 		BaseType::ReleaseOwnership();
 	}
 
-	GLuint Resource;
-	GLenum Type;
-
 private:
-	uint32 bIsLocked : 1;
-	uint32 bIsLockReadOnly : 1;
-	uint32 bLockBufferWasAllocated : 1;
+	uint32 bIsLocked               : 1 = false;
+	uint32 bIsLockReadOnly         : 1 = false;
+	uint32 bLockBufferWasAllocated : 1 = false;
 
-	GLuint LockSize;
-	GLuint LockOffset;
-	void* LockBuffer;
+	GLuint LockSize = 0;
+	GLuint LockOffset = 0;
+	void* LockBuffer = nullptr;
 
 	// A cached allocation that can be reused. The same allocation can never be in CachedBuffer and LockBuffer at the same time.
 	void* CachedBuffer = nullptr;
@@ -544,12 +528,6 @@ public:
 	FOpenGLBasePixelBuffer(FRHIBufferDesc const& BufferDesc)
 		: Desc(BufferDesc)
 	{}
-
-	static bool OnDelete(GLuint Resource,uint32 Size,bool bStreamDraw,uint32 Offset)
-	{
-		OnPixelBufferDeletion(Resource);
-		return true;
-	}
 
 	const FRHIBufferDesc& GetDesc() const { return Desc; }
 	uint32 GetSize() const { return Desc.Size; }
@@ -603,16 +581,10 @@ public:
 		LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(ELLMTag::Meshes, -(int64)GetSize(), ELLMTracker::Default, ELLMAllocType::None);
 		FRHIBuffer::ReleaseOwnership();
 	}
-
-	static bool OnDelete(GLuint Resource,uint32 Size,bool bStreamDraw,uint32 Offset)
-	{
-		OnBufferDeletion(Resource);
-		return true;
-	}
 };
 
-typedef TOpenGLBuffer<FOpenGLBasePixelBuffer, CachedBindPixelUnpackBuffer> FOpenGLPixelBuffer;
-typedef TOpenGLBuffer<FOpenGLBaseBuffer, CachedBindBuffer> FOpenGLBuffer;
+typedef TOpenGLBuffer<FOpenGLBasePixelBuffer> FOpenGLPixelBuffer;
+typedef TOpenGLBuffer<FOpenGLBaseBuffer     > FOpenGLBuffer;
 
 struct FOpenGLEUniformBufferData : public FRefCountedObject
 {
@@ -1113,6 +1085,7 @@ private:
 
 	void Fill2DGLTextureImage(const FOpenGLTextureFormat& GLFormat, const bool bSRGB, uint32 MipIndex, const void* LockedBuffer, uint32 LockedSize, uint32 ArrayIndex);
 
+public:
 	uint32 GetEffectiveSizeZ() const
 	{
 		FRHITextureDesc const& Desc = GetDesc();
@@ -1138,9 +1111,9 @@ public:
 	// Pointer to current sampler state in this unit
 	class FOpenGLSamplerState* SamplerState = nullptr;
 
-private:
 	TArray<TRefCountPtr<FOpenGLPixelBuffer>> PixelBuffers;
 
+private:
 	/** Bitfields marking whether we have allocated storage for each mip */
 	TBitArray<TInlineAllocator<1> > bAllocatedStorage;
 
@@ -1195,8 +1168,6 @@ private:
 	/** The query resource. */
 	GLuint Resource = 0;
 
-	uint8 bSharedContext : 1 = false;
-
 protected:
 	EType const Type : 2;
 
@@ -1234,8 +1205,6 @@ private:
 	void Unlink();
 
 	void SetResult(uint64 Value);
-
-	void CheckContext();
 };
 
 class FOpenGLRenderQuery_RHI : public FRHIRenderQuery, public FOpenGLRenderQuery

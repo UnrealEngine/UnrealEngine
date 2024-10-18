@@ -30,12 +30,6 @@
 
 #define FOpenGLCachedUniformBuffer_Invalid 0xFFFFFFFF
 
-class FOpenGLDynamicRHI;
-class FResourceBulkDataInterface;
-struct FOpenGLResourceBinder;
-struct Rect;
-enum EOpenGLCurrentContext : int8;
-
 template<class T> struct TOpenGLResourceTraits;
 
 #if (RHI_NEW_GPU_PROFILER == 0)
@@ -263,8 +257,6 @@ public:
 
 	friend class FOpenGLViewport;
 
-	static EOpenGLCurrentContext GetCurrentContext();
-
 	/** Initialization constructor. */
 	FOpenGLDynamicRHI();
 
@@ -482,14 +474,13 @@ public:
 	void Cleanup();
 
 	void PurgeFramebufferFromCaches(GLuint Framebuffer);
-	void OnBufferDeletion(GLuint VertexBufferResource);
-	void OnPixelBufferDeletion(GLuint PixelBufferResource);
-	void OnUniformBufferDeletion(GLuint UniformBufferResource,uint32 AllocatedSize,bool bStreamDraw);
+	void OnBufferDeletion(GLenum Type, GLuint BufferResource);
 	void OnProgramDeletion(GLint ProgramResource);
 	void InvalidateTextureResourceInCache(GLuint Resource);
 	void InvalidateUAVResourceInCache(GLuint Resource);
+
 	/** Set a resource on texture target of a specific real OpenGL stage. Goes through cache to eliminate redundant calls. */
-	FORCEINLINE void CachedSetupTextureStage(FOpenGLContextState& ContextState, GLint TextureIndex, GLenum Target, GLuint Resource, GLint BaseMip, GLint NumMips)
+	FORCEINLINE void CachedSetupTextureStage(GLint TextureIndex, GLenum Target, GLuint Resource, GLint BaseMip, GLint NumMips)
 	{
 		FTextureStage& TextureState = ContextState.Textures[TextureIndex];
 		const bool bSameTarget = (TextureState.Target == Target);
@@ -500,69 +491,67 @@ public:
 			// Nothing changed, no need to update
 			return;
 		}
-		CachedSetupTextureStageInner(ContextState, TextureIndex, Target, Resource, BaseMip, NumMips);
+
+		CachedSetupTextureStageInner(TextureIndex, Target, Resource, BaseMip, NumMips);
 	}
 
-	void CachedSetupTextureStageInner(FOpenGLContextState& ContextState, GLint TextureIndex, GLenum Target, GLuint Resource, GLint BaseMip, GLint NumMips);
-	void CachedSetupUAVStage(FOpenGLContextState& ContextState, GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access, GLint Level);
+	void CachedSetupTextureStageInner(GLint TextureIndex, GLenum Target, GLuint Resource, GLint BaseMip, GLint NumMips);
+	void CachedSetupUAVStage(GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access, GLint Level);
 	void UpdateSRV(FOpenGLShaderResourceView* SRV);
-	FOpenGLContextState& GetContextStateForCurrentContext();
 
-	FORCEINLINE void CachedBindArrayBuffer( FOpenGLContextState& ContextState, GLuint Buffer )
+	void CachedBindUniformBuffer(GLuint Buffer)
 	{
-		VERIFY_GL_SCOPE();
-		if( ContextState.ArrayBufferBound != Buffer )
-		{
-			glBindBuffer( GL_ARRAY_BUFFER, Buffer );
-			ContextState.ArrayBufferBound = Buffer;
-		}
-	}
+		check(FOpenGL::SupportsUniformBuffers());
 
-	void CachedBindElementArrayBuffer( FOpenGLContextState& ContextState, GLuint Buffer )
-	{
 		VERIFY_GL_SCOPE();
-		if( ContextState.ElementArrayBufferBound != Buffer )
+		if (ContextState.UniformBufferBound != Buffer)
 		{
-			glBindBuffer( GL_ELEMENT_ARRAY_BUFFER, Buffer );
-			ContextState.ElementArrayBufferBound = Buffer;
-		}
-	}
-	
-	FORCEINLINE void CachedBindStorageBuffer( FOpenGLContextState& ContextState, GLuint Buffer )
-	{
-		VERIFY_GL_SCOPE();
-		if( ContextState.StorageBufferBound != Buffer )
-		{
-			glBindBuffer( GL_SHADER_STORAGE_BUFFER, Buffer );
-			ContextState.StorageBufferBound = Buffer;
-		}
-	}
-
-	void CachedBindPixelUnpackBuffer( FOpenGLContextState& ContextState, GLuint Buffer )
-	{
-		VERIFY_GL_SCOPE();
-
-		if( ContextState.PixelUnpackBufferBound != Buffer )
-		{
-			glBindBuffer( GL_PIXEL_UNPACK_BUFFER, Buffer );
-			ContextState.PixelUnpackBufferBound = Buffer;
-		}
-	}
-
-	void CachedBindUniformBuffer( FOpenGLContextState& ContextState, GLuint Buffer )
-	{
-		VERIFY_GL_SCOPE();
-		check(IsInRenderingThread()||IsInRHIThread());
-		if( ContextState.UniformBufferBound != Buffer )
-		{
-			glBindBuffer( GL_UNIFORM_BUFFER, Buffer );
+			glBindBuffer(GL_UNIFORM_BUFFER, Buffer);
 			ContextState.UniformBufferBound = Buffer;
 		}
 	}
 
-	bool IsUniformBufferBound( FOpenGLContextState& ContextState, GLuint Buffer ) const
+	void CachedBindBuffer(GLenum Type, GLuint Buffer)
 	{
-		return ( ContextState.UniformBufferBound == Buffer );
+		VERIFY_GL_SCOPE();
+		switch (Type)
+		{
+		case GL_ARRAY_BUFFER:
+			if (ContextState.ArrayBufferBound != Buffer)
+			{
+				glBindBuffer(GL_ARRAY_BUFFER, Buffer);
+				ContextState.ArrayBufferBound = Buffer;
+			}
+			break;
+
+		case GL_ELEMENT_ARRAY_BUFFER:
+			if (ContextState.ElementArrayBufferBound != Buffer)
+			{
+				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, Buffer);
+				ContextState.ElementArrayBufferBound = Buffer;
+			}
+			break;
+
+		case GL_SHADER_STORAGE_BUFFER:
+			if (ContextState.StorageBufferBound != Buffer)
+			{
+				glBindBuffer(GL_SHADER_STORAGE_BUFFER, Buffer);
+				ContextState.StorageBufferBound = Buffer;
+			}
+			break;
+
+		case GL_PIXEL_UNPACK_BUFFER:
+			if (ContextState.PixelUnpackBufferBound != Buffer)
+			{
+				glBindBuffer(GL_PIXEL_UNPACK_BUFFER, Buffer);
+				ContextState.PixelUnpackBufferBound = Buffer;
+			}
+			break;
+
+		default:
+			checkNoEntry();
+			break;
+		}
 	}
 
 	FOpenGLSamplerState* GetPointSamplerState() const { return (FOpenGLSamplerState*)PointSamplerState.GetReference(); }
@@ -680,6 +669,8 @@ public:
 	GLuint GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTargets, FOpenGLTexture** RenderTargets, const uint32* ArrayIndices, const uint32* MipmapLevels, FOpenGLTexture* DepthStencilTarget);
 	GLuint GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTargets, FOpenGLTexture** RenderTargets, const uint32* ArrayIndices, const uint32* MipmapLevels, FOpenGLTexture* DepthStencilTarget, int32 NumRenderingSamples);
 	
+	void ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex, uint32 ArrayIndex);
+
 private:
 	FBoundShaderStateRHIRef RHICreateBoundShaderState_Internal(FRHIVertexDeclaration* VertexDeclaration, FRHIVertexShader* VertexShader, FRHIPixelShader* PixelShader, FRHIGeometryShader* GeometryShader, bool FromPSOFileCache);
 
@@ -697,17 +688,12 @@ private:
 	TRefCountPtr<FOpenGLViewport>		DrawingViewport;
 	bool								bRevertToSharedContextAfterDrawingViewport = false;
 
-	bool								bIsRenderingContextAcquired = false;
-
 	EPrimitiveType						PrimitiveType = PT_Num;
 
 	/** A history of the most recently used bound shader states, used to keep transient bound shader states from being recreated for each use. */
 	TGlobalResource< TBoundShaderStateHistory<10000> > BoundShaderStateHistory;
 
-	/** Per-context state caching */
-	FOpenGLContextState	SharedContextState;
-	FOpenGLContextState	RenderingContextState;
-	FOpenGLContextState* CachedContextState = nullptr;
+	FOpenGLContextState	ContextState;
 
 	template <typename TRHIShader>
 	void ApplyStaticUniformBuffers(TRHIShader* Shader);
@@ -753,16 +739,19 @@ private:
 
 	void InitializeStateResources();
 
-	void SetupVertexArrays(FOpenGLContextState& ContextCache, uint32 BaseVertexIndex, FOpenGLStream* Streams, uint32 NumStreams, uint32 MaxVertices);
+	void SetupVertexArrays(uint32 BaseVertexIndex, FOpenGLStream* Streams, uint32 NumStreams, uint32 MaxVertices);
+
+	void SetupDraw(FOpenGLBuffer* IndexBuffer, uint32 BaseVertexIndex, uint32 MaxVertices);
+	void SetupDispatch();
 
 	/** needs to be called before each draw call */
-	void BindPendingFramebuffer( FOpenGLContextState& ContextState );
-	void BindPendingShaderState( FOpenGLContextState& ContextState );
-	void BindPendingComputeShaderState( FOpenGLContextState& ContextState, FOpenGLComputeShader* ComputeShader );
-	void UpdateRasterizerStateInOpenGLContext( FOpenGLContextState& ContextState );
-	void UpdateDepthStencilStateInOpenGLContext( FOpenGLContextState& ContextState );
-	void UpdateScissorRectInOpenGLContext( FOpenGLContextState& ContextState );
-	void UpdateViewportInOpenGLContext( FOpenGLContextState& ContextState );
+	void BindPendingFramebuffer();
+	void BindPendingShaderState();
+	void BindPendingComputeShaderState(FOpenGLComputeShader* ComputeShader);
+	void UpdateRasterizerStateInOpenGLContext();
+	void UpdateDepthStencilStateInOpenGLContext();
+	void UpdateScissorRectInOpenGLContext();
+	void UpdateViewportInOpenGLContext();
 	
 	template <class ShaderType> void SetResourcesFromTables(ShaderType* Shader);
 	FORCEINLINE void CommitGraphicsResourceTables()
@@ -776,15 +765,15 @@ private:
 	void CommitComputeResourceTables(FOpenGLComputeShader* ComputeShader);
 	void CommitNonComputeShaderConstants();
 	void CommitComputeShaderConstants(FOpenGLComputeShader* ComputeShader);
-	void SetPendingBlendStateForActiveRenderTargets( FOpenGLContextState& ContextState );
+	void SetPendingBlendStateForActiveRenderTargets();
 	
-	void SetupTexturesForDraw( FOpenGLContextState& ContextState);
 	template <typename StateType>
-	void SetupTexturesForDraw( FOpenGLContextState& ContextState, const StateType& ShaderState, int32 MaxTexturesNeeded);
+	void SetupTexturesForDraw(const StateType& ShaderState, int32 MaxTexturesNeeded);
+	void SetupTexturesForDraw();
 
-	void SetupUAVsForDraw(FOpenGLContextState& ContextState);
-	void SetupUAVsForCompute(FOpenGLContextState& ContextState, const FOpenGLComputeShader* ComputeShader);
-	void SetupUAVsForProgram(FOpenGLContextState& ContextState, const TBitArray<>& NeededBits, int32 MaxUAVUnitUsed);
+	void SetupUAVsForDraw();
+	void SetupUAVsForCompute(const FOpenGLComputeShader* ComputeShader);
+	void SetupUAVsForProgram(const TBitArray<>& NeededBits, int32 MaxUAVUnitUsed);
 
 	void RHIClearMRT(const bool* bClearColorArray, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
@@ -795,18 +784,41 @@ public:
 	void InternalSetShaderBufferUAV(GLint UAVIndex, GLuint Resource);
 	void InternalSetSamplerStates(GLint TextureIndex, FOpenGLSamplerState* SamplerState);
 	void InitializeGLTextureInternal(FOpenGLTexture* Texture, void const* BulkDataPtr, uint64 BulkDataSize);
+
+	void ClearCachedAttributeState(int32 PositionAttrib, int32 TexCoordsAttrib);
+
 private:
 
-	void ApplyTextureStage(FOpenGLContextState& ContextState, GLint TextureIndex, const FTextureStage& TextureStage, FOpenGLSamplerState* SamplerState);
+	void ApplyTextureStage(GLint TextureIndex, const FTextureStage& TextureStage, FOpenGLSamplerState* SamplerState);
 
-	void ReadSurfaceDataRaw(FOpenGLContextState& ContextState, FRHITexture* TextureRHI,FIntRect Rect,TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags);
+	void ReadSurfaceDataRaw(FRHITexture* TextureRHI, FIntRect Rect, TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags);
 
-	void BindUniformBufferBase(FOpenGLContextState& ContextState, int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate);
+	void BindUniformBufferBase(int32 NumUniformBuffers, FRHIUniformBuffer** BoundUniformBuffers, uint32* DynamicOffsets, uint32 FirstUniformBuffer, bool ForceUpdate);
 
-	void ClearCurrentFramebufferWithCurrentScissor(FOpenGLContextState& ContextState, int8 ClearType, int32 NumClearColors, const bool* bClearColorArray, const FLinearColor* ClearColorArray, float Depth, uint32 Stencil);
+	void ClearCurrentFramebufferWithCurrentScissor(int8 ClearType, int32 NumClearColors, const bool* bClearColorArray, const FLinearColor* ClearColorArray, float Depth, uint32 Stencil);
 
 	FTextureLockTracker GLLockTracker;
 
+	class FOpenGLFenceKick
+	{
+	public:
+		FOpenGLFenceKick(FOpenGLDynamicRHI* RHI)
+			: RHI(*RHI)
+		{}
+		~FOpenGLFenceKick();
+
+		void OnDrawCall();
+		void Reset();
+
+	private:
+		void InsertKick();
+
+		TArray<UGLsync> Syncs;
+		int32 DrawCounter = 0;
+		GLuint LastSeenFramebuffer = 0;
+
+		FOpenGLDynamicRHI& RHI;
+	} KickHint { this };
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -26,8 +26,6 @@
 // UE_LOG(LogRHI, Log, TEXT("  " #IntEnum ": %d"), Value_##IntEnum)
 // #endif
 
-
-
 #if !defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER) && !(defined(_MSC_VER) && _MSC_VER >= 1900)
 #define LOG_AND_GET_GL_INT(IntEnum, Default, Dest) \
 		do \
@@ -65,9 +63,6 @@
 		GDisableOpenGLDebugOutput = false; \
 		} \
 	while (0)
-
-struct FPlatformOpenGLContext;
-struct FPlatformOpenGLDevice;
 
 /**
  * The OpenGL RHI stats.
@@ -117,15 +112,6 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("Uniform bind time"),STAT_OpenGLUniformBindTime,S
 DECLARE_CYCLE_STAT_EXTERN(TEXT("VBO setup time"),STAT_OpenGLVBOSetupTime,STATGROUP_OpenGLRHI, );
 #endif
 
-enum EOpenGLCurrentContext : int8
-{
-	CONTEXT_Other = -2,
-	CONTEXT_Invalid = -1,
-	CONTEXT_Shared = 0,
-	CONTEXT_Rendering = 1,
-//	CONTEXT_TextureStreaming = 2,
-};
-
 /*------------------------------------------------------------------------------
 	All platforms using OpenGL must implement the following API.
 ------------------------------------------------------------------------------*/
@@ -144,29 +130,15 @@ struct FPlatformOpenGLDevice;
 bool PlatformInitOpenGL();
 
 /**
- * Returns true, if current thread has a valid OpenGL context selected, false otherwise.
- * Useful for debugging.
- */
-bool PlatformOpenGLContextValid();
-
-/**
  * Just a glGetError() call. Added to make it possible to compile GL_VERIFY macros in
  * other projects than OpenGLDrv.
  */
 int32 PlatformGlGetError();
 
 /**
- * Say which of the standard UE OpenGL contexts is currently in use. This is used by OpenGLDrv to
- * decide which of the context cache objects to use for mirroring OpenGL context state in
- * order to optimize out redundant OpenGL calls.
+ * Returns true when the calling thread owns the OpenGL rendering context.
  */
-EOpenGLCurrentContext PlatformOpenGLCurrentContext(FPlatformOpenGLDevice* Device);
-
-/**
- * Check if the query's OpenGL context is a current one. If it's not, there's no sense in issuing
- * OpenGL command for this query and it must be released and recreated.
- */
-bool PlatformContextIsCurrent( uint64 QueryContext );
+bool PlatformOpenGLThreadHasRenderingContext();
 
 /**
  * Create the OpenGL device, encompassing all data needed to handle set of OpenGL contexts
@@ -207,12 +179,6 @@ void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device);
 
 // Some platforms require flushing and rebinding renderbuffers after context/thread changes
 void PlatformFlushIfNeeded();
-
-/**
- * Set up shared context on current thread. This thread should be always set on main game thread (expect at times
- * when main game thread is doing the rendering for the rendering thread that doesn't exist).
- */
-void PlatformSharedContextSetup(FPlatformOpenGLDevice* Device);
 
 /**
  * This is used to detach an OpenGL context from current thread.

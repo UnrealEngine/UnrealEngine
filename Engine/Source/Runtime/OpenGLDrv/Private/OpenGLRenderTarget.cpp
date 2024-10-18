@@ -43,12 +43,10 @@ public:
 		const uint32* InRenderTargetArrayIndices,
 		const uint32* InRenderTargetMipmapLevels,
 		FOpenGLTexture* InDepthStencilTarget,
-		int32 InNumRenderingSamples,
-		EOpenGLCurrentContext InContext
+		int32 InNumRenderingSamples
 		)
 		:	DepthStencilTarget(InDepthStencilTarget)
 		,	NumRenderingSamples(InNumRenderingSamples)
-		,	Context(InContext)
 	{
 		uint32 RenderTargetIndex;
 		for( RenderTargetIndex = 0; RenderTargetIndex < InNumRenderTargets; ++RenderTargetIndex )
@@ -76,8 +74,7 @@ public:
 		return	
 			!FMemory::Memcmp(A.RenderTargets, B.RenderTargets, sizeof(A.RenderTargets) ) && 
 			A.DepthStencilTarget == B.DepthStencilTarget &&
-			A.NumRenderingSamples == B.NumRenderingSamples &&
-			A.Context == B.Context;
+			A.NumRenderingSamples == B.NumRenderingSamples;
 	}
 
 	/**
@@ -87,7 +84,7 @@ public:
 	*/
 	friend uint32 GetTypeHash(const FOpenGLFramebufferKey &Key)
 	{
-		return FCrc::MemCrc_DEPRECATED(Key.RenderTargets, sizeof(Key.RenderTargets)) ^ GetTypeHash(Key.DepthStencilTarget) ^ GetTypeHash(Key.NumRenderingSamples) ^ GetTypeHash(Key.Context);
+		return FCrc::MemCrc_DEPRECATED(Key.RenderTargets, sizeof(Key.RenderTargets)) ^ GetTypeHash(Key.DepthStencilTarget) ^ GetTypeHash(Key.NumRenderingSamples);
 	}
 
 	const FOpenGLTexture* GetRenderTarget( int32 Index ) const { return RenderTargets[Index].Texture; }
@@ -99,7 +96,6 @@ private:
 	RenderTargetInfo RenderTargets[MaxSimultaneousRenderTargets];
 	FOpenGLTexture* DepthStencilTarget;
 	int32 NumRenderingSamples; // MSAA on tile
-	EOpenGLCurrentContext Context;
 };
 
 static void ConditionallyAllocateRenderbufferStorage(FOpenGLTexture& RenderTarget)
@@ -144,7 +140,7 @@ GLuint FOpenGLDynamicRHI::GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTarge
 
 	check( NumSimultaneousRenderTargets <= MaxSimultaneousRenderTargets );
 
-	uint32 FramebufferRet = GetOpenGLFramebufferCache().FindRef(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples, PlatformOpenGLCurrentContext(PlatformDevice)));
+	uint32 FramebufferRet = GetOpenGLFramebufferCache().FindRef(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples));
 	if( FramebufferRet > 0 )
 	{
 		// Found and is valid. We never store zero as a result, increasing all results by 1 to avoid range overlap.
@@ -210,7 +206,7 @@ GLuint FOpenGLDynamicRHI::GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTarge
 		FOpenGL::ReadBuffer(GL_NONE);
 		FOpenGL::DrawBuffer(GL_COLOR_ATTACHMENT0);
 
-		GetOpenGLFramebufferCache().Add(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples, PlatformOpenGLCurrentContext(PlatformDevice)), Framebuffer + 1);
+		GetOpenGLFramebufferCache().Add(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples), Framebuffer + 1);
 		
 		return Framebuffer;
 	}
@@ -367,7 +363,7 @@ GLuint FOpenGLDynamicRHI::GetOpenGLFramebuffer(uint32 NumSimultaneousRenderTarge
 	
 	FOpenGL::CheckFrameBuffer();
 
-	GetOpenGLFramebufferCache().Add(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples, PlatformOpenGLCurrentContext(PlatformDevice)), Framebuffer+1);
+	GetOpenGLFramebufferCache().Add(FOpenGLFramebufferKey(NumSimultaneousRenderTargets, RenderTargets, ArrayIndices, MipmapLevels, DepthStencilTarget, NumRenderingSamples), Framebuffer+1);
 
 	return Framebuffer;
 }
@@ -421,7 +417,7 @@ void FOpenGLDynamicRHI::PurgeFramebufferFromCaches( GLuint Framebuffer )
 {
 	VERIFY_GL_SCOPE();
 
-	if( Framebuffer == PendingState.Framebuffer )
+	if (Framebuffer == PendingState.Framebuffer)
 	{
 		PendingState.Framebuffer = 0;
 		FMemory::Memset(PendingState.RenderTargets, 0, sizeof(PendingState.RenderTargets));
@@ -431,18 +427,13 @@ void FOpenGLDynamicRHI::PurgeFramebufferFromCaches( GLuint Framebuffer )
 		PendingState.bFramebufferSetupInvalid = true;
 	}
 
-	if( Framebuffer == SharedContextState.Framebuffer )
+	if (Framebuffer == ContextState.Framebuffer)
 	{
-		SharedContextState.Framebuffer = -1;
-	}
-
-	if( Framebuffer == RenderingContextState.Framebuffer )
-	{
-		RenderingContextState.Framebuffer = -1;
+		ContextState.Framebuffer = -1;
 	}
 }
 
-void FOpenGLDynamicRHI::ReadSurfaceDataRaw(FOpenGLContextState& ContextState, FRHITexture* TextureRHI,FIntRect Rect,TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags)
+void FOpenGLDynamicRHI::ReadSurfaceDataRaw(FRHITexture* TextureRHI, FIntRect Rect, TArray<uint8>& OutData, FReadSurfaceDataFlags InFlags)
 {
 	VERIFY_GL_SCOPE();
 
@@ -753,14 +744,13 @@ void FOpenGLDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI,FIntRect Rect
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	
 	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
-		{
-			TArray<uint8> Temp;
+	{
+		TArray<uint8> Temp;
 
-			FOpenGLContextState& ContextState = GetContextStateForCurrentContext();
+		ReadSurfaceDataRaw(TextureRHI, Rect, Temp, InFlags);
+		FMemory::Memcpy(OutData.GetData(), Temp.GetData(), Size * sizeof(FColor));
+	});
 
-			ReadSurfaceDataRaw(ContextState, TextureRHI, Rect, Temp, InFlags);
-			FMemory::Memcpy(OutData.GetData(), Temp.GetData(), Size * sizeof(FColor));
-		});
 	RHITHREAD_GLTRACE_BLOCKING;
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 }
@@ -807,7 +797,7 @@ void FOpenGLDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 		glReadPixels(Rect.Min.X, Rect.Min.Y, SizeX, SizeY, GL_RGBA, GL_FLOAT, OutData.GetData());
 		glPixelStorei(GL_PACK_ALIGNMENT, 4);
 
-		GetContextStateForCurrentContext().Framebuffer = (GLuint)-1;	
+		ContextState.Framebuffer = (GLuint)-1;
 	});
 	RHITHREAD_GLTRACE_BLOCKING;
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
@@ -930,7 +920,7 @@ void FOpenGLDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI,FIntRect
 			glDeleteFramebuffers( 1, &SourceFramebuffer);
 		}
 
-		GetContextStateForCurrentContext().Framebuffer = (GLuint)-1;
+		ContextState.Framebuffer = (GLuint)-1;
 	});
 	RHITHREAD_GLTRACE_BLOCKING;
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
@@ -985,7 +975,6 @@ void FOpenGLDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI,FIntRe
 		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
 
 		// Clean up
-		FOpenGLContextState& ContextState = GetContextStateForCurrentContext();
 		auto& TextureState = ContextState.Textures[0];
 		glBindTexture(GL_TEXTURE_3D, (TextureState.Target == GL_TEXTURE_3D) ? TextureState.Resource : 0);
 		glActiveTexture( GL_TEXTURE0 + ContextState.ActiveTexture );
@@ -999,7 +988,7 @@ void FOpenGLDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI,FIntRe
 
 
 
-void FOpenGLDynamicRHI::BindPendingFramebuffer( FOpenGLContextState& ContextState )
+void FOpenGLDynamicRHI::BindPendingFramebuffer()
 {
 	VERIFY_GL_SCOPE();
 
@@ -1078,7 +1067,6 @@ void FOpenGLDynamicRHI::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, con
 	}
 
 	// Reenable non-coherent framebuffer fetch if needed
-	FOpenGLContextState& ContextState = GetContextStateForCurrentContext();
 	if (!ContextState.bNonCoherentFramebufferFetchEnabled)
 	{
 		ContextState.bNonCoherentFramebufferFetchEnabled = FAndroidOpenGL::ResetNonCoherentFramebufferFetch();
@@ -1140,7 +1128,7 @@ void FOpenGLDynamicRHI::RHINextSubpass()
 	if (RenderPassInfo.SubpassHint == ESubpassHint::DepthReadSubpass ||
 		RenderPassInfo.SubpassHint == ESubpassHint::DeferredShadingSubpass)
 	{
-		if (GetContextStateForCurrentContext().bNonCoherentFramebufferFetchEnabled)
+		if (ContextState.bNonCoherentFramebufferFetchEnabled)
 		{
 			FOpenGL::FrameBufferFetchBarrier();
 		}

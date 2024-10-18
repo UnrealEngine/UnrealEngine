@@ -368,7 +368,7 @@ static void SuballocateUBO( uint32 Size, GLuint& Resource, uint32& Offset, uint8
 
 	FOpenGL::GenBuffers( 1, &Pool.Resource);
 	
-	CachedBindUniformBuffer(Pool.Resource);
+	FOpenGLDynamicRHI::Get().CachedBindUniformBuffer(Pool.Resource);
 
 	if (FOpenGL::SupportsBufferStorage() && OpenGLConsoleVariables::bUBODirectWrite)
 	{
@@ -586,7 +586,7 @@ static FUniformBufferRHIRef CreateUniformBuffer(const void* Contents, const FRHI
 				GLuint AllocatedResource = 0;
 				uint32 OffsetInBuffer = 0;
 				FOpenGL::GenBuffers(1, &AllocatedResource);
-				::CachedBindUniformBuffer(AllocatedResource);
+				FOpenGLDynamicRHI::Get().CachedBindUniformBuffer(AllocatedResource);
 				glBufferData(GL_UNIFORM_BUFFER, AllocatedSize, NULL, bStreamDraw ? GL_STREAM_DRAW : GL_STATIC_DRAW);
 				NewUniformBuffer->SetGLUniformBufferParams(AllocatedResource, OffsetInBuffer, nullptr, AllocatedSize, EmulatedUniformDataRef, bStreamDraw);
 			});
@@ -748,7 +748,7 @@ FUniformBufferRHIRef FOpenGLDynamicRHI::RHICreateUniformBuffer(const void* Conte
 					RHICmdList.EnqueueLambda([AllocatedResource](FRHICommandListImmediate&)
 					{
 						VERIFY_GL_SCOPE();
-						::CachedBindUniformBuffer(AllocatedResource);
+						FOpenGLDynamicRHI::Get().CachedBindUniformBuffer(AllocatedResource);
 					});
 				}
 			}
@@ -796,7 +796,7 @@ void UpdateUniformBufferContents(FOpenGLUniformBuffer* UniformBuffer, const void
 		}
 		else
 		{
-			::CachedBindUniformBuffer(UniformBuffer->Resource);
+			FOpenGLDynamicRHI::Get().CachedBindUniformBuffer(UniformBuffer->Resource);
 			FOpenGL::BufferSubData(GL_UNIFORM_BUFFER, 0, ConstantBufferSize, Contents);
 		}
 	}

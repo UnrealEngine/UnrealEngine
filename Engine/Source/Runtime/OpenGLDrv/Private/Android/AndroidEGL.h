@@ -69,18 +69,18 @@ public:
 	~AndroidEGL();	
 
 	bool IsInitialized();
+
 	void InitBackBuffer();
 	void DestroyBackBuffer();
-	void Init( APIVariant API, uint32 MajorVersion, uint32 MinorVersion);
+
+	void Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion);
 	void ReInit();
-	void UnBind();
+
 	void UnBindRender();
-	void UnBindShared();
-	bool SwapBuffers();
+
 	void Terminate();
-	void InitSurface(bool bUseSmallSurface, bool bCreateWndSurface);
+
 	void InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface);
-	void InitSharedSurface(bool bUseSmallSurface);
 	void UpdateBuffersTransform();
 	bool IsOfflineSurfaceRequired();
 
@@ -93,7 +93,7 @@ public:
 	ANativeWindow* GetNativeWindow() const;
 	void GetSwapIntervalRange(EGLint& OutMinSwapInterval, EGLint& OutMaxSwapInterval) const;
 
-	EGLContext CreateContext(EGLContext InSharedContext = EGL_NO_CONTEXT);
+	EGLContext CreateContext(EGLContext InParentContext);
 	int32 GetError();
 	EGLBoolean SetCurrentContext(EGLContext InContext, EGLSurface InSurface);
 
@@ -101,13 +101,12 @@ public:
 	void ReleaseContextOwnership();
 
 	GLuint GetResolveFrameBuffer();
-	bool IsCurrentContextValid();
-	EGLContext  GetCurrentContext(  );
-	void SetCurrentSharedContext();
+	EGLContext GetCurrentContext();
+
 	void SetCurrentRenderingContext();
-	uint32_t GetCurrentContextType();
+	bool ThreadHasRenderingContext();
 	FPlatformOpenGLContext* GetRenderingContext();
-	FPlatformOpenGLContext* GetSharedContext();
+
 	bool GetSupportsNoErrorContext();
 
 	// recreate the EGL surface for the current hardware window.
@@ -118,16 +117,14 @@ public:
 
 protected:
 	AndroidEGL();
-	static AndroidEGL* Singleton ;
+	static AndroidEGL* Singleton;
 
 private:
 	void InitEGL(APIVariant API);
 	void TerminateEGL();
 
 	void CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWndSurface);
-	void CreateEGLSharedSurface();
 	void DestroyRenderSurface();
-	void DestroySharedSurface();
 
 	bool InitContexts();
 	void DestroyContext(EGLContext InContext);
@@ -141,15 +138,14 @@ private:
 
 	// Actual Update to the egl surface to match the GT's requested size.
 	void ResizeRenderContextSurface();
-	void ResizeSharedContextSurface();
 
-	bool bSupportsKHRCreateContext;
-	bool bSupportsKHRSurfacelessContext;
-	bool bSupportsKHRNoErrorContext;
-	bool bSupportsEXTRobustContext;
-	bool bIsEXTRobustContextActive = false;
+	bool bSupportsKHRCreateContext      = false;
+	bool bSupportsKHRSurfacelessContext = false;
+	bool bSupportsKHRNoErrorContext     = false;
+	bool bSupportsEXTRobustContext      = false;
+	bool bIsEXTRobustContextActive      = false;
 
-	int *ContextAttributes;
+	int* ContextAttributes = nullptr;
 };
 
 #define ENABLE_CONFIG_FILTER 1

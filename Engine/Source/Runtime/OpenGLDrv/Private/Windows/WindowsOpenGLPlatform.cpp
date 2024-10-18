@@ -255,7 +255,8 @@ void PlatformReleaseOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
 /** Platform specific OpenGL device. */
 struct FPlatformOpenGLDevice
 {
-	FPlatformOpenGLContext	SharedContext;
+	static FPlatformOpenGLDevice* Singleton;
+
 	FPlatformOpenGLContext	RenderingContext;
 	TArray<FPlatformOpenGLContext*>	ViewportContexts;
 	bool					TargetDirty;
@@ -266,6 +267,9 @@ struct FPlatformOpenGLDevice
 	FPlatformOpenGLDevice()
 		: TargetDirty(true)
 	{
+		check(!Singleton);
+		Singleton = this;
+
 		extern void InitDebugContext();
 		ContextUsageGuard = new FCriticalSection;
 
@@ -276,31 +280,17 @@ struct FPlatformOpenGLDevice
 		// Need to call this before we set the debug callback, otherwise if we're not running under RD, the debug extension will assert (invalid enum)
 		GRunningUnderRenderDoc = glIsEnabled(GL_DEBUG_TOOL_EXT) != GL_FALSE;
 
-		PlatformCreateDummyGLWindow(&SharedContext);
-		PlatformCreateOpenGLContextCore(&SharedContext, MajorVersion, MinorVersion, NULL);
-		check(SharedContext.OpenGLContext)
-		{
-			FScopeContext ScopeContext(&SharedContext);
-			InitDebugContext();
-			glGenVertexArrays(1, &SharedContext.VertexArrayObject);
-			glBindVertexArray(SharedContext.VertexArrayObject);
-			InitDefaultGLContextState();
-			glGenFramebuffers(1, &SharedContext.ViewportFramebuffer);
-		}
-
 		PlatformCreateDummyGLWindow(&RenderingContext);
-		PlatformCreateOpenGLContextCore(&RenderingContext, MajorVersion, MinorVersion, SharedContext.OpenGLContext);
-		check(RenderingContext.OpenGLContext);
-		{
-			FScopeContext ScopeContext(&RenderingContext);
-			InitDebugContext();
-			glGenVertexArrays(1, &RenderingContext.VertexArrayObject);
-			glBindVertexArray(RenderingContext.VertexArrayObject);
-			InitDefaultGLContextState();
-			glGenFramebuffers(1, &RenderingContext.ViewportFramebuffer);
-		}
+		PlatformCreateOpenGLContextCore(&RenderingContext, MajorVersion, MinorVersion, nullptr);
+		ContextMakeCurrent(RenderingContext.DeviceContext, RenderingContext.OpenGLContext);
 
-		ContextMakeCurrent(SharedContext.DeviceContext, SharedContext.OpenGLContext);
+		check(RenderingContext.OpenGLContext);
+		
+		InitDebugContext();
+		glGenVertexArrays(1, &RenderingContext.VertexArrayObject);
+		glBindVertexArray(RenderingContext.VertexArrayObject);
+		InitDefaultGLContextState();
+		glGenFramebuffers(1, &RenderingContext.ViewportFramebuffer);
 	}
 
 	~FPlatformOpenGLDevice()
@@ -308,13 +298,16 @@ struct FPlatformOpenGLDevice
 		check(ViewportContexts.Num() == 0);
 
 		ContextMakeCurrent(NULL, NULL);
-
 		PlatformReleaseOpenGLContext(this, &RenderingContext);
-		PlatformReleaseOpenGLContext(this, &SharedContext);
 
 		delete ContextUsageGuard;
+
+		check(Singleton == this);
+		Singleton = nullptr;
 	}
 };
+
+FPlatformOpenGLDevice* FPlatformOpenGLDevice::Singleton = nullptr;
 
 FPlatformOpenGLDevice* PlatformCreateOpenGLDevice()
 {
@@ -351,7 +344,7 @@ FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Devic
 	int MinorVersion = 0;
 	GetOpenGLVersionForCoreProfile(MajorVersion, MinorVersion);
 
-	PlatformCreateOpenGLContextCore(Context, MajorVersion, MinorVersion, Device->SharedContext.OpenGLContext);
+	PlatformCreateOpenGLContextCore(Context, MajorVersion, MinorVersion, Device->RenderingContext.OpenGLContext);
 	check(Context->OpenGLContext);
 	{
 		FScopeContext Scope(Context);
@@ -407,7 +400,7 @@ void PlatformReleaseOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
 	ReleaseDC(Context->WindowHandle, Context->DeviceContext);
 	Context->DeviceContext = NULL;
 
-	if (PlatformOpenGLCurrentContext(Device) == CONTEXT_Rendering && bSharedDC)
+	if (PlatformOpenGLThreadHasRenderingContext() && bSharedDC)
 	{
 		// The rendering context has been made current using the DC of the now destroyed context. Since this DC has been released the current context will be invalid.
 		// To properly set the rendering context we must make current here with it's own DC.
@@ -547,15 +540,6 @@ void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device)
 	{
 		ContextMakeCurrent(Device->RenderingContext.DeviceContext, Device->RenderingContext.OpenGLContext);
 	}
-}
-
-void PlatformSharedContextSetup(FPlatformOpenGLDevice* Device)
-{
-	check(Device && Device->SharedContext.DeviceContext && Device->SharedContext.OpenGLContext);
-
-	// no need to glFlush() on Windows, it does flush by itself before switching contexts
-	ContextMakeCurrent(Device->SharedContext.DeviceContext, Device->SharedContext.OpenGLContext);
-
 }
 
 void PlatformNULLContextSetup()
@@ -824,44 +808,17 @@ bool PlatformInitOpenGL()
 	return bOpenGLSupported;
 }
 
-bool PlatformOpenGLContextValid()
-{
-	return(GetCurrentContext() != NULL);
-}
-
 int32 PlatformGlGetError()
 {
 	return glGetError();
 }
 
-EOpenGLCurrentContext PlatformOpenGLCurrentContext(FPlatformOpenGLDevice* Device)
+bool PlatformOpenGLThreadHasRenderingContext()
 {
-	HGLRC Context = GetCurrentContext();
-
-	if (Context == Device->RenderingContext.OpenGLContext)	// most common case
-	{
-		return CONTEXT_Rendering;
-	}
-	else if (Context == Device->SharedContext.OpenGLContext)
-	{
-		return CONTEXT_Shared;
-	}
-	else if (Context)
-	{
-		return CONTEXT_Other;
-	}
-	else
-	{
-		return CONTEXT_Invalid;
-	}
+	return GetCurrentContext() == FPlatformOpenGLDevice::Singleton->RenderingContext.OpenGLContext;
 }
 
 // =============================================================
-
-bool PlatformContextIsCurrent(uint64 QueryContext)
-{
-	return (uint64)GetCurrentContext() == QueryContext;
-}
 
 FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY)
 {

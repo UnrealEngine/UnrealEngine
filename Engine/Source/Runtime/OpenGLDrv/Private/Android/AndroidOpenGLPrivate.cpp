@@ -4,6 +4,12 @@
 
 bool GAndroidGPUInfoReady = false;
 
+FAndroidGPUInfo& FAndroidGPUInfo::Get()
+{
+	static FAndroidGPUInfo This;
+	return This;
+}
+
 FAndroidGPUInfo::FAndroidGPUInfo()
 {
 	// this is only valid in the game thread, make sure we are initialized there before being called on other threads!
@@ -20,8 +26,8 @@ FAndroidGPUInfo::FAndroidGPUInfo()
 	// Do not create a window surface if the app is for Oculus Mobile (use small buffer)
 	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FAndroidGPUInfo"));
-	EGL->InitSurface(false, bCreateSurface);
-	EGL->SetCurrentSharedContext();
+	EGL->InitRenderSurface(false, bCreateSurface);
+	EGL->SetCurrentRenderingContext();
 
 	// get extensions
 	// Process the extension caps directly here, as FOpenGL might not yet be setup

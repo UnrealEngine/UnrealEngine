@@ -20,19 +20,6 @@ namespace FAndroidAppEntry
 	void OnPauseEvent();
 }
 
-struct FPlatformOpenGLContext;
-namespace FAndroidEGL
-{
-	// Back door into more intimate Android OpenGL variables (a.k.a. a hack)
-	FPlatformOpenGLContext*	GetRenderingContext();
-	FPlatformOpenGLContext*	CreateContext();
-	void					MakeCurrent(FPlatformOpenGLContext*);
-	void					ReleaseContext(FPlatformOpenGLContext*);
-	void					SwapBuffers(FPlatformOpenGLContext*);
-	void					SetFlipsEnabled(bool Enabled);
-	void					BindDisplayToContext(FPlatformOpenGLContext*);
-}
-
 //disable warnings from overriding the deprecated forcefeedback.  
 //calls to the deprecated function will still generate warnings.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

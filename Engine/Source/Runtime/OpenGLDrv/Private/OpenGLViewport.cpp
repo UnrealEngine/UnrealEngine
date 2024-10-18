@@ -120,20 +120,8 @@ void FOpenGLDynamicRHI::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHIT
 	check(!DrawingViewport);
 	DrawingViewport = Viewport;
 
-	bRevertToSharedContextAfterDrawingViewport = false;
-	EOpenGLCurrentContext CurrentContext = PlatformOpenGLCurrentContext( PlatformDevice );
-	if( CurrentContext != CONTEXT_Rendering )
-	{
-		check(CurrentContext == CONTEXT_Shared);
-		check(!bIsRenderingContextAcquired || !GUseThreadedRendering);
-
-		bRevertToSharedContextAfterDrawingViewport = true;
-		PlatformRenderingContextSetup(PlatformDevice);
-		CachedContextState = nullptr;
-	}
-
 	// Set the render target and viewport.
-	if( RenderTarget )
+	if (RenderTarget)
 	{
 		FRHIRenderTargetView RTV(RenderTarget, ERenderTargetLoadAction::ELoad);
 		SetRenderTargets(1, &RTV, nullptr);
@@ -164,8 +152,6 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 
 		FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
 
-		FOpenGLContextState& ContextState = GetContextStateForCurrentContext();
-
 		if (ContextState.bScissorEnabled)
 		{
 			ContextState.bScissorEnabled = false;
@@ -181,7 +167,7 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 		);
 
 		// Always consider the Framebuffer in the rendering context dirty after the blit
-		RenderingContextState.Framebuffer = -1;
+		ContextState.Framebuffer = -1;
 
 		DrawingViewport = NULL;
 
@@ -210,14 +196,6 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 			uint32 EndTime = FPlatformTime::Cycles();
 			GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
 			GInputLatencyTimer.RenderThreadTrigger = false;
-		}
-
-		if (bRevertToSharedContextAfterDrawingViewport)
-		{
-			PlatformSharedContextSetup(PlatformDevice);
-			CachedContextState = nullptr;
-
-			bRevertToSharedContextAfterDrawingViewport = false;
 		}
 	}
 
@@ -259,12 +237,8 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 
 	OpenGLRHI->Viewports.Add(this);
 
-	check(PlatformOpenGLCurrentContext(OpenGLRHI->PlatformDevice) == CONTEXT_Shared);
-
 	OpenGLContext = PlatformCreateOpenGLContext(OpenGLRHI->PlatformDevice, InWindowHandle);
 	Resize(InSizeX, InSizeY, bInIsFullscreen);
-
-	check(PlatformOpenGLCurrentContext(OpenGLRHI->PlatformDevice) == CONTEXT_Shared);
 
 	ENQUEUE_RENDER_COMMAND(CreateFrameSyncEvent)([this](FRHICommandListImmediate& RHICmdList)
 	{

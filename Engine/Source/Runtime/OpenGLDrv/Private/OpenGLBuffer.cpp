@@ -176,6 +176,17 @@ void BeginFrame_VertexBufferCleanup()
 	FrameBytes = 0;
 }
 
+void FOpenGLBufferBase::Bind()
+{
+	VERIFY_GL_SCOPE();
+	FOpenGLDynamicRHI::Get().CachedBindBuffer(Type, Resource);
+}
+
+void FOpenGLBufferBase::OnBufferDeletion()
+{
+	FOpenGLDynamicRHI::Get().OnBufferDeletion(Type, Resource);
+}
+
 FBufferRHIRef FOpenGLDynamicRHI::RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
 {
 	const void* Data = nullptr;

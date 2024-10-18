@@ -381,7 +381,6 @@ public:
 	FRenderingThread()
 	{
 		TaskGraphBoundSyncEvent	= FPlatformProcess::GetSynchEventFromPool(true);
-		RHIFlushResources();
 	}
 
 	virtual ~FRenderingThread()

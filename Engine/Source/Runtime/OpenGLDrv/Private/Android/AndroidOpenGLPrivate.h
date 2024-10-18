@@ -20,11 +20,7 @@ extern bool ShouldUseGPUFencesToLimitLatency();
 class FAndroidGPUInfo
 {
 public:
-	static FAndroidGPUInfo& Get()
-	{
-		static FAndroidGPUInfo This;
-		return This;
-	}
+	static FAndroidGPUInfo& Get();
 
 	FString GLVersion;
 	FString VendorName;

@@ -87,115 +87,8 @@ static TAutoConsoleVariable<bool> CVarAllowPSOPrecaching(
 	TEXT("false: GL RHI will disable precaching (even if r.PSOPrecaching=1). "),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-void OnProgramDeletion( GLint ProgramResource )
-{
-	check(PrivateOpenGLDevicePtr);
-	PrivateOpenGLDevicePtr->OnProgramDeletion( ProgramResource );
-}
-
-void OnBufferDeletion( GLuint BufferResource )
-{
-	check(PrivateOpenGLDevicePtr);
-	PrivateOpenGLDevicePtr->OnBufferDeletion( BufferResource );
-}
-
-void OnPixelBufferDeletion( GLuint PixelBufferResource )
-{
-	check(PrivateOpenGLDevicePtr);
-	PrivateOpenGLDevicePtr->OnPixelBufferDeletion( PixelBufferResource );
-}
-
-void OnUniformBufferDeletion( GLuint UniformBufferResource, uint32 AllocatedSize, bool bStreamDraw, uint32 , uint8*  )
-{
-	check(PrivateOpenGLDevicePtr);
-	PrivateOpenGLDevicePtr->OnUniformBufferDeletion( UniformBufferResource, AllocatedSize, bStreamDraw );
-}
-
-void CachedBindBuffer( GLenum Type, GLuint Buffer )
-{
-	check(PrivateOpenGLDevicePtr);
-	if (Type == GL_ARRAY_BUFFER)
-	{
-		PrivateOpenGLDevicePtr->CachedBindArrayBuffer(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(), Buffer);
-	}
-	else if (Type == GL_ELEMENT_ARRAY_BUFFER)
-	{
-		PrivateOpenGLDevicePtr->CachedBindElementArrayBuffer(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(), Buffer);
-	}
-	else if (Type == GL_SHADER_STORAGE_BUFFER)
-	{
-		PrivateOpenGLDevicePtr->CachedBindStorageBuffer(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(), Buffer);
-	}
-	else
-	{
-		checkNoEntry();
-	}
-}
-
-void CachedBindPixelUnpackBuffer( GLenum Type, GLuint Buffer )
-{
-	check(PrivateOpenGLDevicePtr);
-	PrivateOpenGLDevicePtr->CachedBindPixelUnpackBuffer(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(),Buffer);
-}
-
-void CachedBindUniformBuffer( GLuint Buffer )
-{
-	check(PrivateOpenGLDevicePtr);
-	if (FOpenGL::SupportsUniformBuffers())
-	{
-		PrivateOpenGLDevicePtr->CachedBindUniformBuffer(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(),Buffer);
-	}
-}
-
-bool IsUniformBufferBound( GLuint Buffer )
-{
-	check(PrivateOpenGLDevicePtr);
-	return PrivateOpenGLDevicePtr->IsUniformBufferBound(PrivateOpenGLDevicePtr->GetContextStateForCurrentContext(),Buffer);
-}
-
 extern void BeginFrame_UniformBufferPoolCleanup();
 extern void BeginFrame_VertexBufferCleanup();
-
-EOpenGLCurrentContext FOpenGLDynamicRHI::GetCurrentContext()
-{
-	return PlatformOpenGLCurrentContext(FOpenGLDynamicRHI::Get().PlatformDevice);
-}
-
-FOpenGLContextState& FOpenGLDynamicRHI::GetContextStateForCurrentContext()
-{
-	if (!CachedContextState)
-	{
-		int32 ContextType = (int32)PlatformOpenGLCurrentContext(PlatformDevice);
-		checkf(ContextType >= 0, TEXT("Invalid GL context on current thread."));
-
-		if (ContextType == CONTEXT_Rendering)
-		{
-			CachedContextState = &RenderingContextState;
-		}
-		else
-		{
-			CachedContextState = &SharedContextState;
-		}
-	}
-	else
-	{
-	#if DO_CHECK
-		switch ((int32)PlatformOpenGLCurrentContext(PlatformDevice))
-		{
-		default:
-		case CONTEXT_Other:
-		case CONTEXT_Invalid:
-			checkf(false, TEXT("Invalid GL context on current thread."));
-			break;
-
-		case CONTEXT_Rendering: check(CachedContextState == &RenderingContextState); break;
-		case CONTEXT_Shared   : check(CachedContextState == &SharedContextState   ); break;
-		}
-	#endif // DO_CHECK
-	}
-
-	return *CachedContextState;
-}
 
 void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
@@ -203,8 +96,7 @@ void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	GPUProfilingData->EndFrame();
 #endif
 
-	extern void OpenGLCommands_OnEndFrame();
-	OpenGLCommands_OnEndFrame();
+	KickHint.Reset();
 
 #if PLATFORM_ANDROID //adding #if since not sure if this is required for any other platform.
 	PendingState.DepthStencil = 0;
@@ -222,8 +114,13 @@ void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 JNI_METHOD void Java_com_epicgames_unreal_MediaPlayer14_nativeClearCachedAttributeState(JNIEnv* jenv, jobject thiz, jint PositionAttrib, jint TexCoordsAttrib)
 {
-	FOpenGLContextState& ContextState = PrivateOpenGLDevicePtr->GetContextStateForCurrentContext();
+	FOpenGLDynamicRHI::Get().ClearCachedAttributeState(PositionAttrib, TexCoordsAttrib);
+}
 
+#endif
+
+void FOpenGLDynamicRHI::ClearCachedAttributeState(int32 PositionAttrib, int32 TexCoordsAttrib)
+{
 	// update vertex attributes state
 	ContextState.SetVertexAttrEnabled(PositionAttrib, false);
 	ContextState.VertexAttrs[PositionAttrib].Size = -1; // will force attribute update
@@ -239,8 +136,6 @@ JNI_METHOD void Java_com_epicgames_unreal_MediaPlayer14_nativeClearCachedAttribu
 	// restore previous program
 	FOpenGL::BindProgramPipeline(ContextState.Program);
 }
-
-#endif
 
 bool GDisableOpenGLDebugOutput = false;
 
@@ -1274,8 +1169,6 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 	VERIFY_GL_SCOPE();
 	InitRHICapabilitiesForGL();
 
-	check(PlatformOpenGLCurrentContext(PlatformDevice) == CONTEXT_Shared);
-
 	if (PlatformCanEnableGPUCapture())
 	{
 		EnableIdealGPUCaptureOptions(true);
@@ -1500,8 +1393,7 @@ void FOpenGLDynamicRHI::Cleanup()
 
 	VERIFY_GL_SCOPE();
 	PendingState.CleanupResources();
-	SharedContextState.CleanupResources();
-	RenderingContextState.CleanupResources();
+	ContextState.CleanupResources();
 }
 
 void FOpenGLDynamicRHI::RHIFlushResources()
@@ -1511,21 +1403,14 @@ void FOpenGLDynamicRHI::RHIFlushResources()
 
 void FOpenGLDynamicRHI::RHIAcquireThreadOwnership()
 {
-	check(!bRevertToSharedContextAfterDrawingViewport);	// if this is true, then main thread is rendering using our context right now.
 	PlatformRenderingContextSetup(PlatformDevice);
-	CachedContextState = nullptr;
-
-	bIsRenderingContextAcquired = true;
 	VERIFY_GL(RHIAcquireThreadOwnership);
 }
 
 void FOpenGLDynamicRHI::RHIReleaseThreadOwnership()
 {
 	VERIFY_GL(RHIReleaseThreadOwnership);
-	bIsRenderingContextAcquired = false;
-
 	PlatformNULLContextSetup();
-	CachedContextState = nullptr;
 }
 
 void* FOpenGLDynamicRHI::RHIGetNativeDevice()
