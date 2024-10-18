@@ -115,8 +115,8 @@ namespace UsdUtils
 	USDUTILITIES_API void SetUsdStageUpAxis(const pxr::UsdStageRefPtr& Stage, pxr::TfToken Axis);
 	USDUTILITIES_API void SetUsdStageUpAxis(const pxr::UsdStageRefPtr& Stage, EUsdUpAxis Axis);
 
-	USDUTILITIES_API float GetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage);
-	USDUTILITIES_API void SetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage, float MetersPerUnit);
+	USDUTILITIES_API double GetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage);
+	USDUTILITIES_API void SetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage, double MetersPerUnit);
 
 	USDUTILITIES_API int32 GetUsdStageNumFrames(const pxr::UsdStageRefPtr& Stage);
 

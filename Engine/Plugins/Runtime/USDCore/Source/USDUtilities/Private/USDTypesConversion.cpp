@@ -100,7 +100,7 @@ namespace UsdUtils
 	{
 		FTransform TransformInUsdSpace = UsdUtils::ConvertAxes(StageInfo.UpAxis == EUsdUpAxis::ZAxis, TransformInUESpace);
 
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			TransformInUsdSpace.ScaleTranslation(UEMetersPerUnit / StageInfo.MetersPerUnit);
@@ -113,7 +113,7 @@ namespace UsdUtils
 	{
 		FTransform TransformInUESpace = UsdUtils::ConvertAxes(StageInfo.UpAxis == EUsdUpAxis::ZAxis, TransformInUsdSpace);
 
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			TransformInUESpace.ScaleTranslation(StageInfo.MetersPerUnit / UEMetersPerUnit);
@@ -210,7 +210,7 @@ namespace UsdToUnreal
 	{
 		FVector Value = ConvertVector(InValue);
 
-		const double UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			Value *= StageInfo.MetersPerUnit / UEMetersPerUnit;
@@ -301,7 +301,7 @@ namespace UsdToUnreal
 
 		Transform = UsdUtils::ConvertAxes(StageInfo.UpAxis == EUsdUpAxis::ZAxis, Transform);
 
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			Transform.ScaleTranslation(StageInfo.MetersPerUnit / UEMetersPerUnit);
@@ -330,7 +330,7 @@ namespace UsdToUnreal
 
 	float ConvertDistance(const FUsdStageInfo& StageInfo, float Value)
 	{
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			Value *= StageInfo.MetersPerUnit / UEMetersPerUnit;
@@ -433,7 +433,7 @@ namespace UnrealToUsd
 	template<typename T>
 	T ConvertVectorInner(const FUsdStageInfo& StageInfo, T Value)
 	{
-		const double UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit) && !FMath::IsNearlyZero(StageInfo.MetersPerUnit))
 		{
 			Value *= UEMetersPerUnit / StageInfo.MetersPerUnit;
@@ -567,7 +567,7 @@ namespace UnrealToUsd
 
 	float ConvertDistance(const FUsdStageInfo& StageInfo, float Value)
 	{
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit))
 		{
 			Value *= UEMetersPerUnit / StageInfo.MetersPerUnit;

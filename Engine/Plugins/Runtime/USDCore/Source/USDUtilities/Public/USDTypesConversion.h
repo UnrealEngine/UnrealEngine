@@ -53,7 +53,7 @@ class TUsdStore;
 struct USDUTILITIES_API FUsdStageInfo
 {
 	EUsdUpAxis UpAxis = EUsdUpAxis::ZAxis;
-	float MetersPerUnit = 0.01f;
+	double MetersPerUnit = 0.01;
 
 	explicit FUsdStageInfo(const pxr::UsdStageRefPtr& Stage);
 };

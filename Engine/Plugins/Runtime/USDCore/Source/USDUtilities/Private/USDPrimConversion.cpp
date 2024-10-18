@@ -3323,7 +3323,7 @@ bool UnrealToUsd::ConvertInstancedStaticMeshComponent(const UInstancedStaticMesh
 		FVector Scale = USDTransform.GetScale3D();
 
 		// Compensate metersPerUnit
-		const float UEMetersPerUnit = 0.01f;
+		const double UEMetersPerUnit = 0.01;
 		if (!FMath::IsNearlyEqual(UEMetersPerUnit, StageInfo.MetersPerUnit))
 		{
 			Translation *= (UEMetersPerUnit / StageInfo.MetersPerUnit);
@@ -3872,7 +3872,7 @@ namespace UE::USDPrimConversion::Private
 			FVector Scale = USDTransform.GetScale3D();
 
 			// Compensate metersPerUnit
-			const float UEMetersPerUnit = 0.01f;
+			const double UEMetersPerUnit = 0.01;
 			if (!FMath::IsNearlyEqual(UEMetersPerUnit, StageInfo.MetersPerUnit))
 			{
 				Translation *= (UEMetersPerUnit / StageInfo.MetersPerUnit);
@@ -5007,7 +5007,7 @@ bool UnrealToUsd::CreateSkeletalAnimationBaker(
 				Swap(Translation.Y, Translation.Z);
 			}
 
-			Translations[BoneIndex] = UnrealToUsd::ConvertVectorFloat(Translation) * (0.01f / StageInfo.MetersPerUnit);
+			Translations[BoneIndex] = UnrealToUsd::ConvertVectorFloat(Translation) * ((float)(0.01 / StageInfo.MetersPerUnit));
 		}
 	};
 

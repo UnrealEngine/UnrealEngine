@@ -391,19 +391,19 @@ void UsdUtils::SetUsdStageUpAxis(const pxr::UsdStageRefPtr& Stage, EUsdUpAxis Ax
 	SetUsdStageUpAxis(Stage, UpAxisToken);
 }
 
-float UsdUtils::GetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage)
+double UsdUtils::GetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage)
 {
-	return (float)pxr::UsdGeomGetStageMetersPerUnit(Stage);
+	return pxr::UsdGeomGetStageMetersPerUnit(Stage);
 }
 
-void UsdUtils::SetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage, float MetersPerUnit)
+void UsdUtils::SetUsdStageMetersPerUnit(const pxr::UsdStageRefPtr& Stage, double MetersPerUnit)
 {
 	if (!Stage || !Stage->GetRootLayer())
 	{
 		return;
 	}
 
-	pxr::UsdEditContext(Stage, Stage->GetRootLayer());
+	pxr::UsdEditContext Context(Stage, Stage->GetRootLayer());
 	pxr::UsdGeomSetStageMetersPerUnit(Stage, MetersPerUnit);
 }
 

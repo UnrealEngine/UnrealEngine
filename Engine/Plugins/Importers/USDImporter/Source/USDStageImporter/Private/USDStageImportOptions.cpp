@@ -38,7 +38,7 @@ UUsdStageImportOptions::UUsdStageImportOptions(const FObjectInitializer& ObjectI
 		false  /* bInvertFilters */
 	};
 	bOverrideStageOptions = false;
-	StageOptions.MetersPerUnit = 0.01f;
+	StageOptions.MetersPerUnit = 0.01;
 	StageOptions.UpAxis = EUsdUpAxis::ZAxis;
 	bImportAtSpecificTimeCode = false;
 	ImportTimeCode = 0.0f;

@@ -2421,7 +2421,7 @@ UInterchangeUsdTranslatorSettings::UInterchangeUsdTranslatorSettings()
 	, InterpolationType(EUsdInterpolationType::Linear)
 	, bOverrideStageOptions(false)
 	, StageOptions{
-		  0.01f,			   // MetersPerUnit
+		  0.01,				   // MetersPerUnit
 		  EUsdUpAxis::ZAxis	   // UpAxis
 	  }
 {

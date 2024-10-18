@@ -20,7 +20,7 @@ struct USDCLASSES_API FUsdStageOptions
 
 	/** MetersPerUnit to use for the stage. Defaults to 0.01 (i.e. 1cm per unit, which equals UE units) */
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Stage options")
-	float MetersPerUnit = 0.01f;
+	double MetersPerUnit = 0.01;
 
 	/** UpAxis to use for the stage. Defaults to ZAxis, which equals the UE convention */
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Stage options")

@@ -320,9 +320,10 @@ namespace UsdToUnreal
 				// Determine the scope of the Widths attribute
 				pxr::TfToken Interpolation = Curves.GetWidthsInterpolation();
 
-				const float UEMetersPerUnit = 0.01f;
-				const float Scale = !FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit) ? StageInfo.MetersPerUnit / UEMetersPerUnit
-																									: 1.0f;
+				const double UEMetersPerUnit = 0.01;
+				const float Scale = !FMath::IsNearlyEqual(StageInfo.MetersPerUnit, UEMetersPerUnit)
+										? (float)(StageInfo.MetersPerUnit / UEMetersPerUnit)
+										: 1.0f;
 				if (Interpolation == pxr::UsdGeomTokens->uniform || Interpolation == pxr::UsdGeomTokens->constant)
 				{
 					const float ConstWidth = WidthsArray[0] * Scale;

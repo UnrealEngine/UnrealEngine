@@ -112,7 +112,7 @@ void FUsdStageImportContext::Reset()
 	bReadFromStageCache = true;
 
 	bStageWasOriginallyOpenInCache = false;
-	OriginalMetersPerUnit = 0.01f;
+	OriginalMetersPerUnit = 0.01;
 	OriginalUpAxis = EUsdUpAxis::ZAxis;
 
 	bNeedsGarbageCollection = false;

@@ -101,7 +101,7 @@ struct USDSTAGEIMPORTER_API FUsdStageImportContext
 
 	/** We modify the stage with our meters per unit import option on import. If the stage was already open, we use this to undo the changes after
 	 * import */
-	float OriginalMetersPerUnit;
+	double OriginalMetersPerUnit;
 	EUsdUpAxis OriginalUpAxis;
 
 	/** If we need to run GC after the import is complete */
