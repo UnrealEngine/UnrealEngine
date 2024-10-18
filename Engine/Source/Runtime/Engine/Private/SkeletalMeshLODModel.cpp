@@ -1446,6 +1446,7 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 
 	// Ensure we have enough channels to store all the defined UV coordinates.
 	VertexInstanceUVs.SetNumChannels(static_cast<int32>(NumTexCoords));
+	OutMeshDescription.SetNumUVChannels(static_cast<int32>(NumTexCoords));
 	
 	const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
 	const bool bHasVertexColors = EnumHasAllFlags(InSkeletalMesh->GetVertexBufferFlags(), ESkeletalMeshVertexFlags::HasVertexColors);

@@ -2125,6 +2125,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 	}
 	
 	VertexInstanceUVs.SetNumChannels(NumTexCoords);
+	OutMeshDescription.SetNumUVChannels(NumTexCoords);
 	
 	// Avoid repeated allocations and reserve the target buffers right off the bat.
 	OutMeshDescription.ReserveNewPolygonGroups(Materials.Num());

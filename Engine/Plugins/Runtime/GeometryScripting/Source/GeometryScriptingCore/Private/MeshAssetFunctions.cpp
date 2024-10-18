@@ -1158,7 +1158,8 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMorphTargetToSkele
 	}
 	
 	FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-	MeshAttributes.Register();
+	constexpr bool bKeepExistingAttributes = true;
+	MeshAttributes.Register(bKeepExistingAttributes);
 
 	ToSkeletalMeshAsset->ModifyMeshDescription(TargetLOD.LODIndex);
 
@@ -1173,6 +1174,9 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMorphTargetToSkele
 			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CopyMorphTargetToSkeletalMesh_InvalidMorphTargetName1", "CopyMorphTargetToSkeletalMesh: Morph target name already exists"));
 			return FromDynamicMesh;
 		}
+
+		// Remove existing attribute so that we start with a clean slate.
+		MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
 	}
 
 	// call RegisterMorphTargetAttribute to make sure normals are registered / unregistered when needed
@@ -1196,7 +1200,7 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMorphTargetToSkele
 	TVertexInstanceAttributesConstRef<FVector3f> VertexNormals = MeshAttributes.GetVertexInstanceNormals();
 	
 	bool bMorphTargetIsEmpty = true;
-	
+
 	for (int32 SourceVID = 0; SourceVID < SourceMesh.VertexCount(); ++SourceVID)
 	{
 		const int32 TargetVID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(SourceVID);
@@ -1365,7 +1369,8 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopySkinWeightProfileT
 	}
 	
 	FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-	MeshAttributes.Register();
+	constexpr bool bKeepExistingAttributes = true;
+	MeshAttributes.Register(bKeepExistingAttributes);
 
 	ToSkeletalMeshAsset->ModifyMeshDescription(TargetLOD.LODIndex);
 
