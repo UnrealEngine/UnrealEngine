@@ -24,7 +24,7 @@ support integrated into AutomationTool, UnrealBuildTool and Unreal Editor.
 ### Build
 
 Mature build automation system similar to Jenkins or TeamCity, designed
-and streamlined for Unreal Engine projects and best practices adoped by Epic.
+and streamlined for Unreal Engine projects and best practices adopted by Epic.
 
 * [Build Automation](Config/BuildAutomation.md): Introduction to Horde's Build Automation and CI/CD system.
 * [Artifacts](Config/Artifacts.md): Managing and distributing artifacts produced by build steps.
