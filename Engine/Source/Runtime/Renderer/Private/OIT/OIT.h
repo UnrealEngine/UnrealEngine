@@ -102,6 +102,7 @@ namespace OIT
 
 	/* Compose all OIT samples into the target color buffer */
 	void AddOITComposePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITData& OITData, FRDGTextureRef SceneColorTexture);
+	void AddOITComposePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITData& OITData, FRDGTextureRef LightingTexture, FRDGTextureRef ModulateTexture);
 
 	/* Call on SceneRenderer OnRenderBegin */
 	void OnRenderBegin(FOITSceneData& OITSceneData);

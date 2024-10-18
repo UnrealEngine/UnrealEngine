@@ -26,7 +26,14 @@ Texture2D<uint>	SampleCountTexture;
 // Combine
 
 #if SHADER_OIT_COMBINE
+
+
+#if PERMUTATION_MODULATE
+RWTexture2D<float4> OutLightingTexture;
+RWTexture2D<float4> OutTransmittanceTexture;
+#else
 RWTexture2D<float4> OutColorTexture;
+#endif
 
 [numthreads(8, 8, 1)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -80,10 +87,23 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	float AdjustedAlpha = saturate(dot(Transmittance, float3(1.0f, 1.0f, 1.0f) / 3.0f));
 	
 	// Write final color - typed load
+	#if PERMUTATION_MODULATE
+	if (SampleCount > 0)
+	{
+		OutLightingTexture[PixelCoord] = float4(FinalColor, PassType == OIT_PASS_SEPARATE ? AdjustedAlpha : OutLightingTexture[PixelCoord].a);
+		OutTransmittanceTexture[PixelCoord] = float4(Transmittance, PassType == OIT_PASS_SEPARATE ? AdjustedAlpha : OutTransmittanceTexture[PixelCoord].a);
+	}
+	else
+	{
+		// If there is no translucent sample, clear the transmittance buffer to 1
+		OutTransmittanceTexture[PixelCoord] = 1.f;
+	}
+	#else
 	if (SampleCount > 0)
 	{
 		OutColorTexture[PixelCoord] = float4(FinalColor + OutColorTexture[PixelCoord].rgb * Transmittance, PassType == OIT_PASS_SEPARATE ? AdjustedAlpha : OutColorTexture[PixelCoord].a);
 	}
+	#endif
 }
 #endif // SHADER_OIT_COMBINE
 

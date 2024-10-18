@@ -171,6 +171,9 @@ class FOITPixelCombineCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FOITPixelCombineCS);
 	SHADER_USE_PARAMETER_STRUCT(FOITPixelCombineCS, FGlobalShader);
 
+	class FModulate : SHADER_PERMUTATION_BOOL("PERMUTATION_MODULATE");
+	using FPermutationDomain = TShaderPermutationDomain<FModulate>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER(FIntPoint, Resolution)
 		SHADER_PARAMETER(uint32, MaxSideSampleCount)
@@ -180,6 +183,8 @@ class FOITPixelCombineCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, SampleDataTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, SampleCountTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutLightingTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTransmittanceTexture)
 	END_SHADER_PARAMETER_STRUCT()
 public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsOITSortedPixelsSupported(Parameters.Platform); }
@@ -197,18 +202,21 @@ static void AddInternalOITComposePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FOITData& OITData,
-	FRDGTextureRef SceneColorTexture)
+	FRDGTextureRef OutColorTexture,
+	FRDGTextureRef OutLightingTexture,
+	FRDGTextureRef OutTransmittanceTexture)
 {
-	// TODO: Add tile composition based on the coarse translucent raster AABB buffer
+	const bool bValidSceneColor = OutColorTexture && OutColorTexture->Desc.NumSamples == 1;
+	const bool bValidModulateColor = OutLightingTexture && OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
+	const bool bModulate = bValidModulateColor;
 
-	if (!SceneColorTexture ||
-		 SceneColorTexture->Desc.NumSamples > 1 ||
+	if (!(bValidSceneColor || bValidModulateColor) ||
 		!OITData.SampleDataTexture ||
 		!OITData.SampleCountTexture)
 		return;
 
 	FIntPoint InResolution = OITData.SampleDataTexture->Desc.Extent;
-	FIntPoint OutResolution = SceneColorTexture->Desc.Extent;
+	FIntPoint OutResolution = bModulate ? OutLightingTexture->Desc.Extent : OutColorTexture->Desc.Extent;
 	FIntPoint Resolution = FIntPoint(FMath::Min(InResolution.X, OutResolution.X), FMath::Min(InResolution.Y, OutResolution.Y));
 
 	FOITPixelCombineCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITPixelCombineCS::FParameters>();
@@ -219,9 +227,18 @@ static void AddInternalOITComposePass(
 	Parameters->MaxSideSampleCount = OITData.MaxSideSamplePerPixel;
 	Parameters->SampleDataTexture = OITData.SampleDataTexture;
 	Parameters->SampleCountTexture = OITData.SampleCountTexture;
-	Parameters->OutColorTexture = GraphBuilder.CreateUAV(SceneColorTexture);
+	if (bModulate)
+	{
+		Parameters->OutLightingTexture = GraphBuilder.CreateUAV(OutLightingTexture);
+		Parameters->OutTransmittanceTexture = GraphBuilder.CreateUAV(OutTransmittanceTexture);
+	}
+	else
+	{
+		Parameters->OutColorTexture = GraphBuilder.CreateUAV(OutColorTexture);
+	}
 
 	FOITPixelCombineCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FOITPixelCombineCS::FModulate>(bModulate);
 	TShaderMapRef<FOITPixelCombineCS > ComputeShader(View.ShaderMap, PermutationVector);
 
 	// Add 64 threads permutation
@@ -995,7 +1012,12 @@ namespace OIT
 
 	void AddOITComposePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITData& OITData, FRDGTextureRef SceneColorTexture)
 	{
-		AddInternalOITComposePass(GraphBuilder, View, OITData, SceneColorTexture);
+		AddInternalOITComposePass(GraphBuilder, View, OITData, SceneColorTexture, nullptr, nullptr);
+	}
+
+	void AddOITComposePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITData& OITData, FRDGTextureRef LightingTexture, FRDGTextureRef ModulateTexture)
+	{
+		AddInternalOITComposePass(GraphBuilder, View, OITData, nullptr, LightingTexture, ModulateTexture);
 	}
 
 	void OnRenderBegin(FOITSceneData& OITSceneData)

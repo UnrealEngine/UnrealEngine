@@ -1542,31 +1542,82 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeperateTranslucency);
 
-			RenderTranslucencyViewInner(
-				GraphBuilder,
-				Renderer,
-				View, ViewIndex,
-				SeparateTranslucencyViewport,
-				SeparateTranslucencyDimensions.Scale,
-				SeparateTranslucencyColorTexture,
-				SeparateTranslucencyColorLoadAction,
-				SeparateTranslucencyDepthTexture.Target,
-				CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View, ViewIndex, TranslucentLightingVolumeTextures, SceneColorCopyTexture, SceneTextureSetupMode, bLumenGIEnabled, OITData, TranslucencyPass),
-				TranslucencyPass,
-				!bCompositeBackToSceneColor,
-				bRenderInParallel,
-				InstanceCullingManager);
-
+			const bool bRenderTranslucencyViewInner = OIT::IsSortedPixelsEnabled(View) ? !bIsModulate : true;
+			if (bRenderTranslucencyViewInner)
 			{
-				FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
-				TranslucencyPassResources.ViewRect = ScaledViewRect;
-				TranslucencyPassResources.ColorTexture = SharedColorTexture;
-				TranslucencyPassResources.DepthTexture = SharedDepthTexture;
+				RenderTranslucencyViewInner(
+					GraphBuilder,
+					Renderer,
+					View, ViewIndex,
+					SeparateTranslucencyViewport,
+					SeparateTranslucencyDimensions.Scale,
+					SeparateTranslucencyColorTexture,
+					SeparateTranslucencyColorLoadAction,
+					SeparateTranslucencyDepthTexture.Target,
+					CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View, ViewIndex, TranslucentLightingVolumeTextures, SceneColorCopyTexture, SceneTextureSetupMode, bLumenGIEnabled, OITData, TranslucencyPass),
+					TranslucencyPass,
+					!bCompositeBackToSceneColor,
+					bRenderInParallel,
+					InstanceCullingManager);
+
+				{
+					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
+					TranslucencyPassResources.ViewRect = ScaledViewRect;
+					TranslucencyPassResources.ColorTexture = SharedColorTexture;
+					TranslucencyPassResources.DepthTexture = SharedDepthTexture;
+				}
 			}
 
-			if (OITData.PassType & OITPass_SeperateTranslucency)
+			if (OIT::IsSortedPixelsEnabled(View) && !!(OITData.PassType & OITPass_SeperateTranslucency))
 			{
-				OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target);
+				// * If this pass it not modulate (i.e., TranslucencyPass != ETranslucencyPass::TPT_TranslucencyXXXModulate), then: 
+				//   * Either the result is directly composed to the the color target. 
+				//   * Or the luminance is composed to the color target, and the transmittance composed into a new allocated 'modulate' target
+				// * If this pass is modulate (i.e., TranslucencyPass == ETranslucencyPass::TPT_TranslucencyXXXModulate), then we only redirect SharedColorTexture to the modulate target, allocated during the previous pass
+				if (!bIsModulate)
+				{
+					if (bCompositeBackToSceneColor || TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
+					{
+						// Compose the final result (Luminance + Transmittance) to the color target
+						OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target);
+					}
+					else
+					{
+						ETranslucencyPass::Type ModulateTranslucencyPass = ETranslucencyPass::TPT_MAX;
+						if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard)
+						{
+							ModulateTranslucencyPass = ETranslucencyPass::TPT_TranslucencyStandardModulate;
+						}
+						else if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOF)
+						{
+							ModulateTranslucencyPass = ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
+						}
+
+						// * Compose the luminance to the color target
+						// * Allocate a new target for the transmittance
+						// * Compose the transmittance to the transmittance target
+						if (TranslucencyPass != ETranslucencyPass::TPT_MAX)
+						{
+							FRDGTextureMSAA ModulateTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ModulateTranslucencyPass, SeparateTranslucencyDimensions, true /*bIsModulate*/, Scene->GetShaderPlatform());
+							OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target, ModulateTexture.Target);
+
+							FTranslucencyPassResources& ModulateTranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, ModulateTranslucencyPass);
+							ModulateTranslucencyPassResources.ViewRect = ScaledViewRect;
+							ModulateTranslucencyPassResources.ColorTexture = nullptr;
+							ModulateTranslucencyPassResources.ColorModulateTexture = ModulateTexture;
+							ModulateTranslucencyPassResources.DepthTexture = SharedDepthTexture;
+						}
+					}
+				}
+				else
+				{
+					// Retrieve the modulate texture, which was allocated and fill-in during the previous (non-modulate) transparentcy pass.
+					check(!bCompositeBackToSceneColor);
+					FTranslucencyPassResources& ModulateTranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
+					SharedColorTexture = ModulateTranslucencyPassResources.ColorModulateTexture;
+					ModulateTranslucencyPassResources.ViewRect = ScaledViewRect;
+					ModulateTranslucencyPassResources.DepthTexture = SharedDepthTexture;
+				}
 			}
 
 			if (bCompositeBackToSceneColor)
