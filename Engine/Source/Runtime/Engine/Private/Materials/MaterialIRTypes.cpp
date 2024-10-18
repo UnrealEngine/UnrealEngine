@@ -168,6 +168,18 @@ bool FType::IsPoison() const
 	return Kind == TK_Poison;
 }
 
+bool FType::IsBoolean() const
+{
+	FPrimitiveTypePtr Ptr = AsPrimitive();
+	return Ptr && Ptr->ScalarKind == SK_Bool;
+}
+
+bool FType::IsInteger() const
+{
+	FPrimitiveTypePtr Ptr = AsPrimitive();
+	return Ptr && Ptr->ScalarKind == SK_Int;
+}
+
 bool FType::IsBoolScalar() const
 {
 	return this == FPrimitiveType::GetBool1();

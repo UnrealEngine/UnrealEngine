@@ -456,7 +456,29 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, Output);
 }
 
-/* Mathematical Operations */
+/* Unary Operators */
+
+static void BuildUnaryArithmeticOperator(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	FExpressionInput* Input,
+	float Const)
+{
+	// Default input to its relative constants if disconnected, then get it after checking it has primitive type.
+	MIR::FValue* Value = Emitter.DefaultInputToFloatScalar(Input, Const).Input(Input);
+
+	UE_MIR_CHECKPOINT();
+
+	// Finally emit the unary operator.
+	Value = Emitter.EmitOperator(Op, Value);
+
+	// And flow it out of the expression's only output.
+	Emitter.Output(0, Value);
+}
+
+// TODO: Add the missing expressions 
+
+/* Binary Operators */
 
 static void BuildBinaryArithmeticOperator(
 	MIR::FEmitter& Emitter,
@@ -508,6 +530,25 @@ void UMaterialExpressionMultiply::Build(MIR::FEmitter& Emitter)
 void UMaterialExpressionDivide::Build(MIR::FEmitter& Emitter)
 { 
 	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
+}
+
+void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)
+{
+	// Default input to zero if not connected, then get it as a primitive.
+	MIR::FValue* Value = Emitter.DefaultInputToFloatScalar(&Input, 0.0f).InputPrimitive(&Input);
+	
+	UE_MIR_CHECKPOINT();
+
+	// Make a "One" value of the same type and dimension as input's.
+	MIR::FValue* OneValue = Emitter.EmitConstruct(Value->Type, Emitter.EmitConstantFloatScalar(1.0f));
+
+	UE_MIR_CHECKPOINT();
+
+	// Finally emit the binary operator.
+	MIR::FValue* Output = Emitter.EmitOperator(MIR::BO_Subtract, OneValue, Value);
+
+	// And flow it out of the expression's only output.
+	Emitter.Output(0, Output);
 }
 
 void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Emitter)

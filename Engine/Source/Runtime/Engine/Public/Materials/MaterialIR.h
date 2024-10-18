@@ -285,10 +285,15 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 	FValue* Arg;
 };
 
-//
+// Note: if you modify this enum, update the implementations of the
+// helper functions below.
 enum EOperator
 {
 	O_Invalid,
+
+	/* Unary */
+	UO_Negate, 	// Arithmetic negation: negate(5) -> -5
+	UO_Not,		// Logical negation: not(true) -> false
 	
 	/* Binary Comparison Operators */
 	BO_GreaterThan,
@@ -303,6 +308,9 @@ enum EOperator
 	BO_Subtract,
 	BO_Multiply,
 	BO_Divide,
+	BO_Or,
+	BO_And,
+	BO_Xor,
 	BO_Min,
 	BO_Max,
 
@@ -312,16 +320,19 @@ enum EOperator
 };
 
 //
-bool OperatorIsComparison(EOperator Op);
+bool IsComparisonOperator(EOperator Op);
 
 //
-bool OperatorIsArithmetic(EOperator Op);
+bool IsBitOperator(EOperator Op);
 
 //
-bool OperatorIsTernary(EOperator Op);
+bool IsBinaryOperator(EOperator Op);
 
 //
-bool OperatorIsBinaryAlgebraic(EOperator Op);
+bool IsTernaryOperator(EOperator Op);
+
+//
+bool IsBinaryInfixOperator(EOperator Op);
 
 //
 const TCHAR* OperatorToString(EOperator Op);

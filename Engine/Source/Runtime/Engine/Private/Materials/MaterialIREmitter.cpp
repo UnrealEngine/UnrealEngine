@@ -656,6 +656,7 @@ static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 {
 	switch (Operator)
 	{
+		case UO_Not: return !A;
 		case BO_GreaterThan: return A > B;
 		case BO_GreaterThanOrEquals: return A >= B;
 		case BO_LowerThan: return A < B;
@@ -671,6 +672,7 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 {
 	switch (Operator)
 	{
+		case UO_Negate: return -A;
 		case BO_Add: return A + B;
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
@@ -683,6 +685,18 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 	}
 }
 
+static TInteger FoldScalarBitOperator(EOperator Operator, TInteger A, TInteger B)
+{
+	switch (Operator)
+	{
+		case UO_Not: return !A;
+		case BO_And: return A & B;
+		case BO_Or: return A | B;
+		case BO_Xor: return A ^ B;
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
 static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
 {
 	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
@@ -691,7 +705,7 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 	// These simplifications don't requre that both lhs and rhs are constant.
 	switch (Op)
 	{
-		/* Comparisons */
+		/* Binary Comparisons */
 		case BO_GreaterThan:
 		case BO_LowerThan:
 		case BO_NotEquals:
@@ -755,10 +769,15 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		case TO_Lerp:
 			break; // todo
 
+		case TO_Smoothstep:
+			break; // todo
+
+		/* No simplifications for these operations */
+		case UO_Negate:
+		case UO_Not:
 		case BO_Min:
 		case BO_Max:
-		case TO_Smoothstep:
-			break; // no simplifications for these operations
+			break;
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -768,12 +787,13 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 	const FConstant* AConstant = A->As<FConstant>();
 	const FConstant* BConstant = B->As<FConstant>();
 	const FConstant* CConstant = C->As<FConstant>();
-	if (!AConstant || !BConstant || (OperatorIsTernary(Op) && !CConstant))
+	if (!AConstant ||  (IsBinaryOperator(Op) && !BConstant) || (IsTernaryOperator(Op) && !CConstant))
 	{
 		return nullptr;
 	}
 
-	if (OperatorIsComparison(Op))
+	// Call the appropriate helper function depending on what type of operator this is
+	if (IsComparisonOperator(Op))
 	{
 		bool Result;
 		switch (PrimitiveType->ScalarKind)
@@ -791,20 +811,39 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		}
 		return Emitter->EmitConstantBoolScalar(Result);
 	}
+	else if (IsBitOperator(Op))
+	{
+		switch (PrimitiveType->ScalarKind)
+		{
+			case SK_Bool:
+			{
+				bool Result = (bool)FoldScalarBitOperator(Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0);
+				return Emitter->EmitConstantBoolScalar(Result);
+			}
+
+			case SK_Int:
+			{
+				TInteger Result = FoldScalarBitOperator(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0);
+				return Emitter->EmitConstantIntScalar(Result);
+			}
+			
+			default:
+				UE_MIR_UNREACHABLE();
+		}
+	}
 	else
 	{
-		check(OperatorIsArithmetic(Op));
 		switch (PrimitiveType->ScalarKind)
 		{
 			case SK_Int:
 			{
-				int Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant->Integer, CConstant ? CConstant->Integer : 0);
+				int Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
 			}
 
 			case SK_Float:
 			{
-				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Op, AConstant->Float, BConstant->Float, CConstant ? CConstant->Float : 0);
+				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
 				return Emitter->EmitConstantFloatScalar(Result);
 			}
 
@@ -816,11 +855,18 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 
 FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 {
+	// Assert that if C is specified, B must too
+	check(!C || B);
+
+	// Verify that B argument has been provided if operator is binary.
+	check(!MIR::IsBinaryOperator(Op) || B);
+
 	// Verify that C argument has been provided if operator is ternary.
-	check(!MIR::OperatorIsTernary(Op) || C);
+	check(!MIR::IsTernaryOperator(Op) || C);
 
 	// Argument value types must always match.
-	if (A->Type != B->Type || (C && (A->Type != C->Type || B->Type != C->Type)))
+	if ((B && A->Type != B->Type) || 
+		(C && (A->Type != C->Type || B->Type != C->Type)))
 	{
 		Errorf(TEXT("Operands of operator `%s` do not have the same type."), OperatorToString(Op));
 		return MIR::FPoison::Get();
@@ -830,15 +876,23 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
 	if (!PrimitiveType)
 	{
-		Errorf(TEXT("Invalid operator on non primitive types."));
+		Errorf(TEXT("Operator on operands of non-primitive type."));
+		return MIR::FPoison::Get();
+	}
+	
+	// If operator is logical, arguments must be booleans.
+	if (IsBitOperator(Op) && !A->Type->IsBoolean() && !A->Type->IsInteger())
+	{
+		Errorf(TEXT("Logical operator on non-boolean operands."));
 		return MIR::FPoison::Get();
 	}
 
 	// Determine the result type. If the operator is arithmetic, the result type will be the same
-	// as the arguments type. Otherwise it will have the same number of components but bool.
-	FPrimitiveTypePtr ResultType = OperatorIsArithmetic(Op)
-		? PrimitiveType
-		: FPrimitiveType::Get(SK_Bool, PrimitiveType->NumRows, PrimitiveType->NumColumns);
+	// as the arguments type. Otherwise it will have the same number of components but boolean.
+	FPrimitiveTypePtr ResultType = IsComparisonOperator(Op) || IsBitOperator(Op)
+		? FPrimitiveType::Get(SK_Bool, PrimitiveType->NumRows, PrimitiveType->NumColumns)
+		: PrimitiveType;
+
 
 	// Check that at least one component of the resulting dimensional value would folded.
 	// If all components of resulting dimensional value are not folded, then instead of emitting
@@ -857,7 +911,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 	{
 		// Extract the arguments individual components
 		FValue* AComponent = EmitSubscript(A, i);
-		FValue* BComponent = EmitSubscript(B, i);
+		FValue* BComponent = B ? EmitSubscript(B, i) : nullptr;
 		FValue* CComponent = C ? EmitSubscript(C, i) : nullptr;
 
 		// Try folding the operation, it may return null
@@ -866,7 +920,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 		// Update the flags
 		bSomeResultComponentWasFolded |= (bool)ResultComponent;
 		bResultIsIdenticalToA &= ResultComponent && ResultComponent->Equals(AComponent);
-		bResultIsIdenticalToB &= ResultComponent && ResultComponent->Equals(BComponent);
+		bResultIsIdenticalToB &= BComponent && ResultComponent && ResultComponent->Equals(BComponent);
 		bResultIsIdenticalToC &= CComponent && ResultComponent && ResultComponent->Equals(CComponent);
 
 		// Cache the results
@@ -923,7 +977,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 				FOperator Proto = MakePrototype<FOperator>(ComponentType);
 				Proto.Op = Op;
 				Proto.AArg = EmitSubscript(A, i);
-				Proto.BArg = EmitSubscript(B, i);
+				Proto.BArg = B ? EmitSubscript(B, i) : nullptr;
 				Proto.CArg = C ? EmitSubscript(C, i) : nullptr;
 				ResultComponents[i] = EmitPrototype(this, Proto);
 			}
@@ -938,6 +992,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 	Proto.AArg = A;
 	Proto.BArg = B;
 	Proto.CArg = C;
+
 	return EmitPrototype(this, Proto);
 }
 

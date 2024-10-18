@@ -374,24 +374,29 @@ FBlock* FInstruction::GetDesiredBlockForUse(int32 UseIndex)
 	return Block;
 }
 
-bool OperatorIsComparison(EOperator Op)
+bool IsComparisonOperator(EOperator Op)
 {
 	return Op >= BO_GreaterThan && Op <= BO_NotEquals;
 }
 
-bool OperatorIsArithmetic(EOperator Op)
+bool IsBitOperator(EOperator Op)
 {
-	return Op >= BO_Add;
+	return Op == UO_Not || (Op >= BO_Or && Op <= BO_Xor);
 }
 
-bool OperatorIsTernary(EOperator Op)
+bool IsBinaryOperator(EOperator Op)
+{
+	return Op >= BO_GreaterThan && Op <= BO_Max;
+}
+
+bool IsTernaryOperator(EOperator Op)
 {
 	return Op >= TO_Lerp;
 }
 
-bool OperatorIsBinaryAlgebraic(EOperator Op)
+bool IsBinaryInfixOperator(EOperator Op)
 {
-	return Op >= BO_Add && Op <= BO_Divide;
+	return Op >= BO_Add && Op <= BO_Xor;
 }
 
 const TCHAR* OperatorToString(EOperator Op)

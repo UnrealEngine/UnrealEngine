@@ -388,7 +388,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerOperator(const MIR::FOperator* Operator)
 	{
-		if (MIR::OperatorIsComparison(Operator->Op) || MIR::OperatorIsBinaryAlgebraic(Operator->Op))
+		if (MIR::IsComparisonOperator(Operator->Op) || MIR::IsBinaryInfixOperator(Operator->Op))
 		{
 			LowerValue(Operator->AArg);
 

@@ -44,6 +44,12 @@ struct FType
 	// Returns whether this is the poison type.
 	bool IsPoison() const;
 
+	// Returns whether this is a boolean primitive type (of any dimension).
+	bool IsBoolean() const;
+	
+	// Returns whether this is an integer primitive type (of any dimension).
+	bool IsInteger() const;
+
 	// Returns whether this type is a `bool` scalar.
 	bool IsBoolScalar() const;
 
