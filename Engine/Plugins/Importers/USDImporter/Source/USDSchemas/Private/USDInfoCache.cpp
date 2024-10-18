@@ -1046,7 +1046,10 @@ namespace UE::USDInfoCache::Private
 					{
 						for (int ProtoIndex : ProtoIndicesArr)
 						{
-							OutVertexCount += PrototypeVertexCounts[ProtoIndex];
+							if (PrototypeVertexCounts.IsValidIndex(ProtoIndex))
+							{
+								OutVertexCount += PrototypeVertexCounts[ProtoIndex];
+							}
 						}
 					}
 				}
