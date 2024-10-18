@@ -401,6 +401,11 @@ void FStringTable::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+	if (KeysToEntries.Num() > 0)
+	{
+		Ar.ThisRequiresLocalizationGather();
+	}
 }
 
 bool FStringTable::ExportStrings(const FString& InFilename) const
