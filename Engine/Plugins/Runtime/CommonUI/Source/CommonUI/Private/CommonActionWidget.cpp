@@ -279,6 +279,7 @@ void UCommonActionWidget::SetInputActionBinding(FUIActionBindingHandle BindingHa
 		}
 		else
 		{
+			EnhancedInputAction = nullptr;
 			InputActions.Add(Binding->LegacyActionTableRow);
 		}
 
