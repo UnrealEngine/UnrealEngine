@@ -6,6 +6,8 @@
 #include "BaseGizmos/AxisAngleGizmo.h"
 #include "BaseGizmos/AxisPositionGizmo.h"
 #include "BaseGizmos/CombinedTransformGizmo.h"
+#include "BaseGizmos/FreePositionSubGizmo.h"
+#include "BaseGizmos/FreeRotationSubGizmo.h"
 #include "BaseGizmos/GizmoBaseComponent.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/HitTargets.h"
@@ -65,6 +67,24 @@ UGizmoViewContext* UE::GizmoUtil::GetGizmoViewContext(UInteractiveGizmoManager* 
 	ensure(GizmoViewContext);
 
 	return GizmoViewContext;
+}
+
+bool UE::GizmoUtil::UpdateCameraAxisSource(UGizmoConstantFrameAxisSource& CameraAxisSource, 
+	UInteractiveGizmoManager* GizmoManager, const FVector3d& AxisOrigin)
+{
+	if (!GizmoManager || !GizmoManager->GetContextQueriesAPI())
+	{
+		return false;
+	}
+
+	FViewCameraState CameraState;
+	GizmoManager->GetContextQueriesAPI()->GetCurrentViewState(CameraState);
+
+	CameraAxisSource.Origin = AxisOrigin;
+	CameraAxisSource.Direction = -CameraState.Forward();
+	CameraAxisSource.TangentX = CameraState.Right();
+	CameraAxisSource.TangentY = CameraState.Up();
+	return true;
 }
 
 template <typename SubGizmoType>
@@ -151,16 +171,18 @@ bool UE::GizmoUtil::SetCommonSubGizmoProperties(
 		// TODO: See comment in FTransformSubGizmoCommonParams- seems not worth giving the user the ability to
 		//  customize this function.
 		//Params.CustomUpdateHoverFunction ? Params.CustomUpdateHoverFunction : 
-		[Component = Params.Component](bool bHovering)
+		[CastHitTarget](bool bHovering)
 	{
-		if (IGizmoBaseComponentInterface* Hoverable = Cast<IGizmoBaseComponentInterface>(Component))
-		{
+		if (!ensure(IsValid(CastHitTarget))) return;
+		if (IGizmoBaseComponentInterface* Hoverable = Cast<IGizmoBaseComponentInterface>(CastHitTarget->Component))
+ 		{
 			Hoverable->UpdateHoverState(bHovering);
 		}
 	};
-	CastHitTarget->UpdateInteractingFunction = [Component = Params.Component](bool bInteracting)
+	CastHitTarget->UpdateInteractingFunction = [CastHitTarget](bool bInteracting)
 	{
-		if (IGizmoBaseComponentInterface* Hoverable = Cast<IGizmoBaseComponentInterface>(Component))
+		if (!ensure(IsValid(CastHitTarget))) return;
+		if (IGizmoBaseComponentInterface* Hoverable = Cast<IGizmoBaseComponentInterface>(CastHitTarget->Component))
 		{
 			Hoverable->UpdateInteractingState(bInteracting);
 		}
@@ -210,6 +232,16 @@ template bool UE::GizmoUtil::SetCommonSubGizmoProperties<UAxisAngleGizmo>(
 	UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);
 template bool UE::GizmoUtil::SetCommonSubGizmoProperties<UPlanePositionGizmo>(
 	UPlanePositionGizmo* Gizmo,
+	const FTransformSubGizmoCommonParams& Params,
+	FTransformSubGizmoSharedState* SharedState,
+	UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);
+template bool UE::GizmoUtil::SetCommonSubGizmoProperties<UFreePositionSubGizmo>(
+	UFreePositionSubGizmo* Gizmo,
+	const FTransformSubGizmoCommonParams& Params,
+	FTransformSubGizmoSharedState* SharedState,
+	UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);
+template bool UE::GizmoUtil::SetCommonSubGizmoProperties<UFreeRotationSubGizmo>(
+	UFreeRotationSubGizmo* Gizmo,
 	const FTransformSubGizmoCommonParams& Params,
 	FTransformSubGizmoSharedState* SharedState,
 	UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);

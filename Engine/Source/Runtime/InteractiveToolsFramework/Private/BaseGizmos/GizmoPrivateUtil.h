@@ -4,11 +4,12 @@
 
 #include "InteractiveGizmo.h" // ETransformGizmoSubElements
 #include "Math/Axis.h"
+#include "VectorTypes.h"
 
+class UGizmoConstantFrameAxisSource;
 class UGizmoScaledAndUnscaledTransformSources;
 class UGizmoViewContext;
 class UInteractiveGizmoManager;
-
 namespace UE::GizmoUtil
 {
 	struct FTransformSubGizmoCommonParams;
@@ -35,6 +36,12 @@ namespace UE::GizmoUtil
 	UGizmoViewContext* GetGizmoViewContext(UInteractiveGizmoManager* GizmoManager);
 
 	/**
+	 * Helper to update an axis source that is based on the camera location, called from tick.
+	 */
+	bool UpdateCameraAxisSource(UGizmoConstantFrameAxisSource& CameraAxisSource,
+		UInteractiveGizmoManager* GizmoManager, const FVector3d& AxisOrigin);
+
+	/**
 	 * Helper that sets some common properties on sub gizmos, namely AxisSource, HitTarget, 
 	 *  and StateTarget. Also returns a TransformSource, which typically gets wrapped up in
 	 *  a parameter source.
@@ -48,5 +55,4 @@ namespace UE::GizmoUtil
 		const UE::GizmoUtil::FTransformSubGizmoCommonParams& Params,
 		UE::GizmoUtil::FTransformSubGizmoSharedState* SharedState,
 		UGizmoScaledAndUnscaledTransformSources*& TransformSourceOut);
-
 }// end UE::GizmoUtil

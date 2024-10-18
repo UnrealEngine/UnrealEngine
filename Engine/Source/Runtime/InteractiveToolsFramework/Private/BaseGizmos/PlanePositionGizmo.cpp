@@ -5,7 +5,7 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseGizmos/GizmoMath.h"
-#include "BaseGizmos/GizmoPrivateUtil.h" // SetCommonSubGizmoProperties
+#include "BaseGizmos/GizmoPrivateUtil.h" // SetCommonSubGizmoProperties, UpdateCameraSource
 #include "BaseGizmos/TransformSubGizmoUtil.h" // FTransformSubGizmoCommonParams
 #include "Components/PrimitiveComponent.h"
 
@@ -13,22 +13,7 @@
 
 namespace PlanePositionGizmoLocals
 {
-	bool UpdateCameraAxisSource(UGizmoConstantFrameAxisSource& CameraAxisSource, UInteractiveGizmoManager* GizmoManager, const FVector3d& AxisOrigin)
-	{
-		if (!GizmoManager || !GizmoManager->GetContextQueriesAPI())
-		{
-			return false;
-		}
 
-		FViewCameraState CameraState;
-		GizmoManager->GetContextQueriesAPI()->GetCurrentViewState(CameraState);
-
-		CameraAxisSource.Origin = AxisOrigin;
-		CameraAxisSource.Direction = -CameraState.Forward();
-		CameraAxisSource.TangentX = CameraState.Right();
-		CameraAxisSource.TangentY = CameraState.Up();
-		return true;
-	}
 }
 
 
@@ -195,7 +180,7 @@ bool UPlanePositionGizmo::InitializeAsUniformScaleGizmo(
 		{
 			if (UGizmoConstantFrameAxisSource* FrameAxisSource = Cast<UGizmoConstantFrameAxisSource>(AxisSource.GetObject()))
 			{
-				UpdateCameraAxisSource(
+				UE::GizmoUtil::UpdateCameraAxisSource(
 					*FrameAxisSource,
 					GetGizmoManager(),
 					OwnerActor.IsValid() ? OwnerActor->GetTransform().GetLocation() : FVector3d::ZeroVector);

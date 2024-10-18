@@ -222,7 +222,8 @@ protected:
 	FVector2D InteractionStartOriginParameterOffset;
 	FInputDeviceRay LastInputRay = FInputDeviceRay(FRay());
 
-private:
+	// Helper that can hold some extra upkeep to do during Tick (used to
+	//  update a camera axis source if needed).
 	TUniqueFunction<void(float DeltaTime)> CustomTickFunction;
 };
 
