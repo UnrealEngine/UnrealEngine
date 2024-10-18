@@ -396,23 +396,38 @@ void FUsdObjectFieldsViewModel::Refresh(const UE::FUsdStageWeak& InUsdStage, con
 
 			FScopedUsdAllocs UsdAllocs;
 
+			pxr::UsdStageRefPtr Stage{UsdStage};
+
 			std::vector<pxr::TfToken> TokenVector = pxr::SdfSchema::GetInstance().GetMetadataFields(pxr::SdfSpecType::SdfSpecTypePseudoRoot);
 			for (const pxr::TfToken& Token : TokenVector)
 			{
 				pxr::VtValue VtValue;
-				if (pxr::UsdStageRefPtr(UsdStage)->GetMetadata(Token, &VtValue))
+
+				if (Token == pxr::SdfFieldKeys->TimeCodesPerSecond)
 				{
-					FString FieldName = UsdToUnreal::ConvertToken(Token);
-
-					UsdUtils::FConvertedVtValue ConvertedValue;
-					if (!UsdToUnreal::ConvertValue(UE::FVtValue{VtValue}, ConvertedValue))
-					{
-						continue;
-					}
-
-					const bool bAttrReadOnly = ConvertedValue.bIsArrayValued;
-					CreateField(EObjectFieldType::Metadata, FieldName, ConvertedValue, bAttrReadOnly);
+					// There is some fallback logic here (e.g. using framesPerSecond), so don't fetch
+					// the raw metadata value generically as that will ignore it
+					VtValue = Stage->GetTimeCodesPerSecond();
 				}
+				else
+				{
+					bool bSuccess = Stage->GetMetadata(Token, &VtValue);
+					if (!bSuccess)
+					{
+						VtValue = pxr::VtValue{};
+					}
+				}
+
+				FString FieldName = UsdToUnreal::ConvertToken(Token);
+
+				UsdUtils::FConvertedVtValue ConvertedValue;
+				if (!UsdToUnreal::ConvertValue(UE::FVtValue{VtValue}, ConvertedValue))
+				{
+					continue;
+				}
+
+				const bool bAttrReadOnly = ConvertedValue.bIsArrayValued;
+				CreateField(EObjectFieldType::Metadata, FieldName, ConvertedValue, bAttrReadOnly);
 			}
 		}
 		// Show info about a prim
