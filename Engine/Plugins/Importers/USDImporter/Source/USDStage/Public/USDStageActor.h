@@ -62,10 +62,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD")
 	TObjectPtr<UUsdAssetCache3> AssetCache;
 
-	UPROPERTY()
+	/**
+	 * 'Transient' as this shouldn't be saved and should be zero'd when loading (i.e. each stage actor should always have
+	 * a unique instance).
+	 *
+	 * 'Instanced' or else even though this is created as a DefaultSubObject the engine will still share the same object
+	 * between different stage actors in some scenarios (e.g. spawnables going into PIE), which we absolutely never want.
+	 *
+	 * In addition, we manually serialize this, PrimLinkCache and RootUsdTwin when going into PIE via ::Serialize
+	 * (as opposed to letting the engine leave us with reset property values), as we won't LoadUsdStage() when
+	 * duplicating for PIE, given that the engine will already duplicate our actor/component spawns anyway
+	 */
+	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UUsdInfoCache> UsdInfoCache;
 
-	UPROPERTY()
+	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UUsdPrimLinkCache> PrimLinkCache;
 
 	UPROPERTY()
@@ -473,18 +484,20 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "USD", Transient)
 	TObjectPtr<ULevelSequence> LevelSequence;
 
-	// Note: This cannot be instanced: Read the comment in the constructor
-	UPROPERTY(Transient)
+	/*
+	 * c.f. UsdInfoCache UPROPERTY for property flag reasoning.
+	 */
+	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UUsdPrimTwin> RootUsdTwin;
+
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<UUsdTransactor> Transactor;
 
 	UPROPERTY(Transient)
 	TSet<FString> PrimsToAnimate;
 
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UObject>, FString> ObjectsToWatch;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UUsdTransactor> Transactor;
 
 	/**
 	 * USD can emit multiple notices within the same UE transaction. We accumulate these in here, and respond

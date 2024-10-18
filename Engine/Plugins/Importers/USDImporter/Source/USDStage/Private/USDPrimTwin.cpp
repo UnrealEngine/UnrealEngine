@@ -195,3 +195,17 @@ USceneComponent* UUsdPrimTwin::GetSceneComponent() const
 
 	return nullptr;
 }
+
+void UUsdPrimTwin::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	// Only when going into/out of PIE we'll duplicate over the prim twin hierarchy.
+	// When duplicating for other reasons our StageActor will LoadUsdStage(), and generate
+	// new prim twins anyway (see AUsdStageActor::PostDuplicate)
+	if (Ar.GetPortFlags() & PPF_DuplicateForPIE)
+	{
+		Ar << Children;
+		Ar << Parent;
+	}
+}

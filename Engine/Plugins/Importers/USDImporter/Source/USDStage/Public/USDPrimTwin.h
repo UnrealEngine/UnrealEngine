@@ -34,13 +34,16 @@ public:
 	{
 		for (TMap<FString, TObjectPtr<UUsdPrimTwin>>::TIterator It = Children.CreateIterator(); It; ++It)
 		{
-			UUsdPrimTwin* Child = It->Value;
-
-			Func(*Child);
-
-			if (bRecursive)
+			// During some busy transitions it is possible that our children were already destroyed by
+			// the time we try clearing our own children
+			if (UUsdPrimTwin* Child = It->Value)
 			{
-				Child->Iterate(Func, bRecursive);
+				Func(*Child);
+
+				if (bRecursive)
+				{
+					Child->Iterate(Func, bRecursive);
+				}
 			}
 		}
 	}
@@ -49,6 +52,10 @@ public:
 	UUsdPrimTwin* Find(const USceneComponent* InSceneComponent);
 
 	USceneComponent* GetSceneComponent() const;
+
+	// Begin UObject interface
+	void Serialize(FArchive& Ar) override;
+	// End UObject interface
 
 	DECLARE_EVENT_OneParam(UUsdPrimTwin, FOnUsdPrimTwinDestroyed, const UUsdPrimTwin&);
 	FOnUsdPrimTwinDestroyed OnDestroyed;
@@ -67,6 +74,8 @@ public:
 	TWeakObjectPtr<class USceneComponent> SceneComponent;
 
 private:
+	// Transient as we don't want to save this to disk, but we'll implement Serialize() to
+	// duplicate this over when we're being duplicated
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UUsdPrimTwin>> Children;
 
