@@ -477,10 +477,10 @@ void DisplayAABB(const FAABB& Aabb, FIdent Ident)
 void DisplayAABB2D(const FAABB2D& aabb, FIdent Ident)
 {
 #ifdef CADKERNEL_DEBUG
-	FPoint A(aabb.GetMin().U, aabb.GetMin().V, 0.);
-	FPoint B(aabb.GetMin().U, aabb.GetMax().V, 0.);
-	FPoint C(aabb.GetMax().U, aabb.GetMax().V, 0.);
-	FPoint D(aabb.GetMax().U, aabb.GetMin().V, 0.);
+	FPoint A(aabb.GetMin().X, aabb.GetMin().Y, 0.);
+	FPoint B(aabb.GetMin().X, aabb.GetMax().Y, 0.);
+	FPoint C(aabb.GetMax().X, aabb.GetMax().Y, 0.);
+	FPoint D(aabb.GetMax().X, aabb.GetMin().Y, 0.);
 
 	TArray<FPoint> Points;
 	Points.Add(A);
@@ -1281,14 +1281,6 @@ void DisplaySegment(const FPoint2D& Point1, const FPoint2D& Point2, FIdent Ident
 	{
 		DrawSegmentOrientation(Point1, Point2, Property);
 	}
-	DrawSegment(Point1, Point2, Property);
-#endif
-}
-
-void DisplaySegment(const FPointH& Point1, const FPointH& Point2, FIdent Ident, EVisuProperty Property)
-{
-#ifdef CADKERNEL_DEBUG
-	F3DDebugSegment G(Ident);
 	DrawSegment(Point1, Point2, Property);
 #endif
 }

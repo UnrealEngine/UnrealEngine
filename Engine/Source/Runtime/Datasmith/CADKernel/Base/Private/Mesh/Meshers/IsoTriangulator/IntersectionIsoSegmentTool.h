@@ -77,7 +77,7 @@ class FIsoUSegment : public FIntersectionIsoSegment
 {
 public:
 	FIsoUSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
-		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.U, StartPoint.V, EndPoint.V)
+		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.X, StartPoint.Y, EndPoint.Y)
 	{}
 
 	virtual FPoint2D GetMinPoint() const override
@@ -94,7 +94,7 @@ class FIsoVSegment : public FIntersectionIsoSegment
 {
 public:
 	FIsoVSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
-		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.V, StartPoint.U, EndPoint.U)
+		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.Y, StartPoint.X, EndPoint.X)
 	{}
 
 	virtual FPoint2D GetMinPoint() const override

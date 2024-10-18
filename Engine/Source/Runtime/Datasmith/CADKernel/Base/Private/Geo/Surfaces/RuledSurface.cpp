@@ -34,8 +34,8 @@ void FRuledSurface::LinesNotDerivables(const FSurfacicBoundary& InBoundary, int3
 
 void FRuledSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
-	double CoordinateCurve0 = Curves[0]->GetBoundary().Min + InPoint2D.U * (Curves[0]->GetBoundary().Max - Curves[0]->GetBoundary().Min);
-	double CoordinateCurve1 = Curves[1]->GetBoundary().Min + InPoint2D.U * (Curves[1]->GetBoundary().Max - Curves[1]->GetBoundary().Min);
+	double CoordinateCurve0 = Curves[0]->GetBoundary().Min + InPoint2D.X * (Curves[0]->GetBoundary().Max - Curves[0]->GetBoundary().Min);
+	double CoordinateCurve1 = Curves[1]->GetBoundary().Min + InPoint2D.X * (Curves[1]->GetBoundary().Max - Curves[1]->GetBoundary().Min);
 
 	FCurvePoint CurvePoint[2];
 	Curves[0]->EvaluatePoint(CoordinateCurve0, CurvePoint[0], InDerivativeOrder);
@@ -44,16 +44,16 @@ void FRuledSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 	OutPoint3D.GradientV = CurvePoint[1].Point - CurvePoint[0].Point;
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
-	OutPoint3D.Point = CurvePoint[0].Point + OutPoint3D.GradientV * InPoint2D.V;
+	OutPoint3D.Point = CurvePoint[0].Point + OutPoint3D.GradientV * InPoint2D.Y;
 
 	if (InDerivativeOrder > 0)
 	{
 		OutPoint3D.LaplacianUV = CurvePoint[1].Gradient - CurvePoint[0].Gradient;
-		OutPoint3D.GradientU = CurvePoint[0].Gradient + InPoint2D.V * OutPoint3D.LaplacianUV;
+		OutPoint3D.GradientU = CurvePoint[0].Gradient + InPoint2D.Y * OutPoint3D.LaplacianUV;
 
 		if (InDerivativeOrder > 1)
 		{
-			OutPoint3D.LaplacianU = CurvePoint[0].Laplacian + InPoint2D.V * (CurvePoint[1].Laplacian - CurvePoint[0].Laplacian);
+			OutPoint3D.LaplacianU = CurvePoint[0].Laplacian + InPoint2D.Y * (CurvePoint[1].Laplacian - CurvePoint[0].Laplacian);
 			OutPoint3D.LaplacianV = FPoint(0.0, 0.0, 0.0);
 		}
 	}

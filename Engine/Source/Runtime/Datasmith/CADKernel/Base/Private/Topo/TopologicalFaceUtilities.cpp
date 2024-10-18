@@ -72,7 +72,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 			// The entire polyline is used for the edge, just copy it in
 			for (const FPoint2D& Point : PolyPoints)
 			{
-				PointsOut.Emplace(Point.U, Point.V);
+				PointsOut.Emplace(Point.X, Point.Y);
 			}
 		}
 		else
@@ -84,7 +84,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 						const double Ratio = (Value - PolyCoords[0]) / (PolyCoords[1] - PolyCoords[0]);
 						const FPoint2D Point = PolyPoints[0] + (PolyPoints[1] - PolyPoints[0]) * Ratio;
 
-						PointsOut.Emplace(Point.U, Point.V);
+						PointsOut.Emplace(Point.X, Point.Y);
 					}
 					else if (Value > PolyBounds.Max)
 					{
@@ -92,7 +92,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 						const double Ratio = (Value - PolyCoords[LastIndex]) / (PolyCoords[LastIndex] - PolyCoords[LastIndex - 1]);
 						const FPoint2D Point = PolyPoints[LastIndex] + (PolyPoints[LastIndex] - PolyPoints[LastIndex - 1]) * Ratio;
 
-						PointsOut.Emplace(Point.U, Point.V);
+						PointsOut.Emplace(Point.X, Point.Y);
 					}
 					else
 					{
@@ -101,14 +101,14 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 						if (FMath::IsNearlyEqual(Value, PolyCoords[Index]))
 						{
 							const FPoint2D& Point = PolyPoints[Index];
-							PointsOut.Emplace(Point.U, Point.V);
+							PointsOut.Emplace(Point.X, Point.Y);
 						}
 						else
 						{
 							const double Ratio = (Value - PolyCoords[Index - 1]) / (PolyCoords[Index] - PolyCoords[Index - 1]);
 							const FPoint2D Point = PolyPoints[Index - 1] + (PolyPoints[Index] - PolyPoints[Index - 1]) * Ratio;
 
-							PointsOut.Emplace(Point.U, Point.V);
+							PointsOut.Emplace(Point.X, Point.Y);
 						}
 					}
 				};
@@ -124,7 +124,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 			ensureCADKernel(EndIndex < PolyCoords.Num());
 			for (int32 Index = StartIndex; Index < EndIndex; ++Index)
 			{
-				PointsOut.Emplace(PolyPoints[Index].U, PolyPoints[Index].V);
+				PointsOut.Emplace(PolyPoints[Index].X, PolyPoints[Index].Y);
 			}
 
 			InsertPoint(EdgeBounds.Max);
@@ -165,7 +165,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 		using namespace UE::CADKernel;
 
 		const FSurfacicTolerance& IsoTolerances = Loop.GetFace()->GetCarrierSurface()->GetIsoTolerances();
-		const FVector2d Tolerance2D { IsoTolerances.U, IsoTolerances.V };
+		const FVector2d Tolerance2D { IsoTolerances.X, IsoTolerances.Y };
 
 		TArray<FVector2d> VertexList;
 		// #cad_debug

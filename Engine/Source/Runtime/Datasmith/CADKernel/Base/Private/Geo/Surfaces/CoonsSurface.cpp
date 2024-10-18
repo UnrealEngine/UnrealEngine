@@ -97,7 +97,7 @@ void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 	ComputePointOnRuledSurface(Curves+2, InPoint2D, EIso::IsoV, RuledPoint2, Curve34Points);
 
 	// 3. bilinear surface
-	FPoint BilinearPoint = (Corners[0]*(1.0-InPoint2D.U) + Corners[1]*InPoint2D.U)*(1.0-InPoint2D.V) + (Corners[2]*(1.0-InPoint2D.U) + Corners[3]*InPoint2D.U)*InPoint2D.V;
+	FPoint BilinearPoint = (Corners[0]*(1.0-InPoint2D.X) + Corners[1]*InPoint2D.X)*(1.0-InPoint2D.Y) + (Corners[2]*(1.0-InPoint2D.X) + Corners[3]*InPoint2D.X)*InPoint2D.Y;
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 
@@ -106,14 +106,14 @@ void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 
 	if (InDerivativeOrder > 0)
 	{
-		FPoint DeltaU1 = Curve12Points[0].Gradient + InPoint2D.V * (Curve12Points[1].Gradient - Curve12Points[0].Gradient);
+		FPoint DeltaU1 = Curve12Points[0].Gradient + InPoint2D.Y * (Curve12Points[1].Gradient - Curve12Points[0].Gradient);
 		FPoint DeltaU2 = Curve34Points[1].Point - Curve34Points[0].Point;
-		FPoint DeltaU3 = (Corners[1] * (1.0 - InPoint2D.V) + Corners[3] * InPoint2D.V) - (Corners[0] * (1.0 - InPoint2D.V) + Corners[2] * InPoint2D.V);
+		FPoint DeltaU3 = (Corners[1] * (1.0 - InPoint2D.Y) + Corners[3] * InPoint2D.Y) - (Corners[0] * (1.0 - InPoint2D.Y) + Corners[2] * InPoint2D.Y);
 		OutPoint3D.GradientU = DeltaU1 + DeltaU2 - DeltaU3;
 
 		FPoint DeltaV1 = Curve12Points[1].Point - Curve12Points[0].Point;;
-		FPoint DeltaV2 = Curve34Points[0].Gradient + InPoint2D.U * (Curve34Points[1].Gradient - Curve34Points[0].Gradient);
-		FPoint DeltaV3 = (Corners[2] * (1.0 - InPoint2D.U) + Corners[3] * InPoint2D.U) - (Corners[0] * (1.0 - InPoint2D.U) + Corners[1] * InPoint2D.U);
+		FPoint DeltaV2 = Curve34Points[0].Gradient + InPoint2D.X * (Curve34Points[1].Gradient - Curve34Points[0].Gradient);
+		FPoint DeltaV3 = (Corners[2] * (1.0 - InPoint2D.X) + Corners[3] * InPoint2D.X) - (Corners[0] * (1.0 - InPoint2D.X) + Corners[1] * InPoint2D.X);
 		OutPoint3D.GradientV = DeltaV1 + DeltaV2 - DeltaV3;
 
 		if (InDerivativeOrder > 1)
@@ -121,8 +121,8 @@ void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 			FPoint LaplacianUV1 = (Curve12Points[1].Laplacian - Curve12Points[0].Laplacian);
 			FPoint LaplacianUV2 = (Curve34Points[1].Laplacian - Curve34Points[0].Laplacian);
 
-			OutPoint3D.LaplacianU = Curve12Points[0].Laplacian + InPoint2D.V * LaplacianUV1;
-			OutPoint3D.LaplacianV = Curve34Points[0].Laplacian + InPoint2D.U * LaplacianUV2;
+			OutPoint3D.LaplacianU = Curve12Points[0].Laplacian + InPoint2D.Y * LaplacianUV1;
+			OutPoint3D.LaplacianV = Curve34Points[0].Laplacian + InPoint2D.X * LaplacianUV2;
 
 			OutPoint3D.LaplacianUV = LaplacianUV1 + LaplacianUV2;
 		}

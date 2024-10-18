@@ -30,7 +30,7 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	}
 
 	{
-		double Coordinate = InPoint2D.U;
+		double Coordinate = InPoint2D.X;
 
 		TArray<FPoint> UAuxiliaryPoles;
 		UAuxiliaryPoles.SetNum(UPoleNum);
@@ -106,7 +106,7 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 		}
 	}
 
-	double Coordinate = InPoint2D.V;
+	double Coordinate = InPoint2D.Y;
 
 	// Compute Point, Gradient and Laplacian at V coordinate with De Casteljau's algorithm,
 	for (int32 Vndex = VPoleNum - 2; Vndex >= 0; Vndex--)

@@ -6,7 +6,6 @@
 namespace UE::CADKernel
 {
 class FModelMesh;
-class FPoint;
 class FTopologicalEntity;
 class FTopologicalFace;
 

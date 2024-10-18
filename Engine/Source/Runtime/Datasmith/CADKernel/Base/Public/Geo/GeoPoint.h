@@ -85,16 +85,16 @@ struct FCurvePoint
 
 		if (DerivativeOrder > 0)
 		{
-			Gradient = SurfacicPoint.GradientU * Point2D.Gradient.U + SurfacicPoint.GradientV * Point2D.Gradient.V;
+			Gradient = SurfacicPoint.GradientU * Point2D.Gradient.X + SurfacicPoint.GradientV * Point2D.Gradient.Y;
 		}
 
 		if (DerivativeOrder > 1)
 		{
-			Laplacian = SurfacicPoint.LaplacianU * FMath::Square(Point2D.Gradient.U)
-				+ 2.0 * SurfacicPoint.LaplacianUV * Point2D.Gradient.U * Point2D.Gradient.V
-				+ SurfacicPoint.LaplacianV * FMath::Square(Point2D.Gradient.V)
-				+ SurfacicPoint.GradientU * Point2D.Laplacian.U
-				+ SurfacicPoint.GradientV * Point2D.Laplacian.V;
+			Laplacian = SurfacicPoint.LaplacianU * FMath::Square(Point2D.Gradient.X)
+				+ 2.0 * SurfacicPoint.LaplacianUV * Point2D.Gradient.X * Point2D.Gradient.Y
+				+ SurfacicPoint.LaplacianV * FMath::Square(Point2D.Gradient.Y)
+				+ SurfacicPoint.GradientU * Point2D.Laplacian.X
+				+ SurfacicPoint.GradientV * Point2D.Laplacian.Y;
 		}
 	}
 };

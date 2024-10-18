@@ -91,11 +91,11 @@ public:
 
 	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override
 	{
-		const double CosU = cos(InSurfacicCoordinate.U);
-		const double CosV = cos(InSurfacicCoordinate.V);
+		const double CosU = cos(InSurfacicCoordinate.X);
+		const double CosV = cos(InSurfacicCoordinate.Y);
 
-		const double SinU = sin(InSurfacicCoordinate.U);
-		const double SinV = sin(InSurfacicCoordinate.V);
+		const double SinU = sin(InSurfacicCoordinate.X);
+		const double SinV = sin(InSurfacicCoordinate.Y);
 		double Rho = (MajorRadius + MinorRadius * CosV);
 
 		OutPoint3D.DerivativeOrder = InDerivativeOrder;
@@ -130,14 +130,14 @@ public:
 
 	virtual FPoint2D EvaluatePointInCylindricalSpace(const FPoint2D& InSurfacicCoordinate) const override
 	{
-		const double CosU = cos(InSurfacicCoordinate.U);
-		const double CosV = cos(InSurfacicCoordinate.V);
+		const double CosU = cos(InSurfacicCoordinate.X);
+		const double CosV = cos(InSurfacicCoordinate.Y);
 
-		const double SinU = sin(InSurfacicCoordinate.U);
+		const double SinU = sin(InSurfacicCoordinate.X);
 
 		double Rho = (MajorRadius + MinorRadius * CosV);
 
-		double SwapOrientation = (InSurfacicCoordinate.V < DOUBLE_PI&& InSurfacicCoordinate.V >= 0) ? 1.0 : -1.0;
+		double SwapOrientation = (InSurfacicCoordinate.Y < DOUBLE_PI&& InSurfacicCoordinate.Y >= 0) ? 1.0 : -1.0;
 
 		return FPoint2D(Rho * CosU * SwapOrientation, Rho * SinU);
 	}

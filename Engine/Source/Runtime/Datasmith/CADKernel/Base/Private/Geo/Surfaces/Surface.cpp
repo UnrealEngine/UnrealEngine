@@ -134,7 +134,7 @@ void FSurface::EvaluatePoints(const TArray<FCurvePoint2D>& InPoints2D, FSurfacic
 
 	for (int32 Index = 0; Index < InPoints2D.Num(); ++Index)
 	{
-		Polyline.Tangents.Emplace(Points3D[Index].GradientU * InPoints2D[Index].Gradient.U + Points3D[Index].GradientV * InPoints2D[Index].Gradient.V);
+		Polyline.Tangents.Emplace(Points3D[Index].GradientU * InPoints2D[Index].Gradient.X + Points3D[Index].GradientV * InPoints2D[Index].Gradient.Y);
 	}
 
 	for (const FSurfacicPoint& Point : Points3D)

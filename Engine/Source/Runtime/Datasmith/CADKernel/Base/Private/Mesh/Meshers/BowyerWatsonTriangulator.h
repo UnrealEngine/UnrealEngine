@@ -59,7 +59,7 @@ public:
 		F3DDebugSession DelaunayDebugSession(bDisplay, TEXT("Delaunay Algo"));
 #endif // DEBUG_DELAUNAY
 
-		Vertices.Sort([](const TPair<int32, FPoint2D>& Vertex1, const TPair<int32, FPoint2D>& Vertex2) {return (Vertex1.Value.U + Vertex1.Value.V) > (Vertex2.Value.U + Vertex2.Value.V); });
+		Vertices.Sort([](const TPair<int32, FPoint2D>& Vertex1, const TPair<int32, FPoint2D>& Vertex2) {return (Vertex1.Value.X + Vertex1.Value.Y) > (Vertex2.Value.X + Vertex2.Value.Y); });
 
 #ifdef DEBUG_BOWYERWATSON
 		if (bDisplay)

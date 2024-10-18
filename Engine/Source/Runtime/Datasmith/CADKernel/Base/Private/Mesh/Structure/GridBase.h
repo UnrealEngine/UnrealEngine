@@ -154,9 +154,9 @@ protected:
 		const FPoint2D& PointU1V1 = NewGrid[(IndexV + 1) * CuttingCount[EIso::IsoU] + (IndexU + 1)];
 
 		const double U1MinusU0 = CoordinateGrid[EIso::IsoU][IndexU + 1] - CoordinateGrid[EIso::IsoU][IndexU];
-		const double U0MinusU  = CoordinateGrid[EIso::IsoU][IndexU] - InPoint.U;
+		const double U0MinusU  = CoordinateGrid[EIso::IsoU][IndexU] - InPoint.X;
 		const double V1MinusV0 = CoordinateGrid[EIso::IsoV][IndexV + 1] - CoordinateGrid[EIso::IsoV][IndexV];
-		const double V0MinusV  = CoordinateGrid[EIso::IsoV][IndexV] - InPoint.V;
+		const double V0MinusV  = CoordinateGrid[EIso::IsoV][IndexV] - InPoint.Y;
 
 		OutNewScaledPoint =
 			PointU0V0 +

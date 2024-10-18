@@ -281,8 +281,8 @@ public:
 
 	void Set(const FPoint2D& Point1, const FPoint2D& Point2)
 	{
-		UVBoundaries[EIso::IsoU].Set(Point1.U, Point2.U);
-		UVBoundaries[EIso::IsoV].Set(Point1.V, Point2.V);
+		UVBoundaries[EIso::IsoU].Set(Point1.X, Point2.X);
+		UVBoundaries[EIso::IsoV].Set(Point1.Y, Point2.Y);
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FSurfacicBoundary& Boundary)
@@ -395,8 +395,8 @@ public:
 
 	void ExtendTo(const FPoint2D& Point)
 	{
-		UVBoundaries[EIso::IsoU].ExtendTo(Point.U);
-		UVBoundaries[EIso::IsoV].ExtendTo(Point.V);
+		UVBoundaries[EIso::IsoU].ExtendTo(Point.X);
+		UVBoundaries[EIso::IsoV].ExtendTo(Point.Y);
 	}
 
 	void ExtendTo(const FPoint& Point)
@@ -434,8 +434,8 @@ public:
 	 */
 	void MoveInsideIfNot(FPoint2D& Point, const double Tolerance = DOUBLE_SMALL_NUMBER) const
 	{
-		UVBoundaries[EIso::IsoU].MoveInsideIfNot(Point.U, Tolerance);
-		UVBoundaries[EIso::IsoV].MoveInsideIfNot(Point.V, Tolerance);
+		UVBoundaries[EIso::IsoU].MoveInsideIfNot(Point.X, Tolerance);
+		UVBoundaries[EIso::IsoV].MoveInsideIfNot(Point.Y, Tolerance);
 	}
 
 	double Length(const EIso& Iso) const

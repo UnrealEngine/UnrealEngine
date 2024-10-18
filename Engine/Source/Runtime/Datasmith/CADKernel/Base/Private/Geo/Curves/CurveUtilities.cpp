@@ -155,7 +155,7 @@ namespace UE::CADKernel::CurveUtilities
 
 		for (const FPoint2D& Point2D : Point2Ds)
 		{
-			SurfacicPoints.Emplace(Point2D.U, Point2D.V);
+			SurfacicPoints.Emplace(Point2D.X, Point2D.Y);
 		}
 
 		return SurfacicPoints;

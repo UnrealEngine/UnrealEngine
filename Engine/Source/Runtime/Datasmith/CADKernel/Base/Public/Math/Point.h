@@ -109,6 +109,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return X * Point.X + Y * Point.Y + Z * Point.Z;
 	}
 
+	double operator|(const FPoint& Point) const
+	{
+		return X * Point.X + Y * Point.Y + Z * Point.Z;
+	}
+
 	FPoint operator*(double Scale) const
 	{
 		return FPoint(X * Scale, Y * Scale, Z * Scale);
@@ -380,7 +385,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-class CADKERNEL_API FPointH
+class CADKERNEL_API FPoint2D
 {
 public:
 	union
@@ -389,98 +394,10 @@ public:
 		{
 			double X;
 			double Y;
-			double Z;
-			double W;
 		};
 
 		UE_DEPRECATED(all, "For internal use only")
-		double XYZW[4];
-	};
-
-public:
-	/** A zero point (0,0,0)*/
-	static const FPointH ZeroPoint;
-	static const FPointH FarawayPoint;
-	static const int32 Dimension;
-
-	FPointH()
-		: X(0.)
-		, Y(0.)
-		, Z(0.)
-		, W(1.)
-	{
-	}
-
-	FPointH(const FPoint& Point, double Weight)
-		: X(Point.X* Weight)
-		, Y(Point.Y* Weight)
-		, Z(Point.Z* Weight)
-		, W(Weight)
-	{
-	}
-
-	FPointH(const double InX, const double InY, const double InZ, const double InW)
-		: X(InX)
-		, Y(InY)
-		, Z(InZ)
-		, W(InW)
-	{
-	}
-
-	constexpr double& operator[](int32 Index)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZW[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	constexpr double operator[](int32 Index) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZW[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	FPointH operator+(const FPointH& Point) const
-	{
-		return FPointH(X + Point.X, Y + Point.Y, Z + Point.Z, W + Point.W);
-	}
-
-	FPointH operator-(const FPointH& Point) const
-	{
-		return FPointH(X - Point.X, Y - Point.Y, Z - Point.Z, W - Point.W);
-	}
-
-	FPointH operator*(double Factor) const
-	{
-		return FPointH(X * Factor, Y * Factor, Z * Factor, W * Factor);
-	}
-
-	operator FPoint() const
-	{
-		return FPoint(X / W, Y / W, Z / W);
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FPointH& Point)
-	{
-		Ar.Serialize(&Point, sizeof(FPointH));
-		return Ar;
-	}
-};
-
-class CADKERNEL_API FPoint2D
-{
-public:
-	union
-	{
-		struct
-		{
-			double U;
-			double V;
-		};
-
-		UE_DEPRECATED(all, "For internal use only")
-		double UV[2];
+		double XY[2];
 	};
 
 
@@ -493,42 +410,42 @@ public:
 
 	FPoint2D()
 	{
-		U = V = 0.0;
+		X = Y = 0.0;
 	}
 
 	FPoint2D(double NewU, double NewV)
-		: U(NewU)
-		, V(NewV)
+		: X(NewU)
+		, Y(NewV)
 	{
 	}
 
 	FPoint2D(const FPoint& Point)
-		: U(Point.X)
-		, V(Point.Y)
+		: X(Point.X)
+		, Y(Point.Y)
 	{
 	}
 
 	FPoint2D(const FPoint2D& Point)
-		: U(Point.U)
-		, V(Point.V)
+		: X(Point.X)
+		, Y(Point.Y)
 	{
 	}
 
 	FPoint2D& operator=(const FPoint2D& Point)
 	{
-		U = Point.U;
-		V = Point.V;
+		X = Point.X;
+		Y = Point.Y;
 		return *this;
 	}
 
 	FPoint2D Rotate(double Theta)
 	{
-		return FPoint2D(U * cos(Theta) - V * sin(Theta), U * sin(Theta) + V * cos(Theta));
+		return FPoint2D(X * cos(Theta) - Y * sin(Theta), X * sin(Theta) + Y * cos(Theta));
 	}
 
 	FPoint2D Middle(const FPoint2D& Point) const
 	{
-		return FPoint(0.5 * (U + Point.U), 0.5 * (V + Point.V));
+		return FPoint(0.5 * (X + Point.X), 0.5 * (Y + Point.Y));
 	}
 
 	double Distance(const FPoint2D& Point) const
@@ -538,7 +455,7 @@ public:
 
 	double SquareDistance(const FPoint2D& Point) const
 	{
-		return FMath::Square(Point.U - U) + FMath::Square(Point.V - V);
+		return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y);
 	}
 
 	double Length() const
@@ -548,7 +465,7 @@ public:
 
 	double SquareLength() const
 	{
-		return FMath::Square(U) + FMath::Square(V);
+		return FMath::Square(X) + FMath::Square(Y);
 	}
 
 	FPoint2D& Normalize(double& Norm)
@@ -556,12 +473,12 @@ public:
 		Norm = Length();
 		if (FMath::IsNearlyZero(Norm))
 		{
-			U = V = 0.0;
+			X = Y = 0.0;
 		}
 		else
 		{
-			U /= Norm;
-			V /= Norm;
+			X /= Norm;
+			Y /= Norm;
 		}
 		return *this;
 	}
@@ -575,25 +492,25 @@ public:
 	constexpr double& operator[](int32 Index)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return UV[Index];
+		return XY[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	constexpr double operator[](int32 Index) const
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return UV[Index];
+		return XY[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool operator==(const FPoint2D& Point) const
 	{
-		return FMath::IsNearlyEqual(U, Point.U) && FMath::IsNearlyEqual(V, Point.V);
+		return FMath::IsNearlyEqual(X, Point.X) && FMath::IsNearlyEqual(Y, Point.Y);
 	}
 
 	bool operator<(const FPoint2D& other) const
 	{
-		int32 cmp = RealCompare(U, other.U);
+		int32 cmp = RealCompare(X, other.X);
 		if (cmp < 0)
 		{
 			return true;
@@ -603,45 +520,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
-		cmp = RealCompare(V, other.V);
+		cmp = RealCompare(Y, other.Y);
 		return (cmp < 0);
 	}
 
 	void Set(double NewU, double NewV = 0.)
 	{
-		U = NewU;
-		V = NewV;
+		X = NewU;
+		Y = NewV;
 	}
 
 	void Set(double* NewCoordinate)
 	{
-		U = NewCoordinate[0];
-		V = NewCoordinate[1];
+		X = NewCoordinate[0];
+		Y = NewCoordinate[1];
 	}
 
 	FPoint2D operator+(const FPoint2D& Point) const
 	{
-		return FPoint2D(U + Point.U, V + Point.V);
+		return FPoint2D(X + Point.X, Y + Point.Y);
 	}
 
 	FPoint2D operator-(const FPoint2D& Point) const
 	{
-		return FPoint2D(U - Point.U, V - Point.V);
+		return FPoint2D(X - Point.X, Y - Point.Y);
 	}
 
 	double operator*(const FPoint2D& Point) const
 	{
-		return U * Point.U + V * Point.V;
+		return X * Point.X + Y * Point.Y;
+	}
+
+	double operator|(const FPoint2D& Point) const
+	{
+		return X * Point.X + Y * Point.Y;
 	}
 
 	double operator^(const FPoint2D& Point) const
 	{
-		return (U * Point.V - V * Point.U);
+		return (X * Point.Y - Y * Point.X);
 	}
 
 	FPoint2D operator*(double Scale) const
 	{
-		return FPoint2D(U * Scale, V * Scale);
+		return FPoint2D(X * Scale, Y * Scale);
 	}
 
 	FPoint2D operator/(double InvScale) const
@@ -651,32 +573,32 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return *this;
 		}
 
-		return FPoint2D(U / InvScale, V / InvScale);
+		return FPoint2D(X / InvScale, Y / InvScale);
 	}
 
 	FPoint2D operator-() const
 	{
-		return FPoint2D(-U, -V);
+		return FPoint2D(-X, -Y);
 	}
 
 	FPoint2D& operator+=(const FPoint2D& Point)
 	{
-		U += Point.U;
-		V += Point.V;
+		X += Point.X;
+		Y += Point.Y;
 		return *this;
 	}
 
 	FPoint2D& operator-=(const FPoint2D& Point)
 	{
-		U -= Point.U;
-		V -= Point.V;
+		X -= Point.X;
+		Y -= Point.Y;
 		return *this;
 	}
 
 	FPoint2D& operator*=(double Scale)
 	{
-		U *= Scale;
-		V *= Scale;
+		X *= Scale;
+		Y *= Scale;
 		return *this;
 	}
 
@@ -687,8 +609,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return *this;
 		}
 
-		U /= InvScale;
-		V /= InvScale;
+		X /= InvScale;
+		Y /= InvScale;
 		return *this;
 	}
 
@@ -707,16 +629,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPoint2D GetPerpendicularVector()
 	{
-		return FPoint2D(-V, U);
+		return FPoint2D(-Y, X);
 	}
 
 	/**
 	 * Return the projection of the point on the diagonal axis (of vector (1,1))
-	 * i.e. return U + V
+	 * i.e. return X + Y
 	 */
 	double DiagonalAxisCoordinate() const
 	{
-		return U + V;
+		return X + Y;
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FPoint2D& Point)
@@ -727,89 +649,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend FPoint2D Abs(const FPoint2D& Point)
 	{
-		double PointU = FMath::Abs(Point.U);
-		double PointV = FMath::Abs(Point.V);
+		double PointU = FMath::Abs(Point.X);
+		double PointV = FMath::Abs(Point.Y);
 		return { PointU, PointV };
 	}
 
 	friend FPoint2D Max(const FPoint2D& PointA, const FPoint2D& PointB)
 	{
-		return { FMath::Max(PointA.U, PointB.U), FMath::Max(PointA.V, PointB.V) };
+		return { FMath::Max(PointA.X, PointB.X), FMath::Max(PointA.Y, PointB.Y) };
 	}
 
 	bool Equals(const FPoint2D& Other, double Tolerance = UE_DOUBLE_SMALL_NUMBER) const
 	{
-		return FMath::IsNearlyEqual(U, Other.U, Tolerance) && FMath::IsNearlyEqual(V, Other.V, Tolerance);
+		return FMath::IsNearlyEqual(X, Other.X, Tolerance) && FMath::IsNearlyEqual(Y, Other.Y, Tolerance);
 	}
 };
 
 inline FPoint::FPoint(const FPoint2D& Point)
 {
-	X = Point.U; Y = Point.V; Z = 0.0;
+	X = Point.X; Y = Point.Y; Z = 0.0;
 }
 
 typedef FPoint2D FSurfacicTolerance;
-
-class CADKERNEL_API FFPoint
-{
-public:
-	union
-	{
-		struct
-		{
-			float X;
-			float Y;
-			float Z;
-		};
-
-		UE_DEPRECATED(all, "For internal use only")
-		float XYZ[3];
-	};
-
-	/** A zero point (0,0,0)*/
-	static const FFPoint ZeroPoint;
-	static const FFPoint FarawayPoint;
-	static const int32 Dimension;
-
-	FFPoint(float InX = 0., float InY = 0., float InZ = 0.)
-	{
-		X = InX;
-		Y = InY;
-		Z = InZ;
-	}
-
-	FFPoint(const FPoint& Point)
-	{
-		X = (float)Point.X;
-		Y = (float)Point.Y;
-		Z = (float)Point.Z;
-	}
-
-	constexpr float& operator[](int32 Index)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	constexpr float operator[](int32 Index) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	FFPoint& operator=(const FPoint& Point)
-	{
-		X = (float)Point.X; Y = (float)Point.Y; Z = (float)Point.Z; return *this;
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FFPoint& Point)
-	{
-		Ar.Serialize(&Point, sizeof(FFPoint));
-		return Ar;
-	}
-};
 
 inline FPoint operator*(double Scale, const FPoint& Point)
 {
@@ -824,14 +685,104 @@ inline FPoint operator*(float Scale, const FPoint& Point)
 
 inline FPoint2D operator*(double Scale, const FPoint2D& Point)
 {
-	return FPoint2D(Point.U * Scale, Point.V * Scale);
+	return FPoint2D(Point.X * Scale, Point.Y * Scale);
 }
 
 inline FPoint2D operator*(float Scale, const FPoint2D& Point)
 {
 	double ScaleD = static_cast<double>(Scale);
-	return FPoint2D(Point.U * ScaleD, Point.V * ScaleD);
+	return FPoint2D(Point.X * ScaleD, Point.Y * ScaleD);
 }
+
+class FVectorUtil
+{
+public:
+	static CADKERNEL_API const FVector4d FarawayPoint4D;
+	static CADKERNEL_API const FVector FarawayPoint3D;
+	static CADKERNEL_API const FVector2d FarawayPoint2D;
+
+	static FPoint2D FromVector(const FPoint& Src)
+	{
+		return FPoint2D(Src.X, Src.Y);
+	}
+
+	static FPoint FromBuffer(const double* const Src)
+	{
+		return FPoint(Src[0], Src[1], Src[2]);
+	}
+
+	static void SetPoint(FPoint& Point, const double* const Src)
+	{
+		Point.X = Src[0];
+		Point.Y = Src[1];
+		Point.Z = Src[2];
+	}
+
+	static void SetPoint(FPoint& Point, double X, double Y, double Z)
+	{
+		Point.X = X;
+		Point.Y = Y;
+		Point.Z = Z;
+	}
+
+	static void SetPoint(FPoint& Point, const FPoint2D& Point2D)
+	{
+		Point.X = Point2D.X;
+		Point.Y = Point2D.Y;
+		Point.Z = 0.;
+	}
+
+	static void SetPoint2D(FPoint2D& Point, const double* const Src)
+	{
+		Point.X = Src[0];
+		Point.Y = Src[1];
+	}
+
+	static void SetPoint2D(FPoint2D& Point, double X, double Y)
+	{
+		Point.X = X;
+		Point.Y = Y;
+	}
+
+	template<typename VectorType>
+	static double ComputeCosinus(const VectorType& Vec1, const VectorType& Vec2)
+	{
+		VectorType ThisNormalized(Vec1);
+		VectorType OtherNormalized(Vec2);
+
+		ThisNormalized.Normalize();
+		OtherNormalized.Normalize();
+
+		const double Cosinus = ThisNormalized | OtherNormalized;
+
+		return FMath::Max(-1.0, FMath::Min(Cosinus, 1.0));
+	}
+
+	static double ComputeAngle(const FPoint& Vec1, const FPoint& Vec2)
+	{
+		FPoint ThisNormalized(Vec1);
+		FPoint OtherNormalized(Vec2);
+
+		ThisNormalized.Normalize();
+		OtherNormalized.Normalize();
+
+		return FMath::Acos(ThisNormalized | OtherNormalized);
+	}
+
+	/**
+	 * Return the projection of the point on the diagonal axis (of vector (1,1,1))
+	 * i.e. return X + Y + Z
+	 */
+	static double DiagonalAxisCoordinate(const FVector& Vec)
+	{
+		return Vec.X + Vec.Y + Vec.Z;
+	}
+
+	static double DiagonalAxisCoordinate(const FVector2d& Vec)
+	{
+		return Vec.X + Vec.Y;
+	}
+};
 
 }
 
@@ -842,11 +793,6 @@ inline uint32 GetTypeHash(const UE::CADKernel::FPoint& Point)
 
 inline uint32 GetTypeHash(const UE::CADKernel::FPoint2D& Point)
 {
-	return HashCombine(GetTypeHash(Point.U), GetTypeHash(Point.V));
-}
-
-inline uint32 GetTypeHash(const UE::CADKernel::FPointH& Point)
-{
-	return HashCombine(GetTypeHash(Point.X), HashCombine(GetTypeHash(Point.Y), HashCombine(GetTypeHash(Point.Z), GetTypeHash(Point.W))));
+	return HashCombine(GetTypeHash(Point.X), GetTypeHash(Point.Y));
 }
 

@@ -45,8 +45,8 @@ CADKERNEL_API inline FPoint2D ComputeCircumCircleCenter(const FPoint2D& InPoint0
 	// CenterV  = 1/D * (Bu.|B|.|B| - Cu.|C|.|C|) = -1/D * SquareNorms ^ CBu
 	double SquareNormB = Segment_P0_P1.SquareLength();
 	double SquareNormC = Segment_P0_P2.SquareLength();
-	double CenterU = (SquareNormB * Segment_P0_P2.V - SquareNormC * Segment_P0_P1.V) / D;
-	double CenterV = (SquareNormC * Segment_P0_P1.U - SquareNormB * Segment_P0_P2.U) / D;
+	double CenterU = (SquareNormB * Segment_P0_P2.Y - SquareNormC * Segment_P0_P1.Y) / D;
+	double CenterV = (SquareNormC * Segment_P0_P1.X - SquareNormB * Segment_P0_P2.X) / D;
 
 	return FPoint2D(CenterU, CenterV) + InPoint0;
 }
@@ -76,8 +76,8 @@ CADKERNEL_API inline FPoint ComputeCircumCircleCenter(const FPoint& Point0, cons
 	double SquareNormB = D2Point1.SquareLength();
 	double SquareNormC = D2Point2.SquareLength();
 
-	double CenterU = (SquareNormB * D2Point2.V - SquareNormC * D2Point1.V) / D;
-	double CenterV = (SquareNormC * D2Point1.U - SquareNormB * D2Point2.U) / D;
+	double CenterU = (SquareNormB * D2Point2.Y - SquareNormC * D2Point1.Y) / D;
+	double CenterV = (SquareNormC * D2Point1.X - SquareNormB * D2Point2.X) / D;
 
 	FPoint Center2D(CenterU, CenterV, 0);
 	return Matrix * Center2D;
@@ -98,8 +98,8 @@ CADKERNEL_API inline FPoint2D ComputeCircumCircleCenterAndSquareRadius(const FPo
 
 	double SquareNormB = Segment_P0_P1.SquareLength();
 	double SquareNormC = Segment_P0_P2.SquareLength();
-	double CenterU = (SquareNormB * Segment_P0_P2.V - SquareNormC * Segment_P0_P1.V) / D;
-	double CenterV = (SquareNormC * Segment_P0_P1.U - SquareNormB * Segment_P0_P2.U) / D;
+	double CenterU = (SquareNormB * Segment_P0_P2.Y - SquareNormC * Segment_P0_P1.Y) / D;
+	double CenterV = (SquareNormC * Segment_P0_P1.X - SquareNormB * Segment_P0_P2.X) / D;
 
 	FPoint2D Center(CenterU, CenterV);
 	OutSquareRadius = Center.SquareLength();
@@ -211,29 +211,29 @@ struct CADKERNEL_API TTriangle
 			double Segment1PointSegment01 = Segment1Point * Segment01;
 			double Segment1PointSegment02 = Segment1Point * Segment02;
 
-			OutCoordinate.U = ((Segment1PointSegment01 * SquareLength02) - (Segment1PointSegment02 * Seg01Seg02)) / Det;
-			OutCoordinate.V = ((Segment1PointSegment02 * SquareLength01) - (Segment1PointSegment02 * Seg01Seg02)) / Det;
+			OutCoordinate.X = ((Segment1PointSegment01 * SquareLength02) - (Segment1PointSegment02 * Seg01Seg02)) / Det;
+			OutCoordinate.Y = ((Segment1PointSegment02 * SquareLength01) - (Segment1PointSegment02 * Seg01Seg02)) / Det;
 
 			// tester la solution pour choisir parmi 4 possibilites
-			if (OutCoordinate.U < 0.0)
+			if (OutCoordinate.X < 0.0)
 			{
 				// the project point is on the segment 02
 				SideIndex = Side20;
 			}
-			else if (OutCoordinate.V < 0.0)
+			else if (OutCoordinate.Y < 0.0)
 			{
 				// the project point is on the segment 01
 				SideIndex = Side01;
 			}
-			else if ((OutCoordinate.U + OutCoordinate.V) > 1.0)
+			else if ((OutCoordinate.X + OutCoordinate.Y) > 1.0)
 			{
 				// the project point is on the segment 12
 				SideIndex = Side12;
 			}
 			else {
 				// the project point is inside the Segment
-				Segment01 = Segment01 * OutCoordinate.U;
-				Segment02 = Segment02 * OutCoordinate.V;
+				Segment01 = Segment01 * OutCoordinate.X;
+				Segment02 = Segment02 * OutCoordinate.Y;
 				PointType ProjectedPoint = Segment01 + Segment02;
 				ProjectedPoint = ProjectedPoint + Point0;
 				return ProjectedPoint;
@@ -247,18 +247,18 @@ struct CADKERNEL_API TTriangle
 		{
 		case Side01:
 			ProjectedPoint = ProjectPointOnSegment(InPoint, Point0, Point1, SegmentCoordinate);
-			OutCoordinate.U = SegmentCoordinate;
-			OutCoordinate.V = 0.0;
+			OutCoordinate.X = SegmentCoordinate;
+			OutCoordinate.Y = 0.0;
 			break;
 		case Side20:
 			ProjectedPoint = ProjectPointOnSegment(InPoint, Point0, Point2, SegmentCoordinate);
-			OutCoordinate.U = 0.0;
-			OutCoordinate.V = SegmentCoordinate;
+			OutCoordinate.X = 0.0;
+			OutCoordinate.Y = SegmentCoordinate;
 			break;
 		case Side12:
 			ProjectedPoint = ProjectPointOnSegment(InPoint, Point1, Point2, SegmentCoordinate);
-			OutCoordinate.U = 1.0 - SegmentCoordinate;
-			OutCoordinate.V = SegmentCoordinate;
+			OutCoordinate.X = 1.0 - SegmentCoordinate;
+			OutCoordinate.Y = SegmentCoordinate;
 			break;
 		}
 		return ProjectedPoint;

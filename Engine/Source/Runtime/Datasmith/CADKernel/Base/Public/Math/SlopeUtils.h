@@ -179,8 +179,8 @@ inline double SwapSlopeOrientation(double Slope)
 
 inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
 {
-	double DeltaU = EndPoint.U - StartPoint.U;
-	double DeltaV = EndPoint.V - StartPoint.V;
+	double DeltaU = EndPoint.X - StartPoint.X;
+	double DeltaV = EndPoint.Y - StartPoint.Y;
 	double Delta;
 
 	if (FMath::Abs(DeltaU) < DOUBLE_SMALL_NUMBER && FMath::Abs(DeltaV) < DOUBLE_SMALL_NUMBER)
@@ -430,8 +430,8 @@ inline bool ArePointsInsideSectorABC(const FPoint2D& PointA, const FPoint2D& Poi
 
 	return Algo::AllOf(Points, [&](const FPoint2D* PointP) 
 	{
-		double DeltaU = PointB.U - PointP->U;
-		double DeltaV = PointB.V - PointP->V;
+		double DeltaU = PointB.X - PointP->X;
+		double DeltaV = PointB.Y - PointP->Y;
 
 		if (FMath::Abs(DeltaU) < DOUBLE_SMALL_NUMBER && FMath::Abs(DeltaV) < DOUBLE_SMALL_NUMBER)
 		{

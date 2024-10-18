@@ -158,7 +158,7 @@ bool FGridBase::ScaleGrid()
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
 				Length += LastPoint.Distance(Points3D[NumUV]);
-				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].U, Length);
+				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].X, Length);
 				LastPoint = Points3D[NumUV];
 			}
 
@@ -168,7 +168,7 @@ bool FGridBase::ScaleGrid()
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
 				Length -= LastPoint.Distance(Points3D[NumUV]);
-				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].U, Length);
+				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].X, Length);
 				LastPoint = Points3D[NumUV];
 			}
 		}
@@ -196,7 +196,7 @@ bool FGridBase::ScaleGrid()
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
 				Length += LastPoint.Distance(Points3D[NumUV]);
-				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].V);
+				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].Y);
 				LastPoint = Points3D[NumUV];
 			}
 
@@ -206,7 +206,7 @@ bool FGridBase::ScaleGrid()
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
 				Length -= LastPoint.Distance(Points3D[NumUV]);
-				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].V);
+				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].Y);
 				LastPoint = Points3D[NumUV];
 			}
 		}
@@ -229,8 +229,8 @@ void FGridBase::TransformPoints(EGridSpace DestinationSpace, const TArray<FPoint
 	{
 		const FPoint2D& Point = InPointsToScale[Index];
 
-		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.U, IndexU);
-		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.V, IndexV);
+		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.X, IndexU);
+		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.Y, IndexV);
 
 		ComputeNewCoordinate(Points2D[DestinationSpace], IndexU, IndexV, Point, OutTransformedPoints[Index]);
 	}

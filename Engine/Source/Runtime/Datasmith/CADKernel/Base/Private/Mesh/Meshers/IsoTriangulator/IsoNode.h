@@ -10,8 +10,6 @@ namespace UE::CADKernel
 {
 class FGrid;
 class FIsoSegment;
-class FPoint;
-class FPoint2D;
 
 enum class EIsoLink : uint8
 {

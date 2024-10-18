@@ -2245,25 +2245,25 @@ void FLoopCleaner::FindBestLoopExtremity()
 		Index++;
 		const FPoint2D& Point = Node.Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-		if (Point.U > UMax)
+		if (Point.X > UMax)
 		{
-			UMax = Point.U;
+			UMax = Point.X;
 			ExtremityNodes[0] = &Node;
 		}
-		if (Point.U < UMin)
+		if (Point.X < UMin)
 		{
-			UMin = Point.U;
+			UMin = Point.X;
 			ExtremityNodes[1] = &Node;
 		}
 
-		if (Point.V > VMax)
+		if (Point.Y > VMax)
 		{
-			VMax = Point.V;
+			VMax = Point.Y;
 			ExtremityNodes[2] = &Node;
 		}
-		if (Point.V < VMin)
+		if (Point.Y < VMin)
 		{
-			VMin = Point.V;
+			VMin = Point.Y;
 			ExtremityNodes[3] = &Node;
 		}
 	}
@@ -2338,25 +2338,25 @@ EOrientation FLoopCleaner::GetLoopOrientation(const FLoopNode* StartNode)
 			case 0:
 			{
 				// UMax
-				Slope += PreviousPoint.V < NextPoint.V ? 0.1 : -0.1;
+				Slope += PreviousPoint.Y < NextPoint.Y ? 0.1 : -0.1;
 				break;
 			}
 			case 1:
 			{
 				// UMin
-				Slope += PreviousPoint.V > NextPoint.V ? 0.1 : -0.1;
+				Slope += PreviousPoint.Y > NextPoint.Y ? 0.1 : -0.1;
 				break;
 			}
 			case 2:
 			{
 				// VMax
-				Slope += PreviousPoint.U > NextPoint.U ? 0.1 : -0.1;
+				Slope += PreviousPoint.X > NextPoint.X ? 0.1 : -0.1;
 				break;
 			}
 			case 3:
 			{
 				// VMin
-				Slope += PreviousPoint.U < NextPoint.U ? 0.1 : -0.1;
+				Slope += PreviousPoint.X < NextPoint.X ? 0.1 : -0.1;
 				break;
 			}
 			default:
@@ -2380,25 +2380,25 @@ EOrientation FLoopCleaner::GetLoopOrientation(const FLoopNode* StartNode)
 	{
 		const FPoint2D& Point = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-		if (Point.U > UMax)
+		if (Point.X > UMax)
 		{
-			UMax = Point.U;
+			UMax = Point.X;
 			ExtremityNodes[0] = Node;
 		}
-		if (Point.U < UMin)
+		if (Point.X < UMin)
 		{
-			UMin = Point.U;
+			UMin = Point.X;
 			ExtremityNodes[1] = Node;
 		}
 
-		if (Point.V > VMax)
+		if (Point.Y > VMax)
 		{
-			VMax = Point.V;
+			VMax = Point.Y;
 			ExtremityNodes[2] = Node;
 		}
-		if (Point.V < VMin)
+		if (Point.Y < VMin)
 		{
-			VMin = Point.V;
+			VMin = Point.Y;
 			ExtremityNodes[3] = Node;
 		}
 		Node = LoopCleanerImpl::GetNextConstNodeImpl(Node);

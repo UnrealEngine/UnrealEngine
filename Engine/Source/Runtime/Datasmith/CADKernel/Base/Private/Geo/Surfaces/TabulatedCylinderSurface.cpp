@@ -31,10 +31,10 @@ void FTabulatedCylinderSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordina
 
 	FCurvePoint PointU;
 	FPoint LaplacianU;
-	GuideCurve->EvaluatePoint(CurveBounds.GetAt(InSurfacicCoordinate.U), PointU, InDerivativeOrder);
+	GuideCurve->EvaluatePoint(CurveBounds.GetAt(InSurfacicCoordinate.X), PointU, InDerivativeOrder);
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
-	OutPoint3D.Point = PointU.Point + DirectorVector * InSurfacicCoordinate.V;
+	OutPoint3D.Point = PointU.Point + DirectorVector * InSurfacicCoordinate.Y;
 
 	if (InDerivativeOrder > 0) 
 	{

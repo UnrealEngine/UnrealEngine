@@ -129,7 +129,7 @@ public:
 		{
 			for (const double& NodalValue : UNodalVector)
 			{
-				if (ValidateValue(UVPoint.U, NodalValue, ToleranceU))
+				if (ValidateValue(UVPoint.X, NodalValue, ToleranceU))
 				{
 					break;
 				}
@@ -137,7 +137,7 @@ public:
 
 			for (const double& NodalValue : VNodalVector)
 			{
-				if (ValidateValue(UVPoint.V, NodalValue, ToleranceV))
+				if (ValidateValue(UVPoint.Y, NodalValue, ToleranceV))
 				{
 					break;
 				}

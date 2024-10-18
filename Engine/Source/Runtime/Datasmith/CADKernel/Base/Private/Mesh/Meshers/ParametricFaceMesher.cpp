@@ -913,7 +913,7 @@ bool FParametricFaceMesher::MeshPlanarFace()
 		VertexList.Reserve(PointList.Num());
 		for (const FPoint2D& Point : PointList)
 		{
-			VertexList.Emplace(Point.U, Point.V);
+			VertexList.Emplace(Point.X, Point.Y);
 		}
 
 		FPolygon2d Polygon2d(VertexList);

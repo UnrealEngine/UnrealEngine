@@ -25,8 +25,6 @@ class FIsoNode;
 class FIsoSegment;
 class FLoopNode;
 class FModelMesh;
-class FPoint;
-class FPoint2D;
 class FThinZone2DFinder;
 class FTopologicalFace;
 

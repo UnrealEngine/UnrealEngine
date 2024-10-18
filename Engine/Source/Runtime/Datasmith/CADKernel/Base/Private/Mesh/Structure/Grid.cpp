@@ -145,8 +145,8 @@ void FGrid::GetPreferredUVCuttingParametersFromLoops(FCuttingGrid& CuttingParame
 
 			for (int32 Index = 0; Index < EdgePoints2D.Num(); ++Index)
 			{
-				CuttingParametersFromLoops[EIso::IsoU].Emplace(EdgePoints2D[Index].U, ECoordinateType::OtherCoordinate);
-				CuttingParametersFromLoops[EIso::IsoV].Emplace(EdgePoints2D[Index].V, ECoordinateType::OtherCoordinate);
+				CuttingParametersFromLoops[EIso::IsoU].Emplace(EdgePoints2D[Index].X, ECoordinateType::OtherCoordinate);
+				CuttingParametersFromLoops[EIso::IsoV].Emplace(EdgePoints2D[Index].Y, ECoordinateType::OtherCoordinate);
 			}
 		}
 	}
@@ -382,12 +382,12 @@ void FGrid::FindPointsCloseToLoop()
 				continue;
 			}
 
-			ABv = PointB->V - PointA->V;
-			ABu = PointB->U - PointA->U;
+			ABv = PointB->Y - PointA->Y;
+			ABu = PointB->X - PointA->X;
 			if (FMath::Abs(ABu) > FMath::Abs(ABv))
 			{
 				Slope = ABv / ABu;
-				Origin = PointA->V - Slope * PointA->U;
+				Origin = PointA->Y - Slope * PointA->X;
 				if (ABu > 0)
 				{
 					if (ABv > 0)
@@ -414,7 +414,7 @@ void FGrid::FindPointsCloseToLoop()
 			else
 			{
 				Slope = ABu / ABv;
-				Origin = PointA->U - Slope * PointA->V;
+				Origin = PointA->X - Slope * PointA->Y;
 				if (ABu > 0)
 				{
 					if (ABv > 0)
@@ -462,32 +462,32 @@ void FGrid::RemovePointsCloseToLoop()
 			: StartPoint(&SPoint)
 			, EndPoint(&EPoint)
 		{
-			StartPointWeight = StartPoint->U + StartPoint->V;
-			EndPointWeight = EndPoint->U + EndPoint->V;
+			StartPointWeight = StartPoint->X + StartPoint->Y;
+			EndPointWeight = EndPoint->X + EndPoint->Y;
 			if (StartPointWeight > EndPointWeight)
 			{
 				Swap(StartPointWeight, EndPointWeight);
 				Swap(StartPoint, EndPoint);
 			}
-			if (StartPoint->U < EndPoint->U)
+			if (StartPoint->X < EndPoint->X)
 			{
-				UMin = StartPoint->U;
-				UMax = EndPoint->U;
+				UMin = StartPoint->X;
+				UMax = EndPoint->X;
 			}
 			else
 			{
-				UMin = EndPoint->U;
-				UMax = StartPoint->U;
+				UMin = EndPoint->X;
+				UMax = StartPoint->X;
 			}
-			if (StartPoint->V < EndPoint->V)
+			if (StartPoint->Y < EndPoint->Y)
 			{
-				VMin = StartPoint->V;
-				VMax = EndPoint->V;
+				VMin = StartPoint->Y;
+				VMax = EndPoint->Y;
 			}
 			else
 			{
-				VMin = EndPoint->V;
-				VMax = StartPoint->V;
+				VMin = EndPoint->Y;
+				VMax = StartPoint->Y;
 			}
 		}
 	};
@@ -535,7 +535,7 @@ void FGrid::RemovePointsCloseToLoop()
 		SortedPointIndexes.Reserve(IndexOfPointsNearAndInsideLoop.Num());
 		for (const int32& Index : IndexOfPointsNearAndInsideLoop)
 		{
-			GridPointWeight.Add(Points2D[EGridSpace::UniformScaled][Index].U + Points2D[EGridSpace::UniformScaled][Index].V);
+			GridPointWeight.Add(Points2D[EGridSpace::UniformScaled][Index].X + Points2D[EGridSpace::UniformScaled][Index].Y);
 		}
 		for (int32 Index = 0; Index < IndexOfPointsNearAndInsideLoop.Num(); ++Index)
 		{
@@ -622,19 +622,19 @@ void FGrid::RemovePointsCloseToLoop()
 			{
 				continue;
 			}
-			if (Point2D.U + DeltaU < Segment.UMin)
+			if (Point2D.X + DeltaU < Segment.UMin)
 			{
 				continue;
 			}
-			if (Point2D.U - DeltaU > Segment.UMax)
+			if (Point2D.X - DeltaU > Segment.UMax)
 			{
 				continue;
 			}
-			if (Point2D.V + DeltaV < Segment.VMin)
+			if (Point2D.Y + DeltaV < Segment.VMin)
 			{
 				continue;
 			}
-			if (Point2D.V - DeltaV > Segment.VMax)
+			if (Point2D.Y - DeltaV > Segment.VMax)
 			{
 				continue;
 			}
@@ -645,7 +645,7 @@ void FGrid::RemovePointsCloseToLoop()
 			// If Projected point is in the oval center on Point2D => the node is too close
 			FPoint2D ProjectionToPoint = Abs(Point2D - Projection);
 
-			if (ProjectionToPoint.U > DeltaU * 0.05 || ProjectionToPoint.V > DeltaV * 0.05)
+			if (ProjectionToPoint.X > DeltaU * 0.05 || ProjectionToPoint.Y > DeltaV * 0.05)
 			{
 				continue;
 			}
@@ -665,8 +665,8 @@ void ScaleAndSwap(FPoint2D& Normal, const FPoint2D& StartPoint, const FSurfacicB
 {
 	Normal.Normalize();
 	FPoint2D MainDirection = Normal;
-	MainDirection.U /= Boundary[EIso::IsoU].Length();
-	MainDirection.V /= Boundary[EIso::IsoV].Length();
+	MainDirection.X /= Boundary[EIso::IsoU].Length();
+	MainDirection.Y /= Boundary[EIso::IsoV].Length();
 
 	TFunction<void(const EIso)> SwapAndScale = [&](const EIso Iso)
 	{
@@ -687,7 +687,7 @@ void ScaleAndSwap(FPoint2D& Normal, const FPoint2D& StartPoint, const FSurfacicB
 		Normal *= Boundary[Iso].Length() / 20;
 	};
 
-	if (MainDirection.U > MainDirection.V)
+	if (MainDirection.X > MainDirection.Y)
 	{
 		SwapAndScale(EIso::IsoU);
 	}
@@ -1175,8 +1175,8 @@ void FGrid::ScaleLoops()
 		{
 			const FPoint2D& Point = Loop[Index];
 
-			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.U, IndexU);
-			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.V, IndexV);
+			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.X, IndexU);
+			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.Y, IndexV);
 
 			ComputeNewCoordinate(Points2D[EGridSpace::Scaled], IndexU, IndexV, Point, ScaledLoop[Index]);
 			ComputeNewCoordinate(Points2D[EGridSpace::UniformScaled], IndexU, IndexV, Point, UniformScaledLoop[Index]);
@@ -1251,28 +1251,28 @@ void FGrid::FindInnerFacePoints()
 		{
 			for (FPoint2D& Point : Loop)
 			{
-				while (IndexV != 0 && (Point.V < UniformCuttingCoordinates[EIso::IsoV][IndexV]))
+				while (IndexV != 0 && (Point.Y < UniformCuttingCoordinates[EIso::IsoV][IndexV]))
 				{
 					IndexV--;
 				}
 				for (; IndexV < CuttingCount[EIso::IsoV]; ++IndexV)
 				{
-					if (Point.V + SmallToleranceV < UniformCuttingCoordinates[EIso::IsoV][IndexV])
+					if (Point.Y + SmallToleranceV < UniformCuttingCoordinates[EIso::IsoV][IndexV])
 					{
 						break;
 					}
-					if (Point.V - SmallToleranceV > UniformCuttingCoordinates[EIso::IsoV][IndexV])
+					if (Point.Y - SmallToleranceV > UniformCuttingCoordinates[EIso::IsoV][IndexV])
 					{
 						continue;
 					}
 
 					if (IndexV == 0)
 					{
-						Point.V += SmallToleranceV;
+						Point.Y += SmallToleranceV;
 					}
 					else
 					{
-						Point.V -= SmallToleranceV;
+						Point.Y -= SmallToleranceV;
 					}
 
 					break;
@@ -1282,28 +1282,28 @@ void FGrid::FindInnerFacePoints()
 					IndexV--;
 				}
 
-				while (IndexU != 0 && (Point.U < UniformCuttingCoordinates[EIso::IsoU][IndexU]))
+				while (IndexU != 0 && (Point.X < UniformCuttingCoordinates[EIso::IsoU][IndexU]))
 				{
 					IndexU--;
 				}
 				for (; IndexU < CuttingCount[EIso::IsoU]; ++IndexU)
 				{
-					if (Point.U + SmallToleranceU < UniformCuttingCoordinates[EIso::IsoU][IndexU])
+					if (Point.X + SmallToleranceU < UniformCuttingCoordinates[EIso::IsoU][IndexU])
 					{
 						break;
 					}
-					if (Point.U - SmallToleranceU > UniformCuttingCoordinates[EIso::IsoU][IndexU])
+					if (Point.X - SmallToleranceU > UniformCuttingCoordinates[EIso::IsoU][IndexU])
 					{
 						continue;
 					}
 
 					if (IndexU == 0)
 					{
-						Point.U += SmallToleranceU;
+						Point.X += SmallToleranceU;
 					}
 					else
 					{
-						Point.U -= SmallToleranceU;
+						Point.X -= SmallToleranceU;
 					}
 					break;
 				}
@@ -1322,10 +1322,10 @@ void FGrid::FindInnerFacePoints()
 		for (const FPoint2D& LoopPoint : Loop)
 		{
 			const FPoint2D* SecondSegmentPoint = &LoopPoint;
-			double UMin = FirstSegmentPoint->U;
-			double VMin = FirstSegmentPoint->V;
-			double Umax = SecondSegmentPoint->U;
-			double Vmax = SecondSegmentPoint->V;
+			double UMin = FirstSegmentPoint->X;
+			double VMin = FirstSegmentPoint->Y;
+			double Umax = SecondSegmentPoint->X;
+			double Vmax = SecondSegmentPoint->Y;
 			GetMinMax(UMin, Umax);
 			GetMinMax(VMin, Vmax);
 
@@ -1335,7 +1335,7 @@ void FGrid::FindInnerFacePoints()
 			// AB^AP = Pv*ABu - Pu*ABv + AuABVMinusAvABu
 			FPoint2D PointA;
 			FPoint2D PointB;
-			if (FirstSegmentPoint->V < SecondSegmentPoint->V)
+			if (FirstSegmentPoint->Y < SecondSegmentPoint->Y)
 			{
 				PointA = *FirstSegmentPoint;
 				PointB = *SecondSegmentPoint;
@@ -1345,9 +1345,9 @@ void FGrid::FindInnerFacePoints()
 				PointA = *SecondSegmentPoint;
 				PointB = *FirstSegmentPoint;
 			}
-			double ABv = PointB.V - PointA.V;
-			double ABu = PointB.U - PointA.U;
-			double AuABVMinusAvABu = PointA.U * ABv - PointA.V * ABu;
+			double ABv = PointB.Y - PointA.Y;
+			double ABu = PointB.X - PointA.X;
+			double AuABVMinusAvABu = PointA.X * ABv - PointA.Y * ABu;
 
 			int32 IndexV = 0;
 			int32 Index = 0;
@@ -1412,10 +1412,10 @@ void FGrid::FindInnerFacePoints()
 		for (const FPoint2D& LoopPoint : Loop)
 		{
 			const FPoint2D* SecondSegmentPoint = &LoopPoint;
-			double UMin = FirstSegmentPoint->U;
-			double VMin = FirstSegmentPoint->V;
-			double Umax = SecondSegmentPoint->U;
-			double Vmax = SecondSegmentPoint->V;
+			double UMin = FirstSegmentPoint->X;
+			double VMin = FirstSegmentPoint->Y;
+			double Umax = SecondSegmentPoint->X;
+			double Vmax = SecondSegmentPoint->Y;
 			GetMinMax(UMin, Umax);
 			GetMinMax(VMin, Vmax);
 
@@ -1425,7 +1425,7 @@ void FGrid::FindInnerFacePoints()
 			// AB^AP = Pv*ABu - Pu*ABv + AuABVMinusAvABu
 			FPoint2D PointA;
 			FPoint2D PointB;
-			if (FirstSegmentPoint->U < SecondSegmentPoint->U)
+			if (FirstSegmentPoint->X < SecondSegmentPoint->X)
 			{
 				PointA = *FirstSegmentPoint;
 				PointB = *SecondSegmentPoint;
@@ -1436,9 +1436,9 @@ void FGrid::FindInnerFacePoints()
 				PointB = *FirstSegmentPoint;
 			}
 
-			double ABu = PointB.U - PointA.U;
-			double ABv = PointB.V - PointA.V;
-			double AuABVMinusAvABu = PointA.U * ABv - PointA.V * ABu;
+			double ABu = PointB.X - PointA.X;
+			double ABv = PointB.Y - PointA.Y;
+			double AuABVMinusAvABu = PointA.X * ABv - PointA.Y * ABu;
 			int32 Index = 0;
 			for (int32 IndexU = 0; IndexU < CuttingCount[EIso::IsoU]; ++IndexU)
 			{

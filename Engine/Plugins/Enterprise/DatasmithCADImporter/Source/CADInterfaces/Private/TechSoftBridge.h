@@ -140,8 +140,8 @@ public:
 
 	void Apply(UE::CADKernel::FPoint2D& Point) const
 	{
-		Point.U = Scale[UE::CADKernel::EIso::IsoU] * Point.U + Offset[UE::CADKernel::EIso::IsoU];
-		Point.V = Scale[UE::CADKernel::EIso::IsoV] * Point.V + Offset[UE::CADKernel::EIso::IsoV];
+		Point.X = Scale[UE::CADKernel::EIso::IsoU] * Point.X + Offset[UE::CADKernel::EIso::IsoU];
+		Point.Y = Scale[UE::CADKernel::EIso::IsoV] * Point.Y + Offset[UE::CADKernel::EIso::IsoV];
 	}
 
 private:

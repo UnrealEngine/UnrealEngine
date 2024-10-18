@@ -310,13 +310,13 @@ void FIsoTriangulator::FillMeshNodes()
 	for (FLoopNode& Node : LoopNodes)
 	{
 		const FPoint2D& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
-		Mesh.UVMap.Emplace(UVCoordinate.U, UVCoordinate.V);
+		Mesh.UVMap.Emplace(UVCoordinate.X, UVCoordinate.Y);
 	}
 
 	for (FIsoInnerNode& Node : InnerNodes)
 	{
 		const FPoint2D& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
-		Mesh.UVMap.Emplace(UVCoordinate.U, UVCoordinate.V);
+		Mesh.UVMap.Emplace(UVCoordinate.X, UVCoordinate.Y);
 	}
 }
 
@@ -554,9 +554,9 @@ void FIsoTriangulator::BuildInnerSegments()
 			{
 				for (const FPoint2D& LoopPoint : Loop)
 				{
-					if (FMath::IsNearlyEqual(LoopPoint.V, Node1.V, Tolerance))
+					if (FMath::IsNearlyEqual(LoopPoint.Y, Node1.Y, Tolerance))
 					{
-						if (Node1.U - DOUBLE_SMALL_NUMBER < LoopPoint.U && LoopPoint.U < Node2.U + DOUBLE_SMALL_NUMBER)
+						if (Node1.X - DOUBLE_SMALL_NUMBER < LoopPoint.X && LoopPoint.X < Node2.X + DOUBLE_SMALL_NUMBER)
 						{
 #ifdef DEBUG_BUILDINNERSEGMENTS
 							if (bDisplay)
@@ -578,9 +578,9 @@ void FIsoTriangulator::BuildInnerSegments()
 			{
 				for (const FPoint2D& LoopPoint : Loop)
 				{
-					if (FMath::IsNearlyEqual(LoopPoint.U, Node1.U, Tolerance))
+					if (FMath::IsNearlyEqual(LoopPoint.X, Node1.X, Tolerance))
 					{
-						if (Node1.V - DOUBLE_SMALL_NUMBER < LoopPoint.V && LoopPoint.V < Node2.V + DOUBLE_SMALL_NUMBER)
+						if (Node1.Y - DOUBLE_SMALL_NUMBER < LoopPoint.Y && LoopPoint.Y < Node2.Y + DOUBLE_SMALL_NUMBER)
 						{
 #ifdef DEBUG_BUILDINNERSEGMENTS
 							if (bDisplay)
@@ -1029,8 +1029,8 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 			if (!LoopPoint.IsDelete())
 			{
 				const FPoint2D& Coordinate = LoopPoint.Get2DPoint(EGridSpace::UniformScaled, Grid);
-				ArrayUtils::FindCoordinateIndex(IsoUCoordinates, Coordinate.U, IndexU);
-				ArrayUtils::FindCoordinateIndex(IsoVCoordinates, Coordinate.V, IndexV);
+				ArrayUtils::FindCoordinateIndex(IsoUCoordinates, Coordinate.X, IndexU);
+				ArrayUtils::FindCoordinateIndex(IsoVCoordinates, Coordinate.Y, IndexV);
 
 #ifdef DEBUG_BUILD_CELLS
 				if (bDisplay)
@@ -1215,7 +1215,7 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 		int32 IndexU = 0;
 		for (; IndexU < NumU - 1; ++IndexU)
 		{
-			if ((FirstPoint.U > UCoordinates[IndexU]) && (FirstPoint.U < UCoordinates[IndexU + 1] + DOUBLE_SMALL_NUMBER))
+			if ((FirstPoint.X > UCoordinates[IndexU]) && (FirstPoint.X < UCoordinates[IndexU + 1] + DOUBLE_SMALL_NUMBER))
 			{
 				break;
 			}
@@ -1224,7 +1224,7 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 		int32 IndexV = 0;
 		for (; IndexV < NumV - 1; ++IndexV)
 		{
-			if ((FirstPoint.V > VCoordinates[IndexV]) && (FirstPoint.V < VCoordinates[IndexV + 1] + DOUBLE_SMALL_NUMBER))
+			if ((FirstPoint.Y > VCoordinates[IndexV]) && (FirstPoint.Y < VCoordinates[IndexV + 1] + DOUBLE_SMALL_NUMBER))
 			{
 				break;
 			}
@@ -1238,7 +1238,7 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 		bool bBoudardyIsSurrounded = true;
 		for (const FPoint2D& LoopPoint : Loops[LoopIndex])
 		{
-			if (LoopPoint.U < UMin || LoopPoint.U > UMax || LoopPoint.V < VMin || LoopPoint.V > VMax)
+			if (LoopPoint.X < UMin || LoopPoint.X > UMax || LoopPoint.Y < VMin || LoopPoint.Y > VMax)
 			{
 				bBoudardyIsSurrounded = false;
 				break;

@@ -272,148 +272,7 @@ void Interpolate1DBSpline(
 /*******************************fin fonction************************************/
 void InterpolerBSpline2D(const FNURBSSurface& Nurbs, FGrid& Grid)
 {
-	/*
-		//Nurbs.Display(TEXT("Nurbs");
-
-		// pour chaque Reseau U, on calcule les poles Pj(U),
-		// PointUCurveIndexVArray[CoordinateU][IndexV] point(CoordinateU) calculé sur la courbe Pole[IndexV]
-		// Les courbes Nurbs defini par les reseaux PointUCurveIndexVArray[CoordinateU] vont permettre de calculer les points finaux
-		TArray<TArray<FPointH>> PointUCurveIndexVArray;
-		PointUCurveIndexVArray.SetNum(Grid.GetNumU());
-		for (TArray<FPointH>& PointUCurveIndexV : PointUCurveIndexVArray)
-		{
-			PointUCurveIndexV.SetNum(Nurbs.GetPoleNumV());
-		}
-
-		// pour chaque Reseau Pj(U), on calcule les points P(UV)
-		//TBSplineData<FPointH> Data(FMath::Max(Nurbs.GetUDegree(), Nurbs.GetVDegree()) + 1);
-
-		//FTimePoint StartTime2 = FChrono::Now();
-		//TBSplineData<FPointH> Data2(FMath::Max(Nurbs.GetUDegree() , Grid.GetNumV()) + 1);
-		//FChrono::PrintClockElapse(LOG, "    ", "Alloc", FChrono::Elapse(StartTime2), ETimeUnit::NanoSeconds);
-
-		//FTimePoint StartTime = FChrono::Now();
-		TBSplineData<FPointH> Data(FMath::Max(Grid.GetNumU(), Grid.GetNumV()) + 1, FMath::Max(Nurbs.GetPoleNumU(), Nurbs.GetPoleNumV()) + 1);
-		//auto Stop = FChrono::Elapse(StartTime);
-		//FChrono::PrintClockElapse(LOG, "    ", "Alloc", Stop, ETimeUnit::NanoSeconds);
-
-		{
-			FPointH OutGradient;
-			TBSplineSurface<FPointH> Surface(Nurbs.GetPoleNumU(), Nurbs.GetUDegree(), Nurbs.GetNodalVectorU(), Nurbs.GetHomogeneousPoles());
-			//string Message = "Iteration IndexV " + Utils::ToString(IndexV);
-			Surface.Display(TEXT("in"));
-			Wait();
-			Data.SegmentIndex = 0;
-			for (int32 CoordinateU = 0; CoordinateU <Grid.GetNumU(); ++CoordinateU)
-			{
-				InterpolerPointBSpline1D(Surface, Data, Grid.GetUCoordinates()[CoordinateU], PointUCurveIndexVArray[CoordinateU]);
-			}
-		}
-
-		TBSplineSurface<FPointH> OutSurface(Nurbs.GetPoleNumV(), Nurbs.GetVDegree(), Nurbs.GetNodalVectorV(), PointUCurveIndexVArray);
-		OutSurface.Display(TEXT("Hello"));
-		Wait();
-
-		return;
-		//{
-		//TBSplineSurface<FPointH> OutSurface(Nurbs.GetPoleNumV(), Nurbs.GetVDegree(), Nurbs.GetVNodalVector(), PointUCurveIndexVArray);
-		//	FPointH OutGradient;
-		//	TBSplineSurface<FPointH> InSurface(Nurbs.GetPoleNumV(), Nurbs.GetVDegree(), Nurbs.GetVNodalVector(), Nurbs.GetHomogeneousPoles());
-		//	for (int32 IndexU = 0, Index = 0; IndexU <Grid.GetNumU(); ++IndexU)
-		//	{
-		//		InSurface.SetPoles(PointUCurveIndexVArray[IndexU].GetData() + Index);
-		//		//string Message = "Iteration IndexU " + Utils::ToString(IndexU);
-		//		//Curve.Display(Message);
-		//		Data.SegmentIndex = 0;
-		//		for (int32 CoordinateV = 0; CoordinateV <Grid.GetNumV(); ++CoordinateV)
-		//		{
-		//			FPointH Point;
-		//			InterpolerPointBSpline1D(InSurface, Data, Grid.GetVCoordinates()[CoordinateV], Point);
-		//			//Grid.Get3DPoints()[CoordinateV*Grid.GetNumU() + IndexU] = Point;
-		//		}
-		//	}
-		//}
-		*/
 }
-
-#ifdef UNDEF
-void InterpolerPointBSpline1D(const TBSplineSurface<FPointH>& Surface, TBSplineData<FPointH>& Data, double Coordinate, TArray<FPointH>& OutPoints)
-{
-	int32 StartIndex = Surface.Degre;
-	int32 EndIndex = Surface.PoleNum;
-
-	// Check the coordinate
-	if (Coordinate < Surface.NodalVector[StartIndex])
-	{
-		Coordinate = Surface.NodalVector[StartIndex];
-	}
-
-	if (Coordinate > Surface.NodalVector[EndIndex])
-	{
-		Coordinate = Surface.NodalVector[EndIndex];
-	}
-
-	// find the segment
-	double CoordinateTmp = Coordinate + SMALL_NUMBER_SQUARE;
-
-	int32 SegmentIndex = Data.SegmentIndex;
-	while (CoordinateTmp < Surface.NodalVector[SegmentIndex] && CoordinateTmp < Surface.NodalVector[SegmentIndex + 1])
-	{
-		SegmentIndex--;
-	}
-	for (; SegmentIndex <EndIndex - 1 && CoordinateTmp > Surface.NodalVector[SegmentIndex + 1]; ++SegmentIndex);
-	Data.SegmentIndex = SegmentIndex;
-
-	// compute the point
-	DeBoorValeursBSpline(Surface, Data, Coordinate, OutPoints);
-}
-
-void DeBoorValeursBSpline(const TBSplineSurface<FPointH>& Surface, TBSplineData<FPointH>& Data, const double Coordinate, TArray<FPointH>& OutPoints)
-{
-	const TArray<TArray<FPointH>>* CurrentSurfacePoles = &Surface.Poles;
-	TArray<TArray<FPointH>>* IterationSurfacePoles = &Data.IterativePoles1;
-
-
-	for (int32 IndexK = 1; IndexK <= Surface.Degre; IndexK++)
-	{
-		for (int32 Index = Data.SegmentIndex - Surface.Degre + IndexK; Index <= Data.SegmentIndex; Index++)
-		{
-			double Alpha = 0;
-			double Beta = 1;
-			double DeltaU = Surface.NodalVector[Index + Surface.Degre + 1 - IndexK] - Surface.NodalVector[Index];
-			if (DeltaU > 1.e-13)
-			{
-				DeltaU = 1 / DeltaU;
-				Alpha = (Coordinate - Surface.NodalVector[Index]) * DeltaU;
-				Beta = (Surface.NodalVector[Index + Surface.Degre + 1 - IndexK] - Coordinate) * DeltaU;
-				// Beta = 1 - Alpha ???
-			}
-
-			// Calcul du point courant
-			auto IterationPoles = IterationSurfacePoles->begin();
-			for (const auto& CurrentPoles : *CurrentSurfacePoles)
-			{
-				(*IterationPoles)[Index] = CurrentPoles[Index] * Alpha + CurrentPoles[Index - 1] * Beta;
-				++IterationPoles;
-			}
-		}
-
-		CurrentSurfacePoles = IterationSurfacePoles;
-		IterationSurfacePoles = (&Data.IterativePoles1 == IterationSurfacePoles) ? &Data.IterativePoles2 : &Data.IterativePoles1;
-	}
-
-	for (int32 Index = 0; Index < Surface.Poles.Num(); ++Index)
-	{
-		OutPoints[Index] = (*CurrentSurfacePoles)[Index][Data.SegmentIndex];
-	}
-
-	//Open3DDebugSession(TEXT("Result " + Utils::ToString(Coordinate));
-	//DisplayPoint(OutPoint);
-	//Close3DDebugSession();
-
-	//OutGradient =* IterationNewGradient;
-}
-#endif
 
 /******************************description fonction*****************************/
 /* Auteur:						 - Fichier: bspline.c										*/
@@ -793,8 +652,8 @@ void Evaluate2DPoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint2D&
 	{
 		if (Nurbs.IsRational())
 		{
-			OutPoint.Gradient.U = (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2]) / ValueH[2];
-			OutPoint.Gradient.V = (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2]) / ValueH[2];
+			OutPoint.Gradient.X = (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2]) / ValueH[2];
+			OutPoint.Gradient.Y = (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2]) / ValueH[2];
 		}
 		else
 		{
@@ -805,8 +664,8 @@ void Evaluate2DPoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint2D&
 		{
 			if (Nurbs.IsRational())
 			{
-				OutPoint.Laplacian.U = (LaplacianH[0] * ValueH[2] - LaplacianH[2] * ValueH[0] - 2.0 * GradientH[2] * (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2])) / (ValueH[2] * ValueH[2]);
-				OutPoint.Laplacian.V = (LaplacianH[1] * ValueH[2] - LaplacianH[2] * ValueH[1] - 2.0 * GradientH[2] * (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2])) / (ValueH[2] * ValueH[2]);
+				OutPoint.Laplacian.X = (LaplacianH[0] * ValueH[2] - LaplacianH[2] * ValueH[0] - 2.0 * GradientH[2] * (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2])) / (ValueH[2] * ValueH[2]);
+				OutPoint.Laplacian.Y = (LaplacianH[1] * ValueH[2] - LaplacianH[2] * ValueH[1] - 2.0 * GradientH[2] * (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2])) / (ValueH[2] * ValueH[2]);
 			}
 			else
 			{
@@ -847,7 +706,7 @@ void EvaluatePoint(const FNURBSSurface& Nurbs, const FPoint2D& InPoint2D, FSurfa
 
 	BSpline::Interpolate2DBSpline(Nurbs.GetDegree(EIso::IsoU), Nurbs.GetDegree(EIso::IsoV), Nurbs.GetPoleCount(EIso::IsoU), Nurbs.GetPoleCount(EIso::IsoV),
 		Nurbs.GetNodalVector(EIso::IsoU).GetData(), Nurbs.GetNodalVector(EIso::IsoV).GetData(), Nurbs.IsRational() ? 4 : 3, Nurbs.GetHPoles().GetData(),
-		1, &InPoint2D.U, 1, &InPoint2D.V, InDerivativeOrder, Point4, GradientU, GradientV, LaplacianU, LaplacianV, LaplacianUV);
+		1, &InPoint2D.X, 1, &InPoint2D.Y, InDerivativeOrder, Point4, GradientU, GradientV, LaplacianU, LaplacianV, LaplacianUV);
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 

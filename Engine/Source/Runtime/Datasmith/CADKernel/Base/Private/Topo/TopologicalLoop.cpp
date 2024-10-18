@@ -32,7 +32,7 @@ TSharedPtr<FTopologicalLoop> FTopologicalLoop::Make(const TArray<TSharedPtr<FTop
 
 		const FPoint2D StartPoint = Edge0.Approximate2DPoint(Edge0.GetBoundary().GetMin());
 		const FPoint2D EndPoint = Edge0.Approximate2DPoint(Edge0.GetBoundary().GetMax());
-		if (FMath::IsNearlyEqual(FMath::Abs(StartPoint.V), DOUBLE_HALF_PI) && FMath::IsNearlyEqual(FMath::Abs(EndPoint.V), DOUBLE_HALF_PI))
+		if (FMath::IsNearlyEqual(FMath::Abs(StartPoint.Y), DOUBLE_HALF_PI) && FMath::IsNearlyEqual(FMath::Abs(EndPoint.Y), DOUBLE_HALF_PI))
 		{
 			const double TolU = Surface.GetIsoTolerance(EIso::IsoU);
 			const bool Edge0IsIso = Edge0.GetCurve()->IsIso(EIso::IsoU, TolU);
@@ -301,25 +301,25 @@ bool FTopologicalLoop::Orient()
 
 		for (int32 Index = StartIndex; Index != EndIndex; Index += Increment)
 		{
-			if (LoopSampling[Index].U > UMax)
+			if (LoopSampling[Index].X > UMax)
 			{
-				UMax = LoopSampling[Index].U;
+				UMax = LoopSampling[Index].X;
 				IndexUMax = Index;
 			}
-			if (LoopSampling[Index].U < UMin)
+			if (LoopSampling[Index].X < UMin)
 			{
-				UMin = LoopSampling[Index].U;
+				UMin = LoopSampling[Index].X;
 				IndexUMin = Index;
 			}
 
-			if (LoopSampling[Index].V > VMax)
+			if (LoopSampling[Index].Y > VMax)
 			{
-				VMax = LoopSampling[Index].V;
+				VMax = LoopSampling[Index].Y;
 				IndexVMax = Index;
 			}
-			if (LoopSampling[Index].V < VMin)
+			if (LoopSampling[Index].Y < VMin)
 			{
-				VMin = LoopSampling[Index].V;
+				VMin = LoopSampling[Index].Y;
 				IndexVMin = Index;
 			}
 		}
@@ -399,19 +399,19 @@ bool FTopologicalLoop::Orient()
 		{
 			// Extrema case: the slop is compute between the next segment and the nearest BBox side 
 			double ReferenceSlope = 0;
-			if (FMath::IsNearlyEqual(LoopSampling[Index].U, UMin))
+			if (FMath::IsNearlyEqual(LoopSampling[Index].X, UMin))
 			{
 				ReferenceSlope = 6;
 			}
-			else if (FMath::IsNearlyEqual(LoopSampling[Index].U, UMax))
+			else if (FMath::IsNearlyEqual(LoopSampling[Index].X, UMax))
 			{
 				ReferenceSlope = 2;
 			}
-			else if (FMath::IsNearlyEqual(LoopSampling[Index].V, VMin))
+			else if (FMath::IsNearlyEqual(LoopSampling[Index].Y, VMin))
 			{
 				ReferenceSlope = 0;
 			}
-			else if (FMath::IsNearlyEqual(LoopSampling[Index].V, VMax))
+			else if (FMath::IsNearlyEqual(LoopSampling[Index].Y, VMax))
 			{
 				ReferenceSlope = 4;
 			}
@@ -949,10 +949,10 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 				}
 			}
 		}
-		else if (FMath::Abs(Gap2D.U) > LargeGapTolerance2D.U || FMath::Abs(Gap2D.V) > LargeGapTolerance2D.V)
+		else if (FMath::Abs(Gap2D.X) > LargeGapTolerance2D.X || FMath::Abs(Gap2D.Y) > LargeGapTolerance2D.Y)
 		{
 			// if the gap is not so large and the extremity of on edge is tangent to the gap segment then we extend the edge to close the gap
-			FMessage::Printf(Debug, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.U), FMath::Abs(Gap2D.V), Tolerance2D.U, Tolerance2D.V);
+			FMessage::Printf(Debug, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
 
 			// If the gap in 2d is big e.g. side of a degenerated patch => build an edge
 			TSharedPtr<FTopologicalEdge> Edge = FTopologicalEdge::Make(Surface, PreviousExtremity.Point2D, PreviousEdgeEndVertex, EdgeExtremities[ExtremityIndex].Point2D, EdgeStartVertex);
@@ -965,10 +965,10 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 				++Index;
 			}
 		}
-		else if (FMath::Abs(Gap2D.U) > SmallGapTolerance2D.U || FMath::Abs(Gap2D.V) > SmallGapTolerance2D.V)
+		else if (FMath::Abs(Gap2D.X) > SmallGapTolerance2D.X || FMath::Abs(Gap2D.Y) > SmallGapTolerance2D.Y)
 		{
 			// if the gap is not so large and the extremity of on edge is tangent to the gap segment then we extend the edge to close the gap
-			FMessage::Printf(Log, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.U), FMath::Abs(Gap2D.V), Tolerance2D.U, Tolerance2D.V);
+			FMessage::Printf(Log, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
 
 			const FPoint2D PreviousTangent = PreviousEdge.Entity->GetTangent2DAt(*PreviousEdgeEndVertex);
 			const FPoint2D EdgeTangent = OrientedEdge.Entity->GetTangent2DAt(*EdgeStartVertex);

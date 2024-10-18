@@ -27,9 +27,9 @@ FRevolutionSurface::FRevolutionSurface(const double InToleranceGeometric, TShare
 void FRevolutionSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	FCurvePoint GeneratrixPoint;
-	Generatrix->EvaluatePoint(InSurfacicCoordinate.U, GeneratrixPoint, InDerivativeOrder);
+	Generatrix->EvaluatePoint(InSurfacicCoordinate.X, GeneratrixPoint, InDerivativeOrder);
 
-	FMatrixH Matrix = FMatrixH::MakeRotationMatrix(InSurfacicCoordinate.V, RotationAxis);
+	FMatrixH Matrix = FMatrixH::MakeRotationMatrix(InSurfacicCoordinate.Y, RotationAxis);
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 	OutPoint3D.Point = Matrix.PointRotation(GeneratrixPoint.Point, Axis->GetStartPoint());

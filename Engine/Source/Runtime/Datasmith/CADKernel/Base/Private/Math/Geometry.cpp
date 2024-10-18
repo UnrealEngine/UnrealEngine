@@ -218,9 +218,9 @@ bool DoIntersect(const FSegment2D& SegmentAB, const FSegment2D& SegmentCD, TFunc
 					return false;
 				}
 
-				if (fabs(Context.AB.U) > fabs(Context.AB.V))
+				if (fabs(Context.AB.X) > fabs(Context.AB.Y))
 				{
-					if (FastIntersectionTestWhenCoincident(SegmentAB[0].U, SegmentAB[1].U, SegmentCD[0].U, SegmentCD[1].U))
+					if (FastIntersectionTestWhenCoincident(SegmentAB[0].X, SegmentAB[1].X, SegmentCD[0].X, SegmentCD[1].X))
 					{
 						return ConfirmIntersectionWhenNearlyCoincident(Context);
 					}
@@ -231,7 +231,7 @@ bool DoIntersect(const FSegment2D& SegmentAB, const FSegment2D& SegmentCD, TFunc
 				}
 				else
 				{
-					if (FastIntersectionTestWhenCoincident(SegmentAB[0].V, SegmentAB[1].V, SegmentCD[0].V, SegmentCD[1].V))
+					if (FastIntersectionTestWhenCoincident(SegmentAB[0].Y, SegmentAB[1].Y, SegmentCD[0].Y, SegmentCD[1].Y))
 					{
 						return ConfirmIntersectionWhenNearlyCoincident(Context);
 					}

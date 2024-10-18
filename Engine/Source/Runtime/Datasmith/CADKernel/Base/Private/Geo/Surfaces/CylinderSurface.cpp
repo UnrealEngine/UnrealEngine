@@ -29,12 +29,12 @@ void FCylinderSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& 
 {
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 
-	OutPoint3D.Point.Set(Radius*(cos(InPoint2D.U)), Radius*(sin(InPoint2D.U)), InPoint2D.V);
+	OutPoint3D.Point.Set(Radius*(cos(InPoint2D.X)), Radius*(sin(InPoint2D.X)), InPoint2D.Y);
 	OutPoint3D.Point = Matrix.Multiply(OutPoint3D.Point);
 
 	if(InDerivativeOrder>0) 
 	{
-		OutPoint3D.GradientU = FPoint(Radius*(-sin(InPoint2D.U)), Radius*(cos(InPoint2D.U)), 0.0);
+		OutPoint3D.GradientU = FPoint(Radius*(-sin(InPoint2D.X)), Radius*(cos(InPoint2D.X)), 0.0);
 		OutPoint3D.GradientV = FPoint(0.0, 0.0, 1.0);
 
 		OutPoint3D.GradientU = Matrix.MultiplyVector(OutPoint3D.GradientU);
@@ -42,7 +42,7 @@ void FCylinderSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& 
 
 		if (InDerivativeOrder > 1) 
 		{
-			OutPoint3D.LaplacianU = FPoint(Radius * (-cos(InPoint2D.U)), Radius * (-sin(InPoint2D.U)), 0.0);
+			OutPoint3D.LaplacianU = FPoint(Radius * (-cos(InPoint2D.X)), Radius * (-sin(InPoint2D.X)), 0.0);
 			OutPoint3D.LaplacianU = Matrix.MultiplyVector(OutPoint3D.LaplacianU);
 
 			OutPoint3D.LaplacianV = FPoint(0.0, 0.0, 0.0);

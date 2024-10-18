@@ -14,7 +14,6 @@ class FDatabase;
 class FEdgeMesh;
 class FFaceMesh;
 class FMesh;
-class FPoint;
 class FSession;
 class FVertexMesh;
 
