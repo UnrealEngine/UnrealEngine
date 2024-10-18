@@ -299,11 +299,11 @@ namespace mu
             MUTABLE_CPUPROFILER_SCOPE(AccumulateImageFormatsAST);
 
             // TODO: Use statically sized vectors (std::array)
-            //vector<bool> initial( IF_COUNT, true );
+            //vector<bool> initial( Count, true );
             //std::fill( m_supportedFormats.begin(), m_supportedFormats.end(), initial );
 
 			TArray<bool> defaultState;
-			defaultState.SetNumZeroed(int32(EImageFormat::IF_COUNT));
+			defaultState.SetNumZeroed(int32(EImageFormat::Count));
 
             Traverse( roots, defaultState );
         }
@@ -316,7 +316,7 @@ namespace mu
             const TArray<bool>& currentFormats = GetCurrentState();
 
 			TArray<bool> defaultState;
-			defaultState.SetNumZeroed(int32(EImageFormat::IF_COUNT));
+			defaultState.SetNumZeroed(int32(EImageFormat::Count));
 			bool allFalse = currentFormats == defaultState;
 
             // Can we use the cache?
@@ -339,11 +339,11 @@ namespace mu
                 if (!m_supportedFormats.count(op))
                 {
 					TArray<bool> initial;
-					initial.Init( true, int32(EImageFormat::IF_COUNT) );
+					initial.Init( true, int32(EImageFormat::Count) );
                     m_supportedFormats.insert( std::make_pair(op, std::move(initial)) );
                 }
 
-                for ( unsigned f=0; f< unsigned(EImageFormat::IF_COUNT); ++f )
+                for ( unsigned f=0; f< unsigned(EImageFormat::Count); ++f )
                 {
                     if ( !currentFormats[f] )
                     {
@@ -365,14 +365,14 @@ namespace mu
 				const ASTOpImageCompose* op = static_cast<const ASTOpImageCompose*>(node.get());
 
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
                 RecurseWithState( op->Layout.child(), newState );
                 RecurseWithState( op->Base.child(), newState );
                 RecurseWithState( op->BlockImage.child(), newState );
 
                 if ( op->Mask )
                 {
-                    newState[(int32)EImageFormat::IF_L_UBIT_RLE] = true;
+                    newState[(int32)EImageFormat::L_UBitRLE] = true;
                     RecurseWithState( op->Mask.child(), newState );
                 }
                 break;
@@ -383,14 +383,14 @@ namespace mu
                 recurse = false;
 				const ASTOpImageLayerColor* op = static_cast<const ASTOpImageLayerColor*>(node.get());
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
 				RecurseWithState( op->base.child(), newState );
                 RecurseWithState( op->color.child(), newState );
 
                 if ( op->mask )
                 {
-                    newState[(int32)EImageFormat::IF_L_UBYTE] = true;
-                    newState[(int32)EImageFormat::IF_L_UBYTE_RLE] = true;
+                    newState[(int32)EImageFormat::L_UByte] = true;
+                    newState[(int32)EImageFormat::L_UByteRLE] = true;
 
                     RecurseWithState( op->mask.child(), newState );
                 }
@@ -402,14 +402,14 @@ namespace mu
                 recurse = false;
 				const ASTOpImageLayer* op = static_cast<const ASTOpImageLayer*>(node.get());
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
 				RecurseWithState( op->base.child(), newState );
                 RecurseWithState( op->blend.child(), newState );
 
                 if (op->mask)
                 {
-                    newState[(int32)EImageFormat::IF_L_UBYTE] = true;
-                    newState[(int32)EImageFormat::IF_L_UBYTE_RLE] = true;
+                    newState[(int32)EImageFormat::L_UByte] = true;
+                    newState[(int32)EImageFormat::L_UByteRLE] = true;
 
                     RecurseWithState( op->mask.child(), newState );
                 }
@@ -421,14 +421,14 @@ namespace mu
                 recurse = false;
 				const ASTOpImageMultiLayer* op = static_cast<const ASTOpImageMultiLayer*>(node.get());
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
 				RecurseWithState( op->base.child(), newState );
                 RecurseWithState( op->blend.child(), newState );
 
                 if (op->mask)
                 {
-                    newState[(size_t)EImageFormat::IF_L_UBYTE] = true;
-                    newState[(size_t)EImageFormat::IF_L_UBYTE_RLE] = true;
+                    newState[(size_t)EImageFormat::L_UByte] = true;
+                    newState[(size_t)EImageFormat::L_UByteRLE] = true;
 
                     RecurseWithState( op->mask.child(), newState );
                 }
@@ -440,11 +440,11 @@ namespace mu
                 recurse = false;
 				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
 				RecurseWithState( op->children[op->op.args.ImageDisplace.source].child(), newState );
 
-                newState[(int32)EImageFormat::IF_L_UBYTE ] = true;
-                newState[(int32)EImageFormat::IF_L_UBYTE_RLE ] = true;
+                newState[(int32)EImageFormat::L_UByte ] = true;
+                newState[(int32)EImageFormat::L_UByteRLE ] = true;
 
                 RecurseWithState( op->children[op->op.args.ImageDisplace.displacementMap].child(), newState );
                 break;
@@ -452,12 +452,12 @@ namespace mu
 
             default:
             {
-                //m_currentFormats.Add(vector<bool>(IF_COUNT, false));
+                //m_currentFormats.Add(vector<bool>(Count, false));
                 //Recurse(at, program);
                 //m_currentFormats.pop_back();
 
 				TArray<bool> newState;
-				newState.Init(false, int32(EImageFormat::IF_COUNT));
+				newState.Init(false, int32(EImageFormat::Count));
 				if (currentFormats != newState)
                 {
                     RecurseWithState(node, newState);
@@ -503,12 +503,12 @@ namespace mu
             MUTABLE_CPUPROFILER_SCOPE(AccumulateMeshChannelUsageAST);
 
             // Sanity check in case we add more semantics
-            static_assert(MBS_COUNT<sizeof(uint64)*8, "Too many mesh buffer semantics." );
+            static_assert(uint32(EMeshBufferSemantic::Count)<sizeof(uint64)*8, "Too many mesh buffer semantics." );
 
             // Default state: we need everything except internal semantics
             uint64 defaultState = 0xffffffffffffffff;
-            defaultState ^= (UINT64_C(1)<<MBS_LAYOUTBLOCK);
-            defaultState ^= (UINT64_C(1)<<MBS_VERTEXINDEX);
+            defaultState ^= (UINT64_C(1)<<uint32(EMeshBufferSemantic::LayoutBlock));
+            defaultState ^= (UINT64_C(1)<<uint32(EMeshBufferSemantic::VertexIndex));
 
             Traverse(roots,defaultState);
         }
@@ -553,7 +553,7 @@ namespace mu
 				const ASTOpMeshDifference* op = static_cast<const ASTOpMeshDifference*>(node.get());
 
                 uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<<MBS_VERTEXINDEX);
+                newState |= (UINT64_C(1)<<uint32(EMeshBufferSemantic::VertexIndex));
                 RecurseWithState( op->Base.child(), newState );
 
                 RecurseWithState( op->Target.child(), currentSemantics );
@@ -567,7 +567,7 @@ namespace mu
 				const ASTOpMeshRemoveMask* op = static_cast<const ASTOpMeshRemoveMask*>(node.get());
 
                 uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<<MBS_VERTEXINDEX);
+                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::VertexIndex));
                 RecurseWithState( op->source.child(), newState );
                 for( const TPair<ASTChild, ASTChild>& r: op->removes )
                 {
@@ -583,7 +583,7 @@ namespace mu
 				const ASTOpMeshMorph* op = static_cast<const ASTOpMeshMorph*>(node.get());
 
                 uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<<MBS_VERTEXINDEX);
+                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::VertexIndex));
                 RecurseWithState( op->Base.child(), newState );
                 RecurseWithState( op->Target.child(), newState );
                 break;
@@ -596,7 +596,7 @@ namespace mu
 				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
 
                 uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<<MBS_LAYOUTBLOCK);
+                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::LayoutBlock));
                 RecurseWithState( op->children[op->op.args.MeshApplyLayout.mesh].child(), newState );
 
                 RecurseWithState( op->children[op->op.args.MeshApplyLayout.layout].child(), currentSemantics );
@@ -610,7 +610,7 @@ namespace mu
 				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
 
 				uint64 newState = currentSemantics;
-				newState |= (UINT64_C(1) << MBS_LAYOUTBLOCK);
+				newState |= (UINT64_C(1) << uint32(EMeshBufferSemantic::LayoutBlock));
 				RecurseWithState(op->children[op->op.args.MeshProject.mesh].child(), newState);
 
 				RecurseWithState(op->children[op->op.args.MeshProject.projector].child(), currentSemantics);
@@ -624,7 +624,7 @@ namespace mu
 				const ASTOpImageRasterMesh* op = static_cast<const ASTOpImageRasterMesh*>(node.get());
 
 				uint64 newState = currentSemantics;
-				newState |= (UINT64_C(1) << MBS_LAYOUTBLOCK);
+				newState |= (UINT64_C(1) << uint32(EMeshBufferSemantic::LayoutBlock));
 				RecurseWithState(op->mesh.child(), newState);
 
 				RecurseWithState(op->image.child(), currentSemantics);
@@ -642,8 +642,8 @@ namespace mu
 
                 // todo: check if we really need all of them
                 uint64 newState = currentSemantics;
-                newState |= (UINT64_C(1)<<MBS_LAYOUTBLOCK);
-                newState |= (UINT64_C(1)<<MBS_VERTEXINDEX);
+                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::LayoutBlock));
+                newState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::VertexIndex));
 
                 RecurseWithState( op->Source.child(), newState );
                 break;
@@ -656,7 +656,7 @@ namespace mu
 				const ASTOpLayoutFromMesh* op = static_cast<const ASTOpLayoutFromMesh*>(node.get());
 
 				uint64 newState = currentSemantics;
-				newState |= (UINT64_C(1) << MBS_LAYOUTBLOCK);
+				newState |= (UINT64_C(1) << uint32(EMeshBufferSemantic::LayoutBlock));
 
 				RecurseWithState(op->Mesh.child(), newState);
 				break;
@@ -711,7 +711,7 @@ namespace mu
                 EMeshBufferSemantic semantic;
                 pMesh->GetVertexBuffers().GetChannel(v,c,&semantic,
                                                       nullptr, nullptr, nullptr, nullptr);
-                used = (( (UINT64_C(1)<<semantic) ) & usedSemantics) != 0;
+                used = (( (UINT64_C(1)<< uint32(semantic)) ) & usedSemantics) != 0;
             }
 
             if (!used)
@@ -728,7 +728,7 @@ namespace mu
         // TODO: hack, if we don't need layouts, remove them.
         {
             uint64 layoutSemantics = 0;
-            layoutSemantics |= (UINT64_C(1)<<MBS_LAYOUTBLOCK);
+            layoutSemantics |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::LayoutBlock));
 
             if ( (usedSemantics&layoutSemantics) == 0)
             {
@@ -783,9 +783,9 @@ namespace mu
 					ASTOp::Replace(n, NewPlain);
 
 				}
-				else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::IF_L_UBIT_RLE] )
+				else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::L_UBitRLE] )
                 {
-                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::IF_L_UBIT_RLE );
+                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::L_UBitRLE );
 
                     // Only replace if the compression was worth!
                     int32 oldSize = pOld->GetDataSize();
@@ -795,9 +795,9 @@ namespace mu
                         typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
                     }
                 }
-                else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::IF_L_UBYTE_RLE] )
+                else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::L_UByteRLE] )
                 {
-                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::IF_L_UBYTE_RLE );
+                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::L_UByteRLE );
 
                     // Only replace if the compression was worth!
 					int32 oldSize = pOld->GetDataSize();

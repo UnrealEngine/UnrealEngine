@@ -48,10 +48,10 @@ namespace mu
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ComputeMeshNormals);
 
-		const UntypedMeshBufferIteratorConst BaseIndicesIter = UntypedMeshBufferIteratorConst(DestMesh.GetIndexBuffers(), MBS_VERTEXINDEX, 0);
+		const UntypedMeshBufferIteratorConst BaseIndicesIter = UntypedMeshBufferIteratorConst(DestMesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex, 0);
 		const int32 NumIndices = DestMesh.GetIndexBuffers().GetElementCount();
 
-		const UntypedMeshBufferIteratorConst BasePositionIter = UntypedMeshBufferIteratorConst(DestMesh.GetVertexBuffers(), MBS_POSITION, 0);
+		const UntypedMeshBufferIteratorConst BasePositionIter = UntypedMeshBufferIteratorConst(DestMesh.GetVertexBuffers(), EMeshBufferSemantic::Position, 0);
 		const int32 NumVertices = DestMesh.GetVertexBuffers().GetElementCount();
 
 		check(BaseIndicesIter.ptr());
@@ -86,11 +86,11 @@ namespace mu
 			NormalsAccumulation[VertexIndex] = NormalsAccumulation[VertexIndex].GetSafeNormal();
 		}
 
-		const UntypedMeshBufferIterator NormalIter = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), MBS_NORMAL, 0);
+		const UntypedMeshBufferIterator NormalIter = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), EMeshBufferSemantic::Normal, 0);
 		check(NormalIter.ptr());
 
-		const UntypedMeshBufferIterator TangentIter  = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), MBS_TANGENT, 0);
-		const UntypedMeshBufferIterator BiNormalIter = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), MBS_BINORMAL, 0);
+		const UntypedMeshBufferIterator TangentIter  = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), EMeshBufferSemantic::Tangent, 0);
+		const UntypedMeshBufferIterator BiNormalIter = UntypedMeshBufferIterator(DestMesh.GetVertexBuffers(), EMeshBufferSemantic::Binormal, 0);
 
         const EMeshBufferFormat NormalFormat   = NormalIter.GetFormat();
         const EMeshBufferFormat TangentFormat  = TangentIter.GetFormat();
@@ -101,7 +101,7 @@ namespace mu
         const int32 BiNormalComps = BiNormalIter.GetComponents();
 
 		// When normal is packed, binormal channel is not expected. It is not a big deal if it's there but we would be doing extra unused work in that case. 
-		ensureAlways(!(NormalFormat == MBF_PACKEDDIR8_W_TANGENTSIGN || NormalFormat == MBF_PACKEDDIRS8_W_TANGENTSIGN) || !BiNormalIter.ptr());
+		ensureAlways(!(NormalFormat == EMeshBufferFormat::PackedDir8_W_TangentSign || NormalFormat == EMeshBufferFormat::PackedDirS8_W_TangentSign) || !BiNormalIter.ptr());
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 		{
 			const FVector3f Normal = NormalsAccumulation[VertexIndex];
@@ -129,7 +129,7 @@ namespace mu
 				uint8 * const NormalElemPtr = (NormalIter + VertexIndex).ptr();
 				for (int32 C = 0; C < NormalComps && C < 3; ++C)
 				{
-					ConvertData(C, NormalElemPtr, NormalFormat, &Normal, MBF_FLOAT32);
+					ConvertData(C, NormalElemPtr, NormalFormat, &Normal, EMeshBufferFormat::Float32);
 				}
 			}
 
@@ -138,7 +138,7 @@ namespace mu
 				uint8 * const TangentElemPtr = (TangentIter + VertexIndex).ptr();
 				for (int32 C = 0; C < TangentComps && C < 3; ++C)
 				{
-					ConvertData(C, TangentElemPtr, TangentFormat, &Tangent, MBF_FLOAT32);
+					ConvertData(C, TangentElemPtr, TangentFormat, &Tangent, EMeshBufferFormat::Float32);
 				}
 			}
 			
@@ -147,7 +147,7 @@ namespace mu
 				uint8 * const BiNormalElemPtr = (BiNormalIter + VertexIndex).ptr();
 				for (int32 C = 0; C < BiNormalComps && C < 3; ++C)
 				{
-					ConvertData(C, BiNormalElemPtr, BiNormalFormat, &BiNormal, MBF_FLOAT32);
+					ConvertData(C, BiNormalElemPtr, BiNormalFormat, &BiNormal, EMeshBufferFormat::Float32);
 				}
 			}
 		}

@@ -33,10 +33,10 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 		mu::NodeProjectorConstantPtr ProjectorNode = new mu::NodeProjectorConstant();
 		Result = ProjectorNode;
 
-		const mu::PROJECTOR_TYPE ProjectorType = ProjectorUtils::GetEquivalentProjectorType(TypedNodeConst->Value.ProjectionType);
+		const mu::EProjectorType ProjectorType = ProjectorUtils::GetEquivalentProjectorType(TypedNodeConst->Value.ProjectionType);
 		switch (ProjectorType) 
 		{ 
-			case mu::PROJECTOR_TYPE::PLANAR:
+			case mu::EProjectorType::Planar:
 				ProjectorNode->SetValue(
 					ProjectorType,
 					TypedNodeConst->Value.Position,
@@ -46,7 +46,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 					TypedNodeConst->Value.Angle);
 				break;
 			
-			case mu::PROJECTOR_TYPE::CYLINDRICAL:
+			case mu::EProjectorType::Cylindrical:
 				{
 					// Apply strange swizzle for scales
 					// TODO: try to avoid this
@@ -62,7 +62,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 				}
 				break;
 			
-			case mu::PROJECTOR_TYPE::WRAPPING:
+			case mu::EProjectorType::Wrapping:
 				ProjectorNode->SetValue(
 					ProjectorType,
 					TypedNodeConst->Value.Position,
@@ -72,7 +72,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 					TypedNodeConst->Value.Angle);
 				break;
 			
-			case mu::PROJECTOR_TYPE::COUNT: 
+			case mu::EProjectorType::Count: 
 			default:
 				checkNoEntry();
 		}
@@ -89,7 +89,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 		{
 		case 0:
 			ProjectorNode->SetDefaultValue(
-				mu::PROJECTOR_TYPE::PLANAR,
+				mu::EProjectorType::Planar,
 				TypedNodeParam->DefaultValue.Position,
 				TypedNodeParam->DefaultValue.Direction,
 				TypedNodeParam->DefaultValue.Up,
@@ -104,7 +104,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 			float Radius = FMath::Abs(TypedNodeParam->DefaultValue.Scale[0] / 2.0f);
 			float Height = TypedNodeParam->DefaultValue.Scale[2];
 			ProjectorNode->SetDefaultValue(
-				mu::PROJECTOR_TYPE::CYLINDRICAL,
+				mu::EProjectorType::Cylindrical,
 				TypedNodeParam->DefaultValue.Position,
 				-TypedNodeParam->DefaultValue.Direction,
 				-TypedNodeParam->DefaultValue.Up,
@@ -115,7 +115,7 @@ mu::NodeProjectorPtr GenerateMutableSourceProjector(const UEdGraphPin* Pin, FMut
 
 		case 2:
 			ProjectorNode->SetDefaultValue(
-				mu::PROJECTOR_TYPE::WRAPPING,
+				mu::EProjectorType::Wrapping,
 				TypedNodeParam->DefaultValue.Position,
 				TypedNodeParam->DefaultValue.Direction,
 				TypedNodeParam->DefaultValue.Up,

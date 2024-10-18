@@ -88,13 +88,13 @@ namespace mu
 		//! Create a set of new parameters of the model with the default values.
 		//! If old parameters are provided, they will be reused when possible instead of the
 		//! default values.
-        static ParametersPtr NewParameters( TSharedPtr<const Model> Model, const Parameters* pOld = nullptr );
+        static Ptr<Parameters> NewParameters( TSharedPtr<const Model> Model, const Parameters* pOld = nullptr );
 
 		/** Return true if the parameter is multi-dimensional */
 		bool IsParameterMultidimensional(int32 ParameterIndex) const;
 
 		//! Get the number of states in the model.
-		int GetStateCount() const;
+		int32 GetStateCount() const;
 
 		//! Get a state name by state index from 0 to GetStateCount-1
 		const FString& GetStateName( int32 StateIndex ) const;
@@ -103,11 +103,11 @@ namespace mu
 		int32 FindState( const FString& Name ) const;
 
 		//! Get the number of parameters available in a particular state.
-		int GetStateParameterCount( int stateIndex ) const;
+		int32 GetStateParameterCount( int32 stateIndex ) const;
 
 		//! Get the index of one of the parameters in the given state. The index refers to the
 		//! parameters in a Parameters object obtained from this model with NewParameters.
-		int GetStateParameterIndex( int stateIndex, int paramIndex ) const;
+		int32 GetStateParameterIndex( int32 stateIndex, int32 paramIndex ) const;
 
         //! Free memory used by streaming data that may be loaded again when needed.
         void UnloadExternalData();
@@ -131,7 +131,7 @@ namespace mu
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param Index Index of the parameter from 0 to GetCount()-1
         //! \param R,G,B Pointers to values where every resulting colour channel will be stored
-    	void GetColourDefaultValue(int32 Index, float* R, float* G, float* B, float* A) const;
+    	void GetColourDefaultValue(int32 Index, FVector4f& OutValue) const;
 
 		//! Return the default value of a colour parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
@@ -148,7 +148,7 @@ namespace mu
         //!         of the projector will be stored. This controls the "roll" angle of the
         //!         projector.
         //! \param OutScale Pointer to the projector-space scaling of the projector.
-    	void GetProjectorDefaultValue(int32 Index, PROJECTOR_TYPE* OutProjectionType, FVector3f* OutPos,
+    	void GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
     	 	FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const;
 
         //! Return the default value of an image parameter.

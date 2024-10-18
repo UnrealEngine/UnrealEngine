@@ -266,7 +266,7 @@ namespace mu
 		// Format will be the most generic from all cases.
 		if (!bSameFormat && !bReturnBestOption)
 		{
-			Result.m_format = EImageFormat::IF_NONE;
+			Result.m_format = EImageFormat::None;
 		}
 
 		if (!bSameSize && !bReturnBestOption)

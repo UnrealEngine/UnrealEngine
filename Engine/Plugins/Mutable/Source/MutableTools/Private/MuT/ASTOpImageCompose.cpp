@@ -264,11 +264,11 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 			// \todo isn't this a common operation?
 			if (baseDesc.m_format != blockDesc.m_format
 				&&
-				baseDesc.m_format != EImageFormat::IF_NONE)
+				baseDesc.m_format != EImageFormat::None)
 			{
 				mu::Ptr<ASTOpImagePixelFormat> reformat = new ASTOpImagePixelFormat;
 				reformat->Format = baseDesc.m_format;
-				reformat->FormatIfAlpha = EImageFormat::IF_NONE;
+				reformat->FormatIfAlpha = EImageFormat::None;
 				reformat->Source = at;
 				at = reformat;
 			}

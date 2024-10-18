@@ -219,7 +219,7 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 	ZeroPlainColourNode->SetColour(ZeroColorNode);
 
 	mu::NodeImageSwizzlePtr ZeroChannelNode = new mu::NodeImageSwizzle;
-	ZeroChannelNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+	ZeroChannelNode->SetFormat(mu::EImageFormat::L_UByte);
 	ZeroChannelNode->SetSource(0, ZeroPlainColourNode);
 	ZeroChannelNode->SetSourceChannel(0, 2); // Just take a zeroed channel for the base alpha
 
@@ -251,7 +251,7 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 		}
 
 		mu::NodeImageSwizzlePtr ImageNodesAlphaChannelNode = new mu::NodeImageSwizzle;
-		ImageNodesAlphaChannelNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+		ImageNodesAlphaChannelNode->SetFormat(mu::EImageFormat::L_UByte);
 		ImageNodesAlphaChannelNode->SetSource(0, ImageNodes[i]);
 		ImageNodesAlphaChannelNode->SetSourceChannel(0, 3);
 
@@ -268,7 +268,7 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 		//OpacityMultiLayerNode->SetMask(OneChannelNode); // No mask needed
 
 		mu::NodeImageSwizzlePtr MultiplySwizzleNode = new mu::NodeImageSwizzle;
-		MultiplySwizzleNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+		MultiplySwizzleNode->SetFormat(mu::EImageFormat::L_UByte);
 		MultiplySwizzleNode->SetSource(0, OpacityMultiLayerNode);
 		MultiplySwizzleNode->SetSourceChannel(0, 0);
 
@@ -290,22 +290,22 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 	}
 
 	mu::NodeImageSwizzlePtr SwizzleNodeR = new mu::NodeImageSwizzle;
-	SwizzleNodeR->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+	SwizzleNodeR->SetFormat(mu::EImageFormat::L_UByte);
 	SwizzleNodeR->SetSource(0, ResultImage);
 	SwizzleNodeR->SetSourceChannel(0, 0);
 
 	mu::NodeImageSwizzlePtr SwizzleNodeG = new mu::NodeImageSwizzle;
-	SwizzleNodeG->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+	SwizzleNodeG->SetFormat(mu::EImageFormat::L_UByte);
 	SwizzleNodeG->SetSource(0, ResultImage);
 	SwizzleNodeG->SetSourceChannel(0, 1);
 
 	mu::NodeImageSwizzlePtr SwizzleNodeB = new mu::NodeImageSwizzle;
-	SwizzleNodeB->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+	SwizzleNodeB->SetFormat(mu::EImageFormat::L_UByte);
 	SwizzleNodeB->SetSource(0, ResultImage);
 	SwizzleNodeB->SetSourceChannel(0, 2);
 
 	mu::NodeImageSwizzlePtr FinalSwizzleNode = new mu::NodeImageSwizzle;
-	FinalSwizzleNode->SetFormat(mu::EImageFormat::IF_RGBA_UBYTE);
+	FinalSwizzleNode->SetFormat(mu::EImageFormat::RGBA_UByte);
 	FinalSwizzleNode->SetSource(0, SwizzleNodeR);
 	FinalSwizzleNode->SetSourceChannel(0, 0);
 	FinalSwizzleNode->SetSource(1, SwizzleNodeG);

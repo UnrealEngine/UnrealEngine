@@ -357,7 +357,7 @@ namespace mu
 		// We always need to return something valid.
 		if (!pResult)
 		{
-			pResult = new mu::Image(16, 16, 1, EImageFormat::IF_RGBA_UBYTE, EInitializationType::Black);
+			pResult = new mu::Image(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
@@ -388,7 +388,7 @@ namespace mu
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 
 			return UE::Tasks::MakeCompletedTask<Ptr<const Image>>(
-					new mu::Image(16, 16, 1, EImageFormat::IF_RGBA_UBYTE, EInitializationType::Black));
+					new mu::Image(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black));
 		}
 		
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
@@ -411,7 +411,7 @@ namespace mu
 
 					if (!Result)
 					{
-						Result = new mu::Image(16, 16, 1, EImageFormat::IF_RGBA_UBYTE, EInitializationType::Black);
+						Result = new mu::Image(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 					}
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -1690,12 +1690,12 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	static void AddMultiValueKeys(FBitWriter& Blob, const TMap< TArray<int32>, PARAMETER_VALUE >& Multi)
+	static void AddMultiValueKeys(FBitWriter& Blob, const TMap< TArray<int32>, FParameterValue >& Multi)
 	{
 		uint16 Num = uint16(Multi.Num());
 		Blob.Serialize(&Num, 2);
 
-		for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+		for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 		{
 			uint16 RangeNum = uint16(v.Key.Num());
 			Blob.Serialize(&RangeNum, 2);
@@ -1771,25 +1771,25 @@ namespace mu
 
 			switch (Program.m_parameters[ParamIndex].m_type)
 			{
-			case PARAMETER_TYPE::T_BOOL:
-				Blob.WriteBit(Params->GetPrivate()->m_values[ParamIndex].Get<ParamBoolType>() ? 1 : 0);
+			case EParameterType::Bool:
+				Blob.WriteBit(Params->GetPrivate()->m_values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.WriteBit(v.Value.Get<ParamBoolType>() ? 1 : 0);
+						Blob.WriteBit(v.Value.Get<FParamBoolType>() ? 1 : 0);
 					}
 				}
 				break;
 
-			case PARAMETER_TYPE::T_INT:
+			case EParameterType::Int:
 			{
 				int32 MaxValue = ParamDescs[ParamIndex].m_possibleValues.Num();
-				int32 Value = Params->GetPrivate()->m_values[ParamIndex].Get<ParamIntType>();
+				int32 Value = Params->GetPrivate()->m_values[ParamIndex].Get<FParamIntType>();
 				if (MaxValue)
 				{
 					// It is an enum
@@ -1799,18 +1799,18 @@ namespace mu
 				else
 				{
 					// It may have any value
-					DataSize = sizeof(ParamIntType);
+					DataSize = sizeof(FParamIntType);
 					Blob.Serialize(&Value, DataSize);
 				}
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Value = v.Value.Get<ParamIntType>();
+						Value = v.Value.Get<FParamIntType>();
 						if (MaxValue)
 						{
 							// It is an enum
@@ -1820,7 +1820,7 @@ namespace mu
 						else
 						{
 							// It may have any value
-							DataSize = sizeof(ParamIntType);
+							DataSize = sizeof(FParamIntType);
 							Blob.Serialize(&Value, DataSize);
 						}
 					}
@@ -1828,42 +1828,42 @@ namespace mu
 				break;
 			}
 
-			case PARAMETER_TYPE::T_FLOAT:
-				DataSize = sizeof(ParamFloatType);
-				Blob.Serialize(&Params->GetPrivate()->m_values[ParamIndex].Get<ParamFloatType>(), DataSize);
+			case EParameterType::Float:
+				DataSize = sizeof(FParamFloatType);
+				Blob.Serialize(&Params->GetPrivate()->m_values[ParamIndex].Get<FParamFloatType>(), DataSize);
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.Serialize((void*)&v.Value.Get<ParamFloatType>(), DataSize);
+						Blob.Serialize((void*)&v.Value.Get<FParamFloatType>(), DataSize);
 					}
 				}
 				break;
 
-			case PARAMETER_TYPE::T_COLOUR:
-				DataSize = sizeof(ParamColorType);
-				Blob.Serialize(&Params->GetPrivate()->m_values[ParamIndex].Get<ParamColorType>(), DataSize);
+			case EParameterType::Color:
+				DataSize = sizeof(FParamColorType);
+				Blob.Serialize(&Params->GetPrivate()->m_values[ParamIndex].Get<FParamColorType>(), DataSize);
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.Serialize((void*)&v.Value.Get<ParamColorType>(), DataSize);
+						Blob.Serialize((void*)&v.Value.Get<FParamColorType>(), DataSize);
 					}
 				}
 				break;
 
-			case PARAMETER_TYPE::T_PROJECTOR:
+			case EParameterType::Projector:
 			{
 				FPackedNormal TempVec;
-				FProjector& Value = Params->GetPrivate()->m_values[ParamIndex].Get<ParamProjectorType>();
+				FProjector& Value = Params->GetPrivate()->m_values[ParamIndex].Get<FParamProjectorType>();
 				Blob.Serialize((void*)&Value.position, sizeof(FVector3f));
 				TempVec = FPackedNormal(Value.direction);
 				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
@@ -1875,11 +1875,11 @@ namespace mu
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Value = v.Value.Get<ParamProjectorType>();
+						Value = v.Value.Get<FParamProjectorType>();
 						Blob.Serialize((void*)&Value.position, sizeof(FVector3f));
 						TempVec = FPackedNormal(Value.direction);
 						Blob.Serialize(&TempVec, sizeof(FPackedNormal));
@@ -1892,19 +1892,19 @@ namespace mu
 				break;
 			}
 
-			case PARAMETER_TYPE::T_IMAGE:
+			case EParameterType::Image:
 			{
 				DataSize = sizeof(FName);
-				Blob.Serialize((void*)&Params->GetPrivate()->m_values[ParamIndex].Get<ParamImageType>(), DataSize);
+				Blob.Serialize((void*)&Params->GetPrivate()->m_values[ParamIndex].Get<FParamImageType>(), DataSize);
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, PARAMETER_VALUE >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->m_multiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, PARAMETER_VALUE >& v : Multi)
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.Serialize((void*)&v.Value.Get<ParamImageType>(), DataSize);
+						Blob.Serialize((void*)&v.Value.Get<FParamImageType>(), DataSize);
 					}
 				}
 				break;

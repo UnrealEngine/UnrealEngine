@@ -67,7 +67,7 @@ namespace mu
 		switch (pDestImage->GetFormat())
 		{
 		
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 
 			if (bUseVectorImplCvar)
@@ -111,7 +111,7 @@ namespace mu
 			break;
 		}
 		
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			if (bUseVectorImplCvar)
 			{
@@ -155,8 +155,8 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_BGRA_UBYTE:
-		case EImageFormat::IF_RGBA_UBYTE:
+		case EImageFormat::BGRA_UByte:
+		case EImageFormat::RGBA_UByte:
 		{
 			if (bUseVectorImplCvar)
 			{

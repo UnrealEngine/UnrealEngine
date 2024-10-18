@@ -39,7 +39,7 @@ namespace mu
 		TArray<FVector3f> Vertices;
 		Vertices.SetNumUninitialized(NumVertices);
 
-		mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(Mesh->GetVertexBuffers(), mu::MBS_POSITION);
+		mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(Mesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
 
 		FVector3f* VertexData = Vertices.GetData();
 

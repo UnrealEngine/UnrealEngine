@@ -83,7 +83,7 @@ namespace mu
 		}
 
         // Get pointers to vertex position data
-		MeshBufferIteratorConst<MBF_FLOAT32, float, 3> SourcePositionIterBegin(BaseMesh->VertexBuffers, MBS_POSITION, 0);
+		MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> SourcePositionIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::Position, 0);
         if (!SourcePositionIterBegin.ptr())
         {
             // Formats not implemented
@@ -93,8 +93,8 @@ namespace mu
         }
  
 		// Get pointers to skinning data
-		UntypedMeshBufferIteratorConst BoneIndicesIterBegin(BaseMesh->VertexBuffers, MBS_BONEINDICES, 0);
-		UntypedMeshBufferIteratorConst BoneWeightsIterBegin(BaseMesh->VertexBuffers, MBS_BONEWEIGHTS, 0);
+		UntypedMeshBufferIteratorConst BoneIndicesIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::BoneIndices, 0);
+		UntypedMeshBufferIteratorConst BoneWeightsIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::BoneWeights, 0);
         if (!BoneIndicesIterBegin.ptr() || !BoneWeightsIterBegin.ptr())
         {
             // No skinning data
@@ -134,16 +134,16 @@ namespace mu
 			Result->SetBonePose(BoneIndex, BoneName, ModelRefTransform * PoseTransform, UsageFlags);
 		}
 
-		MeshBufferIterator<MBF_FLOAT32, float, 3> TargetPositionIterBegin(Result->VertexBuffers, MBS_POSITION, 0);
+		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> TargetPositionIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Position, 0);
 		
 		// Tangent frame buffers are optional.
-		UntypedMeshBufferIteratorConst SourceNormalIterBegin(BaseMesh->VertexBuffers, MBS_NORMAL, 0);
-		UntypedMeshBufferIteratorConst SourceTangentIterBegin(BaseMesh->VertexBuffers, MBS_TANGENT, 0);
-		UntypedMeshBufferIteratorConst SourceBiNormalIterBegin(BaseMesh->VertexBuffers, MBS_BINORMAL, 0);
+		UntypedMeshBufferIteratorConst SourceNormalIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::Normal, 0);
+		UntypedMeshBufferIteratorConst SourceTangentIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::Tangent, 0);
+		UntypedMeshBufferIteratorConst SourceBiNormalIterBegin(BaseMesh->VertexBuffers, EMeshBufferSemantic::Binormal, 0);
 
-		UntypedMeshBufferIterator TargetNormalIterBegin(Result->VertexBuffers, MBS_NORMAL, 0);
-		UntypedMeshBufferIterator TargetTangentIterBegin(Result->VertexBuffers, MBS_TANGENT, 0);
-		UntypedMeshBufferIterator TargetBiNormalIterBegin(Result->VertexBuffers, MBS_BINORMAL, 0);
+		UntypedMeshBufferIterator TargetNormalIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Normal, 0);
+		UntypedMeshBufferIterator TargetTangentIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Tangent, 0);
+		UntypedMeshBufferIterator TargetBiNormalIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Binormal, 0);
 		
 		check(TargetPositionIterBegin.ptr());
 
@@ -179,7 +179,7 @@ namespace mu
 			const EMeshBufferFormat WeightsFormat = BoneWeightsIterBegin.GetFormat(); 
 			const EMeshBufferFormat BoneIndexFormat = BoneIndicesIterBegin.GetFormat(); 
 			const EMeshBufferFormat NormalFormat = TargetNormalIterBegin.ptr() 
-					? TargetNormalIterBegin.GetFormat() : EMeshBufferFormat::MBF_NONE;	
+					? TargetNormalIterBegin.GetFormat() : EMeshBufferFormat::None;	
 
 			for (int32 VertexIndex = BatchBeginVertIndex; VertexIndex < BatchEndVertIndex; ++VertexIndex)
 			{
@@ -189,7 +189,7 @@ namespace mu
 				const uint8* VertexBoneWeightData = (BoneWeightsIterBegin + VertexIndex).ptr();
 				for (int32 WeightIndex = 0; WeightIndex < WeightCount; ++WeightIndex)
 				{
-					ConvertData(WeightIndex, Weights, MBF_FLOAT32, VertexBoneWeightData, WeightsFormat);
+					ConvertData(WeightIndex, Weights, EMeshBufferFormat::Float32, VertexBoneWeightData, WeightsFormat);
 					TotalWeight += Weights[WeightIndex];
 				}
 
@@ -197,7 +197,7 @@ namespace mu
 				const uint8* VertexBoneIndexData = (BoneIndicesIterBegin + VertexIndex).ptr();
 				for (int32 WeightIndex = 0; WeightIndex < WeightCount; ++WeightIndex)
 				{
-					ConvertData(WeightIndex, BoneIndices, MBF_UINT32, VertexBoneIndexData, BoneIndexFormat);
+					ConvertData(WeightIndex, BoneIndices, EMeshBufferFormat::UInt32, VertexBoneIndexData, BoneIndexFormat);
 				}
 		
 				FVector3f SourcePosition = (SourcePositionIterBegin + VertexIndex).GetAsVec3f();

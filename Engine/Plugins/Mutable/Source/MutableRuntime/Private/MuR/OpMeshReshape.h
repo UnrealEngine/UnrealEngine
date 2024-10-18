@@ -374,10 +374,10 @@ namespace mu
 		check(Mesh);
 		check(Mesh->GetVertexCount() == BindingData.Num());
 		
-		const UntypedMeshBufferIterator PositionIter(Mesh->GetVertexBuffers(), MBS_POSITION);
-		const UntypedMeshBufferIterator NormalIter(Mesh->GetVertexBuffers(), MBS_NORMAL);
-		const UntypedMeshBufferIterator TangentIter(Mesh->GetVertexBuffers(), MBS_TANGENT);
-		const UntypedMeshBufferIterator BiNormalIter(Mesh->GetVertexBuffers(), MBS_BINORMAL);
+		const UntypedMeshBufferIterator PositionIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+		const UntypedMeshBufferIterator NormalIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
+		const UntypedMeshBufferIterator TangentIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Tangent);
+		const UntypedMeshBufferIterator BiNormalIter(Mesh->GetVertexBuffers(), EMeshBufferSemantic::Binormal);
 
         const EMeshBufferFormat NormalFormat   = NormalIter.GetFormat();
         const EMeshBufferFormat TangentFormat  = TangentIter.GetFormat();
@@ -444,7 +444,7 @@ namespace mu
 					uint8 * const NormalElemPtr = (NormalIter + VertexIndex).ptr();
 					for (int32 C = 0; C < NormalComps && C < 3; ++C)
 					{
-						ConvertData(C, NormalElemPtr, NormalFormat, &Normal, MBF_FLOAT32);
+						ConvertData(C, NormalElemPtr, NormalFormat, &Normal, EMeshBufferFormat::Float32);
 					}
 
 					if (TangentIter.ptr())
@@ -452,7 +452,7 @@ namespace mu
 						uint8 * const TangentElemPtr = (TangentIter + VertexIndex).ptr();
 						for (int32 C = 0; C < TangentComps && C < 3; ++C)
 						{
-							ConvertData(C, TangentElemPtr, TangentFormat, &Tangent, MBF_FLOAT32);
+							ConvertData(C, TangentElemPtr, TangentFormat, &Tangent, EMeshBufferFormat::Float32);
 						}
 					}
 					
@@ -461,7 +461,7 @@ namespace mu
 						uint8 * const BiNormalElemPtr = (BiNormalIter + VertexIndex).ptr();
 						for (int32 C = 0; C < BiNormalComps && C < 3; ++C)
 						{
-							ConvertData(C, BiNormalElemPtr, BiNormalFormat, &BiNormal, MBF_FLOAT32);
+							ConvertData(C, BiNormalElemPtr, BiNormalFormat, &BiNormal, EMeshBufferFormat::Float32);
 						}
 					}
 				}
@@ -746,7 +746,7 @@ namespace mu
 		int32 BarycentricDataBuffer = 0;
 		int32 BarycentricDataChannel = 0;
 		const FMeshBufferSet& VB = BaseMesh->GetVertexBuffers();
-		VB.FindChannel(MBS_BARYCENTRICCOORDS, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
+		VB.FindChannel(EMeshBufferSemantic::BarycentricCoords, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
 		
 		Ptr<Mesh> TempMesh = nullptr;
 		Mesh* VerticesReshapeMesh = Result;
@@ -816,8 +816,8 @@ namespace mu
 			ShapeDescriptor.Normals.SetNum(ShapeVertexCount);
 
 			// \TODO: Simple but inefficient
-			const UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), MBS_POSITION);
-			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), MBS_NORMAL);
+			const UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 			for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
 			{
 				FVector3f Position = (ItPosition + ShapeVertexIndex).GetAsVec3f();
@@ -836,7 +836,7 @@ namespace mu
 			ShapeDescriptor.Triangles.SetNum(ShapeTriangleCount);
 
 			// \TODO: Simple but inefficient
-			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 			for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
 			{
 				UE::Geometry::FIndex3i Triangle;
@@ -895,7 +895,7 @@ namespace mu
 			BarycentricDataBuffer = -1;
 			if (SkeletonBindBuffer)
 			{
-				SkeletonBindBuffer->FindChannel(MBS_BARYCENTRICCOORDS, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
+				SkeletonBindBuffer->FindChannel(EMeshBufferSemantic::BarycentricCoords, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
 			}
 
 			if (SkeletonBindBuffer && BarycentricDataBuffer >= 0)
@@ -940,7 +940,7 @@ namespace mu
 			BarycentricDataBuffer = -1;
 			if (FoundPhysicsBindBuffer)
 			{
-				FoundPhysicsBindBuffer->Value.FindChannel(MBS_BARYCENTRICCOORDS, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
+				FoundPhysicsBindBuffer->Value.FindChannel(EMeshBufferSemantic::BarycentricCoords, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
 			}
 			
 			const bool bAllNeededBuffersFound =

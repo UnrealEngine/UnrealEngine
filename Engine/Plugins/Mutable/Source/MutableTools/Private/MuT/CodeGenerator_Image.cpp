@@ -179,7 +179,7 @@ namespace mu
         if (!pImage)
         {
             // This data is required
-            pImage = GenerateMissingImage(EImageFormat::IF_RGB_UBYTE );
+            pImage = GenerateMissingImage(EImageFormat::RGB_UByte );
 
             // Log an error message
             ErrorLog->GetPrivate()->Add( "Constant image not set.", ELMT_WARNING, InNode->GetMessageContext());
@@ -200,7 +200,7 @@ namespace mu
 			// channel if not used.
 			// TODO: review this, probably the reference descriptor generation needs to check for alpha channels 
 			// as well.
-			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::IF_NONE, pImage->GetLODCount());
+			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::None, pImage->GetLODCount());
 			Result.op = ReferenceOp;
 		}
 		else
@@ -286,8 +286,8 @@ namespace mu
 			op->parameter.m_name = node.m_name;
         	const TCHAR* CStr = ToCStr(node.m_uid);
         	op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-        	op->parameter.m_type = PARAMETER_TYPE::T_IMAGE;
-        	op->parameter.m_defaultValue.Set<ParamImageType>(node.m_defaultValue);
+        	op->parameter.m_type = EParameterType::Image;
+        	op->parameter.m_defaultValue.Set<FParamImageType>(node.m_defaultValue);
 
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
@@ -330,7 +330,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image Layer base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Image Layer base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
 		UE::Math::TIntVector2<int32> TargetSize = Options.RectSize;
@@ -357,7 +357,7 @@ namespace mu
 			GenerateImage(MaskOptions, MaskResult, node.m_pMask);
 			mask = MaskResult.op;
 
-            mask = GenerateImageFormat( mask, EImageFormat::IF_L_UBYTE );
+            mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
             mask = GenerateImageSize( mask, TargetSize);
         }
         op->mask = mask;
@@ -406,7 +406,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Layer base image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options );
+            base = GenerateMissingImageCode(TEXT("Layer base image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options );
         }
 
 		UE::Math::TIntVector2<int32> TargetSize = Options.RectSize;
@@ -418,7 +418,7 @@ namespace mu
 			TargetSize = UE::Math::TIntVector2<int32>(BaseDesc.m_size);
 		}
 
-        base = GenerateImageFormat( base, EImageFormat::IF_RGB_UBYTE );
+        base = GenerateImageFormat( base, EImageFormat::RGB_UByte );
         base = GenerateImageSize( base, TargetSize);
         op->base = base;
 
@@ -430,7 +430,7 @@ namespace mu
 			GenerateImage(Options, MaskResult, node.m_pMask);
 			mask = MaskResult.op;
 			
-			mask = GenerateImageFormat( mask, EImageFormat::IF_L_UBYTE );
+			mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
             mask = GenerateImageSize( mask, TargetSize);
         }
         op->mask = mask;
@@ -476,7 +476,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image MultiLayer base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Image MultiLayer base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
 		FImageDesc BaseDesc = base->GetImageDesc(true);
@@ -501,7 +501,7 @@ namespace mu
 			GenerateImage(Options, MaskResult, node.m_pMask);
 			mask = MaskResult.op;
 
-			mask = GenerateImageFormat( mask, EImageFormat::IF_L_UBYTE );
+			mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
             mask = GenerateImageSize( mask, TargetSize);
         }
         op->mask = mask;
@@ -561,7 +561,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image Composite Base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Image Composite Base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
 		FImageDesc BaseDesc = base->GetImageDesc(true);
@@ -586,12 +586,12 @@ namespace mu
 			GenerateImage(Options, BaseResult, node.m_pNormal);
 			normal = BaseResult.op;
 
-            normal = GenerateImageFormat( normal, EImageFormat::IF_RGB_UBYTE );
+            normal = GenerateImageFormat( normal, EImageFormat::RGB_UByte );
         }
 		else
 		{
             // This argument is required
-            normal = GenerateMissingImageCode(TEXT("Image Composite Normal"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            normal = GenerateMissingImageCode(TEXT("Image Composite Normal"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
 		}
 
 		normal = GenerateImageSize(normal, TargetSize);
@@ -677,7 +677,7 @@ namespace mu
         else
         {
             // This argument is required
-            Base = GenerateMissingImageCode(TEXT("Image Transform Base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), NewOptions);
+            Base = GenerateMissingImageCode(TEXT("Image Transform Base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), NewOptions);
         }
 		
 		FImageDesc BaseDesc = Base->GetImageDesc();
@@ -735,7 +735,7 @@ namespace mu
 				}
 
                 // TODO: Support other formats
-                target = GenerateImageFormat( target, EImageFormat::IF_RGB_UBYTE );
+                target = GenerateImageFormat( target, EImageFormat::RGB_UByte );
                 target = GenerateImageSize( target, FinalRectSize);
 
                 op->SetChild( op->op.args.ImageInterpolate.targets[numTargets], target);
@@ -746,7 +746,7 @@ namespace mu
         // At least one target is required
         if (!op->op.args.ImageInterpolate.targets[0])
         {
-            Ptr<ASTOp> target = GenerateMissingImageCode(TEXT("First interpolation image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            Ptr<ASTOp> target = GenerateMissingImageCode(TEXT("First interpolation image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
             target = GenerateImageSize( target, Options.RectSize);
             op->SetChild( op->op.args.ImageInterpolate.targets[0], target);
         }
@@ -762,9 +762,9 @@ namespace mu
 
 		//MUTABLE_CPUPROFILER_SCOPE(NodeImageSwizzle);
 
-		if (node.m_format == EImageFormat::IF_NONE)
+		if (node.m_format == EImageFormat::None)
 		{
-			Result.op = GenerateMissingImageCode(TEXT("Make Texture channel."), EImageFormat::IF_L_UBYTE, InNode->GetMessageContext(), Options);
+			Result.op = GenerateMissingImageCode(TEXT("Make Texture channel."), EImageFormat::L_UByte, InNode->GetMessageContext(), Options);
 			return;
 		}
 
@@ -773,35 +773,35 @@ namespace mu
         Ptr<ASTOpImageSwizzle> SwizzleOp = new ASTOpImageSwizzle();
 
 		// Format
-		EImageFormat CompressedFormat = EImageFormat::IF_NONE;
+		EImageFormat CompressedFormat = EImageFormat::None;
 
 		switch (node.m_format)
 		{
-        case EImageFormat::IF_BC1:
-        case EImageFormat::IF_ASTC_4x4_RGB_LDR:
+        case EImageFormat::BC1:
+        case EImageFormat::ASTC_4x4_RGB_LDR:
             CompressedFormat = node.m_format;
-            SwizzleOp->Format = (node.m_sources.IsValidIndex(3) && node.m_sources[3]) ? EImageFormat::IF_RGBA_UBYTE : EImageFormat::IF_RGB_UBYTE;
+            SwizzleOp->Format = (node.m_sources.IsValidIndex(3) && node.m_sources[3]) ? EImageFormat::RGBA_UByte : EImageFormat::RGB_UByte;
 			break;
 
-		case EImageFormat::IF_BC2:
-		case EImageFormat::IF_BC3:
-		case EImageFormat::IF_BC6:
-        case EImageFormat::IF_BC7:
-        case EImageFormat::IF_ASTC_4x4_RGBA_LDR:
+		case EImageFormat::BC2:
+		case EImageFormat::BC3:
+		case EImageFormat::BC6:
+        case EImageFormat::BC7:
+        case EImageFormat::ASTC_4x4_RGBA_LDR:
             CompressedFormat = node.m_format;
-            SwizzleOp->Format = EImageFormat::IF_RGBA_UBYTE;
+            SwizzleOp->Format = EImageFormat::RGBA_UByte;
 			break;
 
-		case EImageFormat::IF_BC4:
+		case EImageFormat::BC4:
 			CompressedFormat = node.m_format;
-            SwizzleOp->Format = EImageFormat::IF_L_UBYTE;
+            SwizzleOp->Format = EImageFormat::L_UByte;
 			break;
 
-		case EImageFormat::IF_BC5:
-        case EImageFormat::IF_ASTC_4x4_RG_LDR:
+		case EImageFormat::BC5:
+        case EImageFormat::ASTC_4x4_RG_LDR:
             CompressedFormat = node.m_format;
 			// TODO: Should be RG
-            SwizzleOp->Format = EImageFormat::IF_RGB_UBYTE;
+            SwizzleOp->Format = EImageFormat::RGB_UByte;
 			break;
 
 		default:
@@ -810,7 +810,7 @@ namespace mu
 
 		}
 
-		check(node.m_format != EImageFormat::IF_NONE);
+		check(node.m_format != EImageFormat::None);
 
 		// Source images and channels
 		check(node.m_sources.Num() == node.m_sourceChannels.Num());
@@ -834,7 +834,7 @@ namespace mu
 				if (!Source)
 				{
 					// TODO: Warn?
-					Source = GenerateMissingImageCode(TEXT("Swizzle channel"), EImageFormat::IF_L_UBYTE, InNode->GetMessageContext(), Options);
+					Source = GenerateMissingImageCode(TEXT("Swizzle channel"), EImageFormat::L_UByte, InNode->GetMessageContext(), Options);
 				}
 
                 Ptr<ASTOp> SizedSource;
@@ -857,14 +857,14 @@ namespace mu
 
         if (FirstValidSourceIndex < 0)
 		{
-            Ptr<ASTOp> Source = GenerateMissingImageCode(TEXT("First swizzle image"), EImageFormat::IF_RGBA_UBYTE, InNode->GetMessageContext(), Options);
+            Ptr<ASTOp> Source = GenerateMissingImageCode(TEXT("First swizzle image"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
             SwizzleOp->Sources[0] = Source;
 
 		}
 
         Ptr<ASTOp> ResultOp = SwizzleOp;
 
-		if (CompressedFormat != EImageFormat::IF_NONE)
+		if (CompressedFormat != EImageFormat::None)
 		{
             Ptr<ASTOpImagePixelFormat> FormatOp = new ASTOpImagePixelFormat();
             FormatOp->Source = ResultOp;
@@ -883,7 +883,7 @@ namespace mu
 
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageFormat);
 
-        check(node.m_format != EImageFormat::IF_NONE);
+        check(node.m_format != EImageFormat::None);
 
         Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
         fop->Format = node.m_format;
@@ -892,7 +892,7 @@ namespace mu
 		// Source is required
 		if (!node.m_source)
 		{
-            fop->Source = GenerateMissingImageCode(TEXT("Source image for format."), EImageFormat::IF_RGBA_UBYTE, InNode->GetMessageContext(), Options);
+            fop->Source = GenerateMissingImageCode(TEXT("Source image for format."), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
 		}
 		else
 		{
@@ -925,7 +925,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Saturate image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Saturate image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 		
         base = GenerateImageFormat(base, GetRGBOrRGBAFormat(base->GetImageDesc().m_format));
@@ -967,9 +967,9 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image luminance"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Image luminance"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
-        base = GenerateImageFormat( base, EImageFormat::IF_RGB_UBYTE );
+        base = GenerateImageFormat( base, EImageFormat::RGB_UByte );
         op->SetChild( op->op.args.ImageLuminance.base, base);
 
         Result.op = op;
@@ -995,7 +995,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Colourmap base image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Colourmap base image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
         base = GenerateImageSize( base, Options.RectSize);
         op->SetChild( op->op.args.ImageColourMap.base, base);
@@ -1014,7 +1014,7 @@ namespace mu
             // TODO: Special operation code without mask
             mask = GeneratePlainImageCode(FVector4f( 1,1,1,1 ), Options);
         }
-        mask = GenerateImageFormat( mask, EImageFormat::IF_L_UBYTE );
+        mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
         mask = GenerateImageSize( mask, Options.RectSize);
         op->SetChild( op->op.args.ImageColourMap.mask, mask);
 
@@ -1031,12 +1031,12 @@ namespace mu
 			FImageGenerationResult BaseResult;
 			GenerateImage(MapOptions, BaseResult, node.m_pMap);
 			MapImageOp = BaseResult.op;
-			MapImageOp = GenerateImageFormat(MapImageOp, EImageFormat::IF_RGB_UBYTE);
+			MapImageOp = GenerateImageFormat(MapImageOp, EImageFormat::RGB_UByte);
 		}
         else
         {
             // This argument is required
-			MapImageOp = GenerateMissingImageCode(TEXT("Map image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+			MapImageOp = GenerateMissingImageCode(TEXT("Map image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
         op->SetChild( op->op.args.ImageColourMap.map, MapImageOp);
 
@@ -1104,9 +1104,9 @@ namespace mu
         else
         {
             // This argument is required
-            a = GenerateMissingImageCode(TEXT("Image Binarise Base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            a = GenerateMissingImageCode(TEXT("Image Binarise Base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
-        a = GenerateImageFormat( a, EImageFormat::IF_RGB_UBYTE );
+        a = GenerateImageFormat( a, EImageFormat::RGB_UByte );
         a = GenerateImageSize( a, Options.RectSize);
         op->SetChild( op->op.args.ImageBinarise.base, a );
 
@@ -1155,7 +1155,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image resize base"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Image resize base"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
         // Size
@@ -1274,7 +1274,7 @@ namespace mu
         if (node.m_options.Num() == 0)
 		{
 			// No options in the switch!
-            Ptr<ASTOp> missingOp = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::IF_RGBA_UBYTE, InNode->GetMessageContext(), Options);
+            Ptr<ASTOp> missingOp = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
 			Result.op = missingOp;
 			return;
 		}
@@ -1307,7 +1307,7 @@ namespace mu
             else
             {
                 // This argument is required
-                branch = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::IF_RGBA_UBYTE, InNode->GetMessageContext(), Options);
+                branch = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
             }
 
             op->cases.Emplace((int16_t)t,op,branch);
@@ -1319,11 +1319,11 @@ namespace mu
 		// Disabled: This is not always desirable. For example if the image is going to be used in a 
 		// projector, the size doesn't need to be constrained.
         //auto desc = switchAt->GetImageDesc( true );
-        //if ( desc.m_format == EImageFormat::IF_NONE )
+        //if ( desc.m_format == EImageFormat::None )
         //{
         //    // TODO: Look for the most generic of the options?
         //    // For now force a decently generic one
-        //    desc.m_format = EImageFormat::IF_RGBA_UBYTE;
+        //    desc.m_format = EImageFormat::RGBA_UByte;
         //}
 
         //if (desc.m_size[0]!=0 && desc.m_size[1]!=0)
@@ -1454,7 +1454,7 @@ namespace mu
 			Ptr<ASTOp> CurrentMeshToProjectOp = MeshResult.MeshOp;
 			//Ptr<ASTOp> CurrentMeshToProjectOp = MeshResult.BaseMeshOp;
 
-            if (projectorResult.type == PROJECTOR_TYPE::WRAPPING)
+            if (projectorResult.type == EProjectorType::Wrapping)
             {
                 // For wrapping projector we need the entire mesh. The actual project operation
                 // will remove the faces that are not in the layout block we are generating.
@@ -1552,7 +1552,7 @@ namespace mu
 			GenerateImage(Options, MaskResult, node.m_pMask);
 			Ptr<ASTOp> mask = MaskResult.op;
 
-			mask = GenerateImageFormat(mask, EImageFormat::IF_L_UBYTE);
+			mask = GenerateImageFormat(mask, EImageFormat::L_UByte);
 
 			ImageRasterOp->mask = GenerateImageSize(mask, RasterImageSize);
 
@@ -1591,7 +1591,7 @@ namespace mu
         else
         {
             // This argument is required
-			ImageRasterOp->image = GenerateMissingImageCode(TEXT("Projector image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+			ImageRasterOp->image = GenerateMissingImageCode(TEXT("Projector image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
 		if (RasterImageSize.X == 0)
@@ -1720,7 +1720,7 @@ namespace mu
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Mipmap image"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Mipmap image"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
         }
 
         op->Source = base;
@@ -1777,9 +1777,9 @@ namespace mu
 		else
 		{
 			// This argument is required
-			a = GenerateMissingImageCode(TEXT("Image Invert Color"), EImageFormat::IF_RGB_UBYTE, InNode->GetMessageContext(), Options);
+			a = GenerateMissingImageCode(TEXT("Image Invert Color"), EImageFormat::RGB_UByte, InNode->GetMessageContext(), Options);
 		}
-		a = GenerateImageFormat(a, EImageFormat::IF_RGB_UBYTE);
+		a = GenerateImageFormat(a, EImageFormat::RGB_UByte);
 		a = GenerateImageSize(a, Options.RectSize);
 		op->SetChild(op->op.args.ImageInvert.base, a);
 
@@ -1833,7 +1833,7 @@ namespace mu
             else
             {
                 // This argument is required
-                variationOp = GenerateMissingImageCode(TEXT("Variation option"), EImageFormat::IF_RGBA_UBYTE, InNode->GetMessageContext(), Options);
+                variationOp = GenerateMissingImageCode(TEXT("Variation option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
             }
 
 
@@ -1853,11 +1853,11 @@ namespace mu
 			desc = currentOp->GetImageDesc(true);
 		}
 
-        if ( desc.m_format == EImageFormat::IF_NONE )
+        if ( desc.m_format == EImageFormat::None )
         {
             // TODO: Look for the most generic of the options?
             // For now force a decently generic one
-            desc.m_format = EImageFormat::IF_RGBA_UBYTE;
+            desc.m_format = EImageFormat::RGBA_UByte;
         }
 
         if ( desc.m_size[0] != 0 && desc.m_size[1] != 0 )
@@ -1955,7 +1955,7 @@ namespace mu
 
 			switch (Format)
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				uint8* DataPtr = GeneratedImage->GetLODData(0);
 				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
@@ -1973,7 +1973,7 @@ namespace mu
 				}
 				break;
 			}
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				uint8* DataPtr = GeneratedImage->GetLODData(0);
 				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
@@ -1995,8 +1995,8 @@ namespace mu
 				}
 				break;
 			}
-			case EImageFormat::IF_BGRA_UBYTE:
-			case EImageFormat::IF_RGBA_UBYTE:
+			case EImageFormat::BGRA_UByte:
+			case EImageFormat::RGBA_UByte:
 			{
 				uint8* DataPtr = GeneratedImage->GetLODData(0);
 				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
@@ -2075,7 +2075,7 @@ namespace mu
     {
         Ptr<ASTOp> Result = Op;
 
-        if (InFormat!=EImageFormat::IF_NONE && Op && Op->GetImageDesc().m_format!=InFormat)
+        if (InFormat!=EImageFormat::None && Op && Op->GetImageDesc().m_format!=InFormat)
         {
             // Generate the format change code
             Ptr<ASTOpImagePixelFormat> op = new ASTOpImagePixelFormat();

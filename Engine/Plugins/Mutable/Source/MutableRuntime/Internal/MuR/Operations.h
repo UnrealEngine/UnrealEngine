@@ -1222,7 +1222,7 @@ namespace mu
         //! For image instructions, for every image format, true if it is supported as the base
         //! format of the operation.
         //! TODO: Move to tools library?
-		bool supportedBasePixelFormats[uint8(EImageFormat::IF_COUNT)];
+		bool supportedBasePixelFormats[uint8(EImageFormat::Count)];
     };
 
 	MUTABLERUNTIME_API extern const FOpDesc& GetOpDesc( OP_TYPE type );

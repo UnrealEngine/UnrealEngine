@@ -43,42 +43,42 @@ namespace mu
 
                 switch ( sem )
                 {
-                case MBS_POSITION:
+                case EMeshBufferSemantic::Position:
                     for ( uint32_t v=0; v<vcount; ++v )
                     {
                         FVector4f value( 0.0f, 0.0f, 0.0f, 1.0f );
                         for( int i=0; i<it.GetComponents(); ++i )
                         {
-                            ConvertData( i, &value[0], MBF_FLOAT32, it.ptr(), it.GetFormat() );
+                            ConvertData( i, &value[0], EMeshBufferFormat::Float32, it.ptr(), it.GetFormat() );
                         }
 
                         value = transform.TransformFVector4( value );
 
                         for( int i=0; i<it.GetComponents(); ++i )
                         {
-                            ConvertData( i, it.ptr(), it.GetFormat(), &value[0], MBF_FLOAT32 );
+                            ConvertData( i, it.ptr(), it.GetFormat(), &value[0], EMeshBufferFormat::Float32 );
                         }
 
                         ++it;
                     }
                     break;
 
-                case MBS_NORMAL:
-                case MBS_TANGENT:
-                case MBS_BINORMAL:
+                case EMeshBufferSemantic::Normal:
+                case EMeshBufferSemantic::Tangent:
+                case EMeshBufferSemantic::Binormal:
                     for ( uint32_t v=0; v<vcount; ++v )
                     {
 						FVector4f value( 0.0f, 0.0f, 0.0f, 1.0f );
                         for( int i=0; i<it.GetComponents(); ++i )
                         {
-                            ConvertData( i, &value[0], MBF_FLOAT32, it.ptr(), it.GetFormat() );
+                            ConvertData( i, &value[0], EMeshBufferFormat::Float32, it.ptr(), it.GetFormat() );
                         }
 
                         value = transformIT.TransformFVector4(value);
 
                         for( int i=0; i<it.GetComponents(); ++i )
                         {
-                            ConvertData( i, it.ptr(), it.GetFormat(), &value[0], MBF_FLOAT32 );
+                            ConvertData( i, it.ptr(), it.GetFormat(), &value[0], EMeshBufferFormat::Float32 );
                         }
 
                         ++it;

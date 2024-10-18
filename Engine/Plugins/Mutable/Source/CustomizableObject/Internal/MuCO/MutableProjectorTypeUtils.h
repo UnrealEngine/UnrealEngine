@@ -12,13 +12,13 @@ namespace ProjectorUtils
 	 * @return The equivalent projector type to the one provided to be used with the CO and COI systems.
 	 */
 	CUSTOMIZABLEOBJECT_API
-	ECustomizableObjectProjectorType GetEquivalentProjectorType (mu::PROJECTOR_TYPE ProjectorType);
+	ECustomizableObjectProjectorType GetEquivalentProjectorType (mu::EProjectorType ProjectorType);
 
 	/** Get the equivalent mutable projector type to the CO mutable projector type.
 	 * @param ProjectorType The mutable CO projector type to get the mutable's internal equivalent projector type.
 	 * @return the projector type provided but as a mutable core projector type.
 	 */
 	CUSTOMIZABLEOBJECT_API
-	mu::PROJECTOR_TYPE GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType);
+	mu::EProjectorType GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType);
 }
 

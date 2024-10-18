@@ -59,8 +59,8 @@ namespace MutableMeshPreviewUtils
 					const int32 BufferChannelCount = OriginVertexBuffers.GetBufferChannelCount(BufferIndex);
 					for (int32 ChannelIndex = 0; ChannelIndex < BufferChannelCount; ChannelIndex ++)
 					{
-						mu::EMeshBufferSemantic BufferSemantic = mu::EMeshBufferSemantic::MBS_NONE;
-						mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::MBF_NONE;
+						mu::EMeshBufferSemantic BufferSemantic = mu::EMeshBufferSemantic::None;
+						mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::None;
 						int32 BufferComponentCount = 0;
 						int32 SemanticIndex = 0;
 
@@ -78,14 +78,14 @@ namespace MutableMeshPreviewUtils
 
 						switch (BufferSemantic)
 						{
-							case mu::EMeshBufferSemantic::MBS_COLOUR:
+							case mu::EMeshBufferSemantic::Color:
 							{
 								// Does the original mesh have vert color data?
 								bOriginDoesHaveVertexColorData = true;
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::MBS_TEXCOORDS:
+							case mu::EMeshBufferSemantic::TexCoords:
 							{
 								// Store the texture semantic index to be later used during the buffer formatting process on  mu::MeshFormat
 								TextureSemanticIndices[NumbOfTextCoordChannels] = SemanticIndex;
@@ -95,18 +95,18 @@ namespace MutableMeshPreviewUtils
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::MBS_BONEINDICES:
+							case mu::EMeshBufferSemantic::BoneIndices:
 							{
 								// Store the amount of bones a vertex can be skinned to.
 								MaxNumBonesPerVertex = BufferComponentCount;
-								BoneIndicesSizeBytes = BufferFormat == mu::EMeshBufferFormat::MBF_INT16 ? 2 : 1;
+								BoneIndicesSizeBytes = BufferFormat == mu::EMeshBufferFormat::Int16 ? 2 : 1;
 								break;
 							}
 
-							case mu::EMeshBufferSemantic::MBS_BONEWEIGHTS:
+							case mu::EMeshBufferSemantic::BoneWeights:
 							{
 								// Store the amount of bones a vertex can be skinned to.
-								BoneWeightsSizeBytes = BufferFormat == mu::EMeshBufferFormat::MBF_NUINT16 ? 2 : 1;
+								BoneWeightsSizeBytes = BufferFormat == mu::EMeshBufferFormat::NUInt16 ? 2 : 1;
 								break;
 							}
 
@@ -202,7 +202,7 @@ namespace MutableMeshPreviewUtils
 			int32 Channel = -1;
 
 			// POSITION BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::MBS_POSITION, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::Position, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -226,7 +226,7 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// TANGENT BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::MBS_TANGENT, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::Tangent, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)
@@ -250,7 +250,7 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// TEX COORDS BUFFER INDEX CHECK
-			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::MBS_TEXCOORDS, 0, &Buffer, &Channel);
+			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::TexCoords, 0, &Buffer, &Channel);
 			if (Buffer == -1)
 			{
 				if (bLogFindingsToConsole)

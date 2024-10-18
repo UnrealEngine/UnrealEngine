@@ -137,9 +137,9 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 		{
 			const int32 ElementSize = sizeof(uint32);
 			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 			const int32 SemanticIndices[ChannelCount] = { 0 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 			const int32 Components[ChannelCount] = { 1 };
 			const int32 Offsets[ChannelCount] = { 0 };
 
@@ -150,9 +150,9 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 		{
 			const int32 ElementSize = sizeof(uint32);
 			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 			const int32 SemanticIndices[ChannelCount] = { 1 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 			const int32 Components[ChannelCount] = { 1 };
 			const int32 Offsets[ChannelCount] = { 0 };
 
@@ -168,9 +168,9 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 			using namespace mu;
 			const int32 ElementSize = sizeof(int32);
 			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 			const int32 SemanticIndices[ChannelCount] = { 2 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_INT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32 };
 			const int32 Components[ChannelCount] = { 1 };
 			const int32 Offsets[ChannelCount] = { 0 };
 
@@ -182,9 +182,9 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 			using namespace mu;
 			const int32 ElementSize = sizeof(uint32);
 			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 			const int32 SemanticIndices[ChannelCount] = { 3 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 			const int32 Components[ChannelCount] = { 1 };
 			const int32 Offsets[ChannelCount] = { 0 };
 
@@ -709,7 +709,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							mu::Ptr<mu::NodeImage> FormatSource = LastImage;
 							mu::NodeImageFormatPtr FormatImage = new mu::NodeImageFormat();
 							FormatImage->SetSource(LastImage.get());
-							FormatImage->SetFormat(mu::EImageFormat::IF_RGBA_UBYTE);
+							FormatImage->SetFormat(mu::EImageFormat::RGBA_UByte);
 							FormatImage->SetMessageContext(Node);
 							LastImage = FormatImage;
 
@@ -719,7 +719,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
 								if (BuildSettingsPerFormatPerLayer.IsEmpty())
 								{
-									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, IF_RGBA_UBYTE will be used instead."),
+									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, RGBA_UByte will be used instead."),
 										*GenerationContext.Object->GetName(),
 										*GenerationContext.Options.TargetPlatform->PlatformName(),
 										*ReferenceTexture->GetName());
@@ -769,12 +769,12 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 											// See GetQualityFormat in TextureFormatASTC.cpp to understand why
 											if (UnrealTargetPlatformFormat == PF_ASTC_6x6 || UnrealTargetPlatformFormat == PF_ASTC_6x6_NORM_RG)
 											{
-												MutableFormat = mu::EImageFormat::IF_ASTC_4x4_RGBA_LDR;
-												MutableFormatIfAlpha = mu::EImageFormat::IF_ASTC_4x4_RGBA_LDR;
+												MutableFormat = mu::EImageFormat::ASTC_4x4_RGBA_LDR;
+												MutableFormatIfAlpha = mu::EImageFormat::ASTC_4x4_RGBA_LDR;
 
 												// Insert a channel swizzle
 												mu::Ptr<mu::NodeImageSwizzle> Swizzle = new mu::NodeImageSwizzle;
-												Swizzle->SetFormat( mu::EImageFormat::IF_RGBA_UBYTE );
+												Swizzle->SetFormat( mu::EImageFormat::RGBA_UByte );
 												Swizzle->SetSource(0, FormatSource);
 												Swizzle->SetSource(1, FormatSource);
 												Swizzle->SetSource(2, FormatSource);
@@ -790,21 +790,21 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									}
 
 									// Unsupported format: look for something generic
-									if (MutableFormat == mu::EImageFormat::IF_NONE)
+									if (MutableFormat == mu::EImageFormat::None)
 									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, IF_RGBA_UBYTE will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormat );
+										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormat );
 										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
 										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-										MutableFormat = mu::EImageFormat::IF_RGBA_UBYTE;
+										MutableFormat = mu::EImageFormat::RGBA_UByte;
 									}
-									if (MutableFormatIfAlpha == mu::EImageFormat::IF_NONE)
+									if (MutableFormatIfAlpha == mu::EImageFormat::None)
 									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, IF_RGBA_UBYTE will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormatAlpha);
+										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormatAlpha);
 										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
 										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-										MutableFormatIfAlpha = mu::EImageFormat::IF_RGBA_UBYTE;
+										MutableFormatIfAlpha = mu::EImageFormat::RGBA_UByte;
 									}
 
 									FormatImage->SetFormat(MutableFormat, MutableFormatIfAlpha);

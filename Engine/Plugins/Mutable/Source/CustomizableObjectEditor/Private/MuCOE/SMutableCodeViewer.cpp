@@ -2472,7 +2472,7 @@ namespace
 	class TestResourceProvider : public mu::ExternalResourceProvider
 	{
 		static inline const mu::FImageDesc IMAGE_DESC = 
-			mu::FImageDesc(mu::FImageSize(1024, 1024), mu::EImageFormat::IF_RGBA_UBYTE, 1);
+			mu::FImageDesc(mu::FImageSize(1024, 1024), mu::EImageFormat::RGBA_UByte, 1);
 
 	public:
 

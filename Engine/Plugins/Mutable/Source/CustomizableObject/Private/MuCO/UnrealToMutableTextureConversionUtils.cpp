@@ -295,7 +295,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::Image* O
 		MUTABLE_CPUPROFILER_SCOPE(NoConvert);
         check(LODs == 1);
 
-		OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::IF_L_UBYTE, mu::EInitializationType::NotInitialized);
+		OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::L_UByte, mu::EInitializationType::NotInitialized);
 		OutResult->DataStorage.GetInternalArray(0) = MoveTemp(TempImage.RawData);
 		break;
 	}
@@ -312,7 +312,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::Image* O
 		if (bHasAlphaChannel)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ToRGBA);
-			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::IF_RGBA_UBYTE, mu::EInitializationType::NotInitialized);
+			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::NotInitialized);
             check(LODs == 1);
             uint8* DataDest = OutResult->GetLODData(0);
 
@@ -332,7 +332,7 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::Image* O
 			MUTABLE_CPUPROFILER_SCOPE(ToRGB);
 
 			// TODO: add support for a mu::IF_RGBX_UBYTE?			
-			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::IF_RGB_UBYTE, mu::EInitializationType::NotInitialized);
+			OutResult->Init(SizeX, SizeY, LODs, mu::EImageFormat::RGB_UByte, mu::EInitializationType::NotInitialized);
 			check(LODs == 1);
             uint8* DataDest = OutResult->GetLODData(0);
 

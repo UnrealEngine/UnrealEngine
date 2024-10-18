@@ -187,14 +187,14 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	SrcTex->GetPlatformData()->Mips[MipIndex].BulkData.Unlock();
 
 	// Reformat the mutable image
-	mu::EImageFormat UncompressedMutableFormat = mu::EImageFormat::IF_RGBA_UBYTE;
+	mu::EImageFormat UncompressedMutableFormat = mu::EImageFormat::RGBA_UByte;
 	switch (SrcTex->GetPlatformData()->PixelFormat)
 	{
 	case PF_G8:
 	case PF_L8:
 	case PF_A8:
 	case PF_BC4:
-		UncompressedMutableFormat = mu::EImageFormat::IF_L_UBYTE;
+		UncompressedMutableFormat = mu::EImageFormat::L_UByte;
 		break;
 
 	default:

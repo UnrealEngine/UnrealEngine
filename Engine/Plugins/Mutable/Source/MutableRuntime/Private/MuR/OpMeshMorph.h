@@ -88,7 +88,7 @@ namespace mu
             const int32 BiNormalComps = BaseBiNormalIter.GetComponents();
 
 			// When normal is packed, binormal channel is not expected. It is not a big deal if it's there but we would be doing extra unused work in that case. 
-			ensureAlways(!(NormalFormat == MBF_PACKEDDIR8_W_TANGENTSIGN || NormalFormat == MBF_PACKEDDIRS8_W_TANGENTSIGN) || !BaseBiNormalIter.ptr());
+			ensureAlways(!(NormalFormat == EMeshBufferFormat::PackedDir8_W_TangentSign || NormalFormat == EMeshBufferFormat::PackedDirS8_W_TangentSign) || !BaseBiNormalIter.ptr());
 
             for (int32 VertexIndex = 0; VertexIndex < BaseNum; ++VertexIndex)
             {
@@ -120,7 +120,7 @@ namespace mu
 					// Leave the tangent basis sign untouched for packed normals formats.
 					for (int32 C = 0; C < NormalComps && C < 3; ++C)
 					{
-						ConvertData(C, NormalIter.ptr(), NormalFormat, &Normal, MBF_FLOAT32);
+						ConvertData(C, NormalIter.ptr(), NormalFormat, &Normal, EMeshBufferFormat::Float32);
 					}
 
 					// Tangent
@@ -135,7 +135,7 @@ namespace mu
 
 						for (int32 C = 0; C < TangentComps && C < 3; ++C)
 						{
-							ConvertData(C, TangentIter.ptr(), TangentFormat, &Tangent, MBF_FLOAT32);
+							ConvertData(C, TangentIter.ptr(), TangentFormat, &Tangent, EMeshBufferFormat::Float32);
 						}
 
 						// BiNormal
@@ -157,7 +157,7 @@ namespace mu
 
 							for (int32 C = 0; C < BiNormalComps && C < 3; ++C)
 							{
-								ConvertData(C, BiNormalIter.ptr(), BiNormalFormat, &BiNormal, MBF_FLOAT32);
+								ConvertData(C, BiNormalIter.ptr(), BiNormalFormat, &BiNormal, EMeshBufferFormat::Float32);
 							}
 						}
 					}
@@ -214,7 +214,7 @@ namespace mu
                         // Max 4 components
                         for (int32 Comp = 0; Comp < DestChannelComps && Comp < 4; ++Comp)
                         {
-                            ConvertData(Comp, ChannelBaseIter.ptr(), DestChannelFormat, &Value, MBF_FLOAT32);
+                            ConvertData(Comp, ChannelBaseIter.ptr(), DestChannelFormat, &Value, EMeshBufferFormat::Float32);
                         }
                     }
                 }
@@ -252,7 +252,7 @@ namespace mu
 			UntypedMeshBufferIteratorConst MinNormalChannelIter;
 			UntypedMeshBufferIteratorConst MaxNormalChannelIter;
 
-			const bool bBaseHasNormals = UntypedMeshBufferIteratorConst(BaseMesh->GetVertexBuffers(), MBS_NORMAL, 0).ptr() != nullptr;
+			const bool bBaseHasNormals = UntypedMeshBufferIteratorConst(BaseMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal, 0).ptr() != nullptr;
 			for (int32 ChannelIndex = 0; ChannelIndex < ChannelsNum; ++ChannelIndex)
 			{
 				const FMeshBufferSet& MBSPriv = RefTarget->GetVertexBuffers();
@@ -260,7 +260,7 @@ namespace mu
 				EMeshBufferSemantic Sem = Channel.Semantic;
 				int32 SemIndex = Channel.SemanticIndex;
 			
-				if (Sem == MBS_NORMAL && bBaseHasNormals)
+				if (Sem == EMeshBufferSemantic::Normal && bBaseHasNormals)
 				{
 					BaseTangentFrameChannelsIters[2] = UntypedMeshBufferIterator(BaseMesh->GetVertexBuffers(), Sem, SemIndex);
 					if (MinNum > 0)
@@ -273,11 +273,11 @@ namespace mu
 						MaxNormalChannelIter = UntypedMeshBufferIteratorConst(MaxMesh->GetVertexBuffers(), Sem, SemIndex);
 					}
 				}
-				else if (Sem == MBS_TANGENT && bBaseHasNormals)
+				else if (Sem == EMeshBufferSemantic::Tangent && bBaseHasNormals)
 				{
 					BaseTangentFrameChannelsIters[1] = UntypedMeshBufferIterator(BaseMesh->GetVertexBuffers(), Sem, SemIndex);
 				}
-				else if (Sem == MBS_BINORMAL && bBaseHasNormals)
+				else if (Sem == EMeshBufferSemantic::Binormal && bBaseHasNormals)
 				{
 					BaseTangentFrameChannelsIters[0] = UntypedMeshBufferIterator(BaseMesh->GetVertexBuffers(), Sem, SemIndex);
 				}

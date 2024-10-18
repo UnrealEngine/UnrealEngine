@@ -1304,7 +1304,7 @@ namespace mu
 				// Only sink the resize if we know that the pixelformat source image is uncompressed.
 				Ptr<ASTOpImagePixelFormat> SourceTyped = static_cast<ASTOpImagePixelFormat*>(sourceAt.get());
 				FImageDesc PixelFormatSourceDesc = SourceTyped ->Source->GetImageDesc();
-				if (PixelFormatSourceDesc.m_format!=EImageFormat::IF_NONE
+				if (PixelFormatSourceDesc.m_format!=EImageFormat::None
 					&&
 					!mu::IsCompressedFormat(PixelFormatSourceDesc.m_format) )
 				{
@@ -1513,7 +1513,7 @@ namespace mu
 //                        blackLayoutOp.args.ImageBlankLayout.layout = sizeSourceSize->layout;
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[0] = sizeSourceSize->factor[0];
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[1] = sizeSourceSize->factor[1];
-//                        blackLayoutOp.args.ImageBlankLayout.format = IF_L_UBYTE;
+//                        blackLayoutOp.args.ImageBlankLayout.format = L_UByte;
 
 //                        OP opResize = program.m_code[at];
 //                        opResize.args.ImageResizeLike.sizeSource = program.AddOp( blackLayoutOp );

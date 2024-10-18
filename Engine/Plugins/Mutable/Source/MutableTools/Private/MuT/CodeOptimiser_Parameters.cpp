@@ -248,7 +248,7 @@ namespace mu
             Ptr<ASTOpFixed> wplainOp = new ASTOpFixed;
             wplainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
             wplainOp->SetChild( wplainOp->op.args.ImagePlainColour.colour, whiteOp );
-            wplainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE;
+            wplainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
             wplainOp->op.args.ImagePlainColour.size[0] = 4;
 			wplainOp->op.args.ImagePlainColour.size[1] = 4;
 			wplainOp->op.args.ImagePlainColour.LODs = 1;
@@ -472,7 +472,7 @@ namespace mu
                             Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                             plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                             plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                            plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE;
+                            plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
                             plainOp->op.args.ImagePlainColour.size[0] = 4;
 							plainOp->op.args.ImagePlainColour.size[1] = 4;
 							plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -518,7 +518,7 @@ namespace mu
 //							OP plainOp;
 //							plainOp.type = OP_TYPE::IM_PLAINCOLOUR;
 //							plainOp.args.ImagePlainColour.colour = program.AddOp( blackOp );
-//							plainOp.args.ImagePlainColour.format = IF_L_UBYTE;
+//							plainOp.args.ImagePlainColour.format = L_UByte;
 //							plainOp.args.ImagePlainColour.size = ;
 //							plainOp.args.ImagePlainColour.LODs = ;
 
@@ -579,7 +579,7 @@ namespace mu
                             Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                             plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                             plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                            plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE;
+                            plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
                             plainOp->op.args.ImagePlainColour.size[0] = 4;
 							plainOp->op.args.ImagePlainColour.size[1] = 4;
 							plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -1047,7 +1047,7 @@ namespace mu
                         Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                         plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                         plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE;
+                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
                         plainOp->op.args.ImagePlainColour.size[0] = 4;
 						plainOp->op.args.ImagePlainColour.size[1] = 4;
 						plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -1104,7 +1104,7 @@ namespace mu
                         Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                         plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                         plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE;
+                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte;
                         plainOp->op.args.ImagePlainColour.size[0] = 4;
 						plainOp->op.args.ImagePlainColour.size[1] = 4;
 						plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -1217,7 +1217,7 @@ namespace mu
                         Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                         plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                         plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE; //TODO: FORMAT_LIKE
+                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
                         plainOp->op.args.ImagePlainColour.size[0] = 4;
 						plainOp->op.args.ImagePlainColour.size[1] = 4;
 						plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -1264,7 +1264,7 @@ namespace mu
                         Ptr<ASTOpFixed> plainOp = new ASTOpFixed;
                         plainOp->op.type = OP_TYPE::IM_PLAINCOLOUR;
                         plainOp->SetChild( plainOp->op.args.ImagePlainColour.colour, blackOp );
-                        plainOp->op.args.ImagePlainColour.format = EImageFormat::IF_L_UBYTE; //TODO: FORMAT_LIKE
+                        plainOp->op.args.ImagePlainColour.format = EImageFormat::L_UByte; //TODO: FORMAT_LIKE
                         plainOp->op.args.ImagePlainColour.size[0] = 4;
 						plainOp->op.args.ImagePlainColour.size[1] = 4;
 						plainOp->op.args.ImagePlainColour.LODs = 1;
@@ -1477,7 +1477,7 @@ namespace mu
 
 
     class AccumulateAllImageFormatsOpAST
-            : public Visitor_TopDown_Unique_Const< std::array<uint8_t, size_t(EImageFormat::IF_COUNT)> >
+            : public Visitor_TopDown_Unique_Const< std::array<uint8_t, size_t(EImageFormat::Count)> >
     {
     public:
 
@@ -1498,12 +1498,12 @@ namespace mu
         {
             bool recurse = false;
 
-            const std::array<uint8_t, (size_t)EImageFormat::IF_COUNT>& currentFormats = GetCurrentState();
+            const std::array<uint8_t, (size_t)EImageFormat::Count>& currentFormats = GetCurrentState();
 
             // Remove unsupported formats
             if (GetOpDataType( at->GetOpType() )==DT_IMAGE)
             {
-				std::array<uint8_t, (size_t)EImageFormat::IF_COUNT>* it = m_supportedFormats.Find(at);
+				std::array<uint8_t, (size_t)EImageFormat::Count>* it = m_supportedFormats.Find(at);
                 if (!it)
                 {
                     // Default to all supported
@@ -1511,7 +1511,7 @@ namespace mu
                     it = m_supportedFormats.Find(at);
                 }
 
-                for ( unsigned f=0; f< (unsigned)EImageFormat::IF_COUNT; ++f )
+                for ( unsigned f=0; f< (unsigned)EImageFormat::Count; ++f )
                 {
                     if ( !currentFormats[f] )
                     {
@@ -1532,10 +1532,10 @@ namespace mu
 
                 if ( typedAt->mask )
                 {
-                    std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> newState;
+                    std::array<uint8_t, (size_t)EImageFormat::Count> newState;
                     newState.fill(0);
-                    newState[(size_t)EImageFormat::IF_L_UBYTE ] = 1;
-                    newState[(size_t)EImageFormat::IF_L_UBYTE_RLE ] = 1;
+                    newState[(size_t)EImageFormat::L_UByte ] = 1;
+                    newState[(size_t)EImageFormat::L_UByteRLE ] = 1;
 
                     RecurseWithState( typedAt->mask.child(), newState );
                 }
@@ -1549,11 +1549,11 @@ namespace mu
                 RecurseWithCurrentState( typedAt->base.child() );
                 RecurseWithCurrentState( typedAt->blend.child() );
 
-                std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> newState;
+                std::array<uint8_t, (size_t)EImageFormat::Count> newState;
                 newState.fill(0);
                 // TODO
-                //newState[ IF_L_UBYTE ] = 1;
-                //newState[ IF_L_UBYTE_RLE ] = 1;
+                //newState[ L_UByte ] = 1;
+                //newState[ L_UByteRLE ] = 1;
 
                 if ( typedAt->mask )
                 {
@@ -1568,10 +1568,10 @@ namespace mu
 
                 RecurseWithCurrentState( typedAt->children[typedAt->op.args.ImageDisplace.source].child() );
 
-                std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> newState;
+                std::array<uint8_t, (size_t)EImageFormat::Count> newState;
                 newState.fill(0);
-                newState[(size_t)EImageFormat::IF_L_UBYTE ] = 1;
-                newState[(size_t)EImageFormat::IF_L_UBYTE_RLE ] = 1;
+                newState[(size_t)EImageFormat::L_UByte ] = 1;
+                newState[(size_t)EImageFormat::L_UByteRLE ] = 1;
                 RecurseWithState( typedAt->children[typedAt->op.args.ImageDisplace.displacementMap].child(), newState );
                 break;
             }
@@ -1588,7 +1588,7 @@ namespace mu
 
         bool IsSupportedFormat( Ptr<ASTOp> at, EImageFormat format ) const
         {
-            const std::array<uint8_t, (size_t)EImageFormat::IF_COUNT>* it = m_supportedFormats.Find(at);
+            const std::array<uint8_t, (size_t)EImageFormat::Count>* it = m_supportedFormats.Find(at);
             if (!it)
             {
                 return false;
@@ -1601,14 +1601,14 @@ namespace mu
     private:
 
         //! Formats known to be supported for every instruction.
-        //! IF_COUNT*code.size() entries
-        TMap< Ptr<ASTOp>, std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> > m_supportedFormats;
+        //! Count*code.size() entries
+        TMap< Ptr<ASTOp>, std::array<uint8_t, (size_t)EImageFormat::Count> > m_supportedFormats;
 
         //! Constant convenience initial value
-        std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> m_initialState;
+        std::array<uint8_t, (size_t)EImageFormat::Count> m_initialState;
 
         //! Constant convenience initial value
-        std::array<uint8_t, (size_t)EImageFormat::IF_COUNT> m_allSupported;
+        std::array<uint8_t, (size_t)EImageFormat::Count> m_allSupported;
 
     };
 
@@ -1874,12 +1874,12 @@ namespace mu
                 {
                     FImageDesc desc = at->GetImageDesc();
 
-                    if ( desc.m_format!=EImageFormat::IF_L_UBYTE_RLE
+                    if ( desc.m_format!=EImageFormat::L_UByteRLE
                          &&
-                         m_opFormats.IsSupportedFormat(at, EImageFormat::IF_L_UBYTE_RLE) )
+                         m_opFormats.IsSupportedFormat(at, EImageFormat::L_UByteRLE) )
                     {
                         Ptr<ASTOpImagePixelFormat> op = new ASTOpImagePixelFormat;
-                        op->Format = EImageFormat::IF_L_UBYTE_RLE;
+                        op->Format = EImageFormat::L_UByteRLE;
                         // Note: we have to clone here, to avoid a loop with the visitor system
                         // that updates visited children before processing a node.
 						ASTOp::MapChildFunc Identity = [](const Ptr<ASTOp>& o) {return o;};

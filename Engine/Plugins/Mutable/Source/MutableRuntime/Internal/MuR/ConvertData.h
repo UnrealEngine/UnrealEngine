@@ -23,7 +23,7 @@ namespace mu
 	{
 		switch ( resultFormat )
 		{
-		case MBF_FLOAT64:
+		case EMeshBufferFormat::Float64:
 		{
 			double* pTypedResult = reinterpret_cast<double*>(pResult);
 			uint8* pByteResult = reinterpret_cast<uint8*>(pResult);
@@ -31,7 +31,7 @@ namespace mu
 
 			switch (sourceFormat)
 			{
-			case MBF_FLOAT64:
+			case EMeshBufferFormat::Float64:
 			{
 				// Just dereferencing is not safe in all architectures. some like ARM require the
 				// floats to be 4-byte aligned and it may not be the case. We need memcpy.
@@ -39,63 +39,63 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
 				const int32* pTypedSource = reinterpret_cast<const int32*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
 				const uint32* pTypedSource = reinterpret_cast<const uint32*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
 				const int16* pTypedSource = reinterpret_cast<const int16*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
 				const uint16* pTypedSource = reinterpret_cast<const uint16*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
 				const int8* pTypedSource = reinterpret_cast<const int8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_NINT32:
+			case EMeshBufferFormat::NInt32:
 			{
 				const int32* pTypedSource = reinterpret_cast<const int32*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -103,7 +103,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT32:
+			case EMeshBufferFormat::NUInt32:
 			{
 				const uint32* pTypedSource = reinterpret_cast<const uint32*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -111,7 +111,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NINT16:
+			case EMeshBufferFormat::NInt16:
 			{
 				const int16* pTypedSource = reinterpret_cast<const int16*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -119,7 +119,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT16:
+			case EMeshBufferFormat::NUInt16:
 			{
 				const uint16* pTypedSource = reinterpret_cast<const uint16*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -127,7 +127,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NINT8:
+			case EMeshBufferFormat::NInt8:
 			{
 				const int8* pTypedSource = reinterpret_cast<const int8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -135,7 +135,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
+			case EMeshBufferFormat::NUInt8:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -143,8 +143,8 @@ namespace mu
 				break;
 			}
 
-			case MBF_PACKEDDIR8:
-			case MBF_PACKEDDIR8_W_TANGENTSIGN:
+			case EMeshBufferFormat::PackedDir8:
+			case EMeshBufferFormat::PackedDir8_W_TangentSign:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -153,8 +153,8 @@ namespace mu
 				break;
 			}
 
-			case MBF_PACKEDDIRS8:
-			case MBF_PACKEDDIRS8_W_TANGENTSIGN:
+			case EMeshBufferFormat::PackedDirS8:
+			case EMeshBufferFormat::PackedDirS8_W_TangentSign:
 			{
 				const int8* pTypedSource = reinterpret_cast<const int8*>(pSource);
 				pTypedResult[channel] = (double)(pTypedSource[channel]);
@@ -169,7 +169,7 @@ namespace mu
 			break;
 		}
 
-		case MBF_FLOAT32:
+		case EMeshBufferFormat::Float32:
 		{
 			float* pTypedResult = reinterpret_cast<float*>( pResult );
             uint8* pByteResult = reinterpret_cast<uint8*>( pResult );
@@ -177,14 +177,14 @@ namespace mu
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT64:
+			case EMeshBufferFormat::Float64:
 			{
 				const double* pTypedSource = reinterpret_cast<const double*>(pSource);
 				pTypedResult[channel] = float(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				// Just dereferencing is not safe in all architectures. some like ARM require the
 				// floats to be 4-byte aligned and it may not be the case. We need memcpy.
@@ -192,56 +192,56 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_NINT32:
+			case EMeshBufferFormat::NInt32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -249,7 +249,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT32:
+			case EMeshBufferFormat::NUInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -257,7 +257,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NINT16:
+			case EMeshBufferFormat::NInt16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -265,7 +265,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT16:
+			case EMeshBufferFormat::NUInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -273,7 +273,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NINT8:
+			case EMeshBufferFormat::NInt8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -281,7 +281,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
+			case EMeshBufferFormat::NUInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -289,8 +289,8 @@ namespace mu
 				break;
 			}
 
-            case MBF_PACKEDDIR8:
-            case MBF_PACKEDDIR8_W_TANGENTSIGN:
+            case EMeshBufferFormat::PackedDir8:
+            case EMeshBufferFormat::PackedDir8_W_TangentSign:
             {
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
                 pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -299,8 +299,8 @@ namespace mu
                 break;
             }
 
-            case MBF_PACKEDDIRS8:
-            case MBF_PACKEDDIRS8_W_TANGENTSIGN:
+            case EMeshBufferFormat::PackedDirS8:
+            case EMeshBufferFormat::PackedDirS8_W_TangentSign:
             {
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -316,62 +316,62 @@ namespace mu
 		}
 
 		//-----------------------------------------------------------------------------------------
-		case MBF_FLOAT16:
+		case EMeshBufferFormat::Float16:
 		{
 			FFloat16* pTypedResult = reinterpret_cast<FFloat16*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
 				pTypedResult[channel] = (float)(pTypedSource[channel]);
@@ -386,13 +386,13 @@ namespace mu
 		}
 
 		//-----------------------------------------------------------------------------------------
-		case MBF_UINT8:
+		case EMeshBufferFormat::UInt8:
 		{
             uint8* pTypedResult = reinterpret_cast<uint8*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (uint8)
@@ -406,7 +406,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (uint8)
@@ -420,21 +420,21 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] =  (uint8)FMath::Max<int8>( 0, pTypedSource[channel] );
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
                 pTypedResult[channel] =  (uint8)
@@ -448,7 +448,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
 				// Clamp
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
@@ -463,7 +463,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
                 pTypedResult[channel] =  (uint8)
@@ -477,7 +477,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
 				// Clamp
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
@@ -492,12 +492,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -508,13 +508,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_UINT16:
+		case EMeshBufferFormat::UInt16:
 		{
             uint16* pTypedResult = reinterpret_cast<uint16*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (uint16)
@@ -528,7 +528,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (uint16)
@@ -542,35 +542,35 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] =  pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] =  (uint16)FMath::Max<int8>( 0, pTypedSource[channel] );
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
 				pTypedResult[channel] =  pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
                 pTypedResult[channel] =  (uint16)FMath::Max<int16>( 0, pTypedSource[channel] );
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
 				// Clamp
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
@@ -585,7 +585,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
 				// Clamp
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
@@ -600,12 +600,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -616,13 +616,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_UINT32:
+		case EMeshBufferFormat::UInt32:
 		{
             uint32* pTypedResult = reinterpret_cast<uint32*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
 				pTypedResult[channel] =
@@ -636,7 +636,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
 				pTypedResult[channel] =
@@ -650,42 +650,42 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
 				pTypedResult[channel] =  pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] =  (uint16)FMath::Max<int8>( 0, pTypedSource[channel] );
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
 				pTypedResult[channel] =  pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
                 pTypedResult[channel] =  (uint16)FMath::Max<int16>( 0, pTypedSource[channel] );
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
 				// Clamp
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
@@ -693,12 +693,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -709,34 +709,34 @@ namespace mu
 			break;
 		}
 
-		case MBF_UINT64:
+		case EMeshBufferFormat::UInt64:
 		{
 			uint64* pTypedResult = reinterpret_cast<uint64*>(pResult);
 
 			switch (sourceFormat)
 			{
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
 				const uint16* pTypedSource = reinterpret_cast<const uint16*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
 				const uint32* pTypedSource = reinterpret_cast<const uint32*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT64:
+			case EMeshBufferFormat::UInt64:
 			{
 				const uint64* pTypedSource = reinterpret_cast<const uint64*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
@@ -750,13 +750,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_INT8:
+		case EMeshBufferFormat::Int8:
 		{
             int8* pTypedResult = reinterpret_cast<int8*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int8)
@@ -770,7 +770,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int8)
@@ -784,19 +784,19 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -807,13 +807,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_INT16:
+		case EMeshBufferFormat::Int16:
 		{
             int16* pTypedResult = reinterpret_cast<int16*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -827,7 +827,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -841,21 +841,21 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] = (int16)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
                 pTypedResult[channel] = (int16)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -865,7 +865,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -879,7 +879,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -889,12 +889,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -905,74 +905,74 @@ namespace mu
 			break;
 		}
 
-		case MBF_INT32:
+		case EMeshBufferFormat::Int32:
 		{
             int32* pTypedResult = reinterpret_cast<int32*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int32)(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int32)float(pTypedSource[channel]);
 				break;
 			}
 
-			case MBF_INT8:
+			case EMeshBufferFormat::Int8:
 			{
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 pTypedResult[channel] = (int32)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT8:
+			case EMeshBufferFormat::UInt8:
 			{
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
                 pTypedResult[channel] = (int32)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT16:
+			case EMeshBufferFormat::Int16:
 			{
                 const int16* pTypedSource = reinterpret_cast<const int16*>( pSource );
                 pTypedResult[channel] = (int32)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT16:
+			case EMeshBufferFormat::UInt16:
 			{
                 const uint16* pTypedSource = reinterpret_cast<const uint16*>( pSource );
                 pTypedResult[channel] = (int32)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_UINT32:
+			case EMeshBufferFormat::UInt32:
 			{
                 const uint32* pTypedSource = reinterpret_cast<const uint32*>( pSource );
                 pTypedResult[channel] = (int32)pTypedSource[channel];
 				break;
 			}
 
-			case MBF_INT32:
+			case EMeshBufferFormat::Int32:
 			{
                 const int32* pTypedSource = reinterpret_cast<const int32*>( pSource );
                 pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NUINT16:
-			case MBF_NUINT32:
-			case MBF_NINT8:
-			case MBF_NINT16:
-			case MBF_NINT32:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::NInt32:
 				pTypedResult = 0;
 				break;
 
@@ -984,27 +984,27 @@ namespace mu
 		}
 
 		//-----------------------------------------------------------------------------------------
-		case MBF_NUINT8:
+		case EMeshBufferFormat::NUInt8:
 		{
             uint8* pTypedResult = reinterpret_cast<uint8*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_NUINT8:
+			case EMeshBufferFormat::NUInt8:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_NUINT16:
+			case EMeshBufferFormat::NUInt16:
 			{
 				const uint16* pTypedSource = reinterpret_cast<const uint16*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel] / (65535 / 255);
 				break;
 			}
 
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>(pSource);
 				pTypedResult[channel] = (uint8)
@@ -1018,7 +1018,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (uint8)
@@ -1032,12 +1032,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1049,27 +1049,27 @@ namespace mu
 			break;
 		}
 
-		case MBF_NUINT16:
+		case EMeshBufferFormat::NUInt16:
 		{
             uint16* pTypedResult = reinterpret_cast<uint16*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_NUINT16:
+			case EMeshBufferFormat::NUInt16:
 			{
 				const uint16* pTypedSource = reinterpret_cast<const uint16*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel];
 				break;
 			}
 
-			case MBF_NUINT8:
+			case EMeshBufferFormat::NUInt8:
 			{
 				const uint8* pTypedSource = reinterpret_cast<const uint8*>(pSource);
 				pTypedResult[channel] = pTypedSource[channel] * (65535 / 255);
 				break;
 			}
 
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (uint16)
@@ -1083,7 +1083,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (uint16)
@@ -1097,12 +1097,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1114,13 +1114,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_NUINT32:
+		case EMeshBufferFormat::NUInt32:
 		{
             uint32* pTypedResult = reinterpret_cast<uint32*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (uint32)
@@ -1134,7 +1134,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (uint32)
@@ -1148,12 +1148,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1165,13 +1165,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_NINT8:
+		case EMeshBufferFormat::NInt8:
 		{
             int8* pTypedResult = reinterpret_cast<int8*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int8)
@@ -1185,7 +1185,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int8)
@@ -1199,12 +1199,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: -1, 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1216,13 +1216,13 @@ namespace mu
 			break;
 		}
 
-		case MBF_NINT16:
+		case EMeshBufferFormat::NInt16:
 		{
             int16* pTypedResult = reinterpret_cast<int16*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -1236,7 +1236,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int16)
@@ -1250,12 +1250,12 @@ namespace mu
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: -1, 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1268,32 +1268,32 @@ namespace mu
 		}
 
 
-		case MBF_NINT32:
+		case EMeshBufferFormat::NInt32:
 		{
             int32* pTypedResult = reinterpret_cast<int32*>( pResult );
 
 			switch ( sourceFormat )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 pTypedResult[channel] = (int32)(2147483648.0f*pTypedSource[channel]+0.5f);
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				const FFloat16* pTypedSource = reinterpret_cast<const FFloat16*>( pSource );
                 pTypedResult[channel] = (int32)(2147483648.0f*float(pTypedSource[channel])+0.5f);
 				break;
 			}
 
-			case MBF_UINT8:
-			case MBF_UINT16:
-			case MBF_UINT32:
-			case MBF_INT8:
-			case MBF_INT16:
-			case MBF_INT32:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int8:
+			case EMeshBufferFormat::Int16:
+			case EMeshBufferFormat::Int32:
 				// TODO: -1, 1 or 0
 				pTypedResult = 0;
 				break;
@@ -1305,15 +1305,15 @@ namespace mu
 			break;
 		}
 
-        case MBF_PACKEDDIR8:
-        case MBF_PACKEDDIR8_W_TANGENTSIGN:
+        case EMeshBufferFormat::PackedDir8:
+        case EMeshBufferFormat::PackedDir8_W_TangentSign:
         {
             uint8* pTypedResult = reinterpret_cast<uint8*>( pResult );
 
             switch ( sourceFormat )
             {
-            case MBF_PACKEDDIR8:
-            case MBF_PACKEDDIR8_W_TANGENTSIGN:
+            case EMeshBufferFormat::PackedDir8:
+            case EMeshBufferFormat::PackedDir8_W_TangentSign:
             {
                 const uint8* pTypedSource = reinterpret_cast<const uint8*>( pSource );
                 uint8 source = pTypedSource[channel];
@@ -1321,7 +1321,7 @@ namespace mu
                 break;
             }
 
-            case MBF_FLOAT32:
+            case EMeshBufferFormat::Float32:
             {
                 const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 float source = pTypedSource[channel];
@@ -1338,15 +1338,15 @@ namespace mu
             break;
         }
 
-        case MBF_PACKEDDIRS8:
-        case MBF_PACKEDDIRS8_W_TANGENTSIGN:
+        case EMeshBufferFormat::PackedDirS8:
+        case EMeshBufferFormat::PackedDirS8_W_TangentSign:
         {
             int8* pTypedResult = reinterpret_cast<int8*>( pResult );
 
             switch ( sourceFormat )
             {
-            case MBF_PACKEDDIRS8:
-            case MBF_PACKEDDIRS8_W_TANGENTSIGN:
+            case EMeshBufferFormat::PackedDirS8:
+            case EMeshBufferFormat::PackedDirS8_W_TangentSign:
             {
                 const int8* pTypedSource = reinterpret_cast<const int8*>( pSource );
                 int8 source = pTypedSource[channel];
@@ -1354,7 +1354,7 @@ namespace mu
                 break;
             }
 
-            case MBF_FLOAT32:
+            case EMeshBufferFormat::Float32:
             {
                 const float* pTypedSource = reinterpret_cast<const float*>( pSource );
                 float source = pTypedSource[channel];

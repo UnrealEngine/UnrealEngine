@@ -74,7 +74,7 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Get the value that this node returns
-        void GetValue( PROJECTOR_TYPE* OutType,
+        void GetValue( EProjectorType* OutType,
 			FVector3f* OutPos,
 			FVector3f* OutDir,
 			FVector3f* OutUp,
@@ -82,7 +82,7 @@ namespace mu
 			float* OutProjectionAngle ) const;
 
 		//! Set the value to be returned by this node
-        void SetValue( PROJECTOR_TYPE type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle);
+        void SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle);
 
 		//-----------------------------------------------------------------------------------------
 		// Interface pattern
@@ -129,7 +129,7 @@ namespace mu
 		void SetUid( const FString& );
 
 		//! Set the default value of the parameter.
-        void SetDefaultValue( PROJECTOR_TYPE type,
+        void SetDefaultValue( EProjectorType type,
 			FVector3f pos,
 			FVector3f dir,
 			FVector3f up,

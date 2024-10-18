@@ -357,36 +357,36 @@ namespace mu
 
 	MUTABLERUNTIME_API inline EImageFormat GetUncompressedFormat(EImageFormat Format)
 	{
-		check(Format < EImageFormat::IF_COUNT);
+		check(Format < EImageFormat::Count);
 
 		EImageFormat Result = Format;
 
 		switch (Result)
 		{
-		case EImageFormat::IF_L_UBIT_RLE: Result = EImageFormat::IF_L_UBYTE; break;
-		case EImageFormat::IF_L_UBYTE_RLE: Result = EImageFormat::IF_L_UBYTE; break;
-		case EImageFormat::IF_RGB_UBYTE_RLE: Result = EImageFormat::IF_RGB_UBYTE; break;
-        case EImageFormat::IF_RGBA_UBYTE_RLE: Result = EImageFormat::IF_RGBA_UBYTE; break;
-        case EImageFormat::IF_BC1: Result = EImageFormat::IF_RGBA_UBYTE; break;
-        case EImageFormat::IF_BC2: Result = EImageFormat::IF_RGBA_UBYTE; break;
-        case EImageFormat::IF_BC3: Result = EImageFormat::IF_RGBA_UBYTE; break;
-        case EImageFormat::IF_BC4: Result = EImageFormat::IF_L_UBYTE; break;
-        case EImageFormat::IF_BC5: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_4x4_RGB_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_4x4_RGBA_LDR: Result = EImageFormat::IF_RGBA_UBYTE; break;
-		case EImageFormat::IF_ASTC_4x4_RG_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_6x6_RGB_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_6x6_RGBA_LDR: Result = EImageFormat::IF_RGBA_UBYTE; break;
-		case EImageFormat::IF_ASTC_6x6_RG_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_8x8_RGB_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_8x8_RGBA_LDR: Result = EImageFormat::IF_RGBA_UBYTE; break;
-		case EImageFormat::IF_ASTC_8x8_RG_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_10x10_RGB_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_10x10_RGBA_LDR: Result = EImageFormat::IF_RGBA_UBYTE; break;
-		case EImageFormat::IF_ASTC_10x10_RG_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_12x12_RGB_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
-		case EImageFormat::IF_ASTC_12x12_RGBA_LDR: Result = EImageFormat::IF_RGBA_UBYTE; break;
-		case EImageFormat::IF_ASTC_12x12_RG_LDR: Result = EImageFormat::IF_RGB_UBYTE; break;
+		case EImageFormat::L_UBitRLE: Result = EImageFormat::L_UByte; break;
+		case EImageFormat::L_UByteRLE: Result = EImageFormat::L_UByte; break;
+		case EImageFormat::RGB_UByteRLE: Result = EImageFormat::RGB_UByte; break;
+        case EImageFormat::RGBA_UByteRLE: Result = EImageFormat::RGBA_UByte; break;
+        case EImageFormat::BC1: Result = EImageFormat::RGBA_UByte; break;
+        case EImageFormat::BC2: Result = EImageFormat::RGBA_UByte; break;
+        case EImageFormat::BC3: Result = EImageFormat::RGBA_UByte; break;
+        case EImageFormat::BC4: Result = EImageFormat::L_UByte; break;
+        case EImageFormat::BC5: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_4x4_RGB_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_4x4_RGBA_LDR: Result = EImageFormat::RGBA_UByte; break;
+		case EImageFormat::ASTC_4x4_RG_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_6x6_RGB_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_6x6_RGBA_LDR: Result = EImageFormat::RGBA_UByte; break;
+		case EImageFormat::ASTC_6x6_RG_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_8x8_RGB_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_8x8_RGBA_LDR: Result = EImageFormat::RGBA_UByte; break;
+		case EImageFormat::ASTC_8x8_RG_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_10x10_RGB_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_10x10_RGBA_LDR: Result = EImageFormat::RGBA_UByte; break;
+		case EImageFormat::ASTC_10x10_RG_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_12x12_RGB_LDR: Result = EImageFormat::RGB_UByte; break;
+		case EImageFormat::ASTC_12x12_RGBA_LDR: Result = EImageFormat::RGBA_UByte; break;
+		case EImageFormat::ASTC_12x12_RG_LDR: Result = EImageFormat::RGB_UByte; break;
 		default: break;
 		}
 

@@ -40,7 +40,7 @@ public:
 	TArray<FImageArray, TInlineAllocator<1>> Buffers;
 	
 	FImageSize ImageSize = FImageSize(0, 0);
-	EImageFormat ImageFormat = EImageFormat::IF_NONE;
+	EImageFormat ImageFormat = EImageFormat::None;
 	uint8 NumLODs = 0;
 
 	static constexpr int32 NumLODsInCompactedTail = 7;

@@ -21,7 +21,7 @@ namespace mu
 			return;
 		}
 
-		check(DestImage->GetFormat() == EImageFormat::IF_L_UBYTE);
+		check(DestImage->GetFormat() == EImageFormat::L_UByte);
 
 		// Generic implementation
         const uint16 ThresholdUNorm = static_cast<uint16>(FMath::Clamp(Threshold, 0.0f, 1.0f) * 255.0f);
@@ -45,7 +45,7 @@ namespace mu
 
 			switch(AImage->GetFormat())
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{
@@ -54,7 +54,7 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{
@@ -66,8 +66,8 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGBA_UBYTE:
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::RGBA_UByte:
+			case EImageFormat::BGRA_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{

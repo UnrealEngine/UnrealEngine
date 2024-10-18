@@ -5,7 +5,7 @@
 #include "MuR/ParametersPrivate.h"
 #include "Widgets/SCompoundWidget.h"
 
-namespace mu { enum class PROJECTOR_TYPE : uint32; }
+namespace mu { enum class EProjectorType : uint32; }
 
 
 class SMutableProjectorViewer final : public SCompoundWidget
@@ -72,7 +72,7 @@ private:
 	 * It accesses the set projector and returns the type of it.
 	 * @return - The projector type.
 	 */
-	mu::PROJECTOR_TYPE GetProjectorType() const;
+	mu::EProjectorType GetProjectorType() const;
 	
 	/**
 	 * Provides the UI with the mutable type in a format it can display on an STextBlock

@@ -55,7 +55,7 @@ namespace mu
 			(void)SecondIndexBuffer;
 
 			// This will be changed below if need to change the format of the index buffers.
-			EMeshBufferFormat IndexBufferFormat = MBF_NONE;
+			EMeshBufferFormat IndexBufferFormat = EMeshBufferFormat::None;
 
 			if (FirstCount && SecondCount)
 			{
@@ -70,18 +70,18 @@ namespace mu
 				
 				if (totalVertexCount > maxSupportedVertices)
 				{
-					IndexBufferFormat = totalVertexCount > MAX_uint16 ? MBF_UINT32 : MBF_UINT16;
+					IndexBufferFormat = totalVertexCount > MAX_uint16 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16;
 				}
 
 			}
 			
-			if (IndexBufferFormat != MBF_NONE)
+			if (IndexBufferFormat != EMeshBufferFormat::None)
 			{
 				// We only support vertex indices in case of having to change the format.
 				check(FirstIndexBuffer.Channels.Num() == 1);
 
 				ResultIndexBuffer.Channels.SetNum(1);
-				ResultIndexBuffer.Channels[0].Semantic = MBS_VERTEXINDEX;
+				ResultIndexBuffer.Channels[0].Semantic = EMeshBufferSemantic::VertexIndex;
 				ResultIndexBuffer.Channels[0].Format = IndexBufferFormat;
 				ResultIndexBuffer.Channels[0].ComponentCount = 1;
 				ResultIndexBuffer.Channels[0].SemanticIndex = 0;
@@ -102,13 +102,13 @@ namespace mu
 			ResultIndexBuffer.Data.SetNum(ResultIndexBuffer.ElementSize * (FirstCount + SecondCount));
 
 			check(ResultIndexBuffer.Channels.Num() == 1);
-			check(ResultIndexBuffer.Channels[0].Semantic == MBS_VERTEXINDEX);
+			check(ResultIndexBuffer.Channels[0].Semantic == EMeshBufferSemantic::VertexIndex);
 
 			if (!ResultIndexBuffer.Data.IsEmpty())
 			{
 				if (FirstCount)
 				{
-					if (IndexBufferFormat == MBF_NONE
+					if (IndexBufferFormat == EMeshBufferFormat::None
 						|| IndexBufferFormat == FirstIndexBuffer.Channels[0].Format)
 					{
 						FMemory::Memcpy(&ResultIndexBuffer.Data[0],
@@ -122,11 +122,11 @@ namespace mu
 						uint8_t* pDest = &ResultIndexBuffer.Data[0];
 						switch (IndexBufferFormat)
 						{
-						case MBF_UINT32:
+						case EMeshBufferFormat::UInt32:
 						{
 							switch (FirstIndexBuffer.Channels[0].Format)
 							{
-							case MBF_UINT16:
+							case EMeshBufferFormat::UInt16:
 							{
 								for (int v = 0; v < FirstCount; ++v)
 								{
@@ -137,7 +137,7 @@ namespace mu
 								break;
 							}
 
-							case MBF_UINT8:
+							case EMeshBufferFormat::UInt8:
 							{
 								for (int v = 0; v < FirstCount; ++v)
 								{
@@ -155,12 +155,12 @@ namespace mu
 							break;
 						}
 
-						case MBF_UINT16:
+						case EMeshBufferFormat::UInt16:
 						{
 							switch (FirstIndexBuffer.Channels[0].Format)
 							{
 
-							case MBF_UINT8:
+							case EMeshBufferFormat::UInt8:
 							{
 								for (int v = 0; v < FirstCount; ++v)
 								{
@@ -192,15 +192,15 @@ namespace mu
 
 					uint32_t firstVertexCount = pFirst->GetVertexBuffers().GetElementCount();
 
-					if (IndexBufferFormat == MBF_NONE
+					if (IndexBufferFormat == EMeshBufferFormat::None
 						|| IndexBufferFormat == SecondIndexBuffer.Channels[0].Format)
 					{
 						switch (SecondIndexBuffer.Channels[0].Format)
 						{
-						case MBF_INT32:
-						case MBF_UINT32:
-						case MBF_NINT32:
-						case MBF_NUINT32:
+						case EMeshBufferFormat::Int32:
+						case EMeshBufferFormat::UInt32:
+						case EMeshBufferFormat::NInt32:
+						case EMeshBufferFormat::NUInt32:
 						{
 							for (int v = 0; v < SecondCount; ++v)
 							{
@@ -211,10 +211,10 @@ namespace mu
 							break;
 						}
 
-						case MBF_INT16:
-						case MBF_UINT16:
-						case MBF_NINT16:
-						case MBF_NUINT16:
+						case EMeshBufferFormat::Int16:
+						case EMeshBufferFormat::UInt16:
+						case EMeshBufferFormat::NInt16:
+						case EMeshBufferFormat::NUInt16:
 						{
 							for (int v = 0; v < SecondCount; ++v)
 							{
@@ -225,10 +225,10 @@ namespace mu
 							break;
 						}
 
-						case MBF_INT8:
-						case MBF_UINT8:
-						case MBF_NINT8:
-						case MBF_NUINT8:
+						case EMeshBufferFormat::Int8:
+						case EMeshBufferFormat::UInt8:
+						case EMeshBufferFormat::NInt8:
+						case EMeshBufferFormat::NUInt8:
 						{
 							for (int v = 0; v < SecondCount; ++v)
 							{
@@ -250,14 +250,14 @@ namespace mu
 						switch (IndexBufferFormat)
 						{
 
-						case MBF_UINT32:
+						case EMeshBufferFormat::UInt32:
 						{
 							switch (SecondIndexBuffer.Channels[0].Format)
 							{
-							case MBF_INT16:
-							case MBF_UINT16:
-							case MBF_NINT16:
-							case MBF_NUINT16:
+							case EMeshBufferFormat::Int16:
+							case EMeshBufferFormat::UInt16:
+							case EMeshBufferFormat::NInt16:
+							case EMeshBufferFormat::NUInt16:
 							{
 								for (int v = 0; v < SecondCount; ++v)
 								{
@@ -268,10 +268,10 @@ namespace mu
 								break;
 							}
 
-							case MBF_INT8:
-							case MBF_UINT8:
-							case MBF_NINT8:
-							case MBF_NUINT8:
+							case EMeshBufferFormat::Int8:
+							case EMeshBufferFormat::UInt8:
+							case EMeshBufferFormat::NInt8:
+							case EMeshBufferFormat::NUInt8:
 							{
 								for (int v = 0; v < SecondCount; ++v)
 								{
@@ -290,14 +290,14 @@ namespace mu
 							break;
 						}
 
-						case MBF_UINT16:
+						case EMeshBufferFormat::UInt16:
 						{
 							switch (SecondIndexBuffer.Channels[0].Format)
 							{
-							case MBF_INT8:
-							case MBF_UINT8:
-							case MBF_NINT8:
-							case MBF_NUINT8:
+							case EMeshBufferFormat::Int8:
+							case EMeshBufferFormat::UInt8:
+							case EMeshBufferFormat::NInt8:
+							case EMeshBufferFormat::NUInt8:
 							{
 								for (int v = 0; v < SecondCount; ++v)
 								{
@@ -731,14 +731,14 @@ namespace mu
 		// undergo different operations.
 		if (!bNeedsExplicitIds)
 		{
-			UntypedMeshBufferIteratorConst FirstIDs(pFirst->VertexBuffers, MBS_VERTEXINDEX, 0);
-			UntypedMeshBufferIteratorConst SecondIDs(pSecond->VertexBuffers, MBS_VERTEXINDEX, 0);
+			UntypedMeshBufferIteratorConst FirstIDs(pFirst->VertexBuffers, EMeshBufferSemantic::VertexIndex, 0);
+			UntypedMeshBufferIteratorConst SecondIDs(pSecond->VertexBuffers, EMeshBufferSemantic::VertexIndex, 0);
 			bNeedsExplicitIds = FirstIDs.GetFormat() != SecondIDs.GetFormat();
 		}
 		if (!bNeedsExplicitIds)
 		{
-			UntypedMeshBufferIteratorConst FirstIDs(pFirst->VertexBuffers, MBS_LAYOUTBLOCK, 0);
-			UntypedMeshBufferIteratorConst SecondIDs(pSecond->VertexBuffers, MBS_LAYOUTBLOCK, 0);
+			UntypedMeshBufferIteratorConst FirstIDs(pFirst->VertexBuffers, EMeshBufferSemantic::LayoutBlock, 0);
+			UntypedMeshBufferIteratorConst SecondIDs(pSecond->VertexBuffers, EMeshBufferSemantic::LayoutBlock, 0);
 			bNeedsExplicitIds = FirstIDs.GetFormat() != SecondIDs.GetFormat();
 		}
 
@@ -760,11 +760,11 @@ namespace mu
 
 			// Check if the format of the BoneIndex buffer has to change
 			bool bChangeBoneIndicesFormat = false;
-			EMeshBufferFormat BoneIndexFormat = MaxNumBonesInBoneMaps > MAX_uint8 ? MBF_UINT16 : MBF_UINT8;
-			bChangeBoneIndicesFormat = pFirst->GetVertexBuffers().HasAnySemanticWithDifferentFormat(MBS_BONEINDICES, BoneIndexFormat);
+			EMeshBufferFormat BoneIndexFormat = MaxNumBonesInBoneMaps > MAX_uint8 ? EMeshBufferFormat::UInt16 : EMeshBufferFormat::UInt8;
+			bChangeBoneIndicesFormat = pFirst->GetVertexBuffers().HasAnySemanticWithDifferentFormat(EMeshBufferSemantic::BoneIndices, BoneIndexFormat);
 			if (!bChangeBoneIndicesFormat)
 			{
-				bChangeBoneIndicesFormat = pSecond->GetVertexBuffers().HasAnySemanticWithDifferentFormat(MBS_BONEINDICES, BoneIndexFormat);
+				bChangeBoneIndicesFormat = pSecond->GetVertexBuffers().HasAnySemanticWithDifferentFormat(EMeshBufferSemantic::BoneIndices, BoneIndexFormat);
 			}
 
 			// Step 1: Set up the initial vertex buffer structure of the result mesh.
@@ -789,9 +789,9 @@ namespace mu
 					for (const FMeshBufferChannel& SecondChan : SecondBuf.Channels)
 					{
 						// Skip system buffers
-						if (SecondChan.Semantic == MBS_VERTEXINDEX
+						if (SecondChan.Semantic == EMeshBufferSemantic::VertexIndex
 							||
-							SecondChan.Semantic == MBS_LAYOUTBLOCK)
+							SecondChan.Semantic == EMeshBufferSemantic::LayoutBlock)
 						{
 							continue;
 						}
@@ -809,13 +809,13 @@ namespace mu
 						}
 
 						// If there are additional UV channels try to add them
-						if (!bAllNewChannels && SecondChan.Semantic == MBS_TEXCOORDS
+						if (!bAllNewChannels && SecondChan.Semantic == EMeshBufferSemantic::TexCoords
 							&&
 							SecondChan.SemanticIndex > 0)
 						{
 							// Add additional UV channels if the previous one is found.
 							FMeshBufferSet& ResultVertexBuffers = Result->GetVertexBuffers();
-							ResultVertexBuffers.FindChannel(MBS_TEXCOORDS, SecondChan.SemanticIndex - 1, &FoundBuffer, &FoundChannel);
+							ResultVertexBuffers.FindChannel(EMeshBufferSemantic::TexCoords, SecondChan.SemanticIndex - 1, &FoundBuffer, &FoundChannel);
 
 							if (FoundBuffer >= 0)
 							{
@@ -886,7 +886,7 @@ namespace mu
 						const int32 ChannelsCount = VertexBuffers.GetBufferChannelCount(VertexBufferIndex);
 						for (int32 ChannelIndex = 0; ChannelIndex < ChannelsCount; ++ChannelIndex)
 						{
-							if (result.Channels[ChannelIndex].Semantic == MBS_BONEINDICES)
+							if (result.Channels[ChannelIndex].Semantic == EMeshBufferSemantic::BoneIndices)
 							{
 								result.Channels[ChannelIndex].Format = BoneIndexFormat;
 
@@ -994,7 +994,7 @@ namespace mu
 						const int32 ChannelsCount = VertexBuffers.GetBufferChannelCount(VertexBufferIndex);
 						for (int32 ChannelIndex = 0; ChannelIndex < ChannelsCount; ++ChannelIndex)
 						{
-							if (ResultBuffer.Channels[ChannelIndex].Semantic != MBS_BONEINDICES)
+							if (ResultBuffer.Channels[ChannelIndex].Semantic != EMeshBufferSemantic::BoneIndices)
 							{
 								continue;
 							}
@@ -1008,8 +1008,8 @@ namespace mu
 							{
 								switch (BoneIndexFormat)
 								{
-								case MBF_INT8:
-								case MBF_UINT8:
+								case EMeshBufferFormat::Int8:
+								case EMeshBufferFormat::UInt8:
 								{
 									uint8* pD = reinterpret_cast<uint8*>(&ResultBuffer.Data[ResultOffset]);
 
@@ -1032,8 +1032,8 @@ namespace mu
 									break;
 								}
 
-								case MBF_INT16:
-								case MBF_UINT16:
+								case EMeshBufferFormat::Int16:
+								case EMeshBufferFormat::UInt16:
 								{
 									uint16* pD = reinterpret_cast<uint16*>(&ResultBuffer.Data[ResultOffset]);
 
@@ -1056,8 +1056,8 @@ namespace mu
 									break;
 								}
 
-								case MBF_INT32:
-								case MBF_UINT32:
+								case EMeshBufferFormat::Int32:
+								case EMeshBufferFormat::UInt32:
 								{
 									// Unreal does not support 32 bit bone indices
 									checkf(false, TEXT("Format not supported."));

@@ -40,7 +40,7 @@ namespace mu
 
 		//!
 		EImageFormat GetFormat() const;
-        void SetFormat(EImageFormat format, EImageFormat formatIfAlpha = EImageFormat::IF_NONE );
+        void SetFormat(EImageFormat format, EImageFormat formatIfAlpha = EImageFormat::None );
 
 		//!
 		NodeImagePtr GetSource() const;

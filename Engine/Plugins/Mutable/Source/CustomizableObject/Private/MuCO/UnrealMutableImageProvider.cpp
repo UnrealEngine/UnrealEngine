@@ -28,14 +28,14 @@ namespace
 		check(SizeX > 0 && SizeY > 0);
 
 		EPixelFormat Format = Texture->GetPlatformData()->PixelFormat;
-		mu::EImageFormat MutableFormat = mu::EImageFormat::IF_NONE;
+		mu::EImageFormat MutableFormat = mu::EImageFormat::None;
 
 		switch (Format)
 		{
-		case EPixelFormat::PF_B8G8R8A8: MutableFormat = mu::EImageFormat::IF_BGRA_UBYTE; break;
+		case EPixelFormat::PF_B8G8R8A8: MutableFormat = mu::EImageFormat::BGRA_UByte; break;
 			// This format is deprecated and using the enum fails to compile in some cases.
-			//case ETextureSourceFormat::TSF_RGBA8: MutableFormat = mu::EImageFormat::IF_RGBA_UBYTE; break;
-		case EPixelFormat::PF_G8: MutableFormat = mu::EImageFormat::IF_L_UBYTE; break;
+			//case ETextureSourceFormat::TSF_RGBA8: MutableFormat = mu::EImageFormat::RGBA_UByte; break;
+		case EPixelFormat::PF_G8: MutableFormat = mu::EImageFormat::L_UByte; break;
 		default:
 			break;
 		}
@@ -63,20 +63,20 @@ mu::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureFormat)
 {
 	switch (InTextureFormat)
 	{
-	case PF_B8G8R8A8: return mu::EImageFormat::IF_BGRA_UBYTE;
-	case PF_R8G8B8A8: return mu::EImageFormat::IF_RGBA_UBYTE;
-	case PF_DXT1: return mu::EImageFormat::IF_BC1;
-	case PF_DXT3: return mu::EImageFormat::IF_BC2;
-	case PF_DXT5: return mu::EImageFormat::IF_BC3;
-	case PF_BC4: return mu::EImageFormat::IF_BC4;
-	case PF_BC5: return mu::EImageFormat::IF_BC5;
-	case PF_G8: return mu::EImageFormat::IF_L_UBYTE;
-	case PF_ASTC_4x4: return mu::EImageFormat::IF_ASTC_4x4_RGBA_LDR;
-	case PF_ASTC_6x6: return mu::EImageFormat::IF_ASTC_6x6_RGBA_LDR;
-	case PF_ASTC_8x8: return mu::EImageFormat::IF_ASTC_8x8_RGBA_LDR;
-	case PF_ASTC_10x10: return mu::EImageFormat::IF_ASTC_10x10_RGBA_LDR;
-	case PF_ASTC_12x12: return mu::EImageFormat::IF_ASTC_12x12_RGBA_LDR;
-	default: return mu::EImageFormat::IF_NONE;
+	case PF_B8G8R8A8: return mu::EImageFormat::BGRA_UByte;
+	case PF_R8G8B8A8: return mu::EImageFormat::RGBA_UByte;
+	case PF_DXT1: return mu::EImageFormat::BC1;
+	case PF_DXT3: return mu::EImageFormat::BC2;
+	case PF_DXT5: return mu::EImageFormat::BC3;
+	case PF_BC4: return mu::EImageFormat::BC4;
+	case PF_BC5: return mu::EImageFormat::BC5;
+	case PF_G8: return mu::EImageFormat::L_UByte;
+	case PF_ASTC_4x4: return mu::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case PF_ASTC_6x6: return mu::EImageFormat::ASTC_6x6_RGBA_LDR;
+	case PF_ASTC_8x8: return mu::EImageFormat::ASTC_8x8_RGBA_LDR;
+	case PF_ASTC_10x10: return mu::EImageFormat::ASTC_10x10_RGBA_LDR;
+	case PF_ASTC_12x12: return mu::EImageFormat::ASTC_12x12_RGBA_LDR;
+	default: return mu::EImageFormat::None;
 	}
 }
 
@@ -94,7 +94,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	EPixelFormat Format = EPixelFormat::PF_Unknown;
 	int32 BulkDataSize = 0;
 
-	mu::EImageFormat MutImageFormat = mu::EImageFormat::IF_NONE;
+	mu::EImageFormat MutImageFormat = mu::EImageFormat::None;
 	int32 MutImageDataSize = 0;
 
 	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
@@ -169,7 +169,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 			MutImageFormat = GetMutablePixelFormat(Format);
 
 			// Check if it's a format we support
-			if (MutImageFormat == mu::EImageFormat::IF_NONE)
+			if (MutImageFormat == mu::EImageFormat::None)
 			{
 				UE_LOG(LogMutable, Warning, TEXT("Failed to get external image [%s]. Unexpected image format. EImageFormat [%s]."), *Id.ToString(), GetPixelFormatString(Format));
 				ResultCallback(CreateDummy());
@@ -425,7 +425,7 @@ mu::FImageDesc FUnrealMutableResourceProvider::GetImageDesc(FName Id, uint8 Mipm
 
 		const int32 Lods = 1;
 		
-		return mu::FImageDesc(ImageSize, mu::EImageFormat::IF_NONE, Lods);
+		return mu::FImageDesc(ImageSize, mu::EImageFormat::None, Lods);
 	}
 #else
 	if (UTexture2D* TextureToLoad = ImageInfo.TextureToLoad)
@@ -452,7 +452,7 @@ mu::FImageDesc FUnrealMutableResourceProvider::GetImageDesc(FName Id, uint8 Mipm
 		const mu::EImageFormat MutableFormat = GetMutablePixelFormat(Format);
 
 		// Check if it's a format we support
-		if (MutableFormat == mu::EImageFormat::IF_NONE)
+		if (MutableFormat == mu::EImageFormat::None)
 		{
 			UE_LOG(LogMutable, Warning, TEXT("Failed to get external image descriptor. Unexpected image format. EImageFormat [%s]."), GetPixelFormatString(Format));
 			return CreateDummyDesc();
@@ -565,7 +565,7 @@ void FUnrealMutableResourceProvider::CacheImage(FName Id, bool bUser)
 				case UCustomizableSystemImageProvider::ValueType::Raw:
 					{
 						FIntVector desc = Provider->GetTextureParameterValueSize(Id);
-						mu::Ptr<mu::Image> pResult = new mu::Image(desc[0], desc[1], 1, mu::EImageFormat::IF_RGBA_UBYTE, mu::EInitializationType::Black);
+						mu::Ptr<mu::Image> pResult = new mu::Image(desc[0], desc[1], 1, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::Black);
 						Provider->GetTextureParameterValueData(Id, pResult->GetLODData(0));
 
 						ImageInfo = FUnrealMutableImageInfo(pResult);
@@ -683,7 +683,7 @@ void FUnrealMutableResourceProvider::CacheImages(const mu::Parameters& Parameter
 	const int32 NumParams = Parameters.GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < NumParams; ++ParamIndex)
 	{
-		if (Parameters.GetType(ParamIndex) != mu::PARAMETER_TYPE::T_IMAGE)
+		if (Parameters.GetType(ParamIndex) != mu::EParameterType::Image)
 		{
 			continue;
 		}
@@ -710,7 +710,7 @@ void FUnrealMutableResourceProvider::UnCacheImages(const mu::Parameters& Paramet
 	const int32 NumParams = Parameters.GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < NumParams; ++ParamIndex)
 	{
-		if (Parameters.GetType(ParamIndex) != mu::PARAMETER_TYPE::T_IMAGE)
+		if (Parameters.GetType(ParamIndex) != mu::EParameterType::Image)
 		{
 			continue;
 		}
@@ -776,7 +776,7 @@ mu::ImagePtr FUnrealMutableResourceProvider::CreateDummy()
 	mu::ImagePtr pResult = new mu::Image(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, mu::EInitializationType::NotInitialized);
 
 	check(pResult->GetLODCount() == 1);
-	check(pResult->GetFormat() == mu::EImageFormat::IF_RGBA_UBYTE || pResult->GetFormat() == mu::EImageFormat::IF_BGRA_UBYTE);
+	check(pResult->GetFormat() == mu::EImageFormat::RGBA_UByte || pResult->GetFormat() == mu::EImageFormat::BGRA_UByte);
 	uint8* pData = pResult->GetLODData(0);
 	for (int32 X = 0; X < Size; ++X)
 	{

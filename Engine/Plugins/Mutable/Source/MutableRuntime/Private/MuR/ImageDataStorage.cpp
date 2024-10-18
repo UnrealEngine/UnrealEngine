@@ -148,7 +148,7 @@ namespace mu
 	void FImageDataStorage::CopyFrom(const FImageDataStorage& Other)
 	{
 		// Copy images that have different format is not allowed.
-		check(ImageFormat == EImageFormat::IF_NONE || Other.ImageFormat == ImageFormat);
+		check(ImageFormat == EImageFormat::None || Other.ImageFormat == ImageFormat);
 
 		ImageSize = Other.ImageSize;
 		ImageFormat = Other.ImageFormat;

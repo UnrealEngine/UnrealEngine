@@ -4135,7 +4135,7 @@ namespace mu
             		
                 Ptr<const Image> Base = LoadImage( FCacheAddress(args.base,item) );
 
-				Ptr<Image> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), EImageFormat::IF_L_UBYTE, EInitializationType::NotInitialized);
+				Ptr<Image> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
                 ImageLuminance( Result.get(),Base.get() );
 
 				Release(Base);
@@ -4249,7 +4249,7 @@ namespace mu
 				FVector4f colour0 = LoadColor(FScheduledOp::FromOpAndOptions(args.colour0, item, 0));
 				FVector4f colour1 = LoadColor(FScheduledOp::FromOpAndOptions(args.colour1, item, 0));
 
-				ImagePtr pResult = CreateImage(args.size[0], args.size[1], 1, EImageFormat::IF_RGB_UBYTE, EInitializationType::NotInitialized);
+				ImagePtr pResult = CreateImage(args.size[0], args.size[1], 1, EImageFormat::RGB_UByte, EInitializationType::NotInitialized);
                 ImageGradient( pResult.get(), colour0, colour1 );
 
 				StoreImage( item, pResult );
@@ -4282,7 +4282,7 @@ namespace mu
 
                 float c = LoadScalar(FScheduledOp::FromOpAndOptions(args.threshold, item, 0));
 
-                Ptr<Image> Result = CreateImage(pA->GetSizeX(), pA->GetSizeY(), pA->GetLODCount(), EImageFormat::IF_L_UBYTE, EInitializationType::NotInitialized);
+                Ptr<Image> Result = CreateImage(pA->GetSizeX(), pA->GetSizeY(), pA->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 				ImageBinarise( Result.get(), pA.get(), c );
 
 				Release(pA);
@@ -4608,7 +4608,7 @@ namespace mu
 					}
 
                     // Flat mesh UV raster
-					Ptr<Image> ResultImage = CreateImage(SizeX, SizeY, 1, EImageFormat::IF_L_UBYTE, EInitializationType::Black);
+					Ptr<Image> ResultImage = CreateImage(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
 					if (pMesh)
 					{
 						ImageRasterMesh(pMesh.get(), ResultImage.get(), args.LayoutIndex, args.BlockId, CropMin, UncroppedSize);
@@ -4751,7 +4751,7 @@ namespace mu
 				const float FadeStartRad = FMath::DegreesToRadians(fadeStart);
 				const float FadeEndRad = FMath::DegreesToRadians(fadeEnd);
 
-				EImageFormat Format = Source ? GetUncompressedFormat(Source->GetFormat()) : EImageFormat::IF_L_UBYTE;
+				EImageFormat Format = Source ? GetUncompressedFormat(Source->GetFormat()) : EImageFormat::L_UByte;
 
 				if (Source && Source->GetFormat()!=Format)
 				{
@@ -4840,7 +4840,7 @@ namespace mu
 
 					switch (Projector.type)
 					{
-					case PROJECTOR_TYPE::PLANAR:
+					case EProjectorType::Planar:
 						ImageRasterProjectedPlanar(pMesh.get(), New.get(),
 							Source.get(), Mask.get(),
 							args.bIsRGBFadingEnabled, args.bIsAlphaFadingEnabled,
@@ -4851,7 +4851,7 @@ namespace mu
 							&Scratch, bUseProjectionVectorImpl);
 						break;
 
-					case PROJECTOR_TYPE::WRAPPING:
+					case EProjectorType::Wrapping:
 						ImageRasterProjectedWrapping(pMesh.get(), New.get(),
 							Source.get(), Mask.get(),
 							args.bIsRGBFadingEnabled, args.bIsAlphaFadingEnabled,
@@ -4862,7 +4862,7 @@ namespace mu
 							&Scratch, bUseProjectionVectorImpl);
 						break;
 
-					case PROJECTOR_TYPE::CYLINDRICAL:
+					case EProjectorType::Cylindrical:
 						ImageRasterProjectedCylindrical(pMesh.get(), New.get(),
 							Source.get(), Mask.get(),
 							args.bIsRGBFadingEnabled, args.bIsAlphaFadingEnabled,
@@ -4910,7 +4910,7 @@ namespace mu
 
                 Ptr<const Image> Mask = LoadImage( FCacheAddress(args.mask,item) );
 
-                Ptr<Image> Result = CreateImage( Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::IF_L_UBYTE, EInitializationType::NotInitialized);
+                Ptr<Image> Result = CreateImage( Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
                 ImageMakeGrowMap(Result.get(), Mask.get(), args.border );
 				Result->m_flags |= Image::IF_CANNOT_BE_SCALED;
@@ -5729,12 +5729,9 @@ namespace mu
         {
 			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(item.At);
 			Ptr<RangeIndex> index = BuildCurrentOpRangeIndex( item, pParams, pModel, args.variable );
-            float R = 0.f;
-            float G = 0.f;
-			float B = 0.f;
-			float A = 0.f;
-            pParams->GetColourValue( args.variable, &R, &G, &B, &A, index );
-            StoreColor( item, FVector4f(R, G, B, A) );
+            FVector4f V;
+            pParams->GetColourValue( args.variable, V, index );
+            StoreColor( item, V );
             break;
         }
 
@@ -5953,7 +5950,7 @@ namespace mu
             FProjector Result = pParams->GetPrivate()->GetProjectorValue(args.variable,index);
 
             // The type cannot be changed, take it from the default value
-            const FProjector& def = Program.m_parameters[args.variable].m_defaultValue.Get<ParamProjectorType>();
+            const FProjector& def = Program.m_parameters[args.variable].m_defaultValue.Get<FParamProjectorType>();
             Result.type = def.type;
 
             StoreProjector( item, Result );
@@ -6500,7 +6497,7 @@ namespace mu
 				// Update directly in the heap
 				EImageFormat OldFormat = m_heapImageDesc[item.CustomState].m_format;
 				EImageFormat NewFormat = args.format;
-				if (args.formatIfAlpha != EImageFormat::IF_NONE
+				if (args.formatIfAlpha != EImageFormat::None
 					&&
 					GetImageFormatData(OldFormat).Channels > 3)
 				{
@@ -6739,7 +6736,7 @@ namespace mu
 				break;
 
 			case 1:
-				m_heapImageDesc[item.CustomState].m_format = EImageFormat::IF_L_UBYTE;
+				m_heapImageDesc[item.CustomState].m_format = EImageFormat::L_UByte;
 				StoreValidDesc(item);
 				break;
 
@@ -6789,7 +6786,7 @@ namespace mu
 			m_heapImageDesc[item.CustomState].m_size[0] = args.size[0];
 			m_heapImageDesc[item.CustomState].m_size[1] = args.size[1];
 			m_heapImageDesc[item.CustomState].m_lods = 1;
-			m_heapImageDesc[item.CustomState].m_format = EImageFormat::IF_RGB_UBYTE;
+			m_heapImageDesc[item.CustomState].m_format = EImageFormat::RGB_UByte;
 			StoreValidDesc(item);
 			break;
 		}
@@ -6804,7 +6801,7 @@ namespace mu
 				break;
 
 			case 1:
-				m_heapImageDesc[item.CustomState].m_format = EImageFormat::IF_L_UBYTE;
+				m_heapImageDesc[item.CustomState].m_format = EImageFormat::L_UByte;
 				StoreValidDesc(item);
 				break;
 
@@ -6877,7 +6874,7 @@ namespace mu
 			m_heapImageDesc[item.CustomState].m_size[0] = args.sizeX;
 			m_heapImageDesc[item.CustomState].m_size[1] = args.sizeY;
 			m_heapImageDesc[item.CustomState].m_lods = 1;
-			m_heapImageDesc[item.CustomState].m_format = EImageFormat::IF_L_UBYTE;
+			m_heapImageDesc[item.CustomState].m_format = EImageFormat::L_UByte;
 			StoreValidDesc(item);
 			break;
 		}
@@ -6892,7 +6889,7 @@ namespace mu
 				break;
 
 			case 1:
-				m_heapImageDesc[item.CustomState].m_format = EImageFormat::IF_L_UBYTE;
+				m_heapImageDesc[item.CustomState].m_format = EImageFormat::L_UByte;
 				m_heapImageDesc[item.CustomState].m_lods = 1;
 				StoreValidDesc(item);
 				break;

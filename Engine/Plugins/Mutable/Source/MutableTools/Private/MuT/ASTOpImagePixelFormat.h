@@ -18,8 +18,8 @@ namespace mu
 	public:
 
 		ASTChild Source;
-		EImageFormat Format = EImageFormat::IF_NONE;
-		EImageFormat FormatIfAlpha = EImageFormat::IF_NONE;
+		EImageFormat Format = EImageFormat::None;
+		EImageFormat FormatIfAlpha = EImageFormat::None;
 
 	public:
 

@@ -151,9 +151,9 @@ namespace mu
 				for (int32 ChannelIndex = 0; ChannelIndex < pBase->GetVertexBuffers().GetBufferChannelCount(BufferIndex); ++ChannelIndex)
 				{
 					// Get info about the destination channel
-					EMeshBufferSemantic Semantic = MBS_NONE;
+					EMeshBufferSemantic Semantic = EMeshBufferSemantic::None;
 					int32 SemanticIndex = 0;
-					EMeshBufferFormat Format = MBF_NONE;
+					EMeshBufferFormat Format = EMeshBufferFormat::None;
 					int32 Components = 0;
 					int32 Offset = 0;
 					pBase->GetVertexBuffers().GetChannel(BufferIndex, ChannelIndex, &Semantic, &SemanticIndex, &Format, &Components, &Offset);
@@ -162,14 +162,14 @@ namespace mu
 
 					//int32 ResultOffset = FirstSize + Offset;
 
-					if (Semantic == MBS_BONEINDICES)
+					if (Semantic == EMeshBufferSemantic::BoneIndices)
 					{
 						int32 NumVertices = pBase->GetVertexCount();
 						{
 							switch (Format)
 							{
-							case MBF_INT8:
-							case MBF_UINT8:
+							case EMeshBufferFormat::Int8:
+							case EMeshBufferFormat::UInt8:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -182,8 +182,8 @@ namespace mu
 								break;
 							}
 
-							case MBF_INT16:
-							case MBF_UINT16:
+							case EMeshBufferFormat::Int16:
+							case EMeshBufferFormat::UInt16:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -197,8 +197,8 @@ namespace mu
 								break;
 							}
 
-							case MBF_INT32:
-							case MBF_UINT32:
+							case EMeshBufferFormat::Int32:
+							case EMeshBufferFormat::UInt32:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -217,15 +217,15 @@ namespace mu
 							}
 						}
 					}
-					else if (Semantic == MBS_BONEWEIGHTS)
+					else if (Semantic == EMeshBufferSemantic::BoneWeights)
 					{
 						const int32 NumVertices = pBase->GetVertexCount();
 						{
 							switch (Format)
 							{
-							case MBF_INT8:
-							case MBF_UINT8:
-							case MBF_NUINT8:
+							case EMeshBufferFormat::Int8:
+							case EMeshBufferFormat::UInt8:
+							case EMeshBufferFormat::NUInt8:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -239,9 +239,9 @@ namespace mu
 								break;
 							}
 
-							case MBF_INT16:
-							case MBF_UINT16:
-							case MBF_NUINT16:
+							case EMeshBufferFormat::Int16:
+							case EMeshBufferFormat::UInt16:
+							case EMeshBufferFormat::NUInt16:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -255,9 +255,9 @@ namespace mu
 								break;
 							}
 
-							case MBF_INT32:
-							case MBF_UINT32:
-							case MBF_NUINT32:
+							case EMeshBufferFormat::Int32:
+							case EMeshBufferFormat::UInt32:
+							case EMeshBufferFormat::NUInt32:
 							{
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -271,7 +271,7 @@ namespace mu
 								break;
 							}
 
-                            case MBF_FLOAT32:
+                            case EMeshBufferFormat::Float32:
                             {
 								for (int32 i = 0; i < NumVertices; ++i)
 								{
@@ -302,7 +302,7 @@ namespace mu
 		
 		// Positions can  be assumed to be in a FVector3f struct but changing the iterator to a untyped one should 
 		// work as well.
-		const MeshBufferIterator<MBF_FLOAT32, float, 3> PositionIterBegin(Result->GetVertexBuffers(), MBS_POSITION);
+		const MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> PositionIterBegin(Result->GetVertexBuffers(), EMeshBufferSemantic::Position);
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 		{	
 			FVector3f Position = (PositionIterBegin + VertexIndex).GetAsVec3f();

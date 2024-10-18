@@ -44,9 +44,9 @@ namespace mu
 			// Add a new buffer
 			int32 NewBuffer = Result->VertexBuffers.GetBufferCount();
 			Result->VertexBuffers.SetBufferCount(NewBuffer + 1);
-			EMeshBufferSemantic Semantic = MBS_VERTEXINDEX;
+			EMeshBufferSemantic Semantic = EMeshBufferSemantic::VertexIndex;
 			int32 SemanticIndex = 0;
-			EMeshBufferFormat Format = MBF_UINT32;
+			EMeshBufferFormat Format = EMeshBufferFormat::UInt32;
 			int32 Components = 1;
 			int32 Offset = 0;
 			Result->VertexBuffers.SetBuffer(NewBuffer, sizeof(uint32), 1, &Semantic, &SemanticIndex, &Format, &Components, &Offset);
@@ -63,11 +63,11 @@ namespace mu
 		TBitArray<> UsedSourceFaces;
 
 		UsedSourceFaces.SetNum(Source->GetFaceCount(), false);
-        UntypedMeshBufferIteratorConst itIndex(Source->GetIndexBuffers(), MBS_VERTEXINDEX);
-        UntypedMeshBufferIterator itResultIndex(Result->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst itIndex(Source->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+        UntypedMeshBufferIterator itResultIndex(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         
         int32 IndexCount = 0;
-        if (itIndex.GetFormat() == MBF_UINT32)
+        if (itIndex.GetFormat() == EMeshBufferFormat::UInt32)
         {
             const uint32* pIndices = reinterpret_cast<const uint32*>(itIndex.ptr());
             uint32* pDestIndices = reinterpret_cast<uint32*>(itResultIndex.ptr());
@@ -84,7 +84,7 @@ namespace mu
                 }
             }
         }
-        else if (itIndex.GetFormat() == MBF_UINT16)
+        else if (itIndex.GetFormat() == EMeshBufferFormat::UInt16)
         {
             const uint16* pIndices = reinterpret_cast<const uint16*>(itIndex.ptr());
             uint16* pDestIndices = reinterpret_cast<uint16*>(itResultIndex.ptr());
@@ -134,9 +134,9 @@ namespace mu
 		// TODO: Optimise
 		Result->CopyFrom(*Source);
 
-		UntypedMeshBufferIteratorConst itBlocks(Source->GetVertexBuffers(), MBS_LAYOUTBLOCK, LayoutIndex);
+		UntypedMeshBufferIteratorConst itBlocks(Source->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
 
-        if (itBlocks.GetFormat() != MBF_NONE)
+        if (itBlocks.GetFormat() != EMeshBufferFormat::None)
         {
             int32 ResultVertices = 0;
 			TArray<int32> OldToNew;
@@ -144,7 +144,7 @@ namespace mu
 			TArray<int32> NewToOld;
             NewToOld.Reserve(Source->GetVertexCount());
 
-            if (itBlocks.GetFormat() == MBF_UINT16)
+            if (itBlocks.GetFormat() == EMeshBufferFormat::UInt16)
             {
                 const uint16* pBlocks = reinterpret_cast<const uint16*>(itBlocks.ptr());
                 for ( int32 i=0; i<Source->GetVertexCount(); ++i )
@@ -169,7 +169,7 @@ namespace mu
                     }
                 }
             }
-            else if (itBlocks.GetFormat() == MBF_UINT64)
+            else if (itBlocks.GetFormat() == EMeshBufferFormat::UInt64)
 			{
 				const uint64* pBlocks = reinterpret_cast<const uint64*>(itBlocks.ptr());
 				for (int32 i = 0; i < Source->GetVertexCount(); ++i)
@@ -211,9 +211,9 @@ namespace mu
 		// TODO: Optimise
 		Result->CopyFrom(*Source);
 
-		UntypedMeshBufferIteratorConst itBlocks(Source->GetVertexBuffers(), MBS_LAYOUTBLOCK, LayoutIndex);
+		UntypedMeshBufferIteratorConst itBlocks(Source->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex);
 
-		if (itBlocks.GetFormat() != MBF_NONE)
+		if (itBlocks.GetFormat() != EMeshBufferFormat::None)
 		{
 			int32 ResultVertices = 0;
 			TArray<int32> OldToNew;
@@ -221,7 +221,7 @@ namespace mu
 			TArray<int32> NewToOld;
 			NewToOld.Reserve(Source->GetVertexCount());
 
-			if (itBlocks.GetFormat() == MBF_UINT16)
+			if (itBlocks.GetFormat() == EMeshBufferFormat::UInt16)
 			{
 				const uint16* pBlocks = reinterpret_cast<const uint16*>(itBlocks.ptr());
 				for (int32 i = 0; i < Source->GetVertexCount(); ++i)
@@ -236,7 +236,7 @@ namespace mu
 					}
 				}
 			}
-			else if (itBlocks.GetFormat() == MBF_UINT64)
+			else if (itBlocks.GetFormat() == EMeshBufferFormat::UInt64)
 			{
 				const uint64* pBlocks = reinterpret_cast<const uint64*>(itBlocks.ptr());
 				for (int32 i = 0; i < Source->GetVertexCount(); ++i)

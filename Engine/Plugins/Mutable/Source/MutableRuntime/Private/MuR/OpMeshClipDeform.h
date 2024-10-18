@@ -117,7 +117,7 @@ namespace mu
 		int BarycentricDataBuffer = 0;
 		int BarycentricDataChannel = 0;
 		const FMeshBufferSet& VB = BaseMesh->GetVertexBuffers();
-		VB.FindChannel(MBS_BARYCENTRICCOORDS, 0, &BarycentricDataBuffer, &BarycentricDataChannel);
+		VB.FindChannel(EMeshBufferSemantic::BarycentricCoords, 0, &BarycentricDataBuffer, &BarycentricDataChannel);
 		
 		// Copy buffers skipping binding data.
 		FMeshBufferSet& ResultBuffers = Result->GetVertexBuffers();
@@ -168,12 +168,12 @@ namespace mu
 			ShapeNormals.SetNum(ShapeVertexCount);
 			ShapeWeights.SetNum(ShapeVertexCount);
 
-			UntypedMeshBufferIteratorConst ItPositionBegin(ShapeMesh->GetVertexBuffers(), MBS_POSITION);
-			UntypedMeshBufferIteratorConst ItNormalBegin(ShapeMesh->GetVertexBuffers(), MBS_NORMAL);
-			UntypedMeshBufferIteratorConst ItUvsBegin(ShapeMesh->GetVertexBuffers(), MBS_TEXCOORDS);
+			UntypedMeshBufferIteratorConst ItPositionBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			UntypedMeshBufferIteratorConst ItNormalBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
+			UntypedMeshBufferIteratorConst ItUvsBegin(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::TexCoords);
 
 			const bool bIsPositionBufferCompatible = 
-					ItPositionBegin.GetFormat() == MBF_FLOAT32 && 
+					ItPositionBegin.GetFormat() == EMeshBufferFormat::Float32 && 
 					ItPositionBegin.GetElementSize() == sizeof(FVector3f);
 			if (bIsPositionBufferCompatible)
 			{
@@ -194,7 +194,7 @@ namespace mu
 			}
 
 			const bool bIsNormalBufferCompatible = 
-					ItNormalBegin.GetFormat() == MBF_FLOAT32 && 
+					ItNormalBegin.GetFormat() == EMeshBufferFormat::Float32 && 
 					ItNormalBegin.GetElementSize() == sizeof(FVector3f);
 			if (bIsNormalBufferCompatible)
 			{
@@ -232,12 +232,12 @@ namespace mu
 
 			ShapeTriangles.SetNum(ShapeTriangleCount);
 
-			const UntypedMeshBufferIteratorConst ItIndicesBegin(ShapeMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+			const UntypedMeshBufferIteratorConst ItIndicesBegin(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 
 			check(ShapeMesh->GetIndexCount() % 3 == 0);
 	
 			const bool bIsIndexBufferCompatible = 
-					(ItIndicesBegin.GetFormat() == MBF_INT32 || ItIndicesBegin.GetFormat() == MBF_UINT32) &&
+					(ItIndicesBegin.GetFormat() == EMeshBufferFormat::Int32 || ItIndicesBegin.GetFormat() == EMeshBufferFormat::UInt32) &&
 					ItIndicesBegin.GetElementSize() == int32(sizeof(int32));
 
 			if (bIsIndexBufferCompatible)
@@ -277,9 +277,9 @@ namespace mu
 		{
 			MUTABLE_CPUPROFILER_SCOPE(UpdateClipDeformVertices);
 
-			UntypedMeshBufferIterator ItPosition(Result->GetVertexBuffers(), MBS_POSITION);
-			UntypedMeshBufferIterator ItNormal(Result->GetVertexBuffers(), MBS_NORMAL);
-			UntypedMeshBufferIterator ItTangent(Result->GetVertexBuffers(), MBS_TANGENT);
+			UntypedMeshBufferIterator ItPosition(Result->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			UntypedMeshBufferIterator ItNormal(Result->GetVertexBuffers(), EMeshBufferSemantic::Normal);
+			UntypedMeshBufferIterator ItTangent(Result->GetVertexBuffers(), EMeshBufferSemantic::Tangent);
 
 			for (int32 MeshVertexIndex = 0; MeshVertexIndex < MeshVertexCount; ++MeshVertexIndex)
 			{

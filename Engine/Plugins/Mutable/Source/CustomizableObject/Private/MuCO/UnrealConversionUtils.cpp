@@ -177,7 +177,7 @@ namespace UnrealConversionUtils
 		int32 NumBoneInfluences = 0;
 		int32 boneIndexBuffer = -1;
 		int32 boneIndexChannel = -1;
-		MutableMeshVertexBuffers.FindChannel(mu::MBS_BONEINDICES, 0, &boneIndexBuffer, &boneIndexChannel);
+		MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneIndices, 0, &boneIndexBuffer, &boneIndexChannel);
 		if (boneIndexBuffer >= 0 || boneIndexChannel >= 0)
 		{
 			MutableMeshVertexBuffers.GetChannel(boneIndexBuffer, boneIndexChannel,
@@ -256,33 +256,33 @@ namespace UnrealConversionUtils
 			MutableMeshVertexBuffers.GetBufferData(MUTABLE_VERTEXBUFFER_TEXCOORDS)
 		);
 
-		mu::EMeshBufferFormat BoneIndexFormat = mu::MBF_NONE;
+		mu::EMeshBufferFormat BoneIndexFormat = mu::EMeshBufferFormat::None;
 		int32 NumBoneInfluences = 0;
 		int32 BoneIndexBuffer = -1;
 		int32 BoneIndexChannel = -1;
-		MutableMeshVertexBuffers.FindChannel(mu::MBS_BONEINDICES, 0, &BoneIndexBuffer, &BoneIndexChannel);
+		MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneIndices, 0, &BoneIndexBuffer, &BoneIndexChannel);
 		if (BoneIndexBuffer >= 0 || BoneIndexChannel >= 0)
 		{
 			MutableMeshVertexBuffers.GetChannel(BoneIndexBuffer, BoneIndexChannel,
 				nullptr, nullptr, &BoneIndexFormat, &NumBoneInfluences, nullptr);
 		}
 
-		mu::EMeshBufferFormat BoneWeightFormat = mu::MBF_NONE;
+		mu::EMeshBufferFormat BoneWeightFormat = mu::EMeshBufferFormat::None;
 		int32 BoneWeightBuffer = -1;
 		int32 BoneWeightChannel = -1;
-		MutableMeshVertexBuffers.FindChannel(mu::MBS_BONEWEIGHTS, 0, &BoneWeightBuffer, &BoneWeightChannel);
+		MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneWeights, 0, &BoneWeightBuffer, &BoneWeightChannel);
 		if (BoneWeightBuffer >= 0 || BoneWeightChannel >= 0)
 		{
 			MutableMeshVertexBuffers.GetChannel(BoneWeightBuffer, BoneWeightChannel,
 				nullptr, nullptr, &BoneWeightFormat, nullptr, nullptr);
 		}
 
-		if (BoneIndexFormat == mu::MBF_UINT16)
+		if (BoneIndexFormat == mu::EMeshBufferFormat::UInt16)
 		{
 			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneIndex(true);
 		}
 
-		if (BoneWeightFormat == mu::MBF_NUINT16)
+		if (BoneWeightFormat == mu::EMeshBufferFormat::NUInt16)
 		{
 			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneWeight(true);
 		}
@@ -311,7 +311,7 @@ namespace UnrealConversionUtils
 				MutableMeshVertexBuffers.GetChannel(Buffer, 0, &Semantic, &SemanticIndex, &Format, &ComponentCount, &Offset);
 
 				// colour buffer?
-				if (Semantic == mu::MBS_COLOUR)
+				if (Semantic == mu::EMeshBufferSemantic::Color)
 				{
 					const void* DataPtr = MutableMeshVertexBuffers.GetBufferData(Buffer);
 					FColorVertexBuffers_InitWithMutableData(LODResource.StaticVertexBuffers, NumVertices, DataPtr);
@@ -350,33 +350,33 @@ namespace UnrealConversionUtils
 			MutableMeshVertexBuffers.GetBufferData(MUTABLE_VERTEXBUFFER_TEXCOORDS)
 		);
 
-		mu::EMeshBufferFormat BoneIndexFormat = mu::MBF_NONE;
+		mu::EMeshBufferFormat BoneIndexFormat = mu::EMeshBufferFormat::None;
 		int32 NumBoneInfluences = 0;
 		int32 BoneIndexBuffer = -1;
 		int32 BoneIndexChannel = -1;
-		MutableMeshVertexBuffers.FindChannel(mu::MBS_BONEINDICES, 0, &BoneIndexBuffer, &BoneIndexChannel);
+		MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneIndices, 0, &BoneIndexBuffer, &BoneIndexChannel);
 		if (BoneIndexBuffer >= 0 || BoneIndexChannel >= 0)
 		{
 			MutableMeshVertexBuffers.GetChannel(BoneIndexBuffer, BoneIndexChannel,
 				nullptr, nullptr, &BoneIndexFormat, &NumBoneInfluences, nullptr);
 		}
 
-		mu::EMeshBufferFormat BoneWeightFormat = mu::MBF_NONE;
+		mu::EMeshBufferFormat BoneWeightFormat = mu::EMeshBufferFormat::None;
 		int32 BoneWeightBuffer = -1;
 		int32 BoneWeightChannel = -1;
-		MutableMeshVertexBuffers.FindChannel(mu::MBS_BONEWEIGHTS, 0, &BoneWeightBuffer, &BoneWeightChannel);
+		MutableMeshVertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneWeights, 0, &BoneWeightBuffer, &BoneWeightChannel);
 		if (BoneWeightBuffer >= 0 || BoneWeightChannel >= 0)
 		{
 			MutableMeshVertexBuffers.GetChannel(BoneWeightBuffer, BoneWeightChannel,
 				nullptr, nullptr, &BoneWeightFormat, nullptr, nullptr);
 		}
 
-		if (BoneIndexFormat == mu::MBF_UINT16)
+		if (BoneIndexFormat == mu::EMeshBufferFormat::UInt16)
 		{
 			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneIndex(true);
 		}
 
-		if (BoneWeightFormat == mu::MBF_NUINT16)
+		if (BoneWeightFormat == mu::EMeshBufferFormat::NUInt16)
 		{
 			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneWeight(true);
 		}
@@ -405,7 +405,7 @@ namespace UnrealConversionUtils
 				MutableMeshVertexBuffers.GetChannel(Buffer, 0, &Semantic, &SemanticIndex, &Format, &ComponentCount, &Offset);
 
 				// colour buffer?
-				if (Semantic == mu::MBS_COLOUR)
+				if (Semantic == mu::EMeshBufferSemantic::Color)
 				{
 					const void* DataPtr = MutableMeshVertexBuffers.GetBufferData(Buffer);
 					FColorVertexBuffers_InitWithMutableData(LODResource.StaticVertexBuffers, NumVertices, DataPtr);
@@ -509,7 +509,7 @@ namespace UnrealConversionUtils
 		int32 Offset;
 		MutableMeshVertexBuffers.GetChannel(BoneIndexBuffer, 2, nullptr, nullptr, &Format, &MutableNumInfluences, &Offset);
 
-		const uint8 MutBoneIndexSize = Format == mu::MBF_UINT16 ? 2 : 1;
+		const uint8 MutBoneIndexSize = Format == mu::EMeshBufferFormat::UInt16 ? 2 : 1;
 		const uint8 MutBoneIndicesSize = Offset - sizeof(int32);
 		const uint8 MutBoneWeightsSize = MutableNumInfluences;
 		const uint8 MutBoneWeightVertexSize = MutBoneIndicesSize + MutBoneWeightsSize;

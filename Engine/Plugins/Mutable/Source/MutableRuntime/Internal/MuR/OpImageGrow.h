@@ -15,7 +15,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	inline void ImageGrow( Image* pImage )
 	{
-		check(pImage && pImage->GetFormat()== EImageFormat::IF_L_UBYTE );
+		check(pImage && pImage->GetFormat()== EImageFormat::L_UByte );
 
 		MUTABLE_CPUPROFILER_SCOPE(ImageGrow1)
 
@@ -69,7 +69,7 @@ namespace mu
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageGrow2)
 
-		check( pMask->GetFormat()== EImageFormat::IF_L_UBYTE );
+		check( pMask->GetFormat()== EImageFormat::L_UByte );
 
 		int sizeX = pImage->GetSizeX();
 		int sizeY = pImage->GetSizeY();

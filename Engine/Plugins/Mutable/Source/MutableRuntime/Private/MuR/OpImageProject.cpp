@@ -781,7 +781,7 @@ namespace Private
 		EMeshBufferFormat LayoutBlockType = pMesh->VertexBuffers.Buffers[1].Channels[0].Format;
 		switch (LayoutBlockType)
 		{
-		case MBF_UINT64:
+		case EMeshBufferFormat::UInt64:
 		{
 			const uint64* LayoutBlockIds = reinterpret_cast<const uint64*>(pMesh->GetVertexBuffers().GetBufferData(1));
 			for (int32 V = 0; V < VertexCount; ++V)
@@ -796,7 +796,7 @@ namespace Private
 			break;
 		}
 
-		case MBF_UINT16:
+		case EMeshBufferFormat::UInt16:
 		{
 			const uint16* LayoutBlockIds = reinterpret_cast<const uint16*>(pMesh->GetVertexBuffers().GetBufferData(1));
 			for (int32 V = 0; V < VertexCount; ++V)
@@ -942,7 +942,7 @@ void ImageRasterProjectedPlanar(const Mesh* pMesh, Image* pImage,
 
     check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
-    check(!pMask || pMask->GetFormat()==EImageFormat::IF_L_UBYTE);
+    check(!pMask || pMask->GetFormat()==EImageFormat::L_UByte);
 
 	MUTABLE_CPUPROFILER_SCOPE(ImageProject);
 
@@ -954,15 +954,15 @@ void ImageRasterProjectedPlanar(const Mesh* pMesh, Image* pImage,
 		ProcessorFeatures |= EPixelProcessorFeatures::VectorizedImpl;
 	}
 
-	if (pSource->GetFormat() == EImageFormat::IF_L_UBYTE)
+	if (pSource->GetFormat() == EImageFormat::L_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatL;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGB_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGB_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGB;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGBA_UBYTE || pSource->GetFormat() == EImageFormat::IF_BGRA_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGBA_UByte || pSource->GetFormat() == EImageFormat::BGRA_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGBA;
 	}
@@ -1157,7 +1157,7 @@ void ImageRasterProjectedWrapping( const Mesh* pMesh, Image* pImage,
     
 	check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
-    check(!pMask || pMask->GetFormat()==EImageFormat::IF_L_UBYTE);
+    check(!pMask || pMask->GetFormat()==EImageFormat::L_UByte);
 
 	MUTABLE_CPUPROFILER_SCOPE(ImageProjectWrapping);
 
@@ -1168,15 +1168,15 @@ void ImageRasterProjectedWrapping( const Mesh* pMesh, Image* pImage,
 		ProcessorFeatures |= EPixelProcessorFeatures::VectorizedImpl;
 	}
 
-	if (pSource->GetFormat() == EImageFormat::IF_L_UBYTE)
+	if (pSource->GetFormat() == EImageFormat::L_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatL;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGB_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGB_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGB;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGBA_UBYTE || pSource->GetFormat() == EImageFormat::IF_BGRA_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGBA_UByte || pSource->GetFormat() == EImageFormat::BGRA_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGBA;
 	}
@@ -1371,7 +1371,7 @@ void ImageRasterProjectedCylindrical( const Mesh* pMesh, Image* pImage,
 
     check(!pMask || pMask->GetSizeX() == pImage->GetSizeX());
     check(!pMask || pMask->GetSizeY() == pImage->GetSizeY());
-    check(!pMask || pMask->GetFormat()==EImageFormat::IF_L_UBYTE);
+    check(!pMask || pMask->GetFormat()==EImageFormat::L_UByte);
 
 	MUTABLE_CPUPROFILER_SCOPE(ImageProjectCylindrical);
 
@@ -1382,15 +1382,15 @@ void ImageRasterProjectedCylindrical( const Mesh* pMesh, Image* pImage,
 		ProcessorFeatures |= EPixelProcessorFeatures::VectorizedImpl;
 	}
 
-	if (pSource->GetFormat() == EImageFormat::IF_L_UBYTE)
+	if (pSource->GetFormat() == EImageFormat::L_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatL;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGB_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGB_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGB;
 	}
-	else if (pSource->GetFormat() == EImageFormat::IF_RGBA_UBYTE || pSource->GetFormat() == EImageFormat::IF_BGRA_UBYTE)
+	else if (pSource->GetFormat() == EImageFormat::RGBA_UByte || pSource->GetFormat() == EImageFormat::BGRA_UByte)
 	{
 		ProcessorFeatures |= EPixelProcessorFeatures::FormatRGBA;
 	}
@@ -1572,9 +1572,9 @@ float ComputeProjectedFootprintBestMip(
 	const Mesh* pMesh, const FProjector& Projector, const FVector2f& TargetSize, const FVector2f& SourceSize)
 {
 	// Compute projected mesh footprint on the traget image and extract a optimal mip for source image.
-	const bool bIsPlanarProjection = Projector.type == PROJECTOR_TYPE::PLANAR;
-	const bool bIsCylindicalProjection = Projector.type == PROJECTOR_TYPE::CYLINDRICAL;
-	const bool bIsWrappingProjection = Projector.type == PROJECTOR_TYPE::WRAPPING;
+	const bool bIsPlanarProjection = Projector.type == EProjectorType::Planar;
+	const bool bIsCylindicalProjection = Projector.type == EProjectorType::Cylindrical;
+	const bool bIsWrappingProjection = Projector.type == EProjectorType::Wrapping;
 
 	check(pMesh->GetIndexBuffers().GetElementSize(0) == sizeof(uint32));
 	const uint32* IndicesPtr = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
@@ -1723,7 +1723,7 @@ inline void MeshCreateCollapsedVertexMap( const Mesh* pMesh,
 	CollapsedVerticesMap.Reserve(NumVertices);
 
 	// Get Vertices
-	mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::MBS_POSITION);
+	mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
 	FVector3f* VertexData = OutVertices.GetData();
 	
 	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -2878,14 +2878,14 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 					{
 						switch (LayoutBlockType)
 						{
-						case MBF_UINT64:
+						case EMeshBufferFormat::UInt64:
 						{
 							const uint64* LayoutBlockIds = reinterpret_cast<const uint64*>(pMesh->GetVertexBuffers().GetBufferData(1));
 							pResultLayoutBlockIds[currentVertex] = LayoutBlockIds[i];
 							break;
 						}
 
-						case MBF_UINT16:
+						case EMeshBufferFormat::UInt16:
 						{
 							const uint16* LayoutBlockIds = reinterpret_cast<const uint16*>(pMesh->GetVertexBuffers().GetBufferData(1));
 							uint64 BlockId = (uint64(pMesh->MeshIDPrefix) << 32) | uint64(LayoutBlockIds[i]);
@@ -2995,8 +2995,8 @@ void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& pr
     switch (projector.type)
     {
 
-    case PROJECTOR_TYPE::PLANAR:
-    case PROJECTOR_TYPE::CYLINDRICAL:
+    case EProjectorType::Planar:
+    case EProjectorType::Cylindrical:
     {
         CreateMeshOptimisedForProjection(Result, layout);
         Result->GetVertexBuffers().SetElementCount(vertexCount);
@@ -3013,7 +3013,7 @@ void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& pr
 		const uint32* pIndices = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
         int faceCount = pMesh->GetFaceCount();
 
-        if (projector.type==PROJECTOR_TYPE::PLANAR)
+        if (projector.type==EProjectorType::Planar)
         {
             MeshProject_Optimised_Planar(pVertices, vertexCount,
                                           pIndices, faceCount,
@@ -3038,7 +3038,7 @@ void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& pr
         break;
     }
 
-    case PROJECTOR_TYPE::WRAPPING:
+    case EProjectorType::Wrapping:
 	{
         CreateMeshOptimisedForWrappingProjection(Result, layout);
 
@@ -3116,9 +3116,9 @@ void CreateMeshOptimisedForProjection(Mesh* Result, int32 layout)
     Result->GetVertexBuffers().SetBufferCount( 1 );
     Result->GetIndexBuffers().SetBufferCount( 1 );
 
-    EMeshBufferSemantic semantics[3] =	{ MBS_TEXCOORDS,	MBS_POSITION,	MBS_NORMAL };
+    EMeshBufferSemantic semantics[3] =	{ EMeshBufferSemantic::TexCoords,	EMeshBufferSemantic::Position,	EMeshBufferSemantic::Normal };
     int32 semanticIndices[3] =			{ 0,				0,				0 };
-    EMeshBufferFormat formats[3] =		{ MBF_FLOAT32,		MBF_FLOAT32,	MBF_FLOAT32 };
+    EMeshBufferFormat formats[3] =		{ EMeshBufferFormat::Float32,		EMeshBufferFormat::Float32,	EMeshBufferFormat::Float32 };
     int32 componentCounts[3] =			{ 2,				3,				3 };
     int32 offsets[3] =					{ 0,				8,				20 };
     semanticIndices[0] = layout;
@@ -3128,9 +3128,9 @@ void CreateMeshOptimisedForProjection(Mesh* Result, int32 layout)
               formats, componentCounts,
               offsets );
 
-    EMeshBufferSemantic isemantics[1] =	{ MBS_VERTEXINDEX };
+    EMeshBufferSemantic isemantics[1] =	{ EMeshBufferSemantic::VertexIndex };
     int32 isemanticIndices[1] =			{ 0 };
-    EMeshBufferFormat iformats[1] =		{ MBF_UINT32 };
+    EMeshBufferFormat iformats[1] =		{ EMeshBufferFormat::UInt32 };
     int32 icomponentCounts[1] =			{ 1 };
     int32 ioffsets[1] =					{ 0 };
     Result->GetIndexBuffers().SetBuffer
@@ -3147,25 +3147,25 @@ void CreateMeshOptimisedForWrappingProjection(Mesh* Result, int32 LayoutIndex)
     Result->GetVertexBuffers().SetBufferCount( 2 );
     Result->GetIndexBuffers().SetBufferCount( 1 );
 
-    EMeshBufferSemantic semantics[3] =	{ MBS_TEXCOORDS,	MBS_POSITION,	MBS_NORMAL };
+    EMeshBufferSemantic semantics[3] =	{ EMeshBufferSemantic::TexCoords,	EMeshBufferSemantic::Position,	EMeshBufferSemantic::Normal };
     int32 semanticIndices[3] =			{ 0,				0,				0 };
-    EMeshBufferFormat formats[3] =		{ MBF_FLOAT32,		MBF_FLOAT32,	MBF_FLOAT32 };
+    EMeshBufferFormat formats[3] =		{ EMeshBufferFormat::Float32,		EMeshBufferFormat::Float32,	EMeshBufferFormat::Float32 };
     int32 componentCounts[3] =			{ 2,				3,				3 };
     int32 offsets[3] =					{ 0,				8,				20 };
     semanticIndices[0] = LayoutIndex;
     Result->GetVertexBuffers().SetBuffer( 0, 32, 3, semantics, semanticIndices, formats, componentCounts, offsets );
 
-	EMeshBufferSemantic LayoutSemantics[1] = { MBS_LAYOUTBLOCK };
+	EMeshBufferSemantic LayoutSemantics[1] = { EMeshBufferSemantic::LayoutBlock };
 	int32 LayoutSemanticIndices[1] = { 0 };
-	EMeshBufferFormat LayoutFormats[1] = { MBF_UINT64 };
+	EMeshBufferFormat LayoutFormats[1] = { EMeshBufferFormat::UInt64 };
 	int32 LayoutComponentCounts[1] = { 1 };
 	int32 LayoutOffsets[1] = { 0 };
 	LayoutSemanticIndices[0] = LayoutIndex;
 	Result->GetVertexBuffers().SetBuffer(1, sizeof(uint64), 1, LayoutSemantics, LayoutSemanticIndices, LayoutFormats, LayoutComponentCounts, LayoutOffsets);
 
-    EMeshBufferSemantic isemantics[1] =	{ MBS_VERTEXINDEX };
+    EMeshBufferSemantic isemantics[1] =	{ EMeshBufferSemantic::VertexIndex };
     int32 isemanticIndices[1] =			{ 0 };
-    EMeshBufferFormat iformats[1] =		{ MBF_UINT32 };
+    EMeshBufferFormat iformats[1] =		{ EMeshBufferFormat::UInt32 };
     int32 icomponentCounts[1] =			{ 1 };
     int32 ioffsets[1] =					{ 0 };
     Result->GetIndexBuffers().SetBuffer( 0, 4, 1, isemantics, isemanticIndices, iformats, icomponentCounts, ioffsets );

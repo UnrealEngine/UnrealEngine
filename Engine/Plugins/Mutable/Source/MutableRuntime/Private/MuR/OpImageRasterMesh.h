@@ -37,7 +37,7 @@ namespace mu
 			return;
 		}
 
-		check( pImage->GetFormat()== EImageFormat::IF_L_UBYTE );
+		check( pImage->GetFormat()== EImageFormat::L_UByte );
 
 		int32 sizeX = pImage->GetSizeX();
 		int32 sizeY = pImage->GetSizeY();
@@ -47,7 +47,7 @@ namespace mu
 		TArray< RasterVertex<1> > vertices;
 		vertices.SetNumZeroed(vertexCount);
 
-		UntypedMeshBufferIteratorConst texIt( pMesh->GetVertexBuffers(), MBS_TEXCOORDS, 0 );
+		UntypedMeshBufferIteratorConst texIt( pMesh->GetVertexBuffers(), EMeshBufferSemantic::TexCoords, 0 );
 		if (!texIt.ptr())
 		{
 			ensure(false);
@@ -57,8 +57,8 @@ namespace mu
 		for ( int32 v=0; v<vertexCount; ++v )
 		{
             float uv[2] = {0.0f,0.0f};
-			ConvertData( 0, uv, MBF_FLOAT32, texIt.ptr(), texIt.GetFormat() );
-			ConvertData( 1, uv, MBF_FLOAT32, texIt.ptr(), texIt.GetFormat() );
+			ConvertData( 0, uv, EMeshBufferFormat::Float32, texIt.ptr(), texIt.GetFormat() );
+			ConvertData( 1, uv, EMeshBufferFormat::Float32, texIt.ptr(), texIt.GetFormat() );
 
 			bool bUseCropping = UncroppedSize[0] > 0;
 			if (bUseCropping)
@@ -79,17 +79,17 @@ namespace mu
 		TArray<int32> indices;
 		indices.SetNumZeroed(faceCount * 3);
 
-		UntypedMeshBufferIteratorConst indIt( pMesh->GetIndexBuffers(), MBS_VERTEXINDEX, 0 );
+		UntypedMeshBufferIteratorConst indIt( pMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex, 0 );
 		for ( int32 i=0; i<faceCount*3; ++i )
 		{
             uint32_t index=0;
-			ConvertData( 0, &index, MBF_UINT32, indIt.ptr(), indIt.GetFormat() );
+			ConvertData( 0, &index, EMeshBufferFormat::UInt32, indIt.ptr(), indIt.GetFormat() );
 
 			indices[i] = index;
 			++indIt;
 		}
 
-        UntypedMeshBufferIteratorConst bloIt( pMesh->GetVertexBuffers(), MBS_LAYOUTBLOCK, LayoutIndex );
+        UntypedMeshBufferIteratorConst bloIt( pMesh->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, LayoutIndex );
 
         if (BlockId== FLayoutBlock::InvalidBlockId || bloIt.GetElementSize()==0 )
 		{
@@ -124,7 +124,7 @@ namespace mu
 			TArray<uint64> VertexBlockIds;
 			VertexBlockIds.SetNumZeroed(vertexCount);
 
-			if (bloIt.GetFormat() == MBF_UINT16)
+			if (bloIt.GetFormat() == EMeshBufferFormat::UInt16)
 			{
 				// Relative blocks.
 				const uint16* SourceIds = reinterpret_cast<const uint16*>(bloIt.ptr());
@@ -135,7 +135,7 @@ namespace mu
 					VertexBlockIds[i] = Id;
 				}
 			}
-			else if (bloIt.GetFormat() == MBF_UINT64)
+			else if (bloIt.GetFormat() == EMeshBufferFormat::UInt64)
 			{
 				// Absolute blocks.
 				const uint64* SourceIds = reinterpret_cast<const uint64*>(bloIt.ptr());

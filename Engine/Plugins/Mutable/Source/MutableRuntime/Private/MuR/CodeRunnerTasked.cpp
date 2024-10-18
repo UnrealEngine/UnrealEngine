@@ -655,7 +655,7 @@ namespace mu
 		Ptr<const Image> Blended;
 		Ptr<const Image> Mask;
 		Ptr<Image> Result;
-		EImageFormat InitialFormat = EImageFormat::IF_NONE;
+		EImageFormat InitialFormat = EImageFormat::None;
 	};
 
 
@@ -668,13 +668,13 @@ namespace mu
 		ImageCompressionQuality = Runner->m_pSettings->ImageCompressionQuality;
 
 		Ptr<const Image> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
-		check(!Base || Base->GetFormat() < EImageFormat::IF_COUNT);
+		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionIndex, Op.ExecutionOptions });
 		if (Args.mask)
 		{
 			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
-			check(!Mask || Mask->GetFormat() < EImageFormat::IF_COUNT);
+			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
 		// Shortcuts
@@ -966,7 +966,7 @@ namespace mu
 		FVector4f Color;
 		Ptr<const Image> Mask;
 		Ptr<Image> Result;
-		EImageFormat InitialFormat = EImageFormat::IF_NONE;
+		EImageFormat InitialFormat = EImageFormat::None;
 	};
 
 
@@ -979,13 +979,13 @@ namespace mu
 		ImageCompressionQuality = Runner->m_pSettings->ImageCompressionQuality;
 
 		Ptr<const Image> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
-		check(!Base || Base->GetFormat() < EImageFormat::IF_COUNT);
+		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		Color = Runner->LoadColor({ Args.colour, Op.ExecutionIndex, 0 });
 		if (Args.mask)
 		{
 			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
-			check(!Mask || Mask->GetFormat() < EImageFormat::IF_COUNT);
+			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
 		// Shortcuts
@@ -1006,7 +1006,7 @@ namespace mu
 
 		// Fix input data
 		InitialFormat = Base->GetFormat();
-		check(InitialFormat < EImageFormat::IF_COUNT);
+		check(InitialFormat < EImageFormat::Count);
 
 		if (Args.mask && Mask)
 		{
@@ -1202,7 +1202,7 @@ namespace mu
 	private:
 		int ImageCompressionQuality = 0;
 		OP::ImagePixelFormatArgs Args;
-		EImageFormat TargetFormat = EImageFormat::IF_NONE;
+		EImageFormat TargetFormat = EImageFormat::None;
 		Ptr<const Image> Base;
 		Ptr<Image> Result;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
@@ -1218,7 +1218,7 @@ namespace mu
 		ImageCompressionQuality = Runner->m_pSettings->ImageCompressionQuality;
 
 		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
-		check(!Base || Base->GetFormat() < EImageFormat::IF_COUNT);		
+		check(!Base || Base->GetFormat() < EImageFormat::Count);		
 
 		// Shortcuts
 		if (!Base)
@@ -1235,14 +1235,14 @@ namespace mu
 		}
 
 		TargetFormat = Args.format;
-		if (Args.formatIfAlpha != EImageFormat::IF_NONE
+		if (Args.formatIfAlpha != EImageFormat::None
 			&&
 			GetImageFormatData(Base->GetFormat()).Channels > 3)
 		{
 			TargetFormat = Args.formatIfAlpha;
 		}
 
-		if (TargetFormat == EImageFormat::IF_NONE || TargetFormat == Base->GetFormat())
+		if (TargetFormat == EImageFormat::None || TargetFormat == Base->GetFormat())
 		{
 			Runner->StoreImage(Op, Base);
 			return false;
@@ -1315,7 +1315,7 @@ namespace mu
 		ImageCompressionQuality = Runner->m_pSettings->ImageCompressionQuality;
 
 		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
-		check(!Base || Base->GetFormat() < EImageFormat::IF_COUNT);
+		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		// Shortcuts
 		if (!Base)

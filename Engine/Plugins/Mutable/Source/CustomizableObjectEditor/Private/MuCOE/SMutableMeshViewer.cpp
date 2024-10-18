@@ -637,8 +637,8 @@ void SMutableMeshViewer::FillTargetBufferSetDataArray(const mu::FMeshBufferSet& 
 		{
 			TSharedPtr<FBufferChannelElement> NewChannelDefinition = MakeShareable(new FBufferChannelElement());
 
-			mu::EMeshBufferSemantic BufferChannelSemantic = mu::EMeshBufferSemantic::MBS_NONE;
-			mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::MBF_NONE;
+			mu::EMeshBufferSemantic BufferChannelSemantic = mu::EMeshBufferSemantic::None;
+			mu::EMeshBufferFormat BufferFormat = mu::EMeshBufferFormat::None;
 			int32 BufferComponentCount = 0;
 			int32 SemanticIndex = -1;
 

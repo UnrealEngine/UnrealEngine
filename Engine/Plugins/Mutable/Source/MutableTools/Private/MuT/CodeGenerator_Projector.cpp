@@ -116,10 +116,10 @@ namespace mu
 			param.m_name = node.m_name;
 			const TCHAR* CStr = ToCStr(node.m_uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_PROJECTOR;
+			param.m_type = EParameterType::Projector;
 
 			FProjector p = ProjectorFromNode(node);
-			param.m_defaultValue.Set<ParamProjectorType>(p);
+			param.m_defaultValue.Set<FParamProjectorType>(p);
 
 			op = new ASTOpParameter();
 			op->type = OP_TYPE::PR_PARAMETER;
@@ -140,7 +140,7 @@ namespace mu
 			op = *it;
 		}
 
-		const FProjector& Projector = op->parameter.m_defaultValue.Get<ParamProjectorType>();
+		const FProjector& Projector = op->parameter.m_defaultValue.Get<FParamProjectorType>();
 		result.type = Projector.type;
 		result.op = op;
 	}
@@ -155,7 +155,7 @@ namespace mu
 			ELMT_ERROR, errorContext);
 
 		FProjector p;
-		p.type = PROJECTOR_TYPE::PLANAR;
+		p.type = EProjectorType::Planar;
 
 		p.direction[0] = 1;
 		p.direction[1] = 0;

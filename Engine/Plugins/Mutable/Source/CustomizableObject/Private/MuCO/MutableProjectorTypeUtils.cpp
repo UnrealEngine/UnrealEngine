@@ -5,21 +5,21 @@
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuR/Parameters.h"
 
-ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (mu::PROJECTOR_TYPE ProjectorType)
+ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (mu::EProjectorType ProjectorType)
 {
 	// Translate projector type from Mutable Core enum type to CO enum type
 	switch (ProjectorType)
 	{
-	case mu::PROJECTOR_TYPE::PLANAR:
+	case mu::EProjectorType::Planar:
 		return ECustomizableObjectProjectorType::Planar;
 		
-	case mu::PROJECTOR_TYPE::CYLINDRICAL:
+	case mu::EProjectorType::Cylindrical:
 		return ECustomizableObjectProjectorType::Cylindrical;
 		
-	case mu::PROJECTOR_TYPE::WRAPPING:
+	case mu::EProjectorType::Wrapping:
 		return ECustomizableObjectProjectorType::Wrapping;
 		
-	case mu::PROJECTOR_TYPE::COUNT:
+	case mu::EProjectorType::Count:
 	default:
 		checkNoEntry();
 		return ECustomizableObjectProjectorType::Planar;
@@ -27,21 +27,21 @@ ECustomizableObjectProjectorType ProjectorUtils::GetEquivalentProjectorType (mu:
 }
 
 
-mu::PROJECTOR_TYPE ProjectorUtils::GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType)
+mu::EProjectorType ProjectorUtils::GetEquivalentProjectorType (ECustomizableObjectProjectorType ProjectorType)
 {
-	if (GetEquivalentProjectorType(mu::PROJECTOR_TYPE::PLANAR) == ProjectorType)
+	if (GetEquivalentProjectorType(mu::EProjectorType::Planar) == ProjectorType)
 	{
-		return mu::PROJECTOR_TYPE::PLANAR;
+		return mu::EProjectorType::Planar;
 	}
-	if (GetEquivalentProjectorType(mu::PROJECTOR_TYPE::WRAPPING) == ProjectorType)
+	if (GetEquivalentProjectorType(mu::EProjectorType::Wrapping) == ProjectorType)
 	{
-		return mu::PROJECTOR_TYPE::WRAPPING;
+		return mu::EProjectorType::Wrapping;
 	}
-	if (GetEquivalentProjectorType(mu::PROJECTOR_TYPE::CYLINDRICAL) == ProjectorType)
+	if (GetEquivalentProjectorType(mu::EProjectorType::Cylindrical) == ProjectorType)
 	{
-		return mu::PROJECTOR_TYPE::CYLINDRICAL;
+		return mu::EProjectorType::Cylindrical;
 	}
 
 	checkNoEntry();
-	return mu::PROJECTOR_TYPE::COUNT;		// Invalid 
+	return mu::EProjectorType::Count;		// Invalid 
 }

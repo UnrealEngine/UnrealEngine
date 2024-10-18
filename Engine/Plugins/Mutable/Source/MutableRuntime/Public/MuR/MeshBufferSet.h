@@ -20,61 +20,58 @@ namespace mu::MemoryCounters
 namespace mu
 {
 	/** Supported formats for the elements in mesh buffers. **/
-	typedef enum
+	enum class EMeshBufferFormat : uint32
 	{
+		None,
 
-		MBF_NONE,
-		MBF_FLOAT16,
-		MBF_FLOAT32,
+		Float16,
+		Float32,
 
-		MBF_UINT8,
-		MBF_UINT16,
-		MBF_UINT32,
-		MBF_INT8,
-		MBF_INT16,
-		MBF_INT32,
+		UInt8,
+		UInt16,
+		UInt32,
+		Int8,
+		Int16,
+		Int32,
 
 		/** Integers interpreted as being in the range 0.0f to 1.0f */
-		MBF_NUINT8,
-		MBF_NUINT16,
-		MBF_NUINT32,
+		NUInt8,
+		NUInt16,
+		NUInt32,
 
 		/** Integers interpreted as being in the range -1.0f to 1.0f */
-		MBF_NINT8,
-		MBF_NINT16,
-		MBF_NINT32,
+		NInt8,
+		NInt16,
+		NInt32,
 
         /** Packed 1 to -1 value using multiply+add (128 is almost zero). Use 8-bit unsigned ints. */
-        MBF_PACKEDDIR8,
+        PackedDir8,
 
         /** 
-		 * Same as MBF_PACKEDDIR8, with the w component replaced with the sign of the determinant
+		 * Same as EMeshBufferFormat::PackedDir8, with the w component replaced with the sign of the determinant
          * of the vertex basis to define the orientation of the tangent space in UE4 format.
          * Use 8-bit unsigned ints.
 		*/
-        MBF_PACKEDDIR8_W_TANGENTSIGN,
+        PackedDir8_W_TangentSign,
 
         /** Packed 1 to -1 value using multiply+add (128 is almost zero). Use 8-bit signed ints. */
-        MBF_PACKEDDIRS8,
+        PackedDirS8,
 
         /** 
-		 * Same as MBF_PACKEDDIRS8, with the w component replaced with the sign of the determinant
+		 * Same as EMeshBufferFormat::PackedDirS8, with the w component replaced with the sign of the determinant
          * of the vertex basis to define the orientation of the tangent space in UE4 format.
          * Use 8-bit signed ints.
 		 */
-        MBF_PACKEDDIRS8_W_TANGENTSIGN,
+        PackedDirS8_W_TangentSign,
 
-		MBF_FLOAT64,
-		MBF_UINT64,
-		MBF_INT64,
-		MBF_NUINT64,
-		MBF_NINT64,
+		Float64,
+		UInt64,
+		Int64,
+		NUInt64,
+		NInt64,
 
-		MBF_COUNT,
-
-		_MBF_FORCE32BITS = 0xFFFFFFFF
-
-	} EMeshBufferFormat;
+		Count,
+	};
 
 	/** */
 	struct FMeshBufferFormatData
@@ -90,56 +87,52 @@ namespace mu
 
 
 	/** Semantics of the mesh buffers */
-	typedef enum
+	enum class EMeshBufferSemantic : uint32
 	{
-
-		MBS_NONE,
+		None,
 
 		/** For index buffers, and mesh morphs */
-		MBS_VERTEXINDEX,
+		VertexIndex,
 
 		/** Standard vertex semantics */
-		MBS_POSITION,
-		MBS_NORMAL,
-		MBS_TANGENT,
-		MBS_BINORMAL,
-		MBS_TEXCOORDS,
-		MBS_COLOUR,
-		MBS_BONEWEIGHTS,
-		MBS_BONEINDICES,
+		Position,
+		Normal,
+		Tangent,
+		Binormal,
+		TexCoords,
+		Color,
+		BoneWeights,
+		BoneIndices,
 
 		/**
 		 * Internal semantic indicating what layout block each vertex belongs to.
 		 * It can be safely ignored if present in meshes returned by the system.
 		 * It will never be in the same buffer that other vertex semantics.
 		 */
-		MBS_LAYOUTBLOCK,
+		LayoutBlock,
 
-		MBS_CHART_DEPRECATED,
+		_DEPRECATED,
 
 		/** 
 		 * To let users define channels with semantics unknown to the system.
 		 * These channels will never be transformed, and the per-vertex or per-index data will be
 		 * simply copied.
 		 */
-		MBS_OTHER,
+		Other,
 
-        /** Sign to define the orientation of the tangent space. **/
-        MBS_TANGENTSIGN_DEPRECATED,
+        _DEPRECATED2,
 
 		/** Semantics usefule for mesh binding. */
-		MBS_TRIANGLEINDEX,
-		MBS_BARYCENTRICCOORDS,
-		MBS_DISTANCE,
+		TriangleIndex,
+		BarycentricCoords,
+		Distance,
 
 		/** Semantics useful for alternative skin weight profiles. */
-		MBS_ALTSKINWEIGHT,
+		AltSkinWeight,
 
 		/** Utility */
-		MBS_COUNT,
-
-        _MBS_FORCE32BITS = 0xFFFFFFFF
-	} EMeshBufferSemantic;
+		Count,
+	};
 
 
 	/** */
@@ -147,8 +140,8 @@ namespace mu
 	{
 		FMeshBufferChannel()
 		{
-			Semantic = MBS_NONE;
-			Format = MBF_NONE;
+			Semantic = EMeshBufferSemantic::None;
+			Format = EMeshBufferFormat::None;
 			SemanticIndex = 0;
 			Offset = 0;
 			ComponentCount = 0;

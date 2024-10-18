@@ -195,7 +195,7 @@ namespace mu
 			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
 
 			EImageFormat layoutFormat = (EImageFormat)nop->op.args.ImageBlankLayout.format;
-			if (FormatIfAlpha != EImageFormat::IF_NONE
+			if (FormatIfAlpha != EImageFormat::None
 				&&
 				GetImageFormatData(layoutFormat).Channels > 3)
 			{
@@ -213,7 +213,7 @@ namespace mu
 			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
 
 			EImageFormat layoutFormat = (EImageFormat)nop->op.args.ImagePlainColour.format;
-			if (FormatIfAlpha != EImageFormat::IF_NONE
+			if (FormatIfAlpha != EImageFormat::None
 				&&
 				GetImageFormatData(layoutFormat).Channels > 3)
 			{
@@ -265,7 +265,7 @@ namespace mu
 			res = Source.child()->GetImageDesc(returnBestOption, context);
 		}
 
-		if (FormatIfAlpha != EImageFormat::IF_NONE
+		if (FormatIfAlpha != EImageFormat::None
 			&&
 			GetImageFormatData(res.m_format).Channels > 3)
 		{
@@ -275,7 +275,7 @@ namespace mu
 		{
 			res.m_format = Format;
 		}
-		check(res.m_format != EImageFormat::IF_NONE);
+		check(res.m_format != EImageFormat::None);
 
 
 		// Cache the result

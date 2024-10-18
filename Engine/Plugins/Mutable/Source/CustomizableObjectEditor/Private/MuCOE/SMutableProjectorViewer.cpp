@@ -229,16 +229,16 @@ FText SMutableProjectorViewer::GetProjectorAngleAsText() const
 }
 
 
-mu::PROJECTOR_TYPE SMutableProjectorViewer::GetProjectorType() const
+mu::EProjectorType SMutableProjectorViewer::GetProjectorType() const
 {
-	const mu::PROJECTOR_TYPE ProjectorType = MutableProjector.type;
+	const mu::EProjectorType ProjectorType = MutableProjector.type;
 	return ProjectorType;
 }
 
 
 FText SMutableProjectorViewer::GetProjectorTypeAsText() const
 {
-	const mu::PROJECTOR_TYPE ProjectorType =  GetProjectorType();
+	const mu::EProjectorType ProjectorType =  GetProjectorType();
 	const uint32 TypeIndex = static_cast<uint32> (ProjectorType);
 
 	return FText::FromString(* FString(mu::TypeInfo::s_projectorTypeName[TypeIndex]));

@@ -84,20 +84,20 @@ namespace mu
 		switch (Base->GetFormat())
 		{
 
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 			ImageMagnifyX<1>(Dest, Base);
 			break;
 		}
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			ImageMagnifyX<3>(Dest, Base);
 			break;
 		}
 
-		case EImageFormat::IF_BGRA_UBYTE:
-		case EImageFormat::IF_RGBA_UBYTE:
+		case EImageFormat::BGRA_UByte:
+		case EImageFormat::RGBA_UByte:
 		{
 			ImageMagnifyX<4>(Dest, Base);
 			break;
@@ -326,7 +326,7 @@ namespace mu
 		switch (Base->GetFormat())
 		{
 
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 			if (2 * Dest->GetSizeX() == Base->GetSizeX())
 			{
@@ -341,7 +341,7 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			if (2 * Dest->GetSizeX() == Base->GetSizeX())
 			{
@@ -356,8 +356,8 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_BGRA_UBYTE:
-		case EImageFormat::IF_RGBA_UBYTE:
+		case EImageFormat::BGRA_UByte:
+		case EImageFormat::RGBA_UByte:
 		{
 			if (2 * Dest->GetSizeX() == Base->GetSizeX())
 			{
@@ -477,20 +477,20 @@ namespace mu
 		switch (Base->GetFormat())
 		{
 
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 			ImageMagnifyY<1>(Dest, Base);
 			break;
 		}
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			ImageMagnifyY<3>(Dest, Base);
 			break;
 		}
 
-		case EImageFormat::IF_RGBA_UBYTE:
-		case EImageFormat::IF_BGRA_UBYTE:
+		case EImageFormat::RGBA_UByte:
+		case EImageFormat::BGRA_UByte:
 		{
 			ImageMagnifyY<4>(Dest, Base);
 			break;
@@ -647,7 +647,7 @@ namespace mu
 		switch (Base->GetFormat())
 		{
 
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 			if (2 * Dest->GetSizeY() == Base->GetSizeY())
 			{
@@ -662,7 +662,7 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			if (2 * Dest->GetSizeY() == Base->GetSizeY())
 			{
@@ -677,8 +677,8 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_RGBA_UBYTE:
-		case EImageFormat::IF_BGRA_UBYTE:
+		case EImageFormat::RGBA_UByte:
+		case EImageFormat::BGRA_UByte:
 		{
 			if (2 * Dest->GetSizeY() == Base->GetSizeY())
 			{
@@ -933,7 +933,7 @@ namespace
 			// Uncompressed format, resize in one go directly to Dest.
 			switch(SrcFormat)
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				constexpr int32 NumChannels = 1;
 				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
@@ -942,7 +942,7 @@ namespace
 				break;
 			}
 
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				constexpr int32 NumChannels = 3;
 				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
@@ -951,8 +951,8 @@ namespace
 				break;
 			}
 
-			case EImageFormat::IF_RGBA_UBYTE:
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::RGBA_UByte:
+			case EImageFormat::BGRA_UByte:
 			{
 				constexpr int32 NumChannels = 4;
 				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(

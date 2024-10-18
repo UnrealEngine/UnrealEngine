@@ -17,8 +17,8 @@
 
 namespace mu
 {
-    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(PARAMETER_TYPE)              
-    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(PROJECTOR_TYPE)
+    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EParameterType)              
+    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EProjectorType)
 
 	
 	//---------------------------------------------------------------------------------------------
@@ -55,111 +55,6 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    //void Parameters::SerialisePortable( const Parameters* params, OutputArchive& arch )
-    //{
-    //    const int32_t ver = 0;
-    //    arch << ver;
-
-    //    uint32 valueCount = params->GetPrivate()->m_values.Num();
-    //    arch << valueCount;
-
-    //    for (size_t p=0; p<valueCount; ++p)
-    //    {
-    //        const FParameterDesc& desc = params->GetPrivate()->m_pModel->GetPrivate()->m_program.m_parameters[p];
-    //        arch << desc.m_name;
-    //        arch << desc.m_uid;
-    //        arch << desc.m_type;
-    //        arch << params->GetPrivate()->m_values[p];
-    //    }
-    //}
-
-
-    //---------------------------------------------------------------------------------------------
-  //  ParametersPtr Parameters::UnserialisePortable( InputArchive& arch, TSharedPtr<const Model> pModel )
-  //  {
-		//LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-  //      ParametersPtr pResult = Model::NewParameters(pModel);
-  //      size_t modelParameters = pModel->GetPrivate()->m_program.m_parameters.Num();
-
-  //      int32_t ver;
-  //      arch >> ver;
-  //      check( ver == 0 );
-
-  //      uint32_t valueCount = 0;
-  //      arch >> valueCount;
-
-  //      for (uint32_t p=0; p<valueCount; ++p)
-  //      {
-  //          // Read the parameter data.
-  //          std::string name;
-  //          arch >> name;
-
-  //          std::string uid;
-  //          arch >> uid;
-
-  //          PARAMETER_TYPE type;
-  //          arch >> type;
-
-  //          PARAMETER_VALUE value;
-  //          arch >> value;
-
-  //          int modelParam = -1;
-
-  //          // UIDs have higher priority
-  //          if ( !uid.empty() )
-  //          {
-  //              for (size_t mp=0; mp<modelParameters; ++mp)
-  //              {
-  //                  const FParameterDesc& desc = pModel->GetPrivate()->m_program.m_parameters[mp];
-  //                  if (desc.m_uid==uid)
-  //                  {
-  //                      modelParam = int(mp);
-  //                      break;
-  //                  }
-  //              }
-  //          }
-
-  //          // Try with name+type
-  //          if (modelParam<0)
-  //          {
-  //              for (size_t mp=0; mp<modelParameters; ++mp)
-  //              {
-  //                  const FParameterDesc& desc = pModel->GetPrivate()->m_program.m_parameters[mp];
-  //                  if (desc.m_name==name && desc.m_type==type)
-  //                  {
-  //                      modelParam = int(mp);
-  //                      break;
-  //                  }
-  //              }
-  //          }
-
-  //          // Try with name only, and maybe adapt type
-  //          if (modelParam<0)
-  //          {
-  //              for (size_t mp=0; mp<modelParameters; ++mp)
-  //              {
-  //                  const FParameterDesc& desc = pModel->GetPrivate()->m_program.m_parameters[mp];
-  //                  if (desc.m_name==name)
-  //                  {
-  //                      modelParam = int(mp);
-  //                      break;
-  //                  }
-  //              }
-  //          }
-
-  //          if (modelParam>=0)
-  //          {
-  //              // We found something. \todo: convert the type if necessary?
-  //              pResult->GetPrivate()->m_values[modelParam] = value;
-  //          }
-  //      }
-
-  //      return pResult;
-  //  }
-
-
 	//---------------------------------------------------------------------------------------------
 	Parameters::Private* Parameters::GetPrivate() const
 	{
@@ -183,59 +78,59 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::GetCount() const
+	int32 Parameters::GetCount() const
 	{
-		return (int)m_pD->m_values.Num();
+		return (int32)m_pD->m_values.Num();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	const FString& Parameters::GetName( int index ) const
+	const FString& Parameters::GetName( int32 index ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-		check( index>=0 && index<(int)program.m_parameters.Num() );
+		check( index>=0 && index<(int32)program.m_parameters.Num() );
 
 		return program.m_parameters[index].m_name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	const FGuid& Parameters::GetUid( int index ) const
+	const FGuid& Parameters::GetUid( int32 index ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-		check( index>=0 && index<(int)program.m_parameters.Num() );
+		check( index>=0 && index<(int32)program.m_parameters.Num() );
 
 		return program.m_parameters[index].m_uid;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::Find( const FString& strName ) const
+	int32 Parameters::Find( const FString& strName ) const
 	{
 		return m_pD->Find( strName );
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	PARAMETER_TYPE Parameters::GetType( int index ) const
+	EParameterType Parameters::GetType( int32 index ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-		check( index>=0 && index<(int)program.m_parameters.Num() );
+		check( index>=0 && index<(int32)program.m_parameters.Num() );
 
 		return program.m_parameters[index].m_type;
 	}
 
 
     //---------------------------------------------------------------------------------------------
-    Ptr<RangeIndex> Parameters::NewRangeIndex( int paramIndex ) const
+    Ptr<RangeIndex> Parameters::NewRangeIndex( int32 paramIndex ) const
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
         const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-        check( paramIndex>=0 && paramIndex<int(program.m_parameters.Num()) );
+        check( paramIndex>=0 && paramIndex<int32(program.m_parameters.Num()) );
         Ptr<RangeIndex> range;
 
-        if ( paramIndex>=0 && paramIndex<int(program.m_parameters.Num()) )
+        if ( paramIndex>=0 && paramIndex<int32(program.m_parameters.Num()) )
         {
             size_t rangeCount = program.m_parameters[paramIndex].m_ranges.Num();
             if ( rangeCount>0 )
@@ -252,32 +147,32 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int Parameters::GetValueCount( int paramIndex ) const
+    int32 Parameters::GetValueCount( int32 paramIndex ) const
     {
-        if (paramIndex<0 || paramIndex >= int(m_pD->m_multiValues.Num()) )
+        if (paramIndex<0 || paramIndex >= int32(m_pD->m_multiValues.Num()) )
         {
             return 0;
         }
 
-        return int( m_pD->m_multiValues[paramIndex].Num() );
+        return int32( m_pD->m_multiValues[paramIndex].Num() );
     }
 
 
     //---------------------------------------------------------------------------------------------
-    Ptr<RangeIndex> Parameters::GetValueIndex( int paramIndex, int valueIndex ) const
+    Ptr<RangeIndex> Parameters::GetValueIndex( int32 paramIndex, int32 valueIndex ) const
     {
-        if (paramIndex<0 || paramIndex >= int(m_pD->m_multiValues.Num()) )
+        if (paramIndex<0 || paramIndex >= int32(m_pD->m_multiValues.Num()) )
         {
             return nullptr;
         }
 
-        if (valueIndex<0 || valueIndex >= int(m_pD->m_multiValues[paramIndex].Num()) )
+        if (valueIndex<0 || valueIndex >= int32(m_pD->m_multiValues[paramIndex].Num()) )
         {
             return nullptr;
         }
 
-		TMap< TArray<int32_t>, PARAMETER_VALUE >::TRangedForIterator it = m_pD->m_multiValues[paramIndex].begin();
-        for ( int i=0; i<valueIndex; ++i )
+		TMap< TArray<int32>, FParameterValue >::TRangedForIterator it = m_pD->m_multiValues[paramIndex].begin();
+        for ( int32 i=0; i<valueIndex; ++i )
         {
             ++it;
         }
@@ -290,9 +185,9 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::ClearAllValues( int paramIndex )
+    void Parameters::ClearAllValues( int32 paramIndex )
     {
-        if (paramIndex<0 || paramIndex >= int(m_pD->m_multiValues.Num()) )
+        if (paramIndex<0 || paramIndex >= int32(m_pD->m_multiValues.Num()) )
         {
             return;
         }
@@ -302,18 +197,18 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    bool Parameters::GetBoolValue( int index,
+    bool Parameters::GetBoolValue( int32 index,
                                    const Ptr<const RangeIndex>& pos ) const
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-        check( GetType(index)==PARAMETER_TYPE::T_BOOL );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+        check( GetType(index)==EParameterType::Bool );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_BOOL )
+             GetType(index) != EParameterType::Bool )
         {
             return false;
         }
@@ -322,40 +217,40 @@ namespace mu
         if (!pos)
         {
             // Return the single value
-            return m_pD->m_values[index].Get<ParamBoolType>();
+            return m_pD->m_values[index].Get<FParamBoolType>();
         }
 
         // Multivalue case
         check( pos->m_pD->m_parameter==index );
 
-        if ( index<int(m_pD->m_multiValues.Num()))
+        if ( index<int32(m_pD->m_multiValues.Num()))
         {
-            const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find(pos->m_pD->m_values);
+            const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find(pos->m_pD->m_values);
             if (it)
             {
-                return it->Get<ParamBoolType>();
+                return it->Get<FParamBoolType>();
             }
         }
 
         // Multivalue parameter, but no multivalue set. Return single value.
-        return m_pD->m_values[index].Get<ParamBoolType>();
+        return m_pD->m_values[index].Get<FParamBoolType>();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-    void Parameters::SetBoolValue( int index, bool value,
+    void Parameters::SetBoolValue( int32 index, bool value,
                                    const Ptr<const RangeIndex>& pos )
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-		check( GetType(index)== PARAMETER_TYPE::T_BOOL );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+		check( GetType(index)== EParameterType::Bool );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_BOOL )
+             GetType(index) != EParameterType::Bool )
         {
             return;
         }
@@ -364,12 +259,12 @@ namespace mu
         if (!pos)
         {
             // Clear multivalue, if set.
-            if (index<int(m_pD->m_multiValues.Num()))
+            if (index<int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues[index].Empty();
             }
 
-            m_pD->m_values[index].Set<ParamBoolType>(value);
+            m_pD->m_values[index].Set<FParamBoolType>(value);
         }
 
         // Multivalue case
@@ -377,53 +272,53 @@ namespace mu
         {
             check( pos->m_pD->m_parameter==index );
 
-            if ( index>=int(m_pD->m_multiValues.Num()))
+            if ( index>=int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues.SetNum(index+1);
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd(pos->m_pD->m_values);
-            it.Set<ParamBoolType>(value);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd(pos->m_pD->m_values);
+            it.Set<FParamBoolType>(value);
         }
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::GetIntPossibleValueCount( int paramIndex ) const
+	int32 Parameters::GetIntPossibleValueCount( int32 paramIndex ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-		check( paramIndex>=0 && paramIndex<(int)program.m_parameters.Num() );
-		return (int)program.m_parameters[paramIndex].m_possibleValues.Num();
+		check( paramIndex>=0 && paramIndex<(int32)program.m_parameters.Num() );
+		return (int32)program.m_parameters[paramIndex].m_possibleValues.Num();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::GetIntPossibleValue( int paramIndex, int valueIndex ) const
+	int32 Parameters::GetIntPossibleValue( int32 paramIndex, int32 valueIndex ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
 		check( paramIndex>=0
-				&& paramIndex<(int)program.m_parameters.Num() );
+				&& paramIndex<(int32)program.m_parameters.Num() );
 		check( valueIndex>=0
-				&& valueIndex<(int)program.m_parameters[paramIndex].m_possibleValues.Num() );
+				&& valueIndex<(int32)program.m_parameters[paramIndex].m_possibleValues.Num() );
 
-		return (int)program.m_parameters[paramIndex].m_possibleValues[valueIndex].m_value;
+		return (int32)program.m_parameters[paramIndex].m_possibleValues[valueIndex].m_value;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::GetIntValueIndex(int paramIndex, const FString& ValueName) const
+	int32 Parameters::GetIntValueIndex(int32 paramIndex, const FString& ValueName) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
 		check(paramIndex >= 0
-			&& paramIndex < (int)program.m_parameters.Num());
+			&& paramIndex < (int32)program.m_parameters.Num());
 
-		int result = -1;
+		int32 result = -1;
 		for (size_t v = 0; v < program.m_parameters[paramIndex].m_possibleValues.Num(); ++v)
 		{
 			if (program.m_parameters[paramIndex].m_possibleValues[v].m_name == ValueName)
 			{
-				result = (int)v;
+				result = (int32)v;
 				break;
 			}
 		}
@@ -432,17 +327,17 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	int Parameters::GetIntValueIndex(int paramIndex, int32 Value) const
+	int32 Parameters::GetIntValueIndex(int32 paramIndex, int32 Value) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
 		check(paramIndex >= 0
-			&& paramIndex < (int)program.m_parameters.Num());
+			&& paramIndex < (int32)program.m_parameters.Num());
 
 		for (size_t v = 0; v < program.m_parameters[paramIndex].m_possibleValues.Num(); ++v)
 		{
 			if (program.m_parameters[paramIndex].m_possibleValues[v].m_value == Value)
 			{
-				return (int)v;
+				return (int32)v;
 			}
 		}
 		return -1;
@@ -450,30 +345,30 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	const FString& Parameters::GetIntPossibleValueName( int paramIndex, int valueIndex ) const
+	const FString& Parameters::GetIntPossibleValueName( int32 paramIndex, int32 valueIndex ) const
 	{
 		const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
 		check( paramIndex>=0
-				&& paramIndex<(int)program.m_parameters.Num() );
+				&& paramIndex<(int32)program.m_parameters.Num() );
 		check( valueIndex>=0
-				&& valueIndex<(int)program.m_parameters[paramIndex].m_possibleValues.Num() );
+				&& valueIndex<(int32)program.m_parameters[paramIndex].m_possibleValues.Num() );
 
 		return program.m_parameters[paramIndex].m_possibleValues[valueIndex].m_name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-    int Parameters::GetIntValue( int index, const Ptr<const RangeIndex>& pos ) const
+    int32 Parameters::GetIntValue( int32 index, const Ptr<const RangeIndex>& pos ) const
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-		check( GetType(index)== PARAMETER_TYPE::T_INT );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+		check( GetType(index)== EParameterType::Int );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_INT )
+             GetType(index) != EParameterType::Int )
         {
             return 0;
         }
@@ -482,40 +377,40 @@ namespace mu
         if (!pos)
         {
             // Return the single value
-            return m_pD->m_values[index].Get<ParamIntType>();
+            return m_pD->m_values[index].Get<FParamIntType>();
         }
 
         // Multivalue case
         check( pos->m_pD->m_parameter==index );
 
-        if ( index<int(m_pD->m_multiValues.Num()))
+        if ( index<int32(m_pD->m_multiValues.Num()))
         {
-            const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find(pos->m_pD->m_values);
+            const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find(pos->m_pD->m_values);
             if (it)
             {
-                return it->Get<ParamIntType>();
+                return it->Get<FParamIntType>();
             }
         }
 
         // Multivalue parameter, but no multivalue set. Return single value.
-        return m_pD->m_values[index].Get<ParamIntType>();
+        return m_pD->m_values[index].Get<FParamIntType>();
     }
 
 
 	//---------------------------------------------------------------------------------------------
-    void Parameters::SetIntValue( int index, int value,
+    void Parameters::SetIntValue( int32 index, int32 value,
                                   const Ptr<const RangeIndex>& pos )
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-		check( GetType(index)== PARAMETER_TYPE::T_INT );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+		check( GetType(index)== EParameterType::Int );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_INT )
+             GetType(index) != EParameterType::Int )
         {
             return;
         }
@@ -524,12 +419,12 @@ namespace mu
         if (!pos)
         {
             // Clear multivalue, if set.
-            if (index<int(m_pD->m_multiValues.Num()))
+            if (index<int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues[index].Empty();
             }
 
-            m_pD->m_values[index].Set<ParamIntType>(value);
+            m_pD->m_values[index].Set<FParamIntType>(value);
         }
 
         // Multivalue case
@@ -537,31 +432,31 @@ namespace mu
         {
             check( pos->m_pD->m_parameter==index );
 
-            if ( index>=int(m_pD->m_multiValues.Num()))
+            if ( index>=int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues.SetNum(index+1);
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd(pos->m_pD->m_values);
-            it.Set<ParamIntType>(value);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd(pos->m_pD->m_values);
+            it.Set<FParamIntType>(value);
         }
     }
 
 
 	//---------------------------------------------------------------------------------------------
-    float Parameters::GetFloatValue( int index,
+    float Parameters::GetFloatValue( int32 index,
                                      const Ptr<const RangeIndex>& pos ) const
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-		check( GetType(index)== PARAMETER_TYPE::T_FLOAT );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+		check( GetType(index)== EParameterType::Float );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_FLOAT )
+             GetType(index) != EParameterType::Float )
         {
             return 0.0f;
         }
@@ -570,40 +465,40 @@ namespace mu
         if (!pos)
         {
             // Return the single value
-            return m_pD->m_values[index].Get<ParamFloatType>();
+            return m_pD->m_values[index].Get<FParamFloatType>();
         }
 
         // Multivalue case
         check( pos->m_pD->m_parameter==index );
 
-        if ( index<int(m_pD->m_multiValues.Num()))
+        if ( index<int32(m_pD->m_multiValues.Num()))
         {
-            const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find(pos->m_pD->m_values);
+            const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find(pos->m_pD->m_values);
             if (it)
             {
-                return it->Get<ParamFloatType>();
+                return it->Get<FParamFloatType>();
             }
         }
 
         // Multivalue parameter, but no multivalue set. Return single value.
-        return m_pD->m_values[index].Get<ParamFloatType>();
+        return m_pD->m_values[index].Get<FParamFloatType>();
     }
 
 
 	//---------------------------------------------------------------------------------------------
-    void Parameters::SetFloatValue( int index, float value,
+    void Parameters::SetFloatValue( int32 index, float value,
                                     const Ptr<const RangeIndex>& pos )
 	{
-		check( index>=0 && index<(int)m_pD->m_values.Num() );
-		check( GetType(index)== PARAMETER_TYPE::T_FLOAT );
+		check( index>=0 && index<(int32)m_pD->m_values.Num() );
+		check( GetType(index)== EParameterType::Float );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_FLOAT )
+             GetType(index) != EParameterType::Float )
         {
             return;
         }
@@ -612,12 +507,12 @@ namespace mu
         if (!pos)
         {
             // Clear multivalue, if set.
-            if (index<int(m_pD->m_multiValues.Num()))
+            if (index<int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues[index].Empty();
             }
 
-            m_pD->m_values[index].Set<ParamFloatType>(value);
+            m_pD->m_values[index].Set<FParamFloatType>(value);
         }
 
         // Multivalue case
@@ -625,31 +520,30 @@ namespace mu
         {
             check( pos->m_pD->m_parameter==index );
 
-            if ( index>=int(m_pD->m_multiValues.Num()))
+            if ( index>=int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues.SetNum(index+1);
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd(pos->m_pD->m_values);
-            it.Set<ParamFloatType>(value);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd(pos->m_pD->m_values);
+            it.Set<FParamFloatType>(value);
         }
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::GetColourValue( int index, float* pR, float* pG, float* pB, float* pA,
-                                     const Ptr<const RangeIndex>& pos ) const
+    void Parameters::GetColourValue( int32 index, FVector4f& OutValue, const Ptr<const RangeIndex>& pos ) const
     {
-        check( index>=0 && index<(int)m_pD->m_values.Num() );
-        check( GetType(index)== PARAMETER_TYPE::T_COLOUR );
+        check( index>=0 && index<(int32)m_pD->m_values.Num() );
+        check( GetType(index)== EParameterType::Color );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_COLOUR )
+             GetType(index) != EParameterType::Color )
         {
             return;
         }
@@ -657,101 +551,42 @@ namespace mu
         // Single value case
         if (!pos)
         {
-            // Return the single value
-			if (pR)
-			{
-				*pR = m_pD->m_values[index].Get<ParamColorType>()[0];
-			}
-
-			if (pG)
-			{
-				*pG = m_pD->m_values[index].Get<ParamColorType>()[1];
-			}
-
-			if (pB)
-			{
-				*pB = m_pD->m_values[index].Get<ParamColorType>()[2];
-			}
-
-			if (pA)
-			{
-				*pA = m_pD->m_values[index].Get<ParamColorType>()[3];
-			}
-
+			OutValue = m_pD->m_values[index].Get<FParamColorType>();
             return;
         }
 
         // Multivalue case
         check( pos->m_pD->m_parameter==index );
 
-        if ( index<int(m_pD->m_multiValues.Num()))
+        if ( index<int32(m_pD->m_multiValues.Num()))
         {
-            const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find(pos->m_pD->m_values);
+            const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find(pos->m_pD->m_values);
             if (it)
             {
-				if (pR)
-				{
-					*pR = it->Get<ParamColorType>()[0];
-				}
-
-				if (pG)
-				{
-					*pG = it->Get<ParamColorType>()[1];
-				}
-
-				if (pB)
-				{
-					*pB = it->Get<ParamColorType>()[2];
-				}
-
-				if (pA)
-				{
-					*pA = it->Get<ParamColorType>()[3];
-				}
-
+				OutValue = it->Get<FParamColorType>();
                 return;
             }
         }
 
         // Multivalue parameter, but no multivalue set. Return single value.
-		if (pR)
-		{
-			*pR = m_pD->m_values[index].Get<ParamColorType>()[0];
-		}
-
-		if (pG)
-		{
-			*pG = m_pD->m_values[index].Get<ParamColorType>()[1];
-		}
-
-		if (pB)
-		{
-			*pB = m_pD->m_values[index].Get<ParamColorType>()[2];
-		}
-
-		if (pA)
-		{
-			*pA = m_pD->m_values[index].Get<ParamColorType>()[3];
-		}
-
+		OutValue = m_pD->m_values[index].Get<FParamColorType>();
         return;
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::SetColourValue( int index, float R, float G, float B, float A,
-                                     const Ptr<const RangeIndex>& pos )
+    void Parameters::SetColourValue( int32 index, FVector4f InValue, const Ptr<const RangeIndex>& pos )
     {
-        check( index>=0 && index<(int)m_pD->m_values.Num() );
-        check( GetType(index)== PARAMETER_TYPE::T_COLOUR );
+        check( index>=0 && index<(int32)m_pD->m_values.Num() );
+        check( GetType(index)== EParameterType::Color );
 
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_COLOUR )
+             GetType(index) != EParameterType::Color )
         {
             return;
         }
@@ -760,18 +595,12 @@ namespace mu
         if (!pos)
         {
             // Clear multivalue, if set.
-            if (index<int(m_pD->m_multiValues.Num()))
+            if (index<int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues[index].Empty();
             }
 
-        	ParamColorType Value;
-            Value[0] = R;
-            Value[1] = G;
-            Value[2] = B;
-			Value[3] = A;
-        	
-        	m_pD->m_values[index].Set<ParamColorType>(Value);
+        	m_pD->m_values[index].Set<FParamColorType>(InValue);
         }
 
         // Multivalue case
@@ -779,37 +608,31 @@ namespace mu
         {
             check( pos->m_pD->m_parameter==index );
 
-            if ( index>=int(m_pD->m_multiValues.Num()))
+            if ( index>=int32(m_pD->m_multiValues.Num()))
             {
                 m_pD->m_multiValues.SetNum(index+1);
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd(pos->m_pD->m_values);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd(pos->m_pD->m_values);
 
-        	ParamColorType Value;
-            Value[0] = R;
-            Value[1] = G;
-			Value[2] = B;
-			Value[3] = A;
-
-        	it.Set<ParamColorType>(Value);
+        	it.Set<FParamColorType>(InValue);
         }
     }
 
 
     //---------------------------------------------------------------------------------------------
-	FName Parameters::GetImageValue( int index, const Ptr<const RangeIndex>& pos ) const
+	FName Parameters::GetImageValue( int32 index, const Ptr<const RangeIndex>& pos ) const
     {
-        check( index >= 0 && index < (int)m_pD->m_values.Num() );
-        check( GetType( index ) == PARAMETER_TYPE::T_IMAGE );
+        check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+        check( GetType( index ) == EParameterType::Image );
 
 		// Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_pD->m_values.Num()
+             index >= (int32)m_pD->m_values.Num()
              ||
-             GetType(index) != PARAMETER_TYPE::T_IMAGE )
+             GetType(index) != EParameterType::Image )
         {
             return {};
         }
@@ -817,38 +640,38 @@ namespace mu
 		// Single value case
 		if (!pos)
 		{
-			return m_pD->m_values[index].Get<ParamImageType>();
+			return m_pD->m_values[index].Get<FParamImageType>();
 		}
 
 		// Multivalue case
 		check(pos->m_pD->m_parameter == index);
 
-		if (index < int(m_pD->m_multiValues.Num()))
+		if (index < int32(m_pD->m_multiValues.Num()))
 		{
-			const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find(pos->m_pD->m_values);
+			const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find(pos->m_pD->m_values);
 			if (it)
 			{
-				return it->Get<ParamImageType>();
+				return it->Get<FParamImageType>();
 			}
 		}
 
 		// Multivalue parameter, but no multivalue set. Return single value.
-		return m_pD->m_values[index].Get<ParamImageType>();
+		return m_pD->m_values[index].Get<FParamImageType>();
 
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::SetImageValue( int index, FName id, const Ptr<const RangeIndex>& pos )
+    void Parameters::SetImageValue( int32 index, FName id, const Ptr<const RangeIndex>& pos )
     {
-        check( index >= 0 && index < (int)m_pD->m_values.Num() );
-        check( GetType( index ) == PARAMETER_TYPE::T_IMAGE );
+        check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+        check( GetType( index ) == EParameterType::Image );
 
 		// Single value case
 		if (!pos)
 		{
-			m_pD->m_values[index].Set<ParamImageType>(id);
+			m_pD->m_values[index].Set<FParamImageType>(id);
 		}
 
 		// Multivalue case
@@ -856,27 +679,27 @@ namespace mu
 		{
 			check(pos->m_pD->m_parameter == index);
 
-			if (index >= int(m_pD->m_multiValues.Num()))
+			if (index >= int32(m_pD->m_multiValues.Num()))
 			{
 				m_pD->m_multiValues.SetNum(index + 1);
 			}
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd(pos->m_pD->m_values);
-			it.Set<ParamImageType>(id);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd(pos->m_pD->m_values);
+			it.Set<FParamImageType>(id);
 		}
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::GetStringValue( int index, FString& OutValue, const Ptr<const RangeIndex>& pos ) const
+    void Parameters::GetStringValue( int32 index, FString& OutValue, const Ptr<const RangeIndex>& pos ) const
     {
-        check( index >= 0 && index < (int)m_pD->m_values.Num() );
-        check( GetType( index ) == PARAMETER_TYPE::T_STRING );
+        check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+        check( GetType( index ) == EParameterType::String );
 
         // Early out in case of invalid parameters
-        if ( index < 0 || index >= (int)m_pD->m_values.Num() ||
-             GetType( index ) != PARAMETER_TYPE::T_STRING )
+        if ( index < 0 || index >= (int32)m_pD->m_values.Num() ||
+             GetType( index ) != EParameterType::String )
         {
             OutValue = TEXT("");
 			return;
@@ -886,41 +709,41 @@ namespace mu
         if ( !pos )
         {
             // Return the single value
-			OutValue = m_pD->m_values[index].Get<ParamStringType>();
+			OutValue = m_pD->m_values[index].Get<FParamStringType>();
             return;
         }
 
         // Multivalue case
         check( pos->m_pD->m_parameter == index );
 
-        if ( index < int( m_pD->m_multiValues.Num() ) )
+        if ( index < int32( m_pD->m_multiValues.Num() ) )
         {
-            const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			const PARAMETER_VALUE* it = m.Find( pos->m_pD->m_values );
+            const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			const FParameterValue* it = m.Find( pos->m_pD->m_values );
             if ( it )
             {
-				OutValue = it->Get<ParamStringType>();
+				OutValue = it->Get<FParamStringType>();
                 return;
             }
         }
 
         // Multivalue parameter, but no multivalue set. Return single value.
-		OutValue = m_pD->m_values[index].Get<ParamStringType>();
+		OutValue = m_pD->m_values[index].Get<FParamStringType>();
         return;
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void Parameters::SetStringValue( int index, const FString& Value, const Ptr<const RangeIndex>& pos )
+    void Parameters::SetStringValue( int32 index, const FString& Value, const Ptr<const RangeIndex>& pos )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-        check( index >= 0 && index < (int)m_pD->m_values.Num() );
-        check( GetType( index ) == PARAMETER_TYPE::T_FLOAT );
+        check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+        check( GetType( index ) == EParameterType::Float );
 
         // Early out in case of invalid parameters
-        if ( index < 0 || index >= (int)m_pD->m_values.Num() ||
-             GetType( index ) != PARAMETER_TYPE::T_FLOAT )
+        if ( index < 0 || index >= (int32)m_pD->m_values.Num() ||
+             GetType( index ) != EParameterType::Float )
         {
             return;
         }
@@ -929,12 +752,12 @@ namespace mu
         if ( !pos )
         {
             // Clear multivalue, if set.
-            if ( index < int( m_pD->m_multiValues.Num() ) )
+            if ( index < int32( m_pD->m_multiValues.Num() ) )
             {
                 m_pD->m_multiValues[index].Empty();
             }
 
-        	m_pD->m_values[index].Set<ParamStringType>(Value);
+        	m_pD->m_values[index].Set<FParamStringType>(Value);
         }
 
         // Multivalue case
@@ -942,25 +765,25 @@ namespace mu
         {
             check( pos->m_pD->m_parameter == index );
 
-            if ( index >= int( m_pD->m_multiValues.Num() ) )
+            if ( index >= int32( m_pD->m_multiValues.Num() ) )
             {
                 m_pD->m_multiValues.SetNum( index + 1 );
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-			PARAMETER_VALUE& it = m.FindOrAdd( pos->m_pD->m_values );
-        	it.Set<ParamStringType>(Value);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+			FParameterValue& it = m.FindOrAdd( pos->m_pD->m_values );
+        	it.Set<FParamStringType>(Value);
         }
     }
 
-    void Parameters::GetMatrixValue(int index, FMatrix44f& OutValue, const Ptr<const RangeIndex>& pos) const
+    void Parameters::GetMatrixValue(int32 index, FMatrix44f& OutValue, const Ptr<const RangeIndex>& pos) const
     {
-    	check( index >= 0 && index < (int)m_pD->m_values.Num() );
-    	check( GetType( index ) == PARAMETER_TYPE::T_MATRIX );
+    	check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+    	check( GetType( index ) == EParameterType::Matrix );
 
     	// Early out in case of invalid parameters
-    	if ( index < 0 || index >= (int)m_pD->m_values.Num() ||
-			 GetType( index ) != PARAMETER_TYPE::T_MATRIX )
+    	if ( index < 0 || index >= (int32)m_pD->m_values.Num() ||
+			 GetType( index ) != EParameterType::Matrix )
     	{
     		OutValue = FMatrix44f::Identity;
     		return;
@@ -970,38 +793,38 @@ namespace mu
     	if ( !pos )
     	{
     		// Return the single value
-    		OutValue = m_pD->m_values[index].Get<ParamMatrixType>();
+    		OutValue = m_pD->m_values[index].Get<FParamMatrixType>();
     		return;
     	}
 
     	// Multivalue case
     	check( pos->m_pD->m_parameter == index );
 
-    	if ( index < int( m_pD->m_multiValues.Num() ) )
+    	if ( index < int32( m_pD->m_multiValues.Num() ) )
     	{
-    		const TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-    		const PARAMETER_VALUE* it = m.Find( pos->m_pD->m_values );
+    		const TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+    		const FParameterValue* it = m.Find( pos->m_pD->m_values );
     		if ( it )
     		{
-    			OutValue = it->Get<ParamMatrixType>();
+    			OutValue = it->Get<FParamMatrixType>();
     			return;
     		}
     	}
 
     	// Multivalue parameter, but no multivalue set. Return single value.
-    	OutValue = m_pD->m_values[index].Get<ParamMatrixType>();
+    	OutValue = m_pD->m_values[index].Get<FParamMatrixType>();
     }
 
-    void Parameters::SetMatrixValue(int index, const FMatrix44f& Value, const Ptr<const RangeIndex>& pos)
+    void Parameters::SetMatrixValue(int32 index, const FMatrix44f& Value, const Ptr<const RangeIndex>& pos)
     {
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-    	check( index >= 0 && index < (int)m_pD->m_values.Num() );
-    	check( GetType( index ) == PARAMETER_TYPE::T_MATRIX );
+    	check( index >= 0 && index < (int32)m_pD->m_values.Num() );
+    	check( GetType( index ) == EParameterType::Matrix );
 
     	// Early out in case of invalid parameters
-    	if ( index < 0 || index >= (int)m_pD->m_values.Num() ||
-			 GetType( index ) != PARAMETER_TYPE::T_MATRIX )
+    	if ( index < 0 || index >= (int32)m_pD->m_values.Num() ||
+			 GetType( index ) != EParameterType::Matrix )
     	{
     		return;
     	}
@@ -1010,12 +833,12 @@ namespace mu
     	if ( !pos )
     	{
     		// Clear multivalue, if set.
-    		if ( index < int( m_pD->m_multiValues.Num() ) )
+    		if ( index < int32( m_pD->m_multiValues.Num() ) )
     		{
     			m_pD->m_multiValues[index].Empty();
     		}
 
-    		m_pD->m_values[index].Set<ParamMatrixType>(Value);
+    		m_pD->m_values[index].Set<FParamMatrixType>(Value);
     	}
 
     	// Multivalue case
@@ -1023,20 +846,20 @@ namespace mu
     	{
     		check( pos->m_pD->m_parameter == index );
 
-    		if ( index >= int( m_pD->m_multiValues.Num() ) )
+    		if ( index >= int32( m_pD->m_multiValues.Num() ) )
     		{
     			m_pD->m_multiValues.SetNum( index + 1 );
     		}
 
-    		TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[index];
-    		PARAMETER_VALUE& it = m.FindOrAdd( pos->m_pD->m_values );
-    		it.Set<ParamMatrixType>(Value);
+    		TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[index];
+    		FParameterValue& it = m.FindOrAdd( pos->m_pD->m_values );
+    		it.Set<FParamMatrixType>(Value);
     	}
     }
 
 
     //---------------------------------------------------------------------------------------------
-    FProjector Parameters::Private::GetProjectorValue( int index, const Ptr<const RangeIndex>& pos ) const
+    FProjector Parameters::Private::GetProjectorValue( int32 index, const Ptr<const RangeIndex>& pos ) const
     {
 
         const FProgram& program = m_pModel->GetPrivate()->m_program;
@@ -1044,11 +867,11 @@ namespace mu
         // Early out in case of invalid parameters
         if ( index < 0
              ||
-             index >= (int)m_values.Num()
+             index >= (int32)m_values.Num()
 			 || 
-			 index >= (int)program.m_parameters.Num()
+			 index >= (int32)program.m_parameters.Num()
              ||
-             program.m_parameters[index].m_type != PARAMETER_TYPE::T_PROJECTOR )
+             program.m_parameters[index].m_type != EParameterType::Projector )
         {
 			check(false);
             return FProjector();
@@ -1060,7 +883,7 @@ namespace mu
         if (!pos)
         {
             // Return the single value
-            result = &m_values[index].Get<ParamProjectorType>();
+            result = &m_values[index].Get<FParamProjectorType>();
         }
 
         // Multivalue case
@@ -1070,10 +893,10 @@ namespace mu
 
             if ( index<m_multiValues.Num())
             {
-                const PARAMETER_VALUE* it = m_multiValues[index].Find(pos->m_pD->m_values);
+                const FParameterValue* it = m_multiValues[index].Find(pos->m_pD->m_values);
                 if (it)
                 {
-                    result = &it->Get<ParamProjectorType>();
+                    result = &it->Get<FParamProjectorType>();
                 }
             }
         }
@@ -1081,7 +904,7 @@ namespace mu
         // Multivalue parameter, but no multivalue set. Return single value.
         if (!result)
         {
-            result = &m_values[index].Get<ParamProjectorType>();
+            result = &m_values[index].Get<FParamProjectorType>();
         }
 
         return *result;
@@ -1089,8 +912,8 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void Parameters::GetProjectorValue( int ParameterIndex,
-		PROJECTOR_TYPE* OutType,
+	void Parameters::GetProjectorValue( int32 ParameterIndex,
+		EProjectorType* OutType,
 		FVector3f* OutPos,
 		FVector3f* OutDir,
 		FVector3f* OutUp,
@@ -1099,14 +922,14 @@ namespace mu
 		const Ptr<const RangeIndex>& pos ) const
 	{
 		check(ParameterIndex >=0 && ParameterIndex <m_pD->m_values.Num() );
-		check( GetType(ParameterIndex)== PARAMETER_TYPE::T_PROJECTOR );
+		check( GetType(ParameterIndex)== EParameterType::Projector );
 
         // Early out in case of invalid parameters
         if (ParameterIndex < 0
              ||
 			ParameterIndex >= m_pD->m_values.Num()
              ||
-             GetType(ParameterIndex) != PARAMETER_TYPE::T_PROJECTOR )
+             GetType(ParameterIndex) != EParameterType::Projector )
         {
             return;
         }
@@ -1126,7 +949,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void Parameters::SetProjectorValue( int ParameterIndex,
+	void Parameters::SetProjectorValue( int32 ParameterIndex,
 		const FVector3f& pos,
 		const FVector3f& dir,
 		const FVector3f& up,
@@ -1135,25 +958,25 @@ namespace mu
         const Ptr<const RangeIndex>& RangePosition)
 	{
 		check(ParameterIndex >=0 && ParameterIndex <m_pD->m_values.Num() );
-		check( GetType(ParameterIndex)== PARAMETER_TYPE::T_PROJECTOR );
+		check( GetType(ParameterIndex)== EParameterType::Projector );
 
         // Early out in case of invalid parameters
         if (ParameterIndex < 0
              ||
 			ParameterIndex >= m_pD->m_values.Num()
              ||
-             GetType(ParameterIndex) != PARAMETER_TYPE::T_PROJECTOR )
+             GetType(ParameterIndex) != EParameterType::Projector )
         {
             return;
         }
 
 	    // Parameters cannot change the projector type anymore
 		FProjector Value;
-        Value.type = PROJECTOR_TYPE::COUNT;
+        Value.type = EProjectorType::Count;
         if (m_pD->m_pModel)
         {
             const FProgram& program = m_pD->m_pModel->GetPrivate()->m_program;
-            const FProjector& Projector = program.m_parameters[ParameterIndex].m_defaultValue.Get<ParamProjectorType>();
+            const FProjector& Projector = program.m_parameters[ParameterIndex].m_defaultValue.Get<FParamProjectorType>();
             Value.type = Projector.type;
         }
 
@@ -1173,7 +996,7 @@ namespace mu
                 m_pD->m_multiValues[ParameterIndex].Empty();
             }
 
-            m_pD->m_values[ParameterIndex].Set<ParamProjectorType>(Value);
+            m_pD->m_values[ParameterIndex].Set<FParamProjectorType>(Value);
         }
 
         // Multivalue case
@@ -1186,17 +1009,17 @@ namespace mu
                 m_pD->m_multiValues.SetNum(ParameterIndex+1);
             }
 
-			TMap< TArray<int32_t>, PARAMETER_VALUE >& m = m_pD->m_multiValues[ParameterIndex];
-			PARAMETER_VALUE& it = m.FindOrAdd(RangePosition->m_pD->m_values);
-            it.Set<ParamProjectorType>(Value);
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->m_multiValues[ParameterIndex];
+			FParameterValue& it = m.FindOrAdd(RangePosition->m_pD->m_values);
+            it.Set<FParamProjectorType>(Value);
         }
     }
 
 
     //---------------------------------------------------------------------------------------------
-    bool Parameters::HasSameValue( int thisParamIndex,
+    bool Parameters::HasSameValue( int32 thisParamIndex,
                                    const ParametersPtrConst& other,
-                                   int otherParamIndex ) const
+                                   int32 otherParamIndex ) const
     {
         if ( GetType(thisParamIndex) != other->GetType(otherParamIndex) )
         {
@@ -1209,14 +1032,14 @@ namespace mu
         }
 
         size_t thisNumMultiValues = 0;
-        bool thisHasMultiValues = int(m_pD->m_multiValues.Num()) > thisParamIndex;
+        bool thisHasMultiValues = int32(m_pD->m_multiValues.Num()) > thisParamIndex;
         if (thisHasMultiValues)
         {
             thisNumMultiValues = m_pD->m_multiValues[thisParamIndex].Num();
         }
 
         size_t otherNumMultiValues = 0;
-        bool otherHasMultiValues = int(other->m_pD->m_multiValues.Num()) > otherParamIndex;
+        bool otherHasMultiValues = int32(other->m_pD->m_multiValues.Num()) > otherParamIndex;
         if (otherHasMultiValues)
         {
             otherNumMultiValues = other->m_pD->m_multiValues[otherParamIndex].Num();
@@ -1245,9 +1068,9 @@ namespace mu
 	{
 		const FProgram& program = m_pModel->GetPrivate()->m_program;
 
-		int result = -1;
+		int32 result = -1;
 
-		for( int i=0; result<0 && i<(int)program.m_parameters.Num(); ++i )
+		for( int32 i=0; result<0 && i<(int32)program.m_parameters.Num(); ++i )
 		{
 			const FParameterDesc& p = program.m_parameters[i];
 
@@ -1287,40 +1110,40 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int RangeIndex::GetRangeCount() const
+    int32 RangeIndex::GetRangeCount() const
     {
-        return int( m_pD->m_values.Num() );
+        return int32( m_pD->m_values.Num() );
     }
 
 
     //---------------------------------------------------------------------------------------------
-    const FString& RangeIndex::GetRangeName( int index ) const
+    const FString& RangeIndex::GetRangeName( int32 index ) const
     {
         check( index >= 0 && index < GetRangeCount() );
-        check( index < int(m_pD->m_pParameters->GetPrivate()->m_values.Num()) );
+        check( index < int32(m_pD->m_pParameters->GetPrivate()->m_values.Num()) );
         TSharedPtr<const Model> pModel = m_pD->m_pParameters->GetPrivate()->m_pModel;
         check(pModel);
-        check( index < int(pModel->GetPrivate()->m_program.m_ranges.Num()) );
+        check( index < int32(pModel->GetPrivate()->m_program.m_ranges.Num()) );
 
         return pModel->GetPrivate()->m_program.m_ranges[index].m_name;
     }
 
 
     //---------------------------------------------------------------------------------------------
-    const FString& RangeIndex::GetRangeUid( int index ) const
+    const FString& RangeIndex::GetRangeUid( int32 index ) const
     {
         check( index >= 0 && index < GetRangeCount() );
-        check( index < int(m_pD->m_pParameters->GetPrivate()->m_values.Num()) );
+        check( index < int32(m_pD->m_pParameters->GetPrivate()->m_values.Num()) );
 		TSharedPtr<const Model> pModel = m_pD->m_pParameters->GetPrivate()->m_pModel;
 		check(pModel);
-        check( index < int(pModel->GetPrivate()->m_program.m_ranges.Num()) );
+        check( index < int32(pModel->GetPrivate()->m_program.m_ranges.Num()) );
 
         return pModel->GetPrivate()->m_program.m_ranges[index].m_uid;
     }
 
 
     //---------------------------------------------------------------------------------------------
-    void RangeIndex::SetPosition( int index, int position )
+    void RangeIndex::SetPosition( int32 index, int32 position )
     {
         check( index >= 0 && index < GetRangeCount() );
         if ( index >= 0 && index < GetRangeCount() )
@@ -1331,7 +1154,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int RangeIndex::GetPosition( int index ) const
+    int32 RangeIndex::GetPosition( int32 index ) const
     {
         check( index >= 0 && index < GetRangeCount() );
         if ( index >= 0 && index < GetRangeCount() )

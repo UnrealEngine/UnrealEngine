@@ -18,11 +18,11 @@ namespace mu
 
         int32 buffer = -1;
 		int32 channel = -1;
-		Applied->GetVertexBuffers().FindChannel( MBS_TEXCOORDS, TexCoordsIndex, &buffer, &channel );
+		Applied->GetVertexBuffers().FindChannel( EMeshBufferSemantic::TexCoords, TexCoordsIndex, &buffer, &channel );
 
         int32 layoutBuffer = -1;
         int32 layoutChannel = -1;
-        Applied->GetVertexBuffers().FindChannel( MBS_LAYOUTBLOCK, TexCoordsIndex, &layoutBuffer, &layoutChannel );
+        Applied->GetVertexBuffers().FindChannel( EMeshBufferSemantic::LayoutBlock, TexCoordsIndex, &layoutBuffer, &layoutChannel );
 
 		if (buffer < 0 || layoutBuffer < 0)
 		{
@@ -36,7 +36,7 @@ namespace mu
 		int32 components;
 		int32 offset;
 		Applied->GetVertexBuffers().GetChannel( buffer, channel, &semantic, &semanticIndex, &format, &components, &offset );
-		check( semantic == MBS_TEXCOORDS );
+		check( semantic == EMeshBufferSemantic::TexCoords );
 
         uint8* pData = Applied->GetVertexBuffers().GetBufferData( buffer );
 		int32 elemSize = Applied->GetVertexBuffers().GetElementSize( buffer );
@@ -70,7 +70,7 @@ namespace mu
         check( Applied->GetVertexBuffers().Buffers[layoutBuffer].Channels[layoutChannel].ComponentCount==1 );
 
         const uint16* InLayoutData = reinterpret_cast<const uint16*>( Applied->GetVertexBuffers().GetBufferData( layoutBuffer ) );
-		UntypedMeshBufferIterator ItLayoutData(Applied->GetVertexBuffers(), MBS_LAYOUTBLOCK, TexCoordsIndex);
+		UntypedMeshBufferIterator ItLayoutData(Applied->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, TexCoordsIndex);
 
 		// In some corner case involving automatic LODs and remove meshes behaving differently among them we may need to remove vertices that don't 
 		// have any block in the current layout. Track them here.
@@ -80,14 +80,14 @@ namespace mu
 		for ( int32 v=0; v<Applied->GetVertexBuffers().GetElementCount(); ++v )
 		{
 			uint64 BlockId = 0;
-			if (ItLayoutData.GetFormat() == MBF_UINT16)
+			if (ItLayoutData.GetFormat() == EMeshBufferFormat::UInt16)
 			{
 				// Relative blocks.
 				const uint16* SourceIds = reinterpret_cast<const uint16*>(ItLayoutData.ptr());
 				BlockId = *SourceIds;
 				BlockId = BlockId | (uint64(Applied->MeshIDPrefix) << 32);
 			}
-			else if (ItLayoutData.GetFormat() == MBF_UINT64)
+			else if (ItLayoutData.GetFormat() == EMeshBufferFormat::UInt64)
 			{
 				// Absolute blocks.
 				const uint64* SourceIds = reinterpret_cast<const uint64*>(ItLayoutData.ptr());
@@ -114,7 +114,7 @@ namespace mu
 
 			switch( format )
 			{
-			case MBF_FLOAT32:
+			case EMeshBufferFormat::Float32:
 			{
 				FVector2f uv;
 				FMemory::Memcpy( &uv, pVertices, sizeof(float)*2 );
@@ -124,7 +124,7 @@ namespace mu
 				break;
 			}
 
-			case MBF_FLOAT16:
+			case EMeshBufferFormat::Float16:
 			{
 				// TODO: Optimise
 				FFloat16* pUV = reinterpret_cast<FFloat16*>( pVertices );
@@ -139,10 +139,10 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT32:
-			case MBF_NINT32:
-			case MBF_UINT32:
-			case MBF_INT32:
+			case EMeshBufferFormat::NUInt32:
+			case EMeshBufferFormat::NInt32:
+			case EMeshBufferFormat::UInt32:
+			case EMeshBufferFormat::Int32:
 			{
 				// TODO: Optimise
                 uint32* pUV = reinterpret_cast<uint32*>( pVertices );
@@ -157,10 +157,10 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT16:
-			case MBF_NINT16:
-			case MBF_UINT16:
-			case MBF_INT16:
+			case EMeshBufferFormat::NUInt16:
+			case EMeshBufferFormat::NInt16:
+			case EMeshBufferFormat::UInt16:
+			case EMeshBufferFormat::Int16:
 			{
 				// TODO: Optimise
                 uint16* pUV = reinterpret_cast<uint16*>( pVertices );
@@ -176,10 +176,10 @@ namespace mu
 				break;
 			}
 
-			case MBF_NUINT8:
-			case MBF_NINT8:
-			case MBF_UINT8:
-			case MBF_INT8:
+			case EMeshBufferFormat::NUInt8:
+			case EMeshBufferFormat::NInt8:
+			case EMeshBufferFormat::UInt8:
+			case EMeshBufferFormat::Int8:
 			{
 				// TODO: Optimise
                 uint8* pUV = reinterpret_cast<uint8*>( pVertices );

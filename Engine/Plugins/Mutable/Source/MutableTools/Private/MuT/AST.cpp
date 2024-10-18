@@ -1102,7 +1102,7 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
 
     case OP_TYPE::IM_LUMINANCE:
         res = GetImageDesc( op.args.ImageLuminance.base,returnBestOption, context );
-        res.m_format = EImageFormat::IF_L_UBYTE;
+        res.m_format = EImageFormat::L_UByte;
         break;
 
     case OP_TYPE::IM_INTERPOLATE:
@@ -1114,7 +1114,7 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
         res.m_size[0] = op.args.ImagePlainColour.size[0];
         res.m_size[1] = op.args.ImagePlainColour.size[1];
 		res.m_lods = op.args.ImagePlainColour.LODs;
-        check( res.m_format != EImageFormat::IF_NONE );
+        check( res.m_format != EImageFormat::None );
         break;
 
     case OP_TYPE::IM_RESIZE:
@@ -1144,7 +1144,7 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
     case OP_TYPE::IM_GRADIENT:
         res.m_size[0] = op.args.ImageGradient.size[0];
         res.m_size[1] = op.args.ImageGradient.size[1];
-        res.m_format = EImageFormat::IF_RGB_UBYTE;
+        res.m_format = EImageFormat::RGB_UByte;
         break;
 
     case OP_TYPE::IM_BLANKLAYOUT:
@@ -1156,7 +1156,7 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
 
     case OP_TYPE::IM_BINARISE:
         res = GetImageDesc( op.args.ImageBinarise.base, returnBestOption, context );
-        res.m_format = EImageFormat::IF_L_UBYTE;
+        res.m_format = EImageFormat::L_UByte;
         break;
 
     case OP_TYPE::IM_DISPLACE:

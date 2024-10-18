@@ -320,8 +320,8 @@ namespace mu
             param.m_name = CacheKey.Table->GetName();
         }
         
-		param.m_type = PARAMETER_TYPE::T_INT;
-        param.m_defaultValue.Set<ParamIntType>(0);
+		param.m_type = EParameterType::Int;
+        param.m_defaultValue.Set<FParamIntType>(0);
 
 		// Add the possible values
 		{
@@ -343,7 +343,7 @@ namespace mu
 				nullValue.m_value = -1;
 				nullValue.m_name = "None";
 				param.m_possibleValues.Add(nullValue);
-				param.m_defaultValue.Set<ParamIntType>(nullValue.m_value);
+				param.m_defaultValue.Set<FParamIntType>(nullValue.m_value);
 			}
 
 			// Add every row
@@ -365,13 +365,13 @@ namespace mu
 				// Set the first row as the default one (if there is none option)
 				if (RowIndex == 0 && !bAddNoneOption)
 				{
-					param.m_defaultValue.Set<ParamIntType>(value.m_value);
+					param.m_defaultValue.Set<FParamIntType>(value.m_value);
 				}
 				
 				// Set the selected row as default (if exists)
 				if (value.m_name == DefaultRowName)
 				{
-					param.m_defaultValue.Set<ParamIntType>(value.m_value);
+					param.m_defaultValue.Set<FParamIntType>(value.m_value);
 				}
             }
         }
@@ -454,7 +454,7 @@ namespace mu
 			}
 			else
 			{
-				BlendOp = GenerateMissingImageCode(TEXT("Patch top image"), EImageFormat::IF_RGB_UBYTE, nullptr, ImageOptions);
+				BlendOp = GenerateMissingImageCode(TEXT("Patch top image"), EImageFormat::RGB_UByte, nullptr, ImageOptions);
 			}
 			BlendOp = GenerateImageFormat(BlendOp, InBlockOp->GetImageDesc().m_format);
 			BlendOp = GenerateImageSize(BlendOp, ImageOptions.RectSize);
@@ -492,7 +492,7 @@ namespace mu
 			{
 				MaskOp = RectConstantOp;
 			}
-			MaskOp = GenerateImageFormat(MaskOp, EImageFormat::IF_L_UBYTE);
+			MaskOp = GenerateImageFormat(MaskOp, EImageFormat::L_UByte);
 			MaskOp = GenerateImageSize(MaskOp, ImageOptions.RectSize);
 			LayerOp->mask = MaskOp;
 
@@ -817,7 +817,7 @@ namespace mu
 				FInt32Point BlockSize = BlockRectInPixels.Size();
 				if (!PatchMask)
 				{
-					PatchMask = new mu::Image(BlockSize[0], BlockSize[1], 1, mu::EImageFormat::IF_L_UBYTE, mu::EInitializationType::Black);
+					PatchMask = new mu::Image(BlockSize[0], BlockSize[1], 1, mu::EImageFormat::L_UByte, mu::EInitializationType::Black);
 				}
 
 				uint8* Pixels = PatchMask->GetMipData(0);
@@ -1236,7 +1236,7 @@ namespace mu
 							fop->SourceChannels[1] = swizzleNode->GetPrivate()->m_sourceChannels[1];
 							fop->SourceChannels[2] = swizzleNode->GetPrivate()->m_sourceChannels[2];
 							fop->SourceChannels[3] = swizzleNode->GetPrivate()->m_sourceChannels[3];
-							check(fop->Format != EImageFormat::IF_NONE);
+							check(fop->Format != EImageFormat::None);
 							imageAd = fop;
 						}
 
@@ -1258,7 +1258,7 @@ namespace mu
 							fop->Format = formatNode->GetPrivate()->m_format;
 							fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
 							fop->Source = imageAd;
-							check(fop->Format != EImageFormat::IF_NONE);
+							check(fop->Format != EImageFormat::None);
 							imageAd = fop;
 						}
 
@@ -1298,7 +1298,7 @@ namespace mu
 							if (formatNode)
 							{
 								LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_formatIfAlpha;
-								if (LayoutBlockDesc.FinalFormat == EImageFormat::IF_NONE)
+								if (LayoutBlockDesc.FinalFormat == EImageFormat::None)
 								{
 									LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_format;
 								}
@@ -1408,13 +1408,13 @@ namespace mu
 									fop->Sources[ChannelIndex] = imageAd;
 									fop->SourceChannels[ChannelIndex] = swizzleNode->GetPrivate()->m_sourceChannels[ChannelIndex];
 								}
-								check(fop->Format != EImageFormat::IF_NONE);
+								check(fop->Format != EImageFormat::None);
 								imageAd = fop;
 							}
 
-							// Apply mipmap and format if necessary, skip if format is IF_NONE (possibly because a block was skipped above)
+							// Apply mipmap and format if necessary, skip if format is None (possibly because a block was skipped above)
 							bool bNeedsMips =
-								(mipmapNode && LayoutBlockDesc.FinalFormat != EImageFormat::IF_NONE)
+								(mipmapNode && LayoutBlockDesc.FinalFormat != EImageFormat::None)
 								||
 								LayoutBlockDesc.bBlocksHaveMips;
 
@@ -1461,7 +1461,7 @@ namespace mu
 								fop->Format = formatNode->GetPrivate()->m_format;
 								fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
 								fop->Source = imageAd;
-								check(fop->Format != EImageFormat::IF_NONE);
+								check(fop->Format != EImageFormat::None);
 								imageAd = fop;
 							}
 
@@ -2328,7 +2328,7 @@ namespace mu
 					GenerateImage(ClipOptions, ClipMaskResult, TypedClipNode->ClipMask);
 
 					// It could be IF_L_UBIT, but since this should be optimized out at compile time, leave the most cpu efficient.
-					op->MaskImage = GenerateImageFormat(ClipMaskResult.op, mu::EImageFormat::IF_L_UBYTE);
+					op->MaskImage = GenerateImageFormat(ClipMaskResult.op, mu::EImageFormat::L_UByte);
 
 					if (!op->MaskImage)
 					{
@@ -2621,7 +2621,7 @@ namespace mu
 			Out.BlockPixelsY = FMath::Max(1, BlockDesc.m_size[1] / LayoutCellSize[1]);
 			Out.bBlocksHaveMips = BlockDesc.m_lods > 1;
 
-			if (Out.FinalFormat==EImageFormat::IF_NONE)
+			if (Out.FinalFormat==EImageFormat::None)
 			{
 				Out.FinalFormat = BlockDesc.m_format;
 			}

@@ -23,12 +23,12 @@ namespace mu
 			return FormatA;
 		}
 
-		if (FormatA == EImageFormat::IF_NONE)
+		if (FormatA == EImageFormat::None)
 		{
 			return FormatA;
 		}
 
-		if (FormatB == EImageFormat::IF_NONE)
+		if (FormatB == EImageFormat::None)
 		{
 			return FormatB;
 		}
@@ -43,14 +43,14 @@ namespace mu
 			return FormatB;
 		}
 
-        if (FormatA == EImageFormat::IF_BC2 || FormatA == EImageFormat::IF_BC3 
-			|| FormatA == EImageFormat::IF_ASTC_4x4_RGBA_LDR || FormatA == EImageFormat::IF_ASTC_6x6_RGBA_LDR || FormatA == EImageFormat::IF_ASTC_8x8_RGBA_LDR || FormatA == EImageFormat::IF_ASTC_10x10_RGBA_LDR)
+        if (FormatA == EImageFormat::BC2 || FormatA == EImageFormat::BC3 
+			|| FormatA == EImageFormat::ASTC_4x4_RGBA_LDR || FormatA == EImageFormat::ASTC_6x6_RGBA_LDR || FormatA == EImageFormat::ASTC_8x8_RGBA_LDR || FormatA == EImageFormat::ASTC_10x10_RGBA_LDR)
 		{	
 			return FormatA;
 		}
 
-        if (FormatB == EImageFormat::IF_BC2 || FormatB == EImageFormat::IF_BC3
-			|| FormatB == EImageFormat::IF_ASTC_4x4_RGBA_LDR || FormatB == EImageFormat::IF_ASTC_6x6_RGBA_LDR || FormatB == EImageFormat::IF_ASTC_8x8_RGBA_LDR || FormatB == EImageFormat::IF_ASTC_10x10_RGBA_LDR)
+        if (FormatB == EImageFormat::BC2 || FormatB == EImageFormat::BC3
+			|| FormatB == EImageFormat::ASTC_4x4_RGBA_LDR || FormatB == EImageFormat::ASTC_6x6_RGBA_LDR || FormatB == EImageFormat::ASTC_8x8_RGBA_LDR || FormatB == EImageFormat::ASTC_10x10_RGBA_LDR)
 
 		{
 			return FormatB;
@@ -67,20 +67,20 @@ namespace mu
     {
 		InFormat = GetUncompressedFormat(InFormat);
 
-		if (InFormat == EImageFormat::IF_NONE)
+		if (InFormat == EImageFormat::None)
 		{
 			return InFormat;
 		}
 
 		switch (InFormat)
 		{
-		case EImageFormat::IF_L_UBYTE: 
+		case EImageFormat::L_UByte: 
 		{
-			return EImageFormat::IF_RGB_UBYTE;
+			return EImageFormat::RGB_UByte;
 		}
-		case EImageFormat::IF_RGB_UBYTE:
-		case EImageFormat::IF_RGBA_UBYTE:
-		case EImageFormat::IF_BGRA_UBYTE:
+		case EImageFormat::RGB_UByte:
+		case EImageFormat::RGBA_UByte:
+		case EImageFormat::BGRA_UByte:
 		{
 			return InFormat;
 		}
@@ -90,7 +90,7 @@ namespace mu
 		}
 		}
 
-		return EImageFormat::IF_NONE;
+		return EImageFormat::None;
     }
 
     //---------------------------------------------------------------------------------------------
@@ -121,264 +121,264 @@ namespace mu
 
 		switch(SrcFormat)
 		{
-			case EImageFormat::IF_BC1:
+			case EImageFormat::BC1:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC1_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC1_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_BC2:
+			case EImageFormat::BC2:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC2_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC2_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_BC3:
+			case EImageFormat::BC3:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC3_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC3_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_BC4:
+			case EImageFormat::BC4:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC4_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC4_To_RGBSubImage);
 				}
-				if (DestFormat == EImageFormat::IF_L_UBYTE)
+				if (DestFormat == EImageFormat::L_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC4_To_LSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_BC5:
+			case EImageFormat::BC5:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC5_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::BC5_To_RGBSubImage);
 				}
 				break;
 			}
 	
-			case EImageFormat::IF_ASTC_4x4_RGBA_LDR:
+			case EImageFormat::ASTC_4x4_RGBA_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGBAL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGBAL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_4x4_RGB_LDR:
+			case EImageFormat::ASTC_4x4_RGB_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGBL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGBL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_4x4_RG_LDR:
+			case EImageFormat::ASTC_4x4_RG_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC4x4RGL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_6x6_RGBA_LDR:
+			case EImageFormat::ASTC_6x6_RGBA_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGBAL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGBAL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_6x6_RGB_LDR:
+			case EImageFormat::ASTC_6x6_RGB_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGBL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGBL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_6x6_RG_LDR:
+			case EImageFormat::ASTC_6x6_RG_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC6x6RGL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_8x8_RGBA_LDR:
+			case EImageFormat::ASTC_8x8_RGBA_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGBAL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGBAL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_8x8_RGB_LDR:
+			case EImageFormat::ASTC_8x8_RGB_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGBL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGBL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_8x8_RG_LDR:
+			case EImageFormat::ASTC_8x8_RG_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC8x8RGL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_10x10_RGBA_LDR:
+			case EImageFormat::ASTC_10x10_RGBA_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGBAL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGBAL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_10x10_RGB_LDR:
+			case EImageFormat::ASTC_10x10_RGB_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGBL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGBL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_10x10_RG_LDR:
+			case EImageFormat::ASTC_10x10_RG_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC10x10RGL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_12x12_RGBA_LDR:
+			case EImageFormat::ASTC_12x12_RGBA_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGBAL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGBAL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_12x12_RGB_LDR:
+			case EImageFormat::ASTC_12x12_RGB_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGBL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGBL_To_RGBSubImage);
 				}
 				break;
 			}
 
-			case EImageFormat::IF_ASTC_12x12_RG_LDR:
+			case EImageFormat::ASTC_12x12_RG_LDR:
 			{
-				if (DestFormat == EImageFormat::IF_RGBA_UBYTE)
+				if (DestFormat == EImageFormat::RGBA_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGL_To_RGBASubImage);
 				}
-				else if (DestFormat == EImageFormat::IF_RGB_UBYTE)
+				else if (DestFormat == EImageFormat::RGB_UByte)
 				{
 					return DecompressionFuncRefType(miro::SubImageDecompression::ASTC12x12RGL_To_RGBSubImage);
 				}

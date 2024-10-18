@@ -144,7 +144,7 @@ namespace mu
 
     //    // Map from source vertex index, to new vertex index for used vertices.
     //    // These are indices as in the index buffer, not the absolute vertex index as in the
-    //    // vertexbuffer MBS_VERTEXINDEX buffers.
+    //    // vertexbuffer EMeshBufferSemantic::VertexIndex buffers.
 	//	TArray<int32> UsedVertexMap;
     //    TBitArray<> UsedFaces;
 	//	UsedVertexMap.Init(-1, Result->GetVertexCount());
@@ -152,8 +152,8 @@ namespace mu
     //    {
     //        if ( Result->GetIndexBuffers().GetElementSize(0)==4 )
     //        {
-    //            MeshBufferIteratorConst<MBF_UINT32,uint32,1> itSource( Result->GetIndexBuffers(), MBS_VERTEXINDEX );
-    //            MeshBufferIterator<MBF_UINT32,uint32,1> itDest( Result->GetIndexBuffers(), MBS_VERTEXINDEX );
+    //            MeshBufferIteratorConst<EMeshBufferFormat::UInt32,uint32,1> itSource( Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
+    //            MeshBufferIterator<EMeshBufferFormat::UInt32,uint32,1> itDest( Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
 
     //            int32 IndexCount = Result->GetIndexCount();
 	//			check(IndexCount%3==0);
@@ -202,8 +202,8 @@ namespace mu
 
     //        else if ( Result->GetIndexBuffers().GetElementSize(0)==2 )
     //        {
-    //            MeshBufferIteratorConst<MBF_UINT16,uint16,1> itSource( Result->GetIndexBuffers(), MBS_VERTEXINDEX );
-    //            MeshBufferIterator<MBF_UINT16,uint16,1> itDest( Result->GetIndexBuffers(), MBS_VERTEXINDEX );
+    //            MeshBufferIteratorConst<EMeshBufferFormat::UInt16,uint16,1> itSource( Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
+    //            MeshBufferIterator<EMeshBufferFormat::UInt16,uint16,1> itDest( Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
 
     //            int32 indexCount = Result->GetIndexCount();
     //            for ( int32 f=0; f<indexCount/3; ++f )
@@ -341,7 +341,7 @@ namespace mu
     { 
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveVerticesWithCullSet);
 		
-        const UntypedMeshBufferIterator IndicesBegin(Result->GetIndexBuffers(), MBS_VERTEXINDEX);
+        const UntypedMeshBufferIterator IndicesBegin(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 		
         const int32 NumFaces = Result->GetFaceCount();
         const int32 NumVertices = Result->GetVertexCount();

@@ -137,14 +137,14 @@ namespace Private
 
 }
 
-    MUTABLE_DEFINE_ENUM_SERIALISABLE(PARAMETER_TYPE)
-    MUTABLE_DEFINE_ENUM_SERIALISABLE(PROJECTOR_TYPE)
+    MUTABLE_DEFINE_ENUM_SERIALISABLE(EParameterType)
+    MUTABLE_DEFINE_ENUM_SERIALISABLE(EProjectorType)
 
 
     /** Description of a projector to project an image on a mesh. */
     struct FProjector
     {
-        PROJECTOR_TYPE type = PROJECTOR_TYPE::PLANAR;
+        EProjectorType type = EProjectorType::Planar;
         FVector3f position = {0,0,0};
 		FVector3f direction = {0,0,0};
 		FVector3f up = {0,0,0};
@@ -248,23 +248,23 @@ namespace Private
 	};
 
 
-	using ParamBoolType = bool;
-	using ParamIntType = int32;
-	using ParamFloatType = float;
-	using ParamColorType = FVector4f;
-	using ParamProjectorType = Private::TIndirectObject<FProjector>;
-	using ParamImageType = FName;
-	using ParamStringType = Private::TIndirectObject<FString>;
-	using ParamMatrixType = Private::TIndirectObject<FMatrix44f>;
+	using FParamBoolType = bool;
+	using FParamIntType = int32;
+	using FParamFloatType = float;
+	using FParamColorType = FVector4f;
+	using FParamProjectorType = Private::TIndirectObject<FProjector>;
+	using FParamImageType = FName;
+	using FParamStringType = Private::TIndirectObject<FString>;
+	using FParamMatrixType = Private::TIndirectObject<FMatrix44f>;
 	
-	using PARAMETER_VALUE = TVariant<
-            ParamBoolType, ParamIntType, ParamFloatType, ParamColorType, ParamProjectorType, ParamImageType, ParamStringType, ParamMatrixType>;
+	using FParameterValue = TVariant<
+            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamImageType, FParamStringType, FParamMatrixType>;
 
-    // static_assert to track PARAMETER_VALUE size changes. It is ok to change if needed.
-    static_assert(sizeof(PARAMETER_VALUE) == 8*4, "PARAMETER_VALUE size has changed.");
+    // static_assert to track ParameterValue size changes. It is ok to change if needed.
+    static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");
 
 	// TVariant currently does not support this operator. Once supported remove it.
-	inline bool operator==(const PARAMETER_VALUE& ValueA, const PARAMETER_VALUE& ValueB)
+	inline bool operator==(const FParameterValue& ValueA, const FParameterValue& ValueB)
 	{
 		const int32 IndexA = ValueA.GetIndex();
 		const int32 IndexB = ValueB.GetIndex();
@@ -289,9 +289,9 @@ namespace Private
         //! Unique id (provided externally, so no actual guarantee that it is unique.)
 		FGuid m_uid;
 
-        PARAMETER_TYPE m_type = PARAMETER_TYPE::T_NONE;
+        EParameterType m_type = EParameterType::None;
 
-        PARAMETER_VALUE m_defaultValue;
+        FParameterValue m_defaultValue;
 
         //! Ranges, if the parameter is multi-dimensional. The indices refer to the Model's program
         //! vector of range descriptors.
@@ -437,12 +437,12 @@ namespace Private
         TSharedPtr<const Model> m_pModel;
  
         //! Values for the parameters if they are not multidimensional.
-		TArray<PARAMETER_VALUE> m_values;
+		TArray<FParameterValue> m_values;
 
 
         //! If the parameter is multidemensional, the values are stored here.
         //! The key of the map is the vector of values stored in a RangeIndex
-		TArray< TMap< TArray<int32>, PARAMETER_VALUE > > m_multiValues;
+		TArray< TMap< TArray<int32>, FParameterValue > > m_multiValues;
 
 
         //!

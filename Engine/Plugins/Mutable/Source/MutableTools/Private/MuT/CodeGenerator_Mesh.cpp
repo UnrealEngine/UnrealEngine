@@ -201,12 +201,12 @@ namespace mu
 		// Get the information about the texture coordinates channel
 		int32 TexCoordsBufferIndex = -1;
 		int32 TexCoordsChannelIndex = -1;
-		Mesh->GetVertexBuffers().FindChannel(MBS_TEXCOORDS, LayoutChannel, &TexCoordsBufferIndex, &TexCoordsChannelIndex);
+		Mesh->GetVertexBuffers().FindChannel(EMeshBufferSemantic::TexCoords, LayoutChannel, &TexCoordsBufferIndex, &TexCoordsChannelIndex);
 		check(TexCoordsBufferIndex >= 0);
 		check(TexCoordsChannelIndex >= 0);
 
 		const FMeshBufferChannel& TexCoordsChannel = Mesh->VertexBuffers.Buffers[TexCoordsBufferIndex].Channels[TexCoordsChannelIndex];
-		check(TexCoordsChannel.Semantic == MBS_TEXCOORDS);
+		check(TexCoordsChannel.Semantic == EMeshBufferSemantic::TexCoords);
 
 		uint8* TexCoordData = Mesh->GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
 		int32 elemSize = Mesh->GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
@@ -225,11 +225,11 @@ namespace mu
 			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 			{
 				FVector2f& UV = TexCoords[VertexIndex];
-				if (TexCoordsChannel.Format == MBF_FLOAT32)
+				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
 				{
 					UV = *((FVector2f*)pVertices);
 				}
-				else if (TexCoordsChannel.Format == MBF_FLOAT16)
+				else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
 				{
 					const FFloat16* pUV = reinterpret_cast<const FFloat16*>(pVertices);
 					UV = FVector2f(float(pUV[0]), float(pUV[1]));
@@ -284,7 +284,7 @@ namespace mu
 		constexpr uint16 NullBlockId = MAX_uint16 - 1;
 		LayoutData.Init(NullBlockId, NumVertices);
 
-		UntypedMeshBufferIteratorConst ItIndices(Mesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+		UntypedMeshBufferIteratorConst ItIndices(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 		for (int32 TriangleIndex = 0;  TriangleIndex < NumTriangles; ++TriangleIndex)
 		{
 			uint32 Index0 = ItIndices.GetAsUINT32();
@@ -499,9 +499,9 @@ namespace mu
 
 			// TODO
 			check(Layout->GetBlockCount() < MAX_uint16);
-			const EMeshBufferSemantic LayoutSemantic = MBS_LAYOUTBLOCK;
+			const EMeshBufferSemantic LayoutSemantic = EMeshBufferSemantic::LayoutBlock;
 			const int32 LayoutSemanticIndex = int32(LayoutChannel);
-			const EMeshBufferFormat LayoutFormat = bUseAbsoluteBlockIds ? MBF_UINT64 : MBF_UINT16;
+			const EMeshBufferFormat LayoutFormat = bUseAbsoluteBlockIds ? EMeshBufferFormat::UInt64 : EMeshBufferFormat::UInt16;
 			const int32 LayoutComponents = 1;
 			const int32 LayoutOffset = 0;
 			int32 ElementSize = bUseAbsoluteBlockIds ? sizeof(uint64) : sizeof(uint16);
@@ -561,12 +561,12 @@ namespace mu
 				}
 
 				// Copy UVs
-				if (TexCoordsChannel.Format == MBF_FLOAT32)
+				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
 				{
 					FVector2f* pUV = reinterpret_cast<FVector2f*>(pVertices);
 					*pUV = UV;
 				}
-				else if (TexCoordsChannel.Format == MBF_FLOAT16)
+				else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
 				{
 					FFloat16* pUV = reinterpret_cast<FFloat16*>(pVertices);
 					pUV[0] = FFloat16(UV[0]);
@@ -741,7 +741,7 @@ namespace mu
 		// UE only has position and normal morph data, optimize for this case if indicated. 
 		if (node.bOnlyPositionAndNormal)
 		{
-			op->Channels = { {static_cast<uint8>(MBS_POSITION), 0}, {static_cast<uint8>(MBS_NORMAL), 0} };
+			op->Channels = { {static_cast<uint8>(EMeshBufferSemantic::Position), 0}, {static_cast<uint8>(EMeshBufferSemantic::Normal), 0} };
 		}
 
         // Base
@@ -882,7 +882,7 @@ namespace mu
 
                     for ( size_t c=0; c<node.m_channels.Num(); ++c)
                     {
-                        check( node.m_channels[c].semantic < 256 );
+                        check( int32(node.m_channels[c].semantic) < 256 );
 						check(node.m_channels[c].semanticIndex < 256);
 						
 						ASTOpMeshDifference::FChannel Channel;
@@ -901,7 +901,7 @@ namespace mu
         if (!count)
         {
             // TODO
-            //op.args.MeshInterpolate.target[0] = GenerateMissingImageCode( "First mesh", IF_RGB_UBYTE );
+            //op.args.MeshInterpolate.target[0] = GenerateMissingImageCode( "First mesh", RGB_UByte );
             ErrorLog->GetPrivate()->Add
                 ( "Mesh interpolation: at least the first mesh is required.",
                   ELMT_ERROR, InterpolateNode->GetMessageContext());

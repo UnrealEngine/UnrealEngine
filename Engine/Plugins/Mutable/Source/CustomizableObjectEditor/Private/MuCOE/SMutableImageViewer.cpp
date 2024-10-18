@@ -265,9 +265,9 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 			mu::Ptr<const mu::Image> ImageToConvert = MutableImage;
 
 			// \TODO: This test is a bit weak
-			if (MutableImage->GetFormat() >= mu::EImageFormat::IF_ASTC_4x4_RGB_LDR
+			if (MutableImage->GetFormat() >= mu::EImageFormat::ASTC_4x4_RGB_LDR
 				&&
-				MutableImage->GetFormat() <= mu::EImageFormat::IF_ASTC_10x10_RG_LDR)
+				MutableImage->GetFormat() <= mu::EImageFormat::ASTC_10x10_RG_LDR)
 			{
 				mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
 				int32 Quality = 4;

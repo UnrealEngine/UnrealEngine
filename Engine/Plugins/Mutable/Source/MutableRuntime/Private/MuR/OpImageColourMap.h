@@ -17,7 +17,7 @@ namespace mu
 		check(SourceImage->GetLODCount() == MaskImage->GetLODCount() || bOnlyOneMip);
 		check(SourceImage->GetFormat() == DestImage->GetFormat());
 		check(SourceImage->GetSize() == DestImage->GetSize());
-		check(MaskImage->GetFormat() == EImageFormat::IF_L_UBYTE);
+		check(MaskImage->GetFormat() == EImageFormat::L_UByte);
 
 		// Generic implementation
 
@@ -58,7 +58,7 @@ namespace mu
 
 			switch (SourceImage->GetFormat())
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{
@@ -73,7 +73,7 @@ namespace mu
 				}
 				break;
 			}
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{
@@ -93,7 +93,7 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGBA_UBYTE:
+			case EImageFormat::RGBA_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{
@@ -115,7 +115,7 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::BGRA_UByte:
 			{
 				for (int32 I = 0; I < NumElems; ++I)
 				{

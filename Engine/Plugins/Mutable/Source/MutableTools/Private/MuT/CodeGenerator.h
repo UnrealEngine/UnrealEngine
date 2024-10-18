@@ -249,7 +249,7 @@ namespace mu
 		TMap<uint64,TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
 
         /** List of image resources for every image formats that have been generated so far as palceholders for missing images. */
-        Ptr<Image> MissingImage[size_t(EImageFormat::IF_COUNT)];
+        Ptr<Image> MissingImage[size_t(EImageFormat::Count)];
 
 
         //! List of already used vertex ID groups that must be unique.
@@ -680,7 +680,7 @@ namespace mu
         struct FProjectorGenerationResult
         {
             Ptr<ASTOp> op;
-            PROJECTOR_TYPE type;
+            EProjectorType type;
         };
 
         typedef TMap<FGeneratedCacheKey,FProjectorGenerationResult> FGeneratedProjectorsMap;
@@ -814,7 +814,7 @@ namespace mu
 
 		struct FLayoutBlockDesc
 		{
-			EImageFormat FinalFormat = EImageFormat::IF_NONE;
+			EImageFormat FinalFormat = EImageFormat::None;
 			int32 BlockPixelsX = 0;
 			int32 BlockPixelsY = 0;
 			bool bBlocksHaveMips = false;

@@ -343,7 +343,7 @@ namespace mu
 		const TArrayView<const uint8> Data = DataStorage.GetLOD(0);
 
 		// Non-generic part
-		if (Format == EImageFormat::IF_RGB_UBYTE)
+		if (Format == EImageFormat::RGB_UByte)
 		{
 			int32 ByteOffset = BlockOffset * FormatData.BytesPerBlock
 					+ (BlockPixelY * FormatData.PixelsPerBlockX + BlockPixelX) * 3;
@@ -353,7 +353,7 @@ namespace mu
 			Result[2] = Data[ByteOffset + 2] / 255.0f;
 			Result[3] = 1.0f;
 		}
-		else if (Format == EImageFormat::IF_RGBA_UBYTE)
+		else if (Format == EImageFormat::RGBA_UByte)
 		{
 			int32 ByteOffset = BlockOffset * FormatData.BytesPerBlock
 					+ (BlockPixelY * FormatData.PixelsPerBlockX + BlockPixelX) * 4;
@@ -363,7 +363,7 @@ namespace mu
 			Result[2] = Data[ByteOffset + 2] / 255.0f;
 			Result[3] = Data[ByteOffset + 3] / 255.0f;
 		}
-		else if (Format == EImageFormat::IF_BGRA_UBYTE)
+		else if (Format == EImageFormat::BGRA_UByte)
 		{
 			int32 ByteOffset = BlockOffset * FormatData.BytesPerBlock
 					+ (BlockPixelY * FormatData.PixelsPerBlockX + BlockPixelX) * 4;
@@ -373,7 +373,7 @@ namespace mu
 			Result[2] = Data[ByteOffset + 0] / 255.0f;
 			Result[3] = Data[ByteOffset + 3] / 255.0f;
 		}
-		else if (Format== EImageFormat::IF_L_UBYTE)
+		else if (Format== EImageFormat::L_UByte)
 		{
 			int32 ByteOffset = BlockOffset * FormatData.BytesPerBlock
 					+ (BlockPixelY * FormatData.PixelsPerBlockX + BlockPixelX) * 1;
@@ -402,7 +402,7 @@ namespace mu
 		{
 			switch(GetFormat())
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				uint8 const * const DataPtr = DataView.GetData();
 
@@ -422,7 +422,7 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				uint8 const * const DataPtr = DataView.GetData();
 
@@ -442,8 +442,8 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGBA_UBYTE:
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::RGBA_UByte:
+			case EImageFormat::BGRA_UByte:
 			{
 				uint8 const * const DataPtr = DataView.GetData();
 
@@ -458,11 +458,11 @@ namespace mu
 				}
 
 				Result = I >= NumElems;
-				if (GetFormat() == EImageFormat::IF_RGBA_UBYTE)
+				if (GetFormat() == EImageFormat::RGBA_UByte)
 				{
 					OutColor = FVector4f(DataPtr[0], DataPtr[1], DataPtr[2], DataPtr[3]) / 255.0f;
 				}
-				else if (GetFormat() == EImageFormat::IF_BGRA_UBYTE)
+				else if (GetFormat() == EImageFormat::BGRA_UByte)
 				{
 					OutColor = FVector4f(DataPtr[2], DataPtr[1], DataPtr[0], DataPtr[3]) / 255.0f;
 				}
@@ -496,8 +496,8 @@ namespace mu
 		{
 			switch(GetFormat())
 			{
-			case EImageFormat::IF_RGBA_UBYTE:
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::RGBA_UByte:
+			case EImageFormat::BGRA_UByte:
 			{
 				const uint8* DataPtr = DataView.GetData() + 3;
 
@@ -514,7 +514,7 @@ namespace mu
 				break;
 			}
 
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				return true;
 				break;
@@ -576,13 +576,13 @@ namespace mu
 
 				switch (Format)
 				{
-				case EImageFormat::IF_L_UBYTE:
+				case EImageFormat::L_UByte:
 				{
 					bIsBlack = DataPtr[Y*Size.X + X] == 0;
 					break;
 				}
 
-				case EImageFormat::IF_RGB_UBYTE:
+				case EImageFormat::RGB_UByte:
 				{
 					constexpr uint32 ZeroValue = 0;
 					bIsBlack = FMemory::Memcmp(&ZeroValue, DataPtr + (Y*Size.X + X)*3, 3) == 0;
@@ -590,8 +590,8 @@ namespace mu
 					break;
 				}
 
-				case EImageFormat::IF_RGBA_UBYTE:
-				case EImageFormat::IF_BGRA_UBYTE:
+				case EImageFormat::RGBA_UByte:
+				case EImageFormat::BGRA_UByte:
 				{
 					constexpr uint32 ZeroValue = 0;
 					bIsBlack = FMemory::Memcmp(&ZeroValue, DataPtr + (Y*Size.X + X)*4, 4) == 0;
@@ -657,7 +657,7 @@ namespace mu
 
   //      switch ( m_format )
   //      {
-  //      case IF_L_UBYTE:
+  //      case L_UByte:
   //      {
   //          size_t rowStride = sx;
 
@@ -711,9 +711,9 @@ namespace mu
   //          break;
   //      }
 
-  //      case IF_RGB_UBYTE:
-  //      case IF_RGBA_UBYTE:
-  //      case IF_BGRA_UBYTE:
+  //      case RGB_UByte:
+  //      case RGBA_UByte:
+  //      case BGRA_UByte:
   //      {
   //          size_t bytesPerPixel = GetImageFormatData( m_format ).BytesPerBlock;
   //          size_t rowStride = sx * bytesPerPixel;
@@ -805,7 +805,7 @@ namespace mu
 
 		switch (Format)
 		{
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 		{
 			constexpr int32 BatchSizeInElems = 1 << 14; 
 			constexpr int32 ElemSizeInBytes  = 3;
@@ -850,8 +850,8 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_RGBA_UBYTE:
-		case EImageFormat::IF_BGRA_UBYTE:
+		case EImageFormat::RGBA_UByte:
+		case EImageFormat::BGRA_UByte:
 		{
 			constexpr int32 BatchSizeInElems = 1 << 14; 
 			constexpr int32 ElemSizeInBytes  = 4;
@@ -862,7 +862,7 @@ namespace mu
 			uint32 B = uint32(FMath::Clamp(255.0f * Color[2], 0.0f, 255.0f));
 			uint32 A = uint32(FMath::Clamp(255.0f * Color[3], 0.0f, 255.0f));
 		
-			const uint32 PixelData = Format == EImageFormat::IF_RGBA_UBYTE
+			const uint32 PixelData = Format == EImageFormat::RGBA_UByte
 					? R | (G << 8) | (B << 16) | (A << 24)
 					: B | (G << 8) | (R << 16) | (A << 24);
 
@@ -901,7 +901,7 @@ namespace mu
 			break;
 		}
 
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 		{
 			constexpr int32 BatchSizeInElems = 1 << 14; 
 			constexpr int32 ElemSizeInBytes  = 1;
@@ -933,7 +933,7 @@ namespace mu
 			// Generic case that supports compressed formats.
 			const FImageFormatData& FormatData = GetImageFormatData(Format);
 			Ptr<Image> BlockImage = CreateImage(
-						FormatData.PixelsPerBlockX, FormatData.PixelsPerBlockY, 1, EImageFormat::IF_RGBA_UBYTE, EInitializationType::NotInitialized);
+						FormatData.PixelsPerBlockX, FormatData.PixelsPerBlockY, 1, EImageFormat::RGBA_UByte, EInitializationType::NotInitialized);
 
 			const uint32 PixelData = 
 				  (uint32(FMath::Clamp(255.0f * Color[0], 0.0f, 255.0f)) << 0 ) |

@@ -60,7 +60,7 @@ namespace mu
 
 			// Case 1: Special semantics that may be implicit or relative
 			//---------------------------------------------------------------------------------
-			if (bHasSpecialSemantics && ResultChannel.Semantic == MBS_VERTEXINDEX)
+			if (bHasSpecialSemantics && ResultChannel.Semantic == EMeshBufferSemantic::VertexIndex)
 			{
 				bool bHasVertexIndices = (SourceBufferIndex >=0 );
 				if (bHasVertexIndices)
@@ -80,10 +80,10 @@ namespace mu
 					{
 						// Relative vertex IDs
 						check(IDPrefix);
-						check(SourceChannel.Format == MBF_UINT32);
+						check(SourceChannel.Format == EMeshBufferFormat::UInt32);
 						const uint32* SourceData = reinterpret_cast<const uint32*>(SourceBuffer.Data.GetData());
 
-						check(ResultChannel.Format == MBF_UINT64);
+						check(ResultChannel.Format == EMeshBufferFormat::UInt64);
 						uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
 
 						for (int32 i = 0; i < SourceElementCount; ++i)
@@ -100,7 +100,7 @@ namespace mu
 					// Implicit IDs
 					check(IDPrefix);
 
-					check(ResultChannel.Format == MBF_UINT64);
+					check(ResultChannel.Format == EMeshBufferFormat::UInt64);
 					uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
 
 					for (int32 VertexIndex = 0; VertexIndex < SourceElementCount; ++VertexIndex)
@@ -114,7 +114,7 @@ namespace mu
 				continue;
 			}
 
-			else if (bHasSpecialSemantics && ResultChannel.Semantic == MBS_LAYOUTBLOCK)
+			else if (bHasSpecialSemantics && ResultChannel.Semantic == EMeshBufferSemantic::LayoutBlock)
 			{
 				bool bHasBlockIds = (SourceBufferIndex >= 0);
 
@@ -132,10 +132,10 @@ namespace mu
 					else
 					{
 						// Relative vertex IDs
-						check(SourceChannel.Format == MBF_UINT16);
+						check(SourceChannel.Format == EMeshBufferFormat::UInt16);
 						const uint16* SourceData = reinterpret_cast<const uint16*>(SourceBuffer.Data.GetData());
 
-						check(ResultChannel.Format == MBF_UINT64);
+						check(ResultChannel.Format == EMeshBufferFormat::UInt64);
 						uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
 
 						for (int32 i = 0; i < SourceElementCount; ++i)
@@ -168,13 +168,13 @@ namespace mu
 
 				// If we have to add colour channels, we will add them as white, to be neutral.
 				// \todo: normal channels also should have special values.
-				if (ResultChannel.Semantic == MBS_COLOUR)
+				if (ResultChannel.Semantic == EMeshBufferSemantic::Color)
 				{
 					generated = true;
 
 					switch (ResultChannel.Format)
 					{
-					case MBF_FLOAT32:
+					case EMeshBufferFormat::Float32:
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
@@ -188,7 +188,7 @@ namespace mu
 						break;
 					}
 
-					case MBF_NUINT8:
+					case EMeshBufferFormat::NUInt8:
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
@@ -202,7 +202,7 @@ namespace mu
 						break;
 					}
 
-					case MBF_NUINT16:
+					case EMeshBufferFormat::NUInt16:
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
@@ -268,9 +268,9 @@ namespace mu
 					{
 						FMemory::Memcpy(pResultBuf, pSourceBuf, resultChannelSize);
 					}
-					else if (ResultChannel.Format == MBF_PACKEDDIR8_W_TANGENTSIGN
+					else if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign
 						||
-						ResultChannel.Format == MBF_PACKEDDIRS8_W_TANGENTSIGN)
+						ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
 					{
 						check(sourceComponents >= 3);
 						check(resultComponents == 4);
@@ -295,15 +295,15 @@ namespace mu
 
 						// Look for the full tangent space
 						int32 tanXBuf, tanXChan, tanYBuf, tanYChan, tanZBuf, tanZChan;
-						Source.FindChannel(MBS_TANGENT, ResultChannel.SemanticIndex, &tanXBuf, &tanXChan);
-						Source.FindChannel(MBS_BINORMAL, ResultChannel.SemanticIndex, &tanYBuf, &tanYChan);
-						Source.FindChannel(MBS_NORMAL, ResultChannel.SemanticIndex, &tanZBuf, &tanZChan);
+						Source.FindChannel(EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex, &tanXBuf, &tanXChan);
+						Source.FindChannel(EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex, &tanYBuf, &tanYChan);
+						Source.FindChannel(EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex, &tanZBuf, &tanZChan);
 
 						if (tanXBuf >= 0 && tanYBuf >= 0 && tanZBuf >= 0)
 						{
-							UntypedMeshBufferIteratorConst xIt(Source, MBS_TANGENT, ResultChannel.SemanticIndex);
-							UntypedMeshBufferIteratorConst yIt(Source, MBS_BINORMAL, ResultChannel.SemanticIndex);
-							UntypedMeshBufferIteratorConst zIt(Source, MBS_NORMAL, ResultChannel.SemanticIndex);
+							UntypedMeshBufferIteratorConst xIt(Source, EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex);
+							UntypedMeshBufferIteratorConst yIt(Source, EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex);
+							UntypedMeshBufferIteratorConst zIt(Source, EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex);
 
 							xIt += v;
 							yIt += v;
@@ -312,11 +312,11 @@ namespace mu
 							FMatrix44f Mat(xIt.GetAsVec3f(), yIt.GetAsVec3f(), zIt.GetAsVec3f(), FVector3f(0, 0, 0));
 
 							uint8 sign = 0;
-							if (ResultChannel.Format == MBF_PACKEDDIR8_W_TANGENTSIGN)
+							if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign)
 							{
 								sign = Mat.RotDeterminant() < 0 ? 0 : 255;
 							}
-							else if (ResultChannel.Format == MBF_PACKEDDIRS8_W_TANGENTSIGN)
+							else if (ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
 							{
 								sign = Mat.RotDeterminant() < 0 ? -128 : 127;
 							}
@@ -357,9 +357,9 @@ namespace mu
 						// Extra step to normalise some semantics in some formats
 						// TODO: Make it optional, and add different normalisation types n, n^2
 						// TODO: Optimise
-						if (sourceSemantic == MBS_BONEWEIGHTS)
+						if (sourceSemantic == EMeshBufferSemantic::BoneWeights)
 						{
-							if (ResultChannel.Format == MBF_NUINT8)
+							if (ResultChannel.Format == EMeshBufferFormat::NUInt8)
 							{
 								uint8* pData = (uint8*)pResultBuf;
 								uint8 accum = 0;
@@ -370,7 +370,7 @@ namespace mu
 								pData[0] += 255 - accum;
 							}
 
-							else if (ResultChannel.Format == MBF_NUINT16)
+							else if (ResultChannel.Format == EMeshBufferFormat::NUInt16)
 							{
 								uint16* pData = (uint16*)pResultBuf;
 								uint16 accum = 0;
@@ -496,9 +496,9 @@ namespace mu
 						&sourceOffset
 					);
 
-					if (sourceSemantic == MBS_LAYOUTBLOCK
+					if (sourceSemantic == EMeshBufferSemantic::LayoutBlock
 						||
-						(bIsVertexBuffer && sourceSemantic == MBS_VERTEXINDEX))
+						(bIsVertexBuffer && sourceSemantic == EMeshBufferSemantic::VertexIndex))
 					{
 						// Add it if it wasn't already there, which could happen if it was included in the format mesh.
 						int32 AlreadyExistingBufIndex = -1;
@@ -571,15 +571,15 @@ namespace mu
 				{
 					const FMeshBufferChannel& Channel = VertexBuffers.Buffers[BufferIndex].Channels[ChannelIndex];
 
-					if (Channel.Semantic == MBS_BONEINDICES)
+					if (Channel.Semantic == EMeshBufferSemantic::BoneIndices)
 					{
 						int32 resultBuf = 0;
 						int32 resultChan = 0;
 						FMeshBufferSet& formBuffs = Result->GetVertexBuffers();
-						formBuffs.FindChannel(MBS_BONEINDICES, Channel.SemanticIndex, &resultBuf, &resultChan);
+						formBuffs.FindChannel(EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex, &resultBuf, &resultChan);
 						if (resultBuf >= 0)
 						{
-							UntypedMeshBufferIteratorConst it(VertexBuffers, MBS_BONEINDICES, Channel.SemanticIndex);
+							UntypedMeshBufferIteratorConst it(VertexBuffers, EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex);
 							int32 maxBoneIndex = 0;
 							for (int32 v = 0; v < VertexBuffers.GetElementCount(); ++v)
 							{
@@ -595,24 +595,24 @@ namespace mu
 							}
 
 							EMeshBufferFormat& format = formBuffs.Buffers[resultBuf].Channels[resultChan].Format;
-							if (maxBoneIndex > 0xffff && (format == MBF_UINT8 || format == MBF_UINT16))
+							if (maxBoneIndex > 0xffff && (format == EMeshBufferFormat::UInt8 || format == EMeshBufferFormat::UInt16))
 							{
-								format = MBF_UINT32;
+								format = EMeshBufferFormat::UInt32;
 								formBuffs.UpdateOffsets(resultBuf);
 							}
-							else if (maxBoneIndex > 0x7fff && (format == MBF_INT8 || format == MBF_INT16))
+							else if (maxBoneIndex > 0x7fff && (format == EMeshBufferFormat::Int8 || format == EMeshBufferFormat::Int16))
 							{
-								format = MBF_UINT32;
+								format = EMeshBufferFormat::UInt32;
 								formBuffs.UpdateOffsets(resultBuf);
 							}
-							else if (maxBoneIndex > 0xff && format == MBF_UINT8)
+							else if (maxBoneIndex > 0xff && format == EMeshBufferFormat::UInt8)
 							{
-								format = MBF_UINT16;
+								format = EMeshBufferFormat::UInt16;
 								formBuffs.UpdateOffsets(resultBuf);
 							}
-							else if (maxBoneIndex > 0x7f && format == MBF_INT8)
+							else if (maxBoneIndex > 0x7f && format == EMeshBufferFormat::Int8)
 							{
-								format = MBF_INT16;
+								format = EMeshBufferFormat::Int16;
 								formBuffs.UpdateOffsets(resultBuf);
 							}
 						}
@@ -684,7 +684,7 @@ namespace mu
 		// Reduce the number of influences if possible
 		constexpr int32 SemanticIndex = 0;
 		
-		UntypedMeshBufferIteratorConst WeightIt(VertexBuffers, MBS_BONEWEIGHTS, SemanticIndex);
+		UntypedMeshBufferIteratorConst WeightIt(VertexBuffers, EMeshBufferSemantic::BoneWeights, SemanticIndex);
 		if (WeightIt.ptr())
 		{
 			int32 BufferInfluences = WeightIt.GetComponents();
@@ -696,7 +696,7 @@ namespace mu
 
 				switch (WeightIt.GetFormat())
 				{
-				case MBF_NUINT8:
+				case EMeshBufferFormat::NUInt8:
 				{
 					const uint8* Data = reinterpret_cast<const uint8*>(WeightIt.ptr());
 					for (int32 InfluenceIndex = 0; InfluenceIndex < BufferInfluences; ++InfluenceIndex)
@@ -709,7 +709,7 @@ namespace mu
 					}
 					break;
 				}
-				case MBF_NUINT16:
+				case EMeshBufferFormat::NUInt16:
 				{
 					const uint16* Data = reinterpret_cast<const uint16*>(WeightIt.ptr());
 					for (int32 InfluenceIndex = 0; InfluenceIndex < BufferInfluences; ++InfluenceIndex)
@@ -751,7 +751,7 @@ namespace mu
 
 						if (Channel.SemanticIndex == SemanticIndex
 							&&
-							(Channel.Semantic == MBS_BONEWEIGHTS || Channel.Semantic == MBS_BONEINDICES)
+							(Channel.Semantic == EMeshBufferSemantic::BoneWeights || Channel.Semantic == EMeshBufferSemantic::BoneIndices)
 							)
 						{
 							Channel.ComponentCount = RealInfluences;

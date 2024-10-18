@@ -21,8 +21,8 @@ namespace mu
 		const Layout* Source = InMesh->GetLayout(InLayoutIndex);
 		Ptr<Layout> pResult;
 
-		UntypedMeshBufferIteratorConst itBlocks(InMesh->GetVertexBuffers(), MBS_LAYOUTBLOCK, InLayoutIndex);
-		if (itBlocks.GetFormat() == MBF_UINT16)
+		UntypedMeshBufferIteratorConst itBlocks(InMesh->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, InLayoutIndex);
+		if (itBlocks.GetFormat() == EMeshBufferFormat::UInt16)
 		{
 			// Relative blocks.
 
@@ -67,7 +67,7 @@ namespace mu
 			pResult->SetBlockCount(DestBlockIndex);
 
 		}
-		else if (itBlocks.GetFormat() == MBF_UINT64)
+		else if (itBlocks.GetFormat() == EMeshBufferFormat::UInt64)
 		{
 			// Absolute blocks.
 
@@ -100,7 +100,7 @@ namespace mu
 			pResult->SetBlockCount(DestBlockIndex);
 
 		}
-		else if (itBlocks.GetFormat() == MBF_NONE)
+		else if (itBlocks.GetFormat() == EMeshBufferFormat::None)
 		{
 			// This seems to happen.
 			// May this happen when entire meshes are removed?

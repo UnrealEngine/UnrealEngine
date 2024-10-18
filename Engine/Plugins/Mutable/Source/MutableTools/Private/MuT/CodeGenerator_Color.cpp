@@ -147,15 +147,15 @@ namespace mu
 			param.m_name = node.Name;
 			const TCHAR* CStr = ToCStr(node.Uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_COLOUR;
+			param.m_type = EParameterType::Color;
 
-			ParamColorType Value;
+			FParamColorType Value;
 			Value[0] =  node.DefaultValue[0];
 			Value[1] = node.DefaultValue[1];
 			Value[2] = node.DefaultValue[2];
 			Value[3] = node.DefaultValue[3];
 
-			param.m_defaultValue.Set<ParamColorType>(Value);
+			param.m_defaultValue.Set<FParamColorType>(Value);
 			
 			op = new ASTOpParameter();
 			op->type = OP_TYPE::CO_PARAMETER;
@@ -317,9 +317,9 @@ namespace mu
 		else
 		{
 			// This argument is required
-			base = GenerateMissingImageCode(TEXT("Sample image"), EImageFormat::IF_RGB_UBYTE, Typed->GetMessageContext(), ImageOptions);
+			base = GenerateMissingImageCode(TEXT("Sample image"), EImageFormat::RGB_UByte, Typed->GetMessageContext(), ImageOptions);
 		}
-		base = GenerateImageFormat(base, EImageFormat::IF_RGB_UBYTE);
+		base = GenerateImageFormat(base, EImageFormat::RGB_UByte);
 		op->SetChild(op->op.args.ColourSampleImage.image, base);
 
 		FScalarGenerationResult ChildResult;

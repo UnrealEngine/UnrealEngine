@@ -21,7 +21,7 @@ namespace mu
 
 		uint8 SourceChannels[MUTABLE_OP_MAX_SWIZZLE_CHANNELS] = { 0,0,0,0 };
 
-		EImageFormat Format = EImageFormat::IF_NONE;
+		EImageFormat Format = EImageFormat::None;
 
 	public:
 

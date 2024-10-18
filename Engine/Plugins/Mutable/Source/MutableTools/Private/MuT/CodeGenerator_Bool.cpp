@@ -94,8 +94,8 @@ namespace mu
 			param.m_name = node.m_name;
 			const TCHAR* CStr = ToCStr(node.m_uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_BOOL;
-			param.m_defaultValue.Set<ParamBoolType>(node.m_defaultValue);
+			param.m_type = EParameterType::Bool;
+			param.m_defaultValue.Set<FParamBoolType>(node.m_defaultValue);
 
 			op = new ASTOpParameter();
 			op->type = OP_TYPE::BO_PARAMETER;

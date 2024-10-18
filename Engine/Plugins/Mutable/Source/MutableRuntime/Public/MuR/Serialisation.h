@@ -91,7 +91,7 @@ namespace mu
 
         //! Identifier of reading data operations sent to this interface.
 		//! Negative values indicate an error.
-        typedef int32 OPERATION_ID;
+        typedef int32 FOperationID;
 
 		//! \brief Start a data request operation.
 		//! \param Model.
@@ -104,21 +104,21 @@ namespace mu
 		//! \return a previously unused identifier, now used for this operation, that can be used in
 		//! calls to the other methods of this interface. If the return value is negative it indicates
 		//! an unrecoverable error.
-		virtual OPERATION_ID BeginReadBlock(const mu::Model*, uint32 BlockKey, void* Buffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
+		virtual FOperationID BeginReadBlock(const mu::Model*, uint32 BlockKey, void* Buffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
 
         //! Check if a data request operation has been completed.
         //! This is a weak check than *may* return true if the given operation has completed, but
         //! it is not mandatory. It is used as a hint by the System to optimise its opertaions.
         //! There is no guarantee that this method will ever be called, and it is safe to always
         //! return false.
-        virtual bool IsReadCompleted( OPERATION_ID ) = 0;
+        virtual bool IsReadCompleted(FOperationID) = 0;
 
         /** Complete a data request operation.This method has to block until a data request issued
         * with BeginReadBlock has been completed. After returning from this call, the ID cannot be used
         * any more to identify the same operation and becomes free.
 		* \return true if the data was loaded successfully.
 		*/
-        virtual bool EndRead( OPERATION_ID ) = 0;
+        virtual bool EndRead(FOperationID) = 0;
 
     };
 

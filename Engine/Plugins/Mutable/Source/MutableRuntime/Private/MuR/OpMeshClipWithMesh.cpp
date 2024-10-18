@@ -41,7 +41,7 @@ namespace mu { namespace
 		OutCollapsedVertices.Init(INDEX_NONE, NumVertices);
 
 		// Get Vertices
-		mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::MBS_POSITION);
+		mu::UntypedMeshBufferIteratorConst ItPosition = mu::UntypedMeshBufferIteratorConst(pMesh->GetVertexBuffers(), mu::EMeshBufferSemantic::Position);
 		FVector3f* VertexData = OutVertices.GetData();
 
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -97,7 +97,7 @@ namespace mu { namespace
   //      // Acumulate edges
   //      TMap< TPair<int,int>, int > faceCountPerEdge;
 
-  //      UntypedMeshBufferIteratorConst itClipMesh(pMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+  //      UntypedMeshBufferIteratorConst itClipMesh(pMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
   //      for (int f = 0; f < fcount; ++f)
   //      {
   //          int face[3];
@@ -155,7 +155,7 @@ namespace mu { namespace
         // Mark used vertices
 		TArray<uint8> used;
 		used.SetNumZeroed(pMesh->GetVertexCount());
-        UntypedMeshBufferIteratorConst iti(pMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst iti(pMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         int IndexCount = pMesh->GetIndexCount();
         for (int i = 0; i < IndexCount; ++i)
         {
@@ -204,8 +204,8 @@ namespace mu { namespace
         pMesh->GetVertexBuffers().SetElementCount(totalNewVertices);
 
         // Update indices
-        UntypedMeshBufferIteratorConst ito(pMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
-        if (ito.GetFormat() == MBF_UINT32)
+        UntypedMeshBufferIteratorConst ito(pMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+        if (ito.GetFormat() == EMeshBufferFormat::UInt32)
         {
             for (int i = 0; i < IndexCount; ++i)
             {
@@ -216,7 +216,7 @@ namespace mu { namespace
                 ++ito;
             }
         }
-        else if (ito.GetFormat() == MBF_UINT16)
+        else if (ito.GetFormat() == EMeshBufferFormat::UInt16)
         {
             for (int i = 0; i < IndexCount; ++i)
             {
@@ -340,7 +340,7 @@ namespace mu { namespace
 			for (int32 c = 0; c < Channels.Num(); ++c)
 			{
 				EMeshBufferSemantic Sem = Channels[c].Semantic;
-				if (Sem != MBS_TEXCOORDS)
+				if (Sem != EMeshBufferSemantic::TexCoords)
 				{
 					continue;
 				}
@@ -391,7 +391,7 @@ namespace mu { namespace
 			for (int32 c = 0; c < Channels.Num(); ++c)
 			{
 				EMeshBufferSemantic Sem = Channels[c].Semantic;
-				if (Sem != MBS_TEXCOORDS)
+				if (Sem != EMeshBufferSemantic::TexCoords)
 				{
 					continue;
 				}
@@ -449,7 +449,7 @@ namespace mu { namespace
 		Result->GetVertexBuffers().SetBufferCount(1);
 		Result->MeshIDPrefix = Base->MeshIDPrefix;
 
-		EMeshBufferSemantic Semantic = MBS_VERTEXINDEX;
+		EMeshBufferSemantic Semantic = EMeshBufferSemantic::VertexIndex;
 		int32 SemanticIndex = 0;
 		int32 Components = 1;
 		int32 Offsets = 0;
@@ -457,7 +457,7 @@ namespace mu { namespace
 		bool bMakeRelativeIds = !Base->AreVertexIdsExplicit();
 		if (bMakeRelativeIds)
 		{
-			EMeshBufferFormat Format = MBF_UINT32;
+			EMeshBufferFormat Format = EMeshBufferFormat::UInt32;
 			Result->GetVertexBuffers().SetBuffer( 0, sizeof(uint32), 1, &Semantic, &SemanticIndex, &Format, &Components, &Offsets );
 
 			// Fill the buffer
@@ -476,7 +476,7 @@ namespace mu { namespace
 		}
 		else
 		{
-			EMeshBufferFormat Format = MBF_UINT64;
+			EMeshBufferFormat Format = EMeshBufferFormat::UInt64;
 			Result->GetVertexBuffers().SetBuffer( 0, sizeof(uint64), 1, &Semantic, &SemanticIndex, &Format, &Components, &Offsets );
 
 			// Fill the buffer
@@ -537,7 +537,7 @@ namespace mu
         MeshCreateCollapsedVertexMap( pClipMesh, CollapsedVertexMap, Vertices );
 
         // Create cache of the faces
-        UntypedMeshBufferIteratorConst ItClipMesh(pClipMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst ItClipMesh(pClipMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 
         for ( int32 F = 0; F < FCount; ++F )
         {
@@ -618,13 +618,13 @@ namespace mu
 
                 switch ( Sem )
                 {
-                case MBS_POSITION:
+                case EMeshBufferSemantic::Position:
                     for (uint32 V = 0; V < DestVertexCount; ++V)
                     {
                         FVector3f Vertex(0.0f, 0.0f, 0.0f);
                         for (int32 Offset = 0; Offset < 3; ++Offset)
                         {
-                            ConvertData(Offset, &Vertex[0], MBF_FLOAT32, It.ptr(), It.GetFormat());
+                            ConvertData(Offset, &Vertex[0], EMeshBufferFormat::Float32, It.ptr(), It.GetFormat());
                         }
 						
 						const FVector2f ClipBBoxMin = FVector2f( ClipMeshBoundingBox.Min.X, ClipMeshBoundingBox.Min.Y);
@@ -703,11 +703,11 @@ namespace mu
         MeshClipMeshClassifyVertices(VertexInClipMesh, pBase, pClipMesh);
 
         // Now remove all the faces from the result mesh that have all the vertices outside the clip volume
-        UntypedMeshBufferIteratorConst ItBase(Result->GetIndexBuffers(), MBS_VERTEXINDEX);
-        UntypedMeshBufferIterator ItDest(Result->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst ItBase(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+        UntypedMeshBufferIterator ItDest(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         int32 AFaceCount = Result->GetFaceCount();
 
-        UntypedMeshBufferIteratorConst Ito(Result->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst Ito(Result->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         for (int32 F = 0; F < AFaceCount; ++F)
         {
 			uint32 OV[3] = {0, 0, 0};
@@ -760,7 +760,7 @@ namespace mu
         TArray<uint8> VertexWithFaceNotClipped;
 		VertexWithFaceNotClipped.AddZeroed( VertexInClipMesh.Num() );
 
-        UntypedMeshBufferIteratorConst Ito(pBase->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst Ito(pBase->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         int32 AFaceCount = pBase->GetFaceCount();
         for (int32 F = 0; F < AFaceCount; ++F)
         {
@@ -805,7 +805,7 @@ namespace mu
 		TArray<uint8> VertexWithFaceNotClipped;
 		VertexWithFaceNotClipped.AddZeroed(VertexClipped.Num());
 
-		UntypedMeshBufferIteratorConst Ito(Base->GetIndexBuffers(), MBS_VERTEXINDEX);
+		UntypedMeshBufferIteratorConst Ito(Base->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 		int32 FaceCount = Base->GetFaceCount();
 		for (int32 F = 0; F < FaceCount; ++F)
 		{
@@ -850,7 +850,7 @@ namespace mu
 		TArray<uint8> VertexWithFaceNotClipped;
 		VertexWithFaceNotClipped.AddZeroed(VertexClipped.Num());
 
-		UntypedMeshBufferIteratorConst Ito(Base->GetIndexBuffers(), MBS_VERTEXINDEX);
+		UntypedMeshBufferIteratorConst Ito(Base->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 		int32 FaceCount = Base->GetFaceCount();
 		for (int32 F = 0; F < FaceCount; ++F)
 		{
@@ -899,7 +899,7 @@ namespace mu
         box< FVector3f > aabbox;
         if ( fragmentFaceCount > 0 )
         {
-            MeshBufferIteratorConst<MBF_FLOAT32,float,3> itp( pFragment->GetVertexBuffers(), MBS_POSITION );
+            MeshBufferIteratorConst<EMeshBufferFormat::Float32,float,3> itp( pFragment->GetVertexBuffers(), EMeshBufferSemantic::Position );
 
             aabbox.min = itp.GetAsVec3f();
             ++itp;
@@ -923,8 +923,8 @@ namespace mu
         float bucketSize = aabbox.size[AXIS] / NUM_BUCKETS;
 
         float bucketThreshold = ( 4 * tolerance ) / bucketSize;
-        UntypedMeshBufferIteratorConst iti( pFragment->GetIndexBuffers(), MBS_VERTEXINDEX );
-        MeshBufferIteratorConst<MBF_FLOAT32,float,3> itp( pFragment->GetVertexBuffers(), MBS_POSITION );
+        UntypedMeshBufferIteratorConst iti( pFragment->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
+        MeshBufferIteratorConst<EMeshBufferFormat::Float32,float,3> itp( pFragment->GetVertexBuffers(), EMeshBufferSemantic::Position );
         for ( int tf=0; tf<fragmentFaceCount; tf++ )
         {
             uint32 index0 = iti.GetAsUINT32(); ++iti;
@@ -957,9 +957,9 @@ namespace mu
 		TArray<uint8> faceClipped;
 		faceClipped.SetNumZeroed(sourceFaceCount);
 
-        UntypedMeshBufferIteratorConst ito( pBase->GetIndexBuffers(), MBS_VERTEXINDEX );
-        MeshBufferIteratorConst<MBF_FLOAT32,float,3> itop( pBase->GetVertexBuffers(), MBS_POSITION );
-        UntypedMeshBufferIteratorConst itti( pFragment->GetIndexBuffers(), MBS_VERTEXINDEX );
+        UntypedMeshBufferIteratorConst ito( pBase->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
+        MeshBufferIteratorConst<EMeshBufferFormat::Float32,float,3> itop( pBase->GetVertexBuffers(), EMeshBufferSemantic::Position );
+        UntypedMeshBufferIteratorConst itti( pFragment->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex );
         for ( int f=0; f<sourceFaceCount; ++f )
         {
             bool hasFace = false;
@@ -1001,7 +1001,7 @@ namespace mu
 		TArray<uint8> vertex_with_face_not_clipped;
 		vertex_with_face_not_clipped.SetNumZeroed(sourceVertexCount);
 
-        UntypedMeshBufferIteratorConst itoi(pBase->GetIndexBuffers(), MBS_VERTEXINDEX);
+        UntypedMeshBufferIteratorConst itoi(pBase->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
         int aFaceCount = pBase->GetFaceCount();
         for (int f = 0; f < aFaceCount; ++f)
         {

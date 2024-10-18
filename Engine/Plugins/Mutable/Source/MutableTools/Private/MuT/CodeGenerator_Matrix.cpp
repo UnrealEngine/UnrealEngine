@@ -58,8 +58,8 @@ namespace mu
 			param.m_name = Typed->Name;
 			const TCHAR* CStr = ToCStr(Typed->Uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_MATRIX;
-			param.m_defaultValue.Set<ParamMatrixType>(Typed->DefaultValue);
+			param.m_type = EParameterType::Matrix;
+			param.m_defaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
 
 			op = new ASTOpParameter();
 			op->type = OP_TYPE::MA_PARAMETER;

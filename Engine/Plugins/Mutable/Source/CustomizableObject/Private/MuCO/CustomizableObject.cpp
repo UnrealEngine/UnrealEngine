@@ -1561,7 +1561,7 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 		const int32 NumParameters = MutableParameters->GetCount();
 
 		TArray<int32> TypedParametersCount;
-		TypedParametersCount.SetNum(static_cast<int32>(mu::PARAMETER_TYPE::T_COUNT));
+		TypedParametersCount.SetNum(static_cast<int32>(mu::EParameterType::Count));
 
 		ParameterProperties.Reset(NumParameters);
 		ParameterPropertiesLookupTable.Empty(NumParameters);
@@ -1572,16 +1572,16 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 			Data.Name = MutableParameters->GetName(Index);
 			Data.Type = EMutableParameterType::None;
 
-			mu::PARAMETER_TYPE ParameterType = MutableParameters->GetType(Index);
+			mu::EParameterType ParameterType = MutableParameters->GetType(Index);
 			switch (ParameterType)
 			{
-			case mu::PARAMETER_TYPE::T_BOOL:
+			case mu::EParameterType::Bool:
 			{
 				Data.Type = EMutableParameterType::Bool;
 				break;
 			}
 
-			case mu::PARAMETER_TYPE::T_INT:
+			case mu::EParameterType::Int:
 			{
 				Data.Type = EMutableParameterType::Int;
 
@@ -1596,31 +1596,31 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				break;
 			}
 
-			case mu::PARAMETER_TYPE::T_FLOAT:
+			case mu::EParameterType::Float:
 			{
 				Data.Type = EMutableParameterType::Float;
 				break;
 			}
 
-			case mu::PARAMETER_TYPE::T_COLOUR:
+			case mu::EParameterType::Color:
 			{
 				Data.Type = EMutableParameterType::Color;
 				break;
 			}
 
-			case mu::PARAMETER_TYPE::T_PROJECTOR:
+			case mu::EParameterType::Projector:
 			{
 				Data.Type = EMutableParameterType::Projector;
 				break;
 			}
 
-			case mu::PARAMETER_TYPE::T_MATRIX:
+			case mu::EParameterType::Matrix:
 			{
 				Data.Type = EMutableParameterType::Transform;
 				break;
 			}
 				
-			case mu::PARAMETER_TYPE::T_IMAGE:
+			case mu::EParameterType::Image:
 			{
 				Data.Type = EMutableParameterType::Texture;
 				break;
@@ -1921,8 +1921,8 @@ FLinearColor UCustomizableObject::GetColorParameterDefaultValue(const FString& I
 		return FCustomizableObjectVectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 	
-	FLinearColor Value;
-	Model->GetColourDefaultValue(ParameterIndex, &Value.R, &Value.G, &Value.B, &Value.A);
+	FVector4f Value;
+	Model->GetColourDefaultValue(ParameterIndex, Value);
 
 	return Value;
 }
@@ -1982,7 +1982,7 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 	}
 
 	FCustomizableObjectProjector Value;
-	mu::PROJECTOR_TYPE Type;
+	mu::EProjectorType Type;
 	Model->GetProjectorDefaultValue(ParameterIndex, &Type, &Value.Position, &Value.Direction, &Value.Up, &Value.Scale, &Value.Angle);
 	Value.ProjectionType = ProjectorUtils::GetEquivalentProjectorType(Type);
 	

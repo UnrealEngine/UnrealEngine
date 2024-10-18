@@ -144,8 +144,8 @@ namespace mu
 			param.m_name = node.m_name;
 			const TCHAR* CStr = ToCStr(node.m_uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_FLOAT;
-			param.m_defaultValue.Set<ParamFloatType>(node.m_defaultValue);
+			param.m_type = EParameterType::Float;
+			param.m_defaultValue.Set<FParamFloatType>(node.m_defaultValue);
 
 			op = new ASTOpParameter();
 			op->type = OP_TYPE::SC_PARAMETER;
@@ -184,8 +184,8 @@ namespace mu
 			param.m_name = node.m_name;
 			const TCHAR* CStr = ToCStr(node.m_uid);
 			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = PARAMETER_TYPE::T_INT;
-			param.m_defaultValue.Set<ParamIntType>(node.m_defaultValue);
+			param.m_type = EParameterType::Int;
+			param.m_defaultValue.Set<FParamIntType>(node.m_defaultValue);
 
 			param.m_possibleValues.SetNum(node.m_options.Num());
 			for (int32 i = 0; i < node.m_options.Num(); ++i)

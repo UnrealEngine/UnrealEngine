@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
 // HEADER_UNIT_SKIP - Included through RefCounted
 
 namespace mu
@@ -121,7 +123,7 @@ namespace mu
 		}
 
 
-        inline explicit operator bool() const
+		FORCEINLINE explicit operator bool() const
 		{
             return m_ptr != nullptr;
 		}

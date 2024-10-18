@@ -36,8 +36,8 @@ namespace mu
 
 			switch (AImage->GetFormat())
 			{
-			case EImageFormat::IF_L_UBYTE:
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::L_UByte:
+			case EImageFormat::RGB_UByte:
 			{
 				if constexpr (!bUseVectorImpl)
 				{
@@ -72,8 +72,8 @@ namespace mu
 				}
 				break;
 			}
-			case EImageFormat::IF_RGBA_UBYTE:
-			case EImageFormat::IF_BGRA_UBYTE:
+			case EImageFormat::RGBA_UByte:
+			case EImageFormat::BGRA_UByte:
 			{
 				if constexpr (!bUseVectorImpl)
 				{

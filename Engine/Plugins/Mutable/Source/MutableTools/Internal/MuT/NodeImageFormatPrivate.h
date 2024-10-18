@@ -17,8 +17,8 @@ namespace mu
 
 		static FNodeType s_type;
 
-		EImageFormat m_format = EImageFormat::IF_NONE;
-		EImageFormat m_formatIfAlpha = EImageFormat::IF_NONE;
+		EImageFormat m_format = EImageFormat::None;
+		EImageFormat m_formatIfAlpha = EImageFormat::None;
         NodeImagePtr m_source;
 
 	};

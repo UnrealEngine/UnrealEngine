@@ -958,12 +958,12 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 		using namespace mu;
 		const int32 ElementSize = sizeof(FSoftSkinVertex);
 		const int32 ChannelCount = 11;
-		const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_POSITION, MBS_TANGENT, MBS_BINORMAL, MBS_NORMAL, MBS_TEXCOORDS, MBS_TEXCOORDS, MBS_TEXCOORDS, MBS_TEXCOORDS, MBS_COLOUR, MBS_BONEINDICES, MBS_BONEWEIGHTS };
+		const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Position, EMeshBufferSemantic::Tangent, EMeshBufferSemantic::Binormal, EMeshBufferSemantic::Normal, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::Color, EMeshBufferSemantic::BoneIndices, EMeshBufferSemantic::BoneWeights };
 		const int32 SemanticIndices[ChannelCount] = { 0, 0, 0, 0, 0, 1, 2, 3, 0, 0, 0 };
 
 		// TODO: Remove BoneWeightFormat after merge
-		EMeshBufferFormat BoneWeightFormat = sizeof(TDecay<decltype(DeclVal<FSoftSkinVertex>().InfluenceWeights[0])>::Type) == 1 ? MBF_NUINT8 : MBF_NUINT16;
-		const EMeshBufferFormat Formats[ChannelCount] = { MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_NUINT8, MBF_UINT16, BoneWeightFormat };
+		EMeshBufferFormat BoneWeightFormat = sizeof(TDecay<decltype(DeclVal<FSoftSkinVertex>().InfluenceWeights[0])>::Type) == 1 ? EMeshBufferFormat::NUInt8 : EMeshBufferFormat::NUInt16;
+		const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::NUInt8, EMeshBufferFormat::UInt16, BoneWeightFormat };
 
 		int32 Components[ChannelCount] = { 3, 3, 3, 4, 2, 2, 2, 2, 4, 4, 4 };
 		if (GenerationContext.Options.CustomizableObjectNumBoneInfluences != ECustomizableObjectNumBoneInfluences::Four &&
@@ -1011,9 +1011,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 		// Base channels
 		{
 			const int32 ChannelCount = 5;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_POSITION, MBS_TANGENT, MBS_BINORMAL, MBS_NORMAL, MBS_COLOUR };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Position, EMeshBufferSemantic::Tangent, EMeshBufferSemantic::Binormal, EMeshBufferSemantic::Normal, EMeshBufferSemantic::Color };
 			const int32 SemanticIndices[ChannelCount] = { 0, 0, 0, 0, 0 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_NUINT8 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::NUInt8 };
 			int32 Components[ChannelCount] = { 3, 3, 3, 4, 4 };
 			const int32 Offsets[ChannelCount] =
 			{
@@ -1033,9 +1033,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 		{
 			const int32 ElementSize = 4 * 2 * sizeof(float);
 			const int32 ChannelCount = 4;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_TEXCOORDS, MBS_TEXCOORDS, MBS_TEXCOORDS, MBS_TEXCOORDS };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords };
 			const int32 SemanticIndices[ChannelCount] = { 0, 1, 2, 3 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32, MBF_FLOAT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32 };
 			int32 Components[ChannelCount] = { 2, 2, 2, 2 };
 			const int32 Offsets[ChannelCount] =
 			{
@@ -1057,12 +1057,12 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 		// Skinning buffer
 		using namespace mu;
 		const int32 ChannelCount = 2;
-		const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_BONEINDICES, MBS_BONEWEIGHTS };
+		const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::BoneIndices, EMeshBufferSemantic::BoneWeights };
 		const int32 SemanticIndices[ChannelCount] = { 0, 0 };
 
 		// TODO: Remove BoneWeightFormat after merge
-		EMeshBufferFormat BoneWeightFormat = sizeof(TDecay<decltype(DeclVal<FSoftSkinVertex>().InfluenceWeights[0])>::Type) == 1 ? MBF_NUINT8 : MBF_NUINT16;
-		const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT16, BoneWeightFormat };
+		EMeshBufferFormat BoneWeightFormat = sizeof(TDecay<decltype(DeclVal<FSoftSkinVertex>().InfluenceWeights[0])>::Type) == 1 ? EMeshBufferFormat::NUInt8 : EMeshBufferFormat::NUInt16;
+		const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt16, BoneWeightFormat };
 
 		int32 Components[ChannelCount] = { 4, 4 };
 		if (GenerationContext.Options.CustomizableObjectNumBoneInfluences != ECustomizableObjectNumBoneInfluences::Four && 
@@ -1090,12 +1090,12 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 			Components[0] * sizeof(uint16),
 		};
 
-		int32 ElementSize = Components[0] * sizeof(uint16) + Components[1] * ((BoneWeightFormat == MBF_NUINT8) ? 1 : 2);
+		int32 ElementSize = Components[0] * sizeof(uint16) + Components[1] * ((BoneWeightFormat == EMeshBufferFormat::NUInt8) ? 1 : 2);
 
 		MutableMesh->GetVertexBuffers().SetBuffer(2, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
 
 		// Fix bone weights if required (uint8 -> uint16)
-		if (BoneWeightFormat == MBF_NUINT16 && Vertices.IsValidIndex(VertexStart))
+		if (BoneWeightFormat == EMeshBufferFormat::NUInt16 && Vertices.IsValidIndex(VertexStart))
 		{
 			FSoftSkinVertex FirstVertex = Vertices[VertexStart];
 
@@ -1136,7 +1136,7 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 				const int32 MaxMutableWeights = 4;
 				int32 MaxOrderedWeighsIndices[MaxMutableWeights] = { -1, -1, -1, -1 };
 
-				const int32 MaxBoneWeightValue = BoneWeightFormat == MBF_NUINT16 ? 65535 : 255;
+				const int32 MaxBoneWeightValue = BoneWeightFormat == EMeshBufferFormat::NUInt16 ? 65535 : 255;
 				NormalizeWeights(&Vertex.InfluenceBones[0], &Vertex.InfluenceWeights[0], MaxSectionInfluences, MaxMutableWeights,
 					&MaxOrderedWeighsIndices[0], MaxSectionBoneMapIndex, MaxBoneWeightValue);
 			}
@@ -1277,9 +1277,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 				using namespace mu;
 				const int32 ElementSize = sizeof(uint32);
 				const int32 ChannelCount = 1;
-				const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 				const int32 SemanticIndices[ChannelCount] = { 0 };
-				const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+				const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 				int32 Components[ChannelCount] = { 1 };
 				const int32 Offsets[ChannelCount] = { 0 };
 
@@ -1293,9 +1293,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 				using namespace mu;
 				const int32 ElementSize = sizeof(uint32);
 				const int32 ChannelCount = 1;
-				const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 				const int32 SemanticIndices[ChannelCount] = { 1 };
-				const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+				const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 				int32 Components[ChannelCount] = { 1 };
 				const int32 Offsets[ChannelCount] = { 0 };
 
@@ -1626,9 +1626,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 				using namespace mu;
 				const int32 ElementSize = sizeof(int32);
 				const int32 ChannelCount = 1;
-				const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 				const int32 SemanticIndices[ChannelCount] = { 2 };
-				const EMeshBufferFormat Formats[ChannelCount] = { MBF_INT32 };
+				const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32 };
 				int32 Components[ChannelCount] = { 1 };
 				const int32 Offsets[ChannelCount] = { 0 };
 
@@ -1639,9 +1639,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 				using namespace mu;
 				const int32 ElementSize = sizeof(uint32);
 				const int32 ChannelCount = 1;
-				const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_OTHER };
+				const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
 				const int32 SemanticIndices[ChannelCount] = { 3 };
-				const EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+				const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 				int32 Components[ChannelCount] = { 1 };
 				const int32 Offsets[ChannelCount] = { 0 };
 
@@ -1813,7 +1813,7 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 
 		// TODO: Remove BoneWeightFormat after merge
 		const int32 BoneWeightTypeSizeBytes = sizeof(TDecay<decltype(DeclVal<FRawSkinWeight>().InfluenceWeights[0])>::Type);
-		EMeshBufferFormat BoneWeightFormat = BoneWeightTypeSizeBytes == 1 ? MBF_NUINT8 : MBF_NUINT16;
+		EMeshBufferFormat BoneWeightFormat = BoneWeightTypeSizeBytes == 1 ? EMeshBufferFormat::NUInt8 : EMeshBufferFormat::NUInt16;
 
 		// Limit skinning weights if necessary
 		const int32 MutableBonesPerVertex = bUseUnlimitedInfluences ?
@@ -1855,7 +1855,7 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 					const int32 MaxMutableWeights = 4;
 					int32 MaxOrderedWeighsIndices[MaxMutableWeights] = { -1, -1, -1, -1 };
 
-					const int32 MaxBoneWeightValue = BoneWeightFormat == MBF_NUINT16 ? 65535 : 255;
+					const int32 MaxBoneWeightValue = BoneWeightFormat == EMeshBufferFormat::NUInt16 ? 65535 : 255;
 					NormalizeWeights(&SkinWeight.InfluenceBones[0], &SkinWeight.InfluenceWeights[0], MaxSectionInfluences, MaxMutableWeights,
 						&MaxOrderedWeighsIndices[0], MaxSectionBoneMapIndex, MaxBoneWeightValue);
 				}
@@ -1898,9 +1898,9 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 			// Set up SkinWeightPRofile BufferData
 			const int32 ElementSize = sizeof(int32) + sizeof(FBoneIndexType) + BoneWeightTypeSizeBytes;
 			const int32 ChannelCount = 3;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_ALTSKINWEIGHT, MBS_BONEINDICES, MBS_BONEWEIGHTS };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::AltSkinWeight, EMeshBufferSemantic::BoneIndices, EMeshBufferSemantic::BoneWeights };
 			const int32 SemanticIndices[ChannelCount] = { static_cast<int32>(ProfileId), static_cast<int32>(ProfileId), static_cast<int32>(ProfileId) };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_INT32, MBF_UINT16, BoneWeightFormat };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32, EMeshBufferFormat::UInt16, BoneWeightFormat };
 			const int32 Components[ChannelCount] = { 1, MutableBonesPerVertex, MutableBonesPerVertex };
 			const int32 Offsets[ChannelCount] = { 0, sizeof(int32), sizeof(int32) + BoneIndicesSize };
 
@@ -1925,12 +1925,12 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(
 
 		const int32 FinalElementSize = sizeof(uint32_t);
 		const int32 ChannelCount = 1;
-		const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_VERTEXINDEX };
+		const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::VertexIndex };
 		const int32 SemanticIndices[ChannelCount] = { 0 };
 		// We force 32 bit indices, since merging meshes may create vertex buffers bigger than the initial mesh
 		// and for now the mutable runtime doesn't handle it.
 		// \TODO: go back to 16-bit indices when possible.
-		EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT32 };
+		EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
 		const int32 Components[ChannelCount] = { 1 };
 		const int32 Offsets[ChannelCount] = { 0 };
 
@@ -2280,9 +2280,9 @@ mu::MeshPtr ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODI
 
 			const int32 ElementSize = 12;
 			const int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_POSITION };
+			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Position };
 			const int32 SemanticIndices[ChannelCount] = { 0 };
-			const EMeshBufferFormat Formats[ChannelCount] = { MBF_FLOAT32 };
+			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Float32 };
 			const int32 Components[ChannelCount] = { 3 };
 			const int32 Offsets[ChannelCount] = { 0 };
 
@@ -2306,17 +2306,17 @@ mu::MeshPtr ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODI
 			int32 currentChannel = 0;
 			int32 currentOffset = 0;
 
-			Semantics[currentChannel] = MBS_TANGENT;
+			Semantics[currentChannel] = EMeshBufferSemantic::Tangent;
 			SemanticIndices[currentChannel] = 0;
-			Formats[currentChannel] = MBF_PACKEDDIRS8;
+			Formats[currentChannel] = EMeshBufferFormat::PackedDirS8;
 			Components[currentChannel] = 4;
 			Offsets[currentChannel] = currentOffset;
 			currentOffset += 4;
 			++currentChannel;
 
-			Semantics[currentChannel] = MBS_NORMAL;
+			Semantics[currentChannel] = EMeshBufferSemantic::Normal;
 			SemanticIndices[currentChannel] = 0;
-			Formats[currentChannel] = MBF_PACKEDDIRS8;
+			Formats[currentChannel] = EMeshBufferFormat::PackedDirS8;
 
 			Components[currentChannel] = 4;
 			Offsets[currentChannel] = currentOffset;
@@ -2353,17 +2353,17 @@ mu::MeshPtr ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODI
 			if (VertexBuffer.GetUseFullPrecisionUVs())
 			{
 				texChannelSize = 2 * 4;
-				texChannelFormat = MBF_FLOAT32;
+				texChannelFormat = EMeshBufferFormat::Float32;
 			}
 			else
 			{
 				texChannelSize = 2 * 2;
-				texChannelFormat = MBF_FLOAT16;
+				texChannelFormat = EMeshBufferFormat::Float16;
 			}
 
 			for (int32 c = 0; c < texChannels; ++c)
 			{
-				Semantics[currentChannel] = MBS_TEXCOORDS;
+				Semantics[currentChannel] = EMeshBufferSemantic::TexCoords;
 				SemanticIndices[currentChannel] = c;
 				Formats[currentChannel] = texChannelFormat;
 				Components[currentChannel] = 2;
@@ -2398,9 +2398,9 @@ mu::MeshPtr ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, int32 LODI
 		using namespace mu;
 		const int ElementSize = 2;
 		const int ChannelCount = 1;
-		const EMeshBufferSemantic Semantics[ChannelCount] = { MBS_VERTEXINDEX };
+		const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::VertexIndex };
 		const int SemanticIndices[ChannelCount] = { 0 };
-		EMeshBufferFormat Formats[ChannelCount] = { MBF_UINT16 };
+		EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt16 };
 		const int Components[ChannelCount] = { 1 };
 		const int Offsets[ChannelCount] = { 0 };
 
@@ -2523,7 +2523,7 @@ mu::Ptr<mu::Mesh> BuildMorphedMutableMeshFromMesh(mu::Ptr<mu::Mesh> BaseSourceMe
 	{
 		int32 PosBuf = -1;
 		int32 PosChannel = -1;
-		MorphedSourceMesh->GetVertexBuffers().FindChannel(mu::MBS_POSITION, 0, &PosBuf, &PosChannel);
+		MorphedSourceMesh->GetVertexBuffers().FindChannel(mu::EMeshBufferSemantic::Position, 0, &PosBuf, &PosChannel);
 		check(PosBuf >= 0 && PosChannel >= 0);
 
 		int32 PosElemSize = MorphedSourceMesh->GetVertexBuffers().GetElementSize(PosBuf);
@@ -2532,7 +2532,7 @@ mu::Ptr<mu::Mesh> BuildMorphedMutableMeshFromMesh(mu::Ptr<mu::Mesh> BaseSourceMe
 
 		int32 NorBuf = -1;
 		int32 NorChannel = -1;
-		MorphedSourceMesh->GetVertexBuffers().FindChannel(mu::MBS_NORMAL, 0, &NorBuf, &NorChannel);
+		MorphedSourceMesh->GetVertexBuffers().FindChannel(mu::EMeshBufferSemantic::Normal, 0, &NorBuf, &NorChannel);
 
 		const bool bHasNormals = NorBuf >= 0 && NorChannel >= 0;
 
@@ -3501,18 +3501,18 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					const mu::FMeshBufferSet& MeshSet = MutableMesh->GetVertexBuffers();
 
 					int32 MorphIndexBuffer, MorphIndexChannel;
-					MeshSet.FindChannel(mu::MBS_OTHER, 0, &MorphIndexBuffer, &MorphIndexChannel);
+					MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 0, &MorphIndexBuffer, &MorphIndexChannel);
 
 					int32 MorphResourceBuffer, MorphResourceChannel;
-					MeshSet.FindChannel(mu::MBS_OTHER, 1, &MorphResourceBuffer, &MorphResourceChannel);
+					MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 1, &MorphResourceBuffer, &MorphResourceChannel);
 
 					MeshData.bHasRealTimeMorphs = MorphIndexBuffer >= 0 && MorphResourceBuffer >= 0; 
 
 					int32 ClothIndexBuffer, ClothIndexChannel;
-					MeshSet.FindChannel(mu::MBS_OTHER, 2, &ClothIndexBuffer, &ClothIndexChannel);
+					MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 2, &ClothIndexBuffer, &ClothIndexChannel);
 
 					int32 ClothResourceBuffer, ClothResourceChannel;
-					MeshSet.FindChannel(mu::MBS_OTHER, 3, &ClothResourceBuffer, &ClothResourceChannel);
+					MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 3, &ClothResourceBuffer, &ClothResourceChannel);
 
 					MeshData.bHasClothing = ClothIndexBuffer >= 0 && ClothResourceBuffer >= 0; 
 				}

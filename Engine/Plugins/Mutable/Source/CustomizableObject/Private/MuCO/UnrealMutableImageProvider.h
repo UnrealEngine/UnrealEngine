@@ -88,7 +88,7 @@ private:
 	};
 
 	static inline const mu::FImageDesc DUMMY_IMAGE_DESC = 
-			mu::FImageDesc(mu::FImageSize(32, 32), mu::EImageFormat::IF_RGBA_UBYTE, 1);
+			mu::FImageDesc(mu::FImageSize(32, 32), mu::EImageFormat::RGBA_UByte, 1);
 
 	/** This will be called if an image Id has been requested by Mutable core but it has not been provided by any provider. */
 	static mu::ImagePtr CreateDummy();

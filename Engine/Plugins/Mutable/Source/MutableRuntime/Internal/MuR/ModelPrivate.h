@@ -72,7 +72,7 @@ namespace mu
 		uint16 ImageSizeY = 0;
 		uint16 _Padding = 0;
 		uint8 LODCount = 0;
-		EImageFormat ImageFormat = EImageFormat::IF_NONE;
+		EImageFormat ImageFormat = EImageFormat::None;
 	};
 	MUTABLE_DEFINE_POD_SERIALISABLE(FImageLODRange);
 

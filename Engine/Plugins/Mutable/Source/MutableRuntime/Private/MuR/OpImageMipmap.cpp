@@ -548,7 +548,7 @@ namespace OpImageMipmapInternal
 					Scratch.Uncompressed = CreateImage(
 						(uint16)UncompressedSize[0], (uint16)UncompressedSize[1],
 						1,
-						EImageFormat::IF_RGBA_UBYTE, EInitializationType::NotInitialized);
+						EImageFormat::RGBA_UByte, EInitializationType::NotInitialized);
 				}
 
 				FIntVector2 UncompressedMipsSize = DestImage->CalculateMipSize(StartLevel + 1);
@@ -556,7 +556,7 @@ namespace OpImageMipmapInternal
 				Scratch.UncompressedMips = CreateImage(
 					(uint16)UncompressedMipsSize[0], (uint16)UncompressedMipsSize[1],
 					FMath::Max(1, LevelCount - StartLevel - 1),
-					EImageFormat::IF_RGBA_UBYTE, EInitializationType::NotInitialized);
+					EImageFormat::RGBA_UByte, EInitializationType::NotInitialized);
 
 				// Compress the mipmapped image
 			//	Scratch.CompressedMips = CreateImage(
@@ -573,7 +573,7 @@ namespace OpImageMipmapInternal
 				Scratch.Uncompressed = CreateImage(
 					(uint16)UncompressedSize[0], (uint16)UncompressedSize[1],
 					1,
-					EImageFormat::IF_L_UBYTE, EInitializationType::NotInitialized);
+					EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
 
 				FIntVector2 UncompressedMipsSize = DestImage->CalculateMipSize(StartLevel + 1);
@@ -581,7 +581,7 @@ namespace OpImageMipmapInternal
 				Scratch.UncompressedMips = CreateImage(
 					(uint16)UncompressedMipsSize[0], (uint16)UncompressedMipsSize[1],
 					FMath::Max(1, LevelCount - StartLevel - 1),
-					EImageFormat::IF_L_UBYTE, EInitializationType::NotInitialized);
+					EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
 
 				// Compress the mipmapped image
@@ -659,21 +659,21 @@ namespace OpImageMipmapInternal
 
 			switch (DestFormat)
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				constexpr int32 PixelSize = 1;
 				GenerateMipmapsBlockCompressedLODRange<PixelSize>(
 						StartLevel, 0, UncompressedNumLODs, BaseImage, UncompressedImage, Settings);
 				break;
 			}
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				constexpr int32 PixelSize = 3;
 				GenerateMipmapsBlockCompressedLODRange<PixelSize>(
 						StartLevel, 0, UncompressedNumLODs, BaseImage, UncompressedImage, Settings);
 				break;
 			}
-			case EImageFormat::IF_RGBA_UBYTE:
+			case EImageFormat::RGBA_UByte:
 			{
 				constexpr int32 PixelSize = 4;
 				GenerateMipmapsBlockCompressedLODRange<PixelSize>(
@@ -722,18 +722,18 @@ namespace OpImageMipmapInternal
 
 			switch (BaseImage->GetFormat())
 			{
-			case EImageFormat::IF_L_UBYTE:
+			case EImageFormat::L_UByte:
 			{
 				GenerateMipmapUint8LODRange<1>(StartLevel, DestLODBegin, DestLODEnd, BaseImage, DestImage, Settings);
 				break;
 			}
-			case EImageFormat::IF_RGB_UBYTE:
+			case EImageFormat::RGB_UByte:
 			{
 				GenerateMipmapUint8LODRange<3>(StartLevel, DestLODBegin, DestLODEnd, BaseImage, DestImage, Settings);
 				break;
 			}
-			case EImageFormat::IF_BGRA_UBYTE:
-			case EImageFormat::IF_RGBA_UBYTE:
+			case EImageFormat::BGRA_UByte:
+			case EImageFormat::RGBA_UByte:
 			{
 				GenerateMipmapUint8LODRange<4>(StartLevel, DestLODBegin, DestLODEnd, BaseImage, DestImage, Settings);
 				break;
@@ -771,16 +771,16 @@ namespace OpImageMipmapInternal
 
 		switch (InBase->GetFormat())
 		{
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 			GenerateMipmapUint8LODRange<1>(0, 1, LevelCount, InBase, InBase, InSettings);
 			break;
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 			GenerateMipmapUint8LODRange<3>(0, 1, LevelCount, InBase, InBase, InSettings);
 			break;
 
-		case EImageFormat::IF_BGRA_UBYTE:
-		case EImageFormat::IF_RGBA_UBYTE:
+		case EImageFormat::BGRA_UByte:
+		case EImageFormat::RGBA_UByte:
 			GenerateMipmapUint8LODRange<4>(0, 1, LevelCount, InBase, InBase, InSettings);
 			break;
 

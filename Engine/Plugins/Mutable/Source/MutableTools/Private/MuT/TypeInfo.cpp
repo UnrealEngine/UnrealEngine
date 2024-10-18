@@ -8,7 +8,7 @@
 namespace mu
 {
 
-	const char* TypeInfo::s_imageFormatName[size_t(EImageFormat::IF_COUNT)] =
+	const char* TypeInfo::s_imageFormatName[size_t(EImageFormat::Count)] =
 	{
 		"None",
 		"RGB U888",
@@ -55,7 +55,7 @@ namespace mu
 
 	};
 
-	static_assert(sizeof(TypeInfo::s_imageFormatName) / sizeof(void*) == int32(EImageFormat::IF_COUNT));
+	static_assert(sizeof(TypeInfo::s_imageFormatName) / sizeof(void*) == int32(EImageFormat::Count));
 
 
 	const char* TypeInfo::s_meshBufferSemanticName[] =
@@ -88,50 +88,50 @@ namespace mu
 		"AltSkinWeight"
 	};
 
-	static_assert(sizeof(TypeInfo::s_meshBufferSemanticName) / sizeof(void*) == int32(MBS_COUNT));
+	static_assert(sizeof(TypeInfo::s_meshBufferSemanticName) / sizeof(void*) == int32(EMeshBufferSemantic::Count));
 
-	const char* TypeInfo::s_meshBufferFormatName[MBF_COUNT] =
+	const char* TypeInfo::s_meshBufferFormatName[int32(EMeshBufferFormat::Count)] =
 	{
 		"None",
-		"Float16",
-		"Float32",
+		"EMeshBufferFormat::Float16",
+		"EMeshBufferFormat::Float32",
 
-		"UInt8",
-		"UInt16",
-		"UInt32",
-		"Int8",
-		"Int16",
-		"Int32",
+		"EMeshBufferFormat::UInt8",
+		"EMeshBufferFormat::UInt16",
+		"EMeshBufferFormat::UInt32",
+		"EMeshBufferFormat::Int8",
+		"EMeshBufferFormat::Int16",
+		"EMeshBufferFormat::Int32",
 
-		"NUInt8",
-		"NUInt16",
-		"NUInt32",
-		"NInt8",
-		"NInt16",
-		"NInt32",
+		"EMeshBufferFormat::NUInt8",
+		"EMeshBufferFormat::NUInt16",
+		"EMeshBufferFormat::NUInt32",
+		"EMeshBufferFormat::NInt8",
+		"EMeshBufferFormat::NInt16",
+		"EMeshBufferFormat::NInt32",
 
-		"PackedDir8",
+		"EMeshBufferFormat::PackedDir8",
 		"PackedDir8_WTangentSign",
-		"PackedDirS8",
+		"EMeshBufferFormat::PackedDirS8",
 		"PackedDirS8_WTangentSign",
 
-		"Float64",
+		"EMeshBufferFormat::Float64",
 
-		"UInt64",
-		"Int64",
+		"EMeshBufferFormat::UInt64",
+		"EMeshBufferFormat::Int64",
 		"NUint64",
-		"NInt64",
+		"EMeshBufferFormat::NInt64",
 	};
 
-	static_assert(sizeof(TypeInfo::s_meshBufferFormatName) / sizeof(void*) == int32(MBF_COUNT));
+	static_assert(sizeof(TypeInfo::s_meshBufferFormatName) / sizeof(void*) == int32(EMeshBufferFormat::Count));
 
-	const char* TypeInfo::s_projectorTypeName[static_cast<uint32>(PROJECTOR_TYPE::COUNT)] =
+	const char* TypeInfo::s_projectorTypeName[static_cast<uint32>(EProjectorType::Count)] =
 	{
 		"Planar",
 		"Cylindrical",
 		"Wrapping",
 	};
-	static_assert(sizeof(TypeInfo::s_projectorTypeName) / sizeof(void*) == int32(PROJECTOR_TYPE::COUNT));
+	static_assert(sizeof(TypeInfo::s_projectorTypeName) / sizeof(void*) == int32(EProjectorType::Count));
 
 	const char* TypeInfo::s_blendModeName[uint32(EBlendType::_BT_COUNT)] =
 	{

@@ -60,9 +60,9 @@ public:
 	void EndStreaming();
 
 	// mu::ModelReader interface
-	OPERATION_ID BeginReadBlock(const mu::Model*, uint32 key0, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
-	bool IsReadCompleted(OPERATION_ID) override;
-	bool EndRead(OPERATION_ID) override;
+	FOperationID BeginReadBlock(const mu::Model*, uint32 key0, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
+	bool IsReadCompleted(FOperationID) override;
+	bool EndRead(FOperationID) override;
 
 protected:
 
@@ -83,7 +83,7 @@ protected:
 		TWeakPtr<const mu::Model> Model;
 
 		FString BulkFilePrefix;
-		TMap<OPERATION_ID, FReadRequest> CurrentReadRequests;
+		TMap<FOperationID, FReadRequest> CurrentReadRequests;
 		TMap<uint32, TSharedPtr<IAsyncReadFileHandle>> ReadFileHandles;
 
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
@@ -101,7 +101,7 @@ protected:
 	FCriticalSection FileHandlesCritical;
 
 	/** This is used to generate unique ids for read requests. */
-	OPERATION_ID LastOperationID = 0;
+	FOperationID LastOperationID = 0;
 };
 
 

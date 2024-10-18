@@ -19,7 +19,7 @@ namespace mu
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EMeshBufferSemantic);
 
 	
-	static FMeshBufferFormatData s_meshBufferFormatData[] = // MBF_COUNT entries
+	static FMeshBufferFormatData s_meshBufferFormatData[] = // EMeshBufferFormat::Count entries
 	{
 		{ 0, 0 },
 		{ 2, 0 },
@@ -52,13 +52,13 @@ namespace mu
 		{ 8, 0 }
 	};
 
-	static_assert(sizeof(s_meshBufferFormatData) / sizeof(FMeshBufferFormatData) == int32(MBF_COUNT));
+	static_assert(sizeof(s_meshBufferFormatData) / sizeof(FMeshBufferFormatData) == int32(EMeshBufferFormat::Count));
 
 	const FMeshBufferFormatData& GetMeshFormatData(EMeshBufferFormat Format)
 	{
-		check(Format >= 0);
-		check(Format < MBF_COUNT);
-		return s_meshBufferFormatData[Format];
+		check(uint32(Format) >= 0);
+		check(uint32(Format) < uint32(EMeshBufferFormat::Count));
+		return s_meshBufferFormatData[uint32(Format)];
 	}
 
 	void FMeshBufferSet::Serialise(OutputArchive& Arch) const
@@ -195,9 +195,9 @@ namespace mu
 		for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
 		{
 			FMeshBufferChannel& Channel = Buffer.Channels[ChannelIndex];
-			Channel.Semantic = SemanticsPtr ? SemanticsPtr[ChannelIndex] : MBS_NONE;
+			Channel.Semantic = SemanticsPtr ? SemanticsPtr[ChannelIndex] : EMeshBufferSemantic::None;
 			Channel.SemanticIndex = SemanticIndicesPtr ? SemanticIndicesPtr[ChannelIndex] : 0;
-			Channel.Format = FormatsPtr ? FormatsPtr[ChannelIndex] : MBF_NONE;
+			Channel.Format = FormatsPtr ? FormatsPtr[ChannelIndex] : EMeshBufferFormat::None;
 			Channel.ComponentCount = ComponentCountPtr ? ((uint16)ComponentCountPtr[ChannelIndex]) : 0;
 			Channel.Offset = OffsetsPtr ? ((uint8)OffsetsPtr[ChannelIndex]) : 0;
 
@@ -414,12 +414,12 @@ namespace mu
 
 	bool FMeshBufferSet::IsSpecialBufferToIgnoreInSimilar(const FMeshBuffer& Buffer) const
 	{
-		if (Buffer.Channels.Num() == 1 && Buffer.Channels[0].Semantic == MBS_VERTEXINDEX)
+		if (Buffer.Channels.Num() == 1 && Buffer.Channels[0].Semantic == EMeshBufferSemantic::VertexIndex)
 		{
 			return true;
 		}
 
-		if (Buffer.Channels.Num() == 1 && Buffer.Channels[0].Semantic == MBS_LAYOUTBLOCK)
+		if (Buffer.Channels.Num() == 1 && Buffer.Channels[0].Semantic == EMeshBufferSemantic::LayoutBlock)
 		{
 			return true;
 		}
@@ -472,7 +472,7 @@ namespace mu
 				return false;
 			}
 
-			bool bBufferHasTexCoords = ThisBuffer.HasSemantic(MBS_TEXCOORDS);
+			bool bBufferHasTexCoords = ThisBuffer.HasSemantic(EMeshBufferSemantic::TexCoords);
 			bool bCanBeFullCompared = !ThisBuffer.HasPadding() && (!bBufferHasTexCoords || bCompareUVs);
 			if (bCanBeFullCompared)
 			{
@@ -492,7 +492,7 @@ namespace mu
 				{
 					for (int32 C = 0; C < ThisNumChannels; ++C)
 					{
-						if (!bCompareUVs && ThisBuffer.Channels[C].Semantic == MBS_TEXCOORDS)
+						if (!bCompareUVs && ThisBuffer.Channels[C].Semantic == EMeshBufferSemantic::TexCoords)
 						{
 							continue;
 						}
@@ -602,13 +602,13 @@ namespace mu
 
 	void FMeshBufferSet::ResetBufferIndices()
 	{
-		int32 CurrentIndices[MBS_COUNT] = {0};
+		int32 CurrentIndices[int32(EMeshBufferSemantic::Count)] = {0};
 		for (FMeshBuffer& Buffer : Buffers)
 		{
 			for (FMeshBufferChannel& Channel : Buffer.Channels)
 			{
-				Channel.SemanticIndex = CurrentIndices[Channel.Semantic];
-				CurrentIndices[Channel.Semantic]++;
+				Channel.SemanticIndex = CurrentIndices[int32(Channel.Semantic)];
+				CurrentIndices[int32(Channel.Semantic)]++;
 			}
 		}
 	}

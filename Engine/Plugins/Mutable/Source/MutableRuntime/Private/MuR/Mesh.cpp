@@ -326,7 +326,7 @@ bool Mesh::AreVertexIdsImplicit() const
 	// Is there a buffer for vertex ids?
 	int32 BufferIndex = -1;
 	int32 ChannelIndex = -1;
-	VertexBuffers.FindChannel(MBS_VERTEXINDEX, 0, &BufferIndex, &ChannelIndex);
+	VertexBuffers.FindChannel(EMeshBufferSemantic::VertexIndex, 0, &BufferIndex, &ChannelIndex);
 
 	return (MeshIDPrefix != 0) && (BufferIndex < 0) && (ChannelIndex < 0);
 }
@@ -337,11 +337,11 @@ bool Mesh::AreVertexIdsExplicit() const
 	// Is there a buffer for vertex ids?
 	int32 BufferIndex = -1;
 	int32 ChannelIndex = -1;
-	VertexBuffers.FindChannel(MBS_VERTEXINDEX, 0, &BufferIndex, &ChannelIndex);
+	VertexBuffers.FindChannel(EMeshBufferSemantic::VertexIndex, 0, &BufferIndex, &ChannelIndex);
 
 	bool bExplicit = 
 			(BufferIndex >= 0) && (ChannelIndex >= 0) && 
-			(VertexBuffers.Buffers[BufferIndex].Channels[ChannelIndex].Format == MBF_UINT64);
+			(VertexBuffers.Buffers[BufferIndex].Channels[ChannelIndex].Format == EMeshBufferFormat::UInt64);
 
 	if (bExplicit)
 	{
@@ -358,9 +358,9 @@ void Mesh::MakeVertexIdsRelative()
 
 	int32 NewBuffer = VertexBuffers.GetBufferCount();
 	VertexBuffers.SetBufferCount(NewBuffer + 1);
-	EMeshBufferSemantic Semantic = MBS_VERTEXINDEX;
+	EMeshBufferSemantic Semantic = EMeshBufferSemantic::VertexIndex;
 	int32 SemanticIndex = 0;
-	EMeshBufferFormat Format = MBF_UINT32;
+	EMeshBufferFormat Format = EMeshBufferFormat::UInt32;
 	int32 Components = 1;
 	int32 Offset = 0;
 	VertexBuffers.SetBuffer(NewBuffer, sizeof(uint32), 1, &Semantic, &SemanticIndex, &Format, &Components, &Offset);
@@ -387,14 +387,14 @@ void Mesh::MakeIdsExplicit()
 
 		int32 OldBufferIndex = -1;
 		int32 OldChannelIndex = -1;
-		VertexBuffers.FindChannel(MBS_VERTEXINDEX, 0, &OldBufferIndex, &OldChannelIndex);
+		VertexBuffers.FindChannel(EMeshBufferSemantic::VertexIndex, 0, &OldBufferIndex, &OldChannelIndex);
 		bool bHasVertexIndices = (OldBufferIndex >= 0 && OldChannelIndex >= 0);
 		if (bHasVertexIndices)
 		{
 			check(OldChannelIndex == 0 && VertexBuffers.Buffers[OldBufferIndex].Channels.Num() == 1);
 
 			FMeshBuffer& Buffer = VertexBuffers.Buffers[OldBufferIndex];
-			Buffer.Channels[0].Format = MBF_UINT64;
+			Buffer.Channels[0].Format = EMeshBufferFormat::UInt64;
 			Buffer.ElementSize = sizeof(uint64);
 		}
 
@@ -405,9 +405,9 @@ void Mesh::MakeIdsExplicit()
 			FMeshBuffer& Buffer = VertexBuffers.Buffers.Emplace_GetRef();
 			Buffer.ElementSize = sizeof(uint64);
 			FMeshBufferChannel& Channel = Buffer.Channels.Emplace_GetRef();
-			Channel.Semantic = MBS_VERTEXINDEX;
+			Channel.Semantic = EMeshBufferSemantic::VertexIndex;
 			Channel.SemanticIndex= 0;
-			Channel.Format = MBF_UINT64;
+			Channel.Format = EMeshBufferFormat::UInt64;
 			Channel.ComponentCount = 1;
 			Channel.Offset = 0;
 		}
@@ -419,7 +419,7 @@ void Mesh::MakeIdsExplicit()
 		{
 			for (FMeshBufferChannel& Channel : Buffer.Channels)
 			{
-				if (Channel.Semantic != MBS_LAYOUTBLOCK)
+				if (Channel.Semantic != EMeshBufferSemantic::LayoutBlock)
 				{
 					continue;
 				}
@@ -427,7 +427,7 @@ void Mesh::MakeIdsExplicit()
 				check(Buffer.Channels.Num() == 1);
 				check(Buffer.Channels[0].Offset == 0);
 
-				Buffer.Channels[0].Format = MBF_UINT64;
+				Buffer.Channels[0].Format = EMeshBufferFormat::UInt64;
 				Buffer.ElementSize = sizeof(uint64);
 			}
 		}
@@ -802,7 +802,7 @@ UE::Math::TIntVector3<uint32> Mesh::GetFaceVertexIndices(int32 FaceIndex) const
 {
 	UE::Math::TIntVector3<uint32> Result;
 
-    MeshBufferIteratorConst<MBF_UINT32, uint32, 1> Iter(IndexBuffers, MBS_VERTEXINDEX);
+    MeshBufferIteratorConst<EMeshBufferFormat::UInt32, uint32, 1> Iter(IndexBuffers, EMeshBufferSemantic::VertexIndex);
     Iter += FaceIndex*3;
 
     Result[0] = (*Iter)[0];
@@ -857,8 +857,8 @@ void Mesh::GetVertexMap(const Mesh& Other, FVertexMatchMap& VertexMap, float Tol
     }
 
 
-    MeshBufferIteratorConst<MBF_FLOAT32, float, 3> ItPosition(VertexBuffers, MBS_POSITION);
-    MeshBufferIteratorConst<MBF_FLOAT32, float, 3> ItOtherPositionBegin(Other.VertexBuffers, MBS_POSITION);
+    MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> ItPosition(VertexBuffers, EMeshBufferSemantic::Position);
+    MeshBufferIteratorConst<EMeshBufferFormat::Float32, float, 3> ItOtherPositionBegin(Other.VertexBuffers, EMeshBufferSemantic::Position);
 
 
     // Bucket the other mesh
@@ -867,7 +867,7 @@ void Mesh::GetVertexMap(const Mesh& Other, FVertexMatchMap& VertexMap, float Tol
 
     float RangeMin = TNumericLimits<float>::Max();
     float RangeMax = -TNumericLimits<float>::Max();
-    MeshBufferIteratorConst< MBF_FLOAT32, float, 3 >  ItOtherPosition = ItOtherPositionBegin;
+    MeshBufferIteratorConst< EMeshBufferFormat::Float32, float, 3 >  ItOtherPosition = ItOtherPositionBegin;
     
 	for (int32 OtherVertex = 0; OtherVertex < OtherVertexCount; ++OtherVertex)
     {
@@ -1144,15 +1144,15 @@ void Mesh::CheckIntegrity() const
 	{
 		int32 BufferIndex = -1;
 		int32 ChannelIndex = -1;
-		VertexBuffers.FindChannel(MBS_VERTEXINDEX, 0, &BufferIndex, &ChannelIndex);
+		VertexBuffers.FindChannel(EMeshBufferSemantic::VertexIndex, 0, &BufferIndex, &ChannelIndex);
 		if (BufferIndex >= 0 && ChannelIndex >= 0)
 		{
 			EMeshBufferFormat IdFormat = VertexBuffers.m_buffers[BufferIndex].m_channels[ChannelIndex].m_format;
-			if (IdFormat == MBF_UINT64)
+			if (IdFormat == EMeshBufferFormat::UInt64)
 			{
 				check(MeshIDPrefix==0);
 			}
-			else if (IdFormat == MBF_UINT32)
+			else if (IdFormat == EMeshBufferFormat::UInt32)
 			{
 				check(MeshIDPrefix != 0);
 			}
@@ -1178,7 +1178,7 @@ void Mesh::CheckIntegrity() const
                 int32 offset = 0;
                 IndexBuffers.GetChannel( b, c, &semantic, &semanticIndex, &format, &components, &offset );
 
-                if ( semantic==MBS_VERTEXINDEX )
+                if ( semantic==EMeshBufferSemantic::VertexIndex )
                 {
                     int32 icount = IndexBuffers.GetElementCount();
                     int32 elemCount = VertexBuffers.GetElementCount();
@@ -1188,19 +1188,19 @@ void Mesh::CheckIntegrity() const
 
                         switch (format)
                         {
-                        case MBF_UINT32:
+                        case EMeshBufferFormat::UInt32:
                         {
                             uint32 index = *(const uint32*)pData;
                             check( index < uint32( elemCount ) );
                             break;
                         }
-                        case MBF_UINT16:
+                        case EMeshBufferFormat::UInt16:
                         {
                             uint16 index = *(const uint16*)pData;
                             check( index < uint16( elemCount ) );
                             break;
                         }
-                        case MBF_UINT8:
+                        case EMeshBufferFormat::UInt8:
                         {
                             uint8 index = *(const uint8*)pData;
                             check( index < uint8( elemCount ) );
@@ -1236,13 +1236,13 @@ void Mesh::CheckIntegrity() const
 
                 // If it is not one of the relevant semantics
                 if (
-                        //semantic!=MBS_POSITION &&
-                        //semantic!=MBS_TEXCOORDS &&
-                        //semantic!=MBS_NORMAL &&
-                        //semantic!=MBS_TANGENT &&
-                        //semantic!=MBS_BINORMAL &&
-                        semantic!=MBS_BONEINDICES
-                        // && semantic!=MBS_BONEWEIGHTS
+                        //semantic!=EMeshBufferSemantic::Position &&
+                        //semantic!=EMeshBufferSemantic::TexCoords &&
+                        //semantic!=EMeshBufferSemantic::Normal &&
+                        //semantic!=EMeshBufferSemantic::Tangent &&
+                        //semantic!=EMeshBufferSemantic::Binormal &&
+                        semantic!=EMeshBufferSemantic::BoneIndices
+                        // && semantic!=EMeshBufferSemantic::BoneWeights
                         )
                 {
                     continue;
@@ -1257,7 +1257,7 @@ void Mesh::CheckIntegrity() const
 
                     switch (format)
                     {
-                    case MBF_UINT8:
+                    case EMeshBufferFormat::UInt8:
                     {
                         for ( int32 d = 0; d < components; ++d )
                         {
@@ -1268,7 +1268,7 @@ void Mesh::CheckIntegrity() const
                         break;
                     }
 
-                    case MBF_UINT16:
+                    case EMeshBufferFormat::UInt16:
                     {
                         for ( int32 d = 0; d < components; ++d )
                         {
@@ -1279,7 +1279,7 @@ void Mesh::CheckIntegrity() const
                         break;
                     }
 
-                    case MBF_UINT32:
+                    case EMeshBufferFormat::UInt32:
                     {
                         for ( int32 d = 0; d < components; ++d )
                         {
@@ -1319,8 +1319,8 @@ static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[0];
 
-        bResult &= Channel.Semantic == MBS_TEXCOORDS;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::TexCoords;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 2;
         //we don't really care about the semantic index
         //bResult &= Channel.SemanticIndex == 0;
@@ -1331,8 +1331,8 @@ static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[1];
 
-        bResult &= Channel.Semantic == MBS_POSITION;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::Position;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 3;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 8;
@@ -1342,8 +1342,8 @@ static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[2];
 
-        bResult &= Channel.Semantic == MBS_NORMAL;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::Normal;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 3;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 20;
@@ -1359,8 +1359,8 @@ static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->IndexBuffers.Buffers[0].Channels[0];
 
-        bResult &= Channel.Semantic == MBS_VERTEXINDEX;
-        bResult &= Channel.Format == MBF_UINT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::VertexIndex;
+        bResult &= Channel.Format == EMeshBufferFormat::UInt32;
         bResult &= Channel.ComponentCount == 1;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 0;
@@ -1388,8 +1388,8 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[0];
 
-        bResult &= Channel.Semantic == MBS_TEXCOORDS;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::TexCoords;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 2;
         // we don't really care about the semantic index as long as there is only one
         // bResult &= Channel.SemanticIndex == 0;
@@ -1400,8 +1400,8 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[1];
 
-        bResult &= Channel.Semantic == MBS_POSITION;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::Position;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 3;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 8;
@@ -1411,8 +1411,8 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[0].Channels[2];
 
-        bResult &= Channel.Semantic == MBS_NORMAL;
-        bResult &= Channel.Format == MBF_FLOAT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::Normal;
+        bResult &= Channel.Format == EMeshBufferFormat::Float32;
         bResult &= Channel.ComponentCount == 3;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 20;
@@ -1423,9 +1423,9 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->VertexBuffers.Buffers[1].Channels[0];
 
-        bResult &= Channel.Semantic == MBS_LAYOUTBLOCK;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::LayoutBlock;
 		// We don't care about the layout block id format. We need to support them all.
-        //bResult &= Channel.Format == MBF_UINT64;
+        //bResult &= Channel.Format == EMeshBufferFormat::UInt64;
         bResult &= Channel.ComponentCount == 1;
         // we don't really care about the semantic index as long as there is only one
         // bResult &= Channel.SemanticIndex == 0;
@@ -1442,8 +1442,8 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
     {
         const FMeshBufferChannel& Channel = InMesh->IndexBuffers.Buffers[0].Channels[0];
 
-        bResult &= Channel.Semantic == MBS_VERTEXINDEX;
-        bResult &= Channel.Format == MBF_UINT32;
+        bResult &= Channel.Semantic == EMeshBufferSemantic::VertexIndex;
+        bResult &= Channel.Format == EMeshBufferFormat::UInt32;
         bResult &= Channel.ComponentCount == 1;
         bResult &= Channel.SemanticIndex == 0;
         bResult &= Channel.Offset == 0;
@@ -1498,34 +1498,34 @@ namespace
                         
 						switch (Channel.Format)
                         {
-                        case MBF_UINT32:
-                        case MBF_NUINT32:
+                        case EMeshBufferFormat::UInt32:
+                        case EMeshBufferFormat::NUInt32:
 						{
 							Out += FString::Printf(TEXT("%d"), *(const uint32*)ChanDataPtr); 
 							ChanDataPtr += 4; 
 							break;
 						}
-                        case MBF_UINT16:
-                        case MBF_NUINT16: 
+                        case EMeshBufferFormat::UInt16:
+                        case EMeshBufferFormat::NUInt16: 
 						{
 							Out += FString::Printf(TEXT("%d"), *(const uint16*)ChanDataPtr); 
 							ChanDataPtr += 2; 
 							break;
 						}
-                        case MBF_UINT8:
-                        case MBF_NUINT8: 
+                        case EMeshBufferFormat::UInt8:
+                        case EMeshBufferFormat::NUInt8: 
 						{
 							Out += FString::Printf(TEXT("%d"), *(const uint8*)ChanDataPtr); 
 							ChanDataPtr += 1; 
 							break;
 						}
-						case MBF_FLOAT32: 
+						case EMeshBufferFormat::Float32: 
 						{
 							Out += FString::Printf(TEXT("%.3f"), *(const float*)ChanDataPtr); 
 							ChanDataPtr += 4; 
 							break;
 						}
-                        case MBF_FLOAT16: 
+                        case EMeshBufferFormat::Float16: 
 						{
 							Out += FString::Printf(TEXT("%d"), *(const uint16*)ChanDataPtr); 
 							ChanDataPtr += 2; 

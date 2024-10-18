@@ -532,11 +532,11 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 	{
 		const FString& Name = MutableParameters->GetName(ParamIndex);
 		const FGuid& Uid = MutableParameters->GetUid(ParamIndex);
-		const mu::PARAMETER_TYPE MutableType = MutableParameters->GetType(ParamIndex);
+		const mu::EParameterType MutableType = MutableParameters->GetType(ParamIndex);
 
 		switch (MutableType)
 		{
-		case mu::PARAMETER_TYPE::T_BOOL:
+		case mu::EParameterType::Bool:
 		{
 			for (const FCustomizableObjectBoolParameterValue& BoolParameter : BoolParameters)
 			{
@@ -550,7 +550,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_INT:
+		case mu::EParameterType::Int:
 		{
 			for (const FCustomizableObjectIntParameterValue& IntParameter : IntParameters)
 			{
@@ -580,7 +580,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_FLOAT:
+		case mu::EParameterType::Float:
 		{
 			for (const FCustomizableObjectFloatParameterValue& FloatParameter : FloatParameters)
 			{
@@ -606,14 +606,13 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_COLOUR:
+		case mu::EParameterType::Color:
 		{
 			for (const FCustomizableObjectVectorParameterValue& VectorParameter : VectorParameters)
 			{
 				if (VectorParameter.ParameterName == Name || (Uid.IsValid() && VectorParameter.Id == Uid))
 				{
-					MutableParameters->SetColourValue(ParamIndex, VectorParameter.ParameterValue.R, VectorParameter.ParameterValue.G, 
-																  VectorParameter.ParameterValue.B, VectorParameter.ParameterValue.A);
+					MutableParameters->SetColourValue(ParamIndex, VectorParameter.ParameterValue);
 
 					break;
 				}
@@ -622,7 +621,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_MATRIX:
+		case mu::EParameterType::Matrix:
 			{
 				for (const FCustomizableObjectTransformParameterValue& TransformParameter : TransformParameters)
 				{
@@ -637,7 +636,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 				break;
 			}
 			
-		case mu::PARAMETER_TYPE::T_PROJECTOR:
+		case mu::EParameterType::Projector:
 		{
 			for (const auto& ProjectorParameter : ProjectorParameters)
 			{
@@ -696,7 +695,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_IMAGE:
+		case mu::EParameterType::Image:
 		{
 			for (const FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
 			{
@@ -794,11 +793,11 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	{
 		const FString& Name = MutableParameters->GetName(ParamIndex);
 		const FGuid& Uid = MutableParameters->GetUid(ParamIndex);
-		const mu::PARAMETER_TYPE MutableType = MutableParameters->GetType(ParamIndex);
+		const mu::EParameterType MutableType = MutableParameters->GetType(ParamIndex);
 
 		switch (MutableType)
 		{
-		case mu::PARAMETER_TYPE::T_BOOL:
+		case mu::EParameterType::Bool:
 		{
 			FCustomizableObjectBoolParameterValue Param;
 			Param.ParameterName = Name;
@@ -822,7 +821,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_INT:
+		case mu::EParameterType::Int:
 		{
 			FCustomizableObjectIntParameterValue Param;
 			Param.ParameterName = Name;
@@ -926,7 +925,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_FLOAT:
+		case mu::EParameterType::Float:
 		{
 			FCustomizableObjectFloatParameterValue Param;
 			Param.ParameterName = Name;
@@ -977,7 +976,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_COLOUR:
+		case mu::EParameterType::Color:
 		{
 			FCustomizableObjectVectorParameterValue Param;
 			Param.ParameterName = Name;
@@ -994,15 +993,16 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			}
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
-				MutableParameters->GetColourValue(ParamIndex, &Param.ParameterValue.R, &Param.ParameterValue.G,
-															  &Param.ParameterValue.B, &Param.ParameterValue.A);
+				FVector4f V;
+				MutableParameters->GetColourValue(ParamIndex, V);
+				Param.ParameterValue = V;
 			}
 
 			VectorParameters.Add(Param);
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_MATRIX:
+		case mu::EParameterType::Matrix:
 			{
 				FCustomizableObjectTransformParameterValue Param;
 				Param.ParameterName = Name;
@@ -1028,7 +1028,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 				break;
 			}
 			
-		case mu::PARAMETER_TYPE::T_PROJECTOR:
+		case mu::EParameterType::Projector:
 		{
 			FCustomizableObjectProjectorParameterValue Param;
 			Param.ParameterName = Name;
@@ -1064,7 +1064,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			{
 				auto GetProjector = [&MutableParameters, ParamIndex](FCustomizableObjectProjector &Value, const mu::RangeIndexPtr RangeIndex = nullptr)
 				{
-					mu::PROJECTOR_TYPE Type;
+					mu::EProjectorType Type;
 					MutableParameters->GetProjectorValue(ParamIndex,
 						&Type,
 						&Value.Position,
@@ -1111,7 +1111,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
 
-		case mu::PARAMETER_TYPE::T_IMAGE:
+		case mu::EParameterType::Image:
 		{
 			FCustomizableObjectTextureParameterValue Param;
 			Param.ParameterName = Name;

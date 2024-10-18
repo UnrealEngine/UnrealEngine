@@ -54,15 +54,15 @@ namespace mu
 			{
 				for ( int32 c=0; c<pBase->GetVertexBuffers().GetBufferChannelCount(vb); ++c )
 				{
-					EMeshBufferSemantic sem = MBS_NONE;
+					EMeshBufferSemantic sem = EMeshBufferSemantic::None;
 					int32 semIndex = 0;
 					pBase->GetVertexBuffers().GetChannel( vb, c, &sem, &semIndex, nullptr, nullptr, nullptr );			
-					if ( sem != MBS_VERTEXINDEX &&
-					     sem != MBS_BONEINDICES &&
-					     sem != MBS_BONEWEIGHTS &&
-					     sem != MBS_LAYOUTBLOCK &&
-					     sem != MBS_OTHER && 
-					     ( !ignoreTexCoords || sem!=MBS_TEXCOORDS ) )
+					if ( sem != EMeshBufferSemantic::VertexIndex &&
+					     sem != EMeshBufferSemantic::BoneIndices &&
+					     sem != EMeshBufferSemantic::BoneWeights &&
+					     sem != EMeshBufferSemantic::LayoutBlock &&
+					     sem != EMeshBufferSemantic::Other && 
+					     ( !ignoreTexCoords || sem!=EMeshBufferSemantic::TexCoords ) )
 					{
 						allSemantics.Add( sem );
 						allSemanticIndices.Add( semIndex );
@@ -133,7 +133,7 @@ namespace mu
 			{
 				semantic.Add(semantics[c]);
 				semanticIndex.Add(semanticIndices[c]);
-				format.Add(MBF_FLOAT32);
+				format.Add(EMeshBufferFormat::Float32);
 				components.Add(4);
 				offsets.Add(ElementSize);
 				ElementSize += 4 * sizeof(float);
@@ -143,19 +143,19 @@ namespace mu
 			Result->GetVertexBuffers().SetBuffer(BufferIndex, ElementSize, semantic.Num(), semantic.GetData(), semanticIndex.GetData(), format.GetData(), components.GetData(), offsets.GetData());
 
 			// The second buffer will contain the ids of the vertices to morph.
-			semantic = { MBS_VERTEXINDEX };
+			semantic = { EMeshBufferSemantic::VertexIndex };
 			semanticIndex = { 0 };
 			components = { 1 };
 			offsets = { 0 };
 			bool bGenerateRelativeIds = !pBase->AreVertexIdsExplicit();
 			if (bGenerateRelativeIds)
 			{
-				format = { MBF_UINT32 };
+				format = { EMeshBufferFormat::UInt32 };
 				ElementSize = sizeof(uint32);
 			}
 			else
 			{
-				format = { MBF_UINT64 };
+				format = { EMeshBufferFormat::UInt64 };
 				ElementSize = sizeof(uint64);
 			}
 

@@ -25,16 +25,16 @@ namespace mu
 
 		switch (Format)
 		{
-		case EImageFormat::IF_L_UBYTE:
+		case EImageFormat::L_UByte:
 			NumDestChannels = 1;
 			break;
 
-		case EImageFormat::IF_RGB_UBYTE:
+		case EImageFormat::RGB_UByte:
 			NumDestChannels = 3;
 			break;
 
-        case EImageFormat::IF_RGBA_UBYTE:
-        case EImageFormat::IF_BGRA_UBYTE:
+        case EImageFormat::RGBA_UByte:
+        case EImageFormat::BGRA_UByte:
 			NumDestChannels = 4;
 			break;
 
@@ -46,7 +46,7 @@ namespace mu
 		{
 			const Image* Src = Sources[Channel].get();
 			
-			const int32 DestChannel = Format == EImageFormat::IF_BGRA_UBYTE && Channel < 3
+			const int32 DestChannel = Format == EImageFormat::BGRA_UByte && Channel < 3
 								    ? FMath::Abs(Channel - 2)
 									: Channel;
 
@@ -59,7 +59,7 @@ namespace mu
 				EImageFormat SrcFormat = Sources[Channel]->GetFormat();
 				switch (SrcFormat)
 				{
-				case EImageFormat::IF_L_UBYTE:
+				case EImageFormat::L_UByte:
 				{
 					if (Channels[Channel] < 1)
 					{
@@ -98,7 +98,7 @@ namespace mu
 					}
 					break;
 				}
-				case EImageFormat::IF_RGB_UBYTE:
+				case EImageFormat::RGB_UByte:
 				{
 					if (Channels[Channel] < 3)
 					{
@@ -137,12 +137,12 @@ namespace mu
 					}
 					break;
 				}
-				case EImageFormat::IF_RGBA_UBYTE:
-				case EImageFormat::IF_BGRA_UBYTE:
+				case EImageFormat::RGBA_UByte:
+				case EImageFormat::BGRA_UByte:
 				{
 					if (Channels[Channel] < 4)
 					{
-						const int32 SrcChannel = SrcFormat == EImageFormat::IF_BGRA_UBYTE && Channels[Channel] < 3
+						const int32 SrcChannel = SrcFormat == EImageFormat::BGRA_UByte && Channels[Channel] < 3
 											   ? FMath::Abs(int32(Channels[Channel]) - 2)
 											   : Channels[Channel];
 

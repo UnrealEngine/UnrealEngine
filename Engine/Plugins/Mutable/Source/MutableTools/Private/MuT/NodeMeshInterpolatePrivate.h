@@ -25,7 +25,7 @@ namespace mu
 		{
 			CHANNEL()
 			{
-				semantic = MBS_NONE;
+				semantic = EMeshBufferSemantic::None;
 				semanticIndex = 0;
 			}
 

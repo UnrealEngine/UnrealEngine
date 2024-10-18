@@ -157,7 +157,7 @@ namespace mu
 				if (formatSource)
 				{
 					FImageDesc desc = formatSource->GetImageDesc();
-					if (desc.m_format != EImageFormat::IF_NONE && !IsCompressedFormat(desc.m_format))
+					if (desc.m_format != EImageFormat::None && !IsCompressedFormat(desc.m_format))
 					{
 						if (!sat)
 						{
@@ -271,7 +271,7 @@ namespace mu
 			// a special multilayer blend mode. This happens often because of higher level group projector nodes.
 			if (!at
 				&&
-				Format == EImageFormat::IF_RGBA_UBYTE
+				Format == EImageFormat::RGBA_UByte
 				&&
 				Sources[0] == Sources[1] && Sources[0] == Sources[2]
 				&&
@@ -315,7 +315,7 @@ namespace mu
 
 					if ( NewMultiLayer->mask.child() == AlphaMultiLayer->blend.child()
 						&&
-						NewBlended->Format==EImageFormat::IF_RGBA_UBYTE
+						NewBlended->Format==EImageFormat::RGBA_UByte
 						)
 					{
 						// Additional optimization is possible here.
@@ -330,7 +330,7 @@ namespace mu
 			// If we have RGB being the same IM_LAYER, and alpha a compatible IM_LAYER we can optimize with a special layer blend mode.
 			if (!at
 				&&
-				Format == EImageFormat::IF_RGBA_UBYTE
+				Format == EImageFormat::RGBA_UByte
 				&&
 				Sources[0] == Sources[1] && (Sources[0] == Sources[2] || !Sources[2])
 				&&
@@ -372,7 +372,7 @@ namespace mu
 
 					if (NewLayer->mask.child() == AlphaLayer->blend.child()
 						&&
-						NewBlended->Format == EImageFormat::IF_RGBA_UBYTE
+						NewBlended->Format == EImageFormat::RGBA_UByte
 						)
 					{
 						// Additional optimization is possible here.
@@ -969,22 +969,22 @@ namespace mu
 				if (OldFormat->Source->GetOpType() == OP_TYPE::IM_SWIZZLE
 					&&
 					(
-						OldFormat->Format == EImageFormat::IF_RGB_UBYTE
+						OldFormat->Format == EImageFormat::RGB_UByte
 						||
-						OldFormat->Format == EImageFormat::IF_RGBA_UBYTE
+						OldFormat->Format == EImageFormat::RGBA_UByte
 						) 
 					)
 				{
 					const ASTOpImageSwizzle* OldChildSwizzle = static_cast<const ASTOpImageSwizzle*>(OldFormat->Source.child().get());
-					if (OldChildSwizzle->Format == EImageFormat::IF_L_UBYTE)
+					if (OldChildSwizzle->Format == EImageFormat::L_UByte)
 					{
 						Ptr<ASTOpImageSwizzle> NewBaseSwizzle = new ASTOpImageSwizzle;
-						NewBaseSwizzle->Format = EImageFormat::IF_L_UBYTE;
+						NewBaseSwizzle->Format = EImageFormat::L_UByte;
 						NewBaseSwizzle->Sources[0] = OldLayer->base.child();
 						NewBaseSwizzle->SourceChannels[0] = SourceChannels[3];
 
 						Ptr<ASTOpImageSwizzle> NewBlendSwizzle = new ASTOpImageSwizzle;
-						NewBlendSwizzle->Format = EImageFormat::IF_L_UBYTE;
+						NewBlendSwizzle->Format = EImageFormat::L_UByte;
 						NewBlendSwizzle->Sources[0] = OldLayer->blend.child();
 						NewBlendSwizzle->SourceChannels[0] = SourceChannels[3];
 
@@ -1042,7 +1042,7 @@ namespace mu
 		{
 			res = Sources[FirstValidSourceIndex]->GetImageDesc(returnBestOption, context);
 			res.m_format = Format;
-			check(res.m_format != EImageFormat::IF_NONE);
+			check(res.m_format != EImageFormat::None);
 		}
 
 		// Cache the result

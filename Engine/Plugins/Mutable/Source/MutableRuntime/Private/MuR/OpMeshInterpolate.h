@@ -27,22 +27,22 @@ namespace mu
 			// A mesh position
 			int aPosElementSize = 0;
             uint8* pAPosBuf = 0;
-			GetMeshBuf( pDest.get(), MBS_POSITION, MBF_FLOAT32, 3, pAPosBuf, aPosElementSize );
+			GetMeshBuf( pDest.get(), EMeshBufferSemantic::Position, EMeshBufferFormat::Float32, 3, pAPosBuf, aPosElementSize );
 
 			// A mesh normal
 			int aNorElementSize = 0;
             uint8* pANorBuf = 0;
-			GetMeshBuf( pDest.get(), MBS_NORMAL, MBF_FLOAT32, 3, pANorBuf, aNorElementSize );
+			GetMeshBuf( pDest.get(), EMeshBufferSemantic::Normal, EMeshBufferFormat::Float32, 3, pANorBuf, aNorElementSize );
 
 			// B mesh position
 			int bPosElementSize = 0;
             const uint8* pBPosBuf = 0;
-			GetMeshBuf( pB, MBS_POSITION, MBF_FLOAT32, 3, pBPosBuf, bPosElementSize );
+			GetMeshBuf( pB, EMeshBufferSemantic::Position, EMeshBufferFormat::Float32, 3, pBPosBuf, bPosElementSize );
 
 			// B mesh normal
 			int bNorElementSize = 0;
             const uint8* pBNorBuf = 0;
-			GetMeshBuf( pB, MBS_NORMAL, MBF_FLOAT32, 3, pBNorBuf, bNorElementSize );
+			GetMeshBuf( pB, EMeshBufferSemantic::Normal, EMeshBufferFormat::Float32, 3, pBNorBuf, bNorElementSize );
 
             uint32 vcount = pA->GetVertexBuffers().GetElementCount();
             for ( uint32 vi=0; vi<vcount; ++vi )

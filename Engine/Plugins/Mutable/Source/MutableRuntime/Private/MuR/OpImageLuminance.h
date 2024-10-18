@@ -12,7 +12,7 @@ namespace mu
 
 	inline void ImageLuminance(Image* DestImage, const Image* AImage)
 	{
-		check(DestImage && AImage && DestImage->GetFormat() == EImageFormat::IF_L_UBYTE);
+		check(DestImage && AImage && DestImage->GetFormat() == EImageFormat::L_UByte);
 
 		const int32 BytesPerElem = GetImageFormatData(AImage->GetFormat()).BytesPerBlock;
 		constexpr int32 NumBatchElems = 1 << 14;
@@ -32,7 +32,7 @@ namespace mu
 
             switch (AImage->GetFormat())
             {
-            case EImageFormat::IF_RGB_UBYTE:
+            case EImageFormat::RGB_UByte:
             {
                 for (int32 I = 0; I < NumElems; ++I)
                 {
@@ -42,7 +42,7 @@ namespace mu
                 break;
             }
 
-            case EImageFormat::IF_RGBA_UBYTE:
+            case EImageFormat::RGBA_UByte:
             {
                 for (int32 I = 0; I < NumElems; ++I)
                 {
@@ -52,7 +52,7 @@ namespace mu
                 break;
             }
 
-            case EImageFormat::IF_BGRA_UBYTE:
+            case EImageFormat::BGRA_UByte:
             {
                 for (int32 I = 0; I < NumElems; ++I)
                 {

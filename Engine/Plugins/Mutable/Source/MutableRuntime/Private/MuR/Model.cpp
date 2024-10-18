@@ -235,29 +235,26 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    bool Model::HasExternalData() const
+	bool Model::HasExternalData() const
     {
 		return m_pD->m_program.m_roms.Num() > 0;
     }
 
 #if WITH_EDITOR
-	//---------------------------------------------------------------------------------------------
 	bool Model::IsValid() const
 	{
 		return m_pD->m_program.bIsValid;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	void Model::Invalidate()
     {
 		m_pD->m_program.bIsValid = false;
     }
 #endif
 
-    //---------------------------------------------------------------------------------------------
-    void Model::UnloadExternalData()
+
+	void Model::UnloadExternalData()
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -279,7 +276,6 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
 	TSharedPtr<Model> Model::StaticUnserialise( InputArchive& arch )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -289,129 +285,109 @@ namespace mu
         return pResult;
     }
 
-    //---------------------------------------------------------------------------------------------
-    Model::Private* Model::GetPrivate() const
+
+	Model::Private* Model::GetPrivate() const
     {
         return m_pD;
     }
 
 
-    //---------------------------------------------------------------------------------------------
     bool Model::GetBoolDefaultValue(int32 Index) const
     {
     	check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_BOOL);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Bool);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_BOOL)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Bool)
         {
             return false;
         }
 		
-        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamBoolType>();
+        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamBoolType>();
     }
 
 
-    //---------------------------------------------------------------------------------------------
 	int32 Model::GetIntDefaultValue(int32 Index) const
 	{
 		check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_INT);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Int);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_INT)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Int)
         {
             return 0;
         }
 		
-        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamIntType>();
+        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamIntType>();
 	}
 
 
-    //---------------------------------------------------------------------------------------------
 	float Model::GetFloatDefaultValue(int32 Index) const
 	{
     	check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_FLOAT);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Float);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_FLOAT)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Float)
         {
             return 0.0f;
         }
 		
-        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamFloatType>();
+        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamFloatType>();
 	}
 
 
-	void Model::GetColourDefaultValue(int32 Index, float* R, float* G, float* B, float* A) const
+	void Model::GetColourDefaultValue(int32 Index, FVector4f& OutValue) const
     {
     	check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_COLOUR);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Color);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_COLOUR)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Color)
         {
             return;
         }
 
-        ParamColorType& Color = m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamColorType>();
+        FParamColorType& Color = m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamColorType>();
 		
-		if (R)
-		{
-			*R = Color[0];
-		}
-
-		if (G)
-		{
-			*G = Color[1];
-		}
-
-		if (B)
-		{
-			*B = Color[2];
-		}
-
-		if (A)
-		{
-			*A = Color[3];
-		}
+		OutValue = Color;
     }
+
 
 	FMatrix44f Model::GetMatrixDefaultValue(int32 Index) const
 	{
     	check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-    	check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_MATRIX);
+    	check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Matrix);
 
     	// Early out in case of invalid parameters
     	if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-			m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_MATRIX)
+			m_pD->m_program.m_parameters[Index].m_type != EParameterType::Matrix)
     	{
     		return FMatrix44f::Identity;
     	}
 
-    	return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamMatrixType>();
+    	return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamMatrixType>();
 	}
 
 
-	void Model::GetProjectorDefaultValue(int32 Index, PROJECTOR_TYPE* OutProjectionType, FVector3f* OutPos,
+	void Model::GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
 	                                     FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const
 	{
     	check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_PROJECTOR);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Projector);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_PROJECTOR)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Projector)
         {
             return;
         }
 
-        const FProjector& Projector = m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamProjectorType>();
+        const FProjector& Projector = m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamProjectorType>();
         if (OutProjectionType) *OutProjectionType = Projector.type;
     	if (OutPos) *OutPos = Projector.position;
 		if (OutDir) *OutDir = Projector.direction;
@@ -421,24 +397,22 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	FName Model::GetImageDefaultValue(int32 Index) const
     {
 	    check(m_pD->m_program.m_parameters.IsValidIndex(Index));
-		check(m_pD->m_program.m_parameters[Index].m_type == PARAMETER_TYPE::T_IMAGE);
+		check(m_pD->m_program.m_parameters[Index].m_type == EParameterType::Image);
 
         // Early out in case of invalid parameters
         if (!m_pD->m_program.m_parameters.IsValidIndex(Index) ||
-            m_pD->m_program.m_parameters[Index].m_type != PARAMETER_TYPE::T_IMAGE)
+            m_pD->m_program.m_parameters[Index].m_type != EParameterType::Image)
         {
             return {};
         }
 		
-        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<ParamImageType>();
+        return m_pD->m_program.m_parameters[Index].m_defaultValue.Get<FParamImageType>();
     }
 
 
-    //---------------------------------------------------------------------------------------------
     int32 Model::GetRomCount() const
     {
     	return m_pD->m_program.m_roms.Num();
@@ -472,7 +446,6 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
     ParametersPtr Model::NewParameters(TSharedPtr<const Model> Model, const Parameters* pOld )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -491,9 +464,9 @@ namespace mu
         // Copy old values
         if ( pOld )
         {
-            for ( int p=0; p<pOld->GetCount(); ++p )
+            for ( int32 p=0; p<pOld->GetCount(); ++p )
             {
-                int thisP = pRes->GetPrivate()->Find( pOld->GetName(p) );
+                int32 thisP = pRes->GetPrivate()->Find( pOld->GetName(p) );
 
                 if ( thisP>=0 )
                 {
@@ -501,35 +474,35 @@ namespace mu
                     {
                         switch ( pRes->GetType(thisP) )
                         {
-						case PARAMETER_TYPE::T_BOOL:
+						case EParameterType::Bool:
                             pRes->SetBoolValue( thisP, pOld->GetBoolValue(p) );
                             break;
 
-                        case PARAMETER_TYPE::T_INT:
+                        case EParameterType::Int:
                             pRes->SetIntValue( thisP, pOld->GetIntValue(p) );
                             break;
 
-                        case PARAMETER_TYPE::T_FLOAT:
+                        case EParameterType::Float:
                             pRes->SetFloatValue( thisP, pOld->GetFloatValue(p) );
                             break;
 
-                        case PARAMETER_TYPE::T_COLOUR:
+                        case EParameterType::Color:
                         {
-                            float R, G, B, A;
-                            pOld->GetColourValue( p, &R, &G, &B, &A );
-                            pRes->SetColourValue( thisP, R, G, B, A );
+                            FVector4f V;
+                            pOld->GetColourValue( p, V );
+                            pRes->SetColourValue( thisP, V );
                             break;
                         }
 
-                        case PARAMETER_TYPE::T_PROJECTOR:
+                        case EParameterType::Projector:
                         {
 //							float m[16];
 //							pOld->GetProjectorValue( p, m );
-                            pRes->GetPrivate()->m_values[thisP].Set<ParamProjectorType>(pOld->GetPrivate()->m_values[p].Get<ParamProjectorType>());
+                            pRes->GetPrivate()->m_values[thisP].Set<FParamProjectorType>(pOld->GetPrivate()->m_values[p].Get<FParamProjectorType>());
                             break;
                         }
 
-                        case PARAMETER_TYPE::T_IMAGE:
+                        case EParameterType::Image:
                             pRes->SetImageValue( thisP, pOld->GetImageValue(p) );
                             break;
 
@@ -559,9 +532,9 @@ namespace mu
 	
 
     //---------------------------------------------------------------------------------------------
-    int Model::GetStateCount() const
+    int32 Model::GetStateCount() const
     {
-        return (int)m_pD->m_program.m_states.Num();
+        return (int32)m_pD->m_program.m_states.Num();
     }
 
 
@@ -570,7 +543,7 @@ namespace mu
     {
         const char* strRes = 0;
 
-        if ( index>=0 && index<(int)m_pD->m_program.m_states.Num() )
+        if ( index>=0 && index<(int32)m_pD->m_program.m_states.Num() )
         {
             return m_pD->m_program.m_states[index].Name;
         }
@@ -583,9 +556,9 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     int32 Model::FindState( const FString& Name ) const
     {
-        int res = -1;
+        int32 res = -1;
 
-        for ( int i=0; res<0 && i<(int)m_pD->m_program.m_states.Num(); ++i )
+        for ( int32 i=0; res<0 && i<(int32)m_pD->m_program.m_states.Num(); ++i )
         {
             if ( m_pD->m_program.m_states[i].Name == Name )
             {
@@ -598,13 +571,13 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int Model::GetStateParameterCount( int stateIndex ) const
+    int32 Model::GetStateParameterCount( int32 stateIndex ) const
     {
-        int res = -1;
+        int32 res = -1;
 
-        if ( stateIndex>=0 && stateIndex<(int)m_pD->m_program.m_states.Num() )
+        if ( stateIndex>=0 && stateIndex<(int32)m_pD->m_program.m_states.Num() )
         {
-            res = (int)m_pD->m_program.m_states[stateIndex].m_runtimeParameters.Num();
+            res = (int32)m_pD->m_program.m_states[stateIndex].m_runtimeParameters.Num();
         }
 
         return res;
@@ -612,16 +585,16 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int Model::GetStateParameterIndex( int stateIndex, int paramIndex ) const
+    int32 Model::GetStateParameterIndex( int32 stateIndex, int32 paramIndex ) const
     {
-        int res = -1;
+        int32 res = -1;
 
-        if ( stateIndex>=0 && stateIndex<(int)m_pD->m_program.m_states.Num() )
+        if ( stateIndex>=0 && stateIndex<(int32)m_pD->m_program.m_states.Num() )
         {
             const FProgram::FState& state = m_pD->m_program.m_states[stateIndex];
-            if ( paramIndex>=0 && paramIndex<(int)state.m_runtimeParameters.Num() )
+            if ( paramIndex>=0 && paramIndex<(int32)state.m_runtimeParameters.Num() )
             {
-                res = (int)state.m_runtimeParameters[paramIndex];
+                res = (int32)state.m_runtimeParameters[paramIndex];
             }
         }
 
@@ -654,13 +627,13 @@ namespace mu
             switch ( param.m_type )
             {
 
-            case PARAMETER_TYPE::T_INT:
+            case EParameterType::Int:
             {
                 m_pD->m_instanceCount *= param.m_possibleValues.Num();
                 break;
             }
 
-            case PARAMETER_TYPE::T_BOOL:
+            case EParameterType::Bool:
             {
                 m_pD->m_instanceCount *= 2;
                 break;
@@ -707,9 +680,9 @@ namespace mu
 		Ptr<Parameters> res = Model::NewParameters(m_pD->m_pModel);
 
 		const FProgram& Program = m_pD->m_pModel->GetPrivate()->m_program;
-        int paramCount = Program.m_parameters.Num();
+        int32 paramCount = Program.m_parameters.Num();
         int64 currentInstance = index;
-        for (int i=0;i<paramCount;++i)
+        for (int32 i=0;i<paramCount;++i)
         {
             const FParameterDesc& param = Program.m_parameters[ i ];
 			Ptr<RangeIndex> RangeIndex = res->NewRangeIndex(i);
@@ -717,7 +690,7 @@ namespace mu
             switch ( param.m_type )
             {
 
-            case PARAMETER_TYPE::T_INT:
+            case EParameterType::Int:
             {
 				bool bIsRangeSize = Program.m_ranges.ContainsByPredicate([i](const FRangeDesc& r) { return r.m_dimensionParameter == i; });
 				if (bIsRangeSize)
@@ -726,22 +699,22 @@ namespace mu
 				}
 				else
 				{
-					int numOptions = res->GetIntPossibleValueCount(i);
-					int value = res->GetIntPossibleValue(i, (int)(currentInstance % numOptions));
+					int32 numOptions = res->GetIntPossibleValueCount(i);
+					int32 value = res->GetIntPossibleValue(i, (int32)(currentInstance % numOptions));
 					res->SetIntValue(i, value);
 					currentInstance /= numOptions;
 				}
                 break;
             }
 
-            case PARAMETER_TYPE::T_BOOL:
+            case EParameterType::Bool:
             {
                 res->SetBoolValue( i, currentInstance%2!=0 );
                 currentInstance /= 2;
                 break;
             }
 
-            case PARAMETER_TYPE::T_FLOAT:
+            case EParameterType::Float:
 			{
 				bool bIsRangeSize = Program.m_ranges.ContainsByPredicate([i](const FRangeDesc& r) { return r.m_dimensionParameter == i; });
 				if (bIsRangeSize)
@@ -783,7 +756,7 @@ namespace mu
 				break;
 			}
 
-            case PARAMETER_TYPE::T_COLOUR:
+            case EParameterType::Color:
                 if (RandomGenerator)
                 {
 					if (RangeIndex)
@@ -793,18 +766,20 @@ namespace mu
 							for (int32 RangePosition = 0; RangePosition < m_pD->DefaultRangeDimension; ++RangePosition)
 							{
 								RangeIndex->SetPosition(Dimensions, RangePosition);
-								res->SetColourValue(i, RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator(), RangeIndex);
+								FVector4f Random(RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator());
+								res->SetColourValue(i, Random, RangeIndex);
 							}
 						}
 					}
 					else
 					{
-						res->SetColourValue(i, RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator());
+						FVector4f Random(RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator());
+						res->SetColourValue(i, Random);
 					}
                 }
                 break;
 
-			case PARAMETER_TYPE::T_PROJECTOR:
+			case EParameterType::Projector:
 				if (RandomGenerator)
 				{
 					// For projectors we just warp the position a little bit just to get something different
@@ -847,7 +822,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    ParametersPtr ModelParametersGenerator::GetRandomInstance( TFunctionRef<float()> randomGenerator)
+    ParametersPtr ModelParametersGenerator::GetRandomInstance( TFunctionRef<float()> RandomGenerator)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -856,7 +831,7 @@ namespace mu
 		const FProgram& Program = m_pD->m_pModel->GetPrivate()->m_program;
         int32 ParamCount = Program.m_parameters.Num();
 
-        for (int i=0;i<ParamCount;++i)
+        for (int32 i=0;i<ParamCount;++i)
         {
             const FParameterDesc& param = Program.m_parameters[ i ];
 			Ptr<RangeIndex> RangeIndex = res->NewRangeIndex(i);
@@ -864,7 +839,7 @@ namespace mu
             switch ( param.m_type )
             {
 
-            case PARAMETER_TYPE::T_INT:
+            case EParameterType::Int:
             {
 				bool bIsRangeSize = Program.m_ranges.ContainsByPredicate([i](const FRangeDesc& r) { return r.m_dimensionParameter == i; });
 				if (bIsRangeSize)
@@ -893,31 +868,31 @@ namespace mu
 						{
 							for (int32 RangePosition = 0; RangePosition < m_pD->DefaultRangeDimension; ++RangePosition)
 							{
-								int numOptions = res->GetIntPossibleValueCount(i);
-								int valueIndex = (int)(FMath::Min(numOptions - 1, int(randomGenerator() * numOptions)));
-								int value = res->GetIntPossibleValue(i, valueIndex);
+								int32 numOptions = res->GetIntPossibleValueCount(i);
+								int32 valueIndex = (int32)(FMath::Min(numOptions - 1, int32(RandomGenerator() * numOptions)));
+								int32 value = res->GetIntPossibleValue(i, valueIndex);
 								res->SetIntValue(i, value, RangeIndex);
 							}
 						}
 					}
 					else
 					{
-						int numOptions = res->GetIntPossibleValueCount(i);
-						int valueIndex = (int)(FMath::Min(numOptions - 1, int(randomGenerator() * numOptions)));
-						int value = res->GetIntPossibleValue(i, valueIndex);
+						int32 numOptions = res->GetIntPossibleValueCount(i);
+						int32 valueIndex = (int32)(FMath::Min(numOptions - 1, int32(RandomGenerator() * numOptions)));
+						int32 value = res->GetIntPossibleValue(i, valueIndex);
 						res->SetIntValue(i, value);
 					}
 				}
                 break;
             }
 
-            case PARAMETER_TYPE::T_BOOL:
+            case EParameterType::Bool:
             {
-                res->SetBoolValue( i, randomGenerator()>0.5f );
+                res->SetBoolValue( i, RandomGenerator()>0.5f );
                 break;
             }
 
-            case PARAMETER_TYPE::T_FLOAT:
+            case EParameterType::Float:
 			{
 				bool bIsRangeSize = Program.m_ranges.ContainsByPredicate([i](const FRangeDesc& r) { return r.m_dimensionParameter == i; });
 				if (bIsRangeSize)
@@ -945,37 +920,38 @@ namespace mu
 						{
 							for (int32 RangePosition = 0; RangePosition < m_pD->DefaultRangeDimension; ++RangePosition)
 							{
-								res->SetFloatValue(i, randomGenerator(), RangeIndex);
+								res->SetFloatValue(i, RandomGenerator(), RangeIndex);
 							}
 						}
 					}
 					else
 					{
-						res->SetFloatValue(i, randomGenerator());
+						res->SetFloatValue(i, RandomGenerator());
 					}
 				}
 				break;
 			}
 
-            case PARAMETER_TYPE::T_COLOUR:
+            case EParameterType::Color:
 				if (RangeIndex)
 				{
 					for (int32 Dimensions = 0; Dimensions < RangeIndex->GetRangeCount(); ++Dimensions)
 					{
 						for (int32 RangePosition = 0; RangePosition < m_pD->DefaultRangeDimension; ++RangePosition)
 						{
-							res->SetColourValue(i, randomGenerator(), randomGenerator(), randomGenerator(), randomGenerator(), 
-												RangeIndex);
+							FVector4f Random(RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator());
+							res->SetColourValue(i, Random, RangeIndex);
 						}
 					}
 				}
 				else
 				{
-					res->SetColourValue(i, randomGenerator(), randomGenerator(), randomGenerator(), randomGenerator());
+					FVector4f Random(RandomGenerator(), RandomGenerator(), RandomGenerator(), RandomGenerator());
+					res->SetColourValue(i, Random);
 				}
                 break;
 
-			case PARAMETER_TYPE::T_PROJECTOR:
+			case EParameterType::Projector:
 			{
 				// For projectors we just warp the position a little bit just to get something different
 				FVector3f Position, Direction, Up, Scale;
@@ -987,18 +963,18 @@ namespace mu
 					{
 						for (int32 RangePosition = 0; RangePosition < m_pD->DefaultRangeDimension; ++RangePosition)
 						{
-							Position.X *= 0.9 + randomGenerator() * 0.2f;
-							Position.Y *= 0.9 + randomGenerator() * 0.2f;
-							Position.Z *= 0.9 + randomGenerator() * 0.2f;
+							Position.X *= 0.9 + RandomGenerator() * 0.2f;
+							Position.Y *= 0.9 + RandomGenerator() * 0.2f;
+							Position.Z *= 0.9 + RandomGenerator() * 0.2f;
 							res->SetProjectorValue(i, Position, Direction, Up, Scale, Angle, RangeIndex);
 						}
 					}
 				}
 				else
 				{
-					Position.X *= 0.9 + randomGenerator() * 0.2f;
-					Position.Y *= 0.9 + randomGenerator() * 0.2f;
-					Position.Z *= 0.9 + randomGenerator() * 0.2f;
+					Position.X *= 0.9 + RandomGenerator() * 0.2f;
+					Position.Y *= 0.9 + RandomGenerator() * 0.2f;
+					Position.Z *= 0.9 + RandomGenerator() * 0.2f;
 					res->SetProjectorValue(i, Position, Direction, Up, Scale, Angle);
 				}
 				break;

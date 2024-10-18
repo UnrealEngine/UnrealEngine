@@ -253,7 +253,7 @@ namespace  mu
 			using StreamingDataContainerType = TArray<uint8, FDefaultMemoryTrackingAllocator<MemoryCounters::FStreamingMemoryCounter>>;
 
 			int32 RomIndex = -1;
-			ModelReader::OPERATION_ID m_streamID = -1;
+			ModelReader::FOperationID m_streamID = -1;
 			StreamingDataContainerType m_streamBuffer;
 			UE::Tasks::FTask Event;
 		};

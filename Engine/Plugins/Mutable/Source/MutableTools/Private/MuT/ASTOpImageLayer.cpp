@@ -433,7 +433,7 @@ namespace mu
 			if (Pass>0 && !at && blendAt && blendAt->GetOpType() == OP_TYPE::IM_SWIZZLE && Flags==0)
 			{
 				const ASTOpImageSwizzle* TypedBlend = static_cast<const ASTOpImageSwizzle*>(blendAt.get());
-				if (TypedBlend->Format==EImageFormat::IF_L_UBYTE
+				if (TypedBlend->Format==EImageFormat::L_UByte
 					&&
 					TypedBlend->SourceChannels[0]==3)
 				{
@@ -441,7 +441,7 @@ namespace mu
 					nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
 					nop->blend = TypedBlend->Sources[0].child();
 					auto Desc = nop->blend->GetImageDesc(true);
-					check(Desc.m_format==EImageFormat::IF_RGBA_UBYTE);
+					check(Desc.m_format==EImageFormat::RGBA_UByte);
 					at = nop;					
 				}
 			}

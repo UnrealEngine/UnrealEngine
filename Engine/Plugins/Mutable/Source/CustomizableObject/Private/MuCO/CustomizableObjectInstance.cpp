@@ -3287,29 +3287,29 @@ FTexturePlatformData* MutableCreateImagePlatformData(mu::Ptr<const mu::Image> Mu
 	EPixelFormat PlatformFormat = PF_Unknown;
 	switch (MutableFormat)
 	{
-	case mu::EImageFormat::IF_RGB_UBYTE:
+	case mu::EImageFormat::RGB_UByte:
 		// performance penalty. can happen in states that remove compression.
 		PlatformFormat = PF_R8G8B8A8;	
 		UE_LOG(LogMutable, Display, TEXT("Building instance: a texture was generated in a format not supported by the hardware (RGB), this results in an additional conversion, so a performance penalty."));
 		break; 
 
-	case mu::EImageFormat::IF_BGRA_UBYTE:			
+	case mu::EImageFormat::BGRA_UByte:			
 		// performance penalty. can happen with texture parameter images.
 		PlatformFormat = PF_R8G8B8A8;	
 		UE_LOG(LogMutable, Display, TEXT("Building instance: a texture was generated in a format not supported by the hardware (BGRA), this results in an additional conversion, so a performance penalty."));
 		break;
 
 	// Good cases:
-	case mu::EImageFormat::IF_RGBA_UBYTE:		PlatformFormat = PF_R8G8B8A8;	break;
-	case mu::EImageFormat::IF_BC1:				PlatformFormat = PF_DXT1;		break;
-	case mu::EImageFormat::IF_BC2:				PlatformFormat = PF_DXT3;		break;
-	case mu::EImageFormat::IF_BC3:				PlatformFormat = PF_DXT5;		break;
-	case mu::EImageFormat::IF_BC4:				PlatformFormat = PF_BC4;		break;
-	case mu::EImageFormat::IF_BC5:				PlatformFormat = PF_BC5;		break;
-	case mu::EImageFormat::IF_L_UBYTE:			PlatformFormat = PF_G8;			break;
-	case mu::EImageFormat::IF_ASTC_4x4_RGB_LDR:	PlatformFormat = PF_ASTC_4x4;	break;
-	case mu::EImageFormat::IF_ASTC_4x4_RGBA_LDR:PlatformFormat = PF_ASTC_4x4;	break;
-	case mu::EImageFormat::IF_ASTC_4x4_RG_LDR:	PlatformFormat = PF_ASTC_4x4;	break;
+	case mu::EImageFormat::RGBA_UByte:		PlatformFormat = PF_R8G8B8A8;	break;
+	case mu::EImageFormat::BC1:				PlatformFormat = PF_DXT1;		break;
+	case mu::EImageFormat::BC2:				PlatformFormat = PF_DXT3;		break;
+	case mu::EImageFormat::BC3:				PlatformFormat = PF_DXT5;		break;
+	case mu::EImageFormat::BC4:				PlatformFormat = PF_BC4;		break;
+	case mu::EImageFormat::BC5:				PlatformFormat = PF_BC5;		break;
+	case mu::EImageFormat::L_UByte:			PlatformFormat = PF_G8;			break;
+	case mu::EImageFormat::ASTC_4x4_RGB_LDR:	PlatformFormat = PF_ASTC_4x4;	break;
+	case mu::EImageFormat::ASTC_4x4_RGBA_LDR:PlatformFormat = PF_ASTC_4x4;	break;
+	case mu::EImageFormat::ASTC_4x4_RG_LDR:	PlatformFormat = PF_ASTC_4x4;	break;
 	default:
 		// Cannot prepare texture if it's not in the right format, this can happen if mutable is in debug mode or in case of bugs
 		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in an unsupported format, it will be converted to Unreal with a performance penalty."));
@@ -3318,13 +3318,13 @@ FTexturePlatformData* MutableCreateImagePlatformData(mu::Ptr<const mu::Image> Mu
 		{
 		case 1:
 			PlatformFormat = PF_R8;
-			MutableImage = ImOp.ImagePixelFormat(0, MutableImage.get(), mu::EImageFormat::IF_L_UBYTE);
+			MutableImage = ImOp.ImagePixelFormat(0, MutableImage.get(), mu::EImageFormat::L_UByte);
 			break;
 		case 2:
 		case 3:
 		case 4:
 			PlatformFormat = PF_R8G8B8A8;
-			MutableImage = ImOp.ImagePixelFormat(0, MutableImage.get(), mu::EImageFormat::IF_RGBA_UBYTE);
+			MutableImage = ImOp.ImagePixelFormat(0, MutableImage.get(), mu::EImageFormat::RGBA_UByte);
 			break;
 		default: 
 			// Absolutely worst case
@@ -3374,13 +3374,13 @@ FTexturePlatformData* MutableCreateImagePlatformData(mu::Ptr<const mu::Image> Mu
 			const uint8* MutableData = MutableImage->GetLODData(MipLevelMutable);
 			const uint32 SourceDataSize = MutableImage->GetLODDataSize(MipLevelMutable);
 
-			uint32 DestDataSize = (MutableFormat == mu::EImageFormat::IF_RGB_UBYTE)
+			uint32 DestDataSize = (MutableFormat == mu::EImageFormat::RGB_UByte)
 					? (SourceDataSize/3) * 4
 					: SourceDataSize;
 			void* pData = Mip->BulkData.Realloc(DestDataSize);
 
 			// Special inefficient cases
-			if (MutableFormat== mu::EImageFormat::IF_BGRA_UBYTE)
+			if (MutableFormat== mu::EImageFormat::BGRA_UByte)
 			{
 				check(SourceDataSize==DestDataSize);
 
@@ -3396,7 +3396,7 @@ FTexturePlatformData* MutableCreateImagePlatformData(mu::Ptr<const mu::Image> Mu
 				}
 			}
 
-			else if (MutableFormat == mu::EImageFormat::IF_RGB_UBYTE)
+			else if (MutableFormat == mu::EImageFormat::RGB_UByte)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Innefficent_RGB_Format_Conversion);
 
@@ -3477,20 +3477,20 @@ void ConvertImage(UTexture2D* Texture, mu::Ptr<const mu::Image> MutableImage, co
 	{
 		mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
 
-		MutableImage = ImOp.ImagePixelFormat( 4, MutableImage.get(), mu::EImageFormat::IF_RGBA_UBYTE );
+		MutableImage = ImOp.ImagePixelFormat( 4, MutableImage.get(), mu::EImageFormat::RGBA_UByte );
 
 		uint8_t Channel = uint8_t( FMath::Clamp(ExtractChannel,0,3) );
-		MutableImage = ImOp.ImageSwizzle( mu::EImageFormat::IF_L_UBYTE, &MutableImage, &Channel );
-		MutableFormat = mu::EImageFormat::IF_L_UBYTE;
+		MutableImage = ImOp.ImageSwizzle( mu::EImageFormat::L_UByte, &MutableImage, &Channel );
+		MutableFormat = mu::EImageFormat::L_UByte;
 	}
 
 	// Hack: This format is unsupported in UE, but it shouldn't happen in production.
-	if (MutableFormat == mu::EImageFormat::IF_RGB_UBYTE)
+	if (MutableFormat == mu::EImageFormat::RGB_UByte)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in RGB format, which is slow to convert to Unreal."));
 
 		// Expand the image.
-		mu::ImagePtr Converted = new mu::Image(MutableImage->GetSizeX(), MutableImage->GetSizeY(), MutableImage->GetLODCount(), mu::EImageFormat::IF_RGBA_UBYTE, mu::EInitializationType::NotInitialized);
+		mu::ImagePtr Converted = new mu::Image(MutableImage->GetSizeX(), MutableImage->GetSizeY(), MutableImage->GetLODCount(), mu::EImageFormat::RGBA_UByte, mu::EInitializationType::NotInitialized);
 
 		for (int32 LODIndex = 0; LODIndex < Converted->GetLODCount(); ++LODIndex)
 		{
@@ -3507,16 +3507,16 @@ void ConvertImage(UTexture2D* Texture, mu::Ptr<const mu::Image> MutableImage, co
 		}
 
 		MutableImage = Converted;
-		MutableFormat = mu::EImageFormat::IF_RGBA_UBYTE;
+		MutableFormat = mu::EImageFormat::RGBA_UByte;
 	}
-	else if (MutableFormat == mu::EImageFormat::IF_BGRA_UBYTE)
+	else if (MutableFormat == mu::EImageFormat::BGRA_UByte)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Building instance: a texture was generated in BGRA format, which is slow to convert to Unreal."));
 
 		MUTABLE_CPUPROFILER_SCOPE(Swizzle);
 		// Swizzle the image.
 		// \TODO: Raise a warning?
-		mu::ImagePtr Converted = new mu::Image(MutableImage->GetSizeX(), MutableImage->GetSizeY(), 1, mu::EImageFormat::IF_RGBA_UBYTE, mu::EInitializationType::NotInitialized);
+		mu::ImagePtr Converted = new mu::Image(MutableImage->GetSizeX(), MutableImage->GetSizeY(), 1, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::NotInitialized);
 		int32 PixelCount = MutableImage->GetSizeX() * MutableImage->GetSizeY();
 
 		const uint8* pSource = MutableImage->GetLODData(0);
@@ -3530,7 +3530,7 @@ void ConvertImage(UTexture2D* Texture, mu::Ptr<const mu::Image> MutableImage, co
 		}
 
 		MutableImage = Converted;
-		MutableFormat = mu::EImageFormat::IF_RGBA_UBYTE;
+		MutableFormat = mu::EImageFormat::RGBA_UByte;
 	}
 
 	if (OnlyLOD >= 0)
@@ -4108,10 +4108,10 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 				const mu::FMeshBufferSet& IndicesSet = MutableMesh->GetIndexBuffers();
 
 				int32 ClothingIndexBuffer, ClothingIndexChannel;
-				MeshSet.FindChannel(mu::MBS_OTHER, 2, &ClothingIndexBuffer, &ClothingIndexChannel);
+				MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 2, &ClothingIndexBuffer, &ClothingIndexChannel);
 
 				int32 ClothingResourceBuffer, ClothingResourceChannel;
-				MeshSet.FindChannel(mu::MBS_OTHER, 3, &ClothingResourceBuffer, &ClothingResourceChannel);
+				MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 3, &ClothingResourceBuffer, &ClothingResourceChannel);
 
 				if (ClothingIndexBuffer < 0 || ClothingResourceBuffer < 0)
 				{
@@ -5159,7 +5159,7 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 					int32 SemanticIndex;
 					MutableMeshVertexBuffers.GetChannel(BufferIndex, 0, &Semantic, &SemanticIndex, nullptr, nullptr, nullptr);
 
-					if (Semantic != mu::EMeshBufferSemantic::MBS_ALTSKINWEIGHT)
+					if (Semantic != mu::EMeshBufferSemantic::AltSkinWeight)
 					{
 						continue;
 					}

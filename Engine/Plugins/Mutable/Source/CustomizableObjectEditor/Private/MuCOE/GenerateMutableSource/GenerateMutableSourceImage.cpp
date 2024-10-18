@@ -165,12 +165,12 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 		// \TODO: Take if from default?
 		//if (TypedNodeParam->DefaultValue)
 		//{
-		//	FormatNode->SetFormat(mu::EImageFormat::IF_RGBA_UBYTE);
+		//	FormatNode->SetFormat(mu::EImageFormat::RGBA_UByte);
 		//}
 		//else
 		{
 			// Force an "easy format" on the texture.
-			FormatNode->SetFormat(mu::EImageFormat::IF_RGBA_UBYTE);
+			FormatNode->SetFormat(mu::EImageFormat::RGBA_UByte);
 		}
 		FormatNode->SetSource(TextureNode);
 
@@ -530,7 +530,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 
 		if (RGB && ANode)
 		{
-			SwizzleNode->SetFormat(mu::EImageFormat::IF_RGBA_UBYTE);
+			SwizzleNode->SetFormat(mu::EImageFormat::RGBA_UByte);
 			SwizzleNode->SetSource(0, RNode);
 			SwizzleNode->SetSourceChannel(0, 0);
 			SwizzleNode->SetSource(1, GNode);
@@ -542,7 +542,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 		}
 		else if (RGB)
 		{
-			SwizzleNode->SetFormat(mu::EImageFormat::IF_RGB_UBYTE);
+			SwizzleNode->SetFormat(mu::EImageFormat::RGB_UByte);
 			SwizzleNode->SetSource(0, RNode);
 			SwizzleNode->SetSourceChannel(0, 0);
 			SwizzleNode->SetSource(1, GNode);
@@ -552,13 +552,13 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 		}
 		else if (RNode)
 		{
-			SwizzleNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+			SwizzleNode->SetFormat(mu::EImageFormat::L_UByte);
 			SwizzleNode->SetSource(0, RNode);
 			SwizzleNode->SetSourceChannel(0, 0);
 		}
 		else if (ANode)
 		{
-			SwizzleNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+			SwizzleNode->SetFormat(mu::EImageFormat::L_UByte);
 			SwizzleNode->SetSource(0, ANode);
 			SwizzleNode->SetSourceChannel(0, 0);
 		}
@@ -574,7 +574,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 
 		mu::NodeImageSwizzlePtr SwizzleNode = new mu::NodeImageSwizzle;
 		Result = SwizzleNode;
-		SwizzleNode->SetFormat(mu::EImageFormat::IF_L_UBYTE);
+		SwizzleNode->SetFormat(mu::EImageFormat::L_UByte);
 		SwizzleNode->SetSource(0, BaseNode);
 
 		if (Pin == TypedNodeTo->RPin())

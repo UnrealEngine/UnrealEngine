@@ -128,12 +128,12 @@ void SMutableParametersWidget::Tick(const FGeometry& AllottedGeometry, const dou
 			if (ParameterControllingValueCount >= 0)
 			{
 				// Get the numerical value of that parameters
-				mu::PARAMETER_TYPE ParameterType = MutableParameters->GetType(ParameterControllingValueCount);
-				if (ParameterType == mu::PARAMETER_TYPE::T_INT)
+				mu::EParameterType ParameterType = MutableParameters->GetType(ParameterControllingValueCount);
+				if (ParameterType == mu::EParameterType::Int)
 				{
 					PositionCount = MutableParameters->GetIntValue(ParameterControllingValueCount);
 				}
-				else if (ParameterType == mu::PARAMETER_TYPE::T_FLOAT)
+				else if (ParameterType == mu::EParameterType::Float)
 				{
 					PositionCount = MutableParameters->GetFloatValue(ParameterControllingValueCount);
 				}
@@ -231,7 +231,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 {
 	switch (MutableParameters->GetType(ParamIndex) )
 	{
-	case mu::PARAMETER_TYPE::T_BOOL:
+	case mu::EParameterType::Bool:
 		ParameterHorizontalBox->AddSlot()
 			.Padding(4.0f)
 			.VAlign(VAlign_Center)
@@ -243,7 +243,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 			];
 		break;
 
-	case mu::PARAMETER_TYPE::T_FLOAT:
+	case mu::EParameterType::Float:
 		ParameterHorizontalBox->AddSlot()
 			.Padding(4.0f)
 			.VAlign(VAlign_Center)
@@ -259,7 +259,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 			];
 		break;
 
-	case mu::PARAMETER_TYPE::T_COLOUR:
+	case mu::EParameterType::Color:
 		ParameterHorizontalBox->AddSlot()
 			.Padding(4.0f)
 			.VAlign(VAlign_Center)
@@ -274,7 +274,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 			];
 		break;
 
-	case mu::PARAMETER_TYPE::T_INT:
+	case mu::EParameterType::Int:
 	{
 		// If we have a list of options, add a combo box too
 		TSharedPtr<SSearchableComboBox> ParamComboBox;
@@ -339,7 +339,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 		break;
 	}
 
-	case mu::PARAMETER_TYPE::T_PROJECTOR:
+	case mu::EParameterType::Projector:
 		ParameterHorizontalBox->AddSlot()
 			.Padding(4.0f)
 			.VAlign(VAlign_Center)
@@ -432,7 +432,7 @@ ECheckBoxState SMutableParametersWidget::GetBoolParameterValue(int32 ParamIndex,
 {
 	if ( !MutableParameters 
 		|| ParamIndex>=MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex)!=mu::PARAMETER_TYPE::T_BOOL )
+		|| MutableParameters->GetType(ParamIndex)!=mu::EParameterType::Bool )
 	{
 		return ECheckBoxState::Undetermined;
 	}	
@@ -445,7 +445,7 @@ void SMutableParametersWidget::OnBoolParameterChanged(ECheckBoxState InCheckboxS
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_BOOL)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Bool)
 	{
 		return;
 	}
@@ -460,7 +460,7 @@ TOptional<float> SMutableParametersWidget::GetFloatParameterValue(int32 ParamInd
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_FLOAT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Float)
 	{
 		return TOptional<float>();
 	}
@@ -473,7 +473,7 @@ void SMutableParametersWidget::OnFloatParameterChanged(float InValue, int32 Para
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_FLOAT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Float)
 	{
 		return;
 	}
@@ -497,7 +497,7 @@ TOptional<int32> SMutableParametersWidget::GetIntParameterValue (int32 ParamInde
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_INT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Int)
 	{
 		return TOptional<int32>();
 	}
@@ -513,7 +513,7 @@ TOptional<int32> SMutableParametersWidget::GetIntParameterValueMax(int32 ParamIn
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_INT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Int)
 	{
 		return TOptional<int32>();
 	}
@@ -533,7 +533,7 @@ void SMutableParametersWidget::OnIntParameterChanged(int32 InValue, int32 ParamI
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_INT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Int)
 	{
 		return;
 	}
@@ -564,7 +564,7 @@ void SMutableParametersWidget::OnIntParameterTextChanged(TSharedPtr<FString> Sel
 	if (!Selection
 		|| !MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_INT)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Int)
 	{
 		return;
 	}
@@ -592,13 +592,13 @@ FLinearColor SMutableParametersWidget::GetColorParameterValue(int32 ParamIndex, 
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_COLOUR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Color)
 	{
 		return FLinearColor();
 	}
 
-	FLinearColor Result;
-	MutableParameters->GetColourValue(ParamIndex, &Result.R, &Result.G, &Result.B, &Result.A, RangeIndex);
+	FVector4f Result;
+	MutableParameters->GetColourValue(ParamIndex, Result, RangeIndex);
 
 	return Result;
 }
@@ -629,12 +629,12 @@ void SMutableParametersWidget::OnSetColorFromColorPicker(FLinearColor NewColor, 
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_COLOUR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Color)
 	{
 		return;
 	}
 	
-	MutableParameters->SetColourValue(ParamIndex, NewColor.R, NewColor.G, NewColor.B, NewColor.A, RangeIndex);
+	MutableParameters->SetColourValue(ParamIndex, NewColor, RangeIndex);
 
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }
@@ -644,12 +644,12 @@ TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorLocation(EAxis::
 { 
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_PROJECTOR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Projector)
 	{
 		return 0.0f;
 	}
 	
-	mu::PROJECTOR_TYPE Type;
+	mu::EProjectorType Type;
 	FVector3f Pos;
 	FVector3f Dir;
 	FVector3f Up;
@@ -665,14 +665,14 @@ void SMutableParametersWidget::SetProjectorLocation(FVector::FReal NewValue, ETe
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_PROJECTOR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Projector)
 	{
 		return;
 	}
 	
 	//mu::RangeIndexPtr UpdatedRange = RangeIndexPayload.GetRangeIndex();
 	
-	mu::PROJECTOR_TYPE Type;
+	mu::EProjectorType Type;
 	FVector3f Pos;
 	FVector3f Dir;
 	FVector3f Up;
@@ -692,12 +692,12 @@ TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorScale(EAxis::Typ
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_PROJECTOR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Projector)
 	{
 		return 0.0f;
 	}
 
-	mu::PROJECTOR_TYPE Type;
+	mu::EProjectorType Type;
 	FVector3f Pos;
 	FVector3f Dir;
 	FVector3f Up;
@@ -713,13 +713,13 @@ void SMutableParametersWidget::SetProjectorScale(FVector::FReal NewValue, ETextC
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
-		|| MutableParameters->GetType(ParamIndex) != mu::PARAMETER_TYPE::T_PROJECTOR)
+		|| MutableParameters->GetType(ParamIndex) != mu::EParameterType::Projector)
 	{
 		return;
 	}
 
 	
-	mu::PROJECTOR_TYPE Type;
+	mu::EProjectorType Type;
 	FVector3f Pos;
 	FVector3f Dir;
 	FVector3f Up;

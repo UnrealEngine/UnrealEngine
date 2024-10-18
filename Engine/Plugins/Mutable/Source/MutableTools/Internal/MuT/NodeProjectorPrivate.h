@@ -25,7 +25,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-        PROJECTOR_TYPE m_type = PROJECTOR_TYPE::PLANAR;
+        EProjectorType m_type = EProjectorType::Planar;
 		FVector3f m_position;
 		FVector3f m_direction;
 		FVector3f m_up;

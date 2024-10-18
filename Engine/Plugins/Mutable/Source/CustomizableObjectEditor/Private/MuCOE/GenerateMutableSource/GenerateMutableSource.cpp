@@ -1598,7 +1598,7 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 	ImageDesc.m_size[1] = Texture->Source.GetSizeY();
 	ImageDesc.m_lods = Texture->Source.GetNumMips();
 
-	mu::EImageFormat MutableFormat = mu::EImageFormat::IF_RGBA_UBYTE;
+	mu::EImageFormat MutableFormat = mu::EImageFormat::RGBA_UByte;
 	ETextureSourceFormat SourceFormat = Texture->Source.GetFormat();
 	switch (SourceFormat)
 	{
@@ -1606,7 +1606,7 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 	case ETextureSourceFormat::TSF_G16:
 	case ETextureSourceFormat::TSF_R16F:
 	case ETextureSourceFormat::TSF_R32F:
-		MutableFormat = mu::EImageFormat::IF_L_UBYTE;
+		MutableFormat = mu::EImageFormat::L_UByte;
 		break;
 
 	default:

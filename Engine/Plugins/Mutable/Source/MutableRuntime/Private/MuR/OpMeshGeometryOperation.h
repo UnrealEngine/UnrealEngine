@@ -41,8 +41,8 @@ namespace mu
 			TriangleMutableToDyn.SetNum(TriangleCount);
 
 			// \TODO: Simple but inefficient
-			UntypedMeshBufferIteratorConst ItPosition(MutableMesh->GetVertexBuffers(), MBS_POSITION);
-			UntypedMeshBufferIteratorConst ItNormal(MutableMesh->GetVertexBuffers(), MBS_NORMAL);
+			UntypedMeshBufferIteratorConst ItPosition(MutableMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+			UntypedMeshBufferIteratorConst ItNormal(MutableMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 			for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 			{
 				FVector3d Position = ItPosition.GetAsVec3d();
@@ -55,7 +55,7 @@ namespace mu
 				VertexMutableToDyn[VertexIndex] = DynId;
 			}
 
-			UntypedMeshBufferIteratorConst ItIndices(MutableMesh->GetIndexBuffers(), MBS_VERTEXINDEX);
+			UntypedMeshBufferIteratorConst ItIndices(MutableMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 			for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
 			{
 				UE::Geometry::FIndex3i Triangle;
@@ -83,8 +83,8 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(DynamicMeshToMutable);
 
 		// \TODO: Simple but inefficient
-		UntypedMeshBufferIterator ItPosition(MutableMesh->GetVertexBuffers(), MBS_POSITION);
-		UntypedMeshBufferIterator ItNormal(MutableMesh->GetVertexBuffers(), MBS_NORMAL);
+		UntypedMeshBufferIterator ItPosition(MutableMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
+		UntypedMeshBufferIterator ItNormal(MutableMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
 		
 		int32 VertexCount = MutableMesh->GetVertexCount();
 		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)

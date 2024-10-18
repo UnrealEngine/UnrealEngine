@@ -51,7 +51,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    void NodeProjectorParameter::SetDefaultValue( PROJECTOR_TYPE type,
+    void NodeProjectorParameter::SetDefaultValue( EProjectorType type,
 		FVector3f pos,
 		FVector3f dir,
 		FVector3f up,

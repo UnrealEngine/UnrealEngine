@@ -624,8 +624,8 @@ namespace mu
             op->parameter.m_name = Private->Name;
 			const TCHAR* CStr = ToCStr(Private->Uid);
 			op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-            op->parameter.m_type = PARAMETER_TYPE::T_INT;
-            op->parameter.m_defaultValue.Set<ParamIntType>(Private->DefaultValue);
+            op->parameter.m_type = EParameterType::Int;
+            op->parameter.m_defaultValue.Set<FParamIntType>(Private->DefaultValue);
 
             if (Private->m_type==NodeObjectGroup::CS_ONE_OR_NONE )
             {
@@ -667,8 +667,8 @@ namespace mu
 							op->parameter.m_name = pChildNode->GetName();
 							const TCHAR* CStr = ToCStr(pChildNode->GetUid());
 							op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-							op->parameter.m_type = PARAMETER_TYPE::T_BOOL;
-							op->parameter.m_defaultValue.Set<ParamBoolType>(false);
+							op->parameter.m_type = EParameterType::Bool;
+							op->parameter.m_defaultValue.Set<FParamBoolType>(false);
 
 							ParameterNodes.Add(pChildNode, op);
 

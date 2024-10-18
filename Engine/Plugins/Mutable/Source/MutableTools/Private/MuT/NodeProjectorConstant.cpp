@@ -29,7 +29,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	// Own Interface
 	//---------------------------------------------------------------------------------------------
-    void NodeProjectorConstant::GetValue( PROJECTOR_TYPE* OutType,
+    void NodeProjectorConstant::GetValue( EProjectorType* OutType,
 		FVector3f* OutPos,
 		FVector3f* OutDir,
 		FVector3f* OutUp,
@@ -48,7 +48,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    void NodeProjectorConstant::SetValue( PROJECTOR_TYPE type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle )
+    void NodeProjectorConstant::SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle )
 	{
         m_pD->m_type = type;
 		m_pD->m_position = pos;

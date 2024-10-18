@@ -12,8 +12,7 @@
 namespace mu
 {
 
-    //! \brief Container for text string data.
-	//! \ingroup runtime
+    /** Container for text string data. */
     class MUTABLERUNTIME_API String : public Resource
 	{
 	public:
@@ -26,10 +25,6 @@ namespace mu
 
 		//! Deep clone this string.
 		Ptr<String> Clone() const;
-
-		//! Serialisation
-		//static void Serialise( const String* p, OutputArchive& arch );
-		//static Ptr<String> StaticUnserialise( InputArchive& arch );
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -50,34 +45,6 @@ namespace mu
 
 		//!
 		FString Value;
-
-		//!
-		//void Serialise(OutputArchive& arch) const
-		//{
-		//	uint32 ver = 1;
-		//	arch << ver;
-
-		//	arch << Value;
-		//}
-
-		////!
-		//void Unserialise(InputArchive& arch)
-		//{
-		//	uint32 ver;
-		//	arch >> ver;
-		//	check(ver <= 1);
-
-		//	if (ver == 0)
-		//	{
-		//		std::string Temp;
-		//		arch >> Temp;
-		//		Value = Temp.c_str();
-		//	}
-		//	else
-		//	{
-		//		arch >> Value;
-		//	}
-		//}
 
 		//!
 		inline bool operator==(const String& o) const
