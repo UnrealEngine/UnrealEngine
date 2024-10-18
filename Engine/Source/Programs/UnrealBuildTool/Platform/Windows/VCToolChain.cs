@@ -353,6 +353,14 @@ namespace UnrealBuildTool
 
 				// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
 				Arguments.Add("-fno-delete-null-pointer-checks");
+				
+				if (Target.bWithLiveCoding)
+				{
+					Arguments.Add("-Z7");
+					Arguments.Add("-fms-hotpatch");
+					Arguments.Add("-Gy");
+					Arguments.Add("-Xclang -mno-constructor-aliases");
+				}
 
 				if (Target.StaticAnalyzer == StaticAnalyzer.Default && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create && !CompileEnvironment.bDisableStaticAnalysis)
 				{

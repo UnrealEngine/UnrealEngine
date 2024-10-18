@@ -162,6 +162,10 @@ Process::Environment compiler::CreateEnvironmentCacheEntry(const wchar_t* absolu
 		{
 			return Process::Environment { 0u, nullptr };
 		}
+		else if (string::Matches(toolFilename.GetString(), L"verse-clang-cl.exe"))
+		{
+			return Process::Environment { 0u, nullptr };
+		}
 
 		// LLD
 		else if (string::Matches(toolFilename.GetString(), L"lld.exe"))
