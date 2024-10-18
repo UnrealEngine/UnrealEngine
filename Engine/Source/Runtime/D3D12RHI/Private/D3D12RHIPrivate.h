@@ -170,6 +170,13 @@ public:
 	// Dump & Log all the information we have on a GPU crash (NvAfterMath, DRED, Breadcrumbs, ...)
 	void OutputGPUCrashReport(FTextBuilder& ErrorMessage);
 
+	// Returns true if the calling thread is the interrupt thread
+	// (or acting as the interrupt thread when D3D12_USE_INTERRUPT_THREAD is zero).
+	bool IsInInterruptThread() const;
+
+	// Main crash function for handling D3D API errors
+	void HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* Device, bool bCreatingTextures, const TCHAR* Message);
+
 private:
 	// Calls OutputGpuCrashReport, and also forces a quit.
 	void TerminateOnGPUCrash();
@@ -180,6 +187,10 @@ private:
 	friend class FD3D12Thread;
 	class FD3D12Thread* SubmissionThread = nullptr;
 	class FD3D12Thread* InterruptThread = nullptr;
+
+	// Used when a dedicated interrupt thread is disabled (D3D12_USE_INTERRUPT_THREAD)
+	// Tracks the thread ID of the thread currently acting as the interrupt thread.
+	uint32 InterruptThreadID = 0;
 
 	enum class EQueueStatus
 	{

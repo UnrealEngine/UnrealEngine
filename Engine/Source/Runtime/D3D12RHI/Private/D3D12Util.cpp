@@ -961,49 +961,106 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash()
 	FPlatformMisc::RequestExit(true, TEXT("D3D12Util.TerminateOnGPUCrash"));
 }
 
+// It's possible for multiple threads to catch GPU crashes or other D3D errors at the same time. Make sure we only log the error once
+// by acquiring this critical section inside HandleFailedD3D12Result (and never releasing it, because those functions don't return).
+static FCriticalSection GD3DCallFailedCS;
+
+void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* Device, bool bCreatingTextures, const TCHAR* Message)
+{
+	auto LogMessage = [Message](bool bFatal)
+	{
+		if (bFatal)
+		{
+			UE_LOG(LogD3D12RHI, Fatal, TEXT("%s"), Message);
+		}
+		else
+		{
+			UE_LOG(LogD3D12RHI, Error, TEXT("%s"), Message);
+		}
+	};
+
+	if (D3DResult == E_OUTOFMEMORY)
+	{
+		// Which ever thread wins the race gets to log the OOM error
+		GD3DCallFailedCS.Lock();
+		LogMessage(false);
+
+		// This function does not return.
+		TerminateOnOutOfMemory(Device, D3DResult, bCreatingTextures);
+	}
+	else if (D3DResult == DXGI_ERROR_DEVICE_REMOVED || D3DResult == DXGI_ERROR_DEVICE_HUNG || D3DResult == DXGI_ERROR_DEVICE_RESET)
+	{
+		if (IsInInterruptThread())
+		{
+			//
+			// We're already on the interrupt thread. We must not block on the lock, as the interrupt thread is responsible
+			// for reporting the GPU crash (we can only safely access the RHI breadcrumbs / active payloads from the interrupt thread).
+			//
+			// Attempt to take the crash lock to prevent other threads from log spamming, but don't give up if we fail to do so.
+			//
+			if (GD3DCallFailedCS.TryLock())
+			{
+				// We're the first thread to take the lock... log the error
+				LogMessage(false);
+			}
+
+			// This function does not return.
+			TerminateOnGPUCrash();
+		}
+		else
+		{
+			// Take the lock to ensure we report the error only once
+			GD3DCallFailedCS.Lock();
+			LogMessage(false);
+
+			// The interrupt thread must be the one to handle DXGI_ERROR_DEVICE_REMOVED etc.
+			// This function does not return.
+			ProcessInterruptQueueOnGPUCrash();
+		}
+	}
+	else
+	{
+		// For all other errors, take the lock to make sure we only report once
+		GD3DCallFailedCS.Lock();
+		LogMessage(false);
+	}
+
+	//
+	// We'll end up here for any D3D error not covered above, or if any of those functions happen to return (they shouldn't do).
+	//
+
+	// Make sure the log is flushed!
+	GLog->Panic();
+
+	// Make one final (fatal) log attempt
+	LogMessage(true);
+
+	// Force shutdown, we can't do anything useful anymore.
+	FPlatformMisc::RequestExit(true, TEXT("D3D12Util.HandleFailedD3D12Result"));
+}
+
 namespace D3D12RHI
 {
-	// It's possible for multiple threads to catch GPU crashes or other D3D errors at the same time. Make sure we only log the error once by acquiring
-	// this critical section inside VerifyD3D12Result and VerifyD3D12CreateTextureResult (and never releasing it, because those functions don't return).
-	static FCriticalSection GD3DCallFailedCS;
-
 	void VerifyD3D12Result(HRESULT D3DResult, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, ID3D12Device* Device, FString Message)
 	{
-		check(FAILED(D3DResult));
-		
-		GD3DCallFailedCS.Lock();
-
 		const FString& ErrorString = GetD3D12ErrorString(D3DResult, Device);
-		UE_LOG(LogD3D12RHI, Error, TEXT("%s failed \n at %s:%u \n with error %s\n%s"), ANSI_TO_TCHAR(Code), ANSI_TO_TCHAR(Filename), Line, *ErrorString, *Message);
-		
-		if (D3DResult == E_OUTOFMEMORY)
-		{
-			FD3D12DynamicRHI::GetD3DRHI()->TerminateOnOutOfMemory(Device, D3DResult, false);
-		}
-		else if (D3DResult == DXGI_ERROR_DEVICE_REMOVED || D3DResult == DXGI_ERROR_DEVICE_HUNG || D3DResult == DXGI_ERROR_DEVICE_RESET)
-		{
-			FD3D12DynamicRHI::GetD3DRHI()->ProcessInterruptQueueOnGPUCrash();
-		}
 
-		// Make sure the log is flushed!
-		GLog->Panic();
-
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("%s failed \n at %s:%u \n with error %s\n%s"), ANSI_TO_TCHAR(Code), ANSI_TO_TCHAR(Filename), Line, *ErrorString, *Message);
-
-		// Force shutdown, we can't do anything useful anymore.
-		FPlatformMisc::RequestExit(true, TEXT("D3D12Util.VerifyD3D12Result"));
+		FD3D12DynamicRHI::GetD3DRHI()->HandleFailedD3D12Result(D3DResult, Device, false, *FString::Printf(
+			TEXT("%s failed \n at %s:%u \n with error %s\n%s"), 
+			ANSI_TO_TCHAR(Code),
+			ANSI_TO_TCHAR(Filename),
+			Line,
+			*ErrorString,
+			*Message
+		));
 	}
 
 	void VerifyD3D12CreateTextureResult(HRESULT D3DResult, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, const D3D12_RESOURCE_DESC& TextureDesc, ID3D12Device* Device)
 	{
-		check(FAILED(D3DResult));
-
-		GD3DCallFailedCS.Lock();
-
-		const FString ErrorString = GetD3D12ErrorString(D3DResult, nullptr);
+		const FString ErrorString = GetD3D12ErrorString(D3DResult, Device);
 		const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(TextureDesc.Format);
 
-		UE_LOG(LogD3D12RHI, Error,
+		FD3D12DynamicRHI::GetD3DRHI()->HandleFailedD3D12Result(D3DResult, Device, true, *FString::Printf(
 			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%ix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
 			ANSI_TO_TCHAR(Code),
 			ANSI_TO_TCHAR(Filename),
@@ -1015,68 +1072,8 @@ namespace D3D12RHI
 			D3DFormatString,
 			TextureDesc.Format,
 			TextureDesc.MipLevels,
-			*GetD3D12TextureFlagString(TextureDesc.Flags));
-
-		// Terminate with device removed but we don't have any GPU crash dump information
-		if (D3DResult == DXGI_ERROR_DEVICE_REMOVED || D3DResult == DXGI_ERROR_DEVICE_HUNG || D3DResult == DXGI_ERROR_DEVICE_RESET)
-		{
-			FD3D12DynamicRHI::GetD3DRHI()->ProcessInterruptQueueOnGPUCrash();
-		}
-		else if (D3DResult == E_OUTOFMEMORY)
-		{
-			FD3D12DynamicRHI::GetD3DRHI()->TerminateOnOutOfMemory(Device, D3DResult, true);
-
-#if STATS
-			GetRendererModule().DebugLogOnCrash();
-#endif // STATS
-		}
-
-		// Make sure the log is flushed!
-		GLog->Panic();
-
-		UE_LOG(LogD3D12RHI, Fatal,
-			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%ix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
-			ANSI_TO_TCHAR(Code),
-			ANSI_TO_TCHAR(Filename),
-			Line,
-			*ErrorString,
-			TextureDesc.Width,
-			TextureDesc.Height,
-			TextureDesc.DepthOrArraySize,
-			D3DFormatString,
-			TextureDesc.Format,
-			TextureDesc.MipLevels,
-			*GetD3D12TextureFlagString(TextureDesc.Flags));
-
-		// Force shutdown, we can't do anything useful anymore.
-		FPlatformMisc::RequestExit(true, TEXT("D3D12Util.VerifyD3D12CreateTextureResult"));
-	}
-
-	void VerifyComRefCount(IUnknown* Object, int32 ExpectedRefs, const TCHAR* Code, const TCHAR* Filename, int32 Line)
-	{
-		int32 NumRefs;
-
-		if (Object)
-		{
-			Object->AddRef();
-			NumRefs = Object->Release();
-
-			checkSlow(NumRefs != ExpectedRefs);
-
-			if (NumRefs != ExpectedRefs)
-			{
-				UE_LOG(
-					LogD3D12RHI,
-					Error,
-					TEXT("%s:(%d): %s has %d refs, expected %d"),
-					Filename,
-					Line,
-					Code,
-					NumRefs,
-					ExpectedRefs
-					);
-			}
-		}
+			*GetD3D12TextureFlagString(TextureDesc.Flags)
+		));
 	}
 }
 

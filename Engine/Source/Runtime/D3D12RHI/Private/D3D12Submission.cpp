@@ -87,6 +87,11 @@ public:
 		Thread->WaitForCompletion();
 	}
 
+	uint32 GetThreadID() const
+	{
+		return Thread->GetThreadID();
+	}
+
 private:
 	virtual uint32 Run() override
 	{
@@ -1145,6 +1150,8 @@ void FD3D12DynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 		Retry:
 			if (InterruptCS.TryLock())
 			{
+				TGuardValue<uint32> Guard(InterruptThreadID, FPlatformTLS::GetCurrentThreadId());
+				
 				FProcessResult Result;
 				do { Result = ProcessInterruptQueue(); }
 				// If we have a sync point, keep processing until the sync point is signaled.
@@ -1187,11 +1194,29 @@ void FD3D12DynamicRHI::ProcessInterruptQueueOnGPUCrash()
 		// If we have no interrupt thread, assume ownership on the current thread
 		// (or block forever on the scope lock if multiple threads enter this function).
 		FScopeLock Lock(&InterruptCS);
+		TGuardValue<uint32> Guard(InterruptThreadID, FPlatformTLS::GetCurrentThreadId());
 
 		while (true)
 		{
 			ProcessInterruptQueue();
 		}
+	}
+}
+
+bool FD3D12DynamicRHI::IsInInterruptThread() const
+{
+	uint32 ThisThreadID = FPlatformTLS::GetCurrentThreadId();
+
+	// If we don't have a dedicated interrupt thread, the thread currently acting
+	// as the interrupt thread is tracked via the InterruptThreadID field.
+
+	if (InterruptThread)
+	{
+		return ThisThreadID == InterruptThread->GetThreadID();
+	}
+	else
+	{
+		return ThisThreadID == InterruptThreadID;
 	}
 }
 
@@ -1241,13 +1266,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 
 	auto CheckForDeviceRemoved = [this](FD3D12Queue& Queue)
 	{
-		// If we get an error code here, we can't pass it directly to VERIFYD3D12RESULT, because that expects DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET etc. and wants to obtain the reason code itself
-		// by calling GetDeviceRemovedReason (again).
-		HRESULT DeviceRemovedReason = Queue.Device->GetDevice()->GetDeviceRemovedReason();
-		if (DeviceRemovedReason != S_OK)
-		{
-			TerminateOnGPUCrash();
-		}
+		VERIFYD3D12RESULT(Queue.Device->GetDevice()->GetDeviceRemovedReason());
 	};
 
 	FProcessResult Result;
