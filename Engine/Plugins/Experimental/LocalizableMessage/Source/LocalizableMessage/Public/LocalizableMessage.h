@@ -8,6 +8,22 @@
 
 #include "LocalizableMessage.generated.h"
 
+namespace UE::LocalizableMessageTextInterop
+{
+	/**
+	 * Attempt to convert the given FText ID to a string that can be used as a FLocalizableMessage key.
+	 * @return True if the conversion was possible, or false if it failed.
+	 */
+	LOCALIZABLEMESSAGE_API bool TextIdToMessageKey(const FTextId& TextId, FString& OutMessageKey);
+
+	/**
+	 * Attempt to convert the given FLocalizableMessage key into a FText ID.
+	 * @return True if the conversion was possible, or false if it failed.
+	 */
+	LOCALIZABLEMESSAGE_API bool MessageKeyToTextId(const FString& MessageKey, FTextId& OutTextId);
+}
+
+
 USTRUCT()
 struct LOCALIZABLEMESSAGE_API FLocalizableMessageParameterEntry
 {
