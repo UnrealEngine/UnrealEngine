@@ -65,7 +65,7 @@ public:
 	virtual bool GetJustRegistered() const = 0;
 	virtual float GetWarmupTime() const = 0;
 	virtual float GetEmitterDelay() const = 0;
-	virtual FRandomStream& GetRandomStream() const = 0;
+	virtual FRandomStream& GetRandomStream() = 0;
 
 	virtual void SetComponentToWorld(const FTransform& NewComponentToWorld) = 0;
 	virtual void DeactivateNextTick() = 0;
