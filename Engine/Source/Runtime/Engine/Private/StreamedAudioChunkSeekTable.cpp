@@ -45,7 +45,7 @@ void FStreamedAudioChunkSeekTable::SetMode(EChunkSeekTableMode InMode)
 
 void FStreamedAudioChunkSeekTable::Reset()
 {
-	// Will delete recreate the instance.
+	// Will delete and recreate the instance.
 	SetMode(Mode);
 }
 
@@ -203,6 +203,17 @@ struct FConstantRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableI
 		TArray<uint8> Bytes;
 		return true;
 	}
+
+	virtual bool GetAt(const uint32 InIndex, uint32& OutOffset, uint32& OutTime) const override
+	{
+		if (Table.IsValidIndex(InIndex))
+		{
+			OutTime = AudioFramesPerEntry * InIndex;
+			OutOffset = Table[InIndex];
+			return true;
+		}
+		return false;
+	}
 };
 
 struct FVariableRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableImpl
@@ -302,6 +313,17 @@ struct FVariableRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableI
 		StreamedAudioChunkSeekTable_Private::DeltaDecode(DeltaTimes, Times, FirstTimeItem);
 		return true;
 	}
+
+	virtual bool GetAt(const uint32 InIndex, uint32& OutOffset, uint32& OutTime) const override
+	{
+		if (Offsets.IsValidIndex(InIndex) && Times.IsValidIndex(InIndex))
+		{
+			OutTime = Times[InIndex];
+			OutOffset = Offsets[InIndex];
+			return true;
+		}
+		return false;
+	}
 };
 
 TUniquePtr<FStreamedAudioChunkSeekTable::ISeekTableImpl> FStreamedAudioChunkSeekTable::CreateImpl(EChunkSeekTableMode InMode)
@@ -343,4 +365,9 @@ int32 FStreamedAudioChunkSeekTable::CalcSize(int32 InNumEntries, EChunkSeekTable
 	}
 	checkNoEntry();
 	return 0;
+}
+
+int32 FStreamedAudioChunkSeekTable::CalcSize() const
+{
+	return CalcSize(Num(), Mode); 
 }
