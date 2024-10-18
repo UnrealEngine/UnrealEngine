@@ -2385,7 +2385,6 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 bool 
 FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 {
-	UE::Zen::FZenHttpRequest* Request = nullptr;
 	{
 		TUniqueLock Lock(LastCacheStatsMutex);
 		// If we've already requested stats and they are ready then grab them
@@ -2408,16 +2407,10 @@ FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 		{
 			return Stats.bIsValid;
 		}
-
-		if (!CacheStatsHttpRequest.IsValid())
-		{
-			TStringBuilder<128> ZenDomain;
-			ZenDomain << HostName << TEXT(":") << Port;
-			CacheStatsHttpRequest = MakePimpl<FZenHttpRequest>(ZenDomain.ToString(), false);
-		}
-
-		Request = CacheStatsHttpRequest.Get();
 	}
+
+	TStringBuilder<128> ZenDomain;
+	ZenDomain << HostName << TEXT(":") << Port;
 
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
@@ -2425,24 +2418,23 @@ FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
 		// We've not got any requests in flight and we've met a given time requirement for requests
-	CacheStatsRequest = Async(ThreadPool, [Request]
-	{
-		check(Request != nullptr);
-		Request->Reset();
-
-		TArray64<uint8> GetBuffer;
-		FZenHttpRequest::Result Result = Request->PerformBlockingDownload(TEXTVIEW("/stats/z$"), &GetBuffer, Zen::EContentType::CbObject);
-
-		FZenCacheStats Stats;
-
-		if (Result == Zen::FZenHttpRequest::Result::Success && Request->GetResponseCode() == 200)
+	CacheStatsRequest = Async(ThreadPool, [ZenDomain = ZenDomain.ToString()]
 		{
-			FCbFieldView RootView(GetBuffer.GetData());
-			Stats.bIsValid = LoadFromCompactBinary(RootView, Stats);
-		}
+			UE::Zen::FZenHttpRequest Request(ZenDomain, false);
 
-		return Stats;
-	});
+			TArray64<uint8> GetBuffer;
+			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/z$"), &GetBuffer, Zen::EContentType::CbObject);
+
+			FZenCacheStats Stats;
+
+			if (Result == Zen::FZenHttpRequest::Result::Success && Request.GetResponseCode() == 200)
+			{
+				FCbFieldView RootView(GetBuffer.GetData());
+				Stats.bIsValid = LoadFromCompactBinary(RootView, Stats);
+			}
+
+			return Stats;
+		});
 
 	return Stats.bIsValid;
 }
@@ -2450,7 +2442,6 @@ FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 bool 
 FZenServiceInstance::GetProjectStats(FZenProjectStats& Stats)
 {
-	UE::Zen::FZenHttpRequest* Request = nullptr;
 	{
 		TUniqueLock Lock(LastProjectStatsMutex);
 		// If we've already requested stats and they are ready then grab them
@@ -2473,14 +2464,10 @@ FZenServiceInstance::GetProjectStats(FZenProjectStats& Stats)
 		{
 			return Stats.bIsValid;
 		}
-		if (!ProjectStatsHttpRequest.IsValid())
-		{
-			TStringBuilder<128> ZenDomain;
-			ZenDomain << HostName << TEXT(":") << Port;
-			ProjectStatsHttpRequest = MakePimpl<FZenHttpRequest>(ZenDomain.ToString(), false);
-		}
-		Request = ProjectStatsHttpRequest.Get();
 	}
+
+	TStringBuilder<128> ZenDomain;
+	ZenDomain << HostName << TEXT(":") << Port;
 
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
@@ -2488,17 +2475,16 @@ FZenServiceInstance::GetProjectStats(FZenProjectStats& Stats)
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
 			// We've not got any requests in flight and we've met a given time requirement for requests
-	ProjectStatsRequest = Async(ThreadPool, [Request]
-	{
-		check(Request);
-		Request->Reset();
+	ProjectStatsRequest = Async(ThreadPool, [ZenDomain = ZenDomain.ToString()]
+		{
+			UE::Zen::FZenHttpRequest Request(ZenDomain, false);
 
 			TArray64<uint8> GetBuffer;
-		FZenHttpRequest::Result Result = Request->PerformBlockingDownload(TEXTVIEW("/stats/prj"), &GetBuffer, Zen::EContentType::CbObject);
+			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/prj"), &GetBuffer, Zen::EContentType::CbObject);
 
 			FZenProjectStats Stats;
 
-		if (Result == Zen::FZenHttpRequest::Result::Success && Request->GetResponseCode() == 200)
+			if (Result == Zen::FZenHttpRequest::Result::Success && Request.GetResponseCode() == 200)
 			{
 				FCbFieldView RootView(GetBuffer.GetData());
 				Stats.bIsValid = LoadFromCompactBinary(RootView, Stats);
@@ -2541,18 +2527,13 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 #else
 		EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
-		if (!GCStatusHttpRequest.IsValid())
-		{
-			TStringBuilder<128> ZenDomain;
-			ZenDomain << HostName << TEXT(":") << Port;
-			GCStatusHttpRequest = MakePimpl<FZenHttpRequest>(ZenDomain.ToString(), false);
-		}
+		TStringBuilder<128> ZenDomain;
+		ZenDomain << HostName << TEXT(":") << Port;
 
 		// We've not got any requests in flight and we've met a given time requirement for requests
-		GCStatusRequest = Async(ThreadPool, [this]
+		GCStatusRequest = Async(ThreadPool, [this, ZenDomain = ZenDomain.ToString()]
 			{
-				UE::Zen::FZenHttpRequest& Request = *GCStatusHttpRequest.Get();
-				Request.Reset();
+				UE::Zen::FZenHttpRequest Request(ZenDomain, false);
 
 				TArray64<uint8> GetBuffer;
 				FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/admin/gc"), &GetBuffer, Zen::EContentType::CbObject);

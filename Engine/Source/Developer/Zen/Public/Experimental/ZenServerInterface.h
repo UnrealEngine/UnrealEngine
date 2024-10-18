@@ -213,18 +213,15 @@ private:
 	bool ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::EInstallMode InstallMode);
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FString& OutHostName, uint16& OutPort);
 	
-	mutable TPimplPtr<class FZenHttpRequest> GCStatusHttpRequest;
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
 	mutable TOptional<FGCStatus> LastGCStatus;
 	mutable uint64 LastGCStatusTime = 0;
 
-	mutable TPimplPtr<class FZenHttpRequest> CacheStatsHttpRequest;
 	mutable TFuture<FZenCacheStats> CacheStatsRequest;
 	mutable uint64 LastCacheStatsTime = 0;
 	mutable FMutex LastCacheStatsMutex;
 	mutable FZenCacheStats LastCacheStats;
 
-	mutable TPimplPtr<class FZenHttpRequest> ProjectStatsHttpRequest;
 	mutable TFuture<FZenProjectStats> ProjectStatsRequest;
 	mutable uint64 LastProjectStatsTime = 0;
 	mutable FMutex LastProjectStatsMutex;
