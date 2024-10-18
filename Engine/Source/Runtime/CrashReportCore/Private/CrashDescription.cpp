@@ -109,16 +109,8 @@ FCrashPropertyXmlNode& FCrashPropertyXmlNode::operator=(const FXmlNode* Node)
 	return *this;
 }
 
-FCrashPropertyThreadsNode::FCrashPropertyThreadsNode(const FString& InMainCategory, const FString& InSecondCategory, FPrimaryCrashProperties* InOwner)
-: Owner(InOwner)
-	, MainCategory(InMainCategory)
-	, SecondCategory(InSecondCategory)
-	, bSet(false)
-{ }
-
-
 #if WITH_CRASHREPORTER
-FCrashPropertyThreadsNode& FCrashPropertyThreadsNode::operator=(const TArray<FCrashThreadInfo>& ThreadsInfo)
+FCrashPropertyXmlNode& FCrashPropertyXmlNode::operator=(const TArray<FCrashThreadInfo>& ThreadsInfo)
 {
 	if (ThreadsInfo.Num() <= 0)
 	{
@@ -146,6 +138,7 @@ FCrashPropertyThreadsNode& FCrashPropertyThreadsNode::operator=(const TArray<FCr
 	return *this;
 }
 #endif
+
 
 /*-----------------------------------------------------------------------------
 	FPrimaryCrashProperties
