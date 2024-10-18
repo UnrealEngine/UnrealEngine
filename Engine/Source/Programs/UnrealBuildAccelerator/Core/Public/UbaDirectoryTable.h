@@ -52,9 +52,14 @@ namespace uba
 
 		void PopulateDirectory(const StringKeyHasher& hasher, Directory& dir)
 		{
+			SCOPED_WRITE_LOCK(dir.lock, lock);
+			PopulateDirectoryNoLock(hasher, dir);
+		}
+
+		void PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir)
+		{
 			if (dir.parseOffset == dir.tableOffset)
 				return;
-			SCOPED_WRITE_LOCK(dir.lock, lock);
 			PopulateDirectoryRecursive(hasher, dir.tableOffset, dir.parseOffset, dir.files);
 			dir.parseOffset = dir.tableOffset;
 		}
@@ -311,6 +316,7 @@ namespace uba
 					continue;
 				}
 				directory = &findIt->second;
+				PopulateDirectory(hasher, *directory); // This is needed to make sure files lookup is populated for query above
 			}
 		}
 

@@ -1348,7 +1348,7 @@ namespace uba
 
 		StringKeyHasher hasher;
 		hasher.Update(dirPath.data, TStrlen(dirPath.data));
-		m_directoryTable.PopulateDirectory(hasher, dir);
+		m_directoryTable.PopulateDirectoryNoLock(hasher, dir);
 
 		u32 tableOffset;
 		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath.data, true, tableOffset);
