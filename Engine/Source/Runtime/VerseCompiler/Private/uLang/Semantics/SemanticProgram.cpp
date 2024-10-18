@@ -855,7 +855,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeIdentifier);
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
-    _directBaseClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct_base", _attributeClass);
+    _directBaseClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct_base", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
         // direct_base only applies to class and interface declarations
         _directBaseClass->_Definition->AddAttributeClass(_attributeScopeClass);
