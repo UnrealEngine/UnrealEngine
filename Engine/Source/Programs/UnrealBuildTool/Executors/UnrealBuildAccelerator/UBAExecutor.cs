@@ -262,8 +262,15 @@ namespace UnrealBuildTool
 					using (IRootPaths rootPaths = _executor.GetActionRootPaths(action))
 					{
 						FetchFromCacheResult result = _executor._cacheClient!.FetchFromCache(rootPaths, bucket, startInfo);
+						int exitCode = 0;
 						RemoveLogLineSpam(result.LogLines);
-						return new ActionArtifactResult(result.Success, result.LogLines);
+						if (result.Success && action.bForceWarningsAsError && result.LogLines.Any(x => x.Contains("): warning: ")))
+						{
+							result = new(true, result.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList());
+							exitCode = 1;
+							++_executor._errorCount;
+						}
+						return new ActionArtifactResult(result.Success, result.LogLines, exitCode);
 					}
 				}, cancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.PreferFairness, TaskScheduler.Default);
 			}
@@ -1000,6 +1007,12 @@ namespace UnrealBuildTool
 			if (pchItem != null && process != null && success)
 			{
 				_session!.SetCustomCasKeyFromTrackedInputs(pchItem.FullName, action.WorkingDirectory.FullName, process);
+			}
+
+			if (results.ExitCode == 0 && action.bForceWarningsAsError && results.LogLines.Any(x => x.Contains("): warning: ")))
+			{
+				results = new(results.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList(), 1, results.ExecutionTime, results.ProcessorTime, results.AdditionalDescription);
+				success = false;
 			}
 
 			queue.OnActionCompleted(action, success, results);

@@ -235,7 +235,8 @@ namespace UnrealBuildTool.Artifacts
 	/// </summary>
 	/// <param name="Success">Is set to true if succeeded in fetching artifacts</param>
 	/// <param name="LogLines">Contains log lines if any</param>
-	public readonly record struct ActionArtifactResult(bool Success, List<string> LogLines);
+	/// <param name="ExitCode">Process exit code (expected to be 0 in almost all cases as errors aren't cached)</param>
+	public readonly record struct ActionArtifactResult(bool Success, List<string> LogLines, int ExitCode = 0);
 
 	/// <summary>
 	/// Interface for action specific support of artifacts.

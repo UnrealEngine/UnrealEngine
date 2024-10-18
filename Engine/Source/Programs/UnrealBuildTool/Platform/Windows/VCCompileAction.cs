@@ -169,6 +169,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bIsAnalyzing { get; set; }
 
+		public bool bWarningsAsErrors { get; set; }
+
 		#region Public IAction implementation
 
 		/// <summary>
@@ -227,6 +229,8 @@ namespace UnrealBuildTool
 			}
 		}
 		bool IExternalAction.bIsGCCCompiler => false;
+		bool IExternalAction.bDeleteProducedItemsOnError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
+		bool IExternalAction.bForceWarningsAsError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
 		bool IExternalAction.bProducesImportLibrary => false;
 		string IExternalAction.StatusDescription => (SourceFile == null) ? "Compiling" : SourceFile.Location.GetFileName();
 		bool IExternalAction.bShouldOutputStatusDescription => CompilerType.IsClang();
@@ -387,6 +391,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithXGE = InAction.bCanExecuteRemotelyWithXGE;
 			Architecture = InAction.Architecture;
 			bIsAnalyzing = InAction.bIsAnalyzing;
+			bWarningsAsErrors = InAction.bWarningsAsErrors;
 			Weight = InAction.Weight;
 
 			AdditionalPrerequisiteItems = new List<FileItem>(InAction.AdditionalPrerequisiteItems);
@@ -431,6 +436,7 @@ namespace UnrealBuildTool
 			bCanExecuteInUBA = Reader.ReadBool();
 			Architecture = UnrealArch.Parse(Reader.ReadString()!);
 			bIsAnalyzing = Reader.ReadBool();
+			bWarningsAsErrors = Reader.ReadBool();
 			Weight = Reader.ReadDouble();
 
 			AdditionalPrerequisiteItems = Reader.ReadList(() => Reader.ReadFileItem())!;
@@ -472,6 +478,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bCanExecuteInUBA);
 			Writer.WriteString(Architecture.ToString());
 			Writer.WriteBool(bIsAnalyzing);
+			Writer.WriteBool(bWarningsAsErrors);
 			Writer.WriteDouble(Weight);
 
 			Writer.WriteList(AdditionalPrerequisiteItems, Item => Writer.WriteFileItem(Item));

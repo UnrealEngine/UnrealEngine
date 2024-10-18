@@ -1302,6 +1302,12 @@ namespace UnrealBuildTool
 				CompileAction.ArtifactMode |= ArtifactMode.AbsolutePath; // Unfortunately we require matching absolute paths for pch to be cached
 			}
 
+			if (IsAnalyzing(CompileEnvironment) && CompileEnvironment.bWarningsAsErrors)
+			{
+				CompileAction.bForceWarningsAsError = true;
+				CompileAction.bDeleteProducedItemsOnError = true;
+			}
+
 			// Two-pass compile where the preprocessor is run first to output the dependency list
 			if (PreprocessDepends)
 			{

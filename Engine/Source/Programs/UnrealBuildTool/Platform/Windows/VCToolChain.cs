@@ -1739,6 +1739,7 @@ namespace UnrealBuildTool
 			AppendCLArguments_Global(CompileEnvironment, BaseCompileAction.Arguments);
 
 			BaseCompileAction.bIsAnalyzing = Target.StaticAnalyzer != StaticAnalyzer.None && !CompileEnvironment.bDisableStaticAnalysis && !(Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create);
+			BaseCompileAction.bWarningsAsErrors = CompileEnvironment.bWarningsAsErrors;
 
 			// Add include paths to the argument list.
 			BaseCompileAction.IncludePaths.AddRange(CompileEnvironment.UserIncludePaths);
@@ -2128,6 +2129,7 @@ namespace UnrealBuildTool
 				}
 
 				CompileAction.bIsAnalyzing = Target.StaticAnalyzer != StaticAnalyzer.None && !CompileEnvironment.bDisableStaticAnalysis && !(Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create);
+				CompileAction.bWarningsAsErrors = CompileEnvironment.bWarningsAsErrors;
 
 				// Update the output
 				Graph.AddAction(CompileAction);

@@ -433,9 +433,9 @@ namespace UnrealBuildTool
 						ActionArtifactResult result = await _actionArtifactCache!.CompleteActionFromCacheAsync(action, CancellationToken);
 						if (result.Success)
 						{
-							ExecuteResults results = new(result.LogLines, 0, TimeSpan.Zero, TimeSpan.Zero, "[Cache]");
+							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, "[Cache]");
 							Interlocked.Increment(ref _cacheHitActions);
-							OnActionCompleted(action, true, results);
+							OnActionCompleted(action, results.ExitCode == 0, results);
 							OnArtifactsRead?.Invoke(action);
 						}
 						else
@@ -905,6 +905,25 @@ namespace UnrealBuildTool
 		/// <param name="results">Optional execution results</param>
 		public void OnActionCompleted(LinkedAction action, bool success, ExecuteResults? results)
 		{
+			// Delete produced items on error if requested
+			if (action.bDeleteProducedItemsOnError && (results?.ExitCode ?? 0) != 0)
+			{
+				foreach (FileItem output in action.ProducedItems.Distinct().Where(x => FileReference.Exists(x.Location)))
+				{
+					FileReference.Delete(output.Location);
+				}
+			}
+
+			// On success invalidate the file info for all the produced items.  This needs to be
+			// done so the artifact system sees any compiled files.
+			if (success)
+			{
+				foreach (FileItem output in action.ProducedItems)
+				{
+					output.ResetCachedInfo();
+				}
+			}
+
 			SetActionState(action, success ? ActionStatus.Finished : ActionStatus.Error, results);
 		}
 
@@ -919,16 +938,6 @@ namespace UnrealBuildTool
 		{
 			int actionIndex = action.SortIndex;
 			int completedActions = 0;
-
-			// If we are finished, then invalidate the file info for all the produced items.  This needs to be
-			// done so the artifact system sees any compiled files.
-			if (status == ActionStatus.Finished)
-			{
-				foreach (FileItem output in action.ProducedItems)
-				{
-					output.ResetCachedInfo();
-				}
-			}
 
 			// Update the actions data
 			lock (Actions)
@@ -946,7 +955,7 @@ namespace UnrealBuildTool
 				{
 					wasArtifactCheck = true;
 					Actions[actionIndex].Phase = ActionPhase.Compile;
-					if (status != ActionStatus.Finished)
+					if (status != ActionStatus.Finished && (results?.ExitCode ?? 0) == 0)
 					{
 						status = ActionStatus.Queued;
 					}

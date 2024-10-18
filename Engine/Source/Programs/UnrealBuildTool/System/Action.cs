@@ -161,6 +161,19 @@ namespace UnrealBuildTool
 		bool bIsGCCCompiler { get; }
 
 		/// <summary>
+		/// True if the action executor should delete output files on an error.
+		/// May not work for XGE, SN-DBS, and FASTBuild executors.
+		/// </summary>
+		bool bDeleteProducedItemsOnError { get; }
+
+		/// <summary>
+		/// True if the action executor should force warning output to fail the action when the exit code would otherwise be zero.
+		/// Used if the command to be run does not support a warnings as error flag.
+		/// May not work for XGE, SN-DBS, and FASTBuild executors.
+		/// </summary>
+		bool bForceWarningsAsError { get; }
+
+		/// <summary>
 		/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 		/// but invoke tools without any console output.
 		/// </summary>
@@ -295,6 +308,19 @@ namespace UnrealBuildTool
 		public bool bIsGCCCompiler { get; set; } = false;
 
 		/// <summary>
+		/// True if the action executor should delete output files on an error.
+		/// May not work for XGE, SN-DBS, and FASTBuild executors.
+		/// </summary>
+		public bool bDeleteProducedItemsOnError { get; set; } = false;
+
+		/// <summary>
+		/// True if the action executor should force warning output to fail the action when the exit code would otherwise be zero.
+		/// Used if the command to be run does not support a warnings as error flag.
+		/// May not work for XGE, SN-DBS, and FASTBuild executors.
+		/// </summary>
+		public bool bForceWarningsAsError { get; set; } = false;
+
+		/// <summary>
 		/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 		/// but invoke tools without any console output.
 		/// </summary>
@@ -353,6 +379,8 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithXGE = InOther.bCanExecuteRemotelyWithXGE;
 			bCanExecuteInUBA = InOther.bCanExecuteInUBA;
 			bIsGCCCompiler = InOther.bIsGCCCompiler;
+			bDeleteProducedItemsOnError = InOther.bDeleteProducedItemsOnError;
+			bForceWarningsAsError = InOther.bForceWarningsAsError;
 			bShouldOutputStatusDescription = InOther.bShouldOutputStatusDescription;
 			bShouldOutputLog = InOther.bShouldOutputLog;
 			bProducesImportLibrary = InOther.bProducesImportLibrary;
@@ -376,6 +404,8 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithXGE = Reader.ReadBool();
 			bCanExecuteInUBA = Reader.ReadBool();
 			bIsGCCCompiler = Reader.ReadBool();
+			bDeleteProducedItemsOnError = Reader.ReadBool();
+			bForceWarningsAsError = Reader.ReadBool();
 			bShouldOutputStatusDescription = Reader.ReadBool();
 			bShouldOutputLog = Reader.ReadBool();
 			bProducesImportLibrary = Reader.ReadBool();
@@ -408,6 +438,8 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bCanExecuteRemotelyWithXGE);
 			Writer.WriteBool(bCanExecuteInUBA);
 			Writer.WriteBool(bIsGCCCompiler);
+			Writer.WriteBool(bDeleteProducedItemsOnError);
+			Writer.WriteBool(bForceWarningsAsError);
 			Writer.WriteBool(bShouldOutputStatusDescription);
 			Writer.WriteBool(bShouldOutputLog);
 			Writer.WriteBool(bProducesImportLibrary);
@@ -487,6 +519,16 @@ namespace UnrealBuildTool
 			if (Object.TryGetBoolField("bIsGCCCompiler", out bool bIsGCCCompiler))
 			{
 				Action.bIsGCCCompiler = bIsGCCCompiler;
+			}
+
+			if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool bDeleteProducedItemsOnError))
+			{
+				Action.bDeleteProducedItemsOnError = bDeleteProducedItemsOnError;
+			}
+
+			if (Object.TryGetBoolField("bForceWarningsAsError", out bool bForceWarningsAsError))
+			{
+				Action.bForceWarningsAsError = bForceWarningsAsError;
 			}
 
 			if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool bShouldOutputStatusDescription))
@@ -596,6 +638,8 @@ namespace UnrealBuildTool
 			Writer.WriteValue("bCanExecuteRemotelyWithXGE", Action.bCanExecuteRemotelyWithXGE);
 			Writer.WriteValue("bCanExecuteInUBA", Action.bCanExecuteInUBA);
 			Writer.WriteValue("bIsGCCCompiler", Action.bIsGCCCompiler);
+			Writer.WriteValue("bDeleteProducedItemsOnError", Action.bDeleteProducedItemsOnError);
+			Writer.WriteValue("bForceWarningsAsError", Action.bForceWarningsAsError);			
 			Writer.WriteValue("bShouldOutputStatusDescription", Action.bShouldOutputStatusDescription);
 			Writer.WriteValue("bShouldOutputLog", Action.bShouldOutputLog);
 			Writer.WriteValue("bProducesImportLibrary", Action.bProducesImportLibrary);
@@ -727,6 +771,8 @@ namespace UnrealBuildTool
 		public bool bCanExecuteRemotelyWithXGE => Inner.bCanExecuteRemotelyWithXGE;
 		public bool bCanExecuteInUBA => Inner.bCanExecuteInUBA;
 		public bool bIsGCCCompiler => Inner.bIsGCCCompiler;
+		public bool bDeleteProducedItemsOnError => Inner.bDeleteProducedItemsOnError;
+		public bool bForceWarningsAsError => Inner.bForceWarningsAsError;
 		public bool bShouldOutputStatusDescription => Inner.bShouldOutputStatusDescription;
 		public bool bShouldOutputLog => Inner.bShouldOutputLog;
 		public bool bProducesImportLibrary => Inner.bProducesImportLibrary;
