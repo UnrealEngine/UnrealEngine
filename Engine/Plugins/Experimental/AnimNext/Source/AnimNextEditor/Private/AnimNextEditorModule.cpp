@@ -377,16 +377,16 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				{
 					continue;
 				}
+
+				if(Controller == nullptr)
+				{
+					Controller = RigVMEdGraph->GetController();
+				}
 				
 				if (Node->CanUserDeleteNode())
 				{
 					if (const URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 					{
-						if(Controller == nullptr)
-						{
-							Controller = RigVMEdGraphNode->GetController();
-						}
-
 						bRelinkPins = bRelinkPins || FSlateApplication::Get().GetModifierKeys().IsShiftDown();
 
 						if(URigVMGraph* Model = RigVMEdGraph->GetModel())
