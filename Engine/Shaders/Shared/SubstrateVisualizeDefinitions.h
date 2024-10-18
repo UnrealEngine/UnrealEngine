@@ -544,7 +544,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 	const uint FootPrint_PostBSDFs = SubstrateAddressing.ReadBytes;
 
 	// Output memory reads
-	if (Header.ClosureCount > 0)
+	Data.MemoryDisplayMode = 0;
 	{
 		const bool bHasSSSData = SubstrateSubSurfaceHeaderGetIsValid(SSSHeader);
 		const uint TopLayerDataBytes = 4;
@@ -558,29 +558,32 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		const uint BSDFsSize  = FootPrint_PostBSDFs  - FootPrint_PostHeader;
 		const uint TotalSize  = (FootPrint_PostBSDFs - FootPrint_Start) + (bHasSSSData ? SSSDataBytes : 0);
 
-		if (bIsSimpleMaterial || Header.IsSingleLayerWater())
+		if (Header.ClosureCount > 0)
 		{
-			Data.MemoryDisplayMode = 0;
-			Data.MemorySlotA = HeaderSize + BSDFsSize - TopLayerDataBytes;	// Header+BSDF
-			Data.MemorySlotB = TopLayerDataBytes;							// TopNormalTex
-		}
-		else if (bIsSingleMaterial || Header.IsEye() || Header.IsHair())
-		{
-			Data.MemoryDisplayMode = 1;
-			Data.MemorySlotA = HeaderSize - TopLayerDataBytes;				// Header
-			Data.MemorySlotB = TopLayerDataBytes;							// TopNormalTex
-			Data.MemorySlotC = BSDFsSize;									// BSDF
-		}
-		else
-		{
-			Data.MemoryDisplayMode = 2;
-			Data.MemorySlotA = HeaderSize;									// Header+Norm
-			Data.MemorySlotB = BSDFsSize;									// BSDFs
-		}
-		
-		if (bHasSSSData)
-		{
-			Data.MemorySSSData = SSSDataBytes;								// SSS Data
+			if (bIsSimpleMaterial || Header.IsSingleLayerWater())
+			{
+				Data.MemoryDisplayMode = 1;
+				Data.MemorySlotA = HeaderSize + BSDFsSize - TopLayerDataBytes;	// Header+BSDF
+				Data.MemorySlotB = TopLayerDataBytes;							// TopNormalTex
+			}
+			else if (bIsSingleMaterial || Header.IsEye() || Header.IsHair())
+			{
+				Data.MemoryDisplayMode = 2;
+				Data.MemorySlotA = HeaderSize - TopLayerDataBytes;				// Header
+				Data.MemorySlotB = TopLayerDataBytes;							// TopNormalTex
+				Data.MemorySlotC = BSDFsSize;									// BSDF
+			}
+			else
+			{
+				Data.MemoryDisplayMode = 3;
+				Data.MemorySlotA = HeaderSize;									// Header+Norm
+				Data.MemorySlotB = BSDFsSize;									// BSDFs
+			}
+
+			if (bHasSSSData)
+			{
+				Data.MemorySSSData = SSSDataBytes;								// SSS Data
+			}
 		}
 
 		Data.MemoryTotal = TotalSize;

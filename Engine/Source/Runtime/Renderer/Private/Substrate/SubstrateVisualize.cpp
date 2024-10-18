@@ -848,46 +848,49 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					PrintS(DrawPosX, DrawPosY, TEXT("Memory Transactions"), FLinearColor(0.2f, 1.0f, 0.2f, 1.0f));
 					NewLine();
 
-					if (Data.MemoryDisplayMode == 0)
+					if (Data.MemoryDisplayMode > 0)
 					{
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + BSDF"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
-						NewLine();
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
-						NewLine();
-					}
-					else if (Data.MemoryDisplayMode == 1)
-					{
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
-						NewLine();
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
-						NewLine();
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDF"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotC);
-						NewLine();
-					}
-					else if (Data.MemoryDisplayMode == 2)
-					{
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + Normals"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
-						NewLine();
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDFs"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
-						NewLine();
-					}
-					else
-					{
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Unkown Memory Display Mode"), FLinearColor::Red);
-					}
+						if (Data.MemoryDisplayMode == 1)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + BSDF"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+							NewLine();
+						}
+						else if (Data.MemoryDisplayMode == 2)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDF"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotC);
+							NewLine();
+						}
+						else if (Data.MemoryDisplayMode == 3)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + Normals"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDFs"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+							NewLine();
+						}
+						else
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Unkown Memory Display Mode"), FLinearColor::Red);
+						}
 
-					if (Data.MemorySSSData > 0)
-					{
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - SSS Data"), Orange);
-						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySSSData);
-						NewLine();
+						if (Data.MemorySSSData > 0)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - SSS Data"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySSSData);
+							NewLine();
+						}
 					}
 
 					PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Total"), Orange);
