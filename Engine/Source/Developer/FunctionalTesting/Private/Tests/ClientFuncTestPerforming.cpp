@@ -224,7 +224,6 @@ bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 	AddCommand(new FOpenEditorForAssetCommand(MapPackageName));
 	AddCommand(new FFunctionLatentCommand([]() {
 		// wait for editor world
-		UE_LOG(LogTemp, Log, TEXT("Waiting for editor world"));
 		return GEditor->GetEditorWorldContext().World() != nullptr;
 	}));
 	
