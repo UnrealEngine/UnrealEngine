@@ -2943,6 +2943,45 @@ UMaterialInterface* UStaticMeshComponent::GetEditorMaterial(int32 MaterialIndex)
 }
 #endif
 
+template<typename T>
+void GetUsedRayTracingOnlyMaterials(TArray<UMaterialInterface*>& OutMaterials, const T* Component)
+{
+	TArray<UMaterialInterface*> RayTracingMaterials;
+	Component->GetStaticMesh()->GetUsedMaterials(RayTracingMaterials, [Component](int32 MaterialIndex) {
+		UMaterialInterface* OutMaterial = nullptr;
+
+		// If we have a base materials array, use that
+		if (Component->OverrideMaterials.IsValidIndex(MaterialIndex) && Component->OverrideMaterials[MaterialIndex])
+		{
+			OutMaterial = Component->OverrideMaterials[MaterialIndex];
+		}
+		// Otherwise get from static mesh
+		else if (Component->GetStaticMesh())
+		{
+			OutMaterial = Component->GetStaticMesh()->GetMaterial(MaterialIndex);
+		}
+
+		if (OutMaterial)
+		{
+			//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
+			OutMaterial->ConditionalPostLoad();
+
+			if (UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride())
+			{
+				return OutMaterial;
+			}
+		}
+
+		return (UMaterialInterface*)nullptr;
+	});
+
+	if (!RayTracingMaterials.IsEmpty())
+	{
+		RayTracingMaterials.RemoveAll([](UMaterialInterface* Material) { return Material == nullptr; });
+		OutMaterials.Append(RayTracingMaterials);
+	}
+}
+
 void UStaticMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	//TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::GetUsedMaterials);
@@ -2950,12 +2989,41 @@ void UStaticMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMate
 	if (GetStaticMesh())
 	{
 		GetStaticMesh()->GetUsedMaterials(OutMaterials, [this](int32 Index) { return GetMaterial(Index); });
+
+		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
+		if (IsRayTracingAllowed() && GetStaticMesh()->bSupportRayTracing && UseNaniteOverrideMaterials(false))
+		{
+			GetUsedRayTracingOnlyMaterials(OutMaterials, this);
+		}
+
 		if (OutMaterials.Num() > 0)
 		{
 			UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
 			if (OverlayMaterialInterface != nullptr)
 			{
 				OutMaterials.Add(OverlayMaterialInterface);
+			}
+		}
+	}
+}
+
+void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+{
+	if (GetStaticMesh())
+	{
+		GetStaticMesh()->GetUsedMaterials(OutMaterials, [this](int32 Index) { return GetMaterial(Index); });
+
+		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
+		if (IsRayTracingAllowed() && GetStaticMesh()->bSupportRayTracing && UseNaniteOverrideMaterials(false))
+		{
+			GetUsedRayTracingOnlyMaterials(OutMaterials, this);
+		}
+
+		if (OutMaterials.Num() > 0)
+		{
+			if (OverlayMaterial != nullptr)
+			{
+				OutMaterials.Add(OverlayMaterial);
 			}
 		}
 	}

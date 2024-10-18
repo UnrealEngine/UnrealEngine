@@ -199,20 +199,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	FColor	WireframeColor = FColor(0, 255, 255, 255);
 	FColor GetWireframeColor() const { return WireframeColor; }
 
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override
-	{
-		if (GetStaticMesh())
-		{
-			GetStaticMesh()->GetUsedMaterials(OutMaterials, [this](int32 Index) { return GetMaterial(Index); });
-			if (OutMaterials.Num() > 0)
-			{
-				if (OverlayMaterial != nullptr)
-				{
-					OutMaterials.Add(OverlayMaterial);
-				}
-			}
-		}
-	}
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 
 	const UStaticMeshComponent* GetUStaticMeshComponent() const { return Cast<UStaticMeshComponent>(Component); }
 };
