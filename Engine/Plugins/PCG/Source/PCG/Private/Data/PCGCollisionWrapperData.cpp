@@ -275,8 +275,8 @@ void UPCGCollisionWrapperData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) co
 
 	// Implementation note: no metadata at this point yet
 
-	uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-	Ar << UniqueTypeID;
+	FString ClassName = StaticClass()->GetPathName();
+	Ar << ClassName;
 
 	CollisionSelector.AddToCrc(Ar);
 

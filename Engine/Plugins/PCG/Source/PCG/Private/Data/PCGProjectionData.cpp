@@ -100,8 +100,8 @@ void UPCGProjectionData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 	// Implementation note: no metadata in composite data at this point.
 
-	uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-	Ar << UniqueTypeID;
+	FString ClassName = StaticClass()->GetPathName();
+	Ar << ClassName;
 
 	Ar << ProjectionParams;
 }

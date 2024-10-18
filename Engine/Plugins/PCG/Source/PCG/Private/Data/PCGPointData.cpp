@@ -287,8 +287,8 @@ void UPCGPointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::AddToCrc);
 
-	uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-	Ar << UniqueTypeID;
+	FString ClassName = StaticClass()->GetPathName();
+	Ar << ClassName;
 
 	if (Points.Num() == 0)
 	{

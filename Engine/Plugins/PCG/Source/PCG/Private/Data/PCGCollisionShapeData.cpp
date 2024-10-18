@@ -47,8 +47,8 @@ void UPCGCollisionShapeData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) cons
 
 	// Implementation note: no metadata at this point yet.
 
-	uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-	Ar << UniqueTypeID;
+	FString ClassName = StaticClass()->GetPathName();
+	Ar << ClassName;
 
 	Ar << const_cast<FTransform&>(Transform);
 

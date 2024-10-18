@@ -88,8 +88,8 @@ void UPCGVolumeData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		// Implementation note: no metadata in this data at this point.
 
-		uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-		Ar << UniqueTypeID;
+		FString ClassName = StaticClass()->GetPathName();
+		Ar << ClassName;
 
 		// Weird implementation to fix ambiguous call between the FBodyInstance friend function (which isn't exposed) and the one in the FArchiveCrc32 code.
 		FBodyInstance::StaticStruct()->SerializeItem(Ar, const_cast<FBodyInstance*>(VolumeBodyInstance), nullptr);

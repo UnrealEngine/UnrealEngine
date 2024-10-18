@@ -74,8 +74,8 @@ void UPCGDynamicMeshData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		// Implementation note: metadata not supported at this point.
 
-		uint32 UniqueTypeID = StaticClass()->GetDefaultObject()->GetUniqueID();
-		Ar << UniqueTypeID;
+		FString ClassName = StaticClass()->GetPathName();
+		Ar << ClassName;
 
 		Ar << DynamicMesh->GetMeshRef();
 	}
