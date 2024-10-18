@@ -8,27 +8,39 @@
 
 namespace ViewBasedTransformAdjustersLocals
 {
+	FBoxSphereBounds InfiniteBounds(FSphere(FVector::ZeroVector, HALF_WORLD_MAX));
+
 	double GetComponentToGizmoScaling(
 		const UE::GizmoRenderingUtil::ISceneViewInterface& View,
 		const FTransform& GizmoToWorld)
 	{
-		// It might seem that all we want is CalculateLocalPixelToWorldScale(View, CurrentComponentToWorld.GetLocation());
+		// It might seem that all we want is to calculate local scale at CurrentComponentToWorld.GetLocation().
 		//  However we're in a weird situation where scaling gets applied around the gizmo origin, not the component (to
 		//  preserve component positioning within the gizmo); moreover we want different sub components of the same gizmo
-		//  to be scaled the same way. So, we need to use gizmo location as the basis of our scaling.
-		// On the other hand, we can't directly use CalculateLocalPixelToWorldScale with gizmo origin either because it's
-		//  possible to see the sub gizmo while the gizmo itself is off screen, breaking that calculation. What we want 
-		//  instead is a scale value that is dependent on FOV and distance to gizmo, but independent of view direction. 
-		//  The way we do this is we take the distance to gizmo, and then evaluate the scale at a point that far along the
-		//  view direction (so the actual view direction no longer matters- we're always looking at the scale around the
-		//  center of the screen).
+		//  to be scaled the same way. So, we need to use owning gizmo location as the basis of our scaling.
+		// On the other hand, we can't directly calculate local scale at gizmo origin either because it's possible to see
+		//  the sub gizmo while the gizmo itself is off screen, breaking that calculation. Moreover, we would like our 
+		//  scaling to stay the same as we move the gizmo in the view plane. Still, we want our scaling to account for FOV.
+		// The way we do this is we take the distance to gizmo origin, project that onto the view direction, and evaluate
+		//  the local scale to use there. So, the same scale is applied to all sub components of the same gizmo, this
+		//  scale is not affected by translations in the view plane, and the gizmo origin can be off screen.
 		// Note that this doesn't fully fix all problems with large component-to-gizmo offsets. Namely, moving the component
 		//  with the gizmo off screen can sometimes make it seem like the component stops moving and starts growing, which 
 		//  looks unnatural if you're not looking at the gizmo and realizing that you are just modifying your angle relative
 		//  to it. However the approach here tends to be the least broken overall.
-		double DistanceToGizmo = FVector3d::Distance(GizmoToWorld.GetLocation(), View.GetViewLocation());
-		FVector3d PointAtWhichToCheckScale = View.GetViewLocation() + DistanceToGizmo * View.GetViewDirection();
-		return UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(&View, PointAtWhichToCheckScale);
+
+		double ProjectedDistanceToGizmo = (GizmoToWorld.GetLocation() - View.GetViewLocation()).Dot(View.GetViewDirection());
+		FVector3d PointAtWhichToCheckScale = View.GetViewLocation() + ProjectedDistanceToGizmo * View.GetViewDirection();
+		
+		// CalculateLocalPixelToWorldScale is inconsistent in ortho viewports when zoomed very far out, giving a scale
+		//  that seems to change at the same zoom level. Instead we use the same approach that editor gizmos use for getting
+		//  local scale.
+		FVector Unused;
+		return UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(&View, PointAtWhichToCheckScale, 
+			// 0.5 scale here happens to get us close to what CalculateLocalPixelToWorldScale would return
+			//  at that same position.
+			0.5, 
+			Unused);
 	}
 
 	// Apply the settings to get a transform modified by view
@@ -38,13 +50,26 @@ namespace ViewBasedTransformAdjustersLocals
 		const FTransform& GizmoOriginToComponent,
 		const UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::FSettings& Settings)
 	{
-		if (!Settings.bKeepConstantViewSize && !Settings.bMirrorBasedOnOctant && !Settings.bUseWorldAxesForGizmo)
+		bool bIsOrtho = !View.IsPerspectiveProjection();
+		if (!Settings.bKeepConstantViewSize && !Settings.bMirrorBasedOnOctant && !Settings.bUseWorldAxesForGizmo 
+			&& (Settings.DistanceInFrontOfCameraInOrtho <= 0 || !bIsOrtho))
 		{
 			return CurrentComponentToWorld;
 		}
 		
 		FTransform GizmoToWorld = GizmoOriginToComponent * CurrentComponentToWorld;
 		FTransform ComponentToGizmo = CurrentComponentToWorld.GetRelativeTransform(GizmoToWorld);
+
+		if (bIsOrtho && Settings.DistanceInFrontOfCameraInOrtho >= 0)
+		{
+			UE::Geometry::FFrame3d CameraFrame(View.GetViewLocation(), View.GetViewDirection(), View.GetViewRight(), View.GetViewUp());
+			FVector CameraSpaceLocation = CameraFrame.ToFramePoint(GizmoToWorld.GetLocation());
+			if (CameraSpaceLocation.X < Settings.DistanceInFrontOfCameraInOrtho)
+			{
+				CameraSpaceLocation.X = Settings.DistanceInFrontOfCameraInOrtho;
+					GizmoToWorld.SetLocation(CameraFrame.FromFramePoint(CameraSpaceLocation));
+			}
+		}
 
 		if (Settings.bUseWorldAxesForGizmo)
 		{
@@ -66,7 +91,7 @@ namespace ViewBasedTransformAdjustersLocals
 			EAxis::Type Axes[3] = { EAxis::X, EAxis::Y, EAxis::Z };
 			for (int Dim = 0; Dim < 3; ++Dim)
 			{
-				if (GizmoSpaceDirectionTowardCamera[Dim] < 0)
+				if (GizmoSpaceDirectionTowardCamera[Dim] < -KINDA_SMALL_NUMBER)
 				{
 					ComponentToGizmo.Mirror(Axes[Dim], EAxis::None);
 				}
@@ -95,6 +120,12 @@ FTransform UE::GizmoRenderingUtil::FSimpleConstantViewScaleAdjuster::GetAdjusted
 	AdjustedTransform.MultiplyScale3D(FVector(ExtraScaling));
 
 	return AdjustedTransform;
+}
+
+FBoxSphereBounds UE::GizmoRenderingUtil::FSimpleConstantViewScaleAdjuster::GetViewIndependentBounds(
+	const FTransform& LocalToWorld, const FBoxSphereBounds& OriginalBounds)
+{
+	return ViewBasedTransformAdjustersLocals::InfiniteBounds;
 }
 
 
@@ -126,6 +157,10 @@ TSharedPtr<UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster> UE::GizmoRenderin
 	UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::FSettings Settings;
 	Settings.bKeepConstantViewSize = true;
 	Settings.bMirrorBasedOnOctant = bMirrorBasedOnOctant;
+	// DistanceInFrontOfCameraInOrtho is used to keep the gizmo from being culled by the near or far plane in the ortho
+	//  viewports, by keeping it at a fixed distance in front of the camera. 1000 is an arbitrary value that's fine as long
+	//  as the gizmo is not super thick.
+	Settings.DistanceInFrontOfCameraInOrtho = 1000;
 	// bUseWorldAxes gets updated automatically as part of UViewAdjustedStaticMeshGizmoComponent::UpdateWorldLocalState
 	TransformAdjuster->SetSettings(Settings);
 	if (ComponentToKeepDistanceConstantTo)
@@ -152,6 +187,27 @@ FTransform UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::GetAdjustedCompon
 		GizmoOriginToComponent_RenderThread, Settings);
 }
 
+FBoxSphereBounds UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::GetViewIndependentBounds(
+	const FTransform& LocalToWorld, const FBoxSphereBounds& OriginalBounds)
+{
+	if (!Settings.bKeepConstantViewSize && !Settings.bMirrorBasedOnOctant && !Settings.bUseWorldAxesForGizmo)
+	{
+		return OriginalBounds;
+	}
+	if (Settings.bKeepConstantViewSize)
+	{
+		return ViewBasedTransformAdjustersLocals::InfiniteBounds;
+	}
+
+	// We could probably figure out how to make sure we only include the appropriate mirrored portions in our
+	//  bounds, but we'll just make it so that our bounds include any orientation relative to the gizmo origin.
+	FVector GizmoWorldLocation = LocalToWorld.TransformPosition(GizmoOriginToComponent_GameThread.GetLocation());
+	double DistanceToGizmoOriginWorld = (GizmoWorldLocation - OriginalBounds.Origin).Size();
+	double TotalRadius = DistanceToGizmoOriginWorld + FMath::Max(OriginalBounds.BoxExtent.Size(), OriginalBounds.SphereRadius);
+	
+	return FBoxSphereBounds(FSphere(OriginalBounds.Origin, TotalRadius));
+}
+
 
 // FConstantViewRelativeTransformAdjuster:
 
@@ -173,4 +229,17 @@ FTransform UE::GizmoRenderingUtil::FConstantViewRelativeTransformAdjuster::GetAd
 	}
 
 	return ViewRelativeTransformToUse * ViewFrameAtComponent.ToFTransform();
+}
+
+FBoxSphereBounds UE::GizmoRenderingUtil::FConstantViewRelativeTransformAdjuster::GetViewIndependentBounds(
+	const FTransform& LocalToWorld, const FBoxSphereBounds& OriginalBounds)
+{
+	if (bKeepConstantViewSize)
+	{
+		return ViewBasedTransformAdjustersLocals::InfiniteBounds;
+	}
+
+	// Otherwise, the only thing that is changing is the orientation. Unfortunately we don't know if
+	//  the bounds started as a sphere or a box, so we'll choose the larger for our radius.
+	return FBoxSphereBounds(FSphere(OriginalBounds.Origin, FMath::Max(OriginalBounds.BoxExtent.Size(), OriginalBounds.SphereRadius)));
 }

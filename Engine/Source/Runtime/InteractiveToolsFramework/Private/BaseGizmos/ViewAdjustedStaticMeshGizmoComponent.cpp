@@ -6,6 +6,8 @@
 #include "BaseGizmos/CombinedTransformGizmo.h"
 #include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "SceneInterface.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxy.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -44,6 +46,7 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 			, HoverOverrideMaterial(Component->GetHoverOverrideMaterial())
 			, bHovered(Component->IsBeingHovered())
 			, bHiddenByInteraction(Component->IsHiddenByInteraction())
+			, RenderVisibilityFunc(Component->GetRenderVisibilityFunction())
 		{
 		}
 
@@ -88,8 +91,15 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 				bool bAdjustedTransformDeterminantIsNegative = IsLocalToWorldDeterminantNegative();
 				if (TransformAdjuster.IsValid())
 				{
+					UE::GizmoRenderingUtil::FSceneViewWrapper WrappedView(*View);
+
 					FTransform NewTransform = TransformAdjuster->GetAdjustedComponentToWorld_RenderThread(
-						UE::GizmoRenderingUtil::FSceneViewWrapper(*View), FTransform(GetLocalToWorld()));
+						WrappedView, FTransform(GetLocalToWorld()));
+
+					if (RenderVisibilityFunc && !RenderVisibilityFunc(WrappedView, NewTransform))
+					{
+						continue;
+					}
 
 					FMatrix NewTransformMatrix = NewTransform.ToMatrixWithScale();
 					bAdjustedTransformDeterminantIsNegative = (NewTransformMatrix.Determinant() < 0);
@@ -106,6 +116,14 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 
 					AdjustedTransformBuffer = &DynamicPrimitiveUniformBuffer.UniformBuffer;
 				}//end getting adjusted transform ready
+				else
+				{
+					// If we're not adjusting the transform, just check visibility with the original transform
+					if (RenderVisibilityFunc && !RenderVisibilityFunc(UE::GizmoRenderingUtil::FSceneViewWrapper(*View), FTransform(GetLocalToWorld())))
+					{
+						continue;
+					}
+				}
 
 				FLODMask LODMask = GetLODMask(View);
 
@@ -126,13 +144,13 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 						{
 							FMeshBatch& MeshBatch = Collector.AllocateMesh();
 
+							const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
+
 							// This selection and hit proxy id setting seems unneeded but we'll just keep it
 							bool bSectionIsSelected = false;
 #if WITH_EDITOR
 							if (GIsEditor)
 							{
-								const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
-
 								bSectionIsSelected = Section.bSelected;
 								MeshBatch.BatchHitProxyId = Section.HitProxy ? Section.HitProxy->Id : FHitProxyId();
 							}
@@ -150,15 +168,30 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 							// Seems like there is only ever one of these...
 							FMeshBatchElement& BatchElement = MeshBatch.Elements[0];
 
-							// Update the portions affected by the adjusted transform determinant
-							const bool bUseReversedIndices =
-								// based off FStaticMeshSceneProxy::ShouldRenderBackFaces()
-								(bAdjustedTransformDeterminantIsNegative != bReverseCulling) &&
-								RenderData->LODResources[LODIndex].bHasReversedDepthOnlyIndices;
-							MeshBatch.ReverseCulling = IsReversedCullingNeeded(bUseReversedIndices);
+							// The above GetMeshElement does not reflect the adjusted transform determinant, so we have to
+							//  redo those pieces of MeshBatch setup.
+							
+							// Updated output of FStaticMeshSceneProxy::ShouldRenderBackFaces() 
+							bool bShouldRenderBackFaces = bReverseCulling != bAdjustedTransformDeterminantIsNegative;
+
+							// Updated value for bUseReversedIndices
+							UMaterialInterface* MaterialInterface = Section.Material;
+							const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
+							const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
+							const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+							const bool bUseReversedIndices = bShouldRenderBackFaces
+								&& RenderData->LODResources[LODIndex].bHasReversedDepthOnlyIndices
+								&& !Material.IsTwoSided();
+
+							// This is originally done in FStaticMeshSceneProxy::SetMeshElementGeometrySource
 							BatchElement.IndexBuffer = bUseReversedIndices 
 								? &LODModel.AdditionalIndexBuffers->ReversedIndexBuffer 
 								: &LODModel.IndexBuffer;
+
+							// Updated output of FStaticMeshSceneProxy::IsReversedCullingNeeded
+							MeshBatch.ReverseCulling = bShouldRenderBackFaces && !bUseReversedIndices;
+							// Done updating based on transform determinant
+
 
 							// Gizmos probably don't want to be affected by view mode?
 							MeshBatch.bCanApplyViewModeOverrides = false;
@@ -217,6 +250,9 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 		//  depending on the current gizmo mode (translate/rotate/scale). Instead, we want this setting to be an extra flag
 		//  that forces invisibility. 
 		bool bHiddenByInteraction = false;
+
+		TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View,
+			const FTransform& ComponentToWorld)> RenderVisibilityFunc = nullptr;
 	};
 
 }
@@ -224,19 +260,47 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 
 bool UViewAdjustedStaticMeshGizmoComponent::LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params)
 {
+	if (!ensure(GizmoViewContext))
+	{
+		return Super::LineTraceComponent(OutHit, Start, End, Params);
+	}
+
 	// If needed, update the physics data, then do the line trace
-	if (ensure(GizmoViewContext) && TransformAdjuster.IsValid())
+	if (TransformAdjuster.IsValid())
 	{
 		FTransform OriginalComponentToWorld = GetComponentToWorld();
 		FTransform AdjustedComponentToWorld = TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, OriginalComponentToWorld);
+
+		if (RenderVisibilityFunc && !RenderVisibilityFunc(*GizmoViewContext, AdjustedComponentToWorld))
+		{
+			return false;
+		}
+
 		if (!OriginalComponentToWorld.Equals(AdjustedComponentToWorld))
 		{
 			BodyInstance.SetBodyTransform(AdjustedComponentToWorld, ETeleportType::None);
 			BodyInstance.UpdateBodyScale(AdjustedComponentToWorld.GetScale3D());
 		}
 	}
+	else
+	{
+		if (RenderVisibilityFunc && !RenderVisibilityFunc(*GizmoViewContext, GetComponentToWorld()))
+		{
+			return false;
+		}
+	}
 
 	return Super::LineTraceComponent(OutHit, Start, End, Params);
+}
+
+FBoxSphereBounds UViewAdjustedStaticMeshGizmoComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	FBoxSphereBounds OriginalBounds = Super::CalcBounds(LocalToWorld);
+	if (!TransformAdjuster.IsValid())
+	{
+		return OriginalBounds;
+	}
+	return TransformAdjuster->GetViewIndependentBounds(LocalToWorld, OriginalBounds);
 }
 
 FPrimitiveSceneProxy* UViewAdjustedStaticMeshGizmoComponent::CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
@@ -257,6 +321,13 @@ FMaterialRelevance UViewAdjustedStaticMeshGizmoComponent::GetMaterialRelevance(E
 void UViewAdjustedStaticMeshGizmoComponent::SetTransformAdjuster(TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> Adjuster)
 {
 	TransformAdjuster = Adjuster;
+	MarkRenderStateDirty();
+}
+
+void UViewAdjustedStaticMeshGizmoComponent::SetRenderVisibilityFunction(TFunction<bool(
+	const UE::GizmoRenderingUtil::ISceneViewInterface& View, const FTransform& ComponentToWorld)> RenderVisibilityFuncIn)
+{
+	RenderVisibilityFunc = RenderVisibilityFuncIn;
 	MarkRenderStateDirty();
 }
 

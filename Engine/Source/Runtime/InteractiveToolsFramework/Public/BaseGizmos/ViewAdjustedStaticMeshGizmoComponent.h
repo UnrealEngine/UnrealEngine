@@ -11,6 +11,7 @@ class UGizmoViewContext;
 namespace UE::GizmoRenderingUtil
 {
 	class IViewBasedTransformAdjuster;
+	class ISceneViewInterface;
 }
 
 /**
@@ -30,7 +31,17 @@ public:
 	void SetGizmoViewContext(UGizmoViewContext* GizmoViewContextIn) { GizmoViewContext = GizmoViewContextIn; }
 	
 	void SetTransformAdjuster(TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> Adjuster);
-	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() { return TransformAdjuster; }
+	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const { return TransformAdjuster; }
+
+	/**
+	 * The render visibility function is an optional function that can hide the component based on view
+	 *  information (for instance to hide an arrow gizmo when looking directly down the arrow). It must 
+	 *  be callable from both the game and the render threads (for line traces and rendering).
+	 */
+	void SetRenderVisibilityFunction(TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
+		const FTransform& ComponentToWorld)> RenderVisibilityFunc);
+	TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
+		const FTransform& ComponentToWorld)> GetRenderVisibilityFunction() const { return RenderVisibilityFunc; }
 	
 	/** Helper method that just sets the same material in all slots. Does not include hover override material. */
 	void SetAllMaterials(UMaterialInterface* Material);
@@ -63,6 +74,9 @@ public:
 	// UPrimitiveComponent
 	virtual bool LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params) override;
 
+	// USceneComponent
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+
 	// UActorComponent
 	virtual bool IsHLODRelevant() const override { return false; }
 
@@ -89,4 +103,7 @@ private:
 
 	bool bHovered = false;
 	bool bInteracted = false;
+
+	TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
+		const FTransform& ComponentToWorld)> RenderVisibilityFunc = nullptr;
 };
