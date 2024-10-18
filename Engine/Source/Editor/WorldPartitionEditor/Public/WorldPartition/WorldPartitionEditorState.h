@@ -13,8 +13,8 @@ class UWorldPartitionEditorState : public UWorldDependantEditorState
 	//~ Begin UEditorState Interface
 	virtual FText GetCategoryText() const override;
 private:
-	virtual bool CaptureState() override;
-	virtual bool RestoreState() const override;
+	virtual FOperationResult CaptureState() override;
+	virtual FOperationResult RestoreState() const override;
 	//~ End UEditorState Interface
 
 private:

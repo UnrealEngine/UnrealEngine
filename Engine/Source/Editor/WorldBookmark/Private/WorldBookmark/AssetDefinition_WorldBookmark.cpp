@@ -45,37 +45,43 @@ EAssetCommandResult UAssetDefinition_WorldBookmark::OpenAssets(const FAssetOpenA
 //--------------------------------------------------------------------
 namespace MenuExtension_Bookmark
 {	
-	bool CanExecuteBookmarkAction(const FToolMenuContext& InContext)
+	UWorldBookmark* GetBookmarkFromContext(const FToolMenuContext& InContext)
 	{
 		if (UContentBrowserAssetContextMenuContext::GetNumAssetsSelected(InContext) != 1)
 		{
-			return false;
+			return nullptr;
 		}
 
 		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 		const TArray<UWorldBookmark*> WorldBookmarks = Context->LoadSelectedObjects<UWorldBookmark>();
-		return WorldBookmarks.Num() == 1 && WorldBookmarks[0] != nullptr;
+		return WorldBookmarks.Num() == 1 ? WorldBookmarks[0] : nullptr;
+	}
+
+	bool CanExecuteGoToWorldBookmark(const FToolMenuContext& InContext)
+	{
+		UWorldBookmark* WorldBookmark = GetBookmarkFromContext(InContext);
+		return WorldBookmark && WorldBookmark->CanLoad();
+	}
+
+	bool CanExecuteUpdateWorldBookmark(const FToolMenuContext& InContext)
+	{
+		UWorldBookmark* WorldBookmark = GetBookmarkFromContext(InContext);
+		return WorldBookmark && WorldBookmark->CanUpdate();
 	}
 
 	void ExecuteGoToWorldBookmark(const FToolMenuContext& InContext)
 	{
-		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-		const TArray<UWorldBookmark*> WorldBookmarks = Context->LoadSelectedObjects<UWorldBookmark>();
-		
-		if (ensure(WorldBookmarks.Num() == 1 && WorldBookmarks[0] != nullptr))
+		if (UWorldBookmark* WorldBookmark = GetBookmarkFromContext(InContext))
 		{
-			WorldBookmarks[0]->Load();
+			WorldBookmark->Load();
 		}
 	}
 
 	void ExecuteUpdateWorldBookmark(const FToolMenuContext& InContext)
 	{
-		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-		const TArray<UWorldBookmark*> WorldBookmarks = Context->LoadSelectedObjects<UWorldBookmark>();
-
-		if (ensure(WorldBookmarks.Num() == 1 && WorldBookmarks[0] != nullptr))
-		{			
-			WorldBookmarks[0]->Update();
+		if (UWorldBookmark* WorldBookmark = GetBookmarkFromContext(InContext))
+		{
+			WorldBookmark->Update();
 		}
 	}
 
@@ -95,7 +101,7 @@ namespace MenuExtension_Bookmark
 
 				FToolUIAction UIAction;
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteGoToWorldBookmark);
-				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteBookmarkAction);
+				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteGoToWorldBookmark);
 
 				InSection.AddMenuEntry("Bookmark_Edit", Label, ToolTip, Icon, UIAction);
 			}));
@@ -108,7 +114,7 @@ namespace MenuExtension_Bookmark
 					
 				FToolUIAction UIAction;
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteUpdateWorldBookmark);
-				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteBookmarkAction);
+				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteUpdateWorldBookmark);
 
 				InSection.AddMenuEntry("WorldBookmark_Update", Label, ToolTip, Icon, UIAction);
 			}));

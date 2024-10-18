@@ -5,11 +5,14 @@
 #include "EditorState/WorldEditorState.h"
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
-#include "UObject/AssetRegistryTagsContext.h"
-#include "FileHelpers.h"
-#include "Misc/MessageDialog.h"
+#include "Editor.h"
 #include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Misc/MessageDialog.h"
 #include "ScopedTransaction.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmark)
 
@@ -28,6 +31,11 @@ void UWorldBookmark::PostInitProperties()
 	{
 		BookmarkGuid = FGuid::NewGuid();
 		BookmarkAssetPath = GetPathName();
+
+		if (CanUpdate())
+		{
+			Update();
+		}
 	}
 }
 
@@ -76,33 +84,101 @@ void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	}
 }
 
+bool UWorldBookmark::CanLoad(FText* FailureReason) const
+{
+	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanLoadFailure_IsInPIE", "Can't load bookmark while in PIE");
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
 void UWorldBookmark::Load()
 {
-	UEditorStateSubsystem::Get()->RestoreEditorState(EditorState);
+	FText CanLoadFailureReason;
+	if (CanLoad(&CanLoadFailureReason))
+	{
+		UEditorStateSubsystem::Get()->RestoreEditorState(EditorState);
 
-	SetUserLastLoadedTimeStampUTC(FDateTime::UtcNow());
-	SaveConfig();
+		SetUserLastLoadedTimeStampUTC(FDateTime::UtcNow());
+		SaveConfig();
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("CantLoadBookmark", "Failed to load bookmark!"));
+		Info.SubText = CanLoadFailureReason;
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseLargeFont = false;
+		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+}
+
+bool UWorldBookmark::CanUpdate(FText* FailureReason) const
+{
+	UWorld* CurrentWorld = GWorld;
+	if (CurrentWorld == nullptr)
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanUpdateFailure_InvalidWorld", "Current world is invalid");
+		}
+
+		return false;
+	}
+	
+	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanUpdateFailure_IsInPIE", "Can't update bookmark while in PIE");
+		}
+
+		return false;
+	}
+
+	if (FPackageName::IsTempPackage(CurrentWorld->GetPackage()->GetName()))
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanUpdateFailure_InvalidWorld", "Unsaved world");
+		}
+
+		return false;
+	}
+
+	return true;
 }
 
 void UWorldBookmark::Update()
 {
-	UWorld* CurrentWorld = GWorld;
-	if (CurrentWorld != nullptr && !CurrentWorld->IsGameWorld())
+	FText CanUpdateFailureReason;
+	if (CanUpdate(&CanUpdateFailureReason))
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("UpdateWorldBookmarkTransaction", "Update World Bookmark"));
-
-		UWorld* BookmarkWorld = EditorState.HasState<UWorldEditorState>() ? EditorState.GetState<UWorldEditorState>()->GetStateWorld().Get() : nullptr;
-		if (BookmarkWorld != nullptr && BookmarkWorld != CurrentWorld)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("CannotUpdateWorldBookmark", "The bookmark you are trying to update does not belong to the current world."));
-			return;
-		}
 
 		Modify();
 
 		UEditorStateSubsystem::Get()->CaptureEditorState(EditorState, this);
 
 		PostEditChange();
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("CantUpdateBookmark", "Failed to update bookmark!"));
+		Info.SubText = CanUpdateFailureReason;
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseLargeFont = false;
+		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 }
 

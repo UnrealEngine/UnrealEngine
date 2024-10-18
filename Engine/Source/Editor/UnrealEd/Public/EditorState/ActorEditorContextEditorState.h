@@ -17,8 +17,8 @@ public:
 	virtual FText GetCategoryText() const override;
 
 protected:
-	virtual bool CaptureState() override;
-	virtual bool RestoreState() const override;
+	virtual FOperationResult CaptureState() override;
+	virtual FOperationResult RestoreState() const override;
 	//~ End UEditorState Interface
 
 	//~ Begin UObject Interface
@@ -29,4 +29,7 @@ protected:
 	// Actor used to store the editor context, will be used to restore context when loading the bookmark.
 	UPROPERTY(DuplicateTransient)
 	TObjectPtr<AActor> ActorEditorContext;
+
+	UPROPERTY(EditAnywhere, Category = ActorEditorContext)
+	bool bApplyActorEditorContextOnLoad;
 };

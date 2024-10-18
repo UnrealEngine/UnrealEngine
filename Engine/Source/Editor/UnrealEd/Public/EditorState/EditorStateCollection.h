@@ -34,14 +34,18 @@ struct FEditorStateCollection
 		return *CastChecked<TEditorStateType>(EditorState.Get());
 	}
 
-	void ForEachState(TFunctionRef<void(const UEditorState*)> InFunc) const
+	/** Iterate over each state, making sure iteration is done over dependant states first */
+	void ForEachState(TFunctionRef<bool(const UEditorState*, bool)> InFunc) const
 	{
-		for (const TPair<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>>& KeyValue : EditorStates)
-		{
-			InFunc(KeyValue.Value);
-		}
+		ForEachState(this, InFunc);
 	}
 
+	/** Iterate over each state, making sure iteration is done over dependant states first */
+	void ForEachState(TFunctionRef<bool(UEditorState*, bool)> InFunc)
+	{
+		ForEachState(this, InFunc);
+	}
+	
 	TArray<UEditorState*> GetStates() const
 	{
 		TArray<UEditorState*> Values;
@@ -55,13 +59,55 @@ struct FEditorStateCollection
 	}
 
 private:
-	void ForEachState(TFunctionRef<void(UEditorState*)> InFunc)
+	template <typename ThisType, typename FuncType>
+	static void ForEachState(ThisType* Self, FuncType InFunc)
 	{
-		for (const TPair<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>>& KeyValue : EditorStates)
+		// Keep track of processed states to avoid cycles
+		TMap<TSubclassOf<UEditorState>, bool> ProcessedStates;
+
+		const auto ProcessState = [&ProcessedStates, &InFunc, Self](UEditorState* StateToProcess)
 		{
-			InFunc(KeyValue.Value);
+			auto ProcessStateImpl = [&ProcessedStates, &InFunc, Self](UEditorState* StateToProcess, auto& ProcessStateRef) -> bool
+			{
+				// Avoid processing dependencies twice
+				bool* bProcessedStateResult = ProcessedStates.Find(StateToProcess->GetClass());
+				if (!bProcessedStateResult)
+				{
+					bool bProcessedDependenciesSuccessfully = true;
+
+					// Process the dependencies - Stop if any error is encountered
+					for (TSubclassOf<UEditorState> DependencyType : StateToProcess->GetDependencies())
+					{
+						UEditorState* DependencyState = Self->EditorStates.FindRef(DependencyType);
+						bProcessedDependenciesSuccessfully = DependencyState && ProcessStateRef(DependencyState, ProcessStateRef);
+
+						if (!bProcessedDependenciesSuccessfully)
+						{
+							break;
+						}
+					}
+
+					// Process the state itself
+					bool bSuccess = InFunc(StateToProcess, bProcessedDependenciesSuccessfully);
+					ProcessedStates.Add(StateToProcess->GetClass(), bSuccess);
+					return bSuccess;
+				}
+				else
+				{
+					return *bProcessedStateResult;
+				}
+			};
+
+			return ProcessStateImpl(StateToProcess, ProcessStateImpl);
+		};
+
+		for (const auto& KeyValue : Self->EditorStates)
+		{
+			ProcessState(KeyValue.Value);
 		}
 	}
+
+	typedef TMap<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>> FEditorStateMap;
 
 	UPROPERTY()
 	TMap<TSubclassOf<UEditorState>, TObjectPtr<UEditorState>> EditorStates;

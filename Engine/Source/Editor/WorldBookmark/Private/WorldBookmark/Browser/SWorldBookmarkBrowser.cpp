@@ -474,9 +474,6 @@ FReply SWorldBookmarkBrowser::OnCreateNewWorldBookmarkClicked()
 	UObject* NewAsset = AssetToolsModule.Get().CreateAssetWithDialog(UWorldBookmark::StaticClass(), Factory);
 	if (UWorldBookmark* NewWorldBookmark = Cast<UWorldBookmark>(NewAsset))
 	{
-		// Update it with the current state of the editor
-		NewWorldBookmark->Update();
-
 		// Show it in the content browser
 		GEditor->SyncBrowserToObject(NewWorldBookmark);
 

@@ -54,5 +54,7 @@ private:
 	UNREALED_API void RegisterEditorStateType(TSubclassOf<UEditorState> InEditorStateType);
 	UNREALED_API void UnregisterEditorStateType(TSubclassOf<UEditorState> InEditorStateType);
 
+	void OutputOperationResult(const UEditorState* InState, bool bRestore, const UEditorState::FOperationResult& InOperationResult) const;
+
 	TArray<TSubclassOf<UEditorState>> RegisteredEditorStateTypes;
 };

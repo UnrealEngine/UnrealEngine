@@ -3,8 +3,14 @@
 #include "EditorState/EditorStateSubsystem.h"
 #include "EditorState/WorldEditorState.h"
 #include "Editor.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorStateSubsystem)
+
+DEFINE_LOG_CATEGORY_STATIC(LogEditorState, All, All);
+
+#define LOCTEXT_NAMESPACE "EditorStateSubsystem"
 
 UEditorStateSubsystem* UEditorStateSubsystem::Get()
 {
@@ -35,32 +41,44 @@ void UEditorStateSubsystem::UnregisterEditorStateType(TSubclassOf<UEditorState> 
 	check(RegisteredEditorStateTypes.Contains(InEditorStateType));
 	RegisteredEditorStateTypes.RemoveSwap(InEditorStateType);
 }
+
+void UEditorStateSubsystem::OutputOperationResult(const UEditorState* InState, bool bRestore, const UEditorState::FOperationResult& InOperationResult) const
+{
+	const FString ColonSeparator = InOperationResult.GetResultText().IsEmpty() ? TEXT("") : TEXT(": ");
+
+	switch (InOperationResult.GetResult())
+	{
+	case UEditorState::FOperationResult::Success:
+		UE_LOG(LogEditorState, Log, TEXT("[%s] Success %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		break;
+	case UEditorState::FOperationResult::Skipped:
+		UE_LOG(LogEditorState, Log, TEXT("[%s] Skipping %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		break;
+	case UEditorState::FOperationResult::Warning:
+		UE_LOG(LogEditorState, Warning, TEXT("[%s] Warning %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		break;
+	case UEditorState::FOperationResult::Failure:
+		{
+			UE_LOG(LogEditorState, Error, TEXT("[%s] Failure %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+
+			FText OperationFailureText = bRestore ? LOCTEXT("RestoreFailed", "Failed to restore bookmark state!") : LOCTEXT("CaptureFailed", "Failed to capture bookmark state!");
+			FNotificationInfo Info(OperationFailureText);
+			Info.SubText = InOperationResult.GetResultText();
+			Info.bUseSuccessFailIcons = true;
+			Info.ExpireDuration = 5.0f;
+			Info.bFireAndForget = true;
+			Info.bUseLargeFont = false;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+			TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+			NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+		break;
+	}
+}
 	
 void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState, UObject* InStateOuter)
 {
-	// Keep track of restored states to avoid cycles
-	TSet<TSubclassOf<UEditorState>> ProcessedStates;
-
-	// Process each state, but capture dependencies first
-	const auto CaptureState = [&ProcessedStates, &OutState](UEditorState* StateToCapture)
-	{
-		auto CaptureStateImpl = [&ProcessedStates, &OutState](UEditorState* StateToCapture, auto& CaptureStateRef) -> void
-		{
-			if (!ProcessedStates.Contains(StateToCapture->GetClass()))
-			{
-				for (TSubclassOf<UEditorState> DependencyType : StateToCapture->GetDependencies())
-				{
-					CaptureStateRef(OutState.EditorStates.FindChecked(DependencyType), CaptureStateRef);
-				}
-
-				ProcessedStates.Add(StateToCapture->GetClass());
-				StateToCapture->CaptureState();
-			}
-		};
-
-		CaptureStateImpl(StateToCapture, CaptureStateImpl);
-	};
-
+	UE_LOG(LogEditorState, Log, TEXT("Capturing editor state..."));
 
 	OutState.EditorStates.Reset();
 
@@ -69,33 +87,64 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 		OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
 	}
 
-	OutState.ForEachState(CaptureState);
+	OutState.ForEachState([&OutState, this](UEditorState* StateToCapture, bool bCapturedDependencies)
+	{
+		bool bCaptureSuccess = bCapturedDependencies;
+		if (bCaptureSuccess)
+		{
+			UEditorState::FOperationResult Result = StateToCapture->CaptureState();
+			OutputOperationResult(StateToCapture, false, Result);
+
+			bCaptureSuccess = Result == UEditorState::FOperationResult::Success ||
+							  Result == UEditorState::FOperationResult::Warning;
+		}
+		else
+		{
+			OutputOperationResult(StateToCapture, false, UEditorState::FOperationResult(UEditorState::FOperationResult::Skipped, LOCTEXT("CaptureStateSkipped_MissingDependencies", "Missing dependant states, ignoring")));
+		}
+
+		// Couldn't capture state, invalidate it
+		if (!bCaptureSuccess)
+		{
+			StateToCapture->Rename(nullptr, GetTransientPackage());
+			OutState.EditorStates.FindChecked(StateToCapture->GetClass()) = nullptr;
+		}
+
+		return bCaptureSuccess;
+	});
+
+	// Remove invalidated states
+	for (FEditorStateCollection::FEditorStateMap::TIterator It(OutState.EditorStates); It; ++It)
+	{
+		if (It.Value() == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}	
+
+	UE_LOG(LogEditorState, Log, TEXT("Captured editor state... DONE"));
 }
 
 void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InState)
 {
-	// Keep track of restored states to avoid cycles
-	TSet<TSubclassOf<UEditorState>> ProcessedStates;	
-	
-	// Process each state, but restore dependencies first
-	const auto RestoreState = [&ProcessedStates, &InState](const UEditorState* StateToRestore)
+	UE_LOG(LogEditorState, Log, TEXT("Restoring editor state..."));
+
+	InState.ForEachState([this](const UEditorState* StateToRestore, bool bRestoredDependencies)
 	{
-		auto RestoreStateImpl = [&ProcessedStates, &InState](const UEditorState* StateToRestore, auto& RestoreStateRef) -> void
+		if (!bRestoredDependencies)
 		{
-			if (!ProcessedStates.Contains(StateToRestore->GetClass()))
-			{
-				for (TSubclassOf<UEditorState> DependencyType : StateToRestore->GetDependencies())
-				{
-					RestoreStateRef(InState.EditorStates.FindChecked(DependencyType), RestoreStateRef);
-				}
+			OutputOperationResult(StateToRestore, true, UEditorState::FOperationResult(UEditorState::FOperationResult::Skipped, LOCTEXT("RestoreStateSkipped_MissingDependencies", "Missing dependant states, ignoring")));
+			return false;
+		}
+		
+		UEditorState::FOperationResult Result = StateToRestore->RestoreState();
+		OutputOperationResult(StateToRestore, true, Result);
 
-				ProcessedStates.Add(StateToRestore->GetClass());
-				StateToRestore->RestoreState();
-			}
-		};
+		return Result == UEditorState::FOperationResult::Success ||
+			   Result == UEditorState::FOperationResult::Warning;
+	});
 
-		RestoreStateImpl(StateToRestore, RestoreStateImpl);
-	};
-
-	InState.ForEachState(RestoreState);
+	UE_LOG(LogEditorState, Log, TEXT("Restored editor state... DONE"));
 }
+
+#undef LOCTEXT_NAMESPACE

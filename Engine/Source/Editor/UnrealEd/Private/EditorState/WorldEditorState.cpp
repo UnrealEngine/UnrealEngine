@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorState/WorldEditorState.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Misc/MessageDialog.h"
@@ -24,27 +25,44 @@ TSoftObjectPtr<UWorld> UWorldEditorState::GetStateWorld() const
 	return World;
 }
 
-bool UWorldEditorState::CaptureState()
+UEditorState::FOperationResult UWorldEditorState::CaptureState()
 {
+	if (!GWorld || FPackageName::IsTempPackage(GWorld->GetPackage()->GetName()))
+	{
+		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_UnsavedWorld", "Current world must be saved"));
+	}
+
 	// Set the current world.
 	World = (UWorld*)GWorld;
-	return true;
+	return FOperationResult(FOperationResult::Success);
 }
 
-bool UWorldEditorState::RestoreState() const
+UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 {
 	if (World.IsNull())
 	{
-		return false;
+		return FOperationResult(FOperationResult::Failure, LOCTEXT("RestoreStateFailure_UnsavedWorld", "Bookmark world is invalid"));
 	}
 
-	UWorld* CurrentWorld = GWorld;
-	UWorld* TargetWorld = Cast<UWorld>(World.ToSoftObjectPath().ResolveObject());
+	FString WorldPackageString = World.GetLongPackageName();
+	FText WorldPackageText = FText::FromString(WorldPackageString);
+	FAssetData WorldAsset;
+
+	if (IAssetRegistry::GetChecked().TryGetAssetByObjectPath(World.ToSoftObjectPath(), WorldAsset) != UE::AssetRegistry::EExists::Exists)
+	{
+		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetWorldNotFound", "Bookmark world {0} couldn't be resolved"), WorldPackageText));
+	}
+
+	if (WorldAsset.AssetClassPath != UWorld::StaticClass()->GetClassPathName())
+	{
+		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetNotAWorld", "{0} is not a world."), WorldPackageText));
+	}
 
 	// Already in the right world.
-	if (CurrentWorld == TargetWorld)
+	UWorld* CurrentWorld = GWorld;
+	if (CurrentWorld == World)
 	{
-		return true;
+		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "Bookmark world {0} was already active"), WorldPackageText));
 	}
 
 	// If there are any unsaved changes to the current level, see if the user wants to save those first
@@ -54,30 +72,36 @@ bool UWorldEditorState::RestoreState() const
 	constexpr bool bSaveContentPackages = true;
 	if (FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
 	{
+		UWorld* TargetWorld = World.Get();
 		if (TargetWorld != nullptr)
 		{
 			// Validate that Asset was saved or isn't loaded meaning it can be loaded
 			if (TargetWorld->GetPackage() == nullptr)
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("CannotOpenNotInPackage", "World ({0}) is not in a package and cannot be opened."), FText::FromString(TargetWorld->GetFullName())));
-				return false;
+				return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_CannotOpenNotInPackage", "The world you are trying to open ({0}) needs to be saved first."), WorldPackageText));
 			}
 
 			if (TargetWorld->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("CannotOpenNewlyCreatedMapWithoutSaving", "The world you are trying to open needs to be saved first."));
-				return false;
+				return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_CannotOpenNewlyCreatedMapWithoutSaving", "The world you are trying to open ({0}) needs to be saved first."), WorldPackageText));
 			}
 		}
 	}
 	else
 	{
-		return false;
+		return FOperationResult(FOperationResult::Skipped, LOCTEXT("RestoreStateSkipped_UserDeclinedToSave", "Declined to save dirty packages"));
 	}
 
 	const bool bLoadAsTemplate = false;
 	const bool bShowProgress = true;
-	return FEditorFileUtils::LoadMap(FPackageName::LongPackageNameToFilename(World.GetLongPackageName(), FPackageName::GetMapPackageExtension()), bLoadAsTemplate, bShowProgress);
+	const bool bMapLoaded = FEditorFileUtils::LoadMap(FPackageName::LongPackageNameToFilename(WorldPackageString, FPackageName::GetMapPackageExtension()), bLoadAsTemplate, bShowProgress);
+
+	if (!bMapLoaded)
+	{
+		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_LoadWorld", "Failed to load world {0}"), WorldPackageText));
+	}
+	
+	return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldLoaded", "Loaded world {0}"), WorldPackageText));
 }
 	
 UWorldDependantEditorState::UWorldDependantEditorState(const FObjectInitializer& ObjectInitializer)

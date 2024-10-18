@@ -14,6 +14,7 @@
 
 UActorEditorContextEditorState::UActorEditorContextEditorState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bApplyActorEditorContextOnLoad(true)
 {
 }
 
@@ -39,7 +40,7 @@ FText UActorEditorContextEditorState::GetCategoryText() const
 	return FText(LOCTEXT("ActorEditorContextEditorStateCategoryText", "Actor Editor Context"));
 }
 
-bool UActorEditorContextEditorState::CaptureState()
+UEditorState::FOperationResult UActorEditorContextEditorState::CaptureState()
 {
 	UWorld* CurrentWorld = GetStateWorld();
 
@@ -59,12 +60,17 @@ bool UActorEditorContextEditorState::CaptureState()
 	ActorEditorContext->SetExternalPackage(nullptr);
 	ActorEditorContext->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 
-	return true;
+	return FOperationResult(FOperationResult::Success);
 }
 
-bool UActorEditorContextEditorState::RestoreState() const
+UEditorState::FOperationResult UActorEditorContextEditorState::RestoreState() const
 {
 	UWorld* CurrentWorld = GetStateWorld();
+
+	if (!bApplyActorEditorContextOnLoad)
+	{
+		return FOperationResult(FOperationResult::Skipped, LOCTEXT("RestoreStateSkipped_ApplyActorEditorContextOnLoad", "User manually disabled application of the actor editor context"));
+	}
 
 	// Actor Editor Context - Apply context from saved actor with EActorEditorContextAction::InitializeContextFromActor
 	ActorEditorContext->Rename(nullptr, CurrentWorld->PersistentLevel, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
@@ -76,7 +82,7 @@ bool UActorEditorContextEditorState::RestoreState() const
 	ActorEditorContext->SetExternalPackage(nullptr);
 	ActorEditorContext->Rename(nullptr, const_cast<UActorEditorContextEditorState*>(this), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 
-	return true;
+	return FOperationResult(FOperationResult::Success);
 }
 
 #undef LOCTEXT_NAMESPACE

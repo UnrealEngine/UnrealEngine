@@ -15,6 +15,12 @@ class UWorldBookmark : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
+	/** Test whether it's possible to load this bookmark given the current state of the editor. */
+	bool CanLoad(FText* FailureReason = nullptr) const;
+
+	/** Test whether it's possible to update this bookmark given the current state of the editor. */
+	bool CanUpdate(FText* FailureReason = nullptr) const;
+
 	/** Load the bookmark data, restoring the editor state (loaded world, camera location, etc) to what is defined by the bookmark. */
 	void Load();
 
