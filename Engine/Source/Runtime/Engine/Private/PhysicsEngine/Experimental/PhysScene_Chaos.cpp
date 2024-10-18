@@ -19,6 +19,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Physics/Experimental/ChaosEventRelay.h"
+#include "Physics/Experimental/PhysScene_AsyncPhysicsStateJobQueue.h"
 #include "EngineUtils.h"
 
 #include "ChaosSolversModule.h"
@@ -1756,13 +1757,18 @@ bool FPhysScene_Chaos::SupportsAsyncPhysicsStateCreation()
 	return Chaos::CVars::bEnableAsyncInitBody;
 }
 
+bool FPhysScene_Chaos::SupportsAsyncPhysicsStateDestruction()
+{
+	return SupportsAsyncPhysicsStateCreation();
+}
+
 bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(UActorComponent* Component)
 {
 	if (SupportsAsyncPhysicsStateCreation())
 	{
 		check(IsInGameThread());
 		check(!Component->IsPhysicsStateCreated());
-		check(Component->AllowsAsyncPhysicsStateCreationAndDestruction());
+		check(Component->AllowsAsyncPhysicsStateCreation());
 
 		if (!AsyncPhysicsStateJobQueue.IsValid())
 		{
@@ -1775,30 +1781,43 @@ bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(UActorComponent* Component
 	return false;
 }
 
-void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(UActorComponent* Component)
+bool FPhysScene_Chaos::PushAsyncDestroyPhysicsStateJob(UActorComponent* Component)
 {
-	if (SupportsAsyncPhysicsStateCreation())
+	if (SupportsAsyncPhysicsStateDestruction())
 	{
 		check(IsInGameThread());
-		if (AsyncPhysicsStateJobQueue.IsValid())
+		check(Component->IsPhysicsStateCreated());
+		check(Component->AllowsAsyncPhysicsStateDestruction());
+
+		if (!AsyncPhysicsStateJobQueue.IsValid())
 		{
-			AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
 		}
+
+		AsyncPhysicsStateJobQueue->AddJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+	}
+	return true;
+}
+
+void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(UActorComponent* Component)
+{
+	check(IsInGameThread());
+	if (AsyncPhysicsStateJobQueue.IsValid())
+	{
+		AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
 	}
 }
 
 void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs()
 {
-	if (SupportsAsyncPhysicsStateCreation())
+	check(IsInGameThread());
+	if (AsyncPhysicsStateJobQueue.IsValid())
 	{
-		check(IsInGameThread());
-		if (AsyncPhysicsStateJobQueue.IsValid())
+		AsyncPhysicsStateJobQueue->Tick();
+		if (AsyncPhysicsStateJobQueue->IsCompleted())
 		{
-			AsyncPhysicsStateJobQueue->Tick();
-			if (AsyncPhysicsStateJobQueue->IsCompleted())
-			{
-				AsyncPhysicsStateJobQueue.Reset();
-			}
+			AsyncPhysicsStateJobQueue.Reset();
 		}
 	}
 }

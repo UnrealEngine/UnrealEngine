@@ -7,7 +7,6 @@
 #include "EventsData.h"
 #include "Physics/PhysScene.h"
 #include "Physics/Experimental/ChaosEventType.h"
-#include "Physics/Experimental/PhysScene_AsyncPhysicsStateJobQueue.h"
 #include "GameFramework/Actor.h"
 #include "PhysicsPublic.h"
 #include "PhysInterface_Chaos.h"
@@ -47,6 +46,7 @@ class AWorldSettings;
 class FPhysicsReplicationFactory;
 class FContactModifyCallbackFactory;
 struct FConstraintInstanceBase;
+struct FPhysScene_AsyncPhysicsStateJobQueue;
 
 namespace Chaos
 {
@@ -263,7 +263,9 @@ public:
 	ENGINE_API void ProcessDeferredCreatePhysicsState();
 
 	ENGINE_API static bool SupportsAsyncPhysicsStateCreation();
+	ENGINE_API static bool SupportsAsyncPhysicsStateDestruction();
 	ENGINE_API bool PushAsyncCreatePhysicsStateJob(UActorComponent* Component);
+	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(UActorComponent* Component);
 	ENGINE_API void RemoveAsyncPhysicsStateJobs(UActorComponent* Component);
 	ENGINE_API void ProcessAsyncPhysicsStateJobs();
 

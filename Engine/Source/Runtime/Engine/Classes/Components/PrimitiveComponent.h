@@ -821,6 +821,9 @@ private:
 	/** Custom data that can be read by a material through a material parameter expression. Set data using SetCustomPrimitiveData* functions */
 	UPROPERTY(Transient)
 	FCustomPrimitiveData CustomPrimitiveDataInternal;
+
+	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
+	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
 	
 public:
 
@@ -2446,7 +2449,10 @@ public:
 	ENGINE_API virtual void OnUnregister()  override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
-	ENGINE_API virtual void OnAsyncCreatePhysicsStateDone_GameThread() override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
 	ENGINE_API virtual void OnActorEnableCollisionChanged() override;
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;

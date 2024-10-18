@@ -956,6 +956,15 @@ void UStaticMeshComponent::OnDestroyPhysicsState()
 	FNavigationSystem::UpdateComponentData(*this);
 }
 
+void UStaticMeshComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnAsyncDestroyPhysicsStateEnd_GameThread);
+	Super::OnAsyncDestroyPhysicsStateEnd_GameThread();
+
+	bNavigationRelevant = IsNavigationRelevant();
+	FNavigationSystem::UpdateComponentData(*this);
+}
+
 #if WITH_EDITORONLY_DATA
 
 /**
@@ -2308,10 +2317,15 @@ bool UStaticMeshComponent::ShouldCreatePhysicsState() const
 	return Super::ShouldCreatePhysicsState() && GetStaticMesh() && !GetStaticMesh()->IsCompiling();
 }
 
-bool UStaticMeshComponent::AllowsAsyncPhysicsStateCreationAndDestruction() const
+bool UStaticMeshComponent::AllowsAsyncPhysicsStateCreation() const
 {
 	// Async physics state creation is supported for static collision or primitive component not using welding
 	return !BodyInstance.bAutoWeld || !GetAttachParent() || IsStaticPhysics();
+}
+
+bool UStaticMeshComponent::AllowsAsyncPhysicsStateDestruction() const
+{
+	return AllowsAsyncPhysicsStateCreation();
 }
 
 void UStaticMeshComponent::SetStaticMeshInternal(UStaticMesh* NewMesh)

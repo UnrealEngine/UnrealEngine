@@ -777,6 +777,30 @@ public:
 	 */
 	ENGINE_API void TermBody(bool bNeverDeferRelease = false);
 
+	// Contains the payload necessary for FBodyInstance::AsyncTermBody to release the body's resources asynchronously (outside of game thread).
+	struct ENGINE_API FAsyncTermBodyPayload
+	{
+		FAsyncTermBodyPayload();
+
+	private:
+		FPhysicsActorHandle ActorHandle;
+		TWeakObjectPtr<class UPrimitiveComponent> OwnerComponent;
+		bool bNotifyRigidBodyCollision;
+
+		friend struct FBodyInstance;
+	};
+
+	/**
+	 * Prepares the body to release its resources outside of the game thread. 
+	 * @return the payload used by AsyncTermBody to release the resources.
+	 */
+	ENGINE_API FAsyncTermBodyPayload StartAsyncTermBody_GameThread();
+
+	/** Releases body resources provided by Payload which was returned by StartAsyncTermBody_GameThread (can be called outside of game thread).
+	 * @param Payload body resources to release.
+	 */
+	static ENGINE_API void AsyncTermBody(FAsyncTermBodyPayload& Payload);
+
 	/** 
 	 * Takes two body instances and welds them together to create a single simulated rigid body. Returns true if success.
 	 */

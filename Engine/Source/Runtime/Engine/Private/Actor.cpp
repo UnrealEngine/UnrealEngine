@@ -5587,6 +5587,33 @@ static USceneComponent* GetNonPreRegisteredParent(UActorComponent* Component)
 } // namespace Private
 } // namespace UE
 
+void AActor::IncrementalPreUnregisterComponents()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AActor::IncrementalPreUnregisterComponents);
+
+	TInlineComponentArray<UActorComponent*> Components;
+	for (UActorComponent* Component : GetComponents())
+	{
+		if (Component->ShouldIncrementalPreUnregister())
+		{
+			Components.Add(Component);
+		}
+	}
+
+	if (!Components.Num())
+	{
+		return;
+	}
+
+	// Unregister all tick functions before pre-unregistering components as this will start asynchronous tasks (like destruction of the physics state)
+	RegisterAllActorTickFunctions(false, true); 
+
+	for (UActorComponent* Component : Components)
+	{
+		Component->PreUnregisterComponentFromWorld();
+	}
+}
+
 void AActor::IncrementalPreRegisterComponents()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AActor::IncrementalPreRegisterComponents);

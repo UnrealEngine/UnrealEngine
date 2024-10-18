@@ -16,6 +16,8 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		: PhysScene(InPhysicScene)
 	{}
 
+	~FPhysScene_AsyncPhysicsStateJobQueue();
+
 	enum class EJobType
 	{
 		CreatePhysicsState,
@@ -27,11 +29,11 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		FJob(UActorComponent* InComponent, EJobType InType)
 			: Component(InComponent)
 			, Type(InType)
-			, bIsCancelled(false)
 		{}
 
 		bool IsValid() const { return ::IsValid(Component); }
 		void Execute() const;
+		void OnPreExecute_GameThread() const;
 		void OnPostExecute_GameThread() const;
 
 		inline bool operator == (const FJob& Other) const
@@ -46,14 +48,24 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 
 		UActorComponent* Component;
 		EJobType Type;
-		bool bIsCancelled;
 	};
 
 	struct FJobSet
 	{
-		void Add(const FJob& Job) { Jobs.Add(Job); }
-		int32 Remove(const FJob& Job) { return Jobs.Remove(Job); }
-		bool IsEmpty() const { return Jobs.IsEmpty(); }
+		void Add(const FJob& Job)
+		{
+			Jobs.Add(Job);
+		}
+
+		int32 Remove(const FJob& Job)
+		{
+			return Jobs.Remove(Job);
+		}
+
+		bool IsEmpty() const
+		{
+			return Jobs.IsEmpty();
+		}
 
 		void OnPreExecute_GameThread() const;
 		void Execute() const;
@@ -66,12 +78,14 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 	void Tick();
 	void AddJob(const FJob& Job);
 	void RemoveJob(const FJob& Job);
-	bool IsCompleted() const { return !Pipe.HasWork(); }
+	bool IsCompleted() const;
 
 private:
 
 	void Launch();
-	void WaitForCompletion();
+	void WaitForAsyncTasksExecution();
+	bool AreAsyncTasksExecuted() const;
+	void OnAsyncTasksExecuted();
 
 	FPhysScene* PhysScene;
 	using FJobs = TUniquePtr<FJobSet>;

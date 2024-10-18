@@ -442,7 +442,8 @@ FTransactionallySafeRWLock UActorComponent::AllUCSModifiedPropertiesLock;
 UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: Super(ObjectInitializer)
 	, RegistrationState(EComponentRegistrationState::None)
-	, AsyncCreatePhysicsStateScene(nullptr)
+	, PhysicsStateAsyncCreationState(EPhysicsStateAsyncCreationState::None)
+	, PhysicsStateAsyncCreationScene(nullptr)
 {
 	OwnerPrivate = GetTypedOuter<AActor>();
 
@@ -1130,18 +1131,29 @@ bool UActorComponent::ShouldAsyncCreatePhysicsState(UWorld* WorldContext) const
 	check(WorldContext);
 	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
 	TGuardValue<EComponentRegistrationState> Guard(const_cast<UActorComponent*>(this)->RegistrationState, EComponentRegistrationState::PreRegistering);
-	return (!bPhysicsStateCreated && WorldContext->GetPhysicsScene() && AllowsAsyncPhysicsStateCreationAndDestruction() && ShouldCreatePhysicsState());
+	return (!bPhysicsStateCreated && WorldContext->GetPhysicsScene() && AllowsAsyncPhysicsStateCreation() && ShouldCreatePhysicsState());
+}
+
+bool UActorComponent::ShouldAsyncDestroyPhysicsState() const
+{
+	return bPhysicsStateCreated && WorldPrivate && WorldPrivate->GetPhysicsScene() && AllowsAsyncPhysicsStateDestruction();
 }
 
 bool UActorComponent::ShouldIncrementalPreRegister(UWorld* WorldContext) const
 {
-	// For now the only criteria is if the component should create physics state asynchronously
+	// For now the only criteria is if the component should create its physics state asynchronously
 	return ShouldAsyncCreatePhysicsState(WorldContext);
+}
+
+bool UActorComponent::ShouldIncrementalPreUnregister() const
+{
+	// For now the only criteria is if the component should destroy its physics state asynchronously
+	return ShouldAsyncDestroyPhysicsState();
 }
 
 void UActorComponent::OnPreRegister()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnPreRegister)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnPreRegister);
 	checkf(WorldPrivate, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
 	checkf(RegistrationState == EComponentRegistrationState::None, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
 	checkf(!bRegistered, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
@@ -1161,8 +1173,10 @@ void UActorComponent::OnPreRegister()
 		FPhysScene_Chaos* PhysScene = WorldPrivate->GetPhysicsScene();
 		check(PhysScene);
 		check(!IsAsyncCreatePhysicsStateRunning());
+		check(!IsAsyncDestroyPhysicsStateRunning());
 		verify(PhysScene->PushAsyncCreatePhysicsStateJob(this));
-		AsyncCreatePhysicsStateScene = PhysScene;
+		PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::Creating;
+		PhysicsStateAsyncCreationScene = PhysScene;
 		check(IsAsyncCreatePhysicsStateRunning());
 	}
 	else
@@ -1173,7 +1187,7 @@ void UActorComponent::OnPreRegister()
 
 void UActorComponent::OnPreRegistered()
 {
-	check(RegistrationState == EComponentRegistrationState::PreRegistering);
+	check(IsPreRegistering());
 	RegistrationState = EComponentRegistrationState::PreRegistered;
 
 	AActor* MyOwner = GetOwner();
@@ -1185,7 +1199,7 @@ void UActorComponent::OnPreRegistered()
 
 void UActorComponent::OnRegister()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnRegister)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnRegister);
 #if !UE_BUILD_SHIPPING
 	// These are removed in shipping because they are still likely to fail in Test and Development builds, and checks in shipping makes this rather expensive.
 	checkf(!IsUnreachable(), TEXT("%s"), *GetDetailedInfo());
@@ -1224,6 +1238,7 @@ void UActorComponent::OnUnregister()
 	bRegistered = false;
 
 	check(!IsPreRegistering());
+	check(!IsPreUnregistering());
 	RegistrationState = EComponentRegistrationState::None;
 
 	ClearNeedEndOfFrameUpdate();
@@ -1667,6 +1682,38 @@ void UActorComponent::RegisterComponent()
 	}
 }
 
+void UActorComponent::PreUnregisterComponentFromWorld()
+{
+	check(RegistrationState == EComponentRegistrationState::None);
+	OnPreUnregister();
+	check(IsPreUnregistering());
+}
+
+void UActorComponent::OnPreUnregister()
+{
+	checkf(WorldPrivate, TEXT("OnPreUnregister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+	checkf(RegistrationState == EComponentRegistrationState::None, TEXT("OnPreUnregister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+	checkf(bRegistered, TEXT("OnPreUnregister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+
+	RegistrationState = EComponentRegistrationState::PreUnregistering;
+
+	AActor* MyOwner = GetOwner();
+	if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
+	{
+		FLevelRegistrationAccessor::OnPreUnregisterComponent(Level, this);
+	}
+
+	check(ShouldAsyncDestroyPhysicsState());
+	FPhysScene_Chaos* PhysScene = WorldPrivate->GetPhysicsScene();
+	check(PhysScene);
+	check(!IsAsyncCreatePhysicsStateRunning());
+	check(!IsAsyncDestroyPhysicsStateRunning());
+	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
+	PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::Destroying;
+	PhysicsStateAsyncCreationScene = PhysScene;
+	check(IsAsyncDestroyPhysicsStateRunning());
+}
+
 void UActorComponent::UnregisterComponent()
 {
 	SCOPE_CYCLE_COUNTER(STAT_UnregisterComponent);
@@ -1843,7 +1890,7 @@ void UActorComponent::DestroyRenderState_Concurrent()
 
 void UActorComponent::OnCreatePhysicsState()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnCreatePhysicsState)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnCreatePhysicsState);
 	check(IsRegistered() || IsPreRegistering());
 	check(ShouldCreatePhysicsState());
 	check(WorldPrivate->GetPhysicsScene());
@@ -1853,12 +1900,12 @@ void UActorComponent::OnCreatePhysicsState()
 
 void UActorComponent::OnAsyncCreatePhysicsState()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncCreatePhysicsState)
-	check(AllowsAsyncPhysicsStateCreationAndDestruction());
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncCreatePhysicsState);
+	check(AllowsAsyncPhysicsStateCreation());
 	OnCreatePhysicsState();
 }
 
-void UActorComponent::OnAsyncCreatePhysicsStateDone_GameThread()
+void UActorComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	check(IsPhysicsStateCreated());
 	check(IsPreRegistering())
@@ -1866,11 +1913,45 @@ void UActorComponent::OnAsyncCreatePhysicsStateDone_GameThread()
 	check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
 
 	// Reset members used by asynchronous physics state creation
-	AsyncCreatePhysicsStateScene = nullptr;
+	PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::None;
+	PhysicsStateAsyncCreationScene = nullptr;
 	bCallAsyncPhysicsStateCreatedDelegate = true;
 
 	OnPreRegistered();
 	check(IsPreRegistered());
+}
+
+void UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+	GlobalDestroyPhysicsDelegate.Broadcast(this);
+	ensureMsgf(bRegistered, TEXT("Component has physics state when not registered (%s)"), *GetFullName()); // should not have physics state unless we are registered
+}
+
+void UActorComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
+{
+	check(IsAsyncDestroyPhysicsStateRunning());
+	PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::None;
+	PhysicsStateAsyncCreationScene = nullptr;
+
+	checkf(!HasValidPhysicsState(), TEXT("Failed to destroy physics state (%s)"), *GetFullName());
+	check(bPhysicsStateCreated);
+	bPhysicsStateCreated = false;
+
+	OnPreUnregistered();
+	check(IsPreUnregistered());
+}
+
+void UActorComponent::OnPreUnregistered()
+{
+	check(IsPreUnregistering());
+	RegistrationState = EComponentRegistrationState::PreUnregistered;
+
+	AActor* MyOwner = GetOwner();
+	if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
+	{
+		FLevelRegistrationAccessor::OnPreUnregisteredComponent(Level, this);
+	}
 }
 
 void UActorComponent::OnDestroyPhysicsState()
@@ -1879,7 +1960,6 @@ void UActorComponent::OnDestroyPhysicsState()
 	bPhysicsStateCreated = false;
 }
 
-
 void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 {
 	LLM_SCOPE(ELLMTag::Chaos);
@@ -1887,7 +1967,7 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, GetPackage()->GetFName());
 
 	SCOPE_CYCLE_COUNTER(STAT_ComponentCreatePhysicsState);
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::CreatePhysicsState)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::CreatePhysicsState);
 
 	if (!bPhysicsStateCreated && WorldPrivate->GetPhysicsScene() && ShouldCreatePhysicsState())
 	{
@@ -1941,17 +2021,19 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 
 void UActorComponent::DestroyPhysicsState()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::DestroyPhysicsState)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::DestroyPhysicsState);
 	SCOPE_CYCLE_COUNTER(STAT_ComponentDestroyPhysicsState);
 
 	if (IsAsyncCreatePhysicsStateRunning())
 	{
+		check(!IsAsyncDestroyPhysicsStateRunning());
 		check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
-		AsyncCreatePhysicsStateScene->RemoveAsyncPhysicsStateJobs(this);
+		PhysicsStateAsyncCreationScene->RemoveAsyncPhysicsStateJobs(this);
 		
 		// Reset members used by asynchronous physics state creation
-		AsyncCreatePhysicsStateScene = nullptr;
 		bCallAsyncPhysicsStateCreatedDelegate = false;
+		PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::None;
+		PhysicsStateAsyncCreationScene = nullptr;
 		
 		AActor* MyOwner = GetOwner();
 		if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
@@ -1962,6 +2044,7 @@ void UActorComponent::DestroyPhysicsState()
 
 	if (bPhysicsStateCreated)
 	{
+		check(!IsAsyncDestroyPhysicsStateRunning());
 		// Broadcast delegate
 		GlobalDestroyPhysicsDelegate.Broadcast(this);
 

@@ -433,6 +433,9 @@ public:
 private:
 	/** Current cached conservativ bounds. */
 	FBox CachedConservativeInstanceBounds;
+
+	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
+	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 public:
 
 #if WITH_EDITOR
@@ -472,6 +475,9 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+
 public:
 	ENGINE_API virtual bool CanEditSimulatePhysics() override;
 

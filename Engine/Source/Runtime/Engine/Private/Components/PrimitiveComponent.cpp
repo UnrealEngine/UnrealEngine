@@ -924,13 +924,13 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 	}
 }
 
-void UPrimitiveComponent::OnAsyncCreatePhysicsStateDone_GameThread()
+void UPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	check(IsPhysicsStateCreated());
 
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 
-	Super::OnAsyncCreatePhysicsStateDone_GameThread();
+	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
 }
 
 void UPrimitiveComponent::EnsurePhysicsStateCreated()
@@ -1014,6 +1014,54 @@ void UPrimitiveComponent::SendPhysicsTransform(ETeleportType Teleport)
 {
 	BodyInstance.SetBodyTransform(GetComponentTransform(), Teleport);
 	BodyInstance.UpdateBodyScale(GetComponentTransform().GetScale3D());
+}
+
+void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+	check(AllowsAsyncPhysicsStateDestruction());
+
+	// we remove welding related to this component
+	UnWeldFromParent();
+	UnWeldChildren();
+
+	// Remove all user defined entities here
+	TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
+	FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, nullptr);
+
+	check(!AsyncTermBodyPayload.IsSet());
+	AsyncTermBodyPayload = BodyInstance.StartAsyncTermBody_GameThread();
+	check(!BodyInstance.IsValidBodyInstance());
+	
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+}
+
+void UPrimitiveComponent::OnAsyncDestroyPhysicsState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::OnAsyncDestroyPhysicsState);
+	
+	// We tell the BodyInstance to shut down the physics-engine data.
+	if (ensure(AsyncTermBodyPayload.IsSet()))
+	{
+		FBodyInstance::AsyncTermBody(AsyncTermBodyPayload.GetValue());
+		AsyncTermBodyPayload.Reset();
+	}
+
+	Super::OnAsyncDestroyPhysicsState();
+}
+
+void UPrimitiveComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
+{
+	Super::OnAsyncDestroyPhysicsStateEnd_GameThread();
+
+	check(!BodyInstance.IsValidBodyInstance());
+	check(!BodyInstance.OwnerComponent.IsValid());
+
+#if UE_ENABLE_DEBUG_DRAWING
+	SendRenderDebugPhysics();
+#endif
+
+	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Destroyed);
 }
 
 void UPrimitiveComponent::OnDestroyPhysicsState()
@@ -1728,7 +1776,7 @@ bool UPrimitiveComponent::ShouldCreatePhysicsState() const
 		return false;
 	}
 
-	bool bShouldCreatePhysicsState = (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreationAndDestruction())) && (bAlwaysCreatePhysicsState || BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision);
+	bool bShouldCreatePhysicsState = (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreation())) && (bAlwaysCreatePhysicsState || BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision);
 
 #if WITH_EDITOR
 	if (BodyInstance.bSimulatePhysics)

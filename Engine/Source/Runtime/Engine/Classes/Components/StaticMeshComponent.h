@@ -556,9 +556,11 @@ protected:
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
 	ENGINE_API virtual bool ShouldCreateRenderState() const override;
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreationAndDestruction() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
 
 public:
 	ENGINE_API virtual void PrecachePSOs() override;

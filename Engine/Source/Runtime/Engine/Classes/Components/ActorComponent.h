@@ -204,7 +204,11 @@ protected:
 		/** Component is pre-registering (not registered) */
 		PreRegistering,
 		/** Component is pre-registered (not registered) */
-		PreRegistered
+		PreRegistered,
+		/** Component is pre-unregistering (registered) */
+		PreUnregistering,
+		/** Component is pre-unregistered (registered) */
+		PreUnregistered
 	};
 
 	/** Indicates if this ActorComponent is currently pre-registering or pre-registered with a scene. */
@@ -375,8 +379,18 @@ private:
 	/** Whether to use use the async physics tick with this component. */
 	uint8 bAsyncPhysicsTickEnabled : 1;
 
-	/** If non-null, physics state creation is done asynchronously by FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs. */
-	FPhysScene* AsyncCreatePhysicsStateScene;
+	enum struct EPhysicsStateAsyncCreationState : uint8
+	{
+		None,
+		Creating,
+		Destroying
+	};
+
+	/** Whether the component is creating/destroying its physics state asynchronously (or not) */
+	EPhysicsStateAsyncCreationState PhysicsStateAsyncCreationState : 2;
+
+	/** If non-null, physics state creation/destruction is done asynchronously by FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs. */
+	FPhysScene* PhysicsStateAsyncCreationScene;
 
 public:
 
@@ -405,7 +419,16 @@ private:
 public:
 
 	/** Whether asynchronous physics state creation is running or not. */
-	ENGINE_API bool IsAsyncCreatePhysicsStateRunning() const { return AsyncCreatePhysicsStateScene != nullptr; }
+	ENGINE_API bool IsAsyncCreatePhysicsStateRunning() const
+	{
+		return PhysicsStateAsyncCreationScene && (PhysicsStateAsyncCreationState == EPhysicsStateAsyncCreationState::Creating);
+	}
+
+	/** Whether asynchronous physics state destruction is running or not. */
+	ENGINE_API bool IsAsyncDestroyPhysicsStateRunning() const
+	{
+		return PhysicsStateAsyncCreationScene && (PhysicsStateAsyncCreationState == EPhysicsStateAsyncCreationState::Destroying);
+	}
 
 	/** Tracks whether the component has been added to one of the world's end of frame update lists */
 	uint32 GetMarkedForEndOfFrameUpdateState() const { return MarkedForEndOfFrameUpdateState; }
@@ -731,11 +754,20 @@ protected:
 	/** Returns whether this component should create its physics state asynchronously. */
 	ENGINE_API virtual bool ShouldAsyncCreatePhysicsState(UWorld* WorldContext) const;
 
+	/** Returns whether this component should destroy its physics state asynchronously. */
+	ENGINE_API virtual bool ShouldAsyncDestroyPhysicsState() const;
+
 	/** Called by PreRegisterComponentWithWorld when the component is being pre-registered. */
 	ENGINE_API virtual void OnPreRegister();
 
 	/** Called once the component is pre-registered. */
 	ENGINE_API virtual void OnPreRegistered();
+
+	/** Called by PreUnregisterComponentFromWorld when the component is being pre-unregistered. */
+	ENGINE_API virtual void OnPreUnregister();
+
+	/** Called once the component is pre-unregistered. */
+	ENGINE_API virtual void OnPreUnregistered();
 
 	/**
 	 * Called when a component is registered, after Scene is set, but before CreateRenderState_Concurrent or OnCreatePhysicsState are called.
@@ -804,14 +836,37 @@ public:
 	/** Returns whether PreRegisterComponentWithWorld should be called for this component when its Level is being added to the world. */
 	ENGINE_API virtual bool ShouldIncrementalPreRegister(UWorld* WorldContext) const;
 
-	/** Returns whether this component allows having its physics state being created and destroyed asynchronously (outside of the GameThread). */
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreationAndDestruction() const { return false; }
+	/** Returns whether PreUnregisterComponentFromWorld should be called for this component when its Level is being removed from the world. */
+	ENGINE_API virtual bool ShouldIncrementalPreUnregister() const;
+
+	/** Returns whether this component allows having its physics state being created asynchronously (outside of the GameThread). */
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const
+	{
+		return false;
+	}
+
+	/** Returns whether this component allows having its physics state being destroyed asynchronously (outside of the GameThread). */
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const
+	{
+		return false;
+	}
 
 	/** Used to create any physics engine information for this component outside of the GameThread. */
 	ENGINE_API virtual void OnAsyncCreatePhysicsState();
 
 	/** Called on the GameThread once the component's physic engine information is created. */
-	ENGINE_API virtual void OnAsyncCreatePhysicsStateDone_GameThread();
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread();
+
+	/** Used to destroy any physics engine information for this component outside of the GameThread. */
+	ENGINE_API virtual void OnAsyncDestroyPhysicsState()
+	{
+	}
+
+	/** Called on the GameThread before the component's physic engine information is destroyed. */
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
+
+	/** Called on the GameThread once the component's physic engine information is destroyed. */
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
 
 	/**
 	 * Initializes the component.  Occurs at level startup or actor spawn. This is before BeginPlay (Actor or Component).  
@@ -939,6 +994,11 @@ public:
 	 * @param InWorld - The world to pre-register the component with.
 	 */
 	ENGINE_API void PreRegisterComponentWithWorld(UWorld* InWorld);
+
+	/**
+	 * Pre-unregisters a component from a specific world. Only called on components that return ShouldIncrementalPreUnregister().
+	 */
+	ENGINE_API void PreUnregisterComponentFromWorld();
 
 	/**
 	 * Registers a component with a specific world, which creates any visual/physical state
@@ -1170,10 +1230,28 @@ public:
 	ENGINE_API bool IsOwnerRunningUserConstructionScript() const;
 
 	/** See if this component is currently pre-registering */
-	FORCEINLINE bool IsPreRegistering() const { return RegistrationState == EComponentRegistrationState::PreRegistering; }
+	FORCEINLINE bool IsPreRegistering() const
+	{
+		return RegistrationState == EComponentRegistrationState::PreRegistering;
+	}
 
 	/** See if this component is currently pre-registered */
-	FORCEINLINE bool IsPreRegistered() const { return RegistrationState == EComponentRegistrationState::PreRegistered; }
+	FORCEINLINE bool IsPreRegistered() const
+	{
+		return RegistrationState == EComponentRegistrationState::PreRegistered;
+	}
+
+	/** See if this component is currently pre-unregistering */
+	FORCEINLINE bool IsPreUnregistering() const
+	{
+		return RegistrationState == EComponentRegistrationState::PreUnregistering;
+	}
+
+	/** See if this component is currently pre-unregistered */
+	FORCEINLINE bool IsPreUnregistered() const
+	{
+		return RegistrationState == EComponentRegistrationState::PreUnregistered;
+	}
 
 	/** See if this component is currently registered */
 	FORCEINLINE bool IsRegistered() const { return bRegistered; }

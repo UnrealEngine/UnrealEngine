@@ -82,6 +82,7 @@ Level.cpp: Level-related functions
 #include "UObject/PropertyBagRepository.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Components/UnregisterComponentContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Level)
 
@@ -126,10 +127,16 @@ static FAutoConsoleVariableRef CVarRouteActorInitializationWorkUnitWeighting(
 );
 
 bool GAllowIncrementalPreRegisterComponents = false;
-static FAutoConsoleVariableRef CVarAllowIncrementalPreregisterComponents(
+static FAutoConsoleVariableRef CVarAllowIncrementalPreRegisterComponents(
 	TEXT("s.AllowIncrementalPreRegisterComponents"),
 	GAllowIncrementalPreRegisterComponents,
 	TEXT("Whether to allow level streaming incremental pre-registration of actor components."));
+
+bool GAllowIncrementalPreUnregisterComponents = false;
+static FAutoConsoleVariableRef CVarAllowIncrementalPreUnregisterComponents(
+	TEXT("s.AllowIncrementalPreUnregisterComponents"),
+	GAllowIncrementalPreUnregisterComponents,
+	TEXT("Whether to allow level streaming incremental pre-unregistration of actor components."));
 
 #if WITH_EDITOR
 
@@ -438,6 +445,9 @@ ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 	bIsPartitioned = false;
 	bStaticComponentsRegisteredInStreamingManager = false;
 	IncrementalComponentState = EIncrementalComponentState::Init;
+	IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
+	CurrentActorIndexForIncrementalUpdate = 0;
+	CurrentActorIndexForUnregisterComponents = 0;
 }
 
 void ULevel::Initialize(const FURL& InURL)
@@ -2015,38 +2025,159 @@ bool ULevel::IncrementalRunConstructionScripts(bool bProcessAllActors)
 }
 #endif
 
-bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister)
+bool ULevel::IncrementalPreUnregisterComponents(FUnregisterComponentContext& Context)
+{
+	auto ProcessPreUnregisteringComponents = [this]()
+	{
+		if (HasPreUnregisteringComponents())
+		{
+			if (FPhysScene* PhysScene = OwningWorld->GetPhysicsScene())
+			{
+				PhysScene->ProcessAsyncPhysicsStateJobs();
+			}
+		}
+	};
+
+	const double StartTime = FPlatformTime::Seconds();
+	const double TimeLimitMs = Context.GetIncrementalRemoveTimeLimitMs();
+	const bool bConsiderTimeLimit = TimeLimitMs >= 0;
+
+	ON_SCOPE_EXIT
+	{
+		if (bConsiderTimeLimit)
+		{
+			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
+			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimitMs - ElapsedTimeMs) : -1;
+			Context.SetIncrementalRemoveTimeLimitMs(IncrementalUpdateTimeLimitMs);
+		}
+	};
+
+	check(OwningWorld);
+
+	while (CurrentActorIndexForUnregisterComponents < Actors.Num())
+	{
+		AActor* Actor = Actors[CurrentActorIndexForUnregisterComponents];
+		CurrentActorIndexForUnregisterComponents++;
+		if (IsValid(Actor))
+		{
+			FActorPreRegistrationAccessor::IncrementalPreUnregisterComponents(Actor);
+		}
+
+		if (bConsiderTimeLimit)
+		{
+			if (const double ElapseTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000; ElapseTimeMs > TimeLimitMs)
+			{
+				break;
+			}
+		}
+	}
+
+	// Process pending preregistering components
+	ProcessPreUnregisteringComponents();
+
+	if (!HasPreUnregisteringComponents() && (CurrentActorIndexForUnregisterComponents >= Actors.Num()))
+	{
+		// Reset CurrentActorIndexForUnregisterComponents for IncrementalUnregisterComponents
+		CurrentActorIndexForUnregisterComponents = 0;
+		return true;
+	}
+	return false;
+}
+
+bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FUnregisterComponentContext* InContext)
 {
 	// A value of 0 means that we want to unregister all components.
-	if (NumComponentsToUnregister != 0)
+	const bool bIncrementalUnregisterComponents = NumComponentsToUnregister != 0;
+	if (bIncrementalUnregisterComponents)
 	{
 		// Only the game can use incremental update functionality.
 		checkf(OwningWorld->IsGameWorld(), TEXT("Cannot call IncrementalUnregisterComponents with non 0 argument in the Editor/ commandlets."));
 	}
 
-	// Find next valid actor to process components unregistration
-	int32 NumComponentsUnregistered = 0;
-	while (CurrentActorIndexForUnregisterComponents < Actors.Num())
+	auto IsServer = [this]()
 	{
-		AActor* Actor = Actors[CurrentActorIndexForUnregisterComponents];
-		if (Actor)
+		const ENetMode NetMode = OwningWorld->GetNetMode();
+		return NetMode == NM_DedicatedServer || NetMode == NM_ListenServer;
+	};
+
+	auto IncrementalUnregisterComponentsInternal = [this, NumComponentsToUnregister]()
+	{
+		// Find next valid actor to process components unregistration
+		int32 NumComponentsUnregistered = 0;
+		while (CurrentActorIndexForUnregisterComponents < Actors.Num())
 		{
-			int32 NumComponents = Actor->GetComponents().Num();
-			NumComponentsUnregistered += NumComponents;
-			Actor->UnregisterAllComponents();
+			AActor* Actor = Actors[CurrentActorIndexForUnregisterComponents];
+			if (Actor)
+			{
+				int32 NumComponents = Actor->GetComponents().Num();
+				NumComponentsUnregistered += NumComponents;
+				const bool bForReregister = false;
+				Actor->UnregisterAllComponents(bForReregister);
+			}
+			CurrentActorIndexForUnregisterComponents++;
+			if (NumComponentsUnregistered > NumComponentsToUnregister)
+			{
+				break;
+			}
 		}
-		CurrentActorIndexForUnregisterComponents++;
-		if (NumComponentsUnregistered > NumComponentsToUnregister )
+
+		if (CurrentActorIndexForUnregisterComponents >= Actors.Num())
 		{
+			CurrentActorIndexForUnregisterComponents = 0;
+			return true;
+		}
+		return false;
+	};
+
+	FUnregisterComponentContext LocalContext(OwningWorld);
+	FUnregisterComponentContext& Context = InContext ? *InContext : LocalContext;
+	bool bAllowLoop;
+	do
+	{
+		bAllowLoop = false;
+		switch (IncrementalUnregisterComponentState)
+		{
+		case EIncrementalUnregisterComponentState::Init:
+			{
+				// Skip PreUnregisterInitialComponents step if any of these conditions are true
+				// - running on server 
+				// - not running in incremental unregister mode
+				// - asynchronous physics state destruction is not supported
+				// - world is inside a blocking level streaming
+				const bool bIsPreUnregisterInitialComponentsAllowed = bIncrementalUnregisterComponents && 
+					(NumComponentsToUnregister != MAX_int32) &&
+					GAllowIncrementalPreUnregisterComponents &&
+					!IsServer() &&
+					FPhysScene::SupportsAsyncPhysicsStateDestruction() &&
+					!OwningWorld->bRequestedBlockOnAsyncLoading &&
+					!OwningWorld->GetIsInBlockTillLevelStreamingCompleted();
+				// Because pre-unregister is only done during incremental unregister, it is implicitly only used in a game world
+				check(!bIsPreUnregisterInitialComponentsAllowed || OwningWorld->IsGameWorld());
+				IncrementalUnregisterComponentState = bIsPreUnregisterInitialComponentsAllowed ? EIncrementalUnregisterComponentState::PreUnregisterComponents : EIncrementalUnregisterComponentState::UnregisterComponents;
+				bAllowLoop = true;
+			}
+			break;
+		case EIncrementalUnregisterComponentState::PreUnregisterComponents:
+			if (IncrementalPreUnregisterComponents(Context))
+			{
+				IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::UnregisterComponents;
+				bAllowLoop = true;
+			}
+			break;
+		case EIncrementalUnregisterComponentState::UnregisterComponents:
+			if (IncrementalUnregisterComponentsInternal())
+			{
+				IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Finalize;
+				bAllowLoop = true;
+			}
+			break;
+		case EIncrementalUnregisterComponentState::Finalize:
+			IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
+			return true;
 			break;
 		}
-	}
+	} while (bAllowLoop);
 
-	if (CurrentActorIndexForUnregisterComponents >= Actors.Num())
-	{
-		CurrentActorIndexForUnregisterComponents = 0;
-		return true;
-	}
 	return false;
 }
 

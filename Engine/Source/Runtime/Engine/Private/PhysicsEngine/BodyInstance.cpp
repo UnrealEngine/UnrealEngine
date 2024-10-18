@@ -324,6 +324,12 @@ bool FCollisionResponse::operator==(const FCollisionResponse& Other) const
 
 	return bCollisionResponseEqual;
 }
+
+FBodyInstance::FAsyncTermBodyPayload::FAsyncTermBodyPayload()
+: ActorHandle(DefaultPhysicsActorHandle())
+, bNotifyRigidBodyCollision(false)
+{
+}
 ////////////////////////////////////////////////////////////////////////////
 
 
@@ -1742,6 +1748,60 @@ const FTransform& FBodyInstance::GetRelativeBodyTransform(const FPhysicsShapeHan
 	return Result ? Result->RelativeTM : FTransform::Identity;
 }
 
+FBodyInstance::FAsyncTermBodyPayload FBodyInstance::StartAsyncTermBody_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBodyInstance::StartAsyncTermBody_GameThread);
+	SCOPE_CYCLE_COUNTER(STAT_TermBody);
+
+	// Prepare payload for async task before resetting the ActorHandle/OwnerComponent
+	FAsyncTermBodyPayload Payload;
+	Payload.ActorHandle = ActorHandle;
+	Payload.OwnerComponent = OwnerComponent;
+	Payload.bNotifyRigidBodyCollision = bNotifyRigidBodyCollision;
+	ActorHandle = nullptr;
+	OwnerComponent = nullptr;
+
+	CurrentSceneState = BodyInstanceSceneState::NotAdded;
+	BodySetup = NULL;
+	ExternalCollisionProfileBodySetup = nullptr;
+
+	if (DOFConstraint)
+	{
+		DOFConstraint->TermConstraint();
+		FConstraintInstance::Free(DOFConstraint);
+		DOFConstraint = NULL;
+	}
+	return Payload;
+}
+
+void FBodyInstance::AsyncTermBody(FAsyncTermBodyPayload& Payload)
+{
+	SCOPE_CYCLE_COUNTER(STAT_TermBody);
+
+	if (UPrimitiveComponent* PrimComp = Payload.OwnerComponent.Get())
+	{
+		if (FPhysScene_Chaos* PhysScene = PrimComp->GetWorld()->GetPhysicsScene())
+		{
+			if (FPhysicsInterface::IsValid(Payload.ActorHandle))
+			{
+				PhysScene->RemoveFromComponentMaps(Payload.ActorHandle);
+			}
+			if (Payload.bNotifyRigidBodyCollision)
+			{
+				PhysScene->UnRegisterForCollisionEvents(PrimComp);
+			}
+		}
+	}
+
+	if (FPhysicsInterface::IsValid(Payload.ActorHandle))
+	{
+		FPhysScene* PhysScene = static_cast<FPhysScene*>(FPhysicsInterface::GetCurrentScene(Payload.ActorHandle));
+		FPhysicsInterface::ReleaseActor(Payload.ActorHandle, PhysScene);
+	}
+
+	check(!FPhysicsInterface::IsValid(Payload.ActorHandle));
+}
+
 /**
  *	Clean up the physics engine info for this instance.
  */
@@ -1769,7 +1829,6 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 		FPhysicsInterface::ReleaseActor(ActorHandle, GetPhysicsScene(), bNeverDeferRelease);
 	}
 
-
 	// @TODO: Release spring body here
 
 	CurrentSceneState = BodyInstanceSceneState::NotAdded;
@@ -1781,9 +1840,8 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 	{
 		DOFConstraint->TermConstraint();
 		FConstraintInstance::Free(DOFConstraint);
-			DOFConstraint = NULL;
+		DOFConstraint = NULL;
 	}
-	
 }
 
 bool FBodyInstance::Weld(FBodyInstance* TheirBody, const FTransform& TheirTM)

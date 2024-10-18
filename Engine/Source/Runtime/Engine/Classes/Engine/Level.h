@@ -37,6 +37,7 @@ class UTexture2D;
 struct FLevelCollection;
 class ULevelActorContainer;
 class FRegisterComponentContext;
+class FUnregisterComponentContext;
 class SNotificationItem;
 class UActorFolder;
 class IWorldPartitionCell;
@@ -763,6 +764,16 @@ public:
 #endif
 
 private:
+	enum class EIncrementalUnregisterComponentState : uint8
+	{
+		Init,
+		PreUnregisterComponents,
+		UnregisterComponents,
+		Finalize
+	};
+
+	EIncrementalUnregisterComponentState IncrementalUnregisterComponentState;
+
 	FLevelBoundsActorUpdatedEvent LevelBoundsActorUpdatedEvent; 
 
 	UPROPERTY()
@@ -777,10 +788,51 @@ private:
 	/** Cached level collection that this level is contained in, for faster access than looping through the collections in the world. */
 	FLevelCollection* CachedLevelCollection;
 
-	ENGINE_API void OnPreRegisterComponent(UActorComponent* Component) { check(IsValid(Component)); PreRegisteringActorComponents.Add(Component); }
-	ENGINE_API void OnRemovedPreRegisteringComponent(UActorComponent* Component) { check(IsValid(Component)); verify(PreRegisteringActorComponents.Remove(Component)); }
-	ENGINE_API void OnPreRegisteredComponent(UActorComponent* Component) { OnRemovedPreRegisteringComponent(Component); }
-	ENGINE_API bool HasPreRegisteringComponents() const { return PreRegisteringActorComponents.Num() > 0; }
+	ENGINE_API void OnPreRegisterComponent(UActorComponent* Component)
+	{
+		check(IsValid(Component));
+		PreRegisteringActorComponents.Add(Component);
+	}
+
+	ENGINE_API void OnRemovedPreRegisteringComponent(UActorComponent* Component)
+	{
+		check(IsValid(Component));
+		verify(PreRegisteringActorComponents.Remove(Component));
+	}
+
+	ENGINE_API void OnPreRegisteredComponent(UActorComponent* Component)
+	{
+		OnRemovedPreRegisteringComponent(Component);
+	}
+
+	ENGINE_API bool HasPreRegisteringComponents() const
+	{
+		return PreRegisteringActorComponents.Num() > 0;
+	}
+
+	ENGINE_API void OnPreUnregisterComponent(UActorComponent* Component) 
+	{
+		check(IsValid(Component));
+		PreUnregisteringActorComponents.Add(Component);
+	}
+
+	ENGINE_API void OnRemovedPreUnregisteringComponent(UActorComponent* Component) 
+	{
+		check(IsValid(Component));
+		verify(PreUnregisteringActorComponents.Remove(Component));
+	}
+
+	ENGINE_API void OnPreUnregisteredComponent(UActorComponent* Component) 
+	{
+		OnRemovedPreUnregisteringComponent(Component);
+	}
+
+	ENGINE_API bool HasPreUnregisteringComponents() const
+	{
+		return PreUnregisteringActorComponents.Num() > 0;
+	}
+
+	TSet<UActorComponent*> PreUnregisteringActorComponents;
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
 
@@ -936,7 +988,7 @@ public:
     *
 	* @param NumComponentsToUnregister		Minimum number of components to unregister in this run, 0 for all
 	*/
-	bool IncrementalUnregisterComponents(int32 NumComponentsToUnregister);
+	bool IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FUnregisterComponentContext* Context = nullptr);
 
 
 	/**
@@ -1408,6 +1460,7 @@ public:
 private:
 	bool IncrementalPreRegisterComponents(FRegisterComponentContext& Context);
 	bool IncrementalRegisterComponents(FRegisterComponentContext& Context);
+	bool IncrementalPreUnregisterComponents(FUnregisterComponentContext& Context);
 #if WITH_EDITOR
 	bool IncrementalRunConstructionScripts(bool bProcessAllActors);
 	TOptional<bool> bCachedHasStaticMeshCompilationPending;
@@ -1468,14 +1521,50 @@ private:
 #endif // WITH_EDITOR
 };
 
-/** Accessor used by World/ActorComponent for component registration. */
+/** Accessor used by World/ActorComponent for component registration/unregistration. */
 struct FLevelRegistrationAccessor
 {
 private:
-	ENGINE_API static void OnPreRegisterComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnPreRegisterComponent(InComponent); }
-	ENGINE_API static void OnPreRegisteredComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnPreRegisteredComponent(InComponent); }
-	ENGINE_API static void OnRemovedPreRegisteringComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnRemovedPreRegisteringComponent(InComponent); }
-	ENGINE_API static bool HasPreRegisteringComponents(const ULevel* InLevel) { return InLevel->HasPreRegisteringComponents(); }
+	ENGINE_API static void OnPreRegisterComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnPreRegisterComponent(InComponent);
+	}
+
+	ENGINE_API static void OnPreRegisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnPreRegisteredComponent(InComponent);
+	}
+
+	ENGINE_API static void OnRemovedPreRegisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnRemovedPreRegisteringComponent(InComponent);
+	}
+
+	ENGINE_API static bool HasPreRegisteringComponents(const ULevel* InLevel)
+	{
+		return InLevel->HasPreRegisteringComponents();
+	}
+
+	ENGINE_API static void OnPreUnregisterComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnPreUnregisterComponent(InComponent);
+	}
+
+	ENGINE_API static void OnPreUnregisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnPreUnregisteredComponent(InComponent);
+	}
+
+	ENGINE_API static void OnRemovedPreUnregisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
+	{
+		InLevel->OnRemovedPreUnregisteringComponent(InComponent);
+	}
+
+	ENGINE_API static bool HasPreUnregisteringComponents(const ULevel* InLevel)
+	{
+		return InLevel->HasPreUnregisteringComponents();
+	}
+
 	friend class UActorComponent;
 	friend class UWorld;
 };

@@ -82,6 +82,7 @@
 #include "Streaming/ServerStreamingLevelsVisibility.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "Streaming/StreamingWorldSubsystemInterface.h"
+#include "Components/UnregisterComponentContext.h"
 
 #if WITH_EDITOR
 	#include "DerivedDataCacheInterface.h"
@@ -3575,7 +3576,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 	SCOPE_CYCLE_COUNTER(STAT_RemoveFromWorldTime);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RemoveFromWorld);
 
-	FScopeCycleCounterUObject Context(Level);
+	FScopeCycleCounterUObject ScopeContext(Level);
 	check(IsValid(Level));
 	check(!Level->IsUnreachable());
 
@@ -3650,6 +3651,9 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 				double TimeLimit = FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldUnregisterComponentTimeCumul);
 				if (TimeLimit > 0.0)
 				{
+					FUnregisterComponentContext Context = FUnregisterComponentContext(this)
+						.SetIncrementalRemoveTimeLimitMs(TimeLimit);
+
 					double StartTime = FPlatformTime::Seconds();
 					// Incrementally unregister actor components. 
 					// This avoids spikes on the renderthread and gamethread when we subsequently call ClearLevelComponents() further down
@@ -3657,11 +3661,15 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 					int32 NumComponentsToUnregister = GLevelStreamingComponentsUnregistrationGranularity;
 					do
 					{
-						if (Level->IncrementalUnregisterComponents(NumComponentsToUnregister))
+						if (Level->IncrementalUnregisterComponents(NumComponentsToUnregister, &Context))
 						{
 							// We're done, so the level can be removed
 							CurrentLevelPendingInvisibility = nullptr;
 							bFinishRemovingLevel = true;
+							break;
+						}
+						else if (FLevelRegistrationAccessor::HasPreUnregisteringComponents(Level))
+						{
 							break;
 						}
 					} while (!IsTimeLimitExceeded(TEXT("unregistering components"), StartTime, Level, TimeLimit));

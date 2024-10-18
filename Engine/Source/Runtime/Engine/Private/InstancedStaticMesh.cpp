@@ -2247,7 +2247,7 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 
 FBodyInstance* UInstancedStaticMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
 {
-	if (Index != INDEX_NONE && IsValidInstance(Index))
+	if (Index != INDEX_NONE && InstanceBodies.IsValidIndex(Index))
 	{
 		return const_cast<FBodyInstance*>(InstanceBodies[Index]);
 	}
@@ -2626,6 +2626,7 @@ void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 void UInstancedStaticMeshComponent::ClearAllInstanceBodies()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::ClearAllInstanceBodies);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_ClearAllInstanceBodies);
 	STAT(FScopeCycleCounter Context(StatId);)
 
@@ -2666,6 +2667,7 @@ void UInstancedStaticMeshComponent::OnCreatePhysicsState()
 
 void UInstancedStaticMeshComponent::OnDestroyPhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnDestroyPhysicsState);
 	USceneComponent::OnDestroyPhysicsState();
 
 	// Release all physics representations
@@ -2674,6 +2676,35 @@ void UInstancedStaticMeshComponent::OnDestroyPhysicsState()
 	// Since StaticMeshComponent was not called
 	// Navigation relevancy needs to be handled here
 	bNavigationRelevant = IsNavigationRelevant();
+}
+
+void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
+
+	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
+	check(AsyncDestroyPhysicsStatePayload.IsEmpty());
+	AsyncDestroyPhysicsStatePayload = MoveTemp(InstanceBodies);
+
+	bNavigationRelevant = IsNavigationRelevant();
+}
+
+void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState);
+	USceneComponent::OnAsyncDestroyPhysicsState();
+
+	check(InstanceBodies.IsEmpty());
+	for (FBodyInstance*& Instance : AsyncDestroyPhysicsStatePayload)
+	{
+		if (Instance)
+		{
+			Instance->TermBody();
+			delete Instance;
+		}
+	}
+	AsyncDestroyPhysicsStatePayload.Empty();
 }
 
 Chaos::FPhysicsObject* UInstancedStaticMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
@@ -4574,7 +4605,7 @@ TArray<int32> UInstancedStaticMeshComponent::GetInstancesOverlappingBox(const FB
 
 bool UInstancedStaticMeshComponent::ShouldCreatePhysicsState() const
 {
-	return !bDisableCollision && (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreationAndDestruction())) && !IsBeingDestroyed() && GetStaticMesh() && !GetStaticMesh()->IsCompiling() && (bAlwaysCreatePhysicsState || IsCollisionEnabled());
+	return !bDisableCollision && (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreation())) && !IsBeingDestroyed() && GetStaticMesh() && !GetStaticMesh()->IsCompiling() && (bAlwaysCreatePhysicsState || IsCollisionEnabled());
 }
 
 float UInstancedStaticMeshComponent::GetTextureStreamingTransformScale() const
@@ -4748,7 +4779,7 @@ void UInstancedStaticMeshComponent::SetupNewInstanceData(FInstancedStaticMeshIns
 	InOutNewInstanceData.Transform = InInstanceTransform.ToMatrixWithScale();
 	PrimitiveInstanceDataManager.TransformChanged(InInstanceIndex);
 
-	if (bPhysicsStateCreated)
+	if (bPhysicsStateCreated && !IsAsyncDestroyPhysicsStateRunning())
 	{
 		if (InInstanceTransform.GetScale3D().IsNearlyZero())
 		{

@@ -7,6 +7,14 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/World.h"
 
+FPhysScene_AsyncPhysicsStateJobQueue::~FPhysScene_AsyncPhysicsStateJobQueue()
+{
+	Launch();
+	WaitForAsyncTasksExecution();
+	OnAsyncTasksExecuted();
+	check(IsCompleted());
+}
+
 void FPhysScene_AsyncPhysicsStateJobQueue::AddJob(const FJob& Job)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::AddJob);
@@ -30,15 +38,42 @@ void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
 		return;
 	}
 
-	WaitForCompletion();
+	WaitForAsyncTasksExecution();
 	
 	for (FJobs& Jobs : PipedJobs)
 	{
 		if (Jobs->Remove(Job))
 		{
+			Job.OnPostExecute_GameThread();
 			break;
 		}
 	}
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::OnAsyncTasksExecuted()
+{
+	check(AreAsyncTasksExecuted());
+	for (const FJobs& Jobs : PipedJobs)
+	{
+		Jobs->OnPostExecute_GameThread();
+	}
+	PipedJobs.Reset();
+	PipeTasks.Reset();
+}
+
+bool FPhysScene_AsyncPhysicsStateJobQueue::AreAsyncTasksExecuted() const
+{
+	return !PendingJobs.IsValid() && !Pipe.HasWork();
+}
+
+bool FPhysScene_AsyncPhysicsStateJobQueue::IsCompleted() const
+{ 
+	if (!PendingJobs.IsValid() && PipedJobs.IsEmpty() && PipeTasks.IsEmpty())
+	{
+		check(AreAsyncTasksExecuted());
+		return true;
+	}
+	return false;
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::Launch()
@@ -60,9 +95,9 @@ void FPhysScene_AsyncPhysicsStateJobQueue::Launch()
 	PipeTasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION, [this, NewJobs = NewJobs.Get()]() { NewJobs->Execute(); }, UE::Tasks::ETaskPriority::BackgroundHigh));
 }
 
-void FPhysScene_AsyncPhysicsStateJobQueue::WaitForCompletion()
+void FPhysScene_AsyncPhysicsStateJobQueue::WaitForAsyncTasksExecution()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncTaskQueue::WaitForCompletion);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncTaskQueue::WaitForAsyncTasksExecution);
 	check(IsInGameThread());
 
 	UE::Tasks::Wait(PipeTasks);
@@ -79,20 +114,12 @@ void FPhysScene_AsyncPhysicsStateJobQueue::Tick()
 	// Wait for tasks if the world is inside a blocking load
 	if (PhysScene->GetOwningWorld()->GetIsInBlockTillLevelStreamingCompleted())
 	{
-		WaitForCompletion();
+		WaitForAsyncTasksExecution();
 	}
 
-	if (IsCompleted())
+	if (AreAsyncTasksExecuted())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::OnCompleted);
-		for (const FJobs& Jobs : PipedJobs)
-		{
-			Jobs->OnPostExecute_GameThread();
-			
-		}
-		PipedJobs.Reset();
-		PipeTasks.Reset();
-		check(!PendingJobs.IsValid());
+		OnAsyncTasksExecuted();
 	}
 }
 
@@ -107,30 +134,50 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJobSet::Execute() const
 
 void FPhysScene_AsyncPhysicsStateJobQueue::FJobSet::OnPreExecute_GameThread() const
 {
-	TSet<UBodySetup*> UniqueBodySetups;
-
-	for (const FJob& Job : Jobs)
+	// Pre-pass to make sure physics meshes are created
 	{
-		if (Job.Type == EJobType::CreatePhysicsState)
+		TSet<UBodySetup*> UniqueBodySetups;
+		for (const FJob& Job : Jobs)
 		{
-			UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Job.Component);
-			UBodySetup* BodySetup = PrimitiveComponent ? PrimitiveComponent->GetBodySetup() : nullptr;
-			if (BodySetup && !BodySetup->bCreatedPhysicsMeshes)
+			if (Job.Type == EJobType::CreatePhysicsState)
 			{
-				UniqueBodySetups.Add(BodySetup);
+				UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Job.Component);
+				UBodySetup* BodySetup = PrimitiveComponent ? PrimitiveComponent->GetBodySetup() : nullptr;
+				if (BodySetup && !BodySetup->bCreatedPhysicsMeshes)
+				{
+					UniqueBodySetups.Add(BodySetup);
+				}
 			}
+		}
+		if (UniqueBodySetups.Num())
+		{
+			TArray<UBodySetup*> BodySetups = UniqueBodySetups.Array();
+			ParallelFor(TEXT("CreatePhysicsMeshes.PF"), BodySetups.Num(), 1, [this, &BodySetups](int32 Index) { BodySetups[Index]->CreatePhysicsMeshes(); });
 		}
 	}
 
-	if (UniqueBodySetups.Num())
+	for (const FJob& Job : Jobs)
 	{
-		TArray<UBodySetup*> BodySetups = UniqueBodySetups.Array();
-		ParallelFor(TEXT("CreatePhysicsMeshes.PF"), BodySetups.Num(), 1, [this, &BodySetups](int32 Index) { BodySetups[Index]->CreatePhysicsMeshes(); });
+		Job.OnPreExecute_GameThread();
+	}
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPreExecute_GameThread() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::OnPreExecute_GameThread);
+	switch (Type)
+	{
+		case EJobType::DestroyPhysicsState:
+		{
+			Component->OnAsyncDestroyPhysicsStateBegin_GameThread();
+		}
+		break;
 	}
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::FJobSet::OnPostExecute_GameThread() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::OnPostExecute_GameThread);
 	for (const FJob& Job : Jobs)
 	{
 		Job.OnPostExecute_GameThread();
@@ -149,6 +196,12 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::Execute() const
 				Component->OnAsyncCreatePhysicsState();
 			}
 			break;
+			case EJobType::DestroyPhysicsState:
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::DestroyPhysicsState);
+				Component->OnAsyncDestroyPhysicsState();
+			}
+			break;
 		}
 	}
 }
@@ -161,7 +214,12 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPostExecute_GameThread() cons
 		{
 			case EJobType::CreatePhysicsState:
 			{
-				Component->OnAsyncCreatePhysicsStateDone_GameThread();
+				Component->OnAsyncCreatePhysicsStateEnd_GameThread();
+			}
+			break;
+			case EJobType::DestroyPhysicsState:
+			{
+				Component->OnAsyncDestroyPhysicsStateEnd_GameThread();
 			}
 			break;
 		}

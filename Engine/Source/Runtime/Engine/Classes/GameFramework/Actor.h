@@ -1479,11 +1479,14 @@ private:
 	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstancesInternal(bool bUseLevelContext, bool bIncludeParentDataLayers = true) const;
 	ENGINE_API const IWorldPartitionCell* GetWorldPartitionRuntimeCell() const;
 
-	/** Incrementally pre-registers components associated with this actor, used during level streaming */
+	/** Incrementally pre-registers components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreRegisterComponents();
 
 	/** Returns bHasPreRegisteredAllComponents which indicates whether this actor has pre-registered all its components. */
 	ENGINE_API bool HasPreRegisteredAllComponents() const { return bHasPreRegisteredAllComponents; }
+
+	/** Incrementally pre-unregisters components associated with this actor (used during level streaming). */
+	ENGINE_API void IncrementalPreUnregisterComponents();
 
 	//~=============================================================================
 	// General functions.
@@ -4591,8 +4594,20 @@ inline FActorLastRenderTime* FActorLastRenderTime::GetPtr(AActor* InActor)
 struct FActorPreRegistrationAccessor
 {
 private:
-	ENGINE_API static void IncrementalPreRegisterComponents(AActor* InActor) { InActor->IncrementalPreRegisterComponents(); }
-	ENGINE_API static bool HasPreRegisteredAllComponents(const AActor* InActor) { return InActor->HasPreRegisteredAllComponents(); }
+	ENGINE_API static void IncrementalPreRegisterComponents(AActor* InActor)
+	{
+		InActor->IncrementalPreRegisterComponents();
+	}
+
+	ENGINE_API static bool HasPreRegisteredAllComponents(const AActor* InActor)
+	{
+		return InActor->HasPreRegisteredAllComponents();
+	}
+
+	ENGINE_API static void IncrementalPreUnregisterComponents(AActor* InActor)
+	{
+		InActor->IncrementalPreUnregisterComponents();
+	}
 	friend class ULevel;
 };
 
