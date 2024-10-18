@@ -32,6 +32,11 @@ namespace HordeServer
 					dashboardConfigResponse.PerforceSwarmUrl = _staticBuildConfig.P4SwarmUrl.ToString().TrimEnd('/');
 				}
 
+				if (_staticBuildConfig.RobomergeUrl != null)
+				{
+					dashboardConfigResponse.RobomergeUrl = _staticBuildConfig.RobomergeUrl.ToString().TrimEnd('/');
+				}
+
 				dashboardConfigResponse.DeviceProblemCooldownMinutes = _staticBuildConfig.DeviceProblemCooldownMinutes;
 			}
 		}

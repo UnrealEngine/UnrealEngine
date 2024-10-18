@@ -41,6 +41,11 @@ namespace HordeServer
 		public Uri? P4SwarmUrl { get; set; }
 
 		/// <summary>
+		/// Url of Robomergem installation
+		/// </summary>
+		public Uri? RobomergeUrl { get; set; }
+
+		/// <summary>
 		/// The Jira service account user name
 		/// </summary>
 		public string? JiraUsername { get; set; }

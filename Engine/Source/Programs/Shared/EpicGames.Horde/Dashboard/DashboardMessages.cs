@@ -31,6 +31,11 @@ namespace EpicGames.Horde.Dashboard
 		public string? PerforceSwarmUrl { get; set; }
 
 		/// <summary>
+		/// Url of Robomergem installation
+		/// </summary>
+		public string? RobomergeUrl { get; set; }
+
+		/// <summary>
 		/// Help email address that users can contact with issues
 		/// </summary>
 		public string? HelpEmailAddress { get; set; }
