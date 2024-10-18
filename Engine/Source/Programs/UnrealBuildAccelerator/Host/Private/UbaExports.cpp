@@ -359,7 +359,7 @@ extern "C"
 	}
 	void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData)
 	{
-		server->SetRemoteProcessSlotAvailableEvent([available, userData]() { available(userData); });
+		server->SetRemoteProcessSlotAvailableEvent([available, userData](bool isCrossArchitecture) { available(userData, isCrossArchitecture); });
 	}
 	void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData)
 	{
@@ -385,9 +385,9 @@ extern "C"
 	{
 		return new uba::ProcessHandle(server->RunProcess(info, async, enableDetour));
 	}
-	uba::ProcessHandle* SessionServer_RunProcessRemote(uba::SessionServer* server, uba::ProcessStartInfo& info, float weight, const void* knownInputs, uba::u32 knownInputsCount)
+	uba::ProcessHandle* SessionServer_RunProcessRemote(uba::SessionServer* server, uba::ProcessStartInfo& info, float weight, const void* knownInputs, uba::u32 knownInputsCount, bool allowCrossArchitecture)
 	{
-		return new uba::ProcessHandle(server->RunProcessRemote(info, weight, knownInputs, knownInputsCount));
+		return new uba::ProcessHandle(server->RunProcessRemote(info, weight, knownInputs, knownInputsCount, allowCrossArchitecture));
 	}
 	uba::ProcessHandle* SessionServer_RunProcessRacing(uba::SessionServer* server, uba::u32 raceAgainstRemoteProcessId)
 	{
@@ -453,6 +453,11 @@ extern "C"
 				uba::ProcessHandle h(&process);
 				return function(&h, recv, recvSize, send, sendCapacity, userData);
 			});
+	}
+
+	void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to)
+	{
+		server->RegisterCrossArchitectureMapping(from, to);
 	}
 
 	void SessionServer_Destroy(uba::SessionServer* server)

@@ -90,7 +90,7 @@ namespace uba
 		void ThreadLoop();
 		void RemoteProcessReturned(Process& process);
 		void HandleCacheMissed(ExitProcessInfo* ei);
-		void RemoteSlotAvailable();
+		void RemoteSlotAvailable(bool isCrossArchitecture);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		u32 PopProcess(bool isLocal, ProcessStatus& outPrevStatus);
 		bool RunQueuedProcess(bool isLocal);

@@ -116,7 +116,7 @@ namespace uba
 	void Scheduler::Start()
 	{
 		m_session.SetRemoteProcessReturnedEvent([this](Process& process) { RemoteProcessReturned(process); });
-		m_session.SetRemoteProcessSlotAvailableEvent([this]() { RemoteSlotAvailable(); });
+		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture) { RemoteSlotAvailable(isCrossArchitecture); });
 
 		m_loop = true;
 		m_thread.Start([this]() { ThreadLoop(); return 0; });
@@ -292,8 +292,9 @@ namespace uba
 		m_updateThreadLoop.Set();
 	}
 
-	void Scheduler::RemoteSlotAvailable()
+	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture)
 	{
+		UBA_ASSERTF(false, TC("Cross architecture code path not implemented"));
 		RunQueuedProcess(false);
 	}
 

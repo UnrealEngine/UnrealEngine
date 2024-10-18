@@ -23,7 +23,7 @@ namespace uba
 		// weight is the expected core usage of the process. If processes are multithreaded it makes sense to increase weight. As an example, in UnrealBuildTool we see cl.exe as 1.5 and clang.exe as 1.0
 		// knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end. knownInputsCount is the number of strings in the memory block
 		// strings should be absolute or relative to working dir.
-		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0);
+		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool allowCrossArchitecture = false);
 
 		// Will kick off a local process with the same startInfo as the one provided to start the process with id matching raceAgainstRemoteProcessId
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
@@ -39,7 +39,7 @@ namespace uba
 		bool GetCasKeyFromTrackedInputs(CasKey& out, const tchar* fileName, const tchar* workingDir, const u8* data, u32 dataLen);
 
 		// Callback that will be called when a client is asking for processes to run. All remotes frequently ask for processes to run if they have free process slots
-		void SetRemoteProcessSlotAvailableEvent(const Function<void()>& remoteProcessSlotAvailableEvent);
+		void SetRemoteProcessSlotAvailableEvent(const Function<void(bool isCrossArchitecture)>& remoteProcessSlotAvailableEvent);
 
 		// Callback that is called when process is returned. This could be because a client unexpectedly disconnected or is running out of memory
 		void SetRemoteProcessReturnedEvent(const Function<void(Process&)>& remoteProcessReturnedEvent);
@@ -62,13 +62,18 @@ namespace uba
 		// Add external status information to trace stream. Will show in visualizer
 		void UpdateStatus(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
 
+		// Add additional breadcrumbs to process. Can be done while process is running or after it is done
 		void AddProcessBreadcrumbs(u32 processId, const tchar* breadcrumbs, bool deleteOld = false);
 
 		// Get the network server used by this session
 		NetworkServer& GetServer();
 
+		// Additional network traffic provider. Can be used to add more network stats to trace
 		using NetworkTrafficProvider = Function<void(u64& outSent, u64& outReceive)>;
 		void RegisterNetworkTrafficProvider(const NetworkTrafficProvider& provider);
+
+		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
+		void RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
 
 	protected:
 		struct ClientSession;
@@ -117,7 +122,7 @@ namespace uba
 		static constexpr u8 ServiceId = SessionServiceId;
 
 		ReaderWriterLock m_remoteProcessSlotAvailableEventLock;
-		Function<void()> m_remoteProcessSlotAvailableEvent;
+		Function<void(bool isCrossArchitecture)> m_remoteProcessSlotAvailableEvent;
 
 		ReaderWriterLock m_remoteProcessReturnedEventLock;
 		Function<void(Process&)> m_remoteProcessReturnedEvent;
@@ -152,6 +157,7 @@ namespace uba
 			bool dedicated = false;
 			bool abort = false;
 			bool hasNotification = false;
+			bool isArm = false;
 		};
 		Vector<ClientSession*> m_clientSessions;
 
@@ -178,6 +184,10 @@ namespace uba
 		UnorderedMap<StringKey, ApplicationData> m_applicationData;
 
 		NetworkTrafficProvider m_provider;
+
+		ReaderWriterLock m_crossArchitectureMappingsLock;
+		struct CrossArchitectureMapping { TString from; TString to; };
+		Vector<CrossArchitectureMapping> m_crossArchitectureMappings;
 
 		Event m_memoryThreadEvent;
 		Thread m_memoryThread;

@@ -83,6 +83,7 @@ namespace uba
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		bool m_cancelled = false;
+		bool m_allowCrossArchitecture = false;
 		u32 m_clientId = ~0u;
 		u32 m_sessionId = 0;
 		TString m_executingHost;
@@ -266,7 +267,7 @@ namespace uba
 		return {};
 	}
 
-	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount)
+	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool allowCrossArchitecture)
 	{
 		UBA_ASSERT(!startInfo.startSuspended);
 
@@ -278,6 +279,7 @@ namespace uba
 		auto rules = GetRules(remoteProcess->m_startInfo);
 
 		remoteProcess->m_startInfo.rules = rules;
+		remoteProcess->m_allowCrossArchitecture = allowCrossArchitecture;
 
 		if (knownInputsCount)
 		{
@@ -420,7 +422,7 @@ namespace uba
 		return true;
 	}
 
-	void SessionServer::SetRemoteProcessSlotAvailableEvent(const Function<void()>& remoteProcessSlotAvailableEvent)
+	void SessionServer::SetRemoteProcessSlotAvailableEvent(const Function<void(bool isCrossArchitecture)>& remoteProcessSlotAvailableEvent)
 	{
 		SCOPED_WRITE_LOCK(m_remoteProcessSlotAvailableEventLock, lock);
 		m_remoteProcessSlotAvailableEvent = remoteProcessSlotAvailableEvent;
@@ -506,6 +508,11 @@ namespace uba
 	{
 		ScopedCriticalSection lock(m_remoteProcessAndSessionLock);
 		m_provider = provider;
+	}
+
+	void SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
+	{
+		m_crossArchitectureMappings.emplace_back(from, to);
 	}
 
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
@@ -707,6 +714,7 @@ namespace uba
 		session.id = connectionInfo.GetId();
 		session.processSlotCount = processSlotCount;
 		session.dedicated = dedicated;
+		session.isArm = isClientArm;
 		m_availableRemoteSlotCount += processSlotCount;
 		++m_connectionCount;
 
@@ -721,7 +729,6 @@ namespace uba
 		writer.WriteBool(m_detailedTrace);
 		writer.WriteBool(m_remoteLogEnabled);
 		writer.WriteBool(m_remoteTraceEnabled);
-		writer.WriteBool(IsArm);
 		WriteRemoteEnvironmentVariables(writer);
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name.data, info.data); // Must be inside lock for TraceSessionUpdate() to not include
@@ -732,7 +739,7 @@ namespace uba
 
 	bool SessionServer::HandleEnsureBinaryFile(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
-		u32 processId = reader.ReadU32(); (void)processId;
+		u32 clientIsArm = reader.ReadBool();
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
@@ -763,6 +770,21 @@ namespace uba
 		CasKey casKey = CasKeyZero;
 		StringBuffer<> absoluteFile;
 
+		auto FixCrossArchitecture = [this, clientIsArm](StringBuffer<>& absoluteFile)
+			{
+				if (clientIsArm == IsArm)
+					return;
+				for (auto& mapping : m_crossArchitectureMappings)
+					if (absoluteFile.StartsWith(mapping.from.c_str()))
+					{
+						StringBuffer<> temp;
+						temp.Append(absoluteFile.data + mapping.from.size());
+						absoluteFile.Clear().Append(mapping.to).Append(temp);
+						break;
+					}
+			};
+
+
 		if (!loaderPaths.empty())
 		{
 			for (auto& loaderPath : loaderPaths)
@@ -771,23 +793,24 @@ namespace uba
 				fullPath.Append(applicationDir).EnsureEndsWithSlash().Append(loaderPath).EnsureEndsWithSlash().Append(fileName);
 				if (GetFileAttributesW(fullPath.data) == INVALID_FILE_ATTRIBUTES)
 					continue;
-				StringBuffer<> out;
 				FixPath(fullPath.data, nullptr, 0, absoluteFile);
+				FixCrossArchitecture(absoluteFile);
 				fileNameKey = ToStringKeyLower(absoluteFile);
 				if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
 					return false;
 				break;
 			}
 		}
-		else
+		else if (SearchPathForFile(m_logger, absoluteFile, fileName.data, applicationDir.data))
 		{
-			if (SearchPathForFile(m_logger, absoluteFile, fileName.data, applicationDir.data))
-				if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(absoluteFile.data))
-				{
-					fileNameKey = ToStringKeyLower(absoluteFile);
-					if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
-						return false;
-				}
+
+			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(absoluteFile.data))
+			{
+				FixCrossArchitecture(absoluteFile);
+				fileNameKey = ToStringKeyLower(absoluteFile);
+				if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
+					return false;
+			}
 		}
 
 		u64 startPos = writer.GetPosition();
@@ -1121,6 +1144,8 @@ namespace uba
 		ClientSession& session = *m_clientSessions[sessionIndex];
 		sessionsLock.Leave();
 
+		bool isCrossArchitecture = IsArm != session.isArm;
+
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
 
@@ -1134,10 +1159,34 @@ namespace uba
 			RemoteProcess* process = DequeueProcess(sessionId, connectionInfo.GetId());
 			if (process == nullptr)
 				break;
+			auto& startInfo = process->m_startInfo;
+
+			StringBuffer<> applicationOverride;
+			if (isCrossArchitecture)
+			{
+				if (!process->m_allowCrossArchitecture)
+				{
+					// There is a risk cross architecture client dequeues another client's process that is not cross architecture
+					// and in that case we just have to return it and try again later.. (break out)
+					m_queuedRemoteProcesses.push_front({process});
+					if (m_remoteProcessReturnedEvent)
+						m_remoteProcessReturnedEvent(*process);
+					break;
+				}
+
+				for (auto& mapping : m_crossArchitectureMappings)
+					if (StartsWith(startInfo.application, mapping.from.c_str()))
+					{
+						applicationOverride.Append(mapping.to).Append(startInfo.application + mapping.from.size());
+						break;
+					}
+				if (!applicationOverride.count)
+					return m_logger.Error(TC("Cross architecture client tried to find mapping for %s"), startInfo.application);
+			}
 
 			ProcessAdded(*process, sessionId);
 			writer.WriteU32(process->m_processId);
-			process->m_startInfo.Write(writer);
+			startInfo.Write(writer, applicationOverride);
 
 			for (auto kiIt = process->m_knownInputs, kiEnd = kiIt + process->m_knownInputsCount; kiIt!=kiEnd; ++kiIt)
 				if (session.sentKeys.insert(kiIt->key).second)
@@ -1148,7 +1197,7 @@ namespace uba
 			if (writer.GetCapacityLeft() < 5000) // Arbitrary number to cover all parameters above
 				break;
 
-			weightLeft -= process->m_startInfo.weight;
+			weightLeft -= startInfo.weight;
 		}
 		fillLock.Leave();
 
@@ -1808,7 +1857,8 @@ namespace uba
 
 			if (hasCalledCallback)
 				return nullptr;
-			m_remoteProcessSlotAvailableEvent();
+
+			m_remoteProcessSlotAvailableEvent(IsArm != session.isArm);
 			hasCalledCallback = true;
 		}
 		return nullptr;

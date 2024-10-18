@@ -51,10 +51,13 @@ namespace uba
 			breadcrumbs = breadcrumbsStr.c_str();
 		}
 
-		void Write(BinaryWriter& writer)
+		void Write(BinaryWriter& writer, const StringView& applicationOverride)
 		{
 			writer.WriteString(descriptionStr);
-			writer.WriteString(applicationStr);
+			if (applicationOverride.count)
+				writer.WriteString(applicationOverride);
+			else
+				writer.WriteString(applicationStr);
 			writer.WriteString(argumentsStr);
 			writer.WriteString(workingDirStr);
 			writer.WriteString(logFileStr);
