@@ -30,6 +30,7 @@ namespace UE::GizmoRenderingUtil
 		virtual FVector GetViewDirection() const = 0;
 		virtual FVector GetViewRight() const = 0;
 		virtual FVector GetViewUp() const = 0;
+		virtual const FMatrix& GetProjectionMatrix() const = 0;
 		virtual const FMatrix& GetViewMatrix() const = 0;
 		virtual bool IsPerspectiveProjection() const = 0;
 	};
@@ -49,6 +50,7 @@ namespace UE::GizmoRenderingUtil
 		virtual FVector GetViewDirection() const { return View->GetViewDirection(); }
 		virtual FVector GetViewRight() const { return View->GetViewRight(); }
 		virtual FVector GetViewUp() const { return View->GetViewUp(); }
+		virtual const FMatrix& GetProjectionMatrix() const { return View->ViewMatrices.GetProjectionMatrix(); }
 		virtual const FMatrix& GetViewMatrix() const { return View->ViewMatrices.GetViewMatrix(); }
 		virtual bool IsPerspectiveProjection() const { return View->IsPerspectiveProjection(); }
 
@@ -70,6 +72,15 @@ namespace UE::GizmoRenderingUtil
 	 * @param Outer Object to set as outer for the material instance. Typically can be left as nullptr to use transient package.
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetDefaultGizmoComponentMaterial(const FLinearColor& Color, UObject* Outer = nullptr);
+
+	struct FDefaultGizmoMaterialExtraParams 
+	{
+		bool bDimOccluded = true;
+	};
+	/** 
+	 * Like the other overload, but with additional parameters.
+	 */
+	UMaterialInterface* GetDefaultGizmoComponentMaterial(const FLinearColor& Color, const FDefaultGizmoMaterialExtraParams& Params, UObject* Outer = nullptr);
 
 	/**
 	 * Helper that creates a component with the default gizmo material and sets up the component-side properties that are needed for
@@ -108,6 +119,11 @@ namespace UE::GizmoRenderingUtil
 	 * @return OutWorldFlattenScale vector to be applied in world space, can be used to flatten excluded 
 	 *         dimension in orthographic views as it reverses the scale in that dimension.
 	 */
+	INTERACTIVETOOLSFRAMEWORK_API float CalculateViewDependentScaleAndFlatten(
+		const UE::GizmoRenderingUtil::ISceneViewInterface* View,
+		const FVector& Location,
+		const float Scale,
+		FVector& OutWorldFlattenScale);
 	INTERACTIVETOOLSFRAMEWORK_API float CalculateViewDependentScaleAndFlatten(
 		const FSceneView* View,
 		const FVector& Location,

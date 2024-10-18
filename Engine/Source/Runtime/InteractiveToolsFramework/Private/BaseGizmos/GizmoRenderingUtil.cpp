@@ -106,9 +106,9 @@ float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 {
 	using namespace GizmoRenderingUtilLocals;
 
-	if (!View)
+	if (!ensure(View))
 	{
-		return 0.0f;
+		return 1.0f;
 	}
 
 	UE::GizmoRenderingUtil::FSceneViewWrapper Wrapper(*View);
@@ -145,12 +145,26 @@ float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 	const float InScale,
 	FVector& OutFlattenScale)
 {
-	const FMatrix& ViewMatrix = View->ViewMatrices.GetViewMatrix();
-	bool bIsPerspective = View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f;
+	if (!ensure(View))
+	{
+		return 1.0f;
+	}
+	UE::GizmoRenderingUtil::FSceneViewWrapper Wrapper(*View);
+	return CalculateViewDependentScaleAndFlatten(View, Location, InScale, OutFlattenScale);
+}
+
+float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
+	const UE::GizmoRenderingUtil::ISceneViewInterface* View, 
+	const FVector& Location, 
+	const float InScale, 
+	FVector& OutFlattenScale)
+{
+	const FMatrix& ViewMatrix = View->GetViewMatrix();
+	bool bIsPerspective = View->GetProjectionMatrix().M[3][3] < 1.0f;
 	bool bIsOrthoXY = !bIsPerspective && FMath::Abs(ViewMatrix.M[2][2]) > 0.0f;
 	bool bIsOrthoXZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[1][2]) > 0.0f;
 	bool bIsOrthoYZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[0][2]) > 0.0f;
-	float UniformScale = static_cast<float> (InScale * View->WorldToScreen(Location).W * (4.0 / View->UnscaledViewRect.Width() / View->ViewMatrices.GetProjectionMatrix().M[0][0]));
+	float UniformScale = static_cast<float> (InScale * View->WorldToScreen(Location).W * (4.0 / View->GetUnscaledViewRect().Width() / View->GetProjectionMatrix().M[0][0]));
 
 	// Clamp to tolerance to prevent division by zero.
 	// @todo change to use MathUtil<RealType>::ZeroTolerance and TMathUtil<RealType>::SignNonZero(Value)
@@ -186,7 +200,13 @@ float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 
 UMaterialInterface* UE::GizmoRenderingUtil::GetDefaultGizmoComponentMaterial(const FLinearColor& Color, UObject* Outer)
 {
-	UMaterialInterface* Material = LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/GizmoComponentMaterial"));
+	return GetDefaultGizmoComponentMaterial(Color, FDefaultGizmoMaterialExtraParams(), Outer);
+}
+
+UMaterialInterface* UE::GizmoRenderingUtil::GetDefaultGizmoComponentMaterial(const FLinearColor & Color, const FDefaultGizmoMaterialExtraParams & Params, UObject * Outer)
+{
+	UMaterialInterface* Material = Params.bDimOccluded ? LoadObject<UMaterial>(nullptr, TEXT("/Engine/InteractiveToolsFramework/Materials/GizmoComponentMaterial"))
+		: LoadObject<UMaterial>(nullptr, TEXT("/Engine/InteractiveToolsFramework/Materials/GizmoComponentMaterial_NotDimmed"));
 	if (Material == nullptr)
 	{
 		return nullptr;

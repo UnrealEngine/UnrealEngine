@@ -28,16 +28,19 @@ public:
 	public:
 		void ResetFromSceneView(const FSceneView& SceneView)
 		{
+			ProjectionMatrix = SceneView.ViewMatrices.GetProjectionMatrix();
 			ViewMatrix = SceneView.ViewMatrices.GetViewMatrix();
 			InvViewMatrix = SceneView.ViewMatrices.GetInvViewMatrix();
 			ViewProjectionMatrix = SceneView.ViewMatrices.GetViewProjectionMatrix();
 		}
 
+		const FMatrix& GetProjectionMatrix() const { return ProjectionMatrix; }
 		const FMatrix& GetViewMatrix() const { return ViewMatrix; }
 		const FMatrix& GetInvViewMatrix() const { return InvViewMatrix; }
 		const FMatrix& GetViewProjectionMatrix() const { return ViewProjectionMatrix; }
 
 	protected:
+		FMatrix ProjectionMatrix;
 		FMatrix ViewMatrix;
 		FMatrix InvViewMatrix;
 		FMatrix ViewProjectionMatrix;
@@ -58,6 +61,7 @@ public:
 	FVector GetViewRight() const override { return ViewMatrices.GetViewMatrix().GetColumn(0); }
 	FVector GetViewUp() const override { return ViewMatrices.GetViewMatrix().GetColumn(1); }
 	FVector GetViewDirection() const override { return ViewMatrices.GetViewMatrix().GetColumn(2); }
+	const FMatrix& GetProjectionMatrix() const override { return ViewMatrices.GetProjectionMatrix(); }
 	const FMatrix& GetViewMatrix() const override { return ViewMatrices.GetViewMatrix(); }
 	bool IsPerspectiveProjection() const override { return bIsPerspectiveProjection; }
 
