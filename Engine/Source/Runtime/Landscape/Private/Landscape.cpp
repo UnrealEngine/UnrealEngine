@@ -4159,6 +4159,9 @@ void ALandscapeProxy::PostLoad()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::PostLoad);
 
+	// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
+	bHadLayersContentAtPostLoadTime = bHasLayersContent;
+
 	Super::PostLoad();
 
 	PostLoadFixupLandscapeGuidsIfInstanced();
@@ -5613,16 +5616,13 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 
 		Proxy->UpdateCachedHasLayersContent(true);
 
-		// Cache the value at this point as CreateLandscapeInfo (-> RegisterActor) might create/destroy layers content if there was a mismatch between landscape & proxy
-		// Check the actual flag here not HasLayersContent() which could return true if the LandscapeActorRef is valid.
-		bool bHasLayersContentBefore = Proxy->bHasLayersContent;
-
+		bool bHasLayersContentBefore = Proxy->bHadLayersContentAtPostLoadTime;
 		check(Proxy->WeightmapFixupVersion == Proxy->CurrentVersion);
-
 		const bool bNeedOldDataMigration = !bHasLayersContentBefore && CanHaveLayersContent();
 		if (bNeedOldDataMigration && LandscapeActor->HasLayersContent())
 		{
 			LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
+			Proxy->bHadLayersContentAtPostLoadTime = false;
 		}
 	}
 #endif // WITH_EDITOR
