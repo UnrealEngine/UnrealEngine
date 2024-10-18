@@ -141,7 +141,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string AssetPath(TCHAR_TO_ANSI(*Payload.AssetPath));
+			const std::string AssetPath(TCHAR_TO_UTF8(*Payload.AssetPath));
 			const pxr::SdfPath UsdPrimPath(Payload.PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(Payload.LayerOffset.Offset, Payload.LayerOffset.Scale);
 
@@ -161,7 +161,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string UsdIdentifier(TCHAR_TO_ANSI(*Identifier));
+			const std::string UsdIdentifier(TCHAR_TO_UTF8(*Identifier));
 			const pxr::SdfPath UsdPrimPath(PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(LayerOffset.Offset, LayerOffset.Scale);
 
@@ -184,7 +184,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string UsdIdentifier(TCHAR_TO_ANSI(*Identifier));
+			const std::string UsdIdentifier(TCHAR_TO_UTF8(*Identifier));
 			const pxr::SdfLayerOffset UsdLayerOffset(LayerOffset.Offset, LayerOffset.Scale);
 
 			return Impl->PxrUsdPrim.Get().GetPayloads().AddPayload(UsdIdentifier, UsdLayerOffset, static_cast<pxr::UsdListPosition>(Position));
@@ -218,7 +218,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string AssetPath(TCHAR_TO_ANSI(*Payload.AssetPath));
+			const std::string AssetPath(TCHAR_TO_UTF8(*Payload.AssetPath));
 			const pxr::SdfPath UsdPrimPath(Payload.PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(Payload.LayerOffset.Offset, Payload.LayerOffset.Scale);
 
@@ -257,7 +257,7 @@ namespace UE
 
 			for (const FSdfPayload& Item : Items)
 			{
-				const std::string AssetPath(TCHAR_TO_ANSI(*Item.AssetPath));
+				const std::string AssetPath(TCHAR_TO_UTF8(*Item.AssetPath));
 				const pxr::SdfPath UsdPrimPath(Item.PrimPath);
 				const pxr::SdfLayerOffset UsdLayerOffset(Item.LayerOffset.Offset, Item.LayerOffset.Scale);
 

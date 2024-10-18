@@ -455,15 +455,15 @@ FName UnrealIdentifiers::LightSourceAnglePropertyName = GET_MEMBER_NAME_CHECKED(
 
 FString UnrealIdentifiers::MaterialAllPurposeText = TEXT("allPurpose");
 #if USE_USD_SDK
-FString UnrealIdentifiers::MaterialAllPurpose = ANSI_TO_TCHAR(pxr::UsdShadeTokens->allPurpose.GetString().c_str());
-FString UnrealIdentifiers::MaterialPreviewPurpose = ANSI_TO_TCHAR(pxr::UsdShadeTokens->preview.GetString().c_str());
-FString UnrealIdentifiers::MaterialFullPurpose = ANSI_TO_TCHAR(pxr::UsdShadeTokens->full.GetString().c_str());
-FString UnrealIdentifiers::PrimvarsDisplayColor = ANSI_TO_TCHAR(pxr::UsdGeomTokens->primvarsDisplayColor.GetString().c_str());
-FString UnrealIdentifiers::PrimvarsDisplayOpacity = ANSI_TO_TCHAR(pxr::UsdGeomTokens->primvarsDisplayOpacity.GetString().c_str());
-FString UnrealIdentifiers::DoubleSided = ANSI_TO_TCHAR(pxr::UsdGeomTokens->doubleSided.GetString().c_str());
-FString UnrealIdentifiers::ModelDrawMode = ANSI_TO_TCHAR(pxr::UsdGeomTokens->modelDrawMode.GetString().c_str());
-FString UnrealIdentifiers::ModelApplyDrawMode = ANSI_TO_TCHAR(pxr::UsdGeomTokens->modelApplyDrawMode.GetString().c_str());
-FString UnrealIdentifiers::UsdNamespaceDelimiter = ANSI_TO_TCHAR(pxr::SdfPathTokens->namespaceDelimiter.GetString().c_str());
+FString UnrealIdentifiers::MaterialAllPurpose = UTF8_TO_TCHAR(pxr::UsdShadeTokens->allPurpose.GetString().c_str());
+FString UnrealIdentifiers::MaterialPreviewPurpose = UTF8_TO_TCHAR(pxr::UsdShadeTokens->preview.GetString().c_str());
+FString UnrealIdentifiers::MaterialFullPurpose = UTF8_TO_TCHAR(pxr::UsdShadeTokens->full.GetString().c_str());
+FString UnrealIdentifiers::PrimvarsDisplayColor = UTF8_TO_TCHAR(pxr::UsdGeomTokens->primvarsDisplayColor.GetString().c_str());
+FString UnrealIdentifiers::PrimvarsDisplayOpacity = UTF8_TO_TCHAR(pxr::UsdGeomTokens->primvarsDisplayOpacity.GetString().c_str());
+FString UnrealIdentifiers::DoubleSided = UTF8_TO_TCHAR(pxr::UsdGeomTokens->doubleSided.GetString().c_str());
+FString UnrealIdentifiers::ModelDrawMode = UTF8_TO_TCHAR(pxr::UsdGeomTokens->modelDrawMode.GetString().c_str());
+FString UnrealIdentifiers::ModelApplyDrawMode = UTF8_TO_TCHAR(pxr::UsdGeomTokens->modelApplyDrawMode.GetString().c_str());
+FString UnrealIdentifiers::UsdNamespaceDelimiter = UTF8_TO_TCHAR(pxr::SdfPathTokens->namespaceDelimiter.GetString().c_str());
 #else
 FString UnrealIdentifiers::MaterialAllPurpose = TEXT("");
 FString UnrealIdentifiers::MaterialPreviewPurpose = TEXT("preview");
@@ -479,7 +479,7 @@ FString UnrealIdentifiers::UsdNamespaceDelimiter = TEXT(":");
 #if USE_USD_SDK
 // This is largely for show, as the universalRenderContext is an empty string, and FNames created from empty strings equal NAME_None anyway
 // i.e.: NAME_None == FName(TEXT("")) == FName(TEXT("None")) == UnrealIdentifiers::UniversalRenderContext
-const FName UnrealIdentifiers::UniversalRenderContext = ANSI_TO_TCHAR(pxr::UsdShadeTokens->universalRenderContext.GetString().c_str());
+const FName UnrealIdentifiers::UniversalRenderContext = UTF8_TO_TCHAR(pxr::UsdShadeTokens->universalRenderContext.GetString().c_str());
 #else
 const FName UnrealIdentifiers::UniversalRenderContext = NAME_None;
 #endif
@@ -523,12 +523,12 @@ public:
 		Msg += ": ";
 		Msg += Error.GetCommentary();
 
-		UE_LOG(LogUsd, Error, TEXT("%s"), ANSI_TO_TCHAR(Msg.c_str()));
+		UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
 	}
 
 	virtual void IssueFatalError(const pxr::TfCallContext& Context, const std::string& Msg) override
 	{
-		UE_LOG(LogUsd, Error, TEXT("%s"), ANSI_TO_TCHAR(Msg.c_str()));
+		UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
 	}
 
 	virtual void IssueStatus(const pxr::TfStatus& Status) override
@@ -539,7 +539,7 @@ public:
 		Msg += ": ";
 		Msg += Status.GetCommentary();
 
-		UE_LOG(LogUsd, Log, TEXT("%s"), ANSI_TO_TCHAR(Msg.c_str()));
+		UE_LOG(LogUsd, Log, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
 	}
 
 	virtual void IssueWarning(const pxr::TfWarning& Warning) override
@@ -550,7 +550,7 @@ public:
 		Msg += ": ";
 		Msg += Warning.GetCommentary();
 
-		UE_LOG(LogUsd, Warning, TEXT("%s"), ANSI_TO_TCHAR(Msg.c_str()));
+		UE_LOG(LogUsd, Warning, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
 	}
 };
 #else
@@ -647,7 +647,7 @@ TArray<FString> UnrealUSDWrapper::GetAllSupportedFileFormats()
 			continue;
 		}
 
-		Result.Emplace(ANSI_TO_TCHAR(Ext.c_str()));
+		Result.Emplace(UTF8_TO_TCHAR(Ext.c_str()));
 	}
 #endif	  // #if USE_USD_SDK
 
@@ -687,7 +687,7 @@ TArray<FString> UnrealUSDWrapper::GetNativeFileFormats()
 
 	for (const std::string& FileExtension : FileExtensions)
 	{
-		Result.Emplace(ANSI_TO_TCHAR(FileExtension.c_str()));
+		Result.Emplace(UTF8_TO_TCHAR(FileExtension.c_str()));
 	}
 #endif	  // #if USE_USD_SDK
 
@@ -714,7 +714,7 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	OutTextFormats.Reset(TextExtensions.size());
 	for (const std::string& Extension : TextExtensions)
 	{
-		OutTextFormats.Emplace(ANSI_TO_TCHAR(Extension.c_str()));
+		OutTextFormats.Emplace(UTF8_TO_TCHAR(Extension.c_str()));
 	}
 
 	const static std::vector<pxr::TfToken> BinaryFormatIds{
@@ -740,7 +740,7 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	OutPossiblyBinaryFormats.Reset(PossiblyBinaryExtensions.size());
 	for (const std::string& Extension : PossiblyBinaryExtensions)
 	{
-		OutPossiblyBinaryFormats.Emplace(ANSI_TO_TCHAR(Extension.c_str()));
+		OutPossiblyBinaryFormats.Emplace(UTF8_TO_TCHAR(Extension.c_str()));
 	}
 #endif	  // #if USE_USD_SDK
 }
@@ -832,7 +832,7 @@ namespace UE::UnrealUSDWrapper::Private
 
 			for (const FString& AllowedPrimPath : *PopulationMask)
 			{
-				Mask.Add(pxr::SdfPath{TCHAR_TO_ANSI(*AllowedPrimPath)});
+				Mask.Add(pxr::SdfPath{TCHAR_TO_UTF8(*AllowedPrimPath)});
 			}
 		}
 
@@ -846,8 +846,8 @@ namespace UE::UnrealUSDWrapper::Private
 		RootIdentifierStr.RemoveFromStart(UnrealIdentifiers::IdentifierPrefix);
 		SessionIdentifierStr.RemoveFromStart(UnrealIdentifiers::IdentifierPrefix);
 
-		pxr::SdfLayerRefPtr RootLayer = pxr::SdfLayer::FindOrOpen(TCHAR_TO_ANSI(*RootIdentifierStr));
-		pxr::SdfLayerRefPtr SessionLayer = pxr::SdfLayer::FindOrOpen(TCHAR_TO_ANSI(*SessionIdentifierStr));
+		pxr::SdfLayerRefPtr RootLayer = pxr::SdfLayer::FindOrOpen(TCHAR_TO_UTF8(*RootIdentifierStr));
+		pxr::SdfLayerRefPtr SessionLayer = pxr::SdfLayer::FindOrOpen(TCHAR_TO_UTF8(*SessionIdentifierStr));
 		if (RootLayer)
 		{
 			if (PopulationMask)
@@ -993,7 +993,7 @@ UE::FUsdStage UnrealUSDWrapper::NewStage(const TCHAR* FilePath)
 #if USE_USD_SDK
 	FScopedUsdAllocs UsdAllocs;
 
-	UE::FUsdStage UsdStage(pxr::UsdStage::CreateNew(TCHAR_TO_ANSI(FilePath)));
+	UE::FUsdStage UsdStage(pxr::UsdStage::CreateNew(TCHAR_TO_UTF8(FilePath)));
 	if (UsdStage)
 	{
 		pxr::UsdGeomSetStageUpAxis(UsdStage, pxr::UsdGeomTokens->z);
@@ -1035,7 +1035,7 @@ UE::FUsdStage UnrealUSDWrapper::GetClipboardStage()
 	{
 		// Use this specific name so that we can check for it on our automated tests
 		pxr::UsdStageCacheContext StageCacheContext{pxr::UsdUtilsStageCache::Get()};
-		ClipboardStage = UE::FUsdStage{pxr::UsdStage::CreateInMemory(TCHAR_TO_ANSI(TEXT("unreal_clipboard_layer")))};
+		ClipboardStage = UE::FUsdStage{pxr::UsdStage::CreateInMemory(TCHAR_TO_UTF8(TEXT("unreal_clipboard_layer")))};
 
 		pxr::UsdGeomSetStageUpAxis(ClipboardStage, pxr::UsdGeomTokens->z);
 	}

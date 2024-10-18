@@ -349,17 +349,17 @@ namespace UnrealToUsd
 
 	TUsdStore<pxr::SdfPath> ConvertPath(const TCHAR* InString)
 	{
-		return MakeUsdStore<pxr::SdfPath>(TCHAR_TO_ANSI(InString));
+		return MakeUsdStore<pxr::SdfPath>(TCHAR_TO_UTF8(InString));
 	}
 
 	TUsdStore<std::string> ConvertName(const FName& InName)
 	{
-		return MakeUsdStore<std::string>(TCHAR_TO_ANSI(*InName.ToString()));
+		return MakeUsdStore<std::string>(TCHAR_TO_UTF8(*InName.ToString()));
 	}
 
 	TUsdStore<pxr::TfToken> ConvertToken(const TCHAR* InString)
 	{
-		return MakeUsdStore<pxr::TfToken>(TCHAR_TO_ANSI(InString));
+		return MakeUsdStore<pxr::TfToken>(TCHAR_TO_UTF8(InString));
 	}
 
 	pxr::GfVec4f ConvertColor(const FLinearColor& InValue)

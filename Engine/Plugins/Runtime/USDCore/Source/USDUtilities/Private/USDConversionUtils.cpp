@@ -1819,13 +1819,13 @@ TArray<UE::FUsdPrim> UsdUtils::GetAllPrimsOfType(
 	TArray<UE::FUsdPrim> Result;
 
 #if USE_USD_SDK
-	const pxr::TfType SchemaType = pxr::TfType::FindByName(TCHAR_TO_ANSI(SchemaName));
+	const pxr::TfType SchemaType = pxr::TfType::FindByName(TCHAR_TO_UTF8(SchemaName));
 
 	TArray<TUsdStore<pxr::TfType>> ExcludeSchemaTypes;
 	ExcludeSchemaTypes.Reserve(ExcludeSchemaNames.Num());
 	for (const TCHAR* ExcludeSchemaName : ExcludeSchemaNames)
 	{
-		ExcludeSchemaTypes.Add(pxr::TfType(pxr::TfType::FindByName(TCHAR_TO_ANSI(ExcludeSchemaName))));
+		ExcludeSchemaTypes.Add(pxr::TfType(pxr::TfType::FindByName(TCHAR_TO_UTF8(ExcludeSchemaName))));
 	}
 
 	auto UsdPruneChildren = [&PruneChildren](const pxr::UsdPrim& ChildPrim) -> bool

@@ -212,7 +212,7 @@ namespace UE
 	FName FSdfPrimSpec::GetTypeName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrSdfPrimSpec.Get()->GetTypeName().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrSdfPrimSpec.Get()->GetTypeName().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -221,7 +221,7 @@ namespace UE
 	FName FSdfPrimSpec::GetName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrSdfPrimSpec.Get()->GetName().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrSdfPrimSpec.Get()->GetName().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK

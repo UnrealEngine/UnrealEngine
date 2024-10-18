@@ -365,13 +365,13 @@ namespace UE::USDListener::Private
 		{
 			UsdUtils::FAttributeChange& ConvertedAttributeChange = OutConverted.AttributeChanges.Emplace_GetRef();
 
-			const FString FieldToken = ANSI_TO_TCHAR(AttributeChange.first.GetString().c_str());
+			const FString FieldToken = UTF8_TO_TCHAR(AttributeChange.first.GetString().c_str());
 
 			// For regular properties (most common case) FullFieldPath will already carry the property and FieldToken will be "default",
 			// "timeSamples", "variability", etc.
 			if (ChangedObject.IsPropertyPath())
 			{
-				ConvertedAttributeChange.PropertyName = ANSI_TO_TCHAR(ChangedObject.GetName().c_str());
+				ConvertedAttributeChange.PropertyName = UTF8_TO_TCHAR(ChangedObject.GetName().c_str());
 				ConvertedAttributeChange.Field = FieldToken;
 			}
 			// For stage properties it seems like USD likes to send just "/" as the FullFieldPath, and the actual property name in FieldToken (e.g.
@@ -397,7 +397,7 @@ namespace UE::USDListener::Private
 
 			if (ChangedObject.IsPropertyPath())
 			{
-				ConvertedAttributeChange.PropertyName = ANSI_TO_TCHAR(ChangedObject.GetName().c_str());
+				ConvertedAttributeChange.PropertyName = UTF8_TO_TCHAR(ChangedObject.GetName().c_str());
 			}
 		}
 
@@ -445,13 +445,13 @@ namespace UE::USDListener::Private
 		for (const std::pair<std::string, pxr::SdfChangeList::SubLayerChangeType>& SubLayerChange : Entry.subLayerChanges)
 		{
 			OutConverted.SubLayerChanges.Add(TPair<FString, UsdUtils::ESubLayerChangeType>(
-				ANSI_TO_TCHAR(SubLayerChange.first.c_str()),
+				UTF8_TO_TCHAR(SubLayerChange.first.c_str()),
 				static_cast<UsdUtils::ESubLayerChangeType>(SubLayerChange.second)
 			));
 		}
 
-		OutConverted.OldPath = ANSI_TO_TCHAR(Entry.oldPath.GetString().c_str());
-		OutConverted.OldIdentifier = ANSI_TO_TCHAR(Entry.oldIdentifier.c_str());
+		OutConverted.OldPath = UTF8_TO_TCHAR(Entry.oldPath.GetString().c_str());
+		OutConverted.OldIdentifier = UTF8_TO_TCHAR(Entry.oldIdentifier.c_str());
 	}
 
 	bool ConvertPathRange(const pxr::UsdNotice::ObjectsChanged::PathRange& PathRange, UsdUtils::FObjectChangesByPath& OutChanges)
@@ -464,7 +464,7 @@ namespace UE::USDListener::Private
 
 		for (UsdNotice::ObjectsChanged::PathRange::const_iterator It = PathRange.begin(); It != PathRange.end(); ++It)
 		{
-			const FString PrimPath = ANSI_TO_TCHAR(It->GetAbsoluteRootOrPrimPath().GetAsString().c_str());
+			const FString PrimPath = UTF8_TO_TCHAR(It->GetAbsoluteRootOrPrimPath().GetAsString().c_str());
 
 			if (pxr::UsdPrim::IsPathInPrototype(UE::FSdfPath(*PrimPath)))
 			{
@@ -472,7 +472,7 @@ namespace UE::USDListener::Private
 			}
 
 			// Something like "/Root/Prim.some_field", or "/"
-			const FString FullFieldPath = ANSI_TO_TCHAR(It->GetAsString().c_str());
+			const FString FullFieldPath = UTF8_TO_TCHAR(It->GetAsString().c_str());
 
 			TArray<UsdUtils::FSdfChangeListEntry>& ConvertedChanges = OutChanges.FindOrAdd(PrimPath);
 
@@ -549,7 +549,7 @@ namespace UE::USDListener::Private
 				{
 					for (UsdUtils::FAttributeChange& Change : ChangeIt->AttributeChanges)
 					{
-						if (Change.PropertyName == ANSI_TO_TCHAR(pxr::UsdGeomTokens->visibility.GetString().c_str()))
+						if (Change.PropertyName == UTF8_TO_TCHAR(pxr::UsdGeomTokens->visibility.GetString().c_str()))
 						{
 							bUpgrade = true;
 							break;
@@ -835,7 +835,7 @@ void FUsdListenerImpl::HandleLayersChangedNotice(const pxr::SdfNotice::LayersDid
 				const pxr::SdfChangeList::Entry::_Flags& Flags = Change.second.flags;
 				if (Flags.didReloadContent)
 				{
-					LayersNames.Add(ANSI_TO_TCHAR(ChangeVecItem.first->GetIdentifier().c_str()));
+					LayersNames.Add(UTF8_TO_TCHAR(ChangeVecItem.first->GetIdentifier().c_str()));
 				}
 			}
 		}

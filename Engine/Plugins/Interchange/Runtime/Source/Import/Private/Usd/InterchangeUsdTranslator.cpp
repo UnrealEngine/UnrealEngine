@@ -819,7 +819,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			bool bHasShaderGraph = false;
 			if (MaterialX::DocumentPtr Document = UsdToUnreal::CreateSurfaceMaterial(Prim, TranslatorSettings ? *RenderContext.ToString() : nullptr))
 			{
-				if (MaterialX::NodePtr SurfaceMaterial = Document->getNode(TCHAR_TO_ANSI(*Prim.GetName().ToString())))
+				if (MaterialX::NodePtr SurfaceMaterial = Document->getNode(TCHAR_TO_UTF8(*Prim.GetName().ToString())))
 				{
 					try
 					{
@@ -835,7 +835,7 @@ namespace UE::InterchangeUsdTranslator::Private
 					}
 					catch (std::exception& Exception)
 					{
-						UE_LOG(LogUsd, Error, TEXT("%s"), ANSI_TO_TCHAR(Exception.what()));
+						UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
 					}
 				}
 
@@ -2511,9 +2511,9 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	// allocate/deallocate on its own allocator.
 	MeshOptions.RenderContext = Settings->RenderContext == UnrealIdentifiers::UniversalRenderContext
 									? pxr::UsdShadeTokens->universalRenderContext
-									: pxr::TfToken{TCHAR_TO_ANSI(*Settings->RenderContext.ToString())};
+									: pxr::TfToken{TCHAR_TO_UTF8(*Settings->RenderContext.ToString())};
 	MeshOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone() ? pxr::UsdShadeTokens->allPurpose
-																	 : pxr::TfToken{TCHAR_TO_ANSI(*Settings->MaterialPurpose.ToString())};
+																	 : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};
 
 	// Traverse stage and emit translated nodes
 	FTraversalInfo Info;

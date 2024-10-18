@@ -28,7 +28,7 @@ namespace UE
 				: PxrSdfPath(InSdfPath)
 			{
 #if ENABLE_USD_DEBUG_PATH
-				DebugPath = FString(ANSI_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
+				DebugPath = FString(UTF8_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
 #endif
 			}
 
@@ -36,7 +36,7 @@ namespace UE
 				: PxrSdfPath(MoveTemp(InSdfPath))
 			{
 #if ENABLE_USD_DEBUG_PATH
-				DebugPath = FString(ANSI_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
+				DebugPath = FString(UTF8_TO_TCHAR(PxrSdfPath.Get().GetString().c_str()));
 #endif
 			}
 
@@ -67,7 +67,7 @@ namespace UE
 		FScopedUnrealAllocs UnrealAllocs;
 		Impl = MakeUnique<Internal::FSdfPathImpl>(
 			FCString::Strlen(InPath) == 0 ? pxr::SdfPath()	  // USD gives a warning if we construct with an empty string
-										  : pxr::SdfPath(TCHAR_TO_ANSI(InPath))
+										  : pxr::SdfPath(TCHAR_TO_UTF8(InPath))
 		);
 #endif	  // #if USE_USD_SDK
 	}
@@ -250,7 +250,7 @@ namespace UE
 	FString FSdfPath::GetName() const
 	{
 #if USE_USD_SDK
-		return FString(ANSI_TO_TCHAR(Impl->PxrSdfPath.Get().GetName().c_str()));
+		return FString(UTF8_TO_TCHAR(Impl->PxrSdfPath.Get().GetName().c_str()));
 #else
 		return FString();
 #endif	  // #if USE_USD_SDK
@@ -259,7 +259,7 @@ namespace UE
 	FString FSdfPath::GetElementString() const
 	{
 #if USE_USD_SDK
-		return FString(ANSI_TO_TCHAR(Impl->PxrSdfPath.Get().GetElementString().c_str()));
+		return FString(UTF8_TO_TCHAR(Impl->PxrSdfPath.Get().GetElementString().c_str()));
 #else
 		return FString();
 #endif	  // #if USE_USD_SDK
@@ -277,7 +277,7 @@ namespace UE
 	FSdfPath FSdfPath::ReplaceName(const TCHAR* NewLeafName) const
 	{
 #if USE_USD_SDK
-		return FSdfPath(Impl->PxrSdfPath.Get().ReplaceName(pxr::TfToken(TCHAR_TO_ANSI(NewLeafName))));
+		return FSdfPath(Impl->PxrSdfPath.Get().ReplaceName(pxr::TfToken(TCHAR_TO_UTF8(NewLeafName))));
 #else
 		return FSdfPath();
 #endif	  // #if USE_USD_SDK
@@ -313,7 +313,7 @@ namespace UE
 	FSdfPath FSdfPath::AppendChild(const TCHAR* ChildName) const
 	{
 #if USE_USD_SDK
-		return FSdfPath(Impl->PxrSdfPath.Get().AppendChild(pxr::TfToken(TCHAR_TO_ANSI(ChildName))));
+		return FSdfPath(Impl->PxrSdfPath.Get().AppendChild(pxr::TfToken(TCHAR_TO_UTF8(ChildName))));
 #else
 		return FSdfPath();
 #endif	  // #if USE_USD_SDK
@@ -322,7 +322,7 @@ namespace UE
 	FSdfPath FSdfPath::AppendProperty(FName PropertyName) const
 	{
 #if USE_USD_SDK
-		return FSdfPath(Impl->PxrSdfPath.Get().AppendProperty(pxr::TfToken(TCHAR_TO_ANSI(*PropertyName.ToString()))));
+		return FSdfPath(Impl->PxrSdfPath.Get().AppendProperty(pxr::TfToken(TCHAR_TO_UTF8(*PropertyName.ToString()))));
 #else
 		return FSdfPath();
 #endif	  // #if USE_USD_SDK
@@ -340,7 +340,7 @@ namespace UE
 	FString FSdfPath::GetString() const
 	{
 #if USE_USD_SDK
-		return FString(ANSI_TO_TCHAR(Impl->PxrSdfPath.Get().GetString().c_str()));
+		return FString(UTF8_TO_TCHAR(Impl->PxrSdfPath.Get().GetString().c_str()));
 #else
 		return FString();
 #endif	  // #if USE_USD_SDK
@@ -357,7 +357,7 @@ namespace UE
 
 		for (const pxr::SdfPath& UsdPrefix : UsdPrefixes)
 		{
-			Result.Add(UE::FSdfPath{ANSI_TO_TCHAR(UsdPrefix.GetString().c_str())});
+			Result.Add(UE::FSdfPath{UTF8_TO_TCHAR(UsdPrefix.GetString().c_str())});
 		}
 #endif	  // #if USE_USD_SDK
 		return Result;

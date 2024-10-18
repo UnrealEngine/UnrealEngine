@@ -127,7 +127,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 
-		return FString(ANSI_TO_TCHAR(Impl->PxrVtValue.Get().GetTypeName().c_str()));
+		return FString(UTF8_TO_TCHAR(Impl->PxrVtValue.Get().GetTypeName().c_str()));
 #else
 		return FString();
 #endif	  // #if USE_USD_SDK

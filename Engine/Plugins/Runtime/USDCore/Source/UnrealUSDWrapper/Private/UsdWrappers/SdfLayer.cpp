@@ -261,7 +261,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			return ANSI_TO_TCHAR(Ptr->GetComment().c_str());
+			return UTF8_TO_TCHAR(Ptr->GetComment().c_str());
 		}
 #endif	  // #if USE_USD_SDK
 		return {};
@@ -274,7 +274,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			Ptr->SetComment(TCHAR_TO_ANSI(Comment));
+			Ptr->SetComment(TCHAR_TO_UTF8(Comment));
 		}
 #endif	  // #if USE_USD_SDK
 	}
@@ -317,10 +317,10 @@ namespace UE
 		std::map<std::string, std::string> UsdFileFormatArguments;
 		for (const TPair<FString, FString>& Pair : FileFormatArguments)
 		{
-			UsdFileFormatArguments.insert({TCHAR_TO_ANSI(*Pair.Key), TCHAR_TO_ANSI(*Pair.Value)});
+			UsdFileFormatArguments.insert({TCHAR_TO_UTF8(*Pair.Key), TCHAR_TO_UTF8(*Pair.Value)});
 		}
 
-		return FSdfLayer(pxr::SdfLayer::FindOrOpen(TCHAR_TO_ANSI(Identifier), UsdFileFormatArguments));
+		return FSdfLayer(pxr::SdfLayer::FindOrOpen(TCHAR_TO_UTF8(Identifier), UsdFileFormatArguments));
 #else
 		return FSdfLayer();
 #endif	  // #if USE_USD_SDK
@@ -335,10 +335,10 @@ namespace UE
 		std::map<std::string, std::string> UsdFileFormatArguments;
 		for (const TPair<FString, FString>& Pair : FileFormatArguments)
 		{
-			UsdFileFormatArguments.insert({TCHAR_TO_ANSI(*Pair.Key), TCHAR_TO_ANSI(*Pair.Value)});
+			UsdFileFormatArguments.insert({TCHAR_TO_UTF8(*Pair.Key), TCHAR_TO_UTF8(*Pair.Value)});
 		}
 
-		return FSdfLayer(pxr::SdfLayer::CreateNew(TCHAR_TO_ANSI(Identifier), UsdFileFormatArguments));
+		return FSdfLayer(pxr::SdfLayer::CreateNew(TCHAR_TO_UTF8(Identifier), UsdFileFormatArguments));
 #else
 		return FSdfLayer();
 #endif	  // #if USE_USD_SDK
@@ -358,7 +358,7 @@ namespace UE
 			for (std::map<std::string, std::string>::const_iterator Iter = UsdFileFormatArguments.cbegin(); Iter != UsdFileFormatArguments.cend();
 				 ++Iter)
 			{
-				FileFormatArguments.Add(ANSI_TO_TCHAR(Iter->first.c_str()), ANSI_TO_TCHAR(Iter->second.c_str()));
+				FileFormatArguments.Add(UTF8_TO_TCHAR(Iter->first.c_str()), UTF8_TO_TCHAR(Iter->second.c_str()));
 			}
 		}
 #endif	  // #if USE_USD_SDK
@@ -392,7 +392,7 @@ namespace UE
 			Results.Reserve(AssetDependencies.size());
 			for (const std::string& AssetDependency : AssetDependencies)
 			{
-				Results.Add(ANSI_TO_TCHAR(AssetDependency.c_str()));
+				Results.Add(UTF8_TO_TCHAR(AssetDependency.c_str()));
 			}
 		}
 #endif	  // #if USE_USD_SDK
@@ -407,8 +407,8 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 			return Ptr->UpdateCompositionAssetDependency(
-				TCHAR_TO_ANSI(OldAssetPath),
-				(NewAssetPath != nullptr) ? TCHAR_TO_ANSI(NewAssetPath) : std::string()
+				TCHAR_TO_UTF8(OldAssetPath),
+				(NewAssetPath != nullptr) ? TCHAR_TO_UTF8(NewAssetPath) : std::string()
 			);
 		}
 #endif	  // #if USE_USD_SDK
@@ -422,7 +422,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			return FString(ANSI_TO_TCHAR(Ptr->GetRealPath().c_str()));
+			return FString(UTF8_TO_TCHAR(Ptr->GetRealPath().c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -436,7 +436,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			return FString(ANSI_TO_TCHAR(Ptr->GetIdentifier().c_str()));
+			return FString(UTF8_TO_TCHAR(Ptr->GetIdentifier().c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -450,7 +450,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			return FString(ANSI_TO_TCHAR(Ptr->GetDisplayName().c_str()));
+			return FString(UTF8_TO_TCHAR(Ptr->GetDisplayName().c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -464,7 +464,7 @@ namespace UE
 		if (const PtrType& Ptr = Impl->GetInner())
 		{
 			FScopedUsdAllocs UsdAllocs;
-			return FString(ANSI_TO_TCHAR(Ptr->ComputeAbsolutePath(TCHAR_TO_ANSI(*AssetPath)).c_str()));
+			return FString(UTF8_TO_TCHAR(Ptr->ComputeAbsolutePath(TCHAR_TO_UTF8(*AssetPath)).c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -890,10 +890,10 @@ namespace UE
 			std::map<std::string, std::string> UsdFileFormatArguments;
 			for (const TPair<FString, FString>& Pair : FileFormatArguments)
 			{
-				UsdFileFormatArguments.insert({TCHAR_TO_ANSI(*Pair.Key), TCHAR_TO_ANSI(*Pair.Value)});
+				UsdFileFormatArguments.insert({TCHAR_TO_UTF8(*Pair.Key), TCHAR_TO_UTF8(*Pair.Value)});
 			}
 
-			return Ptr->Export(TCHAR_TO_ANSI(Filename), TCHAR_TO_ANSI(*Comment), UsdFileFormatArguments);
+			return Ptr->Export(TCHAR_TO_UTF8(Filename), TCHAR_TO_UTF8(*Comment), UsdFileFormatArguments);
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -926,7 +926,7 @@ namespace UE
 	{
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
-		return FString(ANSI_TO_TCHAR(pxr::SdfComputeAssetPathRelativeToLayer(pxr::SdfLayerRefPtr(Anchor), TCHAR_TO_ANSI(AssetPath)).c_str()));
+		return FString(UTF8_TO_TCHAR(pxr::SdfComputeAssetPathRelativeToLayer(pxr::SdfLayerRefPtr(Anchor), TCHAR_TO_UTF8(AssetPath)).c_str()));
 #else
 		return FString();
 #endif	  // #if USE_USD_SDK

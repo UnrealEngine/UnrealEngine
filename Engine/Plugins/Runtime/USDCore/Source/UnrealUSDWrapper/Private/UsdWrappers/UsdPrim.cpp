@@ -245,7 +245,7 @@ namespace UE
 
 		for (const pxr::TfToken& UsdSchema : UsdAppliedSchemas)
 		{
-			AppliedSchemas.Add(ANSI_TO_TCHAR(UsdSchema.GetString().c_str()));
+			AppliedSchemas.Add(UTF8_TO_TCHAR(UsdSchema.GetString().c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -257,7 +257,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
 
 		return Impl->PxrUsdPrim.Get().IsA(UsdSchemaIdentifier);
 #else
@@ -270,7 +270,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
 
 		return Impl->PxrUsdPrim.Get().HasAPI(UsdSchemaIdentifier);
 #else
@@ -283,8 +283,8 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
-		const pxr::TfToken UsdInstanceName(TCHAR_TO_ANSI(*InstanceName.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdInstanceName(TCHAR_TO_UTF8(*InstanceName.ToString()));
 
 		return Impl->PxrUsdPrim.Get().HasAPI(UsdSchemaIdentifier, UsdInstanceName);
 #else
@@ -310,14 +310,14 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
 
 		std::string WhyNot;
 		bResult = Impl->PxrUsdPrim.Get().CanApplyAPI(UsdSchemaIdentifier, OutWhyNot != nullptr ? &WhyNot : nullptr);
 
 		if (!bResult && OutWhyNot != nullptr)
 		{
-			*OutWhyNot = ANSI_TO_TCHAR(WhyNot.c_str());
+			*OutWhyNot = UTF8_TO_TCHAR(WhyNot.c_str());
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -331,15 +331,15 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
-		const pxr::TfToken UsdInstanceName(TCHAR_TO_ANSI(*InstanceName.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdInstanceName(TCHAR_TO_UTF8(*InstanceName.ToString()));
 
 		std::string WhyNot;
 		bResult = Impl->PxrUsdPrim.Get().CanApplyAPI(UsdSchemaIdentifier, UsdInstanceName, OutWhyNot != nullptr ? &WhyNot : nullptr);
 
 		if (!bResult && OutWhyNot != nullptr)
 		{
-			*OutWhyNot = ANSI_TO_TCHAR(WhyNot.c_str());
+			*OutWhyNot = UTF8_TO_TCHAR(WhyNot.c_str());
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -351,7 +351,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
 
 		return Impl->PxrUsdPrim.Get().ApplyAPI(UsdSchemaIdentifier);
 #else
@@ -364,8 +364,8 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
-		const pxr::TfToken UsdInstanceName(TCHAR_TO_ANSI(*InstanceName.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdInstanceName(TCHAR_TO_UTF8(*InstanceName.ToString()));
 
 		return Impl->PxrUsdPrim.Get().ApplyAPI(UsdSchemaIdentifier, UsdInstanceName);
 #else
@@ -378,7 +378,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
 
 		return Impl->PxrUsdPrim.Get().RemoveAPI(UsdSchemaIdentifier);
 #else
@@ -391,8 +391,8 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs Allocs;
 
-		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_ANSI(*SchemaIdentifier.ToString()));
-		const pxr::TfToken UsdInstanceName(TCHAR_TO_ANSI(*InstanceName.ToString()));
+		const pxr::TfToken UsdSchemaIdentifier(TCHAR_TO_UTF8(*SchemaIdentifier.ToString()));
+		const pxr::TfToken UsdInstanceName(TCHAR_TO_UTF8(*InstanceName.ToString()));
 
 		return Impl->PxrUsdPrim.Get().RemoveAPI(UsdSchemaIdentifier, UsdInstanceName);
 #else
@@ -421,7 +421,7 @@ namespace UE
 	FName FUsdPrim::GetName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrUsdPrim.Get().GetName().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrUsdPrim.Get().GetName().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -430,7 +430,7 @@ namespace UE
 	FName FUsdPrim::GetTypeName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrUsdPrim.Get().GetTypeName().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrUsdPrim.Get().GetTypeName().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -440,7 +440,7 @@ namespace UE
 	{
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
-		return Impl->PxrUsdPrim.Get().SetTypeName(pxr::TfToken(TCHAR_TO_ANSI(*TypeName.ToString())));
+		return Impl->PxrUsdPrim.Get().SetTypeName(pxr::TfToken(TCHAR_TO_UTF8(*TypeName.ToString())));
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -530,7 +530,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 
-		const std::string UsdVariantSetName(TCHAR_TO_ANSI(*VariantSetName));
+		const std::string UsdVariantSetName(TCHAR_TO_UTF8(*VariantSetName));
 
 		return FUsdVariantSet(Impl->PxrUsdPrim.Get(), UsdVariantSetName);
 #else
@@ -639,7 +639,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 
-		return FUsdAttribute(Impl->PxrUsdPrim.Get().GetAttribute(pxr::TfToken(TCHAR_TO_ANSI(AttrName))));
+		return FUsdAttribute(Impl->PxrUsdPrim.Get().GetAttribute(pxr::TfToken(TCHAR_TO_UTF8(AttrName))));
 #else
 		return FUsdAttribute{};
 #endif	  // #if USE_USD_SDK
@@ -648,7 +648,7 @@ namespace UE
 	bool FUsdPrim::HasAttribute(const TCHAR* AttrName) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdPrim.Get().HasAttribute(pxr::TfToken(TCHAR_TO_ANSI(AttrName)));
+		return Impl->PxrUsdPrim.Get().HasAttribute(pxr::TfToken(TCHAR_TO_UTF8(AttrName)));
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -660,8 +660,8 @@ namespace UE
 		FScopedUsdAllocs UsdAllocs;
 
 		return FUsdAttribute(Impl->PxrUsdPrim.Get().CreateAttribute(
-			pxr::TfToken(TCHAR_TO_ANSI(AttrName)),
-			pxr::SdfSchema::GetInstance().FindType(TCHAR_TO_ANSI(*TypeName.ToString()))
+			pxr::TfToken(TCHAR_TO_UTF8(AttrName)),
+			pxr::SdfSchema::GetInstance().FindType(TCHAR_TO_UTF8(*TypeName.ToString()))
 		));
 #else
 		return FUsdAttribute{};
@@ -673,7 +673,7 @@ namespace UE
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 
-		return FUsdRelationship(Impl->PxrUsdPrim.Get().CreateRelationship(pxr::TfToken(TCHAR_TO_ANSI(RelName)), bCustom));
+		return FUsdRelationship(Impl->PxrUsdPrim.Get().CreateRelationship(pxr::TfToken(TCHAR_TO_UTF8(RelName)), bCustom));
 #else
 		return FUsdRelationship{};
 #endif	  // #if USE_USD_SDK
@@ -682,7 +682,7 @@ namespace UE
 	FUsdRelationship FUsdPrim::GetRelationship(const TCHAR* RelationshipName) const
 	{
 #if USE_USD_SDK
-		return FUsdRelationship(Impl->PxrUsdPrim.Get().GetRelationship(pxr::TfToken(TCHAR_TO_ANSI(RelationshipName))));
+		return FUsdRelationship(Impl->PxrUsdPrim.Get().GetRelationship(pxr::TfToken(TCHAR_TO_UTF8(RelationshipName))));
 #else
 		return FUsdRelationship();
 #endif	  // #if USE_USD_SDK
@@ -707,7 +707,7 @@ namespace UE
 	bool FUsdPrim::HasRelationship(const TCHAR* RelName) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdPrim.Get().HasRelationship(pxr::TfToken(TCHAR_TO_ANSI(RelName)));
+		return Impl->PxrUsdPrim.Get().HasRelationship(pxr::TfToken(TCHAR_TO_UTF8(RelName)));
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -717,7 +717,7 @@ namespace UE
 	{
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
-		return Impl->PxrUsdPrim.Get().RemoveProperty(pxr::TfToken(TCHAR_TO_ANSI(*PropName.ToString())));
+		return Impl->PxrUsdPrim.Get().RemoveProperty(pxr::TfToken(TCHAR_TO_UTF8(*PropName.ToString())));
 #else
 		return false;
 #endif	  // #if USE_USD_SDK

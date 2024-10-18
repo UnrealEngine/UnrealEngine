@@ -164,7 +164,7 @@ namespace UE
 	{
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
-		return ANSI_TO_TCHAR(Impl->PxrSdfAttributeSpec.Get()->GetName().c_str());
+		return UTF8_TO_TCHAR(Impl->PxrSdfAttributeSpec.Get()->GetName().c_str());
 #else
 		return {};
 #endif	  // #if USE_USD_SDK

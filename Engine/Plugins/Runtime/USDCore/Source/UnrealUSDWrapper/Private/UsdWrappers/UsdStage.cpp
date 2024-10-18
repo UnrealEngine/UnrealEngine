@@ -263,10 +263,10 @@ namespace UE
 			std::map<std::string, std::string> UsdFileFormatArguments;
 			for (const TPair<FString, FString>& Pair : FileFormatArguments)
 			{
-				UsdFileFormatArguments.insert({TCHAR_TO_ANSI(*Pair.Key), TCHAR_TO_ANSI(*Pair.Value)});
+				UsdFileFormatArguments.insert({TCHAR_TO_UTF8(*Pair.Key), TCHAR_TO_UTF8(*Pair.Value)});
 			}
 
-			return Ptr->Export(TCHAR_TO_ANSI(FileName), bAddSourceFileComment, UsdFileFormatArguments);
+			return Ptr->Export(TCHAR_TO_UTF8(FileName), bAddSourceFileComment, UsdFileFormatArguments);
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -423,14 +423,14 @@ namespace UE
 			UsdMuteLayers.reserve(MuteLayers.Num());
 			for (const FString& MuteLayer : MuteLayers)
 			{
-				UsdMuteLayers.push_back(TCHAR_TO_ANSI(*MuteLayer));
+				UsdMuteLayers.push_back(TCHAR_TO_UTF8(*MuteLayer));
 			}
 
 			std::vector<std::string> UsdUnmuteLayers;
 			UsdUnmuteLayers.reserve(UnmuteLayers.Num());
 			for (const FString& UnmuteLayer : UnmuteLayers)
 			{
-				UsdUnmuteLayers.push_back(TCHAR_TO_ANSI(*UnmuteLayer));
+				UsdUnmuteLayers.push_back(TCHAR_TO_UTF8(*UnmuteLayer));
 			}
 
 			Ptr->MuteAndUnmuteLayers(UsdMuteLayers, UsdUnmuteLayers);
@@ -446,7 +446,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			return Ptr->IsLayerMuted(TCHAR_TO_ANSI(*LayerIdentifier));
+			return Ptr->IsLayerMuted(TCHAR_TO_UTF8(*LayerIdentifier));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -475,7 +475,7 @@ namespace UE
 #if USE_USD_SDK
 		if (PtrType& Ptr = Impl->GetInner())
 		{
-			return Ptr->GetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, &Value.GetUsdValue());
+			return Ptr->GetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, &Value.GetUsdValue());
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -488,7 +488,7 @@ namespace UE
 #if USE_USD_SDK
 		if (PtrType& Ptr = Impl->GetInner())
 		{
-			return Ptr->HasMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+			return Ptr->HasMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -501,7 +501,7 @@ namespace UE
 #if USE_USD_SDK
 		if (PtrType& Ptr = Impl->GetInner())
 		{
-			return Ptr->SetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, Value.GetUsdValue());
+			return Ptr->SetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, Value.GetUsdValue());
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -514,7 +514,7 @@ namespace UE
 #if USE_USD_SDK
 		if (PtrType& Ptr = Impl->GetInner())
 		{
-			return Ptr->ClearMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+			return Ptr->ClearMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -690,7 +690,7 @@ namespace UE
 #if USE_USD_SDK
 		if (PtrType& Ptr = Impl->GetInner())
 		{
-			return FUsdPrim(Ptr->DefinePrim(Path, pxr::TfToken(TCHAR_TO_ANSI(TypeName))));
+			return FUsdPrim(Ptr->DefinePrim(Path, pxr::TfToken(TCHAR_TO_UTF8(TypeName))));
 		}
 #endif	  // #if USE_USD_SDK
 

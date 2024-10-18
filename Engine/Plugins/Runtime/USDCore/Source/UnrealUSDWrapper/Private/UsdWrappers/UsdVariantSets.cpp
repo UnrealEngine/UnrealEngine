@@ -174,7 +174,7 @@ namespace UE
 		pxr::UsdVariantSet UsdVariantSet = Impl->GetInner();
 		if (UsdVariantSet.IsValid())
 		{
-			const std::string UsdVariantName(TCHAR_TO_ANSI(*VariantName));
+			const std::string UsdVariantName(TCHAR_TO_UTF8(*VariantName));
 
 			return UsdVariantSet.AddVariant(UsdVariantName, static_cast<pxr::UsdListPosition>(Position));
 		}
@@ -203,7 +203,7 @@ namespace UE
 
 			for (const std::string& UsdVariantName : UsdVariantNames)
 			{
-				VariantNames.Emplace(ANSI_TO_TCHAR(UsdVariantName.c_str()));
+				VariantNames.Emplace(UTF8_TO_TCHAR(UsdVariantName.c_str()));
 			}
 		}
 #endif	  // #if USE_USD_SDK
@@ -219,7 +219,7 @@ namespace UE
 		pxr::UsdVariantSet UsdVariantSet = Impl->GetInner();
 		if (UsdVariantSet.IsValid())
 		{
-			const std::string UsdVariantName(TCHAR_TO_ANSI(*VariantName));
+			const std::string UsdVariantName(TCHAR_TO_UTF8(*VariantName));
 
 			return UsdVariantSet.HasAuthoredVariant(UsdVariantName);
 		}
@@ -238,7 +238,7 @@ namespace UE
 		{
 			const std::string UsdVariantSelection = UsdVariantSet.GetVariantSelection();
 
-			return FString(ANSI_TO_TCHAR(UsdVariantSelection.c_str()));
+			return FString(UTF8_TO_TCHAR(UsdVariantSelection.c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -258,7 +258,7 @@ namespace UE
 
 			if (Value != nullptr)
 			{
-				*Value = ANSI_TO_TCHAR(UsdValue.c_str());
+				*Value = UTF8_TO_TCHAR(UsdValue.c_str());
 			}
 
 			return bResult;
@@ -276,7 +276,7 @@ namespace UE
 		pxr::UsdVariantSet UsdVariantSet = Impl->GetInner();
 		if (UsdVariantSet.IsValid())
 		{
-			const std::string UsdVariantName(TCHAR_TO_ANSI(*VariantName));
+			const std::string UsdVariantName(TCHAR_TO_UTF8(*VariantName));
 
 			return UsdVariantSet.SetVariantSelection(UsdVariantName);
 		}
@@ -340,7 +340,7 @@ namespace UE
 		{
 			const std::string UsdVariantName = UsdVariantSet.GetName();
 
-			return FString(ANSI_TO_TCHAR(UsdVariantName.c_str()));
+			return FString(UTF8_TO_TCHAR(UsdVariantName.c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -427,7 +427,7 @@ namespace UE
 
 		pxr::UsdVariantSets UsdVariantSets = Impl->GetInner();
 
-		const std::string UsdVariantName(TCHAR_TO_ANSI(*VariantName));
+		const std::string UsdVariantName(TCHAR_TO_UTF8(*VariantName));
 
 		return FUsdVariantSet(UsdVariantSets.AddVariantSet(UsdVariantName, static_cast<pxr::UsdListPosition>(Position)));
 #else
@@ -454,7 +454,7 @@ namespace UE
 
 		for (const std::string& UsdVariantSetName : UsdVariantSetNames)
 		{
-			VariantSetNames.Emplace(ANSI_TO_TCHAR(UsdVariantSetName.c_str()));
+			VariantSetNames.Emplace(UTF8_TO_TCHAR(UsdVariantSetName.c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 
@@ -468,7 +468,7 @@ namespace UE
 
 		pxr::UsdVariantSets UsdVariantSets = Impl->GetInner();
 
-		const std::string UsdVariantSetName(TCHAR_TO_ANSI(*VariantSetName));
+		const std::string UsdVariantSetName(TCHAR_TO_UTF8(*VariantSetName));
 
 		return FUsdVariantSet(UsdVariantSets.GetVariantSet(UsdVariantSetName));
 #else
@@ -483,7 +483,7 @@ namespace UE
 
 		pxr::UsdVariantSets UsdVariantSets = Impl->GetInner();
 
-		const std::string UsdVariantSetName(TCHAR_TO_ANSI(*VariantSetName));
+		const std::string UsdVariantSetName(TCHAR_TO_UTF8(*VariantSetName));
 
 		return UsdVariantSets.HasVariantSet(UsdVariantSetName);
 #else
@@ -498,11 +498,11 @@ namespace UE
 
 		pxr::UsdVariantSets UsdVariantSets = Impl->GetInner();
 
-		const std::string UsdVariantSetName(TCHAR_TO_ANSI(*VariantSetName));
+		const std::string UsdVariantSetName(TCHAR_TO_UTF8(*VariantSetName));
 
 		const std::string UsdVariantSelection = UsdVariantSets.GetVariantSelection(UsdVariantSetName);
 
-		return FString(ANSI_TO_TCHAR(UsdVariantSelection.c_str()));
+		return FString(UTF8_TO_TCHAR(UsdVariantSelection.c_str()));
 #else
 		return FString{};
 #endif	  // #if USE_USD_SDK
@@ -515,8 +515,8 @@ namespace UE
 
 		pxr::UsdVariantSets UsdVariantSets = Impl->GetInner();
 
-		const std::string UsdVariantSetName(TCHAR_TO_ANSI(*VariantSetName));
-		const std::string UsdVariantName(TCHAR_TO_ANSI(*VariantName));
+		const std::string UsdVariantSetName(TCHAR_TO_UTF8(*VariantSetName));
+		const std::string UsdVariantName(TCHAR_TO_UTF8(*VariantName));
 
 		return UsdVariantSets.SetSelection(UsdVariantSetName, UsdVariantName);
 #else
@@ -543,7 +543,7 @@ namespace UE
 
 		for (const std::pair<const std::string, std::string>& UsdVariantSelection : UsdVariantSelections)
 		{
-			VariantSelections.Emplace(ANSI_TO_TCHAR(UsdVariantSelection.first.c_str()), ANSI_TO_TCHAR(UsdVariantSelection.second.c_str()));
+			VariantSelections.Emplace(UTF8_TO_TCHAR(UsdVariantSelection.first.c_str()), UTF8_TO_TCHAR(UsdVariantSelection.second.c_str()));
 		}
 #endif	  // #if USE_USD_SDK
 

@@ -152,7 +152,7 @@ namespace UE
 	bool FUsdRelationship::GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdRelationship.Get().GetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, &Value.GetUsdValue());
+		return Impl->PxrUsdRelationship.Get().GetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, &Value.GetUsdValue());
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -161,7 +161,7 @@ namespace UE
 	bool FUsdRelationship::HasMetadata(const TCHAR* Key) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdRelationship.Get().HasMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+		return Impl->PxrUsdRelationship.Get().HasMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -170,7 +170,7 @@ namespace UE
 	bool FUsdRelationship::SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdRelationship.Get().SetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, Value.GetUsdValue());
+		return Impl->PxrUsdRelationship.Get().SetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, Value.GetUsdValue());
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -179,7 +179,7 @@ namespace UE
 	bool FUsdRelationship::ClearMetadata(const TCHAR* Key) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdRelationship.Get().ClearMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+		return Impl->PxrUsdRelationship.Get().ClearMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 #else
 		return false;
 #endif	  // #if USE_USD_SDK

@@ -247,7 +247,7 @@ void FUsdStageViewModel::SaveStageAs(const TCHAR* FilePath)
 
 			if (UE::FSdfLayer RootLayer = UsdStage.GetRootLayer())
 			{
-				if (pxr::SdfLayerRefPtr(RootLayer)->Export(TCHAR_TO_ANSI(FilePath)))
+				if (pxr::SdfLayerRefPtr(RootLayer)->Export(TCHAR_TO_UTF8(FilePath)))
 				{
 					FScopedUnrealAllocs UEAllocs;
 

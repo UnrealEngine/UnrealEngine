@@ -155,7 +155,7 @@ namespace UE
 	bool FUsdAttribute::GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdAttribute.Get().GetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, &Value.GetUsdValue());
+		return Impl->PxrUsdAttribute.Get().GetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, &Value.GetUsdValue());
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -164,7 +164,7 @@ namespace UE
 	bool FUsdAttribute::HasMetadata(const TCHAR* Key) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdAttribute.Get().HasMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+		return Impl->PxrUsdAttribute.Get().HasMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -173,7 +173,7 @@ namespace UE
 	bool FUsdAttribute::SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdAttribute.Get().SetMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)}, Value.GetUsdValue());
+		return Impl->PxrUsdAttribute.Get().SetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, Value.GetUsdValue());
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -182,7 +182,7 @@ namespace UE
 	bool FUsdAttribute::ClearMetadata(const TCHAR* Key) const
 	{
 #if USE_USD_SDK
-		return Impl->PxrUsdAttribute.Get().ClearMetadata(pxr::TfToken{TCHAR_TO_ANSI(Key)});
+		return Impl->PxrUsdAttribute.Get().ClearMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
@@ -191,7 +191,7 @@ namespace UE
 	FName FUsdAttribute::GetName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetName().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetName().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -200,7 +200,7 @@ namespace UE
 	FName FUsdAttribute::GetBaseName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetBaseName().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetBaseName().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -209,7 +209,7 @@ namespace UE
 	FName FUsdAttribute::GetTypeName() const
 	{
 #if USE_USD_SDK
-		return FName(ANSI_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetTypeName().GetAsToken().GetString().c_str()));
+		return FName(UTF8_TO_TCHAR(Impl->PxrUsdAttribute.Get().GetTypeName().GetAsToken().GetString().c_str()));
 #else
 		return FName();
 #endif	  // #if USE_USD_SDK
@@ -369,7 +369,7 @@ namespace UE
 	}
 
 	template <typename T>
-	bool FUsdAttribute::Get(T& Value, TOptional<double> Time) const 
+	bool FUsdAttribute::Get(T& Value, TOptional<double> Time) const
 	{
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;

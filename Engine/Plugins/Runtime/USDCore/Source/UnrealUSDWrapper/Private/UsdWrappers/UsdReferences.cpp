@@ -158,7 +158,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string AssetPath(TCHAR_TO_ANSI(*Reference.AssetPath));
+			const std::string AssetPath(TCHAR_TO_UTF8(*Reference.AssetPath));
 			const pxr::SdfPath UsdPrimPath(Reference.PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(Reference.LayerOffset.Offset, Reference.LayerOffset.Scale);
 
@@ -183,7 +183,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string UsdIdentifier(TCHAR_TO_ANSI(*Identifier));
+			const std::string UsdIdentifier(TCHAR_TO_UTF8(*Identifier));
 			const pxr::SdfPath UsdPrimPath(PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(LayerOffset.Offset, LayerOffset.Scale);
 
@@ -206,7 +206,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string UsdIdentifier(TCHAR_TO_ANSI(*Identifier));
+			const std::string UsdIdentifier(TCHAR_TO_UTF8(*Identifier));
 			const pxr::SdfLayerOffset UsdLayerOffset(LayerOffset.Offset, LayerOffset.Scale);
 
 			return Impl->PxrUsdPrim.Get().GetReferences().AddReference(UsdIdentifier, UsdLayerOffset, static_cast<pxr::UsdListPosition>(Position));
@@ -244,7 +244,7 @@ namespace UE
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			const std::string AssetPath(TCHAR_TO_ANSI(*Reference.AssetPath));
+			const std::string AssetPath(TCHAR_TO_UTF8(*Reference.AssetPath));
 			const pxr::SdfPath UsdPrimPath(Reference.PrimPath);
 			const pxr::SdfLayerOffset UsdLayerOffset(Reference.LayerOffset.Offset, Reference.LayerOffset.Scale);
 
@@ -283,7 +283,7 @@ namespace UE
 
 			for (const FSdfReference& Item : Items)
 			{
-				const std::string AssetPath(TCHAR_TO_ANSI(*Item.AssetPath));
+				const std::string AssetPath(TCHAR_TO_UTF8(*Item.AssetPath));
 				const pxr::SdfPath UsdPrimPath(Item.PrimPath);
 				const pxr::SdfLayerOffset UsdLayerOffset(Item.LayerOffset.Offset, Item.LayerOffset.Scale);
 

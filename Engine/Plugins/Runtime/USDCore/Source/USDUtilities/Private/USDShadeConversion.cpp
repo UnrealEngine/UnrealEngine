@@ -2217,7 +2217,7 @@ namespace UE::UsdShadeConversion::Private
 				}
 				else
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a supported type for (%s)."), ANSI_TO_TCHAR(InputType.c_str()));
+					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a supported type for (%s)."), UTF8_TO_TCHAR(InputType.c_str()));
 				}
 			}
 
@@ -2238,7 +2238,7 @@ namespace UE::UsdShadeConversion::Private
 				if (!NodeDef)
 				{
 					Node = nullptr;
-					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a nodedef for (%s)."), ANSI_TO_TCHAR(NodeDefTokenId.GetString().c_str()));
+					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a nodedef for (%s)."), UTF8_TO_TCHAR(NodeDefTokenId.GetString().c_str()));
 					return false;
 				}
 
@@ -2361,11 +2361,11 @@ namespace UE::UsdShadeConversion::Private
 						Layer.Get()
 						? UsdToUnreal::ConvertString(TUsdStore<std::string>(pxr::SdfComputeAssetPathRelativeToLayer(Layer.Get(), AssetPath.GetAssetPath())).Get())
 						: AssetPath.GetAssetPath().c_str();
-					Input->setValue(std::string{ TCHAR_TO_ANSI(*PathToResolve) });
+					Input->setValue(std::string{ TCHAR_TO_UTF8(*PathToResolve) });
 				}
 				else
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a value type for (%s)."), ANSI_TO_TCHAR(InputType.c_str()));
+					UE_LOG(LogUsd, Warning, TEXT("Couldn't find a value type for (%s)."), UTF8_TO_TCHAR(InputType.c_str()));
 				}
 			}
 		}
