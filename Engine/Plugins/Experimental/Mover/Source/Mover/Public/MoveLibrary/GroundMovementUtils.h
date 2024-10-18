@@ -60,10 +60,10 @@ struct MOVER_API FGroundMoveParams
 	float DeltaSeconds = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
-	FVector UpDirection;
+	FVector UpDirection = FVector::UpVector;
 	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
-	FQuat WorldToGravityQuat;
+	FQuat WorldToGravityQuat = FQuat::Identity;
 };
 
 /**

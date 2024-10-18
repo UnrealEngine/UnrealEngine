@@ -49,7 +49,7 @@ struct MOVER_API FFreeMoveParams
 	float DeltaSeconds = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
-	FQuat WorldToGravityQuat;
+	FQuat WorldToGravityQuat = FQuat::Identity;
 };
 
 /**
