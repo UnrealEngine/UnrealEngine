@@ -215,9 +215,11 @@ UE_NET_TEST_FIXTURE(FTestFieldOfViewNetObjectPrioritizer, VisualizeFieldOfViewNe
 
 	// The produced image needs to be viewed in a debugger capable of it or stored to a file and viewed in an external viewer.
 	FVisualizationParams VisualizationParams;
-	VisualizationParams.View = MakeReplicationView(FVector::ZeroVector, FVector::ForwardVector, SixtyDegreeFovInRadians);
-	VisualizationParams.PrioritizationBox.Min = FVector(-1, -1, 0)*(PrioritizerConfig->OuterSphereRadius + 100.0f);
-	VisualizationParams.PrioritizationBox.Max = FVector(PrioritizerConfig->ConeLength + 100.0f, PrioritizerConfig->OuterSphereRadius + 100.0f, 0.0f);
+	const FVector ViewPos(-15000, 10000, 5000);
+	const FVector ViewDir = FVector::ForwardVector;
+	VisualizationParams.View = MakeReplicationView(ViewPos, ViewDir, SixtyDegreeFovInRadians);
+	VisualizationParams.PrioritizationBox.Min = ViewPos + FVector(-1, -1, 0)*(PrioritizerConfig->OuterSphereRadius + 100.0f);
+	VisualizationParams.PrioritizationBox.Max = ViewPos + FVector(PrioritizerConfig->ConeLength + 100.0f, PrioritizerConfig->OuterSphereRadius + 100.0f, 0.0f);
 	// 20 units per pixel means 100/20=5 pixels per meter.
 	VisualizationParams.UnitsPerPixel = 20.0f;
 	const FNetObjectPrioritizerImage& Image = Super::Visualize(FoVPrioritizerHandle, VisualizationParams);
