@@ -26,6 +26,7 @@ UPhysicsConstraintComponent::UPhysicsConstraintComponent(const FObjectInitialize
 #if WITH_EDITORONLY_DATA
 	bVisualizeComponent = true;
 #endif
+	bIsBrokenLocal = false;
 }
 
 
@@ -300,6 +301,8 @@ void UPhysicsConstraintComponent::InitComponentConstraint()
 	{
 		ConstraintInstance.InitConstraint(Object1, Object2, GetConstraintScale(), this, FOnConstraintBroken::CreateUObject(this, &UPhysicsConstraintComponent::OnConstraintBrokenWrapper));
 	}
+
+	bIsBrokenLocal = false;
 }
 
 void UPhysicsConstraintComponent::TermComponentConstraint()
@@ -354,6 +357,7 @@ void UPhysicsConstraintComponent::SetConstrainedComponents(UPrimitiveComponent* 
 void UPhysicsConstraintComponent::BreakConstraint()
 {
 	ConstraintInstance.TermConstraint();
+	bIsBrokenLocal = true;
 }
 
 
@@ -589,7 +593,7 @@ void UPhysicsConstraintComponent::GetConstraintForce(FVector& OutLinearForce, FV
 
 bool UPhysicsConstraintComponent::IsBroken()
 {
-	return ConstraintInstance.IsBroken();
+	return bIsBrokenLocal || ConstraintInstance.IsBroken();
 }
 
 void UPhysicsConstraintComponent::SetDisableCollision(bool bDisableCollision)

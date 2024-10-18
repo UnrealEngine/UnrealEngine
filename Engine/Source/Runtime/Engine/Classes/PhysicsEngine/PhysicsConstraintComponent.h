@@ -415,6 +415,9 @@ protected:
 	ENGINE_API float GetConstraintScale() const;
 
 private:
+
+	bool bIsBrokenLocal;
+
 	/** Wrapper that calls our constraint broken delegate */
 	ENGINE_API void OnConstraintBrokenWrapper(int32 ConstraintIndex);
 
