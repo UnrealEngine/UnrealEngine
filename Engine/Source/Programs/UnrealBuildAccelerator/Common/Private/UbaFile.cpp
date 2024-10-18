@@ -492,12 +492,12 @@ namespace uba
 	bool CloseFile(const tchar* fileName, FileHandle h)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().closeFile);
-#if PLATFORM_WINDOWS
-		return ::CloseHandle(asHANDLE(h));
-#else
 		if (h == InvalidFileHandle)
 			return true;
 
+#if PLATFORM_WINDOWS
+		return ::CloseHandle(asHANDLE(h));
+#else
 		if (close(asFileDescriptor(h)) == 0)
 			return true;
 		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s (%s)"), fileName, strerror(errno));
