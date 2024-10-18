@@ -28,6 +28,17 @@ struct FSourceControlProjectInfo
 		: ProjectDirectory(MoveTemp(InProjectDirectory))
 	{}
 
+	friend bool operator==(const FSourceControlProjectInfo& A, const FSourceControlProjectInfo& B)
+	{
+		return A.ProjectDirectory == B.ProjectDirectory
+			&& A.ContentDirectories == B.ContentDirectories;
+	}
+
+	friend bool operator!=(const FSourceControlProjectInfo& A, const FSourceControlProjectInfo& B)
+	{
+		return !(A == B);
+	}
+
 	/** Directory that contains project files */
 	FString ProjectDirectory;
 
@@ -299,6 +310,13 @@ public:
 	virtual TArray<FSourceControlProjectInfo> GetCustomProjects() const = 0;
 
 	/**
+	 * Delegate called whenever the list of projects that GetCustomProjects returns has changed.
+	 * @note It is called automatically for RegisterCustomProjectsDelegate and UnregisterCustomProjectsDelegate, but outside of that 
+	         it is the responsibility of the code that registered FSourceControlCustomProjectsDelegate to handle change notifications.
+	 */
+	virtual FSimpleMulticastDelegate& OnCustomProjectsChanged() = 0;
+
+	/**
 	 * Return the main custom project under source control or the uproject dir (FPaths::ProjectDir) if there's no custom project
 	 */
 	virtual FString GetSourceControlProjectDir() const = 0;
@@ -326,5 +344,16 @@ public:
 	{
 		static FName SourceControlModule("SourceControl");
 		return FModuleManager::LoadModuleChecked<ISourceControlModule>(SourceControlModule);
+	}
+
+	/**
+	 * Gets a pointer to the source control module instance, if loaded.
+	 *
+	 * @return A pointer to the source control module, or null if not loaded.
+	 */
+	static inline ISourceControlModule* GetPtr()
+	{
+		static FName SourceControlModule("SourceControl");
+		return FModuleManager::GetModulePtr<ISourceControlModule>(SourceControlModule);
 	}
 };

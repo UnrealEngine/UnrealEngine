@@ -19,7 +19,7 @@ class SWindow;
 
 struct FCanDeleteAssetResult;
 
-class FSourceControlModule : public ISourceControlModule
+class FSourceControlModule final : public ISourceControlModule
 {
 public:
 	FSourceControlModule();
@@ -61,6 +61,7 @@ public:
 	virtual void RegisterCustomProjectsDelegate(FSourceControlCustomProjectsDelegate InCustomProjectsDelegate) override;
 	virtual void UnregisterCustomProjectsDelegate() override;
 	virtual TArray<FSourceControlProjectInfo> GetCustomProjects() const override;
+	virtual FSimpleMulticastDelegate& OnCustomProjectsChanged() override;
 	virtual FString GetSourceControlProjectDir() const override;
 
 	UE_DEPRECATED(5.5, "Use RegisterCustomProjectsDelegate instead.")
@@ -179,6 +180,7 @@ private:
 
 	/** Delegate used to return information on custom projects under source control */
 	FSourceControlCustomProjectsDelegate CustomProjectsDelegate;
+	FSimpleMulticastDelegate CustomProjectsChangedDelegate;
 
 	friend FScopedDisableSourceControl;
 };

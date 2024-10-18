@@ -617,16 +617,23 @@ const FSourceControlFilesDeletedDelegate& FSourceControlModule::GetOnFilesDelete
 void FSourceControlModule::RegisterCustomProjectsDelegate(FSourceControlCustomProjectsDelegate InCustomProjectsDelegate)
 {
 	CustomProjectsDelegate = MoveTemp(InCustomProjectsDelegate);
+	OnCustomProjectsChanged().Broadcast();
 }
 
 void FSourceControlModule::UnregisterCustomProjectsDelegate()
 {
 	CustomProjectsDelegate = FSourceControlCustomProjectsDelegate();
+	OnCustomProjectsChanged().Broadcast();
 }
 
 TArray<FSourceControlProjectInfo> FSourceControlModule::GetCustomProjects() const
 {
 	return CustomProjectsDelegate.IsBound() ? CustomProjectsDelegate.Execute() : TArray<FSourceControlProjectInfo>();
+}
+
+FSimpleMulticastDelegate& FSourceControlModule::OnCustomProjectsChanged()
+{
+	return CustomProjectsChangedDelegate;
 }
 
 FString FSourceControlModule::GetSourceControlProjectDir() const
