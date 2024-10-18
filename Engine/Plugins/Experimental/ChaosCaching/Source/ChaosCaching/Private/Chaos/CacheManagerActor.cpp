@@ -285,6 +285,11 @@ void AChaosCacheManager::ResetAllComponentTransforms()
 
 void AChaosCacheManager::ResetSingleTransform(int32 InIndex)
 {
+	if (!CacheCollection)
+	{
+		return;
+	}
+
 	if(!ObservedComponents.IsValidIndex(InIndex))
 	{
 		return;
