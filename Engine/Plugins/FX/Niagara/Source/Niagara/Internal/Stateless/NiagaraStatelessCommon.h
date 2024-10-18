@@ -121,7 +121,7 @@ struct FNiagaraStatelessGlobals
 	inline static FVector2f		GetDefaultSpriteSizeValue() { return FVector2f(10.0f); }
 	inline static float			GetDefaultSpriteRotationValue() { return 0.0f; }
 
-	static const FNiagaraStatelessGlobals& Get();
+	NIAGARA_API static const FNiagaraStatelessGlobals& Get();
 };
 
 namespace NiagaraStatelessCommon

@@ -105,8 +105,8 @@ void UNiagaraStatelessEmitter::PostLoad()
 
 #if WITH_EDITOR
 	// Ensure our module list is up to date
-	OnEmitterTemplateChanged();
-	//OnCacheParameterCollectionReferences();
+	PostTemplateChanged();
+	//CacheParameterCollectionReferences();
 #endif
 }
 
@@ -162,15 +162,16 @@ void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		FNiagaraSystemUpdateContext UpdateContext(NiagaraSystem, true);
 
 		// Ensure our template is up to date, right not it's easy to remove things by accident and cause a crash
-		//if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, EmitterTemplateClass))
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraStatelessEmitter, EmitterTemplateClass))
 		{
-			OnEmitterTemplateChanged();
-			OnCacheParameterCollectionReferences();
+			PostTemplateChanged();
+			OnTemplateChanged.Broadcast();
 		}
+		CacheParameterCollectionReferences();
 	}
 }
 
-void UNiagaraStatelessEmitter::OnEmitterTemplateChanged()
+void UNiagaraStatelessEmitter::PostTemplateChanged()
 {
 	// No template nothing to do
 	const UNiagaraStatelessEmitterTemplate* EmitterTemplate = GetEmitterTemplate();
@@ -208,7 +209,7 @@ void UNiagaraStatelessEmitter::OnEmitterTemplateChanged()
 	Modules = MoveTemp(NewModules);
 }
 
-void UNiagaraStatelessEmitter::OnCacheParameterCollectionReferences()
+void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 {
 	TArray<TObjectPtr<UNiagaraParameterCollection>> OriginalReferences;
 	Swap(OriginalReferences, CachedParameterCollectionReferences);
@@ -386,7 +387,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	#if WITH_EDITOR
 		// UNiagaraStatelessEmitter does not get a notification when bindings change.
 		//-OPT: Shift this to be when distributions change mode in / out of binding + binding changed
-		OnCacheParameterCollectionReferences();
+		CacheParameterCollectionReferences();
 	#endif
 		StatelessEmitterData->BoundParameterCollections.Reset(CachedParameterCollectionReferences.Num());
 		for (UNiagaraParameterCollection* ParameterCollection : CachedParameterCollectionReferences)
@@ -624,7 +625,7 @@ void UNiagaraStatelessEmitter::SetEmitterTemplateClass(UClass* TemplateClass)
 	}
 
 	EmitterTemplateClass = TemplateClass;
-	OnEmitterTemplateChanged();
+	PostTemplateChanged();
 }
 
 void UNiagaraStatelessEmitter::AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion)

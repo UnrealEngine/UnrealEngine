@@ -35,6 +35,9 @@ class UNiagaraStatelessEmitter : public UObject//, public INiagaraParameterDefin
 	GENERATED_BODY()
 
 public:
+	DECLARE_MULTICAST_DELEGATE(FOnTemplateChanged);
+
+public:
 	//~Begin UObject Interface
 	virtual void PostLoad() override;
 	virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
@@ -44,9 +47,14 @@ public:
 	//~End UObject Interface
 
 #if WITH_EDITOR
-	void OnEmitterTemplateChanged();
-	void OnCacheParameterCollectionReferences();
+	FOnTemplateChanged& GetOnTemplateChanged() { return OnTemplateChanged; }
+
+protected:
+	void PostTemplateChanged();
+	void CacheParameterCollectionReferences();
 #endif
+
+public:
 	NIAGARA_API const UNiagaraStatelessEmitterTemplate* GetEmitterTemplate() const;
 
 	bool UsesCollection(const UNiagaraParameterCollection* Collection) const;
@@ -133,7 +141,7 @@ protected:
 	UPROPERTY()
 	FString UniqueEmitterName;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties", meta = (AllowedClasses = "/Script/Niagara.NiagaraStatelessEmitterTemplate", HideInStack))
+	UPROPERTY(EditAnywhere, Category = "Emitter Properties", NoClear, meta = (DisplayName = "Template", DisallowCreateNew, AllowedClasses = "/Script/Niagara.NiagaraStatelessEmitterTemplate"))
 	TObjectPtr<UClass> EmitterTemplateClass;
 
 	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
@@ -193,5 +201,8 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	FSimpleMulticastDelegate OnRenderersChangedDelegate;
+#endif
+#if WITH_EDITOR
+	FOnTemplateChanged OnTemplateChanged;
 #endif
 };

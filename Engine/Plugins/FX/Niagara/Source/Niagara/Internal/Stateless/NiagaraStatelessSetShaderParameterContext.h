@@ -69,7 +69,7 @@ public:
 
 protected:
 #if DO_CHECK
-	void ValidateIncludeStructType(uint32 StructOffset, const FShaderParametersMetadata* StructMetaData) const;
+	NIAGARA_API void ValidateIncludeStructType(uint32 StructOffset, const FShaderParametersMetadata* StructMetaData) const;
 #endif
 
 private:

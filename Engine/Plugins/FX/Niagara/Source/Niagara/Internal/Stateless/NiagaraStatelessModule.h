@@ -41,28 +41,28 @@ public:
 	};
 #endif
 
-	virtual ENiagaraStatelessFeatureMask GetFeatureMask() const { return ENiagaraStatelessFeatureMask::All; }
+	NIAGARA_API virtual ENiagaraStatelessFeatureMask GetFeatureMask() const { return ENiagaraStatelessFeatureMask::All; }
 
-	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const {}
-	virtual void BuildShaderParameters(FNiagaraStatelessShaderParametersBuilder& ShaderParametersBuilder) const {}
-	virtual void SetShaderParameters(const FNiagaraStatelessSetShaderParameterContext& SetShaderParameterContext) const {}
+	NIAGARA_API virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const {}
+	NIAGARA_API virtual void BuildShaderParameters(FNiagaraStatelessShaderParametersBuilder& ShaderParametersBuilder) const {}
+	NIAGARA_API virtual void SetShaderParameters(const FNiagaraStatelessSetShaderParameterContext& SetShaderParameterContext) const {}
 
 #if WITH_EDITOR
-	virtual bool CanDisableModule() const { return false; }
+	NIAGARA_API virtual bool CanDisableModule() const { return false; }
 	void SetIsModuleEnabled(bool bInIsEnabled) { bModuleEnabled = bInIsEnabled; }
 
-	virtual bool CanDebugDraw() const { return false; }
-	virtual void DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const {}
+	NIAGARA_API virtual bool CanDebugDraw() const { return false; }
+	NIAGARA_API virtual void DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const {}
 #endif
 
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const {}
+	NIAGARA_API virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const {}
 #endif
 
 	//~UObject interface Begin
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	NIAGARA_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~UObject interface End
 };

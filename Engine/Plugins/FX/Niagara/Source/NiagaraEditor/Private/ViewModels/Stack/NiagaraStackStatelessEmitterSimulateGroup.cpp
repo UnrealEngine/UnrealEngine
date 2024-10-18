@@ -163,6 +163,8 @@ void UNiagaraStackStatelessEmitterSimulateGroup::Initialize(FRequiredEntryData I
 		LOCTEXT("EmitterStatelessSimulateGroupToolTip", "Data related to the simulation of the particles"),
 		AddUtilities.Get());
 	StatelessEmitterWeak = InStatelessEmitter;
+
+	InStatelessEmitter->GetOnTemplateChanged().AddUObject(this, &UNiagaraStackStatelessEmitterSimulateGroup::OnTemplateChanged);
 }
 
 const FSlateBrush* UNiagaraStackStatelessEmitterSimulateGroup::GetIconBrush() const
@@ -188,6 +190,11 @@ void UNiagaraStackStatelessEmitterSimulateGroup::Paste(const UNiagaraClipboardCo
 		OnDataObjectModified().Broadcast(ModifiedObjects, ENiagaraDataObjectChange::Changed);
 		RefreshChildren();
 	}
+}
+
+void UNiagaraStackStatelessEmitterSimulateGroup::OnTemplateChanged()
+{
+	RefreshChildren();
 }
 
 void UNiagaraStackStatelessEmitterSimulateGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)

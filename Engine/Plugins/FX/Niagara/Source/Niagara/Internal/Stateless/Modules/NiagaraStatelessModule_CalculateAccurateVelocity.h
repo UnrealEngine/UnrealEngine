@@ -7,7 +7,7 @@
 
 #include "NiagaraStatelessModule_CalculateAccurateVelocity.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Rotate Around Point"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Calculate Accurate Velocity"))
 class UNiagaraStatelessModule_CalculateAccurateVelocity : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()
