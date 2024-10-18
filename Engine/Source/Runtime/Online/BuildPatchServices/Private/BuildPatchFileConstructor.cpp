@@ -2852,7 +2852,7 @@ bool FBuildPatchFileConstructor::ConstructFileFromChunks(const FString& BuildFil
 				{
 					InstallerAnalytics->RecordConstructionError(BuildFilename, CreateFilePlatformLastError, TEXT("Could Not Create File"));
 				}
-				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Could not create %s"), *BuildFilename);
+				UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Could not create %s (LastError=%d)"), *BuildFilename, CreateFilePlatformLastError);
 				InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::FileCreateFail, CreateFilePlatformLastError);
 				break;
 			}
