@@ -95,6 +95,7 @@ namespace uba
 		logger.Info(TC("  -named=<name>           Use named events and file mappings by providing the base name in this option"));
 		logger.Info(TC("  -nopoll                 Does not keep polling for work; attempts to connect once then exits"));
 		logger.Info(TC("  -nostore                Does not use storage to store files (with a few exceptions such as binaries)"));
+		logger.Info(TC("  -nodetoursdownload      Does not download UbaDetours library from server and instead use local."));
 		logger.Info(TC("  -resetstore             Delete all cas"));
 		logger.Info(TC("  -quiet                  Does not output any logging in console"));
 		logger.Info(TC("  -maxidle=<seconds>      Max time agent will idle before disconnecting. Ignored if -nopoll is not set"));
@@ -432,6 +433,7 @@ namespace uba
 		bool verbose = false;
 		bool printSummary = false;
 		bool killRandom = false;
+		bool downloadDetoursLib = true;
 		StringBuffer<512> sentryUrl;
 		StringBuffer<128> zone;
 		u32 maxIdleSeconds = ~0u;
@@ -608,6 +610,10 @@ namespace uba
 			else if (name.Equals(TC("-nostore")))
 			{
 				useStorage = false;
+			}
+			else if (name.Equals(TC("-nodetoursdownload")))
+			{
+				downloadDetoursLib = false;
 			}
 			else if (name.Equals(TC("-resetstore")))
 			{
@@ -1207,6 +1213,7 @@ namespace uba
 			info.useBinariesAsVersion = useBinariesAsVersion;
 			info.killRandom = killRandom;
 			info.useStorage = useStorage;
+			info.downloadDetoursLib = downloadDetoursLib;
 			info.memWaitLoadPercent = u8(memWaitLoadPercent);
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 

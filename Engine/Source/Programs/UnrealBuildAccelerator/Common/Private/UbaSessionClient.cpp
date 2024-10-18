@@ -36,6 +36,7 @@ namespace uba
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;
 		m_useStorage = info.useStorage;
+		m_downloadDetoursLib = info.downloadDetoursLib;
 		m_defaultPriorityClass = info.defaultPriorityClass;
 		m_outputStatsThresholdMs = info.outputStatsThresholdMs;
 		m_maxIdleSeconds = info.maxIdleSeconds;
@@ -1181,8 +1182,11 @@ namespace uba
 			return;
 		}
 
+		CasKey detoursBinaryKey = reader.ReadCasKey();
+
+		StringBuffer<> detoursFile;
+		if (m_downloadDetoursLib)
 		{
-			CasKey detoursBinaryKey = reader.ReadCasKey();
 			{
 				TimerScope s(m_stats.storageRetrieve);
 				Storage::RetrieveResult result;
@@ -1190,18 +1194,22 @@ namespace uba
 					return;
 			}
 			KeyToString dir(StringKeyZero);
-			StringBuffer<> detoursFile;
 			if (!WriteBinFile(detoursFile, UBA_DETOURS_LIBRARY, detoursBinaryKey, dir, DefaultAttributes()))
 				return;
-
-			#if PLATFORM_WINDOWS
-			char dll[1024];
-			sprintf_s(dll, sizeof(dll), "%ls", detoursFile.data);
-			m_detoursLibrary = dll;
-			#else
-			m_detoursLibrary = detoursFile.data;
-			#endif
 		}
+		else
+		{
+			GetDirectoryOfCurrentModule(m_logger, detoursFile);
+			detoursFile.EnsureEndsWithSlash().Append(UBA_DETOURS_LIBRARY);
+		}
+
+		#if PLATFORM_WINDOWS
+		char dll[1024];
+		sprintf_s(dll, sizeof(dll), "%ls", detoursFile.data);
+		m_detoursLibrary = dll;
+		#else
+		m_detoursLibrary = detoursFile.data;
+		#endif
 
 		bool resetCas = reader.ReadBool();
 		if (resetCas)

@@ -26,6 +26,7 @@ namespace uba
 		bool useBinariesAsVersion = false;
 		bool killRandom = false;
 		bool useStorage = true;
+		bool downloadDetoursLib = true;
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
@@ -119,6 +120,7 @@ namespace uba
 		bool m_connected = false;
 		bool m_dedicated = false;
 		bool m_useStorage = true;
+		bool m_downloadDetoursLib = true;
 		bool m_shouldSendLogToServer = false;
 		bool m_shouldSendTraceToServer = false;
 		bool m_remoteExecutionEnabled = true;
