@@ -6941,6 +6941,9 @@ void UNetDriver::CleanupWorldForSeamlessTravel()
 void UNetDriver::PreSeamlessTravelGarbageCollect()
 {
 	ResetGameWorldState();
+
+	// Clear out the network objects list, the traveling actors are in SeamlessTravelingObjects
+	NetworkObjects->Reset();
 }
 
 void UNetDriver::PostSeamlessTravelGarbageCollect()
