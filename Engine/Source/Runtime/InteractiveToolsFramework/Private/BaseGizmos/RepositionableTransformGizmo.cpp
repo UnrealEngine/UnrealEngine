@@ -5,6 +5,8 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseGizmos/AxisAngleGizmo.h"
 #include "BaseGizmos/AxisPositionGizmo.h"
+#include "BaseGizmos/FreePositionSubGizmo.h"
+#include "BaseGizmos/FreeRotationSubGizmo.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/HitTargets.h"
 #include "BaseGizmos/PlanePositionGizmo.h"
@@ -132,6 +134,23 @@ void URepositionableTransformGizmo::SetActiveTarget(UTransformProxy* Target, ITo
 			PivotAlignmentGizmos.Add(SubGizmo);
 		}
 	}
+
+	Params.Axis = EAxis::None;
+	if (GizmoActor->FreeTranslateHandle)
+	{
+		Params.Component = GizmoActor->FreeTranslateHandle;
+		UInteractiveGizmo* SubGizmo = AddFreeTranslationGizmo(Params, SharedStateToUse);
+		ModifyPivotFreeTranslationGizmo(SubGizmo);
+		PivotAlignmentGizmos.Add(SubGizmo);
+	}
+	
+	if (GizmoActor->FreeRotateHandle)
+	{
+		Params.Component = GizmoActor->FreeRotateHandle;
+		UInteractiveGizmo* SubGizmo = AddFreeRotationGizmo(Params, SharedStateToUse);
+		ModifyPivotFreeRotationGizmo(SubGizmo);
+		PivotAlignmentGizmos.Add(SubGizmo);
+	}
 }
 
 /** 
@@ -202,6 +221,41 @@ void URepositionableTransformGizmo::ModifyPivotRotateGizmo(UInteractiveGizmo* Su
 	};
 }
 
+void URepositionableTransformGizmo::ModifyPivotFreeTranslationGizmo(UInteractiveGizmo* SubGizmoIn)
+{
+	UFreePositionSubGizmo* SubGizmo = Cast<UFreePositionSubGizmo>(SubGizmoIn);
+	if (!ensure(SubGizmo)) { return; }
+
+	SubGizmo->MouseBehavior->SetUseMiddleMouseButton();
+	SubGizmo->ShouldUseCustomDestinationFunc = [this]() { return ShouldAlignPivot(); };
+	SubGizmo->CustomDestinationFunc =
+		[this](const UPlanePositionGizmo::FCustomDestinationParams& Params, FVector& OutputPoint) {
+		return PivotAlignmentRayCaster(*Params.WorldRay, OutputPoint);
+	};
+
+	UGizmoComponentHitTarget* HitTarget = Cast<UGizmoComponentHitTarget>(SubGizmo->HitTarget.GetObject());
+	check(HitTarget);
+	HitTarget->UpdateHoverFunction = nullptr; // Already taken care of by the normal gizmo
+}
+
+void URepositionableTransformGizmo::ModifyPivotFreeRotationGizmo(UInteractiveGizmo* SubGizmoIn)
+{
+	UFreeRotationSubGizmo* SubGizmo = Cast<UFreeRotationSubGizmo>(SubGizmoIn);
+	if (!ensure(SubGizmo)) { return; }
+
+	SubGizmo->MouseBehavior->SetUseMiddleMouseButton();
+
+	UGizmoComponentHitTarget* HitTarget = Cast<UGizmoComponentHitTarget>(SubGizmo->HitTarget.GetObject());
+	check(HitTarget);
+	HitTarget->UpdateHoverFunction = nullptr; // Already taken care of by the normal gizmo
+
+	// We don't want to be able to reposition the rotation of the gizmo when using the world coordinate system,
+	// since the axes must stay aligned with world axes. 
+	HitTarget->Condition = [this](const FInputDeviceRay&) {
+		return (CurrentCoordinateSystem == EToolContextCoordinateSystem::Local);
+	};
+}
+
 void URepositionableTransformGizmo::SetWorldAlignmentFunctions(
 	TUniqueFunction<bool()>&& ShouldAlignTranslationIn,
 	TUniqueFunction<bool(const FRay&, FVector&)>&& TranslationAlignmentRayCasterIn)
@@ -250,6 +304,14 @@ void URepositionableTransformGizmo::SetPivotAlignmentFunctions(
 			CastGizmo->ShouldUseCustomDestinationFunc = [this]() { return ShouldAlignPivot(); };
 			CastGizmo->CustomDestinationFunc =
 				[this](const UAxisAngleGizmo::FCustomDestinationParams& Params, FVector& OutputPoint) {
+				return PivotAlignmentRayCaster(*Params.WorldRay, OutputPoint);
+			};
+		}
+		if (UFreePositionSubGizmo* CastGizmo = Cast<UFreePositionSubGizmo>(SubGizmo))
+		{
+			CastGizmo->ShouldUseCustomDestinationFunc = [this]() { return ShouldAlignPivot(); };
+			CastGizmo->CustomDestinationFunc =
+				[this](const UFreePositionSubGizmo::FCustomDestinationParams& Params, FVector& OutputPoint) {
 				return PivotAlignmentRayCaster(*Params.WorldRay, OutputPoint);
 			};
 		}

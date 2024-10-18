@@ -26,6 +26,10 @@ namespace UE::GizmoUtil
 	struct FTransformSubGizmoCommonParams;
 	struct FTransformSubGizmoSharedState;
 }
+namespace UE::GizmoRenderingUtil
+{
+	class FSubGizmoTransformAdjuster;
+}
 
 /**
  * ACombinedTransformGizmoActor is an Actor type intended to be used with UCombinedTransformGizmo,
@@ -98,6 +102,12 @@ public:
 	UPROPERTY()
 	TObjectPtr<UPrimitiveComponent> RotationSphere;
 
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> FreeRotateHandle;
+
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> FreeTranslateHandle;
+
 	//
 	// Scaling Components
 	//
@@ -167,6 +177,19 @@ public:
 		UWorld* World, UGizmoViewContext* GizmoViewContext,
 		ETransformGizmoSubElements Elements
 	);
+
+private:
+	TArray<TWeakPtr<UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster>> AdjustersThatMirrorOnlyInCombinedMode;
+	friend class UCombinedTransformGizmo;
+	
+	// These store versions of the axis scale components that can be used when not using a combined gizmo,
+	//  if they differ.
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> FullAxisScaleX;
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> FullAxisScaleY;
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> FullAxisScaleZ;
 };
 
 
@@ -369,10 +392,9 @@ public:
 	/**
 	 * By default, the nonuniform scale components can scale negatively. However, they can be made to clamp
 	 * to zero instead by passing true here. This is useful for using the gizmo to flatten geometry.
-	 *
-	 * TODO: Should this affect uniform scaling too?
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetDisallowNegativeScaling(bool bDisallow);
+	//~ TODO: Should the above affect uniform scaling too?
 
 	// UInteractiveGizmo overrides
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Setup() override;
@@ -610,8 +632,12 @@ protected:
 	TArray<FSubGizmoInfo> RotationSubGizmos;
 	TArray<FSubGizmoInfo> UniformScaleSubGizmos;
 	TArray<FSubGizmoInfo> NonUniformScaleSubGizmos;
+private:
+	TWeakObjectPtr<UInteractiveGizmo> AxisScaleXGizmo;
+	TWeakObjectPtr<UInteractiveGizmo> AxisScaleYGizmo;
+	TWeakObjectPtr<UInteractiveGizmo> AxisScaleZGizmo;
 
-
+protected:
 	/** GizmoActors will be spawned in this World */
 	UWorld* World;
 
@@ -717,6 +743,12 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API virtual UInteractiveGizmo* AddUniformScaleGizmo(
 		FTransformSubGizmoCommonParams& Params, FTransformSubGizmoSharedState& SharedState);
 
+	INTERACTIVETOOLSFRAMEWORK_API virtual UInteractiveGizmo* AddFreeTranslationGizmo(
+		FTransformSubGizmoCommonParams& Params, FTransformSubGizmoSharedState& SharedState);
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual UInteractiveGizmo* AddFreeRotationGizmo(
+		FTransformSubGizmoCommonParams& Params, FTransformSubGizmoSharedState& SharedState);
+
 	// Axis and Plane TransformSources use these function to execute snapping queries
 	INTERACTIVETOOLSFRAMEWORK_API bool PositionSnapFunction(const FVector& WorldPosition, FVector& SnappedPositionOut) const;
 	INTERACTIVETOOLSFRAMEWORK_API bool PositionAxisDeltaSnapFunction(double AxisDelta, double& SnappedDeltaOut, int AxisIndex) const;
@@ -780,4 +812,7 @@ private:
 	// Here to support subgizmo reinitialization after SetActiveTarget has been called. Private
 	// instead of protected for now in case we change the approach here.
 	IToolContextTransactionProvider* TransactionProviderAtLastSetActiveTarget = nullptr;
+
+	EToolContextTransformGizmoMode PreviousActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
+	void ApplyGizmoActiveMode();
 };

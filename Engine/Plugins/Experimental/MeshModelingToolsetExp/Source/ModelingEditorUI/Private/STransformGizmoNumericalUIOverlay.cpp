@@ -315,7 +315,8 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 
 	// Create the translation row
 	if ((GizmoElements & ETransformGizmoSubElements::TranslateAllAxes) != ETransformGizmoSubElements::None
-		|| (GizmoElements & ETransformGizmoSubElements::TranslateAllPlanes) != ETransformGizmoSubElements::None)
+		|| (GizmoElements & ETransformGizmoSubElements::TranslateAllPlanes) != ETransformGizmoSubElements::None
+		|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None)
 	{
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 		Rows->AddSlot()
@@ -336,13 +337,16 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 
 		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisX) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXY) != ETransformGizmoSubElements::None
-			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXZ) != ETransformGizmoSubElements::None;
+			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXZ) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
 		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisY) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXY) != ETransformGizmoSubElements::None
-			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None;
+			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
 		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::TranslateAxisZ) != ETransformGizmoSubElements::None
 			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneXZ) != ETransformGizmoSubElements::None
-			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None;
+			|| (GizmoElements & ETransformGizmoSubElements::TranslatePlaneYZ) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeTranslate) != ETransformGizmoSubElements::None;
 
 		Row->AddSlot()
 		[
@@ -359,7 +363,8 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 	}
 
 	// Add rotate row
-	if ((GizmoElements & ETransformGizmoSubElements::RotateAllAxes) != ETransformGizmoSubElements::None)
+	if ((GizmoElements & ETransformGizmoSubElements::RotateAllAxes) != ETransformGizmoSubElements::None
+		|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None)
 	{
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 		Rows->AddSlot()
@@ -378,9 +383,12 @@ TSharedRef<SWidget> STransformGizmoNumericalUIOverlay::CreateWidgetForGizmo(ETra
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		];
 
-		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisX) != ETransformGizmoSubElements::None;
-		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisY) != ETransformGizmoSubElements::None;
-		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisZ) != ETransformGizmoSubElements::None;
+		bool bHaveXComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisX) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
+		bool bHaveYComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisY) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
+		bool bHaveZComponent = (GizmoElements & ETransformGizmoSubElements::RotateAxisZ) != ETransformGizmoSubElements::None
+			|| (GizmoElements & ETransformGizmoSubElements::FreeRotate) != ETransformGizmoSubElements::None;
 
 		Row->AddSlot()
 		[

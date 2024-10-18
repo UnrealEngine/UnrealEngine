@@ -72,4 +72,7 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API void ModifyPivotAxisGizmo(UInteractiveGizmo* SubGizmoIn);
 	INTERACTIVETOOLSFRAMEWORK_API void ModifyPivotPlaneGizmo(UInteractiveGizmo* SubGizmoIn);
 	INTERACTIVETOOLSFRAMEWORK_API void ModifyPivotRotateGizmo(UInteractiveGizmo* SubGizmoIn);
+private:
+	void ModifyPivotFreeTranslationGizmo(UInteractiveGizmo* SubGizmoIn);
+	void ModifyPivotFreeRotationGizmo(UInteractiveGizmo* SubGizmoIn);
 };

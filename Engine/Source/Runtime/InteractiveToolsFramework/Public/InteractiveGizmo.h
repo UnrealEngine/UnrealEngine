@@ -132,8 +132,14 @@ enum class ETransformGizmoSubElements
 
 	ScaleUniform = 1<<16,
 
-	StandardTranslateRotate = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes,
-	TranslateRotateUniformScale = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes | ScaleUniform,
-	FullTranslateRotateScale = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes | ScaleAllAxes | ScaleAllPlanes | ScaleUniform
+	FreeTranslate = 1<<17,
+	FreeRotate = 1<<18,
+
+	StandardTranslateRotate = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes 
+		| FreeTranslate | FreeRotate,
+	TranslateRotateUniformScale = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes 
+		| ScaleUniform | FreeTranslate | FreeRotate,
+	FullTranslateRotateScale = TranslateAllAxes | TranslateAllPlanes | RotateAllAxes 
+		| ScaleAllAxes | ScaleAllPlanes | ScaleUniform | FreeTranslate | FreeRotate
 };
 ENUM_CLASS_FLAGS(ETransformGizmoSubElements);
