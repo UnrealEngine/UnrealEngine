@@ -1664,6 +1664,63 @@ bool UInterchangeManager::ScriptedImportAssetAsync(const FString& ContentPath, c
 	return InterchangeResult->IsValid();
 }
 
+TOptional<FString> UInterchangeManager::ValidateReimportParameter(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, bool bRunSynchronous)
+{
+
+	TArray<FString> Filenames;
+	if (!ObjectToReimport || !CanReimport(ObjectToReimport, Filenames))
+	{
+		return TOptional<FString>();
+	}
+	int32 ReimportIndex = ImportAssetParameters.ReimportSourceIndex == INDEX_NONE ? 0 : ImportAssetParameters.ReimportSourceIndex;
+	if (!Filenames.IsValidIndex(ReimportIndex))
+	{
+		return TOptional<FString>();
+	}
+	if (FImportAssetParameters* MutableImportAssetParameters = const_cast<FImportAssetParameters*>(&ImportAssetParameters))
+	{
+		MutableImportAssetParameters->bRunSynchronous = bRunSynchronous;
+		MutableImportAssetParameters->ReimportAsset = ObjectToReimport;
+	}
+	return Filenames[ReimportIndex];
+}
+
+bool UInterchangeManager::ReimportAsset(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, TArray<UObject*>& OutImportedObjects)
+{
+	constexpr bool bRunSynchronousTrue = true;
+	TOptional<FString> Filename = ValidateReimportParameter(ObjectToReimport, ImportAssetParameters, bRunSynchronousTrue);
+	if (!Filename.IsSet())
+	{
+		return false;
+	}
+	UE::Interchange::FScopedSourceData SourceData(Filename.GetValue());
+	UE::Interchange::FAssetImportResultRef InterchangeResult = ImportInternal(FString(), SourceData.GetSourceData(), ImportAssetParameters, UE::Interchange::EImportType::ImportType_Asset).Get<0>();
+	InterchangeResult->WaitUntilDone(ImportAssetParameters.bRunSynchronous);
+	OutImportedObjects = InterchangeResult->GetImportedObjects();
+	return InterchangeResult->IsValid();
+}
+
+UE::Interchange::FAssetImportResultRef UInterchangeManager::ReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters)
+{
+	UE::Interchange::FAssetImportResultRef ErrorImportResult = UE::Interchange::FAssetImportResultRef { MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >() };
+	ErrorImportResult->SetDone();
+	constexpr bool bRunSynchronousFalse = false;
+	TOptional<FString> Filename = ValidateReimportParameter(ObjectToReimport, ImportAssetParameters, bRunSynchronousFalse);
+	if (!Filename.IsSet())
+	{
+		return ErrorImportResult;
+	}
+	UE::Interchange::FScopedSourceData SourceData(Filename.GetValue());
+	return ImportInternal(FString(), SourceData.GetSourceData(), ImportAssetParameters, UE::Interchange::EImportType::ImportType_Asset).Get<0>();
+}
+
+bool UInterchangeManager::ScriptedReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters)
+{
+	UE::Interchange::FAssetImportResultRef InterchangeResult = ReimportAssetAsync(ObjectToReimport, ImportAssetParameters);
+	return InterchangeResult->IsValid();
+}
+
+
 bool UInterchangeManager::ImportScene(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters)
 {
 	ImportAssetParameters.bRunSynchronous = true;
