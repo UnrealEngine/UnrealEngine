@@ -279,7 +279,7 @@ void FVirtualizationOperation::Tick(float InDeltatime)
 			}
 			else
 			{
-				LogFailure(FString::Printf(TEXT("[%s] Failed to build Virtualization tool - %.1f(s)"), *ValidatorName, TotalCompileTime));
+				LogFailure(FString::Printf(TEXT("[%s] Failed to build Virtualization tool (error code %d) - %.1f(s)"), *ValidatorName, CompileResult, TotalCompileTime));
 				ErrorCode = EVirtualizationErrorCode::CompileFailed;
 				
 				ValidationFinished(false);
