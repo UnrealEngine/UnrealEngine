@@ -12,7 +12,6 @@
 #include "SocketTypes.h"
 #include "HAL/PlatformTime.h"
 #include "StorageServerHttpClient.h"
-#include "IO/IoChunkId.h"
 #include "IStorageServerPlatformFile.h"
 
 #if !UE_BUILD_SHIPPING
@@ -20,6 +19,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogStorageServerConnection, Log, All);
 
 struct FPackageStoreEntryResource;
+class FIoChunkId;
 
 class FStorageServerConnection
 {

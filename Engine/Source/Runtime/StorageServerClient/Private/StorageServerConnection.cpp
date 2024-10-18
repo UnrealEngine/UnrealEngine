@@ -2,6 +2,7 @@
 
 #include "StorageServerConnection.h"
 
+#include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IPAddress.h"
 #include "Misc/App.h"
