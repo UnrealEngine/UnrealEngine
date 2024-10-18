@@ -90325,7 +90325,6 @@
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/CompleteModularVehicle_Offroad1.uasset" Hash="3f64141b365f9d5e94c7bc2da3df9f56b5e174da" />
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/CompleteModularVehicle_Offroad_4.uasset" Hash="81572233aaf54bf3598bb8f34149a2c92dce1446" />
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/CompleteModularVehicle_Offroad_6.uasset" Hash="7bf92496f5338dfe856638158609779414a83d6a" />
-    <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/DefaultProvider.uasset" Hash="9e2b4b27dec4f59ed50f1663d5518e12e4a7f837" />
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/ModularAircraft.uasset" Hash="c7fe4c94b18b42ae40b616c28249157ea0181de5" />
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/ModularAircraftLarge.uasset" Hash="74081e462e3e7f75912f356eb740110c8d2c16ab" />
     <File Name="Engine/Plugins/Experimental/ChaosModularVehicleExamples/Content/Vehicles/ModularVehicle/ModularVehicle_Hovercraft.uasset" Hash="fe6f32a5577b3897a0345686fb16897644a81179" />
@@ -167799,7 +167798,6 @@
     <Blob Hash="9e2a5c580b96daa2f84590a8707165fb81464a3b" Size="56272" PackHash="b46dce089a4490b644ab317cb630345e00844134" PackOffset="8" />
     <Blob Hash="9e2ae4047b67b5136f544ea7a12c715aa692729a" Size="52" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="285416" />
     <Blob Hash="9e2b187a73d4b48d834549aa537b5c03a2145269" Size="863" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="1501982" />
-    <Blob Hash="9e2b4b27dec4f59ed50f1663d5518e12e4a7f837" Size="23263" PackHash="b99805f53f2fdb740cfd4e3300089313ccc42cf1" PackOffset="1899310" />
     <Blob Hash="9e2b9aa93a8902a0e6e265a5e042ae3a600daf75" Size="2153913" PackHash="6ad95df69aaf6294323b90de658e2f0ee5983e02" PackOffset="8" />
     <Blob Hash="9e2d6ed2a4ba3fc1ec8bdc26bcd2d9b8277674ba" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="515088" />
     <Blob Hash="9e2e216a0f28b574eba17061c9916e5e03404aa2" Size="3957" PackHash="a42df393e7431226d4ef206052424a934b2c5dde" PackOffset="2085242" />
