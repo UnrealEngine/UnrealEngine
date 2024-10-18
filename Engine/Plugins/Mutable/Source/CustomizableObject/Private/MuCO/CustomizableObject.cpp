@@ -89,7 +89,7 @@ TAutoConsoleVariable<int32> CVarMutableDerivedDataCacheUsage(
 
 TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 	TEXT("Mutable.CookAsync"),
-	true,
+	false,
 	TEXT("True - Customizable Objects will be compiled asynchronously during cook.\n")
 	TEXT("False - Sync compilation.\n"));
 
