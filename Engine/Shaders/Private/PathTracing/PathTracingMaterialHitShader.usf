@@ -434,9 +434,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						const float CoverageAboveAlongN = BSDF.CoverageAboveAlongN;
 						const float3 MaxLobeWeight = WeightV * lerp(1.0f, TransmittanceN, CoverageAboveAlongN); // largest value LobeWeight() could return
 
-						// accumulate visibility
-						Payload.Radiance += WeightV * BSDF_GETEMISSIVE(BSDF);
-
 						// Is the slab even visible at all?
 						if (any(MaxLobeWeight > 0.0))
 						{
