@@ -60,7 +60,7 @@ FLandscapeFileInfo FLandscapeTiledImage::Load(const TCHAR* Filename)
 		}
 	}
 
-	const bool bExactFilename = RegexFilename == Filename;
+	const bool bExactFilename = RegexFilename == FilenameNoPath;
 
 	SizeInTiles = FIntPoint::NoneValue;
 	TileResolution = FIntPoint::NoneValue;
