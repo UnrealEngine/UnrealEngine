@@ -29,12 +29,3 @@ struct ANIMNEXT_API FRigDecorator_AnimNextCppDecorator : public FRigVMTrait
 	const UE::AnimNext::FTrait* GetTrait() const;
 #endif
 };
-
-USTRUCT(BlueprintType)
-struct FAnimNextCppDecoratorWrapper
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FRigDecorator_AnimNextCppDecorator CppDecorator;
-};
