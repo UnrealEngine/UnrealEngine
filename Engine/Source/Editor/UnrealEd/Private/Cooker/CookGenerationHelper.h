@@ -221,8 +221,8 @@ public:
 	bool IsRequiresGeneratorPackageDestructBeforeResplit() const;
 	/** Return the Splitter's value for virtual bool DoesGeneratedRequireGenerator(). */
 	ICookPackageSplitter::EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() const;
-	/** Return the cached pointer to the SplitDataObject. Returns null if no longer in memory or marked as garbage. */
-	UObject* GetWeakSplitDataObject() const;
+	/** Return the pointer to the SplitDataObject. Returns null if not in memory or marked as garbage. */
+	UObject* GetWeakSplitDataObject();
 	/**
 	 * Return our cached pointer to the SplitDataObject if set. If not set, load the package and find it. Can still
 	 * return null if !IsValid or if not found even after loading the package.
@@ -667,12 +667,6 @@ inline ICookPackageSplitter::EGeneratedRequiresGenerator FGenerationHelper::Does
 {
 	ConditionalInitialize();
 	return DoesGeneratedRequireGeneratorValue;
-}
-
-inline UObject* FGenerationHelper::GetWeakSplitDataObject() const
-{
-	ConditionalInitialize();
-	return SplitDataObject.Get();
 }
 
 inline TConstArrayView<FWeakObjectPtr> FGenerationHelper::GetOwnerObjectsToMove() const

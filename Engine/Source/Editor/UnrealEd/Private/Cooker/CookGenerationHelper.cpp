@@ -653,12 +653,9 @@ const FCookGenerationInfo* FGenerationHelper::FindInfo(const FPackageData& Packa
 	return const_cast<FGenerationHelper*>(this)->FindInfo(PackageData);
 }
 
-UObject* FGenerationHelper::FindOrLoadSplitDataObject()
+UObject* FGenerationHelper::GetWeakSplitDataObject()
 {
-	if (!IsValid())
-	{
-		return nullptr;
-	}
+	ConditionalInitialize();
 	UObject* Result = SplitDataObject.Get();
 	if (Result)
 	{
@@ -675,23 +672,32 @@ UObject* FGenerationHelper::FindOrLoadSplitDataObject()
 	}
 
 	Result = FindObject<UObject>(nullptr, *ObjectPath);
-	if (!Result)
+	if (Result)
 	{
-		FPackageData& OwnerPackageData = GetOwner();
-		FName OwnerPackageName = OwnerPackageData.GetPackageName();
-		UCookOnTheFlyServer& COTFS = OwnerPackageData.GetPackageDatas().GetCookOnTheFlyServer();
-		UPackage* LocalOwnerPackage;
-		COTFS.LoadPackageForCooking(OwnerPackageData, LocalOwnerPackage);
+		SplitDataObject = Result;
+	}
+	return Result;
+}
 
-		Result = FindObject<UObject>(nullptr, *ObjectPath);
-		if (!Result)
-		{
-			return nullptr;
-		}
+UObject* FGenerationHelper::FindOrLoadSplitDataObject()
+{
+	if (!IsValid())
+	{
+		return nullptr;
+	}
+	UObject* Result = GetWeakSplitDataObject();
+	if (Result)
+	{
+		return Result;
 	}
 
-	SplitDataObject = Result;
-	return Result;
+	FPackageData& OwnerPackageData = GetOwner();
+	FName OwnerPackageName = OwnerPackageData.GetPackageName();
+	UCookOnTheFlyServer& COTFS = OwnerPackageData.GetPackageDatas().GetCookOnTheFlyServer();
+	UPackage* LocalOwnerPackage;
+	COTFS.LoadPackageForCooking(OwnerPackageData, LocalOwnerPackage);
+
+	return GetWeakSplitDataObject();
 }
 
 UPackage* FGenerationHelper::GetOwnerPackage()
