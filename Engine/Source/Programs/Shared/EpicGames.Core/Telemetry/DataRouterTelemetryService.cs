@@ -581,6 +581,9 @@ namespace EpicGames.Core.Telemetry
 			{
 				Logger.LogError("{Exception}", ex.Message);
 			}
+			catch (TaskCanceledException /*ex*/)
+			{
+			}
 			catch (Exception ex)
 			{
 				Logger.LogError("{Exception}", ex.ToString());

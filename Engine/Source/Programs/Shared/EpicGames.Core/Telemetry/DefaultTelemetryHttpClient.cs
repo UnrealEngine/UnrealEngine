@@ -36,7 +36,10 @@ namespace EpicGames.Core.Telemetry
 		public static HttpClient GetClient()
 		{
 			// per MS documentation, with a lifetime specified we shouldn't have socket exhaustion issues
-			SocketsHttpHandler socketHandler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) };
+			SocketsHttpHandler socketHandler = new SocketsHttpHandler {
+				ConnectTimeout  = TimeSpan.FromSeconds(2),
+				PooledConnectionLifetime = TimeSpan.FromMinutes(15)
+			};
 #pragma warning disable CA2000 // Dispose objects before losing scope
 			PolicyHttpMessageHandler pollyHandler = new PolicyHttpMessageHandler(GetRetryPolicy())
 			{
