@@ -44,10 +44,10 @@ namespace EpicGames.Core
 		const uint FILE_MAP_READ = 0x0004;
 		const uint FILE_MAP_EXECUTE = 0x0020;
 
-		[DllImport("kernel32.dll")]
+		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern unsafe void* MapViewOfFile(SafeMemoryMappedFileHandle handle, uint desiredAccess, uint fileOffsetHigh, uint fileOffsetLow, long numberOfBytes);
 
-		[DllImport("kernel32.dll")]
+		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern unsafe bool UnmapViewOfFile(void* ptr);
 
 		byte* _data;

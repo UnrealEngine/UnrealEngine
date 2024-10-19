@@ -475,7 +475,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				{
 					// Process as many chunks as we can for this file
 					using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, file.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
-					using MemoryMappedView memoryMappedView = new MemoryMappedView(memoryMappedFile, 0, file.FileEntry.Length);
+					using MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, file);
 
 					for (int chunkIdx = 0; chunkIdx < chunks.Count; chunkIdx++)
 					{
@@ -505,6 +505,20 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 
 				Interlocked.Increment(ref stats._writtenFiles);
+			}
+		}
+
+		static MemoryMappedView CreateMemoryMappedView(MemoryMappedFile memoryMappedFile, OutputFile file)
+		{
+			try
+			{
+				MemoryMappedView view = new MemoryMappedView(memoryMappedFile, 0, file.FileEntry.Length);
+				return view;
+			}
+			catch (Exception ex)
+			{
+				file.FileInfo.Refresh();
+				throw new StorageException($"Unable to create mapped view of file (entry length: {file.FileEntry.Length}, file length: {file.FileInfo.Length}): {ex.Message}", ex);
 			}
 		}
 
