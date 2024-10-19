@@ -377,6 +377,8 @@ void FD3D12ContextCommon::SetReservedBufferCommitSize(FD3D12Buffer* Buffer, uint
 	CommitDesc.Resource = Buffer->GetResource();
 	CommitDesc.CommitSizeInBytes = CommitSizeInBytes;
 
+	checkf(CommitDesc.Resource, TEXT("FD3D12CommitReservedResourceDesc::Resource must be set"));
+
 	GetPayload(EPhase::UpdateReservedResources)->ReservedResourcesToCommit.Add(CommitDesc);
 }
 

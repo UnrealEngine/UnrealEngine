@@ -215,6 +215,9 @@ private:
 	// Ensures all prior batched command lists have reached the driver ID3D12Queue object.
 	void FlushBatchedPayloads(FD3D12Queue::FPayloadArray& PayloadsToHandDown);
 
+	// Executes reserved resource commit operations and cross-queue sync when required
+	void UpdateReservedResources(FD3D12Payload* Payload);
+
 	FCriticalSection SubmissionCS;
 	FCriticalSection InterruptCS;
 
