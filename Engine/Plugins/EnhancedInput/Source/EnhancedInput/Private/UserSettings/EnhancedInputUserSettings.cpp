@@ -1414,6 +1414,28 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 	return true;
 }
 
+bool UEnhancedInputUserSettings::UnregisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC)
+{
+	if (!IMC)
+	{
+		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to unregister a null mapping context with the user settings!"));
+		return false;
+	}
+
+	for (const FEnhancedActionKeyMapping& KeyMapping : IMC->GetMappings())
+	{
+		// Skip over non-player mappable keys
+		if (!KeyMapping.IsPlayerMappable())
+		{
+			continue;
+		}
+
+		const FName MappingName = KeyMapping.GetMappingName();
+		Profile.PlayerMappedKeys.Remove(MappingName);
+	}
+	return true;
+}
+
 void UEnhancedInputUserSettings::OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping)
 {
 	// Does nothing by default
@@ -1426,7 +1448,13 @@ FHardwareDeviceIdentifier UEnhancedInputUserSettings::DetermineHardwareDeviceFor
 
 bool UEnhancedInputUserSettings::UnregisterInputMappingContext(const UInputMappingContext* IMC)
 {
-	return RegisteredMappingContexts.Remove(IMC) != INDEX_NONE;
+	bool bResult = true;
+	for (TPair<FGameplayTag, TObjectPtr<UEnhancedPlayerMappableKeyProfile>> Pair : SavedKeyProfiles)
+	{
+		bResult &= UnregisterKeyMappingsToProfile(*Pair.Value, IMC);
+	}
+	bResult &= RegisteredMappingContexts.Remove(IMC) != INDEX_NONE;
+	return bResult;
 }
 
 bool UEnhancedInputUserSettings::UnregisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts)
