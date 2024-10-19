@@ -35,17 +35,9 @@ void USwimmingMode::OnGenerateMove(const FMoverTickStartData& StartState, const 
 	
 	const float CapsuleHalfHeight = MoverComp->GetOwner()->GetSimpleCollisionHalfHeight();
 
-	if (SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastWaterResult, LastWaterResult) && LastWaterResult.IsSwimmableVolume())
+	if (SimBlackboard)
 	{
-		FUpdateWaterSplineDataParams Params;
-		Params.TargetImmersionDepth = CommonLegacySettings->SwimmingIdealImmersionDepth;
-		Params.WaterVelocityDepthForMax = SurfaceSwimmingWaterControlSettings.WaterVelocityDepthForMax;
-		Params.WaterVelocityMinMultiplier = SurfaceSwimmingWaterControlSettings.WaterVelocityMinMultiplier;
-		Params.PlayerVelocity = StartingSyncState->GetVelocity_WorldSpace();
-		Params.CapsuleHalfHeight = CapsuleHalfHeight;
-		Params.PlayerLocation = StartingSyncState->GetLocation_WorldSpace();
-		
-		UWaterMovementUtils::UpdateWaterSplineData(Params, LastWaterResult);
+		SimBlackboard->TryGet(CommonBlackboard::LastWaterResult, LastWaterResult);
 	}
 	
 	FVector Velocity = StartingSyncState->GetVelocity_WorldSpace();

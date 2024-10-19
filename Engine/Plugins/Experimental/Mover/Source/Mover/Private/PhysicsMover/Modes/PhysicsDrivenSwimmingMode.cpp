@@ -100,9 +100,22 @@ void UPhysicsDrivenSwimmingMode::OnSimulationTick(const FSimulationTickParams& P
 	UPhysicsMovementUtils::FloorSweep_Internal(StartingSyncState->GetLocation_WorldSpace(), StartingSyncState->GetVelocity_WorldSpace() * DeltaSeconds,
 		UpdatedPrimitive, UpDir, PawnRadius, QueryDistance, CommonLegacySettings->MaxWalkSlopeCosine, TargetHeight, FloorResult, WaterResult);
 
+	if (WaterResult.IsSwimmableVolume())
+	{
+		FUpdateWaterSplineDataParams SplineParams;
+		SplineParams.TargetImmersionDepth = CommonLegacySettings->SwimmingIdealImmersionDepth;
+		SplineParams.WaterVelocityDepthForMax = SurfaceSwimmingWaterControlSettings.WaterVelocityDepthForMax;
+		SplineParams.WaterVelocityMinMultiplier = SurfaceSwimmingWaterControlSettings.WaterVelocityMinMultiplier;
+		SplineParams.PlayerVelocity = StartingSyncState->GetVelocity_WorldSpace();
+		SplineParams.CapsuleHalfHeight = Params.MovingComps.MoverComponent->GetOwner()->GetSimpleCollisionHalfHeight();
+		SplineParams.PlayerLocation = StartingSyncState->GetLocation_WorldSpace();
+
+		UWaterMovementUtils::UpdateWaterSplineData(SplineParams, WaterResult);
+	}
+	
 	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
 	SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-	
+
 	if (WaterResult.IsSwimmableVolume())
 	{
 		const bool bIsWithinReach = FloorResult.FloorDist <= TargetHeight;
