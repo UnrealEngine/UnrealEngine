@@ -192,7 +192,7 @@ public:
 	 * For Normal(u,v) parallel Rotation Axis -> use Plan projection
 	 * For Normal(u,v) perpendicular to Rotation Axis -> use cylindrical projection
 	 */
-	virtual FPoint2D EvaluatePointInCylindricalSpace(const FPoint2D& InSurfacicCoordinate) const { return FPoint::ZeroPoint; }
+	virtual FPoint2D EvaluatePointInCylindricalSpace(const FPoint2D& InSurfacicCoordinate) const { return FVector2d::ZeroVector; }
 	virtual void EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FPoint2D>&) const { ; }
 
 	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const;
@@ -281,7 +281,7 @@ public:
 	 * This function is useful to estimate tolerance when scales are defined in the Matrix
 	 * @param InAxis a vetor of length 1
 	 * @param InMatrix
-	 * @param InOrigin = InMatrix*FPoint::ZeroPoint
+	 * @param InOrigin = InMatrix*FPoint::ZeroVector
 	 */
 	static double ComputeScaleAlongAxis(const FPoint& InAxis, const FMatrixH& InMatrix, const FPoint& InOrigin)
 	{

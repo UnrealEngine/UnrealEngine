@@ -19,7 +19,6 @@ class FCurve;
 class FEntity;
 class FFaceMesh;
 class FModel;
-class FPoint;
 class FRestrictionCurve;
 class FSession;
 class FShell;

@@ -398,7 +398,7 @@ public:
 		case EGridSpace::UniformScaled:
 			return Grid.GetLoop2DPoint(Space, LoopIndex, LocalIndex);
 		}
-		return FPoint::ZeroPoint;
+		return FPoint::ZeroVector;
 	}
 
 	/**
@@ -539,7 +539,7 @@ public:
 		case EGridSpace::UniformScaled:
 			return Grid.GetInner2DPoint(Space, LocalIndex);
 		}
-		return FPoint::ZeroPoint;
+		return FPoint::ZeroVector;
 	}
 
 	void OffsetId(int32 StartId)

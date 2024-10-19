@@ -131,7 +131,7 @@ public:
 	{
 		for (PointType& Pole : this->Points)
 		{
-			Pole += OffsetDirection;
+			Pole += PointType(OffsetDirection);
 		}
 	}
 

@@ -21,7 +21,7 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	
 	if (InDerivativeOrder > 0)
 	{
-		VCurveUGradient.Init(FPoint::ZeroPoint, VPoleNum);
+		VCurveUGradient.Init(FPoint::ZeroVector, VPoleNum);
 	}
 
 	if (InDerivativeOrder > 1)
@@ -46,11 +46,11 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 
 			if (InDerivativeOrder > 0)
 			{
-				UAuxiliaryGradient.Init(FPoint::ZeroPoint, UPoleNum);
+				UAuxiliaryGradient.Init(FPoint::ZeroVector, UPoleNum);
 			}
 			if (InDerivativeOrder > 1)
 			{
-				UAuxiliaryLaplacian.Init(FPoint::ZeroPoint, UPoleNum);
+				UAuxiliaryLaplacian.Init(FPoint::ZeroVector, UPoleNum);
 			}
 
 			// Compute Point, Gradient and Laplacian at U coordinate with De Casteljau's algorithm, 
@@ -98,11 +98,11 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	TArray<FPoint> VVAuxiliaryLaplacian;
 	if (InDerivativeOrder > 0)
 	{
-		VAuxiliaryGradient.Init(FPoint::ZeroPoint, VPoleNum);
+		VAuxiliaryGradient.Init(FPoint::ZeroVector, VPoleNum);
 		if (InDerivativeOrder > 1)
 		{
-			VVAuxiliaryLaplacian.Init(FPoint::ZeroPoint, VPoleNum);
-			UVAuxiliaryLaplacian.Init(FPoint::ZeroPoint, VPoleNum);
+			VVAuxiliaryLaplacian.Init(FPoint::ZeroVector, VPoleNum);
+			UVAuxiliaryLaplacian.Init(FPoint::ZeroVector, VPoleNum);
 		}
 	}
 

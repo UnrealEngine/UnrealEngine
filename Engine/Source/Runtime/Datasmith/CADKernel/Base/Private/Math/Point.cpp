@@ -8,12 +8,9 @@
 namespace UE::CADKernel
 {
 
-const FPoint FPoint::ZeroPoint(0.,0.,0.);
-const FPoint FPoint::UnitPoint(1., 1., 1.);
 const FPoint FPoint::FarawayPoint(HUGE_VALUE, HUGE_VALUE, HUGE_VALUE);
 const int32 FPoint::Dimension = 3;
 
-const FPoint2D FPoint2D::ZeroPoint(0., 0.);
 const FPoint2D FPoint2D::FarawayPoint(HUGE_VALUE, HUGE_VALUE);
 const int32 FPoint2D::Dimension = 2;
 

@@ -14,7 +14,6 @@ namespace UE::CADKernel
 {
 
 class FDatabase;
-class FPoint2D;
 class FTopologicalFace;
 class FTopologicalVertex;
 

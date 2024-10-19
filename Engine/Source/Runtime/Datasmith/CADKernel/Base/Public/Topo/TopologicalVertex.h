@@ -34,13 +34,13 @@ protected:
 
 public:
 	FVertexLink()
-		: Barycenter(FPoint::ZeroPoint)
+		: Barycenter(FPoint::ZeroVector)
 	{
 	}
 
 	FVertexLink(FTopologicalVertex& Entity)
 		: TTopologicalLink<FTopologicalVertex>(Entity)
-		, Barycenter(FPoint::ZeroPoint)
+		, Barycenter(FPoint::ZeroVector)
 	{
 	}
 

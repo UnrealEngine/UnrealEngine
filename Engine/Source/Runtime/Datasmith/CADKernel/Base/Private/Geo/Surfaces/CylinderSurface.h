@@ -34,7 +34,7 @@ protected:
 
 	void ComputeMinToleranceIso()
 	{
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroPoint);
+		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
 
 		FPoint Point2DU{ 1 , 0, 0 };
 		double ToleranceU = Tolerance3D / Radius;

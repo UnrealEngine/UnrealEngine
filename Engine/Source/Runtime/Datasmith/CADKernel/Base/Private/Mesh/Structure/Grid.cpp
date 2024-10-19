@@ -643,7 +643,7 @@ void FGrid::RemovePointsCloseToLoop()
 			FPoint2D Projection = ProjectPointOnSegment(Point2D, *Segment.StartPoint, *Segment.EndPoint, Coordinate, /*bRestrictCoodinateToInside*/ true);
 
 			// If Projected point is in the oval center on Point2D => the node is too close
-			FPoint2D ProjectionToPoint = Abs(Point2D - Projection);
+			FPoint2D ProjectionToPoint = (Point2D - Projection).GetAbs();
 
 			if (ProjectionToPoint.X > DeltaU * 0.05 || ProjectionToPoint.Y > DeltaV * 0.05)
 			{

@@ -44,8 +44,8 @@ void FTabulatedCylinderSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordina
 		if (InDerivativeOrder > 1)
 		{
 			OutPoint3D.LaplacianU = PointU.Laplacian * FMath::Square(CurveBounds.Length());
-			OutPoint3D.LaplacianV = FPoint::ZeroPoint;
-			OutPoint3D.LaplacianUV = FPoint::ZeroPoint;
+			OutPoint3D.LaplacianV = FPoint::ZeroVector;
+			OutPoint3D.LaplacianUV = FPoint::ZeroVector;
 		}
 	}
 }

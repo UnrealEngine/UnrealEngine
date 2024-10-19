@@ -10,7 +10,6 @@ namespace UE::CADKernel
 {
 class FGrid;
 class FIsoNode;
-class FPoint2D;
 
 namespace IntersectionIsoSegmentTool
 {

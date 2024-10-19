@@ -12,7 +12,6 @@ class FGrid;
 class FIsoNode;
 class FIsoInnerNode;
 class FIsoSegment;
-class FPoint2D;
 
 enum class EConnectionType : uint8
 {
@@ -70,7 +69,7 @@ struct FSegment
 		const double ParallelCoef = AB ^ CD;
 		if (FMath::IsNearlyZero(ParallelCoef, DOUBLE_KINDA_SMALL_NUMBER))
 		{
-			const double OrientationCoef = AB * CD;
+			const double OrientationCoef = AB | CD;
 			if ((OrientationCoef >= 0) == bSameOrientation)
 			{
 				return EConnectionType::SuperimposedByOrOn;

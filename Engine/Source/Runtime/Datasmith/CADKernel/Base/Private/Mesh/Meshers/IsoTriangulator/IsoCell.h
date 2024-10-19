@@ -28,7 +28,7 @@ struct FCellLoop
 
 	FCellLoop(const int32 InIndex, TArray<FLoopNode*>& InNodes, const FGrid& Grid)
 		: Id(InIndex)
-		, Barycenter(FPoint2D::ZeroPoint)
+		, Barycenter(FVector2d::ZeroVector)
 		, Nodes(InNodes)
 		, bIsOuterLoop(Nodes[0]->GetLoopIndex() == 0)
 	{
@@ -41,7 +41,7 @@ struct FCellLoop
 
 	FCellLoop(const int32 InIndex)
 		: Id(InIndex)
-		, Barycenter(FPoint::ZeroPoint)
+		, Barycenter(FPoint::ZeroVector)
 	{
 	}
 

@@ -137,7 +137,7 @@ void FTopologicalVertex::UnlinkTo(FTopologicalVertex& OtherVertex)
 
 void FVertexLink::ComputeBarycenter()
 {
-	Barycenter = FPoint::ZeroPoint;
+	Barycenter = FPoint::ZeroVector;
 	for (const FTopologicalVertex* Vertex : TwinEntities)
 	{
 		Barycenter += Vertex->Coordinates;

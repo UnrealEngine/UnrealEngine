@@ -82,17 +82,29 @@ public:
 	}
 
 private:
+	void GetTangent(FPoint& Tangent) const
+	{
+		Tangent = EndPoint - StartPoint;
+	}
+
+	void GetTangent(FPoint2D& Tangent) const
+	{
+		Tangent = FPoint2D(EndPoint.X - StartPoint.X, EndPoint.Y - StartPoint.Y);
+	}
+
 	template <typename CurvePointType, typename PointType>
 	void Evaluate(double Coordinate, CurvePointType& OutPoint, int32 DerivativeOrder) const
 	{
 		OutPoint.DerivativeOrder = DerivativeOrder;
 
-		PointType Tangent = (EndPoint - StartPoint);
-		OutPoint.Point = Tangent * Coordinate + StartPoint;
+		PointType Tangent;
+		GetTangent(Tangent);
+
+		OutPoint.Point = Tangent * Coordinate + PointType(StartPoint);
 
 		if (DerivativeOrder > 0)
 		{
-			OutPoint.Gradient = Tangent;
+			OutPoint.Gradient = MoveTemp(Tangent);
 		}
 	}
 

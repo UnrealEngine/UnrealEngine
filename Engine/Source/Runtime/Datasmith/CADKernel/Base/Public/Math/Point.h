@@ -8,66 +8,61 @@
 namespace UE::CADKernel
 {
 
-class FPoint2D;
+struct FPoint2D;
 
-class CADKERNEL_API FPoint
+struct FPoint : public FVector
 {
-public:
-	union
-	{
-		struct
-		{
-			double X;
-			double Y;
-			double Z;
-		};
-
-		UE_DEPRECATED(all, "For internal use only")
-		double XYZ[3];
-	};
-
 public:
 
 	/** A zero point (0,0,0)*/
-	static const FPoint ZeroPoint;
-	static const FPoint UnitPoint;
 	static const FPoint FarawayPoint;
 	static const int32 Dimension;
 
 	explicit FPoint(double InCoordX = 0., double InCoordY = 0., double InCoordZ = 0.)
-	{
-		X = InCoordX; Y = InCoordY; Z = InCoordZ;
-	}
-
-	FPoint(const FPoint2D& InPoint2D);
-
-	FPoint(const double* const InPoint)
-		: X(InPoint[0])
-		, Y(InPoint[1])
-		, Z(InPoint[2])
+		: FVector(InCoordX, InCoordY, InCoordZ)
 	{
 	}
 
 	FPoint(const FPoint& Point)
-		: X(Point.X)
-		, Y(Point.Y)
-		, Z(Point.Z)
+		: FVector(Point.X, Point.Y, Point.Z)
 	{
 	}
 
-	constexpr double& operator[](int32 Index)
+	FPoint(const FVector& Point)
+		: FVector(Point.X, Point.Y, Point.Z)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	FPoint(const FPoint2D& Point);
+
+	FPoint(const FVector2d& InPoint2D)
+		: FVector(InPoint2D.X, InPoint2D.Y, 0.)
+	{
 	}
 
-	constexpr double operator[](int32 Index) const
+	FPoint(const double* const InPoint)
+		: FVector(InPoint[0], InPoint[1], InPoint[2])
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	operator FVector3f() const
+	{
+		return FVector3f((float)X, (float)Y, (float)Z);
+	}
+
+//	constexpr double& operator[](int32 Index)
+//	{
+//PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//		return XYZ[Index];
+//PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//	}
+//
+//	constexpr double operator[](int32 Index) const
+//	{
+//PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//		return XYZ[Index];
+//PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//	}
 
 	bool operator==(const FPoint& Point) const
 	{
@@ -227,16 +222,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return (Compare < 0);
 	}
 
-	operator FVector() const
-	{
-		return FVector(X, Y, Z);
-	}
-
-	operator FVector3f() const
-	{
-		return FVector3f((float)X, (float)Y, (float)Z);
-	}
-
 	void SetMin(const FPoint& Point)
 	{
 		X = FMath::Min(X, Point.X);
@@ -280,7 +265,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		double Norm = Length();
 		if (FMath::IsNearlyZero(Norm))
 		{
-			*this = FPoint::UnitPoint.Normalize();
+			*this = FPoint(1.,1.,1.).Normalize();
 		}
 		else
 		{
@@ -294,7 +279,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		double Norm = Length();
 		if (FMath::IsNearlyZero(Norm))
 		{
-			return FPoint::UnitPoint.Normalize();
+			return FPoint(1.,1.,1.).Normalize();
 		}
 		else
 		{
@@ -385,56 +370,53 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-class CADKERNEL_API FPoint2D
+inline FPoint operator*(double Scale, const FPoint& Point)
+{
+	return FPoint(Point.X * Scale, Point.Y * Scale, Point.Z * Scale);
+}
+
+inline FPoint operator*(float Scale, const FPoint& Point)
+{
+	double ScaleD = static_cast<double>(Scale);
+	return FPoint(Point.X * ScaleD, Point.Y * ScaleD, Point.Z * ScaleD);
+}
+
+struct FPoint2D : public FVector2d
 {
 public:
-	union
-	{
-		struct
-		{
-			double X;
-			double Y;
-		};
-
-		UE_DEPRECATED(all, "For internal use only")
-		double XY[2];
-	};
-
-
-public:
-
 	/** A zero point (0,0,0)*/
-	static const FPoint2D ZeroPoint;
 	static const FPoint2D FarawayPoint;
 	static const int32 Dimension;
 
 	FPoint2D()
+		: FVector2d(0., 0.)
 	{
-		X = Y = 0.0;
 	}
 
-	FPoint2D(double NewU, double NewV)
-		: X(NewU)
-		, Y(NewV)
+	FPoint2D(double NewX, double NewY)
+		: FVector2d(NewX, NewY)
 	{
 	}
 
 	FPoint2D(const FPoint& Point)
-		: X(Point.X)
-		, Y(Point.Y)
+		: FVector2d(Point.X, Point.Y)
 	{
 	}
 
 	FPoint2D(const FPoint2D& Point)
-		: X(Point.X)
-		, Y(Point.Y)
+		: FVector2d(Point.X, Point.Y)
 	{
 	}
 
-	FPoint2D& operator=(const FPoint2D& Point)
+	FPoint2D(const FVector2d& Point)
+		: FVector2d(Point.X, Point.Y)
 	{
-		X = Point.X;
-		Y = Point.Y;
+	}
+
+	FPoint2D& operator+=(const FVector2d& Point)
+	{
+		X += Point.X;
+		Y += Point.Y;
 		return *this;
 	}
 
@@ -489,41 +471,6 @@ public:
 		return Normalize(Norm);
 	}
 
-	constexpr double& operator[](int32 Index)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XY[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	constexpr double operator[](int32 Index) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return XY[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	bool operator==(const FPoint2D& Point) const
-	{
-		return FMath::IsNearlyEqual(X, Point.X) && FMath::IsNearlyEqual(Y, Point.Y);
-	}
-
-	bool operator<(const FPoint2D& other) const
-	{
-		int32 cmp = RealCompare(X, other.X);
-		if (cmp < 0)
-		{
-			return true;
-		}
-		if (cmp > 0)
-		{
-			return false;
-		}
-
-		cmp = RealCompare(Y, other.Y);
-		return (cmp < 0);
-	}
-
 	void Set(double NewU, double NewV = 0.)
 	{
 		X = NewU;
@@ -536,84 +483,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Y = NewCoordinate[1];
 	}
 
-	FPoint2D operator+(const FPoint2D& Point) const
-	{
-		return FPoint2D(X + Point.X, Y + Point.Y);
-	}
-
-	FPoint2D operator-(const FPoint2D& Point) const
-	{
-		return FPoint2D(X - Point.X, Y - Point.Y);
-	}
-
-	double operator*(const FPoint2D& Point) const
-	{
-		return X * Point.X + Y * Point.Y;
-	}
-
-	double operator|(const FPoint2D& Point) const
-	{
-		return X * Point.X + Y * Point.Y;
-	}
-
-	double operator^(const FPoint2D& Point) const
-	{
-		return (X * Point.Y - Y * Point.X);
-	}
-
-	FPoint2D operator*(double Scale) const
-	{
-		return FPoint2D(X * Scale, Y * Scale);
-	}
-
-	FPoint2D operator/(double InvScale) const
-	{
-		if (FMath::IsNearlyZero(InvScale))
-		{
-			return *this;
-		}
-
-		return FPoint2D(X / InvScale, Y / InvScale);
-	}
-
-	FPoint2D operator-() const
-	{
-		return FPoint2D(-X, -Y);
-	}
-
-	FPoint2D& operator+=(const FPoint2D& Point)
-	{
-		X += Point.X;
-		Y += Point.Y;
-		return *this;
-	}
-
-	FPoint2D& operator-=(const FPoint2D& Point)
-	{
-		X -= Point.X;
-		Y -= Point.Y;
-		return *this;
-	}
-
-	FPoint2D& operator*=(double Scale)
-	{
-		X *= Scale;
-		Y *= Scale;
-		return *this;
-	}
-
-	FPoint2D& operator/=(double InvScale)
-	{
-		if (FMath::IsNearlyZero(InvScale))
-		{
-			return *this;
-		}
-
-		X /= InvScale;
-		Y /= InvScale;
-		return *this;
-	}
-
 	double ComputeCosinus(const FPoint2D& OtherVector) const
 	{
 		FPoint2D ThisNormalized = *this;
@@ -622,7 +491,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ThisNormalized.Normalize();
 		OtherNormalized.Normalize();
 
-		double Cosinus = ThisNormalized * OtherNormalized;
+		double Cosinus = ThisNormalized | OtherNormalized;
 
 		return FMath::Max(-1.0, FMath::Min(Cosinus, 1.0));
 	}
@@ -665,22 +534,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
-inline FPoint::FPoint(const FPoint2D& Point)
-{
-	X = Point.X; Y = Point.Y; Z = 0.0;
-}
-
 typedef FPoint2D FSurfacicTolerance;
 
-inline FPoint operator*(double Scale, const FPoint& Point)
+inline FPoint::FPoint(const FPoint2D& Point)
+	: FVector(Point, 0.)
 {
-	return FPoint(Point.X * Scale, Point.Y * Scale, Point.Z * Scale);
-}
-
-inline FPoint operator*(float Scale, const FPoint& Point)
-{
-	double ScaleD = static_cast<double>(Scale);
-	return FPoint(Point.X * ScaleD, Point.Y * ScaleD, Point.Z * ScaleD);
 }
 
 inline FPoint2D operator*(double Scale, const FPoint2D& Point)
@@ -789,10 +647,5 @@ public:
 inline uint32 GetTypeHash(const UE::CADKernel::FPoint& Point)
 {
 	return HashCombine(GetTypeHash(Point.X), HashCombine(GetTypeHash(Point.Y), GetTypeHash(Point.Z)));
-}
-
-inline uint32 GetTypeHash(const UE::CADKernel::FPoint2D& Point)
-{
-	return HashCombine(GetTypeHash(Point.X), GetTypeHash(Point.Y));
 }
 

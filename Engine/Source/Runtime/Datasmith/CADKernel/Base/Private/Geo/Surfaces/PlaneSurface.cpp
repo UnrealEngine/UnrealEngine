@@ -35,7 +35,7 @@ FPlaneSurface::FPlaneSurface(const double InToleranceGeometric, const FPoint& In
 FPlane FPlaneSurface::GetPlane() const
 {
 	FSurfacicPoint Point3D;
-	EvaluatePoint(FPoint2D::ZeroPoint, Point3D, 0);
+	EvaluatePoint(FVector2d::ZeroVector, Point3D, 0);
 	FPoint Normal = Matrix.Column(2);
 	return FPlane(Point3D.Point, Normal);
 }
@@ -52,9 +52,9 @@ void FPlaneSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfaci
 
 	if(InDerivativeOrder>1) 
 	{
-		OutPoint3D.LaplacianU = FPoint::ZeroPoint;
-		OutPoint3D.LaplacianV = FPoint::ZeroPoint;
-		OutPoint3D.LaplacianUV = FPoint::ZeroPoint;
+		OutPoint3D.LaplacianU = FPoint::ZeroVector;
+		OutPoint3D.LaplacianV = FPoint::ZeroVector;
+		OutPoint3D.LaplacianUV = FPoint::ZeroVector;
 	}
 }
 

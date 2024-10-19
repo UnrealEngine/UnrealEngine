@@ -13,7 +13,6 @@ namespace UE::CADKernel
 class FCADKernelArchive;
 class FDatabase;
 class FEntityGeom;
-class FPoint2D;
 class FSurfacicPolyline;
 struct FCurvePoint2D;
 struct FCurvePoint;

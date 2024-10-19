@@ -388,7 +388,7 @@ inline double CotangentCriteria(const FPoint2D& APoint, const FPoint2D& BPoint, 
 	// the ratio between the scalar product PA.PB (=|PA| |PB| cos (A,P,B) )
 	// with the norm of the cross product |PA^PB| (=|PA| |PB| |sin(A,P,B)|)
 	// is compute. 
-	double ScalareProduct = PA * PB;
+	double ScalareProduct = PA | PB;
 	double OutNormal = PA ^ PB;
 	double NormOFPointProduct = FMath::Abs(OutNormal);
 

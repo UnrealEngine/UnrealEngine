@@ -52,7 +52,7 @@ protected:
 	{
 		double Tolerance2D = Tolerance3D / Radius;
 
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroPoint);
+		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
 
 		FPoint Point2DU{ 1 , 0, 0 };
 		FPoint Point2DV{ 0, 1, 0 };

@@ -334,20 +334,20 @@ public:
 		if (FMath::IsNearlyZero(DeltaU))
 		{
 			OutPoint.Point = PolylinePoints[Index];
-			OutPoint.Gradient = FPoint::ZeroPoint;
-			OutPoint.Laplacian = FPoint::ZeroPoint;
+			OutPoint.Gradient = PointType::ZeroVector;
+			OutPoint.Laplacian = PointType::ZeroVector;
 			return;
 		}
 
 		double SectionCoordinate = (InCoordinate - PolylineCoordinates[Index]) / DeltaU;
 
-		FPoint Tangent = PolylinePoints[Index + 1] - PolylinePoints[Index];
+		PointType Tangent = PolylinePoints[Index + 1] - PolylinePoints[Index];
 		OutPoint.Point = PolylinePoints[Index] + Tangent * SectionCoordinate;
 
 		if (InDerivativeOrder > 0)
 		{
 			OutPoint.Gradient = Tangent;
-			OutPoint.Laplacian = FPoint::ZeroPoint;
+			OutPoint.Laplacian = PointType::ZeroVector;
 		}
 	}
 
@@ -372,20 +372,20 @@ public:
 				if (FMath::IsNearlyZero(DeltaU))
 				{
 					OutPoints[IPoint].Point = PolylinePoints[Index];
-					OutPoints[IPoint].Gradient = FPoint::ZeroPoint;
-					OutPoints[IPoint].Laplacian = FPoint::ZeroPoint;
+					OutPoints[IPoint].Gradient = PointType::ZeroVector;
+					OutPoints[IPoint].Laplacian = PointType::ZeroVector;
 					continue;
 				}
 
 				double SectionCoordinate = (InCoordinates[IPoint] - PolylineCoordinates[Index]) / DeltaU;
 
-				FPoint Tangent = PolylinePoints[Index + 1] - PolylinePoints[Index];
+				PointType Tangent = PolylinePoints[Index + 1] - PolylinePoints[Index];
 				OutPoints[IPoint].Point = PolylinePoints[Index] + Tangent * SectionCoordinate;
 
 				if (InDerivativeOrder > 0)
 				{
 					OutPoints[IPoint].Gradient = Tangent;
-					OutPoints[IPoint].Laplacian = FPoint::ZeroPoint;
+					OutPoints[IPoint].Laplacian = PointType::ZeroVector;
 				}
 			}
 		};

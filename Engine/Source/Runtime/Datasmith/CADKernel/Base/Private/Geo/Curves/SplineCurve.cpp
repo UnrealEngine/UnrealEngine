@@ -56,9 +56,7 @@ void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points)
 	double InputKey = 0.0;
 	for (const FPoint& Point : Points)
 	{
-		Position.Points.Emplace(InputKey, Point, FPoint::ZeroPoint, FPoint::ZeroPoint, CIM_CurveAuto);
-		//Rotation.Points.Emplace(InputKey, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-		//Scale.Points.Emplace(InputKey, FPoint::UnitPoint, FPoint::ZeroPoint, FPoint::ZeroPoint, CIM_CurveAuto);
+		Position.Points.Emplace(InputKey, Point, FPoint::ZeroVector, FPoint::ZeroVector, CIM_CurveAuto);
 		InputKey += 1.0;
 	}
 
@@ -162,17 +160,17 @@ void FSplineCurve::UpdateSpline(bool bInClosedLoop, bool bStationaryEndpoints, i
 
 FPoint FSplineCurve::GetLocationAtSplineInputKey(double Coordinate) const
 {
-	return Position.Eval((float)Coordinate, FPoint::ZeroPoint);
+	return Position.Eval((float)Coordinate, FPoint::ZeroVector);
 }
 
 FPoint FSplineCurve::GetTangentAtSplineInputKey(double Coordinate) const
 {
-	return Position.EvalDerivative((float)Coordinate, FPoint::ZeroPoint);
+	return Position.EvalDerivative((float)Coordinate, FPoint::ZeroVector);
 }
 
 FPoint FSplineCurve::GetDirectionAtSplineInputKey(double Coordinate) const
 {
-	return Position.EvalDerivative(Coordinate, FPoint::ZeroPoint).Normalize();
+	return Position.EvalDerivative(Coordinate, FPoint::ZeroVector).Normalize();
 }
 
 void FSplineCurve::EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder) const

@@ -1295,7 +1295,7 @@ FPoint FTopologicalEdge::GetTangentAt(const FTopologicalVertex& InVertex)
 	else
 	{
 		ensureCADKernel(false);
-		return FPoint::ZeroPoint;
+		return FPoint::ZeroVector;
 	}
 }
 
@@ -1324,7 +1324,7 @@ FPoint2D FTopologicalEdge::GetTangent2DAt(const FTopologicalVertex& InVertex)
 	else
 	{
 		ensureCADKernel(false);
-		return FPoint2D::ZeroPoint;
+		return FVector2d::ZeroVector;
 	}
 }
 

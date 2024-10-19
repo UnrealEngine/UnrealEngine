@@ -58,7 +58,7 @@ protected:
 
 	void ComputeMinToleranceIso()
 	{
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroPoint);
+		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
 
 		double DeltaVR = tan(ConeAngle);
 		double Radius1 = FMath::Abs(StartRadius + Boundary[EIso::IsoV].Max * DeltaVR);
