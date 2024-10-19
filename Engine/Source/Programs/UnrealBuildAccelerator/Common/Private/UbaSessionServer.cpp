@@ -512,7 +512,7 @@ namespace uba
 
 	void SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
 	{
-		m_crossArchitectureMappings.emplace_back(from, to);
+		m_crossArchitectureMappings.emplace_back(CrossArchitectureMapping{from, to});
 	}
 
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
