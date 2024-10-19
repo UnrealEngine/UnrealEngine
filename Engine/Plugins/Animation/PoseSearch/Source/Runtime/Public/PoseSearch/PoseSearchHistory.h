@@ -40,6 +40,17 @@ private:
 	FCSPose<FCompactPose>& ComponentSpacePose;
 };
 
+struct FAIPComponentSpacePoseProvider : public IComponentSpacePoseProvider
+{
+	POSESEARCH_API FAIPComponentSpacePoseProvider(const FAnimInstanceProxy* InAnimInstanceProxy);
+
+	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) override;
+	virtual const USkeleton* GetSkeletonAsset() const override;
+
+private:
+	const FAnimInstanceProxy* AnimInstanceProxy = nullptr;
+};
+
 struct FPoseHistoryEntry
 {
 	// collected bones transforms in component space
@@ -127,7 +138,9 @@ struct POSESEARCH_API FPoseHistory : public IPoseHistory
 	FPoseHistory& operator=(FPoseHistory&& Other);
 
 	void GenerateTrajectory(const UAnimInstance* AnimInstance, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling);
-	void PreUpdate();
+	
+	UE_DEPRECATED(5.6, "No longer necessary method")
+	void PreUpdate() {}
 
 	void Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval);
 	void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
@@ -192,16 +205,7 @@ private:
 
 		// ring buffer of collected bones
 		TRingBuffer<FPoseHistoryEntry> Entries;
-	};
-
-	
-	typedef TStaticArray<FPoseData, 2> FDoubleBufferedPoseData;
-	FDoubleBufferedPoseData DoubleBufferedPoseData;
-	int32 ReadPoseDataIndex = 0;
-
-	int32 GetWritePoseDataIndex() const { return (ReadPoseDataIndex + 1) % 2; }
-	const FPoseData& GetReadPoseData() const { return DoubleBufferedPoseData[ReadPoseDataIndex]; }
-	FPoseData& EditWritePoseData() { return DoubleBufferedPoseData[GetWritePoseDataIndex()]; }
+	} PoseData;
 
 #if ENABLE_ANIM_DEBUG
 	

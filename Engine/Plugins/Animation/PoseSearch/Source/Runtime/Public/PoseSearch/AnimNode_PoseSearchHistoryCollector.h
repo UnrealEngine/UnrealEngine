@@ -28,9 +28,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings)
 	TArray<FName> CollectedCurves;
 
-	// if true, the pose history will be initialized with a ref pose at the location and orientation of the AnimInstance.
-	UPROPERTY(EditAnywhere, Category = Settings)
-	bool bInitializeWithRefPose = false;
+	UPROPERTY()
+	bool bInitializeWithRefPose_DEPRECATED = false;
 
 	// Reset the pose history if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -98,8 +97,6 @@ public:
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual bool HasPreUpdate() const { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 	// End of FAnimNode_Base interface
 
 	const UE::PoseSearch::FPoseHistory& GetPoseHistory() const { return PoseHistory; }

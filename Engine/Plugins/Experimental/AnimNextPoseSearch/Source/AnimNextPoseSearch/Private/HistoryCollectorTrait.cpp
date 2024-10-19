@@ -167,8 +167,6 @@ namespace UE::AnimNext
 		// @todo: implement bResetOnBecomingRelevant
 		//bool bResetOnBecomingRelevant = SharedData->GetbResetOnBecomingRelevant(Binding);
 
-		InstanceData->PoseHistory.PreUpdate();
-
 		if (SharedData->GetbGenerateTrajectory(Binding))
 		{
 			// @todo: WIP trajectory generation

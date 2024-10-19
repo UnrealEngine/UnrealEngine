@@ -19,23 +19,12 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnim
 
 	PoseHistory.Initialize_AnyThread(PoseCount, SamplingInterval);
 
-	if (bInitializeWithRefPose)
-	{
-		const FBoneContainer& BoneContainer = Context.AnimInstanceProxy->GetRequiredBones();
-		if (BoneContainer.IsValid())
-		{
-			// initializing PoseHistory with a ref pose at FAnimInstanceProxy location/facing
-			FMemMark Mark(FMemStack::Get());
-			FCSPose<FCompactPose> ComponentSpacePose;
-			FBlendedCurve EmptyCurves;
-			ComponentSpacePose.InitPose(&BoneContainer);
-			UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+	const TArray<FBoneIndexType> RequiredBones = GetRequiredBones(Context.AnimInstanceProxy);
+	UE::PoseSearch::FAIPComponentSpacePoseProvider ComponentSpacePoseProvider(Context.AnimInstanceProxy);
 			PoseHistory.EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
 				RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, true, true, 
-				GetRequiredBones(Context.AnimInstanceProxy), EmptyCurves, MakeConstArrayView(CollectedCurves));
+		RequiredBones, FBlendedCurve(), MakeConstArrayView(CollectedCurves));
 		}
-	}
-}
 
 TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBones(const FAnimInstanceProxy* AnimInstanceProxy) const
 {
@@ -84,20 +73,6 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Update_AnyThread(const FAnimatio
 	PoseHistory.SetTrajectory(bGenerateTrajectory ? FPoseSearchQueryTrajectory() : Trajectory, TrajectorySpeedMultiplier);
 
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
-}
-
-void FAnimNode_PoseSearchHistoryCollector_Base::PreUpdate(const UAnimInstance* InAnimInstance)
-{
-	Super::PreUpdate(InAnimInstance);
-	
-	if (bGenerateTrajectory)
-	{
-		GenerateTrajectory(InAnimInstance);
-	}
-
-	PoseHistory.PreUpdate();
-
-	bIsTrajectoryGeneratedBeforePreUpdate = false;
 }
 
 void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimInstance* InAnimInstance)
@@ -175,6 +150,13 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 void FAnimNode_PoseSearchHistoryCollector::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread);
+
+	if (bGenerateTrajectory)
+	{
+		GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+	}
+	bIsTrajectoryGeneratedBeforePreUpdate = false;
+
 	Super::Update_AnyThread(Context);
 	UE::Anim::TScopedGraphMessage<UE::PoseSearch::FPoseHistoryProvider> ScopedMessage(Context, this);
 	Source.Update(Context);
@@ -243,6 +225,13 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 void FAnimNode_PoseSearchComponentSpaceHistoryCollector::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread);
+
+	if (bGenerateTrajectory)
+	{
+		GenerateTrajectory(Cast<UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+	}
+	bIsTrajectoryGeneratedBeforePreUpdate = false;
+
 	Super::Update_AnyThread(Context);
 	UE::Anim::TScopedGraphMessage<UE::PoseSearch::FPoseHistoryProvider> ScopedMessage(Context, this);
 	Source.Update(Context);
