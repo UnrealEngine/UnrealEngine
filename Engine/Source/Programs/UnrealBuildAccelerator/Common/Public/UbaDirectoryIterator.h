@@ -139,7 +139,7 @@ namespace uba
 			if (res != STATUS_SUCCESS)
 			{
 				if (res != STATUS_NO_MORE_FILES)
-					logger.Error(L"NtQueryDirectoryFile returned error 0x%x", res);
+					logger.Error(L"NtQueryDirectoryFile for %s returned error 0x%x", str.data, res);
 				break;
 			}
 
