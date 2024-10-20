@@ -324,7 +324,7 @@ protected:
 
 	int32 CountOfNeededPointsToRespectChordError(const PointType& PointA, const PointType& PointB, double ChordError)
 	{
-		double ABLength = PointA.Distance(PointB) / 2;
+		double ABLength = PointType::Distance(PointA, PointB) / 2;
 		// Max segment length to respect the chord error
 		double LengthToHave = sqrt(FMath::Square(ABLength) * DesiredChordError / ChordError);
 		return (int32)(2 + (ABLength / LengthToHave + 0.5));

@@ -201,7 +201,7 @@ private:
 	 */
 	bool CheckAndRemoveCoincidence(const FPoint2D& Point0, const FPoint2D& Point1, FLoopNode& NodeToRemove)
 	{
-		double SquareDistance = Point0.SquareDistance(Point1);
+		double SquareDistance = FPoint2D::DistSquared(Point0, Point1);
 		if (SquareDistance < Tolerances.SquareGeometricTolerance2)
 		{
 			return RemoveNodeOfLoop(NodeToRemove);

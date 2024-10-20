@@ -143,7 +143,7 @@ void FThinZone2DFinder::FindCloseSegments()
 
 			// if the distance of FirstPointCandidate with the middle of current segment is biggest than MaxSpace, then the projection of the point cannot be smaller than the tolerance, 
 			{
-				const double SquareDistance = SegmentMiddle.SquareDistance(FirstPointCandidate);
+				const double SquareDistance = FPoint2D::DistSquared(SegmentMiddle, FirstPointCandidate);
 				if (SquareDistance > MaxSquareSpace)
 				{
 					continue;
@@ -171,7 +171,7 @@ void FThinZone2DFinder::FindCloseSegments()
 			}
 #endif
 
-			const double SquareDistance = SegmentMiddle.SquareDistance(Projection);
+			const double SquareDistance = FPoint2D::DistSquared(SegmentMiddle, Projection);
 			if (SquareDistance > SquareFinderTolerance)
 			{
 				continue;
@@ -262,7 +262,7 @@ void FThinZone2DFinder::FindCloseSegments(const TArray<FEdgeSegment*>& Segments,
 				double Coordinate;
 				const FPoint2D Projection = ProjectPointOnSegment(SegmentMiddle, FirstPointCandidate, SecondPointCandidate, Coordinate, true);
 
-				const double SquareDistance = SegmentMiddle.SquareDistance(Projection);
+				const double SquareDistance = FPoint2D::DistSquared(SegmentMiddle, Projection);
 				if (MinSquareThickness > SquareDistance)
 				{
 					MinSquareThickness = SquareDistance;
@@ -450,7 +450,7 @@ bool FThinZone2DFinder::CheckIfCloseSideOfThinSideIsNotDegenerated(TArray<FEdgeS
 			double Coordinate;
 			const FPoint2D Projection = ProjectPointOnSegment(Candidate, FirstPointCandidate, SecondPointCandidate, Coordinate, true);
 
-			const double SquareDistance = Candidate.SquareDistance(Projection);
+			const double SquareDistance = FPoint2D::DistSquared(Candidate, Projection);
 			if (MinSquareThickness > SquareDistance)
 			{
 				MinSquareThickness = SquareDistance;
@@ -568,7 +568,7 @@ bool FThinZone2DFinder::CheckIfCloseSideOfThinSideIsNotDegenerated(TArray<FEdgeS
 		}
 		const FPoint2D& NextPoint = Segment->GetExtemity(End);
 		FPoint2D OppositePoint = GetOppositeSegment(NextPoint);
-		const double SquarewDistance = OppositePoint.SquareDistance(FirstOppositePoint);
+		const double SquarewDistance = FPoint2D::DistSquared(OppositePoint, FirstOppositePoint);
 
 #ifdef DEBUG_CHECK_THIN_SIDE_
 		{
@@ -1409,7 +1409,7 @@ bool FThinZone2DFinder::BuildLoopSegments()
 			// Remove duplicated points (vs GeometricTolerance) of the end
 			{
 				int32 EndPointIndex = ScaledPoints.Num() - 1;
-				while (EndPointIndex > 0 && ScaledPoints[EndPointIndex].Distance(ScaledPoints[EndPointIndex - 1]) < GeometricTolerance)
+				while (EndPointIndex > 0 && FPoint2D::Distance(ScaledPoints[EndPointIndex], ScaledPoints[EndPointIndex - 1]) < GeometricTolerance)
 				{
 					EndPointIndex--;
 					ScaledPoints.RemoveAt(EndPointIndex);
@@ -1426,7 +1426,7 @@ bool FThinZone2DFinder::BuildLoopSegments()
 			{
 				for (int32 PointIndex = 1; PointIndex < ScaledPoints.Num(); PointIndex++)
 				{
-					while (PointIndex < ScaledPoints.Num() && ScaledPoints[PointIndex - 1].Distance(ScaledPoints[PointIndex]) < GeometricTolerance)
+					while (PointIndex < ScaledPoints.Num() && FPoint2D::Distance(ScaledPoints[PointIndex - 1], ScaledPoints[PointIndex]) < GeometricTolerance)
 					{
 						ScaledPoints.RemoveAt(PointIndex);
 						Coordinates.RemoveAt(PointIndex);

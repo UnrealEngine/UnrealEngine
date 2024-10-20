@@ -64,8 +64,8 @@ struct FSegment
 
 	static EConnectionType IsSuperimposed(const FSegment2D& SegmentAB, const FSegment2D& SegmentCD, bool bSameOrientation)
 	{
-		const FPoint2D AB = SegmentAB.GetVector().Normalize();
-		const FPoint2D CD = SegmentCD.GetVector().Normalize();
+		const FPoint2D AB = SegmentAB.GetVector().GetSafeNormal();
+		const FPoint2D CD = SegmentCD.GetVector().GetSafeNormal();
 		const double ParallelCoef = AB ^ CD;
 		if (FMath::IsNearlyZero(ParallelCoef, DOUBLE_KINDA_SMALL_NUMBER))
 		{

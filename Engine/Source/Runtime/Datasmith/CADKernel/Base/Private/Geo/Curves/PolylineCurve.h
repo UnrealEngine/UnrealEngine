@@ -41,7 +41,7 @@ protected:
 		double CurvilineLength = 0;
 		for (int32 iPoint = 1; iPoint < this->Points.Num(); iPoint++)
 		{
-			CurvilineLength += this->Points[iPoint].Distance(this->Points[iPoint - 1]);
+			CurvilineLength += PointType::Distance(this->Points[iPoint], this->Points[iPoint - 1]);
 			this->Coordinates.Add(CurvilineLength);
 		}
 

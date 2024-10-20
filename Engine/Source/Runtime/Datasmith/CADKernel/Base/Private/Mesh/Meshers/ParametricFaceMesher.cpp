@@ -424,7 +424,7 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 			double CoordSegmentU;
 			FPoint2D Projection = Segment.ProjectPoint(MeshNodeCoordinate, CoordSegmentU);
 
-			const double SquareDistance = MeshNodeCoordinate.SquareDistance(Projection);
+			const double SquareDistance = FPoint2D::DistSquared(MeshNodeCoordinate, Projection);
 			if (MinSquareThickness > SquareDistance)
 			{
 				FEdgeSegment* SegmentPtr = &Segment;

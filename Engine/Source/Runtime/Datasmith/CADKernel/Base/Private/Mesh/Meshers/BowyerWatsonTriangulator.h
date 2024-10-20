@@ -134,7 +134,7 @@ public:
 				{
 					const FPoint2D Center = TriangleSet[TriangleIndex].Center;
 
-					const double SquareDistanceToCenter = Center.SquareDistance(NewVertex);
+					const double SquareDistanceToCenter = FPoint2D::DistSquared(Center, NewVertex);
 
 					const double SquareRadiusMax = TriangleSet[TriangleIndex].SquareRadius * IncreaseFactor;
 					const double SquareRadiusMin = SquareRadiusMax * ReducingFactor;

@@ -7,12 +7,8 @@
 
 namespace UE::CADKernel
 {
-
-const FPoint FPoint::FarawayPoint(HUGE_VALUE, HUGE_VALUE, HUGE_VALUE);
-const int32 FPoint::Dimension = 3;
-
-const FPoint2D FPoint2D::FarawayPoint(HUGE_VALUE, HUGE_VALUE);
-const int32 FPoint2D::Dimension = 2;
+const FVector FVectorUtil::FarawayPoint3D(HUGE_VALUE, HUGE_VALUE, HUGE_VALUE);
+const FVector2d FVectorUtil::FarawayPoint2D(HUGE_VALUE, HUGE_VALUE);
 
 double FPoint::SignedAngle(const FPoint & Other, const FPoint & Normal) const
 {

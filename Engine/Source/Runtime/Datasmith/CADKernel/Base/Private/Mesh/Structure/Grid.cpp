@@ -1020,7 +1020,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 			constexpr double Tolerance = DOUBLE_SMALL_NUMBER;
 			for (int32 Index = ThinZoneMesh.Num() - 1; Index > 0; --Index)
 			{
-				double SquareDist = ThinZoneMesh[Index - 1].SquareDistance(ThinZoneMesh[Index]);
+				double SquareDist = FPoint2D::DistSquared(ThinZoneMesh[Index - 1], ThinZoneMesh[Index]);
 				if (SquareDist < Tolerance)
 				{
 					ThinZoneMesh.RemoveAt(Index);
@@ -1028,7 +1028,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 			}
 			if (ThinZoneMesh.Num() > 2)
 			{
-				double SquareDist = ThinZoneMesh[0].SquareDistance(ThinZoneMesh.Last());
+				double SquareDist = FPoint2D::DistSquared(ThinZoneMesh[0], ThinZoneMesh.Last());
 				if (SquareDist < Tolerance)
 				{
 					ThinZoneMesh.RemoveAt(ThinZoneMesh.Num() - 1);

@@ -41,7 +41,7 @@ struct FSurfacicCurvePointWithTolerance
 {
 	FPoint2D Point2D = FVector2d::ZeroVector;
 	FPoint Point = FPoint::ZeroVector;
-	FSurfacicTolerance Tolerance = FPoint2D::FarawayPoint;
+	FSurfacicTolerance Tolerance = FVectorUtil::FarawayPoint2D;
 };
 
 typedef FSurfacicCurvePointWithTolerance FSurfacicCurveExtremities[2];

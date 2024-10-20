@@ -51,7 +51,7 @@ struct FCandidateSegment
 		: StartNode(Node1)
 		, EndNode(Node2)
 	{
-		Length = Node1.Get2DPoint(EGridSpace::UniformScaled, Grid).Distance(Node2.Get2DPoint(EGridSpace::UniformScaled, Grid));
+		Length = FPoint2D::Distance(Node1.Get2DPoint(EGridSpace::UniformScaled, Grid), Node2.Get2DPoint(EGridSpace::UniformScaled, Grid));
 	}
 };
 
@@ -1946,7 +1946,7 @@ void FCell::TryToConnectTwoSubLoopsWithShortestSegment(FCellConnexion& LoopConne
 			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::BlueCurve);
 #endif
 
-			double SquareDistance = ACoordinates.SquareDistance(BCoordinates);
+			double SquareDistance = FPoint2D::DistSquared(ACoordinates, BCoordinates);
 			if (SquareDistance < MinDistanceSquare)
 			{
 				MinDistanceSquare = SquareDistance;
@@ -2249,7 +2249,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 				// If the slope of the candidate segments is nearly zero, then select the shortest
 				if (MinSlope < DOUBLE_KINDA_SMALL_NUMBER)
 				{
-					double DistanceSquare = BCoordinates.SquareDistance(ACoordinates);
+					double DistanceSquare = FPoint2D::DistSquared(BCoordinates, ACoordinates);
 					if (DistanceSquare > MinLengthSquare)
 					{
 						continue;
@@ -2379,7 +2379,7 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 
 			const FPoint2D& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-			double SquareDistance = ACoordinates.SquareDistance(CornerPoint);
+			double SquareDistance = FPoint2D::DistSquared(ACoordinates, CornerPoint);
 			if (SquareDistance < MinDistanceSquare)
 			{
 				MinDistanceSquare = SquareDistance;

@@ -484,7 +484,7 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 
 	const FPoint2D& StartPoint2D = FirstSideStartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 	const FPoint2D& EndPoint2D = FirstSideEndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	double NewSegmentSquareLength2500 = StartPoint2D.SquareDistance(EndPoint2D) * 2500; // need to check if the length of the sides are not disproportionate
+	double NewSegmentSquareLength2500 = FPoint2D::DistSquared(StartPoint2D, EndPoint2D) * 2500; // need to check if the length of the sides are not disproportionate
 
 #ifdef DEBUG_FIND_THE_BEST_CANDIDATE_NODE
 	static int32 BestCandidateNode = 0;
@@ -554,8 +554,8 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 		}
 #endif
 
-		double CEndSquareDistance = StartPoint2D.SquareDistance(NodePoint2D);
-		double CStartSquareDistance = EndPoint2D.SquareDistance(NodePoint2D);
+		double CEndSquareDistance = FPoint2D::DistSquared(StartPoint2D, NodePoint2D);
+		double CStartSquareDistance = FPoint2D::DistSquared(EndPoint2D, NodePoint2D);
 
 		// if the previous candidate and the current candidate is Degenerated Due To Length, the previous is preferred
 		if (bIsDegeneratedDueToLength && IsDegeneratedDueToLength(CEndSquareDistance, CStartSquareDistance))
@@ -672,7 +672,7 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 	TFunction<void(FCandidateNode*, const double, const FPoint2D&, double, double) > CompareCandidateAtSegmentNode = [&CandidateNode, &Grid = Grid](FCandidateNode* NewCandidate, const double CloseLimit, const FPoint2D& SegmentPoint2D, double CandidateToSegmentSquareDistance, double SlopeDiffAtSegmentExtremity)
 	{
 		const FPoint2D& NodePoint2D = NewCandidate->Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const double CFirstSquareDistance = SegmentPoint2D.SquareDistance(NodePoint2D) * 2.;
+		const double CFirstSquareDistance = FPoint2D::DistSquared(SegmentPoint2D, NodePoint2D) * 2.;
 
 		if (SlopeDiffAtSegmentExtremity < CloseLimit && CFirstSquareDistance < CandidateToSegmentSquareDistance)
 		{

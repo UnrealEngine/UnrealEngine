@@ -333,14 +333,14 @@ public:
 	{
 		const FPoint2D& Point1 = FirstNode->Get2DPoint(Space, Grid);
 		const FPoint2D& Point2 = SecondNode->Get2DPoint(Space, Grid);
-		return Point1.SquareDistance(Point2);
+		return FPoint2D::DistSquared(Point1, Point2);
 	}
 
 	double Get3DLengthSquare(const FGrid& Grid) const
 	{
 		const FPoint& Point1 = FirstNode->Get3DPoint(Grid);
 		const FPoint& Point2 = SecondNode->Get3DPoint(Grid);
-		return Point1.SquareDistance(Point2);
+		return FPoint::DistSquared(Point1, Point2);
 	}
 };
 

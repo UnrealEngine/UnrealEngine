@@ -18,7 +18,7 @@ ENUM_CLASS_FLAGS(EAABBBoundary);
 
 namespace UE::CADKernel
 {
-template<class PointType>
+template<class PointType, int Dimension = 3>
 class TAABB
 {
 
@@ -28,8 +28,6 @@ protected:
 
 public:
 	TAABB()
-		: MinCorner(PointType::FarawayPoint)
-		, MaxCorner(-PointType::FarawayPoint)
 	{
 	}
 
@@ -48,7 +46,7 @@ public:
 
 	bool IsValid() const
 	{
-		for (int32 Axis = 0; Axis < PointType::Dimension; Axis++)
+		for (int32 Axis = 0; Axis < Dimension; Axis++)
 		{
 			if (MinCorner[Axis] > MaxCorner[Axis])
 			{
@@ -60,13 +58,11 @@ public:
 
 	void Empty()
 	{
-		MinCorner = PointType::FarawayPoint;
-		MaxCorner = -PointType::FarawayPoint;
 	}
 
 	bool Contains(const PointType& Point) const
 	{
-		for (int32 Axis = 0; Axis < PointType::Dimension; Axis++)
+		for (int32 Axis = 0; Axis < Dimension; Axis++)
 		{
 			if ((Point[Axis] < MinCorner[Axis]) || (Point[Axis] > MaxCorner[Axis]))
 			{
@@ -78,7 +74,7 @@ public:
 
 	void SetMinSize(double MinSize)
 	{
-		for (int32 Axis = 0; Axis < PointType::Dimension; Axis++)
+		for (int32 Axis = 0; Axis < Dimension; Axis++)
 		{
 			double AxisSize = GetSize(Axis);
 			if (AxisSize < MinSize)
@@ -93,7 +89,7 @@ public:
 	double GetMaxSize() const
 	{
 		double MaxSideSize = 0;
-		for (int32 Index = 0; Index < PointType::Dimension; Index++)
+		for (int32 Index = 0; Index < Dimension; Index++)
 		{
 			double Size = GetSize(Index);
 			if (Size > MaxSideSize)
@@ -111,7 +107,7 @@ public:
 
 	double DiagonalLength() const
 	{
-		return MaxCorner.Distance(MinCorner);
+		return PointType::Distance(MaxCorner, MinCorner);
 	}
 
 	PointType Diagonal() const
@@ -136,7 +132,7 @@ public:
 
 	TAABB& operator+= (const double* Point)
 	{
-		for (int32 Index = 0; Index < PointType::Dimension; Index++)
+		for (int32 Index = 0; Index < Dimension; Index++)
 		{
 			if (Point[Index] < MinCorner[Index])
 			{
@@ -152,7 +148,7 @@ public:
 
 	TAABB& operator+= (const PointType& Point)
 	{
-		for (int32 Index = 0; Index < PointType::Dimension; Index++)
+		for (int32 Index = 0; Index < Dimension; Index++)
 		{
 			if (Point[Index] < MinCorner[Index])
 			{
@@ -179,7 +175,7 @@ public:
 
 	void Offset(double Offset)
 	{
-		for (int32 Index = 0; Index < PointType::Dimension; Index++)
+		for (int32 Index = 0; Index < Dimension; Index++)
 		{
 			MinCorner[Index] -= Offset;
 			MaxCorner[Index] += Offset;
@@ -209,6 +205,35 @@ public:
 	}
 };
 
+template<>
+FORCEINLINE TAABB<FPoint2D, 2>::TAABB()
+	: MinCorner(FVectorUtil::FarawayPoint2D)
+	, MaxCorner(-FVectorUtil::FarawayPoint2D)
+{
+}
+
+template<>
+FORCEINLINE TAABB<FPoint, 3>::TAABB()
+	: MinCorner(FVectorUtil::FarawayPoint3D)
+	, MaxCorner(-FVectorUtil::FarawayPoint3D)
+{
+}
+
+template<>
+FORCEINLINE void TAABB<FPoint2D, 2>::Empty()
+{
+	MinCorner = FVectorUtil::FarawayPoint2D;
+	MaxCorner = -FVectorUtil::FarawayPoint2D;
+}
+
+template<>
+FORCEINLINE void TAABB<FPoint, 3>::Empty()
+{
+	MinCorner = FVectorUtil::FarawayPoint3D;
+	MaxCorner = -FVectorUtil::FarawayPoint3D;
+}
+
+
 class FAABB : public TAABB<FPoint>
 {
 
@@ -233,16 +258,16 @@ public:
 	}
 };
 
-class CADKERNEL_API FAABB2D : public TAABB<FPoint2D>
+class CADKERNEL_API FAABB2D : public TAABB<FPoint2D, 2>
 {
 public:
 	FAABB2D()
-		: TAABB<FPoint2D>()
+		: TAABB<FPoint2D, 2>()
 	{
 	}
 
 	FAABB2D(const FPoint& InMinCorner, const FPoint& InMaxCorner)
-		: TAABB<FPoint2D>(InMinCorner, InMaxCorner)
+		: TAABB<FPoint2D, 2>(InMinCorner, InMaxCorner)
 	{
 	}
 

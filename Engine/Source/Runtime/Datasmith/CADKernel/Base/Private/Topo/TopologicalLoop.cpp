@@ -38,7 +38,7 @@ TSharedPtr<FTopologicalLoop> FTopologicalLoop::Make(const TArray<TSharedPtr<FTop
 			const bool Edge0IsIso = Edge0.GetCurve()->IsIso(EIso::IsoU, TolU);
 			const bool Edge1IsIso = Edge1.GetCurve()->IsIso(EIso::IsoU, TolU);
 			const FPoint2D Edge1EndPoint = Edge1.Approximate2DPoint(InEdgeDirections[0]== InEdgeDirections[1] ? Edge1.GetBoundary().GetMax() : Edge1.GetBoundary().GetMin());
-			double Distance = Edge1EndPoint.SquareDistance(StartPoint);
+			double Distance = FPoint2D::DistSquared(Edge1EndPoint, StartPoint);
 			if (Distance < FMath::Square(TolU))
 			{
 				const FPoint2D Offset(TWO_PI, 0.);
@@ -352,8 +352,8 @@ bool FTopologicalLoop::Orient()
 
 		if(Slope > 7.9 || Slope < 0.1)
 		{
-			double SquareLengthBefore = LoopSampling[Index].SquareDistance(LoopSampling[PreviousIndex]);
-			double SquareLengthAfter = LoopSampling[Index].SquareDistance(LoopSampling[NextIndex]);
+			double SquareLengthBefore = FPoint2D::DistSquared(LoopSampling[Index], LoopSampling[PreviousIndex]);
+			double SquareLengthAfter = FPoint2D::DistSquared(LoopSampling[Index], LoopSampling[NextIndex]);
 			if(SquareLengthBefore < SquareLengthAfter)
 			{
 				Index = PreviousIndex;
@@ -706,21 +706,21 @@ void FTopologicalLoop::CheckEdgesOrientation()
 	{
 		int32 PIndex = 0;
 		int32 EIndex = 0;
-		double SmallDistance = PreviousExtremities[0].Point2D.Distance(EdgeExtremities[0].Point2D);
-		double Distance = PreviousExtremities[0].Point2D.Distance(EdgeExtremities[1].Point2D);
+		double SmallDistance = FPoint2D::Distance(PreviousExtremities[0].Point2D, EdgeExtremities[0].Point2D);
+		double Distance = FPoint2D::Distance(PreviousExtremities[0].Point2D, EdgeExtremities[1].Point2D);
 		if (Distance < SmallDistance)
 		{
 			SmallDistance = Distance;
 			EIndex = 1;
 		}
-		Distance = PreviousExtremities[1].Point2D.Distance(EdgeExtremities[0].Point2D);
+		Distance = FPoint2D::Distance(PreviousExtremities[1].Point2D, EdgeExtremities[0].Point2D);
 		if (Distance < SmallDistance)
 		{
 			SmallDistance = Distance;
 			PIndex = 1;
 			EIndex = 0;
 		}
-		Distance = PreviousExtremities[1].Point2D.Distance(EdgeExtremities[1].Point2D);
+		Distance = FPoint2D::Distance(PreviousExtremities[1].Point2D, EdgeExtremities[1].Point2D);
 		if (Distance < SmallDistance)
 		{
 			SmallDistance = Distance;
@@ -767,21 +767,21 @@ void FTopologicalLoop::CheckLoopWithTwoEdgesOrientation()
 
 	int32 IndexEdge0 = 0;
 	int32 IndexEdge1 = 0;
-	double SmallDistance = Edge0Extremities[0].Point2D.Distance(Edge1Extremities[0].Point2D);
-	double Distance = Edge0Extremities[0].Point2D.Distance(Edge1Extremities[1].Point2D);
+	double SmallDistance = FPoint2D::Distance(Edge0Extremities[0].Point2D, Edge1Extremities[0].Point2D);
+	double Distance = FPoint2D::Distance(Edge0Extremities[0].Point2D, Edge1Extremities[1].Point2D);
 	if (Distance < SmallDistance)
 	{
 		SmallDistance = Distance;
 		IndexEdge1 = 1;
 	}
-	Distance = Edge0Extremities[1].Point2D.Distance(Edge1Extremities[0].Point2D);
+	Distance = FPoint2D::Distance(Edge0Extremities[1].Point2D, Edge1Extremities[0].Point2D);
 	if (Distance < SmallDistance)
 	{
 		SmallDistance = Distance;
 		IndexEdge0 = 1;
 		IndexEdge1 = 0;
 	}
-	Distance = Edge0Extremities[1].Point2D.Distance(Edge1Extremities[1].Point2D);
+	Distance = FPoint2D::Distance(Edge0Extremities[1].Point2D, Edge1Extremities[1].Point2D);
 	if (Distance < SmallDistance)
 	{
 		SmallDistance = Distance;

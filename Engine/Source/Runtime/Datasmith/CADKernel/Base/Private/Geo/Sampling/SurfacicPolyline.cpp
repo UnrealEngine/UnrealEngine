@@ -63,7 +63,7 @@ void FSurfacicPolyline::CheckIfDegenerated(const double Tolerance3D, const FSurf
 
 	FAABB2D Aabb;
 	TPolylineApproximator<FPoint2D> Approximator2D(Coordinates, Points2D);
-	Approximator2D.ComputeBoundingBox(BoundaryIndices, Boudary, Aabb);
+	Approximator2D.ComputeBoundingBox<2>(BoundaryIndices, Boudary, Aabb);
 
 	bDegeneration2D = (Aabb.GetSize(0) < ToleranceIso[EIso::IsoU] && Aabb.GetSize(1) < ToleranceIso[EIso::IsoV]);
 }

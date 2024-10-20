@@ -110,12 +110,12 @@ public:
 		double Distance3D = Points3D[Index].Distance(Points3D[Index + 1]);
 		if (FMath::IsNearlyZero(Distance3D, (double)DOUBLE_SMALL_NUMBER))
 		{
-			return FPoint2D::FarawayPoint;
+			return FVectorUtil::FarawayPoint2D;
 		}
 		else
 		{
 			FSurfacicTolerance Tolerance2D = Points2D[Index] - Points2D[Index + 1];
-			return Max(Abs(Tolerance2D) * Tolerance3D / Distance3D, MinToleranceIso);
+			return FVector2D::Max(Tolerance2D.GetAbs() * Tolerance3D / Distance3D, MinToleranceIso);
 		}
 	};
 

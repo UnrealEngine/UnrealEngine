@@ -76,7 +76,7 @@ public:
 		ClosedSegment = nullptr;
 
 		SquareDistanceToClosedSegment = HUGE_VAL;
-		Length = USSPoints[ELimit::Start].Distance(USSPoints[ELimit::End]);
+		Length = FPoint2D::Distance(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 
 		Id = ++LastId;
 		ChainIndex = Ident::Undefined;

@@ -13,11 +13,6 @@ struct FPoint2D;
 struct FPoint : public FVector
 {
 public:
-
-	/** A zero point (0,0,0)*/
-	static const FPoint FarawayPoint;
-	static const int32 Dimension;
-
 	explicit FPoint(double InCoordX = 0., double InCoordY = 0., double InCoordZ = 0.)
 		: FVector(InCoordX, InCoordY, InCoordZ)
 	{
@@ -33,8 +28,6 @@ public:
 	{
 	}
 	
-	FPoint(const FPoint2D& Point);
-
 	FPoint(const FVector2d& InPoint2D)
 		: FVector(InPoint2D.X, InPoint2D.Y, 0.)
 	{
@@ -50,19 +43,15 @@ public:
 		return FVector3f((float)X, (float)Y, (float)Z);
 	}
 
-//	constexpr double& operator[](int32 Index)
-//	{
-//PRAGMA_DISABLE_DEPRECATION_WARNINGS
-//		return XYZ[Index];
-//PRAGMA_ENABLE_DEPRECATION_WARNINGS
-//	}
-//
-//	constexpr double operator[](int32 Index) const
-//	{
-//PRAGMA_DISABLE_DEPRECATION_WARNINGS
-//		return XYZ[Index];
-//PRAGMA_ENABLE_DEPRECATION_WARNINGS
-//	}
+	static double Distance(const FPoint& A, const FPoint& B)
+	{
+		return FVector::Distance(A, B);
+	}
+
+	static double DistSquared(const FPoint& A, const FPoint& B)
+	{
+		return FVector::DistSquared(A, B);
+	}
 
 	bool operator==(const FPoint& Point) const
 	{
@@ -370,24 +359,9 @@ public:
 	}
 };
 
-inline FPoint operator*(double Scale, const FPoint& Point)
-{
-	return FPoint(Point.X * Scale, Point.Y * Scale, Point.Z * Scale);
-}
-
-inline FPoint operator*(float Scale, const FPoint& Point)
-{
-	double ScaleD = static_cast<double>(Scale);
-	return FPoint(Point.X * ScaleD, Point.Y * ScaleD, Point.Z * ScaleD);
-}
-
 struct FPoint2D : public FVector2d
 {
 public:
-	/** A zero point (0,0,0)*/
-	static const FPoint2D FarawayPoint;
-	static const int32 Dimension;
-
 	FPoint2D()
 		: FVector2d(0., 0.)
 	{
@@ -413,63 +387,32 @@ public:
 	{
 	}
 
-	FPoint2D& operator+=(const FVector2d& Point)
+	static double Distance(const FPoint2D& A, const FPoint2D& B)
 	{
-		X += Point.X;
-		Y += Point.Y;
-		return *this;
+		return FVector2d::Distance(A, B);
 	}
 
-	FPoint2D Rotate(double Theta)
+	static double DistSquared(const FPoint2D& A, const FPoint2D& B)
 	{
-		return FPoint2D(X * cos(Theta) - Y * sin(Theta), X * sin(Theta) + Y * cos(Theta));
+		return FVector2d::DistSquared(A, B);
 	}
+
+	// TO REMOVE
 
 	FPoint2D Middle(const FPoint2D& Point) const
 	{
 		return FPoint(0.5 * (X + Point.X), 0.5 * (Y + Point.Y));
 	}
 
-	double Distance(const FPoint2D& Point) const
-	{
-		return FMath::Sqrt(SquareDistance(Point));
-	}
+	//double Distance(const FPoint2D& Point) const
+	//{
+	//	return FMath::Sqrt(SquareDistance(Point));
+	//}
 
-	double SquareDistance(const FPoint2D& Point) const
-	{
-		return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y);
-	}
-
-	double Length() const
-	{
-		return FMath::Sqrt(SquareLength());
-	}
-
-	double SquareLength() const
-	{
-		return FMath::Square(X) + FMath::Square(Y);
-	}
-
-	FPoint2D& Normalize(double& Norm)
-	{
-		Norm = Length();
-		if (FMath::IsNearlyZero(Norm))
-		{
-			X = Y = 0.0;
-		}
-		else
-		{
-			X /= Norm;
-			Y /= Norm;
-		}
-		return *this;
-	}
-
-	FPoint2D& Normalize()
-	{
-		double Norm = 0;
-		return Normalize(Norm);
-	}
+	//double SquareDistance(const FPoint2D& Point) const
+	//{
+	//	return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y);
+	//}
 
 	void Set(double NewU, double NewV = 0.)
 	{
@@ -516,18 +459,6 @@ public:
 		return Ar;
 	}
 
-	friend FPoint2D Abs(const FPoint2D& Point)
-	{
-		double PointU = FMath::Abs(Point.X);
-		double PointV = FMath::Abs(Point.Y);
-		return { PointU, PointV };
-	}
-
-	friend FPoint2D Max(const FPoint2D& PointA, const FPoint2D& PointB)
-	{
-		return { FMath::Max(PointA.X, PointB.X), FMath::Max(PointA.Y, PointB.Y) };
-	}
-
 	bool Equals(const FPoint2D& Other, double Tolerance = UE_DOUBLE_SMALL_NUMBER) const
 	{
 		return FMath::IsNearlyEqual(X, Other.X, Tolerance) && FMath::IsNearlyEqual(Y, Other.Y, Tolerance);
@@ -536,26 +467,9 @@ public:
 
 typedef FPoint2D FSurfacicTolerance;
 
-inline FPoint::FPoint(const FPoint2D& Point)
-	: FVector(Point, 0.)
-{
-}
-
-inline FPoint2D operator*(double Scale, const FPoint2D& Point)
-{
-	return FPoint2D(Point.X * Scale, Point.Y * Scale);
-}
-
-inline FPoint2D operator*(float Scale, const FPoint2D& Point)
-{
-	double ScaleD = static_cast<double>(Scale);
-	return FPoint2D(Point.X * ScaleD, Point.Y * ScaleD);
-}
-
 class FVectorUtil
 {
 public:
-	static CADKERNEL_API const FVector4d FarawayPoint4D;
 	static CADKERNEL_API const FVector FarawayPoint3D;
 	static CADKERNEL_API const FVector2d FarawayPoint2D;
 
