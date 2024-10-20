@@ -127,9 +127,9 @@ namespace uba
 				++server.m_activeUnmap;
 				server.GetServer().AddWork([&server, mb = memoryBegin, mp = mappedView, rfh = readFileHandle, reason]()
 					{
-						if (!UnmapViewOfFile(mb, mp.size, reason))
+						if (!UnmapViewOfFile(server.m_logger, mb, mp.size, reason))
 							server.m_logger.Error(TC("%s - Failed to unmap memory at 0x%llx with size %llu (%s)"), reason, mb, mp.size, LastErrorToText().data);
-						if (!CloseFileMapping(mp.handle))
+						if (!CloseFileMapping(server.m_logger, mp.handle, reason))
 							server.m_logger.Error(TC("%s - Failed to close file mapping %llu (%s)"), reason, mp.handle.ToU64(), LastErrorToText().data);
 						if (!CloseFile(nullptr, rfh))
 							server.m_logger.Error(TC("%s - Failed to close file (%s)"), reason, LastErrorToText().data);
@@ -226,9 +226,9 @@ namespace uba
 			u64 alignedOffsetStart = AlignUp(mappingOffset - (pageSize - 1), pageSize);
 			u64 alignedOffsetEnd = AlignUp(endOffset, pageSize);
 			mapSize = alignedOffsetEnd - alignedOffsetStart;
-			mappedMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, alignedOffsetStart, mapSize);
+			mappedMem = MapViewOfFile(logger, mappingHandle, FILE_MAP_READ, alignedOffsetStart, mapSize);
 			if (!mappedMem)
-				mappedMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, alignedOffsetStart, 0);
+				mappedMem = MapViewOfFile(logger, mappingHandle, FILE_MAP_READ, alignedOffsetStart, 0);
 			if (mappedMem)
 				return mappedMem + (mappingOffset - alignedOffsetStart);
 			logger.Error(TC("[%s] Failed to map view of file %s at offset %llu and size %llu (%s)"), func, fileName, alignedOffsetStart, mapSize, LastErrorToText().data);
@@ -239,7 +239,7 @@ namespace uba
 		~FileMappingScope()
 		{
 			if (mappedMem)
-				if (!UnmapViewOfFile(mappedMem, mapSize, fileName))
+				if (!UnmapViewOfFile(logger, mappedMem, mapSize, fileName))
 					logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), fileName, mappedMem, mapSize, LastErrorToText().data);
 		}
 
@@ -562,7 +562,7 @@ namespace uba
 				auto rfg = MakeGuard([&]()
 					{
 						if (!CloseFile(nullptr, readFileHandle))
-							m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);;
+							m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);
 					});
 				u64 fileSize = 0;
 				u8* memoryBegin = nullptr;
@@ -575,10 +575,10 @@ namespace uba
 						if (ownsMapping)
 						{
 							if (mappedView.memory)
-								if (!UnmapViewOfFile(mappedView.memory, fileSize, TC("FetchBegin")))
+								if (!UnmapViewOfFile(m_logger, mappedView.memory, fileSize, TC("FetchBegin")))
 									m_logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), hint.data, mappedView.memory, fileSize, LastErrorToText().data);
 							if (mappedView.handle.IsValid())
-								if (!CloseFileMapping(mappedView.handle))
+								if (!CloseFileMapping(m_logger, mappedView.handle, hint.data))
 									m_logger.Error(TC("Failed to close file mapping for %s with handle %llu (%s)"), hint.data, mappedView.handle.ToU64(), LastErrorToText().data);
 						}
 						else
@@ -615,11 +615,11 @@ namespace uba
 					if (fileSize > BufferSlotSize)
 					{
 						ownsMapping = true;
-						mappedView.handle = CreateFileMappingW(readFileHandle, PAGE_READONLY, fileSize, TC(""));
+						mappedView.handle = CreateFileMappingW(m_logger, readFileHandle, PAGE_READONLY, fileSize, casFile.data);
 						if (!mappedView.handle.IsValid())
 							return m_logger.Error(TC("Failed to create file mapping of %s (%s)"), casFile.data, LastErrorToText().data);
 						u64 offset = memoryPos - memoryBegin;
-						mappedView.memory = MapViewOfFile(mappedView.handle, FILE_MAP_READ, 0, fileSize);
+						mappedView.memory = MapViewOfFile(m_logger, mappedView.handle, FILE_MAP_READ, 0, fileSize);
 						if (!mappedView.memory)
 							return m_logger.Error(TC("Failed to map memory of %s with size %llu (%s)"), casFile.data, fileSize, LastErrorToText().data);
 						memoryBegin = mappedView.memory;

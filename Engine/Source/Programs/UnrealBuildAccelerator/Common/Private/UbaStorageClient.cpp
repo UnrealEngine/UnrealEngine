@@ -99,7 +99,7 @@ namespace uba
 	{
 		delete m_proxyClient;
 		for (auto& pair : m_localStorageFiles)
-			CloseFileMapping(pair.second.casEntry.mappingHandle);
+			CloseFileMapping(m_logger, pair.second.casEntry.mappingHandle, pair.second.fileName.c_str());
 	}
 
 	bool StorageClient::IsUsingProxy()
@@ -812,13 +812,13 @@ namespace uba
 		}
 		else
 		{
-			fileMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, mappingOffset, fileSize);
+			fileMem = MapViewOfFile(m_logger, mappingHandle, FILE_MAP_READ, mappingOffset, fileSize);
 			if (!fileMem)
 				return m_logger.Error(TC("%s - MapViewOfFile failed (%s)"), fileName, LastErrorToText().data);
 			isPersistentMapping = true;
 		}
 
-		auto unmapGuard = MakeGuard([&](){ if (isPersistentMapping) UnmapViewOfFile(fileMem, fileSize, fileName); });
+		auto unmapGuard = MakeGuard([&](){ if (isPersistentMapping) UnmapViewOfFile(m_logger, fileMem, fileSize, fileName); });
 
 		CasKey casKey;
 
@@ -840,7 +840,7 @@ namespace uba
 					if (isPersistentMapping)
 					{
 						FileMappingHandle mappingHandle2;
-						if (DuplicateFileMapping(GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), &mappingHandle2, FILE_MAP_READ, false, 0))
+						if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), &mappingHandle2, FILE_MAP_READ, false, 0, fileName))
 						{
 							localFile.casEntry.mappingHandle = mappingHandle2;
 							localFile.casEntry.size = fileSize;

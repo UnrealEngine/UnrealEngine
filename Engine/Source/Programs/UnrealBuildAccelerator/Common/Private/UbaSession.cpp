@@ -221,6 +221,7 @@ namespace uba
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
 		table.GetValueAsBool(storeObjFilesCompressed, TC("StoreObjFilesCompressed"));
+		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 	}
 
@@ -1054,7 +1055,7 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 
 		m_storeObjFilesCompressed = info.storeObjFilesCompressed;
-		m_allowLocalDetour = true;
+		m_allowLocalDetour = info.allowLocalDetour;
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
@@ -1122,14 +1123,14 @@ namespace uba
 		m_systemPath.Append(TC("/nonexistingpath"));
 		#endif
 
-		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize);
+		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
-		m_fileMappingTableMem = MapViewOfFile(m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize);
+		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize);
 		UBA_ASSERT(m_fileMappingTableMem);
 
-		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, DirTableMemSize);
+		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, DirTableMemSize, nullptr, TC("DirMappings"));
 		UBA_ASSERT(m_directoryTableHandle.IsValid());
-		m_directoryTableMem = MapViewOfFile(m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMemSize);
+		m_directoryTableMem = MapViewOfFile(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMemSize);
 		UBA_ASSERT(m_directoryTableMem);
 
 		m_directoryTable.m_memory = m_directoryTableMem;
@@ -1206,16 +1207,17 @@ namespace uba
 		FlushDeadProcesses();
 
 		for (auto& kv : m_virtualSourceFiles)
-			CloseFileMapping(kv.second);
+			CloseFileMapping(m_logger, kv.second, TC("VirtualFile"));
 
-		//for (auto& i : m_fileMappingTableLookup)
-		//	CloseHandle(i.second.mapping);
+		for (auto& i : m_fileMappingTableLookup)
+			if (i.second.owned)
+				CloseFileMapping(m_logger, i.second.mapping, TC("FileMappingKeptFromOutput"));
 
-		UnmapViewOfFile(m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"));
-		CloseFileMapping(m_fileMappingTableHandle);
+		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"));
+		CloseFileMapping(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
 
-		UnmapViewOfFile(m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"));
-		CloseFileMapping(m_directoryTableHandle);
+		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"));
+		CloseFileMapping(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
 
 		//#if !UBA_DEBUG
 		//u32 count;
@@ -1976,7 +1978,7 @@ namespace uba
 		writtenLock.Leave();
 
 		if (h.IsValid())
-			CloseFileMapping(h);
+			CloseFileMapping(process.m_session.GetLogger(), h, name.c_str());
 	}
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
@@ -2047,7 +2049,7 @@ namespace uba
 				{
 					if (writtenFile.mappingHandle.IsValid())
 					{
-						CloseFileMapping(writtenFile.mappingHandle);
+						CloseFileMapping(m_logger, writtenFile.mappingHandle, msg.fileName.data);
 						writtenFile.mappingHandle = {};
 					}
 				}
@@ -2061,7 +2063,7 @@ namespace uba
 				{
 					FileMappingHandle source;
 					source.FromU64(msg.mappingHandle);
-					if (!DuplicateFileMapping(msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &mappingHandle, FILE_MAP_READ, false, 0))
+					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &mappingHandle, FILE_MAP_READ, false, 0, msgName))
 						return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), name);
 				}
 				writtenFile.key = key;
@@ -2243,13 +2245,13 @@ namespace uba
 				#endif
 
 				u64 fileSize = file.mappingWritten;
-				u8* mem = MapViewOfFile(file.mappingHandle, FILE_MAP_READ, 0, fileSize);
+				u8* mem = MapViewOfFile(m_logger, file.mappingHandle, FILE_MAP_READ, 0, fileSize);
 				if (!mem)
 					return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), file.name.c_str(), LastErrorToText().data);
 
 				//PrefetchVirtualMemory(mem, fileSize);
 
-				auto memClose = MakeGuard([&](){ UnmapViewOfFile(mem, fileSize, file.name.c_str()); });
+				auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str()); });
 
 				if (m_storeObjFilesCompressed && process.m_startInfo.rules->StoreFileCompressed(file.name))
 				{
@@ -2318,11 +2320,10 @@ namespace uba
 
 			if (shouldEvictFromMemory)
 			{
-				m_workManager->AddWork([mh = file.mappingHandle]()
+				m_workManager->AddWork([mh = file.mappingHandle, n = file.name, this]()
 					{
-						CloseFileMapping(mh);
+						CloseFileMapping(m_logger, mh, n.c_str());
 					}, 1, TC("CFM"));
-				//CloseFileMapping(file.mappingHandle);
 			}
 			else
 			{
@@ -2330,6 +2331,7 @@ namespace uba
 				Storage::GetMappingString(name, file.mappingHandle, 0);
 				SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
 				auto insres = m_fileMappingTableLookup.try_emplace(file.key);
+				UBA_ASSERT(insres.second);
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
 				SCOPED_WRITE_LOCK(entry.lock, entryCs);
@@ -2339,6 +2341,7 @@ namespace uba
 				entry.size = file.mappingWritten;
 				entry.isDir = false;
 				entry.success = true;
+				entry.owned = true;
 
 				SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 				BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
@@ -2519,7 +2522,7 @@ namespace uba
 				if (fileHandle == InvalidFileHandle)
 					return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
 				auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
-				insres.first->second = CreateFileMappingW(fileHandle, PAGE_READONLY, 0, sourceFile);
+				insres.first->second = CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, 0, sourceFile);
 			}
 			mappingHandle = insres.first->second;
 			if (!mappingHandle.IsValid())
@@ -2537,7 +2540,7 @@ namespace uba
 		if (entry.handled)
 			return m_logger.Error(TC("Virtual file %s has already been registered"), filePath.data);
 
-		entry.mapping = mappingHandle; // TODO: This mapping handle will leak until process close.. not good
+		entry.mapping = mappingHandle;
 		entry.mappingOffset = sourceOffset;
 		entry.size = sourceSize;
 		entry.handled = true;
@@ -2915,14 +2918,14 @@ namespace uba
 		source.FromU64(msg.mappingHandle);
 		FileMappingHandle objectFileMappingHandle;
 
-		if (!DuplicateFileMapping(msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &objectFileMappingHandle, FILE_MAP_ALL_ACCESS, false, 0))
+		if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &objectFileMappingHandle, FILE_MAP_ALL_ACCESS, false, 0, fileName))
 			return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), fileName);
-		auto ofmh = MakeGuard([&]() { CloseFileMapping(objectFileMappingHandle); });
+		auto ofmh = MakeGuard([&]() { CloseFileMapping(m_logger, objectFileMappingHandle, fileName); });
 
-		u8* mem = MapViewOfFile(objectFileMappingHandle, FILE_MAP_ALL_ACCESS, 0, fileSize);
+		u8* mem = MapViewOfFile(m_logger, objectFileMappingHandle, FILE_MAP_ALL_ACCESS, 0, fileSize);
 		if (!mem)
 			return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), fileName, LastErrorToText().data);
-		auto memClose = MakeGuard([&](){ UnmapViewOfFile(mem, fileSize, fileName); });
+		auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, fileName); });
 
 		ObjectFile* objectFile = ObjectFile::Parse(m_logger, mem, fileSize, fileName);
 		if (!objectFile)
@@ -2941,16 +2944,16 @@ namespace uba
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock))
 			return false;
 
-		FileMappingHandle symHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, memoryBlock.writtenSize);
+		FileMappingHandle symHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, memoryBlock.writtenSize, nullptr, TC("SymHandle"));
 		if (!symHandle.IsValid())
 			return false;
-
-		u8* mem2 = MapViewOfFile(symHandle, FILE_MAP_ALL_ACCESS, 0, memoryBlock.writtenSize);
+		auto mg = MakeGuard([&]() { CloseFileMapping(m_logger, symHandle, TC("SymHandle")); });
+		u8* mem2 = MapViewOfFile(m_logger, symHandle, FILE_MAP_ALL_ACCESS, 0, memoryBlock.writtenSize);
 		if (!mem2)
 			return false;
 
 		MapMemoryCopy(mem2, memoryBlock.memory, memoryBlock.writtenSize);
-		UnmapViewOfFile(mem2, memoryBlock.writtenSize, TC(""));
+		UnmapViewOfFile(m_logger, mem2, memoryBlock.writtenSize, TC("SymHandle"));
 
 		StringKey symFileKey = CaseInsensitiveFs ? ToStringKeyLower(exportsFile) : ToStringKey(exportsFile);
 		u64 lastWriteTime = GetSystemTimeAsFileTime();

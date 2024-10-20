@@ -212,7 +212,7 @@ namespace uba
 		u8* m_fileMappingTableMem;
 		u32 m_fileMappingTableSize = 0;
 		ReaderWriterLock m_fileMappingTableLookupLock;
-		struct FileMappingEntry { ReaderWriterLock lock; FileMappingHandle mapping; u64 mappingOffset = 0; u64 size = 0; bool isDir = false; bool handled = false; bool success = false;};
+		struct FileMappingEntry { ReaderWriterLock lock; FileMappingHandle mapping; u64 mappingOffset = 0; u64 size = 0; bool isDir = false; bool handled = false; bool success = false; bool owned = false; };
 		UnorderedMap<StringKey, FileMappingEntry> m_fileMappingTableLookup;
 
 		ReaderWriterLock m_nameToHashTableHandleLock;

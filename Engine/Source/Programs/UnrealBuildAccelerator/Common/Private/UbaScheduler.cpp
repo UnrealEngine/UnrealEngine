@@ -294,7 +294,7 @@ namespace uba
 
 	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture)
 	{
-		UBA_ASSERTF(false, TC("Cross architecture code path not implemented"));
+		UBA_ASSERTF(!isCrossArchitecture, TC("Cross architecture code path not implemented"));
 		RunQueuedProcess(false);
 	}
 

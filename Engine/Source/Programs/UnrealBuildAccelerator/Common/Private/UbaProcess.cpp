@@ -139,7 +139,7 @@ namespace uba
 		{
 			for (auto& pair : m_writtenFiles)
 				if (pair.second.mappingHandle.IsValid())
-					CloseFileMapping(pair.second.mappingHandle);
+					CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.first.c_str());
 			delete &m_writtenFiles;
 			delete &m_writtenFilesLock;
 
@@ -1340,7 +1340,7 @@ namespace uba
 		FileMappingHandle source;
 		source.FromU64(mappingHandle);
 		FileMappingHandle newHandle;
-		if (!DuplicateFileMapping(nativeProcessHandle, source, GetCurrentProcessHandle(), &newHandle, 0, false, DUPLICATE_SAME_ACCESS))
+		if (!DuplicateFileMapping(m_session.m_logger, nativeProcessHandle, source, GetCurrentProcessHandle(), &newHandle, 0, false, DUPLICATE_SAME_ACCESS, fileName.data))
 		{
 			m_session.m_logger.Error(TC("Failed to duplicate handle for temp file (%s)"), fileName.data);
 			return true;
@@ -1357,7 +1357,7 @@ namespace uba
 		tempFile.mappingHandle = newHandle;
 		tempFile.mappingWritten = mappingHandleSize;
 		tempLock.Leave();
-		CloseFileMapping(oldMapping);
+		CloseFileMapping(m_session.m_logger, oldMapping, fileName.data);
 		return true;
 	}
 
@@ -2143,7 +2143,7 @@ namespace uba
 	{
 		for (auto& pair : m_tempFiles)
 			if (pair.second.mappingHandle.IsValid())
-				CloseFileMapping(pair.second.mappingHandle);
+				CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
 		m_tempFiles.clear();
 	}
 

@@ -60,15 +60,15 @@ namespace uba
 	bool Trace::StartWrite(const tchar* namedTrace, u64 traceMemCapacity)
 	{
 		m_memoryCapacity = traceMemCapacity;
-		m_memoryHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, namedTrace);
+		m_memoryHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, namedTrace, TC("Trace"));
 		if (!m_memoryHandle.IsValid())
 			return false;
 		if (GetLastError() != ERROR_ALREADY_EXISTS)
-			m_memoryBegin = MapViewOfFile(m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
 
 		if (!m_memoryBegin)
 		{
-			CloseFileMapping(m_memoryHandle);
+			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 			return false;
 		}
@@ -145,12 +145,12 @@ namespace uba
 	{
 		if (m_memoryBegin)
 		{
-			UnmapViewOfFile(m_memoryBegin, m_memoryCapacity, TC("Trace"));
+			UnmapViewOfFile(m_logger, m_memoryBegin, m_memoryCapacity, TC("Trace"));
 			m_memoryBegin = nullptr;
 		}
 		if (m_memoryHandle.IsValid())
 		{
-			CloseFileMapping(m_memoryHandle);
+			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 		}
 	}
@@ -446,7 +446,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		StringBuffer<245> channelMutex;
 		channelMutex.Append(TC("Uba")).Append(channelName).Append(TC("Channel"));
-		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName);
+		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
 		if (!m_memHandle.IsValid())
 		{
 			MessageBox(NULL, TC("Failed to create file mapping for trace channel"), TC("UbaVisualizer"), 0);
@@ -454,9 +454,9 @@ namespace uba
 		}
 		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
 
-		auto mhg = MakeGuard([&]() { CloseFileMapping(m_memHandle); m_memHandle = {}; });
+		auto mhg = MakeGuard([&]() { CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
 
-		m_mem = MapViewOfFile(m_memHandle, FILE_MAP_WRITE, 0, 256);
+		m_mem = MapViewOfFile(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
 		if (!m_mem)
 		{
 			MessageBox(NULL, TC("Failed to map file mapping for uba trace channel"), TC("UbaVisualizer"), 0);
@@ -466,7 +466,7 @@ namespace uba
 		if (isCreator)
 			*(tchar*)m_mem = 0;
 
-		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_mem, 256, channelMutex.data); m_mem = nullptr; });
+		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
 
 		channelMutex.Append(channelName).Append(TC("Mutex"));
 		m_mutex = CreateMutexW(false, channelMutex.data);
@@ -483,9 +483,9 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		if (m_mem)
-			::UnmapViewOfFile(m_mem);
+			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
 		if (m_memHandle.IsValid())
-			CloseFileMapping(m_memHandle);
+			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
 		if (m_mutex)
 			CloseHandle((HANDLE)m_mutex);
 		#endif

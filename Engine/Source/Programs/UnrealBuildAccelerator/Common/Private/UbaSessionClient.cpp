@@ -606,7 +606,7 @@ namespace uba
 		}
 		UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas file for %s (destination %s)"), source.name.c_str(), destination);
 	
-		CloseFileMapping(source.mappingHandle);
+		CloseFileMapping(m_logger, source.mappingHandle, source.name.c_str());
 		source.mappingHandle = {};
 
 		StackBinaryReader<128> reader;
