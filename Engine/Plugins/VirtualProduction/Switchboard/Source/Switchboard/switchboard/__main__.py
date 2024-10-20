@@ -36,7 +36,6 @@ def launch():
         app_id = u'epicgames.virtualproduction.switchboard.0.1'
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
 
-    QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling)
     app = QtWidgets.QApplication(sys.argv)
 
     # Global variables can be inited after QT has been started (they may show dialogues if there are errors)
