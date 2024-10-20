@@ -327,6 +327,12 @@ namespace AutomationTool
 		readonly Dictionary<string, BgScriptMacro> _macroNameToDefinition = new Dictionary<string, BgScriptMacro>();
 
 		/// <summary>
+		/// Set of scripts that have been previously read via an include element
+		/// This is used to prevent duplicate reads of a script if it has been guarded against
+		/// </summary>
+		readonly HashSet<FileReference> _includedScripts = new HashSet<FileReference>();
+
+		/// <summary>
 		/// The current graph
 		/// </summary>
 		readonly BgGraphDef _graph = new BgGraphDef();
@@ -457,6 +463,8 @@ namespace AutomationTool
 				NumErrors++;
 				return false;
 			}
+
+			_includedScripts.Add(file);
 
 			// Read the root BuildGraph element
 			await ReadGraphBodyAsync(document.DocumentElement!);
@@ -693,8 +701,31 @@ namespace AutomationTool
 
 				foreach (FileReference file in files.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase))
 				{
-					Logger.LogDebug("Including file {File}", file);
-					await TryReadAsync(file);
+					// Check if duplicate includes should be guarded against
+					bool ignoreDuplicateIncludes = false;
+					const string AttributeName = "IgnoreDuplicateIncludes";
+					if (element.HasAttribute(AttributeName))
+					{
+						try
+						{
+							string text = ExpandProperties(element, element.GetAttribute(AttributeName));
+							if (await BgCondition.EvaluateAsync(text, new BgConditionContext(_rootDir)))
+							{
+								ignoreDuplicateIncludes = true;
+							}
+						}
+						catch (BgConditionException ex)
+						{
+							LogError(element, "Error in condition: {Message}", ex.Message);
+							return;
+						}
+					}
+
+					if(!ignoreDuplicateIncludes || !_includedScripts.Contains(file))
+					{
+						Logger.LogDebug("Including file {File}", file);
+						await TryReadAsync(file);
+					}	
 				}
 			}
 		}
