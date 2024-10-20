@@ -16,6 +16,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmark)
 
+DEFINE_LOG_CATEGORY_STATIC(LogWorldBookmark, All, All);
+
 #define LOCTEXT_NAMESPACE "WorldBookmark"
 
 UWorldBookmark::UWorldBookmark(const FObjectInitializer& ObjectInitializer)
@@ -86,6 +88,16 @@ void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 
 bool UWorldBookmark::CanLoad(FText* FailureReason) const
 {
+	if (!GIsEditor)
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanLoadFailure_NotInEditor", "Can't load bookmark outside of the editor");
+		}
+
+		return false;
+	}
+
 	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
 	{
 		if (FailureReason)
@@ -111,19 +123,34 @@ void UWorldBookmark::Load()
 	}
 	else
 	{
-		FNotificationInfo Info(LOCTEXT("CantLoadBookmark", "Failed to load bookmark!"));
-		Info.SubText = CanLoadFailureReason;
-		Info.ExpireDuration = 5.0f;
-		Info.bFireAndForget = true;
-		Info.bUseLargeFont = false;
-		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
-		FSlateNotificationManager::Get().AddNotification(Info);
+		if (GIsEditor)
+		{
+			FNotificationInfo Info(LOCTEXT("CantLoadBookmark", "Failed to load bookmark!"));
+			Info.SubText = CanLoadFailureReason;
+			Info.ExpireDuration = 5.0f;
+			Info.bFireAndForget = true;
+			Info.bUseLargeFont = false;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
+		
+		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to load bookmark: %s"), *CanLoadFailureReason.ToString());
 	}
 }
 
 bool UWorldBookmark::CanUpdate(FText* FailureReason) const
 {
-	UWorld* CurrentWorld = GWorld;
+	if (!GIsEditor)
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanUpdateFailure_NotInEditor", "Can't update bookmark outside of the editor");
+		}
+
+		return false;
+	}
+
+	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	if (CurrentWorld == nullptr)
 	{
 		if (FailureReason)
@@ -172,13 +199,18 @@ void UWorldBookmark::Update()
 	}
 	else
 	{
-		FNotificationInfo Info(LOCTEXT("CantUpdateBookmark", "Failed to update bookmark!"));
-		Info.SubText = CanUpdateFailureReason;
-		Info.ExpireDuration = 5.0f;
-		Info.bFireAndForget = true;
-		Info.bUseLargeFont = false;
-		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
-		FSlateNotificationManager::Get().AddNotification(Info);
+		if (GIsEditor)
+		{
+			FNotificationInfo Info(LOCTEXT("CantUpdateBookmark", "Failed to update bookmark!"));
+			Info.SubText = CanUpdateFailureReason;
+			Info.ExpireDuration = 5.0f;
+			Info.bFireAndForget = true;
+			Info.bUseLargeFont = false;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
+
+		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to update bookmark: %s"), *CanUpdateFailureReason.ToString());
 	}
 }
 

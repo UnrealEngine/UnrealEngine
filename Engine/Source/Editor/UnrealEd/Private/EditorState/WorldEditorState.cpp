@@ -3,6 +3,7 @@
 #include "EditorState/WorldEditorState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/World.h"
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "Misc/MessageDialog.h"
 
@@ -27,13 +28,14 @@ TSoftObjectPtr<UWorld> UWorldEditorState::GetStateWorld() const
 
 UEditorState::FOperationResult UWorldEditorState::CaptureState()
 {
-	if (!GWorld || FPackageName::IsTempPackage(GWorld->GetPackage()->GetName()))
+	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+	if (!CurrentWorld || FPackageName::IsTempPackage(CurrentWorld->GetPackage()->GetName()))
 	{
 		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_UnsavedWorld", "Current world must be saved"));
 	}
 
 	// Set the current world.
-	World = (UWorld*)GWorld;
+	World = CurrentWorld;
 	return FOperationResult(FOperationResult::Success);
 }
 
@@ -59,7 +61,7 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 	}
 
 	// Already in the right world.
-	UWorld* CurrentWorld = GWorld;
+	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	if (CurrentWorld == World)
 	{
 		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "Bookmark world {0} was already active"), WorldPackageText));
@@ -111,7 +113,7 @@ UWorldDependantEditorState::UWorldDependantEditorState(const FObjectInitializer&
 
 UWorld* UWorldDependantEditorState::GetStateWorld() const
 {
-	return GWorld;
+	return GEditor->GetEditorWorldContext().World();
 }
 
 TArray<TSubclassOf<UEditorState>> UWorldDependantEditorState::GetDependencies() const
