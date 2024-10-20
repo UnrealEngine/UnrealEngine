@@ -121,6 +121,7 @@ namespace UE::PixelStreaming2
 		UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Websocket connection made to: %s"), *Url);
 		bCloseRequested = false;
 		bReconnectOnError = false;
+		LastKeepAliveCycles = FPlatformTime::Cycles64();
 		Observer->OnOpen();
 	}
 
