@@ -38,8 +38,8 @@ namespace AutomationTool
 			}
 			else
 			{
-				int DaysValue;
-				if (!int.TryParse(Days, out DaysValue))
+				double DaysValue;
+				if (!double.TryParse(Days, out DaysValue))
 				{
 					throw new AutomationException("'{0}' is not a valid value for the -Days parameter", Days);
 				}
