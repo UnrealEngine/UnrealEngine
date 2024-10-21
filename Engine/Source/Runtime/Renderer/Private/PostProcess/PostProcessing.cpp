@@ -879,7 +879,7 @@ void AddPostProcessingPasses(
 			FDefaultTemporalUpscaler::FOutputs Outputs;
 			if (TAAConfig == EMainTAAPassConfig::TSR)
 			{
-				Outputs = AddTemporalSuperResolutionPasses(
+				Outputs = AddMainTemporalSuperResolutionPasses(
 					GraphBuilder,
 					View,
 					UpscalerPassInputs);

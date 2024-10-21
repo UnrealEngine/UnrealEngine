@@ -219,7 +219,61 @@ FDefaultTemporalUpscaler::FOutputs AddGen4MainTemporalAAPasses(
 	const FViewInfo& View,
 	const FDefaultTemporalUpscaler::FInputs& PassInputs);
 
-FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
+/** List of TSR configurations. */
+enum class ETSRPassConfig
+{
+	// Permutations for main scene color TSR.
+	Main,				// Temporal accumulation without upscaling
+	MainUpsampling,		// Temporal accumulation with upsampling
+
+	MAX
+};
+
+struct FTSRPassConfig
+{
+	bool  ResurrectionEnable = true;
+	int32 ResurrectionPersistentFrameCount = 2;
+	int32 ResurrectionPersistentFrameInterval = 31;
+
+	int32 AlphaChannel = -1;
+
+	bool  ShadingRejectionFlickering = true;
+	int32 ShadingRejectionFlickeringAdjustToFrameRate = 1;
+	float ShadingRejectionFlickeringFrameRateCap = 60;
+	float ShadingRejectionFlickeringPeriod = 2.0f;
+	float ShadingRejectionFlickeringMaxParallaxVelocity = 10.0f;
+
+	// Spatial antialiasing
+	int32 RejectionAntiAliasingQuality = 3;
+
+	float HistoryRejectionSampleCount = 2.0f;
+	float HistoryScreenPercentage = 100.0f;
+	float HistorySampleCount = 16.0f;
+	int32 HistoryUpdateQuality = 3;
+	int32 HistoryR11G11B10 = 1;
+
+	int32 ReprojectionField = 0;
+	float ReprojectionFieldAntiAliasPixelSpeed = 0.125f;
+
+	float VelocityWeightClampingSampleCount = 4.0f;
+	float VelocityWeightClampingPixelSpeed = 1.0f;
+
+	int32  Visualize = -1;
+
+	ETSRPassConfig Pass = ETSRPassConfig::MainUpsampling;
+};
+
+FTSRPassConfig GetTSRMainPassConfig(const FViewInfo& View);
+
+FDefaultTemporalUpscaler::FOutputs  AddTemporalSuperResolutionPasses(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FDefaultTemporalUpscaler::FInputs& PassInputs,
+	const FTSRPassConfig& PassConfig,
+	const FTSRHistory& InputHistory,
+	FTSRHistory& OutputHistory);
+
+FDefaultTemporalUpscaler::FOutputs AddMainTemporalSuperResolutionPasses(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FDefaultTemporalUpscaler::FInputs& PassInputs);
