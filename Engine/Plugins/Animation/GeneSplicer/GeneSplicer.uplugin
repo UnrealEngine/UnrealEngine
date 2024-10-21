@@ -1,0 +1,47 @@
+{
+	"FileVersion": 3,
+	"Version": 9.8,
+	"VersionName": "9.8.0",
+	"FriendlyName": "GeneSplicer Plugin v9.8.0",
+	"Description": "3Lateral GeneSplicer plugin for facial animation",
+	"Category": "Animation",
+	"CreatedBy": "3Lateral",
+	"CreatedByURL": "http://www.3lateral.com/",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": true,
+	"Modules": [
+		{
+			"Name": "GeneSplicerLib",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "GeneSplicerLibTest",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault",
+			"PlatformAllowList": [
+				"Win64"
+			]
+		},
+		{
+			"Name": "GeneSplicerModule",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "RigLogic",
+			"Enabled": true
+		},
+		{		
+			"Name": "ControlRig",
+			"Enabled": true
+		}
+
+	]
+}
