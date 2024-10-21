@@ -117,7 +117,10 @@ namespace UE::ConcertSyncClient::Replication
 			const TOptional<FConcertReplication_ChangeAuthority_Request> AuthorityChange;
 			const TMap<FSoftObjectPath, TArray<FGuid>> PredictedStreamChange;
 			const FLocalSyncControl::FPredictedObjectRemoval PredictedMuteChange;
+			
 			FConcertReplication_ChangeSyncControl RetainedSyncControl;
+			FChangeStreamPredictedChange StreamChangeToRevert;
+			TMap<FSoftObjectPath, TArray<FGuid>> AuthorityChangeToRevert;
 
 			FPutStateChange(
 				const TConstArrayView<FConcertReplicationStream>& RegisteredStreams,
@@ -128,7 +131,6 @@ namespace UE::ConcertSyncClient::Replication
 				)
 				: StreamChange(BuildDeltaStreamChange(ClientId, RegisteredStreams, Request))
 				, AuthorityChange(BuildDeltaAuthorityChange(ClientId, Request))
-				, PredictedStreamChange(StreamChange ? ComputeRemovedObjects(RegisteredStreams, *StreamChange) : TMap<FSoftObjectPath, TArray<FGuid>>{})
 				, PredictedMuteChange(MoveTemp(PredictedMuteChange))
 				, RetainedSyncControl(BuildRetainedSyncControl(ClientId, SyncControl, Request))
 			{}
@@ -150,11 +152,11 @@ namespace UE::ConcertSyncClient::Replication
 		FPutStateChange Change(RegisteredStreams, MoveTemp(PredictedMuteChange), SyncControl, ClientId, Request);
 		if (Change.StreamChange)
 		{
-			ApplyStreamChangeRemovedObjects(Change.PredictedStreamChange);
+			Change.StreamChangeToRevert = PredictAndApplyStreamChangeRemovedObjects(*Change.StreamChange);
 		}
 		if (Change.AuthorityChange)
 		{
-			ApplyAuthorityChangeRemovedObjects(*Change.AuthorityChange);
+			Change.AuthorityChangeToRevert = ApplyAuthorityChangeRemovedObjects(*Change.AuthorityChange);
 		}
 		
 		LogNetworkMessage(CVarLogChangeClientsRequestsAndResponsesOnClient, Request);
@@ -193,13 +195,11 @@ namespace UE::ConcertSyncClient::Replication
 					// [1]... and we may have to revert predictive changes
 					if (Change.StreamChange)
 					{
-						// HandleRemovingReplicatedObjects caused Request.ObjectsToRemove to stop being replicated. Revert.
-						ThisPin->RevertPredictedStreamChangeRemovedObjects(Change.PredictedStreamChange);
+						ThisPin->RevertPredictedStreamChangeRemovedObjects(Change.StreamChangeToRevert);
 					}
 					if (Change.AuthorityChange)
 					{
-						// HandleReleasingReplicatedObjects caused Args.ReleaseAuthority to stop being replicated. Revert.
-						ThisPin->RevertAuthorityChangeReleasedObjects(*Change.AuthorityChange);
+						ThisPin->RevertAuthorityChangeReleasedObjects(Change.AuthorityChangeToRevert);
 					}
 					
 					ThisPin->SyncControl.ApplyOrRevertMuteResponse(Change.PredictedMuteChange, { .ErrorCode = EConcertReplicationMuteErrorCode::Rejected });

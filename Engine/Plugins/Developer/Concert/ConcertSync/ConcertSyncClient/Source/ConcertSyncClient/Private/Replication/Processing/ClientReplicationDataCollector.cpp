@@ -45,6 +45,11 @@ namespace UE::ConcertSyncClient::Replication
 	
 	void FClientReplicationDataCollector::AddReplicatedObjectStreams(const FSoftObjectPath& Object, TArrayView<const FGuid> AddedStreams)
 	{
+		if (AddedStreams.IsEmpty())
+		{
+			return;
+		}
+		
 		TArray<FObjectInfo>& ReplicatedObjectInfo = ObjectsToReplicate.FindOrAdd(Object);
 		const bool bIsNewReplicatedObject = ReplicatedObjectInfo.IsEmpty();
 		

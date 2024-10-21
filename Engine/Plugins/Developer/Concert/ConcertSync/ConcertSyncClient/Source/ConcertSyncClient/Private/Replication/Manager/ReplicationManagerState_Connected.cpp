@@ -23,6 +23,59 @@
 #include "UObject/UObjectGlobals.h"
 #include "Utils/ContentComparisionUtils.h"
 
+namespace UE::ConcertSyncClient::Replication::Private
+{
+	/** Removes ObjectsToRemove and returns the authority that was actually removed, possibly to be reverted later. */
+	template<typename TStreamArrayType, typename TProjectStreamArray> requires std::is_invocable_r_v<const TArray<FGuid>&, TProjectStreamArray, const TStreamArrayType&>
+	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
+		FClientReplicationDataCollector& ReplicationDataSource,
+		const TMap<FSoftObjectPath, TStreamArrayType>& ObjectsToRemove,
+		TProjectStreamArray&& Project
+		)
+	{
+		TMap<FSoftObjectPath, TArray<FGuid>> RevertedContent;
+		for (const TPair<FSoftObjectPath, TStreamArrayType>& ReleaseAuthority : ObjectsToRemove)
+		{
+			const FSoftObjectPath& ObjectPath = ReleaseAuthority.Key;
+			const TArray<FGuid>& StreamsToRemove = Project(ReleaseAuthority.Value);
+
+			// Remember which streams we actually removed, so we can revert it again.
+			TArray<FGuid> StreamsActuallyRemoved = ReplicationDataSource.GetStreamsOwningObject(ObjectPath);
+			StreamsActuallyRemoved.SetNum(Algo::RemoveIf(StreamsActuallyRemoved, [&StreamsToRemove](const FGuid& StreamId)
+			{
+				return !StreamsToRemove.Contains(StreamId);
+			}));
+			RevertedContent.Add(ObjectPath, StreamsActuallyRemoved);
+			
+			ReplicationDataSource.RemoveReplicatedObjectStreams(ObjectPath, StreamsToRemove);
+		}
+		return RevertedContent;
+	}
+
+	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
+		FClientReplicationDataCollector& ReplicationDataSource,
+		const TMap<FSoftObjectPath, FConcertStreamArray>& ObjectsToRemove
+		)
+	{
+		return RemoveObjectsAndTrackRemovedAuthority<FConcertStreamArray>(
+			ReplicationDataSource, ObjectsToRemove,
+			[](const FConcertStreamArray& StreamArray)-> const TArray<FGuid>& { return StreamArray.StreamIds; }
+			); 
+	}
+	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
+		FClientReplicationDataCollector& ReplicationDataSource,
+		const TMap<FSoftObjectPath, TArray<FGuid>>& ObjectsToRemove
+		)
+	{
+		return RemoveObjectsAndTrackRemovedAuthority<TArray<FGuid>>(
+			ReplicationDataSource, ObjectsToRemove,
+			[](const TArray<FGuid>& StreamArray)-> const TArray<FGuid>& { return StreamArray; }
+			); 
+	}
+	
+	
+}
+
 namespace UE::ConcertSyncClient::Replication
 {
 	FReplicationManagerState_Connected::FReplicationManagerState_Connected(
@@ -111,29 +164,31 @@ namespace UE::ConcertSyncClient::Replication
 		
 		// Stop replicating removed objects right now: the server will remove authority after processing this request.
 		// At that point, it will log errors for receiving replication data from a client without authority.
-		ApplyAuthorityChangeRemovedObjects(Args);
+		TMap<FSoftObjectPath, TArray<FGuid>> PredictedChange = ApplyAuthorityChangeRemovedObjects(Args);
 		// We don't need worry about updating sync control until it is processed below - the local client will not attempt to replicate the object
 		// because we just locally updated the authority cache.
 
 		LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnClient, Args);
 		return LiveSession->SendCustomRequest<FConcertReplication_ChangeAuthority_Request, FConcertReplication_ChangeAuthority_Response>(Args, LiveSession->GetSessionServerEndpointId())
-			.Next([WeakThis = TWeakPtr<FReplicationManagerState_Connected>(SharedThis(this)), Args](FConcertReplication_ChangeAuthority_Response&& Response) mutable
-			{
-				LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnClient, Response);
-				
-				if (const TSharedPtr<FReplicationManagerState_Connected> ThisPin = WeakThis.Pin()
-					; ThisPin && Response.ErrorCode == EReplicationResponseErrorCode::Handled)
+			.Next(
+				[WeakThis = TWeakPtr<FReplicationManagerState_Connected>(SharedThis(this)), Args, PredictedChange = MoveTemp(PredictedChange)]
+				(FConcertReplication_ChangeAuthority_Response&& Response) mutable
 				{
-					ThisPin->FinalizePredictedAuthorityChange(Args, Response.RejectedObjects, Response.SyncControl);
-				}
-				else if (ThisPin && Response.ErrorCode == EReplicationResponseErrorCode::Timeout)
-				{
-					// HandleReleasingReplicatedObjects caused Args.ReleaseAuthority to stop being replicated. Revert.
-					ThisPin->RevertAuthorityChangeReleasedObjects(Args);
-				}
+					LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnClient, Response);
+					
+					if (const TSharedPtr<FReplicationManagerState_Connected> ThisPin = WeakThis.Pin()
+						; ThisPin && Response.ErrorCode == EReplicationResponseErrorCode::Handled)
+					{
+						ThisPin->FinalizePredictedAuthorityChange(Args, Response.RejectedObjects, Response.SyncControl);
+					}
+					else if (ThisPin && Response.ErrorCode == EReplicationResponseErrorCode::Timeout)
+					{
+						// ApplyAuthorityChangeRemovedObjects caused PredictedChange to stop being replicated. Revert.
+						ThisPin->RevertAuthorityChangeReleasedObjects(PredictedChange);
+					}
 
-				return FConcertReplication_ChangeAuthority_Response { MoveTemp(Response) };
-			});
+					return FConcertReplication_ChangeAuthority_Response { MoveTemp(Response) };
+				});
 	}
 
 	TFuture<FConcertReplication_QueryReplicationInfo_Response> FReplicationManagerState_Connected::QueryClientInfo(FConcertReplication_QueryReplicationInfo_Request Args)
@@ -165,7 +220,7 @@ namespace UE::ConcertSyncClient::Replication
 		
 		// Stop replicating removed objects right now: the server will remove authority after processing this request.
 		// At that point, it will log errors for receiving replication data from a client without authority.
-		TMap<FSoftObjectPath, TArray<FGuid>> PredictedChange = PredictAndApplyStreamChangeRemovedObjects(Args);
+		FChangeStreamPredictedChange PredictedChange = PredictAndApplyStreamChangeRemovedObjects(Args);
 		// We don't need worry about updating sync control until it is processed below - the local client will not attempt to replicate the object
 		// because we just locally updated the replication cache.
 		
@@ -323,24 +378,24 @@ namespace UE::ConcertSyncClient::Replication
 		ReplicationApplier.ProcessObjects(Params);
 	}
 
-	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::PredictAndApplyStreamChangeRemovedObjects(const FConcertReplication_ChangeStream_Request& Request)
+	FChangeStreamPredictedChange FReplicationManagerState_Connected::PredictAndApplyStreamChangeRemovedObjects(const FConcertReplication_ChangeStream_Request& Request)
 	{
-		TMap<FSoftObjectPath, TArray<FGuid>> PredicatedRemovedObjects = ComputeRemovedObjects(RegisteredStreams, Request);
-		ApplyStreamChangeRemovedObjects(PredicatedRemovedObjects);
-		return PredicatedRemovedObjects;
+		FChangeStreamPredictedChange Change;
+		Change.ObjectsRemovedFromStream = ComputeRemovedObjects(RegisteredStreams, Request);
+		Change.AuthorityRemovedFromStreams = ApplyStreamChangeRemovedObjects(Change.ObjectsRemovedFromStream);
+		return Change;
 	}
 
-	void FReplicationManagerState_Connected::ApplyStreamChangeRemovedObjects(const TMap<FSoftObjectPath, TArray<FGuid>>& PredicatedRemovedObjects)
+	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::ApplyStreamChangeRemovedObjects(
+		const TMap<FSoftObjectPath, TArray<FGuid>>& PredicatedRemovedObjects
+		)
 	{
-		for (const TPair<FSoftObjectPath, TArray<FGuid>>& RemovedObjectInfo : PredicatedRemovedObjects)
-		{
-			ReplicationDataSource.RemoveReplicatedObjectStreams(RemovedObjectInfo.Key, RemovedObjectInfo.Value);
-		}
+		return Private::RemoveObjectsAndTrackRemovedAuthority(ReplicationDataSource, PredicatedRemovedObjects);
 	}
 
-	void FReplicationManagerState_Connected::RevertPredictedStreamChangeRemovedObjects(const TMap<FSoftObjectPath, TArray<FGuid>>& PredictedChange)
+	void FReplicationManagerState_Connected::RevertPredictedStreamChangeRemovedObjects(const FChangeStreamPredictedChange& PredictedChange)
 	{
-		for (const TPair<FSoftObjectPath, TArray<FGuid>>& RemovedObjectInfo : PredictedChange)
+		for (const TPair<FSoftObjectPath, TArray<FGuid>>& RemovedObjectInfo : PredictedChange.AuthorityRemovedFromStreams)
 		{
 			ReplicationDataSource.AddReplicatedObjectStreams(RemovedObjectInfo.Key, RemovedObjectInfo.Value);
 		}
@@ -387,19 +442,16 @@ namespace UE::ConcertSyncClient::Replication
 		}
 	}
 
-	void FReplicationManagerState_Connected::ApplyAuthorityChangeRemovedObjects(const FConcertReplication_ChangeAuthority_Request& Request)
+	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::ApplyAuthorityChangeRemovedObjects(const FConcertReplication_ChangeAuthority_Request& Request)
 	{
-		for (const TPair<FSoftObjectPath, FConcertStreamArray>& ReleaseAuthority : Request.ReleaseAuthority)
-		{
-			ReplicationDataSource.RemoveReplicatedObjectStreams(ReleaseAuthority.Key, ReleaseAuthority.Value.StreamIds);
-		}
+		return Private::RemoveObjectsAndTrackRemovedAuthority(ReplicationDataSource, Request.ReleaseAuthority);
 	}
 
-	void FReplicationManagerState_Connected::RevertAuthorityChangeReleasedObjects(const FConcertReplication_ChangeAuthority_Request& Request)
+	void FReplicationManagerState_Connected::RevertAuthorityChangeReleasedObjects(const TMap<FSoftObjectPath, TArray<FGuid>>& PredictedChange)
 	{
-		for (const TPair<FSoftObjectPath, FConcertStreamArray>& ReleaseAuthority : Request.ReleaseAuthority)
+		for (const TPair<FSoftObjectPath, TArray<FGuid>>& ReleaseAuthority : PredictedChange)
 		{
-			ReplicationDataSource.AddReplicatedObjectStreams(ReleaseAuthority.Key, ReleaseAuthority.Value.StreamIds);
+			ReplicationDataSource.AddReplicatedObjectStreams(ReleaseAuthority.Key, ReleaseAuthority.Value);
 		}
 	}
 
