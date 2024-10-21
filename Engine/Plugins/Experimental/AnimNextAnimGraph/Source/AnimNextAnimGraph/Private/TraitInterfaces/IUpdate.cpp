@@ -6,6 +6,7 @@
 #include "Graph/GraphInstanceComponent.h"
 #include "AnimNextAnimGraphStats.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "TraitCore/TraitEventRaising.h"
 
 DEFINE_STAT(STAT_AnimNext_UpdateGraph);
 

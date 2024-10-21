@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			PublicDependencyModuleNames.AddRange(
+			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
@@ -17,7 +17,8 @@ namespace UnrealBuildTool.Rules
 					"AnimNext",
 					"AnimNextTestSuite",
 					"AnimNextAnimGraph",
-					"RigVM",
+					"RigVM", 
+					"PythonScriptPlugin",
 				}
 			);
 
@@ -26,9 +27,12 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
+						"UnrealEd",
 						"AnimNextUncookedOnly",
 						"AnimNextEditor",
 						"RigVMDeveloper",
+						"AnimNextAnimGraphEditor",
+						"AnimNextAnimGraphUncookedOnly",
 					}
 				);
 			}

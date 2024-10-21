@@ -6,9 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Module/AnimNextModule.h"
-#include "AnimNextController.h"
 #include "Module/AnimNextModule_EditorData.h"
-#include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Serialization/MemoryReader.h"
 #include "RigVMCore/RigVM.h"
 #include "AnimNextRigVMAsset.h"
@@ -16,9 +14,6 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextUncookedOnlyModule.h"
 #include "IAnimNextRigVMExportInterface.h"
-#include "GameFramework/Character.h"
-#include "Graph/AnimNextGraphEntryPoint.h"
-#include "Graph/AnimNextAnimationGraphSchema.h"
 #include "Logging/StructuredLog.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "IWorkspaceEditor.h"
@@ -31,6 +26,7 @@
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "DataInterface/AnimNextDataInterface.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "Logging/MessageLog.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
@@ -342,7 +338,7 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 
 	FRigVMClient* VMClient = EditorData->GetRigVMClient();
 	URigVMController* Controller = VMClient->GetOrCreateController(BindingGraph);
-	URigVMNode* ExecuteBindingsNode = Controller->AddUnitNode(FRigUnit_AnimNextExecuteBindings::StaticStruct(), FRigUnit_AnimNextExecuteBindings::GetMethodName(), FVector2D::ZeroVector, FString(), false);
+	URigVMNode* ExecuteBindingsNode = Controller->AddUnitNode(FRigUnit_AnimNextExecuteBindings::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D::ZeroVector, FString(), false);
 	if(ExecuteBindingsNode == nullptr)
 	{
 		InSettings.ReportError(TEXT("Could not spawn Execute Bindings node"));
@@ -358,7 +354,7 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 
 	if(bHasPublicVariablesToCopy)
 	{
-		URigVMNode* CopyProxyVariablesNode = Controller->AddUnitNode(FRigUnit_CopyModuleProxyVariables::StaticStruct(), FRigUnit_CopyModuleProxyVariables::GetMethodName(), FVector2D(200, 0.0f), FString(), false);
+		URigVMNode* CopyProxyVariablesNode = Controller->AddUnitNode(FRigUnit_CopyModuleProxyVariables::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(200, 0.0f), FString(), false);
 		if(CopyProxyVariablesNode == nullptr)
 		{
 			InSettings.ReportError(TEXT("Could not spawn Copy Module Proxy Variables node"));
@@ -667,33 +663,6 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 	ArgType.CPPType = *CPPTypeString;
 
 	return ArgType;
-}
-
-void FUtils::SetupAnimGraph(const FName EntryName, URigVMController* InController)
-{
-	// Clear the graph
-	InController->RemoveNodes(InController->GetGraph()->GetNodes());
-
-	// Add root node
-	URigVMUnitNode* MainEntryPointNode = InController->AddUnitNode(FRigUnit_AnimNextGraphRoot::StaticStruct(), FRigUnit_AnimNextGraphRoot::EventName, FVector2D(-400.0f, 0.0f), FString(), false);
-	if(MainEntryPointNode == nullptr)
-	{
-		return;
-	}
-
-	URigVMPin* BeginExecutePin = MainEntryPointNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, Result));
-	if(BeginExecutePin == nullptr)
-	{
-		return;
-	}
-
-	URigVMPin* EntryPointPin = MainEntryPointNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, EntryPoint));
-	if(EntryPointPin == nullptr)
-	{
-		return;
-	}
-
-	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString());
 }
 
 void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct)

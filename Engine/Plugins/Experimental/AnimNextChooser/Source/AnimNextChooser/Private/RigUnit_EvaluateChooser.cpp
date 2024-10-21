@@ -41,6 +41,6 @@ FRigUnit_EvaluateChooser_AnimNext_Execute()
 {
 	Result = nullptr;
 
-	const FAnimNextDataInterfaceInstance& Instance = ExecuteContext.GetInstance();
+	const FAnimNextDataInterfaceInstance& Instance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetDataInterfaceInstance();
 	RunChooserHelper({ ContextObject }, FStructView::Make(const_cast<FAnimNextDataInterfaceInstance&>(Instance)), Chooser, Result);
 }

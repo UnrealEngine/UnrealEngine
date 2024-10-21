@@ -8,9 +8,6 @@
 #include "Animation/AnimSequence.h"
 #include "Chooser.h"
 
-#include "IAnimNextModuleInterface.h"
-#include "EvaluationVM/EvaluationVM.h"
-
 namespace UE::AnimNext::Chooser
 {
 

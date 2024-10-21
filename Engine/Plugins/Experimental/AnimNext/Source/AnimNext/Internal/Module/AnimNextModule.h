@@ -3,11 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Graph/AnimNextGraphEntryPoint.h"
 #include "DataInterface/AnimNextDataInterface.h"
 #include "RigVMCore/RigVM.h"
-#include "TraitCore/TraitPtr.h"
 #include "RigVMHost.h"
+#include "Graph/AnimNextGraphState.h"
 
 #include "AnimNextModule.generated.h"
 

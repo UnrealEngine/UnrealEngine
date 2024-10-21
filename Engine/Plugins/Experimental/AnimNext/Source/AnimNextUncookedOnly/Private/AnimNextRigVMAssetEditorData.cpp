@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextRigVMAssetEditorData.h"
-
-#include "AnimNextController.h"
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphSchema.h"
 #include "AnimNextRigVMAsset.h"
@@ -17,11 +15,9 @@
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
-#include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
-#include "Graph/AnimNextAnimationGraphSchema.h"
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Module/AnimNextEventGraphSchema.h"
@@ -158,6 +154,11 @@ void UAnimNextRigVMAssetEditorData::Initialize(bool bRecompileVM)
 		Entry->Initialize(this);
 	}
 
+	InitializeAssetUserData();
+}
+
+void UAnimNextRigVMAssetEditorData::InitializeAssetUserData()
+{
 	if (IInterface_AssetUserData* OuterUserData = Cast<IInterface_AssetUserData>(GetOuter()))
 	{
 		if(!OuterUserData->HasAssetUserDataOfClass(GetAssetUserDataClass()))
@@ -790,7 +791,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			return;
 		}
 
-		UAnimNextController* Controller = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AllGraphs[0]));
+		URigVMController* Controller = VMClient->GetOrCreateController(AllGraphs[0]);
 
 		URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
 		Compiler->Compile(Settings, AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
@@ -1593,81 +1594,6 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 	return NewEntry;
 }
 
-UAnimNextAnimationGraphEntry* UAnimNextRigVMAssetLibrary::AddAnimationGraph(UAnimNextRigVMAsset* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
-}
-
-UAnimNextAnimationGraphEntry* UAnimNextRigVMAssetEditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if(InName == NAME_None)
-	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Invalid graph name supplied."));
-		return nullptr;
-	}
-
-	if(!GetEntryClasses().Contains(UAnimNextAnimationGraphEntry::StaticClass()) || !CanAddNewEntry(UAnimNextAnimationGraphEntry::StaticClass()))
-	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Cannot add an animation graph to this asset - entry is not allowed."));
-		return nullptr;
-	}
-
-	// Check for duplicate name
-	FName NewGraphName = InName;
-	auto DuplicateNamePredicate = [&NewGraphName](const UAnimNextRigVMAssetEntry* InEntry)
-	{
-		return InEntry->GetEntryName() == NewGraphName;
-	};
-
-	bool bAlreadyExists = Entries.ContainsByPredicate(DuplicateNamePredicate);
-	int32 NameNumber = InName.GetNumber() + 1;
-	while(bAlreadyExists)
-	{
-		NewGraphName = FName(InName, NameNumber++);
-		bAlreadyExists =  Entries.ContainsByPredicate(DuplicateNamePredicate);
-	}
-
-	UAnimNextAnimationGraphEntry* NewEntry = CreateNewSubEntry<UAnimNextAnimationGraphEntry>(this);
-	NewEntry->GraphName = NewGraphName;
-	NewEntry->Initialize(this);
-
-	if(bSetupUndoRedo)
-	{
-		NewEntry->Modify();
-		Modify();
-	}
-
-	AddEntryInternal(NewEntry);
-
-	// Add new graph
-	{
-		TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
-		TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
-		// Editor data has to be the graph outer, or RigVM unique name generator will not work
-		URigVMGraph* NewRigVMGraphModel = RigVMClient.CreateModel(URigVMGraph::StaticClass()->GetFName(), UAnimNextAnimationGraphSchema::StaticClass(), bSetupUndoRedo, this);
-		if (ensure(NewRigVMGraphModel))
-		{
-			// Then, to avoid the graph losing ref due to external package, set the same package as the Entry
-			if (!NewRigVMGraphModel->HasAnyFlags(RF_Transient))
-			{
-				NewRigVMGraphModel->SetExternalPackage(CastChecked<UObject>(NewEntry)->GetExternalPackage());
-			}
-			ensure(NewRigVMGraphModel);
-			NewEntry->Graph = NewRigVMGraphModel;
-
-			RefreshExternalModels();
-			RigVMClient.AddModel(NewRigVMGraphModel, true);
-			URigVMController* Controller = RigVMClient.GetController(NewRigVMGraphModel);
-			UE::AnimNext::UncookedOnly::FUtils::SetupAnimGraph(NewEntry->GetEntryName(), Controller);
-		}
-	}
-
-	CustomizeNewAssetEntry(NewEntry);
-
-	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
-
-	return NewEntry;
-}
 
 UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetLibrary::AddDataInterface(UAnimNextRigVMAsset* InAsset, UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {

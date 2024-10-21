@@ -17,6 +17,8 @@ namespace UE::AnimNext::Tests
 {
 	class FEditor_Variables;
 	class FEditor_Graphs;
+	class FEditor_AnimGraph_Variables;
+	class FEditor_AnimGraph_Graphs;
 	class FVariables;
 }
 
@@ -33,7 +35,9 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAnimNextModule_EditorData;
 	friend class UE::AnimNext::Tests::FEditor_Variables;
+	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FEditor_Graphs;
+	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
 	friend class UE::AnimNext::Tests::FVariables;
 	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
 

@@ -9,6 +9,8 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/KeyframeState.h"
 
+struct FAnimNextGraphLODPose;
+
 namespace UE::AnimNext
 {
 	/**
@@ -113,4 +115,9 @@ namespace UE::AnimNext
 	 * @see IEvaluate::PreEvaluate, IEvaluate::PostEvaluate, IHierarchy::GetChildren
 	 */
 	[[nodiscard]] ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FWeakTraitPtr& GraphRootPtr);
+
+	/**
+	 * Evaluates a sub-graph starting at its root and produces an output pose
+	 */
+	ANIMNEXTANIMGRAPH_API void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose);
 }

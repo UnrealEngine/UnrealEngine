@@ -135,14 +135,12 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		AnimNextContext.SetDrawInterface(&ModuleInstance->GetDebugDrawInterface());
 #endif
 
-		// Module setup
-		AnimNextContext.SetContextData<FAnimNextModuleContextData>(ModuleInstance);
+		// Insert our context data for the scope of execution
+		FAnimNextModuleContextData ContextData(ModuleInstance);
+		FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 		// Run the VM for this event
 		VM->ExecuteVM(Context, EventName);
-
-		// Reset the context to avoid issues if we forget to reset it the next time we use it
-		AnimNextContext.DebugReset<FAnimNextModuleContextData>();
 	}
 
 	while (!PostExecuteTasks.IsEmpty())

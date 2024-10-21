@@ -48,8 +48,8 @@ struct FPublicVariablesTraitToDataInterfaceHostAdapter : public IDataInterfaceHo
 	{}
 
 	// IDataInterfaceHost interface
-	virtual const UAnimNextDataInterface* GetDataInterface() const override;
-	virtual uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const override;
+	ANIMNEXT_API virtual const UAnimNextDataInterface* GetDataInterface() const override;
+	ANIMNEXT_API virtual uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const override;
 
 	const FRigVMTrait_AnimNextPublicVariables& Trait;
 	const FRigVMTraitScope& TraitScope;

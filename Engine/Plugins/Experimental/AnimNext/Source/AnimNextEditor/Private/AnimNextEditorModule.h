@@ -5,13 +5,12 @@
 #include "IAnimNextEditorModule.h"
 #include "UObject/TopLevelAssetPath.h"
 
-class FAnimNextGraphPanelNodeFactory;
 class UAnimNextWorkspaceSchema;
+class FAnimNextGraphPanelNodeFactory;
 
 namespace UE::AnimNext::Editor
 {
 	class FParamNamePropertyTypeIdentifier;
-	class FParametersGraphPanelPinFactory;
 	class FLocatorContext;
 }
 
@@ -40,9 +39,6 @@ private:
 	void UnregisterWorkspaceDocumentTypes();
 
 private:
-	/** Node factory for the AnimNext graph */
-	TSharedPtr<FAnimNextGraphPanelNodeFactory> AnimNextGraphPanelNodeFactory;
-
 	/** Type identifier for parameter names */
 	TSharedPtr<FParamNamePropertyTypeIdentifier> Identifier;
 

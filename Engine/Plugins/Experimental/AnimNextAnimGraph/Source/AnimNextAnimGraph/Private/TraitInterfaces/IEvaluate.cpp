@@ -5,7 +5,10 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "AnimNextAnimGraphStats.h"
+#include "EvaluationVM/EvaluationFlags.h"
+#include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Graph/AnimNext_LODPose.h"
 
 DEFINE_STAT(STAT_AnimNext_EvaluateGraph);
 
@@ -218,5 +221,36 @@ namespace UE::AnimNext
 		}
 
 		return EvaluationProgram;
+	}
+
+	void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose)
+	{
+		const FEvaluationProgram EvaluationProgram = EvaluateGraph(GraphInstance);
+
+		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
+		bool bHasValidOutput = false;
+
+		if (!EvaluationProgram.IsEmpty())
+		{
+			EvaluationProgram.Execute(EvaluationVM);
+
+			TUniquePtr<FKeyframeState> EvaluatedKeyframe;
+			if (EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
+			{
+				OutputPose.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
+				OutputPose.Curves.CopyFrom(EvaluatedKeyframe->Curves);
+				OutputPose.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
+				bHasValidOutput = true;
+			}
+		}
+
+		if (!bHasValidOutput)
+		{
+			// We need to output a valid pose, generate one
+			FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
+			OutputPose.LODPose.CopyFrom(ReferenceKeyframe.Pose);
+			OutputPose.Curves.CopyFrom(ReferenceKeyframe.Curves);
+			OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+		}
 	}
 }

@@ -49,6 +49,13 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
+				PublicDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"WorkspaceEditor",
+					}
+				);
+				
 				PrivateIncludePathModuleNames.AddRange(
 					new string[]
 					{

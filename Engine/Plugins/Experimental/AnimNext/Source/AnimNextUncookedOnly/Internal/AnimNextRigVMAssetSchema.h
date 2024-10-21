@@ -7,7 +7,7 @@
 #include "AnimNextRigVMAssetSchema.generated.h"
 
 UCLASS()
-class UAnimNextRigVMAssetSchema : public URigVMSchema
+class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetSchema : public URigVMSchema
 {
 	GENERATED_BODY()
 

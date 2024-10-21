@@ -1,16 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextTest.h"
 #include "UncookedOnlyUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Animation/AnimSequence.h"
-#include "Graph/AnimNextAnimationGraph.h"
 #include "Entries/AnimNextVariableEntry.h"
-#include "Graph/AnimNextAnimationGraph_EditorData.h"
-#include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
-#include "Graph/AnimNextAnimationGraphFactory.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #if WITH_EDITOR
@@ -40,7 +37,6 @@ bool FEditor_Variables::RunTest(const FString& InParameters)
 	
 	FFactoryAndClass FactoryClassPairs[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass() },
 		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass() },
 	};
 
@@ -144,7 +140,6 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass(), false, false, true, true },
 		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass(), true, true, false, false },
 	};
 
@@ -193,61 +188,26 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 			AddExpectedError(TEXT("Cannot add an event graph to this asset - entry is not allowed"));
 			UAnimNextEventGraphEntry* EventGraphEntry = EditorData->AddEventGraph(TEXT("PrePhysics"), FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 		}
-		// AddAnimationGraph
-		if(TestSetting.bAnimGraphsAllowed)
-		{
-			UAnimNextAnimationGraphEntry* AnimationGraphEntry = nullptr;
-			if(TestSetting.bExpectExistingAnimGraph)
-			{
-				AnimationGraphEntry = Cast<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
-				UE_RETURN_ON_ERROR(AnimationGraphEntry != nullptr, TEXT("Could not find existing animation graph."));
-			}
-			else
-			{
-				AnimationGraphEntry = EditorData->AddAnimationGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint);
-				UE_RETURN_ON_ERROR(AnimationGraphEntry != nullptr, "FEditor_Graphs -> Could not add animation graph.");
-			}
-
-			URigVMGraph* RigVMGraph = AnimationGraphEntry->GetRigVMGraph();
-			UE_RETURN_ON_ERROR(RigVMGraph->GetNodes().Num() == 1, TEXT("Unexpected number of nodes in new animation graph."));
-
-			{
-				FScopedTransaction Transaction(FText::GetEmpty());
-				bool bRemovedEventGraph = EditorData->RemoveEntry(AnimationGraphEntry);
-				UE_RETURN_ON_ERROR(bRemovedEventGraph, "FEditor_Graphs -> Could not remove animation graph.");
-			}
-
-			GEditor->UndoTransaction();
-
-			UAnimNextAnimationGraphEntry* FoundEventGraphEntry = Cast<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
-			UE_RETURN_ON_ERROR(FoundEventGraphEntry != nullptr, "FEditor_Graphs -> Could not find animation graph post-undo.");
-		}
-		else
-		{
-			AddExpectedError(TEXT("Cannot add an animation graph to this asset - entry is not allowed"));
-			UAnimNextAnimationGraphEntry* AnimationGraphEntry = EditorData->AddAnimationGraph(TEXT("TestAnimationGraph"));
-		}
 	}
 
 	return true;
 }
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_Variables_Python, "Animation.AnimNext.Editor.PythonParameters", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_Variables_Python, "Animation.AnimNext.Editor.Python.Variables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FEditor_Variables_Python::RunTest(const FString& InParameters)
 {
 	using namespace UE::AnimNext;
 
-	// FIXME: disabled for now as we seemingly cant call hoisted base-class functions on derived types from Python?
-/*	const TCHAR* Script = TEXT(
+	const TCHAR* Script = TEXT(
 		"asset_tools = unreal.AssetToolsHelpers.get_asset_tools()\n"
-		"animation_graph = unreal.AssetTools.create_asset(asset_tools, asset_name = \"TestAnimationGraph\", package_path = \"/Game/\", asset_class = unreal.AnimNextAnimationGraph, factory = unreal.AnimNextAnimationGraphFactory())\n"
-		"animation_graph.add_variable(name = \"TestParam\", value_type = unreal.PropertyBagPropertyType.BOOL, container_type = unreal.PropertyBagContainerType.NONE)\n"
-		"unreal.EditorAssetLibrary.delete_loaded_asset(animation_graph)\n"
+		"animation_module = unreal.AssetTools.create_asset(asset_tools, asset_name = \"TestModule\", package_path = \"/Game/\", asset_class = unreal.AnimNextModule, factory = unreal.AnimNextModuleFactory())\n"
+		"animation_module.add_variable(name = \"TestParam\", value_type = unreal.PropertyBagPropertyType.BOOL, container_type = unreal.PropertyBagContainerType.NONE)\n"
+		"unreal.EditorAssetLibrary.delete_loaded_asset(animation_module)\n"
 	);
 
-	IPythonScriptPlugin::Get()->ExecPythonCommand(Script);*/
+	IPythonScriptPlugin::Get()->ExecPythonCommand(Script);
 
 	FUtils::CleanupAfterTests();
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AnimNextController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "AnimNextEdGraph.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
@@ -49,11 +48,7 @@ class UAnimNextModule_EditorData : public UAnimNextDataInterface_EditorData
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
 
 private:
-	// UObject interface
-	virtual void PostLoad() override;
-
 	// UAnimNextRigVMAssetEditorData interface
-	virtual TSubclassOf<URigVMController> GetControllerClass() const override { return UAnimNextController::StaticClass(); }
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
 	virtual void RecompileVM() override;

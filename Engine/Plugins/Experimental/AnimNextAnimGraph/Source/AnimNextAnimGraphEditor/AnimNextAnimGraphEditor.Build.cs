@@ -10,9 +10,33 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
 					"CoreUObject",
+					"Engine",
+					"UnrealEd",
+					"InputCore",
+					"SlateCore",
+					"Slate",
+					"AnimNext", 
+					"AnimNextEditor", 
+					"AnimNextUncookedOnly",
 					"AnimNextAnimGraph",
+					"AnimNextAnimGraphUncookedOnly",
 					"Settings",
+					"WorkspaceEditor", 
+					"EditorWidgets", 
+					"MessageLog", 
+					"AssetDefinition",
+					"RigVM",
+					"RigVMDeveloper",
+					"ToolMenus", 
+					"RigVMEditor",
+					"GraphEditor",
 				}
 			);
 		}

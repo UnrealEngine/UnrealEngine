@@ -10,7 +10,7 @@
 
 /** Makes a reference pose from a skeletal mesh component */
 USTRUCT(meta=(DisplayName="Make Reference Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
-struct ANIMNEXT_API FRigUnit_MakeReferencePoseFromSkeletalMeshComponent : public FRigUnit_AnimNextBase
+struct FRigUnit_MakeReferencePoseFromSkeletalMeshComponent : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 

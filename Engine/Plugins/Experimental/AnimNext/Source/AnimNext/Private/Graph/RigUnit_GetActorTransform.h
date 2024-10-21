@@ -9,7 +9,7 @@
 
 /** Gets the transform of the host of this AnimNext module */
 USTRUCT(meta=(DisplayName="Get Host Transform", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Actor, Transform"))
-struct ANIMNEXT_API FRigUnit_GetActorTransform : public FRigUnit_AnimNextBase
+struct FRigUnit_GetActorTransform : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 

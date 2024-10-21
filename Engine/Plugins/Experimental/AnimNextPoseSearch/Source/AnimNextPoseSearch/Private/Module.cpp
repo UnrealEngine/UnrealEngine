@@ -7,8 +7,6 @@
 #include "RigVMCore/RigVMRegistry.h"
 
 #include "AlphaBlend.h"
-#include "IAnimNextModuleInterface.h"
-#include "EvaluationVM/EvaluationVM.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearch/PoseSearchTrajectoryTypes.h"

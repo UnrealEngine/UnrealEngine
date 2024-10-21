@@ -10,8 +10,6 @@
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
-#include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextAnimationGraphFactory.h"
 
 // AnimNext Data Interface Tests
 

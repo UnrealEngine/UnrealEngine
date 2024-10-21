@@ -1,10 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextEventGraphSchema.h"
-
 #include "AnimNextExecuteContext.h"
-#include "Graph/RigUnit_AnimNextBase.h"
-#include "Graph/RigUnit_AnimNextTraitStack.h"
 
 bool UAnimNextEventGraphSchema::SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const
 {
@@ -12,8 +9,10 @@ bool UAnimNextEventGraphSchema::SupportsUnitFunction(URigVMController* InControl
 	{
 		if(FunctionExecuteContextStruct == FAnimNextExecuteContext::StaticStruct())
 		{
-			// Disallow trait stacks in event graphs 
-			if(InUnitFunction->Struct && InUnitFunction->Struct->IsChildOf(FRigUnit_AnimNextTraitStack::StaticStruct()))
+			// Disallow trait stacks in event graphs
+			// TODO: This should probably be using the regular ExecuteContext filtering (i.e. trait stacks should use a different execute context)
+			static const UScriptStruct* TraitStackStruct = FindObjectChecked<UScriptStruct>(nullptr, TEXT("/Script/AnimNextAnimGraph.RigUnit_AnimNextTraitStack"));
+			if(InUnitFunction->Struct && InUnitFunction->Struct->IsChildOf(TraitStackStruct))
 			{
 				return false;
 			}

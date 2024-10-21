@@ -3,12 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Units/RigUnit.h"
+#include "RigVMCore/RigVMStruct.h"
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextBase.generated.h"
 
 USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext"))
-struct FRigUnit_AnimNextBase : public FRigUnit
+struct FRigUnit_AnimNextBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 };

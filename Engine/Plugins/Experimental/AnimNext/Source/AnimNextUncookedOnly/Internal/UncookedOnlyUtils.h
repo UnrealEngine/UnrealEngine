@@ -106,7 +106,7 @@ struct FAnimNextAssetRegistryExports
 namespace UE::AnimNext::UncookedOnly
 {
 
-extern TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs;
+extern ANIMNEXTUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs;
 
 struct ANIMNEXTUNCOOKEDONLY_API FUtils
 {
@@ -154,9 +154,6 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 	 **/
 	static FRigVMTemplateArgumentType GetRigVMArgTypeFromParamType(const FAnimNextParamType& InParamType);
 
-	/** Set up a simple animation graph */
-	static void SetupAnimGraph(const FName EntryName, URigVMController* InController);
-	
 	/** Set up a simple event graph */
 	static void SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct);
 

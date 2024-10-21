@@ -11,7 +11,7 @@
 
 /** Remaps an anim graph pose from to another skeletal mesh component. */
 USTRUCT(meta=(DisplayName="Remap Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
-struct ANIMNEXT_API FRigUnit_AnimNextRemapPose : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextRemapPose : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 

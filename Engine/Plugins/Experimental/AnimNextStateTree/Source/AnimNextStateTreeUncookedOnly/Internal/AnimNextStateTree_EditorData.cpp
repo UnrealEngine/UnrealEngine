@@ -2,6 +2,7 @@
 
 #include "AnimNextStateTree_EditorData.h"
 
+#include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "StateTree.h"
@@ -56,7 +57,7 @@ void UAnimNextStateTree_EditorData::GetProgrammaticGraphs(const FRigVMCompileSet
 		Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
 
 		UAnimNextController* Controller = CastChecked<UAnimNextController>(RigVMClient.GetOrCreateController(Graph));
-		UE::AnimNext::UncookedOnly::FUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller);
+		UE::AnimNext::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller);
 
 		if (Controller->GetGraph()->GetNodes().Num() != 1)
 		{

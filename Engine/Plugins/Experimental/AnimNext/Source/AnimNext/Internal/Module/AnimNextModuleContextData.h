@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextModuleInstance.h"
+#include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "AnimNextModuleContextData.generated.h"
 
 struct FAnimNextModuleInstance;
@@ -14,8 +16,15 @@ struct FAnimNextModuleContextData
 
 	FAnimNextModuleContextData() = default;
 
-	FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance)
+	explicit FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance)
 		: ModuleInstance(InModuleInstance)
+		, DataInterfaceInstance(InModuleInstance)
+	{
+	}
+	
+	FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextDataInterfaceInstance* InDataInterfaceInstance)
+		: ModuleInstance(InModuleInstance)
+		, DataInterfaceInstance(InDataInterfaceInstance)
 	{
 	}
 
@@ -25,15 +34,18 @@ struct FAnimNextModuleContextData
 		return *ModuleInstance;
 	}
 
-private:
-	// Call this to reset the context to its original state to detect stale usage
-	void Reset()
+	const FAnimNextDataInterfaceInstance& GetDataInterfaceInstance() const
 	{
-		ModuleInstance = nullptr;
+		check(DataInterfaceInstance != nullptr);
+		return *DataInterfaceInstance;
 	}
 
-	// Module instance that is currently executing
+private:
+	// Module instance that is currently executing.
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
+
+	// Data interface that is currently executing. Can be the same as ModuleInstance
+	const FAnimNextDataInterfaceInstance* DataInterfaceInstance = nullptr;
 
 	friend class UAnimNextModule;
 	friend struct FAnimNextExecuteContext;

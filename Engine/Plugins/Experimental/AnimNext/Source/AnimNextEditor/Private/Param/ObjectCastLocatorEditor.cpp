@@ -3,7 +3,6 @@
 #include "ObjectCastLocatorEditor.h"
 
 #include "ClassViewerModule.h"
-#include "IAnimNextModuleInterface.h"
 #include "UniversalObjectLocatorFragmentTypeHandle.h"
 #include "UniversalObjectLocator.h"
 #include "IUniversalObjectLocatorCustomization.h"

@@ -36,6 +36,7 @@ namespace UE::AnimNext::Editor
 namespace UE::AnimNext::Tests
 {
 	class FEditor_Variables;
+	class FEditor_AnimGraph_Variables;
 	class FDataInterfaceCompile;
 }
 
@@ -54,6 +55,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UAnimNextDataInterface_EditorData;
 	friend class UAnimNextDataInterfaceEntry;
 	friend class UE::AnimNext::Tests::FEditor_Variables;
+	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend class FAnimationAnimNextRuntimeTest_Variables;
 	friend class UE::AnimNext::Editor::FVariableCustomization;

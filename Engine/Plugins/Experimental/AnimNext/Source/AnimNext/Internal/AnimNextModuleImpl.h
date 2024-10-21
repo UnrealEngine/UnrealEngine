@@ -3,41 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IAnimNextModuleInterface.h"
-
-struct FAnimNextGraphInstance;
-struct FAnimNextVariableBindingData;
-
-namespace UE::AnimNext
-{
-	struct FParameterSourceContext;
-}
-
-// Enable console commands only in development builds when logging is enabled
-#define WITH_ANIMNEXT_CONSOLE_COMMANDS (!UE_BUILD_SHIPPING && !NO_LOGGING)
+#include "Modules/ModuleInterface.h"
 
 namespace UE::AnimNext
 {
 
-class FAnimNextModuleImpl : public IAnimNextModuleInterface
+class FAnimNextModuleImpl : public IModuleInterface
 {
 public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-
-	// IAnimNextModuleInterface interface
-	virtual void RegisterAnimNextAnimGraph(const IAnimNextAnimGraph& InAnimGraphImpl) override;
-	virtual void UnregisterAnimNextAnimGraph() override;
-	virtual void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList) override;
-	virtual void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose) const override;
-
-#if WITH_ANIMNEXT_CONSOLE_COMMANDS
-	void ListNodeTemplates(const TArray<FString>& Args);
-	void ListAnimationGraphs(const TArray<FString>& Args);
-
-	TArray<IConsoleObject*> ConsoleCommands;
-#endif
 };
 
 }

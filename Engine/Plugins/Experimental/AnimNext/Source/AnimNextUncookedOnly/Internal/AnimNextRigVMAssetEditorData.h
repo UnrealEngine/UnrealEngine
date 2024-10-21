@@ -48,7 +48,9 @@ namespace UE::AnimNext::Editor
 namespace UE::AnimNext::Tests
 {
 	class FEditor_Graphs;
+	class FEditor_AnimGraph_Graphs;
 	class FEditor_Variables;
+	class FEditor_AnimGraph_Variables;
 	class FVariables;
 	class FDataInterfaceCompile;
 }
@@ -98,10 +100,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API bool RemoveAllEntries(UAnimNextRigVMAsset* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds an animation graph to an AnimNext asset */
-	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
-	static ANIMNEXTUNCOOKEDONLY_API UAnimNextAnimationGraphEntry* AddAnimationGraph(UAnimNextRigVMAsset* InAsset, FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
-
 	/** Adds a parameter to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -122,9 +120,6 @@ class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetEditorData : public UObject, p
 	GENERATED_BODY()
 
 public:
-	/** Adds an animation graph to this asset */
-	UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
-
 	/** Adds a parameter to this asset */
 	UAnimNextVariableEntry* AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
@@ -133,6 +128,9 @@ public:
 
 	/** Adds a data interface to this asset */
 	UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	// Find an entry by name
+	UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
 
 	// Get the external packaging status of this asset
 	bool IsUsingExternalPackages() const { return bUsesExternalPackages; }
@@ -160,6 +158,8 @@ protected:
 	friend class UAnimNextEdGraph;
 	friend class UE::AnimNext::Tests::FEditor_Graphs;
 	friend class UE::AnimNext::Tests::FEditor_Variables;
+	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
+	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FVariables;
 	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend class UE::AnimNext::Editor::FVariableCustomization;
@@ -278,6 +278,10 @@ protected:
 	// Class to use when instantiating AssetUserData for the EditorData instance
 	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const;
 
+	// Override point called during initialization (PostLoad/PostDuplicate) used for setting up asset user data.
+	// By default this instantiates any asset user data that is missing according to GetAssetUserDataClass().
+	virtual void InitializeAssetUserData();
+
 	// Get all the kinds of entry for this asset
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetEntryClasses, return {};)
 
@@ -381,9 +385,6 @@ protected:
 			}
 		}
 	}
-	
-	// Find an entry by name
-	UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
 
 	// Remove an entry from the asset
 	// @return true if the item was removed

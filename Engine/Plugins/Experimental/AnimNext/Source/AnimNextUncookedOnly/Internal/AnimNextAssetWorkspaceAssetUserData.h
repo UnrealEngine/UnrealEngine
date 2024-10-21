@@ -7,7 +7,6 @@
 #include "Param/ParamType.h"
 #include "IAnimNextRigVMGraphInterface.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
-#include "Graph/AnimNextAnimationGraph.h"
 #include "Module/AnimNextModule.h"
 #include "DataInterface/AnimNextDataInterface.h"
 
@@ -38,19 +37,6 @@ struct FAnimNextModuleOutlinerData : public FAnimNextRigVMAssetOutlinerData
 	UAnimNextModule* GetModule() const
 	{
 		return Cast<UAnimNextModule>(Asset);
-	}
-};
-
-USTRUCT()
-struct FAnimNextAnimationGraphOutlinerData : public FAnimNextRigVMAssetOutlinerData
-{
-	GENERATED_BODY()
-
-	FAnimNextAnimationGraphOutlinerData() = default;
-
-	UAnimNextAnimationGraph* GetAnimationGraph() const
-	{
-		return Cast<UAnimNextAnimationGraph>(Asset);
 	}
 };
 
@@ -131,7 +117,7 @@ struct FAnimNextGraphOutlinerData : public FAnimNextAssetEntryOutlinerData
 	TScriptInterface<IAnimNextRigVMGraphInterface> GraphInterface;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UAnimNextAssetWorkspaceAssetUserData : public UAssetUserData
 {
 public:

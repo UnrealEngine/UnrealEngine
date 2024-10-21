@@ -15,7 +15,6 @@
 #include "Module/AnimNextModule_EditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Factories/Factory.h"
-#include "Graph/AnimNextAnimationGraph.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 
@@ -249,7 +248,7 @@ bool FVariables::RunTest(const FString& InParameters)
 	URigVMPin* ExecutePin = EventNode->FindPin("ExecuteContext");
 	UE_RETURN_ON_ERROR(ExecutePin != nullptr, TEXT("Could find initial execute pin."));
 
-	UAnimNextController* Controller = Cast<UAnimNextController>(EditorData->GetController(EventGraph->GetRigVMGraph()));
+	URigVMController* Controller = EditorData->GetController(EventGraph->GetRigVMGraph());
 
 	URigVMVariableNode* VariableANode = Controller->AddVariableNode("A", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(VariableANode != nullptr, TEXT("Could not add get variable node."));

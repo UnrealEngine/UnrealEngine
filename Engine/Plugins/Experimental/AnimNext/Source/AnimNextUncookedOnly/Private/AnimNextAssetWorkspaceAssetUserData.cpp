@@ -23,10 +23,6 @@ void UAnimNextAssetWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTa
 			{
 				RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextModuleOutlinerData::StaticStruct());
 			}
-			else if(UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(Asset))
-			{
-				RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextAnimationGraphOutlinerData::StaticStruct());
-			}
 			else if(UAnimNextDataInterface* DataInterface = Cast<UAnimNextDataInterface>(Asset))
 			{
 				RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextDataInterfaceOutlinerData::StaticStruct());

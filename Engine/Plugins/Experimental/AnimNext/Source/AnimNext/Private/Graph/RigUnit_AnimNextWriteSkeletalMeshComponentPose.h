@@ -10,7 +10,7 @@
 
 /** Writes a pose to a skeletal mesh component */
 USTRUCT(meta=(DisplayName="Write Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
-struct ANIMNEXT_API FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 

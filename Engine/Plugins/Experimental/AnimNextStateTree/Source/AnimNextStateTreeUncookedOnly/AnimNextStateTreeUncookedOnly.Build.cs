@@ -25,7 +25,8 @@ namespace UnrealBuildTool.Rules
 					"AnimNext",
 					"AnimNextUncookedOnly",
 					"AnimNextStateTree",
-					"AnimNextAnimGraph"
+					"AnimNextAnimGraph",
+					"AnimNextAnimGraphUncookedOnly"
 				}
 			);
 		}

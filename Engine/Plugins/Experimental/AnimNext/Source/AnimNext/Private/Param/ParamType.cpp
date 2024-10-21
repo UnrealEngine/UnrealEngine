@@ -2,14 +2,11 @@
 
 #include "Param/ParamType.h"
 
-#include "Graph/AnimNext_LODPose.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/Class.h"
 #include "Templates/SubclassOf.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Animation/AnimSequence.h"
 #include "RigVMCore/RigVMTemplate.h"
+#include "UObject/TextProperty.h"
 
 FAnimNextParamType::FAnimNextParamType(EValueType InValueType, EContainerType InContainerType, const UObject* InValueTypeObject)
 	: ValueTypeObject(InValueTypeObject)

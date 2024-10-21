@@ -20,8 +20,8 @@ namespace UE::AnimNext::Editor
 }
 
 /** Base class that defines an entry in a module, e.g. a parameter or a graph */
-UCLASS(MinimalAPI, BlueprintType, Abstract)
-class UAnimNextRigVMAssetEntry : public UObject
+UCLASS(BlueprintType, Abstract)
+class ANIMNEXTUNCOOKEDONLY_API UAnimNextRigVMAssetEntry : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -57,7 +57,7 @@ public:
 #endif
 
 protected:
-	ANIMNEXTUNCOOKEDONLY_API void BroadcastModified(EAnimNextEditorDataNotifType InType);
+	void BroadcastModified(EAnimNextEditorDataNotifType InType);
 
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend class UE::AnimNext::Editor::SRigVMAssetView;
