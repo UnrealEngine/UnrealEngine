@@ -60,5 +60,5 @@ namespace UE::RemoteObject::Handle
 	* Checks if an object (memory that has not yet been GC'd) is remote
 	* @return True if the object is remote
 	*/
-	COREUOBJECT_API bool IsRemote(UObject* Object);
+	COREUOBJECT_API bool IsRemote(const UObject* Object);
 }
