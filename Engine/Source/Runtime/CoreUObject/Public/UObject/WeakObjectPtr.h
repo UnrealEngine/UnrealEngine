@@ -19,6 +19,8 @@
 
 class FArchive;
 class UObject;
+template <class, class>
+struct TWeakObjectPtr;
 
 /** Invalid FWeakObjectPtr ObjectIndex values must be 0 to support zeroed initialization (this used to be INDEX_NONE, leading to subtle bugs). */
 #ifndef UE_WEAKOBJECTPTR_ZEROINIT_FIX
@@ -47,7 +49,8 @@ struct FWeakObjectPtr
 {
 public:
 
-	friend struct FFieldPath;
+	template <class, class>
+	friend struct TWeakObjectPtr;
 
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
 	FWeakObjectPtr() = default;
