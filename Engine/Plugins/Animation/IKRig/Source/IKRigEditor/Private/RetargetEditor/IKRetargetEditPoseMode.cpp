@@ -164,6 +164,15 @@ bool FIKRetargetEditPoseMode::HandleClick(FEditorViewportClient* InViewportClien
 
 bool FIKRetargetEditPoseMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	TrackingState = FIKRetargetTrackingState::None;
+	
+	// not manipulating any widget axes, so stop tracking
+	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
+	if (CurrentAxis == EAxisList::None)
+	{
+		return false; 
+	}
+	
 	return HandleBeginTransform(InViewportClient);
 }
 
@@ -174,6 +183,7 @@ bool FIKRetargetEditPoseMode::EndTracking(FEditorViewportClient* InViewportClien
 
 bool FIKRetargetEditPoseMode::BeginTransform(const FGizmoState& InState)
 {
+	TrackingState = FIKRetargetTrackingState::None;
 	return HandleBeginTransform(Owner->GetFocusedViewportClient());
 }
 
@@ -187,15 +197,6 @@ bool FIKRetargetEditPoseMode::HandleBeginTransform(const FEditorViewportClient* 
 	if (!InViewportClient)
 	{
 		return false;
-	}
-	
-	TrackingState = FIKRetargetTrackingState::None;
-
-	// not manipulating any widget axes, so stop tracking
-	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
-	if (CurrentAxis == EAxisList::None)
-	{
-		return false; 
 	}
 
 	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
