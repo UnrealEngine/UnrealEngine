@@ -48,7 +48,7 @@ bool UTG_Expression_TexturePath::ValidateInputPath(FString& ValidatedPath) const
 		ValidatedPath = LocalPath;
 		return true;
 	}
-	else if(FPaths::FileExists(LocalPath))
+	else if(FPaths::FileExists(LocalPath) || FPaths::DirectoryExists(LocalPath))
 	{
 		ValidatedPath = LocalPath;
 		return true;
