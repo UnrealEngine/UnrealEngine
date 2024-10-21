@@ -113,10 +113,11 @@ public:
 	bool ContainsFilename(const FString& PackageFilename) const;
 
 	/**
-	 * Serialize the state of the Uncontrolled Changelist to a Json Object.
+	 * Serialize the state of the Uncontrolled Changelist to a Json Object, optionally filtering the files.
 	 * @param 	OutJsonObject 	The Json object used to serialize.
+	 * @param	FilenameFilter	An optional filter to control while filenames are included in the serialized JSON.
 	 */
-	void Serialize(TSharedRef<class FJsonObject> OutJsonObject) const;
+	void Serialize(TSharedRef<class FJsonObject> OutJsonObject, const TFunction<bool(const FString&)>& FilenameFilter = nullptr) const;
 
 	/**
 	 * Deserialize the state of the Uncontrolled Changelist from a Json Object.
