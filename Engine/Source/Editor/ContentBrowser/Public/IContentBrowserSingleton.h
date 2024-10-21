@@ -782,4 +782,7 @@ public:
 
 	/** Gets whether the AssetView in the Content Browser is done filtering */
 	virtual bool IsAssetViewDoneFiltering() = 0;
+
+	/** Sets the AssetSearchBox text */
+	virtual void SetSearchText(const FText& NewText) = 0;
 };

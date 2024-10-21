@@ -2,6 +2,7 @@
 
 #include "Filters/SFilterSearchBox.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/MetaData/DriverMetaData.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Views/SListView.h"
@@ -97,6 +98,7 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 		[
 			// Button to save the currently occuring search 
 			SNew(SButton)
+			.AddMetaData(FDriverMetaData::Id(TEXT("CreateFilterFromCurrentSearchButton")))
 			.ContentPadding(0)
 			.Visibility_Lambda([this]()
 			{

@@ -2816,6 +2816,14 @@ void SContentBrowser::NewFileItemRequested(const FContentBrowserItemDataTemporar
 	}
 }
 
+void SContentBrowser::SetSearchText(const FText& InSearchText)
+{
+	if (SearchBoxPtr.IsValid())
+	{
+		SearchBoxPtr->SetText(InSearchText);
+	}
+}
+
 void SContentBrowser::SetSearchBoxText(const FText& InSearchText)
 {
 	// Has anything changed? (need to test case as the operators are case-sensitive)
@@ -3372,7 +3380,8 @@ bool SContentBrowser::IsAssetViewDoneFiltering()
 
 	if (AssetViewPtr.IsValid())
 	{
-		isDoneFiltering = !AssetViewPtr->HasItemsPendingFilter();
+		isDoneFiltering = !AssetViewPtr->HasItemsPendingFilter()
+			&& !AssetViewPtr->HasThumbnailsPendingUpdate();
 	}
 
 	return isDoneFiltering;

@@ -241,6 +241,12 @@ public:
 	/** Gets whether the AssetView in the Content Browser is done filtering */
 	bool IsAssetViewDoneFiltering();
 
+	/** Sets the actual text in the Search Box */
+	void SetSearchText(const FText& InSearchText);
+
+	/** Called by the editable text control when the user commits a text change */
+	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
+
 private:
 
 	/** Called prior to syncing the selection in this Content Browser */
@@ -308,9 +314,6 @@ private:
 
 	/** Called by the editable text control when the search text is changed by the user */
 	void OnSearchBoxChanged(const FText& InSearchText);
-
-	/** Called by the editable text control when the user commits a text change */
-	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
 
 	/** Called by the editable text control to allow the content browser to handle specific key presses without it resulting in typing into the search box */
 	FReply OnSearchKeyDown(const FGeometry& Geometry, const FKeyEvent& InKeyEvent);

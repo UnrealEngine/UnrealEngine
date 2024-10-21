@@ -2251,6 +2251,11 @@ bool SAssetView::HasItemsPendingFilter() const
 	return Items->HasItemsPendingFilter();
 }
 
+bool SAssetView::HasThumbnailsPendingUpdate() const
+{
+	return bPendingUpdateThumbnails;
+}
+
 void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 {
 	const double ProcessItemsPendingFilterStartTime = FPlatformTime::Seconds();

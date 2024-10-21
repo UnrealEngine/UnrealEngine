@@ -487,6 +487,9 @@ public:
 
 	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
 	bool HasItemsPendingFilter() const;
+
+	/** True if we have thumbnails that are pending update */
+	bool HasThumbnailsPendingUpdate() const;
 private:
 
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */

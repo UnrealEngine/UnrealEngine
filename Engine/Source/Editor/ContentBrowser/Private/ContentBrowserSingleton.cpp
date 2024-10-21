@@ -1400,6 +1400,11 @@ void FContentBrowserSingleton::ModifyCustomTextFilterByLabel(const FCustomTextFi
 	}
 }
 
+/**
+ * Checks if the Primary Content Browser's AssetView finished filtering
+ * 
+ * @return true if the AssetView is done filtering
+ */
 bool FContentBrowserSingleton::IsAssetViewDoneFiltering()
 {
 	bool isDoneFiltering = false;
@@ -1415,6 +1420,28 @@ bool FContentBrowserSingleton::IsAssetViewDoneFiltering()
 	}
 
 	return isDoneFiltering;
+}
+
+/**
+ * Sets the search text for the Primary Content Browser
+ * 
+ * @params NewText - the text to put in the search box
+ */
+void FContentBrowserSingleton::SetSearchText(const FText& NewText)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		if (TSharedPtr<SContentBrowser> PrimaryContentBrowserPinned = PrimaryContentBrowser.Pin())
+		{
+			PrimaryContentBrowserPinned->SetSearchText(NewText);
+			PrimaryContentBrowserPinned->OnSearchBoxCommitted(NewText, ETextCommit::Type::Default);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

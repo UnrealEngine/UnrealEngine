@@ -30,6 +30,7 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MetaData/DriverMetaData.h"
 #include "Framework/Text/TextLayout.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -2279,6 +2280,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 										.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 										.Text(this, &SAssetTileItem::GetAssetClassText)
 										.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
+										.AddMetaData(FDriverMetaData::Id(TEXT("AssetTileClassTextBlock")))
 									]
 
 									+SHorizontalBox::Slot()
