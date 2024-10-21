@@ -535,10 +535,20 @@ const UExternalDataLayerAsset* UExternalDataLayerManager::GetMatchingExternalDat
 {
 	const FName MountPoint = FPackageName::GetPackageMountPoint(InObjectPath.ToString());
 
+	FExternalDataLayerUID ExternalDataLayerUIDFromPackage;
+	FExternalDataLayerHelper::IsExternalDataLayerPath(InObjectPath.ToString(), &ExternalDataLayerUIDFromPackage);
+
 	// Find injected EDL assets with the same mount point than the provided object path
 	TArray<const UExternalDataLayerAsset*> Candidates;
 	for (const UExternalDataLayerAsset* ExternalDataLayerAsset : InjectedExternalDataLayerAssets)
 	{
+		// If the provided object path contains a valid EDL UID and we find a matching external data layer asset, use this asset.
+		if (ExternalDataLayerUIDFromPackage.IsValid() && (ExternalDataLayerUIDFromPackage == ExternalDataLayerAsset->GetUID()))
+		{
+			check(FPackageName::GetPackageMountPoint(ExternalDataLayerAsset->GetPackage()->GetName()) == MountPoint);
+			return ExternalDataLayerAsset;
+		}
+
 		if (FPackageName::GetPackageMountPoint(ExternalDataLayerAsset->GetPackage()->GetName()) == MountPoint)
 		{
 			Candidates.Add(ExternalDataLayerAsset);
