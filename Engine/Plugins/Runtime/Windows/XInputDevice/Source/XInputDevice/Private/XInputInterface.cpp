@@ -221,7 +221,7 @@ void XInputInterface::SendControllerEvents()
 			}
 
 			// If we never got a valid platform user for some reason, we can't do anything
-			if (!PlatformUser.IsValid())
+			if (!PlatformUser.IsValid() && bIsPrimaryDevice)
 			{
 				return;
 			}
