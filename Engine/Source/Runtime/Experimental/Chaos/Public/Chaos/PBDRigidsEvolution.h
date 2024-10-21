@@ -928,11 +928,11 @@ protected:
 	FRewindData* MRewindData = nullptr;
 
 	//internal thread will push into this and external thread will consume
-	TSpscQueue<FAccelerationStructure*> ExternalStructuresQueue;
+	TQueue<FAccelerationStructure*,EQueueMode::Spsc> ExternalStructuresQueue;
 
 	//external thread will push into this when done with structure
 	//internal thread will pop from this to generate new structure
-	TSpscQueue<FAccelerationStructure*> ExternalStructuresPool;
+	TQueue<FAccelerationStructure*,EQueueMode::Spsc> ExternalStructuresPool;
 
 	//the backing buffer for all acceleration structures
 	TArray<TUniquePtr<FAccelerationStructure>> AccelerationBackingBuffer;

@@ -6,7 +6,7 @@
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/PBDRigidsEvolutionFwd.h"
-#include "Containers/SpscQueue.h"
+#include "Containers/Queue.h"
 
 #ifndef WITH_TODO_COLLISION_DISABLE
 #define WITH_TODO_COLLISION_DISABLE 0
@@ -202,8 +202,8 @@ namespace Chaos
 		// Producer storage data, pending changes written here until pushed into queue.
 		FStorageData* StorageDataProducer;
 
-		TSpscQueue<FStorageData*> StorageDataQueue; // Queue of storage data being passed to physics thread
-		TSpscQueue<FStorageData*> StorageDataFreePool;	//free pool of storage data
+		TQueue<FStorageData*, EQueueMode::Spsc> StorageDataQueue; // Queue of storage data being passed to physics thread
+		TQueue<FStorageData*,EQueueMode::Spsc> StorageDataFreePool;	//free pool of storage data
 		TArray<TUniquePtr<FStorageData>> StorageDataBackingBuffer;	// Holds unique ptrs for storage data allocation
 	};
 
