@@ -17,9 +17,9 @@ namespace HordeAgent.Leases.Handlers
 {
 	class JobHandler : LeaseHandler<ExecuteJobTask>
 	{
-		private readonly IOptions<AgentSettings> _settings;
+		private readonly IOptionsMonitor<AgentSettings> _settings;
 		
-		public JobHandler(RpcLease lease, IOptions<AgentSettings> settings)
+		public JobHandler(RpcLease lease, IOptionsMonitor<AgentSettings> settings)
 			: base(lease)
 		{
 			_settings = settings;
@@ -55,7 +55,7 @@ namespace HordeAgent.Leases.Handlers
 				environment[HordeHttpClient.HordeUrlEnvVarName] = session.HordeClient.ServerUrl.ToString();
 				environment[HordeHttpClient.HordeTokenEnvVarName] = executeTask.Token;
 				environment["UE_LOG_JSON_TO_STDOUT"] = "1";
-				environment["UE_HORDE_OTEL_SETTINGS"] = OpenTelemetrySettingsExtensions.Serialize(_settings.Value.OpenTelemetry, true);
+				environment["UE_HORDE_OTEL_SETTINGS"] = OpenTelemetrySettingsExtensions.Serialize(_settings.CurrentValue.OpenTelemetry, true);
 
 				int exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, cancellationToken);
 				logger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);
@@ -77,9 +77,9 @@ namespace HordeAgent.Leases.Handlers
 
 	class JobHandlerFactory : LeaseHandlerFactory<ExecuteJobTask>
 	{
-		private readonly IOptions<AgentSettings> _settings;
+		private readonly IOptionsMonitor<AgentSettings> _settings;
 		
-		public JobHandlerFactory(IOptions<AgentSettings> settings)
+		public JobHandlerFactory(IOptionsMonitor<AgentSettings> settings)
 		{
 			_settings = settings;
 		}

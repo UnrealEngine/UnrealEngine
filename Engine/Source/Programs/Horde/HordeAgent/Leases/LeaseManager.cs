@@ -89,7 +89,7 @@ namespace HordeAgent.Leases
 		readonly ISystemMetrics _systemMetrics;
 		readonly Dictionary<string, LeaseHandlerFactory> _typeUrlToLeaseHandler;
 		readonly LeaseLoggerFactory _leaseLoggerFactory;
-		readonly IOptions<AgentSettings> _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
@@ -102,7 +102,7 @@ namespace HordeAgent.Leases
 			ISystemMetrics systemMetrics,
 			IEnumerable<LeaseHandlerFactory> leaseHandlerFactories,
 			LeaseLoggerFactory leaseLoggerFactory,
-			IOptions<AgentSettings> settings,
+			IOptionsMonitor<AgentSettings> settings,
 			Tracer tracer,
 			ILogger logger)
 		{
@@ -124,7 +124,7 @@ namespace HordeAgent.Leases
 				serviceProvider.GetRequiredService<ISystemMetrics>(),
 				serviceProvider.GetRequiredService<IEnumerable<LeaseHandlerFactory>>(),
 				serviceProvider.GetRequiredService<LeaseLoggerFactory>(),
-				serviceProvider.GetRequiredService<IOptions<AgentSettings>>(),
+				serviceProvider.GetRequiredService<IOptionsMonitor<AgentSettings>>(),
 				serviceProvider.GetRequiredService<Tracer>(),
 				serviceProvider.GetRequiredService<ILogger<LeaseManager>>())
 		{
@@ -201,7 +201,7 @@ namespace HordeAgent.Leases
 			if (graceful)
 			{
 				TimeSpan ttl = TimeSpan.FromSeconds(1);
-				await WriteTerminationSignalFileAsync(_settings.Value.GetTerminationSignalFile().FullName, reason, DateTime.UtcNow + ttl, ttl, CancellationToken.None);
+				await WriteTerminationSignalFileAsync(_settings.CurrentValue.GetTerminationSignalFile().FullName, reason, DateTime.UtcNow + ttl, ttl, CancellationToken.None);
 				await Task.Delay(TimeSpan.FromSeconds(6)); // Allow workload some time to act on signal file
 			}
 			

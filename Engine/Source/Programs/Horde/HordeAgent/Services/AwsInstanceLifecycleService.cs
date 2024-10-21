@@ -93,7 +93,7 @@ class AwsInstanceLifecycleService : BackgroundService
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public AwsInstanceLifecycleService(IWorkerService workerService, HttpClient httpClient, IOptions<AgentSettings> settings, ILogger<AwsInstanceLifecycleService> logger)
+	public AwsInstanceLifecycleService(IWorkerService workerService, HttpClient httpClient, IOptionsMonitor<AgentSettings> settings, ILogger<AwsInstanceLifecycleService> logger)
 	{
 		_workerService = workerService;
 		_httpClient = httpClient;
@@ -101,7 +101,7 @@ class AwsInstanceLifecycleService : BackgroundService
 		_terminationWarningCallback = OnTerminationWarningAsync;
 		_terminationCallback = OnTerminationAsync;
 		_logger = logger;
-		_terminationSignalFile = settings.Value.GetTerminationSignalFile();
+		_terminationSignalFile = settings.CurrentValue.GetTerminationSignalFile();
 	}
 
 	private async Task<Ec2InstanceState> GetStateAsync(CancellationToken cancellationToken)

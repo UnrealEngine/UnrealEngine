@@ -14,7 +14,7 @@ namespace HordeAgent.Leases
 	{
 		static TimeSpan MaxAge { get; } = TimeSpan.FromDays(3.0);
 
-		readonly AgentSettings _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 		readonly DirectoryReference _logDir;
 		readonly BackgroundTask _backgroundTask;
 		readonly ILogger _logger;
@@ -22,10 +22,10 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LeaseLoggerFactory(IOptions<AgentSettings> settings, ILogger<LeaseLoggerFactory> logger)
+		public LeaseLoggerFactory(IOptionsMonitor<AgentSettings> settings, ILogger<LeaseLoggerFactory> logger)
 		{
-			_settings = settings.Value;
-			_logDir = DirectoryReference.Combine(settings.Value.LogsDir, "Leases");
+			_settings = settings;
+			_logDir = DirectoryReference.Combine(settings.CurrentValue.LogsDir, "Leases");
 			_logger = logger;
 			_backgroundTask = BackgroundTask.StartNew(BackgroundCleanupAsync);
 		}
@@ -90,7 +90,7 @@ namespace HordeAgent.Leases
 			return LoggerFactory.Create(builder =>
 			{
 				builder.AddProvider(Logging.CreateFileLoggerProvider(_logDir, leaseId.ToString()));
-				if (_settings.WriteStepOutputToLogger)
+				if (_settings.CurrentValue.WriteStepOutputToLogger)
 				{
 					builder.AddProvider(new LoggerProvider(_logger));
 				}

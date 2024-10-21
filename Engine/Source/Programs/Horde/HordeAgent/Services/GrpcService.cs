@@ -18,7 +18,7 @@ namespace HordeAgent.Services
 	/// </summary>
 	class GrpcService
 	{
-		private readonly IOptions<AgentSettings> _settings;
+		private readonly IOptionsMonitor<AgentSettings> _settings;
 		private readonly ServerProfile _serverProfile;
 		private readonly ILogger _logger;
 		private readonly ILoggerFactory _loggerFactory;
@@ -34,10 +34,10 @@ namespace HordeAgent.Services
 		/// <param name="settings"></param>
 		/// <param name="logger"></param>
 		/// <param name="loggerFactory"></param>
-		public GrpcService(IOptions<AgentSettings> settings, ILogger<GrpcService> logger, ILoggerFactory loggerFactory)
+		public GrpcService(IOptionsMonitor<AgentSettings> settings, ILogger<GrpcService> logger, ILoggerFactory loggerFactory)
 		{
 			_settings = settings;
-			_serverProfile = settings.Value.GetCurrentServerProfile();
+			_serverProfile = settings.CurrentValue.GetCurrentServerProfile();
 			_logger = logger;
 			_loggerFactory = loggerFactory;
 		}
@@ -151,7 +151,7 @@ namespace HordeAgent.Services
 			CallInvoker invoker = channel.Intercept(headers =>
 			{
 				headers.Add("Horde-Agent-Version", AgentApp.Version);
-				headers.Add("Horde-Agent-Name", _settings.Value.GetAgentName());
+				headers.Add("Horde-Agent-Name", _settings.CurrentValue.GetAgentName());
 				return headers;
 			});
 

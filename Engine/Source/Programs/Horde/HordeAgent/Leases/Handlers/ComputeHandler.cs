@@ -22,16 +22,16 @@ namespace HordeAgent.Leases.Handlers
 	class ComputeHandler : LeaseHandler<ComputeTask>
 	{
 		readonly ComputeListenerService _listenerService;
-		readonly AgentSettings _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ComputeHandler(RpcLease lease, ComputeListenerService listenerService, IOptions<AgentSettings> settings)
+		public ComputeHandler(RpcLease lease, ComputeListenerService listenerService, IOptionsMonitor<AgentSettings> settings)
 			: base(lease)
 		{
 			_listenerService = listenerService;
-			_settings = settings.Value;
+			_settings = settings;
 		}
 
 		/// <inheritdoc/>
@@ -85,12 +85,12 @@ namespace HordeAgent.Leases.Handlers
 								Dictionary<string, string?> newEnvVars = new ()
 								{
 									["UE_HORDE_SHARED_DIR"] = sharedDir.FullName,
-									["UE_HORDE_TERMINATION_SIGNAL_FILE"] = _settings.GetTerminationSignalFile().FullName,
-									["UE_HORDE_CPU_COUNT"] = Convert.ToString(_settings.CpuCount),
-									["UE_HORDE_CPU_MULTIPLIER"] = Convert.ToString(_settings.CpuMultiplier, CultureInfo.InvariantCulture),
+									["UE_HORDE_TERMINATION_SIGNAL_FILE"] = _settings.CurrentValue.GetTerminationSignalFile().FullName,
+									["UE_HORDE_CPU_COUNT"] = Convert.ToString(_settings.CurrentValue.CpuCount),
+									["UE_HORDE_CPU_MULTIPLIER"] = Convert.ToString(_settings.CurrentValue.CpuMultiplier, CultureInfo.InvariantCulture),
 								};
 								
-								AgentMessageHandler worker = new AgentMessageHandler(sandboxDir, newEnvVars, false, _settings.WineExecutablePath, _settings.ContainerEngineExecutablePath, logger);
+								AgentMessageHandler worker = new AgentMessageHandler(sandboxDir, newEnvVars, false, _settings.CurrentValue.WineExecutablePath, _settings.CurrentValue.ContainerEngineExecutablePath, logger);
 								await worker.RunAsync(socket, cts.Token);
 								await socket.CloseAsync(cts.Token);
 								return LeaseResult.Success;
@@ -147,7 +147,7 @@ namespace HordeAgent.Leases.Handlers
 
 		private void ClearTerminationSignalFile(ILogger logger)
 		{
-			string path = _settings.GetTerminationSignalFile().FullName;
+			string path = _settings.CurrentValue.GetTerminationSignalFile().FullName;
 			try
 			{
 				File.Delete(path);
@@ -164,9 +164,9 @@ namespace HordeAgent.Leases.Handlers
 	class ComputeHandlerFactory : LeaseHandlerFactory<ComputeTask>
 	{
 		readonly ComputeListenerService _listenerService;
-		readonly IOptions<AgentSettings> _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 
-		public ComputeHandlerFactory(ComputeListenerService listenerService, IOptions<AgentSettings> settings)
+		public ComputeHandlerFactory(ComputeListenerService listenerService, IOptionsMonitor<AgentSettings> settings)
 		{
 			_listenerService = listenerService;
 			_settings = settings;

@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using HordeAgent.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace HordeAgent.Tests.Services;
@@ -20,8 +19,7 @@ public sealed class TelemetryServiceTest : IDisposable
 	public TelemetryServiceTest()
 	{
 		AgentSettings settings = new() { Server = "Test", ServerProfiles = { ["Test"] = new ServerProfile() { Name = "Test", Url = new Uri("http://localhost:1234") } } };
-		OptionsWrapper<AgentSettings> settingsOpt = new(settings);
-
+		TestOptionsMonitor<AgentSettings> settingsOpt = new(settings);
 		using WorkerService workerService = new WorkerService(null!, null!, null!, null!);
 		GrpcService grpcService = new(settingsOpt, NullLogger<GrpcService>.Instance, _loggerFactory);
 

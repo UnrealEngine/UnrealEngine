@@ -95,9 +95,9 @@ namespace HordeAgent.Services
 		/// <summary>
 		/// Creates a new agent session
 		/// </summary>
-		public static async Task<Session> CreateAsync(CapabilitiesService capabilitiesService, GrpcService grpcService, StatusService statusService, IOptions<AgentSettings> settings, HordeClientFactory hordeClientFactory, ILogger logger, CancellationToken cancellationToken)
+		public static async Task<Session> CreateAsync(CapabilitiesService capabilitiesService, GrpcService grpcService, StatusService statusService, IOptionsMonitor<AgentSettings> settings, HordeClientFactory hordeClientFactory, ILogger logger, CancellationToken cancellationToken)
 		{
-			AgentSettings currentSettings = settings.Value;
+			AgentSettings currentSettings = settings.CurrentValue;
 
 			// Get the working directory
 			if (currentSettings.WorkingDir == null)
@@ -343,13 +343,13 @@ namespace HordeAgent.Services
 		readonly GrpcService _grpcService;
 		readonly StatusService _statusService;
 		readonly HordeClientFactory _hordeClientFactory;
-		readonly IOptions<AgentSettings> _agentSettings;
+		readonly IOptionsMonitor<AgentSettings> _agentSettings;
 		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SessionFactory(CapabilitiesService capabilitiesService, GrpcService grpcService, StatusService statusService, HordeClientFactory hordeClientFactory, IOptions<AgentSettings> agentSettings, ILogger<SessionFactory> logger)
+		public SessionFactory(CapabilitiesService capabilitiesService, GrpcService grpcService, StatusService statusService, HordeClientFactory hordeClientFactory, IOptionsMonitor<AgentSettings> agentSettings, ILogger<SessionFactory> logger)
 		{
 			_capabilitiesService = capabilitiesService;
 			_grpcService = grpcService;

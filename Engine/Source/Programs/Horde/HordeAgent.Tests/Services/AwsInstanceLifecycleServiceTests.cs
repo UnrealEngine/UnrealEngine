@@ -92,28 +92,19 @@ public class FakeAwsImds
 	}
 }
 
+// Stub for fulfilling IOptionsMonitor interface during testing
+// Copied from HordeServerTests until a good way to share code between these is decided.
+internal class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
+	where T : class, new()
+{
+	public T CurrentValue { get; } = value;
+	public T Get(string? name) => CurrentValue;
+	public IDisposable? OnChange(Action<T, string?> listener) => null;
+}
+
 [TestClass]
 public sealed class AwsInstanceLifecycleServiceTests : IDisposable
 {
-	// Stub for fulfilling IOptionsMonitor interface during testing
-	// Copied from HordeServerTests until a good way to share code between these is decided.
-	class TestOptionsMonitor<T> : IOptionsMonitor<T>
-		where T : class, new()
-	{
-		public TestOptionsMonitor(T value)
-		{
-			CurrentValue = value;
-		}
-
-		public T CurrentValue { get; }
-
-		public T Get(string? name)
-			=> CurrentValue;
-
-		public IDisposable? OnChange(Action<T, string?> listener)
-			=> null;
-	}
-
 	private readonly WorkerServiceStub _workerService = new();
 	private readonly HttpClient _httpClient;
 	private readonly FakeAwsImds _fakeImds = new();
@@ -134,7 +125,7 @@ public sealed class AwsInstanceLifecycleServiceTests : IDisposable
 		_terminationSignalFile = settings.GetTerminationSignalFile();
 
 		_httpClient = _fakeImds.GetHttpClient();
-		_service = new AwsInstanceLifecycleService(_workerService, _httpClient, new OptionsWrapper<AgentSettings>(settings), loggerFactory.CreateLogger<AwsInstanceLifecycleService>());
+		_service = new AwsInstanceLifecycleService(_workerService, _httpClient, new TestOptionsMonitor<AgentSettings>(settings), loggerFactory.CreateLogger<AwsInstanceLifecycleService>());
 		_service._timeToLiveAsg = TimeSpan.FromMilliseconds(10);
 		_service._timeToLiveSpot = TimeSpan.FromMilliseconds(20);
 		_service._terminationBufferTime = TimeSpan.FromMilliseconds(2);

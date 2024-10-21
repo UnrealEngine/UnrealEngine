@@ -44,7 +44,7 @@ namespace HordeAgent.Services
 			}
 		}
 
-		readonly AgentSettings _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 		readonly ILogger _logger;
 
 		Task _serverTask = Task.CompletedTask;
@@ -57,9 +57,9 @@ namespace HordeAgent.Services
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ComputeListenerService(IOptions<AgentSettings> settings, ILogger<ComputeListenerService> logger)
+		public ComputeListenerService(IOptionsMonitor<AgentSettings> settings, ILogger<ComputeListenerService> logger)
 		{
-			_settings = settings.Value;
+			_settings = settings;
 			_logger = logger;
 		}
 
@@ -113,9 +113,9 @@ namespace HordeAgent.Services
 		/// <inheritdoc/>
 		public Task StartAsync(CancellationToken cancellationToken)
 		{
-			if (_settings.ComputePort != 0)
+			if (_settings.CurrentValue.ComputePort != 0)
 			{
-				Start(IPAddress.Any, _settings.ComputePort);
+				Start(IPAddress.Any, _settings.CurrentValue.ComputePort);
 			}
 			return Task.CompletedTask;
 		}

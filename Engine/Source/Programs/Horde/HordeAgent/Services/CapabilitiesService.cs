@@ -30,16 +30,16 @@ namespace HordeAgent.Services
 		static readonly DateTimeOffset s_startTime = DateTimeOffset.Now;
 		static readonly DateTimeOffset s_bootTime = DateTimeOffset.Now - TimeSpan.FromTicks(Environment.TickCount64 * TimeSpan.TicksPerMillisecond);
 
-		readonly AgentSettings _settings;
+		readonly IOptionsMonitor<AgentSettings> _settings;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public CapabilitiesService(IOptions<AgentSettings> settings, Tracer tracer, ILogger<CapabilitiesService> logger)
+		public CapabilitiesService(IOptionsMonitor<AgentSettings> settings, Tracer tracer, ILogger<CapabilitiesService> logger)
 		{
-			_settings = settings.Value;
+			_settings = settings;
 			_tracer = tracer;
 			_logger = logger;
 		}
@@ -207,7 +207,7 @@ namespace HordeAgent.Services
 				}
 
 				// Add EC2 properties if needed
-				if (_settings.EnableAwsEc2Support)
+				if (_settings.CurrentValue.EnableAwsEc2Support)
 				{
 					await AddAwsPropertiesAsync(capabilities.Properties, logger);
 				}
@@ -230,12 +230,12 @@ namespace HordeAgent.Services
 				capabilities.Properties.Add($"{KnownPropertyNames.OsFamilyCompatibility}=Linux");
 
 				// Add EC2 properties if needed
-				if (_settings.EnableAwsEc2Support)
+				if (_settings.CurrentValue.EnableAwsEc2Support)
 				{
 					await AddAwsPropertiesAsync(capabilities.Properties, logger);
 				}
 				
-				if (_settings.WineExecutablePath != null)
+				if (_settings.CurrentValue.WineExecutablePath != null)
 				{
 					capabilities.Properties.Add($"{KnownPropertyNames.OsFamilyCompatibility}=Windows");
 					capabilities.Properties.Add($"{KnownPropertyNames.WineEnabled}=true");
@@ -400,13 +400,13 @@ namespace HordeAgent.Services
 			}
 			
 			IPAddress? ip;
-			if (_settings.ComputeIp != null)
+			if (_settings.CurrentValue.ComputeIp != null)
 			{
-				ip = IPAddress.Parse(_settings.ComputeIp);
+				ip = IPAddress.Parse(_settings.CurrentValue.ComputeIp);
 			}
 			else
 			{
-				ip = await GetLocalIpAddressAsync(_settings.GetCurrentServerProfile().Url.Host);
+				ip = await GetLocalIpAddressAsync(_settings.CurrentValue.GetCurrentServerProfile().Url.Host);
 			}
 			 
 			if (ip == null)
@@ -415,10 +415,10 @@ namespace HordeAgent.Services
 			}
 
 			// Add the compute configuration
-			if (ip != null && _settings.ComputePort != 0)
+			if (ip != null && _settings.CurrentValue.ComputePort != 0)
 			{
 				capabilities.Properties.Add($"ComputeIp={ip}");
-				capabilities.Properties.Add($"ComputePort={_settings.ComputePort}");
+				capabilities.Properties.Add($"ComputePort={_settings.CurrentValue.ComputePort}");
 			}
 
 			// Get the time that the machine booted
@@ -471,7 +471,7 @@ namespace HordeAgent.Services
 			capabilities.Properties.Add($"DotNetFramework={RuntimeInformation.FrameworkDescription}");
 
 			// Add any additional properties from the config file
-			capabilities.Properties.AddRange(_settings.Properties.Select(kvp => $"{kvp.Key}={kvp.Value}"));
+			capabilities.Properties.AddRange(_settings.CurrentValue.Properties.Select(kvp => $"{kvp.Key}={kvp.Value}"));
 			return capabilities;
 		}
 
