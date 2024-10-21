@@ -401,10 +401,7 @@ bool FTasksService::Tick(float InDeltaTime)
 
 		if(!bLastRunningTasks)
 		{
-			if(!bCurrentCLValidState)
-			{
-				PrintErrorSummary();
-			}
+			PrintErrorSummary();			
 
 			TArray<FAnalyticsEventAttribute> ValidationRunResults = MakeAnalyticsEventAttributeArray(TEXT("Success"), bCurrentCLValidState);
 
