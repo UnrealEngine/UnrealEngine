@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
@@ -15,13 +16,18 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
+#include "SourceControlHelpers.h"
 #include "SSimpleButton.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
+#include "UncontrolledChangelistsModule.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "WorldBookmark/WorldBookmark.h"
 #include "WorldBookmark/WorldBookmarkFactory.h"
+#include "WorldBookmark/Browser/WorldBookmarkBrowserSettings.h"
 
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
 
@@ -82,6 +88,8 @@ SWorldBookmarkBrowser::SWorldBookmarkBrowser()
 
 	ColumnsSortingParams[EColumnSortPriority::Primary] = { WorldBookmarkBrowserColumn::Favorite::Id, EColumnSortMode::Ascending };
 	ColumnsSortingParams[EColumnSortPriority::Secondary] = { WorldBookmarkBrowserColumn::Label::Id, EColumnSortMode::Ascending };
+
+	OnSettingsChangedHandle = UWorldBookmarkBrowserSettings::OnSettingsChanged().AddRaw(this, &SWorldBookmarkBrowser::OnSettingsChanged);
 }
 
 SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
@@ -97,6 +105,8 @@ SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 	LevelEditorModule.OnMapChanged().Remove(OnMapChangedHandle);
+
+	UWorldBookmarkBrowserSettings::OnSettingsChanged().Remove(OnSettingsChangedHandle);
 }
 
 static FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite)
@@ -181,9 +191,9 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 
 			+ SVerticalBox::Slot()
 			.AutoHeight()
+			.Padding(8.0f, 8.0f, 8.0f, 4.0f)
 			.VAlign(VAlign_Top)
 			.HAlign(HAlign_Fill)			
-			.Padding(0.0f)
 			[
 				SNew(SHorizontalBox)
 				
@@ -196,7 +206,6 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SButton)
@@ -207,6 +216,22 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 						SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image(FAppStyle::Get().GetBrush("WorldPartition.WorldBookmark.Create"))
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SComboButton)
+					.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
+					.OnGetMenuContent(this, &SWorldBookmarkBrowser::GetSettingsMenuContent)
+					.HasDownArrow(false)
+					.ButtonContent()
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
 					]
 				]
 			]
@@ -244,6 +269,85 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
 }
 
+TSharedRef<SWidget> SWorldBookmarkBrowser::GetSettingsMenuContent()
+{
+	FMenuBuilder MenuBuilder(false, nullptr);
+
+	// World Bookmark
+	MenuBuilder.BeginSection(TEXT("SettingsMenuSection_Show"), LOCTEXT("SettingsMenuSection_Show", "Show"));
+	{
+		// Show Only For Current World
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Settings_ShowOnlyForCurrentWorld", "Show Only For Current World"),
+			LOCTEXT("Settings_ShowOnlyForCurrentWorld_Tooltip", "Displays only bookmarks that are bound to the current world"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&UWorldBookmarkBrowserSettings::ToggleShowOnlyBookmarksForCurrentWorld),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&UWorldBookmarkBrowserSettings::GetShowOnlyBookmarksForCurrentWorld)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		// Show Only Uncontrolled Bookmarks
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Settings_ShowOnlyUncontrolledBookmarks", "Show Only Uncontrolled Bookmarks"),
+			LOCTEXT("Settings_ShowOnlyUncontrolledBookmarks_Tooltip", "Displays only local bookmarks that are kept in an uncontrolled changelist"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&UWorldBookmarkBrowserSettings::ToggleShowOnlyUncontrolledBookmarks),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&UWorldBookmarkBrowserSettings::GetShowOnlyUncontrolledBookmarks)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		// Show Only Favorite Bookmarks
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Settings_ShowOnlyFavoriteBookmarks", "Show Only Favorite Bookmarks"),
+			LOCTEXT("Settings_ShowOnlyFavoriteBookmarks_Tooltip", "Displays only bookmarks that were flagged as favorite"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&UWorldBookmarkBrowserSettings::ToggleShowOnlyFavoriteBookmarks),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&UWorldBookmarkBrowserSettings::GetShowOnlyFavoriteBookmarks)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		// Show Only Last Recently Used Bookmarks
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Settings_ShowOnlyLastRecentlyUsedBookmarks", "Show Only Last Recently Used Bookmarks"),
+			LOCTEXT("Settings_ShowOnlyLastRecentlyUsedBookmarks_Tooltip", "Displays only bookmarks that were recently used"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&UWorldBookmarkBrowserSettings::ToggleShowOnlyLastRecentlyUsedBookmarks),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&UWorldBookmarkBrowserSettings::GetShowOnlyLastRecentlyUsedBookmarks)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		// Last recently used items
+		TSharedRef<SSpinBox<int32>> Slider = SNew(SSpinBox<int32>)
+			.MinValue(0)
+			.MaxValue(10)
+			.ToolTipText(LOCTEXT("Settings_MaxLastRecentlyUsedItems_Tooltip", "Maximum number of last recently used items to display"))
+			.Value_Static(&UWorldBookmarkBrowserSettings::GetMaxLastRecentlyUsedItems)
+			.OnValueChanged_Static(UWorldBookmarkBrowserSettings::SetMaxLastRecentlyUsedItems);
+		
+		const bool bNoIndent = true;
+		MenuBuilder.AddWidget(Slider, LOCTEXT("Settings_MaxLastRecentlyUsedItems", "Last recently used items"), bNoIndent);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
 FReply SWorldBookmarkBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	bool bIsRenamingAsset = false;
@@ -277,30 +381,140 @@ void SWorldBookmarkBrowser::RefreshItems()
 
 	WorldBookmarkTreeItems.Reset();
 
-	for (const FAssetData& AssetData : AssetsData)
+	FSoftObjectPath CurrentWorldPath = FSoftObjectPath(GetCurrentWorld());
+	
+	TArray<FUncontrolledChangelistStateRef> UncontrolledChangelistsStates;
+	if (UWorldBookmarkBrowserSettings::GetShowOnlyUncontrolledBookmarks())
 	{
-		static const FName NAME_BookmarkWorld(TEXT("WorldName"));
+		UncontrolledChangelistsStates = FUncontrolledChangelistsModule::Get().GetChangelistStates();
+	}
 
-		FString WorldAssetName;
-		if (!AssetData.GetTagValue(NAME_BookmarkWorld, WorldAssetName))
+	// Filter based on "Show Only Bookmarks For Current World"
+	auto FilterForCurrentWorld = [&CurrentWorldPath](const FAssetData& AssetData)
+	{
+		if (UWorldBookmarkBrowserSettings::GetShowOnlyBookmarksForCurrentWorld())
 		{
-			continue;
+			static const FName NAME_BookmarkWorld(TEXT("WorldName"));
+
+			FString WorldAssetName;
+			if (!AssetData.GetTagValue(NAME_BookmarkWorld, WorldAssetName))
+			{
+				return false;
+			}
+
+			FSoftObjectPath WorldAssetPath = FSoftObjectPath(WorldAssetName);
+			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldAssetPath);
+			if (CurrentWorldPath != WorldAssetPath)
+			{
+				return false;
+			}
 		}
 
-		FSoftObjectPath WorldAssetPath = FSoftObjectPath(WorldAssetName);
-		UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldAssetPath);
+		return true;
+	};
 
-		FSoftObjectPath CurrentWorldPath = FSoftObjectPath(GetCurrentWorld());
-		if (CurrentWorldPath != WorldAssetPath)
+	// Filter based on "Show Only Uncontrolled Bookmarks"
+	auto FilterUncontrolledBookmarks = [&UncontrolledChangelistsStates](const FAssetData& AssetData)
+	{
+		if (UWorldBookmarkBrowserSettings::GetShowOnlyUncontrolledBookmarks())
 		{
-			continue;
+			const FString BookmarkFileName = USourceControlHelpers::PackageFilename(AssetData.PackageName.ToString());
+			bool bIsUncontrolledFile = false;
+
+			for (const FUncontrolledChangelistStateRef& UncontrolledChangelistState : UncontrolledChangelistsStates)
+			{
+				if (UncontrolledChangelistState->GetFilenames().Contains(BookmarkFileName))
+				{
+					bIsUncontrolledFile = true;
+					break;
+				}
+			}
+
+			if (!bIsUncontrolledFile)
+			{
+				return false;
+			}
 		}
 
+		return true;
+	};
+
+	// Filter based on "Show Only Favorite Bookmarks"
+	auto FilterFavoriteBookmarks = [](const FAssetData& AssetData)
+	{
+		if (UWorldBookmarkBrowserSettings::GetShowOnlyFavoriteBookmarks())
+		{
+			UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(AssetData.GetAsset());
+			if (!WorldBookmark->GetIsUserFavorite())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	// Filter based on "Show Only Last Recently Used Bookmarks"
+	auto FilterLRUBookmarks = [](const FAssetData& AssetData)
+	{
+		if (UWorldBookmarkBrowserSettings::GetShowOnlyLastRecentlyUsedBookmarks())
+		{
+			UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(AssetData.GetAsset());
+			if (WorldBookmark->GetUserLastLoadedTimeStampUTC() == FDateTime::MinValue())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	// Filter based on the seach box value
+	auto FilterSearch = [this](const FAssetData& AssetData)
+	{
 		if (!CurrentSearchString.IsEmpty() && !AssetData.AssetName.ToString().Contains(CurrentSearchString.ToString()))
 		{
-			continue;
+			return false;
 		}
 
+		return true;
+	};
+		
+	using FAssetDataFilterPredicate = TFunction<bool(const FAssetData&)>;
+	TArray<FAssetDataFilterPredicate> AssetFiltering =
+	{
+		FilterForCurrentWorld,
+		FilterUncontrolledBookmarks,
+		FilterFavoriteBookmarks,
+		FilterLRUBookmarks,
+		FilterSearch
+	};
+
+	// Remove all elements which doesn't pass the filters
+	AssetsData.RemoveAllSwap([&AssetFiltering](const FAssetData& AssetData)
+	{
+		// Remove the element if any of the filter return false.
+		return Algo::AnyOf(AssetFiltering, [&AssetData](const FAssetDataFilterPredicate& Pred)
+		{
+			return !Pred(AssetData);
+		});
+	});
+
+	// Handle special case for LRU items, only keep N items
+	if (UWorldBookmarkBrowserSettings::GetShowOnlyLastRecentlyUsedBookmarks() &&
+		AssetsData.Num() > UWorldBookmarkBrowserSettings::GetMaxLastRecentlyUsedItems())
+	{
+		AssetsData.Sort([](const FAssetData& AssetA, const FAssetData& AssetB) 
+		{
+			UWorldBookmark* WorldBookmarkA = Cast<UWorldBookmark>(AssetA.GetAsset());
+			UWorldBookmark* WorldBookmarkB = Cast<UWorldBookmark>(AssetB.GetAsset());
+			return WorldBookmarkA->GetUserLastLoadedTimeStampUTC() > WorldBookmarkB->GetUserLastLoadedTimeStampUTC();
+		});
+		AssetsData.SetNum(UWorldBookmarkBrowserSettings::GetMaxLastRecentlyUsedItems());
+	}
+
+	for (const FAssetData& AssetData : AssetsData)
+	{
 		FWorldBookmarkTreeItemPtr& Item = WorldBookmarkTreeItems.Emplace_GetRef(MakeShared<FWorldBookmarkTreeItem>());
 		Item->BookmarkAsset = AssetData;
 	}
@@ -800,6 +1014,29 @@ void SWorldBookmarkBrowser::OnMapChanged(UWorld* World, EMapChangeType MapChange
 	RefreshItems();
 }
 
+void SWorldBookmarkBrowser::OnSettingsChanged()
+{
+	if (UWorldBookmarkBrowserSettings::GetShowOnlyUncontrolledBookmarks())
+	{
+		if (!OnUncontrolledChangelistModuleChangedHandle.IsValid())
+		{
+			OnUncontrolledChangelistModuleChangedHandle = FUncontrolledChangelistsModule::Get().OnUncontrolledChangelistModuleChanged.AddRaw(this, &SWorldBookmarkBrowser::OnUncontrolledChangelistModuleChanged);
+		}
+	}
+	else if (OnUncontrolledChangelistModuleChangedHandle.IsValid())
+	{
+		FUncontrolledChangelistsModule::Get().OnUncontrolledChangelistModuleChanged.Remove(OnUncontrolledChangelistModuleChangedHandle);
+		OnUncontrolledChangelistModuleChangedHandle.Reset();
+	}
+
+	RefreshItems();
+}
+
+void SWorldBookmarkBrowser::OnUncontrolledChangelistModuleChanged()
+{
+	RefreshItems();
+}
+
 void SWorldBookmarkBrowser::LoadSelectedBookmark()
 {
 	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
@@ -830,7 +1067,8 @@ void SWorldBookmarkBrowser::AddSelectedBookmarkToFavorites()
 {
 	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
 	{
-		return SelectedBookmark->SetIsUserFavorite(true);
+		SelectedBookmark->SetIsUserFavorite(true);
+		RefreshItems();
 	}
 }
 
@@ -838,7 +1076,8 @@ void SWorldBookmarkBrowser::RemoveSelectedBookmarkFromFavorites()
 {
 	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
 	{
-		return SelectedBookmark->SetIsUserFavorite(false);
+		SelectedBookmark->SetIsUserFavorite(false);
+		RefreshItems();
 	}
 }
 

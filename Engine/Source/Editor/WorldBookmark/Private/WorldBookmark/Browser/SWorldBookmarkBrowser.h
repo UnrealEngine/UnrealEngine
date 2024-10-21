@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AssetTextFilter.h"
+#include "ContentBrowserItem.h"
 #include "Misc/TextFilter.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/Views/SHeaderRow.h"	
-#include "Widgets/Views/STreeView.h"
-#include "ContentBrowserItem.h"
-#include "AssetTextFilter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UnrealEdMisc.h"
+#include "Widgets/Views/SHeaderRow.h"	
+#include "Widgets/Views/STreeView.h"
 
 class UWorldBookmark;
 class IDetailsView;
@@ -68,6 +68,7 @@ private:
 	void OnSearchBoxTextChanged(const FText& InSearchText);
 	void OnColumnSortChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 	TSharedPtr<SWidget> OnContextMenuOpening();
+	TSharedRef<SWidget> GetSettingsMenuContent();
 	void ItemScrolledIntoView(FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem, const TSharedPtr<ITableRow>& Widget);
 
 	/** SWidget interface */
@@ -90,6 +91,10 @@ private:
 	void OnObjectPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext);
 
 	void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
+	
+	void OnSettingsChanged();
+
+	void OnUncontrolledChangelistModuleChanged();
 
 	FWorldBookmarkTreeItemPtr GetSelectedBookmarkTreeItem() const;
 	UWorldBookmark* GetSelectedBookmark() const;
@@ -116,6 +121,8 @@ private:
 	FDelegateHandle OnAssetUpdatedOnDiskHandle;
 	FDelegateHandle OnObjectPropertyChangedHandle;
 	FDelegateHandle OnMapChangedHandle;
+	FDelegateHandle OnSettingsChangedHandle;
+	FDelegateHandle OnUncontrolledChangelistModuleChangedHandle;
 
 	TArray<FWorldBookmarkTreeItemPtr>	WorldBookmarkTreeItems;
 

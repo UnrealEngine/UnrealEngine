@@ -16,6 +16,7 @@ public class WorldBookmark : ModuleRules
 				"Core",
 				"CoreUObject",
 				"EditorSubsystem",
+				"EditorConfig",
 				"Engine",
 				"InputCore",
 				"PropertyEditor",
@@ -25,6 +26,7 @@ public class WorldBookmark : ModuleRules
 				"SlateCore",				
 				"ToolMenus",
 				"ToolWidgets",
+				"UncontrolledChangelists",
 				"UnrealEd",
 				"WorkspaceMenuStructure"
 			}
