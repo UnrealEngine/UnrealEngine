@@ -93,8 +93,13 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Event args for remote process slot available event
 	/// </summary>
-	public class RemoteProcessSlotAvailableEventArgs : EventArgs
+	/// <param name="isCrossArchitecture">Is true if the available remote process slot is on a cross architecture machine</param>
+	public class RemoteProcessSlotAvailableEventArgs(bool isCrossArchitecture) : EventArgs
 	{
+		/// <summary>
+		/// Is true if the available remote process slot is on a cross architecture machine
+		/// </summary>
+		public bool IsCrossArchitecture { get; } = isCrossArchitecture;
 	}
 
 	/// <summary>
@@ -169,8 +174,9 @@ namespace EpicGames.UBA
 		/// <param name="weight">Number of cores this process uses</param>
 		/// <param name="knownInputs">Optionally contains input that we know process will need. Memory block containing zero-terminated strings with an extra termination in the end.</param>
 		/// <param name="knownInputsCount">Number of strings in known inputs</param>
+		/// <param name="canExecuteCrossArchitecture">True means that this process can run on a different architecture and expects a mapping to exist</param>
 		/// <returns>The remote process being run</returns>
-		public abstract IProcess RunProcessRemote(ProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, double weight = 1.0, byte[]? knownInputs = null, uint knownInputsCount = 0);
+		public abstract IProcess RunProcessRemote(ProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, double weight = 1.0, byte[]? knownInputs = null, uint knownInputsCount = 0, bool canExecuteCrossArchitecture = false);
 
 		/// <summary>
 		/// Refresh cached information about directories

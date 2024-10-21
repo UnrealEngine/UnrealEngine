@@ -63,7 +63,7 @@ namespace EpicGames.UBA.Impl
 
 	internal class SessionServerImpl : ISessionServer
 	{
-		delegate void RemoteProcessSlotAvailableCallback();
+		delegate void RemoteProcessSlotAvailableCallback(bool isCrossArchitecture);
 		delegate void RemoteProcessReturnedCallback(nint handle);
 
 		nint _handle = IntPtr.Zero;
@@ -107,7 +107,7 @@ namespace EpicGames.UBA.Impl
 		static extern nint SessionServer_RunProcess(nint server, nint info, bool async, bool enableDetour);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint SessionServer_RunProcessRemote(nint server, nint info, float weight, byte[]? knownInputs, uint knownInputsCount);
+		static extern nint SessionServer_RunProcessRemote(nint server, nint info, float weight, byte[]? knownInputs, uint knownInputsCount, bool allowCrossArchitecture);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetMaxRemoteProcessCount(nint server, uint count);
@@ -117,6 +117,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetCustomCasKeyFromTrackedInputs(nint server, nint process, string filename, string workingdir);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void SessionServer_RegisterCrossArchitectureMapping(nint server, string from, string to);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_PrintSummary(nint server);
@@ -152,6 +155,9 @@ namespace EpicGames.UBA.Impl
 			_handle = SessionServer_Create(_info.GetHandle(), environmentMemory.GetBuffer(), (uint)environmentMemory.Position);
 			SessionServer_SetRemoteProcessAvailable(_handle, _remoteProcessSlotAvailableCallbackDelegate);
 			SessionServer_SetRemoteProcessReturned(_handle, _remoteProcessReturnedCallbackDelegate);
+
+			foreach (var kv in Utils.CrossArchitecturePaths)
+				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key, kv.Value);
 		}
 
 		#region IDisposable
@@ -192,10 +198,10 @@ namespace EpicGames.UBA.Impl
 			return process;
 		}
 
-		public IProcess RunProcessRemote(ProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, double weight, byte[]? knownInputs, uint knownInputsCount)
+		public IProcess RunProcessRemote(ProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, double weight, byte[]? knownInputs, uint knownInputsCount, bool canExecuteCrossArchitecture)
 		{
 			IProcessStartInfo startInfo = IProcessStartInfo.CreateProcessStartInfo(info, exitedEventHandler != null);
-			nint processPtr = SessionServer_RunProcessRemote(_handle, startInfo.GetHandle(), (float)weight, knownInputs, knownInputsCount);
+			nint processPtr = SessionServer_RunProcessRemote(_handle, startInfo.GetHandle(), (float)weight, knownInputs, knownInputsCount, canExecuteCrossArchitecture);
 			IProcess process = IProcess.CreateProcess(processPtr, startInfo, exitedEventHandler, info.UserData);
 			_remoteProcesses.AddOrUpdate(process.Hash, process, (k, v) => process);
 			return process;
@@ -225,9 +231,9 @@ namespace EpicGames.UBA.Impl
 		public void CancelAll() => SessionServer_CancelAll(_handle);
 		#endregion
 
-		void RaiseRemoteProcessSlotAvailable()
+		void RaiseRemoteProcessSlotAvailable(bool isCrossArchitecture)
 		{
-			RemoteProcessSlotAvailable?.Invoke(this, new RemoteProcessSlotAvailableEventArgs());
+			RemoteProcessSlotAvailable?.Invoke(this, new RemoteProcessSlotAvailableEventArgs(isCrossArchitecture));
 		}
 
 		void RaiseRemoteProcessReturned(nint handle)

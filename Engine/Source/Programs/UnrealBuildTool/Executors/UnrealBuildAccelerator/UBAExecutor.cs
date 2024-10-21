@@ -538,7 +538,8 @@ namespace UnrealBuildTool
 			using ImmediateActionQueue queue = CreateActionQueue(inputActions, actionArtifactCache, UBAConfig.CacheMaxWorkers, logger);
 			int actionLimit = Math.Min(NumParallelProcesses, queue.TotalActions);
 			queue.CreateAutomaticRunner(action => RunActionLocal(queue, action), bUseActionWeights, actionLimit, NumParallelProcesses);
-			ImmediateActionQueueRunner remoteRunner = queue.CreateManualRunner(action => RunActionRemote(queue, action));
+			ImmediateActionQueueRunner remoteRunner = queue.CreateManualRunner(action => RunActionRemote(queue, action, false));
+			ImmediateActionQueueRunner crossArchitectureRemoteRunner = queue.CreateManualRunner(action => RunActionRemote(queue, action, true));
 			queue.CancellationToken.Register(onCancel);
 
 			queue.OnArtifactsRead += (action) => { UpdateCacheProgress(queue); UpdateProgress(queue); };
@@ -552,7 +553,8 @@ namespace UnrealBuildTool
 			// Handle process available from remote
 			session!.RemoteProcessSlotAvailable += (sender, args) =>
 			{
-				if (!queue.TryStartOneAction(remoteRunner) && (_bIsRemoteActionsAllowed && !UBAConfig.bForceBuildAllRemote))
+				ImmediateActionQueueRunner runner = args.IsCrossArchitecture ? crossArchitectureRemoteRunner : remoteRunner;
+				if (!queue.TryStartOneAction(runner) && (_bIsRemoteActionsAllowed && !UBAConfig.bForceBuildAllRemote))
 				{
 					uint count = ActionsLeftThatCanRunRemotely(queue);
 
@@ -864,9 +866,17 @@ namespace UnrealBuildTool
 			};
 		}
 
-		Func<Task>? RunActionRemote(ImmediateActionQueue queue, LinkedAction action)
+		Func<Task>? RunActionRemote(ImmediateActionQueue queue, LinkedAction action, bool isCrossArchitecture)
 		{
 			if (!CanRunRemotely(action))
+			{
+				return null;
+			}
+
+			// TODO: Implement this
+			bool canExecuteCrossArchitecture = true; // action.bCanExecuteCrossArchitecture
+
+			if (isCrossArchitecture && !canExecuteCrossArchitecture)
 			{
 				return null;
 			}
@@ -915,6 +925,9 @@ namespace UnrealBuildTool
 						byteOffset += strBytes + sizeOfChar;
 					}
 				}
+
+				// TODO: Implement this
+				bool canExecuteCrossArchitecture = true; // action.bCanExecuteCrossArchitecture
 
 				ProcessStartInfo startInfo = GetActionStartInfo(action, out FileItem? pchItem);
 				_session!.RunProcessRemote(startInfo, (s, e) =>
@@ -971,7 +984,7 @@ namespace UnrealBuildTool
 					List<string> logLines = e.LogLines;
 					logLines.RemoveAll((line) => line.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(".exp", StringComparison.OrdinalIgnoreCase));
 					ActionFinished(queue, new ExecuteResults(logLines, e.ExitCode, executionTime, processorTime, additionalDescription), action, pchItem, process);
-				}, action.Weight, knownInputs, knownInputsCount);
+				}, action.Weight, knownInputs, knownInputsCount, canExecuteCrossArchitecture);
 				return Task.CompletedTask;
 			};
 		}
