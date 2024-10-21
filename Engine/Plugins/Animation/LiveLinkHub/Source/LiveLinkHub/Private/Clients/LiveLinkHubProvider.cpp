@@ -110,15 +110,40 @@ bool FLiveLinkHubProvider::ShouldTransmitToSubject_AnyThread(FName SubjectName, 
 	return ShouldTransmitToClient_AnyThread(Address, AdditionalFilter);
 }
 
-void FLiveLinkHubProvider::SetTimecodeSettings(FLiveLinkHubTimecodeSettings InSettings)
+void FLiveLinkHubProvider::UpdateTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId)
 {
-	TimecodeSettings = MoveTemp(InSettings);
-	SendTimecodeSettings();
+	SendTimecodeSettings(InSettings, ClientId);
 }
 
-void FLiveLinkHubProvider::SendTimecodeSettings()
+void FLiveLinkHubProvider::ResetTimecodeSettings(const FLiveLinkHubClientId& ClientId)
 {
-	SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(TimecodeSettings));
+	// Sending settings with ELiveLinkHubTimecodeSource::NotDefined will reset the timecode on the client.
+	SendTimecodeSettings(FLiveLinkHubTimecodeSettings{}, ClientId);
+}
+
+void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId)
+{
+	if (ClientId.IsValid())
+	{
+		TArray<FMessageAddress> AllAddresses;
+		GetConnectedAddresses(AllAddresses);
+
+		FMessageAddress* TargetAddress = AllAddresses.FindByPredicate([this, ClientId](const FMessageAddress& Address)
+		{
+			return AddressToIdCache.FindChecked(Address) == ClientId;
+		});
+
+		if (TargetAddress)
+		{
+			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(InSettings));
+		}
+	}
+	else
+	{
+		// Invalid ID means we're broadcasting to all clients.
+		SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(InSettings));
+	}
+
 }
 
 void FLiveLinkHubProvider::AddRestoredClient(FLiveLinkHubUEClientInfo& RestoredClientInfo)
@@ -230,6 +255,8 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 		NewClient.IPAddress = LiveLinkHubProviderUtils::GetIPAddress(ConnectionAddress);
 
 		const FLiveLinkHubClientId NewClientId = NewClient.Id;
+		UpdatedClient = NewClientId; // Set this so we can update the client's timecode provider down below.
+
 		{
 			FWriteScopeLock Locker(ClientsMapLock);
 			AddressToIdCache.FindOrAdd(ConnectionAddress) = NewClientId;
@@ -254,6 +281,18 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 			OnClientEventDelegate.Broadcast(NewClientId, EClientEventType::Discovered);
 		}
 	}
+
+	// Update the timecode provider when a client establishes connection.
+	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
+	{
+		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
+		{
+			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource())
+			{
+				SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), *UpdatedClient);
+			}
+		}
+	}
 }
 	
 void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
@@ -269,7 +308,16 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 		}
 	}
 
-	SendTimecodeSettings();
+	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
+	{
+		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
+		{
+			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource() && ClientId.IsValid())
+			{
+				SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), ClientId);
+			}
+		}
+	}
 
 	if (ClientId.IsValid())
 	{
@@ -447,10 +495,24 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 		}
 	}
 
-	// No need to update timecode settings if client was disabled.
-	if (bInEnable)
+	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
 	{
-		SendTimecodeSettings();
+		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
+		{
+			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource())
+			{
+				if (bInEnable)
+				{
+					// Enabling client, send it up to date timecode settings.
+					SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), Client);
+				}
+				else
+				{
+					// Disabling it, so reset its timecode provider.
+					ResetTimecodeSettings(Client);
+				}
+			}
+		}
 	}
 }
 

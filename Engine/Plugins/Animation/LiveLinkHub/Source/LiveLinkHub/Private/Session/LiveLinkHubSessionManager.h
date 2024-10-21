@@ -169,9 +169,6 @@ public:
 			LiveLinkHubSessionData->Clients.Add(ClientKeyVal.Value);
 		}
 
-		const FLiveLinkHubTimecodeSettings& TimecodeSettings = LiveLinkProvider->GetTimecodeSettings();
-		LiveLinkHubSessionData->TimecodeSettings = TimecodeSettings;
-		
 		if (!SavePath.IsEmpty())
 		{
 			LastConfigPath = SavePath;
@@ -268,7 +265,7 @@ private:
 			}
 
 			SessionData->TimecodeSettings.AssignTimecodeSettingsAsProviderToEngine();
-			LiveLinkProvider->SetTimecodeSettings(SessionData->TimecodeSettings);
+			LiveLinkProvider->UpdateTimecodeSettings(SessionData->TimecodeSettings);
 
 			TSharedPtr<FLiveLinkHubSession> CurrentSessionPtr;
 			{

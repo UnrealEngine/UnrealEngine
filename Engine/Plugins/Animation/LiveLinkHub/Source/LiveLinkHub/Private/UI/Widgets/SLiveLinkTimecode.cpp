@@ -99,12 +99,12 @@ namespace UE::LiveLinkTimecode::Private
 
 FSlateColor SLiveLinkTimecode::GetTimecodeStatusColor() const
 {
-	return bIsTimecodeSource ? FSlateColor(FColor::Green) : FSlateColor(FColor::Yellow);
+	return bCachedIsTimecodeSource ? FSlateColor(FColor::Green) : FSlateColor(FColor::Yellow);
 }
 
 FText SLiveLinkTimecode::GetTimecodeTooltip() const
 {
-	if (bIsTimecodeSource)
+	if (bCachedIsTimecodeSource)
 	{
 		return LOCTEXT("LiveLinkTimeCode_IsConnected", "Sending timecode data to connected editors.");
 	}
@@ -113,34 +113,50 @@ FText SLiveLinkTimecode::GetTimecodeTooltip() const
 
 void SLiveLinkTimecode::OnEnableTimecodeToggled()
 {
-	bIsTimecodeSource = !bIsTimecodeSource;
-	SendUpdatedTimecodeToEditor();
+	bCachedIsTimecodeSource = !bCachedIsTimecodeSource;
+
+	if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetSessionManager())
+	{
+		SessionManager->GetCurrentSession()->SetUseLiveLinkHubAsTimecodeSource(bCachedIsTimecodeSource);
+	}
+
+	if (bCachedIsTimecodeSource)
+	{
+		SendUpdatedTimecodeToEditor(MakeTimecodeSettings());
+	}
+	else
+	{
+		// If we're disabling LLH as 
+		const TSharedPtr<FLiveLinkHub> LiveLinkHub = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub();
+		if (LiveLinkHub.IsValid())
+		{
+			if (TSharedPtr<FLiveLinkHubProvider> Provider = LiveLinkHub->GetLiveLinkProvider())
+			{
+				Provider->ResetTimecodeSettings();
+			}
+		}
+	}
 }
 
-void SLiveLinkTimecode::SendUpdatedTimecodeToEditor()
+FLiveLinkHubTimecodeSettings SLiveLinkTimecode::MakeTimecodeSettings() const
 {
 	FLiveLinkHubTimecodeSettings Settings;
 	using namespace UE::LiveLinkTimecode::Private;
 
-	if (!bIsTimecodeSource)
-	{
-		Settings.Source = ELiveLinkHubTimecodeSource::NotDefined;
-	}
-
 	auto GetSystemTimeSource = [this]() -> TOptional<FLiveLinkHubTimecodeSettings>
-	{
-		for (const TPair<FName,FTimecodeMenuItem>& Source : StaticTimecodeMenu)
 		{
-			if (ActiveTimecodeSource == Source.Key)
+			for (const TPair<FName, FTimecodeMenuItem>& Source : StaticTimecodeMenu)
 			{
-				FLiveLinkHubTimecodeSettings Settings;
-				Settings.Source = ELiveLinkHubTimecodeSource::SystemTimeEditor;
-				Settings.DesiredFrameRate = Source.Value.Rate;
-				return Settings;
+				if (ActiveTimecodeSource == Source.Key)
+				{
+					FLiveLinkHubTimecodeSettings Settings;
+					Settings.Source = ELiveLinkHubTimecodeSource::SystemTimeEditor;
+					Settings.DesiredFrameRate = Source.Value.Rate;
+					return Settings;
+				}
 			}
-		}
-		return {};
-	};
+			return {};
+		};
 
 	if (TOptional<FLiveLinkHubTimecodeSettings> SystemTimeSource = GetSystemTimeSource())
 	{
@@ -150,38 +166,32 @@ void SLiveLinkTimecode::SendUpdatedTimecodeToEditor()
 	{
 		Settings.Source = ELiveLinkHubTimecodeSource::UseSubjectName;
 	}
+
 	Settings.SubjectName = ActiveTimecodeSource;
 
-	// Apply the timecode settings to the local instance too.
-	Settings.AssignTimecodeSettingsAsProviderToEngine();
+	return Settings;
+}
 
+
+void SLiveLinkTimecode::SendUpdatedTimecodeToEditor(const FLiveLinkHubTimecodeSettings& TimecodeSettings)
+{
 	const TSharedPtr<FLiveLinkHub> LiveLinkHub = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub();
 	if (LiveLinkHub.IsValid())
 	{
-		TSharedPtr<FLiveLinkHubProvider> Provider = LiveLinkHub->GetLiveLinkProvider();
-		if (Provider.IsValid())
+		if (TSharedPtr<FLiveLinkHubProvider> Provider = LiveLinkHub->GetLiveLinkProvider())
 		{
-			Provider->SetTimecodeSettings(MoveTemp(Settings));
+			Provider->UpdateTimecodeSettings(TimecodeSettings);
 		}
 	}
 }
 
-void SLiveLinkTimecode::UpdateTimecodeFromSettings()
+void SLiveLinkTimecode::UpdateTimecodeSettingsFromSession(const TSharedRef<ILiveLinkHubSession>& InSession)
 {
-	FLiveLinkHubTimecodeSettings Settings;
 	using namespace UE::LiveLinkTimecode::Private;
 
-	const TSharedPtr<FLiveLinkHub> LiveLinkHub = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub();
-	if (LiveLinkHub.IsValid())
-	{
-		TSharedPtr<FLiveLinkHubProvider> Provider = LiveLinkHub->GetLiveLinkProvider();
-		if (Provider.IsValid())
-		{
-			Settings = Provider->GetTimecodeSettings();
-		}
-	}
+	const FLiveLinkHubTimecodeSettings Settings = InSession->GetTimecodeSettings();
+	bCachedIsTimecodeSource = InSession->ShouldUseLiveLinkHubAsTimecodeSource();
 
-	bIsTimecodeSource = Settings.Source != ELiveLinkHubTimecodeSource::NotDefined;
 	ActiveTimecodeSource = Settings.SubjectName.IsNone() ? System24fps : Settings.SubjectName;
 }
 
@@ -193,7 +203,20 @@ void SLiveLinkTimecode::SetTimecodeSource(const FName SourceId)
 	}
 
 	ActiveTimecodeSource = SourceId;
-	SendUpdatedTimecodeToEditor();
+	
+	const FLiveLinkHubTimecodeSettings Settings = MakeTimecodeSettings();
+	Settings.AssignTimecodeSettingsAsProviderToEngine();
+
+	const TSharedPtr<FLiveLinkHub> LiveLinkHub = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub();
+	if (LiveLinkHub.IsValid())
+	{
+		LiveLinkHub->GetSessionManager()->GetCurrentSession()->SetTimecodeSettings(Settings);
+	}
+
+	if (bCachedIsTimecodeSource)
+	{
+		SendUpdatedTimecodeToEditor(Settings);
+	}
 }
 
 TSharedRef<SWidget> SLiveLinkTimecode::MakeMenu()
@@ -207,7 +230,7 @@ TSharedRef<SWidget> SLiveLinkTimecode::MakeMenu()
 		FUIAction(
 			FExecuteAction::CreateSP(this, &SLiveLinkTimecode::OnEnableTimecodeToggled),
 			FCanExecuteAction::CreateLambda([] { return true; }),
-			FIsActionChecked::CreateLambda([this] { return bIsTimecodeSource; })),
+			FIsActionChecked::CreateLambda([this] { return bCachedIsTimecodeSource; })),
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton);
 
@@ -260,15 +283,15 @@ void SLiveLinkTimecode::Construct(const FArguments& InArgs)
 	TSharedPtr<ILiveLinkHubSessionManager> SessionManager = LiveLinkHubModule.GetSessionManager();
 	if (SessionManager.IsValid())
 	{
-		SessionManager->OnActiveSessionChanged().AddLambda([this](const TSharedRef<ILiveLinkHubSession>&)
+		UpdateTimecodeSettingsFromSession(SessionManager->GetCurrentSession().ToSharedRef());
+
+		SessionManager->OnActiveSessionChanged().AddLambda([this](const TSharedRef<ILiveLinkHubSession>& InSession)
 		{
 			// Update the UI when a config is loaded.
-			UpdateTimecodeFromSettings();
+				UpdateTimecodeSettingsFromSession(InSession);
 		});
 	}
 
-	UpdateTimecodeFromSettings();
-	
 	check(WorkingClient);
 	ChildSlot
 	[

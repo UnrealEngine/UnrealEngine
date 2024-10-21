@@ -6,6 +6,7 @@
 
 class FName;
 class FLiveLinkClient;
+struct FLiveLinkHubTimecodeSettings;
 
 /**
  * Utility class to display timecode status on the menu bar. Provides user with
@@ -42,13 +43,15 @@ private:
 	void SetTimecodeSource(const FName SourceId);
 
 	/** Sends the current timecode settings to the connected editor(s). */
-	void SendUpdatedTimecodeToEditor();
+	void SendUpdatedTimecodeToEditor(const FLiveLinkHubTimecodeSettings& TimecodeSettings);
+
+	FLiveLinkHubTimecodeSettings MakeTimecodeSettings() const;
 
 	/** Update the local timecode properties from the timecode settings. */
-	void UpdateTimecodeFromSettings();
+	void UpdateTimecodeSettingsFromSession(const TSharedRef<class ILiveLinkHubSession>& InSession);
 	
 	/** Do we have timecode source enabled */
-	bool bIsTimecodeSource = false;
+	bool bCachedIsTimecodeSource = false;
 
 	/** Name of the active timecode source. */
 	FName ActiveTimecodeSource;

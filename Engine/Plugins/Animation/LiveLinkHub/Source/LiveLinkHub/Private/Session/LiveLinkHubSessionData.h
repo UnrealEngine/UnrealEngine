@@ -33,4 +33,8 @@ public:
 	/** Timecode settings for the live link hub. */
 	UPROPERTY()
 	FLiveLinkHubTimecodeSettings TimecodeSettings;
+
+	/** Whether the hub should be used as a timecode source for connected clients. */
+	UPROPERTY()
+	bool bUseLiveLinkHubAsTimecodeSource = false;
 };

@@ -54,12 +54,17 @@ public:
 	/** Retrieve the existing client map. */
 	const TMap<FLiveLinkHubClientId, FLiveLinkHubUEClientInfo>& GetClientsMap() const { return ClientsMap; }
 
-	/** Timecode settings that should be shared to connected editors. */
-	void SetTimecodeSettings(FLiveLinkHubTimecodeSettings InSettings);
+	/** 
+	 * Timecode settings that should be shared to connected editors. 
+	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
+	 */
+	void UpdateTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 
-	/** Retrieve current timecode settings. */
-	const FLiveLinkHubTimecodeSettings& GetTimecodeSettings() const { return TimecodeSettings; }
-
+	/**
+	 * Reset timecode settings for all connected clients. 
+	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
+	 */
+	void ResetTimecodeSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
 private:
 	/** Handle a connection message resulting from a livelink hub message bus source connecting to this provider. */
 	void HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
@@ -68,7 +73,7 @@ private:
 	void HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
 	/** Send timecode settings to connected Live Link Hub provider. */
-	void SendTimecodeSettings();
+	void SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId);
 
 	/** Send a message to clients that are connected and enabled through the hub clients list. */
 	template<typename MessageType>
@@ -123,8 +128,6 @@ private:
 	TWeakPtr<ILiveLinkHubSessionManager> SessionManager;
 	/** Cache used to retrieve the client id from a message bus address. */
 	TMap<FMessageAddress, FLiveLinkHubClientId> AddressToIdCache;
-	/** Cached value of timecode connection settings. */
-	FLiveLinkHubTimecodeSettings TimecodeSettings;
 
 	/** Lock used to access the clients map from different threads. */
 	mutable FRWLock ClientsMapLock;
