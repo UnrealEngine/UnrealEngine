@@ -6,6 +6,7 @@
 #include "Misc/TVariant.h"
 #include "UObject/Object.h"
 #include "Math/MathFwd.h"
+#include "Dataflow/DataflowSelection.h"
 #include <string>
 
 class UObject;
@@ -39,12 +40,20 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(double)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FName)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FString)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(TObjectPtr<UObject>)
+
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector2D)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector4)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector2f)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector3f)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector4f)
+
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowTransformSelection)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowVertexSelection)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowFaceSelection)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowGeometrySelection)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowMaterialSelection)
+
 
 #undef UE_DATAFLOW_POLICY_DECLARE_TYPENAME
 
@@ -172,6 +181,11 @@ struct FDataflowVectorTypePolicy:
 
 struct FDataflowStringTypePolicy :
 	public TDataflowMultiTypePolicy<FString, FName>
+{
+};
+
+struct FDataflowSelectionTypePolicy :
+	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection>
 {
 };
 
@@ -403,5 +417,22 @@ struct FDataflowConverter<FVector4>
 		{
 			To = From;
 		}
+	}
+};
+
+
+template <>
+struct FDataflowConverter<FDataflowSelection>
+{
+	template <typename TFromType>
+	static void From(const TFromType& From, FDataflowSelection& To)
+	{
+		To.Initialize(From);
+	}
+
+	template <typename TToType>
+	static void To(const FDataflowSelection& From, TToType& To)
+	{
+		To.Initialize(From);
 	}
 };

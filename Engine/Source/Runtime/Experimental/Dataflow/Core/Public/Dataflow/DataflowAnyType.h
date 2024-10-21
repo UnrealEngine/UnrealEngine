@@ -100,3 +100,17 @@ struct FDataflowUObjectConvertibleTypes : public FDataflowAnyType
 	UPROPERTY(EditAnywhere, Category = Value)
 	TObjectPtr<UObject> Value;
 };
+
+
+/** Selection types */
+USTRUCT()
+struct FDataflowSelectionTypes : public FDataflowAnyType
+{
+	using FPolicyType = FDataflowSelectionTypePolicy;
+	using FStorageType = FDataflowSelection;
+
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	FDataflowSelection Value;
+};
