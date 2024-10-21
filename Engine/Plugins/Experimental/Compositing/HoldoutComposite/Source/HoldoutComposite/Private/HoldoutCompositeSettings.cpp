@@ -5,10 +5,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutCompositeSettings)
 
 UHoldoutCompositeSettings::UHoldoutCompositeSettings()
-	: bCompositeFollowsSceneExposure(false)
-	, bCompositeSupportsSSR(true)
-	, bUnlitViewmode(true)
-	, SceneViewExtensionPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
+	: bFollowSceneExposure(false)
+	, bSupportSSR(true)
+	, bSupportUnlitViewmode(true)
+	, bApplyTSRLensDistortion(true)
+	, DisabledPrimitiveClasses()
+	, CompositePassLocation(EHoldoutCompositePassLocation::AfterTonemap)
+	, CompositePassPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 { }
 
 FName UHoldoutCompositeSettings::GetCategoryName() const

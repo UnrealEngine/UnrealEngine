@@ -10,6 +10,7 @@
 class FViewInfo;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
+enum class EHoldoutCompositePassLocation;
 
 class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
 {
@@ -51,7 +52,7 @@ private:
 	class FHoldoutCompositeCommonParameters BuildCommonCompositeParameters(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FScreenPassTexture& SceneColor, const FScreenPassRenderTarget& Output, bool bIsSceneColorUndistorted = false);
 
 	FScreenPassTexture PostProcessPassSSRInput_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
-	FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
+	FScreenPassTexture PostProcessCompositePass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
 
 	// Collection of primitives to render as a custom render pass and composite after post-processing.
 	TSet<TSoftObjectPtr<UPrimitiveComponent>> CompositePrimitives;
@@ -59,10 +60,10 @@ private:
 	// Custom render pass render targets for each active view
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
-	// Flag to enable global exposure on the composited render
-	std::atomic_bool bCompositeFollowsSceneExposure = false;
-
-	// Flag to enable composite into screen-space reflections
-	std::atomic_bool bCompositeSupportsSSR = false;
+	// Duplicate flags from plugin settings for thread-safety
+	std::atomic_bool bFollowSceneExposure;
+	std::atomic_bool bSupportSSR;
+	std::atomic_bool bApplyTSRLensDistortion;
+	std::atomic<EHoldoutCompositePassLocation> CompositePassLocation;
 };
 

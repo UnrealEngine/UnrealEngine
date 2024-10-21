@@ -24,6 +24,7 @@ SamplerState UndistortingDisplacementSampler;
 StructuredBuffer<float4> EyeAdaptationBuffer;
 uint2 Encodings;
 float2 DisplayGamma;
+uint bApplyTSRLensDistortion;
 
 float SafeRcp(float x)
 {
@@ -46,12 +47,14 @@ void MainPS(
     )
 {
     float2 DistortedViewportUV = (SvPosition.xy - Output_ViewportMin) * Output_ViewportSizeInverse;
-    const float2 UndistortedViewportUV = ApplyLensDistortionOnViewportUV(UndistortingDisplacementTexture, UndistortingDisplacementSampler, DistortedViewportUV);
     
     const float2 InputUV = (DistortedViewportUV * Input_ViewportSize + Input_ViewportMin) * Input_ExtentInverse;
     float4 SceneColor = Texture2DSample(InputTexture, InputSampler, InputUV);
 
-    const float2 CustomUV = (UndistortedViewportUV * Custom_ViewportSize + Custom_ViewportMin) * Custom_ExtentInverse;
+    const float2 UndistortedViewportUV = ApplyLensDistortionOnViewportUV(UndistortingDisplacementTexture, UndistortingDisplacementSampler, DistortedViewportUV);
+    const float2 CustomViewportUV = select(bApplyTSRLensDistortion > 0, UndistortedViewportUV, DistortedViewportUV);
+
+    const float2 CustomUV = (CustomViewportUV * Custom_ViewportSize + Custom_ViewportMin) * Custom_ExtentInverse;
     float4 CustomColor = Texture2DSample(CustomTexture, CustomSampler, CustomUV);
 
 #if USE_GLOBAL_EXPOSURE

@@ -98,6 +98,7 @@ class FHoldoutCompositeFinalShader : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 		SHADER_PARAMETER(FUint32Vector2, Encodings)
 		SHADER_PARAMETER(FVector2f, DisplayGamma)
+		SHADER_PARAMETER(uint32, bApplyTSRLensDistortion)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -172,6 +173,10 @@ private:
 
 FHoldoutCompositeSceneViewExtension::FHoldoutCompositeSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoReg, InWorld)
+	, bFollowSceneExposure(false)
+	, bSupportSSR(true)
+	, bApplyTSRLensDistortion(true)
+	, CompositePassLocation(EHoldoutCompositePassLocation::AfterTonemap)
 {
 }
 
@@ -233,12 +238,8 @@ bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FScen
 int32 FHoldoutCompositeSceneViewExtension::GetPriority() const
 {
 	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
-	if (Settings != nullptr)
-	{
-		return Settings->SceneViewExtensionPriority;
-	}
 
-	return 0;
+	return Settings ? Settings->CompositePassPriority : 0;
 }
 
 void FHoldoutCompositeSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
@@ -246,8 +247,10 @@ void FHoldoutCompositeSceneViewExtension::SetupViewFamily(FSceneViewFamily& InVi
 	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
 	if (Settings != nullptr)
 	{
-		bCompositeFollowsSceneExposure = Settings->bCompositeFollowsSceneExposure;
-		bCompositeSupportsSSR = Settings->bCompositeSupportsSSR;
+		bFollowSceneExposure = Settings->bFollowSceneExposure;
+		bSupportSSR	= Settings->bSupportSSR;
+		bApplyTSRLensDistortion = Settings->bApplyTSRLensDistortion;
+		CompositePassLocation = Settings->CompositePassLocation;
 	}
 }
 
@@ -311,7 +314,7 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
 	PassInput.EngineShowFlags.DisableFeaturesForUnlit();
 	PassInput.EngineShowFlags.SetTranslucency(true);
-	PassInput.EngineShowFlags.SetUnlitViewmode(Settings ? Settings->bUnlitViewmode : false);
+	PassInput.EngineShowFlags.SetUnlitViewmode(Settings ? Settings->bSupportUnlitViewmode : false);
 	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 
 	// Note: Incoming view location is invalid for scene captures
@@ -336,14 +339,18 @@ void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostPro
 		// Early-out to avoid needless work in the post processing callback(s).
 		return;
 	}
-
-	if (PassId == EPostProcessingPass::SSRInput && bCompositeSupportsSSR.load())
+	
+	if (PassId == EPostProcessingPass::SSRInput && bSupportSSR.load())
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_RenderThread));
 	}
-	else if (PassId == EPostProcessingPass::Tonemap)
+	else if (PassId == EPostProcessingPass::Tonemap && CompositePassLocation.load() == EHoldoutCompositePassLocation::AfterTonemap)
 	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessPassAfterTonemap_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessCompositePass_RenderThread));
+	}
+	else if (PassId == EPostProcessingPass::VisualizeDepthOfField && CompositePassLocation.load() == EHoldoutCompositePassLocation::EndOfPostProcessing)
+	{
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessCompositePass_RenderThread));
 	}
 }
 
@@ -402,7 +409,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_
 	FHoldoutCompositeSSRInputShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeSSRInputShader::FParameters>();
 	constexpr bool bIsSceneColorUndistorted = true;
 	PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, Output, bIsSceneColorUndistorted);
-	PassParameters->LastGlobalExposure = bCompositeFollowsSceneExposure.load() ? InView.GetLastEyeAdaptationExposure() : 1.0f;
+	PassParameters->LastGlobalExposure = bFollowSceneExposure.load() ? InView.GetLastEyeAdaptationExposure() : 1.0f;
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 	TShaderMapRef<FHoldoutCompositeSSRInputShader> PixelShader(GlobalShaderMap);
@@ -419,7 +426,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_
 	return Output;
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FHoldoutCompositeFinal, "HoldoutComposite.Final");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, FHoldoutCompositeFinal);
@@ -454,18 +461,19 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassAfterTone
 	// Compositing pass
 	{
 		FHoldoutCompositeFinalShader::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FHoldoutCompositeFinalShader::FUseGlobalExposure>(bCompositeFollowsSceneExposure.load());
+		PermutationVector.Set<FHoldoutCompositeFinalShader::FUseGlobalExposure>(bFollowSceneExposure.load());
 
 		FHoldoutCompositeFinalShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeFinalShader::FParameters>();
 		PassParameters->View = InView.ViewUniformBuffer;
 		PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, Output);
-		if (bCompositeFollowsSceneExposure.load())
+		if (bFollowSceneExposure.load())
 		{
 			FRDGBufferRef EyeAdaptationBuffer = GraphBuilder.RegisterExternalBuffer(InView.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
 		}
 		PassParameters->Encodings = Encodings;
 		PassParameters->DisplayGamma = FVector2f(Family->RenderTarget->GetDisplayGamma(), 1.0f / Family->RenderTarget->GetDisplayGamma());
+		PassParameters->bApplyTSRLensDistortion = bApplyTSRLensDistortion;
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		TShaderMapRef<FHoldoutCompositeFinalShader> PixelShader(GlobalShaderMap, PermutationVector);
