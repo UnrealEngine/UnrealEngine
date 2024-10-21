@@ -191,7 +191,7 @@ struct ReadUserListInfo
 	};
 };
 
-/** Information related to ongoing operations and state for local users */
+/** Created when a new local user starts a login process, keeps the state for the login session and ongoing operations, and gets destroyed when login fails or the user logs out */
 struct FLocalUserEOS
 {
 	/** UniqueNetId for the local user, set after successful authentication */
@@ -236,11 +236,7 @@ struct FLocalUserEOS
 
 	/** Struct containing the information related to the connect login notification for the user */
 	FNotificationIdCallbackPairPtr ConnectLoginNotification;
-};
 
-/** Created when a new local user starts a login process, keeps the state for the login session, and gets destroyed when the user logs out */
-struct FLoginSession
-{
 	/** If set, Connect Login will be re-attempted with it. If this attempt fails, a new token will need to be provided */
 	TOptional<FString> UserProvidedConnectAuthToken;
 };
@@ -424,8 +420,9 @@ private:
 	void OnEOSAuthLoginComplete(int32 LocalUserNum, const EOS_ELoginCredentialType LoginCredentialType, const bool bIsAutoLogin, const EOS_Auth_LoginCallbackInfo* Data);
 	void CallEOSConnectLogin(int32 LocalUserNum, const FOnlineAccountCredentials& Credentials);
 
+	FLocalUserEOS& AddLocalUser(int32 LocalUserNum);
+	FLocalUserEOS& UpdateLocalUser(int32 LocalUserNum, EOS_EpicAccountId EpicAccountId, EOS_ProductUserId UserId);
 	void RemoveLocalUser(int32 LocalUserNum);
-	FLocalUserEOS& AddLocalUser(int32 LocalUserNum, EOS_EpicAccountId EpicAccountId, EOS_ProductUserId UserId);
 
 	typedef TFunction<void(bool bWasSuccessful, FUniqueNetIdEOSRef RemotePlayerNetId, const FString& ErrorStr)> FRemoteUserProcessedCallback;
 	void AddRemotePlayer(int32 LocalUserNum, EOS_EpicAccountId EpicAccountId, const FRemoteUserProcessedCallback& Callback);
@@ -467,11 +464,6 @@ private:
 
 	/** Information related to ongoing operations and state for local users */
 	TLocalUserArray<FLocalUserEOS> LocalUsers;
-
-	/** Relevant information about the login session for local users */
-	TLocalUserArray<FLoginSession> LoginSessions;
-	// Remove from LoginSessions, but only if LocalUserNum is in there
-	void TryRemoveLoginSession(int32 LocalUserNum);
 
 	// Online user info
 
