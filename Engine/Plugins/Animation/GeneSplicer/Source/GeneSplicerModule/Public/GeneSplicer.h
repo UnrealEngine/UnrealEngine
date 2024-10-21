@@ -48,50 +48,50 @@ class GENESPLICERMODULE_API FGeneSplicer
 		@brief Run all the individual splicers.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void Splice(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void Splice(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 	/**
 		@brief Run only the neutral mesh splicer.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void SpliceNeutralMeshes(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void SpliceNeutralMeshes(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 	/**
 		@brief Run only the blend shape splicer.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void SpliceBlendShapes(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void SpliceBlendShapes(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 	/**
 		@brief Run only the neutral joint splicer.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void SpliceNeutralJoints(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void SpliceNeutralJoints(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 	/**
 		@brief Run only the joint behavior splicer.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void SpliceJointBehavior(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void SpliceJointBehavior(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 	/**
 		@brief Run only the skin weight splicer.
 		@param spliceData
 			Contains all the necessary input data that is used during splicing.
-		@param master
+		@param Output
 			Output parameter - the DNA Reader that will contain the spliced DNA data.
 	*/
-	void SpliceSkinWeights(const FSpliceData& InMixData, FGeneSplicerDNAReader& OutMaster);
+	void SpliceSkinWeights(const FSpliceData& InMixData, FGeneSplicerDNAReader& Output);
 
 private:
 	TUniquePtr<gs4::GeneSplicer> GeneSplicerPtr;

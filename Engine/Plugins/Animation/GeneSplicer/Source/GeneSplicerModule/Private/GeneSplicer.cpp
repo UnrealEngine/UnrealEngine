@@ -26,45 +26,45 @@ FGeneSplicer::~FGeneSplicer() = default;
 FGeneSplicer::FGeneSplicer(FGeneSplicer&& rhs) = default;
 FGeneSplicer& FGeneSplicer::operator=(FGeneSplicer&& rhs) = default;
 
-void FGeneSplicer::Splice(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::Splice(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->splice(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->splice(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
-void FGeneSplicer::SpliceNeutralMeshes(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::SpliceNeutralMeshes(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->spliceNeutralMeshes(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->spliceNeutralMeshes(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
-void FGeneSplicer::SpliceBlendShapes(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::SpliceBlendShapes(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->spliceBlendShapes(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->spliceBlendShapes(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
-void FGeneSplicer::SpliceNeutralJoints(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::SpliceNeutralJoints(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->spliceNeutralJoints(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->spliceNeutralJoints(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
-void FGeneSplicer::SpliceJointBehavior(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::SpliceJointBehavior(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->spliceJointBehavior(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->spliceJointBehavior(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
-void FGeneSplicer::SpliceSkinWeights(const FSpliceData& MixData, FGeneSplicerDNAReader&  Master)
+void FGeneSplicer::SpliceSkinWeights(const FSpliceData& MixData, FGeneSplicerDNAReader& Output)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	GeneSplicerPtr->spliceSkinWeights(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Master.Unwrap()));
+	GeneSplicerPtr->spliceSkinWeights(MixData.Unwrap(), static_cast<gs4::GeneSplicerDNAReader*>(Output.Unwrap()));
 	GeneSplicerLogOnError();
 }
 
