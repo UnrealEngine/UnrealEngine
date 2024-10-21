@@ -14,7 +14,7 @@ namespace uba
 		void Apply(Config& config);
 
 		NetworkServer& server;
-		bool allowFallback = true; // Will fallback to file system to recalculate cas if cas content does not exist anymore
+		bool allowHintAsFallback = true; // Will fallback to file system to recalculate cas if cas content does not exist anymore
 		bool writeRecievedCasFilesToDisk = false;
 		const tchar* zone = TC("");
 	};
@@ -150,7 +150,7 @@ namespace uba
 
 		Vector<TString> m_disallowedPaths;
 
-		bool m_allowFallback;
+		bool m_allowHintAsFallback;
 		bool m_writeRecievedCasFilesToDisk;
 	};
 }

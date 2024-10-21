@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaStorageServer.h"
+#include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkServer.h"
 #include "UbaTrace.h"
@@ -10,6 +11,12 @@ namespace uba
 	void StorageServerCreateInfo::Apply(Config& config)
 	{
 		StorageCreateInfo::Apply(config);
+		const ConfigTable* tablePtr = config.GetTable(TC("Storage"));
+		if (!tablePtr)
+			return;
+		const ConfigTable& table = *tablePtr;
+		table.GetValueAsBool(writeRecievedCasFilesToDisk, TC("WriteRecievedCasFilesToDisk"));
+		table.GetValueAsBool(allowHintAsFallback, TC("AllowHintAsFallback"));
 	}
 
 	StorageServer::StorageServer(const StorageServerCreateInfo& info)
@@ -17,7 +24,7 @@ namespace uba
 	,	m_server(info.server)
 	{
 		m_zone = info.zone;
-		m_allowFallback = info.allowFallback;
+		m_allowHintAsFallback = info.allowHintAsFallback;
 		m_writeRecievedCasFilesToDisk = info.writeRecievedCasFilesToDisk;
 
 		if (!CreateGuid(m_uid))
@@ -492,7 +499,7 @@ namespace uba
 				if (!has)
 				{
 					todoRemoveMe = 3;
-					if (!EnsureCasFile(casKey, nullptr) && m_allowFallback)
+					if (!EnsureCasFile(casKey, nullptr) && m_allowHintAsFallback)
 					{
 						// Last resort.. use hint to load file into cas (hint should be renamed since it is now a critical parameter)
 						// We better check the caskey first to make sure it is matching on the server
