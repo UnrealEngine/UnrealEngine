@@ -4163,15 +4163,20 @@ void UEditorEngine::RunDeferredMarkForAddFiles(bool)
 		return;
 	}
 
+	bool bAddToUncontrolled = true;
+
 	if (ISourceControlModule::Get().IsEnabled())
 	{
 		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 		if(SourceControlProvider.IsAvailable())
 		{
-			SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), SourceControlHelpers::PackageFilenames(DeferredFilesToAddToSourceControl));
+			ECommandResult::Type Result =  SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), SourceControlHelpers::PackageFilenames(DeferredFilesToAddToSourceControl));
+
+			bAddToUncontrolled = (Result == ECommandResult::Failed);
 		}
 	}
-	else if (FUncontrolledChangelistsModule::Get().IsEnabled())
+
+	if (FUncontrolledChangelistsModule::Get().IsEnabled() && bAddToUncontrolled)
 	{
 		FUncontrolledChangelistsModule& UncontrolledChangelistsModule = FUncontrolledChangelistsModule::Get();
 		UncontrolledChangelistsModule.OnNewFilesAdded(DeferredFilesToAddToSourceControl);

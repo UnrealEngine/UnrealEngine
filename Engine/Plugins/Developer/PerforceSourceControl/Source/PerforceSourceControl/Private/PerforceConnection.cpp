@@ -3,6 +3,7 @@
 #include "PerforceConnection.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ISourceControlModule.h"
@@ -23,6 +24,13 @@ const FString FP4Record::EmptyStr;
 
 namespace
 {
+
+bool bDebugBreakConnection = false;
+static FAutoConsoleVariableRef CVarDebugBreakConnection(
+	TEXT("SourceControl.Perforce.Debug.BreakConnection"),
+	bDebugBreakConnection,
+	TEXT("Fails any attempt to run a Perforce command."),
+	ECVF_Default);
 
 enum class EP4ClientUserFlags
 {
@@ -1139,7 +1147,7 @@ bool FPerforceConnection::RunCommand(	const FString& InCommand, const TArray<FSt
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FPerforceConnection::RunCommand_%s"), *InCommand));
 
-	if (!bEstablishedConnection)
+	if (!bEstablishedConnection || bDebugBreakConnection)
 	{
 		return false;
 	}
