@@ -38,17 +38,17 @@ FORCE_INLINE Vec3 getJointAttributeValue<JointAttribute::Rotation>(const Reader*
 }
 
 template<JointAttribute T>
-FORCE_INLINE void setJointAttributeValues(GeneSplicerDNAReaderImpl* master, RawVector3Vector& result);
+FORCE_INLINE void setJointAttributeValues(GeneSplicerDNAReaderImpl* output, RawVector3Vector& result);
 
 template<>
-FORCE_INLINE void setJointAttributeValues<JointAttribute::Translation>(GeneSplicerDNAReaderImpl* master,
+FORCE_INLINE void setJointAttributeValues<JointAttribute::Translation>(GeneSplicerDNAReaderImpl* output,
                                                                        RawVector3Vector& result) {
-    master->setNeutralJointTranslations(std::move(result));
+    output->setNeutralJointTranslations(std::move(result));
 }
 
 template<>
-FORCE_INLINE void setJointAttributeValues<JointAttribute::Rotation>(GeneSplicerDNAReaderImpl* master, RawVector3Vector& result) {
-    master->setNeutralJointRotations(std::move(result));
+FORCE_INLINE void setJointAttributeValues<JointAttribute::Rotation>(GeneSplicerDNAReaderImpl* output, RawVector3Vector& result) {
+    output->setNeutralJointRotations(std::move(result));
 }
 
 }  // namespace gs4

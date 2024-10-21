@@ -28,28 +28,28 @@ GeneSplicer::~GeneSplicer() = default;
 GeneSplicer::GeneSplicer(GeneSplicer&& rhs) = default;
 GeneSplicer& GeneSplicer::operator=(GeneSplicer&& rhs) = default;
 
-void GeneSplicer::splice(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->splice(*spliceData, master);
+void GeneSplicer::splice(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->splice(*spliceData, output);
 }
 
-void GeneSplicer::spliceNeutralMeshes(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->spliceNeutralMeshes(*spliceData, master);
+void GeneSplicer::spliceNeutralMeshes(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->spliceNeutralMeshes(*spliceData, output);
 }
 
-void GeneSplicer::spliceBlendShapes(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->spliceBlendShapes(*spliceData, master);
+void GeneSplicer::spliceBlendShapes(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->spliceBlendShapes(*spliceData, output);
 }
 
-void GeneSplicer::spliceNeutralJoints(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->spliceNeutralJoints(*spliceData, master);
+void GeneSplicer::spliceNeutralJoints(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->spliceNeutralJoints(*spliceData, output);
 }
 
-void GeneSplicer::spliceJointBehavior(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->spliceJointBehavior(*spliceData, master);
+void GeneSplicer::spliceJointBehavior(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->spliceJointBehavior(*spliceData, output);
 }
 
-void GeneSplicer::spliceSkinWeights(const SpliceData* spliceData, GeneSplicerDNAReader* master) {
-    pImpl->spliceSkinWeights(*spliceData, master);
+void GeneSplicer::spliceSkinWeights(const SpliceData* spliceData, GeneSplicerDNAReader* output) {
+    pImpl->spliceSkinWeights(*spliceData, output);
 }
 
 }  // namespace gs4

@@ -52,36 +52,36 @@ SkinWeightMeshSplicer<CT>::GenePoolDetails::GenePoolDetails(const PoolSplicePara
 
 template<CalculationType CT>
 Vector<RawVertexSkinWeights> SkinWeightMeshSplicer<CT>::spliceMesh(const Vector<RawVertexSkinWeights>& baseArchSkinWeights,
-                                                                   MemoryResource* masterMemRes) const {
-    Vector<RawVertexSkinWeights> masterSkinWeights{baseArchSkinWeights.begin(),
+                                                                   MemoryResource* outputMemRes) const {
+    Vector<RawVertexSkinWeights> outputSkinWeights{baseArchSkinWeights.begin(),
                         baseArchSkinWeights.end(),
-                        masterMemRes};
+                        outputMemRes};
     const std::size_t blockCount = getBlockCount(skinWeightCount);
     constexpr std::uint16_t blockCapacity = 16u;
     if (blockCount > 0) {
         std::uint32_t blockIndex = 0u;
         for (; blockIndex < blockCount - 1u; ++blockIndex) {
-            spliceBlock(blockIndex, {masterSkinWeights.data() + blockIndex* blockCapacity, blockCapacity});
+            spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex* blockCapacity, blockCapacity});
         }
         const auto blockSize = skinWeightCount - blockIndex * blockCapacity;
-        spliceBlock(blockIndex, {masterSkinWeights.data() + blockIndex* blockCapacity, blockSize});
+        spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex* blockCapacity, blockSize});
     }
-    return masterSkinWeights;
+    return outputSkinWeights;
 }
 
 template<CalculationType CT>
-void SkinWeightMeshSplicer<CT>::spliceBlock(std::uint32_t blockIndex, ArrayView<RawVertexSkinWeights> masterBlock) const {
+void SkinWeightMeshSplicer<CT>::spliceBlock(std::uint32_t blockIndex, ArrayView<RawVertexSkinWeights> outputBlock) const {
     auto maximumJointCount = static_cast<std::uint16_t>(genePools[0].meshDNABlocks[blockIndex].columnCount());
     AlignedVBlock16Vector weights{maximumJointCount, {}, getMemoryResource()};
     const auto weightSum = spliceAndNormalize(blockIndex, weights);
 
     constexpr std::uint16_t blockSize = 16u;
     std::uint32_t vtxIndex = blockIndex * blockSize;
-    for (std::uint32_t vtxOffset = 0; vtxOffset < masterBlock.size(); vtxOffset++) {
+    for (std::uint32_t vtxOffset = 0; vtxOffset < outputBlock.size(); vtxOffset++) {
         if (weightSum[vtxOffset] == 0.0f) {
             continue;
         }
-        auto& vtxRes = masterBlock[vtxOffset];
+        auto& vtxRes = outputBlock[vtxOffset];
         auto vtxJointIndices = getJointIndices(vtxIndex + vtxOffset);
         vtxRes.jointIndices.assign(vtxJointIndices.begin(), vtxJointIndices.end());
         vtxRes.weights.resize(vtxRes.jointIndices.size());

@@ -26,12 +26,12 @@ inline void assertVec3Near(Vec3 result, Vec3 expected, float threshold) {
     ASSERT_NEAR(result.z, expected.z, threshold);
 }
 
-inline void assertNeutralMeshes(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getMeshCount(), expected->getMeshCount());
+inline void assertNeutralMeshes(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getMeshCount(), expected->getMeshCount());
     for (std::uint16_t meshIdx = 0u; meshIdx < expected->getMeshCount(); ++meshIdx) {
-        ASSERT_EQ(master->getVertexPositionCount(meshIdx), expected->getVertexPositionCount(meshIdx));
+        ASSERT_EQ(output->getVertexPositionCount(meshIdx), expected->getVertexPositionCount(meshIdx));
         for (std::uint32_t vertexIdx = 0u; vertexIdx < expected->getVertexPositionCount(meshIdx); ++vertexIdx) {
-            Vec3 resultPosition = master->getVertexPosition(meshIdx, vertexIdx);
+            Vec3 resultPosition = output->getVertexPosition(meshIdx, vertexIdx);
             Vec3 expectedPosition = expected->getVertexPosition(meshIdx, vertexIdx);
             assertVec3Near(resultPosition, expectedPosition, threshold);
         }
@@ -74,20 +74,20 @@ inline void assertNeutralMeshPoolData(ConstArrayView<XYZTiledMatrix<16u> > actua
     }
 }
 
-inline void assertBlendShapeTargets(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getMeshCount(), expected->getMeshCount());
+inline void assertBlendShapeTargets(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getMeshCount(), expected->getMeshCount());
     for (std::uint16_t meshIdx = 0u; meshIdx < expected->getMeshCount(); ++meshIdx) {
-        ASSERT_EQ(master->getBlendShapeTargetCount(meshIdx), expected->getBlendShapeTargetCount(meshIdx));
+        ASSERT_EQ(output->getBlendShapeTargetCount(meshIdx), expected->getBlendShapeTargetCount(meshIdx));
         for (std::uint16_t bsIdx = 0u; bsIdx < expected->getBlendShapeTargetCount(meshIdx); ++bsIdx) {
-            ASSERT_EQ(master->getBlendShapeTargetDeltaCount(meshIdx, bsIdx),
+            ASSERT_EQ(output->getBlendShapeTargetDeltaCount(meshIdx, bsIdx),
                       expected->getBlendShapeTargetDeltaCount(meshIdx, bsIdx));
 
-            auto resultIndices = master->getBlendShapeTargetVertexIndices(meshIdx, bsIdx);
+            auto resultIndices = output->getBlendShapeTargetVertexIndices(meshIdx, bsIdx);
             auto expectedIndices = expected->getBlendShapeTargetVertexIndices(meshIdx, bsIdx);
             ASSERT_EQ(resultIndices, expectedIndices);
 
             for (std::uint32_t deltaIdx = 0u; deltaIdx < expected->getBlendShapeTargetDeltaCount(meshIdx, bsIdx); ++deltaIdx) {
-                Vec3 resultDelta = master->getBlendShapeTargetDelta(meshIdx, bsIdx, deltaIdx);
+                Vec3 resultDelta = output->getBlendShapeTargetDelta(meshIdx, bsIdx, deltaIdx);
                 Vec3 expectedDelta = expected->getBlendShapeTargetDelta(meshIdx, bsIdx, deltaIdx);
                 assertVec3Near(resultDelta, expectedDelta, threshold);
             }
@@ -213,10 +213,10 @@ inline void assertBlendShapePoolDNAIndices(const VariableWidthMatrix<VariableWid
     }
 }
 
-inline void assertNeutralJointTranslations(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getJointCount(), expected->getJointCount());
+inline void assertNeutralJointTranslations(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getJointCount(), expected->getJointCount());
     for (std::uint16_t jointIdx = 0u; jointIdx < expected->getJointCount(); ++jointIdx) {
-        Vec3 resultOffset = master->getNeutralJointTranslation(jointIdx);
+        Vec3 resultOffset = output->getNeutralJointTranslation(jointIdx);
         Vec3 expectedOffset = expected->getNeutralJointTranslation(jointIdx);
         assertVec3Near(resultOffset, expectedOffset, threshold);
     }
@@ -259,10 +259,10 @@ inline void assertNeutralJointPool(const XYZTiledMatrix<16u>& actual, const Matr
     }
 }
 
-inline void assertNeutralJointRotations(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getJointCount(), expected->getJointCount());
+inline void assertNeutralJointRotations(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getJointCount(), expected->getJointCount());
     for (std::uint16_t jointIdx = 0u; jointIdx < expected->getJointCount(); ++jointIdx) {
-        Vec3 resultOffset = master->getNeutralJointRotation(jointIdx);
+        Vec3 resultOffset = output->getNeutralJointRotation(jointIdx);
         Vec3 expectedOffset = expected->getNeutralJointRotation(jointIdx);
         assertVec3Near(resultOffset, expectedOffset, threshold);
     }
@@ -279,18 +279,18 @@ inline void assertNeutralJointRotation(const RawVector3Vector& neutralJoints, Re
     ASSERT_ELEMENTS_AND_SIZE_EQ(neutralJoints.zs, expectedRotationZs);
 }
 
-inline void assertJointBehavior(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getJointGroupCount(), expected->getJointGroupCount());
+inline void assertJointBehavior(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getJointGroupCount(), expected->getJointGroupCount());
     for (std::uint16_t jointGroupIdx = 0u; jointGroupIdx < expected->getJointGroupCount(); ++jointGroupIdx) {
-        auto resultOutputIndices = master->getJointGroupOutputIndices(jointGroupIdx);
+        auto resultOutputIndices = output->getJointGroupOutputIndices(jointGroupIdx);
         auto expectedOutputIndices = expected->getJointGroupOutputIndices(jointGroupIdx);
         ASSERT_EQ(resultOutputIndices, expectedOutputIndices);
 
-        auto resultValues = master->getJointGroupValues(jointGroupIdx);
+        auto resultValues = output->getJointGroupValues(jointGroupIdx);
         auto expectedValues = expected->getJointGroupValues(jointGroupIdx);
         ASSERT_ELEMENTS_NEAR(resultValues, expectedValues, expectedValues.size(), threshold);
 
-        auto resultLODs = master->getJointGroupLODs(jointGroupIdx);
+        auto resultLODs = output->getJointGroupLODs(jointGroupIdx);
         auto expectedLODs = expected->getJointGroupLODs(jointGroupIdx);
         ASSERT_EQ(resultLODs, expectedLODs);
     }
@@ -349,16 +349,16 @@ inline void assertJointBehaviorValues(ConstArrayView<SingleJointBehavior> actual
     }
 }
 
-inline void assertSkinWeights(Reader* master, Reader* expected, float threshold) {
-    ASSERT_EQ(master->getMeshCount(), expected->getMeshCount());
+inline void assertSkinWeights(Reader* output, Reader* expected, float threshold) {
+    ASSERT_EQ(output->getMeshCount(), expected->getMeshCount());
     for (std::uint16_t meshIdx = 0; meshIdx < expected->getMeshCount(); ++meshIdx) {
-        ASSERT_EQ(master->getVertexPositionCount(meshIdx), expected->getVertexPositionCount(meshIdx));
+        ASSERT_EQ(output->getVertexPositionCount(meshIdx), expected->getVertexPositionCount(meshIdx));
         for (std::uint32_t vertexIdx = 0; vertexIdx < expected->getVertexPositionCount(meshIdx); ++vertexIdx) {
-            auto resultWeights = master->getSkinWeightsValues(meshIdx, vertexIdx);
+            auto resultWeights = output->getSkinWeightsValues(meshIdx, vertexIdx);
             auto expectedWeights = expected->getSkinWeightsValues(meshIdx, vertexIdx);
             ASSERT_ELEMENTS_NEAR(resultWeights, expectedWeights, expectedWeights.size(), threshold);
 
-            auto resultJointIndices = master->getSkinWeightsJointIndices(meshIdx, vertexIdx);
+            auto resultJointIndices = output->getSkinWeightsJointIndices(meshIdx, vertexIdx);
             auto expectedJointIndices = expected->getSkinWeightsJointIndices(meshIdx, vertexIdx);
             ASSERT_EQ(resultJointIndices, expectedJointIndices);
         }

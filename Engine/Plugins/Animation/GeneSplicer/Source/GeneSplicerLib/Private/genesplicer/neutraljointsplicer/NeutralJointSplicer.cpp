@@ -27,16 +27,16 @@
 namespace gs4 {
 
 template<CalculationType CT>
-void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master_) {
-    auto master = static_cast<GeneSplicerDNAReaderImpl*>(master_);
+void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output_) {
+    auto output = static_cast<GeneSplicerDNAReaderImpl*>(output_);
     auto splice =
-        [spliceData, master](JointAttribute jointAttribute,
+        [spliceData, output](JointAttribute jointAttribute,
                              std::function<float(const PoolSpliceParamsImpl* poolParams)> scaleGetter) {
-            auto masterMemRes = master->getMemoryResource();
+            auto outputMemRes = output->getMemoryResource();
             const auto& baseArch = spliceData->getBaseArchetype();
             auto poolParams = spliceData->getAllPoolParams();
             const auto& baseArchJoints = baseArch.getNeutralJoints(jointAttribute);
-            RawVector3Vector resultingJoints = constructWithPadding(baseArchJoints, masterMemRes);
+            RawVector3Vector resultingJoints = constructWithPadding(baseArchJoints, outputMemRes);
 
             for (auto pool : poolParams) {
                 auto genePool = pool->getGenePool();
@@ -55,7 +55,7 @@ void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gene
             resultingJoints.resize(baseArch.getJointCount());
             return resultingJoints;
         };
-    RawNeutralJoints neutralJoints{master->getMemoryResource()};
+    RawNeutralJoints neutralJoints{output->getMemoryResource()};
     neutralJoints.translations = splice(JointAttribute::Translation, [](const PoolSpliceParamsImpl* poolParams) {
             return poolParams->getScale();
         });
@@ -63,7 +63,7 @@ void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gene
     neutralJoints.rotations = splice(JointAttribute::Rotation, [](const PoolSpliceParamsImpl*  /*unused*/) {
             return 1.0f;
         });
-    auto getJointParentIndex = std::bind(&dna::DefinitionReader::getJointParentIndex, master_, std::placeholders::_1);
+    auto getJointParentIndex = std::bind(&dna::DefinitionReader::getJointParentIndex, output_, std::placeholders::_1);
     // Since GenePools and RawGenes of archetype hold joints in world space we need to convert them to local space
     toLocalSpace(getJointParentIndex, neutralJoints);
 
@@ -76,8 +76,8 @@ void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gene
     std::for_each(rotations.ys.begin(), rotations.ys.end(), toDegrees);
     std::for_each(rotations.zs.begin(), rotations.zs.end(), toDegrees);
 
-    master->setNeutralJointTranslations(std::move(neutralJoints.translations));
-    master->setNeutralJointRotations(std::move(neutralJoints.rotations));
+    output->setNeutralJointTranslations(std::move(neutralJoints.translations));
+    output->setNeutralJointRotations(std::move(neutralJoints.rotations));
 }
 
 template class NeutralJointSplicer<CalculationType::Scalar>;

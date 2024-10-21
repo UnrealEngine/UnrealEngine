@@ -33,50 +33,50 @@ class GeneSplicer final {
             @brief Run all the individual splicers.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void splice(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void splice(const SpliceData* spliceData, GeneSplicerDNAReader* output);
         /**
             @brief Run only the neutral mesh splicer.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void spliceNeutralMeshes(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void spliceNeutralMeshes(const SpliceData* spliceData, GeneSplicerDNAReader* output);
         /**
             @brief Run only the blend shape splicer.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void spliceBlendShapes(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void spliceBlendShapes(const SpliceData* spliceData, GeneSplicerDNAReader* output);
         /**
             @brief Run only the neutral joint splicer.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void spliceNeutralJoints(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void spliceNeutralJoints(const SpliceData* spliceData, GeneSplicerDNAReader* output);
         /**
             @brief Run only the joint behavior splicer.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void spliceJointBehavior(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void spliceJointBehavior(const SpliceData* spliceData, GeneSplicerDNAReader* output);
         /**
             @brief Run only the skin weight splicer.
             @param spliceData
                 Contains all the necessary input data that is used during splicing.
-            @param master
+            @param output
                 Output parameter - the DNA Reader that will contain the spliced DNA data.
         */
-        GSAPI void spliceSkinWeights(const SpliceData* spliceData, GeneSplicerDNAReader* master);
+        GSAPI void spliceSkinWeights(const SpliceData* spliceData, GeneSplicerDNAReader* output);
 
     private:
         class Impl;

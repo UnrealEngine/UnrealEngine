@@ -32,7 +32,7 @@ class SkinWeightMeshSplicer {
     public:
         SkinWeightMeshSplicer(ConstArrayView<const PoolSpliceParamsImpl*> pools, std::uint16_t meshIndex, MemoryResource* memRes);
         Vector<RawVertexSkinWeights> spliceMesh(const Vector<RawVertexSkinWeights>& baseArchetypeMeshSkinWeights,
-                                                MemoryResource* masterMemRes) const;
+                                                MemoryResource* outputMemRes) const;
 
     private:
         ConstArrayView<std::uint16_t> getJointIndices(std::uint32_t vertexIndex) const;
@@ -41,7 +41,7 @@ class SkinWeightMeshSplicer {
         void prune(RawVertexSkinWeights& vtxRes) const;
         VBlock<16> spliceAndNormalize(std::uint32_t blockIndex, AlignedVBlock16Vector& blockResult) const;
 
-        void spliceBlock(std::uint32_t blockIndex, ArrayView<RawVertexSkinWeights> masterBlock) const;
+        void spliceBlock(std::uint32_t blockIndex, ArrayView<RawVertexSkinWeights> outputBlock) const;
 
     private:
         Vector<GenePoolDetails> genePools;

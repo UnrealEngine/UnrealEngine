@@ -88,9 +88,9 @@ class FilteredIterator {
 
 
 template<CalculationType CT>
-void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master_) {
-    auto master = static_cast<GeneSplicerDNAReaderImpl*>(master_);
-    auto masterMemRes = master->getMemoryResource();
+void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output_) {
+    auto output = static_cast<GeneSplicerDNAReaderImpl*>(output_);
+    auto outputMemRes = output->getMemoryResource();
 
     const auto& baseArch = spliceData->getBaseArchetype();
     auto baseArchBlendShapes = baseArch.getBlendShapeTargets();
@@ -99,11 +99,11 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
             return pool->getGenePool()->getBlendShapeTargetCount(meshIndex) ==
                    baseArchetype.getBlendShapeTargets()[meshIndex].size();
         };
-    auto poolsToSplicePerMesh = filterPoolSpliceParamsPerMesh(spliceData, blendShapePredicate, masterMemRes);
+    auto poolsToSplicePerMesh = filterPoolSpliceParamsPerMesh(spliceData, blendShapePredicate, outputMemRes);
 
     for (std::uint16_t meshIdx = 0u; meshIdx <  poolsToSplicePerMesh.rowCount(); meshIdx++) {
         Vector<RawBlendShapeTarget> resultingBlendShapeTargets =
-            constructBlendShapeTargetsWithPadding(baseArchBlendShapes[meshIdx], masterMemRes);
+            constructBlendShapeTargetsWithPadding(baseArchBlendShapes[meshIdx], outputMemRes);
 
         auto poolParams = poolsToSplicePerMesh[meshIdx];
 
@@ -179,7 +179,7 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
             }
             resultDeltas.resize(resultIndices.size());
         }
-        master->setBlendShapeTargets(meshIdx, std::move(resultingBlendShapeTargets));
+        output->setBlendShapeTargets(meshIdx, std::move(resultingBlendShapeTargets));
     }
 }
 

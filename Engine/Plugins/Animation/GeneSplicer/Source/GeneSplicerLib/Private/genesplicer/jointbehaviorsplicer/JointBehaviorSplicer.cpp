@@ -133,16 +133,16 @@ struct OutputIndexSplicer<CalculationType::SSE> {
 }  // namespace
 
 template<CalculationType CT>
-void JointBehaviorSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master_) {
-    auto master = static_cast<GeneSplicerDNAReaderImpl*>(master_);
-    auto masterMemRes = master->getMemoryResource();
+void JointBehaviorSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output_) {
+    auto output = static_cast<GeneSplicerDNAReaderImpl*>(output_);
+    auto outputMemRes = output->getMemoryResource();
 
     const auto& baseArchJointGroups = spliceData->getBaseArchetype().getJointGroups();
-    Vector<RawJointGroup> resultingJointGroups{baseArchJointGroups.begin(), baseArchJointGroups.end(), masterMemRes};
+    Vector<RawJointGroup> resultingJointGroups{baseArchJointGroups.begin(), baseArchJointGroups.end(), outputMemRes};
     auto pools = spliceData->getAllPoolParams();
 
     std::uint16_t jointCount = spliceData->getBaseArchetype().getJointCount();
-    Vector<std::uint16_t> jointToGroupMapping{jointCount, {}, masterMemRes};
+    Vector<std::uint16_t> jointToGroupMapping{jointCount, {}, outputMemRes};
 
     for (std::uint16_t jointGroupIdx = 0u; jointGroupIdx < resultingJointGroups.size(); jointGroupIdx++) {
         for (auto jointIndex : resultingJointGroups[jointGroupIdx].jointIndices) {
@@ -206,7 +206,7 @@ void JointBehaviorSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gen
             }
         }
     }
-    master->setJointGroups(std::move(resultingJointGroups));
+    output->setJointGroups(std::move(resultingJointGroups));
 }
 
 template class JointBehaviorSplicer<CalculationType::Scalar>;

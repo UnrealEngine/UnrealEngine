@@ -47,12 +47,12 @@ class GeneSplicer::Impl {
         }
 
         static void destroy(Impl* instance);
-        void splice(const SpliceData& spliceData, GeneSplicerDNAReader* master);
-        void spliceNeutralJoints(const SpliceData& spliceData, GeneSplicerDNAReader* master);
-        void spliceNeutralMeshes(const SpliceData& spliceData, GeneSplicerDNAReader* master);
-        void spliceBlendShapes(const SpliceData& spliceData, GeneSplicerDNAReader* master);
-        void spliceJointBehavior(const SpliceData& spliceData, GeneSplicerDNAReader* master);
-        void spliceSkinWeights(const SpliceData& spliceData, GeneSplicerDNAReader* master);
+        void splice(const SpliceData& spliceData, GeneSplicerDNAReader* output);
+        void spliceNeutralJoints(const SpliceData& spliceData, GeneSplicerDNAReader* output);
+        void spliceNeutralMeshes(const SpliceData& spliceData, GeneSplicerDNAReader* output);
+        void spliceBlendShapes(const SpliceData& spliceData, GeneSplicerDNAReader* output);
+        void spliceJointBehavior(const SpliceData& spliceData, GeneSplicerDNAReader* output);
+        void spliceSkinWeights(const SpliceData& spliceData, GeneSplicerDNAReader* output);
 
     private:
         MemoryResource* memRes;

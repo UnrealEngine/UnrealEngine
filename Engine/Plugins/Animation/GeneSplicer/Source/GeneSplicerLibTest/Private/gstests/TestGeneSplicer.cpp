@@ -44,7 +44,7 @@ class TestGeneSplicer : public ::testing::TestWithParam<CalculationType> {
             }
 
             archetype = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
-            master = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(archetype.get(), &memRes));
+            output = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(archetype.get(), &memRes));
             expected = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::expected));
             regionAffiliations.reset(new MockedRegionAffiliationReader{});
             Vector<GenePoolMask> poolMasks {GenePoolMask::NeutralMeshes,
@@ -74,7 +74,7 @@ class TestGeneSplicer : public ::testing::TestWithParam<CalculationType> {
         AlignedMemoryResource memRes;
         Vector<FixtureReaderPtr> smartDNAPtrs;
         Vector<const Reader*> dnaRawPtrs;
-        ScopedPtr<GeneSplicerDNAReader> master;
+        ScopedPtr<GeneSplicerDNAReader> output;
         ScopedPtr<FixtureReader> archetype;
         ScopedPtr<FixtureReader> expected;
         SpliceData spliceData;
@@ -86,29 +86,29 @@ class TestGeneSplicer : public ::testing::TestWithParam<CalculationType> {
 };
 
 TEST_P(TestGeneSplicer, NeutralMeshSplicer) {
-    geneSplicer.spliceNeutralMeshes(&spliceData, master.get());
-    assertNeutralMeshes(master.get(), expected.get(), threshold);
+    geneSplicer.spliceNeutralMeshes(&spliceData, output.get());
+    assertNeutralMeshes(output.get(), expected.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, BlendShapeSplicer) {
-    geneSplicer.spliceBlendShapes(&spliceData, master.get());
-    assertBlendShapeTargets(master.get(), expected.get(), threshold);
+    geneSplicer.spliceBlendShapes(&spliceData, output.get());
+    assertBlendShapeTargets(output.get(), expected.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, JointBehaviorSplicer) {
-    geneSplicer.spliceJointBehavior(&spliceData, master.get());
-    assertJointBehavior(master.get(), expected.get(), threshold);
+    geneSplicer.spliceJointBehavior(&spliceData, output.get());
+    assertJointBehavior(output.get(), expected.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, NeutralJointSplicer) {
-    geneSplicer.spliceNeutralJoints(&spliceData, master.get());
-    assertNeutralJointTranslations(master.get(), expected.get(), threshold);
-    assertNeutralJointRotations(master.get(), expected.get(), threshold);
+    geneSplicer.spliceNeutralJoints(&spliceData, output.get());
+    assertNeutralJointTranslations(output.get(), expected.get(), threshold);
+    assertNeutralJointRotations(output.get(), expected.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, SkinWeightSplicer) {
-    geneSplicer.spliceSkinWeights(&spliceData, master.get());
-    assertSkinWeights(master.get(), expected.get(), threshold);
+    geneSplicer.spliceSkinWeights(&spliceData, output.get());
+    assertSkinWeights(output.get(), expected.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, SkinWeightSplicer0Weights) {
@@ -119,8 +119,8 @@ TEST_P(TestGeneSplicer, SkinWeightSplicer0Weights) {
     auto poolName = std::to_string(static_cast<std::uint32_t>(GenePoolMask::SkinWeights));
     spliceData.getPoolParams(poolName.c_str())->setSpliceWeights(0u, spliceWeights.data(),
                                                                  static_cast<std::uint32_t>(spliceWeights.size()));
-    geneSplicer.spliceSkinWeights(&spliceData, master.get());
-    assertSkinWeights(master.get(), archetype.get(), threshold);
+    geneSplicer.spliceSkinWeights(&spliceData, output.get());
+    assertSkinWeights(output.get(), archetype.get(), threshold);
 }
 
 

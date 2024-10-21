@@ -18,7 +18,7 @@ class NeutralMeshSplicer : public Splicer {
     public:
         using Splicer::Splicer;
 
-        void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master) override;
+        void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) override;
 };
 
 }  // namespace gs4

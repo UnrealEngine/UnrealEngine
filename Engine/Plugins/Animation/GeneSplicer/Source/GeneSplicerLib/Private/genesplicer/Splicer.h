@@ -17,7 +17,7 @@ class SpliceData;
 class Splicer {
     public:
         explicit Splicer(MemoryResource* memRes);
-        virtual void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master) = 0;
+        virtual void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) = 0;
         virtual ~Splicer();
 
     protected:

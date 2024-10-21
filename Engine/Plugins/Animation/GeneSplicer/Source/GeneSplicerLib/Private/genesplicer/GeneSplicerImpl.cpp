@@ -28,32 +28,32 @@ void GeneSplicer::Impl::destroy(GeneSplicer::Impl* instance) {
     alloc.deleteObject(instance);
 }
 
-void GeneSplicer::Impl::splice(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    spliceNeutralMeshes(spliceData, master);
-    spliceBlendShapes(spliceData, master);
-    spliceNeutralJoints(spliceData, master);
-    spliceJointBehavior(spliceData, master);
-    spliceSkinWeights(spliceData, master);
+void GeneSplicer::Impl::splice(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    spliceNeutralMeshes(spliceData, output);
+    spliceBlendShapes(spliceData, output);
+    spliceNeutralJoints(spliceData, output);
+    spliceJointBehavior(spliceData, output);
+    spliceSkinWeights(spliceData, output);
 }
 
-void GeneSplicer::Impl::spliceNeutralMeshes(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    neutralMeshSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), master);
+void GeneSplicer::Impl::spliceNeutralMeshes(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    neutralMeshSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), output);
 }
 
-void GeneSplicer::Impl::spliceBlendShapes(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    blendShapeSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), master);
+void GeneSplicer::Impl::spliceBlendShapes(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    blendShapeSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), output);
 }
 
-void GeneSplicer::Impl::spliceNeutralJoints(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    neutralJointSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), master);
+void GeneSplicer::Impl::spliceNeutralJoints(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    neutralJointSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), output);
 }
 
-void GeneSplicer::Impl::spliceJointBehavior(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    jointBehaviorSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), master);
+void GeneSplicer::Impl::spliceJointBehavior(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    jointBehaviorSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), output);
 }
 
-void GeneSplicer::Impl::spliceSkinWeights(const SpliceData& spliceData, GeneSplicerDNAReader* master) {
-    skinWeightSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), master);
+void GeneSplicer::Impl::spliceSkinWeights(const SpliceData& spliceData, GeneSplicerDNAReader* output) {
+    skinWeightSplicer.get()->splice(PImplExtractor<SpliceData>::get(spliceData), output);
 }
 
 }  // namespace gs4

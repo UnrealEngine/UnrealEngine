@@ -33,22 +33,22 @@
 namespace gs4 {
 
 template<CalculationType CT>
-void SkinWeightSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* master_) {
-    auto master = static_cast<GeneSplicerDNAReaderImpl*>(master_);
-    auto masterMemRes = master->getMemoryResource();
+void SkinWeightSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output_) {
+    auto output = static_cast<GeneSplicerDNAReaderImpl*>(output_);
+    auto outputMemRes = output->getMemoryResource();
 
     const auto& baseArch = spliceData->getBaseArchetype();
 
     auto skinWeightPredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
             return baseArchetype.getSkinWeightsCount(meshIndex) == pool->getGenePool()->getSkinWeightsCount(meshIndex);
         };
-    auto poolsToSplice = filterPoolSpliceParamsPerMesh(spliceData, skinWeightPredicate, masterMemRes);
+    auto poolsToSplice = filterPoolSpliceParamsPerMesh(spliceData, skinWeightPredicate, outputMemRes);
 
     for (std::uint16_t meshIdx = 0u; meshIdx <  baseArch.getMeshCount(); meshIdx++) {
         auto baseArchSkinWeights = baseArch.getSkinWeights();
-        SkinWeightMeshSplicer<CT> meshSkinWeightPoolViewer{poolsToSplice[meshIdx], meshIdx, masterMemRes};
-        auto meshResult = meshSkinWeightPoolViewer.spliceMesh(baseArchSkinWeights[meshIdx], masterMemRes);
-        master->setSkinWeights(meshIdx, std::move(meshResult));
+        SkinWeightMeshSplicer<CT> meshSkinWeightPoolViewer{poolsToSplice[meshIdx], meshIdx, outputMemRes};
+        auto meshResult = meshSkinWeightPoolViewer.spliceMesh(baseArchSkinWeights[meshIdx], outputMemRes);
+        output->setSkinWeights(meshIdx, std::move(meshResult));
     }
 }
 

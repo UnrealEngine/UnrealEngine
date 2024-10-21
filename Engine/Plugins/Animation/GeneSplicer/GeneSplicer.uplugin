@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
 	"Version": 9.8,
-	"VersionName": "9.8.0",
-	"FriendlyName": "GeneSplicer Plugin v9.8.0",
+	"VersionName": "9.8.2",
+	"FriendlyName": "GeneSplicer Plugin v9.8.2",
 	"Description": "3Lateral GeneSplicer plugin for facial animation",
 	"Category": "Animation",
 	"CreatedBy": "3Lateral",
