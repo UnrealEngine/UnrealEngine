@@ -185,10 +185,7 @@ public:
 	}
 
 	/** Sets a flag indicating that this archive contains data required to be gathered for localization. */
-	void ThisRequiresLocalizationGather()
-	{
-		ArRequiresLocalizationGather = true;
-	}
+	CORE_API void ThisRequiresLocalizationGather();
 
 	/**
 	 * Called to retrieve the archetype from the event driven loader. 
@@ -376,7 +373,9 @@ public:
 	/** Returns true if this archive contains data required to be gathered for localization. */
 	FORCEINLINE bool RequiresLocalizationGather() const
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ArRequiresLocalizationGather;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Returns true if this archive should always swap bytes, ignoring endian rules. */
@@ -842,6 +841,7 @@ public:
 	uint8 ArContainsMap : 1;
 
 	/** Used to determine whether FArchive contains data required to be gathered for localization. */
+	UE_DEPRECATED(5.6, "Public access to ArRequiresLocalizationGather has been deprecated - please use Ar.RequiresLocalizationGather() and Ar.ThisRequiresLocalizationGather() for getting and setting respectively.")
 	uint8 ArRequiresLocalizationGather : 1;
 
 	/** Whether we should forcefully swap bytes. */
@@ -2103,7 +2103,9 @@ public:
 	using FArchiveState::ArIsCriticalError;
 	using FArchiveState::ArContainsCode;
 	using FArchiveState::ArContainsMap;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	using FArchiveState::ArRequiresLocalizationGather;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	using FArchiveState::ArForceByteSwapping;
 	using FArchiveState::ArIgnoreArchetypeRef;
 	using FArchiveState::ArNoDelta;

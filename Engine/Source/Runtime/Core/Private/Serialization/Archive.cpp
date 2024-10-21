@@ -169,7 +169,9 @@ void FArchiveState::Reset()
 	ArIsCriticalError					= false;
 	ArContainsCode						= false;
 	ArContainsMap						= false;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ArRequiresLocalizationGather		= false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArForceByteSwapping					= false;
 	ArSerializingDefaults				= false;
 	ArIgnoreArchetypeRef				= false;
@@ -230,7 +232,9 @@ void FArchiveState::CopyTrivialFArchiveStatusMembers(const FArchiveState& Archiv
 	ArIsCriticalError                    = ArchiveToCopy.ArIsCriticalError;
 	ArContainsCode                       = ArchiveToCopy.ArContainsCode;
 	ArContainsMap                        = ArchiveToCopy.ArContainsMap;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ArRequiresLocalizationGather         = ArchiveToCopy.ArRequiresLocalizationGather;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArForceByteSwapping                  = ArchiveToCopy.ArForceByteSwapping;
 	ArSerializingDefaults                = ArchiveToCopy.ArSerializingDefaults;
 	ArIgnoreArchetypeRef                 = ArchiveToCopy.ArIgnoreArchetypeRef;
@@ -1423,6 +1427,13 @@ void FArchive::LogfImpl(const TCHAR* Fmt, ...)
 
 	// Free temporary buffers.
 	FMemory::SystemFree( Buffer );
+}
+
+void FArchiveState::ThisRequiresLocalizationGather()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ForEachState([](FArchiveState& State) { State.ArRequiresLocalizationGather = true; });
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FArchiveState::SetUEVer(FPackageFileVersion InVer)
