@@ -844,7 +844,9 @@ public:
 			FWriteAccessScope WriteScope = D.GetWriteAccessScope();
 			Ar << D.InvocationList;
 			// After loading the delegate, clean up the list to make sure there are no bad object references
-			if (Ar.IsLoading())
+			// unless the archive is used to migrate remote objects in which case we don't want to resolve weak object pointers
+			// which may be pointing to objects that haven't been migrated yet
+			if (Ar.IsLoading() && !Ar.IsMigratingRemoteObjects())
 			{
 				D.CompactInvocationList();
 			}

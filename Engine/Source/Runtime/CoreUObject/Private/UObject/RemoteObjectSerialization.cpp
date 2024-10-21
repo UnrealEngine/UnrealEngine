@@ -225,6 +225,7 @@ public:
 
 		SetIsPersistent(false);
 		SetUseUnversionedPropertySerialization(true);
+		SetMigratingRemoteObjects(true);
 	}
 
 	virtual ~FArchiveRemoteObjectWriter()
@@ -366,7 +367,13 @@ public:
 	}
 	virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { return FArchiveUObject::SerializeWeakObjectPtr(*this, Value); }
+	virtual FArchive& operator<<(FWeakObjectPtr& Value) override
+	{
+		FObjectPtr Ptr(Value.Get(/** bEvenIfGarbage */ true));
+		WriteObjectReference(Ptr);
+
+		return *this;
+	}
 };
 
 struct FRemoteObjectWriterScope
@@ -483,6 +490,7 @@ public:
 	{
 		SetIsPersistent(false);
 		SetUseUnversionedPropertySerialization(true);
+		SetMigratingRemoteObjects(true);
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -511,7 +519,24 @@ public:
 
 	virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { return FArchiveUObject::SerializeWeakObjectPtr(*this, Value); }
+	virtual FArchive& operator<<(FWeakObjectPtr& Value) override 
+	{
+		FObjectPtr Ptr;
+		ReadObjectReference(Ptr);
+
+		if (Ptr.IsResolved())
+		{
+			Value = Ptr.Get();
+		}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		else
+		{
+			Value = FWeakObjectPtr(Ptr.GetRemoteId());
+		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
+		return *this;
+	}
 };
 
 /**

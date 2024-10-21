@@ -108,6 +108,18 @@ public:
 	 */
 	FWeakObjectPtr(const FWeakObjectPtr& Other) = default;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	explicit FWeakObjectPtr(FRemoteObjectId RemoteId)
+	{
+		// When using remote object handles both ObjectIndex and SerialNumber are not used when comparing weak object pointers
+		// ObjectIndex is used for performance only and will be updated when this weak pointer is accessed
+		// SerialNumber will also get updated when this weak pointer is resolved
+		ObjectIndex = 0;		
+		ObjectSerialNumber = 0;
+		ObjectRemoteId = RemoteId;
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	/**
 	 * Reset the weak pointer back to the null state
 	 */

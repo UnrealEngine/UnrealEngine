@@ -179,8 +179,6 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 			FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
 			checkf(ObjectItem->GetRemoteId() == ObjectRemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
 				*ResolvedObject->GetPathName(), *ObjectItem->GetRemoteId().ToString(), *ObjectRemoteId.ToString());
-			checkf(ObjectItem->GetSerialNumber() == ObjectSerialNumber, TEXT("Resolved remote object %s has a different serial number (%d) than the weak object pointer that resolved it (%d)"),
-				*ResolvedObject->GetPathName(), ObjectItem->GetSerialNumber(), ObjectSerialNumber);
 			if (ObjectIndex != NewIndex)
 			{
 				// Currently we can't just rely on object id to resolve weak object pointers and we don't want to heep hitting the resolve path
@@ -189,6 +187,12 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 				// ObjectIndex also serves as an optimization because it's faster than hash table lookup.
 				// With RemoteId neither ObjectIndex nor SerialNumber is used for FWeakObjectPtr comparisons/hash value calculation
 				FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectIndex, NewIndex);
+			}
+			if (ObjectSerialNumber != ObjectItem->GetSerialNumber())
+			{
+				checkf(ObjectSerialNumber == 0, TEXT("Attempting to change existing and valid serial number %d to %d when resolving remote object %s (%s)"),
+					ObjectSerialNumber, ObjectItem->GetSerialNumber(), *ResolvedObject->GetPathName(), *ObjectRemoteId.ToString());
+				FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectSerialNumber, ObjectItem->GetSerialNumber());
 			}
 			return ObjectItem;
 		}
