@@ -950,71 +950,83 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 
 				const FVector Delta = InEnd - InStart;
 				const float DeltaMag = Delta.Size();
-				if (DeltaMag > UE_KINDA_SMALL_NUMBER)
+				
+				const FTransform ActorTM(Actor->GetGameThreadAPI().R(), Actor->GetGameThreadAPI().X());
+
+				UPrimitiveComponent* OwnerComponentInst = InInstance->OwnerComponent.Get();
+				FTransform StartTM(ShapeAdapter.GetGeomOrientation(), InStart);
+				FTransform CompTM(OwnerComponentInst->GetComponentTransform());
+
+				const Chaos::FVec3 Dir = DeltaMag > 0 ? (Delta / DeltaMag) : Chaos::FVec3(1, 0, 0);
+
+				FSweepHit Hit;
+				Hit.Distance = TNumericLimits<float>::Max();
+
+				// Get all the shapes from the actor
+				PhysicsInterfaceTypes::FInlineShapeArray Shapes;
+				// #PHYS2 - SHAPES - Resolve this function to not use px stuff
+				const int32 NumShapes = FillInlineShapeArray_AssumesLocked(Shapes, Actor); // #PHYS2 - Need a lock/execute here?
+
+				// Iterate over each shape
+				for (int32 ShapeIdx = 0; ShapeIdx < NumShapes; ShapeIdx++)
 				{
-					const FTransform ActorTM(Actor->GetGameThreadAPI().R(), Actor->GetGameThreadAPI().X());
+					FPhysicsShapeReference_Chaos& ShapeRef = Shapes[ShapeIdx];
+					Chaos::FPerShapeData* Shape = ShapeRef.Shape;
+					check(Shape);
 
-					UPrimitiveComponent* OwnerComponentInst = InInstance->OwnerComponent.Get();
-					FTransform StartTM(ShapeAdapter.GetGeomOrientation(), InStart);
-					FTransform CompTM(OwnerComponentInst->GetComponentTransform());
-
-					Chaos::FVec3 Dir = Delta / DeltaMag;
-
-					FSweepHit Hit;
-
-					// Get all the shapes from the actor
-					PhysicsInterfaceTypes::FInlineShapeArray Shapes;
-					// #PHYS2 - SHAPES - Resolve this function to not use px stuff
-					const int32 NumShapes = FillInlineShapeArray_AssumesLocked(Shapes, Actor); // #PHYS2 - Need a lock/execute here?
-
-					// Iterate over each shape
-					for (int32 ShapeIdx = 0; ShapeIdx < NumShapes; ShapeIdx++)
+					// Skip shapes not bound to this instance
+					if (!TargetInstance->IsShapeBoundToBody(ShapeRef))
 					{
-						FPhysicsShapeReference_Chaos& ShapeRef = Shapes[ShapeIdx];
-						Chaos::FPerShapeData* Shape = ShapeRef.Shape;
-						check(Shape);
+						continue;
+					}
 
-						// Skip shapes not bound to this instance
-						if (!TargetInstance->IsShapeBoundToBody(ShapeRef))
-						{
-							continue;
-						}
+					// Filter so we trace against the right kind of collision
+					FCollisionFilterData ShapeFilter = Shape->GetQueryData();
+					const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
+					const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
+					if ((bSweepComplex && bShapeIsComplex) || (!bSweepComplex && bShapeIsSimple))
+					{
+						//question: this is returning first result, is that valid? Keeping it the same as physx for now
+						Chaos::FVec3 WorldPosition;
+						Chaos::FVec3 WorldNormal;
+						Chaos::FReal Distance;
+						int32 FaceIdx;
+						Chaos::FVec3 FaceNormal;
 
-						// Filter so we trace against the right kind of collision
-						FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-						const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
-						const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
-						if ((bSweepComplex && bShapeIsComplex) || (!bSweepComplex && bShapeIsSimple))
-						{
-							//question: this is returning first result, is that valid? Keeping it the same as physx for now
-							Chaos::FVec3 WorldPosition;
-							Chaos::FVec3 WorldNormal;
-							Chaos::FReal Distance;
-							int32 FaceIdx;
-							Chaos::FVec3 FaceNormal;
-							if (Chaos::Utilities::CastHelper(ShapeAdapter.GetGeometry(), ActorTM, [&](const auto& Downcast, const auto& FullActorTM) { return Chaos::SweepQuery(*Shape->GetGeometry(), FullActorTM, Downcast, StartTM, Dir, DeltaMag, Distance, WorldPosition, WorldNormal, FaceIdx, FaceNormal, 0.f, false); }))
+						// This is what it needs to be, update later...
+						const FPhysicsGeometry& QueryGeometry = ShapeAdapter.GetGeometry();
+						const bool bShapeHit = Chaos::Utilities::CastHelper(QueryGeometry, ActorTM,
+							[&](const auto& Downcast, const auto& FullActorTM)
 							{
-								// we just like to make sure if the hit is made
-								FCollisionFilterData QueryFilter;
-								QueryFilter.Word2 = 0xFFFFF;
-
-								// we don't get Shape information when we access via PShape, so I filled it up
-								Hit.Shape = Shape;
-								Hit.Actor = ShapeRef.ActorRef ? ShapeRef.ActorRef->GetParticle_LowLevel() : nullptr;
-								Hit.WorldPosition = WorldPosition;
-								Hit.WorldNormal = WorldNormal;
-								Hit.Distance = (float)Distance; // we should eventually have the Hit structure to use a Chaos::FReal equivalent instead
-								Hit.FaceIndex = FaceIdx;
-								if (!HadInitialOverlap(Hit))
-								{
-									Hit.FaceIndex = FindFaceIndex(Hit, Dir);
-								}
-								SetFlags(Hit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position | EHitFlags::FaceIndex);
-
-								FTransform StartTransform(InStart);
-								ConvertQueryImpactHit(OwnerComponentInst->GetWorld(), Hit, OutHit, DeltaMag, QueryFilter, InStart, InEnd, nullptr, StartTransform, false, false);
-								bSweepHit = true;
+								return Chaos::SweepQuery(*Shape->GetGeometry(), FullActorTM, Downcast, StartTM, Dir, DeltaMag, Distance, WorldPosition, WorldNormal, FaceIdx, FaceNormal, 0.f, true);
 							}
+						);
+
+						// we should eventually have the Hit structure to use a Chaos::FReal equivalent instead;
+						const float FloatDistance = static_cast<float>(Distance);
+						if (bShapeHit && FloatDistance < Hit.Distance)
+						{
+							// we just like to make sure if the hit is made
+							FCollisionFilterData QueryFilter;
+							QueryFilter.Word2 = 0xFFFFF;
+
+							// we don't get Shape information when we access via PShape, so I filled it up
+							Hit.Shape = Shape;
+							Hit.Actor = ShapeRef.ActorRef ? ShapeRef.ActorRef->GetParticle_LowLevel() : nullptr;
+							Hit.WorldPosition = WorldPosition;
+							Hit.WorldNormal = WorldNormal;
+							Hit.Distance = FloatDistance;
+							Hit.FaceIndex = FaceIdx;
+							Hit.FaceNormal = FaceNormal;
+
+							// Always compute the best face index. This used to check for non-initial overlap hits, however there's no reason to do that as we should always have valid data.
+							Hit.FaceIndex = FindFaceIndex(Hit, Dir);
+
+							SetFlags(Hit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position | EHitFlags::FaceIndex);
+
+							FTransform StartTransform(InStart);
+							ConvertQueryImpactHit(OwnerComponentInst->GetWorld(), Hit, OutHit, DeltaMag, QueryFilter, InStart, InEnd, &QueryGeometry, StartTransform, false, false);
+							bSweepHit = true;
 						}
 					}
 				}

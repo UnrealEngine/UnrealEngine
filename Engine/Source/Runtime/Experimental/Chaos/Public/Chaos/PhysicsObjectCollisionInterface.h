@@ -191,24 +191,8 @@ namespace Chaos
 			const FVector Delta = EndPos - StartPos;
 			const FReal DeltaMag = Delta.Size();
 
-			// This maintains compatability with SQ querying code (see TSQVisitor::Visit where it checks Sweeps with 0 length).
-			if (DeltaMag < UE_SMALL_NUMBER)
-			{
-				TArray<ChaosInterface::TThreadOverlapHit<Id>> OverlapHits;
-				FMTDInfo MTDInfo;
-				const bool bOverlap = ShapeOverlapWithMTD(InObjects, InGeom, StartTM, OverlapHits, &MTDInfo);
-				if (!OverlapHits.IsEmpty())
-				{
-					const ChaosInterface::TThreadQueryHit<Id>& OverlapQueryHit = OverlapHits[0];
-					ChaosInterface::TThreadQueryHit<Id>& OutQueryHit = OutBestHit;
-					OutQueryHit = OverlapQueryHit;
-					OutBestHit.WorldNormal = MTDInfo.Normal * MTDInfo.Penetration;
-					OutBestHit.Distance = -MTDInfo.Penetration;
-				}
-				return bOverlap;
-			}
-
-			const FVector Dir = Delta / DeltaMag;
+			const bool bSweepHasLength = DeltaMag > 0.f;
+			const FVector Dir = bSweepHasLength ? (Delta / DeltaMag) : FVector(1, 0, 0);
 
 			OutBestHit.Distance = TNumericLimits<float>::Max();
 			for (const FConstPhysicsObjectHandle Object : InObjects)
@@ -252,12 +236,13 @@ namespace Chaos
 								OutBestHit.WorldNormal = WorldNormal;
 								OutBestHit.Distance = FloatDistance;
 								OutBestHit.FaceIndex = FaceIdx;
-								if (OutBestHit.Distance > 0.f)
-								{
-									const FVector LocalPosition = WorldTM.InverseTransformPositionNoScale(OutBestHit.WorldPosition);
-									const FVector LocalUnitDir = WorldTM.InverseTransformVectorNoScale(Dir);
-									OutBestHit.FaceIndex = Shape->GetGeometry()->FindMostOpposingFace(LocalPosition, LocalUnitDir, OutBestHit.FaceIndex, 1);
-								}
+								OutBestHit.FaceNormal = FaceNormal;
+
+								// Always compute the best face index. This used to check for non-initial overlap hits, however there's no reason to do that as we should always have valid data.
+								const FVector LocalPosition = WorldTM.InverseTransformPositionNoScale(OutBestHit.WorldPosition);
+								const FVector LocalUnitDir = WorldTM.InverseTransformVectorNoScale(Dir);
+								OutBestHit.FaceIndex = Shape->GetGeometry()->FindMostOpposingFace(LocalPosition, LocalUnitDir, OutBestHit.FaceIndex, 1);
+
 								OutBestHit.Actor = Interface.GetParticle(IterObject);
 							}
 						}
@@ -265,6 +250,12 @@ namespace Chaos
 					}
 				);
 
+				// Previously, when a zero length sweep was performed, normal was scaled by the penetration. 
+				// This preserves that old behavior until we determine if this is needed.
+				if (bHit && !bSweepHasLength)
+				{
+					OutBestHit.WorldNormal = OutBestHit.WorldNormal * -OutBestHit.Distance;
+				}
 			}
 			return bHit;
 		}
