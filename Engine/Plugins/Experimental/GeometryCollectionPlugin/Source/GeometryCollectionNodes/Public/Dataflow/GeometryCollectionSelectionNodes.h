@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowEngine.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowSelection.h"
+#include "Dataflow/DataflowAnyType.h"
 #include "Math/MathFwd.h"
 #include "Math/Sphere.h"
 #include "Dataflow/DataflowConnectionTypes.h"
@@ -73,9 +74,10 @@ enum class ESetOperationEnum : uint8
 /**
  *
  * Runs boolean operation on TransformSelections
- *
+ * Deprecated (5.6) : use the generic CollectionSelectionSetOperation node instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FCollectionTransformSelectionSetOperationDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -109,7 +111,6 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 };
-
 
 /**
  *
@@ -1329,13 +1330,13 @@ public:
 
 };
 
-
 /**
  *
  * Runs boolean operation on VertexSelections
+ * Deprecated (5.6) : use the generic CollectionSelectionSetOperation node instead
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FCollectionVertexSelectionSetOperationDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1515,6 +1516,43 @@ public:
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Runs boolean operation on selection ( support all selection types )
+ *
+ */
+USTRUCT()
+struct FCollectionSelectionSetOperationDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionSetOperationDataflowNode, "CollectionSelectionSetOperation", "GeometryCollection|Selection", "")
+
+private:
+	/** Boolean operation */
+	UPROPERTY(EditAnywhere, Category = "Operation");
+	ESetOperationEnum Operation = ESetOperationEnum::Dataflow_SetOperation_AND;
+
+	/** First Selection object */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowSelectionTypes SelectionA;
+
+	/** Second Selection object */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowSelectionTypes SelectionB;
+
+	/** Array of the selected bone indices after operation*/
+	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = "SelectionA"))
+	FDataflowSelectionTypes Selection;
+
+	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
+	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FCollectionSelectionSetOperationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 namespace UE::Dataflow

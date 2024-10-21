@@ -72,6 +72,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionSetOperationDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionByAttrDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometrySelectionToVertexSelectionDataflowNode);
+
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionSetOperationDataflowNode);
+		
 		// GeometryCollection|Selection
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection|Selection", FLinearColor(1.f, 1.f, 0.05f), CDefaultNodeBodyTintColor);
 	}
@@ -138,7 +141,6 @@ void FCollectionTransformSelectionSetOperationDataflowNode::Evaluate(UE::Dataflo
 		SetValue(Context, MoveTemp(NewTransformSelection), &TransformSelection);
 	}
 }
-
 
 namespace {
 	struct BoneInfo {
@@ -1386,3 +1388,74 @@ void FGeometrySelectionToVertexSelectionDataflowNode::Evaluate(UE::Dataflow::FCo
 		SetValue(Context, MoveTemp(InVertexSelection), &VertexSelection);
 	}
 }
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCollectionSelectionSetOperationDataflowNode::FCollectionSelectionSetOperationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&SelectionA);
+	RegisterInputConnection(&SelectionB);
+	RegisterOutputConnection(&Selection, &SelectionA);
+}
+
+void FCollectionSelectionSetOperationDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Selection))
+	{
+		const FDataflowSelection& InSelectionA = GetValue(Context, &SelectionA);
+		const FDataflowSelection& InSelectionB = GetValue(Context, &SelectionB);
+		ensure(FindInput(&SelectionA)->GetType() == FindInput(&SelectionB)->GetType());
+		ensure(FindOutput(&Selection)->GetType() == FindInput(&SelectionA)->GetType());
+
+		FDataflowSelection OutSelection;
+
+		if (InSelectionA.Num() == InSelectionB.Num())
+		{
+			switch (Operation)
+			{
+			case ESetOperationEnum::Dataflow_SetOperation_AND:
+				InSelectionA.AND(InSelectionB, OutSelection);
+				break;
+			case ESetOperationEnum::Dataflow_SetOperation_OR:
+				InSelectionA.OR(InSelectionB, OutSelection);
+				break;
+			case ESetOperationEnum::Dataflow_SetOperation_XOR:
+				InSelectionA.XOR(InSelectionB, OutSelection);
+				break;
+			case ESetOperationEnum::Dataflow_SetOperation_Subtract:
+				InSelectionA.Subtract(InSelectionB, OutSelection);
+				break;
+			}
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("Dataflow: CollectionSelectionSetOperationDataflowNode : Input Selections have different number of elements."));
+		}
+
+		SetValue(Context, MoveTemp(OutSelection), &Selection);
+	}
+}
+
+bool FCollectionSelectionSetOperationDataflowNode::OnInputTypeChanged(const FDataflowInput* Input)
+{
+	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
+	// need to disable the warning for static analysis ( V792 warning )
+	return bool(
+		SetInputConcreteType(&SelectionA, Input->GetType())
+		| SetInputConcreteType(&SelectionB, Input->GetType()) //-V792
+		| SetOutputConcreteType(&Selection, Input->GetType()) //-V792
+		);
+}
+
+bool FCollectionSelectionSetOperationDataflowNode::OnOutputTypeChanged(const FDataflowOutput* Input)
+{
+	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
+	// need to disable the warning for static analysis ( V792 warning )
+	return bool(
+		SetInputConcreteType(&SelectionA, Input->GetType())
+		| SetInputConcreteType(&SelectionB, Input->GetType()) //-V792
+		);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
