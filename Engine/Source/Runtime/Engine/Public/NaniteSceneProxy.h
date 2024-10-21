@@ -24,9 +24,14 @@ enum ECollisionTraceFlag : int;
 enum EMaterialDomain : int;
 struct FStaticMeshVertexFactories;
 using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
+struct FStaticMeshVertexBuffers;
+struct FStaticMeshSection;
+class FStaticMeshSectionArray;
 struct FStaticMeshSceneProxyDesc;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FSkinnedMeshSceneProxyDesc;
+class FRawStaticIndexBuffer;
+struct FAdditionalStaticMeshIndexBuffers;
 
 namespace Nanite
 {
@@ -522,15 +527,6 @@ protected:
 #endif // RHI_RAYTRACING
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
-	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
-	ENGINE_API uint32 SetMeshElementGeometrySource(
-		int32 LODIndex,
-		int32 ElementIndex,
-		bool bWireframe,
-		bool bUseInversedIndices,
-		const ::FVertexFactory* VertexFactory,
-		FMeshBatch& OutMeshElement) const;
-
 	ENGINE_API bool IsReversedCullingNeeded(bool bUseReversedIndices) const;
 #endif
 
@@ -646,13 +642,32 @@ protected:
 		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> OverrideColorVFUniformBuffer;
 
 		FFallbackLODInfo(
-			const FStaticMeshSceneProxyDesc* InProxyDEsc,
-			const FStaticMeshVertexFactoriesArray& InLODVertexFactories,
+			const FStaticMeshSceneProxyDesc& InProxyDesc,
+			const FStaticMeshVertexBuffers& InVertexBuffers,
+			const FStaticMeshSectionArray& InSections,
+			const FStaticMeshVertexFactories& InVertexFactories,
 			int32 InLODIndex,
 			int32 InClampedMinLOD
 		);
 	};
 
+	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
+	uint32 SetMeshElementGeometrySource(
+		const FStaticMeshSection& Section,
+		const FFallbackLODInfo::FSectionInfo& SectionInfo,
+		const FRawStaticIndexBuffer& IndexBuffer,
+		const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
+		const ::FVertexFactory* VertexFactory,
+		bool bWireframe,
+		bool bUseReversedIndices,
+		FMeshBatch& OutMeshElement) const;
+#endif
+
+#if RHI_RAYTRACING
+	TArray<FFallbackLODInfo> RayTracingFallbackLODs;
+#endif
+
+#if NANITE_ENABLE_DEBUG_RENDERING
 	TArray<FFallbackLODInfo> FallbackLODs;
 #endif
 };

@@ -808,31 +808,40 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	ClampedMinLOD = FMath::Clamp(EffectiveMinLOD, FirstAvailableLOD, RenderData->LODResources.Num() - 1);
 
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed() && ProxyDesc.GetStaticMesh()->bSupportRayTracing && RenderData->LODResources[ClampedMinLOD].GetNumVertices())
-	{
-		bHasRayTracingInstances = true;
+	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
 
+	if (IsRayTracingEnabled() && ProxyDesc.GetStaticMesh()->bSupportRayTracing)
+	{
+		check(RenderData->RayTracingProxy != nullptr);
+		bHasRayTracingInstances = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+	}
+
+	if (bHasRayTracingInstances)
+	{
 		CoarseMeshStreamingHandle = (Nanite::CoarseMeshStreamingHandle)ProxyDesc.GetStaticMesh()->GetStreamingIndex();
+
+		// Pre-allocate RayTracingFallbackLODs. Dynamic resize is unsafe as the FFallbackLODInfo constructor queues up a rendering command with a reference to itself.
+		RayTracingFallbackLODs.Reserve(RenderData->RayTracingProxy->LODs.Num());
+
+		for (int32 LODIndex = 0; LODIndex < RenderData->RayTracingProxy->LODs.Num(); LODIndex++)
+		{
+			const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RenderData->RayTracingProxy->LODs[LODIndex];
+
+			new (RayTracingFallbackLODs) FFallbackLODInfo(ProxyDesc, *RayTracingLOD.VertexBuffers, *RayTracingLOD.Sections, (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex], LODIndex, RayTracingClampedMinLOD);
+		}
 	}
 #endif
 
-#if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
-	bool bInitializeFallBackLODs = false;
-#	if RHI_RAYTRACING
-		bInitializeFallBackLODs |= bHasRayTracingInstances;
-#	endif
-#	if NANITE_ENABLE_DEBUG_RENDERING
-		bInitializeFallBackLODs |= true;
-#	endif
-
-	if (bInitializeFallBackLODs)
+#if NANITE_ENABLE_DEBUG_RENDERING
 	{
 		// Pre-allocate FallbackLODs. Dynamic resize is unsafe as the FFallbackLODInfo constructor queues up a rendering command with a reference to itself.
-		FallbackLODs.SetNumUninitialized(RenderData->LODResources.Num());
+		FallbackLODs.Reserve(RenderData->LODResources.Num());
 
 		for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
 		{
-			FFallbackLODInfo* NewLODInfo = new (&FallbackLODs[LODIndex]) FFallbackLODInfo(&ProxyDesc, RenderData->LODVertexFactories, LODIndex, ClampedMinLOD);
+			const FStaticMeshLODResources& LOD = RenderData->LODResources[LODIndex];
+
+			new (FallbackLODs) FFallbackLODInfo(ProxyDesc, LOD.VertexBuffers, LOD.Sections, RenderData->LODVertexFactories[LODIndex], LODIndex, ClampedMinLOD);
 		}
 	}
 #endif
@@ -1176,29 +1185,25 @@ FLightInteraction FSceneProxy::FMeshInfo::GetInteraction(const FLightSceneProxy*
 // Loosely copied from FStaticMeshSceneProxy::FLODInfo::FLODInfo and modified for Nanite fallback
 // TODO: Refactor all this to share common code with Nanite and regular SM scene proxy
 FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
-	const FStaticMeshSceneProxyDesc* InProxyDesc,
-	const FStaticMeshVertexFactoriesArray& InLODVertexFactories,
+	const FStaticMeshSceneProxyDesc& InProxyDesc,
+	const FStaticMeshVertexBuffers& InVertexBuffers,
+	const FStaticMeshSectionArray& InSections,
+	const FStaticMeshVertexFactories& InVertexFactories,
 	int32 LODIndex,
 	int32 InClampedMinLOD
 )
 {
-	const auto FeatureLevel = InProxyDesc->GetScene()->GetFeatureLevel();
-
-	FStaticMeshRenderData* MeshRenderData = InProxyDesc->GetStaticMesh()->GetRenderData();
-	FStaticMeshLODResources& LODModel = MeshRenderData->LODResources[LODIndex];
-	const FStaticMeshVertexFactories& VFs = InLODVertexFactories[LODIndex];
-
-	if (LODIndex < InProxyDesc->LODData.Num() && LODIndex >= InClampedMinLOD)
+	if (LODIndex < InProxyDesc.LODData.Num() && LODIndex >= InClampedMinLOD)
 	{
-		const FStaticMeshComponentLODInfo& ComponentLODInfo = InProxyDesc->LODData[LODIndex];
+		const FStaticMeshComponentLODInfo& ComponentLODInfo = InProxyDesc.LODData[LODIndex];
 
 		// Initialize this LOD's overridden vertex colors, if it has any
 		if (ComponentLODInfo.OverrideVertexColors)
 		{
 			bool bBroken = false;
-			for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+			for (int32 SectionIndex = 0; SectionIndex < InSections.Num(); SectionIndex++)
 			{
-				const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
+				const FStaticMeshSection& Section = InSections[SectionIndex];
 				if (Section.MaxVertexIndex >= ComponentLODInfo.OverrideVertexColors->GetNumVertices())
 				{
 					bBroken = true;
@@ -1214,12 +1219,12 @@ FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
 				if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 				{
 					TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>* UniformBufferPtr = &OverrideColorVFUniformBuffer;
-					const FLocalVertexFactory* LocalVF = &VFs.VertexFactoryOverrideColorVertexBuffer;
+					const FLocalVertexFactory* LocalVF = &InVertexFactories.VertexFactoryOverrideColorVertexBuffer;
 					FColorVertexBuffer* VertexBuffer = OverrideColorVertexBuffer;
 
 					//temp measure to identify nullptr crashes deep in the renderer
-					FString ComponentPathName = InProxyDesc->GetPathName();
-					checkf(LODModel.VertexBuffers.PositionVertexBuffer.GetNumVertices() > 0, TEXT("LOD: %i of PathName: %s has an empty position stream."), LODIndex, *ComponentPathName);
+					FString ComponentPathName = InProxyDesc.GetPathName();
+					checkf(InVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0, TEXT("LOD: %i of PathName: %s has an empty position stream."), LODIndex, *ComponentPathName);
 
 					ENQUEUE_RENDER_COMMAND(FLocalVertexFactoryCopyData)(
 						[UniformBufferPtr, LocalVF, LODIndex, VertexBuffer, ComponentPathName] (FRHICommandListBase&)
@@ -1234,14 +1239,14 @@ FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
 	}
 
 	// Gather the materials applied to the LOD.
-	Sections.Empty(MeshRenderData->LODResources[LODIndex].Sections.Num());
-	for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+	Sections.Empty(InSections.Num());
+	for (int32 SectionIndex = 0; SectionIndex < InSections.Num(); SectionIndex++)
 	{
-		const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
+		const FStaticMeshSection& Section = InSections[SectionIndex];
 		FSectionInfo SectionInfo;
 
 		// Determine the material applied to this element of the LOD.
-		UMaterialInterface* Material = InProxyDesc->GetMaterial(Section.MaterialIndex, /*bDoingNaniteMaterialAudit*/ false, /*bIgnoreNaniteOverrideMaterials*/ true);
+		UMaterialInterface* Material = InProxyDesc.GetMaterial(Section.MaterialIndex, /*bDoingNaniteMaterialAudit*/ false, /*bIgnoreNaniteOverrideMaterials*/ true);
 #if WITH_EDITORONLY_DATA
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
 #endif
@@ -1257,13 +1262,13 @@ FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
 #if WITH_EDITORONLY_DATA
 		if (GIsEditor)
 		{
-			if (InProxyDesc->SelectedEditorMaterial >= 0)
+			if (InProxyDesc.SelectedEditorMaterial >= 0)
 			{
-				SectionInfo.bSelected = (InProxyDesc->SelectedEditorMaterial == Section.MaterialIndex);
+				SectionInfo.bSelected = (InProxyDesc.SelectedEditorMaterial == Section.MaterialIndex);
 			}
 			else
 			{
-				SectionInfo.bSelected = (InProxyDesc->SelectedEditorSection == SectionIndex);
+				SectionInfo.bSelected = (InProxyDesc.SelectedEditorSection == SectionIndex);
 			}
 		}
 #endif
@@ -1488,7 +1493,7 @@ bool FSceneProxy::GetCollisionMeshElement(
 	const bool bUseReversedIndices = false;
 	const bool bDitheredLODTransition = false;
 
-	SetMeshElementGeometrySource(LODIndex, SectionIndex, bWireframe, bUseReversedIndices, VertexFactory, OutMeshBatch);
+	SetMeshElementGeometrySource(Section, ProxyLODInfo.Sections[SectionIndex], LOD.IndexBuffer, LOD.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
 
 	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
 
@@ -1671,7 +1676,7 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 	const FStaticMeshRayTracingProxyLOD& LOD = RenderData->RayTracingProxy->LODs[LODIndex];
 	const FStaticMeshVertexFactories& VFs = (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex];
 
-	const FFallbackLODInfo& FallbackLODInfo = FallbackLODs[LODIndex]; // todo: use RayTracingProxy section info etc
+	const FFallbackLODInfo& FallbackLODInfo = RayTracingFallbackLODs[LODIndex];
 
 	OutMaterials.SetNum(FallbackLODInfo.Sections.Num());
 
@@ -1686,7 +1691,7 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 		const bool bWireframe = false;
 		const bool bUseReversedIndices = false;
 
-		SetMeshElementGeometrySource(LODIndex, SectionIndex, bWireframe, bUseReversedIndices, &VFs.VertexFactory, MeshBatch);
+		SetMeshElementGeometrySource(Section, SectionInfo, *LOD.IndexBuffer, nullptr, &VFs.VertexFactory, bWireframe, bUseReversedIndices, MeshBatch);
 
 		MeshBatch.VertexFactory = &VFs.VertexFactory;
 		MeshBatchElement.VertexFactoryUserData = VFs.VertexFactory.GetUniformBuffer();
@@ -1943,41 +1948,37 @@ RayTracing::GeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() 
 // Loosely copied from FStaticMeshSceneProxy::SetMeshElementGeometrySource and modified for Nanite fallback
 // TODO: Refactor all this to share common code with Nanite and regular SM scene proxy
 uint32 FSceneProxy::SetMeshElementGeometrySource(
-	int32 LODIndex,
-	int32 SectionIndex,
+	const FStaticMeshSection& Section,
+	const FFallbackLODInfo::FSectionInfo& SectionInfo,
+	const FRawStaticIndexBuffer& IndexBuffer,
+	const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
+	const ::FVertexFactory* VertexFactory,
 	bool bWireframe,
 	bool bUseReversedIndices,
-	const ::FVertexFactory* VertexFactory,
 	FMeshBatch& OutMeshElement) const
 {
-	const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
-
-	const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
 	if (Section.NumTriangles == 0)
 	{
 		return 0;
 	}
-
-	const FFallbackLODInfo& LODInfo = FallbackLODs[LODIndex];
-	const FFallbackLODInfo::FSectionInfo& SectionInfo = LODInfo.Sections[SectionIndex];
 
 	FMeshBatchElement& OutMeshBatchElement = OutMeshElement.Elements[0];
 	uint32 NumPrimitives = 0;
 
 	if (bWireframe)
 	{
-		if (LODModel.AdditionalIndexBuffers && LODModel.AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
+		if (AdditionalIndexBuffers && AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
 		{
 			OutMeshElement.Type = PT_LineList;
 			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &LODModel.AdditionalIndexBuffers->WireframeIndexBuffer;
-			NumPrimitives = LODModel.AdditionalIndexBuffers->WireframeIndexBuffer.GetNumIndices() / 2;
+			OutMeshBatchElement.IndexBuffer = &AdditionalIndexBuffers->WireframeIndexBuffer;
+			NumPrimitives = AdditionalIndexBuffers->WireframeIndexBuffer.GetNumIndices() / 2;
 		}
 		else
 		{
 			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &LODModel.IndexBuffer;
-			NumPrimitives = LODModel.IndexBuffer.GetNumIndices() / 3;
+			OutMeshBatchElement.IndexBuffer = &IndexBuffer;
+			NumPrimitives = IndexBuffer.GetNumIndices() / 3;
 
 			OutMeshElement.Type = PT_TriangleList;
 			OutMeshElement.bWireframe = true;
@@ -1988,7 +1989,7 @@ uint32 FSceneProxy::SetMeshElementGeometrySource(
 	{
 		OutMeshElement.Type = PT_TriangleList;
 
-		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &LODModel.AdditionalIndexBuffers->ReversedIndexBuffer : &LODModel.IndexBuffer;
+		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &AdditionalIndexBuffers->ReversedIndexBuffer : &IndexBuffer;
 		OutMeshBatchElement.FirstIndex = Section.FirstIndex;
 		NumPrimitives = Section.NumTriangles;
 	}
