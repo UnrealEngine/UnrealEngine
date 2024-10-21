@@ -52,6 +52,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = General, DisplayName="Apply TSR Lens Distortion")
 	bool bApplyTSRLensDistortion;
 
+	/** When enabled, FXAA is applied on the separate composited render. */
+	UPROPERTY(config, EditAnywhere, Category = General, DisplayName = "Apply FXAA")
+	bool bApplyFXAA;
+
 	/** Primitive component classes that do not support the holdout composite.*/
 	UPROPERTY(config, EditAnywhere, Category = General)
 	TArray<FSoftClassPath> DisabledPrimitiveClasses;

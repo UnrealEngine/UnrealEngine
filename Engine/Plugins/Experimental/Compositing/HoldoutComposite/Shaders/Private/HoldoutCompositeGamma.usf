@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+#ifndef TILE_SIZE
+    #error TILE_SIZE must be defined
+#endif
+
+RWTexture2D<float4> RWOutputTexture;
+uint2 Dimensions;
+float GammaPower;
+
+[numthreads(TILE_SIZE, TILE_SIZE, 1)]
+void MainCS(
+    uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+    if (any(DispatchThreadId >= Dimensions))
+    {
+        return;
+    }
+
+    RWOutputTexture[DispatchThreadId].rgb = pow(RWOutputTexture[DispatchThreadId].rgb, GammaPower);
+}
