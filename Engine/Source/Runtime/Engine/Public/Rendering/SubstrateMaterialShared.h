@@ -38,7 +38,24 @@ enum ESubstrateBsdfFeature
 	ESubstrateBsdfFeature_Eye                              = 1u<<8u,
 	ESubstrateBsdfFeature_EyeIrisNormalPluggedIn           = 1u<<9u,
 	ESubstrateBsdfFeature_EyeIrisTangentPluggedIn          = 1u<<10u,
-	ESubstrateBsdfFeature_Hair                             = 1u<<11u
+	ESubstrateBsdfFeature_Hair                             = 1u<<11u,
+
+	// Complexity masks
+	ESubstrateBsdfFeature_SingleMask =	
+		  ESubstrateBsdfFeature_EdgeColor
+		| ESubstrateBsdfFeature_Fuzz
+		| ESubstrateBsdfFeature_SSS
+		| ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat
+		| ESubstrateBsdfFeature_MFPPluggedIn,
+
+	ESubstrateBsdfFeature_ComplexMask = 
+		  ESubstrateBsdfFeature_Anisotropy
+		| ESubstrateBsdfFeature_SpecularProfile
+		| ESubstrateBsdfFeature_Eye
+		| ESubstrateBsdfFeature_Hair,
+
+	ESubstrateBsdfFeature_ComplexSpecialMask = 
+		  ESubstrateBsdfFeature_Glint
 };
 
 struct FSubstrateOperator

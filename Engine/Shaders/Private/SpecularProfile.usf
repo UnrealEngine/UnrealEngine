@@ -53,7 +53,9 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 uint SampleCount;
 int2 Resolution;
 uint ProfileCount;
-SamplerState TargetSampler;
+#if PERMUTATION_READ_WRITE_ON_ARRAY == 0
+Texture2DArray<float4> SourceTexture;
+#endif
 RWTexture2DArray<float4> TargetTexture;
 StructuredBuffer<float> ProfileSignBuffer;
 
@@ -63,7 +65,11 @@ float3 EvaluateSpecularProfile(float NoV, float NoL, float VoH, float NoH, float
 	uint3 FetchCoord = uint3(ProfileCoord.xy * (Resolution - 1), ProfileCoord.z);
 	FetchCoord.x = clamp(FetchCoord.x, 0u, uint(Resolution.x - 1));
 	FetchCoord.y = clamp(FetchCoord.y, 0u, uint(Resolution.y - 1));
+	#if PERMUTATION_READ_WRITE_ON_ARRAY
 	return TargetTexture[FetchCoord].xyz;
+	#else
+	return SourceTexture[FetchCoord].xyz;
+	#endif
 }
 
 float3 Convolve(float3 V, float3 N, float Roughness, float SpecularProfileId)
@@ -117,7 +123,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const float3 ConvolvedColor = Convolve(V, N, Roughness, SpecularProfileId);
 
 		const uint3 OutCoord = uint3(PixelPos, ProfileIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_ENV);
-		TargetTexture[OutCoord] = float4(ConvolvedColor, 1);		
+		TargetTexture[OutCoord] = float4(ConvolvedColor, 1);
 	}
 }
 #endif

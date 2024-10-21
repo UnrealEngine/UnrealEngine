@@ -957,14 +957,34 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 
 FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetComplexity() const
 {
-	FSubstrateMaterialComplexity Out;
-	Out.bIsComplexSpecial = HasGlint() || HasSpecularProfile();
-	Out.bIsSingle = !HasAnisotropy() && (HasEdgeColor() || HasFuzz() || HasSecondRoughness() || HasMFPPluggedIn() || HasSSS());
-	Out.bIsSimple = !HasAnisotropy();
+	uint32 FeatureMask = ESubstrateBsdfFeature_None;
+	if (HasGlint()) 			{ FeatureMask |= ESubstrateBsdfFeature_Glint; } 
+	if (HasAnisotropy()) 		{ FeatureMask |= ESubstrateBsdfFeature_Anisotropy; } 
+	if (HasSpecularProfile()) 	{ FeatureMask |= ESubstrateBsdfFeature_SpecularProfile; } 
+	if (HasEdgeColor()) 		{ FeatureMask |= ESubstrateBsdfFeature_EdgeColor; } 
+	if (HasFuzz()) 				{ FeatureMask |= ESubstrateBsdfFeature_Fuzz; } 
+	if (HasSecondRoughness()) 	{ FeatureMask |= ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat; } 
+	if (HasMFPPluggedIn()) 		{ FeatureMask |= ESubstrateBsdfFeature_MFPPluggedIn; } 
+	if (HasSSS()) 				{ FeatureMask |= ESubstrateBsdfFeature_SSS; } 
 
-	// Mask out to only have a single possibility
-	Out.bIsSingle &= !Out.bIsComplexSpecial;
-	Out.bIsSimple &= !Out.bIsComplexSpecial && !Out.bIsSingle;
+	FSubstrateMaterialComplexity Out;
+	Out.Reset();
+	if ((FeatureMask & ESubstrateBsdfFeature_ComplexSpecialMask) != 0)
+	{
+		Out.bIsComplexSpecial = true;
+	}
+	else if ((FeatureMask & ESubstrateBsdfFeature_ComplexMask) != 0)
+	{
+		// Nothing
+	}
+	else if ((FeatureMask & ESubstrateBsdfFeature_SingleMask) != 0)
+	{
+		Out.bIsSingle = true;
+	}
+	else
+	{
+		Out.bIsSimple = true;
+	}
 
 	return Out;
 }

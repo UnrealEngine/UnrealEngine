@@ -292,7 +292,7 @@ half3 Substrate_F_GGX(half3 F0, half3 F90, half VoH)
 // Transition from Glint to GGX (0=Glint <-> 1=GGX)
 float SubstrateTransitionGlintToGGX(float GlintValue)
 {
-#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+#if SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 	return saturate(saturate(GlintValue - 0.95f) / 0.05f);
 #else
 	return 1.f;
@@ -303,7 +303,7 @@ float Substrate_D_Glint(FSubstrateBSDFContext BSDFContext, float SafeRoughness, 
 {
 	float OutD = GGX_D;
 
-	#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+	#if SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 	BRANCH
 	if (BSDF_GETHASGLINT(BSDFContext.BSDF))
 	{
@@ -322,7 +322,7 @@ float EvaluateGlintRect(FSubstrateBSDFContext BSDFContext, float SafeRoughness, 
 {
 	float Out = 1.0f;
 
-	#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+	#if SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 	BRANCH
 	if (BSDF_GETHASGLINT(BSDFContext.BSDF))
 	{
@@ -346,7 +346,7 @@ float EvaluateGlintEnv(FSubstrateBSDFContext BSDFContext, float SafeRoughness, i
 {
 	float Out = 1.0f;
 
-#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+#if SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 	BRANCH
 	if (BSDF_GETHASGLINT(BSDFContext.BSDF))
 	{
@@ -378,7 +378,7 @@ float EvaluateGlintEnv(FSubstrateBSDFContext BSDFContext, float SafeRoughness, i
 		Out = lerp(saturate(GlintD), 1.f, TransitionGlintToGGX);
 		// We keep the same SpecularSafeRoughness for single glint environment sampling to match the roughness of the surface overall, especially when the glints becomes infinitely small and thus invisible.
 	}
-#endif // SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+#endif // SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 
 	return Out;
 }
@@ -777,7 +777,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			#endif
 
 			// Lighting LUT
-			#if SUBSTRATE_FASTPATH==0 && SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_SPECPROFILE_ENABLED
+			#if SUBSTRATE_FASTPATH==0 && SUBSTRATE_SPECPROFILE_ENABLED
 			BRANCH
 			if (BSDF_GETHASSPECPROFILE(BSDFContext.BSDF))
 			{
@@ -1631,20 +1631,20 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 				SubstrateEnvLightResult.SpecularColor = F0;
 
 				// Glint shading
-			#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
+			#if SUBSTRATE_GLINTS_ALLOWED && SUBSTRATE_GLINTS_ENABLED
 				{
 					SubstrateEnvLightResult.SpecularWeight *= EvaluateGlintEnv(BSDFContext, SubstrateEnvLightResult.SpecularSafeRoughness, SubstrateEnvLightResult.SpecularDirection);
 				}
-			#endif				
+			#endif
 
 				// Specular profile
-			#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_SPECPROFILE_ENABLED
+			#if SUBSTRATE_SPECPROFILE_ENABLED
 				BRANCH
 				if (BSDF_GETHASSPECPROFILE(BSDFContext.BSDF))
 				{
 					SubstrateEnvLightResult.SpecularWeight *= EvaluateSpecularProfileEnv(SLAB_SPECPROFILEID(BSDFContext.BSDF), BSDFContext.SatNoV, SubstrateEnvLightResult.SpecularSafeRoughness);
 				}
-			#endif // SUBSTRATE_COMPLEXSPECIALPATH
+			#endif
 
 				SubstrateEnvLightResult.SSRSpecularWeight = SubstrateEnvLightResult.SpecularWeight;
 
@@ -1701,13 +1701,13 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 					}
 
 					// Specular profile for haze
-				#if SUBSTRATE_COMPLEXSPECIALPATH && SUBSTRATE_SPECPROFILE_ENABLED
+				#if SUBSTRATE_SPECPROFILE_ENABLED
 					BRANCH
 					if (BSDF_GETHASSPECPROFILE(BSDFContext.BSDF))
 					{
 						SubstrateEnvLightResult.SpecularHazeWeight *= EvaluateSpecularProfileEnv(SLAB_SPECPROFILEID(BSDFContext.BSDF), BSDFContext.SatNoV, SubstrateEnvLightResult.SpecularHazeSafeRoughness);
 					}
-				#endif // SUBSTRATE_COMPLEXSPECIALPATH
+				#endif
 
 				}
 				#endif // SUBSTRATE_FASTPATH==0

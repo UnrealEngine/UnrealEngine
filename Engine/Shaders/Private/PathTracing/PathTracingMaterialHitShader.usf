@@ -21,10 +21,7 @@
 // Ensure that SSS albedo comes through in the material
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 
-// Ensure specular profile and glints are supported
-// TODO: the derivatives don't appear to be correct in all cases, causing incorrectly blurry lookups - so disable them for now unless using substrate
-//  We don't have an easy way to detect if the material is using glints or not, so use the complex special path which includes glints for now
-#define SUBSTRATE_COMPLEXSPECIALPATH 1
+// The derivatives are used for texture lookup filtering and Substrate's glints
 #define USE_ANALYTIC_DERIVATIVES 1
 
 #include "/Engine/Private/Common.ush"
@@ -659,11 +656,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.SpecularProfileId = 0;
 					Payload.GlintValue = 1.f;
 
-#if SUBSTRATE_COMPLEXSPECIALPATH
+#if SUBSTRATE_COMPLEXPATH
 					if (BSDF_GETHASSPECPROFILE(BSDF))
 					{
 						Payload.SpecularProfileId = SLAB_SPECPROFILEID(BSDF);
 					}
+#endif
+#if SUBSTRATE_COMPLEXSPECIALPATH
 					if (BSDF_GETHASGLINT(BSDF))
 					{
 						Payload.GlintValue = SLAB_GLINT_VALUE(BSDF);

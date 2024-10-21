@@ -13286,23 +13286,9 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					{
 					case SUBSTRATE_BSDF_TYPE_SLAB:
 					{
-						const uint32 SingleMask = 
-							  ESubstrateBsdfFeature_EdgeColor
-							| ESubstrateBsdfFeature_Fuzz
-							| ESubstrateBsdfFeature_SSS
-							| ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat
-							| ESubstrateBsdfFeature_MFPPluggedIn;
-						const uint32 CompexMask = 
-							  ESubstrateBsdfFeature_Anisotropy
-							| ESubstrateBsdfFeature_Eye
-							| ESubstrateBsdfFeature_Hair;
-						const uint32 CompexSpecialMask = 
-							  ESubstrateBsdfFeature_Glint
-							| ESubstrateBsdfFeature_SpecularProfile;
-
-						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(CompexMask) && !It.Has(CompexSpecialMask) && !It.Has(SingleMask);
-						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(CompexMask) && !It.Has(CompexSpecialMask);
-						SubstrateMaterialComplexity.bIsComplexSpecial |= It.Has(CompexSpecialMask);
+						SubstrateMaterialComplexity.bIsSimple = SubstrateMaterialComplexity.bIsSimple && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !It.Has(ESubstrateBsdfFeature_ComplexSpecialMask) && !It.Has(ESubstrateBsdfFeature_SingleMask);
+						SubstrateMaterialComplexity.bIsSingle = SubstrateMaterialComplexity.bIsSingle && !bMayHaveColoredWeight && !It.Has(ESubstrateBsdfFeature_ComplexMask) && !It.Has(ESubstrateBsdfFeature_ComplexSpecialMask);
+						SubstrateMaterialComplexity.bIsComplexSpecial |= It.Has(ESubstrateBsdfFeature_ComplexSpecialMask);
 						break;
 					}
 					case SUBSTRATE_BSDF_TYPE_HAIR:

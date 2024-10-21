@@ -50,7 +50,7 @@ static bool ForceUpdateSpecularProfile()
 
 static bool IsSpecularProfileSupport(EShaderPlatform InShaderPlatform)
 {
-	return !IsMobilePlatform(InShaderPlatform) && IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5);
+	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5);
 }
 
 class FSpecularProfileCopyCS : public FGlobalShader
@@ -95,13 +95,14 @@ public:
 	DECLARE_GLOBAL_SHADER(FSpecularProfileConvolveCS);
 	SHADER_USE_PARAMETER_STRUCT(FSpecularProfileConvolveCS, FGlobalShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FReadWriteOnArray : SHADER_PERMUTATION_BOOL("PERMUTATION_READ_WRITE_ON_ARRAY");
+	using FPermutationDomain = TShaderPermutationDomain<FReadWriteOnArray>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, SampleCount)
 		SHADER_PARAMETER(FIntPoint, Resolution)
 		SHADER_PARAMETER(uint32, ProfileCount)
-		SHADER_PARAMETER_SAMPLER(SamplerState, TargetSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, SourceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, TargetTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, ProfileSignBuffer)
 	END_SHADER_PARAMETER_STRUCT()
@@ -361,7 +362,10 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 		RDG_EVENT_SCOPE(GraphBuilder, "SpecularProfile");
 
 		// 1. Create atlas texture
-		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(FIntPoint(Resolution, Resolution), PF_FloatR11G11B10, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, LayerCount * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT));
+		const bool bR11G11B10Supported = GPixelFormats[PF_FloatR11G11B10].Supported && UE::PixelFormat::HasCapabilities(PF_FloatR11G11B10, EPixelFormatCapabilities::TextureFilterable);
+		const EPixelFormat Format = bR11G11B10Supported ? PF_FloatR11G11B10 : PF_FloatRGBA;
+
+		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(FIntPoint(Resolution, Resolution), Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, LayerCount * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT));
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GSpecularProfileTextureAtlas, TEXT("SpecularProfileTexture"));
 
 		// 2. Fill in profiles
@@ -425,6 +429,16 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 		// Convolve all the profiles
 		if (LayerCount > 0)
 		{
+			// Certain platform don't support read/write on the same texture array, even if this done safely on different slices
+			const bool bPlatformSupportReadWriteOnTextureArray = !IsOpenGLPlatform(ShaderPlatform);
+			FRDGTextureRef SourceSpecularProfileTexture = nullptr;
+			if (!bPlatformSupportReadWriteOnTextureArray)
+			{
+				const FIntPoint Extent = SpecularProfileTexture->Desc.Extent;
+				SourceSpecularProfileTexture = GraphBuilder.CreateTexture(SpecularProfileTexture->Desc, TEXT("ConvolvedSpecularProfileTexture"));
+				AddCopyTexturePass(GraphBuilder, SpecularProfileTexture, SourceSpecularProfileTexture);
+			}
+
 			TArray<float> ProfileSign;
 			ProfileSign.SetNum(LayerCount);
 			for (uint32 LayerIt=0; LayerIt < LayerCount; ++LayerIt)
@@ -439,10 +453,12 @@ IPooledRenderTarget* FSpecularProfileTextureManager::GetAtlasTexture(FRDGBuilder
 			PassParameters->ProfileCount = LayerCount;
 			PassParameters->Resolution = SpecularProfileTexture->Desc.Extent;
 			PassParameters->ProfileSignBuffer = GraphBuilder.CreateSRV(ProfileSignBuffer);
-			PassParameters->TargetSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();;
+			PassParameters->SourceTexture = SourceSpecularProfileTexture;
 			PassParameters->TargetTexture = GraphBuilder.CreateUAV(SpecularProfileTexture);
 
-			TShaderMapRef<FSpecularProfileConvolveCS> Shader(GlobalShaderMap);
+			FSpecularProfileConvolveCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FSpecularProfileConvolveCS::FReadWriteOnArray>(PassParameters->SourceTexture == nullptr);
+			TShaderMapRef<FSpecularProfileConvolveCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
 				RDG_EVENT_NAME("SpecularProfile::Convolve"), 
 				Shader, 
