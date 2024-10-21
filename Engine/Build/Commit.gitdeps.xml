@@ -87331,6 +87331,7 @@
     <File Name="Engine/Plugins/Animation/ControlRigModules/Content/Modules/Wheel.uasset" Hash="9b51ff4e117aec0108ae5741d0e8ccac76046bce" />
     <File Name="Engine/Plugins/Animation/ControlRigModules/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/ControlRigSpline/Content/SplineFunctionLibrary/SplineFunctionLibrary.uasset" Hash="511de020759a623d377c170112d799edf3e41fc3" />
+    <File Name="Engine/Plugins/Animation/DNACalib/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_Bend.uasset" Hash="49dd1f849800fbbdc2ba6c5fe26c17f8a510c94d" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_BlendPositions.uasset" Hash="a090b78b9fda10a8b68f9f09c9e00a2f4034b4e4" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_ComputeNormalsTangents.uasset" Hash="ec4b7c020166c8db663558ff90a010db231569ab" />
