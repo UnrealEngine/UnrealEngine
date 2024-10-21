@@ -591,8 +591,10 @@ float4 SetupSubsurfaceForOnePixel(float2 UVSceneColor)
 	float4 Ret = 0;
 	BRANCH if (bHasSSSDiffusion)
 	{
-		// '1' is lower quality but that is acceptable here
-		SDiffuseAndSpecular DiffuseAndSpecular = ReconstructLighting(UVSceneColor, 1);
+		// '1' is lower quality but that is acceptable here in regular rendering
+		// When rendering resolution is very low, '3' is required to reduce checkerboard pattern.
+		uint CheckerboardReconstructMethod = (SUBSURFACE_RECOMBINE_QUALITY == SUBSURFACE_RECOMBINE_QUALITY_HIGH) ? 3 : 1;
+		SDiffuseAndSpecular DiffuseAndSpecular = ReconstructLighting(UVSceneColor, CheckerboardReconstructMethod);
 
 		Ret.rgb = DiffuseAndSpecular.Diffuse;
 
