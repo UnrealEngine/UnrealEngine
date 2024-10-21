@@ -420,16 +420,18 @@ TSharedRef< ITableRow > SFbxSceneStaticMeshReimportListView::OnGenerateRowFbxSce
 
 void SFbxSceneStaticMeshReimportListView::OnChangedOverrideOptions(TSharedPtr<FString> ItemSelected, ESelectInfo::Type SelectInfo)
 {
-	check(ItemSelected.IsValid());
-	if (ItemSelected.Get()->Compare(UFbxSceneImportFactory::DefaultOptionName) == 0)
+	if (ItemSelected.IsValid())
 	{
-		CurrentMeshImportOptions = GlobalImportSettings;
+		if (ItemSelected.Get()->Compare(UFbxSceneImportFactory::DefaultOptionName) == 0)
+		{
+			CurrentMeshImportOptions = GlobalImportSettings;
+		}
+		else if (OverrideNameOptionsMap->Contains(*(ItemSelected)))
+		{
+			CurrentMeshImportOptions = *OverrideNameOptionsMap->Find(*(ItemSelected));
+		}
+		SFbxSceneOptionWindow::CopyFbxOptionsToStaticMeshOptions(CurrentMeshImportOptions, SceneImportOptionsStaticMeshDisplay);
 	}
-	else if (OverrideNameOptionsMap->Contains(*(ItemSelected)))
-	{
-		CurrentMeshImportOptions = *OverrideNameOptionsMap->Find(*(ItemSelected));
-	}
-	SFbxSceneOptionWindow::CopyFbxOptionsToStaticMeshOptions(CurrentMeshImportOptions, SceneImportOptionsStaticMeshDisplay);
 }
 
 void SFbxSceneStaticMeshReimportListView::OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent)

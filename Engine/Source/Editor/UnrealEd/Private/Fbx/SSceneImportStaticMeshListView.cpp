@@ -328,16 +328,18 @@ void SFbxSceneStaticMeshListView::OnFinishedChangingProperties(const FPropertyCh
 
 void SFbxSceneStaticMeshListView::OnChangedOverrideOptions(TSharedPtr<FString> ItemSelected, ESelectInfo::Type SelectInfo)
 {
-	check(ItemSelected.IsValid());
-	if (ItemSelected.Get()->Compare(UFbxSceneImportFactory::DefaultOptionName) == 0)
+	if (ItemSelected.IsValid())
 	{
-		CurrentMeshImportOptions = GlobalImportSettings;
+		if (ItemSelected.Get()->Compare(UFbxSceneImportFactory::DefaultOptionName) == 0)
+		{
+			CurrentMeshImportOptions = GlobalImportSettings;
+		}
+		else if (OverrideNameOptionsMap->Contains(*(ItemSelected.Get())))
+		{
+			CurrentMeshImportOptions = *OverrideNameOptionsMap->Find(*(ItemSelected.Get()));
+		}
+		SFbxSceneOptionWindow::CopyFbxOptionsToStaticMeshOptions(CurrentMeshImportOptions, SceneImportOptionsStaticMeshDisplay);
 	}
-	else if(OverrideNameOptionsMap->Contains(*(ItemSelected.Get())))
-	{
-		CurrentMeshImportOptions = *OverrideNameOptionsMap->Find(*(ItemSelected.Get()));
-	}
-	SFbxSceneOptionWindow::CopyFbxOptionsToStaticMeshOptions(CurrentMeshImportOptions, SceneImportOptionsStaticMeshDisplay);
 }
 
 #undef LOCTEXT_NAMESPACE
