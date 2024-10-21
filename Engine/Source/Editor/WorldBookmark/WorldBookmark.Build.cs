@@ -10,6 +10,7 @@ public class WorldBookmark : ModuleRules
 			new string[] {
 				"AssetDefinition",
 				"AssetRegistry",
+				"AssetTools",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"Core",

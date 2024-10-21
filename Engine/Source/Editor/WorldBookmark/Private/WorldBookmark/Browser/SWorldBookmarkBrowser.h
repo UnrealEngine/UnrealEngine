@@ -18,6 +18,12 @@ struct FWorldBookmarkTreeItem : TSharedFromThis<FWorldBookmarkTreeItem>
 {
 public:
 	FAssetData BookmarkAsset;
+
+	bool bInEditingMode = false;
+
+	/** Delegate for when the context menu requests a rename */
+	DECLARE_DELEGATE(FOnRenameRequested);
+	FOnRenameRequested OnRenameRequested;
 };
 
 typedef TSharedPtr<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemPtr;
@@ -32,6 +38,10 @@ private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 	FText GetLastAccessedText() const;
+	bool OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
+	void OnLabelTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
+	void OnEnterEditingMode();
+	void OnExitEditingMode();
 
 private:
 	TWeakPtr<FWorldBookmarkTreeItem> WeakWorldBookmarkTreeItem;
@@ -58,6 +68,11 @@ private:
 	void OnSearchBoxTextChanged(const FText& InSearchText);
 	void OnColumnSortChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 	TSharedPtr<SWidget> OnContextMenuOpening();
+	void ItemScrolledIntoView(FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem, const TSharedPtr<ITableRow>& Widget);
+
+	/** SWidget interface */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void RefreshItems();
 	void SortItems();
@@ -76,6 +91,7 @@ private:
 
 	void OnMapChanged(UWorld* World, EMapChangeType MapChangeType);
 
+	FWorldBookmarkTreeItemPtr GetSelectedBookmarkTreeItem() const;
 	UWorldBookmark* GetSelectedBookmark() const;
 	void SetSelectedBookmark(UWorldBookmark* InBookmark);
 
@@ -88,6 +104,9 @@ private:
 	bool IsSelectedBookmarkNotFavorite() const;
 	void AddSelectedBookmarkToFavorites();
 	void RemoveSelectedBookmarkFromFavorites();	
+
+	void RequestRenameSelectedBookmark();
+	void DeleteSelectedBookmark();
 
 private:
 	FDelegateHandle OnAssetAddedHandle;
@@ -109,4 +128,9 @@ private:
 	TPair<FName, EColumnSortMode::Type> ColumnsSortingParams[EColumnSortPriority::Max];
 	
 	FText CurrentSearchString;
+	
+	FWorldBookmarkTreeItemPtr BookmarkPendingRename;
+
+	bool bIsInTick;
+	bool bPendingRefresh;
 };
