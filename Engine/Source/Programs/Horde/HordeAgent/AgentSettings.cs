@@ -162,7 +162,7 @@ namespace HordeAgent
 		/// <summary>
 		/// Queries information about the current agent through the AWS EC2 interface
 		/// </summary>
-		public bool EnableAwsEc2Support { get; set; } = true;
+		public bool EnableAwsEc2Support { get; set; } = false;
 
 		/// <summary>
 		/// Option to use a local storage client rather than connecting through the server. Primarily for convenience when debugging / iterating locally.
