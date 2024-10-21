@@ -624,6 +624,8 @@ float3 CalculateDirectLighting(
 	float3 RayHitTranslatedWorldPosition,
 	float3 RayHitWorldNormal)
 {
+	Payload.SetIndirectLightingRay();
+
 	float3 DirectLighting = 0.0f;
 	AccumulateResults(
 		Payload,
