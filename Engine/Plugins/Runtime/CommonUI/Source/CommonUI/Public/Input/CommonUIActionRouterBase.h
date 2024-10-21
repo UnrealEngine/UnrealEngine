@@ -105,7 +105,7 @@ public:
 	UCommonInputSubsystem& GetInputSubsystem() const;
 
 	virtual ERouteUIInputResult ProcessInput(FKey Key, EInputEvent InputEvent) const;
-	bool CanProcessNormalGameInput() const;
+	virtual bool CanProcessNormalGameInput() const;
 
 	bool IsPendingTreeChange() const;
 
