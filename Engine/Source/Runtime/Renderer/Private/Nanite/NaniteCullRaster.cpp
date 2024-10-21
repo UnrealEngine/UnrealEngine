@@ -4613,7 +4613,7 @@ void FRenderer::PrepareRasterizerPasses(
 		SCOPED_NAMED_EVENT(PrepareRasterizerPasses_Async, FColor::Emerald);
 
 		const FMaterial* FixedMaterial = Context.FixedMaterialProxy->GetMaterialNoFallback(FeatureLevel);
-		const FMaterialShaderMap* FixedMaterialShaderMap = FixedMaterial->GetRenderingThreadShaderMap();
+		const FMaterialShaderMap* FixedMaterialShaderMap = FixedMaterial ? FixedMaterial->GetRenderingThreadShaderMap() : nullptr;
 
 		FHWRasterizeVS::FPermutationDomain PermutationVectorVS;
 		FHWRasterizeMS::FPermutationDomain PermutationVectorMS;
@@ -4865,6 +4865,13 @@ void FRenderer::PrepareRasterizerPasses(
 			const FNaniteRasterEntry& RasterEntry = RasterBin.Value;
 
 			const bool bIsShadowPass = (RenderFlags & NANITE_RENDER_FLAG_IS_SHADOW_PASS) != 0u;
+
+			// Avoid caching any passes if we do not have a valid fixed function material.
+			// This can happen sometimes during shader recompilation, or if the default material has errors.
+			if (FixedMaterialShaderMap == nullptr)
+			{
+				continue;
+			}
 
 			// Any bins within the fixed function bin mask are special cased
 			const bool bFixedFunctionBin = RasterEntry.BinIndex <= NANITE_FIXED_FUNCTION_BIN_MASK;
