@@ -5259,6 +5259,8 @@ extern int32 GSkeletalMeshKeepMobileMinLODSettingOnDesktop;
 
 FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
+	FScopeLock ScopeLock(&DDCKeyBuildingCS);
+
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
