@@ -21,7 +21,7 @@ typedef std::vector<CHashPtrW>		CHashPtrWVec;
 //{
 //	uint64							HashValue;			/// The actual HashValue Value
 //};
-DECLARE_LOG_CATEGORY_EXTERN(LogData, Log, Verbose);
+DECLARE_LOG_CATEGORY_EXTERN(LogData, Log, All);
 
 #define MX_HASH_VAL(HashValue, Prime, val) ((HashValue * Prime) ^ (val))
 #define MX_HASH_VAL_DEF(val)		MX_HASH_VAL(DataUtil::GFNVInit, DataUtil::GFNVPrime, (HashType)val)

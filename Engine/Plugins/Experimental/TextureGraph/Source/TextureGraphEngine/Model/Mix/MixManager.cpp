@@ -48,7 +48,12 @@ void MixManager::Update(float Delta)
 	std::vector<MixInvalidateInfo> MixInfos = Queue.to_vector_and_clear();
 
 	if (!MixInfos.size())
+	{
+		// if no invalidations queued, we can clear out MixesToFlush as well,
+		// this avoids a bug where the next time this same mix is opened it is immediately flushed and doesn't trigger an update
+		MixesToFlush.clear();
 		return;
+	}
 
 	if (!MixesToFlush.empty())
 	{

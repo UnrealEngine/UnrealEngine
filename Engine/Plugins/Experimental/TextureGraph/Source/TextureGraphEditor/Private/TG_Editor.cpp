@@ -637,6 +637,7 @@ void FTG_Editor::OnRenderingDone(UMixInterface* TextureGraph, const FInvalidatio
 {
 	if (TextureGraph != nullptr)
 	{
+		GetEditorViewport()->UpdateRenderMode();
 		RefreshNodePreview(GraphEditorWidget->GetSelectedNodes(), Details, true);
 		RefreshViewport();
 	}
