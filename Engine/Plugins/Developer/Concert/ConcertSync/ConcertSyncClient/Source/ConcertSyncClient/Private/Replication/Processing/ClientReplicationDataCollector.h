@@ -70,9 +70,16 @@ namespace UE::ConcertSyncClient::Replication
 		void ClearReplicatedObjects();
 
 		/** Iterates every object for which there is at least one owning stream. */
-		void ForEachOwnedObject(TFunctionRef<EBreakBehavior(const FSoftObjectPath&)> Callback) const;
+		template<typename TCallback> requires std::is_invocable_r_v<EBreakBehavior, TCallback, const FSoftObjectPath&>
+		void ForEachOwnedObject(TCallback&& Callback) const;
+		/** Iterates every object and stream assigned to it. */
+		template<typename TCallback> requires std::is_invocable_r_v<EBreakBehavior, TCallback, const FSoftObjectPath&, const FGuid&>
+		void ForEachOwnedObjectAndStream(TCallback&& Callback) const;
 		/** Writes all owning streams for ObjectPath into Paths. */
 		void AppendOwningStreamsForObject(const FSoftObjectPath& ObjectPath, TSet<FGuid>& Paths) const;
+
+		/** @return Whether ObjectPath is owned with StreamId. */
+		bool OwnsObjectInStream(const FSoftObjectPath& ObjectPath, const FGuid& StreamId) const;
 
 		//~ Begin IReplicationDataSource Interface
 		virtual void ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const override;
@@ -116,4 +123,31 @@ namespace UE::ConcertSyncClient::Replication
 		void StartTrackingObject(UObject& Object);
 		void StopTrackingObject(const FSoftObjectPath& ObjectPath);
 	};
+
+	template <typename TCallback> requires std::is_invocable_r_v<EBreakBehavior, TCallback, const FSoftObjectPath&>
+	void FClientReplicationDataCollector::ForEachOwnedObject(TCallback&& Callback) const
+	{
+		for (const TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)
+		{
+			if (Callback(Pair.Key) == EBreakBehavior::Break)
+			{
+				break;
+			}
+		}
+	}
+
+	template <typename TCallback> requires std::is_invocable_r_v<EBreakBehavior, TCallback, const FSoftObjectPath&, const FGuid&>
+	void FClientReplicationDataCollector::ForEachOwnedObjectAndStream(TCallback&& Callback) const
+	{
+		for (const TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)
+		{
+			for (const FObjectInfo& ObjectInfo : Pair.Value)
+			{
+				if (Callback(Pair.Key, ObjectInfo.StreamId) == EBreakBehavior::Break)
+				{
+					return;
+				}
+			}
+		}
+	}
 }

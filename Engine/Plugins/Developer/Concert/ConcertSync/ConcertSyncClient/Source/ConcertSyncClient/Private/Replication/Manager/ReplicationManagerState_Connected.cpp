@@ -21,6 +21,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "Utils/ContentComparisionUtils.h"
 
 namespace UE::ConcertSyncClient::Replication
 {
@@ -433,29 +434,33 @@ namespace UE::ConcertSyncClient::Replication
 
 	void FReplicationManagerState_Connected::UpdateReplicatedObjectAfterServerSideChange(const FConcertQueriedClientInfo& NewState)
 	{
-		OnPreStreamsChangedDelegate.Broadcast();
-		OnPreAuthorityChangedDelegate.Broadcast();
-		ON_SCOPE_EXIT
+		if (!AreStreamsEquivalent(NewState.Streams, RegisteredStreams))
 		{
-			OnPostStreamsChangedDelegate.Broadcast();
-			OnPostAuthorityChangedDelegate.Broadcast();
-		};
-		
-		// The list of registered streams has changed
-		RegisteredStreams.Empty(NewState.Streams.Num());
-		Algo::Transform(NewState.Streams, RegisteredStreams, [](const FConcertBaseStreamInfo& Info)
-		{
-			return FConcertReplicationStream{ Info };
-		});
-
-		// This affects the objects we'll be replicating
-		ReplicationDataSource.ClearReplicatedObjects();
-		for (const FConcertAuthorityClientInfo& AuthorityState : NewState.Authority)
-		{
-			for (const FSoftObjectPath& ObjectPath : AuthorityState.AuthoredObjects)
+			OnPreStreamsChangedDelegate.Broadcast();
+			
+			RegisteredStreams.Empty(NewState.Streams.Num());
+			Algo::Transform(NewState.Streams, RegisteredStreams, [](const FConcertBaseStreamInfo& Info)
 			{
-				ReplicationDataSource.AddReplicatedObjectStreams(ObjectPath, { AuthorityState.StreamId });
+				return FConcertReplicationStream{ Info };
+			});
+			
+			OnPostStreamsChangedDelegate.Broadcast();
+		}
+
+		if (!IsAuthorityEquivalent(NewState.Authority, ReplicationDataSource))
+		{
+			OnPreAuthorityChangedDelegate.Broadcast();
+			
+			ReplicationDataSource.ClearReplicatedObjects();
+			for (const FConcertAuthorityClientInfo& AuthorityState : NewState.Authority)
+			{
+				for (const FSoftObjectPath& ObjectPath : AuthorityState.AuthoredObjects)
+				{
+					ReplicationDataSource.AddReplicatedObjectStreams(ObjectPath, { AuthorityState.StreamId });
+				}
 			}
+			
+			OnPostAuthorityChangedDelegate.Broadcast();
 		}
 	}
 

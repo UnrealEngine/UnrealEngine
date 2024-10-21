@@ -140,19 +140,6 @@ namespace UE::ConcertSyncClient::Replication
 		ObjectsToReplicate.Reset();
 	}
 
-	void FClientReplicationDataCollector::ForEachOwnedObject(
-		TFunctionRef<EBreakBehavior(const FSoftObjectPath&)> Callback
-		) const
-	{
-		for (const TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)
-		{
-			if (Callback(Pair.Key) == EBreakBehavior::Break)
-			{
-				break;
-			}
-		}
-	}
-
 	void FClientReplicationDataCollector::AppendOwningStreamsForObject(
 		const FSoftObjectPath& ObjectPath,
 		TSet<FGuid>& Paths
@@ -165,6 +152,12 @@ namespace UE::ConcertSyncClient::Replication
 				return ObjectInfo.StreamId;
 			});
 		}
+	}
+
+	bool FClientReplicationDataCollector::OwnsObjectInStream(const FSoftObjectPath& ObjectPath, const FGuid& StreamId) const
+	{
+		const TArray<FObjectInfo>* ObjectInfo = ObjectsToReplicate.Find(ObjectPath);
+		return ObjectInfo && ObjectInfo->ContainsByPredicate([&StreamId](const FObjectInfo& ObjectInfo){ return ObjectInfo.StreamId == StreamId; });
 	}
 
 	void FClientReplicationDataCollector::ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const
