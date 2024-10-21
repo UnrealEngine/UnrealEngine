@@ -3116,7 +3116,7 @@ int32 UMaterialExpressionSubstrateSelect::Compile(class FMaterialCompiler* Compi
 	}
 	else
 	{
-		Compiler->Errorf(TEXT("The Select node must be compiled with parameter blending to only select between one of two BSDF"));
+		Compiler->Errorf(TEXT("The Select node can only use parameter blending to only select between one of two BSDF."));
 	}
 
 	// Propagate the parameter blended normal
@@ -3127,7 +3127,14 @@ int32 UMaterialExpressionSubstrateSelect::Compile(class FMaterialCompiler* Compi
 
 void UMaterialExpressionSubstrateSelect::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(TEXT("Substrate Select"));
+	if (bUseParameterBlending)
+	{
+		OutCaptions.Add(TEXT("Substrate Select (Parameter Blend)"));
+	}
+	else
+	{
+		OutCaptions.Add(TEXT("Substrate Select"));
+	}
 }
 
 uint32 UMaterialExpressionSubstrateSelect::GetOutputType(int32 OutputIndex)
@@ -3173,7 +3180,6 @@ void UMaterialExpressionSubstrateSelect::GatherSubstrateMaterialInfo(FSubstrateM
 
 FSubstrateOperator* UMaterialExpressionSubstrateSelect::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	const bool bUseParameterBlending = true; // The select node only works with a single BSDF on each side.
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_SELECT, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	if (Compiler->GetSubstrateTreeOutOfStackDepthOccurred())
 	{

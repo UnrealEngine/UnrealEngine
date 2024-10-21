@@ -1092,6 +1092,12 @@ class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBS
 	UPROPERTY(EditAnywhere, Category = Mode, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
 	float Threshold;
 
+	/**
+	 * Select A and B using parameter blending for material evaluation. This makes lighting evaluation cheaper (Default: On)
+	 * As of today, parameter blending must be used since a single Substrate Tree cannot be used with hair or slabs for instance.
+	 */
+	const bool bUseParameterBlending = true;
+
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
