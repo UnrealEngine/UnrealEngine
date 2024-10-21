@@ -37,7 +37,6 @@
 #include "UObject/NameTypes.h"
 
 class FIoBuffer;
-class FIoChunkId;
 class FLinkerLoad;
 class FOutputDevice;
 class IAsyncReadFileHandle;
