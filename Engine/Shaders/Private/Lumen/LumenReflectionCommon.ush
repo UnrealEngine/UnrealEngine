@@ -103,6 +103,7 @@ struct FRayData
 	// Radiance cache max trace distance. Don't need to load this data if radiance cache isn't used.
 	float RadianceCacheMaxTraceDistance;
 	bool bUseRadianceCache;
+	bool bIsFirstPersonPixel;
 };
 
 // Must be larger than FLOAT16_MIN
@@ -128,8 +129,9 @@ FRayData GetRayData(uint3 TracingCoord)
 
 	FRayData RayData;
 	RayData.Direction = PackedRayData.xyz;
-	RayData.ConeHalfAngle = PackedRayData.w;
-	RayData.PDF = 1.0f / PackedRayData.w;
+	RayData.ConeHalfAngle = abs(PackedRayData.w);
+	RayData.PDF = 1.0f / abs(PackedRayData.w);
+	RayData.bIsFirstPersonPixel = (PackedRayData.w < 0.0f);
 
 	UnpackRayTraceDistance(RayTraceDistance[TracingCoord], RayData.RadianceCacheMaxTraceDistance, RayData.bUseRadianceCache);
 

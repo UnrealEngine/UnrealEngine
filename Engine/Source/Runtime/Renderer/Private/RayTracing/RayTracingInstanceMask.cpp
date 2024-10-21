@@ -41,6 +41,9 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 		case ERayTracingInstanceMaskType::HairStrands:
 			Mask = RAY_TRACING_MASK_HAIR_STRANDS;
 			break;
+		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
+			Mask = RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE;
+			break;
 		case ERayTracingInstanceMaskType::VisibleInPrimaryRay:
 			Mask = 0;
 			break;
@@ -93,11 +96,11 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 	return Mask;
 }
 
-uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bbIsDitherMasked, bool bCastShadow, ERayTracingViewMaskMode MaskMode)
+uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingViewMaskMode MaskMode)
 {
 	uint8 InstanceMask = 0;
 
-	if (IsOpaqueOrMaskedBlendMode(BlendMode) && !bbIsDitherMasked)
+	if (IsOpaqueOrMaskedBlendMode(BlendMode) && !bIsDitherMasked)
 	{
 		InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, MaskMode);
 		InstanceMask |= bCastShadow ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, MaskMode) : 0;
@@ -113,15 +116,31 @@ uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bbIsDit
 
 FSceneProxyRayTracingMaskInfo GetSceneProxyRayTracingMaskInfo(const FPrimitiveSceneProxy& PrimitiveSceneProxy)
 {
-	bool bAffectsIndirectLightingOnly = PrimitiveSceneProxy.AffectsIndirectLightingWhileHidden() && !PrimitiveSceneProxy.IsDrawnInGame();
-	bool bCastHiddenShadow = PrimitiveSceneProxy.CastsHiddenShadow() && !PrimitiveSceneProxy.IsDrawnInGame();
-	bool bAffectsDynamicIndirectLighting = PrimitiveSceneProxy.AffectsDynamicIndirectLighting();
+	FSceneProxyRayTracingMaskInfo MaskInfo = {};
+
+	MaskInfo.bAffectsIndirectLightingOnly = PrimitiveSceneProxy.AffectsIndirectLightingWhileHidden() && !PrimitiveSceneProxy.IsDrawnInGame();
+	MaskInfo.bCastHiddenShadow = PrimitiveSceneProxy.CastsHiddenShadow() && !PrimitiveSceneProxy.IsDrawnInGame();
+	MaskInfo.bAffectsDynamicIndirectLighting = PrimitiveSceneProxy.AffectsDynamicIndirectLighting();
+	MaskInfo.bIsFirstPersonWorldSpaceRepresentation = PrimitiveSceneProxy.IsFirstPersonWorldSpaceRepresentation();
 
 	const FScene* RenderScene = PrimitiveSceneProxy.GetScene().GetRenderScene();
 
-	ERayTracingViewMaskMode MaskMode = static_cast<ERayTracingViewMaskMode>(RenderScene->CachedRayTracingMeshCommandsMode);
+	MaskInfo.MaskMode = static_cast<ERayTracingViewMaskMode>(RenderScene->CachedRayTracingMeshCommandsMode);
 
-	return {bAffectsIndirectLightingOnly, bCastHiddenShadow, bAffectsDynamicIndirectLighting, MaskMode};
+	return MaskInfo;
+}
+
+static uint8 ApplyFirstPersonRayTracingInstanceMaskFlag(uint8 Mask, ERayTracingViewMaskMode MaskMode, bool bIsFirstPersonWorldSpaceRepresentation)
+{
+	if (bIsFirstPersonWorldSpaceRepresentation)
+	{
+		const bool bIsOpaque = (Mask & (ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, MaskMode) | ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, MaskMode))) != 0;
+
+		// Tag world space representations of first person meshes so rays originating from first person meshes can skip them.
+		// We currently only support opaque world space representations of first person objects, so set the mask to 0 otherwise.
+		Mask = bIsOpaque ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation, MaskMode) : 0;
+	}
+	return Mask;
 }
 
 
@@ -218,6 +237,8 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(TArrayView<const FMe
 		}
 	}
 
+	Result.Mask = ApplyFirstPersonRayTracingInstanceMaskFlag(Result.Mask, MaskMode, SceneProxyRayTracingMaskInfo.bIsFirstPersonWorldSpaceRepresentation);
+
 	if (InstanceLayer == ERayTracingInstanceLayer::FarField)
 	{
 		// if far field, set that flag exclusively
@@ -267,6 +288,8 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bReverseCulling = PrimitiveSceneProxy->IsCullingReversedByComponent();
 
 	FSceneProxyRayTracingMaskInfo MaskInfo = GetSceneProxyRayTracingMaskInfo(*PrimitiveSceneProxy);
+
+	MeshCommand.InstanceMask = ApplyFirstPersonRayTracingInstanceMaskFlag(MeshCommand.InstanceMask, MaskMode, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
 
 	// TODO: This should be done once all mesh commands for a mesh are combined (similar to BuildRayTracingInstanceMaskAndFlags(...) above)
 	if (MaskMode == ERayTracingViewMaskMode::PathTracing || MaskMode == ERayTracingViewMaskMode::LightMapTracing)

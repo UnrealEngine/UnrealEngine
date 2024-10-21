@@ -1887,6 +1887,12 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
+	if (IsFirstPerson())
+	{
+		// First person primitives are currently not supported in raytracing as this kind of geometry only makes sense from the camera's point of view.
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
 	// Visible in ray tracing. 
 	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::None;
 

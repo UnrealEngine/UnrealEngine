@@ -105,6 +105,7 @@ struct FLumenMaterialData
 	bool   bIsHair;
 	bool   bHasBackfaceDiffuse;
 	bool   bIsFrontLayerTranslucency;
+	bool   bIsFirstPerson;
 	float  Anisotropy;
 
 #if SUBSTRATE_ENABLED
@@ -144,6 +145,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos)
 	Out.TopLayerRoughness				= TopLayerData.Roughness;
 
 	Out.bIsFrontLayerTranslucency		= false;
+	Out.bIsFirstPerson					= false;
 	Out.bHasSecondSpecularLobe			= false;
 	Out.Anisotropy						= 0;
 	Out.TangentBasis					= float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);;
@@ -168,6 +170,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos)
 	Out.bHasBackfaceDiffuse				= BSDFType == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
 	Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
 	Out.bIsValid 						= SubstratePixelHeader.ClosureCount > 0;
+	Out.bIsFirstPerson					= SubstratePixelHeader.IsFirstPerson();
 
 	// SUBSTRATE_TODO: For now, use only the last BSDF (arbitrary)
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
@@ -273,6 +276,7 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.bHasBackfaceDiffuse = false;
 	Out.bRequiresBxDFImportanceSampling = false;
 	Out.bIsFrontLayerTranslucency = NormalRoughnessEncoded.w > 0.0f;
+	Out.bIsFirstPerson = false;
 #endif
 	return Out;
 }
@@ -297,6 +301,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bHasBackfaceDiffuse = GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE;
 	Out.bRequiresBxDFImportanceSampling = RequiresBxDFImportanceSampling(GBufferData.ShadingModelID);
 	Out.bIsFrontLayerTranslucency = false;
+	Out.bIsFirstPerson = IsFirstPerson(GBufferData);
 
 	Out.GBufferData = GBufferData;
 #endif

@@ -113,6 +113,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 		const float3 WorldNormal = ReadMaterialData(uint2(ScreenCoord)).WorldNormal;
 		FRayData RayData = GetRayData(ReflectionTracingCoord.CoordFlatten);
+		const bool bIsFirstPerson = RayData.bIsFirstPersonPixel;
 
 		float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
 			TranslatedWorldPosition,
@@ -162,6 +163,16 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		Context.MaxRefractionBounces = MaxRefractionBounces;
 		Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;  
 	#endif
+
+		// The first person GBuffer bit is not available when static lighting is enabled, so we skip intersections with the first person world space representation to avoid artifacts in that case.
+#if HAS_FIRST_PERSON_GBUFFER_BIT
+		// When tracing a ray for a first person pixel, we do not want to intersect the world space representation of that first person primitive.
+		// Doing so would lead to "self"-intersection artifacts between the two representations of that mesh.
+		if (!bIsFirstPerson)
+		{
+			Context.InstanceMask |= RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE;
+		}
+#endif
 
 		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING

@@ -356,6 +356,7 @@ void ReflectionGenerateRaysCS(
 		#endif
 
 			ConeAngle = max(ConeAngle, MinReflectionConeAngle);
+			ConeAngle = Material.bIsFirstPerson ? -ConeAngle : ConeAngle; // Encode first person-ness in the sign bit of ConeAngle/RayBuffer.w
 			RWRayBuffer[ReflectionTracingCoord] = float4(RayDirection, ConeAngle);
 
 			float TraceDistance = MaxTraceDistance;

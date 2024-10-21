@@ -19,6 +19,7 @@ enum class ERayTracingInstanceMaskType : uint8
 	ThinShadow,
 	FarField,
 	HairStrands,
+	FirstPersonWorldSpaceRepresentation,
 
 	// path tracing specific mask type
 	VisibleInPrimaryRay,
@@ -45,6 +46,7 @@ struct FSceneProxyRayTracingMaskInfo
 	bool bAffectsIndirectLightingOnly = false;
 	bool bCastHiddenShadow = false;
 	bool bAffectsDynamicIndirectLighting = true;
+	bool bIsFirstPersonWorldSpaceRepresentation = false;
 	ERayTracingViewMaskMode MaskMode = ERayTracingViewMaskMode::RayTracing;
 };
 
