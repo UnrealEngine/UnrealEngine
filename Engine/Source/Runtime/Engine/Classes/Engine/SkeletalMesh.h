@@ -2458,8 +2458,6 @@ public:
 
 private:	
 	bool bTransacting = false;
-	FCriticalSection DDCKeyBuildingCS;
-
 public:
 	bool IsTransacting() const;
 	
