@@ -16,7 +16,7 @@ import pythonosc.udp_client
 
 from switchboard import config_osc as osc
 from switchboard import recording
-from switchboard.config import CONFIG, BoolSetting, AddressSetting
+from switchboard.config import CONFIG, BoolSetting, AddressSetting, Setting
 from switchboard.switchboard_logging import LOGGER
 
 if TYPE_CHECKING:
@@ -130,6 +130,8 @@ class Device(QtCore.QObject):
             lambda _, new_address, widget=self.widget:
                 widget.on_address_changed(new_address))
 
+        self.disable_override_style_on_device_only_settings()
+
         # Let the CONFIG class know what settings/properties this device has
         # so it can save the config file on changes.
         CONFIG.register_device_settings(
@@ -145,6 +147,16 @@ class Device(QtCore.QObject):
     def on_address_changed(self, new_address):
         if self.address != new_address:
             self.address = new_address
+
+    def disable_override_style_on_device_only_settings(self):
+        ''' If a given setting does not exist in the plugin settings, then there is
+        no point in supporting override highlights. If we don't do this, we may get
+        override highlights on device instance properties that don't have a plugin
+        value.
+        '''
+        for setting in self.device_settings():
+            if setting.attr_name not in self.plugin_settings():
+                setting.allow_override_style = False
 
     @property
     def device_type(self):
@@ -170,11 +182,11 @@ class Device(QtCore.QObject):
             csetting.reset()
 
     @classmethod
-    def plugin_settings(cls):
+    def plugin_settings(cls) -> list[Setting]:
         # settings that are shared by all devices of a plugin
         return list(cls.csettings.values())
 
-    def device_settings(self):
+    def device_settings(self) -> list[Setting]:
         # settings that are specific to an instance of the device
         return [self.setting_address]
 

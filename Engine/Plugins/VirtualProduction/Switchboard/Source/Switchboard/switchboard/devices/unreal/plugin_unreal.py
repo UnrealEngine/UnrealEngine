@@ -30,9 +30,10 @@ import switchboard.config_osc as osc
 import switchboard.switchboard_dialog as sb_dialog
 import switchboard.switchboard_utils as sb_utils
 import switchboard.switchboard_widgets as sb_widgets
-from switchboard.config import (CONFIG, DEFAULT_MAP_TEXT, ENABLE_UGS_SUPPORT, SETTINGS, BoolSetting, DirectoryPathSetting,
-                                EngineSyncMethod, FilePathSetting, IntSetting, MultiOptionSetting, OptionSetting, Setting,
-                                StringListSetting, StringSetting, migrate_comma_separated_string_to_list)
+from switchboard.config import (
+    CONFIG, DEFAULT_MAP_TEXT, ENABLE_UGS_SUPPORT, SETTINGS, BoolSetting, DirectoryPathSetting,
+    EngineSyncMethod, FilePathSetting, IntSetting, MultiOptionSetting, OptionSetting, Setting,
+    StringListSetting, StringSetting, migrate_comma_separated_string_to_list)
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
 from switchboard.devices.device_widget_base import DeviceAutoJoinMUServerUI, DeviceWidget
 from switchboard.devices.unreal.uassetparser import UassetParser
@@ -447,7 +448,9 @@ class LiveLinkPresetSetting(Setting):
         ''' Return the valid class names of this type of asset '''
         return DeviceUnreal.LIVELINKPRESET_CLASS_NAMES
 
-    def _on_setting_changed(self, new_value: str, override_device_name: Optional[str] = None):
+    def _on_setting_changed(
+            self, new_value: str,
+            override_device_name: Optional[str] = None):
 
         combo = self.get_widget(override_device_name=override_device_name)
 
@@ -3727,5 +3730,5 @@ class DeviceWidgetUnreal(DeviceWidget):
         if self.connect_button.isChecked():
             fill_ddc_menu = cmenu.addMenu("Fill DDC (Prepare Shaders)")
 
-            current_level_action = fill_ddc_menu.addAction("Current Level", lambda: self.signal_device_widget_fill_ddc.emit(self, True))
-            all_levels_action = fill_ddc_menu.addAction("All Levels", lambda: self.signal_device_widget_fill_ddc.emit(self, False))
+            fill_ddc_menu.addAction("Current Level", lambda: self.signal_device_widget_fill_ddc.emit(self, True))
+            fill_ddc_menu.addAction("All Levels", lambda: self.signal_device_widget_fill_ddc.emit(self, False))
