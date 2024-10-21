@@ -5,6 +5,7 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "AnimNextDataInterfacePayload.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
+#include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGraphFactory.h"

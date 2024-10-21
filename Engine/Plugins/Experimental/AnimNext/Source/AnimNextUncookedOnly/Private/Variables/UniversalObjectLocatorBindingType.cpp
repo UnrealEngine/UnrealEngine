@@ -14,6 +14,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/PropertyViewer/IFieldExpander.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Modules/ModuleManager.h"
 #include "Param/ParamCompatibility.h"
