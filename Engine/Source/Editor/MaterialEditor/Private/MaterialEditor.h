@@ -847,7 +847,8 @@ private:
 		Slab,
 		HorizontalMix,
 		VerticalLayer,
-		Weight
+		Weight,
+		Select
 	};
 	/** Will create a Substrate node as input to the pin */
 	void OnCreateSubstrateNodeForPin(const FToolMenuContext& InMenuContext, ESubstrateNodeForPin NodeForPin) const;

@@ -205,6 +205,9 @@ public:
 	/** Create weight node */
 	TSharedPtr< FUICommandInfo > CreateWeightNode;
 
+	/** Create select node */
+	TSharedPtr< FUICommandInfo > CreateSelectNode;
+
 	TSharedPtr< FUICommandInfo > QualityLevel_All;
 	TSharedPtr< FUICommandInfo > QualityLevel_Epic;
 	TSharedPtr< FUICommandInfo > QualityLevel_High;

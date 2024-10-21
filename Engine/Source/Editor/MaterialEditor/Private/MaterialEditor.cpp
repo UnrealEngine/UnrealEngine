@@ -2392,6 +2392,7 @@ void FMaterialEditor::AddGraphEditorPinActionsToContextMenu(FToolMenuSection& In
 		AddSubstrateContextualMenu(FMaterialEditorCommands::Get().CreateHorizontalMixNode, ESubstrateNodeForPin::HorizontalMix);
 		AddSubstrateContextualMenu(FMaterialEditorCommands::Get().CreateVerticalLayerNode, ESubstrateNodeForPin::VerticalLayer);
 		AddSubstrateContextualMenu(FMaterialEditorCommands::Get().CreateWeightNode, ESubstrateNodeForPin::Weight);
+		AddSubstrateContextualMenu(FMaterialEditorCommands::Get().CreateSelectNode, ESubstrateNodeForPin::Select);
 	}
 }
 
@@ -5426,6 +5427,10 @@ void FMaterialEditor::OnCreateSubstrateNodeForPin(const FToolMenuContext& InMenu
 	else if (NodeForPin == ESubstrateNodeForPin::Weight)
 	{
 		Action.MaterialExpressionClass = UMaterialExpressionSubstrateWeight::StaticClass();
+	}
+	else if (NodeForPin == ESubstrateNodeForPin::Select)
+	{
+		Action.MaterialExpressionClass = UMaterialExpressionSubstrateSelect::StaticClass();
 	}
 
 	check(PinNode);
