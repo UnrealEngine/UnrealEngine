@@ -217,6 +217,11 @@ namespace UE::ConcertSyncClient::Replication
 		return Result;
 	}
 
+	bool FReplicationManagerState_Connected::HasAuthorityOver(const FSoftObjectPath& ObjectPath) const
+	{
+		return ReplicationDataSource.OwnsObjectInAnyStream(ObjectPath);
+	}
+
 	IConcertClientReplicationManager::ESyncControlEnumerationResult FReplicationManagerState_Connected::ForEachSyncControlledObject(TFunctionRef<EBreakBehavior(const FConcertObjectInStreamID& Object)> Callback) const
 	{
 		return SyncControl.EnumerateAllowedObjects(Callback)

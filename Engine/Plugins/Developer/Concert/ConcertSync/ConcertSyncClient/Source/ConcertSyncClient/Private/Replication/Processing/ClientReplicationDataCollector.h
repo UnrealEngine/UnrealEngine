@@ -80,6 +80,11 @@ namespace UE::ConcertSyncClient::Replication
 
 		/** @return Whether ObjectPath is owned with StreamId. */
 		bool OwnsObjectInStream(const FSoftObjectPath& ObjectPath, const FGuid& StreamId) const;
+		/** @return Whether ObjectPath owns ObjectPath in any stream. */
+		bool OwnsObjectInAnyStream(const FSoftObjectPath& ObjectPath) const;
+
+		/** @return All streams containing ObjectPath that we have authority over within that stream. */
+		TArray<FGuid> GetStreamsOwningObject(const FSoftObjectPath& ObjectPath) const;
 
 		//~ Begin IReplicationDataSource Interface
 		virtual void ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const override;

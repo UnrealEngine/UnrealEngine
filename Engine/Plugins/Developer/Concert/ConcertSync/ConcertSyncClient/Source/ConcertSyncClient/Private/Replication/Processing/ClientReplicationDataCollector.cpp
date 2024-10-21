@@ -160,6 +160,24 @@ namespace UE::ConcertSyncClient::Replication
 		return ObjectInfo && ObjectInfo->ContainsByPredicate([&StreamId](const FObjectInfo& ObjectInfo){ return ObjectInfo.StreamId == StreamId; });
 	}
 
+	bool FClientReplicationDataCollector::OwnsObjectInAnyStream(const FSoftObjectPath& ObjectPath) const
+	{
+		return ObjectsToReplicate.Contains(ObjectPath);
+	}
+
+	TArray<FGuid> FClientReplicationDataCollector::GetStreamsOwningObject(const FSoftObjectPath& ObjectPath) const
+	{
+		const TArray<FObjectInfo>* ObjectInfo = ObjectsToReplicate.Find(ObjectPath);
+		if (!ObjectInfo)
+		{
+			return {};
+		}
+
+		TArray<FGuid> Result;
+		Algo::Transform(*ObjectInfo, Result, [](const FObjectInfo& ObjectInfo){ return ObjectInfo.StreamId; });
+		return Result;
+	}
+
 	void FClientReplicationDataCollector::ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const
 	{
 		for (const TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)

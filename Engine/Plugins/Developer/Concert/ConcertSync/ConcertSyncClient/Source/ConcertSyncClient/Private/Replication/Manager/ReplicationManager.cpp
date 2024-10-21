@@ -104,6 +104,12 @@ namespace UE::ConcertSyncClient::Replication
 			: TSet<FGuid>{}; 
 	}
 
+	bool FReplicationManager::HasAuthorityOver(const FSoftObjectPath& ObjectPath) const
+	{
+		return ensureMsgf(CurrentState, TEXT("StartAcceptingJoinRequests should have been called at this point."))
+			&& CurrentState->HasAuthorityOver(ObjectPath);
+	}
+
 	IConcertClientReplicationManager::ESyncControlEnumerationResult FReplicationManager::ForEachSyncControlledObject(TFunctionRef<EBreakBehavior(const FConcertObjectInStreamID& Object)> Callback) const
 	{
 		// Check() to avoid returning some dummy static variable

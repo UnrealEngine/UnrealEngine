@@ -104,6 +104,8 @@ public:
 	virtual EAuthorityEnumerationResult ForEachClientOwnedObject(TFunctionRef<EBreakBehavior(const FSoftObjectPath& Object, TSet<FGuid>&& OwningStreams)> Callback) const = 0;
 	/** @return All the streams this client has registered that have authority for the given ObjectPath. */
 	virtual TSet<FGuid> GetClientOwnedStreamsForObject(const FSoftObjectPath& ObjectPath) const = 0;
+	/** @return Whether this client has authority over ObjectPath for some stream. */
+	virtual bool HasAuthorityOver(const FSoftObjectPath& ObjectPath) const = 0;
 	/** @return All owned objects and associated owning streams. */
 	TMap<FSoftObjectPath, TSet<FGuid>> GetClientOwnedObjects() const;
 
