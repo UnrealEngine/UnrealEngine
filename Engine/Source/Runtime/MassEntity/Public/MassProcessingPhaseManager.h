@@ -105,8 +105,8 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 	/** 
 	 * @param InWorldExecutionFlags - provide EProcessorExecutionFlags::None to let underlying code decide
 	 */
-	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
-		, const TSharedRef<FMassEntityManager>& EntityManager
+	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
+		, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
 		, FMassProcessorDependencySolver::FResult& InOutOptionalResult);
 
 	UMassCompositeProcessor& PhaseProcessor;
@@ -222,6 +222,7 @@ protected:
 	FPhaseGraphBuildState ProcessingGraphBuildStates[(uint8)EMassProcessingPhase::MAX];
 	TArray<FMassProcessingPhaseConfig> ProcessingPhasesConfig;
 	TArray<TObjectPtr<UMassProcessor>> DynamicProcessors;
+	TArray<TWeakObjectPtr<UMassProcessor>> RemovedDynamicProcessors;
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 

@@ -123,7 +123,8 @@ public:
 	/** Creates an instance of ProcessorClass and adds it to Processors without any additional checks */
 	void AppendProcessor(TSubclassOf<UMassProcessor> ProcessorClass, UObject& InOwner);
 
-	void RemoveProcessor(UMassProcessor& InProcessor);
+	/** @return whether the given processor has been removed from hosted processors collection */
+	bool RemoveProcessor(const UMassProcessor& InProcessor);
 
 	/** goes through Processor looking for a UMassCompositeProcessor instance which GroupName matches the one given as the parameter */
 	UMassCompositeProcessor* FindTopLevelGroupByName(const FName GroupName);

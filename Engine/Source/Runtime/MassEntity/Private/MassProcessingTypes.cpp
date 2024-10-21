@@ -243,9 +243,12 @@ void FMassRuntimePipeline::AppendProcessor(TSubclassOf<UMassProcessor> Processor
 	AppendProcessor(*ProcInstance);
 }
 
-void FMassRuntimePipeline::RemoveProcessor(UMassProcessor& InProcessor)
+bool FMassRuntimePipeline::RemoveProcessor(const UMassProcessor& InProcessor)
 {
-	Processors.Remove(&InProcessor);
+	return Processors.RemoveAll([Processor = &InProcessor](const TObjectPtr<UMassProcessor>& Element)
+		{
+			return Element == Processor;	
+		}) > 0;
 }
 
 UMassCompositeProcessor* FMassRuntimePipeline::FindTopLevelGroupByName(FName GroupName)

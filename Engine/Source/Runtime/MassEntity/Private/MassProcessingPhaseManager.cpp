@@ -145,7 +145,7 @@ void FMassProcessingPhase::Initialize(FMassProcessingPhaseManager& InPhaseManage
 //----------------------------------------------------------------------//
 // FPhaseProcessorConfigurator
 //----------------------------------------------------------------------//
-void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* const> DynamicProcessors
+void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
 	, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
 	, FMassProcessorDependencySolver::FResult& InOutOptionalResult)
 {
@@ -159,6 +159,22 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 			{
 				TmpPipeline.AppendProcessor(*PrunedProcessor);
 			}
+		}
+
+		// some previously added dynamic processors were either in the active processor group,
+		// or were among the pruned processors. At this point we have both groups in TmpPipeline now
+		// so we need to check if any of these processors have been removed since las processing
+		// graph recreation
+		for (int32 Index = InOutRemovedDynamicProcessors.Num() - 1; Index >= 0; --Index)
+		{
+			if (const UMassProcessor* RemovedProcessor = InOutRemovedDynamicProcessors[Index].Get())
+			{
+				if (TmpPipeline.RemoveProcessor(*RemovedProcessor) == false)
+				{
+					continue;
+				}
+			}
+			InOutRemovedDynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 		}
 
 		for (UMassProcessor* Processor : DynamicProcessors)
@@ -422,7 +438,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(const FMassProcessingPhase& Phase
 			GraphBuildState.LastResult.Reset();
 
 			FMassPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, ProcessingPhasesConfig[PhaseAsInt], *Owner.Get(), Phase.Phase);
-			Configurator.Configure(DynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
+			Configurator.Configure(DynamicProcessors, RemovedDynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 
 			GraphBuildState.bInitialized = true;
 
@@ -489,7 +505,7 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 
 		// it's possible that the given dynamic processor is a part of processing graph at the moment
 		// we need to store the information about its removal and use it when rebuilding the graph next time around.
-		ensure(false);
+		RemovedDynamicProcessors.Add(&Processor);
 	}
 	else
 	{
@@ -528,7 +544,8 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 	if (ensureMsgf(EntityManager, TEXT("Configuring processors without a valid EntityManager is no longer supported"))
 		&& OutOptionalResult)
 	{
-		Configure(DynamicProcessors, InWorldExecutionFlags, EntityManager.ToSharedRef(), *OutOptionalResult);
+		static TArray<TWeakObjectPtr<UMassProcessor>> DummyRemovedDynamicProcessors;
+		Configure(DynamicProcessors, DummyRemovedDynamicProcessors, InWorldExecutionFlags, EntityManager.ToSharedRef(), *OutOptionalResult);
 	}
 }
 
