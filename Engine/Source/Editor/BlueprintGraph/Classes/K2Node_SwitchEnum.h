@@ -72,7 +72,7 @@ class UK2Node_SwitchEnum : public UK2Node_Switch, public INodeDependingOnEnumInt
 	// End of UK2Node_Switch Interface
 	
 	/** Bind the switch to a named enum */
-	void SetEnum(UEnum* InEnum);
+	BLUEPRINTGRAPH_API void SetEnum(UEnum* InEnum);
 
 protected:
 	/** Helper method to set-up pins */
