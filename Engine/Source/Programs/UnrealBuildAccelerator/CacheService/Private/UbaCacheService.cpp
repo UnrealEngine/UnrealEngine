@@ -246,7 +246,7 @@ namespace uba
 		StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 		storageInfo.casCapacityBytes = storageCapacity;
 		storageInfo.storeCompressed = storeCompressed;
-		storageInfo.allowFallback = false;
+		storageInfo.allowHintAsFallback = false;
 		storageInfo.manuallyHandleOverflow = true;
 		storageInfo.writeRecievedCasFilesToDisk = true;
 		StorageServer storageServer(storageInfo);
