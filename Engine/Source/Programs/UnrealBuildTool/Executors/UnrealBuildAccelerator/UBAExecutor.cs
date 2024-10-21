@@ -873,10 +873,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			// TODO: Implement this
-			bool canExecuteCrossArchitecture = true; // action.bCanExecuteCrossArchitecture
-
-			if (isCrossArchitecture && !canExecuteCrossArchitecture)
+			if (isCrossArchitecture && !action.bCanExecuteInUBACrossArchitecture)
 			{
 				return null;
 			}
@@ -925,9 +922,6 @@ namespace UnrealBuildTool
 						byteOffset += strBytes + sizeOfChar;
 					}
 				}
-
-				// TODO: Implement this
-				bool canExecuteCrossArchitecture = true; // action.bCanExecuteCrossArchitecture
 
 				ProcessStartInfo startInfo = GetActionStartInfo(action, out FileItem? pchItem);
 				_session!.RunProcessRemote(startInfo, (s, e) =>
@@ -984,7 +978,7 @@ namespace UnrealBuildTool
 					List<string> logLines = e.LogLines;
 					logLines.RemoveAll((line) => line.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(".exp", StringComparison.OrdinalIgnoreCase));
 					ActionFinished(queue, new ExecuteResults(logLines, e.ExitCode, executionTime, processorTime, additionalDescription), action, pchItem, process);
-				}, action.Weight, knownInputs, knownInputsCount, canExecuteCrossArchitecture);
+				}, action.Weight, knownInputs, knownInputsCount, action.bCanExecuteInUBACrossArchitecture);
 				return Task.CompletedTask;
 			};
 		}

@@ -196,6 +196,9 @@ namespace UnrealBuildTool
 		public bool bCanExecuteInUBA { get; set; } = true;
 
 		/// <inheritdoc/>
+		public bool bCanExecuteInUBACrossArchitecture { get; set; } = true;
+
+		/// <inheritdoc/>
 		public bool bUseActionHistory => true;
 
 		/// <inheritdoc/>
@@ -434,6 +437,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithSNDBS = Reader.ReadBool();
 			bCanExecuteRemotelyWithXGE = Reader.ReadBool();
 			bCanExecuteInUBA = Reader.ReadBool();
+			bCanExecuteInUBACrossArchitecture = Reader.ReadBool();
 			Architecture = UnrealArch.Parse(Reader.ReadString()!);
 			bIsAnalyzing = Reader.ReadBool();
 			bWarningsAsErrors = Reader.ReadBool();
@@ -476,6 +480,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
 			Writer.WriteBool(bCanExecuteRemotelyWithXGE);
 			Writer.WriteBool(bCanExecuteInUBA);
+			Writer.WriteBool(bCanExecuteInUBACrossArchitecture);
 			Writer.WriteString(Architecture.ToString());
 			Writer.WriteBool(bIsAnalyzing);
 			Writer.WriteBool(bWarningsAsErrors);

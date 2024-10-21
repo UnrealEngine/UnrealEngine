@@ -2111,6 +2111,12 @@ namespace UnrealBuildTool
 					CompileAction.ExperimentalLogFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{FileName}.sarif"));
 				}
 
+				// Pch are not compatible between different architectures (msvc pch is just a memory dump)
+				if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
+				{
+					CompileAction.bCanExecuteInUBACrossArchitecture = false;
+				}
+
 				// Allow derived toolchains to make further changes
 				ModifyFinalCompileAction(CompileAction, CompileEnvironment, SourceFile, OutputDir, ModuleName);
 

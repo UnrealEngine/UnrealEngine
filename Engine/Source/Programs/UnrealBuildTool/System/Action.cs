@@ -151,9 +151,14 @@ namespace UnrealBuildTool
 		bool bCanExecuteRemotelyWithXGE { get; }
 
 		/// <summary>
-		/// True if this action can be executed by box
+		/// True if this action can be executed by Unreal Build Accelerator
 		/// </summary>
 		bool bCanExecuteInUBA { get; }
+
+		/// <summary>
+		/// True if this action can be executed on a cross-architecture Unreal Build Accelerator helper. If no cross-architecture toolchain is found this setting has no effect
+		/// </summary>
+		bool bCanExecuteInUBACrossArchitecture { get; }
 
 		/// <summary>
 		/// True if this action is using the GCC compiler.  Some build systems may be able to optimize for this case.
@@ -303,6 +308,11 @@ namespace UnrealBuildTool
 		public bool bCanExecuteInUBA { get; set; } = true;
 
 		/// <summary>
+		/// True if this action can be executed on a cross-architecture Unreal Build Accelerator helper. If no cross-architecture toolchain is found this setting has no effect
+		/// </summary>
+		public bool bCanExecuteInUBACrossArchitecture { get; set; } = true;
+
+		/// <summary>
 		/// True if this action is using the GCC compiler.  Some build systems may be able to optimize for this case.
 		/// </summary>
 		public bool bIsGCCCompiler { get; set; } = false;
@@ -378,6 +388,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithSNDBS = InOther.bCanExecuteRemotelyWithSNDBS;
 			bCanExecuteRemotelyWithXGE = InOther.bCanExecuteRemotelyWithXGE;
 			bCanExecuteInUBA = InOther.bCanExecuteInUBA;
+			bCanExecuteInUBACrossArchitecture = InOther.bCanExecuteInUBACrossArchitecture;
 			bIsGCCCompiler = InOther.bIsGCCCompiler;
 			bDeleteProducedItemsOnError = InOther.bDeleteProducedItemsOnError;
 			bForceWarningsAsError = InOther.bForceWarningsAsError;
@@ -403,6 +414,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithSNDBS = Reader.ReadBool();
 			bCanExecuteRemotelyWithXGE = Reader.ReadBool();
 			bCanExecuteInUBA = Reader.ReadBool();
+			bCanExecuteInUBACrossArchitecture = Reader.ReadBool();
 			bIsGCCCompiler = Reader.ReadBool();
 			bDeleteProducedItemsOnError = Reader.ReadBool();
 			bForceWarningsAsError = Reader.ReadBool();
@@ -437,6 +449,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
 			Writer.WriteBool(bCanExecuteRemotelyWithXGE);
 			Writer.WriteBool(bCanExecuteInUBA);
+			Writer.WriteBool(bCanExecuteInUBACrossArchitecture);
 			Writer.WriteBool(bIsGCCCompiler);
 			Writer.WriteBool(bDeleteProducedItemsOnError);
 			Writer.WriteBool(bForceWarningsAsError);
@@ -514,6 +527,11 @@ namespace UnrealBuildTool
 			if (Object.TryGetBoolField("bCanExecuteInUBA", out bool bCanExecuteInUBA))
 			{
 				Action.bCanExecuteInUBA = bCanExecuteInUBA;
+			}
+
+			if (Object.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool bCanExecuteInUBACrossArchitecture))
+			{
+				Action.bCanExecuteInUBACrossArchitecture = bCanExecuteInUBACrossArchitecture;
 			}
 
 			if (Object.TryGetBoolField("bIsGCCCompiler", out bool bIsGCCCompiler))
@@ -637,6 +655,7 @@ namespace UnrealBuildTool
 			Writer.WriteValue("bCanExecuteRemotelyWithSNDBS", Action.bCanExecuteRemotelyWithSNDBS);
 			Writer.WriteValue("bCanExecuteRemotelyWithXGE", Action.bCanExecuteRemotelyWithXGE);
 			Writer.WriteValue("bCanExecuteInUBA", Action.bCanExecuteInUBA);
+			Writer.WriteValue("bCanExecuteInUBACrossArchitecture", Action.bCanExecuteInUBACrossArchitecture);
 			Writer.WriteValue("bIsGCCCompiler", Action.bIsGCCCompiler);
 			Writer.WriteValue("bDeleteProducedItemsOnError", Action.bDeleteProducedItemsOnError);
 			Writer.WriteValue("bForceWarningsAsError", Action.bForceWarningsAsError);			
@@ -770,6 +789,7 @@ namespace UnrealBuildTool
 		public bool bCanExecuteRemotelyWithSNDBS => Inner.bCanExecuteRemotelyWithSNDBS;
 		public bool bCanExecuteRemotelyWithXGE => Inner.bCanExecuteRemotelyWithXGE;
 		public bool bCanExecuteInUBA => Inner.bCanExecuteInUBA;
+		public bool bCanExecuteInUBACrossArchitecture => Inner.bCanExecuteInUBACrossArchitecture;
 		public bool bIsGCCCompiler => Inner.bIsGCCCompiler;
 		public bool bDeleteProducedItemsOnError => Inner.bDeleteProducedItemsOnError;
 		public bool bForceWarningsAsError => Inner.bForceWarningsAsError;
