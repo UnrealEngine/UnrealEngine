@@ -604,9 +604,9 @@ private:
 
 	/** Creates various widgets for the content browser main view */
 	TSharedRef<SWidget> CreateToolBar(const FContentBrowserConfig* Config);
-#if UE_CONTENTBROWSER_NEW_STYLE
+
 	TSharedRef<SWidget> CreateNavigationBar(const FContentBrowserConfig* Config);
-#endif
+
 	TSharedRef<SWidget> CreateLockButton(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreateAssetView(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreateFavoritesView(const FContentBrowserConfig* Config);
@@ -800,10 +800,8 @@ private:
 	/** Registers the "Add New" drop-down menu */
 	static FDelayedAutoRegisterHelper AddNewContextMenuRegistration;
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 	/** Registers the bottom navigation bar */
 	static FDelayedAutoRegisterHelper NavigationBarMenuRegistration;
-#endif
 
 	/** Registers the context menu for folders */
 	static FDelayedAutoRegisterHelper FolderContextMenuRegistration;

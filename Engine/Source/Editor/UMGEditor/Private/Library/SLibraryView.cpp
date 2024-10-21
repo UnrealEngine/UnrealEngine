@@ -35,6 +35,13 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
+namespace UE::Editor::ContentBrowser
+{
+	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+}
+
+using namespace UE::Editor::ContentBrowser;
+
 FText SLibraryViewItem::GetFavoriteToggleToolTipText() const
 {
 	if (GetFavoritedState() == ECheckBoxState::Checked)
@@ -156,12 +163,14 @@ TSharedRef<SWidget> SLibraryView::ConstructViewOptions()
 		{
 			for (int32 EnumValue = (int32)EThumbnailSize::Tiny; EnumValue < (int32)EThumbnailSize::MAX; ++EnumValue)
 			{
-#if !UE_CONTENTBROWSER_NEW_STYLE
-				if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
+				if (GEnableContentBrowserNewStyle)
 				{
-					continue;
+					if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
+					{
+						continue;
+					}
 				}
-#endif
+
 				SubMenu.AddMenuEntry(
 					SAssetView::ThumbnailSizeToDisplayName((EThumbnailSize)EnumValue),
 					FText::GetEmpty(),

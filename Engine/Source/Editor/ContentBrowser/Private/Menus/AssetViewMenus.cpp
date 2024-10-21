@@ -12,6 +12,13 @@
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
+namespace UE::Editor::ContentBrowser
+{
+	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+}
+
+using namespace UE::Editor::ContentBrowser;
+
 FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
@@ -102,225 +109,224 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-#if !UE_CONTENTBROWSER_NEW_STYLE
-					// Filter Bar Section
-					if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
+					if (!GEnableContentBrowserNewStyle)
 					{
-						FToolMenuSection& Section = InMenu->AddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"));
-
-						Section.AddMenuEntry(
-							"VerticalLayout",
-							LOCTEXT("FilterListVerticalLayout", "Vertical"),
-							LOCTEXT("FilterListVerticalLayoutToolTip", "Swap to a vertical layout for the filter bar"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateLambda([FilterBarPinned]()
-								{
-									if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Vertical)
-									{
-										FilterBarPinned->SetFilterLayout(EFilterBarLayout::Vertical);
-									}
-								}),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateLambda([FilterBarPinned]()
-								{
-									return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Vertical;
-								})),
-							EUserInterfaceActionType::RadioButton
-						);
-
-						Section.AddMenuEntry(
-							"HorizontalLayout",
-							LOCTEXT("FilterListHorizontalLayout", "Horizontal"),
-							LOCTEXT("FilterListHorizontalLayoutToolTip", "Swap to a Horizontal layout for the filter bar"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateLambda([FilterBarPinned]()
-								{
-									if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Horizontal)
-									{
-										FilterBarPinned->SetFilterLayout(EFilterBarLayout::Horizontal);
-									}
-								}),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateLambda([FilterBarPinned]()
-								{
-									return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Horizontal;
-								})),
-							EUserInterfaceActionType::RadioButton
-						);
-					}
-#endif
-
-				// Thumbnails Section
-				{
-#if UE_CONTENTBROWSER_NEW_STYLE
-					FToolMenuInsert SectionInsert("AssetViewType", EToolMenuInsertType::After);
-#else
-					FToolMenuInsert SectionInsert("Search", EToolMenuInsertType::After);
-#endif
-					FToolMenuSection& Section = InMenu->FindOrAddSection("AssetThumbnails", LOCTEXT("ThumbnailsHeading", "Thumbnails"), SectionInsert);
-
-					auto CreateThumbnailSizeSubMenu = [AssetView](UToolMenu* SubMenu)
-					{
-						FToolMenuSection& SizeSection = SubMenu->AddSection("ThumbnailSizes");
-
-						for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
+						// Filter Bar Section
+						if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
 						{
-#if !UE_CONTENTBROWSER_NEW_STYLE
-							if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
-							{
-								continue;
-							}
-#endif
+							FToolMenuSection& Section = InMenu->AddSection("FilterBar", LOCTEXT("FilterBarHeading", "Filter Display"));
 
-							SizeSection.AddMenuEntry(
-								NAME_None,
-								SAssetView::ThumbnailSizeToDisplayName((EThumbnailSize)EnumValue),
-								FText::GetEmpty(),
+							Section.AddMenuEntry(
+								"VerticalLayout",
+								LOCTEXT("FilterListVerticalLayout", "Vertical"),
+								LOCTEXT("FilterListVerticalLayoutToolTip", "Swap to a vertical layout for the filter bar"),
 								FSlateIcon(),
 								FUIAction(
-									FExecuteAction::CreateSP(AssetView, &SAssetView::OnThumbnailSizeChanged, (EThumbnailSize)EnumValue),
-									FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsThumbnailScalingAllowed),
-									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsThumbnailSizeChecked, (EThumbnailSize)EnumValue)
-								),
+									FExecuteAction::CreateLambda([FilterBarPinned]()
+									{
+										if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Vertical)
+										{
+											FilterBarPinned->SetFilterLayout(EFilterBarLayout::Vertical);
+										}
+									}),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda([FilterBarPinned]()
+									{
+										return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Vertical;
+									})),
+								EUserInterfaceActionType::RadioButton
+							);
+
+							Section.AddMenuEntry(
+								"HorizontalLayout",
+								LOCTEXT("FilterListHorizontalLayout", "Horizontal"),
+								LOCTEXT("FilterListHorizontalLayoutToolTip", "Swap to a Horizontal layout for the filter bar"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda([FilterBarPinned]()
+									{
+										if (FilterBarPinned->GetFilterLayout() != EFilterBarLayout::Horizontal)
+										{
+											FilterBarPinned->SetFilterLayout(EFilterBarLayout::Horizontal);
+										}
+									}),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda([FilterBarPinned]()
+									{
+										return FilterBarPinned->GetFilterLayout() == EFilterBarLayout::Horizontal;
+									})),
 								EUserInterfaceActionType::RadioButton
 							);
 						}
-					};
+					}
 
-					Section.AddEntry(FToolMenuEntry::InitSubMenu(
-						"ThumbnailSize",
-						LOCTEXT("ThumbnailSize", "Thumbnail Size"),
-						LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."),
-						FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
-					));
+					// Thumbnails Section
+					{
+						const FToolMenuInsert SectionInsert(GEnableContentBrowserNewStyle ? "AssetViewType" : "Search", EToolMenuInsertType::After);
+						FToolMenuSection& Section = InMenu->FindOrAddSection("AssetThumbnails", LOCTEXT("ThumbnailsHeading", "Thumbnails"), SectionInsert);
 
-#if !UE_CONTENTBROWSER_NEW_STYLE
-						Section.AddMenuEntry(
-							"ThumbnailEditMode",
-							LOCTEXT("ThumbnailEditModeOption", "Thumbnail Edit Mode"),
-							LOCTEXT("ThumbnailEditModeOptionToolTip", "Toggle thumbnail editing mode. When in this mode you can rotate the camera on 3D thumbnails by dragging them."),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleThumbnailEditMode),
-								FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsThumbnailEditModeAllowed),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsThumbnailEditMode)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-
-						Section.AddMenuEntry(
-							"RealTimeThumbnails",
-							LOCTEXT("RealTimeThumbnailsOption", "Real-Time Thumbnails"),
-							LOCTEXT("RealTimeThumbnailsOptionToolTip", "Renders the assets thumbnails in real-time"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleRealTimeThumbnails),
-								FCanExecuteAction::CreateSP(AssetView, &SAssetView::CanShowRealTimeThumbnails),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingRealTimeThumbnails)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-#endif
-				}
-
-				// Show/View Section
-				{
-#if UE_CONTENTBROWSER_NEW_STYLE
-					FToolMenuSection& Section = InMenu->FindOrAddSection("Show", LOCTEXT("ShowHeading", "Show"));
-#else
-					FToolMenuSection& Section = InMenu->AddSection("View", LOCTEXT("ViewHeading", "View"));
-#endif
-					Section.AddMenuEntry(
-						"ShowFolders",
-						LOCTEXT("ShowFoldersOption", "Folders"),
-						LOCTEXT("ShowFoldersOptionToolTip", "Show folders in the view as well as assets?"),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowFolders),
-							FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowFoldersAllowed),
-							FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingFolders)
-						),
-						EUserInterfaceActionType::ToggleButton
-					);
-
-					Section.AddMenuEntry(
-						"ShowEmptyFolders",
-						LOCTEXT("ShowEmptyFoldersOption", "Empty Folders"),
-						LOCTEXT("ShowEmptyFoldersOptionToolTip", "Show empty folders in the view as well as assets?"),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowEmptyFolders),
-							FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowEmptyFoldersAllowed),
-							FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingEmptyFolders)
-						),
-						EUserInterfaceActionType::ToggleButton
-					);
-
-					Section.AddMenuEntry(
-						"ShowFavorite",
-						LOCTEXT("ShowFavoriteOptions", "Show Favorites"),
-						LOCTEXT("ShowFavoriteOptionToolTip", "Show the favorite folders in the view?"),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowFavorites),
-							FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowFavoritesAllowed),
-							FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingFavorites)
-						),
-						EUserInterfaceActionType::ToggleButton
-					);
-
-#if !UE_CONTENTBROWSER_NEW_STYLE
-						Section.AddMenuEntry(
-							"FilterRecursively",
-							LOCTEXT("FilterRecursivelyOption", "Filter Recursively"),
-							LOCTEXT("FilterRecursivelyOptionToolTip", "Should filters apply recursively in the view?"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleFilteringRecursively),
-								FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleFilteringRecursivelyAllowed),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsFilteringRecursively)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-
-						Section.AddMenuEntry(
-							"ShowAllFolder",
-							LOCTEXT("ShowAllFolderOption", "Show All Folder"),
-							LOCTEXT("ShowAllFolderOptionToolTip", "Show the all folder in the view?"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowAllFolder),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingAllFolder)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-
-						Section.AddMenuEntry(
-							"OrganizeFolders",
-							LOCTEXT("OrganizeFoldersOption", "Organize Folders"),
-							LOCTEXT("OrganizeFoldersOptionToolTip", "Organize folders in the view?"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleOrganizeFolders),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsOrganizingFolders)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-
-						if (AssetView->bShowPathViewFilters)
+						auto CreateThumbnailSizeSubMenu = [AssetView](UToolMenu* SubMenu)
 						{
-							Section.AddSubMenu(
-								"PathViewFilters",
-								LOCTEXT("PathViewFilters", "Path View Filters"),
-								LOCTEXT("PathViewFilters_ToolTip", "Path View Filters"),
-								FNewToolMenuDelegate());
+							FToolMenuSection& SizeSection = SubMenu->AddSection("ThumbnailSizes");
+
+							for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
+							{
+								if (!GEnableContentBrowserNewStyle)
+								{
+									if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
+									{
+										continue;
+									}
+								}
+
+								SizeSection.AddMenuEntry(
+									NAME_None,
+									SAssetView::ThumbnailSizeToDisplayName((EThumbnailSize)EnumValue),
+									FText::GetEmpty(),
+									FSlateIcon(),
+									FUIAction(
+										FExecuteAction::CreateSP(AssetView, &SAssetView::OnThumbnailSizeChanged, (EThumbnailSize)EnumValue),
+										FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsThumbnailScalingAllowed),
+										FIsActionChecked::CreateSP(AssetView, &SAssetView::IsThumbnailSizeChecked, (EThumbnailSize)EnumValue)
+									),
+									EUserInterfaceActionType::RadioButton
+								);
+							}
+						};
+
+						Section.AddEntry(FToolMenuEntry::InitSubMenu(
+							"ThumbnailSize",
+							LOCTEXT("ThumbnailSize", "Thumbnail Size"),
+							LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."),
+							FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
+						));
+
+						if (!GEnableContentBrowserNewStyle)
+						{
+							Section.AddMenuEntry(
+								"ThumbnailEditMode",
+								LOCTEXT("ThumbnailEditModeOption", "Thumbnail Edit Mode"),
+								LOCTEXT("ThumbnailEditModeOptionToolTip", "Toggle thumbnail editing mode. When in this mode you can rotate the camera on 3D thumbnails by dragging them."),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleThumbnailEditMode),
+									FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsThumbnailEditModeAllowed),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsThumbnailEditMode)
+								),
+								EUserInterfaceActionType::ToggleButton
+							);
+
+							Section.AddMenuEntry(
+								"RealTimeThumbnails",
+								LOCTEXT("RealTimeThumbnailsOption", "Real-Time Thumbnails"),
+								LOCTEXT("RealTimeThumbnailsOptionToolTip", "Renders the assets thumbnails in real-time"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleRealTimeThumbnails),
+									FCanExecuteAction::CreateSP(AssetView, &SAssetView::CanShowRealTimeThumbnails),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingRealTimeThumbnails)
+								),
+								EUserInterfaceActionType::ToggleButton
+							);
 						}
-#endif
-				}
+					}
+
+					// Show/View Section
+					{
+						FToolMenuSection& Section = InMenu->FindOrAddSection(
+							GEnableContentBrowserNewStyle ? "Show" : "View",
+							GEnableContentBrowserNewStyle ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"));
+
+						Section.AddMenuEntry(
+							"ShowFolders",
+							LOCTEXT("ShowFoldersOption", "Folders"),
+							LOCTEXT("ShowFoldersOptionToolTip", "Show folders in the view as well as assets?"),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowFolders),
+								FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowFoldersAllowed),
+								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingFolders)
+							),
+							EUserInterfaceActionType::ToggleButton
+						);
+
+						Section.AddMenuEntry(
+							"ShowEmptyFolders",
+							LOCTEXT("ShowEmptyFoldersOption", "Empty Folders"),
+							LOCTEXT("ShowEmptyFoldersOptionToolTip", "Show empty folders in the view as well as assets?"),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowEmptyFolders),
+								FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowEmptyFoldersAllowed),
+								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingEmptyFolders)
+							),
+							EUserInterfaceActionType::ToggleButton
+						);
+
+						Section.AddMenuEntry(
+							"ShowFavorite",
+							LOCTEXT("ShowFavoriteOptions", "Show Favorites"),
+							LOCTEXT("ShowFavoriteOptionToolTip", "Show the favorite folders in the view?"),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowFavorites),
+								FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleShowFavoritesAllowed),
+								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingFavorites)
+							),
+							EUserInterfaceActionType::ToggleButton
+						);
+
+						if (!GEnableContentBrowserNewStyle)
+						{
+							Section.AddMenuEntry(
+								"FilterRecursively",
+								LOCTEXT("FilterRecursivelyOption", "Filter Recursively"),
+								LOCTEXT("FilterRecursivelyOptionToolTip", "Should filters apply recursively in the view?"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleFilteringRecursively),
+									FCanExecuteAction::CreateSP(AssetView, &SAssetView::IsToggleFilteringRecursivelyAllowed),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsFilteringRecursively)
+								),
+								EUserInterfaceActionType::ToggleButton
+							);
+
+							Section.AddMenuEntry(
+								"ShowAllFolder",
+								LOCTEXT("ShowAllFolderOption", "Show All Folder"),
+								LOCTEXT("ShowAllFolderOptionToolTip", "Show the all folder in the view?"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleShowAllFolder),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsShowingAllFolder)
+								),
+								EUserInterfaceActionType::ToggleButton
+							);
+
+							Section.AddMenuEntry(
+								"OrganizeFolders",
+								LOCTEXT("OrganizeFoldersOption", "Organize Folders"),
+								LOCTEXT("OrganizeFoldersOptionToolTip", "Organize folders in the view?"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleOrganizeFolders),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsOrganizingFolders)
+								),
+								EUserInterfaceActionType::ToggleButton
+							);
+
+							if (AssetView->bShowPathViewFilters)
+							{
+								Section.AddSubMenu(
+									"PathViewFilters",
+									LOCTEXT("PathViewFilters", "Path View Filters"),
+									LOCTEXT("PathViewFilters_ToolTip", "Path View Filters"),
+									FNewToolMenuDelegate());
+							}
+						}
+					}
 
 					// Search Section
 					{
@@ -365,53 +371,54 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-
-#if UE_CONTENTBROWSER_NEW_STYLE
-					// Manage Section
+					if (GEnableContentBrowserNewStyle)
 					{
-						FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"));
-						Section.AddMenuEntry(
-							"OrganizeFolders",
-							LOCTEXT("OrganizeFoldersOption", "Organize Folders"),
-							LOCTEXT("OrganizeFoldersOptionToolTip", "Organize folders in the view?"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleOrganizeFolders),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsOrganizingFolders)
-							),
-							EUserInterfaceActionType::ToggleButton
-						);
-					}
-#endif
-
-#if !UE_CONTENTBROWSER_NEW_STYLE
-					// Asset Columns Section
-					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
-					{
+						// Manage Section
 						{
-							FToolMenuSection& Section = InMenu->AddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"));
-
+							FToolMenuSection& Section = InMenu->FindOrAddSection("Manage", LOCTEXT("ManageHeading", "Manage"));
 							Section.AddMenuEntry(
-								"ResetColumns",
-								LOCTEXT("ResetColumns", "Reset Columns"),
-								LOCTEXT("ResetColumnsToolTip", "Reset all columns to be visible again."),
+								"OrganizeFolders",
+								LOCTEXT("OrganizeFoldersOption", "Organize Folders"),
+								LOCTEXT("OrganizeFoldersOptionToolTip", "Organize folders in the view?"),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ResetColumns)),
-								EUserInterfaceActionType::Button
-							);
-
-							Section.AddMenuEntry(
-								"ExportColumns",
-								LOCTEXT("ExportColumns", "Export to CSV"),
-								LOCTEXT("ExportColumnsToolTip", "Export column data to CSV."),
-								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ExportColumns)),
-								EUserInterfaceActionType::Button
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleOrganizeFolders),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsOrganizingFolders)
+								),
+								EUserInterfaceActionType::ToggleButton
 							);
 						}
 					}
-#endif
+
+					if (!GEnableContentBrowserNewStyle)
+					{
+						// Asset Columns Section
+						if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
+						{
+							{
+								FToolMenuSection& Section = InMenu->AddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"));
+
+								Section.AddMenuEntry(
+									"ResetColumns",
+									LOCTEXT("ResetColumns", "Reset Columns"),
+									LOCTEXT("ResetColumnsToolTip", "Reset all columns to be visible again."),
+									FSlateIcon(),
+									FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ResetColumns)),
+									EUserInterfaceActionType::Button
+								);
+
+								Section.AddMenuEntry(
+									"ExportColumns",
+									LOCTEXT("ExportColumns", "Export to CSV"),
+									LOCTEXT("ExportColumnsToolTip", "Export column data to CSV."),
+									FSlateIcon(),
+									FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ExportColumns)),
+									EUserInterfaceActionType::Button
+								);
+							}
+						}
+					}
 
 					AssetView->PopulateFilterAdditionalParams(FilterParams);
 				}
@@ -426,8 +433,6 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 		}));
 	});
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-
 FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
@@ -439,28 +444,31 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 			AssetCountSection.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::Last);
 			AssetCountSection.Alignment = EToolMenuSectionAlign::Last;
 
-			AssetCountSection.AddDynamicEntry(
-				"AssetCount",
-				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-				{
-					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+			if (GEnableContentBrowserNewStyle)
+			{
+				AssetCountSection.AddDynamicEntry(
+					"AssetCount",
+					FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 					{
-						if (Context->AssetView.IsValid())
+						if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
 						{
-							const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
+							if (Context->AssetView.IsValid())
+							{
+								const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
 
-							InSection.AddEntry(
-								FToolMenuEntry::InitWidget(
-									"AssetCount",
-									SNew(STextBlock)
-									.Text(AssetView, &SAssetView::GetAssetCountText),
-									FText::GetEmpty()));
+								FToolMenuEntry& AssetCountEntry = InSection.AddEntry(
+									FToolMenuEntry::InitWidget(
+										"AssetCount",
+										SNew(STextBlock)
+										.Text(AssetView, &SAssetView::GetAssetCountText),
+										FText::GetEmpty()));
+
+								AssetCountEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+							}
 						}
-					}
-				}));
+					}));
+			}
 		}
 	});
-
-#endif
 
 #undef LOCTEXT_NAMESPACE

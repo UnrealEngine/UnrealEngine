@@ -14,7 +14,6 @@
 
 #define LOCTEXT_NAMESPACE "AssetDefinitionDefault"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 namespace UE::AssetDefinitionDefault::Status
 {
 	EVisibility GetDirtyStatusVisibility(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
@@ -101,7 +100,6 @@ namespace UE::AssetDefinitionDefault::Status
 		return SourceControlDescription;
 	}
 }
-#endif
 
 EAssetCommandResult UAssetDefinitionDefault::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
@@ -133,7 +131,6 @@ EAssetCommandResult UAssetDefinitionDefault::PerformAssetDiff(const FAssetDiffAr
 	return EAssetCommandResult::Handled;
 }
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 void UAssetDefinitionDefault::GetAssetStatusInfo(const TSharedPtr<IAssetStatusInfoProvider>& InAssetStatusInfoProvider, TArray<FAssetDisplayInfo>& OutStatusInfo) const
 {
 	FAssetDisplayInfo DirtyStatus;
@@ -150,7 +147,6 @@ void UAssetDefinitionDefault::GetAssetStatusInfo(const TSharedPtr<IAssetStatusIn
 	SCCStatus.StatusDescription = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetSourceControlStatusDescription, InAssetStatusInfoProvider));
 	OutStatusInfo.Add(SCCStatus);
 }
-#endif
 
 namespace UE::Editor
 {

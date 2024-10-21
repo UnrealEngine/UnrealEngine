@@ -569,10 +569,8 @@ private:
 	/** Registers the menu used by the settings button */
 	static FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 	/** Extend the bottom navigation bar */
 	static FDelayedAutoRegisterHelper NavigationBarMenuExtensionRegistration;
-#endif
 
 	/** Toggle whether folders should be shown or not */
 	void ToggleShowFolders();

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
@@ -79,4 +78,3 @@ public:
 	TAttribute<EVisibility> IsVisible;
 	TAttribute<FAssetStatusPriority> Priority;
 };
-#endif

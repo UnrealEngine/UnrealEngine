@@ -76,10 +76,6 @@
 #include "ISourceControlModule.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-#include "SPathView.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 #define MAX_THUMBNAIL_SIZE 4096
 
@@ -89,6 +85,8 @@
 #else
 	#define checkAssetList(cond)
 #endif
+
+using namespace UE::Editor::ContentBrowser;
 
 namespace UE::AssetView
 {
@@ -1114,11 +1112,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	TileViewThumbnailResolution = 256;
 
 	// Max Size for the thumbnail
-#if UE_CONTENTBROWSER_NEW_STYLE
-	constexpr int32 MaxTileViewThumbnailSize = 160;
-#else
-	constexpr int32 MaxTileViewThumbnailSize = 150;
-#endif
+	const int32 MaxTileViewThumbnailSize = GEnableContentBrowserNewStyle ? 160 : 150;
 
 	TileViewThumbnailSize = MaxTileViewThumbnailSize;
 
@@ -1374,55 +1368,58 @@ void SAssetView::Construct( const FArguments& InArgs )
 
 	if (InArgs._ShowBottomToolbar)
 	{
-		// Bottom panel
-		VerticalBox->AddSlot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
+		const TSharedRef<SHorizontalBox> BottomToolBarBox = SNew(SHorizontalBox);
 
-#if !UE_CONTENTBROWSER_NEW_STYLE
+		if (!GEnableContentBrowserNewStyle)
+		{
 			// Asset count
-			+SHorizontalBox::Slot()
+			BottomToolBarBox->AddSlot()
 			.FillWidth(1.f)
 			.VAlign(VAlign_Center)
 			.Padding(8, 5)
 			[
 				SNew(STextBlock)
 				.Text(this, &SAssetView::GetAssetCountText)
-			]
-#endif
+			];
+		}
 
-			// View mode combo button
-			+SHorizontalBox::Slot()
-			.AutoWidth()
+		// View mode combo button
+		BottomToolBarBox->AddSlot()
+		.AutoWidth()
+		[
+			SNew(SComboButton)
+			.Visibility(InArgs._ShowViewOptions ? EVisibility::Visible : EVisibility::Collapsed)
+			.ContentPadding(0.f)
+			.ButtonStyle( FAppStyle::Get(), "ToggleButton" ) // Use the tool bar item style for this button
+			.OnGetMenuContent( this, &SAssetView::GetViewButtonContent )
+			.ButtonContent()
 			[
-				SNew(SComboButton)
-				.Visibility(InArgs._ShowViewOptions ? EVisibility::Visible : EVisibility::Collapsed)
-				.ContentPadding(0.f)
-				.ButtonStyle( FAppStyle::Get(), "ToggleButton" ) // Use the tool bar item style for this button
-				.OnGetMenuContent( this, &SAssetView::GetViewButtonContent )
-				.ButtonContent()
+				SNew(SHorizontalBox)
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					SNew(SHorizontalBox)
- 
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.Image( FAppStyle::GetBrush("GenericViewButton") )
-					]
- 
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.f, 0.f, 0.f, 0.f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text( LOCTEXT("ViewButton", "View Options") )
-					]
+					SNew(SImage)
+					.Image( FAppStyle::GetBrush("GenericViewButton") )
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.f, 0.f, 0.f, 0.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text( LOCTEXT("ViewButton", "View Options") )
 				]
 			]
+		];
+
+		// Bottom panel
+		VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			BottomToolBarBox
 		];
 	}
 
@@ -1858,12 +1855,14 @@ void SAssetView::LoadSettings(const FString& IniFilename, const FString& IniSect
 		ThumbnailSizeConfig = FMath::Clamp<int32>(ThumbnailSizeConfig, 0, (int32)EThumbnailSize::MAX-1);
 
 		// TODO: Remove this afterwards, current CB should hide new size
-#if !UE_CONTENTBROWSER_NEW_STYLE
-		if ((EThumbnailSize)ThumbnailSizeConfig == EThumbnailSize::XLarge)
+		if (!GEnableContentBrowserNewStyle)
 		{
-			ThumbnailSizeConfig -= 1;
+			if ((EThumbnailSize)ThumbnailSizeConfig == EThumbnailSize::XLarge)
+			{
+				ThumbnailSizeConfig -= 1;
+			}
 		}
-#endif
+
 		ThumbnailSize = (EThumbnailSize) ThumbnailSizeConfig;
 		// Set the thumbnail value here after the Size enum is retrieved from the config
 		UpdateThumbnailSizeValue();
@@ -2487,47 +2486,50 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 	// Make sure to not change the thumbnail scaling when we're in Columns view since thumbnail scaling isn't applicable there.
 	if( MouseEvent.IsControlDown() && IsThumbnailScalingAllowed() )
 	{
-#if UE_CONTENTBROWSER_NEW_STYLE
-		const float NewDelta = MouseEvent.GetWheelDelta() * 0.4f;
-		if ((ZoomScale == 1.f && NewDelta > 0) || (ZoomScale == 0.f && NewDelta < 0))
+		if (GEnableContentBrowserNewStyle)
 		{
-			int32 Step = (int32)FMath::Sign(NewDelta);
-			EThumbnailSize OldSize = ThumbnailSize;
-			ThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>(((int32)ThumbnailSize + Step), 0, (int32)EThumbnailSize::MAX - 1);
-			if (OldSize != ThumbnailSize)
+			const float NewDelta = MouseEvent.GetWheelDelta() * 0.4f;
+			if ((ZoomScale == 1.f && NewDelta > 0) || (ZoomScale == 0.f && NewDelta < 0))
 			{
-				OnThumbnailSizeChanged(ThumbnailSize);
-				ZoomScale = NewDelta > 0.f ? 0.f : 1.f;
+				int32 Step = (int32)FMath::Sign(NewDelta);
+				EThumbnailSize OldSize = ThumbnailSize;
+				ThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>(((int32)ThumbnailSize + Step), 0, (int32)EThumbnailSize::MAX - 1);
+				if (OldSize != ThumbnailSize)
+				{
+					OnThumbnailSizeChanged(ThumbnailSize);
+					ZoomScale = NewDelta > 0.f ? 0.f : 1.f;
+				}
+			}
+			else
+			{
+				ZoomScale = FMath::Clamp(ZoomScale + NewDelta, 0.f, 1.f);
 			}
 		}
 		else
 		{
-			ZoomScale = FMath::Clamp(ZoomScale + NewDelta, 0.f, 1.f);
-		}
-#else
-		// Step up/down a level depending on the scroll wheel direction.
-		// Clamp value to enum min/max before updating.
-		const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
-		EThumbnailSize DesiredThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>((int32)ThumbnailSize + Delta, 0, (int32)EThumbnailSize::MAX - 1);
+			// Step up/down a level depending on the scroll wheel direction.
+			// Clamp value to enum min/max before updating.
+			const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+			EThumbnailSize DesiredThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>((int32)ThumbnailSize + Delta, 0, (int32)EThumbnailSize::MAX - 1);
 
-		// TODO: Remove this afterwards, current CB should hide new size
-		if (DesiredThumbnailSize == EThumbnailSize::XLarge)
-		{
-			if (Delta > 0)
+			// TODO: Remove this afterwards, current CB should hide new size
+			if (DesiredThumbnailSize == EThumbnailSize::XLarge)
 			{
-				DesiredThumbnailSize = EThumbnailSize::Huge;
+				if (Delta > 0)
+				{
+					DesiredThumbnailSize = EThumbnailSize::Huge;
+				}
+				else
+				{
+					DesiredThumbnailSize = EThumbnailSize::Large;
+				}
 			}
-			else
-			{
-				DesiredThumbnailSize = EThumbnailSize::Large;
-			}
-		}
 
-		if ( DesiredThumbnailSize != ThumbnailSize )
-		{
-			OnThumbnailSizeChanged(DesiredThumbnailSize);
+			if ( DesiredThumbnailSize != ThumbnailSize )
+			{
+				OnThumbnailSizeChanged(DesiredThumbnailSize);
+			}
 		}
-#endif
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
@@ -4810,13 +4812,9 @@ TSharedPtr<FAssetThumbnail> SAssetView::AddItemToNewThumbnailRelevancyMap(const 
 		}
 
 		// The thumbnail newly relevant, create a new thumbnail
-		int32 ThumbnailResolution = 0;
-
-#if UE_CONTENTBROWSER_NEW_STYLE
-		ThumbnailResolution = CurrentThumbnailSize;
-#else
-		ThumbnailResolution = FMath::TruncToInt((float)CurrentThumbnailSize * MaxThumbnailScale);
-#endif
+		int32 ThumbnailResolution = GEnableContentBrowserNewStyle
+			? CurrentThumbnailSize
+			: FMath::TruncToInt((float)CurrentThumbnailSize * MaxThumbnailScale);
 
 		Thumbnail = MakeShared<FAssetThumbnail>(FAssetData(), ThumbnailResolution, ThumbnailResolution, AssetThumbnailPool);
 		Item->GetItem().UpdateThumbnail(*Thumbnail);
@@ -5313,40 +5311,42 @@ bool SAssetView::IsThumbnailScalingAllowed() const
 
 float SAssetView::GetTileViewTypeNameHeight() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
+	if (GEnableContentBrowserNewStyle)
+	{
 		if (ThumbnailSize == EThumbnailSize::Tiny)
 		{
 			return 0;
 		}
 		return 67.f;
-#else
-	float TypeNameHeight = 0;
-
-	if (bShowTypeInTileView)
-	{
-		TypeNameHeight = 50;
 	}
 	else
 	{
-		if (ThumbnailSize == EThumbnailSize::Small)
+		float TypeNameHeight = 0;
+		if (bShowTypeInTileView)
 		{
-			TypeNameHeight = 25;
-		}
-		else if (ThumbnailSize == EThumbnailSize::Medium)
-		{
-			TypeNameHeight = -5;
-		}
-		else if (ThumbnailSize > EThumbnailSize::Medium)
-		{
-			TypeNameHeight = -25;
+			TypeNameHeight = 50;
 		}
 		else
 		{
-			TypeNameHeight = -40;
+			if (ThumbnailSize == EThumbnailSize::Small)
+			{
+				TypeNameHeight = 25;
+			}
+			else if (ThumbnailSize == EThumbnailSize::Medium)
+			{
+				TypeNameHeight = -5;
+			}
+			else if (ThumbnailSize > EThumbnailSize::Medium)
+			{
+				TypeNameHeight = -25;
+			}
+			else
+			{
+				TypeNameHeight = -40;
+			}
 		}
+		return TypeNameHeight;
 	}
-	return TypeNameHeight;
-#endif
 }
 
 float SAssetView::GetSourceControlIconHeight() const
@@ -5361,29 +5361,23 @@ float SAssetView::GetListViewItemHeight() const
 
 float SAssetView::GetTileViewItemHeight() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return GetTileViewItemBaseWidth() + GetTileViewTypeNameHeight() + TileViewHeightPadding;
-#else
-	return (((float)TileViewNameHeight + GetTileViewTypeNameHeight()) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale())) + GetTileViewItemBaseHeight() * FillScale + GetSourceControlIconHeight();
-#endif
+	return GEnableContentBrowserNewStyle
+		? GetTileViewItemBaseWidth() + GetTileViewTypeNameHeight() + TileViewHeightPadding
+		: (((float)TileViewNameHeight + GetTileViewTypeNameHeight()) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale())) + GetTileViewItemBaseHeight() * FillScale + GetSourceControlIconHeight();
 }
 
 float SAssetView::GetTileViewItemBaseHeight() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return GetTileViewItemBaseWidth();
-#else
-	return (float)(TileViewThumbnailSize + TileViewThumbnailPadding * 2) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale());
-#endif
+	return GEnableContentBrowserNewStyle
+		? GetTileViewItemBaseWidth()
+		: (float)(TileViewThumbnailSize + TileViewThumbnailPadding * 2) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale());
 }
 
 float SAssetView::GetTileViewItemWidth() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return GetTileViewItemBaseWidth() + TileViewWidthPadding;
-#else
-	return GetTileViewItemBaseWidth() * FillScale;
-#endif
+	return GEnableContentBrowserNewStyle
+		? GetTileViewItemBaseWidth() + TileViewWidthPadding
+		: GetTileViewItemBaseWidth() * FillScale;
 }
 
 float SAssetView::GetTileViewThumbnailDimension() const
@@ -5393,11 +5387,9 @@ float SAssetView::GetTileViewThumbnailDimension() const
 
 float SAssetView::GetTileViewItemBaseWidth() const //-V524
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return GetTileViewThumbnailDimension();
-#else
-	return (float)( TileViewThumbnailSize + TileViewThumbnailPadding * 2 ) * FMath::Lerp( MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale() );
-#endif
+	return GEnableContentBrowserNewStyle
+		? GetTileViewThumbnailDimension()
+		: (float)( TileViewThumbnailSize + TileViewThumbnailPadding * 2 ) * FMath::Lerp( MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale() );
 }
 
 EColumnSortMode::Type SAssetView::GetColumnSortMode(const FName ColumnId) const

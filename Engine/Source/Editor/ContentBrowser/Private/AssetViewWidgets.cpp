@@ -90,11 +90,12 @@ class FDragDropEvent;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 80, 96, 112, 128, 136, 160 };
-#else
-static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 24, 32, 64, 128, 160, 200 };
-#endif
+namespace UE::Editor::ContentBrowser
+{
+	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+}
+
+using namespace UE::Editor::ContentBrowser;
 
 ///////////////////////////////
 // FAssetViewModeUtils
@@ -249,21 +250,23 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 			]
 		];
 
-#if !UE_CONTENTBROWSER_NEW_STYLE
-		// Dirty state
-		ItemContentsOverlay->AddSlot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Bottom)
-		[
-			SNew(SBox)
-			.MaxDesiredWidth(InTileOrListItem, &T::GetStateIconImageSize)
-			.MaxDesiredHeight(InTileOrListItem, &T::GetStateIconImageSize)
+		if (!GEnableContentBrowserNewStyle)
+		{
+			// Dirty state
+			ItemContentsOverlay->AddSlot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Bottom)
 			[
-				SNew(SImage)
-				.Image(InTileOrListItem, &T::GetDirtyImage)
-			]
-		];
-#endif
+				SNew(SBox)
+				.MaxDesiredWidth(InTileOrListItem, &T::GetStateIconImageSize)
+				.MaxDesiredHeight(InTileOrListItem, &T::GetStateIconImageSize)
+				[
+					SNew(SImage)
+					.Image(InTileOrListItem, &T::GetDirtyImage)
+				]
+			];
+		}
+
 		// Tools for thumbnail edit mode
 		ItemContentsOverlay->AddSlot()
 		[
@@ -298,14 +301,14 @@ public:
 
 		SToolTip::Construct(
 			SToolTip::FArguments()
-#if UE_CONTENTBROWSER_NEW_STYLE
-			.TextMargin(FMargin(12.f, 8.f, 12.f, 2.f))
-			.BorderImage(FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border"))
-#else
-			.TextMargin(1.0f)
-			.BorderImage(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ToolTipBorder"))
-#endif
-			);
+			.TextMargin(
+				GEnableContentBrowserNewStyle
+				? FMargin(12.f, 8.f, 12.f, 2.f)
+				: FMargin(1.0f))
+			.BorderImage(
+				GEnableContentBrowserNewStyle
+				? FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border")
+				: UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ToolTipBorder")));
 	}
 
 	// IToolTip interface
@@ -1137,112 +1140,116 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 					}
 				}
 			}
-#if UE_CONTENTBROWSER_NEW_STYLE
-			return SNew(SVerticalBox)
 
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SVerticalBox)
+			if (GEnableContentBrowserNewStyle)
+			{
+				return SNew(SVerticalBox)
 
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						SNew(SHorizontalBox)
+						SNew(SVerticalBox)
 
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
 						[
-							SNew(STextBlock)
-							.Text(FolderName)
-							.ColorAndOpacity(FStyleColors::White)
-							.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-						]
+							SNew(SHorizontalBox)
 
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-							.ColorAndOpacity(FStyleColors::White)
-							.Text(LOCTEXT("FolderNameBracketedLabel", " (Folder)"))
-						]
-					]
-				]
-
-				+ SVerticalBox::Slot()
-				.Padding(FMargin(0.f,6.f))
-				.AutoHeight()
-				[
-					SNew(SSeparator)
-					.Orientation(Orient_Horizontal)
-					.Thickness(1.f)
-					.ColorAndOpacity(COLOR("#484848FF"))
-					.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					InfoBox
-				];
-#else
-			return SNew(SBorder)
-				.Padding(6)
-				.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.NonContentBorder") )
-				[
-					SNew(SVerticalBox)
-
-					+SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0, 0, 0, 4)
-					[
-						SNew(SBorder)
-						.Padding(6)
-						.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder") )
-						[
-							SNew(SVerticalBox)
-
-							+SVerticalBox::Slot()
-							.AutoHeight()
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
 							[
-								SNew(SHorizontalBox)
+								SNew(STextBlock)
+								.Text(FolderName)
+								.ColorAndOpacity(FStyleColors::White)
+								.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
+							]
 
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								.Padding(0, 0, 4, 0)
-								[
-									SNew(STextBlock)
-									.Text( FolderName )
-									.Font( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.TileViewTooltip.NameFont") )
-								]
-
-								+SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(VAlign_Center)
-								[
-									SNew(STextBlock) 
-									.Text( LOCTEXT("FolderNameBracketed", "(Folder)") )
-								]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
+								.ColorAndOpacity(FStyleColors::White)
+								.Text(LOCTEXT("FolderNameBracketedLabel", " (Folder)"))
 							]
 						]
 					]
 
-					+SVerticalBox::Slot()
+					+ SVerticalBox::Slot()
+					.Padding(FMargin(0.f,6.f))
 					.AutoHeight()
 					[
-						SNew(SBorder)
-						.Padding(6)
-						.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder") )
-						[
-							InfoBox
-						]
+						SNew(SSeparator)
+						.Orientation(Orient_Horizontal)
+						.Thickness(1.f)
+						.ColorAndOpacity(COLOR("#484848FF"))
+						.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 					]
-				];
-#endif
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						InfoBox
+					];
+			}
+			else
+			{
+				return SNew(SBorder)
+					.Padding(6)
+					.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.NonContentBorder") )
+					[
+						SNew(SVerticalBox)
+
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 0, 0, 4)
+						[
+							SNew(SBorder)
+							.Padding(6)
+							.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder") )
+							[
+								SNew(SVerticalBox)
+
+								+SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									SNew(SHorizontalBox)
+
+									+SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									.Padding(0, 0, 4, 0)
+									[
+										SNew(STextBlock)
+										.Text( FolderName )
+										.Font( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.TileViewTooltip.NameFont") )
+									]
+
+									+SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									[
+										SNew(STextBlock)
+										.Text( LOCTEXT("FolderNameBracketed", "(Folder)") )
+									]
+								]
+							]
+						]
+
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SBorder)
+							.Padding(6)
+							.BorderImage( UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ContentBorder") )
+							[
+								InfoBox
+							]
+						]
+					];
+			}
 		}
 	}
 	else
@@ -1298,64 +1305,66 @@ FText SAssetViewItem::GetAssetUserDescription() const
 
 	return FText::GetEmpty();
 }
-#if UE_CONTENTBROWSER_NEW_STYLE
+
 void SAssetViewItem::AddToToolTipInfoBox(const TSharedRef<SVerticalBox>& InfoBox, const FText& Key, const FText& Value, bool bImportant) const
 {
-	InfoBox->AddSlot()
-	.Padding(0.f, 0.f, 0.f, 6.f)
-	.AutoHeight()
-	[
-		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0, 0, 4, 0)
+	if (GEnableContentBrowserNewStyle)
+	{
+		InfoBox->AddSlot()
+		.Padding(0.f, 0.f, 0.f, 6.f)
+		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-			.Text(FText::Format(NSLOCTEXT("AssetThumbnailToolTip", "AssetViewTooltipFormat", "{0}:"), Key))
-		]
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 0, 4, 0)
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
+				.Text(FText::Format(NSLOCTEXT("AssetThumbnailToolTip", "AssetViewTooltipFormat", "{0}:"), Key))
+			]
 
-		+SHorizontalBox::Slot()
-		.AutoWidth()
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
+				.ColorAndOpacity(FStyleColors::White)
+				.Text(Value)
+			]
+		];
+	}
+	else
+	{
+		FWidgetStyle ImportantStyle;
+		ImportantStyle.SetForegroundColor(FLinearColor(1, 0.5, 0, 1));
+
+		InfoBox->AddSlot()
+		.AutoHeight()
+		.Padding(0, 1)
 		[
-			SNew(STextBlock)
-			.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-			.ColorAndOpacity(FStyleColors::White)
-			.Text(Value)
-		]
-	];
+			SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 0, 4, 0)
+			[
+				SNew(STextBlock) .Text( FText::Format(LOCTEXT("AssetViewTooltipFormat", "{0}:"), Key ) )
+				.ColorAndOpacity(bImportant ? ImportantStyle.GetSubduedForegroundColor() : FSlateColor::UseSubduedForeground())
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock) .Text( Value )
+				.ColorAndOpacity(bImportant ? ImportantStyle.GetForegroundColor() : FSlateColor::UseForeground())
+				.HighlightText((Key.ToString() == TEXT("Path")) ? HighlightText : FText())
+				.WrapTextAt(700.0f)
+			]
+		];
+	}
+
 }
-#else
-void SAssetViewItem::AddToToolTipInfoBox(const TSharedRef<SVerticalBox>& InfoBox, const FText& Key, const FText& Value, bool bImportant) const
-{
-	FWidgetStyle ImportantStyle;
-	ImportantStyle.SetForegroundColor(FLinearColor(1, 0.5, 0, 1));
-
-	InfoBox->AddSlot()
-	.AutoHeight()
-	.Padding(0, 1)
-	[
-		SNew(SHorizontalBox)
-
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0, 0, 4, 0)
-		[
-			SNew(STextBlock) .Text( FText::Format(LOCTEXT("AssetViewTooltipFormat", "{0}:"), Key ) )
-			.ColorAndOpacity(bImportant ? ImportantStyle.GetSubduedForegroundColor() : FSlateColor::UseSubduedForeground())
-		]
-
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(STextBlock) .Text( Value )
-			.ColorAndOpacity(bImportant ? ImportantStyle.GetForegroundColor() : FSlateColor::UseForeground())
-			.HighlightText((Key.ToString() == TEXT("Path")) ? HighlightText : FText())
-			.WrapTextAt(700.0f)
-		]
-	];
-}
-#endif
 
 void SAssetViewItem::UpdateDirtyState()
 {
@@ -1653,11 +1662,14 @@ void SAssetViewItem::CacheDisplayTags()
 
 const FSlateBrush* SAssetViewItem::GetBorderImage() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return bDraggedOver ? FAppStyle::GetBrush("AssetThumbnail.AssetBorder") : FAppStyle::GetBrush("NoBorder");
-#else
-	return bDraggedOver ? FAppStyle::GetBrush("Menu.Background") : FAppStyle::GetBrush("NoBorder");
-#endif
+	if (GEnableContentBrowserNewStyle)
+	{
+		return bDraggedOver ? FAppStyle::GetBrush("AssetThumbnail.AssetBorder") : FAppStyle::GetBrush("NoBorder");
+	}
+	else
+	{
+		return bDraggedOver ? FAppStyle::GetBrush("Menu.Background") : FAppStyle::GetBrush("NoBorder");
+	}
 }
 
 bool SAssetViewItem::IsFolder() const
@@ -2039,12 +2051,14 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.HintColorAndOpacity = InArgs._ThumbnailHintColorAndOpacity;
 		ThumbnailConfig.Padding= FMargin(2.0f);
 		ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetTileItem::GetGenericThumbnailSize);
-#if UE_CONTENTBROWSER_NEW_STYLE
-		ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
-		ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
-		ThumbnailConfig.bShowAssetChip = true;
-		ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetTileItem::GetAssetAreaOverlayBackgroundImage);
-#endif
+
+		if (GEnableContentBrowserNewStyle)
+		{
+			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
+			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
+			ThumbnailConfig.bShowAssetChip = true;
+			ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetTileItem::GetAssetAreaOverlayBackgroundImage);
+		}
 
 		if(!AssetItem->GetItem().IsSupported())
 		{
@@ -2066,13 +2080,15 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		}
 
 		Thumbnail = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
-#if UE_CONTENTBROWSER_NEW_STYLE
-		// Use the same tooltip as the Thumbnail
-		if (const TSharedPtr<IToolTip>& ThumbnailTooltip = Thumbnail->GetToolTip())
+
+		if (GEnableContentBrowserNewStyle)
 		{
-			SetToolTip(ThumbnailTooltip);
+			// Use the same tooltip as the Thumbnail
+			if (const TSharedPtr<IToolTip>& ThumbnailTooltip = Thumbnail->GetToolTip())
+			{
+				SetToolTip(ThumbnailTooltip);
+			}
 		}
-#endif
 	}
 	else
 	{
@@ -2112,187 +2128,187 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 			.ColorAndOpacity(this, &SAssetTileItem::GetNameAreaTextColor);
 	}
 
-#if UE_CONTENTBROWSER_NEW_STYLE
+	if (GEnableContentBrowserNewStyle)
+	{
+		constexpr float BorderPadding = 1.f;
+		constexpr float ShadowLeftTopPadding = 3.f;
+		constexpr float ShadowRightBotPadding = 4.f;
+		constexpr float ThumbnailBorderPadding = 0.f;
+		constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
+		constexpr float NameAreaBoxTopPadding = 6.f;
+		constexpr float ClassNameMaxHeight = 14.f;
 
-	constexpr float BorderPadding = 1.f;
-	constexpr float ShadowLeftTopPadding = 3.f;
-	constexpr float ShadowRightBotPadding = 4.f;
-	constexpr float ThumbnailBorderPadding = 0.f;
-	constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
-	constexpr float NameAreaBoxTopPadding = 6.f;
-	constexpr float ClassNameMaxHeight = 14.f;
-
-	ChildSlot
-	.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 0.f))
-	[
-		// Drop shadow border
-		SNew(SBorder)
-		.Padding(FMargin(ShadowLeftTopPadding, ShadowLeftTopPadding, ShadowRightBotPadding, ShadowRightBotPadding))
-		.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundShadowImage) : FAppStyle::Get().GetBrush(ItemShadowBorderName))
+		ChildSlot
+		.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 0.f))
 		[
-			SNew(SOverlay)
-			.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
-			+SOverlay::Slot()
+			// Drop shadow border
+			SNew(SBorder)
+			.Padding(FMargin(ShadowLeftTopPadding, ShadowLeftTopPadding, ShadowRightBotPadding, ShadowRightBotPadding))
+			.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundShadowImage) : FAppStyle::Get().GetBrush(ItemShadowBorderName))
 			[
-				SNew(SBorder)
-				.Padding(ThumbnailBorderPadding)
-				.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundImage) : TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetNameAreaBackgroundImage))
+				SNew(SOverlay)
+				.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
+				+SOverlay::Slot()
 				[
-					SNew(SVerticalBox)
-					// Thumbnail
-					+SVerticalBox::Slot()
-					.AutoHeight()
+					SNew(SBorder)
+					.Padding(ThumbnailBorderPadding)
+					.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundImage) : TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetNameAreaBackgroundImage))
 					[
-						// The remainder of the space is reserved for the name.
-						SNew(SBox)
-						.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
-						.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+						SNew(SVerticalBox)
+						// Thumbnail
+						+SVerticalBox::Slot()
+						.AutoHeight()
 						[
-							ItemContents
-						]
-					]
-
-					+SVerticalBox::Slot()
-					.FillHeight(1.f)
-					[
-						SNew(SBox)
-						.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
-						.Padding(FMargin(NameAreaBoxLeftRightBotPadding, NameAreaBoxTopPadding, NameAreaBoxLeftRightBotPadding, NameAreaBoxLeftRightBotPadding))
-						.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
-						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							.HAlign(IsFolder() ? HAlign_Center : HAlign_Fill)
+							// The remainder of the space is reserved for the name.
+							SNew(SBox)
+							.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+							.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
 							[
-								SNew(SBox)
-								.VAlign(VAlign_Top)
-								.HeightOverride(this, &SAssetTileItem::GetNameAreaMaxDesiredHeight)
-								[
-									InlineRenameWidget.ToSharedRef()
-								]
-							]
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(SBox)
-								.HeightOverride(ClassNameMaxHeight)
-								.VAlign(VAlign_Bottom)
-								[
-									SAssignNew(ClassTextWidget, STextBlock)
-									.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewClassNameFont"))
-									.Visibility(this, &SAssetTileItem::GetAssetClassLabelVisibility)
-									.TextStyle(UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get(), "ContentBrowser.ClassFont")
-									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(this, &SAssetTileItem::GetAssetClassText)
-									.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
-								]
+								ItemContents
 							]
 						]
-					]
-				]
-			]
-		]
-	];
-#else
-	constexpr float AssetViewWidgetsBorderPadding = 4.f;
-	constexpr float AssetViewWidgetsShadowPadding = 5.f;
-	constexpr float AssetViewWidgetsRenameWidgetPadding = 2.f;
-	constexpr float AssetViewWidgetsClassTextPadding = 2.f;
-	constexpr float AssetViewWidgetSourceControlSize = 16.f;
 
-	ChildSlot
-	.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsBorderPadding, AssetViewWidgetsBorderPadding))
-	[				
-		// Drop shadow border
-		SNew(SBorder)
-		.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsShadowPadding, AssetViewWidgetsShadowPadding))
-		.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundShadowImage) : FAppStyle::Get().GetBrush(ItemShadowBorderName))
-		[
-			SNew(SOverlay)
-			.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
-			+SOverlay::Slot()
-			[
-				SNew(SBorder)
-				.Padding(0)
-				.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundImage) : UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get().GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
-				[
-					SNew(SVerticalBox)
-					// Thumbnail
-					+SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						// The remainder of the space is reserved for the name.
-						SNew(SBox)
-						.Padding(0)
-						.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
-						.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+						+SVerticalBox::Slot()
+						.FillHeight(1.f)
 						[
-							ItemContents
-						]
-					]
-
-					+SVerticalBox::Slot()
-					[
-						SNew(SBorder)
-						.Padding(FMargin(2.0f, 3.0f))
-						.BorderImage(this, &SAssetTileItem::GetNameAreaBackgroundImage)
-						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							.Padding(AssetViewWidgetsRenameWidgetPadding, AssetViewWidgetsRenameWidgetPadding, 0.0f, 0.0f)
-							.VAlign(VAlign_Top)
-							.HAlign(IsFolder() ? HAlign_Center : HAlign_Left)
+							SNew(SBox)
+							.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
+							.Padding(FMargin(NameAreaBoxLeftRightBotPadding, NameAreaBoxTopPadding, NameAreaBoxLeftRightBotPadding, NameAreaBoxLeftRightBotPadding))
+							.Visibility(this, &SAssetTileItem::GetNameAreaVisibility)
 							[
-								SNew(SBox)
-								.MaxDesiredHeight(this, &SAssetTileItem::GetNameAreaMaxDesiredHeight)
-								[
-									InlineRenameWidget.ToSharedRef()
-								]
-							]
-							+ SVerticalBox::Slot()
-							.VAlign(VAlign_Bottom)
-							.AutoHeight()
-							.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-							[
-								SNew(SHorizontalBox)
-								+SHorizontalBox::Slot()
-								[
-									SAssignNew(ClassTextWidget, STextBlock)
-									.Visibility(this, &SAssetTileItem::GetAssetClassLabelVisibility)
-									.TextStyle(UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get(), "ContentBrowser.ClassFont")
-									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(this, &SAssetTileItem::GetAssetClassText)
-									.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
-								]
-
-								+SHorizontalBox::Slot()
-								.Padding(FMargin(3.0f, 0.0f, 0.0f, 1.0f))
-								.AutoWidth()
-								.HAlign(HAlign_Right)
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot()
+								.HAlign(IsFolder() ? HAlign_Center : HAlign_Fill)
 								[
 									SNew(SBox)
-									.WidthOverride(this, &SAssetTileItem::GetSourceControlIconSize)
-									.HeightOverride(this, &SAssetTileItem::GetSourceControlIconSize)
-									.Visibility(this, &SAssetTileItem::GetSCCIconVisibility)
+									.VAlign(VAlign_Top)
+									.HeightOverride(this, &SAssetTileItem::GetNameAreaMaxDesiredHeight)
 									[
-										GenerateSourceControlIconWidget()
+										InlineRenameWidget.ToSharedRef()
+									]
+								]
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									SNew(SBox)
+									.HeightOverride(ClassNameMaxHeight)
+									.VAlign(VAlign_Bottom)
+									[
+										SAssignNew(ClassTextWidget, STextBlock)
+										.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewClassNameFont"))
+										.Visibility(this, &SAssetTileItem::GetAssetClassLabelVisibility)
+										.TextStyle(UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get(), "ContentBrowser.ClassFont")
+										.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+										.Text(this, &SAssetTileItem::GetAssetClassText)
+										.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
 									]
 								]
 							]
-							
 						]
 					]
 				]
 			]
-			+SOverlay::Slot()
+		];
+	}
+	else
+	{
+		constexpr float AssetViewWidgetsBorderPadding = 4.f;
+		constexpr float AssetViewWidgetsShadowPadding = 5.f;
+		constexpr float AssetViewWidgetsRenameWidgetPadding = 2.f;
+
+		ChildSlot
+		.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsBorderPadding, AssetViewWidgetsBorderPadding))
+		[
+			// Drop shadow border
+			SNew(SBorder)
+			.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsShadowPadding, AssetViewWidgetsShadowPadding))
+			.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundShadowImage) : FAppStyle::Get().GetBrush(ItemShadowBorderName))
 			[
-				SNew(SImage)
-				.Image(this, &SAssetViewItem::GetBorderImage)
-				.Visibility(EVisibility::HitTestInvisible)	
+				SNew(SOverlay)
+				.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
+				+SOverlay::Slot()
+				[
+					SNew(SBorder)
+					.Padding(0)
+					.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderBackgroundImage) : UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get().GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
+					[
+						SNew(SVerticalBox)
+						// Thumbnail
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							// The remainder of the space is reserved for the name.
+							SNew(SBox)
+							.Padding(0)
+							.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+							.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+							[
+								ItemContents
+							]
+						]
+
+						+SVerticalBox::Slot()
+						[
+							SNew(SBorder)
+							.Padding(FMargin(2.0f, 3.0f))
+							.BorderImage(this, &SAssetTileItem::GetNameAreaBackgroundImage)
+							[
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot()
+								.Padding(AssetViewWidgetsRenameWidgetPadding, AssetViewWidgetsRenameWidgetPadding, 0.0f, 0.0f)
+								.VAlign(VAlign_Top)
+								.HAlign(IsFolder() ? HAlign_Center : HAlign_Left)
+								[
+									SNew(SBox)
+									.MaxDesiredHeight(this, &SAssetTileItem::GetNameAreaMaxDesiredHeight)
+									[
+										InlineRenameWidget.ToSharedRef()
+									]
+								]
+								+ SVerticalBox::Slot()
+								.VAlign(VAlign_Bottom)
+								.AutoHeight()
+								.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+								[
+									SNew(SHorizontalBox)
+									+SHorizontalBox::Slot()
+									[
+										SAssignNew(ClassTextWidget, STextBlock)
+										.Visibility(this, &SAssetTileItem::GetAssetClassLabelVisibility)
+										.TextStyle(UE::ContentBrowser::Private::FContentBrowserStyle::Get().Get(), "ContentBrowser.ClassFont")
+										.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+										.Text(this, &SAssetTileItem::GetAssetClassText)
+										.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
+									]
+
+									+SHorizontalBox::Slot()
+									.Padding(FMargin(3.0f, 0.0f, 0.0f, 1.0f))
+									.AutoWidth()
+									.HAlign(HAlign_Right)
+									[
+										SNew(SBox)
+										.WidthOverride(this, &SAssetTileItem::GetSourceControlIconSize)
+										.HeightOverride(this, &SAssetTileItem::GetSourceControlIconSize)
+										.Visibility(this, &SAssetTileItem::GetSCCIconVisibility)
+										[
+											GenerateSourceControlIconWidget()
+										]
+									]
+								]
+
+							]
+						]
+					]
+				]
+				+SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(this, &SAssetViewItem::GetBorderImage)
+					.Visibility(EVisibility::HitTestInvisible)
+				]
 			]
-		]
-	];
-#endif
+		];
+	}
 
 	HandleSourceControlStateChanged();
 
@@ -2383,11 +2399,7 @@ FOptionalSize SAssetTileItem::GetStateIconImageSize() const
 
 FOptionalSize SAssetTileItem::GetThumbnailBoxSize() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return FOptionalSize(ThumbnailDimension.Get());
-#else
-	return FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
-#endif
+	return GEnableContentBrowserNewStyle ? FOptionalSize(ThumbnailDimension.Get()) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
 }
 
 EVisibility SAssetTileItem::GetAssetClassLabelVisibility() const
@@ -2406,38 +2418,37 @@ FSlateColor SAssetTileItem::GetAssetClassLabelTextColor() const
 		return FStyleColors::White;
 	}
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return FStyleColors::Hover2;
-#else
-	return FSlateColor::UseSubduedForeground();
-#endif
+	return GEnableContentBrowserNewStyle ? FStyleColors::Hover2 : FSlateColor::UseSubduedForeground();
 }
 
 FSlateFontInfo SAssetTileItem::GetThumbnailFont() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	const static FLazyName RegularFont("ContentBrowser.AssetTileViewNameFont");
-	return FAppStyle::GetFontStyle(RegularFont);
-#else
-	FOptionalSize ThumbSize = GetThumbnailBoxSize();
-	if ( ThumbSize.IsSet() )
+	if (GEnableContentBrowserNewStyle)
 	{
-		float Size = ThumbSize.Get();
-		if ( Size < 50 )
-		{
-			const static FName SmallFontName("ContentBrowser.AssetTileViewNameFontVerySmall");
-			return FAppStyle::GetFontStyle(SmallFontName);
-		}
-		else if ( Size < 85 )
-		{
-			const static FName SmallFontName("ContentBrowser.AssetTileViewNameFontSmall");
-			return FAppStyle::GetFontStyle(SmallFontName);
-		}
+		const static FLazyName RegularFont("ContentBrowser.AssetTileViewNameFont");
+		return FAppStyle::GetFontStyle(RegularFont);
 	}
+	else
+	{
+		FOptionalSize ThumbSize = GetThumbnailBoxSize();
+		if ( ThumbSize.IsSet() )
+		{
+			float Size = ThumbSize.Get();
+			if ( Size < 50 )
+			{
+				const static FName SmallFontName("ContentBrowser.AssetTileViewNameFontVerySmall");
+				return FAppStyle::GetFontStyle(SmallFontName);
+			}
+			else if ( Size < 85 )
+			{
+				const static FName SmallFontName("ContentBrowser.AssetTileViewNameFontSmall");
+				return FAppStyle::GetFontStyle(SmallFontName);
+			}
+		}
 
-	const static FName RegularFont("ContentBrowser.AssetTileViewNameFont");
-	return FAppStyle::GetFontStyle(RegularFont);
-#endif
+		const static FName RegularFont("ContentBrowser.AssetTileViewNameFont");
+		return FAppStyle::GetFontStyle(RegularFont);
+	}
 }
 
 const FSlateBrush* SAssetTileItem::GetFolderBackgroundImage() const
@@ -2485,17 +2496,10 @@ const FSlateBrush* SAssetTileItem::GetNameAreaBackgroundImage() const
 		return FStyleDefaults::GetNoBrush();
 	}
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-	static const FLazyName SelectedHover("ContentBrowser.AssetTileItem.AssetContentSelectedHoverBackground");
-	static const FLazyName Selected("ContentBrowser.AssetTileItem.AssetContentSelectedBackground");
-	static const FLazyName Hovered("ContentBrowser.AssetTileItem.AssetContentHoverBackground");
-	static const FLazyName Normal("ContentBrowser.AssetTileItem.AssetContent");
-#else
-	static const FLazyName SelectedHover("ContentBrowser.AssetTileItem.NameAreaSelectedHoverBackground");
-	static const FLazyName Selected("ContentBrowser.AssetTileItem.NameAreaSelectedBackground");
-	static const FLazyName Hovered("ContentBrowser.AssetTileItem.NameAreaHoverBackground");
-	static const FLazyName Normal("ContentBrowser.AssetTileItem.NameAreaBackground");
-#endif
+	const FName SelectedHover = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentSelectedHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedHoverBackground";
+	const FName Selected = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentSelectedBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedBackground";
+	const FName Hovered = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaHoverBackground";
+	const FName Normal = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContent" : "ContentBrowser.AssetTileItem.NameAreaBackground";
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
@@ -2578,36 +2582,48 @@ FSlateColor SAssetTileItem::GetNameAreaTextColor() const
 		return FStyleColors::White;
 	}
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return FStyleColors::Foreground;
-#else
-	return FSlateColor::UseForeground();
-#endif
+	return GEnableContentBrowserNewStyle ? FStyleColors::Foreground : FSlateColor::UseForeground();
 }
 
 FOptionalSize SAssetTileItem::GetNameAreaMaxDesiredHeight() const
 {
-#if UE_CONTENTBROWSER_NEW_STYLE
-	constexpr int32 MaxHeightNameArea = 42;
-	return MaxHeightNameArea;
-#else
-	return AssetNameHeights[(int32)CurrentThumbnailSize.Get()];
-#endif
+	if (GEnableContentBrowserNewStyle)
+	{
+		constexpr int32 MaxHeightNameArea = 42;
+		return MaxHeightNameArea;
+	}
+	else
+	{
+		return AssetNameHeights[(int32)CurrentThumbnailSize.Get()];
+	}
 }
 
 int32 SAssetTileItem::GetGenericThumbnailSize() const
 {
-	return GenericThumbnailSizes[(int32)CurrentThumbnailSize.Get()];
+	const int32 ThumbnailSizeIdx = (int32)CurrentThumbnailSize.Get();
+	if (GEnableContentBrowserNewStyle)
+	{
+		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 80, 96, 112, 128, 136, 160 };
+		return GenericThumbnailSizes[ThumbnailSizeIdx];
+	}
+	else
+	{
+		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 24, 32, 64, 128, 160, 200 };
+		return GenericThumbnailSizes[ThumbnailSizeIdx];
+	}
 }
 
 EVisibility SAssetTileItem::GetSCCIconVisibility() const
 {
 	// Hide the scc state icon when there is no brush or in tiny size since there isn't enough space
-#if UE_CONTENTBROWSER_NEW_STYLE
-	return bHasCCStateBrush && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() ? EVisibility::Visible : EVisibility::Collapsed;
-#else
-	return bHasCCStateBrush &&  CurrentThumbnailSize.Get() != EThumbnailSize::Tiny && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() ? EVisibility::Visible : EVisibility::Collapsed;
-#endif
+	if (GEnableContentBrowserNewStyle)
+	{
+		return bHasCCStateBrush && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	else
+	{
+		return bHasCCStateBrush &&  CurrentThumbnailSize.Get() != EThumbnailSize::Tiny && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
 }
 
 EVisibility SAssetTileItem::GetNameAreaVisibility() const
@@ -2653,12 +2669,16 @@ void SAssetTileItem::InitializeAssetNameHeights()
 
 			AssetNameHeights[(int32)EThumbnailSize::Medium] = RegularFontHeight * MediumSizeMultiplier;
 			AssetNameHeights[(int32)EThumbnailSize::Large] = RegularFontHeight * LargeSizeMultiplier;
-#if UE_CONTENTBROWSER_NEW_STYLE
-			AssetNameHeights[(int32)EThumbnailSize::XLarge] = RegularFontHeight * XLargeSizeMultiplier;
-			AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * HugeSizeMultiplier;
-#else
-			AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * XLargeSizeMultiplier;
-#endif
+
+			if (GEnableContentBrowserNewStyle)
+			{
+				AssetNameHeights[(int32)EThumbnailSize::XLarge] = RegularFontHeight * XLargeSizeMultiplier;
+				AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * HugeSizeMultiplier;
+			}
+			else
+			{
+				AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * XLargeSizeMultiplier;
+			}
 		}
 
 		bInitializedHeights = true;

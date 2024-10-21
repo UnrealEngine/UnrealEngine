@@ -25,6 +25,10 @@ class IContentBrowserSingleton;
 struct FARFilter;
 struct FAssetData;
 
+namespace UE::Editor::ContentBrowser
+{
+	CONTENTBROWSER_API extern bool GEnableContentBrowserNewStyle;
+}
 
 /** Extra state generator that adds an icon and a corresponding legend entry on an asset. */
 class FAssetViewExtraStateGenerator

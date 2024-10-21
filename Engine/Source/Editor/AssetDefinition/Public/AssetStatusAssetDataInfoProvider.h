@@ -2,7 +2,6 @@
 
 #pragma once
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 #include "IAssetStatusInfoProvider.h"
 #include "AssetRegistry/AssetData.h"
 
@@ -20,4 +19,3 @@ public:
 private:
 	FAssetData AssetData;
 };
-#endif

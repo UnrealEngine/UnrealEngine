@@ -2,7 +2,6 @@
 
 #include "AssetSystemContentBrowserInfoProvider.h"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 #include "ActorFolder.h"
 #include "ActorFolderDesc.h"
 #include "AssetDefinition.h"
@@ -574,4 +573,3 @@ FText FAssetSystemContentBrowserInfoProvider::GetAssetUserDescription() const
 }
 
 #undef LOCTEXT_NAMESPACE
-#endif

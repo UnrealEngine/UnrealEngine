@@ -66,12 +66,10 @@ struct FAssetThumbnailConfig
 		, HintColorAndOpacity( FLinearColor( 0.0f, 0.0f, 0.0f, 0.0f ) )
 		, AssetTypeColorOverride()
 		, Padding(0)
-#if UE_CONTENTBROWSER_NEW_STYLE
 		, AssetSystemInfoProvider(nullptr)
 		, bAllowAssetStatusThumbnailOverlay( false )
 		, bShowAssetChip(false)
 		, AssetChipBorderImageOverride()
-#endif
 	{
 	}
 
@@ -88,13 +86,11 @@ struct FAssetThumbnailConfig
 	FMargin Padding;
 	TAttribute<int32> GenericThumbnailSize = 64;
 	EThumbnailColorStripOrientation ColorStripOrientation = EThumbnailColorStripOrientation::HorizontalBottomEdge;
-#if UE_CONTENTBROWSER_NEW_STYLE
 	TSharedPtr<IAssetSystemInfoProvider> AssetSystemInfoProvider;
 	TAttribute<TSharedPtr<IToolTip>> TooltipOverride;
 	bool bAllowAssetStatusThumbnailOverlay;
 	bool bShowAssetChip;
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
-#endif
 };
 
 

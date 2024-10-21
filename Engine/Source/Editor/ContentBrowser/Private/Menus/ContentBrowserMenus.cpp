@@ -2,22 +2,24 @@
 
 #include "ContentBrowserMenuContexts.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "SActionButton.h"
+#include "SAssetSearchBox.h"
 #include "SContentBrowser.h"
+#include "SNavigationBar.h"
+#include "SPositiveActionButton.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "UObject/NameTypes.h"
 
-#include "SPositiveActionButton.h"
-
-#if UE_CONTENTBROWSER_NEW_STYLE
-#include "SActionButton.h"
-#include "SAssetSearchBox.h"
-#include "SNavigationBar.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
+namespace UE::Editor::ContentBrowser
+{
+	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+}
+
+using namespace UE::Editor::ContentBrowser;
+
 FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
@@ -37,6 +39,11 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		.AddDynamicEntry(NAME_None,
 			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
+				if (!GEnableContentBrowserNewStyle)
+				{
+					return;
+				}
+
 				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
 				{
 					if (Context->ContentBrowser.IsValid())
@@ -82,6 +89,11 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InSection)
 			{
+				if (!GEnableContentBrowserNewStyle)
+				{
+					return;
+				}
+
 				static constexpr float NavigationPathMinWidth = 180.0f;
 				static constexpr float NavigationPathMaxWidth = 640.0f;
 
@@ -99,10 +111,10 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 
 						FToolMenuEntry& PathBoxEntry =
 							InSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"PathBox",
-								ContentBrowser->NavigationBar.ToSharedRef(),
-								FText::GetEmpty()));
+								FToolMenuEntry::InitWidget(
+									"PathBox",
+									ContentBrowser->NavigationBar.ToSharedRef(),
+									FText::GetEmpty()));
 
 						PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
 						PathBoxEntry.WidgetData.StyleParams.MinSize = NavigationPathMinWidth;
@@ -112,7 +124,6 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 				}
 			}));
 	});
-#endif
 
 FDelayedAutoRegisterHelper SContentBrowser::AddNewContextMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
@@ -266,52 +277,56 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 					{
 						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-						TSharedRef<SWidget> SaveButton =
-							SNew(SActionButton)
-							.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
-							.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
-							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
-							.Icon(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
-							.Text(LOCTEXT("SaveAll", "Save All"));
-#else
-						TSharedRef<SWidget> SaveButton =
-							SNew(SButton)
-							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
-							.ContentPadding(2.f)
-							.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
-							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
-							[
-								SNew(SHorizontalBox)
-								// Save All Icon
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.HAlign(HAlign_Center)
-								.VAlign(VAlign_Center)
+						TSharedPtr<SWidget> SaveButton = nullptr;
+						if (GEnableContentBrowserNewStyle)
+						{
+							SaveButton =
+								SNew(SActionButton)
+								.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
+								.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
+								.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
+								.Icon(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
+								.Text(LOCTEXT("SaveAll", "Save All"));
+						}
+						else
+						{
+							SaveButton =
+								SNew(SButton)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
+								.ContentPadding(2.f)
+								.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
+								.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
 								[
-									SNew(SImage)
-									.Image(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
-									.ColorAndOpacity(FSlateColor::UseForeground())
-								]
+									SNew(SHorizontalBox)
+									// Save All Icon
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
+									[
+										SNew(SImage)
+										.Image(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
+										.ColorAndOpacity(FSlateColor::UseForeground())
+									]
 
-								// Save All Text
-								+ SHorizontalBox::Slot()
-								.Padding(FMargin(3, 0, 0, 0))
-								.VAlign(VAlign_Center)
-								.AutoWidth()
-								[
-									SNew(STextBlock)
-									.TextStyle(FAppStyle::Get(), "NormalText")
-									.Text(LOCTEXT("SaveAll", "Save All"))
-								]
-							];
-#endif
+									// Save All Text
+									+ SHorizontalBox::Slot()
+									.Padding(FMargin(3, 0, 0, 0))
+									.VAlign(VAlign_Center)
+									.AutoWidth()
+									[
+										SNew(STextBlock)
+										.TextStyle(FAppStyle::Get(), "NormalText")
+										.Text(LOCTEXT("SaveAll", "Save All"))
+									]
+								];
+						}
 
 						InSection.AddEntry(
 							FToolMenuEntry::InitWidget(
 								"SaveButton",
-								SaveButton,
+								SaveButton.ToSharedRef(),
 								FText::GetEmpty(),
 								true,
 								false
@@ -320,108 +335,109 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 				}
 			}));
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-		ToolBar->AddSection("Filter")
-		.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InSection)
-			{
-				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-				{
-					if (Context->ContentBrowser.IsValid())
-					{
-						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-						if (!ContentBrowser->FilterComboButton.IsValid())
-						{
-							return;
-						}
-
-						FToolMenuEntry& FilterEntry = InSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"Filter",
-								SNew(SBox)
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								[
-									ContentBrowser->FilterComboButton.ToSharedRef()
-								],
-								LOCTEXT("Filter", "Filter")
-							));
-
-						FilterEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Left;
-						FilterEntry.WidgetData.StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_Auto;
-
-						// ... no label when in the toolbar
-						FilterEntry.ToolBarData.LabelOverride = FText::GetEmpty();
-					}
-				}
-			}));
-
-		ToolBar->AddSection("Search")
-		.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InSection)
-			{
-				static constexpr float SearchBoxMinWidth = 180.0f;
-				static constexpr float SearchBoxMaxWidth = 640.0f;
-
-				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-				{
-					if (Context->ContentBrowser.IsValid())
-					{
-						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-						// Should have been initialized in SContentBrowser::CreateAssetView
-						if (!ensure(ContentBrowser->SearchBoxPtr.IsValid()))
-						{
-							return;
-						}
-
-						FToolMenuEntry& SearchBoxEntry =
-							InSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"SearchBox",
-								ContentBrowser->SearchBoxPtr.ToSharedRef(),
-								FText::GetEmpty()));
-
-						SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-						SearchBoxEntry.WidgetData.StyleParams.MinSize = SearchBoxMinWidth;
-						SearchBoxEntry.WidgetData.StyleParams.MaxSize = SearchBoxMaxWidth;
-						SearchBoxEntry.WidgetData.StyleParams.DesiredWidth = SearchBoxMaxWidth;
-					}
-				}
-			}));
-
-		FToolMenuSection& SettingsSection = ToolBar->AddSection("Settings");
-		SettingsSection.Alignment = EToolMenuSectionAlign::Last;
-
-		SettingsSection.AddDynamicEntry(NAME_None,
-		FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		if (GEnableContentBrowserNewStyle)
 		{
-			if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-			{
-				if (Context->ContentBrowser.IsValid())
+			ToolBar->AddSection("Filter")
+			.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
+				[](FToolMenuSection& InSection)
 				{
-					const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+					{
+						if (Context->ContentBrowser.IsValid())
+						{
+							const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
-					const TSharedRef<SWidget> LockToggleButton =
-						SNew(SActionButton)
-						.ActionButtonType(EActionButtonType::Simple)
-						.Icon(ContentBrowser, &SContentBrowser::GetLockIconBrush)
-						.IconColorAndOpacity(FSlateColor::UseStyle())
-						.ToolTipText(LOCTEXT("LockToggleTooltip", "Toggle lock. If locked, this browser will ignore Find in Content Browser requests."))
-						.OnClicked(ContentBrowser, &SContentBrowser::ToggleLockClicked)
-						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserLock")));
+							if (!ContentBrowser->FilterComboButton.IsValid())
+							{
+								return;
+							}
 
-					InSection.AddEntry(
-						FToolMenuEntry::InitWidget(
-							"Lock",
-							LockToggleButton,
-							FText::GetEmpty()
-						));
+							FToolMenuEntry& FilterEntry = InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"Filter",
+									SNew(SBox)
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									[
+										ContentBrowser->FilterComboButton.ToSharedRef()
+									],
+									LOCTEXT("Filter", "Filter")
+								));
+
+							FilterEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Left;
+							FilterEntry.WidgetData.StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_Auto;
+
+							// ... no label when in the toolbar
+							FilterEntry.ToolBarData.LabelOverride = FText::GetEmpty();
+						}
+					}
+				}));
+
+			ToolBar->AddSection("Search")
+			.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
+				[](FToolMenuSection& InSection)
+				{
+					static constexpr float SearchBoxMinWidth = 180.0f;
+					static constexpr float SearchBoxMaxWidth = 640.0f;
+
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+					{
+						if (Context->ContentBrowser.IsValid())
+						{
+							const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+
+							// Should have been initialized in SContentBrowser::CreateAssetView
+							if (!ensure(ContentBrowser->SearchBoxPtr.IsValid()))
+							{
+								return;
+							}
+
+							FToolMenuEntry& SearchBoxEntry =
+								InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"SearchBox",
+									ContentBrowser->SearchBoxPtr.ToSharedRef(),
+									FText::GetEmpty()));
+
+							SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
+							SearchBoxEntry.WidgetData.StyleParams.MinSize = SearchBoxMinWidth;
+							SearchBoxEntry.WidgetData.StyleParams.MaxSize = SearchBoxMaxWidth;
+							SearchBoxEntry.WidgetData.StyleParams.DesiredWidth = SearchBoxMaxWidth;
+						}
+					}
+				}));
+
+			FToolMenuSection& SettingsSection = ToolBar->AddSection("Settings");
+			SettingsSection.Alignment = EToolMenuSectionAlign::Last;
+
+			SettingsSection.AddDynamicEntry(NAME_None,
+			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+				{
+					if (Context->ContentBrowser.IsValid())
+					{
+						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+
+						const TSharedRef<SWidget> LockToggleButton =
+							SNew(SActionButton)
+							.ActionButtonType(EActionButtonType::Simple)
+							.Icon(ContentBrowser, &SContentBrowser::GetLockIconBrush)
+							.IconColorAndOpacity(FSlateColor::UseStyle())
+							.ToolTipText(LOCTEXT("LockToggleTooltip", "Toggle lock. If locked, this browser will ignore Find in Content Browser requests."))
+							.OnClicked(ContentBrowser, &SContentBrowser::ToggleLockClicked)
+							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserLock")));
+
+						InSection.AddEntry(
+							FToolMenuEntry::InitWidget(
+								"Lock",
+								LockToggleButton,
+								FText::GetEmpty()
+							));
+					}
 				}
-			}
-		}));
-#endif
+			}));
+		}
 	});
 
 #undef LOCTEXT_NAMESPACE

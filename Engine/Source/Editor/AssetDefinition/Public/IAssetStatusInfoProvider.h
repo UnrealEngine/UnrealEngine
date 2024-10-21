@@ -2,7 +2,6 @@
 
 #pragma once
 
-#if UE_CONTENTBROWSER_NEW_STYLE
 #include "Containers/UnrealString.h"
 
 class UPackage;
@@ -18,4 +17,3 @@ public:
 	/** Try to get the filename, return empty otherwise */
 	virtual FString TryGetFilename() const = 0;
 };
-#endif

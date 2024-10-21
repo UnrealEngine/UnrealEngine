@@ -34,6 +34,7 @@
 #include "ContentBrowserMenuContexts.h"
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
+#include "SActionButton.h"
 #include "Subsystems/ImportSubsystem.h"
 #include "Widgets/Images/SImage.h"
 #include "Tasks/Task.h"
@@ -42,13 +43,15 @@
 #include "ToolMenuSection.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#if UE_CONTENTBROWSER_NEW_STYLE
-#include "SActionButton.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserAssetDataSource)
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataSource"
+
+namespace UE::Editor::ContentBrowser
+{
+	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+}
 
 namespace AssetDataSource
 {
@@ -3591,44 +3594,47 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 	const UContentBrowserToolbarMenuContext* ContextObject = InMenu->FindContext<UContentBrowserToolbarMenuContext>();
 	checkf(ContextObject, TEXT("Required context UContentBrowserToolbarMenuContext was missing!"));
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-	TSharedRef<SWidget> ImportButton =
-		SNew(SActionButton)
-		.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
-		.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
-		.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
-		.Icon(FAppStyle::Get().GetBrush("Icons.Import"))
-		.Text(LOCTEXT("Import", "Import"));
-#else
-	TSharedRef<SWidget> ImportButton =
-		SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
-		.ContentPadding(2)
-		.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
-		.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
+	TSharedPtr<SWidget> ImportButton = nullptr;
+
+	if (UE::Editor::ContentBrowser::GEnableContentBrowserNewStyle)
+	{
+		SAssignNew(ImportButton, SActionButton)
+			.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
+			.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
+			.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
+			.Icon(FAppStyle::Get().GetBrush("Icons.Import"))
+			.Text(LOCTEXT("Import", "Import"));
+	}
+	else
+	{
+		SAssignNew(ImportButton, SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))
+			.ContentPadding(2)
+			.OnClicked_UObject(this, &UContentBrowserAssetDataSource::OnImportClicked, ContextObject)
+			.IsEnabled_UObject(this, &UContentBrowserAssetDataSource::IsImportEnabled, ContextObject)
 			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.Import"))
-				.ColorAndOpacity(FSlateColor::UseForeground())
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(3, 0, 0, 0))
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "NormalText")
-				.Text(LOCTEXT("Import", "Import"))
-			]
-		];
-#endif
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Import"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(3, 0, 0, 0))
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), "NormalText")
+					.Text(LOCTEXT("Import", "Import"))
+				]
+			];
+	}
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("New");
 
@@ -3637,7 +3643,7 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 	Section.AddEntry(
 		FToolMenuEntry::InitWidget(
 			"Import",
-			ImportButton,
+			ImportButton.ToSharedRef(),
 			FText::GetEmpty(),
 			true,
 			false

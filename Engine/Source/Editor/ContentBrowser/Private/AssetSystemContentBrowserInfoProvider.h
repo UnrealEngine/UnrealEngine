@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if UE_CONTENTBROWSER_NEW_STYLE
+#include "AssetDefinition.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
@@ -71,4 +71,3 @@ private:
 	/** AssetViewItem of this provider */
 	TSharedPtr<FAssetViewItem> AssetItem;
 };
-#endif
