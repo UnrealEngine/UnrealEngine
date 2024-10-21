@@ -295,6 +295,16 @@ public:
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/**
+	* Returns remote Id of the object this pointer is referencing
+	*/
+	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	{
+		return ObjectRemoteId;
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	/** Hash function. */
 	FORCEINLINE uint32 GetTypeHash() const
 	{
