@@ -175,7 +175,7 @@ bool UWorldBookmark::CanUpdate(FText* FailureReason) const
 	{
 		if (FailureReason)
 		{
-			*FailureReason = LOCTEXT("CanUpdateFailure_InvalidWorld", "Unsaved world");
+			*FailureReason = LOCTEXT("CanUpdateFailure_UnsavedWorld", "Unsaved world");
 		}
 
 		return false;
