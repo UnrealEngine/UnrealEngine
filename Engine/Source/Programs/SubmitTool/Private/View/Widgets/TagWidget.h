@@ -41,7 +41,6 @@ private:
 
 	FModelInterface* ModelInterface;
 	const FTag* Tag;
-	FOnCheckboxChangedSignature ExternalDelegate;
 	FDelegateHandle PreflightUpdatedHandle;
 	UE::Slate::Containers::TObservableArray<TSharedPtr<FString>> SelectValues;
 	TSharedPtr<UE::Slate::Containers::TObservableArray<TSharedPtr<FPreflightData>>> PreflightListUI;

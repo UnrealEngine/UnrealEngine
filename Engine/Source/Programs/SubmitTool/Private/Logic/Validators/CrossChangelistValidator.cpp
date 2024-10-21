@@ -4,6 +4,11 @@
 #include "Misc/Paths.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/ChangelistService.h"
+#include "CommandLine/CmdLineParameters.h"
+#include "Serialization/JsonSerializer.h"
+#include "SubmitToolUtils.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 
 bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
@@ -11,6 +16,7 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	bool bValid = true;
 
 	bValid &= CheckHeaderAndCppInDifferentChangelist(OtherChangelistsStates);
+	bValid &= CheckForFilesInUncontrolledCLFile();
 
 	ValidationFinished(bValid);
 	return true;
@@ -22,16 +28,16 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist(const TAr
 	const FString CppExt(TEXT(".cpp"));
 	const FString CExt(TEXT(".c"));
 
-	const TArray<FSourceControlStateRef> &FilesInChangelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL();
+	const TArray<FSourceControlStateRef>& FilesInChangelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL();
 
 	bool bValid = true;
 
 	for (FSourceControlStateRef FileInCL : FilesInChangelist)
 	{
 		const FString& Filename = FileInCL->GetFilename();
-		if ( Filename.EndsWith(HeaderExt, ESearchCase::IgnoreCase)
-		  || Filename.EndsWith(CExt, ESearchCase::IgnoreCase)
-		  || Filename.EndsWith(CppExt, ESearchCase::IgnoreCase))
+		if (Filename.EndsWith(HeaderExt, ESearchCase::IgnoreCase)
+			|| Filename.EndsWith(CExt, ESearchCase::IgnoreCase)
+			|| Filename.EndsWith(CppExt, ESearchCase::IgnoreCase))
 		{
 			TArray<FString> FilenamesToCheck;
 
@@ -74,4 +80,139 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist(const TAr
 	}
 
 	return bValid;
+}
+
+bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile()
+{
+	bool bValid = true;
+	
+	FString RootDir;
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+
+	TArray<FString> ProjectDirs;
+
+	// Check any projects in the workspace we're submitting
+	IFileManager::Get().IterateDirectory(*RootDir,
+		[&ProjectDirs](const TCHAR* FileOrDir, bool bIsDir) -> bool
+		{
+			if (bIsDir)
+			{
+				FString Dir = { FileOrDir };
+				if (!Dir.Equals(TEXT("Engine"), ESearchCase::IgnoreCase))
+				{
+					const FString Extension = TEXT(".uproject");
+					TArray<FString> UProjects;
+					IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
+
+					if (UProjects.Num() != 0)
+					{
+						ProjectDirs.Add(Dir);
+					}
+				}
+			}
+
+			return true;
+		});
+
+	// Check UEFN too
+	ProjectDirs.Add(FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite")));
+
+	for (const FString& ProjectDir : ProjectDirs)
+	{
+		FString UncontrolledCLPath = FPaths::Combine(ProjectDir, TEXT("Saved"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
+
+		TMap<FString, TArray<FString>> UncontrolledCls = LoadUncontrolledCLs(UncontrolledCLPath);
+
+		for (const TPair<FString, TArray<FString>>& Pair : UncontrolledCls)
+		{
+			if (Pair.Value.Num() > 0)
+			{
+				if (bValid)
+				{
+					LogFailure(FString::Printf(TEXT("[%s] Uncontrolled CLs with files found in project %s, please check files are not missing from your change."), *GetValidatorName(), *ProjectDir));
+					bValid = false;
+				}
+
+				LogFailure(FString::Printf(TEXT("[%s] Uncontrolled changelist '%s' found with %d files: \n\t-\t%s"), *GetValidatorName(), *Pair.Key, Pair.Value.Num(), *FString::Join(Pair.Value, TEXT("\n\t-\t"))));
+			}
+		}
+	}
+
+	return bValid;
+}
+
+static constexpr const TCHAR* VERSION_NAME = TEXT("version");
+static constexpr const TCHAR* CHANGELISTS_NAME = TEXT("changelists");
+static constexpr uint32 VERSION_NUMBER = 1;
+static constexpr const TCHAR* GUID_NAME = TEXT("guid");
+static constexpr const TCHAR* FILES_NAME = TEXT("files");
+static constexpr const TCHAR* NAME_NAME = TEXT("name");
+static constexpr const TCHAR* DESCRIPTION_NAME = TEXT("description");
+TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(const FString& InFile) const
+{
+	TMap<FString, TArray<FString>> FilesInUncontrolledCL;
+	FString ImportJsonString;
+	TSharedPtr<FJsonObject> RootObject;
+	uint32 VersionNumber = 0;
+	const TArray<TSharedPtr<FJsonValue>>* UncontrolledChangelistsArray = nullptr;
+
+	if (IFileManager::Get().FileExists(*InFile) && FFileHelper::LoadFileToString(ImportJsonString, *InFile))
+	{
+		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(ImportJsonString);
+
+		if (!FJsonSerializer::Deserialize(JsonReader, RootObject))
+		{
+			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot deserialize RootObject."), *GetValidatorName());
+			return FilesInUncontrolledCL;
+		}
+
+		if (!RootObject->TryGetNumberField(VERSION_NAME, VersionNumber))
+		{
+			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), VERSION_NAME);
+			return FilesInUncontrolledCL;
+		}
+
+		if (VersionNumber > VERSION_NUMBER)
+		{
+			UE_LOG(LogValidators, Warning, TEXT("[%s] Version number is invalid (file: %u, current: %u)."), *GetValidatorName(), VersionNumber, VERSION_NUMBER);
+			return FilesInUncontrolledCL;
+		}
+
+		if (!RootObject->TryGetArrayField(CHANGELISTS_NAME, UncontrolledChangelistsArray))
+		{
+			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), CHANGELISTS_NAME);
+			return FilesInUncontrolledCL;
+		}
+
+		for (const TSharedPtr<FJsonValue>& JsonValue : *UncontrolledChangelistsArray)
+		{
+			TSharedRef<FJsonObject> JsonObject = JsonValue->AsObject().ToSharedRef();
+			const TArray<TSharedPtr<FJsonValue>>* FileValues = nullptr;
+
+			FString CLDescription;
+			if (!JsonObject->TryGetStringField(DESCRIPTION_NAME, CLDescription))
+			{
+				UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), DESCRIPTION_NAME);
+			}
+
+
+			if ((!JsonObject->TryGetArrayField(FILES_NAME, FileValues)) || (FileValues == nullptr))
+			{
+				UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), FILES_NAME);
+				return FilesInUncontrolledCL;
+			}
+
+			TArray<FString> Filenames;
+			Algo::Transform(*FileValues, Filenames, [](const TSharedPtr<FJsonValue>& File)
+				{
+					return File->AsString();
+				});
+
+			FilesInUncontrolledCL.FindOrAdd(CLDescription, Filenames);
+		}
+
+		UE_LOG(LogValidators, Display, TEXT("[%s] Uncontrolled Changelist persistency file loaded %s, %d uncontrolled CLs"), *GetValidatorName(), *InFile, FilesInUncontrolledCL.Num());
+	}
+
+	return FilesInUncontrolledCL;
 }

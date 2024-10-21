@@ -9,19 +9,19 @@
 
 bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
-	bool bPasses = true;
+	bResult = true;
+	bHasFinished = false;
 
 	FString StringToFind = SubmitToolParameters.GeneralParameters.NewChangelistMessage.Left(SubmitToolParameters.GeneralParameters.NewChangelistMessage.Find(TEXT("{")));
 	if(InCLDescription.StartsWith(StringToFind))
 	{
 		LogFailure(FString::Printf(TEXT("[%s] Please replace the generated description text \"%s\"..."), *GetValidatorName(), *StringToFind));
-		bPasses = false;		
+		bResult = false;
 	}
 
 	// Wait for the GetUsersAndGroups asynchronously to finish validation
-	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([bPasses, this, InTags](TArray<TSharedPtr<FUserData>>& InP4Users, TArray<TSharedPtr<FString>>& InP4Groups)
+	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this, InTags](TArray<TSharedPtr<FUserData>>& InP4Users, TArray<TSharedPtr<FString>>& InP4Groups)
 		{
-			bool bResult = bPasses;
 			for (const FTag* tag : InTags)
 			{
 				if (tag->IsEnabled() && tag->Definition.bIsUserValue)
@@ -40,7 +40,7 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 				}
 			}
 
-			ValidationFinished(bResult);
+			bHasFinished = true;
 		}));
 
 	return true;
@@ -143,4 +143,14 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 	}
 
 	return bIsTagValid;
+}
+
+void FTagValidator::Tick(float InDeltaTime)
+{
+	FValidatorBase::Tick(InDeltaTime);
+
+	if (bHasFinished)
+	{
+		ValidationFinished(bResult);
+	}
 }

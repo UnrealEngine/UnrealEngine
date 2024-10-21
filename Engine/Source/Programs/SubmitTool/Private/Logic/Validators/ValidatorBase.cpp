@@ -71,8 +71,8 @@ void FValidatorBase::StartValidation()
 		else
 		{
 			const FString Extensions = Definition->IncludeFilesWithExtension.IsEmpty() ? TEXT(".*") : *FString::Join(Definition->IncludeFilesWithExtension, TEXT("|"));
-			UE_LOG(LogValidators, Log, TEXT("[%s] No files match the filter %s{%s} %s won't run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the filter %s{%s} %s won't run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+			UE_LOG(LogValidators, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
 		}
 		Skip();
 	}
@@ -252,8 +252,8 @@ bool FValidatorBase::EvaluateTagSkip()
 	{
 		if(ChangelistService->GetCLDescription().Find(Definition->ChangelistDescriptionAddendum, ESearchCase::IgnoreCase) != INDEX_NONE)
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s won't run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s won't run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
+			UE_LOG(LogValidators, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s doesn't need to run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
+			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s doesn't need to run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
 			Start = FDateTime::UtcNow();
 			State = EValidationStates::Skipped;
 			return true;
@@ -276,15 +276,22 @@ void FValidatorBase::PrintErrorSummary() const
 	{
 		if(ErrorListCache.Num() > 0)
 		{
-			UE_LOG(LogValidators, Error, TEXT("========================[%s Errors Summary]========================"), *GetValidatorName());
-			UE_LOG(LogValidatorsResult, Error, TEXT("========================[%s Errors Summary]========================"), *GetValidatorName());
-			for(const FString& ErrorStr : ErrorListCache)
+			if (Definition->IsRequired)
 			{
-				UE_LOG(LogValidators, Error, TEXT("%s"), *ErrorStr);
-				UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *ErrorStr);
+				for(const FString& ErrorStr : ErrorListCache)
+				{
+					UE_LOG(LogValidators, Error, TEXT("%s"), *ErrorStr);
+					UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *ErrorStr);
+				}
 			}
-			UE_LOG(LogValidators, Error, TEXT("================================================================"), *GetValidatorName());
-			UE_LOG(LogValidatorsResult, Error, TEXT("================================================================"), *GetValidatorName());
+			else
+			{
+				for (const FString& ErrorStr : ErrorListCache)
+				{
+					UE_LOG(LogValidators, Warning, TEXT("%s"), *ErrorStr);
+					UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *ErrorStr);
+				}				
+			}
 		}
 	}
 }

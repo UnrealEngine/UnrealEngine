@@ -66,6 +66,7 @@ protected:
 	bool bLastRunningTasks;
 
 	const FString TelemetryBaseId;
+	uint64_t Execution = 1;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 };

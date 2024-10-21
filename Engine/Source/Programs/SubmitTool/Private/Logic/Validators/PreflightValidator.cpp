@@ -51,7 +51,10 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 
 	if(PreflightService->GetPreflightData().IsValid())
 	{
-		PreflightService->SelectPreflightTemplate(SuggestedTemplate);
+		if (!PreflightService->SelectPreflightTemplate(SuggestedTemplate))
+		{
+			SuggestedTemplate.Template = ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate();
+		}
 		ValidatePreflights(PreflightService->GetPreflightData(), PreflightService->GetUnlinkedPreflights());
 	}
 
@@ -208,7 +211,7 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 
 		for(const FPreflightData* PreflightPtr : ValidPreflights)
 		{
-			if (SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
+			if (!SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
 			{
 				UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
 				UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);

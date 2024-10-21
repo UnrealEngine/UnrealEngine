@@ -663,7 +663,6 @@ void STagWidget::OnCheckboxChangedEvent(ECheckBoxState newState)
 	}
 
 	ModelInterface->ValidateCLDescription();
-	ExternalDelegate.ExecuteIfBound(newState);
 }
 
 void STagWidget::OnTextChanged(const FText& InText)

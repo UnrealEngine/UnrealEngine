@@ -17,6 +17,10 @@ public:
 protected:
 	bool ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUserData>>& InP4Users, const TArray<TSharedPtr<FString>>& InP4Groups) const;
 
+	virtual void Tick(float InDeltaTime) override;
+
 private:
 	TArray<const FTag*> P4UserTags;
+	bool bHasFinished = false;
+	bool bResult = false;
 };

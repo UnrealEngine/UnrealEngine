@@ -31,8 +31,8 @@ void SValidatorsWidget::Construct(const FArguments& InArgs)
 	Columns = {
 		FValidatorColumn(ValidatorsColumns::Name, 1, true, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetValidatorName(); }),
 		FValidatorColumn(ValidatorsColumns::Required, 100, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->Definition->IsRequired ? TEXT("Yes") : TEXT("No"); }),
-		FValidatorColumn(ValidatorsColumns::Status, 200, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetStatusText(); }),
-		FValidatorColumn(ValidatorsColumns::Actions, 200, false, nullptr),
+		FValidatorColumn(ValidatorsColumns::Status, 100, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetStatusText(); }),
+		FValidatorColumn(ValidatorsColumns::Actions, 300, false, nullptr),
 	};
 
 	ModelInterface = InArgs._ModelInterface;
@@ -307,7 +307,26 @@ public:
 		else if(InColumnName == ValidatorsColumns::Actions)
 		{
 			box->SetContent(
-				SNew(SHorizontalBox)
+				SNew(SHorizontalBox)+SHorizontalBox::Slot()
+				.Padding(3,0,0,0)
+				[
+					SNew(SButton)
+					.IsEnabled_Lambda([this]() {return ModelInterface->GetInputEnabled(); })
+					.HAlign(EHorizontalAlignment::HAlign_Center)
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					.OnClicked_Lambda([this]()
+					{
+						ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId());
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Center)
+						.IsEnabled_Lambda([this](){	return !Node.Pin()->GetIsRunningOrQueued();})
+						.Text_Lambda([this](){ return  FText::FromString("Force Run"); })
+						.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					]
+				]
 				+SHorizontalBox::Slot()
 				.Padding(3,0,0,0)
 				[
@@ -320,7 +339,7 @@ public:
 						if(Node.Pin()->GetIsRunningOrQueued()){
 							ModelInterface->CancelValidations(Node.Pin()->GetValidatorNameId());
 						}else{
-							ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId());
+							ModelInterface->ValidateSingle(Node.Pin()->GetValidatorNameId(), false);
 						}
 						return FReply::Handled();
 					})

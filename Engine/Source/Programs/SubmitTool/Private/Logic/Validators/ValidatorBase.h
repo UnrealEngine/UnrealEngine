@@ -216,8 +216,15 @@ protected:
 
 	virtual void LogFailure(const FString& FormattedMsg) const
 	{
-		UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
-		UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
+		if (Definition->IsRequired)
+		{
+			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
+		}
+		else
+		{
+			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
+		}
+		//UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
 
 		ErrorListCache.Add(FormattedMsg);
 	}

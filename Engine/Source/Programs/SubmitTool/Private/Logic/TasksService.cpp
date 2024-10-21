@@ -154,7 +154,7 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Already succeeded in a previous Task and is still valid"), *InTask->GetValidatorName());
+		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Already succeeded in a previous Task and is still valid"), *InTask->GetValidatorName());
 		return false;
 	}
 }
@@ -171,9 +171,25 @@ void FTasksService::OnTaskFinishedCallback(const FValidatorBase& InTask)
 
 void FTasksService::PrintErrorSummary()
 {
+	bool bHeaderPrinted = false;
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
-		TaskPair.Value->PrintErrorSummary();
+		if (TaskPair.Value->GetErrorList().Num() != 0)
+		{
+			if (!bHeaderPrinted)
+			{
+				UE_LOG(LogValidators, Error, TEXT("========================[Errors Summary #%d]========================"), Execution);
+				UE_LOG(LogValidatorsResult, Error, TEXT("========================[Errors Summary #%d]========================"), Execution);
+				bHeaderPrinted = true;
+			}
+			TaskPair.Value->PrintErrorSummary();
+		}
+	}
+
+	if (bHeaderPrinted)
+	{
+		UE_LOG(LogValidators, Error, TEXT("================================================================"));
+		UE_LOG(LogValidatorsResult, Error, TEXT("================================================================"));
 	}
 }
 
@@ -361,7 +377,7 @@ bool FTasksService::Tick(float InDeltaTime)
 					CurrentGroupsInExecution.Add(Group);
 				}
 
-				UE_LOG(LogValidators, Log, TEXT("[%s] Running Task"), *Task->GetValidatorName());
+				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Running Task"), *Task->GetValidatorName());
 				Task->StartValidation();
 			}
 		}
@@ -414,6 +430,7 @@ bool FTasksService::Tick(float InDeltaTime)
 				ValidationRunResults = AppendAnalyticsEventAttributeArray(ValidationRunResults, TEXT("FailedTasks"), FJsonFragment(MoveTemp(FailedTasks)));
 			}
 
+			++Execution;
 			FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".FullRun"), ValidationRunResults);
 
 			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Task queue finished"));
