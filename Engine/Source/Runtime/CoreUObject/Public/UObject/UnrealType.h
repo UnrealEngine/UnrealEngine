@@ -4429,8 +4429,13 @@ public:
 	 * @param  InProperty  The property associated with this memory
 	 * @param  InMap       Pointer to raw memory that corresponds to this map. This can be NULL, and sometimes is, but in that case almost all operations will crash.
 	 */
-	FORCEINLINE FScriptMapHelper(const FMapProperty* InProperty, const void* InMap)
-		: FScriptMapHelper(Internal, InProperty->KeyProp, InProperty->ValueProp, InMap, InProperty->MapLayout, InProperty->MapFlags)
+	FScriptMapHelper(const FMapProperty* InProperty, const void* InMap)
+	: FScriptMapHelper(Internal, InProperty->KeyProp, InProperty->ValueProp, InMap, InProperty->MapLayout, InProperty->MapFlags)
+	{
+	}
+
+	FScriptMapHelper(FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout, EMapPropertyFlags InMapFlags)
+	: FScriptMapHelper(Internal, InKeyProp, InValueProp, InMap, InMapLayout, InMapFlags)
 	{
 	}
 
@@ -5397,10 +5402,15 @@ public:
 	* @param  InProperty  The property associated with this memory
 	* @param  InSet       Pointer to raw memory that corresponds to this Set. This can be NULL, and sometimes is, but in that case almost all operations will crash.
 	*/
-	FORCEINLINE FScriptSetHelper(const FSetProperty* InProperty, const void* InSet)
-		: ElementProp(InProperty->ElementProp)
-		, Set((FScriptSet*)InSet)  //@todo, we are casting away the const here
-		, SetLayout(InProperty->SetLayout)
+	FScriptSetHelper(const FSetProperty* InProperty, const void* InSet)
+	: FScriptSetHelper(InProperty->ElementProp, InSet, InProperty->SetLayout)
+	{
+	}
+
+	FScriptSetHelper(FProperty* InElementProp, const void* InSet, const FScriptSetLayout& InLayout)
+	: ElementProp(InElementProp)
+	, Set((FScriptSet*)InSet)  //@todo, we are casting away the const here
+	, SetLayout(InLayout)
 	{
 		check(ElementProp);
 	}

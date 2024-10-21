@@ -1910,7 +1910,7 @@ public:
 	}
 	
 	/** Finds the associated key, value from hash of Key, rather than linearly searching */
-	int32 FindPairIndex(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn)
+	int32 FindPairIndex(const void* Key, const FScriptMapLayout& MapLayout, TFunctionRef<uint32(const void*)> GetKeyHash, TFunctionRef<bool(const void*, const void*)> KeyEqualityFn) const
 	{
 		if (Pairs.Num())
 		{
