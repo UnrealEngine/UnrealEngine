@@ -138,6 +138,7 @@ namespace Chaos
 		const FPlaneData& GetPlane(int32 PlaneIndex) const { return Planes[PlaneIndex]; }
 		FHalfEdgeData& GetHalfEdge(int32 HalfEdgeIndex) { return HalfEdges[HalfEdgeIndex]; }
 		const FHalfEdgeData& GetHalfEdge(int32 HalfEdgeIndex) const { return HalfEdges[HalfEdgeIndex]; }
+		int32 GetHalfEdgeIndex(int32 EdgeIndex) const { return Edges[EdgeIndex]; }
 		FVertexData& GetVertex(int32 VertexIndex) { return Vertices[VertexIndex]; }
 		const FVertexData& GetVertex(int32 VertexIndex) const { return Vertices[VertexIndex]; }
 

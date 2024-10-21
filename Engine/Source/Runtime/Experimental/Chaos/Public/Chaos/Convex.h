@@ -477,6 +477,30 @@ namespace Chaos
 			return INDEX_NONE;
 		}
 
+		// Get the half edge index for a given plane
+		inline int32 GetPlaneHalfEdge(int32 PlaneIndex, int32 PlaneEdgeIndex) const
+		{
+			if (StructureData.IsValid())
+			{
+				return StructureData.GetPlaneHalfEdge(PlaneIndex, PlaneEdgeIndex);
+			}
+			return INDEX_NONE;
+		}
+
+		// Get the half edges associated with an edge
+		inline void GetHalfEdges(int32 EdgeIndex, int32& OutHalfEdge0, int32& OutHalfEdge1) const
+		{
+			if (StructureData.IsValid())
+			{
+				StructureData.GetHalfEdges(EdgeIndex, OutHalfEdge0, OutHalfEdge1);
+				return;
+			}
+
+			OutHalfEdge0 = INDEX_NONE;
+			OutHalfEdge1 = INDEX_NONE;
+			return;
+		}
+
 		inline int32 NumPlanes() const
 		{
 			return Planes.Num();
@@ -1049,7 +1073,7 @@ namespace Chaos
 
 		FVec3 GetCenter() const
 		{
-			return FVec3(0);
+			return GetCenterOfMass();
 		}
 
 #if INTEL_ISPC

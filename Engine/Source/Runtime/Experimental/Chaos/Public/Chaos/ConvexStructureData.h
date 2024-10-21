@@ -237,6 +237,33 @@ namespace Chaos
 				[]() { return (int32)INDEX_NONE; });
 		}
 
+		inline int32 GetPlaneHalfEdge(int32 PlaneIndex, int32 FaceVertexIndex) const
+		{
+			return ConstDataOp(
+				[PlaneIndex, FaceVertexIndex](const auto& ConcreteData)
+				{
+					return ConcreteData.GetPlaneHalfEdge(PlaneIndex, FaceVertexIndex);
+				},
+				[]() { return (int32)INDEX_NONE; });
+		}
+
+		inline void GetHalfEdges(int32 EdgeIndex, int32 &OutEdgeIndex0, int32 &OutEdgeIndex1) const
+		{
+			return ConstDataOp(
+				[EdgeIndex, &OutEdgeIndex0, &OutEdgeIndex1](const auto& ConcreteData)
+				{
+					OutEdgeIndex0 = ConcreteData.GetHalfEdgeIndex(EdgeIndex);
+					OutEdgeIndex1 = ConcreteData.GetTwinHalfEdge(OutEdgeIndex0);
+					return; 
+				},
+				[&OutEdgeIndex0, &OutEdgeIndex1]()
+				{ 
+					OutEdgeIndex0 = INDEX_NONE;
+					OutEdgeIndex1 = INDEX_NONE;
+					return; 
+				});
+		}
+
 		// Initialize the structure data from the set of vertices for each face of the convex
 		bool SetPlaneVertices(const TArray<TArray<int32>>& InPlaneVertices, int32 NumVerts, const bool bRegularDatas = false)
 		{
