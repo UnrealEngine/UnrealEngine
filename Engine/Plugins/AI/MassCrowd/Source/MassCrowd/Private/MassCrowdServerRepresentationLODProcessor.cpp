@@ -43,11 +43,11 @@ void UMassCrowdServerRepresentationLODProcessor::ConfigureQueries()
 	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
-void UMassCrowdServerRepresentationLODProcessor::Initialize(UObject& InOwner)
+void UMassCrowdServerRepresentationLODProcessor::InitializeInternal(UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	LODCalculator.Initialize(LODDistance, BufferHysteresisOnDistancePercentage / 100.0f, LODMaxCount);
 
-	Super::Initialize(InOwner);
+	Super::InitializeInternal(InOwner, EntityManager);
 }
 
 void UMassCrowdServerRepresentationLODProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)

@@ -122,9 +122,36 @@ UMassProcessor::UMassProcessor()
 {
 }
 
-void UMassProcessor::Initialize(UObject& Owner)
+void UMassProcessor::CallInitialize(const gsl::not_null<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	bInitialized = true;
+	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false 
+		&& GetClass()->HasAnyClassFlags(CLASS_Abstract) == false))
+	{
+		ConfigureQueries();
+
+		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
+		for (const FMassEntityQuery* QueryPtr : OwnedQueries)
+		{
+			CA_ASSUME(QueryPtr);
+			bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
+		}
+
+		UE_CLOG(bRequiresGameThreadExecution != bNeedsGameThread, LogMass, Verbose
+			, TEXT("%s is marked bRequiresGameThreadExecution = %s, while the registered queries' or processor requirements indicate the opposite")
+			, *GetProcessorName(), bRequiresGameThreadExecution ? TEXT("TRUE") : TEXT("FALSE"));
+
+		// better safe than sorry - if queries or processor requirements indicate the game thread execution is required, then we mark the whole processor as such
+		bRequiresGameThreadExecution = bRequiresGameThreadExecution || bNeedsGameThread;
+
+		InitializeInternal(*Owner, EntityManager);
+
+		bInitialized = true;
+	}
+}
+
+void UMassProcessor::InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&)
+{
+	// empty in base class
 }
 
 void UMassProcessor::SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister)
@@ -177,27 +204,6 @@ void UMassProcessor::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	// We want even the CDO processors to be fully set up so that we can reason about processors based on CDOs, without 
-	// needing to instantiate processors based on a given class.
-	// Note that we skip abstract processors because we're not going to instantiate them at runtime anyway.
-	if (GetClass()->HasAnyClassFlags(CLASS_Abstract) == false)
-	{
-		ConfigureQueries();
-
-		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
-		for (const FMassEntityQuery* QueryPtr : OwnedQueries)
-		{
-			CA_ASSUME(QueryPtr);
-			bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
-		}
-
-		UE_CLOG(bRequiresGameThreadExecution != bNeedsGameThread, LogMass, Verbose
-			, TEXT("%s is marked bRequiresGameThreadExecution = %s, while the registered queries' or processor requirements indicate the opposite")
-			, *GetProcessorName(), bRequiresGameThreadExecution ? TEXT("TRUE") : TEXT("FALSE"));
-
-		// better safe than sorry - if queries or processor requirements indicate the game thread execution is required, then we marked the whole processor as such
-		bRequiresGameThreadExecution = bRequiresGameThreadExecution || bNeedsGameThread;
-	}
 #if CPUPROFILERTRACE_ENABLED
 	StatId = GetProcessorName();
 #endif
@@ -318,15 +324,19 @@ UMassCompositeProcessor::UMassCompositeProcessor()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-void UMassCompositeProcessor::SetChildProcessors(TArray<UMassProcessor*>&& InProcessors)
+void UMassCompositeProcessor::SetChildProcessors(TArrayView<UMassProcessor*> InProcessors)
+{
+	ChildPipeline.SetProcessors(InProcessors);
+}
+
+void UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors)
 {
 	ChildPipeline.SetProcessors(MoveTemp(InProcessors));
 }
 
 void UMassCompositeProcessor::ConfigureQueries()
 {
-	// nothing to do here since ConfigureQueries will get automatically called for all the processors in ChildPipeline
-	// via their individual PostInitProperties call
+	// nothing to do here since ConfigureQueries will get independently called for all the processors during their creation
 }
 
 FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& InPrerequisites)
@@ -427,10 +437,10 @@ void UMassCompositeProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 	}
 }
 
-void UMassCompositeProcessor::Initialize(UObject& Owner)
+void UMassCompositeProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	ChildPipeline.Initialize(Owner);
-	Super::Initialize(Owner);
+	ChildPipeline.Initialize(Owner, EntityManager);
+	Super::InitializeInternal(Owner, EntityManager);
 }
 
 void UMassCompositeProcessor::SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager)
@@ -621,4 +631,31 @@ UMassCompositeProcessor* UMassCompositeProcessor::FindOrAddGroupProcessor(FName 
 	}
 
 	return GroupProcessor;
+}
+
+//-----------------------------------------------------------------------------
+// DEPRECATED
+//-----------------------------------------------------------------------------
+
+void UMassProcessor::Initialize(UObject& Owner)
+{
+	FMassEntityManager* EntityManager = UE::Mass::Utils::GetEntityManager(Owner.GetWorld());
+	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
+	{
+		InitializeInternal(Owner, EntityManager->AsShared());
+	}
+}
+
+//void UMassCompositeProcessor::Initialize(UObject& Owner)
+//{
+//	FMassEntityManager* EntityManager = UE::Mass::Utils::GetEntityManager(Owner.GetWorld());
+//	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
+//	{
+//		InitializeInternal(Owner, EntityManager->AsShared());
+//	}
+//}
+
+void UMassCompositeProcessor::SetChildProcessors(TArray<UMassProcessor*>&& InProcessors)
+{
+	SetChildProcessors(MakeArrayView(InProcessors.GetData(), InProcessors.Num()));
 }

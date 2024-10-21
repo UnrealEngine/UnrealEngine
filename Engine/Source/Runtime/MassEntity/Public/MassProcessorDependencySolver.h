@@ -150,13 +150,15 @@ public:
 	struct FResult
 	{
 		FString DependencyGraphFileName;
-		TArray<TSubclassOf<UMassProcessor>> PrunedProcessorClasses;
+		TArray<TObjectPtr<UMassProcessor>> PrunedProcessors;
 		int32 MaxSequenceLength = 0;
 		uint32 ArchetypeDataVersion = 0;
+		UE_DEPRECATED(5.6, "This property is deprecated, replaced by PrunedProcessors")
+		TArray<TSubclassOf<UMassProcessor>> PrunedProcessorClasses;
 
 		void Reset()
 		{
-			PrunedProcessorClasses.Reset();
+			PrunedProcessors.Reset();
 			MaxSequenceLength = 0;
 			ArchetypeDataVersion = 0;
 		}

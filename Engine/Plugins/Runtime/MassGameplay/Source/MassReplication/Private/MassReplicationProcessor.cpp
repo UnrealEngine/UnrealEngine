@@ -68,9 +68,9 @@ void UMassReplicationProcessor::ConfigureQueries()
 	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
-void UMassReplicationProcessor::Initialize(UObject& Owner)
+void UMassReplicationProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 	UWorld* World = Owner.GetWorld();

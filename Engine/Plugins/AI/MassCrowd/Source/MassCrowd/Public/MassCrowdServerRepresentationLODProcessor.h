@@ -23,7 +23,7 @@ public:
 protected:
 
 	virtual void ConfigureQueries() override;
-	virtual void Initialize(UObject& InOwner) override;
+	virtual void InitializeInternal(UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** Distance where each LOD becomes relevant */

@@ -157,7 +157,7 @@ struct FExecution_Sparse : FEntityTestBase
 		{
 			TArray<UMassProcessor*> Processors;
 			Processors.Add(Processor);
-			Pipeline.SetProcessors(MoveTemp(Processors));
+			Pipeline.SetProcessors(Processors);
 		}
 
 		FMassArchetypeEntityCollection EntityCollection(FloatsArchetype);

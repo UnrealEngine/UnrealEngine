@@ -81,6 +81,7 @@ inline void AbstractSort(const int32 NumElements, TPred&& Predicate, TSwap&& Swa
 	}
 }
 
+MASSENTITY_API extern FMassEntityManager* GetEntityManager(const UObject* WorldContextObject);
 MASSENTITY_API extern FMassEntityManager* GetEntityManager(const UWorld* World);
 MASSENTITY_API extern FMassEntityManager& GetEntityManagerChecked(const UWorld& World);
 

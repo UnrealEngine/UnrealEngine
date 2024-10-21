@@ -59,7 +59,7 @@ struct FCompositeProcessorTest_NoWork : FEntityTestBase
 				Processors.Add(Processor);
 			}
 
-			CompositeProcessor->SetChildProcessors(MoveTemp(Processors));
+			CompositeProcessor->SetChildProcessors(Processors);
 		}
 
 		FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
@@ -74,7 +74,7 @@ struct FCompositeProcessorTest_NoWork : FEntityTestBase
 
 		TimesExecuted = 0;
 		{
-			TArray<UMassProcessor*> Processors;
+			TArray<TObjectPtr<UMassProcessor>> Processors;
 			for (int i = 0; i < 3; ++i)
 			{
 				UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
@@ -123,7 +123,7 @@ struct FCompositeProcessorTest_MultipleSubProcessors : FEntityTestBase
 				Processors.Add(Processor);
 			}
 
-			CompositeProcessor->SetChildProcessors(MoveTemp(Processors));
+			CompositeProcessor->SetChildProcessors(Processors);
 		}
 
 		FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);

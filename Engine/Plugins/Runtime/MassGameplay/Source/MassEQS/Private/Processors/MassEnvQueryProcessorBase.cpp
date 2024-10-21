@@ -4,9 +4,9 @@
 #include "Engine/World.h"
 #include "MassEQSSubsystem.h"
 
-void UMassEnvQueryProcessorBase::Initialize(UObject& Owner)
+void UMassEnvQueryProcessorBase::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 
 	if (CorrespondingRequestClass)
 	{

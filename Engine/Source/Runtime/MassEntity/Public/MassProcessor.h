@@ -60,8 +60,10 @@ public:
 	explicit UMassProcessor(const FObjectInitializer& ObjectInitializer);
 
 	bool IsInitialized() const;
-	/** Called to initialize the processor. Override to perform custom steps. The super implementation has to be called. */
-	virtual void Initialize(UObject& Owner);
+
+	/** Calls InitializeInternal and handles initialization bookkeeping. */
+	void CallInitialize(const gsl::not_null<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+	
 	virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray());
 
 	EProcessorExecutionFlags GetExecutionFlags() const;
@@ -145,6 +147,9 @@ public:
 #endif
 	
 protected:
+	/** Called to initialize the processor. Override to perform custom steps. */
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+
 	virtual void ConfigureQueries() PURE_VIRTUAL(UMassProcessor::ConfigureQueries);
 	virtual void PostInitProperties() override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
@@ -222,6 +227,13 @@ private:
 	 *  @note that it's safe to store pointers here since RegisterQuery does verify that a given registered query is 
 	 *  a member variable of a given processor */
 	TArray<FMassEntityQuery*> OwnedQueries;
+
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+public:
+	UE_DEPRECATED(5.6, "Initialize is deprecated. Override Initialize(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
+	virtual void Initialize(UObject& Owner) final;
 };
 
 
@@ -245,9 +257,10 @@ public:
 public:
 	UMassCompositeProcessor();
 
-	void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
+	void SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
+	void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
 
-	virtual void Initialize(UObject& Owner) override;
+	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& InEntityManager) override;
 	virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent = 0) const override;
 	virtual void SetProcessingPhase(EMassProcessingPhase Phase) override;
 
@@ -280,6 +293,8 @@ public:
 	bool IsEmpty() const;
 
 	virtual FString GetProcessorName() const override;
+
+	TConstArrayView<TObjectPtr<UMassProcessor>> GetChildProcessors() const;
 
 protected:
 	virtual void ConfigureQueries() override;
@@ -327,6 +342,12 @@ protected:
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 public:
+
+	/*UE_DEPRECATED(5.6, "This flavor of Initialize is deprecated. Please use the one requiring a FMassEntityManager parameter")
+	virtual void Initialize(UObject& Owner) final;*/
+
+	UE_DEPRECATED(5.6, "This flavor of SetChildProcessors is deprecated. Please use one of the others.")
+	void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
 
 
@@ -426,4 +447,9 @@ inline FName UMassCompositeProcessor::GetGroupName() const
 inline bool UMassCompositeProcessor::IsEmpty() const
 {
 	return ChildPipeline.IsEmpty();
+}
+
+inline TConstArrayView<TObjectPtr<UMassProcessor>> UMassCompositeProcessor::GetChildProcessors() const
+{
+	return ChildPipeline.GetProcessors();
 }

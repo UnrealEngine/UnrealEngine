@@ -81,10 +81,10 @@ UMassStateTreeFragmentDestructor::UMassStateTreeFragmentDestructor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassStateTreeFragmentDestructor::Initialize(UObject& Owner)
+void UMassStateTreeFragmentDestructor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Owner.GetWorld());
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 }
 
 void UMassStateTreeFragmentDestructor::ConfigureQueries()
@@ -236,9 +236,9 @@ UMassStateTreeProcessor::UMassStateTreeProcessor(const FObjectInitializer& Objec
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Tasks);
 }
 
-void UMassStateTreeProcessor::Initialize(UObject& Owner)
+void UMassStateTreeProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 
 	UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Owner.GetWorld());
 

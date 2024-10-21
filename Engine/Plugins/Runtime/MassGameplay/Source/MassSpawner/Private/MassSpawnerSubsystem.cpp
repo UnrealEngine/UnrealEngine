@@ -90,7 +90,7 @@ void UMassSpawnerSubsystem::DestroyEntities(TConstArrayView<FMassEntityHandle> E
 
 UMassProcessor* UMassSpawnerSubsystem::GetSpawnDataInitializer(TSubclassOf<UMassProcessor> InitializerClass)
 {	
-	if (!InitializerClass)
+	if (!InitializerClass || !EntityManager)
 	{
 		return nullptr;
 	}
@@ -104,7 +104,7 @@ UMassProcessor* UMassSpawnerSubsystem::GetSpawnDataInitializer(TSubclassOf<UMass
 	if (Initializer == nullptr)
 	{
 		UMassProcessor* NewInitializer = NewObject<UMassProcessor>(this, InitializerClass);
-		NewInitializer->Initialize(*this);
+		NewInitializer->CallInitialize(this, EntityManager.ToSharedRef());
 		SpawnDataInitializers.Add(NewInitializer);
 		return NewInitializer;
 	}

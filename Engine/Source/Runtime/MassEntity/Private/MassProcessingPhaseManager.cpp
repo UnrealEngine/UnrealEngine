@@ -16,6 +16,7 @@
 #define LOCTEXT_NAMESPACE "Mass"
 
 DECLARE_CYCLE_STAT(TEXT("Mass Phase Tick"), STAT_Mass_PhaseTick, STATGROUP_Mass);
+DECLARE_CYCLE_STAT(TEXT("Mass Phase Configure Pipeline Creation"), STAT_Mass_PhaseConfigurePipelineCreation, STATGROUP_Mass);
 
 namespace UE::Mass::Tweakables
 {
@@ -145,24 +146,40 @@ void FMassProcessingPhase::Initialize(FMassProcessingPhaseManager& InPhaseManage
 // FPhaseProcessorConfigurator
 //----------------------------------------------------------------------//
 void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* const> DynamicProcessors
-	, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedPtr<FMassEntityManager>& EntityManager
-	, FMassProcessorDependencySolver::FResult* OutOptionalResult)
+	, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
+	, FMassProcessorDependencySolver::FResult& InOutOptionalResult)
 {
-	FMassRuntimePipeline TmpPipeline(InWorldExecutionFlags);
-	TmpPipeline.CreateFromArray(PhaseConfig.ProcessorCDOs, ProcessorOuter);
-	for (UMassProcessor* Processor : DynamicProcessors)
+	FMassRuntimePipeline TmpPipeline(PhaseProcessor.GetChildProcessors(), InWorldExecutionFlags);
 	{
-		checkf(Processor != nullptr, TEXT("Dynamic processor provided to MASS is null."));
-		if (Processor->GetProcessingPhase() == Phase)
+		SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseConfigurePipelineCreation);
+
+		for (UMassProcessor* PrunedProcessor : InOutOptionalResult.PrunedProcessors)
 		{
-			TmpPipeline.AppendProcessor(*Processor);
+			if (PrunedProcessor)
+			{
+				TmpPipeline.AppendProcessor(*PrunedProcessor);
+			}
 		}
+
+		for (UMassProcessor* Processor : DynamicProcessors)
+		{
+			checkf(Processor != nullptr, TEXT("Dynamic processor provided to MASS is null."));
+			if (Processor->GetProcessingPhase() == Phase)
+			{
+				TmpPipeline.AppendUniqueProcessor(*Processor);
+			}
+		}
+
+		UObject* Owner = EntityManager->GetOwner();
+		check(Owner);
+		// @todo consider doing this only during initial config.
+		TmpPipeline.AppendUniqueRuntimeProcessorCopies(PhaseConfig.ProcessorCDOs, *Owner, EntityManager);
 	}
 
 	TArray<FMassProcessorOrderInfo> SortedProcessors;
 	FMassProcessorDependencySolver Solver(TmpPipeline.GetMutableProcessors(), bIsGameRuntime);
 
-	Solver.ResolveDependencies(SortedProcessors, EntityManager, OutOptionalResult);
+	Solver.ResolveDependencies(SortedProcessors, EntityManager, &InOutOptionalResult);
 
 	PhaseProcessor.UpdateProcessorsCollection(SortedProcessors, InWorldExecutionFlags);
 
@@ -178,12 +195,6 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 		for (UMassProcessor* Processor : TmpPipeline.GetProcessors())
 		{
 			UE_VLOG_UELOG(&PhaseProcessor, LogMass, Verbose, TEXT("\t%s"), *Processor->GetProcessorName());
-			// we're ignoring dynamic processors since these instances were explicitly created by the user, and we don't
-			// want to destroy them - the user would need to re-add them every time we recalculate the dependency graph
-			if (Processor->IsDynamic() == false)
-			{
-				Processor->MarkAsGarbage();
-			}
 		}
 	}
 #endif // WITH_MASSENTITY_DEBUG
@@ -195,19 +206,26 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 
 	if (bInitializeCreatedProcessors)
 	{
-		PhaseProcessor.Initialize(ProcessorOuter);
+		PhaseProcessor.InitializeInternal(ProcessorOuter, EntityManager);
 	}
 }
 
 //----------------------------------------------------------------------//
 // FMassProcessingPhaseManager
 //----------------------------------------------------------------------//
+FMassProcessingPhaseManager::FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags) 
+	: ProcessorExecutionFlags(InProcessorExecutionFlags)
+{
+#if WITH_MASSENTITY_DEBUG
+	OnDebugEntityManagerInitializedHandle = FMassDebugger::OnEntityManagerInitialized.AddRaw(this, &FMassProcessingPhaseManager::OnDebugEntityManagerInitialized);
+	OnDebugEntityManagerDeinitializedHandle = FMassDebugger::OnEntityManagerInitialized.AddRaw(this, &FMassProcessingPhaseManager::OnDebugEntityManagerDeinitialized);
+#endif // WITH_MASSENTITY_DEBUG
+}
+
 void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> InProcessingPhasesConfig, const FString& DependencyGraphFileName)
 {
 	UWorld* World = InOwner.GetWorld();
-#if WITH_EDITOR
-	const bool bCreateProcessorGraphPreview = (World != nullptr) && (World->IsEditorWorld() && !World->IsGameWorld());
-#endif // WITH_EDITOR
+
 	Owner = &InOwner;
 	ProcessingPhasesConfig = InProcessingPhasesConfig;
 
@@ -235,22 +253,6 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 		PhaseProcessor->DebugOutputDescription(Ar);
 		UE_VLOG(&InOwner, LogMass, Log, TEXT("Setting new group processor for phase %s:\n%s"), *UEnum::GetValueAsString(Phase), *Ar);
 #endif // WITH_MASSENTITY_DEBUG
-
-#if WITH_EDITOR
-		if (bCreateProcessorGraphPreview)
-		{
-			// populating the phase processor with initial data for editor world so that the default processing graph
-			// can be investigated in the editor without running PIE.
-			// Runtime processing graph are initialized at runtime base on the actual archetypes instantiated at call time.
-			FMassProcessorDependencySolver::FResult Result;
-			Result.DependencyGraphFileName = DependencyGraphFileName;
-			FMassPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, ProcessingPhasesConfig[PhaseAsInt], InOwner, EMassProcessingPhase(PhaseAsInt));
-			Configurator.bIsGameRuntime = false;
-			// passing EProcessorExecutionFlags::All here to gather all available processors since bCreateProcessorGraphPreview 
-			// is true when we want to preview processors that might be available at runtime.
-			Configurator.Configure({}, EProcessorExecutionFlags::All, /*EntityManager=*/nullptr, &Result);
-		}
-#endif // WITH_EDITOR
 	}
 
 	bIsAllowedToTick = true;
@@ -316,12 +318,19 @@ void FMassProcessingPhaseManager::AddReferencedObjects(FReferenceCollector& Coll
 		}
 	}
 
-	for (auto& DynamicProcessor : DynamicProcessors)
+	auto NullProcessorRemover = [](const TObjectPtr<UMassProcessor>& Processor)
 	{
-		if (DynamicProcessor)
-		{
-			Collector.AddReferencedObject(DynamicProcessor);
-		}
+		return !Processor;
+	};
+
+	check(DynamicProcessors.RemoveAllSwap(NullProcessorRemover) == 0);
+	Collector.AddStableReferenceArray(&DynamicProcessors);
+
+	// we also need to store our pruned processors
+	for (FPhaseGraphBuildState& GraphBuildState : ProcessingGraphBuildStates)
+	{
+		check(GraphBuildState.LastResult.PrunedProcessors.RemoveAllSwap(NullProcessorRemover) == 0);
+		Collector.AddStableReferenceArray(&GraphBuildState.LastResult.PrunedProcessors);
 	}
 }
 
@@ -413,7 +422,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(const FMassProcessingPhase& Phase
 			GraphBuildState.LastResult.Reset();
 
 			FMassPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, ProcessingPhasesConfig[PhaseAsInt], *Owner.Get(), Phase.Phase);
-			Configurator.Configure(DynamicProcessors, ProcessorExecutionFlags, EntityManager, &GraphBuildState.LastResult);
+			Configurator.Configure(DynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 
 			GraphBuildState.bInitialized = true;
 
@@ -460,6 +469,11 @@ FString FMassProcessingPhaseManager::GetName() const
 
 void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Processor)
 {
+	if (Processor.IsInitialized() == false)
+	{
+		check(EntityManager->GetOwner());
+		Processor.CallInitialize(EntityManager->GetOwner(), EntityManager.ToSharedRef());
+	}
 	DynamicProcessors.Add(&Processor);
 	Processor.MarkAsDynamic();
 	ProcessingGraphBuildStates[uint32(Processor.GetProcessingPhase())].bProcessorsNeedRebuild = true;
@@ -472,6 +486,10 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 	{
 		DynamicProcessors.RemoveAt(Index);
 		ProcessingGraphBuildStates[uint32(Processor.GetProcessingPhase())].bProcessorsNeedRebuild = true;
+
+		// it's possible that the given dynamic processor is a part of processing graph at the moment
+		// we need to store the information about its removal and use it when rebuilding the graph next time around.
+		ensure(false);
 	}
 	else
 	{
@@ -484,6 +502,33 @@ void FMassProcessingPhaseManager::OnNewArchetype(const FMassArchetypeHandle& New
 	for (FPhaseGraphBuildState& GraphBuildState : ProcessingGraphBuildStates)
 	{
 		GraphBuildState.bNewArchetypes = true;
+	}
+}
+
+#if WITH_MASSENTITY_DEBUG
+void FMassProcessingPhaseManager::OnDebugEntityManagerInitialized(const FMassEntityManager& InEntityManager)
+{
+	
+}
+
+void FMassProcessingPhaseManager::OnDebugEntityManagerDeinitialized(const FMassEntityManager& InEntityManager)
+{
+	
+}
+#endif // WITH_MASSENTITY_DEBUG
+
+//-----------------------------------------------------------------------------
+// DEPRECATED
+//-----------------------------------------------------------------------------
+UE_DEPRECATED(5.6, "This flavor of Configure is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
+void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
+	, const TSharedPtr<FMassEntityManager>& EntityManager
+	, FMassProcessorDependencySolver::FResult* OutOptionalResult)
+{
+	if (ensureMsgf(EntityManager, TEXT("Configuring processors without a valid EntityManager is no longer supported"))
+		&& OutOptionalResult)
+	{
+		Configure(DynamicProcessors, InWorldExecutionFlags, EntityManager.ToSharedRef(), *OutOptionalResult);
 	}
 }
 

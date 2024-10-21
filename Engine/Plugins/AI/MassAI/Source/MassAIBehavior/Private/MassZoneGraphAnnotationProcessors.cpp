@@ -67,9 +67,9 @@ UMassZoneGraphAnnotationTagUpdateProcessor::UMassZoneGraphAnnotationTagUpdatePro
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Behavior);
 }
 
-void UMassZoneGraphAnnotationTagUpdateProcessor::Initialize(UObject& Owner)
+void UMassZoneGraphAnnotationTagUpdateProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 
 	UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Owner.GetWorld());
 	if (ensureMsgf(SignalSubsystem, TEXT("Expecting to run this processor with UMassSignalSubsystem available")))

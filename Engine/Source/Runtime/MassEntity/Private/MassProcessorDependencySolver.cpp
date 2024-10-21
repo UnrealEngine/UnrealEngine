@@ -1140,7 +1140,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 				if (InOutOptionalResult)
 				{
-					InOutOptionalResult->PrunedProcessorClasses.Add(Node.Processor->GetClass());
+					InOutOptionalResult->PrunedProcessors.Add(Node.Processor);
 				}
 
 				// clearing out the processor will result in the rest of the algorithm to treat it as a group - we still 
@@ -1187,21 +1187,19 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDependencySolver::FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager)
 {
-	if (InResult.PrunedProcessorClasses.Num() == 0 || !EntityManager || InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion())
+	if (InResult.PrunedProcessors.Num() == 0 
+		|| !EntityManager 
+		|| InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion())
 	{
 		return true;
 	}
 
-	// this is inefficient right now since we're using CDOs and need to check all archetypes every time.
 	// Would be more efficient if we had a common place where all processors live, both active and inactive, so that we can utilize those. 
-	for (const TSubclassOf<UMassProcessor>& ProcessorClass : InResult.PrunedProcessorClasses)
+	for (UMassProcessor* PrunedProcessor : InResult.PrunedProcessors)
 	{
-		if (UMassProcessor* ProcessorCDO = ProcessorClass.GetDefaultObject())
+		if (PrunedProcessor && PrunedProcessor->DoesAnyArchetypeMatchOwnedQueries(*EntityManager.Get()))
 		{
-			if (ProcessorCDO->DoesAnyArchetypeMatchOwnedQueries(*EntityManager.Get()))
-			{
-				return false;
-			}
+			return false;
 		}
 	}
 	return true;

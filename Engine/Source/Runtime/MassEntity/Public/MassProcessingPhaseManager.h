@@ -106,8 +106,8 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 	 * @param InWorldExecutionFlags - provide EProcessorExecutionFlags::None to let underlying code decide
 	 */
 	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
-		, const TSharedPtr<FMassEntityManager>& EntityManager = TSharedPtr<FMassEntityManager>()
-		, FMassProcessorDependencySolver::FResult* OutOptionalResult = nullptr);
+		, const TSharedRef<FMassEntityManager>& EntityManager
+		, FMassProcessorDependencySolver::FResult& InOutOptionalResult);
 
 	UMassCompositeProcessor& PhaseProcessor;
 	const FMassProcessingPhaseConfig& PhaseConfig;
@@ -115,6 +115,14 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 	EMassProcessingPhase Phase;
 	bool bInitializeCreatedProcessors = true;
 	bool bIsGameRuntime = true;
+
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+	UE_DEPRECATED(5.6, "This flavor of Configure is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
+	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
+		, const TSharedPtr<FMassEntityManager>& EntityManager = TSharedPtr<FMassEntityManager>()
+		, FMassProcessorDependencySolver::FResult* OutOptionalResult = nullptr);
 };
 
 /** 
@@ -128,9 +136,7 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 struct MASSENTITY_API FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
 {
 public:
-	explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None) 
-		: ProcessorExecutionFlags(InProcessorExecutionFlags)
-	{}
+	explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None);
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
@@ -227,4 +233,12 @@ protected:
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToTick = false;
+
+#if WITH_MASSENTITY_DEBUG
+	FDelegateHandle OnDebugEntityManagerInitializedHandle;
+	FDelegateHandle OnDebugEntityManagerDeinitializedHandle;
+
+	void OnDebugEntityManagerInitialized(const FMassEntityManager&);
+	void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
+#endif // WITH_MASSENTITY_DEBUG
 };

@@ -43,7 +43,7 @@ namespace UE::Mass::ObserverManager
 					Pipeline.AppendProcessor(ProcessorClass, Owner);
 				}
 			}
-			Pipeline.Initialize(Owner);
+			Pipeline.Initialize(Owner, EntityManager.AsShared());
 		}
 	};
 	} // Private
@@ -304,7 +304,7 @@ void FMassObserverManager::AddObserverInstance(const UScriptStruct& FragmentOrTa
 	// calling initialize to ensure the given processor is related to the same EntityManager
 	if (UObject* Owner = EntityManager.GetOwner())
 	{	
-		ObserverProcessor.Initialize(*Owner);
+		ObserverProcessor.CallInitialize(Owner, EntityManager.AsShared());
 	}
 }
 

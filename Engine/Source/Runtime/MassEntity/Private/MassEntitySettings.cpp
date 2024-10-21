@@ -74,23 +74,9 @@ void UMassEntitySettings::BuildPhases()
 			PhaseConfig.PhaseProcessor->SetProcessingPhase(EMassProcessingPhase(i));
 			const FString PhaseDumpDependencyGraphFileName = !DumpDependencyGraphFileName.IsEmpty() ? DumpDependencyGraphFileName + TEXT("_") + PhaseConfig.PhaseName.ToString() : FString();
 
-			FMassProcessorDependencySolver::FResult Result;
-			Result.DependencyGraphFileName = PhaseDumpDependencyGraphFileName;
-			FMassPhaseProcessorConfigurationHelper Configurator(*PhaseConfig.PhaseProcessor, PhaseConfig, *this, EMassProcessingPhase(i));
-			Configurator.bInitializeCreatedProcessors = false;
-			Configurator.bIsGameRuntime = false;
-			Configurator.Configure({}, EProcessorExecutionFlags::All, /*EntityManager=*/nullptr, &Result);
-
-			if (Result.PrunedProcessorClasses.Num() > 0)
-			{
-				UE_VLOG_UELOG(this, LogMass, Warning, TEXT("Calculating dependencies for phase %s resulted in pruned processors:")
-					, *PhaseConfig.PhaseName.ToString());
-				for (const TSubclassOf<UMassProcessor>& ProcessorClass : Result.PrunedProcessorClasses)
-				{
-					UE_VLOG_UELOG(this, LogMass, Warning, TEXT("\t%s"), *GetNameSafe(ProcessorClass));
-				}
-				UE_VLOG_UELOG(this, LogMass, Warning, TEXT("Make sure EntityQueries owned by these processors got registered or override UMassProcessor::ShouldAllowQueryBasedPruning to return the appropriate result"));
-			}
+			FMassRuntimePipeline TmpPipeline(EProcessorExecutionFlags::All);
+			TmpPipeline.CreateFromArray(PhaseConfig.ProcessorCDOs, *PhaseConfig.PhaseProcessor);
+			PhaseConfig.PhaseProcessor->SetChildProcessors(TmpPipeline.MoveProcessorsArray());
 
 			FStringOutputDevice Ar;
 			PhaseConfig.PhaseProcessor->DebugOutputDescription(Ar);

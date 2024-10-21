@@ -92,6 +92,13 @@ void CreateEntityCollections(const FMassEntityManager& EntityManager, const TCon
 	}
 }
 
+FMassEntityManager* GetEntityManager(const UObject* WorldContextObject)
+{
+	return WorldContextObject
+		? GetEntityManager(WorldContextObject->GetWorld())
+		: nullptr;
+}
+
 FMassEntityManager* GetEntityManager(const UWorld* World)
 {
 	UMassEntitySubsystem* EntityManager = UWorld::GetSubsystem<UMassEntitySubsystem>(World);

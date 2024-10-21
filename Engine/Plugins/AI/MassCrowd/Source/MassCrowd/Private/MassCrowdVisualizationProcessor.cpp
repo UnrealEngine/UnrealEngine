@@ -64,9 +64,9 @@ void UMassDebugCrowdVisualizationProcessor::ConfigureQueries()
 	EntityQuery.RequireMutatingWorldAccess(); // due to UWorld mutable access
 }
 
-void UMassDebugCrowdVisualizationProcessor::Initialize(UObject& Owner)
+void UMassDebugCrowdVisualizationProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::Initialize(Owner);
+	Super::InitializeInternal(Owner, EntityManager);
 
 	World = Owner.GetWorld();
 	check(World);

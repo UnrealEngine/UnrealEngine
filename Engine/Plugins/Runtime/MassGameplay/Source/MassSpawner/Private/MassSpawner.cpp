@@ -410,15 +410,21 @@ UMassProcessor* AMassSpawner::GetPostSpawnProcessor(TSubclassOf<UMassProcessor> 
 		}
 	);
 
-	if (Initializer == nullptr)
+	if (Initializer)
 	{
-		UMassProcessor* NewInitializer = NewObject<UMassProcessor>(this, ProcessorClass);
-		NewInitializer->Initialize(*this);
+		return *Initializer;
+	}
+
+	UMassProcessor* NewInitializer = NewObject<UMassProcessor>(this, ProcessorClass);
+	FMassEntityManager* EntityManager = UE::Mass::Utils::GetEntityManager(this);
+	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
+	{
+		NewInitializer->CallInitialize(this, EntityManager->AsShared());
 		PostSpawnProcessors.Add(NewInitializer);
 		return NewInitializer;
 	}
 
-	return *Initializer;
+	return nullptr;
 }
 
 void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGeneratorResult> Results)
