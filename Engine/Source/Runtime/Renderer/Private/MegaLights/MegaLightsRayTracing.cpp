@@ -74,7 +74,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracingEvaluateMater
 	TEXT("r.MegaLights.HardwareRayTracing.EvaluateMaterialMode"),
 	0,
 	TEXT("Which mode to use for material evaluation to support alpha masked materials.\n")
-	TEXT("0 - Don't evaluate materials (default)")
+	TEXT("0 - Don't evaluate materials (default)\n")
 	TEXT("1 - Retrace to evaluate materials"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
@@ -193,10 +193,16 @@ namespace MegaLights
 		return false;
 	}
 
+	bool UseScreenTraces()
+	{
+		return CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0
+			&& CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
+	}
+
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily)
-			&& CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0;
+			&& UseScreenTraces();
 	}
 
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily)
@@ -1017,7 +1023,7 @@ void MegaLights::RayTraceLightSamples(
 			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 	}
 
-	if (CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0)
+	if (MegaLights::UseScreenTraces())
 	{
 		FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 			View,
