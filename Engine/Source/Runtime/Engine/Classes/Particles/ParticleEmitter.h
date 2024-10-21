@@ -382,7 +382,7 @@ class UParticleEmitter : public UObject
 	float GetQualityLevelSpawnRateMult();
 
 	/** Returns true if the is emitter has any enabled LODs, false otherwise. */
-	bool HasAnyEnabledLODs()const;
+	ENGINE_API bool HasAnyEnabledLODs() const;
 
 	/** Stat id of this object, 0 if nobody asked for it yet */
 	STAT(mutable TStatId StatID;)

@@ -40,6 +40,9 @@
 #include "Particles/SubUVAnimation.h"
 #include "Stats/StatsTrace.h"
 
+// Comment this in to debug empty emitter instance templates...
+//#define _PSYSCOMP_DEBUG_INVALID_EMITTER_INSTANCE_TEMPLATES_
+
 /*-----------------------------------------------------------------------------
 FParticlesStatGroup
 -----------------------------------------------------------------------------*/
@@ -1975,7 +1978,7 @@ float FParticleEmitterInstance::Spawn(float DeltaTime)
 
 	bool bProcessSpawnRate = true;
 	bool bProcessBurstList = true;
-	int32 DetailMode = Component.GetCurrentDetailMode();
+	//int32 DetailMode = Component.GetCurrentDetailMode();
 
 	if (SpriteTemplate->QualityLevelSpawnRateScale > 0.0f)
 	{
@@ -3771,7 +3774,10 @@ void FParticleMeshEmitterInstance::GetResourceSizeEx(FResourceSizeEx& Cumulative
  */
 void FParticleMeshEmitterInstance::SetMeshMaterials( const TArray<UMaterialInterface*>& InMaterials )
 {
+	#if !WITH_STATE_STREAM
 	check(IsInGameThread());
+	#endif
+
 	CurrentMaterials = InMaterials;
 }
 

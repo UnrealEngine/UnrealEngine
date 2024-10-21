@@ -2267,8 +2267,8 @@ public:
 	}
 
 	/** Custom new/delete with recycling */
-	void* operator new(size_t Size);
-	void operator delete(void *RawMemory, size_t Size);
+	ENGINE_API void* operator new(size_t Size);
+	ENGINE_API void operator delete(void *RawMemory, size_t Size);
 
 	void ClearEmitterDataArray()
 	{

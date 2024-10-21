@@ -14,6 +14,7 @@
 #include "Runtime/Launch/Resources/Version.h"
 #include "Particles/WorldPSCPool.h"
 #include "Particles/ParticlePerfStats.h"
+#include "StateStream/ParticleSystemStateStreamHandle.h"
 #include "ParticleSystemComponent.generated.h"
 
 class FParticleDynamicData;
@@ -1335,6 +1336,10 @@ private:
 	uint32 NumSignificantEmitters;
 	/** Time in ms since a tick was last performed; used with MinTimeBetweenTicks (on UParticleSystem) to control tick rate */
 	uint32 TimeSinceLastTick;
+
+#if WITH_STATE_STREAM_ACTOR
+	FParticleSystemHandle ParticleSystemHandle;
+#endif
 
 public:
 

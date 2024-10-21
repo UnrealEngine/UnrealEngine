@@ -11,7 +11,6 @@ class FColoredMaterialRenderProxy;
 class FParticleDynamicData;
 class UParticleSystemComponent;
 struct FDynamicEmitterDataBase;
-struct FParticleSystemSceneProxyDesc;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -87,7 +86,7 @@ public:
 	 */
 	void ReleaseRenderThreadResources();
 
-	void UpdateData(FParticleDynamicData* NewDynamicData);
+	ENGINE_API void UpdateData(FParticleDynamicData* NewDynamicData);
 	void UpdateData_RenderThread(FParticleDynamicData* NewDynamicData);
 
 	FParticleDynamicData* GetDynamicData()

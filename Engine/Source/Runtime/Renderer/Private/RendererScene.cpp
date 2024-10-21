@@ -81,6 +81,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "StateStream/SkinnedMeshStateStreamImpl.h"
 #include "StateStream/StaticMeshStateStreamImpl.h"
+#include "StateStream/ParticleSystemStateStreamImpl.h"
 #include "StateStreamManagerImpl.h"
 #include "SceneCulling/SceneCulling.h"
 #include "TransformStateStreamImpl.h"
@@ -7162,12 +7163,15 @@ IStateStreamManager* FRendererModule::AllocateStateStream(UWorld* World)
 	FTransformStateStreamImpl& TransformStreamImpl = *new FTransformStateStreamImpl();
 	FStaticMeshStateStreamImpl& StaticMeshStreamImpl = *new FStaticMeshStateStreamImpl(Scene);
 	FSkinnedMeshStateStreamImpl& SkinnedMeshStreamImpl = *new FSkinnedMeshStateStreamImpl(Scene);
+	FParticleSystemStateStreamImpl& ParticleSystemStreamImpl = *new FParticleSystemStateStreamImpl(Scene);
 	Manager->Render_Register(TransformStreamImpl, true);
 	Manager->Render_Register(StaticMeshStreamImpl, true);
 	Manager->Render_Register(SkinnedMeshStreamImpl, true);
+	Manager->Render_Register(ParticleSystemStreamImpl, true);
 
 	Manager->Render_RegisterDependency(StaticMeshStreamImpl, TransformStreamImpl);
 	Manager->Render_RegisterDependency(SkinnedMeshStreamImpl, TransformStreamImpl);
+	Manager->Render_RegisterDependency(ParticleSystemStreamImpl, TransformStreamImpl);
 
 	return Manager;
 }
