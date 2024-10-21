@@ -3030,6 +3030,15 @@ public:
 	/** Returns true if the world is in the process of being cleaned up. */
 	bool IsBeingCleanedUp() const { return bIsBeingCleanedUp; }
 
+	/** Returns true if the world has or is in the process of being cleaned up. */
+	bool IsCleanedUp() const { return CleanupWorldTag != 0; }
+
+#if WITH_EDITOR
+	/** Force reset world to a state where it's not considered cleaned up. Use with caution this could disable important validations regarding component registration. */
+	void ResetCleanedUpState() { CleanupWorldTag = 0; }
+#endif
+
+
 	/** 
 	 * Marks this world and all objects within as pending kill
 	 */

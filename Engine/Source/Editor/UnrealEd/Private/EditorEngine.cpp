@@ -4217,6 +4217,9 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 		}
 		else
 		{
+			// We allow multiple reinit for the world in this case, so we need to reset the cleanup flag to avoid tripping the checks in IsCleanedUp
+			World->ResetCleanedUpState();
+
 			// If we aren't already initialized, initialize now and create a physics scene. Don't create an FX system because it uses too much video memory for bulk operations
 			World->InitWorld(
 				GetEditorWorldInitializationValues()

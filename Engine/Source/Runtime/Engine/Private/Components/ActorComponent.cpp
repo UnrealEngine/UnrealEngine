@@ -1591,6 +1591,12 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 		return;
 	}
 
+	if (!IsValid(InWorld) || InWorld->IsCleanedUp())
+	{
+		UE_LOG(LogActorComponent, Error, TEXT("RegisterComponentWithWorld: (%s) Trying to register component in invalid or cleaned up world. Aborting."), *GetPathName());
+		return;
+	}
+
 	// If not registered/pre-registered, should not have a world
 	checkf(WorldPrivate == nullptr || (IsPreRegistered()), TEXT("%s"), *GetFullName());
 
