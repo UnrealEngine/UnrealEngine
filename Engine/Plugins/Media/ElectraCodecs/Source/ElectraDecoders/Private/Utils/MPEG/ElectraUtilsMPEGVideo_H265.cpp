@@ -1057,6 +1057,17 @@ namespace ElectraDecodersUtil
 				#undef RANGE_CHECK_FAILURE
 			}
 
+			bool ParseVideoParameterSet(FVideoParameterSet& OutVideoParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
+			{
+				TMap<uint32, FVideoParameterSet> vpss;
+				if (!ParseVideoParameterSet(vpss, InBitstream, InBitstreamLenInBytes))
+				{
+					return false;
+				}
+				OutVideoParameterSet = vpss.CreateConstIterator().Value();
+				return true;
+			}
+
 			bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
 			{
 				TMap<uint32, FSequenceParameterSet> spss;
@@ -2664,8 +2675,21 @@ namespace ElectraDecodersUtil
 							CSD.Append(a.NALUs[j]);
 						}
 
+						// VPS nut?
+						if (a.NALUnitType == 32)
+						{
+							TArray<uint8>& vps(VideoParameterSets.Emplace_GetRef());
+							for(int32 k=0; k<a.NALUs.Num(); ++k)
+							{
+								vps.Append(a.NALUs[k]);
+								if (!ParseVideoParameterSet(ParsedVideoParameterSets.Emplace_GetRef(), a.NALUs[k].GetData(), a.NALUs[k].Num()))
+								{
+									ParsedVideoParameterSets.RemoveAt(ParsedVideoParameterSets.Num()-1);
+								}
+							}
+						}
 						// SPS nut?
-						if (a.NALUnitType == 33)
+						else if (a.NALUnitType == 33)
 						{
 							TArray<uint8>& sps(SequenceParameterSets.Emplace_GetRef());
 							for(int32 k=0; k<a.NALUs.Num(); ++k)
@@ -2675,6 +2699,24 @@ namespace ElectraDecodersUtil
 								{
 									ParsedSequenceParameterSets.RemoveAt(ParsedSequenceParameterSets.Num()-1);
 								}
+							}
+						}
+						// Prefix nut?
+						else if (a.NALUnitType == 39)
+						{
+							TArray<uint8>& Prefix(PrefixNUTs.Emplace_GetRef());
+							for(int32 k=0; k<a.NALUs.Num(); ++k)
+							{
+								Prefix.Append(a.NALUs[k]);
+							}
+						}
+						// Suffix nut?
+						else if (a.NALUnitType == 40)
+						{
+							TArray<uint8>& Suffix(SuffixNUTs.Emplace_GetRef());
+							for(int32 k=0; k<a.NALUs.Num(); ++k)
+							{
+								Suffix.Append(a.NALUs[k]);
 							}
 						}
 					}

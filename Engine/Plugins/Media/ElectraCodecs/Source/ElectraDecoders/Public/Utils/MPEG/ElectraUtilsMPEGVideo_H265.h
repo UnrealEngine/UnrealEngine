@@ -1363,10 +1363,13 @@ namespace ElectraDecodersUtil
 			bool ELECTRADECODERS_API ParsePictureParameterSet(TMap<uint32, FPictureParameterSet>& InOutPictureParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 
+			bool ELECTRADECODERS_API ParseVideoParameterSet(FVideoParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+			inline bool ParseVideoParameterSet(FVideoParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)
+			{ return ParseVideoParameterSet(OutSequenceParameterSet, InData.GetData(), InData.Num()); }
+
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			inline bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)
 			{ return ParseSequenceParameterSet(OutSequenceParameterSet, InData.GetData(), InData.Num()); }
-
 
 
 
@@ -1381,8 +1384,12 @@ namespace ElectraDecodersUtil
 				inline const TArray<uint8>& GetCodecSpecificData() const
 				{ return CSD; }
 
+				inline const TArray<TArray<uint8>>& GetVideoParameterSets() const
+				{ return VideoParameterSets; }
 				inline const TArray<TArray<uint8>>& GetSequenceParameterSets() const
 				{ return SequenceParameterSets; }
+				inline const TArray<FSequenceParameterSet>& GetParsedSequenceParameterSets() const
+				{ return ParsedSequenceParameterSets; }
 				inline uint8 GetGeneralProfileSpace() const
 				{ return GeneralProfileSpace; }
 				inline uint8 GetGeneralTierFlag() const
@@ -1401,6 +1408,10 @@ namespace ElectraDecodersUtil
 				{ return BitDepthLumaMinus8; }
 				inline uint8 GetBitDepthChromaMinus8() const
 				{ return BitDepthChromaMinus8; }
+				inline const TArray<TArray<uint8>>& GetPrefixNUTs() const
+				{ return PrefixNUTs; }
+				inline const TArray<TArray<uint8>>& GetSuffixNUTs() const
+				{ return SuffixNUTs; }
 
 				ELECTRADECODERS_API FString GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const;
 				ELECTRADECODERS_API FString GetFormatInfo() const;
@@ -1413,7 +1424,11 @@ namespace ElectraDecodersUtil
 					uint8 NALUnitType = 0;
 				};
 				TArray<FArray> Arrays;
+				TArray<TArray<uint8>> VideoParameterSets;
 				TArray<TArray<uint8>> SequenceParameterSets;
+				TArray<TArray<uint8>> PrefixNUTs;
+				TArray<TArray<uint8>> SuffixNUTs;
+				TArray<FVideoParameterSet> ParsedVideoParameterSets;
 				TArray<FSequenceParameterSet> ParsedSequenceParameterSets;
 				TArray<uint8> RawData;
 				TArray<uint8> CSD;
