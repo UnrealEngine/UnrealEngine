@@ -294,7 +294,7 @@ public:
 
 	virtual FString GetProcessorName() const override;
 
-	TConstArrayView<TObjectPtr<UMassProcessor>> GetChildProcessors() const;
+	TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
 
 protected:
 	virtual void ConfigureQueries() override;
@@ -449,7 +449,8 @@ inline bool UMassCompositeProcessor::IsEmpty() const
 	return ChildPipeline.IsEmpty();
 }
 
-inline TConstArrayView<TObjectPtr<UMassProcessor>> UMassCompositeProcessor::GetChildProcessors() const
+inline TConstArrayView<UMassProcessor*> UMassCompositeProcessor::GetChildProcessorsView() const
 {
 	return ChildPipeline.GetProcessors();
 }
+

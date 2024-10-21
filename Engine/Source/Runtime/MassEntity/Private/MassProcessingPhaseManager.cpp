@@ -149,7 +149,7 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 	, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
 	, FMassProcessorDependencySolver::FResult& InOutOptionalResult)
 {
-	FMassRuntimePipeline TmpPipeline(PhaseProcessor.GetChildProcessors(), InWorldExecutionFlags);
+	FMassRuntimePipeline TmpPipeline(PhaseProcessor.GetChildProcessorsView(), InWorldExecutionFlags);
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseConfigurePipelineCreation);
 

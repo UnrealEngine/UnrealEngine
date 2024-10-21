@@ -84,6 +84,7 @@ private:
 public:
 	explicit FMassRuntimePipeline(EProcessorExecutionFlags WorldExecutionFlags = EProcessorExecutionFlags::None);
 	FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProcessor>> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
+	FMassRuntimePipeline(TConstArrayView<UMassProcessor*> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
 
 	void Reset();
 	void Initialize(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
@@ -134,6 +135,7 @@ public:
 
 	int32 Num() const;
 	TConstArrayView<TObjectPtr<UMassProcessor>> GetProcessors() const;
+	TConstArrayView<UMassProcessor*> GetProcessorsView() const { return ObjectPtrDecay(Processors); }
 	TArrayView<TObjectPtr<UMassProcessor>> GetMutableProcessors();
 
 	/** Returns Processors array using move semantics. This operation clears out this FMassRuntimePipeline instance. */

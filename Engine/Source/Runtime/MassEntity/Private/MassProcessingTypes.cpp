@@ -44,11 +44,17 @@ FMassProcessingContext::~FMassProcessingContext()
 //----------------------------------------------------------------------//
 //  FMassRuntimePipeline
 //----------------------------------------------------------------------//
-FMassRuntimePipeline::FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProcessor>> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags)
+FMassRuntimePipeline::FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProcessor>> SeedProcessors, const EProcessorExecutionFlags WorldExecutionFlags)
 	: Processors(SeedProcessors)
 	, ExecutionFlags(WorldExecutionFlags)
 {
 	
+}
+
+FMassRuntimePipeline::FMassRuntimePipeline(TConstArrayView<UMassProcessor*> SeedProcessors, const EProcessorExecutionFlags WorldExecutionFlags)
+	: ExecutionFlags(WorldExecutionFlags)
+{
+	Processors = ObjectPtrWrap(SeedProcessors);
 }
 
 void FMassRuntimePipeline::Reset()
