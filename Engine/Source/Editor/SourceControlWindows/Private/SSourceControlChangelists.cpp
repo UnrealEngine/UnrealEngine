@@ -2950,12 +2950,18 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				TArray<UPackage*> Packages;
 				Packages.Reserve(SelectedFiles.Num());
 				{
-					// Reregister here because otherwise LoadPackage will do it once per call and it can be very slow
-					FGlobalComponentReregisterContext ReregisterContext;
 					for (const FString& Filename : SelectedFiles)
 					{
 						FString PackageName = UPackageTools::FilenameToPackageName(Filename);
-						Packages.Add(UPackageTools::LoadPackage(PackageName));
+						UPackage* Package = FindPackage(nullptr, *PackageName);
+						if (ensure(Package))
+						{
+							Packages.Add(Package);
+						}
+						else
+						{
+							Packages.Add(UPackageTools::LoadPackage(PackageName));
+						}
 					}
 				}
 				const bool bOnlyDirty = false;
@@ -2993,12 +2999,17 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				TArray<UPackage*> Packages;
 				Packages.Reserve(PackageNames.Num());
 				{
-					// Reregister here because otherwise LoadPackage will do it once per call and it can be very slow
-					FGlobalComponentReregisterContext ReregisterContext;
-
 					for (const FString& PackageName : PackageNames)
 					{
-						Packages.Add(UPackageTools::LoadPackage(PackageName));
+						UPackage* Package = FindPackage(nullptr, *PackageName);
+						if (ensure(Package))
+						{
+							Packages.Add(Package);
+						}
+						else
+						{
+							Packages.Add(UPackageTools::LoadPackage(PackageName));
+						}
 					}
 				}
 				const bool bOnlyDirty = false;
