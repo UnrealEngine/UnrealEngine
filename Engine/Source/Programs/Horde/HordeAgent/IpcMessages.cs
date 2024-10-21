@@ -52,6 +52,16 @@ namespace HordeAgent
 		/// Returns information about the server we're connected to.
 		/// </summary>
 		GetSettingsResponse = 5,
+		
+		/// <summary>
+		/// Set agent settings request
+		/// </summary>
+		SetSettingsRequest = 6,
+		
+		/// <summary>
+		/// Set agent settings response
+		/// </summary>
+		SetSettingsResponse = 7,
 	}
 
 	/// <summary>
@@ -155,13 +165,20 @@ namespace HordeAgent
 	/// Settings for the agent
 	/// </summary>
 	/// <param name="ServerUrl">Url of the Horde server</param>
-	public record class AgentSettingsMessage(Uri? ServerUrl);
+	public record AgentSettingsMessage(Uri? ServerUrl);
 
 	/// <summary>
 	/// Sets the enabled state for the agent
 	/// </summary>
 	/// <param name="IsEnabled">Whether the agent is enabled or not</param>
-	public record class AgentEnabledMessage(bool IsEnabled);
+	public record AgentEnabledMessage(bool IsEnabled);
+	
+	/// <summary>
+	/// Set settings request message
+	/// </summary>
+	/// <param name="CpuCount">Maximum number of logical CPU cores workloads should use</param>
+	/// <param name="CpuMultiplier">CPU core multiplier applied to CPU core count setting</param>
+	public record AgentSetSettingsRequest(int CpuCount, double CpuMultiplier);
 
 	/// <summary>
 	/// Current status of the agent

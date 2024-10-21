@@ -208,6 +208,11 @@ namespace HordeAgent.Services
 							response.Set(AgentMessageType.GetStatusResponse, Current);
 							await response.SendAsync(pipeServer, cancellationToken);
 							break;
+						case AgentMessageType.SetSettingsRequest:
+							AgentSetSettingsRequest req = request.Parse<AgentSetSettingsRequest>();
+							_settings.CurrentValue.CpuCount = req.CpuCount;
+							_settings.CurrentValue.CpuMultiplier = req.CpuMultiplier;
+							break;
 						case AgentMessageType.GetSettingsRequest:
 							response.Set(AgentMessageType.GetSettingsResponse, GetSettingsMessage());
 							await response.SendAsync(pipeServer, cancellationToken);
