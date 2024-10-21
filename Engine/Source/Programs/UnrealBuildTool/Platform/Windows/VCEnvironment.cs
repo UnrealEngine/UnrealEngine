@@ -73,6 +73,11 @@ namespace UnrealBuildTool
 		public readonly bool bAllowClangLinker;
 
 		/// <summary>
+		/// Allow use of Rad linker
+		/// </summary>
+		public readonly bool bAllowRadLinker;
+
+		/// <summary>
 		/// The path to the compiler for compiling code
 		/// </summary>
 		public readonly FileReference CompilerPath;
@@ -132,6 +137,7 @@ namespace UnrealBuildTool
 			RedistDir = Params.RedistDir;
 			bUseCPPWinRT = Params.bUseCPPWinRT;
 			bAllowClangLinker = Params.bAllowClangLinker;
+			bAllowRadLinker = Params.bAllowRadLinker;
 
 			// Get the compiler and linker paths from the Toolchain directory
 			CompilerPath = GetCompilerToolPath(Compiler, Architecture, CompilerDir);
@@ -218,7 +224,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		FileReference GetLinkerToolPath(WindowsCompiler Compiler, UnrealArch Architecture, DirectoryReference CompilerDir, DirectoryReference ToochainDir)
 		{
-			if ((Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM) && bAllowClangLinker)
+			if (bAllowRadLinker)
+			{
+				return FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "Win64", "RadDebugger", Architecture.ToString(), "radlink.exe");
+			}
+			else if ((Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM) && bAllowClangLinker)
 			{
 				return FileReference.Combine(CompilerDir, "bin", "lld-link.exe");
 			}
@@ -384,12 +394,13 @@ namespace UnrealBuildTool
 		/// <param name="SuppliedSdkDirectoryForVersion">If specified, this is the SDK directory to use, otherwise, attempt to look up via registry. If specified, the WindowsSdkVersion is used directly</param>
 		/// <param name="bUseCPPWinRT">Include the CPP/WinRT language projection</param>
 		/// <param name="bAllowClangLinker">Allow use of Clang linker</param>
+		/// <param name="bAllowRadLinker">Allow use of Rad linker</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>New environment object with paths for the given settings</returns>
 		[SupportedOSPlatform("windows")]
-		public static VCEnvironment Create(WindowsCompiler Compiler, WindowsCompiler ToolChain, UnrealTargetPlatform Platform, UnrealArch Architecture, string? CompilerVersion, string? ToolchainVersion, string? WindowsSdkVersion, string? SuppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowClangLinker, ILogger Logger)
+		public static VCEnvironment Create(WindowsCompiler Compiler, WindowsCompiler ToolChain, UnrealTargetPlatform Platform, UnrealArch Architecture, string? CompilerVersion, string? ToolchainVersion, string? WindowsSdkVersion, string? SuppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowClangLinker, bool bAllowRadLinker, ILogger Logger)
 		{
-			return Create(new VCEnvironmentParameters(Compiler, ToolChain, Platform, Architecture, CompilerVersion, ToolchainVersion, WindowsSdkVersion, SuppliedSdkDirectoryForVersion, bUseCPPWinRT, bAllowClangLinker, Logger), Logger);
+			return Create(new VCEnvironmentParameters(Compiler, ToolChain, Platform, Architecture, CompilerVersion, ToolchainVersion, WindowsSdkVersion, SuppliedSdkDirectoryForVersion, bUseCPPWinRT, bAllowClangLinker, bAllowRadLinker, Logger), Logger);
 		}
 
 		/// <summary>
@@ -446,6 +457,9 @@ namespace UnrealBuildTool
 		/// <summary>Allow use of Clang linker</summary>
 		public bool bAllowClangLinker;
 
+		/// <summary>Allow use of Rad linker</summary>
+		public bool bAllowRadLinker;
+
 		/// <summary>
 		/// Creates VC environment construction parameters with the given settings
 		/// </summary>
@@ -459,10 +473,11 @@ namespace UnrealBuildTool
 		/// <param name="SuppliedSdkDirectoryForVersion">If specified, this is the SDK directory to use, otherwise, attempt to look up via registry. If specified, the WindowsSdkVersion is used directly</param>
 		/// <param name="bUseCPPWinRT">Include the CPP/WinRT language projection</param>
 		/// <param name="bAllowClangLinker">Allow use of Clang linker</param>
+		/// <param name="bAllowRadLinker">Allow use of Rad linker</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Creation parameters for VC environment</returns>
 		[SupportedOSPlatform("windows")]
-		public VCEnvironmentParameters(WindowsCompiler Compiler, WindowsCompiler ToolChain, UnrealTargetPlatform Platform, UnrealArch Architecture, string? CompilerVersion, string? ToolchainVersion, string? WindowsSdkVersion, string? SuppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowClangLinker, ILogger Logger)
+		public VCEnvironmentParameters(WindowsCompiler Compiler, WindowsCompiler ToolChain, UnrealTargetPlatform Platform, UnrealArch Architecture, string? CompilerVersion, string? ToolchainVersion, string? WindowsSdkVersion, string? SuppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowClangLinker, bool bAllowRadLinker, ILogger Logger)
 		{
 			// Get the compiler version info
 			VersionNumber? SelectedCompilerVersion;
@@ -531,6 +546,7 @@ namespace UnrealBuildTool
 			RedistDir = SelectedRedistDir;
 			this.bUseCPPWinRT = bUseCPPWinRT;
 			this.bAllowClangLinker = bAllowClangLinker;
+			this.bAllowRadLinker = bAllowRadLinker;
 		}
 	}
 }

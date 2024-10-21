@@ -361,6 +361,14 @@ namespace UnrealBuildTool
 		public bool bAllowClangLinker = true;
 
 		/// <summary>
+		/// True if we should use the Rad linker
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowRadLinker")]
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-RadLinker")]
+		public bool bAllowRadLinker = false;
+
+		/// <summary>
 		/// The specific Windows SDK version to use. This may be a specific version number (for example, "8.1", "10.0" or "10.0.10150.0"), or the string "Latest", to select the newest available version.
 		/// By default, and if it is available, we use the Windows SDK version indicated by WindowsPlatform.DefaultWindowsSdkVersion (otherwise, we use the latest version).
 		/// </summary>
@@ -898,6 +906,8 @@ namespace UnrealBuildTool
 
 		public bool bAllowClangLinker => Inner.bAllowClangLinker;
 
+		public bool bAllowRadLinker => Inner.bAllowRadLinker;
+
 		public bool bEnableRayTracing => Inner.bEnableRayTracing;
 
 		public string? CompanyName => Inner.CompanyName;
@@ -1134,7 +1144,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		protected virtual VCEnvironment CreateVCEnvironment(TargetRules Target)
 		{
-			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowClangLinker, Logger);
+			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowClangLinker, Target.WindowsPlatform.bAllowRadLinker, Logger);
 		}
 
 		/// <summary>

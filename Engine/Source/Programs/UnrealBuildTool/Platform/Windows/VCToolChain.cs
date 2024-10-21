@@ -1413,7 +1413,10 @@ namespace UnrealBuildTool
 			}
 
 			// Prompt the user before reporting internal errors to Microsoft.
-			Arguments.Add("/errorReport:prompt");
+			if (!Target.WindowsPlatform.bAllowRadLinker)
+			{
+				Arguments.Add("/errorReport:prompt");
+			}
 
 			//
 			//	PC
@@ -1501,7 +1504,7 @@ namespace UnrealBuildTool
 				Arguments.Add("/fastfail");
 			}
 
-			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCExtendedWarningInfo)
+			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCExtendedWarningInfo && !Target.WindowsPlatform.bAllowRadLinker)
 			{
 				Arguments.Add("/d2:-ExtendedWarningInfo");
 			}
@@ -2707,6 +2710,14 @@ namespace UnrealBuildTool
 				Arguments.Add("/time+");
 			}
 
+			if (Target.WindowsPlatform.bAllowRadLinker)
+			{
+				Arguments.Add("/RAD_SUPPRESS_ERROR:36");
+				Arguments.Add("/RAD_SUPPRESS_ERROR:30");
+				Arguments.Add("/FIXED");
+				//Arguments.Add("/RAD_LARGE_PAGES");
+			}
+
 			// If we're only building an import library, add the '/DEF' option that tells the LIB utility
 			// to simply create a .LIB file and .EXP file, and don't bother validating imports
 			if (bBuildImportLibraryOnly)
@@ -3305,7 +3316,7 @@ namespace UnrealBuildTool
 		public static string GetVCIncludePaths(UnrealTargetPlatform Platform, WindowsCompiler Compiler, string? CompilerVersion, string? ToolchainVersion, ILogger Logger)
 		{
 			// Make sure we've got the environment variables set up for this target
-			VCEnvironment EnvVars = VCEnvironment.Create(Compiler, WindowsCompiler.Default, Platform, UnrealArch.X64, CompilerVersion, ToolchainVersion, null, null, false, false, Logger);
+			VCEnvironment EnvVars = VCEnvironment.Create(Compiler, WindowsCompiler.Default, Platform, UnrealArch.X64, CompilerVersion, ToolchainVersion, null, null, false, false, false, Logger);
 
 			// Also add any include paths from the INCLUDE environment variable.  MSVC is not necessarily running with an environment that
 			// matches what UBT extracted from the vcvars*.bat using SetEnvironmentVariablesFromBatchFile().  We'll use the variables we
