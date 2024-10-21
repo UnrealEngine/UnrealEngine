@@ -703,7 +703,8 @@ void UK2Node::PostReconstructNode()
 
 void UK2Node::ReconstructNode()
 {
-	Modify();
+	// Only mark as dirty if inside a transactional scope; otherwise, there's no need to re-save the package
+	Modify(/*bAlwaysMarkDirty =*/ false);
 
 	// Clear previously set messages
 	ErrorMsg.Reset();
@@ -1495,8 +1496,8 @@ void UK2Node::DestroyPinList(TArray<UEdGraphPin*>& InPins)
 	// Throw away the original pins
 	for (UEdGraphPin* Pin : InPins)
 	{
-		Pin->Modify();
-		Pin->BreakAllPinLinks(!Blueprint->bIsRegeneratingOnLoad);
+		Pin->Modify(/*bAlwaysMarkDirty =*/ false);
+		Pin->BreakAllPinLinks(!Blueprint->bIsRegeneratingOnLoad, /*bAlwaysMarkDirty =*/ false);
 
 		UEdGraphNode::DestroyPin(Pin);
 	}

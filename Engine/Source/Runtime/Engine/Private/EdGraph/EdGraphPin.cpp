@@ -597,7 +597,7 @@ enum class ETransferPersistentDataMode : uint8
 template<class T>
 void TransferPersistentDataFromOldPin(UEdGraphPin& DestPin, T& SourcePin, const ETransferPersistentDataMode TransferMode)
 {
-	DestPin.Modify();
+	DestPin.Modify(/*bAlwaysMarkDirty =*/ false);
 
 	// The name matches already, doesn't get copied here
 	// The PinType, Direction, and bNotConnectable are properties generated from the schema
@@ -624,7 +624,7 @@ void TransferPersistentDataFromOldPin(UEdGraphPin& DestPin, T& SourcePin, const 
 	{
 		check(OtherPin);
 
-		OtherPin->Modify();
+		OtherPin->Modify(/*bAlwaysMarkDirty =*/ false);
 
 		DestPin.LinkedTo.Add(OtherPin);
 
@@ -678,7 +678,7 @@ void TransferPersistentDataFromOldPin(UEdGraphPin& DestPin, T& SourcePin, const 
 
 void UEdGraphPin::MovePersistentDataFromOldPin(UEdGraphPin& SourcePin)
 {
-	SourcePin.Modify();
+	SourcePin.Modify(/*bAlwaysMarkDirty =*/ false);
 
 	TransferPersistentDataFromOldPin(*this, SourcePin, ETransferPersistentDataMode::Move);
 
