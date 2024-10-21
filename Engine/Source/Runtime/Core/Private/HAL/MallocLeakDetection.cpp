@@ -61,7 +61,9 @@ FMallocLeakDetection& FMallocLeakDetection::Get()
 
 FMallocLeakDetection::~FMallocLeakDetection()
 {
+	bRecursive = true; // OpenPointers.Empty() may reallocate / free.
 	OpenPointers.Empty(); // clean up the state
+	bRecursive = false;
 	SetAllocationCollection(false); // disable collection to avoid a call back to this instance when its members are destroyed
 }
 
