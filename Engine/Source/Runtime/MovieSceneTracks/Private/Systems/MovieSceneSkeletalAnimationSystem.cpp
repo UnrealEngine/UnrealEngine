@@ -264,14 +264,20 @@ FBoneTransformFinalizeData::FBoneTransformFinalizeData() : SkeletalMeshComponent
 {
 }
 
-void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMeshCompononent, ESwapRootBone InSwapRootBone, FTransform& InCurrentTransform,TOptional<FTransform> InInitialTransform)
+void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMeshCompononent, ESwapRootBone InSwapRootBone, FTransform& InMeshRelativeRootMotionTransform,TOptional<FTransform> InInitialActorTransform)
 {
 	if (OnBoneTransformsFinalizedHandle.IsValid() == false)
 	{
 		SkeletalMeshComponent = InSkeleletalMeshCompononent;
 		SwapRootBone = InSwapRootBone;
-		CurrentTransform = InCurrentTransform;
-		InitialTransform = InInitialTransform;
+		MeshRelativeRootMotionTransform = InMeshRelativeRootMotionTransform;
+		InitialActorTransform = InInitialActorTransform;
+		// Also store the inverse relative rotation between SkeletalMeshComponent and the Actor if it's not the root component
+		if (SkeletalMeshComponent && SkeletalMeshComponent != SkeletalMeshComponent->GetOwner()->GetRootComponent())
+		{
+			InverseMeshToActorRotation = SkeletalMeshComponent->GetOwner()->GetRootComponent()->GetComponentTransform().GetRelativeTransformReverse(SkeletalMeshComponent->GetComponentTransform()).GetRotation();
+		}
+
 		OnBoneTransformsFinalizedHandle = SkeletalMeshComponent->RegisterOnBoneTransformsFinalizedDelegate(
 			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateLambda([this]()
 				{
@@ -305,6 +311,8 @@ void FBoneTransformFinalizeData::Unregister()
 		SkeletalMeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedHandle);
 	}
 	OnBoneTransformsFinalizedHandle.Reset();
+	InitialActorTransform.Reset();
+	InverseMeshToActorRotation.Reset();
 
 #if WITH_EDITOR
 	GEditor->OnBeginObjectMovement().Remove(OnBeginActorMovementHandle);
@@ -325,11 +333,11 @@ void FBoneTransformFinalizeData::BoneTransformFinalized()
 
 	if (SkeletalMeshComponent && SwapRootBone != ESwapRootBone::SwapRootBone_None)
 	{
-		FTransform RelativeTransform = CurrentTransform;
-		
-		if (InitialTransform.IsSet())
+		FTransform RelativeTransform = MeshRelativeRootMotionTransform;
+
+		if (InitialActorTransform.IsSet())
 		{
-			RelativeTransform = RelativeTransform * InitialTransform.GetValue();
+			RelativeTransform = RelativeTransform * InitialActorTransform.GetValue();
 		}
 
 		if (SwapRootBone == ESwapRootBone::SwapRootBone_Component)
@@ -341,6 +349,14 @@ void FBoneTransformFinalizeData::BoneTransformFinalized()
 			AActor* Actor = SkeletalMeshComponent->GetOwner();
 			if (Actor && Actor->GetRootComponent())
 			{
+				// Compensate for any mesh component rotation
+				if (InitialActorTransform.IsSet() && InverseMeshToActorRotation.IsSet())
+				{
+					RelativeTransform = MeshRelativeRootMotionTransform;
+					RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
+					RelativeTransform = RelativeTransform * InitialActorTransform.GetValue();
+				}
+
 				Actor->GetRootComponent()->SetRelativeLocationAndRotation(RelativeTransform.GetLocation(), RelativeTransform.GetRotation().Rotator());
 			}
 		}
@@ -697,10 +713,10 @@ private:
 			if (AnimSection->Params.SwapRootBone != ESwapRootBone::SwapRootBone_None)
 			{
 				FTransform Transform = RootMotionParams.Transform.IsSet() ? RootMotionParams.Transform.GetValue() : FTransform::Identity;
-				TOptional<FTransform> InitialTransform = GetCurrentTransform(AnimSection->Params.SwapRootBone, SkeletalMeshComponent);
+				TOptional<FTransform> InitialActorTransform = GetCurrentTransform(AnimSection->Params.SwapRootBone, SkeletalMeshComponent);
 				if (FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData->SkeletalAnimations.Find(SkeletalMeshComponent))
 				{
-					BoundObjectAnimations->BoneTransformFinalizeData.Register(SkeletalMeshComponent, AnimSection->Params.SwapRootBone,Transform, InitialTransform);
+					BoundObjectAnimations->BoneTransformFinalizeData.Register(SkeletalMeshComponent, AnimSection->Params.SwapRootBone,Transform, InitialActorTransform);
 				}
 			}
 
@@ -1053,7 +1069,12 @@ FTransform UMovieSceneSkeletalAnimationSystem::GetRootMotionOffset(UObject* InOb
 	{
 		if (const FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
 		{
-			RootMotionOffset = BoundObjectAnimations->BoneTransformFinalizeData.CurrentTransform;
+			RootMotionOffset = BoundObjectAnimations->BoneTransformFinalizeData.MeshRelativeRootMotionTransform;
+			if (BoundObjectAnimations->BoneTransformFinalizeData.SwapRootBone == ESwapRootBone::SwapRootBone_Actor
+				&& BoundObjectAnimations->BoneTransformFinalizeData.InverseMeshToActorRotation.IsSet())
+			{
+				RootMotionOffset.SetTranslation(BoundObjectAnimations->BoneTransformFinalizeData.InverseMeshToActorRotation.GetValue() * RootMotionOffset.GetTranslation());
+			}
 		}
 	}
 
@@ -1068,9 +1089,9 @@ void UMovieSceneSkeletalAnimationSystem::UpdateRootMotionOffset(UObject* InObjec
 	{
 		if (FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
 		{
-			if (BoundObjectAnimations->BoneTransformFinalizeData.InitialTransform.IsSet())
+			if (BoundObjectAnimations->BoneTransformFinalizeData.InitialActorTransform.IsSet())
 			{
-				FTransform RootMotionOffset = BoundObjectAnimations->BoneTransformFinalizeData.CurrentTransform;
+				FTransform RootMotionOffset = GetRootMotionOffset(InObject);
 				FTransform CurrentTransform;
 				if (BoundObjectAnimations->BoneTransformFinalizeData.SwapRootBone == ESwapRootBone::SwapRootBone_Component)
 				{
@@ -1087,12 +1108,43 @@ void UMovieSceneSkeletalAnimationSystem::UpdateRootMotionOffset(UObject* InObjec
 					}
 				}
 				// Subtract root motion off of this
-				CurrentTransform = CurrentTransform * RootMotionOffset.Inverse();
+				CurrentTransform = RootMotionOffset.Inverse() * CurrentTransform;
+				
 				// Reset the initial transform based on this.
-				BoundObjectAnimations->BoneTransformFinalizeData.InitialTransform = CurrentTransform;
+				BoundObjectAnimations->BoneTransformFinalizeData.InitialActorTransform = CurrentTransform;
 			}
 		}
 	}
+}
+
+TOptional<FTransform> UMovieSceneSkeletalAnimationSystem::GetInitialActorTransform(UObject* InObject) const
+{
+	using namespace UE::MovieScene;
+
+	TOptional<FTransform> InitialActorTransform;
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ResolveSkeletalMeshComponentBinding(InObject)))
+	{
+		if (const FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
+		{
+			InitialActorTransform = BoundObjectAnimations->BoneTransformFinalizeData.InitialActorTransform;
+		}
+	}
+	return InitialActorTransform;
+}
+
+TOptional<FQuat> UMovieSceneSkeletalAnimationSystem::GetInverseMeshToActorRotation(UObject* InObject) const
+{
+	using namespace UE::MovieScene;
+
+	TOptional<FQuat> InverseMeshToActorRotation;
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ResolveSkeletalMeshComponentBinding(InObject)))
+	{
+		if (const FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
+		{
+			InverseMeshToActorRotation = BoundObjectAnimations->BoneTransformFinalizeData.InverseMeshToActorRotation;
+		}
+	}
+	return InverseMeshToActorRotation;
 }
 
 void UMovieSceneSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)

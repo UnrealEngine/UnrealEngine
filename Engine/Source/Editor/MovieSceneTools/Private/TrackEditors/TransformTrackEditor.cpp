@@ -1151,7 +1151,7 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 	// Subtract any root motion first (both from the 'CurrentTransform' and the InTransformData)
 	if (!SceneComponent->GetAttachParent() && Section->GetBlendType() == EMovieSceneBlendType::Absolute)
 	{
-		CurrentTransform *= GetRootMotionOffset(AnimatedObject).Inverse();
+		CurrentTransform = GetRootMotionOffset(AnimatedObject).Inverse() * CurrentTransform;
 	}
 
 	if (ImportedEntityIDs.Num())

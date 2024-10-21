@@ -41,8 +41,9 @@ struct FBoneTransformFinalizeData
 	FBoneTransformFinalizeData();
 	USkeletalMeshComponent* SkeletalMeshComponent;
 	ESwapRootBone SwapRootBone;
-	FTransform CurrentTransform;
-	TOptional<FTransform> InitialTransform;
+	FTransform MeshRelativeRootMotionTransform;
+	TOptional<FTransform> InitialActorTransform;
+	TOptional<FQuat> InverseMeshToActorRotation;
 	/** Delegate Handle for skel mesh bone transform finalized callback*/
 	FDelegateHandle OnBoneTransformsFinalizedHandle;
 
@@ -52,7 +53,7 @@ struct FBoneTransformFinalizeData
 	bool bActorBeingMoved = false;
 	#endif
 
-	void Register(USkeletalMeshComponent* InSkeleletalMeshCompononent, ESwapRootBone InSwapRootBone, FTransform& InCurrentTransform, TOptional<FTransform> InTransform);
+	void Register(USkeletalMeshComponent* InSkeleletalMeshCompononent, ESwapRootBone InSwapRootBone, FTransform& InMeshRelativeRootMotionTransform, TOptional<FTransform> InInitialActorTransform);
 	void Unregister();
 	void BoneTransformFinalized();
 };
@@ -105,6 +106,9 @@ public:
 
 	MOVIESCENETRACKS_API FTransform GetRootMotionOffset(UObject* InObject) const;
 	MOVIESCENETRACKS_API void UpdateRootMotionOffset(UObject* InObject);
+
+	MOVIESCENETRACKS_API TOptional<FTransform> GetInitialActorTransform(UObject* InObject) const;
+	MOVIESCENETRACKS_API TOptional<FQuat> GetInverseMeshToActorRotation(UObject* InObject) const;
 
 private:
 
