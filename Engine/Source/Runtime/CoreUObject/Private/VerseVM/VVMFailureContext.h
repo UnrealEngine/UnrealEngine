@@ -53,7 +53,7 @@ struct VFailureContext : VCell
 
 	static VFailureContext& New(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(Context, Task, Parent, Frame, IncomingEffectToken, FailurePC);
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VFailureContext))) VFailureContext(Context, Task, Parent, Frame, IncomingEffectToken, FailurePC);
 	}
 
 	void FinishedExecuting(FAccessContext Context)
