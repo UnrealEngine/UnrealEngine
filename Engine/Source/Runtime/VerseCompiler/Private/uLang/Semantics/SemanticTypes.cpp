@@ -1616,19 +1616,58 @@ namespace {
         return true;
     }
 
-    template <typename Function>
-    bool MatchInterfaceInterface(const CInterface& Interface1, const CInterface& Interface2, Function F)
+    template <typename TSuperInterfaces, typename TFunction, typename TVisited>
+    bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F, bool& Matched, TVisited& Visited)
+    {
+        for (const CInterface* Interface1 : SuperInterfaces1)
+        {
+            if (Visited.Contains(Interface1))
+            {
+                continue;
+            }
+            Visited.Insert(Interface1);
+            if (Interface1->_GeneralizedInterface == Interface2._GeneralizedInterface)
+            {
+                if (!uLang::Invoke(F, Interface1, &Interface2))
+                {
+                    // Bail out on failure.  If this is from a `Constrain`
+                    // invocation, flow types may have been mutated.
+                    return false;
+                }
+                // Note that a matching interface has been found, but continue
+                // searching for repeated inheritance of the same interface with
+                // different type arguments.
+                Matched = true;
+            }
+            else if (!MatchAncestorInterfaces(Interface1->_SuperInterfaces, Interface2, F, Matched, Visited))
+            {
+                // Recursive call's use of `F` failed.  Bail out.
+                return false;
+            }
+        }
+        return true;
+    }
+
+    template <typename TSuperInterfaces, typename TFunction>
+    bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F, bool& Matched)
+    {
+        TSet<const CInterface*> Visited;
+        return MatchAncestorInterfaces(SuperInterfaces1, Interface2, F, Matched, Visited);
+    }
+
+    template <typename TSuperInterfaces, typename TFunction>
+    bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F)
+    {
+        bool Matched = false;
+        return MatchAncestorInterfaces(SuperInterfaces1, Interface2, F, Matched) && Matched;
+    }
+
+    template <typename TFunction>
+    bool MatchInterfaceInterface(const CInterface& Interface1, const CInterface& Interface2, TFunction F)
     {
         if (Interface1._GeneralizedInterface != Interface2._GeneralizedInterface)
         {
-            for (const CInterface* SuperInterface : Interface1._SuperInterfaces)
-            {
-                if (uLang::Invoke(F, SuperInterface, &Interface2))
-                {
-                    return true;
-                }
-            }
-            return false;
+            return MatchAncestorInterfaces(Interface1._SuperInterfaces, Interface2, F);
         }
         if (&AsPositiveInterface(Interface1) == &AsPositiveInterface(Interface2))
         {
@@ -1668,17 +1707,16 @@ namespace {
     template <typename Function>
     bool MatchClassInterface(const CClass& Class1, const CInterface& Interface2, Function F)
     {
+        bool Matched = false;
+        TSet<const CInterface*> Visited;
         for (const CClass* I = &Class1; I; I = I->_Superclass)
         {
-            for (const CInterface* SuperInterface : I->_SuperInterfaces)
+            if (!MatchAncestorInterfaces(I->_SuperInterfaces, Interface2, F, Matched, Visited))
             {
-                if (uLang::Invoke(F, SuperInterface, &Interface2))
-                {
-                    return true;
-                }
+                return false;
             }
         }
-        return false;
+        return Matched;
     }
 
     template <typename Function>
