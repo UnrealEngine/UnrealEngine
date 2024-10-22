@@ -89,7 +89,7 @@ struct FStateStreamCopyContext
 	F##Type##Handle(FStateStreamCopyContext& C, const F##Type##Handle& O) : FStateStreamHandle(C, O) {} \
 	void Apply(FStateStreamCopyContext& Context, const FStateStreamHandle& Other) { FStateStreamHandle::Apply(Context, Other); } \
 	bool operator==(const F##Type##Handle& Other) const { return FStateStreamHandle::operator==(Other); } \
-	static const TCHAR* GetDebugName() { return TEXT(#Type); }; \
+	static inline constexpr const TCHAR* DebugName = TEXT(#Type); \
 	using FStateStreamHandle::Apply; \
 	friend F##Type##DynamicState; \
 

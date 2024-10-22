@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateStreamManagerImpl.h"
+#include "StateStreamCreator.h"
 #include "StateStreamDebugRenderer.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -57,6 +58,7 @@ void FStateStreamManagerImpl::Render_Register(IStateStream& Stream, bool TakeOwn
 	{
 		StateStreamsLookup.SetNum(Id+1);
 	}
+	check(StateStreamsLookup[Id] == nullptr);
 	StateStreamsLookup[Id] = &Stream;
 }
 
@@ -115,6 +117,12 @@ void FStateStreamManagerImpl::Render_GarbageCollect(bool AsTask)
 	}
 }
 
+IStateStream* FStateStreamManagerImpl::Render_GetStream(uint32 Id)
+{
+	check(Id < uint32(StateStreamsLookup.Num()));
+	return StateStreamsLookup[Id];
+}
+
 void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Renderer)
 {
 	for (const StateStreamRec& Rec : StateStreams)
@@ -131,6 +139,65 @@ FStateStreamManagerImpl::~FStateStreamManagerImpl()
 		{
 			delete Rec.Stream;
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStateStreamCreator* FStateStreamCreator::First;
+
+FStateStreamCreator::FStateStreamCreator(FRegisterFunction&& InRegisterFunction, FUnregisterFunction&& InUnregisterFunction)
+:	RegisterFunction(MoveTemp(InRegisterFunction))
+,	UnregisterFunction(MoveTemp(InUnregisterFunction))
+{
+	if (!First)
+	{
+		First = this;
+		Prev = nullptr;
+		Next = nullptr;
+	}
+	else
+	{
+		Prev = nullptr;
+		Next = First;
+		Next->Prev = this;
+		First = this;
+	}
+}
+
+FStateStreamCreator::~FStateStreamCreator()
+{
+	if (Next)
+	{
+		Next->Prev = Prev;
+	}
+
+	if (Prev)
+	{
+		Prev->Next = Next;
+	}
+	else
+	{
+		First = Next;
+	}
+
+	Next = nullptr;
+	Prev = nullptr;
+}
+
+void FStateStreamCreator::RegisterStateStreams(const FStateStreamRegisterContext& Context)
+{
+	for (FStateStreamCreator* It=First; It; It=It->Next)
+	{
+		It->RegisterFunction(Context);
+	}
+}
+
+void FStateStreamCreator::UnregisterStateStreams(const FStateStreamUnregisterContext& Context)
+{
+	for (FStateStreamCreator* It=First; It; It=It->Next)
+	{
+		It->UnregisterFunction(Context);
 	}
 }
 

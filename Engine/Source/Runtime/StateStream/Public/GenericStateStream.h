@@ -18,7 +18,8 @@ struct TStateStreamSettings
 {
 	using InterfaceType = TInterfaceType;
 	using UserDataType = TUserDataType;
-
+	enum { Id = InterfaceType::Id };
+	static inline constexpr const TCHAR* DebugName = InterfaceType::Handle::DebugName;
 	static inline constexpr bool SkipCreatingDeletes = false;
 };
 
@@ -80,7 +81,8 @@ public:
 	uint32 GetUsedInstancesCount() const { return Instances.GetUsedCount(); }
 	uint32 GetUsedDynamicstatesCount() const { return DynamicStates.GetUsedCount(); }
 
-	~TStateStream();
+	TStateStream() = default;
+	~TStateStream() = default;
 
 private:
 	struct FTick;
@@ -129,6 +131,9 @@ private:
 	StateStreamTime RendTime = 0; // Last used time for rendering
 
 	TArray<FInstance*> DeferredDestroys;
+
+	TStateStream(const TStateStream&) = delete;
+	TStateStream& operator=(const TStateStream&) = delete;
 };
 
 
@@ -305,7 +310,7 @@ void* TStateStream<Settings>::Game_GetVoidPointer()
 template<typename Settings>
 uint32 TStateStream<Settings>::GetId()
 {
-	return Settings::InterfaceType::Id;
+	return Settings::Id;
 }
 
 template<typename Settings>
@@ -468,7 +473,7 @@ void TStateStream<Settings>::Render_GarbageCollect()
 template<typename Settings>
 const TCHAR* TStateStream<Settings>::GetDebugName()
 {
-	return FHandle::GetDebugName();
+	return Settings::DebugName;
 }
 
 template<typename Settings>
@@ -480,7 +485,7 @@ void TStateStream<Settings>::DebugRender(IStateStreamDebugRenderer& Renderer)
 	{
 		ModifiedCount = Tick->ModifiedInstances.CountSetBits();
 	}
-	DebugLine.Appendf(TEXT("%s   Num: %u  Changed: %u"), FHandle::GetDebugName(), Instances.GetUsedCount(), ModifiedCount);
+	DebugLine.Appendf(TEXT("%s   Num: %u  Changed: %u"), GetDebugName(), Instances.GetUsedCount(), ModifiedCount);
 	Renderer.DrawText(*DebugLine);
 }
 
@@ -622,11 +627,6 @@ void TStateStream<Settings>::MakeInternal(T& State)
 	{
 		Deps[I]->MakeInternal();
 	}
-}
-
-template<typename Settings>
-TStateStream<Settings>::~TStateStream()
-{
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

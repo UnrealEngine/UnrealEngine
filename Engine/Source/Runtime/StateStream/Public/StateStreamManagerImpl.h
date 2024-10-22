@@ -39,6 +39,9 @@ public:
 	// Garbage collect
 	UE_API void Render_GarbageCollect(bool AsTask = false);
 
+	// Get state stream from id
+	UE_API IStateStream* Render_GetStream(uint32 Id);
+
 	// Debug
 	UE_API virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer);
 
