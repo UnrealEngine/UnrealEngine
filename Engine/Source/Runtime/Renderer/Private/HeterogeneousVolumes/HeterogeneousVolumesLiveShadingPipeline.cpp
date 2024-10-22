@@ -18,6 +18,34 @@
 #include "VolumetricFog.h"
 #include "BlueNoise.h"
 
+static TAutoConsoleVariable<bool> CVarHeterogeneousLightTypeDirectional(
+	TEXT("r.HeterogeneousVolumes.LightType.Directional"),
+	1,
+	TEXT("Enables illumination from the directional light (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousLightTypePoint(
+	TEXT("r.HeterogeneousVolumes.LightType.Point"),
+	1,
+	TEXT("Enables illumination from point lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousLightTypeSpot(
+	TEXT("r.HeterogeneousVolumes.LightType.Spot"),
+	1,
+	TEXT("Enables illumination from spot lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousLightTypeRect(
+	TEXT("r.HeterogeneousVolumes.LightType.Rect"),
+	1,
+	TEXT("Enables illumination from rect lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarHeterogeneousLightingCacheBoundsCulling(
 	TEXT("r.HeterogeneousVolumes.LightingCache.BoundsCulling"),
 	1,
@@ -78,6 +106,23 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAdaptiveMarching(
 
 namespace HeterogeneousVolumes
 {
+	bool SupportsLightType(uint32 LightType)
+	{
+		switch (LightType)
+		{
+		case LightType_Directional:
+			return CVarHeterogeneousLightTypeDirectional.GetValueOnRenderThread();
+		case LightType_Point:
+			return CVarHeterogeneousLightTypePoint.GetValueOnRenderThread();
+		case LightType_Spot:
+			return CVarHeterogeneousLightTypeSpot.GetValueOnRenderThread();
+		case LightType_Rect:
+			return CVarHeterogeneousLightTypeRect.GetValueOnRenderThread();
+		}
+
+		return false;
+	}
+
 	bool ShouldBoundsCull()
 	{
 		return CVarHeterogeneousLightingCacheBoundsCulling.GetValueOnRenderThread() != 0;
@@ -1271,7 +1316,8 @@ static void RenderWithTransmittanceVolumePipeline(
 	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
 	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
-		if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
+			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}
@@ -1422,7 +1468,8 @@ static void RenderWithInscatteringVolumePipeline(
 		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
 		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 		{
-			if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
+				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
 			{
 				LightSceneInfoCompact.Add(*LightIt);
 			}
@@ -2294,6 +2341,7 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}

@@ -273,6 +273,34 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowJitter(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarHeterogeneousShadowsForLightTypeDirectional(
+	TEXT("r.HeterogeneousVolumes.Shadows.LightType.Directional"),
+	1,
+	TEXT("Enables shadows from the directional light (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousShadowsForLightTypePoint(
+	TEXT("r.HeterogeneousVolumes.Shadows.LightType.Point"),
+	1,
+	TEXT("Enables shadows from point lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousShadowsForLightTypeSpot(
+	TEXT("r.HeterogeneousVolumes.Shadows.LightType.Spot"),
+	1,
+	TEXT("Enables shadows from spot lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarHeterogeneousShadowsForLightTypeRect(
+	TEXT("r.HeterogeneousVolumes.Shadows.LightType.Rect"),
+	1,
+	TEXT("Enables shadows from rect lights (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FOrthoVoxelGridUniformBufferParameters, "OrthoGridUniformBuffer");
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FFrustumVoxelGridUniformBufferParameters, "FrustumGridUniformBuffer");
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FAdaptiveVolumetricShadowMapUniformBufferParameters, "AVSM");
@@ -459,6 +487,26 @@ namespace HeterogeneousVolumes
 	bool EnableJitterForShadows()
 	{
 		return CVarHeterogeneousVolumesShadowJitter.GetValueOnRenderThread() != 0;
+	}
+
+	bool SupportsShadowForLightType(uint32 LightType)
+	{
+		if (SupportsLightType(LightType))
+		{
+			switch (LightType)
+			{
+			case LightType_Directional:
+				return CVarHeterogeneousShadowsForLightTypeDirectional.GetValueOnRenderThread();
+			case LightType_Point:
+				return CVarHeterogeneousShadowsForLightTypePoint.GetValueOnRenderThread();
+			case LightType_Spot:
+				return CVarHeterogeneousShadowsForLightTypeSpot.GetValueOnRenderThread();
+			case LightType_Rect:
+				return CVarHeterogeneousShadowsForLightTypeRect.GetValueOnRenderThread();
+			}
+		}
+
+		return false;
 	}
 
 	bool IsDynamicShadow(const FVisibleLightInfo* VisibleLightInfo)
@@ -2688,6 +2736,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}
@@ -3786,6 +3835,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	{
 		// TODO: Use global bounds information..
 		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType))
 		{
 			LightSceneInfoCompact.Add(*LightIt);
 		}

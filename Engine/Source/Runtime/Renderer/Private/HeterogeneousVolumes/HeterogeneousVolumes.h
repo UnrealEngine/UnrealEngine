@@ -124,6 +124,8 @@ namespace HeterogeneousVolumes
 	bool EnableAmbientOcclusion();
 	bool UseExistenceMask();
 	bool UseAnalyticDerivatives();
+	bool SupportsLightType(uint32 LightType);
+	bool SupportsShadowForLightType(uint32 LightType);
 
 	enum class EFogMode
 	{
