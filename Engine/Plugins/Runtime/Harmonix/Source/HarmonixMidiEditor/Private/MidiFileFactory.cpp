@@ -101,14 +101,35 @@ EReimportResult::Type UMidiFileFactory::Reimport(UObject* Obj)
 		return EReimportResult::Failed;
 	}
 
-	UMidiFile::ELoadResult Result = AsMidiFile->LoadStdMidiFile(ReimportPath, Harmonix::Midi::Constants::GTicksPerQuarterNoteInt);
-	if (Result != UMidiFile::ELoadResult::Success)
+	bool OutCanceled = false;
+	UObject* ImportedObject = ImportObject(AsMidiFile->GetClass(), AsMidiFile->GetOuter(), *AsMidiFile->GetName(), RF_Public | RF_Standalone, ReimportPath, nullptr, OutCanceled);
+	if (ImportedObject && !OutCanceled)
 	{
+		// the imported object should be the existing midi file
+		ensure(ImportedObject == AsMidiFile);
+
+		CheckImportedFilesForValidLengths();
+		
+		if (AsMidiFile->GetOuter())
+		{
+			AsMidiFile->GetOuter()->MarkPackageDirty();
+		}
+		else
+		{
+			AsMidiFile->MarkPackageDirty();
+		}
+	}
+	else if (OutCanceled)
+	{
+		UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("import canceled"));
+		return EReimportResult::Cancelled;
+	}
+	else
+	{
+		UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("import failed"));
 		return EReimportResult::Failed;
 	}
 	
-	ImportedFiles.AddUnique(AsMidiFile);
-
 	return EReimportResult::Succeeded;
 }
 
