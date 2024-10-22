@@ -3,6 +3,7 @@
 #include "Graph/MovieGraphNode.h"
 
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "UObject/TextProperty.h"
 
 FName UMovieGraphNode::GlobalsPinName = FName("Globals");
@@ -558,14 +559,17 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 		return PinsToFollow;
 	}
 
-	// If this is a data (non-branch) connection, just return the first connected pin.
+	// If this is a data (non-branch) connection, just return the first connected pin (following any reroute nodes).
 	if (!InContext.PinBeingFollowed->Properties.bIsBranch)
 	{
+		const TObjectPtr<UMovieGraphNode> OwningNode = InContext.PinBeingFollowed->Node;
+		
 		// Only do this if the pin is an input though. For data output pins, the generic case does not have enough information to determine what
-		// the upstream connected data pin is.
-		if (InContext.PinBeingFollowed->IsInputPin())
+		// the upstream connected data pin is. If this pin is on a reroute node, keep following the connection.
+		if (InContext.PinBeingFollowed->IsInputPin() || (OwningNode && OwningNode->IsA<UMovieGraphRerouteNode>()))
 		{
-			if (UMovieGraphPin* ConnectedInputPin = InContext.PinBeingFollowed->GetFirstConnectedPin())
+			constexpr bool bFollowRerouteConnections = true;
+			if (UMovieGraphPin* ConnectedInputPin = InContext.PinBeingFollowed->GetFirstConnectedPin(bFollowRerouteConnections))
 			{
 				PinsToFollow.Add(ConnectedInputPin);
 			}

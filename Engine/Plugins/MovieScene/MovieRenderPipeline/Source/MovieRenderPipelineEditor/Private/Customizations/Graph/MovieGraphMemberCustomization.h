@@ -244,7 +244,8 @@ protected:
 					}
 
 					constexpr bool bIsBranch = false;
-					return UMoviePipelineEdGraphNodeBase::GetPinType(WeakMemberObject->GetValueType(), bIsBranch, WeakMemberObject->GetValueTypeObject());
+					constexpr bool bIsWildcard = false;
+					return UMoviePipelineEdGraphNodeBase::GetPinType(WeakMemberObject->GetValueType(), bIsBranch, bIsWildcard, WeakMemberObject->GetValueTypeObject());
 				})
 				.OnPinTypeChanged_Lambda(PinInfoChanged, WeakMemberObject)
 				.Schema(GetDefault<UPropertyBagSchema>())

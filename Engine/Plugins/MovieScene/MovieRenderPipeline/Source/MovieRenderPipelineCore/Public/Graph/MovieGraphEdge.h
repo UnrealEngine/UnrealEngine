@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "CoreMinimal.h"
+
 #include "MovieGraphEdge.generated.h"
 
 class UMovieGraphPin;
@@ -18,15 +20,12 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMovieGraphPin> OutputPin;
 
-	bool IsValid() const
-	{
-		return InputPin.Get() && OutputPin.Get();
-	}
+	/** Whether the edge is valid or not. Being valid means it contains a non-null input and output pin. */
+	bool IsValid() const;
 
-	UMovieGraphPin* GetOtherPin(const UMovieGraphPin* InFirstPin)
-	{
-		check(InFirstPin == InputPin || InFirstPin == OutputPin);
-		return InFirstPin == InputPin ? OutputPin : InputPin;
-	}
-
+	/**
+	 * Gets the pin on the other side of the edge. If bFollowRerouteConnections is true, reroute nodes will be passthrough, and this method will
+	 * continue traversing edges until a pin on a non-reroute node is found.
+	 */
+	UMovieGraphPin* GetOtherPin(const UMovieGraphPin* InFirstPin, const bool bFollowRerouteConnections = false);
 };

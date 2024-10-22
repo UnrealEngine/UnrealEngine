@@ -186,7 +186,8 @@ TArray<UMovieGraphPin*> UMovieGraphSelectNode::EvaluatePinsToFollow(FMovieGraphE
 	bool bGotValueFromConnection = false;
 	if (const UMovieGraphPin* SelectPin = GetInputPin(UE::MovieGraph::SelectNode::SelectedOption, EMovieGraphPinQueryRequirement::BuiltIn))
 	{
-		if (const UMovieGraphPin* OtherPin = SelectPin->GetFirstConnectedPin())
+		constexpr bool bFollowRerouteConnections = true;
+		if (const UMovieGraphPin* OtherPin = SelectPin->GetFirstConnectedPin(bFollowRerouteConnections))
 		{
 			if (const UMovieGraphNode* ConnectedNode = OtherPin->Node)
 			{

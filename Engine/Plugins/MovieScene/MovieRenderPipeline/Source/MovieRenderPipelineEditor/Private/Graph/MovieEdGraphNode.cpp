@@ -57,7 +57,7 @@ void UMoviePipelineEdGraphNodeBase::PostTransacted(const FTransactionObjectEvent
 	}
 }
 
-FEdGraphPinType UMoviePipelineEdGraphNodeBase::GetPinType(EMovieGraphValueType ValueType, bool bIsBranch, const UObject* InValueTypeObject)
+FEdGraphPinType UMoviePipelineEdGraphNodeBase::GetPinType(EMovieGraphValueType ValueType, bool bIsBranch, bool bIsWildcard, const UObject* InValueTypeObject)
 {
 	FEdGraphPinType EdPinType;
 	EdPinType.ResetToDefaults();
@@ -69,6 +69,13 @@ FEdGraphPinType UMoviePipelineEdGraphNodeBase::GetPinType(EMovieGraphValueType V
 	if (bIsBranch)
 	{
 		EdPinType.PinCategory = UMovieGraphSchema::PC_Branch;
+		return EdPinType;
+	}
+
+	// Special case for wildcard pins
+	if (bIsWildcard)
+	{
+		EdPinType.PinCategory = UMovieGraphSchema::PC_Wildcard;
 		return EdPinType;
 	}
 
@@ -137,7 +144,7 @@ FEdGraphPinType UMoviePipelineEdGraphNodeBase::GetPinType(EMovieGraphValueType V
 
 FEdGraphPinType UMoviePipelineEdGraphNodeBase::GetPinType(const UMovieGraphPin* InPin)
 {
-	return GetPinType(InPin->Properties.Type, InPin->Properties.bIsBranch, InPin->Properties.TypeObject);
+	return GetPinType(InPin->Properties.Type, InPin->Properties.bIsBranch, InPin->Properties.bIsWildcard, InPin->Properties.TypeObject);
 }
 
 EMovieGraphValueType UMoviePipelineEdGraphNodeBase::GetValueTypeFromPinType(const FEdGraphPinType& InPinType)
@@ -448,10 +455,21 @@ void UMoviePipelineEdGraphNodeBase::CreatePins(const TArray<UMovieGraphPin*>& In
 FString UMoviePipelineEdGraphNodeBase::GetPinTooltip(const UMovieGraphPin* InPin) const
 {
 	const EMovieGraphValueType PinType = InPin->Properties.Type;
-	const FText TypeText = InPin->Properties.bIsBranch
-		? LOCTEXT("PinTypeTooltip_Branch", "Branch")
-		: StaticEnum<EMovieGraphValueType>()->GetDisplayNameTextByValue(static_cast<int64>(PinType));
 	const FText TypeObjectText = InPin->Properties.TypeObject ? FText::FromString(InPin->Properties.TypeObject.Get()->GetName()) : FText::GetEmpty();
+
+	FText TypeText;
+	if (InPin->Properties.bIsBranch)
+	{
+		TypeText = LOCTEXT("PinTypeTooltip_Branch", "Branch");
+	}
+	else if (InPin->Properties.bIsWildcard)
+	{
+		TypeText = LOCTEXT("PinTypeTooltip_Wildcard", "Any");
+	}
+	else
+	{
+		TypeText = StaticEnum<EMovieGraphValueType>()->GetDisplayNameTextByValue(static_cast<int64>(PinType));
+	}
 
 	const FText PinTooltipFormat = LOCTEXT("PinTypeTooltip_NoValueTypeObject", "Type: {ValueType}");
 	const FText PinTooltipFormatWithTypeObject = LOCTEXT("PinTypeTooltip_WithValueTypeObject", "Type: {ValueType} ({ValueTypeObject})");
@@ -484,9 +502,12 @@ void UMoviePipelineEdGraphNodeBase::AutowireNewNode(UEdGraphPin* FromPin)
 		check(OtherPin);
 
 		const FName& OtherPinName = OtherPin->Properties.Label;
-		UEdGraphPin* ToPin = FindPinChecked(OtherPinName, bFromPinIsInput ? EEdGraphPinDirection::EGPD_Output : EEdGraphPinDirection::EGPD_Input);
+		UEdGraphPin* ToPin = FindPinChecked(OtherPinName, bFromPinIsInput ? EGPD_Output : EGPD_Input);
 		if (ToPin && GetSchema()->TryCreateConnection(FromPin, ToPin))
 		{
+			// The pin (or owning node) may have been re-generated after the connection was made (eg, this happens with Reroute nodes)
+			ToPin = FindPinChecked(OtherPinName, bFromPinIsInput ? EGPD_Output : EGPD_Input);
+			
 			// Connection succeeded. Notify our other node that their connections changed.
 			if (ToPin->GetOwningNode())
 			{

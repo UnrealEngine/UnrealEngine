@@ -12,6 +12,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRemoveRenderSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
+#include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Graph/Nodes/MovieGraphSelectNode.h"
@@ -1752,29 +1753,35 @@ bool UMovieGraphConfig::CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfi
 			}
 		}
 #endif
-		const UMovieGraphSettingNode* NodeAsSetting = CastChecked<UMovieGraphSettingNode>(Node);
-		const FString& NodeInstanceName = NodeAsSetting->GetNodeInstanceName();
-		
-		UMovieGraphSettingNode* ExistingNode = Cast<UMovieGraphSettingNode>(OutBranchConfig.GetNodeByClassExactMatch(Node->GetClass(), NodeInstanceName));
-		if (!ExistingNode)
+
+		// Initialize (or copy properties to) the node in the evaluated graph. Reroute nodes aren't included in this because they're
+		// passthrough and have no properties.
+		if (!Node->IsA<UMovieGraphRerouteNode>())
 		{
-			// Create a new instance of this node inside our flattened eval graph
-			ExistingNode = NewObject<UMovieGraphSettingNode>(InOwningConfig, Node->GetClass());
-			OutBranchConfig.NamedNodes.FindOrAdd(NodeInstanceName).NodeInstances.Add(ExistingNode);
+			const UMovieGraphSettingNode* NodeAsSetting = CastChecked<UMovieGraphSettingNode>(Node);
+			const FString& NodeInstanceName = NodeAsSetting->GetNodeInstanceName();
+		
+			UMovieGraphSettingNode* ExistingNode = Cast<UMovieGraphSettingNode>(OutBranchConfig.GetNodeByClassExactMatch(Node->GetClass(), NodeInstanceName));
+			if (!ExistingNode)
+			{
+				// Create a new instance of this node inside our flattened eval graph
+				ExistingNode = NewObject<UMovieGraphSettingNode>(InOwningConfig, Node->GetClass());
+				OutBranchConfig.NamedNodes.FindOrAdd(NodeInstanceName).NodeInstances.Add(ExistingNode);
 
-			// This shouldn't be abused by nodes, but in some very rare cases the flattened node needs to be "primed" before being put through the
-			// evaluation process.
-			ExistingNode->PrepareForFlattening(NodeAsSetting);
+				// This shouldn't be abused by nodes, but in some very rare cases the flattened node needs to be "primed" before being put through the
+				// evaluation process.
+				ExistingNode->PrepareForFlattening(NodeAsSetting);
 
-			// Set all of the boolean edit condition values to false, so we can use "true" to indicate
-			// that the value was overridden already during traversal.
-			InitializeFlattenedNode(ExistingNode);
+				// Set all of the boolean edit condition values to false, so we can use "true" to indicate
+				// that the value was overridden already during traversal.
+				InitializeFlattenedNode(ExistingNode);
+			}
+
+			// Now do a property-copy from this node onto our flattened one. We don't use the generic property
+			// copy routines in the engine because we have special handling (we want to check if the property
+			// is actually marked for override, and also skip if this has already been overridden).
+			CopyOverriddenProperties(Node, ExistingNode, InEvaluationContext);
 		}
-
-		// Now do a property-copy from this node onto our flattened one. We don't use the generic property
-		// copy routines in the engine because we have special handling (we want to check if the property
-		// is actually marked for override, and also skip if this has already been overridden).
-		CopyOverriddenProperties(Node, ExistingNode, InEvaluationContext);
 	}
 
 	// If this is a special "removal" node, keep track of the type that should be removed. Since this method is recursive,
@@ -1815,7 +1822,8 @@ bool UMovieGraphConfig::CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfi
 	{
 		for (UMovieGraphEdge* Edge : Pin->Edges)
 		{
-			UMovieGraphPin* OtherPin = Edge->GetOtherPin(Pin);
+			constexpr bool bFollowRerouteConnections = true;
+			UMovieGraphPin* OtherPin = Edge->GetOtherPin(Pin, bFollowRerouteConnections);
 			if (!OtherPin)
 			{
 				continue;
@@ -1876,7 +1884,8 @@ void UMovieGraphConfig::VisitUpstreamNodes_Recursive(UMovieGraphNode* FromNode,	
 	{
 		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
 		{
-			if (ConnectedPin->Properties.bIsBranch)
+			// Branches are followed during traversal, but we also want to traverse reroute nodes as well since they're passthrough
+			if (ConnectedPin->Properties.bIsBranch || (Pin->Node && Pin->Node->IsA<UMovieGraphRerouteNode>()))
 			{
 				bool bContinueVisiting = true;
 				if (VisitCallback.IsBound())
@@ -1912,7 +1921,8 @@ void UMovieGraphConfig::VisitDownstreamNodes_Recursive(UMovieGraphNode* FromNode
 	{
 		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
 		{
-			if (ConnectedPin->Properties.bIsBranch)
+			// Branches are followed during traversal, but we also want to traverse reroute nodes as well since they're passthrough
+			if (ConnectedPin->Properties.bIsBranch || (Pin->Node && Pin->Node->IsA<UMovieGraphRerouteNode>()))
 			{
 				bool bContinueVisiting = true;
 				if (VisitCallback.IsBound())

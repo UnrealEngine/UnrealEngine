@@ -6,6 +6,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
+#include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Graph/MovieGraphNode.h"
@@ -18,6 +19,7 @@
 #include "GraphEditor.h"
 #include "MovieEdGraphInputNode.h"
 #include "MovieEdGraphOutputNode.h"
+#include "MovieEdGraphRerouteNode.h"
 #include "MovieEdGraphVariableNode.h"
 #include "MoviePipelineEdGraphSubgraphNode.h"
 
@@ -26,6 +28,7 @@ TArray<UClass*> UMovieGraphSchema::MoviePipelineNodeClasses;
 #define LOCTEXT_NAMESPACE "MoviePipelineGraphSchema"
 
 const FName UMovieGraphSchema::PC_Branch(TEXT("branch"));	// The branch looks like an Exec pin, but isn't the same thing, so we don't use the BP Exec type
+const FName UMovieGraphSchema::PC_Wildcard(UEdGraphSchema_K2::PC_Wildcard);
 const FName UMovieGraphSchema::PC_Boolean(UEdGraphSchema_K2::PC_Boolean);
 const FName UMovieGraphSchema::PC_Byte(UEdGraphSchema_K2::PC_Byte);
 const FName UMovieGraphSchema::PC_Integer(UEdGraphSchema_K2::PC_Int);
@@ -193,6 +196,25 @@ UEdGraphPin* UMovieGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const 
 	return NewEdPin; 
 }
 
+bool UMovieGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const
+{
+	if (!Graph || !Node)
+	{
+		return false;
+	}
+
+	const UMoviePipelineEdGraphNodeBase* EdGraphNode = CastChecked<UMoviePipelineEdGraphNodeBase>(Node);
+	UMovieGraphNode* RuntimeNode = EdGraphNode->GetRuntimeNode();
+	check(RuntimeNode);
+
+	UMovieGraphConfig* OwningGraph = RuntimeNode->GetGraph();
+	check(OwningGraph);
+
+	OwningGraph->RemoveNode(RuntimeNode);
+
+	return true;
+}
+
 void UMovieGraphSchema::InitMoviePipelineNodeClasses()
 {
 	if (MoviePipelineNodeClasses.Num() > 0)
@@ -312,8 +334,17 @@ void UMovieGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Context
 				{
 					// The branch restriction is "Any", so the node creation should be ok
 				}
-				
-				bCanAppearInMenu = bBranchRestrictionIsOk && (ContextMenuBuilder.FromPin->PinType.PinCategory == PC_Branch);
+
+				// Determine if the node can be shown in the menu. An exception to the above rules is the Reroute node -- this can always
+				// be created in any context.
+				if (PipelineNodeClass == UMovieGraphRerouteNode::StaticClass())
+				{
+					bCanAppearInMenu = true;
+				}
+				else
+				{
+					bCanAppearInMenu = bBranchRestrictionIsOk && (ContextMenuBuilder.FromPin->PinType.PinCategory == PC_Branch);
+				}
 			}
 		}
 		
@@ -631,6 +662,10 @@ UEdGraphNode* FMovieGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGra
 	if (RuntimeNode->IsA(UMovieGraphSubgraphNode::StaticClass()))
 	{
 		InvokableEdGraphNodeClass = UMoviePipelineEdGraphSubgraphNode::StaticClass();
+	}
+	else if (RuntimeNode->IsA(UMovieGraphRerouteNode::StaticClass()))
+	{
+		InvokableEdGraphNodeClass = UMoviePipelineEdGraphRerouteNode::StaticClass();
 	}
 	
 	UMoviePipelineEdGraphNode* GraphNode = NodeCreator.CreateUserInvokedNode(bSelectNewNode, InvokableEdGraphNodeClass);

@@ -124,7 +124,8 @@ protected:
 					}
 
 					constexpr bool bIsBranch = false;
-					return UMoviePipelineEdGraphNodeBase::GetPinType(SelectNodeObject->GetValueType(), bIsBranch, SelectNodeObject->GetValueTypeObject());
+					constexpr bool bIsWildcard = false;
+					return UMoviePipelineEdGraphNodeBase::GetPinType(SelectNodeObject->GetValueType(), bIsBranch, bIsWildcard, SelectNodeObject->GetValueTypeObject());
 				})
 				.OnPinTypeChanged_Lambda([PropUtils, SelectNodeObject](const FEdGraphPinType& InPinType)
 				{

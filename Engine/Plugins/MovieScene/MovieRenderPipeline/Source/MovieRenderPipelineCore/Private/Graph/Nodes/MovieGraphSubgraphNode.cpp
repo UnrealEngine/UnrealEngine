@@ -113,7 +113,8 @@ TArray<UMovieGraphPin*> UMovieGraphSubgraphNode::EvaluatePinsToFollow(FMovieGrap
 	// If an input on the node is being followed, just follow the connection on the pin, nothing fancy required.
 	if (InContext.PinBeingFollowed->IsInputPin())
 	{
-		if (UMovieGraphPin* ConnectedInputPin = InContext.PinBeingFollowed->GetFirstConnectedPin())
+		constexpr bool bFollowRerouteConnections = true;
+		if (UMovieGraphPin* ConnectedInputPin = InContext.PinBeingFollowed->GetFirstConnectedPin(bFollowRerouteConnections))
 		{
 			PinsToFollow.Add(ConnectedInputPin);
 		}

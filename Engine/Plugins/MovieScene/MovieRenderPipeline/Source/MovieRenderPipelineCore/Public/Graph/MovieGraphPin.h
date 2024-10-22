@@ -31,6 +31,13 @@ struct FMovieGraphPinProperties
 		return MoveTemp(Properties);
 	}
 
+	static FMovieGraphPinProperties MakeWildcardProperties(const FName& InLabel = NAME_None)
+	{
+		FMovieGraphPinProperties Properties(InLabel, EMovieGraphValueType::None, nullptr, false);
+		Properties.bIsWildcard = true;
+		return MoveTemp(Properties);
+	}
+
 	/** The name assigned to the pin. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	FName Label = NAME_None;
@@ -50,6 +57,10 @@ struct FMovieGraphPinProperties
 	/** Whether this pin represents a branch. If it does not represent a branch, then it is a value-providing pin. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	bool bIsBranch = false;
+
+	/** Whether this pin represents a wildcard, which means it can be any type (including being a branch). */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
+	bool bIsWildcard = false;
 
 	/**
 	 * Whether this pin is built-in (ie, the pin ships with the node and cannot be removed). Option pins on the Select
@@ -124,9 +135,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool AllowsMultipleConnections() const;
 
-	/** Gets the first pin connected to this pin. Returns nullptr if no valid connection exists. */
+	/**
+	 * Gets the first pin connected to this pin. Returns nullptr if no valid connection exists. If bFollowRerouteConnections is true,
+	 * this method will continue traversing the graph past reroute nodes until a non-reroute pin is found.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	UMovieGraphPin* GetFirstConnectedPin() const;
+	UMovieGraphPin* GetFirstConnectedPin(const bool bFollowRerouteConnections = false) const;
 
 	/** Gets all connected pins. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -164,4 +178,24 @@ public:
 	*/
 	UPROPERTY(BlueprintReadOnly, TextExportTransient, Category = "Properties")
 	TArray<TObjectPtr<UMovieGraphEdge>> Edges;
+
+private:
+	/**
+	 * Given a pair of input and output pins which a connection was made between, propagate the type either upstream or downstream depending on
+	 * the nodes the connection was made between.
+	 */
+	void PropagatePinType(const UMovieGraphPin* InInputPin, const UMovieGraphPin* InOutputPin);
+
+	/** Propagate the given properties either upstream or downstream from this pin. This pin is not changed. */
+	void PropagatePinProperties(const FMovieGraphPinProperties PinProperties, const bool bPropagateUpstream) const;
+
+	/**
+	 * Potentially reverts InPin (and the reroute nodes connected to/from it) to a wildcard if InPin no longer has any upstream or downstream
+	 * connections that provide a type. In other words, InPin is part of a reroute "island" where the reroute nodes are only connected to other
+	 * reroute nodes.
+	 */
+	void MaybeRevertToWildcard(const UMovieGraphPin* InPin);
+	
+	// Recursion guard boolean to prevent PropagatePinProperties from hanging if there is a cycle of reroute nodes.
+	mutable bool bPropagateTypeRecursionGuard = false;
 };

@@ -72,7 +72,8 @@ namespace UE::MovieGraph::Private
 		}
 		
 		constexpr bool bIsBranch = false;
-		const FEdGraphPinType PinType = UMoviePipelineEdGraphNodeBase::GetPinType(InGraphVariable->GetValueType(), bIsBranch, InGraphVariable->GetValueTypeObject());
+		constexpr bool bIsWildcard = false;
+		const FEdGraphPinType PinType = UMoviePipelineEdGraphNodeBase::GetPinType(InGraphVariable->GetValueType(), bIsBranch, bIsWildcard, InGraphVariable->GetValueTypeObject());
 
 		OutPrimaryBrush = FAppStyle::GetBrush("Kismet.AllClasses.VariableIcon");
 		OutIconColor = UMovieGraphSchema::GetTypeColor(PinType.PinCategory, PinType.PinSubCategory);
@@ -164,7 +165,7 @@ TSharedRef<SWidget> SMovieGraphMembersTabContent::CreateActionWidget(FCreateWidg
 			static_cast<FMovieGraphSchemaAction_NewVariableNode*>(InCreateData->Action.Get());
 		const UMovieGraphVariable* Variable = Cast<UMovieGraphVariable>(VariableAction->ActionTarget);
 		const FEdGraphPinType PinType = Variable
-			? UMoviePipelineEdGraphNodeBase::GetPinType(Variable->GetValueType(), false, Variable->GetValueTypeObject())
+			? UMoviePipelineEdGraphNodeBase::GetPinType(Variable->GetValueType(), false, false, Variable->GetValueTypeObject())
 			: FEdGraphPinType();
 		const FLinearColor PinColor = CurrentGraph->PipelineEdGraph->GetSchema()->GetPinTypeColor(PinType);
 		

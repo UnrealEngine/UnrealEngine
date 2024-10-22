@@ -4,11 +4,12 @@
 
 #include "Algo/Find.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphEdge.h"
+#include "Graph/MovieGraphNode.h"
+#include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "MovieRenderPipelineCoreModule.h"
-#include "Graph/MovieGraphConfig.h"
 
 #if WITH_EDITOR
 bool UMovieGraphPin::Modify(bool bAlwaysMarkDirty)
@@ -52,6 +53,10 @@ bool UMovieGraphPin::AddEdgeTo(UMovieGraphPin* InOtherPin)
 
 	NewEdge->InputPin = bThisPinIsUpstream ? this : InOtherPin;
 	NewEdge->OutputPin = bThisPinIsUpstream ? InOtherPin : this;
+	
+	// When an edge is made, the pin type may need to be propagated (eg, to reroute nodes that could currently be wildcards)
+	PropagatePinType(NewEdge->OutputPin, NewEdge->InputPin);
+	
 	return true;
 }
 
@@ -72,6 +77,11 @@ bool UMovieGraphPin::BreakEdgeTo(UMovieGraphPin* InOtherPin)
 			ensure(InOtherPin->Edges.Remove(Edge));
 
 			Edges.Remove(Edge);
+
+			// After a disconnection, some pins may need to revert to being wildcard (eg, on reroute nodes)
+			MaybeRevertToWildcard(this);
+			MaybeRevertToWildcard(InOtherPin);
+
 			return true;
 		}
 	}
@@ -94,6 +104,10 @@ bool UMovieGraphPin::BreakAllEdges()
 			OtherPin->Modify();
 			ensure(OtherPin->Edges.Remove(Edge));
 			bChanged = true;
+
+			// After a disconnection, some pins may need to revert to being wildcard (eg, on reroute nodes)
+			MaybeRevertToWildcard(this);
+			MaybeRevertToWildcard(OtherPin);
 		}
 	}
 
@@ -115,8 +129,10 @@ FPinConnectionResponse UMovieGraphPin::CanCreateConnection_PinConnectionResponse
 	}
 
 	const bool bBothPinsAreBranch = Properties.bIsBranch && InOtherPin->Properties.bIsBranch;
+	const bool bPinIsWildcard = Properties.bIsWildcard || InOtherPin->Properties.bIsWildcard;
 
-	const bool bBothPinsAreSameType = bBothPinsAreBranch ||				// Both are branches or
+	const bool bBothPinsAreSameType = bPinIsWildcard ||					// Any connection can be made to a wildcard pin or
+		bBothPinsAreBranch ||											// Both are branches or
 		(!Properties.bIsBranch && !InOtherPin->Properties.bIsBranch &&	// Neither is branch and
 		Properties.Type == InOtherPin->Properties.Type &&				// They have the same property type and
 		Properties.TypeObject == InOtherPin->Properties.TypeObject);	// They have the same type object (for enums, structs, objects, classes)
@@ -200,7 +216,7 @@ bool UMovieGraphPin::AllowsMultipleConnections() const
 	return IsOutputPin() || Properties.bAllowMultipleConnections;
 }
 
-UMovieGraphPin* UMovieGraphPin::GetFirstConnectedPin() const
+UMovieGraphPin* UMovieGraphPin::GetFirstConnectedPin(const bool bFollowRerouteConnections) const
 {
 	if (Edges.IsEmpty())
 	{
@@ -209,7 +225,7 @@ UMovieGraphPin* UMovieGraphPin::GetFirstConnectedPin() const
 
 	if (ensureMsgf(Edges[0], TEXT("Null edge found when trying to get connected pin!")))
 	{
-		return Edges[0]->GetOtherPin(this);
+		return Edges[0]->GetOtherPin(this, bFollowRerouteConnections);
 	}
 
 	return nullptr;
@@ -415,4 +431,192 @@ bool UMovieGraphPin::IsConnectionToBranchAllowed(const UMovieGraphPin* OtherPin,
 bool UMovieGraphPin::IsPinDirectionCompatibleWith(const UMovieGraphPin* OtherPin) const
 {
 	return IsInputPin() != OtherPin->IsInputPin();
+}
+
+void UMovieGraphPin::PropagatePinType(const UMovieGraphPin* InInputPin, const UMovieGraphPin* InOutputPin)
+{
+	// If the pin's nodes aren't valid, don't proceed. This shouldn't normally happen, but could theoretically occur if one of the nodes could not
+	// be loaded properly (eg, it comes from a plugin that isn't loaded).
+	if ((InInputPin && !InInputPin->Node) || (InOutputPin && !InOutputPin->Node))
+	{
+		return;
+	}
+
+	// Find the first downstream pin with a non-wildcard type
+	const UMovieGraphPin* DownstreamPinWithType = InInputPin && InInputPin->Properties.bIsWildcard ? nullptr : InInputPin;
+	if (!DownstreamPinWithType && InInputPin)
+	{
+		InInputPin->Node->GetGraph()->VisitDownstreamNodes(InInputPin->Node, UMovieGraphConfig::FVisitNodesCallback::CreateLambda(
+			[&DownstreamPinWithType](const UMovieGraphNode* VisitedNode, const UMovieGraphPin* VisitedPin)
+			{
+				if (VisitedPin && !VisitedPin->Properties.bIsWildcard)
+				{
+					DownstreamPinWithType = VisitedPin;
+					return false;
+				}
+
+				return true;
+			}));
+	}
+
+	// Find the first pin upstream with a non-wildcard type
+	const UMovieGraphPin* UpstreamPinWithType = InOutputPin && InOutputPin->Properties.bIsWildcard ? nullptr : InOutputPin;
+	if (!UpstreamPinWithType && InOutputPin)
+	{
+		InOutputPin->Node->GetGraph()->VisitUpstreamNodes(InOutputPin->Node, UMovieGraphConfig::FVisitNodesCallback::CreateLambda(
+			[&UpstreamPinWithType](const UMovieGraphNode* VisitedNode, const UMovieGraphPin* VisitedPin)
+			{
+				if (VisitedPin && !VisitedPin->Properties.bIsWildcard)
+				{
+					UpstreamPinWithType = VisitedPin;
+					return false;
+				}
+
+				return true;
+			}));
+	}
+
+	// Prioritize pins downstream with a type; if one is found, propagate that pin type upstream
+	if (DownstreamPinWithType)
+	{
+		constexpr bool bPropagateUpstream = true;
+		DownstreamPinWithType->PropagatePinProperties(DownstreamPinWithType->Properties, bPropagateUpstream);
+		return;
+	}
+
+	// Otherwise, propagate the type from upstream (if possible)
+	if (UpstreamPinWithType)
+	{
+		constexpr bool bPropagateUpstream = false;
+		UpstreamPinWithType->PropagatePinProperties(UpstreamPinWithType->Properties, bPropagateUpstream);
+	}
+}
+
+void UMovieGraphPin::PropagatePinProperties(const FMovieGraphPinProperties PinProperties, const bool bPropagateUpstream) const
+{
+	if (bPropagateTypeRecursionGuard)
+	{
+		return;
+	}
+
+	TGuardValue<bool> RecursionGuard(bPropagateTypeRecursionGuard, true);
+	
+	const UMovieGraphRerouteNode* RerouteNode = Cast<UMovieGraphRerouteNode>(Node);
+
+	// Get the pins to propagate to. If propagating upstream, this will only be one pin. For downstream, there may be multiple.
+	TArray<UMovieGraphPin*> NextPins;
+	if (bPropagateUpstream)
+	{
+		NextPins.Add(IsInputPin()
+			? GetFirstConnectedPin()
+			: (RerouteNode ? RerouteNode->GetPassThroughPin(this) : nullptr));
+	}
+	else
+	{
+		// When propagating downstream, there may be multiple connections to propagate to
+		if (IsInputPin())
+		{
+			if (RerouteNode)
+			{
+				NextPins.Add(RerouteNode->GetPassThroughPin(this));
+			}
+		}
+		else
+		{
+			NextPins.Append(GetAllConnectedPins());
+		}
+	}
+
+	// Propagate the type for all connected pins
+	for (const UMovieGraphPin* NextPin : NextPins)
+	{
+		if (NextPin && NextPin->Node && NextPin->Node->IsA<UMovieGraphRerouteNode>())
+		{
+			UMovieGraphRerouteNode* NextRerouteNode = Cast<UMovieGraphRerouteNode>(NextPin->Node);
+
+			// "PinProperties" isn't supplied directly to SetPinProperties() because there are members within the properties (like the label) that
+			// need to remain the same.
+			FMovieGraphPinProperties PropertiesToUpdate = NextRerouteNode->GetPinProperties();
+			PropertiesToUpdate.Type = PinProperties.Type;
+			PropertiesToUpdate.TypeObject = PinProperties.TypeObject;
+			PropertiesToUpdate.bIsBranch = PinProperties.bIsBranch;
+			PropertiesToUpdate.bIsWildcard = PinProperties.bIsWildcard;
+			NextRerouteNode->SetPinProperties(PropertiesToUpdate);
+			
+			NextRerouteNode->UpdatePins();
+
+			// Continue propagating the type through the connection chain
+			NextPin->PropagatePinProperties(PinProperties, bPropagateUpstream);
+
+			// When propagating upstream, there may be a situation where propagation also needs to fork off into a separate downstream propagation.
+			// For example, if we're coming from pin C, into pin B, propagation also needs to continue to A.
+			//
+			//  /``````A
+			// B
+			//  \......C
+			if (bPropagateUpstream)
+			{
+				TArray<UMovieGraphPin*> DownstreamPins = NextPin->GetAllConnectedPins();
+
+				// Remove this pin from the downstream pins (eg, NextPin is B, remove C)
+				DownstreamPins.Remove(const_cast<UMovieGraphPin*>(this));
+				
+				if (!DownstreamPins.IsEmpty())
+				{
+					NextPin->PropagatePinProperties(PinProperties, !bPropagateUpstream);
+				}
+			}
+		}
+	}
+}
+
+void UMovieGraphPin::MaybeRevertToWildcard(const UMovieGraphPin* InPin)
+{
+	check(InPin);
+
+	if (!InPin->Node)
+	{
+		return;
+	}
+
+	// Traverse the graph up/downstream and determine if there are only reroute nodes left in the connection chain (ie, this is an isolated island of
+	// only reroute nodes). If that's the case, then revert all of the reroute nodes to wildcards.
+	bool bFoundNonRerouteNodes = !InPin->Node->IsA<UMovieGraphRerouteNode>();
+
+	// Determine if there are any upstream non-reroute nodes
+	InPin->Node->GetGraph()->VisitUpstreamNodes(InPin->Node, UMovieGraphConfig::FVisitNodesCallback::CreateLambda(
+	[&bFoundNonRerouteNodes](const UMovieGraphNode* VisitedNode, const UMovieGraphPin* VisitedPin)
+	{
+		if (VisitedNode && !VisitedNode->IsA<UMovieGraphRerouteNode>())
+		{
+			bFoundNonRerouteNodes = true;
+			return false;
+		}
+
+		return true;
+	}));
+
+	// Determine if there are any downstream non-reroute nodes
+	InPin->Node->GetGraph()->VisitDownstreamNodes(InPin->Node, UMovieGraphConfig::FVisitNodesCallback::CreateLambda(
+	[&bFoundNonRerouteNodes](const UMovieGraphNode* VisitedNode, const UMovieGraphPin* VisitedPin)
+	{
+		if (VisitedNode && !VisitedNode->IsA<UMovieGraphRerouteNode>())
+		{
+			bFoundNonRerouteNodes = true;
+			return false;
+		}
+
+		return true;
+	}));
+
+	// If no non-reroute nodes were found, revert everything in the connection chain to wildcard
+	if (!bFoundNonRerouteNodes)
+	{
+		const FMovieGraphPinProperties WildcardProperties = FMovieGraphPinProperties::MakeWildcardProperties();
+		
+		bool bPropagateUpstream = true;
+		InPin->PropagatePinProperties(WildcardProperties, bPropagateUpstream);
+		bPropagateUpstream = false;
+		InPin->PropagatePinProperties(WildcardProperties, bPropagateUpstream);
+	}
 }
