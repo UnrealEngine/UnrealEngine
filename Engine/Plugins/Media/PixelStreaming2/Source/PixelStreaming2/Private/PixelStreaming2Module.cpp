@@ -710,7 +710,7 @@ namespace UE::PixelStreaming2
 				._logger = new FEpicRtcLogsRedirector(),
 #if !NO_LOGGING // When building WITH_SHIPPING by default .GetVerbosity() does not exist
 				._level = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()],
-				._levelWebRtc = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()]
+				._levelWebRtc = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2WebRtc.GetVerbosity()]
 #endif
 			},
 			._stats = {

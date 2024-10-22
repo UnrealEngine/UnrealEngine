@@ -3,6 +3,7 @@
 #include "EpicRtcLogging.h"
 
 DEFINE_LOG_CATEGORY(LogPixelStreaming2EpicRtc);
+DEFINE_LOG_CATEGORY(LogPixelStreaming2WebRtc);
 
 namespace UE::PixelStreaming2
 {
