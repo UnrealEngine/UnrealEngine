@@ -333,6 +333,50 @@ void ULevelSequenceEditorBlueprintLibrary::PlayTo(FMovieSceneSequencePlaybackPar
 	}
 }
 
+FMovieSceneSequencePlaybackParams ULevelSequenceEditorBlueprintLibrary::GetPlaybackStartPosition(EMovieSceneTimeUnit TimeUnit)
+{
+	FMovieSceneSequencePlaybackParams Params;
+
+	if (CurrentSequencer.IsValid())
+	{
+		FFrameRate DisplayRate = CurrentSequencer.Pin()->GetFocusedDisplayRate();
+		FFrameRate TickResolution = CurrentSequencer.Pin()->GetFocusedTickResolution();
+
+		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
+		TRange<FFrameNumber> PlaybackRange = Sequence->GetMovieScene()->GetPlaybackRange();
+		FQualifiedFrameTime StartPosition(UE::MovieScene::DiscreteInclusiveLower(PlaybackRange), TickResolution);
+
+		Params.Frame = TimeUnit == EMovieSceneTimeUnit::DisplayRate ? ConvertFrameTime(StartPosition.Time, TickResolution, DisplayRate) : StartPosition.Time;
+		Params.Timecode = StartPosition.ToTimecode();
+		Params.Time = StartPosition.AsSeconds();
+	}
+
+	return Params;
+}
+
+FMovieSceneSequencePlaybackParams ULevelSequenceEditorBlueprintLibrary::GetPlaybackEndPosition(EMovieSceneTimeUnit TimeUnit)
+{
+	FMovieSceneSequencePlaybackParams Params;
+
+	if (CurrentSequencer.IsValid())
+	{
+		FFrameRate DisplayRate = CurrentSequencer.Pin()->GetFocusedDisplayRate();
+		FFrameRate TickResolution = CurrentSequencer.Pin()->GetFocusedTickResolution();
+
+		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
+		TRange<FFrameNumber> PlaybackRange = Sequence->GetMovieScene()->GetPlaybackRange();
+
+		FFrameTime OneFrame = FFrameRate::TransformTime(FFrameTime(1), DisplayRate, TickResolution);
+		FQualifiedFrameTime EndPosition(UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange) - OneFrame, TickResolution);
+
+		Params.Frame = TimeUnit == EMovieSceneTimeUnit::DisplayRate ? ConvertFrameTime(EndPosition.Time, TickResolution, DisplayRate) : EndPosition.Time;
+		Params.Timecode = EndPosition.ToTimecode();
+		Params.Time = EndPosition.AsSeconds();
+	}
+
+	return Params;
+}
+
 bool ULevelSequenceEditorBlueprintLibrary::IsPlaying()
 {
 	if (CurrentSequencer.IsValid())
