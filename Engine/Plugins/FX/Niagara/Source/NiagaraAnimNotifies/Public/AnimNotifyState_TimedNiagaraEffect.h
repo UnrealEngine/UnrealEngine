@@ -68,7 +68,7 @@ protected:
 
 	NIAGARAANIMNOTIFIES_API bool ValidateParameters(USkeletalMeshComponent* MeshComp) const;
 
-	FName GetSpawnedComponentTag() const;
+	NIAGARAANIMNOTIFIES_API FName GetSpawnedComponentTag() const;
 };
 
 USTRUCT(BlueprintType)
