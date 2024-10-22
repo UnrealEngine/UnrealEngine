@@ -10,6 +10,7 @@ namespace UE::CADKernel
 
 struct FPoint2D;
 
+#if 1
 struct FPoint : public FVector
 {
 public:
@@ -53,15 +54,13 @@ public:
 		return FVector::DistSquared(A, B);
 	}
 
-	bool operator==(const FPoint& Point) const
+	friend FArchive& operator<<(FArchive& Ar, FPoint& Point)
 	{
-		return FMath::IsNearlyEqual(X, Point.X) && FMath::IsNearlyEqual(Y, Point.Y) && FMath::IsNearlyEqual(Z, Point.Z);
+		Ar.Serialize(&Point, sizeof(FPoint));
+		return Ar;
 	}
 
-	bool operator!=(const FPoint& Point) const
-	{
-		return !(*this == Point);
-	};
+	// TO REMOVE
 
 	FPoint operator+(const FPoint& Point) const
 	{
@@ -86,11 +85,6 @@ public:
 	FPoint operator^(const FPoint& Point) const
 	{
 		return FPoint(Y * Point.Z - Z * Point.Y, Z * Point.X - X * Point.Z, X * Point.Y - Y * Point.X);
-	}
-
-	double operator*(const FPoint& Point) const
-	{
-		return X * Point.X + Y * Point.Y + Z * Point.Z;
 	}
 
 	double operator|(const FPoint& Point) const
@@ -165,13 +159,6 @@ public:
 		return *this;
 	}
 
-	void NonUniformScale(const FPoint& Scale)
-	{
-		X *= Scale.X;
-		Y *= Scale.Y;
-		Z *= Scale.Z;
-	}
-
 	FPoint& operator/=(double InvScale)
 	{
 		if (FMath::IsNearlyZero(InvScale))
@@ -185,178 +172,106 @@ public:
 		return *this;
 	}
 
-	bool operator<(const FPoint& Other) const
-	{
-		int32 Compare = RealCompare(X, Other.X);
-		if (Compare < 0)
-		{
-			return true;
-		}
-		if (Compare > 0)
-		{
-			return false;
-		}
+	//bool operator<(const FPoint& Other) const
+	//{
+	//	int32 Compare = RealCompare(X, Other.X);
+	//	if (Compare < 0)
+	//	{
+	//		return true;
+	//	}
+	//	if (Compare > 0)
+	//	{
+	//		return false;
+	//	}
 
-		Compare = RealCompare(Y, Other.Y);
-		if (Compare < 0)
-		{
-			return true;
-		}
-		if (Compare > 0)
-		{
-			return false;
-		}
+	//	Compare = RealCompare(Y, Other.Y);
+	//	if (Compare < 0)
+	//	{
+	//		return true;
+	//	}
+	//	if (Compare > 0)
+	//	{
+	//		return false;
+	//	}
 
-		Compare = RealCompare(Z, Other.Z);
-		return (Compare < 0);
-	}
+	//	Compare = RealCompare(Z, Other.Z);
+	//	return (Compare < 0);
+	//}
 
-	void SetMin(const FPoint& Point)
-	{
-		X = FMath::Min(X, Point.X);
-		Y = FMath::Min(Y, Point.Y);
-		Z = FMath::Min(Z, Point.Z);
-	}
+	//void SetMin(const FPoint& Point)
+	//{
+	//	X = FMath::Min(X, Point.X);
+	//	Y = FMath::Min(Y, Point.Y);
+	//	Z = FMath::Min(Z, Point.Z);
+	//}
 
-	void SetMax(const FPoint& Point)
-	{
-		X = FMath::Max(X, Point.X);
-		Y = FMath::Max(Y, Point.Y);
-		Z = FMath::Max(Z, Point.Z);
-	}
+	//void SetMax(const FPoint& Point)
+	//{
+	//	X = FMath::Max(X, Point.X);
+	//	Y = FMath::Max(Y, Point.Y);
+	//	Z = FMath::Max(Z, Point.Z);
+	//}
 
-	void Set(double InCoordX = 0., double InCoordY = 0., double InCoordZ = 0.)
-	{
-		X = InCoordX;
-		Y = InCoordY;
-		Z = InCoordZ;
-	}
+	//void Set(double InCoordX = 0., double InCoordY = 0., double InCoordZ = 0.)
+	//{
+	//	X = InCoordX;
+	//	Y = InCoordY;
+	//	Z = InCoordZ;
+	//}
 
-	void Set(double* InCoordinates)
-	{
-		X = InCoordinates[0];
-		Y = InCoordinates[1];
-		Z = InCoordinates[2];
-	}
+	//void Set(double* InCoordinates)
+	//{
+	//	X = InCoordinates[0];
+	//	Y = InCoordinates[1];
+	//	Z = InCoordinates[2];
+	//}
 
-	double Length() const
-	{
-		return FMath::Sqrt((X * X) + (Y * Y) + (Z * Z));
-	}
+	//double SquareLength() const
+	//{
+	//	return (X * X) + (Y * Y) + (Z * Z);
+	//}
 
-	double SquareLength() const
-	{
-		return (X * X) + (Y * Y) + (Z * Z);
-	}
+	//FPoint& Normalize()
+	//{
+	//	double Norm = Length();
+	//	if (FMath::IsNearlyZero(Norm))
+	//	{
+	//		*this = FPoint(1.,1.,1.).Normalize();
+	//	}
+	//	else
+	//	{
+	//		*this /= Norm;
+	//	}
+	//	return *this;
+	//}
 
-	FPoint& Normalize()
-	{
-		double Norm = Length();
-		if (FMath::IsNearlyZero(Norm))
-		{
-			*this = FPoint(1.,1.,1.).Normalize();
-		}
-		else
-		{
-			*this /= Norm;
-		}
-		return *this;
-	}
+	//FPoint Normalize() const 
+	//{
+	//	double Norm = Length();
+	//	if (FMath::IsNearlyZero(Norm))
+	//	{
+	//		return FPoint(1.,1.,1.).Normalize();
+	//	}
+	//	else
+	//	{
+	//		return *this / Norm;
+	//	}
+	//}
 
-	FPoint Normalize() const 
-	{
-		double Norm = Length();
-		if (FMath::IsNearlyZero(Norm))
-		{
-			return FPoint(1.,1.,1.).Normalize();
-		}
-		else
-		{
-			return *this / Norm;
-		}
-	}
+	//FPoint Middle(const FPoint& Point) const
+	//{
+	//	return FPoint(0.5 * (X + Point.X), 0.5 * (Y + Point.Y), 0.5 * (Z + Point.Z));
+	//}
 
-	FPoint Middle(const FPoint& Point) const
-	{
-		return FPoint(0.5 * (X + Point.X), 0.5 * (Y + Point.Y), 0.5 * (Z + Point.Z));
-	}
+	//double Distance(const FPoint& Point) const
+	//{
+	//	return FMath::Sqrt(FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y) + FMath::Square(Point.Z - Z));
+	//}
 
-	double Distance(const FPoint& Point) const
-	{
-		return FMath::Sqrt(FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y) + FMath::Square(Point.Z - Z));
-	}
-
-	double SquareDistance(const FPoint& Point) const
-	{
-		return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y) + FMath::Square(Point.Z - Z);
-	}
-
-	double ComputeCosinus(const FPoint& OtherVector) const
-	{
-		FPoint ThisNormalized = *this;
-		FPoint OtherNormalized = OtherVector;
-
-		ThisNormalized.Normalize();
-		OtherNormalized.Normalize();
-
-		double Cosinus = ThisNormalized * OtherNormalized;
-
-		return FMath::Max(-1.0, FMath::Min(Cosinus, 1.0));
-	}
-
-	double ComputeSinus(const FPoint& OtherVector) const
-	{
-		FPoint ThisNormalized = *this;
-		FPoint OtherNormalized = OtherVector;
-
-		ThisNormalized.Normalize();
-		OtherNormalized.Normalize();
-
-		FPoint SinusPoint = ThisNormalized ^ OtherNormalized;
-		double Sinus = SinusPoint.Length();
-		return FMath::Min(Sinus, 1.0);
-	}
-
-	double ComputeAngle(const FPoint& OtherVector) const
-	{
-		double CosAngle = ComputeCosinus(OtherVector);
-		return acos(CosAngle);
-	}
-
-	double SignedAngle(const FPoint& Vector2, const FPoint& Normal) const;
-
-	/**
-	 * Return the projection of the point on the diagonal axis (of vector (1,1,1))
-	 * i.e. return X + Y + Z
-	 */
-	double DiagonalAxisCoordinate() const
-	{
-		return X + Y + Z;
-	}
-
-	static double MixedTripleProduct(const FPoint& VectorA, const FPoint& VectorB, const FPoint& VectorC)
-	{
-		return VectorA * (VectorB ^ VectorC);
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FPoint& Point)
-	{
-		Ar.Serialize(&Point, sizeof(FPoint));
-		return Ar;
-	}
-
-	friend FPoint Abs(const FPoint& Point)
-	{
-		double PointX = FMath::Abs(Point.X);
-		double PointY = FMath::Abs(Point.Y);
-		double PointZ = FMath::Abs(Point.Z);
-		return FPoint(PointX, PointY, PointZ);
-	}
-
-	bool Equals(const FPoint& Other, double Tolerance = UE_DOUBLE_SMALL_NUMBER) const
-	{
-		return FMath::IsNearlyEqual(X, Other.X, Tolerance) && FMath::IsNearlyEqual(Y, Other.Y, Tolerance) && FMath::IsNearlyEqual(Z, Other.Z, Tolerance);
-	}
+	//double SquareDistance(const FPoint& Point) const
+	//{
+	//	return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y) + FMath::Square(Point.Z - Z);
+	//}
 };
 
 struct FPoint2D : public FVector2d
@@ -397,73 +312,18 @@ public:
 		return FVector2d::DistSquared(A, B);
 	}
 
-	// TO REMOVE
-
-	FPoint2D Middle(const FPoint2D& Point) const
-	{
-		return FPoint(0.5 * (X + Point.X), 0.5 * (Y + Point.Y));
-	}
-
-	//double Distance(const FPoint2D& Point) const
-	//{
-	//	return FMath::Sqrt(SquareDistance(Point));
-	//}
-
-	//double SquareDistance(const FPoint2D& Point) const
-	//{
-	//	return FMath::Square(Point.X - X) + FMath::Square(Point.Y - Y);
-	//}
-
-	void Set(double NewU, double NewV = 0.)
-	{
-		X = NewU;
-		Y = NewV;
-	}
-
-	void Set(double* NewCoordinate)
-	{
-		X = NewCoordinate[0];
-		Y = NewCoordinate[1];
-	}
-
-	double ComputeCosinus(const FPoint2D& OtherVector) const
-	{
-		FPoint2D ThisNormalized = *this;
-		FPoint2D OtherNormalized = OtherVector;
-
-		ThisNormalized.Normalize();
-		OtherNormalized.Normalize();
-
-		double Cosinus = ThisNormalized | OtherNormalized;
-
-		return FMath::Max(-1.0, FMath::Min(Cosinus, 1.0));
-	}
-
-	FPoint2D GetPerpendicularVector()
-	{
-		return FPoint2D(-Y, X);
-	}
-
-	/**
-	 * Return the projection of the point on the diagonal axis (of vector (1,1))
-	 * i.e. return X + Y
-	 */
-	double DiagonalAxisCoordinate() const
-	{
-		return X + Y;
-	}
-
 	friend FArchive& operator<<(FArchive& Ar, FPoint2D& Point)
 	{
 		Ar.Serialize(&Point, sizeof(FPoint2D));
 		return Ar;
 	}
 
-	bool Equals(const FPoint2D& Other, double Tolerance = UE_DOUBLE_SMALL_NUMBER) const
+	void Set(double NewX, double NewY)
 	{
-		return FMath::IsNearlyEqual(X, Other.X, Tolerance) && FMath::IsNearlyEqual(Y, Other.Y, Tolerance);
+		FVector2d::Set(NewX, NewY);
 	}
 };
+#endif
 
 typedef FPoint2D FSurfacicTolerance;
 

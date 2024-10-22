@@ -594,7 +594,7 @@ void EvaluatePoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint& Out
 	}
 	else
 	{
-		OutPoint.Point.Set(ValueH);
+		OutPoint.Point.Set(ValueH[0], ValueH[1], ValueH[2]);
 	}
 
 	if (DerivativeOrder > 0)
@@ -607,7 +607,7 @@ void EvaluatePoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint& Out
 		}
 		else
 		{
-			OutPoint.Gradient.Set(GradientH);
+			OutPoint.Gradient.Set(GradientH[0], GradientH[1], GradientH[2]);
 		}
 
 		if (DerivativeOrder > 1)
@@ -620,7 +620,7 @@ void EvaluatePoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint& Out
 			}
 			else
 			{
-				OutPoint.Laplacian.Set(LaplacianH);
+				OutPoint.Laplacian.Set(LaplacianH[0], LaplacianH[1], LaplacianH[2]);
 			}
 		}
 	}
@@ -639,37 +639,41 @@ void Evaluate2DPoint(const FNURBSCurve& Nurbs, double Coordinate, FCurvePoint2D&
 	int32 PoleDimension = Nurbs.GetDimension() + (Nurbs.IsRational() ? 1 : 0);
 	BSpline::Interpolate1DBSpline(Nurbs.GetDegree(), Nurbs.GetPoleCount(), Nurbs.GetNodalVector().GetData(), PoleDimension, Nurbs.GetHPoles().GetData(), 1, &Coordinate, DerivativeOrder, ValueH, GradientH, LaplacianH);
 
+	const double InvWeight = 1. / ValueH[2];
+
 	if (Nurbs.IsRational())
 	{
-		OutPoint.Point.Set(ValueH[0] / ValueH[2], ValueH[1] / ValueH[2]);
+		OutPoint.Point.Set(ValueH[0] * InvWeight, ValueH[1] * InvWeight);
 	}
 	else
 	{
-		OutPoint.Point.Set(ValueH);
+		OutPoint.Point.Set(ValueH[0], ValueH[1]);
 	}
 
 	if (DerivativeOrder > 0)
 	{
 		if (Nurbs.IsRational())
 		{
-			OutPoint.Gradient.X = (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2]) / ValueH[2];
-			OutPoint.Gradient.Y = (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2]) / ValueH[2];
+			OutPoint.Gradient.X = (GradientH[0] - GradientH[2] * ValueH[0] * InvWeight) * InvWeight;
+			OutPoint.Gradient.Y = (GradientH[1] - GradientH[2] * ValueH[1] * InvWeight) * InvWeight;
 		}
 		else
 		{
-			OutPoint.Gradient.Set(GradientH);
+			OutPoint.Gradient.Set(GradientH[0], GradientH[1]);
 		}
 
 		if (DerivativeOrder > 1)
 		{
 			if (Nurbs.IsRational())
 			{
-				OutPoint.Laplacian.X = (LaplacianH[0] * ValueH[2] - LaplacianH[2] * ValueH[0] - 2.0 * GradientH[2] * (GradientH[0] - GradientH[2] * ValueH[0] / ValueH[2])) / (ValueH[2] * ValueH[2]);
-				OutPoint.Laplacian.Y = (LaplacianH[1] * ValueH[2] - LaplacianH[2] * ValueH[1] - 2.0 * GradientH[2] * (GradientH[1] - GradientH[2] * ValueH[1] / ValueH[2])) / (ValueH[2] * ValueH[2]);
+				const double InvWeightSquared = InvWeight * InvWeight;
+
+				OutPoint.Laplacian.X = (LaplacianH[0] * ValueH[2] - LaplacianH[2] * ValueH[0] - 2.0 * GradientH[2] * (GradientH[0] - GradientH[2] * ValueH[0] * InvWeight)) * InvWeightSquared;
+				OutPoint.Laplacian.Y = (LaplacianH[1] * ValueH[2] - LaplacianH[2] * ValueH[1] - 2.0 * GradientH[2] * (GradientH[1] - GradientH[2] * ValueH[1] * InvWeight)) * InvWeightSquared;
 			}
 			else
 			{
-				OutPoint.Laplacian.Set(LaplacianH);
+				OutPoint.Laplacian.Set(LaplacianH[0], LaplacianH[1]);
 			}
 		}
 	}
@@ -749,19 +753,19 @@ void EvaluatePoint(const FNURBSSurface& Nurbs, const FPoint2D& InPoint2D, FSurfa
 	}
 	else
 	{
-		OutPoint3D.Point.Set(Point4);
+		OutPoint3D.Point.Set(Point4[0], Point4[1], Point4[2]);
 
 		if (InDerivativeOrder > 0)
 		{
-			OutPoint3D.GradientU.Set(GradientU);
-			OutPoint3D.GradientV.Set(GradientV);
-		}
+			OutPoint3D.GradientU.Set(GradientU[0], GradientU[1], GradientU[2]);
+			OutPoint3D.GradientV.Set(GradientV[0], GradientV[1], GradientV[2]);
 
-		if (InDerivativeOrder > 1)
-		{
-			OutPoint3D.LaplacianU.Set(LaplacianU);
-			OutPoint3D.LaplacianV.Set(LaplacianU);
-			OutPoint3D.LaplacianUV.Set(LaplacianUV);
+			if (InDerivativeOrder > 1)
+			{
+				OutPoint3D.LaplacianU.Set(LaplacianU[0], LaplacianU[1], LaplacianU[2]);
+				OutPoint3D.LaplacianV.Set(LaplacianV[0], LaplacianV[1], LaplacianV[2]);
+				OutPoint3D.LaplacianUV.Set(LaplacianUV[0], LaplacianUV[1], LaplacianUV[2]);
+			}
 		}
 	}
 }

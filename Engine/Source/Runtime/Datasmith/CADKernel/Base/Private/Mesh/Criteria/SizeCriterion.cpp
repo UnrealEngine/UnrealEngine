@@ -61,7 +61,7 @@ void FSizeCriterion::ApplyOnParameters(const TArray<double>& Coordinates, const 
 	{
 		const int32 PreviousIndex = Index - 1;
 		const double DeltaCoordinate = Coordinates[Index] - Coordinates[PreviousIndex];
-		const double ChordLength = Points[2 * PreviousIndex].Point.Distance(Points[2 * Index].Point);
+		const double ChordLength = FVector::Distance(Points[2 * PreviousIndex].Point, Points[2 * Index].Point);
 
 		const double NewDeltaU = ComputeSizeCriterionValue(DeltaCoordinate, ChordLength);
 		UpdateDeltaU(NewDeltaU, DeltaUMaxs[Index - 1], DeltaUMins[Index - 1]);

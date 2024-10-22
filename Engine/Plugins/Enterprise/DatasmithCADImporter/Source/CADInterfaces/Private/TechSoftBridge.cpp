@@ -132,7 +132,7 @@ void FillPointArray(const int32 UCount, const int32 VCount, const A3DVector3dDat
 		int32 Index = Undex;
 		for (int32 Vndex = 0; Vndex < VCount; ++Vndex, Index += UCount, ++PointIndex)
 		{
-			OutPointsArray[Index].Set((double*)&(Points[PointIndex].m_dX));
+			OutPointsArray[Index].Set(Points[PointIndex].m_dX, Points[PointIndex].m_dY, Points[PointIndex].m_dZ);
 		}
 	}
 

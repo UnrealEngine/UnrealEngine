@@ -63,7 +63,7 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 	TmpNode = GetNext(EndNode);
 	FPoint2D SecondIntersection = IntersectingPoint(NextIntersection.Value, EndNode, TmpNode);
 
-	FPoint2D MiddlePoint = FirstIntersection.Middle(SecondIntersection);
+	FPoint2D MiddlePoint = (FirstIntersection + SecondIntersection) * 0.5;
 
 	TmpNode = GetNext(StartNode);
 	while (TmpNode && (TmpNode != EndNode) && !TmpNode->IsDelete())
@@ -89,7 +89,7 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 	}
 
 	MoveDirection /= Length;
-	MoveDirection = MoveDirection.GetPerpendicularVector();
+	MoveDirection = FPoint2D(-MoveDirection.Y, MoveDirection.X);
 	MoveDirection *= GeometricTolerance;
 	MiddlePoint += MoveDirection;
 
@@ -439,7 +439,7 @@ bool FIsoTriangulator::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegmen
 
 	FPoint2D SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
 	SegmentTangent.Normalize();
-	FPoint2D MoveDirection = SegmentTangent.GetPerpendicularVector();
+	FPoint2D MoveDirection = FPoint2D(-SegmentTangent.Y, SegmentTangent.X);
 
 	MoveDirection *= GeometricTolerance;
 

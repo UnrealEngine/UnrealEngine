@@ -64,15 +64,15 @@ public:
 		Coordinates[ELimit::End] = InEndU;
 		Points[ELimit::Start] = InStartPoint;
 		Points[ELimit::End] = InEndPoint;
-		Middle = Points[ELimit::Start].Middle(Points[ELimit::End]);
+		Middle = (Points[ELimit::Start] + Points[ELimit::End]) * 0.5;
 		Vector = Points[ELimit::End] - Points[ELimit::Start];
 
 		ClosedSegment = nullptr;
 
 		SquareDistanceToClosedSegment = -1.;
-		Length = Points[ELimit::Start].Distance(Points[ELimit::End]);
+		Length = FVector::Distance(Points[ELimit::Start], Points[ELimit::End]);
 
-		MiddleAxis = Middle.DiagonalAxisCoordinate();
+		MiddleAxis = FVectorUtil::DiagonalAxisCoordinate(Middle);
 
 #ifdef CADKERNEL_DEV
 		Id = LastId++;
@@ -121,7 +121,7 @@ public:
 	 */
 	double ComputeCosAngleOf(const FEdgeSegment* Segment)
 	{
-		return GetVector().ComputeCosinus(Segment->GetVector());
+		return FVectorUtil::ComputeCosinus(GetVector() , Segment->GetVector());
 	}
 
 	FEdgeSegment* GetClosedSegment() const

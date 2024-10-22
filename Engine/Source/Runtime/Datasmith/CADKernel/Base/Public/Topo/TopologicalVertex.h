@@ -174,22 +174,22 @@ public:
 
 	double Distance(const FTopologicalVertex& OtherVertex) const
 	{
-		return Coordinates.Distance(OtherVertex.Coordinates);
+		return FVector::Distance(Coordinates, OtherVertex.Coordinates);
 	}
 
 	double SquareDistance(const FTopologicalVertex& OtherVertex) const
 	{
-		return Coordinates.SquareDistance(OtherVertex.Coordinates);
+		return FVector::DistSquared(Coordinates, OtherVertex.Coordinates);
 	}
 
 	double SquareDistanceBetweenBarycenters(const FTopologicalVertex& OtherVertex) const
 	{
-		return GetLink()->GetBarycenter().SquareDistance(OtherVertex.GetLink()->GetBarycenter());
+		return FVector::DistSquared(GetLink()->GetBarycenter(), OtherVertex.GetLink()->GetBarycenter());
 	}
 
 	double SquareDistance(const FPoint& Point) const
 	{
-		return Coordinates.SquareDistance(Point);
+		return FVector::DistSquared(Coordinates, Point);
 	}
 
 	CADKERNEL_API FVertexMesh& GetOrCreateMesh(FModelMesh& MeshModel);

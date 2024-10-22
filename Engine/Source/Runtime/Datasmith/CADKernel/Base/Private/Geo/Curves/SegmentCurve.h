@@ -69,8 +69,8 @@ public:
 
 	virtual void ExtendTo(const FPoint& DesiredPosition) override
 	{
-		double DistanceToStartPoint = DesiredPosition.SquareDistance(StartPoint);
-		double DistanceToEndPoint = DesiredPosition.SquareDistance(EndPoint);
+		double DistanceToStartPoint = FVector::DistSquared(DesiredPosition, StartPoint);
+		double DistanceToEndPoint = FVector::DistSquared(DesiredPosition, EndPoint);
 		if (DistanceToEndPoint < DistanceToStartPoint)
 		{
 			EndPoint = DesiredPosition;

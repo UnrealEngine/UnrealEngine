@@ -78,13 +78,13 @@ public:
 		FPoint MiddleVec = PointMiddle - PointPoint;
 
 		double Sag = 0.0;
-		double NormSqrVec = ChordVec * ChordVec;
+		double NormSqrVec = ChordVec | ChordVec;
 		Length = sqrt(NormSqrVec);
 
 		if (NormSqrVec > DOUBLE_SMALL_NUMBER)
 		{
 			FPoint VecSag = ChordVec ^ MiddleVec;
-			double NormSqrSag = VecSag * VecSag;
+			double NormSqrSag = VecSag | VecSag;
 			Sag = NormSqrSag / NormSqrVec;
 
 			if (Sag < SMALL_NUMBER_SQUARE)

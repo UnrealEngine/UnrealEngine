@@ -904,7 +904,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 		OrientedEdge.Entity->GetExtremities(EdgeExtremities);
 
 		const int32 ExtremityIndex = OrientedEdge.Direction == EOrientation::Front ? 0 : 1;
-		const double SquareGap3D = EdgeExtremities[ExtremityIndex].Point.SquareDistance(PreviousExtremity.Point);
+		const double SquareGap3D = FVector::DistSquared(EdgeExtremities[ExtremityIndex].Point, PreviousExtremity.Point);
 
 		TSharedRef<FTopologicalVertex> PreviousEdgeEndVertex = PreviousEdge.Direction == EOrientation::Front ? PreviousEdge.Entity->GetEndVertex() : PreviousEdge.Entity->GetStartVertex();
 		TSharedRef<FTopologicalVertex> EdgeStartVertex = OrientedEdge.Direction == EOrientation::Front ? OrientedEdge.Entity->GetStartVertex() : OrientedEdge.Entity->GetEndVertex();
@@ -918,7 +918,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 
 			FPoint Gap = EdgeExtremities[ExtremityIndex].Point - PreviousExtremity.Point;
 
-			double CosAngle = Gap.ComputeCosinus(EdgeTangent);
+			double CosAngle = FVectorUtil::ComputeCosinus(Gap, EdgeTangent);
 			constexpr double CosTangentLimit = 0.9; // ~25 deg : 25 deg is not big angle between the extremity curve tangent and the missing segment to close the gap.  
 			if (CosAngle > CosTangentLimit) 
 			{
@@ -926,7 +926,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 			}
 			else
 			{
-				CosAngle = Gap.ComputeCosinus(PreviousTangent);
+				CosAngle = FVectorUtil::ComputeCosinus(Gap, PreviousTangent);
 				if (CosAngle < -CosTangentLimit) // ~25 deg
 				{
 					PreviousEdge.Entity->ExtendTo(PreviousEdge.Direction == EOrientation::Back, EdgeExtremities[ExtremityIndex].Point2D, EdgeStartVertex);
@@ -973,7 +973,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 			const FPoint2D PreviousTangent = PreviousEdge.Entity->GetTangent2DAt(*PreviousEdgeEndVertex);
 			const FPoint2D EdgeTangent = OrientedEdge.Entity->GetTangent2DAt(*EdgeStartVertex);
 
-			double CosAngle = Gap2D.ComputeCosinus(EdgeTangent);
+			double CosAngle = FVectorUtil::ComputeCosinus(Gap2D, EdgeTangent);
 			constexpr double CosFlatTangent = 0.98;  // ~10 deg: In 2D, the distortion due to the parametric space, degenerated area and else imposes to be more careful before extending a curve.
 
 			//   ----------------------*         ------------**--------*
@@ -987,7 +987,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 			}
 			else
 			{
-				CosAngle = Gap2D.ComputeCosinus(PreviousTangent);
+				CosAngle = FVectorUtil::ComputeCosinus(Gap2D, PreviousTangent);
 				if (FMath::Abs(CosAngle) > CosFlatTangent)
 				{
 					PreviousEdge.Entity->ExtendTo(PreviousEdge.Direction == EOrientation::Back, EdgeExtremities[ExtremityIndex].Point2D, EdgeStartVertex);
@@ -1057,7 +1057,7 @@ void FTopologicalLoop::FindBreaks(TArray<TSharedPtr<FTopologicalVertex>>& OutBre
 		// if both edge are border, the rupture is not evaluate. 
 		if (bIsSurface || bPreviousIsSurface)
 		{
-			double CosAngle = StartTangentEdge.ComputeCosinus(EndTangentPreviousEdge);
+			double CosAngle = FVectorUtil::ComputeCosinus(StartTangentEdge, EndTangentPreviousEdge);
 
 #ifdef FIND_BREAKS
 			{

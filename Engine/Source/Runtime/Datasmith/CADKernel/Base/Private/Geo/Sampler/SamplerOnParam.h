@@ -77,10 +77,10 @@ protected:
 			double CurvilinearAbscise;
 			FPoint ProjectedPoint = ProjectPointOnSegment(PointM, APoint, BPoint, CurvilinearAbscise, /*bRestrictCoodinateToInside*/ true);
 
-			double Chord = ProjectedPoint.Distance(PointM);
+			double Chord = FVector::Distance(ProjectedPoint, PointM);
 			double AMCoordinate = this->CandidatePoints.Coordinates[Index] - ACoordinate;
 			FPoint MApproximate = APoint + (AMCoordinate / ABCoordinate) * ABVector;
-			double ParametrizationError = MApproximate.Distance(ProjectedPoint);
+			double ParametrizationError = FVector::Distance(MApproximate, ProjectedPoint);
 
 			if (Chord > MaxChord)
 			{

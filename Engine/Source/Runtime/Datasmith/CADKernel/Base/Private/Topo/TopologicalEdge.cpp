@@ -84,7 +84,7 @@ bool FTopologicalEdge::CheckVertices()
 	double ToleranceGeo = GetTolerance3D();
 	TFunction<bool(TSharedPtr<FTopologicalVertex>, FPoint)> CheckExtremityGap = [&](TSharedPtr<FTopologicalVertex> Vertex, FPoint Point)
 	{
-		double GapToVertex = Vertex->GetCoordinates().Distance(Point);
+		double GapToVertex = FVector::Distance(Vertex->GetCoordinates(), Point);
 		return (GapToVertex < ToleranceGeo);
 	};
 
@@ -205,8 +205,8 @@ bool FTopologicalEdge::IsTangentAtExtremitiesWith(const FTopologicalEdge& Edge) 
 		GetTangentsAtExtremities(StartTangent, EndTangent, Orientation);
 		Edge.GetTangentsAtExtremities(EdgeStartTangent, EdgeEndTangent, EOrientation::Front);
 
-		double StartAngle = EdgeStartTangent.ComputeCosinus(StartTangent);
-		double EndAngle = EdgeEndTangent.ComputeCosinus(EndTangent);
+		double StartAngle = FVectorUtil::ComputeCosinus(EdgeStartTangent, StartTangent);
+		double EndAngle = FVectorUtil::ComputeCosinus(EdgeEndTangent, EndTangent);
 
 		if (StartAngle >= UE_DOUBLE_HALF_SQRT_3 && EndAngle >= UE_DOUBLE_HALF_SQRT_3)
 		{
@@ -284,11 +284,11 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 	const FPoint& Edge2Vertex2 = Twin.GetEndVertex()->GetBarycenter();
 
 	// Define the orientation
-	const double SquareDistanceE1V1_E2V1 = GetStartVertex()->IsLinkedTo(Twin.GetStartVertex()) ? 0. : Edge1Vertex1.SquareDistance(Edge2Vertex1);
-	const double SquareDistanceE1V2_E2V2 = GetEndVertex()->IsLinkedTo(Twin.GetEndVertex()) ? 0. : Edge1Vertex2.SquareDistance(Edge2Vertex2);
+	const double SquareDistanceE1V1_E2V1 = GetStartVertex()->IsLinkedTo(Twin.GetStartVertex()) ? 0. : FVector::DistSquared(Edge1Vertex1, Edge2Vertex1);
+	const double SquareDistanceE1V2_E2V2 = GetEndVertex()->IsLinkedTo(Twin.GetEndVertex()) ? 0. : FVector::DistSquared(Edge1Vertex2, Edge2Vertex2);
 
-	const double SquareDistanceE1V1_E2V2 = GetStartVertex()->IsLinkedTo(Twin.GetEndVertex()) ? 0. : Edge1Vertex1.SquareDistance(Edge2Vertex2);
-	const double SquareDistanceE1V2_E2V1 = GetEndVertex()->IsLinkedTo(Twin.GetStartVertex()) ? 0. : Edge1Vertex2.SquareDistance(Edge2Vertex1);
+	const double SquareDistanceE1V1_E2V2 = GetStartVertex()->IsLinkedTo(Twin.GetEndVertex()) ? 0. : FVector::DistSquared(Edge1Vertex1, Edge2Vertex2);
+	const double SquareDistanceE1V2_E2V1 = GetEndVertex()->IsLinkedTo(Twin.GetStartVertex()) ? 0. : FVector::DistSquared(Edge1Vertex2, Edge2Vertex1);
 
 	const double SquareDistanceSameOrientation = SquareDistanceE1V1_E2V1 + SquareDistanceE1V2_E2V2;
 	const double SquareDistanceReverseOrientation = SquareDistanceE1V1_E2V2 + SquareDistanceE1V2_E2V1;
@@ -816,8 +816,8 @@ bool FTopologicalEdge::IsSameDirection(const FTopologicalEdge& Edge) const
 		FPoint EndTangent;
 		GetTangentsAtExtremities(StartTangent, EndTangent, true);
 
-		double StartAngle = StartTangent.ComputeCosinus(EdgeStartTangent);
-		double EndAngle = EndTangent.ComputeCosinus(EdgeEndTangent);
+		double StartAngle = FVectorUtil::ComputeCosinus(StartTangent, EdgeStartTangent);
+		double EndAngle = FVectorUtil::ComputeCosinus(EndTangent, EdgeEndTangent);
 
 		if (StartAngle >= 0 && EndAngle >= 0)
 		{
@@ -1228,7 +1228,7 @@ bool FTopologicalEdge::ExtendTo(bool bIsStartExtremity, const FPoint2D& NewExtre
 	{
 		FPoint ProjectedPoint;
 		double UProjectedPoint = ProjectPoint(NewVertex->GetCoordinates(), ProjectedPoint);
-		if (ProjectedPoint.Distance(NewVertex->GetCoordinates()) > GetTolerance3D())
+		if (FVector::Distance(ProjectedPoint, NewVertex->GetCoordinates()) > GetTolerance3D())
 		{
 			return false;
 		}
@@ -1266,7 +1266,7 @@ void FTopologicalEdge::ComputeEdge2DProperties(FEdge2DProperties& EdgeCharacteri
 		{
 			Slope = 4. - Slope;
 		}
-		EdgeCharacteristics.Add(Slope, Polyline3D[Index].Distance(Polyline3D[Index + 1]));
+		EdgeCharacteristics.Add(Slope, FVector::Distance(Polyline3D[Index], Polyline3D[Index + 1]));
 	}
 }
 

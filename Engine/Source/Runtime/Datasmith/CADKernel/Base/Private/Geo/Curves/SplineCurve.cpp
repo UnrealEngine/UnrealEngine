@@ -170,7 +170,7 @@ FPoint FSplineCurve::GetTangentAtSplineInputKey(double Coordinate) const
 
 FPoint FSplineCurve::GetDirectionAtSplineInputKey(double Coordinate) const
 {
-	return Position.EvalDerivative(Coordinate, FPoint::ZeroVector).Normalize();
+	return Position.EvalDerivative(Coordinate, FPoint::ZeroVector).GetSafeNormal();
 }
 
 void FSplineCurve::EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder) const

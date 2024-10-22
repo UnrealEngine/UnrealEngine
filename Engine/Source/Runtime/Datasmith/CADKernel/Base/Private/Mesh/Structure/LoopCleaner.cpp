@@ -477,7 +477,7 @@ bool FLoopCleaner::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegments(c
 
 	FPoint2D SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
 	SegmentTangent.Normalize();
-	FPoint2D MoveDirection = SegmentTangent.GetPerpendicularVector();
+	FPoint2D MoveDirection = FPoint2D(-SegmentTangent.Y, SegmentTangent.X);
 
 	MoveDirection *= Tolerances.GeometricTolerance;
 
@@ -527,7 +527,7 @@ void FLoopCleaner::OffsetSegment(FIsoSegment& Segment, FSegment2D& Segment2D, FS
 {
 	FPoint2D SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
 	SegmentTangent.Normalize();
-	FPoint2D MoveDirection = SegmentTangent.GetPerpendicularVector();
+	FPoint2D MoveDirection = FPoint2D(-SegmentTangent.Y, SegmentTangent.X);
 	MoveDirection *= Tolerances.GeometricTolerance;
 
 	FPoint2D NewPoint0 = Segment2D.Point0 + MoveDirection;
@@ -541,7 +541,7 @@ void FLoopCleaner::OffsetNode(FLoopNode& Node, FSegment2D& IntersectingSegment2D
 {
 	FPoint2D SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
 	SegmentTangent.Normalize();
-	FPoint2D MoveDirection = SegmentTangent.GetPerpendicularVector();
+	FPoint2D MoveDirection = FPoint2D(-SegmentTangent.Y, SegmentTangent.X);
 	MoveDirection *= Tolerances.GeometricTolerance;
 
 	FPoint2D NewPoint = Node.Get2DPoint(EGridSpace::UniformScaled, Grid) + MoveDirection;
@@ -603,7 +603,7 @@ void FLoopCleaner::RemoveIntersectionByMovingOutsideSegmentNodeInside(const FIso
 
 	FPoint2D MoveDirection = IntersectingPoints[1] - IntersectingPoints[0];
 	MoveDirection.Normalize();
-	MoveDirection = MoveDirection.GetPerpendicularVector();
+	MoveDirection = FPoint2D(-MoveDirection.Y, MoveDirection.X);
 	MoveDirection *= bIsSameInnerLoop ? -Tolerances.GeometricTolerance : Tolerances.GeometricTolerance;
 
 	FPoint2D NewCoordinate = ProjectedPoint + MoveDirection;
@@ -825,7 +825,7 @@ bool FLoopCleaner::RemoveOutgoingLoop(const TPair<double, double>& Intersection,
 	TmpNode = GetNext(EndNode);
 	FPoint2D SecondIntersection = IntersectingPoint(NextIntersection.Value, EndNode, TmpNode);
 
-	FPoint2D MiddlePoint = FirstIntersection.Middle(SecondIntersection);
+	FPoint2D MiddlePoint = (FirstIntersection + SecondIntersection) * 0.5;
 
 	TmpNode = GetNext(StartNode);
 	while (TmpNode && (TmpNode != EndNode) && !TmpNode->IsDelete())
@@ -851,7 +851,7 @@ bool FLoopCleaner::RemoveOutgoingLoop(const TPair<double, double>& Intersection,
 	}
 
 	MoveDirection /= Length;
-	MoveDirection = MoveDirection.GetPerpendicularVector();
+	MoveDirection = FPoint2D(-MoveDirection.Y, MoveDirection.X);
 	MoveDirection *= Tolerances.GeometricTolerance;
 	MiddlePoint += MoveDirection;
 
@@ -936,7 +936,7 @@ bool FLoopCleaner::RemoveIntersectionsOfSubLoop(int32 IntersectionIndex, int32 I
 
 		FPoint2D MoveDirection = Point1 - Point0;
 		MoveDirection.Normalize();
-		MoveDirection = MoveDirection.GetPerpendicularVector();
+		MoveDirection = FPoint2D(-MoveDirection.Y, MoveDirection.X);
 		MoveDirection *= Tolerances.GeometricTolerance;
 
 		FPoint2D NewCoordinate = Point1 + MoveDirection;

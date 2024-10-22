@@ -53,6 +53,7 @@ CADKERNEL_API inline FPoint2D ComputeCircumCircleCenter(const FPoint2D& InPoint0
 
 CADKERNEL_API inline FPoint ComputeCircumCircleCenter(const FPoint& Point0, const FPoint& Point1, const FPoint& Point2)
 {
+	FPoint Test = Point1 - Point0;
 	FPoint AxisZ = (Point1 - Point0) ^ (Point2 - Point0);
 	AxisZ.Normalize();
 
@@ -306,13 +307,13 @@ inline FPoint ProjectPointOnPlane(const FPoint& Point, const FPoint& Origin, con
 	Normal.Normalize();
 
 	FPoint OP = Point - Origin;
-	OutDistance = OP * Normal;
+	OutDistance = OP | Normal;
 
 	return Point - (Normal * OutDistance);
 }
 
 /**
- * @return InSegmentA + (InSegmentB - InSegmentA) * InCoordinate
+ * @return InSegmentA + (InSegmentB - InSegmentA) | InCoordinate
  */
 template<class PointType>
 inline PointType PointOnSegment(const PointType& InSegmentA, const PointType& InSegmentB, double InCoordinate)
@@ -406,7 +407,7 @@ inline double CoordinateOfProjectedPointOnSegment(const PointType& Point, const 
 {
 	PointType Segment = InSegmentB - InSegmentA;
 
-	double SquaredLength = Segment * Segment;
+	double SquaredLength = Segment | Segment;
 
 	if (SquaredLength <= 0.0)
 	{
@@ -415,7 +416,7 @@ inline double CoordinateOfProjectedPointOnSegment(const PointType& Point, const 
 	else
 	{
 		PointType APoint = Point - InSegmentA;
-		double Coordinate = (APoint * Segment) / SquaredLength;
+		double Coordinate = (APoint | Segment) / SquaredLength;
 
 		if (bRestrictCoodinateToInside)
 		{
@@ -459,7 +460,7 @@ inline FPoint2D FindIntersectionOfSegments2D(const FSegment2D& SegmentAB, const 
 			if (DCoordinate >= -DOUBLE_KINDA_SMALL_NUMBER && DCoordinate <= 1 + DOUBLE_KINDA_SMALL_NUMBER)
 			{
 				OutABIntersectionCoordinate = (DCoordinate + CCoordinate) * 0.5;
-				return SegmentCD[0].Middle(SegmentCD[1]);
+				return (SegmentCD[0] + SegmentCD[1]) * 0.5;
 			}
 
 			CCoordinate = FMath::Clamp(CCoordinate, 0., 1.);
@@ -475,7 +476,7 @@ inline FPoint2D FindIntersectionOfSegments2D(const FSegment2D& SegmentAB, const 
 		else
 		{
 			OutABIntersectionCoordinate = 0.5;
-			return SegmentAB[0].Middle(SegmentAB[1]);
+			return (SegmentAB[0] + SegmentAB[1]) * 0.5;
 		}
 	}
 
@@ -531,17 +532,6 @@ inline bool AreParallel(const FSegment2D& SegmentAB, const FSegment2D& SegmentCD
 	const double ParallelCoef = AB ^ CD;
 	return (FMath::IsNearlyZero(ParallelCoef, DOUBLE_KINDA_SMALL_NUMBER));
 };
-
-inline double ComputeCosinus(FVector Vector, FVector OtherVector)
-{
-	Vector.Normalize();
-	OtherVector.Normalize();
-
-	double Cosinus = Vector.X * OtherVector.X + Vector.Y * OtherVector.Y + Vector.Z * OtherVector.Z;
-
-	return FMath::Max(-1.0, FMath::Min(Cosinus, 1.0));
-}
-
 
 } // namespace UE::CADKernel
 

@@ -364,9 +364,9 @@ inline double CotangentCriteria(const FPoint& APoint, const FPoint& BPoint, cons
 	// the ratio between the scalar product PA.PB (=|PA| |PB| cos (A,P,B) )
 	// with the norm of the cross product |PA^PB| (=|PA| |PB| |sin(A,P,B)|)
 	// is compute. 
-	double ScalareProduct = PA * PB;
+	double ScalareProduct = PA | PB;
 	OutNormal = PA ^ PB;
-	double NormOFScalarProduct = sqrt(OutNormal * OutNormal);
+	double NormOFScalarProduct = sqrt(OutNormal | OutNormal);
 
 	// PPoint is aligned with (A,B)
 	if (NormOFScalarProduct < DOUBLE_SMALL_NUMBER)

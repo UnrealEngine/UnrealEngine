@@ -69,7 +69,7 @@ void FFaceAnalyzer::FindClosedSegments(Topo::FThinFaceContext& Context)
 			}
 
 			const FPoint& CenterPointCandidate = Candidate->GetMiddle();
-			const double SquareDistanceToCenter = CenterPointCandidate.SquareDistance(Point);
+			const double SquareDistanceToCenter = FVector::DistSquared(CenterPointCandidate, Point);
 
 			// if the distance of Point with the middle of candidate segment is biggest than MaxSpace, then the projection of the point cannot be smaller than the tolerance, 
 			if (SquareDistanceToCenter > MinSquareDistance)
@@ -83,7 +83,7 @@ void FFaceAnalyzer::FindClosedSegments(Topo::FThinFaceContext& Context)
 			double Coordinate;
 			FPoint Projection = ProjectPointOnSegment(Point, FirstPointCandidate, SecondPointCandidate, Coordinate, true);
 
-			double SquareDistance = Point.SquareDistance(Projection);
+			double SquareDistance = FVector::DistSquared(Point, Projection);
 			if (SquareDistance > MinSquareDistance)
 			{
 				continue;

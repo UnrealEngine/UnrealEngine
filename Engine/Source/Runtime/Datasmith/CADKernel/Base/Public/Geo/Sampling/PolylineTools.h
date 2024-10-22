@@ -609,7 +609,7 @@ public:
 			for (int32 Index = StartIndex; Index < EndIndex; ++Index)
 			{
 				PointType ProjectPoint = ProjectPointOnSegment(InPointToProject, PolylinePoints[Index], PolylinePoints[Index + 1], ParamU, true);
-				double SquareDistance = ProjectPoint.SquareDistance(InPointToProject);
+				double SquareDistance = FVector::DistSquared(ProjectPoint, InPointToProject);
 				if (SquareDistance > MinDistance + SquareTol)
 				{
 					break;

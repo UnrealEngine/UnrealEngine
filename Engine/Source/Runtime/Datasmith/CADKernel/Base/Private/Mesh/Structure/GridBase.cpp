@@ -87,7 +87,7 @@ bool FGridBase::ScaleGrid()
 		double Length = 0;
 		for (int32 IndexV = 1; IndexV < CuttingCount[EIso::IsoV]; ++IndexV)
 		{
-			Length += Points3D[Index].Distance(Points3D[Index + CuttingCount[EIso::IsoU]]);
+			Length += FVector::Distance(Points3D[Index], Points3D[Index + CuttingCount[EIso::IsoU]]);
 			Index += CuttingCount[EIso::IsoU];
 		}
 		LengthsV[IndexU] = Length;
@@ -100,7 +100,7 @@ bool FGridBase::ScaleGrid()
 		double Length = 0;
 		for (int32 IndexU = 1; IndexU < CuttingCount[EIso::IsoU]; ++IndexU)
 		{
-			Length += Points3D[Index].Distance(Points3D[Index + 1]);
+			Length += FVector::Distance(Points3D[Index], Points3D[Index + 1]);
 			Index++;
 		}
 		Index++;
@@ -157,7 +157,7 @@ bool FGridBase::ScaleGrid()
 			for (int32 IPointV = StartIndexUp; IPointV < CuttingCount[EIso::IsoV]; ++IPointV)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
-				Length += LastPoint.Distance(Points3D[NumUV]);
+				Length += FVector::Distance(LastPoint, Points3D[NumUV]);
 				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].X, Length);
 				LastPoint = Points3D[NumUV];
 			}
@@ -167,7 +167,7 @@ bool FGridBase::ScaleGrid()
 			for (int32 IPointV = StartIndexDown; IPointV >= 0; --IPointV)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
-				Length -= LastPoint.Distance(Points3D[NumUV]);
+				Length -= FVector::Distance(LastPoint, Points3D[NumUV]);
 				Points2D[EGridSpace::Scaled][NumUV].Set(Points2D[EGridSpace::UniformScaled][NumUV].X, Length);
 				LastPoint = Points3D[NumUV];
 			}
@@ -195,7 +195,7 @@ bool FGridBase::ScaleGrid()
 			for (int32 IPointU = StartIndexUp; IPointU < CuttingCount[EIso::IsoU]; ++IPointU)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
-				Length += LastPoint.Distance(Points3D[NumUV]);
+				Length += FVector::Distance(LastPoint, Points3D[NumUV]);
 				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].Y);
 				LastPoint = Points3D[NumUV];
 			}
@@ -205,7 +205,7 @@ bool FGridBase::ScaleGrid()
 			for (int32 IPointU = StartIndexDown; IPointU >= 0; --IPointU)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
-				Length -= LastPoint.Distance(Points3D[NumUV]);
+				Length -= FVector::Distance(LastPoint, Points3D[NumUV]);
 				Points2D[EGridSpace::Scaled][NumUV].Set(Length, Points2D[EGridSpace::UniformScaled][NumUV].Y);
 				LastPoint = Points3D[NumUV];
 			}

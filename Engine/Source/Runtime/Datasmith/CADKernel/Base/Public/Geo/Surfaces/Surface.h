@@ -286,7 +286,7 @@ public:
 	static double ComputeScaleAlongAxis(const FPoint& InAxis, const FMatrixH& InMatrix, const FPoint& InOrigin)
 	{
 		FPoint Point = InMatrix.Multiply(InAxis);
-		double Length = InOrigin.Distance(Point);
+		double Length = FVector::Distance(InOrigin, Point);
 		return Length;
 	};
 

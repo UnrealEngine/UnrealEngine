@@ -35,6 +35,25 @@ public:
 		return Entity == Edge.Entity;
 	}
 
+	TSharedRef<FTopologicalVertex> GetStartVertex()
+	{
+		return Direction == EOrientation::Front ? Entity->GetStartVertex() : Entity->GetEndVertex();
+	}
+
+	TSharedRef<FTopologicalVertex> GetEndVertex()
+	{
+		return Direction == EOrientation::Front ? Entity->GetEndVertex() : Entity->GetStartVertex();
+	}
+
+	double GetStartCoordinate()
+	{
+		return Direction == EOrientation::Front ? Entity->GetBoundary().GetMin() : Entity->GetBoundary().GetMax();
+	}
+
+	double GetEndCoordinate()
+	{
+		return Direction == EOrientation::Front ? Entity->GetBoundary().GetMax() : Entity->GetBoundary().GetMin();
+	}
 };
 
 class CADKERNEL_API FTopologicalLoop : public FTopologicalEntity

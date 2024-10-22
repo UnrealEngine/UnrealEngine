@@ -705,8 +705,8 @@ void SlightlyDisplacedPolyline(TArray<FPoint2D>& D2Points, const FSurfacicBounda
 	FPoint2D Normal;
 	for (int32 Index = 0; Index < D2Points.Num() - 1; ++Index)
 	{
-		FPoint2D Tangent = D2Points[Index + 1] - D2Points[Index];
-		Normal = Tangent.GetPerpendicularVector();
+		const FPoint2D Tangent = D2Points[Index + 1] - D2Points[Index];
+		Normal = FPoint2D(-Tangent.Y, Tangent.X);
 
 		ScaleAndSwap(Normal, D2Points[Index], Boundary);
 		D2Points[Index] += Normal;

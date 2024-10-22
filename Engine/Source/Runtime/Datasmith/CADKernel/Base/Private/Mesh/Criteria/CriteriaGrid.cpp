@@ -60,17 +60,17 @@ void FCriteriaGrid::ComputeFaceMinMaxThicknessAlongIso()
 		{
 			const FPoint& StartPoint = GetPointAlong(0, VIndex);
 			const FPoint* PreviousPoint = &GetIntermediatePointAlong(0, VIndex);
-			double Length = StartPoint.Distance(*PreviousPoint);
+			double Length = FVector::Distance(StartPoint, *PreviousPoint);
 
 			for (int32 UIndex = 1; UIndex < IsoUCount - 1; ++UIndex)
 			{
 				const FPoint& Point = GetPointAlong(UIndex, VIndex);
 
 				PreviousPoint = &GetIntermediatePointAlong(UIndex, VIndex);
-				Length += Point.Distance(*PreviousPoint);
+				Length += FVector::Distance(Point, *PreviousPoint);
 			}
 			const FPoint& LastPoint = GetPointAlong(IsoUCount - 1, VIndex);
-			Length += LastPoint.Distance(*PreviousPoint);
+			Length += FVector::Distance(LastPoint, *PreviousPoint);
 
 			this->FaceMinMax[Iso].ExtendTo(Length);
 		}

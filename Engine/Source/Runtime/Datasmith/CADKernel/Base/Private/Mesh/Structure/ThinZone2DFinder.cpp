@@ -97,7 +97,7 @@ void FThinZone2DFinder::FindCloseSegments()
 		//     MaxSpacePlusLength = MaxSpace + MaxSegmentLength;
 
 		const double SegmentMinMin = Segment->GetAxeMin() - MaxSpacePlusLength;
-		const double SegmentMiddleMax = SegmentMiddle.DiagonalAxisCoordinate() + MaxSpacePlusLength;
+		const double SegmentMiddleMax = FVectorUtil::DiagonalAxisCoordinate(SegmentMiddle) + MaxSpacePlusLength;
 		double MinSquareThickness = HUGE_VALUE;
 
 #ifdef DEBUG_FIND_CLOSE_SEGMENTS_

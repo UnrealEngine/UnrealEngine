@@ -91,19 +91,19 @@ bool ConfirmIntersectionWhenNearlyCoincident(const FIntersectionContext& Context
 
 double ComputeCurvature(const FPoint& Gradient, const FPoint& Laplacian)
 {
-	const FPoint GradientCopy = Gradient.Normalize();
-	const FPoint LaplacianCopy = Laplacian.Normalize();
+	const FPoint GradientCopy = Gradient.GetSafeNormal();
+	const FPoint LaplacianCopy = Laplacian.GetSafeNormal();
 	const FPoint Normal = GradientCopy ^ LaplacianCopy;
 	return (Normal.Length() * Laplacian.Length()) / (Gradient.Length() * Gradient.Length());
 }
 
 double ComputeCurvature(const FPoint& Normal, const FPoint& Gradient, const FPoint& Laplacian)
 {
-	const FPoint GradientCopy = Gradient.Normalize();
-	const FPoint LaplacianCopy = Laplacian.Normalize();
-	const FPoint NormalCopy = Normal.Normalize();
+	const FPoint GradientCopy = Gradient.GetSafeNormal();
+	const FPoint LaplacianCopy = Laplacian.GetSafeNormal();
+	const FPoint NormalCopy = Normal.GetSafeNormal();
 	const FPoint Coef = (LaplacianCopy ^ GradientCopy) ^ NormalCopy;
-	return (Coef.Length() * Laplacian.Length()) / Gradient.SquareLength();
+	return (Coef.Length() * Laplacian.Length()) / Gradient.SquaredLength();
 }
 
 void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, const TArray<TArray<FPoint2D>>& Loops, TArray<double>& OutIntersections)

@@ -197,7 +197,7 @@ double FModelMeshAnalyzer::ComputeMaxAngle() const
 		FPoint Normal0 = Edge.Triangles[0]->ComputeNormal(NodeCoordinates);
 		FPoint Normal1 = Edge.Triangles[1]->ComputeNormal(NodeCoordinates);
 
-		double Angle = Normal0.ComputeAngle(Normal1);
+		double Angle = FVectorUtil::ComputeAngle(Normal0, Normal1);
 		if (Angle > MaxAngle)
 		{
 			MaxAngle = Angle;
