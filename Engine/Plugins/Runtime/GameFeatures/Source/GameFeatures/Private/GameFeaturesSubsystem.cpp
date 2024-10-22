@@ -497,10 +497,10 @@ void UGameFeaturesSubsystem::OnAssetManagerCreated()
 	GameSpecificPolicies->InitGameFeatureManager();
 }
 
-bool UGameFeaturesSubsystem::IsPluginAllowed(const FString& PluginURL, FString* OutReason) const
+bool UGameFeaturesSubsystem::IsPluginAllowed(const FString& PluginURL) const
 {
 	ensureMsgf(bInitializedPolicyManager, TEXT("Attemting to load plugin [%s] before GameFeaturesSubsystem is ready!"), *PluginURL);
-	return bInitializedPolicyManager && GameSpecificPolicies->IsPluginAllowed(PluginURL, OutReason);
+	return bInitializedPolicyManager && GameSpecificPolicies->IsPluginAllowed(PluginURL);
 }
 
 TSharedPtr<FStreamableHandle> UGameFeaturesSubsystem::LoadGameFeatureData(const FString& GameFeatureToLoad, bool bStartStalled /*= false*/)
@@ -1269,12 +1269,10 @@ void UGameFeaturesSubsystem::LoadGameFeaturePlugin(const FString& PluginURL, con
 
 void UGameFeaturesSubsystem::LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate)
 {
-	FString Reason;
-	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL, &Reason);
+	const bool bIsPluginAllowed = IsPluginAllowed(PluginURL);
 	if (!bIsPluginAllowed)
 	{
-		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed), 
-			FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText","Plugin disallowed reason: {0}"), FText::FromString(Reason)) ));
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed)));
 		return;
 	}
 
