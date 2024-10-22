@@ -203,7 +203,7 @@ bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 	{
 		// we have a world to use - but does it have the test we now need to run?
 		AFunctionalTest* Test = FindObjectFast<AFunctionalTest>(WorldToUse->PersistentLevel, FName(MapTestName));
-		if(Test && (!IsEditorOnlyObject(Test) || Test->IsNonPIEEditorOnly()))
+		if(Test && (!IsEditorOnlyObject(Test) || Test->IsEditorOnlyLoadedInPIE()))
 		{
 			// it does, just use base test running logic, as it will be faster than
 			// reopening the map:
@@ -233,7 +233,7 @@ bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 		AddCommand(new FFunctionLatentCommand([MapTestName, MapPackageName]() {
 			UWorld* World = GEditor->GetEditorWorldContext().World();
 			AFunctionalTest* Test = FindObjectFast<AFunctionalTest>(World->PersistentLevel, FName(MapTestName));
-			if(ensure(Test) && Test->IsNonPIEEditorOnly())
+			if(ensure(Test) && Test->IsEditorOnlyLoadedInPIE())
 			{
 				// request PIE, as this test actor claims it supports PIE:
 				const bool bCanProceed = AutomationOpenMap(MapPackageName);

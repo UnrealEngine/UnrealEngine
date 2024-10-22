@@ -26,7 +26,7 @@ public:
 	virtual FName GetRuntimeGrid() const override { return ActorDescInstance->GetRuntimeGrid(); }
 	virtual bool GetIsSpatiallyLoaded() const override { return ActorDescInstance->GetIsSpatiallyLoaded(); }
 	virtual bool GetActorIsEditorOnly() const override { return ActorDescInstance->GetActorIsEditorOnly(); }
-	virtual bool GetActorIsNonPIEEditorOnly() const override { return ActorDescInstance->GetActorIsNonPIEEditorOnly(); }
+	virtual bool GetActorIsEditorOnlyLoadedInPIE() const override { return ActorDescInstance->GetActorIsEditorOnlyLoadedInPIE(); }
 	virtual bool GetActorIsRuntimeOnly() const override { return ActorDescInstance->GetActorIsRuntimeOnly(); }
 	virtual bool IsRuntimeRelevant() const override { return ActorDescInstance->IsRuntimeRelevant(); }
 	virtual bool IsEditorRelevant() const override { return ActorDescInstance->IsEditorRelevant(); }

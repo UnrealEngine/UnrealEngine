@@ -31,7 +31,7 @@ protected:
 	virtual bool IsReady_Implementation() override;
 	virtual void StartTest() override;
 	// ~AFunctionalTest
-	virtual bool IsNonPIEEditorOnly() const override
+	virtual bool IsEditorOnlyLoadedInPIE() const override
 	{
 		return true;
 	}

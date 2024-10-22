@@ -582,7 +582,7 @@ void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 				{
 					if (AActor* Actor = Cast<AActor>(InObj))
 					{
-						if (Actor->IsEditorOnly() && !Actor->IsNonPIEEditorOnly())
+						if (Actor->IsEditorOnly() && !Actor->IsEditorOnlyLoadedInPIE())
 						{
 							InObj = nullptr;
 							UE_LOG(LogWorldPartition, Log, TEXT("Cleared actor editor-only reference '%s' -> '%s'."), *Root->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel());							

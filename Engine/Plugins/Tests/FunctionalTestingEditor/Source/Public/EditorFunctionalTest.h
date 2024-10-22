@@ -16,7 +16,7 @@ class AEditorFunctionalTest : public AFunctionalTest
 		return true;
 	}
 
-	virtual bool IsNonPIEEditorOnly() const override
+	virtual bool IsEditorOnlyLoadedInPIE() const override
 	{
 		return true;
 	}
@@ -33,7 +33,7 @@ class AEditorScreenshotFunctionalTest : public AScreenshotFunctionalTest
 		return true;
 	}
 
-	virtual bool IsNonPIEEditorOnly() const override
+	virtual bool IsEditorOnlyLoadedInPIE() const override
 	{
 		return true;
 	}

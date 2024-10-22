@@ -253,15 +253,15 @@ bool AFunctionalTest::RunTest(const TArray<FString>& Params)
 	UWorld* World = GetWorld();
 	#if WITH_EDITOR
 	const bool bIsEditorOnlyObject = IsEditorOnlyObject(this);
-	const bool bIsNonPIEEditorOnly = IsNonPIEEditorOnly();
+	const bool bIsEditorOnlyLoadedInPIE = IsEditorOnlyLoadedInPIE();
 
-	ensure(World->HasBegunPlay() || (World->WorldType == EWorldType::Editor && bIsEditorOnlyObject && !bIsNonPIEEditorOnly));
+	ensure(World->HasBegunPlay() || (World->WorldType == EWorldType::Editor && bIsEditorOnlyObject && !bIsEditorOnlyLoadedInPIE));
 
-	if (bIsEditorOnlyObject && !bIsNonPIEEditorOnly)
+	if (bIsEditorOnlyObject && !bIsEditorOnlyLoadedInPIE)
 	{
 		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::FunctionalTestCanRunInEditorWorld)
 		{
-			AddWarning(FString::Printf(TEXT("%s changed behavior, return true in IsNonPIEEditorOnly to run in PIE world, otherwise resave the asset to acknowledge behavior change"), *GetName()));
+			AddWarning(FString::Printf(TEXT("%s changed behavior, return true in IsEditorOnlyLoadedInPIE to run in PIE world, otherwise resave the asset to acknowledge behavior change"), *GetName()));
 		}
 	}
 	#else

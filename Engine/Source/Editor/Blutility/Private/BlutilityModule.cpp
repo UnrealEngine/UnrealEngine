@@ -240,7 +240,7 @@ public:
 				{
 					if(const AActor* NativeCDO = Cast<AActor>(NativeParent->ClassDefaultObject))
 					{
-						return !NativeCDO->IsNonPIEEditorOnly();
+						return !NativeCDO->IsEditorOnlyLoadedInPIE();
 					}
 				}
 				return true;
