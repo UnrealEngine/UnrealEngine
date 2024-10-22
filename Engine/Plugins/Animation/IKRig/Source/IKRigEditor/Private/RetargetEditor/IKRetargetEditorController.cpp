@@ -1397,6 +1397,11 @@ void FIKRetargetEditorController::AddReferencedObjects(FReferenceCollector& Coll
 void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, ERetargetSourceOrTarget InSourceOrTarget) const
 {
 	const UDebugSkelMeshComponent* MeshComponent = GetSkeletalMeshComponent(InSourceOrTarget);
+	if (!MeshComponent->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	
 	const FTransform ComponentTransform = MeshComponent->GetComponentTransform();
 	const FReferenceSkeleton& RefSkeleton = MeshComponent->GetReferenceSkeleton();
 	const int32 NumBones = RefSkeleton.GetNum();
