@@ -18,10 +18,12 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/SkinnedLevelSetElem.h"
+#include "PhysicsEngine/SkinnedTriangleMeshElem.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "ReferenceSkeleton.h"
 #include "StaticMeshResources.h"
 #include "Chaos/Levelset.h"
+#include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/UniformGrid.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "Chaos/PBDJointConstraintUtilities.h"
@@ -1101,6 +1103,72 @@ void FKMLLevelSetElem::GetElemSolid(const FTransform& ElemTM, const FVector& Sca
 }
 
 /////////////////////////////////////////////////////////////////////////////////////
+// FKSkinnedTriangleMesh
+/////////////////////////////////////////////////////////////////////////////////////
+void FKSkinnedTriangleMeshElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, float Scale, const FColor Color) const
+{
+	if (SkinnedTriangleMesh.IsValid())
+	{
+		const TArray<Chaos::TVec3<int32>>& Elements = SkinnedTriangleMesh->GetTriangleMesh().GetElements();
+		const TConstArrayView<Chaos::Softs::FSolverVec3>& Positions = SkinnedTriangleMesh->GetLocalPositions();
+		PDI->AddReserveLines(SDPG_World, Elements.Num() * 3);
+		for (const Chaos::TVec3<int32>& Element : Elements)
+		{
+			const FVector P0 = ElemTM.TransformPosition(FVector(Positions[Element[0]]));
+			const FVector P1 = ElemTM.TransformPosition(FVector(Positions[Element[1]]));
+			const FVector P2 = ElemTM.TransformPosition(FVector(Positions[Element[2]]));
+			PDI->DrawLine(P0, P1, Color, SDPG_World);
+			PDI->DrawLine(P1, P2, Color, SDPG_World);
+			PDI->DrawLine(P2, P0, Color, SDPG_World);
+		}
+	}
+}
+
+void FKSkinnedTriangleMeshElem::DrawElemSolid(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const float Scale, const FMaterialRenderProxy* MaterialRenderProxy) const
+{
+	if (SkinnedTriangleMesh.IsValid())
+	{
+		const TArray<Chaos::TVec3<int32>>& Elements = SkinnedTriangleMesh->GetTriangleMesh().GetElements();
+		const TConstArrayView<Chaos::Softs::FSolverVec3>& Positions = SkinnedTriangleMesh->GetLocalPositions();
+
+		FDynamicMeshBuilder MeshBuilder(PDI->View->GetFeatureLevel());
+		for (const Chaos::Softs::FSolverVec3& Position : Positions)
+		{
+			MeshBuilder.AddVertex(FDynamicMeshVertex(FVector3f(Position)));
+		}
+		for (const Chaos::TVec3<int32>& Element : Elements)
+		{
+			MeshBuilder.AddTriangle(Element[0], Element[1], Element[2]);
+		}
+
+		MeshBuilder.Draw(PDI, ElemTM.ToMatrixWithScale(), MaterialRenderProxy, SDPG_World, 0.f);
+	}
+}
+
+
+
+void FKSkinnedTriangleMeshElem::GetElemSolid(const FTransform& ElemTM, const FVector& Scale3D, const FMaterialRenderProxy* MaterialRenderProxy, int32 ViewIndex, class FMeshElementCollector& Collector) const
+{
+	if (SkinnedTriangleMesh.IsValid())
+	{
+		const TArray<Chaos::TVec3<int32>>& Elements = SkinnedTriangleMesh->GetTriangleMesh().GetElements();
+		const TConstArrayView<Chaos::Softs::FSolverVec3>& Positions = SkinnedTriangleMesh->GetLocalPositions();
+
+		FDynamicMeshBuilder MeshBuilder(Collector.GetFeatureLevel());
+		for (const Chaos::Softs::FSolverVec3& Position : Positions)
+		{
+			MeshBuilder.AddVertex(FDynamicMeshVertex(FVector3f(Position)));
+		}
+		for (const Chaos::TVec3<int32>& Element : Elements)
+		{
+			MeshBuilder.AddTriangle(Element[0], Element[1], Element[2]);
+		}
+
+		MeshBuilder.GetMesh(ElemTM.ToMatrixWithScale(), MaterialRenderProxy, SDPG_World, false, false, ViewIndex, Collector);
+	}
+}
+
+/////////////////////////////////////////////////////////////////////////////////////
 // FKConvexGeomRenderInfo
 /////////////////////////////////////////////////////////////////////////////////////
 
@@ -1295,6 +1363,30 @@ void FKAggregateGeom::GetAggGeom(const FTransform& Transform, const FColor Color
 		else
 		{
 			SkinnedLevelSetElems[i].DrawElemWire(Collector.GetPDI(ViewIndex), Transform, 1.f, Color);
+		}
+	}
+
+	for (int32 i = 0; i < MLLevelSetElems.Num(); i++)
+	{
+		if (bDrawSolid)
+		{
+			MLLevelSetElems[i].GetElemSolid(Transform, Scale3D, MatInst, ViewIndex, Collector);
+		}
+		else
+		{
+			MLLevelSetElems[i].DrawElemWire(Collector.GetPDI(ViewIndex), Transform, 1.f, Color);
+		}
+	}
+
+	for (int32 i = 0; i < SkinnedTriangleMeshElems.Num(); i++)
+	{
+		if (bDrawSolid)
+		{
+			SkinnedTriangleMeshElems[i].GetElemSolid(Transform, Scale3D, MatInst, ViewIndex, Collector);
+		}
+		else
+		{
+			SkinnedTriangleMeshElems[i].DrawElemWire(Collector.GetPDI(ViewIndex), Transform, 1.f, Color);
 		}
 	}
 }

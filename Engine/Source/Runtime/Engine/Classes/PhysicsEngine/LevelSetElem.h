@@ -36,7 +36,7 @@ struct FKLevelSetElem : public FKShapeElem
 
 	ENGINE_API void GetLevelSetData(FTransform& OutGridTransform, TArray<double>& OutGridValues, FIntVector& OutGridDims, float& OutGridCellSize) const;
 
-	FTransform GetTransform() const
+	virtual FTransform GetTransform() const override final
 	{
 		return Transform;
 	};

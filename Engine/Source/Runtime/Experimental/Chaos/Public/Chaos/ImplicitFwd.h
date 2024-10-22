@@ -18,6 +18,7 @@ namespace Chaos
 	class FTriangleMeshImplicitObject;
 	class FImplicitObjectUnionClustered;
 	class FImplicitObjectUnion;
+	class FSkinnedTriangleMesh;
 
 	using FImplicitBox3 = TBox<FReal, 3>;
 	using FImplicitCapsule3 = FCapsule;
@@ -42,6 +43,7 @@ namespace Chaos
 	using FSpherePtr = TRefCountPtr<FImplicitSphere3>;
 	using FImplicitObjectUnionClusteredPtr = TRefCountPtr<FImplicitObjectUnionClustered>;
 	using FImplicitObjectUnionPtr = TRefCountPtr<FImplicitObjectUnion>;
+	using FSkinnedTriangleMeshPtr = TRefCountPtr<FSkinnedTriangleMesh>;
 	
 	using FImplicitObjectRef = FImplicitObject*;
 	using FConstImplicitObjectRef = const FImplicitObject*;
@@ -56,6 +58,7 @@ namespace Chaos
 	using FSphereRef = FImplicitSphere3*;
 	using FImplicitObjectUnionClusteredRef = FImplicitObjectUnionClustered*;
 	using FImplicitObjectUnionRef = FImplicitObjectUnion*;
+	using FSkinnedTriangleMeshRef = FSkinnedTriangleMesh*;
 	
 	using FImplicitObjectsArray = TArray<FImplicitObjectPtr>;
 }

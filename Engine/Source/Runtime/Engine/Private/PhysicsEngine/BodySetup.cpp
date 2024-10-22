@@ -40,6 +40,7 @@
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "PhysicsEngine/MLLevelSetElem.h"
+#include "PhysicsEngine/SkinnedTriangleMeshElem.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -2350,6 +2351,12 @@ void FKMLLevelSetElem::CloneElem(const FKMLLevelSetElem& Other)
 	MLLevelSet = Other.MLLevelSet;
 	NNESignedDistanceModelData = Other.NNESignedDistanceModelData;
 	NNEIncorrectZoneModelData = Other.NNEIncorrectZoneModelData;
+}
+
+void FKSkinnedTriangleMeshElem::CloneElem(const FKSkinnedTriangleMeshElem& Other)
+{
+	Super::CloneElem(Other);
+	SkinnedTriangleMesh = Other.SkinnedTriangleMesh;
 }
 
 #if WITH_EDITOR

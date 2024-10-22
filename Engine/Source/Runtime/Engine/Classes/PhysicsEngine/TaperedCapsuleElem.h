@@ -51,7 +51,7 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	};
 
 	// Utility function that builds an FTransform from the current data
-	FTransform GetTransform() const
+	virtual FTransform GetTransform() const override final
 	{
 		return FTransform(Rotation, Center );
 	};

@@ -335,8 +335,11 @@ private:
 	void OnDeselectAll();
 	bool LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLevelSetModelBoneBinningInfo, TArray<FString>& ErrorMessages);
 	void ImportMLLevelSetFromDataTable();
+
 	bool ShouldCreateConstraintsWhenCreatingBodies() const;
 	
+	void GenerateSkinnedTriangleMesh();
+
 	FText GetRepeatLastSimulationToolTip() const;
 	FSlateIcon GetRepeatLastSimulationIcon() const;
 

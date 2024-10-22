@@ -229,6 +229,17 @@ void FTriangleMesh::ResetAuxiliaryStructures()
 	MEdgeToFaces.Reset();
 }
 
+void FTriangleMesh::Serialize(FArchive& Ar)
+{
+	Ar << MElements;
+	Ar << MStartIdx;
+	Ar << MNumIndices;
+	if (Ar.IsLoading())
+	{
+		ResetAuxiliaryStructures();
+	}
+}
+
 TVec2<int32> FTriangleMesh::GetVertexRange() const
 {
 	return TVec2<int32>(MStartIdx, MStartIdx + MNumIndices - 1);

@@ -26,8 +26,9 @@ enum ImplicitObjectType
 	Triangle,
 	UnionClustered,
 	TaperedCapsule,
-	WeightedLatticeBone,
 	MLLevelSet,
+	SkinnedTriangleMesh,
+	WeightedLatticeBone,
 	MLLevelSetBone,
 	WeightedLatticeLevelSetType = 38, //== LevelSet | IsWeightedLattice (cannot use expressions like this in ISPC)
 

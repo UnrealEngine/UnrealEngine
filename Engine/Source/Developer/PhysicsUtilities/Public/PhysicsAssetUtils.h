@@ -22,9 +22,10 @@ enum EPhysAssetFitGeomType : int
 	EFG_TaperedCapsule		UMETA(DisplayName="Tapered Capsule (Cloth Only)"),
 	EFG_SingleConvexHull	UMETA(DisplayName="Single Convex Hull"),
 	EFG_MultiConvexHull		UMETA(DisplayName="Multi Convex Hull"),
-	EFG_LevelSet			UMETA(DisplayName="Level Set"),
-	EFG_SkinnedLevelSet		UMETA(DisplayName="Skinned Level Set"),
-	EFG_MLLevelSet			UMETA(DisplayName="ML Level Set"),
+	EFG_LevelSet			UMETA(DisplayName="Level Set (Experimental, Cloth Only)"),
+	EFG_SkinnedLevelSet		UMETA(DisplayName="Skinned Level Set (Experimental, Cloth Only)"),
+	EFG_MLLevelSet			UMETA(Hidden),
+	EFG_SkinnedTriangleMesh UMETA(Hidden),
 };
 
 UENUM()
@@ -99,21 +100,21 @@ struct FPhysAssetCreateParams
 	TEnumAsByte<EAngularConstraintMotion> AngularConstraintMode;
 
 	/** When creating multiple convex hulls, the maximum number that will be created. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation")
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation", meta = (EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_MultiConvexHull", EditConditionHides))
 	int32								HullCount;
 
 	/** When creating convex hulls, the maximum verts that should be created */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation")
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation", meta = (EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_MultiConvexHull || GeomType == EPhysAssetFitGeomType::EFG_SingleConvexHull", EditConditionHides))
 	int32								MaxHullVerts;
 
 	/** When creating level sets, the grid resolution to use */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation", 
-		meta = (ClampMin = 1, UIMin = 10, UIMax = 100, ClampMax = 500, EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_LevelSet || GeomType == EPhysAssetFitGeomType::EFG_SkinnedLevelSet"))
+		meta = (ClampMin = 1, UIMin = 10, UIMax = 100, ClampMax = 500, EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_LevelSet || GeomType == EPhysAssetFitGeomType::EFG_SkinnedLevelSet", EditConditionHides))
 	int32								LevelSetResolution;
 
 	/** When creating skinned level sets, the embedding grid resolution to use*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation",
-		meta = (ClampMin = 1, UIMin = 10, UIMax = 100, ClampMax = 500, EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_SkinnedLevelSet"))
+		meta = (ClampMin = 1, UIMin = 10, UIMax = 100, ClampMax = 500, EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_SkinnedLevelSet", EditConditionHides))
 	int32								LatticeResolution;
 };
 
@@ -174,6 +175,17 @@ namespace FPhysicsAssetUtils
 	 */
 	PHYSICSUTILITIES_API bool CreateCollisionsFromBones(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, const TArray<int32>& BodyIndices, const FPhysAssetCreateParams& Params, const TArray<FBoneVertInfo>& Infos, TArray<int32>& OutSuccessfulBodyIndices);
 
+	/**
+	 * Given a USkeletalMesh, generate a Skinned Triangle Mesh primitive and add it to the root body (creating a new one if needed).
+	 *
+	 * @param	PhysicsAsset		The PhysicsAsset instance to update
+	 * @param	SkelMesh			The Skeletal Mesh to create the physics asset from
+	 * @param	LODIndex			SkelMesh LOD index to use.
+	 * @param	Params				Additional creation parameters
+	 * @param	OutErrorMessage		Additional error information
+	 * @return  Index of body under which the new Skinned Triangle Mesh primitive was created (or INDEX_NONE if failure)
+	 */
+	PHYSICSUTILITIES_API int32 GenerateSkinnedTriangleMesh(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, int32 LODIndex, const FPhysAssetCreateParams& Params, FText& OutErrorMessage, bool bShowProgress = true);
 	/**
 	 * Does a few things:
 	 * - add any collision primitives from body2 into body1 (adjusting the tm of each).

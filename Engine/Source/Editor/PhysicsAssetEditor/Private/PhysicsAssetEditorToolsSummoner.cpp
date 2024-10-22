@@ -42,7 +42,8 @@ TSharedRef<SWidget> FPhysicsAssetEditorToolsSummoner::CreateTabBody(const FWorkf
 		TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this]()
 		{
 			TSharedRef<FPhysicsAssetEditor> PhysicsAssetEditor = StaticCastSharedRef<FPhysicsAssetEditor>(HostingApp.Pin().ToSharedRef());
-			return !PhysicsAssetEditor->GetSharedData()->bRunningSimulation;
+			
+			return PhysicsAssetEditor->IsNotSimulation();
 		})),
 		TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]()
 		{

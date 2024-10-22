@@ -124,7 +124,7 @@ public:
 	ENGINE_API TArray<int32> GetChaosConvexIndices() const;
 
 	/** Get current transform applied to convex mesh vertices */
-	FTransform GetTransform() const
+	virtual FTransform GetTransform() const override final
 	{
 		return Transform;
 	};

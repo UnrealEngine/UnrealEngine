@@ -759,7 +759,6 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 			{				
 				if (MLLevelSetElem.GetMLLevelSet().IsValid())
 				{
-					FName ParentBoneName = MLLevelSetElem.GetMLLevelSet()->GetParentBoneName();
 					TArray<int32> MappedActiveBones;
 					const TArray<FName>& ActiveBoneNames = MLLevelSetElem.GetMLLevelSet()->GetActiveBoneNames();
 					MappedActiveBones.Reserve(ActiveBoneNames.Num());

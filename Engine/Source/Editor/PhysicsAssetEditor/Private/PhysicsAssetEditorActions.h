@@ -131,6 +131,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectShapesQueryAndProbe;
 	TSharedPtr<FUICommandInfo> SelectShapesProbeOnly;
 	TSharedPtr<FUICommandInfo> ImportMLLevelSet; 
+	TSharedPtr<FUICommandInfo> GenerateSkinnedTriangleMesh;
 	TSharedPtr<FUICommandInfo> SelectAllConstraints;
 	TSharedPtr<FUICommandInfo> ToggleSelectionType;
 	TSharedPtr<FUICommandInfo> ToggleSelectionTypeWithUserConstraints;

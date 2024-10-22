@@ -858,6 +858,7 @@ void FPhysicsAssetEditor::ExtendMenu()
 			Section.AddMenuEntry(Commands.SelectAllConstraints);
 			Section.AddMenuEntry(Commands.ToggleSelectionType);
 			Section.AddMenuEntry(Commands.ToggleSelectionTypeWithUserConstraints);
+			Section.AddMenuEntry(Commands.GenerateSkinnedTriangleMesh);
 		}
 		{
 			FToolMenuSection& Section = EditMenu->AddSection("Shapes", LOCTEXT("PhatEditSelectionShapes", "Shapes"));
@@ -1401,6 +1402,11 @@ void FPhysicsAssetEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.ImportMLLevelSet,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ImportMLLevelSetFromDataTable),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.GenerateSkinnedTriangleMesh,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::GenerateSkinnedTriangleMesh),
 		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
 
 	ToolkitCommands->MapAction(
@@ -2045,7 +2051,12 @@ void FPhysicsAssetEditor::BuildMenuWidgetSelection(FMenuBuilder& InMenuBuilder)
 		}
 		InMenuBuilder.AddMenuEntry( Commands.SelectShapesQueryAndProbe);
 		InMenuBuilder.AddMenuEntry( Commands.SelectShapesProbeOnly);
+		InMenuBuilder.EndSection();
+
+
+		InMenuBuilder.BeginSection("CreateAdvancedPrimitives", LOCTEXT("CreateAdvancedPrimitives", "Create Advanced Primitives"));
 		InMenuBuilder.AddMenuEntry( Commands.ImportMLLevelSet);
+		InMenuBuilder.AddMenuEntry( Commands.GenerateSkinnedTriangleMesh );
 		InMenuBuilder.EndSection();
 	}
 	InMenuBuilder.PopCommandList();
@@ -3911,7 +3922,7 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 										const FString MLModelIncorrectZoneWeightsString = RowModelInferenceForIncorrectZoneInfo->MLModelWeights;
 										NNEModelDataArr.Add({ RowModelInferenceForIncorrectZoneInfo->ModelArchitectureActivationNodeSizes, MLModelIncorrectZoneWeightsString, NNIModelIncorrectZoneDir, nullptr });
 
-										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ParentBoneName,ActiveBoneNames, MoveTemp(NNEModelDataArr),
+										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ActiveBoneNames, MoveTemp(NNEModelDataArr),
 											MoveTemp(ReferenceBoneRotations), MoveTemp(ReferenceBoneTranslations),
 											SignedDistanceScaling, MoveTemp(ActiveBonesJointRotationComponents),TrainingGridMin, TrainingGridAxes, DebugGridResolution };
 										
@@ -3923,7 +3934,7 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 										TArray<Chaos::FMLLevelSetNNEModelData> NNEModelDataArr;
 										NNEModelDataArr.Add({ RowModelInferenceInfo->ModelArchitectureActivationNodeSizes, MLModelWeightsString, NNIModelDir, nullptr });
 										
-										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ParentBoneName,ActiveBoneNames, MoveTemp(NNEModelDataArr),
+										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ActiveBoneNames, MoveTemp(NNEModelDataArr),
 											MoveTemp(ReferenceBoneRotations), MoveTemp(ReferenceBoneTranslations),
 											SignedDistanceScaling, MoveTemp(ActiveBonesJointRotationComponents),TrainingGridMin, TrainingGridAxes, DebugGridResolution };
 
@@ -3967,6 +3978,50 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 	}
 
 	return bCanLoadAll;
+}
+
+void FPhysicsAssetEditor::GenerateSkinnedTriangleMesh()
+{
+	USkeletalMesh* const EditorSkelMesh = SharedData->PhysicsAsset->GetPreviewMesh();
+	if (EditorSkelMesh == nullptr)
+	{
+		return;
+	}
+
+	int32 LODIndex = 0;
+	if (SharedData->EditorSkelComp)
+	{
+		LODIndex = SharedData->EditorSkelComp->GetPredictedLODLevel();
+	}
+	if (!ensure(EditorSkelMesh->IsValidLODIndex(LODIndex)))
+	{
+		return;
+	}
+
+	// Make sure rendering is done - so we are not changing data being used by collision drawing.
+	FlushRenderingCommands();
+
+	const FPhysAssetCreateParams& NewBodyData = GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams;
+	{
+		const FScopedTransaction Transaction(LOCTEXT("GenerateSkinnedTriangleMesh", "Generate Skinned Triangle Mesh"));
+		SharedData->PhysicsAsset->Modify();
+
+		FText ErrorMessage;
+		const int32 BodyIndex = FPhysicsAssetUtils::GenerateSkinnedTriangleMesh(SharedData->PhysicsAsset, EditorSkelMesh, LODIndex, NewBodyData, ErrorMessage);
+		if (BodyIndex == INDEX_NONE)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+		}
+		else
+		{
+			SharedData->AutoNameAllPrimitives(BodyIndex, EFG_SkinnedTriangleMesh);
+			SharedData->SetSelectedBodyAnyPrimitive(BodyIndex, true);
+		}
+	}
+	RecreatePhysicsState();
+	SharedData->RefreshPhysicsAssetChange(SharedData->PhysicsAsset);
+	RefreshPreviewViewport();
+	RefreshHierachyTree();
 }
 
 void FPhysicsAssetEditor::ImportMLLevelSetFromDataTable()

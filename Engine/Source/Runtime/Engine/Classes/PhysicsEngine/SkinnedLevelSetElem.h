@@ -33,7 +33,10 @@ struct FKSkinnedLevelSetElem : public FKShapeElem
 	UE_DEPRECATED(5.4, "Please use SetWeightedLevelSet with TRefCountPtr instead")
 	ENGINE_API void SetWeightedLevelSet(TUniquePtr< Chaos::TWeightedLatticeImplicitObject<Chaos::FLevelSet>>&& InWeightedLevelSet) {check(false);}
 
-	ENGINE_API FTransform GetTransform() const;
+	virtual FTransform GetTransform() const override final
+	{
+		return FTransform();
+	}
 
 	// Draw functions
 	ENGINE_API virtual void DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const float Scale, const FColor Color) const override;

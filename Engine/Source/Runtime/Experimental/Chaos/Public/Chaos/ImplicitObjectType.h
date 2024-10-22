@@ -27,8 +27,9 @@ namespace Chaos
 			Triangle,
 			UnionClustered,
 			TaperedCapsule,
-			WeightedLatticeBone,
 			MLLevelSet,
+			SkinnedTriangleMesh,
+			WeightedLatticeBone,
 			MLLevelSetBone,
 			//Add entries above this line for serialization
 			ConcreteObjectCount, // Used to ensure bitflags do not overlap concrete type
@@ -95,8 +96,9 @@ namespace Chaos
 				TEXT("EImplicitObjectType:Triangle"),
 				TEXT("EImplicitObjectType:UnionClustered"),
 				TEXT("EImplicitObjectType:TaperedCapsule"),
-				TEXT("EImplicitObjectType:WeightedLatticeBone"),
 				TEXT("EImplicitObjectType:MLLevelSet"),
+				TEXT("EImplicitObjectType:SkinnedTriangleMesh"),
+				TEXT("EImplicitObjectType:WeightedLatticeBone"),
 				TEXT("EImplicitObjectType:MLLevelSetBone"),
 			};
 

@@ -206,52 +206,9 @@ FTransform UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const
 		}
 	}
 
-
-	if (PrimType == EAggCollisionShape::Sphere)
+	if (const FKShapeElem* const Prim = SharedBodySetup->AggGeom.GetElement(PrimType, PrimIndex))
 	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SphereElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Box)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.BoxElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Sphyl)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SphylElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Convex)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.ConvexElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::TaperedCapsule)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.TaperedCapsuleElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::LevelSet)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.LevelSetElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::SkinnedLevelSet)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SkinnedLevelSetElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::MLLevelSet)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.MLLevelSetElems[PrimIndex].GetTransform();
+		FTransform PrimTM = ManTM * Prim->GetTransform();
 		PrimTM.ScaleTranslation(Scale3D);
 		return PrimTM * BoneTM;
 	}
@@ -380,6 +337,7 @@ void UPhysicsAssetEditorSkeletalMeshComponent::RefreshBoneTransforms(FActorCompo
 	}
 	UpdateSkinnedLevelSets();
 	UpdateMLLevelSets();
+	UpdateSkinnedTriangleMeshes();
 }
 
 void UPhysicsAssetEditorSkeletalMeshComponent::AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName)
@@ -528,6 +486,52 @@ void UPhysicsAssetEditorSkeletalMeshComponent::UpdateMLLevelSets()
 							}							
 						}
 						MLLevelsetElem.GetMLLevelSet()->UpdateActiveBonesRelativeTransformsAndUpdateDebugPhi(RelativeActiveBoneTransforms);
+					}
+				}
+			}
+		}
+	}
+}
+
+void UPhysicsAssetEditorSkeletalMeshComponent::UpdateSkinnedTriangleMeshes()
+{
+	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
+	if (!PhysicsAsset)
+	{
+		return;
+	}
+	for (int32 i = 0; i < PhysicsAsset->SkeletalBodySetups.Num(); ++i)
+	{
+		const int32 BoneIndex = GetBoneIndex(PhysicsAsset->SkeletalBodySetups[i]->BoneName);
+		if (BoneIndex != INDEX_NONE)
+		{
+			FKAggregateGeom* const AggGeom = &PhysicsAsset->SkeletalBodySetups[i]->AggGeom;
+			if (AggGeom)
+			{
+				for (FKSkinnedTriangleMeshElem& SkinnedTriangleMesh : AggGeom->SkinnedTriangleMeshElems)
+				{
+					if (SkinnedTriangleMesh.GetSkinnedTriangleMesh().IsValid())
+					{
+						const TArray<FName>& UsedBoneNames = SkinnedTriangleMesh.GetSkinnedTriangleMesh()->GetUsedBones();
+
+						const FTransform RootTransformInv = GetBoneTransform(BoneIndex, FTransform::Identity).Inverse();
+						TArray<FTransform> Transforms;
+						Transforms.SetNum(UsedBoneNames.Num());
+
+						for (int32 LocalIdx = 0; LocalIdx < UsedBoneNames.Num(); ++LocalIdx)
+						{
+							const int32 LocalBoneIndex = GetBoneIndex(UsedBoneNames[LocalIdx]);
+							if (LocalBoneIndex != INDEX_NONE)
+							{
+								const FTransform BoneTransformTimesRootTransformInv = GetBoneTransform(LocalBoneIndex, RootTransformInv);
+								Transforms[LocalIdx] = BoneTransformTimesRootTransformInv;
+							}
+							else
+							{
+								Transforms[LocalIdx] = RootTransformInv;
+							}
+						}
+						SkinnedTriangleMesh.GetSkinnedTriangleMesh()->SkinPositions(Transforms);
 					}
 				}
 			}

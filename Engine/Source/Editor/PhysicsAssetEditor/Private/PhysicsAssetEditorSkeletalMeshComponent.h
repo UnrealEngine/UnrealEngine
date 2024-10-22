@@ -82,4 +82,5 @@ public:
 private:
 	void UpdateSkinnedLevelSets();
 	void UpdateMLLevelSets();
+	void UpdateSkinnedTriangleMeshes();
 };

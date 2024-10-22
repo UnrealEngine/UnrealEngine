@@ -47,7 +47,6 @@ struct FMLLevelSetNNEModelData
 
 struct FMLLevelSetImportData
 {
-	const FName ParentBoneName;
 	TArray<FName> ActiveBoneNames;
 	TArray<FMLLevelSetNNEModelData> NNEModelDataArr; //Either {SignedDistanceModel} or {SignedDistanceModel, IncorrectZoneModel} 
 	TArray<FVector3f> ActiveBonesReferenceRotations;
@@ -89,7 +88,6 @@ class FMLLevelSet final : public FImplicitObject
 	const int32 GetNumberOfActiveBones() const { return ActiveBoneNames.Num(); }
 	void SetSolverParentBoneIndex(int32 InSolverParentBoneIndex) { SolverParentBoneIndex = InSolverParentBoneIndex; }
 
-	const FName GetParentBoneName() const { return ParentBoneName; }
 	const TArray<FName>& GetActiveBoneNames() const { return ActiveBoneNames; }
 	virtual const FAABB3 BoundingBox() const override { return LocalBoundingBox; } 
 	const FVector3f GetTrainingGridMin() const { return TrainingGridMin; }
@@ -110,7 +108,6 @@ class FMLLevelSet final : public FImplicitObject
 	{
 		FImplicitObject::SerializeImp(Ar);
 		TBox<FReal, 3>::SerializeAsAABB(Ar, LocalBoundingBox);
-		Ar << ParentBoneName;
 		Ar << ActiveBoneNames;
 		Ar << ActiveBonesRelativeTransforms;
 		Ar << SignedDistanceModelWeights;
@@ -197,7 +194,6 @@ class FMLLevelSet final : public FImplicitObject
 
   private:
 	//Relative Bone Transform Related Data
-	FName ParentBoneName;
 	TArray<FName> ActiveBoneNames; 
 	TArray<int32> SolverActiveBoneIndices; //indices set by the solver for bone transform query
 	int32 SolverParentBoneIndex;

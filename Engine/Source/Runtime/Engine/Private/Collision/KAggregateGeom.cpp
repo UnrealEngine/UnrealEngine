@@ -14,13 +14,15 @@
 #include "PhysicsEngine/SphereElem.h"
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/AggregateGeom.h"
+#include "PhysicsEngine/SkinnedTriangleMeshElem.h"
+#include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "Engine/Polys.h"
 #include "Chaos/Convex.h"
 #include "Chaos/Levelset.h"
-#include "PhysicsEngine/TaperedCapsuleElem.h"
+#include "Chaos/MLLevelset.h"
+#include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "AutoRTFM/AutoRTFM.h"
-#include "Chaos/MLLevelset.h"
 #include "UObject/Package.h"
 
 #if INTEL_ISPC
@@ -128,6 +130,11 @@ FBox FKAggregateGeom::CalcAABB(const FTransform& Transform) const
 	for (int32 i = 0; i < MLLevelSetElems.Num(); i++)
 	{
 		Box += MLLevelSetElems[i].CalcAABB(BoneTM, (FVector)Scale3D);
+	}
+
+	for (int32 i = 0; i < SkinnedTriangleMeshElems.Num(); i++)
+	{
+		Box += SkinnedTriangleMeshElems[i].CalcAABB(BoneTM, (FVector)Scale3D);
 	}
 
 	return Box;
@@ -689,12 +696,7 @@ FIntVector3 FKSkinnedLevelSetElem::LatticeGridResolution() const
 
 void FKSkinnedLevelSetElem::SetWeightedLevelSet(TRefCountPtr< Chaos::TWeightedLatticeImplicitObject<Chaos::FLevelSet>>&& InWeightedLevelSet)
 {
-	WeightedLatticeLevelSet = InWeightedLevelSet;
-}
-
-FTransform FKSkinnedLevelSetElem::GetTransform() const
-{
-	return FTransform();
+	WeightedLatticeLevelSet = MoveTemp(InWeightedLevelSet);
 }
 
 ///////////////////////////////////////
@@ -783,6 +785,33 @@ void FKMLLevelSetElem::GetZeroIsosurfaceGridCellFaces(TArray<FVector3f>& Vertice
 	{
 		MLLevelSet->GetZeroIsosurfaceGridCellFaces(Vertices, Tris);
 	}
+}
+
+
+///////////////////////////////////////
+///// FKSkinnedTriangleMeshElem ///////
+///////////////////////////////////////
+FBox FKSkinnedTriangleMeshElem::CalcAABB(const FTransform& BoneTM, const FVector& Scale3D) const
+{
+	FBox Box(ForceInit);
+	if (SkinnedTriangleMesh.IsValid())
+	{
+		Box = FBox(SkinnedTriangleMesh->BoundingBox().Min(), SkinnedTriangleMesh->BoundingBox().Max());
+		const FTransform LocalToWorld = FTransform(FQuat::Identity, FVector::ZeroVector, Scale3D) * BoneTM;
+		return Box.TransformBy(LocalToWorld);
+	}
+
+	return Box;
+}
+
+void FKSkinnedTriangleMeshElem::SetSkinnedTriangleMesh(TRefCountPtr<Chaos::FSkinnedTriangleMesh>&& InSkinnedTriangleMesh)
+{
+	SkinnedTriangleMesh = MoveTemp(InSkinnedTriangleMesh);
+}
+
+const TRefCountPtr<Chaos::FSkinnedTriangleMesh>& FKSkinnedTriangleMeshElem::GetSkinnedTriangleMesh() const
+{
+	return SkinnedTriangleMesh;
 }
 
 static const float DIST_COMPARE_THRESH = 0.1f;
@@ -1145,3 +1174,18 @@ bool FKMLLevelSetElem::Serialize(FArchive& Ar)
 	return true;
 }
 
+bool FKSkinnedTriangleMeshElem::Serialize(FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		SkinnedTriangleMesh = TRefCountPtr<Chaos::FSkinnedTriangleMesh>(new Chaos::FSkinnedTriangleMesh());
+	}
+
+	if (SkinnedTriangleMesh.IsValid())
+	{
+		Chaos::FChaosArchive ChaosAr(Ar);
+		SkinnedTriangleMesh->Serialize(ChaosAr);
+	}
+
+	return true;
+}

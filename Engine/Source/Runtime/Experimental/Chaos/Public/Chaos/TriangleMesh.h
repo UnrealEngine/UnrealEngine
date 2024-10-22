@@ -40,6 +40,8 @@ namespace Chaos
 
 		CHAOS_API void ResetAuxiliaryStructures();
 
+		CHAOS_API void Serialize(FArchive& Ar);
+
 		/**
 		 * Returns the closed interval of the smallest vertex index used by 
 		 * this class, to the largest.
@@ -47,6 +49,14 @@ namespace Chaos
 		 * If this mesh is empty, the second index of the range will be negative.
 		 */
 		CHAOS_API TVec2<int32> GetVertexRange() const;
+		int32 GetStartIndex() const 
+		{
+			return MStartIdx;
+		}
+		int32 GetNumIndices() const
+		{
+			return MNumIndices;
+		}
 
 		/** Returns the set of vertices used by triangles. */
 		CHAOS_API TSet<int32> GetVertices() const;

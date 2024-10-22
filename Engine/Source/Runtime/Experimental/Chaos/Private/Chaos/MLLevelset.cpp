@@ -15,7 +15,6 @@ static FAutoConsoleVariableRef CVarChaosMLLevelSetUpdatePhiFlag(TEXT("p.MLLevelS
 
 FMLLevelSet::FMLLevelSet(FMLLevelSetImportData&& MLLevelSetImportData)
 	: FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::MLLevelSet)
-	, ParentBoneName(MLLevelSetImportData.ParentBoneName)
 	, ActiveBoneNames(MoveTemp(MLLevelSetImportData.ActiveBoneNames))
 	, SignedDistanceScaling(MLLevelSetImportData.SignedDistanceScaling)
 	, TrainingGridMin(MLLevelSetImportData.TrainingGridMin)
@@ -64,7 +63,6 @@ CHAOS_API FMLLevelSet::FMLLevelSet(TObjectPtr<UNNEModelData> InNNESignedDistance
 
 FMLLevelSet::FMLLevelSet(FMLLevelSet&& Other)
 	: FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::MLLevelSet)
-	, ParentBoneName(Other.ParentBoneName)
 	, ActiveBoneNames(MoveTemp(Other.ActiveBoneNames))
 	, SolverActiveBoneIndices(MoveTemp(Other.SolverActiveBoneIndices))
 	, SolverParentBoneIndex(Other.SolverParentBoneIndex)
@@ -103,7 +101,6 @@ Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometry() const
 {
 	FMLLevelSet* Copy = new FMLLevelSet();
 
-	Copy->ParentBoneName = ParentBoneName;
 	Copy->ActiveBoneNames = ActiveBoneNames;
 	Copy->SolverActiveBoneIndices = SolverActiveBoneIndices;
 	Copy->ActiveBonesRelativeTransforms = ActiveBonesRelativeTransforms;
@@ -140,7 +137,6 @@ Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometryWithScale(const FVec3& Scale)
 {
 	FMLLevelSet* Copy = new FMLLevelSet();
 
-	Copy->ParentBoneName = ParentBoneName;
 	Copy->ActiveBoneNames = ActiveBoneNames;
 	Copy->SolverActiveBoneIndices = SolverActiveBoneIndices;
 	Copy->ActiveBonesRelativeTransforms = ActiveBonesRelativeTransforms;

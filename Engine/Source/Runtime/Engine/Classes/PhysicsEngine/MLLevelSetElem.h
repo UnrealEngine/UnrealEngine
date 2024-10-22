@@ -34,7 +34,10 @@ struct FKMLLevelSetElem : public FKShapeElem
 
 	ENGINE_API void BuildMLLevelSet(Chaos::FMLLevelSetImportData&& MLLevelSetImportData);
 
-	FTransform GetTransform() const { return FTransform(); }
+	virtual FTransform GetTransform() const override final
+	{
+		return FTransform();
+	}
 
 	// Draw helpers
 	/** Get geometry of all cells where the level set function is less than or equal to InteriorThreshold */
