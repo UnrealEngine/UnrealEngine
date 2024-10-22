@@ -138,6 +138,8 @@ protected:
 				);
 			}
 		}
+
+		bUpdateRayTracingGeometry = true;
 	}
 
 protected:
@@ -145,6 +147,9 @@ protected:
 	FSplineMeshShaderParams SplineParams;
 
 	FSplineMeshSceneInstanceDataBuffers SplineMeshInstanceData;
+
+	bool bUpdateRayTracingGeometry = true;
+	FRWBuffer RayTracingDynamicVertexBuffer;
 private:
 	/** implemented by derived to provide access by parent */
 	virtual TDerived& Downcast() = 0;
