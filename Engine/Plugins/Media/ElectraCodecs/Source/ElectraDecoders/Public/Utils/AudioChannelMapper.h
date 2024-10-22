@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Templates/SharedPointer.h"
+
 #include "IElectraDecoderOutputAudio.h"
 
 namespace Electra
@@ -10,13 +13,13 @@ namespace Electra
 	/**
 	 * Class to map audio channels from some decoder-specific output order into the
 	 * order expected by FMediaAudioResampler.
-	 * 
+	 *
 	 * Channels that are not supported by UE will be ignored and are silent.
 	 * No effort to mix them into other channels is made.
 	 * As fas as media playback is concerned we handle the most common channel layouts
 	 * only, like mono, stereo, 5.1 and 7.1.
 	 */
-	class FAudioChannelMapper
+	class ELECTRADECODERS_API FAudioChannelMapper
 	{
 	public:
 /*

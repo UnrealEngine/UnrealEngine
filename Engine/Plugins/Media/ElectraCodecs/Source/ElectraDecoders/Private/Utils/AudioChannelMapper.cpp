@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AudioChannelMapper.h"
-#include "Core/MediaMacros.h"
-#include "Utilities/Utilities.h"
+#include "Utils/AudioChannelMapper.h"
+#include "ElectraDecodersUtils.h"
 
 namespace Electra
 {
@@ -290,8 +289,8 @@ namespace Electra
 				// Copy channels in output order
 				for(int32 Ch=0,ChMax=TargetSources.Num(); Ch<ChMax; ++Ch)
 				{
-					void* OutCh = AdvancePointer(OutputBuffer, Ch * BytesPerSample);
-					const void* InCh = AdvancePointer(InputBuffer, TargetSources[Ch].FirstOffset);
+					void* OutCh = ElectraDecodersUtil::AdvancePointer(OutputBuffer, Ch * BytesPerSample);
+					const void* InCh = ElectraDecodersUtil::AdvancePointer(InputBuffer, TargetSources[Ch].FirstOffset);
 					int32 InStride = TargetSources[Ch].Stride;
 					if (BytesPerSample == 2)
 					{
@@ -300,7 +299,7 @@ namespace Electra
 							for(int32 i=0; i<NumSamplesPerChannel; ++i)
 							{
 								*reinterpret_cast<uint16*>(OutCh) = 0;
-								OutCh = AdvancePointer(OutCh, OutStride);
+								OutCh = ElectraDecodersUtil::AdvancePointer(OutCh, OutStride);
 							}
 						}
 						else
@@ -308,8 +307,8 @@ namespace Electra
 							for(int32 i=0; i<NumSamplesPerChannel; ++i)
 							{
 								*reinterpret_cast<uint16*>(OutCh) = *reinterpret_cast<const uint16*>(InCh);
-								OutCh = AdvancePointer(OutCh, OutStride);
-								InCh = AdvancePointer(InCh, InStride);
+								OutCh = ElectraDecodersUtil::AdvancePointer(OutCh, OutStride);
+								InCh = ElectraDecodersUtil::AdvancePointer(InCh, InStride);
 							}
 						}
 					}
@@ -320,7 +319,7 @@ namespace Electra
 							for(int32 i=0; i<NumSamplesPerChannel; ++i)
 							{
 								*reinterpret_cast<uint32*>(OutCh) = 0;
-								OutCh = AdvancePointer(OutCh, OutStride);
+								OutCh = ElectraDecodersUtil::AdvancePointer(OutCh, OutStride);
 							}
 						}
 						else
@@ -328,8 +327,8 @@ namespace Electra
 							for(int32 i=0; i<NumSamplesPerChannel; ++i)
 							{
 								*reinterpret_cast<uint32*>(OutCh) = *reinterpret_cast<const uint32*>(InCh);
-								OutCh = AdvancePointer(OutCh, OutStride);
-								InCh = AdvancePointer(InCh, InStride);
+								OutCh = ElectraDecodersUtil::AdvancePointer(OutCh, OutStride);
+								InCh = ElectraDecodersUtil::AdvancePointer(InCh, InStride);
 							}
 						}
 					}
@@ -454,4 +453,3 @@ namespace Electra
 
 
 } // namespace Electra
-

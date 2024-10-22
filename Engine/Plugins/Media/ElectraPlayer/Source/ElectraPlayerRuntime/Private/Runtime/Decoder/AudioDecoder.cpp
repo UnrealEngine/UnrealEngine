@@ -15,8 +15,8 @@
 #include "Player/PlayerSessionServices.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/StringHelpers.h"
-#include "Utilities/AudioChannelMapper.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "Utils/AudioChannelMapper.h"
 
 // Error codes must be in the 1000-1999 range. 1-999 is reserved for the decoder implementation.
 #define ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER			1001
