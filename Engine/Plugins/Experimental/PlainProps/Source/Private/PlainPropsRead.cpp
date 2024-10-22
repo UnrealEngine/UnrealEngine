@@ -36,24 +36,6 @@ void FSchemaBatch::ValidateBounds(uint64 NumBytes) const
 	check(ExpectedEnd == ActualEnd);
 }
 
-template<class SchemaType>
-const SchemaType& ResolveSchema(const FSchemaBatch& Batch, FSchemaId Id)
-{
-	check(Id.Idx < Batch.NumSchemas);
-	return *reinterpret_cast<const SchemaType*>(reinterpret_cast<const uint8*>(&Batch) + Batch.SchemaOffsets[Id.Idx]);
-}
-	
-static FNestedScope ResolveNestedScope(const FSchemaBatch& Batch, FNestedScopeId Id)
-{
-	return Batch.GetNestedScopes()[Id.Idx];
-}
-	
-static FParametricTypeView ResolveParametricType(const FSchemaBatch& Batch, FParametricTypeId Id)
-{
-	FParametricType Type = Batch.GetParametricTypes()[Id.Idx];
-	return {Type.Name, IntCastChecked<uint8>(Type.Parameters.NumParameters), Batch.GetFirstParameter() + Type.Parameters.Idx};
-}
-
 
 class FReadSchemaRegistry
 {
@@ -120,14 +102,19 @@ uint32 NumStructSchemas(FReadBatchId Batch)
 	return GReadSchemas.Get(Batch).NumStructSchemas;
 }
 
+const FSchemaBatch& GetReadSchemas(FReadBatchId Batch)
+{
+	return GReadSchemas.Get(Batch);
+}
+
 const FStructSchema& ResolveStructSchema(FReadBatchId Batch, FStructSchemaId Schema)
 {
-	return ResolveSchema<FStructSchema>(GReadSchemas.Get(Batch), Schema);
+	return ResolveStructSchema(GReadSchemas.Get(Batch), Schema);
 }
 
 const FEnumSchema& ResolveEnumSchema(FReadBatchId Batch, FEnumSchemaId Schema)
 {
-	return ResolveSchema<FEnumSchema>(GReadSchemas.Get(Batch), Schema);
+	return ResolveEnumSchema(GReadSchemas.Get(Batch), Schema);
 }
 
 FNestedScope ResolveUntranslatedNestedScope(FReadBatchId Batch, FNestedScopeId Id)
@@ -190,11 +177,6 @@ const FMemberType*	FMemberReader::GetMemberTypes() const	{ return FStructSchema:
 const FMemberType*	FMemberReader::GetRangeTypes() const	{ return FStructSchema::GetRangeTypes(Footer, NumMembers); }
 const FSchemaId*	FMemberReader::GetInnerSchemas() const	{ return FStructSchema::GetInnerSchemas(Footer, NumMembers, NumRangeTypes, NumMembers - HasSuper); }
 const FMemberId*	FMemberReader::GetMemberNames() const	{ return FStructSchema::GetMemberNames(Footer, NumMembers, NumRangeTypes); }
-
-static bool SkipDeclaredSuperSchema(ESuper Inheritance)
-{
-	return Inheritance == ESuper::Unused || Inheritance == ESuper::Used;
-}
 
 FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch)
 : Footer(Schema.Footer)

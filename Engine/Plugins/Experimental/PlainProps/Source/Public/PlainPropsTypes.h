@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Containers/StringFwd.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/TypeHash.h"
@@ -419,13 +420,15 @@ public:
 	virtual FTypeId						Resolve(FEnumSchemaId Id) const = 0;
 	virtual FTypeId						Resolve(FStructSchemaId Id) const = 0;
 
-	virtual void						AppendDebugString(FString& Out, FNameId Name) const = 0;
+	virtual void						AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const = 0;
 
-	PLAINPROPS_API virtual void			AppendDebugString(FString& Out, FScopeId Scope) const;
-	PLAINPROPS_API virtual void			AppendDebugString(FString& Out, FTypenameId Typename) const;
-	PLAINPROPS_API virtual void			AppendDebugString(FString& Out, FTypeId Type) const;
-	PLAINPROPS_API virtual void			AppendDebugString(FString& Out, FEnumSchemaId Name) const;
-	PLAINPROPS_API virtual void			AppendDebugString(FString& Out, FStructSchemaId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FMemberId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FOptionalMemberId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FScopeId Scope) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FTypenameId Typename) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FTypeId Type) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FEnumSchemaId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8StringBuilderBase& Out, FStructSchemaId Name) const;
 
 	PLAINPROPS_API FString				Print(FNameId Name) const;
 	PLAINPROPS_API FString				Print(FMemberId Name) const;

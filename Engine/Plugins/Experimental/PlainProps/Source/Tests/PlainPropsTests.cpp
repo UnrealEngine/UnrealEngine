@@ -2,10 +2,12 @@
 
 #if WITH_TESTS
 #include "Algo/Compare.h"
+#include "Logging/LogMacros.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Containers/AnsiString.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsWrite.h"
@@ -13,7 +15,11 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsInternalPrint.h"
+#include "PlainPropsInternalRead.h"
 #include "Templates/UnrealTemplate.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsTests, Log, All);
 
 namespace PlainProps
 {
@@ -111,6 +117,12 @@ TEST_CASE_NAMED(FPlainPropsIndexTest, "System::Core::Serialization::PlainProps::
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 inline constexpr uint32 TestMagics[] = {0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
+
+template<>
+void AppendString(FUtf8StringBuilderBase& Out, const FAnsiString& Str)
+{
+	Out.Append(Str);
+}
 
 class FTestBatchBuilder : public TIdIndexer<FAnsiString>, public IStructBindIds
 {
@@ -296,6 +308,40 @@ private:
 	TArray<const char*> Names;
 };
 
+class FTestBatchNames : public FDebugIds
+{
+public:
+	FTestBatchNames(const FTestNameReader& InNames, const FSchemaBatch& InSchemas) : Names(InNames), Schemas(InSchemas) {}
+
+	virtual FNestedScope			Resolve(FNestedScopeId Id) const override final		{ return ResolveNestedScope(Schemas, Id); }
+	virtual FParametricTypeView		Resolve(FParametricTypeId Id) const override final	{ return ResolveParametricType(Schemas, Id); }
+	virtual FTypeId					Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FTypeId					Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+
+	using FDebugIds::AppendString;
+	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override final { Out.Append(Names[Name]); }
+
+private:
+	const FTestNameReader& Names;
+	const FSchemaBatch& Schemas;
+};
+
+static void PrintBatch(
+	const FTestNameReader& Names,
+	FReadBatchId Batch,
+	const FSchemaBatch& Schemas,
+	TConstArrayView<FStructView> Objects)
+{
+	FTestBatchNames BatchNames(Names, Schemas);
+	TUtf8StringBuilder<4096> YamlString;
+	PrintBatchAsYamlDoc(YamlString, BatchNames, Batch, Objects);
+	FUtf8StringView YamlView = YamlString.ToView();
+	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
+	UE_LOG(LogPlainPropsTests, Log, TEXT("\n%.*s\n"), Wide.Length(), Wide.Get());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FTestBatchReader
 {
 public:
@@ -325,6 +371,9 @@ public:
 		
 		CHECK(It.Grab<uint32>() == TestMagics[4]);
 		CHECK(!Objects.IsEmpty());
+
+		// Print schemas and objects
+		PrintBatch(Names, Batch, *Schemas, Objects);
 	}
 
 	~FTestBatchReader()
@@ -332,7 +381,7 @@ public:
 		UnmountReadSchemas(Objects[0].Schema.Batch);
 	}
 
-	TConstArrayView<FStructView>		GetObjects() const { return Objects;	}
+	TConstArrayView<FStructView>		GetObjects() const { return Objects; }
 	const FTestNameReader&				GetNames() const { return Names; }
 	
 private:
@@ -643,7 +692,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FStructSchemaId NestedId = Batch.DeclareStruct("Test", "Nested", NestedMembers, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Members;
-			Members.Add(	Batch.NameMember("I1"), 100);
+			Members.Add(Batch.NameMember("I1"), 100);
 			FBuiltStruct* NestedInStruct = Members.BuildAndReset(Scratch, Batch.Get(NestedId), Batch);
 
 			Members.AddStruct(Batch.NameMember("Nested"), NestedId, MoveTemp(NestedInStruct));
@@ -681,6 +730,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 	SECTION("Enum")
 	{
+		enum class EFlatSparse8 : int8 { A = 1, B = 2, C = 3 };
+
 		static constexpr std::initializer_list<const char*> MemberNames = 
 		{ "A2", "A0", "B0", "B4", "B5", "B7", "C3", "D34", "Max8", "Max16", "Max32", "Max64", "IF" };
 
@@ -709,7 +760,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Members.AddEnum8(Batch.NameMember("B4"),		B, 4);
 			Members.AddEnum8(Batch.NameMember("B5"),		B, 5);
 			Members.AddEnum8(Batch.NameMember("B7"),		B, 7);
-			Members.AddEnum8(Batch.NameMember("C3"),		C, 3);
+			Members.AddEnum(Batch.NameMember("C3"),			C, EFlatSparse8::C);
 			Members.AddEnum8(Batch.NameMember("D34"),		D, 34);
 			Members.AddEnum8(Batch.NameMember("Max8"),		E, 0xFF);
 			Members.AddEnum16(Batch.NameMember("Max16"),	F, 0xFFFF);
@@ -731,19 +782,19 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			};
 
 			FTestMemberReader It1(Objects[0]);
-			CHECK(It1.GrabLeaf().AsEnum8() == 2);
-			CHECK(It1.GrabLeaf().AsEnum8() == 0);
-			CHECK(It1.GrabLeaf().AsEnum8() == 0);
-			CHECK(It1.GrabLeaf().AsEnum8() == 4);
-			CHECK(It1.GrabLeaf().AsEnum8() == 5);
-			CHECK(It1.GrabLeaf().AsEnum8() == 7);
-			CHECK(It1.GrabLeaf().AsEnum8() == 3);
-			CHECK(It1.GrabLeaf().AsEnum8() == 34);
-			CHECK(It1.GrabLeaf().AsEnum8() == 0xFF);
-			CHECK(It1.GrabLeaf().AsEnum16() == 0xFFFF);
-			CHECK(It1.GrabLeaf().AsEnum32() == 0xFFFFFFFF);
-			CHECK(It1.GrabLeaf().AsEnum64() == 0xFFFFFFFFFFFFFFFF);
-			CHECK(It1.GrabLeaf().AsEnum64() == 0x8000000000000001);	
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 2);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 0);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 0);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 4);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 5);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 7);
+			CHECK(It1.GrabLeaf().As<EFlatSparse8>() == EFlatSparse8::C);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 34);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 0xFF);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint16>() == 0xFFFF);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint32>() == 0xFFFFFFFF);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint64>() == 0xFFFFFFFFFFFFFFFF);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint64>() == 0x8000000000000001);	
 
 			FTestMemberReader It2(Objects[0]);
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlatDense8");
@@ -798,7 +849,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			CHECK(EqualItems(GetEnumConstants<uint8>(FlatDense8), MakeConstArrayView({0, 2})));
 			CHECK(EqualItems(GetEnumConstants<uint8>(FlagDense8), TConstArrayView<uint8>()));
-			CHECK(EqualItems(GetEnumConstants<uint8>(FlatSparse8), MakeConstArrayView({3})));
+			CHECK(EqualItems(GetEnumConstants<EFlatSparse8>(FlatSparse8), MakeConstArrayView({EFlatSparse8::C})));
 			CHECK(EqualItems(GetEnumConstants<uint8>(FlagSparse8), MakeConstArrayView({2, 32})));
 			CHECK(GetEnumConstants<uint8>(FlatLimit8)[0] == 0xFF);
 			CHECK(GetEnumConstants<uint16>(FlatLimit16)[0] == 0xFFFF);
@@ -827,8 +878,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("B0"), BuildLeafRange(Scratch, TConstArrayView<bool>()));
 			Members.AddRange(Batch.NameMember("B1"), BuildLeafRange(Scratch, MakeArrayView({true})));
-			Members.AddRange(Batch.NameMember("B8"), BuildLeafRange(Scratch, MakeArrayView({false, true, false, true, false, true, false, true})));
-			Members.AddRange(Batch.NameMember("B9"), BuildLeafRange(Scratch, MakeArrayView({true, false, true, false, true, false, true, false, true})));
+			Members.AddRange(Batch.NameMember("B8"), BuildLeafRange(Scratch, TConstArrayView<bool,int64>({false, true, false, true, false, true, false, true})));
+			Members.AddRange(Batch.NameMember("B9"), BuildLeafRange(Scratch, TConstArrayView<bool,int64>({true, false, true, false, true, false, true, false, true})));
 			Members.AddRange(Batch.NameMember("D0"), BuildLeafRange(Scratch, TConstArrayView<double>()));
 			Members.AddRange(Batch.NameMember("D3"), BuildLeafRange(Scratch, MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
 			Members.AddRange(Batch.NameMember("Hi"), BuildLeafRange(Scratch, MakeArrayView(u8"Hello!")));
@@ -863,7 +914,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(EqualItems(E0.As<EUnused1>(), TConstArrayView<EUnused1>()));
 		});
 	}
-		
+
 	SECTION("StructRange")
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
@@ -871,9 +922,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FStructSchemaId ObjectId = Batch.DeclareStruct("Test", "Object", {"Structs"}, EMemberPresence::AllowSparse);
 			FStructSchemaId StructId = Batch.DeclareStruct("Test", "Struct", {"I", "F"}, EMemberPresence::AllowSparse);
 			 
-			FStructRangeBuilder Structs(3);
-			Structs[0].Add(Batch.NameMember("I"), 1);
+			FStructRangeBuilder Structs(4);
+			Structs[0].Add(Batch.NameMember("I"), 0);
 			Structs[1].Add(Batch.NameMember("F"), 1.f);
+			Structs[2].Add(Batch.NameMember("I"), 2);
+			Structs[2].Add(Batch.NameMember("F"), 2.f);
 		
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("Structs"), Structs.BuildAndReset(Scratch, Batch.Get(StructId), Batch));
@@ -886,9 +939,12 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			FTestMemberReader It(Objects[0]);
 			TArray<FTestMemberReader> Structs = MakeArray<FTestMemberReader>(It.GrabRange().AsStructs());
-			CHECK(Structs.Num() == 3);
-			CHECK(Structs[0].GrabLeaf().AsS32() == 1);
-			CHECK(Structs[1].GrabLeaf().AsFloat() == 1.f);	
+			CHECK(Structs.Num() == 4);
+			CHECK(Structs[0].GrabLeaf().AsS32() == 0);
+			CHECK(Structs[1].GrabLeaf().AsFloat() == 1.f);
+			CHECK(Structs[2].GrabLeaf().AsS32() == 2);
+			CHECK(Structs[2].GrabLeaf().AsFloat() == 2.f);
+			CHECK(!Structs[3].HasMore());
 		});
 	}
 	
@@ -898,7 +954,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructSchemaId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "EnumRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
+			FStructSchemaId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "FloatRs", "EnumRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
 			FStructSchemaId XY = Batch.DeclareStruct("Test", "XY", {"X", "Y"}, EMemberPresence::RequireAll);
 			FStructSchemaId ZW = Batch.DeclareStruct("Test", "ZW", {"Z", "W"}, EMemberPresence::AllowSparse);
 			FEnumSchemaId Enum	= Batch.DeclareEnum("Test", "AB", EEnumMode::Flag, ELeafWidth::B8, {"A", "B"}, {1, 4});
@@ -907,6 +963,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			IntRs.Add(BuildLeafRange(Scratch, MakeArrayView({1})));
 			IntRs.Add({});
 			IntRs.Add(BuildLeafRange(Scratch, MakeArrayView({2, 3})));
+
+			FNestedRangeBuilder FloatRs(MakeLeafRangeSchema<float, int64>(), 3);
+			FloatRs.Add(BuildLeafRange(Scratch, TConstArrayView<float, int64>({1.f})));
+			FloatRs.Add({});
+			FloatRs.Add(BuildLeafRange(Scratch, TConstArrayView<float, int64>({2.f, 3.f})));
 
 			FNestedRangeBuilder EnumRs(MakeEnumRangeSchema<EAB, int32>(Enum), 2);
 			EnumRs.Add({});
@@ -934,6 +995,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("IntRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
 			Members.AddRange(Batch.NameMember("EmptyRs"), IntRs.BuildAndReset(Scratch, ERangeSizeType::S32));
+			Members.AddRange(Batch.NameMember("FloatRs"), FloatRs.BuildAndReset(Scratch, ERangeSizeType::S64));
 			Members.AddRange(Batch.NameMember("EnumRs"), EnumRs.BuildAndReset(Scratch, ERangeSizeType::U8));
 			Members.AddRange(Batch.NameMember("StructRs"), StructRs.BuildAndReset(Scratch, ERangeSizeType::U64));
 			Members.AddRange(Batch.NameMember("StructRRs"), StructRRs.BuildAndReset(Scratch, ERangeSizeType::U32));
@@ -947,6 +1009,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FTestMemberReader It(Objects[0]);
 			TArray<FRangeView> IntRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			FNestedRangeView EmptyRs = It.GrabRange().AsRanges();
+			TArray<FRangeView> FloatRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> EnumRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> StructRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
 			TArray<FRangeView> StructRRs = MakeArray<FRangeView>(It.GrabRange().AsRanges());
@@ -961,6 +1024,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(EnumRs.Num() == 2);
 			CHECK(EnumRs[0].IsEmpty());
 			CHECK(EqualItems(EnumRs[1].AsLeaves().As<EAB>(), MakeArrayView({EAB::A, EAB(0), EAB::B})));
+
+			CHECK(FloatRs.Num() == 3);
+			CHECK(EqualItems(FloatRs[0].AsLeaves().AsFloats(), MakeArrayView({1.f})));
+			CHECK(FloatRs[1].IsEmpty());
+			CHECK(EqualItems(FloatRs[2].AsLeaves().AsFloats(), MakeArrayView({2.f, 3.f})));
 
 			CHECK(StructRs.Num() == 1);
 			TArray<FTestMemberReader> XYs = MakeArray<FTestMemberReader>(StructRs[0].AsStructs());
@@ -1179,6 +1247,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Members.AddStruct(Batch.NameMember("TLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch));
 			FStructRangeBuilder NestedRange(1);
 			NestedRange[0].Add(Batch.NameMember("MInt"), 3000);
+			Nested.Add(Batch.NameMember("LInt"), 4000);
+			NestedRange[0].AddStruct(Batch.NameMember("MLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch));
 			Members.AddRange(Batch.NameMember("TMids"), NestedRange.BuildAndReset(Scratch, Batch.Get(Mid), Batch));
 
 			Batch.AddObject(Top, MoveTemp(Members));
@@ -1201,7 +1271,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[TopIt.PeekName()] == "TLow");
 			CHECK(FTestMemberReader(TopIt.GrabStruct()).GrabLeaf().AsS32() == 2000);
 			CHECK(Names[TopIt.PeekName()] == "TMids");
-			CHECK(MakeArray<FTestMemberReader>(TopIt.GrabRange().AsStructs())[0].GrabLeaf().AsS32() == 3000);
+			TArray<FTestMemberReader> MemberRangeIt = MakeArray<FTestMemberReader>(TopIt.GrabRange().AsStructs());
+			CHECK(MemberRangeIt[0].GrabLeaf().AsS32() == 3000);
+			CHECK(FTestMemberReader(MemberRangeIt[0].GrabStruct()).GrabLeaf().AsS32() == 4000);
 
 			const FStructSchema& TopSchema = TopView.Schema.Resolve();
 			const FStructSchema& MidSchema = MidView.Schema.Resolve();
@@ -1226,7 +1298,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[FlatIt.PeekOwner().Name] == "Top");
 			CHECK(FTestMemberReader(FlatIt.GrabStruct()).GrabLeaf().AsS32() == 2000);
 			CHECK(Names[FlatIt.PeekOwner().Name] == "Top");
-			CHECK(MakeArray<FTestMemberReader>(FlatIt.GrabRange().AsStructs())[0].GrabLeaf().AsS32() == 3000);
+			TArray<FFlatMemberReader> FlatRangeIt = MakeArray<FFlatMemberReader>(FlatIt.GrabRange().AsStructs());
+			CHECK(FlatRangeIt[0].GrabLeaf().AsS32() == 3000);
+			CHECK(FFlatMemberReader(FlatRangeIt[0].GrabStruct()).GrabLeaf().AsS32() == 4000);
+			CHECK(!FlatRangeIt[0].HasMore());
 			CHECK(!FlatIt.HasMore());
 		});
 	}

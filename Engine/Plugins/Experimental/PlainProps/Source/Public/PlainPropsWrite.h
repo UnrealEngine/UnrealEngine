@@ -11,7 +11,6 @@ namespace PlainProps
 
 struct FBuiltSchemas;
 struct FBuiltStruct;
-class FDebugIds;
 class FIdIndexerBase;
 class FNestedScopeIndexer;
 class FParametricTypeIndexer;

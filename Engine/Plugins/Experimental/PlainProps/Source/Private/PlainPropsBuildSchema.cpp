@@ -3,29 +3,46 @@
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
-#include "PlainPropsPrint.h"
+#include "PlainPropsInternalPrint.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/Map.h"
 #include "Containers/StringConv.h"
+#include "Misc/StringBuilder.h"
 
 namespace PlainProps
 {
 
-static FString PrintMemberSchema(FMemberType Type, FOptionalSchemaId InnerSchema, TConstArrayView<FMemberType> InnerRangeTypes)
+static FString PrintMemberSchema(const FDebugIds& Debug, FMemberType Type, FOptionalSchemaId InnerSchema, TConstArrayView<FMemberType> InnerRangeTypes)
 {
-	switch (Type.GetKind())
+	TUtf8StringBuilder<256> Utf8SchemaStr;
+	PrintMemberSchema(Utf8SchemaStr, Debug, Type, InnerSchema, InnerRangeTypes);
+	FString SchemaStr(FStringView(StringCast<TCHAR>(Utf8SchemaStr.GetData(), Utf8SchemaStr.Len())));
+
+	FMemberType InnermostType = InnerRangeTypes.Num() > 0 ? InnerRangeTypes.Last() : Type;
+	if (InnermostType.IsStruct())
 	{
-	case EMemberKind::Leaf:		return StringCast<TCHAR>(ToString(Type.AsLeaf()).GetData()).Get();
-	case EMemberKind::Struct:	return FString::Printf(TEXT("Struct [%d]%s%s"), InnerSchema.Get().Idx, Type.AsStruct().IsSuper ? TEXT(" (super)") : TEXT(""), Type.AsStruct().IsDynamic ? TEXT(" (dynamic)") : TEXT(""));
-	case EMemberKind::Range:	return TEXT("Range of ") + PrintMemberSchema(InnerRangeTypes[0], InnerSchema, InnerRangeTypes.RightChop(1));
+		return FString::Printf(TEXT("%sstruct [%d]%s%s => %s"),
+			Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
+			InnerSchema.Get().Idx,
+			InnermostType.AsStruct().IsSuper ? TEXT(" (super)") : TEXT(""),
+			InnermostType.AsStruct().IsDynamic ? TEXT(" (dynamic)") : TEXT(""),
+			*SchemaStr);
 	}
-	return "Illegal member kind";
+	else if (IsEnum(InnermostType))
+	{
+		return FString::Printf(TEXT("%s%s [%d] => %s"),
+			Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
+			StringCast<TCHAR>(ToString(InnermostType.AsLeaf()).GetData()).Get(),
+			InnerSchema.Get().Idx,
+			*SchemaStr);
+	}
+	return SchemaStr;
 }
 
-static FString PrintMemberSchema(FMemberSchema Schema)
+static FString PrintMemberSchema(const FDebugIds& Debug, FMemberSchema Schema)
 {
-	return PrintMemberSchema(Schema.Type, Schema.InnerSchema, Schema.GetInnerRangeTypes());
+	return PrintMemberSchema(Debug, Schema.Type, Schema.InnerSchema, Schema.GetInnerRangeTypes());
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -229,8 +246,11 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 			}
 			else
 			{
-				checkf(NotedSchema == Member.Schema, TEXT("Member '%s' in '%s' first added as %s and later as %s."),
-					*AllSchemas.GetDebug().Print(Member.Name), *AllSchemas.GetDebug().Print(Declaration.Type), *PrintMemberSchema(NotedSchema), *PrintMemberSchema(Member.Schema));
+				checkf(NotedSchema == Member.Schema, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
+					*AllSchemas.GetDebug().Print(Member.Name),
+					*AllSchemas.GetDebug().Print(Declaration.Type),
+					*PrintMemberSchema(AllSchemas.GetDebug(), NotedSchema),
+					*PrintMemberSchema(AllSchemas.GetDebug(), Member.Schema));
 			}
 		}
 		else

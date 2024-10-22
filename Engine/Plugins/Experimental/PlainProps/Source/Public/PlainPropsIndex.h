@@ -85,10 +85,7 @@ protected:
 };
 
 template<class NameType>
-void AppendString(FString& Out, const NameType& Str)
-{
-	Out.Append(Str);
-}
+void AppendString(FUtf8StringBuilderBase& Out, const NameType& Str);
 
 template<class NameT>
 class TIdIndexer : public FIdIndexerBase
@@ -111,9 +108,9 @@ public:
 protected:
 	TSet<NameT>									Names;
 
-	virtual void								AppendDebugString(FString& Out, FNameId Id) const override final
+	virtual void								AppendString(FUtf8StringBuilderBase& Out, FNameId Id) const override final
 	{
-		AppendString(Out, ResolveName(Id));
+		PlainProps::AppendString(Out, ResolveName(Id));
 	}
 
 	virtual FConcreteTypenameId					InitParameterName(const char* Name) override final

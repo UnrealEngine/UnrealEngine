@@ -8,12 +8,6 @@
 #include "PlainPropsTypes.h"
 #include "UObject/NameTypes.h"
 
-namespace PlainProps
-{
-template<>
-PLAINPROPS_API void AppendString(FString& Out, const FName& Name);
-}
-
 namespace PlainProps::UE
 {
 

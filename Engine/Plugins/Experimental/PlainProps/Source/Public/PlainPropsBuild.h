@@ -16,7 +16,6 @@ namespace PlainProps
 struct FBuiltMember;
 struct FBuiltStruct;
 struct FBuiltRange;
-class FDebugIds;
 struct FUnpackedLeafType;
 
 //////////////////////////////////////////////////////////////////////////
@@ -246,7 +245,7 @@ public:
 	template<Enumeration T>
 	void AddEnum(FMemberId Name, FEnumSchemaId Schema, T Value)
 	{
-		AddLeaf(Name, ReflectEnum<T>, ToOptional(Schema), ValueCast(Value));
+		AddLeaf(Name, ReflectEnum<T>, ToOptional(Schema), ValueCast(static_cast<__underlying_type(T)>(Value)));
 	}
 	
 	void AddEnum8(FMemberId Name, FEnumSchemaId Schema, uint8 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B8},  ToOptional(Schema), Value); }

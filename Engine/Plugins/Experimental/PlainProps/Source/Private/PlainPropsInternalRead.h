@@ -91,6 +91,33 @@ inline TSchemaRange<const FStructSchema>	GetStructSchemas(const FSchemaBatch& Ba
 
 //////////////////////////////////////////////////////////////////////////
 
+const FSchemaBatch& GetReadSchemas(FReadBatchId Batch);
+
+inline const FStructSchema& ResolveStructSchema(const FSchemaBatch& Batch, FSchemaId Id)
+{
+	check(Id.Idx < Batch.NumSchemas);
+	return *reinterpret_cast<const FStructSchema*>(reinterpret_cast<const uint8*>(&Batch) + Batch.SchemaOffsets[Id.Idx]);
+}
+
+inline const FEnumSchema& ResolveEnumSchema(const FSchemaBatch& Batch, FSchemaId Id)
+{
+	check(Id.Idx < Batch.NumSchemas);
+	return *reinterpret_cast<const FEnumSchema*>(reinterpret_cast<const uint8*>(&Batch) + Batch.SchemaOffsets[Id.Idx]);
+}
+
+inline FNestedScope ResolveNestedScope(const FSchemaBatch& Batch, FNestedScopeId Id)
+{
+	return Batch.GetNestedScopes()[Id.Idx];
+}
+
+inline FParametricTypeView ResolveParametricType(const FSchemaBatch& Batch, FParametricTypeId Id)
+{
+	FParametricType Type = Batch.GetParametricTypes()[Id.Idx];
+	return {Type.Name, IntCastChecked<uint8>(Type.Parameters.NumParameters), Batch.GetFirstParameter() + Type.Parameters.Idx};
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 inline FMemoryView GetSchemaData(const FSchemaBatch& Batch)
 {
 	check(Batch.NumSchemas > 0);

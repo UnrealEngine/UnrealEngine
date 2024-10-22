@@ -12,8 +12,9 @@
 namespace PlainProps
 {
 
-struct FEnumSchema;
 class FMemberLoader;
+class FMemberPrinter;
+struct FEnumSchema;
 struct FSchemaBatch;
 struct FStructSchema;
 
@@ -197,11 +198,13 @@ struct FLeafView
 	FORCEINLINE char8_t		AsChar8() const		{ return As<char8_t>(); }
 	FORCEINLINE char16_t	AsChar16() const	{ return As<char16_t>(); }
 	FORCEINLINE char32_t	AsChar32() const	{ return As<char32_t>(); }
-	FORCEINLINE uint8		AsEnum8() const		{ return As<uint8,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B8}>(); }
-	FORCEINLINE uint16		AsEnum16() const	{ return As<uint16,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B16}>(); }
-	FORCEINLINE uint32		AsEnum32() const	{ return As<uint32,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B32}>(); }
-	FORCEINLINE uint64		AsEnum64() const	{ return As<uint64,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B64}>(); }
 
+	template<Arithmetic T>
+	FORCEINLINE T			AsUnderlyingValue() const
+	{
+		return As<T, FUnpackedLeafType{ELeafType::Enum, ReflectArithmetic<T>.Width}>();
+	}
+	
 	template<typename T, FUnpackedLeafType ExpectedLeaf = ReflectLeaf<T>>
 	FORCEINLINE T			As() const
 	{
@@ -283,6 +286,7 @@ public:
 
 private:
 	friend FMemberLoader;
+	friend FMemberPrinter;
 	friend FMemberReader;
 	friend FNestedRangeIterator;
 
@@ -405,20 +409,17 @@ public:
 	, Values(Data)
 	{}
 
-	ELeafType				GetType() const;
-	SIZE_T					GetSizeOf() const;
 	uint64					Num() const			{ return NumItems; }
-	uint64					NumBytes() const	{ return NumItems * GetSizeOf(); }
 
 	// These range views hide the internal representations to enable future format changes, 
 	// e.g. store zeroes or 1.0f in some compact fashion or even variable length int encodings
 	//
 	// They could also provide various conversion helpers
 	
-	template<typename T>
+	template<typename T, FUnpackedLeafType ExpectedLeaf = ReflectLeaf<T>>
 	auto					As() const
 	{
-		check(FUnpackedLeafType(Type, Width) == ReflectLeaf<T>);
+		check(FUnpackedLeafType(Type, Width) == ExpectedLeaf);
 		return TRangeView<T>(reinterpret_cast<const T*>(Values), NumItems);	
 	}
 
@@ -428,6 +429,12 @@ public:
 	{
 		check(Type == ELeafType::Bool);
 		return FBoolRangeView(Values, NumItems);
+	}
+
+	template<Arithmetic T>
+	auto					AsUnderlyingValues() const
+	{
+		return As<T, FUnpackedLeafType{ELeafType::Enum, ReflectArithmetic<T>.Width}>();
 	}
 
 	TRangeView< int8>		AsS8s() const		{ return As< int8>(); }
@@ -498,8 +505,6 @@ public:
 	TStructuralRangeView(uint64 N, FMemoryView D, SchemaType S) : NumItems(N), Data(D), Schema(S) {}
 
 	uint64			Num() const		{ return NumItems; }
-	SchemaType		GetSchema() const { return Schema; }
-
 	IteratorType	begin() const	{ return IteratorType(Schema, Data); }
 	IteratorType	end() const		{ return IteratorType(Schema, FMemoryView(Data.GetDataEnd(), 0)); }
 
@@ -539,6 +544,7 @@ class FMemberReader
 {
 public:
 	explicit FMemberReader(FStructView Struct) : FMemberReader(Struct.Schema.Resolve(), Struct.Values, Struct.Schema.Batch) {}
+	FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch);
 
 	bool					HasMore() const			{ return MemberIdx < NumMembers; }
 	
@@ -579,8 +585,6 @@ protected: // for unit tests
 #if DO_CHECK
 	const uint32			NumInnerSchemas;		// Number of static structs and enums
 #endif
-
-	FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch);
 
 	const FMemberType*		GetMemberTypes() const;
 	const FMemberType*		GetRangeTypes() const;

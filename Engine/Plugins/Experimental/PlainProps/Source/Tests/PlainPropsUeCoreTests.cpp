@@ -7,17 +7,23 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsInternalPrint.h"
+#include "PlainPropsInternalRead.h"
 #include "PlainPropsLoad.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsWrite.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "Algo/Compare.h"
+#include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Containers/Map.h"
+#include "Logging/LogMacros.h"
 #include "Math/Transform.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/TestHarnessAdapter.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUeCoreTests, Log, All);
 
 namespace PlainProps::UE::Test
 {
@@ -252,6 +258,77 @@ TArray64<uint8> FBatchSaver::Write() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FSavedBatchNames : public FDebugIds
+{
+public:
+	FSavedBatchNames(TConstArrayView<FName> InNames, const FSchemaBatch& InSchemas) : Names(InNames), Schemas(InSchemas) {}
+
+	virtual FNestedScope				Resolve(FNestedScopeId Id) const override final		{ return ResolveNestedScope(Schemas, Id); }
+	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const override final	{ return ResolveParametricType(Schemas, Id); }
+	virtual FTypeId						Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FTypeId						Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+
+	using FDebugIds::AppendString;
+	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override final { Names[Name.Idx].AppendString(Out); }
+
+private:
+	TConstArrayView<FName> Names;
+	const FSchemaBatch& Schemas;
+};
+
+class FLoadBatchNames : public FDebugIds
+{
+public:
+	FLoadBatchNames(const FIdBinding& InBinding, const FSchemaBatch& InSchemas) : DebugIds(GNames), Binding(InBinding), Schemas(InSchemas) {}
+
+	virtual FNestedScope				Resolve(FNestedScopeId Id) const override final		{ return DebugIds.Resolve(Binding.Remap(Id)); }
+	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const override final	{ return DebugIds.Resolve(Binding.Remap(Id)); }
+	virtual FTypeId						Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
+	virtual FTypeId						Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
+
+	using FDebugIds::AppendString;
+	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override final			{ DebugIds.AppendString(Out, Name); }
+	virtual void AppendString(FUtf8StringBuilderBase& Out, FTypenameId Typename) const override final	{ DebugIds.AppendString(Out, Typename); }
+	virtual void AppendString(FUtf8StringBuilderBase& Out, FScopeId Scope) const override final			{ DebugIds.AppendString(Out, Scope); }
+
+private:
+	const FDebugIds& DebugIds;
+	const FIdBinding& Binding;
+	const FSchemaBatch& Schemas;
+};
+
+void PrintSavedSchemas(TConstArrayView<FName> Names, const FSchemaBatch& SavedSchemas)
+{
+	FReadBatchId Batch = MountReadSchemas(&SavedSchemas);
+	TUtf8StringBuilder<4096> YamlString;
+	{
+		FYamlBuilderPtr YamlBuilder = MakeYamlBuilder(YamlString);
+		FSavedBatchNames BatchNames(Names, SavedSchemas);
+		FBatchPrinter Printer(*YamlBuilder, BatchNames);
+		Printer.PrintSchemas(Batch);
+	}
+	FUtf8StringView YamlView = YamlString.ToView();
+	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
+	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("Schemas:\n%.*s"), Wide.Length(), Wide.Get());
+	UnmountReadSchemas(Batch);
+}
+
+void PrintLoadStruct(const FIdBinding& Binding, FStructView StructView, int32 LoadIdx)
+{
+	TUtf8StringBuilder<4096> YamlString;
+	{
+		FYamlBuilderPtr YamlBuilder = MakeYamlBuilder(YamlString);
+		FLoadBatchNames BatchNames(Binding, GetReadSchemas(StructView.Schema.Batch));
+		FBatchPrinter Printer(*YamlBuilder, BatchNames);
+		Printer.PrintObjects({StructView});
+	}
+	FUtf8StringView YamlView = YamlString.ToView();
+	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
+	UE_LOG(LogPlainPropsUeCoreTests, Log, TEXT("LoadStruct %d:\n%.*s"), LoadIdx, Wide.Length(), Wide.Get());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FBatchLoader
 {
 public:
@@ -270,11 +347,17 @@ public:
 		uint32 SchemasSize = It.Grab<uint32>();
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
 		CHECK(It.Grab<uint32>() == Magics[2]);
+
+		// Mount, print and unmount saved schemas
+		PrintSavedSchemas(Ids, *SavedSchemas);
 		
 		// Bind saved ids to runtime ids, make new schemas with new ids and mount them
 		FIdTranslator RuntimeIds(GNames, Ids, *SavedSchemas);
 		FSchemaBatch* LoadSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
 		FReadBatchId Batch = MountReadSchemas(LoadSchemas);
+
+		// Store mappings required for structs printing of untranslated scopes and parametric types
+		IdBinding = RuntimeIds.Translation;
 
 		// Read objects
 		while (uint64 NumBytes = It.GrabVarIntU())
@@ -325,13 +408,16 @@ public:
 	template<class T>
 	void LoadInto(T& Out)
 	{
-		FStructView In = Objects[LoadIdx++];
+		FStructView In = Objects[LoadIdx];
+		PrintLoadStruct(IdBinding, In, LoadIdx);
 		LoadStruct(&Out, In.Values, In.Schema.Id, *Plans);
+		++LoadIdx;
 	}
 
 private:
 	TConstArrayView<FName>		Ids;
 	FNameBinding				Names;
+	FIdBinding					IdBinding;
 	FCustomBindings				Customs;
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;

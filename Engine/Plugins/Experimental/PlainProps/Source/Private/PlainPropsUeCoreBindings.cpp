@@ -103,7 +103,7 @@ namespace PlainProps
 {
 	
 template<>
-void AppendString(FString& Out, const FName& Name)
+void AppendString(FUtf8StringBuilderBase& Out, const FName& Name)
 {
 	Name.AppendString(Out);
 }

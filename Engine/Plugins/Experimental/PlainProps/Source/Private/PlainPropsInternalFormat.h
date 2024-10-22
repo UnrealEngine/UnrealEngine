@@ -52,7 +52,8 @@ static_assert(offsetof(FSchemaBatch, NumStructSchemas) == 16,					"Add binary fo
 
 enum class ESuper : uint8 { No, Unused, Used, Reused };
 
-inline bool UsesSuper(ESuper Inheritance) { return Inheritance == ESuper::Used || Inheritance == ESuper::Reused; }
+inline bool UsesSuper(ESuper Inheritance)				{ return Inheritance == ESuper::Used   || Inheritance == ESuper::Reused; }
+inline bool SkipDeclaredSuperSchema(ESuper Inheritance)	{ return Inheritance == ESuper::Unused || Inheritance == ESuper::Used; }
 
 struct FStructSchema
 {
