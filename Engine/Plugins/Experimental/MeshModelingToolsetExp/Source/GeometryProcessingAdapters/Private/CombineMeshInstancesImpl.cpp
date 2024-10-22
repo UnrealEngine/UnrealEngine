@@ -3734,7 +3734,7 @@ void BuildCombinedMesh(
 			FDynamicMesh3& LODMesh = MeshLODs[LODIndex].Mesh;
 			FDynamicMeshPolygroupAttribute* SubsetIDAttrib = MeshLODs[LODIndex].SubsetIDs;
 			TArray<FDynamicMesh3> SplitMeshes;
-			FDynamicMeshEditor::SplitMesh(&LODMesh, SplitMeshes, [&](int32 tid) { return OrderedSubsetIDs.IndexOfByKey(SubsetIDAttrib->GetValue(tid)); });
+			FDynamicMeshEditor::SplitMesh(&LODMesh, SplitMeshes, [&](int32 tid) { return OrderedSubsetIDs.IndexOfByKey(SubsetIDAttrib->GetValue(tid)); }, INDEX_NONE, nullptr, true);
 
 			// code below assumes this. If it's not the case, then we have some more complex processing to figure out...
 			check(SplitMeshes.Num() == NumSubsets);		
@@ -4262,7 +4262,7 @@ void BuildCombinedMeshFromPrecomputedMeshes(
 			FDynamicMesh3& LODMesh = MeshLODs[LODIndex].Mesh;
 			FDynamicMeshPolygroupAttribute* SubsetIDAttrib = MeshLODs[LODIndex].SubsetIDs;
 			TArray<FDynamicMesh3> SplitMeshes;
-			FDynamicMeshEditor::SplitMesh(&LODMesh, SplitMeshes, [&](int32 tid) { return OrderedSubsetIDs.IndexOfByKey(SubsetIDAttrib->GetValue(tid)); });
+			FDynamicMeshEditor::SplitMesh(&LODMesh, SplitMeshes, [&](int32 tid) { return OrderedSubsetIDs.IndexOfByKey(SubsetIDAttrib->GetValue(tid)); }, INDEX_NONE, nullptr, true);
 
 			// code below assumes this. If it's not the case, then we have some more complex processing to figure out...
 			check(SplitMeshes.Num() == NumSubsets);

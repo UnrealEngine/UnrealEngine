@@ -627,12 +627,15 @@ public:
 	 * Create multiple meshes out of the source mesh by splitting triangles out.
 	 * Static because it creates multiple output meshes, so doesn't quite fit in the FDynamicMeshEditor model of operating on a single mesh
 	 *
-	 * @param SourceMesh
-	 * @param SplitMeshes
-	 * @param TriIDToMeshID
+	 * @param SourceMesh The mesh to split
+	 * @param SplitMeshes An array with one mesh per unique Mesh ID found in SourceMesh (optionally excluding the DeleteMeshID)
+	 * @param TriIDToMeshID A function mapping Triangle IDs to Mesh IDs
+	 * @param DeleteMeshID If non-negative, triangles with this Mesh ID will be removed rather than being placed in a split mesh
+	 * @param MeshIDPerSplitMesh If non-null, will be filled with the Mesh ID for each of the SplitMeshes generated
+	 * @param bSortByMeshID If true, SplitMeshes will be sorted in order of increasing Mesh ID
 	 * @return true if needed split, false if there were not multiple mesh ids so no split was needed
 	 */
-	static GEOMETRYCORE_API bool SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID = -1);
+	static GEOMETRYCORE_API bool SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID = -1, TArray<int32>* MeshIDPerSplitMesh = nullptr, bool bSortByMeshID = false);
 
 	/**
 	 * Merge any seams in the given 2D attribute Overlay along the given mesh edge IDs

@@ -116,18 +116,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByMate
 			return;
 		}
 
-		for (int32 tid : EditMesh.TriangleIndicesItr())
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&MaterialIDs](int32 TID)
 		{
-			int32 MaterialID = MaterialIDs->GetValue(tid);
-			ComponentMaterialIDs.AddUnique(MaterialID);
-		}
-		ComponentMaterialIDs.Sort();
-
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&](int32 tid) {
-			int32 MaterialID = MaterialIDs->GetValue(tid);
-			int32 Index = ComponentMaterialIDs.IndexOfByKey(MaterialID);
-			return (Index == INDEX_NONE) ? 0 : Index;
-		});
+			return MaterialIDs->GetValue(TID);
+		}, INDEX_NONE, &ComponentMaterialIDs, true);
 
 	});
 
@@ -168,24 +160,10 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 		}
 		SplitGroups = MakeUnique<FPolygroupSet>(&EditMesh, InputGroupLayer);
 
-		for (int32 tid : EditMesh.TriangleIndicesItr())
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&SplitGroups](int32 TID)
 		{
-			int32 GroupID = SplitGroups->GetGroup(tid);
-			ComponentPolygroups.AddUnique(GroupID);
-		}
-		ComponentPolygroups.Sort();
-
-		TMap<int32, int32> PolygroupMap;
-		for (int32 k = 0; k < ComponentPolygroups.Num(); ++k)
-		{
-			PolygroupMap.Add(ComponentPolygroups[k], k);
-		}
-
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&](int32 tid) {
-			int32 GroupID = SplitGroups->GetGroup(tid);
-			const int32* FoundIndex = PolygroupMap.Find(GroupID);
-			return (FoundIndex == nullptr) ? 0 : *FoundIndex;
-		});
+			return SplitGroups->GetGroup(TID);
+		}, INDEX_NONE, &ComponentPolygroups, true);
 	});
 
 	BuildNewDynamicMeshes(TargetMesh, MeshPool, SplitMeshes, ComponentMeshes);

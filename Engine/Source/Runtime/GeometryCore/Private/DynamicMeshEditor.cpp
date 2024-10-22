@@ -2550,7 +2550,7 @@ void FDynamicMeshEditor::AppendTriangles(const FDynamicMesh3* SourceMesh, const 
 }
 
 
-bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID)
+bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID, TArray<int32>* MeshIDsOut, bool bSortByID)
 {
 	using namespace UE::DynamicMeshEditorInternals;
 
@@ -2574,6 +2574,26 @@ bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDyna
 	if (!bAlsoDelete && NumMeshes < 2)
 	{
 		return false; // nothing to do, so don't bother filling the split meshes array
+	}
+
+	if (bSortByID)
+	{
+		TArray<int32> SortedMeshIDs;
+		MeshIDToIndex.GenerateKeyArray(SortedMeshIDs);
+		SortedMeshIDs.Sort();
+		for (int32 Idx = 0; Idx < SortedMeshIDs.Num(); ++Idx)
+		{
+			MeshIDToIndex[SortedMeshIDs[Idx]] = Idx;
+		}
+	}
+
+	if (MeshIDsOut)
+	{
+		MeshIDsOut->SetNum(NumMeshes);
+		for (TPair<int32, int32> MeshIDIndexPair : MeshIDToIndex)
+		{
+			(*MeshIDsOut)[MeshIDIndexPair.Value] = MeshIDIndexPair.Key;
+		}
 	}
 
 	SplitMeshes.Reset();
