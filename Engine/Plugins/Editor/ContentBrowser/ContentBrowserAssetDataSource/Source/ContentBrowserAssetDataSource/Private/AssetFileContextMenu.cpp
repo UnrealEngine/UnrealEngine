@@ -444,15 +444,18 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		);
 
 		// Replace References
-		Section.AddMenuEntry(
-			"ReplaceReferences",
-			LOCTEXT("ReplaceReferences", "Replace References"),
-			LOCTEXT("ConsolidateTooltip", "Replace references to the selected assets."),
-			FSlateIcon(),
-			FUIAction(
-			FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteConsolidate)
-			)
-		);
+		if (bCanBeModified)
+		{
+			Section.AddMenuEntry(
+				"ReplaceReferences",
+				LOCTEXT("ReplaceReferences", "Replace References"),
+				LOCTEXT("ConsolidateTooltip", "Replace references to the selected assets."),
+				FSlateIcon(),
+				FUIAction(
+				FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteConsolidate)
+				)
+			);
+		}
 
 		// Property Matrix
 		bool bCanUsePropertyMatrix = bCanBeModified && FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix();
