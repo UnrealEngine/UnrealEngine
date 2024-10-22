@@ -357,7 +357,7 @@ TSharedPtr<SWidget> FAlertWidgetConstructor::CreateWidget(
 
 TConstArrayView<const UScriptStruct*> FAlertWidgetConstructor::GetAdditionalColumnsList() const
 {
-	static TTypedElementColumnTypeList<FTypedElementRowReferenceColumn, FAlertWidgetTag> Columns;
+	static TTypedElementColumnTypeList<FAlertWidgetTag> Columns;
 	return Columns;
 }
 
@@ -366,7 +366,14 @@ bool FAlertWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataSto
 {
 	using namespace UE::Editor::DataStorage;
 
-	RowHandle TargetRow = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Row)->Row;
+	const FTypedElementRowReferenceColumn* RowReferenceColumn = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Row);
+	
+	if (!ensureMsgf(RowReferenceColumn, TEXT("The alert widget requires your widget to have a target row")))
+	{
+		return false;
+	}
+	
+	RowHandle TargetRow = RowReferenceColumn->Row;
 	const FTypedElementAlertColumn* Alert = DataStorage->GetColumn<FTypedElementAlertColumn>(TargetRow);
 	const FTypedElementChildAlertColumn* ChildAlert = DataStorage->GetColumn<FTypedElementChildAlertColumn>(TargetRow);
 	
