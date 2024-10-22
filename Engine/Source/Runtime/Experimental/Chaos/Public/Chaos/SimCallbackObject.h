@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Containers/Queue.h"
+#include "Containers/SpscQueue.h"
 #include "Chaos/Defines.h"
 #include "Chaos/SimCallbackInput.h"
 #include "Chaos/CollisionResolutionTypes.h"
@@ -611,7 +611,7 @@ private:
 	}
 
 	template <typename T>
-	T* NewDataHelper(TArray<TUniquePtr<T>>& Backing, TQueue<T*, EQueueMode::Spsc>& Queue)
+	T* NewDataHelper(TArray<TUniquePtr<T>>& Backing, TSpscQueue<T*>& Queue)
 	{
 		T* Result;
 		if (!Queue.Dequeue(Result))
@@ -645,12 +645,12 @@ private:
 		OutputQueue.Enqueue(static_cast<TOutputType*>(BaseOutput));
 	}
 
-	TQueue<TInputType*, EQueueMode::Spsc> InputPool;
+	TSpscQueue<TInputType*> InputPool;
 	TArray<TUniquePtr<TInputType>> InputBacking;
 
-	TQueue<TOutputType*, EQueueMode::Spsc> OutputPool;
+	TSpscQueue<TOutputType*> OutputPool;
 	TArray<TUniquePtr<TOutputType>> OutputBacking;
-	TQueue<TOutputType*, EQueueMode::Spsc> OutputQueue;	//holds the outputs in order
+	TSpscQueue<TOutputType*> OutputQueue;	//holds the outputs in order
 
 	TOutputType* CurrentOutput_External;	//the earliest output we can consume
 };

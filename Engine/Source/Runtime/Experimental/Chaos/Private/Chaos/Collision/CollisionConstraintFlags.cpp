@@ -176,7 +176,7 @@ namespace Chaos
 	void FIgnoreCollisionManager::PopStorageData_Internal(int32 ExternalTimestamp)
 	{
 		FStorageData* StorageData;
-		while(StorageDataQueue.Peek(StorageData) && StorageData->ExternalTimestamp <= ExternalTimestamp)
+		while(((StorageData = (StorageDataQueue.IsEmpty() ? nullptr : *StorageDataQueue.Peek())) != nullptr) && StorageData->ExternalTimestamp <= ExternalTimestamp)
 		{
 			for (auto& Elem : StorageData->PendingActivations)
 			{
@@ -203,7 +203,7 @@ namespace Chaos
 				PendingDeactivations.Add(Item);
 			}
 
-			StorageDataQueue.Pop();
+			StorageDataQueue.Dequeue();
 			ReleaseStorageData(StorageData);
 		}
 	}
