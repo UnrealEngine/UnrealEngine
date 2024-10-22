@@ -282,6 +282,11 @@ void FMassProcessingPhaseManager::Deinitialize()
 	}
 
 	DynamicProcessors.Reset();
+
+	for (FPhaseGraphBuildState& GraphBuildState : ProcessingGraphBuildStates)
+	{
+		GraphBuildState.LastResult.PrunedProcessors.Reset();
+	}
 }
 
 const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent)
