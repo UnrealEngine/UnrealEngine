@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 				"Core",
 				"SlateCore",
 				"Slate",
+				"InputCore",
 				"TraceAnalysis",
 				"TraceServices",
 				"TraceInsights",

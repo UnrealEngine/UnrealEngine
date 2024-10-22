@@ -3,11 +3,13 @@
 #include "ViewModels/IoStoreInsightsTimingViewExtender.h"
 #include "ViewModels/IoStoreInsightsTrack.h"
 #include "Model/IoStoreInsightsProvider.h"
+#include "Widgets/SIoStoreAnalysisTab.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfilerCommon.h"
+#include "IoStoreInsightsModule.h"
 
 #define LOCTEXT_NAMESPACE "IoStoreViewExtender"
 
@@ -105,7 +107,7 @@ namespace UE::IoStoreInsights
 			double EnumeratedTime = Stopwatch.GetAccumulatedTime();
 			if (EnumeratedTime > 0.01)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Enumerated IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(EnumeratedTime));
+				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Enumerated IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(EnumeratedTime));
 			}
 
 			// Sort cached items by Start Time
@@ -116,7 +118,7 @@ namespace UE::IoStoreInsights
 			double SortTime = Stopwatch.GetAccumulatedTime();
 			if (SortTime > 0.01)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Sorted IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(SortTime));
+				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Sorted IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(SortTime));
 			}
 
 			// Compute depth for IoStore activities (avoids overlaps).
@@ -181,7 +183,7 @@ namespace UE::IoStoreInsights
 					}
 				}
 				Stopwatch.Stop();
-				UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Computed layout for IoStore activities in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Computed layout for IoStore activities in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 
 				Stopwatch.Restart();
 				for (FIoStoreEventState& Event : AllIoEvents)
@@ -190,7 +192,7 @@ namespace UE::IoStoreInsights
 					ensure(Event.Depth < MaxLanes);
 				}
 				Stopwatch.Stop();
-				UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Updated depth for events in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Updated depth for events in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 			}
 		}
 	}
@@ -225,6 +227,12 @@ namespace UE::IoStoreInsights
 			}
 
 			PerSessionDataMap.Remove(&InSession);
+		}
+
+		const bool bInvoke = false;
+		if (TSharedPtr<SIoStoreAnalysisTab> AnalysisView = FIoStoreInsightsModule::Get().GetIoStoreAnalysisViewTab(bInvoke))
+		{
+			AnalysisView->SetSession(nullptr, nullptr, nullptr);
 		}
 	}
 
@@ -272,6 +280,14 @@ namespace UE::IoStoreInsights
 		}
 
 		SharedState.Tick(InAnalysisSession);
+
+		// update tab
+		const bool bInvoke = false;
+		if (TSharedPtr<SIoStoreAnalysisTab> AnalysisView = FIoStoreInsightsModule::Get().GetIoStoreAnalysisViewTab(bInvoke))
+		{
+			AnalysisView->SetSession(&InSession, &InAnalysisSession, &SharedState);
+		}
+
 	}
 
 
