@@ -167,6 +167,8 @@ TArray<FFractureToolContext> UFractureToolCutterBase::GetFractureToolContexts() 
 
 			// Generate a context for each selected node
 			FFractureToolContext FullSelection(GeometryCollectionComponent);
+			int32 FullSelectionSeed = CutterSettings->RandomSeed > -1 ? CutterSettings->RandomSeed : DefaultRandomSeed;
+			FullSelection.SetSeed(FullSelectionSeed);
 			FullSelection.ConvertSelectionToRigidNodes();
 			FullSelection.RandomReduceSelection(CutterSettings->ChanceToFracture);
 
@@ -190,8 +192,6 @@ TArray<FFractureToolContext> UFractureToolCutterBase::GetFractureToolContexts() 
 
 			if (CutterSettings->bGroupFracture)
 			{
-				FullSelection.SetSeed(CutterSettings->RandomSeed > -1 ? CutterSettings->RandomSeed : DefaultRandomSeed);
-
 				FBox Bounds(ForceInit);
 				for (int32 BoneIndex : FullSelection.GetSelection())
 				{
@@ -214,7 +214,7 @@ TArray<FFractureToolContext> UFractureToolCutterBase::GetFractureToolContexts() 
 					TArray<int32> Selection;
 					Selection.Add(Index);
 					FractureContext.SetSelection(Selection);
-					FractureContext.SetSeed(CutterSettings->RandomSeed > -1 ? CutterSettings->RandomSeed + Index : DefaultRandomSeed + Index);
+					FractureContext.SetSeed(FullSelectionSeed + Index);
 					FractureContext.SetBounds(BoundsToBone[Index]);
 				}
 			}
