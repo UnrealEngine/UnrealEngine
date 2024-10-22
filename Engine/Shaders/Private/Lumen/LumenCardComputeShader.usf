@@ -135,6 +135,7 @@ void ProcessPixel(const FPackedNaniteView PackedView, uint ShadingBin, const uin
 
 				DiffuseColor  += Weight * (SubstrateEnvLight.DiffuseWeight + SubstrateEnvLight.DiffuseBackFaceWeight); // This is not correct, as the albedo/diffuse color can go above 1. However this is necessary to match legacy behavior.
 				SpecularColor += Weight * SubstrateEnvLight.SpecularWeight;
+				SpecularColor += Weight * SubstrateEnvLight.SpecularHazeWeight;
 				WorldNormal   += Weight * SubstrateBSDFContext.N;
 				Emissive      += Weight * CurrentBSDF.Emissive;
 
