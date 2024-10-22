@@ -4166,7 +4166,7 @@ void UTexture::SerializeCookedPlatformData(FArchive& Ar, const bool bSerializeMi
 				}
 				PlatformDataToSerialize.Add(RunningPlatformData);
 			}
-			else
+			else if (CanBuildPlatformData())
 			{
 				TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = GetCookedPlatformData();
 				if (CookedPlatformDataPtr == nullptr)
