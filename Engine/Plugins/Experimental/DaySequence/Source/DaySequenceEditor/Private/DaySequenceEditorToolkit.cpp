@@ -415,7 +415,7 @@ void FDaySequenceEditorToolkit::ExtendSequencerToolbar(FName InToolMenuName)
 	const FToolMenuInsert SectionInsertLocation("BaseCommands", EToolMenuInsertType::Before);
 
 	{
-		ToolMenu->AddDynamicSection("LevelSequenceEditorDynamic", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		ToolMenu->AddDynamicSection("DaySequenceEditorDynamic", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{	
 			UDaySequenceEditorMenuContext* DaySequenceEditorMenuContext = InMenu->FindContext<UDaySequenceEditorMenuContext>();
 			if (DaySequenceEditorMenuContext && DaySequenceEditorMenuContext->Toolkit.IsValid())
