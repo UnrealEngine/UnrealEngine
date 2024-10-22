@@ -497,8 +497,8 @@ private:
 	 */
 	SLATECORE_API void UnRegisterActiveTimer( const TSharedRef<FActiveTimerHandle>& ActiveTimerHandle );
 
-	/** The list of active timer handles. */
-	TArray<TWeakPtr<FActiveTimerHandle>> ActiveTimerHandles;
+	/** The set of active timer handles. */
+	TSet<TWeakPtr<FActiveTimerHandle>> ActiveTimerHandles;
 
 protected:
 	enum class ECustomSafeZoneState : uint8
