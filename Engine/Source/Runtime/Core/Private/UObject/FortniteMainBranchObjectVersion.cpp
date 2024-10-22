@@ -14,6 +14,6 @@ TMap<FGuid, FGuid> FFortniteMainBranchObjectVersion::GetSystemGuids()
 	SystemGuids.Add(DevGuids.Niagara_LatestScriptCompileVersion, FGuid("393081597FA7234C92F00869DE262D73"));
 	SystemGuids.Add(DevGuids.SkeletalMeshDerivedDataVersion, FGuid("B9AEAA3EE7AC4FCFB3860E8F3E06DD75"));
 	SystemGuids.Add(DevGuids.STATICMESH_DERIVEDDATA_VER, FGuid("CDFDB82FE0A83DB602AE2EFFD8BB7F42"));
-	SystemGuids.Add(DevGuids.MaterialTranslationDDCVersion, FGuid("E779012A63684F46B85596E4E89D489A"));
+	SystemGuids.Add(DevGuids.MaterialTranslationDDCVersion, FGuid("77BE52870E484BE78419760A6CD0C677"));
 	return SystemGuids;
 }
