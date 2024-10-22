@@ -6,6 +6,7 @@
     #error TILE_SIZE must be defined
 #endif
 
+Texture2D InputTexture;
 RWTexture2D<float4> RWOutputTexture;
 uint2 Dimensions;
 float GammaPower;
@@ -19,8 +20,8 @@ void MainCS(
         return;
     }
 
-    float4 TexelColor = RWOutputTexture[DispatchThreadId];
-    TexelColor.rgb = pow(TexelColor.rgb, GammaPower);
+    float4 TexelColor = InputTexture[DispatchThreadId];
+    TexelColor.rgb = pow(TexelColor.rgb, abs(GammaPower));
 
     RWOutputTexture[DispatchThreadId] = TexelColor;
 }

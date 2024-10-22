@@ -67,6 +67,7 @@ class FHoldoutCompositeGammaShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FHoldoutCompositeGammaShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
 		SHADER_PARAMETER(FIntPoint, Dimensions)
 		SHADER_PARAMETER(float, GammaPower)
@@ -165,6 +166,7 @@ namespace HoldoutComposite
 		const FIntPoint TextureSize = InOutTexture->Desc.Extent;
 
 		FHoldoutCompositeGammaShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeGammaShader::FParameters>();
+		PassParameters->InputTexture = InOutTexture;
 		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(InOutTexture);
 		PassParameters->Dimensions = TextureSize;
 		PassParameters->GammaPower = GammaPower;
