@@ -371,7 +371,10 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	Component = const_cast<UPrimitiveComponent*>(InComponent); 
 	Owner = InComponent->GetOwner();
 
+	#if !WITH_STATE_STREAM
 	World = InComponent->GetWorld();
+	#endif
+
 	CustomPrimitiveData = &InComponent->GetCustomPrimitiveData();
 	Scene = InComponent->GetScene();
 	PrimitiveComponentInterface = InComponent->GetPrimitiveComponentInterface();
@@ -556,6 +559,10 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 		if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InProxyDesc.Component))
 		{
 			SetPrimitiveColor(FActorPrimitiveColorHandler::Get().GetPrimitiveColor(PrimitiveComponent));
+		}
+		else
+		{
+			SetPrimitiveColor(FLinearColor::White);
 		}
 #endif
 	}

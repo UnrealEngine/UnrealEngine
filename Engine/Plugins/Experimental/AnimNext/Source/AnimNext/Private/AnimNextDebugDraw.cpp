@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextDebugDraw.h"
 
@@ -140,14 +140,13 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	SceneInfoData->OwnerLastRenderTimePtr = nullptr;
 	SceneDesc.ProxyDesc = &SceneProxyDesc;
 	SceneDesc.PrimitiveSceneData = SceneInfoData;
-	SceneDesc.World = InOwner->GetWorld();
 
 	SceneDesc.RenderMatrix = FMatrix::Identity;
 	SceneDesc.AttachmentRootPosition = FVector::ZeroVector;
 	SceneDesc.Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, 1.f);
 	SceneDesc.LocalBounds = SceneDesc.Bounds;
 
-	Scene = SceneDesc.World->Scene;
+	Scene = InOwner->GetWorld()->Scene;
 
 	Scene->AddPrimitive(&SceneDesc);
 }

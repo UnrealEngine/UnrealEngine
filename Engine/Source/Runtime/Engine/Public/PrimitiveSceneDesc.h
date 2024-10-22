@@ -44,7 +44,6 @@ struct FPrimitiveSceneDesc
 	FMatrix RenderMatrix;
 	FVector AttachmentRootPosition;
 
-	UWorld*  World = nullptr;
 	UObject* PrimitiveUObject = nullptr;
 	
 	// @todo: Possibly add uninitialized FStrings in this object to allow overriding the name without having a corresponding UObject
@@ -71,7 +70,12 @@ struct FPrimitiveSceneDesc
 	EComponentMobility::Type GetMobility() { return Mobility; }
 	FMatrix GetRenderMatrix() { return RenderMatrix; }
 	FVector GetActorPositionForRenderer() { return AttachmentRootPosition; }
+	
+	#if !WITH_STATE_STREAM
+	UE_DEPRECATED(5.6, "World should not be used by rendering")
 	UWorld* GetWorld() { return World; }
+	UWorld*  World = nullptr;
+	#endif
 
 	FBoxSphereBounds GetBounds() { return Bounds; }
 	FBoxSphereBounds GetLocalBounds() { return LocalBounds; }
