@@ -129,7 +129,7 @@ DECLARE_DELEGATE_TwoParams(FOnSlotInvalidated, const FSmartObjectClaimHandle&, E
  */
 
 USTRUCT()
-struct FSmartObjectRuntimeSlot
+struct SMARTOBJECTSMODULE_API FSmartObjectRuntimeSlot
 {
 	GENERATED_BODY()
 
@@ -247,7 +247,7 @@ protected:
  * Struct to store and manage state of a runtime instance associated to a given smart object definition
  */
 USTRUCT()
-struct FSmartObjectRuntime
+struct SMARTOBJECTSMODULE_API FSmartObjectRuntime
 {
 	GENERATED_BODY()
 
