@@ -9,7 +9,7 @@
 #include "UObject/UObjectThreadContext.h"
 
 #if WITH_EDITORONLY_DATA
-#include "UObject/PropertyBagRepository.h"
+#include "UObject/PropertyStateTracking.h"
 #endif
 
 namespace UE::CoreUObject::Private
@@ -298,7 +298,7 @@ void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 			if (UNLIKELY(SerializeContext->bTrackUnknownEnumNames))
 			{
-				UE::FPropertyBagRepository::Get().AddUnknownEnumName(SerializeContext->SerializedObject, Enum, UE::FindOriginalType(this), EnumValueName);
+				UE::FUnknownEnumNames(SerializeContext->SerializedObject).Add(Enum, UE::FindOriginalType(this), EnumValueName);
 			}
 		#endif
 		}

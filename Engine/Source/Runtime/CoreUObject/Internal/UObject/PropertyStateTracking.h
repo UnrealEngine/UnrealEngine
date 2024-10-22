@@ -6,9 +6,17 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "Containers/ContainersFwd.h"
+#include "Templates/SharedPointerFwd.h"
+
+class FName;
 class FProperty;
 class FStructuredArchiveRecord;
+class UEnum;
+class UObject;
 class UStruct;
+namespace UE { class FPropertyPathNameTree; }
+namespace UE { class FPropertyTypeName; }
 
 #define UE_API COREUOBJECT_API
 
@@ -47,6 +55,66 @@ bool IsTrackingPropertyValueSerialized(const UStruct* Struct, const void* Data);
 void MarkPropertyValueSerialized(const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex = 0);
 /** Query whether the property value was deserialized for a property in a struct. */
 bool WasPropertyValueSerialized(const UStruct* Struct, const void* Data, const FProperty* Property, int32 ArrayIndex = 0);
+
+/**
+ * A tree of unknown properties found during serialization. Used with bTrackUnknownProperties.
+ */
+class FUnknownPropertyTree
+{
+public:
+	/** Constructs an accessor for the unknown property tree of the owner. */
+	explicit FUnknownPropertyTree(const UObject* Owner);
+
+	/** Finds the existing unknown property path name tree for the owner. */
+	TSharedPtr<FPropertyPathNameTree> Find() const;
+
+	/** Finds the existing unknown property path name tree for the owner or creates one. */
+	TSharedPtr<FPropertyPathNameTree> FindOrCreate();
+
+	/** Destroys the unknown property path name tree for the owner if it has one. */
+	void Destroy();
+
+private:
+	const UObject* Owner = nullptr;
+};
+
+/**
+ * A record of unknown enumerator names found during serialization. Used with bTrackUnknownEnumNames.
+ */
+class FUnknownEnumNames
+{
+public:
+	/** Constructs an accessor for the unknown enum names of the owner. */
+	explicit FUnknownEnumNames(const UObject* Owner);
+
+	/**
+	 * Adds an unknown enumerator name within an enum type.
+	 *
+	 * @param Enum The enum associated with the unknown enumerator. May be null or the wrong type.
+	 * @param EnumTypeName The type name of the enum associated with the unknown enumerator.
+	 * @param EnumValueName The name of the unknown enumerator.
+	 * @note At least one of Enum and EnumTypeName must be valid.
+	 */
+	void Add(const UEnum* Enum, FPropertyTypeName EnumTypeName, FName EnumValueName);
+
+	/**
+	 * Finds unknown enumerator names associated with an enum type.
+	 *
+	 * @param EnumTypeName The type name of the enum containing the unknown names to find.
+	 * @param OutNames Array to assign the unknown names to. Empty on return if no names are found.
+	 * @param bOutHasFlags Assigned to true if the enum is known to have flags, otherwise false.
+	 */
+	void Find(FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const;
+
+	/** True if there are no unknown enumerator names tracked for the owner. */
+	bool IsEmpty() const;
+
+	/** Destroys the unknown property enum names for the owner if it has any. */
+	void Destroy();
+
+private:
+	const UObject* Owner = nullptr;
+};
 
 } // UE
 

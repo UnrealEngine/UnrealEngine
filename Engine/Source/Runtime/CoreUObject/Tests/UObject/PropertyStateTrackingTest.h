@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Object.h"
-#include "InstanceDataObjectUtilsTest.generated.h"
+#include "PropertyStateTrackingTest.generated.h"
 
 UENUM()
 enum ETestInstanceDataObjectBird : uint8
@@ -295,7 +295,19 @@ class UTestInstanceDataObjectClass : public UObject
 
 public:
 	UPROPERTY()
-	int32 Int32 = -1;
+	int32 A[4]{-1, -1, -1, -1};
+
+	UPROPERTY()
+	float B = -1;
+
+	UPROPERTY()
+	int64 C = -1;
+
+	UPROPERTY()
+	int32 D = -1;
+
+	UPROPERTY()
+	int32 E = -1;
 
 	UPROPERTY()
 	FTestInstanceDataObjectStruct Struct;

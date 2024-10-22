@@ -5,17 +5,15 @@
 #if WITH_EDITORONLY_DATA
 
 #include "Containers/Queue.h"
-#include "Misc/StringBuilder.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
-#include "String/ParseTokens.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
-#include "UObject/PropertyPathNameTree.h"
+#include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectThreadContext.h"
@@ -130,12 +128,6 @@ public:
 
 void FPropertyBagRepository::FPropertyBagAssociationData::Destroy()
 {
-	delete Tree;
-	Tree = nullptr;
-
-	delete EnumNames;
-	EnumNames = nullptr;
-
 	if (InstanceDataObject && InstanceDataObject->IsValidLowLevel())
 	{
 		InstanceDataObject = nullptr;
@@ -625,128 +617,6 @@ void FPropertyBagRepository::PostEditChangeChainProperty(const UObject* Object, 
 #endif
 }
 
-// TODO: Create these by class on construction?
-FPropertyPathNameTree* FPropertyBagRepository::FindOrCreateUnknownPropertyTree(const UObject* Owner)
-{
-	FPropertyBagRepositoryLock LockRepo(this);
-	FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner);
-	if (!BagData)
-	{
-		BagData = &AssociatedData.Emplace(Owner);
-	}
-	if (!BagData->Tree)
-	{
-		BagData->Tree = new FPropertyPathNameTree;
-	}
-	return BagData->Tree;
-}
-
-void FPropertyBagRepository::AddUnknownEnumName(const UObject* Owner, const UEnum* Enum, FPropertyTypeName EnumTypeName, FName EnumValueName)
-{
-	check(Owner);
-	checkf(Enum || !EnumTypeName.IsEmpty(), TEXT("AddUnknownEnumName requires an enum or its type name. Owner: %s"), *Owner->GetPathName());
-
-	FPropertyBagRepositoryLock LockRepo(this);
-	FPropertyBagAssociationData& BagData = AssociatedData.FindOrAdd(Owner);
-	if (!BagData.EnumNames)
-	{
-		BagData.EnumNames = new FUnknownEnumNames;
-	}
-
-	BagData.EnumNames->Add(Enum, EnumTypeName, EnumValueName);
-}
-
-void FUnknownEnumNames::Add(const UEnum* Enum, FPropertyTypeName EnumTypeName, FName EnumValueName)
-{
-	check(Enum || !EnumTypeName.IsEmpty());
-
-	if (EnumTypeName.IsEmpty())
-	{
-		FPropertyTypeNameBuilder Builder;
-		Builder.AddPath(Enum);
-		EnumTypeName = Builder.Build();
-	}
-
-	FUnknownEnumNames::FInfo& Info = Enums.FindOrAdd(EnumTypeName);
-
-	TStringBuilder<128> EnumValueString(InPlace, EnumValueName);
-	if (String::FindFirstChar(EnumValueString, TEXT('|')) == INDEX_NONE)
-	{
-		if (int32 ColonIndex = String::FindFirst(EnumValueString, TEXTVIEW("::")); ColonIndex != INDEX_NONE)
-		{
-			Info.Names.Emplace(EnumValueString.ToView().RightChop(ColonIndex + TEXTVIEW("::").Len()));
-		}
-		else
-		{
-			Info.Names.Add(EnumValueName);
-		}
-	}
-	else
-	{
-		Info.bHasFlags = true;
-		String::ParseTokens(EnumValueString, TEXT('|'), [&Info, Enum](FStringView Token)
-		{
-			FName Name(Token);
-			if (!Enum || Enum->GetIndexByName(Name) == INDEX_NONE)
-			{
-				Info.Names.Add(Name);
-			}
-		}, String::EParseTokensOptions::SkipEmpty | String::EParseTokensOptions::Trim);
-	}
-
-	if (!Info.bHasFlags && Enum && Enum->HasAnyEnumFlags(EEnumFlags::Flags))
-	{
-		Info.bHasFlags = true;
-	}
-}
-
-void FPropertyBagRepository::FindUnknownEnumNames(const UObject* Owner, FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const
-{
-	checkf(!EnumTypeName.IsEmpty(), TEXT("FindUnknownEnumNames requires an enum type name. Owner: %s"), *Owner->GetPathName());
-
-	OutNames.Empty();
-	bOutHasFlags = false;
-
-	if (const FUnknownEnumNames* EnumNames = FindUnknownEnumNames(Owner))
-	{
-		EnumNames->Find(EnumTypeName, OutNames, bOutHasFlags);
-	}
-}
-
-const FUnknownEnumNames* FPropertyBagRepository::FindUnknownEnumNames(const UObject* Owner) const
-{
-	check(Owner);
-
-	FPropertyBagRepositoryLock LockRepo(this);
-	const FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner);
-	return BagData ? BagData->EnumNames : nullptr;
-}
-
-void FUnknownEnumNames::Find(FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const
-{
-	OutNames.Empty();
-	bOutHasFlags = false;
-
-	if (const FUnknownEnumNames::FInfo* Info = Enums.Find(EnumTypeName))
-	{
-		OutNames = Info->Names.Array();
-		bOutHasFlags = Info->bHasFlags;
-	}
-}
-
-void FPropertyBagRepository::ResetUnknownEnumNames(const UObject* Owner)
-{
-	check(Owner);
-
-	FPropertyBagRepositoryLock LockRepo(this);
-	FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner);
-	if (BagData)
-	{
-		delete BagData->EnumNames;
-		BagData->EnumNames = nullptr;
-	}
-}
-
 UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive* Archive)
 {
 	FPropertyBagRepositoryLock LockRepo(this);
@@ -945,11 +815,12 @@ FString FPropertyBagRepository::GetReferencerName() const
 void FPropertyBagRepository::CreateInstanceDataObjectUnsafe(UObject* Owner, FPropertyBagAssociationData& BagData, FArchive* Archive)
 {
 	check(!BagData.InstanceDataObject);	// No repeated calls
-	const FPropertyPathNameTree* PropertyTree = BagData.Tree;
-	const FUnknownEnumNames* EnumNames = BagData.EnumNames;
+	TSharedPtr<FPropertyPathNameTree> PropertyTree = FUnknownPropertyTree(Owner).Find();
+	const FUnknownEnumNames EnumNames(Owner);
+	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
 	// construct InstanceDataObject class
 	// TODO: should we put the InstanceDataObject or its class in a package?
-	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree, EnumNames, Owner->GetClass(), GetTransientPackage());
+	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), GetTransientPackage());
 
 	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
 
@@ -996,7 +867,7 @@ void FPropertyBagRepository::CreateInstanceDataObjectUnsafe(UObject* Owner, FPro
 	}
 	else
 	{
-		ensureMsgf(BagData.Tree == nullptr,
+		ensureMsgf(PropertyTree == nullptr,
 			TEXT("Linker missing when generating IDO for an object with unknown properties. The unknown properties will be lost. Path: %s"),
 			*Owner->GetPathName());
 		// copy data from owner to IDO

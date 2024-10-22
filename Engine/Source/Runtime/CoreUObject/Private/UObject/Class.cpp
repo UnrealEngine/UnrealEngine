@@ -37,7 +37,6 @@
 #include "UObject/Interface.h"
 #include "UObject/LinkerPlaceholderClass.h"
 #include "UObject/LinkerPlaceholderFunction.h"
-#include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/PropertyStateTracking.h"
@@ -1611,7 +1610,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 #endif // WITH_TEXT_ARCHIVE_SUPPORT
 		{
 			// Track whether the unknown property tree has been looked up.
-			FPropertyPathNameTree* UnknownPropertyTree = nullptr;
+			TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree;
 			bool bSearchedForUnknownPropertyTree = false;
 
 			// Load tagged properties.
@@ -1870,7 +1869,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						{
 							if (UObject* Object = SerializeContext->SerializedObject)
 							{
-								UnknownPropertyTree = FPropertyBagRepository::Get().FindOrCreateUnknownPropertyTree(Object);
+								UnknownPropertyTree = FUnknownPropertyTree(Object).FindOrCreate();
 							}
 						}
 					}

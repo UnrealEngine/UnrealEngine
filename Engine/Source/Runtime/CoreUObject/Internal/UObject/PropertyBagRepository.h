@@ -6,7 +6,6 @@
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
-#include "UObject/PropertyTypeName.h"
 #include "Templates/FunctionFwd.h"
 
 class UObject;
@@ -17,9 +16,6 @@ namespace UE
 
 #if WITH_EDITORONLY_DATA
 
-class FPropertyPathNameTree;
-class FUnknownEnumNames;
-
 // Singleton class tracking property bag association with objects
 class FPropertyBagRepository : public FGCObject
 {
@@ -27,8 +23,6 @@ class FPropertyBagRepository : public FGCObject
 	{
 		void Destroy();
 
-		FPropertyPathNameTree* Tree = nullptr;
-		FUnknownEnumNames* EnumNames = nullptr;
 		TObjectPtr<UObject> InstanceDataObject = nullptr;
 		bool bNeedsFixup = false;
 	};
@@ -61,41 +55,6 @@ public:
 
 	// Reclaim space - TODO: Hook up to GC.
 	void ShrinkMaps();
-
-	/**
-	 * Finds or creates a property path name tree to collect unknown property paths within the owner.
-	 */
-	FPropertyPathNameTree* FindOrCreateUnknownPropertyTree(const UObject* Owner);
-
-	/**
-	 * Adds an unknown enum name to the names tracked for an object.
-	 *
-	 * @param Owner			The owner to associate the unknown name with.
-	 * @param Enum			The enum associated with the property being serialized. May be null or the wrong type.
-	 * @param EnumTypeName	The type name of the enum containing the unknown name.
-	 * @param EnumValueName	The unknown name to track.
-	 */
-	void AddUnknownEnumName(const UObject* Owner, const UEnum* Enum, FPropertyTypeName EnumTypeName, FName EnumValueName);
-
-	/**
-	 * Finds tracked unknown enum names associated with the object.
-	 *
-	 * @param Owner			The owner associated with the unknown names to find.
-	 * @param EnumTypeName	The type name of the enum containing the unknown names to find.
-	 * @param OutNames		Array to assign the unknown names to. Empty on return if no names are found.
-	 * @param bOutHasFlags	Assigned to true if the enum is known to have flags, otherwise false.
-	 */
-	void FindUnknownEnumNames(const UObject* Owner, FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const;
-
-	/**
-	 * Finds tracked unknown enum names associated with the object, otherwise null.
-	 */
-	const FUnknownEnumNames* FindUnknownEnumNames(const UObject* Owner) const;
-
-	/**
-	 * Resets tracked unknown enum names associated with the object.
-	 */
-	void ResetUnknownEnumNames(const UObject* Owner);
 
 	// Future version for reworked InstanceDataObjects - track InstanceDataObject rather than bag (directly):
 	/**
@@ -194,22 +153,6 @@ private:
 
 	// Instantiate InstanceDataObject within BagData. Returns InstanceDataObject object. 
 	void CreateInstanceDataObjectUnsafe(UObject* Owner, FPropertyBagAssociationData& BagData, FArchive* Archive = nullptr);
-};
-
-class FUnknownEnumNames
-{
-public:
-	void Add(const UEnum* Enum, FPropertyTypeName EnumTypeName, FName EnumValueName);
-	void Find(FPropertyTypeName EnumTypeName, TArray<FName>& OutNames, bool& bOutHasFlags) const;
-
-private:
-	struct FInfo
-	{
-		TSet<FName> Names;
-		bool bHasFlags = false;
-	};
-
-	TMap<FPropertyTypeName, FInfo> Enums;
 };
 
 #endif // WITH_EDITORONLY_DATA
