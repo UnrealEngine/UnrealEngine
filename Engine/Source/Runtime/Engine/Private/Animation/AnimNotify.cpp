@@ -95,13 +95,6 @@ void UAnimNotify::PostLoad()
 #endif
 }
 
-void UAnimNotify::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UAnimNotify::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 #if WITH_EDITOR

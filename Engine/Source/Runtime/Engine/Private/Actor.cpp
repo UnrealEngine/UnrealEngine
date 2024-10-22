@@ -485,13 +485,6 @@ bool AActor::IsAsset() const
 	return IsPackageExternal() && !GetPackage()->HasAnyFlags(RF_Transient) && !HasAnyFlags(RF_Transient | RF_ClassDefaultObject) && IsMainPackageActor() && !GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor);
 }
 
-bool AActor::PreSaveRoot(const TCHAR* InFilename)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	return Super::PreSaveRoot(InFilename);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void AActor::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 	Super::PreSaveRoot(ObjectSaveContext);
@@ -512,13 +505,6 @@ void AActor::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 #endif
 }
 
-void AActor::PostSaveRoot(bool bCleanupIsRequired)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PostSaveRoot(bCleanupIsRequired);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void AActor::PostSaveRoot(FObjectPostSaveRootContext  ObjectSaveContext)
 {
 	Super::PostSaveRoot(ObjectSaveContext);
@@ -535,13 +521,6 @@ void AActor::PostSaveRoot(FObjectPostSaveRootContext  ObjectSaveContext)
 		}
 	}
 #endif
-}
-
-void AActor::PreSave(const ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void AActor::PreSave(FObjectPreSaveContext ObjectSaveContext)

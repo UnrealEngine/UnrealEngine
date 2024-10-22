@@ -41,13 +41,6 @@ void UBaseMediaSource::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 	Super::GetAssetRegistryTags(Context);
 }
 
-void UBaseMediaSource::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UBaseMediaSource::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 #if WITH_EDITORONLY_DATA

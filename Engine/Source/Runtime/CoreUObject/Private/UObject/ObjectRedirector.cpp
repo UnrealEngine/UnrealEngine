@@ -19,13 +19,6 @@
 -----------------------------------------------------------------------------*/
 
 
-void UObjectRedirector::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 // If this object redirector is pointing to an object that won't be serialized anyway, set the RF_Transient flag
 // so that this redirector is also removed from the package.
 void UObjectRedirector::PreSave(FObjectPreSaveContext ObjectSaveContext)

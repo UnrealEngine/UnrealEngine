@@ -1456,24 +1456,11 @@ void UObject::ConditionalPostLoadSubobjects( FObjectInstancingGraph* OuterInstan
 	CheckDefaultSubobjects();
 }
 
-bool UObject::PreSaveRoot(const TCHAR* Filename)
-{
-	return false;
-}
-
 void UObject::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 }
 
-void UObject::PostSaveRoot(bool bCleanupIsRequired)
-{
-}
-
 void UObject::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
-{
-}
-
-void UObject::PreSave(const class ITargetPlatform* TargetPlatform)
 {
 }
 

@@ -1380,13 +1380,6 @@ void UTexture::FinishDestroy()
 #endif
 }
 
-void UTexture::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 #if WITH_EDITOR
 class FTextureDeterminismHelper : public UE::Cook::IDeterminismHelper
 {

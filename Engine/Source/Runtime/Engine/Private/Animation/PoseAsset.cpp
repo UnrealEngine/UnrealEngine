@@ -1005,13 +1005,6 @@ void UPoseAsset::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 }
 
-void UPoseAsset::PreSave(const ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UPoseAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 #if WITH_EDITOR

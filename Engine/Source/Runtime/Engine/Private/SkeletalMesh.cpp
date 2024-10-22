@@ -2258,13 +2258,6 @@ void USkeletalMesh::FinishAsyncTaskInternal(FSkinnedAsyncTaskContext& Context)
 
 #endif // #if WITH_EDITOR
 
-void USkeletalMesh::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USkeletalMesh::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	// check the parent index of the root bone is invalid

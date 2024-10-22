@@ -258,9 +258,6 @@ public:
 	}
 #endif
 
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveContext instead.")
-	COREUOBJECT_API virtual bool PreSaveRoot(const TCHAR* Filename);
-
 	/**
 	 * Called from within SavePackage on the passed in base/root object. The return value of this function will be passed to PostSaveRoot. 
 	 * This is used to allow objects used as a base to perform required actions before saving and cleanup afterwards.
@@ -270,9 +267,6 @@ public:
 	 */
 	COREUOBJECT_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext);
 
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPostSaveContext instead.")
-	COREUOBJECT_API virtual void PostSaveRoot(bool bCleanupIsRequired);
-
 	/**
 	 * Called from within SavePackage on the passed in base/root object. 
 	 * This function is called after the package has been saved and can perform cleanup.
@@ -280,9 +274,6 @@ public:
 	 * @param	ObjectSaveContext Context providing access to parameters of the save and to values from PreSaveRoot
 	 */
 	COREUOBJECT_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext);
-
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveContext instead.")
-	COREUOBJECT_API virtual void PreSave(const class ITargetPlatform* TargetPlatform);
 
 	/**
 	 * Presave function. Gets called once before an object gets serialized for saving. This function is necessary

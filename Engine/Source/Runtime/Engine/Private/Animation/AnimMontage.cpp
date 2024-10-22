@@ -373,13 +373,6 @@ void UAnimMontage::UnregisterOnMontageChanged(void* Unregister)
 }
 #endif	//WITH_EDITOR
 
-void UAnimMontage::PreSave(const class ITargetPlatform* TargetPlatform)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PreSave(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UAnimMontage::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 #if WITH_EDITOR

@@ -1560,13 +1560,6 @@ void UWorld::PreDuplicate(FObjectDuplicationParameters& DupParams)
 	}
 }
 
-bool UWorld::PreSaveRoot(const TCHAR* Filename)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	return Super::PreSaveRoot(Filename);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UWorld::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 	if (!ObjectSaveContext.IsFirstConcurrentSave())
@@ -1594,13 +1587,6 @@ void UWorld::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 		PersistentLevel->UpdateLevelComponents(true);
 		ObjectSaveContext.SetCleanupRequired(true);
 	}
-}
-
-void UWorld::PostSaveRoot(bool bCleanupIsRequired)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::PostSaveRoot(bCleanupIsRequired);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UWorld::PostSaveRoot( FObjectPostSaveRootContext ObjectSaveContext )

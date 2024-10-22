@@ -2307,15 +2307,7 @@ public:
 	ENGINE_API virtual bool IsRuntimeOnly() const { return false; }
 	ENGINE_API virtual bool IsAsset() const override;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveRootContext instead.")
-	ENGINE_API virtual bool PreSaveRoot(const TCHAR* InFilename) override;
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPostSaveRootContext instead.")
-	ENGINE_API virtual void PostSaveRoot(bool bCleanupIsRequired) override;
-	UE_DEPRECATED(5.0, "Use version that takes FObjectPreSaveContext instead.")
-	ENGINE_API virtual void PreSave(const ITargetPlatform* TargetPlatform) override;
-	ENGINE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	ENGINE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	ENGINE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
