@@ -3960,6 +3960,79 @@ void USkinWeightsPaintTool::HammerWeights()
 	Weights.Deformer.SetAllVerticesToBeUpdated();
 }
 
+void USkinWeightsPaintTool::ClampInfluences(const int32 MaxInfluences)
+{
+	if (!ensure(MaxInfluences >= 1))
+	{
+		return;
+	}
+
+	// get all the selected vertices
+	const TArray<VertexIndex>& VerticesToClamp = MeshSelector->GetSelectedVertices();
+	if (VerticesToClamp.IsEmpty())
+	{
+		const FText NotificationText = FText::FromString(TEXT("No vertices were selected. No weights were clamped."));
+		ShowEditorMessage(ELogVerbosity::Error, NotificationText);
+		return;
+	}
+	
+	// create set of weight edits that clamp the smallest influences
+	FMultiBoneWeightEdits ClampedWeightEdits;
+
+	// clamp each vertex to MaxInfluences (discarding the smallest weights)
+	for (const VertexIndex VertexID : VerticesToClamp)
+	{
+		if (Weights.PreChangeWeights[VertexID].Num() <= MaxInfluences)
+		{
+			continue;
+		}
+		
+		VertexWeights WeightsToClamp = Weights.PreChangeWeights[VertexID];
+
+		// sort in descending order by weight
+		Algo::Sort(WeightsToClamp, [](const FVertexBoneWeight& A, const FVertexBoneWeight& B)
+			{
+				return A.Weight > B.Weight; 
+			});
+		// cull all the smallest weights up to MaxInfluences
+		WeightsToClamp.SetNum(MaxInfluences);
+
+		// normalize remaining influences
+		float TotalWeight = 0.f;
+		for (const FVertexBoneWeight& VertexWeight : WeightsToClamp)
+		{
+			TotalWeight += VertexWeight.Weight;
+		}
+		for (FVertexBoneWeight& VertexWeight : WeightsToClamp)
+		{
+			VertexWeight.Weight /= TotalWeight > SMALL_NUMBER ? TotalWeight : 1.f;
+		}
+
+		// remove all current weights (pruning since this operation completely replaces the weight)
+		for (const FVertexBoneWeight& BoneWeight : Weights.PreChangeWeights[VertexID])
+		{
+			constexpr float NewWeight = 0.f;
+			constexpr bool bPruneInfluence = true;
+			ClampedWeightEdits.MergeSingleEdit(BoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
+		}
+
+		// replace weights with clamped and renormalized weights
+		for (const FVertexBoneWeight& ClampedBoneWeight : WeightsToClamp)
+		{
+			const float NewWeight = ClampedBoneWeight.Weight;
+			constexpr bool bPruneInfluence = false;
+			ClampedWeightEdits.MergeSingleEdit(ClampedBoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
+		}
+	}
+	
+	// apply the changes
+	const FText TransactionLabel = LOCTEXT("ClampInfluencesChange", "Clamped influences.");
+	ApplyWeightEditsAsTransaction(ClampedWeightEdits, TransactionLabel);
+
+	// update deformations
+	Weights.Deformer.SetAllVerticesToBeUpdated();
+}
+
 const FString USkinWeightsPaintTool::CopyPasteWeightsIdentifier = TEXT("UNREAL_VERTEX_WEIGHTS:");
 
 void USkinWeightsPaintTool::CopyWeights()
@@ -4850,6 +4923,37 @@ void USkinWeightsPaintTool::SelectAffected() const
 	{
 		// REPLACE selection
 		Selection.SelectedCornerIDs = MoveTemp(AffectedVertices);
+	}
+	
+	// select vertices
+	constexpr bool bBroadcast = true;
+	SelectionMechanic->SetSelection(Selection, bBroadcast);
+	SelectionMechanic->EndChangeAndEmitIfModified();
+	GetToolManager()->EndUndoTransaction();
+}
+
+void USkinWeightsPaintTool::SelectByInfluenceCount(const int32 MinInfluences) const
+{
+	UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic();
+	if (!ensure(SelectionMechanic))
+	{
+		return;
+	}
+	
+	GetToolManager()->BeginUndoTransaction(LOCTEXT("InfluenceCountSelectionChange", "Select by Influence Count"));
+	SelectionMechanic->BeginChange();
+
+	// create selection set
+	FGroupTopologySelection Selection;
+
+	// spin through all vertices and find the ones that have at least MinInfluences number of bones affecting them
+	for (VertexIndex VertexID=0; VertexID<Weights.PreChangeWeights.Num(); ++VertexID)
+	{
+		const VertexWeights& SingleVertexWeights = Weights.PreChangeWeights[VertexID];
+		if (SingleVertexWeights.Num() >= MinInfluences)
+		{
+			Selection.SelectedCornerIDs.Add(VertexID);
+		}
 	}
 	
 	// select vertices

@@ -401,6 +401,10 @@ public:
 	UPROPERTY(Config)
 	float PruneValue = 0.01;
 	UPROPERTY(Config)
+	int32 ClampValue = 8;
+	UPROPERTY(Config)
+	int32 ClampSelectValue = 8;
+	UPROPERTY(Config)
 	float AddStrength = 1.0;
 	UPROPERTY(Config)
 	float ReplaceValue = 1.0;
@@ -738,6 +742,7 @@ public:
 	void AverageWeights(const float Strength);
 	void NormalizeWeights();
 	void HammerWeights();
+	void ClampInfluences(const int32 MaxInfluences);
 
 	// HELPER functions for modifying weights
 	//
@@ -778,6 +783,8 @@ public:
 	bool HasActiveSelectionOnMainMesh();
 	// select all vertices affected by the currently selected bone(s)
 	void SelectAffected() const;
+	// select all vertices affected by at least MinInfluences number of bones
+	void SelectByInfluenceCount(const int32 MinInfluences) const;
 
 	// get the average weight value of each influence on the given vertices
 	void GetInfluences(const TArray<int32>& VertexIndices, TArray<BoneIndex>& OutBoneIndices);

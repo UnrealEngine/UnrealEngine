@@ -556,6 +556,53 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 				})
 			]
 		]
+
+		// SELECT BY INFLUENCE COUNT
+		+SVerticalBox::Slot()
+		[
+			SNew(SHorizontalBox)
+		
+			+SHorizontalBox::Slot()
+			.Padding(2.f, WeightEditVerticalPadding)
+			[
+				SNew(SButton)
+				.IsEnabled_Lambda([this]
+				{
+					// only allow selecting affected vertices on the target/main mesh
+					return ToolSettings->MeshSelectMode == EMeshTransferOption::Target;
+				})
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Text(LOCTEXT("InfluenceCountSelectionButtonLabel", "Influence Count"))
+				.ToolTipText(LOCTEXT("InfluenceCountSelectionTooltip",
+						"Select vertices that are affected by at least N influences."))
+				.OnClicked_Lambda([this]()
+				{
+					Tool->SelectByInfluenceCount(Tool->GetWeightToolProperties()->ClampSelectValue);
+					return FReply::Handled();
+				})
+			]
+
+			+SHorizontalBox::Slot()
+			.Padding(2.f, WeightEditVerticalPadding)
+			[
+				SNew(SSpinBox<float>)
+				.MinValue(1)
+				.MaxValue(24)
+				.Value_Lambda([this]()
+				{
+					return ToolSettings->ClampSelectValue;
+				})
+				.OnValueChanged_Lambda([this](float NewValue)
+				{
+					ToolSettings->ClampSelectValue = NewValue;
+				})
+				.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+				{
+					ToolSettings->SaveConfig();
+				})
+			]
+		]
 	];
 	
 	IDetailCategoryBuilder& EditWeightsCategory = DetailBuilder.EditCategory("Edit Weights", FText::GetEmpty(), ECategoryPriority::Important);
@@ -1116,6 +1163,51 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 			.OnValueChanged_Lambda([this](float NewValue)
 			{
 				ToolSettings->PruneValue = NewValue;
+			})
+			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+			{
+				ToolSettings->SaveConfig();
+			})
+		]
+	];
+
+	// CLAMP INFLUENCES category
+	EditWeightsCategory.AddCustomRow(LOCTEXT("ClampInfluencesRow", "Clamp"), false)
+	.WholeRowContent()
+	[
+		SNew(SHorizontalBox)
+		.IsEnabled_Lambda([this]{ return Tool->HasActiveSelectionOnMainMesh(); })
+
+		+SHorizontalBox::Slot()
+		.Padding(2.f, WeightEditVerticalPadding)
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Center)
+			.Text(LOCTEXT("ClampInfluencesButtonLabel", "Clamp"))
+			.ToolTipText(LOCTEXT("ClampInfluencesButtonTooltip",
+				"Clamp the number of influences to not exceed the target value.\n"
+				"Removes smallest influences first.\n"
+				"This command operates on the selected vertices."))
+			.OnClicked_Lambda([this]()
+			{
+				ToolSettings->WeightTool->ClampInfluences(ToolSettings->ClampValue);
+				return FReply::Handled();
+			})
+		]
+
+		+SHorizontalBox::Slot()
+		.Padding(2.f, WeightEditVerticalPadding)
+		[
+			SNew(SSpinBox<float>)
+			.MinValue(1)
+			.MaxValue(24)
+			.Value_Lambda([this]()
+			{
+				return ToolSettings->ClampValue;
+			})
+			.OnValueChanged_Lambda([this](float NewValue)
+			{
+				ToolSettings->ClampValue = NewValue;
 			})
 			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 			{
