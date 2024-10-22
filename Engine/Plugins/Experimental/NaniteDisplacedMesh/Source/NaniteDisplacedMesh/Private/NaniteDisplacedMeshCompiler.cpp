@@ -228,6 +228,7 @@ void FNaniteDisplacedMeshCompilingManager::PostCompilation(UNaniteDisplacedMesh*
 		}
 
 		NaniteDisplacedMesh->InitResources();
+		NaniteDisplacedMesh->NotifyOnRenderingDataChanged();
 
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package

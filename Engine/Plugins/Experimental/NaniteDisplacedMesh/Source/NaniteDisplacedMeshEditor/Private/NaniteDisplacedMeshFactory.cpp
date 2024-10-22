@@ -134,16 +134,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		if (UNaniteDisplacedMesh* LoadedDisplacedMesh = LoadObject<UNaniteDisplacedMesh>(nullptr, *DisplacedAssetPath, nullptr, LOAD_Quiet))
 		{
 			// Finish loading the object if needed
-			if (LoadedDisplacedMesh->HasAnyFlags(RF_NeedLoad))
-			{
-				if (FLinkerLoad* TextureLinker = LoadedDisplacedMesh->GetLinker())
-				{
-					TextureLinker->Preload(LoadedDisplacedMesh);
-				}
-			}
-
-			LoadedDisplacedMesh->ConditionalPostLoad();
-
+			LoadedDisplacedMesh->GetPackage()->FullyLoad();
 
 			// The asset path may match, but someone could have (incorrectly) directly modified the parameters
 			// on the displaced mesh asset.
