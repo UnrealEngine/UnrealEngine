@@ -22,5 +22,5 @@ void MainCS(
     float4 TexelColor = RWOutputTexture[DispatchThreadId];
     TexelColor.rgb = pow(TexelColor.rgb, GammaPower);
 
-    RWOutputTexture[DispatchThreadId].rgb = TexelColor;
+    RWOutputTexture[DispatchThreadId] = TexelColor;
 }
