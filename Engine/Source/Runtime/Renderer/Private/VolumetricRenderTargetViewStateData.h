@@ -22,7 +22,6 @@ public:
 	~FVolumetricRenderTargetViewStateData();
 
 	void Initialise(
-		FIntPoint& TextureResolutionIn,
 		FIntPoint& ViewRectResolutionIn,
 		int32 Mode,
 		int32 UpsamplingMode,
@@ -43,26 +42,20 @@ public:
 	FRDGTextureRef GetOrCreateVolumetricTracingRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateVolumetricSecondaryTracingRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateVolumetricTracingRTDepth(FRDGBuilder& GraphBuilder);
-	FVector2f GetVolumetricTracingUVScale() const;
 
 	FRDGTextureRef GetDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateDstVolumetricReconstructRTDepth(FRDGBuilder& GraphBuilder);
-	const FIntPoint& GetDstVolumetricReconstructViewRect() const;
-	FVector2f GetDstVolumetricReconstructUVScale() const;
 
 	TRefCountPtr<IPooledRenderTarget> GetDstVolumetricReconstructRT();
 	TRefCountPtr<IPooledRenderTarget> GetDstVolumetricReconstructRTDepth();
 
 	FRDGTextureRef GetOrCreateSrcVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateSrcVolumetricReconstructRTDepth(FRDGBuilder& GraphBuilder);
-	const FIntPoint& GetSrcVolumetricReconstructViewRect() const;
-
 
 	bool GetHistoryValid() const { return bHistoryValid; }
 	const FIntPoint& GetCurrentVolumetricReconstructRTResolution() const { return VolumetricReconstructRTResolution; }
 	const FIntPoint& GetCurrentVolumetricTracingRTResolution() const { return VolumetricTracingRTResolution; }
-	const FIntPoint& GetCurrentVolumetricTracingViewRect() const { return VolumetricTracingViewRect; }
 	const FIntPoint& GetCurrentTracingPixelOffset() const { return CurrentPixelOffset; }
 	const uint32 GetNoiseFrameIndexModPattern() const { return NoiseFrameIndexModPattern; }
 
@@ -95,12 +88,10 @@ private:
 	FIntPoint FullResolution;
 	FIntPoint VolumetricReconstructRTResolution;
 	FIntPoint VolumetricTracingRTResolution;
-	FIntPoint VolumetricTracingViewRect;
 
 	static constexpr uint32 kRenderTargetCount = 2;
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRT[kRenderTargetCount];
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRTDepth[kRenderTargetCount];
-	FIntPoint VolumetricReconstructViewRect[kRenderTargetCount];
 
 	TRefCountPtr<IPooledRenderTarget> VolumetricTracingRT;
 	TRefCountPtr<IPooledRenderTarget> VolumetricSecondaryTracingRT;

@@ -2310,7 +2310,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 		if (bShouldRenderVolumetricCloudBase)
 		{
-			InitVolumetricRenderTargetForViews(GraphBuilder, Views, SceneTextures);
+			InitVolumetricRenderTargetForViews(GraphBuilder, Views);
 		}
 		else
 		{

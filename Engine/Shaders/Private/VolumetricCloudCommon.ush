@@ -77,10 +77,9 @@ float4 GetCloudLuminanceTransmittanceOverFog(
 	float4 NDC, float3 SampledWorldPos, float3 CameraWorldPos,
 	Texture2D<float4> VolumetricCloudColor, SamplerState VolumetricCloudColorSampler,
 	Texture2D<float4> VolumetricCloudDepth, SamplerState VolumetricCloudDepthSampler,
-	float OneOverPreExposure, float4 CurrentVertexFog, float SoftBlendingDistanceKm, float2 UVScale)
+	float OneOverPreExposure, float4 CurrentVertexFog, float SoftBlendingDistanceKm)
 {
 	float2 ScreenUv = (NDC.xy / NDC.ww) * float2(0.5f, -0.5f) + 0.5f;
-	ScreenUv *= UVScale;
 
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM5

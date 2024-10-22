@@ -27,7 +27,6 @@ Texture2D<float4> TracingVolumetricDepthTexture;
 uint4 TracingVolumetricTextureValidCoordRect;
 float4 TracingVolumetricTextureValidUvRect;
 float MinimumDistanceKmToEnableReprojection;
-float2 TracingVolumetricTextureUVScale;
 
 struct FDepthData
 {
@@ -50,7 +49,6 @@ float4 SafeLoadTracingVolumetricTexture(uint2 Coord)
 }
 float4 SafeSampleTracingVolumetricTexture(float2 UV)
 {
-	UV *= TracingVolumetricTextureUVScale.xy;
 	return TracingVolumetricTexture.SampleLevel(LinearTextureSampler, clamp(UV, TracingVolumetricTextureValidUvRect.xy, TracingVolumetricTextureValidUvRect.zw), 0);
 }
 float4 SafeLoadSecondaryTracingVolumetricTexture(uint2 Coord)
@@ -59,7 +57,6 @@ float4 SafeLoadSecondaryTracingVolumetricTexture(uint2 Coord)
 }
 float4 SafeSampleSecondaryTracingVolumetricTexture(float2 UV)
 {
-	UV *= TracingVolumetricTextureUVScale.xy;
 	return SecondaryTracingVolumetricTexture.SampleLevel(LinearTextureSampler, clamp(UV, TracingVolumetricTextureValidUvRect.xy, TracingVolumetricTextureValidUvRect.zw), 0);
 }
 FDepthData SafeLoadTracingVolumetricDepthTexture(uint2 Coord)
@@ -68,7 +65,6 @@ FDepthData SafeLoadTracingVolumetricDepthTexture(uint2 Coord)
 }
 FDepthData SafeSampleTracingVolumetricDepthTexture(float2 UV)
 {
-	UV *= TracingVolumetricTextureUVScale.xy;
 	return GetDepthDataFromVector(TracingVolumetricDepthTexture.SampleLevel(LinearTextureSampler, clamp(UV, TracingVolumetricTextureValidUvRect.xy, TracingVolumetricTextureValidUvRect.zw), 0));
 }
 
@@ -79,7 +75,6 @@ float4 PreviousVolumetricTextureSizeAndInvSize;
 
 uint4 PreviousFrameVolumetricTextureValidCoordRect;
 float4 PreviousFrameVolumetricTextureValidUvRect;
-float2 PreviousFrameVolumetricTextureUVScale;
 
 float HistoryPreExposureCorrection;
 
@@ -90,7 +85,6 @@ float4 SafeLoadPreviousFrameVolumetricTexture(uint2 Coord)
 }
 float4 SafeSamplePreviousFrameVolumetricTexture(float2 UV)
 {
-	UV *= PreviousFrameVolumetricTextureUVScale.xy;
 	float4 Result = PreviousFrameVolumetricTexture.SampleLevel(LinearTextureSampler, clamp(UV, PreviousFrameVolumetricTextureValidUvRect.xy, PreviousFrameVolumetricTextureValidUvRect.zw), 0);
 	return float4(Result.rgb * HistoryPreExposureCorrection, Result.a);
 }
@@ -100,7 +94,6 @@ FDepthData SafeLoadPreviousFrameVolumetricDepthTexture(uint2 Coord)
 }
 FDepthData SafeSamplePreviousFrameVolumetricDepthTexture(float2 UV)
 {
-	UV *= PreviousFrameVolumetricTextureUVScale.xy;
 	return GetDepthDataFromVector(float4(PreviousFrameVolumetricDepthTexture.SampleLevel(LinearTextureSampler, clamp(UV, PreviousFrameVolumetricTextureValidUvRect.xy, PreviousFrameVolumetricTextureValidUvRect.zw), 0).rg, 0.0, 0.0));
 }
 #endif // PERMUTATION_HISTORY_AVAILABLE

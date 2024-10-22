@@ -17,7 +17,7 @@ class FViewInfo;
 struct FSceneWithoutWaterTextures;
 struct FMinimalSceneTextures;
 
-void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FMinimalSceneTextures& SceneTextures);
+void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 void ResetVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 
 void ReconstructVolumetricRenderTarget(
