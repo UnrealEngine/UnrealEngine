@@ -958,6 +958,7 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("DurationSeconds"), Data.Duration },
 				{ TEXT("InitialSearchStarted"), Data.bInitialSearchStarted },
 				{ TEXT("InitialSearchCompleted"), Data.bInitialSearchCompleted },
+				{ TEXT("AdditionalMountSearchInProgress"), Data.bAdditionalMountSearchInProgress },
 			});
 		});
 		Router.OnTelemetry<FGatherTelemetry>([this](const FGatherTelemetry& Data){
