@@ -283,6 +283,7 @@ protected:
 
 	bool bActorPoolingEnabled = true;
 
+	// @todo should use FObjetKey for the map key.
 	TMap<TSubclassOf<AActor>, TArray<TObjectPtr<AActor>>> PooledActors;
 
 	FMassEntityHandleManager_ActorSpawnRequest SpawnRequestHandleManager;

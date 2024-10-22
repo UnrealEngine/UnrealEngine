@@ -228,23 +228,30 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(FConstSt
 
 		if (Pool && Pool->Num() > 0)
 		{
-			AActor* PooledActor = (*Pool)[0];
-			Pool->RemoveAt(0);
-			--NumActorPooled;
-			PooledActor->SetActorHiddenInGame(false);
-			PooledActor->SetActorTransform(SpawnRequest.Transform, false, nullptr, ETeleportType::ResetPhysics);
-
-			IMassActorPoolableInterface::Execute_PrepareForGame(PooledActor);
-
-			if (UMassAgentComponent* AgentComp = PooledActor->FindComponentByClass<UMassAgentComponent>())
+			AActor* PooledActor = nullptr;
+			do
 			{
-				// normally this function gets called from UMassAgentComponent::OnRegister. We need to call it manually here
-				// since we're bringing this actor our of a pool.
-				AgentComp->RegisterWithAgentSubsystem();
-			}
+				PooledActor = Pool->Pop(EAllowShrinking::No);
+				--NumActorPooled;
+			} while (IsValid(PooledActor) == false && Pool->Num() > 0);
 
-			OutSpawnedActor = PooledActor;
-			return ESpawnRequestStatus::Succeeded;
+			if (IsValid(PooledActor))
+			{
+				PooledActor->SetActorHiddenInGame(false);
+				PooledActor->SetActorTransform(SpawnRequest.Transform, false, nullptr, ETeleportType::ResetPhysics);
+
+				IMassActorPoolableInterface::Execute_PrepareForGame(PooledActor);
+
+				if (UMassAgentComponent* AgentComp = PooledActor->FindComponentByClass<UMassAgentComponent>())
+				{
+					// normally this function gets called from UMassAgentComponent::OnRegister. We need to call it manually here
+					// since we're bringing this actor our of a pool.
+					AgentComp->RegisterWithAgentSubsystem();
+				}
+
+				OutSpawnedActor = PooledActor;
+				return ESpawnRequestStatus::Succeeded;
+			}
 		}
 	}
 
