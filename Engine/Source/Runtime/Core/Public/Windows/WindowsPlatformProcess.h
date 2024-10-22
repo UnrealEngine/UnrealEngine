@@ -142,6 +142,7 @@ public:
 	static CORE_API uint32 GetCurrentCoreNumber();
 	static CORE_API void SetThreadAffinityMask( uint64 AffinityMask );
 	static CORE_API void SetThreadName( const TCHAR* ThreadName );
+	static CORE_API void SetThreadPriority(EThreadPriority NewPriority);
 	static CORE_API const TCHAR* BaseDir();
 	static CORE_API const TCHAR* UserDir();
 	static CORE_API const TCHAR* UserTempDir();

@@ -128,13 +128,6 @@ protected:
 		EThreadPriority InThreadPri = TPri_Normal, uint64 InThreadAffinityMask = 0,
 		EThreadCreateFlags InCreateFlags = EThreadCreateFlags::None) override
 	{
-		static bool bOnce = false;
-		if (!bOnce)
-		{
-			bOnce = true;
-			::SetThreadPriority(::GetCurrentThread(), TranslateThreadPriority(TPri_Normal));
-		}
-
 		check(InRunnable);
 		Runnable = InRunnable;
 		ThreadAffinityMask = InThreadAffinityMask;

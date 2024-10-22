@@ -2542,6 +2542,11 @@ namespace WindowsPlatformProcessImpl
 			RealSetThreadDescription(::GetCurrentThread(), lpThreadDescription);
 		}
 	}
+
+	static void SetThreadPriority(int NewPriority)
+	{
+		::SetThreadPriority(::GetCurrentThread(), NewPriority);
+	}
 }
 
 void FWindowsPlatformProcess::SetThreadName( const TCHAR* ThreadName )
@@ -2551,6 +2556,11 @@ void FWindowsPlatformProcess::SetThreadName( const TCHAR* ThreadName )
 	WindowsPlatformProcessImpl::SetThreadDescription(TCHAR_TO_WCHAR(ThreadName));
 
 	WindowsPlatformProcessImpl::SetThreadName(TCHAR_TO_ANSI(ThreadName));
+}
+
+void FWindowsPlatformProcess::SetThreadPriority(EThreadPriority NewPriority)
+{
+	::SetThreadPriority(::GetCurrentThread(), FRunnableThreadWin::TranslateThreadPriority(NewPriority));
 }
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS

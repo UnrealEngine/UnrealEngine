@@ -211,6 +211,7 @@ void FTestRunner::GlobalSetup()
 
 	// Finish setting up the Game Thread, which requires the command line.
 	FPlatformProcess::SetThreadAffinityMask(FPlatformAffinity::GetMainGameMask());
+	FPlatformProcess::SetThreadPriority(FPlatformAffinity::GetGameThreadPriority());
 	FPlatformProcess::SetupGameThread();
 
 	// Always set up GError to handle FatalError, failed assertions, and crashes and other fatal errors.
