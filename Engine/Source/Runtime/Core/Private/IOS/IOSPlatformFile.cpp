@@ -910,7 +910,7 @@ IFileHandle* FIOSPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bo
 	return NULL;
 }
 
-IMappedFileHandle* FIOSPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FIOSPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	FString NormalizedFilename = NormalizeFilename(Filename);
 	
@@ -948,10 +948,11 @@ IMappedFileHandle* FIOSPlatformFile::OpenMapped(const TCHAR* Filename, EOpenRead
 			}
 			uint64 FileSize = FileInfo.st_size;
 
-			return new FIOSMappedFileHandle(Handle, FileSize, FinalPath);
+			return MakeValue(new FIOSMappedFileHandle(Handle, FileSize, FinalPath));
 		}
 	}
-	return NULL;
+	
+	return MakeError(FString::Printf(TEXT("FIOSPlatformFile::OpenMappedEx failed to open file '%s' in '%s' mode"), *NormalizedFilename, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? TEXTVIEW("write") : TEXTVIEW("read")));
 }
 
 bool FIOSPlatformFile::DirectoryExists(const TCHAR* Directory)

@@ -537,6 +537,22 @@ IAsyncReadFileHandle* IPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool b
 	return new FGenericAsyncReadFileHandle(this, Filename, bAllowWrite);
 }
 
+IMappedFileHandle* IPlatformFile::OpenMapped(const TCHAR* Filename)
+{
+	FOpenMappedResult Result = OpenMappedEx(Filename);
+	if (Result.HasError())
+	{
+		return nullptr;
+	}
+
+	return Result.StealValue().Get();
+}
+
+FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+{
+	return MakeError(TEXTVIEW("OpenMappedEx is not implemented on this platform"));
+}
+
 DEFINE_STAT(STAT_AsyncFileMemory);
 DEFINE_STAT(STAT_AsyncFileHandles);
 DEFINE_STAT(STAT_AsyncFileRequests);

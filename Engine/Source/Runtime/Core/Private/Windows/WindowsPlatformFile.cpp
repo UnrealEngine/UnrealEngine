@@ -1508,12 +1508,12 @@ IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 	}
 }
 
-IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	int64 Size = FileSize(Filename);
 	if (Size < 1)
 	{
-		return nullptr;
+		return MakeError(TEXTVIEW("File size is 0"));
 	}
 	uint32 Access = GENERIC_READ;
 	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
@@ -1522,8 +1522,10 @@ IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename, EOpen
 	}
 	uint32 WinFlags = FILE_SHARE_READ;
 	uint32 Create = OPEN_EXISTING;
+	FNormalizedFilename NormalizedFilename = FNormalizedFilename(Filename);
+
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
-	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE Handle = CreateFileW(*NormalizedFilename, Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		TRACE_PLATFORMFILE_END_OPEN(Handle);
@@ -1531,7 +1533,7 @@ IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename, EOpen
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
-		return nullptr;
+		return MakeError(FString::Printf(TEXT("Failed to open file '%s'"), *NormalizedFilename));
 	}
 	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? PAGE_READWRITE : PAGE_READONLY, 0, 0, NULL);
 	if (MappingHandle == NULL)
@@ -1554,9 +1556,9 @@ IMappedFileHandle* FWindowsPlatformFile::OpenMapped(const TCHAR* Filename, EOpen
 #else
 		(void)CloseResult;
 #endif
-		return nullptr;
+		return MakeError(FString::Printf(TEXT("Failed to create file mapping for a file'%s'"), *NormalizedFilename));
 	}
-	return new FMappedFileHandleWindows(Handle, MappingHandle, Size, Filename);
+	return MakeValue(new FMappedFileHandleWindows(Handle, MappingHandle, Size, Filename));
 }
 
 bool FWindowsPlatformFile::DirectoryExists(const TCHAR* Directory)

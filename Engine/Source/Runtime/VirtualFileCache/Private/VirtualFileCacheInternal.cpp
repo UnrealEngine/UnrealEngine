@@ -1303,9 +1303,10 @@ IMappedFileHandle* FFileTable::MapBlockFile(FBlockFile& BlockFile)
 		FRWScopeLock ScopeLock(*BlockFile.FileHandleLock.Get(), SLT_Write);
 		BlockFile.WriteHandle = nullptr;
 
-		// Open for read and write
+		// Open for read and write. Note - this doesn't open a file for write, for read only. Figure it out
 		IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
-		BlockFile.MapHandle = TUniquePtr<IMappedFileHandle>(PlatformFile.OpenMapped(*Path));
+		FOpenMappedResult Result = PlatformFile.OpenMappedEx(*Path);
+		BlockFile.MapHandle = Result.HasError() ? nullptr : Result.StealValue();
 	}
 	return BlockFile.MapHandle.Get();
 }

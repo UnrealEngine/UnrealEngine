@@ -307,7 +307,8 @@ public:
 
 		if (UE::Vulkan::CanMemoryMapChunkedPSOCache())
 		{
-			MappedCacheFile = TUniquePtr<IMappedFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenMapped(*FullCachePath));
+			FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*FullCachePath);
+			MappedCacheFile = Result.HasError() ? nullptr : Result.StealValue();
 			UpdateMapping(LastValidOffset);
 		}
 
@@ -364,7 +365,8 @@ public:
 
 		if (UE::Vulkan::CanMemoryMapChunkedPSOCache() && !MappedCacheFile.IsValid())
 		{
-			MappedCacheFile = TUniquePtr<IMappedFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenMapped(*FullCachePath));
+			FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*FullCachePath);
+			MappedCacheFile = Result.HasError() ? nullptr : Result.StealValue();
 		}
 
 		return bWriteSuccess;

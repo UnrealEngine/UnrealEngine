@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Async/AsyncFileHandleNull.h"
+#include "Async/MappedFileHandle.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -288,8 +289,13 @@ IMappedFileHandle* FPackageResourceManagerFile::OpenMappedHandleToPackage(const 
 	IteratePossibleFiles(PackagePath, FBulkDataCookedIndex::Default, PackageSegment, OutUpdatedPath,
 		[PlatformFile, &Result](const TCHAR* Filename, EPackageExtension Extension)
 		{
-			Result = PlatformFile->OpenMapped(Filename);
-			return Result != nullptr;
+			FOpenMappedResult Value = PlatformFile->OpenMappedEx(Filename);
+			if (Value.HasError())
+			{
+				return false;
+			}
+			Result = Value.StealValue().Get();
+			return true;
 		});
 	return Result;
 }

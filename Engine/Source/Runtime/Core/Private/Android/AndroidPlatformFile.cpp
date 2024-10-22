@@ -1447,7 +1447,7 @@ public:
 		return result;
 	}
 
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
+	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
 	{
 		FString LocalPath;
 		FString AssetPath;
@@ -1460,11 +1460,11 @@ public:
 		if (Handle == -1)
 		{
 			const int ErrNo = errno;
+			FString ErrorStr = FString::Printf(TEXT("FAndroidPlatformFile::OpenMappedEx('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo));
 #if LOG_ANDROID_FILE
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidPlatformFile::OpenMapped('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+			FPlatformMisc::LowLevelOutputDebugString(*ErrorStr);
 #endif
-
-			return nullptr;
+			return MakeError(MoveTemp(ErrorStr));
 		}
 
 		struct stat FileInfo;
@@ -1473,15 +1473,16 @@ public:
 		if (StatResult == -1)
 		{
 			const int ErrNo = errno;
+			FString ErrorStr = FString::Printf(TEXT("FAndroidPlatformFile::OpenMappedEx fstat failed: ('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo));
 
 #if LOG_ANDROID_FILE
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidPlatformFile::OpenMapped fstat failed: ('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+			FPlatformMisc::LowLevelOutputDebugString(*ErrorStr);
 #endif
 
-			return nullptr;
+			return MakeError(MoveTemp(ErrorStr));
 		}
 
-		return new FAndroidMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename);
+		return MakeValue(new FAndroidMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename));
 	}
 
 	virtual int64 FileSize(const TCHAR* Filename) override

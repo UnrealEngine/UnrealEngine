@@ -1226,7 +1226,7 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 	return nullptr;
 }
 
-IMappedFileHandle* FUnixPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	const FString NormalizedFilename = NormalizeFilename(Filename, false);
 
@@ -1235,9 +1235,10 @@ IMappedFileHandle* FUnixPlatformFile::OpenMapped(const TCHAR* Filename, EOpenRea
 	if (Handle == -1)
 	{
 		const int ErrNo = errno;
-		UE_LOG_UNIX_FILE(Warning, TEXT("open('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		FString ErrorStr = FString::Printf(TEXT("open('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOG_UNIX_FILE(Warning, *ErrorStr);
 
-		return nullptr;
+		return MakeError(ErrorStr);
 	}
 	
 	struct stat FileInfo;
@@ -1246,12 +1247,13 @@ IMappedFileHandle* FUnixPlatformFile::OpenMapped(const TCHAR* Filename, EOpenRea
 	if (StatResult == -1)
 	{
 		const int ErrNo = errno;
-		UE_LOG_UNIX_FILE(Warning, TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOG_UNIX_FILE(Warning, ErrorStr);
 
-		return nullptr;
+		return MakeError(ErrorStr);
 	}
 	
-	return new FUnixMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename); 
+	return MakeValue(new FUnixMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename));
 }
 
 bool FUnixPlatformFile::DirectoryExists(const TCHAR* Directory)

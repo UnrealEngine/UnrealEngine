@@ -4,6 +4,8 @@
 
 #if !UE_BUILD_SHIPPING
 
+#include "Async/MappedFileHandle.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogFileOpenOrder, Log, All);
 
 static FPlatformFileOpenLog* GPlatformFileOpenLog = nullptr;
@@ -102,6 +104,11 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 
 	GPlatformFileOpenLog = this;
 	return true;
+}
+
+FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+{
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
 }
 
 void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)

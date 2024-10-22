@@ -20,8 +20,8 @@
 #include "Templates/ValueOrError.h"
 
 class FArchive;
-class IAsyncReadFileHandle;
 class IMappedFileHandle;
+class IAsyncReadFileHandle;
 namespace ELogVerbosity { enum Type : uint8; }
 
 /**
@@ -274,7 +274,7 @@ struct FFileJournalData
 	bool bIsDirectory : 1;
 };
 
-/** Stores custom error messages from the engine along with an optional system error code that can provider more detailed infomation */
+/** Stores custom error messages from the engine along with an optional system error code that can provider more detailed information */
 class FFileSystemError
 {
 public:
@@ -332,6 +332,9 @@ private:
 /** Data structure returned by calls to IPlatformFile::OpenRead */
 using FFileOpenResult = TValueOrError<TUniquePtr<IFileHandle>, FFileSystemError>;
 using FFileOpenAsyncResult = TValueOrError<TUniquePtr<IAsyncReadFileHandle>, FFileSystemError>;
+
+/** Data structure returned by calls to IPlatformFile::OpenMapped */
+using FOpenMappedResult = TValueOrError<TUniquePtr<IMappedFileHandle>, FFileSystemError>;
 
 /**
 * File I/O Interface
@@ -742,16 +745,22 @@ public:
 	/** Open a file for async reading. This call does hit the disk; it is synchronous open. 
 	*
 	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
-	* @param OpenOptions	Allows specifying map to be writable via AllowWrite or be ReadOnly by deafault.
-	* @return Close the file by delete'ing the handle. A non-null return value does mean the file exists. 
+	* @return Close the file by deleting the handle. A non-null return value does mean the file exists. 
 	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
 	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
 	*/
-	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None)
-	{
-		return nullptr;
-	}
+	UE_DEPRECATED(5.6, "Please use OpenMappedEx instead")
+	CORE_API virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename);
 
+	/** Open a file for async reading. This call does hit the disk; it is synchronous open.
+	*
+	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
+	* @param OpenOptions	Allows specifying map to be writable via AllowWrite or be ReadOnly by deafault.
+	* @return Close the file by deleting the handle. A non-null return value does mean the file exists.
+	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
+	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
+	*/
+	CORE_API virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None);
 
 	CORE_API virtual void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
 

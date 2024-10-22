@@ -3,6 +3,7 @@
 #include "HAL/IPlatformFileLogWrapper.h"
 #include "Misc/CoreMisc.h"
 #include "Templates/UniquePtr.h"
+#include "Async/MappedFileHandle.h"
 
 bool bSuppressFileLog = false;
 DEFINE_LOG_CATEGORY(LogPlatformFile);
@@ -85,4 +86,9 @@ FLoggedFileHandle::~FLoggedFileHandle()
 	PlatformFile.OnHandleClosed(Filename);
 #endif
 	FILE_LOG(LogPlatformFile, Log, TEXT("Close %s"), *Filename);
+}
+
+FOpenMappedResult FLoggedPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+{
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
 }

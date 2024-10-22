@@ -928,7 +928,8 @@ IMappedFileHandle* FFileIoStoreReader::GetMappedContainerFileHandle(uint64 TocOf
 		!EnumHasAnyFlags(ContainerFile.ContainerFlags, EIoContainerFlags::Encrypted))
 	{
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-		Partition.MappedFileHandle.Reset(Ipf.OpenMapped(*Partition.FilePath));
+		FOpenMappedResult Result = Ipf.OpenMappedEx(*Partition.FilePath);
+		Partition.MappedFileHandle = Result.HasError() ? nullptr : Result.StealValue();
 	}
 
 	check(Partition.FileSize > 0);

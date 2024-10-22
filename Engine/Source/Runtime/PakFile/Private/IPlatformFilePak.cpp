@@ -3948,14 +3948,13 @@ static void MappedFileTest(const TArray<FString>& Args)
 
 	while (true)
 	{
-		IMappedFileHandle* Handle = FPlatformFileManager::Get().GetPlatformFile().OpenMapped(*TestFile);
+		TUniquePtr<IMappedFileHandle> Handle = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*TestFile).StealValue();
 		IMappedFileRegion *Region = Handle->MapRegion();
 
 		int64 Size = Region->GetMappedSize();
 		const char* Data = (const char *)Region->GetMappedPtr();
 
 		delete Region;
-		delete Handle;
 	}
 
 
@@ -4590,20 +4589,20 @@ bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
 }
 #endif //HAS_PLATFORM_PAK_INSTALL_CHECK
 
-IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	if (!GMMIO_Enable)
 	{
-		return nullptr;
+		return MakeError(TEXTVIEW("Memory mapped IO is not enabled on this platform"));
 	}
 
 #if !UE_BUILD_SHIPPING
 	if (bLookLooseFirst && IsNonPakFilenameAllowed(Filename))
 	{
-		IMappedFileHandle* Handle = LowerLevel->OpenMapped(Filename, OpenOptions);
-		if (Handle != nullptr)
+		FOpenMappedResult Result = LowerLevel->OpenMappedEx(Filename, OpenOptions);
+		if (!Result.HasError())
 		{
-			return Handle;
+			return MakeValue(Result.StealValue());
 		}
 	}
 #endif
@@ -4615,25 +4614,27 @@ IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename, EOpenRead
 	{
 		if (FileEntry.CompressionMethodIndex != 0 || (FileEntry.Flags & FPakEntry::Flag_Encrypted) != 0)
 		{
-			// can't map compressed or encrypted files
-			return nullptr;
+			return MakeError(FString::Printf(TEXT("Can't map compressed or encrypted file '%s'"), Filename));
 		}
 		FScopeLock Lock(&PakEntry->MappedFileHandleCriticalSection);
 		if (!PakEntry->MappedFileHandle)
 		{
-			PakEntry->MappedFileHandle = LowerLevel->OpenMapped(*PakEntry->GetFilename(), OpenOptions);
+			FOpenMappedResult Result = LowerLevel->OpenMappedEx(*PakEntry->GetFilename(), OpenOptions);
+			if (Result.HasError())
+			{
+				return MakeError(Result.GetError().GetMessage());
+			}
+
+			PakEntry->MappedFileHandle = Result.StealValue().Get();
 		}
-		if (!PakEntry->MappedFileHandle)
-		{
-			return nullptr;
-		}
-		return new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename);
+
+		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename));
 	}
 	if (IsNonPakFilenameAllowed(Filename))
 	{
-		return LowerLevel->OpenMapped(Filename, OpenOptions);
+		return LowerLevel->OpenMappedEx(Filename, OpenOptions);
 	}
-	return nullptr;
+	return MakeError(FString::Printf(TEXT("Failed to open mapped file '%s'"), Filename));
 }
 
 IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)

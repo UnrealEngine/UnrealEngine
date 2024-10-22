@@ -652,7 +652,8 @@ TRefCountPtr<FOpenGLProgramBinaryMapping> FOpenGLProgramBinaryCache::GetOrAddFil
 		TUniquePtr<IMappedFileHandle> MappedCacheFile;
 		if(UE::OpenGL::CanMemoryMapGLProgramCache())
 		{
-			MappedCacheFile = TUniquePtr<IMappedFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenMapped(*ProgramCacheFilename));
+			FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*ProgramCacheFilename);
+			MappedCacheFile = Result.HasError() ? nullptr : Result.StealValue();
 		}
 		CurrentMapping = new FOpenGLProgramBinaryMapping(MoveTemp(MappedCacheFile), ProgramCount);
 		MappedCacheFiles.Add(CurrentShaderPipelineProperties.CacheVersionGuid, CurrentMapping);		

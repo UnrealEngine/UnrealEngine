@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/IPlatformFileModule.h"
 #include "Templates/UniquePtr.h"
+#include "Async/MappedFileHandle.h"
 
 DEFINE_LOG_CATEGORY(SandboxFile);
 
@@ -979,18 +980,30 @@ IAsyncReadFileHandle* FSandboxPlatformFile::OpenAsyncRead(const TCHAR* Filename,
 	}
 	return LowerLevel->OpenAsyncRead(Filename, bAllowWrite);
 }
+
 void FSandboxPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority)
 {
 	LowerLevel->SetAsyncMinimumPriority(Priority);
 }
-IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+
+IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename)
+{
+	FOpenMappedResult Result = OpenMappedEx(Filename);
+	if (Result.HasError())
+	{
+		return nullptr;
+	}
+	return Result.StealValue().Get();
+}
+
+FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
 	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
-		return LowerLevel->OpenMapped(*UserFilename, OpenOptions);
+		return LowerLevel->OpenMappedEx(*UserFilename, OpenOptions);
 	}
-	return LowerLevel->OpenMapped(Filename, OpenOptions);
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
 }
 
 /**

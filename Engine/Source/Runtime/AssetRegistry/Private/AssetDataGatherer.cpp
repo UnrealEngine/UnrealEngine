@@ -3500,9 +3500,14 @@ class FMemoryMappedFile
 {
 public:
 	FMemoryMappedFile(const TCHAR* Path)
-		: Handle(FPlatformFileManager::Get().GetPlatformFile().OpenMapped(Path))
-		, Region(Handle ? Handle->MapRegion() : nullptr)
-	{}
+	{
+		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path);
+		if (!Result.HasError())
+		{
+			Handle = Result.StealValue();
+			Region.Reset(Handle->MapRegion());
+		}
+	}
 
 	void Preload(int64 Size = MAX_int64) const
 	{
