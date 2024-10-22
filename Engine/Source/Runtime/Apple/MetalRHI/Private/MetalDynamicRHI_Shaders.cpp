@@ -158,8 +158,8 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
     TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> MemOwner = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
 	if (FPlatformProperties::SupportsMemoryMappedFiles())
 	{
-		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*BinaryShaderFile);
-		MemOwner->MappedCacheFile = Result.HasError() ? nullptr : Result.StealValue();
+		FOpenMappedResult Res = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*BinaryShaderFile);
+		MemOwner->MappedCacheFile = Res.HasError() ? nullptr : Res.StealValue();
 		if (MemOwner->MappedCacheFile.IsValid())
 		{
 			MemOwner->MappedRegion = TUniquePtr<IMappedFileRegion>(MemOwner->MappedCacheFile->MapRegion(0, MemOwner->MappedCacheFile->GetFileSize()));

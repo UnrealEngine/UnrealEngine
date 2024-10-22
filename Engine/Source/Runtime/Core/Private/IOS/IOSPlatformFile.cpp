@@ -944,7 +944,7 @@ FOpenMappedResult FIOSPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 			// check the read path
 			if(fstat(Handle, &FileInfo) == -1)
 			{
-				return NULL;
+				return MakeError(FString::Printf(TEXT("FIOSPlatformFile::OpenMappedEx failed to get file info for file '%s'"), *NormalizedFilename));
 			}
 			uint64 FileSize = FileInfo.st_size;
 
