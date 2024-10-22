@@ -214,6 +214,9 @@ private:
 	/** For the given handle create any movie scene binding for it based upon the current sequencer that's open*/
 	static void CreateBindingIDForHandle(const TSharedPtr<ISequencer>& InSequencer, UTransformableHandle* InHandle);
 
+	/** For the given handle, return true if a binding exists and if that binding represents a spawnable. */
+	static bool IsHandleSpawnable(const TSharedPtr<ISequencer>& InSequencer, const UTransformableHandle* InHandle);
+
 	/** Compensate scale keys when enabling/disabling scaling for parent constraints. */
 	static void CompensateScale(
 		UTickableParentConstraint* InParentConstraint,
