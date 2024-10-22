@@ -293,7 +293,7 @@ static void Finish_texture_update( BINKTEXTURES * ptextures )
 static void update_plane_texture_rect(FRHICommandListImmediate& RHI, FRHITexture* RHITexture, BINKPLANE const* plane, unsigned w, unsigned h)
 {
 	uint32 Stride = 0;
-	unsigned char* TextureMemory = (unsigned char*)GDynamicRHI->LockTexture2D_RenderThread(RHI, RHITexture, 0, RLM_WriteOnly, Stride, false);
+	unsigned char* TextureMemory = (unsigned char*)RHI.LockTexture2D(RHITexture, 0, RLM_WriteOnly, Stride, false);
 
 	if (TextureMemory)
 	{
@@ -309,7 +309,7 @@ static void update_plane_texture_rect(FRHICommandListImmediate& RHI, FRHITexture
 				FMemory::Memcpy(TextureMemory + i * Stride, (char*)plane->Buffer + i * w, w);
 			}
 		}
-		GDynamicRHI->UnlockTexture2D_RenderThread(RHI, RHITexture, 0, false);
+		RHI.UnlockTexture2D(RHITexture, 0, false);
 	}
 }
 

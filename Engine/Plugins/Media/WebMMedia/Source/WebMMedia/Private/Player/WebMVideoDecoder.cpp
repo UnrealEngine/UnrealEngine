@@ -228,7 +228,7 @@ void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(const FConvertParams& Params)
 			int CopyHeight)
 		{
 			uint32 Stride = 0;
-			unsigned char* TextureMemory = (unsigned char*)GDynamicRHI->LockTexture2D_RenderThread(InCommandList, RHITexture, 0, RLM_WriteOnly, Stride, false);
+			unsigned char* TextureMemory = (unsigned char*)InCommandList.LockTexture2D(RHITexture, 0, RLM_WriteOnly, Stride, false);
 
 			if (TextureMemory)
 			{
@@ -244,7 +244,7 @@ void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(const FConvertParams& Params)
 						FMemory::Memcpy(TextureMemory + h * Stride, Image->planes[ImageIndex] + h * Image->stride[ImageIndex], Image->stride[ImageIndex]);
 					}
 				}
-				GDynamicRHI->UnlockTexture2D_RenderThread(InCommandList, RHITexture, 0, false);
+				InCommandList.UnlockTexture2D(RHITexture, 0, false);
 			}
 		};
 
