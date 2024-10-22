@@ -37,6 +37,11 @@ void FMeshPropertyMapEvaluator::Setup(const FMeshBaseBaker& Baker, FEvaluationCo
 	Context.AccumulateMode = EAccumulateMode::Add;
 	Context.DataLayout = DataLayout();
 
+	if (Property == EMeshPropertyMapType::MaterialID || Property == EMeshPropertyMapType::PolyGroupID)
+	{
+		Context.AccumulateMode = EAccumulateMode::Overwrite;
+	}
+
 	Bounds = DetailSampler->GetBounds();
 	for (int32 j = 0; j < 3; ++j)
 	{
@@ -47,56 +52,65 @@ void FMeshPropertyMapEvaluator::Setup(const FMeshBaseBaker& Baker, FEvaluationCo
 		}
 	}
 
-	DefaultValue = FVector3f::Zero();
-	switch (this->Property)
-	{
-	case EMeshPropertyMapType::Position:
-		DefaultValue = PositionToColor(Bounds.Center(), Bounds);
-		break;
-	case EMeshPropertyMapType::FacetNormal:
-		DefaultValue = NormalToColor(FVector3d::UnitZ());
-		break;
-	case EMeshPropertyMapType::Normal:
-		DefaultValue = NormalToColor(FVector3d::UnitZ());
-		break;
-	case EMeshPropertyMapType::UVPosition:
-		DefaultValue = UVToColor(FVector2f::Zero());
-		break;
-	case EMeshPropertyMapType::MaterialID:
-	case EMeshPropertyMapType::PolyGroupID:
-		DefaultValue = FVector3f(LinearColors::LightPink3f());
-		Context.AccumulateMode = EAccumulateMode::Overwrite;
-		break;
-	case EMeshPropertyMapType::VertexColor:
-		DefaultValue = FVector3f::One();
-		break;
-	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DefaultValue = GetDefaultValue(this->Property);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	DefaultValue4f = GetDefaultValue(this->Property);
 }
 
 const TArray<FMeshMapEvaluator::EComponents>& FMeshPropertyMapEvaluator::DataLayout() const
 {
-	static const TArray<EComponents> Layout{ EComponents::Float3 };
+	static const TArray<EComponents> Layout{ EComponents::Float4 };
 	return Layout;
 }
+
+FVector4f FMeshPropertyMapEvaluator::GetDefaultValue(const EMeshPropertyMapType InProperty) const
+{
+	FVector4f Value;
+	switch (InProperty)
+	{
+	case EMeshPropertyMapType::Position:
+		Value = PositionToColor(Bounds.Center(), Bounds);
+		break;
+	case EMeshPropertyMapType::FacetNormal:
+		Value = NormalToColor(FVector3f::UnitZ());
+		break;
+	case EMeshPropertyMapType::Normal:
+		Value = NormalToColor(FVector3f::UnitZ());
+		break;
+	case EMeshPropertyMapType::UVPosition:
+		Value = UVToColor(FVector2f::Zero());
+		break;
+	case EMeshPropertyMapType::MaterialID:
+	case EMeshPropertyMapType::PolyGroupID:
+		Value = FVector4f(LinearColors::LightPink3f(), 1.0f);
+		break;
+	case EMeshPropertyMapType::VertexColor:
+		Value = FVector4f::One();
+		break;
+	}
+	return Value;
+}
+
 
 template <bool bUseDetailNormalMap>
 void FMeshPropertyMapEvaluator::EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData)
 {
 	const FMeshPropertyMapEvaluator* Eval = static_cast<FMeshPropertyMapEvaluator*>(EvalData);
-	const FVector3f SampleResult = Eval->SampleFunction<bUseDetailNormalMap>(Sample);
+	const FVector4f SampleResult = Eval->SampleFunction<bUseDetailNormalMap>(Sample);
 	WriteToBuffer(Out, SampleResult);
 }
 
 void FMeshPropertyMapEvaluator::EvaluateDefault(float*& Out, void* EvalData)
 {
-	WriteToBuffer(Out, FVector3f::Zero());
+	WriteToBuffer(Out, FVector4f::Zero());
 }
 
 void FMeshPropertyMapEvaluator::EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData)
 {
 	// TODO: Move property color space transformation from EvaluateSample/Default to here.
-	Out = FVector4f(In[0], In[1], In[2], 1.0f);
-	In += 3;
+	Out = FVector4f(In[0], In[1], In[2], In[3]);
+	In += 4;
 }
 
 void FMeshPropertyMapEvaluator::EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData)
@@ -107,11 +121,11 @@ void FMeshPropertyMapEvaluator::EvaluateChannel(const int DataIdx, float*& In, f
 }
 
 template <bool bUseDetailNormalMap>
-FVector3f FMeshPropertyMapEvaluator::SampleFunction(const FCorrespondenceSample& SampleData) const
+FVector4f FMeshPropertyMapEvaluator::SampleFunction(const FCorrespondenceSample& SampleData) const
 {
 	const void* DetailMesh = SampleData.DetailMesh;
 	const FVector3d& DetailBaryCoords = SampleData.DetailBaryCoords;
-	FVector3f Color = DefaultValue;
+	FVector4f Color = DefaultValue4f;
 	const int32 DetailTriID = SampleData.DetailTriID;
 
 	switch (this->Property)
@@ -125,7 +139,7 @@ FVector3f FMeshPropertyMapEvaluator::SampleFunction(const FCorrespondenceSample&
 	case EMeshPropertyMapType::FacetNormal:
 	{
 		const FVector3d FacetNormal = DetailSampler->GetTriNormal(DetailMesh, DetailTriID);
-		Color = NormalToColor(FacetNormal);
+		Color = NormalToColor(FVector3f(FacetNormal));
 	}
 	break;
 	case EMeshPropertyMapType::Normal:
@@ -175,7 +189,7 @@ FVector3f FMeshPropertyMapEvaluator::SampleFunction(const FCorrespondenceSample&
 				}
 			}
 
-			Color = NormalToColor(FVector3d(DetailNormal));
+			Color = NormalToColor(DetailNormal);
 		}
 	}
 	break;
@@ -199,14 +213,14 @@ FVector3f FMeshPropertyMapEvaluator::SampleFunction(const FCorrespondenceSample&
 		FVector4f DetailColor;
 		if (DetailSampler->TriBaryInterpolateColor(DetailMesh, DetailTriID, DetailBaryCoords, DetailColor))
 		{
-			Color = FVector3f(DetailColor.X, DetailColor.Y, DetailColor.Z);
+			Color = DetailColor;
 		}
 	}
 	break;
 	case EMeshPropertyMapType::PolyGroupID:
 	{
 		const int32 GroupID = DetailSampler->GetPolyGroupID(DetailMesh, DetailTriID);
-		Color = LinearColors::SelectColor<FVector3f>(GroupID);
+		Color = LinearColors::SelectColor<FVector4f>(GroupID);
 	}
 	break;
 	}
