@@ -479,11 +479,30 @@ bool UVLayout(
 	FProgressCancel* Progress
 )
 {
+	TArray<bool> FaceSelection;
+	int32 NumActive = SetActiveTriangles(&Collection, FaceSelection, true, TargetFaces, WhichMaterials);
+	return UVLayout(TargetUVLayer, Collection, UVRes, GutterSize, FaceSelection, bRecreateUVsForDegenerateIslands, Progress);
+}
+
+
+bool PLANARCUT_API UVLayout(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	int32 UVRes,
+	float GutterSize,
+	TArrayView<bool> FaceSelection,
+	bool bRecreateUVsForDegenerateIslands,
+	FProgressCancel* Progress
+)
+{
 	FProgressCancel::FProgressScope InitScope = FProgressCancel::CreateScopeTo(Progress, .2);
 
-	TArray<bool> ActiveTriangles;
-	int32 NumActive = SetActiveTriangles(&Collection, ActiveTriangles, true, TargetFaces, WhichMaterials);
-	FGeomMesh UVMesh(TargetUVLayer, &Collection, ActiveTriangles, NumActive);
+	int32 NumActive = 0;
+	for (const bool& bSelected : FaceSelection)
+	{
+		NumActive += (bSelected) ? 1 : 0;
+	}
+	FGeomMesh UVMesh(TargetUVLayer, &Collection, FaceSelection, NumActive);
 
 	TArray<TArray<int32>> UVIslands;
 	UE::UVPacking::CreateUVIslandsFromMeshTopology<FGeomMesh>(UVMesh, UVIslands);

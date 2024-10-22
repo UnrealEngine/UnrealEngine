@@ -1,0 +1,113 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Dataflow/GeometryCollectionUVNodes.h"
+#include "GeometryCollection/Facades/CollectionUVFacade.h"
+
+#include "FractureAutoUV.h"
+
+namespace UE::Dataflow
+{
+	void RegisterGeometryCollectionUVNodes()
+	{
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddUVChannelDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAutoUnwrapUVDataflowNode);
+
+		static const FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection|UV", FLinearColor(.1f, 1.f, 0.6f), CDefaultNodeBodyTintColor);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////
+
+FAddUVChannelDataflowNode::FAddUVChannelDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&UVChannel);
+}
+
+void FAddUVChannelDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) || Out->IsA(&UVChannel))
+	{
+		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+		GeometryCollection::Facades::FCollectionUVFacade UVFacade(InCollection);
+
+		int32 NumUVChannel = 0;
+		if (UVFacade.IsValid())
+		{
+			NumUVChannel = UVFacade.GetNumUVLayers();
+		}
+
+		int32 NewUVChannel = NumUVChannel;
+		if (UVFacade.SetNumUVLayers(NumUVChannel + 1))
+		{
+			// init the UV
+			if (TManagedArray<FVector2f>* UVAttribute = UVFacade.FindUVLayer(NewUVChannel))
+			{
+				UVAttribute->Fill(DefaultValue);
+			}
+		}
+		else
+		{
+			// for now if we fail ( we maxed out thenumber of channel for example ), let's use the channel 0 so that it is obvious
+			// todo(dataflow) in the future we should output an error 
+			NewUVChannel = 0;
+		}
+
+		SetValue(Context, MoveTemp(InCollection), &Collection);
+		SetValue(Context, NewUVChannel, &UVChannel);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////
+
+FAutoUnwrapUVDataflowNode::FAutoUnwrapUVDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&FaceSelection);
+	RegisterInputConnection(&UVChannel);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FAutoUnwrapUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const int32 FaceCount = InCollection.NumElements(FGeometryCollection::FacesGroup);
+		if (FaceCount == 0)
+		{
+			// nothing to do : forward and exit 
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		const int32 InUVChannel = GetValue(Context, &UVChannel);
+
+		TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>());
+		check(GeomCollection.IsValid());
+
+		// this is used as reference for the gutter size that is expressed in pixels for a specific resolution 
+		constexpr int32 ReferenceResolution = 4096;
+		constexpr bool bRecreateUVsForDegenerateIslands = true;
+
+		if (IsConnected(&FaceSelection))
+		{
+			UE::PlanarCut::UVLayout(InUVChannel, *GeomCollection, ReferenceResolution, GutterSize,
+				UE::PlanarCut::ETargetFaces::AllFaces, {}, bRecreateUVsForDegenerateIslands, nullptr /* progress */);
+		}
+		else
+		{
+			// All faces
+			UE::PlanarCut::UVLayout(InUVChannel, *GeomCollection, ReferenceResolution, GutterSize,
+				UE::PlanarCut::ETargetFaces::AllFaces, {}, bRecreateUVsForDegenerateIslands, nullptr /* progress */);
+		}
+		
+		SetValue(Context, (const FManagedArrayCollection&)(*GeomCollection), &Collection);
+	}
+}
+

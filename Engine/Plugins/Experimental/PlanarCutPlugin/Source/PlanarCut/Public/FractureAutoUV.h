@@ -104,6 +104,26 @@ bool PLANARCUT_API UVLayout(
 );
 
 /**
+ * Make a UV atlas of non-overlapping UV charts for a geometry collection ( face selection version )
+ *
+ * @param TargetUVLayer		Which UV layer to update with new UV coordinates
+ * @param Collection		The collection to be atlas'd
+ * @param UVRes				Target resolution for the atlas
+ * @param GutterSize		Space to leave between UV islands, in pixels at the target resolution
+ * @param FacesSelection	Which faces to automatically consider for UV island layout
+  * @param bRecreateUVsForDegenerateIslands If true, detect and fix islands that don't have proper UVs (i.e. UVs all zero or otherwise collapsed to a point)
+ */
+bool PLANARCUT_API UVLayout(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	int32 UVRes,
+	float GutterSize,
+	TArrayView<bool> FaceSelection,
+	bool bRecreateUVsForDegenerateIslands = true,
+	FProgressCancel* Progress = nullptr
+);
+
+/**
  * Make a UV atlas of non-overlapping UV charts for a geometry collection
  *
  * @param TargetUVLayer		Which UV layer to update with new UV coordinates
