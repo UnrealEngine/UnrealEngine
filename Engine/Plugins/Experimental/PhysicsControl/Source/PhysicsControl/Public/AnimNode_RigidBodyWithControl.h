@@ -495,6 +495,9 @@ private:
 		FSimulationSpaceData&    OutSimulationSpaceData
 	);
 
+	// Returns true if constraint transforms in the physics asset should be modified to match the current skeleton.
+	bool ShouldApplyPhysicsAssetConditioning() const;
+
 	// Modify Constraint transforms relative to the parent bone to correct for the difference
 	// between the Skeleton used to create the Physics asset and the current skeleton.
 	void TransformConstraintsToMatchSkeletalMesh(
@@ -664,6 +667,9 @@ private:
 
 	// Used by CollectWorldObjects and UpdateWorldGeometry in Task Thread. Only used for a pointer comparison.
 	const AActor* UnsafeOwner;
+
+	// The Skeletal Mesh parsed during the last physics initialization
+	const USkeletalMesh* SkeletalMeshAtLastPhysicsInit = nullptr;
 
 	FBoneContainer CapturedBoneVelocityBoneContainer;
 	FCSPose<FCompactHeapPose> CapturedBoneVelocityPose;

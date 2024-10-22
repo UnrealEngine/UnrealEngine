@@ -178,6 +178,7 @@ FAnimNode_RigidBodyWithControl::FAnimNode_RigidBodyWithControl()
 	, QueryParams(NAME_None, FCollisionQueryParams::GetUnknownStatId())
 	, UnsafeWorld(nullptr)
 	, UnsafeOwner(nullptr)
+	, SkeletalMeshAtLastPhysicsInit(nullptr)
 	, CapturedBoneVelocityBoneContainer()
 	, CapturedBoneVelocityPose()
 	, CapturedFrozenPose()
@@ -433,6 +434,13 @@ void FAnimNode_RigidBodyWithControl::CalculateSimulationSpace(
 		OutSimulationSpaceData.AngularAcc = NetAngAcc.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
 		return;
 	}
+}
+
+bool FAnimNode_RigidBodyWithControl::ShouldApplyPhysicsAssetConditioning() const
+{
+	return (PhysicsAssetConditioningConstraintPosition != MapConstraintsBehaviorType::None)
+		&& (PhysicsAssetConditioningConstraintOrientation != MapConstraintsBehaviorType::None)
+		&& (CVarEnableRigidBodyNodeWithControlMatchingConstraintsToSkeleton.GetValueOnAnyThread() > 0);
 }
 
 void FAnimNode_RigidBodyWithControl::RunPhysicsSimulation(float DeltaSeconds, const FVector& SimSpaceGravity)
@@ -975,6 +983,9 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 		return;
 	}
 
+	// Record the Skeletal Mesh used to initialize physics so that it can be re-initialized if necessary when the Skeletal Mesh changes.
+	SkeletalMeshAtLastPhysicsInit = SkeletalMeshAsset;
+
 	const FReferenceSkeleton& SkelMeshRefSkel = SkeletalMeshAsset->GetRefSkeleton();
 	PhysicsAssetToUse = GetPhysicsAssetToBeUsed(InAnimInstance);
 
@@ -1038,7 +1049,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 			FPhysicsAggregateHandle(),
 			bCreateBodiesInRefPose);
 
-		if (CVarEnableRigidBodyNodeWithControlMatchingConstraintsToSkeleton.GetValueOnAnyThread() > 0)
+		if (ShouldApplyPhysicsAssetConditioning())
 		{
 			TransformConstraintsToMatchSkeletalMesh(SkeletalMeshAsset, PhysicsAssetConditioningConstraintPosition, PhysicsAssetConditioningConstraintOrientation, HighLevelConstraintInstances);
 		}
@@ -1436,10 +1447,15 @@ void FAnimNode_RigidBodyWithControl::SetOverridePhysicsAsset(UPhysicsAsset* Phys
 
 void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstance)
 {
-	// Detect changes in the physics asset to be used. This can happen when using the override
-	// physics asset feature.
+	USkeletalMeshComponent* const SKC = InAnimInstance->GetSkelMeshComponent();
+
+	// Re-initialize physics if the physics asset to be used has changed (This can happen when 
+	// using the override physics asset feature) or if the Skeletal Mesh has changed and Physics
+	// Asset Conditioning is required.
 	UPhysicsAsset* PhysicsAssetToBeUsed = GetPhysicsAssetToBeUsed(InAnimInstance);
-	if (GetPhysicsAsset() != PhysicsAssetToBeUsed)
+	const USkeletalMesh* const SkeletalMeshAsset = (SKC) ? SKC->GetSkeletalMeshAsset() : nullptr;
+
+	if ((GetPhysicsAsset() != PhysicsAssetToBeUsed) || ((SkeletalMeshAsset != SkeletalMeshAtLastPhysicsInit) && ShouldApplyPhysicsAssetConditioning()))
 	{
 		InitPhysics(InAnimInstance);
 
@@ -1456,7 +1472,6 @@ void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstan
 
 	SCOPE_CYCLE_COUNTER(STAT_RigidBodyNodeWithControl_PreUpdate);
 
-	USkeletalMeshComponent* SKC = InAnimInstance->GetSkelMeshComponent();
 	APawn* PawnOwner = InAnimInstance->TryGetPawnOwner();
 	UPawnMovementComponent* MovementComp = PawnOwner ? PawnOwner->GetMovementComponent() : nullptr;
 
