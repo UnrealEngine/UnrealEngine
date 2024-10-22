@@ -88,6 +88,7 @@ public:
 		return TEXT("FLevelSequenceEditorToolkit");
 	}
 
+	virtual void SaveAsset_Execute() override;
 	virtual void OnClose() override;
 	virtual bool CanFindInContentBrowser() const override;
 

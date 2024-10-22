@@ -886,6 +886,11 @@ TSharedRef<SDockTab> FLevelSequenceEditorToolkit::HandleTabManagerSpawnTab(const
 		];
 }
 
+void FLevelSequenceEditorToolkit::SaveAsset_Execute()
+{
+	GetSequencer()->Save();
+}
+
 void FLevelSequenceEditorToolkit::OnClose()
 {
 	UWorld* World = PlaybackContext->GetPlaybackContext()->GetWorld();
