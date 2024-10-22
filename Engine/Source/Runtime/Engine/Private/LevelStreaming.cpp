@@ -1865,6 +1865,12 @@ void ULevelStreaming::AsyncLevelLoadComplete(const FName& InPackageName, UPackag
 					SetWorldAsset(DestinationWorld);
 				}
 			}
+			else
+			{
+				UE_LOG(LogLevelStreaming, Warning, TEXT("Failed to find a world in package '%s'"), *InPackageName.ToString());
+				SetCurrentState(ELevelStreamingState::FailedToLoad);
+				SetShouldBeLoaded(false);
+			}
 		}
 	}
 	else if (Result == EAsyncLoadingResult::Canceled)
