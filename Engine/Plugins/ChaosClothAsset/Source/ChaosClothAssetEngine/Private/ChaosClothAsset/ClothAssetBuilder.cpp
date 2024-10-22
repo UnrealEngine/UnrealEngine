@@ -269,10 +269,13 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 			SoftVertex.Color = PatternRenderColor[VertexIndex].ToFColor(bSRGB);
 
 			const TArray<FVector2f>& RenderUVs = PatternRenderUVs[VertexIndex];
-			for (int32 TexCoord = 0; TexCoord < FMath::Min(RenderUVs.Num(), (int32)MAX_TEXCOORDS); ++TexCoord)
+			FMemory::Memzero(SoftVertex.UVs, sizeof(SoftVertex.UVs));
+			const int32 NumTexCoords = FMath::Min(RenderUVs.Num(), (int32)MAX_TEXCOORDS);
+			for (int32 TexCoord = 0; TexCoord < NumTexCoords; ++TexCoord)
 			{
 				SoftVertex.UVs[TexCoord] = RenderUVs[TexCoord];
 			}
+			LODModel.NumTexCoords = FMath::Max(LODModel.NumTexCoords, (uint32)NumTexCoords);
 
 			// Conform to the platform max number of influences
 			const int32 MaxBoneInfluencesFromUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform) ? MAX_TOTAL_INFLUENCES : EXTRA_BONE_INFLUENCES;

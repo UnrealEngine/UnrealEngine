@@ -394,6 +394,7 @@ namespace UE::Chaos::ClothAsset
 		TArrayView<FLinearColor> RenderColor = ClothPatternFacade.GetRenderColor();
 		TArrayView<TArray<int32>> RenderBoneIndices = ClothPatternFacade.GetRenderBoneIndices();
 		TArrayView<TArray<float>> RenderBoneWeights = ClothPatternFacade.GetRenderBoneWeights();
+		const uint32 NumTexCoords = FMath::Min((uint32)MAX_TEXCOORDS, SkeletalMeshModel.NumTexCoords);
 		for (int32 VertexIndex = 0; VertexIndex < Section.NumVertices; ++VertexIndex)
 		{
 			const FSoftSkinVertex& SoftVertex = Section.SoftVertices[VertexIndex];
@@ -402,8 +403,8 @@ namespace UE::Chaos::ClothAsset
 			RenderNormal[VertexIndex] = SoftVertex.TangentZ;
 			RenderTangentU[VertexIndex] = SoftVertex.TangentX;
 			RenderTangentV[VertexIndex] = SoftVertex.TangentY;
-			RenderUVs[VertexIndex].SetNum(MAX_TEXCOORDS);
-			for (int32 TexCoordIndex = 0; TexCoordIndex < MAX_TEXCOORDS; ++TexCoordIndex)
+			RenderUVs[VertexIndex].SetNum(NumTexCoords);
+			for (uint32 TexCoordIndex = 0; TexCoordIndex < NumTexCoords; ++TexCoordIndex)
 			{
 				RenderUVs[VertexIndex][TexCoordIndex] = SoftVertex.UVs[TexCoordIndex];
 			}
@@ -520,6 +521,7 @@ namespace UE::Chaos::ClothAsset
 		IMeshUtilities::MeshBuildOptions BuildOptions;
 		BuildOptions.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 		BuildOptions.FillOptions(BuildSettings);
+		SkeletalMeshModel.NumTexCoords = SkeletalMeshImportGeometry.NumTexCoords;
 
 		static const FString SkeletalMeshName("ClothAssetStaticMeshImportConvert"); // This is only used by warning messages in the mesh builder.
 		// Build a RefSkeleton with just a root bone. The BuildSkeletalMesh code expects you have a reference skeleton with at least one bone to work.

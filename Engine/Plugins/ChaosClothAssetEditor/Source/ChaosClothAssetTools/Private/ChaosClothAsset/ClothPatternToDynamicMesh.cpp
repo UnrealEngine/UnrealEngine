@@ -35,6 +35,7 @@ public:
 		VertexDataType(VertexDataType),
 		Cloth(ClothFacade)
 	{
+		NumTexCoords = 0;
 		if (PatternIndex == INDEX_NONE)
 		{
 			// All patterns in one dynamic mesh
@@ -43,10 +44,12 @@ public:
 			case EClothPatternVertexType::Render:
 			{
 				const int32 NumVertices = Cloth.GetNumRenderVertices();
-				VertIDs.SetNum(NumVertices);
+				VertIDs.SetNum(NumVertices); 
+				TConstArrayView<TArray<FVector2f>> UVs = Cloth.GetRenderUVs();
 				for (int32 VtxIndex = 0; VtxIndex < NumVertices; ++VtxIndex)
 				{
-					VertIDs[VtxIndex] = VtxIndex;
+					VertIDs[VtxIndex] = VtxIndex; 
+					NumTexCoords = FMath::Max(NumTexCoords, UVs[VtxIndex].Num());
 				}
 				NormalIDs = VertIDs;
 
@@ -132,9 +135,11 @@ public:
 				const int32 NumVertices = Pattern.GetNumRenderVertices();
 				const int32 VertexOffset = Pattern.GetRenderVerticesOffset();
 				VertIDs.SetNum(NumVertices);
+				TConstArrayView<TArray<FVector2f>> UVs = Pattern.GetRenderUVs();
 				for (int32 VtxIndex = 0; VtxIndex < NumVertices; ++VtxIndex)
 				{
 					VertIDs[VtxIndex] = VtxIndex + VertexOffset;
+					NumTexCoords = FMath::Max(NumTexCoords, UVs[VtxIndex].Num());
 				}
 				NormalIDs = VertIDs;
 
@@ -243,7 +248,7 @@ public:
 
 	int32 NumUVLayers() const
 	{
-		return (VertexDataType == EClothPatternVertexType::Render) ? 1 : 0;		// No UVs for Sim mesh
+		return NumTexCoords;
 	}
 
 	int32 NumWeightMapLayers() const
@@ -539,7 +544,7 @@ public:
 	{ 
 		checkf(VertexDataType == EClothPatternVertexType::Render, TEXT("Requested UVs from a Sim mesh"));
 		const TConstArrayView<FVector2f> VertexUVs = Cloth.GetRenderUVs()[UVID];
-		return VertexUVs[LayerID];
+		return VertexUVs.IsValidIndex(LayerID) ? VertexUVs[LayerID] : FVector2f(0.f);
 	}
 
 	bool GetUVTri(int32 LayerID, const TriIDType& TriID, UVIDType& ID0, UVIDType& ID1, UVIDType& ID2) const 
@@ -603,6 +608,7 @@ private:
 	TArray<TriIDType> TriIDs;		// indices into Indices
 	TArray<VertIDType> VertIDs;		// indices into Positions2D or Positions3D
 	TArray<NormalIDType> NormalIDs; // indices into Normals (and all per vertex data other than positions)
+	int32 NumTexCoords;
 	
 	TArray<FName> WeightMapNames;
 
