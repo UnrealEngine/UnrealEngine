@@ -4,6 +4,7 @@
 
 #include "GameFramework/PlayerInput.h"
 #include "InputAction.h"
+#include "GameplayTagContainer.h"
 
 #include "EnhancedPlayerInput.generated.h"
 
@@ -98,8 +99,27 @@ public:
 
 	/** Returns the Time Dilation value that is currently effecting this input. */
 	float GetEffectiveTimeDilation() const;
+
+	/**
+	 * Returns a const ref to the current input mode. 
+	 */
+	const FGameplayTagContainer& GetCurrentInputMode() const;
 	
 protected:
+
+	/**
+	 * Sets the current input mode to be the given NewMode.
+	 * 
+	 * This should only be called by the Enhanced Input subsystem interface, and followed up by a call to RequestRebuildControlMappings.
+	 */
+	void SetCurrentInputMode(const FGameplayTagContainer& NewMode);
+
+	/**
+	 * Returns a mutable reference to the current input mode
+	 *
+	 * This should only be called by the Enhanced Input subsystem interface, and followed up by a call to RequestRebuildControlMappings.
+	 */
+	FGameplayTagContainer& GetCurrentInputMode();
 
 	virtual void EvaluateKeyMapState(const float DeltaTime, const bool bGamePaused, OUT TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) override;
 	virtual void EvaluateInputDelegates(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) override;
@@ -154,8 +174,12 @@ private:
 	template<typename T>
 	void GatherActionEventDataForActionMap(const T& ActionMap, TMap<TObjectPtr<const UInputAction>, FInputActionInstance>& FoundActionEventData) const;
 
-	/** Currently applied key mappings
+	/**
+	 * Currently applied key mappings
 	 * Note: Source reference only. Use EnhancedActionMappings for the actual mappings (with properly instanced triggers/modifiers)
+	 *
+	 * These mapping contexts will only have their mappings processed if the current input mode
+	 * matches the query set on them.
 	 */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputMappingContext>, int32> AppliedInputContexts;
@@ -163,6 +187,13 @@ private:
 	/** This player's version of the Action Mappings */
 	UPROPERTY(Transient)
 	TArray<FEnhancedActionKeyMapping> EnhancedActionMappings;
+
+	/**
+	 * The current input mode that is active on this player. If Input Mapping contexts have requirements
+	 * which this container does not meet, then their mappings will not be applied.
+	 */
+	UPROPERTY(Transient)
+	FGameplayTagContainer CurrentInputMode;
 
 	// Number of active binds by key
 	TMap<FKey, int32> EnhancedKeyBinds;

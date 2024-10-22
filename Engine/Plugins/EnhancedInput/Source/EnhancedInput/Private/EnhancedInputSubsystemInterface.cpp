@@ -274,6 +274,86 @@ void IEnhancedInputSubsystemInterface::RemoveMappingContext(const UInputMappingC
 	}
 }
 
+FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
+{
+	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,		
+		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+		__func__);
+	
+	if (const UEnhancedPlayerInput* Input = GetPlayerInput())
+	{
+		return Input->GetCurrentInputMode();
+	}
+
+	UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, cannot get the current input mode."), __func__);
+	
+	return FGameplayTagContainer {};
+}
+
+void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options)
+{
+	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+		__func__);
+	
+	UEnhancedPlayerInput* Input = GetPlayerInput();
+	if (!Input)
+	{
+		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to set the input mode to '%s'"), __func__, *NewMode.ToString());
+		return;
+	}
+	
+	Input->SetCurrentInputMode(NewMode);
+
+	RequestRebuildControlMappings(Options);
+}
+
+void IEnhancedInputSubsystemInterface::AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options)
+{
+	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+		__func__);
+	
+	UEnhancedPlayerInput* Input = GetPlayerInput();
+	if (!Input)
+	{
+		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to append tags '%s' to the input mode"), __func__, *TagsToAdd.ToString());
+		return;
+	}
+	
+	Input->GetCurrentInputMode().AppendTags(TagsToAdd);
+	
+	RequestRebuildControlMappings(Options);
+}
+
+void IEnhancedInputSubsystemInterface::AddTagToInputMode(const FGameplayTag& TagToAdd, const FModifyContextOptions& Options)
+{
+	AppendTagsToInputMode(FGameplayTagContainer { TagToAdd }, Options);
+}
+
+void IEnhancedInputSubsystemInterface::RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options)
+{
+	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+		__func__);
+	
+	UEnhancedPlayerInput* Input = GetPlayerInput();
+	if (!Input)
+	{
+		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to remove tags '%s' from the input mode"), __func__, *TagsToRemove.ToString());
+		return;
+	}
+
+	Input->GetCurrentInputMode().RemoveTags(TagsToRemove);
+	
+	RequestRebuildControlMappings(Options);
+}
+
+void IEnhancedInputSubsystemInterface::RemoveTagFromInputMode(const FGameplayTag& TagToRemove, const FModifyContextOptions& Options)
+{
+	RemoveTagsFromInputMode(FGameplayTagContainer { TagToRemove }, Options);
+}
+
 void IEnhancedInputSubsystemInterface::RequestRebuildControlMappings(const FModifyContextOptions& Options, EInputMappingRebuildType MappingRebuildType)
 {
 	bMappingRebuildPending = true;
@@ -724,7 +804,11 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		// TODO: Prefer to reset MappingRebuildPending here?
 		return;
 	}
-
+	
+	const FGameplayTagContainer& CurrentInputMode = PlayerInput->GetCurrentInputMode();
+	const bool bInputModeFilteringEnabled = GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering;
+	const bool bIsCurrentInputModeEmpty = CurrentInputMode.IsEmpty();
+	
 	// Clear existing mappings, but retain the mapping array for later processing
 	TArray<FEnhancedActionKeyMapping> OldMappings(MoveTemp(PlayerInput->EnhancedActionMappings));
 	PlayerInput->ClearAllMappings();
@@ -743,7 +827,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		{
 			if (!Pair.Key || !Pair.Value)
 			{
-				UE_LOG(LogEnhancedInput, Error, TEXT("An invalid Mappping Context Redirect specified in '%s'"), PlatformSettings->GetConfigOverridePlatform());
+				UE_LOG(LogEnhancedInput, Error, TEXT("An invalid Mapping Context Redirect specified in '%s'"), PlatformSettings->GetConfigOverridePlatform());
 				continue;
 			}
 			
@@ -791,6 +875,19 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		// Don't apply context specific keys immediately, allowing multiple mappings to the same key within the same context if required.
 		TArray<FKey> ContextAppliedKeys;
 		const UInputMappingContext* MappingContext = ContextPair.Key;
+		
+		// Check if this mapping context can be applied in our current input mode on the player
+		// If it can't, then we will not process its mappings..
+		if (bInputModeFilteringEnabled &&
+			MappingContext->bFilterMappingsByQuery &&
+			!MappingContext->InputModeQuery.Matches(CurrentInputMode))
+		{
+			UE_LOG(LogEnhancedInput, Log, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
+				__func__, *GetNameSafe(MappingContext), *CurrentInputMode.ToString());
+				
+			continue;
+		}
+		
 		TArray<FEnhancedActionKeyMapping> OrderedMappings = ReorderMappings(MappingContext->GetMappings(), PlayerInput->DependentChordActions);
 
 		for (FEnhancedActionKeyMapping& Mapping : OrderedMappings)

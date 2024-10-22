@@ -30,6 +30,7 @@ UEnhancedInputDeveloperSettings::UEnhancedInputDeveloperSettings(const FObjectIn
 	, bEnableUserSettings(false)
 	, bEnableDefaultMappingContexts(true)
 	, bShouldOnlyTriggerLastActionInChord(true)
+	, bEnableInputModeFiltering(true)
 	, bLogOnDeprecatedConfigUsed(true)
 	, bEnableWorldSubsystem(false)
 	, bShouldLogAllWorldSubsystemInputs(false)

@@ -263,6 +263,59 @@ public:
 	virtual void RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
+	 * Returns the current input mode set on Enhanced Input. This mode will control what mappings are 
+	 * currently being processed by the player. If the Input Mapping Context's InputModeQuery is
+	 * not empty and does not match this tag container, then it's mappings will not be processed.
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input")
+	virtual FGameplayTagContainer GetInputMode() const;
+
+	/**
+	 * Sets the current input mode on the player and triggers a rebuild of control mappings.
+	 * 
+	 * @param NewMode The new input mode tag container to use
+	 * @param Options Options for how to treat the control mappings rebuild.
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
+	virtual void SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options = FModifyContextOptions());
+
+	/**
+	 * Appends the given "TagsToAdd" to the current input mode tag container and triggers a rebuild of control mappings.
+	 *  
+	 * @param TagsToAdd	The gameplay tag container to append 
+	 * @param Options	Options for how to treat the control mappings rebuild
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
+	virtual void AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
+
+	/**
+	 * Adds the given "TagToAdd" to the current input mode tag container and triggers a rebuild of control mappings.
+	 * 
+	 * @param TagToAdd	The gameplay tag to add to the current input mode tag container
+	 * @param Options	Options for how to treat the control mappings rebuild
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
+	virtual void AddTagToInputMode(const FGameplayTag& TagToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
+	
+	/**
+	 * Removes tags from the current input mode and triggers a rebuild of control mappings.
+	 * 
+	 * @param TagsToRemove Tags to remove from the current input mode tag container
+	 * @param Options		Options for how to treat the control mappings rebuild
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
+	virtual void RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
+
+	/**
+	 * Removes the given tag from the current input mode and triggers a rebuild of control mappings.
+	 * 
+	 * @param TagToRemove	The tag to remove from the current input mode 
+	 * @param Options		Options for how to treat the control mappings rebuild 
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
+	virtual void RemoveTagFromInputMode(const FGameplayTag& TagToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
+	
+	/**
 	* Flag player for reapplication of all mapping contexts at the end of this frame.
 	* This is called automatically when adding or removing mappings contexts.
 	*

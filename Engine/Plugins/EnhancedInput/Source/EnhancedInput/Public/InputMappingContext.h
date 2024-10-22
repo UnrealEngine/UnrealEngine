@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EnhancedActionKeyMapping.h"
+#include "GameplayTagContainer.h"
 
 #include "InputMappingContext.generated.h"
 
@@ -34,6 +35,26 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
+	/**
+	 * If true, then the InputModeQuery must match the current input mode in order for these mappings to be processed.
+	 * If false, then the mappings on this context will not be filtered by the input mode.
+	 * 
+	 * @Note: bEnableInputModeFiltering must be enabled in the UEnhancedInputDeveloperSettings for this to be considered.
+	 */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditCondition="ShouldShowInputModeQuery()"))
+	bool bFilterMappingsByQuery = false;
+	
+	/**
+	 * Tag Query which will be matched against the current Enhanced Input Subsystem's input mode. 
+	 *
+	 * If this tag query does not match with the current input mode tag container, then the mappings
+	 * will not be processed.
+	 *
+	 * @Note: bEnableInputModeFiltering must be enabled in the UEnhancedInputDeveloperSettings for this to be considered.
+	 */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditCondition="bFilterMappingsByQuery && ShouldShowInputModeQuery()"))
+	FGameplayTagQuery InputModeQuery;
+
 	// Localized context descriptor
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Description", DisplayName = "Description")
 	FText ContextDescription;
@@ -43,6 +64,8 @@ public:
 
 public:
 
+	UFUNCTION()
+	static bool ShouldShowInputModeQuery();
 	
 	virtual void PostLoad() override;
 

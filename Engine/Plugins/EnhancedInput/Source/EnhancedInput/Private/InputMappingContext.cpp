@@ -5,6 +5,7 @@
 #include "EnhancedInputLibrary.h"
 #include "EnhancedInputModule.h"
 #include "PlayerMappableKeySettings.h"
+#include "EnhancedInputDeveloperSettings.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -30,6 +31,11 @@ EDataValidationResult UInputMappingContext::IsDataValid(FDataValidationContext& 
 	return Result;
 }
 #endif	// WITH_EDITOR
+
+bool UInputMappingContext::ShouldShowInputModeQuery()
+{
+	return GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering;
+}
 
 void UInputMappingContext::PostLoad()
 {

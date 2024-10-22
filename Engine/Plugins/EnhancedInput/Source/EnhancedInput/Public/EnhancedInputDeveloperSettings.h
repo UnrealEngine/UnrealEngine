@@ -113,6 +113,19 @@ public:
 	uint8 bShouldOnlyTriggerLastActionInChord : 1;
 
 	/**
+	 * If true, then Enhanced Input will filter which Input Mapping Context mappings are processed
+	 * based on the current value of the "Current Input Mode". If a mapping context's query
+	 * does not match with the current input mode tag container, then its mappings will not be processed.
+	 *
+	 * Default Value is true.
+	 * 
+	 * @see IEnhancedInputSubsystemInterface::RebuildControlMappings
+	 * @see UEnhancedPlayerInput::CurrentInputMode
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input")
+	uint8 bEnableInputModeFiltering : 1;
+	
+	/**
 	 * If true, then a warning will be logged when a UPlayerMappableInputConfig that has been marked as deprecated is used.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input")

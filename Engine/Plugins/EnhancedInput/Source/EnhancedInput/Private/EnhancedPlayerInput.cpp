@@ -277,6 +277,21 @@ float UEnhancedPlayerInput::GetEffectiveTimeDilation() const
 	return 1.0f;
 }
 
+FGameplayTagContainer& UEnhancedPlayerInput::GetCurrentInputMode()
+{
+	return CurrentInputMode;
+}
+
+const FGameplayTagContainer& UEnhancedPlayerInput::GetCurrentInputMode() const
+{
+	return CurrentInputMode;
+}
+
+void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
+{
+	CurrentInputMode = NewMode;
+}
+
 void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool bGamePaused, OUT TArray<TPair<FKey, FKeyState*>>& KeysWithEvents)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_KeyDownPrev);
