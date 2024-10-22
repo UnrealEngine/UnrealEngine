@@ -205,9 +205,25 @@ bool FitsIntoFloat(FVector InValue)
 			InValue.Z < UE_OLD_HALF_WORLD_MAX && InValue.Z > -UE_OLD_HALF_WORLD_MAX);
 }
 
-FNiagaraSceneProxy::FNiagaraSceneProxy(UNiagaraComponent* InComponent)
-	: FPrimitiveSceneProxy(InComponent, InComponent->GetAsset() ? InComponent->GetAsset()->GetFName() : FName())
-	, OcclusionQueryMode(InComponent->GetOcclusionQueryMode())
+FNiagaraSceneProxyDesc::FNiagaraSceneProxyDesc()
+{
+	SystemAsset = nullptr;
+	OcclusionQueryMode = ENiagaraOcclusionQueryMode::Default;
+}
+
+FNiagaraSceneProxyDesc::FNiagaraSceneProxyDesc(UNiagaraComponent& InComponent)
+:	FPrimitiveSceneProxyDesc(&InComponent)
+{
+	SystemAsset = InComponent.GetAsset();
+	OcclusionQueryMode = InComponent.GetOcclusionQueryMode();
+	SystemInstanceController = InComponent.GetSystemInstanceController();
+}
+
+FNiagaraSceneProxyDesc::~FNiagaraSceneProxyDesc() = default;
+
+FNiagaraSceneProxy::FNiagaraSceneProxy(const FNiagaraSceneProxyDesc& Desc)
+	: FPrimitiveSceneProxy(Desc, Desc.SystemAsset ? Desc.SystemAsset->GetFName() : NAME_None)
+	, OcclusionQueryMode(Desc.OcclusionQueryMode)
 {
 	SetWireframeColor(FLinearColor(3.0f, 0.0f, 0.0f));
 
@@ -217,8 +233,8 @@ FNiagaraSceneProxy::FNiagaraSceneProxy(UNiagaraComponent* InComponent)
 	// Optionally enable GDME for Niagara, any caveats are covered below
 	bSupportsParallelGDME = GNiagaraParallelGDME;
 
-	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = InComponent->GetSystemInstanceController();
-	UNiagaraSystem* NiagaraSystem = InComponent->GetAsset();
+	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = Desc.SystemInstanceController;
+	UNiagaraSystem* NiagaraSystem = Desc.SystemAsset;
 	if (SystemInstanceController && NiagaraSystem)
 	{
 		LLM_SCOPE(ELLMTag::Niagara);
@@ -2371,7 +2387,7 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 #endif // UE_WITH_PSO_PRECACHING
 
 	// The constructor will set up the System renderers from the component.
-	FNiagaraSceneProxy* Proxy = new FNiagaraSceneProxy(this);
+	FNiagaraSceneProxy* Proxy = new FNiagaraSceneProxy(FNiagaraSceneProxyDesc(*this));
 	return Proxy;
 }
 

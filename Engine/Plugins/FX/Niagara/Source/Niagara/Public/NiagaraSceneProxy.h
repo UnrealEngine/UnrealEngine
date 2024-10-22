@@ -5,13 +5,28 @@
 #include "Particles/ParticlePerfStats.h"
 #include "PrimitiveSceneProxy.h"
 #include "HeterogeneousVolumeInterface.h"
+#include "PrimitiveSceneProxyDesc.h"
 
 class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraSystemRenderData;
 class UNiagaraComponent;
+class UNiagaraSystem;
+class FNiagaraSystemInstanceController;
 enum class ENiagaraOcclusionQueryMode : uint8;
+using FNiagaraSystemInstanceControllerConstPtr = TSharedPtr<const FNiagaraSystemInstanceController, ESPMode::ThreadSafe>;
 
 #define NIAGARAPROXY_EVENTS_ENABLED	(!STATS && (ENABLE_STATNAMEDEVENTS || CPUPROFILERTRACE_ENABLED))
+
+struct FNiagaraSceneProxyDesc : public FPrimitiveSceneProxyDesc
+{
+	NIAGARA_API FNiagaraSceneProxyDesc();
+	NIAGARA_API FNiagaraSceneProxyDesc(UNiagaraComponent& InComponent);
+	NIAGARA_API ~FNiagaraSceneProxyDesc();
+
+	UNiagaraSystem* SystemAsset;
+	ENiagaraOcclusionQueryMode OcclusionQueryMode;
+	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController;
+};
 
 /**
 * Scene proxy for drawing niagara particle simulations.
@@ -21,7 +36,7 @@ class FNiagaraSceneProxy : public FPrimitiveSceneProxy
 public:
 	NIAGARA_API virtual SIZE_T GetTypeHash() const override;
 
-	NIAGARA_API FNiagaraSceneProxy(UNiagaraComponent* InComponent);
+	NIAGARA_API FNiagaraSceneProxy(const FNiagaraSceneProxyDesc& Desc);
 	NIAGARA_API ~FNiagaraSceneProxy();
 
 	/** Retrieves the render data for a single system */
@@ -62,6 +77,9 @@ public:
 	};
 	const FDynamicData& GetProxyDynamicData()const { return DynamicData; }
 	void SetProxyDynamicData(const FDynamicData& NewData) { DynamicData = NewData; }
+
+	UE_DEPRECATED(5.6, "Use FNiagaraSceneProxyDesc ctor instead")
+	inline FNiagaraSceneProxy(UNiagaraComponent* InComponent) : FNiagaraSceneProxy(FNiagaraSceneProxyDesc(*InComponent)) {}
 
 private:
 	NIAGARA_API void ReleaseRenderThreadResources();
