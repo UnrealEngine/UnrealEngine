@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/MultiBox/SClippingHorizontalBox.h"
+
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/ArrangedChildren.h"
+#include "Layout/LayoutUtils.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
@@ -13,10 +15,10 @@ void SClippingHorizontalBox::OnArrangeChildren( const FGeometry& AllottedGeometr
 	// been called and this method isn't going to behave properly
 	check(WrapButton.IsValid());
 
-	LastClippedIdx = ClippedIdx;
-
-	NumClippedChildren = 0;
 	SHorizontalBox::OnArrangeChildren(AllottedGeometry, ArrangedChildren);
+
+	// Clear our previously clipped widgets. We'll repopulate this below.
+	ClippedWidgets.Reset();
 
 	// Remove children that are clipped by the allotted geometry
 	const int32 NumChildren = ArrangedChildren.Num(); 
@@ -31,7 +33,10 @@ void SClippingHorizontalBox::OnArrangeChildren( const FGeometry& AllottedGeometr
 		const FVector2D BoxPosRounded = FVector2D(FMath::CeilToInt(AbsBoxPos.X - KINDA_SMALL_NUMBER), FMath::CeilToInt(AbsBoxPos.Y - KINDA_SMALL_NUMBER));
 		if (WidgetPosRounded.X > BoxPosRounded.X)
 		{
-			++NumClippedChildren;
+			// Insert the clipped widget at the start of the array to keep the array sorted with
+			// the left-most clipped widget first and the right-most clipped widget last.
+			ClippedWidgets.Insert(CurWidget.Widget.ToWeakPtr(), 0);
+
 			ArrangedChildren.Remove(ChildIdx);
 			IndexClippedAt = ChildIdx;
 		}
@@ -66,18 +71,26 @@ void SClippingHorizontalBox::OnArrangeChildren( const FGeometry& AllottedGeometr
 				const FArrangedWidget& CurWidget = ArrangedChildren[ChildIdx];
 				if (FMath::TruncToInt(CurWidget.Geometry.AbsolutePosition.X + CurWidget.Geometry.GetLocalSize().X * CurWidget.Geometry.Scale) > WrapButtonXPosition)
 				{
-					++NumClippedChildren;
+					// Insert the clipped widget at the start of the array to keep the array sorted with
+					// the left-most clipped widget first and the right-most clipped widget last.
+					ClippedWidgets.Insert(CurWidget.Widget.ToWeakPtr(), 0);
+
 					ArrangedChildren.Remove(ChildIdx);
 				}
 			}
 		}
 		else // No space left for anything including WrapButton
 		{
+			for (int32 ChildIdx = 0; ChildIdx < ArrangedChildren.Num() - 1 /* Exclude the wrap button. */; ++ChildIdx)
+			{
+				const FArrangedWidget& CurWidget = ArrangedChildren[ChildIdx];
+				// Insert the clipped widget at the start of the array to keep the array sorted with
+				// the left-most clipped widget first and the right-most clipped widget last.
+				ClippedWidgets.Insert(CurWidget.Widget.ToWeakPtr(), 0);
+			}
 			ArrangedChildren.Empty();
 		}
 	}
-
-	ClippedIdx = ArrangedChildren.Num() - 1;
 }
 
 int32 SClippingHorizontalBox::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
@@ -103,8 +116,6 @@ void SClippingHorizontalBox::Construct( const FArguments& InArgs )
 	StyleSet = InArgs._StyleSet;
 	StyleName = InArgs._StyleName;
 	bIsFocusable = InArgs._IsFocusable;
-
-	LastClippedIdx = ClippedIdx = INDEX_NONE;
 }
 
 void SClippingHorizontalBox::AddWrapButton()
@@ -157,7 +168,7 @@ void SClippingHorizontalBox::OnWrapButtonOpenChanged(bool bIsOpen)
 
 EActiveTimerReturnType SClippingHorizontalBox::UpdateWrapButtonStatus(double CurrentTime, float DeltaTime)
 {
-	if (LastClippedIdx != ClippedIdx || !WrapButton->IsOpen())
+	if (!WrapButton->IsOpen())
 	{
 		WrapButton->SetIsOpen(false);
 		WrapButtonOpenTimer.Reset();

@@ -776,8 +776,6 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 
 	TSharedPtr<SWidget> FinalWidget;
 
-	const EMultiBlockType BlockType = Block.GetType();
-
 	if (MultiBox->ModifyBlockWidgetAfterMake.IsBound())
 	{
 		FinalWidget = MultiBox->ModifyBlockWidgetAfterMake.Execute(SharedThis(this), Block, BlockWidget);
@@ -828,6 +826,8 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 				[
 					FinalWidgetWithHook
 				];
+
+				FinalMultiBoxWidgets.Add(FinalWidgetWithHook.ToSharedPtr(), BlockRef.ToSharedPtr());
 
 				if (bOverride)
 				{
@@ -888,6 +888,8 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 					FinalWidgetWithHook
 				];
 			}
+
+			FinalMultiBoxWidgets.Add(FinalWidgetWithHook.ToSharedPtr(), BlockRef.ToSharedPtr());
 		}
 		break;
 	case EMultiBoxType::UniformToolBar:
@@ -897,11 +899,15 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 			[
 				FinalWidgetWithHook
 			];
+
+			FinalMultiBoxWidgets.Add(FinalWidgetWithHook.ToSharedPtr(), BlockRef.ToSharedPtr());
 		}
 		break;
 	case EMultiBoxType::ButtonRow:
 		{
 			TileViewWidgets.Add( FinalWidget.ToSharedRef() );
+
+			FinalMultiBoxWidgets.Add(FinalWidget, BlockRef.ToSharedPtr());
 		}
 		break;
 	case EMultiBoxType::Menu:
@@ -925,6 +931,8 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 					FinalWidget.ToSharedRef()
 				]
 			];
+
+			FinalMultiBoxWidgets.Add(FinalWidget, BlockRef.ToSharedPtr());
 		}
 		break;
 	}
@@ -1379,17 +1387,31 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 TSharedRef<SWidget> SMultiBoxWidget::OnWrapButtonClicked()
 {
 	FMenuBuilder MenuBuilder(true, MultiBox->GetLastCommandList(), TSharedPtr<FExtender>(), false, GetStyleSet());
-	{
-		if (ClippedVerticalBox)
-		{
-			MenuBuilder.SetCheckBoxStyle("ClippingVerticalBox.Check");
-		}
-		const TArray< TSharedRef< const FMultiBlock > >& Blocks = MultiBox->GetBlocks();
 
-		int32 BlockIdx = ClippedHorizontalBox ? ClippedHorizontalBox->GetClippedIndex() : ClippedVerticalBox->GetClippedIndex();
-		for (; BlockIdx < Blocks.Num(); ++BlockIdx)
+	if (ClippedVerticalBox)
+	{
+		MenuBuilder.SetCheckBoxStyle("ClippingVerticalBox.Check");
+	}
+
+	const TArray<TWeakPtr<SWidget>> ClippedWidgets = ClippedHorizontalBox ? ClippedHorizontalBox->GetClippedWidgets()
+																		  : ClippedVerticalBox->GetClippedWidgets();
+
+	for (const TWeakPtr<SWidget>& WeakClippedWidget : ClippedWidgets)
+	{
+		const TSharedPtr<SWidget> ClippedWidget = WeakClippedWidget.Pin();
+		if (!ClippedWidget)
 		{
-			Blocks[BlockIdx]->CreateMenuEntry(MenuBuilder);
+			continue;
+		}
+
+		// Find the block of the clipped widget and add it to the menu.
+		for (const TPair<TSharedPtr<SWidget>, TSharedPtr<const FMultiBlock>>& Pair : FinalMultiBoxWidgets)
+		{
+			if (ClippedWidget == Pair.Key)
+			{
+				Pair.Value->CreateMenuEntry(MenuBuilder);
+				break;
+			}
 		}
 	}
 

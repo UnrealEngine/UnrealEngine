@@ -22,10 +22,11 @@ void SClippingVerticalBox::OnArrangeChildren( const FGeometry& AllottedGeometry,
 	// been called and this method isn't going to behave properly
 	check(WrapButton.IsValid());
 
-	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
-	LastClippedIdx = ClippedIdx;
+	ClippedWidgets.Empty();
+	ClippedIndices.Empty();
 
-	NumClippedChildren = 0;
+	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
+
 	SVerticalBox::OnArrangeChildren(AllottedGeometry, ArrangedChildren);
 
 	// Remove children that are clipped by the allotted geometry
@@ -49,7 +50,11 @@ void SClippingVerticalBox::OnArrangeChildren( const FGeometry& AllottedGeometry,
 		
 		if ( CurrentWidgetMaxY > AllottedGeometry.Size.Y)
 		{
-			++NumClippedChildren;
+			// Insert the clipped widget at the start of the array to keep the array sorted with
+			// the top-most clipped widget first and the bottom-most clipped widget last.
+			ClippedWidgets.Insert(CurrentWidget.Widget.ToWeakPtr(), 0);
+			ClippedIndices.Add(ChildIdx);
+
 			ArrangedChildren.Remove(ChildIdx);
 		}
 		else if (LastToolBarButtonIndex == ChildIdx)
@@ -62,8 +67,6 @@ void SClippingVerticalBox::OnArrangeChildren( const FGeometry& AllottedGeometry,
 	FVector2D Size = ArrangedButton.Geometry.GetLocalSize();
 	Size.Y = OverflowButtonSize;
 	ArrangedButton.Geometry = AllottedGeometry.MakeChild(Size, FSlateLayoutTransform(AllottedGeometry.GetLocalSize() - Size));
-
-	ClippedIdx = ArrangedChildren.Num() - 1;
 }
 
 int32 SClippingVerticalBox::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
@@ -90,13 +93,10 @@ void SClippingVerticalBox::Construct( const FArguments& InArgs )
 	StyleName = InArgs._StyleName;
 	bIsFocusable = InArgs._IsFocusable;
 	SelectedIndex = InArgs._SelectedIndex;
-
-	LastClippedIdx = ClippedIdx = INDEX_NONE;
 }
 
 void SClippingVerticalBox::AddWrapButton()
 {
-
 	InitializeWrapButton( WrapButton, false );
 	InitializeWrapButton( SelectedWrapButton, true );
 
@@ -137,15 +137,16 @@ void SClippingVerticalBox::InitializeWrapButton( TSharedPtr<SComboButton>& Butto
 	SelectedStyle.SetPressedPadding( 0 );
 	SelectedStyle.SetNormal( FSlateRoundedBoxBrush( FStyleColors::Primary, 4.f,
 		FLinearColor(0, 0, 0, .8), 0.5) );
-	
+
 	// Construct the wrap button used in toolbars and menu bars
 	// Always allow this to be focusable to prevent the menu from collapsing during interaction
+	// clang-format off
 	Button =
 		SNew( SComboButton )
 		.HasDownArrow( false )
 		.Visibility_Lambda( [this, bCreateSelectedAppearance] ()
 		{
-			bool bShowingSelected = SelectedIndex.Get() > LastClippedIdx - 1;
+			const bool bShowingSelected = ClippedIndices.Contains(SelectedIndex.Get());
 			if ( bCreateSelectedAppearance )
 			{
 				return bShowingSelected ? EVisibility::Visible : EVisibility::Collapsed;				
@@ -184,6 +185,7 @@ void SClippingVerticalBox::InitializeWrapButton( TSharedPtr<SComboButton>& Butto
 				]
 			
 		];
+	// clang-format on
 }
 
 void SClippingVerticalBox::OnWrapButtonOpenChanged(bool bIsOpen)
@@ -201,7 +203,7 @@ void SClippingVerticalBox::OnWrapButtonOpenChanged(bool bIsOpen)
 
 EActiveTimerReturnType SClippingVerticalBox::UpdateWrapButtonStatus(double CurrentTime, float DeltaTime)
 {
-	if (LastClippedIdx != ClippedIdx || !WrapButton->IsOpen())
+	if (!WrapButton->IsOpen())
 	{
 		WrapButton->SetIsOpen(false);
 		WrapButtonOpenTimer.Reset();

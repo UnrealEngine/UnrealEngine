@@ -47,8 +47,10 @@ public:
 	/** Adds the wrap button */
 	void AddWrapButton();
 
-	/** Returns to index of the first clipped child/block */
-	int32 GetClippedIndex() { return ClippedIdx; }
+	TArray<TWeakPtr<SWidget>> GetClippedWidgets() const
+	{
+		return ClippedWidgets;
+	}
 
 private:
 	void OnWrapButtonOpenChanged(bool bIsOpen);
@@ -72,21 +74,13 @@ private:
 	/** Callback for when the wrap button is clicked */
 	FOnGetContent OnWrapButtonClicked;
 
-	/** Index of the first clipped child/block */
-	mutable int32 ClippedIdx;
-
-	mutable int32 LastClippedIdx;
-
-	/** Number of clipped children not including the wrap button */
-	mutable int32 NumClippedChildren;
-
 	TSharedPtr<FActiveTimerHandle> WrapButtonOpenTimer;
 
 	/** Can the wrap button be focused? */
-	bool bIsFocusable;
+	bool bIsFocusable = true;
 
 	/** The style to use */
-	const ISlateStyle* StyleSet;
+	const ISlateStyle* StyleSet = nullptr;
 
 	/** the button style for the clipped content button when nothing within the clipped content is selected */
 	FButtonStyle Style;
@@ -101,4 +95,7 @@ private:
 	mutable int32 LastToolBarButtonIndex = INDEX_NONE;
 
 	FName StyleName;
+
+	mutable TArray<TWeakPtr<SWidget>> ClippedWidgets;
+	mutable TArray<int32> ClippedIndices;
 };

@@ -949,6 +949,9 @@ private:
 	/** The multibox widgets that are contained, linked to their searchable text hierarchies. */
 	TMap<TSharedPtr<SWidget>, TArray<FText>> MultiBoxWidgets;
 
+	/** The final multibox widgets as they were added to the UI, linked to their original MultiBlocks. */
+	TMap<TSharedPtr<SWidget>, TSharedPtr<const FMultiBlock>> FinalMultiBoxWidgets;
+
 	/** The set of searchable blocks found in this multibox sub-menus that were collected and flatten in this multibox to support recursively searching this multibox hierarchy. */
 	TMap<TSharedPtr<const FMultiBlock>, TSharedPtr<FFlattenSearchableBlockInfo>> FlattenSearchableBlocks;
 

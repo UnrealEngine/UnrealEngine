@@ -3,9 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Styling/CoreStyle.h"
 #include "Framework/SlateDelegates.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
 
 class FArrangedChildren;
@@ -40,8 +40,10 @@ public:
 	/** Adds the wrap button */
 	void AddWrapButton();
 
-	/** Returns to index of the first clipped child/block */
-	int32 GetClippedIndex() { return ClippedIdx; }
+	TArray<TWeakPtr<SWidget>> GetClippedWidgets() const
+	{
+		return ClippedWidgets;
+	}
 
 private:
 	void OnWrapButtonOpenChanged(bool bIsOpen);
@@ -54,22 +56,16 @@ private:
 	/** Callback for when the wrap button is clicked */
 	FOnGetContent OnWrapButtonClicked;
 
-	/** Index of the first clipped child/block */
-	mutable int32 ClippedIdx;
-
-	mutable int32 LastClippedIdx;
-
-	/** Number of clipped children not including the wrap button */
-	mutable int32 NumClippedChildren;
-
 	TSharedPtr<FActiveTimerHandle> WrapButtonOpenTimer;
 
 	/** Can the wrap button be focused? */
-	bool bIsFocusable;
+	bool bIsFocusable = true;
 
 	float WrapButtonWidth = 0.0f; // Fixed width, initialized after button creation
 
 	/** The style to use */
-	const ISlateStyle* StyleSet;
+	const ISlateStyle* StyleSet = nullptr;
 	FName StyleName;
+
+	mutable TArray<TWeakPtr<SWidget>> ClippedWidgets;
 };
