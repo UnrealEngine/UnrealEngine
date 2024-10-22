@@ -215,7 +215,11 @@ export class IPC {
 			if (desc.path) {
 				const stream = getStreamFromPath(desc.path)
 				if (stream) {
-					return graph.findNodeForStream(stream)
+					try {
+						return graph.findNodeForStream(stream)
+					}
+					catch {						
+					}
 				}
 			}
 			return null
