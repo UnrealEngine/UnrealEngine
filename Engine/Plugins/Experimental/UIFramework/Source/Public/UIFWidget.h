@@ -51,9 +51,6 @@ private:
 	UPROPERTY(BlueprintReadWrite, Getter = "IsHitTestVisible", Setter = "SetHitTestVisible", Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
 	bool bIsHitTestVisible = true;
 
-	UPROPERTY(BlueprintReadWrite, ReplicatedUsing = "OnRep_RenderOpacity", Getter, Setter, Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
-	double RenderOpacity = 1.0;
-
 public:
 	//~ Begin UObject
 	virtual bool IsSupportedForNetworking() const override
@@ -152,9 +149,6 @@ public:
 	bool IsHitTestVisible() const;
 	void SetHitTestVisible(bool bInHitTestVisible);
 
-	double GetRenderOpacity() const;
-	void SetRenderOpacity(double InRenderOpacity);
-
 protected:
 	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget)
 	{
@@ -173,8 +167,6 @@ private:
 	void OnRep_IsEnabled();
 	UFUNCTION()
 	void OnRep_Visibility();
-	UFUNCTION()
-	void OnRep_RenderOpacity();
 
 	void AuthoritySetWidgetTreeOwner(IUIFrameworkWidgetTreeOwner* InWidgetTreeOwner)
 	{

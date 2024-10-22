@@ -207,19 +207,6 @@ void UUIFrameworkWidget::SetHitTestVisible(bool bInHitTestVisible)
 	}
 }
 
-double UUIFrameworkWidget::GetRenderOpacity() const
-{
-	return RenderOpacity;
-}
-
-void UUIFrameworkWidget::SetRenderOpacity(double InRenderOpacity)
-{
-	if (RenderOpacity != InRenderOpacity)
-	{
-		RenderOpacity = InRenderOpacity;
-	}
-}
-
 void UUIFrameworkWidget::OnRep_IsEnabled()
 {
 	if (LocalUMGWidget)
@@ -233,13 +220,5 @@ void UUIFrameworkWidget::OnRep_Visibility()
 	if (LocalUMGWidget)
 	{
 		LocalUMGWidget->SetVisibility(Visibility);
-	}
-}
-
-void UUIFrameworkWidget::OnRep_RenderOpacity()
-{
-	if (LocalUMGWidget)
-	{
-		LocalUMGWidget->SetRenderOpacity((float)RenderOpacity);
 	}
 }
