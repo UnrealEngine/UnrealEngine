@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMDebugger.h"
 
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"

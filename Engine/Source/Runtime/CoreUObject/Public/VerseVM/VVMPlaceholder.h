@@ -77,7 +77,7 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	VValue Follow();
+	COREUOBJECT_API VValue Follow();
 
 	// TODO: For perf, think through if FIFO or LIFO will be faster.
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension)

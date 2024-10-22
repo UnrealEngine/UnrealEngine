@@ -46,8 +46,8 @@ struct VRestValue
 		return Value.Get().IsRoot();
 	}
 
-	VValue Get(FAllocationContext Context);
-	VValue GetSlow(FAllocationContext Context);
+	COREUOBJECT_API VValue Get(FAllocationContext Context);
+	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 
 	bool operator==(const VRestValue& Other) const;
 
