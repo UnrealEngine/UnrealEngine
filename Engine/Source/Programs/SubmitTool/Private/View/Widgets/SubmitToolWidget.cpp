@@ -363,7 +363,6 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 			SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "Button")
 				.OnClicked(this, &SubmitToolWidget::CopyAllLogsClicked)
-				.IsEnabled_Lambda([this]() { return !ModelInterface->IsValidationRunning(); })
 				[
 					SNew(STextBlock)
 						.MinDesiredWidth(130)
@@ -893,6 +892,8 @@ FReply SubmitToolWidget::CopyAllLogsClicked()
 	}
 
 	FSubmitToolUtils::CopyDiagnosticFilesToClipboard(Files);
+
+	UE_LOG(LogSubmitTool,Display, TEXT("Log files have been copied to the clipboard"));
 	return FReply::Handled();
 }
 #endif

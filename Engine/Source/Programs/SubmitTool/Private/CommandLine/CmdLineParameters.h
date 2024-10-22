@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "CmdLineParameter.h"
+#include "Misc/Paths.h"
 
 namespace FSubmitToolCmdLine
 {
@@ -53,6 +54,8 @@ namespace FSubmitToolCmdLine
 				OutValue[0] = FChar::ToUpper(OutValue[0]);
 			}
 			#endif
+			
+			FPaths::NormalizeDirectoryName(OutValue);
 		}),
 		MakeShared<FCmdLineParameter>(ParameterFile, false, TEXT("Submit tool parameters XML override.")),
 	};

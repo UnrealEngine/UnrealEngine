@@ -18,7 +18,8 @@
 FString FSubmitToolUtils::GetLocalAppDataPath()
 {
 #if PLATFORM_WINDOWS
-	const FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
+	FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
+	FPaths::NormalizeDirectoryName(LocalAppData);
 #elif PLATFORM_MAC
 	const FString LocalAppData = FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")), TEXT("Library"), TEXT("Application Support"));
 #elif PLATFORM_LINUX

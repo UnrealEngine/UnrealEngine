@@ -16,7 +16,29 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	bool bValid = true;
 
 	bValid &= CheckHeaderAndCppInDifferentChangelist(OtherChangelistsStates);
-	bValid &= CheckForFilesInUncontrolledCLFile();
+	
+	bool bCLHasAssets = false;
+	const FString UAssetExt(TEXT(".uasset"));
+	const FString UMapExt(TEXT(".umap"));
+	const FString UPluginExt(TEXT(".uplugin"));
+	for (FSourceControlStateRef FileInCL : InFilteredFilesInCL)
+	{
+		const FString& Filename = FileInCL->GetFilename();
+
+		if (Filename.EndsWith(UAssetExt, ESearchCase::IgnoreCase)
+			|| Filename.EndsWith(UMapExt, ESearchCase::IgnoreCase)
+			|| Filename.EndsWith(UPluginExt, ESearchCase::IgnoreCase))
+		{
+			bCLHasAssets = true;
+			break;
+		}
+	}
+
+	if (bCLHasAssets)
+	{
+		// Only check for uncontrolled CL files when having assets in the CL we want to submit
+		bValid &= CheckForFilesInUncontrolledCLFile();
+	}
 
 	ValidationFinished(bValid);
 	return true;
