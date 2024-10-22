@@ -999,7 +999,7 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FORCEINLINE FOpResult AddImpl(OpType& Op)
+	FOpResult AddImpl(OpType& Op)
 	{
 		VValue LeftSource = GetOperand(Op.LeftSource);
 		VValue RightSource = GetOperand(Op.RightSource);
