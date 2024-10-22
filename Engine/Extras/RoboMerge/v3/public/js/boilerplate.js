@@ -47,6 +47,30 @@ function createErrorMessage(xhr, error) {
 		return `HTTP ${xhr.status}: ${error}`;
 }
 
+function promptFor(map) {
+	var result = {};
+	var success = true;
+	$.each(Object.keys(map), function(_, key) {
+		if (success) {
+			var p = map[key];
+			var dflt = "";
+			if (typeof(p) === "object") {
+				dflt = p.default || "";
+				p = p.prompt || key;
+			}
+
+			var data = prompt(p, dflt);
+			if (data === null) {
+				success = false;
+			}
+			else {
+				result[key] = data;
+			}
+		}
+	});
+	return success ? result : null;
+}
+
 // Add way to prompt the user on leave/reload before the perform an action
 function addOnBeforeUnload(message) {
 	$( window ).on("beforeunload", function() {
