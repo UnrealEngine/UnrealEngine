@@ -53,6 +53,7 @@ protected:
 #if WITH_EDITOR
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
+	virtual void PostDuplicate(const bool bDuplicateForPIE) override;
 #endif // WITH_EDITOR
 
 public:

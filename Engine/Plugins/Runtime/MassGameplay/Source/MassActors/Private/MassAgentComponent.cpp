@@ -62,6 +62,12 @@ void UMassAgentComponent::PostLoad()
 		bAutoRegister = bAutoRegisterInEditorMode || GetWorld()->IsGameWorld();
 	}
 }
+
+void UMassAgentComponent::PostDuplicate(const bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	EntityConfig.PostDuplicate(bDuplicateForPIE);
+}
 #endif // WITH_EDITOR
 
 void UMassAgentComponent::OnRegister()
