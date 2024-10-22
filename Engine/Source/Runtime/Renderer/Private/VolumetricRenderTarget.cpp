@@ -46,6 +46,11 @@ static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetPreferAsyncCompute(
 	TEXT("Whether to prefer using async compute to generate volumetric cloud render targets."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetViewRect(
+	TEXT("r.VolumetricRenderTarget.ViewRect"), 1,
+	TEXT("Enable ViewRect support: does not reallocate new render targets when dynamic resolution changes"),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetReprojectionBoxConstraint(
 	TEXT("r.VolumetricRenderTarget.ReprojectionBoxConstraint"), 0,
 	TEXT("Whether reprojected data should be constrained to the new incoming cloud data neighborhod value."),
@@ -131,17 +136,20 @@ static uint32 GetTraceDownsampleFactor(int32 Mode)
 	return 2;
 }
 
-static void GetTextureSafeUvCoordBound(FRDGTextureRef Texture, FUintVector4& TextureValidCoordRect, FVector4f& TextureValidUvRect)
+static void GetTextureSafeUvCoordBound(const FIntPoint& TextureViewRect, FRDGTextureRef Texture, FUintVector4& TextureValidCoordRect, FVector4f& TextureValidUvRect, FVector2f& UVScale)
 {
 	FIntVector TexSize = Texture->Desc.GetSize();
+    UVScale.X = (float)TextureViewRect.X / (float)TexSize.X;
+    UVScale.Y = (float)TextureViewRect.Y / (float)TexSize.Y;
+
 	TextureValidCoordRect.X = 0;
 	TextureValidCoordRect.Y = 0;
-	TextureValidCoordRect.Z = TexSize.X - 1;
-	TextureValidCoordRect.W = TexSize.Y - 1;
+	TextureValidCoordRect.Z = TextureViewRect.X - 1;
+	TextureValidCoordRect.W = TextureViewRect.Y - 1;
 	TextureValidUvRect.X = 0.51f / float(TexSize.X);
 	TextureValidUvRect.Y = 0.51f / float(TexSize.Y);
-	TextureValidUvRect.Z = (float(TexSize.X) - 0.51f) / float(TexSize.X);
-	TextureValidUvRect.W = (float(TexSize.Y) - 0.51f) / float(TexSize.Y);
+	TextureValidUvRect.Z = (float(TextureViewRect.X) - 0.51f) / float(TexSize.X);
+	TextureValidUvRect.W = (float(TextureViewRect.Y) - 0.51f) / float(TexSize.Y);
 };
 
 static bool AnyViewRequiresProcessing(TArrayView<FViewInfo> Views)
@@ -172,9 +180,14 @@ FVolumetricRenderTargetViewStateData::FVolumetricRenderTargetViewStateData()
 	, FullResolution(FIntPoint::ZeroValue)
 	, VolumetricReconstructRTResolution(FIntPoint::ZeroValue)
 	, VolumetricTracingRTResolution(FIntPoint::ZeroValue)
+	, VolumetricTracingViewRect(FIntPoint::ZeroValue)
 {
 	VolumetricReconstructRTDownsampleFactor = 0;
 	VolumetricTracingRTDownsampleFactor = 0;
+	for (uint32 i = 0; i < kRenderTargetCount; ++i)
+	{
+		VolumetricReconstructViewRect[i] = FIntPoint::ZeroValue;
+	}
 }
 
 FVolumetricRenderTargetViewStateData::~FVolumetricRenderTargetViewStateData()
@@ -182,11 +195,18 @@ FVolumetricRenderTargetViewStateData::~FVolumetricRenderTargetViewStateData()
 }
 
 void FVolumetricRenderTargetViewStateData::Initialise(
+	FIntPoint& TextureResolutionIn,
 	FIntPoint& ViewRectResolutionIn,
 	int32 InMode,
 	int32 InUpsamplingMode,
 	bool bCameraCut)
 {
+	FIntPoint TextureResolutionInCopy(TextureResolutionIn);
+	if (CVarVolumetricRenderTargetViewRect.GetValueOnAnyThread() == 0)
+	{
+		TextureResolutionInCopy = ViewRectResolutionIn;
+	}
+
 	// Update internal settings
 	Mode = FMath::Clamp(InMode, 0, 3);
 	UpsamplingMode = Mode == 2 || Mode == 3 ? 2 : FMath::Clamp(InUpsamplingMode, 0, 4); // if we are using mode 2 then we cannot intersect with depth and upsampling should be 2 (simple on/off intersection)
@@ -208,12 +228,12 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 
 		// We always reallocate on a resolution change to adapt to dynamic resolution scaling.
 		// TODO allocate once at max resolution and change source and destination coord/uvs/rect.
-		if (FullResolution != ViewRectResolutionIn || GetMainDownsampleFactor(Mode) != VolumetricReconstructRTDownsampleFactor || GetTraceDownsampleFactor(Mode) != VolumetricTracingRTDownsampleFactor)
+		if (FullResolution != TextureResolutionInCopy || GetMainDownsampleFactor(Mode) != VolumetricReconstructRTDownsampleFactor || GetTraceDownsampleFactor(Mode) != VolumetricTracingRTDownsampleFactor)
 		{
 			VolumetricReconstructRTDownsampleFactor = GetMainDownsampleFactor(Mode);
 			VolumetricTracingRTDownsampleFactor = GetTraceDownsampleFactor(Mode);
 
-			FullResolution = ViewRectResolutionIn;
+			FullResolution = TextureResolutionInCopy;
 			VolumetricReconstructRTResolution = FIntPoint::DivideAndRoundUp(FullResolution, VolumetricReconstructRTDownsampleFactor);							// Half resolution
 			VolumetricTracingRTResolution = FIntPoint::DivideAndRoundUp(VolumetricReconstructRTResolution, VolumetricTracingRTDownsampleFactor);	// Half resolution of the volumetric buffer
 
@@ -222,6 +242,9 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 			VolumetricSecondaryTracingRT.SafeRelease();
 			VolumetricTracingRTDepth.SafeRelease();
 		}
+
+		VolumetricReconstructViewRect[CurrentRT] = FIntPoint::DivideAndRoundUp(ViewRectResolutionIn, VolumetricReconstructRTDownsampleFactor);							// Half resolution
+		VolumetricTracingViewRect = FIntPoint::DivideAndRoundUp(VolumetricReconstructViewRect[CurrentRT], VolumetricTracingRTDownsampleFactor);	// Half resolution of the volumetric buffer
 
 		FIntVector CurrentTargetResVec = VolumetricReconstructRT[CurrentRT].IsValid() ? VolumetricReconstructRT[CurrentRT]->GetDesc().GetSize() : FIntVector::ZeroValue;
 		FIntPoint CurrentTargetRes = FIntPoint::DivideAndRoundUp(FullResolution, VolumetricReconstructRTDownsampleFactor);
@@ -340,6 +363,12 @@ FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricTracin
 	return GraphBuilder.RegisterExternalTexture(VolumetricTracingRTDepth);
 }
 
+FVector2f FVolumetricRenderTargetViewStateData::GetVolumetricTracingUVScale() const
+{
+	return FVector2f(float(VolumetricTracingViewRect.X) / float(VolumetricTracingRTResolution.X), 
+					 float(VolumetricTracingViewRect.Y) / float(VolumetricTracingRTResolution.Y));
+}
+
 FRDGTextureRef FVolumetricRenderTargetViewStateData::GetDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder)
 {
 	return VolumetricReconstructRT[CurrentRT].IsValid() ? GraphBuilder.RegisterExternalTexture(VolumetricReconstructRT[CurrentRT]) : nullptr;
@@ -385,6 +414,17 @@ TRefCountPtr<IPooledRenderTarget> FVolumetricRenderTargetViewStateData::GetDstVo
 	return VolumetricReconstructRTDepth[CurrentRT];
 }
 
+const FIntPoint& FVolumetricRenderTargetViewStateData::GetDstVolumetricReconstructViewRect() const
+{
+	return VolumetricReconstructViewRect[CurrentRT];
+}
+
+FVector2f FVolumetricRenderTargetViewStateData::GetDstVolumetricReconstructUVScale() const
+{
+	return FVector2f(float(VolumetricReconstructViewRect[CurrentRT].X) / float(VolumetricReconstructRTResolution.X), 
+					 float(VolumetricReconstructViewRect[CurrentRT].Y) / float(VolumetricReconstructRTResolution.Y));
+}
+
 FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateSrcVolumetricReconstructRT(FRDGBuilder& GraphBuilder)
 {
 	check(VolumetricReconstructRTResolution != FIntPoint::ZeroValue); // check that initialization has been done at least once
@@ -399,6 +439,11 @@ FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateSrcVolumetricRec
 
 	check(VolumetricReconstructRT[1u - CurrentRT].IsValid());
 	return GraphBuilder.RegisterExternalTexture(VolumetricReconstructRTDepth[1u - CurrentRT]);
+}
+
+const FIntPoint& FVolumetricRenderTargetViewStateData::GetSrcVolumetricReconstructViewRect() const
+{
+	return VolumetricReconstructViewRect[1u - CurrentRT];
 }
 
 static float GetVolumetricBufferResolutionScale(uint32 VRTMode)
@@ -445,7 +490,16 @@ FUintVector4 FVolumetricRenderTargetViewStateData::GetTracingCoordToFullResPixel
 	FSceneRenderer implementation.
 =============================================================================*/
 
-void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views)
+FIntPoint ComputeVolumetricBufferResolution(const FIntPoint& InViewRect, int32 VRTMode)
+{
+	FIntPoint OutViewRect = InViewRect;
+	const float VolumetricRenderTargetScale = GetVolumetricBufferResolutionScale(VRTMode);
+	OutViewRect.X = FMath::RoundToInt((float)OutViewRect.X * VolumetricRenderTargetScale);
+	OutViewRect.Y = FMath::RoundToInt((float)OutViewRect.Y * VolumetricRenderTargetScale);
+	return OutViewRect;
+}
+
+void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FMinimalSceneTextures& SceneTextures)
 {
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
@@ -461,11 +515,11 @@ void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FV
 
 		int32 VRTMode = FMath::Clamp(CVarVolumetricRenderTargetMode.GetValueOnRenderThread(), 0, 3);
 
-		FIntPoint ViewRect = ViewInfo.ViewRect.Size();
-		const float VolumetricRenderTargetScale = GetVolumetricBufferResolutionScale(VRTMode);
-		ViewRect.X = FMath::RoundToInt((float)ViewRect.X * VolumetricRenderTargetScale);
-		ViewRect.Y = FMath::RoundToInt((float)ViewRect.Y * VolumetricRenderTargetScale);
+		FIntPoint SceneTexturesExtent = ComputeVolumetricBufferResolution(SceneTextures.Config.Extent, VRTMode);
+		FIntPoint ViewRect = ComputeVolumetricBufferResolution(ViewInfo.ViewRect.Size(), VRTMode);
+
 		VolumetricCloudRT.Initialise(	// TODO this is going to reallocate a buffer each time dynamic resolution scaling is applied 
+			SceneTexturesExtent,
 			ViewRect,
 			VRTMode,
 			CVarVolumetricRenderTargetUpsamplingMode.GetValueOnAnyThread(),
@@ -473,8 +527,9 @@ void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FV
 
 		FViewUniformShaderParameters ViewVolumetricCloudRTParameters = *ViewInfo.CachedViewUniformShaderParameters;
 		{
-			const FIntPoint& VolumetricReconstructResolution = VolumetricCloudRT.GetCurrentVolumetricReconstructRTResolution();
 			const FIntPoint& VolumetricTracingResolution = VolumetricCloudRT.GetCurrentVolumetricTracingRTResolution();
+			const FIntPoint& VolumetricReconstructViewRect = VolumetricCloudRT.GetDstVolumetricReconstructViewRect();
+			const FIntPoint& VolumetricTracingViewRect = VolumetricCloudRT.GetCurrentVolumetricTracingViewRect();
 			const FIntPoint& CurrentPixelOffset = VolumetricCloudRT.GetCurrentTracingPixelOffset();
 			const uint32 VolumetricReconstructRTDownSample = VolumetricCloudRT.GetVolumetricReconstructRTDownsampleFactor();
 			const uint32 VolumetricTracingRTDownSample = VolumetricCloudRT.GetVolumetricTracingRTDownsampleFactor();
@@ -484,18 +539,16 @@ void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FV
 			FViewMatrices ViewMatrices = ViewInfo.ViewMatrices;
 			ViewMatrices.HackRemoveTemporalAAProjectionJitter();
 
-			float DownSampleFactor = float(VolumetricReconstructRTDownSample * VolumetricTracingRTDownSample);
-
 			// Offset to the correct half resolution pixel
 			FVector2D CenterCoord = FVector2D(VolumetricReconstructRTDownSample / 2.0f);
 			FVector2D TargetCoord = FVector2D(CurrentPixelOffset) + FVector2D(0.5f, 0.5f);
-			FVector2D OffsetCoord = (TargetCoord - CenterCoord) * (FVector2D(-2.0f, 2.0f) / FVector2D(VolumetricReconstructResolution));
+			FVector2D OffsetCoord = (TargetCoord - CenterCoord) * (FVector2D(-2.0f, 2.0f) / FVector2D(VolumetricReconstructViewRect));
 			ViewMatrices.HackAddTemporalAAProjectionJitter(OffsetCoord);
 
 			ViewInfo.SetupViewRectUniformBufferParameters(
 				ViewVolumetricCloudRTParameters,
 				VolumetricTracingResolution,
-				FIntRect(0, 0, VolumetricTracingResolution.X, VolumetricTracingResolution.Y),
+				FIntRect(0, 0, VolumetricTracingViewRect.X, VolumetricTracingViewRect.Y),
 				ViewMatrices,
 				ViewInfo.PrevViewInfo.ViewMatrices // This could also be changed if needed
 			);
@@ -545,12 +598,14 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ViewViewRectMin)
 		SHADER_PARAMETER(int32, DownSampleFactor)
 		SHADER_PARAMETER(int32, VolumetricRenderTargetMode)
+		SHADER_PARAMETER(FVector2f, TracingVolumetricTextureUVScale)
 		SHADER_PARAMETER(FUintVector4, TracingVolumetricTextureValidCoordRect)
 		SHADER_PARAMETER(FVector4f, TracingVolumetricTextureValidUvRect)
 		SHADER_PARAMETER(FUintVector4, PreviousFrameVolumetricTextureValidCoordRect)
 		SHADER_PARAMETER(FVector4f, PreviousFrameVolumetricTextureValidUvRect)
 		SHADER_PARAMETER(float, MinimumDistanceKmToEnableReprojection)
 		SHADER_PARAMETER(float, HistoryPreExposureCorrection)
+		SHADER_PARAMETER(FVector2f, PreviousFrameVolumetricTextureUVScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -651,10 +706,13 @@ void ReconstructVolumetricRenderTarget(
 				HalfResolutionDepthCheckerboardMinMaxTexture :
 				SceneDepthTexture);
 
-		GetTextureSafeUvCoordBound(SrcTracingVolumetric, PassParameters->TracingVolumetricTextureValidCoordRect, PassParameters->TracingVolumetricTextureValidUvRect);
-		GetTextureSafeUvCoordBound(PreviousFrameVolumetricTexture, PassParameters->PreviousFrameVolumetricTextureValidCoordRect, PassParameters->PreviousFrameVolumetricTextureValidUvRect);
+		const FIntPoint CurrentVolumetricTracingViewRect = VolumetricCloudRT.GetCurrentVolumetricTracingViewRect();
+		const FIntPoint SrcVolumetricReconstructViewRect = VolumetricCloudRT.GetSrcVolumetricReconstructViewRect();
 
-		FIntVector DstVolumetricSize = DstVolumetric->Desc.GetSize();
+		GetTextureSafeUvCoordBound(CurrentVolumetricTracingViewRect, SrcTracingVolumetric, PassParameters->TracingVolumetricTextureValidCoordRect, PassParameters->TracingVolumetricTextureValidUvRect, PassParameters->TracingVolumetricTextureUVScale);
+		GetTextureSafeUvCoordBound(SrcVolumetricReconstructViewRect, PreviousFrameVolumetricTexture, PassParameters->PreviousFrameVolumetricTextureValidCoordRect, PassParameters->PreviousFrameVolumetricTextureValidUvRect, PassParameters->PreviousFrameVolumetricTextureUVScale);
+
+		FIntPoint DstVolumetricSize = VolumetricCloudRT.GetDstVolumetricReconstructViewRect();
 		FVector2D DstVolumetricTextureSize = FVector2D(float(DstVolumetricSize.X), float(DstVolumetricSize.Y));
 		FVector2D PreviousVolumetricTextureSize = FVector2D(float(PreviousFrameVolumetricTexture->Desc.GetSize().X), float(PreviousFrameVolumetricTexture->Desc.GetSize().Y));
 		PassParameters->DstVolumetricTextureSizeAndInvSize = FVector4f(DstVolumetricTextureSize.X, DstVolumetricTextureSize.Y, 1.0f / DstVolumetricTextureSize.X, 1.0f / DstVolumetricTextureSize.Y);
@@ -745,7 +803,8 @@ static FVector2f GetCompositionFullResolutionToVolumetricBufferResolutionScale(u
 	return FVector2f(1.0f / float(GetMainDownsampleFactor(VRTMode)), float(GetMainDownsampleFactor(VRTMode)));
 }
 
-static void GetCompositionCloudTextures(uint32 VRTMode, FVolumetricRenderTargetViewStateData& VolumetricCloudRT, FRDGBuilder& GraphBuilder, FRDGTextureRef& VolumetricTexture, FRDGTextureRef& VolumetricDepthTexture)
+static void GetCompositionCloudTextures(uint32 VRTMode, FVolumetricRenderTargetViewStateData& VolumetricCloudRT, FRDGBuilder& GraphBuilder, FRDGTextureRef& VolumetricTexture, FRDGTextureRef& VolumetricDepthTexture,
+										FIntPoint& VolumetricViewRect)
 {
 	if (VRTMode == 1 || VRTMode == 3)
 	{
@@ -754,11 +813,13 @@ static void GetCompositionCloudTextures(uint32 VRTMode, FVolumetricRenderTargetV
 		// No reconstruction needed.
 		VolumetricTexture = VolumetricCloudRT.GetOrCreateVolumetricTracingRT(GraphBuilder);
 		VolumetricDepthTexture = VolumetricCloudRT.GetOrCreateVolumetricTracingRTDepth(GraphBuilder);
+		VolumetricViewRect = VolumetricCloudRT.GetCurrentVolumetricTracingViewRect();
 	}
 	else
 	{
 		VolumetricTexture = VolumetricCloudRT.GetOrCreateDstVolumetricReconstructRT(GraphBuilder);
 		VolumetricDepthTexture = VolumetricCloudRT.GetOrCreateDstVolumetricReconstructRTDepth(GraphBuilder);
+		VolumetricViewRect = VolumetricCloudRT.GetDstVolumetricReconstructViewRect();
 	}
 }
 
@@ -818,7 +879,8 @@ void ComposeVolumetricRenderTargetOverScene(
 
 		FRDGTextureRef VolumetricTexture = nullptr;
 		FRDGTextureRef VolumetricDepthTexture = nullptr;
-		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture);
+		FIntPoint VolumetricViewRect(FIntPoint::ZeroValue);
+		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture, VolumetricViewRect);
 
 		// We only support MSAA up to 8 sample and in forward
 		check(SceneDepthTexture->Desc.NumSamples <= 8);
@@ -849,7 +911,8 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
 		PassParameters->ForwardShadingEnable = bForwardShading ? 1 : 0;
-		GetTextureSafeUvCoordBound(PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect);
+		FVector2f DummyUVScale;
+		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 
 		PassParameters->WaterLinearDepthTexture = WaterPassData.DepthTexture;
 		PassParameters->WaterLinearDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
@@ -909,7 +972,8 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 
 		FRDGTextureRef VolumetricTexture = nullptr;
 		FRDGTextureRef VolumetricDepthTexture = nullptr;
-		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture);
+		FIntPoint VolumetricViewRect(FIntPoint::ZeroValue);
+		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture, VolumetricViewRect);
 
 		FComposeVolumetricRTOverScenePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FUpsamplingMode>(UpsamplingMode);
@@ -933,7 +997,8 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 																		WaterPassViewData.ViewRect.Max.X, WaterPassViewData.ViewRect.Max.Y);
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
-		GetTextureSafeUvCoordBound(PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect);
+		FVector2f DummyUVScale;
+		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 
 		FVector2D VolumetricTextureSize = FVector2D(float(VolumetricTexture->Desc.GetSize().X), float(VolumetricTexture->Desc.GetSize().Y));
 		PassParameters->VolumetricTextureSizeAndInvSize = FVector4f(VolumetricTextureSize.X, VolumetricTextureSize.Y, 1.0f / VolumetricTextureSize.X, 1.0f / VolumetricTextureSize.Y);
@@ -976,7 +1041,8 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 
 		FRDGTextureRef VolumetricTexture = nullptr;
 		FRDGTextureRef VolumetricDepthTexture = nullptr;
-		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture);
+		FIntPoint VolumetricViewRect(FIntPoint::ZeroValue);
+		GetCompositionCloudTextures(VRTMode, VolumetricCloudRT, GraphBuilder, VolumetricTexture, VolumetricDepthTexture, VolumetricViewRect);
 
 		FComposeVolumetricRTOverScenePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FUpsamplingMode>(0);
@@ -995,7 +1061,8 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 		PassParameters->FullResolutionToVolumetricBufferResolutionScale = GetCompositionFullResolutionToVolumetricBufferResolutionScale(VRTMode) * GetVolumetricBufferResolutionScale(VRTMode);
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
-		GetTextureSafeUvCoordBound(PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect);
+		FVector2f DummyUVScale;
+		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 
 		PassParameters->WaterLinearDepthTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 

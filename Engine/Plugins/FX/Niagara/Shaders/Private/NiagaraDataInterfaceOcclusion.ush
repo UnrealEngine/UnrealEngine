@@ -4,6 +4,7 @@
 #include "/Engine/Private/SkyAtmosphereCommon.ush"
 
 float3				{ParameterName}_SystemLWCTile;
+float2				{ParameterName}_CloudVolumetricTextureUVScale;
 Texture2D<float4>	{ParameterName}_CloudVolumetricTexture;
 SamplerState		{ParameterName}_CloudVolumetricTextureSampler;
 
@@ -212,7 +213,7 @@ void QueryCloudOcclusionWithCircle_{ParameterName}(float3 WorldPosition, float W
 	float ExpectedSamples = 0.0f;
 	if ( bIncludeCenterSample && (all(ScreenUV >= 0.0f) && all(ScreenUV < 1.0f)) )
 	{
-		const float4 SampleColor = {ParameterName}_CloudVolumetricTexture.SampleLevel({ParameterName}_CloudVolumetricTextureSampler, ScreenUV, 0);
+		const float4 SampleColor = {ParameterName}_CloudVolumetricTexture.SampleLevel({ParameterName}_CloudVolumetricTextureSampler, ScreenUV * {ParameterName}_CloudVolumetricTextureUVScale, 0);
 
 		TotalVisibility += SampleColor.a;
 		TotalSamples += 1.0f;
@@ -238,7 +239,7 @@ void QueryCloudOcclusionWithCircle_{ParameterName}(float3 WorldPosition, float W
 				const float2 SampleUV = ScreenUV + (RingRadiusUV * float2(sin(Rad), cos(Rad)));
 				if ( all(SampleUV >= 0.0f) && all(SampleUV < 1.0f) )
 				{
-					const float4 SampleColor = {ParameterName}_CloudVolumetricTexture.SampleLevel({ParameterName}_CloudVolumetricTextureSampler, SampleUV, 0);
+					const float4 SampleColor = {ParameterName}_CloudVolumetricTexture.SampleLevel({ParameterName}_CloudVolumetricTextureSampler, SampleUV * {ParameterName}_CloudVolumetricTextureUVScale, 0);
 
 					TotalVisibility += SampleColor.a;
 					TotalSamples += 1.0f;

@@ -13,6 +13,7 @@ class UNiagaraDataInterfaceOcclusion : public UNiagaraDataInterface
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
 		SHADER_PARAMETER(FVector3f,				SystemLWCTile)
+		SHADER_PARAMETER(FVector2f,				CloudVolumetricTextureUVScale)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudVolumetricTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,	CloudVolumetricTextureSampler)
 	END_SHADER_PARAMETER_STRUCT();

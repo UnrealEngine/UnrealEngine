@@ -191,6 +191,7 @@ public:
 
 	/* Return the active volumetric cloud texture, can be null. */
 	virtual FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) = 0;
+	virtual FVector2f GetVolumetricCloudTextureUVScale() const = 0;
 
 	//
 	virtual uint32 GetCurrentTemporalAASampleIndex() const = 0;

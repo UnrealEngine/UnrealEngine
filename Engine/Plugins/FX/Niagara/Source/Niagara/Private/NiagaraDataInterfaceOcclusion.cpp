@@ -239,6 +239,7 @@ void UNiagaraDataInterfaceOcclusion::SetShaderParameters(const FNiagaraDataInter
 			CloudTexture = Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture2D);
 		}
 		ShaderParameters->CloudVolumetricTexture = CloudTexture;
+		ShaderParameters->CloudVolumetricTextureUVScale = View && View->State ? View->State->GetVolumetricCloudTextureUVScale() : FVector2f(1.0f, 1.0f);
 	}
 	ShaderParameters->CloudVolumetricTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 }

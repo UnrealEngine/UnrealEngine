@@ -1143,6 +1143,11 @@ public:
 		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructRT(GraphBuilder);
 	}
 
+	virtual FVector2f GetVolumetricCloudTextureUVScale() const override
+	{
+		return VolumetricCloudRenderTarget.GetDstVolumetricReconstructUVScale();
+	}
+
 	FHairStrandsViewStateData HairStrandsViewStateData;
 
 	FShaderPrintStateData ShaderPrintStateData;
