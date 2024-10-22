@@ -105,6 +105,18 @@ static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshes(
 	1,
 	TEXT("Include Nanite proxy meshes in ray tracing effects (default = 1 (Nanite proxy meshes enabled in ray tracing))"));
 
+static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
+	TEXT("r.RayTracing.Geometry.NaniteProxies.LODBias"),
+	0,
+	TEXT("Global LOD bias for Nanite proxy meshes in ray tracing."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// recreate proxies to invalidate CachedRayTracingInstance
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteSkinnedProxyMeshes(
 	TEXT("r.RayTracing.Geometry.NaniteSkinnedProxies"),
 	1,
@@ -1632,6 +1644,9 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex() const
 		RayTracingMinLOD = NumLODs - 1;
 	}
 #endif // WITH_EDITOR
+
+	// TODO: take LOD bias into account when managing BLAS residency
+	RayTracingMinLOD = FMath::Clamp(RayTracingMinLOD + CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread(), RayTracingMinLOD, NumLODs - 1);
 
 	// find the first valid RT geometry index
 	for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
