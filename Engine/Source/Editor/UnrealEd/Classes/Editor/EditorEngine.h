@@ -3049,6 +3049,10 @@ private:
 	/** List of files we are deferring adding to source control */
 	TArray<FString> DeferredFilesToAddToSourceControl;
 
+	/** Ongoing failure notification */
+	TWeakPtr<class SNotificationItem> SourceControlFailureNotificationPtr;
+	void OnDismissSourceControlFailureNotification();
+
 protected:
 
 	/**

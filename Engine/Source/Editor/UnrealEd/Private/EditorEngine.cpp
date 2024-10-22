@@ -138,6 +138,7 @@
 #include "ContentBrowserModule.h"
 #include "ISourceCodeAccessor.h"
 #include "ISourceCodeAccessModule.h"
+#include "ISourceControlWindowsModule.h"
 
 #include "Settings/EditorSettings.h"
 
@@ -4170,9 +4171,43 @@ void UEditorEngine::RunDeferredMarkForAddFiles(bool)
 		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 		if(SourceControlProvider.IsAvailable())
 		{
-			ECommandResult::Type Result =  SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), SourceControlHelpers::PackageFilenames(DeferredFilesToAddToSourceControl));
+			ECommandResult::Type Result = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), SourceControlHelpers::PackageFilenames(DeferredFilesToAddToSourceControl));
 
 			bAddToUncontrolled = (Result == ECommandResult::Failed);
+
+			if (Result == ECommandResult::Failed && !SourceControlFailureNotificationPtr.Pin().IsValid())
+			{
+				FTextBuilder InfoTextBuilder;
+				InfoTextBuilder.AppendLine(
+					FText::Format(LOCTEXT("Error_MarkForAddFailed", "{0} Mark for Add failed."),
+					FText::FromName(SourceControlProvider.GetName())));
+
+				if (FUncontrolledChangelistsModule::Get().IsEnabled())
+				{
+					InfoTextBuilder.AppendLine(); // Empty line
+					InfoTextBuilder.AppendLine(LOCTEXT("Error_MarkForAddFailed_Uncontrolled", "Adding files to the Uncontrolled changelist instead."));
+				}
+
+				FNotificationInfo Info(InfoTextBuilder.ToText());
+
+				Info.bFireAndForget = true;
+				Info.bUseSuccessFailIcons = true;
+				Info.Hyperlink = FSimpleDelegate::CreateLambda([]() { ISourceControlWindowsModule::Get().ShowChangelistsTab(); });
+				Info.HyperlinkText = LOCTEXT("ViewChangesHyperlink", "View Changes");
+
+				Info.ButtonDetails.Emplace(
+					LOCTEXT("Dismiss", "Dismiss"),
+					LOCTEXT("DismissTooltip", "Dismiss this notification"),
+					FSimpleDelegate::CreateUObject(this, &UEditorEngine::OnDismissSourceControlFailureNotification),
+					SNotificationItem::CS_Fail);
+
+				if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+				{
+					Notification->SetExpireDuration(30.f);
+					Notification->SetCompletionState(SNotificationItem::CS_Fail);
+					SourceControlFailureNotificationPtr = Notification;
+				}
+			}
 		}
 	}
 
@@ -4184,6 +4219,16 @@ void UEditorEngine::RunDeferredMarkForAddFiles(bool)
 
 	// Clear the list when this run whether source control is active or not, since we do not want to accumulate those if the user is running without source control
 	DeferredFilesToAddToSourceControl.Empty();
+}
+
+void UEditorEngine::OnDismissSourceControlFailureNotification()
+{
+	if (TSharedPtr<SNotificationItem> Notification = SourceControlFailureNotificationPtr.Pin())
+	{
+		Notification->SetExpireDuration(0.f);
+		Notification->ExpireAndFadeout();
+		SourceControlFailureNotificationPtr.Reset();
+	}
 }
 
 bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool &bOutForceInitialized)
