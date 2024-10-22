@@ -1033,7 +1033,7 @@ namespace ImmediatePhysics_Chaos
 		SCOPE_CYCLE_COUNTER(STAT_ImmediateSimulate_Chaos_InertiaConditioning);
 
 		// Linear and Non-linear joint solvers have a separate cvar to enable inertia conditioning
-		const bool bUseInertiaConditioning = ChaosImmediate_Joint_UseLinearSolver ? bChaosImmediate_LinearInertiaConditioningEnabled : bChaosImmediate_NonLinearInertiaConditioningEnabled;
+		const bool bUseInertiaConditioning = Implementation->Joints.LinearConstraints.NumConstraints() > 0 ? bChaosImmediate_LinearInertiaConditioningEnabled : bChaosImmediate_NonLinearInertiaConditioningEnabled;
 
 		if (bUseInertiaConditioning)
 		{
