@@ -59,9 +59,9 @@ void ULyraGameFeaturePolicy::GetGameFeatureLoadingMode(bool& bLoadClientData, bo
 	bLoadServerData = !IsRunningClientOnly();
 }
 
-bool ULyraGameFeaturePolicy::IsPluginAllowed(const FString& PluginURL, FString* OutReseason) const
+bool ULyraGameFeaturePolicy::IsPluginAllowed(const FString& PluginURL) const
 {
-	return Super::IsPluginAllowed(PluginURL, OutReseason);
+	return Super::IsPluginAllowed(PluginURL);
 }
 
 //////////////////////////////////////////////////////////////////////
