@@ -12,7 +12,10 @@
 #include "Replication/Processing/ObjectReplicationReceiver.h"
 #include "Replication/Processing/ObjectReplicationSender.h"
 #include "Replication/Processing/Proxy/ObjectProcessorProxy_Frequency.h"
+#include "Utils/AuthorityRemovalPrediction.h"
 #include "Utils/LocalSyncControl.h"
+
+#include <type_traits>
 
 class IConcertClientSession;
 
@@ -124,7 +127,6 @@ namespace UE::ConcertSyncClient::Replication
 
 		/** Changes the local state assuming that Request will succeed. */
 		FChangeStreamPredictedChange PredictAndApplyStreamChangeRemovedObjects(const FConcertReplication_ChangeStream_Request& Request);
-		TMap<FSoftObjectPath, TArray<FGuid>> ApplyStreamChangeRemovedObjects(const TMap<FSoftObjectPath, TArray<FGuid>>& PredicatedRemovedObjects);
 		/** Reverts changes previously made by PredictStreamChangeRemovedObjects. */
 		void RevertPredictedStreamChangeRemovedObjects(const FChangeStreamPredictedChange& PredictedChange);
 		/** Applies stream changes that we previously predicted using PredictStreamChangeRemovedObjects. */
@@ -141,10 +143,35 @@ namespace UE::ConcertSyncClient::Replication
 		/** Updates the objects which should be replicated after changing authority. */
 		void UpdateReplicatedObjectsAfterAuthorityChange(const FConcertReplication_ChangeAuthority_Request& Request, const TMap<FSoftObjectPath, FConcertStreamArray>& RejectedObjects);
 
+		/**
+		 * Shared logic for removing objects from authority.
+		 * @return The objects that were actually removed (so it can be reverted).
+		 */
+		template<typename TStreamIdArray> requires std::is_same_v<TStreamIdArray, TArray<FGuid>> || std::is_same_v<TStreamIdArray, FConcertStreamArray>
+		TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsFromAuthority(const TMap<FSoftObjectPath, TStreamIdArray>& PredicatedObjects); 
+
 		/** Updates the objects which should be replicated after they have been reset to a completely new state (e.g. when restoring session content manually). */
 		void UpdateReplicatedObjectAfterServerSideChange(const FConcertQueriedClientInfo& NewState);
 		
 		/** Callback to Sender for obtaining an object's frequency settings. */
 		FConcertObjectReplicationSettings GetObjectFrequencySettings(const FConcertReplicatedObjectId& Object) const;
 	};
+}
+
+namespace UE::ConcertSyncClient::Replication
+{
+	template <typename TStreamIdArray> requires std::is_same_v<TStreamIdArray, TArray<FGuid>> || std::is_same_v<TStreamIdArray, FConcertStreamArray>
+	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::RemoveObjectsFromAuthority(
+		const TMap<FSoftObjectPath, TStreamIdArray>& PredicatedObjects
+	)
+	{
+		if (!HasAuthorityChanges(ReplicationDataSource, PredicatedObjects))
+		{
+			return {};
+		}
+		
+		OnPreAuthorityChangedDelegate.Broadcast();
+		ON_SCOPE_EXIT{ OnPostAuthorityChangedDelegate.Broadcast(); };
+		return RemoveObjectsAndTrackRemovedAuthority(ReplicationDataSource, PredicatedObjects);
+	}
 }

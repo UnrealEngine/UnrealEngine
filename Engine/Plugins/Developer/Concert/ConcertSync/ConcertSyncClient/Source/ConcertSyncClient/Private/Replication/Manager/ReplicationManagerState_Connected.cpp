@@ -23,59 +23,6 @@
 #include "UObject/UObjectGlobals.h"
 #include "Utils/ContentComparisionUtils.h"
 
-namespace UE::ConcertSyncClient::Replication::Private
-{
-	/** Removes ObjectsToRemove and returns the authority that was actually removed, possibly to be reverted later. */
-	template<typename TStreamArrayType, typename TProjectStreamArray> requires std::is_invocable_r_v<const TArray<FGuid>&, TProjectStreamArray, const TStreamArrayType&>
-	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
-		FClientReplicationDataCollector& ReplicationDataSource,
-		const TMap<FSoftObjectPath, TStreamArrayType>& ObjectsToRemove,
-		TProjectStreamArray&& Project
-		)
-	{
-		TMap<FSoftObjectPath, TArray<FGuid>> RevertedContent;
-		for (const TPair<FSoftObjectPath, TStreamArrayType>& ReleaseAuthority : ObjectsToRemove)
-		{
-			const FSoftObjectPath& ObjectPath = ReleaseAuthority.Key;
-			const TArray<FGuid>& StreamsToRemove = Project(ReleaseAuthority.Value);
-
-			// Remember which streams we actually removed, so we can revert it again.
-			TArray<FGuid> StreamsActuallyRemoved = ReplicationDataSource.GetStreamsOwningObject(ObjectPath);
-			StreamsActuallyRemoved.SetNum(Algo::RemoveIf(StreamsActuallyRemoved, [&StreamsToRemove](const FGuid& StreamId)
-			{
-				return !StreamsToRemove.Contains(StreamId);
-			}));
-			RevertedContent.Add(ObjectPath, StreamsActuallyRemoved);
-			
-			ReplicationDataSource.RemoveReplicatedObjectStreams(ObjectPath, StreamsToRemove);
-		}
-		return RevertedContent;
-	}
-
-	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
-		FClientReplicationDataCollector& ReplicationDataSource,
-		const TMap<FSoftObjectPath, FConcertStreamArray>& ObjectsToRemove
-		)
-	{
-		return RemoveObjectsAndTrackRemovedAuthority<FConcertStreamArray>(
-			ReplicationDataSource, ObjectsToRemove,
-			[](const FConcertStreamArray& StreamArray)-> const TArray<FGuid>& { return StreamArray.StreamIds; }
-			); 
-	}
-	static TMap<FSoftObjectPath, TArray<FGuid>> RemoveObjectsAndTrackRemovedAuthority(
-		FClientReplicationDataCollector& ReplicationDataSource,
-		const TMap<FSoftObjectPath, TArray<FGuid>>& ObjectsToRemove
-		)
-	{
-		return RemoveObjectsAndTrackRemovedAuthority<TArray<FGuid>>(
-			ReplicationDataSource, ObjectsToRemove,
-			[](const TArray<FGuid>& StreamArray)-> const TArray<FGuid>& { return StreamArray; }
-			); 
-	}
-	
-	
-}
-
 namespace UE::ConcertSyncClient::Replication
 {
 	FReplicationManagerState_Connected::FReplicationManagerState_Connected(
@@ -382,23 +329,23 @@ namespace UE::ConcertSyncClient::Replication
 	{
 		FChangeStreamPredictedChange Change;
 		Change.ObjectsRemovedFromStream = ComputeRemovedObjects(RegisteredStreams, Request);
-		Change.AuthorityRemovedFromStreams = ApplyStreamChangeRemovedObjects(Change.ObjectsRemovedFromStream);
+		Change.AuthorityRemovedFromStreams = RemoveObjectsFromAuthority(Change.ObjectsRemovedFromStream);
 		return Change;
-	}
-
-	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::ApplyStreamChangeRemovedObjects(
-		const TMap<FSoftObjectPath, TArray<FGuid>>& PredicatedRemovedObjects
-		)
-	{
-		return Private::RemoveObjectsAndTrackRemovedAuthority(ReplicationDataSource, PredicatedRemovedObjects);
 	}
 
 	void FReplicationManagerState_Connected::RevertPredictedStreamChangeRemovedObjects(const FChangeStreamPredictedChange& PredictedChange)
 	{
+		if (PredictedChange.AuthorityRemovedFromStreams.IsEmpty())
+		{
+			return;
+		}
+
+		OnPreAuthorityChangedDelegate.Broadcast();
 		for (const TPair<FSoftObjectPath, TArray<FGuid>>& RemovedObjectInfo : PredictedChange.AuthorityRemovedFromStreams)
 		{
 			ReplicationDataSource.AddReplicatedObjectStreams(RemovedObjectInfo.Key, RemovedObjectInfo.Value);
 		}
+		OnPostAuthorityChangedDelegate.Broadcast();
 	}
 	
 	void FReplicationManagerState_Connected::FinalizePredictedStreamChange(const FConcertReplication_ChangeStream_Request& StreamChange)
@@ -442,26 +389,37 @@ namespace UE::ConcertSyncClient::Replication
 		}
 	}
 
-	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::ApplyAuthorityChangeRemovedObjects(const FConcertReplication_ChangeAuthority_Request& Request)
+	TMap<FSoftObjectPath, TArray<FGuid>> FReplicationManagerState_Connected::ApplyAuthorityChangeRemovedObjects(
+		const FConcertReplication_ChangeAuthority_Request& Request
+		)
 	{
-		return Private::RemoveObjectsAndTrackRemovedAuthority(ReplicationDataSource, Request.ReleaseAuthority);
+		return RemoveObjectsFromAuthority(Request.ReleaseAuthority);
 	}
 
 	void FReplicationManagerState_Connected::RevertAuthorityChangeReleasedObjects(const TMap<FSoftObjectPath, TArray<FGuid>>& PredictedChange)
 	{
+		OnPreAuthorityChangedDelegate.Broadcast();
 		for (const TPair<FSoftObjectPath, TArray<FGuid>>& ReleaseAuthority : PredictedChange)
 		{
 			ReplicationDataSource.AddReplicatedObjectStreams(ReleaseAuthority.Key, ReleaseAuthority.Value);
 		}
+		OnPostAuthorityChangedDelegate.Broadcast();
 	}
 
-	void FReplicationManagerState_Connected::FinalizePredictedAuthorityChange(const FConcertReplication_ChangeAuthority_Request& AuthorityChange, const TMap<FSoftObjectPath, FConcertStreamArray>& RejectedObjects, const FConcertReplication_ChangeSyncControl& SyncControlChange)
+	void FReplicationManagerState_Connected::FinalizePredictedAuthorityChange(
+		const FConcertReplication_ChangeAuthority_Request& AuthorityChange,
+		const TMap<FSoftObjectPath, FConcertStreamArray>& RejectedObjects,
+		const FConcertReplication_ChangeSyncControl& SyncControlChange
+		)
 	{
 		SyncControl.ProcessAuthorityChange(AuthorityChange, SyncControlChange);
 		UpdateReplicatedObjectsAfterAuthorityChange(AuthorityChange, RejectedObjects);
 	}
 	
-	void FReplicationManagerState_Connected::UpdateReplicatedObjectsAfterAuthorityChange(const FConcertReplication_ChangeAuthority_Request& Request, const TMap<FSoftObjectPath, FConcertStreamArray>& RejectedObjects)
+	void FReplicationManagerState_Connected::UpdateReplicatedObjectsAfterAuthorityChange(
+		const FConcertReplication_ChangeAuthority_Request& Request,
+		const TMap<FSoftObjectPath, FConcertStreamArray>& RejectedObjects
+		)
 	{
 		OnPreAuthorityChangedDelegate.Broadcast();
 		ON_SCOPE_EXIT{ OnPostAuthorityChangedDelegate.Broadcast(); };
