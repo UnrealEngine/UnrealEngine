@@ -187,6 +187,8 @@ public:
 	FORCEINLINE void ClearGPUInstanceCount() { GPUInstanceCountBufferOffset = INDEX_NONE; }
 
 	NIAGARA_API void BuildRegisterTable();
+	
+	void ZeroCPUBuffers();
 
 #if NIAGARA_MEMORY_TRACKING
 	int32 GetAllocationSizeBytes() const { return AllocationSizeBytes; }
