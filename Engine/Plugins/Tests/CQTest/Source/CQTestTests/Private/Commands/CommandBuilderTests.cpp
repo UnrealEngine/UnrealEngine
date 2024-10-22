@@ -211,8 +211,12 @@ TEST_CLASS(CommandBuilderTests, "TestFramework.CQTest.Core")
 		const FTestContainer ExpectedResult(567);
 		Promise.SetValue(ExpectedResult);
 		// Need two updates: the first to verify that the async result is ready, the second to invoke the callback.
-		bool bCompleted = Command->Update() || Command->Update();
-		ASSERT_THAT(IsTrue(bCompleted));
+		bool bDone = false;
+		for (int32 i = 0; !bDone && i < 2; i++)
+		{
+			bDone = Command->Update();
+		}
+		ASSERT_THAT(IsTrue(bDone));
 		ASSERT_THAT(AreEqual(ExpectedResult.Value, Result.Value));
 	}
 
@@ -238,8 +242,12 @@ TEST_CLASS(CommandBuilderTests, "TestFramework.CQTest.Core")
 
 		Promise.SetValue(Value);
 		// Need two updates: the first to verify that the async result is ready, the second to invoke the callback.
-		bool bCompleted = Command->Update() || Command->Update();
-		ASSERT_THAT(IsTrue(bCompleted));
+		bool bDone = false;
+		for (int32 i = 0; !bDone && i < 2; i++)
+		{
+			bDone = Command->Update();
+		}
+		ASSERT_THAT(IsTrue(bDone));
 		ASSERT_THAT(AreEqual(ExpectedValue, Value));
 	}
 
@@ -375,8 +383,12 @@ TEST_CLASS(CommandBuilderTests, "TestFramework.CQTest.Core")
 		const FTestContainer ExpectedResult(567);
 		Promise.SetValue(ExpectedResult);
 		// Need two updates: the first to verify that the async result is ready, the second to invoke the callback.
-		bool bCompleted = Command->Update() || Command->Update();
-		ASSERT_THAT(IsTrue(bCompleted));
+		bool bDone = false;
+		for (int32 i = 0; !bDone && i < 2; i++)
+		{
+			bDone = Command->Update();
+		}
+		ASSERT_THAT(IsTrue(bDone));
 		ASSERT_THAT(AreEqual(ExpectedResult.Value, Result.Value));
 	}
 
@@ -403,8 +415,12 @@ TEST_CLASS(CommandBuilderTests, "TestFramework.CQTest.Core")
 
 		Promise.SetValue(Value);
 		// Need two updates: the first to verify that the async result is ready, the second to invoke the callback.
-		bool bCompleted = Command->Update() || Command->Update();
-		ASSERT_THAT(IsTrue(bCompleted));
+		bool bDone = false;
+		for (int32 i = 0; !bDone && i < 2; i++)
+		{
+			bDone = Command->Update();
+		}
+		ASSERT_THAT(IsTrue(bDone));
 		ASSERT_THAT(AreEqual(ExpectedValue, Value));
 	}
 	
