@@ -18,6 +18,43 @@ struct FThumbnailExternalCacheSettings
 	int32 MaxImageSize = INT32_MAX;
 };
 
+class FSaveThumbnailCacheTask
+{
+public:
+	FObjectThumbnail ObjectThumbnail;
+	FName Name;
+	uint64 CompressedBytesHash = 0;
+
+	void Compress(const FThumbnailExternalCacheSettings& InSettings);
+};
+
+struct FSaveThumbnailCacheDeduplicateKey
+{
+	FSaveThumbnailCacheDeduplicateKey() {}
+	FSaveThumbnailCacheDeduplicateKey(uint64 InHash, int32 InNumBytes) : Hash(InHash), NumBytes(InNumBytes) {}
+
+	uint64 Hash = 0;
+	int32 NumBytes = 0;
+
+	bool operator ==(const FSaveThumbnailCacheDeduplicateKey& Other) const
+	{
+		return Hash == Other.Hash && NumBytes == Other.NumBytes;
+	}
+};
+
+inline uint32 GetTypeHash(const FSaveThumbnailCacheDeduplicateKey& InValue)
+{
+	return GetTypeHash(InValue.Hash);
+}
+
+struct FCombinedThumbnailCacheToSave
+{
+	TMap<FName, TSharedPtr<FSaveThumbnailCacheTask>> Tasks;
+	FThumbnailExternalCacheSettings Settings;
+	TMap<FSaveThumbnailCacheDeduplicateKey, TSharedPtr<FSaveThumbnailCacheTask>> DeduplicateMap;
+	double AccumlatedLoadTime = 0.0;
+};
+
 class FThumbnailExternalCache
 {
 public:
@@ -36,6 +73,9 @@ public:
 
 	/** Save thumbnails for the given assets to an external file. Deterministic if assets were sorted. */
 	UNREALED_API bool SaveExternalCache(const FString& InFilename, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings);
+
+	/** Save thumbnails for the given assets to an external file. Deterministic if bSort=true. */
+	UNREALED_API bool SaveExternalCache(const FString& InFilename, FCombinedThumbnailCacheToSave& InCache, const bool bSort);
 
 	/** Sort asset data list if determinism needed */
 	UNREALED_API static void SortAssetDatas(TArray<FAssetData>& InOutAssetDatas);
@@ -80,6 +120,8 @@ public:
 		FThumbnailExternalCacheHeader Header;
 		TMap<FName, FThumbnailEntry> NameToEntry;
 	};
+
+	UNREALED_API void LoadCompressAndAppend(const TArrayView<FAssetData> InAssetDatas, FCombinedThumbnailCacheToSave& CombinedCache);
 
 private:
 

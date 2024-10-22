@@ -69,39 +69,10 @@ namespace ThumbnailExternalCache
 	}
 }
 
-struct FThumbnailDeduplicateKey
-{
-	FThumbnailDeduplicateKey() {}
-	FThumbnailDeduplicateKey(uint64 InHash, int32 InNumBytes) : Hash(InHash), NumBytes(InNumBytes) {}
-
-	uint64 Hash = 0;
-	int32 NumBytes = 0;
-
-	bool operator ==( const FThumbnailDeduplicateKey& Other ) const
-	{
-		return Hash == Other.Hash && NumBytes == Other.NumBytes;
-	}
-};
-
-inline uint32 GetTypeHash(const FThumbnailDeduplicateKey& InValue)
-{
-	return GetTypeHash(InValue.Hash);
-}
-
 struct FPackageThumbnailRecord
 {
 	FName Name;
 	int64 Offset = 0;
-};
-
-class FSaveThumbnailCacheTask
-{
-public:
-	FObjectThumbnail ObjectThumbnail;
-	FName Name;
-	uint64 CompressedBytesHash = 0;
-
-	void Compress(const FThumbnailExternalCacheSettings& InSettings);
 };
 
 class FSaveThumbnailCache
@@ -111,6 +82,7 @@ public:
 	~FSaveThumbnailCache();
 
 	void Save(FArchive& Ar, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings);
+	void Save(FArchive& Ar, FCombinedThumbnailCacheToSave& CombinedCache, bool bSort);
 };
 
 FSaveThumbnailCache::FSaveThumbnailCache()
@@ -121,33 +93,119 @@ FSaveThumbnailCache::~FSaveThumbnailCache()
 {
 }
 
-void FSaveThumbnailCache::Save(FArchive& Ar, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings)
+void FThumbnailExternalCache::LoadCompressAndAppend(const TArrayView<FAssetData> InAssetDatas, FCombinedThumbnailCacheToSave& CombinedCache)
 {
-	// Reduce peak memory to support larger asset counts by loading then saving in batches
-	int32 TaskBatchSize = 100000;
+	const double StartTime = FPlatformTime::Seconds();
 
+	struct FAssetToProcess
+	{
+		const FAssetData* AssetData = nullptr;
+		TSharedPtr<FSaveThumbnailCacheTask> Task;
+	};
+
+	TArray<FAssetToProcess> AssetsToProcess;
+	AssetsToProcess.Reserve(InAssetDatas.Num());
+
+	CombinedCache.Tasks.Reserve(CombinedCache.Tasks.Num() + InAssetDatas.Num());
+
+	for (const FAssetData& AssetData : InAssetDatas)
+	{
+		FNameBuilder ObjectFullNameBuilder;
+		AssetData.GetFullName(ObjectFullNameBuilder);
+		FName ObjectFullName(ObjectFullNameBuilder);
+
+		if (!CombinedCache.Tasks.Contains(ObjectFullName))
+		{
+			FAssetToProcess& AssetToProcess = AssetsToProcess.AddDefaulted_GetRef();
+			AssetToProcess.AssetData = &AssetData;			 
+			AssetToProcess.Task = MakeShared<FSaveThumbnailCacheTask>();
+			AssetToProcess.Task->Name = ObjectFullName;
+
+			CombinedCache.Tasks.Add(ObjectFullName, AssetToProcess.Task);
+		}
+	}
+
+	// Load and compress
+	ParallelFor(AssetsToProcess.Num(), [&AssetsToProcess, &CombinedCache](int32 Index)
+	{
+		FAssetToProcess& AssetToProcess = AssetsToProcess[Index];
+		if (ThumbnailTools::LoadThumbnailFromPackage(*AssetToProcess.AssetData, AssetToProcess.Task->ObjectThumbnail) && !AssetToProcess.Task->ObjectThumbnail.IsEmpty())
+		{
+			AssetToProcess.Task->Compress(CombinedCache.Settings);
+		}
+		else
+		{
+			AssetToProcess.Task.Reset();
+		}
+	});
+
+	// Deduplicate to free up memory
+	// Assumes compression method is deterministic (refactor if not deterministic to hash decompressed thumbnails)
+	CombinedCache.DeduplicateMap.Reserve(CombinedCache.DeduplicateMap.Num() + AssetsToProcess.Num());
+	for (FAssetToProcess& AssetToProcess : AssetsToProcess)
+	{
+		if (AssetToProcess.Task.IsValid() && !AssetToProcess.Task->ObjectThumbnail.IsEmpty())
+		{
+			FSaveThumbnailCacheDeduplicateKey DeduplicateKey(AssetToProcess.Task->CompressedBytesHash, AssetToProcess.Task->ObjectThumbnail.GetCompressedDataSize());
+			if (TSharedPtr<FSaveThumbnailCacheTask>* ExistingData = CombinedCache.DeduplicateMap.Find(DeduplicateKey))
+			{
+				// Point to the other object's thumbnail
+				CombinedCache.Tasks[AssetToProcess.Task->Name] = *ExistingData;
+			}
+			else
+			{
+				CombinedCache.DeduplicateMap.Add(DeduplicateKey, AssetToProcess.Task);
+			}
+		}
+	}
+
+	CombinedCache.AccumlatedLoadTime += FPlatformTime::Seconds() - StartTime;
+}
+
+void FSaveThumbnailCache::Save(FArchive& Ar, FCombinedThumbnailCacheToSave& CombinedCache, bool bSort)
+{
 	const double TimeStart = FPlatformTime::Seconds();
 
-	const int32 NumAssetDatas = InAssetDatas.Num();
+	// Sorting is often done to reduce size of patches
+	if (bSort)
+	{
+		CombinedCache.Tasks.KeyStableSort(FNameLexicalLess());
+	}
 
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Saving thumbnails for %d assets to %s"), NumAssetDatas, *Ar.GetArchiveName());
+	// Only write information about assets that contain thumbnails
+	TArray<TPair<FName, TSharedPtr<FSaveThumbnailCacheTask>>> AssetsToWrite;
+	AssetsToWrite.Reserve(CombinedCache.Tasks.Num());
+	for (TPair<FName, TSharedPtr<FSaveThumbnailCacheTask>>& It : CombinedCache.Tasks)
+	{
+		if (It.Value.IsValid() && !It.Value->ObjectThumbnail.IsEmpty())
+		{
+			AssetsToWrite.Add(It);
+		}
+	}
+
+	const int32 NumAssetDatas = AssetsToWrite.Num();
+
+	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Saving thumbnails for %d/%d assets (%d unique thumbnails) to %s"), NumAssetDatas, CombinedCache.Tasks.Num(), CombinedCache.DeduplicateMap.Num(), *Ar.GetArchiveName());
 
 	FText StatusText = LOCTEXT("SaveStatus", "Saving Thumbnails: {0}");
-	FScopedSlowTask SlowTask( (float)NumAssetDatas / (float)TaskBatchSize, FText::Format(StatusText, FText::AsNumber(NumAssetDatas)));
+	FScopedSlowTask SlowTask((float)NumAssetDatas, FText::Format(StatusText, FText::AsNumber(NumAssetDatas)));
 	SlowTask.MakeDialog(/*bShowCancelButton*/ false);
+
+	const double SaveTimeStart = FPlatformTime::Seconds();
 
 	TArray<FPackageThumbnailRecord> PackageThumbnailRecords;
 	PackageThumbnailRecords.Reset();
 	PackageThumbnailRecords.Reserve(NumAssetDatas);
 
-	TMap<FThumbnailDeduplicateKey, int64> DeduplicateMap;	
+	TMap<FSaveThumbnailCacheDeduplicateKey, int64> DeduplicateMap;
 	DeduplicateMap.Reset();
-	DeduplicateMap.Reserve(NumAssetDatas);
+	DeduplicateMap.Reserve(CombinedCache.DeduplicateMap.Num());
 	int32 NumDuplicates = 0;
 	int64 DuplicateBytesSaved = 0;
 
 	int64 TotalCompressedBytes = 0;
 
+	// Write Header
 	{
 		FThumbnailExternalCache::FThumbnailExternalCacheHeader Header;
 		Header.HeaderId = ThumbnailExternalCache::ExpectedHeaderId;
@@ -158,80 +216,34 @@ void FSaveThumbnailCache::Save(FArchive& Ar, const TArrayView<FAssetData> InAsse
 	}
 	const int64 ThumbnailTableOffsetPos = Ar.Tell() - sizeof(int64);
 
-	double LoadTime = 0.0;
-	double SaveTime = 0.0;
-
-	for (int32 StartIndex = 0; StartIndex < InAssetDatas.Num(); StartIndex += TaskBatchSize)
+	// Write compressed image data
+	for (TPair<FName, TSharedPtr<FSaveThumbnailCacheTask>>& It : AssetsToWrite)
 	{
-		const int32 EndIndex = FMath::Min<int32>(StartIndex + TaskBatchSize, InAssetDatas.Num());
-		const TArrayView<FAssetData> AssetsForSegment(&InAssetDatas[StartIndex], EndIndex - StartIndex);
+		// Add table of contents entry
+		FPackageThumbnailRecord& PackageThumbnailRecord = PackageThumbnailRecords.AddDefaulted_GetRef();
+		PackageThumbnailRecord.Name = It.Key;
 
-		TArray<FSaveThumbnailCacheTask> Tasks;
-		Tasks.AddDefaulted(AssetsForSegment.Num());
-
-		const double LoadTimeStart = FPlatformTime::Seconds();
-
-		// Load then recompress if needed. Thread for improved load performance.
-		ParallelFor(AssetsForSegment.Num(), [AssetsForSegment, &Tasks, &InSettings](int32 Index)
+		// Image data
+		FSaveThumbnailCacheTask& Task = *It.Value;
+		FSaveThumbnailCacheDeduplicateKey DeduplicateKey(Task.CompressedBytesHash, Task.ObjectThumbnail.GetCompressedDataSize());
+		if (const int64* ExistingOffset = DeduplicateMap.Find(DeduplicateKey))
 		{
-			FSaveThumbnailCacheTask& Task = Tasks[Index];
-			if (ThumbnailTools::LoadThumbnailFromPackage(AssetsForSegment[Index], Task.ObjectThumbnail) && !Task.ObjectThumbnail.IsEmpty())
-			{
-				{
-					FNameBuilder ObjectFullNameBuilder;
-					AssetsForSegment[Index].GetFullName(ObjectFullNameBuilder);
-					Task.Name = FName(ObjectFullNameBuilder);
-				}
-
-				Task.Compress(InSettings);
-			}
-		});
-
-		const double SaveTimeStart = FPlatformTime::Seconds();
-
-		// Save compressed image data
-		for (FSaveThumbnailCacheTask& Task : Tasks)
+			// Reference existing compressed image data
+			PackageThumbnailRecord.Offset = *ExistingOffset;
+			DuplicateBytesSaved += DeduplicateKey.NumBytes;
+			++NumDuplicates;
+		}
+		else
 		{
-			// Skip empty
-			if (Task.ObjectThumbnail.IsEmpty())
-			{
-				continue;
-			}
-
-			// Add table of contents entry
-			FPackageThumbnailRecord& PackageThumbnailRecord = PackageThumbnailRecords.AddDefaulted_GetRef();
-			PackageThumbnailRecord.Name = Task.Name;
-
-			FThumbnailDeduplicateKey DeduplicateKey(Task.CompressedBytesHash, Task.ObjectThumbnail.GetCompressedDataSize());
-			if (const int64* ExistingOffset = DeduplicateMap.Find(DeduplicateKey))
-			{
-				// Reference existing compressed image data
-				PackageThumbnailRecord.Offset = *ExistingOffset;
-				DuplicateBytesSaved += DeduplicateKey.NumBytes;
-				++NumDuplicates;
-			}
-			else
-			{
-				// Save compressed image data
-				PackageThumbnailRecord.Offset = Ar.Tell();
-				Task.ObjectThumbnail.Serialize(Ar);
-				DeduplicateMap.Add(DeduplicateKey, PackageThumbnailRecord.Offset);
-				TotalCompressedBytes += DeduplicateKey.NumBytes;
-			}
-
-			// Free memory
-			Task.ObjectThumbnail.AccessCompressedImageData().Empty();
+			// Save compressed image data
+			PackageThumbnailRecord.Offset = Ar.Tell();
+			Task.ObjectThumbnail.Serialize(Ar);
+			DeduplicateMap.Add(DeduplicateKey, PackageThumbnailRecord.Offset);
+			TotalCompressedBytes += DeduplicateKey.NumBytes;
 		}
 
-		SaveTime += FPlatformTime::Seconds() - SaveTimeStart;
-		LoadTime += SaveTimeStart - LoadTimeStart;
-
-		SlowTask.EnterProgressFrame((float)AssetsForSegment.Num() / (float)TaskBatchSize, FText::Format(StatusText, FText::AsNumber(NumAssetDatas - EndIndex)));
-		if (SlowTask.ShouldCancel())
-		{
-			PackageThumbnailRecords.Reset();
-			break;
-		}
+		// Free memory
+		Task.ObjectThumbnail.AccessCompressedImageData().Empty();
 	}
 
 	// Save table of contents
@@ -256,9 +268,20 @@ void FSaveThumbnailCache::Save(FArchive& Ar, const TArrayView<FAssetData> InAsse
 	Ar.Seek(ThumbnailTableOffsetPos);
 	Ar << NewThumbnailTableOffset;
 
-	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Load Time: %f secs, Save Time: %f secs, Total Time: %f secs"), LoadTime, SaveTime, FPlatformTime::Seconds() - TimeStart);
+	const double SaveTime = FPlatformTime::Seconds() - SaveTimeStart;
+
+	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Load Time: %f secs, Save Time: %f secs, Total Time: %f secs"), CombinedCache.AccumlatedLoadTime, SaveTime, (FPlatformTime::Seconds() - TimeStart) + CombinedCache.AccumlatedLoadTime);
 	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Thumbnails: %d, %f MB"), PackageThumbnailRecords.Num(), (TotalCompressedBytes / (1024.0 * 1024.0)));
 	UE_LOG(LogThumbnailExternalCache, Log, TEXT("Duplicates: %d, %f MB"), NumDuplicates, (DuplicateBytesSaved / (1024.0 * 1024.0)));
+}
+
+void FSaveThumbnailCache::Save(FArchive& Ar, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings)
+{
+	FCombinedThumbnailCacheToSave CombinedCache;
+	CombinedCache.Settings = InSettings;
+
+	FThumbnailExternalCache::Get().LoadCompressAndAppend(InAssetDatas, CombinedCache);
+	Save(Ar, CombinedCache, true);
 }
 
 void FSaveThumbnailCacheTask::Compress(const FThumbnailExternalCacheSettings& InSettings)
@@ -424,6 +447,22 @@ bool FThumbnailExternalCache::LoadThumbnailsFromExternalCache(const TSet<FName>&
 void FThumbnailExternalCache::SortAssetDatas(TArray<FAssetData>& AssetDatas)
 {
 	Algo::SortBy(AssetDatas, [](const FAssetData& Data) { return Data.PackageName; }, FNameLexicalLess());
+}
+
+bool FThumbnailExternalCache::SaveExternalCache(const FString& InFilename, FCombinedThumbnailCacheToSave& InCache, const bool bSort)
+{
+	bIsSavingCache = true;
+	if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InFilename)))
+	{
+		FSaveThumbnailCache SaveJob;
+		SaveJob.Save(*FileWriter, InCache, bSort);
+		bIsSavingCache = false;
+		return true;
+	}
+
+	bIsSavingCache = false;
+
+	return false;
 }
 
 bool FThumbnailExternalCache::SaveExternalCache(const FString& InFilename, const TArrayView<FAssetData> InAssetDatas, const FThumbnailExternalCacheSettings& InSettings)
