@@ -29,65 +29,45 @@ namespace UE::Learning
 		const FString& PythonExecutablePath,
 		const FString& PythonContentPath,
 		const FString& InIntermediatePath,
-		const int32 ProcessNum,
 		const float InTimeout,
 		const ESubprocessFlags TrainingProcessFlags,
 		const ELogSetting LogSettings)
 	{
-		check(ProcessNum > 0);
+		UE_LEARNING_CHECK(FPaths::FileExists(PythonExecutablePath));
+		UE_LEARNING_CHECK(FPaths::DirectoryExists(PythonContentPath));
 
-		int32 ProcessIdx = 0;
-		FParse::Value(FCommandLine::Get(), TEXT("LearningProcessIdx"), ProcessIdx);
-		
 		Timeout = InTimeout;
 		IntermediatePath = InIntermediatePath;
 
-		if (ProcessIdx == 0)
-		{
-			// Allocate the control memory if we are the parent UE process
-			Controls = SharedMemory::Allocate<2, volatile int32>({ ProcessNum, SharedMemoryTraining::GetControlNum()});
-		}
-		else
-		{
-			FGuid ControlsGuid; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningControlsGuid"), ControlsGuid));
-			Controls = SharedMemory::Map<2, volatile int32>(ControlsGuid, { ProcessNum, SharedMemoryTraining::GetControlNum()});
-
-			// We do not want to launch another training process if we are a child process
-			return;
-		}
-
-		UE_LEARNING_CHECK(FPaths::FileExists(PythonExecutablePath));
-		UE_LEARNING_CHECK(FPaths::DirectoryExists(PythonContentPath));
+		Controls = SharedMemory::Allocate<1, volatile int32>({ SharedMemoryTraining::GetControlNum() });
 
 		// We need to zero the control memory before we start the training sub-process since it may contain
 		// uninitialized values or those left over from previous runs.
 		Array::Zero(Controls.View);
 
 		// Set the ID columns to -1
-		for (int32 Index = 0; Index < Controls.View.Num<0>(); Index++)
-		{
-			Controls.View[Index][(uint8)SharedMemoryTraining::EControls::NetworkId] = -1;
-			Controls.View[Index][(uint8)SharedMemoryTraining::EControls::ReplayBufferId] = -1;
-		}
+		Controls.View[(uint8)SharedMemoryTraining::EControls::NetworkId] = -1;
+		Controls.View[(uint8)SharedMemoryTraining::EControls::ReplayBufferId] = -1;
 
 		const FString TimeStamp = FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S"));
 		const FString TrainerType = TEXT("SharedMemory");
-		ConfigPath = InIntermediatePath / TEXT("Configs") / FString::Printf(TEXT("%s_%s_%s_%s.json"), *TaskName, *TrainerFileName, *TrainerType, *TimeStamp);
+		ConfigPath = InIntermediatePath / TEXT("Configs") / FString::Printf(TEXT("%s.json"), *Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" -p \"%s\" -m \"%s\" \"%s\" SharedMemory \"%s\" %i \"%s\""),
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" -p \"%s\" -m \"%s\" \"%s\" SharedMemory \"%s\" -g \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
 			LogSettings == ELogSetting::Normal ? TEXT("-l") : TEXT(""),
-			*Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces),
-			ProcessNum,
-			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*ConfigPath));
+			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*ConfigPath),
+			*Controls.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 
-		TrainingProcess.Launch(
+		bool bLaunched = TrainingProcess.Launch(
 			FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonExecutablePath),
 			CommandLineArguments, 
 			TrainingProcessFlags);
+
+		ensure(bLaunched);
 	}
 
 	bool FSharedMemoryTrainerServerProcess::IsRunning() const
@@ -119,7 +99,7 @@ namespace UE::Learning
 		TrainingProcess.Terminate();
 	}
 
-	TSharedMemoryArrayView<2, volatile int32> FSharedMemoryTrainerServerProcess::GetControlsSharedMemoryArrayView() const
+	TSharedMemoryArrayView<1, volatile int32> FSharedMemoryTrainerServerProcess::GetControlsSharedMemoryArrayView() const
 	{
 		return Controls;
 	}
@@ -155,37 +135,37 @@ namespace UE::Learning
 			SharedMemory::Deallocate(EpisodeLengths);
 			SharedMemory::Deallocate(EpisodeCompletionModes);
 
-			for(TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : EpisodeFinalObservations)
+			for(TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : EpisodeFinalObservations)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : EpisodeFinalMemoryStates)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : EpisodeFinalMemoryStates)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : Observations)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : Observations)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : Actions)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : Actions)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : ActionModifiers)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : ActionModifiers)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : MemoryStates)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : MemoryStates)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
-			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : Rewards)
+			for (TSharedMemoryArrayView<2, float>& SharedMemoryArrayView : Rewards)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
@@ -194,28 +174,43 @@ namespace UE::Learning
 
 	FSharedMemoryTrainer::FSharedMemoryTrainer(
 		const FString& InTaskName,
-		const int32 InProcessNum,
 		const TSharedPtr<FSharedMemoryTrainerServerProcess>& ExternalTrainerProcess,
+		const bool bUseExternalTrainingProcess,
+		const FGuid ControlsGuid,
+		const FString& InConfigPath,
+		const FString& InIntermediatePath,
 		const float InTimeout)
 	{
-		if (!ExternalTrainerProcess)
-		{
-			UE_LOG(LogLearning, Error, TEXT("FSharedMemoryTrainer ctor: Trainer process is nullptr. Is it not a shared memory process?"));
-			return;
-		}
-
-		check(InProcessNum > 0);
-
 		TaskName = InTaskName;
-		ConfigPath = ExternalTrainerProcess->GetConfigPath();
-		IntermediatePath = ExternalTrainerProcess->GetIntermediatePath();
-		TrainingProcess = ExternalTrainerProcess->GetTrainingSubprocess();
-		ProcessNum = InProcessNum;
-		Controls = ExternalTrainerProcess->GetControlsSharedMemoryArrayView();
 		Timeout = InTimeout;
 
-		ProcessIdx = 0;
-		FParse::Value(FCommandLine::Get(), TEXT("LearningProcessIdx"), ProcessIdx);
+		if (ExternalTrainerProcess)
+		{
+			TrainingProcess = ExternalTrainerProcess;
+			ConfigPath = ExternalTrainerProcess->GetConfigPath();
+			IntermediatePath = ExternalTrainerProcess->GetIntermediatePath();
+			Controls = ExternalTrainerProcess->GetControlsSharedMemoryArrayView();	
+		}
+		else if (!bUseExternalTrainingProcess)
+		{
+			UE_LOG(LogLearning, Error, TEXT("ExternalTrainerProcess was null, but attach to existing trainer process was false. Either pass in external trainer process or set bUseExternalTrainingProcess to true in the settings (along with associated settings)."))
+			return;
+		}
+		else
+		{
+			Controls = SharedMemory::Map<1, volatile int32>(ControlsGuid, { SharedMemoryTraining::GetControlNum() });
+
+			// We need to zero the control memory before we start the training sub-process since it may contain
+			// uninitialized values or those left over from previous runs.
+			Array::Zero(Controls.View);
+
+			// Set the ID columns to -1
+			Controls.View[(uint8)SharedMemoryTraining::EControls::NetworkId] = -1;
+			Controls.View[(uint8)SharedMemoryTraining::EControls::ReplayBufferId] = -1;
+
+			ConfigPath = InConfigPath / FString::Printf(TEXT("%s.json"), *ControlsGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+			IntermediatePath = InIntermediatePath;
+		}
 	}
 
 	FSharedMemoryTrainer::~FSharedMemoryTrainer()
@@ -230,7 +225,7 @@ namespace UE::Learning
 
 	bool FSharedMemoryTrainer::HasNetworkOrCompleted()
 	{
-		return SharedMemoryTraining::HasNetworkOrCompleted(Controls.View[ProcessIdx]);
+		return SharedMemoryTraining::HasNetworkOrCompleted(Controls.View);
 	}
 
 	void FSharedMemoryTrainer::Terminate()
@@ -240,28 +235,16 @@ namespace UE::Learning
 
 	ETrainerResponse FSharedMemoryTrainer::SendStop()
 	{
-		check(ProcessIdx != INDEX_NONE);
 		checkf(Controls.Region, TEXT("SendStop: Controls Shared Memory Region is nullptr"));
-
-		return SharedMemoryTraining::SendStop(Controls.View[ProcessIdx]);
+		return SharedMemoryTraining::SendStop(Controls.View);
 	}
 
 	ETrainerResponse FSharedMemoryTrainer::SendConfig(const TSharedRef<FJsonObject>& ConfigObject, const ELogSetting LogSettings)
 	{
-		check(ProcessNum > 0);
-
-		if (ProcessIdx != 0)
-		{
-			// Only the parent process will send the config
-			return ETrainerResponse::Success;
-		}
-
 		IFileManager& FileManager = IFileManager::Get();
 		ConfigObject->SetStringField(TEXT("IntermediatePath"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
 
 		TSharedPtr<FJsonObject> SharedMemoryObject = MakeShared<FJsonObject>();
-
-		SharedMemoryObject->SetNumberField(TEXT("ProcessNum"), ProcessNum);
 
 		TArray<TSharedPtr<FJsonValue>> NetworkGuidsArray;
 		for(int32 Index = 0; Index < NeuralNetworkSharedMemoryArrayViews.Num(); Index++)
@@ -284,7 +267,7 @@ namespace UE::Learning
 			JsonObject->SetStringField(TEXT("EpisodeCompletionModesGuid"), *SharedMemoryExperienceContainer.EpisodeCompletionModes.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));
 
 			TArray<TSharedPtr<FJsonValue>> EpisodeFinalObservationsGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& EpisodeFinalObservations : SharedMemoryExperienceContainer.EpisodeFinalObservations)
+			for (const TSharedMemoryArrayView<2, float>& EpisodeFinalObservations : SharedMemoryExperienceContainer.EpisodeFinalObservations)
 			{
 				EpisodeFinalObservationsGuidsArray.Add(MakeShared<FJsonValueString>(*EpisodeFinalObservations.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 				
@@ -292,7 +275,7 @@ namespace UE::Learning
 			JsonObject->SetArrayField(TEXT("EpisodeFinalObservationsGuids"), EpisodeFinalObservationsGuidsArray);
 
 			TArray<TSharedPtr<FJsonValue>> EpisodeFinalMemoryStatesGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& EpisodeFinalMemoryStates : SharedMemoryExperienceContainer.EpisodeFinalMemoryStates)
+			for (const TSharedMemoryArrayView<2, float>& EpisodeFinalMemoryStates : SharedMemoryExperienceContainer.EpisodeFinalMemoryStates)
 			{
 				EpisodeFinalMemoryStatesGuidsArray.Add(MakeShared<FJsonValueString>(*EpisodeFinalMemoryStates.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -300,7 +283,7 @@ namespace UE::Learning
 			JsonObject->SetArrayField(TEXT("EpisodeFinalMemoryStatesGuids"), EpisodeFinalMemoryStatesGuidsArray);
 
 			TArray<TSharedPtr<FJsonValue>> ObservationsGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& Observations : SharedMemoryExperienceContainer.Observations)
+			for (const TSharedMemoryArrayView<2, float>& Observations : SharedMemoryExperienceContainer.Observations)
 			{
 				ObservationsGuidsArray.Add(MakeShared<FJsonValueString>(*Observations.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -308,7 +291,7 @@ namespace UE::Learning
 			JsonObject->SetArrayField(TEXT("ObservationsGuids"), ObservationsGuidsArray);
 
 			TArray<TSharedPtr<FJsonValue>> ActionsGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& Actions : SharedMemoryExperienceContainer.Actions)
+			for (const TSharedMemoryArrayView<2, float>& Actions : SharedMemoryExperienceContainer.Actions)
 			{
 				ActionsGuidsArray.Add(MakeShared<FJsonValueString>(*Actions.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -316,7 +299,7 @@ namespace UE::Learning
 			JsonObject->SetArrayField(TEXT("ActionsGuids"), ActionsGuidsArray);
 
 			TArray<TSharedPtr<FJsonValue>> ActionModifiersGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& ActionModifiers : SharedMemoryExperienceContainer.ActionModifiers)
+			for (const TSharedMemoryArrayView<2, float>& ActionModifiers : SharedMemoryExperienceContainer.ActionModifiers)
 			{
 				ActionModifiersGuidsArray.Add(MakeShared<FJsonValueString>(*ActionModifiers.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -325,7 +308,7 @@ namespace UE::Learning
 
 
 			TArray<TSharedPtr<FJsonValue>> MemoryStatesGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& MemoryStates : SharedMemoryExperienceContainer.MemoryStates)
+			for (const TSharedMemoryArrayView<2, float>& MemoryStates : SharedMemoryExperienceContainer.MemoryStates)
 			{
 				MemoryStatesGuidsArray.Add(MakeShared<FJsonValueString>(*MemoryStates.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -333,7 +316,7 @@ namespace UE::Learning
 			JsonObject->SetArrayField(TEXT("MemoryStatesGuids"), MemoryStatesGuidsArray);
 
 			TArray<TSharedPtr<FJsonValue>> RewardsGuidsArray;
-			for (const TSharedMemoryArrayView<3, float>& Rewards : SharedMemoryExperienceContainer.Rewards)
+			for (const TSharedMemoryArrayView<2, float>& Rewards : SharedMemoryExperienceContainer.Rewards)
 			{
 				RewardsGuidsArray.Add(MakeShared<FJsonValueString>(*Rewards.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
 
@@ -352,7 +335,9 @@ namespace UE::Learning
 		FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
 		FFileHelper::SaveStringToFile(ConfigString, *ConfigPath);
 
-		return SharedMemoryTraining::SendConfigSignal(Controls.View[ProcessIdx], LogSettings);
+		UE_LOG(LogLearning, Display, TEXT("Wrote Config File to %s. Sending Config Signal..."), *ConfigPath);
+
+		return SharedMemoryTraining::SendConfigSignal(Controls.View, LogSettings);
 	}
 
 	int32 FSharedMemoryTrainer::AddNetwork(const ULearningNeuralNetworkData& Network)
@@ -368,7 +353,6 @@ namespace UE::Learning
 		FRWLock* NetworkLock,
 		const ELogSetting LogSettings)
 	{
-		check(ProcessIdx != INDEX_NONE);
 		checkf(Controls.Region, TEXT("ReceiveNetwork: Controls Shared Memory Region is nullptr"));
 		if (!ensureMsgf(NeuralNetworkSharedMemoryArrayViews.Num() >= NetworkId, TEXT("Network %d has not been added. Call AddNetwork prior to ReceiveNetwork."), NetworkId))
 		{
@@ -376,10 +360,10 @@ namespace UE::Learning
 		}
 
 		return SharedMemoryTraining::RecvNetwork(
-			Controls.View[ProcessIdx],
+			Controls.View,
 			NetworkId,
 			OutNetwork,
-			*TrainingProcess,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
 			NeuralNetworkSharedMemoryArrayViews[NetworkId].View,
 			Timeout,
 			NetworkLock,
@@ -392,7 +376,6 @@ namespace UE::Learning
 		FRWLock* NetworkLock,
 		const ELogSetting LogSettings)
 	{
-		check(ProcessIdx != INDEX_NONE);
 		checkf(Controls.Region, TEXT("SendNetwork: Controls Shared Memory Region is nullptr"));
 		if (!ensureMsgf(NeuralNetworkSharedMemoryArrayViews.Num() >= NetworkId, TEXT("Network %d has not been added. Call AddNetwork prior to SendNetwork."), NetworkId))
 		{
@@ -400,10 +383,10 @@ namespace UE::Learning
 		}
 
 		return SharedMemoryTraining::SendNetwork(
-			Controls.View[ProcessIdx],
+			Controls.View,
 			NetworkId,
 			NeuralNetworkSharedMemoryArrayViews[NetworkId].View,
-			*TrainingProcess,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
 			Network,
 			Timeout,
 			NetworkLock,
@@ -412,208 +395,62 @@ namespace UE::Learning
 
 	int32 FSharedMemoryTrainer::AddReplayBuffer(const FReplayBuffer& ReplayBuffer)
 	{
-		check(ProcessNum > 0);
-
 		FSharedMemoryExperienceContainer ExperienceContainer;
-		if (ProcessIdx == 0)
+
+		ExperienceContainer.EpisodeStarts = SharedMemory::Allocate<1, int32>({ ReplayBuffer.GetMaxEpisodeNum() });
+		ExperienceContainer.EpisodeLengths = SharedMemory::Allocate<1, int32>({ ReplayBuffer.GetMaxEpisodeNum() });
+
+		if (ReplayBuffer.HasCompletions())
 		{
-			ExperienceContainer.EpisodeStarts = SharedMemory::Allocate<2, int32>({ ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
-			ExperienceContainer.EpisodeLengths = SharedMemory::Allocate<2, int32>({ ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
+			ExperienceContainer.EpisodeCompletionModes = SharedMemory::Allocate<1, ECompletionMode>({ ReplayBuffer.GetMaxEpisodeNum() });
+		}
 
-			if (ReplayBuffer.HasCompletions())
-			{
-				ExperienceContainer.EpisodeCompletionModes = SharedMemory::Allocate<2, ECompletionMode>({ ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
-			}
-
-			if (ReplayBuffer.HasFinalObservations())
-			{
-				for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetEpisodeFinalObservations(Index).Num<1>();
-					ExperienceContainer.EpisodeFinalObservations.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
-				}
-			}
-
-			if (ReplayBuffer.HasFinalMemoryStates())
-			{
-				for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetEpisodeFinalMemoryStates(Index).Num<1>();
-					ExperienceContainer.EpisodeFinalMemoryStates.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
-				}
-			}
-
+		if (ReplayBuffer.HasFinalObservations())
+		{
 			for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
 			{
-				const int32 DimNum = ReplayBuffer.GetObservations(Index).Num<1>();
-				ExperienceContainer.Observations.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-			}
-
-			for (int32 Index = 0; Index < ReplayBuffer.GetActionsNum(); Index++)
-			{
-				const int32 DimNum = ReplayBuffer.GetActions(Index).Num<1>();
-				ExperienceContainer.Actions.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-			}
-
-			for (int32 Index = 0; Index < ReplayBuffer.GetActionModifiersNum(); Index++)
-			{
-				const int32 DimNum = ReplayBuffer.GetActionModifiers(Index).Num<1>();
-				ExperienceContainer.ActionModifiers.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-			}
-
-			for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
-			{
-				const int32 DimNum = ReplayBuffer.GetMemoryStates(Index).Num<1>();
-				ExperienceContainer.MemoryStates.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-			}
-
-			for (int32 Index = 0; Index < ReplayBuffer.GetRewardsNum(); Index++)
-			{
-				const int32 DimNum = ReplayBuffer.GetRewards(Index).Num<1>();
-				ExperienceContainer.Rewards.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
+				const int32 DimNum = ReplayBuffer.GetEpisodeFinalObservations(Index).Num<1>();
+				ExperienceContainer.EpisodeFinalObservations.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
 			}
 		}
-		else
+
+		if (ReplayBuffer.HasFinalMemoryStates())
 		{
-			FGuid EpisodeStartsGuid; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningEpisodeStartsGuid"), EpisodeStartsGuid));
-			ExperienceContainer.EpisodeStarts = SharedMemory::Map<2, int32>(EpisodeStartsGuid, { ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
-
-			FGuid EpisodeLengthsGuid; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningEpisodeLengthsGuid"), EpisodeLengthsGuid));
-			ExperienceContainer.EpisodeLengths = SharedMemory::Map<2, int32>(EpisodeLengthsGuid, { ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
-
-			if (ReplayBuffer.HasCompletions())
+			for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
 			{
-				FGuid EpisodeCompletionModesGuid; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningEpisodeCompletionModesGuid"), EpisodeCompletionModesGuid));
-				ExperienceContainer.EpisodeCompletionModes = SharedMemory::Map<2, ECompletionMode>(EpisodeCompletionModesGuid, { ProcessNum, ReplayBuffer.GetMaxEpisodeNum() });
+				const int32 DimNum = ReplayBuffer.GetEpisodeFinalMemoryStates(Index).Num<1>();
+				ExperienceContainer.EpisodeFinalMemoryStates.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
 			}
+		}
 
-			// Final Observations
-			if (ReplayBuffer.HasFinalObservations())
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningEpisodeFinalObservationsGuids"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetObservationsNum());
+		for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
+		{
+			const int32 DimNum = ReplayBuffer.GetObservations(Index).Num<1>();
+			ExperienceContainer.Observations.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxStepNum(), DimNum }));
+		}
 
-				for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetEpisodeFinalObservations(Index).Num<1>();
-					ExperienceContainer.EpisodeFinalObservations.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
-				}
-			}
+		for (int32 Index = 0; Index < ReplayBuffer.GetActionsNum(); Index++)
+		{
+			const int32 DimNum = ReplayBuffer.GetActions(Index).Num<1>();
+			ExperienceContainer.Actions.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxStepNum(), DimNum }));
+		}
 
-			// Final Memory States
-			if (ReplayBuffer.HasFinalMemoryStates())
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningEpisodeFinalMemoryStatesGuid"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetMemoryStatesNum());
+		for (int32 Index = 0; Index < ReplayBuffer.GetActionModifiersNum(); Index++)
+		{
+			const int32 DimNum = ReplayBuffer.GetActionModifiers(Index).Num<1>();
+			ExperienceContainer.ActionModifiers.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxStepNum(), DimNum }));
+		}
 
-				for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetEpisodeFinalMemoryStates(Index).Num<1>();
-					ExperienceContainer.EpisodeFinalMemoryStates.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxEpisodeNum(), DimNum }));
-				}
-			}
+		for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
+		{
+			const int32 DimNum = ReplayBuffer.GetMemoryStates(Index).Num<1>();
+			ExperienceContainer.MemoryStates.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxStepNum(), DimNum }));
+		}
 
-			// Observations
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningObservationsGuid"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetObservationsNum());
-
-				for (int32 Index = 0; Index < ReplayBuffer.GetObservationsNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetObservations(Index).Num<1>();
-					ExperienceContainer.Observations.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-				}
-			}
-
-			// Actions
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningActionsGuid"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetActionsNum());
-
-				for (int32 Index = 0; Index < ReplayBuffer.GetActionsNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetActions(Index).Num<1>();
-					ExperienceContainer.Actions.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-				}
-			}
-
-			// Memory States
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningMemoryStatesGuid"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetMemoryStatesNum());
-
-				for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetMemoryStates(Index).Num<1>();
-					ExperienceContainer.MemoryStates.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-				}
-			}
-
-			// Rewards
-			{
-				FString StringOfGuids; ensure(FParse::Value(FCommandLine::Get(), TEXT("LearningRewardsGuid"), StringOfGuids));
-				TArray<FString> StringGuids;
-				StringOfGuids.ParseIntoArray(StringGuids, TEXT(","));
-				TArray<FGuid> Guids;
-				for (const FString& StringGuid : StringGuids)
-				{
-					FGuid Guid;
-					FGuid::Parse(StringGuid, Guid);
-					Guids.Add(Guid);
-				}
-				check(Guids.Num() == ReplayBuffer.GetRewardsNum());
-
-				for (int32 Index = 0; Index < ReplayBuffer.GetRewardsNum(); Index++)
-				{
-					const int32 DimNum = ReplayBuffer.GetRewards(Index).Num<1>();
-					ExperienceContainer.Rewards.Add(SharedMemory::Map<3, float>(Guids[Index], { ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
-				}
-			}
+		for (int32 Index = 0; Index < ReplayBuffer.GetRewardsNum(); Index++)
+		{
+			const int32 DimNum = ReplayBuffer.GetRewards(Index).Num<1>();
+			ExperienceContainer.Rewards.Add(SharedMemory::Allocate<2, float>({ ReplayBuffer.GetMaxStepNum(), DimNum }));
 		}
 		
 		const int32 ReplayBufferId = SharedMemoryExperienceContainers.Num();
@@ -623,7 +460,6 @@ namespace UE::Learning
 
 	ETrainerResponse FSharedMemoryTrainer::SendReplayBuffer(const int32 ReplayBufferId, const FReplayBuffer& ReplayBuffer, const ELogSetting LogSettings)
 	{
-		check(ProcessIdx != INDEX_NONE);
 		checkf(Controls.Region, TEXT("SendReplayBuffer: Controls Shared Memory Region is nullptr"));
 		if (!ensureMsgf(SharedMemoryExperienceContainers.Num() >= ReplayBufferId, TEXT("ReplayBuffer %d has not been added. Call AddReplayBuffer prior to SendReplayBuffer."), ReplayBufferId))
 		{
@@ -631,52 +467,52 @@ namespace UE::Learning
 		}
 
 		TArray<TLearningArrayView<2, float>> EpisodeFinalObservations;
-		for (TSharedMemoryArrayView<3, float>& EpisodeFinalObs : SharedMemoryExperienceContainers[ReplayBufferId].EpisodeFinalObservations)
+		for (TSharedMemoryArrayView<2, float>& EpisodeFinalObs : SharedMemoryExperienceContainers[ReplayBufferId].EpisodeFinalObservations)
 		{
-			EpisodeFinalObservations.Add(EpisodeFinalObs.View[ProcessIdx]);
+			EpisodeFinalObservations.Add(EpisodeFinalObs.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> EpisodeFinalMemoryStates;
-		for (TSharedMemoryArrayView<3, float>& EpisodeFinalMems : SharedMemoryExperienceContainers[ReplayBufferId].EpisodeFinalMemoryStates)
+		for (TSharedMemoryArrayView<2, float>& EpisodeFinalMems : SharedMemoryExperienceContainers[ReplayBufferId].EpisodeFinalMemoryStates)
 		{
-			EpisodeFinalMemoryStates.Add(EpisodeFinalMems.View[ProcessIdx]);
+			EpisodeFinalMemoryStates.Add(EpisodeFinalMems.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> Observations;
-		for (TSharedMemoryArrayView<3, float>& Obs : SharedMemoryExperienceContainers[ReplayBufferId].Observations)
+		for (TSharedMemoryArrayView<2, float>& Obs : SharedMemoryExperienceContainers[ReplayBufferId].Observations)
 		{
-			Observations.Add(Obs.View[ProcessIdx]);
+			Observations.Add(Obs.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> Actions;
-		for (TSharedMemoryArrayView<3, float>& Acts : SharedMemoryExperienceContainers[ReplayBufferId].Actions)
+		for (TSharedMemoryArrayView<2, float>& Acts : SharedMemoryExperienceContainers[ReplayBufferId].Actions)
 		{
-			Actions.Add(Acts.View[ProcessIdx]);
+			Actions.Add(Acts.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> ActionModifiers;
-		for (TSharedMemoryArrayView<3, float>& Mods : SharedMemoryExperienceContainers[ReplayBufferId].ActionModifiers)
+		for (TSharedMemoryArrayView<2, float>& Mods : SharedMemoryExperienceContainers[ReplayBufferId].ActionModifiers)
 		{
-			ActionModifiers.Add(Mods.View[ProcessIdx]);
+			ActionModifiers.Add(Mods.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> MemoryStates;
-		for (TSharedMemoryArrayView<3, float>& Mems : SharedMemoryExperienceContainers[ReplayBufferId].MemoryStates)
+		for (TSharedMemoryArrayView<2, float>& Mems : SharedMemoryExperienceContainers[ReplayBufferId].MemoryStates)
 		{
-			MemoryStates.Add(Mems.View[ProcessIdx]);
+			MemoryStates.Add(Mems.View);
 		}
 
 		TArray<TLearningArrayView<2, float>> Rewards;
-		for (TSharedMemoryArrayView<3, float>& Rews : SharedMemoryExperienceContainers[ReplayBufferId].Rewards)
+		for (TSharedMemoryArrayView<2, float>& Rews : SharedMemoryExperienceContainers[ReplayBufferId].Rewards)
 		{
-			Rewards.Add(Rews.View[ProcessIdx]);
+			Rewards.Add(Rews.View);
 		}
 
 		TLearningArrayView<1, ECompletionMode> EmptyCompletionsArray;
 		return SharedMemoryTraining::SendExperience(
-			SharedMemoryExperienceContainers[ReplayBufferId].EpisodeStarts.View[ProcessIdx],
-			SharedMemoryExperienceContainers[ReplayBufferId].EpisodeLengths.View[ProcessIdx],
-			ReplayBuffer.HasCompletions() ? SharedMemoryExperienceContainers[ReplayBufferId].EpisodeCompletionModes.View[ProcessIdx] : EmptyCompletionsArray,
+			SharedMemoryExperienceContainers[ReplayBufferId].EpisodeStarts.View,
+			SharedMemoryExperienceContainers[ReplayBufferId].EpisodeLengths.View,
+			ReplayBuffer.HasCompletions() ? SharedMemoryExperienceContainers[ReplayBufferId].EpisodeCompletionModes.View : EmptyCompletionsArray,
 			EpisodeFinalObservations,
 			EpisodeFinalMemoryStates,
 			Observations,
@@ -684,8 +520,8 @@ namespace UE::Learning
 			ActionModifiers,
 			MemoryStates,
 			Rewards,
-			Controls.View[ProcessIdx],
-			*TrainingProcess,
+			Controls.View,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
 			ReplayBufferId,
 			ReplayBuffer,
 			Timeout,
@@ -737,10 +573,12 @@ namespace UE::Learning
 			Port,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
 
-		TrainingProcess.Launch(
+		bool bLaunched = TrainingProcess.Launch(
 			FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonExecutablePath),
 			CommandLineArguments, 
 			TrainingProcessFlags);
+
+		ensure(bLaunched);
 
 		if (PLATFORM_MAC)
 		{
@@ -794,7 +632,7 @@ namespace UE::Learning
 
 		if (ExternalTrainerProcess)
 		{
-			TrainingProcess = ExternalTrainerProcess->GetTrainingSubprocess();
+			TrainingProcess = ExternalTrainerProcess;
 		}
 
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
@@ -814,7 +652,11 @@ namespace UE::Learning
 
 		Socket = FTcpSocketBuilder(TEXT("LearningTrainerSocket")).AsBlocking().Build();
 
-		OutResponse = SocketTraining::WaitForConnection(*Socket, TrainingProcess, *Address, Timeout);
+		OutResponse = SocketTraining::WaitForConnection(
+			*Socket,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+			*Address,
+			Timeout);
 	}
 
 	FSocketTrainer::~FSocketTrainer()
@@ -829,7 +671,7 @@ namespace UE::Learning
 
 	bool FSocketTrainer::HasNetworkOrCompleted()
 	{
-		return SocketTraining::HasNetworkOrCompleted(*Socket, TrainingProcess);
+		return SocketTraining::HasNetworkOrCompleted(*Socket, TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr);
 	}
 
 	void FSocketTrainer::Terminate()
@@ -849,7 +691,7 @@ namespace UE::Learning
 			return ETrainerResponse::Unexpected;
 		}
 
-		return SocketTraining::SendStop(*Socket, TrainingProcess, Timeout);
+		return SocketTraining::SendStop(*Socket, TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr, Timeout);
 	}
 
 	ETrainerResponse FSocketTrainer::SendConfig(
@@ -866,7 +708,12 @@ namespace UE::Learning
 		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
 		FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
 
-		return SocketTraining::SendConfig(*Socket, ConfigString, TrainingProcess, Timeout, LogSettings);
+		return SocketTraining::SendConfig(
+			*Socket,
+			ConfigString,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+			Timeout,
+			LogSettings);
 	}
 
 	int32 FSocketTrainer::AddNetwork(const ULearningNeuralNetworkData& Network)
@@ -894,7 +741,15 @@ namespace UE::Learning
 			return ETrainerResponse::Unexpected;
 		}
 
-		return SocketTraining::RecvNetwork(*Socket, NetworkId, OutNetwork, TrainingProcess, NetworkBuffers[NetworkId], Timeout, NetworkLock, LogSettings);
+		return SocketTraining::RecvNetwork(
+			*Socket,
+			NetworkId,
+			OutNetwork,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+			NetworkBuffers[NetworkId],
+			Timeout,
+			NetworkLock,
+			LogSettings);
 	}
 
 	ETrainerResponse FSocketTrainer::SendNetwork(
@@ -914,7 +769,15 @@ namespace UE::Learning
 			return ETrainerResponse::Unexpected;
 		}
 
-		return SocketTraining::SendNetwork(*Socket, NetworkBuffers[NetworkId], TrainingProcess, NetworkId, Network, Timeout, NetworkLock, LogSettings);
+		return SocketTraining::SendNetwork(
+			*Socket,
+			NetworkBuffers[NetworkId],
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+			NetworkId,
+			Network,
+			Timeout,
+			NetworkLock,
+			LogSettings);
 	}
 
 	int32 FSocketTrainer::AddReplayBuffer(const FReplayBuffer& ReplayBuffer)
@@ -936,6 +799,12 @@ namespace UE::Learning
 			return ETrainerResponse::Unexpected;
 		}
 
-		return SocketTraining::SendExperience(*Socket, ReplayBufferId, ReplayBuffer, TrainingProcess, Timeout, LogSettings);
+		return SocketTraining::SendExperience(
+			*Socket,
+			ReplayBufferId,
+			ReplayBuffer,
+			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+			Timeout,
+			LogSettings);
 	}
 }

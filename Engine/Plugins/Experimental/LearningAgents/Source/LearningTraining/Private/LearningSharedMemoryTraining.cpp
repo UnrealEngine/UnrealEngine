@@ -45,7 +45,7 @@ namespace UE::Learning::SharedMemoryTraining
 		TLearningArrayView<1, volatile int32> Controls,
 		const int32 NetworkId,
 		ULearningNeuralNetworkData& OutNetwork,
-		FSubprocess& Process,
+		FSubprocess* Process,
 		const TLearningArrayView<1, const uint8> NetworkData,
 		const float Timeout,
 		FRWLock* NetworkLock,
@@ -66,7 +66,7 @@ namespace UE::Learning::SharedMemoryTraining
 			}
 
 			// If we're monitoring a process, then has it has exited?
-			if (!Process.Update())
+			if (Process && !Process->Update())
 			{
 				return ETrainerResponse::Unexpected;
 			}
@@ -131,7 +131,7 @@ namespace UE::Learning::SharedMemoryTraining
 		TLearningArrayView<1, volatile int32> Controls,
 		const int32 NetworkId,
 		TLearningArrayView<1, uint8> NetworkData,
-		FSubprocess& Process,
+		FSubprocess* Process,
 		const ULearningNeuralNetworkData& Network,
 		const float Timeout,
 		FRWLock* NetworkLock,
@@ -144,7 +144,7 @@ namespace UE::Learning::SharedMemoryTraining
 		while (!Controls[(uint8)EControls::NetworkSignal])
 		{
 			// If we're monitoring a process, then has it has exited?
-			if (!Process.Update())
+			if (Process && !Process->Update())
 			{
 				return ETrainerResponse::Unexpected;
 			}
@@ -207,7 +207,7 @@ namespace UE::Learning::SharedMemoryTraining
 		TArrayView<TLearningArrayView<2, float>> MemoryStates,
 		TArrayView<TLearningArrayView<2, float>> Rewards,
 		TLearningArrayView<1, volatile int32> Controls,
-		FSubprocess& Process,
+		FSubprocess* Process,
 		const int32 ReplayBufferId,
 		const FReplayBuffer& ReplayBuffer,
 		const float Timeout,
@@ -220,7 +220,7 @@ namespace UE::Learning::SharedMemoryTraining
 		while (Controls[(uint8)EControls::ExperienceSignal])
 		{
 			// If we're monitoring a process, then has it has exited?
-			if (!Process.Update())
+			if (Process && !Process->Update())
 			{
 				return ETrainerResponse::Unexpected;
 			}

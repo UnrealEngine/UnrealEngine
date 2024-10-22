@@ -135,10 +135,8 @@ namespace UE::Learning
 		* @param PythonExecutablePath		Path to the python executable used for training. In general should be the
 		*									python shipped with Unreal Editor.
 		* @param PythonContentPath			Path to the Python Content folder provided by the Learning plugin
-		* @param IntermediatePath			Path to the intermediate folder to write temporary files, logs, and
+		* @param InIntermediatePath			Path to the intermediate folder to write temporary files, logs, and
 		*									snapshots to
-		* @param ProcessNum					Number of processes to use for multi-processed experience gathering (used
-		*									to allocate enough shared memory)
 		* @param TrainingProcessFlags		Training server subprocess flags
 		* @param LogSettings				Logging settings to use
 		*/
@@ -148,8 +146,7 @@ namespace UE::Learning
 			const FString& TrainerFileName,
 			const FString& PythonExecutablePath,
 			const FString& PythonContentPath,
-			const FString& IntermediatePath,
-			const int32 ProcessNum,
+			const FString& InIntermediatePath,
 			const float InTimeout = Trainer::DefaultTimeout,
 			const ESubprocessFlags TrainingProcessFlags = ESubprocessFlags::None,
 			const ELogSetting LogSettings = ELogSetting::Normal);
@@ -169,7 +166,7 @@ namespace UE::Learning
 		void Terminate();
 
 		/** Get the Controls shared memory array view. */
-		TSharedMemoryArrayView<2, volatile int32> GetControlsSharedMemoryArrayView() const;
+		TSharedMemoryArrayView<1, volatile int32> GetControlsSharedMemoryArrayView() const;
 
 		/** Get the intermediate path. */
 		const FString& GetIntermediatePath() const;
@@ -188,7 +185,7 @@ namespace UE::Learning
 		FString IntermediatePath;
 		FString ConfigPath;
 
-		TSharedMemoryArrayView<2, volatile int32> Controls; // Mark as volatile to avoid compiler optimizing away reads without writes etc.
+		TSharedMemoryArrayView<1, volatile int32> Controls; // Mark as volatile to avoid compiler optimizing away reads without writes etc.
 
 		FSubprocess TrainingProcess;
 		float Timeout = Trainer::DefaultTimeout;
@@ -204,17 +201,17 @@ namespace UE::Learning
 	{
 		struct FSharedMemoryExperienceContainer
 		{
-			TSharedMemoryArrayView<2, int32> EpisodeStarts;
-			TSharedMemoryArrayView<2, int32> EpisodeLengths;
-			TSharedMemoryArrayView<2, ECompletionMode> EpisodeCompletionModes;
+			TSharedMemoryArrayView<1, int32> EpisodeStarts;
+			TSharedMemoryArrayView<1, int32> EpisodeLengths;
+			TSharedMemoryArrayView<1, ECompletionMode> EpisodeCompletionModes;
 
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> EpisodeFinalObservations;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> EpisodeFinalMemoryStates;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Observations;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Actions;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> ActionModifiers;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> MemoryStates;
-			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Rewards;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> EpisodeFinalObservations;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> EpisodeFinalMemoryStates;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> Observations;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> Actions;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> ActionModifiers;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> MemoryStates;
+			TArray<TSharedMemoryArrayView<2, float>, TInlineAllocator<1>> Rewards;
 
 			/** Free and deallocate all shared memory. */
 			void Deallocate();
@@ -223,16 +220,21 @@ namespace UE::Learning
 		/**
 		* Creates a new SharedMemory trainer
 		*
-		* @param InTaskName				Unique name for this training task - used to avoid config filename conflicts
-		* @param ProcessNum				Number of processes to use for multi-processed experience gathering (used
-		*								to allocate enough shared memory)
-		* @param ExternalTrainerProcess	Shared memory used for communicating status to the trainer server process
-		* @param InTimeout				Timeout to wait in seconds for connection and initial data transfer
+		* @param InTaskName						Unique name for this training task - used to avoid config filename conflicts
+		* @param ExternalTrainerProcess			Shared memory used for communicating status to the trainer server process
+		* @param bUseExternalTrainingProcess	If true, attach to existing external training process.
+		* @param ControlsGuid					If bUseExternalTrainingProcess is true, attach to this controls memory.
+		* @param InConfigPath					The path to write the config to.
+		* @param InIntermediatePath				The Intermediate Path - for writing temporary files.
+		* @param InTimeout						Timeout to wait in seconds for connection and initial data transfer
 		*/
 		FSharedMemoryTrainer(
 			const FString& InTaskName,
-			const int32 InProcessNum,
 			const TSharedPtr<FSharedMemoryTrainerServerProcess>& ExternalTrainerProcess,
+			const bool bUseExternalTrainingProcess = false,
+			const FGuid ControlsGuid = FGuid(),
+			const FString& InConfigPath = FString(),
+			const FString& InIntermediatePath = FString(),
 			const float InTimeout = Trainer::DefaultTimeout);
 
 		~FSharedMemoryTrainer();
@@ -276,19 +278,14 @@ namespace UE::Learning
 		void Deallocate();
 
 		FString TaskName;
-
 		FString IntermediatePath;
-
 		FString ConfigPath;
 
-		int32 ProcessNum;
-
-		FSubprocess* TrainingProcess = nullptr;
+		TSharedPtr<FSharedMemoryTrainerServerProcess> TrainingProcess = nullptr;
 
 		float Timeout = Trainer::DefaultTimeout;
 
-		int32 ProcessIdx = INDEX_NONE;
-		TSharedMemoryArrayView<2, volatile int32> Controls;
+		TSharedMemoryArrayView<1, volatile int32> Controls;
 		TArray<TSharedMemoryArrayView<1, uint8>> NeuralNetworkSharedMemoryArrayViews;
 		TArray<FSharedMemoryExperienceContainer> SharedMemoryExperienceContainers;
 	};
@@ -417,7 +414,7 @@ namespace UE::Learning
 
 		float Timeout = Trainer::DefaultTimeout;
 
-		FSubprocess* TrainingProcess = nullptr;
+		TSharedPtr<FSocketTrainerServerProcess> TrainingProcess = nullptr;
 
 		FSocket* Socket = nullptr;
 	};
