@@ -47,6 +47,7 @@ struct VRestValue
 	}
 
 	VValue Get(FAllocationContext Context);
+	VValue GetSlow(FAllocationContext Context);
 
 	bool operator==(const VRestValue& Other) const;
 

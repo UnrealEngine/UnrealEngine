@@ -77,24 +77,7 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	VValue Follow()
-	{
-		const VPlaceholder* Current = this;
-		while (true)
-		{
-			// TODO: Should we path compress? We should figure out if that makes sense
-			// once we're fully transactional.
-			if (Current->HasValue())
-			{
-				return Current->GetValue();
-			}
-			if (Current->HasSuspension())
-			{
-				return VValue::Placeholder(*Current);
-			}
-			Current = Current->GetParent();
-		}
-	}
+	VValue Follow();
 
 	// TODO: For perf, think through if FIFO or LIFO will be faster.
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension)

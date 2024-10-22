@@ -18,12 +18,11 @@
 
 namespace Verse
 {
-inline VValue VRestValue::Get(FAllocationContext Context)
+FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 {
-	if (Value.Get().IsRoot())
+	if (UNLIKELY(Value.Get().IsRoot()))
 	{
-		Value.Set(Context, VValue::Placeholder(VPlaceholder::New(Context, Value.Get().GetSplitDepth())));
-		return Value.Get();
+		return GetSlow(Context);
 	}
 	return Value.Get().Follow();
 }
@@ -75,10 +74,10 @@ inline VValue VValue::FromBool(bool Bool)
 	return Bool ? VValue(*GlobalTruePtr.Get()) : VValue(*GlobalFalsePtr.Get());
 }
 
-inline const VValue VValue::Follow() const
+FORCEINLINE const VValue VValue::Follow() const
 {
 	checkSlow(!IsRoot());
-	if (IsPlaceholder())
+	if (UNLIKELY(IsPlaceholder()))
 	{
 		return AsPlaceholder().Follow();
 	}

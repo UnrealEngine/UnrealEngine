@@ -18,5 +18,24 @@ void VPlaceholder::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Value, TEXT("Value"));
 }
 
+VValue VPlaceholder::Follow()
+{
+	const VPlaceholder* Current = this;
+	while (true)
+	{
+		// TODO: Should we path compress? We should figure out if that makes sense
+		// once we're fully transactional.
+		if (Current->HasValue())
+		{
+			return Current->GetValue();
+		}
+		if (Current->HasSuspension())
+		{
+			return VValue::Placeholder(*Current);
+		}
+		Current = Current->GetParent();
+	}
+}
+
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

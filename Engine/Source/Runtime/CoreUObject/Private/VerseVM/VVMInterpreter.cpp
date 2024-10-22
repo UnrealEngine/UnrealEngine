@@ -115,6 +115,7 @@ struct FExecutionState
 	VFrame* Frame{nullptr};
 
 	const TWriteBarrier<VValue>* Constants{nullptr};
+	VRestValue* Registers{nullptr};
 	FValueOperand* Operands{nullptr};
 	FLabelOffset* Labels{nullptr};
 
@@ -122,6 +123,7 @@ struct FExecutionState
 		: PC(PC)
 		, Frame(Frame)
 		, Constants(Frame->Procedure->GetConstantsBegin())
+		, Registers(Frame->Registers)
 		, Operands(Frame->Procedure->GetOperandsBegin())
 		, Labels(Frame->Procedure->GetLabelsBegin())
 	{
@@ -237,11 +239,11 @@ class FInterpreter
 	FString ExecutionTrace;
 	FExecutionState SavedStateForTracing;
 
-	VValue GetOperand(FValueOperand Operand)
+	FORCEINLINE VValue GetOperand(FValueOperand Operand)
 	{
 		if (Operand.IsRegister())
 		{
-			return State.Frame->Registers[Operand.AsRegister().Index].Get(Context);
+			return State.Registers[Operand.AsRegister().Index].Get(Context);
 		}
 		else if (Operand.IsConstant())
 		{
@@ -997,7 +999,7 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult AddImpl(OpType& Op)
+	FORCEINLINE FOpResult AddImpl(OpType& Op)
 	{
 		VValue LeftSource = GetOperand(Op.LeftSource);
 		VValue RightSource = GetOperand(Op.RightSource);
