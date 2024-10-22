@@ -4,7 +4,6 @@
 
 #include "UObject/Interface.h"
 #include "EnhancedPlayerInput.h"
-#include "PlayerMappableKeySlot.h"
 
 #include "EnhancedInputSubsystemInterface.generated.h"
 

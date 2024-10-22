@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "PlayerMappableKeySlot.h"
 
 #include "EnhancedInputLibrary.generated.h"
 
@@ -102,26 +101,6 @@ public:
 	/** Converts an ETriggerEvent to a string */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (ETriggerEvent)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|String")
 	static FString Conv_TriggerEventValueToString(const ETriggerEvent TriggerEvent);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.3, "FPlayerMappableKeySlot has been deprecated. Please use EPlayerMappableKeySlot instead.")
-	UFUNCTION(BlueprintPure, Category = "Input", meta = (ReturnDisplayName = "First Player Mappable Key Slot", DeprecatedFunction, DeprecationMessage="FPlayerMappableKeyOptions has been deprecated. Please use UPlayerMappableKeySettings instead."))
-	static FPlayerMappableKeySlot& GetFirstPlayerMappableKeySlot() { return FPlayerMappableKeySlot::FirstKeySlot; };
-
-	UE_DEPRECATED(5.3, "FPlayerMappableKeySlot has been deprecated. Please use EPlayerMappableKeySlot instead.")
-	UFUNCTION(BlueprintPure, Category = "Input", meta = (ReturnDisplayName = "Second Player Mappable Key Slot", DeprecatedFunction, DeprecationMessage="FPlayerMappableKeyOptions has been deprecated. Please use UPlayerMappableKeySettings instead."))
-	static FPlayerMappableKeySlot& GetSecondPlayerMappableKeySlot() { return FPlayerMappableKeySlot::SecondKeySlot; };
-
-	UE_DEPRECATED(5.3, "FPlayerMappableKeySlot has been deprecated. Please use EPlayerMappableKeySlot instead.")
-	UFUNCTION(BlueprintPure, Category = "Input", meta = (ReturnDisplayName = "Third Player Mappable Key Slot", DeprecatedFunction, DeprecationMessage="FPlayerMappableKeyOptions has been deprecated. Please use UPlayerMappableKeySettings instead."))
-	static FPlayerMappableKeySlot& GetThirdPlayerMappableKeySlot() { return FPlayerMappableKeySlot::ThirdKeySlot; };
-
-	UE_DEPRECATED(5.3, "FPlayerMappableKeySlot has been deprecated. Please use EPlayerMappableKeySlot instead.")
-	UFUNCTION(BlueprintPure, Category = "Input", meta = (ReturnDisplayName = "Fourth Player Mappable Key Slot", DeprecatedFunction, DeprecationMessage="FPlayerMappableKeyOptions has been deprecated. Please use UPlayerMappableKeySettings instead."))
-	static FPlayerMappableKeySlot& GetFourthPlayerMappableKeySlot() { return FPlayerMappableKeySlot::FourthKeySlot; };
-	
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Flushes the player controller's pressed keys
