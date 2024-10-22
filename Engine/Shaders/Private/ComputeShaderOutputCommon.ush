@@ -40,7 +40,7 @@ uint GetDataByteOffset()	{ return GetRootConstant3(); }
 	#endif
 #endif
 
-FPixelShaderOut ShadePixel(const float2 SVPositionXY, uint QuadIndex, uint PixelWriteMask)
+FPixelShaderOut ShadePixel(const float2 SVPositionXY, const uint2 PixelPos, uint QuadIndex, uint PixelWriteMask)
 {
 	// Note: Driven by bHighPrecisionGBuffers in GBufferInfo.cpp
 	const bool bHighPrecision = GetHighPrecision() != 0u;
@@ -58,6 +58,7 @@ FPixelShaderOut ShadePixel(const float2 SVPositionXY, uint QuadIndex, uint Pixel
 
 #if IS_NANITE_PASS && (PIXELSHADEROUTPUT_INTERPOLANTS || PIXELSHADEROUTPUT_BASEPASS)
 	FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
+	Interpolants.PixelPos = PixelPos;
 	Interpolants.ViewIndex = NaniteInterpolants.ViewIndex; // TODO: NANITE_MATERIAL_MULTIVIEW
 
 #if INSTANCED_STEREO
@@ -180,7 +181,7 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 void ProcessPixel(uint ShadingBin, const uint2 PixelPos, const float2 SVPositionXY, uint QuadIndex, uint DispatchIndex, uint PixelWriteMask, uint HelperLaneCount)
 {
 	// All lanes shade (regardless of export - so ddx/ddy are valid)
-	FPixelShaderOut ShadedPixel = ShadePixel(SVPositionXY, QuadIndex, PixelWriteMask);
+	FPixelShaderOut ShadedPixel = ShadePixel(SVPositionXY, PixelPos, QuadIndex, PixelWriteMask);
 
 #if VIS_HELPER_LANES
 	ShadedPixel.MRT[3].rgb = ColorMapTurbo(float(HelperLaneCount) / 4.0f);
@@ -285,7 +286,17 @@ void MainCS(
 		HelperLaneCount		= 0;
 	}
 
+#if 0
+	// The VRS shift into coarse pixel center causes mismatches between
+	// SvPosition used for base pass shading vs raster. Base pass shading
+	// could follow the barycentrics approached used by raster to match,
+	// but this would be a pretty significant cost compared to how it currently
+	// works. While ignoring the shift does not exactly match HW VRS,
+	// it doesn't seem super important outside of a direct A/B test.
 	const float2 SVPositionXY = PixelPos + ((1u << VRSShift) * 0.5f);
+#else
+	const float2 SVPositionXY = PixelPos + 0.5f;
+#endif
 
 #if WORKGRAPH_NODE
 	// Fix for GPU hang. Without this a lack of out of bounds checking in Work Graph shaders causes out of bounds access of VisBuffer.

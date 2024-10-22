@@ -52,6 +52,7 @@ struct FVertexFactoryInterpolantsVSToPS
 	nointerpolation uint EyeIndex				: PACKED_EYE_INDEX;
 #endif
 	nointerpolation uint ViewIndex				: PACKED_VIEW_INDEX;
+	nointerpolation uint2 PixelPos				: PIXEL_POS;
 };
 
 void GetNaniteMaterialSceneData(FVisibleCluster VisibleCluster, inout FPrimitiveSceneData PrimitiveData, inout FInstanceSceneData InstanceData)
@@ -827,8 +828,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 /** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
 FMaterialPixelParameters GetMaterialPixelParameters(FNaniteView NaniteView, inout FVertexFactoryInterpolantsVSToPS Interpolants, inout float4 SvPosition)
 {
-	const uint2 PixelPos = SvPosition.xy - float2(0.5f, 0.5f);
-	const UlongType PackedPixel = NaniteShading.VisBuffer64[PixelPos];
+	const UlongType PackedPixel = NaniteShading.VisBuffer64[Interpolants.PixelPos];
 	const FBarycentrics Barycentrics = (FBarycentrics)0; // Unused for shading pass (barycentrics are invalid here for full screen tile grid)
 	return FetchNaniteMaterialPixelParameters(NaniteView, PackedPixel, VIRTUAL_TEXTURE_TARGET, Barycentrics, true, uint3(0,0,0), true, Interpolants, SvPosition);
 }
