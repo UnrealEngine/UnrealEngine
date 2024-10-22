@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 				throw new InvalidOperationException($"Session not initialized. Call {nameof(InitAsync)} first");
 			}
 
-			int workerId = _workerId++;
+			int workerId = _workerId;
 			
 			PrefixLogger workerLogger = new($"[Worker{workerId}]", _logger);
 
@@ -287,6 +287,8 @@ namespace UnrealBuildTool
 					await UpdateCpuCoreNeedAsync(missingNumCores, cancellationToken);
 					return false;
 				}
+
+				++_workerId;
 
 				workerLogger.LogDebug("Agent properties:");
 
