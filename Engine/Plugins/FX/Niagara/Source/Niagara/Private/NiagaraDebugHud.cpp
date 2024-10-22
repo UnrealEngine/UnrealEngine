@@ -2979,6 +2979,10 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 					StringBuilder.Append(TEXT("/"));
 				}
 				StringBuilder.Append(*GetNameSafe(NiagaraComponent));
+				if (OwnerActor && Settings.SystemDebugVerbosity == ENiagaraDebugHudVerbosity::Verbose)
+				{
+					StringBuilder.Appendf(TEXT(" OwnerClass(%s)"), *OwnerActor->GetClass()->GetName());
+				}
 				StringBuilder.Append(TEXT("\n"));
 
 				if (Settings.SystemDebugVerbosity == ENiagaraDebugHudVerbosity::Verbose)
