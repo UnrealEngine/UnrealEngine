@@ -1527,6 +1527,10 @@ void CExprClassDefinition::VisitImmediates(SAstVisitor& Visitor) const
 {
     CExpressionBase::VisitImmediates(Visitor);
     Visitor.VisitImmediate("Class", *_Class.Definition());
+    if (CClass* Super = _Class._Superclass)
+    {
+        Visitor.VisitImmediate("Superclass", *Super->Definition());
+    }
 }
 
 
