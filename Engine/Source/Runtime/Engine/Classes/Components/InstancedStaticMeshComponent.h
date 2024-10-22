@@ -525,6 +525,7 @@ public:
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	ENGINE_API void BeginDestroy() override;
 #if WITH_EDITOR
+	ENGINE_API virtual void PostStaticMeshCompilation() override;
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostEditUndo() override;
 	/**

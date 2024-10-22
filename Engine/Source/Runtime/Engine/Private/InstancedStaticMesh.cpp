@@ -5621,6 +5621,21 @@ void UInstancedStaticMeshComponent::SetLODDistanceScale(float InLODDistanceScale
 }
 
 #if WITH_EDITOR
+void UInstancedStaticMeshComponent::PostStaticMeshCompilation()
+{
+	// When UpdateBounds calls CalcAndCacheNavigationBounds, it will call GetInstanceNavigationBounds which calls UStaticMesh::GetNavCollision.
+	// If the mesh was compiling, it will wait for compilation to finish. 
+	// We override PostStaticMeshCompilation to intercept the call and make sure that UpdateBounds completes before 
+	// UStaticMeshComponent::PostStaticMeshCompilation calls FNavigationSubsystem::UpdateComponentData, which will end up calling 
+	// FNavigationElement::InitializeFromInterface (which calls UInstancedStaticMeshComponent::GetNavigationBounds).
+	if (bIsUpdatingBounds)
+	{
+		UpdateBounds();
+	}
+
+	Super::PostStaticMeshCompilation();
+}
+
 void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	if(PropertyChangedEvent.Property != NULL)
