@@ -2436,7 +2436,7 @@ namespace HordeServer.Notifications.Sinks
 
 						count++;
 
-						builder.Append($"*{metrics.PlatformName}* - ");
+						builder.Append($"<{metrics.PlatformURL}|*{metrics.PlatformName}*> - ");
 						builder.Append($"Average Load: {metrics.AverageLoadPercentage}%| ");
 
 						if (metrics.SaturationSpikes > 0)
@@ -2472,7 +2472,7 @@ namespace HordeServer.Notifications.Sinks
 						SlackMessage message = new SlackMessage();
 						message.Attachments.AddRange(attachments);
 						message.Markdown = true;
-						message.Text = $"*{pool.PoolName}*";
+						message.Text = $"<{pool.PoolURL}|*{pool.PoolName}*>";
 						await SendMessageAsync(report.Channel, message, cancellationToken);
 					}
 				}
@@ -2508,7 +2508,7 @@ namespace HordeServer.Notifications.Sinks
 
 						SlackMessage message = new SlackMessage();
 						message.Markdown = true;
-						message.Text = $"*{device.DeviceName} | {device.DeviceAddress} - {platform.PlatformName} - {device.PoolName}*";
+						message.Text = $"<{device.DevicePoolURL}|*{device.DeviceName}*>* | {device.DeviceAddress} - {platform.PlatformName} - {device.PoolName}*";
 
 						SlackAttachment attachment = new SlackAttachment();
 						attachment.FallbackText = builder.ToString();

@@ -42,6 +42,11 @@ namespace HordeServer.Devices
 		/// </summary>
 		public string? LastProblemURL { get; set; }
 
+		/// <summary>
+		/// The URL to the device on the pool view
+		/// </summary>
+		public string? DevicePoolURL { get; set; }
+
 		public List<IDeviceTelemetry> Telemetry { get; }
 
 		public DeviceReport(string platformId, string platformName, string deviceId, string deviceName, string deviceAddress, string poolId, string poolName, List<IDeviceTelemetry> telemetry)
@@ -103,6 +108,10 @@ namespace HordeServer.Devices
 		/// Platform Name
 		/// </summary>
 		public string PlatformName { get; }
+		/// <summary>
+		/// The URL to the platform on the pool view
+		/// </summary>
+		public string? PlatformURL { get; set; }
 		/// <summary>
 		/// Number total of devices in the pool
 		/// </summary>
@@ -173,6 +182,11 @@ namespace HordeServer.Devices
 		public string PoolName { get; }
 
 		public List<DevicePoolMetrics> Metrics { get; } = new List<DevicePoolMetrics>();
+
+		/// <summary>
+		/// The URL to the whole pool view
+		/// </summary>
+		public string? PoolURL { get; set; }
 
 		public DevicePoolReport(string poolId, string poolName)
 		{
@@ -350,6 +364,7 @@ namespace HordeServer.Devices
 				if (poolReport == null)
 				{
 					poolReport = new DevicePoolReport(pool.Id.ToString(), pool.Name.ToString());
+					poolReport.PoolURL = new Uri($"{settings.ServerUrl}devices?pivotKey=pivot-key-automation&pool={pool.Id}").ToString();
 					issueReport.PoolReports.Add(poolReport);
 				}
 
@@ -357,6 +372,7 @@ namespace HordeServer.Devices
 				if (metrics == null)
 				{
 					metrics = new DevicePoolMetrics(platform.Id.ToString(), platform.Name.ToString());
+					metrics.PlatformURL = new Uri($"{settings.ServerUrl}devices?pivotKey=pivot-key-automation&pool={pool.Id}&platform={platform.Id}").ToString();
 					poolReport.Metrics.Add(metrics);
 				}
 
@@ -432,6 +448,8 @@ namespace HordeServer.Devices
 					deviceReport.LastProblemDesc = $"{lastProblem.JobName} - {lastProblem.StepName}";
 					deviceReport.LastProblemURL = new Uri($"{settings.ServerUrl}job/{lastProblem.JobId}?step={lastProblem.StepId}").ToString();
 				}
+
+				deviceReport.DevicePoolURL = new Uri($"{settings.ServerUrl}devices?pivotKey=pivot-key-automation&pool={pool.Id}&platform={platform.Id}&filter={device.Name}").ToString();
 
 				DevicePlatformReport? platformReport = issueReport.PlatformReports.Find(p => p.PlatformId == device.PlatformId.ToString());
 				if (platformReport == null)
