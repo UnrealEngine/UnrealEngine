@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-const { App } = require('@slack/bolt')
-import { ContextualLogger } from "../common/logger"
-import { DummySlackApp } from "../common/dummyslackserver"
+import * as request from '../common/request';
+import { ContextualLogger } from '../common/logger';
+import { URLSearchParams } from "url"
 
-interface SlackTokens {
-	app: string
-	bot: string
-	user: string
-	signature: string
+export interface SlackChannel {
+	id: string
+	botToken: string
+	userToken: string
 }
 
 export interface SlackMessageField {
@@ -80,163 +79,141 @@ export interface SlackFile {
 	title?: string
 }
 
-const MAIN_MESSAGE_FIELDS = new Set(['username', 'icon_emoji', 'channel', 'target', 'cl'])
-
-class SlackApp {
-	readonly app: any
-
-	constructor(readonly botToken: string, readonly userToken: string, appToken: string, signingSecret: string) {
-        this.app = new App({
-            token: botToken,
-            appToken,
-            signingSecret,
-            socketMode: true,
-          })
-	}
+enum PostFormat {
+	JSON,
+	URL
 }
 
+const MAIN_MESSAGE_FIELDS = new Set(['username', 'icon_emoji', 'channel', 'target', 'cl']);
+
 export class Slack {
-
-	// Assume a single slack connection for the time being, we can always rework this
-	// similar to the PerforceContext to have different apps in the future if needed
-	private static slackApp: SlackApp | DummySlackApp
-
-	static async init(slackTokens?: SlackTokens) {
-		if (slackTokens) {
-			Slack.slackApp = new SlackApp(slackTokens.bot, slackTokens.user, slackTokens.app, slackTokens.signature)
-			await Slack.slackApp.app.start()
-		}
-		else {
-			// if we don't have slack toekns then create the dummy slack app instead
-			Slack.slackApp = new DummySlackApp()
-		}
+	constructor(private channel: SlackChannel, private domain: string, private readonly logger: ContextualLogger) {
 	}
 
-	constructor(private channel: string, private logger: ContextualLogger) {
+	async addUserToChannel(user: string, channel: string, externalUser?: boolean) {
+		if (externalUser) {		
+			return this.post_user(this.channel.userToken || this.channel.botToken, 'admin.conversations.invite', {channel_id:channel, user_ids:user}, true)
+		}
+		return this.post('conversations.invite', {channel, users:user}, true)
 	}
 
-	async addUserToChannel(users: string, channel: string, externalUser?: boolean) {
-		try {
-			const slackApp = Slack.slackApp
-			if (externalUser) {
-				return await slackApp.app.client.admin.conversations.invite({token: slackApp.userToken || slackApp.botToken, channel_id: channel, user_ids: users})
-			}
-			
-			return await slackApp.app.client.conversations.invite({token: slackApp.botToken, channel, users})
-		}
-		catch(error) {
-			// addUserToChannel can be expected to fail and the caller will handle error codes
-			return error.data
-		}
-	}
-
-	async getChannelInfo(channel: string) {
-		try {
-			return (await Slack.slackApp.app.client.conversations.info({channel}))
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+	async getChannelInfo(channel:string) {
+		return this.get('conversations.info', {channel})
 	}
 
 	async getPermalink(thread_ts: string, channel: string) {
-		try {
-			return (await Slack.slackApp.app.client.chat.getPermalink({
-				channel,
-				message_ts: thread_ts
-			})).permalink
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+		return (await this.get('chat.getPermalink', {channel, message_ts: thread_ts})).permalink
 	}
 
 	async postMessage(message: SlackMessage) {
-		try {
-			return (await Slack.slackApp.app.client.chat.postMessage(this.makeArgs(message))).ts
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+		return (await this.post('chat.postMessage', this.makeArgs(message))).ts
 	}
 
 	postMessageToDefaultChannel(message: SlackMessage) {
-		message.channel = this.channel
-		return this.postMessage(message)
+		const args = this.makeArgs(message)
+		args.channel = this.channel.id
+		return this.post('chat.postMessage', args)
 	}
 
-	async reply(thread_ts: string, message: SlackMessage) {
-		try {
-			const args = this.makeArgs(message)
-			args.thread_ts = thread_ts
-			return await Slack.slackApp.app.client.chat.postMessage(args)
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+	reply(thread_ts: string, message: SlackMessage) {
+		const args = this.makeArgs(message)
+		args.thread_ts = thread_ts
+		return this.post('chat.postMessage', args)
 	}
 
-	async update(ts: string, message: SlackMessage) {
-		try {
-			const args = this.makeArgs(message)
-			args.ts = ts
-			return await Slack.slackApp.app.client.chat.update(args)
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+	update(ts: string, message: SlackMessage) {
+		const args = this.makeArgs(message)
+		args.ts = ts
+		return this.post('chat.update', args)
 	}
 
-	async uploadFile(file: SlackFile) {
-		try {
-			const result =  await Slack.slackApp.app.client.files.uploadV2({
-				content: file.content,
-				channel_id: file.channels,
-				filename: file.filename,
-				filetype: file.filetype,
-				initial_comment: file.initial_comment,
-				thread_ts: file.thread_ts,
-				title: file.title
-			})
+	uploadFile(file: SlackFile) {
+		return this.post('files.upload', file, false, PostFormat.URL)
+	}
 
-			return (result.ok ? true : false)
-		}
-		catch(error) {
-			this.logger.error(error)
-			return false
-		}
+	listMessages(count?: number) {
+		const args: any = count ? {count} : count
+		// use channels.history if public?
+		return this.get('groups.history', args)
 	}
 
 	async lookupUserIdByEmail(email: string) {
-		try {
-			return (await Slack.slackApp.app.client.users.lookupByEmail({email})).user.id
-		}
-		catch(error) {
-			this.logger.error(error)
-			return {ok: false}
-		}
+		const userLookupResult = await this.get('users.lookupByEmail', {email}, true)
+		return userLookupResult.ok ? userLookupResult.user.id : null
 	}
 
-	async openDMConversation(users: string | string[]) {
+	async openDMConversation(users: string | string[]) : Promise<string|null> {
+		if (users instanceof Array) {
+			users = users.join(',')
+		}
+		const result = await this.post('conversations.open', {users})
+		return result.channel ? result.channel.id : null
+	}
+
+	/*private*/ async post_user(userToken: string, command: string, args: any, canFail? : boolean, format?: PostFormat) {
+		const resultJson = await request.post({
+			url: this.domain + '/api/' + command,
+			body: format == PostFormat.URL ? new URLSearchParams(Object.entries(args)).toString() : JSON.stringify(args),
+			headers: {Authorization: 'Bearer ' + userToken},
+			contentType: format == PostFormat.URL ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8'
+		})
 		try {
-			if (users instanceof Array) {
-				users = users.join(',')
+			const result = JSON.parse(resultJson)
+			if (result.ok || canFail) {
+				return result
 			}
+		}
+		catch {
+		}
 
-			const result = await Slack.slackApp.app.client.conversations.open({users})
-			return (result.ok && result.channel ? result.channel.id : null)
-		}
-		catch(error) {
-			this.logger.error(error)
-			return null
-		}
+		this.logger.error(`${command} generated:\n\t${resultJson}`)
+		return {ok: false}
 	}
 
+	/*private*/ async post(command: string, args: any, canFail? : boolean, format?: PostFormat) {
+		return this.post_user(this.channel.botToken, command, args, canFail, format)
+	}
+
+	/*private*/ async get(command: string, args: any, canFail? : boolean) {
+
+		// erg: why am I always passing a channel?
+		if (this.channel.id && !args.channel) {
+			args.channel = this.channel.id
+		}
+
+		const qsBits: string[] = []
+		for (const arg in args) {
+			qsBits.push(`${encodeURIComponent(arg)}=${encodeURIComponent(args[arg])}`)
+		}
+
+		const url = this.domain + `/api/${command}?${qsBits.join('&')}`
+
+		const rawResult = await request.get({url,
+			headers: {Authorization: 'Bearer ' + this.channel.botToken}
+		})
+
+		try {
+			const result = JSON.parse(rawResult)
+			if (result.ok || canFail) {
+				return result
+			}
+		}
+		catch {
+		}
+		
+		this.logger.error(`url: '${url}' error: '${rawResult}'`)
+		return {ok: false}
+	}
+
+// behaviour seems to be: put in attachment for green margin if any opts sent at all (e.g. {} different to nothing passed)
+
+
+// text in messageOpts was different to text argument:
+//	former goes in attachment
+
+//	should now overload so that string only puts text in args
+
+// look out for makeArgs with just string - support if necessary
 	private makeArgs(message: SlackMessage) {
 		const args: {[arg: string]: any} = {}
 
@@ -264,10 +241,6 @@ export class Slack {
 		// args.parse = 'client'
 		// args.parse = 'full'
 		args.link_names = 1
-
-		// this is required for inclusivity
-		args.text = message.text
-
 		return args
 	}
 }

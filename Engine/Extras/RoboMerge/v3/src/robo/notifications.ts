@@ -13,6 +13,8 @@ import { BlockageNodeOpUrls } from './roboserver';
 import { Context } from './settings';
 import { Slack, SlackAttachment, SlackFile, SlackLinkButtonAction, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
 import { Vault } from './vault'
+import { WebServer } from '../common/webserver'
+import { DummySlackApp } from '../common/dummyslackserver'
 
 export const NOTIFICATIONS_PERSISTENCE_KEY = 'notifications'
 export const SLACK_MESSAGES_PERSISTENCE_KEY = 'slackMessages'
@@ -24,8 +26,10 @@ const EPIC_TIME_OPTIONS: DateTimeFormatOptions = {timeZone: 'EST5EDT', timeZoneN
 const KNOWN_BOT_NAMES = ['buildmachine', 'robomerge'];
 const KNOWN_BOT_EMAILS = ['bot.email@companyname.com'];
 
+let SLACK_TOKENS: {[name: string]: string} = {}
+const SLACK_DEV_DUMMY_TOKEN = 'dev'
+
 let args: Args
-let usingSlack: boolean = false
 export function notificationsInit(inArgs: Args, vault: Vault) {
 	
 	args = inArgs
@@ -34,9 +38,16 @@ export function notificationsInit(inArgs: Args, vault: Vault) {
 		Badge.setDevMode()
 	}
 
-	if (!args.devMode || args.useSlackInDev) {
-		Slack.init(vault.slackTokens)
-		usingSlack = true
+	if (args.slackDomain.indexOf('localhost') >= 0) { // todo should parse out port
+		const slackServer = new WebServer(new ContextualLogger('dummy Slack'))
+		slackServer.addApp(DummySlackApp)
+		slackServer.open(8811, 'http')
+		return
+	}
+
+	const tokensObj = vault.slackTokens
+	if (tokensObj) {
+		SLACK_TOKENS = tokensObj
 	}
 }
 
@@ -50,19 +61,17 @@ export async function postToRobomergeAlerts(message: string) {
 	if (!args.devMode) {
 		return postMessageToChannel(message, 'C044ZUSS71S')
 	}
-	return null
 }
 
 export async function postMessageToChannel(message: string, channel: string, style: SlackMessageStyles = SlackMessageStyles.GOOD) {
-	if (usingSlack) {
-		return new Slack(channel, new ContextualLogger(`Post Message to ${channel}`)).postMessageToDefaultChannel({
+	if (SLACK_TOKENS.bot) {
+		return new Slack({id: channel, botToken: SLACK_TOKENS.bot, userToken: SLACK_TOKENS.user}, args.slackDomain,new ContextualLogger(`Post Message to ${channel}`)).postMessageToDefaultChannel({
 			text: message,
 			style,
 			channel,
 			mrkdwn: true
 		})
 	}
-	return null
 }
 
 //////////
@@ -1045,9 +1054,11 @@ export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [
 
 	let slackMessages
 
-	if (usingSlack && events.botConfig.slackChannel) {
+	const botToken = (!args.devMode || args.useSlackInDev) && SLACK_TOKENS.bot || args.devMode && args.useSlackInDev && SLACK_DEV_DUMMY_TOKEN 
+	const userToken = (!args.devMode || args.useSlackInDev) && SLACK_TOKENS.user || args.devMode && args.useSlackInDev && SLACK_DEV_DUMMY_TOKEN
+	if (botToken && events.botConfig.slackChannel) {
 		logger.info('Enabling Slack messages for ' +  events.botname)
-		slackMessages = new SlackMessages(new Slack(events.botConfig.slackChannel, logger), persistence, logger)
+		slackMessages = new SlackMessages(new Slack({id: events.botConfig.slackChannel, botToken, userToken}, args.slackDomain, logger), persistence, logger)
 	}
 		
 	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides))

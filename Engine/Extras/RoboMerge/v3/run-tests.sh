@@ -82,6 +82,7 @@ docker run -d -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name r
     -e ROBO_EXTERNAL_URL=http://robomerge_functtest:8877  \
     -e BOTNAME=ft1,ft2,ft3,ft4,targets  \
     -e ROBO_LOG_LEVEL=info \
+    -e ROBO_SLACK_DOMAIN=http://localhost:8811 \
     robomerge node --trace-warnings dist/robo/watchdog.js
 
 docker run -t --hostname robomerge_functionaltests --name robomerge_functionaltests --network robomerge_functtest_network  \

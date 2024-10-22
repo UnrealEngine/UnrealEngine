@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { AppInterface, Handler, WebRequest } from './webserver'
 import { setDefault } from './helper'
 
-// This must be kept in sync with framework.ts
+// This must be kept in sync with tests.ts
 class DummyThread {
 	CL: number
 	target: string
@@ -18,127 +19,115 @@ const posted = new Map<string, Map<string, DummyThread[]>>()
 // channel -> timestamp -> messages
 const threads = new Map<string, Map<number, DummyThread>>()
 
-class DummySlackAdmin {
-	static get conversations() {
-		return DummySlackConversations
-	}
-}
+export class DummySlackApp implements AppInterface {
 
-class DummySlackAppInternal {
-
-	static get client() {
-		return DummySlackClient
-	}
-}
-
-class DummySlackChat {
-
-	static getPermalink(_: any) {
-		return { ok: true }		
+	constructor(private req: WebRequest) {
 	}
 
-	static postMessage(args: any) {
-		if (args.thread_ts) {
-			let dummyThread = threads.get(args.channel)?.get(args.thread_ts)!
-			dummyThread.messages.push(args.attachments[0].text)
+	@Handler('POST', '/api/*')
+	post(command: string) {
+		// @todo (maybe) construct app with logger
+
+		const data = this.req.reqData
+		const getData = function() {
+			if (!data) {
+				throw new Error('No data to parse!')
+			}
+			let dataObj: any
+			try {
+				dataObj = JSON.parse(data)
+			}
+			catch (exc) {
+				console.log('Non-JSON sent to dummy-slack: ', data)
+				return { error: "Non-JSON sent to dummy-slack" }
+			}
+			return { dataObj }
+		}
+
+		if (command === "chat.postMessage") {
+			if (!data) {
+				throw new Error('Nothing to post!')
+			}
+			const dataResult = getData()
+			if (dataResult.error) {
+				return dataResult
+			}
+			const dataObj = dataResult.dataObj
+
+			if (dataObj.thread_ts) {
+				let dummyThread = threads.get(dataObj.channel)?.get(dataObj.thread_ts)!
+				dummyThread.messages.push(dataObj.attachments[0].text)
+				return { ok: true }
+			}
+			else {
+				let cl = dataObj.cl
+				let target = dataObj.target
+				if (cl && target) {
+
+					const dummyThread = new DummyThread
+					dummyThread.CL = cl
+					dummyThread.target = target
+					dummyThread.timestamp = Date.now()
+					dummyThread.messages = [dataObj.attachments[0].text]
+
+					setDefault(
+						setDefault(posted, dataObj.channel, new Map),
+						dummyThread.target, []
+					).push(dummyThread)
+
+					setDefault(threads, dataObj.channel, new Map)
+						.set(dummyThread.timestamp, dummyThread)
+
+					return { ok: true, ts: dummyThread.timestamp }
+				}
+				else {
+					console.log('dummy-slack POST: cl or edge not found', command, data)
+					return { error: "cl or edge not found"}
+				}
+			}
+		}		
+		else if (command === "chat.update") {
+			// Not going to handle updating the stored messages on the dummy server
+			// until we have a reason to do so 
+			return { ok: true }
+		}
+		else if (command === "conversations.invite") {
+			return { ok: true }
+		}
+		else if (command === "conversations.open") {
+			const dataResult = getData()
+			if (dataResult.error) {
+				return dataResult
+			}
+			const dataObj = dataResult.dataObj
+			return { ok: true, channel: {id: `${dataObj.users}`} }
+		}
+		else if (command === "files.upload") {
+			// Not going to store files until we have a reason to do so
 			return { ok: true }
 		}
 		else {
-			let cl = args.cl
-			let target = args.target
-			if (cl && target) {
-
-				const dummyThread = new DummyThread
-				dummyThread.CL = cl
-				dummyThread.target = target
-				dummyThread.timestamp = Date.now()
-				dummyThread.messages = [args.attachments[0].text]
-
-				setDefault(
-					setDefault(posted, args.channel, new Map),
-					dummyThread.target, []
-				).push(dummyThread)
-
-				setDefault(threads, args.channel, new Map)
-					.set(dummyThread.timestamp, dummyThread)
-
-				return { ok: true, ts: dummyThread.timestamp }
-			}
-			else {
-				console.log('dummy-slack POST: cl or edge not found', JSON.stringify(args))
-				return { error: "cl or edge not found"}
-			}
+			console.error(`dummy-slack POST: unsupported command '${command}'`)
+			return { error: "unsupported command"}
 		}
 	}
 
-	static update(_: any) {
-		return { ok: true }		
-	}
-}
-
-class DummySlackClient {
-
-	static get admin() {
-		return DummySlackAdmin
-	}
-
-	static get chat() {
-		return DummySlackChat
-	}
-
-	static get conversations() {
-		return DummySlackConversations
-	}
-
-	static get files() {
-		return DummySlackFiles
-	}
-
-	static get users() {
-		return DummySlackUsers
-	}
-
-}
-
-class DummySlackConversations {
-
-	static invite(_: any) {
-		return { ok: true }		
-	}
-
-	static open(args: any) {
-		return { ok: true, channel: {id: args.users} }
-	}
-
-}
-
-class DummySlackFiles {
-	static uploadV2(_: any) {
-		return { ok: true }		
-	}
-}
-
-class DummySlackUsers {
-	static lookupByEmail(args: any) {
-		return { ok: true, user: { id: args.email } }
-	}
-}
-
-export class DummySlackApp {
-
-	get app() {
-		return DummySlackAppInternal
-	}
-
-	get botToken() {
-		return ""
-	}
-
-	get userToken() {
-		return ""
-	}
-
-	static channelMessages(channel: string) {
+	@Handler('GET', '/posted/*')
+	channelMessages(channel: string) {
 		return [...(posted.get(channel) || [])]
 	}
+
+	@Handler('GET', '/api/*')
+	get(command: string) {
+		if (command === "chat.getPermalink") {
+			// We don't need the permalink for any functional tests
+			return { ok: true }
+		}
+		else if (command.startsWith("users.lookupByEmail"))
+		{
+			return { ok: true, user: { id: `${this.req.url.searchParams.get('email')}` } }
+		}
+		return { ok: false }
+	}
+
 }
