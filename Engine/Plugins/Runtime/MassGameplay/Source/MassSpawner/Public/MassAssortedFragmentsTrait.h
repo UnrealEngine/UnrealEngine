@@ -27,4 +27,3 @@ protected:
 	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassEntity.MassTag", ExcludeBaseStruct))
 	TArray<FInstancedStruct> Tags;
 };
-

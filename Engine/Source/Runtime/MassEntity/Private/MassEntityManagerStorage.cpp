@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityManagerStorage.h"
-
 #include "MassEntityManagerConstants.h"
+#include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Templates/SharedPointer.h"
 

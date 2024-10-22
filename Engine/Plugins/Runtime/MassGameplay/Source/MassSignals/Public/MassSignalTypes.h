@@ -49,4 +49,3 @@ protected:
 	/** Map from entity id to name bitmask */
 	TMap<FMassEntityHandle, uint64> EntitySignals;
 };
-

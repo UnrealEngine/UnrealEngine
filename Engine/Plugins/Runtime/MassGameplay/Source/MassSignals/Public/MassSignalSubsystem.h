@@ -2,11 +2,16 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassEntityHandle.h"
 #include "MassSubsystemBase.h"
 #include "Misc/MTAccessDetector.h"
 #include "MassExternalSubsystemTraits.h"
 #include "MassSignalSubsystem.generated.h"
+
+struct FMassExecutionContext;
 
 namespace UE::MassSignal 
 {

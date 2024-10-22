@@ -3,16 +3,15 @@
 #include "MassVisualizationComponent.h"
 #include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
+#include "MassEntityTypes.h"
 #include "MassVisualizer.h"
 #include "MassRepresentationTypes.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Engine/InstancedStaticMesh.h"
 #include "Engine/CollisionProfile.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Rendering/NaniteResources.h"
 #include "AI/NavigationSystemBase.h"
 
 

@@ -7,7 +7,11 @@
 #include "MassCommonFragments.h"
 #endif
 #include "AI/Navigation/NavigationElement.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassCommonFragments.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassCommonTypes.h"
+#include "MassEntityTypes.h"
 #include "MassNavigationSubsystem.h"
 #include "MassNavigationTypes.h"
 #include "MassNavigationFragments.generated.h"

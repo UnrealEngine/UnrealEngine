@@ -1,13 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassProcessorsView.h"
-#include "MassDebugger.h"
-#include "SMassDebugger.h"
 #include "SMassProcessor.h"
 #include "MassDebuggerModel.h"
-#include "MassEntitySettings.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/SBoxPanel.h"
 

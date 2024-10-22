@@ -7,6 +7,7 @@
 #include "ServerInstancedActorsSpawnerSubsystem.generated.h"
 
 
+struct FMassEntityManager;
 class UInstancedActorsComponent;
 struct FInstancedActorsInstanceHandle;
 struct FActorSpawnParameters;

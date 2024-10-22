@@ -3,7 +3,6 @@
 #include "MassArchetypeTypes.h"
 #include "MassEntityManager.h"
 #include "MassArchetypeData.h"
-#include "MassCommandBuffer.h"
 #include "MassEntityUtils.h"
 
 //-----------------------------------------------------------------------------

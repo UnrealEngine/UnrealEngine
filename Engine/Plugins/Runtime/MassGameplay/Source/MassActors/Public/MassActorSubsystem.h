@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Engine/ActorInstanceHandle.h"
 #include "MassCommonFragments.h"

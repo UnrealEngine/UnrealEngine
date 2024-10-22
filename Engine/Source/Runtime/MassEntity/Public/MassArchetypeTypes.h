@@ -13,6 +13,7 @@ struct FMassArchetypeData;
 struct FMassExecutionContext;
 struct FMassFragment;
 struct FMassArchetypeChunkIterator;
+struct FMassEntityHandle;
 struct FMassEntityQuery;
 struct FMassArchetypeEntityCollection;
 struct FMassEntityView;

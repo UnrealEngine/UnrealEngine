@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "MassEntityHandle.h"
+#include "MassProcessingTypes.h"
 #include "MassEntityTypes.h"
 #include "MassObserverManager.generated.h"
 

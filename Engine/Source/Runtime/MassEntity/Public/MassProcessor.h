@@ -4,8 +4,8 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassProcessingTypes.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "MassCommandBuffer.h"
@@ -16,6 +16,7 @@ struct FMassProcessingPhaseConfig;
 class UMassCompositeProcessor;
 struct FMassDebugger;
 struct FMassEntityQuery;
+struct FMassEntityManager;
 
 enum class EProcessorCompletionStatus : uint8
 {

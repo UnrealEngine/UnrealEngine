@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "MassEntityHandle.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "HierarchicalHashGrid2D.h"
 #include "MassSubsystemBase.h"
 #include "MassExternalSubsystemTraits.h"

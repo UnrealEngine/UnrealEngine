@@ -4,8 +4,9 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SmartObjectSubsystem.h"
-#endif
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/StaticArray.h"
+#include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #include "SmartObjectRequestTypes.h"
 #include "ZoneGraphTypes.h"

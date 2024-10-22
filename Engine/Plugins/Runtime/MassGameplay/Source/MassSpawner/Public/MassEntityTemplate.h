@@ -2,7 +2,9 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassTranslator.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/Guid.h"
@@ -18,6 +20,7 @@ class UMassEntityTraitBase;
 struct FMassEntityView;
 struct FMassEntityTemplateIDFactory;
 struct FMassEntityTemplate;
+struct FMassEntityManager;
 
 
 //ID of the template an entity is using

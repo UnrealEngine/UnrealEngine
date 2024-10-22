@@ -2,11 +2,14 @@
 
 #pragma once
 
+
+#include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassExternalSubsystemTraits.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityQuery.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassArchetypeTypes.h"
 #include "MassSubsystemAccess.h"
 
 
@@ -19,6 +22,7 @@
 		, TEXT("Requested fragment type not bound for writing, type %s. Make sure it has been listed as required in ReadWrite mode.") \
 		, View ? *GetNameSafe(View->Requirement.StructType) : TEXT("[Not found]"))
 
+struct FMassEntityQuery;
 
 struct MASSENTITY_API FMassExecutionContext
 {
