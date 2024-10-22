@@ -1,8 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGCommon.h"
+#include "PCGComponent.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
+
+namespace PCGLog
+{
+	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel, FString InDefaultName)
+	{
+		if (InComponent && InComponent->GetOwner())
+		{
+			if (IsRunningCommandlet())
+			{
+				return InComponent->GetOwner()->GetPathName();
+			}
+			else if(bUseLabel)
+			{
+				return InComponent->GetOwner()->GetActorNameOrLabel();
+			}
+			else
+			{
+				return InComponent->GetOwner()->GetName();
+			}
+		}
+
+		return InDefaultName;
+	}
+}
 
 namespace PCGFeatureSwitches
 {

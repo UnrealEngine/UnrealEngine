@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGContext.h"
+#include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGParamData.h"
@@ -81,7 +82,7 @@ int FPCGContext::GetSeed() const
 
 FString FPCGContext::GetComponentName() const
 {
-	return SourceComponent.IsValid() && SourceComponent->GetOwner() ? SourceComponent->GetOwner()->GetFName().ToString() : TEXT("Non-PCG Component");
+	return PCGLog::GetComponentOwnerName(SourceComponent.Get(), /*bUseLabel=*/false, /*InDefaultName=*/TEXT("Non-PCG Component"));
 }
 
 AActor* FPCGContext::GetTargetActor(const UPCGSpatialData* InSpatialData) const

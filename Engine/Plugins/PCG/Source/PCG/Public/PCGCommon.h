@@ -11,6 +11,14 @@ static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 
 using FPCGPinId = uint64;
 
+class UPCGComponent;
+
+namespace PCGLog
+{
+	/** Returns the component's owner name. In the case of commandlets, owner full object path will be returned. */
+	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel = false, FString InDefaultName = TEXT("MISSINGOWNER"));
+}
+
 namespace PCGPinIdHelpers
 {
 	/** Pin active bitmask stored in uint64, so 64 flags available. */
