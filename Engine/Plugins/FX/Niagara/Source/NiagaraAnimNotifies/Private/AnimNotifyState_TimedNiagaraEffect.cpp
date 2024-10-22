@@ -119,6 +119,15 @@ bool UAnimNotifyState_TimedNiagaraEffect::ValidateParameters(USkeletalMeshCompon
 	return bValid;
 }
 
+FName UAnimNotifyState_TimedNiagaraEffect::GetSpawnedComponentTag() const
+{
+	// we generate a unique tag to associate with our spawned components so that we can clean things up upon completion
+	FName NotifyName = GetFName();
+	NotifyName.SetNumber(GetUniqueID());
+
+	return NotifyName;
+}
+
 FString UAnimNotifyState_TimedNiagaraEffect::GetNotifyName_Implementation() const
 {
 	if (Template)
