@@ -5487,7 +5487,10 @@ static bool InternalCheckoutAndSavePackages(const TArray<UPackage*>& PackagesToS
 			const bool bErrorIfAlreadyCheckedOut = false;
 			const bool bConfirmPackageBranchCheckOutStatus = false;
 
-			FEditorFileUtils::CheckoutPackages(PackagesToSave, &PackagesCheckedOut, bErrorIfAlreadyCheckedOut, bConfirmPackageBranchCheckOutStatus);
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				FEditorFileUtils::CheckoutPackages(PackagesToSave, &PackagesCheckedOut, bErrorIfAlreadyCheckedOut, bConfirmPackageBranchCheckOutStatus);
+			}
 
 			// Cannot mark files for add until after packages saved
 			TArray<UPackage*> PackagesToMarkForAdd;
@@ -5505,7 +5508,7 @@ static bool InternalCheckoutAndSavePackages(const TArray<UPackage*>& PackagesToS
 
 			// Mark files for add now that packages have saved
 			PackagesToMarkForAdd.RemoveAll([&FailedPackages](UPackage* Package) { return FailedPackages.Contains(Package); });
-			if (PackagesToMarkForAdd.Num() > 0)
+			if (PackagesToMarkForAdd.Num() > 0 && ISourceControlModule::Get().IsEnabled())
 			{
 				FEditorFileUtils::CheckoutPackages(PackagesToMarkForAdd, nullptr, bErrorIfAlreadyCheckedOut, bConfirmPackageBranchCheckOutStatus);
 			}
