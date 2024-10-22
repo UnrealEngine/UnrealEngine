@@ -170,34 +170,41 @@ void FDataValidationModule::RegisterMenus()
 
 	{
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.AssetActionsSubMenu");
-		FToolMenuSection& Section = Menu->FindOrAddSection("AssetContextAdvancedActions");
-		Section.AddMenuEntry(
-			"ValidateAssets",
-			LOCTEXT("ValidateAssetsTabTitle", "Validate Assets"),
-			LOCTEXT("ValidateAssetsTooltipText", "Runs data validation on these assets."),
-			FSlateIcon(),
-			FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
+		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+		{
+			const UContentBrowserAssetContextMenuContext* Context = InMenu->FindContext<UContentBrowserAssetContextMenuContext>();
+			if (Context && Context->bCanBeModified && Context->SelectedAssets.Num() > 0)
 			{
-				if (const UContentBrowserAssetContextMenuContext* Context = InContext.FindContext<UContentBrowserAssetContextMenuContext>())
-				{
-					ValidateAssets(Context->SelectedAssets, false, EDataValidationUsecase::Manual);
-				}
-			})
-		);
+				FToolMenuSection& Section = InMenu->FindOrAddSection("AssetContextAdvancedActions");
+				Section.AddMenuEntry(
+					"ValidateAssets",
+					LOCTEXT("ValidateAssetsTabTitle", "Validate Assets"),
+					LOCTEXT("ValidateAssetsTooltipText", "Runs data validation on these assets."),
+					FSlateIcon(),
+					FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
+					{
+						if (const UContentBrowserAssetContextMenuContext* Context = InContext.FindContext<UContentBrowserAssetContextMenuContext>())
+						{
+							ValidateAssets(Context->SelectedAssets, false, EDataValidationUsecase::Manual);
+						}
+					})
+				);
 
-		Section.AddMenuEntry(
-			"ValidateAssetsAndDependencies",
-			LOCTEXT("ValidateAssetsAndDependenciesTabTitle", "Validate Assets and Dependencies"),
-			LOCTEXT("ValidateAssetsAndDependenciesTooltipText", "Runs data validation on these assets and all assets they depend on."),
-			FSlateIcon(),
-			FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
-			{
-				if (const UContentBrowserAssetContextMenuContext* Context = InContext.FindContext<UContentBrowserAssetContextMenuContext>())
-				{
-					ValidateAssets(Context->SelectedAssets, true, EDataValidationUsecase::Manual);
-				}
-			})
-		);
+				Section.AddMenuEntry(
+					"ValidateAssetsAndDependencies",
+					LOCTEXT("ValidateAssetsAndDependenciesTabTitle", "Validate Assets and Dependencies"),
+					LOCTEXT("ValidateAssetsAndDependenciesTooltipText", "Runs data validation on these assets and all assets they depend on."),
+					FSlateIcon(),
+					FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
+					{
+						if (const UContentBrowserAssetContextMenuContext* Context = InContext.FindContext<UContentBrowserAssetContextMenuContext>())
+						{
+							ValidateAssets(Context->SelectedAssets, true, EDataValidationUsecase::Manual);
+						}
+					})
+				);
+			}
+		}));
 	}
 
 	{

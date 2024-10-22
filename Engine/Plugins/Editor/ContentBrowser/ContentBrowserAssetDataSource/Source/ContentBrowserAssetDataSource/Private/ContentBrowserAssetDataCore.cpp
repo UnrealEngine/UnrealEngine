@@ -13,6 +13,7 @@
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDataUtils.h"
+#include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/Level.h"
@@ -2063,18 +2064,8 @@ void PopulateAssetFileContextMenu(UContentBrowserDataSource* InOwnerDataSource, 
 	const UContentBrowserDataMenuContext_FileMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
 	checkf(ContextObject, TEXT("Required context UContentBrowserDataMenuContext_FileMenu was missing!"));
 
-	// Extract the internal asset data that belong to this data source from the full list of selected items given in the context
-	TArray<FAssetData> SelectedAssets;
-	for (const FContentBrowserItem& SelectedItem : ContextObject->SelectedItems)
-	{
-		if (const FContentBrowserItemData* SelectedItemData = SelectedItem.GetPrimaryInternalItem())
-		{
-			if (TSharedPtr<const FContentBrowserAssetFileItemDataPayload> AssetPayload = GetAssetFileItemPayload(InOwnerDataSource, *SelectedItemData))
-			{
-				SelectedAssets.Add(AssetPayload->GetAssetData());
-			}
-		}
-	}
+	const UContentBrowserAssetContextMenuContext* AssetContextMenu = InMenu->FindContext<UContentBrowserAssetContextMenuContext>();
+	checkf(AssetContextMenu, TEXT("Required context UContentBrowserAssetContextMenuContext was missing!"));
 
 	FAssetFileContextMenu::FOnShowAssetsInPathsView OnShowAssetsInPathsView = FAssetFileContextMenu::FOnShowAssetsInPathsView::CreateLambda([OwnerDataSource = TWeakObjectPtr<UContentBrowserDataSource>(InOwnerDataSource), OnShowInPathsView = ContextObject->OnShowInPathsView](const TArray<FAssetData>& InAssetsToShow)
 	{
@@ -2099,7 +2090,7 @@ void PopulateAssetFileContextMenu(UContentBrowserDataSource* InOwnerDataSource, 
 
 	InAssetFileContextMenu.MakeContextMenu(
 		InMenu,
-		SelectedAssets,
+		AssetContextMenu->SelectedAssets,
 		OnShowAssetsInPathsView
 	);
 }

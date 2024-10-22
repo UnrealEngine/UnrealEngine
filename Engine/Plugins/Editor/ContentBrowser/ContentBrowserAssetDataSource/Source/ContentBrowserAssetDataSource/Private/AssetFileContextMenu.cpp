@@ -268,7 +268,6 @@ bool FAssetFileContextMenu::AddCommonMenuOptions(UToolMenu* Menu)
 	UContentBrowserDataMenuContext_FileMenu* Context = Menu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
 	const bool bCanBeModified = !Context || Context->bCanBeModified;
 
-	if (bCanBeModified)
 	{
 		FToolMenuSection& Section = Menu->AddSection("CommonAssetActions", LOCTEXT("CommonAssetActionsMenuHeading", "Common"));
 
@@ -287,17 +286,20 @@ bool FAssetFileContextMenu::AddCommonMenuOptions(UToolMenu* Menu)
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Adjust")
 			);
 
-		// Asset Localization sub-menu
-		Section.AddSubMenu(
-			"LocalizationSubMenu",
-			LOCTEXT("LocalizationSubMenuLabel", "Asset Localization"),
-			LOCTEXT("LocalizationSubMenuToolTip", "Manage the localization of this asset"),
-			FNewToolMenuDelegate::CreateSP(this, &FAssetFileContextMenu::MakeAssetLocalizationSubMenu),
-			FUIAction(),
-			EUserInterfaceActionType::Button,
-			false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Localization")
+		if (bCanBeModified)
+		{
+			// Asset Localization sub-menu
+			Section.AddSubMenu(
+				"LocalizationSubMenu",
+				LOCTEXT("LocalizationSubMenuLabel", "Asset Localization"),
+				LOCTEXT("LocalizationSubMenuToolTip", "Manage the localization of this asset"),
+				FNewToolMenuDelegate::CreateSP(this, &FAssetFileContextMenu::MakeAssetLocalizationSubMenu),
+				FUIAction(),
+				EUserInterfaceActionType::Button,
+				false,
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Localization")
 			);
+		}
 	}
 
 	return true;
@@ -414,7 +416,6 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 	}
 
 	// ADVANCED ACTIONS
-	if (bCanBeModified)
 	{
 		FToolMenuSection& Section = Menu->AddSection("AssetContextAdvancedActions", LOCTEXT("AssetContextAdvancedActionsMenuHeading", "Advanced"));
 
@@ -454,14 +455,17 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		);
 
 		// Property Matrix
-		bool bCanUsePropertyMatrix = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix();
-		// Materials can't be bulk edited currently as they require very special handling because of their dependencies with the rendering thread, and we'd have to hack the property matrix too much.
-		for (auto& Asset : SelectedAssets)
+		bool bCanUsePropertyMatrix = bCanBeModified && FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix();
+		if (bCanUsePropertyMatrix)
 		{
-			if (Asset.AssetClassPath == UMaterial::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialInstanceConstant::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunction::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunctionInstance::StaticClass()->GetClassPathName())
+			// Materials can't be bulk edited currently as they require very special handling because of their dependencies with the rendering thread, and we'd have to hack the property matrix too much.
+			for (const FAssetData& Asset : SelectedAssets)
 			{
-				bCanUsePropertyMatrix = false;
-				break;
+				if (Asset.AssetClassPath == UMaterial::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialInstanceConstant::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunction::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunctionInstance::StaticClass()->GetClassPathName())
+				{
+					bCanUsePropertyMatrix = false;
+					break;
+				}
 			}
 		}
 
@@ -483,17 +487,20 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 				);
 		}
 
-		// Create Metadata menu
-		Section.AddMenuEntry(
-			"ShowAssetMetaData",
-			LOCTEXT("ShowAssetMetaData", "Show Metadata"),
-			LOCTEXT("ShowAssetMetaDataTooltip", "Show the asset metadata dialog."),
-			FSlateIcon(),
-			FUIAction( FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteShowAssetMetaData) )
-		);
+		if (bCanBeModified)
+		{
+			// Create Metadata menu
+			Section.AddMenuEntry(
+				"ShowAssetMetaData",
+				LOCTEXT("ShowAssetMetaData", "Show Metadata"),
+				LOCTEXT("ShowAssetMetaDataTooltip", "Show the asset metadata dialog."),
+				FSlateIcon(),
+				FUIAction( FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteShowAssetMetaData) )
+			);
+		}
 
 		// Chunk actions
-		if (GetDefault<UEditorExperimentalSettings>()->bContextMenuChunkAssignments)
+		if (bCanBeModified && GetDefault<UEditorExperimentalSettings>()->bContextMenuChunkAssignments)
 		{
 			Section.AddMenuEntry(
 				"AssignAssetChunk",
