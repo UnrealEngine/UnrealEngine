@@ -1911,19 +1911,19 @@ bool ULevelInstanceSubsystem::CanMoveActorToLevel(const AActor* Actor, FText* Ou
 		return false;
 	}
 
-	if (Actor->GetExternalDataLayerAsset())
-	{
-		if (OutReason != nullptr)
-		{
-			*OutReason = LOCTEXT("CantMoveActorUsingExternalDataLayer", "Can't move Level Instance actor using External Data Layer");
-		}
-		return false;
-	}
-
 	if (Actor->GetWorld() == GetWorld())
 	{
 		if (const ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor))
 		{
+			if (Actor->GetExternalDataLayerAsset())
+			{
+				if (OutReason != nullptr)
+				{
+					*OutReason = LOCTEXT("CantMoveActorUsingExternalDataLayer", "Can't move Level Instance actor using External Data Layer");
+				}
+				return false;
+			}
+
 			if (IsEditingLevelInstance(LevelInstance))
 			{
 				if (OutReason != nullptr)
