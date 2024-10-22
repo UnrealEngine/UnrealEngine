@@ -146,22 +146,33 @@ FStateStreamManagerImpl::~FStateStreamManagerImpl()
 
 FStateStreamCreator* FStateStreamCreator::First;
 
-FStateStreamCreator::FStateStreamCreator(FRegisterFunction&& InRegisterFunction, FUnregisterFunction&& InUnregisterFunction)
+FStateStreamCreator::FStateStreamCreator(uint32 Id_, FRegisterFunction&& InRegisterFunction, FUnregisterFunction&& InUnregisterFunction)
 :	RegisterFunction(MoveTemp(InRegisterFunction))
 ,	UnregisterFunction(MoveTemp(InUnregisterFunction))
+,	Id(Id_)
 {
-	if (!First)
+	Prev = nullptr;
+	for (FStateStreamCreator* It=First; It; It=It->Next)
 	{
+		if (Id < It->Id)
+			break;
+		Prev = It;
+	}
+
+	if (!Prev)
+	{
+		Next = First;
 		First = this;
-		Prev = nullptr;
-		Next = nullptr;
 	}
 	else
 	{
-		Prev = nullptr;
-		Next = First;
+		Next = Prev->Next;
+		Prev->Next = this;
+	}
+
+	if (Next)
+	{
 		Next->Prev = this;
-		First = this;
 	}
 }
 

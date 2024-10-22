@@ -31,7 +31,7 @@ class FStateStreamCreator
 public:
 	using FRegisterFunction = TFunction<void(const FStateStreamRegisterContext&)>;
 	using FUnregisterFunction = TFunction<void(const FStateStreamUnregisterContext&)>;
-	UE_API FStateStreamCreator(FRegisterFunction&& InRegisterFunction, FUnregisterFunction&& InUnregisterFunction);
+	UE_API FStateStreamCreator(uint32 Id, FRegisterFunction&& InRegisterFunction, FUnregisterFunction&& InUnregisterFunction);
 	UE_API ~FStateStreamCreator();
 
 	UE_API static void RegisterStateStreams(const FStateStreamRegisterContext&);
@@ -47,6 +47,7 @@ private:
 	static FStateStreamCreator* First;
 	FStateStreamCreator* Next;
 	FStateStreamCreator* Prev;
+	uint32 Id;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

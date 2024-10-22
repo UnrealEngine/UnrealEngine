@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "TestCommon/Initialization.h"
+#include "StateStreamCreator.h"
 #include "TestHarness.h"
 #include "MockStateStreamImpl.h"
 #include "StateStreamManagerImpl.h"
@@ -569,4 +570,21 @@ TEST_CASE("StateStream::Interpolation", "[StateStream]")
 		FTransformObject* Object = (FTransformObject*)Stream.Render_GetUserData(1u);
 		CHECK_EQUAL((FMath::Abs(Object->GetInfo().WorldTransform.GetTranslation().X - 10.0f) < 0.001f), true);
 	}
+}
+
+TEST_CASE("StateStreamCreator", "[StateStream]")
+{
+	uint32 Counter = 0;
+
+	FStateStreamCreator Creator1(1, [&](const FStateStreamRegisterContext&){ CHECK_EQUAL(Counter++, 1); }, [&](const FStateStreamUnregisterContext&){ --Counter; });
+	FStateStreamCreator Creator2(3, [&](const FStateStreamRegisterContext&){ CHECK_EQUAL(Counter++, 3); }, [&](const FStateStreamUnregisterContext&){ --Counter; });
+	FStateStreamCreator Creator3(2, [&](const FStateStreamRegisterContext&){ CHECK_EQUAL(Counter++, 2); }, [&](const FStateStreamUnregisterContext&){ --Counter; });
+	FStateStreamCreator Creator4(0, [&](const FStateStreamRegisterContext&){ CHECK_EQUAL(Counter++, 0); }, [&](const FStateStreamUnregisterContext&){ --Counter; });
+	FStateStreamCreator Creator5(4, [&](const FStateStreamRegisterContext&){ CHECK_EQUAL(Counter++, 4); }, [&](const FStateStreamUnregisterContext&){ --Counter; });
+
+	FStateStreamManagerImpl ManagerImpl;
+	FStateStreamCreator::RegisterStateStreams(FStateStreamRegisterContext{ManagerImpl});
+	CHECK_EQUAL(Counter, 5);
+	FStateStreamCreator::UnregisterStateStreams(FStateStreamUnregisterContext{ManagerImpl});
+	CHECK_EQUAL(Counter, 0);
 }
