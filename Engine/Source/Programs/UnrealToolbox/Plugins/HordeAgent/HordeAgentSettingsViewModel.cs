@@ -65,6 +65,12 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 		[ObservableProperty]
 		int _minFreeCpuPct;
+		
+		[ObservableProperty]
+		int _cpuCount;
+		
+		[ObservableProperty]
+		double _cpuMultiplier;
 
 		[ObservableProperty]
 		string _sandboxDir = "C:\\Dump"; // TODO
@@ -79,6 +85,8 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			_minIdleTimeSecs = settings.Idle.MinIdleTimeSecs;
 			_minFreeMemoryMb = settings.Idle.MinFreeVirtualMemMb;
 			_minFreeCpuPct = settings.Idle.MinIdleCpuPct;
+			_cpuCount = settings.Cpu.CpuCount;
+			_cpuMultiplier = settings.Cpu.CpuMultiplier;
 		}
 
 		protected override void OnPropertyChanged(PropertyChangedEventArgs e)
@@ -93,6 +101,8 @@ namespace UnrealToolbox.Plugins.HordeAgent
 				settings.Idle.MinIdleTimeSecs = MinIdleTimeSecs;
 				settings.Idle.MinFreeVirtualMemMb = MinFreeMemoryMb;
 				settings.Idle.MinIdleCpuPct = MinFreeCpuPct;
+				settings.Cpu.CpuCount = CpuCount;
+				settings.Cpu.CpuMultiplier = CpuMultiplier;
 
 				_plugin.UpdateSettings(settings);
 			}

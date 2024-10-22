@@ -16,6 +16,10 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			InitializeComponent();
 
 			DataContext = new HordeAgentSettingsViewModel(context, plugin);
+			
+			// Multiply with two as ProcessorCount may not return all logical processors depending on system
+			// TODO: Replace with more accurate lookup (requires more .NET deps)
+			CpuCount.Maximum = Environment.ProcessorCount * 2;
 		}
 	}
 }

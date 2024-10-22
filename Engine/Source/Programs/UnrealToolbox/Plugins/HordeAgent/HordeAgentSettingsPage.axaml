@@ -85,6 +85,28 @@
 				</Grid>
 			</Border>
 
+			<TextBlock Classes="SettingHeader" IsVisible="{Binding IsWorkstationMode}">CPU Utilization</TextBlock>
+
+			<Border Classes="Card" IsVisible="{Binding IsWorkstationMode}">
+				<Grid ColumnDefinitions="*,Auto">
+					<StackPanel Grid.Column="0">
+						<TextBlock Classes="SettingCaption">CPU Count</TextBlock>
+						<TextBlock Classes="SettingHelp">Maximum number of logical CPU cores workloads should use</TextBlock>
+					</StackPanel>
+					<NumericUpDown x:Name="CpuCount" VerticalAlignment="Center" Grid.Column="1" Minimum="0" Maximum="512" FormatString="0 cores" Width="160" Value="{Binding CpuCount}"/>
+				</Grid>
+			</Border>
+
+			<Border Classes="Card" IsVisible="{Binding IsWorkstationMode}">
+				<Grid ColumnDefinitions="*,Auto">
+					<StackPanel Grid.Column="0">
+						<TextBlock Classes="SettingCaption">CPU Multiplier</TextBlock>
+						<TextBlock Classes="SettingHelp">Multiplier applied to CPU core count</TextBlock>
+					</StackPanel>
+					<NumericUpDown Grid.Column="1" Minimum="0" Maximum="20" Increment="0.1" FormatString="0.0x" Width="160" VerticalAlignment="Center" Value="{Binding CpuMultiplier}"/>
+				</Grid>
+			</Border>
+
 		</StackPanel>
 	</ScrollViewer>
 </UserControl>

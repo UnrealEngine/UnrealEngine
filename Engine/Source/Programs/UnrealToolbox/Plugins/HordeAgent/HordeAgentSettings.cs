@@ -16,6 +16,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 	{
 		public AgentMode? Mode { get; set; }
 		public IdleSettings Idle { get; set; } = new();
+		public CpuUtilizationSettings Cpu { get; set; } = new();
 	}
 
 	[Serializable]
@@ -26,5 +27,12 @@ namespace UnrealToolbox.Plugins.HordeAgent
 		public int MinFreeVirtualMemMb { get; set; } = 256;
 
 		public string[] CriticalProcesses { get; set; } = Array.Empty<string>();
+	}
+	
+	[Serializable]
+	public class CpuUtilizationSettings
+	{
+		public int CpuCount { get; set; } = Environment.ProcessorCount;
+		public double CpuMultiplier { get; set; } = 1.0;
 	}
 }
