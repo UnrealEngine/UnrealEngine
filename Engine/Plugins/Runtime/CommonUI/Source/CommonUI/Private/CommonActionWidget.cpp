@@ -255,6 +255,11 @@ void UCommonActionWidget::SetEnhancedInputAction(UInputAction* InInputAction)
 	UpdateActionWidget();
 }
 
+const UInputAction* UCommonActionWidget::GetEnhancedInputAction() const
+{
+	return EnhancedInputAction;
+}
+
 void UCommonActionWidget::SetInputAction(FDataTableRowHandle InputActionRow)
 {
 	UpdateBindingHandleInternal(FUIActionBindingHandle());

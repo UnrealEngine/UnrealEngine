@@ -49,6 +49,9 @@ public:
 	void SetEnhancedInputAction(UInputAction* InInputAction);
 
 	UFUNCTION(BlueprintCallable, Category = CommonActionWidget)
+	const UInputAction* GetEnhancedInputAction() const;
+
+	UFUNCTION(BlueprintCallable, Category = CommonActionWidget)
 	void SetInputAction(FDataTableRowHandle InputActionRow);
 
 	UFUNCTION(BlueprintCallable, Category = CommonActionWidget)
@@ -106,7 +109,7 @@ protected:
 	/**
 	 * Input Action this common action widget is intended to represent. Optional if using EnhancedInputs
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CommonActionWidget, meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = CommonActionWidget, meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
 	TObjectPtr<class UInputAction> EnhancedInputAction;
 
 	FUIActionBindingHandle DisplayedBindingHandle;
