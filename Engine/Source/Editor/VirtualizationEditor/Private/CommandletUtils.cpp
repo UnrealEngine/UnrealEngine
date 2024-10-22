@@ -118,6 +118,11 @@ TArray<FString> FindPackages(EFindPackageFlags Flags)
 
 	AssetRegistry.Get().EnumerateAllPackages([&PackagePaths, EnginePath, bFilterEngineContent](FName PackageName, const FAssetPackageData& PackageData)
 		{
+			if (PackageData.CookedHash.IsValid())
+			{
+				return; // Skip cooked packages as they won't have a FPackageTrailer
+			}
+	
 			FString RelFileName;
 			if (PackageData.Extension != EPackageExtension::Unspecified && PackageData.Extension != EPackageExtension::Custom)
 			{
