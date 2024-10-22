@@ -4,6 +4,7 @@
 #include "DecoderErrors_Android.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/Google/ElectraBitstreamProcessorVPx.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
@@ -134,6 +135,13 @@ public:
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
 
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{
+		TMap<FString, FVariant> DecoderFeatures;
+		GetFeatures(DecoderFeatures);
+		return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCreationOptions);
+	}
+
 	void Suspend() override;
 	void Resume() override;
 
@@ -232,6 +240,7 @@ private:
 	FInitialMaxValues InitialMaxValues;
 	ECodec ActiveCodec = ECodec::VP9;
 
+	TMap<FString, FVariant> InitialCreationOptions;
 	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
 	IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid* PlatformResource = nullptr;
 
@@ -306,8 +315,9 @@ TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderVPx_Android
 
 
 FElectraVideoDecoderVPx_Android::FElectraVideoDecoderVPx_Android(const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate)
+	: InitialCreationOptions(InOptions)
+	, ResourceDelegate(InResourceDelegate)
 {
-	ResourceDelegate = InResourceDelegate;
 	PlatformResource = reinterpret_cast<IElectraDecoderResourceDelegateAndroid::IDecoderPlatformResourceAndroid*>(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("platformresource"), 0));
 
 	uint32 Codec4CC = (uint32) ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("codec_4cc"), 0);

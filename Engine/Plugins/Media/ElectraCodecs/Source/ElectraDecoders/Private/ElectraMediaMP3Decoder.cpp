@@ -15,6 +15,7 @@
 #include "ElectraDecodersUtils.h"
 #include "Utils/ElectraBitstreamReader.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "Utils/ElectraBitstreamProcessorDefault.h"
 
 #ifndef WITH_DR_LIBS_MP3
 #define WITH_DR_LIBS_MP3 0
@@ -155,6 +156,9 @@ public:
 	EDecoderError Flush() override;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
+
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
 
 	void Suspend() override
 	{ }

@@ -7,6 +7,7 @@
 #include "DecoderErrors_Linux.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "Utils/ElectraBitstreamProcessorDefault.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputAudio.h"
@@ -112,6 +113,9 @@ public:
 	EDecoderError Flush() override;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
+
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
 
 	void Suspend() override;
 	void Resume() override;

@@ -13,6 +13,7 @@
 #include "IElectraDecoderOutputVideo.h"
 
 #include "ElectraDecodersUtils.h"
+#include "Utils/ElectraBitstreamProcessorDefault.h"
 
 /*********************************************************************************************************************/
 #include COMPILED_PLATFORM_HEADER(PlatformHeaders_Video_D3D.h)
@@ -357,6 +358,8 @@ protected:
 	EDecoderError Flush() = 0;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
 	void Suspend() override
 	{ }
 	void Resume() override

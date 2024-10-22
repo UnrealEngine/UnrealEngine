@@ -15,6 +15,7 @@
 #include "IElectraDecoderResourceDelegate.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/MPEG/ElectraUtilsMP4.h"		// for parsing the 'dfLa' box
+#include "Utils/ElectraBitstreamProcessorDefault.h"
 #include "Utils/ElectraBitstreamReader.h"
 
 #include "stream_decoder.h"
@@ -150,6 +151,9 @@ public:
 	EDecoderError Flush() override;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
+
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
 
 	void Suspend() override
 	{ }

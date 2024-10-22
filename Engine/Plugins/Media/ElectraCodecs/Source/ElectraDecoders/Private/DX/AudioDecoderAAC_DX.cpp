@@ -6,6 +6,7 @@
 #include "DX/DecoderErrors_DX.h"
 #include "ElectraDecodersUtils.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "Utils/ElectraBitstreamProcessorDefault.h"
 #include "DSP/FloatArrayMath.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputAudio.h"
@@ -115,6 +116,9 @@ public:
 	EDecoderError Flush() override;
 	EOutputStatus HaveOutput() override;
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
+
+	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
+	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
 
 	void Suspend() override;
 	void Resume() override;
@@ -356,7 +360,7 @@ bool FElectraAudioDecoderAAC_DX::ResetToCleanStart()
 	CurrentOutput.Reset();
 	DecodeState = EDecodeState::Decoding;
 	bRequireDiscontinuity = true;
-	
+
 	return !LastError.IsSet();
 }
 
@@ -525,7 +529,7 @@ IElectraDecoder::EDecoderError FElectraAudioDecoderAAC_DX::SendEndOfData()
 	{
 		return IElectraDecoder::EDecoderError::EndOfData;
 	}
-	
+
 	// If there is a transform send an end-of-stream and drain message.
 	if (DecoderTransform.IsValid())
 	{

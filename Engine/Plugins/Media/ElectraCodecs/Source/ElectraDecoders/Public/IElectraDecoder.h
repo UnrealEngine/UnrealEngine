@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/PimplPtr.h"
 #include "Containers/Map.h"
 #include "Misc/Timespan.h"
 #include "Misc/Variant.h"
@@ -34,6 +35,7 @@ public:
 };
 
 
+
 enum class EElectraDecoderFlags : uint32
 {
 	None = 0,
@@ -42,27 +44,95 @@ enum class EElectraDecoderFlags : uint32
 	IsReplaySample = 0x04,
 	IsLastReplaySample = 0x08,
 	InitCSDOnly = 0x10,
-	DoNotOutput = 0x20
+	DoNotOutput = 0x20,
+	InputIsProcessed = 0x100
 };
 ENUM_CLASS_FLAGS(EElectraDecoderFlags);
 
-class IElectraDecoder : public TSharedFromThis<IElectraDecoder, ESPMode::ThreadSafe>
+struct FElectraDecoderInputAccessUnit
+{
+	const void* Data = nullptr;
+	int64 DataSize = 0;
+	FTimespan DTS;
+	FTimespan PTS;
+	FTimespan Duration;
+	uint64 UserValue = 0;
+	EElectraDecoderFlags Flags = EElectraDecoderFlags::None;
+};
 
+
+
+class IElectraDecoderBitstreamInfo
+{
+public:
+	virtual ~IElectraDecoderBitstreamInfo()
+	{ }
+};
+
+
+
+class IElectraDecoderBitstreamProcessor : public TSharedFromThis<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe>
+{
+public:
+	virtual ~IElectraDecoderBitstreamProcessor() = default;
+
+	enum class EProcessResult
+	{
+		Ok,
+		CSDChanged,
+		Error
+	};
+
+	/**
+	 * Returns whether or not calling ProcessInputForDecoding() will modify the provided bitstream in place.
+	 * If true you may need to create a temporary copy if you want to retain the bitstream in a cache.
+	 */
+	virtual bool WillModifyBitstreamInPlace() = 0;
+
+	/**
+	 * Clears the processor. Must be called when seeking or flushing.
+	 */
+	virtual void Clear() = 0;
+
+	/**
+	 * Returns codec specific data (CSD) from a decoder configuration record (DCR).
+	 * DCR is provided in a container like ISO/IEC 14496-12 but some decoders need to be given the
+	 * encapsulated CSD. If the DCR cannot be parsed `Error` is returned.
+	 * Otherwise, if there is no DCR present in the parameter map (which _could_ be an error on your end if DCR should be there)
+	 * `Ok` is returned with the (possibly emptry) CSD.
+	 */
+	virtual EProcessResult GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD) = 0;
+
+	/**
+	 * Processes the bitstream and places sideband information in the provided IElectraDecoderBitstreamInfo for use
+	 * with a subsequent call to SetPropertiesOnOutput().
+	 * If necessary the bitstream is modified in place.
+	 * See `WillModifyBitstreamInPlace()`
+	 * Returns `Ok` or `Error`. If the codec specific data changed `CSDChanged` is returned which is only
+	 * informational for you and is functionally the same as `Ok`.
+	 */
+	virtual EProcessResult ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData) = 0;
+
+	/**
+	 * Sets previously extracted sideband data in the provided output dictionary.
+	 */
+	virtual void SetPropertiesOnOutput(TMap<FString, FVariant>& InOutProperties, TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe> InBSI) = 0;
+
+	/**
+	 * Returns an error message if either method returned `Error`.
+	 */
+	virtual FString GetLastError() = 0;
+};
+
+
+
+class IElectraDecoder : public TSharedFromThis<IElectraDecoder, ESPMode::ThreadSafe>
 {
 public:
 
 	virtual ~IElectraDecoder() = default;
 
-	struct FInputAccessUnit
-	{
-		const void* Data = nullptr;
-		int64 DataSize = 0;
-		FTimespan DTS;
-		FTimespan PTS;
-		FTimespan Duration;
-		uint64 UserValue = 0;
-		EElectraDecoderFlags Flags = EElectraDecoderFlags::None;
-	};
+	using FInputAccessUnit = FElectraDecoderInputAccessUnit;
 
 	enum class EDecoderError
 	{
@@ -268,6 +338,13 @@ public:
 	 */
 	virtual TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() = 0;
 
+
+	/**
+	 * Creates a processor to pre-parse the decoder input bitstream.
+	 */
+	virtual TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() = 0;
+
 	virtual void Suspend() = 0;
 	virtual void Resume() = 0;
 };
+
