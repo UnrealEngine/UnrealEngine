@@ -5,7 +5,6 @@
 #include "Filters/GenericFilter.h"
 
 struct ISceneOutlinerTreeItem;
-class FUncontrolledChangelistState;
 
 namespace SceneOutliner
 {
@@ -116,11 +115,11 @@ private:
 
 	// Source Control Cache
 
-	// List of currently unsaved assets. Using a set here because it can grow a lot and impact performances when looking up in the list.
-	TSet<FString> UnsavedAssets;
+	// List of currently unsaved packages. Using a set here because it can grow a lot and impact performances when looking up in the list.
+	TSet<FName> UnsavedPackages;
 
-	// List of uncontrolled changelist state
-	TArray<TSharedRef<FUncontrolledChangelistState>> UncontrolledChangelistStates;
+	// List of currently uncontrolled packages. Using a set here because it can grow a lot and impact performances when looking up in the list.
+	TSet<FName> UncontrolledPackages;
 
 	static const FString UnsavedAssetsFilterName;
 	static const FString UncontrolledAssetsFilterName;
