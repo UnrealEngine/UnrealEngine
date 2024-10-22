@@ -46,10 +46,10 @@ namespace UE::DaySequence
 		void AddStaticTimeContributor(const FStaticTimeContributor& NewContributor);
 		void RemoveStaticTimeContributor(const UObject* UserObject);
 		bool HasStaticTime() const;
-		float GetStaticTime(float InitialTime) const;
+		float GetStaticTime(float InitialTime, float DayLength) const;
 		
 	private:
-
+		
 		// Handles multiple contributors of the same priority by averaging their weights and times and returning a single desired weight and time
 		FStaticTimeInfo ProcessPriorityGroup(int32 StartIdx, int32 EndIdx) const;
 		
@@ -57,6 +57,12 @@ namespace UE::DaySequence
 
 		// We precompute this when mutating the Contributors array to avoid redundant reiteration over Contributors when computing static time
 		TMap<int32, int32> PriorityGroupSizes;
+
+		// Cached blend data. Mutable because it is set in (Has/Get)StaticTime.
+		mutable int LastBlendWinding = 0;
+		mutable int LastBlendOffset = 0;
+		mutable TOptional<float> LastBlendDelta;
+		mutable TOptional<int> LastBlendDirection;
 	};
 }
 

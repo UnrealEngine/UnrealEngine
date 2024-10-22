@@ -1216,7 +1216,7 @@ float ADaySequenceActor::GetStaticTimeOfDay() const
 {
 	if (StaticTimeManager && HasStaticTimeOfDay())
 	{
-		return StaticTimeManager->GetStaticTime(GetTimeOfDay());
+		return StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours());
 	}
 	
 	return std::numeric_limits<float>::lowest();
