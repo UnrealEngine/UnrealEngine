@@ -1620,6 +1620,8 @@ FInstanceDataUpdateTaskInfo *FSceneProxy::GetInstanceDataUpdateTaskInfo() const
 #if RHI_RAYTRACING
 bool FSceneProxy::HasRayTracingRepresentation() const
 {
+	// TODO: check CVarRayTracingNaniteProxyMeshes here instead of during GetCachedRayTracingInstance(...)
+	// would avoid unnecessarily including proxy in Lumen Scene
 	return bHasRayTracingInstances;
 }
 
@@ -1852,7 +1854,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0 || !bHasRayTracingInstances)
+	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0 || !HasRayTracingRepresentation())
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}

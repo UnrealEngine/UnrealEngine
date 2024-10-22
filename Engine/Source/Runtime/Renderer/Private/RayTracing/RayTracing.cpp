@@ -102,21 +102,25 @@ static void RefreshRayTracingInstancesSinkFunction()
 	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
 	static const auto RayTracingHISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"));
 	static const auto RayTracingNaniteProxiesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.NaniteProxies"));
+	static const auto RayTracingSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes"));
 	static const auto RayTracingLandscapeGrassCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.LandscapeGrass"));
 
 	static int32 CachedRayTracingStaticMeshes = RayTracingStaticMeshesCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingHISM = RayTracingHISMCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingNaniteProxies = RayTracingNaniteProxiesCVar->GetValueOnGameThread();
+	static int32 CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingLandscapeGrass = RayTracingLandscapeGrassCVar->GetValueOnGameThread();
 
 	const int32 RayTracingStaticMeshes = RayTracingStaticMeshesCVar->GetValueOnGameThread();
 	const int32 RayTracingHISM = RayTracingHISMCVar->GetValueOnGameThread();
 	const int32 RayTracingNaniteProxies = RayTracingNaniteProxiesCVar->GetValueOnGameThread();
+	const int32 RayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();
 	const int32 RayTracingLandscapeGrass = RayTracingLandscapeGrassCVar->GetValueOnGameThread();
 
 	if (RayTracingStaticMeshes != CachedRayTracingStaticMeshes
 		|| RayTracingHISM != CachedRayTracingHISM
 		|| RayTracingNaniteProxies != CachedRayTracingNaniteProxies
+		|| RayTracingSkeletalMeshes != CachedRayTracingSkeletalMeshes
 		|| RayTracingLandscapeGrass != CachedRayTracingLandscapeGrass)
 	{
 		ENQUEUE_RENDER_COMMAND(RefreshRayTracingInstancesCmd)(
@@ -129,6 +133,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 		CachedRayTracingStaticMeshes = RayTracingStaticMeshes;
 		CachedRayTracingHISM = RayTracingHISM;
 		CachedRayTracingNaniteProxies = RayTracingNaniteProxies;
+		CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshes;
 		CachedRayTracingLandscapeGrass = RayTracingLandscapeGrass;
 	}
 }
