@@ -267,6 +267,9 @@ protected:
 	/** Whether the streaming level can safely skip making visible transaction request from the client to the server */
 	uint8 bSkipClientUseMakingVisibleTransactionRequest:1;
 
+	/** Last async load request package path */
+	FPackagePath LastAsyncLoadPackagePath;
+
 	/** IDs used to track the underlying async load requests for the level */
 	TArray<int32> AsyncRequestIDs;
 
