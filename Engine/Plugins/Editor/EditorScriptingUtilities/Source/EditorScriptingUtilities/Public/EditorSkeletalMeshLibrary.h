@@ -145,10 +145,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
 	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Editor.h"
-#include "Engine/EngineTypes.h"
-#endif

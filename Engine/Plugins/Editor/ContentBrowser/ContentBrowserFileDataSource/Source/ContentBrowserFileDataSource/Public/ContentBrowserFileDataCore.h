@@ -140,8 +140,3 @@ namespace ContentBrowserFileData
 	};
 
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ContentBrowserFileDataPayload.h"
-#include "CoreMinimal.h"
-#endif

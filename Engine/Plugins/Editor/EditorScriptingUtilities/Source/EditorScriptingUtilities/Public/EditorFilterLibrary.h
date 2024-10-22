@@ -113,9 +113,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Utilities | Filter", meta = (DisplayName = "Filter by Selection", DeterminesOutputType = "TargetArray"))
 	static TArray<class AActor*> BySelection(const TArray<class AActor*>& TargetArray, EEditorScriptingFilterType FilterType = EEditorScriptingFilterType::Include);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#endif

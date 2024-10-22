@@ -121,8 +121,3 @@ protected:
 	
 	FSimpleMulticastDelegate SourceFiltersUpdatedDelegate;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DataSourceFilterSet.h"
-#include "Delegates/DelegateCombinations.h"
-#endif

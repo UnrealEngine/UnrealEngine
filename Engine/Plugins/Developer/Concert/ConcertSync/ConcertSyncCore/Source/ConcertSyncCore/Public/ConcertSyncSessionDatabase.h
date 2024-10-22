@@ -1130,9 +1130,3 @@ namespace ConcertSyncSessionDatabaseFilterUtil
 	CONCERTSYNCCORE_API bool PackageEventPassesFilter(const int64 InPackageEventId, const FConcertSessionFilter& InSessionFilter, const FConcertSyncSessionDatabase& InDatabase);
 
 } // namespace ConcertSyncSessionDatabaseFilterUtil
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ConcertSyncSessionTypes.h"
-#include "CoreMinimal.h"
-#include "Templates/SharedPointerInternals.h"
-#endif

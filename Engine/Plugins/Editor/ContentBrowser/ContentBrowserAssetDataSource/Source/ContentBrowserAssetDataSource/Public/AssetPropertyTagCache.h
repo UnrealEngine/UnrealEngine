@@ -82,7 +82,3 @@ private:
 	/** Classes we'd like to register but were not loaded when an asset of that type was last scanned */
 	TSet<FTopLevelAssetPath> PendingClasses;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

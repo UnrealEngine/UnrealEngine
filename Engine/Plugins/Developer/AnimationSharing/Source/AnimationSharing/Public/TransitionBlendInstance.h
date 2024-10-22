@@ -28,8 +28,3 @@ protected:
 	float BlendTime;
 	bool bBlendState;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Animation/SkeletalMeshActor.h"
-#include "Components/SkeletalMeshComponent.h"
-#endif

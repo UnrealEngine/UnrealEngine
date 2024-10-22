@@ -60,14 +60,3 @@ public:
 	UPROPERTY()
 	TArray<FLiveLinkPropertyData> Properties;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/MovieSceneBoolChannel.h"
-#include "Channels/MovieSceneByteChannel.h"
-#include "Channels/MovieSceneFloatChannel.h"
-#include "Channels/MovieSceneIntegerChannel.h"
-#include "Channels/MovieSceneStringChannel.h"
-#include "CoreMinimal.h"
-#include "LiveLinkTypes.h"
-#endif

@@ -152,8 +152,3 @@ private:
 	/** Delegate used to retrieve a custom list of subjects. */
 	FOnGetSubjects GetSubjectsDelegate;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "LiveLinkPreset.h"
-#include "Widgets/Views/SListView.h"
-#endif

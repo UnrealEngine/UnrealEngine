@@ -129,11 +129,3 @@ public:
 	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// End of UObject interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Misc/Guid.h"
-#include "PaperSprite.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
-#endif

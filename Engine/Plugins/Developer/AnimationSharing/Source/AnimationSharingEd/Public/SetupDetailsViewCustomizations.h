@@ -75,9 +75,3 @@ protected:
 protected:
 	TSharedPtr<IPropertyHandle> AnimSequencePropertyHandle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "IDetailCustomization.h"
-#include "PropertyCustomizationHelpers.h"
-#endif

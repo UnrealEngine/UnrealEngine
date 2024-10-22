@@ -137,7 +137,3 @@ private:
 	// Offset between sender's machine engine time and receiver's machine engine time
 	double MachineTimeOffset;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "LiveLinkRole.h"
-#endif

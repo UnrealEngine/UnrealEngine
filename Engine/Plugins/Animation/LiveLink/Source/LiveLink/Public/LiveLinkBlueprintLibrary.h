@@ -212,10 +212,3 @@ private:
 	DECLARE_FUNCTION(execEvaluateLiveLinkFrameAtWorldTimeOffset);
 	DECLARE_FUNCTION(execEvaluateLiveLinkFrameAtSceneTime);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "LiveLinkRole.h"
-#include "Roles/LiveLinkAnimationBlueprintStructs.h"
-#include "Roles/LiveLinkBasicTypes.h"
-#endif

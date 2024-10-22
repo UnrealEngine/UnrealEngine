@@ -141,8 +141,3 @@ private:
 	/** Called for you during mutator creation. See CopyAudioDataToMutator for adding data to derived classes */
 	void CopyAudioDataToMutatorBase(TSharedPtr<FProxyVolumeMutator>& Mutator) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioGameplayVolumeComponent.h"
-#include "Sound/AudioVolume.h"
-#endif

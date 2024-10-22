@@ -536,10 +536,3 @@ public:
 	}
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BodySetupEnums.h"
-#include "CoreMinimal.h"
-#include "Engine/StaticMesh.h"
-#include "UVMapSettings.h"
-#endif

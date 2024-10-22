@@ -100,9 +100,3 @@ public:
 	TArray <FMovieSceneFloatChannel> PropertyFloatChannels_DEPRECATED;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/MovieSceneFloatChannel.h"
-#include "Evaluation/MovieSceneEvalTemplate.h"
-#include "LiveLinkRole.h"
-#endif

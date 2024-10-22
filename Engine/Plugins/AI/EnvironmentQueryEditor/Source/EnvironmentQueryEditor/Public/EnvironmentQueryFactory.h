@@ -15,10 +15,3 @@ class UEnvironmentQueryFactory : public UFactory
 	virtual bool CanCreateNew() const override;
 	// End of UFactory interface	
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

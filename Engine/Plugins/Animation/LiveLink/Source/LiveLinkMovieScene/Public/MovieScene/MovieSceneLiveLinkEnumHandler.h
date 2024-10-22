@@ -53,12 +53,3 @@ protected:
 	/** Enum property value are interacted as int64. We store keys like this but channel used will be a byte one */
 	TArray<TArray<FLiveLinkPropertyKey<int64>>> Keys;
 };
-
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "MovieScene/MovieSceneLiveLinkStructProperties.h"
-#endif

@@ -7,10 +7,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "OpenColorIOColorSpace.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "RHIDefinitions.h"
-#endif
-
 #include "OpenColorIOConfiguration.generated.h"
 
 

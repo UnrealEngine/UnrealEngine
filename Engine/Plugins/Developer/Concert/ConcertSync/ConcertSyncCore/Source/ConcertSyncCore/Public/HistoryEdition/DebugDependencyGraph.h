@@ -67,9 +67,3 @@ namespace UE::ConcertSyncCore::Graphviz
 	 */
 	CONCERTSYNCCORE_API FString ExportToGraphviz(const FActivityDependencyGraph& Graph, FMakeNodeTitle MakeNodeTitleFunc, FGetNodeStyle GetNodeStyleFunc, FGetEdgeStyle GetEdgeStyleFunc);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ActivityDependencyGraph.h"
-#include "ActivityGraphIDs.h"
-#include "CoreMinimal.h"
-#endif

@@ -77,10 +77,3 @@ private:
 
 	TArray<UObject*> NestedAssets;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "JsonObjectConverter.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
-#include "Serialization/JsonSerializer.h"
-#endif

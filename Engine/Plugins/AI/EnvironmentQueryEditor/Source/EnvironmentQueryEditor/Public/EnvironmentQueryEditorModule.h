@@ -36,9 +36,3 @@ private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AIGraphTypes.h"
-#include "CoreMinimal.h"
-#include "Toolkits/IToolkitHost.h"
-#endif

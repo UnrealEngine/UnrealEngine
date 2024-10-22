@@ -70,9 +70,3 @@ namespace UE::ConcertSyncCore
 		TArray<FActivityNodeID> AffectedChildren;
 	};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Misc/Optional.h"
-#include "Templates/NonNullPointer.h"
-#endif

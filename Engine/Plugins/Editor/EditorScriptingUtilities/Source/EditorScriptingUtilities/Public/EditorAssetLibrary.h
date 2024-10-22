@@ -399,8 +399,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Content Browser")
 	static void SyncBrowserToObjects(const TArray<FString>& AssetPaths);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetData.h"
-#endif

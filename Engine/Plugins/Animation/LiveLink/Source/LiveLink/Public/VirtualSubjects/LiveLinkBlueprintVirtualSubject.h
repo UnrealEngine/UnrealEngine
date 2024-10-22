@@ -46,8 +46,3 @@ private:
 	DECLARE_FUNCTION(execUpdateVirtualSubjectStaticData_Internal);
 	DECLARE_FUNCTION(execUpdateVirtualSubjectFrameData_Internal);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "ILiveLinkClient.h"
-#endif

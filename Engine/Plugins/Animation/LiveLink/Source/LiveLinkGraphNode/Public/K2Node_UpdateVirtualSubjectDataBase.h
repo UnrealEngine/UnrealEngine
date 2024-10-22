@@ -76,8 +76,3 @@ private:
 	/** Struct pin description */
 	static const FText LiveLinkStructPinDescription;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Textures/SlateIcon.h"
-#endif

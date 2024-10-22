@@ -18,10 +18,3 @@ class UAnimationSharingSetupFactory : public UFactory
 	virtual uint32 GetMenuCategories() const;
 	//~ Begin UFactory Interface
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

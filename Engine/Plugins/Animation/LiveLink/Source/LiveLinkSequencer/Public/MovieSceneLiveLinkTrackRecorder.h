@@ -111,10 +111,3 @@ private:
 	/** Pairs of recorded times with the corresponding timecode.*/
 	TArray<TPair<FQualifiedFrameTime, FQualifiedFrameTime>> RecordedTimes;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#include "ILiveLinkClient.h"
-#include "TrackRecorders/IMovieSceneTrackRecorderFactory.h"
-#endif

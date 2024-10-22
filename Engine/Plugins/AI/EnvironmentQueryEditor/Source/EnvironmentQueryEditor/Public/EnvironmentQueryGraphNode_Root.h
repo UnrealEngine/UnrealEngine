@@ -22,7 +22,3 @@ class UEnvironmentQueryGraphNode_Root : public UEnvironmentQueryGraphNode
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual bool HasErrors() const override { return false; }
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

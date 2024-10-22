@@ -48,12 +48,3 @@ protected:
 	/** Buffer of transform keys. Keys are inserted into tracks in FinalizeTrack() */
 	TArray<FLiveLinkTransformKeys> BufferedTransformsPerElement;
 };
-
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "MovieScene/MovieSceneLiveLinkStructProperties.h"
-#endif

@@ -109,12 +109,3 @@ protected:
 #define TRACE_FILTER_IDENTIFIER(Object) 0
 
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DataSourceFilter.h"
-#include "DataSourceFilterSet.h"
-#include "DataSourceFiltering.h"
-#include "ObjectTrace.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/ObjectKey.h"
-#endif

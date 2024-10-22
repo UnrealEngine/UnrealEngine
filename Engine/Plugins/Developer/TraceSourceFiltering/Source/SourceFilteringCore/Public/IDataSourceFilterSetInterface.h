@@ -22,9 +22,3 @@ public:
 	/** Return the current Filter Set operation mode */
 	virtual EFilterSetMode GetFilterSetMode() const = 0;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DataSourceFiltering.h"
-#include "IDataSourceFilterInterface.h"
-#endif

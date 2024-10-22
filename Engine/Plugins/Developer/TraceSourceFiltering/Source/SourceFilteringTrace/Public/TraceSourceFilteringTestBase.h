@@ -154,11 +154,3 @@ protected:
 };
 
 #endif // WITH_AUTOMATION_TESTS
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "PreviewScene.h"
-#include "TraceFilter.h"
-#include "TraceSourceFiltering.h"
-#include "TraceSourceFilteringProjectSettings.h"
-#include "TraceWorldFiltering.h"
-#endif

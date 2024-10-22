@@ -58,8 +58,3 @@ enum class EMotionExtractor_MathOperation : uint8
 	Division,
 	Multiplication
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AnimationBlueprintLibrary.h"
-#include "CoreMinimal.h"
-#endif

@@ -68,10 +68,3 @@ private:
 
 	ILiveLinkClient* LiveLinkClient;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "ILiveLinkClient.h"
-#include "LiveLinkTypes.h"
-#include "Roles/LiveLinkAnimationBlueprintStructs.h"
-#endif

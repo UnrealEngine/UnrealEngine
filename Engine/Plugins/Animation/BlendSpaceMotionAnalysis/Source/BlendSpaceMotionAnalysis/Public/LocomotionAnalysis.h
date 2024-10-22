@@ -58,8 +58,3 @@ bool CalculateLocomotion(
 	const ULocomotionAnalysisProperties* AnalysisProperties,
 	const UAnimSequence&                 Animation,
 	const float                          RateScale);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Modules/ModuleInterface.h"
-#endif

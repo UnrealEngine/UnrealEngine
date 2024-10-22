@@ -207,7 +207,3 @@ private:
 
 	FGraphTraversalCounter UpdateCounter;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BoneControllers/BoneControllerSolvers.h"
-#endif

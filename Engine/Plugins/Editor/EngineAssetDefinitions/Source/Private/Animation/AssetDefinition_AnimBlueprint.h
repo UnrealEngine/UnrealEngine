@@ -40,7 +40,3 @@ public:
 	virtual UFactory* GetFactoryForBlueprintType(UBlueprint* InBlueprint) const override;
 	// UAssetDefinition_Blueprint End
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

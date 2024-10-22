@@ -89,10 +89,3 @@ protected:
 	/** Verify if selected role class is valid for evaluation */
 	bool IsRoleValidForEvaluation(TSubclassOf<ULiveLinkRole> InRoleClass) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EdGraph/EdGraphNodeUtils.h"
-#include "LiveLinkRole.h"
-#include "Textures/SlateIcon.h"
-#endif

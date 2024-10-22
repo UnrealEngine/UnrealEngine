@@ -243,9 +243,3 @@ private:
 	/** Delegate broadcast after all aliases removed to give chance for systems to re-add aliases */
 	FSimpleMulticastDelegate RebuildAliasesDelegate;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "ContentBrowserItemPath.h"
-#include "CoreMinimal.h"
-#endif

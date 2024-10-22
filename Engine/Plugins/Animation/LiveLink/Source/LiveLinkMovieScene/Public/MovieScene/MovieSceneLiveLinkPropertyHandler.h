@@ -84,7 +84,3 @@ protected:
 	/** The keys that are being recorded */
 	TArray<TArray<FLiveLinkPropertyKey<PropertyType>>> Keys;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

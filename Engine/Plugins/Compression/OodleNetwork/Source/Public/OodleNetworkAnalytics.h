@@ -130,11 +130,3 @@ struct FClientOodleNetAnalyticsData : public FOodleNetAnalyticsData
 {
 	virtual const TCHAR* GetAnalyticsEventName() const override;
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Runtime/Launch/Resources/Version.h"
-#endif

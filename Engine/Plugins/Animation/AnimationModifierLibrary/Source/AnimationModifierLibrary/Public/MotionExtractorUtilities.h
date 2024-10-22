@@ -78,7 +78,3 @@ public:
 	/** Helper function to calculate the magnitude of a vector only considering a specific axis or axes */
 	static double CalculateMagnitude(const FVector& Vector, EMotionExtractor_Axis Axis);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MotionExtractorTypes.h"
-#endif

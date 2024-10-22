@@ -156,16 +156,3 @@ private:
 
 	const FAssetData* CurrentAssetBeingValidated;
 };
-
-
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DataValidationModule.h"
-#include "EditorSubsystem.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/Interface.h"
-#include "UObject/TextProperty.h"
-#endif

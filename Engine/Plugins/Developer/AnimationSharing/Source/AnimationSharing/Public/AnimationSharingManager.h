@@ -576,11 +576,3 @@ public:
 	static FName GetPlatformName();
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Animation/AnimBlueprint.h"
-#include "AnimationSharingModule.h"
-#include "Engine/DeveloperSettings.h"
-#include "Engine/SkeletalMesh.h"
-#include "TransitionBlendInstance.h"
-#endif

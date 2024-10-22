@@ -171,11 +171,3 @@ public:
 	}
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "ILiveLinkSource.h"
-#include "LiveLinkTypes.h"
-#include "MessageEndpoint.h"
-#include "Misc/ScopeLock.h"
-#endif

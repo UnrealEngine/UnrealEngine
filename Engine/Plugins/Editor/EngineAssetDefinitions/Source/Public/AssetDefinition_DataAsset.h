@@ -29,7 +29,3 @@ public:
 	virtual EAssetCommandResult Merge(const FAssetAutomaticMergeArgs& MergeArgs) const override;
 	virtual EAssetCommandResult Merge(const FAssetManualMergeArgs& MergeArgs) const override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -546,10 +546,3 @@ private:
 
 	FAssetDataSourceFilterCache FilterCache;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ContentBrowserAssetDataPayload.h"
-#include "CoreMinimal.h"
-#include "Input/Reply.h"
-#include "UObject/GCObject.h"
-#endif

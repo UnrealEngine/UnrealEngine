@@ -299,9 +299,3 @@ private:
 	UPROPERTY()
 	int32 Spacing_DEPRECATED;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
-#endif

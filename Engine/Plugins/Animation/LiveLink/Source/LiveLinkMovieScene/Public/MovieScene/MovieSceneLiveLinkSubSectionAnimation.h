@@ -39,9 +39,3 @@ protected:
 	/** Helper struct to manage filling channels from transforms */
 	TSharedPtr<FMovieSceneLiveLinkTransformHandler> TransformHandler;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/MovieSceneFloatChannel.h"
-#include "LiveLinkRole.h"
-#include "MovieScene/MovieSceneLiveLinkTransformHandler.h"
-#endif

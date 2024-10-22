@@ -62,7 +62,3 @@ public:
 	 */
 	virtual TSharedPtr<FArchive> CreateReader(const FString& InFileId) = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

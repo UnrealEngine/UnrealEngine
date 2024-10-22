@@ -77,10 +77,3 @@ private:
 	/** Utility variable used to keep track of the number of times this was applied. */
 	uint32 ApplyCount = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "Engine/LatentActionManager.h"
-#include "LiveLinkPresetTypes.h"
-#endif

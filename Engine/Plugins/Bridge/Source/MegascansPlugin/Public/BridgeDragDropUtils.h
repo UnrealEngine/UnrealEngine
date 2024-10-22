@@ -23,8 +23,3 @@ public:
     static void Initialize();
     static TSharedPtr<FBridgeDragDropImpl> Instance;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetData.h"
-#include "CoreMinimal.h"
-#endif

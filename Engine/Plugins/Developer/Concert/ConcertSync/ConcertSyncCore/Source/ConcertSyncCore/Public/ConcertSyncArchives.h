@@ -154,7 +154,3 @@ protected:
 	/** Called with the result of OnObjectSerialized to get the object path to set on the in-memory object value (the output of operator<<) */
 	virtual FSoftObjectPath GetOutputObjectPath(const FSoftObjectPath& Obj) { return Obj; }
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

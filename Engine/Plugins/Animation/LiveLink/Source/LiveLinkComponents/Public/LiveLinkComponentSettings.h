@@ -29,8 +29,3 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink")
 	bool bUpdateSubjectsImmediatelyInPIE = true;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "LiveLinkControllerBase.h"
-#include "LiveLinkRole.h"
-#endif

@@ -235,10 +235,3 @@ public:
 	void GetRenderingStats(int32& OutNumTriangles, int32& OutNumBatches) const;
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "DynamicMeshBuilder.h"
-#include "PaperTileLayer.h"
-#include "UObject/ObjectMacros.h"
-#endif

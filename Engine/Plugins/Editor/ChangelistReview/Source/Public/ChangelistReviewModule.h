@@ -40,9 +40,3 @@ private:
 	TWeakPtr<SDockTab> ReviewTab;
 	TWeakPtr<SSourceControlReview> ReviewWidget;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "UObject/StrongObjectPtr.h"
-#include "UObject/WeakObjectPtr.h"
-#include "Widgets/Docking/SDockTab.h"
-#endif

@@ -322,8 +322,3 @@ public:
 		return CastChecked<ULegacyCameraShake>(CameraShake, ECastCheckedType::NullAllowed);
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#endif

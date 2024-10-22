@@ -46,14 +46,3 @@ private:
 	class FTcpListener *Listener = NULL;	
 	TArray<int32> ConnectionTimer;
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/AsyncWork.h"
-#include "Common/TcpListener.h"
-#include "Common/UdpSocketReceiver.h"
-#include "CoreMinimal.h"
-#include "Misc/DateTime.h"
-#include "Sockets.h"
-#endif

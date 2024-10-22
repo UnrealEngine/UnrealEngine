@@ -418,12 +418,3 @@ protected:
 
 	bool bNeedLoadingOfValidators = false;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetData.h"
-#include "EditorValidatorBase.h"
-#include "Engine/EngineTypes.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/Interface.h"
-#endif

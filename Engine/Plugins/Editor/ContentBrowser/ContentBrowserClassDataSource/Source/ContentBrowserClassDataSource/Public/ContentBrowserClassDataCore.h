@@ -77,8 +77,3 @@ namespace ContentBrowserClassData
 	CONTENTBROWSERCLASSDATASOURCE_API bool GetClassFileItemAttributes(const FContentBrowserClassFileItemDataPayload& InClassPayload, const bool InIncludeMetaData, FContentBrowserItemDataAttributeValues& OutAttributeValues);
 
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ContentBrowserClassDataPayload.h"
-#include "CoreMinimal.h"
-#endif

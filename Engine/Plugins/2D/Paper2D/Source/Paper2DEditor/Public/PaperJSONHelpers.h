@@ -49,9 +49,3 @@ public:
 private:
 	FPaperJSONHelpers() {}
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Dom/JsonObject.h"
-#endif

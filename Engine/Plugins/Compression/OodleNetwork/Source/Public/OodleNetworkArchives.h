@@ -450,10 +450,3 @@ public:
 	void SerializeDictionaryAndState(uint8*& DictionaryData, uint32& DictionaryBytes,
 										uint8*& CompactCompresorState, uint32& CompactCompressorStateBytes);
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

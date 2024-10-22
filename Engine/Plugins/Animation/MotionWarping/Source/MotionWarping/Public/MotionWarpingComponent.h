@@ -245,9 +245,3 @@ protected:
 
 	FTransform ProcessRootMotionPreConvertToWorld(const FTransform& InRootMotion, float DeltaSeconds, const FMotionWarpingUpdateContext* InContext=nullptr); // callback with optional context
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "HAL/IConsoleManager.h"
-#include "Kismet/KismetSystemLibrary.h"
-#endif

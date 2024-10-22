@@ -63,7 +63,3 @@ private:
 	mutable bool bHasCachedFilename = false;
 	mutable FString CachedFilename;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif
