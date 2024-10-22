@@ -37,7 +37,7 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_TimeWarp::GetToggleCommand() co
 
 FText FSequencerTrackFilter_TimeWarp::GetDisplayName() const
 {
-	return LOCTEXT("FSequencerTrackFilter_TimeWarp", "TimeWarp");
+	return LOCTEXT("FSequencerTrackFilter_TimeWarp", "Time Warp");
 }
 
 FSlateIcon FSequencerTrackFilter_TimeWarp::GetIcon() const
