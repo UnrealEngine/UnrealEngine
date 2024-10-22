@@ -626,7 +626,8 @@ FText SCommonEditorViewportToolbarBase::GetScalabilityWarningLabel() const
 
 EVisibility SCommonEditorViewportToolbarBase::GetScalabilityWarningVisibility() const
 {
-	return UE::UnrealEd::IsScalabilityWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
+	return UE::UnrealEd::IsScalabilityWarningVisible() && GetShowScalabilityMenu() ? EVisibility::Visible
+																				   : EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> SCommonEditorViewportToolbarBase::GetScalabilityWarningMenuContent() const
