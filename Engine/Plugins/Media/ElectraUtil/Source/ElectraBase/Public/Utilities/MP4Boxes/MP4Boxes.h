@@ -1806,6 +1806,7 @@ namespace Electra
 			static TSharedPtr<FMP4BoxBase> Create(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxWAVE>(new FMP4BoxWAVE(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxWAVE() = default;
+			bool IsLeafBox() const override { return false; }
 		protected:
 			FMP4BoxWAVE(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
