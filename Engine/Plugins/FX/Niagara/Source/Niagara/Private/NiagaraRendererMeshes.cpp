@@ -120,18 +120,7 @@ FNiagaraRendererMeshes::FNiagaraRendererMeshes(ERHIFeatureLevel::Type FeatureLev
 	DistanceCullRangeSquared = FVector2f(0, FLT_MAX);
 	RendererVisibility = Properties->RendererVisibility;
 	bAccurateMotionVectors = Properties->NeedsPreciseMotionVectors();
-	bIsHeterogeneousVolume = Properties->UseHeterogeneousVolumes();
 	bCastShadows = Properties->bCastShadows;
-
-	if (Properties->UseHeterogeneousVolumes())
-	{
-		ResolutionMaxAxisOffset = Emitter->GetRendererBoundVariables().IndexOf(
-			FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), FName("User.ResolutionMaxAxis"))
-		);
-		WorldSpaceSizeOffset = Emitter->GetRendererBoundVariables().IndexOf(
-			FNiagaraVariableBase(FNiagaraTypeDefinition::GetVec3Def(), FName("User.WorldSpaceSize"))
-		);
-	}
 
 	if (Properties->bEnableCameraDistanceCulling)
 	{
@@ -379,15 +368,6 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 	{
 		ParticleMeshRenderData.SourceParticleData = nullptr;
 		return;
-	}
-
-	if (ResolutionMaxAxisOffset != INDEX_NONE)
-	{
-		ParticleMeshRenderData.ResolutionMaxAxis = *reinterpret_cast<const int32*>(ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.GetData() + ResolutionMaxAxisOffset);
-	}
-	if (WorldSpaceSizeOffset != INDEX_NONE)
-	{
-		ParticleMeshRenderData.WorldSpaceSize = *reinterpret_cast<const FVector3f*>(ParticleMeshRenderData.DynamicDataMesh->ParameterDataBound.GetData() + WorldSpaceSizeOffset);
 	}
 
 	// If the visibility tag comes from a parameter map, so we can evaluate it here and just early out if it doesn't match up
@@ -1592,25 +1572,6 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 							bNeedsPrevTransform
 						);
 
-						if (SceneProxy->IsHeterogeneousVolume())
-						{
-							FHeterogeneousVolumeData* HeterogeneousVolumeData = &Collector.AllocateOneFrameResource<FHeterogeneousVolumeData>(SceneProxy);
-
-							FVector3f WorldSpaceSize = ParticleMeshRenderData.WorldSpaceSize;
-							float WorldSpaceSizeMaxInv = WorldSpaceSize.GetMax() > 0.0 ? 1.0 / WorldSpaceSize.GetMax() : 0.0;
-							FVector3f ResolutionFactor = WorldSpaceSize * WorldSpaceSizeMaxInv;
-
-							FVector3f VolumeResolutionV3f = ResolutionFactor * ParticleMeshRenderData.ResolutionMaxAxis;
-
-							FIntVector VolumeResolution = FIntVector(
-								FMath::CeilToInt(VolumeResolutionV3f.X),
-								FMath::CeilToInt(VolumeResolutionV3f.Y),
-								FMath::CeilToInt(VolumeResolutionV3f.Z));
-
-							HeterogeneousVolumeData->VoxelResolution = VolumeResolution;
-							MeshBatch.Elements[0].UserData = HeterogeneousVolumeData;
-						}
-
 						Collector.AddMesh(ViewIndex, MeshBatch);
 					}
 				}
@@ -1737,10 +1698,6 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 
 			const FMaterialRenderProxy* ConstMaterialProxy = ParticleMeshRenderData.DynamicDataMesh->Materials[RemappedMaterialIndex];
 			const FMaterial& Material = ConstMaterialProxy->GetMaterialWithFallback(FeatureLevel, ConstMaterialProxy);
-			if (Material.IsUsedWithHeterogeneousVolumes())
-			{
-				continue;
-			}
 
 			FMeshBatch MeshBatch;
 			CreateMeshBatchForSection(
@@ -1932,9 +1889,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererMeshes::GenerateDynamicData(const FNiag
 		//In preparation for a material override feature, we pass our material(s) and relevance in via dynamic data.
 		//The renderer ensures we have the correct usage and relevance for materials in BaseMaterials_GT.
 		//Any override feature must also do the same for materials that are set.
-		check( (Properties->UseHeterogeneousVolumes() && Mat->GetMaterial() && (Mat->GetMaterial()->MaterialDomain == MD_Volume)) ?
-			Mat->CheckMaterialUsage_Concurrent(MATUSAGE_HeterogeneousVolumes) :
-			Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles));
+		check(Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles));
 		DynamicData->Materials.Add(Mat->GetRenderProxy());
 	}
 
@@ -1965,9 +1920,7 @@ bool FNiagaraRendererMeshes::IsMaterialValid(const UMaterialInterface* Mat)const
 	bool bIsMaterialValid = false;
 	if (Mat)
 	{
-		bIsMaterialValid = (bIsHeterogeneousVolume && Mat->GetMaterial_Concurrent() && (Mat->GetMaterial_Concurrent()->MaterialDomain == MD_Volume)) ?
-			Mat->CheckMaterialUsage_Concurrent(MATUSAGE_HeterogeneousVolumes) :
-			Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles);
+		bIsMaterialValid = Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles);
 	}
 
 	return bIsMaterialValid;

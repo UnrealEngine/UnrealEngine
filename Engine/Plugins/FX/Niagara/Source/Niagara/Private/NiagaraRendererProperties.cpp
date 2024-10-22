@@ -15,6 +15,7 @@
 #include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 
 #include "Interfaces/ITargetPlatform.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "SceneInterface.h"
@@ -753,31 +754,72 @@ void UNiagaraRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmit
 	}
 }
 
-void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const
+void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const
 {
 	TArray<UMaterialInterface*> Materials;
 	GetUsedMaterials(nullptr, Materials);
 
-	FString FailedMaterialNames;
+	auto AppendToString =
+		[](FString& InString, const FString& InItem)
+		{
+			if ( InString.Len() > 0 )
+			{
+				InString.Append(TEXT(", "));
+			}
+			InString.Append(InItem);
+		};
+
+	FString FailedUsageNames;
+	FString FailedDomainNames;
 	for (UMaterialInterface* Material : Materials)
 	{
-		if (Material && !Material->CheckMaterialUsage(Usage))
+		if (!Material)
 		{
-			if (FailedMaterialNames.Len() > 0)
+			continue;
+		}
+
+		if (!Material->CheckMaterialUsage(Usage))
+		{
+			AppendToString(FailedUsageNames, Material->GetName());
+		}
+
+		if ( UMaterial* BaseMaterial = Material->GetMaterial() )
+		{
+			if (InvalidMaterialDomains.Contains(BaseMaterial->MaterialDomain))
 			{
-				FailedMaterialNames.Append(TEXT(", "));
+				AppendToString(FailedDomainNames, Material->GetName());
 			}
-			FailedMaterialNames.Append(Material->GetName());
 		}
 	}
 
-	if (FailedMaterialNames.Len() > 0)
+	if (FailedUsageNames.Len() > 0)
 	{
 		OutFeedback.Emplace(
-			FText::Format(LOCTEXT("InvalidMaterialUsage_Desc", "Some materials '{0}' do not have the correct usage flags set, and will use the default material."), FText::FromString(FailedMaterialNames)),
+			FText::Format(LOCTEXT("InvalidMaterialUsage_Desc", "Some materials '{0}' do not have the correct usage flags set, and will use the default material."), FText::FromString(FailedUsageNames)),
 			LOCTEXT("InvalidMaterialUsage_Summary", "Materials might not render correctly.")
 		);
 	}
+
+	if (FailedDomainNames.Len() > 0)
+	{
+		const UEnum* MaterialDomainEnum = StaticEnum<EMaterialDomain>();
+
+		FString InvalidMaterialDomainsString;
+		for (EMaterialDomain MaterialDomain : InvalidMaterialDomains)
+		{
+			AppendToString(InvalidMaterialDomainsString, MaterialDomainEnum->GetDisplayNameTextByIndex(MaterialDomain).ToString());
+		}
+
+		OutFeedback.Emplace(
+			FText::Format(LOCTEXT("InvalidMaterialDomain_Desc", "Some materials '{0}' use material domains '{1}' which are not supported so may not render correctly."), FText::FromString(FailedDomainNames), FText::FromString(InvalidMaterialDomainsString)),
+			LOCTEXT("InvalidMaterialDomain_Summary", "Materials use unsupported material domain.")
+		);
+	}
+}
+
+void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	GetMaterialUsageFeedback(Usage, MakeArrayView<EMaterialDomain>(nullptr, 0), OutFeedback);
 }
 
 const FSlateBrush* UNiagaraRendererProperties::GetStackIcon() const

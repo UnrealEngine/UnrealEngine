@@ -28,6 +28,7 @@ struct FSlateBrush;
 struct FStaticParameterSet;
 struct FStreamingRenderAssetPrimitiveInfo;
 enum EMaterialUsage : int;
+enum EMaterialDomain : int;
 
 #if WITH_EDITOR
 // Helper class for GUI error handling
@@ -372,6 +373,7 @@ public:
 	virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FText>& OutErrors, TArray<FText>& OutWarnings, TArray<FText>& OutInfo) const {}
 	NIAGARA_API virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const;
 
+	void GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 	void GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 
 	// The icon to display in the niagara stack widget under the renderer section

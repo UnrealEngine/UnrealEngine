@@ -323,7 +323,6 @@ bool FNiagaraMeshRendererMeshProperties::HasValidRenderableMesh() const
 
 UNiagaraMeshRendererProperties::UNiagaraMeshRendererProperties()
 	: bOverrideMaterials(false)
-	, bUseHeterogeneousVolumes(false)
 	, bSortOnlyWhenTranslucent(true)
 	, bSubImageBlend(true)
 	, bLockedAxisEnable(false)
@@ -895,20 +894,6 @@ bool UNiagaraMeshRendererProperties::PopulateRequiredBindings(FNiagaraParameterS
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
 
-
-	if (bUseHeterogeneousVolumes)
-	{
-		InParameterStore.AddParameter(
-			FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), FName("User.ResolutionMaxAxis")),
-			false
-		);
-		InParameterStore.AddParameter(
-			FNiagaraVariableBase(FNiagaraTypeDefinition::GetVec3Def(), FName("User.WorldSpaceSize")),
-			false
-		);
-		bAnyAdded = true;
-	}
-
 	for (const FNiagaraVariableAttributeBinding* Binding : AttributeBindings)
 	{
 		if (Binding && Binding->CanBindToHostParameterMap())
@@ -1126,7 +1111,7 @@ void UNiagaraMeshRendererProperties::GetRendererFeedback(const FVersionedNiagara
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
-	GetMaterialUsageFeedback(MATUSAGE_NiagaraMeshParticles, OutWarnings);
+	GetMaterialUsageFeedback(MATUSAGE_NiagaraMeshParticles, { MD_Volume }, OutWarnings);
 
 	if (MaterialParameters.HasAnyBindings())
 	{
@@ -1370,14 +1355,7 @@ void UNiagaraMeshRendererProperties::CheckMaterialUsage()
 				if (MaterialInterface)
 				{
 					const UMaterial* Material = MaterialInterface->GetMaterial();
-					if (UseHeterogeneousVolumes() && Material && Material->MaterialDomain == MD_Volume)
-					{
-						MaterialInterface->CheckMaterialUsage(MATUSAGE_HeterogeneousVolumes);
-					}
-					else
-					{
-						MaterialInterface->CheckMaterialUsage(MATUSAGE_NiagaraMeshParticles);
-					}
+					MaterialInterface->CheckMaterialUsage(MATUSAGE_NiagaraMeshParticles);
 				}
 			}
 		}

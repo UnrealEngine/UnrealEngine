@@ -187,7 +187,6 @@ private:
 	uint32 bEnableFrustumCulling : 1;
 	uint32 bEnableLODCulling : 1;
 	uint32 bAccurateMotionVectors : 1;
-	uint32 bIsHeterogeneousVolume : 1;
 	uint32 bCastShadows : 1;
 
 	uint32 bSubImageBlend : 1;
@@ -206,9 +205,6 @@ private:
 	int32 EmitterRendererVisTagOffset = INDEX_NONE;
 	int32 EmitterMeshIndexOffset = INDEX_NONE;
 	uint32 MaterialParamValidMask = 0;
-
-	int32 ResolutionMaxAxisOffset = INDEX_NONE;
-	int32 WorldSpaceSizeOffset = INDEX_NONE;
 
 	int32 VFBoundOffsetsInParamStore[ENiagaraMeshVFLayout::Type::Num_Max];
 	uint32 bSetAnyBoundVars : 1;
