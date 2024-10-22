@@ -1828,7 +1828,7 @@ void CollectHeterogeneousVolumeMeshBatchesForView(
 	const FViewInfo& View,
 	bool bCollectForShadowCasting,
 	TSet<FVolumetricMeshBatch>& HeterogeneousVolumesMeshBatches,
-	FBoxSphereBounds& WorldBounds
+	FBoxSphereBounds::Builder& WorldBoundsBuilder
 )
 {
 	for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
@@ -1852,7 +1852,7 @@ void CollectHeterogeneousVolumeMeshBatchesForView(
 		if (bCollectMeshBatch)
 		{
 			HeterogeneousVolumesMeshBatches.FindOrAdd(FVolumetricMeshBatch(MeshBatch.Mesh, MeshBatch.Proxy));
-			WorldBounds = WorldBounds + MeshBatch.Proxy->GetBounds();
+			WorldBoundsBuilder += MeshBatch.Proxy->GetBounds();
 		}
 	}
 }
@@ -1862,7 +1862,7 @@ void CollectHeterogeneousVolumeMeshBatchesForLight(
 	const FVisibleLightInfo* VisibleLightInfo,
 	const FViewInfo& View,
 	TSet<FVolumetricMeshBatch>& HeterogeneousVolumesMeshBatches,
-	FBoxSphereBounds& WorldBounds
+	FBoxSphereBounds::Builder& WorldBoundsBuilder
 )
 {
 	check(LightSceneInfo);
@@ -1874,7 +1874,7 @@ void CollectHeterogeneousVolumeMeshBatchesForLight(
 		{
 			//const FViewInfo& View = Views[ViewIndex];
 			bool bCollectForShadowCasting = true;
-			CollectHeterogeneousVolumeMeshBatchesForView(View, bCollectForShadowCasting, HeterogeneousVolumesMeshBatches, WorldBounds);
+			CollectHeterogeneousVolumeMeshBatchesForView(View, bCollectForShadowCasting, HeterogeneousVolumesMeshBatches, WorldBoundsBuilder);
 		}
 
 		for (int32 ShadowIndex = 0; ShadowIndex < VisibleLightInfo->ShadowsToProject.Num(); ++ShadowIndex)
@@ -1899,7 +1899,7 @@ void CollectHeterogeneousVolumeMeshBatchesForLight(
 					if (bIsShadowCast && bIsVolumeMaterial)
 					{
 						HeterogeneousVolumesMeshBatches.FindOrAdd(FVolumetricMeshBatch(MeshBatch.Mesh, MeshBatch.PrimitiveSceneProxy));
-						WorldBounds = WorldBounds + MeshBatch.PrimitiveSceneProxy->GetBounds();
+						WorldBoundsBuilder += MeshBatch.PrimitiveSceneProxy->GetBounds();
 					}
 				}
 			}
@@ -2104,14 +2104,15 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 
 	// Collect shadow-casting volumes
 	TSet<FVolumetricMeshBatch> HeterogeneousVolumesMeshBatches;
-	FBoxSphereBounds WorldVolumeBounds(ForceInit);
-	CollectHeterogeneousVolumeMeshBatchesForLight(LightSceneInfo, VisibleLightInfo, View, HeterogeneousVolumesMeshBatches, WorldVolumeBounds);
-	if (HeterogeneousVolumesMeshBatches.IsEmpty())
+	FBoxSphereBounds::Builder WorldVolumeBoundsBuilder;
+	CollectHeterogeneousVolumeMeshBatchesForLight(LightSceneInfo, VisibleLightInfo, View, HeterogeneousVolumesMeshBatches, WorldVolumeBoundsBuilder);
+	if (HeterogeneousVolumesMeshBatches.IsEmpty() || !WorldVolumeBoundsBuilder.IsValid())
 	{
 		return false;
 	}
 
 	// Build shadow transform
+	FBoxSphereBounds WorldVolumeBounds(WorldVolumeBoundsBuilder);
 	NumShadowMatrices = ProjectedShadowInfo->OnePassShadowViewProjectionMatrices.Num();
 	FMatrix44f ShadowToTranslatedWorld[6];
 
@@ -2494,8 +2495,14 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 	// Collect all volumes for view
 	bool bCollectForShadowCasting = false;
 	TSet<FVolumetricMeshBatch> HeterogeneousVolumesMeshBatches;
-	FBoxSphereBounds WorldVolumeBounds;
-	CollectHeterogeneousVolumeMeshBatchesForView(View, bCollectForShadowCasting, HeterogeneousVolumesMeshBatches, WorldVolumeBounds);
+	FBoxSphereBounds::Builder WorldBoundsBuilder;
+	CollectHeterogeneousVolumeMeshBatchesForView(View, bCollectForShadowCasting, HeterogeneousVolumesMeshBatches, WorldBoundsBuilder);
+	if (!WorldBoundsBuilder.IsValid())
+	{
+		return;
+	}
+
+	FBoxSphereBounds WorldVolumeBounds(WorldBoundsBuilder);
 
 	bool bShouldRenderCameraMap = !View.ViewRect.IsEmpty() && !HeterogeneousVolumesMeshBatches.IsEmpty();
 	if (bShouldRenderCameraMap)
