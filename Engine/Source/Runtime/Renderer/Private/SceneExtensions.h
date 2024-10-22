@@ -16,6 +16,7 @@ class FSceneExtensionRegistry;
 class ISceneExtensionUpdater;
 class ISceneExtensionRenderer;
 struct FEngineShowFlags;
+class FRendererViewDataManager;
 
 /** Abstract interface for an extension to the persistent data of a scene */
 class ISceneExtension
@@ -57,6 +58,12 @@ public:
 
 	virtual void Begin(FSceneRendererBase* InRenderer) { SceneRendererInternal = InRenderer; }
 	virtual void End() { SceneRendererInternal = nullptr; }
+
+	/**
+	 * Perform any view dependent LOD calculations or similar to e.g., update instance state. 
+	 * Called before UpdateSceneUniformBuffer.
+	 */
+	virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) {}
 
 	// See the note in ISceneExtensionUpdater about the SceneUniforms.
 	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) {}
@@ -255,6 +262,14 @@ public:
 	}
 	template<typename TRenderer>
 	const TRenderer& GetRenderer() const { return const_cast<FSceneExtensionsRenderers*>(this)->GetRenderer<TRenderer>(); }
+
+	void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
+	{
+		for (auto Renderer : Renderers) 
+		{ 
+			Renderer->UpdateViewData(GraphBuilder, ViewDataManager); 
+		}
+	}
 
 	void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
 	{

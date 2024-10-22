@@ -6,9 +6,11 @@
 #include "InstanceCullingLoadBalancer.h"
 #include "RenderGraphResources.h"
 #include "Async/Mutex.h"
+#include "SceneUniformBuffer.h"
+
+class FRendererViewDataManager;
 
 class FGPUScene;
-class FSceneUniformBuffer;
 
 namespace Nanite
 {
@@ -45,7 +47,7 @@ public:
 	/**
 	 * Construct the instance culling manager for a scene renderer with the set of primary views that are used.
 	 */
-	FInstanceCullingManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, TArray<FViewInfo*> &InOutSceneRendererPrimaryViews);
+	FInstanceCullingManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, FRendererViewDataManager& InViewDataManager);
 
 	~FInstanceCullingManager();
 
@@ -60,15 +62,6 @@ public:
 	const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> GetDummyInstanceCullingUniformBuffer() const { return DummyUniformBuffer; }
 	
 	static bool AllowBatchedBuildRenderingCommands(const FGPUScene& GPUScene);
-
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< Nanite::FPackedView >, InViews)
-		SHADER_PARAMETER(uint32, NumSceneRendererPrimaryViews)
-		SHADER_PARAMETER(uint32, NumCullingViews)
-	END_SHADER_PARAMETER_STRUCT()
-
-	FShaderParameters GetShaderParameters(FRDGBuilder& GraphBuilder);
 
 	/**
 	 * Add a deferred, batched, gpu culling pass. Each batch represents a BuildRenderingCommands call from a mesh pass.
@@ -92,14 +85,9 @@ public:
 
 	// to support merging of multiple contexts with different HZBs, we use separate bins (LoadBalancers) in the InstanceCullingDeferredContext
 	// bin 0 is reserved for UnCulled batches. Bins >= 1 are for the different HZBs.
-
 	int32 GetBinIndex(EBatchProcessingMode Mode, const TRefCountPtr<IPooledRenderTarget>& HZB);
 
 private:
-	void FlushRegisteredViews(FRDGBuilder& GraphBuilder);
-	// Register a primary view
-	int32 RegisterPrimaryView(const FViewInfo& ViewInfo);
-
 	friend class FInstanceCullingContext;
 	
 	// Polulated by FInstanceCullingContext::BuildRenderingCommandsDeferred, used to hold instance culling related data that needs to be passed around
@@ -111,13 +99,10 @@ private:
 	const FScene& Scene;
 	const FGPUScene& GPUScene;
 	FSceneUniformBuffer& SceneUniforms;
-	std::atomic_int32_t NumRegisteredViews = {0};
-	TArray<Nanite::FPackedView> CullingViews;
+	FRendererViewDataManager& ViewDataManager;
+
 	bool bIsEnabled;
 
-	FRDGBuffer* CullingViewsRDG = nullptr;
-	int32 NumSceneRendererPrimaryViews = 0;
-	FShaderParameters ShaderParameters;
-	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> DummyUniformBuffer = nullptr;
+	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> DummyUniformBuffer;
 };
 

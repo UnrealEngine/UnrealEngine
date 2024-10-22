@@ -104,6 +104,7 @@
 #include "EnvironmentComponentsFlags.h"
 #include "GenerateMips.h"
 #include "Froxel/Froxel.h"
+#include "ViewData.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -1591,7 +1592,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		? FExclusiveDepthStencil::DepthRead_StencilWrite
 		: FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
-	FInstanceCullingManager& InstanceCullingManager = *GraphBuilder.AllocObject<FInstanceCullingManager>(GraphBuilder, *Scene, GetSceneUniforms(), AllViews);
+	FRendererViewDataManager& ViewDataManager = *GraphBuilder.AllocObject<FRendererViewDataManager>(GraphBuilder, *Scene, GetSceneUniforms(), AllViews);
+	FInstanceCullingManager& InstanceCullingManager = *GraphBuilder.AllocObject<FInstanceCullingManager>(GraphBuilder, *Scene, GetSceneUniforms(), ViewDataManager);
 
 	::Substrate::PreInitViews(*Scene);
 
@@ -1744,12 +1746,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 		SceneCullingRenderer.DebugRender(GraphBuilder, Views);
 
+		// Must be called after all views have flushed the dynamic primitives.
+		ViewDataManager.InitInstanceState(GraphBuilder);
+
 		if (Views.Num() > 0)
 		{
 			FViewInfo& View = Views[0];
 			Scene->UpdatePhysicsField(GraphBuilder, View);
 		}
 	}
+
+	//SceneCullingInfo.SceneUniformBuffer = GetSceneUniforms().GetBuffer(GraphBuilder);
+	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
 
 	// Allow scene extensions to affect the scene uniform buffer after GPU scene has fully updated
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());

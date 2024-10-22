@@ -22,6 +22,7 @@
 #include "UnrealEngine.h"
 #include "RHIBreadcrumbs.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "ViewData.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
 	TEXT("r.CullInstances"),
@@ -568,7 +569,7 @@ public:
 		SHADER_PARAMETER(uint32, GPUSceneNumLightmapDataItems)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceProcessingGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingManager::FShaderParameters, InstanceCullingManager)
+		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FCullingShaderParameters, ViewDataCullingParameters)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, DrawCommandDescs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FPayloadData >, InstanceCullingPayloads)
@@ -839,15 +840,15 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	GraphBuilder.QueueBufferUpload(InstanceIdOffsetBufferRDG, InstanceIdOffsets.GetData(), InstanceIdOffsets.GetTypeSize() * InstanceIdOffsets.Num());
 
 	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsBuffer);
-	PassParametersTmp.InstanceCullingManager.NumCullingViews = 0;
+	PassParametersTmp.ViewDataCullingParameters.NumCullingViews = 0;
 	if ((bCullInstances || bAllowWPODisable) && InstanceCullingManager)
 	{
-		PassParametersTmp.InstanceCullingManager = InstanceCullingManager->GetShaderParameters(GraphBuilder);
+		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager->ViewDataManager.GetCullingParameters(GraphBuilder);
 
 #if DO_CHECK
 		for (int32 ViewId : ViewIds)
 		{
-			checkf(ViewId < int32(PassParametersTmp.InstanceCullingManager.NumCullingViews), TEXT("Attempting to process a culling context that references a view that has not been uploaded yet."));
+			checkf(ViewId < int32(PassParametersTmp.ViewDataCullingParameters.NumCullingViews), TEXT("Attempting to process a culling context that references a view that has not been uploaded yet."));
 		}
 #endif 
 	}
@@ -1183,7 +1184,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBuffer, PF_R32_UINT);	
 	if (bCullInstances || bAllowWPODisable)
 	{
-		PassParametersTmp.InstanceCullingManager = InstanceCullingManager.GetShaderParameters(GraphBuilder);
+		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager.ViewDataManager.GetCullingParameters(GraphBuilder);
 	}
 
 	// Compaction parameters
@@ -1204,7 +1205,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	}
 
 	// Record the number of culling views to be able to check that no views referencing out-of bounds views are queued up
-	DeferredContext->NumCullingViews = InstanceCullingManager.NumRegisteredViews.load(std::memory_order_relaxed);
+	DeferredContext->NumCullingViews = InstanceCullingManager.ViewDataManager.GetNumCullingViews();
 
 	for (uint32 BinIndex = 0U; BinIndex < NumBins; ++BinIndex)
 	{
