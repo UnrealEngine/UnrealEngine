@@ -16,6 +16,7 @@ using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using Moq;
 
 namespace HordeServer.Tests.Devices
@@ -686,6 +687,103 @@ namespace HordeServer.Tests.Devices
 					Assert.AreEqual(8, t.Available?.Count);
 				}
 			}
+		}
+		class TestDeviceTelemetry : IDeviceTelemetry
+		{
+			public DateTime CreateTimeUtc { get; init; }
+			public DeviceId DeviceId { get; init; }
+			public string? StreamId { get; init; }
+			public string? JobId { get; init; }
+			public string? JobName { get; init; }
+			public string? StepId { get; init; }
+			public string? StepName { get; init; }
+			public ObjectId? ReservationId { get; init; }
+			public DateTime? ReservationStartUtc { get; init; }
+			public DateTime? ReservationFinishUtc { get; init; }
+			public DateTime? ProblemTimeUtc { get; init; }
+		}
+
+		static void AddLoadSpikes(List<IDeviceTelemetry> telemetry, List<IDevice> devices, DevicePoolId pool, DevicePlatformId platform, ref DateTime referenceTime, int nSpikes, TimeSpan duration)
+		{
+			IEnumerable<DeviceId> selectedDevices = devices.Where(d => d.PoolId == pool && d.PlatformId == platform).Select(d => d.Id);
+			for (int i = 0; i < nSpikes; i++)
+			{
+				foreach (DeviceId id in selectedDevices)
+				{
+					telemetry.Add(
+						new TestDeviceTelemetry()
+						{
+							CreateTimeUtc = referenceTime,
+							DeviceId = id,
+							ReservationFinishUtc = referenceTime + duration
+						}
+					);
+					referenceTime = referenceTime.AddSeconds(5); // shift timing slightly every time
+				}
+				referenceTime = referenceTime.Add(duration + TimeSpan.FromMinutes(5)); // shift timing 5 minutes between spikes
+			}
+		}
+
+		static void AddProblemSpikes(List<IDeviceTelemetry> telemetry, List<IDevice> devices, DevicePoolId pool, DevicePlatformId platform, ref DateTime referenceTime, int percSpikes, TimeSpan offset)
+		{
+			IEnumerable<DeviceId> selectedDevices = devices.Where(d => d.PoolId == pool && d.PlatformId == platform).Select(d => d.Id);
+			int devicesCount = selectedDevices.Count();
+			devicesCount = (int)((double)devicesCount * percSpikes / 100);
+			foreach (DeviceId id in selectedDevices.Take(devicesCount))
+			{
+				telemetry.Add(
+					new TestDeviceTelemetry()
+					{
+						CreateTimeUtc = referenceTime,
+						DeviceId = id,
+						ReservationFinishUtc = referenceTime + offset,
+						ProblemTimeUtc = referenceTime + offset
+					}
+				);
+				referenceTime = referenceTime.AddSeconds(5); // shift timing slightly every time
+			}
+		}
+
+		[TestMethod]
+		public async Task TestPopulateDeviceIssueReportAsync()
+		{
+			await SetupDevicesAsync();
+			List<IDevicePool> pools = DeviceService!.GetPools();
+			List<IDevicePlatform> platforms = DeviceService!.GetPlatforms();
+			List<IDevice> devices = (await DeviceService!.GetDevicesAsync()).OrderBy(d => d.PoolId.ToString()).ThenBy(d => d.PlatformId.ToString()).ToList();
+			List<IDeviceTelemetry>  telemetry = new List<IDeviceTelemetry>();
+
+			DateTime referencePoint = DateTime.Now - TimeSpan.FromDays(1);
+			AddLoadSpikes(telemetry, devices, pools[0].Id, platforms[0].Id, ref referencePoint, 3, TimeSpan.FromMinutes(3));
+			referencePoint = referencePoint.AddHours(1);
+			AddProblemSpikes(telemetry, devices, pools[0].Id, platforms[0].Id, ref referencePoint, 40, TimeSpan.FromMinutes(3));
+
+			DeviceReportData deviceData = new DeviceReportData()
+			{
+				Pools = pools,
+				Platforms = platforms,
+				Devices = devices,
+				DeviceTelemetry = telemetry
+			};
+			DeviceReportSettings settings = new DeviceReportSettings()
+			{
+				Channel = "a-channel",
+				ReportMinutes = 3 * 60,
+				DeviceProblemCoolDownMinutes = 5,
+				DeviceSaturationSpikeThresholdMinutes = 1,
+				ServerUrl = new Uri("https://testserver")
+			};
+
+			DeviceIssueReport issueReport = DeviceReportService.CreateDeviceReport(deviceData, settings);
+
+			Assert.AreEqual(issueReport.PoolReports.Count, 2);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics.Count, 3);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].AverageLoadPercentage, 6);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SaturationSpikes, 3);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SpikeDurationAverage.ToString(@"hh\:mm"), "00:02");
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].SpikeDurationPercentage, 4);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblemsPercentage, 37);
+			Assert.AreEqual(issueReport.PoolReports[0].Metrics[0].MaxConcurrentProblems, 3);
 		}
 	}
 }

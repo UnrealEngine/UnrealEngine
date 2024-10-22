@@ -2410,40 +2410,56 @@ namespace HordeServer.Notifications.Sinks
 				SlackMessage headerMessage = new SlackMessage();
 				headerMessage.AddHeader($"Device Pool Health Summary");
 				await SendMessageAsync(report.Channel, headerMessage, cancellationToken);
+				int count = 0;
 
 				foreach (DevicePoolReport pool in report.PoolReports)
 				{
 					List<SlackAttachment> attachments = new List<SlackAttachment>();
 					foreach (DevicePoolMetrics metrics in pool.Metrics)
 					{
-
-						double totalPct = (((double)metrics.Disabled + (double)metrics.Maintenance + (double)metrics.Problems) / (double)metrics.Total) * 100.0;
-
 						StringBuilder builder = new StringBuilder("   ");
 
-						string color = "#eeeeee";
+						string color = "#eff700"; // yellow
 
-						if (totalPct >= 40)
+						if (metrics.AverageLoadPercentage >= 40 || metrics.MaxConcurrentProblemsPercentage >= 50)
 						{
-							color = "#ff0000";
+							color = "#d60404"; // red
 						}
-						else if (totalPct >= 20)
+						else if (metrics.AverageLoadPercentage >= 20 || metrics.MaxConcurrentProblemsPercentage >= 30)
 						{
-							color = "#ffff00";
+							color = "#ffaa00"; // orange
 						}
-						else
+						else if (metrics.Problems == 0 && metrics.SaturationSpikes == 0 && metrics.Total > (metrics.Disabled + metrics.Maintenance))
 						{
 							continue;
 						}
 
+						count++;
+
 						builder.Append($"*{metrics.PlatformName}* - ");
+						builder.Append($"Average Load: {metrics.AverageLoadPercentage}%| ");
+
+						if (metrics.SaturationSpikes > 0)
+						{
+							builder.Append($"Saturation Spikes: {metrics.SaturationSpikes}| ");
+							builder.Append($"Average Spike Duration: {metrics.SpikeDurationAverage.ToString(@"hh\:mm")}({metrics.SpikeDurationPercentage}%)| ");
+						}
 
 						if (metrics.Problems > 0)
 						{
-							builder.Append($"Problems: {metrics.Problems}, ");
+							builder.Append($"Max Concurrent Problems: {metrics.MaxConcurrentProblems}({metrics.MaxConcurrentProblemsPercentage}%)| ");
 						}
 
-						builder.Append($"Devices: {metrics.Total}, Disabled: {metrics.Disabled}, Maintenance: {metrics.Maintenance}");
+						builder.Append($"Devices: {metrics.Total}| ");
+						if (metrics.Disabled > 0)
+						{
+							builder.Append($"Disabled: {metrics.Disabled}| ");
+						}
+						if (metrics.Maintenance > 0)
+						{
+							builder.Append($"Maintenance: {metrics.Maintenance}| ");
+						}
+						builder.Append($"Streams: {metrics.Streams.Count}");
 
 						SlackAttachment attachment = new SlackAttachment();
 						attachment.FallbackText = builder.ToString();
@@ -2461,10 +2477,16 @@ namespace HordeServer.Notifications.Sinks
 					}
 				}
 
+				if (count == 0)
+				{
+					SlackMessage message = new SlackMessage();
+					message.Text = "no outstanding usage to report";
+					await SendMessageAsync(report.Channel, message, cancellationToken);
+				}
+
 				SlackMessage divider = new SlackMessage();
 				divider.AddDivider();
 				await SendMessageAsync(report.Channel, divider, cancellationToken);
-
 			}
 
 			if (report.PlatformReports.Count > 0)
@@ -2475,29 +2497,27 @@ namespace HordeServer.Notifications.Sinks
 
 				foreach (DevicePlatformReport platform in report.PlatformReports)
 				{
-					SlackMessage message = new SlackMessage();
-					message.Markdown = true;
-					message.Text = $"*{platform.PlatformName}*";
-
-					SlackAttachment attachment = new SlackAttachment();
-
 					foreach (DeviceReport device in platform.DeviceReports.OrderByDescending(r => r.ProblemDelta))
 					{
-						StringBuilder builder = new StringBuilder($"   {device.DeviceName} / {device.DeviceAddress}");
-
-						builder.Append($" / Problems: {device.ProblemDelta}");
+						StringBuilder builder = new StringBuilder($"   {device.ProblemDelta} Problem(s)");
 
 						if (!String.IsNullOrEmpty(device.LastProblemURL))
 						{
 							builder.Append($" - <{device.LastProblemURL}|{device.LastProblemDesc ?? "??"}>");
 						}
 
-						attachment.FallbackText = builder.ToString();
-						attachment.AddSection(builder.ToString());
-					}
+						SlackMessage message = new SlackMessage();
+						message.Markdown = true;
+						message.Text = $"*{device.DeviceName} | {device.DeviceAddress} - {platform.PlatformName} - {device.PoolName}*";
 
-					message.Attachments.Add(attachment);
-					await SendMessageAsync(report.Channel, message, cancellationToken);
+						SlackAttachment attachment = new SlackAttachment();
+						attachment.FallbackText = builder.ToString();
+						attachment.Color = "#d60404";
+						attachment.AddSection(builder.ToString());
+
+						message.Attachments.Add(attachment);
+						await SendMessageAsync(report.Channel, message, cancellationToken);
+					}
 				}
 
 				SlackMessage divider = new SlackMessage();
