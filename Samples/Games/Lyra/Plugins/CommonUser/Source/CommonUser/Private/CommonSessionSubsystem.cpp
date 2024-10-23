@@ -1047,13 +1047,21 @@ void UCommonSessionSubsystem::OnFindSessionsComplete(bool bWasSuccessful)
 			UCommonSession_SearchResult* Entry = NewObject<UCommonSession_SearchResult>(SearchSettingsV1.SearchRequest);
 			Entry->Result = Result;
 			SearchSettingsV1.SearchRequest->Results.Add(Entry);
+
+			FString SessionId = TEXT("Unknown");
+			if (Result.Session.SessionInfo.IsValid())
+			{
+				SessionId = Result.Session.SessionInfo->GetSessionId().ToString();
+			}
+
 			FString OwningUserId = TEXT("Unknown");
 			if (Result.Session.OwningUserId.IsValid())
 			{
 				OwningUserId = Result.Session.OwningUserId->ToString();
 			}
 
-			UE_LOG(LogCommonSession, Log, TEXT("\tFound session (UserId: %s, UserName: %s, NumOpenPrivConns: %d, NumOpenPubConns: %d, Ping: %d ms"),
+			UE_LOG(LogCommonSession, Log, TEXT("\tFound session (SessionId: %s, UserId: %s, UserName: %s, NumOpenPrivConns: %d, NumOpenPubConns: %d, Ping: %d ms"),
+				*SessionId,
 				*OwningUserId,
 				*Result.Session.OwningUserName,
 				Result.Session.NumOpenPrivateConnections,
