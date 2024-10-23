@@ -298,6 +298,13 @@ namespace UE
 			return true;
 		}
 
+		// Assume that if this object has an IDO that it's enabled. This assumption is important for objects
+		// that were reparented into the transient package but still need their loose properties CPFUOed to new instances
+		if (UE::FPropertyBagRepository::Get().HasInstanceDataObject(InObject))
+		{
+			return true;
+		}
+
 		//@todo FH: change to check trait when available or use config object
 		const UClass* ObjClass = InObject->GetClass();
 		if (!ObjClass->CanCreateInstanceDataObject())
