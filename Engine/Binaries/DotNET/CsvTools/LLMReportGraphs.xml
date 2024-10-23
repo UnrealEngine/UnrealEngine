@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<!-- Please use the XML schemas in "Engine/Source/Programs/CsvTools/PerfReportTool/XmlSchemas" to validate -->
+
 <!-- This structure describes how to graph out the different graphs specified in ReportTypes.xml
        The base settings are the main settings that all of the other graphs use unless they specifically override them.
        The main base settings are:
@@ -13,7 +15,6 @@
        while something like "name1 name2" will graph only the two stats with headings name1 and name2.
        
   -->
-
 <graphGroups xmlns="https://www.unrealengine.com/PerfReportTool" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<baseSettings thickness="1" smooth="0" smoothKernelSize="-1" smoothKernelPercent="1" compression="0.1"
 				  width="1800" height="600" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="MapSetup*"/> 

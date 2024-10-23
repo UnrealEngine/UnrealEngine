@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<!-- Please use the XML schemas in "Engine/Source/Programs/CsvTools/PerfReportTool/XmlSchemas" to validate -->
+
 <!-- The report type works by having a summary type and different graphs.
        The summary type must match one of the types in PerfReportTool, currently we only have:
          - Peak

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<!-- Please use the XML schemas in "Engine/Source/Programs/CsvTools/PerfReportTool/XmlSchemas" to validate -->
 <graphGroups xmlns="https://www.unrealengine.com/PerfReportTool" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<baseSettings thickness="2" smooth="1" smoothKernelSize="60" compression="0.5"
 				  width="2000" height="600" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="*" maxY="40" showAverages="1"/>
