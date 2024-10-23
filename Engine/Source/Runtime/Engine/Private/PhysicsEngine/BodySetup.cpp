@@ -1439,30 +1439,44 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 	FFormatContainer* UseCookedData = CookedFormatDataOverride ? CookedFormatDataOverride : &CookedFormatData;
 #endif
 
-	bool bContainedData = UseCookedData->Contains(Format);
 	FByteBulkData* Result = nullptr;
-	bool bIsRuntime = IsRuntime(this);
+	const bool bIsRuntime = IsRuntime(this);
 
 #if WITH_EDITOR
-	if(!bContainedData)
+	if(!UseCookedData->Contains(Format))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PhysXCooking);
 
-		// Note: Check ContainsPhysicsTriMeshData before looking at the number of convex elems, to ensure the side effects of ContainsPhysicsTriMeshData happen
-		// (specifically, for static mesh this will ensure the mesh render data is already built)
-		if((CDP == nullptr || CDP->ContainsPhysicsTriMeshData(bMeshCollideAll) == false) && AggGeom.ConvexElems.Num() == 0)
+		// Only one thread should build the physics data. Below calling GetFormat and TryGetDDCBuiltData will
+		// both mutate shared state so we protect this operation with a lock.
+		FScopeLock ScopeLock(&CookedFormatDataMutex);
+
+		// Check the lock condition again, we only want the first thread in here to actually build the data,
+		// while it's building other threads should wait and proceed after the build completes.
+		// Double-checked locking avoids always taking the lock - we only do it for unbuilt data
+		if(!UseCookedData->Contains(Format))
 		{
-			return { nullptr, CookDataResult };
+			// Note: Check ContainsPhysicsTriMeshData before looking at the number of convex elems, to ensure the side effects of ContainsPhysicsTriMeshData happen
+			// (specifically, for static mesh this will ensure the mesh render data is already built)
+			if ((CDP == nullptr || CDP->ContainsPhysicsTriMeshData(bMeshCollideAll) == false) && AggGeom.ConvexElems.Num() == 0)
+			{
+				return { nullptr, CookDataResult };
+			}
+
+			// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
+			// because the scope and lifetime is well defined and FGCObject can't be created on other threads
+			// during garbage collection, which would prevent this function from being run asynchronously.
+			const bool bUseRefHolder = false;
+			FChaosDerivedDataCooker* PhysicsDerivedCooker = new FChaosDerivedDataCooker(this, Format, bUseRefHolder);
+
+			Result = &UseCookedData->GetFormat(Format);
+			CookDataResult = TryGetDDCBuiltData(Result, *PhysicsDerivedCooker, this, bIsRuntime);
 		}
-
-		// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
-		// because the scope and lifetime is well defined and FGCObject can't be created on other threads
-		// during garbage collection, which would prevent this function from being run asynchronously.
-		const bool bUseRefHolder = false;
-		FChaosDerivedDataCooker* PhysicsDerivedCooker = new FChaosDerivedDataCooker(this, Format, bUseRefHolder);
-
-		Result = &UseCookedData->GetFormat(Format);
-		CookDataResult = TryGetDDCBuiltData(Result, *PhysicsDerivedCooker, this, bIsRuntime);
+		else
+		{
+			// We were a waiting thread while another thread built the data, just take it from the container now
+			Result = &UseCookedData->GetFormat(Format);
+		}
 	}
 	else
 #endif // #if WITH_EDITOR
