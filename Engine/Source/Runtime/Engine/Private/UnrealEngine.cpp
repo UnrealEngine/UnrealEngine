@@ -3516,7 +3516,13 @@ void UEngine::LoadEnergyTextures()
 	static const auto CVarSubstrate = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Substrate"));
 	const bool bSubstrateEnabled = CVarSubstrate && CVarSubstrate->GetValueOnAnyThread() > 0;
 
-	if ((bPathTracingEnabled || bSubstrateEnabled) && GGXReflectionEnergyTexture == nullptr && GGXReflectionEnergyTextureName.IsValid())
+	static const auto CVarEnergyConservation = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.EnergyConservation"));
+	const bool bEnergyConservationEnabled = CVarEnergyConservation && CVarEnergyConservation->GetValueOnAnyThread() > 0;
+
+	// NOTE: this logic must match GetSettings from ShadingEnergyConservation.cpp
+	const bool bLoadEnergyConservationTextures = bPathTracingEnabled || bSubstrateEnabled || bEnergyConservationEnabled;
+
+	if (bLoadEnergyConservationTextures && GGXReflectionEnergyTexture == nullptr && GGXReflectionEnergyTextureName.IsValid())
 	{
 		LoadEngineTexture(GGXReflectionEnergyTexture, *GGXReflectionEnergyTextureName.ToString());
 	}

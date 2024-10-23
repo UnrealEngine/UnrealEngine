@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	DeferredShadingRenderer.h: Scene rendering definitions.
+	ShadingEnergyConservation.h: private energy conservation related data
 =============================================================================*/
 
 #pragma once
@@ -27,6 +27,4 @@ namespace ShadingEnergyConservation
 	void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 	void Debug(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSceneTextures& SceneTextures);
 	FShadingEnergyConservationData GetData(const FViewInfo& View);
-
-	RENDERER_API bool IsEnable();
 }

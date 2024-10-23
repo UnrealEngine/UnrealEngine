@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	DeferredShadingRenderer.cpp: Top level rendering loop for deferred shading
+	ShadingEnergyConservation.cpp: private energy conservation implementation
 =============================================================================*/
 
 #include "ShadingEnergyConservation.h"
@@ -383,11 +383,6 @@ IMPLEMENT_SHADER_TYPE(, FBuildShadingEnergyConservationTableCS, TEXT("/Engine/Pr
 
 namespace ShadingEnergyConservation
 {
-
-bool IsEnable()
-{
-	return CVarShadingEnergyConservation.GetValueOnAnyThread() > 0;
-}
 
 void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
