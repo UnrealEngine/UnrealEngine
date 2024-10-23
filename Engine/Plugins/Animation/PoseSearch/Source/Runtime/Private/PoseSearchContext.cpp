@@ -389,6 +389,22 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 	}
 }
 
+void FDebugDrawParams::DrawSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness) const
+{
+	if (Color.A > 0)
+	{
+		if (FAnimInstanceProxy* AnimInstanceProxy = GetAnimInstanceProxy(AnimContexts))
+		{
+			AnimInstanceProxy->AnimDrawDebugSphere(Center, Radius, Segments, Color, false, 0.f, Thickness, SDPG_Foreground);
+		}
+		else if (const UWorld* World = GetWorld(AnimContexts))
+		{
+			// any Mesh is fine to draw
+			DrawDebugSphere(World, Center, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
+		}
+	}
+}
+
 void FDebugDrawParams::DrawCentripetalCatmullRomSpline(TConstArrayView<FVector> Points, TConstArrayView<FColor> Colors, float Alpha, int32 NumSamplesPerSegment, float Thickness) const
 {
 	const int32 NumPoints = Points.Num();

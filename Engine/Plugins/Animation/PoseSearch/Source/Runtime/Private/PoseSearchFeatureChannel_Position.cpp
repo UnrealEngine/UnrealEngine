@@ -209,6 +209,12 @@ void UPoseSearchFeatureChannel_Position::DebugDraw(const UE::PoseSearch::FDebugD
 		const FVector BonePos = OriginBonePos + DeltaPos;
 		DrawParams.DrawPoint(BonePos, Color);
 
+		if (MaxPositionDistanceSquared > 0.f)
+		{
+			static int32 Segments = 8;
+			DrawParams.DrawSphere(BonePos, FMath::Sqrt(MaxPositionDistanceSquared), Segments, Color);
+		}
+
 		const bool bDrawOrigin = !DeltaPos.IsNearlyZero() && (SchemaOriginBoneIdx != RootSchemaBoneIdx || !FMath::IsNearlyZero(OriginTimeOffset) ||
 			SampleRole != OriginRole || PermutationTimeType != EPermutationTimeType::UseSampleTime || bUseBlueprintQueryOverride);
 		if (bDrawOrigin)
