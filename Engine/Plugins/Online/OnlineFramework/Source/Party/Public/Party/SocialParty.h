@@ -280,9 +280,12 @@ protected:
 	virtual bool CanKickMemberInternal(const UPartyMember& PartyMember) const { return false; }
 	virtual bool CanKickMemberInternal(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
 
-	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod);
+	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData);
 
-	/* Deprecated version */
+	UE_DEPRECATED(5.6, "Override 'void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)' instead")
+	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod) {};
+	
+	UE_DEPRECATED(5.6, "Override 'void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)' instead")
 	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful) {};
 
 	virtual void HandlePartySystemStateChange(EPartySystemState NewState);
@@ -301,6 +304,9 @@ protected:
 
 	/** The list of party members to send the request for joining in progress. */
 	virtual TArray<UPartyMember*> GetLocalPartyMembersForJoinInProgress() const;
+
+	/** Override in child classes to provide extra invite metadata. */
+	virtual FString GetInviteMetadata(const FString& ExistingMetadata);
 
 	bool IsInviteRateLimited(const USocialUser& User, ESocialSubsystem SubsystemType) const;
 
@@ -321,7 +327,6 @@ protected:
 	/**
 	* Create a spectator beacon and connect to the server to get approval for new spectators
 	*/
-	void ConnectToSpectatorBeacon();
 	void CleanupSpectatorBeacon();
 	ASpectatorBeaconClient* CreateSpectatorBeaconClient();
 

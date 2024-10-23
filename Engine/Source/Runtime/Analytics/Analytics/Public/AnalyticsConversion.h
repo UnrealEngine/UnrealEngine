@@ -22,6 +22,11 @@ inline FString AnalyticsConversionToString(const FString& Value)
 	return Value;
 }
 
+inline FString AnalyticsConversionToString(FStringView Value)
+{
+	return FString(Value);
+}
+
 #define ANALYTICS_MAX_FLOAT_VALUE_BEFORE_EXPONENTIAL_NOTATION (1.0e+15F)
 
 inline FString AnalyticsConversionToString(float Value)

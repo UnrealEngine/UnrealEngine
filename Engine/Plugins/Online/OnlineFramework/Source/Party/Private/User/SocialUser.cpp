@@ -1003,16 +1003,16 @@ bool USocialUser::CanSendFriendInvite(ESocialSubsystem SubsystemType) const
 
 void USocialUser::JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& JoinMethod) const
 {
-	const bool bHasSentInvite = HasSentPartyInvite(PartyTypeId);
+	IOnlinePartyJoinInfoConstPtr SentInvite = GetSentPartyInvite(PartyTypeId);
 
 	GetOwningToolkit().GetSocialManager().JoinParty(*this, PartyTypeId, USocialManager::FOnJoinPartyAttemptComplete(), JoinMethod);
 
 	// Regardless of the outcome, note that the invite was accepted (deletes it from the OSS party system)
-	if (bHasSentInvite)
+	if (SentInvite)
 	{
 		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		PartyInterface->ClearInvitations(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), *GetUserId(ESocialSubsystem::Primary), nullptr);
-		OnPartyInviteAcceptedInternal(PartyTypeId);
+		OnPartyInviteAcceptedInternal(PartyTypeId, SentInvite->GetPlatformData());
 	}
 }
 
@@ -1273,6 +1273,18 @@ bool USocialUser::HasSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) cons
 	return false;
 }
 
+IOnlinePartyJoinInfoConstPtr USocialUser::GetSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) const
+{
+	for (const IOnlinePartyJoinInfoConstRef& Invite : ReceivedPartyInvites)
+	{
+		if (Invite->GetPartyTypeId() == PartyTypeId)
+		{
+			return Invite;
+		}
+	}
+	return nullptr;
+}
+
 FUniqueNetIdRepl USocialUser::GetUserId(ESocialSubsystem SubsystemType) const
 {
 	if (const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(SubsystemType))
@@ -1414,8 +1426,13 @@ void USocialUser::OnPresenceChangedInternal(ESocialSubsystem SubsystemType)
 	OnUserPresenceChanged().Broadcast(SubsystemType);
 }
 
-void USocialUser::OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId) const
+void USocialUser::OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const FString& InviteMetadata) const
 {
+	// Call deprecated method
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnPartyInviteAcceptedInternal(PartyTypeId);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	OnPartyInviteAccepted().Broadcast();
 }
 

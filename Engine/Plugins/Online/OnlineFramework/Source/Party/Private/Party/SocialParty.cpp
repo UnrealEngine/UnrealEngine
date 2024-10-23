@@ -303,6 +303,11 @@ ESocialPartyInviteFailureReason USocialParty::CanInviteUserInternal(const USocia
 	return ESocialPartyInviteFailureReason::Success;
 }
 
+FString USocialParty::GetInviteMetadata(const FString& ExistingMetadata)
+{
+	return ExistingMetadata;
+}
+
 bool USocialParty::IsInviteRateLimited(const USocialUser& User, ESocialSubsystem SubsystemType) const
 {
 	const FUniqueNetIdRepl UserId = User.GetUserId(SubsystemType);
@@ -320,6 +325,7 @@ bool USocialParty::IsInviteRateLimited(const USocialUser& User, ESocialSubsystem
 
 bool USocialParty::TryInviteUser(const USocialUser& UserToInvite, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)
 {
+	const FString InviteMetadata = GetInviteMetadata(MetaData);	
 	bool bSentInvite = false;
 	ESocialPartyInviteFailureReason CanInviteResult = CanInviteUserInternal(UserToInvite, InviteMethod);
 	if (CanInviteResult == ESocialPartyInviteFailureReason::Success)
@@ -369,23 +375,23 @@ bool USocialParty::TryInviteUser(const USocialUser& UserToInvite, const ESocialP
 				}
 			}
 			ESocialPartyInviteFailureReason FailureReason = bSentPlatformInvite ? ESocialPartyInviteFailureReason::Success : ESocialPartyInviteFailureReason::PlatformInviteFailed;
-			OnInviteSentInternal(ESocialSubsystem::Platform, UserToInvite, bSentPlatformInvite, FailureReason, InviteMethod);
+			OnInviteSentInternal(ESocialSubsystem::Platform, UserToInvite, bSentPlatformInvite, FailureReason, InviteMethod, InviteMetadata);
 			bSentInvite |= bSentPlatformInvite;
 		}
 		if ((!bSentInvite || bMustSendPrimaryInvite) && PerformingPlayer && UserPrimaryId.IsValid() && !IsInviteRateLimited(UserToInvite, ESocialSubsystem::Primary))
 		{
 			// Primary subsystem invites can be sent directly to the user via the party interface
-			const FPartyInvitationRecipient Recipient(*UserPrimaryId, MetaData);
+			const FPartyInvitationRecipient Recipient(*UserPrimaryId, InviteMetadata);
 			const IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 			const bool bSentPrimaryInvite = PartyInterface->SendInvitation(*PerformingPlayer->GetPreferredUniqueNetId(), GetPartyId(), Recipient);
 			ESocialPartyInviteFailureReason FailureReason = bSentPrimaryInvite ? ESocialPartyInviteFailureReason::Success : ESocialPartyInviteFailureReason::PartyInviteFailed;
-			OnInviteSentInternal(ESocialSubsystem::Primary, UserToInvite, bSentPrimaryInvite, FailureReason, InviteMethod);
+			OnInviteSentInternal(ESocialSubsystem::Primary, UserToInvite, bSentPrimaryInvite, FailureReason, InviteMethod, InviteMetadata);
 			bSentInvite |= bSentPrimaryInvite;
 		}
 	}
 	else
 	{
-		OnInviteSentInternal(ESocialSubsystem::MAX, UserToInvite, false, CanInviteResult, InviteMethod);
+		OnInviteSentInternal(ESocialSubsystem::MAX, UserToInvite, false, CanInviteResult, InviteMethod, InviteMetadata);
 	}
 	return bSentInvite;
 }
@@ -664,7 +670,7 @@ void USocialParty::OnLeftPartyInternal(EMemberExitedReason Reason)
 	OnPartyLeft().Broadcast(Reason);
 }
 
-void USocialParty::OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod)
+void USocialParty::OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)
 {
 	// If the invite is successful, save the current timestamp to stop invites to this user 
 	// for a while (defined in PlatformUserInviteCooldown/PrimaryUserInviteCooldown)
@@ -680,8 +686,11 @@ void USocialParty::OnInviteSentInternal(ESocialSubsystem SubsystemType, const US
 	
 	OnInviteSent().Broadcast(InvitedUser);
 
-	// Call the deprecated method after the current OnInviteSentInternal
+	// Call the deprecated methods after the current OnInviteSentInternal
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnInviteSentInternal(SubsystemType, InvitedUser, bWasSuccessful, FailureReason, InviteMethod);
 	OnInviteSentInternal(SubsystemType, InvitedUser, bWasSuccessful);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UPartyMember* USocialParty::GetOrCreatePartyMember(const FUniqueNetId& MemberId)
