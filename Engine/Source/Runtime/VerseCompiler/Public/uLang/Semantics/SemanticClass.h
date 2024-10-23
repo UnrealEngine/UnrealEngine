@@ -139,6 +139,9 @@ public:
     /// Does this class hold a <direct_base> attribute?
     bool HasDirectBaseAttribute() const;
     
+    /// Does this class hold a <direct> attribute?
+    bool HasDirectAttribute() const;
+
     // CScope interface
     virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }

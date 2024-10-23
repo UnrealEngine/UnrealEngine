@@ -4262,6 +4262,62 @@ private:
         }
     }
 
+    void ValidateDirectAttribute(const CAstNode* ErrorNode, const CClass* ClassType)
+    {
+        if (ClassType->HasDirectAttribute())
+        {
+            if (!ClassType->_Superclass && ClassType->_SuperInterfaces.IsEmpty())
+            {
+                AppendGlitch(
+                    *ErrorNode,
+                    EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
+                    CUTF8String("Class `%s` is marked <direct>, but lacks a base class or interface.",
+                        ClassType->Definition()->AsNameCString()));
+            }
+        }
+        else
+        {
+            if ((ClassType->_Superclass && ClassType->_Superclass->HasDirectBaseAttribute())
+                || ClassType->_SuperInterfaces.ContainsByPredicate([](const CInterface* SuperInterface) { return SuperInterface->HasDirectBaseAttribute(); }))
+            {
+                CUTF8StringBuilder DirectBaseString;
+                int Count = 0;
+
+                TSet<CUTF8String> DirectBaseTypes;
+                if (ClassType->_Superclass && ClassType->_Superclass->HasDirectBaseAttribute())
+                {
+                    Count++;
+                    DirectBaseString.Append("`");
+                    DirectBaseString.Append(ClassType->_Superclass->AsCode());
+                    DirectBaseString.Append("`");
+                }
+
+                for (CInterface* SuperInterface : ClassType->_SuperInterfaces)
+                {
+                    if (SuperInterface->HasDirectBaseAttribute())
+                    {
+                        if (Count++)
+                        {
+                            DirectBaseString.Append(", ");
+                        }
+                        DirectBaseString.Append("`");
+                        DirectBaseString.Append(SuperInterface->AsCode());
+                        DirectBaseString.Append("`");
+                    }
+                }
+
+                // This class doesn't have a direct attribute, but one of the immediate super types is a direct_base. We should report this as an error
+                AppendGlitch(
+                    *ErrorNode,
+                    EDiagnostic::ErrSemantic_MissingAttribute,
+                    CUTF8String("Class `%s` should be marked <direct> because it is a subtype of %s: %s.",
+                        ClassType->Definition()->AsNameCString(),
+                        Count > 1 ? "types" : "type",
+                        DirectBaseString.AsCString()));
+            }
+        }
+    }
+
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
@@ -4395,6 +4451,8 @@ private:
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, StructOrClass]
             {
                 ValidateCastability(DefinitionAst, Class);
+
+                ValidateDirectAttribute(DefinitionAst, Class);
 
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 // Ensure no inherited data members are shadowed.

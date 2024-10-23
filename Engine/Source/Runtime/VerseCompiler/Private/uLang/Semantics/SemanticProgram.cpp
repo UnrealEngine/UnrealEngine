@@ -855,13 +855,19 @@ void CSemanticProgram::PopulateCoreAPI()
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeIdentifier);
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
-    _directBaseClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct_base", _attributeClass);
+    _directBaseClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct_base", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
         // direct_base only applies to class and interface declarations
         _directBaseClass->_Definition->AddAttributeClass(_attributeScopeClass);
         _directBaseClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
         _directBaseClass->_Definition->AddAttributeClass(_attributeScopeInterface);
         _directBaseClass->_Definition->AddAttributeClass(_attributeScopeInterfaceMacro);
+    }
+    _directClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct", _attributeClass);
+    {
+        // direct only applies to class declarations
+        _directClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _directClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
     }
     _overrideClass = CreateAttributeClass(VerseModuleBuiltInPart, "override", _attributeClass);
     {
