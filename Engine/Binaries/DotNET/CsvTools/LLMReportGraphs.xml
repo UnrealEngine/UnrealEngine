@@ -3,7 +3,7 @@
 <!-- This structure describes how to graph out the different graphs specified in ReportTypes.xml
        The base settings are the main settings that all of the other graphs use unless they specifically override them.
        The main base settings are:
-         - maxy:           This is the maximum value that the graph will represent, so make sure they covers the whole dataset.
+         - maxY:           This is the maximum value that the graph will represent, so make sure they covers the whole dataset.
          - stacked:        Indicates whether the output graph will be stacked.
          - hideStatPrefix: This indicates the prefix that should be hidden in the graph legend.
          
@@ -14,16 +14,16 @@
        
   -->
 
-<graphGroups>
+<graphGroups xmlns="https://www.unrealengine.com/PerfReportTool" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<baseSettings thickness="1" smooth="0" smoothKernelSize="-1" smoothKernelPercent="1" compression="0.1"
-				  width="1800" height="600" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="MapSetup*"/>
-
+				  width="1800" height="600" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="MapSetup*"/> 
+ 
 	<!-- a graph group is a convenient way to apply common settings to multiple graphs, avoiding duplication -->
 	<graphGroup name="LLMBase">
 		<baseSettings maxHierarchyDepth="4" stacked="0" hideStatPrefix="Meshes/;Audio/;" requiresDetailedStats="0" thickness="100" compression="0.05" />
 
 		<graph title="Total">
-			<statString>Total,Untracked,TrackedTotal</statString>
+			<statString>Total,Untracked,TrackedTotal</statString> 
 		</graph>
 
 		<!-- ignoreStats should include all parent LLM tags -->
@@ -46,10 +46,10 @@
 		</graph>	
 
 		<!-- general graphs -->
-		<graph title="Tracked Total" maxy="8000">
+		<graph title="Tracked Total" maxY="8000">
 			<statString>TrackedTotal</statString>
 		</graph>
-		<graph title="Untagged" maxy="1000">
+		<graph title="Untagged" maxY="1000">
 			<statString>Untagged</statString>
 		</graph>
 		<graph title="Untracked">
@@ -58,31 +58,31 @@
 		<graph title="ProgramSize">
 			<statString>ProgramSize</statString>
 		</graph>
-		<graph title="EnginePreInitMemory" maxy="350">
+		<graph title="EnginePreInitMemory" maxY="350">
 			<statString>EnginePreInit</statString>
 		</graph>
-		<graph title="Stats" maxy="15">
+		<graph title="Stats" maxY="15">
 			<statString>Stats</statString>
 		</graph>
-		<graph title="UObject" maxy="1000">
+		<graph title="UObject" maxY="1000">
 			<statString>UObject</statString>
 		</graph>
-		<graph title="RHI Misc" maxy="250">
+		<graph title="RHI Misc" maxY="250">
 			<statString>RHIMisc</statString>
 		</graph>
-		<graph title="Shaders" maxy="500">
+		<graph title="Shaders" maxY="500">
 			<statString>Shaders</statString>
 		</graph>
-		<graph title="Render Targets" maxy="1400">
+		<graph title="Render Targets" maxY="1400">
 			<statString>RenderTargets</statString>
 		</graph>
-		<graph title="Textures" maxy="1400">
+		<graph title="Textures" maxY="1400">
 			<statString>Textures</statString>
 		</graph>
-		<graph title="AsyncLoading" maxy="300">
+		<graph title="AsyncLoading" maxY="300">
 			<statString>AsyncLoading</statString>
 		</graph>
-		<graph title="Materials" maxy="1000">
+		<graph title="Materials" maxY="1000">
 			<statString>Materials</statString>
 		</graph>
 		<graph title="Audio">
@@ -94,42 +94,42 @@
 		<graph title="Meshes Detail">
 			<statString>Meshes/*</statString>
 		</graph>
-		<graph title="EngineInitMemory" maxy="100">
+		<graph title="EngineInitMemory" maxY="100">
 			<statString>EngineInit</statString>
 		</graph>
-		<graph title="Animation" maxy="50">
+		<graph title="Animation" maxY="50">
 			<statString>Animation</statString>
 		</graph>
-		<graph title="RenderingThreadMemory" maxy="200">
+		<graph title="RenderingThreadMemory" maxY="200">
 			<statString>RenderingThread</statString>
 		</graph>
-		<graph title="LoadMapMemory" maxy="100">
+		<graph title="LoadMapMemory" maxY="100">
 			<statString>LoadMapMisc</statString>
 		</graph>
-		<graph title="PhysX" maxy="100">
+		<graph title="PhysX" maxY="100">
 			<statString>PhysX</statString>
 		</graph>
-		<graph title="EngineMisc" maxy="250">
+		<graph title="EngineMisc" maxY="250">
 			<statString>EngineMisc</statString>
 		</graph>
-		<graph title="StreamingManager" maxy="25">
+		<graph title="StreamingManager" maxY="25">
 			<statString>StreamingManager</statString>
 		</graph>
 	</graphGroup>
 
 	<graphGroup name="LLMPlatformBase">
-		<baseSettings maxHierarchyDepth="4" maxy="1024" stacked="0" hideStatPrefix="" requiresDetailedStats="0" thickness="100" compression="0.05" />
+		<baseSettings maxHierarchyDepth="4" maxY="1024" stacked="0" hideStatPrefix="" requiresDetailedStats="0" thickness="100" compression="0.05" />
 
-		<graph title="Platform FMalloc" maxy="2500">
+		<graph title="Platform FMalloc" maxY="2500">
 			<statString>FMalloc</statString>
 		</graph>
-		<graph title="Platform GenericPlatformMallocCrash" maxy="5">
+		<graph title="Platform GenericPlatformMallocCrash" maxY="5">
 			<statString>GenericPlatformMallocCrash</statString>
 		</graph>
-		<graph title="Platform Graphics" maxy="2000">
+		<graph title="Platform Graphics" maxY="2000">
 			<statString>Graphics</statString>
 		</graph>
-		<graph title="Platform Thread Stack" maxy="10">
+		<graph title="Platform Thread Stack" maxY="10">
 			<statString>ThreadStack</statString>
 		</graph>
 	</graphGroup>

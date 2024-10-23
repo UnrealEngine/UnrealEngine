@@ -16,7 +16,7 @@
        
        NOTE: Each graph needs an entry in the appropriate graphGroup node in ReportGraphs.xml, otherwise the program crashes.
   -->
-<root>
+<root xmlns="https://www.unrealengine.com/PerfReportTool" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 
 	<summaryTables>
 		<summaryTable name="default" rowSort="CSV File">
@@ -26,13 +26,13 @@
 	</summaryTables>
 
 	<reporttypes reportGraphsFile="LLMReportGraphs.xml">
-
+ 
 		<!-- LLM Report -->
 		<reporttype name="LLM" title="LLM Report" vsync="0" ignoreList="">
 
-			<autodetection requiredstats="EngineInit">
+			<autodetection requiredstats="EngineInit"> 
 			</autodetection>
-
+ 
 			<summary type="peak"/>
 
 			<!-- top-level LLM summary graphs -->
@@ -42,7 +42,7 @@
 			<graph title="Misc Summary"                budget="0"       inSummary="0"/>
 			<graph title="Development Summary"         budget="0"       inSummary="0"/>
 			
-			<graph title="Tracked Total"               budget="4000"    inSummary="0"/>
+			<graph title="Tracked Total"               budget="4000"    inSummary="0"/> 
 			<!-- Sum of below -->
 			<graph title="Animation"                   budget="0"       inSummary="1"/>
 			<graph title="AsyncLoading"                budget="0"       inSummary="1"/>

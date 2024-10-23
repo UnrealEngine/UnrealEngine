@@ -169,8 +169,19 @@ namespace PerfReportTool
 		{
 			smooth = new Optional<bool>(element, "smooth", vars);
 			thickness = new Optional<double>(element, "thickness", vars);
-			miny = new Optional<double>(element, "miny", vars);
-			maxy = new Optional<double>(element, "maxy", vars);
+			minY = new Optional<double>(element, "minY", vars);
+			maxY = new Optional<double>(element, "maxY", vars);
+
+			// Back-compat support. Case was fixed in PRT 4.242.0
+			if ( !minY.isSet )
+			{
+				minY = new Optional<double>(element, "miny", vars);
+			}
+			if (!maxY.isSet)
+			{
+				maxY = new Optional<double>(element, "maxy", vars);
+			}
+
 			maxAutoMaxY = new Optional<double>(element, "maxAutoMaxY", vars);
 			threshold = new Optional<double>(element, "threshold", vars);
 			averageThreshold = new Optional<double>(element, "averageThreshold", vars);
@@ -210,8 +221,8 @@ namespace PerfReportTool
 			smooth.InheritFrom(baseSettings.smooth);
 			statString.InheritFrom(baseSettings.statString);
 			thickness.InheritFrom(baseSettings.thickness);
-			miny.InheritFrom(baseSettings.miny);
-			maxy.InheritFrom(baseSettings.maxy);
+			minY.InheritFrom(baseSettings.minY);
+			maxY.InheritFrom(baseSettings.maxY);
 			maxAutoMaxY.InheritFrom(baseSettings.maxAutoMaxY);
 			threshold.InheritFrom(baseSettings.threshold);
 			averageThreshold.InheritFrom(baseSettings.averageThreshold);
@@ -245,8 +256,8 @@ namespace PerfReportTool
 		public Optional<bool> smooth;
 		public OptionalString statString;
 		public Optional<double> thickness;
-		public Optional<double> miny;
-		public Optional<double> maxy;
+		public Optional<double> minY;
+		public Optional<double> maxY;
 		public Optional<double> maxAutoMaxY;
 		public Optional<double> threshold;
 		public Optional<double> averageThreshold;

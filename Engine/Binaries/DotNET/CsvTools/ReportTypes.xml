@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<root>
+<root xmlns="https://www.unrealengine.com/PerfReportTool" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<!-- Friendly names for display purposes -->
 	<statDisplayNameMappings>
 		<mapping statName="RHI/Drawcalls" displayName="DrawCalls"/>
 		<mapping statName="DynamicResolutionPercentage" displayName="DynRes %"/>
 		<mapping statName="Basic/TicksQueued" displayName="TicksQueued"/>
 		<mapping statName="MemoryFreeMB" displayName="MemFreeMB"/>
-		<mapping statName="PhysicalUsedMB" displayName="MemUsedMB"/>
+		<mapping statName="PhysicalUsedMB" displayName="MemUsedMB"/> 
 		<mapping statName="buildversion" displayName="Build Version"/>
 		<mapping statName="config" displayName="Config"/>
 		<mapping statName="commandline" displayName="Commandline"/>

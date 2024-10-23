@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.241.1";
+        private static string VersionString = "4.242.0";
 
         public static string Get() { return VersionString; }
     };
@@ -1001,8 +1001,8 @@ namespace PerfReportTool
 				throw new Exception("Clean csv file " + outCsvFilename + " already exists!");
 			}
 			Console.WriteLine("Writing clean (standard format, event stripped) csv file to " + outCsvFilename);
-			int minX = GetIntArg("minx", 0);
-			int maxX = GetIntArg("maxx", Int32.MaxValue);
+			int minX = GetIntArg("minX", 0);
+			int maxX = GetIntArg("maxX", Int32.MaxValue);
 
 			// Check if we're stripping stats
 			bool bStripStatsByEvents = reportTypeInfo.bStripEvents;
@@ -1852,7 +1852,7 @@ namespace PerfReportTool
 
 			GraphSettings graphSettings = graph.settings;
 
-			float maxy = GetFloatArg("maxy", (float)graphSettings.maxy.value);
+			float maxy = GetFloatArg("maxY", (float)graphSettings.maxY.value);
 			bool smooth = graphSettings.smooth.value && !GetBoolArg("nosmooth");
 			double smoothKernelPercent = graphSettings.smoothKernelPercent.value;
 			double smoothKernelSize = graphSettings.smoothKernelSize.value;
@@ -1947,7 +1947,7 @@ namespace PerfReportTool
 			AddConditionalArg("hideeventNames", hideEventNames, 1);
 			AddConditionalArg("minx", minx > 0, minx);
 			AddConditionalArg("maxx", maxx != Int32.MaxValue, maxx);
-			AddOptionalArg("miny", graphSettings.miny);
+			AddOptionalArg("miny", graphSettings.minY);
 			AddOptionalArg("maxAutoMaxY", graphSettings.maxAutoMaxY);
 			AddOptionalArg("threshold", graphSettings.threshold);
 			AddOptionalArg("averageThreshold", graphSettings.averageThreshold);
@@ -2159,11 +2159,11 @@ namespace PerfReportTool
 			{
 				graphParams.maxX = maxx;
 			}
-			if (graphSettings.miny.isSet)
+			if (graphSettings.minY.isSet)
 			{
-				graphParams.minY = (float)graphSettings.miny.value;
+				graphParams.minY = (float)graphSettings.minY.value;
 			}
-			graphParams.maxY = GetFloatArg("maxy", (float)graphSettings.maxy.value);
+			graphParams.maxY = GetFloatArg("maxY", (float)graphSettings.maxY.value);
 
 			if (graphSettings.maxAutoMaxY.isSet)
 			{

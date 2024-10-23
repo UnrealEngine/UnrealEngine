@@ -86,8 +86,9 @@ namespace PerfSummaries
 
 				column.name = columnEl.GetRequiredAttribute<string>(vars, "name");
 				column.formula = columnEl.GetRequiredAttribute<string>(vars, "formula").ToLower();
-				column.filterOutZeros = columnEl.GetSafeAttribute<bool>(vars, "filteroutzeros", false);
-				column.perSecond = columnEl.GetSafeAttribute<bool>(vars, "persecond", false);
+				// These attributes have back compat case support. This was fixed in PRT 4.242.0
+				column.filterOutZeros = columnEl.GetSafeAttribute<bool>(vars, "filterOutZeros", columnEl.GetSafeAttribute<bool>(vars, "filteroutzeros", false));
+				column.perSecond = columnEl.GetSafeAttribute<bool>(vars, "perSecond", columnEl.GetSafeAttribute<bool>(vars, "persecond", false));
 				column.multiplier = columnEl.GetSafeAttribute<double>(vars, "multiplier", 1.0);
 				column.threshold = columnEl.GetSafeAttribute<double>(vars, "threshold", 0.0);
 				column.applyEndOffset = columnEl.GetSafeAttribute<bool>(vars, "applyEndOffset", true);
