@@ -34,5 +34,6 @@ namespace VerseFN
         inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)        { return CurrentVersion >= 3300; }
         inline bool StrictConstructorFunctionInvocation(const uint32_t CurrentVersion)     { return CurrentVersion >= 3300; }
         inline bool EnforceUECaseInsensitiveNames(const uint32_t CurrentVersion)           { return CurrentVersion >= 3300; }
+        inline bool AttributesRequireComputes(const uint32_t CurrentVersion)               { return CurrentVersion >= 3300; }
     }
 }
