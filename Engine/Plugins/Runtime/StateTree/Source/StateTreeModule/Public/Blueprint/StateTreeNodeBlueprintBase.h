@@ -61,7 +61,7 @@ public:
 	FText GetPropertyDescriptionByPropertyName(FName PropertyName) const;
 
 #if WITH_EDITOR
-	FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 
 	FName GetIconName() const
 	{
