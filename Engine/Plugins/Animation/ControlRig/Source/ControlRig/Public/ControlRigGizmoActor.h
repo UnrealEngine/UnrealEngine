@@ -191,5 +191,5 @@ namespace FControlRigShapeHelper
 	AControlRigShapeActor* CreateShapeActor(UWorld* InWorld, TSubclassOf<AControlRigShapeActor> InClass, const FControlShapeActorCreationParam& CreationParam);
 	extern CONTROLRIG_API AControlRigShapeActor* CreateDefaultShapeActor(UWorld* InWorld, const FControlShapeActorCreationParam& CreationParam);
 
-	FActorSpawnParameters GetDefaultSpawnParameter();
+	const FActorSpawnParameters& GetDefaultSpawnParameter();
 }

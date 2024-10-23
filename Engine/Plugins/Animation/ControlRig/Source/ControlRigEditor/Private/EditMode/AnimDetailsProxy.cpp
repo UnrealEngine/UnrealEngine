@@ -3134,7 +3134,33 @@ void UControlRigDetailPanelControlProxies::ValuesChanged()
 	}
 }
 
-UControlRigControlsProxy* UControlRigDetailPanelControlProxies::AddProxy(UControlRig* ControlRig, FRigControlElement* ControlElement)
+void UControlRigDetailPanelControlProxies::AddNewProxy(const FRigControlElement* InControlElement, UControlRig* InControlRig, FNameToProxyMap& InOutNameToProxy)
+{
+	if (!InControlElement || !InControlRig)
+	{
+		return;
+	}
+
+	const FRigControlSettings& Settings = InControlElement->Settings;
+	UControlRigControlsProxy* Proxy = NewProxyFromType(Settings.ControlType, Settings.ControlEnum);
+	if (!Proxy)
+	{
+		return;
+	}
+
+	// add it to the map
+	InOutNameToProxy.NameToProxy.Add(InControlElement->GetFName(), Proxy);
+
+	Proxy->Type = Settings.ControlType;
+	Proxy->OwnerControlElement.UpdateCache(InControlElement->GetKey(), InControlRig->GetHierarchy());
+	Proxy->OwnerControlRig = InControlRig;
+	Proxy->AddControlRigControl(InControlRig, InControlElement->GetKey().Name);
+	Proxy->bIsIndividual = (InControlElement->IsAnimationChannel()) || (Settings.AnimationType == ERigControlAnimationType::ProxyControl);
+	Proxy->SetFlags(RF_Transactional);
+	Proxy->Modify();
+}
+
+UControlRigControlsProxy* UControlRigDetailPanelControlProxies::FindOrAddProxy(UControlRig* ControlRig, FRigControlElement* ControlElement)
 {
 	if (ControlRig == nullptr || ControlElement == nullptr)
 	{
@@ -3145,7 +3171,7 @@ UControlRigControlsProxy* UControlRigDetailPanelControlProxies::AddProxy(UContro
 		(ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl);
 
 	UControlRigControlsProxy* Proxy = FindProxy(ControlRig, ControlElement);
-	if (!Proxy && ControlElement != nullptr)
+	if (!Proxy)
 	{
 		Proxy = NewProxyFromType(ControlElement->Settings.ControlType, ControlElement->Settings.ControlEnum);
 		//proxy was created so add it
@@ -3162,9 +3188,7 @@ UControlRigControlsProxy* UControlRigDetailPanelControlProxies::AddProxy(UContro
 				NewControlRigProxies.NameToProxy.Add(ControlElement->GetFName(), Proxy);
 				ControlRigOnlyProxies.Add(ControlRig, NewControlRigProxies);
 			}
-		}
-		if (Proxy)
-		{
+
 			Proxy->Type = ControlElement->Settings.ControlType;;
 			Proxy->OwnerControlElement.UpdateCache(ControlElement->GetKey(), ControlRig->GetHierarchy());
 			Proxy->OwnerControlRig = ControlRig;
@@ -3232,7 +3256,7 @@ UControlRigControlsProxy* UControlRigDetailPanelControlProxies::AddProxy(UObject
 }
 
 
-UControlRigControlsProxy* UControlRigDetailPanelControlProxies::NewProxyFromType(ERigControlType ControlType, TObjectPtr<UEnum>& EnumPtr)
+UControlRigControlsProxy* UControlRigDetailPanelControlProxies::NewProxyFromType(ERigControlType ControlType, const TObjectPtr<UEnum>& InEnumPtr)
 {
 	UControlRigControlsProxy* Proxy = nullptr;
 	switch (ControlType)
@@ -3252,14 +3276,14 @@ UControlRigControlsProxy* UControlRigDetailPanelControlProxies::NewProxyFromType
 	}
 	case ERigControlType::Integer:
 	{
-		if (EnumPtr == nullptr)
+		if (InEnumPtr == nullptr)
 		{
 			Proxy = NewObject<UAnimDetailControlsProxyInteger>(this, NAME_None); //was GetTransientPackage....? whay
 		}
 		else
 		{
 			UAnimDetailControlsProxyEnum* EnumProxy = NewObject<UAnimDetailControlsProxyEnum>(this, NAME_None);
-			EnumProxy->Enum.EnumType = EnumPtr;
+			EnumProxy->Enum.EnumType = InEnumPtr;
 			Proxy = EnumProxy;
 		}
 		break;
@@ -3387,15 +3411,36 @@ void UControlRigDetailPanelControlProxies::RemoveControlRigProxies(UControlRig* 
 	}
 }
 
-void UControlRigDetailPanelControlProxies::RecreateAllProxies(UControlRig* ControlRig)
+void UControlRigDetailPanelControlProxies::RecreateAllProxies(UControlRig* InControlRig)
 {
-	RemoveControlRigProxies(ControlRig);
-	TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
-	for (FRigControlElement* ControlElement : Controls)
+	RemoveControlRigProxies(InControlRig);
+
+	if (!InControlRig)
 	{
-		if (ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue)
+		return;
+	}
+
+	const TArray<FRigControlElement*> Controls = InControlRig->AvailableControls();
+	if (Controls.IsEmpty())
+	{
+		return;
+	}
+
+	if (ensure(!ControlRigOnlyProxies.Contains(InControlRig)))
+	{
+		FNameToProxyMap& NameToProxies = ControlRigOnlyProxies.Add(InControlRig);
+	
+		for (FRigControlElement* ControlElement : Controls)
 		{
-			AddProxy(ControlRig, ControlElement);
+			if (ControlElement->Settings.AnimationType != ERigControlAnimationType::VisualCue)
+			{
+				AddNewProxy(ControlElement, InControlRig, NameToProxies);
+			}
+		}
+
+		if (NameToProxies.NameToProxy.IsEmpty())
+		{
+			ControlRigOnlyProxies.Remove(InControlRig);
 		}
 	}
 }

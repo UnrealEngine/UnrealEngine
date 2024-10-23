@@ -198,7 +198,9 @@ protected:
 public:
 
 	void SelectProxy(UControlRig* InControlRig, FRigControlElement* RigElement, bool bSelected);
-	UControlRigControlsProxy* AddProxy(UControlRig* InControlRig, FRigControlElement* RigElement);
+
+	void AddNewProxy(const FRigControlElement* InControlElement, UControlRig* InControlRig, FNameToProxyMap& InOutNameToProxy);
+	UControlRigControlsProxy* FindOrAddProxy(UControlRig* InControlRig, FRigControlElement* InRigElement);
 	UControlRigControlsProxy* AddProxy(UObject* InObject, ERigControlType Type, TWeakObjectPtr<UMovieSceneTrack>& Track, TSharedPtr<FTrackInstancePropertyBindings>& Binding);
 	void RemoveControlRigProxies(UControlRig* InControlRig);
 	void RemoveSequencerProxies(UObject* InObject);
@@ -222,7 +224,7 @@ private:
 	UControlRigControlsProxy* FindProxy(UControlRig* InControlRig, FRigControlElement* RigElement) const;
 	UControlRigControlsProxy* FindProxy(UObject* InObject, FName PropertyName) const;
 
-	UControlRigControlsProxy* NewProxyFromType(ERigControlType Type, TObjectPtr<UEnum>& EnumPtr);
+	UControlRigControlsProxy* NewProxyFromType(ERigControlType Type, const TObjectPtr<UEnum>& InEnumPtr);
 
 	//if SelectedProxy == nullptr then always clear it
 	void ClearSelectedProperty(UControlRigControlsProxy* SelectedProxy = nullptr);

@@ -621,7 +621,7 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 		// HandleSelectionChanged() will already update the pivots 
 		UpdatePivotTransforms();
 	}
-	
+
 	if (!AreEditingControlRigDirectly() == false)
 	{
 		ViewportClient->Invalidate();
@@ -631,6 +631,7 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 	if (RecreateControlShapesRequired != ERecreateControlRigShape::RecreateNone && !(FSlateApplication::Get().HasAnyMouseCaptor() || GUnrealEd->IsUserInteracting()))
 	{
 		RecreateControlShapeActors();
+		const bool bAreEditingControlRigDirectly = AreEditingControlRigDirectly();
 		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
 			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
@@ -646,14 +647,14 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 							ShapeActor->SetSelected(true);
 						}
 
-						if (!AreEditingControlRigDirectly())
+						if (!bAreEditingControlRigDirectly)
 						{
 							FRigControlElement* ControlElement = ControlRig->FindControl(SelectedKey.Name);
 							if (ControlElement)
 							{
 								if (!ControlRig->IsCurveControl(ControlElement))
 								{
-									ControlProxy->AddProxy(ControlRig, ControlElement);
+									ControlProxy->FindOrAddProxy(ControlRig, ControlElement);
 								}
 							}
 						}
@@ -665,6 +666,10 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 		HandleSelectionChanged();
 		RecreateControlShapesRequired = ERecreateControlRigShape::RecreateNone;
 		ControlRigsToRecreate.SetNum(0);
+		if (DetailKeyFrameCache)
+        {
+        	DetailKeyFrameCache->ResetCachedData();
+        }
 	}
 
 	{
@@ -3669,6 +3674,16 @@ bool FControlRigEditMode::MouseMove(FEditorViewportClient* InViewportClient, FVi
 	// NOTE: with synthesized mouse moves, this is being called a lot sadly so playing in sequencer with the mouse over the viewport leads to fps drop
 	auto HasAnyHoverableShapeActor = [this, InViewportClient]()
 	{
+		if (RecreateControlShapesRequired != ERecreateControlRigShape::RecreateNone)
+		{
+			return false;
+		}
+		
+		if (!InteractionScopes.IsEmpty())
+		{
+			return false;
+		}
+		
 		if (!InViewportClient || InViewportClient->IsInGameView())
 		{
 			return false;
@@ -4220,6 +4235,10 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		{
 			ControlProxy->RecreateAllProxies(InControlRig);
 		}
+		if (DetailKeyFrameCache)
+		{
+			DetailKeyFrameCache->ResetCachedData();
+		}
 	}
 }
 
@@ -4664,6 +4683,10 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 			RequestToRecreateControlShapeActors(InRig);
 			RecreateControlShapeActors();
 			HandleSelectionChanged();
+			if (DetailKeyFrameCache)
+			{
+				DetailKeyFrameCache->ResetCachedData();
+			}
 		};
 				
 		if(IsInGameThread())

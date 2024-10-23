@@ -190,9 +190,9 @@ bool AControlRigShapeActor::UpdateControlSettings(
 
 namespace FControlRigShapeHelper
 {
-	FActorSpawnParameters GetDefaultSpawnParameter()
+	const FActorSpawnParameters& GetDefaultSpawnParameter()
 	{
-		FActorSpawnParameters ActorSpawnParameters;
+		static FActorSpawnParameters ActorSpawnParameters;
 #if WITH_EDITOR
 		ActorSpawnParameters.bTemporaryEditorActor = true;
 		ActorSpawnParameters.bHideFromSceneOutliner = true;
@@ -238,7 +238,7 @@ namespace FControlRigShapeHelper
 
 	AControlRigShapeActor* CreateDefaultShapeActor(UWorld* InWorld, const FControlShapeActorCreationParam& CreationParam)
 	{
-		AControlRigShapeActor* ShapeActor = InWorld->SpawnActor<AControlRigShapeActor>(AControlRigShapeActor::StaticClass(), GetDefaultSpawnParameter());
+		AControlRigShapeActor* ShapeActor = InWorld->SpawnActor<AControlRigShapeActor>(AControlRigShapeActor::StaticClass(), CreationParam.SpawnTransform, GetDefaultSpawnParameter());
 		if (ShapeActor)
 		{
 			ShapeActor->ControlRigIndex = CreationParam.ControlRigIndex;
@@ -246,10 +246,6 @@ namespace FControlRigShapeHelper
 			ShapeActor->ControlName = CreationParam.ControlName;
 			ShapeActor->ShapeName = CreationParam.ShapeName;
 			ShapeActor->SetSelectable(CreationParam.bSelectable);
-			ShapeActor->SetActorTransform(CreationParam.SpawnTransform);
-#if WITH_EDITOR
-			ShapeActor->SetActorLabel(CreationParam.ControlName.ToString(), false);
-#endif // WITH_EDITOR
 
 			UStaticMeshComponent* MeshComponent = ShapeActor->StaticMeshComponent;
 
