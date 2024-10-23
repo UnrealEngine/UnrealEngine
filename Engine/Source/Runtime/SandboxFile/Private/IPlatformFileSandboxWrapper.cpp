@@ -993,7 +993,7 @@ IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename)
 	{
 		return nullptr;
 	}
-	return Result.StealValue().Get();
+	return Result.StealValue().Release();
 }
 
 FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)

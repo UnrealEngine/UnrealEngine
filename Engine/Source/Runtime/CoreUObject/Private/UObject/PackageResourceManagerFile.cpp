@@ -294,7 +294,7 @@ IMappedFileHandle* FPackageResourceManagerFile::OpenMappedHandleToPackage(const 
 			{
 				return false;
 			}
-			Result = Value.StealValue().Get();
+			Result = Value.StealValue().Release();
 			return true;
 		});
 	return Result;

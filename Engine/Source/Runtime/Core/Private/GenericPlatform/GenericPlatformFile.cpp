@@ -545,7 +545,7 @@ IMappedFileHandle* IPlatformFile::OpenMapped(const TCHAR* Filename)
 		return nullptr;
 	}
 
-	return Result.StealValue().Get();
+	return Result.StealValue().Release();
 }
 
 FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)

@@ -4625,7 +4625,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 				return MakeError(Result.GetError().GetMessage());
 			}
 
-			PakEntry->MappedFileHandle = Result.StealValue().Get();
+			PakEntry->MappedFileHandle = Result.StealValue().Release();
 		}
 
 		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename));
