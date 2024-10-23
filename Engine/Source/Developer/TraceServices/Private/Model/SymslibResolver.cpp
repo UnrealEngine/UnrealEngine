@@ -59,12 +59,16 @@ namespace
 		bool Load(const TCHAR* FileName)
 		{
 			FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(FileName);
-			if (Result.HasError())
+			if (Result.HasValue())
 			{
-				return false;
+				Handle = Result.StealValue();
+				Region.Reset(Handle->MapRegion(0, Handle->GetFileSize()));
 			}
-			Handle = Result.StealValue();
-			Region.Reset(Handle->MapRegion(0, Handle->GetFileSize()));
+			else
+			{
+				Handle.Reset();
+				Region.Reset();
+			}
 			return Region.IsValid();
 		}
 

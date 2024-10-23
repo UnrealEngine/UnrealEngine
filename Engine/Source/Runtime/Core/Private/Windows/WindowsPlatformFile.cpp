@@ -1413,30 +1413,26 @@ FFileOpenResult FWindowsPlatformFile::OpenRead(const TCHAR* Filename, EOpenReadF
 		else
 		{
 			delete FileHandle;
-			return MakeError(TEXTVIEW("Failed to create FFileHandleWindows"));
+			return MakeError(TEXT("Failed to create FFileHandleWindows"));
 		}
 	}
 #endif //USE_OVERLAPPED_IO
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
-		return MakeError(TEXTVIEW("Failed to open file for reading"), FPlatformMisc::GetLastError());
+		return MakeError(TEXT("Failed to open file for reading"), FPlatformMisc::GetLastError());
 	}
 }
 
 IFileHandle* FWindowsPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 {
 	const EOpenReadFlags Flags = bAllowWrite ? EOpenReadFlags::AllowWrite : EOpenReadFlags::None;
-
 	FFileOpenResult Result = OpenRead(Filename, Flags);
-	if (Result.IsValid())
-	{
-		return Result.StealValue().Release();
-	}
-	else
+	if (Result.HasError())
 	{
 		return nullptr;
 	}
+	return Result.StealValue().Release();
 }
 
 IFileHandle* FWindowsPlatformFile::OpenReadNoBuffering(const TCHAR* Filename, bool bAllowWrite)
@@ -1513,7 +1509,7 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 	int64 Size = FileSize(Filename);
 	if (Size < 1)
 	{
-		return MakeError(TEXTVIEW("File size is 0"));
+		return MakeError(TEXT("File size is 0"));
 	}
 	uint32 Access = GENERIC_READ;
 	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))

@@ -291,12 +291,6 @@ public:
 	{
 	}
 
-	explicit FFileSystemError(FStringView InErrorMessage, int32 InSystemErrorCode = 0)
-		: ErrorMessage(InErrorMessage)
-		, SystemErrorCode(InSystemErrorCode)
-	{
-	}
-
 	/** Return the error message, if a valid system error code was provided then this will be appended to the end of the message */
 	FString GetMessage()
 	{

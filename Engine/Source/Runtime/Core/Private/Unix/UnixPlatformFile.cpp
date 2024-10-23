@@ -1238,7 +1238,7 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 		FString ErrorStr = FString::Printf(TEXT("open('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
 
-		return MakeError(ErrorStr);
+		return MakeError(MoveTemp(ErrorStr));
 	}
 	
 	struct stat FileInfo;
@@ -1250,7 +1250,7 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
 
-		return MakeError(ErrorStr);
+		return MakeError(MoveTemp(ErrorStr));
 	}
 	
 	return MakeValue(new FUnixMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename));

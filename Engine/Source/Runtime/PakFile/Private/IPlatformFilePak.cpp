@@ -4593,7 +4593,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 {
 	if (!GMMIO_Enable)
 	{
-		return MakeError(TEXTVIEW("Memory mapped IO is not enabled on this platform"));
+		return MakeError(TEXT("Memory mapped IO is not enabled on this platform"));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -4622,7 +4622,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 			FOpenMappedResult Result = LowerLevel->OpenMappedEx(*PakEntry->GetFilename(), OpenOptions);
 			if (Result.HasError())
 			{
-				return MakeError(Result.GetError().GetMessage());
+				return MakeError(Result.StealError());
 			}
 
 			PakEntry->MappedFileHandle = Result.StealValue().Release();

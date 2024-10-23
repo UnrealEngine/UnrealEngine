@@ -498,7 +498,7 @@ FFileOpenResult IPlatformFile::OpenRead(const TCHAR* Filename, IPlatformFile::EO
 {
 	if (EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete))
 	{
-		return MakeError(TEXTVIEW("The current IPlatformFile implementation does not support the EReadFlags::AllowDelete flag"));
+		return MakeError(TEXT("The current IPlatformFile implementation does not support the EReadFlags::AllowDelete flag"));
 	}
 
 	const bool bWrite = EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite);
@@ -510,7 +510,7 @@ FFileOpenResult IPlatformFile::OpenRead(const TCHAR* Filename, IPlatformFile::EO
 	}
 	else
 	{
-		return MakeError(TEXTVIEW("[Unknown Error] Current IPlatformFile implementation does not support returning error messages"));
+		return MakeError(TEXT("[Unknown Error] Current IPlatformFile implementation does not support returning error messages"));
 	}
 }
 
@@ -550,7 +550,7 @@ IMappedFileHandle* IPlatformFile::OpenMapped(const TCHAR* Filename)
 
 FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
 {
-	return MakeError(TEXTVIEW("OpenMappedEx is not implemented on this platform"));
+	return MakeError(TEXT("OpenMappedEx is not implemented on this platform"));
 }
 
 DEFINE_STAT(STAT_AsyncFileMemory);
