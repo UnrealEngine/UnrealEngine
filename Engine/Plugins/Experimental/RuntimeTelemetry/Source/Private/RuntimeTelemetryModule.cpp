@@ -9,6 +9,7 @@ IMPLEMENT_MODULE(FRuntimeTelemetryModule, RuntimeTelemetry);
 
 void FRuntimeTelemetryModule::StartupModule()
 {
+#if !UE_BUILD_SHIPPING
 	if (FStudioTelemetry::Get().IsSessionRunning())
 	{
 		// StudioTelemetry session has already started
@@ -28,6 +29,7 @@ void FRuntimeTelemetryModule::StartupModule()
 			FRuntimeTelemetry::Get().EndSession();
 		}
 	);
+#endif
 }
 
 void FRuntimeTelemetryModule::ShutdownModule()

@@ -9,6 +9,7 @@ IMPLEMENT_MODULE(FEditorTelemetryModule, EditorTelemetry);
 
 void FEditorTelemetryModule::StartupModule()
 {
+#if !UE_BUILD_SHIPPING
 	if (FStudioTelemetry::Get().IsSessionRunning())
 	{
 		// StudioTelemetry session has already started
@@ -28,6 +29,7 @@ void FEditorTelemetryModule::StartupModule()
 			FEditorTelemetry::Get().EndSession();
 		}
 	);
+#endif
 }
 
 void FEditorTelemetryModule::ShutdownModule()
