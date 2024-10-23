@@ -75,14 +75,14 @@ namespace UE::PoseSearch
 			}
 		}
 
-		TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
+		TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<PreallocatedRolesNum>> AnimContexts;
 		TArray<int32, TInlineAllocator<PreallocatedSearchesNum>> SearchContextsIndices;
 	};
 
 	struct FRoledAnimContext
 	{
 		const UObject* AnimContext = nullptr;
-		UE::PoseSearch::FRole Role = UE::PoseSearch::DefaultRole;
+		FRole Role = DefaultRole;
 		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
 		float BroadPhaseRadius = 0.f;
 		float MaxCost = MAX_flt;
@@ -94,7 +94,7 @@ namespace UE::PoseSearch
 	// that ultimately represent the same search, but endign up with different SearchIDs
 	struct FRoledAnimContexts
 	{
-		void AddRoledAnimContext(const UObject* AnimContext, UE::PoseSearch::FRole Role, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, float BroadPhaseRadius, float MaxCost)
+		void AddRoledAnimContext(const UObject* AnimContext, FRole Role, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, float BroadPhaseRadius, float MaxCost)
 		{
 			check(AnimContext && HistoryCollector);
 
@@ -140,10 +140,10 @@ namespace UE::PoseSearch
 		}
 
 	private:
-		TArray<FRoledAnimContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> RoledAnimContexts;
+		TArray<FRoledAnimContext, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> RoledAnimContexts;
 	};
 
-	typedef TMap<const UPoseSearchDatabase*, FRoledAnimContexts, TInlineSetAllocator<PreallocatedSearchesNum, UE::PoseSearch::TMemStackSetAllocator<>>> FDatabaseToRoledAnimContexts;
+	typedef TMap<const UPoseSearchDatabase*, FRoledAnimContexts, TInlineSetAllocator<PreallocatedSearchesNum, TMemStackSetAllocator<>>> FDatabaseToRoledAnimContexts;
 	typedef TPair<const UPoseSearchDatabase*, FRoledAnimContexts> FDatabaseToRoledAnimContextsPair;
 
 	static void ProcessAvailabilityRequestsMap(const FAvailabilityRequestsMap& AvailabilityRequestsMap, UWorld* SubsystemWorld, FDatabaseToRoledAnimContexts& DatabaseToRoledAnimContexts)
@@ -202,7 +202,7 @@ namespace UE::PoseSearch
 				}
 				else
 				{
-					for (const UE::PoseSearch::FRole& Role : AvailabilityRequest.RolesFilter)
+					for (const FRole& Role : AvailabilityRequest.RolesFilter)
 					{
 						if (AvailabilityRequest.Database->Schema->GetRoledSkeleton(Role))
 						{
@@ -236,7 +236,7 @@ namespace UE::PoseSearch
 	template <typename DataType, typename EvaluateCombinationType>
 	static void GeneratePermutations(const TArrayView<DataType> Data, int32 CombinationCardinality, EvaluateCombinationType EvaluateCombination)
 	{
-		TArray<int32, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Combination;
+		TArray<int32, TInlineAllocator<PreallocatedRolesNum>> Combination;
 		Combination.SetNum(CombinationCardinality);
 		GeneratePermutationsRecursive(Data, 0, Combination, 0, EvaluateCombination);
 	}
@@ -466,8 +466,8 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	//
 	// CharB/RoleA - CharB/RoleB -> invalid because of same CharB
 
-	TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
-	TSet<UE::PoseSearch::FRole, DefaultKeyFuncs<UE::PoseSearch::FRole>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> CoveredRoles;
+	TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<PreallocatedRolesNum>> AnimContexts;
+	TSet<FRole, DefaultKeyFuncs<FRole>, TInlineSetAllocator<PreallocatedRolesNum>> CoveredRoles;
 	TArray<FInteractionSearchContext, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> SearchContexts;
 	for (const FDatabaseToRoledAnimContextsPair& DatabaseToRoledAnimContextsPair : DatabaseToRoledAnimContexts)
 	{
@@ -607,7 +607,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 
 	for (const FInteractionSearchContextGroup& SearchContextGroup : SearchContextGroups)
 	{
-		UE::PoseSearch::FInteractionIsland& Island = GetAvailableIsland();
+		FInteractionIsland& Island = GetAvailableIsland();
 
 		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
 		{
@@ -638,50 +638,56 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 
 	Result = FPoseSearchInteractionBlueprintResult();
 
-	if (AnimContext)
+	// if we find AnimContext in an island, we perform ALL the Island motion matching searches.
+	// thread safety is ensured by the lock on Island->SearchResultsMutex in DoSearch_AnyThread
+	if (FInteractionIsland* Island = FindIsland(AnimContext))
 	{
-		// if we find AnimContext in an island, we perform ALL the Island motion matching searches.
-		// thread safety is ensured by the lock on Island->SearchResultsMutex in DoSearch_AnyThread
-		if (FInteractionIsland* Island = FindIsland(AnimContext))
+		Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
+
+		if (bValidateResultAgainstAvailabilities && Result.SelectedAnimation)
 		{
-			Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
+			bool bResultValidated = false;
 
-			if (bValidateResultAgainstAvailabilities && Result.SelectedAnimation)
-			{
-				bool bResultValidated = false;
-
-				for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
-				{
-					if (Availability.Database == Result.SelectedDatabase &&
-						(Availability.RolesFilter.IsEmpty() || Availability.RolesFilter.Contains(Result.Role)))
-					{
-						bResultValidated = true;
-						break;
-					}
-				}
-
-				if (!bResultValidated)
-				{
-					Result = FPoseSearchInteractionBlueprintResult();
-				}
-			}
-		}
-
-		// queuing the availabilities for the next frame Query_AnyThread
-		if (!Availabilities.IsEmpty())
-		{
-			FScopeLock Lock(&AvailabilityRequestsMapMutex);
-
-			TArray<FInteractionAvailabilityEx>& AvailabilityRequests = AvailabilityRequestsMap.FindOrAdd(AnimContext);
 			for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 			{
-				if (Availability.Database)
+				if (Availability.Database == Result.SelectedDatabase &&
+					(Availability.RolesFilter.IsEmpty() || Availability.RolesFilter.Contains(Result.Role)))
 				{
-					AvailabilityRequests.Emplace(Availability, PoseHistoryName, HistoryCollector);
+					bResultValidated = true;
+					break;
 				}
+			}
+
+			if (!bResultValidated)
+			{
+				Result = FPoseSearchInteractionBlueprintResult();
 			}
 		}
 	}
+
+	// queuing the availabilities for the next frame Query_AnyThread
+	if (!Availabilities.IsEmpty())
+	{
+		FScopeLock Lock(&AvailabilityRequestsMapMutex);
+
+		TArray<FInteractionAvailabilityEx>& AvailabilityRequests = AvailabilityRequestsMap.FindOrAdd(AnimContext);
+		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
+		{
+			if (Availability.Database)
+			{
+				AvailabilityRequests.Emplace(Availability, PoseHistoryName, HistoryCollector);
+			}
+		}
+	}
+}
+
+UE::PoseSearch::FInteractionSearchContext UPoseSearchInteractionSubsystem::FindSearchContext_AnyThread(UObject* AnimContext)
+{
+	if (UE::PoseSearch::FInteractionIsland* Island = FindIsland(AnimContext))
+	{
+		return Island->FindSearchContext_AnyThread(AnimContext);
+	}
+	return UE::PoseSearch::FInteractionSearchContext();
 }
 
 void UPoseSearchInteractionSubsystem::DebugDraw() const
@@ -701,116 +707,5 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 			CurrentColorIndex = (CurrentColorIndex + 1) % NumColors;
 		}
 	}
-
 #endif //ENABLE_DRAW_DEBUG
-
-#if ENABLE_VISUAL_LOG
-	TStringBuilder<512> StringBuilder;
-
-	for (FAvailabilityRequestsMap::TConstIterator Iter = AvailabilityRequestsMap.CreateConstIterator(); Iter; ++Iter)
-	{
-		// making sure the weak pointer is still valid
-		if (UObject* AnimContext = Iter->Key.Get())
-		{
-			// looking for valid results for this AnimContext
-			const UPoseSearchDatabase* ResultDatabase = nullptr;
-			UE::PoseSearch::FRole ResultRole;
-			for (const FInteractionIsland* Island : Islands)
-			{
-				if (!Island->IsUninjected())
-				{
-					for (const FInteractionSearchResult& SearchResult : Island->GetSearchResults())
-					{
-						const FInteractionSearchContext& SearchContext = Island->GetSearchContexts()[SearchResult.SearchIndex];
-						for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < SearchContext.AnimContexts.Num(); ++AnimInstanceIndex)
-						{
-							if (SearchContext.AnimContexts[AnimInstanceIndex].Get() == AnimContext)
-							{
-								ResultDatabase = SearchResult.Database.Get();
-								check(ResultDatabase);
-								ResultRole = SearchContext.Roles[AnimInstanceIndex];
-								break;
-							}
-						}
-
-						if (ResultDatabase)
-						{
-							break;
-						}
-					}
-				}
-
-				if (ResultDatabase)
-				{
-					break;
-				}
-			}
-
-			StringBuilder.Reset();
-			for (const FInteractionAvailabilityEx& AvailabilityRequest : Iter->Value)
-			{
-				StringBuilder.Append(GetNameSafe(AvailabilityRequest.Database));
-				StringBuilder.Append(" / ");
-				StringBuilder.Append(AvailabilityRequest.GetPoseHistoryName());
-				StringBuilder.Append(" [");
-				bool bAddComma = false;
-
-				if (AvailabilityRequest.RolesFilter.IsEmpty())
-				{
-					// adding ALL the possible roles from the database:
-					if (AvailabilityRequest.Database && AvailabilityRequest.Database->Schema)
-					{
-						for (const FPoseSearchRoledSkeleton& RoledSkeleton : AvailabilityRequest.Database->Schema->GetRoledSkeletons())
-						{
-							if (bAddComma)
-							{
-								StringBuilder.Append(",");
-							}
-							else
-							{
-								bAddComma = true;
-							}
-
-							if (AvailabilityRequest.Database == ResultDatabase && RoledSkeleton.Role == ResultRole)
-							{
-								StringBuilder.Append("(*)");
-							}
-
-							StringBuilder.Append(RoledSkeleton.Role.ToString());
-						}
-					}
-				}
-				else
-				{
-					for (const FName& Role : AvailabilityRequest.RolesFilter)
-					{
-						if (bAddComma)
-						{
-							StringBuilder.Append(",");
-						}
-						else
-						{
-							bAddComma = true;
-						}
-
-						if (AvailabilityRequest.Database == ResultDatabase && Role == ResultRole)
-						{
-							StringBuilder.Append("(*)");
-						}
-
-						StringBuilder.Append(Role.ToString());
-					}
-				}
-
-				StringBuilder.Append("]");
-				StringBuilder.Append("\n");
-			}
-			
-			// @todo: waiting for visual logger fix to display strings :/
-			const FVector StringOffset(0.f, 0.f, 0.001f);
-			const FVector ActorLocation = GetContextLocation(AnimContext);
-			UE_VLOG_SEGMENT(AnimContext, "PoseSearchInteraction", Display, ActorLocation, ActorLocation + StringOffset, FColor::Transparent, TEXT("%s"), StringBuilder.ToString());
-		}
-	}
-#endif // ENABLE_VISUAL_LOG
 }

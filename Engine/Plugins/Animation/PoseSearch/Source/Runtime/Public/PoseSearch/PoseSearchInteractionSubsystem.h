@@ -13,9 +13,6 @@ class UPoseSearchDatabase;
 namespace UE::PoseSearch
 {
 
-struct FInteractionIsland;
-struct FInteractionSearchContext;
-
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionAvailabilityEx : public FPoseSearchInteractionAvailability
 {
@@ -101,6 +98,11 @@ public:
 	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimContext, 
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 		FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities);
+
+	// returns the associated FInteractionSearchContext to AnimContext. We do a copy to be thread safe.
+	// check FInteractionSearchContext::IsValid for its validity
+	UE::PoseSearch::FInteractionSearchContext FindSearchContext_AnyThread(UObject* AnimContext);
+
 private:
 	UE::PoseSearch::FInteractionIsland& CreateIsland();
 	UE::PoseSearch::FInteractionIsland& GetAvailableIsland();

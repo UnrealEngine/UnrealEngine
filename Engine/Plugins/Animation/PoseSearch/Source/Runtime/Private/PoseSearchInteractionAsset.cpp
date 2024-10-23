@@ -260,6 +260,8 @@ FTransform UPoseSearchInteractionAsset::GetDebugWarpOrigin(const UE::PoseSearch:
 
 void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms) const
 {
+	using namespace UE::PoseSearch;
+
 	check(ActorRootBoneTransforms.Num() == GetNumRoles());
 	check(FullAlignedActorRootBoneTransforms.Num() == GetNumRoles());
 
@@ -273,7 +275,7 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 	}
 	else
 	{
-		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> AssetRootBoneTransforms;
+		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> AssetRootBoneTransforms;
 		AssetRootBoneTransforms.SetNum(ItemsNum);
 
 		// ItemIndex is the RoleIndex and Role = Item.Role
@@ -282,7 +284,7 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 			const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
 
 			// sampling the AnimationAsset to extract the current time transform and the initial (time of 0) transform
-			const UE::PoseSearch::FAnimationAssetSampler Sampler(Item.Animation, Item.Origin);
+			const FAnimationAssetSampler Sampler(Item.Animation, Item.Origin);
 			AssetRootBoneTransforms[ItemIndex] = Sampler.ExtractRootTransform(Time);
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
@@ -312,9 +314,9 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 		}
 
-		TArray<int32, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> SortedByWarpingWeightRotationItemIndex;
-		TArray<float, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> NormalizedWarpingWeightRotation;
-		TArray<float, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> NormalizedWarpingWeightTranslation;
+		TArray<int32, TInlineAllocator<PreallocatedRolesNum>> SortedByWarpingWeightRotationItemIndex;
+		TArray<float, TInlineAllocator<PreallocatedRolesNum>> NormalizedWarpingWeightRotation;
+		TArray<float, TInlineAllocator<PreallocatedRolesNum>> NormalizedWarpingWeightTranslation;
 		SortedByWarpingWeightRotationItemIndex.SetNum(ItemsNum);
 		NormalizedWarpingWeightRotation.SetNum(ItemsNum);
 		NormalizedWarpingWeightTranslation.SetNum(ItemsNum);

@@ -6,6 +6,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "HAL/IConsoleManager.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
+#include "PoseSearch/PoseSearchInteractionIsland.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseHistoryProvider.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -13,10 +14,18 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "VisualLogger/VisualLogger.h"
 
-#if ENABLE_ANIM_DEBUG
-static bool GVarAnimNodeMotionMatchingInteractionDebug = false;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingInteractionDebug(TEXT("a.AnimNode.MotionMatchingInteraction.Debug"), GVarAnimNodeMotionMatchingInteractionDebug, TEXT("Turn on visualization debugging for AnimNode Motion Matching Interaction"));
-#endif // ENABLE_ANIM_DEBUG
+namespace UE::PoseSearch
+{
+	// Taken from https://theorangeduck.com/page/spring-roll-call#implicitspringdamper
+	static float DamperImplicit(float Halflife, float DeltaTime, float Epsilon = 1e-8f)
+	{
+		// Halflife values very close to 0 approach infinity, and result in big motion spikes when Halflife < DeltaTime
+		// This is a hack, and adds some degree of frame-rate dependency, but it holds up even at lower frame-rates.
+		Halflife = FMath::Max(Halflife, DeltaTime);
+		return FMath::Clamp((1.0f - FMath::InvExpApprox((0.69314718056f * DeltaTime) / (Halflife + Epsilon))), 0.0f, 1.0f);
+	}
+} // UE::PoseSearch
+
 
 void FAnimNode_MotionMatchingInteraction::GatherDebugData(FNodeDebugData& DebugData)
 {
@@ -33,9 +42,17 @@ void FAnimNode_MotionMatchingInteraction::GatherDebugData(FNodeDebugData& DebugD
 void FAnimNode_MotionMatchingInteraction::Reset()
 {
 	Super::Reset();
-	TranslationWarpLerp = 0.f;
-	RotationWarpLerp = 0.f;
-	InteractingRolesNum = 0;
+	CurrentResult = FPoseSearchInteractionBlueprintResult();
+	CachedDeltaTime = 0.f;
+}
+
+bool FAnimNode_MotionMatchingInteraction::NeedsReset(const FAnimationUpdateContext& Context) const
+{
+	const bool bNeedsReset =
+		bResetOnBecomingRelevant &&
+		UpdateCounter.HasEverBeenUpdated() &&
+		!UpdateCounter.WasSynchronizedCounter(Context.AnimInstanceProxy->GetUpdateCounter());
+	return bNeedsReset;
 }
 
 void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpdateContext& Context)
@@ -48,121 +65,44 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	}
 
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
+	CachedDeltaTime = Context.GetDeltaTime();
 
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
-	bool bBlendToExecuted = ConditionalBlendTo(Context);
-
-	int32 NewInteractingRolesNum = 0;
+	bool bBlendToExecuted = false;
 	const float DeltaTime = Context.GetDeltaTime();
 	if (FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
 		// we're NOT providing the UMultiAnimAsset here, relying on the interaction subsystem to resolve the ContinuingProperties properly
 		FPoseSearchContinuingProperties ContinuingProperties;
-		ContinuingProperties.PlayingAsset = GetAnimAsset();
+		ContinuingProperties.PlayingAsset = CurrentResult.SelectedAnimation; // GetAnimAsset();
 		ContinuingProperties.PlayingAssetAccumulatedTime = GetAccumulatedTime();
 
 		check(Context.AnimInstanceProxy);
-		const FPoseSearchInteractionBlueprintResult Result = UPoseSearchInteractionLibrary::MotionMatchInteraction(Availabilities, Context.AnimInstanceProxy->GetAnimInstanceObject(), ContinuingProperties, PoseHistoryProvider->GetHistoryCollector(), bValidateResultAgainstAvailabilities);
+		CurrentResult = UPoseSearchInteractionLibrary::MotionMatchInteraction(Availabilities, Context.AnimInstanceProxy->GetAnimInstanceObject(), ContinuingProperties, PoseHistoryProvider->GetHistoryCollector(), bValidateResultAgainstAvailabilities);
 
 		UAnimationAsset* RoledAnimAsset = nullptr;
-		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnimation))
+		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation))
 		{
-			check(Result.SelectedDatabase != nullptr);
-
-			RoledAnimAsset = MultiAnimAsset->GetAnimationAsset(Result.Role);
-			NewInteractingRolesNum = MultiAnimAsset->GetNumRoles();
+			RoledAnimAsset = MultiAnimAsset->GetAnimationAsset(CurrentResult.Role);
 		}
-		else if (UAnimationAsset* SingleAnimAsset = Cast<UAnimationAsset>(Result.SelectedAnimation))
+		else if (UAnimationAsset* SingleAnimAsset = Cast<UAnimationAsset>(CurrentResult.SelectedAnimation))
 		{
 			RoledAnimAsset = SingleAnimAsset;
-			NewInteractingRolesNum = 1;
 		}
 
 		if (RoledAnimAsset)
 		{
-			bool bExecuteBlendTo = false;
-			bool bUpdatePropertiesFromResult = false;
-			if (InteractingRolesNum == 0 || AnimPlayers.IsEmpty())
+			if (AnimPlayers.IsEmpty() || !CurrentResult.bIsContinuingPoseSearch)
 			{
-				bExecuteBlendTo = true;
-				bUpdatePropertiesFromResult = true;
-			}
-			else if (EvaluationMode == EMotionMatchingInteractionEvaluationMode::ContinuousReselection)
-			{
-				const FBlendStackAnimPlayer& MainAnimPlayer = AnimPlayers[0];
-				const UAnimationAsset* PlayingAnimAsset = MainAnimPlayer.GetAnimationAsset();
-
-				if (RoledAnimAsset != PlayingAnimAsset ||
-					Result.bIsMirrored != MainAnimPlayer.GetMirror() ||
-					Result.BlendParameters != MainAnimPlayer.GetBlendParameters() ||
-					!Result.bIsContinuingPoseSearch)
-				{
-					bExecuteBlendTo = true;
-				}
-
-				bUpdatePropertiesFromResult = true;
-			}
-			else if (RoledAnimAsset == AnimPlayers[0].GetAnimationAsset() && Result.bIsContinuingPoseSearch)
-			{
-				// we don't update FullAlignedActorRootBoneTransform since we're not planning to blend into the newly selected animation here
-				bUpdatePropertiesFromResult = true;
-			}
-
-			if (bUpdatePropertiesFromResult)
-			{
-				FullAlignedActorRootBoneTransform = Result.FullAlignedActorRootBoneTransform;
-				WantedPlayRate = Result.WantedPlayRate;
-				BlendParameters = Result.BlendParameters;
-			}
-
-			if (bExecuteBlendTo)
-			{
-				const FPoseSearchRoledSkeleton* RoledSkeleton = Result.SelectedDatabase->Schema->GetRoledSkeleton(Result.Role);
+				const FPoseSearchRoledSkeleton* RoledSkeleton = CurrentResult.SelectedDatabase->Schema->GetRoledSkeleton(CurrentResult.Role);
 				check(RoledSkeleton);
 
-				BlendTo(Context, RoledAnimAsset, Result.SelectedTime, Result.bLoop, Result.bIsMirrored, RoledSkeleton->MirrorDataTable.Get(),
-					BlendTime, BlendProfile, BlendOption, bUseInertialBlend, BlendParameters, WantedPlayRate);
+				BlendTo(Context, RoledAnimAsset, CurrentResult.SelectedTime, CurrentResult.bLoop, CurrentResult.bIsMirrored, RoledSkeleton->MirrorDataTable.Get(),
+					BlendTime, BlendProfile, BlendOption, bUseInertialBlend, CurrentResult.BlendParameters, CurrentResult.WantedPlayRate);
 
 				bBlendToExecuted = true;
 			}
-		}
-
-		if (bUseAnimRootMotionProvider)
-		{
-			const IPoseHistory& PoseHistory = PoseHistoryProvider->GetPoseHistory();
-			const USkeleton* Skeleton = Context.AnimInstanceProxy->GetSkeleton();
-			FTransform RootBoneTrasform;
-			PoseHistory.GetTransformAtTime(0.f, RootBoneTrasform, Skeleton, RootBoneIndexType, WorldSpaceIndexType);
-
-			const FTransform LerpedAlignedActorRootBoneTransform(
-				FQuat::Slerp(RootBoneTrasform.GetRotation(), FullAlignedActorRootBoneTransform.GetRotation(), RotationWarpLerp),
-				FMath::Lerp(RootBoneTrasform.GetTranslation(), FullAlignedActorRootBoneTransform.GetTranslation(), TranslationWarpLerp),
-				FVector::ZeroVector);
-
-#if ENABLE_ANIM_DEBUG
-			if (GVarAnimNodeMotionMatchingInteractionDebug)
-			{
-				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(RootBoneTrasform.GetLocation(), RootBoneTrasform.Rotator(), 25.f, false, 0.f, 0.f, SDPG_Foreground);
-				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 50.f, false, 0.f, 0.f, SDPG_Foreground);
-			}
-#endif // ENABLE_ANIM_DEBUG
-
-			WarpRootMotionTransform = LerpedAlignedActorRootBoneTransform.GetRelativeTransform(RootBoneTrasform);
-			check(WarpRootMotionTransform.IsRotationNormalized());
-
-#if ENABLE_VISUAL_LOG
-			if (FVisualLogger::IsRecording())
-			{
-				static const TCHAR* LogName = TEXT("MotionMatchingInteraction");
-
-				UObject* LogOwner = Context.AnimInstanceProxy->GetAnimInstanceObject();
-
-				UE_VLOG_ARROW(LogOwner, LogName, Display, FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.GetLocation() + FullAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Red, TEXT(""));
-				UE_VLOG_ARROW(LogOwner, LogName, Display, LerpedAlignedActorRootBoneTransform.GetLocation(), LerpedAlignedActorRootBoneTransform.GetLocation() + LerpedAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Blue, TEXT(""));
-				UE_VLOG_ARROW(LogOwner, LogName, Display, RootBoneTrasform.GetLocation(), RootBoneTrasform.GetLocation() + RootBoneTrasform.GetRotation().GetForwardVector() * 100, FColor::Green, TEXT(""));
-			}
-#endif
 		}
 	}
 	else
@@ -173,28 +113,8 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	const bool bDidBlendToRequestAnInertialBlend = bBlendToExecuted && bUseInertialBlend;
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
 	
-	UpdatePlayRate(WantedPlayRate);
-	UpdateBlendspaceParameters(BlendspaceUpdateMode, BlendParameters);
-
-	// calculating the translation and rotation warp lerps, used to warp the root transform towards the last computed FullAlignedActorRootBoneTransform
-	const float WarpSign = bEnableWarping && NewInteractingRolesNum > 1 ? 1.f : -1.f;
-	if (InitialTranslationWarpTime > UE_KINDA_SMALL_NUMBER)
-	{
-		TranslationWarpLerp = FMath::Clamp(TranslationWarpLerp + (WarpSign * DeltaTime / InitialTranslationWarpTime), 0.f, 1.f);
-	}
-	else
-	{
-		TranslationWarpLerp = 0.f;
-	}
-
-	if (InitialRotationWarpTime > UE_KINDA_SMALL_NUMBER)
-	{
-		RotationWarpLerp = FMath::Clamp(RotationWarpLerp + (WarpSign * DeltaTime / InitialRotationWarpTime), 0.f, 1.f);
-	}
-	else
-	{
-		RotationWarpLerp = 0.f;
-	}
+	UpdatePlayRate(CurrentResult.WantedPlayRate);
+	UpdateBlendspaceParameters(BlendspaceUpdateMode, CurrentResult.BlendParameters);
 
 	// bypassing FAnimNode_BlendStack::UpdateAssetPlayer, since we overridden its behaviour
 	FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(Context);
@@ -202,63 +122,99 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 #if ENABLE_ANIM_DEBUG
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimationChannel))
 	{
-		TRACE_ANIM_NODE_VALUE(Context, *FString("InteractingRolesNum"), InteractingRolesNum);
-		TRACE_ANIM_NODE_VALUE(Context, *FString("NewInteractingRolesNum"), NewInteractingRolesNum);
 		TRACE_ANIM_NODE_VALUE(Context, *FString("BlendToExecuted"), bBlendToExecuted);
-		TRACE_ANIM_NODE_VALUE(Context, *FString("TranslationWarpLerp"), TranslationWarpLerp);
-		TRACE_ANIM_NODE_VALUE(Context, *FString("RotationWarpLerp"), RotationWarpLerp);
 	}
 #endif // ENABLE_ANIM_DEBUG
-
-	InteractingRolesNum = NewInteractingRolesNum;
 }
 
 void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Output)
 {
+	using namespace UE::PoseSearch;
+
 	check(Output.AnimInstanceProxy);
 
 	Super::Evaluate_AnyThread(Output);
 
-	if (TranslationWarpLerp > UE_KINDA_SMALL_NUMBER || RotationWarpLerp > UE_KINDA_SMALL_NUMBER)
+	if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
 	{
-		if (bUseAnimRootMotionProvider)
+		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation))
 		{
-#if ENABLE_ANIM_DEBUG
-			if (GVarAnimNodeMotionMatchingInteractionDebug)
+			const FInteractionSearchContext InteractionSearchContext = UPoseSearchInteractionLibrary::FindSearchContext_AnyThread(Output.AnimInstanceProxy->GetAnimInstanceObject());
+			if (InteractionSearchContext.IsValid())
 			{
-				const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
-				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
-				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);
-			}
+				// populating ActorTransforms containing all the SkelMeshComponent transforms of all the characters involved into this interaction,
+				// to be able to calculate the required warp transform for this actor via UMultiAnimAsset::CalculateWarpTransforms
+				check(InteractionSearchContext.CheckForConsistency());
+				const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(InteractionSearchContext.Roles);
+				TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
+				ActorTransforms.SetNum(MultiAnimAsset->GetNumRoles());
 
-#endif // ENABLE_ANIM_DEBUG
-		
-			if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
-			{
-				RootMotionProvider->OverrideRootMotion(WarpRootMotionTransform, Output.CustomAttributes);
-			}
-			else
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider"));
+				int32 CurrentResultRoleIndex = INDEX_NONE;
+				bool bAllRolesResolved = true;
+				for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < MultiAnimAsset->GetNumRoles(); ++MultiAnimAssetRoleIndex)
+				{
+					const FRole& MultiAnimAssetRole = MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex);
+
+					if (CurrentResultRoleIndex == INDEX_NONE && MultiAnimAssetRole == CurrentResult.Role)
+					{
+						CurrentResultRoleIndex = MultiAnimAssetRoleIndex;
+					}
+					
+					if (const int32* InteractionSearchContextRoleIndex = InteractionSearchContextRoleToIndex.Find(MultiAnimAssetRole))
+					{
+						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InteractionSearchContext.AnimContexts[*InteractionSearchContextRoleIndex].Get()))
+						{
+							ActorTransforms[MultiAnimAssetRoleIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+						}
+						else
+						{
+							bAllRolesResolved = false;
+							break;
+						}
+					}
+					else
+					{
+						bAllRolesResolved = false;
+						break;
+					}
+				}
+
+				if (bAllRolesResolved && CurrentResultRoleIndex != INDEX_NONE)
+				{
+					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorRootBoneTransforms;
+					FullAlignedActorRootBoneTransforms.SetNum(MultiAnimAsset->GetNumRoles());
+
+					MultiAnimAsset->CalculateWarpTransforms(GetAccumulatedTime(), ActorTransforms, FullAlignedActorRootBoneTransforms);
+
+					const FTransform& FullAlignedActorRootBoneTransform = FullAlignedActorRootBoneTransforms[CurrentResultRoleIndex];
+
+					const FTransform RootBoneTransform = Output.AnimInstanceProxy->GetSkelMeshComponent()->GetBoneTransform(RootBoneIndexType);
+					FTransform WarpRootMotionTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(RootBoneTransform);
+
+					check(WarpRootMotionTransform.IsRotationNormalized());
+
+					const float DampenWarpingTranslation = WarpingTranslationHalflife > 0.f ? DamperImplicit(WarpingTranslationHalflife, CachedDeltaTime) : 1.f;
+					const float DampenWarpingRotation = WarpingRotationHalfLife > 0.f ? DamperImplicit(WarpingRotationHalfLife, CachedDeltaTime) : 1.f;
+
+					WarpRootMotionTransform.SetTranslation(WarpRootMotionTransform.GetTranslation() * DampenWarpingTranslation);
+					WarpRootMotionTransform.SetRotation(FQuat::Slerp(FQuat::Identity, WarpRootMotionTransform.GetRotation(), DampenWarpingRotation));
+
+#if ENABLE_VISUAL_LOG
+					if (FVisualLogger::IsRecording())
+					{
+						static const TCHAR* LogName = TEXT("MotionMatchingInteraction");
+
+						UObject* LogOwner = Output.AnimInstanceProxy->GetAnimInstanceObject();
+						UE_VLOG_ARROW(LogOwner, LogName, Display, FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.GetLocation() + FullAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Purple, TEXT(""));
+					}
+#endif
+					RootMotionProvider->OverrideRootMotion(WarpRootMotionTransform, Output.CustomAttributes);
+				}
 			}
 		}
-		else
-		{
-			const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
-			const FTransform FullAlignedActorRootBoneLocalTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(ComponentTransform);
-
-#if ENABLE_ANIM_DEBUG
-			if (GVarAnimNodeMotionMatchingInteractionDebug)
-			{
-				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
-				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);
-			}
-#endif // ENABLE_ANIM_DEBUG
-
-			const FCompactPoseBoneIndex RootBoneIndex(0);
-			FTransform& RootBoneTransform = Output.Pose[RootBoneIndex];
-			RootBoneTransform.SetTranslation(FMath::Lerp(RootBoneTransform.GetTranslation(), FullAlignedActorRootBoneLocalTransform.GetTranslation(), TranslationWarpLerp));
-			RootBoneTransform.SetRotation(FQuat::Slerp(RootBoneTransform.GetRotation(), FullAlignedActorRootBoneLocalTransform.GetRotation(), RotationWarpLerp));
-		}
+	}
+	else
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider"));
 	}
 }

@@ -28,7 +28,7 @@ namespace UE::PoseSearch
 
 /////////////////////////////////////////////////
 // class FInteractionAssetEdMode
-bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchInteractionAsset* InteractionAsset, const UE::PoseSearch::FRole& Role)
+bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchInteractionAsset* InteractionAsset, const FRole& Role)
 {
 	UAnimationAsset* PreviewAsset = InteractionAsset->GetAnimationAsset(Role);
 	if (!PreviewAsset)
@@ -43,7 +43,7 @@ bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPose
 
 	for (int32 ActorIndex = 0; ActorIndex < NumActors; ++ActorIndex)
 	{
-		UE::PoseSearch::FAnimationAssetSampler& Sampler = Samplers[ActorIndex];
+		FAnimationAssetSampler& Sampler = Samplers[ActorIndex];
 
 		const FTransform Origin = InteractionAsset->GetDebugWarpOrigin(GetRole(), ActorIndex == DebugActor);
 		Sampler.Init(PreviewAsset, Origin, BlendParameters);
@@ -106,7 +106,7 @@ void FInteractionAssetPreviewActor::UpdatePreviewActor(const UPoseSearchInteract
 			const FTransform Origin = InteractionAsset->GetDebugWarpOrigin(GetRole(), ActorIndex == DebugActor);
 
 			bool bSamplerReinitialized = false;
-			UE::PoseSearch::FAnimationAssetSampler& Sampler = Samplers[ActorIndex];
+			FAnimationAssetSampler& Sampler = Samplers[ActorIndex];
 			if (PreviewAsset != Sampler.GetAsset() || !Origin.Equals(Sampler.GetRootTransformOrigin()))
 			{
 				// reinitializing the Sampler if the PreviewAsset or the origin transform changed
@@ -173,7 +173,7 @@ UAnimPreviewInstance* FInteractionAssetPreviewActor::GetAnimPreviewInstance()
 
 FTransform FInteractionAssetPreviewActor::GetDebugActorTransformFromSampler() const
 {
-	const UE::PoseSearch::FAnimationAssetSampler& Sampler = Samplers[DebugActor];
+	const FAnimationAssetSampler& Sampler = Samplers[DebugActor];
 	const FTransform ActorTransform = Sampler.ExtractRootTransform(CurrentTime);
 	return ActorTransform;
 }
@@ -264,14 +264,14 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	PlayTime += DeltaSeconds * DeltaTimeMultiplier;
 	PlayTime = FMath::Clamp(PlayTime, 0.f, InteractionAsset->GetPlayLength());
 
-	UE::PoseSearch::FRoleToIndex InteractionAssetRoleToIndex;
+	FRoleToIndex InteractionAssetRoleToIndex;
 	for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
 	{
 		InteractionAssetRoleToIndex.Add(InteractionAsset->GetRole(RoleIndex)) = RoleIndex;
 	}
 
 	// iterating backwards because of the possible RemoveAtSwap 
-	UE::PoseSearch::FRoleToIndex PreviewActorsRoleToIndex;
+	FRoleToIndex PreviewActorsRoleToIndex;
 	for (int32 ActorIndex = PreviewActors.Num() - 1; ActorIndex >= 0; --ActorIndex)
 	{
 		FInteractionAssetPreviewActor& PreviewActor = PreviewActors[ActorIndex];
@@ -306,7 +306,7 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 		PreviewActor.UpdatePreviewActor(InteractionAsset, PlayTime);
 	}
 	
-	UE::PoseSearch::FRoleToIndex PreviewActorRoleToIndex;
+	FRoleToIndex PreviewActorRoleToIndex;
 	PreviewActorRoleToIndex.Reserve(PreviewActors.Num());
 	for (int32 PreviewActorIndex = 0; PreviewActorIndex < PreviewActors.Num(); ++PreviewActorIndex)
 	{
@@ -317,11 +317,11 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 #if WITH_EDITORONLY_DATA
 	if (InteractionAsset->bEnableDebugWarp && PreviewActors.Num() == InteractionAsset->GetNumRoles())
 	{
-		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> ActorTransforms;
+		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
 		ActorTransforms.SetNum(InteractionAsset->GetNumRoles());
 		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
 		{
-			const UE::PoseSearch::FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
+			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
 			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
 
 			FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
@@ -330,13 +330,13 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 			ActorTransforms[InteractionAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
 		}
 
-		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> FullAlignedActorTransforms;
+		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
 		FullAlignedActorTransforms.SetNum(InteractionAsset->GetNumRoles());
 		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms);
 
 		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
 		{
-			const UE::PoseSearch::FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
+			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
 			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
 
 			FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];

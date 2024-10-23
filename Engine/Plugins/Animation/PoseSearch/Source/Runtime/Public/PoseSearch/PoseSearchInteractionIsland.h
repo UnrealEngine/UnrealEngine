@@ -17,10 +17,10 @@ struct FInteractionSearchContext
 {
 	// @todo: since AnimContexts, HistoryCollectors, Roles, and BroadPhaseRadiuses have the same cardinality,
 	// add an array of structs instead of many arrays
-	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
+	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 	// @todo: perhaps use the animnode of the pose history collector instead
-	TArray<const FAnimNode_PoseSearchHistoryCollector_Base*> HistoryCollectors;
-	TArray<UE::PoseSearch::FRole> Roles;
+	TArray<const FAnimNode_PoseSearchHistoryCollector_Base*, TInlineAllocator<PreallocatedRolesNum>> HistoryCollectors;
+	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
 #if ENABLE_DRAW_DEBUG
 	TArray<float> BroadPhaseRadiuses;
@@ -31,15 +31,18 @@ struct FInteractionSearchContext
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
 	FPoseSearchContinuingProperties ContinuingProperties;
 
-	bool IsValid() const;
+	bool IsValid() const { return !AnimContexts.IsEmpty(); }
 	bool IsEquivalent(const FInteractionSearchContext& Other) const;
+
+#if DO_CHECK
+	bool CheckForConsistency() const;
+#endif // DO_CHECK
 };
 
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchResult : public FSearchResult
 {
 	int32 SearchIndex = INDEX_NONE;
-	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorRootBoneTransforms;
 
 	bool operator==(const FInteractionSearchResult& Other) const;
 };
@@ -57,6 +60,7 @@ struct FInteractionIsland
 	~FInteractionIsland();
 
 	bool DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
+	UE::PoseSearch::FInteractionSearchContext FindSearchContext_AnyThread(UObject* AnimContext);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }

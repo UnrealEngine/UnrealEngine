@@ -33,6 +33,17 @@ namespace UE::PoseSearch
 		}
 		return true;
 	}
+
+	static FRoleToIndex MakeRoleToIndex(const TConstArrayView<FRole> Roles)
+	{
+		FRoleToIndex RoleToIndex;
+		RoleToIndex.Reserve(Roles.Num());
+		for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
+		{
+			RoleToIndex.Add(Roles[RoleIndex]) = RoleIndex;
+		}
+		return RoleToIndex;
+	}
 }
 
 
