@@ -7,6 +7,7 @@
 #include "HarmonixMidi/SongMaps.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/UniquePtr.h"
+#include "Evaluation/IMovieSceneCustomClockSource.h"
 
 #include "MusicClockComponent.generated.h"
 
@@ -49,7 +50,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockConnected);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockDisconnected);
 
 UCLASS(ClassGroup = (MetaSoundMusic), PrioritizeCategories = "MusicClock", meta = (BlueprintSpawnableComponent, DisplayName = "Music Clock", ScriptName = MusicClockComponent))
-class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent
+class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent, public IMovieSceneCustomClockSource
 {
 	GENERATED_BODY()
 
@@ -366,6 +367,16 @@ public:
 	FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
 	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const { return CurrentRawAudioRenderSongPos; }
+
+	// vvv BEGIN IMovieSceneCustomClockSource Implementation vvv
+	virtual void OnTick(float DeltaSeconds, float InPlayRate) override;
+	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime) override;
+	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime) override;
+	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override;
+	virtual bool OnSupportsMusicalTime() override { return true; }
+	virtual FMusicalTime OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override;
+	// ^^^ END IMovieSceneCustomClockSource Implementation ^^^
+
 
 protected:
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);

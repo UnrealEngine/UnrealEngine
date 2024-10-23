@@ -108,6 +108,8 @@ public:
 	{
 		return OnMouseWheel(OwnerWidget, MyGeometry, MouseEvent);
 	}
+	
+	virtual double ComputeHeight() const { return 22.0; };
 
 	/** Get the current play rate for this controller */
 	virtual FFrameRate GetDisplayRate() const = 0;

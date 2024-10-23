@@ -68,6 +68,17 @@ FFrameTime FMovieSceneTimeController::RequestCurrentTime(const FQualifiedFrameTi
 	return OnRequestCurrentTime(InCurrentTime, InPlayRate);
 }
 
+bool FMovieSceneTimeController::SupportsMusicalTime()
+{
+	return OnSupportsMusicalTime();
+}
+
+FMusicalTime FMovieSceneTimeController::RequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate, FFrameRate InDisplayRate)
+{
+	DisplayRate = InDisplayRate;
+	return OnRequestCurrentMusicalTime(InCurrentTime, InPlayRate);
+}
+
 void FMovieSceneTimeController_ExternalClock::OnStartPlaying(const FQualifiedFrameTime& InStartTime)
 {
 	ClockStartTime = ClockLastUpdateTime = GetCurrentTime();

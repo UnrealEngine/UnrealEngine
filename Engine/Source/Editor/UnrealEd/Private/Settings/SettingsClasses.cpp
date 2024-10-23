@@ -181,6 +181,12 @@ static TAutoConsoleVariable<float> CVarEditorHDRNITLevel(
 	TEXT("Sets The desired NIT level of the editor when running on HDR"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarSequenceEditorMusicModeEnabled(
+	TEXT("Sequencer.EnableMusicModeEditing"),
+	0,
+	TEXT("Sets whether or not we should allow the sequence editor to show music mode tools"),
+	ECVF_Default);
+
 UEditorExperimentalSettings::UEditorExperimentalSettings( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
 	, bEnableAsyncTextureCompilation(false)
@@ -193,6 +199,7 @@ UEditorExperimentalSettings::UEditorExperimentalSettings( const FObjectInitializ
 	, HDREditorNITLevel(160.0f)
 	, bUseOpenCLForConvexHullDecomp(false)
 	, bAllowPotentiallyUnsafePropertyEditing(false)
+	, bMusicModeEditingInSequencerEnabled(false)
 {
 }
 
@@ -210,6 +217,7 @@ void UEditorExperimentalSettings::PostInitProperties()
 
 	CVarEditorHDRSupport->Set(bHDREditor ? 1 : 0, ECVF_SetByProjectSetting);
 	CVarEditorHDRNITLevel->Set(HDREditorNITLevel, ECVF_SetByProjectSetting);
+	CVarSequenceEditorMusicModeEnabled->Set(bMusicModeEditingInSequencerEnabled ? 1 : 0, ECVF_SetByProjectSetting);
 	Super::PostInitProperties();
 }
 
@@ -230,6 +238,10 @@ void UEditorExperimentalSettings::PostEditChangeProperty( struct FPropertyChange
 	else if (Name == GET_MEMBER_NAME_CHECKED(UEditorExperimentalSettings, HDREditorNITLevel))
 	{
 		CVarEditorHDRNITLevel->Set(HDREditorNITLevel, ECVF_SetByProjectSetting);
+	}
+	else if (Name == GET_MEMBER_NAME_CHECKED(UEditorExperimentalSettings, bMusicModeEditingInSequencerEnabled))
+	{
+		CVarSequenceEditorMusicModeEnabled->Set(bMusicModeEditingInSequencerEnabled ? 1 : 0, ECVF_SetByProjectSetting);
 	}
 
 	if (!FUnrealEdMisc::Get().IsDeletePreferences())

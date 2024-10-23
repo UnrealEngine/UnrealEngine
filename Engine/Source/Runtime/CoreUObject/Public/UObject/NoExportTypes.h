@@ -2233,6 +2233,28 @@ struct FTimespan
 	int64 Ticks;
 };
 
+/** 
+ * Represents a time by a context-free musical bar/beat. 
+ * @note The full C++ class is located here: Engine\Source\Runtime\Core\Public\Misc\MusicalTime.h
+ */
+USTRUCT(noexport)
+struct FMusicalTime
+{
+	/** 0-based Bar Index */
+	UPROPERTY()
+	int32 Bar;
+	
+	/** 0-based Tick Index */
+	UPROPERTY()
+	int32 TickInBar;
+
+	UPROPERTY()
+	int32 TicksPerBar;
+
+	UPROPERTY()
+	int32 TicksPerBeat;
+};
+
 /**
  * A struct that can reference a top level asset such as '/Path/To/Package.AssetName'
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\TopLevelAssetPath.h

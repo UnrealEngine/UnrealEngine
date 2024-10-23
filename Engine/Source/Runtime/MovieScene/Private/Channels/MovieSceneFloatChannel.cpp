@@ -119,6 +119,11 @@ void FMovieSceneFloatChannel::ChangeFrameResolution(FFrameRate SourceRate, FFram
 	FMovieSceneFloatChannelImpl::ChangeFrameResolution(this, SourceRate, DestinationRate);
 }
 
+void FMovieSceneFloatChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	FMovieSceneFloatChannelImpl::RemapMusicalFrameTimes(this, OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneFloatChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

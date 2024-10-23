@@ -49,7 +49,7 @@ FReply SSequencerTimeSlider::OnMouseButtonDoubleClick(const FGeometry& MyGeometr
 
 FVector2D SSequencerTimeSlider::ComputeDesiredSize( float ) const
 {
-	return FVector2D(100, 22);
+	return FVector2D(100, TimeSliderController->ComputeHeight());
 }
 
 FReply SSequencerTimeSlider::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )

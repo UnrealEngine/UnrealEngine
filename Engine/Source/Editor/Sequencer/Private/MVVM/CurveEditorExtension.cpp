@@ -161,7 +161,7 @@ public:
 
 	void HandleSequenceActivated(FMovieSceneSequenceIDRef NewSequenceID)
 	{
-		FocusedTimeAxis->NumericTypeInterface = WeakSequencer.Pin()->GetNumericTypeInterface();
+		FocusedTimeAxis->NumericTypeInterface = WeakSequencer.Pin()->GetNumericPositionTypeInterface();
 	}
 };
 
@@ -229,7 +229,7 @@ const FName FCurveEditorExtension::CurveEditorTabName = FName(TEXT("SequencerGra
 TSharedRef<IPropertyTypeCustomization> CreateFrameNumberCustomization(TWeakPtr<ISequencer> WeakSequencer)
 {
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	return MakeShared<FFrameNumberDetailsCustomization>(SequencerPtr->GetNumericTypeInterface());
+	return MakeShared<FFrameNumberDetailsCustomization>(SequencerPtr->GetNumericPositionTypeInterface());
 }
 
 FCurveEditorExtension::FCurveEditorExtension()

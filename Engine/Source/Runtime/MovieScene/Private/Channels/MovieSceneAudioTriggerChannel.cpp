@@ -75,6 +75,11 @@ void FMovieSceneAudioTriggerChannel::ChangeFrameResolution(FFrameRate SourceRate
 	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
 }
 
+void FMovieSceneAudioTriggerChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneAudioTriggerChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

@@ -117,6 +117,35 @@ bool FSongMaps::LoadFromStdMidiFile(TSharedPtr<FArchive> Archive, const FString&
 	return ReadWithReader(Reader);
 }
 
+void FSongMaps::FillInFrameBasedMusicMap(UFrameBasedMusicMap* Map) const
+{
+	Map->Clear();
+
+	auto TempoMapIterator = TempoMap.GetTempoPoints().begin();
+	auto BarMapIterator = BarMap.GetTimeSignaturePoints().begin();
+
+	check(TempoMapIterator != TempoMap.GetTempoPoints().end());
+	check(BarMapIterator != BarMap.GetTimeSignaturePoints().end());
+
+	int32 NextTempoPointTick = (*TempoMapIterator).StartTick;
+	int32 NextBarPointTick = (*BarMapIterator).StartTick;
+
+	while (NextTempoPointTick != std::numeric_limits<int32>::max() ||
+		NextBarPointTick != std::numeric_limits<int32>::max())
+	{
+		if (NextBarPointTick <= NextTempoPointTick)
+		{
+			Map->AddTimeSignature(NextBarPointTick, (*BarMapIterator).BarIndex, (*BarMapIterator).TimeSignature.Numerator, (*BarMapIterator).TimeSignature.Denominator);
+			++BarMapIterator;
+			NextBarPointTick = (BarMapIterator != BarMap.GetTimeSignaturePoints().end()) ? (*BarMapIterator).StartTick : std::numeric_limits<int32>::max();
+			continue;
+		}
+		Map->AddTempo(NextTempoPointTick, TempoMap.TickToMs(NextTempoPointTick),  (*TempoMapIterator).GetBPM());
+		++TempoMapIterator;
+		NextTempoPointTick = (TempoMapIterator != TempoMap.GetTempoPoints().end()) ? (*TempoMapIterator).StartTick : std::numeric_limits<int32>::max();
+	}
+}
+
 bool FSongMaps::FinalizeRead(IMidiReader* Reader)
 {
 	int32 LastTick = Reader->GetLastTick();

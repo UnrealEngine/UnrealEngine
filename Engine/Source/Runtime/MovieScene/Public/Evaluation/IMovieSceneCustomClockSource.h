@@ -42,6 +42,12 @@ public:
 
 	UFUNCTION()
 	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) { return 0; }
+
+	UFUNCTION()
+	virtual bool OnSupportsMusicalTime() { return false; }
+
+	UFUNCTION()
+	virtual FMusicalTime OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) { return FMusicalTime(); }
 };
 
 struct FMovieSceneTimeController_Custom : FMovieSceneTimeController
@@ -54,6 +60,8 @@ private:
 	MOVIESCENE_API virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime) override final;
 	MOVIESCENE_API virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime) override final;
 	MOVIESCENE_API virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override final;
+	MOVIESCENE_API virtual bool OnSupportsMusicalTime() override final;
+	MOVIESCENE_API virtual FMusicalTime OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) override final;
 
 private:
 

@@ -522,6 +522,15 @@ FText UMovieScene::GetObjectDisplayName(const FGuid& ObjectId)
 }
 
 
+void UMovieScene::SetTickResolutionDirectly(FFrameRate InTickResolution)
+{
+	TickResolution = InTickResolution;
+	if (MusicMap)
+	{
+		MusicMap->SetFrameResolution(TickResolution);
+	}
+}
+
 void UMovieScene::AddNewBindingTag(const FName& NewTag)
 {
 	BindingGroups.Add(NewTag);

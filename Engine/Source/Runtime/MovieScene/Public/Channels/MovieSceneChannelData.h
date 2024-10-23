@@ -167,6 +167,14 @@ struct FMovieSceneChannelData
 	MOVIESCENE_API void ChangeFrameResolution(FFrameRate SourceRate, FFrameRate DestinationRate);
 
 	/**
+	 * Moves the location of keys to account for a changing music map.
+	 *
+	 * @param OldMap   The music map that the key's original time was in reference to.
+	 * @param NewMap   The music map that the key's new time should be in refernce to.
+	 */
+	MOVIESCENE_API void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap);
+
+	/**
 	 * Get all the keys in the given range. Resulting arrays must be the same size where indices correspond to both arrays.
 	 *
 	 * @param WithinRange        The bounds to get keys for

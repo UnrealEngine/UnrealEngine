@@ -24,6 +24,7 @@
 #include "MovieScene.h"
 #include "MovieSceneSectionDetailsCustomization.h"
 #include "MovieSceneSequence.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "PropertyEditorModule.h"
 #include "PropertyPermissionList.h"
 #include "SSequencer.h"
@@ -362,7 +363,30 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 
 		UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
 		const TWeakObjectPtr<UMovieScene> CurrentScene = Sequence->GetMovieScene();
-		const TWeakPtr<INumericTypeInterface<double>> NumericTypeInterfafce = Sequencer->GetNumericTypeInterface();
+		const TWeakPtr<INumericTypeInterface<double>> NumericPositionTypeInterface = Sequencer->GetNumericPositionTypeInterface();
+		const TWeakPtr<INumericTypeInterface<double>> NumericDurationTypeInterface = Sequencer->GetNumericDurationTypeInterface();
+		const TWeakPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface = Sequencer->GetNumericNonMusicalTypeInterface();
+
+		// If all of the selected sections are musical, we can show durations as bars.beats, but if not
+		// we need to show durations as seconds...
+		bool bAllSequencesAreMusical = true;
+		for (TWeakObjectPtr<> Section : InWeakSections)
+		{
+			if (Section.IsValid())
+			{
+				const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
+				if (SubSection)
+				{
+					UMovieSceneSequence* SubSequence = SubSection->GetSequence();
+					UMovieScene* MovieScene = SubSequence->GetMovieScene();
+					if (!MovieScene->HasMusicMap())
+					{
+						bAllSequencesAreMusical = false;
+						break;
+					}
+				}
+			}
+		}
 
 		TSharedRef<SSectionDetailsNotifyHookWrapper> DetailsNotifyWrapper = SNew(SSectionDetailsNotifyHookWrapper);
 		FDetailsViewArgs DetailsViewArgs;
@@ -385,21 +409,25 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 
 		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout("FrameNumber",
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([NumericTypeInterfafce]()
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([NumericPositionTypeInterface, NumericDurationTypeInterface, NumericNonMusicalTypeInterface, bAllSequencesAreMusical]()
 			{
-				return MakeShared<FFrameNumberDetailsCustomization>(NumericTypeInterfafce.Pin());
+				// If all of the selected sections are musical, we can show durations as bars.beats, but if not
+				// we need to show durations as seconds...
+				return MakeShared<FFrameNumberDetailsCustomization>(NumericPositionTypeInterface.Pin(),
+				bAllSequencesAreMusical ? NumericDurationTypeInterface.Pin() : NumericNonMusicalTypeInterface.Pin(),
+				NumericNonMusicalTypeInterface.Pin());
 			}));
 		DetailsView->RegisterInstancedCustomPropertyLayout(UMovieSceneSection::StaticClass(),
-			FOnGetDetailCustomizationInstance::CreateLambda([NumericTypeInterfafce, CurrentScene]()
+			FOnGetDetailCustomizationInstance::CreateLambda([NumericPositionTypeInterface, NumericDurationTypeInterface, NumericNonMusicalTypeInterface, CurrentScene]()
 			{
-				return MakeShared<FMovieSceneSectionDetailsCustomization>(NumericTypeInterfafce.Pin(), CurrentScene.Get());
+				return MakeShared<FMovieSceneSectionDetailsCustomization>(NumericPositionTypeInterface.Pin(), NumericDurationTypeInterface.Pin(), NumericNonMusicalTypeInterface.Pin(), CurrentScene.Get());
 			}));
 
-	DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([Sequence, InWeakSequencer]() {
-		return FMovieSceneConditionCustomization::MakeInstance(Sequence, InWeakSequencer); }));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([Sequence, InWeakSequencer]() {
+			return FMovieSceneConditionCustomization::MakeInstance(Sequence, InWeakSequencer); }));
 
-	DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
-		return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene.Get());}));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
+			return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene.Get());}));
 	
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
 			{			

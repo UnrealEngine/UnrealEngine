@@ -39,6 +39,11 @@ void FMovieSceneCameraShakeSourceTriggerChannel::ChangeFrameResolution(FFrameRat
 	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
 }
 
+void FMovieSceneCameraShakeSourceTriggerChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneCameraShakeSourceTriggerChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

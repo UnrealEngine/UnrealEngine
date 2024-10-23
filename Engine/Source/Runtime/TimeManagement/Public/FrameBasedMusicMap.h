@@ -1,0 +1,406 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Misc/FrameRate.h"
+#include "Misc/MusicalTime.h"
+#include "UObject/Interface.h"
+
+#include "FrameBasedMusicMap.generated.h"
+
+struct FFrameTime;
+
+namespace FrameBasedMusicMap
+{
+	enum ETripletQuantizationTicks : int32
+	{
+		ThirtysecondNoteTriplet = (MusicalTime::TicksPerQuarterNote / 4) / 3,	// 80
+		SixteenthNoteTriplet    = (MusicalTime::TicksPerQuarterNote / 2) / 3,	// 160
+		EighthNoteTriplet       = (MusicalTime::TicksPerQuarterNote) / 3,		// 320
+		QuarterNoteTriplet      = (MusicalTime::TicksPerQuarterNote * 2) / 3,	// 640
+		HalfNoteTriplet         = (MusicalTime::TicksPerQuarterNote * 4) / 3,	// 1280
+		WholeNoteTriplet        = (MusicalTime::TicksPerQuarterNote * 8) / 3,	// 2560
+	};
+
+	enum EWholeQuantizationTicks : int32
+	{
+		ThirtysecondNote        = MusicalTime::TicksPerQuarterNote / 8,			// 120
+		SixteenthNote           = MusicalTime::TicksPerQuarterNote / 4,			// 240
+		EighthNote              = MusicalTime::TicksPerQuarterNote / 2,			// 480
+		QuarterNote	            = MusicalTime::TicksPerQuarterNote,				// 960
+		HalfNote                = MusicalTime::TicksPerQuarterNote * 2,			// 1920
+		WholeNote               = MusicalTime::TicksPerQuarterNote * 4,			// 3840
+		Bar                     = std::numeric_limits<int32>::min()+1,          // Ticks depends on Time Signature
+		Beat                    = std::numeric_limits<int32>::min()+2           // Ticks depends on Time Signature
+	};
+
+	enum EDottedQuantizationTicks : int32
+	{
+		DottedThirtysecondNote  = (MusicalTime::TicksPerQuarterNote / 16) * 3,	// 180
+		DottedSixteenthNote     = (MusicalTime::TicksPerQuarterNote / 8) * 3,	// 360
+		DottedEighthNote        = (MusicalTime::TicksPerQuarterNote / 4) * 3,	// 720
+		DottedQuarterNote       = (MusicalTime::TicksPerQuarterNote / 2) * 3,	// 1440
+		DottedHalfNote          = (MusicalTime::TicksPerQuarterNote) * 3,		// 2880
+		DottedWholeNote         = (MusicalTime::TicksPerQuarterNote) * 6,		// 5760
+	};
+
+	TIMEMANAGEMENT_API FText GetQuantizationName(int32 Quantization);
+	extern TIMEMANAGEMENT_API TArray<TSharedPtr<int32>> QuantizationOptionsSource;
+
+	enum class EBarBeatFormat
+	{
+		Position,
+		Duration,
+		NotAllowed // Don't display bars.beats! Fall back to seconds.
+	};
+}
+
+struct FSubdivisionPoint
+{
+	FFrameTime FrameTime;
+	FMusicalTime MusicalTime;
+	FString PrettyString;
+};
+
+USTRUCT()
+struct TIMEMANAGEMENT_API FFrameBasedTempoPoint
+{
+	GENERATED_BODY()
+
+	/**
+	 * NOTE: This structure treats BPM/Tempo exactly like Midi does to avoid any
+	 * floating point precision problems and differences between Midi code and 
+	 * this code. It is for that reason that Tempo is stored here a "microseconds
+	 * per quarter note" (MPQ) and not a float Bpm. 
+	 */
+
+	FFrameBasedTempoPoint()
+	{}
+
+	FFrameBasedTempoPoint(float InBpm, int32 InTick, float InAtMillisecond)
+		: OnTick(InTick)
+		, OnMs(InAtMillisecond)
+	{
+		SetBpm(InBpm);
+	}
+
+	void SetBpm(float InBpm)
+	{
+		MicrosecondsPerQuarterNote = InBpm >= 0.0f ? static_cast<int32>(60000000.0f / InBpm) : 0;
+	}
+
+	UPROPERTY()
+	int32 MicrosecondsPerQuarterNote = 500000; // 120 bpm default.
+	UPROPERTY()
+	int32 OnTick = 0;
+	UPROPERTY()
+	float OnMs = 0.0;
+
+	float Bpm() const
+	{
+		return MicrosecondsPerQuarterNote == 0 ? 0 : 60000000.0f / static_cast<float>(MicrosecondsPerQuarterNote);
+	}
+
+	int32 MsToTick(float Ms) const
+	{
+		if (Ms == 0.0f)
+		{
+			return 0;
+		}
+
+		return FMath::RoundToInt32(static_cast<double>(OnTick) +
+								static_cast<double>(Ms - OnMs) * 1000.0 / 
+								static_cast<double>(MicrosecondsPerQuarterNote) *
+								static_cast<double>(MusicalTime::TicksPerQuarterNote));
+	}
+
+	int32 SecondsToTick(double Second) const
+	{
+		return MsToTick(static_cast<float>(Second * 1000.0));
+	}
+
+	double TickToSeconds(int32 Tick) const
+	{
+		return static_cast<double>(TickToMs(Tick))/1000.0;
+	}
+
+	float TickToMs(int32 Tick) const
+	{
+		if (Tick == 0)
+		{
+			return 0.0f;
+		}
+		float MsPerTick = static_cast<float>(MicrosecondsPerQuarterNote) / (static_cast<float>(MusicalTime::TicksPerQuarterNote) * 1000.0f);
+		float DeltaTick = static_cast<float>(Tick - OnTick);
+		return OnMs + (DeltaTick * MsPerTick);
+	}
+};
+
+USTRUCT()
+struct TIMEMANAGEMENT_API FFrameBasedTimeSignature
+{
+	GENERATED_BODY()
+
+	FFrameBasedTimeSignature()
+	{}
+	FFrameBasedTimeSignature(int32 InNumerator, int32 InDenominator)
+		: Numerator(static_cast<int16>(InNumerator))
+		, Denominator(static_cast<int16>(InDenominator))
+	{}
+
+	UPROPERTY()
+	int16 Numerator = 4;
+	UPROPERTY()
+	int16 Denominator = 4;
+
+	bool operator==(const FFrameBasedTimeSignature& Other)
+	{
+		return Numerator == Other.Numerator && Denominator == Other.Denominator;
+	}
+
+	bool operator!=(const FFrameBasedTimeSignature& Other)
+	{
+		return Numerator != Other.Numerator || Denominator != Other.Denominator;
+	}
+};
+
+USTRUCT()
+struct TIMEMANAGEMENT_API FFrameBasedTimeSignaturePoint
+{
+	GENERATED_BODY()
+
+	FFrameBasedTimeSignaturePoint()
+	{}
+
+	FFrameBasedTimeSignaturePoint(const FFrameBasedTimeSignature& InTimeSignature, int32 InOnBar, int32 InOnTick, double InOnFrame)
+		: TimeSignature(InTimeSignature)
+		, OnBar(InOnBar)
+		, OnTick(InOnTick)
+		, OnFrame(InOnFrame)
+	{
+	}
+
+	UPROPERTY()
+	FFrameBasedTimeSignature TimeSignature;
+	UPROPERTY()
+	int32 OnBar = 0;
+	UPROPERTY()
+	int32 OnTick = 0;
+	UPROPERTY()
+	double OnFrame = 0.0;
+
+	int32 TicksPerBeat() const
+	{
+		return MusicalTime::TicksPerQuarterNote * 4 / TimeSignature.Denominator;
+	}
+
+	int32 TicksPerBar() const
+	{
+		return TicksPerBeat() * TimeSignature.Numerator;
+	}
+
+	FMusicalTime TickToMusicalTime(int32 InTick) const
+	{
+		FMusicalTime Result(0, 0, TicksPerBar(), TicksPerBeat());
+		int32 TicksPast = InTick - OnTick;
+		int32 BarsPassed = TicksPast / TicksPerBar();
+		if (TicksPast >= 0)
+		{
+			Result.Bar = OnBar + BarsPassed;
+			Result.TickInBar = TicksPast - (BarsPassed * TicksPerBar());
+		}
+		else
+		{
+			Result.Bar = OnBar + (BarsPassed - 1);
+			Result.TickInBar = TicksPast - ((-1 + BarsPassed) * TicksPerBar());
+		}
+		return Result;
+	}
+
+	int32 MusicalTimeToTick(const FMusicalTime& MusicalTime) const
+	{
+		int32 BarDelta = MusicalTime.Bar - OnBar;
+		return OnTick + (BarDelta * MusicalTime.TicksPerBar) + MusicalTime.TickInBar;
+	}
+
+	int32 BarToTick(int32 Bar) const
+	{
+		int32 BarDelta = Bar - OnBar;
+		return OnTick + (BarDelta * TicksPerBar());
+	}
+
+	int32 BarBeatToTick(int32 Bar, float Beat) const
+	{
+		int32 BarDelta = Bar - OnBar;
+		float TicksIntoBar = Beat * static_cast<float>(TicksPerBeat());
+		return OnTick + (BarDelta * TicksPerBar()) + FMath::RoundToInt32(TicksIntoBar);
+	}
+};
+
+UCLASS()
+class TIMEMANAGEMENT_API UFrameBasedMusicMap : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFrameBasedMusicMap()
+		: FrameResolution(0,0)
+	{}
+
+	UFrameBasedMusicMap(const FFrameRate& InFrameResolution)
+		: FrameResolution(InFrameResolution)
+	{
+		
+	}
+
+	UFrameBasedMusicMap(const FFrameRate& InFrameResolution, float InBpm, const FFrameBasedTimeSignature& TimeSignature)
+		: FrameResolution(InFrameResolution)
+	{
+		TempoMap.Add(FFrameBasedTempoPoint(InBpm, 0, 0.0f));
+		BarMap.Add(FFrameBasedTimeSignaturePoint(TimeSignature, 0, 0, 0.0));
+	}
+
+	void SetFrameResolution(const FFrameRate& NewFrameResolution);
+
+	void Init(float InBpm, const FFrameBasedTimeSignature& InTimeSignature);
+
+	void SetInitialTempo(float Bpm);
+	float GetInitialTempo() const;
+	void SetInitialTimeSignature(const FFrameBasedTimeSignature& TimeSignature);
+	FFrameBasedTimeSignature GetInitialTimeSignature() const;
+
+	void Clear()
+	{
+		TempoMap.Empty();
+		BarMap.Empty();
+	}
+
+	bool IsEmpty() const { return TempoMap.IsEmpty() || BarMap.IsEmpty(); }
+	bool IsSimple() const { return TempoMap.Num() == 1 && BarMap.Num() == 1; }
+
+	double GetFrame(const FMusicalTime& MusicalTime) const;
+	double GetFrame(int32 AtBar) const;
+	FFrameTime GetFrameTime(const FMusicalTime& MusicalTime) const;
+	FFrameTime GetFrameTime(int32 AtBar, float AtBeat) const;
+	double GetSeconds(const FMusicalTime& MusicalTime) const;
+	double GetSeconds(int32 AtBar, float AtBeat = 0.0f) const;
+
+	FString MakeBarBeatStringForFrame(double DecimalFrame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	FString MakeBarBeatStringForFrameTime(const FFrameTime& Frame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	FString MakeBarBeatStringForMusicalTime(const FMusicalTime& MusicalTime, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	FString MakeBarBeatStringForSeconds(double Seconds, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+
+	FMusicalTime GetMusicalTime(const FFrameTime& FrameTime) const;
+
+	float GetTempoForFrame(double DecimalFrame) const;
+	float GetTempoForFrameTime(const FFrameTime& FrameTime) const;
+	float GetTempoForSeconds(double Seconds) const;
+
+	FFrameBasedTimeSignature GetTimeSignatureForFrame(double DecimalFrame) const;
+	FFrameBasedTimeSignature GetTimeSignatureForFrameTime(const FFrameTime& FrameTime) const;
+	FFrameBasedTimeSignature GetTimeSignatureForSeconds(double Seconds) const;
+
+	FFrameTime RemapFrameTime(FFrameTime SourceTime, const UFrameBasedMusicMap* OldMap) const;
+
+	FMusicalTime BarsToMusicalTime(double BarsFromStart) const;
+
+	enum class EQuantizeDirection
+	{
+		Nearest,
+		Ceiling,
+		Floor
+	};
+	FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
+
+	/**
+	* FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;
+	* 
+	* Increment the supplied MusicalTime by the specified QuantizationInterval. 
+	* NOTE: This does NOT quantize anything. QuantizationInterval is just used 
+	* as a convenient way to specify a musical subdivision. You can use any of the 
+	* TripletQuantizationTicks, WholeQuantizationTicks, or DottedQuantizationTicks
+	* enum values. AND... you can negate them to go back in time.
+	* 
+	* @param MusicalTime			Time to be added to
+	
+	* @param QuantizationInterval	One of the values from...
+	*                               TripletQuantizationTicks
+	*								WholeQuantizationTicks
+	*								DottedQuantizationTicks
+	* 
+	*                                 
+	*/
+	FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;
+
+	UPROPERTY()
+	TArray<FFrameBasedTempoPoint> TempoMap;
+	UPROPERTY()
+	TArray<FFrameBasedTimeSignaturePoint> BarMap;
+	UPROPERTY()
+	FFrameRate FrameResolution;
+
+	void AddTimeSignature(int32 AtTick, int32 AtBar, int16 Numerator, int16 Denominator);
+	void AddTempo(int32 AtTick, float AtMs, float Bpm);
+
+	TArray<FSubdivisionPoint> GatherSubdivisonsForTimespan(const FFrameTime& Start, const FFrameTime& End, const FFrameTime& MinSpacing, int32 QuantizationInterval) const;
+
+private:
+	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForTick(int32 Tick) const;
+	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForBar(int32 Bar) const;
+	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrame(double DecimalFrame) const;
+	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrameTime(const FFrameTime& Frame) const;
+	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForSeconds(double Seconds) const;
+
+	const FFrameBasedTempoPoint* GetTempoPointForTick(int32 Tick) const;
+	const FFrameBasedTempoPoint* GetTempoPointForFrame(double DecimalFrame) const;
+	const FFrameBasedTempoPoint* GetTempoPointForFrameTime(const FFrameTime& Frame) const;
+	const FFrameBasedTempoPoint* GetTempoPointForSeconds(double Seconds) const;
+
+	FSubdivisionPoint MakeSubdivisionPoint(const FMusicalTime& MusicalTime) const;
+
+	FString MakeBarBeatString(double DecimalFrame, const FFrameBasedTimeSignaturePoint* TimeSignature, const FFrameBasedTempoPoint* Tempo, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+};
+
+UINTERFACE(MinimalAPI)
+class UMusicMapSource : public UInterface
+{
+	GENERATED_BODY()
+};
+
+struct FMarkerProviderEntry
+{
+	FString Label;
+	FFrameNumber FrameNumber;
+};
+
+USTRUCT()
+struct FMarkerProviderResults
+{
+	GENERATED_BODY()
+
+	struct FChannel
+	{
+		FString Name;
+		TArray<FMarkerProviderEntry> Markers;
+	};
+
+	bool IsEmpty() const { return Channels.IsEmpty(); }
+
+	TArray<FChannel> Channels;
+};
+
+class TIMEMANAGEMENT_API IMusicMapSource
+{
+public:
+
+	GENERATED_BODY()
+
+	UFUNCTION()
+	virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const { return; }
+
+	UFUNCTION()
+	virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const { return FMarkerProviderResults(); }
+
+};
+

@@ -94,6 +94,9 @@ struct TMovieSceneCurveChannelImpl
 	/** Change the frame resolution of the channel */
 	static void ChangeFrameResolution(ChannelType* InChannel, FFrameRate SourceRate, FFrameRate DestinationRate);
 
+	/** Remap key positions from an old music map to a new music map */
+	static void RemapMusicalFrameTimes(ChannelType* InChannel, const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap);
+
 	/** Optimize the channel's curve */
 	static void Optimize(ChannelType* InChannel, const FKeyDataOptimizationParams& InParameters);
 

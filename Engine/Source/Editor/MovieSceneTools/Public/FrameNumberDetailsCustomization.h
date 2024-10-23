@@ -14,14 +14,24 @@ class IDetailLayoutBuilder;
 class MOVIESCENETOOLS_API FFrameNumberDetailsCustomization : public IPropertyTypeCustomization
 {
 public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface)
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface)
 	{
-		return MakeShared<FFrameNumberDetailsCustomization>(InNumericTypeInterface);
+		return MakeShared<FFrameNumberDetailsCustomization>(InNumericPositionTypeInterface/*, nullptr, nullptr*/);
 	}
 
-	FFrameNumberDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericTypeInterface)
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface,
+		TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface)
 	{
-		NumericTypeInterface = InNumericTypeInterface;
+		return MakeShared<FFrameNumberDetailsCustomization>(InNumericPositionTypeInterface, InNumericDurationTypeInterface, InNumericNonMusicalTypeInterface);
+	}
+
+	FFrameNumberDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> InNumericPositionTypeInterface, TSharedPtr<INumericTypeInterface<double>> InNumericDurationTypeInterface = nullptr, TSharedPtr<INumericTypeInterface<double>> InNumericNonMusicalTypeInterface = nullptr)
+	{
+		NumericPositionTypeInterface = InNumericPositionTypeInterface;
+		NumericDurationTypeInterface = InNumericDurationTypeInterface;
+		NumericNonMusicalTypeInterface = InNumericNonMusicalTypeInterface;
+		// default to position in the current display format...
+		NumericTypeInterface = NumericPositionTypeInterface.IsValid() ? NumericPositionTypeInterface : NumericNonMusicalTypeInterface.IsValid() ? NumericNonMusicalTypeInterface : NumericDurationTypeInterface;
 	}
 
 	/** IPropertyTypeCustomization interface */
@@ -35,6 +45,15 @@ private:
 
 	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
 	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface;
+
+	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
+	TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface;
+
+	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
+	TSharedPtr<INumericTypeInterface<double>> NumericDurationTypeInterface;
+
+	/** The Numeric Type interface used to convert between display formats and internal tick resolution. */
+	TSharedPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface;
 
 	/** Store the property handle to the FrameNumber field so we can get/set the value on the object via text box callbacks. */
 	TSharedPtr<IPropertyHandle> FrameNumberProperty;

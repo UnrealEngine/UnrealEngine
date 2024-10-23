@@ -55,6 +55,7 @@ struct FMovieSceneSequenceID;
 struct FPropertyChangedEvent;
 struct FQualifiedFrameTime;
 struct FMovieSceneTimeWarpVariant;
+class UFrameBasedMusicMap;
 
 namespace UE::MovieScene
 {
@@ -608,6 +609,9 @@ public:
 	/* Migrate the frame times of the movie scene section from the source frame rate to the destination frame rate */
 	virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) {}
 
+	/* Remap the frame times of the movie scene section from the source music map to the destination music map */
+	MOVIESCENE_API virtual void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap);
+
 	/** When guid bindings are updated to allow this section to fix-up any internal bindings */
 	virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) {}
 
@@ -755,11 +759,11 @@ public:
 private:
 
 	/** The amount of time to prepare this section for evaluation before it actually starts. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Section", meta=(UIMin=0))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Section", meta=(UIMin=0, UIFrameDisplayAs=NonMusical))
 	FFrameNumber PreRollFrames;
 
 	/** The amount of time to continue 'postrolling' this section for after evaluation has ended. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Section", meta=(UIMin=0))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Section", meta=(UIMin=0, UIFrameDisplayAs=NonMusical))
 	FFrameNumber PostRollFrames;
 
 	/** The row index that this section sits on */

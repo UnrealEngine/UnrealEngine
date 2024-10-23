@@ -104,6 +104,7 @@
 #include "EditorFontGlyphs.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "SSequencerPlayRateCombo.h"
+#include "SSequencerMusicModeCombo.h"
 #include "Camera/CameraActor.h"
 #include "SCurveEditorPanel.h"
 #include "Tree/SCurveEditorTree.h"
@@ -141,6 +142,7 @@
 #include "Widgets/SSequencerSearchBox.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "Settings/EditorExperimentalSettings.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -218,11 +220,16 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	TAttribute<FFrameRate> GetTickResolutionAttr = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedTickResolution);
 	TAttribute<FFrameRate> GetDisplayRateAttr    = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedDisplayRate);
+	TAttribute<const UFrameBasedMusicMap*> GetMusicMapAttr = TAttribute<const UFrameBasedMusicMap*>(InSequencer, &FSequencer::GetFocusedMusicMap);
 
 	// Create our numeric type interface so we can pass it to the time slider below.
-	TSharedPtr<FFrameNumberInterface> FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr));
-	NumericTypeInterface = FrameNumberInterface;
-	
+	TSharedPtr<FFrameNumberInterface> FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::Position));
+	NumericPositionTypeInterface = FrameNumberInterface;
+	FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::Duration));
+	NumericDurationTypeInterface = FrameNumberInterface;
+	FrameNumberInterface = MakeShareable(new FFrameNumberInterface(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr, GetMusicMapAttr, FrameBasedMusicMap::EBarBeatFormat::NotAllowed));
+	NumericNonMusicalTypeInterface = FrameNumberInterface;
+
 	FTimeSliderArgs TimeSliderArgs;
 	{
 		TimeSliderArgs.ViewRange = InArgs._ViewRange;
@@ -265,7 +272,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		TimeSliderArgs.AreMarkedFramesLocked = InArgs._AreMarkedFramesLocked;
 		TimeSliderArgs.OnToggleMarkedFramesLocked = InArgs._OnToggleMarkedFramesLocked;
 
-		TimeSliderArgs.NumericTypeInterface = GetNumericTypeInterface();
+		TimeSliderArgs.NumericTypeInterface = GetNumericPositionTypeInterface();
 	}
 
 	OnGetPlaybackSpeeds = InArgs._OnGetPlaybackSpeeds;
@@ -273,7 +280,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	RootCustomization.AddMenuExtender = InArgs._AddMenuExtender;
 	RootCustomization.ToolbarExtender = InArgs._ToolbarExtender;
 
-	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay(GetNumericTypeInterface()));
+	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay(GetNumericPositionTypeInterface()));
 
 	TAttribute<FAnimatedRange> ViewRangeAttribute = InArgs._ViewRange;
 
@@ -714,7 +721,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 			Ranges,
 			TimeSliderControllerRef,
 			TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
-			NumericTypeInterface.ToSharedRef()
+			NumericPositionTypeInterface.ToSharedRef()
 		),
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
@@ -988,7 +995,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 		.VAlign(VAlign_Top)
 		[
 			// Transform box
-			SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, NumericTypeInterface.ToSharedRef())
+			SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, NumericPositionTypeInterface.ToSharedRef())
 		]
 
 		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(40))
@@ -997,7 +1004,7 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 		.VAlign(VAlign_Top)
 		[
 			// Stretch box
-			SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, NumericTypeInterface.ToSharedRef())
+			SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, NumericPositionTypeInterface.ToSharedRef())
 		]
 
 		// debug vis
@@ -1157,9 +1164,19 @@ void SSequencer::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEv
 /* SSequencer implementation
  *****************************************************************************/
 
-TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericTypeInterface() const
+TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericPositionTypeInterface() const
 {
-	return NumericTypeInterface.ToSharedRef();
+	return NumericPositionTypeInterface.ToSharedRef();
+}
+
+TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericDurationTypeInterface() const
+{
+	return NumericDurationTypeInterface.ToSharedRef();
+}
+
+TSharedRef<INumericTypeInterface<double>> SSequencer::GetNumericNonMusicalTypeInterface() const
+{
+	return NumericNonMusicalTypeInterface.ToSharedRef();
 }
 
 void SSequencer::UpdateOutlinerViewColumns()
@@ -1739,6 +1756,20 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 
 		SnappingSection.AddSeparator(NAME_None);
 
+		static const auto MusicModeEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.EnableMusicModeEditing"));
+		if (MusicModeEnabledCVar->GetInt() != 0)
+		{
+			FToolMenuEntry MusicModeEntry = FToolMenuEntry::InitWidget(
+				"MusicMode",
+				SNew(SSequencerMusicModeCombo, Sequencer.Pin(), SequencerWidget.ToSharedRef()),
+				LOCTEXT("MusicMode", "MusicMode")
+			);
+			MusicModeEntry.StyleNameOverride = SequencerToolbarStyleName;
+			SnappingSection.AddEntry(MusicModeEntry);
+
+			SnappingSection.AddSeparator(NAME_None);
+		}
+
 		FToolMenuEntry PlayRateEntry = FToolMenuEntry::InitWidget(
 			"PlayRate",
 			SNew(SSequencerPlayRateCombo, Sequencer.Pin(), SequencerWidget.ToSharedRef()),
@@ -2283,6 +2314,10 @@ void SSequencer::FillTimeDisplayFormatMenu(FMenuBuilder& MenuBuilder)
 {
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	bool bShouldDisplayDropFormat = FTimecode::UseDropFormatTimecode(Sequencer->GetFocusedDisplayRate());
+	
+	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
+	static const auto MusicModeEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.EnableMusicModeEditing"));
+	bool bShouldDisplayBarsBeats = MusicMap && !MusicMap->IsEmpty() && MusicModeEnabledCVar->GetInt() != 0;
 
 	const UEnum* FrameNumberDisplayEnum = StaticEnum<EFrameNumberDisplayFormats>();
 	check(FrameNumberDisplayEnum);
@@ -2303,6 +2338,12 @@ void SSequencer::FillTimeDisplayFormatMenu(FMenuBuilder& MenuBuilder)
 
 				// Don't show Drop Frame Timecode when they're in a format that doesn't support it.
 				if (Value == EFrameNumberDisplayFormats::DropFrameTimecode && !bShouldDisplayDropFormat)
+				{
+					continue;
+				}
+
+				// Don't show Bars.Beats if the sequence doesn't have a music map.
+				if (Value == EFrameNumberDisplayFormats::BarsBeats && !bShouldDisplayBarsBeats)
 				{
 					continue;
 				}
@@ -2373,7 +2414,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 				.AutoWidth()
 				[
 					SNew(SSpinBox<double>)
-						.TypeInterface(NumericTypeInterface)
+						.TypeInterface(NumericPositionTypeInterface)
 						.IsEnabled_Lambda([this]() {
 							return !SequencerPtr.Pin()->IsPlaybackRangeLocked();
 						})
@@ -2434,7 +2475,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 				.AutoWidth()
 				[
 					SNew(SSpinBox<double>)
-						.TypeInterface(NumericTypeInterface)
+						.TypeInterface(NumericPositionTypeInterface)
 						.IsEnabled_Lambda([this]() {
 					 		return !SequencerPtr.Pin()->IsPlaybackRangeLocked();
 						})
@@ -2506,7 +2547,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 			.AutoWidth()
 			[
 				SNew(SSpinBox<double>)
-					.TypeInterface(NumericTypeInterface)
+					.TypeInterface(NumericDurationTypeInterface)
 					.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
 					.OnValueCommitted_Lambda([=](double Value, ETextCommit::Type){ OnJumpFrameIncrementChanged(Value); })
 					.OnValueChanged_Lambda([=](double Value) { OnJumpFrameIncrementChanged(Value); })
@@ -2768,7 +2809,7 @@ TSharedRef<SWidget> SSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerCo
 		ShowRange,
 		TimeSliderController.ToSharedRef(),
 		EVisibility::Visible,
-		NumericTypeInterface.ToSharedRef()
+		NumericPositionTypeInterface.ToSharedRef()
 		);
 	return SequencerWidgets.CreateTimeRange(Args, InnerContent);
 }

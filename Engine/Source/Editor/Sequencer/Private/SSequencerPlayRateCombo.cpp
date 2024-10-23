@@ -429,7 +429,23 @@ void SSequencerPlayRateCombo::PopulateCustomClockSourceMenu(FMenuBuilder& MenuBu
 	{
 		auto IsActorValid = [](const AActor* Actor)
 		{
-			return Actor && Actor->GetClass()->ImplementsInterface(UMovieSceneCustomClockSource::StaticClass());
+			if (!Actor)
+			{
+				return false;
+			}
+
+			if (Actor->GetClass()->ImplementsInterface(UMovieSceneCustomClockSource::StaticClass()))
+			{
+				return true;
+			}
+
+			TArray<UActorComponent*> ComponentsWithClockSource = Actor->GetComponentsByInterface(UMovieSceneCustomClockSource::StaticClass());
+			if (ComponentsWithClockSource.Num() > 0)
+			{
+				return true;
+			}
+
+			return false;
 		};
 
 		// Set up a menu entry to assign an actor to the object binding node

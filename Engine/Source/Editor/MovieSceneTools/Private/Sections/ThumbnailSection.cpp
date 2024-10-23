@@ -136,7 +136,7 @@ void FThumbnailSection::BuildThumbnailsMenu(FMenuBuilder& InMenuBuilder)
 		return;
 	}
 
-	const FText CurrentTime = FText::FromString(Sequencer->GetNumericTypeInterface()->ToString(Sequencer->GetLocalTime().Time.GetFrame().Value));
+	const FText CurrentTime = FText::FromString(Sequencer->GetNumericPositionTypeInterface()->ToString(Sequencer->GetLocalTime().Time.GetFrame().Value));
 
 	InMenuBuilder.BeginSection(TEXT("Thumbnails"), LOCTEXT("ThumbnailsMenuSection", "Thumbnails"));
 	{

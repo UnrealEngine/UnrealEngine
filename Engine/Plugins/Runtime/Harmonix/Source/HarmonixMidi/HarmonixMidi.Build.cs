@@ -15,6 +15,7 @@ public class HarmonixMidi : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"TimeManagement",
 			});
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

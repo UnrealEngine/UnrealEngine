@@ -1962,8 +1962,8 @@ class SControlRigImportFBXSettings : public SCompoundWidget
 
 		Sequencer = InSequencer;
 
-		TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = (InSequencer->GetNumericTypeInterface());
-		DetailView->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FFrameNumberDetailsCustomization::MakeInstance, NumericTypeInterface));
+		TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface = (InSequencer->GetNumericPositionTypeInterface());
+		DetailView->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FFrameNumberDetailsCustomization::MakeInstance, NumericPositionTypeInterface));
 
 
 		ChildSlot

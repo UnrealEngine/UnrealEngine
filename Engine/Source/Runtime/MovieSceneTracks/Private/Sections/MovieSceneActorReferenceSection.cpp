@@ -75,6 +75,11 @@ void FMovieSceneActorReferenceData::ChangeFrameResolution(FFrameRate SourceRate,
 	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
 }
 
+void FMovieSceneActorReferenceData::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneActorReferenceData::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -69,7 +69,7 @@ public:
 		DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(TEXT("FrameNumber"),
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda([this]()
 			{
-				return MakeShared<FFrameNumberDetailsCustomization>(WeakSequencer.Pin()->GetNumericTypeInterface());
+				return MakeShared<FFrameNumberDetailsCustomization>(WeakSequencer.Pin()->GetNumericPositionTypeInterface());
 			}));
 
 		DetailsView->SetStructureData(StructOnScope);

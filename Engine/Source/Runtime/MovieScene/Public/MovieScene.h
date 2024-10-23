@@ -11,6 +11,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
+#include "FrameBasedMusicMap.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
@@ -799,10 +800,7 @@ public:
 	/**
 	 * Directly set the tick resolution for this movie scene without applying any conversion whatsoever, or modifying the data
 	 */
-	void SetTickResolutionDirectly(FFrameRate InTickResolution)
-	{
-		TickResolution = InTickResolution;
-	}
+	MOVIESCENE_API void SetTickResolutionDirectly(FFrameRate InTickResolution);
 
 	/**
 	 * Retrieve the display frame rate for this data, in which frame numbers should be displayed on UI, and interacted with in movie scene players
@@ -1201,6 +1199,34 @@ public:
 	/* Called by the compiler to empty the list of generated conditions*/
 	void ResetGeneratedConditions() { GeneratedConditions.Reset(); }
 
+
+	MOVIESCENE_API bool HasMusicMap() const
+	{
+		return (bool)MusicMap;
+	}
+
+	MOVIESCENE_API void RemoveMusicMap()
+	{
+		MusicMap = nullptr;
+	}
+
+	MOVIESCENE_API const UFrameBasedMusicMap* GetMusicMap() const
+	{
+		return MusicMap.Get();
+	}
+
+	MOVIESCENE_API UFrameBasedMusicMap* GetMusicMap()
+	{
+		return MusicMap.Get();
+	}
+
+	void SetMusicMapDirectly(UFrameBasedMusicMap* InMusicMap)
+	{
+		check(InMusicMap);
+		check(InMusicMap->GetOuter() == this);
+		MusicMap = InMusicMap;
+	}
+
 protected:
 
 	/**
@@ -1314,6 +1340,9 @@ private:
 	/* List of compiler generated group conditions, stored here to prevent garbage collection. */
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneGroupCondition>> GeneratedConditions;
+
+	UPROPERTY()
+	TObjectPtr<UFrameBasedMusicMap> MusicMap;
 
 #if WITH_EDITORONLY_DATA
 

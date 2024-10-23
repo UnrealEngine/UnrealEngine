@@ -50,7 +50,7 @@
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "Algo/AnyOf.h"
 #include "IKeyArea.h"
-
+#include "FrameBasedMusicMap.h"
 
 #define LOCTEXT_NAMESPACE "SequencerContextMenus"
 
@@ -187,6 +187,17 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 	MenuBuilder.BeginSection("SequencerKeys", LOCTEXT("KeysMenu", "Keys"));
 	{
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SetKeyTime);
+		if (Sequencer->CanQuantizeKeyTime())
+		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("KeyQuantizeTime", "Quantize Key Time"),
+				LOCTEXT("KeyQuantizeTimeTooltip", "Quantize the key time to a musical subdivision"),
+				FNewMenuDelegate::CreateLambda([=](FMenuBuilder& SubMenuBuilder) { Shared->AddQuantizationMenu(SubMenuBuilder); }),
+				FUIAction(),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+		}
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().Rekey);
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().SnapToFrame);
 		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().DeleteKeys);
@@ -213,6 +224,38 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 		SNew(SKeyEditInterface, Sequencer.ToSharedRef())
 		.EditData_Lambda(UpdateAndRetrieveEditData)
 		, FText::GetEmpty(), true);
+}
+
+void FKeyContextMenu::AddQuantizationMenu(FMenuBuilder& MenuBuilder)
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	for (auto& Item : FrameBasedMusicMap::QuantizationOptionsSource)
+	{
+		int32 QunatizationInterval = *Item;
+		auto LocalSequencerPointer = WeakSequencer;
+		MenuBuilder.AddMenuEntry(
+			FrameBasedMusicMap::GetQuantizationName(*Item),
+			FText(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([=]
+				()
+				{
+					const TSharedPtr<FSequencer> Sequencer = LocalSequencerPointer.Pin();
+					if (!Sequencer.IsValid())
+					{
+						return;
+					}
+					Sequencer->QuantizeSelectedKeyTimes(QunatizationInterval);
+				}
+				)
+			)
+			);
+	}
 }
 
 
@@ -2050,7 +2093,7 @@ void FEasingContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExt
 					.OnBeginSliderMovement_Lambda(OnBeginSliderMovement)
 					.OnEndSliderMovement_Lambda(OnEndSliderMovement)
 					.BorderForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
-					.TypeInterface(Sequencer->GetNumericTypeInterface())
+					.TypeInterface(Sequencer->GetNumericPositionTypeInterface())
 				]
 			]
 

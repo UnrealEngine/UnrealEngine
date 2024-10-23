@@ -6,6 +6,7 @@
 #include "HarmonixMidi/ChordMap.h"
 #include "HarmonixMidi/SectionMap.h"
 #include "Sound/QuartzQuantizationUtilities.h"
+#include "FrameBasedMusicMap.h"
 #include <limits>
 
 #include "SongMaps.generated.h"
@@ -219,6 +220,10 @@ public:
 	bool LoadFromStdMidiFile(const FString& FilePath);
 	bool LoadFromStdMidiFile(void* Buffer, int32 BufferSize, const FString& Filename);
 	bool LoadFromStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename);
+
+	//** BEGIN Support for IMusicMapSource
+	void FillInFrameBasedMusicMap(UFrameBasedMusicMap* Map) const;
+	//** END Support for IMusicMapSource
 
 	// tracks
 	TArray<FString>& GetTrackNames() { return TrackNames; }

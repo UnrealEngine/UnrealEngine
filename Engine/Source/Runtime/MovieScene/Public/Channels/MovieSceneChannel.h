@@ -19,6 +19,7 @@ struct FFrameNumber;
 struct FFrameRate;
 struct FKeyDataOptimizationParams;
 struct FMovieSceneChannel;
+class UFrameBasedMusicMap;
 
 /*
 *  Events that are fired when adding, deleting or moving keys
@@ -190,6 +191,15 @@ struct FMovieSceneChannel
 	{}
 
 	/**
+	 * Called when the music map is changed in a sequence that supports music mode editing
+	 *
+	 * @param OldMap The music map the keyframes were originally in reference to.
+	 * @param NewMap The music map the keyframes should be "remapped" to.
+	 */
+	virtual void RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+	{}
+
+	/**
 	 * Compute the effective range of this channel, for example, the extents of its key times
 	 *
 	 * @return A range that represents the greatest range of times occupied by this channel, in the sequence's frame resolution
@@ -238,7 +248,7 @@ struct FMovieSceneChannel
 	{}
 
 	/**
-	 * Perfor a possibly heavy operation after an edit change 
+	 * Perform a possibly heavy operation after an edit change 
 	 *
 	 */
 	virtual void PostEditChange() {}

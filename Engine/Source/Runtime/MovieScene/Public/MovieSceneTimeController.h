@@ -6,6 +6,7 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieSceneFwd.h"
 #include "Misc/Attribute.h"
+#include "Misc/MusicalTime.h"
 #include "UObject/ObjectMacros.h"
 
 class IMovieScenePlayer;
@@ -43,6 +44,16 @@ public:
 	 */
 	MOVIESCENE_API FFrameTime RequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate, FFrameRate InDisplayRate);
 
+	MOVIESCENE_API bool SupportsMusicalTime();
+
+	/**
+	 * Request the current musical time based on the specified existing time and play rate.
+	 *
+	 * @param InCurrentTime    The current time of the sequence
+	 * @param InPlayRate       The current play rate of the sequence, multiplied by any world actor settings global dilation
+	 */
+	MOVIESCENE_API FMusicalTime RequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate, FFrameRate InDisplayRate);
+
 	/**
 	 * Called when the status of the owning IMovieScenePlayer has changed
 	 */
@@ -59,6 +70,8 @@ protected:
 	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime){}
 	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime){}
 	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) = 0;
+	virtual FMusicalTime OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) { return FMusicalTime(); }
+	virtual bool OnSupportsMusicalTime() { return false; }
 
 protected:
 

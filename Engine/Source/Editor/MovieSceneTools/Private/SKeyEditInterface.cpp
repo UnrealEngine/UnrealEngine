@@ -113,7 +113,7 @@ TSharedRef<IPropertyTypeCustomization> SKeyEditInterface::CreateFrameNumberCusto
 {
 	if (const TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 	{
-		return MakeShared<FFrameNumberDetailsCustomization>(SequencerPtr->GetNumericTypeInterface());
+		return MakeShared<FFrameNumberDetailsCustomization>(SequencerPtr->GetNumericPositionTypeInterface(), SequencerPtr->GetNumericDurationTypeInterface(), SequencerPtr->GetNumericNonMusicalTypeInterface());
 	}
 	return MakeShared<FFrameNumberDetailsCustomization>(nullptr);
 }

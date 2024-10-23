@@ -1114,7 +1114,19 @@ void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
 		{
 			check(!IsEvaluating());
 
-			FFrameTime NewTime = TimeController->RequestCurrentTime(GetCurrentTime(), PlayRate, GetDisplayRate());
+			FFrameTime NewTime;
+			UMovieScene* MovieScene = Sequence->GetMovieScene();
+			if (MovieScene && MovieScene->HasMusicMap() && TimeController->SupportsMusicalTime())
+			{
+				FMusicalTime MusicalTime = TimeController->RequestCurrentMusicalTime(GetCurrentTime(), PlayRate, GetDisplayRate());
+				FFrameTime FrameTime = MovieScene->GetMusicMap()->GetFrameTime(MusicalTime);
+				NewTime = FFrameRate::TransformTime(FrameTime, MovieScene->GetMusicMap()->FrameResolution, GetDisplayRate());
+			}
+			else
+			{
+				NewTime = TimeController->RequestCurrentTime(GetCurrentTime(), PlayRate, GetDisplayRate());
+			}
+
 			UpdateTimeCursorPosition(NewTime, EUpdatePositionMethod::Play);
 		}
 

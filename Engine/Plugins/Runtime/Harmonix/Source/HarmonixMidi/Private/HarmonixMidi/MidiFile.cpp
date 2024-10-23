@@ -232,6 +232,37 @@ void UMidiFile::SaveStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Fil
 	Algo::ForEach(TheMidiData.Tracks, [&](const FMidiTrack& track) { track.WriteStdMidi(Writer); });
 }
 
+void UMidiFile::CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const
+{
+	return TheMidiData.SongMaps.FillInFrameBasedMusicMap(Map);
+}
+
+FMarkerProviderResults UMidiFile::GatherMarkers(const UFrameBasedMusicMap* Map) const
+{
+	FMarkerProviderResults Results;
+
+	if (TheMidiData.Tracks.Num() > 0)
+	{
+		const FMidiTrack& ConductorTrack = TheMidiData.Tracks[0];
+		const FMidiEventList& Events = ConductorTrack.GetEvents();
+		for (const FMidiEvent& Event : Events)
+		{
+			const FMidiMsg& Msg = Event.GetMsg();
+			if (Msg.IsText() && (Msg.GetTextType() == Harmonix::Midi::Constants::GMeta_CuePoint || Msg.GetTextType() == Harmonix::Midi::Constants::GMeta_Marker))
+			{
+				if (Results.Channels.IsEmpty())
+				{
+					Results.Channels.Emplace(TEXT("Conductor"));
+				}
+				float Ms = TheMidiData.SongMaps.TickToMs(static_cast<float>(Event.GetTick()));
+				FFrameNumber Location = Map->FrameResolution.AsFrameNumber(static_cast<double>(Ms) / 1000.0);;
+				Results.Channels[0].Markers.Emplace(ConductorTrack.GetTextForMsg(Msg), Location);
+			}
+		}
+	}
+	return Results;
+}
+
 FMidiTrack* UMidiFile::AddTrack(const FString& Name)
 {
 	TheMidiData.Tracks.Emplace(Name);

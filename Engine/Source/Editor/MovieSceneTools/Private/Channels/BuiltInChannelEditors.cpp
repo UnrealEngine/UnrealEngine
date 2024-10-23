@@ -529,7 +529,7 @@ TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneTi
 	if (ChannelPtr && ChannelPtr->Domain == UE::MovieScene::ETimeWarpChannelDomain::Time)
 	{
 		// Set the numeric type interface for frame numbers if the channel is in the time domain
-		KeyEditor.SetNumericTypeInterface(Params.Sequencer->GetNumericTypeInterface());
+		KeyEditor.SetNumericTypeInterface(Params.Sequencer->GetNumericPositionTypeInterface());
 	}
 
 	typedef SNumericKeyEditor<FMovieSceneTimeWarpChannel, double> KeyEditorType;

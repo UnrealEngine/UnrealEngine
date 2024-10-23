@@ -90,6 +90,11 @@ void FMovieSceneNiagaraEmitterChannel::ChangeFrameResolution(FFrameRate SourceRa
 	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
 }
 
+void FMovieSceneNiagaraEmitterChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneNiagaraEmitterChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

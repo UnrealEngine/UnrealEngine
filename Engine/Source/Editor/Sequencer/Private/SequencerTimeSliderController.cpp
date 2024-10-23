@@ -41,6 +41,7 @@
 #include "ISinglePropertyView.h"
 #include "IStructureDetailsView.h"
 #include "FrameNumberDetailsCustomization.h"
+#include "FrameBasedMusicMap.h"
 
 #define LOCTEXT_NAMESPACE "TimeSlider"
 
@@ -250,6 +251,25 @@ void FSequencerTimeSliderController::DrawTicks( FSlateWindowElementList& OutDraw
 	{
 		return;
 	}
+	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
+
+	if (Sequencer->GetSequencerSettings()->GetTimeDisplayFormat() != EFrameNumberDisplayFormats::BarsBeats || !MusicMap || MusicMap->IsEmpty())
+	{
+		DrawLinearTicks(OutDrawElements, ViewRange, RangeToScreen, InArgs);
+	}
+	else
+	{
+		DrawBarBeatTicks(OutDrawElements, ViewRange, RangeToScreen, InArgs);
+	}
+}
+
+void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs) const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	FFrameRate     TickResolution  = GetTickResolution();
 	FFrameRate     DisplayRate     = GetDisplayRate();
@@ -323,6 +343,101 @@ void FSequencerTimeSliderController::DrawTicks( FSlateWindowElementList& OutDraw
 			LinePoints[1] = FVector2D(MinorLinePx, LinePoints[0].Y + MinorTickHeight);
 
 			// Draw each sub mark
+			FSlateDrawElement::MakeLines(
+				OutDrawElements,
+				InArgs.StartLayer,
+				PaintGeometry,
+				LinePoints,
+				InArgs.DrawEffects,
+				InArgs.TickColor,
+				bAntiAliasLines
+			);
+		}
+	}
+}
+
+void FSequencerTimeSliderController::DrawBarBeatTicks(FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs) const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
+	if (!MusicMap || MusicMap->IsEmpty())
+	{
+		return;
+	}
+
+	FFrameRate     TickResolution = GetTickResolution();
+	FFrameRate     DisplayRate = GetDisplayRate();
+	FPaintGeometry PaintGeometry = InArgs.AllottedGeometry.ToPaintGeometry();
+	FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle("Regular", 8);
+
+	double PixelsPerSecond = InArgs.AllottedGeometry.Size.X / (ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue());
+	double MinSecondGap = 20.0f / PixelsPerSecond;
+
+	FFrameTime StartFrameTime = GetTickResolution().AsFrameTime(ViewRange.GetLowerBoundValue());
+	FFrameTime EndFrameTime = GetTickResolution().AsFrameTime(ViewRange.GetUpperBoundValue());
+	FFrameTime MinSpacing = GetTickResolution().AsFrameTime(MinSecondGap);
+
+	TArray<FSubdivisionPoint> Points = MusicMap->GatherSubdivisonsForTimespan(StartFrameTime, EndFrameTime, MinSpacing, FrameBasedMusicMap::EWholeQuantizationTicks::QuarterNote);
+
+	TArray<FVector2D> LinePoints;
+	LinePoints.SetNumUninitialized(2);
+
+	const bool bAntiAliasLines = false;
+	float LastLabelRightEdge = -10000;
+	for (const FSubdivisionPoint& Point : Points)
+	{
+		float LinePx = RangeToScreen.InputToLocalX(TickResolution.AsSeconds(Point.FrameTime));
+
+		if (Point.MusicalTime.TickInBar == 0)
+		{
+			if (LinePx > (LastLabelRightEdge + 26))
+			{
+				LinePoints[0] = FVector2D(LinePx, InArgs.TickOffset - 25);
+				LinePoints[1] = FVector2D(LinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
+
+				// Space the text between the tick mark but slightly above
+				FVector2D TextOffset(LinePx + 5.f, InArgs.bMirrorLabels ? 1.f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - (30/*InArgs.MajorTickHeight*/ + 9.f)));
+				FSlateDrawElement::MakeText(
+					OutDrawElements,
+					InArgs.StartLayer + 1,
+					InArgs.AllottedGeometry.ToPaintGeometry(InArgs.AllottedGeometry.Size, FSlateLayoutTransform(TextOffset)),
+					Point.PrettyString,
+					TickFrameFont,
+					InArgs.DrawEffects,
+					InArgs.TickColor * 0.65f
+				);
+
+				FVector2D LabelSize = FontMeasureService->Measure(Point.PrettyString, TickFrameFont);
+				LastLabelRightEdge = LinePx + 5.f + LabelSize.Y;
+			}
+			else
+			{
+				LinePoints[0] = FVector2D(LinePx, InArgs.TickOffset);
+				LinePoints[1] = FVector2D(LinePx, InArgs.TickOffset + InArgs.MajorTickHeight);
+			}
+
+			FSlateDrawElement::MakeLines(
+				OutDrawElements,
+				InArgs.StartLayer,
+				PaintGeometry,
+				LinePoints,
+				InArgs.DrawEffects,
+				InArgs.TickColor,
+				bAntiAliasLines
+			);
+		}
+		else
+		{ 
+			const float MinorTickHeight = 2.0f; // : 2.0f;
+
+			LinePoints[0] = FVector2D(LinePx, InArgs.bMirrorLabels ? 0.0f : FMath::Abs(InArgs.AllottedGeometry.Size.Y - MinorTickHeight));
+			LinePoints[1] = FVector2D(LinePx, LinePoints[0].Y + MinorTickHeight);
+
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				InArgs.StartLayer,
@@ -1045,6 +1160,20 @@ FReply FSequencerTimeSliderController::OnMouseButtonDoubleClick(TSharedRef<const
 		CommitScrubPosition(MarkTime, /*bIsScrubbing=*/ false , /*bEvaluate*/ !bHandleMiddleMouseButton);
 	}
 	return FReply::Unhandled();
+}
+
+double FSequencerTimeSliderController::ComputeHeight() const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (Sequencer.IsValid())
+	{
+		const UFrameBasedMusicMap* MusicMap = Sequencer->GetFocusedMusicMap();
+		if (Sequencer->GetSequencerSettings()->GetTimeDisplayFormat() == EFrameNumberDisplayFormats::BarsBeats && MusicMap && !MusicMap->IsEmpty())
+		{
+			return 55.0;
+		}
+	}
+	return 22.0;
 }
 
 FReply FSequencerTimeSliderController::OnMouseMove( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -1928,7 +2057,7 @@ TSharedRef<SWidget> FSequencerTimeSliderController::OpenSetPlaybackRangeMenu(con
 
 					DetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureDetailsViewArgs, nullptr);
 					DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber", FOnGetPropertyTypeCustomizationInstance::CreateLambda([this]() {
-						return MakeShared<FFrameNumberDetailsCustomization>(WeakSequencer.Pin()->GetNumericTypeInterface()); }));
+						return MakeShared<FFrameNumberDetailsCustomization>(WeakSequencer.Pin()->GetNumericPositionTypeInterface()/*, WeakSequencer.Pin()->GetNumericDurationTypeInterface(), WeakSequencer.Pin()->GetNumericNonMusicalTypeInterface()*/); }));
 					DetailsView->SetStructureData(StructOnScope);
 
 					ChildSlot

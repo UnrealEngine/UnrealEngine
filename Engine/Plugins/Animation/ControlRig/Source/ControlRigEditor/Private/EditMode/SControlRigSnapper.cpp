@@ -290,7 +290,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 										TSharedPtr<ISequencer> SequencerPtr = Snapper.GetSequencer().Pin();
 										if (SequencerPtr.IsValid() && SequencerPtr->GetFocusedMovieSceneSequence())
 										{
-											TOptional<double> NewFrameTime = SequencerPtr->GetNumericTypeInterface()->FromString(InText.ToString(), 0);
+											TOptional<double> NewFrameTime = SequencerPtr->GetNumericPositionTypeInterface()->FromString(InText.ToString(), 0);
 											if (NewFrameTime.IsSet())
 											{
 												StartFrame = FFrameNumber((int32)NewFrameTime.GetValue());
@@ -324,7 +324,7 @@ void SControlRigSnapper::Construct(const FArguments& InArgs)
 										if (Sequencer.IsValid() && Sequencer.Pin()->GetFocusedMovieSceneSequence())
 										{
 											TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
-											TOptional<double> NewFrameTime = SequencerPtr->GetNumericTypeInterface()->FromString(InText.ToString(), 0);
+											TOptional<double> NewFrameTime = SequencerPtr->GetNumericPositionTypeInterface()->FromString(InText.ToString(), 0);
 											if (NewFrameTime.IsSet())
 											{
 												EndFrame = FFrameNumber((int32)NewFrameTime.GetValue());
@@ -466,7 +466,7 @@ FText SControlRigSnapper::GetStartFrameToSnapText()
 	TWeakPtr<ISequencer> Sequencer = Snapper.GetSequencer();
 	if (Sequencer.IsValid() && Sequencer.Pin()->GetFocusedMovieSceneSequence())
 	{
-		Value = FText::FromString(Sequencer.Pin()->GetNumericTypeInterface()->ToString(StartFrame.Value));
+		Value = FText::FromString(Sequencer.Pin()->GetNumericPositionTypeInterface()->ToString(StartFrame.Value));
 	}
 	return Value;
 }
@@ -477,7 +477,7 @@ FText SControlRigSnapper::GetEndFrameToSnapText()
 	TWeakPtr<ISequencer> Sequencer = Snapper.GetSequencer();
 	if (Sequencer.IsValid() && Sequencer.Pin()->GetFocusedMovieSceneSequence())
 	{
-		Value = FText::FromString(Sequencer.Pin()->GetNumericTypeInterface()->ToString(EndFrame.Value));
+		Value = FText::FromString(Sequencer.Pin()->GetNumericPositionTypeInterface()->ToString(EndFrame.Value));
 	}
 	return Value;
 }

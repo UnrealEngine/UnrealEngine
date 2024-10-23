@@ -135,7 +135,12 @@ void FMovieSceneObjectPathChannel::ChangeFrameResolution(FFrameRate SourceRate, 
 	GetData().ChangeFrameResolution(SourceRate, DestinationRate);
 }
 
-TRange<FFrameNumber> FMovieSceneObjectPathChannel::ComputeEffectiveRange() const 
+void FMovieSceneObjectPathChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	GetData().RemapMusicalFrameTimes(OldMap, NewMap);
+}
+
+TRange<FFrameNumber> FMovieSceneObjectPathChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();
 }

@@ -72,7 +72,7 @@ struct FMovieSceneSectionParameters
 
 public:
 	/** Number of frames (in display rate) to skip at the beginning of the sub-sequence. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping", meta=(UIFrameDisplayAs=Duration))
 	FFrameNumber StartFrameOffset;
 
 	/** Whether this section supports looping the sub-sequence. */
@@ -80,11 +80,11 @@ public:
 	bool bCanLoop = false;
 
 	/** Number of frames (in display rate) to skip at the beginning of the sub-sequence. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping", meta=(EditCondition="bCanLoop"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping", meta=(EditCondition="bCanLoop", UIFrameDisplayAs=Duration))
 	FFrameNumber EndFrameOffset;
 
 	/** Number of frames (in display rate) to offset the first loop of the sub-sequence. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping", meta=(EditCondition="bCanLoop"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Clipping", meta=(EditCondition="bCanLoop", UIFrameDisplayAs=Duration))
 	FFrameNumber FirstLoopStartFrameOffset;
 
 	/** Playback time scaling factor. */

@@ -336,8 +336,14 @@ public:
 	/** Access this widget's track area widget */
 	TSharedPtr<UE::Sequencer::STrackAreaView> GetTrackAreaWidget() const { return TrackArea; }
 
-	/** @return a numeric type interface that will parse and display numbers as frames and times correctly */
-	TSharedRef<INumericTypeInterface<double>> GetNumericTypeInterface() const;
+	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat positions correctly */
+	TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const;
+
+	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat durations correctly */
+	TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const;
+
+	/** @return a numeric type interface that will parse and display numbers as frame / time durations correctly. Bars.Beats will be forced to time. */
+	TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const;
 
 	void OpenTickResolutionOptions();
 
@@ -816,7 +822,13 @@ private:
 	TArray<TSharedPtr<FExtender>> ViewMenuExtenders;
 
 	/** Numeric type interface used for converting parsing and generating strings from numbers */
-	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface;
+	TSharedPtr<INumericTypeInterface<double>> NumericPositionTypeInterface;
+
+	/** Numeric type interface used for converting parsing and generating strings from numbers */
+	TSharedPtr<INumericTypeInterface<double>> NumericDurationTypeInterface;
+
+	/** Numeric type interface used for converting parsing and generating strings from numbers */
+	TSharedPtr<INumericTypeInterface<double>> NumericNonMusicalTypeInterface;
 
 	/** Time slider controller for this sequencer */
 	TSharedPtr<FSequencerTimeSliderController> TimeSliderController;

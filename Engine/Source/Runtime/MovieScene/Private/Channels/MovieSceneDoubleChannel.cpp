@@ -205,6 +205,11 @@ void FMovieSceneDoubleChannel::ChangeFrameResolution(FFrameRate SourceRate, FFra
 	FMovieSceneDoubleChannelImpl::ChangeFrameResolution(this, SourceRate, DestinationRate);
 }
 
+void FMovieSceneDoubleChannel::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	FMovieSceneDoubleChannelImpl::RemapMusicalFrameTimes(this, OldMap, NewMap);
+}
+
 TRange<FFrameNumber> FMovieSceneDoubleChannel::ComputeEffectiveRange() const
 {
 	return GetData().GetTotalRange();

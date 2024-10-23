@@ -780,6 +780,33 @@ FColor UMovieSceneSection::GetColorTint() const
 #endif
 }
 
+void UMovieSceneSection::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	if (TryModify())
+	{
+		if (SectionRange.Value.GetLowerBound().IsClosed())
+		{
+			FFrameTime OldFrame(SectionRange.Value.GetLowerBoundValue());
+			FFrameTime NewFrame = NewMap->RemapFrameTime(OldFrame, OldMap);
+			SectionRange.Value.SetLowerBoundValue(NewFrame.FloorToFrame());
+		}
+		if (SectionRange.Value.GetUpperBound().IsClosed())
+		{
+			FFrameTime OldFrame(SectionRange.Value.GetUpperBoundValue());
+			FFrameTime NewFrame = NewMap->RemapFrameTime(OldFrame, OldMap);
+			SectionRange.Value.SetUpperBoundValue(NewFrame.CeilToFrame());
+		}
+
+		for (const FMovieSceneChannelEntry& Entry : GetChannelProxy().GetAllEntries())
+		{
+			for (FMovieSceneChannel* Channel : Entry.GetChannels())
+			{
+				Channel->RemapMusicalFrameTimes(OldMap, NewMap);
+			}
+		}
+	}
+}
+
 UMovieSceneSection* UMovieSceneSection::SplitSection(FQualifiedFrameTime SplitTime, bool bDeleteKeys)
 {
 	if (!SectionRange.Value.Contains(SplitTime.Time.GetFrame()))

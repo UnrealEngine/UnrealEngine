@@ -537,8 +537,8 @@ float SCinematicLevelViewport::GetPlayTimeMinDesiredWidth() const
 	{
 		TRange<double> ViewRange = Sequencer->GetViewRange();
 
-		FString LowerBoundStr = Sequencer->GetNumericTypeInterface()->ToString(ViewRange.GetLowerBoundValue());
-		FString UpperBoundStr = Sequencer->GetNumericTypeInterface()->ToString(ViewRange.GetUpperBoundValue());
+		FString LowerBoundStr = Sequencer->GetNumericPositionTypeInterface()->ToString(ViewRange.GetLowerBoundValue());
+		FString UpperBoundStr = Sequencer->GetNumericPositionTypeInterface()->ToString(ViewRange.GetUpperBoundValue());
 
 		// Always measure with the negative and subframe indicator so that the size doesn't change when there is and isn't a subframe
 		if (!LowerBoundStr.Contains(TEXT("*")))
@@ -634,7 +634,7 @@ void SCinematicLevelViewport::Setup(FLevelSequenceEditorToolkit& NewToolkit)
 	ISequencer* Sequencer = GetSequencer();
 	if (Sequencer)
 	{
-		TypeInterfaceProxy->Impl = Sequencer->GetNumericTypeInterface();
+		TypeInterfaceProxy->Impl = Sequencer->GetNumericPositionTypeInterface();
 
 		if (TransportRange.IsValid())
 		{
@@ -734,7 +734,7 @@ void SCinematicLevelViewport::Tick(const FGeometry& AllottedGeometry, const doub
 
 	FText TimeFormat = LOCTEXT("TimeFormat", "{0}");
 
-	TSharedPtr<INumericTypeInterface<double>> TimeDisplayFormatInterface = Sequencer->GetNumericTypeInterface();
+	TSharedPtr<INumericTypeInterface<double>> TimeDisplayFormatInterface = Sequencer->GetNumericPositionTypeInterface();
 
 	UMovieSceneSequence* SubSequence = CinematicShotSection ? CinematicShotSection->GetSequence() : nullptr;
 	if (SubSequence)

@@ -205,7 +205,7 @@ FText FMovieSceneSectionDetailsCustomization::OnGetRangeStartText() const
 			return NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
 		case ERangeBoundValueType::Finite:
 		default:
-			return FText::FromString(NumericTypeInterface->ToString((double)FrameValue.Value));
+			return FText::FromString(NumericPositionTypeInterface->ToString((double)FrameValue.Value));
 	}
 }
 
@@ -229,7 +229,7 @@ FText FMovieSceneSectionDetailsCustomization::OnGetRangeStartToolTipText() const
 void FMovieSceneSectionDetailsCustomization::OnRangeStartTextCommitted(const FText& InText, ETextCommit::Type CommitInfo)
 {
 	// Find the new value for the start range.
-	TOptional<double> NewStart = NumericTypeInterface->FromString(InText.ToString(), 0.0);
+	TOptional<double> NewStart = NumericPositionTypeInterface->FromString(InText.ToString(), 0.0);
 
 	// Early out if we couldn't parse it, no need to reset them all to zero.
 	if (!NewStart.IsSet())
@@ -437,7 +437,7 @@ FText FMovieSceneSectionDetailsCustomization::OnGetRangeEndText() const
 			return NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
 		case ERangeBoundValueType::Finite:
 		default:
-			return FText::FromString(NumericTypeInterface->ToString((double)FrameValue.Value));
+			return FText::FromString(NumericPositionTypeInterface->ToString((double)FrameValue.Value));
 	}
 }
 
@@ -461,7 +461,7 @@ FText FMovieSceneSectionDetailsCustomization::OnGetRangeEndToolTipText() const
 void FMovieSceneSectionDetailsCustomization::OnRangeEndTextCommitted(const FText& InText, ETextCommit::Type CommitInfo)
 {
 	// Find the new value for the end range.
-	TOptional<double> NewEnd = NumericTypeInterface->FromString(InText.ToString(), 0.0);
+	TOptional<double> NewEnd = NumericPositionTypeInterface->FromString(InText.ToString(), 0.0);
 
 	// Early out if we couldn't parse it, no need to reset them all to zero.
 	if (!NewEnd.IsSet())

@@ -769,6 +769,36 @@ void UMusicClockComponent::MakeDefaultSongMap()
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, TimeSignatureNum, TimeSignatureDenom);
 }
 
+void UMusicClockComponent::OnTick(float DeltaSeconds, float InPlayRate)
+{
+
+}
+
+void UMusicClockComponent::OnStartPlaying(const FQualifiedFrameTime& InStartTime)
+{
+
+}
+
+void UMusicClockComponent::OnStopPlaying(const FQualifiedFrameTime& InStopTime)
+{
+
+}
+
+FFrameTime UMusicClockComponent::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
+{
+	return InCurrentTime.Rate.AsFrameTime(CurrentVideoRenderSongPos.SecondsFromBarOne);
+}
+
+FMusicalTime UMusicClockComponent::OnRequestCurrentMusicalTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
+{
+	FMusicalTime Result;
+	Result.Bar = CurrentVideoRenderSongPos.Timestamp.Bar - 1;
+	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / CurrentVideoRenderSongPos.TimeSigDenominator);
+	Result.TicksPerBar = Result.TicksPerBeat * CurrentVideoRenderSongPos.TimeSigNumerator;
+	Result.TickInBar = static_cast<int32>((CurrentVideoRenderSongPos.Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	return Result;
+}
+
 void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
 {
 	// Here the ClockDriver reaches back up and mutates its owning UMusicClockComponent

@@ -406,3 +406,63 @@ TValueOrError<FFrameTime, FExpressionError> FFrameNumberTimeEvaluator::EvaluateT
 	return MakeError(NSLOCTEXT("TimeManagement", "UnrecognizedTimeResult", "Unrecognized result returned from expression"));
 
 }
+
+TValueOrError<FFrameTime, FExpressionError> FFrameNumberTimeEvaluator::EvaluateBarBeat(const TCHAR* InExpression, const UFrameBasedMusicMap* MusicMap, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat, bool& OutDirectlyParsed) const
+{
+	OutDirectlyParsed = false;
+
+	if (!MusicMap || MusicMap->IsEmpty())
+	{
+		return MakeError(NSLOCTEXT("TimeManagement", "BarBeatError_NoTempoMap", "No supplied TempoMap"));
+	}
+
+	FString InAsString(InExpression);
+
+	// find bar.beat boundary and replace with space...
+	int32 PeriodCount = 0;
+	for (TCHAR& Character : InAsString)
+	{
+		if (Character == '.')
+		{
+			PeriodCount++;
+			if (PeriodCount == 1)
+			{
+				Character = ' ';
+			}
+		}
+	}
+
+	if (PeriodCount != 2)
+	{
+		return MakeError(NSLOCTEXT("TimeManagement", "BarBeatError_BadFormat", "Format not recognized as a Bar.Beat"));
+	}
+
+	TValueOrError<TArray<FExpressionToken>, FExpressionError> LexResult = ExpressionParser::Lex(*InAsString, TimeTokenDefinitions);
+	if (!LexResult.IsValid())
+	{
+		return MakeError(LexResult.StealError());
+	}
+	TArray<FExpressionToken> Tokens = LexResult.StealValue();
+	if (Tokens.Num() != 2)
+	{
+		return MakeError(NSLOCTEXT("TimeManagement", "BarBeatError_BadFormat", "Format not recognized as a Bar.Beat"));
+	}
+
+	if (!Tokens[0].Node.Cast<double>() || !Tokens[1].Node.Cast<double>())
+	{
+		return MakeError(NSLOCTEXT("TimeManagement", "BarBeatError_BadFormat", "Format not recognized as a Bar.Beat"));
+	}
+
+	int32 Bar = static_cast<int32>(*Tokens[0].Node.Cast<double>());
+	float BeatInBar = static_cast<float>(*Tokens[1].Node.Cast<double>());
+	if (BeatInBar < 1.0f && BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position)
+	{
+		return MakeError(NSLOCTEXT("TimeManagement", "BarBeatError_InvalidBeatValue", "Beats are one based, so the specified beat must be >= 1.0"));
+	}
+	
+	// in user land bars and beats are 1 based, so make them 0 based.
+	OutDirectlyParsed = true;
+	int32 BarCorrection = BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1 : 0;
+	float BeatCorrection = BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1.0f : 0.0f;
+	return MakeValue(MusicMap->GetFrameTime(Bar - BarCorrection, BeatInBar - BeatCorrection));
+}

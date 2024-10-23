@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Channels/MovieSceneChannelData.h"
+#include "FrameBasedMusicMap.h"
 #include "Misc/FrameRate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneChannelData)
@@ -195,6 +196,30 @@ void FMovieSceneChannelData::ChangeFrameResolution(FFrameRate SourceRate, FFrame
 	for (int32 Index = 0; Index < Times->Num(); ++Index)
 	{
 		(*Times)[Index] = ConvertFrameTime((*Times)[Index], SourceRate, DestinationRate).RoundToFrame();
+	}
+}
+
+void FMovieSceneChannelData::RemapMusicalFrameTimes(const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	// Unlike ChangeFrameResolution, this function can change the actual location in
+	// time of the the keyframes. So I *think* the right thing to do here is broadcast to
+	// all of the callbacks that want to know when keyframes change. I cribbed this from
+	// the MoveKeyInternal function above - Buzz
+	TArray<FKeyMoveEventItem> Items;
+
+	for (int32 Index = 0; Index < Times->Num(); ++Index)
+	{
+		FFrameNumber OriginalTime = (*Times)[Index];
+		(*Times)[Index] = NewMap->RemapFrameTime((*Times)[Index], OldMap).RoundToFrame();
+		if ((*Times)[Index] != OriginalTime)
+		{
+			Items.Add(FKeyMoveEventItem(Index, OriginalTime, Index, (*Times)[Index]));
+		}
+	}
+
+	if (OwningChannel && OwningChannel->OnKeyMovedEvent().IsBound())
+	{
+		OwningChannel->OnKeyMovedEvent().Broadcast(OwningChannel, Items);
 	}
 }
 

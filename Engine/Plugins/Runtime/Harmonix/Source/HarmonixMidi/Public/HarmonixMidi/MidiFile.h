@@ -6,7 +6,7 @@
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMidi/MidiTrack.h"
 #include "IAudioProxyInitializer.h"
-
+#include "FrameBasedMusicMap.h"
 
 #include "MidiFile.generated.h"
 
@@ -113,7 +113,7 @@ struct TStructOpsTypeTraits<FMidiFileData> : public TStructOpsTypeTraitsBase2<FM
  * as serializing itself to standard Unreal Engine FArchives.
  */
 UCLASS(BlueprintType, Category="Music", Meta = (DisplayName = "Standard MIDI File"))
-class HARMONIXMIDI_API UMidiFile : public UObject, public IAudioProxyDataFactory
+class HARMONIXMIDI_API UMidiFile : public UObject, public IAudioProxyDataFactory, public IMusicMapSource
 {
 	GENERATED_BODY()
 
@@ -162,6 +162,11 @@ public:
 	void SaveStdMidiFile(const FString& FilePath) const;
 	/** A method for exporting the midi track data to a standard midi file. */
 	void SaveStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename = FString()) const;
+
+	//** BEGIN IMusicMapSource
+	virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const override;
+	virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const override;
+	//** END IMusicMapSource
 
 	FMidiTrack* AddTrack(const FString& Name);
 

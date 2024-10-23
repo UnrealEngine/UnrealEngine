@@ -228,6 +228,10 @@ private:
 	/** Add the Properties sub-menu. */
 	void AddPropertiesMenu(FMenuBuilder& MenuBuilder);
 
+	/** Add the Quantization sub-menu. */
+	void AddQuantizationMenu(FMenuBuilder& MenuBuilder);
+	void QuantizeKeys(int32 QualtizationInterval);
+
 	void PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtender> MenuExtender);
 
 	/** The sequencer */

@@ -81,6 +81,7 @@ class IToolkitHost;
 struct FAnimatedRange;
 struct FMovieSceneChannelMetaData;
 struct FMovieSceneSequencePlaybackParams;
+class UFrameBasedMusicMap;
 
 namespace UE
 {
@@ -773,8 +774,14 @@ public:
 	/** Gets a multicast delegate when the curve edtior associated with this sequencer has it's selection change. */
 	virtual FOnCurveDisplayChanged& GetCurveDisplayChanged() = 0;
 
-	/** @return a numeric type interface that will parse and display numbers as frames and times correctly */
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericTypeInterface() const = 0;
+	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat positions correctly */
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const = 0;
+
+	/** @return a numeric type interface that will parse and display numbers as frame / time / bar.beat durations correctly */
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const = 0;
+
+	/** @return a numeric type interface that will parse and display numbers as frame / time, and bar.beat positions/durations are forces to seconds */
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const = 0;
 
 	/** @return the command bindings for this sequencer */
 	virtual TSharedPtr<FUICommandList> GetCommandBindings(ESequencerCommandBindings Type = ESequencerCommandBindings::Sequencer) const = 0;
@@ -901,6 +908,10 @@ public:
 	 */
 	SEQUENCER_API FFrameRate GetFocusedDisplayRate() const;
 
+	/**
+	 * Get the music map from the currently focused sequence
+	 */
+	SEQUENCER_API const UFrameBasedMusicMap* GetFocusedMusicMap() const;
 
 	/**
 	 * Create a new binding for the specified object, lightly deprecated and no longer virtual in favor of the overload with binding parameters

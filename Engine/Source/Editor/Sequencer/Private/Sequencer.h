@@ -597,6 +597,10 @@ public:
 	void SetKeyTime();
 	void OnSetKeyTimeTextCommitted(const FText& InText, ETextCommit::Type CommitInfo);
 
+	/** Called when a user executes the quantize key time for selected keys */
+	void QuantizeSelectedKeyTimes(int32 QuantizationInterval);
+	bool CanQuantizeKeyTime() const;
+
 	/** Called when a user executes the rekey for selected keys */
 	bool CanRekey() const;
 	void Rekey();
@@ -818,7 +822,9 @@ public:
 	virtual FOnPostSave& OnPostSave() override;
 	virtual FOnActivateSequence& OnActivateSequence() override;
 	virtual FOnCameraCut& OnCameraCut() override;
-	virtual TSharedRef<INumericTypeInterface<double>> GetNumericTypeInterface() const override;
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericPositionTypeInterface() const override;
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericDurationTypeInterface() const override;
+	virtual TSharedRef<INumericTypeInterface<double>> GetNumericNonMusicalTypeInterface() const override;
 	virtual TSharedRef<SWidget> MakeTransportControls(bool bExtended) override;
 	virtual FReply OnPlay(bool bTogglePlay = true) override;
 	virtual void Pause() override;

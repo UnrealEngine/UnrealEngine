@@ -56,6 +56,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Styling/AppStyle.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Camera/CameraActor.h"
@@ -167,6 +168,7 @@
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "Misc/Thumbnail/ThumbnailCaptureUtils.h"
+#include "FrameBasedMusicMap.h"
 
 #include "EngineModule.h"
 #include "IViewportSelectableObject.h"
@@ -961,9 +963,14 @@ void FSequencer::Tick(float InDeltaTime)
 
 			SuppressAutoEvalSignature.Reset();
 
-			if (GetNumericTypeInterface()->GetOnSettingChanged() != nullptr)
+			if (GetNumericPositionTypeInterface()->GetOnSettingChanged() != nullptr)
 			{
-				GetNumericTypeInterface()->GetOnSettingChanged()->Broadcast();
+				GetNumericPositionTypeInterface()->GetOnSettingChanged()->Broadcast();
+			}
+
+			if (GetNumericDurationTypeInterface()->GetOnSettingChanged() != nullptr)
+			{
+				GetNumericDurationTypeInterface()->GetOnSettingChanged()->Broadcast();
 			}
 		}
 	}
@@ -1023,7 +1030,17 @@ void FSequencer::Tick(float InDeltaTime)
 
 	if (PlaybackState == EMovieScenePlayerStatus::Playing)
 	{
-		FFrameTime NewGlobalTime = TimeController->RequestCurrentTime(GlobalTime, PlaybackSpeed * Dilation, GetFocusedDisplayRate());
+		FFrameTime NewGlobalTime;
+		if (MovieScene->HasMusicMap() && TimeController->SupportsMusicalTime())
+		{
+			FMusicalTime MusicalTime = TimeController->RequestCurrentMusicalTime(GlobalTime, PlaybackSpeed * Dilation, GetFocusedDisplayRate());
+			FFrameTime FrameTime = MovieScene->GetMusicMap()->GetFrameTime(MusicalTime);
+			NewGlobalTime = FFrameRate::TransformTime(FrameTime, MovieScene->GetMusicMap()->FrameResolution, GetFocusedDisplayRate());
+		}
+		else
+		{
+			NewGlobalTime = TimeController->RequestCurrentTime(GlobalTime, PlaybackSpeed * Dilation, GetFocusedDisplayRate());
+		}
 
 		// Put the time into clamped local space
 		FMovieSceneTransformBreadcrumbs Breadcrumbs;
@@ -3962,9 +3979,19 @@ ISequencer::FOnCameraCut& FSequencer::OnCameraCut()
 	return OnCameraCutEvent;
 }
 
-TSharedRef<INumericTypeInterface<double>> FSequencer::GetNumericTypeInterface() const
+TSharedRef<INumericTypeInterface<double>> FSequencer::GetNumericPositionTypeInterface() const
 {
-	return SequencerWidget->GetNumericTypeInterface();
+	return SequencerWidget->GetNumericPositionTypeInterface();
+}
+
+TSharedRef<INumericTypeInterface<double>> FSequencer::GetNumericDurationTypeInterface() const
+{
+	return SequencerWidget->GetNumericDurationTypeInterface();
+}
+
+TSharedRef<INumericTypeInterface<double>> FSequencer::GetNumericNonMusicalTypeInterface() const
+{
+	return SequencerWidget->GetNumericNonMusicalTypeInterface();
 }
 
 TSharedRef<SWidget> FSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerContent, bool bShowWorkingRange, bool bShowViewRange, bool bShowPlaybackRange)
@@ -4418,9 +4445,13 @@ void FSequencer::ResetPerMovieSceneData()
 
 	SuppressAutoEvalSignature.Reset();
 
-	if (GetNumericTypeInterface()->GetOnSettingChanged() != nullptr)
+	if (GetNumericPositionTypeInterface()->GetOnSettingChanged() != nullptr)
 	{
-		GetNumericTypeInterface()->GetOnSettingChanged()->Broadcast();
+		GetNumericPositionTypeInterface()->GetOnSettingChanged()->Broadcast();
+	}
+	if (GetNumericDurationTypeInterface()->GetOnSettingChanged() != nullptr)
+	{
+		GetNumericDurationTypeInterface()->GetOnSettingChanged()->Broadcast();
 	}
 	// @todo run through all tracks for new movie scene changes
 	//  needed for audio track decompression
@@ -4529,8 +4560,8 @@ TSharedRef<SWidget> FSequencer::MakePlayTimeDisplay(const TSharedRef<INumericTyp
 		.MinDesiredWidth_Lambda([this] {
 			TRange<double> ViewRange = GetViewRange();
 
-			FString LowerBoundStr = GetNumericTypeInterface()->ToString(ViewRange.GetLowerBoundValue());
-			FString UpperBoundStr = GetNumericTypeInterface()->ToString(ViewRange.GetUpperBoundValue());
+			FString LowerBoundStr = GetNumericPositionTypeInterface()->ToString(ViewRange.GetLowerBoundValue());
+			FString UpperBoundStr = GetNumericPositionTypeInterface()->ToString(ViewRange.GetUpperBoundValue());
 
 			// Always measure with the negative and subframe indicator so that the size doesn't change when there is and isn't a subframe
 			if (!LowerBoundStr.Contains(TEXT("*")))
@@ -5690,7 +5721,7 @@ FString FSequencer::GetFrameTimeText() const
 	}
 
 	FFrameTime LocalTime = RootToParentChainTransform->TransformTime(GetGlobalTime().Time, FTransformTimeParams().IgnoreClamps());
-	return GetNumericTypeInterface()->ToString(LocalTime.GetFrame().Value);
+	return GetNumericPositionTypeInterface()->ToString(LocalTime.GetFrame().Value);
 }
 
 FMovieSceneSequenceID FSequencer::GetScrubPositionParent() const
@@ -7008,7 +7039,12 @@ void FSequencer::OnSelectedNodesOnlyChanged()
 
 void FSequencer::OnTimeDisplayFormatChanged()
 {
-	TSharedPtr<FFrameNumberInterface> FrameNumberInterface = StaticCastSharedPtr<FFrameNumberInterface>(GetNumericTypeInterface().ToSharedPtr());
+	TSharedPtr<FFrameNumberInterface> FrameNumberInterface = StaticCastSharedPtr<FFrameNumberInterface>(GetNumericPositionTypeInterface().ToSharedPtr());
+	if (FrameNumberInterface.IsValid())
+	{
+		FrameNumberInterface->DisplayFormatChanged();
+	}
+	FrameNumberInterface = StaticCastSharedPtr<FFrameNumberInterface>(GetNumericDurationTypeInterface().ToSharedPtr());
 	if (FrameNumberInterface.IsValid())
 	{
 		FrameNumberInterface->DisplayFormatChanged();
@@ -9882,7 +9918,7 @@ void FSequencer::SetKeyTime()
 	}
 
 	// Create a popup showing the existing time value and let the user set a new one.
- 	GenericTextEntryModeless(NSLOCTEXT("Sequencer.Popups", "SetKeyTimePopup", "New Time"), FText::FromString(GetNumericTypeInterface()->ToString(KeyTime.Value)),
+ 	GenericTextEntryModeless(NSLOCTEXT("Sequencer.Popups", "SetKeyTimePopup", "New Time"), FText::FromString(GetNumericPositionTypeInterface()->ToString(KeyTime.Value)),
  		FOnTextCommitted::CreateSP(this, &FSequencer::OnSetKeyTimeTextCommitted)
  	);
 }
@@ -9897,7 +9933,7 @@ void FSequencer::OnSetKeyTimeTextCommitted(const FText& InText, ETextCommit::Typ
 	CloseEntryPopupMenu();
 	if (CommitInfo == ETextCommit::OnEnter)
 	{
-		TOptional<double> NewFrameTime = GetNumericTypeInterface()->FromString(InText.ToString(), 0);
+		TOptional<double> NewFrameTime = GetNumericPositionTypeInterface()->FromString(InText.ToString(), 0);
 		if (!NewFrameTime.IsSet())
 			return;
 
@@ -9926,6 +9962,46 @@ void FSequencer::OnSetKeyTimeTextCommitted(const FText& InText, ETextCommit::Typ
 	{
 		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	}
+}
+
+void FSequencer::QuantizeSelectedKeyTimes(int32 QuantizationInterval)
+{
+	using namespace UE::Sequencer;
+
+	bool bAnythingChanged = false;
+
+	const UFrameBasedMusicMap* MusicMap = GetFocusedMusicMap();
+	FScopedTransaction SetKeyTimeTransaction(NSLOCTEXT("Sequencer", "SetKeyTime_Transaction", "Set Key Time"));
+	const FKeySelection& KeySelection = ViewModel->GetSelection()->KeySelection;
+	for (FKeyHandle Key : KeySelection)
+	{
+		TSharedPtr<FChannelModel> Channel = KeySelection.GetModelForKey(Key);
+		UMovieSceneSection* Section = Channel ? Channel->GetSection() : nullptr;
+		if (Channel && Section)
+		{
+			if (Section->TryModify())
+			{
+				FFrameTime FrameTime = Channel->GetKeyArea()->GetKeyTime(Key);
+				FMusicalTime MusicalTime = MusicMap->GetMusicalTime(FrameTime);
+				FMusicalTime QuantizedMusicalTime = MusicMap->Quantize(MusicalTime, QuantizationInterval);
+				FrameTime = MusicMap->GetFrameTime(QuantizedMusicalTime);
+				Channel->GetKeyArea()->SetKeyTime(Key, FrameTime.GetFrame());
+				bAnythingChanged = true;
+				Section->ExpandToFrame(FrameTime.GetFrame());
+			}
+		}
+	}
+
+	if (bAnythingChanged)
+	{
+		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+}
+
+bool FSequencer::CanQuantizeKeyTime() const
+{
+	const UFrameBasedMusicMap* MusicMap = GetFocusedMusicMap();
+	return MusicMap && !MusicMap->IsEmpty() && ViewModel->GetSelection()->KeySelection.Num() > 0;
 }
 
 bool FSequencer::CanRekey() const
@@ -12080,7 +12156,7 @@ bool FSequencer::GetGridMetrics(const float PhysicalWidth, const double InViewSt
 	TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 	// Use the end of the view as the longest number
-	FString TickString = GetNumericTypeInterface()->ToString((InViewEnd * GetFocusedDisplayRate()).FrameNumber.Value);
+	FString TickString = GetNumericPositionTypeInterface()->ToString((InViewEnd * GetFocusedDisplayRate()).FrameNumber.Value);
 	FVector2D MaxTextSize = FontMeasureService->Measure(TickString, SmallLayoutFont);
 
 	static float MajorTickMultiplier = 2.f;

@@ -3,8 +3,9 @@
 #include "Sections/MovieSceneSectionTimingParameters.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "Misc/FrameRate.h"
+#include "Variants/MovieSceneMusicTimeTransform.h"
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
-
+#include "MovieScene.h"
 
 FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, double SourceDuration, double InnerPlayRate) const
 {
@@ -21,11 +22,11 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 
 	// ----------------------------------------------------------------------------
 	// First things first, subtract the section start bound
-	Result.Add(FMovieSceneTimeTransform(-OuterRange.GetLowerBoundValue()));
+	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
 
 	// ----------------------------------------------------------------------------
 	// Time warp
-	Result.Add(0, PlayRate.ShallowCopy());
+	AddPlayRate(Result);
 
 	// ----------------------------------------------------------------------------
 	// FrameRate conversion to seconds
@@ -38,7 +39,7 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 	const double Duration    = EndTime - StartTime;
 	double StartOffset = InnerStartOffset + FirstLoopStartOffset;
 
-	// Accomodate negative play rates by playing from the end of the clip
+	// Accommodate negative play rates by playing from the end of the clip
 	if (PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate && PlayRate.AsFixedPlayRate() < 0.0)
 	{
 		StartOffset += Duration;
@@ -47,9 +48,38 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 	// Start offset
 	if (!FMath::IsNearlyZero(StartOffset))
 	{
-		Result.Add(FMovieSceneTimeTransform(FFrameTime::FromDecimal(StartOffset)));
+		AddInnerStartOffset(Result, FFrameTime::FromDecimal(StartOffset));
 	}
 
+	AddLoopingOrClampingAndReverse(Result, Duration, -StartTime);
+
+	return Result;
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+{
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddPlayRate(FMovieSceneSequenceTransform& Transform) const
+{
+	Transform.Add(0, PlayRate.ShallowCopy());
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddFrameRateConversion(FMovieSceneSequenceTransform& Transform, const FFrameRate& OuterFrameRate, const FFrameRate& InnerFrameRate) const
+{
+	FMovieSceneTimeWarpVariant FrameRate;
+	FrameRate.Set(FMovieSceneTimeWarpFrameRate{ OuterFrameRate / InnerFrameRate });
+	Transform.Add(0, MoveTemp(FrameRate));
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddInnerStartOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+{
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddLoopingOrClampingAndReverse(FMovieSceneSequenceTransform& Result, const double Duration, const double Offset) const
+{
 	// ----------------------------------------------------------------------------
 	// Looping or clamping
 	if (bLoop)
@@ -57,14 +87,14 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 		// Loop
 		FMovieSceneTimeWarpVariant Loop;
 		Loop.Set(FMovieSceneTimeWarpLoopFloat{ static_cast<float>(Duration) });
-		Result.Add(FFrameTime::FromDecimal(-StartTime), MoveTemp(Loop));
+		Result.Add(FFrameTime::FromDecimal(Offset), MoveTemp(Loop));
 	}
 	else if (bClamp)
 	{
 		// Clamp
 		FMovieSceneTimeWarpVariant Clamp;
 		Clamp.Set(FMovieSceneTimeWarpClampFloat{ static_cast<float>(Duration) });
-		Result.Add(FFrameTime::FromDecimal(-StartTime), MoveTemp(Clamp));
+		Result.Add(FFrameTime::FromDecimal(Offset), MoveTemp(Clamp));
 	}
 
 	// ----------------------------------------------------------------------------
@@ -73,8 +103,6 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 	{
 		Result.Add(FMovieSceneTimeTransform(FFrameTime::FromDecimal(Duration), -1.f));
 	}
-
-	return Result;
 }
 
 FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, const FFrameRate& InnerFrameRate, const TRange<FFrameNumber>& InnerRange) const
@@ -86,19 +114,17 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTrans
 
 	// ----------------------------------------------------------------------------
 	// First things first, subtract the section start bound
-	Result.Add(FMovieSceneTimeTransform(-OuterRange.GetLowerBoundValue()));
+	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
 
 	// ----------------------------------------------------------------------------
 	// Time warp
-	Result.Add(0, PlayRate.ShallowCopy());
+	AddPlayRate(Result);
 
 	// ----------------------------------------------------------------------------
 	// FrameRate conversion
 	if (InnerFrameRate != OuterFrameRate)
 	{
-		FMovieSceneTimeWarpVariant FrameRate;
-		FrameRate.Set(FMovieSceneTimeWarpFrameRate{ OuterFrameRate / InnerFrameRate });
-		Result.Add(0, MoveTemp(FrameRate));
+		AddFrameRateConversion(Result, OuterFrameRate, InnerFrameRate);
 	}
 
 	FFrameNumber StartTime = InnerRange.GetLowerBoundValue() + InnerStartOffset;
@@ -114,31 +140,136 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTrans
 	}
 
 	// Start offset
-	Result.Add(FMovieSceneTimeTransform(StartTime + LoopOffset + NegativeRateOffset));
+	AddInnerStartOffset(Result, StartTime + LoopOffset + NegativeRateOffset);
 
 	// ----------------------------------------------------------------------------
 	// Looping or clamping
+	AddLoopingOrClampingAndReverse(Result, Duration, -StartTime);
+
+	return Result;
+}
+
+MOVIESCENE_API FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeMusicalTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, UMovieScene* OuterMovieScene, const FFrameRate& InnerFrameRate, const TRange<FFrameNumber>& InnerRange, UMovieScene* InnerMovieScene) const
+{
+	FMovieSceneSequenceTransform Result;
+
+	check(OuterRange.HasLowerBound());
+	check(InnerRange.HasLowerBound() && InnerRange.HasUpperBound());
+	check(OuterMovieScene);
+	check(InnerMovieScene);
+
+
+	const UFrameBasedMusicMap* OuterMap = OuterMovieScene->GetMusicMap();
+	const UFrameBasedMusicMap* InnerMap = InnerMovieScene->GetMusicMap();
+	check(OuterMap);
+	check(InnerMap);
+
+	// ----------------------------------------------------------------------------
+	// First things first, subtract the section start bound
+	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
+
+	// ----------------------------------------------------------------------------
+	// FrameRate conversion
+	if (InnerFrameRate != OuterFrameRate)
+	{
+		AddFrameRateConversion(Result, OuterFrameRate, InnerFrameRate);
+	}
+
+	AddMusicalTransform(Result, OuterRange.GetLowerBoundValue(), OuterMovieScene, InnerMovieScene);
+
+	// ----------------------------------------------------------------------------
+	// Time warp
+	AddPlayRate(Result);
+
+
+	// InnerStartOffset and InnerEndOffset are in frames that are both...
+	// a. In units of the outer music map, and...
+	// b. a count from the BEGINNING of the outer music map as a duration.
+	// So we have some conversions to use...
+	FMusicalTime StartOffsetAsMusicalTime = OuterMap->GetMusicalTime(InnerStartOffset);
+	FFrameNumber RealInnerStartOffset = InnerMap->GetFrameTime(StartOffsetAsMusicalTime).RoundToFrame();
+	FMusicalTime EndOffsetAsMusicalTime = OuterMap->GetMusicalTime(InnerEndOffset);
+	FFrameNumber RealInnerEndOffset = InnerMap->GetFrameTime(EndOffsetAsMusicalTime).RoundToFrame();
+
+	FMusicalTime LoopStartOffsetAsMusicalTime = OuterMap->GetMusicalTime(FirstLoopStartOffset);
+	FFrameNumber RealFirstLoopStartOffset = InnerMap->GetFrameTime(LoopStartOffsetAsMusicalTime).RoundToFrame();
+
+
+	FFrameNumber StartTime = InnerRange.GetLowerBoundValue() + RealInnerStartOffset;
+	FFrameNumber EndTime = InnerRange.GetUpperBoundValue() - RealInnerEndOffset;
+	FFrameNumber Duration = EndTime - StartTime;
+
+	FFrameNumber LoopOffset(bLoop ? RealFirstLoopStartOffset : 0);
+
+	FFrameNumber NegativeRateOffset = 0;
+	if (PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate && PlayRate.AsFixedPlayRate() < 0.0)
+	{
+		NegativeRateOffset = Duration;
+	}
+
+	// Start offset
+	AddInnerStartOffset(Result, StartTime + LoopOffset + NegativeRateOffset);
+
+	// ----------------------------------------------------------------------------
+	// Looping or clamping
+	if (Duration > 0)
+	{
+		AddLoopingOrClampingAndReverse(Result, Duration, -StartTime);
+	}
+
+	return Result;
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+{
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddPlayRate(FMovieSceneSequenceTransform& Transform) const
+{
+	Transform.Add(0, PlayRate.ShallowCopy());
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddFrameRateConversion(FMovieSceneSequenceTransform& Transform, const FFrameRate& OuterFrameRate, const FFrameRate& InnerFrameRate) const
+{
+	FMovieSceneTimeWarpVariant FrameRate;
+	FrameRate.Set(FMovieSceneTimeWarpFrameRate{ OuterFrameRate / InnerFrameRate });
+	Transform.Add(0, MoveTemp(FrameRate));
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddInnerStartOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+{
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddLoopingOrClampingAndReverse(FMovieSceneSequenceTransform& Result, const FFrameNumber& Duration, const FFrameNumber& Offset) const
+{
 	if (bLoop)
 	{
 		// Loop
 		FMovieSceneTimeWarpVariant Loop;
 		Loop.Set(FMovieSceneTimeWarpLoop{ Duration });
-		Result.Add(-StartTime, MoveTemp(Loop));
+		Result.Add(Offset, MoveTemp(Loop));
 	}
 	else if (bClamp)
 	{
 		// Clamp
 		FMovieSceneTimeWarpVariant Clamp;
 		Clamp.Set(FMovieSceneTimeWarpClamp{ Duration });
-		Result.Add(-StartTime, MoveTemp(Clamp));
+		Result.Add(Offset, MoveTemp(Clamp));
 	}
 
-	// ----------------------------------------------------------------------------
-	// Reverse
 	if (bReverse)
 	{
+		// Reverse
 		Result.Add(FMovieSceneTimeTransform(Duration, -1.f));
 	}
+}
 
-	return Result;
+void FMovieSceneSectionTimingParametersFrames::AddMusicalTransform(FMovieSceneSequenceTransform& Result, const FFrameNumber& Offset, UMovieScene* OuterMovieScene, UMovieScene* InnerMovieScene) const
+{
+	check(OuterMovieScene->HasMusicMap() && InnerMovieScene->HasMusicMap());
+	UMovieSceneMusicTimeTransform* Mapper = NewObject<UMovieSceneMusicTimeTransform>(InnerMovieScene);
+	Mapper->Initialize(OuterMovieScene, InnerMovieScene, Offset);
+	Result.Add(0, FMovieSceneTimeWarpVariant(Mapper));
 }

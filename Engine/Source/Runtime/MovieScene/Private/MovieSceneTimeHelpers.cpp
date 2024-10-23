@@ -107,6 +107,38 @@ void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate, UMovie
 	Section->SetIsLocked(bSectionWasLocked);
 }
 
+void RemapMusicalFrameTimes(UMovieSceneSection* Section, const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	Section->Modify();
+	const bool bSectionWasLocked = Section->IsLocked();
+	Section->SetIsLocked(false);
+
+	// We don't need to adjust the section 'Range' here because that happens in the next function call...
+
+	Section->RemapMusicalFrameTimes(OldMap, NewMap);
+
+	if (Section->GetPreRollFrames() > 0)
+	{
+		FFrameNumber NewPreRollFrameCount = NewMap->RemapFrameTime(FFrameTime(Section->GetPreRollFrames()), OldMap).FloorToFrame();
+		Section->SetPreRollFrames(NewPreRollFrameCount.Value);
+	}
+
+	if (Section->GetPostRollFrames() > 0)
+	{
+		FFrameNumber NewPostRollFrameCount = NewMap->RemapFrameTime(FFrameTime(Section->GetPostRollFrames()), OldMap).FloorToFrame();
+		Section->SetPostRollFrames(NewPostRollFrameCount.Value);
+	}
+
+	// NOT SURE THESE SHOULD CHANGE WHEN REMAPPING TO NEW MUSIC TIMINGS!
+	// QUESTION FOR ENGINE TEAM
+	Section->Easing.AutoEaseInDuration = NewMap->RemapFrameTime(Section->Easing.AutoEaseInDuration, OldMap).FloorToFrame().Value;
+	Section->Easing.AutoEaseOutDuration = NewMap->RemapFrameTime(Section->Easing.AutoEaseOutDuration, OldMap).FloorToFrame().Value;
+	Section->Easing.ManualEaseInDuration = NewMap->RemapFrameTime(Section->Easing.ManualEaseInDuration, OldMap).FloorToFrame().Value;
+	Section->Easing.ManualEaseOutDuration = NewMap->RemapFrameTime(Section->Easing.ManualEaseOutDuration, OldMap).FloorToFrame().Value;
+
+	Section->SetIsLocked(bSectionWasLocked);
+}
+
 void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate, UMovieSceneTrack* Track)
 {
 	FScopedSlowTask SlowTask(Track->GetAllSections().Num());
@@ -115,6 +147,17 @@ void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate, UMovie
 	{
 		SlowTask.EnterProgressFrame();
 		MigrateFrameTimes(SourceRate, DestinationRate, Section);
+	}
+}
+
+void RemapMusicalFrameTimes(UMovieSceneTrack* Track, const UFrameBasedMusicMap* OldMap, const UFrameBasedMusicMap* NewMap)
+{
+	FScopedSlowTask SlowTask(Track->GetAllSections().Num());
+
+	for (UMovieSceneSection* Section : Track->GetAllSections())
+	{
+		SlowTask.EnterProgressFrame();
+		RemapMusicalFrameTimes(Section, OldMap, NewMap);
 	}
 }
 
@@ -200,7 +243,76 @@ void TimeHelpers::MigrateFrameTimes(FFrameRate SourceRate, FFrameRate Destinatio
 		MovieScene->SortMarkedFrames();
 
 	}
+
 	MovieScene->SetTickResolutionDirectly(DestinationRate);
+#if WITH_EDITOR
+	MovieScene->SetReadOnly(bMovieSceneReadOnly);
+#endif
+}
+
+void TimeHelpers::RemapMusicalFrameTimes(UMovieScene* MovieScene, UFrameBasedMusicMap* NewMap)
+{
+	int32 TotalNumTracks = MovieScene->GetTracks().Num() + (MovieScene->GetCameraCutTrack() ? 1 : 0);
+	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+	{
+		TotalNumTracks += Binding.GetTracks().Num();
+	}
+
+	FScopedSlowTask SlowTask(TotalNumTracks, NSLOCTEXT("MovieScene", "ChangingTickResolution", "Migrating sequence frame timing"));
+	SlowTask.MakeDialogDelayed(0.25f, true);
+
+	MovieScene->Modify();
+#if WITH_EDITOR
+	const bool bMovieSceneReadOnly = MovieScene->IsReadOnly();
+	MovieScene->SetReadOnly(false);
+#endif
+
+	const UFrameBasedMusicMap* SourceMap = MovieScene->GetMusicMap();
+
+	if (SourceMap)
+	{
+		for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+		{
+			SlowTask.EnterProgressFrame();
+			UE::MovieScene::RemapMusicalFrameTimes(Track, SourceMap, NewMap);
+		}
+
+		if (UMovieSceneTrack* Track = MovieScene->GetCameraCutTrack())
+		{
+			SlowTask.EnterProgressFrame();
+			UE::MovieScene::RemapMusicalFrameTimes(Track, SourceMap, NewMap);
+		}
+
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		{
+			for (UMovieSceneTrack* Track : Binding.GetTracks())
+			{
+				SlowTask.EnterProgressFrame();
+				UE::MovieScene::RemapMusicalFrameTimes(Track, SourceMap, NewMap);
+			}
+		}
+
+		{
+			TArray<FMovieSceneMarkedFrame> MarkedFrames = MovieScene->GetMarkedFrames();
+
+			// Clear the marked frames as the returned array is immutable
+			MovieScene->DeleteMarkedFrames();
+
+			for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
+			{
+				MarkedFrame.FrameNumber = NewMap->RemapFrameTime(MarkedFrame.FrameNumber, SourceMap).RoundToFrame();
+
+				// Add it back in
+				MovieScene->AddMarkedFrame(MarkedFrame);
+			}
+
+			// Ensure they're in order as they may not have been before.
+			MovieScene->SortMarkedFrames();
+		}
+	}
+
+	MovieScene->SetMusicMapDirectly(NewMap);
+
 #if WITH_EDITOR
 	MovieScene->SetReadOnly(bMovieSceneReadOnly);
 #endif
