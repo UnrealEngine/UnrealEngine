@@ -1101,6 +1101,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 		SearchContext.SetAsyncBuildIndexInProgress();
 		return Result;
 	}
+#else
+	if (SearchIndexPrivate.IsEmpty())
+	{
+		return Result;
+	}
 #endif // WITH_EDITOR
 
 	switch (PoseSearchMode)
