@@ -150,7 +150,7 @@ struct FMassDebuggerEnvironment
 	bool NeedsValidWorld() const { return bNeedsValidWorld; }
 	
 	TWeakPtr<const FMassEntityManager> EntityManager;
-	TMap<FName, FMassDebugger::FProcessorProviderFunction> ProcessorProviders;
+	TMap<FName, UE::Mass::Debug::FProcessorProviderFunction> ProcessorProviders;
 	TWeakObjectPtr<UWorld> World;
 	bool bNeedsValidWorld = false;
 };

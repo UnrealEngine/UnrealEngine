@@ -719,7 +719,7 @@ void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
 	OnEntityManagerDeinitialized.Broadcast(EntityManager);
 }
 
-void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const FProcessorProviderFunction& ProviderFunction)
+void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction)
 {
 	UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
 	int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakEntityManager = EntityManager->AsWeak()](const FEnvironment& Element) 

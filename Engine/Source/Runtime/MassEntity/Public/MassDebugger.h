@@ -42,6 +42,8 @@ namespace UE::Mass::Debug
 		/** Total amount of memory needed by a single entity */
 		SIZE_T BytesPerEntity = 0;
 	};
+
+	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
 } // namespace UE::Mass::Debug
 
 USTRUCT()
@@ -132,12 +134,10 @@ namespace UE::Mass::Debug
 
 struct MASSENTITY_API FMassDebugger
 {
-	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
-
 	struct FEnvironment
 	{
 		TWeakPtr<const FMassEntityManager> EntityManager;
-		TMap<FName, FProcessorProviderFunction> ProcessorProviders;
+		TMap<FName, UE::Mass::Debug::FProcessorProviderFunction> ProcessorProviders;
 		FMassEntityHandle SelectedEntity;
 
 		explicit FEnvironment(const FMassEntityManager& InEntityManager)
@@ -214,7 +214,7 @@ struct MASSENTITY_API FMassDebugger
 	 * NOTE: there's no UnregisterProcessorDataProvider, the registered providers will automatically get removed along with
 	 * the rest of the data associated with the relevant EntityManager as part of UnregisterEntityManager call.
 	 */
-	static void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const FProcessorProviderFunction& ProviderFunction);
+	static void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
 	static TConstArrayView<FEnvironment> GetEnvironments() { return ActiveEnvironments; }
 
