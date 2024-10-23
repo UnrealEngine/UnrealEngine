@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Queue.h"
+#include "Containers/MpscQueue.h"
 
 #include "ModuleDescriptor.h"
 
@@ -870,10 +870,10 @@ private:
 	bool ConsumeOneOutboundMessage(const FOutboundMessage& OutboundMessage);
 
 	/** Holds the queue of outbound messages. */
-	TQueue<FInboundSegment, EQueueMode::Mpsc> InboundSegments;
+	TMpscQueue<FInboundSegment> InboundSegments;
 
 	/** Holds the queue of outbound messages. */
-	TQueue<FOutboundMessage, EQueueMode::Mpsc> OutboundMessages;
+	TMpscQueue<FOutboundMessage> OutboundMessages;
 
 	/** Holds the hello sender. */
 	TUniquePtr<FUdpMessageBeacon> Beacon;

@@ -5,7 +5,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "HAL/Runnable.h"
-#include "Containers/Queue.h"
+#include "Containers/MpscQueue.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/SingleThreadRunnable.h"
 
@@ -138,7 +138,7 @@ private:
 	FSocket* MulticastSocket;
 
 	/** Holds a queue of pending connections. */
-	TQueue<TSharedPtr<FUdpMessageTunnelConnection>, EQueueMode::Mpsc> PendingConnections;
+	TMpscQueue<TSharedPtr<FUdpMessageTunnelConnection>> PendingConnections;
 
 	/** Holds a collection of information for remote transport nodes. */
 	TMap<FGuid, FNodeInfo> RemoteNodes;

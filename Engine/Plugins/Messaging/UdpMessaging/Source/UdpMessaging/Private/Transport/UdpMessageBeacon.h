@@ -7,7 +7,7 @@
 #include "Misc/SingleThreadRunnable.h"
 #include "HAL/Runnable.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
-#include "Containers/Queue.h"
+#include "Containers/SpscQueue.h"
 
 enum class EUdpMessageSegments : uint8;
 
@@ -146,7 +146,7 @@ private:
 	};
 
 	/** Static endpoint queue to add/remove static endpoints. */
-	TQueue<FPendingEndpoint> StaticEndpointQueue;
+	TSpscQueue<FPendingEndpoint> StaticEndpointQueue;
 
 	/** Holds the static addresses to broadcast ping to. */
 	TArray<TSharedPtr<FInternetAddr>> StaticAddresses;

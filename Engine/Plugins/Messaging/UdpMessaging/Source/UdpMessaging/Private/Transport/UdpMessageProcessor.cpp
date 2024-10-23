@@ -245,10 +245,7 @@ bool FUdpMessageProcessor::EnqueueInboundSegment(const TSharedPtr<FArrayReader, 
 		return false;
 	}
 
-	if (!InboundSegments.Enqueue(FInboundSegment(Data, InSender)))
-	{
-		return false;
-	}
+	InboundSegments.Enqueue(FInboundSegment(Data, InSender));
 
 	WorkEvent->Trigger();
 
@@ -272,10 +269,7 @@ bool FUdpMessageProcessor::EnqueueOutboundMessage(const TSharedRef<IMessageConte
 		TGraphTask<FUdpSerializeMessageTask>::CreateTask().ConstructAndDispatchWhenReady(MessageContext, SerializedMessage, WorkEvent);
 
 		// Enqueue the message
-		if (!OutboundMessages.Enqueue(FOutboundMessage(SerializedMessage, RecipientVersion.Value, MessageContext->GetFlags())))
-		{
-			return false;
-		}
+		OutboundMessages.Enqueue(FOutboundMessage(SerializedMessage, RecipientVersion.Value, MessageContext->GetFlags()));
 	}
 
 	return true;

@@ -82,12 +82,12 @@ bool FUdpMessageBeacon::HasSocketError() const
 
 void FUdpMessageBeacon::AddStaticEndpoint(const FIPv4Endpoint& InEndpoint)
 {
-	StaticEndpointQueue.Enqueue({ InEndpoint, true });
+	StaticEndpointQueue.Enqueue(FPendingEndpoint( InEndpoint, true));
 }
 
 void FUdpMessageBeacon::RemoveStaticEndpoint(const FIPv4Endpoint& InEndpoint)
 {
-	StaticEndpointQueue.Enqueue({ InEndpoint, false });
+	StaticEndpointQueue.Enqueue(FPendingEndpoint(InEndpoint, false));
 }
 
 /* FRunnable interface

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Queue.h"
+#include "Containers/SpscQueue.h"
 #include "HAL/Runnable.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/DateTime.h"
@@ -98,13 +98,13 @@ private:
 	FDateTime ClosedTime;
 
 	/** Holds the collection of received payloads. */
-	TQueue<TSharedPtr<FArrayReader, ESPMode::ThreadSafe>> Inbox;
+	TSpscQueue<TSharedPtr<FArrayReader, ESPMode::ThreadSafe>> Inbox;
 
 	/** Holds the time at which the connection was opened. */
 	FDateTime OpenedTime;
 
 	/** Holds the collection of outbound payloads. */
-	TQueue<TSharedPtr<FArrayReader, ESPMode::ThreadSafe>> Outbox;
+	TSpscQueue<TSharedPtr<FArrayReader, ESPMode::ThreadSafe>> Outbox;
 
 	/** Holds the IP endpoint of the remote client. */
 	FIPv4Endpoint RemoteEndpoint;

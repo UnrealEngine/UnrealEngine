@@ -55,7 +55,8 @@ bool FUdpMessageTunnelConnection::Send(const TSharedPtr<FArrayReader, ESPMode::T
 {
 	if (IsOpen())
 	{
-		return Outbox.Enqueue(Payload);
+		Outbox.Enqueue(Payload);
+		return true;
 	}
 
 	return false;
