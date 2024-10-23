@@ -12,6 +12,8 @@
 #include "TraitCore/TraitEventList.h"
 #include "Module/ModuleHandle.h"
 #include "Module/ModuleInstanceComponent.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "AnimNextModuleInstance.generated.h"
 
 struct FAnimNextModuleInstance;
@@ -52,7 +54,7 @@ namespace UE::AnimNext::Private
 
 namespace UE::AnimNext
 {
-	using ModuleInstanceComponentMapType = TMap<FName, TSharedPtr<FModuleInstanceComponent>>;
+	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FModuleInstanceComponent>>;
 }
 
 // Root memory owner of a parameterized schedule 
@@ -111,10 +113,8 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	const ComponentType* TryGetComponent() const;
 
 	// Returns a pointer to the specified component, or nullptr if not found
-	ANIMNEXT_API UE::AnimNext::FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-
-	// Adds the specified component and returns a reference to it
-	ANIMNEXT_API UE::AnimNext::FModuleInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FModuleInstanceComponent>&& Component);
+	ANIMNEXT_API const FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
+	ANIMNEXT_API FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
@@ -163,7 +163,8 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 #endif
 
 	// Components of this module
-	UE::AnimNext::ModuleInstanceComponentMapType Components; 
+	UPROPERTY()
+	TMap<FName, TInstancedStruct<FModuleInstanceComponent>> ComponentMap;
 
 	// Initialize event index (INDEX_NONE if no initialize event is found)
 	int32 InitializeEventIndex = INDEX_NONE;
@@ -199,6 +200,10 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Whether we are currently recreating this instance because of compilation/reinstancing
 	bool bIsRecreatingOnCompile : 1 = false;
 #endif
+
+private:
+	// Adds the specified component and returns a reference to it
+	ANIMNEXT_API FModuleInstanceComponent& AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FModuleInstanceComponent>&& Component);
 };
 
 template<>
@@ -210,18 +215,18 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 	};
 };
 
-template<class ComponentType>
+template<typename ComponentType>
 ComponentType& FAnimNextModuleInstance::GetComponent()
 {
 	const FName ComponentName = ComponentType::StaticComponentName();
 	const int32 ComponentNameHash = GetTypeHash(ComponentName);
 
-	if (UE::AnimNext::FModuleInstanceComponent* Component = TryGetComponent(ComponentNameHash, ComponentName))
+	if (ComponentType* Component = static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName)))
 	{
-		return *static_cast<ComponentType*>(Component);
+		return *Component;
 	}
 
-	return static_cast<ComponentType&>(AddComponent(ComponentNameHash, ComponentName, MakeShared<ComponentType>(*this)));
+	return static_cast<ComponentType&>(AddComponentInternal(ComponentNameHash, ComponentName, TInstancedStruct<ComponentType>::Make(*this)));
 }
 
 template<class ComponentType>

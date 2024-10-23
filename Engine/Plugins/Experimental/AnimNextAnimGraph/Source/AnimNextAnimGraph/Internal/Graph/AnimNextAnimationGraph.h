@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -25,6 +25,7 @@ struct FAnimNextScheduleGraphTask;
 struct FAnimNextEditorParam;
 struct FAnimNextParam;
 struct FAnimNextModuleInstance;
+struct FAnimationGraphComponent;
 
 namespace UE::AnimNext
 {
@@ -34,7 +35,6 @@ namespace UE::AnimNext
 	struct FTestUtils;
 	struct FParametersProxy;
 	struct FPlayAnimSlotTrait;
-	struct FAnimationGraphComponent;
 }
 
 namespace UE::AnimNext::UncookedOnly
@@ -105,7 +105,7 @@ private:
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend struct UE::AnimNext::FParametersProxy;
 	friend struct UE::AnimNext::FPlayAnimSlotTrait;
-	friend struct UE::AnimNext::FAnimationGraphComponent;
+	friend struct FAnimationGraphComponent;
 
 protected:
 #if WITH_EDITORONLY_DATA

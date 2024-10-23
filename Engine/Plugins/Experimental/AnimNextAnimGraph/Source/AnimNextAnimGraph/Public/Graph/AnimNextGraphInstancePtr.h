@@ -17,13 +17,13 @@ class UAnimNextAnimationGraph;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;
 struct FAnimNextExecuteContext;
+struct FAnimationGraphComponent;
 
 namespace UE::AnimNext
 {
 	struct FExecutionContext;
 	struct FGraphInstanceComponent;
 	class IDataInterfaceHost;
-	struct FAnimationGraphComponent;
 }
 
 using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
@@ -111,7 +111,7 @@ private:
 	TWeakPtr<FAnimNextGraphInstance> Impl;
 
 	friend UAnimNextAnimationGraph;				// The graph is the one that allocates instances
-	friend UE::AnimNext::FAnimationGraphComponent; // The module component owns the instances
+	friend FAnimationGraphComponent;			// The module component owns the instances
 	friend FRigUnit_AnimNextGraphEvaluator;		// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph;	// We evaluate the instance
 	friend UE::AnimNext::FExecutionContext;

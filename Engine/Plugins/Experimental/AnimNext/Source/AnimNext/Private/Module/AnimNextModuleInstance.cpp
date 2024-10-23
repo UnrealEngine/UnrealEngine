@@ -383,19 +383,33 @@ void FAnimNextModuleInstance::OnModuleCompiled()
 }
 #endif
 
-UE::AnimNext::FModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
+const FModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
 {
-	if (const TSharedPtr<UE::AnimNext::FModuleInstanceComponent>* Component = Components.FindByHash(ComponentNameHash, ComponentName))
+	if (const TInstancedStruct<FModuleInstanceComponent>* InstancedComponent = ComponentMap.FindByHash(ComponentNameHash, ComponentName))
 	{
-		return Component->Get();
+		return InstancedComponent->GetPtr();
+	}
+
+	return nullptr;
+}
+FModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) 
+{
+	if (TInstancedStruct<FModuleInstanceComponent>* InstancedComponent = ComponentMap.FindByHash(ComponentNameHash, ComponentName))
+	{
+		return InstancedComponent->GetMutablePtr();
 	}
 
 	return nullptr;
 }
 
-UE::AnimNext::FModuleInstanceComponent& FAnimNextModuleInstance::AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FModuleInstanceComponent>&& Component)
+FModuleInstanceComponent& FAnimNextModuleInstance::AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FModuleInstanceComponent>&& Component)
 {
-	return *Components.AddByHash(ComponentNameHash, ComponentName, MoveTemp(Component)).Get();
+	TInstancedStruct<FModuleInstanceComponent>& InstancedComponent = ComponentMap.AddByHash(ComponentNameHash, ComponentName, Component);
+	
+	FModuleInstanceComponent* ModuleInstanceComponent = InstancedComponent.GetMutablePtr();
+	check(ModuleInstanceComponent != nullptr);
+
+	return *ModuleInstanceComponent;
 }
 
 #if UE_ENABLE_DEBUG_DRAWING

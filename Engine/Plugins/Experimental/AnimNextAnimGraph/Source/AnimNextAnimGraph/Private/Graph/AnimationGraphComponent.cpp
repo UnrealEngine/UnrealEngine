@@ -1,11 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimationGraphComponent.h"
 
+#include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
-
-namespace UE::AnimNext
-{
 
 FAnimationGraphComponent::FAnimationGraphComponent(FAnimNextModuleInstance& InOwnerInstance)
 	: FModuleInstanceComponent(InOwnerInstance)
@@ -37,4 +35,11 @@ void FAnimationGraphComponent::ReleaseInstance(FAnimNextGraphInstancePtr InInsta
 	}
 }
 
+void FAnimationGraphComponent::AddStructReferencedObjects(class FReferenceCollector& Collector)
+{
+	for (const TSharedPtr<FAnimNextGraphInstance>& GraphInstance : GraphInstances)
+	{
+		GraphInstance->AddStructReferencedObjects(Collector);
+	}
 }
+

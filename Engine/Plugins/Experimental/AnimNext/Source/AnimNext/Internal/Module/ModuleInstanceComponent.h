@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModuleInstanceComponent.generated.h"
 
 struct FAnimNextModuleInstance;
 
@@ -11,32 +12,34 @@ struct FAnimNextModuleInstance;
 	static FName StaticComponentName() { return FName(TEXT(#ComponentType)); } \
 	virtual FName GetComponentName() const override { return StaticComponentName(); }
 
-namespace UE::AnimNext
-{
-
 /**
  * FModuleInstanceComponent
  *
  * A module instance component is attached and owned by a module instance.
  * It persists as long as it is needed.
  */
+ USTRUCT()
 struct FModuleInstanceComponent
 {
-	explicit FModuleInstanceComponent(FAnimNextModuleInstance& InOwnerInstance) : OwnerInstance(InOwnerInstance) {}
+	GENERATED_BODY()
+
+	FModuleInstanceComponent() = default;
+	explicit FModuleInstanceComponent(FAnimNextModuleInstance& InOwnerInstance) : OwnerInstance(&InOwnerInstance) {}
 	virtual ~FModuleInstanceComponent() {}
 
 	static FName StaticComponentName() { return FName(TEXT("FModuleInstanceComponent")); }
 	virtual FName GetComponentName() const { return StaticComponentName(); }
 
 	// Returns the owning module instance this component lives on
-	FAnimNextModuleInstance& GetModuleInstance() { return OwnerInstance; }
+	FAnimNextModuleInstance& GetModuleInstance() { return *OwnerInstance; }
 
 	// Returns the owning module instance this component lives on
-	const FAnimNextModuleInstance& GetModuleInstance() const { return OwnerInstance; }
+	const FAnimNextModuleInstance& GetModuleInstance() const { return *OwnerInstance; }
 
 private:
-	// The owning module instance this component lives on
-	FAnimNextModuleInstance& OwnerInstance;
-};
 
-}
+	// The owning module instance this component lives on
+	FAnimNextModuleInstance* OwnerInstance = nullptr;
+
+	friend struct FAnimNextModuleInstance;
+};
