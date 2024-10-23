@@ -27,6 +27,7 @@ void FAnimNextStateTreeModule::StartupModule()
 	static UScriptStruct* const AllowedStructTypes[] =
 	{
 		FStateTreeReference::StaticStruct(),
+		FStateTreeReferenceOverrides::StaticStruct(),
 	};
 
 	FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);
