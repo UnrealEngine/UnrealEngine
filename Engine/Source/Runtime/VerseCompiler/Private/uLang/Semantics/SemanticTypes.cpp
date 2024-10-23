@@ -554,12 +554,12 @@ const CTupleType& CNamedType::ToTupleType() const
 const CClass* SemanticTypeUtils::AsSingleClass(const CNormalType& NegativeType, const CNormalType& PositiveType)
 {
     const CClass* NegativeClass = NegativeType.AsNullable<CClass>();
-    if (!NegativeClass)
+    if (!NegativeClass || NegativeClass->_StructOrClass != EStructOrClass::Class)
     {
         return nullptr;
     }
     const CClass* PositiveClass = PositiveType.AsNullable<CClass>();
-    if (!PositiveClass)
+    if (!PositiveClass || PositiveClass->_StructOrClass != EStructOrClass::Class)
     {
         return nullptr;
     }
