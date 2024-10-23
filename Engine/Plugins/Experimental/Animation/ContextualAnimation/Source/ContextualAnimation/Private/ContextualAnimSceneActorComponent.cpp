@@ -1225,7 +1225,13 @@ void UContextualAnimSceneActorComponent::OnMontageBlendingOut(UAnimMontage* Mont
 
 	if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))
 	{
-		AnimsPlayed.RemoveSingleSwap(Montage);
+		//We fire this delegate only when an anim that's part of the state tree plays so we can allow player to play montages during SO interactions (if the SO allows it).
+		int32 NumAnimsRemoved = AnimsPlayed.RemoveSingleSwap(Montage);
+		if (NumAnimsRemoved > 0)
+		{
+			OnMontageBlendingOutDelegate.Broadcast(this, Montage, bInterrupted);
+		}
+
 		if (AnimsPlayed.Num() > 0)
 		{
 			UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s \tUContextualAnimSceneActorComponent::OnMontageBlendingOut AnimsPlayed Num: %d"), *UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), AnimsPlayed.Num());
