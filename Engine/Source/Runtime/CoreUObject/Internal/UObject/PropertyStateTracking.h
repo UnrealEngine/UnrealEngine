@@ -20,6 +20,10 @@ namespace UE { class FPropertyTypeName; }
 
 #define UE_API COREUOBJECT_API
 
+#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
+	#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
+#endif
+
 namespace UE
 {
 

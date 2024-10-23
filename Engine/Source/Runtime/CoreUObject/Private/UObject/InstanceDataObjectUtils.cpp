@@ -253,10 +253,6 @@ namespace UE
 		ExcludedLoosePropertyTypesVar,
 		TEXT("Comma separated list of property types that will be excluded from loose properties in IDOs.")
 	);
-
-#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
-#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
-#endif // PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
 	
 	bool bUseAnnotationsForPropertyStateInitTracking = PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT;
 	FAutoConsoleVariableRef CVarUseAnnotationBasedPropertyStateInitTracking(

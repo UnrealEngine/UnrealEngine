@@ -4046,10 +4046,12 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-#if WITH_EDITORONLY_DATA
+	// We disable the activation of property initialization tracking when PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT is 0.
+	// This is a workaround for a number of Verse tests, as property tracking does not work correctly with AutoRTFM yet.
+#if WITH_EDITORONLY_DATA && PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
 	// Activate tracking of initialized property state for Verse objects.
 	// The Class of the Class may not be available during very early initialization of CoreUObject.
-	if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->GetClass()->IsChildOf<UVerseClass>())
+	if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->IsChildOf<UVerseClass>())
 	{
 		UE::ActivateTrackingPropertyValueInitialized(Class, Obj);
 	}
