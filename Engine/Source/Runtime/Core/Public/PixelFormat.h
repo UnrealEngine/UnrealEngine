@@ -107,7 +107,8 @@ enum EPixelFormat : uint8
 	PF_ASTC_10x10_NORM_RG	=90,	
 	PF_ASTC_12x12_NORM_RG	=91,	
 	PF_R16G16_SINT			=92,
-	PF_MAX					=93,
+	PF_R8G8B8				=93,
+	PF_MAX					=94,
 };
 #define FOREACH_ENUM_EPIXELFORMAT(op) \
 	op(PF_Unknown) \
@@ -202,6 +203,7 @@ enum EPixelFormat : uint8
 	op(PF_ASTC_8x8_NORM_RG) \
 	op(PF_ASTC_10x10_NORM_RG) \
 	op(PF_ASTC_12x12_NORM_RG) \
+	op(PF_R8G8B8)\
 	op(PF_R16G16_SINT)
 
 // Defines which channel is valid for each pixel format

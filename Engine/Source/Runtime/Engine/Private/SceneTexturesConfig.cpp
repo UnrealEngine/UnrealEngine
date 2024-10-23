@@ -30,8 +30,10 @@ FSceneTextureShaderParameters GetSceneTextureShaderParameters(TRDGUniformBufferR
 	return Parameters;
 }
 
-static EPixelFormat GetDefaultMobileSceneColorLowPrecisionFormat()
+static EPixelFormat GetDefaultMobileSceneColorLowPrecisionFormat(bool bRequiresAlphaChannel)
 {
+	bool bShouldUseRGBRT = !bRequiresAlphaChannel && GPixelFormats[PF_R8G8B8].Supported && !!(GPixelFormats[PF_R8G8B8].Capabilities & EPixelFormatCapabilities::RenderTarget);
+
 	if (UNLIKELY(GEngine && GEngine->XRSystem.IsValid() && GEngine->StereoRenderingDevice.IsValid()))
 	{
 		IStereoRenderTargetManager* RTManager = GEngine->StereoRenderingDevice->GetRenderTargetManager();
@@ -46,10 +48,10 @@ static EPixelFormat GetDefaultMobileSceneColorLowPrecisionFormat()
 		
 		if (GEngine->StereoRenderingDevice->IsStandaloneStereoOnlyDevice())
 		{
-			return PF_R8G8B8A8;
+			return bShouldUseRGBRT ? PF_R8G8B8 : PF_R8G8B8A8;
 		}
 	}
-	return PF_B8G8R8A8;
+	return  bShouldUseRGBRT ? PF_R8G8B8 : PF_B8G8R8A8;
 }
 
 static EPixelFormat GetMobileSceneColorFormat(bool bRequiresAlphaChannel)
@@ -58,7 +60,7 @@ static EPixelFormat GetMobileSceneColorFormat(bool bRequiresAlphaChannel)
 	const bool bUseLowPrecisionFormat = !IsMobileHDR() || !GSupportsRenderTargetFormat_PF_FloatRGBA;
 	if (bUseLowPrecisionFormat)
 	{
-		DefaultColorFormat = GetDefaultMobileSceneColorLowPrecisionFormat();
+		DefaultColorFormat = GetDefaultMobileSceneColorLowPrecisionFormat(bRequiresAlphaChannel);
 	}
 	else
 	{
@@ -80,12 +82,12 @@ static EPixelFormat GetMobileSceneColorFormat(bool bRequiresAlphaChannel)
 		if (bUseLowPrecisionFormat)
 		{
 			// if bUseLowPrecisionFormat, DefaultColorFormat already contains the value of GetDefaultMobileSceneColorLowPrecisionFormat
-			checkSlow(DefaultColorFormat == GetDefaultMobileSceneColorLowPrecisionFormat());
+			checkSlow(DefaultColorFormat == GetDefaultMobileSceneColorLowPrecisionFormat(bRequiresAlphaChannel));
 			Format = DefaultColorFormat;
 		}
 		else
 		{
-			Format = GetDefaultMobileSceneColorLowPrecisionFormat();
+			Format = GetDefaultMobileSceneColorLowPrecisionFormat(bRequiresAlphaChannel);
 		}
 		break;
 	default:
