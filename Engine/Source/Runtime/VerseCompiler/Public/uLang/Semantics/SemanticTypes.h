@@ -1298,12 +1298,11 @@ namespace SemanticTypeUtils
     {
         Yes,
         NotEditableType,
-        MissingConcreteOrEditable,
         MissingConcrete
     };
     VERSECOMPILER_API const char* IsEditableToCMessage(EIsEditable IsEditable);
-    VERSECOMPILER_API EIsEditable IsEditableType(const uLang::CTypeBase* Type, bool bAllowNonConcreteClasses);
-    VERSECOMPILER_API EIsEditable IsEditableClassType(const uLang::CTypeBase* Type, bool bAllowNonConcreteClasses);
+    VERSECOMPILER_API EIsEditable IsEditableType(const uLang::CTypeBase* Type);
+    VERSECOMPILER_API EIsEditable IsEditableClassType(const uLang::CTypeBase* Type);
 }
 
 

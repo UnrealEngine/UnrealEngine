@@ -1622,14 +1622,14 @@ namespace {
         for (const CInterface* Interface1 : SuperInterfaces1)
         {
             if (Visited.Contains(Interface1))
-            {
+    {
                 continue;
             }
             Visited.Insert(Interface1);
             if (Interface1->_GeneralizedInterface == Interface2._GeneralizedInterface)
-            {
+        {
                 if (!uLang::Invoke(F, Interface1, &Interface2))
-                {
+            {
                     // Bail out on failure.  If this is from a `Constrain`
                     // invocation, flow types may have been mutated.
                     return false;
@@ -1640,20 +1640,20 @@ namespace {
                 Matched = true;
             }
             else if (!MatchAncestorInterfaces(Interface1->_SuperInterfaces, Interface2, F, Matched, Visited))
-            {
+                {
                 // Recursive call's use of `F` failed.  Bail out.
                 return false;
             }
         }
-        return true;
-    }
+                    return true;
+                }
 
     template <typename TSuperInterfaces, typename TFunction>
     bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F, bool& Matched)
     {
         TSet<const CInterface*> Visited;
         return MatchAncestorInterfaces(SuperInterfaces1, Interface2, F, Matched, Visited);
-    }
+            }
 
     template <typename TSuperInterfaces, typename TFunction>
     bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F)
@@ -4385,9 +4385,7 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
     case SemanticTypeUtils::EIsEditable::NotEditableType:
         return "The editable attribute is not supported for data definitions of this type.";
     case SemanticTypeUtils::EIsEditable::MissingConcrete:
-        return "The editable attribute is not supported for classes that aren't concrete.";
-    case SemanticTypeUtils::EIsEditable::MissingConcreteOrEditable:
-        return "The editable_non_concrete attribute is not supported for classes that are either not concrete or have uninitialized members that are not editable.";
+        return "The editable attribute is not supported for structs that aren't concrete.";
     case SemanticTypeUtils::EIsEditable::Yes:
         return "The editable attribute can be used here.";
     default:
@@ -4395,7 +4393,7 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
     }
 }
 
-SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, bool bAllowNonConcreteClasses)
+SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type)
 {
     using namespace uLang;
 
@@ -4416,46 +4414,46 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CArrayType* ArrayType = NormalType.AsNullable<CArrayType>())
     {
-        return IsEditableType(ArrayType->GetElementType(), bAllowNonConcreteClasses);
+        return IsEditableType(ArrayType->GetElementType());
     }
     else if (const CMapType* MapType = NormalType.AsNullable<CMapType>())
     {
-        return Combine(IsEditableType(MapType->GetKeyType(), bAllowNonConcreteClasses),
-            IsEditableType(MapType->GetValueType(), bAllowNonConcreteClasses));
+        return Combine(IsEditableType(MapType->GetKeyType()),
+            IsEditableType(MapType->GetValueType()));
     }
     else if (const CPointerType* PointerType = NormalType.AsNullable<CPointerType>())
     {
-        return Combine(IsEditableType(PointerType->PositiveValueType(), bAllowNonConcreteClasses),
-            IsEditableType(PointerType->NegativeValueType(), bAllowNonConcreteClasses));
+        return Combine(IsEditableType(PointerType->PositiveValueType()),
+            IsEditableType(PointerType->NegativeValueType()));
     }
     else if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
     {
 		const CNormalType* NormalPositiveType = &TypeType->PositiveType()->GetNormalType();
         if (NormalPositiveType->GetKind() == ETypeKind::Any)
         {
-            // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
+        // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
             return EIsEditable::NotEditableType;
-        }
+    }
 
         // Is this a subtype?
         if (TypeType->NegativeType()->GetNormalType().IsA<CFalseType>()
             && !TypeType->PositiveType()->GetNormalType().IsA<CAnyType>())
-        {
+    {
             // We don't allow editable subtypes other than classes
-            return IsEditableClassType(TypeType->PositiveType(), bAllowNonConcreteClasses);
+            return IsEditableClassType(TypeType->PositiveType());
         }
 
         return EIsEditable::Yes;
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), bAllowNonConcreteClasses);
+        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
     else if (const CTupleType* Tuple = NormalType.AsNullable<CTupleType>())
     {
         for (const CTypeBase* ElementType : Tuple->GetElements())
         {
-            EIsEditable Result = IsEditableType(ElementType, bAllowNonConcreteClasses);
+            EIsEditable Result = IsEditableType(ElementType);
             if (Result != EIsEditable::Yes)
             {
                 return Result;
@@ -4468,29 +4466,29 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
         // Optional types are allowed-editable if their internal value type is allowed.
         if (const uLang::CTypeBase* ValueType = OptionType->GetValueType())
         {
-            return IsEditableType(ValueType, bAllowNonConcreteClasses);
+            return IsEditableType(ValueType);
         }
     }
 
-    return IsEditableClassType(Type, bAllowNonConcreteClasses);
+    return IsEditableClassType(Type);
 }
 
-SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLang::CTypeBase* Type, bool bAllowNonConcreteClasses)
+SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLang::CTypeBase* Type)
 {
     using namespace uLang;
 
     const CNormalType& NormalType = Type->GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
-        return (bAllowNonConcreteClasses || Class->IsConcrete()) ? EIsEditable::Yes : EIsEditable::MissingConcrete;
+        return (Class->IsStruct() && !Class->IsConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
     }
     else if (NormalType.IsA<CInterface>())
     {
-        return bAllowNonConcreteClasses ? EIsEditable::Yes : EIsEditable::NotEditableType;
+        return EIsEditable::Yes;
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableClassType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), bAllowNonConcreteClasses);
+        return IsEditableClassType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
 
     return EIsEditable::NotEditableType;

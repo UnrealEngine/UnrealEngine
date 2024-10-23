@@ -15663,9 +15663,9 @@ private:
 
                 if (bHasEditableAttrClass || bHasEditableNonConcreteAttrClass)
                 {
-                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst, bHasEditableNonConcreteAttrClass]()
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
                         {
-                            SemanticTypeUtils::EIsEditable IsEditable = SemanticTypeUtils::IsEditableType(DataDefAst->_DataMember->GetType(), bHasEditableNonConcreteAttrClass);
+                            SemanticTypeUtils::EIsEditable IsEditable = SemanticTypeUtils::IsEditableType(DataDefAst->_DataMember->GetType());
                             if (IsEditable != SemanticTypeUtils::EIsEditable::Yes)
                             {
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, SemanticTypeUtils::IsEditableToCMessage(IsEditable));
