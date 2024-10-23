@@ -203,6 +203,7 @@ void SMassDebugger::OnEntityManagerInitialized(const FMassEntityManager& EntityM
 	}
 }
 
+#if WITH_MASSENTITY_DEBUG
 void SMassDebugger::OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment)
 {
 	const int32 FoundIndex = EnvironmentsList.FindLastByPredicate([WeakManager = Environment.EntityManager](const TSharedPtr<FMassDebuggerEnvironment>& TestedEnvironment)
@@ -215,6 +216,7 @@ void SMassDebugger::OnProcessorProviderRegistered(const FMassDebugger::FEnvironm
 		EnvironmentsList[FoundIndex]->ProcessorProviders = Environment.ProcessorProviders;
 	}
 }
+#endif // WITH_MASSENTITY_DEBUG
 
 void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& EntityManager)
 {

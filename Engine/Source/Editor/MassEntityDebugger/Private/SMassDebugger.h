@@ -64,10 +64,13 @@ protected:
 
 	void BindDelegates();
 	void OnEntityManagerInitialized(const FMassEntityManager& EntityManager);
-	void OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment);
 	void OnEntityManagerDeinitialized(const FMassEntityManager& EntityManager);
 	void HandleEnvironmentChanged(TSharedPtr<FMassDebuggerEnvironment> Item, ESelectInfo::Type SelectInfo);
 	void RebuildEnvironmentsList();
+
+#if WITH_MASSENTITY_DEBUG
+void OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment);
+#endif // WITH_MASSENTITY_DEBUG
 
 	// Holds the list of UI commands.
 	TSharedRef<FUICommandList> CommandList;
