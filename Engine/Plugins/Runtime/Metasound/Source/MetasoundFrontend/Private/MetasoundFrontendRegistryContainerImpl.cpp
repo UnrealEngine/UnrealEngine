@@ -342,8 +342,11 @@ namespace Metasound::Frontend
 			LazyInitCommands.Empty();
 		}
 
-		// Prime search engine after bulk registration.
-		ISearchEngine::Get().Prime();
+		if (!IsRunningCommandlet())
+		{
+			// Prime search engine after bulk registration.
+			ISearchEngine::Get().Prime();
+		}
 	}
 
 	bool FRegistryContainerImpl::EnqueueInitCommand(TUniqueFunction<void()>&& InFunc)
