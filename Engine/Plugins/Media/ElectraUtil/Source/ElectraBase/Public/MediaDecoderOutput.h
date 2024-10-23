@@ -357,4 +357,5 @@ static const FName FPSDenominator(TEXT("fps_denom"));
 static const FName PixelDataScale(TEXT("pix_datascale"));
 static const FName Timecode(TEXT("timecode"));
 static const FName TMCDTimecode(TEXT("tmcd_timecode"));
+static const FName TMCDFramerate(TEXT("tmcd_framerate"));
 }

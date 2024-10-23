@@ -52,12 +52,16 @@ void IElectraTextureSampleBase::Initialize(FVideoDecoderOutput* InVideoDecoderOu
 	Colorimetry = VideoDecoderOutput->GetColorimetry();
 	HDRInfo = VideoDecoderOutput->GetHDRInformation();
 	TSharedPtr<const IVideoDecoderTimecode, ESPMode::ThreadSafe> TimecodePtr = VideoDecoderOutput->GetTimecode();
-
 	if (TimecodePtr.IsValid())
 	{
 		// Store this in case this is needed again.
 		DecoderTimecode = TimecodePtr;
 		Timecode = CreateTimecodeFromMPEGDefinition(Framerate, TimecodePtr->GetMPEGDefinition());
+	}
+	else if (VideoDecoderOutput->GetDict().HaveKey(IDecoderOutputOptionNames::TMCDTimecode))
+	{
+		Timecode = VideoDecoderOutput->GetDict().GetValue(IDecoderOutputOptionNames::TMCDTimecode).GetTimecode();
+		Framerate = VideoDecoderOutput->GetDict().GetValue(IDecoderOutputOptionNames::TMCDFramerate).SafeGetFramerate();
 	}
 
 	// Get various basic MP4-style colorimetry values (we default to video range Rec709 SDR)

@@ -73,6 +73,12 @@ FVariantValue::FVariantValue(const FTimecode& TimecodeValue)
 	Set(TimecodeValue);
 }
 
+FVariantValue::FVariantValue(const FFrameRate& FramerateValue)
+	: DataType(EDataType::TypeUninitialized)
+{
+	Set(FramerateValue);
+}
+
 FVariantValue::FVariantValue(void* PointerValue)
 	: DataType(EDataType::TypeUninitialized)
 {
@@ -128,6 +134,11 @@ void FVariantValue::CopyInternal(const FVariantValue& FromOther)
 		case EDataType::TypeTimecodeValue:
 		{
 			Set(FromOther.GetTimecode());
+			break;
+		}
+		case EDataType::TypeFramerateValue:
+		{
+			Set(FromOther.GetFramerate());
 			break;
 		}
 		case EDataType::TypeVoidPointer:
@@ -196,6 +207,7 @@ FVariant FVariantValue::ToFVariant() const
 		}
 		// Types that can't be converted.
 		case EDataType::TypeTimecodeValue:
+		case EDataType::TypeFramerateValue:
 		case EDataType::TypeSharedPointer:
 		default:
 		{
@@ -230,6 +242,12 @@ void FVariantValue::Clear()
 		{
 			FTimecode* Timecode = reinterpret_cast<FTimecode*>(&DataBuffer);
 			Timecode->~FTimecode();
+			break;
+		}
+		case EDataType::TypeFramerateValue:
+		{
+			FFrameRate* Framerate = reinterpret_cast<FFrameRate*>(&DataBuffer);
+			Framerate->~FFrameRate();
 			break;
 		}
 		case EDataType::TypeUninitialized:
@@ -322,6 +340,15 @@ FVariantValue& FVariantValue::Set(const FTimecode& TimecodeValue)
 	FTimecode* ValuePtr = reinterpret_cast<FTimecode*>(&DataBuffer);
 	*ValuePtr = TimecodeValue;
 	DataType = EDataType::TypeTimecodeValue;
+	return *this;
+}
+
+FVariantValue& FVariantValue::Set(const FFrameRate& FramerateValue)
+{
+	Clear();
+	FFrameRate* ValuePtr = reinterpret_cast<FFrameRate*>(&DataBuffer);
+	*ValuePtr = FramerateValue;
+	DataType = EDataType::TypeFramerateValue;
 	return *this;
 }
 
@@ -441,6 +468,20 @@ const FTimecode& FVariantValue::GetTimecode() const
 	}
 }
 
+const FFrameRate& FVariantValue::GetFramerate() const
+{
+	if (ensure(DataType == EDataType::TypeFramerateValue))
+	{
+		const FFrameRate* Framerate = reinterpret_cast<const FFrameRate*>(&DataBuffer);
+		return *Framerate;
+	}
+	else
+	{
+		static FFrameRate Empty;
+		return Empty;
+	}
+}
+
 void* const & FVariantValue::GetPointer() const
 {
 	if (ensure(DataType == EDataType::TypeVoidPointer))
@@ -536,6 +577,16 @@ FTimecode FVariantValue::SafeGetTimecode(const FTimecode& Default) const
 	{
 		const FTimecode* Timecode = reinterpret_cast<const FTimecode*>(&DataBuffer);
 		return *Timecode;
+	}
+	return Default;
+}
+
+FFrameRate FVariantValue::SafeGetFramerate(const FFrameRate& Default) const
+{
+	if (DataType == EDataType::TypeFramerateValue)
+	{
+		const FFrameRate* Framerate = reinterpret_cast<const FFrameRate*>(&DataBuffer);
+		return *Framerate;
 	}
 	return Default;
 }

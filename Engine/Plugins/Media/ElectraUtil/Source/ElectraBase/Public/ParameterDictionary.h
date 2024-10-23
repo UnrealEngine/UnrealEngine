@@ -10,6 +10,7 @@
 #include "Misc/Variant.h"
 #include "Misc/Timespan.h"
 #include "Misc/Timecode.h"
+#include "Misc/FrameRate.h"
 
 
 namespace Electra
@@ -54,6 +55,7 @@ public:
 	explicit FVariantValue(const FTimeValue& TimeValue);
 	explicit FVariantValue(const FTimespan& TimespanValue);
 	explicit FVariantValue(const FTimecode& TimecodeValue);
+	explicit FVariantValue(const FFrameRate& FramerateValue);
 	explicit FVariantValue(void* PointerValue);
 	template<typename T> explicit FVariantValue(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	: DataType(EDataType::TypeUninitialized)
@@ -69,6 +71,7 @@ public:
 	FVariantValue& Set(const FTimeValue& TimeValue);
 	FVariantValue& Set(const FTimespan& TimespanValue);
 	FVariantValue& Set(const FTimecode& TimecodeValue);
+	FVariantValue& Set(const FFrameRate& FramerateValue);
 	FVariantValue& Set(void* PointerValue);
 	template <typename T> FVariantValue& Set(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	{
@@ -87,6 +90,7 @@ public:
 	const FTimeValue& GetTimeValue() const;
 	const FTimespan& GetTimespan() const;
 	const FTimecode& GetTimecode() const;
+	const FFrameRate& GetFramerate() const;
 	void* const & GetPointer() const;
 	template<typename T> TSharedPtr<T, ESPMode::ThreadSafe> GetSharedPointer() const
 	{
@@ -110,6 +114,7 @@ public:
 	FTimeValue SafeGetTimeValue(const FTimeValue& Default=FTimeValue()) const;
 	FTimespan SafeGetTimespan(const FTimespan& Default=FTimespan()) const;
 	FTimecode SafeGetTimecode(const FTimecode& Default=FTimecode()) const;
+	FFrameRate SafeGetFramerate(const FFrameRate& Default=FFrameRate()) const;
 	void* SafeGetPointer(void* Default=nullptr) const;
 	const TArray<uint8>& SafeGetArray() const;
 
@@ -123,6 +128,7 @@ public:
 		TypeTimeValue,
 		TypeTimespanValue,
 		TypeTimecodeValue,
+		TypeFramerateValue,
 		TypeVoidPointer,
 		TypeSharedPointer,
 		TypeU8Array,
@@ -156,6 +162,7 @@ private:
 		uint8 MemSizeTimeValue[sizeof(FTimeValue)];
 		uint8 MemSizeTimespan[sizeof(FTimespan)];
 		uint8 MemSizeTimecode[sizeof(FTimecode)];
+		uint8 MemSizeFramerate[sizeof(FFrameRate)];
 		uint8 MemSizeSharedPtrValue[sizeof(TSharedPtrHolder<uint8>)];
 		uint8 MemSizeTArray[sizeof(TArray<uint8>)];
 	};
@@ -281,5 +288,3 @@ private:
 
 
 } // namespace Electra
-
-
