@@ -85534,6 +85534,7 @@
     <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/multiple_manifests.uhttest" Hash="0a3968bcf156b8c5f14af48a825d1fae184dcc8c" />
     <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/SuccessTests/output.uhttest" Hash="690be95086ebcb24dd57056cdbf3e2f5b4031fc8" />
     <File Name="Engine/Source/Programs/Shared/UnrealEngine.csproj.props" Hash="6eb188f35d6a7033b254491e0b8cea26c1f7336b" />
+    <File Name="Engine/Source/Programs/SlateTests/vstest.runsettings" Hash="e9a16b79bf78c5096543c902e552eb34f09a79ba" />
     <File Name="Engine/Source/Programs/SubmitTool/Private/Platforms/Windows/Resources/SubmitTool.ico" Hash="2eff3dc99715153a00a07e2299b524ccfefdbbb0" />
     <File Name="Engine/Source/Programs/SubmitTool/Private/Platforms/Windows/Resources/SubmitTool/icon_128x128.png" Hash="25f84c27a0d89b9ad104b403639368851d4f5c07" />
     <File Name="Engine/Source/Programs/SubmitTool/Private/Platforms/Windows/Resources/SubmitTool/icon_16x16.png" Hash="a727dfda12864c5a058ada5095eebf85b050ed60" />
