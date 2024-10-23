@@ -212,4 +212,14 @@ void FStateStreamCreator::UnregisterStateStreams(const FStateStreamUnregisterCon
 	}
 }
 
+void FStateStreamRegisterContext::Register(IStateStream& StateStream, bool TakeOwnership) const
+{
+	Manager.Render_Register(StateStream, TakeOwnership);
+}
+
+void FStateStreamRegisterContext::RegisterDependency(uint32 FromId, uint32 ToId) const
+{
+	Manager.Render_RegisterDependency(FromId, ToId);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////

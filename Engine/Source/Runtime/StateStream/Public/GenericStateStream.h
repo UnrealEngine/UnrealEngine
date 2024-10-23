@@ -39,6 +39,7 @@ public:
 	using FStaticState = typename InterfaceType::StaticState;
 	using FDynamicState = typename InterfaceType::DynamicState;
 	using FUserDataType = typename Settings::UserDataType;
+	enum { Id = Settings::Id };
 
 	// IStateStreamOwner (used by state stream handles on game side)
 	virtual FHandle Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds) override final;
@@ -310,7 +311,7 @@ void* TStateStream<Settings>::Game_GetVoidPointer()
 template<typename Settings>
 uint32 TStateStream<Settings>::GetId()
 {
-	return Settings::Id;
+	return Id;
 }
 
 template<typename Settings>
