@@ -35,6 +35,7 @@ private:
 
 	TraceServices::IAnalysisSession& Session;
 	FRenderGraphProvider& Provider;
+	bool bIsValidGraph;
 };
 
 } //namespace RenderGraphInsights
