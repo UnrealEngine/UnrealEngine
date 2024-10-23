@@ -486,6 +486,8 @@ void OnModuleLoaded(HMODULE moduleHandle, const wchar_t* name);
 thread_local const wchar_t* t_renameFileNewName;
 thread_local const wchar_t* t_createFileFileName;
 
+const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
+
 #include "UbaDetoursFunctionsMiMalloc.inl"
 #include "UbaDetoursFunctionsNtDll.inl"
 #include "UbaDetoursFunctionsKernelBase.inl"

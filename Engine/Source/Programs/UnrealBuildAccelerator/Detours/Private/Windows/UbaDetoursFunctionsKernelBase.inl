@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
-
 DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)
 {
 	SCOPED_WRITE_LOCK(g_longPathNameCacheLock, lock);
@@ -3085,16 +3083,20 @@ BOOL Detoured_GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguage
 
 	if (dwFlags & MUI_LANGUAGE_ID)
 	{
-		DEBUG_LOG_DETOURED(L"GetThreadPreferredUILanguages", L"");
+		UBA_ASSERT(pulNumLanguages);
+		UBA_ASSERT(pcchLanguagesBuffer);
 		//UBA_ASSERT(!(dwFlags & ~MUI_LANGUAGE_ID);
 		*pulNumLanguages = 1;
 		*pcchLanguagesBuffer = 6;
 
 		if (!pwszLanguagesBuffer)
+		{
+			DEBUG_LOG_DETOURED(L"GetThreadPreferredUILanguages", L"(nobuf) -> TRUE");
 			return TRUE;
-
+		}
 		swprintf_s(pwszLanguagesBuffer, 6, L"%04x", g_uiLanguage);
 		pwszLanguagesBuffer[5] = 0;
+		DEBUG_LOG_DETOURED(L"GetThreadPreferredUILanguages", L"(%s) -> TRUE", pwszLanguagesBuffer);
 		return TRUE;
 	}
 	else // MUI_LANGUAGE_NAME
@@ -3723,7 +3725,7 @@ LSTATUS Detoured_RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions, REG
 	//UBA_NOT_IMPLEMENTED();
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
-	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res));
+	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
 	return res;
 }
 
@@ -3732,7 +3734,7 @@ LSTATUS Detoured_RegOpenKeyExA(HKEY hKey, LPCSTR lpSubKey, DWORD ulOptions, REGS
 	DETOURED_CALL(RegOpenKeyExA);
 	auto res = True_RegOpenKeyExA(hKey, lpSubKey, ulOptions, samDesired, phkResult);
 	//UBA_NOT_IMPLEMENTED();
-	DEBUG_LOG_TRUE(L"RegOpenKeyExA", L"%llu (%hs) -> %ls", uintptr_t(*phkResult), lpSubKey, ToString(res));
+	DEBUG_LOG_TRUE(L"RegOpenKeyExA", L"%llu (%hs) -> %ls", uintptr_t(*phkResult), lpSubKey, ToString(res == ERROR_SUCCESS));
 	return res;
 }
 

@@ -40,6 +40,7 @@ namespace uba
 		L"kernelbase.dll",
 		L"mscoree.dll",
 		L"msvcp_win.dll",
+		L"msvcr120.dll",
 		L"msvcrt.dll",
 		L"mswsock.dll",
 		L"ncrypt.dll",

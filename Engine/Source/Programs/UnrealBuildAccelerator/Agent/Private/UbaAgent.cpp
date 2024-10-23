@@ -66,7 +66,7 @@ namespace uba
 		}
 		logger.Info(TC(""));
 		logger.Info(TC("-------------------------------------------"));
-		logger.Info(TC("   UbaAgent v%s"), Version);
+		logger.Info(TC("   UbaAgent v%s%s"), Version, (IsArm ? TC(" (ARM64)") : TC("")));
 		logger.Info(TC("-------------------------------------------"));
 		logger.Info(TC(""));
 		logger.Info(TC("  When started UbaAgent will keep trying to connect to provided host address."));
@@ -715,7 +715,7 @@ namespace uba
 				poll = false;
 				quiet = true;
 			}
-			else if (name.Equals(TC("-?")))
+			else if (name.Equals(TC("-?")) || name.Equals(TC("-help")))
 			{
 				return PrintHelp(TC(""));
 			}
