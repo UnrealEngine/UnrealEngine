@@ -11,17 +11,17 @@
 #define UE_API RENDERER_API
 
 class FParticleDynamicData;
-class FScene;
+class FSceneInterface;
 struct FParticleSystemSceneProxyDesc;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FParticleSystemObject : public TRefCountingMixin<FParticleSystemObject>, public FTransformObjectListener, public IParticleEmitterInstanceOwner
+class FParticleSystemObjectCascade final : public TRefCountingMixin<FParticleSystemObjectCascade>, public FTransformObjectListener, public IParticleEmitterInstanceOwner
 {
 public:
 
 private:
-	virtual ~FParticleSystemObject();
+	virtual ~FParticleSystemObjectCascade();
 	virtual void OnTransformObjectDirty() override final;
 
 	TRefCountPtr<FTransformObject> TransformObject;
@@ -30,8 +30,8 @@ private:
 	FPrimitiveSceneInfoData	PrimitiveSceneData;
 	FPrimitiveSceneDesc PrimitiveSceneDesc;
 
-	friend class FParticleSystemStateStreamImpl;
-	friend class TRefCountingMixin<FParticleSystemObject>;
+	friend class FParticleSystemStateStreamCascade;
+	friend class TRefCountingMixin<FParticleSystemObjectCascade>;
 
 	void InitializeSystem(FParticleSystemSceneProxyDesc& OutDesc, const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds);
 	void Update();
@@ -97,30 +97,61 @@ private:
 	FRandomStream RandomStream;
 	FVector3f LWCTile = FVector3f::ZeroVector;
 	bool bJustRegistered = true;
+	int32 LODLevel = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FParticleSystemStateStreamSettings : TStateStreamSettings<IParticleSystemStateStream, FParticleSystemObject>
+inline constexpr uint32 ParticleSystemStateStreamCascadeId = 5;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FParticleSystemStateStreamSettingsCascade : TStateStreamSettings<IParticleSystemStateStream, FParticleSystemObjectCascade>
 {
+	enum { Id = ParticleSystemStateStreamCascadeId };
+	static inline constexpr const TCHAR* DebugName = TEXT("ParticleSystem(Cascade)");
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FParticleSystemStateStreamImpl : public TStateStream<FParticleSystemStateStreamSettings>
+class FParticleSystemStateStreamCascade final : public TStateStream<FParticleSystemStateStreamSettingsCascade>
 {
 public:
-	FParticleSystemStateStreamImpl(FScene* InScene);
+	FParticleSystemStateStreamCascade(FSceneInterface& InScene);
 private:
-	UE_API void SetTransformObject(FParticleSystemObject& Object, const FParticleSystemDynamicState& Ds);
-	UE_API virtual void Render_OnCreate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData, bool IsDestroyedInSameFrame) override;
-	UE_API virtual void Render_OnUpdate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData) override;
-	UE_API virtual void Render_OnDestroy(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData) override;
+	UE_API void SetTransformObject(FParticleSystemObjectCascade& Object, const FParticleSystemDynamicState& Ds);
+	UE_API virtual void Render_OnCreate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData, bool IsDestroyedInSameFrame) override;
+	UE_API virtual void Render_OnUpdate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData) override;
+	UE_API virtual void Render_OnDestroy(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData) override;
 
 	virtual void Render_PostUpdate() override;
 
-	FScene* Scene;
-	TArray<FParticleSystemObject*> Objects;
+	FSceneInterface& Scene;
+	TArray<FParticleSystemObjectCascade*> Objects;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FParticleSystemStateStreamImpl final : public IParticleSystemStateStream, public IStateStream
+{
+public:
+	FParticleSystemStateStreamImpl(FSceneInterface& InScene) {}
+
+	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds) override;
+	virtual void SetOtherBackend(IParticleSystemStateStream* Other) override;
+
+	virtual void Game_BeginTick() override {}
+	virtual void Game_EndTick(StateStreamTime AbsoluteTime) override {}
+	virtual void Game_Exit() override {}
+	virtual void* Game_GetVoidPointer() override { return this; }
+	virtual void Render_Update(StateStreamTime AbsoluteTime) override {}
+	virtual void Render_PostUpdate() override {}
+	virtual void Render_Exit() override {}
+	virtual void Render_GarbageCollect() override {}
+	virtual uint32 GetId() override { return ParticleSystemStateStreamId; }
+
+	FParticleSystemStateStreamCascade* CascadeBackend = nullptr;
+	IParticleSystemStateStream* OtherBackend = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

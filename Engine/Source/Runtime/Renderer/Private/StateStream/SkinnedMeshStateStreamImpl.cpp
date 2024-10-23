@@ -6,13 +6,14 @@
 #include "ScenePrivate.h"
 #include "SkeletalMeshSceneProxy.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "StateStreamCreator.h"
 #include "../../../Engine/Private/SkeletalRenderGPUSkin.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSkinnedMeshObject::~FSkinnedMeshObject()
 {
-	FScene& Scene = static_cast<FScene&>(PrimitiveSceneData.SceneProxy->GetScene());
+	FSceneInterface& Scene = PrimitiveSceneData.SceneProxy->GetScene();
 	Scene.RemovePrimitive(&PrimitiveSceneDesc);
 
 	if (TransformObject)
@@ -74,7 +75,7 @@ void FSkinnedMeshObject::OnTransformObjectDirty()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl(FScene* InScene)
+FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl(FSceneInterface& InScene)
 :	Scene(InScene)
 {
 }
@@ -132,8 +133,6 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 		LocalBounds = SkinnedAsset->GetBounds();
 	}	
 
-	UWorld& World = *Scene->World;
-
 	Object.PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	Object.PrimitiveSceneDesc.PrimitiveSceneData = &Object.PrimitiveSceneData;
 	Object.PrimitiveSceneDesc.LocalBounds = LocalBounds;
@@ -143,9 +142,8 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	Desc.SkinnedAsset = SkinnedAsset;
 	Desc.OverrideMaterials = const_cast<TArray<TObjectPtr<UMaterialInterface>>&>(Ds.GetOverrideMaterials());
 	Desc.CustomPrimitiveData = &Object.CustomPrimitiveData;
-	Desc.Scene = Scene;
-	Desc.World = &World;
-	Desc.FeatureLevel = World.GetFeatureLevel();
+	Desc.Scene = &Scene;
+	Desc.FeatureLevel = Scene.GetFeatureLevel();
 	Desc.bIsVisible = Info.bVisible;
 	Desc.bPerBoneMotionBlur = true;
 	Desc.VisibilityId = -1;
@@ -182,7 +180,7 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 
 	MeshObject->Update(LODLevel, ProxyData, SceneProxy, SkinnedAsset, FMorphTargetWeightMap(), TArray<float>(), EPreviousBoneTransformUpdateMode::None, FExternalMorphWeightData());
 
-	Scene->AddPrimitive(&Object.PrimitiveSceneDesc);
+	Scene.AddPrimitive(&Object.PrimitiveSceneDesc);
 
 	UserData = &Object;
 }
@@ -206,5 +204,9 @@ void FSkinnedMeshStateStreamImpl::Render_OnDestroy(const FSkinnedMeshStaticState
 		Object->Release();
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+STATESTREAM_CREATOR_INSTANCE_WITH_DEPENDENCY(FSkinnedMeshStateStreamImpl, TransformStateStreamId)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

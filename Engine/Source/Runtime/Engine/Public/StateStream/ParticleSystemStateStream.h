@@ -7,7 +7,7 @@
 #include "TransformStateStreamHandle.h"
 #include "ParticleSystemStateStream.generated.h"
 
-class UParticleSystem;
+class UFXSystemAsset;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Static state for mesh instance. Can only be set upon creation
@@ -33,7 +33,7 @@ private:
 	FTransformHandle Transform;
 
 	UPROPERTY()
-	TObjectPtr<UParticleSystem> SystemAsset;
+	TObjectPtr<UFXSystemAsset> SystemAsset;
 };
 
 
@@ -51,4 +51,6 @@ class IParticleSystemStateStream
 public:
 	DECLARE_STATESTREAM(ParticleSystem)
 	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds) = 0;
+
+	virtual void SetOtherBackend(IParticleSystemStateStream* Other) {}
 };

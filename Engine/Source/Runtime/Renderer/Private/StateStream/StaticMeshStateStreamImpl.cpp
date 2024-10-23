@@ -2,6 +2,7 @@
 
 #include "StaticMeshStateStreamImpl.h"
 #include "ScenePrivate.h"
+#include "StateStreamCreator.h"
 #include "StaticMeshSceneProxy.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -9,7 +10,7 @@
 
 FStaticMeshObject::~FStaticMeshObject()
 {
-	FScene& Scene = (FScene&)PrimitiveSceneData.SceneProxy->GetScene();
+	FSceneInterface& Scene = PrimitiveSceneData.SceneProxy->GetScene();
 	Scene.RemovePrimitive(&PrimitiveSceneDesc);
 
 	if (TransformObject)
@@ -27,7 +28,7 @@ void FStaticMeshObject::OnTransformObjectDirty()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FStaticMeshStateStreamImpl::FStaticMeshStateStreamImpl(FScene* InScene)
+FStaticMeshStateStreamImpl::FStaticMeshStateStreamImpl(FSceneInterface& InScene)
 :	Scene(InScene)
 {
 }
@@ -74,8 +75,6 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 		LocalBounds = Mesh->GetBounds();
 	}	
 
-	UWorld& World = *Scene->World;
-
 	Object.PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	Object.PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetLocation();
 	Object.PrimitiveSceneDesc.PrimitiveSceneData = &Object.PrimitiveSceneData;
@@ -86,9 +85,8 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 	Desc.StaticMesh = Mesh;
 	Desc.OverrideMaterials = const_cast<TArray<TObjectPtr<UMaterialInterface>>&>(Ds.GetOverrideMaterials());
 	Desc.CustomPrimitiveData = &Object.CustomPrimitiveData;
-	Desc.Scene = Scene;
-	Desc.World = &World;
-	Desc.FeatureLevel = World.GetFeatureLevel();
+	Desc.Scene = &Scene;
+	Desc.FeatureLevel = Scene.GetFeatureLevel();
 	Desc.bIsVisible = Info.bVisible;
 	Desc.bOnlyOwnerSee = Ds.GetOnlyOwnerSee();
 	Desc.bOwnerNoSee = Ds.GetOwnerNoSee();
@@ -101,7 +99,7 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 
 	Object.PrimitiveSceneData.SceneProxy = new FStaticMeshSceneProxy(Desc, false);
 
-	Scene->AddPrimitive(&Object.PrimitiveSceneDesc);
+	Scene.AddPrimitive(&Object.PrimitiveSceneDesc);
 
 	UserData = &Object;
 }
@@ -128,5 +126,9 @@ void FStaticMeshStateStreamImpl::Render_OnDestroy(const FStaticMeshStaticState& 
 		UserData->Release();
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+STATESTREAM_CREATOR_INSTANCE_WITH_DEPENDENCY(FStaticMeshStateStreamImpl, TransformStateStreamId)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

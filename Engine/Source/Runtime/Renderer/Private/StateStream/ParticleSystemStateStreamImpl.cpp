@@ -8,12 +8,15 @@
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleSystem.h"
 #include "ScenePrivate.h"
+#include "StateStreamCreator.h"
+#include "StateStreamManagerImpl.h"
+#include "TransformStateStream.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FParticleSystemObject::~FParticleSystemObject()
+FParticleSystemObjectCascade::~FParticleSystemObjectCascade()
 {
-	FScene& Scene = (FScene&)PrimitiveSceneData.SceneProxy->GetScene();
+	FSceneInterface& Scene = PrimitiveSceneData.SceneProxy->GetScene();
 	Scene.RemovePrimitive(&PrimitiveSceneDesc);
 
 	if (TransformObject)
@@ -23,13 +26,13 @@ FParticleSystemObject::~FParticleSystemObject()
 	}
 }
 
-void FParticleSystemObject::OnTransformObjectDirty()
+void FParticleSystemObjectCascade::OnTransformObjectDirty()
 {
 	FTransformObject::Info Info = TransformObject->GetInfo();
 	// TODO: Implement this to handle changing visibility and movement
 }
 
-void FParticleSystemObject::InitializeSystem(FParticleSystemSceneProxyDesc& OutDesc, const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds)
+void FParticleSystemObjectCascade::InitializeSystem(FParticleSystemSceneProxyDesc& OutDesc, const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds)
 {
 	if (Template == NULL)
 	{
@@ -41,7 +44,6 @@ void FParticleSystemObject::InitializeSystem(FParticleSystemSceneProxyDesc& OutD
 	float WarmupTickRate = Template->WarmupTickRate;
 	bool bIsViewRelevanceDirty = true;
 	bool bWasCompleted = false;
-	int32 LODLevel = 0;
 	EDetailMode DetailMode = DM_Medium;
 
 	const int32 GlobalDetailMode = PDM_Medium;//GetCurrentDetailMode();
@@ -149,7 +151,7 @@ void FParticleSystemObject::InitializeSystem(FParticleSystemSceneProxyDesc& OutD
 	LWCTile = FLargeWorldRenderScalar::GetTileFor(GetComponentTransform().GetLocation());
 }
 
-void FParticleSystemObject::Update()
+void FParticleSystemObjectCascade::Update()
 {
 	float DeltaTimeTick = 1.0f/30.0f;
 	bool bSuppressSpawning = false;
@@ -189,7 +191,7 @@ void FParticleSystemObject::Update()
 	bJustRegistered = false;
 }
 
-FParticleDynamicData* FParticleSystemObject::CreateDynamicData(ERHIFeatureLevel::Type InFeatureLevel)
+FParticleDynamicData* FParticleSystemObjectCascade::CreateDynamicData(ERHIFeatureLevel::Type InFeatureLevel)
 {
 	FParticleDynamicData* ParticleDynamicData = new FParticleDynamicData();
 
@@ -238,64 +240,64 @@ FParticleDynamicData* FParticleSystemObject::CreateDynamicData(ERHIFeatureLevel:
 	return ParticleDynamicData;
 }
 
-const FTransform& FParticleSystemObject::GetAsyncComponentToWorld() const { return TransformObject->GetInfo().WorldTransform; }
-UObject* FParticleSystemObject::GetDistributionData() const { return nullptr; }
-const FTransform& FParticleSystemObject::GetComponentTransform() const { return TransformObject->GetInfo().WorldTransform; }
-FRotator FParticleSystemObject::GetComponentRotation() const { return {}; }
-const FTransform& FParticleSystemObject::GetComponentToWorld() const { return TransformObject->GetInfo().WorldTransform; }
-const FBoxSphereBounds& FParticleSystemObject::GetBounds() const { return PrimitiveSceneDesc.Bounds; }
-TWeakObjectPtr<UWorld> FParticleSystemObject::GetWeakWorld() const { return {}; }
-bool FParticleSystemObject::HasWorld() const { return true; }
-bool FParticleSystemObject::HasWorldSettings() const { return {}; }
-bool FParticleSystemObject::IsGameWorld() const { return true; }
-float FParticleSystemObject::GetWorldTimeSeconds() const { return {}; }
-float FParticleSystemObject::GetWorldEffectiveTimeDilation() const { return {}; }
-FIntVector FParticleSystemObject::GetWorldOriginLocation() const { return {}; }
-FSceneInterface* FParticleSystemObject::GetScene() const { return {}; }
-bool FParticleSystemObject::GetFloatParameter(const FName InName, float& OutFloat) { return {}; }
-const FVector3f& FParticleSystemObject::GetLWCTile() const { return LWCTile; }
-FString FParticleSystemObject::GetName() const { return {}; }
-FString FParticleSystemObject::GetFullName() const { return {}; }
-FString FParticleSystemObject::GetPathName() const { return {}; }
-bool FParticleSystemObject::IsActive() const { return {}; }
-bool FParticleSystemObject::IsValidLowLevel() const { return {}; }
-TArrayView<const FParticleSysParam> FParticleSystemObject::GetAsyncInstanceParameters() { return {}; }
-int32 FParticleSystemObject::GetCurrentDetailMode() const { return {}; }
-int32 FParticleSystemObject::GetCurrentLODIndex() const { return {}; }
-const FVector& FParticleSystemObject::GetPartSysVelocity() const { return FVector::ZeroVector; }
-const FVector& FParticleSystemObject::GetOldPosition() const { return FVector::ZeroVector; }
-FFXSystem* FParticleSystemObject::GetFXSystem() const { return {}; }
-const UParticleSystem* FParticleSystemObject::GetTemplate() const { return Template; }
-TArrayView<const FParticleSysParam> FParticleSystemObject::GetInstanceParameters() const { return {}; }
-TArrayView<FParticleEmitterInstance*> FParticleSystemObject::GetEmitterInstances() const { return {}; }
-TArrayView<TObjectPtr<UMaterialInterface>> FParticleSystemObject::GetEmitterMaterials() const { return {}; }
-FPrimitiveSceneProxy* FParticleSystemObject::GetSceneProxy() const { return PrimitiveSceneData.SceneProxy; }
-bool FParticleSystemObject::GetIsWarmingUp() const { return {}; }
-bool FParticleSystemObject::GetJustRegistered() const { return bJustRegistered; }
-float FParticleSystemObject::GetWarmupTime() const { return {}; }
-float FParticleSystemObject::GetEmitterDelay() const { return {}; }
-FRandomStream& FParticleSystemObject::GetRandomStream() { return RandomStream; }
-void FParticleSystemObject::SetComponentToWorld(const FTransform& NewComponentToWorld) { }
-void FParticleSystemObject::DeactivateNextTick() { }
-UParticleSystemComponent* FParticleSystemObject::AsComponent() const { return {}; }
-void FParticleSystemObject::ReportEventSpawn(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData) { }
-void FParticleSystemObject::ReportEventDeath(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime) { }
-void FParticleSystemObject::ReportEventCollision(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InDirection, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime, const FVector InNormal, const float InTime, const int32 InItem, const FName InBoneName, UPhysicalMaterial* PhysMat) { }
-void FParticleSystemObject::ReportEventBurst(const FName InEventName, const float InEmitterTime, const int32 ParticleCount, const FVector InLocation, const TArray<class UParticleModuleEventSendToGame*>& InEventData) { }
-TArrayView<FParticleEventSpawnData> FParticleSystemObject::GetSpawnEvents() const { return {}; }
-TArrayView<FParticleEventDeathData> FParticleSystemObject::GetDeathEvents() const { return {}; }
-TArrayView<FParticleEventCollideData> FParticleSystemObject::GetCollisionEvents() const { return {}; }
-TArrayView<FParticleEventBurstData> FParticleSystemObject::GetBurstEvents() const { return {}; }
-TArrayView<FParticleEventKismetData> FParticleSystemObject::GetKismetEvents() const { return {}; }
+const FTransform& FParticleSystemObjectCascade::GetAsyncComponentToWorld() const { return TransformObject->GetInfo().WorldTransform; }
+UObject* FParticleSystemObjectCascade::GetDistributionData() const { return nullptr; }
+const FTransform& FParticleSystemObjectCascade::GetComponentTransform() const { return TransformObject->GetInfo().WorldTransform; }
+FRotator FParticleSystemObjectCascade::GetComponentRotation() const { return {}; }
+const FTransform& FParticleSystemObjectCascade::GetComponentToWorld() const { return TransformObject->GetInfo().WorldTransform; }
+const FBoxSphereBounds& FParticleSystemObjectCascade::GetBounds() const { return PrimitiveSceneDesc.Bounds; }
+TWeakObjectPtr<UWorld> FParticleSystemObjectCascade::GetWeakWorld() const { return {}; }
+bool FParticleSystemObjectCascade::HasWorld() const { return true; }
+bool FParticleSystemObjectCascade::HasWorldSettings() const { return {}; }
+bool FParticleSystemObjectCascade::IsGameWorld() const { return true; }
+float FParticleSystemObjectCascade::GetWorldTimeSeconds() const { return {}; }
+float FParticleSystemObjectCascade::GetWorldEffectiveTimeDilation() const { return {}; }
+FIntVector FParticleSystemObjectCascade::GetWorldOriginLocation() const { return {}; }
+FSceneInterface* FParticleSystemObjectCascade::GetScene() const { return &PrimitiveSceneData.SceneProxy->GetScene(); }
+bool FParticleSystemObjectCascade::GetFloatParameter(const FName InName, float& OutFloat) { return {}; }
+const FVector3f& FParticleSystemObjectCascade::GetLWCTile() const { return LWCTile; }
+FString FParticleSystemObjectCascade::GetName() const { return {}; }
+FString FParticleSystemObjectCascade::GetFullName() const { return {}; }
+FString FParticleSystemObjectCascade::GetPathName() const { return {}; }
+bool FParticleSystemObjectCascade::IsActive() const { return {}; }
+bool FParticleSystemObjectCascade::IsValidLowLevel() const { return {}; }
+TArrayView<const FParticleSysParam> FParticleSystemObjectCascade::GetAsyncInstanceParameters() { return {}; }
+int32 FParticleSystemObjectCascade::GetCurrentDetailMode() const { return {}; }
+int32 FParticleSystemObjectCascade::GetCurrentLODIndex() const { return {}; }
+const FVector& FParticleSystemObjectCascade::GetPartSysVelocity() const { return FVector::ZeroVector; }
+const FVector& FParticleSystemObjectCascade::GetOldPosition() const { return FVector::ZeroVector; }
+FFXSystem* FParticleSystemObjectCascade::GetFXSystem() const { return {}; }
+const UParticleSystem* FParticleSystemObjectCascade::GetTemplate() const { return Template; }
+TArrayView<const FParticleSysParam> FParticleSystemObjectCascade::GetInstanceParameters() const { return {}; }
+TArrayView<FParticleEmitterInstance*> FParticleSystemObjectCascade::GetEmitterInstances() const { return {}; }
+TArrayView<TObjectPtr<UMaterialInterface>> FParticleSystemObjectCascade::GetEmitterMaterials() const { return {}; }
+FPrimitiveSceneProxy* FParticleSystemObjectCascade::GetSceneProxy() const { return PrimitiveSceneData.SceneProxy; }
+bool FParticleSystemObjectCascade::GetIsWarmingUp() const { return {}; }
+bool FParticleSystemObjectCascade::GetJustRegistered() const { return bJustRegistered; }
+float FParticleSystemObjectCascade::GetWarmupTime() const { return {}; }
+float FParticleSystemObjectCascade::GetEmitterDelay() const { return {}; }
+FRandomStream& FParticleSystemObjectCascade::GetRandomStream() { return RandomStream; }
+void FParticleSystemObjectCascade::SetComponentToWorld(const FTransform& NewComponentToWorld) { }
+void FParticleSystemObjectCascade::DeactivateNextTick() { }
+UParticleSystemComponent* FParticleSystemObjectCascade::AsComponent() const { return {}; }
+void FParticleSystemObjectCascade::ReportEventSpawn(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData) { }
+void FParticleSystemObjectCascade::ReportEventDeath(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime) { }
+void FParticleSystemObjectCascade::ReportEventCollision(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InDirection, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime, const FVector InNormal, const float InTime, const int32 InItem, const FName InBoneName, UPhysicalMaterial* PhysMat) { }
+void FParticleSystemObjectCascade::ReportEventBurst(const FName InEventName, const float InEmitterTime, const int32 ParticleCount, const FVector InLocation, const TArray<class UParticleModuleEventSendToGame*>& InEventData) { }
+TArrayView<FParticleEventSpawnData> FParticleSystemObjectCascade::GetSpawnEvents() const { return {}; }
+TArrayView<FParticleEventDeathData> FParticleSystemObjectCascade::GetDeathEvents() const { return {}; }
+TArrayView<FParticleEventCollideData> FParticleSystemObjectCascade::GetCollisionEvents() const { return {}; }
+TArrayView<FParticleEventBurstData> FParticleSystemObjectCascade::GetBurstEvents() const { return {}; }
+TArrayView<FParticleEventKismetData> FParticleSystemObjectCascade::GetKismetEvents() const { return {}; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FParticleSystemStateStreamImpl::FParticleSystemStateStreamImpl(FScene* InScene)
+FParticleSystemStateStreamCascade::FParticleSystemStateStreamCascade(FSceneInterface& InScene)
 :	Scene(InScene)
 {
 }
 
-void FParticleSystemStateStreamImpl::SetTransformObject(FParticleSystemObject& Object, const FParticleSystemDynamicState& Ds)
+void FParticleSystemStateStreamCascade::SetTransformObject(FParticleSystemObjectCascade& Object, const FParticleSystemDynamicState& Ds)
 {
 	if (Object.TransformObject)
 	{
@@ -313,11 +315,11 @@ void FParticleSystemStateStreamImpl::SetTransformObject(FParticleSystemObject& O
 	}
 }
 
-void FParticleSystemStateStreamImpl::Render_OnCreate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData, bool IsDestroyedInSameFrame)
+void FParticleSystemStateStreamCascade::Render_OnCreate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData, bool IsDestroyedInSameFrame)
 {
 	check(!UserData);
 
-	FParticleSystemObject& Object = *new FParticleSystemObject();
+	FParticleSystemObjectCascade& Object = *new FParticleSystemObjectCascade();
 	Object.AddRef();
 
 	SetTransformObject(Object, Ds);
@@ -332,22 +334,19 @@ void FParticleSystemStateStreamImpl::Render_OnCreate(const FParticleSystemStatic
 	//	LocalBounds = Mesh->GetBounds();
 	//}	
 
-	UWorld& World = *Scene->World;
-
-
 	Object.PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	Object.PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetLocation();
 	Object.PrimitiveSceneDesc.PrimitiveSceneData = &Object.PrimitiveSceneData;
 	Object.PrimitiveSceneDesc.LocalBounds = LocalBounds;
 	Object.PrimitiveSceneDesc.Bounds = LocalBounds.TransformBy(Transform);
 
+	UParticleSystem* Asset = static_cast<UParticleSystem*>(Ds.GetSystemAsset());
 	FParticleSystemSceneProxyDesc Desc;
-	Desc.SystemAsset = Ds.GetSystemAsset();
+	Desc.SystemAsset = Asset;
 	//Desc.OverrideMaterials = const_cast<TArray<TObjectPtr<UMaterialInterface>>&>(Ds.GetOverrideMaterials());
 	Desc.CustomPrimitiveData = &Object.CustomPrimitiveData;
-	Desc.Scene = Scene;
-	Desc.World = &World;
-	Desc.FeatureLevel = World.GetFeatureLevel();
+	Desc.Scene = &Scene;
+	Desc.FeatureLevel = Scene.GetFeatureLevel();
 	Desc.bIsVisible = Info.bVisible;
 	//Desc.MaterialRelevance.Raw = Ss.GetMaterialRelevance();
 
@@ -361,24 +360,24 @@ void FParticleSystemStateStreamImpl::Render_OnCreate(const FParticleSystemStatic
 	//Desc.TextureStreamingTransformScale = Transform.GetMaximumAxisScale();
 	#endif
 
-	Object.Template = Ds.GetSystemAsset();
+	Object.Template = Asset;
 	Object.InitializeSystem(Desc, Ss, Ds);
 
 	Object.PrimitiveSceneData.SceneProxy = new FParticleSystemSceneProxy(Desc);
-	Scene->AddPrimitive(&Object.PrimitiveSceneDesc);
+	Scene.AddPrimitive(&Object.PrimitiveSceneDesc);
 
 	UserData = &Object;
 	Objects.Add(&Object);
 }
 
-void FParticleSystemStateStreamImpl::Render_OnUpdate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData)
+void FParticleSystemStateStreamCascade::Render_OnUpdate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData)
 {
 	if (!UserData)
 	{
 		return;
 	}
 
-	FParticleSystemObject& Object = *UserData;
+	FParticleSystemObjectCascade& Object = *UserData;
 
 	if (Ds.TransformModified())
 	{
@@ -386,7 +385,7 @@ void FParticleSystemStateStreamImpl::Render_OnUpdate(const FParticleSystemStatic
 	}
 }
 
-void FParticleSystemStateStreamImpl::Render_OnDestroy(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObject*& UserData)
+void FParticleSystemStateStreamCascade::Render_OnDestroy(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData)
 {
 	if (UserData)
 	{
@@ -396,14 +395,39 @@ void FParticleSystemStateStreamImpl::Render_OnDestroy(const FParticleSystemStati
 	}
 }
 
-void FParticleSystemStateStreamImpl::Render_PostUpdate()
+void FParticleSystemStateStreamCascade::Render_PostUpdate()
 {
-	TStateStream<FParticleSystemStateStreamSettings>::Render_PostUpdate();
+	TStateStream<FParticleSystemStateStreamSettingsCascade>::Render_PostUpdate();
 
-	for (FParticleSystemObject* Object : Objects)
+	for (FParticleSystemObjectCascade* Object : Objects)
 	{
 		Object->Update();
 	}
 }
+
+STATESTREAM_CREATOR_INSTANCE_WITH_FUNC(FParticleSystemStateStreamCascade, [](const FStateStreamRegisterContext& Context, FParticleSystemStateStreamCascade& Impl)
+	{
+		Context.RegisterDependency(ParticleSystemStateStreamCascadeId, TransformStateStreamId);
+		static_cast<FParticleSystemStateStreamImpl*>(Context.Manager.Render_GetStream(ParticleSystemStateStreamId))->CascadeBackend = &Impl;
+	})
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FParticleSystemHandle FParticleSystemStateStreamImpl::Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds)
+{
+	if (Cast<UParticleSystem>(Ds.GetSystemAsset()))
+		return CascadeBackend->Game_CreateInstance(Ss, Ds);
+	check(OtherBackend);
+	if (OtherBackend)
+		return OtherBackend->Game_CreateInstance(Ss, Ds);
+	return {};
+}
+
+void FParticleSystemStateStreamImpl::SetOtherBackend(IParticleSystemStateStream* Other)
+{
+	OtherBackend = Other;
+}
+
+STATESTREAM_CREATOR_INSTANCE(FParticleSystemStateStreamImpl)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

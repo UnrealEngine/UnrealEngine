@@ -82,6 +82,7 @@
 #include "StateStream/SkinnedMeshStateStreamImpl.h"
 #include "StateStream/StaticMeshStateStreamImpl.h"
 #include "StateStream/ParticleSystemStateStreamImpl.h"
+#include "StateStreamCreator.h"
 #include "StateStreamManagerImpl.h"
 #include "SceneCulling/SceneCulling.h"
 #include "TransformStateStreamImpl.h"
@@ -7157,28 +7158,17 @@ void FRendererModule::RemoveScene(FSceneInterface* Scene)
 #if WITH_STATE_STREAM
 IStateStreamManager* FRendererModule::AllocateStateStream(UWorld* World)
 {
-	FScene* Scene = (FScene*)World->Scene; // TODO: Check if really FScene?
+	FSceneInterface* Scene = World->Scene;
 	FStateStreamManagerImpl* Manager = new FStateStreamManagerImpl();
-
-	FTransformStateStreamImpl& TransformStreamImpl = *new FTransformStateStreamImpl();
-	FStaticMeshStateStreamImpl& StaticMeshStreamImpl = *new FStaticMeshStateStreamImpl(Scene);
-	FSkinnedMeshStateStreamImpl& SkinnedMeshStreamImpl = *new FSkinnedMeshStateStreamImpl(Scene);
-	FParticleSystemStateStreamImpl& ParticleSystemStreamImpl = *new FParticleSystemStateStreamImpl(Scene);
-	Manager->Render_Register(TransformStreamImpl, true);
-	Manager->Render_Register(StaticMeshStreamImpl, true);
-	Manager->Render_Register(SkinnedMeshStreamImpl, true);
-	Manager->Render_Register(ParticleSystemStreamImpl, true);
-
-	Manager->Render_RegisterDependency(StaticMeshStreamImpl, TransformStreamImpl);
-	Manager->Render_RegisterDependency(SkinnedMeshStreamImpl, TransformStreamImpl);
-	Manager->Render_RegisterDependency(ParticleSystemStreamImpl, TransformStreamImpl);
-
+	FStateStreamCreator::RegisterStateStreams(FStateStreamRegisterContext{*Manager, Scene});
 	return Manager;
 }
 
 void FRendererModule::FreeStateStream(IStateStreamManager* Manager)
 {
-	delete static_cast<FStateStreamManagerImpl*>(Manager);
+	FStateStreamManagerImpl* ManagerImpl = static_cast<FStateStreamManagerImpl*>(Manager);
+	FStateStreamCreator::UnregisterStateStreams(FStateStreamUnregisterContext{*ManagerImpl});
+	delete ManagerImpl;
 }
 #endif
 
