@@ -835,6 +835,18 @@ public:
 
 private:
 #if WITH_EDITOR
+	/**
+	 * Returns a bool indicating that the class the object (specified by ExportIndex) was saved with matches the class
+	 * that it was created with. Most commonly this returns false when native user (non-coreuobject) code has required
+	 * a specific class of a specific type
+	 */
+	 bool DoesSavedClassMatchActualClass(int32 ExportIndex) const;
+	
+	/** 
+	 * Helper that returns the current object (import or export) specified by package index. Does not attempt to resolve the object.
+	 * See related function: IndexToObject. 
+	 */
+	const UObject* GetCurrentObjectAtIndex(FPackageIndex ObjectIndex) const;
 
 	/**
 	 * Nulls duplicated exports and fixes indexes in ExportMap to point to original objects instead of duplicates.
