@@ -114,6 +114,7 @@ bool UHierarchyTable::UnregisterOnEntryAdded(const FDelegateHandle& Handle)
 {
 	return OnEntryAdded.Remove(Handle);
 }
+#endif //WITH_EDITOR
 
 FInstancedStruct UHierarchyTable::CreateDefaultValue() const
 {
@@ -131,7 +132,6 @@ const FHierarchyTableEntryData* const UHierarchyTable::GetTableEntry(const int32
 	}
 	return nullptr;
 }
-#endif //WITH_EDITOR
 
 FHierarchyTableEntryData* const UHierarchyTable::GetMutableTableEntry(const int32 EntryIndex)
 {
