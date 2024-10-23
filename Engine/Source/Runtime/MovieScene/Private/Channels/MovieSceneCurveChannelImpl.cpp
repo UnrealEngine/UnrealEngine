@@ -918,7 +918,7 @@ void TMovieSceneCurveChannelImpl<ChannelType>::RemapMusicalFrameTimes(ChannelTyp
 		NewPreviousTime = NewThisTime;
 	}
 
-	if (MovedItems.Num() > 0 && InChannel && InChannel->OnKeyMovedEvent().IsBound())
+	if (MovedItems.Num() > 0 && InChannel->OnKeyMovedEvent().IsBound())
 	{
 		InChannel->OnKeyMovedEvent().Broadcast(InChannel, MovedItems);
 	}
