@@ -772,13 +772,19 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 					const FVector ComponentDeltaLocation = CurrentTransform.GetTranslation() - PreviousTransform.GetTranslation();
 					const FVector ComponentLinearVelocity = ComponentDeltaLocation / DeltaSeconds;
 					// Apply acceleration that opposed velocity (basically 'drag')
-					FVector ApplyLinearAcc = WorldVectorToSpaceNoScale(SimulationSpace, -ComponentLinearVelocity, CompWorldSpaceTM, BaseBoneTM) * UseComponentLinearVelScale;
+					FVector LinearAccelToApply = WorldVectorToSpaceNoScale(SimulationSpace, -ComponentLinearVelocity, CompWorldSpaceTM, BaseBoneTM) * UseComponentLinearVelScale;
 
 					// Calc linear acceleration
 					const FVector ComponentLinearAcceleration = (ComponentLinearVelocity - PreviousComponentLinearVelocity) / DeltaSeconds;
 					PreviousComponentLinearVelocity = ComponentLinearVelocity;
 					// Apply opposite acceleration to bodies
-					ApplyLinearAcc += WorldVectorToSpaceNoScale(SimulationSpace, -ComponentLinearAcceleration, CompWorldSpaceTM, BaseBoneTM) * UseComponentLinearAccScale;
+					LinearAccelToApply += WorldVectorToSpaceNoScale(SimulationSpace, -ComponentLinearAcceleration, CompWorldSpaceTM, BaseBoneTM) * UseComponentLinearAccScale;
+
+					// Clamp if desired
+					if (!UseComponentAppliedLinearAccClamp.IsNearlyZero())
+					{
+						LinearAccelToApply = LinearAccelToApply.BoundToBox(-UseComponentAppliedLinearAccClamp, UseComponentAppliedLinearAccClamp);
+					}
 
 					// Iterate over bodies
 					for (const FOutputBoneData& OutputData : OutputBoneData)
@@ -789,22 +795,11 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 						if (BodyData.bIsSimulated)
 						{
 							ImmediatePhysics::FActorHandle* Body = Bodies[BodyIndex];
-
-							// Apply 
 							const double BodyInvMass = Body->GetInverseMass();
 							if (BodyInvMass > 0.0)
 							{
-								// Final desired acceleration to apply to body
-								FVector FinalBodyLinearAcc = ApplyLinearAcc;
-
-								// Clamp if desired
-								if (!UseComponentAppliedLinearAccClamp.IsNearlyZero())
-								{
-									FinalBodyLinearAcc = FinalBodyLinearAcc.BoundToBox(-UseComponentAppliedLinearAccClamp, UseComponentAppliedLinearAccClamp);
-								}
-
 								// Apply to body
-								Body->AddForce(FinalBodyLinearAcc / BodyInvMass);
+								Body->AddForce(LinearAccelToApply / BodyInvMass);
 							}
 						}
 					}
