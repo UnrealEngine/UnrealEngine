@@ -1851,6 +1851,12 @@ namespace uba
 					logger.Info(L"  ----------- Detours stats -----------");
 					processStats.Print(logger, m_traceView.frequency);
 				}
+				else if (processStats.peakMemory)
+				{
+					logger.Info(L"");
+					logger.Info(L"  ----------- Process stats -----------");
+					processStats.Print(logger, m_traceView.frequency);
+				}
 
 				if (!sessionStats.IsEmpty())
 				{

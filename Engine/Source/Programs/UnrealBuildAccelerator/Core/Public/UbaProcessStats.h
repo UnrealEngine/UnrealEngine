@@ -64,7 +64,8 @@ namespace uba
 		AtomicU64 wallTime;
 		AtomicU64 cpuTime;
 
-		AtomicU64 usedMemory;
+		AtomicU64 detoursMemory;
+		AtomicU64 peakMemory;
 
 		AtomicU64 hostTotalTime;
 
@@ -90,12 +91,13 @@ namespace uba
 			UBA_PROCESS_STATS
 			#undef UBA_PROCESS_STAT
 
-			writer.WriteU64(startupTime);
-			writer.WriteU64(exitTime);
-			writer.WriteU64(wallTime);
-			writer.WriteU64(cpuTime);
-			writer.WriteU32(u32(usedMemory));
-			writer.WriteU64(hostTotalTime);
+			writer.Write7BitEncoded(startupTime);
+			writer.Write7BitEncoded(exitTime);
+			writer.Write7BitEncoded(wallTime);
+			writer.Write7BitEncoded(cpuTime);
+			writer.Write7BitEncoded(detoursMemory);
+			writer.Write7BitEncoded(peakMemory);
+			writer.Write7BitEncoded(hostTotalTime);
 		}
 	};
 

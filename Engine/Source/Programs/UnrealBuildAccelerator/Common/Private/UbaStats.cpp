@@ -21,29 +21,36 @@ namespace uba
 
 	void ProcessStats::Print(Logger& logger, u64 frequency)
 	{
-		logger.Info(TC("  Total              %8u %9s"), GetTotalCount(), TimeToText(GetTotalTime(), false, frequency).str);
-		logger.Info(TC("  WaitOnResponse     %8u %9s"), waitOnResponse.count.load(), TimeToText(waitOnResponse.time, false, frequency).str);
-		logger.Info(TC("  Host                %17s"), TimeToText(hostTotalTime, false, frequency).str);
-		logger.Info(TC(""));
-
-		struct Stat { const char* name; u64 nameLen; const Timer& timer; };
-		Stat stats[] =
+		if (hostTotalTime)
 		{
-			#define UBA_PROCESS_STAT(T, ver) { #T, sizeof(#T), T },
-			UBA_PROCESS_STATS
-			#undef UBA_PROCESS_STAT
-		};
+			logger.Info(TC("  Total              %8u %9s"), GetTotalCount(), TimeToText(GetTotalTime(), false, frequency).str);
+			logger.Info(TC("  WaitOnResponse     %8u %9s"), waitOnResponse.count.load(), TimeToText(waitOnResponse.time, false, frequency).str);
+			logger.Info(TC("  Host                %17s"), TimeToText(hostTotalTime, false, frequency).str);
+			logger.Info(TC(""));
 
-		for (Stat& s : stats)
-			if (s.timer.count)
-				logger.Info(TC("  %c") PERCENT_HS TC("%s %8u %9s"), ToUpper(s.name[0]), s.name + 1, EmptyCharArray + s.nameLen, s.timer.count.load(), TimeToText(s.timer.time, false, frequency).str);
+			struct Stat { const char* name; u64 nameLen; const Timer& timer; };
+			Stat stats[] =
+			{
+				#define UBA_PROCESS_STAT(T, ver) { #T, sizeof(#T), T },
+				UBA_PROCESS_STATS
+				#undef UBA_PROCESS_STAT
+			};
 
-		logger.Info(TC(""));
+			for (Stat& s : stats)
+				if (s.timer.count)
+					logger.Info(TC("  %c") PERCENT_HS TC("%s %8u %9s"), ToUpper(s.name[0]), s.name + 1, EmptyCharArray + s.nameLen, s.timer.count.load(), TimeToText(s.timer.time, false, frequency).str);
 
-		logger.Info(TC("  HighestMem                  %9s"), BytesToText(usedMemory).str);
-		logger.Info(TC("  Startup Time                %9s"), TimeToText(startupTime, false, frequency).str);
-		logger.Info(TC("  Exit Time                   %9s"), TimeToText(exitTime, false, frequency).str);
-		logger.Info(TC("  CPU Time                    %9s"), TimeToText(cpuTime, false, frequency).str);
+			logger.Info(TC(""));
+
+			logger.Info(TC("  Startup Time                %9s"), TimeToText(startupTime, false, frequency).str);
+			logger.Info(TC("  Exit Time                   %9s"), TimeToText(exitTime, false, frequency).str);
+			if (detoursMemory)
+				logger.Info(TC("  DetoursMem                  %9s"), BytesToText(detoursMemory).str);
+		}
+		if (peakMemory)
+			logger.Info(TC("  PeakMem                     %9s"), BytesToText(peakMemory).str);
+		if (cpuTime)
+			logger.Info(TC("  CPU Time                    %9s"), TimeToText(cpuTime, false, frequency).str);
 		logger.Info(TC("  Wall Time                   %9s"), TimeToText(wallTime, false, frequency).str);
 	}
 
@@ -83,12 +90,25 @@ namespace uba
 			#undef UBA_PROCESS_STAT
 		}
 
-		startupTime = reader.ReadU64();
-		exitTime = reader.ReadU64();
-		wallTime = reader.ReadU64();
-		cpuTime = reader.ReadU64();
-		usedMemory = reader.ReadU32();
-		hostTotalTime = reader.ReadU64();
+		if (version >= 37)
+		{
+			startupTime = reader.Read7BitEncoded();
+			exitTime = reader.Read7BitEncoded();
+			wallTime = reader.Read7BitEncoded();
+			cpuTime = reader.Read7BitEncoded();
+			detoursMemory = reader.Read7BitEncoded();
+			peakMemory = reader.Read7BitEncoded();
+			hostTotalTime = reader.Read7BitEncoded();
+		}
+		else
+		{
+			startupTime = reader.ReadU64();
+			exitTime = reader.ReadU64();
+			wallTime = reader.ReadU64();
+			cpuTime = reader.ReadU64();
+			detoursMemory = reader.ReadU32();
+			hostTotalTime = reader.ReadU64();
+		}
 	}
 
 	void ProcessStats::Add(const ProcessStats& other)
@@ -103,7 +123,8 @@ namespace uba
 		exitTime += other.exitTime;
 		wallTime += other.wallTime;
 		cpuTime += other.cpuTime;
-		usedMemory = Max(usedMemory, other.usedMemory);
+		detoursMemory = Max(detoursMemory, other.detoursMemory);
+		peakMemory = Max(peakMemory, other.peakMemory);
 		hostTotalTime += other.hostTotalTime;
 	}
 

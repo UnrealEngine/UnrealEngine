@@ -10,7 +10,7 @@
 #if PLATFORM_WINDOWS
 #include "UbaDetoursPayload.h"
 #include <winternl.h>
-//#include <Psapi.h>
+#include <Psapi.h>
 #include <detours/detours.h>
 #else
 #include <wchar.h>
@@ -1994,6 +1994,10 @@ namespace uba
 #if PLATFORM_WINDOWS
 
 		auto closeHandleGuard = MakeGuard([&]() { CloseHandle((HANDLE)handle); });
+
+		PROCESS_MEMORY_COUNTERS mem;
+		if (GetProcessMemoryInfo((HANDLE)handle, &mem, sizeof(mem)))
+			m_processStats.peakMemory = mem.PeakWorkingSetSize;
 
 		bool hadTimeout = false;
 		if (cancel)

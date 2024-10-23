@@ -511,7 +511,7 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	if (g_trackInputsMem)
 		SendInput();
 
-	g_stats.usedMemory = u32(g_memoryBlock.writtenSize);
+	g_stats.detoursMemory = g_memoryBlock.writtenSize; // + g_directoryTable.m_memorySize + g_mappedFileTable.m_memPosition;
 
 	SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 	BinaryWriter writer;
@@ -538,7 +538,15 @@ void DetourAttachFunction(void** trueFunc, void* detouredFunc, const char* funcN
 	auto error = DetourAttach(trueFunc, detouredFunc);
 	if (error == NO_ERROR)
 		return;
-	Rpc_WriteLogf(L"Failed to detour %hs", funcName);
+	const char* errorString = "Unknown error";
+	switch (error)
+	{
+	case ERROR_INVALID_BLOCK: errorString = "The function referenced is too small to be detoured."; break;
+	case ERROR_INVALID_HANDLE: errorString = "The ppPointer parameter is NULL or points to a NULL pointer."; break;
+	case ERROR_INVALID_OPERATION: errorString = "No pending transaction exists."; break;
+	case ERROR_NOT_ENOUGH_MEMORY: errorString = "Not enough memory exists to complete the operation."; break;
+	}
+	Rpc_WriteLogf(L"Failed to detour %hs (%hs)", funcName, errorString);
 	ExitProcess(error);
 }
 
