@@ -2,7 +2,7 @@
 
 #include "SIoStoreAnalysisTab.h"
 #include "SIoStoreAnalysisReadSizeHistogramView.h"
-#include "SIoStoreAnalysisActivityView.h"
+#include "SIoStoreActivityTableTreeView.h"
 #include "Model/IoStoreInsightsProvider.h"
 #include "ViewModels/IoStoreInsightsTrack.h"
 #include "Widgets/Text/STextBlock.h"
@@ -68,16 +68,17 @@ namespace UE::IoStoreInsights
 		};
 
 		// add the view modes
+		TSharedRef<FIoStoreActivityTable> ActivityTable = MakeShared<FIoStoreActivityTable>();
+		ActivityTable->Reset();
+		AddViewMode(EViewMode::ReadActivity, LOCTEXT("ViewMode_ReadActivity", "Read Activity"))
+		[
+			SAssignNew(ActivityTableTreeView, SActivityTableTreeView, ActivityTable )
+		];
+
 		AddViewMode(EViewMode::ReadSizes, LOCTEXT("ViewMode_ReadSizes", "Read Size Histogram"))
 		[
 			SAssignNew(ReadSizeHistogramView, SIoStoreAnalysisReadSizeHistogramView)
 				.ListItemsSource(&ReadSizeHistogramItems)
-		];
-
-		AddViewMode(EViewMode::ReadActivity, LOCTEXT("ViewMode_ReadActivity", "Read Activity"))
-		[
-			SAssignNew(ActivityInfoTreeView, SIoStoreAnalysisActivityView)
-				.TreeItemsSource(&ActivityInfoArray)
 		];
 
 		// update the data
@@ -115,7 +116,7 @@ namespace UE::IoStoreInsights
 		AnalysisSession = InAnalysisSession;
 		SharedStatePtr = InSharedStatePtr;
 		ReadSizeHistogramView->SetAnalysisSession(AnalysisSession);
-		ActivityInfoTreeView->SetAnalysisSession(AnalysisSession);
+		ActivityTableTreeView->SetAnalysisSession(AnalysisSession);
 
 		if (InTimingViewSession)
 		{
@@ -223,11 +224,8 @@ namespace UE::IoStoreInsights
 			}
 		}
 
-
 		ReadSizeHistogramView->RebuildList();
-
-		ActivityInfoTreeView->ApplySort();
-		ActivityInfoTreeView->RebuildList();
+		ActivityTableTreeView->SetRange(StartTime, EndTime);
 	}
 
 
@@ -243,13 +241,9 @@ namespace UE::IoStoreInsights
 		TMap<uint64,TSharedPtr<Private::FReadSizeHistogramItem>> QuantizedSizeToHisogramItemMap;
 		ReadSizeHistogramItems.Reset();
 
-		TMap<uint32,TArray<const FIoStoreActivity*>> DataSourceToActivityMap;
-		ActivityInfoArray.Reset();
-
-
-		Provider->EnumerateIoStoreRequests([this, &DataSourceToActivityMap, &TotalReads, &MinQuantizedReadSize, &MaxQuantizedReadSize, &QuantizedSizeToHisogramItemMap](const FIoStoreRequest& IoStoreRequest, const IIoStoreInsightsProvider::Timeline& Timeline)
+		Provider->EnumerateIoStoreRequests([this, &TotalReads, &MinQuantizedReadSize, &MaxQuantizedReadSize, &QuantizedSizeToHisogramItemMap](const FIoStoreRequest& IoStoreRequest, const IIoStoreInsightsProvider::Timeline& Timeline)
 		{
-			Timeline.EnumerateEvents(StartTime, EndTime, [this, &DataSourceToActivityMap, &TotalReads, &MinQuantizedReadSize, &MaxQuantizedReadSize, &QuantizedSizeToHisogramItemMap](double EventStartTime, double EventEndTime, uint32 EventDepth, const FIoStoreActivity* IoStoreActivity)
+			Timeline.EnumerateEvents(StartTime, EndTime, [this, &TotalReads, &MinQuantizedReadSize, &MaxQuantizedReadSize, &QuantizedSizeToHisogramItemMap](double EventStartTime, double EventEndTime, uint32 EventDepth, const FIoStoreActivity* IoStoreActivity)
 			{
 				if (IoStoreActivity->ActivityType == EIoStoreActivityType::Request_Read && IoStoreActivity->EndTime > 0 && !IoStoreActivity->Failed)
 				{
@@ -279,22 +273,6 @@ namespace UE::IoStoreInsights
 					HistogramItem->Count++;
 					HistogramItem->MinDuration = FMath::Min(Duration, HistogramItem->MinDuration);
 					HistogramItem->MaxDuration = FMath::Max(Duration, HistogramItem->MaxDuration);
-
-					// collect the activities associated with the package or other data source
-					uint32 SourceHash;
-					if (*IoStoreActivity->IoStoreRequest->PackageName)
-					{
-						SourceHash = PointerHash(IoStoreActivity->IoStoreRequest->PackageName);
-					}
-					else if (*IoStoreActivity->IoStoreRequest->ExtraTag)
-					{
-						SourceHash = PointerHash(IoStoreActivity->IoStoreRequest->ExtraTag);
-					}
-					else
-					{
-						SourceHash = GetTypeHash(IoStoreActivity->IoStoreRequest->PackageId);
-					}
-					DataSourceToActivityMap.FindOrAdd(SourceHash).Add(IoStoreActivity);
 				}
 
 				return TraceServices::EEventEnumerate::Continue;
@@ -332,65 +310,6 @@ namespace UE::IoStoreInsights
 		for (const TSharedPtr<Private::FReadSizeHistogramItem>& HistogramItem : ReadSizeHistogramItems)
 		{
 			HistogramItem->CountAsPctNormalized = HistogramItem->CountAsPct * (1.0f / MaxPct);
-		}
-
-		// build the tree
-		for (const auto& Itr : DataSourceToActivityMap)
-		{
-			const TArray<const FIoStoreActivity*>& Activities = Itr.Value;
-			if (Activities.Num() == 0)
-			{
-				continue;
-			}
-			const FIoStoreActivity* FirstActivity = Activities[0];
-
-			// prepare parent information, based on the first activity
-			FStringBuilderBase PackageNameAndTag;
-			if (*FirstActivity->IoStoreRequest->PackageName)
-			{
-				PackageNameAndTag.Append(FirstActivity->IoStoreRequest->PackageName);
-			}
-			else if (IoStoreActivityProvider != nullptr)
-			{
-				PackageNameAndTag.Append(IoStoreActivityProvider->GetPackageName(FirstActivity->IoStoreRequest->PackageId));
-			}
-			else
-			{
-				PackageNameAndTag.Appendf(TEXT("%x"), FirstActivity->IoStoreRequest->PackageId);
-			}
-			if (*FirstActivity->IoStoreRequest->ExtraTag)
-			{
-				PackageNameAndTag.Append(TEXT(" Tag: "));
-				PackageNameAndTag.Append(FirstActivity->IoStoreRequest->ExtraTag);
-			}
-			if (Itr.Value.Num() > 1)
-			{
-				PackageNameAndTag.Appendf( TEXT(" (%d)"), Itr.Value.Num());
-			}
-
-			TSharedPtr<Private::FActivityInfoParent> Parent = MakeShared<Private::FActivityInfoParent>();
-			Parent->DisplayName = PackageNameAndTag.ToString();
-			Parent->IoStoreActivity = FirstActivity;
-			Parent->bIsParent = true;
-			ActivityInfoArray.Add(Parent);
-
-			// process all activities
-			for (const FIoStoreActivity* Activity : Activities)
-			{
-				double Duration = (Activity->EndTime > 0) ? (Activity->EndTime - Activity->StartTime) : +std::numeric_limits<double>::infinity();
-				Parent->Duration += Duration;
-				Parent->TotalSize += Activity->ActualSize;
-
-				// only add child items if there's more than one - we'll display the information in the parent if there's only one
-				if (Itr.Value.Num() > 1)
-				{
-					TSharedPtr<Private::FActivityInfoChild> Child = MakeShared<Private::FActivityInfoChild>();
-					Child->IoStoreActivity = Activity;
-					Child->Duration = Duration;
-					Child->bIsParent = false;
-					Parent->Children.Add(Child);
-				}
-			}
 		}
 	}
 

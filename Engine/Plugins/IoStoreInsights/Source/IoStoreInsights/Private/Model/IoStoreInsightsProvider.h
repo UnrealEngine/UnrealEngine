@@ -55,6 +55,8 @@ namespace UE::IoStoreInsights
 		TraceServices::TPagedArray<FIoStoreActivity> IoStoreRequestStates;
 		TMap<uint64, const TCHAR*> PackageMap;
 		TMap<uint64, const TCHAR*> BackendNameMap;
+
+		TMap<uint64,TArray<uint32>> PendingPackageNameMap;
 	};
 
 } // namespace UE::IoStoreInsights

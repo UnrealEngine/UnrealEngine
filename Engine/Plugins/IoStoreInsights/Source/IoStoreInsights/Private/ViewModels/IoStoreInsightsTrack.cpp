@@ -80,10 +80,9 @@ namespace UE::IoStoreInsights
 				const double Duration = InEvent.EndTime - InEvent.StartTime;
 				InOutTooltip.AddNameValueTextLine(TEXT("Duration:"), Insights::FormatTimeAuto(Duration));
 
-				const TCHAR* PackageName = *IoStoreRequest.PackageName ? IoStoreRequest.PackageName : IoStoreActivityProvider->GetPackageName(IoStoreRequest.PackageId);
-				if (*PackageName)
+				if (*IoStoreRequest.PackageName)
 				{
-					InOutTooltip.AddNameValueTextLine(TEXT("Package:"), PackageName);
+					InOutTooltip.AddNameValueTextLine(TEXT("Package:"), IoStoreRequest.PackageName);
 				}
 				if (*IoStoreRequest.ExtraTag)
 				{
@@ -108,7 +107,7 @@ namespace UE::IoStoreInsights
 
 				// potentially add a callstack at the very bottom
 				static const bool bAlwaysShowCallstack = false; // @todo: put on the right-click menu
-				if (bAlwaysShowCallstack || (*PackageName == '\0' && *IoStoreRequest.ExtraTag == '\0')) // only show callstack if there's no package or custom tag
+				if (bAlwaysShowCallstack || (*IoStoreRequest.PackageName == '\0' && *IoStoreRequest.ExtraTag == '\0')) // only show callstack if there's no package or custom tag
 				{
 					// package id may be useful for debugging where the missing tag is
 					if (IoStoreRequest.PackageId != 0)

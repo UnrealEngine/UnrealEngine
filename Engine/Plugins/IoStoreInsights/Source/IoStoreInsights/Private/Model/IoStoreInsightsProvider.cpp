@@ -45,6 +45,14 @@ namespace UE::IoStoreInsights
 		IoStoreRequestInfo.IoStoreRequestInfo.PackageName = Session.StoreString(PackageName);
 		IoStoreRequestInfo.IoStoreRequestInfo.ExtraTag = Session.StoreString(ExtraTag);
 		IoStoreRequestInfo.ActivityTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
+
+		if (*PackageName == '\0' && PackageId != 0)
+		{
+			TArray<uint32>& PendingPackageRequestIndices = PendingPackageNameMap.FindOrAdd(PackageId);
+			PendingPackageRequestIndices.Add(IoStoreRequestIndex);
+		}
+			
+
 		return IoStoreRequestIndex;
 	}
 
@@ -90,6 +98,20 @@ namespace UE::IoStoreInsights
 	void FIoStoreInsightsProvider::AddPackageMapping(uint64 PackageId, const TCHAR* PackageName)
 	{
 		PackageMap.Add(PackageId, PackageName);
+
+		// see if there are any requests that referred to this package & update the package name now
+		const TArray<uint32>* PendingPackageRequestIndicesPtr = PendingPackageNameMap.Find(PackageId);
+		if (PendingPackageRequestIndicesPtr != nullptr && *PackageName != '\0')
+		{
+			const TCHAR* StoredPackageName = Session.StoreString(PackageName);
+			for (uint32 IoStoreRequestIndex : *PendingPackageRequestIndicesPtr)
+			{
+				FIoStoreRequestInfoInternal& IoStoreRequestInfoInternal = IoStoreRequests[IoStoreRequestIndex];
+				IoStoreRequestInfoInternal.IoStoreRequestInfo.PackageName = StoredPackageName;
+			}
+
+			PendingPackageNameMap.Remove(PackageId);
+		}
 	}
 
 

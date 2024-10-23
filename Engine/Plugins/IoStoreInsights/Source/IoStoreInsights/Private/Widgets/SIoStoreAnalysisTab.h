@@ -20,12 +20,11 @@ namespace TraceServices
 
 namespace UE::IoStoreInsights
 {
-	class SIoStoreAnalysisActivityView;
 	class SIoStoreAnalysisReadSizeHistogramView;
+	class SActivityTableTreeView;
 	class FIoStoreInsightsProvider;
 	class FIoStoreInsightsViewSharedState;
 	namespace Private { struct FReadSizeHistogramItem; }
-	namespace Private { struct FActivityInfo; }
 
 	class SIoStoreAnalysisTab : public SCompoundWidget
 	{
@@ -42,8 +41,8 @@ namespace UE::IoStoreInsights
 	private:
 		enum class EViewMode : uint8
 		{
-			ReadSizes,
 			ReadActivity,
+			ReadSizes,
 		};
 
 		void HandleTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);
@@ -64,13 +63,12 @@ namespace UE::IoStoreInsights
 
 		double StartTime = -1;
 		double EndTime = -1;
-		EViewMode ViewMode = EViewMode::ReadSizes;
+		EViewMode ViewMode = EViewMode::ReadActivity;
 
 		TArray<TSharedPtr<Private::FReadSizeHistogramItem>> ReadSizeHistogramItems;
 		TSharedPtr<SIoStoreAnalysisReadSizeHistogramView> ReadSizeHistogramView;
 
-		TArray<TSharedPtr<Private::FActivityInfo>> ActivityInfoArray;
-		TSharedPtr<SIoStoreAnalysisActivityView> ActivityInfoTreeView;
+		TSharedPtr<SActivityTableTreeView> ActivityTableTreeView;
 	};
 
 } //namespace UE::IoStoreInsights
