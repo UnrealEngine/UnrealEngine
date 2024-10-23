@@ -110,6 +110,11 @@ ConsistencyCheck:
 {{ $config.ConsistencyCheck | toYaml | nindent 2 }}
 {{- end }}
 
+{{- if $config.ReferenceResolver }}
+ReferenceResolver: 
+{{ $config.ReferenceResolver | toYaml | nindent 2 }}
+{{- end }}
+
 {{- if $config.PayloadBuffering }}
 PayloadBuffering:
 {{ $config.PayloadBuffering | toYaml | nindent 2 }}
