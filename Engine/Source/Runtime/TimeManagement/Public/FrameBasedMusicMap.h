@@ -372,6 +372,11 @@ struct FMarkerProviderEntry
 {
 	FString Label;
 	FFrameNumber FrameNumber;
+
+	FMarkerProviderEntry(const FString& InLabel, FFrameNumber InFrameNumber)
+		: Label(InLabel)
+		, FrameNumber(InFrameNumber)
+	{}
 };
 
 USTRUCT()
@@ -383,6 +388,10 @@ struct FMarkerProviderResults
 	{
 		FString Name;
 		TArray<FMarkerProviderEntry> Markers;
+
+		FChannel(const FString& InName)
+			: Name(InName)
+		{}
 	};
 
 	bool IsEmpty() const { return Channels.IsEmpty(); }
