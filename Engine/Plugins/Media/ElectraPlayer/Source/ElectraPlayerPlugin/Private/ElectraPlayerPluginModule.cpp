@@ -12,6 +12,7 @@
 #include "ParameterDictionary.h"
 #include "SimpleElectraAudioPlayer.h"
 #include "IElectraDecoderResourceDelegateBase.h"
+#include "IElectraPlayerDecoderResourceManager.h"
 
 #define LOCTEXT_NAMESPACE "ElectraPlayerPluginModule"
 
@@ -26,12 +27,12 @@ class FElectraPlayerPluginModule : public IElectraPlayerPluginModule
 public:
 	// IElectraPlayerPluginModule interface
 
-	virtual bool IsInitialized() const override
+	bool IsInitialized() const override
 	{
 		return bInitialized;
 	}
 
-	virtual TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CreatePlayer(IMediaEventSink& EventSink) override
+	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CreatePlayer(IMediaEventSink& EventSink) override
 	{
 		if (bInitialized)
 		{
@@ -45,25 +46,59 @@ public:
 		return nullptr;
 	}
 
-	virtual void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider, const FGuid& PlayerGuid) override
+	void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider, const FGuid& PlayerGuid) override
 	{
 		SendAnalyticMetricsDelegate.Broadcast(AnalyticsProvider, PlayerGuid);
 	}
 
-	virtual void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider) override
+	void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider) override
 	{
 		SendAnalyticMetricsPerMinuteDelegate.Broadcast(AnalyticsProvider);
 		ISimpleElectraAudioPlayer::SendAnalyticMetrics(AnalyticsProvider);
 	}
 
-	virtual void ReportVideoStreamingError(const FGuid& PlayerGuid, const FString& LastError) override
+	void ReportVideoStreamingError(const FGuid& PlayerGuid, const FString& LastError) override
 	{
 		ReportVideoStreamingErrorDelegate.Broadcast(PlayerGuid, LastError);
 	}
 
-	virtual void ReportSubtitlesMetrics(const FGuid& PlayerGuid, const FString& URL, double ResponseTime, const FString& LastError)
+	void ReportSubtitlesMetrics(const FGuid& PlayerGuid, const FString& URL, double ResponseTime, const FString& LastError) override
 	{
 		ReportSubtitlesMetricsDelegate.Broadcast(PlayerGuid, URL, ResponseTime, LastError);
+	}
+
+	// Create a suitable video decoder resource delegate for and via the Electra Player runtime to be used with it by external means.
+	TSharedPtr<Electra::IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> CreatePlatformVideoDecoderResourceDelegate() override
+	{
+	#if PLATFORM_WINDOWS
+		// This is a bit of a convoluted process due to this whole plugin/adapter/delegate nature.
+		class FDummyAdapter : public IElectraPlayerAdapterDelegate
+		{
+		public:
+			FDummyAdapter(TSharedPtr<IElectraPlayerResourceDelegate, ESPMode::ThreadSafe> InPlayerResourceDlg) : PlayerResourceDlg(MoveTemp(InPlayerResourceDlg)) { }
+			virtual ~FDummyAdapter() { }
+			Electra::FVariantValue QueryOptions(EOptionType Type, const Electra::FVariantValue& Param = Electra::FVariantValue()) override { return Electra::FVariantValue(); }
+			void BlobReceived(const TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& InBlobData, EBlobResultType InResultType, int32 InResultCode, const Electra::FParamDict* InExtraInfo) override { }
+			void SendMediaEvent(EPlayerEvent Event) override { }
+			void OnVideoFlush() override { }
+			void OnAudioFlush() override { }
+			void OnSubtitleFlush() override { }
+			void PresentVideoFrame(const FVideoDecoderOutputPtr& InVideoFrame) override { }
+			void PresentAudioFrame(const IAudioDecoderOutputPtr& InAudioFrame) override { }
+			void PresentSubtitleSample(const ISubtitleDecoderOutputPtr& InSubtitleSample) override { }
+			void PresentMetadataSample(const IMetaDataDecoderOutputPtr& InMetadataSample) override { }
+			bool CanReceiveVideoSamples(int32 NumFrames) override { return false; }
+			bool CanReceiveAudioSamples(int32 NumFrames) override { return false; }
+			void PrepareForDecoderShutdown() override { }
+			FString GetVideoAdapterName() const override { return FString(); }
+			TSharedPtr<IElectraPlayerResourceDelegate, ESPMode::ThreadSafe> GetResourceDelegate() const override { return PlayerResourceDlg; }
+		private:
+			TSharedPtr<IElectraPlayerResourceDelegate, ESPMode::ThreadSafe> PlayerResourceDlg;
+		};
+		return FElectraPlayerDecoderResourceManager::CreatePlatformVideoDecoderResourceDelegate(MakeShareable(new FDummyAdapter(MakeShareable(FElectraPlayerPlugin::PlatformCreateStaticPlayerResourceDelegate()))));
+	#else
+		return nullptr;
+	#endif
 	}
 
 public:

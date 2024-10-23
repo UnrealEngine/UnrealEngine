@@ -17,6 +17,10 @@ class IMediaEventSink;
 class IMediaPlayer;
 class IElectraPlayerDataCache;
 class UObject;
+namespace Electra
+{
+class IVideoDecoderResourceDelegate;
+}
 
 /**
  * This class is used to get safe access to an IMediaOptions interface.
@@ -57,7 +61,7 @@ public:
 				SafeMediaOptionInterface->Unlock();
 			}
 		}
-	
+
 	private:
 		TSharedPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe> SafeMediaOptionInterface;
 	};
@@ -150,7 +154,8 @@ public:
 	virtual void ReportVideoStreamingError(const FGuid& PlayerGuid, const FString& LastError) = 0;
 	virtual void ReportSubtitlesMetrics(const FGuid& PlayerGuid, const FString& URL, double ResponseTime, const FString& LastError) = 0;
 
-
+	// Create a suitable video decoder resource delegate for and via the Electra Player runtime to be used with it by external means.
+	virtual TSharedPtr<Electra::IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> CreatePlatformVideoDecoderResourceDelegate() = 0;
 public:
 	virtual ~IElectraPlayerPluginModule() { }
 };

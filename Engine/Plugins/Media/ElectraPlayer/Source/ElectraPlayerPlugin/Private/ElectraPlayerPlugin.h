@@ -109,6 +109,8 @@ public:
 	uint32 GetNewResourcesOnOpen() const override;
 
 	void SetMetadataChanged();
+
+	static IElectraPlayerResourceDelegate* PlatformCreateStaticPlayerResourceDelegate();
 private:
 	friend class FElectraPlayerPluginModule;
 	friend class FElectraPlayerResourceDelegate;

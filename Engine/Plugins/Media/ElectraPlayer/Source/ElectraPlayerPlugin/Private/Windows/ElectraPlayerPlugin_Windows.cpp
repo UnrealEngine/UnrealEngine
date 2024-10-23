@@ -28,4 +28,9 @@ IElectraPlayerResourceDelegate* FElectraPlayerPlugin::PlatformCreatePlayerResour
 	return new FPlayerResourceDelegateWindows();
 }
 
+IElectraPlayerResourceDelegate* FElectraPlayerPlugin::PlatformCreateStaticPlayerResourceDelegate()
+{
+	return new FPlayerResourceDelegateWindows();
+}
+
 #endif // PLATFORM_WINDOWS
