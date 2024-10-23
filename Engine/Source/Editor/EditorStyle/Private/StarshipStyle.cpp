@@ -2062,16 +2062,6 @@ void FStarshipEditorStyle::FStyle::SetupWorldPartitionStyles()
 	Set("WorldPartition.ShowMiniMap", new IMAGE_BRUSH_SVG("Starship/AssetIcons/Texture2D_16", Icon16x16)); 
 	Set("WorldPartition.ShowCoords", new IMAGE_BRUSH_SVG("WorldPartition/Coordinate_16", Icon16x16));
 	Set("WorldPartition.ShowMouseCoords", new IMAGE_BRUSH_SVG("WorldPartition/MouseCoordinates_16", Icon16x16));
-
-	Set("WorldPartition.WorldBookmark", new IMAGE_BRUSH_SVG("Starship/AssetIcons/WorldBookmark_64", Icon64x64));
-	Set("WorldPartition.WorldBookmark.TabIcon", new IMAGE_BRUSH_SVG("Starship/AssetIcons/WorldBookmark_16", Icon16x16));
-	Set("WorldPartition.WorldBookmark.GoTo", new IMAGE_BRUSH_SVG("Starship/Common/NextArrow", Icon16x16));
-	Set("WorldPartition.WorldBookmark.Update", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Update", Icon20x20));
-	Set("WorldPartition.WorldBookmark.Create", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16, FStyleColors::AccentGreen));
-	Set("WorldPartition.WorldBookmark.IsFavorite", new IMAGE_BRUSH("Icons/Star_16x", Icon16x16));
-	Set("WorldPartition.WorldBookmark.IsNotFavorite", new IMAGE_BRUSH("Icons/EmptyStar_16x", Icon16x16));
-	Set("WorldPartition.WorldBookmark.RecentlyUsed", new IMAGE_BRUSH("Icons/Clock_24x", Icon16x16));
-
 	Set("WorldPartition.FocusSelection", new IMAGE_BRUSH_SVG("WorldPartition/FramingSelection_20", Icon16x16));
 	Set("WorldPartition.FocusLoadedRegions", new IMAGE_BRUSH_SVG("WorldPartition/FrameRegions_20", Icon16x16));
 	Set("WorldPartition.FocusWorld", new IMAGE_BRUSH_SVG("WorldPartition/FrameWorld_20", Icon16x16));
@@ -6421,8 +6411,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("WidgetBlueprintGeneratedClass")},
 			{TEXT("WindDirectionalSource")},
 			{TEXT("World")},
-			{TEXT("WorldDataLayers")},
-			{TEXT("WorldBookmark")},
+			{TEXT("WorldDataLayers")}
 		};
 	
 		// SVG Asset icons

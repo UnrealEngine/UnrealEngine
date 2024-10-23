@@ -26,7 +26,9 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkCommands.h"
 #include "WorldBookmark/WorldBookmarkFactory.h"
+#include "WorldBookmark/WorldBookmarkStyle.h"
 #include "WorldBookmark/Browser/WorldBookmarkBrowserSettings.h"
 
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
@@ -111,14 +113,14 @@ SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
 
 static FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite)
 {
-	const FName FavoriteIconName = bIsFavorite ? "WorldPartition.WorldBookmark.IsFavorite" : "WorldPartition.WorldBookmark.IsNotFavorite";
-	return FSlateIcon(FAppStyle::Get().GetStyleSetName(), FavoriteIconName);
+	const FName FavoriteIconName = bIsFavorite ? "WorldBookmark.IsFavorite" : "WorldBookmark.IsNotFavorite";
+	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), FavoriteIconName);
 }
 
 static FSlateIcon GetRecentlyUsedWorldBookmarkIcon()
 {
-	const FName RecentlyUsedIconName = "WorldPartition.WorldBookmark.RecentlyUsed";
-	return FSlateIcon(FAppStyle::Get().GetStyleSetName(), RecentlyUsedIconName);
+	const FName RecentlyUsedIconName = "WorldBookmark.RecentlyUsed";
+	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), RecentlyUsedIconName);
 }
 
 void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
@@ -215,7 +217,7 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(FAppStyle::Get().GetBrush("WorldPartition.WorldBookmark.Create"))
+						.Image(FWorldBookmarkStyle::Get().GetBrush("WorldBookmark.Create"))
 					]
 				]
 
@@ -256,6 +258,7 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 	];
 
 	Commands = MakeShareable(new FUICommandList());
+
 	Commands->MapAction(FGlobalEditorCommonCommands::Get().FindInContentBrowser,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::FindSelectedBookmarkInContentBrowser),
 		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
@@ -267,6 +270,26 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 	Commands->MapAction(FGenericCommands::Get().Delete,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::DeleteSelectedBookmark),
 		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
+
+	Commands->MapAction(FWorldBookmarkCommands::Get().LoadBookmark,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::LoadSelectedBookmark),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
+
+	Commands->MapAction(FWorldBookmarkCommands::Get().UpdateBookmark,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::UpdateSelectedBookmark),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
+	
+	Commands->MapAction(FWorldBookmarkCommands::Get().AddToFavorite,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::AddSelectedBookmarkToFavorites),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SWorldBookmarkBrowser::IsSelectedBookmarkNotFavorite));
+
+	Commands->MapAction(FWorldBookmarkCommands::Get().RemoveFromFavorite,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::RemoveSelectedBookmarkFromFavorites),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &SWorldBookmarkBrowser::IsSelectedBookmarkFavorite));
 }
 
 TSharedRef<SWidget> SWorldBookmarkBrowser::GetSettingsMenuContent()
@@ -605,7 +628,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 						.VAlign(VAlign_Center)
 						[
 							SNew(SImage)
-								.DesiredSizeOverride(FVector2D(24, 24))
+								.DesiredSizeOverride(FVector2D(20, 20))
 								.ColorAndOpacity(FSlateColor::UseForeground())
 								.Image(GetFavoriteWorldBookmarkIcon(true).GetIcon())
 						];
@@ -625,7 +648,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 						.VAlign(VAlign_Center)
 						[
 							SNew(SImage)
-								.DesiredSizeOverride(FVector2D(24, 24))
+								.DesiredSizeOverride(FVector2D(20, 20))
 								.ColorAndOpacity(FSlateColor::UseForeground())
 								.Image(GetRecentlyUsedWorldBookmarkIcon().GetIcon())
 						];
@@ -864,51 +887,10 @@ TSharedPtr<SWidget> SWorldBookmarkBrowser::OnContextMenuOpening()
 	// World Bookmark
 	MenuBuilder.BeginSection(TEXT("WorldBookmarkMenuSection"), LOCTEXT("WorldBookmarkMenuSection_Label", "World Bookmark"));
 	{
-		// Load
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("LoadBookmark", "Load Bookmark"),
-			LOCTEXT("LoadBookmarkToolTip", "Load this bookmark and apply it's state to the world."),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "WorldPartition.WorldBookmark.GoTo"),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::LoadSelectedBookmark),
-				FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected)
-			)
-		);
-
-		// Update
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("UpdateBookmark", "Update Bookmark"),
-			LOCTEXT("UpdateBookmarkToolTip", "Update this bookmark using the current state of the world."),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "WorldPartition.WorldBookmark.Update"),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::UpdateSelectedBookmark),
-				FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected)
-			)
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("AddToFavorite", "Add to Favorite"),
-			LOCTEXT("AddToFavorite_ToolTip", "Add this bookmark to your favorites."),
-			GetFavoriteWorldBookmarkIcon(false),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::AddSelectedBookmarkToFavorites),
-				FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected),
-				FIsActionChecked(),
-				FIsActionButtonVisible::CreateSP(this, &SWorldBookmarkBrowser::IsSelectedBookmarkNotFavorite)
-			)
-		);
-
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("RemoveFromFavorite", "Remove from Favorite"),
-			LOCTEXT("RemoveFromFavorite_ToolTip", "Remove this bookmark from your favorites."),
-			GetFavoriteWorldBookmarkIcon(true),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::RemoveSelectedBookmarkFromFavorites),
-				FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected),
-				FIsActionChecked(),
-				FIsActionButtonVisible::CreateSP(this, &SWorldBookmarkBrowser::IsSelectedBookmarkFavorite)
-			)
-		);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().LoadBookmark);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().UpdateBookmark);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().AddToFavorite);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().RemoveFromFavorite);
 	}
 
 	MenuBuilder.EndSection();

@@ -2,6 +2,8 @@
 
 #include "WorldBookmark/AssetDefinition_WorldBookmark.h"
 #include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkCommands.h"
+#include "WorldBookmark/WorldBookmarkStyle.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Toolkits/SimpleAssetEditor.h"
 #include "ToolMenus.h"
@@ -95,28 +97,20 @@ namespace MenuExtension_Bookmark
 			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				const TAttribute<FText> Label = LOCTEXT("WorldBookmark_GoTo", "Go To");
-				const TAttribute<FText> ToolTip = LOCTEXT("WorldBookmark_GoToTooltip", "Will open the world and apply the editor state saved with this bookmark.");
-				const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "WorldPartition.WorldBookmark.GoTo");
+				auto AddMenuEntry = [&InSection](TSharedPtr<FUICommandInfo> InCommandInfo, FToolUIAction InUIAction)
+				{
+					InSection.AddMenuEntry(InCommandInfo->GetCommandName(), InCommandInfo->GetLabel(), InCommandInfo->GetDescription(), InCommandInfo->GetIcon(), InUIAction);
+				};
 
 				FToolUIAction UIAction;
+
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteGoToWorldBookmark);
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteGoToWorldBookmark);
+				AddMenuEntry(FWorldBookmarkCommands::Get().LoadBookmark, UIAction);
 
-				InSection.AddMenuEntry("Bookmark_Edit", Label, ToolTip, Icon, UIAction);
-			}));
-
-			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-			{
-				const TAttribute<FText> Label = LOCTEXT("WorldBookmark_Update", "Update");
-				const TAttribute<FText> ToolTip = LOCTEXT("WorldBookmark_UpdateTooltip", "Update the bookmark with the current loaded state of the current loaded world.");
-				const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "WorldPartition.WorldBookmark.Update");
-					
-				FToolUIAction UIAction;
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteUpdateWorldBookmark);
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteUpdateWorldBookmark);
-
-				InSection.AddMenuEntry("WorldBookmark_Update", Label, ToolTip, Icon, UIAction);
+				AddMenuEntry(FWorldBookmarkCommands::Get().UpdateBookmark, UIAction);
 			}));
 		}));
 	});

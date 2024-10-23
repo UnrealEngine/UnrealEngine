@@ -2,7 +2,9 @@
 
 #include "WorldBookmark/WorldBookmarkModule.h"
 #include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkCommands.h"
 #include "WorldBookmark/WorldBookmarkDetailsCustomization.h"
+#include "WorldBookmark/WorldBookmarkStyle.h"
 #include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
 
 #include "LevelEditor.h"
@@ -22,6 +24,8 @@ void FWorldBookmarkModule::StartupModule()
 {
 	if (GIsEditor && !IsRunningCommandlet())
 	{
+		FWorldBookmarkCommands::Register();
+
 		FLevelEditorModule& LevelEditorModule = FModuleManager::Get().LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.OnRegisterTabs().AddRaw(this, &FWorldBookmarkModule::RegisterWorldBookmarkBrowserTab);
 
@@ -62,7 +66,7 @@ void FWorldBookmarkModule::RegisterWorldBookmarkBrowserTab(TSharedPtr<FTabManage
 {
 	const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
 
-	const FSlateIcon WorldPartitionIcon(FAppStyle::GetAppStyleSetName(), "WorldPartition.WorldBookmark.TabIcon");
+	const FSlateIcon WorldPartitionIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), "WorldBookmark.TabIcon");
 
 	InTabManager->RegisterTabSpawner(WorldBookmarkBrowserTabId,
 		FOnSpawnTab::CreateRaw(this, &FWorldBookmarkModule::SpawnWorldBookmarkBrowserTab))
