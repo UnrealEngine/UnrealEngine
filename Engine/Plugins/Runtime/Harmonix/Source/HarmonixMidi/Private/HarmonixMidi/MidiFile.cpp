@@ -15,11 +15,16 @@
 #if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
 #endif
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 //////////////////////////////////////////////////////////////
 //
 // private helper class for reading a std midi file into a UMidiFile
 //
+
+#define LOCTEXT_NAMESPACE "Harmonix_MidiFile"
 
 class FMidiEventReceiver : public IMidiReceiver
 {
@@ -571,6 +576,20 @@ void UMidiFile::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 }
 #endif
 
+#if WITH_EDITOR
+
+EDataValidationResult UMidiFile::IsDataValid(FDataValidationContext& Context) const
+{
+	if (TheMidiData.IsEmpty())
+	{
+		Context.AddError(LOCTEXT("MidiFile_DatIsEmpty", "MidiFile data is empty"));
+		return EDataValidationResult::Invalid;
+	}
+	return EDataValidationResult::Valid;
+}
+
+#endif
+
 FMidiEventReceiver::FMidiEventReceiver(UMidiFile& file)
 	: File(file)
 {
@@ -988,3 +1007,5 @@ bool FMidiFileData::LengthIsAPerfectSubdivision() const
 	return SongMaps.LengthIsAPerfectSubdivision();
 }
 
+
+#undef LOCTEXT_NAMESPACE // Harmonix_MidiFile

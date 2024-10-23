@@ -217,6 +217,12 @@ public:
 	//StartBar UPROPERTY callback 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	
+#if WITH_EDITOR
+
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+
+#endif
 
 	int32 GetStartBar() { return TheMidiData.SongMaps.GetStartBar(); };
 
