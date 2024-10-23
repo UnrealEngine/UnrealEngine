@@ -437,7 +437,7 @@ public:
 				const FPointWeightMap* const Mask = Item->GetMask();
 				if(Enum && Mask)
 				{
-					return SNew(STextBlock).Text(Enum->GetDisplayNameTextByIndex((int32)Mask->CurrentTarget));
+					return SNew(STextBlock).Text(Enum->GetDisplayNameTextByValue((int64)Mask->CurrentTarget));
 				}
 			}
 		}
@@ -485,6 +485,7 @@ public:
 				{
 					Builder.AddSubMenu(LOCTEXT("MaskActions_SetTarget", "Set Target"), LOCTEXT("MaskActions_SetTarget_Tooltip", "Choose the target for this mask"), FNewMenuDelegate::CreateSP(this, &SMaskListRow::BuildTargetSubmenu));
 					Builder.AddMenuEntry(FGenericCommands::Get().Delete);
+					Builder.AddSubMenu(LOCTEXT("MaskActions_CopyFromMask", "Copy From Mask"), LOCTEXT("MaskActions_CopyFromMask_Tooltip", "Replace this mask with values from another mask on this cloth"), FNewMenuDelegate::CreateSP(this, &SMaskListRow::BuildCopyMaskSubmenu));
 					Builder.AddSubMenu(LOCTEXT("MaskActions_CopyFromVertexColor", "Copy From Vertex Color"), LOCTEXT("MaskActions_CopyFromVertexColor_Tooltip", "Replace this mask with values from vertex color channel on sim mesh"), FNewMenuDelegate::CreateSP(this, &SMaskListRow::BuildCopyVertexColorSubmenu));
 				}
 				Builder.EndSection();
@@ -591,6 +592,38 @@ private:
 		}
 	}
 
+	void OnCopyMask(int32 InMaskIndex)
+	{
+		if (AssetSelectorPtr.IsValid() && Item.IsValid())
+		{
+			if (USkeletalMesh* CurrentMesh = Item->GetOwningMesh())
+			{
+				if (FPointWeightMap* Mask = Item->GetMask())
+				{
+					if (UClothingAssetCommon* const ClothingAsset = AssetSelectorPtr.Pin()->GetSelectedAsset().Get())
+					{
+						const int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
+						if (ClothingAsset->LodData.IsValidIndex(LOD))
+						{
+							const FClothLODDataCommon& LodData = ClothingAsset->LodData[LOD];
+							if (LodData.PointWeightMaps.IsValidIndex(InMaskIndex))
+							{
+								{
+									FScopedTransaction CurrTransaction(LOCTEXT("CopyMask_Transaction", "Copy Mask."));
+									Item->ClothingAsset->Modify();
+									Mask->Values = LodData.PointWeightMaps[InMaskIndex].Values;
+								}
+
+								const bool bUpdateFixedVertData = (Mask->CurrentTarget == (uint8)EWeightMapTargetCommon::MaxDistance);
+								ClothingAsset->ApplyParameterMasks(bUpdateFixedVertData);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	void BuildTargetSubmenu(FMenuBuilder& Builder)
 	{
 		Builder.BeginSection(NAME_None, LOCTEXT("MaskTargets_SectionName", "Targets"));
@@ -606,7 +639,7 @@ private:
 					// Iterate to -1 to skip the _MAX entry appended to the end of the enum
 					for(int32 Index = 0; Index < NumEntries - 1; ++Index)
 					{
-						FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, Index));
+						FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, (int32)Enum->GetValueByIndex(Index)));
 
 						FText EntryText = Enum->GetDisplayNameTextByIndex(Index);
 
@@ -616,6 +649,35 @@ private:
 			}
 		}
 		Builder.EndSection();
+	}
+
+	/** Build sub menu for choosing which vertex color channel to copy to selected mask */
+	void BuildCopyMaskSubmenu(FMenuBuilder& Builder)
+	{
+		if (AssetSelectorPtr.IsValid() && Item.IsValid())
+		{
+			if (const UClothingAssetCommon* const ClothingAsset = AssetSelectorPtr.Pin()->GetSelectedAsset().Get())
+			{
+				const int32 LOD = AssetSelectorPtr.Pin()->GetSelectedLod();
+				if (ClothingAsset->LodData.IsValidIndex(LOD))
+				{
+					const FClothLODDataCommon& LodData = ClothingAsset->LodData[LOD];
+					Builder.BeginSection(NAME_None, LOCTEXT("Masks_SectionName", "Masks"));
+					for (int32 MaskIndex = 0; MaskIndex < LodData.PointWeightMaps.Num(); ++MaskIndex)
+					{
+						if (MaskIndex == Item->MaskIndex)
+						{
+							continue;
+						}
+						FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnCopyMask, MaskIndex));
+
+						Builder.AddMenuEntry(FText::FromName(LodData.PointWeightMaps[MaskIndex].Name), FText::GetEmpty(), FSlateIcon(), EntryAction);
+						
+					}
+					Builder.EndSection();
+				}
+			}
+		}
 	}
 
 	/** Build sub menu for choosing which vertex color channel to copy to selected mask */

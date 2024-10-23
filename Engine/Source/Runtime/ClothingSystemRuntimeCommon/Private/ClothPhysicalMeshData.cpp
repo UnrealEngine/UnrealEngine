@@ -237,7 +237,26 @@ void FClothPhysicalMeshData::CalculateNumInfluences()
 
 void FClothPhysicalMeshData::CalculateTethers(bool bUseEuclideanDistance, bool bUseGeodesicDistance)
 {
-	if (const FPointWeightMap* const MaxDistances = FindWeightMap(EWeightMapTargetCommon::MaxDistance))
+	const FPointWeightMap* const MaxDistances = FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+	const FPointWeightMap* const TetherEnds = FindWeightMap(EWeightMapTargetCommon::TetherEndsMask);
+
+	if (TetherEnds)
+	{
+		// Note: Technically there could be two different configs requiring different flavour of tethers,
+		//       in reality at the time of writing there is only one type of tether involved at any one type.
+		if (bUseEuclideanDistance)
+		{
+			constexpr bool bGenerateGeodesic = false;
+			EuclideanTethers.GenerateTethers(Vertices, Indices, TetherEnds->Values, bGenerateGeodesic);
+		}
+		if (bUseGeodesicDistance)
+		{
+			constexpr bool bGenegateGeodesic = true;
+			GeodesicTethers.GenerateTethers(Vertices, Indices, TetherEnds->Values, bGenegateGeodesic);
+		}
+
+	}
+	else if (MaxDistances)
 	{
 		// Note: Technically there could be two different configs requiring different flavour of tethers,
 		//       in reality at the time of writing there is only one type of tether involved at any one type.

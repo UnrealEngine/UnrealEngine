@@ -14,9 +14,11 @@ enum class EChaosWeightMapTarget : uint8
 	BackstopDistance   = (uint8)EWeightMapTargetCommon::BackstopDistance,
 	BackstopRadius     = (uint8)EWeightMapTargetCommon::BackstopRadius,
 	AnimDriveStiffness = (uint8)EWeightMapTargetCommon::AnimDriveStiffness,
+	TetherEndsMask     = (uint8)EWeightMapTargetCommon::TetherEndsMask,
+
 	// Add Chaos specific maps below this line
-	AnimDriveDamping,
-	TetherStiffness,
+	AnimDriveDamping   = (uint8)EWeightMapTargetCommon::AnimDriveDamping_DEPRECATED,
+	TetherStiffness    = (uint8)EWeightMapTargetCommon::FirstUserTarget,
 	TetherScale,
 	Drag,
 	Lift,
@@ -27,5 +29,9 @@ enum class EChaosWeightMapTarget : uint8
 	Pressure,
 	FlatnessRatio,
 	OuterDrag,
-	OuterLift
+	OuterLift,
+
+	// Add Chaos specific maps above this line
+	MAX UMETA(Hidden)
 };
+static_assert((uint8)EChaosWeightMapTarget::MAX <= (uint8)EWeightMapTargetCommon::LastUserTarget);

@@ -15,7 +15,12 @@ enum class EWeightMapTargetCommon : uint8
 	BackstopDistance,    // Distance along the plane of the surface that the particles can travel (separation constraint)
 	BackstopRadius,      // Radius of movement to allow for backstop movement
 	AnimDriveStiffness,  // Strength of anim drive per-particle (spring driving particle back to skinned location
-	AnimDriveDamping_DEPRECATED UMETA(Hidden)  // Chaos onlyweightmap, deprecated from the common declaration
+	AnimDriveDamping_DEPRECATED UMETA(Hidden),  // Chaos onlyweightmap, deprecated from the common declaration
+	FirstUserTarget,
+	// Users can add additional targets between this range.
+	LastUserTarget = 200,
+	// Add additional common targets after here.
+	TetherEndsMask
 };
 
 /** 
