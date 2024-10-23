@@ -533,52 +533,56 @@ namespace MenuExtension_SkeletalMesh
 			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
+				const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
+				if (Context && Context->bCanBeModified)
 				{
-					InSection.AddSubMenu(
-						"CreateSkeletalMeshSubmenu",
-						LOCTEXT("CreateSkeletalMeshSubmenu", "Create"),
-						LOCTEXT("CreateSkeletalMeshSubmenu_ToolTip", "Create related assets"),
-						FNewToolMenuDelegate::CreateStatic(&FillCreateMenu),
-						false,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Persona.AssetActions.CreateAnimAsset")
-					);
-				}
+					{
+						InSection.AddSubMenu(
+							"CreateSkeletalMeshSubmenu",
+							LOCTEXT("CreateSkeletalMeshSubmenu", "Create"),
+							LOCTEXT("CreateSkeletalMeshSubmenu_ToolTip", "Create related assets"),
+							FNewToolMenuDelegate::CreateStatic(&FillCreateMenu),
+							false,
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Persona.AssetActions.CreateAnimAsset")
+						);
+					}
 
-				static const auto AllowSkinnedMeshes = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowSkinnedMeshes"));
-				static const bool bAllowSkinnedMeshes = (AllowSkinnedMeshes && AllowSkinnedMeshes->GetValueOnAnyThread() != 0);
-				if (bAllowSkinnedMeshes)
-				{
-					InSection.AddSubMenu(
-						"SkeletalMesh_NaniteSubmenu",
-						LOCTEXT("SkeletalMesh_NaniteMenu", "Nanite"),
-						LOCTEXT("SkeletalMesh_NaniteTooltip", "Nanite Options and Tools"),
-						FNewToolMenuDelegate::CreateStatic(&GetNaniteMenu),
-						false,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Adjust")
-					);
-				}
+					static const auto AllowSkinnedMeshes = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowSkinnedMeshes"));
+					static const bool bAllowSkinnedMeshes = (AllowSkinnedMeshes && AllowSkinnedMeshes->GetValueOnAnyThread() != 0);
+					if (bAllowSkinnedMeshes)
+					{
+						InSection.AddSubMenu(
+							"SkeletalMesh_NaniteSubmenu",
+							LOCTEXT("SkeletalMesh_NaniteMenu", "Nanite"),
+							LOCTEXT("SkeletalMesh_NaniteTooltip", "Nanite Options and Tools"),
+							FNewToolMenuDelegate::CreateStatic(&GetNaniteMenu),
+							false,
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Adjust")
+						);
+					}
 
-				if (UContentBrowserAssetContextMenuContext::GetNumAssetsSelected(InSection))
-				{
-					InSection.AddSubMenu(
-						"SkeletalMesh_LODImport",	
-						LOCTEXT("SkeletalMesh_LODImport", "Import LOD"),
-						LOCTEXT("SkeletalMesh_LODImportTooltip", "Select which LODs to import."),
-						FNewToolMenuDelegate::CreateStatic(&GetLODMenu),
-						false,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.LOD")
-					);
-				}
+					if (UContentBrowserAssetContextMenuContext::GetNumAssetsSelected(InSection))
+					{
+						InSection.AddSubMenu(
+							"SkeletalMesh_LODImport",	
+							LOCTEXT("SkeletalMesh_LODImport", "Import LOD"),
+							LOCTEXT("SkeletalMesh_LODImportTooltip", "Select which LODs to import."),
+							FNewToolMenuDelegate::CreateStatic(&GetLODMenu),
+							false,
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.LOD")
+						);
+					}
 
-				{
-					InSection.AddSubMenu(
-						"SkeletonSubmenu",
-						LOCTEXT("SkeletonSubmenu", "Skeleton"),
-						LOCTEXT("SkeletonSubmenu_ToolTip", "Skeleton related actions"),
-						FNewToolMenuDelegate::CreateStatic(&FillSkeletonMenu),
-						false,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.SkeletalMesh")
-					);
+					{
+						InSection.AddSubMenu(
+							"SkeletonSubmenu",
+							LOCTEXT("SkeletonSubmenu", "Skeleton"),
+							LOCTEXT("SkeletonSubmenu_ToolTip", "Skeleton related actions"),
+							FNewToolMenuDelegate::CreateStatic(&FillSkeletonMenu),
+							false,
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.SkeletalMesh")
+						);
+					}
 				}
 			}));
 		}));

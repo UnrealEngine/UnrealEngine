@@ -450,7 +450,14 @@ void NiagaraEditorMenuHelpers::RegisterNiagaraAssetTagMenusForAssets()
 		// Then we extend the asset context menu by adding an empty sub menu
 		const FName SubMenuName = TEXT("ManageTags");
 		UToolMenu* AssetContextMenu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(ExtendedClass);
-		AssetContextMenu->AddSubMenu(OwnerScoped.GetOwner(), "GetAssetActions", SubMenuName, LOCTEXT("ManageTabsSubMenuLabel", "Manage Tags"));
+		AssetContextMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([SubMenuName](UToolMenu* InMenu)
+		{
+			const UContentBrowserAssetContextMenuContext* Context = InMenu->FindContext<UContentBrowserAssetContextMenuContext>();
+			if (Context && Context->bCanBeModified)
+			{
+				InMenu->AddSubMenu(FToolMenuOwner(), "GetAssetActions", SubMenuName, LOCTEXT("ManageTabsSubMenuLabel", "Manage Tags"));
+			}
+		}));
 		
 		// Now that we have added a submenu with a specific name, we need the full asset context menu path including the same sub menu name
 		const FName AssetContextMenuNameWithSubMenu = UToolMenus::JoinMenuPaths(AssetContextMenu->GetMenuName(), SubMenuName);
