@@ -524,8 +524,9 @@ private:
 
 public:
 #if WITH_EDITORONLY_DATA
-	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform);
-	virtual void ClearAllCachedCookedPlatformData();
+	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearAllCachedCookedPlatformData() override;
+
 	TArray<FHairGroupPlatformData>* GetCachedCookedPlatformData(const ITargetPlatform* TargetPlatform);
 
 	void InvalidateBinding();
@@ -533,8 +534,14 @@ public:
 
 	struct FCachedCookedPlatformData
 	{
+		// Actual DDC key and platform data
 		TArray<FString> GroupDerivedDataKeys;
 		TArray<FHairGroupPlatformData> GroupPlatformDatas;
+
+		// DDC key without source/target MeshLOD and requested MeshLOD value
+		TArray<FString> GroupDerivedDataKeys_Query;
+		int32 SourceMeshLOD = INDEX_NONE;
+		int32 TargetMeshMinLOD = INDEX_NONE;
 	};
 
 	TArray<FCachedCookedPlatformData*> CachedCookedPlatformDatas;
