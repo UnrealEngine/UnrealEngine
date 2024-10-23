@@ -1537,7 +1537,7 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 	{
 		PreGarbageCollectGCLifetimeData();
 	}
-	if (!IsInitialized())
+	if (!IsInitialized() || !IsValid())
 	{
 		return;
 	}
@@ -1762,12 +1762,12 @@ void FGenerationHelper::MarkPackageIterativelySkipped(FPackageData& PackageData)
 void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>& RefcountHeldByCaller, FCookGCDiagnosticContext& Context)
 {
 	PostGarbageCollectGCLifetimeData(Context);
-	if (!IsInitialized())
+	bCurrentGCHasKeptGeneratorPackage = false;
+	bCurrentGCHasKeptGeneratorKeepPackages = false;
+	if (!IsInitialized() || !IsValid())
 	{
 		return;
 	}
-	bCurrentGCHasKeptGeneratorPackage = false;
-	bCurrentGCHasKeptGeneratorKeepPackages = false;
 
 	FPackageData& Owner = GetOwner();
 	if (Owner.IsInStateProperty(EPackageStateProperty::Saving))
@@ -1891,7 +1891,7 @@ void FGenerationHelper::VerifyGeneratorPackageGarbageCollected(FCookGCDiagnostic
 
 void FGenerationHelper::UpdateSaveAfterGarbageCollect(const FPackageData& PackageData, bool& bInOutDemote)
 {
-	if (!IsInitialized())
+	if (!IsInitialized() || !IsValid())
 	{
 		return;
 	}
