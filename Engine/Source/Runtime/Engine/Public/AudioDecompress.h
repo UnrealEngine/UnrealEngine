@@ -286,6 +286,8 @@ protected:
 	 */
 	ENGINE_API const uint8* GetLoadedChunk(const FSoundWaveProxyPtr& InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize);
 
+	void RetainNextChunkInSequence(const FSoundWaveProxyPtr& InSoundWave,const uint32 InChunkIndex);
+
 	/**
 	 * Gets the current chunks seektable instance (or creates one)
 	 * @return the currently loaded chunk seektable
@@ -332,7 +334,9 @@ protected:
 	/** Number of bytes of padding used, overridden in some implementations. Defaults to 0. */
 	uint32 SrcBufferPadding;
 	/** Chunk Handle to ensure that this chunk of streamed audio is not deleted while we are using it. */
-	FAudioChunkHandle CurCompressedChunkHandle;		
+	FAudioChunkHandle CurCompressedChunkHandle;
+	/** Handle to the next chunk in sequence. Added once we're playing, to prevent it being dropped before it's played.  */
+	FAudioChunkHandle NextPlayingChunkHandle;
 	/** If there's a chunked seek-table present, this contains the current chunks portion. */
 	TPimplPtr<FStreamedAudioChunkSeekTable> CurrentChunkSeekTable;
 	/** 

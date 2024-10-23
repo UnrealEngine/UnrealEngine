@@ -19,6 +19,13 @@ namespace AudioDecompressPrivate
 	#define WITH_AUDIO_DECODER_DIAGNOSTICS (0)
 #endif //WITH_AUDIO_DECODER_DIAGNOSTICS
 
+	static int32 bEnableRetainingNextPlayingChunkCVar = 0;
+	FAutoConsoleVariableRef CVarForceDecoderNegativeSamplesOnWave(
+		TEXT("au.streamcache.RetainNextChunk"),
+		bEnableRetainingNextPlayingChunkCVar,
+		TEXT("Keep a reference to next to play chunk" ),
+		ECVF_Default);
+	
 #if WITH_AUDIO_DECODER_DIAGNOSTICS
 	
 	static FString ForceDecoderErrorOnWaveCVar;
@@ -671,6 +678,23 @@ uint32 IStreamedCompressedInfo::ZeroBuffer(uint8* Destination, uint32 BufferSize
 }
 
 
+void IStreamedCompressedInfo::RetainNextChunkInSequence(const FSoundWaveProxyPtr& InSoundWave,const uint32 InChunkIndex)
+{
+	if (AudioDecompressPrivate::bEnableRetainingNextPlayingChunkCVar)
+	{
+		// Keep and hold hard ref to next chunk.
+		if (const int32 NextChunk = FCachedAudioStreamingManager::GetNextChunkIndex(InSoundWave, InChunkIndex); NextChunk != INDEX_NONE)
+		{
+			NextPlayingChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(
+				InSoundWave, NextChunk, /* bBlockForLoad*/ false, /* bForImmediatePlayback */ true);
+
+			return;
+		}
+	}
+	// Otherwise null it.
+	NextPlayingChunkHandle = {};
+}
+
 const uint8* IStreamedCompressedInfo::GetLoadedChunk(const FSoundWaveProxyPtr& InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize)
 {
 	if (!ensure(InSoundWave.IsValid()))
@@ -692,6 +716,7 @@ const uint8* IStreamedCompressedInfo::GetLoadedChunk(const FSoundWaveProxyPtr& I
 	else
 	{
 		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, false, true);
+		RetainNextChunkInSequence(InSoundWave,ChunkIndex);
 		OutChunkSize = CurCompressedChunkHandle.Num();
 		return CurCompressedChunkHandle.GetData();
 	}

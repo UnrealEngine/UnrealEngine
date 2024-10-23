@@ -544,7 +544,14 @@ public:
 	virtual void SetProfilingMode(bool bEnabled) override;
 	// End IAudioStreamingManager interface
 
-
+	/**
+	 * Returns the next chunk to kick off a load for, or INDEX_NONE if there is only one chunk to cache.
+	 * @param InSoundWave Wave Proxy
+	 * @param InCurrentChunkIndex Current index to move forwards of
+	 * @return Chunk Index or INDEX_NONE if there is only one chunk 
+	 */
+	static int32 GetNextChunkIndex(const FSoundWaveProxyPtr& InSoundWave, const uint32 InCurrentChunkIndex);
+	
 protected:
 
 	// These are used to reference count consumers of audio chunks.
@@ -562,11 +569,6 @@ protected:
 	 */
 	FAudioChunkCache* GetCacheForWave(const FSoundWaveProxyPtr&  InSoundWave) const;
 	FAudioChunkCache* GetCacheForChunkSize(uint32 InChunkSize) const;
-
-	/**
-	 * Returns the next chunk to kick off a load for, or INDEX_NONE if there is only one chunk to cache.
-	 */
-	int32 GetNextChunkIndex(const FSoundWaveProxyPtr&  InSoundWave, uint32 CurrentChunkIndex) const;
 
 	/** Audio chunk caches. These are set up on initialization. */
 	TArray<FAudioChunkCache> CacheArray;

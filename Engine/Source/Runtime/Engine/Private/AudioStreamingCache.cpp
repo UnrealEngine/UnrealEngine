@@ -569,7 +569,7 @@ FAudioChunkCache* FCachedAudioStreamingManager::GetCacheForChunkSize(uint32 InCh
 	return nullptr;
 }
 
-int32 FCachedAudioStreamingManager::GetNextChunkIndex(const FSoundWaveProxyPtr&  InSoundWave, uint32 CurrentChunkIndex) const
+int32 FCachedAudioStreamingManager::GetNextChunkIndex(const FSoundWaveProxyPtr& InSoundWave, uint32 InCurrentChunkIndex)
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
 
@@ -588,7 +588,7 @@ int32 FCachedAudioStreamingManager::GetNextChunkIndex(const FSoundWaveProxyPtr& 
 		// We don't need to load anything.
 		return INDEX_NONE;
 	}
-	else if (CurrentChunkIndex == (NumChunksTotal - 1))
+	else if (InCurrentChunkIndex == (NumChunksTotal - 1))
 	{
 		// if we're on the last chunk, load the first chunk after the zeroth chunk.
 		return 1;
@@ -596,7 +596,7 @@ int32 FCachedAudioStreamingManager::GetNextChunkIndex(const FSoundWaveProxyPtr& 
 	else
 	{
 		// Otherwise, there's another chunk of audio after this one before the end of this file.
-		return CurrentChunkIndex + 1;
+		return InCurrentChunkIndex + 1;
 	}
 }
 
