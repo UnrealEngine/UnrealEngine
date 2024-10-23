@@ -78,7 +78,7 @@ namespace JobDriver.Execution
 			_envVars["uebp_BuildRoot_P4"] = Batch.StreamName;
 			_envVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
 			_envVars["uebp_CL"] = Batch.Change.ToString();
-			_envVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
+			_envVars["uebp_CodeCL"] = Batch.CodeChange > 0 ? Batch.CodeChange.ToString() : Batch.Change.ToString();
 
 			foreach ((string key, string value) in _workspace.EnvironmentVariables)
 			{
