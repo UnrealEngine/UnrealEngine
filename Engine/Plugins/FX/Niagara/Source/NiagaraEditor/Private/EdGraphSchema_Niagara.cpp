@@ -233,7 +233,7 @@ TSharedPtr<FNiagaraAction_NewNode> AddNewNodeMenuAction(
 	if (ensureMsgf(InNodeTemplate == nullptr || NiagaraEditorSettings->IsVisibleClass(InNodeTemplate->GetClass()),
 		TEXT("Can not create a menu action for a node of class %s."), *InNodeTemplate->GetClass()->GetName()))
 	{
-		NewAction->NodeTemplate = InNodeTemplate;
+		NewAction->WeakNodeTemplate = InNodeTemplate;
 	}
 	NewAction->SourceData = SourceData;
 	NewActions.Add(NewAction);
@@ -559,7 +559,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			const FText MenuDesc = FText::FromString(FName::NameToDisplayString(Sig.Name.ToString(), false));
 			TSharedPtr<FNiagaraAction_NewNode> FunctionCallAction = AddNewNodeMenuAction(NewActions, FunctionCallNode, MenuDesc, ENiagaraMenuSections::General, TArray<FString>(), MenuDesc);
-			FunctionCallAction->NodeTemplate = FunctionCallNode;
+			FunctionCallAction->WeakNodeTemplate = FunctionCallNode;
 		}
 	}
 

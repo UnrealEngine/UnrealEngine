@@ -215,7 +215,7 @@ struct FNiagaraAction_NewNode : public FNiagaraMenuAction_Generic
 	NIAGARAEDITOR_API class UEdGraphNode* CreateNode(UEdGraph* Graph, TArray<UEdGraphPin*>& FromPins, FVector2D NodePosition, bool bSelectNewNode = true) const;
 
 	UPROPERTY()
-	TObjectPtr<class UEdGraphNode> NodeTemplate = nullptr;
+	TWeakObjectPtr<class UEdGraphNode> WeakNodeTemplate = nullptr;
 };
 
 struct FNiagaraParameterAction : public FEdGraphSchemaAction

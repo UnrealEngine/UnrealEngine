@@ -236,7 +236,7 @@ UEdGraphNode* FNiagaraAction_NewNode::CreateNode(UEdGraph* ParentGraph, UEdGraph
 	UEdGraphNode* ResultNode = nullptr;
 
 	// If there is a template, we actually use it
-	if (NodeTemplate != nullptr)
+	if (UEdGraphNode* NodeTemplate = WeakNodeTemplate.Get())
 	{
 		FString OutErrorMsg;
 		UNiagaraNode* NiagaraNodeTemplate = Cast<UNiagaraNode>(NodeTemplate);
