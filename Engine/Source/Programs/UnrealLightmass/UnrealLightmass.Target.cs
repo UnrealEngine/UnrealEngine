@@ -11,6 +11,7 @@ public class UnrealLightmassTarget : TargetRules
 	{
 		Type = TargetType.Program;
 		LinkType = TargetLinkType.Modular;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		AdditionalPlugins.Add("UdpMessaging");
 		LaunchModuleName = "UnrealLightmass";
 
