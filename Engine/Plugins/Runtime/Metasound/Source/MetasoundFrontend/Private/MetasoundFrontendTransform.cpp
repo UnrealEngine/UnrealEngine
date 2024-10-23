@@ -46,6 +46,11 @@ namespace Metasound
 #if WITH_EDITOR
 			FGetNodeDisplayNameProjection NodeDisplayNameProjection;
 
+			bool GetVersioningLoggingEnabled()
+			{
+				return bVersioningLoggingEnabled;
+			}
+
 			void SetVersioningLoggingEnabled(bool bEnabled)
 			{
 				bVersioningLoggingEnabled = bEnabled;

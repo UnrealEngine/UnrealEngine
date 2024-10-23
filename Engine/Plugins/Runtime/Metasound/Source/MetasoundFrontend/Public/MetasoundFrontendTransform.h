@@ -22,6 +22,7 @@ namespace Metasound::Frontend
 		using FGetNodeDisplayNameProjection = TFunction<FText(const FNodeHandle&)>;
 		using FGetNodeDisplayNameProjectionRef = TFunctionRef<FText(const FNodeHandle&)>;
 
+		METASOUNDFRONTEND_API bool GetVersioningLoggingEnabled();
 		METASOUNDFRONTEND_API void SetVersioningLoggingEnabled(bool bIsEnabled);
 		METASOUNDFRONTEND_API void RegisterNodeDisplayNameProjection(FGetNodeDisplayNameProjection&& InNameProjection);
 		METASOUNDFRONTEND_API FGetNodeDisplayNameProjectionRef GetNodeDisplayNameProjection();
