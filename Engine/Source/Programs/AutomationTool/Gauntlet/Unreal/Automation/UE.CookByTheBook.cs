@@ -25,6 +25,8 @@ namespace UE
 		private Checker Checker;
 		private string[] CookErrors;
 
+		protected string BaseEditorCommandLine = @" -run=cook -log -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bUseZenStore=false";
+
 		public CookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
 			EditorLogParser = new UnrealLogStreamParser();
@@ -102,7 +104,7 @@ namespace UE
 			UnrealTestRole EditorRole = Config.RequireRole(UnrealTargetRole.Editor);
 			string TargetPlatformName = GetTargetPlatformName();
 
-			EditorRole.CommandLine += $@" -run=cook -log -targetplatform={TargetPlatformName} -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bUseZenStore=false";
+			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName}";
 		}
 
 		private static void SetClientRole(UnrealTestConfiguration Config)
@@ -176,12 +178,12 @@ namespace UE
 				return false;
 			}
 
-			ContentFolder[] ActualCookedContent = GetActualCookedContent();
-			ContentFolder[] ExpectedCookedContent = GetExpectedCookedContent();
-			bool IsCookedContentPlacedCorrectly = ExpectedCookedContent.SequenceEqual(ActualCookedContent, 
-				new ContentFolderEqualityComparer());
+			ContentFolder ActualCookedContent = GetActualCookedContent();
+			ContentFolder ExpectedCookedContent = GetExpectedCookedContent();
+			ContentFolderEqualityComparer Comparer = new ContentFolderEqualityComparer();
+			bool IsCookedContentPlacedCorrectly = Comparer.Equals(ExpectedCookedContent, ActualCookedContent);
 
-			LogCookedContent(ActualCookedContent);
+			Log.Info(ActualCookedContent.ToString());
 
 			if (!IsCookedContentPlacedCorrectly)
 			{
@@ -192,22 +194,15 @@ namespace UE
 			return IsCookedContentPlacedCorrectly;
 		}
 
-		private ContentFolder[] GetActualCookedContent()
+		protected ContentFolder GetActualCookedContent()
 		{
 			string SavedCookedPlatformPath = GetSavedCookedPlatformPath();
-			ContentFolder[] CookedContent = GetSubDirNames(SavedCookedPlatformPath);
-
-			foreach (ContentFolder Folder in CookedContent)
-			{
-				string FolderPath = Path.Combine(SavedCookedPlatformPath, Folder.Name);
-				Folder.SubFolders = GetSubDirNames(FolderPath);
-				Folder.Files = GetDirFileNames(FolderPath);
-			}
+			ContentFolder CookedContent = ContentFolderReader.ReadFolderStructure(SavedCookedPlatformPath, 1);
 
 			return CookedContent;
 		}
 
-		private ContentFolder[] GetExpectedCookedContent()
+		protected virtual ContentFolder GetExpectedCookedContent()
 		{
 			List<string> EngineFiles = ["GlobalShaderCache-PCD3D_SM5.bin", "GlobalShaderCache-VULKAN_SM6.bin"];
 
@@ -216,48 +211,34 @@ namespace UE
 				EngineFiles.Add("GlobalShaderCache-PCD3D_SM6.bin");
 			}
 
-			ContentFolder[] CookedContent =
-			[
-				new ContentFolder("Engine")
-				{
-					SubFolders = new List<ContentFolder>
+			string TargetPlatformName = GetTargetPlatformName();
+			ContentFolder CookedContent = new ContentFolder(TargetPlatformName)
+			{
+				SubFolders =
+				[
+					new ContentFolder("Engine")
 					{
-						new("Content"),
-						new("Plugins")
+						SubFolders = new List<ContentFolder>
+						{
+							new("Content"),
+							new("Plugins")
+						},
+						Files = EngineFiles.ToArray()
 					},
-					Files = EngineFiles.ToArray()
-				},
-				new ContentFolder(Context.Options.Project)
-				{
-					SubFolders = new List<ContentFolder>
+					new ContentFolder(Context.Options.Project)
 					{
-						new("Content"),
-						new("Metadata"),
-						new("Plugins")
-					},
-					Files = new List<string>{ "AssetRegistry.bin" }
-				}
-			];
+						SubFolders = new List<ContentFolder>
+						{
+							new("Content"),
+							new("Metadata"),
+							new("Plugins")
+						},
+						Files = new List<string>{ "AssetRegistry.bin" }
+					}
+				]
+			};
 
 			return CookedContent;
-		}
-
-		private void LogCookedContent(ContentFolder[] ContentFolders)
-		{
-			foreach (ContentFolder Folder in ContentFolders)
-			{
-				Log.Info(Folder.Name);
-
-				foreach (ContentFolder SubFolder in Folder.SubFolders)
-				{
-					Log.Info($"- {SubFolder.Name}");
-				}
-
-				foreach (string File in Folder.Files)
-				{
-					Log.Info($"- {File}");
-				}
-			}
 		}
 
 		private bool IsClientStarted()
@@ -314,6 +295,22 @@ namespace UE
 			return FailedEvents;
 		}
 
+		protected string GetSavedPath()
+		{
+			string ProjectPath = GetProjectPath();
+			string SavedPath = Path.Combine(ProjectPath, "Saved");
+
+			return SavedPath;
+		}
+
+		protected string GetProjectPath()
+		{
+			string NormalizedProjectFilePath = Context.Options.ProjectPath.ToNormalizedPath();
+			string ProjectPath = Path.GetDirectoryName(NormalizedProjectFilePath) ?? string.Empty;
+
+			return ProjectPath;
+		}
+
 		private string GetSavedCookedPlatformPath()
 		{
 			string SavedCookedPath = GetSavedCookedPath();
@@ -325,9 +322,8 @@ namespace UE
 
 		private string GetSavedCookedPath()
 		{
-			string NormalizedProjectFilePath = Context.Options.ProjectPath.ToNormalizedPath();
-			string ProjectPath = Path.GetDirectoryName(NormalizedProjectFilePath) ?? string.Empty;
-			string SavedCookedPath = Path.Combine(ProjectPath, "Saved", "Cooked");
+			string SavedPath = GetSavedPath();
+			string SavedCookedPath = Path.Combine(SavedPath, "Cooked");
 
 			return SavedCookedPath;
 		}
@@ -339,7 +335,7 @@ namespace UE
 			return TargetPlatform;
 		}
 
-		private string GetTargetPlatformName()
+		protected string GetTargetPlatformName()
 		{
 			UnrealTargetPlatform TargetPlatform = GetTargetPlatform();
 			string TargetPlatformName = UnrealHelpers.GetPlatformName(TargetPlatform, UnrealTargetRole.Editor, false);
@@ -347,84 +343,10 @@ namespace UE
 			return TargetPlatformName;
 		}
 
-		private static ContentFolder[] GetSubDirNames(string Dir)
-		{
-			ContentFolder[] SubDirNames = Array.Empty<ContentFolder>();
-
-			try
-			{
-				SubDirNames = Directory.GetDirectories(Dir).Select(D => new ContentFolder(new DirectoryInfo(D).Name)).ToArray();
-			}
-			catch(Exception E)
-			{
-				Log.Warning(E.Message);
-			}
-
-			return SubDirNames;
-		}
-
-		private static string[] GetDirFileNames(string Dir)
-		{
-			string[] DirFileNames = Array.Empty<string>();
-
-			try
-			{
-				DirFileNames = Directory.GetFiles(Dir).Select(Path.GetFileName).ToArray();
-			}
-			catch (Exception E)
-			{
-				Log.Warning(E.Message);
-			}
-
-			return DirFileNames;
-		}
-
 		private void CompleteTest(TestResult TestResult)
 		{
 			MarkTestComplete();
 			SetUnrealTestResult(TestResult);
-		}
-
-		private class ContentFolder
-		{
-			public string Name { get; }
-			public IList<ContentFolder> SubFolders { get; set; }
-			public IList<string> Files { get; set; }
-
-			public ContentFolder(string InName)
-			{
-				Name = InName;
-			}
-		}
-
-		private sealed class ContentFolderEqualityComparer : IEqualityComparer<ContentFolder>
-		{
-			public bool Equals(ContentFolder x, ContentFolder y)
-			{
-				if (ReferenceEquals(x, y))
-				{
-					return true;
-				}
-
-				if (ReferenceEquals(x, null) || ReferenceEquals(y, null))
-				{
-					return false;
-				}
-
-				if (x.GetType() != y.GetType())
-				{
-					return false;
-				}
-
-				return x.Name.Equals(y.Name, StringComparison.InvariantCultureIgnoreCase) &&
-				       !x.Files.Except(y.Files, StringComparer.InvariantCultureIgnoreCase).Any() &&
-				       !x.SubFolders.Select(f => f.Name).Except(y.SubFolders.Select(f => f.Name), StringComparer.InvariantCultureIgnoreCase).Any();
-			}
-
-			public int GetHashCode(ContentFolder obj)
-			{
-				return 0; // The same hash for two objects indicates a hash collision, the Equals will be called 
-			}
 		}
 	}
 }
