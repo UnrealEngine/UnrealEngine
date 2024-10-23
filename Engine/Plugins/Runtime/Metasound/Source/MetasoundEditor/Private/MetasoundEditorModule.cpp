@@ -544,6 +544,8 @@ namespace Metasound
 			virtual void SetRestrictedMode(bool bInRestrictedMode) override
 			{
 				bIsRestrictedMode = bInRestrictedMode;
+				const bool bEnableLogging = !bIsRestrictedMode;
+				Frontend::DocumentTransform::SetVersioningLoggingEnabled(bEnableLogging);
 			}
 
 			void RegisterSettingsDelegates()
