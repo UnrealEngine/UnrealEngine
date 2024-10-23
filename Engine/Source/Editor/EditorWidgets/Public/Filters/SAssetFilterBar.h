@@ -761,8 +761,6 @@ protected:
 				AssetFilterToKeep = AssetFilter;
 			}
 		}
-		
-		SBasicFilterBar<FilterType>::RemoveAllButThis(FilterToKeep);
 
 		AssetFilters.Empty();
 
@@ -770,6 +768,8 @@ protected:
 		{
 			AssetFilters.Add(AssetFilterToKeep.ToSharedRef());
 		}
+
+		SBasicFilterBar<FilterType>::RemoveAllButThis(FilterToKeep);
 	}
 
 	/** Add an AssetFilter to the toolbar, making it "Active" but not enabled */
