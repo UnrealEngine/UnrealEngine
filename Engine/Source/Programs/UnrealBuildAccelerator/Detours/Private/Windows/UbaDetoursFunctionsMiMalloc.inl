@@ -142,6 +142,8 @@ void* Detoured__calloc_base(size_t _Count, size_t _Size)
 
 void* Detoured__realloc_base(void* memblock, size_t size)
 {
+	UBA_ASSERTF(false, L"_realloc_base called but is not detoured for arm64 hosts");
+	UBA_ASSERT(false); // Since this is not detourable on wine+arm64 we want to validate it is not being called
 	return mi_realloc(memblock, size);
 }
 
@@ -175,6 +177,7 @@ void* Detoured__recalloc_base(void* memblock, size_t num, size_t size)
 
 size_t Detoured__aligned_msize(void* p, size_t alignment, size_t offset)
 {
+	UBA_ASSERTF(false, L"_aligned_msize called but is only detoured in debug");
 	DETOURED_CALL(_aligned_msize);
 	return mi_usable_size(p);
 }

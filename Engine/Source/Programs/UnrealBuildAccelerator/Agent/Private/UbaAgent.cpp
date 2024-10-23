@@ -803,9 +803,7 @@ namespace uba
 			extraInfo.Append(TC(", ")).Append(zone);
 
 		if (IsRunningWine())
-			extraInfo.Appendf(TC(", Linux%s/Wine-"), (IsArm ? TC("Arm64") : TC(""))).Append(GetWineVersion());
-		else if (IsArm)
-			extraInfo.Append(", Arm64");
+			extraInfo.Append(TC(", Linux/Wine-")).Append(GetWineVersion());
 
 		if (useQuic)
 			extraInfo.Append(TC(", MsQuic"));
@@ -817,7 +815,7 @@ namespace uba
 		#if UBA_DEBUG
 		dbgStr = TC(" (DEBUG)");
 		#endif
-		logger.Info(TC("UbaAgent v%s%s (Cpu: %u, MaxCon: %u, Dir: \"%s\", StoreCapacity: %uGb%s)"), Version, dbgStr, maxProcessCount, maxConnectionCount, g_rootDir.data, storageCapacityGb, extraInfo.data);
+		logger.Info(TC("UbaAgent v%s%s (Cpu%s: %u, MaxCon: %u, Dir: \"%s\", StoreCapacity: %uGb%s)"), Version, dbgStr, (IsArm ? TC("[Arm]") : TC("")), maxProcessCount, maxConnectionCount, g_rootDir.data, storageCapacityGb, extraInfo.data);
 		
 		Config config;
 		if (!configFile.IsEmpty())

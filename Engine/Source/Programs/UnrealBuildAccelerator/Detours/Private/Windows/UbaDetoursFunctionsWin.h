@@ -31,6 +31,12 @@
 	DETOURED_FUNCTIONS_UCRTBASE \
 	DETOURED_FUNCTIONS_RPCRT4 \
 
+#if defined(_M_ARM64)
+#define DETOURED_FUNCTION_X64(x)
+#else
+#define DETOURED_FUNCTION_X64(x) DETOURED_FUNCTION(x)
+#endif
+
 #define DETOURED_FUNCTIONS_KERNELBASE \
 	DETOURED_FUNCTION(GetCommandLineW) \
 	DETOURED_FUNCTION(GetCurrentDirectoryW) \
@@ -100,7 +106,7 @@
 	DETOURED_FUNCTION(GetVolumeInformationW) \
 	DETOURED_FUNCTION(GetUserDefaultUILanguage) \
 	DETOURED_FUNCTION(GetThreadPreferredUILanguages) \
-	DETOURED_FUNCTION(GetConsoleTitleW) \
+	DETOURED_FUNCTION_X64(GetConsoleTitleW) \
 	DETOURED_FUNCTION(WaitForSingleObject) \
 	DETOURED_FUNCTION(WaitForSingleObjectEx) \
 	DETOURED_FUNCTION(WaitForMultipleObjects) \
@@ -150,14 +156,6 @@
 #define DETOURED_WSPLITPATH
 #endif
 
-// TODO: For some reason _isatty can't be detoured on windows arm64
-#if !defined(_M_ARM64)
-#define DETOURED_ISATTY DETOURED_FUNCTION(_isatty)
-#else
-#define DETOURED_ISATTY
-#endif
-
-
 #define DETOURED_FUNCTIONS_UCRTBASE \
 	DETOURED_FUNCTION(_wgetcwd) \
 	DETOURED_FUNCTION(_wfullpath) \
@@ -168,7 +166,7 @@
 	DETOURED_FUNCTION(_get_osfhandle) \
 	DETOURED_FUNCTION(_write) \
 	DETOURED_FUNCTION(fputs) \
-	DETOURED_ISATTY \
+	DETOURED_FUNCTION_X64(_isatty) \
 	DETOURED_WSPLITPATH \
 	DETOURED_FUNCTIONS_UCRTBASE_DEBUG \
 
@@ -206,7 +204,7 @@
 	DETOURED_FUNCTION(_wdupenv_s) \
 	DETOURED_FUNCTION(_malloc_base) \
 	DETOURED_FUNCTION(_calloc_base) \
-	DETOURED_FUNCTION(_realloc_base) \
+	DETOURED_FUNCTION_X64(_realloc_base) \
 	DETOURED_FUNCTION(_free_base) \
 	DETOURED_FUNCTION(_expand_base) \
 	DETOURED_FUNCTION(_msize_base) \
@@ -223,8 +221,8 @@
 	DETOURED_FUNCTION(GetCommandLineA) \
 	DETOURED_FUNCTION(FreeLibrary) \
 	DETOURED_FUNCTION(RegOpenKeyExW) \
-	DETOURED_FUNCTION(SetLastError) \
-	DETOURED_FUNCTION(GetLastError) \
+	DETOURED_FUNCTION_X64(SetLastError) \
+	DETOURED_FUNCTION_X64(GetLastError) \
 	DETOURED_FUNCTION(RegOpenKeyExA) \
 	DETOURED_FUNCTION(RegCloseKey) \
 	DETOURED_FUNCTION(IsValidCodePage) \
@@ -251,7 +249,7 @@
 	DETOURED_FUNCTION(GetFullPathNameA) \
 	DETOURED_FUNCTION(GetFileAttributesA) \
 	DETOURED_FUNCTION(GetFileAttributesExA) \
-	DETOURED_FUNCTION(LoadLibraryW) \
+	DETOURED_FUNCTION_X64(LoadLibraryW) \
 	DETOURED_FUNCTION(GetModuleFileNameA) \
 	DETOURED_FUNCTION(GetModuleFileNameExA) \
 	DETOURED_FUNCTION(GetModuleBaseNameA) \

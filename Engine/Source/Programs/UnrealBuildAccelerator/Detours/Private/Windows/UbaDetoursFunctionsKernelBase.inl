@@ -2654,14 +2654,6 @@ BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 	return True_SetConsoleMode(hConsoleHandle, mode);
 }
 
-BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
-{
-	DETOURED_CALL(GetConsoleTitleW);
-	DEBUG_LOG_DETOURED(L"GetConsoleTitleW", L"");
-	*lpConsoleTitle = 0;
-	return true;
-}
-
 BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles,
 	DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
@@ -3148,14 +3140,6 @@ BOOL Detoured_GetFileAttributesExA(LPCSTR lpFileName, GET_FILEEX_INFO_LEVELS fIn
 	return True_GetFileAttributesExA(lpFileName, fInfoLevelId, lpFileInformation);
 }
 
-HMODULE Detoured_LoadLibraryW(LPCWSTR lpLibFileName)
-{
-	DETOURED_CALL(LoadLibraryW);
-	DEBUG_LOG_TRUE(L"LoadLibraryW", L"(%ls)", lpLibFileName);
-	return True_LoadLibraryW(lpLibFileName);
-}
-
-
 DWORD Shared_GetModuleFileNameA(HMODULE hModule, const wchar_t* moduleName, u32 moduleNameLen, LPSTR lpFilename, DWORD nSize)
 {
 	if (nSize <= moduleNameLen)
@@ -3337,24 +3321,6 @@ BOOL Detoured_ReadFileScatter(HANDLE hFile, FILE_SEGMENT_ELEMENT* aSegmentArray,
 	UBA_ASSERT(!isDetouredHandle(hFile));
 	UBA_ASSERT(!isListDirectoryHandle(hFile));
 	return True_ReadFileScatter(hFile, aSegmentArray, nNumberOfBytesToRead, lpReserved, lpOverlapped);
-}
-
-
-void Detoured_SetLastError(DWORD dwErrCode)
-{
-	DETOURED_CALL(SetLastError);
-	if (dwErrCode != ERROR_SUCCESS)
-		while (false) {}
-	True_SetLastError(dwErrCode);
-}
-
-DWORD Detoured_GetLastError()
-{
-	DETOURED_CALL(GetLastError);
-	auto res = True_GetLastError();
-	if (res != ERROR_SUCCESS)
-		while (false) {}
-	return res;
 }
 
 BOOL Detoured_SetFileValidData(HANDLE hFile, LONGLONG ValidDataLength)
