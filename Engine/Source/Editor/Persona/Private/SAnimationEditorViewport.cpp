@@ -37,9 +37,15 @@
 #include "IPersonaEditMode.h"
 
 #include "IPersonaToolkit.h"
+#include "IPinnedCommandList.h"
+#include "IPinnedCommandListModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SNameComboBox.h"
+#include "ToolMenus.h"
 #include "Viewports.h"
+#include "ViewportToolbar/AnimViewportContext.h"
+#include "ViewportToolbar/AnimationEditorMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "PersonaViewportToolbar"
 
@@ -82,10 +88,10 @@ void SAnimationEditorViewport::Construct(const FArguments& InArgs, const FAnimat
 	}
 
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda(
+		[PreviewScenePtrWeak = PreviewScenePtr](ERHIFeatureLevel::Type NewFeatureLevel)
 		{
-			auto ScenePtr = PreviewScenePtr.Pin();
-			if (ScenePtr.IsValid())
+			if (TSharedPtr<IPersonaPreviewScene> ScenePtr = PreviewScenePtrWeak.Pin())
 			{
 				UWorld* World = ScenePtr->GetWorld();
 				if (World != nullptr)
@@ -139,13 +145,183 @@ TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
 		.Cursor(EMouseCursor::Default)
 		.Extenders(Extenders)
 		.ContextName(ContextName)
-		.PreviewProfileController(MakeShared<FPreviewProfileController>())
+		.PreviewProfileController(GetPreviewProfileController()) // TODO: this line can be removed when updating SAnimViewportToolBar (CL 37180383)
 		.ShowShowMenu(bShowShowMenu)
 		.ShowLODMenu(bShowLODMenu)
 		.ShowPlaySpeedMenu(bShowPlaySpeedMenu)
 		.ShowFloorOptions(bShowFloorOptions)
 		.ShowTurnTable(bShowTurnTable)
 		.ShowPhysicsMenu(bShowPhysicsMenu);
+}
+
+TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
+{
+	// Register the viewport toolbar if another viewport hasn't already (it's shared).
+	const FName ViewportToolbarName = "AnimationEditor.ViewportToolbar";
+
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
+			ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+		);
+
+		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+
+		// Add the left-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
+
+			// Add the "Transforms" sub menu.
+			{
+				FToolMenuEntry TransformsSubmenu = UE::UnrealEd::CreateViewportToolbarTransformsSection();
+				TransformsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				LeftSection.AddEntry(TransformsSubmenu);
+			}
+
+			// Add the "Selection" sub menu.
+			{
+				// todo: needs specific menu for Skel Mesh
+			}
+
+			// Add the "Snapping" sub menu.
+			{
+				FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
+				SnappingSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				LeftSection.AddEntry(SnappingSubmenu);
+			}
+		}
+
+		// Add the right-aligned part of the viewport toolbar.
+		{
+			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
+			// default-positioned submenus external code might add.
+			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+
+			// Add the "Camera" submenu.
+			{
+				const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
+				const FName ParentSubmenuName = "AnimationEditor.ViewportToolbar.Camera";
+				const FName SubmenuName = "AnimationEditor.ViewportToolbar.CameraOptions";
+
+				// Create our grandparent menu.
+				if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
+				{
+					UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
+				}
+
+				// Create our parent menu.
+				if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
+				{
+					UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
+				}
+
+				// Create our menu.
+				UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
+
+				constexpr bool bShowFarViewPlaneEntry = false;
+				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName, bShowFarViewPlaneEntry);
+				UE::AnimationEditor::ExtendCameraMenu(SubmenuName);
+
+				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
+				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				RightSection.AddEntry(CameraSubmenu);
+			}
+
+			// Add the "View Modes" sub menu.
+			{
+				const FName ViewModesMenuName = "AnimationEditor.ViewportToolbar.ViewModes";
+
+				// Stay backward-compatible with the old viewport toolbar.
+				{
+					const FName ParentSubmenuName = "UnrealEd.ViewportToolbar.View";
+					// Create our parent menu.
+					if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
+					{
+						UToolMenus::Get()->RegisterMenu(ParentSubmenuName);
+					}
+
+					// Register our ToolMenu here first, before we create the submenu, so we can set our parent.
+					UToolMenus::Get()->RegisterMenu(ViewModesMenuName, ParentSubmenuName);
+				}
+
+				UE::AnimationEditor::ExtendViewModesSubmenu(ViewModesMenuName);
+
+				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
+				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+
+				RightSection.AddEntry(ViewModesSubmenu);
+			}
+
+			// Add the "Show" sub menu
+			{
+				FToolMenuEntry ShowSubmenu = UE::AnimationEditor::CreateShowSubmenu();
+				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				RightSection.AddEntry(ShowSubmenu);
+			}
+
+			// Add the "LOD" sub menu
+			{
+				FToolMenuEntry LODSubmenu = UE::AnimationEditor::CreateLODSubmenu();
+				LODSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				RightSection.AddEntry(LODSubmenu);
+			}
+
+			// Add the "Settings" sub menu
+			{
+				FToolMenuEntry SettingsSubmenu = UE::AnimationEditor::CreateSettingsSubmenu();
+				SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				RightSection.AddEntry(SettingsSubmenu);
+			}
+		}
+	}
+
+	FToolMenuContext ViewportToolbarContext;
+	{
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+
+		// Add extenders
+		{
+			Extenders.Add(UE::AnimationEditor::GetViewModesLegacyExtenders(TabBodyPtr));
+			ViewportToolbarContext.AddExtender(FExtender::Combine(Extenders));
+		}
+
+		// Add the UnrealEd viewport toolbar context.
+		{
+			UUnrealEdViewportToolbarContext* const ContextObject =
+				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+
+			ViewportToolbarContext.AddObject(ContextObject);
+		}
+
+		// Add the Anim viewport toolbar context.
+		{
+			UAnimViewportContext* const ContextObject = NewObject<UAnimViewportContext>();
+			ContextObject->ViewportTabBody = TabBodyPtr.Pin();
+
+			ViewportToolbarContext.AddObject(ContextObject);
+		}
+	}
+
+	// clang-format off
+	const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
+	.Visibility_Lambda(
+		[]() -> EVisibility
+		{
+			return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+		}
+	)
+	[
+		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
+	];
+	// clang-format on
+
+	return NewViewportToolbar;
+}
+
+TSharedPtr<IPreviewProfileController> SAnimationEditorViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
 }
 
 void SAnimationEditorViewport::PostUndo( bool bSuccess )
@@ -160,8 +336,11 @@ void SAnimationEditorViewport::PostRedo( bool bSuccess )
 
 void SAnimationEditorViewport::OnFocusViewportToSelection()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->OnFocusViewportToSelection();
+	if (LevelViewportClient)
+	{
+		TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
+		AnimViewportClient->OnFocusViewportToSelection();
+	}
 }
 
 void SAnimationEditorViewport::BindCommands()
@@ -226,11 +405,13 @@ SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
 	// Close viewport
 	if (LevelViewportClient.IsValid())
 	{
-		LevelViewportClient->Viewport = NULL;
+		LevelViewportClient->Viewport = nullptr;
 	}
 
 	// Release our reference to the viewport client
 	LevelViewportClient.Reset();
+
+	PendingTransaction.Reset();
 }
 
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
@@ -354,14 +535,21 @@ FText SAnimationEditorViewportTabBody::GetDisplayString() const
 TSharedRef<IPersonaViewportState> SAnimationEditorViewportTabBody::SaveState() const
 {
 	TSharedRef<FPersonaModeSharedData> State = MakeShareable(new(FPersonaModeSharedData));
-	State->Save(StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef()));
+
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		State->Save(AnimViewportClient.ToSharedRef());
+	}
 	return State;
 }
 
 void SAnimationEditorViewportTabBody::RestoreState(TSharedRef<IPersonaViewportState> InState)
 {
-	TSharedRef<FPersonaModeSharedData> State = StaticCastSharedRef<FPersonaModeSharedData>(InState);
-	State->Restore(StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef()));
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		TSharedRef<FPersonaModeSharedData> State = StaticCastSharedRef<FPersonaModeSharedData>(InState);
+		State->Restore(AnimViewportClient.ToSharedRef());
+	}
 }
 
 FEditorViewportClient& SAnimationEditorViewportTabBody::GetViewportClient() const
@@ -372,6 +560,15 @@ FEditorViewportClient& SAnimationEditorViewportTabBody::GetViewportClient() cons
 TSharedRef<IPinnedCommandList> SAnimationEditorViewportTabBody::GetPinnedCommandList() const
 {
 	return ViewportWidget->GetViewportToolbar()->GetPinnedCommandList().ToSharedRef();
+}
+
+const TSharedPtr<IPinnedCommandList>& SAnimationEditorViewportTabBody::GetPinnedCommands()
+{
+	if (!PinnedCommands)
+	{
+		CreatePinnedCommands();
+	}
+	return PinnedCommands;
 }
 
 TWeakPtr<SWidget> SAnimationEditorViewportTabBody::AddNotification(TAttribute<EMessageSeverity::Type> InSeverity, TAttribute<bool> InCanBeDismissed, const TSharedRef<SWidget>& InNotificationWidget, FPersonaViewportNotificationOptions InOptions)
@@ -500,6 +697,11 @@ void SAnimationEditorViewportTabBody::RefreshViewport()
 	LevelViewportClient->Invalidate();
 }
 
+TSharedPtr<FAssetEditorToolkit> SAnimationEditorViewportTabBody::GetAssetEditorToolkit() const
+{
+	return AssetEditorToolkitPtr.Pin();
+}
+
 bool SAnimationEditorViewportTabBody::IsVisible() const
 {
 	return ViewportWidget.IsValid();
@@ -531,6 +733,7 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 	bAlwaysShowTransformToolbar = InArgs._AlwaysShowTransformToolbar;
 	OnInvokeTab = InArgs._OnInvokeTab;
 	OnGetViewportText = InArgs._OnGetViewportText;
+	ContextName = InArgs._ContextName;
 
 	// register delegates for change notifications
 	InPreviewScene->RegisterOnAnimChanged(FOnAnimChanged::CreateSP(this, &SAnimationEditorViewportTabBody::AnimChanged));
@@ -598,6 +801,9 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 		.ShowPhysicsMenu(InArgs._ShowPhysicsMenu);
 
 	TSharedPtr<SVerticalBox> ViewportContainer = nullptr;
+
+	CreatePinnedCommands();
+
 	this->ChildSlot
 	[
 		SAssignNew(ViewportContainer, SVerticalBox)
@@ -646,10 +852,15 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 
 	LevelViewportClient = ViewportWidget->GetViewportClient();
 
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		// Load the view mode from config
+		AnimViewportClient->SetViewMode(AnimViewportClient->ConfigOption
+												 ->GetAssetEditorOptions(AssetEditorToolkitPtr.Pin()->GetEditorName())
+												 .ViewportConfigs[InViewportIndex]
+												 .ViewModeIndex);
+	}
 
-	// Load the view mode from config
-	AnimViewportClient->SetViewMode(AnimViewportClient->ConfigOption->GetAssetEditorOptions(AssetEditorToolkitPtr.Pin()->GetEditorName()).ViewportConfigs[InViewportIndex].ViewModeIndex);
 	UpdateShowFlagForMeshEdges();
 
 
@@ -724,31 +935,39 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		MenuActions.PreviewSceneSettings,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OpenPreviewSceneSettings));
 
-	TSharedRef<FAnimationViewportClient> EditorViewportClientRef = GetAnimationViewportClient();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimationViewportClientPtr = GetAnimationViewportClient())
+	{
+		if (FAnimationViewportClient* AnimViewportClient = AnimationViewportClientPtr.Get())
+		{
+			CommandList.MapAction(
+				MenuActions.SetCPUSkinning,
+				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleCPUSkinning),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(AnimViewportClient, &FAnimationViewportClient::IsSetCPUSkinningChecked)
+			);
 
-	CommandList.MapAction(
-		MenuActions.SetCPUSkinning,
-		FExecuteAction::CreateSP(EditorViewportClientRef, &FAnimationViewportClient::ToggleCPUSkinning),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EditorViewportClientRef, &FAnimationViewportClient::IsSetCPUSkinningChecked));
+			CommandList.MapAction(
+				MenuActions.SetShowNormals,
+				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleShowNormals),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(AnimViewportClient, &FAnimationViewportClient::IsSetShowNormalsChecked)
+			);
 
-	CommandList.MapAction(
-		MenuActions.SetShowNormals,
-		FExecuteAction::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::ToggleShowNormals ),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::IsSetShowNormalsChecked ) );
+			CommandList.MapAction(
+				MenuActions.SetShowTangents,
+				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleShowTangents),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(AnimViewportClient, &FAnimationViewportClient::IsSetShowTangentsChecked)
+			);
 
-	CommandList.MapAction(
-		MenuActions.SetShowTangents,
-		FExecuteAction::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::ToggleShowTangents ),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::IsSetShowTangentsChecked ) );
-
-	CommandList.MapAction(
-		MenuActions.SetShowBinormals,
-		FExecuteAction::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::ToggleShowBinormals ),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP( EditorViewportClientRef, &FAnimationViewportClient::IsSetShowBinormalsChecked ) );
+			CommandList.MapAction(
+				MenuActions.SetShowBinormals,
+				FExecuteAction::CreateSP(AnimViewportClient, &FAnimationViewportClient::ToggleShowBinormals),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(AnimViewportClient, &FAnimationViewportClient::IsSetShowBinormalsChecked)
+			);
+		}
+	}
 
 	//Bind Show commands
 	const FAnimViewportShowCommands& ViewportShowMenuCommands = FAnimViewportShowCommands::Get();
@@ -1190,8 +1409,12 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FEditorViewportCommands::Get().FocusViewportToSelection,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::HandleFocusCamera));
 
-	TSharedPtr<FUICommandList> ToolkitCommandList = ConstCastSharedRef<FUICommandList>(GetAssetEditorToolkit()->GetToolkitCommands());
-	ToolkitCommandList->Append(UICommandList->AsShared());
+	if (const TSharedPtr<FAssetEditorToolkit>& AssetEditorToolkit = GetAssetEditorToolkit())
+	{
+		TSharedPtr<FUICommandList> ToolkitCommandList =
+			ConstCastSharedRef<FUICommandList>(AssetEditorToolkit->GetToolkitCommands());
+		ToolkitCommandList->Append(UICommandList->AsShared());
+	}
 }
 
 void SAnimationEditorViewportTabBody::OnSetTurnTableSpeed(int32 SpeedIndex)
@@ -1259,7 +1482,10 @@ void SAnimationEditorViewportTabBody::OnShowBoneNames()
 	});
 	RefreshViewport();
 
-	GetAnimationViewportClient()->UpdateBonesToDraw();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->UpdateBonesToDraw();
+	}
 }
 
 void SAnimationEditorViewportTabBody::OnShowRawAnimation()
@@ -1416,12 +1642,20 @@ bool SAnimationEditorViewportTabBody::IsShowingBakedAnimation() const
 
 void SAnimationEditorViewportTabBody::OnShowDisplayInfo(int32 DisplayInfoMode)
 {
-	GetAnimationViewportClient()->OnSetShowMeshStats(DisplayInfoMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->OnSetShowMeshStats(DisplayInfoMode);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsShowingMeshInfo(int32 DisplayInfoMode) const
 {
-	return GetAnimationViewportClient()->GetShowMeshStats() == DisplayInfoMode;
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetShowMeshStats() == DisplayInfoMode;
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnShowOverlayNone()
@@ -1481,26 +1715,38 @@ bool SAnimationEditorViewportTabBody::IsShowingOverlayMorphTargetVerts() const
 
 void SAnimationEditorViewportTabBody::SetBoneDrawSize(float BoneDrawSize)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetBoneDrawSize(BoneDrawSize);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneDrawSize(BoneDrawSize);
+	}
 }
 
 float SAnimationEditorViewportTabBody::GetBoneDrawSize() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->GetBoneDrawSize();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneDrawSize();
+	}
+
+	return 0.0f;
 }
 
 void SAnimationEditorViewportTabBody::SetCustomAnimationSpeed(float InCusteomAnimationSpeed)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetCustomAnimationSpeed(InCusteomAnimationSpeed);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetCustomAnimationSpeed(InCusteomAnimationSpeed);
+	}
 }
 
 float SAnimationEditorViewportTabBody::GetCustomAnimationSpeed() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->GetCustomAnimationSpeed();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetCustomAnimationSpeed();
+	}
+
+	return 0.0f;
 }
 
 void SAnimationEditorViewportTabBody::SetCustomTurnTableSpeed(float InCustomTurnTableSpeed)
@@ -1516,26 +1762,38 @@ float SAnimationEditorViewportTabBody::GetCustomTurnTableSpeed() const
 
 void SAnimationEditorViewportTabBody::OnSetBoneDrawMode(int32 BoneDrawMode)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetBoneDrawMode((EBoneDrawMode::Type)BoneDrawMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneDrawMode((EBoneDrawMode::Type)BoneDrawMode);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsBoneDrawModeSet(int32 BoneDrawMode) const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->IsBoneDrawModeSet((EBoneDrawMode::Type)BoneDrawMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsBoneDrawModeSet((EBoneDrawMode::Type)BoneDrawMode);
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnSetLocalAxesMode(int32 LocalAxesMode)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetLocalAxesMode((ELocalAxesMode::Type)LocalAxesMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetLocalAxesMode((ELocalAxesMode::Type)LocalAxesMode);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsLocalAxesModeSet(int32 LocalAxesMode) const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->IsLocalAxesModeSet((ELocalAxesMode::Type)LocalAxesMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsLocalAxesModeSet((ELocalAxesMode::Type)LocalAxesMode);
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnShowSockets()
@@ -1574,39 +1832,58 @@ bool SAnimationEditorViewportTabBody::IsShowingAttributes() const
 
 void SAnimationEditorViewportTabBody::OnToggleAutoAlignFloor()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->OnToggleAutoAlignFloor();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->OnToggleAutoAlignFloor();
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsAutoAlignFloor() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->IsAutoAlignFloor();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsAutoAlignFloor();
+	}
+
+	return false;
 }
 
 /** Function to set the current playback speed*/
 void SAnimationEditorViewportTabBody::OnSetPlaybackSpeed(int32 PlaybackSpeedMode)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetPlaybackSpeedMode((EAnimationPlaybackSpeeds::Type)PlaybackSpeedMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetPlaybackSpeedMode((EAnimationPlaybackSpeeds::Type)PlaybackSpeedMode);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsPlaybackSpeedSelected(int32 PlaybackSpeedMode)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return PlaybackSpeedMode == AnimViewportClient->GetPlaybackSpeedMode();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return PlaybackSpeedMode == AnimViewportClient->GetPlaybackSpeedMode();
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::ShowBound()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());	
-	AnimViewportClient->ToggleShowBounds();
-
-	ForEachDebugMesh([AnimViewportClient](UDebugSkelMeshComponent* PreviewMeshComponent)
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
 	{
-		PreviewMeshComponent->bDisplayBound = AnimViewportClient->EngineShowFlags.Bounds;
-		PreviewMeshComponent->RecreateRenderState_Concurrent();
-	});
+		AnimViewportClient->ToggleShowBounds();
+
+		ForEachDebugMesh(
+			[AnimViewportClientWeak = AnimViewportClient.ToWeakPtr()](UDebugSkelMeshComponent* PreviewMeshComponent)
+			{
+				if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = AnimViewportClientWeak.Pin())
+				{
+					PreviewMeshComponent->bDisplayBound = AnimViewportClient->EngineShowFlags.Bounds;
+					PreviewMeshComponent->RecreateRenderState_Concurrent();
+				}
+			}
+		);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::CanShowBound() const
@@ -1616,8 +1893,12 @@ bool SAnimationEditorViewportTabBody::CanShowBound() const
 
 bool SAnimationEditorViewportTabBody::IsShowBoundEnabled() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());	
-	return AnimViewportClient->IsSetShowBoundsChecked();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsSetShowBoundsChecked();
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::ToggleShowPreviewMesh()
@@ -1756,8 +2037,13 @@ void SAnimationEditorViewportTabBody::AnimChanged(UAnimationAsset* AnimAsset)
 
 void SAnimationEditorViewportTabBody::ComboBoxSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
 {
+	const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+	if (!AnimViewportClient)
+	{
+		return;
+	}
+
 	int32 NewUVSelection = UVChannels.Find(NewSelection) - 1;
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
 
 	// "None" is index -1 here.
 	if ( NewUVSelection < 0 )
@@ -1794,6 +2080,12 @@ void SAnimationEditorViewportTabBody::PopulateNumUVChannels()
 
 void SAnimationEditorViewportTabBody::PopulateUVChoices()
 {
+	const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+	if (!AnimViewportClient)
+	{
+		return;
+	}
+
 	// Fill out the UV channels combo.
 	UVChannels.Empty();
 
@@ -1810,7 +2102,6 @@ void SAnimationEditorViewportTabBody::PopulateUVChoices()
 				UVChannels.Add( MakeShareable( new FString( FText::Format( NSLOCTEXT("AnimationEditorViewport", "UVChannel_ID", "UV Channel {0}"), FText::AsNumber( UVChannelID ) ).ToString() ) ) );
 			}
 
-			TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
 			int32 CurrentUVChannel = AnimViewportClient->GetUVChannelToDraw();
 			if (!UVChannels.IsValidIndex(CurrentUVChannel))
 			{
@@ -2037,9 +2328,52 @@ void SAnimationEditorViewportTabBody::OnDebugForcedLODChanged()
 	}
 }
 
-TSharedRef<FAnimationViewportClient> SAnimationEditorViewportTabBody::GetAnimationViewportClient() const
+void SAnimationEditorViewportTabBody::OnBeginSliderMovementFloorOffset()
 {
-	return StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
+	// This value is saved in a UPROPERTY for the floor mesh, so changes are transactional
+	PendingTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetFloorOffset", "Set Floor Offset"));
+	PinnedCommands->AddCustomWidget(TEXT("FloorOffsetWidget"));
+}
+
+void SAnimationEditorViewportTabBody::OnFloorOffsetChanged(float InNewValue)
+{
+	FAnimationViewportClient& AnimViewportClient = (FAnimationViewportClient&)GetLevelViewportClient();
+
+	AnimViewportClient.SetFloorOffset(InNewValue);
+
+	PinnedCommands->AddCustomWidget(TEXT("FloorOffsetWidget"));
+}
+
+void SAnimationEditorViewportTabBody::OnFloorOffsetCommitted(float InNewValue, ETextCommit::Type InCommitType)
+{
+	if (!PendingTransaction)
+	{
+		// Create the transaction here if it doesn't already exist. This can happen when changes come via text entry to the slider.
+		PendingTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetFloorOffset", "Set Floor Offset"));
+	}
+
+	FAnimationViewportClient& AnimViewportClient = (FAnimationViewportClient&)GetLevelViewportClient();
+
+	AnimViewportClient.SetFloorOffset(InNewValue);
+
+	PinnedCommands->AddCustomWidget(TEXT("FloorOffsetWidget"));
+
+	PendingTransaction.Reset();
+}
+
+void SAnimationEditorViewportTabBody::CreatePinnedCommands()
+{
+	// Create our pinned commands before we bind commands
+	IPinnedCommandListModule& PinnedCommandListModule =
+		FModuleManager::LoadModuleChecked<IPinnedCommandListModule>(TEXT("PinnedCommandList"));
+	PinnedCommands =
+		PinnedCommandListModule.CreatePinnedCommandList((ContextName != NAME_None) ? ContextName : TEXT("PersonaViewport"));
+	PinnedCommands->SetStyle(&FAppStyle::Get(), TEXT("ViewportPinnedCommandList"));
+}
+
+TSharedPtr<FAnimationViewportClient> SAnimationEditorViewportTabBody::GetAnimationViewportClient() const
+{
+	return StaticCastSharedPtr<FAnimationViewportClient>(LevelViewportClient);
 }
 
 void SAnimationEditorViewportTabBody::OpenPreviewSceneSettings()
@@ -2049,26 +2383,38 @@ void SAnimationEditorViewportTabBody::OpenPreviewSceneSettings()
 
 void SAnimationEditorViewportTabBody::SetCameraFollowMode(EAnimationViewportCameraFollowMode InCameraFollowMode, FName InBoneName)
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SetCameraFollowMode(InCameraFollowMode, InBoneName);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetCameraFollowMode(InCameraFollowMode, InBoneName);
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsCameraFollowEnabled(EAnimationViewportCameraFollowMode InCameraFollowMode) const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return (AnimViewportClient->GetCameraFollowMode() == InCameraFollowMode);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return (AnimViewportClient->GetCameraFollowMode() == InCameraFollowMode);
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::ToggleRotateCameraToFollowBone()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->ToggleRotateCameraToFollowBone();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->ToggleRotateCameraToFollowBone();
+	}
 }
 
 bool SAnimationEditorViewportTabBody::GetShouldRotateCameraToFollowBone() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->GetShouldRotateCameraToFollowBone();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetShouldRotateCameraToFollowBone();
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::TogglePauseAnimationOnCameraMove()
@@ -2083,38 +2429,56 @@ bool SAnimationEditorViewportTabBody::GetShouldPauseAnimationOnCameraMove() cons
 
 FName SAnimationEditorViewportTabBody::GetCameraFollowBoneName() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->GetCameraFollowBoneName();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetCameraFollowBoneName();
+	}
+
+	return NAME_None;
 }
 
 void SAnimationEditorViewportTabBody::SaveCameraAsDefault()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->SaveCameraAsDefault();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SaveCameraAsDefault();
+	}
 }
 
 void SAnimationEditorViewportTabBody::ClearDefaultCamera()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->ClearDefaultCamera();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->ClearDefaultCamera();
+	}
 }
 
 void SAnimationEditorViewportTabBody::JumpToDefaultCamera()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->JumpToDefaultCamera();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->JumpToDefaultCamera();
+	}
 }
 
 bool SAnimationEditorViewportTabBody::CanSaveCameraAsDefault() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return AnimViewportClient->CanSaveCameraAsDefault();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->CanSaveCameraAsDefault();
+	}
+
+	return false;
 }
 
 bool SAnimationEditorViewportTabBody::HasDefaultCameraSet() const
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	return (AnimViewportClient->HasDefaultCameraSet());
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return (AnimViewportClient->HasDefaultCameraSet());
+	}
+
+	return false;
 }
 
 bool SAnimationEditorViewportTabBody::CanChangeCameraMode() const
@@ -2125,22 +2489,38 @@ bool SAnimationEditorViewportTabBody::CanChangeCameraMode() const
 
 void SAnimationEditorViewportTabBody::OnToggleMuteAudio()
 {
-	GetAnimationViewportClient()->OnToggleMuteAudio();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->OnToggleMuteAudio();
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsAudioMuted() const
 {
-	return GetAnimationViewportClient()->IsAudioMuted();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsAudioMuted();
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnToggleUseAudioAttenuation()
 {
-	GetAnimationViewportClient()->OnToggleUseAudioAttenuation();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->OnToggleUseAudioAttenuation();
+	}
 }
 
 bool SAnimationEditorViewportTabBody::IsAudioAttenuationEnabled() const
 {
-	return GetAnimationViewportClient()->IsUsingAudioAttenuation();
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->IsUsingAudioAttenuation();
+	}
+
+	return false;
 }
 
 void SAnimationEditorViewportTabBody::SetProcessRootMotionMode(EProcessRootMotionMode Mode)
@@ -2801,8 +3181,10 @@ void SAnimationEditorViewportTabBody::AddSkinWeightProfileNotification()
 
 void SAnimationEditorViewportTabBody::HandleFocusCamera()
 {
-	TSharedRef<FAnimationViewportClient> AnimViewportClient = StaticCastSharedRef<FAnimationViewportClient>(LevelViewportClient.ToSharedRef());
-	AnimViewportClient->FocusViewportOnPreviewMesh(false);
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->FocusViewportOnPreviewMesh(false);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
