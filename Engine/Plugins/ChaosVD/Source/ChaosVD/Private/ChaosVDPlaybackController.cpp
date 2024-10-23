@@ -33,10 +33,9 @@ bool FChaosVDTrackInfo::AreSameTrack(const TSharedRef<const FChaosVDTrackInfo>& 
 	return TrackA->TrackID == TrackB->TrackID && TrackA->TrackType == TrackB->TrackType; 
 }
 
-FChaosVDPlaybackController::FChaosVDPlaybackController(const TWeakPtr<FChaosVDScene>& InSceneToControl)
+FChaosVDPlaybackController::FChaosVDPlaybackController(const TWeakPtr<FChaosVDScene>& InSceneToControl) : ActiveTrack(MakeShared<FChaosVDTrackInfo>())
 {
 	SceneToControl = InSceneToControl;
-
 	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDPlaybackController::HandleDisconnectedFromSession));
 }
 
@@ -195,6 +194,15 @@ void FChaosVDPlaybackController::PlaySolverStepData(int32 TrackID, const TShared
 		// This is common if we stop PIE, change worlds, and PIE again without stopping the recording
 		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Tried to scrub to an invalid step | Step Number [%d] ..."), ANSI_TO_TCHAR(__FUNCTION__), StepIndex);
 	}
+}
+
+TSharedRef<FChaosVDTrackInfo> FChaosVDPlaybackController::CreateTrackInfo(int32 SlotIndex)
+{
+	TSharedRef<FChaosVDTrackInfo> NewTrack = MakeShared<FChaosVDTrackInfo>();
+
+	NewTrack->TrackSlot = SlotIndex == INDEX_NONE ?  ++LastAssignedTrackSlot : SlotIndex;
+
+	return NewTrack;
 }
 
 void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int32 InTrackID, const int32 FrameNumber, const int32 StageNumber, FGuid InstigatorID)
@@ -815,8 +823,6 @@ void FChaosVDPlaybackController::StopPlayback(const FGuid& InstigatorGUID)
 	
 		GoToTrackFrameAndSync(InstigatorGUID, GameFramesTrack->TrackType, GameFramesTrack->TrackID, FrameNumber, StepNumber);
 	}
-	
-	CurrentPlayingTrack = nullptr;
 
 	VisitAvailableTracks([this](const TSharedPtr<FChaosVDTrackInfo>& TrackInfo)
 	{
@@ -910,28 +916,37 @@ void FChaosVDPlaybackController::UpdateTrackVisibility(EChaosVDTrackType Type, i
 
 void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfoRef, FGuid Instigator)
 {
+	if (!IsRecordingLoaded())
+	{
+		return;
+	}
+
+	if (InTrackInfoRef != ActiveTrack)
+	{
+		if (ButtonID == EChaosVDPlaybackButtonsID::Play && ActiveTrack->bIsPlaying)
+		{
+			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to play when thera was another track playing. This should not happen, this is probably a widget with controls not properly disabled."), ANSI_TO_TCHAR(__FUNCTION__));
+			ActiveTrack->bIsPlaying = false;
+		}
+	}
+
+	// We receive a const ref from the UI as the track info referenced there is read only, but once we are in the controller again we can and want to modify it.
+	ActiveTrack = ConstCastSharedRef<FChaosVDTrackInfo>(InTrackInfoRef);
+
 	switch (ButtonID)
 	{
 	case EChaosVDPlaybackButtonsID::Play:
 		{
-			if (!ensure(!CurrentPlayingTrack))
-			{
-				UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to play when thera was another track playing. This should not happen, this is probably a widget with controls not properly disabled."), ANSI_TO_TCHAR(__FUNCTION__));
-				CurrentPlayingTrack->bIsPlaying = false;
-			}
-
 			bPauseRequested = false;
 
-			// We receive a const ref from the UI as the track info referenced there is read only, but once we are in the controller again we can and want to modify it.
-			CurrentPlayingTrack = ConstCastSharedRef<FChaosVDTrackInfo>(InTrackInfoRef);
-			CurrentPlayingTrack->bIsPlaying = true;
+			ActiveTrack->bIsPlaying = true;
 			break;
 		}
 	case EChaosVDPlaybackButtonsID::Pause:
 		{
-			if (ensure(CurrentPlayingTrack.IsValid()))
+			if (ensure(ActiveTrack->bIsPlaying))
 			{
-				CurrentPlayingTrack->bIsPlaying = false;
+				ActiveTrack->bIsPlaying = false;
 			}
 			else
 			{
@@ -939,8 +954,6 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 			}
 
 			bPauseRequested = true;
-
-			CurrentPlayingTrack = nullptr;
 
 			break;
 		}
@@ -970,6 +983,19 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 
 void FChaosVDPlaybackController::HandleFrameStagePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfoRef, FGuid Instigator)
 {
+	if (!IsRecordingLoaded())
+	{
+		return;
+	}
+
+	if (ActiveTrack->bIsPlaying)
+	{
+		return;
+	}
+
+	// We receive a const ref from the UI as the track info referenced there is read only, but once we are in the controller again we can and want to modify it.
+	ActiveTrack = ConstCastSharedRef<FChaosVDTrackInfo>(InTrackInfoRef);
+
 	switch (ButtonID)
 	{
 	case EChaosVDPlaybackButtonsID::Next:
@@ -998,17 +1024,12 @@ void FChaosVDPlaybackController::HandleFrameStagePlaybackControlInput(EChaosVDPl
 
 void FChaosVDPlaybackController::TickPlayback(float DeltaTime)
 {
-	if (!CurrentPlayingTrack)
+	if (!ActiveTrack->IsValidTrack() || !ActiveTrack->bIsPlaying)
 	{
 		return;
 	}
 
-	if (!CurrentPlayingTrack->bIsPlaying)
-	{
-		return;
-	}
-
-	if (!IsPlayingLiveSession() && CurrentPlayingTrack->CurrentFrame == CurrentPlayingTrack->MaxFrames - 1)
+	if (!IsPlayingLiveSession() && ActiveTrack->CurrentFrame == ActiveTrack->MaxFrames - 1)
 	{
 		StopPlayback(PlaybackSelfInstigatorID);
 		return;
@@ -1016,16 +1037,16 @@ void FChaosVDPlaybackController::TickPlayback(float DeltaTime)
 
 	CurrentPlaybackTime += DeltaTime;
 
-	const float CurrentFrameTime = GetFrameTimeForTrack(CurrentPlayingTrack->TrackType, CurrentPlayingTrack->TrackID, CurrentPlayingTrack.ToSharedRef());
+	const float CurrentFrameTime = GetFrameTimeForTrack(ActiveTrack->TrackType, ActiveTrack->TrackID, ActiveTrack);
 
-	const bool bIsGameTrack = CurrentPlayingTrack->TrackType == EChaosVDTrackType::Game;
+	const bool bIsGameTrack = ActiveTrack->TrackType == EChaosVDTrackType::Game;
 
 	while (CurrentPlaybackTime > CurrentFrameTime)
 	{
 		CurrentPlaybackTime -= CurrentFrameTime;
-		const int32 NextFrame = CurrentPlayingTrack->CurrentFrame + 1;
-		const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame_AssumesLocked(CurrentPlayingTrack->TrackType, CurrentPlayingTrack->TrackID, NextFrame);
-		GoToTrackFrameAndSync(PlaybackSelfInstigatorID, CurrentPlayingTrack->TrackType, CurrentPlayingTrack->TrackID, NextFrame, NextStageNumber);
+		const int32 NextFrame = ActiveTrack->CurrentFrame + 1;
+		const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame_AssumesLocked(ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame);
+		GoToTrackFrameAndSync(PlaybackSelfInstigatorID, ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame, NextStageNumber);
 	}
 }
 
@@ -1120,7 +1141,22 @@ void FChaosVDPlaybackController::ToggleTrackSyncEnabled(const TSharedRef<const F
 
 bool FChaosVDPlaybackController::IsPlaying() const
 {
-	return CurrentPlayingTrack && CurrentPlayingTrack->bIsPlaying;
+	return ActiveTrack->bIsPlaying;
+}
+
+void FChaosVDPlaybackController::TrySetActiveTrack(int32 SlotIndex)
+{
+	VisitAvailableTracks([this, SlotIndex](const TSharedPtr<FChaosVDTrackInfo>& TrackInfo)
+	{
+		if (TrackInfo && TrackInfo->TrackSlot == SlotIndex)
+		{
+			ActiveTrack->bIsPlaying = false;
+			ActiveTrack = TrackInfo.ToSharedRef();
+			return false;
+		}
+
+		return true;
+	});
 }
 
 void FChaosVDPlaybackController::UpdateSolverTracksData()
@@ -1143,7 +1179,7 @@ void FChaosVDPlaybackController::UpdateSolverTracksData()
 
 		if (!SolverTrackInfo.IsValid())
 		{
-			SolverTrackInfo = MakeShared<FChaosVDTrackInfo>();
+			SolverTrackInfo = CreateTrackInfo();
 			SolverTrackInfo->CurrentFrame = 0;
 			SolverTrackInfo->CurrentStage = 0;
 		};
@@ -1170,10 +1206,16 @@ void FChaosVDPlaybackController::HandleCurrentRecordingUpdated()
 	TSharedPtr<FChaosVDTrackInfo>& GameTrackInfo = TrackInfoPerType[EChaosVDTrackType::Game].FindOrAdd(GameTrackID);
 	if (!GameTrackInfo.IsValid())
 	{
-		GameTrackInfo = MakeShared<FChaosVDTrackInfo>();
+		GameTrackInfo = CreateTrackInfo(GameTrackSlot);
 		GameTrackInfo->TrackID = GameTrackID;
 		GameTrackInfo->CurrentFrame = 0;
 		GameTrackInfo->CurrentStage = 0;
+
+		// If no track is active, let's default to the game tracks as it is the only one guaranteed to always exists
+		if (!ActiveTrack->IsValidTrack())
+		{
+			ActiveTrack = GameTrackInfo.ToSharedRef();
+		}
 	}
 
 	GameTrackInfo->MaxFrames = LoadedRecording.IsValid() ? LoadedRecording->GetAvailableGameFrames_AssumesLocked().Num() : INDEX_NONE;

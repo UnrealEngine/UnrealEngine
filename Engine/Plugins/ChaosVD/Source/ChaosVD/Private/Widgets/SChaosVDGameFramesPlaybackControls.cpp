@@ -93,8 +93,9 @@ bool SChaosVDGameFramesPlaybackControls::CanPlayback() const
 				bIsCompatibleSyncMode &= !bHasTracksWithNetworkSyncData;
 			}
 
-			TSharedPtr<FChaosVDTrackInfo> CurrentTrackBeingPlayed = PlaybackControllerPtr->GetCurrentPlayingTrackInfo();
-			bCanControlPlayback = (!CurrentTrackBeingPlayed || (CurrentTrackBeingPlayed && CurrentTrackBeingPlayed->TrackType == EChaosVDTrackType::Game)) && bIsCompatibleSyncMode;
+			TSharedRef<FChaosVDTrackInfo> ActivePlaybackTrack = PlaybackControllerPtr->GetActiveTrackInfo();
+			bool bActiveTrackIsThisTrack = FChaosVDTrackInfo::AreSameTrack(ActivePlaybackTrack, GameTrackInfoRef);
+			bCanControlPlayback = bIsCompatibleSyncMode && (bActiveTrackIsThisTrack || (!bActiveTrackIsThisTrack && !ActivePlaybackTrack->bIsPlaying));
 		}
 	}
 

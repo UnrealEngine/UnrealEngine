@@ -18,4 +18,12 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleFollowSelectedObject;
 	TSharedPtr<FUICommandInfo> OverridePlaybackFrameRate;
 	TSharedPtr<FUICommandInfo> AllowTranslucentSelection;
+
+	// Playback Controls commands
+	TSharedPtr<FUICommandInfo> PlayPauseTrack;
+	TSharedPtr<FUICommandInfo> StopTrack;
+	TSharedPtr<FUICommandInfo> NextFrame;
+	TSharedPtr<FUICommandInfo> PrevFrame;
+	TSharedPtr<FUICommandInfo> NextStage;
+	TSharedPtr<FUICommandInfo> PrevStage;
 };

@@ -23,6 +23,7 @@ class FChaosVDPlaybackViewportTab;
 class FChaosVDObjectDetailsTab;
 class FChaosVDWorldOutlinerTab;
 class FStructOnScope;
+class FUICommandList;
 class SButton;
 class SDockTab;
 
@@ -83,6 +84,23 @@ public:
 	TSharedRef<IDetailsView> CreateDetailsView(const FDetailsViewArgs& InDetailsViewArgs);
 
 	TSharedRef<IStructureDetailsView> CreateStructureDetailsView(const FDetailsViewArgs& InDetailsViewArgs, const FStructureDetailsViewArgs& InStructureDetailsViewArgs, const TSharedPtr<FStructOnScope>& InStructData = nullptr, const FText& CustomName = FText::GetEmpty());
+	void ProccessKeyEventForPlaybackTrackSelector(const FKeyEvent& InKeyEvent);
+
+
+	TSharedPtr<FUICommandList> GetGlobalUICommandList() const
+	{
+		return GlobalCommandList;
+	}
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	virtual bool SupportsKeyboardFocus() const override
+	{
+		return true;
+	}
+
+	bool ShouldShowTracksKeyShortcuts();
 
 private:
 
@@ -140,6 +158,11 @@ private:
 	FReply HandleSessionConnectionClicked();
 	FText GetConnectButtonText() const;
 	FText GetConnectButtonTooltipText() const;
+
+	bool bShowTrackSelectorKeyShortcut = false;
+
+	/** Commandlist used for any UI actions that need to be processed globally regardless on which specific widget we are in */
+	TSharedPtr<FUICommandList> GlobalCommandList;
 
 	static inline const FName MainToolBarName = FName("ChaosVD.MainToolBar");
 };

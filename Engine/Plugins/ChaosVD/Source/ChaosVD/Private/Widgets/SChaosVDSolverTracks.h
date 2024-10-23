@@ -10,8 +10,10 @@
 
 #include "SChaosVDSolverTracks.generated.h"
 
-struct FChaosVDTrackInfo;
 class FChaosVDPlaybackController;
+class SChaosVDMainTab;
+
+struct FChaosVDTrackInfo;
 
 UCLASS()
 class CHAOSVD_API UChaosVDSolverTracksToolbarMenuContext : public UObject
@@ -33,7 +35,7 @@ public:
 	SLATE_BEGIN_ARGS( SChaosVDSolverTracks ){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FChaosVDPlaybackController> InPlaybackController);
+	void Construct(const FArguments& InArgs, TWeakPtr<FChaosVDPlaybackController> InPlaybackController, TWeakPtr<SChaosVDMainTab> MainTab);
 	
 	~SChaosVDSolverTracks();
 
@@ -49,12 +51,20 @@ private:
 
 	TArray<TSharedPtr<const FChaosVDTrackInfo>> CachedTrackInfoArray;
 
+	EVisibility GetSelectorKeyVisibility(int32 TrackSlot) const;
+
+	bool IsActiveTrack(const TWeakPtr<const FChaosVDTrackInfo>& TrackInfo) const;
+
 	TSharedRef<SWidget> GenerateToolbarWidget();
 	TSharedRef<SWidget> GenerateSyncModeMenuWidget();
 
 	void HandleSettingsChanged(UObject* SettingsObject);
 
 	void RegisterMenus();
+
+	bool bShowSelectorKeyShortcut = false;
+	
+	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr;
 
 	FName MenuName;
 };

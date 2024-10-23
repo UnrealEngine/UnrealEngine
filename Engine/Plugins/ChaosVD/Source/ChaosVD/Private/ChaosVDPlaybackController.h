@@ -37,6 +37,7 @@ enum class EChaosVDTrackType : int32
 struct FChaosVDTrackInfo
 {
 	int32 TrackID = INDEX_NONE;
+	int32 TrackSlot = INDEX_NONE;
 	EChaosVDTrackType TrackType = EChaosVDTrackType::Invalid;
 	int32 CurrentFrame = INDEX_NONE;
 	int32 CurrentStage = INDEX_NONE;
@@ -53,6 +54,8 @@ struct FChaosVDTrackInfo
 	bool operator==(const FChaosVDTrackInfo& Other) const;
 
 	static bool AreSameTrack(const TSharedRef<const FChaosVDTrackInfo>& TrackA,  const TSharedRef<const FChaosVDTrackInfo>& TrackB);
+
+	bool IsValidTrack() const { return TrackID != INDEX_NONE; };
 };
 
 struct FChaosVDQueuedTrackInfoUpdate
@@ -93,6 +96,7 @@ public:
 
 	/** ID used for the Game Track */
 	static constexpr int32 GameTrackID  = 0;
+	static constexpr int32 GameTrackSlot  = 0;
 	static constexpr int32 InvalidFrameRateOverride  = -1;
 	static constexpr float FallbackFrameTime = 1.0f / 60.0f;
 
@@ -271,7 +275,7 @@ public:
 
 	void TickPlayback(float DeltaTime);
 
-	TSharedPtr<FChaosVDTrackInfo> GetCurrentPlayingTrackInfo() const { return CurrentPlayingTrack; }
+	TSharedRef<FChaosVDTrackInfo> GetActiveTrackInfo() const { return ActiveTrack; }
 
 	void GetTracksByType(EChaosVDTrackType Type, TArray<TSharedPtr<FChaosVDTrackInfo>>& OutTracks);
 	void SyncTracks(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, EChaosVDSyncTimelinesMode TrackSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp);
@@ -284,8 +288,9 @@ public:
 	EChaosVDSyncTimelinesMode GetTimelineSyncMode() const { return CurrentSyncMode; }
 	void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode) { CurrentSyncMode = SyncMode ; }
 
-protected:
+	void TrySetActiveTrack(int32 SlotIndex);
 
+protected:
 	/** Updates (or adds) solvers data from the loaded recording to the solver tracks */
 	void UpdateSolverTracksData();
 
@@ -311,6 +316,8 @@ protected:
 
 	template <typename TVisitorCallback>
 	void VisitAvailableTracks(const TVisitorCallback& VisitorCallback);
+
+	TSharedRef<FChaosVDTrackInfo> CreateTrackInfo(int32 SlotIndex = INDEX_NONE);
 
 	/** Map containing all track info, by track type*/
 	TMap<EChaosVDTrackType, TrackInfoByIDMap> TrackInfoPerType;
@@ -354,9 +361,12 @@ protected:
 
 	FDelegateHandle RecordingStoppedHandle;
 
-	TSharedPtr<FChaosVDTrackInfo> CurrentPlayingTrack;
+	TSharedRef<FChaosVDTrackInfo> ActiveTrack;
 
 	float CurrentPlaybackTime = 0.0f;
+
+	/** Counter used to create Track Slot IDs. Game track is always Slot 0 */
+	int32 LastAssignedTrackSlot = 0;
 
 	EChaosVDSyncTimelinesMode CurrentSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp;
 };

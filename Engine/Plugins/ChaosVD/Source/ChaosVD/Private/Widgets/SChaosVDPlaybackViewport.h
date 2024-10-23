@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChaosVDCommands.h"
 #include "ChaosVDPlaybackControllerInstigator.h"
 #include "ChaosVDPlaybackControllerObserver.h"
 #include "SCommonEditorViewportToolbarBase.h"
@@ -43,6 +44,10 @@ public:
 
 	virtual void BindCommands() override;
 
+	void BindGlobalUICommands();
+
+	void UnBindEditorViewportUnsupportedCommands();
+
 	virtual EVisibility GetTransformToolbarVisibility() const override;
 
 	void GoToLocation(const FVector& InLocation) const;
@@ -61,6 +66,8 @@ public:
 	virtual void OnFocusViewportToSelection() override;
 
 protected:
+	
+	EVisibility GetTrackSelectorKeyVisibility() const;
 
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	
@@ -69,6 +76,9 @@ protected:
 	virtual void RegisterNewController(TWeakPtr<FChaosVDPlaybackController> NewController )override;
 	virtual void HandlePlaybackControllerDataUpdated(TWeakPtr<FChaosVDPlaybackController> InController) override;
 	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;
+
+	void HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID);
+	void HandleFrameStagePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID);
 
 	void OnPlaybackSceneUpdated();
 	void OnSolverVisibilityUpdated(int32 SolverID, bool bNewVisibility);

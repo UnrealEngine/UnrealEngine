@@ -4,23 +4,28 @@
 
 #include "ChaosVDModule.h"
 #include "ChaosVDPlaybackController.h"
+#include "SChaosVDMainTab.h"
 #include "SChaosVDWarningMessageBox.h"
 #include "Settings/ChaosVDSolverTrackSettings.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 #include "Widgets/SChaosVDPlaybackViewport.h"
 #include "Widgets/SChaosVDSolverPlaybackControls.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSeparator.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
-void SChaosVDSolverTracks::Construct(const FArguments& InArgs, TWeakPtr<FChaosVDPlaybackController> InPlaybackController)
+void SChaosVDSolverTracks::Construct(const FArguments& InArgs, TWeakPtr<FChaosVDPlaybackController> InPlaybackController, TWeakPtr<SChaosVDMainTab> MainTab)
 {
 	MenuName = FName(TEXT("ChaosVD.SolverTracks.MenuToolbar"));
+
+	MainTabWeakPtr = MainTab;
 
 	ChildSlot
 	[
@@ -61,7 +66,7 @@ void SChaosVDSolverTracks::Construct(const FArguments& InArgs, TWeakPtr<FChaosVD
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Solver tracks contructed with an invalid player controler. The solver tracks widget will not be functional"), ANSI_TO_TCHAR(__FUNCTION__))	
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Solver tracks constructed with an invalid player controller. The solver tracks widget will not be functional"), ANSI_TO_TCHAR(__FUNCTION__))	
 	}
 	
 	if (UChaosVDSolverTrackSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDSolverTrackSettings>())
@@ -163,6 +168,25 @@ TSharedRef<ITableRow> SChaosVDSolverTracks::MakeSolverTrackControlsFromTrackInfo
 							.HAlign(HAlign_Left)
 							.VAlign(VAlign_Center)
 							.AutoWidth()
+							.Padding(2.0f, 0.0f, 8.0f, 0.0f)
+							[
+								SNew(SCheckBox)
+								.IsEnabled(false)
+								.Style(FAppStyle::Get(), "Menu.RadioButton")
+								.IsChecked_Lambda([WeakThis = AsWeak(), WeakTrackInfo = TrackInfo.ToWeakPtr()]()
+								{
+									if (TSharedPtr<SChaosVDSolverTracks> SolverTracksWidget = StaticCastSharedPtr<SChaosVDSolverTracks>(WeakThis.Pin()))
+									{
+										return SolverTracksWidget->IsActiveTrack(WeakTrackInfo) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+									}
+
+									return ECheckBoxState::Undetermined;
+								})
+							]
+							+SHorizontalBox::Slot()
+							.HAlign(HAlign_Left)
+							.VAlign(VAlign_Center)
+							.AutoWidth()
 							.Padding(0.f, 0.f, 0.f, 0.f)
 							[
 								SNew(STextBlock)
@@ -197,6 +221,17 @@ TSharedRef<ITableRow> SChaosVDSolverTracks::MakeSolverTrackControlsFromTrackInfo
 								})
 								.WarningText(LOCTEXT("IncomatibleSyncModeWarning", " Incompatible sync mode selected | Attempting to fallback to TimeStamp sync mode for this track | Controls disabled"))
                             ]
+							+SHorizontalBox::Slot()
+							.HAlign(HAlign_Right)
+							.VAlign(VAlign_Center)
+							.AutoWidth()
+							.Padding(0.f, 0.f, 2.f, 0.f)
+							[
+								SNew(STextBlock)
+								.Visibility(this, &SChaosVDSolverTracks::GetSelectorKeyVisibility, TrackInfo->TrackSlot)
+								.Text(FText::FormatOrdered(LOCTEXT("TrackSelectorModifier", "CTRL + {0}"), TrackInfo->TrackSlot))
+								.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
+							]
 						]
 						.BodyContent()
 						[
@@ -224,6 +259,36 @@ TSharedRef<ITableRow> SChaosVDSolverTracks::MakeSolverTrackControlsFromTrackInfo
 		[
 			RowWidget.ToSharedRef()
 		];
+}
+
+EVisibility SChaosVDSolverTracks::GetSelectorKeyVisibility(int32 TrackSlot) const
+{
+	// Currently we only support selecting tracks using CTRL + [0-9]. We never have that many tracks. If at some point we do
+	// Like when we add support for other solve types, we can create another combination (or input chord), and then update this code 
+	constexpr int32 MaxSlotAddressableByKeyboard = 9;
+	if (TrackSlot > MaxSlotAddressableByKeyboard)
+	{
+		return EVisibility::Collapsed;
+	}
+	
+	if (TSharedPtr<SChaosVDMainTab> MainTabPtr = MainTabWeakPtr.Pin())
+	{
+		return MainTabPtr->ShouldShowTracksKeyShortcuts() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	
+	return EVisibility::Collapsed;
+}
+
+bool SChaosVDSolverTracks::IsActiveTrack(const TWeakPtr<const FChaosVDTrackInfo>& TrackInfo) const
+{
+	TSharedPtr<const FChaosVDTrackInfo> TrackInfoPtr = TrackInfo.Pin();
+	TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin();
+	if (!TrackInfoPtr || !PlaybackControllerPtr)
+	{
+		return false;
+	}
+
+	return FChaosVDTrackInfo::AreSameTrack(TrackInfoPtr.ToSharedRef(), PlaybackControllerPtr->GetActiveTrackInfo());
 }
 
 TSharedRef<SWidget> SChaosVDSolverTracks::GenerateToolbarWidget()

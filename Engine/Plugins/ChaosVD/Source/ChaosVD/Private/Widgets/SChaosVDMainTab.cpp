@@ -74,6 +74,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 {
 	EditorModeTools = MakeShared<FChaosVDEditorModeTools>(InChaosVDEngine->GetCurrentScene());
 
+	GlobalCommandList = MakeShared<FUICommandList>();
 	EditorModeTools->SetToolkitHost(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
 	ChaosVDEngine = InChaosVDEngine;
 	OwnerTab = InArgs._OwnerTab;
@@ -482,6 +483,66 @@ TSharedRef<IStructureDetailsView> SChaosVDMainTab::CreateStructureDetailsView(co
 	SetCustomPropertyLayouts(DetailsView->GetDetailsView());
 
 	return DetailsView;
+}
+
+void SChaosVDMainTab::ProccessKeyEventForPlaybackTrackSelector(const FKeyEvent& InKeyEvent)
+{
+	if (TSharedPtr<FChaosVDPlaybackController> PlaybackController = GetChaosVDEngineInstance()->GetPlaybackController())
+	{
+		uint32 KeyCode = InKeyEvent.GetKeyCode();
+	
+		int32 TrackSlotIndex = INDEX_NONE;
+
+		constexpr int32 AlphaNumKeyCodeLowerBound = 48;
+		constexpr int32 AlphaNumKeyCodeUpperBound = 57;
+	
+		constexpr int32 NumPadNumberKeyCodeLowerBound = 96;
+		constexpr int32 NumPadNumberKeyCodeUpperBound = 105;
+		
+		if (KeyCode >= AlphaNumKeyCodeLowerBound && KeyCode <= AlphaNumKeyCodeUpperBound)
+		{
+			TrackSlotIndex = KeyCode - AlphaNumKeyCodeUpperBound;
+		}
+
+		if (KeyCode >= NumPadNumberKeyCodeLowerBound && KeyCode <= NumPadNumberKeyCodeUpperBound)
+		{
+			TrackSlotIndex = KeyCode - NumPadNumberKeyCodeLowerBound;
+		}
+
+		if (TrackSlotIndex != INDEX_NONE)
+		{
+			PlaybackController->TrySetActiveTrack(TrackSlotIndex);
+		}
+	}
+}
+
+FReply SChaosVDMainTab::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.IsControlDown())
+	{
+		bShowTrackSelectorKeyShortcut = true;
+
+		ProccessKeyEventForPlaybackTrackSelector(InKeyEvent);
+	}
+
+	if (!GlobalCommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	return FReply::Handled();
+}
+
+FReply SChaosVDMainTab::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	bShowTrackSelectorKeyShortcut = false;
+
+	return SCompoundWidget::OnKeyUp(MyGeometry, InKeyEvent);
+}
+
+bool SChaosVDMainTab::ShouldShowTracksKeyShortcuts()
+{
+	return bShowTrackSelectorKeyShortcut;
 }
 
 void SChaosVDMainTab::SetCustomPropertyLayouts(IDetailsView* DetailsView)
