@@ -8,8 +8,10 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
 #include "Containers/RingBuffer.h"
+#include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Optional.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 #include "ModuleDescriptor.h"
@@ -461,7 +463,8 @@ private:
 	void AssetSearchDataGathered(Impl::FEventContext& EventContext,
 		TMultiMap<FName, TUniquePtr<FAssetData>>& AssetResults, 
 		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredResults,\
-		Impl::FInterruptionContext& InOutInterruptionContext);
+		Impl::FInterruptionContext& InOutInterruptionContext,
+		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather);
 	/** Validate assets gathered from disk before adding them to the AssetRegistry. */
 	bool ShouldSkipGatheredAsset(FAssetData& AssetData);
 
@@ -469,12 +472,15 @@ private:
 	 * Called every tick when data is retrieved by the background path search.
 	 * If TickStartTime is < 0, the entire list of gathered assets will be cached. Also used in sychronous searches
 	 */
-	void PathDataGathered(Impl::FEventContext& EventContext, TRingBuffer<FString>& PathResults, Impl::FInterruptionContext& InOutInterruptionContext);
+	void PathDataGathered(Impl::FEventContext& EventContext, TRingBuffer<FString>& PathResults,
+		Impl::FInterruptionContext& InOutInterruptionContext,
+		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather);
 
 	/** Called every tick when data is retrieved by the background dependency search */
 	void DependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependsResults, 
-		TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencyResults,	TSet<FName>* OutPackagesNeedingDependencyCalculation, 
-		Impl::FInterruptionContext& InOutInterruptionContext);
+		TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencyResults,
+		TSet<FName>* OutPackagesNeedingDependencyCalculation, Impl::FInterruptionContext& InOutInterruptionContext,
+		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather);
 
 	/** Called every tick when data is retrieved by the background search for cooked packages that do not contain asset data */
 	void CookedPackageNamesWithoutAssetDataGathered(Impl::FEventContext& EventContext, 
@@ -857,6 +863,9 @@ void PrioritizeAssetInstall(const FAssetData& AssetData);
  * @param AssetDataList	List of the read asset data
  */
 bool ReadAssetFile(FPackageReader& PackageReader, IAssetRegistry::FLoadPackageRegistryData& InOutData);
+
+/** If InOutMountPoints is not already set, sets it and reads mount points into it from FPackageName. */
+void InitializeMountPoints(TOptional<TSet<FString>>& InOutMountPoints);
 
 /**
  * Returns true if path belongs to one of the mount points provided
