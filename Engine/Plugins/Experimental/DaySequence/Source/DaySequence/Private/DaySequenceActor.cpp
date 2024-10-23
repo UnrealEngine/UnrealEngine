@@ -361,7 +361,13 @@ void ADaySequenceActor::Destroyed()
 
 bool ADaySequenceActor::RetrieveBindingOverrides(const FGuid& InBindingId, FMovieSceneSequenceID InSequenceID, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const
 {
-	return BindingOverrides->LocateBoundObjects(InBindingId, InSequenceID, OutObjects);
+	// todo: make this an ensureMsgf? This is null when duping a DSA BP.
+	if (BindingOverrides)
+	{
+		return BindingOverrides->LocateBoundObjects(InBindingId, InSequenceID, OutObjects);
+	}
+
+	return true;
 }
 
 UObject* ADaySequenceActor::GetInstanceData() const
