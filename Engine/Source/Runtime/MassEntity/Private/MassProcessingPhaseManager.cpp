@@ -155,8 +155,10 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 
 		for (UMassProcessor* PrunedProcessor : InOutOptionalResult.PrunedProcessors)
 		{
-			if (PrunedProcessor)
+			if (ensure(PrunedProcessor))
 			{
+				// @todo consider adding all PrunedProcessors in one go - there should be no overlap
+				// with PhaseProcessor.GetChildProcessorsView(), not there should be any nulls.
 				TmpPipeline.AppendProcessor(*PrunedProcessor);
 			}
 		}
@@ -227,6 +229,15 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 }
 
 //----------------------------------------------------------------------//
+// FMassProcessingPhaseManager::FPhaseGraphBuildState
+//----------------------------------------------------------------------//
+void FMassProcessingPhaseManager::FPhaseGraphBuildState::Reset()
+{
+	LastResult.Reset();
+	bInitialized = false;
+}
+
+//----------------------------------------------------------------------//
 // FMassProcessingPhaseManager
 //----------------------------------------------------------------------//
 FMassProcessingPhaseManager::FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags) 
@@ -285,7 +296,7 @@ void FMassProcessingPhaseManager::Deinitialize()
 
 	for (FPhaseGraphBuildState& GraphBuildState : ProcessingGraphBuildStates)
 	{
-		GraphBuildState.LastResult.PrunedProcessors.Reset();
+		GraphBuildState.Reset();
 	}
 }
 
@@ -315,13 +326,38 @@ void FMassProcessingPhaseManager::Start(UWorld& World)
 	}
 }
 
-void FMassProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
+void FMassProcessingPhaseManager::Start(const TSharedRef<FMassEntityManager>& InEntityManager)
 {
 	EntityManager = InEntityManager;
 
+#if WITH_MASSENTITY_DEBUG
+	FMassDebugger::RegisterProcessorDataProvider(TEXT("Phase-executed processors"), InEntityManager, [WeakThis = AsWeak()](TArray<const UMassProcessor*>& OutProcessors)
+	{
+		if (TSharedPtr<FMassProcessingPhaseManager> SharedThis = WeakThis.Pin())
+		{
+			for (const FMassProcessingPhase& Phase : SharedThis->ProcessingPhases)
+			{
+				OutProcessors.Append(Phase.DebugGetPhaseProcessor()->GetChildProcessorsView());
+			}
+		}
+	});
+
+	FMassDebugger::RegisterProcessorDataProvider(TEXT("Pruned processors"), InEntityManager, [WeakThis = AsWeak()](TArray<const UMassProcessor*>& OutProcessors)
+	{
+		if (TSharedPtr<FMassProcessingPhaseManager> SharedThis = WeakThis.Pin())
+		{
+			TConstArrayView<FPhaseGraphBuildState> BuildStates = SharedThis->DebugGetProcessingGraphBuildStates();
+			for (const FPhaseGraphBuildState& State : BuildStates)
+			{
+				OutProcessors.Append(ObjectPtrDecay(State.LastResult.PrunedProcessors));
+			}
+		}
+	});
+#endif // WITH_MASSENTITY_DEBUG
+
 	OnNewArchetypeHandle = EntityManager->GetOnNewArchetypeEvent().AddRaw(this, &FMassProcessingPhaseManager::OnNewArchetype);
 
-	if (UWorld* World = InEntityManager->GetWorld())
+	if (UWorld* World = EntityManager->GetWorld())
 	{
 		EnableTickFunctions(*World);
 	}
@@ -551,6 +587,14 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 	{
 		static TArray<TWeakObjectPtr<UMassProcessor>> DummyRemovedDynamicProcessors;
 		Configure(DynamicProcessors, DummyRemovedDynamicProcessors, InWorldExecutionFlags, EntityManager.ToSharedRef(), *OutOptionalResult);
+	}
+}
+
+void FMassProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
+{
+	if (InEntityManager)
+	{
+		Start(InEntityManager.ToSharedRef());
 	}
 }
 

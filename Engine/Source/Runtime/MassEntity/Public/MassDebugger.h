@@ -132,13 +132,12 @@ namespace UE::Mass::Debug
 
 struct MASSENTITY_API FMassDebugger
 {
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEntitySelected, const FMassEntityManager&, const FMassEntityHandle);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassEntityManagerEvent, const FMassEntityManager&);
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDebugEvent, const FName /*EventName*/, FConstStructView /*Payload*/, const EMassDebugMessageSeverity /*SeverityOverride*/);
+	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
 
 	struct FEnvironment
 	{
 		TWeakPtr<const FMassEntityManager> EntityManager;
+		TMap<FName, FProcessorProviderFunction> ProcessorProviders;
 		FMassEntityHandle SelectedEntity;
 
 		explicit FEnvironment(const FMassEntityManager& InEntityManager)
@@ -147,6 +146,11 @@ struct MASSENTITY_API FMassDebugger
 
 		bool IsValid() const { return EntityManager.IsValid(); }
 	};
+
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnEntitySelected, const FMassEntityManager&, const FMassEntityHandle);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnMassEntityManagerEvent, const FMassEntityManager&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnEnvironmentEvent, const FEnvironment&);
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnDebugEvent, const FName /*EventName*/, FConstStructView /*Payload*/, const EMassDebugMessageSeverity /*SeverityOverride*/);
 
 	static TConstArrayView<FMassEntityQuery*> GetProcessorQueries(const UMassProcessor& Processor);
 	/** fetches all queries registered for given Processor. Note that in order to get up to date information
@@ -181,6 +185,7 @@ struct MASSENTITY_API FMassDebugger
 
 	static FOnMassEntityManagerEvent OnEntityManagerInitialized;
 	static FOnMassEntityManagerEvent OnEntityManagerDeinitialized;
+	static FOnEnvironmentEvent OnProcessorProviderRegistered;
 
 	static FOnDebugEvent OnDebugEvent;
 	
@@ -196,8 +201,21 @@ struct MASSENTITY_API FMassDebugger
 			, FConstStructView::Make(TMessage(Forward<TArgs>(InArgs)...)));
 	}
 
-	static void RegisterEntityManager(FMassEntityManager& EntityManager);
+	/**
+	 * Registers given EntityManager with the debugger, creating a new entry in ActiveEnvironments.
+	 * @return the index of newly created environment
+	 */
+	static int32 RegisterEntityManager(FMassEntityManager& EntityManager);
 	static void UnregisterEntityManager(FMassEntityManager& EntityManager);
+	/**
+	 * Registers the given ProviderFunction with the existing FEnvironment associated with the provided EntityManager.
+	 * If one doesn't exist yet, it will be created (i.e. will automatically call RegisterEntityManager() with the provided EntityManager).
+	 * The function will be called during data collection for the given FEnvironment.
+	 * NOTE: there's no UnregisterProcessorDataProvider, the registered providers will automatically get removed along with
+	 * the rest of the data associated with the relevant EntityManager as part of UnregisterEntityManager call.
+	 */
+	static void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const FProcessorProviderFunction& ProviderFunction);
+
 	static TConstArrayView<FEnvironment> GetEnvironments() { return ActiveEnvironments; }
 
 	/**

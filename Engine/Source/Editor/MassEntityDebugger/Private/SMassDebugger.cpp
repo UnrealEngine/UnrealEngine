@@ -58,6 +58,7 @@ SMassDebugger::~SMassDebugger()
 #if WITH_MASSENTITY_DEBUG
 	FMassDebugger::OnEntityManagerInitialized.Remove(OnEntityManagerInitializedHandle);
 	FMassDebugger::OnEntityManagerDeinitialized.Remove(OnEntityManagerDeinitializedHandle);
+	FMassDebugger::OnProcessorProviderRegistered.Remove(OnProcessorProviderRegisteredHandle);
 #endif // WITH_MASSENTITY_DEBUG
 }
 
@@ -76,7 +77,7 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 				DebuggerModel->RefreshAll();
 		})
 		// check if there's any mass environment picked
-		, FCanExecuteAction::CreateLambda([this]()->bool { return true; })
+		, FCanExecuteAction::CreateLambda([this]()->bool { return DebuggerModel->HasEnvironmentSelected(); })
 		, FIsActionChecked::CreateLambda([]()->bool { return false; })
 		, FIsActionButtonVisible::CreateLambda([this]()->bool { return true; }));
 
@@ -202,6 +203,19 @@ void SMassDebugger::OnEntityManagerInitialized(const FMassEntityManager& EntityM
 	}
 }
 
+void SMassDebugger::OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment)
+{
+	const int32 FoundIndex = EnvironmentsList.FindLastByPredicate([WeakManager = Environment.EntityManager](const TSharedPtr<FMassDebuggerEnvironment>& TestedEnvironment)
+	{
+		return TestedEnvironment->EntityManager == WeakManager;
+	});
+	
+	if (ensureMsgf(FoundIndex != INDEX_NONE, TEXT("We never expect OnProcessorProviderRegistered called for an Environment that has not been registered")))
+	{
+		EnvironmentsList[FoundIndex]->ProcessorProviders = Environment.ProcessorProviders;
+	}
+}
+
 void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& EntityManager)
 {
 	const UWorld* World = EntityManager.GetWorld();
@@ -253,6 +267,7 @@ void SMassDebugger::HandleEnvironmentChanged(TSharedPtr<FMassDebuggerEnvironment
 
 void SMassDebugger::RebuildEnvironmentsList()
 {
+	EnvironmentsList.Reset();
 #if WITH_MASSENTITY_DEBUG
 	for (const FMassDebugger::FEnvironment& Environment : FMassDebugger::GetEnvironments())
 	{
@@ -262,6 +277,7 @@ void SMassDebugger::RebuildEnvironmentsList()
 			if (World == nullptr || UE::Mass::Debugger::Private::IsSupportedWorldType(World->WorldType))
 			{
 				EnvironmentsList.Add(MakeShareable(new FMassDebuggerEnvironment(EntityManagerPtr->AsShared())));
+				EnvironmentsList.Last()->ProcessorProviders = Environment.ProcessorProviders;
 			}
 		}
 	}
@@ -306,6 +322,7 @@ void SMassDebugger::BindDelegates()
 #if WITH_MASSENTITY_DEBUG
 	OnEntityManagerInitializedHandle = FMassDebugger::OnEntityManagerInitialized.AddRaw(this, &SMassDebugger::OnEntityManagerInitialized);
 	OnEntityManagerDeinitializedHandle = FMassDebugger::OnEntityManagerDeinitialized.AddRaw(this, &SMassDebugger::OnEntityManagerDeinitialized);
+	OnProcessorProviderRegisteredHandle = FMassDebugger::OnProcessorProviderRegistered.AddRaw(this, &SMassDebugger::OnProcessorProviderRegistered);
 #endif // WITH_MASSENTITY_DEBUG
 }
 

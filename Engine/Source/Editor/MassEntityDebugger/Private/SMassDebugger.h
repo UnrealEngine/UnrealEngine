@@ -3,10 +3,12 @@
 
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Commands/Commands.h"
+#include "MassDebugger.h"
 
 struct FMassDebuggerEnvironment;
 struct FMassDebuggerModel;
 struct FMassEntityManager;
+struct FMassProcessingPhaseManager;
 template<typename T> class SComboBox;
 
 
@@ -47,7 +49,7 @@ public:
 	* Constructs the application.
 	*
 	* @param InArgs The Slate argument list.
-	* @param ConstructUnderMajorTab The major tab which will contain the session front-end.
+	* @param ConstructUnderMajorTab The major tab which will contain the debugger
 	* @param ConstructUnderWindow The window in which this widget is being constructed.
 	*/
 	void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
@@ -62,6 +64,7 @@ protected:
 
 	void BindDelegates();
 	void OnEntityManagerInitialized(const FMassEntityManager& EntityManager);
+	void OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment);
 	void OnEntityManagerDeinitialized(const FMassEntityManager& EntityManager);
 	void HandleEnvironmentChanged(TSharedPtr<FMassDebuggerEnvironment> Item, ESelectInfo::Type SelectInfo);
 	void RebuildEnvironmentsList();
@@ -81,4 +84,5 @@ protected:
 
 	FDelegateHandle OnEntityManagerInitializedHandle;
 	FDelegateHandle OnEntityManagerDeinitializedHandle;
+	FDelegateHandle OnProcessorProviderRegisteredHandle;
 };

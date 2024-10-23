@@ -97,7 +97,7 @@ struct FMassDebuggerArchetypeData
 struct FMassDebuggerProcessorData
 {
 	FMassDebuggerProcessorData(const UMassProcessor& InProcessor);
-	FMassDebuggerProcessorData(const FMassEntityManager& EntitySubsystem, UMassProcessor& InProcessor, const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap);
+	FMassDebuggerProcessorData(const FMassEntityManager& EntitySubsystem, const UMassProcessor& InProcessor, const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap);
 
 private:
 	void SetProcessor(const UMassProcessor& InProcessor);
@@ -145,11 +145,12 @@ struct FMassDebuggerEnvironment
 	bool operator==(const FMassDebuggerEnvironment& Other) const { return EntityManager == Other.EntityManager; }
 
 	FString GetDisplayName() const;
-	const FMassEntityManager* GetEntityManager() const;
+	TSharedPtr<const FMassEntityManager> GetEntityManager() const;
 	bool IsWorldValid() const { return World.IsValid(); }
 	bool NeedsValidWorld() const { return bNeedsValidWorld; }
 	
 	TWeakPtr<const FMassEntityManager> EntityManager;
+	TMap<FName, FMassDebugger::FProcessorProviderFunction> ProcessorProviders;
 	TWeakObjectPtr<UWorld> World;
 	bool bNeedsValidWorld = false;
 };
@@ -177,6 +178,7 @@ struct FMassDebuggerModel
 
 	bool IsCurrentEnvironment(const FMassDebuggerEnvironment& InEnvironment) const { return Environment && *Environment.Get() == InEnvironment; }
 	bool IsCurrentEnvironmentValid() const { return Environment && Environment->EntityManager.IsValid(); }
+	bool HasEnvironmentSelected() const { return static_cast<bool>(Environment); }
 
 	void CacheArchetypesData(TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap); 
 	void CacheProcessorsData(const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap);
@@ -207,7 +209,16 @@ public:
 	EMassDebuggerSelectionMode SelectionMode = EMassDebuggerSelectionMode::None;
 
 	TSharedPtr<FMassDebuggerEnvironment> Environment;
-	TArray<TSharedPtr<FMassDebuggerProcessorData>> CachedProcessors;
+	struct FProcessorCollection
+	{
+		FProcessorCollection(FName InLabel = FName())
+			: Label(InLabel)
+		{	
+		}
+		FName Label;
+		TArray<TSharedPtr<FMassDebuggerProcessorData>> Container;
+	};
+	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors;
 
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedAllArchetypes;
@@ -223,5 +234,12 @@ public:
 	FString EnvironmentDisplayName;
 
 	FDelegateHandle OnEntitySelectedHandle;
+
+protected:	
+	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
+
+public:
+	UE_DEPRECATED(5.6, "CachedProcessors property is now deprecated. Use CachedProcessorCollections instead. ")
+	TArray<TSharedPtr<FMassDebuggerProcessorData>> CachedProcessors;
 };
 

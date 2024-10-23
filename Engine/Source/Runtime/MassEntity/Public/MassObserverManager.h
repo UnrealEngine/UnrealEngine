@@ -27,6 +27,8 @@ struct FMassObserversMap
 		return Container;
 	}
 
+	void DebugAddUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
+
 private:
 	UPROPERTY()
 	TMap<TObjectPtr<const UScriptStruct>, FMassRuntimePipeline> Container;
@@ -128,6 +130,8 @@ public:
 
 	void AddObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
 	void RemoveObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
+
+	void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
 
 protected:
 	friend FMassEntityManager;

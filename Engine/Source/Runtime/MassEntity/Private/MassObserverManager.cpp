@@ -6,6 +6,7 @@
 #include "MassExecutor.h"
 #include "MassProcessingTypes.h"
 #include "MassObserverRegistry.h"
+#include "MassDebugger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassObserverManager)
 
@@ -50,6 +51,23 @@ namespace UE::Mass::ObserverManager
 } // UE::Mass::ObserverManager
 
 //----------------------------------------------------------------------//
+// FMassObserversMap
+//----------------------------------------------------------------------//
+void FMassObserversMap::DebugAddUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const
+{
+#if WITH_MASSENTITY_DEBUG
+	for (const auto& MapElement : Container)
+	{
+		for (const UMassProcessor* Processor : MapElement.Value.GetProcessorsView())
+		{
+			ensure(Processor);
+			OutProcessors.AddUnique(Processor);
+		}
+	}
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+//----------------------------------------------------------------------//
 // FMassObserverManager
 //----------------------------------------------------------------------//
 FMassObserverManager::FMassObserverManager()
@@ -62,6 +80,17 @@ FMassObserverManager::FMassObserverManager(FMassEntityManager& Owner)
 	: EntityManager(Owner)
 {
 
+}
+
+void FMassObserverManager::DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const
+{
+#if WITH_MASSENTITY_DEBUG
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<uint32>(EMassObservedOperation::MAX); ++OperationIndex)
+	{
+		FragmentObservers[OperationIndex].DebugAddUniqueProcessors(OutProcessors);
+		TagObservers[OperationIndex].DebugAddUniqueProcessors(OutProcessors);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassObserverManager::Initialize()
@@ -80,6 +109,18 @@ void FMassObserverManager::Initialize()
 		SetUpObservers(EntityManager, WorldExecutionFlags, *Owner, *Registry.FragmentObservers[i], ObservedFragments[i], FragmentObservers[i]);
 		SetUpObservers(EntityManager, WorldExecutionFlags, *Owner, *Registry.TagObservers[i], ObservedTags[i], TagObservers[i]);
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	FMassDebugger::RegisterProcessorDataProvider(TEXT("Observers"), EntityManager.AsShared()
+		, [WeakManager = EntityManager.AsWeak()](TArray<const UMassProcessor*>& OutProcessors)
+	{
+		if (TSharedPtr<FMassEntityManager> EntityManager = WeakManager.Pin())
+		{
+			FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+			ObserverManager.DebugGatherUniqueProcessors(OutProcessors);
+		}
+	});
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassObserverManager::DeInitialize()

@@ -2,13 +2,15 @@
 #pragma once
 
 #include "SMassDebuggerViewBase.h"
-
+#include "MassDebuggerModel.h"
+#include "Templates/SharedPointer.h"
 
 struct FMassDebuggerProcessorData;
 struct FMassDebuggerArchetypeData;
 class SRichTextBlock;
-struct FMassDebuggerModel;
 class SMassProcessor;
+class SMassProcessorCollectionListView;
+class SMassProcessorCollectionTableRow;
 template<typename T> class SListView;
 class SVerticalBox;
 
@@ -31,8 +33,17 @@ protected:
 
 	void ProcessorListSelectionChanged(TSharedPtr<FMassDebuggerProcessorData> SelectedItem, ESelectInfo::Type SelectInfo);
 
-	TSharedPtr<SListView<TSharedPtr<FMassDebuggerProcessorData>>> ProcessorsListWidget;	
-	TSharedPtr<SListView<TSharedPtr<FMassDebuggerProcessorData>>> SelectedProcessorsListWidget;
+	friend SMassProcessorCollectionListView;
+	friend SMassProcessorCollectionTableRow;
+	void OnClearSelection(const SMassProcessorCollectionListView& TransientSource);
+
+	TSharedPtr<SListView<TSharedPtr<FMassDebuggerModel::FProcessorCollection>>> ProcessorCollectionsListWidget;
+	TArray<TSharedPtr<SMassProcessorCollectionListView>> ProcessorsListWidgets;
 	TSharedPtr<SMassProcessor> ProcessorWidget;
 	TSharedPtr<SVerticalBox> ProcessorsBox;
+
+	DECLARE_DELEGATE_TwoParams(FOnProcessorSelectionChanged, TSharedPtr<FMassDebuggerProcessorData>, ESelectInfo::Type);
+	FOnProcessorSelectionChanged OnProcessorSelectionChanged;
+
+	bool bClearingSelection = false;
 };

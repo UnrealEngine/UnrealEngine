@@ -377,6 +377,7 @@ FMassDebugger::FOnEntitySelected FMassDebugger::OnEntitySelectedDelegate;
 
 FMassDebugger::FOnMassEntityManagerEvent FMassDebugger::OnEntityManagerInitialized;
 FMassDebugger::FOnMassEntityManagerEvent FMassDebugger::OnEntityManagerDeinitialized;
+FMassDebugger::FOnEnvironmentEvent FMassDebugger::OnProcessorProviderRegistered;
 FMassDebugger::FOnDebugEvent FMassDebugger::OnDebugEvent;
 TArray<FMassDebugger::FEnvironment> FMassDebugger::ActiveEnvironments;
 UE::FSpinLock FMassDebugger::EntityManagerRegistrationLock;
@@ -682,20 +683,22 @@ FMassEntityHandle FMassDebugger::GetSelectedEntity(const FMassEntityManager& Ent
 	return Index != INDEX_NONE ? ActiveEnvironments[Index].SelectedEntity : FMassEntityHandle();
 }
 
-void FMassDebugger::RegisterEntityManager(FMassEntityManager& EntityManager)
+int32 FMassDebugger::RegisterEntityManager(FMassEntityManager& EntityManager)
 {
-	UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
-
-	ActiveEnvironments.Emplace(EntityManager);
+	int32 NewEnvironmentIndex = INDEX_NONE;
+	{
+		UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
+		NewEnvironmentIndex = ActiveEnvironments.Emplace(EntityManager);
+	}
 	OnEntityManagerInitialized.Broadcast(EntityManager);
+	return NewEnvironmentIndex;
 }
 
 void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
 {
-	UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
-
 	if (EntityManager.DoesSharedInstanceExist())
 	{
+		UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
 		const int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakManager = EntityManager.AsWeak()](const FEnvironment& Element) 
 		{
 			return Element.EntityManager == WeakManager;
@@ -707,12 +710,31 @@ void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
 	}
 	else
 	{
+		UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
 		ActiveEnvironments.RemoveAll([](const FEnvironment& Item)
 			{
 				return Item.IsValid() == false;
 			});
 	}
 	OnEntityManagerDeinitialized.Broadcast(EntityManager);
+}
+
+void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const FProcessorProviderFunction& ProviderFunction)
+{
+	UE::TScopeLock<UE::FSpinLock> ScopeLock(EntityManagerRegistrationLock);
+	int32 Index = ActiveEnvironments.IndexOfByPredicate([WeakEntityManager = EntityManager->AsWeak()](const FEnvironment& Element) 
+	{
+		return Element.EntityManager == WeakEntityManager;
+	});
+
+	if (Index == INDEX_NONE)
+	{
+		Index = RegisterEntityManager(*EntityManager);
+	}
+	
+	ActiveEnvironments[Index].ProcessorProviders.FindOrAdd(ProviderName, ProviderFunction);
+
+	OnProcessorProviderRegistered.Broadcast(ActiveEnvironments[Index]);
 }
 
 bool FMassDebugger::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle, const FMassFragmentRequirements& Requirements, FOutputDevice& OutputDevice)

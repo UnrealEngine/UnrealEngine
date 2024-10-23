@@ -77,6 +77,10 @@ public:
 	void AddSupportedTickType(const ELevelTick TickType) { SupportedTickTypes |= (1 << TickType); }
 	void RemoveSupportedTickType(const ELevelTick TickType) { SupportedTickTypes &= ~(1 << TickType); }
 
+#if WITH_MASSENTITY_DEBUG
+	const UMassCompositeProcessor* DebugGetPhaseProcessor() const;
+#endif // WITH_MASSENTITY_DEBUG
+
 protected:
 	friend FMassProcessingPhaseManager;
 
@@ -167,7 +171,7 @@ public:
 	/**
 	 *  Stores InEntityManager as the entity manager. It also kicks off phase ticking if the given InEntityManager is tied to a UWorld.
 	 */
-	void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
+	void Start(const TSharedRef<FMassEntityManager>& InEntityManager);
 	void Stop();
 	bool IsRunning() const { return EntityManager.IsValid(); }
 
@@ -177,6 +181,21 @@ public:
 	void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
 	void UnregisterDynamicProcessor(UMassProcessor& Processor);
+
+	struct FPhaseGraphBuildState
+	{
+		FMassProcessorDependencySolver::FResult LastResult;
+		bool bNewArchetypes = true;
+		bool bProcessorsNeedRebuild = true;
+		bool bInitialized = false;
+
+		void Reset();
+	};
+
+#if WITH_MASSENTITY_DEBUG
+	TConstArrayView<FMassProcessingPhase>  DebugGetProcessingPhases() const;
+	TConstArrayView<FPhaseGraphBuildState> DebugGetProcessingGraphBuildStates() const;
+#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	// FGCObject interface
@@ -209,15 +228,7 @@ protected:
 
 	void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
 
-protected:	
-	struct FPhaseGraphBuildState
-	{
-		FMassProcessorDependencySolver::FResult LastResult;
-		bool bNewArchetypes = true;
-		bool bProcessorsNeedRebuild = true;
-		bool bInitialized = false;
-	};
-
+protected:
 	FMassProcessingPhase ProcessingPhases[(uint8)EMassProcessingPhase::MAX];
 	FPhaseGraphBuildState ProcessingGraphBuildStates[(uint8)EMassProcessingPhase::MAX];
 	TArray<FMassProcessingPhaseConfig> ProcessingPhasesConfig;
@@ -242,4 +253,29 @@ protected:
 	void OnDebugEntityManagerInitialized(const FMassEntityManager&);
 	void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
 #endif // WITH_MASSENTITY_DEBUG
+
+public:
+	UE_DEPRECATED(5.6, "This flavor of Start is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
+	void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
 };
+
+//----------------------------------------------------------------------//
+// inlines
+//----------------------------------------------------------------------//
+#if WITH_MASSENTITY_DEBUG
+inline const UMassCompositeProcessor* FMassProcessingPhase::DebugGetPhaseProcessor() const
+{
+	return PhaseProcessor;
+}
+
+inline TConstArrayView<FMassProcessingPhase>  FMassProcessingPhaseManager::DebugGetProcessingPhases() const
+{
+	return MakeArrayView(ProcessingPhases, static_cast<uint8>(EMassProcessingPhase::MAX));
+}
+
+inline TConstArrayView<FMassProcessingPhaseManager::FPhaseGraphBuildState> FMassProcessingPhaseManager::DebugGetProcessingGraphBuildStates() const
+{
+	return MakeArrayView(ProcessingGraphBuildStates, static_cast<uint8>(EMassProcessingPhase::MAX));
+}
+#endif // WITH_MASSENTITY_DEBUG
+
