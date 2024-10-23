@@ -2,7 +2,7 @@
 
 import os
 import pathlib
-from typing import Dict, Optional
+from typing import Dict, Optional, Callable
 
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -26,6 +26,64 @@ def clear_widgets(layout):
 
 COLLAPSE_ALL_TEXT = "Collapse all"
 EXPAND_ALL_TEXT = "Expand all"
+
+
+class CreateUISearchUpdater:
+    ''' Updates the search based on the progress of the settings batch manager
+    that does the work enqueued via its create_ui method.
+    '''
+
+    MIN_SETTINGS_ADDED_PER_UPDATE = 50
+
+    def __init__(
+            self,
+            batch_completed_signal: QtCore.Signal,
+            search_settings_fn: Callable):
+        '''
+        Initializes the search updater that subscribes to the batch manager's signal.
+
+        Args:
+            batch_completed_signal (int, bool): 
+                Progress signal emitted by the batch manager.
+                The first argument (int) is how many settings were added in this batch.
+                The second argument (bool) is True if there is still work pending.
+            search_settings_fn : The function to call to update the search.
+        '''
+        if batch_completed_signal is None:
+            raise ValueError("batch_manager cannot be None")
+
+        if search_settings_fn is None:
+            raise ValueError("search_settings_fn cannot be None")
+
+        self.search_settings_fn = search_settings_fn
+        self.batch_completed_signal = batch_completed_signal
+        self.settings_added_since_last_search_update = 0
+
+        # Connect the batch manager's signal to the search update function
+        self.batch_completed_signal.connect(self.update_search_results)
+
+    def update_search_results(self, settings_added: int, has_pending_work: bool):
+        '''
+        Updates the search results incrementally as new settings are added.
+        Signature matches batch_completed_signal.
+
+        Args:
+            settings_added : Number of settings added during the batch.
+            has_pending_work : True if there is more pending work, False otherwise.
+        '''
+
+        self.settings_added_since_last_search_update += settings_added
+
+        if not has_pending_work or self.settings_added_since_last_search_update > self.MIN_SETTINGS_ADDED_PER_UPDATE:
+            # Reset the count
+            self.settings_added_since_last_search_update = 0
+
+            # Trigger the search
+            self.search_settings_fn()  # None is not allowed by our constructor.
+
+    def __del__(self):
+        if self.batch_completed_signal and self.update_search_results:
+            self.batch_completed_signal.disconnect(self.update_search_results)    
 
 
 class SettingsDialog(QtCore.QObject):
@@ -55,8 +113,18 @@ class SettingsDialog(QtCore.QObject):
         self._create_tab_widget(dialog_layout)
 
         self.settings_search = SettingsSearch([self.ui.all_settings_scroll_area, self.ui.general_settings_scroll_area])
-        self.ui.searchBar.textChanged.connect(
-            self._on_search_text_edited)
+        self.ui.searchBar.textChanged.connect(self._on_search_text_edited)
+
+        # Because the batch manager will be incrementally adding setting widgets, we need to keep updating
+        # the search results until it is done.
+
+        def update_search_fn():
+            '''Helper function to only conduct the search when needed'''
+            if len(self.ui.searchBar.text()) > 0:
+                self._search_settings_again()
+
+        batch_completed_signal = Setting.get_create_ui_batch_manager().signal_batch_completed
+        self.search_updater = CreateUISearchUpdater(batch_completed_signal, update_search_fn)
 
     def select_all_tab(self):
         self._on_tab_changed(0)
@@ -126,6 +194,9 @@ class SettingsDialog(QtCore.QObject):
                 # Clear the changed config path so that the dialog returns the
                 # originally specified path when queried via config_path().
                 self._changed_config_path = None
+
+        # Null the search updater to break any potential circular references.
+        self.search_updater = None
 
     def _search_settings_again(self):
         self._on_search_text_edited(self.ui.searchBar.text())

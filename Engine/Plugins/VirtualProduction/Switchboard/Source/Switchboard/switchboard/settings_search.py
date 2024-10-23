@@ -1,12 +1,22 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-from typing import List, Dict
 from PySide6 import QtWidgets
+from typing import List, Dict
+
+from switchboard.switchboard_logging import LOGGER
 from switchboard.switchboard_widgets import CollapsibleGroupBox
 
 
 def as_widget_or_layout(row_item):
     return row_item.widget() if row_item.widget() else row_item.layout()
+
+
+class FormLayoutRow:
+    ''' Item with the information about a form layout row. Managed by FormLayoutRowVisibility '''
+    def __init__(self, label: QtWidgets.QWidget, field: QtWidgets.QWidget, visible: bool):
+        self.label = label
+        self.field = field
+        self.visible = visible
 
 
 class FormLayoutRowVisibility:
@@ -21,54 +31,99 @@ class FormLayoutRowVisibility:
     def __init__(self, form: QtWidgets.QFormLayout):
         self.form = form
         # Save the original widget order so we can preserve it when adding hidden widgets back
-        self.rows = []
+
+        # Keep track of visible rows. Will help us quickly determine if there is a count mismatch
+        # which would indicate that the cache should be updated.
+        self.visible_rows_count = 0
+
+        self.rows: list[FormLayoutRow] = []  # Only modify with modifier functions, to keep track of statistics.
+
         for i in range(form.rowCount()):
             label = form.itemAt(i, QtWidgets.QFormLayout.LabelRole)
             field = form.itemAt(i, QtWidgets.QFormLayout.FieldRole)
             if label and field:
-                pair = (
-                    as_widget_or_layout(label),
-                    as_widget_or_layout(field),
-                    True
-                )
-                self.rows.append(pair)
+                row = FormLayoutRow(as_widget_or_layout(label), as_widget_or_layout(field), True)
+                self._append_to_rows(row)
+
+    def update_rows_cache(self):
+        '''
+        Updates the internal row cache to include new rows added to the form.
+        We expect SettingsBatchManagerToCreateUI to incrementally add rows to form layouts.
+        We do not expect or support rows being removed from the form layout.
+        '''
+        for rowIdx in range(self.form.rowCount()):
+            label = as_widget_or_layout(self.form.itemAt(rowIdx, QtWidgets.QFormLayout.LabelRole))
+            field = as_widget_or_layout(self.form.itemAt(rowIdx, QtWidgets.QFormLayout.FieldRole))
+
+            found = False
+
+            for cached_row in self.rows:
+                if cached_row.label is label and cached_row.field is field:
+                    found = True
+                    break
+
+            # If we didn't find a corresponding entry, then we should add it to the internal row cache.
+            if not found:
+                self._append_to_rows(FormLayoutRow(label, field, True))
+
+        # sanity check that the cache is in sync.
+        if self.has_form_added_rows_externally():
+            LOGGER.error("FormLayoutRowVisibility's row cache was updated but differences were still detected.")
+
+    def has_form_added_rows_externally(self):
+        ''' Since visible rows should still be in the layout, the number of visible rows 
+        should match the number of rows in the form layout unless more rows were added externally'''
+        return self.form.rowCount() != self.visible_rows_count
+
+    def _append_to_rows(self, row: FormLayoutRow) -> None:
+        ''' Appends to the internal row cache, keeping track of visible row count.'''
+        self.rows.append(row)
+        if row.visible:
+            self.visible_rows_count += 1
+
+    def _replace_row(self, index: int, row: FormLayoutRow) -> None:
+        ''' Replaces an item of internal row cache, adjusting the visible row count.'''
+        old_visible = self.rows[index].visible
+        self.rows[index] = row
+
+        # update visible count
+        if not old_visible and row.visible:
+            self.visible_rows_count += 1
+        elif old_visible and not row.visible:
+            self.visible_rows_count -= 1
 
     def row_count(self):
         return len(self.rows)
 
     def get_label_item(self, index: int):
-        return self.rows[index][0]
+        return self.rows[index].label
 
     def set_row_visible(self, index: int, visible: bool):
-        (label, field, is_visible) = self.rows[index]
-        if visible and not is_visible:
+        row = self.rows[index]
+        if visible and not row.visible:
             self._show_row(index)
-        elif not visible and is_visible:
+        elif not visible and row.visible:
             self._hide_row(index)
 
     def _show_row(self, index: int):
-        (label, field, is_visible) = self.rows[index]
+        row = self.rows[index]
         index_to_use = 0 if index == 0 else self._find_index_to_insert_row(index)
-        self.form.insertRow(index_to_use, label, field)
-        self.rows[index] = (
-            label,
-            field,
-            True
-        )
+        self.form.insertRow(index_to_use, row.label, row.field)
+        self._replace_row(index, FormLayoutRow(row.label, row.field, True))
 
         # Widgets were hidden when the row was hidden
-        self._set_visible_recursive(label, True)
-        self._set_visible_recursive(field, True)
+        self._set_visible_recursive(row.label, True)
+        self._set_visible_recursive(row.field, True)
 
     def _hide_row(self, index: int):
-        (label, field, is_visible) = self.rows[index]
+        row = self.rows[index]
         # "index" is the original index of the row before we any rows were hidden.
         # Since we may have hidden certain rows already, we must search for the the row that corresponds "index"
         for i in range(self.form.rowCount()):
             label_item = self.form.itemAt(i, QtWidgets.QFormLayout.LabelRole)
-            if label == as_widget_or_layout(label_item):
+            if row.label == as_widget_or_layout(label_item):
                 self._take_row(i)
-                self.rows[index] = (label, field, False)
+                self._replace_row(index, FormLayoutRow(row.label, row.field, False))
                 # Found the matching row
                 break
 
@@ -90,12 +145,11 @@ class FormLayoutRowVisibility:
         self.form.update()
 
     def _find_index_to_insert_row(self, index: int):
-        (parent_label, _, _) = self.rows[index - 1]
+        row = self.rows[index - 1]
         for actual_form_index in range(self.form.rowCount()):
             actual_item = self.form.itemAt(actual_form_index, QtWidgets.QFormLayout.LabelRole)
-            for saved_form_index in range(index):
-                if as_widget_or_layout(actual_item) == parent_label:
-                    return actual_form_index + 1
+            if as_widget_or_layout(actual_item) is row.label:
+                return actual_form_index + 1
 
         return 0
 
@@ -201,6 +255,10 @@ class SettingsSearch:
 
         is_match_on_any_child = False
         form_handler = self.form_layout_handlers.setdefault(layout, FormLayoutRowVisibility(layout))
+
+        # Update the rows cache of the form handler if SettingsBatchManagerToCreateUI as added more rows.
+        if form_handler.has_form_added_rows_externally():
+            form_handler.update_rows_cache()
 
         for idx in range(form_handler.row_count()):
             label = form_handler.get_label_item(idx)

@@ -13,7 +13,7 @@ import socket
 import sys
 import threading
 import time
-from typing import Any, Callable, Optional, Tuple, Type, Union
+from typing import Any, Callable, Optional, Tuple, Type, Union, List
 
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -94,6 +94,132 @@ def migrate_comma_separated_string_to_list(value) -> list[str]:
 def override(method):
     '''Decorator to indicate that a method is overriding a base class method.'''
     return method
+
+
+def get_parent_dialog_or_window(widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
+    '''
+    Gets the parent dialog or main window of the given widget.
+
+    Args:
+        widget : The widget for which to find the parent dialog or main window.
+    '''
+    if widget is None:
+        return None
+
+    parent = widget.parentWidget()
+
+    while parent and not isinstance(parent, QtWidgets.QDialog) and not isinstance(parent, QtWidgets.QMainWindow):
+        parent = parent.parentWidget()
+
+    return parent
+
+
+class BatchItemToCreateUI:
+    ''' create_ui batch item with all the Setting to be generated and added to the destination form layout '''
+
+    def __init__(
+            self,
+            setting: 'Setting',
+            layout: QtWidgets.QFormLayout,
+            device_name: Optional[str] = None):  
+
+        self.setting = setting  # the setting we're creating the top widget for
+        self.layout = layout  # the layout where it should be added
+        self.device_name = device_name  # The device override name this setting applies to
+
+
+class SettingsBatchManagerToCreateUI(QtCore.QObject):
+    '''
+    Manages the batch processing of settings dialog widgets, adding them to the UI in manageable
+    chunks to improve responsiveness.
+    '''
+
+    # Our singleton instance
+    _instance = None
+
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    '''
+    Signal emitted when a batch of settings is completed.
+
+    Args:
+        int: Number of settings added during the batch. Receiver can use this to react to progress.
+        bool: True if there is more pending work, False otherwise.
+    '''
+    signal_batch_completed = QtCore.Signal(int, bool)
+
+    def __init__(self, max_milliseconds_per_batch=1000//60):
+
+        # Singleton pattern.
+
+        if self.__class__._instance is not None:
+            raise Exception("This class is a singleton!")
+
+        self.__class__._instance = self
+
+        super().__init__()
+
+        self.pending_settings: List['Setting'] = []
+        self.max_milliseconds_per_batch = max_milliseconds_per_batch
+        self.batch_timer = QtCore.QTimer()
+        self.batch_timer.timeout.connect(self.process_next_batch)
+
+    def add_setting(
+            self,
+            setting: 'Setting',
+            form_layout: QtWidgets.QFormLayout,
+            override_device_name: Optional[str] = None):
+        '''
+        Adds a setting to the batch manager, to be processed later in a batch.
+
+        Args:
+            setting : The setting instance to add.
+            form_layout : The layout to add the setting widget to.
+            override_device_name : The device name to override. Can be None.
+        '''
+
+        self.pending_settings.append(BatchItemToCreateUI(setting, form_layout, override_device_name))
+
+        # Start processing batches if the timer is not already active
+        if not self.batch_timer.isActive():
+            self.batch_timer.start(0)  # Start the timer to process on next event loop
+
+    def process_next_batch(self):
+        '''
+        Processes the next batch of settings, replacing placeholders with the actual widgets.
+        '''
+        start_time = QtCore.QElapsedTimer()
+        start_time.start()
+
+        settings_done_count = 0
+
+        while self.pending_settings:
+            batchitem = self.pending_settings.pop(0)
+            settings_done_count += 1
+
+            # Skip the work if the parent dialog or window has been destroyed or is no longer visible
+            owner = get_parent_dialog_or_window(batchitem.layout)
+            if not owner or not owner.isVisible():
+                continue
+
+            batchitem.setting.add_setting_to_layout(batchitem)
+
+            # Check if the maximum allowed time per batch has been exceeded
+            if start_time.elapsed() > self.max_milliseconds_per_batch:
+                break
+
+        if not self.pending_settings:
+            self.batch_timer.stop()  # Stop the timer when there are no more pending settings
+
+        # Notify our observers of the progress
+        self.signal_batch_completed.emit(settings_done_count, self.has_pending_work())
+
+    def has_pending_work(self):
+        return len(self.pending_settings) > 0
 
 
 class Setting(QtCore.QObject):
@@ -401,53 +527,61 @@ class Setting(QtCore.QObject):
         pass
 
     def create_ui(
-            self, override_device_name: Optional[str] = None,
+            self,
+            override_device_name: Optional[str] = None,
             form_layout: Optional[QtWidgets.QFormLayout] = None) \
-            -> Union[QtWidgets.QWidget, QtWidgets.QLayout, None]:
+            -> None:
         '''
-        Create the UI for this Setting.
-
-        A label will be created for the Setting and a row for it will be
-        added to the provided form layout along with the widget/layout
-        returned by _create_widgets().
-
-        Ideally, derived classes will not need to override this function
-        and can instead just implement _create_widgets().
+        Create the UI for this Setting. The widget will be added incrementally by the batch manager.
         '''
+
+        # Honor request to not be shown in the UI
         if not self.show_ui:
-            # It's ok to use the Setting base class directly for
-            # settings that do not display in the UI.
             return None
 
-        top_level_widget = self._create_widgets(
-            override_device_name=override_device_name)
+        if form_layout:
+            # Schedule the widget to be added incrementally
+            self.get_create_ui_batch_manager().add_setting(self, form_layout, override_device_name)
 
-        widget = self.get_widget(override_device_name=override_device_name)
-        if widget and self.is_overridden(override_device_name):
+        return None
+
+    def add_setting_to_layout(self, item: BatchItemToCreateUI):
+        '''
+        Adds a setting to the provided layout.
+
+        Args:
+            item (BatchItemToCreateUI):
+                The batch item containing the setting information, layout, and an optional 
+                device name.
+        '''
+
+        # Create the widget for this setting.
+        top_level_widget = self._create_widgets(item.device_name)
+
+        widget = self.get_widget(item.device_name)
+        if widget and self.is_overridden(item.device_name):
             sb_widgets.set_qt_property(widget, "override", True)
 
-        # Give the Setting's UI an opportunity to update itself when the
-        # underlying value changes.
+        # Register the Setting's change listeners
+        self._register_on_setting_changed(top_level_widget, item.device_name)
 
-        self._register_on_setting_changed(
-            top_level_widget=top_level_widget,
-            override_device_name=override_device_name
-        )
+        if top_level_widget and item.layout:
 
-        self.signal_setting_overridden.connect(self._on_setting_overridden)
-
-        if top_level_widget and form_layout:
+            # Create the row label.
             setting_label = QtWidgets.QLabel()
             setting_label.setText(self.nice_name)
             if self.tool_tip:
                 setting_label.setToolTip(self.tool_tip)
 
-            form_layout.addRow(
-                setting_label,
-                self._decorate_with_reset_widget(override_device_name, top_level_widget)
-            )
+            # Create the field widget
+            field_widget = self._decorate_with_reset_widget(item.device_name, top_level_widget)
 
-        return top_level_widget
+            # Add the row with the label and widget to the layout.
+            item.layout.addRow(setting_label, field_widget)
+
+    @staticmethod
+    def get_create_ui_batch_manager():
+        return SettingsBatchManagerToCreateUI.get_instance()
 
     def _register_on_setting_changed(self, top_level_widget: QtWidgets.QWidget, override_device_name: str):
 
