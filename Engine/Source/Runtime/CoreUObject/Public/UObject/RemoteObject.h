@@ -36,19 +36,35 @@ namespace UE::RemoteObject::Handle
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};
 
+	enum class ERemoteReferenceType
+	{
+		Strong = 0,
+		Weak = 1
+	};
+
 	/**
 	* Resolves a remote object given its stub
 	* @param Stub Basic data required to migrate a remote object
+	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
 	*/
-	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub);
+	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
 
 	/**
 	* Resolves a remote object
 	* @param Object Object to resolve (remote object memory that has not yet been GC'd)
+	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
 	*/
-	COREUOBJECT_API UObject* ResolveObject(UObject* Object);
+	COREUOBJECT_API UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
+
+	/**
+	* Resolves a remote object
+	* @param Object Object id to resolve
+	* @param RefType Reference type that wants to resolve an object
+	* @return True if a remote object can be resolved
+	*/
+	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId);
 
 	/**
 	* Checks if an object associated with the specified unique id is remote

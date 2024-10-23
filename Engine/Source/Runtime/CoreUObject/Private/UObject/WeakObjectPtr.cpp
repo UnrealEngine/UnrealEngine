@@ -202,11 +202,7 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 
 bool FWeakObjectPtr::CanBeResolved() const
 {
-	// Object can be resolved if there's an existing FRemoteObjectSub with its id (stubs are created when an object is migrated to remote server)
-	// Note that this doesn't mean the object actually exists on any of the remote server. It could've been already GC'd and leaked to disk.
-	// Future plans: If an object was leaked to disk/database we could broadcast that to all servers and have them remove FRemoteObjectStub that points to a leaked object
-	// or we could check if the leaked object exists in the database and return false if it does.
-	return !!UE::RemoteObject::Private::FindRemoteObjectStub(ObjectRemoteId);
+	return UE::RemoteObject::Handle::CanResolveObject(ObjectRemoteId);
 }
 
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

@@ -234,13 +234,22 @@ bool IsRemote(const UObject* Object)
 	return bIsRemote;
 }
 
-UObject* ResolveObject(const FRemoteObjectStub* Stub)
+UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
 	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
 	// This is a slightly faster version of IsRemote(FRemoteObjectId) because we already know a Stub exists and we are going to re-use the Object pointer
 	UObject* Object = ObjectMaps->FindObject(Stub->Id);
+	if (GIsGarbageCollecting && (Object || RefType == ERemoteReferenceType::Weak)) // Not a thread-safe test
+	{
+		// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
+		// don't want to accidentally migrate them back mid-purge and if the Object memory is still valid (but has EInternalObjectFlags::Remote flag)
+		// we can just return it and let the owner finish its cleanup.
+		// In case of weak object ptrs it's relatively safe to just return null if the object doesn't exist on this server (see CanResolveObject)
+		return Object;
+	}
+
 	const bool bRemoteObject = !Object || IsRemote(Object);
 	if (bRemoteObject)
 	{
@@ -252,7 +261,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub)
 	return Object;
 }
 
-UObject* ResolveObject(UObject* Object)
+UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
 	using namespace UE::RemoteObject::Private;
 
@@ -263,9 +272,32 @@ UObject* ResolveObject(UObject* Object)
 	{
 		FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
-		return ResolveObject(Stub);
+		return ResolveObject(Stub, RefType);
 	}
 	return Object;
+}
+
+bool CanResolveObject(FRemoteObjectId ObjectId)
+{
+	using namespace UE::RemoteObject::Private;
+
+	// Note: this function needs to reflect the logic of ResolveObject(...) functions
+	
+	if (UObject* Object = ObjectMaps->FindObject(ObjectId))
+	{
+		// Object memory is local and even if it's already been migrated we can resolve it
+		return true;
+	}
+
+	if (FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId))
+	{
+		// A stub exists so the object memory is not local but we can (attempt to) migrate it back if we're not garbage collecting
+		// Note: GIsGarbageCollecting checks are not thread safe
+		return !GIsGarbageCollecting;
+	}
+
+	// ObjectId is local or represents an object that has never been migrated
+	return false;
 }
 
 } // namespace UE::RemoteObject::Handle
