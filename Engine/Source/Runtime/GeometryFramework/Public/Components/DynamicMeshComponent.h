@@ -181,13 +181,13 @@ public:
 	 * @return pointer to internal mesh
 	 * @warning avoid usage of this function, access via GetDynamicMesh() instead
 	 */
-	virtual FDynamicMesh3* GetMesh() override { return MeshObject->GetMeshPtr(); }
+	virtual FDynamicMesh3* GetMesh() override { return MeshObject ? MeshObject->GetMeshPtr() : nullptr; }
 
 	/**
 	 * @return pointer to internal mesh
 	 * @warning avoid usage of this function, access via GetDynamicMesh() instead
 	 */
-	virtual const FDynamicMesh3* GetMesh() const override { return MeshObject->GetMeshPtr(); }
+	virtual const FDynamicMesh3* GetMesh() const override { return MeshObject ? MeshObject->GetMeshPtr() : nullptr; }
 
 	/**
 	 * @return the child UDynamicMesh
