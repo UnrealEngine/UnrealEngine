@@ -1871,6 +1871,26 @@ public:
         }
     }
 
+    void CheckDirectInterfaceConstraint(const CClass& ClassType, const CInterface* CompatSuperInterface)
+    {
+        ULANG_ASSERTF(CompatSuperInterface != nullptr, "Null interface reference found");
+
+        const CInterface* ExpectedSuperInterface = CompatSuperInterface->Definition()->GetConstrainedDefinition()->AsNullable<CInterface>();
+        if (ExpectedSuperInterface && !ClassType._SuperInterfaces.Contains(ExpectedSuperInterface))
+        {
+            AppendGlitch(
+                *ClassType.Definition()->GetAstNode(),
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                CUTF8String(
+                    "The definition of class `%s` does not inherit directly from interface `%s`, but the published definition does. Because `%s` is marked <direct>, the new version must inherit from `%s` directly.",
+                    ClassType.AsCode().AsCString(),
+                    ExpectedSuperInterface->AsCode().AsCString(),
+                    ClassType.AsCode().AsCString(),
+                    ExpectedSuperInterface->AsCode().AsCString()
+                ));
+        }
+    }
+
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
@@ -1976,6 +1996,79 @@ public:
                     "This definition is a concrete class, and the published definition is a non-concrete non-final class. Concrete classes are not backward compatible with non-concrete classes unless they are final.");
             }
 
+            // <castable> attribute
+            {
+                // castable classes can be changed from non-castable to castable only if the class is final
+                const bool bClassIsCastable = Class.IsExplicitlyCastable();
+                const bool bConstraintClassIsCastable = CompatConstraintClass.IsExplicitlyCastable();
+                if (!bClassIsCastable && bConstraintClassIsCastable)
+                {
+                    AppendGlitch(
+                        *Class.GetAstNode(),
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                        CUTF8String(
+                            "The definition of class `%s` is not marked <castable>, but the published definition is. For backward compatibility, the new version must be <castable>.",
+                            Class.AsNameCString()
+                        ));
+                }
+                else if (bClassIsCastable && !bConstraintClassIsCastable
+                    && !CompatConstraintClass._EffectAttributable.HasAttributeClass(_Program->_finalClass, *_Program))
+                {
+                    AppendGlitch(
+                        *Class.GetAstNode(),
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                        CUTF8String(
+                            "The definition of class `%s` is marked <castable>, but the published definition is neither <castable> nor <final>. For backward compatibility, the new version cannot be <castable>.",
+                            Class.AsNameCString()
+                        ));
+                }
+            }
+
+            // <direct> attribute
+            {
+                if (CompatConstraintClass.HasDirectAttribute())
+                {
+                    if (Class.HasDirectAttribute())
+                    {
+                        // if both versions have a <direct> attribute - make sure the superclasses match as well
+                        if (CompatConstraintClass._Superclass)
+                        {
+                            const CClass* ExpectedSuperClass = CompatConstraintClass._Superclass->Definition()->GetConstrainedDefinition()->AsNullable<CClassDefinition>();
+                            if (ExpectedSuperClass && ExpectedSuperClass != Class._Superclass)
+                            {
+                                AppendGlitch(
+                                    *Class.GetAstNode(),
+                                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                                    CUTF8String(
+                                        "The definition of class `%s` does not inherit directly from base class `%s`, but the published definition does. Because `%s` is marked <direct>, the new version must inherit from `%s` directly.",
+                                        Class.AsNameCString(),
+                                        ExpectedSuperClass->AsCode().AsCString(),
+                                        Class.AsNameCString(),
+                                        ExpectedSuperClass->AsCode().AsCString()
+                                    ));
+                            }
+                        }
+
+                        // Also look at _SuperInterfaces
+                        for (const CInterface* CompatSuperInterface : CompatConstraintClass._SuperInterfaces)
+                        {
+                            CheckDirectInterfaceConstraint(Class, CompatSuperInterface);
+                        }
+                    }
+                    else
+                    {
+                        // Can't remove the <direct> attribute
+                        AppendGlitch(
+                            *Class.GetAstNode(),
+                            EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                            CUTF8String(
+                                "The definition of `%s` is not marked with the <direct> attribute, but the published definition is. For backward compatibility, the new version must be <direct>.",
+                                Class.AsNameCString()
+                            ));
+                    }
+                }
+            }
+
             // Adding inheritance from a class or interface to a class is ok, but not removing or changing inheritance.
             if (CompatConstraintClass._Superclass
                 && !IsCompatibleOrUnknownType(&Class, CompatConstraintClass._Superclass, ETypeCompatibility::Other))
@@ -2073,7 +2166,7 @@ public:
         // parametric classes that do.
         AnalyzeCompatConstraintScope(CompatConstraintFunction);
     }
-    
+
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CInterface& Interface, const CInterface& CompatConstraintInterface)
     {
@@ -2118,6 +2211,33 @@ public:
                     EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                     CUTF8String("This interface is not a subtype of the published super interface %s.",
                         CompatConstraintSuperInterface->AsCode().AsCString()));
+            }
+        }
+
+        // <castable> attribute
+        {
+            // castable classes can be changed from non-castable to castable only if the class is final
+            const bool bInterfaceIsCastable = Interface.IsExplicitlyCastable();
+            const bool bConstraintInterfaceIsCastable = CompatConstraintInterface.IsExplicitlyCastable();
+            if (!bInterfaceIsCastable && bConstraintInterfaceIsCastable)
+            {
+                AppendGlitch(
+                    *Interface.GetAstNode(),
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    CUTF8String(
+                        "This definition of `%s` is a non-castable interface, but the published definition is a castable interface. Non-castable Interfaces are not backward compatible with castable interfaces.",
+                        Interface.AsNameCString()
+                    ));
+            }
+            else if (bInterfaceIsCastable && !bConstraintInterfaceIsCastable)
+            {
+                AppendGlitch(
+                    *Interface.GetAstNode(),
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    CUTF8String(
+                        "This definition of `%s` is a castable interface, and the published definition is a non-castable. Castable interfaces are not backward compatible with non-castable interfaces.",
+                        Interface.AsNameCString()
+                    ));
             }
         }
     }
