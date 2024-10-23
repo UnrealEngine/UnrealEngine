@@ -5225,9 +5225,9 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.bEnableObjCExceptions = Rules.bForceEnableObjCExceptions || Rules.bCompileAgainstEditor;
 			GlobalCompileEnvironment.DefaultWarningLevel = Rules.DefaultWarningLevel;
 			GlobalCompileEnvironment.DeprecationWarningLevel = Rules.DeprecationWarningLevel;
-			GlobalCompileEnvironment.ShadowVariableWarningLevel = Rules.ShadowVariableWarningLevel;
-			GlobalCompileEnvironment.UnsafeTypeCastWarningLevel = Rules.UnsafeTypeCastWarningLevel;
-			GlobalCompileEnvironment.UndefinedIdentifierWarningLevel = Rules.UndefinedIdentifierWarningLevel;
+			GlobalCompileEnvironment.ShadowVariableWarningLevel = Rules.CppCompileWarningSettings.ShadowVariableWarningLevel;
+			GlobalCompileEnvironment.UnsafeTypeCastWarningLevel = Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
+			GlobalCompileEnvironment.UndefinedIdentifierWarningLevel = Rules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
 			GlobalCompileEnvironment.bRetainFramePointers = Rules.bRetainFramePointers;
 			GlobalCompileEnvironment.bWarningsAsErrors = Rules.bWarningsAsErrors;
 			GlobalCompileEnvironment.OptimizationLevel = Rules.OptimizationLevel;

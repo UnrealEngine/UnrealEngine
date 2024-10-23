@@ -32,6 +32,7 @@ namespace UnrealBuildTool
 			LinuxPlatform = new ReadOnlyLinuxTargetRules(inner.LinuxPlatform);
 			MacPlatform = new ReadOnlyMacTargetRules(inner.MacPlatform);
 			WindowsPlatform = new ReadOnlyWindowsTargetRules(inner.WindowsPlatform);
+			CppCompileWarningSettings = new ReadOnlyCppCompileWarnings(inner.CppCompileWarningSettings);
 		}
 
 		/// <summary>
@@ -357,6 +358,8 @@ namespace UnrealBuildTool
 		public WarningLevel DefaultWarningLevel => Inner.DefaultWarningLevel;
 
 		public WarningLevel DeprecationWarningLevel => Inner.DeprecationWarningLevel;
+
+		public ReadOnlyCppCompileWarnings CppCompileWarningSettings { get; init; }
 
 		public WarningLevel ShadowVariableWarningLevel => Inner.ShadowVariableWarningLevel;
 

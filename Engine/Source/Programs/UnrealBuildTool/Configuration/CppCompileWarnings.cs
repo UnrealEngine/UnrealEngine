@@ -1,0 +1,200 @@
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using System;
+
+namespace UnrealBuildTool
+{
+	internal static class WarningLevelExtensions
+	{
+		/// <summary>
+		/// Applies a warning on top of another, given the new <paramref name="appliedWarningLevel"/> has a value, and it is not the <see cref="WarningLevel.Default"/>.
+		/// </summary>
+		/// <param name="inSourceWarningLevel">The source warning level to override.</param>
+		/// <param name="appliedWarningLevel">The warning level to apply to the source.</param>
+		/// <remarks>If <paramref name="appliedWarningLevel"/> with value of null or <see cref="WarningLevel.Default"/> will be ignored as an override.</remarks>
+		internal static void ApplyWarning(this ref WarningLevel inSourceWarningLevel, WarningLevel? appliedWarningLevel)
+		{
+			if (appliedWarningLevel.HasValue && appliedWarningLevel.Value != WarningLevel.Default)
+			{
+				inSourceWarningLevel = appliedWarningLevel.Value;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Container class used for C++ compiler warning settings.
+	/// </summary>
+	public class CppCompileWarnings
+	{
+		#region -- Compiler Warning Settings --
+
+		/// <summary>
+		/// Forces shadow variable warnings to be treated as errors on platforms that support it.
+		/// </summary>
+		[CommandLine("-ShadowVariableErrors", Value = nameof(WarningLevel.Error))]
+		[RequiresUniqueBuildEnvironment]
+		public WarningLevel ShadowVariableWarningLevel
+		{
+			get => ResolveWarning((BuildSettingsVersion x) => (x >= BuildSettingsVersion.V2) ? WarningLevel.Error : (ParentCppCompileWarnings != null ? ParentCppCompileWarnings.ShadowVariableWarningLevel : WarningLevel.Default), ParentCppCompileWarnings?.ShadowVariableWarningLevel, _shadowVariableWarningLevelPrivate);
+			set => _shadowVariableWarningLevelPrivate = value;
+		}
+
+		private WarningLevel _shadowVariableWarningLevelPrivate;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32)
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[RequiresUniqueBuildEnvironment]
+		public WarningLevel UnsafeTypeCastWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _unsafeTypeCastWarningLevelPrivate);
+			set => _unsafeTypeCastWarningLevelPrivate = value;
+		}
+
+		private WarningLevel _unsafeTypeCastWarningLevelPrivate;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-UndefinedIdentifierWarningLevel=")]
+		[RequiresUniqueBuildEnvironment]
+		public WarningLevel UndefinedIdentifierWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.UndefinedIdentifierWarningLevel, _undefinedIdentifierWarningLevelPrivate);
+			set => _undefinedIdentifierWarningLevelPrivate = value;
+		}
+
+		private WarningLevel _undefinedIdentifierWarningLevelPrivate;
+
+
+		#endregion  -- Compiler Warning Settings --
+
+		#region -- Constructors --
+
+		/// <summary>
+		/// CppCompilerWarnings constructor based off of <see cref="TargetRules"/> context.
+		/// </summary>
+		/// <param name="targetRulesContextObject">The <see cref="TargetRules"/> context to construct the warnings object from.</param>
+		/// <param name="logger">Logger for output.</param>
+		/// <remarks>The <see cref="TargetRules"/> implicitly has no default parent context.</remarks>
+		public CppCompileWarnings(TargetRules targetRulesContextObject, ILogger? logger)
+		{
+			BuildContextProvider = new BuildSystemContext(new TargetRulesBuildSettingsProvider(targetRulesContextObject), targetRulesContextObject, null);
+			ParentCppCompileWarnings = null;
+			_logger = logger;
+
+			ApplyTargetDefaults();
+		}
+
+		/// <summary>
+		/// CppCompilerWarnings constructor based off of <see cref="ModuleRules"/> context.
+		/// </summary>
+		/// <param name="moduleRulesContextObject">The <see cref="ModuleRules"/> context to construct the warnings object from.</param>
+		/// <param name="logger">Logger for output.</param>
+		/// <remarks>The provided module implicitly has a child relationship to it's <see cref="ModuleRules.Target"/>, and will yield to it's warning specifications unless overridden.</remarks>
+		public CppCompileWarnings(ModuleRules moduleRulesContextObject, ILogger? logger)
+		{
+			BuildContextProvider = new BuildSystemContext(new ModuleRulesBuildSettingsProvider(moduleRulesContextObject), null, moduleRulesContextObject);
+			ParentCppCompileWarnings = moduleRulesContextObject.Target.CppCompileWarningSettings;
+			_logger = logger;
+		}
+
+		/// <summary>
+		/// CppCompilerWarnings constructor based off of the explicit relationship between the newly constructed <see cref="CppCompileWarnings"/> object, and the provided parent <see cref="IBuildContextProvider"/> object.
+		/// </summary>
+		/// <param name="contextObject">The parent context which will be used as the default.</param>
+		/// <param name="logger">Logger for output.</param>
+		/// <param name="parentCompilerWarnings">The parent compiler warnings to associated with this new compiler warnings instance.</param>
+		public CppCompileWarnings(IBuildContextProvider contextObject, ILogger? logger, ReadOnlyCppCompileWarnings? parentCompilerWarnings = null)
+		{
+			BuildContextProvider = new BuildSystemContext(contextObject);
+			ParentCppCompileWarnings = parentCompilerWarnings;
+			_logger = logger;
+		}
+
+		#endregion -- Constructors --
+
+		#region -- Public API --
+
+		/// <summary>
+		/// Adds the provided <see cref="CppCompileWarnings"/> as a direct ancestor, promoting previous parent if it exists.
+		/// </summary>
+		/// <param name="newParentCppCompilerWarnings">The new direct parent.</param>
+		public void AddParent(CppCompileWarnings newParentCppCompilerWarnings)
+		{
+			if (ParentCppCompileWarnings == null)
+			{
+				ParentCppCompileWarnings = new ReadOnlyCppCompileWarnings(newParentCppCompilerWarnings);
+				return;
+			}
+			
+			_logger?.LogTrace("Promoting existing parent CppCompileWarnings, and inserting new immediate parent.");
+			newParentCppCompilerWarnings.ParentCppCompileWarnings = ParentCppCompileWarnings;
+
+			ParentCppCompileWarnings = new ReadOnlyCppCompileWarnings(newParentCppCompilerWarnings);
+		}
+
+		/// <summary>
+		/// Removes the immediate parent <see cref="CppCompileWarnings"/>, using the next ancestor.
+		/// </summary>
+		public void RemoveParent()
+		{
+			if (ParentCppCompileWarnings == null)
+			{
+				return;
+			}
+
+			_logger?.LogTrace("Removing parent CppCompileWarnings.");
+			ReadOnlyCppCompileWarnings? ancestor = ParentCppCompileWarnings.ParentCppCompileWarnings;
+			ParentCppCompileWarnings = ancestor;
+		}
+
+		#endregion -- Public API --
+
+		#region -- Private API --
+
+		/// <summary>
+		/// General purpose resolver that will resolve a warning based off of the precedence of 1. locally set in the <see cref="CppCompileWarnings"/> object; 2. utilize the parent if it exists; 3. a default as evaluated by the provided build settings delegate.
+		/// </summary>
+		/// <param name="buildSettingsEvaluator">The build settings evaluator to use to ascibe a build default if there is no instance setting.</param>
+		/// <param name="parentWarningLevel">The parent <see cref="CppCompileWarnings"/> <see cref="WarningLevel"/>.</param>
+		/// <param name="instanceWarningLevel">The instance <see cref="WarningLevel"/>.</param>
+		/// <returns>The resolved warning level.</returns>
+		private WarningLevel ResolveWarning(Func<BuildSettingsVersion, WarningLevel>? buildSettingsEvaluator, WarningLevel? parentWarningLevel, WarningLevel instanceWarningLevel)
+		{
+			WarningLevel resolvedWarning = WarningLevel.Default;
+
+			if (buildSettingsEvaluator != null && instanceWarningLevel == WarningLevel.Default)
+			{
+				resolvedWarning.ApplyWarning(buildSettingsEvaluator(BuildContextProvider?._buildContext != null ? BuildContextProvider._buildContext.GetBuildSettings() : BuildSettingsVersion.Latest));
+			}
+			else
+			{
+				resolvedWarning.ApplyWarning(parentWarningLevel);
+				resolvedWarning.ApplyWarning(instanceWarningLevel);
+			}
+
+			return resolvedWarning;
+		}
+
+		private void ApplyTargetDefaults()
+		{
+			_logger?.LogTrace("Applying default C++ Compiler warnings for the Target({TargetName}) context.", BuildContextProvider?._targetRulesPrivate?.Name);
+			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
+			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
+			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Error;
+		}
+
+		#endregion -- Private API --
+
+		#region -- Internal & Private Instance State --
+
+		private readonly ILogger? _logger;
+		private BuildSystemContext BuildContextProvider { get; set; }
+		internal ReadOnlyCppCompileWarnings? ParentCppCompileWarnings { get; private set; }
+
+		#endregion -- Internal & Private Instance State --
+	}
+}

@@ -1258,7 +1258,7 @@ namespace UnrealBuildTool
 				{
 					return bForceEnableTracePrivate.Value;
 				}
-				
+
 				return false;
 			}
 			set => bForceEnableTracePrivate = value;
@@ -1827,11 +1827,19 @@ namespace UnrealBuildTool
 		private WarningLevel DeprecationWarningLevelPrivate;
 
 		/// <summary>
+		/// C++ Warnings settings object used by the target
+		/// </summary>
+		[ConfigSubObject]
+		public CppCompileWarnings CppCompileWarningSettings {get; init;}
+
+		/// <summary>
 		/// Forces shadow variable warnings to be treated as errors on platforms that support it.
 		/// </summary>
-		[CommandLine("-ShadowVariableErrors", Value = nameof(WarningLevel.Error))]
-		[RequiresUniqueBuildEnvironment]
-		public WarningLevel ShadowVariableWarningLevel { get; set; } = WarningLevel.Warning;
+		public WarningLevel ShadowVariableWarningLevel
+		{
+			get => CppCompileWarningSettings.ShadowVariableWarningLevel;
+			set => CppCompileWarningSettings.ShadowVariableWarningLevel = value;
+		}
 
 		/// <summary>
 		/// Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
@@ -1844,9 +1852,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32)
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[RequiresUniqueBuildEnvironment]
-		public WarningLevel UnsafeTypeCastWarningLevel { get; set; } = WarningLevel.Off;
+		public WarningLevel UnsafeTypeCastWarningLevel 
+		{
+			get => CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
+			set => CppCompileWarningSettings.UnsafeTypeCastWarningLevel = value;
+		}
 
 		/// <summary>
 		/// Forces the use of undefined identifiers in conditional expressions to be treated as errors.
@@ -1858,10 +1868,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-UndefinedIdentifierWarningLevel=")]
-		[RequiresUniqueBuildEnvironment]
-		public WarningLevel UndefinedIdentifierWarningLevel { get; set; } = WarningLevel.Error;
+		public WarningLevel UndefinedIdentifierWarningLevel 
+		{
+			get => CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
+			set => CppCompileWarningSettings.UndefinedIdentifierWarningLevel = value;
+		}
 
 		/// <summary>
 		/// Indicates what warning/error level to treat potential PCH performance issues.
@@ -3061,6 +3072,7 @@ namespace UnrealBuildTool
 			ProjectFile = target.ProjectFile;
 			Version = target.Version;
 			WindowsPlatform = new WindowsTargetRules(this);
+			CppCompileWarningSettings = new CppCompileWarnings(this, Logger);
 
 			// Make sure the logger was initialized by the caller
 			if (Logger == null)

@@ -2179,9 +2179,9 @@ namespace UnrealBuildTool
 			Result.bEnableObjCExceptions |= Rules.bEnableObjCExceptions;
 			Result.bEnableObjCAutomaticReferenceCounting = Rules.bEnableObjCAutomaticReferenceCounting;
 			Result.bWarningsAsErrors |= Rules.bWarningsAsErrors;
-			Result.ShadowVariableWarningLevel = Rules.ShadowVariableWarningLevel;
-			Result.UnsafeTypeCastWarningLevel = Rules.UnsafeTypeCastWarningLevel;
-			Result.UndefinedIdentifierWarningLevel = Rules.UndefinedIdentifierWarningLevel;
+			Result.ShadowVariableWarningLevel = Rules.CppCompileWarningSettings.ShadowVariableWarningLevel;
+			Result.UnsafeTypeCastWarningLevel = Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
+			Result.UndefinedIdentifierWarningLevel = Rules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
 			Result.bDisableStaticAnalysis = Rules.bDisableStaticAnalysis || (Target.bStaticAnalyzerProjectOnly && Rules.bTreatAsEngineModule);
 			Result.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
 			Result.StaticAnalyzerRulesets = Rules.StaticAnalyzerRulesets;

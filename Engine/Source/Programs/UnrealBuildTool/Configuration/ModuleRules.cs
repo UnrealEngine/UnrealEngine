@@ -937,16 +937,18 @@ namespace UnrealBuildTool
 		private WarningLevel DeterministicWarningLevelPrivate;
 
 		/// <summary>
+		/// Settings object used by the module.
+		/// </summary>
+		public CppCompileWarnings CppCompileWarningSettings { get; init; }
+
+		/// <summary>
 		/// How to treat shadow variable warnings
 		/// </summary>
 		public WarningLevel ShadowVariableWarningLevel
 		{
-			get => (ShadowVariableWarningLevelPrivate == WarningLevel.Default) ? ((DefaultBuildSettings >= BuildSettingsVersion.V2) ? WarningLevel.Error : Target.ShadowVariableWarningLevel) : ShadowVariableWarningLevelPrivate;
-			set => ShadowVariableWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.ShadowVariableWarningLevel;
+			set => CppCompileWarningSettings.ShadowVariableWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="ShadowVariableWarningLevelPrivate"/>
-		private WarningLevel ShadowVariableWarningLevelPrivate;
 
 		/// <summary>
 		/// Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
@@ -958,24 +960,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		public WarningLevel UnsafeTypeCastWarningLevel
 		{
-			get => (UnsafeTypeCastWarningLevelPrivate == WarningLevel.Default) ? Target.UnsafeTypeCastWarningLevel : UnsafeTypeCastWarningLevelPrivate;
-			set => UnsafeTypeCastWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
+			set => CppCompileWarningSettings.UnsafeTypeCastWarningLevel = value;
 		}
 
-		/// <inheritdoc cref="UnsafeTypeCastWarningLevel"/>
-		private WarningLevel UnsafeTypeCastWarningLevelPrivate;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
 		/// </summary>
 		public WarningLevel UndefinedIdentifierWarningLevel
 		{
-			get => (_undefinedIdentifierWarningLevelPrivate == WarningLevel.Default) ? Target.UndefinedIdentifierWarningLevel : _undefinedIdentifierWarningLevelPrivate;
-			set => _undefinedIdentifierWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
+			set => CppCompileWarningSettings.UndefinedIdentifierWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="UndefinedIdentifierWarningLevel"/>
-		private WarningLevel _undefinedIdentifierWarningLevelPrivate;
 
 		/// <summary>
 		/// Enable warnings for using undefined identifiers in #if expressions
@@ -1516,6 +1513,7 @@ namespace UnrealBuildTool
 		public ModuleRules(ReadOnlyTargetRules target)
 		{
 			Target = target;
+			CppCompileWarningSettings = new CppCompileWarnings(this, Logger);
 		}
 #nullable restore
 
