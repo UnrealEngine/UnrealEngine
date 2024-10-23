@@ -96,7 +96,7 @@ public:
 	* If this is an editor of an optional, set that optional to the passed in value.
 	* If nullptr is passed in, the optional is set and default-initialized.
 	*/
-	void SetOptionalItem(FProperty* NewValue);
+	void SetOptionalItem(FProperty* NewProperty, const UClass* NewObjectClass);
 
 	/**	If this is an editor of an optional, unset that optional. */
 	void ClearOptionalItem();
@@ -121,7 +121,7 @@ private:
 	void OnDuplicateItem();
 	void OnBrowseTo();
 	void OnEmptyArray();
-	void OnSetOptionalValue(FProperty* NewValue);
+	void OnSetOptionalValue(FProperty* NewProperty, const UClass* NewObjectClass);
 	void OnClearOptionalValue();
 
 private:

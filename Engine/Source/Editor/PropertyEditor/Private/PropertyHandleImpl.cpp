@@ -5307,7 +5307,7 @@ FPropertyAccess::Result FPropertyHandleOptional::GetOptionalValue(FProperty*& Ou
 	return Result;
 }
 
-FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* NewValue)
+FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* NewProperty, const UClass* NewObjectClass)
 {
 	TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode();
 	FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(PropertyNode->GetProperty());
@@ -5360,40 +5360,51 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 	{
 		void* Addr = ReadAddresses.GetAddress(i);
 		OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Addr);
-		
-		if (NewValue)
+
+		if (NewProperty)
 		{
-			OptionalProperty->SetValueProperty(NewValue);
+			OptionalProperty->SetValueProperty(NewProperty);
 		}
 
-		UObject* Obj = ObjectNode ? ObjectNode->GetUObject(i) : nullptr;
-		TopLevelObjects.Add(Obj);
-
-		// If our OptionalValue is a ptr to an object and we are not setting to a passed in value
-		// we need to initialize a default of that object and set the ptr to it.
-		FObjectProperty* ObjectProperty = CastField<FObjectProperty>(OptionalProperty->GetValueProperty());
-		FClassProperty* ClassProperty = CastField<FClassProperty>(OptionalProperty->GetValueProperty());
-		if (ClassProperty)
+		FProperty* ValueProperty = OptionalProperty->GetValueProperty();
+		if (ValueProperty && NewObjectClass)
 		{
-			void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
-			ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, ClassProperty->MetaClass);
-		}
-		else if (ObjectProperty && !ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract))
-		{
-			UObject* Outer = Obj;
-
-			if (Outer)
+			if (FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
 			{
-				UObject* NewDefaultObjectValue = NewObject<UObject>(Outer, ObjectProperty->PropertyClass);
-				if (NewDefaultObjectValue)
-				{
-					void* ObjectPropertyValuePtr = ObjectProperty->ContainerPtrToValuePtr<void>(Addr);
-					ObjectProperty->SetObjectPropertyValue(ObjectPropertyValuePtr, NewDefaultObjectValue);
-				}
+				void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
+				ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, const_cast<UClass*>(NewObjectClass));
+			}
+			else if (NewObjectClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract))
+			{
+				Implementation->ShowInvalidOperationError(LOCTEXT("SetOptionalElement", "Error: Cannot construct an object from an 'abstract' class."));
+			}
+			else if (NewObjectClass->HasAnyClassFlags(EClassFlags::CLASS_Interface))
+			{
+				Implementation->ShowInvalidOperationError(LOCTEXT("SetOptionalElement", "Error: Cannot construct an object from an 'interface' class."));
 			}
 			else
 			{
-				Implementation->ShowInvalidOperationError(LOCTEXT("SetOptionalElement", "Could not create a default value for optional object as could not determine outer object."));
+				UObject* Outer = ObjectNode ? ObjectNode->GetUObject(i) : nullptr;
+				if(!Outer)
+				{
+					Implementation->ShowInvalidOperationError(LOCTEXT("SetOptionalElement", "Could not create value for optional object as could not determine outer object."));
+				}
+				TopLevelObjects.Add(Outer);
+
+				// TODO: Construct object using `NewObjectClass`
+				UObject* Obj = NewObject<UObject>(Outer, NewObjectClass);
+				if (Obj)
+				{
+					if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
+					{
+						void* ObjectPropertyValuePtr = ObjectProperty->ContainerPtrToValuePtr<void>(Addr);
+						ObjectProperty->SetObjectPropertyValue(ObjectPropertyValuePtr, Obj);
+					}
+				}
+				else
+				{
+					Implementation->ShowInvalidOperationError(LOCTEXT("SetOptionalElement", "Could not create value for optional object (support for this type may not yet be implemented)"));
+				}
 			}
 		}
 

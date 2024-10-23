@@ -22,16 +22,29 @@ void SPropertyEditorOptional::Construct(const FArguments& InArgs, const TSharedR
 	MaxDesiredWidth = 0.0f;
 	PropertyEditor = InPropertyEditor;
 
-	const TSharedRef<FPropertyNode> PropertyNode = InPropertyEditor->GetPropertyNode();
-
 	uint8* ValueAddress = nullptr;
-	if (PropertyNode->GetSingleReadAddress(ValueAddress) == FPropertyAccess::MultipleValues)
+	TSharedRef<FPropertyNode> PropertyNode = InPropertyEditor->GetPropertyNode();
+	const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(PropertyNode->GetProperty());
+	const FProperty* ValueProperty = OptionalProperty->GetValueProperty();
+
+	if (ValueProperty->IsA(FObjectPropertyBase::StaticClass()) || ValueProperty->IsA(FInterfaceProperty::StaticClass()))
+	{
+		ValueEditorWidget = SNew(SBox)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(2.0f, 0.0f)
+			[
+				PropertyEditorHelpers::MakePropertyButton(EPropertyButton::OptionalPick, InPropertyEditor)
+			];
+	}
+	else if (PropertyNode->GetSingleReadAddress(ValueAddress) == FPropertyAccess::MultipleValues)
 	{	
-		MultiselectOptions.Add(MakeShareable( new FText(LOCTEXT("OptionalMultiselect_Multiple", "MultipleStates"))));
+		// Note: multi-select for `OptionalPick` types is handled in `MakePickOptionalButton`
+		MultiselectOptions.Add(MakeShareable( new FText(LOCTEXT("OptionalMultiselect_Multiple", "Multiple States"))));
 		MultiselectOptions.Add(MakeShareable( new FText(LOCTEXT("OptionalMultiselect_Value", "Set all to Value"))));
 		MultiselectOptions.Add(MakeShareable( new FText(LOCTEXT("OptionalMultiselect_None", "Set all to None"))));
 
-		ValueEditorWidget = SNew(SComboBox<TSharedPtr<FText>>)
+		SAssignNew(ValueEditorWidget, SComboBox<TSharedPtr<FText>>)
 			.OptionsSource(&MultiselectOptions)
 			.OnSelectionChanged(this, &SPropertyEditorOptional::OnOptionChanged)
 			.OnGenerateWidget(this, &SPropertyEditorOptional::MakeWidgetForOption)
@@ -112,7 +125,7 @@ void SPropertyEditorOptional::OnOptionChanged(TSharedPtr<FText> NewOption, ESele
 	if (NewOption->EqualTo(*MultiselectOptions[1]) /*"Set all to Value"*/)
 	{
 		OptionalHandle->ClearOptionalValue(); // Clear all values
-		OptionalHandle->SetOptionalValue(nullptr); // Set values to default-initialized
+		OptionalHandle->SetOptionalValue(nullptr, nullptr); // Set values to default-initialized
 	}
 	else if (NewOption->EqualTo(*MultiselectOptions[2]) /*"Set all to None"*/)
 	{

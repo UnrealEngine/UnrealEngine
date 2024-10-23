@@ -272,6 +272,12 @@ TSharedRef<SWidget> SPropertyEditorEditInline::GenerateClassPicker(TSharedRef<IP
 	static const FName NAME_MustImplement(ANSITEXTVIEW("MustImplement"));
 	ClassFilter->InterfaceThatMustBeImplemented = MetadataProperty->GetClassMetaData(NAME_MustImplement);
 
+	if (ClassFilter->ObjProperty)
+	{
+		// Verse generated interfaces are not fully supported by yet, for now they are stored in FObjectProperty metadata
+		ClassFilter->InterfaceThatMustBeImplemented = ClassFilter->ObjProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+	}
+
 	if (ClassFilter->InterfaceThatMustBeImplemented != nullptr)
 	{
 		if (!ClassFilter->InterfaceThatMustBeImplemented->HasAnyClassFlags(CLASS_Interface))

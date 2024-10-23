@@ -38,6 +38,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ObjectTools.h"
 #include "PropertyPermissionList.h"
+#include "PropertyNode.h"
 #include "Reflection/FunctionUtils.h"
 #include "ScopedTransaction.h"
 #include "Settings/BlueprintEditorProjectSettings.h"
@@ -197,18 +198,19 @@ namespace PropertyCustomizationHelpers
 			.IsFocusable( false );
 	}
 
-	TSharedRef<SWidget> MakeSetOptionalButton(FSimpleDelegate OnSetOptionalClicked, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
+	TSharedRef<SWidget> MakeSetOptionalButton(FOnSetOptional OnSetOptional, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
 	{
 		// Custom widget for this button as it has no image and should fill a larger space
 		return SNew(SBox)
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
+			.IsEnabled(IsEnabled)
 			.ToolTipText(OptionalToolTipText.Get().IsEmpty() ? LOCTEXT("SetOptionalButtonToolTipText", "Set Optional to default value.") : OptionalToolTipText)
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "Button")
-				.OnClicked_Lambda([OnSetOptionalClicked](){
-					OnSetOptionalClicked.ExecuteIfBound();
+				.OnClicked_Lambda([OnSetOptional](){
+					OnSetOptional.ExecuteIfBound(nullptr, nullptr);
 					return FReply::Handled();
 				})
 				.Text(LOCTEXT("SetButtonText", "Set to Value"))
@@ -217,13 +219,75 @@ namespace PropertyCustomizationHelpers
 			];
 	}
 
-	TSharedRef<SWidget> MakeClearOptionalButton(FSimpleDelegate OnClearOptionalClicked, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
+	TSharedRef<SWidget> MakePickOptionalButton(FOnSetOptional OnSetOptional, FSimpleDelegate OnClearOptional, const TSharedRef<FPropertyNode>& PropertyNode, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
+	{
+		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(PropertyNode->GetProperty());
+		const FProperty* ValueProperty = OptionalProperty->GetValueProperty();
+
+		const UClass* MetaClass = UObject::StaticClass();
+		const UClass* RequiredInterface = nullptr;
+		const UClass* SelectedClass = nullptr;
+
+		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
+		{
+			MetaClass = ClassProperty->MetaClass;
+			RequiredInterface = ClassProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+		}
+		else if(const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(ValueProperty))
+		{
+			RequiredInterface = InterfaceProperty->InterfaceClass;
+		}
+		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
+		{
+			MetaClass = ObjectProperty->PropertyClass;
+
+			// Verse generated interfaces are not fully supported yet, for now they are stored in FObjectProperty metadata
+			RequiredInterface = ObjectProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+
+			if (!RequiredInterface && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Interface))
+			{
+				RequiredInterface = ObjectProperty->PropertyClass;
+			}
+		}
+
+		TWeakPtr<FPropertyNode> WeakPropertyNode = PropertyNode;
+
+		uint8* ValueAddress = nullptr;
+		const bool bMultipleValues = PropertyNode->GetSingleReadAddress(ValueAddress) == FPropertyAccess::MultipleValues;
+
+		return SNew(SPropertyEditorClass)
+			.MetaClass(MetaClass)
+			.RequiredInterface(RequiredInterface)
+			.AllowAbstract(false)
+			.AllowNone(bMultipleValues) // selecting `None` is how we clear multiple-values
+			.ShowTree(false)
+			.SelectedClass(SelectedClass)
+			.IsEnabled(IsEnabled)
+			.ToolTipText(OptionalToolTipText.Get().IsEmpty() ? LOCTEXT("PickOptionalButtonToolTipText", "Pick a value to set this Optional to.") : OptionalToolTipText)
+			.OnSetClass_Lambda([OnSetOptional, OnClearOptional, WeakPropertyNode] (const UClass* SelectedClass){
+					if (WeakPropertyNode.IsValid())
+					{
+						if (SelectedClass)
+						{
+							OnSetOptional.ExecuteIfBound(nullptr, SelectedClass);
+						}
+						else
+						{
+							OnClearOptional.ExecuteIfBound();
+						}
+					}
+				})
+			.InvalidObjectDisplayText("Set to Value")
+			.bIsMultiOptionalSetter(true);
+	}
+
+	TSharedRef<SWidget> MakeClearOptionalButton(FSimpleDelegate OnClearOptional, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
 	{
 		return
 			SNew(SPropertyEditorButton)
 			.Text(OptionalToolTipText.Get().IsEmpty() ? LOCTEXT("ClearOptionalButtonToolTipText", "Clear Optional") : OptionalToolTipText)
 			.Image(FAppStyle::Get().GetBrush("Icons.X"))
-			.OnClickAction(OnClearOptionalClicked)
+			.OnClickAction(OnClearOptional)
 			.IsEnabled(IsEnabled)
 			.IsFocusable(false);
 	}

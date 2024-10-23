@@ -38,6 +38,7 @@ namespace EPropertyButton
 		EditConfigHierarchy,
 		Documentation,
 		OptionalSet,
+		OptionalPick,
 		OptionalClear,
 	};
 }

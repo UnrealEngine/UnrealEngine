@@ -219,6 +219,8 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 		OnSetClass = InArgs._OnSetClass;
 	}
 
+	InvalidObjectDisplayText = InArgs._InvalidObjectDisplayText;
+
 	CreateClassFilter(ClassViewerFilters);
 
 	SAssignNew(ComboButton, SComboButton)
@@ -240,7 +242,7 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 }
 
 /** Util to give better names for BP generated classes */
-static FText GetClassDisplayName(const UObject* Object, bool bShowDisplayNames)
+static FText GetClassDisplayName(const UObject* Object, bool bShowDisplayNames, const FString& InvalidObjectDisplayText)
 {
 	const UClass* Class = Cast<UClass>(Object);
 	if (Class != nullptr)
@@ -256,7 +258,7 @@ static FText GetClassDisplayName(const UObject* Object, bool bShowDisplayNames)
 			return FText::FromString(BP->GetName());
 		}
 	}
-	return (Object) ? FText::FromString(Object->GetName()) : LOCTEXT("InvalidObject", "None");
+	return (Object) ? FText::FromString(Object->GetName()) : FText::FromString(InvalidObjectDisplayText);
 }
 
 FText SPropertyEditorClass::GetDisplayValueAsString() const
@@ -266,6 +268,11 @@ FText SPropertyEditorClass::GetDisplayValueAsString() const
 	// Guard against re-entrancy which can happen if the delegate executed below (SelectedClass.Get()) forces a slow task dialog to open, thus causing this to lose context and regain focus later starting the loop over again
 	if( !bIsReentrant )
 	{
+		if (bIsMultiOptionalSetter)
+		{
+			return FText::FromString("Multiple States");
+		}
+
 		TGuardValue<bool> Guard( bIsReentrant, true );
 		if(PropertyEditor.IsValid())
 		{
@@ -274,19 +281,18 @@ FText SPropertyEditorClass::GetDisplayValueAsString() const
 
 			if(Result == FPropertyAccess::Success && ObjectValue != nullptr)
 			{
-				return GetClassDisplayName(ObjectValue, bShowDisplayNames);
+				return GetClassDisplayName(ObjectValue, bShowDisplayNames, InvalidObjectDisplayText);
 			}
 
 			return FText::FromString(FPaths::GetBaseFilename(PropertyEditor->GetValueAsString()));
 		}
 
-		return GetClassDisplayName(SelectedClass.Get(), bShowDisplayNames);
+		return GetClassDisplayName(SelectedClass.Get(), bShowDisplayNames, InvalidObjectDisplayText);
 	}
 	else
 	{
 		return FText::GetEmpty();
 	}
-	
 }
 
 void SPropertyEditorClass::CreateClassFilter(const TArray<TSharedRef<IClassViewerFilter>>& InClassFilters)

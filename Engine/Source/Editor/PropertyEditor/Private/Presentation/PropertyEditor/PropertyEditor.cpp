@@ -330,10 +330,10 @@ void FPropertyEditor::OnAddGivenItem(const FString InGivenItem)
 	}
 }
 
-void FPropertyEditor::SetOptionalItem(FProperty* NewValue)
+void FPropertyEditor::SetOptionalItem(FProperty* NewProperty, const UClass* NewObjectClass)
 {
 	// This action must be deferred until next tick so that we avoid accessing invalid data before we have a chance to tick
-	PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateSP(this, &FPropertyEditor::OnSetOptionalValue, NewValue));
+	PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateSP(this, &FPropertyEditor::OnSetOptionalValue, NewProperty, NewObjectClass));
 }
 
 void FPropertyEditor::ClearOptionalItem()
@@ -342,24 +342,30 @@ void FPropertyEditor::ClearOptionalItem()
 	PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateSP(this, &FPropertyEditor::OnClearOptionalValue));
 }
 
-void FPropertyEditor::OnSetOptionalValue(FProperty* NewValue)
+void FPropertyEditor::OnSetOptionalValue(FProperty* NewProperty, const UClass* NewObjectClass)
 {
 	TSharedPtr<IPropertyHandleOptional> OptionalHandle = PropertyHandle->AsOptional();
+	if (!OptionalHandle.IsValid())
+	{
+		// This could be the value calling as we share UI between options and their value
+		OptionalHandle = PropertyHandle->GetParentHandle()->AsOptional();
+	}
+
 	if (OptionalHandle.IsValid())
 	{
-		OptionalHandle->SetOptionalValue(NewValue);
+		OptionalHandle->SetOptionalValue(NewProperty, NewObjectClass);
 	}
 }
 
 void FPropertyEditor::OnClearOptionalValue()
 {
-	// This func is called by an options value, not the option itself.
-	if (!PropertyNode->IsOptionalValueNode())
+	TSharedPtr<IPropertyHandleOptional> OptionalHandle = PropertyHandle->AsOptional();
+	if (!OptionalHandle.IsValid())
 	{
-		return;
+		// This could be the value calling as we share UI between options and their value
+		OptionalHandle = PropertyHandle->GetParentHandle()->AsOptional();
 	}
 
-	TSharedPtr<IPropertyHandleOptional> OptionalHandle = PropertyHandle->GetParentHandle()->AsOptional();
 	if (OptionalHandle.IsValid())
 	{
 		OptionalHandle->ClearOptionalValue();

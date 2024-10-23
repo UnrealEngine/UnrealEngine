@@ -34,6 +34,8 @@ public:
 		, _IsBlueprintBaseOnly(false)
 		, _AllowNone(true)
 		, _ShowDisplayNames(false)
+		, _InvalidObjectDisplayText("None")
+		, _bIsMultiOptionalSetter(false)
 		{}
 		SLATE_ARGUMENT(FSlateFontInfo, Font)
 
@@ -64,6 +66,10 @@ public:
 		SLATE_EVENT(FOnSetClass, OnSetClass)
 		/** Custom class filter(s) to be applied to the class picker widget (may be empty) */
 		SLATE_ARGUMENT(TArray<TSharedRef<class IClassViewerFilter>>, ClassViewerFilters)
+		/** Text to show when no class is selected (Default of "None") */
+		SLATE_ARGUMENT(FString, InvalidObjectDisplayText)
+		/** True if this class editor is for setting a multiple-value optional */
+		SLATE_ARGUMENT(bool, bIsMultiOptionalSetter)
 	SLATE_END_ARGS()
 
 	static bool Supports(const TSharedRef< class FPropertyEditor >& InPropertyEditor);
@@ -140,7 +146,10 @@ private:
 	TArray<const UClass*> AllowedClassFilters;
 	/** Classes that can NOT be picked with this property */
 	TArray<const UClass*> DisallowedClassFilters;
-
+	/** Text which is displayed instead of the normal class-text (used to show 'Set to Value' on optionals) */
+	FString InvalidObjectDisplayText;
+	/** True if this class editor is for setting a multiple-value optional */
+	bool bIsMultiOptionalSetter;
 
 	/** Attribute used to get the currently selected class (required if PropertyEditor == null) */
 	TAttribute<const UClass*> SelectedClass;

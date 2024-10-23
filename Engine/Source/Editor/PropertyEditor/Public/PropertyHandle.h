@@ -986,7 +986,7 @@ public:
 	 * @param NewValue	The value to set the optional to. Pass in nullptr to default-initialize the value.
 	 * @return			Whether or not this was successful
 	 */
-	virtual FPropertyAccess::Result SetOptionalValue(FProperty* NewValue) = 0;
+	virtual FPropertyAccess::Result SetOptionalValue(FProperty* NewProperty, const UClass* NewObjectClass) = 0;
 
 	/**
 	 * Clear the item

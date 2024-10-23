@@ -739,7 +739,7 @@ public:
 	static bool Supports(TSharedRef<FPropertyNode> PropertyNode);
 	/** IPropertyHandleOptional interface */
 	virtual FPropertyAccess::Result GetOptionalValue(FProperty*& OutValue) override;
-	virtual FPropertyAccess::Result SetOptionalValue(FProperty* NewValue) override;
+	virtual FPropertyAccess::Result SetOptionalValue(FProperty* NewProperty, const UClass* NewObjectClass) override;
 	virtual FPropertyAccess::Result ClearOptionalValue() override;
 	virtual TSharedPtr<IPropertyHandleOptional> AsOptional() override;
 	virtual bool IsEditable() const override;
