@@ -513,8 +513,8 @@ ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory
 			CompressMipToBulkData(MipIndex, MipWidth, MipHeight, MipData.GetData(), MipData.Num(), Mip->BulkData);
 		}
 
-		MipWidth >>= 1;
-		MipHeight >>= 1;
+		MipWidth = FMath::Max(MipWidth / 2, 1);
+		MipHeight = FMath::Max(MipHeight / 2, 1);
 	}
 
 	return Factory;
