@@ -55,19 +55,28 @@ namespace uba
 		#endif
 	}
 
-	bool IsRunningWine()
+	const char* GetWineVersion()
 	{
 		#if PLATFORM_WINDOWS
-		static bool isRunningInWine = []()
+		static const char* wineVersion = []() -> const char*
 			{
-				if (HMODULE kernelBaseModule = GetModuleHandleW(L"kernel32.dll"))
-					return GetProcAddress(kernelBaseModule, "wine_get_unix_file_name") != nullptr;
-				return false;
+				if (HMODULE ntDllModule = GetModuleHandleW(L"ntdll.dll"))
+				{
+					using wine_get_version_func = const char*();
+					if (auto wine_get_version = (wine_get_version_func*)GetProcAddress(ntDllModule, "wine_get_version"))
+						return wine_get_version();
+				}
+				return nullptr;
 			}();
-		return isRunningInWine;
+		return wineVersion;
 		#else
-		return false;
+		return nullptr;
 		#endif
+	}
+
+	bool IsRunningWine()
+	{
+		return GetWineVersion() != nullptr;
 	}
 
 	void Sleep(u32 milliseconds)

@@ -803,7 +803,7 @@ namespace uba
 			extraInfo.Append(TC(", ")).Append(zone);
 
 		if (IsRunningWine())
-			extraInfo.Appendf(TC(", Linux%s/WINE"), (IsArm ? TC("Arm64") : TC("")));
+			extraInfo.Appendf(TC(", Linux%s/Wine-"), (IsArm ? TC("Arm64") : TC(""))).Append(GetWineVersion());
 		else if (IsArm)
 			extraInfo.Append(", Arm64");
 

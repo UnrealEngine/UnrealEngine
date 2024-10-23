@@ -81,6 +81,7 @@ namespace uba
 	using CustomAssertHandler = void(const tchar* text);
 	void SetCustomAssertHandler(CustomAssertHandler* handler);
 	bool CreateGuid(Guid& out);
+	const char* GetWineVersion();
 	bool IsRunningWine();
 	bool IsEscapePressed();
 	void Sleep(u32 milliseconds);
