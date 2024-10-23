@@ -7,7 +7,7 @@
 #include "Math/InterpCurve.h"
 
 DEFINE_INTERPCURVE_WRAPPER_STRUCT(FInterpCurveDouble, double)
-DEFINE_INTERPCURVE_WRAPPER_STRUCT(FInterpCurveFPoint, UE::CADKernel::FPoint)
+DEFINE_INTERPCURVE_WRAPPER_STRUCT(FInterpCurveFVector, FVector)
 
 namespace UE::CADKernel
 {
@@ -18,7 +18,7 @@ class CADKERNEL_API FSplineCurve : public FCurve
 
 protected:
 
-	FInterpCurveFPoint Position;
+	FInterpCurveFVector Position;
 
 	/** Spline built from rotation data. */
 	//FInterpCurveQuat Rotation;
@@ -38,17 +38,17 @@ protected:
 	//bool bLoopPositionOverride;
 	//double LoopPosition;
 
-	FSplineCurve(const TArray<FPoint>& InPoles)
+	FSplineCurve(const TArray<FVector>& InPoles)
 	{
 		SetSplinePoints(InPoles);
 	}
 
-	FSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& InTangents)
+	FSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& InTangents)
 	{
 		SetSplinePoints(InPoles, InTangents);
 	}
 
-	FSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& InArriveTangents, const TArray<FPoint>& InLeaveTangents)
+	FSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& InArriveTangents, const TArray<FVector>& InLeaveTangents)
 	{
 		SetSplinePoints(InPoles, InArriveTangents, InLeaveTangents);
 	}
@@ -56,13 +56,13 @@ protected:
 	FSplineCurve() = default;
 
 	/** Get location along spline at the provided input coordinate value */
-	FPoint GetLocationAtSplineInputKey(double InCoordinate) const;
+	FVector GetLocationAtSplineInputKey(double InCoordinate) const;
 
 	/** Get tangent along spline at the provided input coordinate value */
-	FPoint GetTangentAtSplineInputKey(double InCoordinate) const;
+	FVector GetTangentAtSplineInputKey(double InCoordinate) const;
 
 	/** Get unit direction (normalized tangent) along spline at the provided input coordinate value */
-	FPoint GetDirectionAtSplineInputKey(double InCoordinate) const;
+	FVector GetDirectionAtSplineInputKey(double InCoordinate) const;
 
 public:
 
@@ -84,11 +84,11 @@ public:
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FPoint& OffsetDirection) override;
+	virtual void Offset(const FVector& OffsetDirection) override;
 
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
 
-	virtual void ExtendTo(const FPoint& Point) override;
+	virtual void ExtendTo(const FVector& Point) override;
 
 	/**
 	 * Update the spline's internal data according to the passed-in params
@@ -105,12 +105,11 @@ public:
 	double GetSplineLength() const;
 
 	/** Sets the spline to an array of points */
-	void SetSplinePoints(const TArray<FPoint>& InPoints);
-	void SetSplinePoints(const TArray<FPoint>& InPoints, const TArray<FPoint>& InTangents);
-	void SetSplinePoints(const TArray<FPoint>& InPoints, const TArray<FPoint>& InArriveTangents, const TArray<FPoint>& InLeaveTangents);
+	void SetSplinePoints(const TArray<FVector>& InPoints);
+	void SetSplinePoints(const TArray<FVector>& InPoints, const TArray<FVector>& InTangents);
+	void SetSplinePoints(const TArray<FVector>& InPoints, const TArray<FVector>& InArriveTangents, const TArray<FVector>& InLeaveTangents);
 
-	const FInterpCurveFPoint& GetSplinePointsPosition() const { return Position; }
-
+	const FInterpCurveFVector& GetSplinePointsPosition() const { return Position; }
 };
 
 } // namespace UE::CADKernel

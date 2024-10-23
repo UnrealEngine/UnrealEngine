@@ -37,7 +37,7 @@ struct FNurbsSurfaceData
 
 	// if Weights.Num() == 0  => bIsRational = false
 	TArray<double> Weights;
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 };
 
 }

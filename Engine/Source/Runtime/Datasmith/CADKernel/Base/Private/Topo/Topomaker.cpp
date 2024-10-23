@@ -93,7 +93,7 @@ void MergeCoincidentVertices(TArray<FTopologicalVertex*>& VerticesToMerge, doubl
 		Vertex->SetMarker1();
 
 		double VertexWeigth = VerticesWeight[SortedVertexIndices[IndexI]];
-		FPoint Barycenter = Vertex->GetBarycenter();
+		FVector Barycenter = Vertex->GetBarycenter();
 
 		for (int32 IndexJ = IndexI + 1; IndexJ < VertexNum; ++IndexJ)
 		{
@@ -167,7 +167,7 @@ FTopologicalVertex* SplitAndLink(FTopologicalVertex& StartVertex, FTopologicalEd
 		return &VertexToLink->GetLinkActiveEntity().Get();
 	}
 
-	FPoint ProjectedPoint;
+	FVector ProjectedPoint;
 	double UProjectedPoint = EdgeToSplit.ProjectPoint(VertexToLink->GetBarycenter(), ProjectedPoint);
 
 	double SquareDistanceToProjectedPoint = FVector::DistSquared(ProjectedPoint, VertexToLink->GetBarycenter());
@@ -335,8 +335,8 @@ FTopologicalVertex* StitchParallelEdgesFrom(FTopologicalVertex* Vertex, double S
 				}
 			}
 
-			FPoint StartTangentEdge = Edge->GetTangentAt(*Vertex);
-			FPoint StartTangentOtherEdge = SecondEdge->GetTangentAt(*Vertex);
+			FVector StartTangentEdge = Edge->GetTangentAt(*Vertex);
+			FVector StartTangentOtherEdge = SecondEdge->GetTangentAt(*Vertex);
 
 			double CosAngle = FVectorUtil::ComputeCosinus(StartTangentEdge, StartTangentOtherEdge);
 			if (CosAngle < UE_DOUBLE_HALF_SQRT_3) // cos(30 deg)
@@ -828,8 +828,8 @@ void FTopomaker::MergeUnconnectedSuccessiveEdges()
 					if (ConnectedEdges.Num() == 2)
 					{
 						// check if the edges are tangents
-						FPoint StartTangentEdge = ConnectedEdges[0]->GetTangentAt(*EndVertex);
-						FPoint StartTangentOtherEdge = ConnectedEdges[1]->GetTangentAt(*EndVertex);
+						FVector StartTangentEdge = ConnectedEdges[0]->GetTangentAt(*EndVertex);
+						FVector StartTangentOtherEdge = ConnectedEdges[1]->GetTangentAt(*EndVertex);
 
 						double CosAngle = FVectorUtil::ComputeCosinus(StartTangentEdge, StartTangentOtherEdge);
 						if (CosAngle < -UE_DOUBLE_HALF_SQRT_3) // Cos(30 deg)

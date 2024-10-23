@@ -18,10 +18,10 @@ protected:
 	TArray<double> NodalVector;
 	int32 NumSegments = 0;
 
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 	TArray<double> Weights;
 
-	FBezierCurve(const TArray<FPoint>& InPoles)
+	FBezierCurve(const TArray<FVector>& InPoles)
 		: Poles{ InPoles }
 	{
 		Degree = Poles.Num() - 1;
@@ -69,13 +69,13 @@ public:
 		return Degree;
 	}
 
-	const TArray<FPoint>& GetPoles() const
+	const TArray<FVector>& GetPoles() const
 	{
 		return Poles;
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FPoint& OffsetDirection) override;
+	virtual void Offset(const FVector& OffsetDirection) override;
 
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
 	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override
@@ -98,7 +98,7 @@ public:
 		}
 	}
 
-	virtual void ExtendTo(const FPoint& Point) override;
+	virtual void ExtendTo(const FVector& Point) override;
 
 
 };

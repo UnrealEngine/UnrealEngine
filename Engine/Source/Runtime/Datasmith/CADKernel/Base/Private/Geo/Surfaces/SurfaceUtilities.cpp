@@ -20,7 +20,7 @@ namespace UE::CADKernel::SurfaceUtilities
 		return Poles;
 	}
 
-	bool AreControlPointsPlanar(const TArray<FPoint>& Poles, int32 UPoleCount)
+	bool AreControlPointsPlanar(const TArray<FVector>& Poles, int32 UPoleCount)
 	{
 		using namespace UE::CADKernel;
 

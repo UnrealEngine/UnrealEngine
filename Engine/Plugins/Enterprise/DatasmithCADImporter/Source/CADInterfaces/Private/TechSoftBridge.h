@@ -108,18 +108,20 @@ public:
 		SetNeedApply();
 	}
 
-	void Process(TArray<UE::CADKernel::FPoint>& Poles) const
+	void Process(TArray<FVector>& Poles) const
 	{
-		if(bNeedApply)
+		using namespace UE::CADKernel;
+
+		if (bNeedApply)
 		{
-			for (UE::CADKernel::FPoint& Point : Poles)
+			for (FVector& Point : Poles)
 			{
 				Apply(Point);
 			}
 		}
 		if (bSwapUV)
 		{
-			for (UE::CADKernel::FPoint& Point : Poles)
+			for (FVector& Point : Poles)
 			{
 				GetSwapUV(Point);
 			}
@@ -137,20 +139,24 @@ public:
 		SetNeedApply();
 	}
 
-	void Apply(UE::CADKernel::FPoint2D& Point) const
+	void Apply(FVector2d& Point) const
 	{
-		Point.X = Scale[UE::CADKernel::EIso::IsoU] * Point.X + Offset[UE::CADKernel::EIso::IsoU];
-		Point.Y = Scale[UE::CADKernel::EIso::IsoV] * Point.Y + Offset[UE::CADKernel::EIso::IsoV];
+		using namespace UE::CADKernel;
+
+		Point.X = Scale[EIso::IsoU] * Point.X + Offset[EIso::IsoU];
+		Point.Y = Scale[EIso::IsoV] * Point.Y + Offset[EIso::IsoV];
 	}
 
 private:
-	void Apply(UE::CADKernel::FPoint& Point) const
+	void Apply(FVector& Point) const
 	{
-		Point.X = Scale[UE::CADKernel::EIso::IsoU] * Point.X + Offset[UE::CADKernel::EIso::IsoU];
-		Point.Y = Scale[UE::CADKernel::EIso::IsoV] * Point.Y + Offset[UE::CADKernel::EIso::IsoV];
+		using namespace UE::CADKernel;
+
+		Point.X = Scale[EIso::IsoU] * Point.X + Offset[EIso::IsoU];
+		Point.Y = Scale[EIso::IsoV] * Point.Y + Offset[EIso::IsoV];
 	}
 
-	void GetSwapUV(UE::CADKernel::FPoint& Point) const
+	void GetSwapUV(FVector& Point) const
 	{
 		Swap(Point.X, Point.Y);
 	}

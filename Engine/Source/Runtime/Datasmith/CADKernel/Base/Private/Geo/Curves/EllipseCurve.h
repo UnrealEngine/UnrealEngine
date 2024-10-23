@@ -65,45 +65,49 @@ public:
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FPoint& OffsetDirection) override;
+	virtual void Offset(const FVector& OffsetDirection) override;
 
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override
 	{
 		ensureCADKernel(Dimension == 3);
-		Evaluate<FCurvePoint, FPoint>(Coordinate, OutPoint, DerivativeOrder);
+
+		OutPoint.DerivativeOrder = DerivativeOrder;
+
+		const double CosU = cos(Coordinate);
+		const double SinU = sin(Coordinate);
+
+		OutPoint.Point = Matrix.Multiply(FVector(RadiusU * CosU, RadiusV * SinU, 0.));
+
+		if (DerivativeOrder > 0)
+		{
+			OutPoint.Gradient = Matrix.MultiplyVector(FVector(RadiusU * (-SinU), RadiusV * CosU, 0.));
+
+			if (DerivativeOrder > 1)
+			{
+				OutPoint.Laplacian = Matrix.MultiplyVector(FVector(RadiusU * (-CosU), RadiusV * (-SinU), 0.));
+			}
+		}
 	}
 
 	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override
 	{
 		ensureCADKernel(Dimension == 2);
-		Evaluate<FCurvePoint2D, FPoint2D>(Coordinate, OutPoint, DerivativeOrder);
-	}
 
-private:
-
-	template <typename CurvePointType, typename PointType>
-	void Evaluate(double Coordinate, CurvePointType& OutPoint, int32 DerivativeOrder) const
-	{
 		OutPoint.DerivativeOrder = DerivativeOrder;
 
-		double CosU = cos(Coordinate);
-		double SinU = sin(Coordinate);
+		const double CosU = cos(Coordinate);
+		const double SinU = sin(Coordinate);
 
-		{
-			PointType Result(RadiusU * CosU, RadiusV * SinU);
-			OutPoint.Point = Matrix.Multiply(Result);
-		}
+		OutPoint.Point = Matrix.Multiply2D(FVector2d(RadiusU * CosU, RadiusV * SinU));
 
 		if (DerivativeOrder > 0)
 		{
-			PointType Result(RadiusU * (-SinU), RadiusV * CosU);
-			OutPoint.Gradient = Matrix.MultiplyVector(Result);
-		}
+			OutPoint.Gradient = Matrix.MultiplyVector2D(FVector2d(RadiusU * (-SinU), RadiusV * CosU));
 
-		if (DerivativeOrder > 1)
-		{
-			PointType Result(RadiusU * (-CosU), RadiusV * (-SinU));
-			OutPoint.Laplacian = Matrix.MultiplyVector(Result);
+			if (DerivativeOrder > 1)
+			{
+				OutPoint.Laplacian = Matrix.MultiplyVector2D(FVector2d(RadiusU * (-CosU), RadiusV * (-SinU)));
+			}
 		}
 	}
 };

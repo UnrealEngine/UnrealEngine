@@ -54,7 +54,7 @@ void FFaceAnalyzer::FindClosedSegments(Topo::FThinFaceContext& Context)
 			continue;
 		}
 
-		const FPoint& Point = Segment->GetMiddle();
+		const FVector& Point = Segment->GetMiddle();
 
 		Topo::FEdgeSegment* ClosedSegment = nullptr;
 
@@ -68,7 +68,7 @@ void FFaceAnalyzer::FindClosedSegments(Topo::FThinFaceContext& Context)
 				continue;
 			}
 
-			const FPoint& CenterPointCandidate = Candidate->GetMiddle();
+			const FVector& CenterPointCandidate = Candidate->GetMiddle();
 			const double SquareDistanceToCenter = FVector::DistSquared(CenterPointCandidate, Point);
 
 			// if the distance of Point with the middle of candidate segment is biggest than MaxSpace, then the projection of the point cannot be smaller than the tolerance, 
@@ -77,11 +77,11 @@ void FFaceAnalyzer::FindClosedSegments(Topo::FThinFaceContext& Context)
 				continue;
 			}
 
-			const FPoint& FirstPointCandidate = Candidate->GetExtemity(ELimit::Start);
-			const FPoint& SecondPointCandidate = Candidate->GetExtemity(ELimit::End);
+			const FVector& FirstPointCandidate = Candidate->GetExtemity(ELimit::Start);
+			const FVector& SecondPointCandidate = Candidate->GetExtemity(ELimit::End);
 
 			double Coordinate;
-			FPoint Projection = ProjectPointOnSegment(Point, FirstPointCandidate, SecondPointCandidate, Coordinate, true);
+			FVector Projection = ProjectPointOnSegment<FVector>(Point, FirstPointCandidate, SecondPointCandidate, Coordinate, true);
 
 			double SquareDistance = FVector::DistSquared(Point, Projection);
 			if (SquareDistance > MinSquareDistance)
@@ -215,7 +215,7 @@ void FFaceAnalyzer::BuildLoopSegments(Topo::FThinFaceContext& Context)
 		}
 
 		TArray<double> Coordinates;
-		TArray<FPoint> Points;
+		TArray<FVector> Points;
 		Edge->GetCurve()->GetDiscretizationPoints(Edge->GetBoundary(), Coordinates, Points);
 
 		if (OrientedEdge.Direction == EOrientation::Back)

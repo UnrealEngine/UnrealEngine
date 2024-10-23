@@ -24,7 +24,7 @@ FRevolutionSurface::FRevolutionSurface(const double InToleranceGeometric, TShare
 	ComputeDefaultMinToleranceIso();
 }
 
-void FRevolutionSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FRevolutionSurface::EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	FCurvePoint GeneratrixPoint;
 	Generatrix->EvaluatePoint(InSurfacicCoordinate.X, GeneratrixPoint, InDerivativeOrder);
@@ -36,7 +36,7 @@ void FRevolutionSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSu
 
 	if (InDerivativeOrder > 0) 
 	{
-		FPoint Vector = OutPoint3D.Point - Axis->GetStartPoint();
+		FVector Vector = OutPoint3D.Point - Axis->GetStartPoint();
 		OutPoint3D.GradientU = Matrix.MultiplyVector(GeneratrixPoint.Gradient);
 
 		OutPoint3D.GradientV = RotationAxis ^ Vector;
@@ -61,7 +61,7 @@ void FRevolutionSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, F
 
 	int32 DerivativeOrder = bComputeNormals ? 1 : 0;
 	TArray<FCurvePoint> GeneratrixPoints;
-	TArray<FPoint> GeneratrixGradientU;
+	TArray<FVector> GeneratrixGradientU;
 	Generatrix->EvaluatePoints(Coordinates[EIso::IsoU], GeneratrixPoints, DerivativeOrder);
 
 	TArray<FMatrixH> Matrix;
@@ -86,10 +86,10 @@ void FRevolutionSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, F
 		{
 			for (FCurvePoint GeneratrixPoint : GeneratrixPoints)
 			{
-				FPoint GradientU = Matrix[Vndex].MultiplyVector(GeneratrixPoint.Gradient);
+				FVector GradientU = Matrix[Vndex].MultiplyVector(GeneratrixPoint.Gradient);
 
-				FPoint Vector = OutPoints.Points3D[Index] - Axis->GetStartPoint();
-				FPoint GradientV = RotationAxis ^ Vector;
+				FVector Vector = OutPoints.Points3D[Index] - Axis->GetStartPoint();
+				FVector GradientV = RotationAxis ^ Vector;
 
 				OutPoints.Normals.Emplace(GradientU ^ GradientV);
 				Index++;

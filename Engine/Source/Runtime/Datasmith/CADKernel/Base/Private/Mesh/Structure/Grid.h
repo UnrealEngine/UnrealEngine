@@ -65,12 +65,12 @@ protected:
 	/**
 	 * 2D Coordinate of Loop's nodes in each space
 	 */
-	TArray<TArray<FPoint2D>> FaceLoops2D[EGridSpace::EndGridSpace];
+	TArray<TArray<FVector2d>> FaceLoops2D[EGridSpace::EndGridSpace];
 
 	/**
 	 * 3D Coordinate of Loop nodes in each space
 	 */
-	TArray<TArray<FPoint>> FaceLoops3D;
+	TArray<TArray<FVector>> FaceLoops3D;
 
 	/**
 	 * Surface Normal at each boundary nodes
@@ -308,7 +308,7 @@ public:
 		NodeMarkers[Index] &= ~ENodeMarker::IsInside;
 	}
 
-	void SetInner2DPoint(EGridSpace Space, int32 Index, const FPoint2D& NewCoordinate)
+	void SetInner2DPoint(EGridSpace Space, int32 Index, const FVector2d& NewCoordinate)
 	{
 		Points2D[(int32)Space][Index] = NewCoordinate;
 	}
@@ -352,17 +352,17 @@ public:
 		return NodeIdsOfFaceLoops;
 	}
 
-	const FPoint2D& GetLoop2DPoint(EGridSpace Space, int32 LoopIndex, int32 Index) const
+	const FVector2d& GetLoop2DPoint(EGridSpace Space, int32 LoopIndex, int32 Index) const
 	{
 		return FaceLoops2D[(int32)Space][LoopIndex][Index];
 	}
 
-	void SetLoop2DPoint(EGridSpace Space, int32 LoopIndex, int32 Index, const FPoint2D& NewCoordinate)
+	void SetLoop2DPoint(EGridSpace Space, int32 LoopIndex, int32 Index, const FVector2d& NewCoordinate)
 	{
 		FaceLoops2D[(int32)Space][LoopIndex][Index] = NewCoordinate;
 	}
 
-	const FPoint& GetLoop3DPoint(int32 LoopIndex, int32 Index) const
+	const FVector& GetLoop3DPoint(int32 LoopIndex, int32 Index) const
 	{
 		return FaceLoops3D[LoopIndex][Index];
 	}
@@ -375,7 +375,7 @@ public:
 	/**
 	 * @return the array of array of 2d points of the loops according to the defined grid space
 	 */
-	const TArray<TArray<FPoint2D>>& GetLoops2D(EGridSpace Space) const
+	const TArray<TArray<FVector2d>>& GetLoops2D(EGridSpace Space) const
 	{
 		return FaceLoops2D[(int32)Space];
 	}
@@ -383,7 +383,7 @@ public:
 	/**
 	 * @return the array of array of 3d points of the loops
 	 */
-	TArray<TArray<FPoint>>& GetLoops3D()
+	TArray<TArray<FVector>>& GetLoops3D()
 	{
 		return FaceLoops3D;
 	}
@@ -391,7 +391,7 @@ public:
 	/**
 	 * @return the array of array of 3d points of the loops
 	 */
-	const TArray<TArray<FPoint>>& GetLoops3D() const
+	const TArray<TArray<FVector>>& GetLoops3D() const
 	{
 		return FaceLoops3D;
 	}

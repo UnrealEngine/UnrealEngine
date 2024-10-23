@@ -30,9 +30,9 @@ inline std::string ToString(const ValueType& v)
 	return stream.str();
 }
 
-inline std::string ToString(const FPoint& p)
+inline std::string ToString(const FVector& p)
 {
-	std::string Message = "dm.FPoint(";
+	std::string Message = "dm.FVector(";
 	Message += Utils::ToString(p.X) + "," + Utils::ToString(p.Y) + "," + Utils::ToString(p.Z) + ")";
 	return Message;
 }
@@ -62,9 +62,9 @@ inline FString ToFString(const bool& Value)
 	return FString::Printf(TEXT("%d"), Value);
 }
 
-inline FString ToFString(const FPoint& p)
+inline FString ToFString(const FVector& p)
 {
-	return FString::Printf(TEXT("dm.FPoint(%f, %f, %f)"), p.X, p.Y, p.Z);
+	return FString::Printf(TEXT("dm.FVector(%f, %f, %f)"), p.X, p.Y, p.Z);
 }
 
 void Explode(const FString& FullString, const TCHAR* Separator, TArray<FString>& StringArray);

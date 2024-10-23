@@ -41,7 +41,7 @@ FInfoEntity& FOffsetSurface::GetInfo(FInfoEntity& Info) const
 }
 #endif
 
-void FOffsetSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FOffsetSurface::EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	if (InDerivativeOrder == 0)
 	{
@@ -49,12 +49,12 @@ void FOffsetSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfac
 	}
 	BaseSurface->EvaluatePoint(InSurfacicCoordinate, OutPoint3D, InDerivativeOrder);
 
-	FPoint Normal = OutPoint3D.GradientU ^ OutPoint3D.GradientV;
+	FVector Normal = OutPoint3D.GradientU ^ OutPoint3D.GradientV;
 	Normal.Normalize();
 	OutPoint3D.Point += Normal*Offset;
 }
 
-void FOffsetSurface::EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
+void FOffsetSurface::EvaluatePoints(const TArray<FVector2d>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
 {
 	if (InDerivativeOrder == 0)
 	{
@@ -65,7 +65,7 @@ void FOffsetSurface::EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinate
 
 	for (FSurfacicPoint& Point : OutPoint3D)
 	{
-		FPoint Normal = Point.GradientU ^ Point.GradientV;
+		FVector Normal = Point.GradientU ^ Point.GradientV;
 		Normal.Normalize();
 		Point.Point += Normal * Offset;
 	}
@@ -78,7 +78,7 @@ void FOffsetSurface::EvaluatePointGrid(const FCoordinateGrid& Coords, FSurfacicS
 
 	for (int32 Index = 0; Index < OutPoints.Count(); ++Index)
 	{
-		OutPoints.Points3D[Index] += OutPoints.Normals[Index] * Offset;
+		OutPoints.Points3D[Index] += FVector(OutPoints.Normals[Index]) * Offset;
 	}
 }
 

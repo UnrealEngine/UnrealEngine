@@ -127,7 +127,7 @@ public:
 		return FEntity::MakeShared<PolylineType>(NewPoints, this->Coordinates);
 	}
 
-	virtual void Offset(const FPoint& OffsetDirection) override
+	virtual void Offset(const FVector& OffsetDirection) override
 	{
 		for (PointType& Pole : this->Points)
 		{
@@ -135,24 +135,24 @@ public:
 		}
 	}
 
-	virtual void ExtendTo(const FPoint& DesiredPoint) override
+	virtual void ExtendTo(const FVector& DesiredPoint) override
 	{
 		PolylineTools::ExtendTo(this->Points, (PointType)DesiredPoint);
 	}
 };
 
-class CADKERNEL_API FPolylineCurve : public TPolylineCurve<FPoint, FCurvePoint>
+class CADKERNEL_API FPolylineCurve : public TPolylineCurve<FVector, FCurvePoint>
 {
 	friend class FEntity;
 
 protected:
-	FPolylineCurve(const TArray<FPoint>& InPoints, const TArray<double>& InCoordinates)
-		: TPolylineCurve<FPoint, FCurvePoint>(InPoints, InCoordinates, 3)
+	FPolylineCurve(const TArray<FVector>& InPoints, const TArray<double>& InCoordinates)
+		: TPolylineCurve<FVector, FCurvePoint>(InPoints, InCoordinates, 3)
 	{
 	}
 
-	FPolylineCurve(const TArray<FPoint>& InPoints)
-		: TPolylineCurve<FPoint, FCurvePoint>(InPoints, 3)
+	FPolylineCurve(const TArray<FVector>& InPoints)
+		: TPolylineCurve<FVector, FCurvePoint>(InPoints, 3)
 	{
 	}
 
@@ -170,7 +170,7 @@ public:
 		return ApplyMatrixImpl<FPolylineCurve>(InMatrix);
 	}
 
-	virtual FPoint EvaluatePoint(double InCoordinate) const override
+	virtual FVector EvaluatePoint(double InCoordinate) const override
 	{
 		return EvaluatePointAt(InCoordinate);
 	}
@@ -181,18 +181,18 @@ public:
 
 };
 
-class CADKERNEL_API FPolyline2DCurve : public TPolylineCurve<FPoint2D, FCurvePoint2D>
+class CADKERNEL_API FPolyline2DCurve : public TPolylineCurve<FVector2d, FCurvePoint2D>
 {
 	friend class FEntity;
 
 protected:
-	FPolyline2DCurve(const TArray<FPoint2D>& InPoints, const TArray<double>& InCoordinates)
-		: TPolylineCurve<FPoint2D, FCurvePoint2D>(InPoints, InCoordinates, 2)
+	FPolyline2DCurve(const TArray<FVector2d>& InPoints, const TArray<double>& InCoordinates)
+		: TPolylineCurve<FVector2d, FCurvePoint2D>(InPoints, InCoordinates, 2)
 	{
 	}
 
-	FPolyline2DCurve(const TArray<FPoint2D>& InPoints)
-		: TPolylineCurve<FPoint2D, FCurvePoint2D>(InPoints, 2)
+	FPolyline2DCurve(const TArray<FVector2d>& InPoints)
+		: TPolylineCurve<FVector2d, FCurvePoint2D>(InPoints, 2)
 	{
 	}
 
@@ -215,7 +215,7 @@ public:
 		EvaluateCurvesPoint(InCoordinate, OutPoint, InDerivativeOrder);
 	}
 
-	virtual FPoint2D Evaluate2DPoint(double InCoordinate) const override
+	virtual FVector2d Evaluate2DPoint(double InCoordinate) const override
 	{
 		return EvaluatePointAt(InCoordinate);
 	}

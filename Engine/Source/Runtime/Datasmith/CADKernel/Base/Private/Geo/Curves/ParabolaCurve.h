@@ -43,9 +43,9 @@ public:
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FPoint& OffsetDirection) override;
+	virtual void Offset(const FVector& OffsetDirection) override;
 
-	virtual void ExtendTo(const FPoint& Point) override
+	virtual void ExtendTo(const FVector& Point) override
 	{
 		ensureCADKernel(false);
 	}
@@ -53,37 +53,38 @@ public:
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override
 	{
 		ensureCADKernel(Dimension == 3);
-		Evaluate<FCurvePoint, FPoint>(Coordinate, OutPoint, DerivativeOrder);
+
+		OutPoint.DerivativeOrder = DerivativeOrder;
+
+		OutPoint.Point = Matrix.Multiply(FVector(Coordinate * Coordinate * FocalDistance, Coordinate, 0.));
+
+		if (DerivativeOrder > 0)
+		{
+			OutPoint.Gradient = Matrix.MultiplyVector(FVector(2.0 * Coordinate * FocalDistance, 1., 0.));
+
+			if (DerivativeOrder > 1)
+			{
+				OutPoint.Laplacian = Matrix.MultiplyVector(FVector(2.0 * FocalDistance, 0., 0.));
+			}
+		}
 	}
 
 	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override
 	{
 		ensureCADKernel(Dimension == 2);
-		Evaluate<FCurvePoint2D, FPoint2D>(Coordinate, OutPoint, DerivativeOrder);
-	}
 
-private:
-
-	template <typename CurvePointType, typename PointType>
-	void Evaluate(double Coordinate, CurvePointType& OutPoint, int32 DerivativeOrder) const
-	{
 		OutPoint.DerivativeOrder = DerivativeOrder;
 
-		{
-			PointType Result(Coordinate * Coordinate * FocalDistance, Coordinate);
-			OutPoint.Point = Matrix.Multiply(Result);
-		}
+		OutPoint.Point = Matrix.Multiply2D(FVector2d(Coordinate * Coordinate * FocalDistance, Coordinate));
 
 		if (DerivativeOrder > 0)
 		{
-			FPoint Result(2.0 * Coordinate * FocalDistance, 1);
-			OutPoint.Gradient = Matrix.MultiplyVector(Result);
-		}
+			OutPoint.Gradient = Matrix.MultiplyVector2D(FVector2d(2.0 * Coordinate * FocalDistance, 1.));
 
-		if (DerivativeOrder > 1)
-		{
-			FPoint Result(2.0 * FocalDistance, 0.);
-			OutPoint.Laplacian = Matrix.MultiplyVector(Result);
+			if (DerivativeOrder > 1)
+			{
+				OutPoint.Laplacian = Matrix.MultiplyVector2D(FVector2d(2.0 * FocalDistance, 0.));
+			}
 		}
 	}
 };

@@ -32,7 +32,7 @@ void FRuledSurface::LinesNotDerivables(const FSurfacicBoundary& InBoundary, int3
 	ArrayUtils::Complete(OutCoordinates[EIso::IsoU], LinesNotDerivablesCurve1, GetIsoTolerances()[IsoU]);
 }
 
-void FRuledSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FRuledSurface::EvaluatePoint(const FVector2d& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	double CoordinateCurve0 = Curves[0]->GetBoundary().Min + InPoint2D.X * (Curves[0]->GetBoundary().Max - Curves[0]->GetBoundary().Min);
 	double CoordinateCurve1 = Curves[1]->GetBoundary().Min + InPoint2D.X * (Curves[1]->GetBoundary().Max - Curves[1]->GetBoundary().Min);
@@ -54,7 +54,7 @@ void FRuledSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 		if (InDerivativeOrder > 1)
 		{
 			OutPoint3D.LaplacianU = CurvePoint[0].Laplacian + InPoint2D.Y * (CurvePoint[1].Laplacian - CurvePoint[0].Laplacian);
-			OutPoint3D.LaplacianV = FPoint(0.0, 0.0, 0.0);
+			OutPoint3D.LaplacianV = FVector(0.0, 0.0, 0.0);
 		}
 	}
 }
@@ -96,7 +96,7 @@ void FRuledSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfa
 
 	for (int32 Undex = 0; Undex < Coordinates.IsoCount(EIso::IsoU); Undex++)
 	{
-		FPoint GradientV = CurveCoords[1][Undex].Point - CurveCoords[0][Undex].Point;
+		FVector GradientV = CurveCoords[1][Undex].Point - CurveCoords[0][Undex].Point;
 
 		for (int32 Vndex = 0, Index = Undex; Vndex < VCount; ++Vndex)
 		{
@@ -108,8 +108,8 @@ void FRuledSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfa
 		{
 			for (int32 Vndex = 0, Index = Undex; Vndex < VCount; ++Vndex)
 			{
-				FPoint GradientU = CurveCoords[0][Undex].Gradient + Coordinates[EIso::IsoV][Vndex] * (CurveCoords[1][Undex].Gradient - CurveCoords[0][Undex].Gradient);
-				OutPoints.Normals[Index] = GradientU ^ GradientV;
+				FVector GradientU = CurveCoords[0][Undex].Gradient + Coordinates[EIso::IsoV][Vndex] * (CurveCoords[1][Undex].Gradient - CurveCoords[0][Undex].Gradient);
+				OutPoints.Normals[Index] = (FVector3f)(GradientU ^ GradientV);
 				Index += UCount;
 			}
 		}

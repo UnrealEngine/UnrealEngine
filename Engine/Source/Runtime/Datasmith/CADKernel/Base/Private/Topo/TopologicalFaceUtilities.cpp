@@ -58,7 +58,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 
 		const FLinearBoundary& EdgeBounds = Edge.GetBoundary();
 		const TArray<double>& PolyCoords = Edge.GetCurve()->GetPolyline().GetCoordinates();
-		const TArray<FPoint2D>& PolyPoints = Edge.GetCurve()->GetPolyline().Get2DPoints();
+		const TArray<FVector2d>& PolyPoints = Edge.GetCurve()->GetPolyline().Get2DPoints();
 		const FLinearBoundary PolyBounds(PolyCoords[0] - UE_DOUBLE_SMALL_NUMBER, PolyCoords.Last() + UE_DOUBLE_SMALL_NUMBER);
 
 		ensureCADKernel(PolyPoints.Num() > 1);
@@ -70,7 +70,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 		if (FMath::IsNearlyEqual(EdgeBounds.Min, PolyCoords[0]) && FMath::IsNearlyEqual(EdgeBounds.Max, PolyCoords.Last()))
 		{
 			// The entire polyline is used for the edge, just copy it in
-			for (const FPoint2D& Point : PolyPoints)
+			for (const FVector2d& Point : PolyPoints)
 			{
 				PointsOut.Emplace(Point.X, Point.Y);
 			}
@@ -82,7 +82,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 					if (Value < PolyBounds.Min)
 					{
 						const double Ratio = (Value - PolyCoords[0]) / (PolyCoords[1] - PolyCoords[0]);
-						const FPoint2D Point = PolyPoints[0] + (PolyPoints[1] - PolyPoints[0]) * Ratio;
+						const FVector2d Point = PolyPoints[0] + (PolyPoints[1] - PolyPoints[0]) * Ratio;
 
 						PointsOut.Emplace(Point.X, Point.Y);
 					}
@@ -90,7 +90,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 					{
 						const int32 LastIndex = PolyCoords.Num() - 1;
 						const double Ratio = (Value - PolyCoords[LastIndex]) / (PolyCoords[LastIndex] - PolyCoords[LastIndex - 1]);
-						const FPoint2D Point = PolyPoints[LastIndex] + (PolyPoints[LastIndex] - PolyPoints[LastIndex - 1]) * Ratio;
+						const FVector2d Point = PolyPoints[LastIndex] + (PolyPoints[LastIndex] - PolyPoints[LastIndex - 1]) * Ratio;
 
 						PointsOut.Emplace(Point.X, Point.Y);
 					}
@@ -100,13 +100,13 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 
 						if (FMath::IsNearlyEqual(Value, PolyCoords[Index]))
 						{
-							const FPoint2D& Point = PolyPoints[Index];
+							const FVector2d& Point = PolyPoints[Index];
 							PointsOut.Emplace(Point.X, Point.Y);
 						}
 						else
 						{
 							const double Ratio = (Value - PolyCoords[Index - 1]) / (PolyCoords[Index] - PolyCoords[Index - 1]);
-							const FPoint2D Point = PolyPoints[Index - 1] + (PolyPoints[Index] - PolyPoints[Index - 1]) * Ratio;
+							const FVector2d Point = PolyPoints[Index - 1] + (PolyPoints[Index] - PolyPoints[Index - 1]) * Ratio;
 
 							PointsOut.Emplace(Point.X, Point.Y);
 						}
@@ -207,7 +207,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 
 		const FLinearBoundary& EdgeBounds = Edge.GetBoundary();
 		const TArray<double>& PolyCoords = Edge.GetCurve()->GetPolyline().GetCoordinates();
-		const TArray<FPoint>& PolyPoints = Edge.GetCurve()->GetPolyline().GetPoints();
+		const TArray<FVector>& PolyPoints = Edge.GetCurve()->GetPolyline().GetPoints();
 		const FLinearBoundary PolyBounds(PolyCoords[0] - UE_DOUBLE_SMALL_NUMBER, PolyCoords.Last() + UE_DOUBLE_SMALL_NUMBER);
 
 		ensureCADKernel(PolyPoints.Num() > 1);
@@ -218,7 +218,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 		if (FMath::IsNearlyEqual(EdgeBounds.Min, PolyCoords[0]) && FMath::IsNearlyEqual(EdgeBounds.Max, PolyCoords.Last()))
 		{
 			// The entire polyline is used for the edge, just copy it in
-			for (const FPoint& Point : PolyPoints)
+			for (const FVector& Point : PolyPoints)
 			{
 				PointsOut.Emplace(Point.X, Point.Y, Point.Z);
 			}
@@ -230,7 +230,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 					if (Value < PolyBounds.Min)
 					{
 						const double Ratio = (Value - PolyCoords[0]) / (PolyCoords[1] - PolyCoords[0]);
-						const FPoint Point = PolyPoints[0] + (PolyPoints[1] - PolyPoints[0]) * Ratio;
+						const FVector Point = PolyPoints[0] + (PolyPoints[1] - PolyPoints[0]) * Ratio;
 
 						PointsOut.Emplace(Point.X, Point.Y, Point.Z);
 					}
@@ -238,7 +238,7 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 					{
 						const int32 LastIndex = PolyCoords.Num() - 1;
 						const double Ratio = (Value - PolyCoords[LastIndex]) / (PolyCoords[LastIndex] - PolyCoords[LastIndex - 1]);
-						const FPoint Point = PolyPoints[LastIndex] + (PolyPoints[LastIndex] - PolyPoints[LastIndex - 1]) * Ratio;
+						const FVector Point = PolyPoints[LastIndex] + (PolyPoints[LastIndex] - PolyPoints[LastIndex - 1]) * Ratio;
 
 						PointsOut.Emplace(Point.X, Point.Y, Point.Z);
 					}
@@ -248,13 +248,13 @@ namespace UE::CADKernel::TopologicalFaceUtilities
 
 						if (FMath::IsNearlyEqual(Value, PolyCoords[Index]))
 						{
-							const FPoint& Point = PolyPoints[Index];
+							const FVector& Point = PolyPoints[Index];
 							PointsOut.Emplace(Point.X, Point.Y, Point.Z);
 						}
 						else
 						{
 							const double Ratio = (Value - PolyCoords[Index - 1]) / (PolyCoords[Index] - PolyCoords[Index - 1]);
-							const FPoint Point = PolyPoints[Index - 1] + (PolyPoints[Index] - PolyPoints[Index - 1]) * Ratio;
+							const FVector Point = PolyPoints[Index - 1] + (PolyPoints[Index] - PolyPoints[Index - 1]) * Ratio;
 
 							PointsOut.Emplace(Point.X, Point.Y, Point.Z);
 						}

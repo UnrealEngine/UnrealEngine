@@ -32,10 +32,10 @@ class CADKERNEL_API FSurfacicPolyline
 public:
 
 	TArray<double> Coordinates;
-	TArray<FPoint2D> Points2D;
-	TArray<FPoint> Points3D;
+	TArray<FVector2d> Points2D;
+	TArray<FVector> Points3D;
 	TArray<FVector3f> Normals;
-	TArray<FPoint> Tangents;
+	TArray<FVector> Tangents;
 
 	FSurfacicBoundary BoundingBox;
 
@@ -73,32 +73,32 @@ public:
 
 	void GetExtremities(const FLinearBoundary& InBoundary, const double Tolerance3D, const FSurfacicTolerance& Tolerances2D, FSurfacicCurveExtremities& Extremities) const;
 
-	FPoint Approximate3DPoint(double InCoordinate) const
+	FVector Approximate3DPoint(double InCoordinate) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		return Approximator3D.ApproximatePoint(InCoordinate);
 	}
 
-	void Approximate3DPoints(const TArray<double>& InCoordinates, TArray<FPoint>& OutPoints) const
+	void Approximate3DPoints(const TArray<double>& InCoordinates, TArray<FVector>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.ApproximatePoints(InCoordinates, OutPoints);
 	}
 
-	FPoint2D Approximate2DPoint(double InCoordinate) const
+	FVector2d Approximate2DPoint(double InCoordinate) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		return Approximator.ApproximatePoint(InCoordinate);
 	}
 
-	FPoint GetTangentAt(double InCoordinate) const
+	FVector GetTangentAt(double InCoordinate) const
 	{
 		FDichotomyFinder Finder(Coordinates);
 		int32 Index = Finder.Find(InCoordinate);
 		return Points3D[Index + 1] - Points3D[Index];
 	}
 
-	FPoint2D GetTangent2DAt(double InCoordinate) const
+	FVector2d GetTangent2DAt(double InCoordinate) const
 	{
 		FDichotomyFinder Finder(Coordinates);
 		int32 Index = Finder.Find(InCoordinate);
@@ -133,9 +133,9 @@ public:
 		}
 	};
 
-	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FPoint2D>& OutPoints) const
+	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FVector2d>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		Approximator.ApproximatePoints(InCoordinates, OutPoints);
 	}
 
@@ -227,31 +227,31 @@ public:
 
 	void Sample(const FLinearBoundary& Boundary, const double DesiredSegmentLength, TArray<double>& OutCoordinates) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.SamplePolyline(Boundary, DesiredSegmentLength, OutCoordinates);
 	}
 
-	double GetCoordinateOfProjectedPoint(const FLinearBoundary& Boundary, const FPoint& PointOnEdge, FPoint& ProjectedPoint) const
+	double GetCoordinateOfProjectedPoint(const FLinearBoundary& Boundary, const FVector& PointOnEdge, FVector& ProjectedPoint) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		return Approximator3D.ProjectPointToPolyline(Boundary, PointOnEdge, ProjectedPoint);
 	}
 
-	double GetCoordinateOfProjectedPoint(const FLinearBoundary& Boundary, const FPoint2D& PointOnEdge, FPoint2D& ProjectedPoint) const
+	double GetCoordinateOfProjectedPoint(const FLinearBoundary& Boundary, const FVector2d& PointOnEdge, FVector2d& ProjectedPoint) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator2D(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator2D(Coordinates, Points2D);
 		return Approximator2D.ProjectPointToPolyline(Boundary, PointOnEdge, ProjectedPoint);
 	}
 
-	void ProjectPoints(const FLinearBoundary& InBoundary, const TArray<FPoint>& InPointsToProject, TArray<double>& ProjectedPointCoordinates, TArray<FPoint>& ProjectedPoints) const
+	void ProjectPoints(const FLinearBoundary& InBoundary, const TArray<FVector>& InPointsToProject, TArray<double>& ProjectedPointCoordinates, TArray<FVector>& ProjectedPoints) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.ProjectPointsToPolyline(InBoundary, InPointsToProject, ProjectedPointCoordinates, ProjectedPoints);
 	}
 
-	void ProjectPoints(const FLinearBoundary& InBoundary, const TArray<FPoint2D>& InPointsToProject, TArray<double>& ProjectedPointCoordinates, TArray<FPoint2D>& ProjectedPoints) const
+	void ProjectPoints(const FLinearBoundary& InBoundary, const TArray<FVector2d>& InPointsToProject, TArray<double>& ProjectedPointCoordinates, TArray<FVector2d>& ProjectedPoints) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		Approximator.ProjectPointsToPolyline(InBoundary, InPointsToProject, ProjectedPointCoordinates, ProjectedPoints);
 	}
 
@@ -259,9 +259,9 @@ public:
 	 * Project each point of a coincidental polyline on the Polyline.
 	 * @param ToleranceOfProjection: Max error between the both curve to stop the search of projection
 	 */
-	void ProjectCoincidentalPolyline(const FLinearBoundary& InBoundary, const TArray<FPoint>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoordinates, double ToleranceOfProjection) const
+	void ProjectCoincidentalPolyline(const FLinearBoundary& InBoundary, const TArray<FVector>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoordinates, double ToleranceOfProjection) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.ProjectCoincidentalPolyline(InBoundary, InPointsToProject, bSameOrientation, OutProjectedPointCoordinates, ToleranceOfProjection);
 	}
 
@@ -275,17 +275,17 @@ public:
 		return Coordinates;
 	}
 
-	const TArray<FPoint2D>& Get2DPoints() const
+	const TArray<FVector2d>& Get2DPoints() const
 	{
 		return Points2D;
 	}
 
-	const FPoint& GetPointAt(int32 Index) const
+	const FVector& GetPointAt(int32 Index) const
 	{
 		return Points3D[Index];
 	}
 
-	const TArray<FPoint>& GetPoints() const
+	const TArray<FVector>& GetPoints() const
 	{
 		return Points3D;
 	}
@@ -295,7 +295,7 @@ public:
 		return Normals;
 	}
 
-	const TArray<FPoint>& GetTangents() const
+	const TArray<FVector>& GetTangents() const
 	{
 		return Tangents;
 	}
@@ -326,36 +326,36 @@ public:
 	/**
 	 * Get the sub 2d polyline bounded by the input InBoundary in the orientation of the input InOrientation and append it to the output OutPoints
 	 */
-	void GetSubPolyline(const FLinearBoundary& InBoundary, const EOrientation InOrientation, TArray<FPoint2D>& OutPoints) const
+	void GetSubPolyline(const FLinearBoundary& InBoundary, const EOrientation InOrientation, TArray<FVector2d>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		Approximator.GetSubPolyline(InBoundary, InOrientation, OutPoints);
 	}
 
 	/**
 	 * Get the sub polyline bounded by the input InBoundary in the orientation of the input InOrientation and append it to the output OutPoints
 	 */
-	void GetSubPolyline(const FLinearBoundary& InBoundary, TArray<double>& OutCoordinates, TArray<FPoint2D>& OutPoints) const
+	void GetSubPolyline(const FLinearBoundary& InBoundary, TArray<double>& OutCoordinates, TArray<FVector2d>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		Approximator.GetSubPolyline(InBoundary, OutCoordinates, OutPoints);
 	}
 
 	/**
 	 * Get the sub polyline bounded by the input InBoundary in the orientation of the input InOrientation and append it to the output OutPoints
 	 */
-	void GetSubPolyline(const FLinearBoundary& InBoundary, const EOrientation InOrientation, TArray<FPoint>& OutPoints) const
+	void GetSubPolyline(const FLinearBoundary& InBoundary, const EOrientation InOrientation, TArray<FVector>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.GetSubPolyline(InBoundary, InOrientation, OutPoints);
 	}
 
 	/**
 	 * Get the sub polyline bounded by the input InBoundary in the orientation of the input InOrientation and append it to the output OutPoints
 	 */
-	void GetSubPolyline(const FLinearBoundary& InBoundary, TArray<double>& OutCoordinates, TArray<FPoint>& OutPoints) const
+	void GetSubPolyline(const FLinearBoundary& InBoundary, TArray<double>& OutCoordinates, TArray<FVector>& OutPoints) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		Approximator3D.GetSubPolyline(InBoundary, OutCoordinates, OutPoints);
 	}
 
@@ -480,20 +480,20 @@ public:
 
 	double GetLength(const FLinearBoundary& InBoundary) const
 	{
-		TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+		TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 		return Approximator3D.ComputeLengthOfSubPolyline(InBoundary);
 	}
 
 	double Get2DLength(const FLinearBoundary& InBoundary) const
 	{
-		TPolylineApproximator<FPoint2D> Approximator(Coordinates, Points2D);
+		TPolylineApproximator<FVector2d> Approximator(Coordinates, Points2D);
 		return Approximator.ComputeLengthOfSubPolyline(InBoundary);
 	}
 
 	bool IsIso(EIso Iso, double ErrorTolerance = DOUBLE_SMALL_NUMBER) const
 	{
-		FPoint2D StartPoint = Points2D[0];
-		return Algo::AllOf(Points2D, [&](const FPoint2D& Point) { 
+		FVector2d StartPoint = Points2D[0];
+		return Algo::AllOf(Points2D, [&](const FVector2d& Point) { 
 			return FMath::IsNearlyEqual(Point[Iso], StartPoint[Iso], ErrorTolerance);
 			});
 	}

@@ -70,13 +70,13 @@ void FCompositeSurface::LinesNotDerivables(const FSurfacicBoundary& Bounds, int3
 	}
 }
 
-void FCompositeSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FCompositeSurface::EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
-	FPoint2D Coordinate = InSurfacicCoordinate;
+	FVector2d Coordinate = InSurfacicCoordinate;
 
 	Boundary.MoveInsideIfNot(Coordinate);
 
-	FPoint2D Point2DPatch;
+	FVector2d Point2DPatch;
 	FDichotomyFinder FinderU(GlobalCoordinates[EIso::IsoU]);
 	int32 PatchUIndex = FinderU.Find(Coordinate.X);
 	Point2DPatch.X = (Coordinate.X - GlobalCoordinates[EIso::IsoU][PatchUIndex]) / (GlobalCoordinates[EIso::IsoU][PatchUIndex + 1] - GlobalCoordinates[EIso::IsoU][PatchUIndex]);

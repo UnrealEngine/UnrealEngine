@@ -81,7 +81,7 @@ protected:
 
 public:
 
-	static TSharedPtr<FSurface> MakeBezierSurface(const double InToleranceGeometric, int32 InUDegre, int32 InVDegre, const TArray<FPoint>& InPoles);
+	static TSharedPtr<FSurface> MakeBezierSurface(const double InToleranceGeometric, int32 InUDegre, int32 InVDegre, const TArray<FVector>& InPoles);
 	static TSharedPtr<FSurface> MakeConeSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, double InStartRadius, double InConeAngle, const FSurfacicBoundary& InBoundary);
 	static TSharedPtr<FSurface> MakeCylinderSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, const double InRadius, const FSurfacicBoundary& InBoundary);
 	static TSharedPtr<FSurface> MakeNurbsSurface(const double InToleranceGeometric, const FNurbsSurfaceData& NurbsData);
@@ -90,7 +90,7 @@ public:
 	static TSharedPtr<FSurface> MakeSphericalSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, double InRadius, const FSurfacicBoundary& InBoundary);
 	static TSharedPtr<FSurface> MakeTorusSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, double InMajorRadius, double InMinorRadius, const FSurfacicBoundary& InBoundary);
 
-	virtual void ValidateUVPoints(TArray<FPoint2D>& UVPoints) const {}
+	virtual void ValidateUVPoints(TArray<FVector2d>& UVPoints) const {}
 
 	virtual void Serialize(FCADKernelArchive& Ar) override
 	{
@@ -173,9 +173,9 @@ public:
 	}
 
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const = 0;
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const = 0;
 
-	virtual void EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder = 0) const;
+	virtual void EvaluatePoints(const TArray<FVector2d>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder = 0) const;
 	virtual void EvaluatePoints(const TArray<FCurvePoint2D>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder = 0) const;
 	virtual void EvaluatePoints(const TArray<FCurvePoint2D>& InSurfacicCoordinates, TArray<FCurvePoint>& OutPoint3D, int32 InDerivativeOrder = 0) const;
 	virtual void EvaluatePoints(FSurfacicPolyline& Polyline) const;
@@ -192,15 +192,15 @@ public:
 	 * For Normal(u,v) parallel Rotation Axis -> use Plan projection
 	 * For Normal(u,v) perpendicular to Rotation Axis -> use cylindrical projection
 	 */
-	virtual FPoint2D EvaluatePointInCylindricalSpace(const FPoint2D& InSurfacicCoordinate) const { return FVector2d::ZeroVector; }
-	virtual void EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FPoint2D>&) const { ; }
+	virtual FVector2d EvaluatePointInCylindricalSpace(const FVector2d& InSurfacicCoordinate) const { return FVector2d::ZeroVector; }
+	virtual void EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FVector2d>&) const { ; }
 
 	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const;
 	void EvaluateGrid(FGrid& Grid) const;
 
-	virtual void EvaluateNormals(const TArray<FPoint2D>& Points2D, TArray<FVector3f>& Normals) const;
+	virtual void EvaluateNormals(const TArray<FVector2d>& Points2D, TArray<FVector3f>& Normals) const;
 
-	virtual void EvaluatePointAndNormal(const FPoint2D& InPoint2D, FPoint& Point, FVector3f& Normal) const
+	virtual void EvaluatePointAndNormal(const FVector2d& InPoint2D, FVector& Point, FVector3f& Normal) const
 	{
 		int32 DerivativeOrder = 1;
 		FSurfacicPoint SurfacicPoint;
@@ -212,7 +212,7 @@ public:
 		Normal = (FVector3f)NormalD.GetSafeNormal();
 	}
 
-	virtual FVector EvaluateNormal(const FPoint2D& InPoint2D) const
+	virtual FVector EvaluateNormal(const FVector2d& InPoint2D) const
 	{
 		int32 DerivativeOrder = 1;
 		FSurfacicPoint Point3D;
@@ -281,11 +281,11 @@ public:
 	 * This function is useful to estimate tolerance when scales are defined in the Matrix
 	 * @param InAxis a vetor of length 1
 	 * @param InMatrix
-	 * @param InOrigin = InMatrix*FPoint::ZeroVector
+	 * @param InOrigin = InMatrix*FVector::ZeroVector
 	 */
-	static double ComputeScaleAlongAxis(const FPoint& InAxis, const FMatrixH& InMatrix, const FPoint& InOrigin)
+	static double ComputeScaleAlongAxis(const FVector& InAxis, const FMatrixH& InMatrix, const FVector& InOrigin)
 	{
-		FPoint Point = InMatrix.Multiply(InAxis);
+		FVector Point = InMatrix.Multiply(InAxis);
 		double Length = FVector::Distance(InOrigin, Point);
 		return Length;
 	};

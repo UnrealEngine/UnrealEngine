@@ -9,7 +9,7 @@
 namespace UE::CADKernel
 {
 
-void FConeSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FConeSurface::EvaluatePoint(const FVector2d& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 
@@ -22,18 +22,18 @@ void FConeSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutP
 
 	if (InDerivativeOrder > 0)
 	{
-		OutPoint3D.GradientU = FPoint(-Radius * sin(InPoint2D.X), Radius * cos(InPoint2D.X), 0.);
-		OutPoint3D.GradientV = FPoint(DeltaVR * cos(InPoint2D.X), DeltaVR * sin(InPoint2D.X), 1.0);
+		OutPoint3D.GradientU = FVector(-Radius * sin(InPoint2D.X), Radius * cos(InPoint2D.X), 0.);
+		OutPoint3D.GradientV = FVector(DeltaVR * cos(InPoint2D.X), DeltaVR * sin(InPoint2D.X), 1.0);
 
 		OutPoint3D.GradientU = Matrix.MultiplyVector(OutPoint3D.GradientU);
 		OutPoint3D.GradientV = Matrix.MultiplyVector(OutPoint3D.GradientV);
 
 		if (InDerivativeOrder > 1)
 		{
-			OutPoint3D.LaplacianU = FPoint(-Radius * cos(InPoint2D.X), -Radius * sin(InPoint2D.X), 0.);
-			OutPoint3D.LaplacianV = FPoint(0., 0., 0.);
+			OutPoint3D.LaplacianU = FVector(-Radius * cos(InPoint2D.X), -Radius * sin(InPoint2D.X), 0.);
+			OutPoint3D.LaplacianV = FVector(0., 0., 0.);
 
-			OutPoint3D.LaplacianUV = FPoint(-DeltaVR * sin(InPoint2D.X), DeltaVR * cos(InPoint2D.X), 0.);
+			OutPoint3D.LaplacianUV = FVector(-DeltaVR * sin(InPoint2D.X), DeltaVR * cos(InPoint2D.X), 0.);
 
 			OutPoint3D.LaplacianU = Matrix.MultiplyVector(OutPoint3D.LaplacianU);
 			OutPoint3D.LaplacianV = Matrix.MultiplyVector(OutPoint3D.LaplacianV);
@@ -78,7 +78,7 @@ void FConeSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfac
 
 		for (int32 Undex = 0; Undex < UCount; Undex++)
 		{
-			FPoint& Point = OutPoints.Points3D.Emplace_GetRef(Radius * CosU[Undex], Radius * SinU[Undex], Coordinates[EIso::IsoV][Vndex]);
+			FVector& Point = OutPoints.Points3D.Emplace_GetRef(Radius * CosU[Undex], Radius * SinU[Undex], Coordinates[EIso::IsoV][Vndex]);
 			Point = Matrix.Multiply(Point);
 		}
 	}
@@ -90,11 +90,11 @@ void FConeSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfac
 			double Radius = StartRadius + Vndex * DeltaVR;
 			for (int32 Undex = 0; Undex < UCount; Undex++)
 			{
-				FPoint GradientU(-Radius * SinU[Undex], Radius * CosU[Undex], 0.);
-				FPoint GradientV(DeltaVR * CosU[Undex], DeltaVR * SinU[Undex], 1.0);
+				FVector GradientU(-Radius * SinU[Undex], Radius * CosU[Undex], 0.);
+				FVector GradientV(DeltaVR * CosU[Undex], DeltaVR * SinU[Undex], 1.0);
 				GradientU = Matrix.MultiplyVector(GradientU);
 				GradientV = Matrix.MultiplyVector(GradientV);
-				const FPoint Normal = GradientU ^ GradientV;
+				const FVector Normal = GradientU ^ GradientV;
 				OutPoints.Normals.Emplace(Normal);
 			}
 		}

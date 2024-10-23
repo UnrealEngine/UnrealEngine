@@ -39,11 +39,11 @@ FSurfacicPolyline::FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSha
 
 void FSurfacicPolyline::CheckIfDegenerated(const double Tolerance3D, const FSurfacicTolerance& ToleranceIso, const FLinearBoundary& Boudary, bool& bDegeneration2D, bool& bDegeneration3D, double& Length3D) const
 {
-	TPolylineApproximator<FPoint> Approximator(Coordinates, Points3D);
+	TPolylineApproximator<FVector> Approximator(Coordinates, Points3D);
 	int32 BoundaryIndices[2];
 	Approximator.GetStartEndIndex(Boudary, BoundaryIndices);
 
-	TPolylineApproximator<FPoint> Approximator3D(Coordinates, Points3D);
+	TPolylineApproximator<FVector> Approximator3D(Coordinates, Points3D);
 	Length3D = Approximator3D.ComputeLengthOfSubPolyline(BoundaryIndices, Boudary);
 
 	if (!FMath::IsNearlyZero(Length3D, Tolerance3D))
@@ -62,7 +62,7 @@ void FSurfacicPolyline::CheckIfDegenerated(const double Tolerance3D, const FSurf
 	// The tolerance along ans iso is the length of the boundary along this iso divide by 100 000: if the curve length in 3d is 10m, the tolerance is 0.01mm
 
 	FAABB2D Aabb;
-	TPolylineApproximator<FPoint2D> Approximator2D(Coordinates, Points2D);
+	TPolylineApproximator<FVector2d> Approximator2D(Coordinates, Points2D);
 	Approximator2D.ComputeBoundingBox<2>(BoundaryIndices, Boudary, Aabb);
 
 	bDegeneration2D = (Aabb.GetSize(0) < ToleranceIso[EIso::IsoU] && Aabb.GetSize(1) < ToleranceIso[EIso::IsoV]);

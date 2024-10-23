@@ -9,11 +9,11 @@
 namespace UE::CADKernel
 {
 
-void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FBezierSurface::EvaluatePoint(const FVector2d& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
-	TArray<FPoint> VCurvePoles;
-	TArray<FPoint> VCurveUGradient;
-	TArray<FPoint> VCurveULaplacian;
+	TArray<FVector> VCurvePoles;
+	TArray<FVector> VCurveUGradient;
+	TArray<FVector> VCurveULaplacian;
 
 	VCurvePoles.SetNum(VPoleNum);
 
@@ -21,7 +21,7 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	
 	if (InDerivativeOrder > 0)
 	{
-		VCurveUGradient.Init(FPoint::ZeroVector, VPoleNum);
+		VCurveUGradient.Init(FVector::ZeroVector, VPoleNum);
 	}
 
 	if (InDerivativeOrder > 1)
@@ -32,11 +32,11 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	{
 		double Coordinate = InPoint2D.X;
 
-		TArray<FPoint> UAuxiliaryPoles;
+		TArray<FVector> UAuxiliaryPoles;
 		UAuxiliaryPoles.SetNum(UPoleNum);
 
-		TArray<FPoint> UAuxiliaryGradient;
-		TArray<FPoint> UAuxiliaryLaplacian;
+		TArray<FVector> UAuxiliaryGradient;
+		TArray<FVector> UAuxiliaryLaplacian;
 
 		// For each iso V Curve compute Point, Gradient and Laplacian at U coordinate
 		for (int32 Vndex = 0, PoleIndex = 0; Vndex < VPoleNum; Vndex++, PoleIndex += UPoleNum)
@@ -46,11 +46,11 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 
 			if (InDerivativeOrder > 0)
 			{
-				UAuxiliaryGradient.Init(FPoint::ZeroVector, UPoleNum);
+				UAuxiliaryGradient.Init(FVector::ZeroVector, UPoleNum);
 			}
 			if (InDerivativeOrder > 1)
 			{
-				UAuxiliaryLaplacian.Init(FPoint::ZeroVector, UPoleNum);
+				UAuxiliaryLaplacian.Init(FVector::ZeroVector, UPoleNum);
 			}
 
 			// Compute Point, Gradient and Laplacian at U coordinate with De Casteljau's algorithm, 
@@ -58,16 +58,16 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 			{
 				for (int32 Index = 0; Index <= Undex; Index++)
 				{
-					const FPoint PointI = UAuxiliaryPoles[Index];
-					const FPoint& PointB = UAuxiliaryPoles[Index + 1];
-					const FPoint VectorIB = PointB - PointI;
+					const FVector PointI = UAuxiliaryPoles[Index];
+					const FVector& PointB = UAuxiliaryPoles[Index + 1];
+					const FVector VectorIB = PointB - PointI;
 
 					UAuxiliaryPoles[Index] = PointI + VectorIB * Coordinate;
 					if (InDerivativeOrder > 0)
 					{
-						const FPoint GradientI = UAuxiliaryGradient[Index];
-						const FPoint& GradientB = UAuxiliaryGradient[Index + 1];
-						const FPoint VectorGradientIB = GradientB - GradientI;
+						const FVector GradientI = UAuxiliaryGradient[Index];
+						const FVector& GradientB = UAuxiliaryGradient[Index + 1];
+						const FVector VectorGradientIB = GradientB - GradientI;
 
 						UAuxiliaryGradient[Index] = GradientI + VectorGradientIB * Coordinate + VectorIB;
 						if (InDerivativeOrder > 1)
@@ -93,16 +93,16 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 		}
 	}
 
-	TArray<FPoint> VAuxiliaryGradient;
-	TArray<FPoint> UVAuxiliaryLaplacian;
-	TArray<FPoint> VVAuxiliaryLaplacian;
+	TArray<FVector> VAuxiliaryGradient;
+	TArray<FVector> UVAuxiliaryLaplacian;
+	TArray<FVector> VVAuxiliaryLaplacian;
 	if (InDerivativeOrder > 0)
 	{
-		VAuxiliaryGradient.Init(FPoint::ZeroVector, VPoleNum);
+		VAuxiliaryGradient.Init(FVector::ZeroVector, VPoleNum);
 		if (InDerivativeOrder > 1)
 		{
-			VVAuxiliaryLaplacian.Init(FPoint::ZeroVector, VPoleNum);
-			UVAuxiliaryLaplacian.Init(FPoint::ZeroVector, VPoleNum);
+			VVAuxiliaryLaplacian.Init(FVector::ZeroVector, VPoleNum);
+			UVAuxiliaryLaplacian.Init(FVector::ZeroVector, VPoleNum);
 		}
 	}
 
@@ -113,22 +113,22 @@ void FBezierSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Ou
 	{
 		for (int32 Index = 0; Index <= Vndex; Index++)
 		{
-			const FPoint PointI = VCurvePoles[Index];
-			const FPoint& PointB = VCurvePoles[Index + 1];
-			const FPoint VectorIB = PointB - PointI;
+			const FVector PointI = VCurvePoles[Index];
+			const FVector& PointB = VCurvePoles[Index + 1];
+			const FVector VectorIB = PointB - PointI;
 			VCurvePoles[Index] = PointI + VectorIB * Coordinate;
 
 			if (InDerivativeOrder > 0) 
 			{
-				const FPoint UGradientI = VCurveUGradient[Index];
-				const FPoint& UGradientB = VCurveUGradient[Index + 1];
-				const FPoint VectorUGradientIB = UGradientB - UGradientI;
+				const FVector UGradientI = VCurveUGradient[Index];
+				const FVector& UGradientB = VCurveUGradient[Index + 1];
+				const FVector VectorUGradientIB = UGradientB - UGradientI;
 
 				VCurveUGradient[Index] = UGradientI + VectorUGradientIB * Coordinate;
 
-				const FPoint VGradientI = VAuxiliaryGradient[Index]; 
-				const FPoint& VGradientB = VAuxiliaryGradient[Index + 1];
-				const FPoint VectorVGradientIB = VGradientB - VGradientI;
+				const FVector VGradientI = VAuxiliaryGradient[Index]; 
+				const FVector& VGradientB = VAuxiliaryGradient[Index + 1];
+				const FVector VectorVGradientIB = VGradientB - VGradientI;
 
 				VAuxiliaryGradient[Index] = VGradientI + VectorVGradientIB * Coordinate + VectorIB;
 
@@ -170,9 +170,9 @@ void FBezierSurface::Presample(const FSurfacicBoundary& InBoundaries, FCoordinat
 
 TSharedPtr<FEntityGeom> FBezierSurface::ApplyMatrix(const FMatrixH& InMatrix) const
 {
-	TArray<FPoint> TransformedPoles;
+	TArray<FVector> TransformedPoles;
 	TransformedPoles.Reserve(Poles.Num());
-	for (const FPoint& Pole : Poles) 
+	for (const FVector& Pole : Poles) 
 	{
 		TransformedPoles.Emplace(InMatrix.Multiply(Pole));
 	}

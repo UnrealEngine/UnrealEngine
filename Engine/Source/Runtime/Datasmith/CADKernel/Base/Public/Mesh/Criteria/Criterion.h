@@ -72,10 +72,10 @@ public:
 
 	virtual double Value() const = 0;
 
-	static double EvaluateSag(const FPoint& PointPoint, const FPoint& PointNext, const FPoint& PointMiddle, double& Length)
+	static double EvaluateSag(const FVector& PointPoint, const FVector& PointNext, const FVector& PointMiddle, double& Length)
 	{
-		FPoint ChordVec = PointNext - PointPoint;
-		FPoint MiddleVec = PointMiddle - PointPoint;
+		FVector ChordVec = PointNext - PointPoint;
+		FVector MiddleVec = PointMiddle - PointPoint;
 
 		double Sag = 0.0;
 		double NormSqrVec = ChordVec | ChordVec;
@@ -83,7 +83,7 @@ public:
 
 		if (NormSqrVec > DOUBLE_SMALL_NUMBER)
 		{
-			FPoint VecSag = ChordVec ^ MiddleVec;
+			FVector VecSag = ChordVec ^ MiddleVec;
 			double NormSqrSag = VecSag | VecSag;
 			Sag = NormSqrSag / NormSqrVec;
 

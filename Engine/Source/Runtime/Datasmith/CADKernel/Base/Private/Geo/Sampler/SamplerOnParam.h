@@ -58,28 +58,28 @@ protected:
 
 	virtual int32 CheckSamplingError(int32 FirstIndex, int32 EndIndex) override
 	{
-		const FPoint& APoint = this->Sampling.GetPointAt(this->StartSamplingSegmentIndex);
+		const FVector& APoint = this->Sampling.GetPointAt(this->StartSamplingSegmentIndex);
 		double ACoordinate = this->Sampling.Coordinates[this->StartSamplingSegmentIndex];
 
-		const FPoint& BPoint = this->EndStudySegment.Polyline->GetPointAt(this->EndStudySegment.Index);
+		const FVector& BPoint = this->EndStudySegment.Polyline->GetPointAt(this->EndStudySegment.Index);
 		double BCoordinate = this->EndStudySegment.Polyline->Coordinates[this->EndStudySegment.Index];
 
 		double ABCoordinate = BCoordinate - ACoordinate;
-		FPoint ABVector = BPoint - APoint;
+		FVector ABVector = BPoint - APoint;
 
 		double MaxChord = 0;
 		double MaxParametrizationError = 0;
 
 		for (int32 Index = FirstIndex; Index < EndIndex; ++Index)
 		{
-			const FPoint& PointM = this->CandidatePoints.GetPointAt(Index);
+			const FVector& PointM = this->CandidatePoints.GetPointAt(Index);
 
 			double CurvilinearAbscise;
-			FPoint ProjectedPoint = ProjectPointOnSegment(PointM, APoint, BPoint, CurvilinearAbscise, /*bRestrictCoodinateToInside*/ true);
+			FVector ProjectedPoint = ProjectPointOnSegment<FVector>(PointM, APoint, BPoint, CurvilinearAbscise, /*bRestrictCoodinateToInside*/ true);
 
 			double Chord = FVector::Distance(ProjectedPoint, PointM);
 			double AMCoordinate = this->CandidatePoints.Coordinates[Index] - ACoordinate;
-			FPoint MApproximate = APoint + (AMCoordinate / ABCoordinate) * ABVector;
+			FVector MApproximate = APoint + (AMCoordinate / ABCoordinate) * ABVector;
 			double ParametrizationError = FVector::Distance(MApproximate, ProjectedPoint);
 
 			if (Chord > MaxChord)
@@ -130,18 +130,18 @@ protected:
 /**
  * Sampler of surfacic curve based on parametrization and chord error control
  */
-class FSurfacicCurveSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FPoint>
+class FSurfacicCurveSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FVector>
 {
 public:
 	FSurfacicCurveSamplerOnParam(const FRestrictionCurve& InCurve, const FLinearBoundary& InBoundary, double InMaxSagError, double InMaxParameterizationError, FSurfacicPolyline& OutPolyline)
-		: TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FPoint>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
+		: TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FVector>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
 		, Surface(*InCurve.GetCarrierSurface())
 		, Curve(*InCurve.Get2DCurve())
 	{
 	};
 
 	FSurfacicCurveSamplerOnParam(const FSurface& InSurface, const FCurve& InCurve, const FLinearBoundary& InBoundary, double InMaxSagError, double InMaxParameterizationError, FSurfacicPolyline& OutPolyline)
-		: TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FPoint>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
+		: TSamplerBasedOnParametrizationAndChordError<FSurfacicPolyline, FVector>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
 		, Surface(InSurface)
 		, Curve(InCurve)
 	{
@@ -181,11 +181,11 @@ protected:
 /**
  * Sampler of curve based on parametrization and chord error control
  */
-class FCurveSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FPoint>
+class FCurveSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FVector>
 {
 public:
 	FCurveSamplerOnParam(const FCurve& InCurve, const FLinearBoundary& InBoundary, double InMaxSagError, double InMaxParameterizationError, FPolyline3D& OutPolyline)
-		: TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FPoint>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
+		: TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FVector>(InBoundary, InMaxSagError, InMaxParameterizationError, OutPolyline)
 		, Curve(InCurve)
 	{
 	};
@@ -209,12 +209,12 @@ protected:
 /**
  * Sampler of surface based on parametrization and chord error control
  */
-class FSurfaceSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FPoint>
+class FSurfaceSamplerOnParam : public TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FVector>
 {
 
 public:
 	FSurfaceSamplerOnParam(const FSurface& InSurface, const FSurfacicBoundary& InBoundary, double InMaxSagError, double InMaxParameterizationError, FPolyline3D& TemporaryPolyline, FCoordinateGrid& OutSampling)
-		: TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FPoint>(FLinearBoundary(), InMaxSagError, InMaxParameterizationError, TemporaryPolyline)
+		: TSamplerBasedOnParametrizationAndChordError<FPolyline3D, FVector>(FLinearBoundary(), InMaxSagError, InMaxParameterizationError, TemporaryPolyline)
 		, Surface(InSurface)
 		, SurfaceBoundary(InBoundary)
 		, SurfaceSampling(OutSampling)

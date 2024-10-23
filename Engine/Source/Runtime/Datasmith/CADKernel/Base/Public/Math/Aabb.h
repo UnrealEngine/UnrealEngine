@@ -206,51 +206,51 @@ public:
 };
 
 template<>
-FORCEINLINE TAABB<FPoint2D, 2>::TAABB()
+FORCEINLINE TAABB<FVector2d, 2>::TAABB()
 	: MinCorner(FVectorUtil::FarawayPoint2D)
 	, MaxCorner(-FVectorUtil::FarawayPoint2D)
 {
 }
 
 template<>
-FORCEINLINE TAABB<FPoint, 3>::TAABB()
+FORCEINLINE TAABB<FVector, 3>::TAABB()
 	: MinCorner(FVectorUtil::FarawayPoint3D)
 	, MaxCorner(-FVectorUtil::FarawayPoint3D)
 {
 }
 
 template<>
-FORCEINLINE void TAABB<FPoint2D, 2>::Empty()
+FORCEINLINE void TAABB<FVector2d, 2>::Empty()
 {
 	MinCorner = FVectorUtil::FarawayPoint2D;
 	MaxCorner = -FVectorUtil::FarawayPoint2D;
 }
 
 template<>
-FORCEINLINE void TAABB<FPoint, 3>::Empty()
+FORCEINLINE void TAABB<FVector, 3>::Empty()
 {
 	MinCorner = FVectorUtil::FarawayPoint3D;
 	MaxCorner = -FVectorUtil::FarawayPoint3D;
 }
 
 
-class FAABB : public TAABB<FPoint>
+class FAABB : public TAABB<FVector>
 {
 
 public:
 	FAABB()
-		: TAABB<FPoint>()
+		: TAABB<FVector>()
 	{
 	}
 
-	FAABB(const FPoint& InMinCorner, const FPoint& InMaxCorner)
-		: TAABB<FPoint>(InMinCorner, InMaxCorner)
+	FAABB(const FVector& InMinCorner, const FVector& InMaxCorner)
+		: TAABB<FVector>(InMinCorner, InMaxCorner)
 	{
 	}
 
-	FPoint GetCorner(int32 Corner) const
+	FVector GetCorner(int32 Corner) const
 	{
-		return FPoint(
+		return FVector(
 			Corner & EAABBBoundary::XMin ? MinCorner[0] : MaxCorner[0],
 			Corner & EAABBBoundary::YMin ? MinCorner[1] : MaxCorner[1],
 			Corner & EAABBBoundary::ZMin ? MinCorner[2] : MaxCorner[2]
@@ -258,22 +258,22 @@ public:
 	}
 };
 
-class CADKERNEL_API FAABB2D : public TAABB<FPoint2D, 2>
+class CADKERNEL_API FAABB2D : public TAABB<FVector2d, 2>
 {
 public:
 	FAABB2D()
-		: TAABB<FPoint2D, 2>()
+		: TAABB<FVector2d, 2>()
 	{
 	}
 
-	FAABB2D(const FPoint& InMinCorner, const FPoint& InMaxCorner)
-		: TAABB<FPoint2D, 2>(InMinCorner, InMaxCorner)
+	FAABB2D(const FVector& InMinCorner, const FVector& InMaxCorner)
+		: TAABB<FVector2d, 2>(FVector2d(InMinCorner.X, InMinCorner.Y), FVector2d(InMaxCorner.X, InMaxCorner.Y))
 	{
 	}
 
-	FPoint2D GetCorner(int32 CornerIndex) const
+	FVector2d GetCorner(int32 CornerIndex) const
 	{
-		return FPoint2D(
+		return FVector2d(
 			CornerIndex & EAABBBoundary::XMin ? MinCorner[0] : MaxCorner[0],
 			CornerIndex & EAABBBoundary::YMin ? MinCorner[1] : MaxCorner[1]
 		);

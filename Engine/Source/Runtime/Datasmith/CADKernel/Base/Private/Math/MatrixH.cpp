@@ -10,7 +10,7 @@ namespace UE::CADKernel
 
 const FMatrixH FMatrixH::Identity;
 
-void FMatrixH::BuildChangeOfCoordinateSystemMatrix(const FPoint& Xaxis, const FPoint& Yaxis, const FPoint& Zaxis, const FPoint& Origin)
+void FMatrixH::BuildChangeOfCoordinateSystemMatrix(const FVector& Xaxis, const FVector& Yaxis, const FVector& Zaxis, const FVector& Origin)
 {
 	Get(0, 0) = Xaxis[0];
 	Get(1, 0) = Xaxis[1];
@@ -33,21 +33,21 @@ void FMatrixH::BuildChangeOfCoordinateSystemMatrix(const FPoint& Xaxis, const FP
 	Get(3, 3) = 1.0;
 }
 
-void FMatrixH::FromAxisOrigin(const FPoint& Axis, const FPoint& Origin)
+void FMatrixH::FromAxisOrigin(const FVector& Axis, const FVector& Origin)
 {
-	FPoint Zaxis = FPoint(0, 1, 0);
-	FPoint Xaxis = Zaxis ^ Axis;
+	FVector Zaxis = FVector(0, 1, 0);
+	FVector Xaxis = Zaxis ^ Axis;
 
 	//on cherche le vecteur ox
 	Xaxis.Normalize();
 	if (FMath::Abs(Xaxis.Length()) < DOUBLE_SMALL_NUMBER)
 	{
-		Zaxis = FPoint(1, 0, 0);
+		Zaxis = FVector(1, 0, 0);
 		Xaxis = Axis ^ Zaxis;
 		Xaxis.Normalize();
 		if (FMath::Abs(Xaxis.Length()) < DOUBLE_SMALL_NUMBER)
 		{
-			Zaxis = FPoint(0, 0, 1);
+			Zaxis = FVector(0, 0, 1);
 			Xaxis = Axis ^ Zaxis;
 
 			Xaxis.Normalize();
@@ -55,7 +55,7 @@ void FMatrixH::FromAxisOrigin(const FPoint& Axis, const FPoint& Origin)
 		}
 	}
 
-	FPoint YAxis = Axis ^ Xaxis;
+	FVector YAxis = Axis ^ Xaxis;
 	Zaxis = Axis;
 
 	YAxis.Normalize();
@@ -64,7 +64,7 @@ void FMatrixH::FromAxisOrigin(const FPoint& Axis, const FPoint& Origin)
 	BuildChangeOfCoordinateSystemMatrix(Xaxis, YAxis, Zaxis, Origin);
 }
 
-FMatrixH FMatrixH::MakeRotationMatrix(double Angle, FPoint Axe)
+FMatrixH FMatrixH::MakeRotationMatrix(double Angle, FVector Axe)
 {
 	FMatrixH Matrix;
 	Matrix.SetIdentity();
@@ -86,7 +86,7 @@ FMatrixH FMatrixH::MakeRotationMatrix(double Angle, FPoint Axe)
 	return Matrix;
 }
 
-FMatrixH FMatrixH::MakeTranslationMatrix(const FPoint& Point)
+FMatrixH FMatrixH::MakeTranslationMatrix(const FVector& Point)
 {
 	FMatrixH Matrix;
 	Matrix.SetIdentity();
@@ -106,7 +106,7 @@ FMatrixH FMatrixH::MakeScaleMatrix(double XScale, double YScale, double ZScale)
 	return Matrix;
 }
 
-FMatrixH FMatrixH::MakeScaleMatrix(FPoint& Scale)
+FMatrixH FMatrixH::MakeScaleMatrix(FVector& Scale)
 {
 	return MakeScaleMatrix(Scale.X, Scale.Y, Scale.Z);
 }

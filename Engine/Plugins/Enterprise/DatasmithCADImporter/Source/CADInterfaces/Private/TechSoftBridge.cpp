@@ -53,9 +53,11 @@ A3DStatus GetSurfaceAsNurbs(const A3DSurfBase* A3DSurface, A3DSurfNurbsData* Dat
 
 UE::CADKernel::FMatrixH CreateCoordinateSystem(const A3DMiscCartesianTransformationData& Transformation, double UnitScale = 1.0)
 {
-	UE::CADKernel::FPoint Origin(&Transformation.m_sOrigin.m_dX);
-	UE::CADKernel::FPoint Ox(&Transformation.m_sXVector.m_dX);
-	UE::CADKernel::FPoint Oy(&Transformation.m_sYVector.m_dX);
+	using namespace UE::CADKernel;
+
+	FVector Origin(Transformation.m_sOrigin.m_dX, Transformation.m_sOrigin.m_dY, Transformation.m_sOrigin.m_dZ);
+	FVector Ox(Transformation.m_sXVector.m_dX, Transformation.m_sXVector.m_dY, Transformation.m_sXVector.m_dZ);
+	FVector Oy(Transformation.m_sYVector.m_dX, Transformation.m_sYVector.m_dY, Transformation.m_sYVector.m_dZ);
 
 	Ox.Normalize();
 	Oy.Normalize();
@@ -64,13 +66,13 @@ UE::CADKernel::FMatrixH CreateCoordinateSystem(const A3DMiscCartesianTransformat
 	{
 		Origin *= UnitScale;
 	}
-	UE::CADKernel::FPoint Oz = Ox ^ Oy;
+	FVector Oz = Ox ^ Oy;
 
-	UE::CADKernel::FMatrixH Matrix = UE::CADKernel::FMatrixH(Origin, Ox, Oy, Oz);
+	FMatrixH Matrix = FMatrixH(Origin, Ox, Oy, Oz);
 
 	if (!FMath::IsNearlyEqual(Transformation.m_sScale.m_dX, 1.) || !FMath::IsNearlyEqual(Transformation.m_sScale.m_dY, 1.) || !FMath::IsNearlyEqual(Transformation.m_sScale.m_dZ, 1.))
 	{
-		UE::CADKernel::FMatrixH Scale = UE::CADKernel::FMatrixH::MakeScaleMatrix(Transformation.m_sScale.m_dX, Transformation.m_sScale.m_dY, Transformation.m_sScale.m_dZ);
+		FMatrixH Scale = FMatrixH::MakeScaleMatrix(Transformation.m_sScale.m_dX, Transformation.m_sScale.m_dY, Transformation.m_sScale.m_dZ);
 		Matrix *= Scale;
 	}
 	return Matrix;
@@ -106,27 +108,31 @@ void FillDoubleArray(const int32 UCount, const int32 VCount, const double* Value
 		}
 	}
 }
-
-void FillPointArray(const int32 Count, const A3DVector3dData* Points, TArray<UE::CADKernel::FPoint>& OutPointsArray, double UnitScale = 1.0)
+void FillPointArray(const int32 Count, const A3DVector3dData* Points, TArray<FVector>& OutPointsArray, double UnitScale = 1.0)
 {
+	using namespace UE::CADKernel;
+
 	OutPointsArray.Reserve(Count);
 	for (int32 Index = 0; Index < Count; Index++)
 	{
-		OutPointsArray.Emplace(&Points[Index].m_dX);
+		OutPointsArray.Emplace(Points[Index].m_dX, Points[Index].m_dY, Points[Index].m_dZ);
 	}
 
 	if (!FMath::IsNearlyEqual(UnitScale, 1.))
 	{
-		for (UE::CADKernel::FPoint& Point : OutPointsArray)
+		for (FVector& Point : OutPointsArray)
 		{
 			Point *= UnitScale;
 		}
 	}
 };
 
-void FillPointArray(const int32 UCount, const int32 VCount, const A3DVector3dData* Points, TArray<UE::CADKernel::FPoint>& OutPointsArray, double UnitScale = 1.0)
+void FillPointArray(const int32 UCount, const int32 VCount, const A3DVector3dData* Points, TArray<FVector>& OutPointsArray, double UnitScale = 1.0)
 {
+	using namespace UE::CADKernel;
+
 	OutPointsArray.SetNum(UCount * VCount);
+
 	for (int32 Undex = 0, PointIndex = 0; Undex < UCount; ++Undex)
 	{
 		int32 Index = Undex;
@@ -138,7 +144,7 @@ void FillPointArray(const int32 UCount, const int32 VCount, const A3DVector3dDat
 
 	if (!FMath::IsNearlyEqual(UnitScale, 1.))
 	{
-		for (UE::CADKernel::FPoint& Point : OutPointsArray)
+		for (FVector& Point : OutPointsArray)
 		{
 			Point *= UnitScale;
 		}
@@ -147,9 +153,11 @@ void FillPointArray(const int32 UCount, const int32 VCount, const A3DVector3dDat
 
 UE::CADKernel::FSurfacicBoundary GetSurfacicBoundary(A3DDomainData& Domain, const TechSoftUtils::FUVReparameterization& UVReparameterization)
 {
+	using namespace UE::CADKernel;
 
-	UE::CADKernel::FPoint2D Min(Domain.m_sMin.m_dX, Domain.m_sMin.m_dY);
-	UE::CADKernel::FPoint2D Max(Domain.m_sMax.m_dX, Domain.m_sMax.m_dY);
+
+	FVector2d Min(Domain.m_sMin.m_dX, Domain.m_sMin.m_dY);
+	FVector2d Max(Domain.m_sMax.m_dX, Domain.m_sMax.m_dY);
 
 	if (UVReparameterization.GetNeedApply())
 	{
@@ -157,10 +165,10 @@ UE::CADKernel::FSurfacicBoundary GetSurfacicBoundary(A3DDomainData& Domain, cons
 		UVReparameterization.Apply(Max);
 	}
 
-	UE::CADKernel::EIso UIndex = UVReparameterization.GetSwapUV() ? UE::CADKernel::EIso::IsoV : UE::CADKernel::EIso::IsoU;
-	UE::CADKernel::EIso VIndex = UVReparameterization.GetSwapUV() ? UE::CADKernel::EIso::IsoU : UE::CADKernel::EIso::IsoV;
+	EIso UIndex = UVReparameterization.GetSwapUV() ? EIso::IsoV : EIso::IsoU;
+	EIso VIndex = UVReparameterization.GetSwapUV() ? EIso::IsoU : EIso::IsoV;
 
-	UE::CADKernel::FSurfacicBoundary Boundary;
+	FSurfacicBoundary Boundary;
 	Boundary[UIndex].Min = FMath::Min(Min.X, Max.X);
 	Boundary[UIndex].Max = FMath::Max(Min.X, Max.X);
 	Boundary[VIndex].Min = FMath::Min(Min.Y, Max.Y);
@@ -829,7 +837,7 @@ void FTechSoftBridge::AddFace(const A3DTopoFace* A3DFace, UE::CADKernel::EOrient
 				continue;
 			}
 
-			TArray<FPoint2D> LoopSampling;
+			TArray<FVector2d> LoopSampling;
 			Loop->Get2DSampling(LoopSampling);
 			FAABB2D Boundary;
 			Boundary += LoopSampling;
@@ -1362,7 +1370,9 @@ TSharedPtr<UE::CADKernel::FSurface> FTechSoftBridge::AddTransformSurface(const A
 
 TSharedPtr<UE::CADKernel::FSurface> FTechSoftBridge::AddSurfaceNurbs(const A3DSurfNurbsData& A3DNurbsData, TechSoftUtils::FUVReparameterization& OutUVReparameterization)
 {
-	UE::CADKernel::FNurbsSurfaceData NurbsData;
+	using namespace UE::CADKernel;
+
+	FNurbsSurfaceData NurbsData;
 
 	NurbsData.PoleUCount = A3DNurbsData.m_uiUCtrlSize;
 	NurbsData.PoleVCount = A3DNurbsData.m_uiVCtrlSize;
@@ -1374,11 +1384,11 @@ TSharedPtr<UE::CADKernel::FSurface> FTechSoftBridge::AddSurfaceNurbs(const A3DSu
 	TechSoftUtils::FillDoubleArray(A3DNurbsData.m_uiUKnotSize, A3DNurbsData.m_pdUKnots, NurbsData.UNodalVector);
 	TechSoftUtils::FillDoubleArray(A3DNurbsData.m_uiVKnotSize, A3DNurbsData.m_pdVKnots, NurbsData.VNodalVector);
 
-	TArray<UE::CADKernel::FPoint> Poles;
+	TArray<FVector> Poles;
 	TechSoftUtils::FillPointArray(NurbsData.PoleUCount, NurbsData.PoleVCount, A3DNurbsData.m_pCtrlPts, NurbsData.Poles);
 	if (!FMath::IsNearlyEqual(BodyScale, 1.))
 	{
-		for (UE::CADKernel::FPoint& Point : NurbsData.Poles)
+		for (FVector& Point : NurbsData.Poles)
 		{
 			Point *= BodyScale;
 		}

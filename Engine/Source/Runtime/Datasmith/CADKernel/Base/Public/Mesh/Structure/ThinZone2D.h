@@ -34,7 +34,7 @@ namespace UE::CADKernel
 	class FTopologicalFace;
 
 	using FReserveContainerFunc = TFunction<void(int32)>;
-	using FAddMeshNodeFunc = TFunction<void(const int32, const FPoint2D&, const double, const FEdgeSegment&, const FPairOfIndex&)>;
+	using FAddMeshNodeFunc = TFunction<void(const int32, const FVector2d&, const double, const FEdgeSegment&, const FPairOfIndex&)>;
 
 	class FThinZoneSide : public FHaveStates
 	{

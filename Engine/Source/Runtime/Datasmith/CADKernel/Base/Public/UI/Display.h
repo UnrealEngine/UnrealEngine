@@ -127,7 +127,7 @@ void DrawPoint(const TPoint& InPoint, EVisuProperty Property = EVisuProperty::Bl
 /**
  * Draw a mesh element i.e. Element of dimension 1 is an edge, of dimension 2 is a triangle or quadrangle, of dimension 3 is tetrahedron, pyramid, hexahedron, ...
  */
-CADKERNEL_API void DrawElement(int32 Dimension, TArray<FPoint>& Points, EVisuProperty Property = EVisuProperty::Element);
+CADKERNEL_API void DrawElement(int32 Dimension, TArray<FVector>& Points, EVisuProperty Property = EVisuProperty::Element);
 
 template<typename TPoint>
 void Draw(const TArray<TPoint>& Points, EVisuProperty Property = EVisuProperty::BlueCurve)
@@ -139,7 +139,7 @@ void Draw(const TArray<TPoint>& Points, EVisuProperty Property = EVisuProperty::
 
 CADKERNEL_API void DrawMesh(const TSharedPtr<FMesh>& mesh);
 
-CADKERNEL_API void DisplayEdgeCriteriaGrid(int32 EdgeId, const TArray<FPoint>& Points3D);
+CADKERNEL_API void DisplayEdgeCriteriaGrid(int32 EdgeId, const TArray<FVector>& Points3D);
 
 template<typename TPoint>
 void DisplayPoint(const TPoint& Point, FIdent Ident)
@@ -167,14 +167,14 @@ void DisplayPoint(const TPoint& Point, EVisuProperty Property, FIdent Ident)
 #endif
 }
 
-static void DisplayPoint2DWithScale(const FPoint2D& Point, EVisuProperty Property = EVisuProperty::BluePoint)
+static void DisplayPoint2DWithScale(const FVector2d& Point, EVisuProperty Property = EVisuProperty::BluePoint)
 {
 #ifdef CADKERNEL_DEBUG
 	DrawPoint(Point * DisplayScale, Property);
 #endif
 }
 
-static void DisplayPoint2DWithScale(const FPoint2D& Point, EVisuProperty Property, FIdent Ident)
+static void DisplayPoint2DWithScale(const FVector2d& Point, EVisuProperty Property, FIdent Ident)
 {
 #ifdef CADKERNEL_DEBUG
 	F3DDebugSegment G(Ident);
@@ -287,11 +287,11 @@ void DisplayPolyline(const TArray<TPoint>& Points, EVisuProperty Property)
 #endif
 }
 
-static void DisplayPolylineWithScale(const TArray<FPoint2D>& Points, EVisuProperty Property)
+static void DisplayPolylineWithScale(const TArray<FVector2d>& Points, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
-	TArray<FPoint2D> PointsWithScale = Points;
-	for (FPoint2D& Point : PointsWithScale)
+	TArray<FVector2d> PointsWithScale = Points;
+	for (FVector2d& Point : PointsWithScale)
 	{
 		Point *= DisplayScale;
 	}
@@ -315,7 +315,7 @@ void DisplayOrientedPolyline(const TArray<TPoint>& Points, EVisuProperty Propert
 #endif
 }
 
-CADKERNEL_API void DrawQuadripode(double Height, double Base, FPoint& Centre, FPoint& Direction, EVisuProperty Property);
+CADKERNEL_API void DrawQuadripode(double Height, double Base, FVector& Centre, FVector& Direction, EVisuProperty Property);
 
 CADKERNEL_API void Draw(const FTopologicalEdge& Edge, EVisuProperty Property = EVisuProperty::BlueCurve);
 CADKERNEL_API void Draw(const FTopologicalFace& Face);
@@ -331,7 +331,7 @@ template<typename TPoint>
 void DrawSegment(const TPoint& Point1, const TPoint& Point2, EVisuProperty Property = EVisuProperty::Element)
 {
 #ifdef CADKERNEL_DEBUG
-	TArray<FPoint> Points;
+	TArray<FVector> Points;
 	Points.Add(Point1);
 	Points.Add(Point2);
 	Draw(Points, Property);
@@ -346,8 +346,8 @@ void DrawSegmentOrientation(const TPoint& Point1, const TPoint& Point2, EVisuPro
 	double Height = Length / 10.0;
 	double Base = Height / 2;
 
-	FPoint Middle = (Point1 + Point2) / 2.;
-	FPoint Tangent = Point2 - Point1;
+	FVector Middle = (Point1 + Point2) / 2.;
+	FVector Tangent = Point2 - Point1;
 	DrawQuadripode(Height, Base, Middle, Tangent, Property);
 #endif
 }

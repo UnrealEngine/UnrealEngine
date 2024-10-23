@@ -12,7 +12,7 @@
 namespace UE::CADKernel
 {
 
-void FFaceMesh::GetNodeIdToCoordinates(TMap<int32, const FPoint*>& NodeIdToCoordinates) const
+void FFaceMesh::GetNodeIdToCoordinates(TMap<int32, const FVector*>& NodeIdToCoordinates) const
 {
 	const FTopologicalFace& Face = (const FTopologicalFace&) GetGeometricEntity();
 
@@ -43,7 +43,7 @@ void FFaceMesh::GetNodeIdToCoordinates(TMap<int32, const FPoint*>& NodeIdToCoord
 			const FEdgeMesh* EdgeMesh = ActiveEdge->GetMesh();
 
 			TArray<int32> NodeIds = EdgeMesh->EdgeVerticesIndex;
-			const FPoint* EdgeNodeCoordinates = EdgeMesh->GetNodeCoordinates().GetData();
+			const FVector* EdgeNodeCoordinates = EdgeMesh->GetNodeCoordinates().GetData();
 			if(EdgeNodeCoordinates)
 			{
 				for (int32 Index = 1; Index <NodeIds.Num() - 1; Index++)
@@ -54,7 +54,7 @@ void FFaceMesh::GetNodeIdToCoordinates(TMap<int32, const FPoint*>& NodeIdToCoord
 		}
 	}
 
-	const FPoint* Coordinates = GetNodeCoordinates().GetData();
+	const FVector* Coordinates = GetNodeCoordinates().GetData();
 	for (int32 Index = 0; Index < GetNodeCoordinates().Num(); ++Index)
 	{
 		NodeIdToCoordinates.Add(StartNodeId+Index, Coordinates + Index);

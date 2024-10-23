@@ -6,6 +6,7 @@
 #include "Geo/Surfaces/Surface.h"
 #include "Geo/Curves/Curve.h"
 #include "Math/Boundary.h"
+#include "Math/Geometry.h"
 #include "Math/Point.h"
 
 //#define DEBUG_CURVE_SAMPLING 
@@ -347,7 +348,7 @@ protected:
 
 			const PointType& PreviousPoint = PreviousSampingCoordinate > PreviousCandidateCoordinate ? Sampling.GetPoints()[PreviousSampingIndex] : CandidatePoints.GetPoints()[PreviousCandidateIndex];
 
-			double ChordA = DistanceOfPointToSegment(APoint, PreviousPoint, Middle);
+			double ChordA = DistanceOfPointToSegment<PointType>(APoint, PreviousPoint, Middle);
 			if (ChordA > 4 * DesiredChordError)
 			{
 				CountOfNeededPoints = CountOfNeededPointsToRespectChordError(APoint, PreviousPoint, ChordA);
@@ -365,7 +366,7 @@ protected:
 
 			const PointType& NextPoint = NextSampingCoordinate < NextCandidateCoordinate ? Sampling.GetPoints()[NextSampingIndex] : CandidatePoints.GetPoints()[NextCandidateIndex];
 
-			double ChordB = DistanceOfPointToSegment(BPoint, NextPoint, Middle);
+			double ChordB = DistanceOfPointToSegment<PointType>(BPoint, NextPoint, Middle);
 			if (ChordB > 4 * DesiredChordError)
 			{
 				CountOfNeededPoints = FMath::Max(CountOfNeededPointsToRespectChordError(BPoint, NextPoint, ChordB), CountOfNeededPoints);
@@ -424,7 +425,7 @@ public:
 			{
 				int32 Index = 0;
 				F3DDebugSession G(FString::Printf(TEXT("Curve %d"), Step));
-				for (const FPoint& Point : Sampling.GetPoints())
+				for (const FVector& Point : Sampling.GetPoints())
 				{
 					UE::CADKernel::DisplayPoint(Point, EVisuProperty::BluePoint, Index++);
 				}
@@ -444,7 +445,7 @@ public:
 			{
 				int32 Index = 0;
 				F3DDebugSession G(FString::Printf(TEXT("Next Point Tmp %d"), Step));
-				for (const FPoint& Point : CandidatePoints.GetPoints())
+				for (const FVector& Point : CandidatePoints.GetPoints())
 				{
 					UE::CADKernel::DisplayPoint(Point, EVisuProperty::YellowPoint, Index++);
 				}
@@ -477,7 +478,7 @@ public:
 		for (int32 Index = 0; Index < EvaluationCount; ++Index)
 		{
 			double CurvilinearAbscise;
-			PointType ProjectedPoint = ProjectPointOnSegment(CandidatePoints.GetPoints()[Index], Sampling.GetPoints()[Index], Sampling.GetPoints()[Index + 1], CurvilinearAbscise);
+			PointType ProjectedPoint = ProjectPointOnSegment<PointType>(CandidatePoints.GetPoints()[Index], Sampling.GetPoints()[Index], Sampling.GetPoints()[Index + 1], CurvilinearAbscise);
 			double ChordError = ProjectedPoint.Distance(CandidatePoints.GetPoints()[Index]);
 
 			MinError[0] = FMath::Min(MinError[0], ChordError);

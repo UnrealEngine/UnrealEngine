@@ -183,7 +183,7 @@ TSharedPtr<FEntityGeom> FCompositeCurve::ApplyMatrix(const FMatrixH& InMatrix) c
 	return FEntity::MakeShared<FCompositeCurve>(TransformedCurves);
 }
 
-void FCompositeCurve::Offset(const FPoint& OffsetDirection)
+void FCompositeCurve::Offset(const FVector& OffsetDirection)
 {
 	for (FOrientedCurve& Curve : Curves)
 	{
@@ -223,8 +223,8 @@ FCompositeCurve::FCompositeCurve(const TArray<TSharedPtr<FCurve>>& CurveList, bo
 	double Perimeter = 0.0;
 	Coordinates.Add(Perimeter);
 
-	FPoint PreviousPoint1;
-	FPoint PreviousPoint2;
+	FVector PreviousPoint1;
+	FVector PreviousPoint2;
 
 	for (int32 ICurve = 0; ICurve < CurveList.Num(); ICurve++)
 	{
@@ -243,8 +243,8 @@ FCompositeCurve::FCompositeCurve(const TArray<TSharedPtr<FCurve>>& CurveList, bo
 		{
 			if (ICurve > 0)
 			{
-				FPoint Point1;
-				FPoint Point2;
+				FVector Point1;
+				FVector Point2;
 
 				Curve->GetExtremities(&Point1, &Point2);
 				if (Point1.Distance(PreviousPoint2) > Point2.Distance(PreviousPoint2))

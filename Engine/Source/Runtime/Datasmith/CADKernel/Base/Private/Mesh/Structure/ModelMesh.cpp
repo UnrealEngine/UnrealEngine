@@ -57,11 +57,11 @@ const FVertexMesh* FModelMesh::GetMeshOfVertexNodeId(const int32 Ident) const
 	return nullptr;
 }
 
-void FModelMesh::GetNodeCoordinates(TArray<FPoint>& NodeCoordinates) const
+void FModelMesh::GetNodeCoordinates(TArray<FVector>& NodeCoordinates) const
 {
 	NodeCoordinates.Reserve(LastIdUsed + 1);
 
-	for (const TArray<FPoint>* PointArray : GlobalPointCloud)
+	for (const TArray<FVector>* PointArray : GlobalPointCloud)
 	{
 		NodeCoordinates.Insert(*PointArray, NodeCoordinates.Num());
 	}
@@ -71,9 +71,9 @@ void FModelMesh::GetNodeCoordinates(TArray<FVector3f>& NodeCoordinates) const
 {
 	NodeCoordinates.Reserve(LastIdUsed);
 
-	for (const TArray<FPoint>* PointArray : GlobalPointCloud)
+	for (const TArray<FVector>* PointArray : GlobalPointCloud)
 	{
-		for (const FPoint& Point : *PointArray)
+		for (const FVector& Point : *PointArray)
 		{
 			NodeCoordinates.Emplace(Point.X, Point.Y, Point.Z);
 		}

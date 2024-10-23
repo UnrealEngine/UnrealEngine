@@ -14,7 +14,7 @@ namespace UE::CADKernel
  *
  * This file propose all useful methods to use slope instead of angle.
  *
- * The method "ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint) is the main method.
+ * The method "ComputeSlope(const FVector2d& StartPoint, const FVector2d& EndPoint) is the main method.
  * It compute the slope between the input segment defined by two points and [0, u) axis.
  * The return value is a real in the interval [0, 8] for an angle in the interval [0, 2Pi]
  *
@@ -115,7 +115,7 @@ constexpr double Epsilon = 0.001;
 
 }
 
-typedef TFunction<double(const FPoint2D&, const FPoint2D&, double)> SlopeMethod;
+typedef TFunction<double(const FVector2d&, const FVector2d&, double)> SlopeMethod;
 
 /**
  * Transform a positive slope into an oriented slope [-4, 4] i.e. an equivalent angle between [-Pi, Pi]
@@ -177,7 +177,7 @@ inline double SwapSlopeOrientation(double Slope)
 	return TransformIntoPositiveSlope(SwapedSlope);
 }
 
-inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
+inline double ComputeSlope(const FVector2d& StartPoint, const FVector2d& EndPoint)
 {
 	double DeltaU = EndPoint.X - StartPoint.X;
 	double DeltaV = EndPoint.Y - StartPoint.Y;
@@ -265,7 +265,7 @@ inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
  * Compute the slope of a segment according to a reference slope
  * return the slope
  */
-inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double ComputeSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	const double Slope = ComputeSlope(StartPoint, EndPoint);
 	return Slope - ReferenceSlope;
@@ -275,7 +275,7 @@ inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint,
  * Compute the slope between the segments [StartPoint, EndPoint1] and [StartPoint, EndPoint2]
  * @return a slope i.e. an equivalent angle
  */
-inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint1, const FPoint2D& EndPoint2)
+inline double ComputeSlope(const FVector2d& StartPoint, const FVector2d& EndPoint1, const FVector2d& EndPoint2)
 {
 	const double ReferenceSlope = ComputeSlope(StartPoint, EndPoint1);
 	const double Slope = ComputeSlope(StartPoint, EndPoint2);
@@ -287,7 +287,7 @@ inline double ComputeSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint1
  * This method is used to compute an approximation of the angle between two segments in 2D.
  * return a slope between [0, 8] i.e. an equivalent angle between [0, 2Pi]
  */
-inline double ComputePositiveSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double ComputePositiveSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	double Slope = ComputeSlope(StartPoint, EndPoint, ReferenceSlope);
 	return TransformIntoPositiveSlope(Slope);
@@ -297,18 +297,18 @@ inline double ComputePositiveSlope(const FPoint2D& StartPoint, const FPoint2D& E
  * Compute the positive slope between the segments [StartPoint, EndPoint1] and [StartPoint, EndPoint2]
  * @return a slope between [0, 8] i.e. an equivalent angle between [0, 2Pi]
  */
-inline double ComputePositiveSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint1, const FPoint2D& EndPoint2)
+inline double ComputePositiveSlope(const FVector2d& StartPoint, const FVector2d& EndPoint1, const FVector2d& EndPoint2)
 {
 	double Slope = ComputeSlope(StartPoint, EndPoint1, EndPoint2);
 	return TransformIntoPositiveSlope(Slope);
 }
 
-inline double ClockwiseSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double ClockwiseSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	return TransformIntoClockwiseSlope(ComputePositiveSlope(StartPoint, EndPoint, ReferenceSlope));
 }
 
-inline double CounterClockwiseSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double CounterClockwiseSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	return ComputePositiveSlope(StartPoint, EndPoint, ReferenceSlope);
 }
@@ -317,7 +317,7 @@ inline double CounterClockwiseSlope(const FPoint2D& StartPoint, const FPoint2D& 
  * Compute the oriented slope of a segment according to a reference slope
  * @return a slope between [-4, 4] i.e. an equivalent angle between [-Pi, Pi]
  */
-inline double ComputeOrientedSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double ComputeOrientedSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	return TransformIntoOrientedSlope(ComputeSlope(StartPoint, EndPoint, ReferenceSlope));
 }
@@ -326,7 +326,7 @@ inline double ComputeOrientedSlope(const FPoint2D& StartPoint, const FPoint2D& E
  * Compute the positive slope between the segments [StartPoint, EndPoint1] and [StartPoint, EndPoint2]
  * @return a slope between [-4, 4] i.e. an equivalent angle between [-Pi, Pi]
  */
-inline double ComputeOrientedSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint1, const FPoint2D& EndPoint2)
+inline double ComputeOrientedSlope(const FVector2d& StartPoint, const FVector2d& EndPoint1, const FVector2d& EndPoint2)
 {
 	return TransformIntoOrientedSlope(ComputeSlope(StartPoint, EndPoint1, EndPoint2));
 }
@@ -334,7 +334,7 @@ inline double ComputeOrientedSlope(const FPoint2D& StartPoint, const FPoint2D& E
 /**
  * return a slope between [0, 4] i.e. an angle between [0, Pi]
  */
-inline double ComputeUnorientedSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceSlope)
+inline double ComputeUnorientedSlope(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceSlope)
 {
 	const double Slope = ComputeSlope(StartPoint, EndPoint, ReferenceSlope);
 	return TransformIntoUnorientedSlope(Slope);
@@ -346,7 +346,7 @@ inline double ComputeUnorientedSlope(const FPoint2D& StartPoint, const FPoint2D&
  * ComputeUnorientedSlope => 2.3 return 0.3
  * ComputeUnorientedSlope => 3.6 return 0.4
  */
-inline double ComputeSlopeRelativeToNearestAxis(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
+inline double ComputeSlopeRelativeToNearestAxis(const FVector2d& StartPoint, const FVector2d& EndPoint)
 {
 	double Slope = TransformIntoUnorientedSlope(ComputeSlope(StartPoint, EndPoint));
 	if (Slope > Slope::RightSlope)
@@ -370,7 +370,7 @@ inline double ComputeSlopeRelativeToNearestAxis(const FPoint2D& StartPoint, cons
  * ComputeUnorientedSlope => 0.5 return 0.5
  * ComputeUnorientedSlope => 2.3 return 1.7
  */
-inline double ComputeSlopeRelativeToReferenceAxis(const FPoint2D& StartPoint, const FPoint2D& EndPoint, double ReferenceAxisSlope)
+inline double ComputeSlopeRelativeToReferenceAxis(const FVector2d& StartPoint, const FVector2d& EndPoint, double ReferenceAxisSlope)
 {
 	const double Slope = ComputeSlope(StartPoint, EndPoint, ReferenceAxisSlope);
 	return TransformIntoSlopeRelativeToReferenceAxis(Slope);
@@ -379,7 +379,7 @@ inline double ComputeSlopeRelativeToReferenceAxis(const FPoint2D& StartPoint, co
 /**
  * return a slope between [0, 4] i.e. an angle between [0, Pi]
  */
-inline double ComputeUnorientedSlope(const FPoint2D& StartPoint, const FPoint2D& EndPoint1, const FPoint2D& EndPoint2)
+inline double ComputeUnorientedSlope(const FVector2d& StartPoint, const FVector2d& EndPoint1, const FVector2d& EndPoint2)
 {
 	return TransformIntoUnorientedSlope(ComputeSlope(StartPoint, EndPoint1, EndPoint2));
 }
@@ -398,7 +398,7 @@ inline double ComputeUnorientedSlope(const FPoint2D& StartPoint, const FPoint2D&
  * Return true if the segment BP is inside the sector defined the half-lines [BA) and [BC) in the counterclockwise.
  * Return false if ABP angle or PBC angle is too flat (smaller than FlatAngle)
  */
-inline bool IsPointPInsideSectorABC(const FPoint2D& PointA, const FPoint2D& PointB, const FPoint2D& PointC, const FPoint2D& PointP, const double FlatAngle)
+inline bool IsPointPInsideSectorABC(const FVector2d& PointA, const FVector2d& PointB, const FVector2d& PointC, const FVector2d& PointP, const double FlatAngle)
 {
 	double SlopWithNextBoundary = ComputeSlope(PointB, PointC);
 	double BoundaryDeltaSlope = ComputePositiveSlope(PointB, PointA, SlopWithNextBoundary);
@@ -423,12 +423,12 @@ inline bool IsPointPInsideSectorABC(const FPoint2D& PointA, const FPoint2D& Poin
  *
  * Return true if all of the segment BPi is inside the sector defined the half-lines [BA) and [BC) in the counterclockwise.
  */
-inline bool ArePointsInsideSectorABC(const FPoint2D& PointA, const FPoint2D& PointB, const FPoint2D& PointC, const TArray<const FPoint2D*>& Points, const double FlatAngle = -DOUBLE_SMALL_NUMBER)
+inline bool ArePointsInsideSectorABC(const FVector2d& PointA, const FVector2d& PointB, const FVector2d& PointC, const TArray<const FVector2d*>& Points, const double FlatAngle = -DOUBLE_SMALL_NUMBER)
 {
 	double SlopWithNextBoundary = ComputeSlope(PointB, PointC);
 	double BoundaryDeltaSlope = ComputePositiveSlope(PointB, PointA, SlopWithNextBoundary);
 
-	return Algo::AllOf(Points, [&](const FPoint2D* PointP) 
+	return Algo::AllOf(Points, [&](const FVector2d* PointP) 
 	{
 		double DeltaU = PointB.X - PointP->X;
 		double DeltaV = PointB.Y - PointP->Y;
@@ -447,10 +447,10 @@ inline bool ArePointsInsideSectorABC(const FPoint2D& PointA, const FPoint2D& Poi
 	});
 }
 
-inline FPoint2D SlopeToVector(const double Slope)
+inline FVector2d SlopeToVector(const double Slope)
 {
 	int32 SlopeStep = (int32)(Slope);
-	FPoint2D Vector;
+	FVector2d Vector = FVector2d::ZeroVector;
 	switch (SlopeStep)
 	{
 	case 0:

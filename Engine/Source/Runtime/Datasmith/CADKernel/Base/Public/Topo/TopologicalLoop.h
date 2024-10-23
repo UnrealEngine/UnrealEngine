@@ -252,7 +252,7 @@ public:
 		return -1;
 	}
 
-	void Get2DSampling(TArray<FPoint2D>& LoopSampling) const;
+	void Get2DSampling(TArray<FVector2d>& LoopSampling) const;
 
 	/**
 	 * The idea is to remove degenerated edges of the loop i.e. where the surface is degenerated
@@ -261,7 +261,7 @@ public:
 	 * - so where the sampling could be in self-intersecting
 	 * @return false if the loop is degenerated
 	 */
-	bool Get2DSamplingWithoutDegeneratedEdges(TArray<FPoint2D>& LoopSampling) const;
+	bool Get2DSamplingWithoutDegeneratedEdges(TArray<FVector2d>& LoopSampling) const;
 
 	void FindSurfaceCorners(TArray<TSharedPtr<FTopologicalVertex>>& OutCorners, TArray<int32>& OutStartSideIndex) const;
 	void FindBreaks(TArray<TSharedPtr<FTopologicalVertex>>& Ruptures, TArray<int32>& OutStartSideIndex, TArray<double>& RuptureValues) const;

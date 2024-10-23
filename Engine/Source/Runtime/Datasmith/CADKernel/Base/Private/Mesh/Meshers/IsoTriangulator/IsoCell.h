@@ -20,7 +20,7 @@ struct FLoopConnexion;
 struct FCellLoop
 {
 	int32 Id;
-	FPoint2D Barycenter;
+	FVector2d Barycenter;
 	TArray<FLoopNode*> Nodes;
 	TArray<FCellConnexion*> Connexions;
 	bool bIsOuterLoop = false;
@@ -41,7 +41,7 @@ struct FCellLoop
 
 	FCellLoop(const int32 InIndex)
 		: Id(InIndex)
-		, Barycenter(FPoint::ZeroVector)
+		, Barycenter(FVector::ZeroVector)
 	{
 	}
 
@@ -465,9 +465,9 @@ struct FCell
 
 	void InitLoopConnexions();
 
-	TArray<TPair<int32, FPoint2D>> GetLoopBarycenters()
+	TArray<TPair<int32, FVector2d>> GetLoopBarycenters()
 	{
-		TArray<TPair<int32, FPoint2D>> LoopBarycenters;
+		TArray<TPair<int32, FVector2d>> LoopBarycenters;
 		LoopBarycenters.Reserve(CellLoops.Num());
 		for (const FCellLoop& LoopCell : CellLoops)
 		{

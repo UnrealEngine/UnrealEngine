@@ -26,7 +26,7 @@ FIntersectionIsoSegmentTool::FIntersectionIsoSegmentTool(const FGrid& InGrid, co
 	VSegments.Reserve(MaxSegmentCount);
 }
 
-void FIntersectionIsoSegmentTool::AddIsoSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint, const ESegmentType InType)
+void FIntersectionIsoSegmentTool::AddIsoSegment(const FVector2d& StartPoint, const FVector2d& EndPoint, const ESegmentType InType)
 {
 	switch(InType)
 	{ 

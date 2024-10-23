@@ -58,7 +58,7 @@ protected:
 		for (int32 Index = FirstIndex; Index < EndIndex; ++Index)
 		{
 			const PointType& Middle = this->CandidatePoints.GetPointAt(Index);
-			double Chord = DistanceOfPointToSegment(Middle, APoint, BPoint);
+			double Chord = DistanceOfPointToSegment<PointType>(Middle, APoint, BPoint);
 			if (Chord > MaxChord)
 			{
 				MaxChord = Chord;
@@ -129,11 +129,11 @@ protected:
 /**
  * Sampler of curve based on parametrization and chord error control
  */
-class FCurveSamplerOnChord : public TSamplerBasedOnChordError<FPoint>
+class FCurveSamplerOnChord : public TSamplerBasedOnChordError<FVector>
 {
 public:
 	FCurveSamplerOnChord(const FCurve& InCurve, const FLinearBoundary& InBoundary, double InMaxAllowedError, FPolyline3D& OutPolyline)
-		: TSamplerBasedOnChordError<FPoint>(InBoundary, InMaxAllowedError, OutPolyline)
+		: TSamplerBasedOnChordError<FVector>(InBoundary, InMaxAllowedError, OutPolyline)
 		, Curve(InCurve)
 	{
 	};
@@ -154,11 +154,11 @@ protected:
 
 };
 
-class FCurve2DSamplerOnChord : public TSamplerBasedOnChordError<FPoint2D>
+class FCurve2DSamplerOnChord : public TSamplerBasedOnChordError<FVector2d>
 {
 public:
 	FCurve2DSamplerOnChord(const FCurve& InCurve, const FLinearBoundary& InBoundary, double InMaxAllowedError, FPolyline2D& OutPolyline)
-		: TSamplerBasedOnChordError<FPoint2D>(InBoundary, InMaxAllowedError, OutPolyline)
+		: TSamplerBasedOnChordError<FVector2d>(InBoundary, InMaxAllowedError, OutPolyline)
 		, Curve(InCurve)
 	{
 	};
@@ -179,11 +179,11 @@ protected:
 
 };
 
-class FIsoCurve3DSamplerOnChord : public TSamplerBasedOnChordError<FPoint>
+class FIsoCurve3DSamplerOnChord : public TSamplerBasedOnChordError<FVector>
 {
 public:
 	FIsoCurve3DSamplerOnChord(const FSurface& InSurface, double InMaxAllowedError, FPolyline3D& OutPolyline)
-		: TSamplerBasedOnChordError<FPoint>(FLinearBoundary(), InMaxAllowedError, OutPolyline)
+		: TSamplerBasedOnChordError<FVector>(FLinearBoundary(), InMaxAllowedError, OutPolyline)
 		, Surface(InSurface)
 	{
 	};

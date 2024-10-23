@@ -43,7 +43,7 @@ public:
 		}
 	}
 
-	FMatrixH(const FPoint& Origin, const FPoint& Ox, const FPoint& Oy, const FPoint& Oz)
+	FMatrixH(const FVector& Origin, const FVector& Ox, const FVector& Oy, const FVector& Oz)
 	{
 		BuildChangeOfCoordinateSystemMatrix(Ox, Oy, Oz, Origin);
 	}
@@ -65,7 +65,7 @@ public:
 		}
 	}
 
-	void FromAxisOrigin(const FPoint& Axis, const FPoint& Origin);
+	void FromAxisOrigin(const FVector& Axis, const FVector& Origin);
 
 	/**
 	 * @param Xaxis the vector X of the old coordinate system in the new coordinate system
@@ -74,24 +74,26 @@ public:
 	 * @param Origin Origin of the old coordinate system in the new coordinate system
 	 * @return the transform matrix
 	 */
-	void BuildChangeOfCoordinateSystemMatrix(const FPoint& Xaxis, const FPoint& Yaxis, const FPoint& Zaxis, const FPoint& Origin);
+	void BuildChangeOfCoordinateSystemMatrix(const FVector& Xaxis, const FVector& Yaxis, const FVector& Zaxis, const FVector& Origin);
 
-	FPoint Multiply(const FPoint& InPoint) const
+	FVector Multiply(const FVector& InPoint) const
 	{
-		return FPoint(
+		return FVector(
 			InPoint.X * Get(0, 0) + InPoint.Y * Get(0, 1) + InPoint.Z * Get(0, 2) + Get(0, 3),
 			InPoint.X * Get(1, 0) + InPoint.Y * Get(1, 1) + InPoint.Z * Get(1, 2) + Get(1, 3),
 			InPoint.X * Get(2, 0) + InPoint.Y * Get(2, 1) + InPoint.Z * Get(2, 2) + Get(2, 3)
 		);
 	}
 
-	FPoint MultiplyVector(const FPoint& InVector) const
+	FVector Multiply(const FVector2d& Point2D) const
 	{
-		return FPoint(
-			InVector.X * Get(0, 0) + InVector.Y * Get(0, 1) + InVector.Z * Get(0, 2),
-			InVector.X * Get(1, 0) + InVector.Y * Get(1, 1) + InVector.Z * Get(1, 2),
-			InVector.X * Get(2, 0) + InVector.Y * Get(2, 1) + InVector.Z * Get(2, 2)
-		);
+		return Multiply(FVector(Point2D, 0.));
+	}
+
+	FVector2d Multiply2D(const FVector2d& Point2D) const
+	{
+		const FVector Point = Multiply(FVector(Point2D, 0.));
+		return FVector2d(Point.X, Point.Y);
 	}
 
 	FVector MultiplyVector(const FVector& InVector) const
@@ -103,6 +105,17 @@ public:
 		);
 	}
 
+	FVector MultiplyVector(const FVector2d& Point2D) const
+	{
+		return MultiplyVector(FVector(Point2D, 0.));
+	}
+
+	FVector2d MultiplyVector2D(const FVector2d& Point2D) const
+	{
+		const FVector Point = MultiplyVector(FVector(Point2D, 0.));
+		return FVector2d(Point.X, Point.Y);
+	}
+
 	FVector3f MultiplyVector(const FVector3f& InVector) const
 	{
 		return FVector3f(
@@ -112,29 +125,16 @@ public:
 		);
 	}
 
-	static FMatrixH MakeRotationMatrix(double InAngle, const FPoint InAxe);
+	static FMatrixH MakeRotationMatrix(double InAngle, const FVector InAxe);
 
-	static FMatrixH MakeTranslationMatrix(const FPoint& InPoint);
+	static FMatrixH MakeTranslationMatrix(const FVector& InPoint);
 
-	static FMatrixH MakeScaleMatrix(FPoint& Scale);
+	static FMatrixH MakeScaleMatrix(FVector& Scale);
 	static FMatrixH MakeScaleMatrix(double ScaleX, double ScaleY, double ScaleZ);
 
 	/**
 	 * Apply the rotation centered in origin to PointToRotate
 	 */
-	FPoint PointRotation(const FPoint& PointToRotate, const FPoint& Origin) const
-	{
-		FPoint Result = Origin;
-		for (int32 Index = 0; Index < 3; Index++)
-		{
-			for (int32 Jndex = 0; Jndex < 3; Jndex++)
-			{
-				Result[Index] += Get(Index, Jndex) * (PointToRotate[Jndex] - Origin[Jndex]);
-			}
-		}
-		return Result;
-	}
-
 	FVector PointRotation(const FVector& PointToRotate, const FVector& Origin) const
 	{
 		FVector Result = Origin;
@@ -148,9 +148,9 @@ public:
 		return Result;
 	}
 
-	FPoint2D PointRotation(const FPoint2D& PointToRotate, const FPoint2D& Origin) const
+	FVector2d PointRotation(const FVector2d& PointToRotate, const FVector2d& Origin) const
 	{
-		FPoint2D Result = Origin;
+		FVector2d Result = Origin;
 		for (int32 Index = 0; Index < 2; Index++)
 		{
 			for (int32 Jndex = 0; Jndex < 2; Jndex++)
@@ -231,7 +231,7 @@ public:
 		Move(*this, Result);
 	}
 
-	FPoint operator*(const FPoint& Point) const
+	FVector operator*(const FVector& Point) const
 	{
 		return Multiply(Point);
 	}
@@ -251,14 +251,14 @@ public:
 		memcpy(OutMatrix, Matrix, 16 * sizeof(double));
 	}
 
-	FPoint Column(int32 Index) const
+	FVector Column(int32 Index) const
 	{
-		return FPoint(Get(0, Index), Get(1, Index), Get(2, Index));
+		return FVector(Get(0, Index), Get(1, Index), Get(2, Index));
 	}
 
-	FPoint Row(int32 Index) const
+	FVector Row(int32 Index) const
 	{
-		return FPoint(Get(Index, 0), Get(Index, 1), Get(Index, 2));
+		return FVector(Get(Index, 0), Get(Index, 1), Get(Index, 2));
 	}
 
 	void Print(EVerboseLevel level) const;

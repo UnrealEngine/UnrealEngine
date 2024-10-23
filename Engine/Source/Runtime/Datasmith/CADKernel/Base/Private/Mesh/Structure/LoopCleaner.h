@@ -21,7 +21,7 @@ class FMeshingTolerances;
 
 namespace LoopCleanerImpl
 {
-typedef TFunction<double(const FPoint2D&, const FPoint2D&, double)> GetSlopeMethod;
+typedef TFunction<double(const FVector2d&, const FVector2d&, double)> GetSlopeMethod;
 typedef TFunction<FLoopNode* (FLoopNode*)> GetNextNodeMethod;
 typedef TFunction<const FLoopNode* (const FLoopNode*)> GetNextConstNodeMethod;
 typedef TFunction<const FLoopNode* (const FIsoSegment*)> GetSegmentToNodeMethod;
@@ -31,7 +31,7 @@ struct FPinchIntersectionContext
 {
 	const TPair<double, double>& Intersection;
 	FLoopNode* Nodes[2][3];
-	TArray<const FPoint2D*> Points[2];
+	TArray<const FVector2d*> Points[2];
 
 	FPinchIntersectionContext(const TPair<double, double>& InIntersection)
 		: Intersection(InIntersection)
@@ -174,14 +174,14 @@ private:
 	/**
 	 * @return true if the node has been deleted
 	 */
-	bool CheckAndRemovePick(const FPoint2D& PreviousPoint, const FPoint2D& NodeToRemovePoint, const FPoint2D& NextPoint, FLoopNode& NodeToRemove)
+	bool CheckAndRemovePick(const FVector2d& PreviousPoint, const FVector2d& NodeToRemovePoint, const FVector2d& NextPoint, FLoopNode& NodeToRemove)
 	{
 		double Slope = ComputeUnorientedSlope(NodeToRemovePoint, PreviousPoint, NextPoint);
 		bool bRemoveNode = false;
 		if (Slope < 0.1)
 		{
-			double SquareDistance1 = SquareDistanceOfPointToSegment(PreviousPoint, NodeToRemovePoint, NextPoint);
-			double SquareDistance2 = SquareDistanceOfPointToSegment(NextPoint, NodeToRemovePoint, PreviousPoint);
+			double SquareDistance1 = SquareDistanceOfPointToSegment<FVector2d>(PreviousPoint, NodeToRemovePoint, NextPoint);
+			double SquareDistance2 = SquareDistanceOfPointToSegment<FVector2d>(NextPoint, NodeToRemovePoint, PreviousPoint);
 			double MinSquareDistance = FMath::Min(SquareDistance1, SquareDistance2);
 			if (MinSquareDistance < Tolerances.SquareGeometricTolerance2)
 			{
@@ -199,9 +199,9 @@ private:
 	/**
 	 * @return true if the node has been deleted
 	 */
-	bool CheckAndRemoveCoincidence(const FPoint2D& Point0, const FPoint2D& Point1, FLoopNode& NodeToRemove)
+	bool CheckAndRemoveCoincidence(const FVector2d& Point0, const FVector2d& Point1, FLoopNode& NodeToRemove)
 	{
-		double SquareDistance = FPoint2D::DistSquared(Point0, Point1);
+		double SquareDistance = FVector2d::DistSquared(Point0, Point1);
 		if (SquareDistance < Tolerances.SquareGeometricTolerance2)
 		{
 			return RemoveNodeOfLoop(NodeToRemove);
@@ -249,7 +249,7 @@ private:
 
 	bool MoveIntersectingSectionBehindOppositeSection(LoopCleanerImpl::FLoopSection IntersectingSection, LoopCleanerImpl::FLoopSection OppositeSection);
 	void MoveNodeBehindSegment(const FIsoSegment& IntersectingSegment, FLoopNode& NodeToMove);
-	void MoveNode(FLoopNode& NodeToMove, FPoint2D& NewPosition);
+	void MoveNode(FLoopNode& NodeToMove, FVector2d& NewPosition);
 
 	void FixLoopOrientation();
 	EOrientation GetLoopOrientation(const FLoopNode* StartNode);

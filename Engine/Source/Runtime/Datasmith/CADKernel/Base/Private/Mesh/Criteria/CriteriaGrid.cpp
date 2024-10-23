@@ -52,46 +52,46 @@ FCriteriaGrid::FCriteriaGrid(FTopologicalFace& InFace)
 
 void FCriteriaGrid::ComputeFaceMinMaxThicknessAlongIso()
 {
-	using FGetPointFunc = TFunction<const FPoint& (int32, int32)>;
+	using FGetPointFunc = TFunction<const FVector& (int32, int32)>;
 
 	TFunction<void(EIso, FGetPointFunc, FGetPointFunc, int32, int32)> ComputeFaceThicknessAlong = [this](EIso Iso, FGetPointFunc GetPointAlong, FGetPointFunc GetIntermediatePointAlong, int32 IsoUCount, int32 IsoVCount)
 	{
 		for (int32 VIndex = 0; VIndex < IsoVCount; ++VIndex)
 		{
-			const FPoint& StartPoint = GetPointAlong(0, VIndex);
-			const FPoint* PreviousPoint = &GetIntermediatePointAlong(0, VIndex);
+			const FVector& StartPoint = GetPointAlong(0, VIndex);
+			const FVector* PreviousPoint = &GetIntermediatePointAlong(0, VIndex);
 			double Length = FVector::Distance(StartPoint, *PreviousPoint);
 
 			for (int32 UIndex = 1; UIndex < IsoUCount - 1; ++UIndex)
 			{
-				const FPoint& Point = GetPointAlong(UIndex, VIndex);
+				const FVector& Point = GetPointAlong(UIndex, VIndex);
 
 				PreviousPoint = &GetIntermediatePointAlong(UIndex, VIndex);
 				Length += FVector::Distance(Point, *PreviousPoint);
 			}
-			const FPoint& LastPoint = GetPointAlong(IsoUCount - 1, VIndex);
+			const FVector& LastPoint = GetPointAlong(IsoUCount - 1, VIndex);
 			Length += FVector::Distance(LastPoint, *PreviousPoint);
 
 			this->FaceMinMax[Iso].ExtendTo(Length);
 		}
 	};
 
-	FGetPointFunc GetPointAlongU = [this](int32 UIndex, int32 VIndex) -> const FPoint&
+	FGetPointFunc GetPointAlongU = [this](int32 UIndex, int32 VIndex) -> const FVector&
 	{
 		return GetPoint(UIndex, VIndex);
 	};
 
-	FGetPointFunc GetPointAlongV = [this](int32 VIndex, int32 UIndex) -> const FPoint&
+	FGetPointFunc GetPointAlongV = [this](int32 VIndex, int32 UIndex) -> const FVector&
 	{
 		return GetPoint(UIndex, VIndex);
 	};
 
-	FGetPointFunc GetIntermediatePointAlongU = [this](int32 UIndex, int32 VIndex) -> const FPoint&
+	FGetPointFunc GetIntermediatePointAlongU = [this](int32 UIndex, int32 VIndex) -> const FVector&
 	{
 		return GetIntermediateU(UIndex, VIndex);
 	};
 
-	FGetPointFunc GetIntermediatePointAlongV = [this](int32 VIndex, int32 UIndex) -> const FPoint&
+	FGetPointFunc GetIntermediatePointAlongV = [this](int32 VIndex, int32 UIndex) -> const FVector&
 	{
 		return GetIntermediateV(UIndex, VIndex);
 	};

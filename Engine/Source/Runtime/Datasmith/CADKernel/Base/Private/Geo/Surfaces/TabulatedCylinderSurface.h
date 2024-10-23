@@ -14,7 +14,7 @@ class CADKERNEL_API FTabulatedCylinderSurface : public FSurface
 
 protected:
 	TSharedPtr<FCurve> GuideCurve;
-	FPoint DirectorVector;
+	FVector DirectorVector;
 
 	/**
 	 * A tabulated cylinder is a surface formed by moving a curve segment called GuideCurve parallel to
@@ -25,7 +25,7 @@ protected:
 	 * Bounds[EIso::IsoV].Min = InVMin;
 	 * Bounds[EIso::IsoV].Max = InVMax;
 	 */
-	FTabulatedCylinderSurface(const double InToleranceGeometric, TSharedPtr<FCurve> InGuideCurve, const FPoint& InDirectorVector, double InVMin = 0., double InVMax = 1.)
+	FTabulatedCylinderSurface(const double InToleranceGeometric, TSharedPtr<FCurve> InGuideCurve, const FVector& InDirectorVector, double InVMin = 0., double InVMax = 1.)
 		: FSurface(InToleranceGeometric, 0.0, 1.0, InVMin, InVMax)
 		, GuideCurve(InGuideCurve)
 		, DirectorVector(InDirectorVector)
@@ -57,12 +57,12 @@ public:
 		return GuideCurve;
 	}
 
-	FPoint GetDirectorVector() const
+	FVector GetDirectorVector() const
 	{
 		return DirectorVector;
 	}
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
 	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const override;
 
 	virtual void LinesNotDerivables(const FSurfacicBoundary& Bounds, int32 InDerivativeOrder, FCoordinateGrid& OutNotDerivables) const override;

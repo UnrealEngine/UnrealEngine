@@ -8,7 +8,7 @@
 namespace UE::CADKernel
 {
 
-void FSphericalSurface::EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FPoint2D>& OutPoints) const
+void FSphericalSurface::EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FVector2d>& OutPoints) const
 {
 	int32 PointNum = Coordinates.Count();
 	OutPoints.Empty(PointNum);
@@ -82,15 +82,15 @@ void FSphericalSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FS
 		}
 	}
 
-	for (FPoint& Point : OutPoints.Points3D)
+	for (FVector& Point : OutPoints.Points3D)
 	{
 		Point = Matrix.Multiply(Point);
 	}
 
 	if (bComputeNormals)
 	{
-		FPoint Center = Matrix.Column(3);
-		for (FPoint& Point : OutPoints.Points3D)
+		FVector Center = Matrix.Column(3);
+		for (FVector& Point : OutPoints.Points3D)
 		{
 			OutPoints.Normals.Emplace(Point - Center);
 		}

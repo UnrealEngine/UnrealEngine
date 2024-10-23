@@ -20,7 +20,7 @@ class FIntersectionSegmentTool;
 class FIsoSegment;
 class FIsoTriangulator;
 
-typedef TFunction<double(const FPoint2D&, const FPoint2D&, double)> SlopeMethod;
+typedef TFunction<double(const FVector2d&, const FVector2d&, double)> SlopeMethod;
 typedef TFunction<int32(int32)> NextIndexMethod;
 
 struct FCandidateNode

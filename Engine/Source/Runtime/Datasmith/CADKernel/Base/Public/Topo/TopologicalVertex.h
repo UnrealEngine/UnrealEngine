@@ -25,22 +25,22 @@ class FVertexLink : public TTopologicalLink<FTopologicalVertex>
 	friend class FTopologicalVertex;
 
 protected:
-	FPoint Barycenter;
+	FVector Barycenter;
 
-	void SetBarycenter(const FPoint& Point)
+	void SetBarycenter(const FVector& Point)
 	{
 		Barycenter = Point;
 	}
 
 public:
 	FVertexLink()
-		: Barycenter(FPoint::ZeroVector)
+		: Barycenter(FVector::ZeroVector)
 	{
 	}
 
 	FVertexLink(FTopologicalVertex& Entity)
 		: TTopologicalLink<FTopologicalVertex>(Entity)
-		, Barycenter(FPoint::ZeroVector)
+		, Barycenter(FVector::ZeroVector)
 	{
 	}
 
@@ -54,7 +54,7 @@ public:
 	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
 #endif
 
-	const FPoint& GetBarycenter() const
+	const FVector& GetBarycenter() const
 	{
 		return Barycenter;
 	}
@@ -87,10 +87,10 @@ class FTopologicalVertex : public TLinkable<FTopologicalVertex, FVertexLink>
 protected:
 
 	TArray<FTopologicalEdge*> ConnectedEdges;
-	FPoint Coordinates;
+	FVector Coordinates;
 	TSharedPtr<FVertexMesh> Mesh;
 
-	FTopologicalVertex(const FPoint& InCoordinates)
+	FTopologicalVertex(const FVector& InCoordinates)
 		: Coordinates(InCoordinates)
 	{
 	}
@@ -104,7 +104,7 @@ public:
 		FTopologicalVertex::Empty();
 	}
 
-	static TSharedRef<FTopologicalVertex> Make(const FPoint& InCoordinate)
+	static TSharedRef<FTopologicalVertex> Make(const FVector& InCoordinate)
 	{
 		TSharedRef<FTopologicalVertex> Vertex = FEntity::MakeShared<FTopologicalVertex>(InCoordinate);
 		Vertex->Finalize();
@@ -137,7 +137,7 @@ public:
 	/**
 	 * @return the 3d coordinate of the barycenter of the twin vertices
 	 */
-	inline const FPoint& GetBarycenter() const
+	inline const FVector& GetBarycenter() const
 	{
 		if (TopologicalLink.IsValid() && TopologicalLink->GetTwinEntityNum() > 1)
 		{
@@ -149,17 +149,17 @@ public:
 	/**
 	 * @return the 3d coordinates of the vertex (prefere GetBarycenter())
 	 */
-	const FPoint& GetCoordinates() const
+	const FVector& GetCoordinates() const
 	{
 		return Coordinates;
 	}
 
-	void SetCoordinates(const FPoint& NewCoordinates)
+	void SetCoordinates(const FVector& NewCoordinates)
 	{
 		if (GetLink()->GetTwinEntityNum() > 1)
 		{
 			// Update barycenter
-			FPoint BaryCenter = GetLink()->GetBarycenter() * (double)GetLink()->GetTwinEntityNum();
+			FVector BaryCenter = GetLink()->GetBarycenter() * (double)GetLink()->GetTwinEntityNum();
 			BaryCenter -= Coordinates;
 			BaryCenter += NewCoordinates;
 			BaryCenter /= (double)GetLink()->GetTwinEntityNum();
@@ -187,7 +187,7 @@ public:
 		return FVector::DistSquared(GetLink()->GetBarycenter(), OtherVertex.GetLink()->GetBarycenter());
 	}
 
-	double SquareDistance(const FPoint& Point) const
+	double SquareDistance(const FVector& Point) const
 	{
 		return FVector::DistSquared(Coordinates, Point);
 	}

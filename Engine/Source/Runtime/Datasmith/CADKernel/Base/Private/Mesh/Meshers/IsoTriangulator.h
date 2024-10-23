@@ -278,8 +278,8 @@ public:
 
 		Algo::Sort(SortedLoopNodes, [this](const FLoopNode* Node1, const FLoopNode* Node2)
 			{
-				const FPoint2D& Node1Coordinates = Node1->Get2DPoint(EGridSpace::Default2D, Grid);
-				const FPoint2D& Node2Coordinates = Node2->Get2DPoint(EGridSpace::Default2D, Grid);
+				const FVector2d& Node1Coordinates = Node1->Get2DPoint(EGridSpace::Default2D, Grid);
+				const FVector2d& Node2Coordinates = Node2->Get2DPoint(EGridSpace::Default2D, Grid);
 				return (Node1Coordinates.X + Node1Coordinates.Y) < (Node2Coordinates.X + Node2Coordinates.Y);
 			});
 	}
@@ -318,7 +318,7 @@ private:
 	 *
 	 */
 	void TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cell, const TArray<FLoopNode*>& SubLoop);
-	FIsoSegment* GetOrTryToCreateSegment(FCell& Cell, FLoopNode* NodeA, const FPoint2D& ACoordinates, FIsoNode* NodeB, const FPoint2D& BCoordinates, const double FlatAngle);
+	FIsoSegment* GetOrTryToCreateSegment(FCell& Cell, FLoopNode* NodeA, const FVector2d& ACoordinates, FIsoNode* NodeB, const FVector2d& BCoordinates, const double FlatAngle);
 
 public:
 #ifdef CADKERNEL_DEV
@@ -354,12 +354,12 @@ namespace IsoTriangulatorImpl
  * A "Delaunay" triangle is an equilateral triangle
  * The optimal value is the smallest value.
  */
-inline double CotangentCriteria(const FPoint& APoint, const FPoint& BPoint, const FPoint& PPoint, FPoint& OutNormal)
+inline double CotangentCriteria(const FVector& APoint, const FVector& BPoint, const FVector& PPoint, FVector& OutNormal)
 {
 	const double BigValue = HUGE_VALUE;
 
-	FPoint PA = APoint - PPoint;
-	FPoint PB = BPoint - PPoint;
+	FVector PA = APoint - PPoint;
+	FVector PB = BPoint - PPoint;
 
 	// the ratio between the scalar product PA.PB (=|PA| |PB| cos (A,P,B) )
 	// with the norm of the cross product |PA^PB| (=|PA| |PB| |sin(A,P,B)|)
@@ -378,12 +378,12 @@ inline double CotangentCriteria(const FPoint& APoint, const FPoint& BPoint, cons
 	return ScalareProduct / NormOFScalarProduct;
 }
 
-inline double CotangentCriteria(const FPoint2D& APoint, const FPoint2D& BPoint, const FPoint2D& PPoint)
+inline double CotangentCriteria(const FVector2d& APoint, const FVector2d& BPoint, const FVector2d& PPoint)
 {
 	const double BigValue = HUGE_VALUE;
 
-	FPoint2D PA = APoint - PPoint;
-	FPoint2D PB = BPoint - PPoint;
+	FVector2d PA = APoint - PPoint;
+	FVector2d PB = BPoint - PPoint;
 
 	// the ratio between the scalar product PA.PB (=|PA| |PB| cos (A,P,B) )
 	// with the norm of the cross product |PA^PB| (=|PA| |PB| |sin(A,P,B)|)
@@ -408,7 +408,7 @@ struct FPairOfDouble
 	double Value2;
 };
 
-inline FPairOfDouble IsoscelesCriteria(const FPoint2D& APoint, const FPoint2D& BPoint, const FPoint2D& CPoint)
+inline FPairOfDouble IsoscelesCriteria(const FVector2d& APoint, const FVector2d& BPoint, const FVector2d& CPoint)
 {
 	const double SlopeAB = ComputeSlope(APoint, BPoint);
 	const double SlopeAC = ComputeSlope(APoint, CPoint);
@@ -418,19 +418,19 @@ inline FPairOfDouble IsoscelesCriteria(const FPoint2D& APoint, const FPoint2D& B
 	return { TransformIntoOrientedSlope(SlopeAC - SlopeAB), TransformIntoOrientedSlope(SlopeBA - SlopeBC) };
 }
 
-inline double IsoscelesCriteriaMax(const FPoint2D& APoint, const FPoint2D& BPoint, const FPoint2D& CPoint)
+inline double IsoscelesCriteriaMax(const FVector2d& APoint, const FVector2d& BPoint, const FVector2d& CPoint)
 {
 	const FPairOfDouble Criteria = IsoscelesCriteria(APoint, BPoint, CPoint);
 	return FMath::Max(Criteria.Value1, Criteria.Value2);
 }
 
-inline double IsoscelesCriteriaMin(const FPoint2D& APoint, const FPoint2D& BPoint, const FPoint2D& CPoint)
+inline double IsoscelesCriteriaMin(const FVector2d& APoint, const FVector2d& BPoint, const FVector2d& CPoint)
 {
 	const FPairOfDouble Criteria = IsoscelesCriteria(APoint, BPoint, CPoint);
 	return FMath::Min(Criteria.Value1, Criteria.Value2);
 }
 
-inline double EquilateralSlopeCriteria(const FPoint2D& APoint, const FPoint2D& BPoint, const FPoint2D& CPoint)
+inline double EquilateralSlopeCriteria(const FVector2d& APoint, const FVector2d& BPoint, const FVector2d& CPoint)
 {
 	const double SlopeAB = ComputeSlope(APoint, BPoint);
 	const double SlopeAC = ComputeSlope(APoint, CPoint);
@@ -449,9 +449,9 @@ inline double EquilateralSlopeCriteria(const FPoint2D& APoint, const FPoint2D& B
 template<class PointType>
 inline double EquilateralCriteria(const PointType& SegmentA, const PointType& SegmentB, const PointType& Point)
 {
-	double Criteria1 = FMath::Abs(CoordinateOfProjectedPointOnSegment(SegmentA, SegmentB, Point, false) - 0.5);
-	double Criteria2 = FMath::Abs(CoordinateOfProjectedPointOnSegment(Point, SegmentA, SegmentB, false) - 0.5);
-	double Criteria3 = FMath::Abs(CoordinateOfProjectedPointOnSegment(SegmentB, Point, SegmentA, false) - 0.5);
+	double Criteria1 = FMath::Abs(CoordinateOfProjectedPointOnSegment<PointType>(SegmentA, SegmentB, Point, false) - 0.5);
+	double Criteria2 = FMath::Abs(CoordinateOfProjectedPointOnSegment<PointType>(Point, SegmentA, SegmentB, false) - 0.5);
+	double Criteria3 = FMath::Abs(CoordinateOfProjectedPointOnSegment<PointType>(SegmentB, Point, SegmentA, false) - 0.5);
 	return Criteria1 + Criteria2 + Criteria3;
 }
 

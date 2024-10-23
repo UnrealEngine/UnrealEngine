@@ -43,7 +43,7 @@ TSharedPtr<FCurve> FCurve::MakeNurbsCurve(FNurbsCurveData& InNurbsData)
 
 		if (InNurbsData.Dimension == 2)
 		{
-			TArray<FPoint2D> NewPoles;
+			TArray<FVector2d> NewPoles;
 			NewPoles.Reserve(InNurbsData.Poles.Num());
 
 			if (InNurbsData.bIsRational && InNurbsData.Poles.Num() == InNurbsData.Weights.Num())
@@ -56,7 +56,7 @@ TSharedPtr<FCurve> FCurve::MakeNurbsCurve(FNurbsCurveData& InNurbsData)
 			}
 			else
 			{
-				for (const FPoint& Pole : InNurbsData.Poles)
+				for (const FVector& Pole : InNurbsData.Poles)
 				{
 					NewPoles.Emplace(Pole.X, Pole.Y);
 				}
@@ -67,7 +67,7 @@ TSharedPtr<FCurve> FCurve::MakeNurbsCurve(FNurbsCurveData& InNurbsData)
 
 		if (InNurbsData.bIsRational && InNurbsData.Poles.Num() == InNurbsData.Weights.Num())
 		{
-			TArray<FPoint> NewPoles(InNurbsData.Poles);
+			TArray<FVector> NewPoles(InNurbsData.Poles);
 			for (int32 Index = 0; Index < NewPoles.Num(); ++Index)
 			{
 				NewPoles[Index] /= InNurbsData.Weights[Index];
@@ -82,22 +82,22 @@ TSharedPtr<FCurve> FCurve::MakeNurbsCurve(FNurbsCurveData& InNurbsData)
 	return FEntity::MakeShared<FNURBSCurve>(InNurbsData);
 }
 
-TSharedPtr<FCurve> FCurve::MakeBezierCurve(const TArray<FPoint>& InPoles)
+TSharedPtr<FCurve> FCurve::MakeBezierCurve(const TArray<FVector>& InPoles)
 {
 	return FEntity::MakeShared<UE::CADKernel::FBezierCurve>(InPoles);
 }
 
-TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FPoint>& InPoles)
+TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FVector>& InPoles)
 {
 	return FEntity::MakeShared<UE::CADKernel::FSplineCurve>(InPoles);
 }
 
-TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& InTangents)
+TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& InTangents)
 {
 	return FEntity::MakeShared<UE::CADKernel::FSplineCurve>(InPoles, InTangents);
 }
 
-TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& InArriveTangents, const TArray<FPoint>& InLeaveTangents)
+TSharedPtr<FCurve> FCurve::MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& InArriveTangents, const TArray<FVector>& InLeaveTangents)
 {
 	return FEntity::MakeShared<UE::CADKernel::FSplineCurve>(InPoles, InArriveTangents, InLeaveTangents);
 }

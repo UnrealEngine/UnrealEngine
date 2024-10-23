@@ -11,10 +11,10 @@ namespace UE::CADKernel
 TSharedPtr<FEntityGeom> FSplineCurve::ApplyMatrix(const FMatrixH& InMatrix) const
 {
 	ensureCADKernel(false);
-	//TArray<FPoint> TransformedPoles;
+	//TArray<FVector> TransformedPoles;
 	//TransformedPoles.Reserve(Poles.Num());
 
-	//for (const FPoint& Pole : Poles)
+	//for (const FVector& Pole : Poles)
 	//{
 	//	TransformedPoles.Emplace(InMatrix.Multiply(Pole));
 	//}
@@ -22,10 +22,10 @@ TSharedPtr<FEntityGeom> FSplineCurve::ApplyMatrix(const FMatrixH& InMatrix) cons
 	return FEntity::MakeShared<FSplineCurve>(/*TransformedPoles*/);
 }
 
-void FSplineCurve::Offset(const FPoint& OffsetDirection)
+void FSplineCurve::Offset(const FVector& OffsetDirection)
 {
 	ensureCADKernel(false);
-	//for (FPoint& Pole : Poles)
+	//for (FVector& Pole : Poles)
 	//{
 	//	Pole += OffsetDirection;
 	//}
@@ -40,13 +40,13 @@ FInfoEntity& FSplineCurve::GetInfo(FInfoEntity& Info) const
 }
 #endif
 
-void FSplineCurve::ExtendTo(const FPoint& Point)
+void FSplineCurve::ExtendTo(const FVector& Point)
 {
 	ensureCADKernel(false);
 	//PolylineTools::ExtendTo(Poles, Point);
 }
 
-void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points)
+void FSplineCurve::SetSplinePoints(const TArray<FVector>& Points)
 {
 	const int32 NumPoints = Points.Num();
 	Position.Points.Reset(NumPoints);
@@ -54,9 +54,9 @@ void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points)
 	//Scale.Points.Reset(NumPoints);
 
 	double InputKey = 0.0;
-	for (const FPoint& Point : Points)
+	for (const FVector& Point : Points)
 	{
-		Position.Points.Emplace(InputKey, Point, FPoint::ZeroVector, FPoint::ZeroVector, CIM_CurveAuto);
+		Position.Points.Emplace(InputKey, Point, FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
 		InputKey += 1.0;
 	}
 
@@ -66,7 +66,7 @@ void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points)
 	Boundary.SetMax(InputKey);
 }
 
-void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points, const TArray<FPoint>& Tangents)
+void FSplineCurve::SetSplinePoints(const TArray<FVector>& Points, const TArray<FVector>& Tangents)
 {
 	const int32 NumPoints = Points.Num();
 	ensureCADKernel(Tangents.Num() == NumPoints);
@@ -85,7 +85,7 @@ void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points, const TArray<FP
 	Boundary.SetMax(InputKey);
 }
 
-void FSplineCurve::SetSplinePoints(const TArray<FPoint>& Points, const TArray<FPoint>& ArriveTangents, const TArray<FPoint>& LeaveTangents)
+void FSplineCurve::SetSplinePoints(const TArray<FVector>& Points, const TArray<FVector>& ArriveTangents, const TArray<FVector>& LeaveTangents)
 {
 	const int32 NumPoints = Points.Num();
 	Position.Points.Reset(NumPoints);
@@ -158,19 +158,19 @@ void FSplineCurve::UpdateSpline(bool bInClosedLoop, bool bStationaryEndpoints, i
 	ReparamTable.Points.Emplace(AccumulatedLength, static_cast<double>(NumSegments), 0.0, 0.0, CIM_Linear);
 }
 
-FPoint FSplineCurve::GetLocationAtSplineInputKey(double Coordinate) const
+FVector FSplineCurve::GetLocationAtSplineInputKey(double Coordinate) const
 {
-	return Position.Eval((float)Coordinate, FPoint::ZeroVector);
+	return Position.Eval((float)Coordinate, FVector::ZeroVector);
 }
 
-FPoint FSplineCurve::GetTangentAtSplineInputKey(double Coordinate) const
+FVector FSplineCurve::GetTangentAtSplineInputKey(double Coordinate) const
 {
-	return Position.EvalDerivative((float)Coordinate, FPoint::ZeroVector);
+	return Position.EvalDerivative((float)Coordinate, FVector::ZeroVector);
 }
 
-FPoint FSplineCurve::GetDirectionAtSplineInputKey(double Coordinate) const
+FVector FSplineCurve::GetDirectionAtSplineInputKey(double Coordinate) const
 {
-	return Position.EvalDerivative(Coordinate, FPoint::ZeroVector).GetSafeNormal();
+	return Position.EvalDerivative(Coordinate, FVector::ZeroVector).GetSafeNormal();
 }
 
 void FSplineCurve::EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder) const
@@ -243,9 +243,9 @@ double FSplineCurve::GetSegmentLength(const int32 Index, const double Param, boo
 	}
 
 	// Cache the coefficients to be fed into the function to calculate the spline derivative at each sample point as they are constant.
-	const FPoint Coeff1 = ((P0 - P1) * 2.0 + T0 + T1) * 3.0;
-	const FPoint Coeff2 = (P1 - P0) * 6.0 - T0 * 4.0f - T1 * 2.0;
-	const FPoint Coeff3 = T0;
+	const FVector Coeff1 = ((P0 - P1) * 2.0 + T0 + T1) * 3.0;
+	const FVector Coeff2 = (P1 - P0) * 6.0 - T0 * 4.0f - T1 * 2.0;
+	const FVector Coeff3 = T0;
 
 	const double HalfParam = Param * 0.5;
 
@@ -254,7 +254,7 @@ double FSplineCurve::GetSegmentLength(const int32 Index, const double Param, boo
 	{
 		// Calculate derivative at each Legendre-Gauss sample, and perform a weighted sum
 		const double Alpha = HalfParam * (1.0 + LegendreGaussCoefficient.Abscissa);
-		const FPoint Derivative = ((Coeff1 * Alpha + Coeff2) * Alpha + Coeff3);
+		const FVector Derivative = ((Coeff1 * Alpha + Coeff2) * Alpha + Coeff3);
 		Length += Derivative.Length() * LegendreGaussCoefficient.Weight;
 	}
 	Length *= HalfParam;

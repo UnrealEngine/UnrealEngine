@@ -264,16 +264,11 @@ public:
 	/**
 	 * Return the 2d coordinate of the node according to the space
 	 */
-	virtual const FPoint2D& Get2DPoint(EGridSpace Space, const FGrid& Grid) const = 0;
-	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FPoint2D& NewCoordinate) = 0;
+	virtual const FVector2d& Get2DPoint(EGridSpace Space, const FGrid& Grid) const = 0;
+	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FVector2d& NewCoordinate) = 0;
 
-	virtual const FPoint& Get3DPoint(const FGrid& Grid) const = 0;
+	virtual const FVector& Get3DPoint(const FGrid& Grid) const = 0;
 	virtual const FVector3f& GetNormal(const FGrid& Grid) const = 0;
-
-	/**
-	 * Only for display purpose as it return a copy of the point
-	 */
-	virtual const FPoint GetPoint(EGridSpace Space, const FGrid& Grid) const = 0;
 
 	virtual bool operator==(const FIsoNode& OtherNode) const = 0;
 	virtual bool IsEqualTo(const FLoopNode& OtherNode) const = 0;
@@ -366,17 +361,17 @@ public:
 	/**
 	 * Return the 2d coordinate of the node according to the space
 	 */
-	virtual const FPoint2D& Get2DPoint(EGridSpace Space, const FGrid& Grid) const override
+	virtual const FVector2d& Get2DPoint(EGridSpace Space, const FGrid& Grid) const override
 	{
 		return Grid.GetLoop2DPoint(Space, LoopIndex, LocalIndex);
 	}
 
-	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FPoint2D& NewCoordinate) override
+	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FVector2d& NewCoordinate) override
 	{
 		Grid.SetLoop2DPoint(Space, LoopIndex, LocalIndex, NewCoordinate);
 	}
 
-	virtual const FPoint& Get3DPoint(const FGrid& Grid) const override
+	virtual const FVector& Get3DPoint(const FGrid& Grid) const override
 	{
 		return Grid.GetLoops3D()[LoopIndex][LocalIndex];
 	}
@@ -389,17 +384,17 @@ public:
 	/**
 	 * Only for display purpose as it return a copy of the point
 	 */
-	virtual const FPoint GetPoint(EGridSpace Space, const FGrid& Grid) const override
-	{
-		switch (Space)
-		{
-		case EGridSpace::Default2D:
-		case EGridSpace::Scaled:
-		case EGridSpace::UniformScaled:
-			return Grid.GetLoop2DPoint(Space, LoopIndex, LocalIndex);
-		}
-		return FPoint::ZeroVector;
-	}
+	//virtual const FVector GetPoint(EGridSpace Space, const FGrid& Grid) const override
+	//{
+	//	switch (Space)
+	//	{
+	//	case EGridSpace::Default2D:
+	//	case EGridSpace::Scaled:
+	//	case EGridSpace::UniformScaled:
+	//		return Grid.GetLoop2DPoint(Space, LoopIndex, LocalIndex);
+	//	}
+	//	return FVector::ZeroVector;
+	//}
 
 	/**
 	 * Check if the segment starting from this loop node (S) to EndSegmentCoordinate (E) is inside the face
@@ -427,7 +422,7 @@ public:
 	 *    |                                |        |                              |
 	 *    X---------------X----------------X        X------------------X-----------X
 	 */
-	bool IsSegmentBeInsideFace(const FPoint2D& EndSegmentCoordinate, const FGrid& Grid, const double FlatAngle) const
+	bool IsSegmentBeInsideFace(const FVector2d& EndSegmentCoordinate, const FGrid& Grid, const double FlatAngle) const
 	{
 		return (!IsPointPInsideSectorABC(GetPreviousNode().Get2DPoint(EGridSpace::UniformScaled, Grid), Get2DPoint(EGridSpace::UniformScaled, Grid), GetNextNode().Get2DPoint(EGridSpace::UniformScaled, Grid), EndSegmentCoordinate, FlatAngle));
 	}
@@ -507,17 +502,17 @@ public:
 		return (States & EIsoNodeStates::LinkedToLoop) == EIsoNodeStates::LinkedToLoop;
 	}
 
-	virtual const FPoint2D& Get2DPoint(EGridSpace Space, const FGrid& Grid) const override
+	virtual const FVector2d& Get2DPoint(EGridSpace Space, const FGrid& Grid) const override
 	{
 		return Grid.GetInner2DPoint(Space, LocalIndex);
 	}
 
-	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FPoint2D& NewCoordinate) override
+	virtual void Set2DPoint(EGridSpace Space, FGrid& Grid, const FVector2d& NewCoordinate) override
 	{
 		return Grid.SetInner2DPoint(Space, LocalIndex, NewCoordinate);
 	}
 
-	virtual const FPoint& Get3DPoint(const FGrid& Grid) const override
+	virtual const FVector& Get3DPoint(const FGrid& Grid) const override
 	{
 		return Grid.GetInner3DPoint(LocalIndex);
 	}
@@ -530,17 +525,17 @@ public:
 	/**
 	 * Only for display purpose as it return a copy of the point
 	 */
-	virtual const FPoint GetPoint(EGridSpace Space, const FGrid& Grid) const override
-	{
-		switch (Space)
-		{
-		case EGridSpace::Default2D:
-		case EGridSpace::Scaled:
-		case EGridSpace::UniformScaled:
-			return Grid.GetInner2DPoint(Space, LocalIndex);
-		}
-		return FPoint::ZeroVector;
-	}
+	//virtual const FVector GetPoint(EGridSpace Space, const FGrid& Grid) const override
+	//{
+	//	switch (Space)
+	//	{
+	//	case EGridSpace::Default2D:
+	//	case EGridSpace::Scaled:
+	//	case EGridSpace::UniformScaled:
+	//		return Grid.GetInner2DPoint(Space, LocalIndex);
+	//	}
+	//	return FVector::ZeroVector;
+	//}
 
 	void OffsetId(int32 StartId)
 	{

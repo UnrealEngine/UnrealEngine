@@ -57,7 +57,7 @@ public:
 
 	void InverseOrientation();
 
-	void GetNodeIdToCoordinates(TMap<int32, const FPoint*>& NodeIdToCoordinates) const;
+	void GetNodeIdToCoordinates(TMap<int32, const FVector*>& NodeIdToCoordinates) const;
 
 };
 }

@@ -21,12 +21,12 @@ namespace ParametricMesherTool
 struct FCrossZoneElement
 {
 	const int32 VertexId;
-	FPoint2D VertexPoint2D;
+	FVector2d VertexPoint2D;
 	const double Tolerance3D;
 	const FEdgeSegment* Segment;
 	FPairOfIndex OppositeVertexIndices;
 
-	FPoint2D OppositePoint2D;
+	FVector2d OppositePoint2D;
 	FEdgeSegment* OppositeSegment;
 	double OppositePointCoordinate = -1.;
 
@@ -34,7 +34,7 @@ struct FCrossZoneElement
 
 	bool bIsSelected = false;
 
-	FCrossZoneElement(const int32 InVertexId, const FPoint2D InPoint2D, const double InTolerance3D, const FEdgeSegment* InSegment, const FPairOfIndex& InOppositeVertexIndices)
+	FCrossZoneElement(const int32 InVertexId, const FVector2d InPoint2D, const double InTolerance3D, const FEdgeSegment* InSegment, const FPairOfIndex& InOppositeVertexIndices)
 		: VertexId(InVertexId)
 		, VertexPoint2D(InPoint2D)
 		, Tolerance3D(InTolerance3D)

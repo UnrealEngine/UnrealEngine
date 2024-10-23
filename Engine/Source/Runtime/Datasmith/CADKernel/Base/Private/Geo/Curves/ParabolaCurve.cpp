@@ -13,7 +13,7 @@ TSharedPtr<FEntityGeom> FParabolaCurve::ApplyMatrix(const FMatrixH& InMatrix) co
 	return FEntity::MakeShared<FParabolaCurve>(NewMatrix, FocalDistance, Boundary, Dimension);
 }
 
-void FParabolaCurve::Offset(const FPoint& OffsetDirection)
+void FParabolaCurve::Offset(const FVector& OffsetDirection)
 {
 	FMatrixH Offset = FMatrixH::MakeTranslationMatrix(OffsetDirection);
 	Matrix *= Offset;

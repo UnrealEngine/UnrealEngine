@@ -13,7 +13,7 @@
 namespace UE::CADKernel
 { 
 
-FNURBSCurve::FNURBSCurve(int32 InDegre, const TArray<double>& InNodalVector, const TArray<FPoint>& InPoles, const TArray<double>& InWeights, int8 InDimension)
+FNURBSCurve::FNURBSCurve(int32 InDegre, const TArray<double>& InNodalVector, const TArray<FVector>& InPoles, const TArray<double>& InWeights, int8 InDimension)
 	: FCurve(InDimension)
 	, Degree(InDegre)
 	, NodalVector(InNodalVector)
@@ -37,10 +37,10 @@ FNURBSCurve::FNURBSCurve(FNurbsCurveData& NurbsCurveData)
 
 TSharedPtr<FEntityGeom> FNURBSCurve::ApplyMatrix(const FMatrixH& InMatrix) const
 {
-	TArray<FPoint> TransformedPoles;
+	TArray<FVector> TransformedPoles;
 
 	TransformedPoles.Reserve(Poles.Num());
-	for (const FPoint& Pole : Poles) 
+	for (const FVector& Pole : Poles) 
 	{
 		TransformedPoles.Emplace(InMatrix.Multiply(Pole));
 	}
@@ -48,9 +48,9 @@ TSharedPtr<FEntityGeom> FNURBSCurve::ApplyMatrix(const FMatrixH& InMatrix) const
 	return FEntity::MakeShared<FNURBSCurve>(Degree, NodalVector, TransformedPoles, Weights, Dimension);
 }
 
-void FNURBSCurve::Offset(const FPoint& OffsetDirection)
+void FNURBSCurve::Offset(const FVector& OffsetDirection)
 {
-	for (FPoint& Pole : Poles)
+	for (FVector& Pole : Poles)
 	{
 		Pole += OffsetDirection;
 	}
@@ -88,7 +88,7 @@ void FNURBSCurve::Finalize()
 		{
 			if (!FMath::IsNearlyEqual(1., FirstWeigth))
 			{
-				for (FPoint& Pole : Poles)
+				for (FVector& Pole : Poles)
 				{
 					Pole /= FirstWeigth;
 				}
@@ -127,7 +127,7 @@ void FNURBSCurve::Finalize()
 		int32 Jndex = 0;
 		if (Dimension == 2)
 		{
-			for (FPoint& Pole : Poles)
+			for (FVector& Pole : Poles)
 			{
 				HomogeneousPoles[Jndex++] = Pole.X;
 				HomogeneousPoles[Jndex++] = Pole.Y;
@@ -135,14 +135,14 @@ void FNURBSCurve::Finalize()
 		}
 		else
 		{
-			memcpy(HomogeneousPoles.GetData(), Poles.GetData(), sizeof(FPoint) * Poles.Num());
+			memcpy(HomogeneousPoles.GetData(), Poles.GetData(), sizeof(FVector) * Poles.Num());
 		}
 	}
 
 	Boundary.Set(NodalVector[Degree], NodalVector[NodalVector.Num() - 1 - Degree]);
 }
 
-void FNURBSCurve::ExtendTo(const FPoint& Point)
+void FNURBSCurve::ExtendTo(const FVector& Point)
 {
 	PolylineTools::ExtendTo(Poles, Point);
 	Finalize();
@@ -163,7 +163,7 @@ void FNURBSCurve::SetStartNodalCoordinate(double NewStartBoundary)
 void FNURBSCurve::Invert()
 {
 	{
-		TArray<FPoint> NewPoles;
+		TArray<FVector> NewPoles;
 		NewPoles.Reserve(Poles.Num());
 		for (int32 Index = Poles.Num() - 1; Index >= 0; --Index)
 		{

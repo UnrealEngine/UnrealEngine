@@ -25,7 +25,7 @@ void FCylinderSurface::InitBoundary()
 {
 }
 
-void FCylinderSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FCylinderSurface::EvaluatePoint(const FVector2d& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 
@@ -34,19 +34,19 @@ void FCylinderSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& 
 
 	if(InDerivativeOrder>0) 
 	{
-		OutPoint3D.GradientU = FPoint(Radius*(-sin(InPoint2D.X)), Radius*(cos(InPoint2D.X)), 0.0);
-		OutPoint3D.GradientV = FPoint(0.0, 0.0, 1.0);
+		OutPoint3D.GradientU = FVector(Radius*(-sin(InPoint2D.X)), Radius*(cos(InPoint2D.X)), 0.0);
+		OutPoint3D.GradientV = FVector(0.0, 0.0, 1.0);
 
 		OutPoint3D.GradientU = Matrix.MultiplyVector(OutPoint3D.GradientU);
 		OutPoint3D.GradientV = Matrix.MultiplyVector(OutPoint3D.GradientV);
 
 		if (InDerivativeOrder > 1) 
 		{
-			OutPoint3D.LaplacianU = FPoint(Radius * (-cos(InPoint2D.X)), Radius * (-sin(InPoint2D.X)), 0.0);
+			OutPoint3D.LaplacianU = FVector(Radius * (-cos(InPoint2D.X)), Radius * (-sin(InPoint2D.X)), 0.0);
 			OutPoint3D.LaplacianU = Matrix.MultiplyVector(OutPoint3D.LaplacianU);
 
-			OutPoint3D.LaplacianV = FPoint(0.0, 0.0, 0.0);
-			OutPoint3D.LaplacianUV = FPoint(0.0, 0.0, 0.0);
+			OutPoint3D.LaplacianV = FVector(0.0, 0.0, 0.0);
+			OutPoint3D.LaplacianUV = FVector(0.0, 0.0, 0.0);
 		}
 	}
 }

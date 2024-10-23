@@ -29,7 +29,7 @@ IntersectionSegmentTool::FSegment::FSegment(const FGrid& Grid, const double Tole
 {
 }
 
-IntersectionSegmentTool::FSegment::FSegment(const FGrid& Grid, const double Tolerance, const FIsoNode& StartNode, const FPoint2D& EndPoint)
+IntersectionSegmentTool::FSegment::FSegment(const FGrid& Grid, const double Tolerance, const FIsoNode& StartNode, const FVector2d& EndPoint)
 	: IntersectionToolBase::FSegment(Tolerance, StartNode.Get2DPoint(EGridSpace::UniformScaled, Grid), EndPoint)
 	, IsoSegment(nullptr)
 {

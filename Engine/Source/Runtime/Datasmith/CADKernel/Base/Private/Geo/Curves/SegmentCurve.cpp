@@ -7,13 +7,13 @@ namespace UE::CADKernel
 
 TSharedPtr<FEntityGeom> FSegmentCurve::ApplyMatrix(const FMatrixH& InMatrix) const
 {
-	FPoint TransformedStartPoint = InMatrix.Multiply(StartPoint);
-	FPoint TransformedEndPoint = InMatrix.Multiply(EndPoint);
+	FVector TransformedStartPoint = InMatrix.Multiply(StartPoint);
+	FVector TransformedEndPoint = InMatrix.Multiply(EndPoint);
 
 	return FEntity::MakeShared<FSegmentCurve>(TransformedStartPoint, TransformedEndPoint, Dimension);
 }
 
-void FSegmentCurve::Offset(const FPoint& OffsetDirection)
+void FSegmentCurve::Offset(const FVector& OffsetDirection)
 {
 	StartPoint += OffsetDirection;
 	EndPoint += OffsetDirection;

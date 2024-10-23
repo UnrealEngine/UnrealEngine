@@ -25,12 +25,11 @@ void FTabulatedCylinderSurface::ResetMarkersRecursively() const
 	GuideCurve->ResetMarkersRecursively();
 }
 
-void FTabulatedCylinderSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FTabulatedCylinderSurface::EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	const FLinearBoundary& CurveBounds = GuideCurve->GetBoundary();
 
 	FCurvePoint PointU;
-	FPoint LaplacianU;
 	GuideCurve->EvaluatePoint(CurveBounds.GetAt(InSurfacicCoordinate.X), PointU, InDerivativeOrder);
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
@@ -44,8 +43,8 @@ void FTabulatedCylinderSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordina
 		if (InDerivativeOrder > 1)
 		{
 			OutPoint3D.LaplacianU = PointU.Laplacian * FMath::Square(CurveBounds.Length());
-			OutPoint3D.LaplacianV = FPoint::ZeroVector;
-			OutPoint3D.LaplacianUV = FPoint::ZeroVector;
+			OutPoint3D.LaplacianV = FVector::ZeroVector;
+			OutPoint3D.LaplacianUV = FVector::ZeroVector;
 		}
 	}
 }
@@ -80,7 +79,7 @@ void FTabulatedCylinderSurface::EvaluatePointGrid(const FCoordinateGrid& Coordin
 		for (const FCurvePoint& Point : GuidePoints)
 		{
 			int32 Index = Undex++;
-			FPoint Normal = Point.Gradient ^ DirectorVector;
+			FVector3f Normal = (FVector3f)(Point.Gradient ^ DirectorVector);
 			for (int32 Vndex = 0; Vndex < NumV; ++Vndex)
 			{
 				OutPoints.Normals[Index] = Normal;
@@ -125,12 +124,12 @@ TSharedPtr<FEntityGeom> FTabulatedCylinderSurface::ApplyMatrix(const FMatrixH& I
 	}
 
 	double GuideUMin = GuideCurve->GetUMin();
-	FPoint Point = GuideCurve->EvaluatePoint(GuideUMin);
+	FVector Point = GuideCurve->EvaluatePoint(GuideUMin);
 	Point += DirectorVector;
 
-	FPoint TransformedPoint = InMatrix.Multiply(Point);
+	FVector TransformedPoint = InMatrix.Multiply(Point);
 	Point = StaticCastSharedPtr<FCurve>(TransformedGuideCurve)->EvaluatePoint(GuideUMin);
-	FPoint NewDirector = TransformedPoint - Point;
+	FVector NewDirector = TransformedPoint - Point;
 
 	return FEntity::MakeShared<FTabulatedCylinderSurface>(Tolerance3D, StaticCastSharedPtr<FCurve>(TransformedGuideCurve), NewDirector, Boundary[EIso::IsoV].Min, Boundary[EIso::IsoV].Max);
 }

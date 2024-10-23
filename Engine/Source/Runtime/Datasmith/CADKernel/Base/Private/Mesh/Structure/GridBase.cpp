@@ -153,7 +153,7 @@ bool FGridBase::ScaleGrid()
 		for (int32 IPointU = 0; IPointU < CuttingCount[EIso::IsoU]; ++IPointU)
 		{
 			double Length = 0;
-			FPoint LastPoint = MiddlePoints.Points3D[IPointU];
+			FVector LastPoint = MiddlePoints.Points3D[IPointU];
 			for (int32 IPointV = StartIndexUp; IPointV < CuttingCount[EIso::IsoV]; ++IPointV)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
@@ -191,7 +191,7 @@ bool FGridBase::ScaleGrid()
 		for (int32 IPointV = 0; IPointV < CuttingCount[EIso::IsoV]; ++IPointV)
 		{
 			double Length = 0;
-			FPoint LastPoint = MiddlePoints.Points3D[IPointV];
+			FVector LastPoint = MiddlePoints.Points3D[IPointV];
 			for (int32 IPointU = StartIndexUp; IPointU < CuttingCount[EIso::IsoU]; ++IPointU)
 			{
 				NumUV = IPointV * CuttingCount[EIso::IsoU] + IPointU;
@@ -217,7 +217,7 @@ bool FGridBase::ScaleGrid()
 	return true;
 }
 
-void FGridBase::TransformPoints(EGridSpace DestinationSpace, const TArray<FPoint2D>& InPointsToScale, TArray<FPoint2D>& OutTransformedPoints) const
+void FGridBase::TransformPoints(EGridSpace DestinationSpace, const TArray<FVector2d>& InPointsToScale, TArray<FVector2d>& OutTransformedPoints) const
 {
 	const FCoordinateGrid& CoordinateGrid = GetCoordinateGrid();
 
@@ -227,7 +227,7 @@ void FGridBase::TransformPoints(EGridSpace DestinationSpace, const TArray<FPoint
 	int32 IndexV = 0;
 	for (int32 Index = 0; Index < InPointsToScale.Num(); ++Index)
 	{
-		const FPoint2D& Point = InPointsToScale[Index];
+		const FVector2d& Point = InPointsToScale[Index];
 
 		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.X, IndexU);
 		ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.Y, IndexV);

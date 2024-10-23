@@ -10,10 +10,10 @@ namespace UE::CADKernel
 
 TSharedPtr<FEntityGeom> FNURBSSurface::ApplyMatrix(const FMatrixH& InMatrix) const
 {
-	TArray<FPoint> TransformedPoles;
+	TArray<FVector> TransformedPoles;
 	TransformedPoles.Reserve(Poles.Num());
 
-	for (const FPoint& Pole : Poles)
+	for (const FVector& Pole : Poles)
 	{
 		TransformedPoles.Emplace(InMatrix.Multiply(Pole));
 	}
@@ -60,7 +60,7 @@ void FNURBSSurface::Finalize()
 		{
 			if (!FMath::IsNearlyEqual(1., FirstWeigth))
 			{
-				for (FPoint& Pole : Poles)
+				for (FVector& Pole : Poles)
 				{
 					Pole /= FirstWeigth;
 				}
@@ -83,7 +83,7 @@ void FNURBSSurface::Finalize()
 	else
 	{
 		HomogeneousPoles.SetNum(Poles.Num() * 3);
-		memcpy(HomogeneousPoles.GetData(), Poles.GetData(), sizeof(FPoint) * Poles.Num());
+		memcpy(HomogeneousPoles.GetData(), Poles.GetData(), sizeof(FVector) * Poles.Num());
 	}
 
 	double UMin = UNodalVector[UDegree];
@@ -109,30 +109,29 @@ void FNURBSSurface::FillNurbs(FNurbsSurfaceHomogeneousData& NurbsData)
 	Swap(VNodalVector, NurbsData.VNodalVector);
 
 	int32 PoleCount = PoleUCount * PoleVCount;
-	
-	double* RawPolesPtr = NurbsData.HomogeneousPoles.GetData();
-	const int32 Dimension = bIsRational ? 4 : 3;
 	Poles.Reserve(PoleCount);
 
-	const int32 OffSet = Dimension * PoleVCount;
-	for (int32 Vndex = 0; Vndex < PoleVCount; ++Vndex)
+	const int32 Dimension = bIsRational ? 4 : 3;
+	const int32 UOffSet = Dimension * PoleVCount;
+	const double* HomogeneousPolesPtr = NurbsData.HomogeneousPoles.GetData();
+	for (int32 Vndex = 0, VOffset = 0; Vndex < PoleVCount; ++Vndex, VOffset += Dimension)
 	{
-		int32 RawPolesOffset = Dimension * Vndex;
-		for (int32 Undex = 0; Undex < PoleUCount; ++Undex, RawPolesOffset += OffSet)
+		const double* RawPolesPtr = HomogeneousPolesPtr + VOffset;
+		for (int32 Undex = 0; Undex < PoleUCount; ++Undex, RawPolesPtr += UOffSet)
 		{
-			Poles.Emplace(RawPolesPtr + RawPolesOffset);
+			Poles.Emplace(RawPolesPtr[0], RawPolesPtr[1], RawPolesPtr[2]);
 		}
 	}
 
 	if(bIsRational)
 	{
 		Weights.Reserve(PoleCount);
-		for (int32 Vndex = 3; Vndex < (PoleVCount * Dimension); Vndex += Dimension)
+		for (int32 Vndex = 3, VOffset = 3; Vndex < (PoleVCount * Dimension); Vndex += Dimension, VOffset += Dimension)
 		{
-			int32 RawPolesOffset = Vndex;
-			for (int32 Undex = 0; Undex < PoleUCount; ++Undex, RawPolesOffset += OffSet)
+			const double* RawPolesPtr = HomogeneousPolesPtr + VOffset;
+			for (int32 Undex = 0; Undex < PoleUCount; ++Undex, RawPolesPtr += UOffSet)
 			{
-				Weights.Emplace(RawPolesPtr[RawPolesOffset]);
+				Weights.Emplace(*RawPolesPtr);
 			}
 		}
 	}

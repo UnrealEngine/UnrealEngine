@@ -15,7 +15,7 @@ struct FNurbsCurveData
 	TArray<double> NodalVector;
 
 	TArray<double> Weights;
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 };
 
 class CADKERNEL_API FNURBSCurve : public FCurve
@@ -29,7 +29,7 @@ protected:
 	TArray<double> NodalVector;
 	TArray<double> Weights;
 
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 
 	bool bIsRational;
 
@@ -39,7 +39,7 @@ protected:
 	TArray<double> HomogeneousPoles;
 	int32 PoleDimension;
 
-	FNURBSCurve(int32 InDegree, const TArray<double>& InNodalVector, const TArray<FPoint>& InPoles, const TArray<double>& InWeights, int8 InDimension = 3);
+	FNURBSCurve(int32 InDegree, const TArray<double>& InNodalVector, const TArray<FVector>& InPoles, const TArray<double>& InWeights, int8 InDimension = 3);
 	FNURBSCurve(FNurbsCurveData& NurbsCurveData);
 
 	FNURBSCurve() = default;
@@ -80,7 +80,7 @@ public:
 		return Poles.Num();
 	}
 
-	const TArray<FPoint>& GetPoles() const
+	const TArray<FVector>& GetPoles() const
 	{
 		return Poles;
 	}
@@ -106,7 +106,7 @@ public:
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FPoint& OffsetDirection) override;
+	virtual void Offset(const FVector& OffsetDirection) override;
 
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override
 	{
@@ -123,7 +123,7 @@ public:
 		BSpline::FindNotDerivableParameters(*this, DerivativeOrder, InBoundary, OutNotDerivableCoordinates);
 	}
 
-	virtual void ExtendTo(const FPoint& DesiredPosition) override;
+	virtual void ExtendTo(const FVector& DesiredPosition) override;
 
 	void Invert();
 	void SetStartNodalCoordinate(double NewStartBoundary);

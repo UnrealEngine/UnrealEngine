@@ -23,7 +23,7 @@ protected:
 
 	TArray<double> Weights;
 
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 
 	bool bIsRational;
 
@@ -37,7 +37,7 @@ protected:
 	 * @param NodalVectorU Its size is the number of poles in U + the surface degree in U + 1 (PoleUNum + UDegre + 1)
 	 * @param NodalVectorV Its size is the number of poles in V + the surface degree in V + 1 (PoleVNum + VDegre + 1)
 	 */
-	FNURBSSurface(const double InToleranceGeometric, int32 InPoleUCount, int32 InPoleVCount, int32 InDegreU, int32 InDegreV, const TArray<double>& InNodalVectorU, const TArray<double>& InNodalVectorV, const TArray<FPoint>& InPoles)
+	FNURBSSurface(const double InToleranceGeometric, int32 InPoleUCount, int32 InPoleVCount, int32 InDegreU, int32 InDegreV, const TArray<double>& InNodalVectorU, const TArray<double>& InNodalVectorV, const TArray<FVector>& InPoles)
 		: FSurface(InToleranceGeometric)
 		, PoleUCount(InPoleUCount)
 		, PoleVCount(InPoleVCount)
@@ -56,7 +56,7 @@ protected:
 	 * @param NodalVectorU Its size is the number of poles in U + the surface degree in U + 1 (PoleUNum + UDegre + 1)
 	 * @param NodalVectorV Its size is the number of poles in V + the surface degree in V + 1 (PoleVNum + VDegre + 1)
 	 */
-	FNURBSSurface(const double InToleranceGeometric, int32 InPoleUCount, int32 InPoleVCount, int32 InDegreU, int32 InDegreV, const TArray<double>& InNodalVectorU, const TArray<double>& InNodalVectorV, const TArray<FPoint>& InPoles, const TArray<double>& InWeights)
+	FNURBSSurface(const double InToleranceGeometric, int32 InPoleUCount, int32 InPoleVCount, int32 InDegreU, int32 InDegreV, const TArray<double>& InNodalVectorU, const TArray<double>& InNodalVectorV, const TArray<FVector>& InPoles, const TArray<double>& InWeights)
 		: FSurface(InToleranceGeometric)
 		, PoleUCount(InPoleUCount)
 		, PoleVCount(InPoleVCount)
@@ -109,7 +109,7 @@ protected:
 public:
 
 
-	virtual void ValidateUVPoints(TArray<FPoint2D>& UVPoints) const
+	virtual void ValidateUVPoints(TArray<FVector2d>& UVPoints) const
 	{
 		const double ToleranceU = GetIsoTolerance(EIso::IsoU);
 		const double ToleranceV = GetIsoTolerance(EIso::IsoV);
@@ -125,7 +125,7 @@ public:
 				return false;
 			};
 
-		for (FPoint2D& UVPoint : UVPoints)
+		for (FVector2d& UVPoint : UVPoints)
 		{
 			for (const double& NodalValue : UNodalVector)
 			{
@@ -197,7 +197,7 @@ public:
 		}
 	}
 
-	const TArray<FPoint>& GetPoles() const
+	const TArray<FVector>& GetPoles() const
 	{
 		return Poles;
 	}
@@ -232,7 +232,7 @@ public:
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override
 	{
 		BSpline::EvaluatePoint(*this, InSurfacicCoordinate, OutPoint3D, InDerivativeOrder);
 	}

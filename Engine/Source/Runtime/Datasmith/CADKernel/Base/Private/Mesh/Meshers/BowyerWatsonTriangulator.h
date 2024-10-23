@@ -19,20 +19,20 @@ protected:
 	{
 		int32 VertexIndices[3];
 		double SquareRadius;
-		FPoint Center;
+		FVector Center;
 
-		FTriangle(const int32& Index0, const int32& Index1, const int32& Index2, const TArray<TPair<int32, FPoint2D>>& InVertices)
+		FTriangle(const int32& Index0, const int32& Index1, const int32& Index2, const TArray<TPair<int32, FVector2d>>& InVertices)
 		{
 			Set(Index0, Index1, Index2, InVertices);
 		}
 
-		void Set(const int32& Index0, const int32& Index1, const int32& Index2, const TArray<TPair<int32, FPoint2D>>& InVertices)
+		void Set(const int32& Index0, const int32& Index1, const int32& Index2, const TArray<TPair<int32, FVector2d>>& InVertices)
 		{
 			VertexIndices[0] = Index0;
 			VertexIndices[1] = Index1;
 			VertexIndices[2] = Index2;
 			FTriangle2D Triangle(InVertices[Index0].Value, InVertices[Index1].Value, InVertices[Index2].Value);
-			Center = Triangle.CircumCircleCenterWithSquareRadius(SquareRadius);
+			Center = FVector(Triangle.CircumCircleCenterWithSquareRadius(SquareRadius), 0.);
 		}
 	};
 
@@ -44,7 +44,7 @@ public:
 	 * @param OutEdgeVertices, the edges of the mesh. An edge is defined by the indices of its vertices
 	 * So the ith edge is defined by the vertices EdgeVertexIndices[2 * ith] and EdgeVertexIndices[2 * ith + 1]
 	 */
-	FBowyerWatsonTriangulator(TArray<TPair<int32, FPoint2D>>& InVertices, TArray<int32>& OutEdgeVertices)
+	FBowyerWatsonTriangulator(TArray<TPair<int32, FVector2d>>& InVertices, TArray<int32>& OutEdgeVertices)
 		: VerticesCount(InVertices.Num())
 		, Vertices(InVertices)
 		, EdgeVertexIndices(OutEdgeVertices)
@@ -59,13 +59,13 @@ public:
 		F3DDebugSession DelaunayDebugSession(bDisplay, TEXT("Delaunay Algo"));
 #endif // DEBUG_DELAUNAY
 
-		Vertices.Sort([](const TPair<int32, FPoint2D>& Vertex1, const TPair<int32, FPoint2D>& Vertex2) {return (Vertex1.Value.X + Vertex1.Value.Y) > (Vertex2.Value.X + Vertex2.Value.Y); });
+		Vertices.Sort([](const TPair<int32, FVector2d>& Vertex1, const TPair<int32, FVector2d>& Vertex2) {return (Vertex1.Value.X + Vertex1.Value.Y) > (Vertex2.Value.X + Vertex2.Value.Y); });
 
 #ifdef DEBUG_BOWYERWATSON
 		if (bDisplay)
 		{
 			F3DDebugSession _(TEXT("Vertices"));
-			for (const TPair<int32, FPoint2D>& Vertex : Vertices)
+			for (const TPair<int32, FVector2d>& Vertex : Vertices)
 			{
 				//F3DDebugSession _(TEXT("Vertex"));
 				DisplayPoint2DWithScale(Vertex.Value , EVisuProperty::YellowPoint, Vertex.Key);
@@ -103,7 +103,7 @@ public:
 			SelectedTriangleIndices.Reset(VerticesCount);
 			AdditionalTriangleIndices.Reset(VerticesCount);
 
-			const FPoint2D& NewVertex = Vertices[VertexIndex].Value;
+			const FVector2d& NewVertex = Vertices[VertexIndex].Value;
 
 #ifdef DEBUG_BOWYERWATSON_STEP
 			F3DDebugSession _(bDisplay, FString::Printf(TEXT("Step %d"), VIndex));
@@ -132,9 +132,9 @@ public:
 
 				for (int32 TriangleIndex = 0; TriangleIndex < TriangleSet.Num(); TriangleIndex++)
 				{
-					const FPoint2D Center = TriangleSet[TriangleIndex].Center;
+					const FVector2d Center(TriangleSet[TriangleIndex].Center.X, TriangleSet[TriangleIndex].Center.Y);
 
-					const double SquareDistanceToCenter = FPoint2D::DistSquared(Center, NewVertex);
+					const double SquareDistanceToCenter = FVector2d::DistSquared(Center, NewVertex);
 
 					const double SquareRadiusMax = TriangleSet[TriangleIndex].SquareRadius * IncreaseFactor;
 					const double SquareRadiusMin = SquareRadiusMax * ReducingFactor;
@@ -236,7 +236,7 @@ public:
 				TArray<TPair<int32, double>> BoundaryVertexToSlope;
 				for (int32 Index : BoundaryVertex)
 				{
-					FPoint2D Vertex = Vertices[Index].Value;
+					FVector2d Vertex = Vertices[Index].Value;
 					double Slope = ComputeSlope(NewVertex, Vertex);
 					BoundaryVertexToSlope.Emplace(Index, Slope);
 				}
@@ -277,7 +277,7 @@ public:
 							continue;
 						}
 
-						FPoint2D CandidateVertex = Vertices[CandidateVertexIndex].Value;
+						FVector2d CandidateVertex = Vertices[CandidateVertexIndex].Value;
 
 #ifdef DEBUG_BOWYERWATSON_STEP_2
 						if (VIndex == StopIndex)
@@ -310,11 +310,11 @@ public:
 
 						StartIndex = EndIndex == 0 ? BoundaryVertexToSlope.Num() - 1 : EndIndex - 1;
 
-						FPoint2D StartPoint = Vertices[BoundaryVertexToSlope[StartIndex].Key].Value;
+						FVector2d StartPoint = Vertices[BoundaryVertexToSlope[StartIndex].Key].Value;
 						double SlopeNewStartPlusPi = ComputeSlope(NewVertex, StartPoint) + Slope::RightSlope;
 						double SlopeStartCandidate = ComputePositiveSlope(StartPoint, CandidateVertex, SlopeNewStartPlusPi);
 
-						FPoint2D EndPoint = Vertices[BoundaryVertexToSlope[EndIndex].Key].Value;
+						FVector2d EndPoint = Vertices[BoundaryVertexToSlope[EndIndex].Key].Value;
 						double SlopeNewEndMinusPi = ComputeSlope(NewVertex, EndPoint) - Slope::RightSlope;
 						double SlopeEndCandidate = ComputePositiveSlope(EndPoint, CandidateVertex, SlopeNewEndMinusPi);
 
@@ -579,7 +579,7 @@ public:
 private:
 	int32 VerticesCount;
 
-	TArray<TPair<int32, FPoint2D>>& Vertices;
+	TArray<TPair<int32, FVector2d>>& Vertices;
 
 	/**
 	 * An edge is defined by the indices of its vertices
@@ -602,7 +602,7 @@ private:
 	void MakeBoundingMesh()
 	{
 		FAABB2D VerticesBBox;
-		for (const TPair<int32, FPoint2D>& Vertex : Vertices)
+		for (const TPair<int32, FVector2d>& Vertex : Vertices)
 		{
 			VerticesBBox += Vertex.Value;
 		}
@@ -718,11 +718,11 @@ private:
 		return true;
 	}
 
-	bool DoesTriangleContainingNewVertex(const FPoint2D& NewVertex, int32 CandiadateTriangle)
+	bool DoesTriangleContainingNewVertex(const FVector2d& NewVertex, int32 CandiadateTriangle)
 	{
-		const FPoint2D& Point0 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[0]].Value;
-		const FPoint2D& Point1 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[1]].Value;
-		const FPoint2D& Point2 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[2]].Value;
+		const FVector2d& Point0 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[0]].Value;
+		const FVector2d& Point1 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[1]].Value;
+		const FVector2d& Point2 = Vertices[TriangleSet[CandiadateTriangle].VertexIndices[2]].Value;
 		double Slope0 = ComputePositiveSlope(Point0, Point1, NewVertex);
 		double Slope1 = ComputePositiveSlope(Point1, Point2, NewVertex);
 		double Slope2 = ComputePositiveSlope(Point2, Point0, NewVertex);
@@ -733,7 +733,7 @@ private:
 		return false;
 	}
 
-	void AddTrianglesContainingNewVertexToSelectedTriangles(const FPoint2D& NewVertex, TArray<int32>& CandiadateTriangles)
+	void AddTrianglesContainingNewVertexToSelectedTriangles(const FVector2d& NewVertex, TArray<int32>& CandiadateTriangles)
 	{
 		for (int32& TriangleIndex : CandiadateTriangles)
 		{
@@ -900,17 +900,17 @@ private:
 	{
 		F3DDebugSession A(TEXT("Selected Triangles Boundary"));
 
-		FPoint2D Previous = Vertices[VertexToSlop[VertexToSlop.Num() - 1].Key].Value;
+		FVector2d Previous = Vertices[VertexToSlop[VertexToSlop.Num() - 1].Key].Value;
 		for (int Index = 0; Index < VertexToSlop.Num(); ++Index)
 		{
-			FPoint2D VertexPoint = Vertices[VertexToSlop[Index].Key].Value;
+			FVector2d VertexPoint = Vertices[VertexToSlop[Index].Key].Value;
 			DisplayPoint(VertexPoint * DisplayScale, EVisuProperty::GreenPoint);
 			DisplaySegment(VertexPoint * DisplayScale, Previous * DisplayScale, 0, EVisuProperty::GreenCurve);
 			Previous = VertexPoint;
 		}
 	}
 
-	void DisplayLocalVoronoiDiagram(const FPoint2D& CandidateVertex, const FPoint2D& NewVertex, const FPoint2D& StartPoint, const FPoint2D& EndPoint)
+	void DisplayLocalVoronoiDiagram(const FVector2d& CandidateVertex, const FVector2d& NewVertex, const FVector2d& StartPoint, const FVector2d& EndPoint)
 	{
 		F3DDebugSession B(TEXT("Voronoi Diagram"));
 		{
@@ -925,11 +925,11 @@ private:
 			F3DDebugSession A(TEXT("Start"));
 			DisplayPoint(StartPoint * DisplayScale, EVisuProperty::YellowPoint);
 
-			FPoint2D Normal = NewVertex - StartPoint;
+			FVector2d Normal = NewVertex - StartPoint;
 			constexpr double HalfPi = -DOUBLE_PI / 2.;
 			Normal.Normalize();
-			FPoint2D Tangent = Normal.Rotate(HalfPi) * 1000.;
-			FPoint2D TangentPoint = StartPoint + Tangent;
+			FVector2d Tangent = Normal.Rotate(HalfPi) * 1000.;
+			FVector2d TangentPoint = StartPoint + Tangent;
 
 			DisplaySegment(StartPoint * DisplayScale, TangentPoint * DisplayScale, 1, EVisuProperty::YellowCurve);
 			DisplaySegment(NewVertex * DisplayScale, StartPoint * DisplayScale, 1, EVisuProperty::YellowCurve);
@@ -944,11 +944,11 @@ private:
 			F3DDebugSession A(TEXT("End"));
 			DisplayPoint(EndPoint * DisplayScale, EVisuProperty::OrangePoint);
 
-			FPoint2D Normal = NewVertex - EndPoint;
+			FVector2d Normal = NewVertex - EndPoint;
 			constexpr double HalfPi = DOUBLE_PI / 2.;
 			Normal.Normalize();
-			FPoint2D Tangent = Normal.Rotate(HalfPi) * 1000.;
-			FPoint2D TangentPoint = EndPoint + Tangent;
+			FVector2d Tangent = Normal.Rotate(HalfPi) * 1000.;
+			FVector2d TangentPoint = EndPoint + Tangent;
 
 			DisplaySegment(EndPoint * DisplayScale, TangentPoint * DisplayScale, 1, EVisuProperty::OrangeCurve);
 			DisplaySegment(NewVertex * DisplayScale, EndPoint * DisplayScale, 1, EVisuProperty::OrangeCurve);

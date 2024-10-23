@@ -121,7 +121,7 @@ void FGrid::GetPreferredUVCuttingParametersFromLoops(FCuttingGrid& CuttingParame
 					continue;
 				}
 
-				const TArray<FPoint>& EdgeMeshNodes = EdgeMesh->GetNodeCoordinates();
+				const TArray<FVector>& EdgeMeshNodes = EdgeMesh->GetNodeCoordinates();
 				if (EdgeMeshNodes.Num() == 0)
 				{
 					continue;
@@ -140,7 +140,7 @@ void FGrid::GetPreferredUVCuttingParametersFromLoops(FCuttingGrid& CuttingParame
 				ProjectedPointCoords.Add(Edge->GetBoundary().GetMax());
 			}
 
-			TArray<FPoint2D> EdgePoints2D;
+			TArray<FVector2d> EdgePoints2D;
 			Edge->Approximate2DPoints(ProjectedPointCoords, EdgePoints2D);
 
 			for (int32 Index = 0; Index < EdgePoints2D.Num(); ++Index)
@@ -220,8 +220,8 @@ void FGrid::FindPointsCloseToLoop()
 	int32 Index[2] = { 1, 1 };
 	int32 GlobalIndex = 1;
 
-	const FPoint2D* PointA = nullptr;
-	const FPoint2D* PointB = nullptr;
+	const FVector2d* PointA = nullptr;
+	const FVector2d* PointB = nullptr;
 
 	// Find start index
 	TFunction<void(EIso)> FindPointAIndex = [&](EIso Iso)
@@ -356,7 +356,7 @@ void FGrid::FindPointsCloseToLoop()
 
 	double ABv = 0.;
 	double ABu = 0.;
-	for (const TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+	for (const TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 	{
 		PointA = &Loop.Last();
 
@@ -449,8 +449,8 @@ void FGrid::RemovePointsCloseToLoop()
 
 	struct FGridSegment
 	{
-		const FPoint2D* StartPoint;
-		const FPoint2D* EndPoint;
+		const FVector2d* StartPoint;
+		const FVector2d* EndPoint;
 		double StartPointWeight;
 		double EndPointWeight;
 		double UMin;
@@ -458,7 +458,7 @@ void FGrid::RemovePointsCloseToLoop()
 		double UMax;
 		double VMax;
 
-		FGridSegment(const FPoint2D& SPoint, const FPoint2D& EPoint)
+		FGridSegment(const FVector2d& SPoint, const FVector2d& EPoint)
 			: StartPoint(&SPoint)
 			, EndPoint(&EPoint)
 		{
@@ -495,13 +495,13 @@ void FGrid::RemovePointsCloseToLoop()
 	TArray<FGridSegment> LoopSegments;
 	{
 		int32 SegmentNum = 0;
-		for (const TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+		for (const TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 		{
 			SegmentNum += Loop.Num();
 		}
 		LoopSegments.Reserve(SegmentNum);
 
-		for (TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+		for (TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 		{
 			for (int32 Index = 0; Index < Loop.Num() - 1; ++Index)
 			{
@@ -599,7 +599,7 @@ void FGrid::RemovePointsCloseToLoop()
 	for (const int32& SortedIndex : SortedPointIndexes)
 	{
 		int32 Index = IndexOfPointsNearAndInsideLoop[SortedIndex];
-		const FPoint2D& Point2D = Points2D[EGridSpace::UniformScaled][Index];
+		const FVector2d& Point2D = Points2D[EGridSpace::UniformScaled][Index];
 
 		double DeltaU;
 		double DeltaV;
@@ -640,10 +640,10 @@ void FGrid::RemovePointsCloseToLoop()
 			}
 
 			double Coordinate;
-			FPoint2D Projection = ProjectPointOnSegment(Point2D, *Segment.StartPoint, *Segment.EndPoint, Coordinate, /*bRestrictCoodinateToInside*/ true);
+			FVector2d Projection = ProjectPointOnSegment<FVector2d>(Point2D, *Segment.StartPoint, *Segment.EndPoint, Coordinate, /*bRestrictCoodinateToInside*/ true);
 
 			// If Projected point is in the oval center on Point2D => the node is too close
-			FPoint2D ProjectionToPoint = (Point2D - Projection).GetAbs();
+			FVector2d ProjectionToPoint = (Point2D - Projection).GetAbs();
 
 			if (ProjectionToPoint.X > DeltaU * 0.05 || ProjectionToPoint.Y > DeltaV * 0.05)
 			{
@@ -661,10 +661,10 @@ void FGrid::RemovePointsCloseToLoop()
  * The normal is swap if StartPoint is too close to the Boundary
  * The norm of the normal is defined as 1/20 of the parallel boundary Length
  */
-void ScaleAndSwap(FPoint2D& Normal, const FPoint2D& StartPoint, const FSurfacicBoundary& Boundary)
+void ScaleAndSwap(FVector2d& Normal, const FVector2d& StartPoint, const FSurfacicBoundary& Boundary)
 {
 	Normal.Normalize();
-	FPoint2D MainDirection = Normal;
+	FVector2d MainDirection = Normal;
 	MainDirection.X /= Boundary[EIso::IsoU].Length();
 	MainDirection.Y /= Boundary[EIso::IsoV].Length();
 
@@ -700,13 +700,13 @@ void ScaleAndSwap(FPoint2D& Normal, const FPoint2D& StartPoint, const FSurfacicB
 /**
  * Displace loop nodes inside to avoid that the nodes are outside the surface Boundary, so outside the grid
  */
-void SlightlyDisplacedPolyline(TArray<FPoint2D>& D2Points, const FSurfacicBoundary& Boundary)
+void SlightlyDisplacedPolyline(TArray<FVector2d>& D2Points, const FSurfacicBoundary& Boundary)
 {
-	FPoint2D Normal;
+	FVector2d Normal;
 	for (int32 Index = 0; Index < D2Points.Num() - 1; ++Index)
 	{
-		const FPoint2D Tangent = D2Points[Index + 1] - D2Points[Index];
-		Normal = FPoint2D(-Tangent.Y, Tangent.X);
+		const FVector2d Tangent = D2Points[Index + 1] - D2Points[Index];
+		Normal = FVector2d(-Tangent.Y, Tangent.X);
 
 		ScaleAndSwap(Normal, D2Points[Index], Boundary);
 		D2Points[Index] += Normal;
@@ -725,10 +725,10 @@ void FGrid::GetMeshOfLoop(const FTopologicalLoop& Loop)
 		LoopNodeCount += Edge.Entity->GetLinkActiveEdge()->GetMesh()->GetNodeCount() + 2;
 	}
 
-	TArray<FPoint2D>& Loop2D = FaceLoops2D[EGridSpace::Default2D].Emplace_GetRef();
+	TArray<FVector2d>& Loop2D = FaceLoops2D[EGridSpace::Default2D].Emplace_GetRef();
 	Loop2D.Empty(LoopNodeCount);
 
-	TArray<FPoint>& Loop3D = FaceLoops3D.Emplace_GetRef();
+	TArray<FVector>& Loop3D = FaceLoops3D.Emplace_GetRef();
 	Loop3D.Reserve(LoopNodeCount);
 
 	TArray<FVector3f>& LoopNormals = NormalsOfFaceLoops.Emplace_GetRef();
@@ -776,7 +776,7 @@ void FGrid::GetMeshOfLoop(const FTopologicalLoop& Loop)
 
 			CuttingPolyline.Points3D.Init(ActiveEdge->GetStartBarycenter(), CuttingPolyline.Coordinates.Num());
 
-			TArray<FPoint2D> D2Points = CuttingPolyline.Points2D;
+			TArray<FVector2d> D2Points = CuttingPolyline.Points2D;
 			const FSurfacicBoundary& Boundary = Edge->GetCurve()->GetCarrierSurface()->GetBoundary();
 			// to compute the normals, the 2D points are slightly displaced perpendicular to the curve
 			SlightlyDisplacedPolyline(D2Points, Boundary);
@@ -786,7 +786,7 @@ void FGrid::GetMeshOfLoop(const FTopologicalLoop& Loop)
 		{
 			if (EdgeCuttingPointCoordinates.IsEmpty())
 			{
-				const TArray<FPoint>& MeshVertex3D = ActiveEdge->GetOrCreateMesh(MeshModel).GetNodeCoordinates();
+				const TArray<FVector>& MeshVertex3D = ActiveEdge->GetOrCreateMesh(MeshModel).GetNodeCoordinates();
 				TArray<double> ProjectedPointCoords;
 
 				CuttingPolyline.Coordinates.Reserve(MeshVertex3D.Num() + 2);
@@ -938,7 +938,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 	// Return the mesh defined by the node index
 	TFunction<void(const FThinZoneSide&, TArray<int32>&)> GetThinZoneSideMesh = [this](const FThinZoneSide& Side, TArray<int32>& MeshIndices)
 	{
-		FAddMeshNodeFunc AddMeshNode = [&MeshIndices](int32 NodeIndice, const FPoint2D& MeshNode2D, double MeshingTolerance, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
+		FAddMeshNodeFunc AddMeshNode = [&MeshIndices](int32 NodeIndice, const FVector2d& MeshNode2D, double MeshingTolerance, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
 		{
 			if (MeshIndices.IsEmpty() || MeshIndices.Last() != NodeIndice)
 			{
@@ -973,7 +973,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 		return false;
 	};
 
-	TFunction<void(const TArray<int32>&, TArray<FPoint2D>&)> GetThinZoneMeshCoordinates = [&NodeIdsOfLoops = NodeIdsOfFaceLoops, &Loops2D = FaceLoops2D, &FindLoopAndNodeIndex](const TArray<int32>& ThinZoneNodeIds, TArray<FPoint2D>& ThinZonePoints)
+	TFunction<void(const TArray<int32>&, TArray<FVector2d>&)> GetThinZoneMeshCoordinates = [&NodeIdsOfLoops = NodeIdsOfFaceLoops, &Loops2D = FaceLoops2D, &FindLoopAndNodeIndex](const TArray<int32>& ThinZoneNodeIds, TArray<FVector2d>& ThinZonePoints)
 	{
 		ThinZonePoints.Reset(ThinZoneNodeIds.Num());
 
@@ -1012,7 +1012,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 		}
 	};
 
-	TFunction<void(TArray<FPoint2D>&)> RemoveDuplicatedNode = [](TArray<FPoint2D>& ThinZoneMesh)
+	TFunction<void(TArray<FVector2d>&)> RemoveDuplicatedNode = [](TArray<FVector2d>& ThinZoneMesh)
 	{
 		if (ThinZoneMesh.Num() > 1)
 		{
@@ -1020,7 +1020,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 			constexpr double Tolerance = DOUBLE_SMALL_NUMBER;
 			for (int32 Index = ThinZoneMesh.Num() - 1; Index > 0; --Index)
 			{
-				double SquareDist = FPoint2D::DistSquared(ThinZoneMesh[Index - 1], ThinZoneMesh[Index]);
+				double SquareDist = FVector2d::DistSquared(ThinZoneMesh[Index - 1], ThinZoneMesh[Index]);
 				if (SquareDist < Tolerance)
 				{
 					ThinZoneMesh.RemoveAt(Index);
@@ -1028,7 +1028,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 			}
 			if (ThinZoneMesh.Num() > 2)
 			{
-				double SquareDist = FPoint2D::DistSquared(ThinZoneMesh[0], ThinZoneMesh.Last());
+				double SquareDist = FVector2d::DistSquared(ThinZoneMesh[0], ThinZoneMesh.Last());
 				if (SquareDist < Tolerance)
 				{
 					ThinZoneMesh.RemoveAt(ThinZoneMesh.Num() - 1);
@@ -1051,7 +1051,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 
 	if (FirstSideIsClosed && SecondSideIsClosed)
 	{
-		TArray<FPoint2D>& ThinZoneMesh = FaceLoops2D[EGridSpace::UniformScaled].Emplace_GetRef();
+		TArray<FVector2d>& ThinZoneMesh = FaceLoops2D[EGridSpace::UniformScaled].Emplace_GetRef();
 		GetThinZoneMeshCoordinates(ThinZoneNodeIds, ThinZoneMesh);
 		RemoveDuplicatedNode(ThinZoneMesh);
 		ThinZoneNodeIds.Reset();
@@ -1068,7 +1068,7 @@ void FGrid::GetMeshOfThinZone(const FThinZone2D& ThinZone)
 		return;
 	}
 
-	TArray<FPoint2D>& ThinZoneMesh = FaceLoops2D[EGridSpace::UniformScaled].Emplace_GetRef();
+	TArray<FVector2d>& ThinZoneMesh = FaceLoops2D[EGridSpace::UniformScaled].Emplace_GetRef();
 	GetThinZoneMeshCoordinates(ThinZoneNodeIds, ThinZoneMesh);
 	RemoveDuplicatedNode(ThinZoneMesh);
 
@@ -1124,9 +1124,9 @@ bool FGrid::GetMeshOfLoops()
 
 	// Fit loops to Surface bounds.
 	const FSurfacicBoundary& Bounds = Face.GetBoundary();
-	for (TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::Default2D])
+	for (TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::Default2D])
 	{
-		for (FPoint2D& Point : Loop)
+		for (FVector2d& Point : Loop)
 		{
 			Bounds.MoveInsideIfNot(Point);
 		}
@@ -1137,9 +1137,9 @@ bool FGrid::GetMeshOfLoops()
 	UniformScaleBounds[IsoV].Set(UniformCuttingCoordinates[IsoV][0], UniformCuttingCoordinates[IsoV].Last());
 
 	// Fit loops in UniformScaled to UniformScale bounds.
-	for (TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+	for (TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 	{
-		for (FPoint2D& Point : Loop)
+		for (FVector2d& Point : Loop)
 		{
 			UniformScaleBounds.MoveInsideIfNot(Point);
 		}
@@ -1162,9 +1162,9 @@ void FGrid::ScaleLoops()
 
 	for (int32 IndexBoudnary = 0; IndexBoudnary < FaceLoops2D[EGridSpace::Default2D].Num(); ++IndexBoudnary)
 	{
-		const TArray<FPoint2D>& Loop = FaceLoops2D[EGridSpace::Default2D][IndexBoudnary];
-		TArray<FPoint2D>& ScaledLoop = FaceLoops2D[EGridSpace::Scaled][IndexBoudnary];
-		TArray<FPoint2D>& UniformScaledLoop = FaceLoops2D[EGridSpace::UniformScaled][IndexBoudnary];
+		const TArray<FVector2d>& Loop = FaceLoops2D[EGridSpace::Default2D][IndexBoudnary];
+		TArray<FVector2d>& ScaledLoop = FaceLoops2D[EGridSpace::Scaled][IndexBoudnary];
+		TArray<FVector2d>& UniformScaledLoop = FaceLoops2D[EGridSpace::UniformScaled][IndexBoudnary];
 
 		ScaledLoop.SetNum(Loop.Num());
 		UniformScaledLoop.SetNum(Loop.Num());
@@ -1173,7 +1173,7 @@ void FGrid::ScaleLoops()
 		int32 IndexV = 0;
 		for (int32 Index = 0; Index < Loop.Num(); ++Index)
 		{
-			const FPoint2D& Point = Loop[Index];
+			const FVector2d& Point = Loop[Index];
 
 			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoU], Point.X, IndexU);
 			ArrayUtils::FindCoordinateIndex(CoordinateGrid[EIso::IsoV], Point.Y, IndexV);
@@ -1247,9 +1247,9 @@ void FGrid::FindInnerFacePoints()
 	{
 		int32 IndexV = 0;
 		int32 IndexU = 0;
-		for (TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+		for (TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 		{
-			for (FPoint2D& Point : Loop)
+			for (FVector2d& Point : Loop)
 			{
 				while (IndexV != 0 && (Point.Y < UniformCuttingCoordinates[EIso::IsoV][IndexV]))
 				{
@@ -1316,12 +1316,12 @@ void FGrid::FindInnerFacePoints()
 	}
 
 	// Intersection along U axis
-	for (const TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+	for (const TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 	{
-		const FPoint2D* FirstSegmentPoint = &Loop.Last();
-		for (const FPoint2D& LoopPoint : Loop)
+		const FVector2d* FirstSegmentPoint = &Loop.Last();
+		for (const FVector2d& LoopPoint : Loop)
 		{
-			const FPoint2D* SecondSegmentPoint = &LoopPoint;
+			const FVector2d* SecondSegmentPoint = &LoopPoint;
 			double UMin = FirstSegmentPoint->X;
 			double VMin = FirstSegmentPoint->Y;
 			double Umax = SecondSegmentPoint->X;
@@ -1333,8 +1333,8 @@ void FGrid::FindInnerFacePoints()
 			// AB^AP = ABu*(Pv-Av) - ABv*(Pu-Au)
 			// AB^AP = Pv*ABu - Pu*ABv + Au*ABv - Av*ABu
 			// AB^AP = Pv*ABu - Pu*ABv + AuABVMinusAvABu
-			FPoint2D PointA;
-			FPoint2D PointB;
+			FVector2d PointA;
+			FVector2d PointB;
 			if (FirstSegmentPoint->Y < SecondSegmentPoint->Y)
 			{
 				PointA = *FirstSegmentPoint;
@@ -1406,12 +1406,12 @@ void FGrid::FindInnerFacePoints()
 	}
 
 	// Intersection along V axis
-	for (const TArray<FPoint2D>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
+	for (const TArray<FVector2d>& Loop : FaceLoops2D[EGridSpace::UniformScaled])
 	{
-		const FPoint2D* FirstSegmentPoint = &Loop.Last();
-		for (const FPoint2D& LoopPoint : Loop)
+		const FVector2d* FirstSegmentPoint = &Loop.Last();
+		for (const FVector2d& LoopPoint : Loop)
 		{
-			const FPoint2D* SecondSegmentPoint = &LoopPoint;
+			const FVector2d* SecondSegmentPoint = &LoopPoint;
 			double UMin = FirstSegmentPoint->X;
 			double VMin = FirstSegmentPoint->Y;
 			double Umax = SecondSegmentPoint->X;
@@ -1423,8 +1423,8 @@ void FGrid::FindInnerFacePoints()
 			// AB^AP = ABu*(Pv-Av) - ABv*(Pu-Au)
 			// AB^AP = Pv*ABu - Pu*ABv + Au*ABv - Av*ABu
 			// AB^AP = Pv*ABu - Pu*ABv + AuABVMinusAvABu
-			FPoint2D PointA;
-			FPoint2D PointB;
+			FVector2d PointA;
+			FVector2d PointB;
 			if (FirstSegmentPoint->X < SecondSegmentPoint->X)
 			{
 				PointA = *FirstSegmentPoint;

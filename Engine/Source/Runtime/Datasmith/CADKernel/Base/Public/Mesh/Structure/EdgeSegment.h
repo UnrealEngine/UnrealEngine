@@ -23,7 +23,7 @@ class FEdgeSegment : public FHaveStates
 private:
 	FTopologicalEdge* Edge;
 	double Coordinates[2];
-	FPoint2D USSPoints[2]; // in Uniform Scaled space
+	FVector2d USSPoints[2]; // in Uniform Scaled space
 
 	FEdgeSegment* NextSegment;
 	FEdgeSegment* PreviousSegment;
@@ -59,7 +59,7 @@ public:
 
 	virtual ~FEdgeSegment() = default;
 
-	void SetBoundarySegment(bool bInIsInnerLoop, FTopologicalEdge* InEdge, double InStartU, double InEndU, const FPoint2D& InStartPoint, const FPoint2D& InEndPoint)
+	void SetBoundarySegment(bool bInIsInnerLoop, FTopologicalEdge* InEdge, double InStartU, double InEndU, const FVector2d& InStartPoint, const FVector2d& InEndPoint)
 	{
 		if (bInIsInnerLoop)
 		{
@@ -76,7 +76,7 @@ public:
 		ClosedSegment = nullptr;
 
 		SquareDistanceToClosedSegment = HUGE_VAL;
-		Length = FPoint2D::Distance(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
+		Length = FVector2d::Distance(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 
 		Id = ++LastId;
 		ChainIndex = Ident::Undefined;
@@ -152,7 +152,7 @@ public:
 	/**
 	 * @return Center of the segment in uniform scaled space
 	 */
-	FPoint2D GetCenter() const
+	FVector2d GetCenter() const
 	{
 		return (USSPoints[ELimit::Start] + USSPoints[ELimit::End]) * 0.5;
 	}
@@ -160,7 +160,7 @@ public:
 	/**
 	 * @return Point a parameter U of the segment in uniform scaled space
 	 */
-	FPoint2D ComputeEdgePoint(double EdgeParamU) const
+	FVector2d ComputeEdgePoint(double EdgeParamU) const
 	{
 		double SegmentParamS = (EdgeParamU - Coordinates[ELimit::Start]) / (Coordinates[ELimit::End] - Coordinates[ELimit::Start]);
 		return USSPoints[ELimit::Start] + (USSPoints[ELimit::End] - USSPoints[ELimit::Start]) * SegmentParamS;
@@ -169,7 +169,7 @@ public:
 	/**
 	 * @return the extremity Point of the segment in uniform scaled space
 	 */
-	const FPoint2D& GetExtemity(const ELimit Limit) const
+	const FVector2d& GetExtemity(const ELimit Limit) const
 	{
 		return USSPoints[Limit];
 	}
@@ -205,7 +205,7 @@ public:
 	/**
 	 * Compute the slope of the Segment defined by the two input points according to this.
 	 */
-	double ComputeUnorientedSlopeOf(const FPoint2D& Middle, const FPoint2D& Projection) const 
+	double ComputeUnorientedSlopeOf(const FVector2d& Middle, const FVector2d& Projection) const 
 	{
 		double ReferenceSlope = ComputeSlope(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 		return ComputeUnorientedSlope(Projection, Middle, ReferenceSlope);
@@ -214,7 +214,7 @@ public:
 	/**
 	 * Compute the slope of the Segment defined by the two input points according to this.
 	 */
-	double ComputeOrientedSlopeOf(const FPoint2D& Middle, const FPoint2D& Projection) const
+	double ComputeOrientedSlopeOf(const FVector2d& Middle, const FVector2d& Projection) const
 	{
 		double ReferenceSlope = ComputeSlope(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 		return ComputeOrientedSlope(Projection, Middle, ReferenceSlope);
@@ -279,9 +279,9 @@ public:
 		return FMath::Abs(Coordinates[ELimit::End] - Coordinates[ELimit::Start]) * DeltaLength / Length;
 	}
 
-	FPoint2D ProjectPoint(const FPoint2D& PointToProject, double& SegmentU) const
+	FVector2d ProjectPoint(const FVector2d& PointToProject, double& SegmentU) const
 	{
-		return ProjectPointOnSegment(PointToProject, USSPoints[ELimit::Start], USSPoints[ELimit::End], SegmentU, true);
+		return ProjectPointOnSegment<FVector2d>(PointToProject, USSPoints[ELimit::Start], USSPoints[ELimit::End], SegmentU, true);
 	}
 
 private:

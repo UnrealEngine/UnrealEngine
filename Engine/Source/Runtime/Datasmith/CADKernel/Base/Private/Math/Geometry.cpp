@@ -23,9 +23,9 @@ struct FIntersectionContext
 {
 	const FSegment2D& SegmentAB;
 	const FSegment2D& SegmentCD;
-	const FPoint2D AB;
-	const FPoint2D CD;
-	const FPoint2D CA;
+	const FVector2d AB;
+	const FVector2d CD;
+	const FVector2d CA;
 
 	double NormAB = 0;
 	double NormCD = 0;
@@ -60,7 +60,7 @@ constexpr double MaxValue(bool OnlyInside)
 	return OnlyInside ? 1. - DOUBLE_KINDA_SMALL_NUMBER : 1. + DOUBLE_KINDA_SMALL_NUMBER;
 }
 
-bool ConfirmIntersectionWhenNearlyCoincident(const FPoint2D& AB, const FPoint2D& AC, const FPoint2D& AD, const double NormAB)
+bool ConfirmIntersectionWhenNearlyCoincident(const FVector2d& AB, const FVector2d& AC, const FVector2d& AD, const double NormAB)
 {
 	double HeightC = (AB ^ AC) / NormAB;
 	double HeightD = (AB ^ AD) / NormAB;
@@ -76,12 +76,12 @@ bool ConfirmIntersectionWhenNearlyCoincident(const FIntersectionContext& Context
 {
 	if (Context.NormAB > Context.NormCD)
 	{
-		const FPoint2D DA = Context.SegmentAB[0] - Context.SegmentCD[1];
+		const FVector2d DA = Context.SegmentAB[0] - Context.SegmentCD[1];
 		return ConfirmIntersectionWhenNearlyCoincident(Context.AB, Context.CA, DA, Context.NormAB);
 	}
 	else
 	{
-		const FPoint2D CB = Context.SegmentAB[1] - Context.SegmentCD[0];
+		const FVector2d CB = Context.SegmentAB[1] - Context.SegmentCD[0];
 		return ConfirmIntersectionWhenNearlyCoincident(Context.CD, Context.CA, CB, Context.NormCD);
 	}
 }
@@ -89,24 +89,24 @@ bool ConfirmIntersectionWhenNearlyCoincident(const FIntersectionContext& Context
 }
 
 
-double ComputeCurvature(const FPoint& Gradient, const FPoint& Laplacian)
+double ComputeCurvature(const FVector& Gradient, const FVector& Laplacian)
 {
-	const FPoint GradientCopy = Gradient.GetSafeNormal();
-	const FPoint LaplacianCopy = Laplacian.GetSafeNormal();
-	const FPoint Normal = GradientCopy ^ LaplacianCopy;
+	const FVector GradientCopy = Gradient.GetSafeNormal();
+	const FVector LaplacianCopy = Laplacian.GetSafeNormal();
+	const FVector Normal = GradientCopy ^ LaplacianCopy;
 	return (Normal.Length() * Laplacian.Length()) / (Gradient.Length() * Gradient.Length());
 }
 
-double ComputeCurvature(const FPoint& Normal, const FPoint& Gradient, const FPoint& Laplacian)
+double ComputeCurvature(const FVector& Normal, const FVector& Gradient, const FVector& Laplacian)
 {
-	const FPoint GradientCopy = Gradient.GetSafeNormal();
-	const FPoint LaplacianCopy = Laplacian.GetSafeNormal();
-	const FPoint NormalCopy = Normal.GetSafeNormal();
-	const FPoint Coef = (LaplacianCopy ^ GradientCopy) ^ NormalCopy;
+	const FVector GradientCopy = Gradient.GetSafeNormal();
+	const FVector LaplacianCopy = Laplacian.GetSafeNormal();
+	const FVector NormalCopy = Normal.GetSafeNormal();
+	const FVector Coef = (LaplacianCopy ^ GradientCopy) ^ NormalCopy;
 	return (Coef.Length() * Laplacian.Length()) / Gradient.SquaredLength();
 }
 
-void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, const TArray<TArray<FPoint2D>>& Loops, TArray<double>& OutIntersections)
+void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, const TArray<TArray<FVector2d>>& Loops, TArray<double>& OutIntersections)
 {
 	TArray<double> LocalIntersections;
 	LocalIntersections.Reserve(8);
@@ -114,7 +114,7 @@ void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, con
 	const int32 UIndex = Iso == EIso::IsoU ? 0 : 1;
 	const int32 VIndex = Iso == EIso::IsoU ? 1 : 0;
 
-	TFunction<void(const FPoint2D&, const FPoint2D&)> ComputeIntersection = [&](const FPoint2D& Point1, const FPoint2D& Point2)
+	TFunction<void(const FVector2d&, const FVector2d&)> ComputeIntersection = [&](const FVector2d& Point1, const FVector2d& Point2)
 	{
 		if (IsoParameter > Point1[UIndex] && IsoParameter <= Point2[UIndex])
 		{
@@ -123,10 +123,10 @@ void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, con
 		}
 	};
 
-	for (const TArray<FPoint2D>& Loop : Loops)
+	for (const TArray<FVector2d>& Loop : Loops)
 	{
-		const FPoint2D* Point1 = &Loop.Last();
-		for (const FPoint2D& Point2 : Loop)
+		const FVector2d* Point1 = &Loop.Last();
+		for (const FVector2d& Point2 : Loop)
 		{
 			if (!FMath::IsNearlyEqual((*Point1)[UIndex], Point2[UIndex]))
 			{
@@ -201,9 +201,9 @@ bool DoIntersect(const FSegment2D& SegmentAB, const FSegment2D& SegmentCD, TFunc
 	{
 		// double check with normalized vectors
 		{
-			FPoint2D NormalizedAB = Context.AB;
-			FPoint2D NormalizedCD = Context.CD;
-			FPoint2D NormalizedCA = Context.CA;
+			FVector2d NormalizedAB = Context.AB;
+			FVector2d NormalizedCD = Context.CD;
+			FVector2d NormalizedCA = Context.CA;
 
 			NormalizedAB.Normalize(Context.NormAB);
 			NormalizedCD.Normalize(Context.NormCD);

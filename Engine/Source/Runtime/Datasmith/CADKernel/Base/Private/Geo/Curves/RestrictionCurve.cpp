@@ -5,15 +5,15 @@
 namespace UE::CADKernel
 {
 
-void FRestrictionCurve::ExtendTo(const FPoint2D& Point)
+void FRestrictionCurve::ExtendTo(const FVector2d& Point)
 {
 	Curve2D->ExtendTo(Point);
 	EvaluateSurfacicPolyline(Polyline);
 }
 
-void FRestrictionCurve::Offset2D(const FPoint2D& Offset)
+void FRestrictionCurve::Offset2D(const FVector2d& Offset)
 {
-	Curve2D->Offset(Offset);
+	Curve2D->Offset(FVector(Offset, 0.));
 	EvaluateSurfacicPolyline(Polyline);
 }
 

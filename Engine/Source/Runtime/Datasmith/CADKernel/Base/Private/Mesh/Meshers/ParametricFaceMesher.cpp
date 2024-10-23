@@ -355,10 +355,10 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 
 	FThinZoneSide& FrontSide = SideToConstrain.GetFrontThinZoneSide();
 
-	TMap<int32, FPoint2D> ExistingMeshNodes;
+	TMap<int32, FVector2d> ExistingMeshNodes;
 	TArray<FCrossZoneElement> CrossZoneElements;
 
-	FAddMeshNodeFunc AddToCrossZoneElements = [&CrossZoneElements](const int32 NodeIndice, const FPoint2D& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
+	FAddMeshNodeFunc AddToCrossZoneElements = [&CrossZoneElements](const int32 NodeIndice, const FVector2d& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
 	{
 		if (CrossZoneElements.Num() && CrossZoneElements.Last().VertexId >= 0 && CrossZoneElements.Last().VertexId == NodeIndice)
 		{
@@ -370,7 +370,7 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 		}
 	};
 
-	FAddMeshNodeFunc AddToExistingMeshNodes = [&ExistingMeshNodes](const int32 NodeIndice, const FPoint2D& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
+	FAddMeshNodeFunc AddToExistingMeshNodes = [&ExistingMeshNodes](const int32 NodeIndice, const FVector2d& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
 	{
 		ExistingMeshNodes.Emplace(NodeIndice, MeshNode2D);
 	};
@@ -395,7 +395,7 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 	{
 		if (CrossZoneElement.OppositeVertexIndices[0] >= 0)
 		{
-			FPoint2D* OppositeVertex = ExistingMeshNodes.Find(CrossZoneElement.OppositeVertexIndices[0]);
+			FVector2d* OppositeVertex = ExistingMeshNodes.Find(CrossZoneElement.OppositeVertexIndices[0]);
 			if (OppositeVertex)
 			{
 				CrossZoneElement.OppositePoint2D = *OppositeVertex;
@@ -405,11 +405,11 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 		}
 
 		double MinSquareThickness = MaxSquareThickness;
-		FPoint2D ClosePoint;
+		FVector2d ClosePoint = FVector2d::ZeroVector;
 		FEdgeSegment* CloseSegment = nullptr;
 		double ClosePointCoordinate = -1;
 
-		const FPoint2D MeshNodeCoordinate = CrossZoneElement.VertexPoint2D;
+		const FVector2d MeshNodeCoordinate = CrossZoneElement.VertexPoint2D;
 
 		for (FEdgeSegment& Segment : SideToConstrain.GetSegments())
 		{
@@ -422,9 +422,9 @@ void FParametricFaceMesher::DefineImposedCuttingPointsBasedOnOtherSideMesh(FThin
 			}
 
 			double CoordSegmentU;
-			FPoint2D Projection = Segment.ProjectPoint(MeshNodeCoordinate, CoordSegmentU);
+			FVector2d Projection = Segment.ProjectPoint(MeshNodeCoordinate, CoordSegmentU);
 
-			const double SquareDistance = FPoint2D::DistSquared(MeshNodeCoordinate, Projection);
+			const double SquareDistance = FVector2d::DistSquared(MeshNodeCoordinate, Projection);
 			if (MinSquareThickness > SquareDistance)
 			{
 				FEdgeSegment* SegmentPtr = &Segment;
@@ -697,7 +697,7 @@ void FParametricFaceMesher::Mesh(FTopologicalEdge& InEdge, bool bFinalMeshing)
 	}
 
 	// Add Edge intersection with inner surface grid Iso
-	FPoint2D ExtremityTolerances = InEdge.GetCurve()->GetExtremityTolerances(EdgeBounds);
+	FVector2d ExtremityTolerances = InEdge.GetCurve()->GetExtremityTolerances(EdgeBounds);
 	double EdgeTolerance = FMath::Min(ExtremityTolerances[0], ExtremityTolerances[1]);
 	if (!EdgeIntersectionWithIsoU_Coordinates.IsEmpty())
 	{
@@ -900,7 +900,7 @@ bool FParametricFaceMesher::MeshPlanarFace()
 	TArray<FGeneralPolygon2d> PolygonsOut;
 	PolygonsOut.Reserve(Face.GetLoops().Num());
 
-	const TArray<TArray<FPoint2D>>& Loops2D = Grid.GetLoops2D(EGridSpace::Default2D);
+	const TArray<TArray<FVector2d>>& Loops2D = Grid.GetLoops2D(EGridSpace::Default2D);
 	const TArray<TSharedPtr<FTopologicalLoop>>& Loops = Face.GetLoops();
 	ensureCADKernel(Loops.Num() == Loops2D.Num());
 
@@ -908,10 +908,10 @@ bool FParametricFaceMesher::MeshPlanarFace()
 	bool bOuterIsCW = false;
 	for (int32 Index = 0; Index < Loops.Num(); ++Index)
 	{
-		const TArray<FPoint2D>& PointList = Loops2D[Index];
+		const TArray<FVector2d>& PointList = Loops2D[Index];
 		TArray<FVector2d> VertexList;
 		VertexList.Reserve(PointList.Num());
-		for (const FPoint2D& Point : PointList)
+		for (const FVector2d& Point : PointList)
 		{
 			VertexList.Emplace(Point.X, Point.Y);
 		}
@@ -947,7 +947,7 @@ bool FParametricFaceMesher::MeshPlanarFace()
 
 	FFaceMesh& FaceMesh = Face.GetOrCreateMesh(MeshModel);
 
-	TArray<FPoint>& NodeCoordinates = FaceMesh.GetNodeCoordinates();
+	TArray<FVector>& NodeCoordinates = FaceMesh.GetNodeCoordinates();
 	TArray<int32>& TrianglesVerticesIndex = FaceMesh.TrianglesVerticesIndex;
 	TArray<int32>& VerticesGlobalIndex = FaceMesh.VerticesGlobalIndex;
 	TArray<FVector3f>& Normals = FaceMesh.Normals;
@@ -995,9 +995,9 @@ bool FParametricFaceMesher::MeshPlanarFace()
 		int32 Index = StartIndex;
 		for (const FVector2d& Vertex : Vertices)
 		{
-			FPoint Point;
+			FVector Point;
 			FVector3f Normal;
-			CarrierSurface.EvaluatePointAndNormal(FPoint2D(Vertex.X, Vertex.Y), Point, Normal);
+			CarrierSurface.EvaluatePointAndNormal(FVector2d(Vertex.X, Vertex.Y), Point, Normal);
 			
 			NodeCoordinates.Emplace(Point);
 			Normals.Emplace(Normal);

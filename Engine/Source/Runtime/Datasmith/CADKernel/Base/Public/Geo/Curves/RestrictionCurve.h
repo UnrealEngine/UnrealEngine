@@ -94,7 +94,7 @@ public:
 	 * Fast computation of the point in the parametric space of the carrier surface.
 	 * This approximation is based on FSurfacicPolyline::Polyline
 	 */
-	FPoint2D Approximate2DPoint(double InCoordinate) const
+	FVector2d Approximate2DPoint(double InCoordinate) const
 	{
 		return Polyline.Approximate2DPoint(InCoordinate);
 	}
@@ -103,17 +103,17 @@ public:
 	 * Fast computation of the point in the parametric space of the carrier surface.
 	 * This approximation is based on FSurfacicPolyline::Polyline
 	 */
-	FPoint Approximate3DPoint(double InCoordinate) const
+	FVector Approximate3DPoint(double InCoordinate) const
 	{
 		return Polyline.Approximate3DPoint(InCoordinate);
 	}
 
-	FPoint GetTangentAt(double InCoordinate) const
+	FVector GetTangentAt(double InCoordinate) const
 	{
 		return Polyline.GetTangentAt(InCoordinate);
 	}
 
-	FPoint2D GetTangent2DAt(double InCoordinate) const
+	FVector2d GetTangent2DAt(double InCoordinate) const
 	{
 		return Polyline.GetTangent2DAt(InCoordinate);
 	}
@@ -122,7 +122,7 @@ public:
 	 * Fast computation of the point in the parametric space of the carrier surface.
 	 * This approximation is based on FSurfacicPolyline::Polyline
 	 */
-	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FPoint2D>& OutPoints) const
+	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FVector2d>& OutPoints) const
 	{
 		return Polyline.Approximate2DPoints(InCoordinates, OutPoints);
 	}
@@ -131,7 +131,7 @@ public:
 	 * Fast computation of the 3D point of the curve.
 	 * This approximation is based on FSurfacicPolyline::Polyline
 	 */
-	void Approximate3DPoints(const TArray<double>& InCoordinates, TArray<FPoint>& OutPoints) const
+	void Approximate3DPoints(const TArray<double>& InCoordinates, TArray<FVector>& OutPoints) const
 	{
 		return Polyline.Approximate3DPoints(InCoordinates, OutPoints);
 	}
@@ -160,7 +160,7 @@ public:
 	 * Project a set of points of a twin curve on the 3D polyline and return the coordinate of the projected point
 	 * @param ToleranceOfProjection: Max error between the both curve to stop the search of projection of a point 
 	 */
-	void ProjectTwinCurvePoints(const FLinearBoundary& InBoundary, const TArray<FPoint>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoords, double ToleranceOfProjection) const
+	void ProjectTwinCurvePoints(const FLinearBoundary& InBoundary, const TArray<FVector>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoords, double ToleranceOfProjection) const
 	{
 		Polyline.ProjectCoincidentalPolyline(InBoundary, InPointsToProject, bSameOrientation, OutProjectedPointCoords, ToleranceOfProjection);
 	}
@@ -207,7 +207,7 @@ public:
 		return Polyline.ComputeLinearToleranceAt(Tolerance, MinLinearTolerance, Index);
 	}
 
-	FPoint2D GetExtremityTolerances(const FLinearBoundary& InBoundary)
+	FVector2d GetExtremityTolerances(const FLinearBoundary& InBoundary)
 	{
 		FDichotomyFinder Finder(Polyline.GetCoordinates());
 		const int32 StartIndex = Finder.Find(InBoundary.Min);
@@ -215,7 +215,7 @@ public:
 
 		const double Tolerance = GetCarrierSurface()->Get3DTolerance();
 
-		FPoint2D ExtremityTolerance;
+		FVector2d ExtremityTolerance;
 		ExtremityTolerance[0] = Polyline.ComputeLinearToleranceAt(Tolerance, MinLinearTolerance, StartIndex);
 		ExtremityTolerance[1] = Polyline.ComputeLinearToleranceAt(Tolerance, MinLinearTolerance, EndIndex);
 		return ExtremityTolerance;
@@ -260,19 +260,19 @@ public:
 		return Polyline.GetLength(InBoundary);
 	}
 
-	void ExtendTo(const FPoint2D& Point) override;
+	void ExtendTo(const FVector2d& Point) override;
 
 	bool IsIso(EIso Iso, double ErrorTolerance = DOUBLE_SMALL_NUMBER) const
 	{
 		return Polyline.IsIso(Iso, ErrorTolerance);
 	}
 
-	void Offset2D(const FPoint2D& OffsetDirection);
+	void Offset2D(const FVector2d& OffsetDirection);
 
 	/**
 	 * must not be call
 	 */
-	virtual void Offset(const FPoint& OffsetDirection) override
+	virtual void Offset(const FVector& OffsetDirection) override
 	{
 		ensureCADKernel(false);
 	}

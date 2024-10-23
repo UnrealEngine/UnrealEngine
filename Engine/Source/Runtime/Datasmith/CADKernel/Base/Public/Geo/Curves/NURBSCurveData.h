@@ -15,7 +15,7 @@ struct FNurbsCurveData
 	TArray<double> NodalVector;
 
 	TArray<double> Weights;
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 };
 } // namespace UE::CADKernel
 

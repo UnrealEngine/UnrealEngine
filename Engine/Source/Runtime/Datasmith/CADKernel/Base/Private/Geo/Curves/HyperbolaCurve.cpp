@@ -10,7 +10,7 @@ TSharedPtr<FEntityGeom> FHyperbolaCurve::ApplyMatrix(const FMatrixH& InMatrix) c
 	return FEntity::MakeShared<FHyperbolaCurve>(NewMatrix, SemiMajorAxis, SemiImaginaryAxis, Boundary);
 }
 
-void FHyperbolaCurve::Offset(const FPoint& OffsetDirection)
+void FHyperbolaCurve::Offset(const FVector& OffsetDirection)
 {
 	FMatrixH Offset = FMatrixH::MakeTranslationMatrix(OffsetDirection);
 	Matrix *= Offset;

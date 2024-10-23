@@ -15,7 +15,7 @@ namespace UE::CADKernel::CurveUtilities
 	template<class T>
 	bool GetCurvePoles(const T& Curve, TArray<FVector>& PolesOut)
 	{
-		const TArray<FPoint>& Poles = Curve.GetPoles();
+		const TArray<FVector>& Poles = Curve.GetPoles();
 		const int32 PoleCount = Poles.Num();
 
 		PolesOut.Reserve(PoleCount);
@@ -24,7 +24,7 @@ namespace UE::CADKernel::CurveUtilities
 		{
 			for (int32 Index = 0; Index < PoleCount; ++Index)
 			{
-				const FPoint& Pole = Poles[Index];
+				const FVector& Pole = Poles[Index];
 				PolesOut.Add(FVector(Pole.X, Pole.Y, 0.f));
 			}
 		}
@@ -32,7 +32,7 @@ namespace UE::CADKernel::CurveUtilities
 		{
 			for (int32 Index = 0; Index < PoleCount; ++Index)
 			{
-				const FPoint& Pole = Poles[Index];
+				const FVector& Pole = Poles[Index];
 				PolesOut.Add(FVector(Pole.X, Pole.Y, Pole.Z));
 			}
 		}
@@ -98,11 +98,11 @@ namespace UE::CADKernel::CurveUtilities
 			const FSegmentCurve& Segment = static_cast<const FSegmentCurve&>(Curve);
 			Poles.Reserve(2);
 			{
-				const FPoint& Point = Segment.GetStartPoint();
+				const FVector& Point = Segment.GetStartPoint();
 				Poles.Emplace(Point.X, Point.Y, Point.Z);
 			}
 			{
-				const FPoint& Point = Segment.GetEndPoint();
+				const FVector& Point = Segment.GetEndPoint();
 				Poles.Emplace(Point.X, Point.Y, Point.Z);
 			}
 		}
@@ -110,12 +110,12 @@ namespace UE::CADKernel::CurveUtilities
 
 		case ECurve::Polyline3D:
 		{
-			GetPolylinePoints<FPoint, FCurvePoint>(static_cast<const TPolylineCurve<FPoint, FCurvePoint>&>(Curve), Poles);
+			GetPolylinePoints<FVector, FCurvePoint>(static_cast<const TPolylineCurve<FVector, FCurvePoint>&>(Curve), Poles);
 		}
 
 		case ECurve::Polyline2D:
 		{
-			GetPolylinePoints<FPoint2D, FCurvePoint2D>(static_cast<const TPolylineCurve<FPoint2D, FCurvePoint2D>&>(Curve), Poles);
+			GetPolylinePoints<FVector2d, FCurvePoint2D>(static_cast<const TPolylineCurve<FVector2d, FCurvePoint2D>&>(Curve), Poles);
 		}
 		break;
 
@@ -148,12 +148,12 @@ namespace UE::CADKernel::CurveUtilities
 
 		const FSurfacicPolyline& Polyline = Curve.GetPolyline();
 
-		const TArray<FPoint2D>& Point2Ds = Polyline.Get2DPoints();
+		const TArray<FVector2d>& Point2Ds = Polyline.Get2DPoints();
 
 		TArray<FVector2d> SurfacicPoints;
 		SurfacicPoints.Reserve(Point2Ds.Num());
 
-		for (const FPoint2D& Point2D : Point2Ds)
+		for (const FVector2d& Point2D : Point2Ds)
 		{
 			SurfacicPoints.Emplace(Point2D.X, Point2D.Y);
 		}
@@ -167,12 +167,12 @@ namespace UE::CADKernel::CurveUtilities
 
 		const FSurfacicPolyline& Polyline = Curve.GetPolyline();
 
-		const TArray<FPoint>& Point3Ds = Polyline.GetPoints();
+		const TArray<FVector>& Point3Ds = Polyline.GetPoints();
 
 		TArray<FVector> Points;
 		Points.Reserve(Point3Ds.Num());
 
-		for (const FPoint& Point : Point3Ds)
+		for (const FVector& Point : Point3Ds)
 		{
 			Points.Emplace(Point.X, Point.Y, Point.Z);
 		}
@@ -209,12 +209,12 @@ namespace UE::CADKernel::CurveUtilities
 
 		case ECurve::Polyline3D:
 		{
-			return static_cast<const TPolylineCurve<FPoint, FCurvePoint>&>(Curve).GetPolylinePoints().Num();
+			return static_cast<const TPolylineCurve<FVector, FCurvePoint>&>(Curve).GetPolylinePoints().Num();
 		}
 
 		case ECurve::Polyline2D:
 		{
-			return static_cast<const TPolylineCurve<FPoint2D, FCurvePoint2D>&>(Curve).GetPolylinePoints().Num();
+			return static_cast<const TPolylineCurve<FVector2d, FCurvePoint2D>&>(Curve).GetPolylinePoints().Num();
 		}
 
 		default:

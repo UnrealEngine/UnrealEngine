@@ -21,7 +21,7 @@ protected:
 	int32 StartNodeId;
 	int32 LastNodeIndex;
 
-	TArray<FPoint> NodeCoordinates;
+	TArray<FVector> NodeCoordinates;
 	int32 MeshModelIndex;
 
 public:
@@ -47,12 +47,12 @@ public:
 		return EEntity::Mesh;
 	}
 
-	TArray<FPoint>& GetNodeCoordinates()
+	TArray<FVector>& GetNodeCoordinates()
 	{
 		return NodeCoordinates;
 	}
 
-	const TArray<FPoint>& GetNodeCoordinates() const
+	const TArray<FVector>& GetNodeCoordinates() const
 	{
 		return NodeCoordinates;
 	}

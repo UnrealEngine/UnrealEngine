@@ -130,8 +130,8 @@ bool FCycleTriangulator::FindTheCycleToMesh(FIsoSegment* Segment, bool bOrientat
 	FIsoNode* EndNode = bOrientation ? &Segment->GetSecondNode() : &Segment->GetFirstNode();
 	FIsoNode* Node = EndNode;
 
-	const FPoint2D* PreviousPoint2D = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D* NodePoint2D = &Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* PreviousPoint2D = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* NodePoint2D = &Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 	double PreviousSlop = ComputeSlope(*NodePoint2D, *PreviousPoint2D);
 
@@ -145,7 +145,7 @@ bool FCycleTriangulator::FindTheCycleToMesh(FIsoSegment* Segment, bool bOrientat
 	for (FIsoSegment* NextSegment = FindNextSegment(Segment, Node, GetSlopeAtEndNode);; NextSegment = FindNextSegment(NextSegment, Node, GetSlopeAtEndNode))
 	{
 		FIsoNode* NextNode = &NextSegment->GetOtherNode(Node);
-		const FPoint2D& NextPoint2D = NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& NextPoint2D = NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double NextSlop = ComputeSlope(*NodePoint2D, NextPoint2D);
 		double NodeSlop = TransformIntoPositiveSlope(PreviousSlop - NextSlop);
@@ -197,7 +197,7 @@ bool FCycleTriangulator::FindTheCycleToMesh(FIsoSegment* Segment, bool bOrientat
 	return true;
 }
 
-bool IsCycleInsideCandidate(const FPoint2D& Candidate, const FPoint2D& Start, const FPoint2D& End, const FPoint2D& Next, TFunction<double(double)> ConvertSlope)
+bool IsCycleInsideCandidate(const FVector2d& Candidate, const FVector2d& Start, const FVector2d& End, const FVector2d& Next, TFunction<double(double)> ConvertSlope)
 {
 	const double StartEndSlop = ComputeSlope(Start, End);
 	const double StartCandidateSlope = ComputeSlope(Start, Candidate);
@@ -237,18 +237,18 @@ bool FCycleTriangulator::FindTheBestAcuteTriangle()
 
 	int32 Index = -1;
 	FIsoNode* CandidateNode = nullptr;
-	const FPoint2D* CandidatePoint = nullptr;
+	const FVector2d* CandidatePoint = nullptr;
 
 	int32 StartId = -1;
 	FIsoNode* NewSegmentStart = nullptr;
-	const FPoint2D* StartPoint = nullptr;
+	const FVector2d* StartPoint = nullptr;
 
 	int32 EndId = -1;
 	FIsoNode* NewSegmentEnd = nullptr;
-	const FPoint2D* EndPoint = nullptr;
+	const FVector2d* EndPoint = nullptr;
 
-	const FPoint2D* NextPoint;
-	const FPoint2D* PrevPoint;
+	const FVector2d* NextPoint;
+	const FVector2d* PrevPoint;
 
 	TFunction<void()> SetFinalCandidate = [&]()
 	{
@@ -365,8 +365,8 @@ bool FCycleTriangulator::FindCandidateNodes(int32 StartIndex)
 	FirstSideStartNode = SubCycleNodes[FirstSideStartIndex];
 	FirstSideEndNode = SubCycleNodes[FirstSideEndIndex];
 
-	const FPoint2D& StartPoint2D = FirstSideStartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D& EndPoint2D = FirstSideEndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& StartPoint2D = FirstSideStartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& EndPoint2D = FirstSideEndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 	// StartMaxSlope and EndMaxSlope are at most equal to 4, because if the slop with candidate node is biggest to 4, the new triangle will be inverted
 	double StartReferenceSlope = ComputePositiveSlope(StartPoint2D, EndPoint2D, 0);
@@ -381,7 +381,7 @@ bool FCycleTriangulator::FindCandidateNodes(int32 StartIndex)
 
 		FIsoNode* Node = SubCycleNodes[Index];
 
-		const FPoint2D& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 		double SlopeAtStartNode = GetSlopeAtStartNode(StartPoint2D, NodePoint2D, StartReferenceSlope);
 		double SlopeAtEndNode = GetSlopeAtEndNode(EndPoint2D, NodePoint2D, EndReferenceSlope);
 
@@ -482,9 +482,9 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 	bool bIsDegeneratedDueToLength = false;
 	int32 CandidateIntersectionCount = 0;
 
-	const FPoint2D& StartPoint2D = FirstSideStartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D& EndPoint2D = FirstSideEndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	double NewSegmentSquareLength2500 = FPoint2D::DistSquared(StartPoint2D, EndPoint2D) * 2500; // need to check if the length of the sides are not disproportionate
+	const FVector2d& StartPoint2D = FirstSideStartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& EndPoint2D = FirstSideEndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	double NewSegmentSquareLength2500 = FVector2d::DistSquared(StartPoint2D, EndPoint2D) * 2500; // need to check if the length of the sides are not disproportionate
 
 #ifdef DEBUG_FIND_THE_BEST_CANDIDATE_NODE
 	static int32 BestCandidateNode = 0;
@@ -540,7 +540,7 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 		FCandidateNode* CNode = NodeIntersection.Key;
 		FIsoNode* Node = CNode->Node;
 
-		const FPoint2D& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double PointCriteria = IsoTriangulatorImpl::IsoscelesCriteriaMax(StartPoint2D, EndPoint2D, NodePoint2D);
 
@@ -554,8 +554,8 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 		}
 #endif
 
-		double CEndSquareDistance = FPoint2D::DistSquared(StartPoint2D, NodePoint2D);
-		double CStartSquareDistance = FPoint2D::DistSquared(EndPoint2D, NodePoint2D);
+		double CEndSquareDistance = FVector2d::DistSquared(StartPoint2D, NodePoint2D);
+		double CStartSquareDistance = FVector2d::DistSquared(EndPoint2D, NodePoint2D);
 
 		// if the previous candidate and the current candidate is Degenerated Due To Length, the previous is preferred
 		if (bIsDegeneratedDueToLength && IsDegeneratedDueToLength(CEndSquareDistance, CStartSquareDistance))
@@ -669,10 +669,10 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 	};
 #endif
 
-	TFunction<void(FCandidateNode*, const double, const FPoint2D&, double, double) > CompareCandidateAtSegmentNode = [&CandidateNode, &Grid = Grid](FCandidateNode* NewCandidate, const double CloseLimit, const FPoint2D& SegmentPoint2D, double CandidateToSegmentSquareDistance, double SlopeDiffAtSegmentExtremity)
+	TFunction<void(FCandidateNode*, const double, const FVector2d&, double, double) > CompareCandidateAtSegmentNode = [&CandidateNode, &Grid = Grid](FCandidateNode* NewCandidate, const double CloseLimit, const FVector2d& SegmentPoint2D, double CandidateToSegmentSquareDistance, double SlopeDiffAtSegmentExtremity)
 	{
-		const FPoint2D& NodePoint2D = NewCandidate->Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const double CFirstSquareDistance = FPoint2D::DistSquared(SegmentPoint2D, NodePoint2D) * 2.;
+		const FVector2d& NodePoint2D = NewCandidate->Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const double CFirstSquareDistance = FVector2d::DistSquared(SegmentPoint2D, NodePoint2D) * 2.;
 
 		if (SlopeDiffAtSegmentExtremity < CloseLimit && CFirstSquareDistance < CandidateToSegmentSquareDistance)
 		{
@@ -761,8 +761,8 @@ void FCycleTriangulator::ValidateAddNodesAccordingSlopeWithSide(FAdditionalIso& 
 {
 	constexpr double TooSmallSlope = Slope::FiveDegree;
 
-	const FPoint2D& StartPoint = Side.StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D& EndPoint = Side.EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& StartPoint = Side.StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& EndPoint = Side.EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 	const double SlopeStartEnd = ComputeSlope(StartPoint, EndPoint);
 
 	for (int32 Index = 0; Index < 2; ++Index)
@@ -772,7 +772,7 @@ void FCycleTriangulator::ValidateAddNodesAccordingSlopeWithSide(FAdditionalIso& 
 		{
 			continue;
 		}
-		const FPoint2D& CandidatePoint = Candidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& CandidatePoint = Candidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
 		const double SlopeStartCandidate = ComputeSlope(StartPoint, CandidatePoint);
 		const double SlopeEndCandidate = ComputeSlope(EndPoint, CandidatePoint);
 
@@ -978,12 +978,12 @@ bool FCycleTriangulator::ValidComplementaryNodeOrDeleteIt(FAdditionalIso& Side, 
 		return CandidateIndex ? NextIndex(Index) : PreviousIndex(Index);
 	};
 
-	const FPoint2D& CandidatePoint = Candidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D& OppositePoint = OppositeNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& CandidatePoint = Candidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& OppositePoint = OppositeNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 	const int32 TestPointIndex = NextFunc(OppositeIndex);
 	const FIsoNode* TestNode = SubCycleNodes[TestPointIndex];
-	const FPoint2D& TestPoint = TestNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& TestPoint = TestNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 #ifdef DEBUG_VALID_COMPLEMENTARY_NODE
 	if (Grid.bDisplay)
@@ -1030,11 +1030,11 @@ bool FCycleTriangulator::IsInnerSideSegmentInsideCycle(FAdditionalIso& Side)
 {
 	TFunction<bool(const FIsoNode*, const FIsoNode*, const FIsoNode*, const FIsoNode*)> IsInside = [&](const FIsoNode* P, const FIsoNode* A, const FIsoNode* N, const FIsoNode* B) -> bool
 	{
-		const FPoint2D& PPoint = P->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& NPoint = N->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& PPoint = P->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& NPoint = N->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-		const FPoint2D& APoint = A->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& BPoint = B->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& APoint = A->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& BPoint = B->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double SlopeAP = ComputeSlope(APoint, PPoint);
 		double SlopeAN = ComputeSlope(APoint, NPoint);
@@ -1179,10 +1179,10 @@ void FCycleTriangulator::ComputeSideCandidateEquilateralCriteria(FAdditionalIso&
 	if (Side.CandidateNodeCount() == 1)
 	{
 		int32 Index = Side.Nodes[0] ? 0 : 1;
-		const FPoint2D& SideBStartPoint = Side.StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);;
-		const FPoint2D& SideBEndPoint = Side.EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);;
+		const FVector2d& SideBStartPoint = Side.StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);;
+		const FVector2d& SideBEndPoint = Side.EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);;
 		const FIsoNode* SideBCandidate = Side.Nodes[Index];
-		const FPoint2D& SideBCandidatePoint = SideBCandidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& SideBCandidatePoint = SideBCandidate->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		const double SideBCriteria = IsoTriangulatorImpl::EquilateralSlopeCriteria(SideBStartPoint, SideBCandidatePoint, SideBEndPoint);
 		Side.EquilateralCriteria[Index] = SideBCriteria;
@@ -1194,10 +1194,10 @@ void FCycleTriangulator::ComputeSideCandidateEquilateralCriteria(FAdditionalIso&
 		const FIsoNode* Candidate0 = Side.Nodes[0];
 		const FIsoNode* Candidate1 = Side.Nodes[1];
 
-		const FPoint2D& StartPoint = StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& EndPoint = EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& Candidate0Point = Candidate0->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& Candidate1Point = Candidate1->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& StartPoint = StartNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& EndPoint = EndNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& Candidate0Point = Candidate0->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& Candidate1Point = Candidate1->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		Side.EquilateralCriteria[0] = IsoTriangulatorImpl::EquilateralSlopeCriteria(StartPoint, Candidate0Point, Candidate1Point);
 		Side.EquilateralCriteria[1] = IsoTriangulatorImpl::EquilateralSlopeCriteria(Candidate0Point, Candidate1Point, EndPoint);
@@ -1397,7 +1397,7 @@ void MeshTriangle(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 
 void MeshQuadrilateral(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 {
-	const FPoint2D* NodeCoordinates[4];
+	const FVector2d* NodeCoordinates[4];
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		NodeCoordinates[Index] = &Nodes[Index]->Get2DPoint(EGridSpace::UniformScaled, Grid);
@@ -1448,7 +1448,7 @@ void MeshQuadrilateral(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 void MeshPentagon(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 {
 	double TriangleSlopes[10];
-	const FPoint2D* NodeCoordinates[5];
+	const FVector2d* NodeCoordinates[5];
 	for (int32 Index = 0; Index < 5; ++Index)
 	{
 		NodeCoordinates[Index] = &Nodes[Index]->Get2DPoint(EGridSpace::UniformScaled, Grid);
@@ -1667,8 +1667,8 @@ bool FCycleTriangulator::CanCycleBeMeshed()
 
 FIsoSegment* FCycleTriangulator::FindNextSegment(const FIsoSegment* StartSegment, const FIsoNode* StartNode, SlopeMethod GetSlope) const
 {
-	const FPoint2D& StartPoint = StartNode->Get2DPoint(Space, Grid);
-	const FPoint2D& EndPoint = (StartSegment->IsFirstNode(StartNode)) ? StartSegment->GetSecondNode().Get2DPoint(Space, Grid) : StartSegment->GetFirstNode().Get2DPoint(Space, Grid);
+	const FVector2d& StartPoint = StartNode->Get2DPoint(Space, Grid);
+	const FVector2d& EndPoint = (StartSegment->IsFirstNode(StartNode)) ? StartSegment->GetSecondNode().Get2DPoint(Space, Grid) : StartSegment->GetFirstNode().Get2DPoint(Space, Grid);
 
 #ifdef DEBUG_FIND_NEXTSEGMENT
 	F3DDebugSession G(bDisplayStar, TEXT("FindNextSegment"));
@@ -1689,7 +1689,7 @@ FIsoSegment* FCycleTriangulator::FindNextSegment(const FIsoSegment* StartSegment
 
 	for (FIsoSegment* Segment : StartNode->GetConnectedSegments())
 	{
-		const FPoint2D& OtherPoint = (Segment->IsFirstNode(StartNode)) ? Segment->GetSecondNode().Get2DPoint(Space, Grid) : Segment->GetFirstNode().Get2DPoint(Space, Grid);
+		const FVector2d& OtherPoint = (Segment->IsFirstNode(StartNode)) ? Segment->GetSecondNode().Get2DPoint(Space, Grid) : Segment->GetFirstNode().Get2DPoint(Space, Grid);
 
 		double Slope = GetSlope(StartPoint, OtherPoint, ReferenceSlope);
 		if (Slope < SMALL_NUMBER_SQUARE) Slope = 8;

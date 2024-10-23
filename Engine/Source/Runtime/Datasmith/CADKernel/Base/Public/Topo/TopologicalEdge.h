@@ -125,7 +125,7 @@ private:
 	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2, const FLinearBoundary& InBoundary);
 	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2);
 	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const FLinearBoundary& InBoundary);
-	FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FPoint2D& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FPoint2D& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
+	FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
 
 	FTopologicalEdge() = default;
 
@@ -157,7 +157,7 @@ public:
 	/**
 	 * Build an edge to connect two vertices carried by a 2d segment
 	 */
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FSurface>& InSurface, const FPoint2D& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FPoint2D& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
+	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
 
 	/**
 	 * To check the build edge before returning it or return TSharedPtr<FTopologicalEdge>() if the edge is not valid
@@ -423,8 +423,8 @@ public:
 	void SetStartVertex(const double NewCoordinate);
 	void SetEndVertex(const double NewCoordinate);
 
-	void SetStartVertex(const double NewCoordinate, const FPoint& NewPoint3D);
-	void SetEndVertex(const double NewCoordinate, const FPoint& NewPoint3D);
+	void SetStartVertex(const double NewCoordinate, const FVector& NewPoint3D);
+	void SetEndVertex(const double NewCoordinate, const FVector& NewPoint3D);
 
 	// ======   Boundary Function   ======
 
@@ -446,7 +446,7 @@ public:
 	/**
 	 * @return the 3d coordinate of the start vertex (the barycenter of the twin vertices)
 	 */
-	FPoint GetStartBarycenter()
+	FVector GetStartBarycenter()
 	{
 		return StartVertex->GetBarycenter();
 	}
@@ -454,7 +454,7 @@ public:
 	/**
 	 * @return the 3d coordinate of the end vertex (the barycenter of the twin vertices)
 	 */
-	FPoint GetEndBarycenter()
+	FVector GetEndBarycenter()
 	{
 		return EndVertex->GetBarycenter();
 	}
@@ -462,7 +462,7 @@ public:
 	/**
 	 * @return the 3d coordinate of the start vertex (prefer GetStartBarycenter)
 	 */
-	FPoint GetStartCoordinate()
+	FVector GetStartCoordinate()
 	{
 		return StartVertex->GetCoordinates();
 	}
@@ -470,13 +470,13 @@ public:
 	/**
 	 * @return the 3d coordinate of the end vertex (prefer GetEndBarycenter)
 	 */
-	FPoint GetEndCoordinate()
+	FVector GetEndCoordinate()
 	{
 		return EndVertex->GetCoordinates();
 	}
 
-	void GetTangentsAtExtremities(FPoint& StartTangent, FPoint& EndTangent, bool bForward) const;
-	void GetTangentsAtExtremities(FPoint& StartTangent, FPoint& EndTangent, EOrientation Orientation) const
+	void GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, bool bForward) const;
+	void GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, EOrientation Orientation) const
 	{
 		GetTangentsAtExtremities(StartTangent, EndTangent, Orientation == EOrientation::Front);
 	}
@@ -670,7 +670,7 @@ public:
 	/**
 	 * Approximation of 3D points compute with carrier surface 3D polyline
 	 */
-	void ApproximatePoints(const TArray<double>& InCoordinates, TArray<FPoint>& OutPoints) const
+	void ApproximatePoints(const TArray<double>& InCoordinates, TArray<FVector>& OutPoints) const
 	{
 		Curve->Approximate3DPoints(InCoordinates, OutPoints);
 	}
@@ -678,7 +678,7 @@ public:
 	/**
 	 * Approximation of 2D point defined by its coordinate compute with carrier surface 2D polyline
 	 */
-	FPoint Approximate2DPoint(const double InCoordinate) const
+	FVector2d Approximate2DPoint(const double InCoordinate) const
 	{
 		return Curve->Approximate2DPoint(InCoordinate);
 	}
@@ -686,7 +686,7 @@ public:
 	/**
 	 * Approximation of 2D points defined by its coordinates compute with carrier surface 2D polyline
 	 */
-	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FPoint2D>& OutPoints) const
+	void Approximate2DPoints(const TArray<double>& InCoordinates, TArray<FVector2d>& OutPoints) const
 	{
 		Curve->Approximate2DPoints(InCoordinates, OutPoints);
 	}
@@ -699,12 +699,12 @@ public:
 		Curve->ApproximatePolyline(Polyline);
 	}
 
-	FPoint GetTangentAt(const double InCoordinate) const
+	FVector GetTangentAt(const double InCoordinate) const
 	{
 		return Curve->GetTangentAt(InCoordinate);
 	}
 
-	FPoint2D GetTangent2DAt(const double InCoordinate) const
+	FVector2d GetTangent2DAt(const double InCoordinate) const
 	{
 		return Curve->GetTangent2DAt(InCoordinate);
 	}
@@ -712,8 +712,8 @@ public:
 	/**
 	 * Return the tangent at the input vertex
 	 */
-	FPoint GetTangentAt(const FTopologicalVertex& InVertex);
-	FPoint2D GetTangent2DAt(const FTopologicalVertex& InVertex);
+	FVector GetTangentAt(const FTopologicalVertex& InVertex);
+	FVector2d GetTangent2DAt(const FTopologicalVertex& InVertex);
 
 	/**
 	 * Project Point (2D or 3D) on the polyline (2D or 3D) and return the coordinate of the projected point
@@ -727,7 +727,7 @@ public:
 	/**
 	 * Project a set of points on the 3D polyline and return the coordinate of the projected point
 	 */
-	void ProjectPoints(const TArray<FPoint>& InPointsToProject, TArray<double>& OutProjectedPointCoords, TArray<FPoint>& OutProjectedPoints) const
+	void ProjectPoints(const TArray<FVector>& InPointsToProject, TArray<double>& OutProjectedPointCoords, TArray<FVector>& OutProjectedPoints) const
 	{
 		Curve->ProjectPoints(Boundary, InPointsToProject, OutProjectedPointCoords, OutProjectedPoints);
 	}
@@ -735,7 +735,7 @@ public:
 	/**
 	 * Project a set of points of a twin edge on the 3D polyline and return the coordinate of the projected point
 	 */
-	void ProjectTwinEdgePoints(const TArray<FPoint>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoords) const
+	void ProjectTwinEdgePoints(const TArray<FVector>& InPointsToProject, bool bSameOrientation, TArray<double>& OutProjectedPointCoords) const
 	{
 		const double ToleranceOfProjection = Length3D * 0.1;
 		Curve->ProjectTwinCurvePoints(Boundary, InPointsToProject, bSameOrientation, OutProjectedPointCoords, ToleranceOfProjection);
@@ -744,7 +744,7 @@ public:
 	/**
 	 * Compute 2D points of the edge coincident the points of the twin edge defined by their coordinates
 	 */
-	void ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FPoint2D>& OutPoints2D);
+	void ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FVector2d>& OutPoints2D);
 
 	void ComputeIntersectionsWithIsos(const TArray<double>& InIsoCoordinates, const EIso InTypeIso, const FSurfacicTolerance& ToleranceIso, TArray<double>& OutIntersection) const
 	{
@@ -778,7 +778,7 @@ public:
 		Curve->GetExtremities(Boundary, Extremities);
 	}
 
-	void Offset2D(const FPoint2D& OffsetDirection);
+	void Offset2D(const FVector2d& OffsetDirection);
 
 	// ======   Geometrical Functions   ======
 
@@ -789,13 +789,13 @@ public:
 	 * @param bKeepStartVertexConnectivity: if true the new edge is connected to endVertex, otherwise the new edge is connected to start vertex
 	 * @param OutNewEdge, the second edge
 	 */
-	FTopologicalVertex* SplitAt(double SplittingCoordinate, const FPoint& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& OutNewEdge);
+	FTopologicalVertex* SplitAt(double SplittingCoordinate, const FVector& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& OutNewEdge);
 
 	/**
 	 * Extend the Edge to the NewVertex.
 	 * NewVertex become the new extremity of the edge. The old vertex is unconnected of the edge.
 	 */
-	bool ExtendTo(bool bStartExtremity, const FPoint2D& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex);
+	bool ExtendTo(bool bStartExtremity, const FVector2d& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex);
 
 	bool IsSharpEdge() const;
 

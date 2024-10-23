@@ -78,7 +78,7 @@ void FlushVisu()
 #endif
 }
 
-void DrawElement(int32 Dimension, TArray<FPoint>& Points, EVisuProperty Property)
+void DrawElement(int32 Dimension, TArray<FVector>& Points, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
 	FSystem::Get().GetVisu()->DrawElement(Dimension, Points, Property);
@@ -102,8 +102,8 @@ void Draw(const FLinearBoundary& Boundary, const FRestrictionCurve& Curve, EVisu
 
 	bool bShowOrientation = FSystem::Get().GetVisu()->GetParameters()->bDisplayCADOrient;
 
-	TArray<FPoint> Polyline;
-	Curve.GetDiscretizationPoints<FPoint>(Boundary, EOrientation::Front, Polyline);
+	TArray<FVector> Polyline;
+	Curve.GetDiscretizationPoints<FVector>(Boundary, EOrientation::Front, Polyline);
 	Draw(Polyline, Property);
 
 	if (bShowOrientation)
@@ -215,31 +215,31 @@ void Draw(const FCurve& Curve, EVisuProperty Property)
 #endif
 }
 
-void DrawQuadripode(double Height, double Base, FPoint& Center, FPoint& InDirection, EVisuProperty Property)
+void DrawQuadripode(double Height, double Base, FVector& Center, FVector& InDirection, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
-	FPoint Direction = InDirection;
+	FVector Direction = InDirection;
 	Direction.Normalize();
 
-	FPoint Normal(-Direction[1], Direction[0], 0.0);
+	FVector Normal(-Direction[1], Direction[0], 0.0);
 
 	double UVNorm = Normal.Length();
 	Normal /= UVNorm;
 
-	FPoint BiNormal(-Direction[2] * Normal[1], Direction[2] * Normal[0], UVNorm);
+	FVector BiNormal(-Direction[2] * Normal[1], Direction[2] * Normal[0], UVNorm);
 
-	FPoint Point0 = Center;
-	FPoint PointBase = Point0 - Direction * Height;
+	FVector Point0 = Center;
+	FVector PointBase = Point0 - Direction * Height;
 
 	Normal *= Base;
 	BiNormal *= Base;
 
-	FPoint Point1 = PointBase + Normal;
-	FPoint Point2 = PointBase + BiNormal;
-	FPoint Point3 = PointBase - Normal;
-	FPoint Point4 = PointBase - BiNormal;
+	FVector Point1 = PointBase + Normal;
+	FVector Point2 = PointBase + BiNormal;
+	FVector Point3 = PointBase - Normal;
+	FVector Point4 = PointBase - BiNormal;
 
-	TArray<FPoint> Polygone;
+	TArray<FVector> Polygone;
 	Polygone.Reserve(7);
 
 	Polygone.Add(Point1);
@@ -375,7 +375,7 @@ void Display(const FPlane& Plane, FIdent Ident)
 	VAxis.Normalize();
 	VAxis *= 10;
 
-	TArray<FPoint> Points;
+	TArray<FVector> Points;
 
 	const FVector Point = Plane.GetOrigin();
 	
@@ -401,7 +401,7 @@ void Display(const FPlane& Plane, FIdent Ident)
 #endif
 }
 
-void DisplayEdgeCriteriaGrid(int32 EdgeId, const TArray<FPoint>& Points3D)
+void DisplayEdgeCriteriaGrid(int32 EdgeId, const TArray<FVector>& Points3D)
 {
 #ifdef CADKERNEL_DEBUG
 	FString Name = FString::Printf(TEXT("Edge Grid %d"), EdgeId);
@@ -426,7 +426,7 @@ void DisplayEdgeCriteriaGrid(int32 EdgeId, const TArray<FPoint>& Points3D)
 void DisplayAABB(const FAABB& Aabb, FIdent Ident)
 {
 #ifdef CADKERNEL_DEBUG
-	TFunction<void(int32, FPoint&, FPoint&)> GetWire = [&](int32 Segment, FPoint& A, FPoint& B)
+	TFunction<void(int32, FVector&, FVector&)> GetWire = [&](int32 Segment, FVector& A, FVector& B)
 	{
 		int32 Corner1;
 		int32 Corner2;
@@ -466,7 +466,7 @@ void DisplayAABB(const FAABB& Aabb, FIdent Ident)
 	F3DDebugSegment G(Ident);
 	for (int32 SegmentIndex = 0; SegmentIndex < 12; SegmentIndex++)
 	{
-		TArray<FPoint> Points;
+		TArray<FVector> Points;
 		Points.SetNum(2);
 		GetWire(SegmentIndex, Points[0], Points[1]);
 		Draw(Points);
@@ -477,12 +477,12 @@ void DisplayAABB(const FAABB& Aabb, FIdent Ident)
 void DisplayAABB2D(const FAABB2D& aabb, FIdent Ident)
 {
 #ifdef CADKERNEL_DEBUG
-	FPoint A(aabb.GetMin().X, aabb.GetMin().Y, 0.);
-	FPoint B(aabb.GetMin().X, aabb.GetMax().Y, 0.);
-	FPoint C(aabb.GetMax().X, aabb.GetMax().Y, 0.);
-	FPoint D(aabb.GetMax().X, aabb.GetMin().Y, 0.);
+	FVector A(aabb.GetMin().X, aabb.GetMin().Y, 0.);
+	FVector B(aabb.GetMin().X, aabb.GetMax().Y, 0.);
+	FVector C(aabb.GetMax().X, aabb.GetMax().Y, 0.);
+	FVector D(aabb.GetMax().X, aabb.GetMin().Y, 0.);
 
-	TArray<FPoint> Points;
+	TArray<FVector> Points;
 	Points.Add(A);
 	Points.Add(B);
 	Points.Add(C);
@@ -612,15 +612,15 @@ void Display2D(const FSurface& Surface)
 
 	for (int32 iIso = 0; iIso <= (IsoUCount + 1); iIso++)
 	{
-		FPoint2D StartPoint(Bounds[EIso::IsoU].Min + (iIso)*StepU, Bounds[EIso::IsoV].Min);
-		FPoint2D EndPoint(Bounds[EIso::IsoU].Min + (iIso)*StepU, Bounds[EIso::IsoV].Max);
+		FVector2d StartPoint(Bounds[EIso::IsoU].Min + (iIso)*StepU, Bounds[EIso::IsoV].Min);
+		FVector2d EndPoint(Bounds[EIso::IsoU].Min + (iIso)*StepU, Bounds[EIso::IsoV].Max);
 		DrawSegment(StartPoint, EndPoint, EVisuProperty::Iso);
 	}
 
 	for (int32 iIso = 0; iIso <= (IsoVCount + 1); iIso++)
 	{
-		FPoint2D StartPoint(Bounds[EIso::IsoU].Min, Bounds[EIso::IsoV].Min + (iIso)*StepV);
-		FPoint2D EndPoint(Bounds[EIso::IsoU].Max, Bounds[EIso::IsoV].Min + (iIso)*StepV);
+		FVector2d StartPoint(Bounds[EIso::IsoU].Min, Bounds[EIso::IsoV].Min + (iIso)*StepV);
+		FVector2d EndPoint(Bounds[EIso::IsoU].Max, Bounds[EIso::IsoV].Min + (iIso)*StepV);
 		DrawSegment(StartPoint, EndPoint, EVisuProperty::Iso);
 	}
 #endif
@@ -647,16 +647,16 @@ void DisplayIsoCurve(const FSurface& Surface, double Coordinate, EIso IsoType)
 void DisplayControlPolygon(const FCurve& Curve)
 {
 #ifdef CADKERNEL_DEBUG
-	TFunction<void(const TArray<FPoint>&)> DisplayHull = [](const TArray<FPoint>& Poles)
+	TFunction<void(const TArray<FVector>&)> DisplayHull = [](const TArray<FVector>& Poles)
 	{
-		for (const FPoint& Pole : Poles)
+		for (const FVector& Pole : Poles)
 		{
 			DisplayPoint(Pole, EVisuProperty::GreenPoint);
 		}
 
 		for (int32 Index = 1; Index < Poles.Num(); Index++)
 		{
-			FPoint Segment = Poles[Index] - Poles[Index - 1];
+			FVector Segment = Poles[Index] - Poles[Index - 1];
 			DisplaySegment(Poles[Index - 1] + Segment * 0.1, Poles[Index] - Segment * 0.1, 0, EVisuProperty::GreenCurve);
 		}
 	};
@@ -673,7 +673,7 @@ void DisplayControlPolygon(const FCurve& Curve)
 	case ECurve::Nurbs:
 	{
 		const FNURBSCurve& Nurbs = (const FNURBSCurve&)Curve;
-		const TArray<FPoint>& Poles = Nurbs.GetPoles();
+		const TArray<FVector>& Poles = Nurbs.GetPoles();
 		DisplayHull(Poles);
 		return;
 	}
@@ -705,7 +705,7 @@ void DisplayControlPolygon(const FSurface& Surface)
 #ifdef CADKERNEL_DEBUG
 	bool bShowOrientation = FSystem::Get().GetVisu()->GetParameters()->bDisplayCADOrient;
 
-	TFunction<void(const TArray<FPoint>&, int32, int32)> DisplayHull = [&bShowOrientation](const TArray<FPoint>& Poles, int32 PoleUNum, int32 PoleVNum)
+	TFunction<void(const TArray<FVector>&, int32, int32)> DisplayHull = [&bShowOrientation](const TArray<FVector>& Poles, int32 PoleUNum, int32 PoleVNum)
 	{
 		for (int32 Index = 0; Index < Poles.Num(); Index++)
 		{
@@ -717,7 +717,7 @@ void DisplayControlPolygon(const FSurface& Surface)
 			Index = Index + 1;
 			for (int32 IndexU = 1; IndexU < PoleUNum; IndexU++, Index++)
 			{
-				FPoint Segment = Poles[Index] - Poles[Index - 1];
+				FVector Segment = Poles[Index] - Poles[Index - 1];
 				DisplaySegment(Poles[Index - 1] + Segment * 0.1, Poles[Index] - Segment * 0.1, 0, EVisuProperty::YellowCurve);
 				if (bShowOrientation)
 				{
@@ -730,7 +730,7 @@ void DisplayControlPolygon(const FSurface& Surface)
 		{
 			for (int32 IndexV = 1, Index = PoleUNum + IndexU; IndexV < PoleVNum; IndexV++, Index += PoleUNum)
 			{
-				FPoint Segment = Poles[Index] - Poles[Index - PoleUNum];
+				FVector Segment = Poles[Index] - Poles[Index - PoleUNum];
 				DisplaySegment(Poles[Index - PoleUNum] + Segment * 0.1, Poles[Index] - Segment * 0.1, 0, EVisuProperty::GreenCurve);
 				if (bShowOrientation)
 				{
@@ -812,10 +812,10 @@ void Draw(const FTopologicalFace& Face)
 void Draw2D(const FTopologicalFace& Face)
 {
 #ifdef CADKERNEL_DEBUG
-	TArray<TArray<FPoint2D>> BoundaryApproximation;
+	TArray<TArray<FVector2d>> BoundaryApproximation;
 	Face.Get2DLoopSampling(BoundaryApproximation);
 
-	for (const TArray<FPoint2D>& Boudary : BoundaryApproximation)
+	for (const TArray<FVector2d>& Boudary : BoundaryApproximation)
 	{
 		Draw(Boudary, EVisuProperty::BlueCurve);
 	}
@@ -838,8 +838,8 @@ void Draw2D(const FTopologicalFace& Face)
 			TArray<double> Intersections;
 			FindLoopIntersectionsWithIso(IsoType, Coordinate, BoundaryApproximation, Intersections);
 
-			FPoint2D Start;
-			FPoint2D End;
+			FVector2d Start;
+			FVector2d End;
 
 			Start[IsoType] = Coordinate;
 			End[IsoType] = Coordinate;
@@ -872,7 +872,7 @@ void Draw2D(const FTopologicalFace& Face)
 void DrawIsoCurves(const FTopologicalFace& Face)
 {
 #ifdef CADKERNEL_DEBUG
-	TArray<TArray<FPoint2D>> BoundaryApproximation;
+	TArray<TArray<FVector2d>> BoundaryApproximation;
 	Face.Get2DLoopSampling(BoundaryApproximation);
 
 	const double VisuSag = FSystem::Get().GetVisu()->GetParameters()->ChordError;
@@ -911,7 +911,7 @@ void DrawIsoCurves(const FTopologicalFace& Face)
 
 			if (IntersectionCount % 2 != 0)
 			{
-				TArray<FPoint> SubPolyline;
+				TArray<FVector> SubPolyline;
 				FLinearBoundary Boundary(Intersections[IntersectionCount - 1], CurveBounds.GetMax());
 				Polyline.GetSubPolyline(Boundary, EOrientation::Front, SubPolyline);
 				Draw(SubPolyline, EVisuProperty::YellowCurve);
@@ -921,7 +921,7 @@ void DrawIsoCurves(const FTopologicalFace& Face)
 
 			for (int32 ISection = 0; ISection < IntersectionCount; ISection += 2)
 			{
-				TArray<FPoint> SubPolyline;
+				TArray<FVector> SubPolyline;
 				FLinearBoundary Boundary(Intersections[ISection], Intersections[ISection + 1]);
 				Polyline.GetSubPolyline(Boundary, EOrientation::Front, SubPolyline);
 				Draw(SubPolyline, EVisuProperty::Iso);
@@ -949,7 +949,7 @@ void Display2D(const FTopologicalEdge& Edge, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
 	F3DDebugSegment GraphicSegment(Edge.GetId());
-	TArray<FPoint2D> Polyline;
+	TArray<FVector2d> Polyline;
 	Edge.GetCurve()->GetDiscretizationPoints(Edge.GetBoundary(), EOrientation::Front, Polyline);
 	DisplayPolyline(Polyline, Property);
 #endif
@@ -959,7 +959,7 @@ void Display2DWithScale(const FTopologicalEdge& Edge, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
 	F3DDebugSegment GraphicSegment(Edge.GetId());
-	TArray<FPoint2D> Polyline;
+	TArray<FVector2d> Polyline;
 	Edge.GetCurve()->GetDiscretizationPoints(Edge.GetBoundary(), EOrientation::Front, Polyline);
 	DisplayPolylineWithScale(Polyline, Property);
 #endif
@@ -1127,19 +1127,19 @@ void DisplayMesh(const FShell& Shell)
 void DisplayMesh(const FFaceMesh& Mesh)
 {
 #ifdef CADKERNEL_DEBUG
-	TMap<int32, const FPoint*> NodeIdToCoordinates;
+	TMap<int32, const FVector*> NodeIdToCoordinates;
 	Mesh.GetNodeIdToCoordinates(NodeIdToCoordinates);
 
-	TArray<FPoint> Points;
+	TArray<FVector> Points;
 	Points.SetNum(3);
 	double EdgeMeanLength = 0;
 	const TArray<int32>& TriangleIndices = Mesh.TrianglesVerticesIndex;
 	const TArray<int32>& VertexIndices = Mesh.VerticesGlobalIndex;
 	for (int32 Index = 0; Index < TriangleIndices.Num();)
 	{
-		const FPoint** P0 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
-		const FPoint** P1 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
-		const FPoint** P2 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
+		const FVector** P0 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
+		const FVector** P1 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
+		const FVector** P2 = NodeIdToCoordinates.Find(VertexIndices[TriangleIndices[Index++]]);
 
 		if (!P0 || !P1 || !P2)
 		{
@@ -1161,7 +1161,7 @@ void DisplayMesh(const FFaceMesh& Mesh)
 
 	for (const int32& Index : VertexIndices)
 	{
-		const FPoint** PointPtr = NodeIdToCoordinates.Find(Index);
+		const FVector** PointPtr = NodeIdToCoordinates.Find(Index);
 		if (!PointPtr)
 		{
 			continue;
@@ -1177,7 +1177,7 @@ void DisplayMesh(const FFaceMesh& Mesh)
 		const TArray<FVector3f>& Normals = Mesh.Normals;
 		for (int32 Index = 0; Index < VertexIndices.Num(); ++Index)
 		{
-			const FPoint** PointPtr = NodeIdToCoordinates.Find(VertexIndices[Index]);
+			const FVector** PointPtr = NodeIdToCoordinates.Find(VertexIndices[Index]);
 			if (!PointPtr)
 			{
 				continue;
@@ -1199,7 +1199,7 @@ void DisplayMesh(const FEdgeMesh& Mesh)
 	const FModelMesh& MeshModel = Mesh.GetMeshModel();
 
 	const TArray<int32>& NodeIds = Mesh.EdgeVerticesIndex;
-	const TArray<FPoint>& NodeCoordinates = Mesh.GetNodeCoordinates();
+	const TArray<FVector>& NodeCoordinates = Mesh.GetNodeCoordinates();
 
 	int32 StartNodeId = NodeIds[0];
 	int32 LastNodeId = NodeIds.Last();
@@ -1265,7 +1265,7 @@ void Display(const FModelMesh& MeshModel)
 #endif
 }
 
-void DisplaySegment(const FPoint& Point1, const FPoint& Point2, FIdent Ident, EVisuProperty Property)
+void DisplaySegment(const FVector& Point1, const FVector& Point2, FIdent Ident, EVisuProperty Property)
 {
 #ifdef CADKERNEL_DEBUG
 	F3DDebugSegment G(Ident);
@@ -1273,7 +1273,7 @@ void DisplaySegment(const FPoint& Point1, const FPoint& Point2, FIdent Ident, EV
 #endif
 }
 
-void DisplaySegment(const FPoint2D& Point1, const FPoint2D& Point2, FIdent Ident, EVisuProperty Property, bool bWithOrientation)
+void DisplaySegment(const FVector2d& Point1, const FVector2d& Point2, FIdent Ident, EVisuProperty Property, bool bWithOrientation)
 {
 #ifdef CADKERNEL_DEBUG
 	F3DDebugSegment G(Ident);

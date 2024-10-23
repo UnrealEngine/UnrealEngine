@@ -31,14 +31,14 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 
 	const int32 NodeCount = NodesOfLoop.Num();
 
-	TFunction<FPoint2D(double, FLoopNode*, FLoopNode*)> IntersectingPoint = [&](double Coordinate, FLoopNode* Start, FLoopNode* End) -> FPoint2D
+	TFunction<FVector2d(double, FLoopNode*, FLoopNode*)> IntersectingPoint = [&](double Coordinate, FLoopNode* Start, FLoopNode* End) -> FVector2d
 	{
-		const FPoint2D& StartPoint = Start->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& EndPoint = End->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& StartPoint = Start->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& EndPoint = End->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		int32 StartIndex = (int32)Coordinate;
 		Coordinate -= StartIndex;
-		FPoint2D Intersection = PointOnSegment(StartPoint, EndPoint, Coordinate);
+		FVector2d Intersection = PointOnSegment<FVector2d>(StartPoint, EndPoint, Coordinate);
 
 		//{
 		//	F3DDebugSession _(TEXT("Intersected Point"));
@@ -58,12 +58,12 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 	}
 
 	FLoopNode* StartNode = GetPrevious(TmpNode);
-	FPoint2D FirstIntersection = IntersectingPoint(Intersection.Value, StartNode, TmpNode);
+	FVector2d FirstIntersection = IntersectingPoint(Intersection.Value, StartNode, TmpNode);
 
 	TmpNode = GetNext(EndNode);
-	FPoint2D SecondIntersection = IntersectingPoint(NextIntersection.Value, EndNode, TmpNode);
+	FVector2d SecondIntersection = IntersectingPoint(NextIntersection.Value, EndNode, TmpNode);
 
-	FPoint2D MiddlePoint = (FirstIntersection + SecondIntersection) * 0.5;
+	FVector2d MiddlePoint = (FirstIntersection + SecondIntersection) * 0.5;
 
 	TmpNode = GetNext(StartNode);
 	while (TmpNode && (TmpNode != EndNode) && !TmpNode->IsDelete())
@@ -75,7 +75,7 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 		TmpNode = GetNext(StartNode);
 	}
 
-	FPoint2D MoveDirection = SecondIntersection - FirstIntersection;
+	FVector2d MoveDirection = SecondIntersection - FirstIntersection;
 	double Length = MoveDirection.Length();
 	if (FMath::IsNearlyZero(Length))
 	{
@@ -89,7 +89,7 @@ bool FIsoTriangulator::RemovePickToOutside(const TArray<FLoopNode*>& NodesOfLoop
 	}
 
 	MoveDirection /= Length;
-	MoveDirection = FPoint2D(-MoveDirection.Y, MoveDirection.X);
+	MoveDirection = FVector2d(-MoveDirection.Y, MoveDirection.X);
 	MoveDirection *= GeometricTolerance;
 	MiddlePoint += MoveDirection;
 
@@ -171,10 +171,10 @@ bool FIsoTriangulator::SpreadCoincidentNodes(const TArray<FLoopNode*>& NodesOfLo
 	//FLoopNode* Node1 = GetNext(Node0);
 	//FLoopNode* NextNode = GetNext(Node1);
 
-	//const FPoint2D* PreviousPoint = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	//const FPoint2D* Point0 = &Node0->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	//const FPoint2D* Point1 = &Node1->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	//const FPoint2D* NextPoint = &NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	//const FVector2d* PreviousPoint = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	//const FVector2d* Point0 = &Node0->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	//const FVector2d* Point1 = &Node1->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	//const FVector2d* NextPoint = &NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 	return true;
 }
 
@@ -350,8 +350,8 @@ bool FIsoTriangulator::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegmen
 	FLoopNode* PreviousNode = nullptr;
 	FLoopNode* NextNode = nullptr;
 
-	TSegment<FPoint2D> IntersectingSegment2D(IntersectingSegment.GetFirstNode().Get2DPoint(EGridSpace::UniformScaled, Grid), IntersectingSegment.GetSecondNode().Get2DPoint(EGridSpace::UniformScaled, Grid));
-	TSegment<FPoint2D> Segment2D(Segment.GetFirstNode().Get2DPoint(EGridSpace::UniformScaled, Grid), Segment.GetSecondNode().Get2DPoint(EGridSpace::UniformScaled, Grid));
+	TSegment<FVector2d> IntersectingSegment2D(IntersectingSegment.GetFirstNode().Get2DPoint(EGridSpace::UniformScaled, Grid), IntersectingSegment.GetSecondNode().Get2DPoint(EGridSpace::UniformScaled, Grid));
+	TSegment<FVector2d> Segment2D(Segment.GetFirstNode().Get2DPoint(EGridSpace::UniformScaled, Grid), Segment.GetSecondNode().Get2DPoint(EGridSpace::UniformScaled, Grid));
 
 	double IntersectingSegmentSlop = ComputeOrientedSlope(IntersectingSegment2D.Point0, IntersectingSegment2D.Point1, 0);
 	double SegmentSlop = ComputeUnorientedSlope(Segment2D.Point1, Segment2D.Point0, IntersectingSegmentSlop);
@@ -363,8 +363,8 @@ bool FIsoTriangulator::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegmen
 	// if the segment and IntersectingSegment are parallel, segment are moved inside
 	if (SegmentSlop < 0.01)
 	{
-		double StartPointSquareDistance = SquareDistanceOfPointToSegment(Segment2D.Point0, IntersectingSegment2D.Point0, IntersectingSegment2D.Point1);
-		double EndPointSquareDistance = SquareDistanceOfPointToSegment(Segment2D.Point1, IntersectingSegment2D.Point0, IntersectingSegment2D.Point1);
+		double StartPointSquareDistance = SquareDistanceOfPointToSegment<FVector2d>(Segment2D.Point0, IntersectingSegment2D.Point0, IntersectingSegment2D.Point1);
+		double EndPointSquareDistance = SquareDistanceOfPointToSegment<FVector2d>(Segment2D.Point1, IntersectingSegment2D.Point0, IntersectingSegment2D.Point1);
 		if (StartPointSquareDistance < SquareGeometricTolerance && EndPointSquareDistance < SquareGeometricTolerance)
 		{
 			OffsetSegment(Segment, Segment2D, IntersectingSegment2D);
@@ -415,19 +415,19 @@ bool FIsoTriangulator::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegmen
 	}
 #endif
 
-	TSegment<FPoint2D> NextSegment2D(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid));
+	TSegment<FVector2d> NextSegment2D(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid));
 	if (!FastIntersectSegments2D(NextSegment2D, IntersectingSegment2D))
 	{
 		return false;
 	}
 
-	TSegment<FPoint2D>  PreviousSegment2D(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid));
+	TSegment<FVector2d>  PreviousSegment2D(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid));
 
-	FPoint2D Intersection1 = FindIntersectionOfSegments2D(PreviousSegment2D, IntersectingSegment2D);
-	FPoint2D Intersection2 = FindIntersectionOfSegments2D(NextSegment2D, IntersectingSegment2D);
+	FVector2d Intersection1 = FindIntersectionOfSegments2D(PreviousSegment2D, IntersectingSegment2D);
+	FVector2d Intersection2 = FindIntersectionOfSegments2D(NextSegment2D, IntersectingSegment2D);
 
 	double Coordinate;
-	FPoint2D ProjectedPoint = ProjectPointOnSegment(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), Intersection1, Intersection2, Coordinate);
+	FVector2d ProjectedPoint = ProjectPointOnSegment<FVector2d>(Node->Get2DPoint(EGridSpace::UniformScaled, Grid), Intersection1, Intersection2, Coordinate);
 
 #ifdef DEBUG_TWO_CONSECUTIVE_INTERSECTING
 	if (bDisplay)
@@ -437,13 +437,13 @@ bool FIsoTriangulator::TryToRemoveIntersectionOfTwoConsecutiveIntersectingSegmen
 	}
 #endif
 
-	FPoint2D SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
+	FVector2d SegmentTangent = IntersectingSegment2D.Point1 - IntersectingSegment2D.Point0;
 	SegmentTangent.Normalize();
-	FPoint2D MoveDirection = FPoint2D(-SegmentTangent.Y, SegmentTangent.X);
+	FVector2d MoveDirection = FVector2d(-SegmentTangent.Y, SegmentTangent.X);
 
 	MoveDirection *= GeometricTolerance;
 
-	FPoint2D NewCoordinate = ProjectedPoint + MoveDirection;
+	FVector2d NewCoordinate = ProjectedPoint + MoveDirection;
 
 #ifdef DEBUG_TWO_CONSECUTIVE_INTERSECTING
 	if (bDisplay)
@@ -638,10 +638,10 @@ void FIsoTriangulator::RemovePickOfLoop(FIsoSegment& Segment)
 	FLoopNode* PreviousNode = &Node0->GetPreviousNode();
 	FLoopNode* NextNode = &Node1->GetNextNode();
 
-	const FPoint2D* PreviousPoint = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D* Point0 = &Node0->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D* Point1 = &Node1->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D* NextPoint = &NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* PreviousPoint = &PreviousNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* Point0 = &Node0->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* Point1 = &Node1->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d* NextPoint = &NextNode->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 	bool bNodeRemoved = true;
 	bool bPickRemoved = false;

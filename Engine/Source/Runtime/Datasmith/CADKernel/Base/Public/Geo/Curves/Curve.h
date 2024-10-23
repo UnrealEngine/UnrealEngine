@@ -45,10 +45,10 @@ protected:
 public:
 
 	static TSharedPtr<FCurve> MakeNurbsCurve(FNurbsCurveData& InNurbsData);
-	static TSharedPtr<FCurve> MakeBezierCurve(const TArray<FPoint>& InPoles);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FPoint>& InPoles);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& Tangents);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FPoint>& InPoles, const TArray<FPoint>& ArriveTangents, const TArray<FPoint>& LeaveTangents);
+	static TSharedPtr<FCurve> MakeBezierCurve(const TArray<FVector>& InPoles);
+	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles);
+	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& Tangents);
+	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& ArriveTangents, const TArray<FVector>& LeaveTangents);
 
 	// TODO
 	//static TSharedPtr<FCurve> MakeConeCurve(const double InToleranceGeometric, const FMatrixH& InMatrix, double InStartRadius, double InConeAngle, const FSurfacicBoundary& InBoundary);
@@ -107,7 +107,7 @@ public:
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override = 0;
-	virtual void Offset(const FPoint& OffsetDirection) = 0;
+	virtual void Offset(const FVector& OffsetDirection) = 0;
 
 	virtual double GetLength(double Tolerance) const;
 
@@ -124,7 +124,7 @@ public:
 	 * Evaluate exact 3D point of the curve at the input Coordinate
 	 * The function can only be used with 3D curve (Dimension == 3)
 	 */
-	virtual FPoint EvaluatePoint(double Coordinate) const
+	virtual FVector EvaluatePoint(double Coordinate) const
 	{
 		FCurvePoint OutPoint;
 		EvaluatePoint(Coordinate, OutPoint);
@@ -144,7 +144,7 @@ public:
 	 * Evaluate exact 3D point of the curve at the input Coordinate
 	 * The function can only be used with 3D curve (Dimension == 3)
 	 */
-	virtual FPoint2D Evaluate2DPoint(double Coordinate) const
+	virtual FVector2d Evaluate2DPoint(double Coordinate) const
 	{
 		FCurvePoint2D OutPoint;
 		Evaluate2DPoint(Coordinate, OutPoint);
@@ -155,7 +155,7 @@ public:
 	 * Evaluate exact 2D point of the curve at the input Coordinate
 	 * The function can only be used with 2D curve (Dimension == 2)
 	 */
-	virtual void Evaluate2DPoint(double Coordinate, FPoint2D& OutPoint) const
+	virtual void Evaluate2DPoint(double Coordinate, FVector2d& OutPoint) const
 	{
 		ensureCADKernel(Dimension == 2);
 		FCurvePoint2D CurvePoint;
@@ -173,13 +173,13 @@ public:
 	 * Evaluate exact 3D points of the curve at the input Coordinates
 	 * The function can only be used with 3D curve (Dimension == 3)
 	 */
-	virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FPoint>& OutPoints) const;
+	virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FVector>& OutPoints) const;
 
 	/**
 	 * Evaluate exact 2D points of the curve at the input Coordinates
 	 * The function can only be used with 2D curve (Dimension == 2)
 	 */
-	virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FPoint2D>& OutPoints) const;
+	virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FVector2d>& OutPoints) const;
 
 	/**
 	 * Evaluate exact 2D points of the curve at the input Coordinates
@@ -219,7 +219,7 @@ public:
 	/**
 	 * Linear deformation of the curve along the axis [Start point, End point] so that the nearest extremity is at the desired position and the other is not modified
 	 */
-	virtual void ExtendTo(const FPoint& DesiredPosition)
+	virtual void ExtendTo(const FVector& DesiredPosition)
 	{
 		ensureCADKernel(Dimension == 3);
 
@@ -230,10 +230,10 @@ public:
 	/**
 	 * Linear deformation of the curve along the axis [Start point, End point] so that the nearest extremity is at the desired position and the other is not modified
 	 */
-	virtual void ExtendTo(const FPoint2D& DesiredPosition)
+	virtual void ExtendTo(const FVector2d& DesiredPosition)
 	{
 		ensureCADKernel(Dimension == 2);
-		FPoint Point = DesiredPosition;
+		FVector Point(DesiredPosition, 0.);
 		ExtendTo(Point);
 	}
 

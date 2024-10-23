@@ -26,12 +26,12 @@ namespace UE::CADKernel
 void FTopologicalFace::ComputeBoundary() const
 {
 	Boundary->Init();
-	TArray<TArray<FPoint2D>> TmpLoops;
+	TArray<TArray<FVector2d>> TmpLoops;
 	Get2DLoopSampling(TmpLoops);
 
-	for (const TArray<FPoint2D>& Loop : TmpLoops)
+	for (const TArray<FVector2d>& Loop : TmpLoops)
 	{
-		for (const FPoint2D& Point : Loop)
+		for (const FVector2d& Point : Loop)
 		{
 			Boundary->ExtendTo(Point);
 		}
@@ -52,7 +52,7 @@ void FTopologicalFace::UpdateBBox(int32 IsoCount, const double ApproximationFact
 {
 	const double SAG = GetCarrierSurface()->Get3DTolerance() * ApproximationFactor;
 
-	TArray<TArray<FPoint2D>> BoundaryApproximation;
+	TArray<TArray<FVector2d>> BoundaryApproximation;
 	Get2DLoopSampling(BoundaryApproximation);
 
 	FPolyline3D Polyline;
@@ -92,7 +92,7 @@ void FTopologicalFace::UpdateBBox(int32 IsoCount, const double ApproximationFact
 
 			if (IntersectionCount % 2 != 0)
 			{
-				TArray<FPoint> SubPolyline;
+				TArray<FVector> SubPolyline;
 				FLinearBoundary IntersectionBoundary(Intersections[IntersectionCount - 1], CurveBounds.GetMax());
 
 				if (Polyline.Size() > 1)
@@ -113,7 +113,7 @@ void FTopologicalFace::UpdateBBox(int32 IsoCount, const double ApproximationFact
 			{
 				for (int32 ISection = 0; ISection < IntersectionCount; ISection += 2)
 				{
-					TArray<FPoint> SubPolyline;
+					TArray<FVector> SubPolyline;
 					FLinearBoundary IntersectionBoundary(Intersections[ISection], Intersections[ISection + 1]);
 
 					Polyline.UpdateSubPolylineBBox(IntersectionBoundary, IsoBBox);
@@ -163,7 +163,7 @@ void FTopologicalFace::ApplyNaturalLoops(const FSurfacicBoundary& Boundaries)
 
 	TArray<TSharedPtr<FTopologicalEdge>> Edges;
 	Edges.Reserve(4);
-	TFunction<void(const FPoint&, const FPoint&)> BuildEdge = [&](const FPoint& StartPoint, const FPoint& EndPoint)
+	TFunction<void(const FVector&, const FVector&)> BuildEdge = [&](const FVector& StartPoint, const FVector& EndPoint)
 	{
 		double Tolerance3D = CarrierSurface->Get3DTolerance();
 		TSharedRef<FCurve> Curve2D = FEntity::MakeShared<FSegmentCurve>(StartPoint, EndPoint, 2);
@@ -176,8 +176,8 @@ void FTopologicalFace::ApplyNaturalLoops(const FSurfacicBoundary& Boundaries)
 		Edges.Add(Edge);
 	};
 
-	FPoint StartPoint;
-	FPoint EndPoint;
+	FVector StartPoint;
+	FVector EndPoint;
 
 	// Build 4 bounding edges of the surface
 	StartPoint.Set(Boundaries[EIso::IsoU].Min, Boundaries[EIso::IsoV].Min, 0.);
@@ -427,13 +427,13 @@ void FTopologicalFace::GetEdgeIndex(const FTopologicalEdge& Edge, int32& OutBoun
 	OutBoundaryIndex = INDEX_NONE;
 }
 
-const void FTopologicalFace::Get2DLoopSampling(TArray<TArray<FPoint2D>>& LoopSamplings) const
+const void FTopologicalFace::Get2DLoopSampling(TArray<TArray<FVector2d>>& LoopSamplings) const
 {
 	LoopSamplings.Empty(GetLoops().Num());
 
 	for (const TSharedPtr<FTopologicalLoop>& Loop : GetLoops())
 	{
-		TArray<FPoint2D>& LoopSampling2D = LoopSamplings.Emplace_GetRef();
+		TArray<FVector2d>& LoopSampling2D = LoopSamplings.Emplace_GetRef();
 		Loop->Get2DSampling(LoopSampling2D);
 	}
 }
@@ -517,13 +517,13 @@ void FTopologicalFace::ApplyCriteria(const TArray<TSharedPtr<FCriterion>>& Crite
 	{
 		for (int32 IndexU = 0; IndexU < CrossingCoordinates[EIso::IsoU].Num() - 1; ++IndexU)
 		{
-			const FPoint& Point_U0_V0 = Grid.GetPoint(IndexU, IndexV);
-			const FPoint& Point_U1_V1 = Grid.GetPoint(IndexU + 1, IndexV + 1);
-			const FPoint& Point_Um_V0 = Grid.GetIntermediateU(IndexU, IndexV);
-			const FPoint& Point_Um_V1 = Grid.GetIntermediateU(IndexU, IndexV + 1);
-			const FPoint& Point_U0_Vm = Grid.GetIntermediateV(IndexU, IndexV);
-			const FPoint& Point_U1_Vm = Grid.GetIntermediateV(IndexU + 1, IndexV);
-			const FPoint& Point_Um_Vm = Grid.GetIntermediateUV(IndexU, IndexV);
+			const FVector& Point_U0_V0 = Grid.GetPoint(IndexU, IndexV);
+			const FVector& Point_U1_V1 = Grid.GetPoint(IndexU + 1, IndexV + 1);
+			const FVector& Point_Um_V0 = Grid.GetIntermediateU(IndexU, IndexV);
+			const FVector& Point_Um_V1 = Grid.GetIntermediateU(IndexU, IndexV + 1);
+			const FVector& Point_U0_Vm = Grid.GetIntermediateV(IndexU, IndexV);
+			const FVector& Point_U1_Vm = Grid.GetIntermediateV(IndexU + 1, IndexV);
+			const FVector& Point_Um_Vm = Grid.GetIntermediateUV(IndexU, IndexV);
 
 			// Evaluate Sag
 			double LengthU;

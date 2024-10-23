@@ -13,8 +13,8 @@ namespace UE::CADKernel
 struct FSurfacicSampling
 {
 	bool bWithNormals = false;
-	TArray<FPoint2D> Points2D;
-	TArray<FPoint> Points3D;
+	TArray<FVector2d> Points2D;
+	TArray<FVector> Points3D;
 	TArray<FVector3f> Normals;
 
 	int32 Count()

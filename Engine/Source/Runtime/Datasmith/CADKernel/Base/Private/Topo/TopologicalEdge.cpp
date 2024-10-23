@@ -55,7 +55,7 @@ FTopologicalEdge::FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve,
 	EndVertex = FTopologicalVertex::Make(Points[1].Point);
 }
 
-FTopologicalEdge::FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FPoint2D& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FPoint2D& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2)
+FTopologicalEdge::FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2)
 	: StartVertex(InVertex1)
 	, EndVertex(InVertex2)
 	, Length3D(-1)
@@ -78,11 +78,11 @@ void FTopologicalEdge::LinkVertex()
 bool FTopologicalEdge::CheckVertices()
 {
 	TArray<double> Coordinates = { Boundary.Min, Boundary.Max };
-	TArray<FPoint> Points;
+	TArray<FVector> Points;
 	Curve->Approximate3DPoints(Coordinates, Points);
 
 	double ToleranceGeo = GetTolerance3D();
-	TFunction<bool(TSharedPtr<FTopologicalVertex>, FPoint)> CheckExtremityGap = [&](TSharedPtr<FTopologicalVertex> Vertex, FPoint Point)
+	TFunction<bool(TSharedPtr<FTopologicalVertex>, FVector)> CheckExtremityGap = [&](TSharedPtr<FTopologicalVertex> Vertex, FVector Point)
 	{
 		double GapToVertex = FVector::Distance(Vertex->GetCoordinates(), Point);
 		return (GapToVertex < ToleranceGeo);
@@ -140,7 +140,7 @@ TSharedPtr<FTopologicalEdge> FTopologicalEdge::Make(const TSharedRef<FRestrictio
 	return Make(InCurve, InCurve->GetBoundary());
 }
 
-TSharedPtr<FTopologicalEdge> FTopologicalEdge::Make(const TSharedRef<FSurface>& InSurface, const FPoint2D& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FPoint2D& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2)
+TSharedPtr<FTopologicalEdge> FTopologicalEdge::Make(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2)
 {
 	TSharedRef<FTopologicalEdge> Edge = FEntity::MakeShared<FTopologicalEdge>(InSurface, InCoordinateVertex1, InVertex1, InCoordinateVertex2, InVertex2);
 	return ReturnIfValid(Edge, /*bCheckVertices*/ false);
@@ -198,10 +198,10 @@ bool FTopologicalEdge::IsTangentAtExtremitiesWith(const FTopologicalEdge& Edge) 
 {
 	TFunction<bool(EOrientation)> IsTangentAtExtremities = [&](EOrientation Orientation) ->  bool
 	{
-		FPoint EdgeStartTangent;
-		FPoint EdgeEndTangent;
-		FPoint StartTangent;
-		FPoint EndTangent;
+		FVector EdgeStartTangent;
+		FVector EdgeEndTangent;
+		FVector StartTangent;
+		FVector EndTangent;
 		GetTangentsAtExtremities(StartTangent, EndTangent, Orientation);
 		Edge.GetTangentsAtExtremities(EdgeStartTangent, EdgeEndTangent, EOrientation::Front);
 
@@ -278,10 +278,10 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 		return;
 	}
 
-	const FPoint& Edge1Vertex1 = GetStartVertex()->GetBarycenter();
-	const FPoint& Edge1Vertex2 = GetEndVertex()->GetBarycenter();
-	const FPoint& Edge2Vertex1 = Twin.GetStartVertex()->GetBarycenter();
-	const FPoint& Edge2Vertex2 = Twin.GetEndVertex()->GetBarycenter();
+	const FVector& Edge1Vertex1 = GetStartVertex()->GetBarycenter();
+	const FVector& Edge1Vertex2 = GetEndVertex()->GetBarycenter();
+	const FVector& Edge2Vertex1 = Twin.GetStartVertex()->GetBarycenter();
+	const FVector& Edge2Vertex2 = Twin.GetEndVertex()->GetBarycenter();
 
 	// Define the orientation
 	const double SquareDistanceE1V1_E2V1 = GetStartVertex()->IsLinkedTo(Twin.GetStartVertex()) ? 0. : FVector::DistSquared(Edge1Vertex1, Edge2Vertex1);
@@ -495,14 +495,14 @@ void FTopologicalEdge::SetEndVertex(const double NewCoordinate)
 	EndVertex->SetCoordinates(OutPoint.Point);
 }
 
-void FTopologicalEdge::SetStartVertex(const double NewCoordinate, const FPoint& NewPoint3D)
+void FTopologicalEdge::SetStartVertex(const double NewCoordinate, const FVector& NewPoint3D)
 {
 	ensureCADKernel(Curve->GetUMin() < NewCoordinate);
 	Boundary.SetMin(NewCoordinate);
 	StartVertex->SetCoordinates(NewPoint3D);
 }
 
-void FTopologicalEdge::SetEndVertex(const double NewCoordinate, const FPoint& NewPoint3D)
+void FTopologicalEdge::SetEndVertex(const double NewCoordinate, const FVector& NewPoint3D)
 {
 	ensureCADKernel(Curve->GetUMax() > NewCoordinate);
 	Boundary.SetMax(NewCoordinate);
@@ -524,7 +524,7 @@ double FTopologicalEdge::Length() const
 	return Length3D;
 }
 
-void FTopologicalEdge::GetTangentsAtExtremities(FPoint& StartTangent, FPoint& EndTangent, bool bForward) const
+void FTopologicalEdge::GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, bool bForward) const
 {
 	ensureCADKernel(Curve->Polyline.Size());
 
@@ -532,7 +532,7 @@ void FTopologicalEdge::GetTangentsAtExtremities(FPoint& StartTangent, FPoint& En
 	int32 StartIndex = Finder.Find(Boundary.Min);
 	int32 EndIndex = Finder.Find(Boundary.Max);
 
-	const TArray<FPoint>& Polyline3D = Curve->Polyline.GetPoints();
+	const TArray<FVector>& Polyline3D = Curve->Polyline.GetPoints();
 	if (bForward)
 	{
 		StartTangent = Polyline3D[StartIndex + 1] - Polyline3D[StartIndex];
@@ -593,8 +593,8 @@ double FTopologicalEdge::TransformTwinEdgeCoordinateToLocalCoordinate(const FTop
 		return Start + (TwinStart - InTwinCoordinate) * Distance / TwinDistance;
 	}
 
-	FPoint PointOnEdge = TwinEdge.GetCurve()->Approximate3DPoint(InTwinCoordinate);
-	FPoint ProjectedPoint;
+	FVector PointOnEdge = TwinEdge.GetCurve()->Approximate3DPoint(InTwinCoordinate);
+	FVector ProjectedPoint;
 	return Curve->GetCoordinateOfProjectedPoint(Boundary, PointOnEdge, ProjectedPoint);
 }
 
@@ -660,7 +660,7 @@ void FTopologicalEdge::TransformTwinEdgeCoordinatesToLocalCoordinates(const FTop
 		return;
 	}
 
-	TArray<FPoint> Cutting3DPoints;
+	TArray<FVector> Cutting3DPoints;
 	TwinEdge.ApproximatePoints(InTwinCoordinates, Cutting3DPoints);
 	ProjectTwinEdgePoints(Cutting3DPoints, IsSameDirection(TwinEdge), OutLocalCoordinates);
 }
@@ -730,7 +730,7 @@ void FTopologicalEdge::SortImposedCuttingPoints()
 
 
 
-void FTopologicalEdge::ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FPoint2D>& OutPoints2D)
+void FTopologicalEdge::ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FVector2d>& OutPoints2D)
 {
 	if (&InTwinEdge.Get() == this)
 	{
@@ -738,7 +738,7 @@ void FTopologicalEdge::ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologi
 	}
 	else
 	{
-		TArray<FPoint> Points3D;
+		TArray<FVector> Points3D;
 		InTwinEdge->ApproximatePoints(InTwinEdgePointCoords, Points3D);
 
 		TArray<double> Coordinates;
@@ -766,7 +766,7 @@ void FTopologicalEdge::GenerateMeshElements(FModelMesh& MeshModel)
 	CuttingPointCoordinates.RemoveAt(0);
 	CuttingPointCoordinates.Pop();
 
-	TArray<FPoint>& Coordinates = EdgeMesh.GetNodeCoordinates();
+	TArray<FVector>& Coordinates = EdgeMesh.GetNodeCoordinates();
 	ApproximatePoints(CuttingPointCoordinates, Coordinates);
 
 	if (!bSameDirection)
@@ -808,12 +808,12 @@ bool FTopologicalEdge::IsSameDirection(const FTopologicalEdge& Edge) const
 			return true;
 		}
 
-		FPoint EdgeStartTangent;
-		FPoint EdgeEndTangent;
+		FVector EdgeStartTangent;
+		FVector EdgeEndTangent;
 		Edge.GetTangentsAtExtremities(EdgeStartTangent, EdgeEndTangent, true);
 
-		FPoint StartTangent;
-		FPoint EndTangent;
+		FVector StartTangent;
+		FVector EndTangent;
 		GetTangentsAtExtremities(StartTangent, EndTangent, true);
 
 		double StartAngle = FVectorUtil::ComputeCosinus(StartTangent, EdgeStartTangent);
@@ -947,7 +947,7 @@ TArray<double> FTopologicalEdge::GetPreElementLengths() const
 	const TArray<FCuttingPoint>& CuttingPoints = GetCuttingPoints();
 	const int32 CuttingPointCount = CuttingPoints.Num();
 
-	TArray<FPoint> InnerNodes;
+	TArray<FVector> InnerNodes;
 	if (CuttingPointCount > 2)
 	{
 		TArray<double> Coordinates;
@@ -959,8 +959,8 @@ TArray<double> FTopologicalEdge::GetPreElementLengths() const
 		ApproximatePoints(Coordinates, InnerNodes);
 	}
 
-	const FPoint& StartNode = GetStartVertex()->GetCoordinates();
-	const FPoint& EndNode = GetEndVertex()->GetCoordinates();
+	const FVector& StartNode = GetStartVertex()->GetCoordinates();
+	const FVector& EndNode = GetEndVertex()->GetCoordinates();
 	return PolylineTools::ComputePolylineSegmentLengths(StartNode, InnerNodes, EndNode);
 }
 
@@ -1076,21 +1076,21 @@ TSharedPtr<FTopologicalEdge> FTopologicalEdge::CreateEdgeByMergingEdges(const do
 				{
 					TargetCoordinate = Edges[Index].Direction == EOrientation::Front ? Edges[Index].Entity->GetBoundary().GetMin() : Edges[Index].Entity->GetBoundary().GetMax();
 				}
-				FPoint2D Target = Edges[Index].Entity->Approximate2DPoint(TargetCoordinate);
+				FVector2d Target = Edges[Index].Entity->Approximate2DPoint(TargetCoordinate);
 
 				int32 NeigborIndex = PreviousLength > NextLength ? Index - 1 : Index + 1;
 				if (NeigborIndex < 0 || NeigborIndex >= NurbsCurves.Num())
 				{
 					return TSharedPtr<FTopologicalEdge>();
 				}
-				NurbsCurves[NeigborIndex]->ExtendTo(Target);
+				NurbsCurves[NeigborIndex]->ExtendTo(FVector(Target, 0.));
 			}
 		}
 	}
 
 	TArray<double> NewNodalVector;
 	TArray<double> NewWeights;
-	TArray<FPoint> NewPoles;
+	TArray<FVector> NewPoles;
 	NurbsMaxDegree++;
 	NewNodalVector.Reserve(PoleCount + NurbsMaxDegree);
 	NewPoles.Reserve(PoleCount + NurbsMaxDegree);
@@ -1218,7 +1218,7 @@ void FTopologicalEdge::ReplaceEdgeVertex(bool bIsStartVertex, TSharedRef<FTopolo
 	OldVertex = NewVertex;
 }
 
-bool FTopologicalEdge::ExtendTo(bool bIsStartExtremity, const FPoint2D& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex)
+bool FTopologicalEdge::ExtendTo(bool bIsStartExtremity, const FVector2d& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex)
 {
 	if (bIsStartExtremity ? FMath::IsNearlyEqual(Boundary.Min, Curve->GetBoundary().Min) : FMath::IsNearlyEqual(Boundary.Max, Curve->GetBoundary().Max))
 	{
@@ -1226,7 +1226,7 @@ bool FTopologicalEdge::ExtendTo(bool bIsStartExtremity, const FPoint2D& NewExtre
 	}
 	else
 	{
-		FPoint ProjectedPoint;
+		FVector ProjectedPoint;
 		double UProjectedPoint = ProjectPoint(NewVertex->GetCoordinates(), ProjectedPoint);
 		if (FVector::Distance(ProjectedPoint, NewVertex->GetCoordinates()) > GetTolerance3D())
 		{
@@ -1251,8 +1251,8 @@ bool FTopologicalEdge::ExtendTo(bool bIsStartExtremity, const FPoint2D& NewExtre
 
 void FTopologicalEdge::ComputeEdge2DProperties(FEdge2DProperties& EdgeCharacteristics)
 {
-	const TArray<FPoint2D>& Polyline2D = Curve->Polyline.Get2DPoints();
-	const TArray<FPoint>& Polyline3D = Curve->Polyline.GetPoints();
+	const TArray<FVector2d>& Polyline2D = Curve->Polyline.Get2DPoints();
+	const TArray<FVector>& Polyline3D = Curve->Polyline.GetPoints();
 	const TArray<double>& Parameters = Curve->Polyline.GetCoordinates();
 
 	FDichotomyFinder Finder(Curve->Polyline.GetCoordinates());
@@ -1270,7 +1270,7 @@ void FTopologicalEdge::ComputeEdge2DProperties(FEdge2DProperties& EdgeCharacteri
 	}
 }
 
-FPoint FTopologicalEdge::GetTangentAt(const FTopologicalVertex& InVertex)
+FVector FTopologicalEdge::GetTangentAt(const FTopologicalVertex& InVertex)
 {
 	if (&InVertex == StartVertex.Get())
 	{
@@ -1278,7 +1278,7 @@ FPoint FTopologicalEdge::GetTangentAt(const FTopologicalVertex& InVertex)
 	}
 	else if (&InVertex == EndVertex.Get())
 	{
-		FPoint Tangent = Curve->GetTangentAt(Boundary.GetMax());
+		FVector Tangent = Curve->GetTangentAt(Boundary.GetMax());
 		Tangent *= -1.;
 		return Tangent;
 	}
@@ -1288,18 +1288,18 @@ FPoint FTopologicalEdge::GetTangentAt(const FTopologicalVertex& InVertex)
 	}
 	else if (InVertex.GetLink() == EndVertex->GetLink())
 	{
-		FPoint Tangent = Curve->GetTangentAt(Boundary.GetMax());
+		FVector Tangent = Curve->GetTangentAt(Boundary.GetMax());
 		Tangent *= -1.;
 		return Tangent;
 	}
 	else
 	{
 		ensureCADKernel(false);
-		return FPoint::ZeroVector;
+		return FVector::ZeroVector;
 	}
 }
 
-FPoint2D FTopologicalEdge::GetTangent2DAt(const FTopologicalVertex& InVertex)
+FVector2d FTopologicalEdge::GetTangent2DAt(const FTopologicalVertex& InVertex)
 {
 	if (&InVertex == StartVertex.Get())
 	{
@@ -1307,7 +1307,7 @@ FPoint2D FTopologicalEdge::GetTangent2DAt(const FTopologicalVertex& InVertex)
 	}
 	else if (&InVertex == EndVertex.Get())
 	{
-		FPoint Tangent = Curve->GetTangent2DAt(Boundary.GetMax());
+		FVector2d Tangent = Curve->GetTangent2DAt(Boundary.GetMax());
 		Tangent *= -1.;
 		return Tangent;
 	}
@@ -1317,7 +1317,7 @@ FPoint2D FTopologicalEdge::GetTangent2DAt(const FTopologicalVertex& InVertex)
 	}
 	else if (InVertex.GetLink() == EndVertex->GetLink())
 	{
-		FPoint2D Tangent = Curve->GetTangent2DAt(Boundary.GetMax());
+		FVector2d Tangent = Curve->GetTangent2DAt(Boundary.GetMax());
 		Tangent *= -1.;
 		return Tangent;
 	}
@@ -1349,7 +1349,7 @@ void FTopologicalEdge::SpawnIdent(FDatabase& Database)
 	}
 }
 
-FTopologicalVertex* FTopologicalEdge::SplitAt(double SplittingCoordinate, const FPoint& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& NewEdge)
+FTopologicalVertex* FTopologicalEdge::SplitAt(double SplittingCoordinate, const FVector& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& NewEdge)
 {
 	if (GetTwinEntityCount() > 1)
 	{
@@ -1430,7 +1430,7 @@ bool FTopologicalEdge::IsSharpEdge() const
 	return false;
 }
 
-void FTopologicalEdge::Offset2D(const FPoint2D& OffsetDirection)
+void FTopologicalEdge::Offset2D(const FVector2d& OffsetDirection)
 {
 	Curve->Offset2D(OffsetDirection);
 }

@@ -43,7 +43,7 @@ struct FTriangle
 		}
 	}
 
-	FPoint ComputeNormal(const TArray<FPoint>& NodeCoordinates) const;
+	FVector ComputeNormal(const TArray<FVector>& NodeCoordinates) const;
 };
 
 struct FEdge : public FHaveStates
@@ -80,7 +80,7 @@ class CADKERNEL_API FModelMeshAnalyzer
 {
 	const FModelMesh& ModelMesh;
 
-	TArray<FPoint> NodeCoordinates;
+	TArray<FVector> NodeCoordinates;
 	TArray<Analyzer::FEdge> Edges;
 	TArray<Analyzer::FTriangle> Triangles;
 	TArray<TArray<Analyzer::FEdge*>> VertexToEdges;  // Vertex to border or non manifold edges 

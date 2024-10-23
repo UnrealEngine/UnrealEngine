@@ -17,15 +17,15 @@ namespace IntersectionIsoSegmentTool
 class FIntersectionIsoSegment
 {
 private:
-	const FPoint2D& Point0;
-	const FPoint2D& Point1;
+	const FVector2d& Point0;
+	const FVector2d& Point1;
 	double IsoCoordinate;
 	double MinCoordinate;
 	double MaxCoordinate;
 
 public:
 	
-	FIntersectionIsoSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint, const double InIsoCoordinate, const double InStartCoordinate, const double InEndCoordinate)
+	FIntersectionIsoSegment(const FVector2d& StartPoint, const FVector2d& EndPoint, const double InIsoCoordinate, const double InStartCoordinate, const double InEndCoordinate)
 		: Point0(StartPoint)
 		, Point1(EndPoint)
 		, IsoCoordinate(InIsoCoordinate)
@@ -36,8 +36,8 @@ public:
 	virtual ~FIntersectionIsoSegment()
 	{}
 
-	virtual FPoint2D GetMinPoint() const = 0;
-	virtual FPoint2D GetMaxPoint() const = 0;
+	virtual FVector2d GetMinPoint() const = 0;
+	virtual FVector2d GetMaxPoint() const = 0;
 
 	double GetIsoCoordinate() const 
 	{
@@ -75,35 +75,35 @@ public:
 class FIsoUSegment : public FIntersectionIsoSegment
 {
 public:
-	FIsoUSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
+	FIsoUSegment(const FVector2d& StartPoint, const FVector2d& EndPoint)
 		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.X, StartPoint.Y, EndPoint.Y)
 	{}
 
-	virtual FPoint2D GetMinPoint() const override
+	virtual FVector2d GetMinPoint() const override
 	{
-		return FPoint2D(GetIsoCoordinate(), GetMinCoordinate());
+		return FVector2d(GetIsoCoordinate(), GetMinCoordinate());
 	}
-	virtual FPoint2D GetMaxPoint() const override
+	virtual FVector2d GetMaxPoint() const override
 	{
-		return FPoint2D(GetIsoCoordinate(), GetMaxCoordinate());
+		return FVector2d(GetIsoCoordinate(), GetMaxCoordinate());
 	}
 };
 
 class FIsoVSegment : public FIntersectionIsoSegment
 {
 public:
-	FIsoVSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint)
+	FIsoVSegment(const FVector2d& StartPoint, const FVector2d& EndPoint)
 		: FIntersectionIsoSegment(StartPoint, EndPoint, StartPoint.Y, StartPoint.X, EndPoint.X)
 	{}
 
-	virtual FPoint2D GetMinPoint() const override
+	virtual FVector2d GetMinPoint() const override
 	{
-		return FPoint2D(GetMinCoordinate(), GetIsoCoordinate());
+		return FVector2d(GetMinCoordinate(), GetIsoCoordinate());
 	}
 
-	virtual FPoint2D GetMaxPoint() const override
+	virtual FVector2d GetMaxPoint() const override
 	{
-		return FPoint2D(GetMaxCoordinate(), GetIsoCoordinate());
+		return FVector2d(GetMaxCoordinate(), GetIsoCoordinate());
 	}
 
 };
@@ -125,7 +125,7 @@ private:
 public:
 	FIntersectionIsoSegmentTool(const FGrid& InGrid, const double Tolerance);
 
-	void AddIsoSegment(const FPoint2D& StartPoint, const FPoint2D& EndPoint, const ESegmentType InType);
+	void AddIsoSegment(const FVector2d& StartPoint, const FVector2d& EndPoint, const ESegmentType InType);
 
 	bool DoesIntersect(const FIsoNode& StartNode, const FIsoNode& EndNode) const;
 

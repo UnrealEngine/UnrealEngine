@@ -45,7 +45,7 @@ protected:
 		return TrueVIndex * CuttingCount[EIso::IsoU] + TrueUIndex;
 	}
 
-	const FPoint& GetPoint(int32 UIndex, int32 VIndex, bool bIsInternalU, bool bIsInternalV) const
+	const FVector& GetPoint(int32 UIndex, int32 VIndex, bool bIsInternalU, bool bIsInternalV) const
 	{
 		int32 Index = GetIndex(UIndex, VIndex, bIsInternalU, bIsInternalV);
 		ensureCADKernel(Points3D.IsValidIndex(Index));
@@ -64,22 +64,22 @@ public:
 	FCriteriaGrid(FTopologicalFace& InFace);
 
 
-	const FPoint& GetPoint(int32 iU, int32 iV) const
+	const FVector& GetPoint(int32 iU, int32 iV) const
 	{
 		return GetPoint(iU, iV, false, false);
 	}
 
-	const FPoint& GetIntermediateU(int32 iU, int32 iV) const
+	const FVector& GetIntermediateU(int32 iU, int32 iV) const
 	{
 		return GetPoint(iU, iV, true, false);
 	}
 
-	const FPoint& GetIntermediateV(int32 iU, int32 iV) const
+	const FVector& GetIntermediateV(int32 iU, int32 iV) const
 	{
 		return GetPoint(iU, iV, false, true);
 	}
 
-	const FPoint& GetIntermediateUV(int32 iU, int32 iV) const
+	const FVector& GetIntermediateUV(int32 iU, int32 iV) const
 	{
 		return GetPoint(iU, iV, true, true);
 	}

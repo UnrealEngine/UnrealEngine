@@ -96,7 +96,7 @@ void FTopologicalVertex::Link(FTopologicalVertex& Twin)
 		}
 	}
 
-	FPoint Barycenter = GetBarycenter() * (double)GetTwinEntityCount()
+	FVector Barycenter = GetBarycenter() * (double)GetTwinEntityCount()
 		+ Twin.GetBarycenter() * (double)Twin.GetTwinEntityCount();
 
 	MakeLink(Twin);
@@ -137,7 +137,7 @@ void FTopologicalVertex::UnlinkTo(FTopologicalVertex& OtherVertex)
 
 void FVertexLink::ComputeBarycenter()
 {
-	Barycenter = FPoint::ZeroVector;
+	Barycenter = FVector::ZeroVector;
 	for (const FTopologicalVertex* Vertex : TwinEntities)
 	{
 		Barycenter += Vertex->Coordinates;

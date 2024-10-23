@@ -59,7 +59,7 @@ TSharedPtr<FEntityGeom> FBoundedCurve::ApplyMatrix(const FMatrixH& InMatrix) con
 	return FEntity::MakeShared<FBoundedCurve>(TransformedCurve.ToSharedRef(), Boundary, Dimension);
 }
 
-void FBoundedCurve::Offset(const FPoint& OffsetDirection)
+void FBoundedCurve::Offset(const FVector& OffsetDirection)
 {
 	Curve->Offset(OffsetDirection);
 }

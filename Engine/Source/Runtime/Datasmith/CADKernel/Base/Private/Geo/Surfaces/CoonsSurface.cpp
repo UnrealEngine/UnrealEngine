@@ -56,10 +56,10 @@ void FCoonsSurface::LinesNotDerivables(const FSurfacicBoundary& Bounds, int32 In
 	}
 }
 
-void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FCoonsSurface::EvaluatePoint(const FVector2d& InPoint2D, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
-	TFunction<void(const TSharedPtr<FCurve>*, const FPoint2D&, EIso, FPoint&, FCurvePoint[])> \
-	ComputePointOnRuledSurface = [&](const TSharedPtr<FCurve>* InCurves, const FPoint2D& Coord, EIso Iso, FPoint& OutPoint, FCurvePoint OutCurvePoints[2])
+	TFunction<void(const TSharedPtr<FCurve>*, const FVector2d&, EIso, FVector&, FCurvePoint[])> \
+	ComputePointOnRuledSurface = [&](const TSharedPtr<FCurve>* InCurves, const FVector2d& Coord, EIso Iso, FVector& OutPoint, FCurvePoint OutCurvePoints[2])
 	{
 		const int32 IndexCurve0 = Iso * 2;
 		const int32 IndexCurve1 = Iso * 2 + 1;
@@ -87,17 +87,17 @@ void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 	};
 
 	// 1. First ruled Surface
-	FPoint RuledPoint1;
+	FVector RuledPoint1;
 	FCurvePoint Curve12Points[2];
 	ComputePointOnRuledSurface(Curves, InPoint2D, EIso::IsoU, RuledPoint1, Curve12Points);
 	
 	// 2. Second ruled Surface
-	FPoint RuledPoint2;
+	FVector RuledPoint2;
 	FCurvePoint Curve34Points[2];
 	ComputePointOnRuledSurface(Curves+2, InPoint2D, EIso::IsoV, RuledPoint2, Curve34Points);
 
 	// 3. bilinear surface
-	FPoint BilinearPoint = (Corners[0]*(1.0-InPoint2D.X) + Corners[1]*InPoint2D.X)*(1.0-InPoint2D.Y) + (Corners[2]*(1.0-InPoint2D.X) + Corners[3]*InPoint2D.X)*InPoint2D.Y;
+	FVector BilinearPoint = (Corners[0]*(1.0-InPoint2D.X) + Corners[1]*InPoint2D.X)*(1.0-InPoint2D.Y) + (Corners[2]*(1.0-InPoint2D.X) + Corners[3]*InPoint2D.X)*InPoint2D.Y;
 
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 
@@ -106,20 +106,20 @@ void FCoonsSurface::EvaluatePoint(const FPoint2D& InPoint2D, FSurfacicPoint& Out
 
 	if (InDerivativeOrder > 0)
 	{
-		FPoint DeltaU1 = Curve12Points[0].Gradient + InPoint2D.Y * (Curve12Points[1].Gradient - Curve12Points[0].Gradient);
-		FPoint DeltaU2 = Curve34Points[1].Point - Curve34Points[0].Point;
-		FPoint DeltaU3 = (Corners[1] * (1.0 - InPoint2D.Y) + Corners[3] * InPoint2D.Y) - (Corners[0] * (1.0 - InPoint2D.Y) + Corners[2] * InPoint2D.Y);
+		FVector DeltaU1 = Curve12Points[0].Gradient + InPoint2D.Y * (Curve12Points[1].Gradient - Curve12Points[0].Gradient);
+		FVector DeltaU2 = Curve34Points[1].Point - Curve34Points[0].Point;
+		FVector DeltaU3 = (Corners[1] * (1.0 - InPoint2D.Y) + Corners[3] * InPoint2D.Y) - (Corners[0] * (1.0 - InPoint2D.Y) + Corners[2] * InPoint2D.Y);
 		OutPoint3D.GradientU = DeltaU1 + DeltaU2 - DeltaU3;
 
-		FPoint DeltaV1 = Curve12Points[1].Point - Curve12Points[0].Point;;
-		FPoint DeltaV2 = Curve34Points[0].Gradient + InPoint2D.X * (Curve34Points[1].Gradient - Curve34Points[0].Gradient);
-		FPoint DeltaV3 = (Corners[2] * (1.0 - InPoint2D.X) + Corners[3] * InPoint2D.X) - (Corners[0] * (1.0 - InPoint2D.X) + Corners[1] * InPoint2D.X);
+		FVector DeltaV1 = Curve12Points[1].Point - Curve12Points[0].Point;;
+		FVector DeltaV2 = Curve34Points[0].Gradient + InPoint2D.X * (Curve34Points[1].Gradient - Curve34Points[0].Gradient);
+		FVector DeltaV3 = (Corners[2] * (1.0 - InPoint2D.X) + Corners[3] * InPoint2D.X) - (Corners[0] * (1.0 - InPoint2D.X) + Corners[1] * InPoint2D.X);
 		OutPoint3D.GradientV = DeltaV1 + DeltaV2 - DeltaV3;
 
 		if (InDerivativeOrder > 1)
 		{
-			FPoint LaplacianUV1 = (Curve12Points[1].Laplacian - Curve12Points[0].Laplacian);
-			FPoint LaplacianUV2 = (Curve34Points[1].Laplacian - Curve34Points[0].Laplacian);
+			FVector LaplacianUV1 = (Curve12Points[1].Laplacian - Curve12Points[0].Laplacian);
+			FVector LaplacianUV2 = (Curve34Points[1].Laplacian - Curve34Points[0].Laplacian);
 
 			OutPoint3D.LaplacianU = Curve12Points[0].Laplacian + InPoint2D.Y * LaplacianUV1;
 			OutPoint3D.LaplacianV = Curve34Points[0].Laplacian + InPoint2D.X * LaplacianUV2;

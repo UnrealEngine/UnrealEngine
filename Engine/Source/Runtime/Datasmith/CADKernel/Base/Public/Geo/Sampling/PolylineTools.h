@@ -18,10 +18,10 @@ namespace UE::CADKernel
 
 struct FPolylineBBox
 {
-	FPoint Max;
-	FPoint Min;
-	FPoint MaxPoints[3];
-	FPoint MinPoints[3];
+	FVector Max;
+	FVector Min;
+	FVector MaxPoints[3];
+	FVector MinPoints[3];
 	double CoordinateOfMaxPoint[3] = { -HUGE_VALUE, -HUGE_VALUE, -HUGE_VALUE };
 	double CoordinateOfMinPoint[3] = { HUGE_VALUE, HUGE_VALUE, HUGE_VALUE };
 
@@ -31,7 +31,7 @@ struct FPolylineBBox
 	{
 	}
 
-	void Update(const double Coordinate, const FPoint& Point)
+	void Update(const double Coordinate, const FVector& Point)
 	{
 		for (int32 Index = 0; Index < 3; ++Index)
 		{
@@ -49,6 +49,11 @@ struct FPolylineBBox
 				CoordinateOfMinPoint[Index] = Coordinate;
 			}
 		}
+	}
+
+	void Update(const double Coordinate, const FVector2d& Point2D)
+	{
+		Update(Coordinate, FVector(Point2D, 0.));
 	}
 };
 
@@ -71,7 +76,7 @@ template<typename PointType>
 inline PointType LinearInterpolation(const TArray<PointType>& Array, const int32 Index, const double Coordinate)
 {
 	ensureCADKernel(Index + 1 < Array.Num());
-	return PointOnSegment(Array[Index], Array[Index + 1], Coordinate);
+	return PointOnSegment<PointType>(Array[Index], Array[Index + 1], Coordinate);
 }
 
 inline double SectionCoordinate(const TArray<double>& Array, const int32 Index, const double Coordinate)
@@ -118,7 +123,7 @@ TArray<double> ComputePolylineSegmentLengths(const PointType& StartPoint, const 
 
 		for (int32 Index = 1; Index < InnerPointCount; ++Index)
 		{
-			const FPoint& CurrentPoint = InnerPolyline[Index];
+			const FVector& CurrentPoint = InnerPolyline[Index];
 			ElementLength.Add(PointType::Distance(*PrevPoint, CurrentPoint));
 			PrevPoint = &CurrentPoint;
 		}
@@ -273,7 +278,7 @@ protected:
 
 		for (int32 Index = BoundaryIndices[0]; Index <= BoundaryIndices[1]; ++Index)
 		{
-			FPoint ProjectPoint = ProjectPointOnSegment(InPointToProject, PolylinePoints[Index], PolylinePoints[Index + 1], ParamU, true);
+			PointType ProjectPoint = ProjectPointOnSegment<PointType>(InPointToProject, PolylinePoints[Index], PolylinePoints[Index + 1], ParamU, true);
 			double SquareDistance = FMath::Square(ProjectPoint[0] - InPointToProject[0]);
 			if (SquareDistance > MinDistance)
 			{
@@ -608,7 +613,7 @@ public:
 			int32 SegmentIndex = 0;
 			for (int32 Index = StartIndex; Index < EndIndex; ++Index)
 			{
-				PointType ProjectPoint = ProjectPointOnSegment(InPointToProject, PolylinePoints[Index], PolylinePoints[Index + 1], ParamU, true);
+				PointType ProjectPoint = ProjectPointOnSegment<PointType>(InPointToProject, PolylinePoints[Index], PolylinePoints[Index + 1], ParamU, true);
 				double SquareDistance = FVector::DistSquared(ProjectPoint, InPointToProject);
 				if (SquareDistance > MinDistance + SquareTol)
 				{

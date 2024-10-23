@@ -32,9 +32,9 @@ void FCriterion::ApplyOnEdgeParameters(FTopologicalEdge& Edge, const TArray<doub
 		const int32 MiddleIndex = PreviousIndex + Index;
 		const double DeltaU = Coordinates[Index] - Coordinates[PreviousIndex];
 
-		const FPoint Start = Points[2 * PreviousIndex].Point;
-		const FPoint End = Points[2 * Index].Point;
-		const FPoint Middle = Points[MiddleIndex].Point;
+		const FVector Start = Points[2 * PreviousIndex].Point;
+		const FVector End = Points[2 * Index].Point;
+		const FVector Middle = Points[MiddleIndex].Point;
 
 		double ChordLength;
 		const double SagFromStart = EvaluateSag(Start, End, Middle, ChordLength);

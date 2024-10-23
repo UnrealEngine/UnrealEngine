@@ -10,11 +10,11 @@ namespace UE::CADKernel
 const FVector FVectorUtil::FarawayPoint3D(HUGE_VALUE, HUGE_VALUE, HUGE_VALUE);
 const FVector2d FVectorUtil::FarawayPoint2D(HUGE_VALUE, HUGE_VALUE);
 
-//double FPoint::SignedAngle(const FPoint & Other, const FPoint & Normal) const
+//double FVector::SignedAngle(const FVector & Other, const FVector & Normal) const
 //{
-//	FPoint Vector1 = *this; 
-//	FPoint Vector2 = Other; 
-//	FPoint Vector3 = Normal; 
+//	FVector Vector1 = *this; 
+//	FVector Vector2 = Other; 
+//	FVector Vector3 = Normal; 
 //
 //	Vector1.Normalize();
 //	Vector2.Normalize();

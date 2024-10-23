@@ -14,10 +14,10 @@ namespace UE::CADKernel
 TArray<double> FEdgeMesh::GetElementLengths() const
 {
 	const FTopologicalEdge& Edge = static_cast<const FTopologicalEdge&>(TopologicalEntity);
-	const TArray<FPoint>& MeshInnerNodes = GetNodeCoordinates();
+	const TArray<FVector>& MeshInnerNodes = GetNodeCoordinates();
 
-	const FPoint& StartNode = Edge.GetStartVertex()->GetCoordinates();
-	const FPoint& EndNode = Edge.GetEndVertex()->GetCoordinates();
+	const FVector& StartNode = Edge.GetStartVertex()->GetCoordinates();
+	const FVector& EndNode = Edge.GetEndVertex()->GetCoordinates();
 	return PolylineTools::ComputePolylineSegmentLengths(StartNode, MeshInnerNodes, EndNode);
 }
 

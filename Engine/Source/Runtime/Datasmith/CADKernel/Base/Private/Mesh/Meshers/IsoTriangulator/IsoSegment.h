@@ -331,16 +331,16 @@ public:
 
 	double Get2DLengthSquare(EGridSpace Space, const FGrid& Grid) const
 	{
-		const FPoint2D& Point1 = FirstNode->Get2DPoint(Space, Grid);
-		const FPoint2D& Point2 = SecondNode->Get2DPoint(Space, Grid);
-		return FPoint2D::DistSquared(Point1, Point2);
+		const FVector2d& Point1 = FirstNode->Get2DPoint(Space, Grid);
+		const FVector2d& Point2 = SecondNode->Get2DPoint(Space, Grid);
+		return FVector2d::DistSquared(Point1, Point2);
 	}
 
 	double Get3DLengthSquare(const FGrid& Grid) const
 	{
-		const FPoint& Point1 = FirstNode->Get3DPoint(Grid);
-		const FPoint& Point2 = SecondNode->Get3DPoint(Grid);
-		return FPoint::DistSquared(Point1, Point2);
+		const FVector& Point1 = FirstNode->Get3DPoint(Grid);
+		const FVector& Point2 = SecondNode->Get3DPoint(Grid);
+		return FVector::DistSquared(Point1, Point2);
 	}
 };
 

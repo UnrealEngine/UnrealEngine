@@ -58,19 +58,19 @@ protected:
 
 	void ComputeMinToleranceIso()
 	{
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
+		FVector Origin = Matrix.Multiply(FVector::ZeroVector);
 
 		double DeltaVR = tan(ConeAngle);
 		double Radius1 = FMath::Abs(StartRadius + Boundary[EIso::IsoV].Max * DeltaVR);
 		double Radius2 = FMath::Abs(StartRadius + Boundary[EIso::IsoV].Min * DeltaVR);
 		double Radius = FMath::Max(Radius2, Radius1);
 
-		FPoint Point2DU{ 1 , 0, 0 };
+		FVector Point2DU{ 1 , 0, 0 };
 		double ScaleU = ComputeScaleAlongAxis(Point2DU, Matrix, Origin);
 		double ToleranceU = Tolerance3D / Radius;
 		ToleranceU /= ScaleU;
 
-		FPoint Point2DV{ 0, 1, 0 };
+		FVector Point2DV{ 0, 1, 0 };
 		double ScaleV = ComputeScaleAlongAxis(Point2DV, Matrix, Origin);
 		double ToleranceV = Tolerance3D / FMath::Sqrt(FMath::Square(DeltaVR) + 1);
 		ToleranceV /= ScaleV;
@@ -100,7 +100,7 @@ public:
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
 	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const override;
 
 	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override

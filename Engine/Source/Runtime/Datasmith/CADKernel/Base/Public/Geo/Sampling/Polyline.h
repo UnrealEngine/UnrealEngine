@@ -198,9 +198,9 @@ public:
 	}
 };
 
-typedef TPolyline<FPoint> FPolyline3D;
+typedef TPolyline<FVector> FPolyline3D;
 
-class FPolyline2D : public TPolyline<FPoint2D>
+class FPolyline2D : public TPolyline<FVector2d>
 {
 public:
 

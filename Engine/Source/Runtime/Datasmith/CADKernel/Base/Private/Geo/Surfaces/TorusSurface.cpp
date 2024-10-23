@@ -28,7 +28,7 @@ FInfoEntity& FTorusSurface::GetInfo(FInfoEntity& Info) const
 }
 #endif
 
-void FTorusSurface::EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FPoint2D>& OutPoints) const
+void FTorusSurface::EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FVector2d>& OutPoints) const
 {
 	int32 PointNum = Coordinates.Count();
 
@@ -108,21 +108,21 @@ void FTorusSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfa
 			double DeltaHeight = MinorRadius * CosV;
 			for (int32 Undex = 0; Undex < UCount; Undex++)
 			{
-				FPoint GradientU = FPoint(Rho * (-SinU[Undex]), Rho * CosU[Undex], 0.0);
-				FPoint GradientV = FPoint(-Height * CosU[Undex], -Height * SinU[Undex], DeltaHeight);
+				FVector GradientU = FVector(Rho * (-SinU[Undex]), Rho * CosU[Undex], 0.0);
+				FVector GradientV = FVector(-Height * CosU[Undex], -Height * SinU[Undex], DeltaHeight);
 				OutPoints.Normals.Emplace(GradientU ^ GradientV);
 			}
 		}
 	}
 
-	for (FPoint& Point : OutPoints.Points3D)
+	for (FVector& Point : OutPoints.Points3D)
 	{
 		Point = Matrix.Multiply(Point);
 	}
 
 	if (bComputeNormals)
 	{
-		FVector3f Center = Matrix.Column(3);
+		FVector3f Center = (FVector3f)Matrix.Column(3);
 		for (FVector3f& Normal : OutPoints.Normals)
 		{
 			 Normal = Matrix.MultiplyVector(Normal);

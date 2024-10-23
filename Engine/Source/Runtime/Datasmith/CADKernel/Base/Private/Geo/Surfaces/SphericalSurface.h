@@ -52,10 +52,10 @@ protected:
 	{
 		double Tolerance2D = Tolerance3D / Radius;
 
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
+		FVector Origin = Matrix.Multiply(FVector::ZeroVector);
 
-		FPoint Point2DU{ 1 , 0, 0 };
-		FPoint Point2DV{ 0, 1, 0 };
+		FVector Point2DU{ 1 , 0, 0 };
+		FVector Point2DV{ 0, 1, 0 };
 
 		double ToleranceU = Tolerance2D / ComputeScaleAlongAxis(Point2DU, Matrix, Origin);
 		double ToleranceV = Tolerance2D / ComputeScaleAlongAxis(Point2DV, Matrix, Origin);
@@ -83,7 +83,7 @@ public:
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override
 	{
 		double CosU = cos(InSurfacicCoordinate.X);
 		double CosV = cos(InSurfacicCoordinate.Y);
@@ -97,8 +97,8 @@ public:
 
 		if (InDerivativeOrder > 0)
 		{
-			OutPoint3D.GradientU = FPoint(-Radius * CosV * SinU, Radius * CosV * CosU, 0.0);
-			OutPoint3D.GradientV = FPoint(-Radius * SinV * CosU, -Radius * SinV * SinU, Radius * CosV);
+			OutPoint3D.GradientU = FVector(-Radius * CosV * SinU, Radius * CosV * CosU, 0.0);
+			OutPoint3D.GradientV = FVector(-Radius * SinV * CosU, -Radius * SinV * SinU, Radius * CosV);
 
 			OutPoint3D.GradientU = Matrix.MultiplyVector(OutPoint3D.GradientU);
 			OutPoint3D.GradientV = Matrix.MultiplyVector(OutPoint3D.GradientV);
@@ -106,9 +106,9 @@ public:
 
 		if (InDerivativeOrder > 1)
 		{
-			OutPoint3D.LaplacianU = FPoint(-Radius * CosV * CosU, -Radius * CosV * SinU, 0.0);
-			OutPoint3D.LaplacianV = FPoint(OutPoint3D.LaplacianU.X, OutPoint3D.LaplacianU.Y, -Radius * SinV);
-			OutPoint3D.LaplacianUV = FPoint(Radius * SinV * SinU, -Radius * SinV * CosU, 0.);
+			OutPoint3D.LaplacianU = FVector(-Radius * CosV * CosU, -Radius * CosV * SinU, 0.0);
+			OutPoint3D.LaplacianV = FVector(OutPoint3D.LaplacianU.X, OutPoint3D.LaplacianU.Y, -Radius * SinV);
+			OutPoint3D.LaplacianUV = FVector(Radius * SinV * SinU, -Radius * SinV * CosU, 0.);
 
 			OutPoint3D.LaplacianU = Matrix.MultiplyVector(OutPoint3D.LaplacianU);
 			OutPoint3D.LaplacianV = Matrix.MultiplyVector(OutPoint3D.LaplacianV);
@@ -118,7 +118,7 @@ public:
 
 	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const override;
 
-	virtual FPoint2D EvaluatePointInCylindricalSpace(const FPoint2D& InSurfacicCoordinate) const override
+	virtual FVector2d EvaluatePointInCylindricalSpace(const FVector2d& InSurfacicCoordinate) const override
 	{
 		double CosU = cos(InSurfacicCoordinate.X);
 		double CosV = cos(InSurfacicCoordinate.Y);
@@ -126,10 +126,10 @@ public:
 		double SinU = sin(InSurfacicCoordinate.X);
 		double SwapOrientation = (InSurfacicCoordinate.Y < DOUBLE_PI&& InSurfacicCoordinate.Y >= 0) ? 1.0 : -1.0;
 
-		return FPoint(Radius * CosV * CosU * SwapOrientation, Radius * CosV * SinU);
+		return FVector2d(Radius * CosV * CosU * SwapOrientation, Radius * CosV * SinU);
 	}
 
-	virtual void EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FPoint2D>&) const override;
+	virtual void EvaluatePointGridInCylindricalSpace(const FCoordinateGrid& Coordinates, TArray<FVector2d>&) const override;
 
 	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override
 	{

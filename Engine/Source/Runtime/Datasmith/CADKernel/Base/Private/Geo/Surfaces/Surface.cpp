@@ -19,7 +19,7 @@ FInfoEntity& FSurface::GetInfo(FInfoEntity& Info) const
 	return FEntityGeom::GetInfo(Info)
 		.Add(TEXT("Surface type"), SurfacesTypesNames[(uint8)GetSurfaceType()])
 		.Add(TEXT("Boundary"), Boundary)
-		.Add(TEXT("MinToleranceIso"), (FPoint2D)*MinToleranceIso);
+		.Add(TEXT("MinToleranceIso"), (FVector2d)*MinToleranceIso);
 }
 #endif
 
@@ -54,7 +54,7 @@ void FSurface::Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid&
 	Sampler.Sample();
 }
 
-void FSurface::EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
+void FSurface::EvaluatePoints(const TArray<FVector2d>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
 {
 	OutPoint3D.SetNum(InSurfacicCoordinates.Num());
 	for (int32 Index = 0; Index < InSurfacicCoordinates.Num(); ++Index)
@@ -148,7 +148,7 @@ void FSurface::EvaluatePoints(const TArray<FCurvePoint2D>& InPoints2D, FSurfacic
 	}
 }
 
-void FSurface::EvaluateNormals(const TArray<FPoint2D>& InPoints2D, TArray<FVector3f>& Normals) const
+void FSurface::EvaluateNormals(const TArray<FVector2d>& InPoints2D, TArray<FVector3f>& Normals) const
 {
 	int32 DerivativeOrder = 1;
 	TArray<FSurfacicPoint> Points3D;
@@ -188,7 +188,7 @@ void FSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSa
 	{
 		for (FSurfacicPoint Point : Point3D)
 		{
-			const FPoint Normal = Point.GradientU ^ Point.GradientV;
+			const FVector Normal = Point.GradientU ^ Point.GradientV;
 			OutPoints.Normals.Emplace(Normal);
 		}
 		OutPoints.NormalizeNormals();

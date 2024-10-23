@@ -21,7 +21,7 @@ FPlaneSurface::FPlaneSurface(const double InToleranceGeometric, const FMatrixH& 
 	ComputeMinToleranceIso();
 }
 
-FPlaneSurface::FPlaneSurface(const double InToleranceGeometric, const FPoint& InPosition, FPoint InNormal, const FSurfacicBoundary& InBoundary)
+FPlaneSurface::FPlaneSurface(const double InToleranceGeometric, const FVector& InPosition, FVector InNormal, const FSurfacicBoundary& InBoundary)
 	: FSurface(InToleranceGeometric, InBoundary)
 {
 	InNormal.Normalize();
@@ -36,11 +36,11 @@ FPlane FPlaneSurface::GetPlane() const
 {
 	FSurfacicPoint Point3D;
 	EvaluatePoint(FVector2d::ZeroVector, Point3D, 0);
-	FPoint Normal = Matrix.Column(2);
+	FVector Normal = Matrix.Column(2);
 	return FPlane(Point3D.Point, Normal);
 }
 
-void FPlaneSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
+void FPlaneSurface::EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder) const
 {
 	OutPoint3D.DerivativeOrder = InDerivativeOrder;
 	OutPoint3D.Point = Matrix.Multiply(InSurfacicCoordinate);
@@ -52,13 +52,13 @@ void FPlaneSurface::EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfaci
 
 	if(InDerivativeOrder>1) 
 	{
-		OutPoint3D.LaplacianU = FPoint::ZeroVector;
-		OutPoint3D.LaplacianV = FPoint::ZeroVector;
-		OutPoint3D.LaplacianUV = FPoint::ZeroVector;
+		OutPoint3D.LaplacianU = FVector::ZeroVector;
+		OutPoint3D.LaplacianV = FVector::ZeroVector;
+		OutPoint3D.LaplacianUV = FVector::ZeroVector;
 	}
 }
 
-void FPlaneSurface::EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
+void FPlaneSurface::EvaluatePoints(const TArray<FVector2d>& InSurfacicCoordinates, TArray<FSurfacicPoint>& OutPoint3D, int32 InDerivativeOrder) const
 {
 	int32 PointNum = InSurfacicCoordinates.Num();
 	OutPoint3D.SetNum(PointNum);
@@ -75,8 +75,8 @@ void FPlaneSurface::EvaluatePoints(const TArray<FPoint2D>& InSurfacicCoordinates
 
 	if (InDerivativeOrder > 0)
 	{
-		FPoint GradientU(Matrix.Column(0));
-		FPoint GradientV(Matrix.Column(1));
+		FVector GradientU(Matrix.Column(0));
+		FVector GradientV(Matrix.Column(1));
 
 		for (int32 Index = 0; Index < PointNum; ++Index)
 		{
@@ -99,21 +99,21 @@ void FPlaneSurface::EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfa
 
 	OutPoints.Set2DCoordinates(Coordinates);
 
-	for (FPoint Point : OutPoints.Points2D)
+	for (FVector2d& Point : OutPoints.Points2D)
 	{
 		OutPoints.Points3D.Emplace(Matrix.Multiply(Point));
 	}
 
 	if(bComputeNormals)
 	{
-		FPoint Normal(Matrix.Column(2));
-		OutPoints.Normals.Init(Normal, PointNum);
+		FVector Normal(Matrix.Column(2));
+		OutPoints.Normals.Init((FVector3f)Normal, PointNum);
 	}
 }
 
-FPoint FPlaneSurface::ProjectPoint(const FPoint& Point, FPoint* OutProjectedPoint) const
+FVector FPlaneSurface::ProjectPoint(const FVector& Point, FVector* OutProjectedPoint) const
 {
-	FPoint PointCoordinate = InverseMatrix.Multiply(Point);
+	FVector PointCoordinate = InverseMatrix.Multiply(Point);
 	PointCoordinate.Z = 0.0;
 
 	if(OutProjectedPoint)
@@ -124,7 +124,7 @@ FPoint FPlaneSurface::ProjectPoint(const FPoint& Point, FPoint* OutProjectedPoin
 	return PointCoordinate;
 }
 
-void FPlaneSurface::ProjectPoints(const TArray<FPoint>& Points, TArray<FPoint>* PointCoordinates, TArray<FPoint>* OutProjectedPointS) const
+void FPlaneSurface::ProjectPoints(const TArray<FVector>& Points, TArray<FVector>* PointCoordinates, TArray<FVector>* OutProjectedPointS) const
 {
 	PointCoordinates->Reserve(Points.Num());
 	if(OutProjectedPointS) 
@@ -132,15 +132,15 @@ void FPlaneSurface::ProjectPoints(const TArray<FPoint>& Points, TArray<FPoint>* 
 		OutProjectedPointS->Reserve(Points.Num());
 	}
 
-	for (const FPoint& Point : Points)
+	for (const FVector& Point : Points)
 	{
-		FPoint& PointCoordinate = PointCoordinates->Emplace_GetRef(InverseMatrix.Multiply(Point));
+		FVector& PointCoordinate = PointCoordinates->Emplace_GetRef(InverseMatrix.Multiply(Point));
 		PointCoordinate.Z = 0.0;
 	}
 
 	if (OutProjectedPointS)
 	{
-		for (const FPoint& PointCoordinate : *PointCoordinates)
+		for (const FVector& PointCoordinate : *PointCoordinates)
 		{
 			OutProjectedPointS->Emplace(Matrix.Multiply(PointCoordinate));
 		}

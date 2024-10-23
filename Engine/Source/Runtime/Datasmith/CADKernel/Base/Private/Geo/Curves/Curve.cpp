@@ -41,7 +41,7 @@ void FCurve::EvaluatePoints(const TArray<double>& Coordinates, TArray<FCurvePoin
 	}
 }
 
-void FCurve::EvaluatePoints(const TArray<double>& Coordinates, TArray<FPoint>& OutPoints) const
+void FCurve::EvaluatePoints(const TArray<double>& Coordinates, TArray<FVector>& OutPoints) const
 {
 	OutPoints.Empty(Coordinates.Num());
 	for (double Coordinate : Coordinates)
@@ -65,7 +65,7 @@ void FCurve::Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FCurvePo
  * Evaluate exact 2D points of the curve at the input Coordinates
  * The function can only be used with 2D curve (Dimension == 2)
  */
-void FCurve::Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FPoint2D>& OutPoints) const
+void FCurve::Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FVector2d>& OutPoints) const
 {
 	OutPoints.SetNum(Coordinates.Num());
 	for (int32 iPoint = 0; iPoint < Coordinates.Num(); iPoint++)

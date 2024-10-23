@@ -34,15 +34,15 @@ protected:
 
 	void ComputeMinToleranceIso()
 	{
-		FPoint Origin = Matrix.Multiply(FPoint::ZeroVector);
+		FVector Origin = Matrix.Multiply(FVector::ZeroVector);
 
-		FPoint Point2DU{ 1 , 0, 0 };
+		FVector Point2DU{ 1 , 0, 0 };
 		double ToleranceU = Tolerance3D / Radius;
 
 		double ScaleU = ComputeScaleAlongAxis(Point2DU, Matrix, Origin);
 		ToleranceU /= ScaleU;
 
-		FPoint Point2DV{ 0, 1, 0 };
+		FVector Point2DV{ 0, 1, 0 };
 		double ToleranceV = Tolerance3D / ComputeScaleAlongAxis(Point2DV, Matrix, Origin);
 
 		MinToleranceIso.Set(ToleranceU, ToleranceV);
@@ -70,7 +70,7 @@ public:
 
 	virtual void InitBoundary() override;
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
 
 	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override
 	{

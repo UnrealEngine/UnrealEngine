@@ -78,7 +78,7 @@ FBezierCurve::FBezierCurve(const FNurbsCurveData& NurbsCurveData)
 		if (!bIsRational && !FMath::IsNearlyEqual(WeightRef, 1., UE_DOUBLE_SMALL_NUMBER))
 		{
 			const double InvWeight = 1. / WeightRef;
-			for (FPoint& Pole : Poles)
+			for (FVector& Pole : Poles)
 			{
 				Pole *= InvWeight;
 			}
@@ -175,10 +175,10 @@ void FBezierCurve::EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32
 
 TSharedPtr<FEntityGeom> FBezierCurve::ApplyMatrix(const FMatrixH& InMatrix) const
 {
-	TArray<FPoint> TransformedPoles;
+	TArray<FVector> TransformedPoles;
 	TransformedPoles.Reserve(Poles.Num());
 
-	for (const FPoint& Pole : Poles)
+	for (const FVector& Pole : Poles)
 	{
 		TransformedPoles.Emplace(InMatrix.Multiply(Pole));
 	}
@@ -186,9 +186,9 @@ TSharedPtr<FEntityGeom> FBezierCurve::ApplyMatrix(const FMatrixH& InMatrix) cons
 	return FEntity::MakeShared<FBezierCurve>(TransformedPoles);
 }
 
-void FBezierCurve::Offset(const FPoint& OffsetDirection)
+void FBezierCurve::Offset(const FVector& OffsetDirection)
 {
-	for (FPoint& Pole : Poles)
+	for (FVector& Pole : Poles)
 	{
 		Pole += OffsetDirection;
 	}
@@ -203,7 +203,7 @@ FInfoEntity& FBezierCurve::GetInfo(FInfoEntity& Info) const
 }
 #endif
 
-void FBezierCurve::ExtendTo(const FPoint& Point)
+void FBezierCurve::ExtendTo(const FVector& Point)
 {
 	PolylineTools::ExtendTo(Poles, Point);
 }

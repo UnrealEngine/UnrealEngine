@@ -230,7 +230,7 @@ public:
 	 * Get a sampling of each loop of the face
 	 * @param OutLoopSamplings an array of 2d points
 	 */
-	const void Get2DLoopSampling(TArray<TArray<FPoint2D>>& OutLoopSamplings) const;
+	const void Get2DLoopSampling(TArray<TArray<FVector2d>>& OutLoopSamplings) const;
 
 	// ======   Loop edge Functions   ======
 
@@ -685,12 +685,12 @@ struct FFaceSubset
 
 struct FBBoxWithNormal
 {
-	FPoint Max;
-	FPoint Min;
-	FPoint MaxPoints[3];
-	FPoint MinPoints[3];
-	FPoint2D MaxCoordinates[3];
-	FPoint2D MinCoordinates[3];
+	FVector Max;
+	FVector Min;
+	FVector MaxPoints[3];
+	FVector MinPoints[3];
+	FVector2d MaxCoordinates[3];
+	FVector2d MinCoordinates[3];
 	FVector MaxPointNormals[3];
 	FVector MinPointNormals[3];
 	bool MaxNormalNeedUpdate[3] = {true, true, true};
@@ -758,7 +758,7 @@ struct FBBoxWithNormal
 			{
 				Max[Index] = PolylineBBox.Max[Index];
 				MaxPoints[Index] = PolylineBBox.MaxPoints[Index];
-				MaxCoordinates[Index] = (IsoType == IsoU) ? FPoint2D(IsoCoordinate, PolylineBBox.CoordinateOfMaxPoint[Index]) : FPoint2D(PolylineBBox.CoordinateOfMaxPoint[Index], IsoCoordinate);
+				MaxCoordinates[Index] = (IsoType == IsoU) ? FVector2d(IsoCoordinate, PolylineBBox.CoordinateOfMaxPoint[Index]) : FVector2d(PolylineBBox.CoordinateOfMaxPoint[Index], IsoCoordinate);
 				MaxNormalNeedUpdate[Index] = true;
 			}
 
@@ -766,13 +766,13 @@ struct FBBoxWithNormal
 			{
 				Min[Index] = PolylineBBox.Min[Index];
 				MinPoints[Index] = PolylineBBox.MinPoints[Index];
-				MinCoordinates[Index] = (IsoType == IsoU) ? FPoint2D(IsoCoordinate, PolylineBBox.CoordinateOfMinPoint[Index]) : FPoint2D(PolylineBBox.CoordinateOfMinPoint[Index], IsoCoordinate);
+				MinCoordinates[Index] = (IsoType == IsoU) ? FVector2d(IsoCoordinate, PolylineBBox.CoordinateOfMinPoint[Index]) : FVector2d(PolylineBBox.CoordinateOfMinPoint[Index], IsoCoordinate);
 				MinNormalNeedUpdate[Index] = true;
 			}
 		}
 	}
 
-	void Update(const FPoint& Point, const FPoint2D InPoint2D)
+	void Update(const FVector& Point, const FVector2d InPoint2D)
 	{
 		for (int32 Index = 0; Index < 3; ++Index)
 		{

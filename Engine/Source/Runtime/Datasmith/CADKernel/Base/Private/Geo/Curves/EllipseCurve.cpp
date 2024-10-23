@@ -10,7 +10,7 @@ TSharedPtr<FEntityGeom> FEllipseCurve::ApplyMatrix(const FMatrixH& InMatrix) con
 	return FEntity::MakeShared<FEllipseCurve>(NewMatrix, RadiusU, RadiusV, Boundary);
 }
 
-void FEllipseCurve::Offset(const FPoint& OffsetDirection)
+void FEllipseCurve::Offset(const FVector& OffsetDirection)
 {
 	FMatrixH Offset = FMatrixH::MakeTranslationMatrix(OffsetDirection);
 	Matrix *= Offset;

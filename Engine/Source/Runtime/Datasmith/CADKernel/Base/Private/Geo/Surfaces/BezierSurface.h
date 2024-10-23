@@ -19,9 +19,9 @@ protected:
 	int32 UPoleNum;
 	int32 VPoleNum;
 
-	TArray<FPoint> Poles;
+	TArray<FVector> Poles;
 
-	FBezierSurface(const double InToleranceGeometric, int32 InUDegre, int32 InVDegre, const TArray<FPoint>& InPoles)
+	FBezierSurface(const double InToleranceGeometric, int32 InUDegre, int32 InVDegre, const TArray<FVector>& InPoles)
 		: FSurface(InToleranceGeometric)
 		, UDegre(InUDegre)
 		, VDegre(InVDegre)
@@ -62,14 +62,14 @@ public:
 		return VDegre;
 	}
 
-	virtual const TArray<FPoint>& GetPoles() const
+	virtual const TArray<FVector>& GetPoles() const
 	{
 		return Poles;
 	}
 
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
-	virtual void EvaluatePoint(const FPoint2D& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
 
 	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override;
 

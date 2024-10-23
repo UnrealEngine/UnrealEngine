@@ -51,7 +51,7 @@ struct FCandidateSegment
 		: StartNode(Node1)
 		, EndNode(Node2)
 	{
-		Length = FPoint2D::Distance(Node1.Get2DPoint(EGridSpace::UniformScaled, Grid), Node2.Get2DPoint(EGridSpace::UniformScaled, Grid));
+		Length = FVector2d::Distance(Node1.Get2DPoint(EGridSpace::UniformScaled, Grid), Node2.Get2DPoint(EGridSpace::UniformScaled, Grid));
 	}
 };
 
@@ -216,7 +216,7 @@ void FIsoTriangulator::BuildNodes()
 	FTimePoint StartTime = FChrono::Now();
 
 	LoopNodeCount = 0;
-	for (const TArray<FPoint2D>& LoopPoints : Grid.GetLoops2D(EGridSpace::Default2D))
+	for (const TArray<FVector2d>& LoopPoints : Grid.GetLoops2D(EGridSpace::Default2D))
 	{
 		LoopNodeCount += (int32)LoopPoints.Num();
 	}
@@ -226,7 +226,7 @@ void FIsoTriangulator::BuildNodes()
 	// Loop nodes
 	int32 NodeIndex = 0;
 	int32 LoopIndex = 0;
-	for (const TArray<FPoint2D>& LoopPoints : Grid.GetLoops2D(EGridSpace::Default2D))
+	for (const TArray<FVector2d>& LoopPoints : Grid.GetLoops2D(EGridSpace::Default2D))
 	{
 		LoopStartIndex.Add(LoopNodeCount);
 		const TArray<int32>& LoopIds = Grid.GetNodeIdsOfFaceLoops()[LoopIndex];
@@ -269,7 +269,7 @@ void FIsoTriangulator::FillMeshNodes()
 	int32 TriangleNum = 50 + (int32)((2 * InnerNodeCount + LoopNodeCount) * 1.1);
 	Mesh.Init(TriangleNum, InnerNodeCount + LoopNodeCount);
 
-	TArray<FPoint>& InnerNodeCoordinates = Mesh.GetNodeCoordinates();
+	TArray<FVector>& InnerNodeCoordinates = Mesh.GetNodeCoordinates();
 	InnerNodeCoordinates.Reserve(InnerNodeCount);
 	for (int32 Index = 0; Index < (int32)Grid.GetInner3DPoints().Num(); ++Index)
 	{
@@ -309,13 +309,13 @@ void FIsoTriangulator::FillMeshNodes()
 
 	for (FLoopNode& Node : LoopNodes)
 	{
-		const FPoint2D& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
+		const FVector2d& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
 		Mesh.UVMap.Emplace(UVCoordinate.X, UVCoordinate.Y);
 	}
 
 	for (FIsoInnerNode& Node : InnerNodes)
 	{
-		const FPoint2D& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
+		const FVector2d& UVCoordinate = Node.Get2DPoint(EGridSpace::Scaled, Grid);
 		Mesh.UVMap.Emplace(UVCoordinate.X, UVCoordinate.Y);
 	}
 }
@@ -386,7 +386,7 @@ void FIsoTriangulator::GetThinZoneMesh(const TMap<int32, FLoopNode*>& IndexToNod
 	TArray<TPair<int32, FPairOfIndex>> CrossZoneElements;
 	TArray<FCandidateSegment> MeshOfThinZones;
 
-	FAddMeshNodeFunc AddElement = [&CrossZoneElements](const int32 NodeIndice, const FPoint2D& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
+	FAddMeshNodeFunc AddElement = [&CrossZoneElements](const int32 NodeIndice, const FVector2d& MeshNode2D, double MeshingTolerance3D, const FEdgeSegment& EdgeSegment, const FPairOfIndex& OppositeNodeIndices)
 	{
 		if (CrossZoneElements.Num() && CrossZoneElements.Last().Key == NodeIndice)
 		{
@@ -430,8 +430,8 @@ void FIsoTriangulator::GetThinZoneMesh(const TMap<int32, FLoopNode*>& IndexToNod
 			return;
 		}
 
-		const FPoint2D& CoordinateA = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& CoordinateB = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& CoordinateA = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& CoordinateB = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		// Is Outside and not too flat at Node1
 		const double FlatAngle = 0.1;
@@ -546,13 +546,13 @@ void FIsoTriangulator::BuildInnerSegments()
 	//        Node1 *------------------* Node2 	        Node1 *----------\./-------* Node2 
 	//                                                                       
 	//
-	TFunction<bool(const FPoint2D&, const FPoint2D&, const ESegmentType, const double)> AlmostHitsLoop = [&](const FPoint2D& Node1, const FPoint2D& Node2, const ESegmentType InType, const double Tolerance) -> bool
+	TFunction<bool(const FVector2d&, const FVector2d&, const ESegmentType, const double)> AlmostHitsLoop = [&](const FVector2d& Node1, const FVector2d& Node2, const ESegmentType InType, const double Tolerance) -> bool
 	{
 		if (InType == ESegmentType::IsoV)
 		{
-			for (const TArray<FPoint2D>& Loop : Grid.GetLoops2D(EGridSpace::UniformScaled))
+			for (const TArray<FVector2d>& Loop : Grid.GetLoops2D(EGridSpace::UniformScaled))
 			{
-				for (const FPoint2D& LoopPoint : Loop)
+				for (const FVector2d& LoopPoint : Loop)
 				{
 					if (FMath::IsNearlyEqual(LoopPoint.Y, Node1.Y, Tolerance))
 					{
@@ -574,9 +574,9 @@ void FIsoTriangulator::BuildInnerSegments()
 		}
 		else
 		{
-			for (const TArray<FPoint2D>& Loop : Grid.GetLoops2D(EGridSpace::UniformScaled))
+			for (const TArray<FVector2d>& Loop : Grid.GetLoops2D(EGridSpace::UniformScaled))
 			{
-				for (const FPoint2D& LoopPoint : Loop)
+				for (const FVector2d& LoopPoint : Loop)
 				{
 					if (FMath::IsNearlyEqual(LoopPoint.X, Node1.X, Tolerance))
 					{
@@ -601,8 +601,8 @@ void FIsoTriangulator::BuildInnerSegments()
 
 	TFunction<void(const int32, const int32, const ESegmentType)> AddToInnerToOuterSegmentsIntersectionTool = [&](const int32 IndexNode1, const int32 IndexNode2, const ESegmentType InType)
 	{
-		const FPoint2D& Point1 = Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1);
-		const FPoint2D& Point2 = Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2);
+		const FVector2d& Point1 = Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1);
+		const FVector2d& Point2 = Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2);
 
 		InnerToOuterIsoSegmentsIntersectionTool.AddIsoSegment(Point1, Point2, InType);
 	};
@@ -1028,7 +1028,7 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 		{
 			if (!LoopPoint.IsDelete())
 			{
-				const FPoint2D& Coordinate = LoopPoint.Get2DPoint(EGridSpace::UniformScaled, Grid);
+				const FVector2d& Coordinate = LoopPoint.Get2DPoint(EGridSpace::UniformScaled, Grid);
 				ArrayUtils::FindCoordinateIndex(IsoUCoordinates, Coordinate.X, IndexU);
 				ArrayUtils::FindCoordinateIndex(IsoVCoordinates, Coordinate.Y, IndexV);
 
@@ -1207,10 +1207,10 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 	const TArray<double>& UCoordinates = Grid.GetCuttingCoordinatesAlongIso(EIso::IsoU);
 	const TArray<double>& VCoordinates = Grid.GetCuttingCoordinatesAlongIso(EIso::IsoV);
 
-	const TArray<TArray<FPoint2D>>& Loops = Grid.GetLoops2D(EGridSpace::Default2D);
+	const TArray<TArray<FVector2d>>& Loops = Grid.GetLoops2D(EGridSpace::Default2D);
 	for (int32 LoopIndex = 1; LoopIndex < Loops.Num(); ++LoopIndex)
 	{
-		FPoint2D FirstPoint = Loops[LoopIndex][0];
+		FVector2d FirstPoint = Loops[LoopIndex][0];
 
 		int32 IndexU = 0;
 		for (; IndexU < NumU - 1; ++IndexU)
@@ -1236,7 +1236,7 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 		double VMax = VCoordinates[IndexV + 1] + DOUBLE_SMALL_NUMBER;
 
 		bool bBoudardyIsSurrounded = true;
-		for (const FPoint2D& LoopPoint : Loops[LoopIndex])
+		for (const FVector2d& LoopPoint : Loops[LoopIndex])
 		{
 			if (LoopPoint.X < UMin || LoopPoint.X > UMax || LoopPoint.Y < VMin || LoopPoint.Y > VMax)
 			{
@@ -1555,8 +1555,8 @@ bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArra
 
 FIsoSegment* FIsoTriangulator::FindNextSegment(EGridSpace Space, const FIsoSegment* StartSegment, const FIsoNode* StartNode, SlopeMethod GetSlope) const
 {
-	const FPoint2D& StartPoint = StartNode->Get2DPoint(Space, Grid);
-	const FPoint2D& EndPoint = (StartNode == &StartSegment->GetFirstNode()) ? StartSegment->GetSecondNode().Get2DPoint(Space, Grid) : StartSegment->GetFirstNode().Get2DPoint(Space, Grid);
+	const FVector2d& StartPoint = StartNode->Get2DPoint(Space, Grid);
+	const FVector2d& EndPoint = (StartNode == &StartSegment->GetFirstNode()) ? StartSegment->GetSecondNode().Get2DPoint(Space, Grid) : StartSegment->GetFirstNode().Get2DPoint(Space, Grid);
 
 	double ReferenceSlope = ComputePositiveSlope(StartPoint, EndPoint, 0);
 
@@ -1565,7 +1565,7 @@ FIsoSegment* FIsoTriangulator::FindNextSegment(EGridSpace Space, const FIsoSegme
 
 	for (FIsoSegment* Segment : StartNode->GetConnectedSegments())
 	{
-		const FPoint2D& OtherPoint = (StartNode == &Segment->GetFirstNode()) ? Segment->GetSecondNode().Get2DPoint(Space, Grid) : Segment->GetFirstNode().Get2DPoint(Space, Grid);
+		const FVector2d& OtherPoint = (StartNode == &Segment->GetFirstNode()) ? Segment->GetSecondNode().Get2DPoint(Space, Grid) : Segment->GetFirstNode().Get2DPoint(Space, Grid);
 
 		double Slope = GetSlope(StartPoint, OtherPoint, ReferenceSlope);
 		if (Slope < SMALL_NUMBER_SQUARE)
@@ -1823,8 +1823,8 @@ void FCell::CheckAllLoopsConnectedTogetherAndConnect()
 
 void FCell::TryToCreateSegment(FCellConnexion& LoopConnexion)
 {
-	const FPoint2D& ACoordinates = LoopConnexion.NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
-	const FPoint2D& BCoordinates = LoopConnexion.NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& ACoordinates = LoopConnexion.NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+	const FVector2d& BCoordinates = LoopConnexion.NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 	LoopConnexion.Segment = Triangulator.GetOrTryToCreateSegment(*this, LoopConnexion.NodeA, ACoordinates, LoopConnexion.NodeB, BCoordinates, Slope::OneDegree);
 	if (LoopConnexion.Segment && !LoopConnexion.Segment->IsAFinalSegment())
@@ -1887,7 +1887,7 @@ void FCell::InitLoopConnexions()
 	}
 	default:
 	{
-		TArray<TPair<int32, FPoint2D>> LoopBarycenters = GetLoopBarycenters();
+		TArray<TPair<int32, FVector2d>> LoopBarycenters = GetLoopBarycenters();
 
 #ifdef DEBUG_BOWYERWATSON
 		FBowyerWatsonTriangulator::bDisplay = bDisplay;
@@ -1936,17 +1936,17 @@ void FCell::TryToConnectTwoSubLoopsWithShortestSegment(FCellConnexion& LoopConne
 
 	for (FLoopNode* NodeA : LoopA)
 	{
-		const FPoint2D& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		for (FLoopNode* NodeB : LoopB)
 		{
-			const FPoint2D& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 #ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD_
 			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::BlueCurve);
 #endif
 
-			double SquareDistance = FPoint2D::DistSquared(ACoordinates, BCoordinates);
+			double SquareDistance = FVector2d::DistSquared(ACoordinates, BCoordinates);
 			if (SquareDistance < MinDistanceSquare)
 			{
 				MinDistanceSquare = SquareDistance;
@@ -2011,8 +2011,8 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 		FIsoSegment* StartToCandiatSegment = nullptr;
 		FIsoSegment* EndToCandiatSegment = nullptr;
 
-		const FPoint2D& StartPoint2D = StartNode.Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& EndPoint2D = EndNode.Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& StartPoint2D = StartNode.Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& EndPoint2D = EndNode.Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double StartReferenceSlope = ComputePositiveSlope(StartPoint2D, EndPoint2D, 0);
 		double EndReferenceSlope = StartReferenceSlope < 4 ? StartReferenceSlope + 4 : StartReferenceSlope - 4;
@@ -2030,7 +2030,7 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 			}
 
 			// Check if the node is inside the sector (X) or outside (Z)
-			const FPoint2D& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& NodePoint2D = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 			double PointCriteria = IsoTriangulatorImpl::IsoscelesCriteriaMax(StartPoint2D, EndPoint2D, NodePoint2D);
 
@@ -2094,8 +2094,8 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 			continue;
 		}
 
-		const FPoint2D& A1Coordinates = NodeA1->Get2DPoint(EGridSpace::UniformScaled, Grid);
-		const FPoint2D& A2Coordinates = NodeA2->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& A1Coordinates = NodeA1->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& A2Coordinates = NodeA2->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		FIsoSegment* Segment = NodeA1->GetSegmentConnectedTo(NodeA2);
 
@@ -2111,7 +2111,7 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 
 			}
 #endif 
-			const FPoint2D& NodeCoordinates = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& NodeCoordinates = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 			if (!NodeA1->IsDeleteOrThinNode())
 			{
 				GetOrTryToCreateSegment(Cell, NodeA1, A1Coordinates, Node, NodeCoordinates, 0.1);
@@ -2152,10 +2152,10 @@ void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cel
 			continue;
 		}
 
-		const FPoint2D& ACoordinates = CandidateA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& ACoordinates = CandidateA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		FLoopNode* NextA = Loop[IndexA + 1];
-		const FPoint2D& NextACoordinates = NextA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& NextACoordinates = NextA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double ReferenceSlope = 0;
 		{
@@ -2184,7 +2184,7 @@ void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cel
 				continue;
 			}
 
-			const FPoint2D& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 			double Slope = ComputeSlopeRelativeToReferenceAxis(ACoordinates, BCoordinates, ReferenceSlope);
 			if (Slope < MinSlope)
@@ -2196,7 +2196,7 @@ void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cel
 
 		if (MinSlope < FlatSlope)
 		{
-			const FPoint2D& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 #ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
 			Grid.DisplayIsoSegment(UniformScaled, *CandidateA, *CandidateB, 0, EVisuProperty::RedCurve);
@@ -2228,7 +2228,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 		}
 
 		FLoopNode* CandidateB = nullptr;
-		const FPoint2D& ACoordinates = CandidateA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+		const FVector2d& ACoordinates = CandidateA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 		double MinSlope = FlatSlope + DOUBLE_SMALL_NUMBER;// 0.25; // ~15 deg: The segment must make an angle less than 10 deg with the Iso
 		double MinLengthSquare = HUGE_VALUE;
@@ -2240,7 +2240,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 				continue;
 			}
 
-			const FPoint2D& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 			double Slope = ComputeSlopeRelativeToNearestAxis(ACoordinates, BCoordinates);
 			if (Slope < MinSlope)
@@ -2249,7 +2249,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 				// If the slope of the candidate segments is nearly zero, then select the shortest
 				if (MinSlope < DOUBLE_KINDA_SMALL_NUMBER)
 				{
-					double DistanceSquare = FPoint2D::DistSquared(BCoordinates, ACoordinates);
+					double DistanceSquare = FVector2d::DistSquared(BCoordinates, ACoordinates);
 					if (DistanceSquare > MinLengthSquare)
 					{
 						continue;
@@ -2262,7 +2262,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 
 		if (MinSlope < FlatSlope)
 		{
-			const FPoint2D& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 #ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
 			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *CandidateA, *CandidateB, 0, EVisuProperty::BlueCurve);
@@ -2273,7 +2273,7 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 	}
 }
 
-FIsoSegment* FIsoTriangulator::GetOrTryToCreateSegment(FCell& Cell, FLoopNode* NodeA, const FPoint2D& ACoordinates, FIsoNode* NodeB, const FPoint2D& BCoordinates, const double FlatAngle)
+FIsoSegment* FIsoTriangulator::GetOrTryToCreateSegment(FCell& Cell, FLoopNode* NodeA, const FVector2d& ACoordinates, FIsoNode* NodeB, const FVector2d& BCoordinates, const double FlatAngle)
 {
 	if (FIsoSegment* Segment = NodeA->GetSegmentConnectedTo(NodeB))
 	{
@@ -2367,7 +2367,7 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 	TFunction<void(FCellLoop&, FCellCorner&)> FindAndTryCreateCandidateSegmentToLinkLoopToCorner = [&](FCellLoop& LoopCell, FCellCorner& CellCorner)
 	{
 		FIsoInnerNode& CornerNode = CellCorner.CornerNode;
-		const FPoint2D& CornerPoint = CellCorner.Barycenter;
+		const FVector2d& CornerPoint = CellCorner.Barycenter;
 
 		const TArray<FLoopNode*>& LoopA = LoopCell.Nodes;
 
@@ -2377,9 +2377,9 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 		{
 			FLoopNode* NodeA = LoopA[IndexA];
 
-			const FPoint2D& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-			double SquareDistance = FPoint2D::DistSquared(ACoordinates, CornerPoint);
+			double SquareDistance = FVector2d::DistSquared(ACoordinates, CornerPoint);
 			if (SquareDistance < MinDistanceSquare)
 			{
 				MinDistanceSquare = SquareDistance;
@@ -2390,7 +2390,7 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 		if (MinIndexA >= 0)
 		{
 			FLoopNode* NodeA = LoopA[MinIndexA];
-			const FPoint2D& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
+			const FVector2d& ACoordinates = NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
 			double SlopeVsCell = ComputeSlopeRelativeToNearestAxis(ACoordinates, CornerPoint);
 			if (SlopeVsCell < Slope::OneDegree)
