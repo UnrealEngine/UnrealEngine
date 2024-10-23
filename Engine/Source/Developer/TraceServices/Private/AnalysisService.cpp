@@ -3,11 +3,17 @@
 #include "TraceServices/AnalysisService.h"
 #include "AnalysisServicePrivate.h"
 
+#include "HAL/PlatformFile.h"
+
+// TraceAnalysis
+#include "Trace/Analysis.h"
+#include "Trace/DataStream.h"
+
+// TraceServices
 #include "Analyzers/BookmarksTraceAnalysis.h"
 #include "Analyzers/LogTraceAnalysis.h"
 #include "Analyzers/MiscTraceAnalysis.h"
 #include "Analyzers/StringsAnalyzer.h"
-#include "HAL/PlatformFile.h"
 #include "Model/BookmarksPrivate.h"
 #include "Model/Channel.h"
 #include "Model/CountersPrivate.h"
@@ -20,12 +26,41 @@
 #include "Model/ScreenshotProviderPrivate.h"
 #include "Model/ThreadsPrivate.h"
 #include "ModuleServicePrivate.h"
-#include "Trace/Analysis.h"
 #include "Trace/Analyzer.h"
-#include "Trace/DataStream.h"
 
 namespace TraceServices
 {
+
+class FAnalyzerWrapper : public UE::Trace::IAnalyzer
+{
+public:
+	FAnalyzerWrapper(TSharedRef<UE::Trace::IAnalyzer> InAnalyzer)
+		: InnerAnalyzer(InAnalyzer)
+	{
+	}
+
+	virtual ~FAnalyzerWrapper()
+	{
+	}
+
+	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
+	{
+		InnerAnalyzer->OnAnalysisBegin(Context);
+	}
+
+	virtual void OnAnalysisEnd(/*const FOnAnalysisEndContext& Context*/) override
+	{
+		InnerAnalyzer->OnAnalysisEnd(/*Context*/);
+	}
+
+	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+	{
+		return InnerAnalyzer->OnEvent(RouteId, Style, Context);
+	}
+
+private:
+	TSharedRef<UE::Trace::IAnalyzer> InnerAnalyzer;
+};
 
 // if IProvider ever gets member data, it will duplicate state because of "the diamond problem" with multiple inheritance
 // if you hit this you should consider the implications for classes that implement multiple providers
@@ -173,7 +208,7 @@ uint32 FAnalysisSession::GetNumPendingMessages() const
 	return PendingMessagesCount.load();
 }
 
-TArray<FAnalysisMessage> FAnalysisSession::DrainPendingMessages() 
+TArray<FAnalysisMessage> FAnalysisSession::DrainPendingMessages()
 {
 	Lock.WriteAccessCheck();
 	PendingMessagesCount.store(0);
@@ -182,7 +217,13 @@ TArray<FAnalysisMessage> FAnalysisSession::DrainPendingMessages()
 
 void FAnalysisSession::AddAnalyzer(UE::Trace::IAnalyzer* Analyzer)
 {
+	check(Analyzer != nullptr);
 	Analyzers.Add(Analyzer);
+}
+
+void FAnalysisSession::AddAnalyzer(TSharedRef<UE::Trace::IAnalyzer> Analyzer)
+{
+	Analyzers.Add(new FAnalyzerWrapper(Analyzer));
 }
 
 void FAnalysisSession::AddProvider(const FName& InName, TSharedPtr<IProvider> Provider, TSharedPtr<IEditableProvider> EditableProvider)
@@ -225,7 +266,7 @@ void FAnalysisSession::OnAnalysisMessage(UE::Trace::EAnalysisMessageSeverity InS
 	case UE::Trace::EAnalysisMessageSeverity::Warning: Severity = EMessageSeverity::Type::Warning; break;
 	case UE::Trace::EAnalysisMessageSeverity::Info: Severity = EMessageSeverity::Type::Info; break;
 	}
-	
+
 	Lock.BeginEdit();
 	PendingMessages.Push(FAnalysisMessage { Severity, FString(InMessage)});
 	PendingMessagesCount.fetch_add(1);
