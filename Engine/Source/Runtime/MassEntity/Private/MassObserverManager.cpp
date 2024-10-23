@@ -114,9 +114,9 @@ void FMassObserverManager::Initialize()
 	FMassDebugger::RegisterProcessorDataProvider(TEXT("Observers"), EntityManager.AsShared()
 		, [WeakManager = EntityManager.AsWeak()](TArray<const UMassProcessor*>& OutProcessors)
 	{
-		if (TSharedPtr<FMassEntityManager> EntityManager = WeakManager.Pin())
+		if (TSharedPtr<FMassEntityManager> SharedEntityManager = WeakManager.Pin())
 		{
-			FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+			FMassObserverManager& ObserverManager = SharedEntityManager->GetObserverManager();
 			ObserverManager.DebugGatherUniqueProcessors(OutProcessors);
 		}
 	});
