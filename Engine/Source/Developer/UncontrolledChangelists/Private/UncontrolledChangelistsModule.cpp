@@ -196,6 +196,26 @@ TArray<FUncontrolledChangelistStateRef> FUncontrolledChangelistsModule::GetChang
 	return UncontrolledChangelistStates;
 }
 
+FUncontrolledChangelistStatePtr FUncontrolledChangelistsModule::GetChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist) const
+{
+	if (!IsEnabled())
+	{
+		return nullptr;
+	}
+
+	if (const FUncontrolledChangelistStateRef* UncontrolledChangelistState = UncontrolledChangelistsStateCache.Find(InUncontrolledChangelist))
+	{
+		return *UncontrolledChangelistState;
+	}
+
+	return nullptr;
+}
+
+FUncontrolledChangelistStatePtr FUncontrolledChangelistsModule::GetDefaultChangelistState() const
+{
+	return GetChangelistState(FUncontrolledChangelist(FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID));
+}
+
 bool FUncontrolledChangelistsModule::OnMakeWritable(const FString& InFilename)
 {
 	if (!IsEnabled())
@@ -660,15 +680,30 @@ void FUncontrolledChangelistsModule::MoveFilesToControlledChangelist(const TArra
 	}
 }
 
-TOptional<FUncontrolledChangelist> FUncontrolledChangelistsModule::CreateUncontrolledChangelist(const FText& InDescription)
+TOptional<FUncontrolledChangelist> FUncontrolledChangelistsModule::CreateUncontrolledChangelist(const FText& InDescription, const TOptional<FUncontrolledChangelist>& InUncontrolledChangelist)
 {
 	if (!IsEnabled())
 	{
 		return TOptional<FUncontrolledChangelist>();
 	}
 
+	if (InUncontrolledChangelist)
+	{
+		if (InUncontrolledChangelist->IsDefault())
+		{
+			UE_LOG(LogSourceControl, Error, TEXT("Cannot use CreateUncontrolledChangelist with the Default Uncontrolled Changelist."));
+			return TOptional<FUncontrolledChangelist>();
+		}
+
+		if (FUncontrolledChangelistStateRef* UncontrolledChangelistState = UncontrolledChangelistsStateCache.Find(*InUncontrolledChangelist))
+		{
+			(*UncontrolledChangelistState)->SetDescription(InDescription);
+			return *InUncontrolledChangelist;
+		}
+	}
+	
 	// Default constructor will generate a new GUID.
-	FUncontrolledChangelist NewUncontrolledChangelist;
+	FUncontrolledChangelist NewUncontrolledChangelist = InUncontrolledChangelist ? *InUncontrolledChangelist : FUncontrolledChangelist();
 	UncontrolledChangelistsStateCache.Emplace(NewUncontrolledChangelist, MakeShared<FUncontrolledChangelistState>(NewUncontrolledChangelist, InDescription));
 
 	OnStateChanged();
@@ -892,7 +927,7 @@ FUncontrolledChangelistStateRef FUncontrolledChangelistsModule::GetDefaultUncont
 		return *DefaultUncontrolledChangelistState;
 	}
 
-	return UncontrolledChangelistsStateCache.Emplace(MoveTemp(DefaultUncontrolledChangelist), MakeShared<FUncontrolledChangelistState>(DefaultUncontrolledChangelist, FUncontrolledChangelistState::DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION));
+	return UncontrolledChangelistsStateCache.Emplace(DefaultUncontrolledChangelist, MakeShared<FUncontrolledChangelistState>(DefaultUncontrolledChangelist, FUncontrolledChangelistState::DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION));
 }
 
 bool FUncontrolledChangelistsModule::HasCustomProjectFilter() const

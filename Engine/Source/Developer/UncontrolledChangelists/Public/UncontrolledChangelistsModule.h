@@ -48,7 +48,17 @@ public:
 	/**
 	 * Get the changelist state of each cached Uncontrolled Changelist.
 	 */
-	 TArray<FUncontrolledChangelistStateRef> GetChangelistStates() const;
+	TArray<FUncontrolledChangelistStateRef> GetChangelistStates() const;
+
+	/**
+	 * Get the changelist state of the given Uncontrolled Changelist.
+	 */
+	FUncontrolledChangelistStatePtr GetChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist) const;
+
+	/**
+	 * Get the changelist state of the default Uncontrolled Changelist.
+	 */
+	FUncontrolledChangelistStatePtr GetDefaultChangelistState() const;
 
 	/**
 	 * Called when file has been made writable. Adds the file to the reconcile list because we don't know yet if it will change.
@@ -172,11 +182,12 @@ public:
 
 	/**
 	 * Creates a new Uncontrolled Changelist.
-	 * @param	InDescription	The description of the newly created Uncontrolled Changelist.
+	 * @param	InDescription				The description of the newly created Uncontrolled Changelist.
+	 * @param	InUncontrolledChangelist	An optional Uncontrolled Changelist to create (or find) via its ID. Should not be the default Uncontrolled Changelist.
 	 * return	TOptional<FUncontrolledChangelist> set with the new Uncontrolled Changelist key if succeeded.
 	 */
-	TOptional<FUncontrolledChangelist> CreateUncontrolledChangelist(const FText& InDescription);
-	
+	TOptional<FUncontrolledChangelist> CreateUncontrolledChangelist(const FText& InDescription, const TOptional<FUncontrolledChangelist>& InUncontrolledChangelist = TOptional<FUncontrolledChangelist>());
+
 	/**
      * Edits an Uncontrolled Changelist's description
 	 * @param	InUncontrolledChangelist	The Uncontrolled Changelist to modify. Should not be the default Uncontrolled Changelist.
