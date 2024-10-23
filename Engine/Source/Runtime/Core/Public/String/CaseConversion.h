@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -14,6 +15,9 @@ struct TUpperCase { TStringView<CharType> Input; };
 
 template <typename CharType>
 struct TLowerCase { TStringView<CharType> Input; };
+
+template <typename CharType>
+struct TPascalCase { TStringView<CharType> Input; };
 
 } // UE::String::Private
 
@@ -49,6 +53,19 @@ CORE_API void UpperCaseTo(FWideStringView Input, FWideStringBuilderBase& Output)
 CORE_API void LowerCaseTo(FAnsiStringView Input, FAnsiStringBuilderBase& Output);
 CORE_API void LowerCaseTo(FUtf8StringView Input, FUtf8StringBuilderBase& Output);
 CORE_API void LowerCaseTo(FWideStringView Input, FWideStringBuilderBase& Output);
+
+/**
+ * Convert the string to PascalCase and append to the string builder.
+ *
+ * @note Only ASCII characters will be converted.
+ * @param Input   The string to convert to PascalCase.
+ * @param Output  The string builder to append the converted string to.
+ *
+ * @code
+ *	PascalCaseTo(TEXTVIEW("EXAMPLE TEXT"), Output); // Output now contains "ExampleText"
+ * @endcode
+ */
+CORE_API void PascalCaseTo(FStringView Input, FStringBuilderBase& Output);
 
 /**
  * Convert the string to uppercase when appended to a string builder.
@@ -98,6 +115,22 @@ inline Private::TLowerCase<WIDECHAR> LowerCase(FWideStringView Input)
 	return {Input};
 }
 
+/**
+ * Convert the string to PascalCase when appended to a string builder.
+ *
+ * @note Only ASCII characters will be converted.
+ * @param Input   The string to convert to PascalCase.
+ * @return An anonymous object to append to a string builder.
+ *
+ * @code
+ *	Builder << String::PascalCase(TEXTVIEW("EXAMPLE TEXT")); // Builder now contains "ExampleText"
+ * @endcode
+ */
+inline Private::TPascalCase<TCHAR> PascalCase(FStringView Input)
+{
+	return {Input};
+}
+
 } // UE::String
 
 namespace UE::String::Private
@@ -114,6 +147,13 @@ template <typename CharType>
 inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const TLowerCase<CharType>& Adapter)
 {
 	LowerCaseTo(Adapter.Input, Builder);
+	return Builder;
+}
+
+template <typename CharType>
+inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const TPascalCase<CharType>& Adapter)
+{
+	PascalCaseTo(Adapter.Input, Builder);
 	return Builder;
 }
 

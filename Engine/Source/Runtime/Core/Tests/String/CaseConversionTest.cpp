@@ -88,6 +88,22 @@ TEST_CASE_NAMED(FStringLowerCaseTest, "System::Core::String::LowerCase", "[Core]
 	}
 }
 
+TEST_CASE_NAMED(FStringPascalCaseTest, "System::Core::String::PascalCase", "[Core][String][SmokeFilter]")
+{
+	SECTION("PascalCase with WIDECHAR")
+	{
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("NO PASCALCASE"))) == WIDETEXTVIEW("NoPascalcase"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("Mixed CASE"))) == WIDETEXTVIEW("MixedCase"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("lowercase words"))) == WIDETEXTVIEW("LowercaseWords"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("  SPACES   AND\tTABS\n"))) == WIDETEXTVIEW("SpacesAndTabs\n"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW(""))) == WIDETEXTVIEW(""));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("A"))) == WIDETEXTVIEW("A"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("z"))) == WIDETEXTVIEW("Z"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("1234!@#$"))) == WIDETEXTVIEW("1234!@#$"));
+		CHECK(WriteToWideString<128>(PascalCase(WIDETEXTVIEW("You're Text"))) == WIDETEXTVIEW("YoureText"));
+	}
+}
+
 } // UE::String
 
 #endif //WITH_TESTS
