@@ -5,6 +5,7 @@
 #include "SceneOutlinerFwd.h"
 #include "ISceneOutliner.h"
 #include "ISceneOutlinerColumn.h"
+#include "Elements/Common/TypedElementHandles.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -18,11 +19,15 @@ namespace UE::Editor::DataStorage
 class FSceneOutlinerRowHandleColumn : public ISceneOutlinerColumn
 {
 public:
-	FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner);
+
+	DECLARE_DELEGATE_RetVal_OneParam(UE::Editor::DataStorage::RowHandle, FGetRowHandle, const ISceneOutlinerTreeItem&);
+	
+	TEDSOUTLINER_API explicit FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner);
+	TEDSOUTLINER_API explicit FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner, const FGetRowHandle& InGetRowHandle);
 	
 	virtual ~FSceneOutlinerRowHandleColumn() {}
 
-	static FName GetID();
+	TEDSOUTLINER_API static FName GetID();
 	
 	//////////////////////////////////////////////////////////////////////////
 	// Begin ISceneOutlinerColumn Implementation
@@ -36,7 +41,12 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 
 private:
+
+	void CreateWidgetConstructor();
+	
+private:
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
+	FGetRowHandle GetRowHandle;
 
 	// The Table Viewer column we are going to use internally to create the widget
 	TSharedPtr<UE::Editor::DataStorage::FTedsTableViewerColumn> TableViewerColumn;

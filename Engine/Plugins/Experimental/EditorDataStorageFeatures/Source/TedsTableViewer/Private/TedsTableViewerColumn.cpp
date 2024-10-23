@@ -344,5 +344,10 @@ namespace UE::Editor::DataStorage
 	{
 		return MatchedColumns;
 	}
+
+	IEditorDataStorageProvider* FTedsTableViewerColumn::GetStorage() const
+	{
+		return Storage;
+	}
 }
 

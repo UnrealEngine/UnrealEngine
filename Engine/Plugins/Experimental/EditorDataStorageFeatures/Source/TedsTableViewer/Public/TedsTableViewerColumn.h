@@ -48,7 +48,7 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetMatchedColumns() const;
 
-
+		TEDSTABLEVIEWER_API IEditorDataStorageProvider* GetStorage() const;
 	protected:
 
 		void RegisterQueries();

@@ -7,11 +7,24 @@
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsTableViewerColumn.h"
+#include "Compatibility/SceneOutlinerTedsBridge.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerRowHandleColumn"
 
 FSceneOutlinerRowHandleColumn::FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner)
 	: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
+{
+	CreateWidgetConstructor();
+}
+
+FSceneOutlinerRowHandleColumn::FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner, const FGetRowHandle& InGetRowHandle)
+	: WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared()))
+	, GetRowHandle(InGetRowHandle)
+{
+	CreateWidgetConstructor();
+}
+
+void FSceneOutlinerRowHandleColumn::CreateWidgetConstructor()
 {
 	using namespace UE::Editor::DataStorage;
 	auto AssignWidgetToColumn = [this](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
@@ -23,8 +36,8 @@ FSceneOutlinerRowHandleColumn::FSceneOutlinerRowHandleColumn(ISceneOutliner& Sce
 	
 	IEditorDataStorageUiProvider* StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
 	checkf(StorageUi, TEXT("FSceneOutlinerRowHandleColumn created before data storage interfaces were initialized."))
-
-	StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), UE::Editor::DataStorage::FMetaDataView(), AssignWidgetToColumn);
+	
+	StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), FMetaDataView(), AssignWidgetToColumn);
 }
 
 
@@ -48,18 +61,42 @@ SHeaderRow::FColumn::FArguments FSceneOutlinerRowHandleColumn::ConstructHeaderRo
 
 const TSharedRef<SWidget> FSceneOutlinerRowHandleColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
+	if (!TableViewerColumn)
+	{
+		return SNew(STextBlock)
+				.Text(LOCTEXT("MissingWidgetConstructor",
+					"Row Handles cannot be displayed if widget constructor for the General.Cell.RowHandle purpose was not found"));
+	}
+	
 	auto SceneOutliner = WeakSceneOutliner.Pin();
 	check(SceneOutliner.IsValid());
+	
+	UE::Editor::DataStorage::RowHandle RowHandle = UE::Editor::DataStorage::InvalidRowHandle;;
 
-	if (const UE::Editor::Outliner::FTedsOutlinerTreeItem* OutlinerTreeItem = TreeItem->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>())
+	// Check any custom delegates to get the row handle of the item
+	if (GetRowHandle.IsBound())
 	{
-		const UE::Editor::DataStorage::RowHandle RowHandle = OutlinerTreeItem->GetRowHandle();
+		RowHandle = GetRowHandle.Execute(TreeItem.Get());
+	}
+	// Otherwise it could just be a regular TedsOutlinerTreeItem which we know how to handle
+	else if (const UE::Editor::Outliner::FTedsOutlinerTreeItem* OutlinerTreeItem = TreeItem->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>())
+	{
+		RowHandle = OutlinerTreeItem->GetRowHandle();
+	}
 
-		if(TSharedPtr<SWidget> Widget = TableViewerColumn->ConstructRowWidget(RowHandle))
+	IEditorDataStorageProvider* Storage = TableViewerColumn->GetStorage();
+
+	if (ensureMsgf(Storage, TEXT("Cannot create a widget to display row handles before TEDS is initialized")))
+	{
+		if (Storage->IsRowAssigned(RowHandle))
 		{
-			return Widget.ToSharedRef();
+			if (TSharedPtr<SWidget> Widget = TableViewerColumn->ConstructRowWidget(RowHandle))
+			{
+				return Widget.ToSharedRef();
+			}
 		}
 	}
+	
 	return SNullWidget::NullWidget;
 }
 
