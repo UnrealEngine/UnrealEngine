@@ -517,23 +517,24 @@ public:
 		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the file
 		BytesToMap = FMath::Min<int64>(BytesToMap, GetFileSize() - Offset);
 		check(BytesToMap > 0); // don't map zero bytes
-
-		
-		// const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_PRIVATE | (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint) ? MAP_POPULATE : 0), FileHandle, Offset);
-		// const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_PRIVATE, FileHandle, Offset);
-		//		const uint8* MapPtr = (const uint8 *)mmap(NULL, BytesToMap, PROT_READ, MAP_SHARED, FileHandle, Offset);
 		
 		const int64 AlignedOffset = AlignDown(Offset, FileMappingAlignment);
 		//File mapping can extend beyond file size. It's OK, kernel will just fill any leftover page data with zeros
 		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
 		
 		int Protection = PROT_READ;
+		int InternalFlags = (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint)) ? MAP_POPULATE : 0;
 		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
 		{
 			Protection |= PROT_WRITE;
+			InternalFlags |= MAP_SHARED;
+		}
+		else
+		{
+			InternalFlags |= MAP_PRIVATE;
 		}
 
-		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, MAP_PRIVATE, FileHandle, AlignedOffset);
+		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset);
 		if (AlignedMapPtr == (const uint8*)-1 || AlignedMapPtr == nullptr)
 		{
 			UE_LOG(LogIOS, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);

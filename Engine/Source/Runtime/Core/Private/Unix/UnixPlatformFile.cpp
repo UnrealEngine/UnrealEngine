@@ -819,16 +819,16 @@ public:
 		//File mapping can extend beyond file size. It's OK, kernel will just fill any leftover page data with zeros
 		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
 
-		int InternalFlags = (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EMapShared)) ? MAP_SHARED : MAP_PRIVATE;
-		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint))
-		{
-			InternalFlags |= MAP_POPULATE;
-		}
-
 		int Protection = PROT_READ;
+		int InternalFlags = (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint)) ? MAP_POPULATE : 0;		
 		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
 		{
 			Protection |= PROT_WRITE;
+			InternalFlags |= MAP_SHARED;
+		}
+		else
+		{
+			InternalFlags |= MAP_PRIVATE;
 		}
 
 		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset));

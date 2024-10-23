@@ -85,8 +85,8 @@ enum class EMappedFileFlags
 {
 	ENone = 0,				// Do nothing
 	EPreloadHint = 1,		// Preload the data. This is only a hint and might be ignored, see IMappedFileRegion::PreloadHint
-	EFileWritable = 2,		// Make the mapped file writable. Requires OpenMapped to be called with OpenOptions set to EPlatformFileOpenOptions::AllowWrite
-	EMapShared = 4			// If content of mapping is changed, it will be shared with other processes that might have this mapping opened and\or written to disc
+	EFileWritable = 2,		// Make the mapped file writable. Requires OpenMappedEx to be called with OpenOptions set to EOpenReadFlags::AllowWrite.
+							// This will create a shared mapping on Unix platform to allow any writes to be flushed to disk
 };
 
 ENUM_CLASS_FLAGS(EMappedFileFlags);
