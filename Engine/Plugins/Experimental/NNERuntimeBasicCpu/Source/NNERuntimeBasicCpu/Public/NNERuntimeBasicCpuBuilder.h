@@ -224,6 +224,9 @@ namespace UE::NNE::RuntimeBasic
 		/** Makes a Copy Layer */
 		FModelBuilderElement MakeCopy(const uint32 InputOutputSize);
 
+		/** Makes a Slice Layer */
+		FModelBuilderElement MakeSlice(const uint32 InputSize, const uint32 SliceOffset, const uint32 SliceSize);
+
 		/** Makes a Clamp Layer */
 		FModelBuilderElement MakeClamp(const uint32 InputOutputSize, const TConstArrayView<float> MinValues, const TConstArrayView<float> MaxValues);
 
@@ -275,6 +278,26 @@ namespace UE::NNE::RuntimeBasic
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
 		FModelBuilderElement MakeMLPWithLayerNorm(
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const uint32 HiddenSize,
+			const uint32 LayerNum,
+			const EActivationFunction ActivationFunction,
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
+
+		/**
+		 * Makes a Multi-Layer Perceptron network using Skip layers that concatenate the input to each intermediate layer.
+		 *
+		 * @param InputSize					Input Vector Size
+		 * @param OutputSize				Output Vector Size
+		 * @param HiddenSize				Number of hidden units to use on internal layers.
+		 * @param LayerNum					Number of layers. Includes input and output layers.
+		 * @param ActivationFunction		Activation function to use.
+		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
+		 */
+		FModelBuilderElement MakeSkipMLP(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -339,6 +362,12 @@ namespace UE::NNE::RuntimeBasic
 		 */
 		FModelBuilderElement MakeConcat(const TConstArrayView<FModelBuilderElement> Elements);
 		
+		/**
+		 * Makes a Spread layer, which will evaluate each of the given elements on the input vector, 
+		 * concatenating the result into the output vector.
+		 */
+		FModelBuilderElement MakeSpread(const TConstArrayView<FModelBuilderElement> Elements);
+
 		/**
 		 * Make a layer which runs the given sublayer on an array of elements.
 		 * 
@@ -407,6 +436,10 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<float> Offsets,
 			const TConstArrayView<float> Scales,
 			const float Epsilon = 1e-5f);
+
+		/** Makes a Tile Layer */
+		FModelBuilderElement MakeTile(const uint32 InputSize, const uint32 Repeats);
+
 
 	public:
 
