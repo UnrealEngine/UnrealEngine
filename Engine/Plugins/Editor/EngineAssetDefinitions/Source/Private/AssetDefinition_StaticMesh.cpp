@@ -506,7 +506,8 @@ namespace MenuExtension_StaticMesh
 			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
+				const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
+				if (Context && Context->bCanBeModified)
 				{
 					if (CVarEnableSaveGeneratedLODsInPackage.GetValueOnGameThread() != 0)
 					{
