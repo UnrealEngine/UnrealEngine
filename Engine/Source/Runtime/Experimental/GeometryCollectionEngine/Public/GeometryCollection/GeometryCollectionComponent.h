@@ -991,7 +991,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|Clustering")
 	bool EnableClustering;
 
-	/** Maximum level for cluster breaks. */
+	/** Cluster group index - Geometry Collections using the same index will simulate as one single cluster. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|Clustering")
 	int32 ClusterGroupIndex;
 
