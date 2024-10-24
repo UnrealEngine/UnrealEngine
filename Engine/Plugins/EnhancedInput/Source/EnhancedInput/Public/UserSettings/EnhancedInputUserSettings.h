@@ -175,6 +175,9 @@ public:
 	ENHANCEDINPUT_API friend uint32 GetTypeHash(const FPlayerKeyMapping& InMapping);
 	bool operator==(const FPlayerKeyMapping& Other) const;
 	bool operator!=(const FPlayerKeyMapping& Other) const;
+	FPlayerKeyMapping& operator=(FPlayerKeyMapping& Other);
+	FPlayerKeyMapping& operator=(const FPlayerKeyMapping& Other);
+	FPlayerKeyMapping(const FPlayerKeyMapping& Other);
 
 	/** Returns true if this mapping has been modified since it was registered from an IMC */
 	const bool IsDirty() const;
@@ -213,9 +216,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Enhanced Input|User Settings")
 	FHardwareDeviceIdentifier HardwareDeviceId;
 
+	UE_DEPRECATED(5.6, "This property is deprecated, use AssociatedInputActionSoft instead.")
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Enhanced Input|User Settings", meta=(DeprecatedProperty, DeprecationMessage = "This property is deprecated, use AssociatedInputActionSoft instead."))
+	TObjectPtr<const UInputAction> AssociatedInputAction; 
+
 	/** The input action associated with this player key mapping */
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Enhanced Input|User Settings")
-	TObjectPtr<const UInputAction> AssociatedInputAction; 
+	TSoftObjectPtr<const UInputAction> AssociatedInputActionSoft;
 };
 
 /**
@@ -696,8 +703,6 @@ protected:
 	 * load during Serialize to correctly populate a loaded profile with all the known registered IMC's mappings.
 	 */
 	virtual bool RegisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC);
-
-	virtual bool UnregisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC);
 
 	/**
 	 * Determines the hardware device that an action key mapping is associated with. By default, the hardware will be FHardwareDeviceIdentifier::Invalid.
