@@ -19,9 +19,8 @@ RWStructuredBuffer<FPhysicalPageMetaData> PhysicalPageMetaDataOut;
 // physical page update pass.
 RWStructuredBuffer<uint> OutPageRequestFlags;
 
-bool IsValidInstanceAndCastShadows(uint InstanceId)
+bool IsValidInstanceAndCastShadows(FInstanceSceneData InstanceSceneData)
 {
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
 	if (!InstanceSceneData.ValidInstance)
 	{
 		return false;
@@ -33,13 +32,16 @@ bool IsValidInstanceAndCastShadows(uint InstanceId)
 	return bCastShadows;
 }
 
-void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, bool bForceInvalidateStaticPage)
+bool IsValidInstanceAndCastShadows(uint InstanceId)
 {
 	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	return IsValidInstanceAndCastShadows(InstanceSceneData);
+}
 
+void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionData, FInstanceSceneData InstanceSceneData, uint OverrideInvalidationFlags)
+{
 	const bool bIsNanite = InstanceSceneData.NaniteRuntimeResourceID != 0xFFFFFFFFu;
 
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
 	const bool bDirectionalLight = (ProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
 
 	// NOTE: This is the *shadow view*'s translated world, not primary view
@@ -77,11 +79,14 @@ void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, bool bForc
 
 	if (Cull.bIsVisible)
 	{
-		bool bAllowWPO = VirtualShadowMapIsWPOAllowed(GetPrimitiveData(InstanceSceneData.PrimitiveId), VirtualShadowMapId);
-		bool bShouldCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, ProjectionData.bUnCached, bAllowWPO);
-		bool bInvalidateStaticPage = bShouldCacheAsStatic || bForceInvalidateStaticPage;
-		uint InvalidationFlags = (bInvalidateStaticPage ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC : VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC);
-
+		bool bAllowWPO = VirtualShadowMapIsWPOAllowed(GetPrimitiveData(InstanceSceneData.PrimitiveId), ProjectionData.VirtualShadowMapId);
+		bool bShouldCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceSceneData.InstanceId, ProjectionData.bUnCached, bAllowWPO, ProjectionData.SceneRendererPrimaryViewId);
+		uint InvalidationFlags = (bShouldCacheAsStatic ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC : VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC);
+		if (OverrideInvalidationFlags != 0u)
+		{
+			InvalidationFlags = OverrideInvalidationFlags;
+		}
+		bool bInvalidateStaticPage = (InvalidationFlags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0;
 		// 2. figure out overlap and all that
 		// case #1 mip-map VSM - loop all mip levels, case #2 clipmap, just one 'mip level'
 		int NumMipLevels = (ProjectionData.ClipmapLevelCountRemaining <= 0) ? VSM_MAX_MIP_LEVELS : 1;
@@ -142,3 +147,9 @@ void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, bool bForc
 	}
 }
 
+void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, uint OverrideInvalidationFlags)
+{
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	InvalidateInstancePages(ProjectionData, InstanceSceneData, OverrideInvalidationFlags);
+}

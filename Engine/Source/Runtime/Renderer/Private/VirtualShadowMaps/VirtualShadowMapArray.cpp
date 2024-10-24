@@ -545,11 +545,13 @@ static float GetNormalBiasForShader()
 	return CVarNormalBias.GetValueOnRenderThread() / 1000.0f;
 }
 
-uint32 FVirtualShadowMapProjectionShaderData::PackCullingViewId(int32 SceneRendererPrimaryViewId)
+uint32 FVirtualShadowMapProjectionShaderData::PackCullingViewId(int32 SceneRendererPrimaryViewId, const FPersistentViewId& PersistentViewId)
 {
+	// TODO: define constants
 	check(SceneRendererPrimaryViewId >= -1 && SceneRendererPrimaryViewId < ((1 << 16u) - 1));
+	check(PersistentViewId.Index >= -1);
 	// Pack such that invalid == 0
-	return (uint32(SceneRendererPrimaryViewId + 1) << 16u);
+	return (uint32(SceneRendererPrimaryViewId + 1) << 16u) | uint32(PersistentViewId.Index + 1);
 }
 
 FVirtualShadowMapArray::FVirtualShadowMapArray(FScene& InScene) 

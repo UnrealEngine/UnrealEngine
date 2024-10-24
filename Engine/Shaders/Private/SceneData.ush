@@ -570,12 +570,14 @@ struct FInstancePayloadDataOffsets
 StructuredBuffer<float4> GPUSceneInstanceSceneData;
 StructuredBuffer<float4> GPUSceneInstancePayloadData;
 uint GPUSceneFrameNumber;
+uint GPUSceneMaxPersistentPrimitiveIndex;
 #elif USE_GLOBAL_GPU_SCENE_DATA_RW
 #if !USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 RWStructuredBuffer<float4> GPUSceneInstanceSceneDataRW;
 RWStructuredBuffer<float4> GPUSceneInstancePayloadDataRW;
 uint GPUSceneFrameNumber;
 uint GPUSceneInstanceSceneDataSOAStride;
+uint GPUSceneMaxPersistentPrimitiveIndex;
 #endif
 #endif
 
@@ -592,6 +594,15 @@ uint GetGPUSceneFrameNumber()
 #endif
 #else
 	return Scene.GPUScene.GPUSceneFrameNumber;
+#endif
+}
+
+uint GetSceneMaxPersistentPrimitiveIndex()
+{
+#if USE_GLOBAL_GPU_SCENE_DATA || USE_GLOBAL_GPU_SCENE_DATA_RW
+	return GPUSceneMaxPersistentPrimitiveIndex;
+#else
+	return Scene.GPUScene.GPUSceneMaxPersistentPrimitiveIndex;
 #endif
 }
 

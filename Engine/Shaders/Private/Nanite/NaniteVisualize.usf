@@ -621,7 +621,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		{
 			// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
 			bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
-			if (ShouldCacheInstanceAsStatic(VisibleCluster.InstanceId, false, bAllowWPO))
+			if (ShouldCacheInstanceAsStatic(VisibleCluster.InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId))
 			{
 				Result = float3(1, 0, 0);	
 			}

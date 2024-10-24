@@ -11,6 +11,7 @@
 #include "SceneRendererInterface.h"
 #include "SceneExtensions.h"
 #include "ScenePrivate.h"
+#include "RendererPrivateUtils.h"
 
 class FRHIGPUBufferReadback;
 class FGPUScene;
@@ -241,6 +242,7 @@ public:
 	static bool ShouldCreateExtension(FScene& InScene);
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 
 	// Called by VirtualShadowMapArray to potentially resize the physical pool
 	// If the requested size is not already the size, all cache data is dropped and the pool is resized.
@@ -399,6 +401,7 @@ public:
 	void ReallocatePersistentPrimitiveIndices();
 
 private:
+	friend class FVirtualShadowMapInvalidationSceneRenderer;
 	/** 
 	 */
 	class FShadowInvalidatingInstancesImplementation : public UE::Renderer::Private::IShadowInvalidatingInstances
@@ -501,6 +504,20 @@ private:
 #if WITH_MGPU
 	FRHIGPUMask CacheValidGPUMask;
 #endif
+
+	struct FViewData
+	{
+		// For each instance we need to store information over time whether:
+		// Bit vector 0: CacheAsDynamic
+		// Bit vector 1: IsTracked
+		static constexpr int32 NumBitsPerInstance = 2;
+		// Buffer that stores NumBitsPerInstance bits per instance indicating whether it is dynamic of static.
+		TPersistentStructuredBuffer<uint32> InstanceState;
+	};
+	// Indexed by persistent view ID
+	TSparseArray<FViewData> ViewData;
+	// per instance bit array X NumBitsPerInstance to store the state bits
+	int32 InstanceStateMaskWordStride = 0;
 };
 
 

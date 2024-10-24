@@ -282,7 +282,18 @@ FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, c
 	return ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 }
 
+FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
+{
+	uint32 PrevNumElements = PooledBuffer ? PooledBuffer->Desc.NumElements : 0u;
+	FRDGBuffer* NewBuffer = ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
+	if (NewBuffer->Desc.NumElements > PrevNumElements)
+	{
+		::MemsetResource(GraphBuilder, NewBuffer, FMemsetResourceParams { 0u, NewBuffer->Desc.NumElements - PrevNumElements,  PrevNumElements });
+	}
+	return NewBuffer;
 }
+
+} 
 
 TGlobalResource<FTileTexCoordVertexBuffer> GOneTileQuadVertexBuffer(1);
 TGlobalResource<FTileIndexBuffer> GOneTileQuadIndexBuffer(1);

@@ -589,7 +589,6 @@ ISceneExtensionUpdater* FVirtualShadowMapArrayCacheManager::CreateUpdater()
 	return nullptr;
 }
 
-
 FVirtualShadowMapArrayCacheManager::FVirtualShadowMapArrayCacheManager()
 	: ShadowInvalidatingInstancesImplementation(*this)
 {
@@ -1440,6 +1439,43 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FInvalidateInstancePagesLoadBalancerCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCacheLoadBalancer.usf", "InvalidateInstancePagesLoadBalancerCS", SF_Compute);
 
+class FProcessInvalidationQueueGPUCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FProcessInvalidationQueueGPUCS);
+	SHADER_USE_PARAMETER_STRUCT(FProcessInvalidationQueueGPUCS, FGlobalShader)
+
+	class FUseHzbDim : SHADER_PERMUTATION_BOOL("USE_HZB_OCCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FUseHzbDim>;
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FInvalidatePagesParameters, InvalidatePagesParameters)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InvalidationArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InvalidationQueue)
+		SHADER_PARAMETER(int32, InvalidationQueueMax)
+		RDG_BUFFER_ACCESS(IndirectArgsBuffer, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr int ThreadGroupSize = 64;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
+			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		// OutEnvironment.CompilerFlags.Add(CFLAG_SkipOptimizations);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FProcessInvalidationQueueGPUCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCacheGPUInvalidation.usf", "ProcessInvalidationQueueGPUCS", SF_Compute);
+
 void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
 	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: UpdateCachePrimitiveAsDynamic"));
@@ -1681,6 +1717,18 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 {
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
 
+	if (ChangeSet.ViewUpdateChangeSet)
+	{
+		for (FPersistentViewId ViewId : ChangeSet.ViewUpdateChangeSet->RemovedViewIds)
+		{
+			// If VSM was disabled then the data may not contain the view being removed (if VSM is enabled & the view removed on the same frame).
+			if (CacheManager.ViewData.IsValidIndex(ViewId.Index))
+			{
+				CacheManager.ViewData.RemoveAt(ViewId.Index);
+			}
+		}
+	}
+
 	// Needs to be called before the first time we start adding invalidations.
 	// There may be a way to avoid doing this both in pre and post, but it is pretty light if there is nothing to do anyways.
 	CacheManager.ReallocatePersistentPrimitiveIndices();
@@ -1714,8 +1762,52 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 	}
 }
 
+
+using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
+
+class FVSMResetInstanceStateCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FVSMResetInstanceStateCS);
+	SHADER_USE_PARAMETER_STRUCT(FVSMResetInstanceStateCS, FGlobalShader)
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLoadBalancer::FShaderParameters, LoadBalancerParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InOutViewInstanceState)
+		SHADER_PARAMETER(int32, StateWordStride)
+	END_SHADER_PARAMETER_STRUCT()
+
+	// This is probably fine even in instance list mode
+	static constexpr int ThreadGroupSize = FLoadBalancer::ThreadGroupSize;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FVSMResetInstanceStateCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCacheGPUInvalidation.usf", "VSMResetInstanceStateCS", SF_Compute);
+
 void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
+	// Loop over the current state, rather than the change set to handle that VSM can be enabled/disabled
+	for (auto It = CacheManager.Scene->PersistentViewStateUniqueIDs.CreateConstIterator(); It; ++It)
+	{
+		FPersistentViewId ViewId { It.GetIndex() };
+		if (!CacheManager.ViewData.IsValidIndex(ViewId.Index))
+		{
+			CacheManager.ViewData.EmplaceAt(ViewId.Index, TPersistentStructuredBuffer<uint32>(1024, TEXT("Shadow.Virtual.CacheManager.ViewState")));
+		}
+	}
+
 	CacheManager.ReallocatePersistentPrimitiveIndices();
 
 	// Grab a reference, but we currently do all the work in PostGPUSceneUpdate
@@ -1726,6 +1818,43 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 {
 	// TODO: Separate scope for post-update pass?
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
+
+	// Update the allocations for storing a bit per view to track state for each view (dynamic/static)
+	// This depends on GPU-Scene having correct instance ranges, so must happen post GPU scene update.
+	CacheManager.InstanceStateMaskWordStride = FMath::DivideAndRoundUp(CacheManager.Scene->GPUScene.GetNumInstances(), 32);
+	const int32 NumInstanceWordsNeeded = CacheManager.InstanceStateMaskWordStride * FVirtualShadowMapArrayCacheManager::FViewData::NumBitsPerInstance;
+	if (NumInstanceWordsNeeded > 0)
+	{
+		FLoadBalancer LoadBalancer;
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PostUpdateChangeSet->AddedPrimitiveSceneInfos)
+		{
+			int32 WordOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset() / 32;
+			int32 NumWords = FMath::DivideAndRoundUp(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 32);
+			LoadBalancer.Add(WordOffset, NumWords, PrimitiveSceneInfo->GetPersistentIndex().Index);
+		}
+
+		if (!LoadBalancer.IsEmpty())
+		{
+			FLoadBalancer::FGPUData LoadBalancerGpuData = LoadBalancer.Upload(GraphBuilder);
+			auto ComputeShader = GetGlobalShaderMap(CacheManager.Scene->GetFeatureLevel())->GetShader<FVSMResetInstanceStateCS>();
+
+			FGPUSceneResourceParameters GPUSceneParams = CacheManager.Scene->GPUScene.GetShaderParameters(GraphBuilder);
+
+			for (auto& ViewData : CacheManager.ViewData)
+			{
+				FRDGBuffer* InstanceStateRDG = ViewData.InstanceState.ResizeAndClearBufferIfNeeded(GraphBuilder, NumInstanceWordsNeeded);
+
+				FVSMResetInstanceStateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVSMResetInstanceStateCS::FParameters>();
+				PassParameters->InOutViewInstanceState = GraphBuilder.CreateUAV(InstanceStateRDG);
+				PassParameters->GPUScene = GPUSceneParams;
+				PassParameters->StateWordStride = CacheManager.InstanceStateMaskWordStride;
+				LoadBalancerGpuData.AddPass(GraphBuilder, RDG_EVENT_NAME("ResetInstanceState (%d batches)", LoadBalancerGpuData.NumBatches), ComputeShader, PassParameters);
+
+			}
+		}
+	}
+
+
 	if (CacheManager.IsCacheDataAvailable())
 	{
 		FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector InvalidatingPrimitiveCollector(&CacheManager);
@@ -1748,5 +1877,182 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 	}
 	PostUpdateChangeSet = nullptr;
 }
+
+class FVSMUpdateViewInstanceStateCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FVSMUpdateViewInstanceStateCS);
+	SHADER_USE_PARAMETER_STRUCT(FVSMUpdateViewInstanceStateCS, FGlobalShader)
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		// SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutCacheInstanceAsDynamic)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InOutViewInstanceState)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutInvalidationArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutInvalidationQueue)
+		SHADER_PARAMETER(int32, SceneRendererViewId)
+		SHADER_PARAMETER(int32, StateWordStride)
+		SHADER_PARAMETER(int32, MaxValidInstanceIndex)
+		SHADER_PARAMETER(int32, InvalidationQueueMax)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr int ThreadGroupSize = 64;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		//OutEnvironment.CompilerFlags.Add(CFLAG_SkipOptimizations);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FVSMUpdateViewInstanceStateCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapCacheGPUInvalidation.usf", "VSMUpdateViewInstanceStateCS", SF_Compute);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapInvalidationSceneUniforms, RENDERER_API)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CacheInstanceAsDynamic)
+	SHADER_PARAMETER(uint32, InstanceStateViewWordStride)
+END_SHADER_PARAMETER_STRUCT()
+
+DECLARE_SCENE_UB_STRUCT(FVirtualShadowMapInvalidationSceneUniforms, VSMCache, RENDERER_API)
+
+class FVirtualShadowMapInvalidationSceneRenderer : public ISceneExtensionRenderer
+{
+	DECLARE_SCENE_EXTENSION_RENDERER(FVirtualShadowMapInvalidationSceneRenderer, FVirtualShadowMapArrayCacheManager);
+public:
+	FVirtualShadowMapInvalidationSceneRenderer(FVirtualShadowMapArrayCacheManager& InCacheManager)
+		: CacheManager(InCacheManager)
+	{
+	}
+	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override
+	{
+		FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+
+		const int32 NumInstances = SceneRenderer.Scene->GPUScene.GetNumInstances();
+		const int32 NumViews = SceneRenderer.Views.Num();
+		int32 CacheInstanceAsDynamicInstanceMaskWordStride = CacheManager.InstanceStateMaskWordStride;
+		// Note: we can't check this here because ... dynamic primitives might have allocated more instances. Those need to be handled somehow wrt this. TBD. I guess they need a bit in the mask? Or we just return 0?
+		// check(CacheInstanceAsDynamicInstanceMaskWordStride * 32 >= NumInstances);
+		// Allocate space for WordStride words for each view, x2 for storing state change mask
+		int32 NumCacheInstanceAsDynamicWords = 2 * CacheInstanceAsDynamicInstanceMaskWordStride * NumViews;
+		CacheInstanceAsDynamicRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCacheInstanceAsDynamicWords), TEXT("Shadow.Virtual.CacheInstanceAsDynamic"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CacheInstanceAsDynamicRDG), 0u);
+
+		FVirtualShadowMapInvalidationSceneUniforms VirtualShadowMapInvalidationSceneUniforms;
+		VirtualShadowMapInvalidationSceneUniforms.CacheInstanceAsDynamic = GraphBuilder.CreateSRV(CacheInstanceAsDynamicRDG);
+		VirtualShadowMapInvalidationSceneUniforms.InstanceStateViewWordStride = CacheInstanceAsDynamicInstanceMaskWordStride;
+		SceneUniforms.Set(SceneUB::VSMCache, VirtualShadowMapInvalidationSceneUniforms);
+	}
+
+	virtual void PreRender(FRDGBuilder& GraphBuilder) override
+	{
+		// This happens post visibility update so here we know what instances are deemed deforming.
+
+		FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+		ERHIFeatureLevel::Type FeatureLevel = SceneRenderer.Scene->GetFeatureLevel();
+
+		FVSMUpdateViewInstanceStateCS::FParameters SharedParameters;
+		SharedParameters.Scene = SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
+
+		const int32 NumInstances = CacheManager.Scene->GPUScene.GetNumInstances();
+		const int32 NumViews = SceneRenderer.Views.Num();
+		const int32 InvalidationQueueMax = NumInstances * NumViews;
+		GPUInvalidateInstancesArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, FeatureLevel, TEXT("Shadow.Virtual.GPUInvalidateInstancesArgs"), FIntVector3(0,1,1), 1u, 4u);
+	
+		// Worst-case allocation of NumInstances X NumView slots, though it's a transient buffer so probably ok
+		GPUInvalidationQueueRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), InvalidationQueueMax), TEXT("Shadow.Virtual.GPUInvalidationQueue"));
+
+		SharedParameters.OutCacheInstanceAsDynamic = GraphBuilder.CreateUAV(CacheInstanceAsDynamicRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		SharedParameters.MaxValidInstanceIndex = NumInstances;
+		SharedParameters.OutInvalidationArgs = GraphBuilder.CreateUAV(GPUInvalidateInstancesArgsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		SharedParameters.OutInvalidationQueue = GraphBuilder.CreateUAV(GPUInvalidationQueueRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		SharedParameters.InvalidationQueueMax =  InvalidationQueueMax;
+		SharedParameters.StateWordStride = CacheManager.InstanceStateMaskWordStride;
+
+		for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ++ViewIndex)
+		{
+			FViewInfo& View = SceneRenderer.Views[ViewIndex];
+			if (!View.PersistentViewId.IsValid())
+			{
+				continue;
+			}
+			FVSMUpdateViewInstanceStateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVSMUpdateViewInstanceStateCS::FParameters>(&SharedParameters);
+			PassParameters->SceneRendererViewId = ViewIndex;
+			check(CacheManager.ViewData.IsValidIndex(View.PersistentViewId.Index));
+			PassParameters->InOutViewInstanceState = GraphBuilder.CreateUAV(CacheManager.ViewData[View.PersistentViewId.Index].InstanceState.Register(GraphBuilder));
+
+			auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FVSMUpdateViewInstanceStateCS>();
+
+			// Run one thread per word
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("VSMUpdateViewInstanceState"),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(CacheManager.InstanceStateMaskWordStride, FVSMUpdateViewInstanceStateCS::ThreadGroupSize)
+			);
+		}
+
+		// Run the resultant invalidations right away, this could be deferred and flushed later instead if desired.
+		if (CacheManager.IsCacheDataAvailable())
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Shadow.Virtual.ProcessInvalidationsGPU");
+
+			FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon = CacheManager.GetUniformParametersForInvalidation(GraphBuilder, SceneRenderer.GetSceneUniforms());
+		
+			check(InvalidationPassCommon.UniformParameters->NumFullShadowMaps > 0);
+
+			FProcessInvalidationQueueGPUCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FProcessInvalidationQueueGPUCS::FParameters>();
+
+			PassParameters->InvalidationArgs = GraphBuilder.CreateSRV(GPUInvalidateInstancesArgsRDG);
+			PassParameters->InvalidationQueue = GraphBuilder.CreateSRV(GPUInvalidationQueueRDG);
+			PassParameters->InvalidationQueueMax =  InvalidationQueueMax;
+			PassParameters->IndirectArgsBuffer = GPUInvalidateInstancesArgsRDG;
+
+			CacheManager.SetInvalidateInstancePagesParameters(GraphBuilder, InvalidationPassCommon, &PassParameters->InvalidatePagesParameters);
+
+			FProcessInvalidationQueueGPUCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FProcessInvalidationQueueGPUCS::FUseHzbDim>(PassParameters->InvalidatePagesParameters.HZBTextureArray != nullptr);
+	
+			auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FProcessInvalidationQueueGPUCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ProcessInvalidationQueueGPU"), ComputeShader, PassParameters, GPUInvalidateInstancesArgsRDG, 0);
+		}
+	}
+
+private:
+	FRDGBuffer* CacheInstanceAsDynamicRDG = nullptr;
+	FRDGBuffer* GPUInvalidationQueueRDG = nullptr;
+	FRDGBuffer* GPUInvalidateInstancesArgsRDG = nullptr;
+
+	FVirtualShadowMapArrayCacheManager& CacheManager;
+};
+
+ISceneExtensionRenderer* FVirtualShadowMapArrayCacheManager::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
+{
+	// NOTE: We need this check because shader platform can change during scene destruction so we need to ensure we
+	// don't try and run shaders on a new platform that doesn't support VSMs...
+	if (UseVirtualShadowMaps(Scene->GetShaderPlatform(), Scene->GetFeatureLevel()) 
+		&& !EngineShowFlags.HitProxies
+		&& EngineShowFlags.VirtualShadowMapPersistentData)
+	{
+		return new FVirtualShadowMapInvalidationSceneRenderer(*this);
+	}
+
+	return nullptr;
+}
+
+static void GetSceneUBDefaultParameters(FVirtualShadowMapInvalidationSceneUniforms& OutParameters, FRDGBuilder& GraphBuilder)
+{
+	OutParameters.CacheInstanceAsDynamic = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4u));
+	OutParameters.InstanceStateViewWordStride = 0u;
+}
+IMPLEMENT_SCENE_UB_STRUCT(FVirtualShadowMapInvalidationSceneUniforms, VSMCache, GetSceneUBDefaultParameters);
 
 #undef LOCTEXT_NAMESPACE

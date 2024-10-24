@@ -32,6 +32,7 @@ struct FVirtualShadowMapProjectionShaderData
 	uint MinMipLevel; // Minimum mip level that is used for this mip chain (only valid for local lights)
 
 	int SceneRendererPrimaryViewId;
+	int PersistentViewId;
 
 	// Derived data for convenience when passing the structure around
 	int VirtualShadowMapId;
@@ -93,6 +94,7 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 	uint PackedCullingViewId		= (ProjectionData.Load (Base + (16*16 + 4*3)));
 
 	Result.SceneRendererPrimaryViewId = int(PackedCullingViewId >> 16u) - 1;
+	Result.PersistentViewId = int(PackedCullingViewId & 0xFFFFu) - 1;
 
 	Result.Flags 							=		 (ProjectionData.Load (Base + (16*17 + 4*0)));
 	Result.ClipmapLevelWPODistanceDisabledThresholdSquared

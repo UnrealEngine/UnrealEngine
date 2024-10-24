@@ -56,6 +56,7 @@ static void ConstructDefault(FGPUSceneResourceParameters& GPUScene, FRDGBuilder&
 	GPUScene.GPUSceneFrameNumber = 0;
 	GPUScene.NumInstances = 0;
 	GPUScene.NumScenePrimitives = 0;
+	GPUScene.GPUSceneMaxPersistentPrimitiveIndex = 0;
 }
 IMPLEMENT_SCENE_UB_STRUCT(FGPUSceneResourceParameters, GPUScene, ConstructDefault);
 
@@ -960,6 +961,7 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	ShaderParameters.NumScenePrimitives = NumScenePrimitives;
 	ShaderParameters.NumInstances = InstanceSceneDataAllocator.GetMaxSize();
 	ShaderParameters.GPUSceneFrameNumber = GetSceneFrameNumber();
+	ShaderParameters.GPUSceneMaxPersistentPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
 
 	SceneUB.Set(SceneUB::GPUScene, ShaderParameters);
 
@@ -1747,6 +1749,7 @@ FGPUSceneResourceParameters FGPUScene::GetShaderParameters(FRDGBuilder& GraphBui
 	TmpParameters.NumScenePrimitives = NumScenePrimitives;
 	TmpParameters.NumInstances = InstanceSceneDataAllocator.GetMaxSize();
 	TmpParameters.GPUSceneFrameNumber = GetSceneFrameNumber();
+	TmpParameters.GPUSceneMaxPersistentPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
 
 	return TmpParameters;
 }
@@ -2241,7 +2244,9 @@ TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> FGPUScene::GetWriteParame
 		LegacyParameters->GPUSceneInstancePayloadDataRW = UBParams->GPUSceneInstancePayloadDataRW;
 		LegacyParameters->GPUScenePrimitiveSceneDataRW = UBParams->GPUScenePrimitiveSceneDataRW;
 		LegacyParameters->GPUSceneWriterUB = Result;
-	}
+	// TODO: move to shared sub-struct
+	// ? GPUSceneWriterParametersOut.GPUSceneMaxPersistentPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
+}
 	return Result;
 }
 

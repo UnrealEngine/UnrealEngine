@@ -860,7 +860,7 @@ FNaniteView GetNaniteView( uint ViewIndex )
 	NaniteView.LightingChannelMask	= 0x1;
 
 	NaniteView.FirstPersonTransform			= (float3x3)LocalView.FirstPersonTransform;
-
+	NaniteView.SceneRendererPrimaryViewId	= LocalView.GPUSceneViewId;
 
 #else // !NANITE_USE_VIEW_UNIFORM_BUFFER
 

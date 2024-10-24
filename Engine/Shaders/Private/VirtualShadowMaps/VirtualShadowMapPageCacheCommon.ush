@@ -45,12 +45,38 @@ bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, int Virtual
 
 bool GetCachePrimitiveAsDynamic(uint PersistentPrimitiveIndex)
 {
+	// Dynamic primitives are not tracked, so we treat them as dynamic since they can't be cached by definition.
+	if (PersistentPrimitiveIndex >= GetSceneMaxPersistentPrimitiveIndex())
+	{
+		return true;
+	}
+
 	uint PrimitiveIdWordOffset = PersistentPrimitiveIndex / 32U;
 	uint PrimitiveIdWordMask = 1U << (PersistentPrimitiveIndex % 32U);
 	return (VirtualShadowMap.CachePrimitiveAsDynamic[PrimitiveIdWordOffset] & PrimitiveIdWordMask) != 0;
 }
 
-bool ShouldCacheInstanceAsStatic(uint InstanceId, bool bViewUncached, bool bAllowWPO)
+bool GetCacheInstanceAsDynamic(uint InstanceId, int SceneRendererPrimaryViewId)
+{
+	uint WordOffset = InstanceId / 32U;
+	uint WordMask = 1U << (InstanceId % 32U);
+	uint ViewWordOffset = Scene.VSMCache.InstanceStateViewWordStride * SceneRendererPrimaryViewId * 2;
+	return (Scene.VSMCache.CacheInstanceAsDynamic[ViewWordOffset + WordOffset] & WordMask) != 0;
+}
+
+/**
+ * Returns true if, for the currect view & frame, the instance transitioned from being static to dynamic or vice versa.
+ */
+bool GetCacheTransitioned(uint InstanceId, int SceneRendererPrimaryViewId)
+{
+	uint WordOffset = InstanceId / 32U;
+	uint WordMask = 1U << (InstanceId % 32U);
+	// Note: transitioned bits are stored after the other ones.
+	uint ViewWordOffset = Scene.VSMCache.InstanceStateViewWordStride * SceneRendererPrimaryViewId * 2 + Scene.VSMCache.InstanceStateViewWordStride;
+	return (Scene.VSMCache.CacheInstanceAsDynamic[ViewWordOffset + WordOffset] & WordMask) != 0;
+}
+
+bool ShouldCacheInstanceAsStatic(uint InstanceId, bool bViewUncached, bool bAllowWPO, int SceneRendererPrimaryViewId)
 {
 	if (bViewUncached || bAllowWPO)
 	{
@@ -59,5 +85,17 @@ bool ShouldCacheInstanceAsStatic(uint InstanceId, bool bViewUncached, bool bAllo
 
 	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, false);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
-	return !GetCachePrimitiveAsDynamic(PrimitiveData.PersistentPrimitiveIndex);
+	// TODO: Move this also to the per-instance bit vector?
+	// Whole primitive decision takes precentence
+	if (GetCachePrimitiveAsDynamic(PrimitiveData.PersistentPrimitiveIndex))
+	{
+		return false;
+	}
+
+	if (GetCacheInstanceAsDynamic(InstanceId, SceneRendererPrimaryViewId))
+	{
+		return false;
+	}
+
+	return true;
 }

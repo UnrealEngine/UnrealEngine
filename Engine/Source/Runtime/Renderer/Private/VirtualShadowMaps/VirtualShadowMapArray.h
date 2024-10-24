@@ -25,6 +25,8 @@ class FSceneUniformBuffer;
 struct FShaderCompilerEnvironment;
 struct FFrontLayerTranslucencyData;
 class FSceneInstanceCullingQuery;
+class FInstanceCullingManager;
+struct FPersistentViewId;
 
 namespace Froxel
 {
@@ -116,7 +118,7 @@ struct FVirtualShadowMapProjectionShaderData
 	uint32 MinMipLevel = 0u;
 	// Note: Seems the FMatrix forces 16-byte alignment so pad as needed.
 
-	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId);
+	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId, const FPersistentViewId& PersistentViewId);
 };
 static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == (16*18), "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
 

@@ -201,9 +201,17 @@ bool IsVisibleMaskedHZB(uint PrevShadowMapID, uint MipLevel, FScreenRect Rect, b
 	return false;
 }
 
-uint GetPageFlagMaskForRendering(bool bCacheAsStatic)
+uint GetPageFlagMaskForRendering(bool bCacheAsStatic, uint InstanceId, int SceneRendererPrimaryViewId)
 {	
 	uint PageFlagMask = (bCacheAsStatic ?  VSM_FLAG_STATIC_UNCACHED : VSM_FLAG_DYNAMIC_UNCACHED);
+	// If it is cached as static & it has just transitioned from being uncached, then use the ALLOCATED_FLAG to make sure it renders despite the page not being invalidated.
+	if (bCacheAsStatic)
+	{
+		if (GetCacheTransitioned(InstanceId, SceneRendererPrimaryViewId))
+		{
+			return VSM_FLAG_ALLOCATED | VSM_FLAG_DYNAMIC_UNCACHED; 
+		}
+	}
 	return PageFlagMask;
 }
 
