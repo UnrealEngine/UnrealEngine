@@ -57,6 +57,35 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::SetNumUVSets(
 }
 
 
+UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::ClearUVChannel(
+	UDynamicMesh* TargetMesh,
+	int UVChannel,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ClearUVChannel_InvalidInput", "ClearUVChannel: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	TargetMesh->EditMesh([UVChannel, Debug](FDynamicMesh3& EditMesh)
+	{
+		FDynamicMeshUVOverlay* UVOverlay = nullptr;
+		if (!EditMesh.HasAttributes() || UVChannel < 0 || UVChannel >= EditMesh.Attributes()->NumUVLayers())
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ClearUVChannel_NoChannel", "ClearUVChannel: Mesh did not have the requested UV channel, so it could not be cleared."));
+			return;
+		}
+		else
+		{
+			UVOverlay = EditMesh.Attributes()->GetUVLayer(UVChannel);
+			UVOverlay->ClearElements();
+		}
+	}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::UVs, false);
+
+	return TargetMesh;
+}
+
+
 UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::CopyUVSet(
 	UDynamicMesh* TargetMesh,
 	int FromUVSet,

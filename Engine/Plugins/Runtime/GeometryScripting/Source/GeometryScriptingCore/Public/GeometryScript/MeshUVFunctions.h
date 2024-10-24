@@ -244,6 +244,13 @@ public:
 		UPARAM(DisplayName = "Num UV Channels") int NumUVSets,
 		UGeometryScriptDebug* Debug = nullptr );
 
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod), DisplayName = "Clear UV Channel")
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ClearUVChannel(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "UV Channel") int UVChannel,
+		UGeometryScriptDebug* Debug = nullptr);
+
 	/**
 	* Copy the data in one UV Channel to another UV Channel on the same Target Mesh.
 	*/
