@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMShape.h"
 
 namespace Verse
@@ -32,7 +33,7 @@ protected:
 
 	VObject(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	static constexpr const size_t DataAlignment = alignof(VRestValue);
+	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
 	VValue LoadField(FAllocationContext Context, const VCppClassInfo& CppClassInfo, const VShape::VEntry* Field);
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);

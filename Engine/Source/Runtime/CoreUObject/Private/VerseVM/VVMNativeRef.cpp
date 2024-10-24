@@ -299,12 +299,13 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		V_REQUIRE_CONCRETE(Value);
 
-		UVerseStruct* UeStruct = CastChecked<UVerseStruct>(StructProperty->Struct);
-		if (UeStruct->EmergentType)
+		UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct);
+		// Note: A null VerseStruct here means this is an imported struct type that has no UVerseStruct representation
+		if (VerseStruct == nullptr || VerseStruct->EmergentType)
 		{ // It's a native struct
 			V_DIE_UNLESS(Value.IsCellOfType<VNativeStruct>());
 			VNativeStruct& Struct = Value.StaticCast<VNativeStruct>();
-			checkSlow(VNativeStruct::GetUScriptStruct(*Struct.GetEmergentType()) == UeStruct);
+			checkSlow(VerseStruct == nullptr || VNativeStruct::GetUScriptStruct(*Struct.GetEmergentType()) == VerseStruct);
 
 			return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, &Struct] {
 				void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
@@ -317,12 +318,12 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			VArrayBase& Array = Value.StaticCast<VArrayBase>();
 			// Unpack to temporary storage first
 			TStringBuilderWithBuffer<char, 64> TempStorage;
-			TempStorage.AddUninitialized(UeStruct->GetStructureSize()); // Uses heap memory if inline storage is exceeded
+			TempStorage.AddUninitialized(VerseStruct->GetStructureSize()); // Uses heap memory if inline storage is exceeded
 			FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
 				StructProperty->InitializeValue(TempStorage.GetData());
 			});
 			OP_RESULT_HELPER(Result);
-			TFieldIterator<FProperty> Iterator(StructProperty->Struct);
+			TFieldIterator<FProperty> Iterator(VerseStruct);
 			for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
 			{
 				FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, TempStorage.GetData(), *Iterator, Array.GetValue(Index));
