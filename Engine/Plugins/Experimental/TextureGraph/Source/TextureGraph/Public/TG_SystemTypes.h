@@ -111,7 +111,7 @@ using FTG_Name = const FName;
 
 // Util function to validate that a name is unique in a collection and make a new candidate name if not
 // It returns a FName equal to the Candidate if unique in the collection or a proposed edited candidate name which is unique
-FName TG_MakeNameUniqueInCollection(FName CandidateName, const TArray<FName>& Collection, int32 RecursionCount = 0);
+FName TG_MakeNameUniqueInCollection(FName CandidateName, const TArray<FName>& Collection, FName RecursionPreFix = TEXT("_"), int32 RecursionCount = 0);
 
 
 using FTG_Hash = uint64;

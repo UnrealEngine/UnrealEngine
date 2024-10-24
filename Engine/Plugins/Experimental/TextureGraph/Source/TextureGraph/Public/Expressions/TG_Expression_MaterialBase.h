@@ -53,6 +53,8 @@ public:
 	UPROPERTY(meta = (TGType = "TG_Output") )
 	FTG_Texture Output;
 
+	mutable TArray<FTG_Texture> Outputs;
+
 	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// Validate internal checks, warnings and errors
@@ -69,8 +71,10 @@ protected:
 	// All static switches permutations are cached in this map and only created on demand
 	TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> MaterialPermutations;
 
+	// The list of the material attributes declared in the signature as Output of the expression,
 	TArray<EDrawMaterialAttributeTarget>	AvailableMaterialAttributeIds; // The set of material properties available for rendering
 	TArray<FName>							AvailableMaterialAttributeNames; // same with the attribute names
+	mutable TArray<FName>					MatAttributesOutputArgNames; // Their argument names (because they may have to be different from the true attribute material name)
 
 	// Arg to Material Param Info array records the map of arg name to the corresponding Material Param
 	struct FArgToMaterialParamInfo
@@ -84,7 +88,9 @@ protected:
 
 		bool operator== (const FName& InArgName) const { return ArgName == InArgName; }
 	};
-	mutable TArray<FArgToMaterialParamInfo> ArgToMatParams;			// mutable because it is populated in the BuildSignatureDynamically()
+	mutable TArray<FArgToMaterialParamInfo> ArgToMatParams;					// mutable because it is populated in the BuildSignatureDynamically()
+
+
 
 	virtual void Initialize() override;
 

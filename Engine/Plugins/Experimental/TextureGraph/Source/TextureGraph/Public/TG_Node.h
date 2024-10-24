@@ -175,7 +175,9 @@ public:
 protected:
 
 	// Return the array of alias name of all the pins
-	TArray<FName> GetPinAliasNames() const;
+	// Can be filtered based on the argument access type bitfield
+	// Default is not filtered, aka AccessFilter is 0
+	TArray<FName> GetPinAliasNames(uint8 AccessFilter = 0) const;
 
 	// Check that a candidate Pin's alias name is unique in the Node's Pins
 	// And in the Graph's Param Pins if it is a Param.

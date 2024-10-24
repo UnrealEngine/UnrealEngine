@@ -57,6 +57,7 @@ struct TEXTUREGRAPH_API FTG_ArgumentType
 	bool			IsParam() const		{ return ((AccessToUint8(AccessBitMask) & Flags) & AccessToUint8(ParamBitMask)); }
 	bool			IsSetting() const	{ return ((AccessToUint8(AccessBitMask) & Flags) & AccessToUint8(SettingBitMask)); }
 	bool			IsPrivate() const	{ return ((AccessToUint8(AccessBitMask) & Flags) & AccessToUint8(PrivateBitMask)); }
+	bool			MatchAccessFilter(uint8 InFilter) const { return ((AccessToUint8(AccessBitMask) & Flags) & (InFilter == 0 ? AccessToUint8(AccessBitMask) : InFilter));  }
 
 	bool			IsPersistentSelfVar() const { return (Flags & AccessToUint8(PersistentSelfVarFlag)) != 0; }
 	void			SetPersistentSelfVar() { Flags = Flags | AccessToUint8(PersistentSelfVarFlag); }

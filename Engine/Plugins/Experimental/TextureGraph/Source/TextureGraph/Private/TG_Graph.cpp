@@ -315,8 +315,9 @@ FTG_Id UTG_Graph::AllocatePin(UTG_Node* Node, const FTG_Argument& Arg, int32 InP
 
 	// A brand new pin is probably correctly named in the scope of the node
 	// but maybe its alias name needs to be eventually edited if it is a param of the graph
-	NewPin->AliasName = Node->ValidateGeneratePinAliasName(Arg.GetName(), PinId);
-
+	// Alias name can be assigned from signature through metadata and is the same as arg name by default
+	NewPin->AliasName = Node->ValidateGeneratePinAliasName(NewPin->AliasName, PinId);
+	
 	// set up conformant functor to the pin here
 	Node->ValidateGenerateConformer(NewPin);
 

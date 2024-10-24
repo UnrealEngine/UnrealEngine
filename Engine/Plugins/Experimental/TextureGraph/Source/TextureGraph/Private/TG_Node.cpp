@@ -65,13 +65,13 @@ void UTG_Node::OnPostUndo()
 }
 #endif
 
-TArray<FName> UTG_Node::GetPinAliasNames() const
+TArray<FName> UTG_Node::GetPinAliasNames(uint8 InAccessFilter) const
 {
 	TArray<FName> Names;
 
 	for (auto Pin : Pins)
 	{
-		if (Pin)
+		if (Pin && Pin->Argument.ArgumentType.MatchAccessFilter(InAccessFilter))
 			Names.Add(Pin->GetAliasName());
 	}
 
@@ -82,15 +82,22 @@ TArray<FName> UTG_Node::GetPinAliasNames() const
 FName UTG_Node::ValidateGeneratePinAliasName(FName CandidateName, const FTG_Id& PinId) const
 {
 	// The pin is testing a "new" Alias name and we want to make sure it is unique...
+	const UTG_Pin* TestedPin = Pins[PinId.PinIdx()];
+	uint8 Filter = 0;
+	if (TestedPin->IsOutput())
+	{
+		Filter =AccessToUint8(OutputBitMask);
+	}
 
 	// ... in the scope of the Node
 	// Among all the Node's pins AliasNames
-	TArray<FName> Names = GetPinAliasNames();
-	Names.RemoveAt(PinId.PinIdx()); // Remove the Pin's Alias name we are testing from the collection
+	TArray<FName> Names = GetPinAliasNames(Filter);
+	// Remove the Pin's Alias name we are testing from the collection
+	Names.Remove(CandidateName); 
 
 	// ... in the scope of the Graph if it is a Param
 	// Need to add the param names EXCEPT the one for this
-	if (Pins[PinId.PinIdx()]->IsParam())
+	if (TestedPin->IsParam())
 	{
 		TArray<FName> ParamNames = GetGraph()->GetParamNames();
 		for (auto Param : ParamNames)

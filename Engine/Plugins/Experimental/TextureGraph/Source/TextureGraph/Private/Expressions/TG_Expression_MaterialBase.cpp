@@ -102,6 +102,7 @@ void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 	// Detect the set of available material properties for rendering
 	AvailableMaterialAttributeIds.Empty();
 	AvailableMaterialAttributeNames.Empty();
+
 	if (GetMaterial())
 	{
 		UMaterial* RefMaterial = GetMaterial()->GetMaterial();
@@ -163,22 +164,38 @@ void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
 
-	TiledBlobPtr Result = TextureHelper::GetBlack();
-
+	
 	/// Set it to false always
 	TiledMode = true;
 
+	Output = TextureHelper::GetBlack();
 	if (GetMaterial())
 	{
 
 		FString AssetName = GetMaterial()->GetName();
-
 		UMaterialInstanceConstant* MIC = GetEvaluationMaterialInstanceConstant(InContext);
-		const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, MIC);
-		Result = CreateRenderMaterialJob(InContext, RenderMaterial, Output.GetBufferDescriptor(), GetRenderedAttributeId());
+
+		for (int32 i = 0; i < AvailableMaterialAttributeIds.Num(); ++i)
+		{
+			const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, MIC);
+			TiledBlobPtr Result = TextureHelper::GetBlack();
+			Result = CreateRenderMaterialJob(InContext, RenderMaterial, Output.GetBufferDescriptor(), AvailableMaterialAttributeIds[i]);
+			Outputs[i] = Result;
+
+			if (GetRenderedAttributeId() == AvailableMaterialAttributeIds[i])
+			{
+				Output = Result;
+			}
+
+			// Reassign the generated result to the corresponding Output arg
+			FTG_Var* OutVar = InContext->Outputs.GetVar(MatAttributesOutputArgNames[i]);
+			if (OutVar)
+			{
+				OutVar->EditAs<FTG_Texture>() = Result;
+			}
+		}
 	}
 
-	Output = Result;
 }
 
 TiledBlobPtr UTG_Expression_MaterialBase::CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const FString& InName, const FString& InMaterialPath, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget)
@@ -434,6 +451,31 @@ FTG_SignaturePtr UTG_Expression_MaterialBase::BuildSignatureDynamically() const
 		GetMaterial()->GetAllStaticSwitchParameterInfo(OutParameterInfo, OutParameterIds);
 		AddSignatureParam(OutParameterInfo, OutParameterIds, EMaterialParameterType::StaticSwitch, SignatureInit);
 #endif		
+
+		// Add the output argument(s) declaration
+		// Make the output argument names unique in the Node signature.
+		// These are not Param, so we will alias the outputs exactly like the attribute names so it looks
+		// like the expected attributes of the material (base color, normal, ....)
+		TArray<FName> ArgNames = TG_MakeArrayOfArgumentNames(SignatureInit.Arguments);
+		MatAttributesOutputArgNames.Empty();
+
+		Outputs.Empty(AvailableMaterialAttributeNames.Num());
+		for (int32 Index = 0; Index < AvailableMaterialAttributeNames.Num(); ++Index)
+		{
+			FName ArgName = TG_MakeNameUniqueInCollection(AvailableMaterialAttributeNames[Index], ArgNames);
+			ArgNames.Add(ArgName);
+			MatAttributesOutputArgNames.Add(ArgName);
+
+			TMap<FName, FString> MetaDataMap;
+			MetaDataMap.Add(TEXT("Alias"), AvailableMaterialAttributeNames[Index].ToString());
+
+			// New Arg of the signature
+			FTG_Argument Arg{ ArgName, TEXT("FTG_Texture"), {ETG_Access::Out}, MetaDataMap };
+
+			SignatureInit.Arguments.Add(Arg);
+
+			Outputs.Add(FTG_Texture());
+		}
 	}
 	
 	return MakeShared<FTG_Signature>(SignatureInit);

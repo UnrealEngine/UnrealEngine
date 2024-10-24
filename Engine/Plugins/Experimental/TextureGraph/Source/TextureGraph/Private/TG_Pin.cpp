@@ -27,7 +27,16 @@ void UTG_Pin::Construct(FTG_Id InId, const FTG_Argument& InArgument)
 {
 	Id = InId;
 	Argument = InArgument;
-	AliasName = Argument.GetName();
+
+	const FString* DefaultAliasName = InArgument.MetaDataMap.Find(TEXT("Alias"));
+	if (DefaultAliasName)
+	{
+		AliasName = FName(*DefaultAliasName);
+	}
+	else
+	{
+		AliasName = Argument.GetName();
+	}
 
 	InitSelfVar();
 }

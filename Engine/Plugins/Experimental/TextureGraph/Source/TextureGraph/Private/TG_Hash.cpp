@@ -18,12 +18,12 @@ DEFINE_LOG_CATEGORY(LogTextureGraph);
 
 // Util function to validate that a name is unique in a collection and make a new candidate name if not
 // It returns a FName equal to the Candidate if unique in the collection or a proposed edited candidate name which is unique
-FName TG_MakeNameUniqueInCollection(FName CandidateName, const TArray<FName>& Collection, int32 RecursionCount)
+FName TG_MakeNameUniqueInCollection(FName CandidateName, const TArray<FName>& Collection, FName RecursionPreFix, int32 RecursionCount)
 {
 	FName Tested = CandidateName;
 	if (RecursionCount > 0)
 	{
-		Tested = FName(CandidateName.ToString() + "_" + FString::FromInt(RecursionCount));
+		Tested = FName(CandidateName.ToString() + RecursionPreFix.ToString() + FString::FromInt(RecursionCount));
 	}
 	auto Found = Collection.Find(Tested);
 	if (Found == INDEX_NONE)
@@ -33,6 +33,6 @@ FName TG_MakeNameUniqueInCollection(FName CandidateName, const TArray<FName>& Co
 	else
 	{
 		++RecursionCount;
-		return 	TG_MakeNameUniqueInCollection(CandidateName, Collection, RecursionCount);
+		return 	TG_MakeNameUniqueInCollection(CandidateName, Collection, RecursionPreFix, RecursionCount);
 	}
 }

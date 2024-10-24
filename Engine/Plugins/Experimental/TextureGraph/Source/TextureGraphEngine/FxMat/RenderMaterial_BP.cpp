@@ -47,7 +47,9 @@ UMaterialInterface* FMaterialInstanceStaticSwitchPermutationMap::GetRootMaterial
 	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
 	if (MICP)
 	{
-		return Cast<UMaterialInterface>((*MICP)->GetMaterial());
+		// Use the FIRST MIC that initiated the MISWPermutationMap as the "root Material" 
+		// in order to preserve the default values
+		return Cast<UMaterialInterface>((*MICP));
 	}
 	return nullptr;
 }
