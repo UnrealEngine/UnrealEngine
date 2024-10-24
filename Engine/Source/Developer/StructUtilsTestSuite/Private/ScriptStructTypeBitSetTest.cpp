@@ -130,6 +130,14 @@ struct FStructUtilsTest_BitSetComparison : FAITestBase
 		AITEST_TRUE("", CollectionA.HasAny(CollectionSome));
 		AITEST_TRUE("HasAny is commutative", CollectionSome.HasAny(CollectionA));
 
+		FTestStructBitSet CollectionEmpty;
+		AITEST_NOT_EQUAL("Empty bitset is not equal to non-empty", CollectionEmpty, CollectionNone);
+
+		FTestStructBitSet CollectionEmptied = CollectionNone;
+		CollectionEmptied.RemoveBit(2);
+		CollectionEmptied.RemoveBit(77);
+		AITEST_EQUAL("Empty bitset is equal to an emptied one", CollectionEmpty, CollectionEmptied);
+
 		return true;
 	}
 };

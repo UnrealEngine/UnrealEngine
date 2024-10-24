@@ -73,6 +73,11 @@ struct FConstBitSetContainer : TBitArray<>
 		return !Iterator;
 	}
 
+	bool operator==(const FConstBitSetContainer& Other) const
+	{
+		return (IsEmpty() && Other.IsEmpty()) || Super::operator==(Other);
+	}
+
 	FORCEINLINE friend uint32 GetTypeHash(const FConstBitSetContainer& Instance)
 	{
 		FConstWordIterator Iterator(Instance);
