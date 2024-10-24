@@ -653,7 +653,8 @@ void OnArrayNodePicked(const UStruct* InStruct, TSharedPtr<SComboButton> PickerC
 				NewNodeHandle->SetExpanded(true);
 			}
 		}
-		
+
+		// We initialized the new element, so broadcasting an extra callback with ValueSet type, besides the one from AddItem()
 		ArrayPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		ArrayPropertyHandle->NotifyFinishedChangingProperties();
 		GEditor->EndTransaction();
