@@ -313,6 +313,12 @@ public:
 	}
 
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	explicit TInstancedStruct(const UScriptStruct* InScriptStruct)
+	{
+		InitializeAsScriptStruct(InScriptStruct);
+	}
+
+	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	TInstancedStruct(const TInstancedStruct<T>& InOther)
 		: InstancedStruct(InOther.InstancedStruct)
 	{
