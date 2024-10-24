@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 using EpicGames.Core;
+using System;
 
 namespace EpicGames.Localization
 {
@@ -49,5 +50,42 @@ namespace EpicGames.Localization
 			return FileSuffixes;
 		}
 
+		public static bool IsModularLocalizationConfigFile(String file)
+		{
+			if (String.IsNullOrEmpty(file))
+			{
+				return false;
+			}
+
+			String fileName = Path.GetFileNameWithoutExtension(file);
+			String[] suffixes = LocalizationUtilities.GetModularConfigSuffixes();
+			foreach (String suffix in suffixes)
+			{
+				if (fileName.EndsWith(suffix))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		public static string GetModularLocalizationConfigSuffix(String file)
+		{
+			if (String.IsNullOrEmpty(file))
+			{
+				return "";
+			}
+
+			String fileName = Path.GetFileNameWithoutExtension(file);
+			String[] suffixes = LocalizationUtilities.GetModularConfigSuffixes();
+			foreach (String suffix in suffixes)
+			{
+				if (fileName.EndsWith(suffix))
+				{
+					return suffix;
+				}
+			}
+			return "";
+		}
 	}
 }

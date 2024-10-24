@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Microsoft.Extensions.Logging;
+
+using static AutomationTool.CommandUtils;
 
 namespace EpicGames.Localization
 {
@@ -24,7 +28,7 @@ namespace EpicGames.Localization
 		}
 
 		public abstract List<LocalizationConfigFile> GenerateDefaultSettingsConfigFiles(LocalizationConfigFileGeneratorParams generatorParams);
-		
+		public abstract List<LocalizationConfigFile> GenerateConfigFilesFromTemplate(LocalizationConfigFileGeneratorParams generatorParams, List<LocalizationConfigFile> templateFiles);
 	}
 
 	public class ModularLocalizationConfigFileGenerator : LocalizationConfigFileGenerator
@@ -38,6 +42,38 @@ namespace EpicGames.Localization
 			configFiles.Add(GenerateLocalizationCompileConfigFile(generatorParams));
 			configFiles.Add(GenerateLocalizationGenerateReportsConfigFile(generatorParams));
 			return configFiles;
+		}
+
+		public override List<LocalizationConfigFile> GenerateConfigFilesFromTemplate(LocalizationConfigFileGeneratorParams generatorParams, List<LocalizationConfigFile> templateFiles)
+		{
+			List<LocalizationConfigFile> generatedFiles = new List<LocalizationConfigFile>();
+			foreach (LocalizationConfigFile templateFile in templateFiles)
+			{
+				// @TODOLocalization: Should have additional validity checks 
+				if (templateFile.IsEmpty())
+				{
+					Logger.LogError($"Provided template localization config file '{templateFile.Name}' is invalid. The file will not be used to generate a localization config file for '{generatorParams.LocalizationTargetName}'.");
+					continue;
+				}
+
+				// @TODOLocalization: Should also include %LOCENGINEROOT%, %LOCPROJECTROOT% placeholders as well 
+				Dictionary<string, string> replacements = new Dictionary<string, string>
+				{
+					{"%LOCTARGETNAME%", generatorParams.LocalizationTargetName},
+					{"%LOCTARGETROOT%", generatorParams.LocalizationTargetRootDirectory}
+				};
+				LocalizationConfigFile copyFile = templateFile.ReplacePlaceHolders(replacements);
+				copyFile.Name = $"{generatorParams.LocalizationTargetName}{LocalizationUtilities.GetModularLocalizationConfigSuffix(templateFile.Name)}{LocalizationFileExtensions.ModularLocalizationConfigFileExtension}";
+
+				generatedFiles.Add(copyFile);
+			}
+			// Somehow we skipped using a template file to use for generation. Most likely because the template file is invalid 
+			// Warn/log here 
+			if (generatedFiles.Count != templateFiles.Count)
+			{
+				Logger.LogError($"{templateFiles.Count} template files provided but {generatedFiles.Count} files generated for localization target '{generatorParams.LocalizationTargetName}'. Verify that all provided template localization config files are valid.");
+			}
+			return generatedFiles;
 		}
 
 		private LocalizationConfigFile GenerateLocalizationGatherConfigFile(LocalizationConfigFileGeneratorParams generatorParam)

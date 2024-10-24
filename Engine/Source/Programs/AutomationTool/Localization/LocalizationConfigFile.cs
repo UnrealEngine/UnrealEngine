@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using EpicGames.Core;
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Extensions.Logging;
 using UnrealBuildTool;
 
+using static AutomationTool.CommandUtils;
 namespace EpicGames.Localization
 {
 
@@ -30,16 +34,97 @@ namespace EpicGames.Localization
 			Name = fileName;
 		}
 
+		private LocalizationConfigFile(ConfigFile configFile, string fileName)
+		{
+			_configFile = (configFile == null) ? new ConfigFile() : configFile;
+			Name = fileName;
+		}
+
 		public LocalizationConfigFileSection FindOrAddSection(string sectionName)
 		{
 			ConfigFileSection configSection = _configFile.FindOrAddSection(sectionName);
 			return new LocalizationConfigFileSection(configSection);
 		}
 
-		public void Load(string filePath)
+		public static LocalizationConfigFile Load(string filePath)
 		{
-			// @TODOLocalization: Load the config file and parse all the data into the various LocalizationConfigFileParam classes 
+			LocalizationConfigFile localizationConfigFile = new();
+			if (String.IsNullOrEmpty(filePath))
+			{
+				return null;
+			}
+			FileReference filePathReference = new FileReference(filePath);
+			if (!filePathReference.ToFileInfo().Exists)
+			{
+				return null;
+			}
+			// Parse the passed in config file 
+			ConfigFile configFile = new ConfigFile(filePathReference);
+			localizationConfigFile = new LocalizationConfigFile(configFile, filePathReference.GetFileName());
+			
+			return localizationConfigFile;
 		}
+
+		private LocalizationConfigFile DeepCopy()
+		{
+			// All constructors of this class should initialize _configFile in some way. It should never be null and so we don't handle that case
+			ConfigFile copyConfigFile = new ConfigFile();
+			foreach (string sectionName in _configFile.SectionNames)
+			{
+				ConfigFileSection originalSection;
+				if (_configFile.TryGetSection(sectionName, out originalSection))
+				{
+					ConfigFileSection copySection = copyConfigFile.FindOrAddSection(originalSection.Name);
+					foreach (ConfigLine originalLine in originalSection.Lines)
+					{
+						// The key and value for entries in localization config files will ever only be strings or bools
+						// Strings are immutable and bools are simple value so a direct copy is fine 
+						ConfigLine copyLine = new ConfigLine(originalLine.Action, originalLine.Key, originalLine.Value);
+						copySection.Lines.Add(copyLine);
+					}
+				}
+			}
+			// now create a new localization config file 
+			LocalizationConfigFile localizationConfigFile = new LocalizationConfigFile(copyConfigFile, Name);
+			return localizationConfigFile;
+		}
+
+		public LocalizationConfigFile ReplacePlaceHolders(Dictionary<string, string> replacements)
+		{
+			LocalizationConfigFile copy = DeepCopy();
+			if (replacements.Count == 0)
+			{
+				return copy;
+			}
+			// Loop through all of the sections and lines and replace any placeholder values 
+			foreach (string sectionName in copy._configFile.SectionNames)
+			{
+				ConfigFileSection configSection;
+				if (copy._configFile.TryGetSection(sectionName, out configSection))
+				{
+					foreach (ConfigLine configLine in configSection.Lines)
+					{
+						if (!String.IsNullOrEmpty(configLine.Value))
+						{
+							foreach (var pair in replacements)
+							{
+								// @TODOLocalization: For now, we only replace placeholders found in the values of the config files, replacing keys is not supported 
+								configLine.Value = configLine.Value.Replace(pair.Key, pair.Value);
+							}
+						}
+					}
+				}
+			}
+
+			return copy;
+		}
+
+		public bool IsEmpty()
+		{
+			return _configFile.SectionNames.Count() == 0;
+		}
+
+		// @TODOLocalization: There should be an IsValid function of some kind to ensure the validity of the localization config file. Should also implement validators 
 
 		public void Write(FileReference destinationFilePath)
 		{
