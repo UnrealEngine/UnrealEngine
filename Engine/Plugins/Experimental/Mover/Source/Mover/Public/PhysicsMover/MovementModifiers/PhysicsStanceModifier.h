@@ -4,6 +4,7 @@
 
 #include "MoverComponent.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
+#include "Components/SceneComponent.h"
 
 #include "PhysicsStanceModifier.generated.h"
 
