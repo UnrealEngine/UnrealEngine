@@ -1676,7 +1676,7 @@ SCHEMA_TEST_CASE("Schema category instance")
 		CHECK(PrepareServiceSnapshotResult.GetErrorValue() == Errors::InvalidParams());
 	}
 
-	SECTION("Valid instance - backing service - Read unknown service attribute")
+	SECTION("Valid instance - backing service - Read unknown schema")
 	{
 		TSharedRef<FSchemaRegistry> SchemaRegistry1 = MakeShared<FSchemaRegistry>();
 		{
@@ -1746,5 +1746,70 @@ SCHEMA_TEST_CASE("Schema category instance")
 
 		REQUIRE(!PrepareServiceSnapshotResult.IsOk());
 		CHECK(PrepareServiceSnapshotResult.GetErrorValue() == Errors::InvalidParams());
+	}
+
+	SECTION("Valid instance - backing service - Read unknown service attribute")
+	{
+		FSchemaRegistryDescriptorConfig SchemaConfig;
+		SchemaConfig.SchemaDescriptors.Add({ BaseSchemaId1, FSchemaId(), { CategoryId1 } });
+		SchemaConfig.SchemaCategoryDescriptors.Add({ CategoryId1, ServiceDescriptorId });
+		SchemaConfig.SchemaCategoryAttributeDescriptors.Add({ BaseSchemaId1, CategoryId1, { AttributeId1 } });
+		SchemaConfig.SchemaAttributeDescriptors.Add({ AttributeId1, ESchemaAttributeType::Int64, { ESchemaAttributeFlags::Public, ESchemaAttributeFlags::SchemaCompatibilityId }, 0, 0 });
+
+		SchemaConfig.SchemaDescriptors.Add({ SchemaId1, BaseSchemaId1 });
+		SchemaConfig.SchemaCategoryAttributeDescriptors.Add({ SchemaId1, CategoryId1, { AttributeId2 } });
+		SchemaConfig.SchemaAttributeDescriptors.Add({ AttributeId2, ESchemaAttributeType::Int64, { ESchemaAttributeFlags::Private }, 0, 0 });
+
+		SchemaConfig.ServiceDescriptors.Add({ ServiceDescriptorId, { ServiceAttributeId1, ServiceAttributeId2 } });
+		SchemaConfig.ServiceAttributeDescriptors.Add({ ServiceAttributeId1, AllSupportedServiceAttributeTypes, AllSupportedServiceAttributeFlags, 32 });
+		SchemaConfig.ServiceAttributeDescriptors.Add({ ServiceAttributeId2, AllSupportedServiceAttributeTypes, AllSupportedServiceAttributeFlags, 32 });
+
+		TSharedRef<FSchemaRegistry> SchemaRegistry = MakeShared<FSchemaRegistry>();
+		REQUIRE(SchemaRegistry->ParseConfig(SchemaConfig));
+
+		FSchemaCategoryInstance CategoryInstance1(SchemaId1, BaseSchemaId1, CategoryId1, SchemaRegistry);
+		REQUIRE(CategoryInstance1.IsValid());
+
+		FSchemaCategoryInstance CategoryInstance2(FSchemaId(), BaseSchemaId1, CategoryId1, SchemaRegistry);
+		REQUIRE(CategoryInstance2.IsValid());
+
+		// Write value to instance 1.
+		FSchemaVariant VariantData(42ll);
+		FSchemaCategoryInstancePrepareClientChanges::Params ClientChangesParams;
+		ClientChangesParams.ClientChanges.UpdatedAttributes = TMap<FSchemaAttributeId, FSchemaVariant>({ { AttributeId2, VariantData } });
+		TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> PrepareClientChangesResult = CategoryInstance1.PrepareClientChanges(MoveTemp(ClientChangesParams));
+		CHECK(PrepareClientChangesResult.IsOk());
+
+		// Grab service output.
+		FSchemaServiceAttributeData* SchemaServiceAttribute1Data = PrepareClientChangesResult.GetOkValue().ServiceChanges.UpdatedAttributes.Find(ServiceAttributeId1);
+		REQUIRE(SchemaServiceAttribute1Data);
+		FSchemaServiceAttributeData* SchemaServiceAttribute2Data = PrepareClientChangesResult.GetOkValue().ServiceChanges.UpdatedAttributes.Find(ServiceAttributeId2);
+		REQUIRE(SchemaServiceAttribute2Data);
+
+		FSchemaServiceAttributeData UnexpectedSchemaServiceAttributeData;
+		UnexpectedSchemaServiceAttributeData.Id = "UnexpectedAttributeId";
+		UnexpectedSchemaServiceAttributeData.Value = TEXT("Yams");
+
+		// Feed service output into instance 2, but include a third unexpected attribute.
+		FSchemaCategoryInstancePrepareServiceSnapshot::Params PrepareServiceSnapshotParams;
+		PrepareServiceSnapshotParams.ServiceSnapshot.Attributes = TMap<FSchemaServiceAttributeId, FSchemaVariant>({
+			{ SchemaServiceAttribute1Data->Id, SchemaServiceAttribute1Data->Value },
+			{ SchemaServiceAttribute2Data->Id, SchemaServiceAttribute2Data->Value },
+			{ UnexpectedSchemaServiceAttributeData.Id, UnexpectedSchemaServiceAttributeData.Value }});
+		TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> PrepareServiceSnapshotResult = CategoryInstance2.PrepareServiceSnapshot(MoveTemp(PrepareServiceSnapshotParams));
+		REQUIRE(PrepareServiceSnapshotResult.IsOk());
+
+		// Check that the schema in instance 2 changed from BaseSchemaId1 to SchemaId1.
+		FSchemaCategoryInstanceCommitServiceSnapshot::Result CommitServiceSnapshotResult = CategoryInstance2.CommitServiceSnapshot();
+		REQUIRE(CommitServiceSnapshotResult.ClientChanges.SchemaId.IsSet());
+		CHECK(*CommitServiceSnapshotResult.ClientChanges.SchemaId == SchemaId1);
+		REQUIRE(CategoryInstance2.GetDerivedDefinition() != nullptr);
+		CHECK(CategoryInstance2.GetDerivedDefinition()->Id == SchemaId1);
+
+		// Check that attribute data defined in SchemaId1 is received in instance 2.
+		CHECK(CommitServiceSnapshotResult.ClientChanges.AddedAttributes.Num() == 1);
+		FSchemaVariant* SchemaAttributeData = CommitServiceSnapshotResult.ClientChanges.AddedAttributes.Find(AttributeId2);
+		REQUIRE(SchemaAttributeData != nullptr);
+		CHECK(*SchemaAttributeData == VariantData);
 	}
 }

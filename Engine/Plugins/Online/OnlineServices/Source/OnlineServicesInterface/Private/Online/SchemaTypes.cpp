@@ -94,11 +94,12 @@ const TCHAR* LexToString(ESchemaAttributeFlags SchemaAttributeFlags)
 {
 	switch (SchemaAttributeFlags)
 	{
-	default:								checkNoEntry(); // Intentional fallthrough
-	case ESchemaAttributeFlags::None:		return TEXT("None");
-	case ESchemaAttributeFlags::Searchable:	return TEXT("Searchable");
-	case ESchemaAttributeFlags::Public:		return TEXT("Public");
-	case ESchemaAttributeFlags::Private:	return TEXT("Private");
+	default:											checkNoEntry(); // Intentional fallthrough
+	case ESchemaAttributeFlags::None:					return TEXT("None");
+	case ESchemaAttributeFlags::Searchable:				return TEXT("Searchable");
+	case ESchemaAttributeFlags::Public:					return TEXT("Public");
+	case ESchemaAttributeFlags::Private:				return TEXT("Private");
+	case ESchemaAttributeFlags::SchemaCompatibilityId:	return TEXT("SchemaCompatibilityId");
 	}
 }
 
