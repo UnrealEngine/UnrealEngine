@@ -4389,6 +4389,8 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
 {
     switch (IsEditable)
     {
+    case SemanticTypeUtils::EIsEditable::CastableTypesNotEditable:
+        return "The editable attribute is not supported for types that require the castable attribute.";
     case SemanticTypeUtils::EIsEditable::NotEditableType:
         return "The editable attribute is not supported for data definitions of this type.";
     case SemanticTypeUtils::EIsEditable::MissingConcrete:
@@ -4403,6 +4405,13 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
 SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type)
 {
     using namespace uLang;
+
+    // SOL-7338 - We can't support @editable for castable_subtypes until we can enforce the castability
+    // constraint in either the UnrealEd chooser or the content cooker.
+    if (Type->RequiresCastable())
+    {
+        return EIsEditable::CastableTypesNotEditable;
+    }
 
     const CNormalType& NormalType = Type->GetNormalType();
     if (NormalType.GetKind() == Cases<
@@ -4435,17 +4444,17 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
     {
-		const CNormalType* NormalPositiveType = &TypeType->PositiveType()->GetNormalType();
+        const CNormalType* NormalPositiveType = &TypeType->PositiveType()->GetNormalType();
         if (NormalPositiveType->GetKind() == ETypeKind::Any)
         {
-        // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
+            // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
             return EIsEditable::NotEditableType;
-    }
+        }
 
         // Is this a subtype?
         if (TypeType->NegativeType()->GetNormalType().IsA<CFalseType>()
             && !TypeType->PositiveType()->GetNormalType().IsA<CAnyType>())
-    {
+        {
             // We don't allow editable subtypes other than classes
             return IsEditableClassType(TypeType->PositiveType());
         }
