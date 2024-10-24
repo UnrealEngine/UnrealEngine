@@ -1281,15 +1281,18 @@ void FIKRetargetEditorController::HandleResetSelectedAndChildrenBones() const
 	AssetController->ResetRetargetPose(CurrentPose, BonesToReset, GetSourceOrTarget());
 }
 
-void FIKRetargetEditorController::HandleAlignAllBones() const
+void FIKRetargetEditorController::HandleAlignBones(
+	const bool bIncludeChildren,
+	const bool bIncludeAllBones) const
 {
-	AssetController->AutoAlignAllBones(GetSourceOrTarget());
-}
-
-void FIKRetargetEditorController::HandleAlignSelectedBones(const ERetargetAutoAlignMethod Method, const bool bIncludeChildren) const
-{
+	if (bIncludeAllBones)
+	{
+		AssetController->AutoAlignAllBones(GetSourceOrTarget());
+		return;
+	}
+	
 	const TArray<FName> BonesToAlign = bIncludeChildren ? GetSelectedBonesAndChildren() : GetSelectedBones();
-	AssetController->AutoAlignBones(BonesToAlign, Method, GetSourceOrTarget());
+	AssetController->AutoAlignBones(BonesToAlign, CurrentPoseAlignmentMode, GetSourceOrTarget());
 }
 
 void FIKRetargetEditorController::HandleSnapToGround() const

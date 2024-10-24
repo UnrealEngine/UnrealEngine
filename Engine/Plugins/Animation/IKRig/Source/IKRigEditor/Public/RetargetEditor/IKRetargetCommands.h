@@ -50,14 +50,12 @@ public:
 	// reset retarget pose to ref pose
 	TSharedPtr< FUICommandInfo > ResetSelectedAndChildrenBones;
 
-	// auto generate retarget pose
-	TSharedPtr< FUICommandInfo > AutoAlignAllBones;
+	// auto align all bones in skeleton
+	TSharedPtr< FUICommandInfo > AlignAllBones;
 	// auto align selected bones
 	TSharedPtr< FUICommandInfo > AlignSelected;
 	// auto align selected bones and children
 	TSharedPtr< FUICommandInfo > AlignSelectedAndChildren;
-	// auto align selected bones
-	TSharedPtr< FUICommandInfo > AlignSelectedUsingMesh;
 	// auto align selected bones
 	TSharedPtr< FUICommandInfo > SnapCharacterToGround;
 	

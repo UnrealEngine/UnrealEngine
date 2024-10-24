@@ -31,20 +31,6 @@ void FRetargetAutoPoseGenerator::AddReferencedObjects(FReferenceCollector& Colle
 	Collector.AddReferencedObject(Processor);
 }
 
-void FRetargetAutoPoseGenerator::AlignAllBones(
-	const ERetargetSourceOrTarget SourceOrTarget,
-	const bool bSuppressWarnings) const
-{
-	// cannot get all bones until we have an initialized processor
-	if (!CheckReadyToAlignBones())
-	{
-		return;
-	}
-	
-	const TArray<FName>& AllBones = Processor->GetSkeleton(SourceOrTarget).BoneNames;
-	AlignBones(AllBones, ERetargetAutoAlignMethod::ChainToChain, SourceOrTarget, bSuppressWarnings);
-}
-
 void FRetargetAutoPoseGenerator::AlignBones(
 	const TArray<FName>& BonesToAlign,
 	const ERetargetAutoAlignMethod Method, 
@@ -56,9 +42,16 @@ void FRetargetAutoPoseGenerator::AlignBones(
 	{
 		return;
 	}
-
-	// sort hierarchically (we want to align from root to leaf order)
+	
+	// make copy to sort hierarchically (we want to align from root to leaf order)
 	TArray<FName> SortedBones = BonesToAlign;
+
+	// if user passed in no bones, then align ALL bones
+	if (SortedBones.IsEmpty())
+	{
+		SortedBones = Processor->GetSkeleton(SourceOrTarget).BoneNames;
+	}
+	
 	const FRetargetSkeleton& Skeleton = Processor->GetSkeleton(SourceOrTarget);
 	SortedBones.Sort([Skeleton](FName A, FName B) -> bool
 	{
@@ -150,6 +143,29 @@ void FRetargetAutoPoseGenerator::AlignBone(
 			bFoundAlignVector = GetChainTangentFromMesh(ChainToAlign, Param, SideToAlign, DirectionToAlign);
 			bFoundMatchVector = GetChainTangentFromMesh(ChainToMatch, Param, SideToMatch, DirectionToMatch);
 			break;
+		}
+
+	case ERetargetAutoAlignMethod::LocalRotationAxes:
+		{
+			// get local rotation of equivalent bone to match
+			FName BoneToMatch = Processor->GetClosestBoneToParam(ChainToMatch, Param, SideToMatch);
+			if (BoneToMatch == NAME_None)
+			{
+				return;
+			}
+			FTransform LocalRtgPoseBoneToMatch = Processor->GetRetargetPoseBoneTransform(BoneToMatch, SideToMatch, ERetargetBoneSpace::Local);
+
+			// get the local ref pose of the bone to align
+			const FRetargetSkeleton& SkeletonToAlign = Processor->GetSkeleton(SideToAlign);
+			const FReferenceSkeleton& RefSkeletonToAlign = SkeletonToAlign.SkeletalMesh->GetRefSkeleton();
+			const int32 BoneToAlignIndex = SkeletonToAlign.FindBoneIndexByName(BoneToAlign);
+			FTransform LocalRefBoneToAlign = RefSkeletonToAlign.GetRefBonePose()[BoneToAlignIndex];
+
+			// calc delta to rotate from the ref pose to match the LRA of the other bone's retarget pose
+			const FQuat LocalRotationOffset = LocalRefBoneToAlign.GetRotation() * LocalRtgPoseBoneToMatch.GetRotation().Inverse();
+			Controller->SetRotationOffsetForRetargetPoseBone(BoneToAlign, LocalRotationOffset, SideToAlign);
+			Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SideToAlign);
+			return;
 		}
 		
 	default:
@@ -340,7 +356,7 @@ bool FRetargetAutoPoseGenerator::GetChainTangentFromMesh(
 	FVector& OutDirection) const
 {
 	// get the bone at this location in the chain
-	const FName BoneName = Processor->GetBoneAtParam(ChainName, Param, SourceOrTarget);
+	const FName BoneName = Processor->GetClosestBoneToParam(ChainName, Param, SourceOrTarget);
 	
 	// get all children of bone
 	TArray<FName> BonesToConsider = {BoneName};
@@ -531,7 +547,7 @@ bool FRetargetAutoPoseGenerator::IsARetargetLeaf(
 	const float Param,
 	ERetargetSourceOrTarget SourceOrTarget) const
 {
-	const FName BoneName = Processor->GetBoneAtParam(ChainName, Param, SourceOrTarget);
+	const FName BoneName = Processor->GetClosestBoneToParam(ChainName, Param, SourceOrTarget);
 	TArray<FName> AllChildren;
 	GetAllChildrenOfBone(BoneName, SourceOrTarget, AllChildren);
 	for (const FName Child : AllChildren)

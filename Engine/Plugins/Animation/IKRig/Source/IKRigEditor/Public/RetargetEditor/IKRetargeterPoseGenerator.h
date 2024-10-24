@@ -32,6 +32,8 @@ enum class ERetargetAutoAlignMethod : uint8
 	ChainToChain,
 	// use mesh direction as source, and mesh direction as the target to align
 	MeshToMesh,
+	// match the local rotation axes of each bone individually (will be horribly wrong if characters don't share axis orientations)
+	LocalRotationAxes
 };
 
 // a sub-system used by the IKRetargetEditorController for automatically generating a retarget pose
@@ -44,11 +46,9 @@ struct FRetargetAutoPoseGenerator : public FGCObject
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FRetargetAutoPoseGenerator"); }
 	// End FGCObject interface
-
-	// align all bones bones on the specified skeleton to the OTHER skeleton
-	void AlignAllBones(const ERetargetSourceOrTarget SourceOrTarget, const bool bSuppressWarnings) const;
 	
 	// align the specified bones on the current skeleton to the OTHER skeleton, using the specified method
+	// NOTE: if BonesToAlign is empty, it will align ALL bones in the skeleton
 	void AlignBones(
 		const TArray<FName>& BonesToAlign,
 		const ERetargetAutoAlignMethod Method,

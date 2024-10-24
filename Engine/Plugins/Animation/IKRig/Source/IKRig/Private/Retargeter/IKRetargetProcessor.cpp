@@ -2419,6 +2419,21 @@ FTransform UIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
 	return FTransform::Identity;
 }
 
+FTransform UIKRetargetProcessor::GetRetargetPoseBoneTransform(
+	const FName InBoneName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	ERetargetBoneSpace BoneSpace) const
+{
+	const int32 BoneIndex = GetBoneIndexFromName(InBoneName, SourceOrTarget);
+	if (!ensure(BoneIndex != INDEX_NONE))
+	{
+		return FTransform::Identity;
+	}
+
+	const FRetargetSkeleton& Skeleton = GetSkeleton(SourceOrTarget);
+	return BoneSpace == ERetargetBoneSpace::Global ? Skeleton.RetargetGlobalPose[BoneIndex] : Skeleton.RetargetLocalPose[BoneIndex];
+}
+
 const FChainFK* UIKRetargetProcessor::GetChain(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
@@ -2452,7 +2467,7 @@ float UIKRetargetProcessor::GetParamOfBoneInChain(
 	return Chain->Params[BoneIndexInChain];
 }
 
-FName UIKRetargetProcessor::GetBoneAtParam(
+FName UIKRetargetProcessor::GetClosestBoneToParam(
 	const FName InChainName, 
 	const float InParam,
 	const ERetargetSourceOrTarget SourceOrTarget) const
@@ -2463,17 +2478,20 @@ FName UIKRetargetProcessor::GetBoneAtParam(
 	{
 		return Skeleton.BoneNames[Chain->BoneIndices[0]];
 	}
-	
-	for (int32 ChainIndex = Chain->Params.Num()-1; ChainIndex >= 0 ; --ChainIndex)
+
+	float ClosestDistance = TNumericLimits<float>::Max();
+	int32 ChainIndexOfClosestBone = 0;
+	for (int32 ChainIndex = 0; ChainIndex < Chain->Params.Num(); ++ChainIndex)
 	{
-		if (Chain->Params[ChainIndex] <= InParam)
+		const float DistanceToParam = FMath::Abs(Chain->Params[ChainIndex] - InParam);
+		if (DistanceToParam <= ClosestDistance)
 		{
-			return Skeleton.BoneNames[Chain->BoneIndices[ChainIndex]];
+			ChainIndexOfClosestBone = ChainIndex;
+			ClosestDistance = DistanceToParam;
 		}
 	}
 
-	checkNoEntry();
-	return NAME_None;
+	return Skeleton.BoneNames[Chain->BoneIndices[ChainIndexOfClosestBone]];
 }
 
 FName UIKRetargetProcessor::GetMappedChainName(

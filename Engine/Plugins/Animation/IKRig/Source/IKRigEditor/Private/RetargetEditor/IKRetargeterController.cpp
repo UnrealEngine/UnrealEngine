@@ -928,7 +928,7 @@ FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
 	return GetCurrentRetargetPose(SourceOrTarget).GetRootTranslationDelta();
 }
 
-void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget) const
+void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method) const
 {
 	// undo transaction
 	constexpr bool bShouldTransact = true;
@@ -939,10 +939,14 @@ void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOr
 
 	// first reset the entire retarget pose
 	ResetRetargetPose(GetCurrentRetargetPoseName(SourceOrTarget), TArray<FName>(), SourceOrTarget);
-	
+
 	// suppress warnings about bones that cannot be aligned when aligning ALL bones
 	constexpr bool bSuppressWarnings = true;
-	AutoPoseGenerator.Get()->AlignAllBones(SourceOrTarget, bSuppressWarnings);
+	AutoPoseGenerator.Get()->AlignBones(
+		TArray<FName>(), // empty list means "all bones"
+		Method,
+		SourceOrTarget,
+		bSuppressWarnings);
 }
 
 void UIKRetargeterController::AutoAlignBones(

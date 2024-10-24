@@ -288,7 +288,7 @@ public:
 
 	// Automatically align all bones in mapped chains and store in the current retarget pose.
 	UFUNCTION(BlueprintCallable, Category=RetargetOps)
-	void AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget) const;
+	void AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method = ERetargetAutoAlignMethod::ChainToChain) const;
 
 	// Automatically align an array of bones and store in the current retarget pose. Bones not in a mapped chain will be ignored.
 	UFUNCTION(BlueprintCallable, Category=RetargetOps)

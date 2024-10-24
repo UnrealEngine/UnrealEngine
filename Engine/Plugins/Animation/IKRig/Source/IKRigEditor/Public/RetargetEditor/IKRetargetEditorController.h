@@ -279,9 +279,9 @@ public:
 	void HandleResetSelectedAndChildrenBones() const;
 	
 	// auto generate retarget pose
-	void HandleAlignAllBones() const;
-	void HandleAlignSelectedBones(const ERetargetAutoAlignMethod Method, const bool bIncludeChildren) const;
+	void HandleAlignBones(const bool bIncludeChildren, const bool bIncludeAllBones) const;
 	void HandleSnapToGround() const;
+	ERetargetAutoAlignMethod CurrentPoseAlignmentMode;
 
 	// create new retarget pose
 	void HandleNewPose();
