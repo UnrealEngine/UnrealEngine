@@ -16,8 +16,8 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	bool bValid = true;
 
 	bValid &= CheckHeaderAndCppInDifferentChangelist(OtherChangelistsStates);
-	
-	bool bCLHasAssets = false;
+
+	TArray<FString> AssetPaths;
 	const FString UAssetExt(TEXT(".uasset"));
 	const FString UMapExt(TEXT(".umap"));
 	const FString UPluginExt(TEXT(".uplugin"));
@@ -29,16 +29,14 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 			|| Filename.EndsWith(UMapExt, ESearchCase::IgnoreCase)
 			|| Filename.EndsWith(UPluginExt, ESearchCase::IgnoreCase))
 		{
-			bCLHasAssets = true;
-			break;
+			AssetPaths.Add(Filename);
 		}
 	}
 
-	if (bCLHasAssets)
-	{
-		// Only check for uncontrolled CL files when having assets in the CL we want to submit
-		bValid &= CheckForFilesInUncontrolledCLFile();
-	}
+	TSet<FString> UProjects = ExtractUProjectFiles(AssetPaths);
+	TSet<FString> UEFNProjects = ExtractUEFNProjectFiles(AssetPaths);
+
+	bValid &= CheckForFilesInUncontrolledCLFile(UProjects, UEFNProjects);
 
 	ValidationFinished(bValid);
 	return true;
@@ -104,45 +102,13 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist(const TAr
 	return bValid;
 }
 
-bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile()
+bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile(const TSet<FString>& InUProjects, const TSet<FString>& InUEFNProjects)
 {
+	bool bAllValid = true;
 	bool bValid = true;
-	
-	FString RootDir;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
-
-	TArray<FString> ProjectDirs;
-
-	// Check any projects in the workspace we're submitting
-	IFileManager::Get().IterateDirectory(*RootDir,
-		[&ProjectDirs](const TCHAR* FileOrDir, bool bIsDir) -> bool
-		{
-			if (bIsDir)
-			{
-				FString Dir = { FileOrDir };
-				if (!Dir.Equals(TEXT("Engine"), ESearchCase::IgnoreCase))
-				{
-					const FString Extension = TEXT(".uproject");
-					TArray<FString> UProjects;
-					IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
-
-					if (UProjects.Num() != 0)
-					{
-						ProjectDirs.Add(Dir);
-					}
-				}
-			}
-
-			return true;
-		});
-
-	// Check UEFN too
-	ProjectDirs.Add(FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite")));
-
-	for (const FString& ProjectDir : ProjectDirs)
+	for (const FString& ProjectFile : InUProjects)
 	{
-		FString UncontrolledCLPath = FPaths::Combine(ProjectDir, TEXT("Saved"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
-
+		const FString UncontrolledCLPath = FPaths::Combine(FPaths::GetPath(ProjectFile), TEXT("Saved"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
 		TMap<FString, TArray<FString>> UncontrolledCls = LoadUncontrolledCLs(UncontrolledCLPath);
 
 		for (const TPair<FString, TArray<FString>>& Pair : UncontrolledCls)
@@ -151,7 +117,53 @@ bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile()
 			{
 				if (bValid)
 				{
-					LogFailure(FString::Printf(TEXT("[%s] Uncontrolled CLs with files found in project %s, please check files are not missing from your change."), *GetValidatorName(), *ProjectDir));
+					LogFailure(FString::Printf(TEXT("[%s] Found Uncontrolled CLs with files in project %s (%s), please check files are not missing from your change."), *GetValidatorName(), *ProjectFile, *UncontrolledCLPath));
+					bAllValid = false;
+					bValid = false;
+				}
+
+				LogFailure(FString::Printf(TEXT("[%s] Uncontrolled changelist '%s' found with %d files: \n\t-\t%s"), *GetValidatorName(), *Pair.Key, Pair.Value.Num(), *FString::Join(Pair.Value, TEXT("\n\t-\t"))));
+			}
+		}
+	}
+
+	bValid = true;
+	if (!InUEFNProjects.IsEmpty())
+	{
+		const FString GenericUncontrolledCLPath = FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
+		TMap<FString, TArray<FString>> GenericUncontrolledCls = LoadUncontrolledCLs(GenericUncontrolledCLPath);
+
+		for (const TPair<FString, TArray<FString>>& Pair : GenericUncontrolledCls)
+		{
+			if (Pair.Value.Num() > 0)
+			{
+				if (bValid)
+				{
+					LogFailure(FString::Printf(TEXT("[%s] Found Uncontrolled CLs with files in the global settings (%s), please check files are not missing from your change."), *GetValidatorName(), *GenericUncontrolledCLPath));
+					bAllValid = false;
+					bValid = false;
+				}
+
+				LogFailure(FString::Printf(TEXT("[%s] Uncontrolled changelist '%s' found with %d files: \n\t-\t%s"), *GetValidatorName(), *Pair.Key, Pair.Value.Num(), *FString::Join(Pair.Value, TEXT("\n\t-\t"))));
+			}
+		}
+	}
+
+	bValid = true;
+	for (const FString& UEFNProject : InUEFNProjects)
+	{
+		const FString UncontrolledCLProjectFilename = FString::Printf(TEXT("UncontrolledChangelists_%s.json"), *FPaths::GetPathLeaf(FPaths::GetPath(UEFNProject)));
+		const FString ProjectUncontrolledCLPath = FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), UncontrolledCLProjectFilename);
+		TMap<FString, TArray<FString>> ProjectUncontrolledCls = LoadUncontrolledCLs(ProjectUncontrolledCLPath);
+
+		for (const TPair<FString, TArray<FString>>& Pair : ProjectUncontrolledCls)
+		{
+			if (Pair.Value.Num() > 0)
+			{
+				if (bValid)
+				{
+					LogFailure(FString::Printf(TEXT("[%s] Found Uncontrolled CLs with files in project %s (%s), please check files are not missing from your change."), *GetValidatorName(), *UEFNProject, *ProjectUncontrolledCLPath));
+					bAllValid = false;
 					bValid = false;
 				}
 
@@ -237,4 +249,71 @@ TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(co
 	}
 
 	return FilesInUncontrolledCL;
+}
+
+TSet<FString> FCrossChangelistValidator::ExtractUProjectFiles(const TArray<FString>& InFiles)
+{
+	TSet<FString> CheckedDirectories;
+	TSet<FString> ProjectFiles;
+
+	for (const FString& File : InFiles)
+	{
+		FString CurrentDir = FPaths::GetPath(File);
+
+		while (!CurrentDir.IsEmpty())
+		{
+			bool bIsAlreadyInSet = false;
+			CheckedDirectories.Add(CurrentDir, &bIsAlreadyInSet);
+			if (bIsAlreadyInSet)
+			{
+				break;
+			}
+
+			TArray<FString> Projects;
+			IFileManager::Get().FindFiles(Projects, *(CurrentDir / TEXT("*.uproject")), true, false);
+
+			for (const FString& Project : Projects)
+			{
+				ProjectFiles.Add(CurrentDir + "/" + Project);
+			}
+
+			CurrentDir = FPaths::GetPath(CurrentDir);
+		}
+	}
+
+	return ProjectFiles;
+}
+
+
+TSet<FString> FCrossChangelistValidator::ExtractUEFNProjectFiles(const TArray<FString>& InFiles)
+{
+	TSet<FString> CheckedDirectories;
+	TSet<FString> ProjectFiles;
+
+	for (const FString& File : InFiles)
+	{
+		FString CurrentDir = FPaths::GetPath(File);
+
+		while (!CurrentDir.IsEmpty())
+		{
+			bool bIsAlreadyInSet = false;
+			CheckedDirectories.Add(CurrentDir, &bIsAlreadyInSet);
+			if (bIsAlreadyInSet)
+			{
+				break;
+			}
+
+			TArray<FString> Projects;
+			IFileManager::Get().FindFiles(Projects, *(CurrentDir / TEXT("*.uefnproject")), true, false);
+
+			for (const FString& Project : Projects)
+			{
+				ProjectFiles.Add(CurrentDir + "/" + Project);
+			}
+
+			CurrentDir = FPaths::GetPath(CurrentDir);
+		}
+	}
+
+	return ProjectFiles;
 }

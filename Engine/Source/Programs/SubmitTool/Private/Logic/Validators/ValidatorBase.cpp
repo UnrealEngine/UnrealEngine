@@ -274,6 +274,7 @@ void FValidatorBase::PrintErrorSummary() const
 {
 	if(State == EValidationStates::Failed || State == EValidationStates::Timeout)
 	{
+		FScopeLock Lock(&Mutex);
 		if(ErrorListCache.Num() > 0)
 		{
 			if (Definition->IsRequired)

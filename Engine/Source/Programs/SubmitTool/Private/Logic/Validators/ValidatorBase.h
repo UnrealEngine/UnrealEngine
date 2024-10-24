@@ -219,13 +219,15 @@ protected:
 		if (Definition->IsRequired)
 		{
 			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
+			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
 		}
 		else
 		{
 			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
+			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
 		}
-		//UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
 
+		FScopeLock Lock(&Mutex);
 		ErrorListCache.Add(FormattedMsg);
 	}
 
@@ -235,6 +237,8 @@ protected:
 	}
 private:
 	EValidationStates State = EValidationStates::Not_Run;
+
+	mutable FCriticalSection Mutex;
 };
 
 template<DerivedFromDefinition T>
