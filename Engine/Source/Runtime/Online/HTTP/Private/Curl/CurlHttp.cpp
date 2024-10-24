@@ -949,8 +949,7 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 		}
 		else
 		{
-			UE_LOG(LogHttp, Fatal, TEXT("Unsupported verb '%s', can be perhaps added with CURLOPT_CUSTOMREQUEST"), *Verb);
-			UE_DEBUG_BREAK();
+			curl_easy_setopt(EasyHandle, CURLOPT_CUSTOMREQUEST, TCHAR_TO_ANSI(*Verb));
 		}
 
 		if (bUseReadFunction)

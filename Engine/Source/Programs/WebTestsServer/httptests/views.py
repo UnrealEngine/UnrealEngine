@@ -13,7 +13,7 @@ import logging
 
 logger = logging.getLogger('django')
 
-@api_view(['GET', 'POST', 'DELETE', 'PUT'])
+@api_view(['GET', 'POST', 'DELETE', 'PUT', 'PATCH', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE'])
 def methods(request):
     return JsonResponse({})
 

@@ -352,6 +352,19 @@ public:
 	uint32 ExpectingExtraCallbacks = 0;
 };
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http method use Get by default", HTTP_TAG)
+{
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	CHECK(HttpRequest->GetVerb() == TEXT("GET"));
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+	});
+	HttpRequest->ProcessRequest();
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http Methods", HTTP_TAG)
 {
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -359,24 +372,15 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http Methods", HTTP_TAG)
 
 	HttpRequest->SetURL(UrlToTestMethods());
 
-	SECTION("Default GET")
+#if UE_HTTP_SUPPORT_VERB_CONNECT
+	const ANSICHAR* Method = GENERATE("GET", "POST", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT");
+#else // Can't use macro UE_HTTP_SUPPORT_VERB_CONNECT inside GENERATE macro, so define it here again
+	const ANSICHAR* Method = GENERATE("GET", "POST", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS", "TRACE");
+#endif
+
+	DYNAMIC_SECTION("Test methods with " << Method << " request")
 	{
-	}
-	SECTION("GET")
-	{
-		HttpRequest->SetVerb(TEXT("GET"));
-	}
-	SECTION("POST")
-	{
-		HttpRequest->SetVerb(TEXT("POST"));
-	}
-	SECTION("PUT")
-	{
-		HttpRequest->SetVerb(TEXT("PUT"));
-	}
-	SECTION("DELETE")
-	{
-		HttpRequest->SetVerb(TEXT("DELETE"));
+		HttpRequest->SetVerb(FString(Method));
 	}
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {

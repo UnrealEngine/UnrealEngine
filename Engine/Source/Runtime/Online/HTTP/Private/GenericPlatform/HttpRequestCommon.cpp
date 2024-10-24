@@ -63,6 +63,10 @@ EHttpFailureReason FHttpRequestCommon::GetFailureReason() const
 
 bool FHttpRequestCommon::PreCheck() const
 {
+#if !UE_HTTP_SUPPORT_VERB_CONNECT
+	checkf(!GetVerb().Equals(FString("CONNECT"), ESearchCase::IgnoreCase), TEXT("CONNECT verb is not supported on this platform."));
+#endif
+
 	// Disabled http request processing
 	if (!FHttpModule::Get().IsHttpEnabled())
 	{
