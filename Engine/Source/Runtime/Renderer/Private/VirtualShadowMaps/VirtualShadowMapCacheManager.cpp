@@ -1708,6 +1708,10 @@ void FVirtualShadowMapArrayCacheManager::TrimLoggingInfo()
 #endif
 }
 
+FVirtualShadowMapArrayCacheManager::FViewData::FViewData() 
+	: InstanceState(1024, TEXT("Shadow.Virtual.CacheManager.ViewState"))
+{
+}
 
 FVirtualShadowMapInvalidationSceneUpdater::FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager)
 	: CacheManager(InCacheManager)
@@ -1804,7 +1808,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 		FPersistentViewId ViewId { It.GetIndex() };
 		if (!CacheManager.ViewData.IsValidIndex(ViewId.Index))
 		{
-			CacheManager.ViewData.EmplaceAt(ViewId.Index, TPersistentStructuredBuffer<uint32>(1024, TEXT("Shadow.Virtual.CacheManager.ViewState")));
+			CacheManager.ViewData.EmplaceAt(ViewId.Index);
 		}
 	}
 

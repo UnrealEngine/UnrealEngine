@@ -511,6 +511,9 @@ private:
 		// Bit vector 0: CacheAsDynamic
 		// Bit vector 1: IsTracked
 		static constexpr int32 NumBitsPerInstance = 2;
+
+		FViewData();
+
 		// Buffer that stores NumBitsPerInstance bits per instance indicating whether it is dynamic of static.
 		TPersistentStructuredBuffer<uint32> InstanceState;
 	};
