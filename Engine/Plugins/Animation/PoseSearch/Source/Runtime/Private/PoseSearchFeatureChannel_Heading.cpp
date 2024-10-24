@@ -24,6 +24,7 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 		{
 			if (const UPoseSearchFeatureChannel_Heading* Heading = Cast<UPoseSearchFeatureChannel_Heading>(Channel))
 			{
+				// @todo: channels are already finalized, so we can use SchemaBoneIdx and SchemaOriginBoneIdx instead of Bone.BoneName and OriginBone.BoneName
 				if (Heading->Bone.BoneName == BoneName &&
 					Heading->OriginBone.BoneName == NAME_None && 
 					Heading->SampleTimeOffset == SampleTimeOffset &&
@@ -31,7 +32,8 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 					Heading->HeadingAxis == HeadingAxis &&
 					Heading->PermutationTimeType == PermutationTimeType &&
 					Heading->SampleRole == Role &&
-					Heading->OriginRole == Role)
+					Heading->OriginRole == Role &&
+					Heading->bDefaultWithRootBone)
 				{
 					return Heading;
 				}
@@ -56,14 +58,16 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 
 bool UPoseSearchFeatureChannel_Heading::Finalize(UPoseSearchSchema* Schema)
 {
+	using namespace UE::PoseSearch;
+
 	ChannelDataOffset = Schema->SchemaCardinality;
 	ChannelCardinality = UE::PoseSearch::FFeatureVectorHelper::GetVectorCardinality(ComponentStripping);
 	Schema->SchemaCardinality += ChannelCardinality;
 
-	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole);
-	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole);
+	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole, bDefaultWithRootBone);
+	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole, bDefaultWithRootBone);
 
-	return SchemaBoneIdx >= 0 && SchemaOriginBoneIdx >= 0;
+	return SchemaBoneIdx != InvalidSchemaBoneIdx && SchemaOriginBoneIdx != InvalidSchemaBoneIdx;
 }
 
 void UPoseSearchFeatureChannel_Heading::AddDependentChannels(UPoseSearchSchema* Schema) const
@@ -286,14 +290,9 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Heading::GetLabel(UE::P
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(SampleRole)[SchemaBoneIdx].BoneName.ToString());
 	}
-
-	if (PermutationTimeType == EPermutationTimeType::UsePermutationTime)
+	else if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
 	{
-		LabelBuilder.Append(TEXT("_PT"));
-	}
-	else if (PermutationTimeType == EPermutationTimeType::UseSampleToPermutationTime)
-	{
-		LabelBuilder.Append(TEXT("_SPT"));
+		LabelBuilder.Append(TEXT("_Trj"));
 	}
 
 	if (SampleRole != DefaultRole)
@@ -308,12 +307,25 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Heading::GetLabel(UE::P
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(OriginRole)[SchemaOriginBoneIdx].BoneName.ToString());
 	}
+	else if (SchemaOriginBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		LabelBuilder.Append(TEXT("_Trj"));
+	}
 
 	if (OriginRole != DefaultRole)
 	{
 		LabelBuilder.Append(TEXT("["));
 		LabelBuilder.Append(OriginRole.ToString());
 		LabelBuilder.Append(TEXT("]"));
+	}
+
+	if (PermutationTimeType == EPermutationTimeType::UsePermutationTime)
+	{
+		LabelBuilder.Append(TEXT("_PT"));
+	}
+	else if (PermutationTimeType == EPermutationTimeType::UseSampleToPermutationTime)
+	{
+		LabelBuilder.Append(TEXT("_SPT"));
 	}
 
 	AppendLabelSeparator(LabelBuilder, LabelFormat, true);

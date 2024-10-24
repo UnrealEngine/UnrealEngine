@@ -18,8 +18,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName SampleRole = UE::PoseSearch::DefaultRole;
 
-	UPROPERTY()
-	int8 CurveIdx;
+	UPROPERTY(Transient)
+	int8 CurveIdx = UE::PoseSearch::InvalidSchemaCurveIdx;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Settings")

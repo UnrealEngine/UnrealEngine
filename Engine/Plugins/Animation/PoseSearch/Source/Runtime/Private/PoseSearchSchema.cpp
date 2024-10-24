@@ -165,13 +165,18 @@ TConstArrayView<FBoneReference> UPoseSearchSchema::GetBoneReferences(const UE::P
 
 int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role)
 {
+	return AddBoneReference(BoneReference, Role, true);
+}
+
+int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone)
+{
 	using namespace UE::PoseSearch;
 
 	FPoseSearchRoledSkeleton* RoledSkeleton = GetRoledSkeleton(Role);
 	if (!RoledSkeleton)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
-		return -1;
+		return InvalidSchemaBoneIdx;
 	}
 
 	int32 SchemaBoneIdx = 0;
@@ -179,7 +184,7 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 	if (!Skeleton)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't find Skeleton with Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
-		return -1;
+		return InvalidSchemaBoneIdx;
 	}
 
 	bool bDefaultToRootBone = true;
@@ -191,14 +196,18 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddBoneReference: couldn't initialize FBoneReference '%s' with Skeleton '%s' with Role '%s' in UPoseSearchSchema '%s'"),
 				*TempBoneReference.BoneName.ToString(), *GetNameSafe(Skeleton), *Role.ToString(), *GetNameSafe(this));
-			return -1;
+			return InvalidSchemaBoneIdx;
 		}
 	}
-	else
+	else if (bDefaultWithRootBone)
 	{
 		TempBoneReference.BoneName = Skeleton->GetReferenceSkeleton().GetBoneName(int32(RootBoneIndexType));
 		TempBoneReference.Initialize(Skeleton);
 		check(TempBoneReference.HasValidSetup());
+	}
+	else
+	{
+		return TrajectorySchemaBoneIdx;
 	}
 
 	SchemaBoneIdx = RoledSkeleton->BoneReferences.AddUnique(TempBoneReference);
@@ -214,15 +223,14 @@ int8 UPoseSearchSchema::AddCurveReference(const FName& CurveReference, const UE:
 	if (!RoledSkeleton)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddCurveReference: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
-		return -1;
+		return InvalidSchemaCurveIdx;
 	}
 
-	int32 SchemaBoneIdx = 0;
 	const USkeleton* Skeleton = RoledSkeleton->Skeleton;
 	if (!Skeleton)
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::AddCurveReference: couldn't find Skeleton with Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
-		return -1;
+		return InvalidSchemaCurveIdx;
 	}
 
 	// Curves are loosely bound, so there's no guarantee this curve will ever exist in any of the assets indexed by the database.

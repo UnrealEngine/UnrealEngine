@@ -162,8 +162,12 @@ static bool LerpEntries(float Time, bool bExtrapolate, const FPoseHistoryEntry& 
 static bool LerpEntries(float Time, bool bExtrapolate, const FPoseHistoryEntry& PrevEntry, const FPoseHistoryEntry& NextEntry, const USkeleton* BoneIndexSkeleton, const USkeleton* LastUpdateSkeleton,
 	const FBoneToTransformMap& BoneToTransformMap, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, FTransform& OutBoneTransform)
 {
-	bool bSuccess = true;
+	check(BoneIndexType != ReferenceBoneIndexType);
 
+	bool bSuccess = true;
+	const FComponentSpaceTransformIndex BoneTransformIndex = GetRemappedComponentSpaceTransformIndex(BoneIndexSkeleton, LastUpdateSkeleton, BoneToTransformMap, BoneIndexType, bSuccess);
+	check(BoneTransformIndex != ComponentSpaceIndexType);
+	
 	const float Denominator = NextEntry.AccumulatedSeconds - PrevEntry.AccumulatedSeconds;
 	float LerpValue = 0.f;
 	if (!FMath::IsNearlyZero(Denominator))
@@ -172,53 +176,42 @@ static bool LerpEntries(float Time, bool bExtrapolate, const FPoseHistoryEntry& 
 		LerpValue = bExtrapolate ? Numerator / Denominator : FMath::Clamp(Numerator / Denominator, 0.f, 1.f);
 	}
 
-	const FComponentSpaceTransformIndex BoneTransformIndex = GetRemappedComponentSpaceTransformIndex(BoneIndexSkeleton, LastUpdateSkeleton, BoneToTransformMap, BoneIndexType, bSuccess);
 	const FComponentSpaceTransformIndex ReferenceBoneTransformIndex = GetRemappedComponentSpaceTransformIndex(BoneIndexSkeleton, LastUpdateSkeleton, BoneToTransformMap, ReferenceBoneIndexType, bSuccess);
-
-	if (BoneTransformIndex != ComponentSpaceIndexType)
+	if (ReferenceBoneTransformIndex == ComponentSpaceIndexType)
 	{
-		if (ReferenceBoneTransformIndex == ComponentSpaceIndexType)
+		if (FMath::IsNearlyZero(LerpValue, ZERO_ANIMWEIGHT_THRESH))
 		{
-			if (FMath::IsNearlyZero(LerpValue, ZERO_ANIMWEIGHT_THRESH))
-			{
-				OutBoneTransform = PrevEntry.GetComponentSpaceTransform(BoneTransformIndex);
-			}
-			else if (FMath::IsNearlyZero(LerpValue - 1.f, ZERO_ANIMWEIGHT_THRESH))
-			{
-				OutBoneTransform = NextEntry.GetComponentSpaceTransform(BoneTransformIndex);
-			}
-			else
-			{
-				OutBoneTransform.Blend(
-					PrevEntry.GetComponentSpaceTransform(BoneTransformIndex),
-					NextEntry.GetComponentSpaceTransform(BoneTransformIndex),
-					LerpValue);
-			}
+			OutBoneTransform = PrevEntry.GetComponentSpaceTransform(BoneTransformIndex);
+		}
+		else if (FMath::IsNearlyZero(LerpValue - 1.f, ZERO_ANIMWEIGHT_THRESH))
+		{
+			OutBoneTransform = NextEntry.GetComponentSpaceTransform(BoneTransformIndex);
 		}
 		else
 		{
-			if (FMath::IsNearlyZero(LerpValue, ZERO_ANIMWEIGHT_THRESH))
-			{
-				OutBoneTransform = PrevEntry.GetComponentSpaceTransform(BoneTransformIndex) * PrevEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse();
-			}
-			else if (FMath::IsNearlyZero(LerpValue - 1.f, ZERO_ANIMWEIGHT_THRESH))
-			{
-				OutBoneTransform = NextEntry.GetComponentSpaceTransform(BoneTransformIndex) * NextEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse();
-			}
-			else
-			{
-				OutBoneTransform.Blend(
-					PrevEntry.GetComponentSpaceTransform(BoneTransformIndex) * PrevEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse(),
-					NextEntry.GetComponentSpaceTransform(BoneTransformIndex) * NextEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse(),
-					LerpValue);
-			}
+			OutBoneTransform.Blend(
+				PrevEntry.GetComponentSpaceTransform(BoneTransformIndex),
+				NextEntry.GetComponentSpaceTransform(BoneTransformIndex),
+				LerpValue);
 		}
 	}
 	else
 	{
-		OutBoneTransform = FTransform::Identity;
-		bSuccess = false;
-		unimplemented();
+		if (FMath::IsNearlyZero(LerpValue, ZERO_ANIMWEIGHT_THRESH))
+		{
+			OutBoneTransform = PrevEntry.GetComponentSpaceTransform(BoneTransformIndex) * PrevEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse();
+		}
+		else if (FMath::IsNearlyZero(LerpValue - 1.f, ZERO_ANIMWEIGHT_THRESH))
+		{
+			OutBoneTransform = NextEntry.GetComponentSpaceTransform(BoneTransformIndex) * NextEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse();
+		}
+		else
+		{
+			OutBoneTransform.Blend(
+				PrevEntry.GetComponentSpaceTransform(BoneTransformIndex) * PrevEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse(),
+				NextEntry.GetComponentSpaceTransform(BoneTransformIndex) * NextEntry.GetComponentSpaceTransform(ReferenceBoneTransformIndex).Inverse(),
+				LerpValue);
+		}
 	}
 
 	return bSuccess;
@@ -476,17 +469,35 @@ void FArchivedPoseHistory::InitFrom(const IPoseHistory* PoseHistory)
 bool FArchivedPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
 {
 	static_assert(RootBoneIndexType == 0 && ComponentSpaceIndexType == FBoneIndexType(-1) && WorldSpaceIndexType == FBoneIndexType(-2)); // some assumptions
-	check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType);
 	
-	bool bSuccess = false;
-	
-	const bool bApplyComponentToWorld = ReferenceBoneIndexType == WorldSpaceIndexType;
-	FTransform ComponentToWorld = FTransform::Identity;
-	if (bApplyComponentToWorld)
+	if (BoneIndexType == ReferenceBoneIndexType)
 	{
-		ComponentToWorld = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
-		ReferenceBoneIndexType = ComponentSpaceIndexType;
+		OutBoneTransform = FTransform::Identity;
+		return true;
 	}
+
+	if (ReferenceBoneIndexType == WorldSpaceIndexType)
+	{
+		if (BoneIndexType == ComponentSpaceIndexType)
+		{
+			OutBoneTransform = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
+			return true;
+		}
+
+		// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
+		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
+		OutBoneTransform *= Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
+		return bSuccess;
+	}
+
+	if (BoneIndexType == WorldSpaceIndexType || BoneIndexType == ComponentSpaceIndexType)
+	{
+		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, ReferenceBoneIndexType, BoneIndexType, bExtrapolate);
+		OutBoneTransform = OutBoneTransform.Inverse();
+		return bSuccess;
+	}
+
+	check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
 
 	const int32 NumEntries = Entries.Num();
 	if (NumEntries > 0)
@@ -504,18 +515,11 @@ bool FArchivedPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTra
 		const FPoseHistoryEntry& PrevEntry = Entries[PrevIdx];
 		const FPoseHistoryEntry& NextEntry = Entries[NextIdx];
 
-		bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, nullptr, BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
-		if (bApplyComponentToWorld)
-		{
-			OutBoneTransform *= ComponentToWorld;
-		}
+		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, nullptr, BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
 	}
-	else
-	{
-		OutBoneTransform = ComponentToWorld;
-	}
-	
-	return bSuccess;
+
+	OutBoneTransform = FTransform::Identity;
+	return false;
 }
 
 bool FArchivedPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate /*= false*/) const
@@ -688,18 +692,36 @@ bool FPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, 
 	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
 
 	static_assert(RootBoneIndexType == 0 && ComponentSpaceIndexType == FBoneIndexType(-1) && WorldSpaceIndexType == FBoneIndexType(-2)); // some assumptions
-	check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType);
 	
-	bool bSuccess = false;
-	
-	const bool bApplyComponentToWorld = ReferenceBoneIndexType == WorldSpaceIndexType;
-	FTransform ComponentToWorld = FTransform::Identity;
-	if (bApplyComponentToWorld)
+	if (BoneIndexType == ReferenceBoneIndexType)
 	{
-		ComponentToWorld = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
-		ReferenceBoneIndexType = ComponentSpaceIndexType;
+		OutBoneTransform = FTransform::Identity;
+		return true;
 	}
 
+	if (ReferenceBoneIndexType == WorldSpaceIndexType)
+	{
+		if (BoneIndexType == ComponentSpaceIndexType)
+		{
+			OutBoneTransform = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
+			return true;
+		}
+
+		// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
+		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
+		OutBoneTransform *= Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
+		return bSuccess;
+	}
+
+	if (BoneIndexType == WorldSpaceIndexType || BoneIndexType == ComponentSpaceIndexType)
+	{
+		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, ReferenceBoneIndexType, BoneIndexType, bExtrapolate);
+		OutBoneTransform = OutBoneTransform.Inverse();
+		return bSuccess;
+	}
+
+	check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
+	
 	const int32 NumEntries = PoseData.Entries.Num();
 	if (NumEntries > 0)
 	{
@@ -716,25 +738,17 @@ bool FPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, 
 		const FPoseHistoryEntry& PrevEntry = PoseData.Entries[PrevIdx];
 		const FPoseHistoryEntry& NextEntry = PoseData.Entries[NextIdx];
 
-		bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, PoseData.LastUpdateSkeleton.Get(), PoseData.BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
-		if (bApplyComponentToWorld)
-		{
-			OutBoneTransform *= ComponentToWorld;
-		}
-	}
-	else
-	{
-		OutBoneTransform = ComponentToWorld;
+		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, PoseData.LastUpdateSkeleton.Get(), PoseData.BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
 	}
 	
-	return bSuccess;
+	OutBoneTransform = FTransform::Identity;
+	return false;
 }
 
 bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate /*= false*/) const
 {
 	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
 
-	bool bSuccess = false;
 	const int32 NumEntries = PoseData.Entries.Num();
 	if (NumEntries > 0)
 	{
@@ -751,14 +765,11 @@ bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float
 		const FPoseHistoryEntry& PrevEntry = PoseData.Entries[PrevIdx];
 		const FPoseHistoryEntry& NextEntry = PoseData.Entries[NextIdx];
 
-		bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, CurveName, PoseData.CollectedCurves, OutCurveValue);
+		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, CurveName, PoseData.CollectedCurves, OutCurveValue);
 	}
-	else
-	{
-		OutCurveValue = 0.0f;
-	}
-
-	return bSuccess;
+	
+	OutCurveValue = 0.0f;
+	return false;
 }
 
 const FPoseSearchQueryTrajectory& FPoseHistory::GetTrajectory() const
@@ -1010,31 +1021,45 @@ void FMemStackPoseHistory::Init(const IPoseHistory* InPoseHistory)
 bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
 {
 	check(PoseHistory);
-	if (Time > 0.f)
+
+	const int32 Num = FutureEntries.Num();
+	if (Time > 0.f && Num > 0)
 	{
-		const int32 Num = FutureEntries.Num();
-		if (Num > 0)
+		if (BoneIndexType == ReferenceBoneIndexType)
 		{
-			const bool bApplyComponentToWorld = ReferenceBoneIndexType == WorldSpaceIndexType;
-			FTransform ComponentToWorld = FTransform::Identity;
-			if (bApplyComponentToWorld)
+			OutBoneTransform = FTransform::Identity;
+			return true;
+		}
+
+		if (ReferenceBoneIndexType == WorldSpaceIndexType)
+		{
+			if (BoneIndexType == ComponentSpaceIndexType)
 			{
-				ComponentToWorld = GetTrajectory().GetSampleAtTime(Time, bExtrapolate).GetTransform();
-				ReferenceBoneIndexType = ComponentSpaceIndexType;
+				OutBoneTransform = PoseHistory->GetTrajectory().GetSampleAtTime(Time, bExtrapolate).GetTransform();
+				return true;
 			}
 
-			const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
-			const int32 NextIdx = FMath::Min(LowerBoundIdx, Num - 1);
-			const FPoseHistoryEntry& NextEntry = FutureEntries[NextIdx];
-			const FPoseHistoryEntry& PrevEntry = NextIdx > 0 ? FutureEntries[NextIdx - 1] : PoseHistory->GetNumEntries() > 0 ? PoseHistory->GetEntry(PoseHistory->GetNumEntries() - 1) : NextEntry;
-						
-			const bool bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, nullptr, GetBoneToTransformMap(), BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
-			if (bApplyComponentToWorld)
-			{
-				OutBoneTransform *= ComponentToWorld;
-			}
+			// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
+			const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
+			OutBoneTransform *= PoseHistory->GetTrajectory().GetSampleAtTime(Time, bExtrapolate).GetTransform();
 			return bSuccess;
 		}
+
+		if (BoneIndexType == WorldSpaceIndexType || BoneIndexType == ComponentSpaceIndexType)
+		{
+			const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, ReferenceBoneIndexType, BoneIndexType, bExtrapolate);
+			OutBoneTransform = OutBoneTransform.Inverse();
+			return bSuccess;
+		}
+
+		check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
+
+		const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
+		const int32 NextIdx = FMath::Min(LowerBoundIdx, Num - 1);
+		const FPoseHistoryEntry& NextEntry = FutureEntries[NextIdx];
+		const FPoseHistoryEntry& PrevEntry = NextIdx > 0 ? FutureEntries[NextIdx - 1] : PoseHistory->GetNumEntries() > 0 ? PoseHistory->GetEntry(PoseHistory->GetNumEntries() - 1) : NextEntry;
+						
+		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, nullptr, GetBoneToTransformMap(), BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
 	}
 	
 	return PoseHistory->GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ReferenceBoneIndexType, bExtrapolate);
@@ -1043,19 +1068,16 @@ bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTra
 bool FMemStackPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate /*= false*/) const
 {
 	check(PoseHistory);
-	if (Time > 0.f)
+	
+	const int32 Num = FutureEntries.Num();
+	if (Time > 0.f && Num > 0)
 	{
-		const int32 Num = FutureEntries.Num();
-		if (Num > 0)
-		{
-			const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
-			const int32 NextIdx = FMath::Min(LowerBoundIdx, Num - 1);
-			const FPoseHistoryEntry& NextEntry = FutureEntries[NextIdx];
-			const FPoseHistoryEntry& PrevEntry = NextIdx > 0 ? FutureEntries[NextIdx - 1] : PoseHistory->GetNumEntries() > 0 ? PoseHistory->GetEntry(PoseHistory->GetNumEntries() - 1) : NextEntry;
+		const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
+		const int32 NextIdx = FMath::Min(LowerBoundIdx, Num - 1);
+		const FPoseHistoryEntry& NextEntry = FutureEntries[NextIdx];
+		const FPoseHistoryEntry& PrevEntry = NextIdx > 0 ? FutureEntries[NextIdx - 1] : PoseHistory->GetNumEntries() > 0 ? PoseHistory->GetEntry(PoseHistory->GetNumEntries() - 1) : NextEntry;
 
-			const bool bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, CurveName, GetCollectedCurves(), OutCurveValue);
-			return bSuccess;
-		}
+		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, CurveName, GetCollectedCurves(), OutCurveValue);
 	}
 
 	return PoseHistory->GetCurveValueAtTime(Time, CurveName, OutCurveValue, bExtrapolate);
@@ -1105,7 +1127,6 @@ const FPoseHistoryEntry& FMemStackPoseHistory::GetEntry(int32 EntryIndex) const
 	}
 	return FutureEntries[EntryIndex - PoseHistoryNumEntries];
 }
-
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 void FMemStackPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const

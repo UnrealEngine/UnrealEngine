@@ -205,7 +205,9 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 						static const TCHAR* LogName = TEXT("MotionMatchingInteraction");
 
 						UObject* LogOwner = Output.AnimInstanceProxy->GetAnimInstanceObject();
-						UE_VLOG_ARROW(LogOwner, LogName, Display, FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.GetLocation() + FullAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Purple, TEXT(""));
+						const FTransform WorldWarpRootMotionTransform = WarpRootMotionTransform * RootBoneTransform;
+						UE_VLOG_ARROW(LogOwner, LogName, Display, WorldWarpRootMotionTransform.GetLocation(), WorldWarpRootMotionTransform.GetLocation() + WorldWarpRootMotionTransform.GetRotation().GetForwardVector() * 100, FColor::Green, TEXT(""));
+						UE_VLOG_ARROW(LogOwner, LogName, Display, FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.GetLocation() + FullAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Blue, TEXT(""));
 					}
 #endif
 					RootMotionProvider->OverrideRootMotion(WarpRootMotionTransform, Output.CustomAttributes);

@@ -29,6 +29,8 @@ static float ComputeCrashingLegsValue(const FVector& RightThighPos, const FVecto
 
 bool UPoseSearchFeatureChannel_FilterCrashingLegs::Finalize(UPoseSearchSchema* Schema)
 {
+	using namespace UE::PoseSearch;
+
 	ChannelDataOffset = Schema->SchemaCardinality;
 	ChannelCardinality = 1;
 	Schema->SchemaCardinality += ChannelCardinality;
@@ -38,7 +40,7 @@ bool UPoseSearchFeatureChannel_FilterCrashingLegs::Finalize(UPoseSearchSchema* S
 	LeftFootIdx = Schema->AddBoneReference(LeftFoot, SampleRole);
 	RightFootIdx = Schema->AddBoneReference(RightFoot, SampleRole);
 
-	return LeftThighIdx >= 0 && RightThighIdx >= 0 && LeftFootIdx >= 0 && RightFootIdx >= 0;
+	return LeftThighIdx != InvalidSchemaBoneIdx && RightThighIdx != InvalidSchemaBoneIdx && LeftFootIdx != InvalidSchemaBoneIdx && RightFootIdx != InvalidSchemaBoneIdx;
 }
 
 void UPoseSearchFeatureChannel_FilterCrashingLegs::AddDependentChannels(UPoseSearchSchema* Schema) const

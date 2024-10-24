@@ -169,7 +169,7 @@ FVector FDebugDrawParams::ExtractPosition(TConstArrayView<float> PoseVector, flo
 			{
 				if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
 				{
-					const FBoneIndexType BoneIndexType = Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
+					const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
 
 					FTransform WorldBoneTransform;
 					if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
@@ -308,7 +308,7 @@ FQuat FDebugDrawParams::ExtractRotation(TConstArrayView<float> PoseVector, float
 			{
 				if (const USkeleton* Skeleton = Schema->GetSkeleton(Role))
 				{
-					const FBoneIndexType BoneIndexType = Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
+					const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneIndex;
 
 					FTransform WorldBoneTransform;
 					if (PoseHistory->GetTransformAtTime(SampleTimeOffset + PermutationSampleTimeOffset, WorldBoneTransform, Skeleton, BoneIndexType, WorldSpaceIndexType))
@@ -384,7 +384,7 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugCircle(World, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
+			DrawDebugCircle(World, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness, false);
 		}
 	}
 }
@@ -729,9 +729,7 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 	const UPoseSearchSchema* Schema = CachedQueries.Last().GetSchema();
 	check(Schema);
 
-	TConstArrayView<FBoneReference> BoneReferences = Schema->GetBoneReferences(SampleRole);
-	check(BoneReferences[SchemaBoneIdx].HasValidSetup());
-	const FBoneIndexType BoneIndexType = BoneReferences[SchemaBoneIdx].BoneIndex;
+	const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(SampleRole)[SchemaBoneIdx].BoneIndex;
 
 	const uint32 SampleTimeHash = GetTypeHash(SampleTime);
 	const uint32 SampleRoleHash = GetTypeHash(SampleRole);

@@ -24,6 +24,11 @@ POSESEARCH_API DECLARE_LOG_CATEGORY_EXTERN(LogPoseSearch, Log, All);
 namespace UE::PoseSearch
 {
 static constexpr int8 RootSchemaBoneIdx = 0;
+static constexpr int8 TrajectorySchemaBoneIdx = -1;
+static constexpr int8 InvalidSchemaBoneIdx = -2;
+
+static constexpr int8 InvalidSchemaCurveIdx = -1;
+
 static constexpr FBoneIndexType RootBoneIndexType = 0;
 static constexpr FBoneIndexType ComponentSpaceIndexType = FBoneIndexType(-1);
 static constexpr FBoneIndexType WorldSpaceIndexType = FBoneIndexType(-2);

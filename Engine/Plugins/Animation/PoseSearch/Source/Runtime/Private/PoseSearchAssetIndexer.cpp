@@ -509,6 +509,11 @@ FTransform FAssetIndexer::GetComponentSpaceTransform(float SampleTime, const FRo
 {
 	using namespace UE::PoseSearch;
 
+	if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		return FTransform::Identity;
+	}
+
 	FCachedEntry& Entry = GetEntry(SampleTime);
 	bClamped = Entry.bClamped;
 
@@ -526,6 +531,11 @@ FTransform FAssetIndexer::GetTransform(float SampleTime, const FRole& Role, bool
 	bClamped = Entry.bClamped;
 
 	const int32 RoleIndex = RoleToIndex[Role];
+	if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		return Entry.RootTransform[RoleIndex];
+	}
+	
 	const FBoneReference& BoneReference = Schema.GetBoneReferences(Role)[SchemaBoneIdx];
 	return CalculateComponentSpaceTransform(Entry, BoneReference, RoleIndex) * Entry.RootTransform[RoleIndex];
 }
@@ -560,16 +570,6 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 	const float Time = CalculateSampleTime(SampleIdx);
 	const float SampleTime = Time + SampleTimeOffset + PermutationSampleTimeOffset;
 	const float OriginTime = Time + OriginTimeOffset + PermutationOriginTimeOffset;
-
-	// @todo: add support for SchemaSampleBoneIdx
-	if (SchemaOriginBoneIdx != RootSchemaBoneIdx)
-	{
-		UE_LOG(LogPoseSearch,
-			Error,
-			TEXT("FAssetIndexer::GetSampleRotation: support for non root origin bones not implemented (bone: '%s', schema: '%s'"), 
-			*Schema.GetBoneReferences(OriginRole)[SchemaOriginBoneIdx].BoneName.ToString(),
-			*GetNameSafe(&Schema));
-	}
 
 	if (SamplingAttributeId >= 0)
 	{

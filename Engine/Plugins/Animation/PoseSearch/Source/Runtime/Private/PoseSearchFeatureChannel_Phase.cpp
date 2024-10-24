@@ -286,13 +286,15 @@ namespace UE::PoseSearch
 
 bool UPoseSearchFeatureChannel_Phase::Finalize(UPoseSearchSchema* Schema)
 {
+	using namespace UE::PoseSearch;
+
 	ChannelDataOffset = Schema->SchemaCardinality;
 	ChannelCardinality = 2;
 	Schema->SchemaCardinality += ChannelCardinality;
 
 	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole);
 
-	return SchemaBoneIdx >= 0;
+	return SchemaBoneIdx != InvalidSchemaBoneIdx;
 }
 
 void UPoseSearchFeatureChannel_Phase::AddDependentChannels(UPoseSearchSchema* Schema) const

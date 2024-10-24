@@ -21,14 +21,16 @@ UPoseSearchFeatureChannel_Velocity::UPoseSearchFeatureChannel_Velocity()
 
 bool UPoseSearchFeatureChannel_Velocity::Finalize(UPoseSearchSchema* Schema)
 {
+	using namespace UE::PoseSearch;
+
 	ChannelDataOffset = Schema->SchemaCardinality;
 	ChannelCardinality = UE::PoseSearch::FFeatureVectorHelper::GetVectorCardinality(ComponentStripping);
 	Schema->SchemaCardinality += ChannelCardinality;
 
-	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole);
-	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole);
+	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole, bDefaultWithRootBone);
+	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole, bDefaultWithRootBone);
 
-	return SchemaBoneIdx >= 0 && SchemaOriginBoneIdx >= 0;
+	return SchemaBoneIdx != InvalidSchemaBoneIdx && SchemaOriginBoneIdx != InvalidSchemaBoneIdx;
 }
 
 void UPoseSearchFeatureChannel_Velocity::AddDependentChannels(UPoseSearchSchema* Schema) const
@@ -229,16 +231,11 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Velocity::GetLabel(UE::
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(SampleRole)[SchemaBoneIdx].BoneName.ToString());
 	}
-
-	if (PermutationTimeType == EPermutationTimeType::UsePermutationTime)
+	else if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
 	{
-		LabelBuilder.Append(TEXT("_PT"));
+		LabelBuilder.Append(TEXT("_Trj"));
 	}
-	else if (PermutationTimeType == EPermutationTimeType::UseSampleToPermutationTime)
-	{
-		LabelBuilder.Append(TEXT("_SPT"));
-	}
-
+	
 	if (SampleRole != DefaultRole)
 	{
 		LabelBuilder.Append(TEXT("["));
@@ -251,12 +248,25 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Velocity::GetLabel(UE::
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(OriginRole)[SchemaOriginBoneIdx].BoneName.ToString());
 	}
-
+	else if (SchemaOriginBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		LabelBuilder.Append(TEXT("_Trj"));
+	}
+	
 	if (OriginRole != DefaultRole)
 	{
 		LabelBuilder.Append(TEXT("["));
 		LabelBuilder.Append(OriginRole.ToString());
 		LabelBuilder.Append(TEXT("]"));
+	}
+
+	if (PermutationTimeType == EPermutationTimeType::UsePermutationTime)
+	{
+		LabelBuilder.Append(TEXT("_PT"));
+	}
+	else if (PermutationTimeType == EPermutationTimeType::UseSampleToPermutationTime)
+	{
+		LabelBuilder.Append(TEXT("_SPT"));
 	}
 
 	AppendLabelSeparator(LabelBuilder, LabelFormat, true);

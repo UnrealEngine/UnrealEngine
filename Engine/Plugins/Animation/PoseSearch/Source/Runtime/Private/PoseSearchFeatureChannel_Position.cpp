@@ -23,13 +23,15 @@ void UPoseSearchFeatureChannel_Position::FindOrAddToSchema(UPoseSearchSchema* Sc
 		{
 			if (const UPoseSearchFeatureChannel_Position* Position = Cast<UPoseSearchFeatureChannel_Position>(Channel))
 			{
+				// @todo: channels are already finalized, so we can use SchemaBoneIdx and SchemaOriginBoneIdx instead of Bone.BoneName and OriginBone.BoneName
 				if (Position->Bone.BoneName == BoneName &&
 					Position->OriginBone.BoneName == NAME_None &&
 					Position->SampleTimeOffset == SampleTimeOffset &&
 					Position->OriginTimeOffset == 0.f &&
 					Position->PermutationTimeType == PermutationTimeType &&
 					Position->SampleRole == Role &&
-					Position->OriginRole == Role)
+					Position->OriginRole == Role &&
+					Position->bDefaultWithRootBone)
 				{
 					return Position;
 				}
@@ -53,14 +55,16 @@ void UPoseSearchFeatureChannel_Position::FindOrAddToSchema(UPoseSearchSchema* Sc
 
 bool UPoseSearchFeatureChannel_Position::Finalize(UPoseSearchSchema* Schema)
 {
+	using namespace UE::PoseSearch;
+
 	ChannelDataOffset = Schema->SchemaCardinality;
 	ChannelCardinality = UE::PoseSearch::FFeatureVectorHelper::GetVectorCardinality(ComponentStripping);
 	Schema->SchemaCardinality += ChannelCardinality;
 
-	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole);
-	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole);
+	SchemaBoneIdx = Schema->AddBoneReference(Bone, SampleRole, bDefaultWithRootBone);
+	SchemaOriginBoneIdx = Schema->AddBoneReference(OriginBone, OriginRole, bDefaultWithRootBone);
 	
-	return SchemaBoneIdx >= 0 && SchemaOriginBoneIdx >= 0;
+	return SchemaBoneIdx != InvalidSchemaBoneIdx && SchemaOriginBoneIdx != InvalidSchemaBoneIdx;
 }
 
 void UPoseSearchFeatureChannel_Position::AddDependentChannels(UPoseSearchSchema* Schema) const
@@ -71,8 +75,15 @@ void UPoseSearchFeatureChannel_Position::AddDependentChannels(UPoseSearchSchema*
 	{
 		if (SchemaOriginBoneIdx != RootSchemaBoneIdx || PermutationTimeType == EPermutationTimeType::UsePermutationTime)
 		{
-			const EPermutationTimeType DependentChannelsPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
-			UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, 0.f, OriginBone.BoneName, OriginRole, DependentChannelsPermutationTimeType);
+			if (bDefaultWithRootBone)
+			{
+				const EPermutationTimeType DependentChannelsPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
+				UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, 0.f, OriginBone.BoneName, OriginRole, DependentChannelsPermutationTimeType);
+			}
+			else
+			{
+				// @todo: add bInjectAdditionalDebugChannels support for !bDefaultWithRootBone UPoseSearchFeatureChannel_Position
+			}
 		}
 	}
 }
@@ -211,8 +222,17 @@ void UPoseSearchFeatureChannel_Position::DebugDraw(const UE::PoseSearch::FDebugD
 
 		if (MaxPositionDistanceSquared > 0.f)
 		{
-			static int32 Segments = 8;
-			DrawParams.DrawSphere(BonePos, FMath::Sqrt(MaxPositionDistanceSquared), Segments, Color);
+			static constexpr int32 Segments = 32;
+			const float Radius = FMath::Sqrt(MaxPositionDistanceSquared);
+			if (ComponentStripping == EComponentStrippingVector::StripZ)
+			{
+				const FMatrix CircleTransform(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, BonePos);
+				DrawParams.DrawCircle(CircleTransform, Radius, Segments, Color);
+			}
+			else
+			{
+				DrawParams.DrawSphere(BonePos, Radius, Segments, Color);
+			}
 		}
 
 		const bool bDrawOrigin = !DeltaPos.IsNearlyZero() && (SchemaOriginBoneIdx != RootSchemaBoneIdx || !FMath::IsNearlyZero(OriginTimeOffset) ||
@@ -279,7 +299,11 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Position::GetLabel(UE::
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(SampleRole)[SchemaBoneIdx].BoneName.ToString());
 	}
-
+	else if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		LabelBuilder.Append(TEXT("_Trj"));
+	}
+	
 	if (SampleRole != DefaultRole)
 	{
 		LabelBuilder.Append(TEXT("["));
@@ -292,6 +316,17 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Position::GetLabel(UE::
 		LabelBuilder.Append(TEXT("_"));
 		LabelBuilder.Append(Schema->GetBoneReferences(OriginRole)[SchemaOriginBoneIdx].BoneName.ToString());
 	}
+	else if (SchemaOriginBoneIdx == TrajectorySchemaBoneIdx)
+	{
+		LabelBuilder.Append(TEXT("_Trj"));
+	}
+	
+	if (OriginRole != DefaultRole)
+	{
+		LabelBuilder.Append(TEXT("["));
+		LabelBuilder.Append(OriginRole.ToString());
+		LabelBuilder.Append(TEXT("]"));
+	}
 
 	if (PermutationTimeType == EPermutationTimeType::UsePermutationTime)
 	{
@@ -301,14 +336,7 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Position::GetLabel(UE::
 	{
 		LabelBuilder.Append(TEXT("_SPT"));
 	}
-
-	if (OriginRole != DefaultRole)
-	{
-		LabelBuilder.Append(TEXT("["));
-		LabelBuilder.Append(OriginRole.ToString());
-		LabelBuilder.Append(TEXT("]"));
-	}
-
+	
 	AppendLabelSeparator(LabelBuilder, LabelFormat, true);
 
 	LabelBuilder.Appendf(TEXT("%.2f"), SampleTimeOffset);

@@ -12,6 +12,12 @@ class POSESEARCH_API UPoseSearchFeatureChannel_Position : public UPoseSearchFeat
 	GENERATED_BODY()
 
 public:
+	// Experimental, this feature might be removed without warning, not for production use
+	// if bDefaultWithRootBone is true Bone.BoneName and OriginBone.BoneName get initialized to the associated
+	// skeleton root bone if equals to NAME_None, otherwise transforms from the trajectory will be used
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	bool bDefaultWithRootBone = true;
+
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FBoneReference Bone;
 
@@ -71,7 +77,7 @@ public:
 	// During pose selection if the squared distance between query versus candidate poses for this 
 	// position channel is greater than MaxPositionDistanceSquared the candidate will be discarded.
 	// the filtering will be enabled only for MaxPositionDistanceSquared > 0
-	UPROPERTY(EditAnywhere, Category = Experimental)
+	UPROPERTY(EditAnywhere, Category = "Experimental|Filter")
 	float MaxPositionDistanceSquared = 0.f;
 
 #if WITH_EDITORONLY_DATA

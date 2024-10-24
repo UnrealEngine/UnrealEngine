@@ -148,6 +148,8 @@ public:
 	// UObject
 	virtual void PostLoad() override;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone);
 	int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role);
 	int8 AddCurveReference(const FName& CurveReference, const UE::PoseSearch::FRole& Role);
 

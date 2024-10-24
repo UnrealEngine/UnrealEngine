@@ -22,6 +22,12 @@ class POSESEARCH_API UPoseSearchFeatureChannel_Heading : public UPoseSearchFeatu
 	GENERATED_BODY()
 
 public:
+	// Experimental, this feature might be removed without warning, not for production use
+	// if bDefaultWithRootBone is true Bone.BoneName and OriginBone.BoneName get initialized to the associated
+	// skeleton root bone if equals to NAME_None, otherwise transforms from the trajectory will be used
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	bool bDefaultWithRootBone = true;
+
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FBoneReference Bone;
 
