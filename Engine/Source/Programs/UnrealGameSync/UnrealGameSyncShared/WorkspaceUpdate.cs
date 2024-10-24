@@ -1206,7 +1206,6 @@ namespace UnrealGameSync
 									UserName = perforce.Settings.UserName
 								});
 
-
 								logger.LogInformation("");
 								logger.LogInformation("Executing post-sync steps...");
 
