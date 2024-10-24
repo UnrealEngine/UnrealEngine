@@ -469,6 +469,8 @@ namespace HordeAgent.Services
 			// Used during the transition period over from multi-platform, non-self-contained agent packages.
 			capabilities.Properties.Add($"SelfContained={AgentApp.IsSelfContained}");
 			capabilities.Properties.Add($"DotNetFramework={RuntimeInformation.FrameworkDescription}");
+			capabilities.Properties.Add($"ProcessArch={RuntimeInformation.ProcessArchitecture}");
+			capabilities.Properties.Add($"OsArch={RuntimeInformation.OSArchitecture}");
 
 			// Add any additional properties from the config file
 			capabilities.Properties.AddRange(_settings.CurrentValue.Properties.Select(kvp => $"{kvp.Key}={kvp.Value}"));
