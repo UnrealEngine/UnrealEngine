@@ -33,7 +33,9 @@ enum class ERetargetAutoAlignMethod : uint8
 	// use mesh direction as source, and mesh direction as the target to align
 	MeshToMesh,
 	// match the local rotation axes of each bone individually (will be horribly wrong if characters don't share axis orientations)
-	LocalRotationAxes
+	LocalRotationAxes,
+	// match the global rotation axes of each bone individually (will be horribly wrong if characters don't share axis orientations)
+	GlobalRotationAxes
 };
 
 // a sub-system used by the IKRetargetEditorController for automatically generating a retarget pose

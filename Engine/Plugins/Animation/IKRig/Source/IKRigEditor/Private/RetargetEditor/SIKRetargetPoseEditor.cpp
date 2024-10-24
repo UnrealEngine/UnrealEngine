@@ -170,6 +170,7 @@ TSharedRef<SWidget> SIKRetargetPoseEditor::GenerateEditMenuContent(TSharedPtr<FU
 	{
 		MakeShared<ERetargetAutoAlignMethod>(ERetargetAutoAlignMethod::ChainToChain),
 		MakeShared<ERetargetAutoAlignMethod>(ERetargetAutoAlignMethod::LocalRotationAxes),
+		MakeShared<ERetargetAutoAlignMethod>(ERetargetAutoAlignMethod::GlobalRotationAxes),
 		MakeShared<ERetargetAutoAlignMethod>(ERetargetAutoAlignMethod::MeshToMesh),
 	};
 
@@ -179,6 +180,7 @@ TSharedRef<SWidget> SIKRetargetPoseEditor::GenerateEditMenuContent(TSharedPtr<FU
 		{
 		case ERetargetAutoAlignMethod::ChainToChain: return LOCTEXT("DirectionTypeLabel", "Direction");
 		case ERetargetAutoAlignMethod::LocalRotationAxes: return LOCTEXT("LocalAxisTypeLabel", "Local Rotation Axes");
+		case ERetargetAutoAlignMethod::GlobalRotationAxes: return LOCTEXT("GlobalAxisTypeLabel", "Global Rotation Axes");
 		case ERetargetAutoAlignMethod::MeshToMesh: return LOCTEXT("MeshTypeLabel", "Mesh");
 		default: return FText::GetEmpty();
 		}
@@ -196,6 +198,7 @@ TSharedRef<SWidget> SIKRetargetPoseEditor::GenerateEditMenuContent(TSharedPtr<FU
 			.ToolTipText(LOCTEXT("PoseAlignmentTooltipText",
 				"Direction: aligns the direction of the bone to match that of the equivalent bone in the other skeleton. Uses the chain hierarchy to define a direction vector. \n"
 				"Local Rotation Axes: aligns the local axes of the bone to match those of the equivalent bone in the other skeleton. May produce nonsensical results on skeletons with different rotation axes.\n"
+				"Global Rotation Axes: aligns the global axes of the bone to match those of the equivalent bone in the other skeleton. May produce nonsensical results on skeletons with different rotation axes.\n"
 				"Mesh: Generates a direction vector for the bone based on the principle axis of the vertices weighted to the bone."))
 			.OnGenerateWidget_Lambda([](TSharedPtr<ERetargetAutoAlignMethod> InOption)
 			{

@@ -956,7 +956,7 @@ void UIKRetargeterController::AutoAlignBones(
 {
 	// undo transaction
 	constexpr bool bShouldTransact = true;
-	FScopedTransaction Transaction(LOCTEXT("AutoAlignSelectedBones", "Auto Align Selected Bones"), bShouldTransact);
+	FScopedTransaction Transaction(LOCTEXT("AutoAlignBones", "Auto Align Bones"), bShouldTransact);
 	Asset->Modify();
 
 	FScopedReinitializeIKRetargeter Reinitialize(this);

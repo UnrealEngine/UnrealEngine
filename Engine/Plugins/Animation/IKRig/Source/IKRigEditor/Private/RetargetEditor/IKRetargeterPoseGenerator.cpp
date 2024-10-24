@@ -168,6 +168,44 @@ void FRetargetAutoPoseGenerator::AlignBone(
 			return;
 		}
 		
+	case ERetargetAutoAlignMethod::GlobalRotationAxes:
+		{
+			// get current retarget pose global transform with no delta of the bone to align
+			const FRetargetSkeleton& SkeletonToAlign = Processor->GetSkeleton(SideToAlign);
+			const FReferenceSkeleton& RefSkeletonToAlign = SkeletonToAlign.SkeletalMesh->GetRefSkeleton();
+			const int32 BoneToAlignIndex = SkeletonToAlign.FindBoneIndexByName(BoneToAlign);
+			FTransform ParentOfToAlignGlobal = FTransform::Identity;
+			const int32 ParentOfToAlignIndex = RefSkeletonToAlign.GetParentIndex(BoneToAlignIndex);
+			if (ParentOfToAlignIndex != INDEX_NONE)
+			{
+				const FName ParentOfToAlignName = RefSkeletonToAlign.GetBoneName(ParentOfToAlignIndex);
+				ParentOfToAlignGlobal = Processor->GetRetargetPoseBoneTransform(ParentOfToAlignName, SideToAlign, ERetargetBoneSpace::Global);
+			}
+			FTransform BoneToAlignLocalRefPose = RefSkeletonToAlign.GetRefBonePose()[BoneToAlignIndex];
+			FTransform BoneToAlignGlobalCurrentNoDelta = BoneToAlignLocalRefPose * ParentOfToAlignGlobal;
+
+			// get current retarget pose global transform of bone to match
+			FName BoneToMatch = Processor->GetClosestBoneToParam(ChainToMatch, Param, SideToMatch);
+			if (BoneToMatch == NAME_None)
+			{
+				return;
+			}
+			FTransform BoneToMatchGlobalCurrentRtgPose = Processor->GetRetargetPoseBoneTransform(BoneToMatch, SideToMatch, ERetargetBoneSpace::Global);
+
+			// transform BoneToAlign and BoneToMatch into the parent's local space
+			FTransform ParentOfToAlignInv = ParentOfToAlignGlobal.Inverse();
+			FTransform LocalToAlign = BoneToAlignGlobalCurrentNoDelta * ParentOfToAlignInv;
+			FTransform LocalToMatch = BoneToMatchGlobalCurrentRtgPose * ParentOfToAlignInv;
+
+			// compute the delta transform in local space
+			FTransform LocalDeltaTransform = LocalToMatch * LocalToAlign.Inverse();
+
+			Controller->SetRotationOffsetForRetargetPoseBone(BoneToAlign, LocalDeltaTransform.GetRotation(), SideToAlign);
+			Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SideToAlign);
+			
+			return;
+		}
+		
 	default:
 		{
 			checkNoEntry();

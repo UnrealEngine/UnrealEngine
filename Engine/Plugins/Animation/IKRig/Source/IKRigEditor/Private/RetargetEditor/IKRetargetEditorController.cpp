@@ -1287,7 +1287,7 @@ void FIKRetargetEditorController::HandleAlignBones(
 {
 	if (bIncludeAllBones)
 	{
-		AssetController->AutoAlignAllBones(GetSourceOrTarget());
+		AssetController->AutoAlignAllBones(GetSourceOrTarget(), CurrentPoseAlignmentMode);
 		return;
 	}
 	
