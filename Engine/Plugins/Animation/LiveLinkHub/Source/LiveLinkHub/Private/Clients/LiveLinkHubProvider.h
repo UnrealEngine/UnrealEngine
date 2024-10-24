@@ -65,6 +65,16 @@ public:
 	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
 	 */
 	void ResetTimecodeSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
+
+	/** Frame Lock settings that should be shared to connected editors. */
+	void UpdateCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
+
+	/** 
+	 * Reset Frame Lock settings on connected editors. 
+	 * @Note If ClientId is not provided or invalid, the message will be broadcast to all connected clients.
+	 */
+	void ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId = FLiveLinkHubClientId{});
+
 private:
 	/** Handle a connection message resulting from a livelink hub message bus source connecting to this provider. */
 	void HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
@@ -72,8 +82,11 @@ private:
 	/** Handle a client info message being received. Happens when new information about a client is received (ie. Client has changed map) */
 	void HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
-	/** Send timecode settings to connected Live Link Hub provider. */
+	/** Send timecode settings to connected UE Clients. */
 	void SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId);
+
+	/** Send CustomTimeStep settings to connected UE Clients. */
+	void SendCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId);
 
 	/** Send a message to clients that are connected and enabled through the hub clients list. */
 	template<typename MessageType>

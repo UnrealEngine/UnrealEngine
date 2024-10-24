@@ -50,11 +50,12 @@ public:
 	LIVELINK_API virtual uint32 GetLastSyncCountDelta() const override;
 	LIVELINK_API virtual bool IsLastSyncDataValid() const override;
 	LIVELINK_API virtual bool WaitForSync() override;
+	LIVELINK_API virtual uint32 GetExpectedSyncCountDelta() const override;
 
 	//~ Begin UObject Interface
-	virtual void BeginDestroy() override;
+	LIVELINK_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	LIVELINK_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End UObject Interface
 

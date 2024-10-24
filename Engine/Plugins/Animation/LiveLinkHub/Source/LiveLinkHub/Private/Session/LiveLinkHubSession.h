@@ -55,6 +55,18 @@ public:
 
 	/** Set the timecode settings for the current session. */
 	virtual void SetTimecodeSettings(const FLiveLinkHubTimecodeSettings& TimecodeSettings) const = 0;
+
+	/** Returns whether livelinkhub should be used as a CustomTimeStep source for connected clients. */
+	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const = 0;
+
+	/** Set whether livelinkhub should be used as a timecode source for connected clients.  */
+	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource) = 0;
+
+	/** Get the CustomTimeStep settings for the current session. */
+	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const = 0;
+
+	/** Set the CustomTimeStep settings for the current session. */
+	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const = 0;
 };
 
 class FLiveLinkHubSession : public ILiveLinkHubSession, public TSharedFromThis<FLiveLinkHubSession>
@@ -96,6 +108,7 @@ public:
 				if (ShouldUseLiveLinkHubAsTimecodeSource())
 				{
 					LiveLinkProvider->UpdateTimecodeSettings(GetTimecodeSettings(), Client);
+					LiveLinkProvider->UpdateCustomTimeStepSettings(GetCustomTimeStepSettings(), Client);
 				}
 			}
 		}
@@ -110,6 +123,7 @@ public:
 		if (TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkProvider())
 		{
 			LiveLinkProvider->ResetTimecodeSettings(Client);
+			LiveLinkProvider->ResetCustomTimeStepSettings(Client);
 		}
 
 		{
@@ -148,6 +162,30 @@ public:
 	{
 		FWriteScopeLock Locker(SessionDataLock);
 		SessionData->TimecodeSettings = TimecodeSettings;
+	}
+
+	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const
+	{
+		FReadScopeLock Locker(SessionDataLock);
+		return SessionData->bUseLiveLinkHubAsCustomTimeStepSource;
+	}
+
+	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource)
+	{
+		FWriteScopeLock Locker(SessionDataLock);
+		SessionData->bUseLiveLinkHubAsCustomTimeStepSource = bUseLiveLinkHubAsCustomTimeStepSource;
+	}
+
+	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const
+	{
+		FReadScopeLock Locker(SessionDataLock);
+		return SessionData->CustomTimeStepSettings;
+	}
+
+	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const
+	{
+		FWriteScopeLock Locker(SessionDataLock);
+		SessionData->CustomTimeStepSettings = CustomTimeStepSettings;
 	}
 
 	void AddRestoredClient(FLiveLinkHubUEClientInfo& InOutRestoredClientInfo)

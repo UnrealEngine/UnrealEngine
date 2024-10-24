@@ -3,6 +3,7 @@
 #include "LiveLinkCustomTimeStep.h"
 
 #include "Features/IModularFeatures.h"
+#include "GenlockedCustomTimeStep.h"
 #include "ILiveLinkClient.h"
 #include "Misc/App.h"
 
@@ -110,6 +111,11 @@ uint32 ULiveLinkCustomTimeStep::GetLastSyncCountDelta() const
 bool ULiveLinkCustomTimeStep::IsLastSyncDataValid() const
 {
 	return true;
+}
+
+uint32 ULiveLinkCustomTimeStep::GetExpectedSyncCountDelta() const
+{
+	return UGenlockedCustomTimeStep::GetExpectedSyncCountDelta();
 }
 
 bool ULiveLinkCustomTimeStep::WaitForSync()

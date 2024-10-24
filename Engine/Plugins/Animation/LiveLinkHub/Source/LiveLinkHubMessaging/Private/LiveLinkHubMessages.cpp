@@ -16,6 +16,67 @@ FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubMessages, Log, All);
 
+namespace UE::LiveLinkHubMessages::Private
+{
+	TOptional<FLiveLinkSubjectKey> FindSubjectKey(ILiveLinkClient* LiveLinkClient, FName SubjectName)
+	{
+		TArray<FLiveLinkSubjectKey> Subjects = LiveLinkClient->GetSubjects(true, true);
+		// We need to map the named subject to the list of subject keys available.
+		for (const FLiveLinkSubjectKey& Key : Subjects)
+		{
+			if (Key.SubjectName == SubjectName)
+			{
+				return Key;
+			}
+		}
+		return {};
+	}
+}
+
+void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
+{
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (!ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		return;
+	}
+
+	if (GEngine == nullptr)
+	{
+		return;
+	}
+
+	if (bResetCustomTimeStep)
+	{
+		UEngineCustomTimeStep* CurrentCustomTimeStep = GEngine->GetCustomTimeStep();
+
+		if (Cast<ULiveLinkHubCustomTimeStep>(CurrentCustomTimeStep))
+		{
+			UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep reset event"));
+
+			// We only issue a timestep reset if we are a LiveLinkHubCustomTimeStep.  This way we don't reset any custom time step that the user
+			// may have set in the editor.
+			GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("CustomTimeStep.reset"));
+		}
+		return;
+	}
+	
+	UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep change event %s - %s"), *SubjectName.ToString(), *CustomTimeStepRate.ToPrettyText().ToString());
+
+	ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+
+	ULiveLinkHubCustomTimeStep* NewCustomTimeStep = NewObject<ULiveLinkHubCustomTimeStep>(GEngine, ULiveLinkHubCustomTimeStep::StaticClass());
+	NewCustomTimeStep->LiveLinkDataRate = CustomTimeStepRate;
+
+	if (TOptional<FLiveLinkSubjectKey> Target = UE::LiveLinkHubMessages::Private::FindSubjectKey(LiveLinkClient, SubjectName))
+	{
+		NewCustomTimeStep->SubjectKey = *Target;
+	}
+
+	// Override the custom timestep for the engine.
+	GEngine->SetCustomTimeStep(NewCustomTimeStep);
+}
+
 void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() const
 {
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
@@ -39,16 +100,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 	}
 	else if (Source == ELiveLinkHubTimecodeSource::UseSubjectName)
 	{
-		TArray<FLiveLinkSubjectKey> Subjects = LiveLinkClient->GetSubjects(true, true);
-		TOptional<FLiveLinkSubjectKey> Target;
-		// We need to map the named subject to the list of subject keys available.
-		for (const FLiveLinkSubjectKey& Key : Subjects)
-		{
-			if (Key.SubjectName == SubjectName)
-			{
-				Target = Key;
-			}
-		}
+		TOptional<FLiveLinkSubjectKey> Target = UE::LiveLinkHubMessages::Private::FindSubjectKey(LiveLinkClient, SubjectName);
 
 		if (Target)
 		{

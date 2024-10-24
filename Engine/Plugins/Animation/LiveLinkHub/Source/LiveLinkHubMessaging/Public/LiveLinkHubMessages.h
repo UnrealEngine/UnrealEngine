@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "GenlockedCustomTimeStep.h"
 #include "LiveLinkMessages.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FrameRate.h"
+
+#include "LiveLinkCustomTimeStep.h"
 
 #include "LiveLinkHubMessages.generated.h"
 
@@ -22,6 +25,40 @@ namespace UE::LiveLinkHub::Private
 	extern const LIVELINKHUBMESSAGING_API FName LiveLinkHubProviderType;
 }
 
+UCLASS(Hidden)
+class ULiveLinkHubCustomTimeStep : public ULiveLinkCustomTimeStep
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
+{
+	GENERATED_BODY()
+
+	/** If this is true, the engine custom time step will be reset. */
+	UPROPERTY()
+	bool bResetCustomTimeStep = false;
+
+	/** Corresponds to the lock step mode in ULiveLinkCustomTimeStep. */
+	UPROPERTY()
+	bool bLockStepMode = true;
+
+	/** Corresponds to the frame rate divider in ULiveLinkCustomTimeStep */
+	UPROPERTY()
+	uint32 FrameRateDivider = 1;
+
+	/** If we are locking the editor frame rate to the subject then this property holds that subject name. */
+	UPROPERTY()
+	FName SubjectName;
+
+	/** Desired frame rate to lock the editor. This corresponds to the LiveLinkDataRate in ULiveLinkCustomTimeStep */
+	UPROPERTY()
+	FFrameRate CustomTimeStepRate;
+
+	/** Assign the frame lock settings to the engine. */
+	void AssignCustomTimeStepToEngine() const;
+};
 
 UENUM()
 enum class ELiveLinkHubTimecodeSource

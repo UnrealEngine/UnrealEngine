@@ -30,11 +30,19 @@ public:
 	UPROPERTY()
 	TArray<FLiveLinkHubUEClientInfo> Clients;
 
-	/** Timecode settings for the live link hub. */
+	/** Timecode settings for the Live Link Hub. */
 	UPROPERTY()
 	FLiveLinkHubTimecodeSettings TimecodeSettings;
+
+	/** Frame Lock settings for the Live Link Hub. */
+	UPROPERTY()
+	FLiveLinkHubCustomTimeStepSettings CustomTimeStepSettings;
 
 	/** Whether the hub should be used as a timecode source for connected clients. */
 	UPROPERTY()
 	bool bUseLiveLinkHubAsTimecodeSource = false;
+
+	/** Whether the hub should be used as a CustomTimeStep source for connected clients. */
+	UPROPERTY()
+	bool bUseLiveLinkHubAsCustomTimeStepSource = false;
 };

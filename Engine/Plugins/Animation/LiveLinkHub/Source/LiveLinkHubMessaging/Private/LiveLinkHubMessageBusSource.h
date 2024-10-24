@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "LiveLinkHubMessages.h"
 #include "LiveLinkMessageBusSource.h"
 
 class UWorld;
@@ -26,7 +27,11 @@ protected:
 	//~ End FLiveLinkMessageBusSource
 
 private:
+	/** Handle a custom time step settings message and update the engine's custom time step settings accordingly. */
+	void HandleCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	/** Handle a timecode settings message and update the engine's timecode settings accordingly. */
 	void HandleTimecodeSettings(const FLiveLinkHubTimecodeSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
 	/** Send information about this UE client to the connected provider */
 	void SendClientInfoMessage();
 	/** Handler called on map changed to update the livelink hub. */

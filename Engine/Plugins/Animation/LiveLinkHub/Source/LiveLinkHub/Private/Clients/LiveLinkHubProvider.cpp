@@ -121,6 +121,20 @@ void FLiveLinkHubProvider::ResetTimecodeSettings(const FLiveLinkHubClientId& Cli
 	SendTimecodeSettings(FLiveLinkHubTimecodeSettings{}, ClientId);
 }
 
+void FLiveLinkHubProvider::UpdateCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId)
+{
+	SendCustomTimeStepSettings(InSettings, ClientId);
+}
+
+void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId)
+{
+	// Setting the bResetCustomTimeStep flag will reset the CustomTimeStep on the client.
+	FLiveLinkHubCustomTimeStepSettings ResetCustomTimeStepSettings;
+	ResetCustomTimeStepSettings.bResetCustomTimeStep = true;
+
+	SendCustomTimeStepSettings(ResetCustomTimeStepSettings, ClientId);
+}
+
 void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettings& InSettings, const FLiveLinkHubClientId& ClientId)
 {
 	if (ClientId.IsValid())
@@ -143,7 +157,30 @@ void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettin
 		// Invalid ID means we're broadcasting to all clients.
 		SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubTimecodeSettings>(InSettings));
 	}
+}
 
+void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& InSettings, const FLiveLinkHubClientId& ClientId)
+{
+	if (ClientId.IsValid())
+	{
+		TArray<FMessageAddress> AllAddresses;
+		GetConnectedAddresses(AllAddresses);
+
+		FMessageAddress* TargetAddress = AllAddresses.FindByPredicate([this, ClientId](const FMessageAddress& Address)
+			{
+				return AddressToIdCache.FindChecked(Address) == ClientId;
+			});
+
+		if (TargetAddress)
+		{
+			SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings));
+		}
+	}
+	else
+	{
+		// Invalid ID means we're broadcasting to all clients.
+		SendMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings));
+	}
 }
 
 void FLiveLinkHubProvider::AddRestoredClient(FLiveLinkHubUEClientInfo& RestoredClientInfo)
@@ -290,6 +327,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource())
 			{
 				SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), *UpdatedClient);
+				SendCustomTimeStepSettings(ActiveSession->GetCustomTimeStepSettings(), *UpdatedClient);
 			}
 		}
 	}
@@ -503,13 +541,25 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 			{
 				if (bInEnable)
 				{
-					// Enabling client, send it up to date timecode settings.
+					// Enabling client, send it up to date timecode and custom time step settings.
 					SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), Client);
 				}
 				else
 				{
-					// Disabling it, so reset its timecode provider.
+					// Disabling it, so reset its timecode and custom time step.
 					ResetTimecodeSettings(Client);
+				}
+			}
+
+			if (ActiveSession->ShouldUseLiveLinkHubAsCustomTimeStepSource())
+			{
+				if (bInEnable)
+				{
+					SendCustomTimeStepSettings(ActiveSession->GetCustomTimeStepSettings(), Client);
+				}
+				else
+				{
+					ResetCustomTimeStepSettings(Client);
 				}
 			}
 		}

@@ -267,6 +267,9 @@ private:
 			SessionData->TimecodeSettings.AssignTimecodeSettingsAsProviderToEngine();
 			LiveLinkProvider->UpdateTimecodeSettings(SessionData->TimecodeSettings);
 
+			SessionData->CustomTimeStepSettings.AssignCustomTimeStepToEngine();
+			LiveLinkProvider->UpdateCustomTimeStepSettings(SessionData->CustomTimeStepSettings);
+
 			TSharedPtr<FLiveLinkHubSession> CurrentSessionPtr;
 			{
 				FScopeLock Lock(&CurrentSessionCS);

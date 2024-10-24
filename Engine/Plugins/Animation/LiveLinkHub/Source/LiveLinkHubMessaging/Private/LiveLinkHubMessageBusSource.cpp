@@ -92,7 +92,16 @@ void FLiveLinkHubMessageBusSource::InitializeMessageEndpoint(FMessageEndpointBui
 {
 	FLiveLinkMessageBusSource::InitializeMessageEndpoint(EndpointBuilder);
 	EndpointBuilder
-		.Handling<FLiveLinkHubTimecodeSettings>(this, &FLiveLinkHubMessageBusSource::HandleTimecodeSettings);
+		.Handling<FLiveLinkHubTimecodeSettings>(this, &FLiveLinkHubMessageBusSource::HandleTimecodeSettings)
+		.Handling<FLiveLinkHubCustomTimeStepSettings>(this, &FLiveLinkHubMessageBusSource::HandleCustomTimeStepSettings);
+}
+
+
+void FLiveLinkHubMessageBusSource::HandleCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [Message]() {
+		Message.AssignCustomTimeStepToEngine();
+	});
 }
 
 void FLiveLinkHubMessageBusSource::HandleTimecodeSettings(const FLiveLinkHubTimecodeSettings& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
