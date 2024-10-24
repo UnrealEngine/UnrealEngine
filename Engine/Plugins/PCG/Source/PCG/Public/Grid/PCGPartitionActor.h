@@ -60,6 +60,10 @@ public:
 
 	FBox GetFixedBounds() const;
 	FIntVector GetGridCoord() const;
+
+	UFUNCTION(BlueprintCallable, Category = "PCG", meta= (DisplayName="Get PCG Grid Size"))
+	int64 BP_GetPCGGridSize() const { return (int64)GetPCGGridSize(); }
+
 	uint32 GetPCGGridSize() const { return PCGGridSize; }
 	FPCGGridDescriptor GetGridDescriptor() const;
 

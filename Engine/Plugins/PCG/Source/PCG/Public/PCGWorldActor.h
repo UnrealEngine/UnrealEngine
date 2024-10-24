@@ -36,6 +36,9 @@ public:
 	//~End AActor Interface
 #endif
 
+	UFUNCTION(BlueprintCallable, Category = "PCG", meta=(DisplayName="Get PCG Grid Size"))
+	int64 BP_GetPCGGridSize() const { return (int64)PartitionGridSize; }
+
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
