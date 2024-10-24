@@ -241,13 +241,7 @@ struct TSequencerKeyEditor
 
 				if (bHasAnyKeys)
 				{
-					TRange<FFrameNumber> KeyRange     = TRange<FFrameNumber>(CurrentTime);
-					TRange<FFrameNumber> SectionRange = OwningSection->GetRange();
-
-					if (!SectionRange.Contains(KeyRange))
-					{
-						OwningSection->SetRange(TRange<FFrameNumber>::Hull(KeyRange, SectionRange));
-					}
+					OwningSection->ExpandToFrame(LocalTime.RoundToFrame());
 				}
 			}
 		}
