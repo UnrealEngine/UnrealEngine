@@ -1343,7 +1343,7 @@ void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 	{
 		GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
 	}
-	bGameThreadShaderMapIsComplete = bIsComplete;
+	bGameThreadShaderMapIsComplete.store(bIsComplete, std::memory_order_relaxed);
 
 	TRefCountPtr<FMaterial> Material = this;
 	TRefCountPtr<FMaterialShaderMap> ShaderMap = InMaterialShaderMap;
@@ -1362,11 +1362,11 @@ void FMaterial::UpdateInlineShaderMapIsComplete()
 	const bool bSilent = false;
 	const bool bIsComplete = GameThreadShaderMap->IsComplete(this, bSilent);
 
-	bGameThreadShaderMapIsComplete = bIsComplete;
+	bGameThreadShaderMapIsComplete.store(bIsComplete, std::memory_order_relaxed);
 	TRefCountPtr<FMaterial> Material = this;
 	ENQUEUE_RENDER_COMMAND(UpdateGameThreadShaderMapIsComplete)([Material = MoveTemp(Material), bIsComplete](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		Material->bRenderingThreadShaderMapIsComplete = bIsComplete;
+		Material->bRenderingThreadShaderMapIsComplete.store(bIsComplete, std::memory_order_relaxed);
 	});
 }
 
@@ -1382,7 +1382,7 @@ void FMaterial::SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 
 	// SetInlineShaderMap is called during PostLoad(), before given UMaterial(Instance) is fully initialized
 	// Can't check for completeness yet
-	bGameThreadShaderMapIsComplete = false;
+	bGameThreadShaderMapIsComplete.store(false, std::memory_order_relaxed);
 	GameThreadShaderMapSubmittedPriority = EShaderCompileJobPriority::None;
 
 	TRefCountPtr<FMaterial> Material = this;
@@ -3245,7 +3245,7 @@ void FMaterial::CacheGivenTypes(EShaderPlatform Platform, const TArray<const FVe
 		return;
 	}
 
-	if (bGameThreadShaderMapIsComplete)
+	if (bGameThreadShaderMapIsComplete.load(std::memory_order_relaxed))
 	{
 		UE_LOG(LogMaterial, Verbose, TEXT("Cache given types for a material resource %s with a complete ShaderMap"), *GetFriendlyName());
 		return;
@@ -5436,11 +5436,11 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 		if (LIKELY(Material->GameThreadShaderMap))
 		{
 			Material->GameThreadShaderMap->GetResource()->SetOwnerName(Material->GetOwnerFName());
-			Material->bGameThreadShaderMapIsComplete = ShaderMap->IsComplete(Material, true);
+			Material->bGameThreadShaderMapIsComplete.store(ShaderMap->IsComplete(Material, true), std::memory_order_relaxed);
 		}
 		else
 		{
-			Material->bGameThreadShaderMapIsComplete = false;
+			Material->bGameThreadShaderMapIsComplete.store(false, std::memory_order_relaxed);
 		}
 	}
 

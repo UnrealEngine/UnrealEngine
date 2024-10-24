@@ -1997,8 +1997,6 @@ public:
 		FeatureLevel(ERHIFeatureLevel::Num),
 		bContainsInlineShaders(false),
 		bLoadedCookedShaderMapId(false),
-		bGameThreadShaderMapIsComplete(false),
-		bRenderingThreadShaderMapIsComplete(false),
 		bAllowPixelDepthOffset(true)
 	{
 		// this option affects only deferred renderer
@@ -2475,13 +2473,13 @@ public:
 	inline bool IsGameThreadShaderMapComplete() const
 	{
 		checkSlow(IsInGameThread() || IsInParallelGameThread());
-		return bGameThreadShaderMapIsComplete;
+		return bGameThreadShaderMapIsComplete.load(std::memory_order_relaxed);
 	}
 
 	inline bool IsRenderingThreadShaderMapComplete() const
 	{
 		checkSlow(IsInParallelRenderingThread());
-		return bRenderingThreadShaderMapIsComplete;
+		return bRenderingThreadShaderMapIsComplete.load(std::memory_order_relaxed);
 	}
 
 	ENGINE_API void SetRenderingThreadShaderMap(TRefCountPtr<FMaterialShaderMap>& InMaterialShaderMap);
@@ -2783,15 +2781,16 @@ private:
 	uint32 bContainsInlineShaders : 1;
 	uint32 bLoadedCookedShaderMapId : 1;
 
-	uint32 bGameThreadShaderMapIsComplete : 1;
-	uint32 bRenderingThreadShaderMapIsComplete : 1;
-	
 	uint32 bAllowPixelDepthOffset : 1;
 
 #if UE_CHECK_FMATERIAL_LIFETIME
 	/** Set when the owner of this FMaterial (typically a UMaterial or UMaterialInstance) has had BeginDestroy() called */
 	uint32 bOwnerBeginDestroyed : 1;
 #endif // UE_CHECK_FMATERIAL_LIFETIME
+	
+	// These are touched by different threads and need to be outside the bitfield above.
+	std::atomic<bool> bGameThreadShaderMapIsComplete{ false };
+	std::atomic<bool> bRenderingThreadShaderMapIsComplete{ false };
 
 	/** MaterialPSO request IDs currently active for this material */
 	TArray<FMaterialPSOPrecacheRequestID> PrecachedPSORequestIDs;
