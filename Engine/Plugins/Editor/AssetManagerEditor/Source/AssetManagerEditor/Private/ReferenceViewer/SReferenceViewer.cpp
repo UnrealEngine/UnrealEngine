@@ -2580,6 +2580,9 @@ void SReferenceViewer::HandleOnSearchTextChanged(const FText& SearchText)
 			GraphEditorPtr->SetNodeSelection(Node, true);
 		}
 	}
+
+	// Ensure shown nodes are up-to-date with search filter
+	GraphObj->RefilterGraph();
 }
 
 void SReferenceViewer::HandleOnSearchTextCommitted(const FText& SearchText, ETextCommit::Type CommitType)
