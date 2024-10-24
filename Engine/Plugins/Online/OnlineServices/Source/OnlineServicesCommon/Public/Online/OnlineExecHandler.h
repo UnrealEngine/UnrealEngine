@@ -889,11 +889,10 @@ std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, bool> ParseOnline
 
 /* Private */ }
 
-template <typename MemberFunctionPtrType>
+template <typename InterfaceType, typename MemberFunctionPtrType>
 class TOnlineInterfaceOperationExecHandler : public IOnlineExecHandler
 {
 public:
-	using InterfaceType = typename Private::TOnlineInterfaceOperationMemberFunctionPtrTraits<MemberFunctionPtrType>::InterfaceType;
 	using OpType = typename Private::TOnlineInterfaceOperationMemberFunctionPtrTraits<MemberFunctionPtrType>::OpType;
 
 	TOnlineInterfaceOperationExecHandler(InterfaceType* InInterface, MemberFunctionPtrType InFunction)

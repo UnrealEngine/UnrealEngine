@@ -123,7 +123,14 @@ public:
 		using InterfaceType = typename Private::TOnlineInterfaceOperationMemberFunctionPtrTraits<T>::InterfaceType;
 		static_assert(std::is_base_of_v<ComponentType, InterfaceType> || std::is_same_v<ComponentType, InterfaceType>);
 		
-		TOnlineInterfaceOperationExecHandler<T>* Handler = new TOnlineInterfaceOperationExecHandler<T>(static_cast<InterfaceType*>(this), MemberFunction);
+		RegisterCommand(static_cast<InterfaceType*>(this), MemberFunction);
+	}
+
+	// Default handler: generic parsing of Params, log Result
+	template <typename InterfaceType, typename T>
+	void RegisterCommand(InterfaceType* Interface, T MemberFunction)
+	{
+		TOnlineInterfaceOperationExecHandler<InterfaceType, T>* Handler = new TOnlineInterfaceOperationExecHandler<InterfaceType, T>(Interface, MemberFunction);
 
 		const TCHAR* Name = Private::TOnlineInterfaceOperationMemberFunctionPtrTraits<T>::OpType::Name;
 		ExecCommands.Emplace(Name, Handler);
