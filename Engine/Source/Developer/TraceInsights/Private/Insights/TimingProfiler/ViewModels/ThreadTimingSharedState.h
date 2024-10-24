@@ -86,6 +86,12 @@ public:
 	void HideAllCpuTracks() { SetAllCpuTracksToggle(false); }
 	void ShowHideAllCpuTracks() { SetAllCpuTracksToggle(!IsAllCpuTracksToggleOn()); }
 
+	bool AreOverlaysVisibleInGpuQueueTracks() { return bShowOverlaysInGpuQueueTracks; }
+	bool AreExtendedLinesVisibleInGpuQueueTracks() { return bShowExtendedLinesInGpuQueueTracks; }
+
+	bool AreGpuWorkTracksVisible() const { return bShowGpuWorkTracks; }
+	void SetGpuWorkTracksVisibility(bool bOnOff);
+
 	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime);
 	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime);
 
@@ -95,10 +101,28 @@ private:
 	bool ToggleTrackVisibilityByGroup_IsChecked(const TCHAR* InGroupName) const;
 	void ToggleTrackVisibilityByGroup_Execute(const TCHAR* InGroupName);
 
+	void Command_ShowGpuWorkTracks_Execute() { SetGpuWorkTracksVisibility(!bShowGpuWorkTracks); }
+	bool Command_ShowGpuWorkTracks_CanExecute() { return GpuTracks.Num() > 0; }
+	bool Command_ShowGpuWorkTracks_IsChecked() { return bShowGpuWorkTracks; }
+
+	void Command_ShowOverlays_Execute() { bShowOverlaysInGpuQueueTracks = !bShowOverlaysInGpuQueueTracks; }
+	bool Command_ShowOverlays_CanExecute() { return bShowGpuWorkTracks && GpuTracks.Num() > 0; }
+	bool Command_ShowOverlays_IsChecked() { return bShowOverlaysInGpuQueueTracks; }
+
+	void Command_ShowExtendedLines_Execute() { bShowExtendedLinesInGpuQueueTracks = !bShowExtendedLinesInGpuQueueTracks; }
+	bool Command_ShowExtendedLines_CanExecute() { return bShowGpuWorkTracks && GpuTracks.Num() > 0; }
+	bool Command_ShowExtendedLines_IsChecked() { return bShowExtendedLinesInGpuQueueTracks; }
+
+	void AddGpuWorkChildTracks();
+	void RemoveGpuWorkChildTracks();
+
 private:
 	STimingView* TimingView = nullptr;
 
 	bool bShowHideAllGpuTracks = false;
+	bool bShowGpuWorkTracks = true;
+	bool bShowOverlaysInGpuQueueTracks = true;
+	bool bShowExtendedLinesInGpuQueueTracks = true;
 	bool bShowHideAllCpuTracks = false;
 
 	TSharedPtr<FGpuTimingTrack> OldGpu1Track;

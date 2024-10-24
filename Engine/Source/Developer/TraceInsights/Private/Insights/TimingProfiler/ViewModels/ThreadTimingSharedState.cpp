@@ -17,6 +17,7 @@
 #include "InsightsCore/Common/Log.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/ITimingViewSession.h"
@@ -42,6 +43,15 @@ public:
 public:
 	/** Toggles visibility for GPU thread track(s). */
 	TSharedPtr<FUICommandInfo> ShowHideAllGpuTracks;
+
+	/** Toggles visibility for GPU work header tracks. */
+	TSharedPtr<FUICommandInfo> Command_ShowWorkTracks;
+
+	/** Extends the visualization of GPU work events over the GPU timing tracks. */
+	TSharedPtr<FUICommandInfo> Command_ShowOverlays;
+
+	/** Shows/hides the extended vertical lines at the edges of each GPU work event. */
+	TSharedPtr<FUICommandInfo> Command_ShowExtendedLines;
 
 	/** Toggles visibility for all CPU thread tracks at once. */
 	TSharedPtr<FUICommandInfo> ShowHideAllCpuTracks;
@@ -69,6 +79,24 @@ void FThreadTimingViewCommands::RegisterCommands()
 		"Shows/hides the GPU track(s).",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord(EKeys::Y));
+
+	UI_COMMAND(Command_ShowWorkTracks,
+		"Show GPU Work Track(s)",
+		"Shows/hides the GPU Work header track(s).",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
+	UI_COMMAND(Command_ShowOverlays,
+		"Show Overlays",
+		"Extends the visualization of GPU work events over the GPU timing tracks.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
+	UI_COMMAND(Command_ShowExtendedLines,
+		"Show Extended Lines",
+		"Shows/hides the extended vertical lines at the edges of each GPU work event.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 
 	UI_COMMAND(ShowHideAllCpuTracks,
 		"CPU Thread Tracks",
@@ -228,11 +256,17 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 	if (TimingView->GetName() == FInsightsManagerTabs::LoadingProfilerTabId)
 	{
 		bShowHideAllGpuTracks = false;
+		bShowGpuWorkTracks = false;
+		bShowOverlaysInGpuQueueTracks = false;
+		bShowExtendedLinesInGpuQueueTracks = false;
 		bShowHideAllCpuTracks = false;
 	}
 	else
 	{
 		bShowHideAllGpuTracks = true;
+		bShowGpuWorkTracks = true;
+		bShowOverlaysInGpuQueueTracks = true;
+		bShowExtendedLinesInGpuQueueTracks = true;
 		bShowHideAllCpuTracks = true;
 	}
 
@@ -338,11 +372,14 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					GpuTracks.Add(QueueInfo.Id, Track);
 					InSession.AddScrollableTrack(Track);
 
-					// Create the GPU Work track and attach it to the GPU queue track.
-					const FString WorkTrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
-					TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
-					Track->SetChildTrack(WorkTrack);
-					WorkTrack->SetParentTrack(Track);
+					if (bShowGpuWorkTracks)
+					{
+						// Create the GPU Work track and attach it to the GPU queue track.
+						const FString WorkTrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
+						TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
+						Track->SetChildTrack(WorkTrack);
+						WorkTrack->SetParentTrack(Track);
+					}
 				}
 				else
 				{
@@ -457,6 +494,9 @@ void FThreadTimingSharedState::ExtendGpuTracksFilterMenu(Timing::ITimingViewSess
 	InOutMenuBuilder.BeginSection("GpuTracks", LOCTEXT("ContextMenu_Section_GpuTracks", "GPU Tracks"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllGpuTracks);
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowWorkTracks);
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowOverlays);
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().Command_ShowExtendedLines);
 	}
 	InOutMenuBuilder.EndSection();
 }
@@ -495,6 +535,24 @@ void FThreadTimingSharedState::BindCommands()
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllGpuTracks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllGpuTracksToggleOn));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().Command_ShowWorkTracks,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuWorkTracks_Execute),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuWorkTracks_CanExecute),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuWorkTracks_IsChecked));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().Command_ShowOverlays,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowOverlays_Execute),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowOverlays_CanExecute),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowOverlays_IsChecked));
+
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().Command_ShowExtendedLines,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowExtendedLines_Execute),
+		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowExtendedLines_CanExecute),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowExtendedLines_IsChecked));
 
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllCpuTracks,
@@ -721,6 +779,66 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 	}
 
 	return TimingEvent;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::SetGpuWorkTracksVisibility(bool bOnOff)
+{
+	if (bShowGpuWorkTracks != bOnOff)
+	{
+		bShowGpuWorkTracks = bOnOff;
+
+		if (bShowGpuWorkTracks)
+		{
+			AddGpuWorkChildTracks();
+		}
+		else
+		{
+			RemoveGpuWorkChildTracks();
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::AddGpuWorkChildTracks()
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session);
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+
+	TimingProfilerProvider->EnumerateGpuQueues([this](const TraceServices::FGpuQueueInfo& QueueInfo)
+	{
+		// Check if there is an available GPU track for this queue.
+		TSharedPtr<FGpuQueueTimingTrack>* TrackPtrPtr = GpuTracks.Find(QueueInfo.Id);
+
+		if (TrackPtrPtr != nullptr)
+		{
+			// Create the GPU Work track and attach it to the GPU queue track.
+			const FString WorkTrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
+			TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
+			(*TrackPtrPtr)->SetChildTrack(WorkTrack);
+			WorkTrack->SetParentTrack(*TrackPtrPtr);
+		}
+	});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::RemoveGpuWorkChildTracks()
+{
+	for (auto& Pair : GpuTracks)
+	{
+		TSharedPtr<FGpuQueueTimingTrack> Track = Pair.Value;
+		Track->SetChildTrack(nullptr);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

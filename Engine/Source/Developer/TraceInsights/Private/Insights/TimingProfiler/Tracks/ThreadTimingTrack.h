@@ -81,6 +81,7 @@ public:
 
 protected:
 	virtual bool HasCustomFilter() const override;
+	FThreadTimingSharedState& GetSharedState() const { return SharedState; }
 
 private:
 	bool FindTimingProfilerEvent(const FThreadTrackEvent& InTimingEvent, TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const;
