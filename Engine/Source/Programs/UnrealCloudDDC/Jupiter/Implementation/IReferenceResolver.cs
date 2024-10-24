@@ -136,7 +136,7 @@ namespace Jupiter.Implementation
 				if (objectsToVisit.TryDequeue(out CbObject? parent))
 				{
 					List<CbField> fields = new List<CbField>();
-					cb.IterateAttachments(field => fields.Add(field));
+					parent.IterateAttachments(field => fields.Add(field));
 					
 					foreach (CbField field in fields)
 					{
@@ -376,8 +376,6 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<BlobId> GetReferencedBlobsAsync(NamespaceId ns, CbObject cb, bool ignoreMissingBlobs = false, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			List<Task<(BlobId, bool)>> pendingBlobExistsChecks = new();
-			List<Task<(ContentIdAttachment, bool)>> pendingContentIdChecks = new();
 			List<ContentId> unresolvedContentIdReferences = new List<ContentId>();
 			List<BlobId> unresolvedBlobReferences = new List<BlobId>();
 
@@ -386,51 +384,48 @@ namespace Jupiter.Implementation
 			{
 				if (attachment is BlobAttachment blobAttachment)
 				{
-					pendingBlobExistsChecks.Add(CheckBlobExistsAsync(ns, blobAttachment.Identifier, cancellationToken));
+					(BlobId blob, bool exists) = await CheckBlobExistsAsync(ns, blobAttachment.Identifier, cancellationToken);
+					if (exists)
+					{
+						yield return blob;
+					}
+					else
+					{
+						unresolvedBlobReferences.Add(blob);
+					}
 				}
 				else if (attachment is ContentIdAttachment contentIdAttachment)
 				{
 					// If we find a content id we resolve that into the actual blobs it references
-					pendingContentIdChecks.Add(CheckContentIdExistsAsync(ns, contentIdAttachment, cancellationToken));
+					(ContentIdAttachment _, bool exists) = await CheckContentIdExistsAsync(ns, contentIdAttachment, cancellationToken);
+
+					if (!exists)
+					{
+						unresolvedContentIdReferences.Add(contentIdAttachment.Identifier);
+						continue;
+					}
+
+					foreach (BlobId b in contentIdAttachment.ReferencedBlobs)
+					{
+						yield return b;
+					}
 				}
 				else if (attachment is ObjectAttachment objectAttachment)
 				{
 					// a object just references the same blob, traversing the object attachment is done in GetAttachments
-					pendingBlobExistsChecks.Add(CheckBlobExistsAsync(ns, objectAttachment.Identifier, cancellationToken));
+					(BlobId blob, bool exists) = await CheckBlobExistsAsync(ns, objectAttachment.Identifier, cancellationToken);
+					if (exists)
+					{
+						yield return blob;
+					}
+					else
+					{
+						unresolvedBlobReferences.Add(blob);
+					}
 				}
 				else
 				{
 					throw new NotSupportedException($"Unknown attachment type {attachment.GetType()}");
-				}
-			}
-
-			// return any verified blobs
-			foreach (Task<(BlobId, bool)> pendingBlobExistsTask in pendingBlobExistsChecks)
-			{
-				(BlobId blob, bool exists) = await pendingBlobExistsTask;
-				if (exists)
-				{
-					yield return blob;
-				}
-				else
-				{
-					unresolvedBlobReferences.Add(blob);
-				}
-			}
-
-			foreach (Task<(ContentIdAttachment, bool)> pendingContentIdTask in pendingContentIdChecks)
-			{
-				(ContentIdAttachment contentIdAttachment, bool exists) = await pendingContentIdTask;
-
-				if (!exists)
-				{
-					unresolvedContentIdReferences.Add(contentIdAttachment.Identifier);
-					continue;
-				}
-
-				foreach (BlobId b in contentIdAttachment.ReferencedBlobs)
-				{
-					yield return b;
 				}
 			}
 

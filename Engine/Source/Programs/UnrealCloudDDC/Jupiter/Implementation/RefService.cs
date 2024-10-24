@@ -229,9 +229,6 @@ namespace Jupiter.Implementation
 			ContentId[] missingReferences = Array.Empty<ContentId>();
 			BlobId[] missingBlobs = Array.Empty<BlobId>();
 
-			List<Task> addToBucketTasks = new List<Task>();
-			List<Task> addRefMappingTasks = new List<Task>();
-
 			bool hasReferences = HasAttachments(payload);
 			if (hasReferences)
 			{
@@ -240,26 +237,25 @@ namespace Jupiter.Implementation
 				{
 					IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, payload, cancellationToken: cancellationToken);
 
-					await foreach (BlobId blobId in references)
+					await Parallel.ForEachAsync(references, cancellationToken, async (blobId, token) =>
 					{
+						Task blobIndexAddTask = _blobIndex.AddRefToBlobsAsync(ns, bucket, key, new BlobId[] { blobId }, cancellationToken);
+
 						if (_cloudDDCSettings.CurrentValue.EnableBucketStatsTracking)
 						{
-							addToBucketTasks.Add(Task.Run(async () =>
+							// if a blob is missing its not an error, the finalize will report this as missing and it will be uploaded and finalize ran again
+							try
 							{
-								// if a blob is missing its not a error, the finalize will report this as missing and it will be uploaded and finalize ran again
-								try
-								{
-									BlobMetadata result = await _blobService.GetObjectMetadataAsync(ns, blobId, cancellationToken);
-									await _blobIndex.AddBlobToBucketListAsync(ns, bucket, key, blobId, result.Length, cancellationToken);
-								}
-								catch (BlobNotFoundException)
-								{
-								}
-							}, cancellationToken));
+								BlobMetadata result = await _blobService.GetObjectMetadataAsync(ns, blobId, cancellationToken);
+								await _blobIndex.AddBlobToBucketListAsync(ns, bucket, key, blobId, result.Length, cancellationToken);
+							}
+							catch (BlobNotFoundException)
+							{
+							}
 						}
 
-						addRefMappingTasks.Add(_blobIndex.AddRefToBlobsAsync(ns, bucket, key, new BlobId[] { blobId }, cancellationToken));
-					}
+						await blobIndexAddTask;
+					});
 				}
 				catch (PartialReferenceResolveException e)
 				{
@@ -278,8 +274,6 @@ namespace Jupiter.Implementation
 				await _referencesStore.FinalizeAsync(ns, bucket, key, blobHash, cancellationToken);
 				await _replicationLog.InsertAddEventAsync(ns, bucket, key, blobHash);
 			}
-
-			await Task.WhenAll(Task.WhenAll(addToBucketTasks), Task.WhenAll(addRefMappingTasks));
 
 			return (missingReferences, missingBlobs);
 		}
