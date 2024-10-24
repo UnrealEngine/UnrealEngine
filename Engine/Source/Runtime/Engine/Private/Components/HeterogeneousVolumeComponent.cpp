@@ -45,6 +45,7 @@ public:
 	}
 #if RHI_RAYTRACING
 	virtual bool IsRayTracingRelevant() const override  { return true; }
+	virtual bool HasRayTracingRepresentation() const override { return true; }
 #endif // RHI_RAYTRACING
 	virtual uint32 GetMemoryFootprint(void) const override { return sizeof(*this) + GetAllocatedSize(); }
 	uint32 GetAllocatedSize(void) const { return FPrimitiveSceneProxy::GetAllocatedSize(); }
