@@ -13,6 +13,28 @@ UAnimGraphNode_BlendListBase::UAnimGraphNode_BlendListBase(const FObjectInitiali
 {
 }
 
+void UAnimGraphNode_BlendListBase::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		FAnimNode_BlendListBase* Node = static_cast<FAnimNode_BlendListBase*>(GetFNode());
+
+		if (Node != nullptr)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// Handle deprecation
+			if (Node->bResetChildOnActivation_DEPRECATED)
+			{
+				Node->ChildUpateMode = EBlendListChildUpdateMode::ResetChildOnActivate;
+				Node->bResetChildOnActivation_DEPRECATED = false;
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+}
+
 FLinearColor UAnimGraphNode_BlendListBase::GetNodeTitleColor() const
 {
 	return FLinearColor(0.2f, 0.8f, 0.2f);

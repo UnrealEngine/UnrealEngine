@@ -195,7 +195,7 @@ void FAnimNode_BlendListBase::Update_AnyThread(const FAnimationUpdateContext& Co
 			}
 
 			// When bResetChildOnActivation is true and the weight of the new child is zero, we'll reinitialize the child.
-			if (GetResetChildOnActivation() && CurrentWeight <= ZERO_ANIMWEIGHT_THRESH)
+			if (GetChildUpdateMode() == EBlendListChildUpdateMode::ResetChildOnActivate && CurrentWeight <= ZERO_ANIMWEIGHT_THRESH)
 			{
 				FAnimationInitializeContext ReinitializeContext(Context.AnimInstanceProxy, Context.SharedContext);
 
@@ -238,6 +238,13 @@ void FAnimNode_BlendListBase::Update_AnyThread(const FAnimationUpdateContext& Co
 			{
 				FAnimationUpdateContext ChildContext = Context.FractionalWeight(BlendWeight);
 				
+				UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bRequestedInertializationOnActiveChildIndexChange, ChildContext);
+				BlendPose[i].Update((i == ChildIndex) ? ChildContext : ChildContext.AsInactive());
+			}
+			else if (GetChildUpdateMode() == EBlendListChildUpdateMode::AlwaysTickChildren)
+			{
+				// With always update children on, even if weight is 0 we will update the child
+				FAnimationUpdateContext ChildContext = Context.FractionalWeight(FAnimWeight::GetSmallestRelevantWeight());
 				UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bRequestedInertializationOnActiveChildIndexChange, ChildContext);
 				BlendPose[i].Update((i == ChildIndex) ? ChildContext : ChildContext.AsInactive());
 			}
@@ -384,9 +391,16 @@ EAlphaBlendOption FAnimNode_BlendListBase::GetBlendType() const
 	return GET_ANIM_NODE_DATA(EAlphaBlendOption, BlendType);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FAnimNode_BlendListBase::GetResetChildOnActivation() const
 {
-	return GET_ANIM_NODE_DATA(bool, bResetChildOnActivation);
+	return GetChildUpdateMode() == EBlendListChildUpdateMode::ResetChildOnActivate;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+EBlendListChildUpdateMode FAnimNode_BlendListBase::GetChildUpdateMode() const
+{
+	return GET_ANIM_NODE_DATA(EBlendListChildUpdateMode, ChildUpateMode);
 }
 
 UCurveFloat* FAnimNode_BlendListBase::GetCustomBlendCurve() const

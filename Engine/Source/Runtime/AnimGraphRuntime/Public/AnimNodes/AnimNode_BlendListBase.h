@@ -19,6 +19,19 @@ enum class EBlendListTransitionType : uint8
 	Inertialization
 };
 
+UENUM()
+enum class EBlendListChildUpdateMode : uint8
+{	
+	/** Do not tick inactive children, do not reset on activate */
+	Default,
+
+	/** This reinitializes the re-activated child */
+	ResetChildOnActivate,
+
+	/** Always tick children even if they are not active */
+	AlwaysTickChildren
+};
+
 // Blend list node; has many children
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_BlendListBase : public FAnimNode_Base
@@ -41,9 +54,12 @@ private:
 	EAlphaBlendOption BlendType = EAlphaBlendOption::Linear;
 	
 protected:
-	/** This reinitializes the re-activated child if the child's weight was zero. */
+	UE_DEPRECATED(5.6, "Use ChildUpateMode instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the ChildUpateMode instead"))
+	bool bResetChildOnActivation_DEPRECATED = false;
+	
 	UPROPERTY(EditAnywhere, Category = Option, meta=(FoldProperty))
-	bool bResetChildOnActivation = false;
+	EBlendListChildUpdateMode ChildUpateMode = EBlendListChildUpdateMode::Default;
 
 private:
 	UPROPERTY(EditAnywhere, Category=BlendType, meta=(FoldProperty))
@@ -71,7 +87,17 @@ protected:
 	int32 LastActiveChildIndex = 0;
 	
 public:	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	// this is a requirement for clang to compile without warnings.
 	FAnimNode_BlendListBase() = default;
+	~FAnimNode_BlendListBase() = default;
+	FAnimNode_BlendListBase(const FAnimNode_BlendListBase&) = default;
+	FAnimNode_BlendListBase(FAnimNode_BlendListBase&&) = default;
+	FAnimNode_BlendListBase& operator=(const FAnimNode_BlendListBase&) = default;
+	FAnimNode_BlendListBase& operator=(FAnimNode_BlendListBase&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	friend class UAnimGraphNode_BlendListBase;
 
 	// FAnimNode_Base interface
 	ANIMGRAPHRUNTIME_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
@@ -106,7 +132,11 @@ public:
 	ANIMGRAPHRUNTIME_API EAlphaBlendOption GetBlendType() const;
 	
 	/** Get whether to reinitialize the child pose when re-activated. For example, when active child changes */
+	UE_DEPRECATED(5.6, "GetResetChildOnActivation is deprecated, please use GetChildUpdateMode instead.")
 	ANIMGRAPHRUNTIME_API bool GetResetChildOnActivation() const;
+
+	/** Get the child update mode. */
+	ANIMGRAPHRUNTIME_API EBlendListChildUpdateMode GetChildUpdateMode() const;
 
 	// Get the custom blend curve to apply when blending, if any
 	ANIMGRAPHRUNTIME_API UCurveFloat* GetCustomBlendCurve() const;

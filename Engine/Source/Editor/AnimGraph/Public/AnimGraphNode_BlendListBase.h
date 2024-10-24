@@ -12,6 +12,8 @@ class ANIMGRAPH_API UAnimGraphNode_BlendListBase : public UAnimGraphNode_Base
 {
 	GENERATED_UCLASS_BODY()
 
+	virtual void Serialize(FArchive& Ar) override;
+
 	// UEdGraphNode interface
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
