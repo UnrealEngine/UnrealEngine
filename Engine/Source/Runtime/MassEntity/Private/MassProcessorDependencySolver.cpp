@@ -1129,12 +1129,23 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		{
 			CA_ASSUME(Node.Processor); // as implied by Node.IsGroup() == false
 
-			// for each processor-representing node we cache information on which archetypes among the once we've created 
-			// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor. 
-			Node.Processor->GetArchetypesMatchingOwnedQueries(*EntityManager.Get(), Node.ValidArchetypes);
+			const bool bDoQueryBasedPruning = Node.Processor->ShouldAllowQueryBasedPruning(bGameRuntime);
+
+			// we gather archetypes for processors that have queries OR allow query-based pruning.
+			// The main point of this condition is to allow calling GetArchetypesMatchingOwnedQueries
+			// on pruning-supporting processors, while having no queries - that will emmit a warning
+			// that will let the user know their processor is misconfigured.
+			// We do collect archetype information for the processors that never get pruned because we're
+			// using this information for the dependency calculations, regardless of ShouldAllowQueryBasedPruning
+			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum())
+			{
+				// for each processor-representing node we cache information on which archetypes among the once we've created 
+				// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor. 
+				Node.Processor->GetArchetypesMatchingOwnedQueries(*EntityManager.Get(), Node.ValidArchetypes);
+			}
 
 			// prune the archetype-less processors
-			if (Node.ValidArchetypes.Num() == 0 && Node.Processor->ShouldAllowQueryBasedPruning(bGameRuntime))
+			if (Node.ValidArchetypes.Num() == 0 && bDoQueryBasedPruning)
 			{
 				UE_LOG(LogMass, Verbose, TEXT("\t%s"), *Node.Processor->GetName());
 

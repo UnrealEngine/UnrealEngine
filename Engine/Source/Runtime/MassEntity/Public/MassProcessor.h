@@ -142,6 +142,7 @@ public:
 
 	void GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype);
 	bool DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager);
+	int32 GetOwnedQueriesNum() const;
 	
 #if CPUPROFILERTRACE_ENABLED
 	FString StatId;
@@ -373,6 +374,11 @@ inline bool UMassProcessor::ShouldExecute(const EProcessorExecutionFlags Current
 inline bool UMassProcessor::ShouldAllowMultipleInstances() const
 {
 	return bAllowMultipleInstances;
+}
+
+inline int32 UMassProcessor::GetOwnedQueriesNum() const
+{
+	return OwnedQueries.Num();
 }
 
 inline void UMassProcessor::DebugOutputDescription(FOutputDevice& Ar) const
