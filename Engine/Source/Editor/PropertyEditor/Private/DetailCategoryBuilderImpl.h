@@ -216,6 +216,11 @@ public:
 	virtual FName GetNodeName() const override { return GetCategoryName(); }
 
 	/**
+	 * Returns the name of the object which populates this Category
+	 */
+	FName GetObjectName() const;
+
+	/**
 	 * Gets all generated children with options for ignoring current child visibility or advanced dropdowns
 	 */
 	void GetGeneratedChildren(FDetailNodeList& OutChildren, bool bIgnoreVisibility, bool bIgnoreAdvancedDropdown);
@@ -414,6 +419,9 @@ private:
 	 */
 	void RefreshTreeInternal(bool bRefilterCategory);
 
+	/** Initialize the name of the Category  */
+	void InitializeObjectName();
+
 private:
 	/** Layouts that appear in this category category */
 	FDetailLayoutMap LayoutMap;
@@ -441,7 +449,9 @@ private:
 	TWeakPtr<FDetailLayoutBuilderImpl> DetailLayoutBuilder;
 	/** Delegate handling pasting an optionally tagged text snippet */
 	TSharedPtr<FOnPasteFromText> PasteFromTextDelegate;
-	
+
+	/** The name of the object that this category is being defined by */
+	FName ObjectName;
 	/** The category identifier */
 	FName CategoryName;
 	/** The sort order of this category (amongst all categories) */

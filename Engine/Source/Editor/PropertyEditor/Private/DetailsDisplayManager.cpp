@@ -38,6 +38,11 @@ bool FDetailsDisplayManager::ShouldShowCategoryMenu()
 	return false;
 }
 
+void FDetailsDisplayManager::SetCategoryObjectName(FName InCategoryObjectName)
+{
+	CategoryObjectName = InCategoryObjectName;
+}
+
 TSharedPtr<SWidget> FDetailsDisplayManager::GetCategoryMenu(FName InCategoryObjectName)
 {
 	return nullptr;
