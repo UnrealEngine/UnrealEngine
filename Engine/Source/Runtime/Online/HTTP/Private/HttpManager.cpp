@@ -237,8 +237,31 @@ FString FHttpManager::CreateCorrelationId() const
 	return CorrelationIdMethod();
 }
 
+#if !UE_BUILD_SHIPPING
+namespace HttpManagerInternal
+{
+
+static void CheckNoDuplicatedProtocol(FStringView UrlStringView)
+{
+	const FStringView Delimiter = TEXT("://");
+	const int32 FoundIndex = UE::String::FindFirst(UrlStringView, Delimiter);
+	if (FoundIndex != INDEX_NONE)
+	{
+		FStringView Domain = UrlStringView.RightChop(FoundIndex + Delimiter.Len());
+		checkf(!Domain.StartsWith(UrlStringView.Left(FoundIndex + Delimiter.Len())), TEXT("Duplicated protocol in url: %.*s"), UrlStringView.Len(), UrlStringView.GetData());
+		UE_CLOG(Domain.Contains(Delimiter), LogHttp, Warning, TEXT("Duplicated delimiter '://' found in url %.*s, is that intended?"), UrlStringView.Len(), UrlStringView.GetData());
+	}
+}
+
+}
+#endif // !UE_BUILD_SHIPPING
+
 bool FHttpManager::IsDomainAllowed(const FString& Url) const
 {
+#if !UE_BUILD_SHIPPING
+	HttpManagerInternal::CheckNoDuplicatedProtocol(Url);
+#endif // !UE_BUILD_SHIPPING
+
 	if (!URLRequestFilter.IsEmpty())
 	{
 		return URLRequestFilter.IsRequestAllowed(Url);
