@@ -566,6 +566,10 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 				if (ModifierFromRollbackIt->Get()->Matches(ModifierFromCacheIt->Get()))
 				{
 					bContainsModifier = true;
+
+					// Rolled back version of the modifier will be missing the handle; we fix that here
+					ModifierFromRollbackIt->Get()->OverwriteHandleIfInvalid(ModifierFromCacheIt->Get()->GetHandle());
+
 					break;
 				}
 			}

@@ -826,9 +826,9 @@ void UMoverNetworkPhysicsLiaisonComponent::PostPhysicsUpdate_External()
 			MoverComponentPtr->bHasValidCachedState = true;
 
 			const FName NextMode = MoverComponentPtr->GetMovementModeName();
+			UpdateConstraintSettings();
 			if (CachedMovementMode != NextMode)
 			{
-				UpdateConstraintSettings();
 				MoverComponentPtr->OnMovementModeChanged.Broadcast(CachedMovementMode, NextMode);
 
 				if (bIsCachedModeFalling && MoverComponentPtr->HasGameplayTag(Mover_IsOnGround, true))
@@ -864,8 +864,6 @@ void UMoverNetworkPhysicsLiaisonComponent::ProcessInputs_Internal(int32 PhysicsS
 			}
 			else
 			{
-				GetCurrentStateData(Input.SyncState);
-
 				bool bIsSolverResim = false;
 				bool bIsFirstResimFrame = false;
 				if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
@@ -892,10 +890,20 @@ void UMoverNetworkPhysicsLiaisonComponent::ProcessInputs_Internal(int32 PhysicsS
 				{
 					FMoverAuxStateContext UnusedInvalidAuxState;
 					FMoverAuxStateContext UnusedAuxState;
-					MoverComp->OnSimulationPreRollback(&LatestSyncState, &Input.SyncState, &UnusedInvalidAuxState, &UnusedAuxState);
+
+					MoverComp->OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState);
+					GetCurrentStateData(Input.SyncState);
 					MoverComp->OnSimulationRollback(&Input.SyncState, &UnusedAuxState);
 				}
+				else
+				{
+					GetCurrentStateData(Input.SyncState);
+				}
 			}
+
+			const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_Internal() : GetCurrentMoverTimeStep(DeltaTime);
+			FMoverAuxStateContext UnusedAuxState;
+			MoverComp->OnPreMovement.Broadcast(MoverTimeStep, Input.InputCmd, Input.SyncState, UnusedAuxState);
 		}
 	}
 

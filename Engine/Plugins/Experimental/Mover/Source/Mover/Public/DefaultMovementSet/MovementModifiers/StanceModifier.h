@@ -67,7 +67,7 @@ public:
 
 protected:
 	// Modifies the updated component casted to a capsule component
-	void AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHeight, float NewHalfHeight, float NewEyeHeight);
+	virtual void AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHeight, float NewHalfHeight, float NewEyeHeight);
 
 	// Applies any movement settings like acceleration or max speed changes
 	void ApplyMovementSettings(UMoverComponent* MoverComp);
