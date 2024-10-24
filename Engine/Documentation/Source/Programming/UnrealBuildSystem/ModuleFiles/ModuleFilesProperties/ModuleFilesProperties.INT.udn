@@ -160,6 +160,8 @@ $ bEnableObjCAutomaticReferenceCounting (Boolean): Enable objective C automatic 
 
 $ DeterministicWarningLevel (WarningLevel): How to treat deterministic warnings (experimental).
 
+$ CppCompileWarningSettings (CppCompileWarnings): Settings object used by the module.
+
 $ ShadowVariableWarningLevel (WarningLevel): How to treat shadow variable warnings
 
 $ bWarningsAsErrors (Boolean): Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).

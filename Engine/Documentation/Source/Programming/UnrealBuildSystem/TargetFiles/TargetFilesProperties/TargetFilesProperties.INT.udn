@@ -390,6 +390,8 @@ $ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LO
 
 $ DeprecationWarningLevel (WarningLevel): Level to report deprecation warnings as errors
 
+$ CppCompileWarningSettings (CppCompileWarnings): C++ Warnings settings object used by the target
+
 $ ShadowVariableWarningLevel (WarningLevel): Forces shadow variable warnings to be treated as errors on platforms that support it.
 
 $ bWarningsAsErrors (Boolean): Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
