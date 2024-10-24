@@ -158,10 +158,11 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FMassProces
 
 struct FMassExecutorDoneTask
 {
-	FMassExecutorDoneTask(const FMassExecutionContext& InExecutionContext, TFunction<void()> InOnDoneNotification, const FString& InDebugName)
+	FMassExecutorDoneTask(const FMassExecutionContext& InExecutionContext, TFunction<void()> InOnDoneNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread)
 		: ExecutionContext(InExecutionContext)
 		, OnDoneNotification(InOnDoneNotification)
 		, DebugName(InDebugName)
+		, DesiredThread(InDesiredThread)
 	{
 	}
 	static TStatId GetStatId()
@@ -169,7 +170,11 @@ struct FMassExecutorDoneTask
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FMassExecutorDoneTask, STATGROUP_TaskGraphTasks);
 	}
 
-	static ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
+	ENamedThreads::Type GetDesiredThread()
+	{
+		return DesiredThread;
+	}
+
 	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
@@ -193,9 +198,10 @@ private:
 	FMassExecutionContext ExecutionContext;
 	TFunction<void()> OnDoneNotification;
 	FString DebugName;
+	ENamedThreads::Type DesiredThread;
 };
 
-FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FMassProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification)
+FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FMassProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread)
 {
 	if (!ProcessingContext.EntityManager)
 	{
@@ -224,7 +230,7 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FMassProcessingCo
 	{
 		const FGraphEventArray Prerequisites = { CompletionEvent };
 		CompletionEvent = TGraphTask<FMassExecutorDoneTask>::CreateTask(&Prerequisites)
-			.ConstructAndDispatchWhenReady(ExecutionContext, OnDoneNotification, Processor.GetName());
+			.ConstructAndDispatchWhenReady(ExecutionContext, OnDoneNotification, Processor.GetName(), CurrentThread);
 	}
 
 	return CompletionEvent;

@@ -43,7 +43,8 @@ namespace UE::Mass::Executor
 	 *  @param OnDoneNotification will be called after all the processors are done, just after flushing the command buffer.
 	 *    Note that OnDoneNotification will be executed on GameThread.
 	 */
-	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FMassProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification);
+	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FMassProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification
+		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
 
 	UE_DEPRECATED(5.5, "This flavor of RunProcessorsView is deprecated. Use the one with TConstArrayView<FMassArchetypeEntityCollection> parameter instead.")
 	MASSENTITY_API void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FMassProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection* EntityCollection);

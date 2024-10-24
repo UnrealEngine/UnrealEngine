@@ -87,7 +87,8 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, Context, [this, DeltaTime]()
 				{
 					OnParallelExecutionDone(DeltaTime);
-				});
+				}
+				, CurrentThread);
 
 			if (PipelineCompletionEvent.IsValid())
 			{
@@ -292,13 +293,14 @@ void FMassProcessingPhaseManager::Deinitialize()
 	}
 }
 
-const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent)
+const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime
+	, const FGraphEventRef& MyCompletionGraphEvent, ENamedThreads::Type CurrentThread)
 {
 	check(Phase != EMassProcessingPhase::MAX);
 
 	if (bIsAllowedToTick)
 	{
-		ProcessingPhases[(int)Phase].ExecuteTick(DeltaTime, LEVELTICK_All, ENamedThreads::GameThread, MyCompletionGraphEvent);
+		ProcessingPhases[(int)Phase].ExecuteTick(DeltaTime, LEVELTICK_All, CurrentThread, MyCompletionGraphEvent);
 	}
 
 	return MyCompletionGraphEvent;

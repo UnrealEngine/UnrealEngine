@@ -161,7 +161,8 @@ public:
 	/** Needs to be called before destruction, ideally before owner's BeginDestroy (a FGCObject's limitation) */
 	void Deinitialize();
 
-	const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent);
+	const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent
+		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
 
 	/** 
 	 *  Stores EntityManager associated with given world's MassEntitySubsystem and kicks off phase ticking.
