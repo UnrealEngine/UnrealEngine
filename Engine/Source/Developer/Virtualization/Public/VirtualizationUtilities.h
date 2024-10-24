@@ -83,4 +83,6 @@ bool ExpandEnvironmentVariables(FStringView InputPath, FStringBuilderBase& OutEx
  * */
 bool IsProcessInteractive();
 
+bool TryFindProject(const FString& PackagePath, const FString& Extension, FString& ProjectFilePath, FString& PluginFilePath);
+
 } // namespace UE::Virtualization::Utils
