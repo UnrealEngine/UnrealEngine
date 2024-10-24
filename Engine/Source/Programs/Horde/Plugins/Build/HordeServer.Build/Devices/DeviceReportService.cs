@@ -226,7 +226,6 @@ namespace HordeServer.Devices
 		public Uri ServerUrl { get; init; }
 	}
 
-
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 
 	[SingletonDocument("device-report-state", "6491bc0ce39f8b70b1ef2feb")]
@@ -240,7 +239,6 @@ namespace HordeServer.Devices
 	/// </summary>
 	public class DeviceReportService : IHostedService
 	{
-
 		readonly SingletonDocument<DeviceReportState> _state;
 		readonly DeviceService _deviceService;
 		readonly INotificationService _notificationService;
@@ -341,7 +339,7 @@ namespace HordeServer.Devices
 			state = await _state.UpdateAsync(s => s.ReportTime = currentTime, cancellationToken);
 		}
 
-		static internal DeviceIssueReport CreateDeviceReport(DeviceReportData deviceData, DeviceReportSettings settings)
+		internal static DeviceIssueReport CreateDeviceReport(DeviceReportData deviceData, DeviceReportSettings settings)
 		{
 			DeviceIssueReport issueReport = new DeviceIssueReport(settings.Channel);
 			deviceData.Devices.OrderBy(d => d.PlatformId.ToString()).ThenBy(d => d.PoolId.ToString()).ToList()

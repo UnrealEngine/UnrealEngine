@@ -76,7 +76,7 @@ namespace HordeServer.Tests.Artifacts
 			return entry;
 		}
 
-		ClaimsPrincipal CreateUser(string role)
+		static ClaimsPrincipal CreateUser(string role)
 		{
 			ClaimsIdentity identity = new ClaimsIdentity([new Claim(ClaimType, role)]);
 			return new ClaimsPrincipal(identity);

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -1367,85 +1366,8 @@ namespace HordeServer.Notifications.Sinks
 				}
 			}
 
-			// Reactions
-			{
-				ReactionFlags reactions = ReactionFlags.None;
-				if (issue.AcknowledgedAt != null)
-				{
-					reactions |= ReactionFlags.Acknowledged;
-				}
-				if (issue.QuarantinedByUserId != null)
-				{
-					reactions |= ReactionFlags.Quarantined;
-				}
-				if (fixFailedSpan != null)
-				{
-					reactions |= ReactionFlags.FixFailed;
-				}
-				if (issue.ResolvedAt != null && fixFailedSpan == null)
-				{
-					reactions |= ReactionFlags.Resolved;
-				}
-				if (issue.AcknowledgedAt == null && issue.OwnerId != null)
-				{
-					reactions |= ReactionFlags.AssignedButNotAcknowledged;
-				}
-
-				string reactionEventId = $"{eventId}_reactions";
-				string reactionStateDigest = ((int)reactions).ToString();
-
-				MessageStateDocument? reactionState = await GetMessageStateAsync(triageChannel, reactionEventId, cancellationToken);
-				if ((reactionState == null && reactions != ReactionFlags.None) || (reactionState != null && reactionState.Digest != reactionStateDigest))
-				{
-					if ((reactions & ReactionFlags.Acknowledged) != 0)
-					{
-						await _slackClient.AddReactionAsync(threadId, "eyes", cancellationToken);
-					}
-					else
-					{
-						await _slackClient.RemoveReactionAsync(threadId, "eyes", cancellationToken);
-					}
-
-					if ((reactions & ReactionFlags.Quarantined) != 0)
-					{
-						await _slackClient.AddReactionAsync(threadId, "mask", cancellationToken);
-					}
-					else
-					{
-						await _slackClient.RemoveReactionAsync(threadId, "mask", cancellationToken);
-					}
-
-					if ((reactions & ReactionFlags.FixFailed) != 0)
-					{
-						await _slackClient.AddReactionAsync(threadId, "x", cancellationToken);
-					}
-					else
-					{
-						await _slackClient.RemoveReactionAsync(threadId, "x", cancellationToken);
-					}
-
-					if ((reactions & ReactionFlags.Resolved) != 0)
-					{
-						await _slackClient.AddReactionAsync(threadId, "tick", cancellationToken);
-					}
-					else
-					{
-						await _slackClient.RemoveReactionAsync(threadId, "tick", cancellationToken);
-					}
-
-					if ((reactions & ReactionFlags.AssignedButNotAcknowledged) != 0)
-					{
-						await _slackClient.AddReactionAsync(threadId, "mailbox", cancellationToken);
-					}
-					else
-					{
-						await _slackClient.RemoveReactionAsync(threadId, "mailbox", cancellationToken);
-					}
-
-					await AddOrUpdateMessageStateAsync(triageChannel, reactionEventId, null, reactionStateDigest, threadId, cancellationToken);
-				}
-			}
-
+			await UpdateReactionsAsync(triageChannel, issue, fixFailedSpan, eventId, threadId, cancellationToken);
+			
 			if (issue.ExternalIssueKey != null)
 			{
 				string extIssueEventId = $"issue_{issue.Id}_ext_{issue.ExternalIssueKey}";
@@ -1453,7 +1375,86 @@ namespace HordeServer.Notifications.Sinks
 				await PostSingleMessageToThreadAsync(triageChannel, extIssueEventId, threadId, extIssueMessage, cancellationToken);
 			}
 		}
-
+		
+		private async Task UpdateReactionsAsync(string triageChannel, IIssue issue, IIssueSpan? fixFailedSpan, string eventId, SlackMessageId threadId, CancellationToken cancellationToken)
+		{
+			ReactionFlags reactions = ReactionFlags.None;
+			if (issue.AcknowledgedAt != null)
+			{
+				reactions |= ReactionFlags.Acknowledged;
+			}
+			if (issue.QuarantinedByUserId != null)
+			{
+				reactions |= ReactionFlags.Quarantined;
+			}
+			if (fixFailedSpan != null)
+			{
+				reactions |= ReactionFlags.FixFailed;
+			}
+			if (issue.ResolvedAt != null && fixFailedSpan == null)
+			{
+				reactions |= ReactionFlags.Resolved;
+			}
+			if (issue.AcknowledgedAt == null && issue.OwnerId != null)
+			{
+				reactions |= ReactionFlags.AssignedButNotAcknowledged;
+			}
+			
+			string reactionEventId = $"{eventId}_reactions";
+			string reactionStateDigest = ((int)reactions).ToString();
+			
+			MessageStateDocument? reactionState = await GetMessageStateAsync(triageChannel, reactionEventId, cancellationToken);
+			if ((reactionState == null && reactions != ReactionFlags.None) || (reactionState != null && reactionState.Digest != reactionStateDigest))
+			{
+				if ((reactions & ReactionFlags.Acknowledged) != 0)
+				{
+					await _slackClient.AddReactionAsync(threadId, "eyes", cancellationToken);
+				}
+				else
+				{
+					await _slackClient.RemoveReactionAsync(threadId, "eyes", cancellationToken);
+				}
+				
+				if ((reactions & ReactionFlags.Quarantined) != 0)
+				{
+					await _slackClient.AddReactionAsync(threadId, "mask", cancellationToken);
+				}
+				else
+				{
+					await _slackClient.RemoveReactionAsync(threadId, "mask", cancellationToken);
+				}
+				
+				if ((reactions & ReactionFlags.FixFailed) != 0)
+				{
+					await _slackClient.AddReactionAsync(threadId, "x", cancellationToken);
+				}
+				else
+				{
+					await _slackClient.RemoveReactionAsync(threadId, "x", cancellationToken);
+				}
+				
+				if ((reactions & ReactionFlags.Resolved) != 0)
+				{
+					await _slackClient.AddReactionAsync(threadId, "tick", cancellationToken);
+				}
+				else
+				{
+					await _slackClient.RemoveReactionAsync(threadId, "tick", cancellationToken);
+				}
+				
+				if ((reactions & ReactionFlags.AssignedButNotAcknowledged) != 0)
+				{
+					await _slackClient.AddReactionAsync(threadId, "mailbox", cancellationToken);
+				}
+				else
+				{
+					await _slackClient.RemoveReactionAsync(threadId, "mailbox", cancellationToken);
+				}
+				
+				await AddOrUpdateMessageStateAsync(triageChannel, reactionEventId, null, reactionStateDigest, threadId, cancellationToken);
+			}
+		}
+		
 		Uri? GetSwarmLinkForSpan(IIssueSpan span)
 		{
 			if (_settings.P4SwarmUrl == null || span.LastSuccess == null)
