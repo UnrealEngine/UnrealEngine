@@ -15,7 +15,6 @@
 
 class FMenuBuilder;
 class SComboButton;
-class IPreviewProfileController;
 
 /**
  * A level viewport toolbar widget that is placed in a viewport
@@ -24,8 +23,7 @@ class SAnimViewportToolBar : public SViewportToolBar
 {
 public:
 	SLATE_BEGIN_ARGS( SAnimViewportToolBar )
-		: _PreviewProfileController(nullptr)
-		, _ShowShowMenu(true)
+		: _ShowShowMenu(true)
 		, _ShowCharacterMenu(true)
 		, _ShowLODMenu(true)
 		, _ShowPlaySpeedMenu(true)
@@ -35,8 +33,6 @@ public:
 	SLATE_ARGUMENT(TArray<TSharedPtr<FExtender>>, Extenders)
 
 	SLATE_ARGUMENT(FName, ContextName)
-
-	SLATE_ARGUMENT(TSharedPtr<IPreviewProfileController>, PreviewProfileController)
 
 	SLATE_ARGUMENT(bool, ShowShowMenu)
 
@@ -55,9 +51,6 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedPtr<class SAnimationEditorViewportTabBody> InViewport, TSharedPtr<class SEditorViewport> InRealViewport);
-
-	/** Get the pinned commands widget */
-	TSharedPtr<IPinnedCommandList> GetPinnedCommandList() { return PinnedCommands; }
 
 private:
 	/**
@@ -168,13 +161,6 @@ private:
 	/** Called when Camera speed scalar is changed */
 	void OnCamSpeedScalarChanged(float NewValue);
 
-	/** Called by the floor offset slider in the perspective viewport to get the offset value */
-	float OnGetFloorOffset() const;
-	/** Called when the floor offset slider is adjusted in the perspective viewport */
-	void OnBeginSliderMovementFloorOffset();
-	void OnFloorOffsetChanged( float NewValue );
-	void OnFloorOffsetCommitted ( float NewValue, ETextCommit::Type CommitType );
-
 	/** Called when users select the mirror table in the menu */
 	void OnMirrorDataTableSelected(const FAssetData& SelectedMirrorTableData);
 	
@@ -189,7 +175,6 @@ private:
 
 	/** Build the follow bone widget */
 	TSharedRef<SWidget> MakeFollowBoneWidget() const;
-	TSharedRef<SWidget> MakeFollowBoneWidget(TWeakPtr<SComboButton> InWeakComboButton) const;
 
 	/** Build the follow bone widget (as a combo button) */
 	TSharedRef<SWidget> MakeFollowBoneComboWidget() const;
@@ -205,7 +190,6 @@ private:
 	/** Extend the view menu */
 	TSharedRef<FExtender> GetViewMenuExtender(TSharedPtr<class SEditorViewport> InRealViewport);
 
-private:
 	/** The viewport that we are in */
 	TWeakPtr<class SAnimationEditorViewportTabBody> Viewport;
 
@@ -214,15 +198,6 @@ private:
 
 	/** Extenders */
 	TArray<TSharedPtr<FExtender>> Extenders;
-
-	/** Pinned commands widget */
-	TSharedPtr<IPinnedCommandList> PinnedCommands;
-
-	/** Transaction to handle scoping updates for sliders we own that transact objects (i.e. floor mesh) */
-	TUniquePtr<FScopedTransaction> PendingTransaction;
-
-	/** The controller used to toggle Preview Scene Profiles */
-	TSharedPtr<IPreviewProfileController> PreviewProfileController;
 
 	/** Whether to show the 'Show' menu */
 	bool bShowShowMenu;

@@ -145,7 +145,6 @@ TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
 		.Cursor(EMouseCursor::Default)
 		.Extenders(Extenders)
 		.ContextName(ContextName)
-		.PreviewProfileController(GetPreviewProfileController()) // TODO: this line can be removed when updating SAnimViewportToolBar (CL 37180383)
 		.ShowShowMenu(bShowShowMenu)
 		.ShowLODMenu(bShowLODMenu)
 		.ShowPlaySpeedMenu(bShowPlaySpeedMenu)
@@ -398,6 +397,7 @@ SAnimationEditorViewportTabBody::SAnimationEditorViewportTabBody()
 	, SelectedTurnTableMode(EPersonaTurnTableMode::Stopped)
 	, SectionsDisplayMode(ESectionDisplayMode::None)
 {
+	CreatePinnedCommands();
 }
 
 SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
@@ -559,7 +559,7 @@ FEditorViewportClient& SAnimationEditorViewportTabBody::GetViewportClient() cons
 
 TSharedRef<IPinnedCommandList> SAnimationEditorViewportTabBody::GetPinnedCommandList() const
 {
-	return ViewportWidget->GetViewportToolbar()->GetPinnedCommandList().ToSharedRef();
+	return PinnedCommands.ToSharedRef();
 }
 
 const TSharedPtr<IPinnedCommandList>& SAnimationEditorViewportTabBody::GetPinnedCommands()
@@ -801,8 +801,6 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 		.ShowPhysicsMenu(InArgs._ShowPhysicsMenu);
 
 	TSharedPtr<SVerticalBox> ViewportContainer = nullptr;
-
-	CreatePinnedCommands();
 
 	this->ChildSlot
 	[
