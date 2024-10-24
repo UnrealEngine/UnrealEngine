@@ -103,9 +103,4 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
-
-private:
-	ENGINE_API void UpdateRayTracingData();
-	friend class FRectLightSceneProxy;
-	struct FRectLightRayTracingData* RayTracingData;
 };

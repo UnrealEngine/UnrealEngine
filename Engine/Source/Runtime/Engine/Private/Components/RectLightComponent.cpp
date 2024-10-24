@@ -85,7 +85,6 @@ void CalculateRectLightBarnCorners(float SourceWidth, float SourceHeight, float 
 
 URectLightComponent::URectLightComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, RayTracingData(new FRectLightRayTracingData())
 {
 #if WITH_EDITORONLY_DATA
 	if (!IsRunningCommandlet())
@@ -108,7 +107,6 @@ URectLightComponent::URectLightComponent(const FObjectInitializer& ObjectInitial
 	BarnDoorAngle = GetRectLightBarnDoorMaxAngle();
 	BarnDoorLength = 20.0f;
 	LightFunctionConeAngle = 0.0f;
-	// RayTracingData will be initialised on the render thread.
 }
 
 FLightSceneProxy* URectLightComponent::CreateSceneProxy() const
@@ -123,7 +121,7 @@ void URectLightComponent::SetSourceTexture(UTexture* NewValue)
 	{
 		SourceTexture = NewValue;
 
-		// This will trigger a recreation of the LightSceneProxy and update RayTracingData accordingly if the texture has changed.
+		// This will trigger a recreation of the LightSceneProxy
 		MarkRenderStateDirty();
 	}
 }
@@ -259,13 +257,6 @@ float URectLightComponent::GetUniformPenumbraSize() const
 
 void URectLightComponent::BeginDestroy()
 {
-	FRectLightRayTracingData* DeletedRenderData = RayTracingData;
-	RayTracingData = nullptr;
-	ENQUEUE_RENDER_COMMAND(DeleteBuildRectLightMipTree)(
-		[DeletedRenderData](FRHICommandListImmediate& RHICmdList)
-	{
-		delete DeletedRenderData;
-	});
 	Super::BeginDestroy();
 }
 
@@ -290,7 +281,6 @@ FRectLightSceneProxy::FRectLightSceneProxy(const URectLightComponent* Component)
 	, SourceHeight(Component->SourceHeight)
 	, BarnDoorAngle(FMath::Clamp(Component->BarnDoorAngle, 0.f, GetRectLightBarnDoorMaxAngle()))
 	, BarnDoorLength(FMath::Max(0.1f, Component->BarnDoorLength))
-	, RayTracingData(Component->RayTracingData)
 	, SourceTexture(Component->SourceTexture)
 	, LightFunctionConeAngleTangent(Component->LightFunctionConeAngle > 0 ? FMath::Tan(FMath::Clamp(Component->LightFunctionConeAngle, 0.0f, 89.0f) * (float)UE_PI / 180.0f) : 0.0f)
 	, SourceTextureScaleOffset(FVector4f(
