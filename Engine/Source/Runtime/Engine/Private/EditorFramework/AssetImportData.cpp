@@ -38,7 +38,7 @@ void UAssetImportData::ScriptedAddFilename(const FString& InPath, int32 Index, F
 
 FOnImportDataChanged UAssetImportData::OnImportDataChanged;
 
-FString FAssetImportInfo::ToJson(const UPackage* Outermost/*= nullptr*/) const
+FString FAssetImportInfo::ToJson() const
 {
 	FString Json;
 	Json.Reserve(1024);
@@ -47,11 +47,11 @@ FString FAssetImportInfo::ToJson(const UPackage* Outermost/*= nullptr*/) const
 	for (int32 Index = 0; Index < SourceFiles.Num(); ++Index)
 	{
 		Json += FString::Printf(TEXT("{ \"RelativeFilename\" : \"%s\", \"Timestamp\" : \"%" INT64_FMT "\", \"FileMD5\" : \"%s\", \"DisplayLabelName\" : \"%s\" }"),
-			*UAssetImportData::ResolveImportFilename(SourceFiles[Index].RelativeFilename, Outermost),
+			*SourceFiles[Index].RelativeFilename,
 			SourceFiles[Index].Timestamp.ToUnixTimestamp(),
 			*LexToString(SourceFiles[Index].FileHash),
 			*SourceFiles[Index].DisplayLabelName
-		);
+			);
 
 		if (Index != SourceFiles.Num() - 1)
 		{
@@ -63,7 +63,7 @@ FString FAssetImportInfo::ToJson(const UPackage* Outermost/*= nullptr*/) const
 	return Json;
 }
 
-TOptional<FAssetImportInfo> FAssetImportInfo::FromJson(FString InJsonString, const UPackage* Outermost/*= nullptr*/)
+TOptional<FAssetImportInfo> FAssetImportInfo::FromJson(FString InJsonString)
 {
 	// Load json
 	TSharedRef<TJsonReader<TCHAR>> Reader = FJsonStringReader::Create(MoveTemp(InJsonString));
@@ -73,7 +73,7 @@ TOptional<FAssetImportInfo> FAssetImportInfo::FromJson(FString InJsonString, con
 	{
 		return TOptional<FAssetImportInfo>();
 	}
-
+	
 	FAssetImportInfo Info;
 
 	for (const auto& Value : JSONSourceFiles)
@@ -95,8 +95,6 @@ TOptional<FAssetImportInfo> FAssetImportInfo::FromJson(FString InJsonString, con
 			continue;
 		}
 
-		RelativeFilename = UAssetImportData::SanitizeImportFilename(RelativeFilename, Outermost);
-		
 		int64 UnixTimestamp = 0;
 		LexFromString(UnixTimestamp, *TimestampString);
 
@@ -430,7 +428,7 @@ void UAssetImportData::Serialize(FStructuredArchive::FRecord Record)
 			if (BaseArchive.IsLoading())
 			{
 				Record << SA_VALUE(TEXT("Json"), Json);
-				TOptional<FAssetImportInfo> Copy = FAssetImportInfo::FromJson(MoveTemp(Json), GetOutermost());
+				TOptional<FAssetImportInfo> Copy = FAssetImportInfo::FromJson(MoveTemp(Json));
 				if (Copy.IsSet())
 				{
 					SourceData = MoveTemp(Copy.GetValue());
@@ -438,7 +436,7 @@ void UAssetImportData::Serialize(FStructuredArchive::FRecord Record)
 			}
 			else if (BaseArchive.IsSaving())
 			{
-				Json = SourceData.ToJson(GetOutermost());
+				Json = SourceData.ToJson();
 				Record << SA_VALUE(TEXT("Json"), Json);
 			}
 		}

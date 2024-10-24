@@ -49,11 +49,11 @@ struct FAssetImportInfo
 		FString DisplayLabelName;
 	};
 
-	/** Convert this import information to JSON by converting the paths to absolute paths resolved with the Outer object provided*/
-	ENGINE_API FString ToJson(const UPackage* Outermost = nullptr) const;
+	/** Convert this import information to JSON */
+	ENGINE_API FString ToJson() const;
 
-	/** Attempt to parse an asset import structure from the specified json string. If outermost is provided, the paths would be converted to relative paths. */
-	static ENGINE_API TOptional<FAssetImportInfo> FromJson(FString InJsonString, const UPackage* Outermost = nullptr);
+	/** Attempt to parse an asset import structure from the specified json string. */
+	static ENGINE_API TOptional<FAssetImportInfo> FromJson(FString InJsonString);
 
 	/** Insert information pertaining to a new source file to this structure */
 	void Insert(const FSourceFile& InSourceFile) { SourceFiles.Add(InSourceFile); }
@@ -188,7 +188,7 @@ protected:
 
 	/** Overridden serialize function to write out the underlying data as json */
 	ENGINE_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
-
+	
 #endif		// WITH_EDITORONLY_DATA
 };
 
