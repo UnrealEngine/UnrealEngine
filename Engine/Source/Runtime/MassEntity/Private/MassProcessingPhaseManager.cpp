@@ -153,16 +153,8 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseConfigurePipelineCreation);
 
-		for (UMassProcessor* PrunedProcessor : InOutOptionalResult.PrunedProcessors)
-		{
-			if (ensure(PrunedProcessor))
-			{
-				// @todo consider adding all PrunedProcessors in one go - there should be no overlap
-				// with PhaseProcessor.GetChildProcessorsView(), not there should be any nulls.
-				TmpPipeline.AppendProcessor(*PrunedProcessor);
-			}
-		}
-
+		TmpPipeline.AppendProcessors(InOutOptionalResult.PrunedProcessors);
+		
 		// some previously added dynamic processors were either in the active processor group,
 		// or were among the pruned processors. At this point we have both groups in TmpPipeline now
 		// so we need to check if any of these processors have been removed since las processing

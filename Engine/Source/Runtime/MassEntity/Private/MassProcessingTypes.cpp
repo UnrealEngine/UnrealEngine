@@ -232,9 +232,14 @@ void FMassRuntimePipeline::AppendOrOverrideRuntimeProcessorCopies(TConstArrayVie
 	}
 }
 
-void FMassRuntimePipeline::AppendProcessor(UMassProcessor& Processor)
+void FMassRuntimePipeline::AppendProcessor(UMassProcessor& InProcessor)
 {
-	Processors.Add(&Processor);
+	Processors.Add(&InProcessor);
+}
+
+void FMassRuntimePipeline::AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors)
+{
+	Processors.Append(InProcessors);
 }
 
 void FMassRuntimePipeline::AppendUniqueProcessor(UMassProcessor& Processor)

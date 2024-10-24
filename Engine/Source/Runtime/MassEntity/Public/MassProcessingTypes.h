@@ -117,8 +117,10 @@ public:
 	 */
 	void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
 
-	/** Adds InProcessor to Processors without any additional checks */
-	void AppendProcessor(UMassProcessor& Processor);
+	/** Adds InProcessor(s) to Processors without any additional checks */
+	void AppendProcessor(UMassProcessor& InProcessor);
+	void AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors);
+
 	void AppendUniqueProcessor(UMassProcessor& Processor);
 
 	/** Creates an instance of ProcessorClass and adds it to Processors without any additional checks */
