@@ -20,6 +20,7 @@ public class ContentBrowser : ModuleRules
 				"AppFramework",
 				"Core",
 				"CoreUObject",
+				"Documentation",
 				"DeveloperSettings",
 				"ApplicationCore",
                 "InputCore",

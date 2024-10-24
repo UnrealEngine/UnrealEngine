@@ -238,15 +238,9 @@ bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InA
 		return FReply::Handled();
 	};
 
-	OutActionOverlayInfo.ActionButtonWidget = SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-		.ContentPadding(0.0f)
+	OutActionOverlayInfo.ActionButtonArgs = SButton::FArguments()
 		.ToolTipText_Lambda(OnToolTipTextLambda)
-		.OnClicked_Lambda(OnClickedLambda)
-		[
-			SNew(SImage)
-			.Image_Lambda(OnGetDisplayBrushLambda)
-		];
+		.OnClicked_Lambda(OnClickedLambda);
 
 	return true;
 }

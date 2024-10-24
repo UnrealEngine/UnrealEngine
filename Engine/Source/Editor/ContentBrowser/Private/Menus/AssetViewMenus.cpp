@@ -5,16 +5,60 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "SAssetView.h"
 #include "SContentBrowser.h"
+#include "SDocumentationToolTip.h"
 #include "SFilterList.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "UObject/NameTypes.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
 namespace UE::Editor::ContentBrowser
 {
 	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+
+	namespace Private
+	{
+		TSharedRef<SWidget> GetExtendedToolTipMouseWheel()
+		{
+			constexpr float ExtendedToolTipPadding = 8.f;
+			return SNew(SBox)
+					.Padding(ExtendedToolTipPadding)
+					[
+						SNew(SRichTextBlock)
+						.DecoratorStyleSet(&FAppStyle::Get())
+						.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>("RichTextBlock.DarkText"))
+						.Text(LOCTEXT("CustomSizeToolTip",
+							"Hold <RichTextBlock.BoldDarkText>Ctrl</> and use the <RichTextBlock.BoldDarkText>Scroll Wheel</> to scale the thumbnails."
+							"\nHold <RichTextBlock.BoldDarkText>Ctrl+Shift</> and use the <RichTextBlock.BoldDarkText>Scroll Wheel</> to cycle through predefined thumbnail sizes."))
+					];
+		}
+
+		TSharedRef<IToolTip> GetThumbnailSizeToolTip()
+		{
+			return SNew(SToolTip)
+					.BorderImage(FAppStyle::GetBrush("ToolTip.BrightBackground"))
+					.TextMargin(FMargin(1.f, 0.f))
+					.Content()
+					[
+						SNew(SDocumentationToolTip)
+						.OverrideExtendedToolTipContent(GetExtendedToolTipMouseWheel())
+						[
+							SNew(STextBlock)
+							.ColorAndOpacity(FLinearColor::Black)
+							.Text(LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."))
+						]
+					];
+		}
+
+		TSharedRef<SWidget> GetThumbnailSizeWidget()
+		{
+			return SNew(STextBlock)
+				.Text(LOCTEXT("ThumbnailSize", "Thumbnail Size"))
+				.ToolTip(GetThumbnailSizeToolTip());
+		}
+	}
 }
 
 using namespace UE::Editor::ContentBrowser;
@@ -194,12 +238,24 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							}
 						};
 
-						Section.AddEntry(FToolMenuEntry::InitSubMenu(
-							"ThumbnailSize",
-							LOCTEXT("ThumbnailSize", "Thumbnail Size"),
-							LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."),
-							FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
-						));
+						if (!GEnableContentBrowserNewStyle)
+						{
+							Section.AddEntry(FToolMenuEntry::InitSubMenu(
+								"ThumbnailSize",
+								LOCTEXT("ThumbnailSize", "Thumbnail Size"),
+								LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."),
+								FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
+							));
+						}
+						else
+						{
+							Section.AddEntry(FToolMenuEntry::InitSubMenu(
+								"ThumbnailSize",
+								FToolUIActionChoice(),
+								Private::GetThumbnailSizeWidget(),
+								FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
+							));
+						}
 
 						if (!GEnableContentBrowserNewStyle)
 						{

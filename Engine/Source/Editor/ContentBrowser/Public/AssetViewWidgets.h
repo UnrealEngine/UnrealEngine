@@ -706,6 +706,9 @@ public:
 	static float GetSmallFontHeight() { return SmallFontHeight; }
 
 protected:
+	/** Called when requesting renaming */
+	virtual void OnRequestingRename();
+
 	/** SAssetViewItem interface */
 	virtual float GetNameTextWrapWidth() const override { return LastGeometry.GetLocalSize().X - 15.f; }
 

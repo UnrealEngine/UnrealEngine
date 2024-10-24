@@ -54,6 +54,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/SlateRenderer.h"
 #include "SAssetTagItem.h"
+#include "SRenameWindow.h"
 #include "SThumbnailEditModeTools.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
@@ -1144,6 +1145,11 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 
 			if (GEnableContentBrowserNewStyle)
 			{
+				// Default values
+				FName FolderBrushName = TEXT("ContentBrowser.ListViewFolderIcon");
+				FName FolderShadowBrushName = TEXT("ContentBrowser.FolderItem.DropShadow");
+				ContentBrowserUtils::TryGetFolderBrushAndShadowName(AssetItem->GetItem(), FolderBrushName, FolderShadowBrushName);
+
 				return SNew(SVerticalBox)
 
 					+ SVerticalBox::Slot()
@@ -1153,6 +1159,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 
 						+ SVerticalBox::Slot()
 						.AutoHeight()
+						.Padding(0.f, 0.f, 0.f, 6.f)
 						[
 							SNew(SHorizontalBox)
 
@@ -1165,6 +1172,27 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 								.ColorAndOpacity(FStyleColors::White)
 								.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
 							]
+						]
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SHorizontalBox)
+
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.f, 0.f, 4.f, 0.f)
+							[
+								SNew(SBox)
+								.WidthOverride(16.f)
+								.HeightOverride(16.f)
+								[
+									SNew(SImage)
+									.ColorAndOpacity(GetAssetColor())
+									.Image(FAppStyle::GetBrush(FolderBrushName))
+								]
+							]
 
 							+ SHorizontalBox::Slot()
 							.AutoWidth()
@@ -1172,8 +1200,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 							[
 								SNew(STextBlock)
 								.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-								.ColorAndOpacity(FStyleColors::White)
-								.Text(LOCTEXT("FolderNameBracketedLabel", " (Folder)"))
+								.Text(LOCTEXT("FolderNameBracketedLabel", "Folder"))
 							]
 						]
 					]
@@ -2059,6 +2086,8 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
 			ThumbnailConfig.bShowAssetChip = true;
 			ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetTileItem::GetAssetAreaOverlayBackgroundImage);
+			ThumbnailConfig.bCanDisplayEditModePrimitiveTools = CanDisplayPrimitiveTools();
+			ThumbnailConfig.IsEditModeVisible = MakeAttributeSP(this, &SAssetTileItem::GetThumbnailEditModeUIVisibility);
 		}
 
 		if(!AssetItem->GetItem().IsSupported())
@@ -2316,7 +2345,14 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 	if(AssetItem.IsValid())
 	{
-		AssetItem->OnRenameRequested().BindSP(InlineRenameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+		if (GEnableContentBrowserNewStyle)
+		{
+			AssetItem->OnRenameRequested().BindSP(this, &SAssetTileItem::OnRequestingRename);
+		}
+		else
+		{
+			AssetItem->OnRenameRequested().BindSP(InlineRenameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+		}
 		AssetItem->OnRenameCanceled().BindSP(InlineRenameWidget.Get(), &SInlineEditableTextBlock::ExitEditingMode);
 	}
 }
@@ -2380,6 +2416,34 @@ const FSlateBrush* SAssetTileItem::GetBorderImage() const
 	}
 
 	return FStyleDefaults::GetNoBrush();
+}
+
+void SAssetTileItem::OnRequestingRename()
+{
+	if (InlineRenameWidget.IsValid())
+	{
+		if (CurrentThumbnailSize.Get() != EThumbnailSize::Tiny)
+		{
+			InlineRenameWidget->EnterEditingMode();
+			return;
+		}
+
+		const FGeometry& WidgetGeometry = GetCachedGeometry();
+		FVector2f Position = WidgetGeometry.GetAbsolutePosition();
+
+		// Lower the Y Position of the Widget by Half the Height of the TileItem minus half of the RenameWindow to keep it centered.
+		constexpr float RenameWindowHalfSize = 15.f;
+		Position.Y += (WidgetGeometry.GetAbsoluteSize().Y * 0.5f) - RenameWindowHalfSize;
+
+		// DPI scale and AppScale is handled by the SRenameWindow
+		FSlateApplication::Get().AddWindow(
+			SNew(SRenameWindow)
+			.ScreenPosition(Position)
+			.OnBeginTextEdit(this, &SAssetTileItem::HandleBeginNameChange)
+			.OnVerifyTextChanged(this, &SAssetTileItem::HandleVerifyNameChanged)
+			.InitialText(InlineRenameWidget->GetText())
+			.OnTextCommitted(this, &SAssetTileItem::HandleNameCommitted));
+	}
 }
 
 float SAssetTileItem::GetExtraStateIconWidth() const

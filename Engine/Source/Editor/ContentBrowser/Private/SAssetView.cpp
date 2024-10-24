@@ -2489,25 +2489,38 @@ FReply SAssetView::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	// Make sure to not change the thumbnail scaling when we're in Columns view since thumbnail scaling isn't applicable there.
-	if( MouseEvent.IsControlDown() && IsThumbnailScalingAllowed() )
+	if (MouseEvent.IsControlDown() && IsThumbnailScalingAllowed())
 	{
 		if (GEnableContentBrowserNewStyle)
 		{
-			const float NewDelta = MouseEvent.GetWheelDelta() * 0.4f;
-			if ((ZoomScale == 1.f && NewDelta > 0) || (ZoomScale == 0.f && NewDelta < 0))
+			if (MouseEvent.IsShiftDown())
 			{
-				int32 Step = (int32)FMath::Sign(NewDelta);
-				EThumbnailSize OldSize = ThumbnailSize;
-				ThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>(((int32)ThumbnailSize + Step), 0, (int32)EThumbnailSize::MAX - 1);
-				if (OldSize != ThumbnailSize)
+				const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+				EThumbnailSize DesiredThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>((int32)ThumbnailSize + Delta, 0, (int32)EThumbnailSize::MAX - 1);
+
+				if (DesiredThumbnailSize != ThumbnailSize)
 				{
-					OnThumbnailSizeChanged(ThumbnailSize);
-					ZoomScale = NewDelta > 0.f ? 0.f : 1.f;
+					OnThumbnailSizeChanged(DesiredThumbnailSize);
 				}
 			}
 			else
 			{
-				ZoomScale = FMath::Clamp(ZoomScale + NewDelta, 0.f, 1.f);
+				const float NewDelta = MouseEvent.GetWheelDelta() * 0.4f;
+				if ((ZoomScale == 1.f && NewDelta > 0) || (ZoomScale == 0.f && NewDelta < 0))
+				{
+					int32 Step = (int32)FMath::Sign(NewDelta);
+					EThumbnailSize OldSize = ThumbnailSize;
+					ThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>(((int32)ThumbnailSize + Step), 0, (int32)EThumbnailSize::MAX - 1);
+					if (OldSize != ThumbnailSize)
+					{
+						OnThumbnailSizeChanged(ThumbnailSize);
+						ZoomScale = NewDelta > 0.f ? 0.f : 1.f;
+					}
+				}
+				else
+				{
+					ZoomScale = FMath::Clamp(ZoomScale + NewDelta, 0.f, 1.f);
+				}
 			}
 		}
 		else

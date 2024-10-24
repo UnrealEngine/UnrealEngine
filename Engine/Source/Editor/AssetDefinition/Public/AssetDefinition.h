@@ -9,6 +9,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Toolkits/IToolkit.h"
 #include "Misc/AssetFilterData.h"
+#include "Widgets/Input/SButton.h"
 
 #include "AssetDefinition.generated.h"
 
@@ -335,8 +336,12 @@ public:
 	/** Image widget displayed in the top left border */
 	TSharedPtr<SWidget> ActionImageWidget;
 
+	UE_DEPRECATED(5.6, "Please use the ActionButtonArgs instead")
 	/** Button widget displayed in the center when hovering the thumbnail */
 	TSharedPtr<SWidget> ActionButtonWidget;
+
+	/** Button Args used to construct the Action Button */
+	SButton::FArguments ActionButtonArgs;
 };
 
 struct FAssetButtonActionExtension

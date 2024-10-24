@@ -319,15 +319,9 @@ bool UAssetDefinition_ForceFeedbackEffect::GetThumbnailActionOverlay(const FAsse
 		return LOCTEXT("Thumbnail_PlayForceFeedbackToolTip", "Play selected force feedback effect");
 	};
 
-	OutActionOverlayInfo.ActionButtonWidget = SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-		.ContentPadding(0.0f)
+	OutActionOverlayInfo.ActionButtonArgs = SButton::FArguments()
 		.ToolTipText_Lambda(OnToolTipTextLambda)
-		.OnClicked_Lambda(OnClickedLambda)
-		[
-			SNew(SImage)
-			.Image_Lambda(OnGetDisplayBrushLambda)
-		];
+		.OnClicked_Lambda(OnClickedLambda);
 
 	return true;
 }

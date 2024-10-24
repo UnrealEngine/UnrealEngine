@@ -68,8 +68,10 @@ struct FAssetThumbnailConfig
 		, Padding(0)
 		, AssetSystemInfoProvider(nullptr)
 		, bAllowAssetStatusThumbnailOverlay( false )
-		, bShowAssetChip(false)
+		, bShowAssetChip(true)
 		, AssetChipBorderImageOverride()
+		, bCanDisplayEditModePrimitiveTools(false)
+		, IsEditModeVisible()
 	{
 	}
 
@@ -91,6 +93,8 @@ struct FAssetThumbnailConfig
 	bool bAllowAssetStatusThumbnailOverlay;
 	bool bShowAssetChip;
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
+	bool bCanDisplayEditModePrimitiveTools;
+	TAttribute<EVisibility> IsEditModeVisible;
 };
 
 
