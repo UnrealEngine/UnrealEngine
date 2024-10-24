@@ -733,7 +733,7 @@ public:
 protected:
 
 	/** Array of user data stored with the asset */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = AssetUserData)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 	// If paused, PlayerState of person pausing the game.
