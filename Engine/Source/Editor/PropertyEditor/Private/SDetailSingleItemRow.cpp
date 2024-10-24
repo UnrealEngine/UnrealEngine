@@ -592,23 +592,68 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					DetailsView->GetDisplayManager().IsValid())
 			{
 				TSharedPtr<FDetailsDisplayManager> DisplayManagerLocal = DetailsView->GetDisplayManager();
-
+				
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (DisplayManagerLocal->CanConstructPropertyUpdatedWidgetBuilder())
 				{
 					DisplayManager = MoveTemp(DisplayManagerLocal);
 
-					FConstructPropertyUpdatedWidgetBuilderArgs Args;
-					Args.ResetToDefaultAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnResetToDefaultClicked);
-					Args.PropertyPath = MakeShared<FPropertyPath>(InOwnerTreeNode->GetPropertyPath());
-					Args.CategoryObjectName = Category->GetObjectName();
-						
-					PropertyUpdatedWidgetBuilder = DisplayManager->ConstructPropertyUpdatedWidgetBuilder(Args);
-
-					if (PropertyUpdatedWidgetBuilder.IsValid())
+					auto FindParentUObject = [](FPropertyNode* Cursor) -> FObjectPropertyNode*
 					{
-						TAttribute<bool> IsHovered = TAttribute<bool>::CreateSP( this, &SDetailSingleItemRow::IsHovered);
-						PropertyUpdatedWidgetBuilder->Bind_IsRowHovered(IsHovered);
+						while(Cursor)
+						{
+							FObjectPropertyNode* ParentObjectNode = Cursor->AsObjectNode();
+							if (ParentObjectNode)
+							{
+								return ParentObjectNode;
+							}
+							else
+							{
+								Cursor = Cursor->GetParentNode();
+							}
+						}
+						return nullptr;
+					};
+
+					FObjectPropertyNode* OwningObjectNode = FindParentUObject(Customization->GetPropertyNode().Get());
+					TArray<TWeakObjectPtr<UObject>> Objects;
+					if (OwningObjectNode)
+					{
+						Objects.Reserve(OwningObjectNode->GetNumObjects());
+						for(int32 Index = 0, End = OwningObjectNode->GetNumObjects(); Index < End; ++Index)
+						{
+							if (UObject* CategoryObject = OwningObjectNode->GetUObject(Index))
+							{
+								Objects.Add(CategoryObject);
+							}
+						}	
+					}
+
+					TSharedPtr<FPropertyNode> PropertyNode = InOwnerTreeNode->GetPropertyNode();
+					TStrongObjectPtr<UObject> PinnedObject;
+					if (!Objects.IsEmpty())
+					{
+						PinnedObject = Objects[0].Pin();
+					}
+					if (PropertyNode && PinnedObject.IsValid())
+					{
+						TSharedRef<FPropertyPath> PropertyPath = FPropertyNode::CreatePropertyPath( PropertyNode.ToSharedRef() );
+						
+						if (PropertyPath->IsValid())
+						{
+							FConstructPropertyUpdatedWidgetBuilderArgs Args;
+							Args.ResetToDefaultAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnResetToDefaultClicked);
+							Args.Objects = &Objects;
+							Args.PropertyPath = PropertyPath;
+						
+							PropertyUpdatedWidgetBuilder = DisplayManager->ConstructPropertyUpdatedWidgetBuilder(Args);
+
+							if (PropertyUpdatedWidgetBuilder.IsValid())
+							{
+								TAttribute<bool> IsHovered = TAttribute<bool>::CreateSP( this, &SDetailSingleItemRow::IsHovered);
+								PropertyUpdatedWidgetBuilder->Bind_IsRowHovered(IsHovered);
+							}
+						}
 					}
 				}
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS

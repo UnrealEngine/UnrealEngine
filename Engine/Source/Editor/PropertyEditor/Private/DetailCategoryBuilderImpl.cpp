@@ -902,13 +902,29 @@ TSharedRef<ITableRow> FDetailCategoryImpl::GenerateWidgetForTableView(const TSha
 		HeaderContent = Row.ValueWidget.Widget;
 	}
 
-	InitializeObjectName();
 	TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
+	
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	TSharedPtr<FComplexPropertyNode> Node = DetailLayoutBuilder.Pin()->GetRootNode();
+	if (Node.IsValid())
+	{
+		if (FObjectPropertyNode* Object = Node->AsObjectNode())
+		{
+			Objects.Reserve(Object->GetNumObjects());
+			for(int32 Index = 0, End = Object->GetNumObjects(); Index < End; ++Index)
+			{
+				if (UObject* CategoryObject = Object->GetUObject(Index))
+				{
+					Objects.Add(CategoryObject);
+				}
+			}			
+		}
+	}
 
 	TSharedRef<SDetailCategoryTableRow> RowWidget =
 		SNew(SDetailCategoryTableRow, AsShared(), OwnerTable)
 		.PasteFromText(OnPasteFromText())
-		.ObjectName( ObjectName )
+		.Objects(&Objects)
 		.IsEmpty( bIsEmpty )
 		.InnerCategory(ParentLayout.IsValid() ? ParentLayout->IsLayoutForExternalRoot() : false)
 		.DisplayName(GetDisplayName())
@@ -921,31 +937,6 @@ TSharedRef<ITableRow> FDetailCategoryImpl::GenerateWidgetForTableView(const TSha
 	}
 
 	return RowWidget;
-}
-
-void FDetailCategoryImpl::InitializeObjectName()
-{
-	if (!DetailLayoutBuilder.IsValid())
-	{
-		return;
-	}
-	
-	const TSharedPtr<FComplexPropertyNode> Node = DetailLayoutBuilder.Pin()->GetRootNode();
-	
-	if (Node.IsValid())
-	{
-		if (const FObjectPropertyNode* Object = Node->AsObjectNode())
-		{
-			if (Object->GetNumObjects() > 0)
-			{
-				if (const UObject* CategoryObject = Object->GetUObject(0))
-				{
-					const FName Name{ CategoryObject->GetName() };
-					ObjectName = Name;
-				}
-			}
-		}
-	}	
 }
 
 bool FDetailCategoryImpl::GenerateStandaloneWidget(FDetailWidgetRow& OutRow) const
@@ -1211,11 +1202,6 @@ void FDetailCategoryImpl::GenerateChildrenForLayouts()
 void FDetailCategoryImpl::GetChildren(FDetailNodeList& OutChildren, const bool& bInIgnoreVisibility)
 {
 	GetGeneratedChildren(OutChildren, bInIgnoreVisibility, false);
-}
-
-FName FDetailCategoryImpl::GetObjectName() const
-{
-	return ObjectName;
 }
 
 void FDetailCategoryImpl::GetGeneratedChildren(FDetailNodeList& OutChildren, bool bIgnoreVisibility, bool bIgnoreAdvanced)
