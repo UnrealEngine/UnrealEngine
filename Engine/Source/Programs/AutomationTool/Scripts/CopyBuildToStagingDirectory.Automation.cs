@@ -2832,11 +2832,7 @@ namespace AutomationScripts
 						}
 
 						bOverrideChunkAssignment = true;
-						if (PakRules.OverridePaks != null && !PakRules.bOnDemand)
-						{
-							Logger.LogInformation("Overridding chunk assignment {Arg0} to {Arg1}, this can cause broken references", StagingFile.Key, string.Join(", ", PakRules.OverridePaks));
-						}
-						else if (bExcludeFromPaks)
+						if (bExcludeFromPaks)
 						{
 							Logger.LogInformation("Removing {Arg0} from pak despite chunk assignment, this can cause broken references", StagingFile.Key);
 						}
@@ -4831,6 +4827,9 @@ namespace AutomationScripts
 					ChunkNameToDefinition.TryAdd(Chunk.ChunkName, Chunk);
 				}
 
+				var RuleNameToFilenames = new Dictionary<string, List<string>>();
+				var SyncObject = new object();
+
 				Parallel.ForEach(StagingManifestResponseFile, StagingFile =>
 				{
 					bool bAddedToChunk = false;
@@ -4863,6 +4862,21 @@ namespace AutomationScripts
 
 					// Now run through the pak rules which may override things
 					PakFileRules? MatchingRule = ApplyPakFileRules(PakRulesList, StagingFile, PakList, ChunkNameToDefinition, out bExcludeFromPaks);
+
+					// Save PAK rules and filenames that might break references
+					if (MatchingRule.HasValue && MatchingRule.Value.bOverrideChunkManifest)
+					{
+						lock (SyncObject)
+						{
+							List<String> Filenames;
+							if (!RuleNameToFilenames.TryGetValue(MatchingRule.Value.Name, out Filenames))
+							{
+								Filenames = new List<String>();
+								RuleNameToFilenames.Add(MatchingRule.Value.Name, Filenames);
+							}
+							Filenames.Add(OriginalFilename);
+						}
+					}
 
 					bool bStageLoose = MatchingRule.HasValue && MatchingRule.Value.bStageLoose;
 					if (bStageLoose)
@@ -4958,6 +4972,37 @@ namespace AutomationScripts
 				foreach (var OptionalChunkIt in AdditionalChunks)
 				{
 					ChunkDefinitions.Add(OptionalChunkIt.Value);
+				}
+
+				// Save a debug file with Pak rules and filenames that might brake references 
+				if (RuleNameToFilenames.Count > 0)
+				{
+					foreach (KeyValuePair<String, List<String>> KeyValue in RuleNameToFilenames)
+					{
+						List<String> Filenames = KeyValue.Value;
+						Logger.LogInformation("Pak rule '{Arg0}' with {Arg1} matching files, overrides chunk manifest and might cause broken references", KeyValue.Key, Filenames.Count);
+					}
+
+					String FilePath = Path.Combine(CmdEnv.EngineSavedFolder, "Logs", "ChunkManifestOverride_DebugFiles.txt");
+					Logger.LogInformation("Saving chunk manifest override debug information to '{Arg0}'", FilePath);
+
+					using (var Writer = new StreamWriter(FilePath, false, new System.Text.UTF8Encoding(true)))
+					{
+						foreach (KeyValuePair<String, List<String>> KeyValue in RuleNameToFilenames)
+						{							
+							PakFileRules Rule = PakRulesList.First(PakFileRules => PakFileRules.Name == KeyValue.Key);
+							List<String> Filenames = KeyValue.Value;
+							Writer.WriteLine(String.Format("[{0}]", Rule.Name));
+							String Overrides = Rule.OverridePaks != null ? string.Join(",", Rule.OverridePaks) : string.Empty;
+							Writer.WriteLine(String.Format("OverridePaks: {0}", Overrides));
+							Writer.WriteLine(String.Format("ExcludeFromPaks: {0}", Rule.bExcludeFromPaks ? "True" : "False"));
+							foreach (var Filename in Filenames)
+							{
+								Writer.WriteLine(Filename);
+							}
+							Writer.WriteLine("");
+						}
+					}
 				}
 			}
 
