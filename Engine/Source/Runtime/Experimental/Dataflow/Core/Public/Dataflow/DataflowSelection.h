@@ -12,12 +12,13 @@ struct FDataflowSelection
 	DATAFLOWCORE_API void Initialize(int32 NumBits, bool Value);
 	DATAFLOWCORE_API void Initialize(const FDataflowSelection& Other);
 	DATAFLOWCORE_API void Clear();
-	int32 Num() const { return SelectionArray.Num(); }
+	DATAFLOWCORE_API int32 Num() const { return SelectionArray.Num(); }
 	DATAFLOWCORE_API int32 NumSelected() const;
 	DATAFLOWCORE_API bool AnySelected() const;
-	bool IsSelected(int32 Idx) const { return SelectionArray[Idx]; }
-	void SetSelected(int32 Idx) { SelectionArray[Idx] = true; }
-	void SetNotSelected(int32 Idx) { SelectionArray[Idx] = false; }
+	DATAFLOWCORE_API bool IsSelected(int32 Idx) const { return SelectionArray[Idx]; }
+	DATAFLOWCORE_API void SetSelected(int32 Idx) { SelectionArray[Idx] = true; }
+	DATAFLOWCORE_API void SetSelected(TArray<int32> Indices);
+	DATAFLOWCORE_API void SetNotSelected(int32 Idx) { SelectionArray[Idx] = false; }
 	DATAFLOWCORE_API void AsArray(TArray<int32>& SelectionArr) const;
 	DATAFLOWCORE_API TArray<int32> AsArray() const;
 	
@@ -36,9 +37,9 @@ struct FDataflowSelection
 	DATAFLOWCORE_API void XOR(const FDataflowSelection& Other, FDataflowSelection& Result) const;
 	// subtract the selected elements of 'Other' from this selection
 	DATAFLOWCORE_API void Subtract(const FDataflowSelection& Other, FDataflowSelection& Result) const;
-	void Invert() { SelectionArray.BitwiseNOT(); }
+	DATAFLOWCORE_API void Invert() { SelectionArray.BitwiseNOT(); }
 	DATAFLOWCORE_API void SetWithMask(const bool Value, const FDataflowSelection& Mask);
-	const TBitArray<>& GetBitArray() const { return SelectionArray; };
+	DATAFLOWCORE_API const TBitArray<>& GetBitArray() const { return SelectionArray; };
 
 private:
 

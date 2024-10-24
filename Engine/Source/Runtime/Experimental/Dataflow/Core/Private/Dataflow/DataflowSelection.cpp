@@ -138,3 +138,13 @@ void FDataflowSelection::SetWithMask(const bool Value, const FDataflowSelection&
 	}
 }
 
+void FDataflowSelection::SetSelected(TArray<int32> Indices)
+{
+	for (int32 Idx = 0; Idx < Indices.Num(); ++Idx)
+	{
+		if (SelectionArray.IsValidIndex(Indices[Idx]))
+		{
+			SetSelected(Indices[Idx]);
+		}
+	}
+}
