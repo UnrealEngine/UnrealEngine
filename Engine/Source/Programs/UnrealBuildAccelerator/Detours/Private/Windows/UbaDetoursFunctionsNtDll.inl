@@ -1619,8 +1619,9 @@ PVOID Detoured_RtlReAllocateHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddres
 #if UBA_USE_MIMALLOC
 	if (g_checkRtlHeap && IsInMiMalloc(BaseAddress))
 	{
-		Rpc_WriteLogf(L"ERROR: RtlReAllocateHeap - This is not implemented");
-		return 0;
+		return mi_realloc(BaseAddress, Size);
+		//Rpc_WriteLogf(L"ERROR: RtlReAllocateHeap - This is not implemented");
+		//return 0;
 	}
 #endif
 	//if (Flags & HEAP_ZERO_MEMORY)

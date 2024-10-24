@@ -202,17 +202,21 @@
 	DETOURED_FUNCTION(_aligned_offset_recalloc) \
 	DETOURED_FUNCTION(_dupenv_s) \
 	DETOURED_FUNCTION(_wdupenv_s) \
+	DETOURED_FUNCTION(_free_base) \
+	DETOURED_FUNCTIONS_MEMORY_DEBUG \
+
+// All these are calling above functions on wine
+#define DETOURED_FUNCTIONS_MEMORY_NON_WINE \
 	DETOURED_FUNCTION(_malloc_base) \
 	DETOURED_FUNCTION(_calloc_base) \
-	DETOURED_FUNCTION_X64(_realloc_base) \
-	DETOURED_FUNCTION(_free_base) \
+	DETOURED_FUNCTION(_realloc_base) \
 	DETOURED_FUNCTION(_expand_base) \
 	DETOURED_FUNCTION(_msize_base) \
 	DETOURED_FUNCTION(_recalloc_base) \
-	DETOURED_FUNCTIONS_MEMORY_DEBUG \
 
 #else
 #define DETOURED_FUNCTIONS_MEMORY
+#define DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #endif
 
 #if defined(DETOURED_INCLUDE_DEBUG)
