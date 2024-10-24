@@ -44,8 +44,8 @@ enum class ELandscapePatchPriorityInitialization : uint8
  */
 //~ TODO: Although this doesn't generate geometry, we are likely to change this to inherit from UPrimitiveComponent
 //~ so that we can use render proxies for passing along data to the render thread or perhaps for visualization.
-UCLASS(Blueprintable, BlueprintType, Abstract)
-class LANDSCAPEPATCH_API ULandscapePatchComponent : public USceneComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Abstract)
+class ULandscapePatchComponent : public USceneComponent
 	, public ILandscapeEditLayerRenderer
 {
 	GENERATED_BODY()
@@ -311,7 +311,3 @@ struct FLandscapePatchComponentInstanceData : public FSceneComponentInstanceData
 	bool bGaveMissingLandscapeWarning = false;
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

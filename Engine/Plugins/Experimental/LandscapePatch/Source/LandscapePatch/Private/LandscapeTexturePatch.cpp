@@ -10,6 +10,7 @@
 #include "LandscapePatchLogging.h"
 #include "LandscapePatchManager.h"
 #include "LandscapePatchUtil.h" // CopyTextureOnRenderThread
+#include "LandscapeTexturePatchPS.h"
 #include "LandscapeUtils.h" // IsVisibilityLayer
 #include "MathUtil.h"
 #include "RHIStaticStates.h"
@@ -324,7 +325,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UTextureRenderT
 
 	// Go ahead and pack everything into a copy of the param struct so we don't have to capture everything
 	// individually in the lambda below.
-	FApplyLandscapeTextureHeightPatchPS::FParameters ShaderParamsToCopy;
+	FApplyLandscapeTextureHeightPatchPSParameters ShaderParamsToCopy;
 	FIntRect DestinationBounds;
 	GetHeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(Patch->GetSizeX(), Patch->GetSizeY()), FIntPoint(InCombinedResult->SizeX, InCombinedResult->SizeY), ShaderParamsToCopy, DestinationBounds);
 
@@ -430,7 +431,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(ULandscapeWeightPatchTextureInfo* 
 
 	// Go ahead and pack everything into a copy of the param struct so we don't have to capture everything
 	// individually in the lambda below.
-	FApplyLandscapeTextureWeightPatchPS::FParameters ShaderParamsToCopy;
+	FApplyLandscapeTextureWeightPatchPSParameters ShaderParamsToCopy;
 	FIntRect DestinationBounds;
 
 	GetWeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(Patch->GetSizeX(), Patch->GetSizeY()), 
@@ -553,7 +554,7 @@ void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHe
 
 void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
 	const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
-	UE::Landscape::FApplyLandscapeTextureHeightPatchPS::FParameters& ParamsOut,
+	UE::Landscape::FApplyLandscapeTextureHeightPatchPSParameters& ParamsOut,
 	FIntRect& DestinationBoundsOut) const
 {
 	using namespace UE::Landscape;
@@ -623,7 +624,7 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 void ULandscapeTexturePatch::GetWeightShaderParams(
 	const FTransform& LandscapeHeightmapToWorldIn, const FIntPoint& SourceResolutionIn,
 	const FIntPoint& DestinationResolutionIn, const ULandscapeWeightPatchTextureInfo* WeightPatchInfo, 
-	UE::Landscape::FApplyLandscapeTextureWeightPatchPS::FParameters& ParamsOut, 
+	UE::Landscape::FApplyLandscapeTextureWeightPatchPSParameters& ParamsOut,
 	FIntRect& DestinationBoundsOut) const
 {
 	using namespace UE::Landscape;

@@ -14,6 +14,12 @@ class ULandscapeHeightTextureBackedRenderTarget;
 class UTexture;
 class UTexture2D;
 
+namespace UE::Landscape
+{
+	class FApplyLandscapeTextureHeightPatchPSParameters;
+	class FApplyLandscapeTextureWeightPatchPSParameters;
+} // namespace UE::Landscape
+
 /**
  * Determines where the patch gets its information, which affects its memory usage in editor (not in runtime,
  * since patches are baked directly into landscape and removed for runtime).
@@ -54,18 +60,18 @@ enum class ELandscapeTexturePatchBlendMode : uint8
 	// height using falloff/alpha. E.g. with no falloff and alpha 1, the landscape will
 	// be set directly to the height sampled from patch. With alpha 0.5, landscape height 
 	// will be averaged evenly with patch height.
-	AlphaBlend = static_cast<uint8>(UE::Landscape::FApplyLandscapeTextureHeightPatchPS::EBlendMode::AlphaBlend),
+	AlphaBlend,
 
 	// Interpreting the landscape mid value as 0, use the texture patch as an offset to
 	// apply to the landscape. Falloff/alpha will just affect the degree to which the offset
 	// is applied (e.g. alpha of 0.5 will apply just half the offset).
-	Additive = static_cast<uint8>(UE::Landscape::FApplyLandscapeTextureHeightPatchPS::EBlendMode::Additive),
+	Additive,
 
 	// Like Alpha Blend mode, but limited to only lowering the existing landscape values
-	Min = static_cast<uint8>(UE::Landscape::FApplyLandscapeTextureHeightPatchPS::EBlendMode::Min),
+	Min,
 
 	// Like Alpha Blend mode, but limited to only raising the existing landscape values
-	Max = static_cast<uint8>(UE::Landscape::FApplyLandscapeTextureHeightPatchPS::EBlendMode::Max)
+	Max
 };
 
 // Determines falloff method for the patch's influence.
@@ -121,7 +127,7 @@ enum class ELandscapeTextureHeightPatchZeroHeightMeaning : uint8
 
 //~ A struct in case we find that we need other encoding settings.
 USTRUCT(BlueprintType)
-struct LANDSCAPEPATCH_API FLandscapeTexturePatchEncodingSettings
+struct FLandscapeTexturePatchEncodingSettings
 {
 	GENERATED_BODY()
 public:
@@ -147,8 +153,8 @@ public:
  * Helper class for ULandscapeTexturePatch that stores information for a given weight layer.
  * Should not be used outside this class.
  */
-UCLASS(EditInlineNew, CollapseCategories)
-class LANDSCAPEPATCH_API ULandscapeWeightPatchTextureInfo : public UObject
+UCLASS(MinimalAPI, EditInlineNew, CollapseCategories)
+class ULandscapeWeightPatchTextureInfo : public UObject
 {
 	GENERATED_BODY()
 
@@ -212,8 +218,8 @@ protected:
 };
 
 
-UCLASS(Blueprintable, BlueprintType, ClassGroup = Landscape, meta = (BlueprintSpawnableComponent))
-class LANDSCAPEPATCH_API ULandscapeTexturePatch : public ULandscapePatchComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, ClassGroup = Landscape, meta = (BlueprintSpawnableComponent))
+class ULandscapeTexturePatch : public ULandscapePatchComponent
 {
 	GENERATED_BODY()
 
@@ -658,10 +664,10 @@ private:
 		FIntRect& DestinationBoundsOut, FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const;
 	void GetHeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn, 
 		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
-		UE::Landscape::FApplyLandscapeTextureHeightPatchPS::FParameters& ParamsOut, FIntRect& DestinationBoundsOut) const;
+		UE::Landscape::FApplyLandscapeTextureHeightPatchPSParameters& ParamsOut, FIntRect& DestinationBoundsOut) const;
 	void GetWeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn, const FIntPoint& SourceResolutionIn, 
 		const FIntPoint& DestinationResolutionIn, const ULandscapeWeightPatchTextureInfo* WeightPatchInfo, 
-		UE::Landscape::FApplyLandscapeTextureWeightPatchPS::FParameters& ParamsOut, FIntRect& DestinationBoundsOut) const;
+		UE::Landscape::FApplyLandscapeTextureWeightPatchPSParameters& ParamsOut, FIntRect& DestinationBoundsOut) const;
 	FMatrix44f GetPatchToHeightmapUVs(const FTransform& LandscapeHeightmapToWorld, int32 PatchSizeX, int32 PatchSizeY, int32 HeightmapSizeX, int32 HeightmapSizeY) const;
 	void ReinitializeHeight(UTextureRenderTarget2D* InCombinedResult, const FTransform& LandscapeHeightmapToWorld);
 	/**
@@ -679,7 +685,3 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = Settings)
 	TEnumAsByte<ETextureRenderTargetFormat> HeightRenderTargetFormat = ETextureRenderTargetFormat::RTF_R32f;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

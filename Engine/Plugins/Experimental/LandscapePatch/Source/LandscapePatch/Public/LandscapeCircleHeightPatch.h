@@ -13,7 +13,7 @@
  * alpha decreases linearly. When added to an actor, initializes itself to the bottom of the bounding box.
  */
 UCLASS(Blueprintable, BlueprintType, ClassGroup = Landscape, meta = (BlueprintSpawnableComponent))
-class LANDSCAPEPATCH_API ULandscapeCircleHeightPatch : public ULandscapePatchComponent
+class ULandscapeCircleHeightPatch : public ULandscapePatchComponent
 {
 	GENERATED_BODY()
 
@@ -64,7 +64,3 @@ private:
 		const TFunction<FRHITexture* ()>& RenderThreadLandscapeTextureGetter, int32 LandscapeTextureSliceIndex,
 		const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

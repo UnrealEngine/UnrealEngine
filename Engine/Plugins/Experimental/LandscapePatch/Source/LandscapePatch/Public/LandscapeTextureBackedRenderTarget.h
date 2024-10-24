@@ -4,7 +4,7 @@
 
 
 #include "Engine/TextureRenderTarget2D.h" // ETextureRenderTargetFormat
-#include "LandscapeTexturePatchPS.h" // FLandscapeHeightPatchConvertToNativeParams
+#include "LandscapePatchUtil.h" // FLandscapeHeightPatchConvertToNativeParams
 
 #include "LandscapeTextureBackedRenderTarget.generated.h"
 
@@ -119,7 +119,3 @@ protected:
 	UPROPERTY()
 	TEnumAsByte<ETextureRenderTargetFormat> RenderTargetFormat = ETextureRenderTargetFormat::RTF_R32f;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

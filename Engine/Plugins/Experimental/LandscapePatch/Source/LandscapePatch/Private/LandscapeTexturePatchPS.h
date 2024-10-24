@@ -5,24 +5,10 @@
 
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
+#include "LandscapeTexturePatch.h"
 
-#include "LandscapeTexturePatchPS.generated.h"
 
-// Values needed to convert a patch stored in some source encoding into the native (two byte int) encoding and back
-USTRUCT()
-struct FLandscapeHeightPatchConvertToNativeParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	float ZeroInEncoding = 0.0f;
-
-	UPROPERTY()
-	float HeightScale = 1.0f;
-
-	UPROPERTY()
-	float HeightOffset = 0.0f;
-};
+struct FLandscapeHeightPatchConvertToNativeParams;
 
 namespace UE::Landscape
 {
@@ -32,25 +18,10 @@ namespace UE::Landscape
  */
 class FApplyLandscapeTextureHeightPatchPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FApplyLandscapeTextureHeightPatchPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureHeightPatchPS);
 	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureHeightPatchPS, FGlobalShader);
 
 public:
-
-	enum class EBlendMode : uint8
-	{
-		/** Desired height is alpha blended with the current. */
-		AlphaBlend,
-
-		/** Desired height is multiplied by alpha and added to current. */
-		Additive,
-
-		/** Like AlphaBlend, but patch is limited to only lowering the landscape. */
-		Min,
-
-		/** Like AlphaBlend, but patch is limited to only raising the landscape. */
-		Max
-	};
 
 	// Flags that get packed into a bitfield because we're not allowed to use bool shader parameters:
 	enum class EFlags : uint8
@@ -106,8 +77,11 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
 };
+
+// We need an alias for FApplyLandscapeTextureHeightPatchPS::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
+class FApplyLandscapeTextureHeightPatchPSParameters : public FApplyLandscapeTextureHeightPatchPS::FParameters {};
 
 ENUM_CLASS_FLAGS(FApplyLandscapeTextureHeightPatchPS::EFlags);
 
@@ -116,7 +90,7 @@ ENUM_CLASS_FLAGS(FApplyLandscapeTextureHeightPatchPS::EFlags);
  */
 class FOffsetHeightmapPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FOffsetHeightmapPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FOffsetHeightmapPS);
 	SHADER_USE_PARAMETER_STRUCT(FOffsetHeightmapPS, FGlobalShader);
 
 public:
@@ -130,7 +104,7 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters);
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters);
 };
 
 /**
@@ -141,7 +115,7 @@ public:
  */
 class FConvertToNativeLandscapePatchPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FConvertToNativeLandscapePatchPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FConvertToNativeLandscapePatchPS);
 	SHADER_USE_PARAMETER_STRUCT(FConvertToNativeLandscapePatchPS, FGlobalShader);
 
 public:
@@ -157,7 +131,7 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture,
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture,
 		FRDGTextureRef DestinationTexture, const FLandscapeHeightPatchConvertToNativeParams& Params);
 };
 
@@ -167,7 +141,7 @@ public:
  */
 class FConvertBackFromNativeLandscapePatchPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FConvertBackFromNativeLandscapePatchPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FConvertBackFromNativeLandscapePatchPS);
 	SHADER_USE_PARAMETER_STRUCT(FConvertBackFromNativeLandscapePatchPS, FGlobalShader);
 
 public:
@@ -183,31 +157,16 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture,
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture,
 		FRDGTextureRef DestinationTexture, const FLandscapeHeightPatchConvertToNativeParams& Params);
 };
 
 class FApplyLandscapeTextureWeightPatchPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FApplyLandscapeTextureWeightPatchPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureWeightPatchPS);
 	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureWeightPatchPS, FGlobalShader);
 
 public:
-
-	enum class EBlendMode : uint8
-	{
-		/** Desired height is alpha blended with the current. */
-		AlphaBlend,
-
-		/** Desired height is multiplied by alpha and added to current (and clamped). */
-		Additive,
-
-		/** Like AlphaBlend, but patch is limited to only lowering the landscape. */
-		Min,
-
-		/** Like AlphaBlend, but patch is limited to only raising the landscape. */
-		Max
-	};
 
 	// Flags that get packed into a bitfield because we're not allowed to use bool shader parameters:
 	enum class EFlags : uint8
@@ -253,14 +212,17 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
 };
+
+// We need an alias for FApplyLandscapeTextureWeightPatchPSParameters::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
+class FApplyLandscapeTextureWeightPatchPSParameters : public FApplyLandscapeTextureWeightPatchPS::FParameters {};
 
 ENUM_CLASS_FLAGS(FApplyLandscapeTextureWeightPatchPS::EFlags);
 
 class FReinitializeLandscapePatchPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FReinitializeLandscapePatchPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FReinitializeLandscapePatchPS);
 	SHADER_USE_PARAMETER_STRUCT(FReinitializeLandscapePatchPS, FGlobalShader);
 
 public:
@@ -279,7 +241,7 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, bool bHeightPatch);
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, bool bHeightPatch);
 };
 
 /**
@@ -289,7 +251,7 @@ public:
 //~ work without lots of complaints from the renderer.
 class FSimpleTextureCopyPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FSimpleTextureCopyPS, LANDSCAPEPATCH_API);
+	DECLARE_GLOBAL_SHADER(FSimpleTextureCopyPS);
 	SHADER_USE_PARAMETER_STRUCT(FSimpleTextureCopyPS, FGlobalShader);
 
 public:
@@ -304,11 +266,7 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	LANDSCAPEPATCH_API static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture, FRDGTextureRef DestinationTexture);
+	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FRDGTextureRef SourceTexture, FRDGTextureRef DestinationTexture);
 };
 
 }//end UE::Landscape
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif
