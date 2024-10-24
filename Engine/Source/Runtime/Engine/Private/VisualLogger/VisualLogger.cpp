@@ -513,14 +513,22 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 
 		const UWorld* World = GetWorldForVisualLogger(LogOwner);
 		const bool bIsStandalone = (World == nullptr || World->GetNetMode() == NM_Standalone);
-		const FName LogName(*FString::Printf(TEXT("%s%s%s%s"),
+
+		// We use the fully qualified name in order to minimize the chance of name conflict. Otherwise, we end up losing or merging several log entries
+		//  because they share the same object name (e.g. if the LogOwner is a given primitive component, then its name will likely be "PrimitiveComponent", which 
+		//  means that if 2 log entries are added at the same frame for 2 different primitive components, only one will remain, because the OwnerName is the stored key, not the object...)
+		const FName LogName(*FString::Printf(TEXT("%s%s%s"),
+			*UniqueLogPrefix,
+			bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
+			*LogOwner->GetFullName()));
+
+		const FName LogDisplayName(*FString::Printf(TEXT("%s%s%s%s"),
 			*UniqueLogPrefix,
 			bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
 			*LogOwner->GetName(),
 			bForceUniqueLogNames ? *FString::Printf(TEXT(" [%d]"), LogOwner->GetUniqueID()) : TEXT("")));
 
-		ObjectToNameMap.Add(LogOwner, LogName);
-		ObjectToClassNameMap.Add(LogOwner, *(LogOwner->GetClass()->GetName()));
+		ObjectToNamesMap.Add(LogOwner, FObjectNames { .Name = LogName, .DisplayName = LogDisplayName, .ClassName = LogOwner->GetClass()->GetFName() });
 		ObjectToWorldMap.Add(LogOwner, World);
 
 		CalculateEntryAllowLogging(CurrentEntry, LogOwner, Object);
@@ -647,7 +655,7 @@ void FVisualLogger::FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectK
 	const UObject* OwnerObject = ObjectKey.ResolveObjectPtrEvenIfGarbage();
 	for (FVisualLogDevice* Device : OutputDevices)
 	{
-		Device->Serialize(OwnerObject, ObjectToNameMap[ObjectKey], ObjectToClassNameMap[ObjectKey], Entry);
+		Device->Serialize(OwnerObject, ObjectToNamesMap[ObjectKey].Name, ObjectToNamesMap[ObjectKey].DisplayName, ObjectToNamesMap[ObjectKey].ClassName, Entry);
 	}
 	Entry.Reset();
 }
@@ -871,8 +879,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 					checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
 					ThreadCurrentEntryMap->Reset();
 				}
-                ObjectToNameMap.Reset();
-                ObjectToClassNameMap.Reset();
+				ObjectToNamesMap.Reset();
             }
             else
             {
@@ -888,8 +895,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 							checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
 							ThreadCurrentEntryMap->Remove(Obj);
 						}
-                        ObjectToNameMap.Remove(Obj);
-                        ObjectToClassNameMap.Remove(Obj);
+						ObjectToNamesMap.Remove(Obj);
                     }
                 }
 
@@ -915,8 +921,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
 			ThreadCurrentEntryMap->Reset();
 		}
-		ObjectToNameMap.Reset();
-		ObjectToClassNameMap.Reset();
+		ObjectToNamesMap.Reset();
 	}
 
 	LastUniqueIds.Reset();

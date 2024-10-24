@@ -50,7 +50,7 @@ void FVisualLoggerTraceDevice::SetFileName(const FString& InFileName)
 {
 }
 
-void FVisualLoggerTraceDevice::Serialize(const UObject* LogOwner, FName OwnerName, FName OwnerClassName, const FVisualLogEntry& LogEntry)
+void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry)
 {
 #if OBJECT_TRACE_ENABLED
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(VisualLoggerChannel))
@@ -60,17 +60,17 @@ void FVisualLoggerTraceDevice::Serialize(const UObject* LogOwner, FName OwnerNam
 		Archive.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 		Archive.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::LatestVersion, "UE5MainStreamObjectVersion");
 
-		Archive << const_cast<FVisualLogEntry&>(LogEntry);
+		Archive << const_cast<FVisualLogEntry&>(InLogEntry);
 
 		UE_TRACE_LOG(VisualLogger, VisualLogEntry, VisualLoggerChannel)
 			<< VisualLogEntry.Cycle(FPlatformTime::Cycles64())
-			<< VisualLogEntry.RecordingTime(FObjectTrace::GetWorldElapsedTime(LogOwner->GetWorld()))
-			<< VisualLogEntry.OwnerId(FObjectTrace::GetObjectId(LogOwner))
+			<< VisualLogEntry.RecordingTime(FObjectTrace::GetWorldElapsedTime(InLogOwner->GetWorld()))
+			<< VisualLogEntry.OwnerId(FObjectTrace::GetObjectId(InLogOwner))
 			<< VisualLogEntry.LogEntry(Archive.GetData(), Archive.Num());
 	}
 #endif
 
-	ImmediateRenderDelegate.ExecuteIfBound(LogOwner, LogEntry);
+	ImmediateRenderDelegate.ExecuteIfBound(InLogOwner, InLogEntry);
 }
 
 #endif

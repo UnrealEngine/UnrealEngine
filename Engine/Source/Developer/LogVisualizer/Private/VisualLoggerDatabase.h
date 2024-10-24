@@ -35,9 +35,15 @@ struct FVisualLoggerDBEvents
 struct FVisualLoggerDBRow
 {
 public:
-	FVisualLoggerDBRow(FVisualLoggerDBEvents& InEvents, const FName& InOwnerName, const FName& InOwnerClassName) : DBEvents(InEvents), OwnerName(InOwnerName), OwnerClassName(InOwnerClassName), CurrentItemIndex(INDEX_NONE) {}
+	FVisualLoggerDBRow(FVisualLoggerDBEvents& InEvents, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName) 
+		: DBEvents(InEvents)
+		, OwnerName(InOwnerName)
+		, OwnerDisplayName(InOwnerDisplayName)
+		, OwnerClassName(InOwnerClassName)
+	{}
 
 	const FName& GetOwnerName() const { return OwnerName; }
+	const FName& GetOwnerDisplayName() const { return OwnerDisplayName; }
 	const FName& GetOwnerClassName() const { return OwnerClassName; }
 
 	void AddItem(const FVisualLogDevice::FVisualLogEntryItem& NewItem);
@@ -57,10 +63,11 @@ public:
 protected:
 	FVisualLoggerDBEvents& DBEvents;
 	FName OwnerName;
+	FName OwnerDisplayName;
 	FName OwnerClassName;
-	int32 CurrentItemIndex;
+	int32 CurrentItemIndex = INDEX_NONE;
 
-	TArray<FVisualLogDevice::FVisualLogEntryItem>	Items;
+	TArray<FVisualLogDevice::FVisualLogEntryItem> Items;
 	TBitArray<> HiddenItems;
 	int32 NumHiddenItems = 0;
 };

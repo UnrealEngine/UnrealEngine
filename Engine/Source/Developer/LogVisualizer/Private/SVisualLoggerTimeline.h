@@ -37,7 +37,8 @@ public:
 
 	/** Constructs this widget with InArgs */
 	virtual ~SLogVisualizerTimeline();
-	void Construct(const FArguments& InArgs, TSharedPtr<class FVisualLoggerTimeSliderController> InTimeSliderController, TSharedPtr<class SVisualLoggerTimelinesContainer> InContainer, FName Name, FName OwnerClassName);
+	void Construct(const FArguments& InArgs, TSharedPtr<class FVisualLoggerTimeSliderController> InTimeSliderController, TSharedPtr<class SVisualLoggerTimelinesContainer> InContainer, 
+		const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName);
 	bool IsSelected() const;
 	const FSlateBrush* GetBorder() const;
 
@@ -67,12 +68,12 @@ protected:
 	void OnRowSelectionChanged(const TArray<FName>& RowNames);
 
 protected:
-	//TArray<FName> HiddenEntries;
 	TSharedPtr<class SVisualLoggerTimelinesContainer> Owner;
 	TSharedPtr<class SVisualLoggerTimelineBar> TimelineBar;
 	TSharedPtr<SMenuAnchor> PopupAnchor;
 
 	FName OwnerName;
+	FName OwnerDisplayName;
 	FName OwnerClassName;
 	FString SearchFilter;
 

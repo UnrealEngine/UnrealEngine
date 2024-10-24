@@ -849,18 +849,6 @@ public:
 	ENGINE_API void ClearObjectAllowList();
 	ENGINE_API bool IsObjectAllowed(const UObject* InObject) const;
 
-	UE_DEPRECATED(5.0, "Use AddCategoryToAllowList instead")
-	void AddCategoryToWhitelist(FName Category) { AddCategoryToAllowList(Category); }
-	
-	UE_DEPRECATED(5.0, "Use ClearCategoryAllowList instead")
-	void ClearWhiteList() { ClearCategoryAllowList(); }
-
-	UE_DEPRECATED(5.0, "Use AddObjectToAllowList instead")
-	void AddWhitelistedClass(UClass& InClass) { AddClassToAllowList(InClass); }
-
-	UE_DEPRECATED(5.0, "Use AddObjectToAllowList instead")
-	void AddWhitelistedObject(const UObject& InObject) { AddObjectToAllowList(InObject); }
-
 	typedef TMap<FObjectKey, FVisualLogEntry> FVisualLoggerObjectEntryMap;
 
 private:
@@ -921,10 +909,15 @@ protected:
 	TArray<FVisualLoggerObjectEntryMap*> ThreadCurrentEntryMaps;
 	// Read Write lock protecting object entries
 	mutable FRWLock EntryRWLock;
-	// Map to contain names for Objects (they can be destroyed after while)
-	TMap<FObjectKey, FName> ObjectToNameMap;
-	// Map to contain class names for Objects (they can be destroyed after while)
-	TMap<FObjectKey, FName> ObjectToClassNameMap;
+	struct FObjectNames
+	{
+		FName Name;
+		FName DisplayName;
+		FName ClassName;
+	};
+	// Map to contain various names for Objects (they can be destroyed after while)
+	TMap<FObjectKey, FObjectNames> ObjectToNamesMap;
+
 	// Cached map to world information because it's just raw pointer and not real object
 	FObjectToWorldMapType ObjectToWorldMap;
 	// for any object that has requested redirection this map holds where we should

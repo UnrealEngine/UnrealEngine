@@ -24,7 +24,7 @@ public:
 	virtual void StopRecordingToFile(double TimeStamp) override;
 	virtual void DiscardRecordingToFile() override;
 	virtual void SetFileName(const FString& InFileName) override;
-	virtual void Serialize(const class UObject* LogOwner, FName OwnerName, FName OwnerClassName, const FVisualLogEntry& LogEntry) override;
+	virtual void Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) override;
 	virtual bool HasFlags(int32 InFlags) const override { return !!(InFlags & (EVisualLoggerDeviceFlags::CanSaveToFile | EVisualLoggerDeviceFlags::StoreLogsLocally)); }
 
 	FImmediateRenderDelegate ImmediateRenderDelegate;

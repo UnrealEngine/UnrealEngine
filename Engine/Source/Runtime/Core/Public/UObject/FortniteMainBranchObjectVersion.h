@@ -510,7 +510,6 @@ struct FFortniteMainBranchObjectVersion
 		// Deprecation of the bPlaying flag on FTimeline struct types in favor of a better
 		// PlayingStateTracker type to improve replication reliability 
 		TimelinePlayingStateTrackerDeprecation,
-		
 
 		// Enable SkipOnlyEditorOnly style cooking of UStaticMeshComponent::MeshPaintTexture
 		MeshPaintTextureUsesEditorOnly,
@@ -533,6 +532,9 @@ struct FFortniteMainBranchObjectVersion
 		// Updated editor only AFunctionalTest running logic to run tests editor world if the actors don't support PIE
 		FunctionalTestCanRunInEditorWorld,
 		
+		// Added support for display name in the Visual Logger
+		VisualLoggerSupportDisplayName,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

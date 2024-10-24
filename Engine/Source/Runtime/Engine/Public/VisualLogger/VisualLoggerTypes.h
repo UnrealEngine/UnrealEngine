@@ -295,23 +295,31 @@ class FVisualLogDevice
 public:
 	struct FVisualLogEntryItem
 	{
-		FVisualLogEntryItem() {}
-		FVisualLogEntryItem(FName InOwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) : OwnerName(InOwnerName), OwnerClassName(InOwnerClassName), Entry(LogEntry) { }
+		FVisualLogEntryItem() {}		
+		FVisualLogEntryItem(const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) 
+			: OwnerName(InOwnerName)
+			, OwnerDisplayName(InOwnerDisplayName)
+			, OwnerClassName(InOwnerClassName)
+			, Entry(InLogEntry) 
+		{}
+		UE_DEPRECATED(5.6, "Use the other constructor")
+		FVisualLogEntryItem(FName InOwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) 
+			: FVisualLogEntryItem(InOwnerName, InOwnerName, InOwnerClassName, LogEntry) 
+		{}
 
 		FName OwnerName;
+		FName OwnerDisplayName;
 		FName OwnerClassName;
 		FVisualLogEntry Entry;
 	};
 
 	virtual ~FVisualLogDevice() { }
-	virtual void Serialize(const UObject* LogOwner, FName OwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) = 0;
+	UE_DEPRECATED(5.6, "Serialize now takes a display name in parameter, please use/implement the new variant")
+	virtual void Serialize(const UObject* LogOwner, FName OwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) { Serialize(LogOwner, OwnerName, OwnerName, InOwnerClassName, LogEntry); }
+	virtual void Serialize(const UObject* LogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) = 0;
 	virtual void Cleanup(bool bReleaseMemory = false) { /* Empty */ }
 	virtual void StartRecordingToFile(double TimeStamp) { /* Empty */ }
 	virtual void StopRecordingToFile(double TimeStamp) { /* Empty */ }
-	UE_DEPRECATED(5.2, "Use the version which takes a double.")
-	virtual void StartRecordingToFile(float TimeStamp) final { StartRecordingToFile(static_cast<double>(TimeStamp)); }
-	UE_DEPRECATED(5.2, "Use the version which takes a double.")
-	virtual void StopRecordingToFile(float TimeStamp) final { StopRecordingToFile(static_cast<double>(TimeStamp)); }
 	virtual void DiscardRecordingToFile() { /* Empty */ }
 	virtual void SetFileName(const FString& InFileName) { /* Empty */ }
 	virtual void GetRecordedLogs(TArray<FVisualLogDevice::FVisualLogEntryItem>& OutLogs)  const { /* Empty */ }
@@ -372,8 +380,6 @@ public:
 
 	virtual void OnItemsSelectionChanged(IVisualLoggerEditorInterface* EdInterface) {};
 	virtual void OnLogLineSelectionChanged(IVisualLoggerEditorInterface* EdInterface, TSharedPtr<struct FLogEntryItem> SelectedItem, int64 UserData) {};
-	UE_DEPRECATED(5.2, "Use the version which takes a double.")
-	virtual void OnScrubPositionChanged(IVisualLoggerEditorInterface* EdInterface, float NewScrubPosition, bool bScrubbing) final {}
 	virtual void OnScrubPositionChanged(IVisualLoggerEditorInterface* EdInterface, double NewScrubPosition, bool bScrubbing) {}
 };
 

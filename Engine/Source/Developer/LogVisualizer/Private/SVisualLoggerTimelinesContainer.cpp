@@ -304,7 +304,7 @@ void SVisualLoggerTimelinesContainer::OnNewRowHandler(const FVisualLoggerDBRow& 
 
 	ContainingBorder->AddSlot()
 		[
-			SAssignNew(NewTimeline, SLogVisualizerTimeline, TimeSliderController, SharedThis(this), DBRow.GetOwnerName(), DBRow.GetOwnerClassName())
+			SAssignNew(NewTimeline, SLogVisualizerTimeline, TimeSliderController, SharedThis(this), DBRow.GetOwnerName(), DBRow.GetOwnerDisplayName(), DBRow.GetOwnerClassName())
 			.OnGetMenuContent(this, &SVisualLoggerTimelinesContainer::GetRightClickMenuContent)
 		];
 

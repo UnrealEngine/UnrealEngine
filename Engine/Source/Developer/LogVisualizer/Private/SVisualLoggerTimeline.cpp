@@ -7,6 +7,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SMenuAnchor.h"
+#include "Widgets/SToolTip.h"
 #include "LogVisualizerSettings.h"
 #include "VisualLoggerDatabase.h"
 #include "LogVisualizerStyle.h"
@@ -131,12 +132,14 @@ void SLogVisualizerTimeline::AddEntry(const FVisualLogDevice::FVisualLogEntryIte
 
 }
 
-void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVisualLoggerTimeSliderController> TimeSliderController, TSharedPtr<SVisualLoggerTimelinesContainer> InContainer, FName InName, FName InOwnerClassName)
+void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVisualLoggerTimeSliderController> InTimeSliderController, TSharedPtr<SVisualLoggerTimelinesContainer> InContainer, 
+	const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName)
 {
 	OnGetMenuContent = InArgs._OnGetMenuContent;
 
 	Owner = InContainer;
-	OwnerName = InName;
+	OwnerName = InOwnerName;
+	OwnerDisplayName = InOwnerDisplayName;
 	OwnerClassName = InOwnerClassName;
 	
 	ChildSlot
@@ -161,15 +164,18 @@ void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVis
 						.BorderImage(this, &SLogVisualizerTimeline::GetBorder)
 						.Padding(FMargin(4, 0, 2, 0))
 						[
-							// Search box for searching through the outliner
 							SNew(SVerticalBox)
+								.ToolTip(
+									SNew(SToolTip)
+									.Text(FText::FromName(OwnerName))
+								)
 							+ SVerticalBox::Slot()
 							.Padding(FMargin(0, 0, 0, 0))
 							.HAlign(HAlign_Fill)
 							.VAlign(VAlign_Fill)
 							[
 								SNew(STextBlock)
-								.Text(FText::FromName(OwnerName))
+								.Text(FText::FromName(OwnerDisplayName))
 								.ShadowOffset(FVector2D(1.f, 1.f))
 							]
 							+ SVerticalBox::Slot()
@@ -194,7 +200,7 @@ void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVis
 				.HAlign(HAlign_Left)
 				[
 					// Search box for searching through the outliner
-					SAssignNew(TimelineBar, SVisualLoggerTimelineBar, TimeSliderController, SharedThis(this))
+					SAssignNew(TimelineBar, SVisualLoggerTimelineBar, InTimeSliderController, SharedThis(this))
 				]
 			]
 		];

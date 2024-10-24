@@ -44,7 +44,7 @@ class FVisualLoggerTestDevice : public FVisualLogDevice
 public:
 	FVisualLoggerTestDevice();
 	virtual void Cleanup(bool bReleaseMemory = false) override;
-	virtual void Serialize(const class UObject* LogOwner, FName OwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) override;
+	virtual void Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) override;
 
 	class UObject* LastObject;
 	FVisualLogEntry LastEntry;
@@ -61,10 +61,10 @@ void FVisualLoggerTestDevice::Cleanup(bool bReleaseMemory)
 	LastEntry.Reset();
 }
 
-void FVisualLoggerTestDevice::Serialize(const UObject* LogOwner, FName OwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry)
+void FVisualLoggerTestDevice::Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry)
 {
-	LastObject = const_cast<class UObject*>(LogOwner);
-	LastEntry = LogEntry;
+	LastObject = const_cast<class UObject*>(InLogOwner);
+	LastEntry = InLogEntry;
 }
 
 #define CHECK_SUCCESS(__Test__) UTEST_TRUE(FString::Printf( TEXT("%s (%s:%d)"), TEXT(#__Test__), TEXT(__FILE__), __LINE__ ), __Test__)

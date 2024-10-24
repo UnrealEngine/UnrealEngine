@@ -145,7 +145,7 @@ void FVisualLoggerDatabase::AddItem(const FVisualLogDevice::FVisualLogEntryItem&
 
 	if (bCreateNew)
 	{
-		RowIndex = Rows.Add(FVisualLoggerDBRow(DBEvents, NewItem.OwnerName, NewItem.OwnerClassName));
+		RowIndex = Rows.Add(FVisualLoggerDBRow(DBEvents, NewItem.OwnerName, NewItem.OwnerDisplayName, NewItem.OwnerClassName));
 		RowNameToIndex.Add(NewItem.OwnerName, RowIndex);
 		CurrentRow = &Rows[RowIndex];
 		DBEvents.OnNewRow.Broadcast(*CurrentRow);

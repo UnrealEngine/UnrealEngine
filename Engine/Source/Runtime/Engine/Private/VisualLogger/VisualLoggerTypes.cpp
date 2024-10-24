@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "UObject/Interface.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
 #include "VisualLogger/VisualLogger.h"
 #endif
@@ -664,13 +665,27 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameCacheItem)
 {
-	FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerName);
 	const int32 VLogsVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
+	const int32 FortniteMainLogsVer = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+
+	FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerName);
+	if (VLogsVer >= FFortniteMainBranchObjectVersion::VisualLoggerSupportDisplayName)
+	{
+		FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerDisplayName);
+	}
+	else if(Ar.IsLoading())
+	{
+		// Fallback to owner name for serialized data where there was no owner display name : 
+		FrameCacheItem.OwnerDisplayName = FrameCacheItem.OwnerName;
+	}
+
 	if (VLogsVer >= EVisualLoggerVersion::AddedOwnerClassName)
 	{
 		FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerClassName);
 	}
+
 	Ar << FrameCacheItem.Entry;
+
 	return Ar;
 }
 
@@ -707,6 +722,7 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 {
 	Ar.UsingCustomVersion(EVisualLoggerVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	if (Ar.IsLoading())
 	{
