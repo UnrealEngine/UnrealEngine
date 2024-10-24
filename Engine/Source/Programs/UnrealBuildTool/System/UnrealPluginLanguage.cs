@@ -424,6 +424,9 @@ namespace UnrealBuildTool
 	 * 	<!-- optional additions to GameActivity onResume in GameActivity.java -->
 	 *	<gameActivityOnResumeAdditions>	</gameActivityOnResumeAdditions>
 	 *	
+	 * 	<!-- optional additions to GameActivity onTopResumeActivity in GameActivity.java -->
+	 *	<gameActivityOnTopResumeActivityAdditions>	</gameActivityOnTopResumeActivityAdditions>
+	 *	
 	 * 	<!-- optional additions to GameActivity onNewIntent in GameActivity.java -->
 	 *	<gameActivityOnNewIntentAdditions> </gameActivityOnNewIntentAdditions>
 	 *	

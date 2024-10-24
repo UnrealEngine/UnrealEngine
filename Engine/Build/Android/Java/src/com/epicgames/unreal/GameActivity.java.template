@@ -3642,6 +3642,17 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		Log.debug("==============> GameActive.onResume complete!");
 	}
 
+	@TargetApi(Build.VERSION_CODES.Q)
+	@Override
+	public void onTopResumedActivityChanged( boolean isTopResumedActivity )
+	{
+		if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q )
+		{
+			Log.debug("onTopResumedActivityChanged: "+isTopResumedActivity);
+			//$${gameActivityOnTopResumeActivityAdditions}$$
+		}
+	}
+
 	@Override
 	public void onResume()
 	{
