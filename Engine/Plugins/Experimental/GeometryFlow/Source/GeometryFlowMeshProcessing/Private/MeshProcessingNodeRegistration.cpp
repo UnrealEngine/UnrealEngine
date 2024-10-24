@@ -113,6 +113,7 @@ void RegisterMeshProcessingNodes()
 
 	GEOMETRYFLOW_REGISTER_SETTINGS_NODE_TYPE(Tangents)
 	GEOMETRYFLOW_REGISTER_NODE_TYPE(ComputeMeshTangents)
+	GEOMETRYFLOW_REGISTER_NODE_TYPE(MeshTangentsTransfer)
 
 	GEOMETRYFLOW_REGISTER_SETTINGS_NODE_TYPE(Thicken)
 	GEOMETRYFLOW_REGISTER_NODE_TYPE(MeshThicken)
@@ -131,7 +132,7 @@ void RegisterMeshProcessingNodes()
 
 
 	// PhysicsNodes /
-	CategoryName = FString("Phyics");
+	CategoryName = FString("Physics");
 	GEOMETRYFLOW_REGISTER_NODE_AND_SETTINGS_NODE(GenerateSimpleCollision)
 
 

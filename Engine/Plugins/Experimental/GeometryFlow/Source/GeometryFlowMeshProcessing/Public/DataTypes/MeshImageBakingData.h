@@ -68,7 +68,8 @@ class GEOMETRYFLOWMESHPROCESSING_API FMakeMeshBakingCacheNode : public FNode
 {
 protected:
 	using SettingsDataType = TMovableData<FMeshMakeBakingCacheSettings, FMeshMakeBakingCacheSettings::DataTypeIdentifier>;
-
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMakeMeshBakingCacheNode, Version, FNode)
 public:
 	static const FString InParamDetailMesh() { return TEXT("DetailMesh"); }
 	static const FString InParamTargetMesh() { return TEXT("TargetMesh"); }

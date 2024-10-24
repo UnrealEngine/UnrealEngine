@@ -4,6 +4,7 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryFlowCoreNodes.h"
+#include "BaseNodes/TransferNode.h"
 #include "MeshProcessingNodes/MeshProcessingDataTypes.h"
 
 namespace UE::Geometry { class FDynamicMesh3; }
@@ -29,8 +30,11 @@ class FDynamicMeshSourceNode : public  TSourceNodeBase<FDynamicMesh3, (int)EMesh
 };
 
 
-typedef TTransferNode<FDynamicMesh3, (int)EMeshProcessingDataTypes::DynamicMesh> FDynamicMeshTransferNode;
-
+class FDynamicMeshTransferNode : public TTransferNode<FDynamicMesh3, (int)EMeshProcessingDataTypes::DynamicMesh>
+{
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FDynamicMeshTransferNode, Version, FNode)
+};
 
 }	// end namespace GeometryFlow
 }	// end namespace UE

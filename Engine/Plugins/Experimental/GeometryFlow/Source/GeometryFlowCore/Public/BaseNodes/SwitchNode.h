@@ -26,6 +26,19 @@ namespace GeometryFlow
 template<typename T, int NumInputs, int StorageTypeIdentifier>
 class TSwitchNode : public FNode
 {
+
+	static constexpr int NodeVersion = 1;
+public:
+	typedef FNode Super;
+	static FName StaticType() 
+	{ 
+		FString NodeTypeName = FString::Printf(TEXT("FSwitchNode%02dInputs%02dType"), NumInputs, StorageTypeIdentifier);
+		return FName(*NodeTypeName); 
+	}
+	virtual FName GetType() const override { return StaticType(); }
+	virtual bool  IsA(FName InType) const override { return InType.ToString().Equals(StaticType().ToString()) || Super::IsA(InType); }
+	virtual int32 GetVersionID() const override { return NodeVersion; }
+
 protected:
 	using DataContainerType = TMovableData<T, StorageTypeIdentifier>;
 
@@ -155,9 +168,6 @@ public:
 		}
 	}
 };
-
-
-
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
