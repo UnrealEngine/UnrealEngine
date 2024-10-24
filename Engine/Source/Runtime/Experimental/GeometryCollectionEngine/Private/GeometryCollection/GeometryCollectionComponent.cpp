@@ -4808,9 +4808,9 @@ void UGeometryCollectionComponent::SendDynamicDataToSceneProxy()
 			const FMatrix RenderMatrix{ GetRenderMatrix() };
 			FNaniteGeometryCollectionSceneProxy* GeometryCollectionSceneProxy = static_cast<FNaniteGeometryCollectionSceneProxy*>(SceneProxy);
 			ENQUEUE_RENDER_COMMAND(SendRenderDynamicData)(
-				[GeometryCollectionSceneProxy, DynamicData, RenderMatrix](FRHICommandListBase&)
+				[GeometryCollectionSceneProxy, DynamicData, RenderMatrix](FRHICommandListBase& RHICmdList)
 				{
-					GeometryCollectionSceneProxy->SetDynamicData_RenderThread(DynamicData, RenderMatrix);
+					GeometryCollectionSceneProxy->SetDynamicData_RenderThread(RHICmdList, DynamicData, RenderMatrix);
 				}
 			);
 		}

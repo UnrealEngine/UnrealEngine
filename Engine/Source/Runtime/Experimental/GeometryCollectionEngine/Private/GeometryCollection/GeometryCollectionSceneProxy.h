@@ -125,6 +125,98 @@ private:
 };
 
 
+class FGeometryCollectionSceneProxyBase
+{
+protected:
+	FGeometryCollectionSceneProxyBase(UGeometryCollectionComponent* Component, bool bInIsNanite);
+	virtual ~FGeometryCollectionSceneProxyBase();
+
+	void CreateRenderThreadResources(FRHICommandListBase& RHICmdList);
+	void DestroyRenderThreadResources();
+
+	/** Setup a geometry collection vertex factory. */
+	void SetupVertexFactory(FRHICommandListBase& RHICmdList, FGeometryCollectionVertexFactory& GeometryCollectionVertexFactory, FColorVertexBuffer* ColorOverride = nullptr) const;
+
+	/** Called on render thread to setup dynamic geometry for rendering */
+	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData);
+
+	FGeometryCollectionTransformBuffer& GetCurrentTransformBuffer()
+	{
+		return TransformBuffers[CurrentTransformBufferIndex];
+	}
+
+	const FGeometryCollectionTransformBuffer& GetCurrentTransformBuffer() const
+	{
+		return TransformBuffers[CurrentTransformBufferIndex];
+	}
+
+	const FGeometryCollectionTransformBuffer& GetCurrentPrevTransformBuffer() const
+	{
+		const int32 NumBuffers = TransformBuffers.Num();
+		const int32 PreviousIndex = (CurrentTransformBufferIndex + NumBuffers - 1) % NumBuffers;
+		return TransformBuffers[PreviousIndex];
+	}
+
+	void CycleTransformBuffers(bool bCycle)
+	{
+		if (bCycle)
+		{
+			CurrentTransformBufferIndex = (CurrentTransformBufferIndex + 1) % TransformBuffers.Num();
+		}
+	}
+
+#if RHI_RAYTRACING
+	void UpdatingRayTracingGeometry_RenderingThread(TArray<FGeometryCollectionMeshElement> const& InSectionArray);
+
+	bool IsRayTracingRelevant() const { return true; }
+	bool IsRayTracingStaticRelevant() const { return false; }
+	bool HasRayTracingRepresentation() const { return bHasRayTracingRepresentation; }
+	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FMatrix& LocalToWorld, FRHIUniformBuffer* UniformBuffer);
+#endif
+
+	uint32 GetAllocatedSize() const;
+
+protected:
+
+	const bool bIsNanite;
+	ERHIFeatureLevel::Type FeatureLevel;
+
+	const FGeometryCollectionMeshResources& MeshResource;
+	FGeometryCollectionMeshDescription MeshDescription;
+	FMaterialRelevance MaterialRelevance;
+
+	FGeometryCollectionVertexFactory VertexFactory;
+	const bool bSupportsManualVertexFetch;
+	const bool bSupportsTripleBufferVertexUpload;
+
+	TArray<UMaterialInterface*> Materials;
+
+	int32 NumTransforms = 0;
+
+	FGeometryCollectionDynamicData* DynamicData = nullptr;
+
+private:
+
+	/** Update skinned position buffer used by mobile CPU skinning path. */
+	void UpdateSkinnedPositions(FRHICommandListBase& RHICmdList, TArray<FMatrix44f> const& Transforms);
+
+	FPositionVertexBuffer SkinnedPositionVertexBuffer;
+
+	int32 CurrentTransformBufferIndex = 0;
+	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<3>> TransformBuffers;
+
+	const bool bHasRayTracingRepresentation = false;
+
+#if RHI_RAYTRACING
+	bool bRayTracingGeometryDirty = true;
+	FRayTracingGeometry RayTracingGeometry;
+	FRWBuffer RayTracingDynamicVertexBuffer;
+#endif
+
+	bool bRenderResourcesCreated = false;
+};
+
+
 /***
 *   FGeometryCollectionSceneProxy
 *    
@@ -136,33 +228,15 @@ private:
 *   - @todo double buffer - The double buffering of the FGeometryCollectionDynamicData.
 *   - @todo GPU skin : Make the skinning use the GpuVertexShader
 */
-class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy
+class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy, private FGeometryCollectionSceneProxyBase
 {
-	TArray<UMaterialInterface*> Materials;
-
-	FMaterialRelevance MaterialRelevance;
-
-	FGeometryCollectionMeshResources const& MeshResource;
-	FGeometryCollectionMeshDescription MeshDescription;
-
-	int32 NumTransforms = 0;
 	TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> GeometryCollection;
 
 	FCollisionResponseContainer CollisionResponse;
 
 	FBoxSphereBounds PreSkinnedBounds;
 
-	FGeometryCollectionVertexFactory VertexFactory;
-	
-	bool bSupportsManualVertexFetch;
-	FPositionVertexBuffer SkinnedPositionVertexBuffer;
-
-	int32 CurrentTransformBufferIndex = 0;
-	bool bSupportsTripleBufferVertexUpload = false;
 	bool bRenderResourcesCreated = false;
-	TArray<FGeometryCollectionTransformBuffer, TInlineAllocator<3>> TransformBuffers;
-
-	FGeometryCollectionDynamicData* DynamicData = nullptr;
 
 #if WITH_EDITOR
 	bool bShowBoneColors = false;
@@ -180,12 +254,6 @@ class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy
 	FColorVertexBuffer HitProxyIdBuffer;
 #endif
 
-#if RHI_RAYTRACING
-	bool bGeometryResourceUpdated = false;
-	FRayTracingGeometry RayTracingGeometry;
-	FRWBuffer RayTracingDynamicVertexBuffer;
-#endif
-
 public:
 	FGeometryCollectionSceneProxy(UGeometryCollectionComponent* Component);
 	virtual ~FGeometryCollectionSceneProxy();
@@ -193,7 +261,7 @@ public:
 	/** Called on render thread to setup dynamic geometry for rendering */
 	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData);
 
-	uint32 GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
+	virtual uint32 GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
 	uint32 GetAllocatedSize() const;
 
 	SIZE_T GetTypeHash() const override;
@@ -214,50 +282,24 @@ public:
 #endif
 
 #if RHI_RAYTRACING
-	bool IsRayTracingRelevant() const override { return true; }
-	bool IsRayTracingStaticRelevant() const override { return false; }
-	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
+	bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
+	bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
+	bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
+	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer()); }
 #endif
 
 protected:
-	/** Setup a geometry collection vertex factory. */
-	void SetupVertexFactory(FRHICommandListBase& RHICmdList, FGeometryCollectionVertexFactory& GeometryCollectionVertexFactory, FColorVertexBuffer* ColorOverride = nullptr) const;
-	/** Update skinned position buffer used by mobile CPU skinning path. */
-	void UpdateSkinnedPositions(FRHICommandListBase& RHICmdList, TArray<FMatrix44f> const& Transforms);
 	/** Get material proxy from material ID */
 	FMaterialRenderProxy* GetMaterial(FMeshElementCollector& Collector, int32 MaterialIndex) const;
 	/** Get the standard or debug vertex factory dependent on current state. */
 	FVertexFactory const* GetVertexFactory() const;
-
-	FGeometryCollectionTransformBuffer& GetCurrentTransformBuffer()
-	{
-		return TransformBuffers[CurrentTransformBufferIndex];
-	}
-	FGeometryCollectionTransformBuffer& GetCurrentPrevTransformBuffer()
-	{
-		const int32 NumBuffers = TransformBuffers.Num();
-		const int32 PreviousIndex = (CurrentTransformBufferIndex + NumBuffers - 1) % NumBuffers;
-		return TransformBuffers[PreviousIndex];
-	}
-
-	void CycleTransformBuffers(bool bCycle)
-	{
-		if (bCycle)
-		{
-			CurrentTransformBufferIndex = (CurrentTransformBufferIndex + 1) % TransformBuffers.Num();
-		}
-	}
-
-#if RHI_RAYTRACING
-	void UpdatingRayTracingGeometry_RenderingThread(TArray<FGeometryCollectionMeshElement> const& InSectionArray);
-#endif
 
 private:
 	bool ShowCollisionMeshes(const FEngineShowFlags& EngineShowFlags) const;
 };
 
 
-class FNaniteGeometryCollectionSceneProxy : public Nanite::FSceneProxyBase
+class FNaniteGeometryCollectionSceneProxy : public Nanite::FSceneProxyBase, private FGeometryCollectionSceneProxyBase
 {
 public:
 	using Super = Nanite::FSceneProxyBase;
@@ -268,6 +310,7 @@ public:
 public:
 	// FPrimitiveSceneProxy interface.
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
+	virtual void DestroyRenderThreadResources() override;
 	virtual SIZE_T GetTypeHash() const override;
 	virtual FPrimitiveViewRelevance	GetViewRelevance(const FSceneView* View) const override;
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
@@ -276,7 +319,8 @@ public:
 #endif
 	virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* PDI) override;
 
-	virtual uint32 GetMemoryFootprint() const override;
+	virtual uint32 GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
+	uint32 GetAllocatedSize() const;
 
 	// FSceneProxyBase interface.
 	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const override;
@@ -284,7 +328,7 @@ public:
 	virtual Nanite::FResourceMeshInfo GetResourceMeshInfo() const override;
 
 	/** Called on render thread to setup dynamic geometry for rendering */
-	void SetDynamicData_RenderThread(FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
+	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
 
 	void ResetPreviousTransforms_RenderThread();
 
@@ -306,6 +350,13 @@ public:
 		LCIs.Add(LCI);
 	}
 
+#if RHI_RAYTRACING
+	bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
+	bool IsRayTracingStaticRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingStaticRelevant(); }
+	bool HasRayTracingRepresentation() const override { return FGeometryCollectionSceneProxyBase::HasRayTracingRepresentation(); }
+	void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override { return FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(Collector, GetLocalToWorld(), GetUniformBuffer()); }
+#endif
+
 protected:
 	// TODO : Copy required data from UObject instead of using unsafe object pointer.
 	const UGeometryCollection* GeometryCollection = nullptr;
@@ -321,10 +372,6 @@ protected:
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
 
-	// TODO: Should probably calculate this on the materials array above instead of on the component
-	//       Null and !Opaque are assigned default material unlike the component material relevance.
-	FMaterialRelevance MaterialRelevance;
-
 	uint32 bCastShadow : 1;
 	uint32 bReverseCulling : 1;
 	uint32 bHasMaterialErrors : 1;
@@ -337,8 +384,6 @@ protected:
 
 	FInstanceSceneDataBuffers InstanceSceneDataBuffersImpl;
 
-	FGeometryCollectionDynamicData* DynamicData = nullptr;
-
 	// Geometry collection doesn't currently support baked light maps, so we use this simple empty light cache info for all nanite geometry collection proxies
 	class FEmptyLightCacheInfo : public FLightCacheInterface
 	{
@@ -349,6 +394,8 @@ protected:
 	};
 
 private:
+	void UpdateInstanceSceneDataBuffers(const FMatrix& PrimitiveLocalToWorld);
+
 	bool ShowCollisionMeshes(const FEngineShowFlags& EngineShowFlags) const;
 
 private:
