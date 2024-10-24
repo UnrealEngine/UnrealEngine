@@ -32,7 +32,6 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 
 	IDetailsViewPrivate* DetailsView = InOwnerTreeNode->GetDetailsView();
 	FDetailColumnSizeData& ColumnSizeData = DetailsView->GetColumnSizeData();
-	ObjectName = InArgs._ObjectName;
 	DisplayManager = DetailsView->GetDisplayManager();
 
 	if (DisplayManager.IsValid() && DisplayManager->GetDetailsViewStyle())
@@ -40,7 +39,10 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 		DetailsViewStyle = DisplayManager->GetDetailsViewStyle();
 	}
 
-	InitializeDisplayManager();
+	if (DisplayManager.IsValid())
+	{
+		DisplayManager->SetIsOuterCategory( !bIsInnerCategory );
+	}
 
 	PulseAnimation.AddCurve(0.0f, UE::PropertyEditor::Private::PulseAnimationLength, ECurveEaseFunction::CubicInOut);
 	CopyAction.ExecuteAction = FExecuteAction::CreateSP(this, &SDetailCategoryTableRow::OnCopyCategory);
@@ -108,12 +110,11 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 	}
 
 	OwnerTableViewWeak = InOwnerTableView;
-
-
-
+	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DisplayManager->CanConstructPropertyUpdatedWidgetBuilder())
 	{
+		TSharedPtr<FPropertyNode> Node = InOwnerTreeNode->GetPropertyNode();
 		FConstructPropertyUpdatedWidgetBuilderArgs Args;
 		Args.ResetToDefaultAction = FExecuteAction::CreateLambda( [this]
 		{
@@ -123,7 +124,7 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			}
 		});
 		Args.PropertyPath = nullptr;
-		Args.CategoryObjectName = ObjectName;
+		Args.Objects = InArgs._Objects;
 		
 		PropertyUpdatedWidgetBuilder = DisplayManager->ConstructPropertyUpdatedWidgetBuilder(Args);
 		if (PropertyUpdatedWidgetBuilder.IsValid())
@@ -176,26 +177,14 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
-			PropertyUpdatedWidgetBuilder.IsValid() ?
-								PropertyUpdatedWidgetBuilder->Bind_IsVisible(TAttribute<EVisibility>::CreateLambda([this]
-									{
-										return EVisibility::Visible;
-									})).GenerateWidget().ToSharedRef() :
-									SNullWidget::NullWidget
-			]
-			+SHorizontalBox::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-			DisplayManager.IsValid() ?
-				*FCategoryMenuComboButtonBuilder( DisplayManager.ToSharedRef() )
-				.Set_OnGetContent(FOnGetContent::CreateLambda([this]
-				{
-					const TSharedPtr<SWidget> Menu = DisplayManager->GetCategoryMenu(ObjectName);
-					return Menu.IsValid() ? Menu.ToSharedRef() : SNullWidget::NullWidget;
-				})) :
-				SNullWidget::NullWidget
+				PropertyUpdatedWidgetBuilder.IsValid() ?
+					PropertyUpdatedWidgetBuilder->
+						Bind_IsVisible(TAttribute<EVisibility>::CreateLambda([this]
+						{
+							return EVisibility::Visible;
+						}))
+						.GenerateWidget().ToSharedRef() :
+						SNullWidget::NullWidget
 			]
 			]
 			] 
@@ -586,13 +575,4 @@ FReply SDetailCategoryTableRow::OnMouseButtonDown(const FGeometry& MyGeometry, c
 FReply SDetailCategoryTableRow::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	return OnMouseButtonDown(InMyGeometry, InMouseEvent);
-}
-
-void SDetailCategoryTableRow::InitializeDisplayManager()
-{
-	if (DisplayManager.IsValid())
-	{
-		DisplayManager->SetCategoryObjectName( ObjectName );
-		DisplayManager->SetIsOuterCategory( !bIsInnerCategory );
-	}
 }

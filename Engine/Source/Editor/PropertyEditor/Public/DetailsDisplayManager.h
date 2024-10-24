@@ -47,13 +47,6 @@ public:
 	virtual bool ShouldShowCategoryMenu();
 
 	/**
-	 * Sets the name of the object defined by the currently active category
-	 *
-	 * @param InCategoryObjectName the name of the category object
-	 */
-	void SetCategoryObjectName(FName InCategoryObjectName);            
-
-	/**
 	 * Gets the category menu SWidget and returns a shared pointer to it
 	 *
 	 *  @param InCategoryObjectName the name of the category
@@ -164,11 +157,6 @@ protected:
 	 * The primary style key for the details view. 
 	 */
 	FDetailsViewStyleKey PrimaryStyleKey;
-	
-	/**
-	 * The name of the object defined by the currently active category
-	 */
-	FName CategoryObjectName;
 
 	/**
 	 * A bool indicating whether or not the currently active category is an outer category
@@ -191,5 +179,5 @@ struct FConstructPropertyUpdatedWidgetBuilderArgs
 	
 	FExecuteAction ResetToDefaultAction;
 	TSharedPtr<FPropertyPath> PropertyPath;
-	FName CategoryObjectName;
+	TArray<TWeakObjectPtr<UObject>>* Objects = nullptr;
 };

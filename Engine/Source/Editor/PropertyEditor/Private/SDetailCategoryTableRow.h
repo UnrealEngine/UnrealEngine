@@ -22,7 +22,7 @@ public:
 		, _WholeRowHeaderContent(false)
 		, _ShowBorder(true)
 		, _IsEmpty(false)
-		, _ObjectName(NAME_Name)
+		, _Objects(nullptr)
 	{}
 		SLATE_ARGUMENT(FText, DisplayName)
 		SLATE_ARGUMENT(bool, InnerCategory)
@@ -34,7 +34,7 @@ public:
 		* empty stub with no expansion arrow */
 		SLATE_ARGUMENT(bool, IsEmpty)
 		SLATE_ARGUMENT(TSharedPtr<FOnPasteFromText>, PasteFromText)
-		SLATE_ARGUMENT(FName, ObjectName)
+		SLATE_ARGUMENT(TArray<TWeakObjectPtr<UObject>>*, Objects)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedRef<FDetailTreeNode> InOwnerTreeNode, const TSharedRef<STableViewBase>& InOwnerTableView);
@@ -71,15 +71,9 @@ private:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
-	/** Initializes the @code TSharedPtr<FDetailsDisplayManager> DisplayManager @endcode for this category */
-	void InitializeDisplayManager();
-
 private:
 	/** Cached category name. */
 	FText DisplayName;
-
-	/** The name of the object that is specified by this category */
-	FName ObjectName;
 
 	/**
 	* The style of the details view. This holds information and methods to get things like the row border image,

@@ -124,7 +124,7 @@ public:
 		return NewPath;
 	}
 
-	TSharedRef< FPropertyPath > TrimRoot( const int32 AmountToTrim )
+	TSharedRef< FPropertyPath > TrimRoot( const int32 AmountToTrim ) const
 	{
 		TSharedRef< FPropertyPath > NewPath = MakeShareable( new FPropertyPath() );
 
