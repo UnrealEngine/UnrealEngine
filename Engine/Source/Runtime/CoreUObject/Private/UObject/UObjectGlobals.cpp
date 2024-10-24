@@ -4320,6 +4320,9 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 						if (P->IsInContainer(DefaultsClass))
 						{
 							P->CopyCompleteValue_InContainer(Obj, DefaultData);
+						#if WITH_EDITORONLY_DATA
+							SetUpPropertyInitializedFlag(DefaultData, P);
+						#endif
 						}
 					}
 				}

@@ -47,6 +47,11 @@ public:
 
 	bool HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex) const final
 	{
+		if (Property == InitializedValuesProperty || Property == SerializedValuesProperty)
+		{
+			return true;
+		}
+
 		if (const FProperty* FlagsProperty = GetPropertyValueFlagsProperty(Flags))
 		{
 			const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
@@ -66,6 +71,11 @@ public:
 
 	void SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex) const final
 	{
+		if (Property == InitializedValuesProperty || Property == SerializedValuesProperty)
+		{
+			return;
+		}
+
 		if (const FProperty* FlagsProperty = GetPropertyValueFlagsProperty(Flags))
 		{
 			const int32 PropertyIndex = CalculatePropertyIndex(this, Property, ArrayIndex);
@@ -797,6 +807,9 @@ namespace UE
 
 		Result->Bind();
 		Result->StaticLink(/*bRelinkExistingProperties*/true);
+		checkf(PropertyCount <= Result->TotalFieldCount,
+			TEXT("Type %s had %d properties after linking when at least %d are expected."),
+			*Result->GetPathName(), Result->TotalFieldCount, PropertyCount);
 		return Result;
 	}
 
