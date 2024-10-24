@@ -160,7 +160,10 @@ void FCacheCollectionDetails::OnCommitCacheName(const FText& InNewName, ETextCom
 		if(IsValidName(Collection, NewName))
 		{
 			UChaosCache* CurrCache = Collection->Caches[InIndex];
-			CurrCache->Rename(*NewName.ToString());
+			if (CurrCache)
+			{
+				CurrCache->Rename(*NewName.ToString());
+			}
 		}
 	}
 }
