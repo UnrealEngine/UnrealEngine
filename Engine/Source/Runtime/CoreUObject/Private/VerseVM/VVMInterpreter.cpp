@@ -1459,11 +1459,9 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			{
-				Context.RunInNativeContext(Failure, State.PC, State.Frame, TaskContext, [&] {
-					Result = (*NativeFunction->Thunk)(Context, Self, Args);
-				});
-			}
+			Context.RunInNativeContext(Failure, State.PC, State.Frame, TaskContext, [&] {
+				Result = (*NativeFunction->Thunk)(Context, Self, Args);
+			});
 			OP_RESULT_HELPER(Result);
 			DEF(Op.Dest, Result.Value);
 			return {FOpResult::Return};
@@ -1648,8 +1646,89 @@ class FInterpreter
 			InheritedClasses.Add(&CurrentArg.StaticCast<VClass>());
 		}
 
-		VClass& NewClass = VClass::New(Context, Op.Package.Get(), AttrIndicesValue, AttrsValue, ImportStruct, Op.Name.Get(), Op.UEMangledName.Get(), Op.bNative, Op.ClassKind, InheritedClasses, *Op.Constructor);
+		bool bNativeRepresentation = Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); });
+		VClass& NewClass = VClass::New(
+			Context, Op.Package.Get(),
+			AttrIndicesValue, AttrsValue, ImportStruct,
+			Op.Name.Get(), Op.UEMangledName.Get(), Op.bNativeBound, bNativeRepresentation, Op.ClassKind, InheritedClasses,
+			*Op.Constructor);
+
 		DEF(Op.Dest, NewClass);
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult BindNativeClassImpl(OpType& Op)
+	{
+		VValue ClassValue = GetOperand(Op.Class);
+		REQUIRE_CONCRETE(ClassValue);
+
+		VClass& Class = ClassValue.StaticCast<VClass>();
+		if (!Class.IsNativeRepresentation())
+		{
+			return {FOpResult::Return};
+		}
+
+		// TODO: Require concrete attribute values.
+
+		// Require concrete field types.
+		for (uint32 Index = 0; Index < Class.GetConstructor().NumEntries; ++Index)
+		{
+			VConstructor::VEntry& Entry = Class.GetConstructor().Entries[Index];
+			if (VPropertyType* FieldType = Entry.Type.Get())
+			{
+				FOpResult Result = RequireTypeConcrete(*FieldType);
+				if (Result.Kind != FOpResult::Return)
+				{
+					return Result;
+				}
+			}
+		}
+
+		// TODO: Allow native functions to require a concrete UClass before being called.
+		Class.GetOrCreateUEType<UStruct>(Context);
+		return {FOpResult::Return};
+	}
+
+	static FOpResult RequireTypeConcrete(VPropertyType& Type)
+	{
+		if (VClassPropertyType* ClassType = Type.DynamicCast<VClassPropertyType>())
+		{
+			REQUIRE_CONCRETE(ClassType->ClassValue.Get().Follow());
+		}
+		else if (VTuplePropertyType* TupleType = Type.DynamicCast<VTuplePropertyType>())
+		{
+			VTupleType* Tuple = TupleType->GetType();
+			for (uint32 Index = 0; Index < Tuple->NumElements; Index++)
+			{
+				FOpResult Result = RequireTypeConcrete(*Tuple->GetElementTypes()[Index]);
+				if (Result.Kind != FOpResult::Return)
+				{
+					return Result;
+				}
+			}
+		}
+		else if (VArrayPropertyType* ArrayType = Type.DynamicCast<VArrayPropertyType>())
+		{
+			FOpResult Result = RequireTypeConcrete(*ArrayType->Inner);
+			if (Result.Kind != FOpResult::Return)
+			{
+				return Result;
+			}
+		}
+		else if (VMapPropertyType* MapType = Type.DynamicCast<VMapPropertyType>())
+		{
+			FOpResult KeyResult = RequireTypeConcrete(*MapType->Key);
+			if (KeyResult.Kind != FOpResult::Return)
+			{
+				return KeyResult;
+			}
+			FOpResult ValueResult = RequireTypeConcrete(*MapType->Inner);
+			if (ValueResult.Kind != FOpResult::Return)
+			{
+				return ValueResult;
+			}
+		}
 		return {FOpResult::Return};
 	}
 
@@ -1673,13 +1752,13 @@ class FInterpreter
 		VUniqueStringSet& ArchetypeFields = *Op.Fields.Get();
 
 		// UObject/VNativeStruct or VObject?
-		bool bNative = Class.IsOrInheritsNative();
-		if (!bNative && !Class.IsStruct())
+		bool bNativeRepresentation = Class.IsNativeRepresentation();
+		if (!bNativeRepresentation && !Class.IsStruct())
 		{
 			const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
-			bNative = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
+			bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
 		}
-		if (bNative)
+		if (bNativeRepresentation)
 		{
 			if (!Class.IsStruct())
 			{
@@ -2267,6 +2346,7 @@ class FInterpreter
 				OP_IMPL(MapKey)
 				OP_IMPL(MapValue)
 				OP_IMPL(NewClass)
+				OP_IMPL(BindNativeClass)
 				OP_IMPL(LoadField)
 				OP_IMPL(LoadFieldFromSuper)
 				OP_IMPL(UnifyField)
@@ -2798,6 +2878,7 @@ class FInterpreter
 						OP_IMPL(MapKey)
 						OP_IMPL(MapValue)
 						OP_IMPL(NewClass)
+						OP_IMPL(BindNativeClass)
 						OP_IMPL(LoadField)
 						OP_IMPL(LoadFieldFromSuper)
 						OP_IMPL(UnifyField)

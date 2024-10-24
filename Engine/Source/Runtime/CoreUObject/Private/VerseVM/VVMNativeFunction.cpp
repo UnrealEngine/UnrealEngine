@@ -58,8 +58,16 @@ void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
 {
 	// Function names are decorated twice: Once with the scope path they are defined in,
-	// and once with the scope path of their base definition (usually these two are the same)
-	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(VNativeFunction::DecoratedName(VerseScopePath, DecoratedName).ToView());
+	// and once with the scope path of their base definition (usually these two are the same).
+	//
+	// Native functions only support a flat list of arguments. To support features like tuple unpacking
+	// or named/optional parameters, they may be wrapped in a bytecode entry point. The native function
+	// itself lives at a Verse path nested underneath the public entry point:
+	//
+	// Wrapper: (/Verse/path/to/function/definition:)(/Verse/path/to/overridden/function:)FunctionName(...)
+	// Native:  (/Verse/path/to/function/definition/(/Verse/path/to/overridden/function:)FunctionName(...):)Native
+	TUtf8StringBuilder<Names::DefaultNameLength> Name = Names::GetDecoratedName(VerseScopePath, DecoratedName, DecoratorString);
+	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(Name.ToView());
 	if (!ensure(Function))
 	{
 		return;

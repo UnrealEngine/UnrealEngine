@@ -41,17 +41,6 @@ struct VNativeFunction : VHeapValue
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VValue> Self;
 
-	// We decorate native function differently, ie`(<decorated_func>:)Native`, to differentiate them from normal VFunctions
-	// This is needed in the VM as a VNativeFunction can have a 'wrapping' VFunction with the same path/name
-	//
-	// ie:
-	// Native  --> ((/Verse.org/Tests/VerseTestScriptCmd/TestNestedNamedTupleParameters:)(/Verse.org/Tests/VerseTestScriptCmd/TestNestedNamedTupleParameters:)SumTwo(:?X:int = ...,:?Y:int = ...):)Native
-	// Wrapper --> (/Verse.org/Tests/VerseTestScriptCmd/TestNestedNamedTupleParameters:)(/Verse.org/Tests/VerseTestScriptCmd/TestNestedNamedTupleParameters:)SumTwo(:?X:int = ...,:?Y:int = ...)
-	static TStringBuilderWithBuffer<UTF8CHAR, Names::DefaultNameLength> DecoratedName(FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName)
-	{
-		return TStringBuilderWithBuffer<UTF8CHAR, Names::DefaultNameLength>(InPlace, '(', Names::GetDecoratedName(VerseScopePath, DecoratedName).ToView(), ":)", DecoratorString);
-	}
-
 	static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf = VValue())
 	{
 		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, InName, InSelf);

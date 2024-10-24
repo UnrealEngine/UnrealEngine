@@ -130,9 +130,9 @@ struct VClass : VNamedType
 	};
 
 	EKind GetKind() const { return Kind; }
+	bool IsNativeRepresentation() const { return bNativeRepresentation; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
-	bool IsNativeStruct() const { return IsNative() && IsStruct(); }
-	bool IsOrInheritsNative() const { return IsNative() || bInheritsNative; }
+	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 
 	// Fetches the class name from the full class name
 	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
@@ -180,12 +180,10 @@ public:
 	 * @param Inherited     An array of base classes, in order of inheritance.
 	 * @param Constructor   The sequence of fields and blocks in the class body.
 	 */
-	static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
+	static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNativeBound, bool bNativeRepresentation, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
 
 private:
-	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
-
-	static bool InheritsNative(const TArray<VClass*>& Inherited);
+	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
@@ -203,9 +201,9 @@ private:
 	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty);
 	void ValidateShape();
 
-	EKind Kind;
+	bool bNativeRepresentation;
 
-	bool bInheritsNative;
+	EKind Kind;
 
 	// Super classes and interfaces. The single superclass is always first.
 	uint32 NumInherited;

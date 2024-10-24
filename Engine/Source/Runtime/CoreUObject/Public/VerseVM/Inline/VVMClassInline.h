@@ -128,10 +128,10 @@ inline VConstructor& VClass::GetConstructor() const
 	return *Constructor.Get();
 }
 
-inline VClass& VClass::New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor)
+inline VClass& VClass::New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNativeBound, bool bNativeRepresentation, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor)
 {
 	const size_t NumBytes = offsetof(VClass, Inherited) + Inherited.Num() * sizeof(Inherited[0]);
-	return *new (Context.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(Context, Scope, AttributeIndices, Attributes, ImportStruct, Name, UEMangledName, bNative, Kind, Inherited, Constructor);
+	return *new (Context.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(Context, Scope, AttributeIndices, Attributes, ImportStruct, Name, UEMangledName, bNativeBound, bNativeRepresentation, Kind, Inherited, Constructor);
 }
 
 } // namespace Verse

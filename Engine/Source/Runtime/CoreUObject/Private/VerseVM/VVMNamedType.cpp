@@ -37,14 +37,14 @@ FUtf8StringView VNamedType::GetBaseName() const
 	return ScratchName;
 }
 
-VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNative)
+VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNativeBound)
 	: VType(Context, EmergentType)
 	, Scope(Context, InScope)
 	, AttributeIndices(Context, InAttributeIndices)
 	, Attributes(Context, InAttributes)
 	, Name(Context, InName)
 	, UEMangledName(Context, InUEMangledName)
-	, bNative(bInNative)
+	, bNativeBound(bInNativeBound)
 {
 	if (InImportType != nullptr)
 	{

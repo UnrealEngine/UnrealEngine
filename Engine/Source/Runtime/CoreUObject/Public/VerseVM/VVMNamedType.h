@@ -23,7 +23,7 @@ struct VNamedType : VType
 	FUtf8StringView GetUEMangledName() const { return UEMangledName.Get() != nullptr ? UEMangledName->AsStringView() : FUtf8StringView(); }
 	COREUOBJECT_API FUtf8StringView GetBaseName() const;
 	VPackage* GetScope() const { return Scope.Get(); }
-	bool IsNative() const { return bNative; }
+	bool IsNativeBound() const { return bNativeBound; }
 
 	bool HasUEType() const { return !!AssociatedUEType; }
 	template <class SubTypeOfUStruct>
@@ -32,7 +32,7 @@ struct VNamedType : VType
 	SubTypeOfUStruct* GetUETypeChecked() const; // Fails if it's not there
 
 protected:
-	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNative);
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNativeBound);
 
 	COREUOBJECT_API void SetUEType(FAllocationContext Context, UField* UEType);
 
@@ -60,7 +60,7 @@ private:
 	TWriteBarrier<VArray> Name;
 	TWriteBarrier<VArray> UEMangledName;
 
-	bool bNative;
+	bool bNativeBound;
 
 	/// An associated UClass/UScriptStruct/UEnum allows this VNamedType to create UObject/VNativeStruct/FEnumProperty instances
 	TWriteBarrier<VValue> AssociatedUEType;

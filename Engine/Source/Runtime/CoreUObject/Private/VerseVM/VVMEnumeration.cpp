@@ -71,7 +71,7 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	UVerseEnum* UeEnum = NewObject<UVerseEnum>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
 	SetUEType(Context, UeEnum);
 	UeEnum->Enumeration.Set(Context, this);
-	if (IsNative())
+	if (IsNativeBound())
 	{
 		UeEnum->VerseEnumFlags |= EVerseEnumFlags::NativeBound;
 	}

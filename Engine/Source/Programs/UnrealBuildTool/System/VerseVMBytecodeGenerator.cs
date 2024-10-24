@@ -983,10 +983,14 @@ namespace UnrealBuildTool
 				.Arg("ImportStruct", Role.Immediate, Arity.Optional, "VValue")
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VArray")
 				.Arg("UEMangledName", Role.Immediate, Arity.Fixed, "VArray")
-				.Const("bNative", CppType.Bool)
+				.Const("bNativeBound", CppType.Bool)
 				.Const("ClassKind", CppType.ClassKind)
 				.Arg("Inherited", Role.Use, Arity.Variadic)
 				.Arg("Constructor", Role.Immediate, Arity.Fixed, "VConstructor")
+				.Suspends();
+
+			Inst("BindNativeClass")
+				.Arg("Class", Role.Use)
 				.Suspends();
 
 			Inst("NewObject")
