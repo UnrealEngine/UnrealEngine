@@ -1012,7 +1012,7 @@ void USocialUser::JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& 
 	{
 		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		PartyInterface->ClearInvitations(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), *GetUserId(ESocialSubsystem::Primary), nullptr);
-		OnPartyInviteAcceptedInternal(PartyTypeId, SentInvite->GetPlatformData());
+		OnPartyInviteAcceptedInternal(PartyTypeId, *SentInvite);
 	}
 }
 
@@ -1426,7 +1426,7 @@ void USocialUser::OnPresenceChangedInternal(ESocialSubsystem SubsystemType)
 	OnUserPresenceChanged().Broadcast(SubsystemType);
 }
 
-void USocialUser::OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const FString& InviteMetadata) const
+void USocialUser::OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const IOnlinePartyJoinInfo& Invite) const
 {
 	// Call deprecated method
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
