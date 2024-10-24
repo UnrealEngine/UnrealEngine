@@ -259,6 +259,11 @@ namespace BuildPatchServices
 		// we just lock around it since it's tiny.
 		UE::FMutex DownloadRequirementLock;
 
+		// Instead of reporting file progress on write (which jumps by the write buffer), advance as
+		// we fill the write buffer.
+		uint64 FileProgress = 0;
+		UE::FMutex FileProgressLock;
+
 		TArray<FEvent*> ThreadWakeups;
 		TArray<TArray<IConstructorChunkSource::FRequestProcessFn>> ThreadJobPostings;
 		TArray<UE::FMutex> ThreadJobPostingLocks;
