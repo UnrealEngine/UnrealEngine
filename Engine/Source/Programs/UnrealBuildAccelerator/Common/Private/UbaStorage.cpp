@@ -154,6 +154,7 @@ namespace uba
 				ce.lock.LeaveWrite();
 				break;
 			}
+			UBA_ASSERT(ce.key != CasKeyZero);
 			toDelete.push_back({*it, ce.size});
 
 			m_casEvictedBytes += ce.size;
@@ -1562,7 +1563,7 @@ namespace uba
 			{
 				FileEntry& fileEntry = pair.second;
 				SCOPED_READ_LOCK(fileEntry.lock, entryLock);
-				if (fileEntry.casKey == CasKeyZero)
+				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0)
 					continue;
 				writer.WriteStringKey(pair.first);
 				writer.WriteU64(fileEntry.size);

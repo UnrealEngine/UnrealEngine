@@ -195,7 +195,7 @@ namespace uba
 		struct FileEntry
 		{
 			ReaderWriterLock lock;
-			CasKey casKey = CasKeyZero;
+			CasKey casKey;
 			u64 size = 0;
 			u64 lastWritten = 0;
 			bool verified = false;

@@ -291,12 +291,11 @@ namespace uba
 			{
 				StringBuffer<> fileName;
 				FixPath(kiIt, workingDir.c_str(), u32(workingDir.size()), fileName);
+				StringKey fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName);
 
 				// Make sure cas entry exists and caskey is calculated (cas content creation is deferred in case client already has it)
 				CasKey casKey;
-				bool deferCreation = true;
-				bool fileIsCompressed = false;
-				if (!m_storage.StoreCasFile(casKey, fileName.data, CasKeyZero, deferCreation, fileIsCompressed) || casKey == CasKeyZero)
+				if (!StoreCasFile(casKey, fileNameKey, fileName.data) || casKey == CasKeyZero)
 					continue;
 
 				auto& ki = keys[keysIndex++];
@@ -306,9 +305,6 @@ namespace uba
 
 
 				// Update name to hash table
-				if (CaseInsensitiveFs)
-					fileName.MakeLower();
-				StringKey fileNameKey = ToStringKey(fileName);
 				SCOPED_WRITE_LOCK(m_nameToHashLookupLock, lock);
 				CasKey& lookupCasKey = m_nameToHashLookup[fileNameKey];
 				if (lookupCasKey != casKey)

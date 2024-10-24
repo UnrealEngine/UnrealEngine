@@ -1364,7 +1364,7 @@ namespace uba
 			GetCurrentDirectoryW(workingDir);
 			workingDir.EnsureEndsWithSlash();
 		}
-		FixPath2(filePath, workingDir.data, workingDir.count, fixedFilePath.data, fixedFilePath.capacity, &fixedFilePath.count);
+		FixPath(filePath, workingDir.data, workingDir.count, fixedFilePath);
 
 		StringKey dirKey;
 		StringBuffer<> dirNameForHash;
@@ -1377,11 +1377,21 @@ namespace uba
 		StringKeyHasher hasher;
 		hasher.Update(dirNameForHash.data, dirNameForHash.count);
 
-		StringBuffer<128> baseFileNameForHash;
+		StringBuffer<> baseFileNameForHash;
 		baseFileNameForHash.Append(baseFileName);
 		if (CaseInsensitiveFs)
 			baseFileNameForHash.MakeLower();
-		return ToStringKey(hasher, baseFileNameForHash.data, baseFileNameForHash.count);
+		StringKey result = ToStringKey(hasher, baseFileNameForHash.data, baseFileNameForHash.count);
+
+#if UBA_DEBUG
+		StringBuffer<> testPath(fixedFilePath);
+		if (CaseInsensitiveFs)
+			testPath.MakeLower();
+		StringKey testKey = ToStringKeyLower(testPath);
+		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), fixedFilePath.data);
+#endif
+
+		return result;
 	}
 
 	bool Session::RegisterNewFile(const tchar* filePath)
@@ -2520,13 +2530,13 @@ namespace uba
 			{
 				FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
 				if (fileHandle == InvalidFileHandle)
-					return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
+					return m_logger.Error(TC("[RegisterVirtualFileInternal] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
 				auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
 				insres.first->second = CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, 0, sourceFile);
 			}
 			mappingHandle = insres.first->second;
 			if (!mappingHandle.IsValid())
-				return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileMapping for %s failed (%s)"), sourceFile, LastErrorToText().data);
+				return m_logger.Error(TC("[RegisterVirtualFileInternal] CreateFileMapping for %s failed (%s)"), sourceFile, LastErrorToText().data);
 		}
 
 
