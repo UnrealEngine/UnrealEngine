@@ -64,9 +64,11 @@
 #define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 #define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
+template <typename FuncType> class TFunction;  // Should be replaced with `std::function`
 #else
 #include <HAL/Platform.h>
 #include <HAL/PlatformMemory.h>
+#include <Templates/Function.h>
 #include <Templates/UnrealTemplate.h>
 #define UE_AUTORTFM_API CORE_API
 #define UE_AUTORTFM_FORCEINLINE FORCEINLINE
@@ -80,10 +82,6 @@
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
 #undef UE_AUTORTFM_FORCEINLINE
 #define UE_AUTORTFM_FORCEINLINE inline
-#endif
-
-#if UE_AUTORTFM
-template<typename FuncType> class TFunction;
 #endif
 
 #define UE_AUTORTFM_UNUSED(UNUSEDVAR) (void)UNUSEDVAR
