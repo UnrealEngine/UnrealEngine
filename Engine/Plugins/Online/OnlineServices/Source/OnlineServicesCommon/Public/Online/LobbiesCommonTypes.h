@@ -113,9 +113,9 @@ struct FLobbyInternal : public FLobby
 */
 struct FLobbyMemberInternal : public FLobbyMember
 {
-	FLobbyMemberInternal(const TSharedRef<const FSchemaRegistry>& SchemaRegistry)
+	FLobbyMemberInternal(const TSharedRef<const FSchemaRegistry>& SchemaRegistry, const FSchemaId& DerivedSchemaId = FSchemaId())
 		: FLobbyMember()
-		, SchemaData(FSchemaId(), LobbyBaseSchemaId, LobbyMemberSchemaCategoryId, SchemaRegistry, Attributes)
+		, SchemaData(DerivedSchemaId, LobbyBaseSchemaId, LobbyMemberSchemaCategoryId, SchemaRegistry, Attributes)
 	{
 	}
 

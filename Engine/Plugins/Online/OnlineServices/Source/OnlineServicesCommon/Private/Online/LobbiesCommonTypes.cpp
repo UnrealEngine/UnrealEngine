@@ -443,8 +443,8 @@ TOnlineResult<FLobbyClientDataPrepareClientChanges> FLobbyClientData::PrepareCli
 			}
 			else
 			{
-				// New member, create an entry for them.
-				TSharedRef<FLobbyMemberInternal> NewMemberData = MakeShared<FLobbyMemberInternal>(SchemaRegistry);
+				// New member who does not have a service snapshot, create an entry for them using the current lobby schema.
+				TSharedRef<FLobbyMemberInternal> NewMemberData = MakeShared<FLobbyMemberInternal>(SchemaRegistry, LobbySchemaId);
 				NewMemberData->AccountId = Params.LocalAccountId;
 				NewPreparedClientChanges.JoiningLocalMember = NewMemberData;
 				PreparingMemberData = &NewMemberData.Get();
@@ -637,7 +637,7 @@ FLobbyClientDataCommitClientChanges::Result FLobbyClientData::CommitClientChange
 			AddMember(JoinedMember);
 
 			// Commit attribute changes.
-			JoinedMember->SchemaData.CommitServiceSnapshot();
+			JoinedMember->SchemaData.CommitClientChanges();
 
 			// Send join notification for the local user.
 			if (bDispatchNotifications && !bWasAlreadyJoined)
