@@ -331,6 +331,7 @@ void FMaterialCachedExpressionData::UpdateForLayerFunctions(const FMaterialCache
 void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedExpressionContext& Context, TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, EMaterialParameterAssociation Association, int32 ParameterIndex)
 {
 	check(EditorOnlyData);
+	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
 
 	for (UMaterialExpression* Expression : Expressions)
 	{
@@ -526,6 +527,10 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 				if (AttributeInput.Expression)
 				{
 					SetPropertyConnected(MaterialProperty);
+					if (Guid == FirstPersonInterpolationAlphaGuid)
+					{
+						bHasFirstPersonOutput = true;
+					}
 				}
 			}
 		}
