@@ -7,14 +7,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionSubstrate.h"
-#include "Materials/MaterialExpressionSetMaterialAttributes.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionBentNormalCustomOutput.h"
-#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
-#include "Materials/MaterialExpressionTangentOutput.h"
-#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
-#include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "SubstrateDefinitions.h"
 
@@ -109,13 +101,10 @@ int32 FMaterialAttributeDefintion::CompileDefaultValue(FMaterialCompiler* Compil
 //////////////////////////////////////////////////////////////////////////
 
 FMaterialCustomOutputAttributeDefintion::FMaterialCustomOutputAttributeDefintion(
-	const FGuid& InAttributeID, UClass* InExpressionClass, const FString& InAttributeName, const FString& InFunctionName, int32 InOutputIndex, bool bInNeedsPreviousFrameEvaluation, EMaterialProperty InProperty,
+	const FGuid& InAttributeID, const FString& InAttributeName, const FString& InFunctionName, EMaterialProperty InProperty,
 	EMaterialValueType InValueType, const FVector4& InDefaultValue, EShaderFrequency InShaderFrequency, MaterialAttributeBlendFunction InBlendFunction /*= nullptr*/)
 	: FMaterialAttributeDefintion(InAttributeID, InAttributeName, InProperty, InValueType, InDefaultValue, InShaderFrequency, INDEX_NONE, false, InBlendFunction)
-	, CustomOutputExpressionStaticClass(InExpressionClass)
 	, FunctionName(InFunctionName)
-	, OutputIndex(InOutputIndex)
-	, bNeedsPreviousFrameEvaluation(bInNeedsPreviousFrameEvaluation)
 {
 }
 
@@ -225,67 +214,6 @@ EShaderFrequency FMaterialAttributeDefinitionMap::GetShaderFrequency(const FGuid
 	return Attribute->ShaderFrequency;
 }
 
-int32 FMaterialAttributeDefinitionMap::GetIndex(EMaterialProperty Property)
-{
-	if (Property == MP_CustomOutput || Property == MP_MAX)
-	{
-		return INDEX_NONE;
-	}
-	return static_cast<int32>(Property);
-}
-
-int32 FMaterialAttributeDefinitionMap::GetIndex(const FGuid& AttributeID)
-{
-	if (FMaterialAttributeDefintion* Attribute = GMaterialPropertyAttributesMap.Find(AttributeID))
-	{
-		if (Attribute->Property == MP_CustomOutput)
-		{
-			const int32 CustomIndex = GMaterialPropertyAttributesMap.CustomAttributes.IndexOfByPredicate([Attribute](const FMaterialCustomOutputAttributeDefintion& A) { return A.AttributeID == Attribute->AttributeID; });
-			const int32 ResultIndex = MP_MAX + CustomIndex;
-			return ResultIndex;
-		}
-		else if (Attribute->Property != MP_MAX)
-		{
-			return static_cast<int32>(Attribute->Property);
-		}
-	}
-	return INDEX_NONE;
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetBitmask(EMaterialProperty Property)
-{
-	const int32 Index = FMaterialAttributeDefinitionMap::GetIndex(Property);
-	if (Index != INDEX_NONE)
-	{
-		const uint64 Result = 1ull << static_cast<uint32>(Index);
-		return Result;
-	}
-	return 0;
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetBitmask(const FGuid& AttributeID)
-{
-	const int32 Index = FMaterialAttributeDefinitionMap::GetIndex(AttributeID);
-	if (Index != INDEX_NONE)
-	{
-		const uint64 Result = 1ull << static_cast<uint32>(Index);
-		return Result;
-	}
-	return 0;
-}
-
-bool FMaterialAttributeDefinitionMap::IsAttributeInBitmask(uint64 Bitmask, EMaterialProperty Property)
-{
-	const uint64 AttributeMask = GetBitmask(Property);
-	return (AttributeMask & Bitmask) != 0;
-}
-
-bool FMaterialAttributeDefinitionMap::IsAttributeInBitmask(uint64 Bitmask, const FGuid& AttributeID)
-{
-	const uint64 AttributeMask = GetBitmask(AttributeID);
-	return (AttributeMask & Bitmask) != 0;
-}
-
 /** Returns the attribute ID for a matching material property */
 FGuid FMaterialAttributeDefinitionMap::GetID(EMaterialProperty Property)
 {
@@ -376,12 +304,11 @@ void FMaterialAttributeDefinitionMap::InitializeAttributeMap()
 	Add(FGuid(0xA0119D44, 0xC456450D, 0x9C39C933, 0x1F72D8D1), TEXT("TessellationMultiplier"), MP_TessellationMultiplier_DEPRECATED, MCT_Float, FVector4(1, 0, 0, 0), SF_Vertex, INDEX_NONE, bHideAttribute);
 
 	// UMaterialExpression custom outputs
-	AddCustomAttribute(FGuid(0xfbd7b46e, 0xb1234824, 0xbde76b23, 0x609f984c), UMaterialExpressionBentNormalCustomOutput::StaticClass(), "BentNormal", "GetBentNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xAA3D5C04, 0x16294716, 0xBBDEC869, 0x6A27DD72), UMaterialExpressionClearCoatNormalCustomOutput::StaticClass(), "ClearCoatBottomNormal", "ClearCoatBottomNormal", 0, MCT_Float3, FVector4(0, 0, 1, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0x8EAB2CB2, 0x73634A24, 0x8CD14F47, 0x3F9C8E55), UMaterialExpressionTangentOutput::StaticClass(), "CustomEyeTangent", "GetTangentOutput", 0, MCT_Float3, FVector4(0, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xF2D8C70E, 0x42ECA0D1, 0x4652D0AD, 0xB785A065), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "TransmittanceColor", "GetThinTranslucentMaterialOutput", 0, MCT_Float3, FVector4(0.5, 0.5, 0.5, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xAAA1D0E0, 0xE312458E, 0xF3556BAD, 0xA01277CD), UMaterialExpressionThinTranslucentMaterialOutput::StaticClass(), "ThinTranslucentSurfaceCoverage", "GetThinTranslucentMaterialOutput", 1, MCT_Float, FVector4(1, 0, 0, 0), SF_Pixel);
-	AddCustomAttribute(FGuid(0xDB380E51, 0xBDED47B6, 0xB185A8BE, 0x8EACBFA4), UMaterialExpressionFirstPersonOutput::StaticClass(), "FirstPersonInterpolationAlpha", "GetFirstPersonOutput", 0, MCT_Float, FVector4(1, 0, 0, 0), SF_Vertex, true /*bNeedsPreviousFrameEvaluation*/);
+	AddCustomAttribute(FGuid(0xfbd7b46e, 0xb1234824, 0xbde76b23, 0x609f984c), "BentNormal", "GetBentNormal", MCT_Float3, FVector4(0, 0, 1, 0));
+	AddCustomAttribute(FGuid(0xAA3D5C04, 0x16294716, 0xBBDEC869, 0x6A27DD72), "ClearCoatBottomNormal", "ClearCoatBottomNormal", MCT_Float3, FVector4(0, 0, 1, 0));
+	AddCustomAttribute(FGuid(0x8EAB2CB2, 0x73634A24, 0x8CD14F47, 0x3F9C8E55), "CustomEyeTangent", "GetTangentOutput", MCT_Float3, FVector4(0, 0, 0, 0));
+	AddCustomAttribute(FGuid(0xF2D8C70E, 0x42ECA0D1, 0x4652D0AD, 0xB785A065), "TransmittanceColor", "GetThinTranslucentMaterialOutput0", MCT_Float3, FVector4(0.5, 0.5, 0.5, 0));
+	AddCustomAttribute(FGuid(0xAAA1D0E0, 0xE312458E, 0xF3556BAD, 0xA01277CD), "ThinTranslucentSurfaceCoverage", "GetThinTranslucentMaterialOutput1", MCT_Float, FVector4(1, 0, 0, 0));
 }
 
 void FMaterialAttributeDefinitionMap::Add(const FGuid& AttributeID, const FString& AttributeName, EMaterialProperty Property,
@@ -602,22 +529,12 @@ void FMaterialAttributeDefinitionMap::AppendDDCKey(FShaderKeyGenerator& KeyGen)
 	KeyGen.Append(DDCString);
 }
 
-void FMaterialAttributeDefinitionMap::AddCustomAttribute(
-	const FGuid& AttributeID,
-	UClass* ExpressionClass,
-	const FString& AttributeName,
-	const FString& FunctionName,
-	int32 OutputIndex,
-	EMaterialValueType ValueType,
-	const FVector4& DefaultValue, 
-	EShaderFrequency ShaderFrequency,
-	bool bNeedsPreviousFrameEvaluation,
-	MaterialAttributeBlendFunction BlendFunction /*= nullptr*/)
+void FMaterialAttributeDefinitionMap::AddCustomAttribute(const FGuid& AttributeID, const FString& AttributeName, const FString& FunctionName, EMaterialValueType ValueType, const FVector4& DefaultValue, MaterialAttributeBlendFunction BlendFunction /*= nullptr*/)
 {
 	// Make sure that we init CustomAttributes before DDCString is initialized (before first shader load)
 	check(GMaterialPropertyAttributesMap.AttributeDDCString.Len() == 0);
 
-	FMaterialCustomOutputAttributeDefintion UserAttribute(AttributeID, ExpressionClass, AttributeName, FunctionName, OutputIndex, bNeedsPreviousFrameEvaluation, MP_CustomOutput, ValueType, DefaultValue, ShaderFrequency, BlendFunction);
+	FMaterialCustomOutputAttributeDefintion UserAttribute(AttributeID, AttributeName, FunctionName, MP_CustomOutput, ValueType, DefaultValue, SF_Pixel, BlendFunction);
 #if DO_CHECK
 	for (auto& Attribute : GMaterialPropertyAttributesMap.AttributeMap)
 	{
@@ -680,68 +597,6 @@ void FMaterialAttributeDefinitionMap::GetCustomAttributeList(TArray<FMaterialCus
 		CustomAttributeList.Add(Attribute);
 	}
 }
-
-#if WITH_EDITOR
-uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions)
-{
-	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(TConstArrayView<UMaterialExpression*> Expressions)
-{
-	return GetConnectedMaterialAttributesBitmask_Internal(Expressions);
-}
-
-template<typename ExpressionsArrayType>
-inline uint64 FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask_Internal(const ExpressionsArrayType& Expressions)
-{
-	uint64 Out = 0ull;
-	for (const UMaterialExpression* Expression : Expressions)
-	{
-		if (Expression)
-		{
-			if (Expression->IsA(UMaterialExpressionSetMaterialAttributes::StaticClass()))
-			{
-				const UMaterialExpressionSetMaterialAttributes* Attr = Cast<UMaterialExpressionSetMaterialAttributes>(Expression);
-				Out |= Attr->GetConnectedInputs();
-			}
-			else if (Expression->IsA(UMaterialExpressionMakeMaterialAttributes::StaticClass()))
-			{
-				const UMaterialExpressionMakeMaterialAttributes* Attr = Cast<UMaterialExpressionMakeMaterialAttributes>(Expression);
-				Out |= Attr->GetConnectedInputs();
-			}
-			else if (Expression->IsA(UMaterialExpressionMaterialFunctionCall::StaticClass()))
-			{
-				const UMaterialExpressionMaterialFunctionCall* Attr = Cast<UMaterialExpressionMaterialFunctionCall>(Expression);
-				if (Attr->MaterialFunction)
-				{
-					Out |= GetConnectedMaterialAttributesBitmask(Attr->MaterialFunction->GetExpressions());
-				}
-			}
-		}
-	}
-	return Out;
-}
-
-uint64 FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(TConstArrayView<UMaterialExpressionCustomOutput*> Expressions)
-{
-	uint64 Out = 0ull;
-	for (const UMaterialExpressionCustomOutput* Expression : Expressions)
-	{
-		if (Expression)
-		{
-			for (auto& Attribute : GMaterialPropertyAttributesMap.CustomAttributes)
-			{
-				if (Expression->IsA(Attribute.CustomOutputExpressionStaticClass))
-				{
-					Out |= GetBitmask(Attribute.AttributeID);
-				}
-			}
-		}
-	}
-	return Out;
-}
-#endif // WITH_EDITOR
 
 void FMaterialAttributeDefinitionMap::GetAttributeNameToIDList(TArray<TPair<FString, FGuid>>& NameToIDList)
 {

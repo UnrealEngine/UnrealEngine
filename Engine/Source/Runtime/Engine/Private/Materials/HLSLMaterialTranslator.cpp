@@ -1038,83 +1038,6 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 	}
 }
 
-uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 CustomOutputNodeBitmask)
-{
-	// Some proxies return null for this. But the main one we are interested in doesn't.
-	UMaterialInterface* MatIf = Material->GetMaterialInterface();
-	if (!IsValid(MatIf))
-	{
-		return 0;
-	}
-
-	UMaterial* BaseMaterial = MatIf->GetMaterial();
-	if (!BaseMaterial->bUseMaterialAttributes)
-	{
-		return 0;
-	}
-
-	// Get all expressions in the input chain of the MaterialAttributes output and create a bitmask of all connected attributes, including custom outputs.
-	TArray<UMaterialExpression*> InputExpressions;
-	BaseMaterial->GetExpressionsInPropertyChain(MP_MaterialAttributes, InputExpressions, &StaticParameters, ERHIFeatureLevel::Num, EMaterialQualityLevel::Num, ERHIShadingPath::Num, true /*bInRecurseIntoMaterialFunctions*/);
-	const uint64 AttributesBitmask = FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(InputExpressions);
-
-	// Get a list of all custom output attribute definitions.
-	static TArray<FMaterialCustomOutputAttributeDefintion> CustomAttributes;
-	if (CustomAttributes.IsEmpty())
-	{
-		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttributes);
-	}
-
-	uint64 ProcessedCustomOutputsMask = 0;
-
-	// Iterate over all supported custom outputs and compile them if they're set in the bitmask. Based on the logic in CompileCustomOutputs().
-	for (const FMaterialCustomOutputAttributeDefintion& CustomAttribute : CustomAttributes)
-	{
-		const uint64 CustomAttributeBit = FMaterialAttributeDefinitionMap::GetBitmask(CustomAttribute.AttributeID);
-		if ((CustomAttributeBit & AttributesBitmask) == 0)
-		{
-			continue;
-		}
-
-		if ((CustomOutputNodeBitmask & FMaterialAttributeDefinitionMap::GetBitmask(CustomAttribute.AttributeID)) != 0)
-		{
-			UE_LOG(LogMaterial, Warning, TEXT("The material sets custom output '%s' using both MaterialAttributes and a custom output node! The value set via MaterialAttributes will be ignored."), *CustomAttribute.AttributeName);
-			continue;
-		}
-
-		const int32 NumOutputs = 1; // TODO: Properly support custom output nodes with more than one output. Currently all of the supported custom outputs just require the define to have a value > 0.
-		const FString FunctionNameUpper = CustomAttribute.FunctionName.ToUpper();
-		ResourcesString += FString::Printf(TEXT("#ifndef NUM_MATERIAL_OUTPUTS_%s\n#define NUM_MATERIAL_OUTPUTS_%s %d\n#endif\n"), *FunctionNameUpper, *FunctionNameUpper, NumOutputs);
-
-		const int32 NumEvaluations = CustomAttribute.bNeedsPreviousFrameEvaluation ? 2 : 1;
-		const bool bCachedCompilingPreviousFrame = bCompilingPreviousFrame;
-
-		for (int32 PreviousFrameEvaluation = 0; PreviousFrameEvaluation < NumEvaluations; PreviousFrameEvaluation++)
-		{
-			{
-				ClearFunctionStack(CustomAttribute.ShaderFrequency);
-				FunctionStacks[CustomAttribute.ShaderFrequency].Add(new FMaterialFunctionCompileState(nullptr));
-			}
-			MaterialProperty = MP_MAX; // Indicates we're not compiling any material property.
-			ShaderFrequency = CustomAttribute.ShaderFrequency;
-			bCompilingPreviousFrame = PreviousFrameEvaluation != 0;
-			TArray<FShaderCodeChunk> CustomExpressionChunks;
-			AssignTempScope(CustomExpressionChunks);
-			int32 CodeChunk = Material->CompileCustomAttribute(CustomAttribute.AttributeID, this);
-			CustomOutput(CustomAttribute.AttributeName, CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk);
-		}
-
-		bCompilingPreviousFrame = bCachedCompilingPreviousFrame; // Restore the cached value of bCompilingPreviousFrame
-
-		ClearFunctionStack(CustomAttribute.ShaderFrequency);
-		FunctionStacks[CustomAttribute.ShaderFrequency].Add(new FMaterialFunctionCompileState(nullptr));
-
-		ProcessedCustomOutputsMask |= CustomAttributeBit;
-	}
-
-	return ProcessedCustomOutputsMask;
-}
-
 template<typename ExpressionsArrayType>
 EMaterialExpressionVisitResult FHLSLMaterialTranslator::VisitExpressionsRecursive(const ExpressionsArrayType& Expressions, IMaterialExpressionVisitor& InVisitor)
 {
@@ -1771,13 +1694,75 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 	ResourcesString = TEXT("");
 
-	// Compile all custom output nodes that were not compiled in the first batch.
-	CompileCustomOutputs(CustomOutputExpressions, SeenCustomOutputExpressionsClasses, false);
+#if HANDLE_CUSTOM_OUTPUTS_AS_MATERIAL_ATTRIBUTES
+	// Handle custom outputs when using material attribute output
+	if (Material->HasMaterialAttributesConnected())
+	{
+		TArray<FMaterialCustomOutputAttributeDefintion> CustomAttributeList;
+		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttributeList);
+		TArray<FShaderCodeChunk> CustomExpressionChunks;
 
-	// Compile custom outputs that are set via MaterialAttributes. Nodes take precedence, so any outputs set via both MaterialAttributes and a node will use the value set on the node.
-	const uint64 CustomOutputNodesBitmask = FMaterialAttributeDefinitionMap::GetCustomOutputNodesBitmask(CustomOutputExpressions);
-	const uint64 ProcessedMaterialAttributesCustomOutputs = CompileMaterialAttributesCustomOutputs(CustomOutputNodesBitmask);
-	const uint64 CustomOutputsBitmask = CustomOutputNodesBitmask | ProcessedMaterialAttributesCustomOutputs;
+		for (FMaterialCustomOutputAttributeDefintion& Attribute : CustomAttributeList)
+		{
+			// Compile all outputs for attribute
+			bool bValidResultCompiled = false;
+			int32 NumOutputs = 1;//CustomOutput->GetNumOutputs();
+
+			for (int32 OutputIndex = 0; OutputIndex < NumOutputs; ++OutputIndex)
+			{
+				CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+				MaterialProperty = Attribute.Property;
+				ShaderFrequency = Attribute.ShaderFrequency;
+				FunctionStacks[ShaderFrequency].Empty();
+				FunctionStacks[ShaderFrequency].Add(FMaterialFunctionCompileState(nullptr));
+
+				CustomExpressionChunks.Empty();
+				AssignTempScope(CustomExpressionChunks);
+				int32 Result = Material->CompileCustomAttribute(Attribute.AttributeID, this);
+
+				// Consider attribute used if varies from default value
+				if (Result != INDEX_NONE)
+				{
+					bool bValueNonDefault = true;
+
+					if (FMaterialUniformExpression* Expression = GetParameterUniformExpression(Result))
+					{
+						FLinearColor Value;
+						FMaterialRenderContext DummyContext(nullptr, *Material, nullptr);
+						Expression->GetNumberValue(DummyContext, Value);
+
+						bool bEqualValue = Value.R == Attribute.DefaultValue.X;
+						bEqualValue &= Value.G == Attribute.DefaultValue.Y || Attribute.ValueType < MCT_Float2;
+						bEqualValue &= Value.B == Attribute.DefaultValue.Z || Attribute.ValueType < MCT_Float3;
+						bEqualValue &= Value.A == Attribute.DefaultValue.W || Attribute.ValueType < MCT_Float4;
+
+						if (Expression->IsConstant() && bEqualValue)
+						{
+							bValueNonDefault = false;
+						}
+					}
+
+					// Valid, non-default value so generate shader code
+					if (bValueNonDefault)
+					{
+						GenerateCustomAttributeCode(OutputIndex, Result, Attribute.ValueType, Attribute.FunctionName);
+						bValidResultCompiled = true;
+					}
+				}
+			}
+
+			// If used, add compile data
+			if (bValidResultCompiled)
+			{
+				ResourcesString += FString::Printf(TEXT("#define NUM_MATERIAL_OUTPUTS_%s %d\n"), *Attribute.FunctionName.ToUpper(), NumOutputs);
+			}
+		}
+	}
+	else
+#endif // #if HANDLE_CUSTOM_OUTPUTS_AS_MATERIAL_ATTRIBUTES
+		{
+			CompileCustomOutputs(CustomOutputExpressions, SeenCustomOutputExpressionsClasses, false);
+		}
 
 	// No more calls to non-vertex shader CompilePropertyAndSetMaterialProperty beyond this point
 	const uint32 SavedNumUserTexCoords = GetNumUserTexCoords();
@@ -1820,8 +1805,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		Material->IsTessellationEnabled() &&
 		IsMaterialPropertyUsed(MP_Displacement, Chunk[MP_Displacement], FLinearColor(-1, 0, 0, 0), 1);
 
-	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
-	const bool bHasFirstPersonOutput = (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
+	const bool bHasFirstPersonOutput = CustomOutputExpressions.FindByPredicate([](UMaterialExpressionCustomOutput* Expression) { return Expression->IsA<UMaterialExpressionFirstPersonOutput>(); }) != nullptr;
 	MaterialCompilationOutput.bModifiesMeshPosition = bUsesPixelDepthOffset || bUsesWorldPositionOffset || bUsesDisplacement || bHasFirstPersonOutput;
 	MaterialCompilationOutput.bUsesWorldPositionOffset = bUsesWorldPositionOffset;
 	MaterialCompilationOutput.bUsesPixelDepthOffset = bUsesPixelDepthOffset;
@@ -15457,7 +15441,7 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 	return Result;
 }
 
-int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode)
+int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode)
 {
 	if (MaterialProperty != MP_MAX)
 	{
@@ -15472,7 +15456,7 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	EMaterialValueType OutputType = GetParameterType(OutputCode);
 	if (!IsFloatNumericType(OutputType))
 	{
-		return Errorf(TEXT("Bad type %s for %s"), DescribeType(OutputType), *CustomOutputName);
+		return Errorf(TEXT("Bad type %s for %s"), DescribeType(OutputType), *Custom->GetDescription());
 	}
 
 	FString OutputTypeString = HLSLTypeString(OutputType);
@@ -15489,7 +15473,7 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 		GetFixedParameterCode(OutputCode, *CurrentScopeChunks, Definitions, Body, CompiledPDV_FiniteDifferences);
 	}
 
-	const FString FunctionNameBase = FString::Printf(TEXT("%s%d%s"), *FunctionName, OutputIndex, bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+	const FString FunctionNameBase = FString::Printf(TEXT("%s%d%s"), *Custom->GetFunctionName(), OutputIndex, bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 
 	// Primary function will have _LWC suffix if it returns an LWC type
 	// We also define a pre-processor symbol to indicate the custom output function is available so that
@@ -15536,11 +15520,6 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	return INDEX_NONE;
 }
 
-int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode)
-{
-	return CustomOutput(Custom->GetDescription(), Custom->GetFunctionName(), OutputIndex, OutputCode);
-}
-
 int32 FHLSLMaterialTranslator::VirtualTextureOutput(uint8 AttributeMask)
 {
 	MaterialCompilationOutput.bHasRuntimeVirtualTextureOutputNode |= AttributeMask != 0;
@@ -15549,6 +15528,50 @@ int32 FHLSLMaterialTranslator::VirtualTextureOutput(uint8 AttributeMask)
 	// return value is not used
 	return INDEX_NONE;
 }
+
+#if HANDLE_CUSTOM_OUTPUTS_AS_MATERIAL_ATTRIBUTES
+/** Used to translate code for custom output attributes such as ClearCoatBottomNormal */
+void FHLSLMaterialTranslator::GenerateCustomAttributeCode(int32 OutputIndex, int32 OutputCode, EMaterialValueType OutputType, FString& DisplayName)
+{
+	check(MaterialProperty == MP_CustomOutput);
+	check(OutputIndex >= 0 && OutputCode != INDEX_NONE);
+
+	FString OutputTypeString;
+	switch (OutputType)
+	{
+		case MCT_Float:
+		case MCT_Float1:
+			OutputTypeString = TEXT("MaterialFloat");
+			break;
+		case MCT_Float2:
+			OutputTypeString += TEXT("MaterialFloat2");
+			break;
+		case MCT_Float3:
+			OutputTypeString += TEXT("MaterialFloat3");
+			break;
+		case MCT_Float4:
+			OutputTypeString += TEXT("MaterialFloat4");
+			break;
+		default:
+			check(0);
+	}
+
+	FString Definitions;
+	FString Body;
+
+	if ((*CurrentScopeChunks)[OutputCode].UniformExpression && !(*CurrentScopeChunks)[OutputCode].UniformExpression->IsConstant())
+	{
+		Body = GetParameterCode(OutputCode);
+	}
+	else
+	{
+		GetFixedParameterCode(OutputCode, *CurrentScopeChunks, Definitions, Body);
+	}
+
+	FString ImplementationCode = FString::Printf(TEXT("%s %s%d(FMaterial%sParameters Parameters)\n{\n%s return %s;\n}\n"), *OutputTypeString, *DisplayName, OutputIndex, ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel"), *Definitions, *Body);
+	CustomOutputImplementations.Add(ImplementationCode);
+}
+#endif
 
 /**
 	* Adds code to return a random value shared by all geometry for any given instanced static mesh
