@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generators/MassEnvQueryGenerator_MassEntityHandles.h"
-
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
 #include "MassEQSSubsystem.h"
 #include "MassEQSUtils.h"
 
-#include "MassEntityTypes.h"
 
 UMassEnvQueryGenerator_MassEntityHandles::UMassEnvQueryGenerator_MassEntityHandles(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
-
 #include "EnvironmentQuery/EnvQueryTypes.h"
 
-#include "MassEntitySubsystem.h"
 
 UEnvQueryItemType_MassEntityHandle::UEnvQueryItemType_MassEntityHandle()
 {

@@ -1,16 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/MassEnvQueryTest_MassEntityTags.h"
-
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
-
 #include "MassEQSUtils.h"
-#include "MassEQSTypes.h"
 #include "MassEQSSubsystem.h"
 
-#include "MassCommandBuffer.h"
-#include "MassEntityManager.h"
-#include "MassEntitySubsystem.h"
 
 UMassEnvQueryTest_MassEntityTags::UMassEnvQueryTest_MassEntityTags(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

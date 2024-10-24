@@ -3,9 +3,10 @@
 #pragma once
 
 #include "Tests/MassEnvQueryTest.h"
+#include "StructUtils/InstancedStruct.h"
 #include "MassEnvQueryTest_MassEntityTags.generated.h"
 
-struct FInstancedStruct;
+
 struct FMassEntityHandle;
 
 /** Different modes that this Test can be run in */
