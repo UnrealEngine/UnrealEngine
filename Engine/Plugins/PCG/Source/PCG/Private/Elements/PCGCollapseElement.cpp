@@ -40,10 +40,17 @@ TArray<FPCGPinProperties> UPCGConvertToPointDataSettings::InputPinProperties() c
 	return PinProperties;
 }
 
-bool FPCGCollapseElement::ExecuteInternal(FPCGContext* Context) const
+bool FPCGCollapseElement::ShouldComputeFullOutputDataCrc(FPCGContext* InContext) const
+{
+	FPCGCollapseContext* Context = static_cast<FPCGCollapseContext*>(InContext);
+	return Context && Context->bShouldComputeFullOutputDataCrc;
+}
+
+bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCollapseElement::Execute);
-	check(Context);
+	check(InContext);
+	FPCGCollapseContext* Context = static_cast<FPCGCollapseContext*>(InContext);
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
@@ -61,6 +68,11 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			// Currently we support collapsing to point data only, but at some point in the future that might be different
 			Output.Data = Cast<const UPCGSpatialData>(Input.Data)->ToPointData(Context);
+
+			if (Output.Data != Input.Data)
+			{
+				Context->bShouldComputeFullOutputDataCrc = true;
+			}
 		}
 		else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Input.Data))
 		{
@@ -85,6 +97,7 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			Output.Data = PointData;
+			Context->bShouldComputeFullOutputDataCrc = true;
 		}
 	}
 

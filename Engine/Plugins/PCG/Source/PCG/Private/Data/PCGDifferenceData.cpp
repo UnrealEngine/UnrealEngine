@@ -137,26 +137,19 @@ FPCGCrc UPCGDifferenceData::ComputeCrc(bool bFullDataCrc) const
 {
 	FArchiveCrc32 Ar;
 
-	if (PropagateCrcThroughBooleanData())
+	AddToCrc(Ar, bFullDataCrc);
+
+	// Chain together CRCs of operands
+	check(GetSource());
+	uint32 SourceCrc = GetSource()->GetOrComputeCrc(bFullDataCrc).GetValue();
+	Ar << SourceCrc;
+
+	if (GetDifference())
 	{
-		AddToCrc(Ar, bFullDataCrc);
-
-		// Chain together CRCs of operands
-		check(GetSource());
-		uint32 SourceCrc = GetSource()->GetOrComputeCrc(bFullDataCrc).GetValue();
-		Ar << SourceCrc;
-
-		if (GetDifference())
-		{
-			uint32 DifferenceCrc = GetDifference()->GetOrComputeCrc(bFullDataCrc).GetValue();
-			Ar << DifferenceCrc;
-		}
+		uint32 DifferenceCrc = GetDifference()->GetOrComputeCrc(bFullDataCrc).GetValue();
+		Ar << DifferenceCrc;
 	}
-	else
-	{
-		AddUIDToCrc(Ar);
-	}
-
+	
 	return FPCGCrc(Ar.GetCrc());
 }
 

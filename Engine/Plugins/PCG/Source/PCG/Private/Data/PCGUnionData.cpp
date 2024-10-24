@@ -89,28 +89,21 @@ FPCGCrc UPCGUnionData::ComputeCrc(bool bFullDataCrc) const
 {
 	FArchiveCrc32 Ar;
 
-	if (PropagateCrcThroughBooleanData())
+	AddToCrc(Ar, bFullDataCrc);
+
+	// Chain together CRCs of operands
+	int32 NumOperands = Data.Num();
+	Ar << NumOperands;
+
+	for (const TObjectPtr<const UPCGSpatialData>& Datum : Data)
 	{
-		AddToCrc(Ar, bFullDataCrc);
-
-		// Chain together CRCs of operands
-		int32 NumOperands = Data.Num();
-		Ar << NumOperands;
-
-		for (const TObjectPtr<const UPCGSpatialData>& Datum : Data)
+		if (Datum)
 		{
-			if (Datum)
-			{
-				uint32 DatumCrc = Datum->GetOrComputeCrc(bFullDataCrc).GetValue();
-				Ar << DatumCrc;
-			}
+			uint32 DatumCrc = Datum->GetOrComputeCrc(bFullDataCrc).GetValue();
+			Ar << DatumCrc;
 		}
 	}
-	else
-	{
-		AddUIDToCrc(Ar);
-	}
-
+	
 	return FPCGCrc(Ar.GetCrc());
 }
 

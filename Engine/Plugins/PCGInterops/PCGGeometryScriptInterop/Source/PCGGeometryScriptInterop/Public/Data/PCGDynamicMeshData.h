@@ -64,6 +64,10 @@ public:
 	void InitializeDynamicMeshComponentFromData(UDynamicMeshComponent* InComponent) const;
 
 protected:
+	// ~Begin UPCGData interface
+	virtual bool SupportsFullDataCrc() const override { return true; }
+	// ~End UPCGData interface
+
 	// ~Begin UPCGSpatialData interface
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 public:

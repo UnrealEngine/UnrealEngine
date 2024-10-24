@@ -78,22 +78,15 @@ FPCGCrc UPCGIntersectionData::ComputeCrc(bool bFullDataCrc) const
 {
 	FArchiveCrc32 Ar;
 
-	if (PropagateCrcThroughBooleanData())
-	{
-		AddToCrc(Ar, bFullDataCrc);
+	AddToCrc(Ar, bFullDataCrc);
 
-		// Chain together CRCs of operands
-		check(GetA() && GetB());
-		uint32 CrcA = GetA()->GetOrComputeCrc(bFullDataCrc).GetValue();
-		uint32 CrcB = GetB()->GetOrComputeCrc(bFullDataCrc).GetValue();
-		Ar << CrcA;
-		Ar << CrcB;
-	}
-	else
-	{
-		AddUIDToCrc(Ar);
-	}
-
+	// Chain together CRCs of operands
+	check(GetA() && GetB());
+	uint32 CrcA = GetA()->GetOrComputeCrc(bFullDataCrc).GetValue();
+	uint32 CrcB = GetB()->GetOrComputeCrc(bFullDataCrc).GetValue();
+	Ar << CrcA;
+	Ar << CrcB;
+	
 	return FPCGCrc(Ar.GetCrc());
 }
 

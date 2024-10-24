@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGContext.h"
 #include "PCGSettings.h"
 
 #include "PCGCollapseElement.generated.h"
@@ -48,11 +49,17 @@ protected:
 	//~End UPCGSettings interface
 };
 
-class FPCGCollapseElement : public IPCGElement
+struct FPCGCollapseContext : public FPCGContext
+{
+public:
+	bool bShouldComputeFullOutputDataCrc = false;
+};
+
+class FPCGCollapseElement : public IPCGElementWithCustomContext<FPCGCollapseContext>
 {
 public:
 	// Might be sampling spline/landscape or other external data, worth computing a full CRC in case we can halt change propagation/re-executions
-	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override { return true; }
+	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override;
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;

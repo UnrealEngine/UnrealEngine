@@ -74,23 +74,16 @@ FPCGCrc UPCGProjectionData::ComputeCrc(bool bFullDataCrc) const
 {
 	FArchiveCrc32 Ar;
 
-	if (PropagateCrcThroughBooleanData())
-	{
-		AddToCrc(Ar, bFullDataCrc);
+	AddToCrc(Ar, bFullDataCrc);
 
-		// Chain together CRCs of operands
-		check(Source && Target);
-		uint32 CrcSource = Source->GetOrComputeCrc(bFullDataCrc).GetValue();
-		uint32 CrcTarget = Target->GetOrComputeCrc(bFullDataCrc).GetValue();
+	// Chain together CRCs of operands
+	check(Source && Target);
+	uint32 CrcSource = Source->GetOrComputeCrc(bFullDataCrc).GetValue();
+	uint32 CrcTarget = Target->GetOrComputeCrc(bFullDataCrc).GetValue();
 
-		Ar << CrcSource;
-		Ar << CrcTarget;
-	}
-	else
-	{
-		AddUIDToCrc(Ar);
-	}
-
+	Ar << CrcSource;
+	Ar << CrcTarget;
+	
 	return FPCGCrc(Ar.GetCrc());
 }
 

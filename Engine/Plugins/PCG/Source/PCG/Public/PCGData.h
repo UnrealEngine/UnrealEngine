@@ -74,13 +74,16 @@ protected:
 	/** Adds this data to Crc. Fallback implementation writes object instance UID. */
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
 
-	/** Whether intersection, union, difference combine Crc values from operands. If false they fall back to using data UID. */
-	bool PropagateCrcThroughBooleanData() const;
+	/** Whether the data distinguishes between regular crc and full crc */
+	virtual bool SupportsFullDataCrc() const { return false; }
 
 	void AddUIDToCrc(FArchiveCrc32& Ar) const;
 
 private:
 	void InitUID();
+	
+	/** If the Crc cache contains a full data Crc, if data type supports it */
+	mutable bool bIsFullDataCrc = false;
 
 	/** Serves unique ID values to instances of this object. */
 	static inline std::atomic<uint64> UIDCounter{ 1 };

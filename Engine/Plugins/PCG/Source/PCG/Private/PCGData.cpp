@@ -17,11 +17,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGData)
 
-static TAutoConsoleVariable<bool> CVarCachePropagateCrcThroughBooleanData(
-	TEXT("pcg.Cache.PropagateCrcThroughBooleanData"),
-	false,
-	TEXT("Whether intersection, union, difference, projection combine Crc values from operands. If false they fall back to using data UID."));
-
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -33,12 +28,16 @@ UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 
 FPCGCrc UPCGData::GetOrComputeCrc(bool bFullDataCrc) const
 {
-	if (Crc.IsValid())
+	const bool bComputeFullDataCrc = bFullDataCrc && SupportsFullDataCrc();
+	
+	// If we already valid Crc and it is a full data crc or we aren't being requested one, return the current Crc
+	if (Crc.IsValid() && (bIsFullDataCrc || !bComputeFullDataCrc))
 	{
 		return Crc;
 	}
 
-	Crc = ComputeCrc(bFullDataCrc);
+	Crc = ComputeCrc(bComputeFullDataCrc);
+	bIsFullDataCrc = bComputeFullDataCrc;
 
 	return Crc;
 }
@@ -56,11 +55,6 @@ void UPCGData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	// Add "last attribute" which can affect downstream nodes.
 	FPCGAttributePropertyInputSelector LastSelector = GetCachedLastSelector();
 	LastSelector.AddToCrc(Ar);
-}
-
-bool UPCGData::PropagateCrcThroughBooleanData() const
-{
-	return CVarCachePropagateCrcThroughBooleanData.GetValueOnAnyThread();
 }
 
 void UPCGData::VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const
