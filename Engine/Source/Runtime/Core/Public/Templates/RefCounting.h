@@ -11,8 +11,9 @@
 #include "Misc/Build.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
-#include "Templates/TypeHash.h"
 #include "Templates/Requires.h"
+#include "Templates/TypeHash.h"
+#include "Templates/UnrealTemplate.h"
 #include <atomic>
 #include <type_traits>
 
@@ -32,44 +33,121 @@ public:
 class FRefCountBase
 {
 public:
-			FRefCountBase() = default;
+	FRefCountBase() = default;
 	virtual ~FRefCountBase() = default;
 
 	FRefCountBase(const FRefCountBase& Rhs) = delete;
 	FRefCountBase& operator=(const FRefCountBase& Rhs) = delete;
 
-	inline uint32 AddRef() const
+	uint32 AddRef() const
 	{
-		return uint32(FPlatformAtomics::InterlockedIncrement(&NumRefs));
+		uint32 Refs;
+		UE_AUTORTFM_OPEN
+		{
+			Refs = NumRefs++;
+		};
+
+		// If we are inside a transaction, a rollback must undo our refcount bump.
+		// In general, this is best handled by Release(). However, there is one case 
+		// that needs to be handled with special care. A brand-new object has a
+		// refcount of zero, and a rollback must return it to this zero-refcount state.
+		// However, calling AddRef() followed by Release() would not accomplish this;
+		// instead, it would free the object entirely! We need to guard against this,
+		// since it could lead to a double-free, so we detect the zero-reference case
+		// and special-case it.
+		if (Refs == 0)
+		{
+			UE_AUTORTFM_ONABORT(this)
+			{
+				--NumRefs;
+				// The refcount is likely zero now, but leaving the object alive isn't a leak.
+				// We are restoring the object back to its initial "just-created" state.
+			};
+		}
+		else
+		{
+			UE_AUTORTFM_ONABORT(this)
+			{
+				Release();
+			};
+		}
+
+		return Refs + 1;
 	}
 
-	inline uint32 Release() const
+	uint32 Release() const
 	{
 #if DO_GUARD_SLOW
 		if (NumRefs == 0)
 		{
-			CheckRefCount();
+			CheckRefCountIsNonZero();
 		}
 #endif
 
-		const int32 Refs = FPlatformAtomics::InterlockedDecrement(&NumRefs);
-		if (Refs == 0)
+		uint32 RefsToReturn;
+
+		if (AutoRTFM::IsClosed())
 		{
-			delete this;
+			// We return the active number of references minus one to maintain the existing
+			// Release() behavior as closely as possible while inside a transaction, even 
+			// though we are deferring reference count changes until commit time.
+			// Be advised that GetRefCount() would reveal our trickery, since it
+			// always returns the true refcount.
+			UE_AUTORTFM_OPEN
+			{
+				RefsToReturn = uint32(NumRefs.load(std::memory_order_relaxed)) - 1;
+			};
+
+			// Refcount changes and frees are deferred until the transaction is concluded.
+			UE_AUTORTFM_ONCOMMIT(this)
+			{
+				ImmediatelyRelease();
+			};
+		}
+		else
+		{
+			RefsToReturn = ImmediatelyRelease() - 1;
 		}
 
-		return uint32(Refs);
+		return RefsToReturn;
 	}
 
 	uint32 GetRefCount() const
 	{
-		return uint32(NumRefs);
+		// Inside of an AutoRTFM transaction, the returned refcount value may be higher than you'd
+		// expect, because all Release calls are deferred until the transaction commit time.
+		uint32 Refs;
+		UE_AUTORTFM_OPEN
+		{
+			Refs = uint32(NumRefs.load(std::memory_order_relaxed));
+		};
+		return Refs;
 	}
 
 private:
-	mutable int32 NumRefs = 0;
+	uint32 ImmediatelyRelease() const
+	{
+		// This decrements the reference count and immediately frees the object if it has become zero.
+		// A check-failure is issued if an object is over-released.
+		// Returns the refcount _before_ it was decremented.
+		int32 RefsBeforeRelease = NumRefs--;
+#if DO_GUARD_SLOW
+		if (RefsBeforeRelease == 0)
+		{
+			CheckRefCountIsNonZero();
+		}
+#endif
+		if (RefsBeforeRelease == 1)
+		{
+			delete this;
+		}
+		return (uint32)RefsBeforeRelease;
+	}
 
-	CORE_API void CheckRefCount() const;
+
+	mutable std::atomic<int32> NumRefs = 0;
+
+	CORE_API void CheckRefCountIsNonZero() const;
 };
 
 /**
@@ -283,18 +361,15 @@ private:
 template<typename ReferencedType>
 class TRefCountPtr
 {
-	typedef ReferencedType* ReferenceType;
+	using ReferenceType = ReferencedType*;
 
 public:
+	FORCEINLINE TRefCountPtr() = default;
 
-	FORCEINLINE TRefCountPtr():
-		Reference(nullptr)
-	{ }
-
-	TRefCountPtr(ReferencedType* InReference,bool bAddRef = true)
+	TRefCountPtr(ReferencedType* InReference, bool bAddRef = true)
 	{
 		Reference = InReference;
-		if(Reference && bAddRef)
+		if (Reference && bAddRef)
 		{
 			Reference->AddRef();
 		}
@@ -303,7 +378,7 @@ public:
 	TRefCountPtr(const TRefCountPtr& Copy)
 	{
 		Reference = Copy.Reference;
-		if(Reference)
+		if (Reference)
 		{
 			Reference->AddRef();
 		}
@@ -334,7 +409,7 @@ public:
 
 	~TRefCountPtr()
 	{
-		if(Reference)
+		if (Reference)
 		{
 			Reference->Release();
 		}
@@ -377,7 +452,7 @@ public:
 			ReferencedType* OldReference = Reference;
 			Reference = InPtr.Reference;
 			InPtr.Reference = nullptr;
-			if(OldReference)
+			if (OldReference)
 			{
 				OldReference->Release();
 			}
@@ -464,8 +539,7 @@ public:
 	}
 
 private:
-
-	ReferencedType* Reference;
+	ReferencedType* Reference = nullptr;
 
 	template <typename OtherType>
 	friend class TRefCountPtr;
@@ -511,7 +585,15 @@ template <
 	typename... TArgs
 	UE_REQUIRES(!std::is_array_v<T>)
 >
-FORCEINLINE TRefCountPtr<T> MakeRefCount(TArgs&&... Args)
+[[nodiscard]] FORCEINLINE TRefCountPtr<T> MakeRefCount(TArgs&&... Args)
 {
-	return TRefCountPtr<T>(new T(Forward<TArgs>(Args)...));
+	T* NewUnwrappedObject = new T(Forward<TArgs>(Args)...);
+
+	// Set up `NewObject` in the open to avoid unnecessary (but harmless) OnAbort tasks.
+	TRefCountPtr<T> NewObject;
+	UE_AUTORTFM_OPEN
+	{
+		NewObject = NewUnwrappedObject;
+	};
+	return NewObject;
 }

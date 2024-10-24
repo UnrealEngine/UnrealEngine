@@ -2,9 +2,7 @@
 
 #include "Templates/RefCounting.h"
 
-void 
-FRefCountBase::CheckRefCount() const
+void FRefCountBase::CheckRefCountIsNonZero() const
 {
-	// Verify that Release() is not being called on an object which is already at a zero refcount
-	check(NumRefs != 0);
+	check(!"Release() was called on an object which is already at a zero refcount.");
 }

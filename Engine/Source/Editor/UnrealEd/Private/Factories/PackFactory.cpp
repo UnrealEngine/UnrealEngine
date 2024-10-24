@@ -391,7 +391,7 @@ UObject* UPackFactory::FactoryCreateBinary
 )
 { 
 	FBufferReader PakReader((void*)Buffer, BufferEnd-Buffer, false);
-	TRefCountPtr<FPakFile> PakFilePtr = new FPakFile(&PakReader);
+	TRefCountPtr<FPakFile> PakFilePtr = MakeRefCount<FPakFile>(&PakReader);
 	FPakFile& PakFile = *PakFilePtr;
 
 	UObject* ReturnAsset = nullptr;
