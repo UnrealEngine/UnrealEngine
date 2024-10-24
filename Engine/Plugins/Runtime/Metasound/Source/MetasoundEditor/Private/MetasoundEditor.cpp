@@ -2204,7 +2204,8 @@ namespace Metasound
 // 							"ExportMetasound"
 // 						);
 
-						if (!IsGraphEditable())
+						const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+						if (!IsGraphEditable() && !MetaSoundEditorModule.IsRestrictedMode())
 						{
 							ToolbarBuilder.AddToolBarButton
  							(
