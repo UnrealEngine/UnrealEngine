@@ -185,6 +185,18 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 				}
 			}
 
+
+			// If we have a single mesh component in the scene, select it
+			if (DynamicMeshComponents.Num() == 1 && DataflowModeManager)
+			{
+				if (USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents())
+				{
+					UDynamicMeshComponent* const DynamicMeshComponent = DynamicMeshComponents.CreateIterator()->Value;
+					SelectedComponents->Select(DynamicMeshComponent);
+					DynamicMeshComponent->PushSelectionToProxy();
+				}
+			}
+
 			// Add hidden DynamicMeshComponents for any targets that we want to render in wireframe
 			// 
 			// Note: UMeshElementsVisualizers need source meshes to pull from. We add invisible dynamic mesh components to the existing DynamicMeshComponents collection

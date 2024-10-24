@@ -580,6 +580,15 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		}
 	}
 
+	checkf(ConstructionScene, TEXT("Null ConstructionScene in DataflowEditorMode"));
+	if (const UDataflowBaseContent* const EditorContent = ConstructionScene->GetEditorContent())
+	{
+		if (EditorContent->IsConstructionDirty())
+		{
+			ConstructionScene->UpdateConstructionScene();
+		}
+	}
+
 	if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left))
 	{
 		const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
