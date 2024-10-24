@@ -591,49 +591,93 @@ float MovieSceneHelpers::CalculateWeightForBlending(UMovieSceneSection* SectionT
 	return Weight;
 }
 
+bool SplitBindingLabel(FString& InOutLabel, int32& OutIdx)
+{
+	// Look at the label and see if it ends in a number and separate them
+	const TArray<TCHAR, FString::AllocatorType>& LabelCharArray = InOutLabel.GetCharArray();
+	for (int32 CharIdx = LabelCharArray.Num() - 1; CharIdx >= 0; CharIdx--)
+	{
+		if (CharIdx == 0 || !FChar::IsDigit(LabelCharArray[CharIdx - 1]))
+		{
+			FString Idx = InOutLabel.RightChop(CharIdx);
+			if (Idx.Len() > 0)
+			{
+				InOutLabel.LeftInline(CharIdx);
+				OutIdx = FCString::Atoi(*Idx);
+				return true;
+			}
+			break;
+		}
+	}
+	return false;
+}
+
 FString MovieSceneHelpers::MakeUniqueBindingName(UMovieScene* MovieScene, const FString& InName)
 {
-	FString NewName = InName;
+	FString Prefix = InName;
+	FString ModifiedActorLabel = InName;
+	int32   LabelIdx = 0;
 
-	auto DuplNameSpawnable = [&](FMovieSceneSpawnable& InSpawnable)
+	TArray<FString> Names;
+	for (int32 Index = 0; Index < MovieScene->GetSpawnableCount(); ++Index)
 	{
-		return InSpawnable.GetName() == NewName;
-	};
-
-	auto DuplNamePossessable = [&](FMovieScenePossessable& InPossessable)
-	{
-		return InPossessable.GetName() == NewName;
-	};
-
-	int32 Index = 2;
-	FString UniqueString;
-	while (MovieScene->FindSpawnable(DuplNameSpawnable) || MovieScene->FindPossessable(DuplNamePossessable))
-	{
-		NewName.RemoveFromEnd(UniqueString);
-		UniqueString = FString::Printf(TEXT(" (%d)"), Index++);
-		NewName += UniqueString;
+		Names.Add(MovieScene->GetSpawnable(Index).GetName());
 	}
-	return NewName;
+	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+	{
+		Names.Add(MovieScene->GetPossessable(Index).GetName());
+	}
+
+	if (Names.Contains(ModifiedActorLabel))
+	{
+		// See if the current label ends in a number, and try to create a new label based on that
+		if (!SplitBindingLabel(Prefix, LabelIdx))
+		{
+			// If there wasn't a number on there, append a number, starting from 2 (1 before incrementing below)
+			LabelIdx = 1;
+		}
+
+		// Update the actor label until we find one that doesn't already exist
+		while (Names.Contains(ModifiedActorLabel))
+		{
+			++LabelIdx;
+			ModifiedActorLabel = FString::Printf(TEXT("%s%d"), *Prefix, LabelIdx);
+		}
+	}
+
+	return ModifiedActorLabel;
 }
 
 FString MovieSceneHelpers::MakeUniqueSpawnableName(UMovieScene* MovieScene, const FString& InName)
 {
-	FString NewName = InName;
+	FString Prefix = InName;
+	FString ModifiedActorLabel = InName;
+	int32   LabelIdx = 0;
 
-	auto DuplName = [&](FMovieSceneSpawnable& InSpawnable)
+	TArray<FString> Names;
+	for (int32 Index = 0; Index < MovieScene->GetSpawnableCount(); ++Index)
 	{
-		return InSpawnable.GetName() == NewName;
-	};
-
-	int32 Index = 2;
-	FString UniqueString;
-	while (MovieScene->FindSpawnable(DuplName))
-	{
-		NewName.RemoveFromEnd(UniqueString);
-		UniqueString = FString::Printf(TEXT(" (%d)"), Index++);
-		NewName += UniqueString;
+		Names.Add(MovieScene->GetSpawnable(Index).GetName());
 	}
-	return NewName;
+
+	if (Names.Contains(ModifiedActorLabel))
+	{
+		// See if the current label ends in a number, and try to create a new label based on that
+		if (!SplitBindingLabel(Prefix, LabelIdx))
+		{
+			// If there wasn't a number on there, append a number, starting from 2 (1 before incrementing below)
+			LabelIdx = 1;
+		}
+
+		// Update the actor label until we find one that doesn't already exist
+		while (Names.Contains(ModifiedActorLabel))
+		{
+			++LabelIdx;
+			ModifiedActorLabel = FString::Printf(TEXT("%s%d"), *Prefix, LabelIdx);
+		}
+	}
+
+	return ModifiedActorLabel;
 }
 
 UObject* MovieSceneHelpers::MakeSpawnableTemplateFromInstance(UObject& InSourceObject, UMovieScene* InMovieScene, FName InName)
