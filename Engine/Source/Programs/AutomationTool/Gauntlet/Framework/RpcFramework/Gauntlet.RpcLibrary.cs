@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 
@@ -455,7 +456,8 @@ namespace Gauntlet
 		public static void WaitForIncomingTargetMessage(List<RpcTarget> InTargets, string MessageCategory,
 		string MessageContents, int TimeoutInSeconds = 300, int TimeBetweenRetriesInSeconds = 60)
 		{
-			int TotalTargets = InTargets.Count;
+			int DeferedRolesAmount = InTargets.Count(Target => Target.IsDeferStart);
+			int TotalTargets = InTargets.Count - DeferedRolesAmount;
 			int TotalMatches = 0;
 
 			DateTime TimeoutEnd = DateTime.UtcNow.AddSeconds(TimeoutInSeconds);
@@ -563,7 +565,8 @@ namespace Gauntlet
 		/// <exception cref="TestException"></exception>
 		public static void WaitForAllTargetsToGetEndpoints(List<RpcTarget> InTargets, int TimeoutInSeconds = 300, int TimeBetweenRetriesInSeconds = 60)
 		{
-			int TotalTargets = InTargets.Count;
+			int DeferedRolesAmount = InTargets.Count(Target => Target.IsDeferStart);
+			int TotalTargets = InTargets.Count - DeferedRolesAmount;
 			int TargetsThatHaveRpcs = 0;
 			DateTime TimeoutEnd = DateTime.UtcNow.AddSeconds(TimeoutInSeconds);
 
@@ -574,6 +577,12 @@ namespace Gauntlet
 
 				foreach (RpcTarget Target in InTargets)
 				{
+					if (Target.IsDeferStart)
+					{
+						Target.LogInfo("Target {0} is marked as a defer start. Move on to the next target.", Target.TargetName);
+						continue;
+					}
+
 					Target.LogInfo("Attempting to get RPC's from Remote Process");
 
 					// target already retrieved RPC's, don't re-query

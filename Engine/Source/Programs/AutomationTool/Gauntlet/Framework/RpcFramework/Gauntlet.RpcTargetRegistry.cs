@@ -28,6 +28,7 @@ namespace Gauntlet
 		/// If this is true, we know the target is capable of sending messages to us and we no longer need to manually poll those processes for messages.
 		/// </summary>
 		public bool HasSentMessage = false;
+		public bool IsDeferStart = false;
 
 		public RpcTarget(string InIpAddress, int InPort, string InName, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
@@ -443,6 +444,11 @@ namespace Gauntlet
 				if (!string.IsNullOrEmpty(UriOverride))
 				{
 					NewRpcTarget.IpAddress = UriOverride;
+				}
+
+				if (TestRole.DeferredLaunch)
+				{
+					NewRpcTarget.IsDeferStart = true;
 				}
 
 				// defines the port the role's process should listen on and adds to command line
