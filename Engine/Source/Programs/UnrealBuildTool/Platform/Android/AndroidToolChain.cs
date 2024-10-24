@@ -784,6 +784,7 @@ namespace UnrealBuildTool
 				if ((Options & ClangToolChainOptions.EnableThinLTO) != 0)
 				{
 					Result += " -flto=thin";
+					Result += " -Wl,--thinlto-jobs=all";
 				}
 				else
 				{
@@ -1122,6 +1123,15 @@ namespace UnrealBuildTool
 			else
 			{
 				LinkAction.CommandArguments += String.Format(" -o \"{0}\"", OutputFile.AbsolutePath);
+			}
+
+			if (LinkEnvironment.bAllowLTCG && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+			{
+				// Set the weight to number of logical cores as lld can max out the available cores
+				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+
+				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
+				LinkAction.bCanExecuteRemotely = false;
 			}
 
 			// Add the input files to a response file, and pass the response file on the command-line.

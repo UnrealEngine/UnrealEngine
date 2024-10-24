@@ -2982,6 +2982,15 @@ namespace UnrealBuildTool
 				LinkAction.bCanExecuteRemotely = true;
 			}
 
+			if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bAllowClangLinker && LinkEnvironment.bAllowLTCG)
+			{
+				// Set the weight to number of logical cores as lld can max out the available cores
+				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+
+				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
+				LinkAction.bCanExecuteRemotely = false;
+			}
+
 			if (LinkEnvironment.bPGOOptimize || LinkEnvironment.bPGOProfile)
 			{
 				LinkAction.bCanExecuteInUBA = false; // Disabled for now. Should revisit to see why it is not working
@@ -3231,6 +3240,9 @@ namespace UnrealBuildTool
 					if (Target.WindowsPlatform.bAllowClangLinker)
 					{
 						Log.TraceInformationOnce("Enabling Link-time optimization. Linking will take a while.");
+
+						// lld should consider logical cores when determining how many threads to use
+						Arguments.Add("/opt:lldltojobs=all");
 
 						// ThinLTO incremental cache
 						DirectoryReference? ThinLTOCacheDir = DirectoryReference.FromString(LinkEnvironment.ThinLTOCacheDirectory);

@@ -310,7 +310,7 @@ namespace UnrealBuildTool
 				{
 					if (bForLinker)
 					{
-						Arguments.Add(String.Format("-flto=thin -Wl,--thinlto-jobs={0}, -Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1", Utils.GetPhysicalProcessorCount()));
+						Arguments.Add( "-flto=thin -Wl,--thinlto-jobs=all, -Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1");
 					}
 					else
 					{
@@ -940,9 +940,16 @@ namespace UnrealBuildTool
 				Logger.LogInformation("Using PGI (profile guided instrumentation).");
 			}
 
-			if (CompileEnvironment.bAllowLTCG)
+			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
 			{
-				Logger.LogInformation("Using LTO (link-time optimization).");
+				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+				{
+					Logger.LogInformation("Using ThinLTO (link-time optimization).");
+				}
+				else
+				{
+					Logger.LogInformation("Using LTO (link-time optimization).");
+				}
 			}
 
 			if (CompileEnvironment.bUsePIE)
@@ -1158,6 +1165,15 @@ namespace UnrealBuildTool
 			else
 			{
 				LinkAction.CommandDescription = "Link";
+			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+			{
+				// Set the weight to number of logical cores as lld can max out the available cores
+				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+
+				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
+				LinkAction.bCanExecuteRemotely = false;
 			}
 
 			if (!OperatingSystem.IsWindows())
