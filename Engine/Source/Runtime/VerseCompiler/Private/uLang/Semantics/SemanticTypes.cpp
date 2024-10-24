@@ -188,9 +188,16 @@ CTupleType::ElementArray CTupleType::ElementsWithSortedNames() const
     Algo::Sort(TRangeView{Elements.begin() + GetFirstNamedIndex(), Elements.end()}, 
         [] (const CTypeBase* Type1, const CTypeBase* Type2)
         {
-            const CNamedType& NamedType1 = Type1->GetNormalType().AsChecked<CNamedType>();
-            const CNamedType& NamedType2 = Type2->GetNormalType().AsChecked<CNamedType>();
-            return NamedType1.GetName() < NamedType2.GetName();
+            const CNamedType* NamedType1 = Type1->GetNormalType().AsNullable<CNamedType>();
+            const CNamedType* NamedType2 = Type2->GetNormalType().AsNullable<CNamedType>();
+            if (NamedType1 && NamedType2)
+            {
+                return NamedType1->GetName() < NamedType2->GetName();
+            }
+            else // Something is not as expected, in all known cases a glitch has already been reported, try to limp along without crashing.
+            {
+                return NamedType1 < NamedType2;
+            }
         });
     return Elements;
 }
