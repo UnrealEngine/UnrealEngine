@@ -61,7 +61,7 @@ struct FAlignedAllocator
 {
 	static constexpr bool SupportsAlignment = true;
 	static constexpr bool UsesFMalloc       = true;
-	static constexpr uint32 MaxAlignment	= 128;
+	static constexpr uint32 MaxAlignment	= 256;
 
 	FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
