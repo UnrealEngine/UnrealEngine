@@ -12,7 +12,7 @@ namespace UE::Dataflow
 
 	TArray<FName> FScalarVertexPropertyGroupCustomization::GetTargetGroupNames(const FManagedArrayCollection& Collection) const
 	{
-		return DataflowAddScalarVertexPropertyCallbackRegistry::Get().GetTargetGroupNames();
+		return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetTargetGroupNames();
 	}
 
 	FName FScalarVertexPropertyGroupCustomization::GetCollectionPropertyName() const

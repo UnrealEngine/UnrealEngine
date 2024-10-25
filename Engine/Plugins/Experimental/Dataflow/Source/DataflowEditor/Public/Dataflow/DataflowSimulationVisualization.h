@@ -44,8 +44,6 @@ namespace UE::Dataflow
 
 	private:
 
-		DATAFLOWEDITOR_API static TUniquePtr<FDataflowSimulationVisualizationRegistry> Instance;
-
 		TMap<FName, TUniquePtr<IDataflowSimulationVisualization>> VisualizationMap;
 	};
 

@@ -19,12 +19,11 @@ public:
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const = 0;
 };
 
-class DataflowAddScalarVertexPropertyCallbackRegistry
+class FDataflowAddScalarVertexPropertyCallbackRegistry
 {
 public:
 
-	DATAFLOWNODES_API static DataflowAddScalarVertexPropertyCallbackRegistry& Get();
-	DATAFLOWNODES_API static void TearDown();
+	DATAFLOWNODES_API static FDataflowAddScalarVertexPropertyCallbackRegistry& Get();
 
 	DATAFLOWNODES_API void RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>&& Callbacks);
 
@@ -39,6 +38,18 @@ private:
 	TMap<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>> AllCallbacks;
 };
 
+class UE_DEPRECATED(5.6, "Please use FDataflowAddScalarVertexPropertyCallbackRegistry") DataflowAddScalarVertexPropertyCallbackRegistry
+{
+public:
+	DATAFLOWNODES_API static DataflowAddScalarVertexPropertyCallbackRegistry& Get();
+	DATAFLOWNODES_API static void TearDown();
+	DATAFLOWNODES_API void RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks> && Callbacks);
+	DATAFLOWNODES_API void DeregisterCallbacks(const FName & CallbacksName);
+	DATAFLOWNODES_API TArray<FName> GetTargetGroupNames() const;
+	DATAFLOWNODES_API TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const;
+private:
+	TMap<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>> AllCallbacks;
+};
 
 /*
 * Custom type so that we can use property type customization

@@ -57,7 +57,6 @@ namespace UE::Dataflow
 		return FText(LOCTEXT("3DViewTooltipText", "Default 3D View"));
 	}
 
-	TUniquePtr<FRenderingViewModeFactory> FRenderingViewModeFactory::Instance = nullptr;
 
 	//
 	// Factory

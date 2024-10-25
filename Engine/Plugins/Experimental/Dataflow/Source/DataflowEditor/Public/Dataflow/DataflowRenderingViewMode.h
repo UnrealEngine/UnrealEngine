@@ -100,8 +100,6 @@ namespace UE::Dataflow
 
 	private:
 
-		DATAFLOWEDITOR_API static TUniquePtr<FRenderingViewModeFactory> Instance;
-
 		TMap<FName, TUniquePtr<IDataflowConstructionViewMode>> ViewModeMap;
 	};
 }

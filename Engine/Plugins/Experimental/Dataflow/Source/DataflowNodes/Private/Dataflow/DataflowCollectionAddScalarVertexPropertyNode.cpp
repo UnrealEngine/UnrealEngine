@@ -10,31 +10,29 @@
 
 #define LOCTEXT_NAMESPACE "DataflowCollectionAddScalarVertexProperty"
 
+//
+// FDataflowAddScalarVertexPropertyCallbackRegistry
+//
 
-DataflowAddScalarVertexPropertyCallbackRegistry& DataflowAddScalarVertexPropertyCallbackRegistry::Get()
+FDataflowAddScalarVertexPropertyCallbackRegistry& FDataflowAddScalarVertexPropertyCallbackRegistry::Get()
 {
-	return TLazySingleton<DataflowAddScalarVertexPropertyCallbackRegistry>::Get();
+	return TLazySingleton<FDataflowAddScalarVertexPropertyCallbackRegistry>::Get();
 }
 
-void DataflowAddScalarVertexPropertyCallbackRegistry::TearDown()
-{
-	TLazySingleton<DataflowAddScalarVertexPropertyCallbackRegistry>::TearDown();
-}
-
-void DataflowAddScalarVertexPropertyCallbackRegistry::RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>&& Callbacks)
+void FDataflowAddScalarVertexPropertyCallbackRegistry::RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>&& Callbacks)
 {
 	AllCallbacks.Add(Callbacks->GetName(), MoveTemp(Callbacks));
 }
 
-void DataflowAddScalarVertexPropertyCallbackRegistry::DeregisterCallbacks(const FName& CallbacksName)
+void FDataflowAddScalarVertexPropertyCallbackRegistry::DeregisterCallbacks(const FName& CallbacksName)
 {
 	AllCallbacks.Remove(CallbacksName);
 }
 
-TArray<FName> DataflowAddScalarVertexPropertyCallbackRegistry::GetTargetGroupNames() const
+TArray<FName> FDataflowAddScalarVertexPropertyCallbackRegistry::GetTargetGroupNames() const
 {
 	TArray<FName> UniqueNames;
-	
+
 	for (const TPair<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>>& CallbacksEntry : AllCallbacks)
 	{
 		for (const FName& GroupName : CallbacksEntry.Value->GetTargetGroupNames())
@@ -45,7 +43,7 @@ TArray<FName> DataflowAddScalarVertexPropertyCallbackRegistry::GetTargetGroupNam
 	return UniqueNames;
 }
 
-TArray<UE::Dataflow::FRenderingParameter> DataflowAddScalarVertexPropertyCallbackRegistry::GetRenderingParameters() const
+TArray<UE::Dataflow::FRenderingParameter> FDataflowAddScalarVertexPropertyCallbackRegistry::GetRenderingParameters() const
 {
 	TArray<UE::Dataflow::FRenderingParameter> UniqueParameters;
 
@@ -60,6 +58,60 @@ TArray<UE::Dataflow::FRenderingParameter> DataflowAddScalarVertexPropertyCallbac
 }
 
 
+//
+// Deprecated class
+//
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+DataflowAddScalarVertexPropertyCallbackRegistry& DataflowAddScalarVertexPropertyCallbackRegistry::Get()
+{
+	return TLazySingleton<DataflowAddScalarVertexPropertyCallbackRegistry>::Get();
+}
+void DataflowAddScalarVertexPropertyCallbackRegistry::TearDown()
+{
+	TLazySingleton<DataflowAddScalarVertexPropertyCallbackRegistry>::TearDown();
+}
+void DataflowAddScalarVertexPropertyCallbackRegistry::RegisterCallbacks(TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>&& Callbacks)
+{
+	AllCallbacks.Add(Callbacks->GetName(), MoveTemp(Callbacks));
+}
+void DataflowAddScalarVertexPropertyCallbackRegistry::DeregisterCallbacks(const FName& CallbacksName)
+{
+	AllCallbacks.Remove(CallbacksName);
+}
+TArray<FName> DataflowAddScalarVertexPropertyCallbackRegistry::GetTargetGroupNames() const
+{
+	TArray<FName> UniqueNames;
+
+	for (const TPair<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>>& CallbacksEntry : AllCallbacks)
+	{
+		for (const FName& GroupName : CallbacksEntry.Value->GetTargetGroupNames())
+		{
+			UniqueNames.AddUnique(GroupName);
+		}
+	}
+	return UniqueNames;
+}
+TArray<UE::Dataflow::FRenderingParameter> DataflowAddScalarVertexPropertyCallbackRegistry::GetRenderingParameters() const
+{
+	TArray<UE::Dataflow::FRenderingParameter> UniqueParameters;
+
+	for (const TPair<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>>& CallbacksEntry : AllCallbacks)
+	{
+		for (const UE::Dataflow::FRenderingParameter& RenderingParameter : CallbacksEntry.Value->GetRenderingParameters())
+		{
+			UniqueParameters.AddUnique(RenderingParameter);
+		}
+	}
+	return UniqueParameters;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+
+//
+// FDataflowCollectionAddScalarVertexPropertyNode
+//
+
 FDataflowCollectionAddScalarVertexPropertyNode::FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -70,7 +122,7 @@ FDataflowCollectionAddScalarVertexPropertyNode::FDataflowCollectionAddScalarVert
 
 TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionAddScalarVertexPropertyNode::GetRenderParametersImpl() const
 {
-	return DataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters();
+	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters();
 }
 
 
