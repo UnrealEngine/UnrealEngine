@@ -483,6 +483,7 @@ namespace NamedNodes
 				RootGetterCreator.Finalize();
 
 				PreviousDataPin = RootSelfNode->FindPinChecked(UEdGraphSchema_K2::PSC_Self);
+				PreviousDataPin->PinType.PinSubCategoryObject = Blueprint->SkeletonGeneratedClass;
 				PreviousClass = Blueprint->SkeletonGeneratedClass;
 				PreviousProperty = RootProperty;
 			}
