@@ -1277,7 +1277,7 @@ namespace UnrealBuildTool
 		public List<string> PublicAdditionalLibraries = new();
 
 		/// <summary>
-		/// List of additional debug visualizers (.natvis and .natstepfilter) exposed to other modules - typically used for External (third party) modules
+		/// List of additional debug visualizers (.natvis, .natstepfilter, and .natjmc) exposed to other modules - typically used for External (third party) modules
 		/// </summary>
 		public List<string> PublicDebugVisualizerPaths = new();
 

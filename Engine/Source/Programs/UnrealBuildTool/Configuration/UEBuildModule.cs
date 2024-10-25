@@ -306,9 +306,9 @@ namespace UnrealBuildTool
 			foreach (string natVisPath in HashSetFromOptionalEnumerableStringParameter(Rules.PublicDebugVisualizerPaths))
 			{
 				FileItem natVisItem = FileItem.GetItemByPath(natVisPath);
-				if (!natVisItem.HasExtension(".natvis") && !natVisItem.HasExtension(".natstepfilter"))
+				if (!natVisItem.HasExtension(".natvis") && !natVisItem.HasExtension(".natstepfilter") && !natVisItem.HasExtension(".natjmc"))
 				{
-					Log.TraceWarningTask(RulesFile, $"Referenced Debug Visualizer '{natVisItem}' is not a .natvis or .natstepfilter file");
+					Log.TraceWarningTask(RulesFile, $"Referenced Debug Visualizer '{natVisItem}' is not a .natvis, .natstepfilter, or .natjmc file");
 				}
 				else if (!natVisItem.Exists)
 				{
@@ -323,7 +323,7 @@ namespace UnrealBuildTool
 			// Add any debug visualizers found in the module directories
 			foreach (DirectoryItem directory in ModuleDirectories.Select(x => DirectoryItem.GetItemByDirectoryReference(x)))
 			{
-				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter")));
+				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter") || x.HasExtension(".natjmc")));
 			}
 		}
 

@@ -1589,7 +1589,8 @@ namespace UnrealBuildTool
 				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".map")
 				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".objpaths")
 				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natvis")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natstepfilter");
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natstepfilter")
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natjmc");
 		}
 
 		/// <summary>

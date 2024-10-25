@@ -1830,7 +1830,7 @@ namespace UnrealBuildTool
 
 		public override FileItem? CopyDebuggerVisualizer(FileItem SourceFile, DirectoryReference IntermediateDirectory, IActionGraphBuilder Graph)
 		{
-			if (SourceFile.HasExtension(".natvis") || SourceFile.HasExtension(".natstepfilter"))
+			if (SourceFile.HasExtension(".natvis") || SourceFile.HasExtension(".natstepfilter") || SourceFile.HasExtension(".natjmc"))
 			{
 				FileReference IntermediateFile = FileReference.Combine(IntermediateDirectory, SourceFile.Name);
 				if (!Unreal.IsFileInstalled(IntermediateFile))
