@@ -87,10 +87,10 @@ void LumenReflectionDenoiserSpatialCS(
 		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 		float4 ScenePlane = float4(Material.WorldNormal, dot(TranslatedWorldPosition, Material.WorldNormal));
 
-		float MinStdDev = 0.1f;
+		bool bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLightingAndSecondMoment.xyz), 0.1f) > 0.5f || DisocclusionFactor > 0.0f;
 
 		#if SPATIAL_FILTER
-		if (KernelRadiusInPixels > 1.0f && (CenterSpecularStdDev > MinStdDev || DisocclusionFactor > 0.0f))
+		if (KernelRadiusInPixels > 1.0f && bFilterSpecular)
 		{
 			const float LobeHalfAngle = GetSpecularLobeHalfAngle(Material.TopLayerRoughness) * lerp(1.0f, 2.0f, DisocclusionFactor);
 
@@ -140,16 +140,19 @@ void LumenReflectionDenoiserSpatialCS(
 		{	
 			Print(Context, TEXT("Spatial"));
 			Newline(Context);
-			Print(Context, TEXT("KernelRadiusInPixels: "));
+			Print(Context, TEXT("KernelRadiusInPixels  : "));
 			Print(Context, KernelRadiusInPixels);
 			Newline(Context);
-			Print(Context, TEXT("CenterSpecularStdDev: "));
+			Print(Context, TEXT("CenterSpecularStdDev  : "));
 			Print(Context, CenterSpecularStdDev);
 			Newline(Context);
-			Print(Context, TEXT("DisocclusionFactor: "));
+			Print(Context, TEXT("DisocclusionFactor    : "));
 			Print(Context, DisocclusionFactor);
 			Newline(Context);
 			Print(Context, SpecularLighting);
+			Newline(Context);
+			Print(Context, TEXT("Filter                : "));
+			Print(Context, bFilterSpecular ? 1u : 0u);
 		}
 		#endif
 
