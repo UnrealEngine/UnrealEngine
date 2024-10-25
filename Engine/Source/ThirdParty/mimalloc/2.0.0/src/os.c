@@ -313,6 +313,19 @@ static void* mi_os_get_aligned_hint(size_t try_alignment, size_t size);
 
 static void* mi_win_virtual_allocx(void* addr, size_t size, size_t try_alignment, DWORD flags) {
 #if (MI_INTPTR_SIZE >= 8)
+// BEGIN EPIC MOD - Always use VirtualAlloc2 by default to avoid random OOM caused by mi_os_get_aligned_hint returning
+// potentially already used address space.
+  if (try_alignment > 0 && (try_alignment % _mi_os_page_size()) == 0 && pVirtualAlloc2 != NULL) {
+      MEM_ADDRESS_REQUIREMENTS reqs = { 0, 0, 0 };
+      reqs.Alignment = try_alignment;
+      MEM_EXTENDED_PARAMETER param = { {0, 0}, {0} };
+      param.Type = MemExtendedParameterAddressRequirements;
+      param.Pointer = &reqs;
+      void* p = (*pVirtualAlloc2)(GetCurrentProcess(), addr, size, flags, PAGE_READWRITE, &param, 1);
+      if (p != NULL) return p;
+  }
+  // fall through if VirtualAlloc2 is unavailable or we don't need to align...
+
   // on 64-bit systems, try to use the virtual address area after 4TiB for 4MiB aligned allocations
   void* hint;
   if (addr == NULL && (hint = mi_os_get_aligned_hint(try_alignment,size)) != NULL) {
@@ -328,21 +341,12 @@ static void* mi_win_virtual_allocx(void* addr, size_t size, size_t try_alignment
     // fall through
   } 
 #endif
-#if defined(MEM_EXTENDED_PARAMETER_TYPE_BITS)
-  // on modern Windows try use VirtualAlloc2 for aligned allocation
-  if (try_alignment > 0 && (try_alignment % _mi_os_page_size()) == 0 && pVirtualAlloc2 != NULL) {
-    MEM_ADDRESS_REQUIREMENTS reqs = { 0, 0, 0 };
-    reqs.Alignment = try_alignment;
-    MEM_EXTENDED_PARAMETER param = { {0, 0}, {0} };
-    param.Type = MemExtendedParameterAddressRequirements;
-    param.Pointer = &reqs;
-    return (*pVirtualAlloc2)(GetCurrentProcess(), addr, size, flags, PAGE_READWRITE, &param, 1);
-  }
-#endif
   // last resort
   // BEGIN EPIC MOD - OsAllocatorHooks - Call wrapper function
   return _mi_win_call_virtual_alloc(addr, size, flags, PAGE_READWRITE);
   // END EPIC MOD
+
+// END EPIC MOD - Always use VirtualAlloc2 by default
 }
 
 static void* mi_win_virtual_alloc(void* addr, size_t size, size_t try_alignment, DWORD flags, bool large_only, bool allow_large, bool* is_large) {
