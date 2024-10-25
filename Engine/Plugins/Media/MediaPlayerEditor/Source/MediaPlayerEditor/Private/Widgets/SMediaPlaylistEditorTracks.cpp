@@ -11,6 +11,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
 #include "ScopedTransaction.h"
 #include "UObject/UObjectGlobals.h"
@@ -20,8 +21,10 @@
 void SMediaPlaylistEditorTracks::Construct(const FArguments& InArgs, UMediaPlaylist* InMediaPlaylist, const TSharedRef<ISlateStyle>& InStyle)
 {
 	MediaPlaylistPtr = InMediaPlaylist;
+	bShowAddEntryButton = InArgs._ShowAddEntryButton;
 
 	ChildSlot
+	.Padding(4.0f)
 		[
 			SNew(SScrollBox)
 
@@ -40,24 +43,37 @@ void SMediaPlaylistEditorTracks::Construct(const FArguments& InArgs, UMediaPlayl
 							// Add button to add to the playlist.
 							SNew(SButton)
 							.ToolTipText(LOCTEXT("Add_ToolTip", "Add an entry to the playlist."))
-								.VAlign(VAlign_Center)
-								.OnClicked_Lambda([this]() -> FReply
-								{
-									AddToPlaylist();
-									return FReply::Handled();
-								})
-								[
-									SNew(SImage)
-										.ColorAndOpacity(FSlateColor::UseForeground())
-										.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
-								]
+							.VAlign(VAlign_Center)
+							.Visibility(this, &SMediaPlaylistEditorTracks::GetAddEntryButtonVisibility)
+							.OnClicked_Lambda([this]() -> FReply
+							{
+								AddToPlaylist();
+								return FReply::Handled();
+							})
+							[
+								SNew(SImage)
+									.ColorAndOpacity(FSlateColor::UseForeground())
+									.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
+							]
 						]
 				]
 
 			// Container for our media sources.
 			+ SScrollBox::Slot()
 				[
-					SAssignNew(SourcesContainer, SVerticalBox)
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.Visibility(this, &SMediaPlaylistEditorTracks::GetSourcesContainerHeaderTextVisibility)
+						.Text(this, &SMediaPlaylistEditorTracks::GetSourcesContainerHeaderText)
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SAssignNew(SourcesContainer, SVerticalBox)
+					]
 				]
 		];
 
@@ -204,6 +220,43 @@ void SMediaPlaylistEditorTracks::OnObjectTransacted(UObject* Object, const FTran
 	{
 		RefreshPlaylist();
 	}
+}
+
+EVisibility SMediaPlaylistEditorTracks::GetAddEntryButtonVisibility() const
+{
+	return bShowAddEntryButton && MediaPlaylistPtr.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMediaPlaylistEditorTracks::GetSourcesContainerHeaderTextVisibility() const
+{
+	TStrongObjectPtr<UMediaPlaylist> MediaPlaylistPinned = MediaPlaylistPtr.Pin();
+	if (!MediaPlaylistPinned)
+	{
+		return EVisibility::Visible;
+	}
+
+	if (MediaPlaylistPinned->Num() == 0)
+	{
+		return EVisibility::Visible;
+	}
+
+	return EVisibility::Collapsed;
+}
+
+FText SMediaPlaylistEditorTracks::GetSourcesContainerHeaderText() const
+{
+	TStrongObjectPtr<UMediaPlaylist> MediaPlaylistPinned = MediaPlaylistPtr.Pin();
+	if (!MediaPlaylistPinned)
+	{
+		return LOCTEXT("MissingPlaylistText", "No playlist source selected.");
+	}
+
+	if (MediaPlaylistPinned->Num() == 0)
+	{
+		return LOCTEXT("EmptyPlaylistText", "Selected playlist source is empty.");
+	}
+
+	return FText();
 }
 
 #undef LOCTEXT_NAMESPACE
