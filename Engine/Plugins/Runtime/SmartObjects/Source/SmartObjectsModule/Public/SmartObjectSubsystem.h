@@ -571,7 +571,7 @@ public:
 
 	/**
 	 * Finds entrance location for a specific slot. Each slot can be annotated with multiple entrance locations, and the request can be configured to also consider the slot location as one entry.
-	 * Additionally the entrance locations can be checked to be on navigable surface (does not check that the point is reachable, though), traced on ground, and without of collisions.
+	 * Additionally, the entrance locations can be checked to be on navigable surface (does not check that the point is reachable, though), traced on ground, and without of collisions.
 	 * @param SlotHandle Handle to the smart object slot.
 	 * @param Request Request describing how to select the entry.
 	 * @param Result Entry location result (in world space).
@@ -844,6 +844,15 @@ public:
 	 * @return Transform (in world space) of the slot associated to SlotHandle.
 	 */
 	FTransform GetSlotTransformChecked(const FSmartObjectSlotHandle SlotHandle) const;
+
+	/**
+	 * Returns a view on the owner data for the smart object instance represented by the provided handle.
+	 * @param Handle Handle to the smart object.
+	 * @return Unvalidated view of the smart object instance owner data.
+	 * @note The returned view points to data that is only valid as long as the object is registered
+	 * so it should be read immediately after calling this method or stored in an instances struct.
+	 */
+	FConstStructView GetOwnerData(const FSmartObjectHandle Handle) const;
 
 	/**
 	 * Returns the list of tags associated to the smart object instance represented by the provided handle.

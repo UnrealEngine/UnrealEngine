@@ -1567,6 +1567,21 @@ FTransform USmartObjectSubsystem::GetSlotTransformChecked(const FSmartObjectSlot
 	return OutTransform;
 }
 
+FConstStructView USmartObjectSubsystem::GetOwnerData(const FSmartObjectHandle Handle) const
+{
+	// Note that returning a view on the owner data is currently thread safe since the
+	// runtime instance lifetime is still single threaded so the data can't be destroyed while
+	// the returned view gets read by the caller.
+	// If that assumption changes, another version returning a FInstancedStruct will be required.
+	FConstStructView OutOwnerData;
+	verify(ExecuteOnValidatedRuntime(Handle,
+		[&OutOwnerData](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutOwnerData = SmartObjectRuntime.OwnerData;
+		}, __FUNCTION__));
+	return OutOwnerData;
+}
+
 bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlotInternal(const FSmartObjectSlotHandle SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
 {
 	const FSmartObjectRuntime* ConstSmartObjectRuntime = nullptr;
