@@ -691,11 +691,12 @@ void UMovieSceneControlRigParameterTrack::RenameParameterName(const FName& OldPa
 {
 	if (OldParameterName != NewParameterName)
 	{
+		TOptional<ERigControlType> ControlType; //not set so need to check all 
 		for (UMovieSceneSection* Section : Sections)
 		{
 			if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 			{
-				CRSection->RenameParameterName(OldParameterName, NewParameterName);
+				CRSection->RenameParameterName(OldParameterName, NewParameterName, ControlType);
 			}
 		}
 		if (FControlRotationOrder* RotationOrder = ControlsRotationOrder.Find(OldParameterName))

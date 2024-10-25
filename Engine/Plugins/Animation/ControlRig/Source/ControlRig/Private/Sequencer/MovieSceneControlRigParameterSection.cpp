@@ -863,7 +863,7 @@ void UMovieSceneControlRigParameterSection::PreSave(FObjectPreSaveContext SaveCo
 	Super::PreSave(SaveContext);
 }
 
-bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& OldParameterName, const FName& NewParameterName)
+bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType)
 {
 	bool bWasReplaced = false;
 
@@ -883,15 +883,61 @@ bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& Old
 			}
 		}
 	};
-
-	RenameParameterNameInner(ScalarParameterNamesAndCurves);
-	RenameParameterNameInner(BoolParameterNamesAndCurves);
-	RenameParameterNameInner(EnumParameterNamesAndCurves);
-	RenameParameterNameInner(IntegerParameterNamesAndCurves);
-	RenameParameterNameInner(Vector2DParameterNamesAndCurves);
-	RenameParameterNameInner(VectorParameterNamesAndCurves);
-	RenameParameterNameInner(ColorParameterNamesAndCurves);
-	RenameParameterNameInner(TransformParameterNamesAndCurves);
+	if(ControlType.IsSet())
+	{
+		switch (ControlType.GetValue())
+		{
+			case ERigControlType::Float:
+			case ERigControlType::ScaleFloat:
+			{
+				RenameParameterNameInner(ScalarParameterNamesAndCurves);
+				break;
+			}
+			case ERigControlType::Bool:
+			{
+				RenameParameterNameInner(BoolParameterNamesAndCurves);
+				break;
+			}
+			case ERigControlType::Integer:
+			{
+				RenameParameterNameInner(IntegerParameterNamesAndCurves);
+				RenameParameterNameInner(EnumParameterNamesAndCurves);
+				break;
+			}
+			case ERigControlType::Vector2D:
+			{
+				RenameParameterNameInner(Vector2DParameterNamesAndCurves);
+				break;
+			}
+			case ERigControlType::Position:
+			case ERigControlType::Rotator:
+			case ERigControlType::Scale:
+			{
+				RenameParameterNameInner(VectorParameterNamesAndCurves);
+				break;
+			}
+			break;
+			case ERigControlType::Transform:
+			case ERigControlType::EulerTransform:
+			case ERigControlType::TransformNoScale:
+			{
+				RenameParameterNameInner(TransformParameterNamesAndCurves);
+				break;
+			}
+		
+		};
+	}
+	else
+	{
+		RenameParameterNameInner(ScalarParameterNamesAndCurves);
+		RenameParameterNameInner(BoolParameterNamesAndCurves);
+		RenameParameterNameInner(EnumParameterNamesAndCurves);
+		RenameParameterNameInner(IntegerParameterNamesAndCurves);
+		RenameParameterNameInner(Vector2DParameterNamesAndCurves);
+		RenameParameterNameInner(VectorParameterNamesAndCurves);
+		RenameParameterNameInner(ColorParameterNamesAndCurves);
+		RenameParameterNameInner(TransformParameterNamesAndCurves);
+	}
 
 	if (bWasReplaced)
 	{
@@ -1051,6 +1097,7 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 
 void UMovieSceneControlRigParameterSection::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Super::Serialize(Ar);
 }
 #if WITH_EDITOR
@@ -2529,12 +2576,17 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 		FName PreviousName = Hierarchy->GetPreviousName(ControlElement->GetKey());
 		if (PreviousName != NAME_None && PreviousName != ControlElement->GetKey().Name)
 		{
-			RenameParameterName(PreviousName, ControlElement->GetKey().Name);
+			TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
+			RenameParameterName(PreviousName, ControlElement->GetKey().Name, ControlType);
 		}
-
-		if (const FName* OldCurveControlName = CurveControlNameRemapping.Find(ControlElement->GetFName()))
+		if (ControlElement->Settings.ControlType == ERigControlType::Float ||
+			ControlElement->Settings.ControlType == ERigControlType::ScaleFloat)
 		{
-			RenameParameterName(*OldCurveControlName, ControlElement->GetKey().Name);
+			if (const FName* OldCurveControlName = CurveControlNameRemapping.Find(ControlElement->GetFName()))
+			{
+				TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
+				RenameParameterName(*OldCurveControlName, ControlElement->GetKey().Name, ControlType);
+			}
 		}
 		
 		switch (ControlElement->Settings.ControlType)
