@@ -346,7 +346,8 @@ private:
 
 	static constexpr int32 InitialBufferSize = 256;
 
-	TRefCountPtr<FRDGPooledBuffer> LightDataBuffer;
+	TRefCountPtr<FRDGPooledBuffer>	LightDataBuffer;
+	int32							NumGPULights = 0;
 
 	// Buffers used by GPU-Scene, since they can be resized during updates AND the render passes must retain the 
 	// right copy (this is chiefly because the init of shadow views after pre-pass means we need to be able to set 
@@ -456,6 +457,8 @@ private:
 	FDelegateHandle ScreenMessageDelegate;
 	bool bLoggedInstanceOverflow = false;
 	uint32 MaxInstancesDuringPrevUpdate = 0;
+	bool bLoggedLightOverflow = false;
+	int32 MaxLightsDuringPrevUpdate = 0;
 #endif // UE_BUILD_SHIPPING
 
 };

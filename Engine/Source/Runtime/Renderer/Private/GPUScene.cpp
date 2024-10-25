@@ -661,6 +661,22 @@ FGPUScene::FGPUScene(FScene &InScene)
 		{
 			bLoggedInstanceOverflow = false;
 		}
+
+		if (NumGPULights < MaxLightsDuringPrevUpdate)
+		{
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts"))));
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, light buffer capacity: %d"), MaxLightsDuringPrevUpdate, NumGPULights)));
+			if (!bLoggedLightOverflow)
+			{
+				UE_LOG(LogRenderer, Warning, TEXT("GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts.\n")
+					TEXT(" Max allocated ID %d, light buffer capacity: %d"), MaxLightsDuringPrevUpdate, NumGPULights);
+				bLoggedLightOverflow = true;
+			}
+		}
+		else
+		{
+			bLoggedLightOverflow = false;
+		}
 	});
 #endif
 }
@@ -708,7 +724,14 @@ void FGPUScene::EndRender()
 
 void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisiteTask)
 {
-	FRDGUploadData<FLightSceneData> LightData(GraphBuilder, FMath::Max(1, Scene.Lights.GetMaxIndex()));
+#if !UE_BUILD_SHIPPING
+	MaxLightsDuringPrevUpdate = uint32(Scene.Lights.GetMaxIndex());
+#endif // UE_BUILD_SHIPPING
+
+	// Clamp buffer to be smaller than the MAX_LIGHT_ID.
+	NumGPULights = FMath::Min(int32(MAX_LIGHT_ID), Scene.Lights.GetMaxIndex());
+
+	FRDGUploadData<FLightSceneData> LightData(GraphBuilder, FMath::Max(1, NumGPULights));
 
 	GraphBuilder.AddSetupTask([this, LightData]
 	{
@@ -716,7 +739,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
 		const uint32 Flags = RenderRectLightsAsSpotLights(FeatureLevel) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
 
-		for (int32 Index = 0; Index < Scene.Lights.GetMaxIndex(); ++Index)
+		for (int32 Index = 0; Index < NumGPULights; ++Index)
 		{
 			if (Scene.Lights.IsAllocated(Index))
 			{
