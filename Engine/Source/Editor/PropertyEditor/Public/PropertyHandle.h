@@ -30,6 +30,8 @@ namespace EPropertyValueSetFlags
 	inline const Type InteractiveChange = 1 << 1;
 	/** If the property being imported to is an instanced object, create a new object rather than simply setting the value literally */
 	inline const Type InstanceObjects = 1 << 2;
+	/** If the property is being set due to being reset to default */
+	inline const Type ResetToDefault = 1 << 3;
 
 };
 

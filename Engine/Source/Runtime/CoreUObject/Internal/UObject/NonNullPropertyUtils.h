@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
 
-namespace UE::CoreUObject::Private
+namespace UE::CoreUObject
 {
 	enum class EAllowSetNullOnNonNullableBehavior : uint8
 	{
@@ -19,8 +19,8 @@ namespace UE::CoreUObject::Private
 	public:
 		// If set, InBehavior will adjust later code in stack to adopt the behavior
 		// If not set, prevailing behavior is preserved
-		explicit FScopedSetNullOnNonNullable(TOptional<EAllowSetNullOnNonNullableBehavior> InBehavior);
-		~FScopedSetNullOnNonNullable();
+		COREUOBJECT_API explicit FScopedSetNullOnNonNullable(TOptional<EAllowSetNullOnNonNullableBehavior> InBehavior);
+		COREUOBJECT_API ~FScopedSetNullOnNonNullable();
 	
 		EAllowSetNullOnNonNullableBehavior GetBehavior() const;		
 	
@@ -39,7 +39,7 @@ namespace UE::CoreUObject::Private
 	// If true, will allow setting null on a NonNullable property
 	// Some cases in editor deserialization requires null to be set on NonNull properties
 	// Example: deserializing a previously null value to NonNullable property from the transaction buffer for Undo/Redo
-	COREUOBJECT_API EAllowSetNullOnNonNullableBehavior AllowSetNullOnNonNullableBehavior();
+	EAllowSetNullOnNonNullableBehavior AllowSetNullOnNonNullableBehavior();
 #else
 	inline EAllowSetNullOnNonNullableBehavior AllowSetNullOnNonNullableBehavior()
 	{
