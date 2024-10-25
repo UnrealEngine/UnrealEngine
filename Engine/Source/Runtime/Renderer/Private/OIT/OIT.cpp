@@ -185,6 +185,7 @@ class FOITPixelCombineCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTransmittanceTexture)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsOITSortedPixelsSupported(Parameters.Platform); }
@@ -227,6 +228,7 @@ static void AddInternalOITComposePass(
 	Parameters->MaxSideSampleCount = OITData.MaxSideSamplePerPixel;
 	Parameters->SampleDataTexture = OITData.SampleDataTexture;
 	Parameters->SampleCountTexture = OITData.SampleCountTexture;
+	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	if (bModulate)
 	{
 		Parameters->OutLightingTexture = GraphBuilder.CreateUAV(OutLightingTexture);
