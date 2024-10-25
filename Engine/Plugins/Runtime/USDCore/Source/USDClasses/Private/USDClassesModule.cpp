@@ -199,8 +199,11 @@ void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, cons
 
 			// e.g. "../../../../../../Win64/sdf.dll"
 			FString NewLibraryPath = FPaths::Combine(PathToDll, DllName);
-			(*PluginEntryObjectPtr)->SetField(TEXT("LibraryPath"), MakeShared<FJsonValueString>(NewLibraryPath));
-			bUpdatedFile = true;
+			if (!FPaths::IsSamePath(NewLibraryPath, LibraryPath))
+			{
+				bUpdatedFile = true;
+				(*PluginEntryObjectPtr)->SetField(TEXT("LibraryPath"), MakeShared<FJsonValueString>(NewLibraryPath));
+			}
 		}
 
 		// Serialize them back to JSON if we changed anything
