@@ -1149,19 +1149,6 @@ bool FUsdLevelSequenceHelperImpl::HasData() const
 
 void FUsdLevelSequenceHelperImpl::Clear()
 {
-	for (const TPair<FString, TObjectPtr<ULevelSequence>>& IdentifierAndSeq : LevelSequencesByIdentifier)
-	{
-		if (ULevelSequence* Seq = IdentifierAndSeq.Value.Get())
-		{
-#if WITH_EDITOR
-			if (!IsEngineExitRequested())
-			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Seq);
-			}
-#endif	  // WITH_EDITOR
-		}
-	}
-
 	MainLevelSequence = nullptr;
 	LevelSequencesByIdentifier.Empty();
 	IdentifierByLevelSequence.Empty();
