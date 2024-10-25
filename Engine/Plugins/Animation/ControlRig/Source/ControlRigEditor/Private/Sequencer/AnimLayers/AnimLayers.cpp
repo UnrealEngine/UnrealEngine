@@ -1832,8 +1832,16 @@ bool UAnimLayers::SetPassthroughKey(ISequencer* InSequencer, int32 InIndex)
 	return true;
 }
 
+
 static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseSection, UMovieSceneControlRigParameterSection* Section, const TRange<FFrameNumber>& Range)
 {
+	//disable section if no control in the section and override, need to make sure we skip it's eval or it will incorrectly
+	//override when merging
+	auto ShouldDisableSection = [](UMovieSceneControlRigParameterSection* CRSection, FRigControlElement* ControlElement)
+	{
+		return (CRSection->GetControlNameMask(ControlElement->GetFName()) == false &&
+				CRSection->GetBlendType().IsValid() && CRSection->GetBlendType() == EMovieSceneBlendType::Override);
+	};
 	if (!BaseSection || !Section)
 	{
 		return;
@@ -1867,12 +1875,19 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 			if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
 			{
 				const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-				bool bMaskKeyOut = (BaseSection->GetControlNameMask(ControlElement->GetFName()) == false)
-					|| (Section->GetControlNameMask(ControlElement->GetFName()) == false);
-
-				if (bMaskKeyOut)
+				TOptional<bool> bBaseSectionResetActive;
+				TOptional<bool> bSectionResetActive; 
+				
+				if (ShouldDisableSection(BaseSection, ControlElement))
 				{
-					continue;
+					bBaseSectionResetActive = BaseSection->IsActive();
+					BaseSection->SetIsActive(false);
+				}
+				
+				if (ShouldDisableSection(Section,ControlElement))
+				{
+					bSectionResetActive = Section->IsActive();
+					Section->SetIsActive(false);
 				}
 
 				switch (ControlElement->Settings.ControlType)
@@ -2014,6 +2029,14 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 					default:
 						break;
 				}
+				if (bBaseSectionResetActive.IsSet())
+				{
+					BaseSection->SetIsActive(bBaseSectionResetActive.GetValue());
+				}
+				if (bSectionResetActive.IsSet())
+				{
+					Section->SetIsActive(bSectionResetActive.GetValue());
+				} 
 			}
 		}
 	}
