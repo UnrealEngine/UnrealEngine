@@ -24,6 +24,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #include "Engine/Selection.h"
 #include "Components/BillboardComponent.h"
+#include "EngineUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EQSTestingPawn)
 
@@ -37,6 +38,7 @@ AEQSTestingPawn::AEQSTestingPawn(const FObjectInitializer& ObjectInitializer)
 	, bDrawLabels(true)
 	, bDrawFailedItems(true)
 	, bReRunQueryOnlyOnFinishedMove(true)
+	, bRunQueryOnSelectionChanged(false)
 	, QueryingMode(EEnvQueryRunMode::AllMatching)
 {
 	static FName CollisionProfileName(TEXT("NoCollision"));
@@ -141,6 +143,18 @@ void AEQSTestingPawn::OnEditorSelectionChanged(UObject* NewSelection)
 		{
 			EQSPawn->QueryTemplate->CollectQueryParams(*EQSPawn, EQSPawn->QueryConfig);
 			EQSPawn->RunEQSQuery();
+		}
+	}
+
+	if (UWorld* SelectionWorld = NewSelection ? NewSelection->GetWorld() : nullptr)
+	{
+		for (TActorIterator<AEQSTestingPawn> EQSPawnIterator(SelectionWorld); EQSPawnIterator; ++EQSPawnIterator)
+		{
+			if (!SelectedPawns.Contains(*EQSPawnIterator) && EQSPawnIterator->bRunQueryOnSelectionChanged)
+			{
+				EQSPawnIterator->QueryTemplate->CollectQueryParams(**EQSPawnIterator, EQSPawnIterator->QueryConfig);
+				EQSPawnIterator->RunEQSQuery();
+			}
 		}
 	}
 }
@@ -322,6 +336,7 @@ void AEQSTestingPawn::OnPropertyChanged(const FName PropName)
 	static const FName NAME_QueryConfig = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, QueryConfig);
 	static const FName NAME_ShouldBeVisibleInGame = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, bShouldBeVisibleInGame);
 	static const FName NAME_QueryingMode = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, QueryingMode);
+	static const FName NAME_bRunQueryOnSelectionChanged = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, bRunQueryOnSelectionChanged);
 
 	if (PropName == NAME_QueryTemplate || PropName == NAME_QueryConfig)
 	{
@@ -353,6 +368,14 @@ void AEQSTestingPawn::OnPropertyChanged(const FName PropName)
 	else if (PropName == NAME_QueryingMode)
 	{
 		RunEQSQuery();
+	}
+	else if (PropName == NAME_bRunQueryOnSelectionChanged)
+	{
+		if (bRunQueryOnSelectionChanged)
+		{
+			EdRenderComp->bDrawOnlyWhenSelected = false;
+		}
+		UpdateDrawing();
 	}
 }
 

@@ -6,6 +6,11 @@
 #include "AITypes.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
 
+#if WITH_EDITOR
+#include "Selection.h"
+#include "Editor.h"
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryItemType_Actor)
 
 UEnvQueryItemType_Actor::UEnvQueryItemType_Actor(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
@@ -81,5 +86,24 @@ void UEnvQueryItemType_Actor::SetContextHelper(FEnvQueryContextData& ContextData
 		UEnvQueryItemType_Actor::SetValue(RawData, MultipleActors[ActorIndex]);
 		RawData += sizeof(FWeakObjectPtr);
 	}
+}
+
+void UEnvQueryItemType_Actor::AddEditorSelectedActors(FEnvQueryContextData& ContextData)
+{
+#if WITH_EDITOR
+	if (GEditor && !GEditor->IsPlayingSessionInEditor())
+	{
+		TArray<AActor*> SelectedActors;
+		SelectedActors.Reserve(GEditor->GetSelectedActorCount());
+		for (FSelectionIterator It = GEditor->GetSelectedActorIterator(); It; ++It)
+		{
+			if (AActor* Actor = Cast<AActor>(*It))
+			{
+				SelectedActors.Add(Actor);
+			}
+		}
+		SetContextHelper(ContextData, SelectedActors);
+	}
+#endif // WITH_EDITOR
 }
 

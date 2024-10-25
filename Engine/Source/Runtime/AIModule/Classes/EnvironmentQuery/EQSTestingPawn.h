@@ -61,6 +61,9 @@ class AEQSTestingPawn : public ACharacter, public IEQSQueryResultSourceInterface
 	UPROPERTY(Category = EQS, EditAnywhere)
 	uint32 bTickDuringGame : 1;
 
+	UPROPERTY(Category = EQS, EditAnywhere)
+	uint32 bRunQueryOnSelectionChanged : 1;
+
 	UPROPERTY(Category=EQS, EditAnywhere)
 	TEnumAsByte<EEnvQueryRunMode::Type> QueryingMode;
 

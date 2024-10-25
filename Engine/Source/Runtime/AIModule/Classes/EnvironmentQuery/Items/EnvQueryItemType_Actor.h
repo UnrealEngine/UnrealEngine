@@ -28,6 +28,9 @@ public:
 	static AIMODULE_API void SetContextHelper(FEnvQueryContextData& ContextData, const TArray<const AActor*>& MultipleActors);
 	static AIMODULE_API void SetContextHelper(FEnvQueryContextData& ContextData, const TArray<AActor*>& MultipleActors);
 
+	/** In editor, outside a PIE session, will add all currently selected actors to the context data. */
+	static AIMODULE_API void AddEditorSelectedActors(FEnvQueryContextData& ContextData);
+
 	AIMODULE_API virtual FVector GetItemLocation(const uint8* RawData) const override;
 	AIMODULE_API virtual FRotator GetItemRotation(const uint8* RawData) const override;
 	AIMODULE_API virtual AActor* GetActor(const uint8* RawData) const override;
