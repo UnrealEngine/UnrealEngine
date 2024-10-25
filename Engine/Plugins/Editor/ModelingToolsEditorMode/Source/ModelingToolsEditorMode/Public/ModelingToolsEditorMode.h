@@ -169,6 +169,11 @@ protected:
 	static FDelegateHandle GlobalModelingWorldTeardownEventHandle;
 private:
 	bool bIsToolActive = false;
+
+	// add modeling-mode-specific portion of new viewport toolbar
+	static void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
+	// remove modeling-mode-specific portion of new viewport toolbar
+	static void RemoveModelingModeViewportToolbarExtensions();
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2

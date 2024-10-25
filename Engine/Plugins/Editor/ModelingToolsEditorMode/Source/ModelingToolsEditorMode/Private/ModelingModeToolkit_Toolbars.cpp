@@ -31,6 +31,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 
 #include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 // to toggle component instance selection
 
 #define LOCTEXT_NAMESPACE "FModelingToolsEditorModeToolkit"
@@ -788,7 +789,9 @@ void FModelingToolsEditorModeToolkit::MakeSelectionPaletteOverlayWidget()
 	{
 		if ( UModelingToolsEditorMode* ModelingMode = Cast<UModelingToolsEditorMode>(GetScriptableEditorMode()) )
 		{
-			return ModelingMode->GetMeshElementSelectionSystemEnabled() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+			// only show old MES Toolbar (on left side) when exclusively showing the Old Toolbar (& MES is enabled)
+			// TODO: when new viewport toolbar is finalized remove the ShowNewViewportToolbars condition
+			return ModelingMode->GetMeshElementSelectionSystemEnabled() && !UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		}
 		return EVisibility::Collapsed;
 	}) );

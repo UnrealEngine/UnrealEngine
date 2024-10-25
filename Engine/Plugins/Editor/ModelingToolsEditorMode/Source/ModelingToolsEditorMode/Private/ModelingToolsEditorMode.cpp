@@ -136,9 +136,13 @@
 #include "Selection/StaticMeshSelector.h"
 #include "ModelingSelectionInteraction.h"
 #include "DynamicMeshActor.h"
+#include "ModelingToolsEditorModeStyle.h"
 #include "Components/BrushComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h" // FWorldDelegates
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "ToolMenus.h"
+#include "Framework/Docking/LayoutExtender.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsEditorMode)
 
@@ -159,6 +163,8 @@ FDelegateHandle UModelingToolsEditorMode::GlobalModelingWorldTeardownEventHandle
 
 namespace
 {
+const FName ModelingModeOwnerName = "ModelingModeViewportToolbar";
+	
 FString GetToolName(const UInteractiveTool& Tool)
 {
 	const FString* ToolName = FTextInspector::GetSourceString(Tool.GetToolInfo().ToolDisplayName);
@@ -789,7 +795,16 @@ void UModelingToolsEditorMode::Enter()
 					}
 				}
 			}),
-			FCanExecuteAction::CreateLambda([this]() { return (GetToolManager() != nullptr && GetToolManager()->HasAnyActiveTool() == false) ? true : false; }),
+			FCanExecuteAction::CreateLambda([this]()
+			{
+				// necessary due to Exit()->RemoveModelingModeViewportToolbarExtensions->UnregisterOwnerByName->RefreshAllWidgets on next tick
+				// otherwise, this GetToolManager will cause crash because ModeToolsContext is null (after exit)
+				if (!GetInteractiveToolsContext())
+				{
+					return false;
+				}
+				return (GetToolManager() != nullptr && GetToolManager()->HasAnyActiveTool() == false) && GetMeshElementSelectionSystemEnabled() ? true : false;
+			}),
 			FIsActionChecked::CreateLambda([this, TopoMode, ElementMode]() { return (GetSelectionManager() != nullptr && GetSelectionManager()->GetMeshTopologyMode() == TopoMode && GetSelectionManager()->GetSelectionElementType() == ElementMode); }),
 			EUIActionRepeatMode::RepeatDisabled);
 	};
@@ -1036,6 +1051,9 @@ void UModelingToolsEditorMode::Enter()
 		// mode).
 		GetModeManager()->ActivateDefaultMode();
 	});
+
+	// add Mesh Element Selection commands to the new viewport toolbar 
+	PopulateModelingModeViewportToolbar("LevelEditor.ViewportToolbar", Toolkit->GetToolkitCommands());
 }
 
 void UModelingToolsEditorMode::RegisterUVEditor()
@@ -1103,6 +1121,9 @@ void UModelingToolsEditorMode::RegisterUVEditor()
 
 void UModelingToolsEditorMode::Exit()
 {
+	// on Modeling Mode exit, remove Mesh Element Selection commands from new viewport toolbar
+	RemoveModelingModeViewportToolbarExtensions();
+
 	FWorldDelegates::PreLevelRemovedFromWorld.RemoveAll(this);
 	if (BlueprintPreCompileHandle.IsValid())
 	{
@@ -1247,6 +1268,75 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 	}
 }
 
+ void UModelingToolsEditorMode::PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList)
+{
+	FToolMenuOwnerScoped ScopeOwner(ModelingModeOwnerName);
+	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
+	
+	
+	FToolMenuSection& MeshElementSelectionMenu = Menu->FindOrAddSection("Left");
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Mesh Element Selection",
+		LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
+		LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
+		FNewToolMenuDelegate::CreateLambda([ WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
+		{
+			FToolMenuSection& MeshElementSelectionOptionsSection =
+			Submenu->FindOrAddSection("Mesh Element Selection", LOCTEXT("MeshElementSelectionLabel", "Mesh Element Selection"));
+			if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
+			{
+				auto CreateToolMenuEntry = [&CommandList, &MeshElementSelectionOptionsSection](const TSharedPtr<FUICommandInfo>& Command)
+				{
+					FToolMenuEntry MESMode = FToolMenuEntry::InitMenuEntryWithCommandList( Command, CommandList );
+					MESMode.SetShowInToolbarTopLevel(true); // add button to toolbar
+					MeshElementSelectionOptionsSection.AddEntry(MESMode);
+				};
+
+				// add all Mesh Element Selection modes
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_NoSelection);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshTriangles);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshEdges);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_MeshVertices);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupFaces);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupEdges);
+				CreateToolMenuEntry(FModelingToolsManagerCommands::Get().MeshSelectionModeAction_GroupCorners);
+
+				// Section for Selection Edits
+				{
+					FToolMenuSection& SelectionEditsSection =
+						Submenu->FindOrAddSection("SelectionEdits", LOCTEXT("SelectionEditsLabel", "Selection Edits"));
+
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_SelectAll, CommandList));
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_Invert, CommandList));
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_InvertConnected, CommandList));
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_Expand, CommandList));
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_Contract, CommandList));
+				}
+			}
+		})
+	);
+	
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.InsertPosition = FToolMenuInsert("Transform", EToolMenuInsertType::After);
+	Entry.Icon = FSlateIcon(FModelingToolsEditorModeStyle::GetStyleSetName(), "ModelingToolsManagerCommands.MeshElementSelection");
+
+	MeshElementSelectionMenu.AddEntry(Entry);
+}
+
+void UModelingToolsEditorMode::RemoveModelingModeViewportToolbarExtensions()
+{
+	UToolMenus::Get()->UnregisterOwnerByName(ModelingModeOwnerName);
+}
 
 void UModelingToolsEditorMode::OnToolsContextRender(IToolsContextRenderAPI* RenderAPI)
 {
