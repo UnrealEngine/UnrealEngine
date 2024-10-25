@@ -323,7 +323,8 @@ ProcessBlockPacketErrorJson(std::string_view DiagnosticViewJson)
 		return FieldVal;
 	}
 
-	return false;
+	// Allow retrying the request by default
+	return true;
 }
 
 FDownloadResult
