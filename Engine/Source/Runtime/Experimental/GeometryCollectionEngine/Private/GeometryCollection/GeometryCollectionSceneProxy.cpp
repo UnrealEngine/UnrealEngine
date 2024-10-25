@@ -1304,10 +1304,11 @@ uint32 FNaniteGeometryCollectionSceneProxy::GetAllocatedSize() const
 		+ FGeometryCollectionSceneProxyBase::GetAllocatedSize();
 }
 
-void FNaniteGeometryCollectionSceneProxy::GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const
+void FNaniteGeometryCollectionSceneProxy::GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& AssemblyTransformOffset, uint32& ImposterIndex) const
 {
 	ResourceID = NaniteResourceID;
 	HierarchyOffset = NaniteHierarchyOffset;
+	AssemblyTransformOffset = INDEX_NONE; // TODO: Nanite-Assemblies
 	ImposterIndex = INDEX_NONE;	// Imposters are not supported (yet?)
 }
 
@@ -1318,7 +1319,7 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 	Nanite::FResourceMeshInfo OutInfo;
 
 	OutInfo.NumClusters = NaniteResources.NumClusters;
-	OutInfo.NumNodes = NaniteResources.NumHierarchyNodes;
+	OutInfo.NumNodes = NaniteResources.HierarchyNodes.Num();
 	OutInfo.NumVertices = NaniteResources.NumInputVertices;
 	OutInfo.NumTriangles = NaniteResources.NumInputTriangles;
 	OutInfo.NumMaterials = MaterialMaxIndex + 1;

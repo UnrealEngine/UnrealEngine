@@ -84,6 +84,7 @@ public:
 		// Nanite
 		Parameters.NaniteResourceID						= INDEX_NONE;
 		Parameters.NaniteHierarchyOffset				= INDEX_NONE;
+		Parameters.NaniteAssemblyTransformOffset		= INDEX_NONE;
 		Parameters.PackedNaniteFlags					= NANITE_IMPOSTER_INDEX_MASK;
 		Parameters.NaniteRayTracingDataOffset			= INDEX_NONE;
 
@@ -151,6 +152,7 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			PrimitiveComponentId);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteResourceID);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteHierarchyOffset);
+	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteAssemblyTransformOffset);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteRayTracingDataOffset);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			LightmapUVIndex);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			LightmapDataIndex);

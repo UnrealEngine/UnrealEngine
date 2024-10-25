@@ -93,8 +93,8 @@ uint32 FBVHCluster::Split( uint32 Offset, uint32 Num, const FGetBounds& GetBound
 			float HalfSurfaceArea = Size.X * Size.Y + Size.X * Size.Z + Size.Y * Size.Z;
 
 			int32 Count = i + 1;
-			CostLeft[ Offset + i ] = HalfSurfaceArea * (float)Count;
-			//CostLeft[ Offset + i ] = Count * Size.SizeSquared();
+			//CostLeft[ Offset + i ] = HalfSurfaceArea * (float)Count;
+			CostLeft[ Offset + i ] = (float)Count * Size.SizeSquared();
 		}
 
 		Bounds = FBounds3f();
@@ -108,8 +108,8 @@ uint32 FBVHCluster::Split( uint32 Offset, uint32 Num, const FGetBounds& GetBound
 			float HalfSurfaceArea = Size.X * Size.Y + Size.X * Size.Z + Size.Y * Size.Z;
 
 			int32 Count = Num - i - 1;
-			CostRight[ Offset + i ] = HalfSurfaceArea * (float)Count;
-			//CostRight[ Offset + i ] = Count * Size.SizeSquared();
+			//CostRight[ Offset + i ] = HalfSurfaceArea * (float)Count;
+			CostRight[ Offset + i ] = (float)Count * Size.SizeSquared();
 		}
 
 		uint32 NumPartitions = FMath::DivideAndRoundUp( Num, MaxPartitionSize );

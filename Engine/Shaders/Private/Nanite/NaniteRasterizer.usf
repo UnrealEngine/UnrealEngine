@@ -10,6 +10,7 @@
 #include "../VirtualShadowMaps/VirtualShadowMapPageOverlap.ush"
 #include "../ComputeShaderUtils.ush"
 #include "../Random.ush"
+#include "../Matrices.ush"
 
 #if NANITE_TESSELLATION
 #include "NaniteTessellation.ush"
@@ -23,6 +24,12 @@
 #if WORKGRAPH_NODE
 #include "../ShaderBundleWorkGraphCommon.ush"
 #endif
+
+#define CONSTANT_DIR					( 0 && !VIRTUAL_TEXTURE_TARGET )
+#define CONSTANT_DIR_RECT				( 1 && !VIRTUAL_TEXTURE_TARGET )
+#define BRICK_TRACE_WORK_REDISTRIBUTION 1
+#define BRICK_TRACE_TRANSPOSE			0
+#define BRICK_TRACE_APPROXIMATE_DIVIDE	0		// Only good up to ~30x30px bricks
 
 // Update this GUID to bump and recompile all Nanite rasterization material shaders
 // Merge conflicts on this line should be resolved by generating a new GUID
@@ -50,13 +57,13 @@ ALLOW_NO_PS_EXPORT
 
 #define NANITE_HW_RASTER_INTERPOLATE_DEPTH (DEPTH_ONLY)
 
-#if NANITE_VERT_REUSE_BATCH
+#if NANITE_VERT_REUSE_BATCH || NANITE_VOXELS
 	#define THREADGROUP_SIZE 32
 #else
 	#define THREADGROUP_SIZE 64
 #endif
 
-#if COMPUTESHADER && NANITE_PIXEL_PROGRAMMABLE && !NANITE_TESSELLATION
+#if COMPUTESHADER && (NANITE_PIXEL_PROGRAMMABLE && !NANITE_TESSELLATION) || NANITE_VOXELS
 MAX_OCCUPANCY
 #endif
 
@@ -85,7 +92,7 @@ uint4 FetchSWRasterBin(const uint ClusterIndex)
 	const uint VisibleIndex			= PackedData.x;
 	const uint RangeStart			= PackedData.y >> 16u;
 	const uint RangeEnd				= PackedData.y & 0xFFFFu;
-	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags);
+	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags_DepthBlock & 0xFFFFu);
 }
 
 // .x = VisibleIndex
@@ -100,7 +107,7 @@ uint4 FetchHWRasterBin(const uint ClusterIndex)
 	const uint VisibleIndex			= PackedData.x;
 	const uint RangeStart			= PackedData.y >> 16u;
 	const uint RangeEnd				= PackedData.y & 0xFFFFu;
-	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags);
+	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags_DepthBlock & 0xFFFFu);
 }
 
 ViewState ResolveView(FNaniteView NaniteView)
@@ -195,7 +202,7 @@ FTriRange GetIndexAndTriRangeHW( inout uint VisibleIndex )
 	return Range;
 }
 
-FRaster CreateRaster( FNaniteView NaniteView, FInstanceSceneData InstanceData, FVisibleCluster VisibleCluster )
+FRaster CreateRaster( FNaniteView NaniteView, FVisibleCluster VisibleCluster )
 {
 	FRaster Raster;
 	Raster.ScissorRect = NaniteView.ViewRect;
@@ -242,9 +249,11 @@ FRaster CreateRaster( FNaniteView NaniteView, FInstanceSceneData InstanceData, F
 	Raster.ViewportBias += Raster.vTranslation;
 #endif
 
+#if !NANITE_VOXELS
 	Raster.ViewportScale *= NANITE_SUBPIXEL_SAMPLES;
 	Raster.ViewportBias  *= NANITE_SUBPIXEL_SAMPLES;
 	Raster.ViewportBias  += 0.5f;
+#endif
 
 	return Raster;
 }
@@ -408,7 +417,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 	MaterialShader.InitDisplacement(RasterBinMeta[GetRasterBin()].MaterialDisplacementParams);
 #endif
 
-	FRaster Raster = CreateRaster( NaniteView, InstanceData, VisibleCluster );
+	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
 
 #if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
 	if (!Raster.bSinglePage)
@@ -447,7 +456,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 
 	if (GroupThreadIndex < NumUniqueVerts)
 	{
-		Vert = FetchTransformedNaniteVertex( PrimitiveData, InstanceData, MaterialShader.VertTransforms, Cluster, LaneVertIndex, bEvaluateWPO );
+		Vert = FetchTransformedNaniteVertex( PrimitiveData, InstanceData, MaterialShader.VertTransforms, Cluster, VisibleCluster, LaneVertIndex, bEvaluateWPO );
 		PointView = mul( float4( Vert.PointWorld, 1 ), NaniteView.TranslatedWorldToView ).xyz;
 	}
 
@@ -598,7 +607,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 				BRANCH
 				if( LaneVertIndex < Cluster.NumVerts )		// Ideally, we would be testing against the number of verts for the range, not the whole cluster.
 				{
-					Vert.TransformedVert = FetchTransformedNaniteVertex( PrimitiveData, InstanceData, MaterialShader.VertTransforms, Cluster, LaneVertIndex, bEvaluateWPO );
+					Vert.TransformedVert = FetchTransformedNaniteVertex( PrimitiveData, InstanceData, MaterialShader.VertTransforms, Cluster, VisibleCluster, LaneVertIndex, bEvaluateWPO );
 					Vert.PointSubpixelClip = CalculateSubpixelCoordinates( Raster, Vert.TransformedVert.PointClip );
 				}
 
@@ -695,7 +704,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 			break;
 
 		// Transform vertex and store in group shared memory.
-		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
+		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
 	#if MATERIAL_SHADER_HAS_DISPLACEMENT
 		MaterialShader.ApplyFallbackDisplacement(InputVert);
 	#endif
@@ -855,7 +864,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 #endif
 
 		const uint3 VertIndexes = DecodeTriangleIndices(Cluster, Patches_SplitPatch.TriIndex);
-		Patches_Verts = FetchTransformedNaniteVertex(PrimitiveData, Patches_InstanceData, Patches_VertTransforms, Cluster, VertIndexes[PatchCornerIndex], bEvaluateWPO);
+		Patches_Verts = FetchTransformedNaniteVertex(PrimitiveData, Patches_InstanceData, Patches_VertTransforms, Cluster, VisibleCluster, VertIndexes[PatchCornerIndex], bEvaluateWPO);
 
 		Patches_UVDensities = GetMaterialUVDensities(Cluster, Patches_InstanceData.PrimitiveId, Patches_SplitPatch.TriIndex);
 
@@ -926,7 +935,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		uint NumVerts = TessellatedPatch.GetNumVerts();
 		uint NumTris = TessellatedPatch.GetNumTris();
 
-		FRaster Raster = CreateRaster( NaniteView, InstanceData, VisibleCluster );
+		FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
 
 		GroupMemoryBarrierWithGroupSync();
 
@@ -994,6 +1003,879 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 #endif
 }
 
+#if NANITE_VOXELS
+#include "Voxel/Voxel.ush"
+
+bool IntersectBox(float3 RayOrigin, float3 RayDir, float3 BoxCenter, float3 BoxHalfSize, inout float OutIntersectionTime)
+{
+	float3 InvDir = rcp(RayDir);
+	float3 LocalBoxCenter = BoxCenter - RayOrigin;
+	float3 PlaneIntersect0 = (LocalBoxCenter - BoxHalfSize) * InvDir;
+	float3 PlaneIntersect1 = (LocalBoxCenter + BoxHalfSize) * InvDir;
+	float3 MinIntersection = min(PlaneIntersect0, PlaneIntersect1);
+	float3 MaxIntersection = max(PlaneIntersect0, PlaneIntersect1);
+
+	float MaxMin = max3(MinIntersection.x, MinIntersection.y, MinIntersection.z);
+	float MinMax = min3(MaxIntersection.x, MaxIntersection.y, MaxIntersection.z);
+	OutIntersectionTime = MaxMin;
+
+	return MaxMin < MinMax;
+}
+
+void PlotPixel(FRaster Raster, int2 PixelCoord, uint PixelValue, float DeviceZ)
+{
+	FVisBufferPixel Pixel = CreateVisBufferPixel(PixelCoord, PixelValue, DeviceZ);
+
+#if VISUALIZE
+	Pixel.VisualizeValues = GetVisualizeValues();
+#endif
+
+#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
+	Pixel.PhysicalPosition.xy = Pixel.Position;
+	Pixel.PhysicalPosition.z = Raster.ArrayIndex;
+	if (!Raster.bSinglePage)
+	{
+		FCachedPageTable PageTranslation;
+		if (!PageTranslation(Pixel))
+		{
+			return;
+		}
+	}
+#endif
+	Pixel.WriteOverdraw();
+	Pixel.Write();
+}
+
+FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float4 SvPosition, bool bIsOrtho )
+{
+	FDFVector3 RayWorldOrigin;
+	float3 RayWorldDirection;
+#if 1
+	if( bIsOrtho )
+	{
+		float3 NearPoint = mul( float4( SvPosition.xy, 1, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
+		float3 FarPoint  = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
+		RayWorldOrigin = DFFastSubtract( NearPoint, NaniteView.PreViewTranslation );
+		RayWorldDirection = FarPoint - NearPoint;
+	}
+	else
+	{
+		RayWorldOrigin = NaniteView.WorldCameraOrigin;
+		RayWorldDirection = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
+	}
+#else
+	float4 NearPoint = mul( float4( SvPosition.xy, 1, 1 ), NaniteView.SVPositionToTranslatedWorld );
+	float4 FarPoint  = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld );
+
+	RayWorldOrigin = DFFastSubtract( NearPoint.xyz / NearPoint.w, NaniteView.PreViewTranslation );
+	RayWorldDirection = normalize( NearPoint.w * FarPoint.xyz - FarPoint.w * NearPoint.xyz );
+#endif
+	
+	FRay RayLocal;
+	RayLocal.Origin		= DFMultiplyDemote( RayWorldOrigin,		InstanceData.WorldToLocal );
+	RayLocal.Direction	= DFMultiplyVector( RayWorldDirection,	InstanceData.WorldToLocal );
+	RayLocal.Time[0] = 0;		// TODO NaniteView.NearPlane
+	RayLocal.Time[1] = 1e24;
+	return RayLocal;
+}
+
+void ProcessBrickPixel(
+	FNaniteView NaniteView,
+	FRaster Raster,
+	FInstanceSceneData InstanceData,
+	FRay Ray,
+	bool bIsOrtho,
+	int2 PixelPos, 
+	uint PixelValue,
+	uint2 ReverseBrickBits,
+	float3 LocalVoxelBoundsExtent,
+	float VoxelSize,
+	float RcpVoxelSize,
+	float Bias
+)
+{
+	FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos, PixelValue, 0.0f /*Unused*/ );
+
+#if VIRTUAL_TEXTURE_TARGET
+	Pixel.PhysicalPosition.xy = Pixel.Position;
+	Pixel.PhysicalPosition.z = Raster.ArrayIndex;
+	if (!Raster.bSinglePage)
+	{
+		FCachedPageTable PageTranslation;
+		PageTranslation(Pixel);
+	}
+#endif
+
+	Ray.Time = float2(0, 1e24f);	// TODO NaniteView.NearPlane
+
+	const float Epsilon = 1e-8;
+#if 1
+	Ray.Direction = select( abs( Ray.Direction ) < Epsilon, Epsilon, Ray.Direction );
+#elif 0
+	Ray.Direction = asfloat( asuint( max( abs( Ray.Direction ), Epsilon ) ) | ( asuint( Ray.Direction ) & 0x80000000u ) );	// v_max, v_and_or
+#elif 0
+	float3 Replacement = select( Ray.Direction > 0, Epsilon, -Epsilon );
+	Ray.Direction = select( abs( Ray.Direction ) < Epsilon, Replacement, Ray.Direction );
+#endif
+
+	Ray.Time = Intersect( Ray, LocalVoxelBoundsExtent, LocalVoxelBoundsExtent );
+			
+
+#if VISUALIZE
+	Pixel.VisualizeValues = GetVisualizeValues();
+#endif
+	
+	if( Ray.Time[0] < Ray.Time[1] )
+	{
+	#if 1
+		Ray.Time += float2( Bias, -Bias );
+	#elif 0
+		Ray.Time = float2( lerp( Ray.Time[0], Ray.Time[1], 0.05 ), lerp( Ray.Time[1], Ray.Time[0], 0.05 ) );
+	#elif 0
+		if( bIsOrtho )
+			Ray.Time += float2(1e-7, -1e-7);
+		else
+			Ray.Time += float2(5e-4, -5e-4);
+	#endif
+
+		FDDA DDA = InitDDA( Ray );
+		StartDDA( DDA, 1, Ray );
+
+		const UlongType ReverseVoxelMask64 = PackUlongType( ReverseBrickBits );
+		
+		int Hit = 0;	// Negative means hit
+		UNROLL
+		for( uint Tests = 0; Tests < 3*3 + 1; Tests++ )
+		{
+		#if COMPILER_SUPPORTS_ULONG_TYPES
+			Hit = UnpackUlongType( ReverseVoxelMask64 << DDA.VoxelIndex ).y;
+		#else
+			Hit = ( DDA.VoxelIndex < 32 ? ReverseBrickBits.y : ReverseBrickBits.x ) << ( DDA.VoxelIndex & 31 );
+		#endif
+			BRANCH
+			if( Hit < 0 ) break;
+				
+			StepDDA( DDA, 1 );
+			BRANCH
+			if (DDA.Time[0] >= DDA.Time[1]) break;
+		}
+
+		if( Hit < 0 )
+		{
+			DDA.Time[0] = 0.5 * ( DDA.Time[0] + NextTime( DDA ) );
+			if( bIsOrtho )
+				Pixel.Depth = 1 - DDA.Time[0];
+			else
+				Pixel.Depth = NaniteView.ViewToClip[3][2] / DDA.Time[0] + NaniteView.ViewToClip[2][2];
+
+			Pixel.WriteOverdraw();
+			Pixel.Write();
+		}
+	}
+}
+
+groupshared uint	GroupWorkEnd[32];
+groupshared uint3	GroupBrickData[32];
+groupshared uint	GroupSourceLaneAndPixelPos[64];
+
+void ProcessBrickPixelBatchFromQueue(
+	inout int QueueNumElements,
+	inout uint QueueReadOffset,
+	// Uniform inputs
+	bool bIsOrtho, 
+	FNaniteView NaniteView,
+	FRaster Raster,
+	FInstanceSceneData InstanceData,
+	FCluster Cluster,
+	uint VisibleIndex,
+	float VoxelSize,
+	float RcpVoxelSize,
+	float Bias,
+	// Uniform or variable depending on mode
+	float3 RayDirection,
+	float3 RayDirection_dx,
+	float3 RayDirection_dy,
+	float3 RayOrigin,
+	float3 RayOrigin_dx,
+	float3 RayOrigin_dy,
+	// Variable inputs
+	uint2 ReverseBrickBits,
+	uint BrickMax_VertIndex,
+	float CenterPixelClipW,
+	uint GroupThreadIndex
+	)
+{
+	const uint ReadIndex						= ( QueueReadOffset + GroupThreadIndex ) & 63;
+
+	const uint PackedSourceLaneAndPixelPos		= GroupSourceLaneAndPixelPos[ ReadIndex ];
+	const uint SourceLane						= PackedSourceLaneAndPixelPos & 31u;
+
+	const int2 PixelPos							= int2( BitFieldExtractU32( PackedSourceLaneAndPixelPos, 14, 5 ),
+														BitFieldExtractU32( PackedSourceLaneAndPixelPos, 13, 19 ) );
+
+	const float3	SourceRayOrigin				= WaveReadLaneAt( RayOrigin,				SourceLane );
+	const uint2		SourceReverseBrickBits		= WaveReadLaneAt( ReverseBrickBits,			SourceLane );
+	const uint		SourceBrickMax_VertIndex	= WaveReadLaneAt( BrickMax_VertIndex,		SourceLane );
+	
+	const float3	SourceHalfBrickMax			= float3(	BitFieldExtractU32( SourceBrickMax_VertIndex, 8, 0 ),
+															BitFieldExtractU32( SourceBrickMax_VertIndex, 8, 8 ),
+															BitFieldExtractU32( SourceBrickMax_VertIndex, 8, 16 ) ) * 0.5f;
+
+	const uint SourceVertIndex					= SourceBrickMax_VertIndex >> 24;
+	const uint SourcePixelValue					= ( ( VisibleIndex + 1 ) << 7 ) | SourceVertIndex;
+
+	FRay Ray;
+	BRANCH
+	if( CONSTANT_DIR || bIsOrtho )
+	{
+	#if NANITE_PER_VOXEL_BRICK_SKINNING
+		const float3 SourceRayDirection = WaveReadLaneAt( RayDirection, 	SourceLane );
+		const float3 SourceRayOrigin_dx = WaveReadLaneAt( RayOrigin_dx,		SourceLane );
+		const float3 SourceRayOrigin_dy = WaveReadLaneAt( RayOrigin_dy,		SourceLane );
+
+		Ray.Origin = SourceRayOrigin + PixelPos.x * SourceRayOrigin_dx + PixelPos.y * SourceRayOrigin_dy;
+		Ray.Direction = SourceRayDirection;
+	#elif CONSTANT_DIR
+		const float3 SourceRayDirection		= WaveReadLaneAt( RayDirection, 	SourceLane );
+		const float	SourceCenterPixelClipW	= WaveReadLaneAt( CenterPixelClipW, SourceLane );
+		Ray.Origin		= SourceRayOrigin + ( PixelPos.x * SourceCenterPixelClipW ) * RayDirection_dx + ( PixelPos.y * SourceCenterPixelClipW ) * RayDirection_dy;
+		Ray.Direction	= SourceRayDirection;
+	#else
+		Ray.Origin		= SourceRayOrigin + PixelPos.x * RayOrigin_dx + PixelPos.y * RayOrigin_dy;
+		Ray.Direction	= RayDirection;
+	#endif
+	}
+	else
+	{
+		Ray.Origin = SourceRayOrigin;
+
+	#if NANITE_PER_VOXEL_BRICK_SKINNING
+		const float3 SourceRayDirection		= WaveReadLaneAt( RayDirection, 	SourceLane );
+		const float3 SourceRayDirection_dx	= WaveReadLaneAt( RayDirection_dx,	SourceLane );
+		const float3 SourceRayDirection_dy	= WaveReadLaneAt( RayDirection_dy,	SourceLane );
+
+		Ray.Direction = SourceRayDirection + SourceRayDirection_dx * PixelPos.x + SourceRayDirection_dy * PixelPos.y;
+	#else
+		Ray.Direction = RayDirection + RayDirection_dx * PixelPos.x + RayDirection_dy * PixelPos.y;
+	#endif
+	}
+
+	if( GroupThreadIndex < QueueNumElements )
+	{
+		ProcessBrickPixel(NaniteView, Raster, InstanceData,
+			Ray, bIsOrtho,
+			PixelPos, SourcePixelValue, SourceReverseBrickBits, SourceHalfBrickMax,
+			VoxelSize, RcpVoxelSize,
+			Bias
+		);
+	}
+
+	QueueNumElements -= 32;
+	QueueReadOffset += 32;
+}
+
+bool OcclusionTestPixel( FRaster Raster, int2 PixelPos, float Depth )
+{
+	FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos, 0, Depth );
+	
+	bool bActive = true;
+#if VIRTUAL_TEXTURE_TARGET
+	Pixel.PhysicalPosition.xy = Pixel.Position;
+	Pixel.PhysicalPosition.z = Raster.ArrayIndex;
+	if( !Raster.bSinglePage )
+	{
+		FCachedPageTable PageTranslation;
+		if( !PageTranslation( Pixel ) )
+			bActive = false;
+	}
+#endif
+
+	if( bActive )
+		bActive = Pixel.EarlyDepthTest();
+
+	return bActive;
+}
+
+void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex ) 
+{
+	GetIndexAndTriRangeSW( VisibleIndex );
+
+	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FInstanceSceneData InstanceData = GetInstanceSceneData( VisibleCluster.InstanceId, false );
+	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
+	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
+	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
+
+	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData( NaniteView, InstanceData );
+
+
+	float4 SvPositionStart = float4( 0.5, 0.5, 0, 1 );
+
+#if VIRTUAL_TEXTURE_TARGET
+	SvPositionStart.xy -= Raster.vTranslation.xy;
+	bool bIsOrtho = IsOrthoProjection( NaniteView.ViewToClip );
+#else
+	bool bIsOrtho = false;
+#endif
+
+	const float RcpVoxelSize = rcp( Cluster.LODError );
+
+	// Calculate ray in voxel space of local cluster
+	FRay RayBase = GetLocalRay( NaniteView, InstanceData, SvPositionStart, bIsOrtho );
+
+	float3 RayDirection_dx, RayDirection_dy;
+	float3 RayOrigin_dx, RayOrigin_dy;
+
+	{
+		float3 Ray_dx = DFMultiplyVector( NaniteView.SVPositionToTranslatedWorld[0].xyz, InstanceData.WorldToLocal ) * RcpVoxelSize;
+		float3 Ray_dy = DFMultiplyVector( NaniteView.SVPositionToTranslatedWorld[1].xyz, InstanceData.WorldToLocal ) * RcpVoxelSize;
+	
+		BRANCH
+		if( bIsOrtho )
+		{
+			RayOrigin_dx = Ray_dx;
+			RayOrigin_dy = Ray_dy;
+			RayDirection_dx = 0;
+			RayDirection_dy = 0;
+		}
+		else
+		{
+			RayOrigin_dx = 0;
+			RayOrigin_dy = 0;
+			RayDirection_dx = Ray_dx;
+			RayDirection_dy = Ray_dy;
+		}
+	}
+
+	float4x4 LocalToClip = mul( InstanceDynamicData.LocalToTranslatedWorld, NaniteView.TranslatedWorldToClip );
+	float4x4 LocalVoxelToPixelClip = LocalToClip;
+
+	LocalVoxelToPixelClip._m00_m10_m20_m30 = Raster.ViewportScale.x * LocalVoxelToPixelClip._m00_m10_m20_m30 + Raster.ViewportBias.x * LocalVoxelToPixelClip._m03_m13_m23_m33;
+	LocalVoxelToPixelClip._m01_m11_m21_m31 = Raster.ViewportScale.y * LocalVoxelToPixelClip._m01_m11_m21_m31 + Raster.ViewportBias.y * LocalVoxelToPixelClip._m03_m13_m23_m33;
+
+#if USE_SKINNING
+	FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
+	FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
+
+#if !NANITE_PER_VOXEL_BRICK_SKINNING
+	{
+		const float4x3 SkinningTransform4x3 = SampleVoxelSkinningTransform( InstanceData, Cluster, SkinningHeader );
+
+		const float3x3 InvSkinningTransform3x3		= Inverse( float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] ) );
+		
+		const float4x4 SkinningTransform4x4 = float4x4(	float4( SkinningTransform4x3[0], 0 ),
+														float4( SkinningTransform4x3[1], 0 ),
+														float4( SkinningTransform4x3[2], 0 ),
+														float4( SkinningTransform4x3[3], 1 ) );
+
+		const float3x3 SkinningTransform3x3 = float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] );
+
+		LocalVoxelToPixelClip	= mul( SkinningTransform4x4, LocalVoxelToPixelClip );
+
+		RayBase.Origin			= mul( RayBase.Origin - SkinningTransform4x3[3], InvSkinningTransform3x3 );
+		RayBase.Direction		= mul( RayBase.Direction, InvSkinningTransform3x3 );
+
+		RayDirection_dx			= mul( RayDirection_dx, InvSkinningTransform3x3 );
+		RayDirection_dy			= mul( RayDirection_dy, InvSkinningTransform3x3 );
+
+		RayOrigin_dx			= mul( RayOrigin_dx, InvSkinningTransform3x3 );
+		RayOrigin_dy			= mul( RayOrigin_dy, InvSkinningTransform3x3 );
+	}
+#endif
+#endif
+
+	RayBase.Origin *= RcpVoxelSize;
+	RayBase.Direction *= RcpVoxelSize;
+
+	const float Bias = 0.04 / length(RayBase.Direction);	// VOXELTODO: Get approximate ray length from matrix directly?
+
+	LocalVoxelToPixelClip[0] *= Cluster.LODError;
+	LocalVoxelToPixelClip[1] *= Cluster.LODError;
+	LocalVoxelToPixelClip[2] *= Cluster.LODError;
+
+	LocalVoxelToPixelClip[0] = ToScalarMemory( LocalVoxelToPixelClip[0] );
+	LocalVoxelToPixelClip[1] = ToScalarMemory( LocalVoxelToPixelClip[1] );
+	LocalVoxelToPixelClip[2] = ToScalarMemory( LocalVoxelToPixelClip[2] );
+	LocalVoxelToPixelClip[3] = ToScalarMemory( LocalVoxelToPixelClip[3] );
+
+#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
+	if (!Raster.bSinglePage)
+	{
+		UNROLL
+		for (uint Offset = 0; Offset < NANITE_VSM_PAGE_TABLE_CACHE_DIM * NANITE_VSM_PAGE_TABLE_CACHE_DIM; Offset += THREADGROUP_SIZE)
+		{
+			FetchAndCachePageTableEntry(NaniteView, VisibleCluster.vPage, VisibleCluster.vPageEnd, Offset + GroupThreadIndex);
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+#endif
+
+
+#if 0
+	Cluster.NumVerts = min( Cluster.NumVerts, 4096 );
+
+	for( uint BrickIndex = GroupThreadIndex; BrickIndex < Cluster.NumVerts; BrickIndex += THREADGROUP_SIZE )
+	{
+		const uint PixelValue = ((VisibleIndex + 1) << 7) | (BrickIndex & 127);
+
+		const float3 BoundsCenter = FetchLocalNaniteVertexPosition( InstanceData, Cluster, VisibleCluster, BrickIndex );
+		const float3 BoundsExtent = Cluster.LODError * 0.5f;
+
+		FFrustumCullData FrustumCull = BoxCullFrustum( BoundsCenter, BoundsExtent, LocalToClip, NaniteView.ViewToClip, bIsOrtho, !bIsOrtho, true );
+		float4 Rect = ( float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy ) * Raster.ViewportScale.xyxy + Raster.ViewportBias.xyxy ).xwzy;
+
+		// Round to nearest pixel
+		int2 MinPixels = (int2)floor( Rect.xy + 0.5 );
+		int2 MaxPixels = (int2)floor( Rect.zw - 0.5 );	// inclusive!
+
+		// Scissor
+		MinPixels = max( MinPixels, Raster.ScissorRect.xy );
+		MaxPixels = min( MaxPixels, Raster.ScissorRect.zw - 1 );
+
+		// Limit the rasterizer bounds to a sensible max.
+		MaxPixels = min( MaxPixels, MinPixels + 16 );
+
+		for( int y = MinPixels.y; y < MaxPixels.y; y++ )
+		{
+			for( int x = MinPixels.x; x < MaxPixels.x; x++ )
+			{
+				int2 PixelPos = int2(x,y);
+
+				float4 SvPosition = SvPositionStart;
+				SvPosition.xy += PixelPos;
+
+				FRay Ray = GetLocalRay( NaniteView, InstanceData, SvPosition, bIsOrtho );
+			
+				const float Epsilon = 1e-8;
+				Ray.Direction = select( abs( Ray.Direction ) < Epsilon, Epsilon, Ray.Direction );
+
+			#if 1
+				Ray.Time = Intersect( Ray, BoundsCenter, BoundsExtent );
+
+				if( Ray.Time[0] >= Ray.Time[1] )
+					continue;
+
+				float DeviceZ;
+				if( bIsOrtho )
+					DeviceZ = 1 - Ray.Time[0];
+				else
+					DeviceZ = NaniteView.ViewToClip[3][2] / Ray.Time[0] + NaniteView.ViewToClip[2][2];
+			#else
+				float DeviceZ = FrustumCull.RectMax.z;
+			#endif
+
+				PlotPixel( Raster, PixelPos, PixelValue, DeviceZ );
+			}
+		}
+	}
+	return;
+#endif
+
+	for( uint BrickIndexBase = 0; BrickIndexBase < NANITE_MAX_CLUSTER_TRIANGLES; BrickIndexBase += THREADGROUP_SIZE )
+	{
+		BRANCH
+		if( BrickIndexBase >= Cluster.BrickDataNum )
+			break;
+
+		const uint BrickIndex		= BrickIndexBase + GroupThreadIndex;
+		const uint FetchBrickIndex	= min( BrickIndex, Cluster.BrickDataNum - 1 );
+
+		const FBrick Brick			= DecodeBrick( Cluster, FetchBrickIndex );
+		
+		const float3 LocalVoxelPosition		= (float3)Brick.StartPos;
+		const float3 LocalVoxelBoundsExtent = Brick.BrickMax * 0.5f;
+		const float3 LocalVoxelBoundsCenter = LocalVoxelPosition + LocalVoxelBoundsExtent;
+
+		float4x4 Brick_LocalVoxelToPixelClip = LocalVoxelToPixelClip;
+		FRay Brick_RayBase = RayBase;
+		float3 Brick_RayDirection_dx = RayDirection_dx;
+		float3 Brick_RayDirection_dy = RayDirection_dy;
+
+		float3 Brick_RayOrigin_dx = RayOrigin_dx;
+		float3 Brick_RayOrigin_dy = RayOrigin_dy;
+
+#if USE_SKINNING && NANITE_PER_VOXEL_BRICK_SKINNING
+		const float4x3 SkinningTransform4x3 = SampleSkinningTransform( InstanceData, SkinningHeader, BoneInfluenceHeader, Brick.VertOffset );
+		const float3 SkinningTranslation = SkinningTransform4x3[3] * RcpVoxelSize;
+
+		const float3x3 InvSkinningTransform3x3	= Inverse( float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] ) );
+		
+		const float4x4 SkinningTransform4x4 = float4x4(	float4( SkinningTransform4x3[0], 0 ),
+														float4( SkinningTransform4x3[1], 0 ),
+														float4( SkinningTransform4x3[2], 0 ),
+														float4( SkinningTranslation, 1 ) );
+
+		const float3x3 SkinningTransform3x3 = float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] );
+
+		Brick_LocalVoxelToPixelClip	= mul( SkinningTransform4x4, Brick_LocalVoxelToPixelClip );
+
+		Brick_RayBase.Origin		= mul( Brick_RayBase.Origin - SkinningTranslation, InvSkinningTransform3x3 );
+		Brick_RayBase.Direction		= mul( Brick_RayBase.Direction, InvSkinningTransform3x3 );
+
+		Brick_RayDirection_dx		= mul( Brick_RayDirection_dx, InvSkinningTransform3x3 );
+		Brick_RayDirection_dy		= mul( Brick_RayDirection_dy, InvSkinningTransform3x3 );
+
+		Brick_RayOrigin_dx			= mul( Brick_RayOrigin_dx, InvSkinningTransform3x3 );
+		Brick_RayOrigin_dy			= mul( Brick_RayOrigin_dy, InvSkinningTransform3x3 );
+#endif
+		
+		const float4 CenterPixelClip = mul( float4( LocalVoxelBoundsCenter, 1.0 ), Brick_LocalVoxelToPixelClip );
+		const float3 CenterPixel = CenterPixelClip.xyz / CenterPixelClip.w;
+	
+	#if CONSTANT_DIR
+		// 0.5 to counter the half pixel shift from SvPositionStart
+		float2 CenterPixelXY = CenterPixel.xy - 0.5f;
+
+		// Constant direction picked as brick center
+		Brick_RayBase.Direction += Brick_RayDirection_dx * CenterPixelXY.x;
+		Brick_RayBase.Direction += Brick_RayDirection_dy * CenterPixelXY.y;
+
+		// Make ray with fixed direction hit same point at mid brick depth, CenterClip.w.
+		// Position = Origin + Direction * Time, Time = w.
+		Brick_RayOrigin_dx = Brick_RayDirection_dx * CenterPixelClip.w;
+		Brick_RayOrigin_dy = Brick_RayDirection_dy * CenterPixelClip.w;
+
+		Brick_RayBase.Origin -= LocalVoxelPosition + CenterPixelXY.x * Brick_RayOrigin_dx + CenterPixelXY.y * Brick_RayOrigin_dy;
+	#else
+		Brick_RayBase.Origin -= LocalVoxelPosition;
+	#endif
+
+
+	#if CONSTANT_DIR_RECT
+		// Apply shear to counter ray direction
+		const float2 RayShear = CenterPixel.xy;
+		const float2 ExtentClipXY =
+			abs( LocalVoxelBoundsExtent.x * ( Brick_LocalVoxelToPixelClip[0].xy - Brick_LocalVoxelToPixelClip[0].w * RayShear ) ) +
+			abs( LocalVoxelBoundsExtent.y * ( Brick_LocalVoxelToPixelClip[1].xy - Brick_LocalVoxelToPixelClip[1].w * RayShear ) ) +
+			abs( LocalVoxelBoundsExtent.z * ( Brick_LocalVoxelToPixelClip[2].xy - Brick_LocalVoxelToPixelClip[2].w * RayShear ) );
+
+		const float ExtentClipW =
+			LocalVoxelBoundsExtent.x * Brick_LocalVoxelToPixelClip[0].w +
+			LocalVoxelBoundsExtent.y * Brick_LocalVoxelToPixelClip[1].w +
+			LocalVoxelBoundsExtent.z * Brick_LocalVoxelToPixelClip[2].w;
+
+		const float MinW = CenterPixelClip.w - ExtentClipW;
+		const float MaxW = CenterPixelClip.w + ExtentClipW;
+
+		FFrustumCullData FrustumCull;
+		
+	#if CONSTANT_DIR
+		FrustumCull.RectMin.xy = CenterPixel.xy - ExtentClipXY / CenterPixelClip.w;
+		FrustumCull.RectMax.xy = CenterPixel.xy + ExtentClipXY / CenterPixelClip.w;
+	#else
+		// Project near face of skewed box for conservative rect
+		const float2 Center = CenterPixelClip.xy + ( MinW - CenterPixelClip.w ) * RayShear;
+		FrustumCull.RectMin.xy = ( Center - ExtentClipXY ) / MinW;
+		FrustumCull.RectMax.xy = ( Center + ExtentClipXY ) / MinW;
+	#endif
+
+		const float MinZ = NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2] / MaxW;
+		const float MaxZ = NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2] / MinW;
+
+		FrustumCull.RectMin.z = MinZ;
+		FrustumCull.RectMax.z = MaxZ;
+		const float4 Rect = float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy );
+	#else
+		// TODO: Unify with existing Frustum culling functions
+		FFrustumCullData FrustumCull;
+		const float3 Extent = LocalVoxelBoundsExtent;
+
+		BRANCH
+		if( bIsOrtho )
+		{
+			const float3 PixelClipDelta =	abs( Extent.x * Brick_LocalVoxelToPixelClip[0].xyz ) +
+											abs( Extent.y * Brick_LocalVoxelToPixelClip[1].xyz ) +
+											abs( Extent.z * Brick_LocalVoxelToPixelClip[2].xyz );
+
+			FrustumCull.RectMin = CenterPixelClip.xyz - PixelClipDelta;
+			FrustumCull.RectMax = CenterPixelClip.xyz + PixelClipDelta;
+		}
+		else
+		{
+			const float4 DeltaX = ( 2.0f * Extent.x ) * Brick_LocalVoxelToPixelClip[0];
+			const float4 DeltaY = ( 2.0f * Extent.y ) * Brick_LocalVoxelToPixelClip[1];
+			const float4 DeltaZ = ( 2.0f * Extent.z ) * Brick_LocalVoxelToPixelClip[2];
+			
+			float MinW = +INFINITE_FLOAT;
+			float MaxW = -INFINITE_FLOAT;
+
+			FrustumCull.RectMin.xy = +INFINITE_FLOAT;
+			FrustumCull.RectMax.xy = -INFINITE_FLOAT;
+
+			#define EVAL_X01( _PointClip ) \
+				{ \
+					const float4 Clip0		= ( _PointClip ); \
+					const float4 Clip1		= ( _PointClip ) + DeltaX; \
+					const float2 Screen0	= Clip0.xy / Clip0.w; \
+					const float2 Screen1	= Clip1.xy / Clip1.w; \
+					MinW					= min3( MinW, Clip0.w, Clip1.w ); \
+					MaxW					= max3( MaxW, Clip0.w, Clip1.w ); \
+					FrustumCull.RectMin.xy	= min3( FrustumCull.RectMin.xy, Screen0, Screen1 ); \
+					FrustumCull.RectMax.xy	= max3( FrustumCull.RectMax.xy, Screen0, Screen1 ); \
+				}
+
+			const float4 Clip000 = CenterPixelClip - 0.5f * ( DeltaX + DeltaY + DeltaZ );
+			EVAL_X01( Clip000 );
+			EVAL_X01( Clip000 + DeltaY );
+			EVAL_X01( Clip000 + DeltaZ );
+			EVAL_X01( Clip000 + DeltaY + DeltaZ );
+
+			const float MinZ = MaxW * NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2];
+			const float MaxZ = MinW * NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2];
+
+			FrustumCull.RectMin.z = MinZ / MaxW;
+			FrustumCull.RectMax.z = MaxZ / MinW;
+
+			#undef EVAL_X01
+		}
+		const float4 Rect = float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy );
+	#endif
+
+		// Round to nearest pixel
+		int2 MinPixels = (int2)floor( Rect.xy + 0.5 );
+		int2 MaxPixels = (int2)floor( Rect.zw - 0.5 );	// inclusive!
+
+		// Scissor
+		MinPixels = max( MinPixels, Raster.ScissorRect.xy );
+		MaxPixels = min( MaxPixels, Raster.ScissorRect.zw - 1 );
+		MaxPixels = min( MaxPixels, MinPixels + ( BRICK_TRACE_APPROXIMATE_DIVIDE ? 30 : 128 ) );
+
+
+	#if BRICK_TRACE_WORK_REDISTRIBUTION
+		uint QueueReadOffset = 0;
+		int QueueNumElements = 0;
+
+		const int2 RectSize				= max( MaxPixels - MinPixels + 1, 0 );
+		const uint BrickMax_BrickIndex	= ( Brick.BrickMax.x ) | (Brick.BrickMax.y << 8 ) | (Brick.BrickMax.z << 16 ) | ( BrickIndex << 24 );
+
+	#if BRICK_TRACE_TRANSPOSE
+		const int NumPixels				= MulU24( RectSize.x, RectSize.y );
+
+		const uint PixelStartOffset		= WavePrefixSum( NumPixels );
+		const uint TotalPixels			= WaveReadLaneLast( PixelStartOffset + NumPixels );
+
+		const uint LaneMask				= 0xFFFFFFFFu << GroupThreadIndex;
+		const uint PixelEndOffset		= PixelStartOffset + NumPixels - 1u;
+
+		const uint PackedMinPixels		= MinPixels.x | ( MinPixels.y << 16 );
+
+	#if BRICK_TRACE_APPROXIMATE_DIVIDE
+		const uint IntRcpRectWidth		= ceil(0x8000u * (1.0f / RectSize.x));
+		const uint RectMulValues		= IntRcpRectWidth | ( -RectSize.x << 16 );
+	#else
+		const uint RectMulValues		= -RectSize.x;
+	#endif
+
+		GroupMemoryBarrierWithGroupSync();
+
+		GroupBrickData[ GroupThreadIndex ] = uint3( RectMulValues, asuint( FrustumCull.RectMax.z ), PackedMinPixels );
+		
+		const uint AcceptThreshold = NumPixels ? 31 + (int)NumPixels : 0;
+		const uint QueueWriteValue = GroupThreadIndex | ( PixelStartOffset << 8 );
+
+		for( uint PixelIndexBase = 0; PixelIndexBase < TotalPixels; PixelIndexBase += 32 )
+		{
+			const uint PixelIndex = PixelIndexBase + GroupThreadIndex;
+
+			GroupMemoryBarrierWithGroupSync();
+
+			GroupWorkEnd[ GroupThreadIndex ] = 0xFFFFFFFFu;
+			
+			GroupMemoryBarrierWithGroupSync();
+
+			const int RelativeIndex = int( PixelEndOffset - PixelIndexBase );
+			if( (uint)RelativeIndex < AcceptThreshold )
+				GroupWorkEnd[ min( RelativeIndex, 31 ) ] = QueueWriteValue;
+
+			const uint MarkBufferValue	= GroupWorkEnd[ GroupThreadIndex ];
+			const uint BrickStartMask	= WaveBallot( MarkBufferValue != 0xFFFFFFFFu ).x;
+			const int BrickStartIndex	= firstbitlow( BrickStartMask & LaneMask );
+			const uint BrickLaneData	= WaveReadLaneAt( MarkBufferValue, BrickStartIndex );
+			
+			const uint BrickLane		= BrickLaneData & 0xFFu;
+			const uint BrickThread		= PixelIndex - ( BrickLaneData >> 8 );
+
+			const uint3 BrickData		= GroupBrickData[ BrickLane ];
+
+		#if BRICK_TRACE_APPROXIMATE_DIVIDE
+			const int BrickY			= MulU24( BrickThread, BrickData.x & 0xFFFFu ) >> 15;
+			const int BrickX			= MadI24( (int)BrickY, ( (int)BrickData.x >> 16 ), BrickThread);
+		#else
+			const int BrickY			= floor( ( BrickThread + 0.5f ) / -(int)BrickData.x );
+			const int BrickX			= MadI24( BrickY, BrickData.x, BrickThread );
+		#endif
+
+			const float BrickRectMaxZ	= asfloat( BrickData.y );
+			const int2 BrickPixelPos	= int2( BrickData.z & 0xFFFF, BrickData.z >> 16 ) + int2( BrickX, BrickY );
+
+			bool bActive				= PixelIndex < TotalPixels;
+
+			BRANCH
+			if( bActive )
+			{
+				bActive = OcclusionTestPixel( Raster, BrickPixelPos, BrickRectMaxZ );
+			}
+
+			BRANCH
+			if( WaveActiveAnyTrue( bActive ) )
+			{
+				if( bActive )
+				{
+					const uint TaskIndex = QueueReadOffset + QueueNumElements + WavePrefixCountBits( true );
+					const uint WriteIndex = TaskIndex & 63;
+					GroupSourceLaneAndPixelPos[ WriteIndex ] = BrickLane | ( BrickPixelPos.x << 5 ) | ( BrickPixelPos.y << 19 );
+				}
+
+				QueueNumElements += WaveActiveCountBits( bActive );
+			
+				BRANCH
+				if( QueueNumElements >= 32 )
+				{
+					GroupMemoryBarrierWithGroupSync();
+					ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset,
+														bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
+														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
+														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
+														Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
+														Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
+				}
+			}
+		}
+	#else // !BRICK_TRACE_TRANSPOSE
+
+		int2 PixelPos = MinPixels;
+		
+		bool bLaneActive = BrickIndex < Cluster.BrickDataNum;
+		while( WaveActiveAnyTrue( bLaneActive ) )
+		{
+			bool bActive = bLaneActive;
+
+			BRANCH
+			if( bActive )
+			{
+				bActive = OcclusionTestPixel( Raster, PixelPos, FrustumCull.RectMax.z );
+			}
+
+			BRANCH
+			if( WaveActiveAnyTrue( bActive ) )
+			{				
+				if( bActive )
+				{
+					const uint TaskIndex = QueueReadOffset + QueueNumElements + WavePrefixCountBits( bActive );
+					const uint WriteIndex = TaskIndex & 63;
+
+					GroupSourceLaneAndPixelPos[ WriteIndex ] = GroupThreadIndex | ( PixelPos.x << 5 ) | ( PixelPos.y << 19 );
+				}
+
+				QueueNumElements += WaveActiveCountBits( bActive );
+				BRANCH
+				if (QueueNumElements >= 32)
+				{
+					GroupMemoryBarrierWithGroupSync();
+					ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset, 
+														bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
+														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
+														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
+														Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
+														Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
+					GroupMemoryBarrierWithGroupSync();
+				}
+			}
+
+			if( PixelPos.x < MaxPixels.x )
+			{
+				PixelPos.x++;
+			}
+			else if( PixelPos.y < MaxPixels.y )
+			{
+				PixelPos.y++;
+				PixelPos.x = MinPixels.x;
+			}
+			else
+			{
+				bLaneActive = false;
+			}
+		}
+	#endif
+
+		BRANCH
+		if( QueueNumElements > 0 )
+		{
+			GroupMemoryBarrierWithGroupSync();
+			ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset, 
+												bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
+												VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
+												Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
+												Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
+												Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
+		}
+
+	#else	// !BRICK_TRACE_WORK_REDISTRIBUTION
+		BRANCH
+		if( BrickIndex >= Cluster.BrickDataNum )
+			break;
+
+		const uint PixelValue = ( ( VisibleIndex + 1 ) << 7 ) | BrickIndex;
+		int2 PixelPos = MinPixels;
+		while( true )
+		{
+			FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos, PixelValue, FrustumCull.RectMax.z );
+
+			bool bDepthPassed = true;
+		#if VIRTUAL_TEXTURE_TARGET
+			Pixel.PhysicalPosition.xy = Pixel.Position;
+			Pixel.PhysicalPosition.z = Raster.ArrayIndex;
+			if( !Raster.bSinglePage )
+			{
+				FCachedPageTable PageTranslation;
+				if( !PageTranslation( Pixel ) )
+					bDepthPassed = false;
+			}
+		#endif
+
+			if( bDepthPassed )
+				bDepthPassed = Pixel.EarlyDepthTest();
+
+			BRANCH
+			if( bDepthPassed )
+			{
+				FRay Ray = Brick_RayBase;
+
+				if( CONSTANT_DIR || bIsOrtho )
+				{
+					Ray.Origin += Brick_RayOrigin_dx * PixelPos.x + Brick_RayOrigin_dy * PixelPos.y;
+				}
+				else
+				{
+					Ray.Direction += Brick_RayDirection_dx * PixelPos.x + Brick_RayDirection_dy * PixelPos.y;
+				}
+				
+				ProcessBrickPixel(	NaniteView, Raster, InstanceData,
+									Ray, bIsOrtho,
+									PixelPos, PixelValue, Brick.ReverseBrickBits, LocalVoxelBoundsExtent,
+									Cluster.LODError, RcpVoxelSize, Bias );
+			}
+
+			if( PixelPos.x < MaxPixels.x )
+			{
+				PixelPos.x++;
+			}
+			else if( PixelPos.y < MaxPixels.y )
+			{
+				PixelPos.y++;
+				PixelPos.x = MinPixels.x;
+			}
+			else
+			{
+				break;
+			}
+		}
+	#endif
+	}
+}
+
+#endif
+
 
 #if WORKGRAPH_NODE
 [Shader("node")]
@@ -1010,7 +1892,9 @@ void MicropolyRasterize(
 #endif
 	) 
 {
-#if PATCHES
+#if NANITE_VOXELS
+	ClusterTraceBricks( GroupID, GroupIndex );
+#elif PATCHES
 	PatchRasterize( GroupID, GroupIndex );
 #else
 	ClusterRasterize( GroupID, GroupIndex );
@@ -1170,7 +2054,7 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 {
 	VSOut Out;
 
-	FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE_HW_VS);
+	FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE_HW_VS);
 
 	float3 WorldPositionOffset = 0.0f;
 	FMaterialShader MaterialShader;

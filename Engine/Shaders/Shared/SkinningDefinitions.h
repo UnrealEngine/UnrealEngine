@@ -52,11 +52,92 @@ struct FBankScatterHeader
 
 #ifdef __cplusplus
 } // namespace UE::HLSL
+#endif
+
+#if defined(__cplusplus)
+#define UINT_TYPE unsigned int
+#else
+#define UINT_TYPE uint
+#endif
+
+#define USE_COMPRESSED_BONE_TRANSFORM	1
+
+#if USE_COMPRESSED_BONE_TRANSFORM
+struct FCompressedBoneTransform
+{
+	UINT_TYPE Data[8];
+};
+#else
+#if defined(__cplusplus)
+#define FCompressedBoneTransform FMatrix3x4
+#else
+#define FCompressedBoneTransform float3x4
+#endif
+#endif
+
+#ifdef __cplusplus
+
+#include "Matrix3x4.h"
 
 #define REF_POSE_TRANSFORM_PROVIDER_GUID 0x665207E7, 0x449A4FB1, 0xA298F7AD, 0x8F989B11
 #define ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID 0xA5C0027A, 0x8F884C7C, 0x9312F138, 0x71A9300F
 #define ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID 0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C
 #define ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID 0xF1508490, 0xFCC24BB9, 0xA9F277B3, 0x1AF766F0
+
+inline void StoreCompressedBoneTransform(FCompressedBoneTransform* CompressedTransform, FMatrix44f& Transform)
+{
+#if USE_COMPRESSED_BONE_TRANSFORM
+	//TODO: Optimize
+	*(FVector3f*)&CompressedTransform->Data[0] = Transform.GetOrigin();
+
+	float Tmp[8] = { Transform.M[0][0], Transform.M[0][1], Transform.M[0][2], Transform.M[1][0],
+					 Transform.M[1][1], Transform.M[1][2], Transform.M[2][0], Transform.M[2][1] };
+
+	uint16* Ptr = (uint16*)&CompressedTransform->Data[3];
+
+	FPlatformMath::VectorStoreHalf(&Ptr[0], &Tmp[0]);
+	FPlatformMath::VectorStoreHalf(&Ptr[4], &Tmp[4]);
+	FPlatformMath::StoreHalf(&Ptr[8], Transform.M[2][2]);
+	Ptr[9] = 0;
+#else
+	Transform.To3x4MatrixTranspose((float*)CompressedTransform);
+#endif
+}
+
+inline void StoreCompressedBoneTransform(FCompressedBoneTransform& CompressedTransform, const FMatrix3x4& Transform)
+{
+#if USE_COMPRESSED_BONE_TRANSFORM
+	*(FVector3f*)&CompressedTransform.Data[0] = FVector3f(Transform.M[0][3], Transform.M[1][3], Transform.M[2][3]);
+
+	float Tmp[8] = { Transform.M[0][0], Transform.M[1][0], Transform.M[2][0], Transform.M[0][1],
+					 Transform.M[1][1], Transform.M[2][1], Transform.M[0][2], Transform.M[1][2] };
+
+	uint16* Ptr = (uint16*)&CompressedTransform.Data[3];
+
+	FPlatformMath::VectorStoreHalf(&Ptr[0], &Tmp[0]);
+	FPlatformMath::VectorStoreHalf(&Ptr[4], &Tmp[4]);
+	FPlatformMath::StoreHalf(&Ptr[8], Transform.M[2][2]);
+	Ptr[9] = 0;
+#else
+	CompressedTransform = Transform;
+#endif
+}
+
+inline void SetCompressedBoneTransformIdentity(FCompressedBoneTransform& Transform)
+{
+#if USE_COMPRESSED_BONE_TRANSFORM
+	Transform.Data[0] = 0;			// Origin.X = 0
+	Transform.Data[1] = 0;			// Origin.Y = 0
+	Transform.Data[2] = 0;			// Origin.Z = 0
+	Transform.Data[3] = 0x3C00u;	// XAxis.X = 1, XAxis.Y = 0
+	Transform.Data[4] = 0;			// YAxis.Z = 0, YAxis.X = 0
+	Transform.Data[5] = 0x3C00u;	// YAxis.Y = 1, YAxis.Z = 0
+	Transform.Data[6] = 0;			// ZAxis.X = 0, ZAxis.Y = 0
+	Transform.Data[7] = 0x3C00u;	// ZAxis.Z = 1
+#else
+	Transform.SetIdentity();
+#endif
+}
 
 #endif
 

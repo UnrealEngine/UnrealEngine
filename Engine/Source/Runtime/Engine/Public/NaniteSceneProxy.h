@@ -14,6 +14,8 @@
 struct FPerInstanceRenderData;
 class UStaticMeshComponent;
 class USkinnedMeshComponent;
+class UInstancedStaticMeshComponent;
+class UHierarchicalInstancedStaticMeshComponent;
 class USkinnedAsset;
 class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
@@ -476,10 +478,11 @@ public:
 
 	ENGINE_API virtual int32 GetLightMapCoordinateIndex() const override;
 
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutImposterIndex) const override
+	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutAssemblyTransformOffset, uint32& OutImposterIndex) const override
 	{
 		OutResourceID = Resources->RuntimeResourceID;
 		OutHierarchyOffset = Resources->HierarchyOffset;
+		OutAssemblyTransformOffset = Resources->AssemblyTransformOffset;
 		OutImposterIndex = Resources->ImposterIndex;
 	}
 
@@ -712,10 +715,11 @@ public:
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
 
 	// FSceneProxyBase interface.
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutImposterIndex) const override
+	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutAssemblyTransformOffset, uint32& OutImposterIndex) const override
 	{
 		OutResourceID = Resources->RuntimeResourceID;
 		OutHierarchyOffset = Resources->HierarchyOffset;
+		OutAssemblyTransformOffset = Resources->AssemblyTransformOffset;
 		OutImposterIndex = Resources->ImposterIndex;
 	}
 

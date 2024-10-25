@@ -133,7 +133,7 @@ uint FSplitTask::Run()
 
 	const uint MaxTexCoords = 0; // UVs are unused here
 	FNanitePostDeformVertex Verts[3];
-	FetchAndDeformLocalNaniteTriangle( PrimitiveData, InstanceData, Cluster, VertIndexes, MaxTexCoords, Verts );
+	FetchAndDeformLocalNaniteTriangle( PrimitiveData, InstanceData, Cluster, VisibleCluster, VertIndexes, MaxTexCoords, Verts );
 
 	// TODO: Handle PrimitiveData.MaxWPOExtent?
 #if DISABLE_DISPLACEMENT_BOUNDS

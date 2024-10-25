@@ -7,21 +7,33 @@
 #include "Math/Bounds.h"
 #include "MeshSimplify.h"
 #include "TriangleUtil.h"
+#include "NaniteRayTracingScene.h"
+
+#define RAY_TRACE_VOXELS	1
 
 class FGraphPartitioner;
 
 namespace Nanite
 {
 
-struct FBuilderSettings
+class FClusterDAG;
+class FRayTracingScene;
+
+struct FVertexFormat
 {
-	uint32	NumTexCoords		= 0;
-	uint32	NumBoneInfluences	= 0;
-	float	MaxEdgeLengthFactor	= 0.0f;
+	uint8	NumTexCoords		= 0;
+	uint8	NumBoneInfluences	= 0;
 	bool	bHasTangents		: 1 = false;
 	bool	bHasColors			: 1 = false;
-	bool	bPreserveArea		: 1 = false;
-	bool	bLerpUVs			: 1 = true;
+
+	FORCEINLINE bool Matches( const FVertexFormat& Other )
+	{
+		return
+			NumTexCoords		== Other.NumTexCoords &&
+			NumBoneInfluences	== Other.NumBoneInfluences &&
+			bHasTangents		== Other.bHasTangents &&
+			bHasColors			== Other.bHasColors;
+	}
 
 	FORCEINLINE uint32 GetVertSize() const
 	{
@@ -70,32 +82,48 @@ public:
 	FCluster() {}
 	FCluster(
 		const FConstMeshBuildVertexView& InVerts,
-		const TConstArrayView< const uint32 >& InIndexes,
-		const TConstArrayView< const int32 >& InMaterialIndexes,
-		FBuilderSettings& InSettings,
-		uint32 TriBegin, uint32 TriEnd,
-		const TConstArrayView< const uint32 >& TriIndexes,
-		const TConstArrayView< const uint32 >& SortedTo,
+		TArrayView< const uint32 > InIndexes,
+		TArrayView< const int32 > InMaterialIndexes,
+		const FVertexFormat& InFormat,
+		uint32 Begin, uint32 End,
+		TArrayView< const uint32 > SortedIndexes,
+		TArrayView< const uint32 > SortedTo,
 		const FAdjacency& Adjacency );
 
 	FCluster(
 		FCluster& SrcCluster,
-		uint32 TriBegin, uint32 TriEnd,
-		const TConstArrayView< const uint32 >& TriIndexes,
-		const TConstArrayView< const uint32 >& SortedTo,
+		uint32 Begin, uint32 End,
+		TArrayView< const uint32 > SortedIndexes,
+		TArrayView< const uint32 > SortedTo,
 		const FAdjacency& Adjacency );
 
-	FCluster( TArrayView< const FCluster* > Children );
+	FCluster( const FClusterDAG& DAG, TArrayView< const uint32 > Children );
 
-	float		Simplify( uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0 );
+	float		Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0 );
 	FAdjacency	BuildAdjacency() const;
 	void		Split( FGraphPartitioner& Partitioner, const FAdjacency& Adjacency ) const;
 	void		Bound();
-	void		Voxelize( float VoxelSize );
+	void		Voxelize( FClusterDAG& DAG, FRayTracingScene& RayTracingScene, TArrayView< const uint32 > Children, float VoxelSize );
 	void		BuildMaterialRanges();
 
 private:
+	uint32		FindVert( uint32 Hash, const float* Vert, FHashTable& HashTable );
 	uint32		AddVert( const float* Vert, FHashTable& HashTable );
+
+				template<typename TTransformPos, typename TTransformNormal>
+	uint32		AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHashTable& HashTable, TTransformPos&& TransformPos, TTransformNormal&& TransformNormal );
+	uint32		AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHashTable& HashTable );
+
+	uint32 TransformAndAddVert(
+		const FCluster& Other,
+		uint32 VertIndex,
+		const FMatrix44f& Transform,
+		const FMatrix44f& NormalTransform,
+		FHashTable& HashTable
+	);
+
+	void		LerpAttributes( uint32 VertIndex, uint32 TriIndex, const FCluster& SrcCluster, const FVector3f& Barycentrics );
+	void		VoxelsToBricks( TMap< FIntVector3, uint32 >& VoxelMap );
 
 public:
 	uint32				GetVertSize() const;
@@ -106,15 +134,16 @@ public:
 	float&				GetTangentYSign( uint32 VertIndex );
 	FLinearColor&		GetColor( uint32 VertIndex );
 	FVector2f*			GetUVs( uint32 VertIndex );
-	FVector2f*			GetBoneInfluences(uint32 VertIndex);
+	FVector2f*			GetBoneInfluences( uint32 VertIndex );
 
 	const FVector3f&	GetPosition( uint32 VertIndex ) const;
+	const float*		GetAttributes( uint32 VertIndex ) const;
 	const FVector3f&	GetNormal( uint32 VertIndex ) const;
 	const FVector3f&	GetTangentX( uint32 VertIndex ) const;
 	const float&		GetTangentYSign( uint32 VertIndex ) const;
 	const FLinearColor&	GetColor( uint32 VertIndex ) const;
 	const FVector2f*	GetUVs( uint32 VertIndex ) const;
-	const FVector2f*	GetBoneInfluences(uint32 VertIndex) const;
+	const FVector2f*	GetBoneInfluences( uint32 VertIndex ) const;
 
 	void				SanitizeVertexData();
 
@@ -122,24 +151,37 @@ public:
 
 	static const uint32	ClusterSize = 128;
 	
-	FBuilderSettings	Settings;
+	FVertexFormat		VertexFormat;
 
-	uint32		NumVerts = 0;
-	uint32		NumTris = 0;
+	uint32				NumVerts = 0;
+	uint32				NumTris = 0;
 
 	TArray< float >		Verts;
 	TArray< uint32 >	Indexes;
 	TArray< int32 >		MaterialIndexes;
+
+#if RAY_TRACE_VOXELS
+	TArray< FVector3f >	ExtraVoxels;
+#endif
+
 	TArray< int8 >		ExternalEdges;
 	uint32				NumExternalEdges = 0;
 
 	TArray< uint32 >	ExtendedData;
 
+	struct FBrick
+	{
+		uint64		VoxelMask;
+		FIntVector3	Position;
+		uint32		VertOffset;
+	};
+	TArray< FBrick >	Bricks;
+
 	TMap< uint32, uint32 >	AdjacentClusters;
 
 	FBounds3f	Bounds;
 	uint64		GUID = 0;
-	int32		MipLevel = 0;
+	uint32		MipLevel = 0;
 
 	FIntVector	QuantizedPosStart		= { 0u, 0u, 0u };
 	int32		QuantizedPosPrecision	= 0u;
@@ -165,7 +207,7 @@ public:
 
 FORCEINLINE uint32 FCluster::GetVertSize() const
 {
-	return Settings.GetVertSize();
+	return VertexFormat.GetVertSize();
 }
 
 FORCEINLINE FVector3f& FCluster::GetPosition( uint32 VertIndex )
@@ -179,6 +221,11 @@ FORCEINLINE const FVector3f& FCluster::GetPosition( uint32 VertIndex ) const
 }
 
 FORCEINLINE float* FCluster::GetAttributes( uint32 VertIndex )
+{
+	return &Verts[ VertIndex * GetVertSize() + 3 ];
+}
+
+FORCEINLINE const float* FCluster::GetAttributes( uint32 VertIndex ) const
 {
 	return &Verts[ VertIndex * GetVertSize() + 3 ];
 }
@@ -215,32 +262,32 @@ FORCEINLINE const float& FCluster::GetTangentYSign( uint32 VertIndex ) const
 
 FORCEINLINE FLinearColor& FCluster::GetColor( uint32 VertIndex )
 {
-	return *reinterpret_cast< FLinearColor* >( &Verts[ VertIndex * GetVertSize() + Settings.GetColorOffset() ] );
+	return *reinterpret_cast< FLinearColor* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetColorOffset() ] );
 }
 
 FORCEINLINE const FLinearColor& FCluster::GetColor( uint32 VertIndex ) const
 {
-	return *reinterpret_cast< const FLinearColor* >( &Verts[ VertIndex * GetVertSize() + Settings.GetColorOffset() ] );
+	return *reinterpret_cast< const FLinearColor* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetColorOffset() ] );
 }
 
 FORCEINLINE FVector2f* FCluster::GetUVs( uint32 VertIndex )
 {
-	return reinterpret_cast< FVector2f* >( &Verts[ VertIndex * GetVertSize() + Settings.GetUVOffset() ] );
+	return reinterpret_cast< FVector2f* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetUVOffset() ] );
 }
 
 FORCEINLINE const FVector2f* FCluster::GetUVs( uint32 VertIndex ) const
 {
-	return reinterpret_cast< const FVector2f* >( &Verts[ VertIndex * GetVertSize() + Settings.GetUVOffset() ] );
+	return reinterpret_cast< const FVector2f* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetUVOffset() ] );
 }
 
-FORCEINLINE FVector2f* FCluster::GetBoneInfluences(uint32 VertIndex)
+FORCEINLINE FVector2f* FCluster::GetBoneInfluences( uint32 VertIndex )
 {
-	return reinterpret_cast<FVector2f*>(&Verts[VertIndex * GetVertSize() + Settings.GetBoneInfluenceOffset()]);
+	return reinterpret_cast< FVector2f* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetBoneInfluenceOffset() ] );
 }
 
-FORCEINLINE const FVector2f* FCluster::GetBoneInfluences(uint32 VertIndex) const
+FORCEINLINE const FVector2f* FCluster::GetBoneInfluences( uint32 VertIndex ) const
 {
-	return reinterpret_cast<const FVector2f*>(&Verts[VertIndex * GetVertSize() + Settings.GetBoneInfluenceOffset()]);
+	return reinterpret_cast< const FVector2f* >( &Verts[ VertIndex * GetVertSize() + VertexFormat.GetBoneInfluenceOffset() ] );
 }
 
 } // namespace Nanite

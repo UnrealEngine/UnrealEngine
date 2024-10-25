@@ -662,23 +662,11 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 	InputMeshData.NumTexCoords = InMeshData.NumTexCoords;
 	InputMeshData.VertexBounds = InMeshData.VertexBounds;
 
-	auto OnFreeInputMeshData = Nanite::IBuilderModule::FOnFreeInputMeshData::CreateLambda([&InputMeshData](bool bFallbackIsReduced)
-	{
-		if (bFallbackIsReduced)
-		{
-			InputMeshData.Vertices.Empty();
-			InputMeshData.TriangleIndices.Empty();
-		}
-
-		InputMeshData.MaterialIndices.Empty();
-	});
-
 	if (!NaniteBuilderModule.Build(
 		*OutRenderData.NaniteResourcesPtr.Get(),
 		InputMeshData,
 		nullptr, // OutFallbackMeshData
-		NaniteSettings,
-		OnFreeInputMeshData))
+		NaniteSettings))
 	{
 		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for geometry collection. See previous line(s) for details."));
 	}

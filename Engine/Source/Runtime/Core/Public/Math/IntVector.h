@@ -77,6 +77,13 @@ struct TIntVector3
 	{
 	}
 
+	explicit TIntVector3(TIntVector4<IntType> Other)
+		: X(Other.X)
+		, Y(Other.Y)
+		, Z(Other.Z)
+	{
+	}
+
 	/**
 	 * Constructor
 	 *
@@ -681,6 +688,18 @@ struct TIntVector2
 	{
 	}
 
+	TIntVector2(TIntPoint<IntType> Other)
+		: X(Other.X)
+		, Y(Other.Y)
+	{
+	}
+
+	explicit TIntVector2(TIntVector3<IntType> Other)
+		: X(Other.X)
+		, Y(Other.Y)
+	{
+	}
+
 	/**
 	 * Converts to another int type. Checks that the cast will succeed.
 	 */
@@ -871,6 +890,61 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TIntVector2 operator-(const TIntVector2& Other) const
 	{
 		return TIntVector2(*this) -= Other;
+	}
+
+	/**
+	 * Shifts all components to the right.
+	 *
+	 * @param Shift The number of bits to shift.
+	 * @return A new shifted int vector.
+	 */
+	TIntVector2 operator>>(IntType Shift) const
+	{
+		return TIntVector2(X >> Shift, Y >> Shift);
+	}
+
+	/**
+	 * Shifts all components to the left.
+	 *
+	 * @param Shift The number of bits to shift.
+	 * @return A new shifted int vector.
+	 */
+	TIntVector2 operator<<(IntType Shift) const
+	{
+		return TIntVector2(X << Shift, Y << Shift);
+	}
+
+	/**
+	 * Component-wise AND.
+	 *
+	 * @param Value Number to AND with the each component.
+	 * @return A new shifted int vector.
+	 */
+	TIntVector2 operator&(IntType Value) const
+	{
+		return TIntVector2(X & Value, Y & Value);
+	}
+
+	/**
+	 * Component-wise OR.
+	 *
+	 * @param Value Number to OR with the each component.
+	 * @return A new shifted int vector.
+	 */
+	TIntVector2 operator|(IntType Value) const
+	{
+		return TIntVector2(X | Value, Y | Value);
+	}
+
+	/**
+	 * Component-wise XOR.
+	 *
+	 * @param Value Number to XOR with the each component.
+	 * @return A new shifted int vector.
+	 */
+	TIntVector2 operator^(IntType Value) const
+	{
+		return TIntVector2(X ^ Value, Y ^ Value);
 	}
 
 	/**

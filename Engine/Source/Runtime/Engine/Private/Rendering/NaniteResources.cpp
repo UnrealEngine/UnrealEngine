@@ -174,6 +174,9 @@ FArchive& operator<<(FArchive& Ar, FPackedHierarchyNode& Node)
 		Ar << Node.Misc1[ i ].BoxBoundsExtent;
 		Ar << Node.Misc1[ i ].ChildStartReference;
 		Ar << Node.Misc2[ i ].ResourcePageIndex_NumPages_GroupPartSize;
+	#if NANITE_ASSEMBLY_DATA
+		Ar << Node.Misc2[ i ].AssemblyPartIndex;
+	#endif
 	}
 	
 	return Ar;
@@ -295,14 +298,14 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << HierarchyNodes;
 	Ar << HierarchyRootOffsets;
 	Ar << PageDependencies;
+	Ar << AssemblyTransforms;
+	Ar << MeshBounds;
 	Ar << ImposterAtlas;
 	Ar << NumRootPages;
 	Ar << PositionPrecision;
 	Ar << NormalPrecision;
 	Ar << NumInputTriangles;
 	Ar << NumInputVertices;
-	Ar << NumInputMeshes;
-	Ar << NumInputTexCoords;
 	Ar << NumClusters;
 
 #if !WITH_EDITOR

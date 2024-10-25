@@ -2042,6 +2042,10 @@ uint32 UGeometryCollection::GetNaniteHierarchyOffset(int32 GeometryIndex, bool b
 	const Nanite::FResources& NaniteResources = *RenderData->NaniteResourcesPtr;
 	check(GeometryIndex >= 0 && GeometryIndex < NaniteResources.HierarchyRootOffsets.Num());
 	uint32 HierarchyOffset = NaniteResources.HierarchyRootOffsets[GeometryIndex];
+
+	// Translate the root offset into dwords here
+	HierarchyOffset *= NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+
 	if (bFlattened)
 	{
 		HierarchyOffset += NaniteResources.HierarchyOffset;

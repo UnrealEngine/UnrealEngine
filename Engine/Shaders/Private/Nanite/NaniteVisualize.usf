@@ -16,6 +16,8 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteCullingCommon.ush"
+#include "NaniteVertexFetch.ush"
+#include "NaniteVertexDeformation.ush"
 #include "NaniteEditorCommon.ush"
 
 RWTexture2D<float4>		DebugOutput;
@@ -211,6 +213,8 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	bool bIsImposter;
 	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex, bIsImposter);
 
+	float4 SvPosition = float4( PixelPos + 0.5, asfloat( DepthInt ), 1 );
+
 	FNaniteView NaniteView = GetNaniteView( 0 );
 
 	FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
@@ -260,18 +264,40 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		}
 
-		const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+		uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-		float3 PointLocal0 = DecodePosition(TriIndices.x, Cluster);
-		float3 PointLocal1 = DecodePosition(TriIndices.y, Cluster);
-		float3 PointLocal2 = DecodePosition(TriIndices.z, Cluster);
+		if( Cluster.bVoxel )
+		{
+			float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld( InstanceData.WorldToLocal, NaniteView.PreViewTranslation );
 
-		FNaniteRawAttributeData RawAttributeData[3];
-		GetRawAttributeData3(RawAttributeData, Cluster, TriIndices, NANITE_MAX_UVS);
+			float4 PixelTranslatedWorld = mul( SvPosition, NaniteView.SVPositionToTranslatedWorld );
+			float4 PixelLocal = mul( PixelTranslatedWorld, TranslatedWorldToLocal );
+			float3 VoxelPos = PixelLocal.xyz / ( PixelLocal.w * Cluster.LODError );
 
-		FNaniteTangentBasis TangentBasis0 = MakeTangentBasis(RawAttributeData[0]);
-		FNaniteTangentBasis TangentBasis1 = MakeTangentBasis(RawAttributeData[1]);
-		FNaniteTangentBasis TangentBasis2 = MakeTangentBasis(RawAttributeData[2]);
+			FBrick Brick = DecodeBrick( Cluster, TriIndex );
+
+			VoxelPos -= Brick.StartPos.xyz;
+
+			uint3 Voxel = (uint3)floor( VoxelPos );
+			uint VoxelIndex = Voxel.x + Voxel.y * 4 + Voxel.z * 16;
+			uint Mask = 1u << ( VoxelIndex & 31 );
+			Mask -= 1;
+
+			const uint2 BrickBits = reversebits( Brick.ReverseBrickBits.yx );	//TODO: Fix up logic to work on reversed bits directly
+
+			uint VertIndex = Brick.VertOffset;
+			VertIndex += countbits( BrickBits.x & ( VoxelIndex < 32 ? Mask : ~0u ) );
+			VertIndex += countbits( BrickBits.y & ( VoxelIndex < 32 ? 0 : Mask ) );
+
+			TriIndices = VertIndex;
+		}
+
+		FNaniteLocalVertex LocalVerts[3];
+		FetchLocalNaniteTriangle(InstanceData, Cluster, VisibleCluster, TriIndices, NANITE_MAX_UVS, LocalVerts);
+
+		FNaniteTangentBasis TangentBasis0 = MakeTangentBasis(LocalVerts[0].RawAttributeData);
+		FNaniteTangentBasis TangentBasis1 = MakeTangentBasis(LocalVerts[1].RawAttributeData);
+		FNaniteTangentBasis TangentBasis2 = MakeTangentBasis(LocalVerts[2].RawAttributeData);
 
 		BRANCH
 		if (bIsSkinned)
@@ -311,9 +337,9 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				CurrentBoneTransform[1] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex1);
 				CurrentBoneTransform[2] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex2);
 
-				SkinnedPosition[0]	+= mul(float4(PointLocal0, 1.0f), CurrentBoneTransform[0]) * BoneWeight0;
-				SkinnedPosition[1]	+= mul(float4(PointLocal1, 1.0f), CurrentBoneTransform[1]) * BoneWeight1;
-				SkinnedPosition[2]	+= mul(float4(PointLocal2, 1.0f), CurrentBoneTransform[2]) * BoneWeight2;
+				SkinnedPosition[0]	+= mul(float4(LocalVerts[0].Position, 1.0f), CurrentBoneTransform[0]) * BoneWeight0;
+				SkinnedPosition[1]	+= mul(float4(LocalVerts[1].Position, 1.0f), CurrentBoneTransform[1]) * BoneWeight1;
+				SkinnedPosition[2]	+= mul(float4(LocalVerts[2].Position, 1.0f), CurrentBoneTransform[2]) * BoneWeight2;
 
 				SkinnedNormal[0]	+= mul((float3x3)CurrentBoneTransform[0], TangentBasis0.TangentZ) * BoneWeight0;
 				SkinnedNormal[1]	+= mul((float3x3)CurrentBoneTransform[1], TangentBasis1.TangentZ) * BoneWeight1;
@@ -332,14 +358,14 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			TangentBasis1.TangentXAndSign.xyz = SkinnedTangent[1];
 			TangentBasis2.TangentXAndSign.xyz = SkinnedTangent[2];
 
-			PointLocal0 = SkinnedPosition[0];
-			PointLocal1 = SkinnedPosition[1];
-			PointLocal2 = SkinnedPosition[2];
+			LocalVerts[0].Position = SkinnedPosition[0];
+			LocalVerts[1].Position = SkinnedPosition[1];
+			LocalVerts[2].Position = SkinnedPosition[2];
 		}
 
-		const float3 PointWorld0 = mul(float4(PointLocal0, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-		const float3 PointWorld1 = mul(float4(PointLocal1, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-		const float3 PointWorld2 = mul(float4(PointLocal2, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		const float3 PointWorld0 = mul(float4(LocalVerts[0].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		const float3 PointWorld1 = mul(float4(LocalVerts[1].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		const float3 PointWorld2 = mul(float4(LocalVerts[2].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
 
 		const float4 PointClip0 = mul(float4(PointWorld0, 1), NaniteView.TranslatedWorldToClip);
 		const float4 PointClip1 = mul(float4(PointWorld1, 1), NaniteView.TranslatedWorldToClip);
@@ -348,16 +374,22 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const float2 PixelClip = (PixelPos + 0.5 - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
 
 		// Calculate perspective correct barycentric coordinates with screen derivatives
-		const FBarycentrics Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, View.ViewSizeAndInvSize.zw);
+		FBarycentrics Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, View.ViewSizeAndInvSize.zw);
+		if( Cluster.bVoxel )
+		{
+			Barycentrics.Value = float3(1,0,0);
+			Barycentrics.Value_dx = 0;
+			Barycentrics.Value_dy = 0;
+		}
 
 		const FNaniteAttributeData AttributeData = GetAttributeData(
 			Cluster,
-			PointLocal0,
-			PointLocal1,
-			PointLocal2,
-			RawAttributeData[0],
-			RawAttributeData[1],
-			RawAttributeData[2],
+			LocalVerts[0].Position,
+			LocalVerts[1].Position,
+			LocalVerts[2].Position,
+			LocalVerts[0].RawAttributeData,
+			LocalVerts[1].RawAttributeData,
+			LocalVerts[2].RawAttributeData,
 			TangentBasis0,
 			TangentBasis1,
 			TangentBasis2,
@@ -370,7 +402,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const bool bFallbackRaster = (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 
 		uint RasterBin = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags, Cluster.bVoxel);
 
 		const int HierarchyOffset = InstanceData.NaniteHierarchyOffset;
 
@@ -410,9 +442,14 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			Result = Result * 0.8 + 0.2;
 			bDarkOutline = true;
 		}
+		else if (VisualizeMode == NANITE_VISUALIZE_VOXELS)
+		{
+			Result = IntToColor(TriIndex);
+			Result = lerp(Result, Cluster.bVoxel ? float3(0, 1, 0) : float3(1, 0, 0), 0.5f);
+		}
 		else if (VisualizeMode == NANITE_VISUALIZE_CLUSTERS)
 		{
-			Result = IntToColor(VisibleCluster.ClusterIndex);
+			Result = IntToColor( MurmurAdd( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex ) );
 			Result = Result * 0.8 + 0.2;
 			bDarkOutline = true;
 		}
@@ -766,37 +803,6 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	DebugOutput[PixelPos] = float4(Result, Opacity);
 }
 
-// Axis 0...5 == -X, +X, -Y, +Y, -Z, +Z 
-void SetMinMaxValueByAxis(float Value, uint Axis, inout float3 MinPoint, inout float3 MaxPoint)
-{
-	switch(Axis)
-	{
-	case 0: MinPoint.x = Value; break;
-	case 1: MaxPoint.x = Value; break;
-	case 2: MinPoint.y = Value; break;
-	case 3: MaxPoint.y = Value; break;
-	case 4: MinPoint.z = Value; break;
-	case 5: MaxPoint.z = Value; break;
-	default: break;
-	}
-}
-
-float GetMinMaxValueByAxis(uint Axis, float3 MinPoint, float3 MaxPoint)
-{
-	switch(Axis)
-	{
-	case 0: return MinPoint.x;
-	case 1: return MaxPoint.x;
-	case 2: return MinPoint.y;
-	case 3: return MaxPoint.y;
-	case 4: return MinPoint.z;
-    case 5: return MaxPoint.z;
-	default: return 0.f;
-	}
-}
-
-
-
 [numthreads(1, 1, 1)]
 void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 {
@@ -838,24 +844,26 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const bool bFallbackRaster = (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 
 		uint RasterBin = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags, Cluster.bVoxel);
 
-		FeedbackResults.PrimitiveId			= InstanceData.PrimitiveId;
-		FeedbackResults.InstanceId			= VisibleCluster.InstanceId;
-		FeedbackResults.PersistentIndex		= PrimitiveData.PersistentPrimitiveIndex;
-		FeedbackResults.ClusterIndex		= VisibleCluster.ClusterIndex;
-		FeedbackResults.GroupIndex			= Cluster.GroupIndex;
-		FeedbackResults.PageIndex			= VisibleCluster.PageIndex;
-		FeedbackResults.TriangleIndex		= TriIndex;
-		FeedbackResults.DepthInt			= DepthInt;
-		FeedbackResults.RasterMode			= DebugValueMax;
-		FeedbackResults.RasterBin			= RasterBin;
-		FeedbackResults.ShadingBin			= GetMaterialShadingBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
-		FeedbackResults.MaterialIndex		= GetRelativeMaterialIndex(Cluster, TriIndex);
-		FeedbackResults.MaterialCount		= GetMaterialCount(Cluster);
-		FeedbackResults.MaterialMode		= IsMaterialFastPath(Cluster) ? 0u : 1u;
-		FeedbackResults.HierarchyOffset		= InstanceData.NaniteHierarchyOffset;
-		FeedbackResults.RuntimeResourceID	= InstanceData.NaniteRuntimeResourceID;
+		FeedbackResults.PrimitiveId				= InstanceData.PrimitiveId;
+		FeedbackResults.InstanceId				= VisibleCluster.InstanceId;
+		FeedbackResults.PersistentIndex			= PrimitiveData.PersistentPrimitiveIndex;
+		FeedbackResults.ClusterIndex			= VisibleCluster.ClusterIndex;
+		FeedbackResults.GroupIndex				= Cluster.GroupIndex;
+		FeedbackResults.PageIndex				= VisibleCluster.PageIndex;
+		FeedbackResults.TriangleIndex			= TriIndex;
+		FeedbackResults.DepthInt				= DepthInt;
+		FeedbackResults.RasterMode				= DebugValueMax;
+		FeedbackResults.RasterBin				= RasterBin;
+		FeedbackResults.ShadingBin				= GetMaterialShadingBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
+		FeedbackResults.MaterialIndex			= GetRelativeMaterialIndex(Cluster, TriIndex);
+		FeedbackResults.MaterialCount			= GetMaterialCount(Cluster);
+		FeedbackResults.MaterialMode			= IsMaterialFastPath(Cluster) ? 0u : 1u;
+		FeedbackResults.HierarchyOffset			= InstanceData.NaniteHierarchyOffset;
+		FeedbackResults.RuntimeResourceID		= InstanceData.NaniteRuntimeResourceID;
+		FeedbackResults.AssemblyTransformOffset	= InstanceData.NaniteAssemblyTransformOffset;
+		FeedbackResults.AssemblyTransformIndex	= VisibleCluster.AssemblyTransformIndex;
 
 		const float4 ApproximateClusterBoundsColor	= ColorCyan;
 		const float4 SkinnedClusterBoundsColor		= ColorLightGreen;
@@ -866,19 +874,18 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		FShaderPrintContext ShaderPrint = InitShaderPrintContext(true, float2(0.15, 0.1));
 		const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
 
+		// If WPO and/or material displacement is enabled, the cluster bounds will have been dilated to account for max displacement
 		const float3 WPOExtent = GetLocalMaxWPOExtent(PrimitiveData, InstanceData, bWPOEnabled);
 		const float DisplacementExtent = GetMaxMaterialDisplacementExtent(PrimitiveData, bFallbackRaster, false /* bIsShadowPass */);
 
-		// If WPO and/or material displacement is enabled, the cluster bounds will have been dilated to account for max displacement
-		float3 ClusterBoxBoundsCenter = Cluster.BoxBoundsCenter;
-		float3 ClusterBoxBoundsExtent = Cluster.BoxBoundsExtent;
-		float4 ClusterLODSphere = Cluster.LODBounds;
+		FNodeCullingBounds ClusterCullingBounds = InitNodeCullingBounds(InstanceData, VisibleCluster, Cluster);
+		FNodeCullingBounds OrgClusterCullingBounds = ClusterCullingBounds;
 
 		// Pre-Skinned Bounds
 		AddOBBTWS(
 			ShaderPrint,
-			ClusterBoxBoundsCenter - ClusterBoxBoundsExtent,
-			ClusterBoxBoundsCenter + ClusterBoxBoundsExtent,
+			ClusterCullingBounds.BoxCenter - ClusterCullingBounds.BoxExtent,
+			ClusterCullingBounds.BoxCenter + ClusterCullingBounds.BoxExtent,
 			ClusterBoundsColor,
 			LocalToTranslatedWorld
 		);
@@ -897,7 +904,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 
 			for (uint VertexID = 0; VertexID < Cluster.NumVerts; ++VertexID)
 			{
-				float3 PointLocal = DecodePosition(VertexID, Cluster);
+				float3 PointLocal = FetchLocalNaniteVertexPosition(InstanceData, Cluster, VisibleCluster, VertexID);
 				float3 PointSkinned = float3(0.0f, 0.0f, 0.0f);
 
 				LOOP
@@ -915,8 +922,8 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				MaxBounds = max(MaxBounds, PointSkinned);
 			}
 
-			ClusterBoxBoundsCenter = (MaxBounds + MinBounds) * 0.5f;
-			ClusterBoxBoundsExtent = (MaxBounds - MinBounds) * 0.5f;
+			ClusterCullingBounds.BoxCenter = (MaxBounds + MinBounds) * 0.5f;
+			ClusterCullingBounds.BoxExtent = (MaxBounds - MinBounds) * 0.5f;
 		}
 
 		BRANCH
@@ -931,23 +938,23 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				SplineMeshParams,
 				ShaderPrint,
 				LocalToTranslatedWorld,
-				ClusterBoxBoundsCenter,
-				ClusterBoxBoundsExtent
+				ClusterCullingBounds.BoxCenter,
+				ClusterCullingBounds.BoxExtent
 			);
-			ClusterBoxBoundsCenter = NewBounds.BoundsCenter;
-			ClusterBoxBoundsExtent = NewBounds.BoundsExtent;
+			ClusterCullingBounds.BoxCenter = NewBounds.BoundsCenter;
+			ClusterCullingBounds.BoxExtent = NewBounds.BoundsExtent;
 
-			ClusterLODSphere = SplineMeshDeformLODSphereBounds(SplineMeshParams, ClusterLODSphere);
+			ClusterCullingBounds.Sphere = SplineMeshDeformLODSphereBounds(SplineMeshParams, ClusterCullingBounds.Sphere);
 
 			ShaderPrint.bIsActive = true;
 		}
-		ClusterBoxBoundsExtent += WPOExtent + DisplacementExtent.xxx;
+		ClusterCullingBounds.BoxExtent += WPOExtent + DisplacementExtent.xxx;
 
 		// Skinned Bounds
 		AddOBBTWS(
 			ShaderPrint,
-			ClusterBoxBoundsCenter - ClusterBoxBoundsExtent,
-			ClusterBoxBoundsCenter + ClusterBoxBoundsExtent,
+			ClusterCullingBounds.BoxCenter - ClusterCullingBounds.BoxExtent,
+			ClusterCullingBounds.BoxCenter + ClusterCullingBounds.BoxExtent,
 			SkinnedClusterBoundsColor,
 			LocalToTranslatedWorld
 		);
@@ -959,276 +966,13 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 			FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
-			float3 MinBounds = float( 999999999.0f).xxx;
-			float3 MaxBounds = float(-999999999.0f).xxx;
-			
-			// Operate on max of NANITE_MAX_CLUSTER_BONE_INFLUENCES bones for now. This computation will be moved to the cluster generation/encoding on the CPU side.
-			const uint MaxClusterBoneCount = NANITE_MAX_CLUSTER_BONE_INFLUENCES;
+			ClusterCullingBounds = OrgClusterCullingBounds;
+			SkinClusterBounds(Cluster, InstanceData, SkinningHeader, ClusterCullingBounds.BoxCenter, ClusterCullingBounds.BoxExtent);
 
-			const uint IBI = 0xFFFFFFFFu;
-			uint ClusterBoneIndexes[MaxClusterBoneCount] = {IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI, IBI};
-			float ClusterBoneWeightMin[MaxClusterBoneCount];
-			float ClusterBoneWeightMax[MaxClusterBoneCount];
-			float3 ClusterBoneBoundsMin[MaxClusterBoneCount];
-			float3 ClusterBoneBoundsMax[MaxClusterBoneCount];
-
-			UNROLL
-			for (uint BoneIndex = 0; BoneIndex < MaxClusterBoneCount; ++BoneIndex)
-			{
-				ClusterBoneWeightMin[BoneIndex] = 0.0f;
-				ClusterBoneWeightMax[BoneIndex] = 0.0f;
-				ClusterBoneBoundsMin[BoneIndex] = MinBounds;
-				ClusterBoneBoundsMax[BoneIndex] = MaxBounds;
-			}
-
-		#if 1
-			// Load cooked data
-			for (uint i = 0; i < BoneInfluenceHeader.NumClusterBoneInfluences; ++i)
-			{
-				FClusterBoneInfluence BoneInfluence = DecodeClusterBoneInfluence(Cluster, BoneInfluenceHeader, i);
-				ClusterBoneIndexes[i]	= BoneInfluence.BoneIndex;
-				ClusterBoneWeightMin[i] = BoneInfluence.MinWeight;
-				ClusterBoneWeightMax[i] = BoneInfluence.MaxWeight;
-				ClusterBoneBoundsMin[i] = BoneInfluence.BoundMin;
-				ClusterBoneBoundsMax[i] = BoneInfluence.BoundMax;
-			}
-		#else
-			for (uint VertexID = 0; VertexID < Cluster.NumVerts; ++VertexID)
-			{
-				float3 PointLocal = DecodePosition(VertexID, Cluster);
-				
-				LOOP
-				for (uint InfluenceIndex = 0; InfluenceIndex < BoneInfluenceHeader.NumVertexBoneInfluences; ++InfluenceIndex)
-				{
-					uint BoneIndex = 0;
-					float BoneWeight = 0.0f;
-					DecodeVertexBoneInfluence(BoneInfluenceHeader, VertexID, InfluenceIndex, BoneIndex, BoneWeight);
-
-					// Have we reached the end of weights?
-					if (BoneWeight == 0.0f)
-					{
-						break;
-					}
-					// Have we seen this bone index already?
-					for (uint ClusterBoneIndex = 0; ClusterBoneIndex < NANITE_MAX_CLUSTER_BONE_INFLUENCES; ++ClusterBoneIndex)
-					{
-						if (ClusterBoneIndexes[ClusterBoneIndex] == BoneIndex)
-						{
-							ClusterBoneWeightMin[ClusterBoneIndex] = min(BoneWeight, ClusterBoneWeightMin[ClusterBoneIndex]);
-							ClusterBoneWeightMax[ClusterBoneIndex] = max(BoneWeight, ClusterBoneWeightMax[ClusterBoneIndex]);
-							
-							ClusterBoneBoundsMin[ClusterBoneIndex] = min(PointLocal, ClusterBoneBoundsMin[ClusterBoneIndex]);
-							ClusterBoneBoundsMax[ClusterBoneIndex] = max(PointLocal, ClusterBoneBoundsMax[ClusterBoneIndex]);
-							break;
-						}
-						if (ClusterBoneIndexes[ClusterBoneIndex] == IBI)
-						{
-							ClusterBoneIndexes[ClusterBoneIndex] = BoneIndex;
-							ClusterBoneWeightMin[ClusterBoneIndex] = BoneWeight;
-							ClusterBoneWeightMax[ClusterBoneIndex] = BoneWeight;
-							ClusterBoneBoundsMin[ClusterBoneIndex] = PointLocal;
-							ClusterBoneBoundsMax[ClusterBoneIndex] = PointLocal;
-							break;
-						}
-					}
-				}
-			}
-		#endif
-
-			// Deform each of the cluster bone bboxes by their associated bone transform.
-			uint ClusterBoneCount = 0;
-			for (uint ClusterBoneIndex = 0; ClusterBoneIndex < NANITE_MAX_CLUSTER_BONE_INFLUENCES; ++ClusterBoneIndex)
-			{
-				if (ClusterBoneIndexes[ClusterBoneIndex] == IBI)
-				{
-					break;
-				}
-				ClusterBoneCount++;
-
-				float3 BoneBoundsMin = ClusterBoneBoundsMin[ClusterBoneIndex];
-				float3 BoneBoundsMax = ClusterBoneBoundsMax[ClusterBoneIndex];
-				
-				float3 BoneBoundsCorners[8] = {
-					float3(BoneBoundsMin.x, BoneBoundsMin.y, BoneBoundsMin.z),
-					float3(BoneBoundsMax.x, BoneBoundsMin.y, BoneBoundsMin.z),
-					float3(BoneBoundsMin.x, BoneBoundsMax.y, BoneBoundsMin.z),
-					float3(BoneBoundsMax.x, BoneBoundsMax.y, BoneBoundsMin.z),
-					float3(BoneBoundsMin.x, BoneBoundsMin.y, BoneBoundsMax.z),
-					float3(BoneBoundsMax.x, BoneBoundsMin.y, BoneBoundsMax.z),
-					float3(BoneBoundsMin.x, BoneBoundsMax.y, BoneBoundsMax.z),
-					float3(BoneBoundsMax.x, BoneBoundsMax.y, BoneBoundsMax.z)
-				};
-
-				uint BoneIndex = ClusterBoneIndexes[ClusterBoneIndex];
-				if (BoneIndex == IBI)
-				{
-					break;
-				}
-				float4x3 BoneTransform = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex);
-				ClusterBoneBoundsMin[ClusterBoneIndex] = float(999999999.0f).xxx;
-				ClusterBoneBoundsMax[ClusterBoneIndex] = float(-999999999.0f).xxx;
-
-				for (uint CornerIndex = 0; CornerIndex < 8; ++CornerIndex)
-				{
-					float3 SkinnedClusterBoxCorner = mul(float4(BoneBoundsCorners[CornerIndex], 1.0f), BoneTransform);
-						
-					ClusterBoneBoundsMin[ClusterBoneIndex] = min(ClusterBoneBoundsMin[ClusterBoneIndex], SkinnedClusterBoxCorner);
-					ClusterBoneBoundsMax[ClusterBoneIndex] = max(ClusterBoneBoundsMax[ClusterBoneIndex], SkinnedClusterBoxCorner);
-				}
-			}
-
-			for (uint Axis = 0; Axis < 6; ++Axis)
-			{
-				// Find the extrema and second extrema bone values for this axis based on their deformed bbox.
-				uint ExtremaIndex = IBI;
-				uint ExtremaIndex2 = IBI;
-				float ExtremaValue = (Axis % 2 == 0) ? 999999999.0f : -999999999.0f;
-				float ExtremaValue2 = (Axis % 2 == 0) ? 999999999.0f : -999999999.0f;
-
-#if 0
-				ShaderPrint.StartPos.x = 0.15 + 0.12 * Axis;
-				ShaderPrint.StartPos.y = 0.1;
-				ShaderPrint.Pos = ShaderPrint.StartPos;
-				switch(Axis)
-				{
-				case 0:
-					Print(ShaderPrint, TEXT("Axis: -X"), FontCyan);
-					break;
-				case 1:
-					Print(ShaderPrint, TEXT("Axis: +X"), FontCyan);
-					break;
-				case 2:
-					Print(ShaderPrint, TEXT("Axis: -Y"), FontCyan);
-					break;
-				case 3:
-					Print(ShaderPrint, TEXT("Axis: +Y"), FontCyan);
-					break;
-				case 4:
-					Print(ShaderPrint, TEXT("Axis: -Z"), FontCyan);
-					break;
-				case 5:
-					Print(ShaderPrint, TEXT("Axis: +Z"), FontCyan);
-					break;
-				}
-				Newline(ShaderPrint);
-#endif
-				
-				for (uint ClusterBoneIndex = 0; ClusterBoneIndex < NANITE_MAX_CLUSTER_BONE_INFLUENCES; ++ClusterBoneIndex)
-				{
-					if (ClusterBoneIndexes[ClusterBoneIndex] == IBI)
-					{
-						break;
-					}
-					
-					float BBoxValue = GetMinMaxValueByAxis(Axis, ClusterBoneBoundsMin[ClusterBoneIndex], ClusterBoneBoundsMax[ClusterBoneIndex]);
-
-					if (Axis % 2 == 0)		// Negative
-					{
-						if (BBoxValue < ExtremaValue)
-						{
-							if (ExtremaValue < ExtremaValue2)
-							{
-								ExtremaIndex2 = ExtremaIndex;
-								ExtremaValue2 = ExtremaValue;
-							}
-							
-							ExtremaIndex = ClusterBoneIndex;
-							ExtremaValue = BBoxValue;
-						}
-						else if (BBoxValue < ExtremaValue2)
-						{
-							ExtremaIndex2 = ClusterBoneIndex;
-							ExtremaValue2 = BBoxValue;
-						}
-					}
-					else
-					{
-						if (BBoxValue > ExtremaValue)
-						{
-							if (ExtremaValue > ExtremaValue2)
-							{
-								ExtremaIndex2 = ExtremaIndex;
-								ExtremaValue2 = ExtremaValue;
-							}
-							
-							ExtremaIndex = ClusterBoneIndex;
-							ExtremaValue = BBoxValue;
-						}
-						else if (BBoxValue > ExtremaValue2)
-						{
-							ExtremaIndex2 = ClusterBoneIndex;
-							ExtremaValue2 = BBoxValue;
-						}
-					}
-				}
-
-				float SkinnedValue = ClusterBoneWeightMax[ExtremaIndex] * ExtremaValue;
-
-				if (ExtremaIndex2 != IBI)
-				{
-					float Weight2 = 1.0f - ClusterBoneWeightMax[ExtremaIndex];
-					for (uint ClusterBoneIndex = 0; ClusterBoneIndex < NANITE_MAX_CLUSTER_BONE_INFLUENCES; ++ClusterBoneIndex)
-					{
-						if (ClusterBoneIndexes[ClusterBoneIndex] == IBI)
-						{
-							break;
-						}
-						if (ClusterBoneIndex != ExtremaIndex && ClusterBoneIndex != ExtremaIndex2)
-						{
-							float MinWeight = ClusterBoneWeightMin[ClusterBoneIndex];
-							Weight2 -= MinWeight;
-
-							SkinnedValue += MinWeight * GetMinMaxValueByAxis(Axis, ClusterBoneBoundsMin[ClusterBoneIndex], ClusterBoneBoundsMax[ClusterBoneIndex]); 
-						}
-					}
-					SkinnedValue += Weight2 * ExtremaValue2;
-				}
-
-#if 0
-				Print(ShaderPrint, TEXT("Index 1: "), FontCyan);
-				Print(ShaderPrint, ExtremaIndex, FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("BBox 1: "), FontCyan);
-				Print(ShaderPrint, ExtremaValue, FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("MaxWeight 1: "), FontCyan);
-				Print(ShaderPrint, ClusterBoneWeightMax[ExtremaIndex], FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("MinWeight 1: "), FontCyan);
-				Print(ShaderPrint, ClusterBoneWeightMin[ExtremaIndex], FontCyan);
-				Newline(ShaderPrint);
-				
-				
-				Print(ShaderPrint, TEXT("Index 2: "), FontCyan);
-				Print(ShaderPrint, ExtremaIndex2, FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("BBox 2: "), FontCyan);
-				Print(ShaderPrint, ExtremaValue2, FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("MaxWeight 2: "), FontCyan);
-				Print(ShaderPrint, ClusterBoneWeightMax[ExtremaIndex2], FontCyan);
-				Newline(ShaderPrint);
-				Print(ShaderPrint, TEXT("MinWeight 2: "), FontCyan);
-				Print(ShaderPrint, ClusterBoneWeightMin[ExtremaIndex2], FontCyan);
-				Newline(ShaderPrint);
-#endif
-
-				SetMinMaxValueByAxis(SkinnedValue, Axis, MinBounds, MaxBounds);
-			}
-
-#if 0
-			Print(ShaderPrint, TEXT("Cluster Bone Count: "), FontGreen);
-			Print(ShaderPrint, ClusterBoneCount, FontGreen);
-			Newline(ShaderPrint);
-#endif
-
-			ClusterBoxBoundsCenter = (MaxBounds + MinBounds) * 0.5f;
-			ClusterBoxBoundsExtent = (MaxBounds - MinBounds) * 0.5f;
-			
 			AddOBBTWS(
 				ShaderPrint,
-				ClusterBoxBoundsCenter - ClusterBoxBoundsExtent,
-				ClusterBoxBoundsCenter + ClusterBoxBoundsExtent,
+				ClusterCullingBounds.BoxCenter - ClusterCullingBounds.BoxExtent,
+				ClusterCullingBounds.BoxCenter + ClusterCullingBounds.BoxExtent,
 				ApproximateClusterBoundsColor,
 				LocalToTranslatedWorld
 			);
@@ -1255,8 +999,8 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		{
 			AddSphereTWS(
 				ShaderPrint,
-				mul(float4(ClusterLODSphere.xyz, 1), LocalToTranslatedWorld).xyz,
-				ClusterLODSphere.w * InstanceData.NonUniformScale.w,
+				mul(float4(ClusterCullingBounds.Sphere.xyz, 1), LocalToTranslatedWorld).xyz,
+				ClusterCullingBounds.Sphere.w * InstanceData.NonUniformScale.w,
 				ClusterLODBoundsColor,
 				32
 			);

@@ -7,7 +7,7 @@
 
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
-#include "NaniteSceneCommon.ush"
+#include "NaniteVertexFetch.ush"
 #include "NaniteEditorCommon.ush"
 
 Texture2D<UlongType> VisBuffer64;
@@ -193,9 +193,8 @@ void ExportDebugViewPS(
 				{
 					const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-					float3 PointLocal0 = DecodePosition(TriIndices.x, Cluster);
-					float3 PointLocal1 = DecodePosition(TriIndices.y, Cluster);
-					float3 PointLocal2 = DecodePosition(TriIndices.z, Cluster);
+					float3 PointLocal[3];
+					FetchLocalNaniteTrianglePositions(InstanceData, Cluster, VisibleCluster, TriIndices, PointLocal);
 
 					// We can handle spline mesh deformation here because its deformation is fixed function
 					const uint PackedFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
@@ -205,14 +204,14 @@ void ExportDebugViewPS(
 					if (MaterialFlags.bSplineMesh)
 					{
 						FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-						PointLocal0 = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal0);
-						PointLocal1 = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal1);
-						PointLocal2 = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal2);
+						PointLocal[0] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[0]);
+						PointLocal[1] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[1]);
+						PointLocal[2] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[2]);
 					}
 
-					const float3 PointWorld0 = mul(float4(PointLocal0, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-					const float3 PointWorld1 = mul(float4(PointLocal1, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-					const float3 PointWorld2 = mul(float4(PointLocal2, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+					const float3 PointWorld0 = mul(float4(PointLocal[0], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+					const float3 PointWorld1 = mul(float4(PointLocal[1], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+					const float3 PointWorld2 = mul(float4(PointLocal[2], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
 
 					const float4 PointClip0 = mul(float4(PointWorld0, 1), NaniteView.TranslatedWorldToClip);
 					const float4 PointClip1 = mul(float4(PointWorld1, 1), NaniteView.TranslatedWorldToClip);

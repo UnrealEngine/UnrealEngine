@@ -11,51 +11,23 @@ void BlockBounds( uint2 Block, out uint3 Min, out uint3 Max )
 {
 	// Block is 64bits split into 2 uints to represent 4x4x4.
 	// Bit = x + y * 4 + z * 16;
-	uint Bits;
+	
+	// Min is inclusive. Max is exclusive.
 
-	// Z
-	if(1)
-	{
-		Bits = Block.x | Block.y;
-
-		Block.x = ( Block.x | ( Block.x >> 8 ) ) & 0x00ff00ff;
-		Block.y = ( Block.y | ( Block.y >> 8 ) ) & 0x00ff00ff;
-
-		Block.x = ( Block.x | ( Block.x >> 8 ) );
-		Block.y = ( Block.y | ( Block.y >> 8 ) );
-
-		uint BitsZ = Block.x | ( Block.y << 16 );
-
-		Min.z = firstbitlow ( BitsZ ) >> 3;
-		Max.z = firstbithigh( BitsZ ) >> 3;
-	}
-	else
-	{
-		Bits  = ( Block.x | ( Block.x >> 16 ) ) & 0x0000ffff;
-		Bits |= ( Block.y | ( Block.y << 16 ) ) & 0xffff0000;
-
-		Min.z = firstbitlow ( Bits ) >> 3;
-		Max.z = firstbithigh( Bits ) >> 3;
-	}
-
-	// Y
-	Bits = (Bits | (Bits >> 16)) & 0xffff;
-
-	Min.y = firstbitlow ( Bits ) >> 2;
-	Max.y = firstbithigh( Bits ) >> 2;
-
-	// X
-	Bits = (Bits | (Bits >> 8));// & 0xff;
-	Bits = (Bits | (Bits >> 4)) & 0x0f;
-
-	Min.x = firstbitlow ( Bits );
-	Max.x = firstbithigh( Bits );
-
-	//Min.xy = 0;
-	//Max.xy = 3;
-
-	// Max is upper bound
-	Max += 1;
+	const uint Low  = Block.x ? Block.x : Block.y;
+	const uint High = Block.y ? Block.y : Block.x;
+	Min.z = ( firstbitlow( Low )   >> 4 ) + ( Block.x ? 0 : 2 ); //TODO: Could be slightly more efficient using 64-bit intrinsic (where available)
+	Max.z = ( firstbithigh( High ) >> 4 ) + ( Block.y ? 3 : 1 );
+	
+	uint Bits = Block.x | Block.y;
+	Bits = ( Bits | ( Bits << 16 ) );
+	Min.y = firstbitlow( Bits >> 16 ) >> 2;
+	Max.y = (firstbithigh( Bits ) >> 2 ) - 4 + 1;
+	
+	Bits = ( Bits | ( Bits << 8 ) );
+	Bits = ( Bits | ( Bits << 4 ) );
+	Min.x = firstbitlow( Bits >> 28 );
+	Max.x = firstbithigh( Bits ) - 28 + 1;
 }
 
 struct FRay
@@ -71,7 +43,7 @@ struct FDDA
 	float2	Time;
 
 	bool3	IsPositive;
-	float3	Step;
+	int3	Step;
 	uint	VoxelIndex;
 
 	float3	InvDir;
@@ -92,16 +64,14 @@ FDDA InitDDA( FRay Ray )
 void StartDDA( inout FDDA DDA, const uint Dimension, const FRay Ray )
 {
 	float3 Position = Ray.Origin + Ray.Direction * DDA.Time[0];
-	float3 Voxel = floor( Position );
+	int3 Voxel = floor( Position );	// v_cvt_flr_i32_f32
 
 	DDA.VoxelIndex = uint( ( Voxel.x + Voxel.y * 4 ) + Voxel.z * 16 );
 	DDA.InvDir = rcp( Ray.Direction );
-	//DDA.Next = DDA.Time[0] + ( ( Voxel - Position + 0.5 ) * DDA.Sign + 0.5 ) * abs( DDA.InvDir );
+	
+	float3 Frac = select_internal( DDA.IsPositive, Dimension, 0.0f ) - frac( Position );
 
-	//uint3 MinCorner = uint3( Voxel );// & ~(Dimension - 1);
-	float3 MinCorner = Voxel;
-	float3 FarCorner = MinCorner + select( DDA.IsPositive, Dimension, 0 );
-	DDA.Next = DDA.Time[0] + ( FarCorner - Position ) * DDA.InvDir;
+	DDA.Next = DDA.Time[0] + Frac * DDA.InvDir;
 }
 
 float NextTime( FDDA DDA )
@@ -137,22 +107,27 @@ void StepDDA( inout FDDA DDA, const uint Dimension )
 	DDA.Next		+= Mask * abs( DDA.InvDir );
 	DDA.VoxelIndex	+= dot( Mask, DDA.Step );
 #else
-	FLATTEN
-	if( DDA.Next.x < min( DDA.Next.y, DDA.Next.z ) )
+
+	BRANCH
+	if( DDA.Next.x == DDA.Time[0] )
 	{
 		DDA.Next.x += abs( DDA.InvDir.x );
 		DDA.VoxelIndex += DDA.Step.x;
 	}
-	else if( DDA.Next.y < DDA.Next.z )
-	{
-		DDA.Next.y += abs( DDA.InvDir.y );
-		DDA.VoxelIndex += DDA.Step.y;
-	}
 	else
 	{
-		DDA.Next.z += abs( DDA.InvDir.z );
-		DDA.VoxelIndex += DDA.Step.z;
-	}
+		BRANCH
+		if( DDA.Next.y == DDA.Time[0] )
+		{
+			DDA.Next.y += abs( DDA.InvDir.y );
+			DDA.VoxelIndex += DDA.Step.y;
+		}
+		else
+		{
+			DDA.Next.z += abs( DDA.InvDir.z );
+			DDA.VoxelIndex += DDA.Step.z;
+		}
+	}	
 #endif
 }
 
@@ -791,7 +766,7 @@ float RayCastBrick_L2_WhileIf( FRay Ray, uint BrickOffset, inout FRayCastCounter
 	while( DDA.Time[0] < DDA.Time[1] && Counters.Tests <= MaxTests )
 	{
 		uint  VoxelIndex;
-		uint2 VoxelMask;
+		uint VoxelMask;
 		bool bVoxelExists;
 
 		do

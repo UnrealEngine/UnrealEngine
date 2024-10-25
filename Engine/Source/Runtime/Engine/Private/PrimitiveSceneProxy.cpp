@@ -886,8 +886,9 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 
 		uint32 NaniteResourceID = INDEX_NONE;
 		uint32 NaniteHierarchyOffset = INDEX_NONE;
+		uint32 NaniteAssemblyTransformOffset = INDEX_NONE;
 		uint32 NaniteImposterIndex = INDEX_NONE;
-		NaniteProxy->GetNaniteResourceInfo(NaniteResourceID, NaniteHierarchyOffset, NaniteImposterIndex);
+		NaniteProxy->GetNaniteResourceInfo(NaniteResourceID, NaniteHierarchyOffset, NaniteAssemblyTransformOffset, NaniteImposterIndex);
 		uint32 NaniteFilterFlags = uint32(NaniteProxy->GetFilterFlags());
 		uint32 NaniteRayTracingDataOffset = NaniteProxy->GetRayTracingDataOffset();
 		bool bReverseCulling = NaniteProxy->IsCullingReversedByComponent(); // needed because Nanite doesn't use raster state
@@ -896,6 +897,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 		
 		Builder.NaniteResourceID(NaniteResourceID)
 			.NaniteHierarchyOffset(NaniteHierarchyOffset)
+			.NaniteAssemblyTransformOffset(NaniteAssemblyTransformOffset)
 			.NaniteImposterIndex(NaniteImposterIndex)
 			.NaniteFilterFlags(NaniteFilterFlags)
 			.NaniteRayTracingDataOffset(NaniteRayTracingDataOffset)

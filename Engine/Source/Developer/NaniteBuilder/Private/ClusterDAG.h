@@ -5,6 +5,7 @@
 #include "Cluster.h"
 #include "Containers/BinaryHeap.h"
 #include "Containers/BitArray.h"
+#include "Math/Bounds.h"
 
 // Log CRCs to test for deterministic building
 #if 0
@@ -20,28 +21,79 @@ struct FClusterGroup
 {
 	FSphere3f			Bounds;
 	FSphere3f			LODBounds;
-	float				MinLODError;
-	float				MaxParentLODError;
-	int32				MipLevel;
-	uint32				MeshIndex;
-	bool				bTrimmed;
+	float				MinLODError			= 0.0f;
+	float				MaxParentLODError	= 0.0f;
+	int32				MipLevel			= 0;
+	uint32				MeshIndex			= MAX_uint32;
+	uint32				AssemblyPartIndex	= MAX_uint32;
+	bool				bTrimmed			= false;
 	
-	uint32				PageIndexStart;
-	uint32				PageIndexNum;
+	uint32				PageIndexStart		= MAX_uint32;
+	uint32				PageIndexNum		= 0;
 	TArray< uint32 >	Children;
-
-	friend FArchive& operator<<(FArchive& Ar, FClusterGroup& Group);
 };
 
-// Performs DAG reduction and appends the resulting clusters and groups
-void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Cluster, uint32 ClusterBaseStart, uint32 ClusterBaseNum, uint32 MeshIndex, FBounds3f& MeshBounds );
+struct FAssemblyPartData
+{
+	uint32 FirstTransform = MAX_uint32;
+	uint32 NumTransforms = 0;
+};
 
-FBinaryHeap< float > FindDAGCut(
-	const TArray< FClusterGroup >& Groups,
-	const TArray< FCluster >& Clusters,
-	uint32 TargetNumTris,
-	float  TargetError,
-	uint32 TargetOvershoot,
-	TBitArray<>* SelectedGroupsMask );
+class FClusterDAG
+{
+public:
+				FClusterDAG() {}
+	
+	void		AddMesh(
+		const FConstMeshBuildVertexView& Verts,
+		TArrayView< const uint32 > Indexes,
+		TArrayView< const int32 > MaterialIndexes,
+		const FBounds3f& VertexBounds,
+		const FVertexFormat& VertexFormat );
+
+	void		ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, uint32 MeshIndex );
+
+	FBinaryHeap< float >	FindCut(
+		uint32 TargetNumTris,
+		float  TargetError,
+		uint32 TargetOvershoot,
+		TBitArray<>* SelectedGroupsMask ) const;
+
+	TArray< FCluster >		Clusters;
+	TArray< FClusterGroup >	Groups;
+
+	TArray< FMatrix44f >		AssemblyTransforms; // flat list of all assembly part transforms
+	TArray< FAssemblyPartData >	AssemblyPartData;
+
+	FBounds3f	TotalBounds;
+
+	struct FSettings
+	{
+		uint32	NumRays				= 1;
+		uint32	VoxelLevel			= 0;
+		float	RayBackUp			= 0.0f;
+		float	MaxEdgeLengthFactor	= 0.0f;
+		bool	bPreserveArea		: 1 = false;
+		bool	bLerpUVs			: 1 = true;
+		bool	bSeparable			: 1 = false;
+		bool	bVoxelNDF			: 1 = true;
+		bool	bVoxelOpacity		: 1 = false;
+	};
+	FSettings	Settings;
+
+	bool bHasSkinning		: 1		= false;
+	bool bHasTangents		: 1		= false;
+	bool bHasColors			: 1		= false;
+
+private:
+	void		ReduceGroup(
+		FRayTracingScene* RayTracingScene,
+		TAtomic< uint32 >& NumClusters,
+		TArrayView< uint32 > Children,
+		uint32 MaxClusterSize,
+		uint32 NumParents,
+		int32 GroupIndex,
+		uint32 MeshIndex );
+};
 
 } // namespace Nanite

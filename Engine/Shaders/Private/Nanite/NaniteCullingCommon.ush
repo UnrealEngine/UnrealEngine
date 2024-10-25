@@ -23,6 +23,63 @@
 #include "NaniteCulling.ush"
 #include "NaniteSceneCommon.ush"
 
+struct FNodeCullingBounds
+{
+	float3 BoxCenter;
+	float3 BoxExtent;
+	float4 Sphere; // XYZ = Center, W = Radius
+
+	// These values are the approximate amount of scaling due to deformation (such as spline meshes). This is used when
+	// scaling error for culling. One is the smallest average dimension for the whole mesh and is used to scale error,
+	// which must necessarily be uniform between a parent node and its children or it's possible the two may not agree on
+	// visibility, resulting in missing clusters. The second is the largest deformation dimension for the node, and is
+	// used to scale the edge length when determining if the cluster should be rendered in HW or SW, as we can use a more
+	// localized value to get more accurate results.
+	float MeshMinDeformScale;
+	float NodeMaxDeformScale;
+};
+
+FNodeCullingBounds InitNodeCullingBounds(FHierarchyNodeSlice HierarchyNodeSlice)
+{
+	FNodeCullingBounds Bounds;
+	Bounds.BoxCenter = HierarchyNodeSlice.BoxBoundsCenter;
+	Bounds.BoxExtent = HierarchyNodeSlice.BoxBoundsExtent;
+	Bounds.Sphere = HierarchyNodeSlice.LODBounds;
+	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = 1.0f;
+
+	return Bounds;
+}
+
+FNodeCullingBounds InitNodeCullingBounds(FInstanceSceneData InstanceData, FVisibleCluster VisibleCluster, FCluster Cluster)
+{
+	FNodeCullingBounds Bounds;
+	Bounds.BoxCenter = Cluster.BoxBoundsCenter;
+	Bounds.BoxExtent = Cluster.BoxBoundsExtent;
+	Bounds.Sphere = Cluster.LODBounds;
+	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = 1.0f;
+
+	// Cluster culling bounds of assembly parts must be transformed
+	if (IsAssemblyPartCluster(VisibleCluster))
+	{
+		const float4x4 AssemblyTransform = LoadNaniteAssemblyTransform(InstanceData, VisibleCluster);
+		const float3x3 AssemblyScaleRot = (float3x3)AssemblyTransform;
+		const float3 ScaleSq = {
+			length2(AssemblyScaleRot[0]),
+			length2(AssemblyScaleRot[1]),
+			length2(AssemblyScaleRot[2])
+		};
+		const float MaxScale = sqrt(max3(ScaleSq.x, ScaleSq.y, ScaleSq.z));
+		
+		Bounds.BoxCenter = mul(float4(Bounds.BoxCenter, 1.0f), AssemblyTransform).xyz;
+		Bounds.BoxExtent = mul(Bounds.BoxExtent, abs(AssemblyScaleRot));
+
+		Bounds.Sphere.xyz = mul(float4(Bounds.Sphere.xyz, 1.0f), AssemblyTransform).xyz;
+		Bounds.Sphere.w *= MaxScale;
+	}
+
+	return Bounds;
+}
+
 float GetGlobalClipPlaneDistance(FNaniteView NaniteView, float3 TranslatedWorldPosition)
 {
 	return dot(NaniteView.TranslatedGlobalClipPlane, float4(TranslatedWorldPosition, 1.0f));

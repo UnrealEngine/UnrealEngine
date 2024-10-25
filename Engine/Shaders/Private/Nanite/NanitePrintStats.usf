@@ -209,10 +209,20 @@ void PrintStats()
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
+	Print(Context, TEXT("    Bricks"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumBricks);
+	Newline(Context);
+
+	Context.Pos.x = ItemX;
+	Print(Context, TEXT("    BrickT"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumBrickThreads);
+	Newline(Context);
+
+	Context.Pos.x = ItemX;
 	Print(Context, TEXT("LGE P-RECT"), FontYellow);
 	PrintLeftAlign(Context, InStatsBuffer[0].NumLargePageRectClusters);
 #else
-	Context.Pos.y += 6 * ShaderPrintData.FontSpacing.y;
+	Context.Pos.y += 8 * ShaderPrintData.FontSpacing.y;
 #endif // PRINT_PASS == 2
 
 #if PRINT_PASS == 3
@@ -342,7 +352,40 @@ void PrintStats()
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("  Helper %"), FontYellow);
 	PrintLeftAlign(Context, uint(round(HelperPct * 100.0f)));
+#else
+	Context.Pos.y += 17 * ShaderPrintData.FontSpacing.y;
 #endif // PRINT_PASS == 4
+
+#if PRINT_PASS == 5
+	if(InStatsBuffer[0].Debug[0] || InStatsBuffer[0].Debug[1] || InStatsBuffer[0].Debug[2] || InStatsBuffer[0].Debug[3])
+	{
+		// Debug counters: Only shown when actually used to not clutter UI
+		Context.Pos.x = HeadlineX;
+		Print(Context, TEXT("Debug"), FontOrange);
+		Newline(Context);
+
+		Context.Pos.x = ItemX;
+		Print(Context, TEXT("    Debug0"), FontYellow);
+		PrintLeftAlign(Context, InStatsBuffer[0].Debug[0]);
+		Newline(Context);
+
+		Context.Pos.x = ItemX;
+		Print(Context, TEXT("    Debug1"), FontYellow);
+		PrintLeftAlign(Context, InStatsBuffer[0].Debug[1]);
+		Newline(Context);
+
+		Context.Pos.x = ItemX;
+		Print(Context, TEXT("    Debug2"), FontYellow);
+		PrintLeftAlign(Context, InStatsBuffer[0].Debug[2]);
+		Newline(Context);
+
+		Context.Pos.x = ItemX;
+		Print(Context, TEXT("    Debug3"), FontYellow);
+		PrintLeftAlign(Context, InStatsBuffer[0].Debug[3]);
+		Newline(Context);
+		Newline(Context);
+	}
+#endif // PRINT_PASS == 5
 }
 
 #endif // SHADER_PRINT_STATS
@@ -467,6 +510,8 @@ void CalculateShadingStats()
 
 groupshared uint GroupNumTris;
 groupshared uint GroupNumVerts;
+groupshared uint GroupNumBricks;
+groupshared uint GroupNumBrickThreads;
 groupshared uint GroupIndexDataSize;
 groupshared uint GroupPositionDataSize;
 groupshared uint GroupAttribDataSize;
@@ -483,6 +528,8 @@ void CalculateClusterStats(
 	{
 		GroupNumTris = 0;
 		GroupNumVerts = 0;
+		GroupNumBricks = 0;
+		GroupNumBrickThreads = 0;
 		GroupIndexDataSize = 0;
 		GroupPositionDataSize = 0;
 		GroupAttribDataSize = 0;
@@ -504,7 +551,16 @@ void CalculateClusterStats(
 		FCluster Cluster = GetCluster(VisCluster.PageIndex, VisCluster.ClusterIndex);
 
 		InterlockedAdd(GroupNumTris,  Cluster.NumTris);
-		InterlockedAdd(GroupNumVerts, Cluster.NumVerts);
+		
+		if(Cluster.NumTris > 0)
+		{
+			InterlockedAdd(GroupNumVerts, Cluster.NumVerts);
+		}
+		else
+		{
+			InterlockedAdd(GroupNumBricks, Cluster.BrickDataNum);
+			InterlockedAdd(GroupNumBrickThreads, (Cluster.BrickDataNum + 31) & ~31);
+		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -513,6 +569,8 @@ void CalculateClusterStats(
 	{
 		InterlockedAdd(OutStatsBuffer[0].NumTris,  GroupNumTris);
 		InterlockedAdd(OutStatsBuffer[0].NumVerts, GroupNumVerts);
+		InterlockedAdd(OutStatsBuffer[0].NumBricks, GroupNumBricks);
+		InterlockedAdd(OutStatsBuffer[0].NumBrickThreads, GroupNumBrickThreads);
 	}
 }
 

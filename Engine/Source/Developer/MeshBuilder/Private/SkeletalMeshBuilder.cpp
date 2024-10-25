@@ -95,7 +95,7 @@ static bool BuildNanite(
 	InputMeshData.NumBoneInfluences = 0;
 	for (const FSkelMeshSection& Section : LODModel.Sections)
 	{
-		InputMeshData.NumBoneInfluences = FMath::Max(InputMeshData.NumBoneInfluences, uint32(Section.MaxBoneInfluences));
+		InputMeshData.NumBoneInfluences = FMath::Max< uint8 >(InputMeshData.NumBoneInfluences, uint32(Section.MaxBoneInfluences));
 		b16BitSkinning |= Section.Use16BitBoneIndex();
 	}
 
@@ -161,17 +161,6 @@ static bool BuildNanite(
 
 	InputMeshData.TriangleCounts.Add(LODModel.IndexBuffer.Num() / 3);
 
-	auto OnFreeInputMeshData = Nanite::IBuilderModule::FOnFreeInputMeshData::CreateLambda([&InputMeshData](bool bFallbackIsReduced)
-	{
-		if (bFallbackIsReduced)
-		{
-			InputMeshData.Vertices.Empty();
-			InputMeshData.TriangleIndices.Empty();
-		}
-
-		InputMeshData.MaterialIndices.Empty();
-	});
-
 	FMeshNaniteSettings NaniteSettings = SkeletalMesh->NaniteSettings;
 	NaniteSettings.KeepPercentTriangles = 1.0f;
 	NaniteSettings.TrimRelativeError = 0.0f;
@@ -182,8 +171,7 @@ static bool BuildNanite(
 		NaniteResources,
 		InputMeshData,
 		nullptr, // OutFallbackMeshData
-		NaniteSettings,
-		OnFreeInputMeshData))
+		NaniteSettings))
 	{
 		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for skeletal mesh. See previous line(s) for details."));
 		return false;

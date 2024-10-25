@@ -12,6 +12,7 @@
 #include "UObject/Class.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/TimerHandle.h"
+#include "Engine/NaniteAssemblyData.h"
 #include "EngineTypes.generated.h"
 
 class AActor;
@@ -2958,6 +2959,15 @@ struct FMeshNaniteSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	uint8 bLerpUVs : 1;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	uint8 bSeparable : 1;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	uint8 bVoxelNDF : 1;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	uint8 bVoxelOpacity : 1;
+
 	/** Position Precision. Step size is 2^(-PositionPrecision) cm. MIN_int32 is auto. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	int32 PositionPrecision = MIN_int32;
@@ -2969,6 +2979,10 @@ struct FMeshNaniteSettings
 	/** Tangent Precision in bits. -1 is auto. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	int32 TangentPrecision = -1;
+
+	/** Blend Weight Precision in bits. -1 is auto. 0 is rigid. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	int32 BoneWeightPrecision = -1;
 
 	/** How much of the resource should always be resident (In KB). Approximate due to paging. 0: Minimum size (single page). MAX_uint32: Entire mesh.*/
 	UPROPERTY(EditAnywhere, Category = NaniteSettings)
@@ -3000,6 +3014,16 @@ struct FMeshNaniteSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	float MaxEdgeLengthFactor = 0.0f;
 
+	/** Number of rays */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	int32 NumRays = 1;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	int32 VoxelLevel = 0;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	float RayBackUp = 0.0f;
+
 	/** UV channel used to sample displacement maps  */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	int32 DisplacementUVChannel = 0;
@@ -3007,11 +3031,18 @@ struct FMeshNaniteSettings
 	UPROPERTY(EditAnywhere, Category = NaniteSettings)
 	TArray<FMeshDisplacementMap> DisplacementMaps;
 
+	/** Nanite Assembly data set up by the import */
+	UPROPERTY(VisibleAnywhere, Category = NaniteSettings)
+	FNaniteAssemblyData NaniteAssemblyData;
+
 	FMeshNaniteSettings()
 	: bEnabled(false)
 	, bPreserveArea(false)
 	, bExplicitTangents(false) // TODO: Should this be the default?
 	, bLerpUVs(true)
+	, bSeparable(false)
+	, bVoxelNDF(true)
+	, bVoxelOpacity(false)
 	{}
 
 
@@ -3034,6 +3065,7 @@ struct FMeshNaniteSettings
 			&& PositionPrecision == Other.PositionPrecision
 			&& NormalPrecision == Other.NormalPrecision
 			&& TangentPrecision == Other.TangentPrecision
+			&& BoneWeightPrecision == Other.BoneWeightPrecision
 			&& TargetMinimumResidencyInKB == Other.TargetMinimumResidencyInKB
 			&& KeepPercentTriangles == Other.KeepPercentTriangles
 			&& TrimRelativeError == Other.TrimRelativeError
@@ -3041,7 +3073,14 @@ struct FMeshNaniteSettings
 			&& FallbackPercentTriangles == Other.FallbackPercentTriangles
 			&& FallbackRelativeError == Other.FallbackRelativeError
 			&& MaxEdgeLengthFactor == Other.MaxEdgeLengthFactor
-			&& DisplacementUVChannel == Other.DisplacementUVChannel;
+			&& DisplacementUVChannel == Other.DisplacementUVChannel
+			&& NumRays == Other.NumRays
+			&& VoxelLevel == Other.VoxelLevel
+			&& RayBackUp == Other.RayBackUp
+			&& bSeparable == Other.bSeparable
+			&& bVoxelNDF == Other.bVoxelNDF
+			&& bVoxelOpacity == Other.bVoxelOpacity
+			&& NaniteAssemblyData == Other.NaniteAssemblyData;
 	}
 
 	/** Inequality operator. */

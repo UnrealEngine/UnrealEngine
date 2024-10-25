@@ -348,7 +348,7 @@ void FSkinningSceneExtension::PerformSkinning(
 				{
 					if (ProviderId == Range.Id)
 					{
-						PrimitiveIndices[Range.Offset + Range.Count] = FUintVector2(PrimitiveIndex, TransformOffsets[PrimitiveIndex] * sizeof(FMatrix3x4));
+						PrimitiveIndices[Range.Offset + Range.Count] = FUintVector2(PrimitiveIndex, TransformOffsets[PrimitiveIndex] * sizeof(FCompressedBoneTransform));
 						++Range.Count;
 						break;
 					}
@@ -388,7 +388,7 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	//	  could be implemented in a more efficient manner if the current method proves expensive.
 
 	const bool bAllowDefrag = CVarNaniteTransformBufferDefrag.GetValueOnRenderThread();
-	static const int32 MinTransformBufferCount = CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnRenderThread() / sizeof(FMatrix3x4);
+	static const int32 MinTransformBufferCount = CVarNaniteTransformDataBufferMinSizeBytes.GetValueOnRenderThread() / sizeof(FCompressedBoneTransform);
 	const float LowWaterMarkRatio = CVarNaniteTransformBufferDefragLowWaterMark.GetValueOnRenderThread();
 	const int32 EffectiveMaxSize = FMath::RoundUpToPowerOfTwo(TransformAllocator.GetMaxSize());
 	const int32 LowWaterMark = uint32(EffectiveMaxSize * LowWaterMarkRatio);
@@ -866,16 +866,16 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 
 			check(Data.UniqueAnimationCount* Data.MaxTransformCount * 2u == Data.TransformBufferCount);
 
-			FMatrix3x4* DstCurrentBoneTransformsPtr = UploadData.GetData();
-			FMatrix3x4* DstPreviousBoneTransformsPtr = DstCurrentBoneTransformsPtr + Data.MaxTransformCount;
+			FCompressedBoneTransform* DstCurrentBoneTransformsPtr = UploadData.GetData();
+			FCompressedBoneTransform* DstPreviousBoneTransformsPtr = DstCurrentBoneTransformsPtr + Data.MaxTransformCount;
 			const uint32 StridedPtrStep = Data.MaxTransformCount * 2u;
 
 			for (int32 UniqueAnimation = 0; UniqueAnimation < Data.UniqueAnimationCount; ++UniqueAnimation)
 			{
 				for (int32 TransformIndex = 0; TransformIndex < Data.MaxTransformCount; ++TransformIndex)
 				{
-					DstCurrentBoneTransformsPtr[TransformIndex].SetIdentity();
-					DstPreviousBoneTransformsPtr[TransformIndex].SetIdentity();
+					SetCompressedBoneTransformIdentity(DstCurrentBoneTransformsPtr[TransformIndex]);
+					SetCompressedBoneTransformIdentity(DstPreviousBoneTransformsPtr[TransformIndex]);
 				}
 
 				DstCurrentBoneTransformsPtr += StridedPtrStep;
@@ -1038,7 +1038,7 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 			BlockHeaders[BlockWrite].BlockTransformOffset = TransformWrite;
 			++BlockWrite;
 
-			TransformWrite += (TransformsPerGroup * 2 * sizeof(FMatrix3x4));
+			TransformWrite += (TransformsPerGroup * 2 * sizeof(FCompressedBoneTransform));
 		}
 
 		const uint32 PartialTransformCount = TotalTransformCount - (FullBlockCount * TransformsPerGroup);
@@ -1095,7 +1095,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	}
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-	FMatrix3x4* Transforms = GraphBuilder.AllocPODArray<FMatrix3x4>(GlobalTransformCount);
+	FCompressedBoneTransform* Transforms = GraphBuilder.AllocPODArray<FCompressedBoneTransform>(GlobalTransformCount);
 	uint32 TransformWrite = 0;
 
 	struct FCopyCommand
@@ -1121,8 +1121,8 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 		const TArray<FMatrix3x4>* SrcCurrentTransforms = SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
 		const TArray<FMatrix3x4>* SrcPreviousTransforms = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
 
-		FMatrix3x4* DstCurrentTransforms	= Transforms + TransformWrite;
-		FMatrix3x4* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
+		FCompressedBoneTransform* DstCurrentTransforms	= Transforms + TransformWrite;
+		FCompressedBoneTransform* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
 
 		if (SrcCurrentTransforms != nullptr && SrcPreviousTransforms != nullptr &&
 			(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount))
@@ -1134,13 +1134,21 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 			for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
 			{
-				FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FMatrix3x4) * TransformCount);
-				FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FMatrix3x4) * TransformCount);
+			#if USE_COMPRESSED_BONE_TRANSFORM
+				for (uint32 i = 0; i < TransformCount; i++)
+				{
+					StoreCompressedBoneTransform(DstCurrentTransforms[i], SrcCurrentTransformsPtr[i]);
+					StoreCompressedBoneTransform(DstPreviousTransforms[i], SrcPreviousTransformsPtr[i]);
+				}
+			#else			
+				FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FCompressedBoneTransform) * TransformCount);
+				FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FCompressedBoneTransform) * TransformCount);
+			#endif
 
-				 DstCurrentTransforms += StridedPtrStep;
+				DstCurrentTransforms  += StridedPtrStep;
 				DstPreviousTransforms += StridedPtrStep;
 
-				 SrcCurrentTransforms += TransformCount;
+				SrcCurrentTransforms  += TransformCount;
 				SrcPreviousTransforms += TransformCount;
 			}
 		}
@@ -1149,15 +1157,15 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 			// Data is invalid, replace with reference pose
 			for (uint32 TransformIndex = 0; TransformIndex < (TransformCount * AnimationCount); ++TransformIndex)
 			{
-				DstCurrentTransforms[TransformIndex].SetIdentity();
-				DstPreviousTransforms[TransformIndex].SetIdentity();
+				SetCompressedBoneTransformIdentity(DstCurrentTransforms[TransformIndex]);
+				SetCompressedBoneTransformIdentity(DstPreviousTransforms[TransformIndex]);
 			}
 		}
 
 		FCopyCommand& Command = CopyCommands.Emplace_GetRef();
-		Command.SrcOffset = TransformWrite * sizeof(FMatrix3x4);
+		Command.SrcOffset = TransformWrite * sizeof(FCompressedBoneTransform);
 		Command.DstOffset = Indirection.Y;
-		Command.NumBytes  = TotalTransformCount * sizeof(FMatrix3x4);
+		Command.NumBytes  = TotalTransformCount * sizeof(FCompressedBoneTransform);
 
 		TransformWrite += TotalTransformCount;
 	}
@@ -1165,10 +1173,10 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	FRDGBufferRef SrcTransformBuffer = CreateUploadBuffer(
 		GraphBuilder,
 		TEXT("Skinning.AnimTransforms"),
-		sizeof(FMatrix3x4),
+		sizeof(FCompressedBoneTransform),
 		GlobalTransformCount,
 		Transforms,
-		sizeof(FMatrix3x4) * GlobalTransformCount,
+		sizeof(FCompressedBoneTransform) * GlobalTransformCount,
 		// The buffer data is allocated above on the RDG timeline
 		ERDGInitialDataFlags::NoCopy
 	);

@@ -46,6 +46,8 @@
 #endif
 #include "NaniteCullingCommon.ush"
 #include "NaniteDataDecode.ush"
+#include "NaniteAttributeDecode.ush"
+#include "NaniteVertexDeformation.ush"
 #include "NaniteHZBCull.ush"
 #include "NaniteStreaming.ush"
 #include "../GPUMessaging.ush"
@@ -84,49 +86,15 @@ RWStructuredBuffer<FNaniteStats>		OutStatsBuffer;
 #endif
 
 uint									LargePageRectThreshold;
-
-struct FNodeCullingBounds
-{
-	float3 BoxCenter;
-	float3 BoxExtent;
-	float4 Sphere; // XYZ = Center, W = Radius
-
-	// These values are the approximate amount of scaling due to deformation (such as spline meshes). This is used when
-	// scaling error for culling. One is the smallest average dimension for the whole mesh and is used to scale error,
-	// which must necessarily be uniform between a parent node and its children or it's possible the two may not agree on
-	// visibility, resulting in missing clusters. The second is the largest deformation dimension for the node, and is
-	// used to scale the edge length when determining if the cluster should be rendered in HW or SW, as we can use a more
-	// localized value to get more accurate results.
-	float MeshMinDeformScale;
-	float NodeMaxDeformScale;
-};
-
-FNodeCullingBounds InitNodeCullingBounds(FHierarchyNodeSlice HierarchyNodeSlice)
-{
-	FNodeCullingBounds Bounds;
-	Bounds.BoxCenter = HierarchyNodeSlice.BoxBoundsCenter;
-	Bounds.BoxExtent = HierarchyNodeSlice.BoxBoundsExtent;
-	Bounds.Sphere = HierarchyNodeSlice.LODBounds;
-	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = 1.0f;
-
-	return Bounds;
-}
-
-FNodeCullingBounds InitNodeCullingBounds(FCluster Cluster)
-{
-	FNodeCullingBounds Bounds;
-	Bounds.BoxCenter = Cluster.BoxBoundsCenter;
-	Bounds.BoxExtent = Cluster.BoxBoundsExtent;
-	Bounds.Sphere = Cluster.LODBounds;
-	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = 1.0f;
-
-	return Bounds;
-}
+float									DepthBucketsMinZ;
+float									DepthBucketsMaxZ;
 
 void TransformNodeCullingBounds(
 	FNaniteView NaniteView,
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
+	FCluster Cluster,
+	bool bCompileTimeCluster,
 	uint CullingFlags,
 	bool bEnableWPOBoundsExpansion,
 	inout FNodeCullingBounds Bounds
@@ -181,22 +149,53 @@ void TransformNodeCullingBounds(
 #endif
 	const float3 LocalWPOExtent = GetLocalMaxWPOExtent(PrimitiveData, InstanceData, bEnableWPOBoundsExpansion);
 	Bounds.BoxExtent += LocalWPOExtent + GetMaxMaterialDisplacementExtent(PrimitiveData, bFallbackRaster, bIsShadowPass);
-
+	
 	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0)
 	{
-		// TODO: Nanite-Skinning - Fun hack to temporarily "fix" broken cluster culling and VSM
-		// Set the cluster bounds for skinned meshes equal to the skinned instance local bounds
-		// for clusters and also node hierarchy slices. This satisfies the constraint that all
-		// clusters in a node hierarchy have bounds fully enclosed in the parent bounds (monotonic).
+		BRANCH
+		if (bCompileTimeCluster)
+		{
+			const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 
-		// Note: We do not touch the bounding sphere in Bounds because that would break actual
-		// LOD decimation of the Nanite mesh. Instead we leave these in the offline computed ref-pose
-		// so that we get reasonable "small enough to draw" calculations driving the actual LOD.
+			BRANCH
+			if (Cluster.bVoxel)
+			{
+				const float4x3 SkinningTransform4x3 = SampleVoxelSkinningTransform(InstanceData, Cluster, SkinningHeader);
 
-		// This is not a proper solution, as it hurts culling rate, and also causes VSM to touch far
-		// more pages than necessary. But it's decent in the short term during R&D on a proper calculation.
-		Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
-		Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
+				Bounds.BoxExtent = mul(Bounds.BoxExtent, abs((float3x3)SkinningTransform4x3));
+				Bounds.BoxCenter = mul(float4(Bounds.BoxCenter, 1.0f), SkinningTransform4x3);
+			}
+			else
+			{
+				BRANCH
+				if (Cluster.NumClusterBoneInfluences > 0)
+				{
+					SkinClusterBounds(Cluster, InstanceData, SkinningHeader, Bounds.BoxCenter, Bounds.BoxExtent);
+				}
+				else
+				{
+					Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
+					Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
+				}
+			}
+		}
+		else
+		{
+			// TODO: Nanite-Skinning - Fun hack to temporarily "fix" broken cluster culling and VSM
+			// Set the cluster bounds for skinned meshes equal to the skinned instance local bounds
+			// for clusters and also node hierarchy slices. This satisfies the constraint that all
+			// clusters in a node hierarchy have bounds fully enclosed in the parent bounds (monotonic).
+
+			// Note: We do not touch the bounding sphere in Bounds because that would break actual
+			// LOD decimation of the Nanite mesh. Instead we leave these in the offline computed ref-pose
+			// so that we get reasonable "small enough to draw" calculations driving the actual LOD.
+
+			// This is not a proper solution, as it hurts culling rate, and also causes VSM to touch far
+			// more pages than necessary. But it's decent in the short term during R&D on a proper calculation.
+		
+			Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
+			Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
+		}
 	}
 
 #if SUPPORT_FIRST_PERSON_RENDERING
@@ -334,6 +333,21 @@ bool SmallEnoughToDraw(
 	return bVisible;
 }
 
+uint DepthToBucket(float Z)
+{
+	const float ClampedZ = clamp(Z, DepthBucketsMinZ, DepthBucketsMaxZ);
+#if 1
+	// TODO: Consider a bucket distribution with infinite max z?
+	const float A = 1.0f / (log2(DepthBucketsMaxZ) - log2(DepthBucketsMinZ));
+	const float B = -log2(DepthBucketsMinZ) * A;
+	const float T = log2(ClampedZ) * A + B;
+#else	
+	const float T = (ClampedZ - DepthBucketsMinZ) / (DepthBucketsMaxZ - DepthBucketsMinZ);
+#endif
+	int DepthBucket = floor(T * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK);
+	return (uint)clamp(DepthBucket, 0, (int)NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK - 1);
+}
+
 #if NANITE_HIERARCHY_TRAVERSAL
 
 MAX_OCCUPANCY
@@ -366,21 +380,29 @@ struct FNaniteTraversalClusterCullCallback
 		InstanceData = GetInstanceSceneData(CandidateNode.InstanceId, false);
 	}
 
-	int GetHierarchyNodeIndex()
+	uint GetHierarchyNodeOffset()
 	{
-		return InstanceData.NaniteHierarchyOffset + CandidateNode.NodeIndex;
+		return ::GetHierarchyNodeOffset(InstanceData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
 	{
 		bVisible = bInVisible;
 
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+	#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
 		if ((CandidateNode.EnabledBitmask & (1u << ChildIndex)) == 0u)	// Need to check bEnabled because instance cull always writes full mask
 		{
 			bVisible = false;
 		}
-#endif
+	#endif
+
+	#if DEBUG_FLAGS
+		if ((DebugFlags & NANITE_DEBUG_FLAG_HIDE_ASSEMBLY_PARTS) != 0 &&
+			IsValidAssemblyTransformIndex(HierarchyNodeSlice.AssemblyTransformIndex))
+		{
+			bVisible = false;
+		}
+	#endif
 
 		StreamingPriority = 0.0f;
 
@@ -394,16 +416,16 @@ struct FNaniteTraversalClusterCullCallback
 			const bool bEnableWPO = (CandidateNode.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0u;
 			bool bExpandWPOBounds = bEnableWPO;
 
-#if VIRTUAL_TEXTURE_TARGET
+		#if VIRTUAL_TEXTURE_TARGET
 			{
 				// We always need to expand the bounds even if WPO is distance disabled because we still need to
 				// invalidate the whole region in case it starts animating next frame/in the future.
 				const bool bWPOAllowed = VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex);
 				bExpandWPOBounds = ShouldMaterialInvalidateShadowCache(PrimitiveData, bWPOAllowed);
 			}
-#endif
+		#endif
 
-			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
+			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, (FCluster)0, false, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
 
 			FBoxCull Cull;
 			Cull.Init( NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld );
@@ -512,15 +534,30 @@ struct FNaniteTraversalClusterCullCallback
 		CandidateCluster.InstanceId = CandidateNode.InstanceId;
 		CandidateCluster.PageIndex = HierarchyNodeSlice.ChildStartReference >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS;
 		CandidateCluster.ClusterIndex = ClusterIndex;
+		CandidateCluster.AssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
+		CandidateCluster.DepthBucket = 0;
 
 		uint4 PackedCluster = PackVisibleCluster(CandidateCluster, false);
+	#if NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 3
+		MainAndPostCandidateClusters.Store3(GetCandidateClusterOffset() + StoreIndex * GetCandidateClusterSize(), PackedCluster.xyz);
+	#elif NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 2
 		MainAndPostCandidateClusters.Store2(GetCandidateClusterOffset() + StoreIndex * GetCandidateClusterSize(), PackedCluster.xy);
+	#else
+		#error Unexpected candidate cluster size!
+	#endif
 	}
 
 	uint4 LoadPackedCluster(uint CandidateIndex)
 	{
 		const uint LoadIndex = bIsPostPass ? (MaxCandidateClusters - 1 - CandidateIndex) : CandidateIndex;
+	#if NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 3
+		return uint4(MainAndPostCandidateClusters.Load3(GetCandidateClusterOffset() + LoadIndex * GetCandidateClusterSize()), 0u);
+	#elif NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 2
 		return uint4(MainAndPostCandidateClusters.Load2(GetCandidateClusterOffset() + LoadIndex * GetCandidateClusterSize()), 0u, 0u);
+	#else
+		#error Unexpected candidate cluster size!
+		return (uint4)0;
+	#endif
 	}
 
 	bool IsNodeDataReady(uint4 RawData)
@@ -624,7 +661,7 @@ struct FNaniteTraversalClusterCullCallback
 		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 		const uint HWClusterCounterIndex = GetHWClusterCounterIndex(RenderFlags);
 		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
-		FNodeCullingBounds ClusterBounds = InitNodeCullingBounds(Cluster);
+		FNodeCullingBounds ClusterBounds = InitNodeCullingBounds(InstanceData, VisibleCluster, Cluster);
 
 		const bool bEnableWPO = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0u;
 		bool bExpandWPOBounds = bEnableWPO;
@@ -638,7 +675,7 @@ struct FNaniteTraversalClusterCullCallback
 		bExpandWPOBounds = bWPOAllowed;
 #endif
 
-		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
+		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, true, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
 
 		bool bUseHWRaster = false;
 		
@@ -712,6 +749,12 @@ struct FNaniteTraversalClusterCullCallback
 			if (!Cull.bWasOccluded)
 			{
 				const uint2 TotalPrevDrawClusters = (RenderFlags & NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA) ? InTotalPrevDrawClusters[0] : 0;
+
+#if NANITE_DEPTH_BUCKETING
+				const float3 CenterTranslatedWorld = mul(float4(Cluster.BoxBoundsCenter, 1.0f), DynamicData.LocalToTranslatedWorld).xyz;
+				VisibleCluster.DepthBucket = DepthToBucket(dot(NaniteView.ViewForward.xyz, CenterTranslatedWorld));
+#endif
+				
 #if VIRTUAL_TEXTURE_TARGET
 				uint4 RectPages = Cull.RectPages;
 

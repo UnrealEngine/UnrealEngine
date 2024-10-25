@@ -102,7 +102,7 @@ static void ComputeBoundsFromVertexList(const TArray<FStaticMeshBuildVertex>& Ve
 	BoundsOut.SphereRadius = FMath::Sqrt( RadiusSqr );
 }
 
-static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 NumTris )
+static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 NumTris, bool bIsAssembly )
 {
 	static const auto CVarFallbackThreshold = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Builder.FallbackTriangleThreshold"));
 
@@ -110,7 +110,7 @@ static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 
 	{
 	case ENaniteFallbackTarget::Auto:
 		NaniteSettings.FallbackPercentTriangles = 1.0f;
-		NaniteSettings.FallbackRelativeError = NumTris <= CVarFallbackThreshold->GetValueOnAnyThread() ? 0.0f : 1.0f;
+		NaniteSettings.FallbackRelativeError = (!bIsAssembly && NumTris <= CVarFallbackThreshold->GetValueOnAnyThread()) ? 0.0f : 1.0f;
 		break;
 	case ENaniteFallbackTarget::PercentTriangles:
 		NaniteSettings.FallbackRelativeError = 0.0f;
@@ -129,6 +129,8 @@ struct FStaticMeshNaniteBuildContext
 	const FStaticMeshSourceModel* SourceModel	= nullptr;
 	Nanite::IBuilderModule* Builder 			= nullptr;
 
+	bool bIsAssembly 			: 1	= false;
+	bool bIsAssemblyPart		: 1	= false;
 	bool bHiResSourceModel 		: 1	= false;
 
 	bool IsValid() const { return StaticMesh != nullptr; }
@@ -137,14 +139,22 @@ struct FStaticMeshNaniteBuildContext
 static bool PrepareNaniteStaticMeshBuild(
 	FStaticMeshNaniteBuildContext& OutContext,
 	UStaticMesh* StaticMesh,
-	const ITargetPlatform* TargetPlatform)
+	const ITargetPlatform* TargetPlatform,
+	FStaticMeshNaniteBuildContext* ParentContext = nullptr)
 {
-	if (!StaticMesh->IsNaniteEnabled())
+	check(ParentContext == nullptr || ParentContext->IsValid());
+
+	if (ParentContext == nullptr && !StaticMesh->IsNaniteEnabled())
 	{
 		// We don't need to build Nanite for this static mesh
 		return false;
 	}
 
+#if NANITE_ASSEMBLY_DATA
+	const bool bIsAssembly = StaticMesh->NaniteSettings.NaniteAssemblyData.IsValid();
+#else
+	const bool bIsAssembly = false;
+#endif
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 	FStaticMeshSourceModel& LOD0SourceModel = StaticMesh->GetSourceModel(0);
 	FStaticMeshSourceModel& HiResSourceModel = StaticMesh->GetHiResSourceModel();
@@ -175,28 +185,29 @@ static bool PrepareNaniteStaticMeshBuild(
 			{
 				UE_LOG(LogStaticMeshBuilder, Display,
 					TEXT("Invalid hi-res mesh description during Nanite build [%s]. The hi-res mesh is empty. ")
-					TEXT("This is not supported and LOD 0 will be used as a fallback to build nanite data."),
+					TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
 					*StaticMesh->GetFullName());
 			}
 			else
 			{
 				// Make sure hi-res mesh data has the same amount of sections. If not, rendering bugs and issues will show
-				// up because the nanite render must use the LOD 0 sections.
-				if (HiResMeshDescription->PolygonGroups().Num() > LOD0MeshDescription->PolygonGroups().Num())
+				// up because the Nanite render must use the LOD 0 sections.
+				const int32 NumLOD0PolyGroups = LOD0MeshDescription->PolygonGroups().Num();
+				if (HiResMeshDescription->PolygonGroups().Num() > NumLOD0PolyGroups)
 				{
 					UE_LOG(LogStaticMeshBuilder, Display,
 						TEXT("Invalid hi-res mesh description during Nanite build [%s]. ")
 						TEXT("The number of sections from the hires mesh is higher than LOD 0 section count. ")
-						TEXT("This is not supported and LOD 0 will be used as a fallback to build nanite data."),
+						TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
 						*StaticMesh->GetFullName());
 				}
 				else
 				{
-					if (HiResMeshDescription->PolygonGroups().Num() < LOD0MeshDescription->PolygonGroups().Num())
+					if (HiResMeshDescription->PolygonGroups().Num() < NumLOD0PolyGroups)
 					{
 						UE_LOG(LogStaticMeshBuilder, Display,
 							TEXT("Nanite hi-res mesh description for [%s] has fewer sections than lod 0. ")
-							TEXT("Verify you have the proper material id result when nanite is turned on."),
+							TEXT("Verify you have the proper material id result when Nanite is turned on."),
 							*StaticMesh->GetFullName());
 					}
 					bUseHiResSourceModel = true;
@@ -206,22 +217,20 @@ static bool PrepareNaniteStaticMeshBuild(
 	}
 	
 	OutContext.Settings = StaticMesh->NaniteSettings;
-	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num());
+	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly);
 
 	OutContext.StaticMesh 				= StaticMesh;
 	OutContext.SourceModel				= bUseHiResSourceModel ? &HiResSourceModel : &LOD0SourceModel;
 	OutContext.TargetPlatform			= TargetPlatform;
-	OutContext.Builder					= &Nanite::IBuilderModule::Get();
+	OutContext.Builder					= ParentContext ? ParentContext->Builder : &Nanite::IBuilderModule::Get();
+	OutContext.bIsAssembly 				= bIsAssembly;
+	OutContext.bIsAssemblyPart 			= ParentContext != nullptr;
 	OutContext.bHiResSourceModel		= bUseHiResSourceModel;
 
 	return true;
 }
 
-static bool InitNaniteBuildInput(
-	FStaticMeshNaniteBuildContext& Context,
-	Nanite::IBuilderModule::FInputMeshData& OutData,
-	FBoxSphereBounds& OutBounds,
-	bool& bOutNeeds32BitIndices)
+static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite::IBuilderModule::FInputMeshData& OutData)
 {
 	FMeshDescription MeshDescription; 
 	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
@@ -245,6 +254,7 @@ static bool InitNaniteBuildInput(
 	// Only build tangents if they are explicitly enabled or we're going to be injecting this vertex data directly into
 	// LOD0 of a generated fallback
 	const bool bFallbackUsesInputMeshData =
+		!Context.bIsAssemblyPart &&
 		!Context.bHiResSourceModel &&
 		Context.Settings.FallbackPercentTriangles == 1.0f &&
 		Context.Settings.FallbackRelativeError == 0.0f;
@@ -268,6 +278,7 @@ static bool InitNaniteBuildInput(
 	TArray<int32> WedgeMap;
 
 	// Build the vertex and index buffer
+	FBoxSphereBounds VertexBounds;
 	UE::Private::StaticMeshBuilder::BuildVertexBuffer(
 		Context.StaticMesh,
 		MeshDescription,
@@ -278,17 +289,17 @@ static bool InitNaniteBuildInput(
 		OutData.Vertices,
 		MeshDescriptionHelper.GetOverlappingCorners(),
 		RemapVerts,
-		OutBounds,
+		VertexBounds,
 		bNeedTangents,
 		bNeedWedgeMap);
 
 	// Concatenate the per-section index buffers.
-	bOutNeeds32BitIndices = false;
+	bool bNeeds32BitIndices = false;
 	UE::Private::StaticMeshBuilder::BuildCombinedSectionIndices(
 		PerSectionIndices,
 		OutData.Sections,
 		OutData.TriangleIndices,
-		bOutNeeds32BitIndices);
+		bNeeds32BitIndices);
 
 	// Nanite build requires the section material indices to have already been resolved from the SectionInfoMap
 	// as the indices are baked into the FMaterialTriangles.
@@ -297,8 +308,8 @@ static bool InitNaniteBuildInput(
 		OutData.Sections[SectionIndex].MaterialIndex = Context.StaticMesh->GetSectionInfoMap().Get(0, SectionIndex).MaterialIndex;
 	}
 
-	OutData.VertexBounds.Min = FVector4f(FVector3f(OutBounds.Origin - OutBounds.BoxExtent), 0.0f);
-	OutData.VertexBounds.Max = FVector4f(FVector3f(OutBounds.Origin + OutBounds.BoxExtent), 0.0f);
+	OutData.VertexBounds.Min = FVector3f(VertexBounds.Origin - VertexBounds.BoxExtent);
+	OutData.VertexBounds.Max = FVector3f(VertexBounds.Origin + VertexBounds.BoxExtent);
 
 	TVertexInstanceAttributesRef<FVector2f const> VertexInstanceUVs = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	OutData.NumTexCoords = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;
@@ -313,6 +324,108 @@ static bool InitNaniteBuildInput(
 	}
 
 	return true;
+}
+
+#if NANITE_ASSEMBLY_DATA
+
+static Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart(FStaticMeshNaniteBuildContext& ParentContext, UStaticMesh* PartMesh)
+{
+	FStaticMeshNaniteBuildContext ChildContext;
+	if (!PrepareNaniteStaticMeshBuild(ChildContext, PartMesh, ParentContext.TargetPlatform, &ParentContext))
+	{
+		return nullptr;
+	}
+
+	Nanite::IBuilderModule::FInputMeshData InputMeshData;
+	if (!InitNaniteBuildInput(ChildContext, InputMeshData))
+	{
+		return nullptr;
+	}
+
+	return ChildContext.Builder->BuildAssemblyPart(
+		InputMeshData,
+		ChildContext.Settings
+	);
+}
+
+#endif // NANITE_ASSEMBLY_DATA
+
+static bool InitNaniteAssemblyData(
+	FStaticMeshNaniteBuildContext& Context,
+	Nanite::FInputAssemblyData& OutData)
+{
+#if NANITE_ASSEMBLY_DATA
+	if (!Context.StaticMesh->HasCachedNaniteAssemblyReferences())
+	{
+		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildError",
+			"Failed to build Nanite Assembly static mesh {MeshPath}. The referenced static meshes were not cached before build.",
+			("MeshPath", Context.StaticMesh->GetPathName()));
+		return false;
+	}
+
+	// Get the assembly references that should have been resolved before build
+	const FNaniteAssemblyData& AssemblyData = Context.Settings.NaniteAssemblyData;
+	const TArray<TObjectPtr<UStaticMesh>>& PartReferences = Context.StaticMesh->GetCachedNaniteAssemblyReferences();
+	check(PartReferences.Num() == AssemblyData.Parts.Num());
+
+	TMap<UStaticMesh*, Nanite::FAssemblyPartResourceRef> ResourceLookup;
+	ResourceLookup.Reserve(PartReferences.Num());
+
+	for (int32 PartIndex = 0; PartIndex < AssemblyData.Parts.Num(); ++PartIndex)
+	{
+		Nanite::FAssemblyPartResourceRef Resource;
+
+		if (UStaticMesh* PartMesh = PartReferences[PartIndex])
+		{
+			if (Nanite::FAssemblyPartResourceRef* ExistingResource = ResourceLookup.Find(PartMesh))
+			{
+				Resource = *ExistingResource;
+			}
+			else
+			{
+				Resource = BuildNaniteAssemblyPart(Context, PartMesh);
+				ResourceLookup.Add(PartMesh, Resource);
+			}
+		}
+
+		if (!Resource.IsValid())
+		{
+			UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildError",
+				"Failed to build Nanite assembly part from static mesh ({PartPath}). See previous line(s) for details.",
+				("PartPath", AssemblyData.Parts[PartIndex].MeshObjectPath.GetAssetName()));
+			return false;
+		}
+
+		auto& OutPart = OutData.Parts.AddDefaulted_GetRef();
+		OutPart.Resource = Resource;
+		
+		// Apply the material remap
+		const TArray<int32>& MaterialRemap = AssemblyData.Parts[PartIndex].MaterialRemap;
+		for (int32 i = 0; i < Nanite::MaxSectionArraySize; ++i)
+		{
+			if (MaterialRemap.Num() == 0)
+			{
+				// No remaps = match indices
+				OutPart.MaterialRemap[i] = i;
+			}
+			else if (MaterialRemap.IsValidIndex(i))
+			{
+				OutPart.MaterialRemap[i] = MaterialRemap[i];
+			}
+			else
+			{
+				// Index is unrepresented in the remap (may not be a valid index). Fallback on a valid material index
+				OutPart.MaterialRemap[i] = 0;
+			}
+		}
+	}
+
+	OutData.Nodes = AssemblyData.Nodes;
+
+	return true;
+#else
+	return false;
+#endif
 }
 
 static void BuildNaniteFallbackMeshDescription(
@@ -406,8 +519,7 @@ static bool BuildNanite(
 	FStaticMeshNaniteBuildContext& Context,
 	FStaticMeshLODResources& LOD0Resources,
 	FMeshDescription& LOD0MeshDescription,
-	Nanite::FResources& NaniteResources,
-	FBoxSphereBounds& BoundsOut
+	Nanite::FResources& NaniteResources
 )
 {
 	if (!ensure(Context.IsValid()))
@@ -417,25 +529,19 @@ static bool BuildNanite(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE( FStaticMeshBuilder::BuildNanite );
 	
-	// Build new vertex buffers
-	bool bNeeds32BitIndices;
-	Nanite::IBuilderModule::FInputMeshData InputMeshData;
-	if (!InitNaniteBuildInput(Context, InputMeshData, BoundsOut, bNeeds32BitIndices))
+	// If applicable, recursively gather and build assembly references, and form their final hierarchy
+	Nanite::FInputAssemblyData InputAssemblyData;
+	if (Context.bIsAssembly && !InitNaniteAssemblyData(Context, InputAssemblyData))
 	{
 		return false;
 	}
 
-	// Free up what we can from the input data as soon as the builder tells us it's done with it
-	auto OnFreeInputMeshData = Nanite::IBuilderModule::FOnFreeInputMeshData::CreateLambda([&InputMeshData](bool bFallbackIsReduced)
+	// Build new vertex buffers
+	Nanite::IBuilderModule::FInputMeshData InputMeshData;
+	if (!InitNaniteBuildInput(Context, InputMeshData))
 	{
-		if (bFallbackIsReduced)
-		{
-			InputMeshData.Vertices.Empty();
-			InputMeshData.TriangleIndices.Empty();
-		}
-
-		InputMeshData.MaterialIndices.Empty();
-	});
+		return false;
+	}
 
 	// We don't need to generate a fallback when using a high res source model. Regular static mesh build will handle it
 	const bool bGenerateFallback = !Context.bHiResSourceModel;
@@ -446,7 +552,7 @@ static bool BuildNanite(
 			InputMeshData,
 			bGenerateFallback ? &FallbackMeshData : nullptr,
 			Context.Settings,
-			OnFreeInputMeshData
+			&InputAssemblyData
 	))
 	{
 		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteHiResBuildError", "Failed to build Nanite for HiRes static mesh. See previous line(s) for details.");
@@ -473,10 +579,12 @@ static bool BuildNanite(
 		// If there are valid sections then copy over data to the LODResource
 		if (bHasValidSections)
 		{
+			bool bNeeds32BitIndices = false;
 			LOD0Resources.Sections.Empty(FallbackMeshData.Sections.Num());
 			for (FStaticMeshSection& Section : FallbackMeshData.Sections)
 			{
 				LOD0Resources.Sections.Add(Section);
+				bNeeds32BitIndices |= Section.MaxVertexIndex > MAX_uint16;
 			}
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build::BufferInit);
@@ -492,7 +600,6 @@ static bool BuildNanite(
 			LOD0Resources.VertexBuffers.PositionVertexBuffer.Init(OutputMeshVertices);
 			LOD0Resources.VertexBuffers.ColorVertexBuffer.Init(OutputMeshVertices);
 
-			// Why is the 'bNeeds32BitIndices' used from the original index buffer? Is that needed?
 			const EIndexBufferStride::Type IndexBufferStride = bNeeds32BitIndices ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
 			LOD0Resources.IndexBuffer.SetIndices(FallbackMeshData.TriangleIndices, IndexBufferStride);
 
@@ -568,17 +675,20 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		SlowTask.EnterProgressFrame( 1 );
 
 		Nanite::FResources& NaniteResources = *StaticMeshRenderData.NaniteResourcesPtr.Get();
-		FBoxSphereBounds NaniteBounds;
 		bool bBuildSuccess = BuildNanite(
 			NaniteBuildContext,
 			StaticMeshRenderData.LODResources[0],
 			MeshDescriptions[0],
-			NaniteResources,
-			NaniteBounds);
+			NaniteResources);
 
 		if (bBuildSuccess)
 		{
+			FBoxSphereBounds NaniteBounds;
+			NaniteBounds.Origin = FVector(NaniteResources.MeshBounds.Origin);
+			NaniteBounds.BoxExtent = FVector(NaniteResources.MeshBounds.BoxExtent);
+			NaniteBounds.SphereRadius = NaniteResources.MeshBounds.SphereRadius;
 			MeshBoundsBuilder += NaniteBounds;
+
 			if (!NaniteBuildContext.bHiResSourceModel)
 			{
 				// We don't need to build LOD 0 below if the Nanite build generated it
@@ -591,7 +701,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	for (int32 LodIndex = NaniteBuiltLevels; LodIndex < NumSourceModels; ++LodIndex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FStaticMeshBuilder::Build LOD");
-		SlowTask.EnterProgressFrame(1);
+		SlowTask.EnterProgressFrame((LodIndex > 0 || !bBuildNanite) ? 1.0f : 0.0f);
 		FScopedSlowTask BuildLODSlowTask(3);
 		BuildLODSlowTask.EnterProgressFrame(1);
 

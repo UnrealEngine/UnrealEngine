@@ -132,6 +132,7 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 
 	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
+	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
 	const float3 PointLocalNoWPO[3] =
 	{
 		DecodePosition(TriIndices.x, Cluster),

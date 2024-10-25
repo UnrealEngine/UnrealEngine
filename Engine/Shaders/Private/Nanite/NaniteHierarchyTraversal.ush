@@ -69,7 +69,7 @@ void ProcessNodeBatch(uint BatchSize, uint GroupIndex, uint QueueStateIndex)
 	FNaniteTraversalCallback TraversalCallback;
 	TraversalCallback.Init(ChildIndex, LocalNodeIndex, FetchIndex);
 
-	const FHierarchyNodeSlice HierarchyNodeSlice = GetHierarchyNodeSlice(TraversalCallback.GetHierarchyNodeIndex(), ChildIndex);
+	const FHierarchyNodeSlice HierarchyNodeSlice = GetHierarchyNodeSlice(TraversalCallback.GetHierarchyNodeOffset(), ChildIndex);
 
 	bool bVisible = HierarchyNodeSlice.bEnabled;
 	bool bLoaded = HierarchyNodeSlice.bLoaded;

@@ -525,24 +525,12 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	InputMeshData.TriangleCounts.Add(InputMeshData.TriangleIndices.Num() / 3);
 	InputMeshData.NumTexCoords = NumTextureCoord;
 
-	auto OnFreeInputMeshData = Nanite::IBuilderModule::FOnFreeInputMeshData::CreateLambda([&InputMeshData](bool bFallbackIsReduced)
-	{
-		if (bFallbackIsReduced)
-		{
-			InputMeshData.Vertices.Empty();
-			InputMeshData.TriangleIndices.Empty();
-		}
-
-		InputMeshData.MaterialIndices.Empty();
-	});
-
 	// Pass displaced mesh over to Nanite to build the bulk data
 	if (!NaniteBuilderModule.Build(
 			*Data->ResourcesPtr.Get(),
 			InputMeshData,
 			nullptr, // OutFallbackMeshData
-			NaniteSettings,
-			OnFreeInputMeshData)
+			NaniteSettings)
 		)
 	{
 		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to build Nanite for displaced mesh asset."));

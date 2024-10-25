@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
-#include "../SceneData.ush"
 #include "/Engine/Shared/ThirdParty/RayTriangleIntersection.h"
 
 #include "../RayTracing/RayTracingCommon.ush"
-#include "NaniteDataDecode.ush"
+#include "NaniteVertexFetch.ush"
 
 #define INTERSECT_NANITE_TYPE_NAIVE (0)
 #define INTERSECT_NANITE_TYPE INTERSECT_NANITE_TYPE_NAIVE
@@ -91,9 +90,9 @@ bool RayAABBIntersection(float3 RayOrigin, float3 RayDirection, float3 BoxCenter
 }
 
 bool NaniteClustersIntersection(
-	uint PageIndex, uint BaseClusterIndex, uint NumClusters, float CutError,
-	float3 Origin, float3 Direction, float4x4 LocalToTranslatedWorld, float3 InvScale, float3 BoundsCenter, float MaxWPOExtent,
-	float TMin, inout float RayTCurrent, inout FNaniteIntersectionResult NaniteIntersectionResult)
+	FInstanceSceneData InstanceData, uint PageIndex, uint BaseClusterIndex, uint NumClusters, uint AssemblyTransformIndex,
+	float CutError,	float3 Origin, float3 Direction, float4x4 LocalToTranslatedWorld, float3 InvScale, float3 BoundsCenter,
+	float MaxWPOExtent,	float TMin, inout float RayTCurrent, inout FNaniteIntersectionResult NaniteIntersectionResult)
 {
 	bool bIntersection = false;
 	for (int ClusterIndex = 0; ClusterIndex < NumClusters; ++ClusterIndex)
@@ -123,26 +122,25 @@ bool NaniteClustersIntersection(
 		{
 			const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-			float3 PointLocal0 = DecodePosition(TriIndices.x, Cluster);
-			float3 PointLocal1 = DecodePosition(TriIndices.y, Cluster);
-			float3 PointLocal2 = DecodePosition(TriIndices.z, Cluster);
+			float3 PointLocal[3];
+			FetchLocalNaniteTrianglePositions(InstanceData, Cluster, AssemblyTransformIndex, TriIndices, PointLocal);
 
 			float IntersectionT = RayTCurrent;
 			float2 Barycentrics = 0.0;
 #if INTERSECTION_LOCAL_SPACE
-			PointLocal0 -= BoundsCenter;
-			PointLocal1 -= BoundsCenter;
-			PointLocal2 -= BoundsCenter;
+			PointLocal[0] -= BoundsCenter;
+			PointLocal[1] -= BoundsCenter;
+			PointLocal[2] -= BoundsCenter;
 
-			PointLocal0 *= InvScale;
-			PointLocal1 *= InvScale;
-			PointLocal2 *= InvScale;
+			PointLocal[0] *= InvScale;
+			PointLocal[1] *= InvScale;
+			PointLocal[2] *= InvScale;
 
-			bool bHit = RayTriangleIntersection(Origin, Direction, PointLocal0, PointLocal1, PointLocal2, IntersectionT, Barycentrics);
+			bool bHit = RayTriangleIntersection(Origin, Direction, PointLocal[0], PointLocal[1], PointLocal[2], IntersectionT, Barycentrics);
 #else
-			const float3 PointWorld0 = mul(float4(PointLocal0, 1), LocalToTranslatedWorld).xyz;
-			const float3 PointWorld1 = mul(float4(PointLocal1, 1), LocalToTranslatedWorld).xyz;
-			const float3 PointWorld2 = mul(float4(PointLocal2, 1), LocalToTranslatedWorld).xyz;
+			const float3 PointWorld0 = mul(float4(PointLocal[0], 1), LocalToTranslatedWorld).xyz;
+			const float3 PointWorld1 = mul(float4(PointLocal[1], 1), LocalToTranslatedWorld).xyz;
+			const float3 PointWorld2 = mul(float4(PointLocal[2], 1), LocalToTranslatedWorld).xyz;
 
 			bool bHit = RayTriangleIntersection(Origin, Direction, PointWorld0, PointWorld1, PointWorld2, IntersectionT, Barycentrics);
 #endif
@@ -200,7 +198,7 @@ bool NaniteIntersection(float3 Origin, float3 Direction, FInstanceSceneData Inst
 
 		for (uint ChildIndex = 0; ChildIndex < NANITE_MAX_BVH_NODE_FANOUT; ++ChildIndex)
 		{
-			const FHierarchyNodeSlice HierarchyNodeSlice = GetHierarchyNodeSlice(HierarchyOffset + NodeIndex, ChildIndex);
+			const FHierarchyNodeSlice HierarchyNodeSlice = GetHierarchyNodeSlice(GetHierarchyNodeOffset(HierarchyOffset, NodeIndex), ChildIndex);
 
 #if TEST_BBOX
 			// TODO: Take AbsMaxMaterialDisplacement + MaxWPOExtent when RT supports displacement
@@ -223,12 +221,16 @@ bool NaniteIntersection(float3 Origin, float3 Direction, FInstanceSceneData Inst
 
 			if (HierarchyNodeSlice.bLeaf)
 			{
-				uint NumClusters = HierarchyNodeSlice.NumChildren;
+				const uint NumClusters = HierarchyNodeSlice.NumChildren;
 				const uint PageIndex = HierarchyNodeSlice.ChildStartReference >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS;
 				const uint BaseClusterIndex = HierarchyNodeSlice.ChildStartReference & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+				const uint AssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
 
 				// TODO: Take AbsMaxMaterialDisplacement + MaxWPOExtent when RT supports displacement
-				if (NaniteClustersIntersection(PageIndex, BaseClusterIndex, NumClusters, CutError, Origin, Direction, LocalToTranslatedWorld, InvScale, BoundsCenter, PrimitiveData.MaxWPOExtent, TMin, RayTCurrent, NaniteIntersectionResult))
+				if (NaniteClustersIntersection(
+						InstanceData, PageIndex, BaseClusterIndex, NumClusters, AssemblyTransformIndex,
+						CutError, Origin, Direction, LocalToTranslatedWorld, InvScale, BoundsCenter,
+						PrimitiveData.MaxWPOExtent, TMin, RayTCurrent, NaniteIntersectionResult))
 				{
 					bIntersection = true;
 				}

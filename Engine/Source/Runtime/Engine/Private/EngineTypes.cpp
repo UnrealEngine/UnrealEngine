@@ -182,6 +182,7 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 	Ar << NaniteSettings.PositionPrecision;
 	Ar << NaniteSettings.NormalPrecision;
 	Ar << NaniteSettings.TangentPrecision;
+	Ar << NaniteSettings.BoneWeightPrecision;
 	Ar << NaniteSettings.TargetMinimumResidencyInKB;
 	Ar << NaniteSettings.KeepPercentTriangles;
 	Ar << NaniteSettings.TrimRelativeError;
@@ -190,6 +191,22 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 	Ar << NaniteSettings.FallbackRelativeError;
 	Ar << NaniteSettings.MaxEdgeLengthFactor;
 	Ar << NaniteSettings.DisplacementUVChannel;
+	
+	// TODO: Nanite-Assemblies: Changes to referenced static meshes currently won't invalidate DDC
+	NaniteSettings.NaniteAssemblyData.SerializeForDDC(Ar);
+
+	if (NaniteSettings.bPreserveArea)
+	{
+		//VOXELTODO: Remove this
+		uint32 PreserveAreaVersion = 79812;
+		Ar << PreserveAreaVersion;
+		Ar << NaniteSettings.NumRays;
+		Ar << NaniteSettings.VoxelLevel;
+		Ar << NaniteSettings.RayBackUp;
+		FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bSeparable);
+		FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bVoxelNDF);
+		FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bVoxelOpacity);
+	}
 
 	for (auto& DisplacementMap : NaniteSettings.DisplacementMaps)
 	{

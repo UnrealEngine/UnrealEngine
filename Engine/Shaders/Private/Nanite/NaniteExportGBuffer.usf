@@ -8,10 +8,9 @@
 #include "../BRDF.ush"
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
-#include "NaniteSceneCommon.ush"
+#include "NaniteVertexFetch.ush"
 #include "NaniteEditorCommon.ush"
 #include "NaniteVertexDeformation.ush"
-
 
 uint DummyZero; // TODO: Remove me
 uint StencilClear;
@@ -128,11 +127,11 @@ void EmitSceneDepthPS(
 		{
 			// The cluster may have WPO enabled, but we want to know if WPO is enabled by the material to decide to output velocity
 			const uint RasterBinIndex = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin);
-			const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags);
+			const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
 			bWPOEnabled &= MaterialFlags.bWorldPositionOffset;
 		}
 
-		OutVelocity = CalculateNaniteVelocity(NaniteView, InstanceData, Cluster, float4(SvPosition.xy, asfloat(DepthInt), 1.0f), TriIndex, PrimitiveData.Flags, bWPOEnabled);
+		OutVelocity = CalculateNaniteVelocity(NaniteView, InstanceData, Cluster, VisibleCluster, float4(SvPosition.xy, asfloat(DepthInt), 1.0f), TriIndex, PrimitiveData.Flags, bWPOEnabled);
 	#endif
 
 		OutDepth = asfloat(DepthInt);

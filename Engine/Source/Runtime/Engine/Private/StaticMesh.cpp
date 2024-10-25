@@ -3998,6 +3998,25 @@ bool UStaticMesh::IsNavigationRelevant() const
 	return bHasNavigationData;
 }
 
+#if WITH_EDITOR
+
+bool UStaticMesh::HasAnyDependenciesCompiling() const
+{
+#if NANITE_ASSEMBLY_DATA
+	for (const TObjectPtr<UStaticMesh>& AssemblyRef : AssemblyReferenceCache)
+	{
+		if (AssemblyRef && AssemblyRef->IsCompiling())
+		{
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
+#endif
+
 FStaticMeshRenderData* UStaticMesh::GetRenderData()
 {
 	WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::RenderData);
@@ -4484,10 +4503,10 @@ void UStaticMesh::PreEditChange(FProperty* PropertyAboutToChange)
 		return;
 	}
 
-	if (IsCompiling())
-	{
-		FStaticMeshCompilingManager::Get().FinishCompilation({ this });
-	}
+	// Stall for compilation of this mesh and any other mesh that might be reading from it concurrently
+	FStaticMeshCompilingManager::FFinishCompilationOptions FinishCompilationOptions;
+	FinishCompilationOptions.bIncludeDependentMeshes = true;
+	FStaticMeshCompilingManager::Get().FinishCompilation({ this }, FinishCompilationOptions);
 
 	// We need to cancel these builds manually since they rely on PostGC reachability analysis to delete invalid tasks themselves.
 	// If the mesh is invalidated and the async task executes before GC we may attempt to build with invalid data.
@@ -5273,7 +5292,7 @@ bool UStaticMesh::TryCancelAsyncTasks()
 {
 	if (AsyncTask)
 	{
-		if (AsyncTask->IsDone() || AsyncTask->Cancel())
+		if (AsyncTask->IsIdle() || AsyncTask->IsDone() || AsyncTask->Cancel())
 		{
 			AsyncTask.Reset();
 			ReleaseAsyncProperty();
@@ -5815,7 +5834,7 @@ void UStaticMesh::CommitMeshDescription(int32 LodIndex, const FCommitMeshDescrip
 	SourceModel.CommitMeshDescription(Params.bUseHashAsGuid);
 
 	// For LOD0, cache the bounds of the mesh description in the static mesh for quick access
-	if (LodIndex == 0 && SourceModel.GetCachedMeshDescription())
+	if (LodIndex == 0 && SourceModel.GetCachedMeshDescription() && !IsNaniteAssembly())
 	{
 		CachedMeshDescriptionBounds = SourceModel.GetCachedMeshDescription()->GetBounds();
 	}
@@ -6126,8 +6145,18 @@ void UStaticMesh::CacheDerivedData()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::CacheDerivedData);
 	LLM_SCOPE_BYNAME(TEXT("AssetCompilation/StaticMesh"));
 
+	const bool bIsInGameThread = IsInGameThread();
+
 #if WITH_EDITORONLY_DATA
 	ConvertLegacySourceData();
+	
+	bool bCachedAssemblyRefs = false;
+	if (!HasCachedNaniteAssemblyReferences() &&
+		ensureMsgf(bIsInGameThread, TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
+	{
+		CacheNaniteAssemblyReferences();
+		bCachedAssemblyRefs = true;
+	}
 #endif
 	// Cache derived data for the running platform.
 	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
@@ -6139,7 +6168,7 @@ void UStaticMesh::CacheDerivedData()
 	{
 		// This is the responsibility of the caller to ensure this has been called
 		// on the main thread when calling CacheDerivedData() from another thread.
-		if (IsInGameThread())
+		if (bIsInGameThread)
 		{
 			// Cancel any previous async builds before modifying RenderData
 			// This can happen during import as the mesh is rebuilt redundantly
@@ -6157,6 +6186,13 @@ void UStaticMesh::CacheDerivedData()
 
 	SetRenderData(MakeUnique<FStaticMeshRenderData>());
 	GetRenderData()->Cache(RunningPlatform, this, LODSettings);
+
+#if WITH_EDITORONLY_DATA
+	if (bCachedAssemblyRefs)
+	{
+		ClearNaniteAssemblyReferenceCache();
+	}
+#endif
 }
 
 void UStaticMesh::PrepareDerivedDataForActiveTargetPlatforms()
@@ -6250,24 +6286,21 @@ void UStaticMesh::Serialize(FArchive& Ar)
 
 	SCOPE_MS_ACCUMULATOR(STAT_StaticMesh_SerializeFull);
 
-	if (IsCompiling())
+	// Skip serialization during compilation if told to do so.
+	if (IsCompiling() && Ar.ShouldSkipCompilingAssets())
 	{
-		// Skip serialization during compilation if told to do so.
-		if (Ar.ShouldSkipCompilingAssets())
-		{
-			return;
-		}
-#if WITH_EDITOR
-		// Since UPROPERTY are accessed directly by offset during serialization instead of using accessors, 
-		// the protection put in place to automatically finish compilation if a locked property is accessed will not work. 
-		// We have no choice but to force finish the compilation here to avoid potential race conditions between 
-		// async compilation and the serialization.
-		else
-		{
-			FStaticMeshCompilingManager::Get().FinishCompilation({this});
-		}
-#endif
+		return;
 	}
+
+#if WITH_EDITOR
+	// Since UPROPERTY are accessed directly by offset during serialization instead of using accessors, 
+	// the protection put in place to automatically finish compilation if a locked property is accessed will not work. 
+	// We have no choice but to force finish the compilation here to avoid potential race conditions between 
+	// async compilation and the serialization.
+	FStaticMeshCompilingManager::FFinishCompilationOptions FinishCompilationOptions;
+	FinishCompilationOptions.bIncludeDependentMeshes = Ar.IsLoading(); // Wait for dependent meshes if we're about to be editing ourselves
+	FStaticMeshCompilingManager::Get().FinishCompilation({this}, FinishCompilationOptions);
+#endif
 
 	{
 		SCOPE_MS_ACCUMULATOR(STAT_StaticMesh_SerializeParent);
@@ -6416,13 +6449,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 		}
 #if WITH_EDITOR
 		else if (Ar.IsSaving())
-		{		
-			// Make sure we're not trying to save something still being compiled
-			if (IsCompiling())
-			{
-				FStaticMeshCompilingManager::Get().FinishCompilation({this});
-			}
-
+		{
 			FStaticMeshRenderData& PlatformRenderData = GetPlatformStaticMeshRenderData(this, Ar.CookingTarget());
 			PlatformRenderData.Serialize(Ar, this, bCooked);
 		}
@@ -6674,8 +6701,19 @@ void UStaticMesh::PostLoad()
 		}
 
 		AsyncTask = MakeUnique<FStaticMeshAsyncBuildTask>(this, MakeUnique<FStaticMeshPostLoadContext>(MoveTemp(Context)));
-		AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetBuildRequiredMemoryEstimate(), TEXT("StaticMesh"));
-		FStaticMeshCompilingManager::Get().AddStaticMeshes({this});
+		if (!HasAnyDependenciesCompiling())
+		{
+			AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetBuildRequiredMemoryEstimate(), TEXT("StaticMesh"));
+		}
+
+		if (IsNaniteAssembly())
+		{
+			FStaticMeshCompilingManager::Get().AddStaticMeshesWithDependencies({this});
+		}
+		else
+		{
+			FStaticMeshCompilingManager::Get().AddStaticMeshes({this});
+		}
 	}
 	else
 #endif
@@ -6873,6 +6911,9 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 	{
 		ComplexCollisionMesh->ConditionalPostLoad();
 	}
+
+	// Cache the assembly references, but don't sync on the compile, the async compiler wil schedule it appropriately
+	CacheNaniteAssemblyReferences(false);
 #endif //WITH_EDITORONLY_DATA
 
 	// We want to always have a BodySetup, its used for per-poly collision as well
@@ -7408,6 +7449,10 @@ void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 #endif
 		ReleaseAsyncProperty(EStaticMeshAsyncProperties::RenderData);
 	}
+
+#if WITH_EDITORONLY_DATA
+	ClearNaniteAssemblyReferenceCache();
+#endif
 
 	ReleaseAsyncProperty();
 }
@@ -9257,6 +9302,82 @@ bool UStaticMesh::IsNaniteForceEnabled() const
 {
 	static const bool bForceEnabled = !!CVarForceEnableNaniteMeshes.GetValueOnAnyThread();
 	return bForceEnabled;
+}
+
+bool UStaticMesh::IsNaniteAssembly() const
+{
+#if NANITE_ASSEMBLY_DATA
+	return IsNaniteEnabled() && NaniteSettings.NaniteAssemblyData.IsValid();
+#else
+	return false;
+#endif
+}
+
+void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
+{
+#if NANITE_ASSEMBLY_DATA
+	if (AssemblyReferenceCache.Num() > 0)
+	{
+		ClearNaniteAssemblyReferenceCache();
+	}
+
+	if (!IsNaniteAssembly())
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+
+	// Load referenced static meshes for the Nanite assembly build
+	// TODO: Nanite-Assemblies - Handle assemblies of assemblies
+	// TODO: Nanite-Assemblies - Detect and error on cyclic dependencies
+
+	AssemblyReferenceCache.Reserve(NaniteSettings.NaniteAssemblyData.Parts.Num());
+	for (const FNaniteAssemblyPart& PartData : NaniteSettings.NaniteAssemblyData.Parts)
+	{
+		UStaticMesh* Ref = (UStaticMesh*)StaticLoadAsset(UStaticMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
+		if (Ref == nullptr)
+		{
+			UE_LOG(
+				LogStaticMesh, Warning,
+				TEXT("Failed to load static mesh %s when precaching Nanite Assembly references for %s."),
+				*PartData.MeshObjectPath.GetAssetPathString(), *GetPathName()
+			);
+		}
+		AssemblyReferenceCache.Add(Ref);
+	}
+
+	if (bWaitForAsyncCompile)
+	{
+		for (TObjectPtr<UStaticMesh>& Ref : AssemblyReferenceCache)
+		{
+			if (Ref)
+			{
+				Ref->WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::All);
+			}
+		}
+	}
+#endif
+}
+
+bool UStaticMesh::HasCachedNaniteAssemblyReferences() const
+{
+#if NANITE_ASSEMBLY_DATA
+	return !IsNaniteAssembly() || AssemblyReferenceCache.Num() == NaniteSettings.NaniteAssemblyData.Parts.Num();
+#else
+	return true;
+#endif
+}
+
+void UStaticMesh::ClearNaniteAssemblyReferenceCache()
+{
+	check(IsInGameThread());
+	AssemblyReferenceCache.Empty();
+}
+
+const TArray<TObjectPtr<UStaticMesh>>& UStaticMesh::GetCachedNaniteAssemblyReferences() const
+{
+	return AssemblyReferenceCache;
 }
 
 #endif

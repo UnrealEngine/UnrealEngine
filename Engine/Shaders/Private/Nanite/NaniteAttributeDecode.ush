@@ -98,16 +98,6 @@ struct FBoneInfluenceHeader
 	uint	NumVertexBoneInfluences;
 	uint	NumVertexBoneIndexBits;
 	uint	NumVertexBoneWeightBits;
-	uint	NumClusterBoneInfluences;
-};
-
-struct FClusterBoneInfluence
-{
-	uint	BoneIndex;
-	float	MinWeight;
-	float	MaxWeight;
-	float3	BoundMin;
-	float3	BoundMax;
 };
 
 FUVHeader UnpackUVHeader(uint2 Data)
@@ -145,9 +135,7 @@ FBoneInfluenceHeader GetBoneInfluenceHeader(FCluster Cluster)
 	Header.DataAddress					= Cluster.PageBaseAddress + BitFieldExtractU32(Data.x, 22, 0);
 	Header.NumVertexBoneInfluences		= BitFieldExtractU32(Data.x, 10, 22);
 	Header.NumVertexBoneIndexBits		= BitFieldExtractU32(Data.y,  6,  0);
-	Header.NumVertexBoneWeightBits		= BitFieldExtractU32(Data.y,  6,  6);
-	Header.NumClusterBoneInfluences		= BitFieldExtractU32(Data.y,  5, 12);
-	
+	Header.NumVertexBoneWeightBits		= BitFieldExtractU32(Data.y,  5,  6);
 	return Header;
 }
 
@@ -212,7 +200,7 @@ uint GetMaterialCount(FCluster InCluster)
 {
 	if (IsMaterialFastPath(InCluster))
 	{
-		const uint Material2Length = InCluster.NumTris - InCluster.Material0Length - InCluster.Material1Length;
+		const uint Material2Length = InCluster.MaterialTotalLength - InCluster.Material0Length - InCluster.Material1Length;
 		return 1 + (InCluster.Material1Length > 0) + (Material2Length > 0);
 	}
 	else
@@ -405,23 +393,26 @@ uint GetMaterialShadingBinFromIndex(
 	return MaterialSlot.ShadingBin;
 }
 
-uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags)
+uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags, bool bVoxel)
 {
 	// Any bins within the fixed function bin mask are special cased
 	const bool bFixedFunctionBin = InBinIndex <= NANITE_FIXED_FUNCTION_BIN_MASK;
 	const bool bDisableProgrammable = (InRenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) != 0;
 	const bool bShadowPass = (InRenderFlags & NANITE_RENDER_FLAG_IS_SHADOW_PASS) != 0;
 
-	if (bFixedFunctionBin || bDisableProgrammable)
+	if (bVoxel || bFixedFunctionBin || bDisableProgrammable)
 	{
 		// For non-shadow views, remap shadow casting fixed function to non-shadow casting (explicitly skipped)
-		const bool bCastShadow = select(bShadowPass, MaterialFlags.bCastShadow, false);
-
+		const bool bTwoSided	= !bVoxel && MaterialFlags.bTwoSided;
+		const bool bSplineMesh	= !bVoxel && MaterialFlags.bSplineMesh;
+		const bool bCastShadow	= select(bShadowPass, MaterialFlags.bCastShadow, false);
+		
 		InBinIndex  = NANITE_FIXED_FUNCTION_BIN;
-		InBinIndex |= select(MaterialFlags.bTwoSided,		NANITE_FIXED_FUNCTION_BIN_TWOSIDED,		0x0u);
-		InBinIndex |= select(MaterialFlags.bSplineMesh,		NANITE_FIXED_FUNCTION_BIN_SPLINE,		0x0u);
+		InBinIndex |= select(bTwoSided,						NANITE_FIXED_FUNCTION_BIN_TWOSIDED,		0x0u);
+		InBinIndex |= select(bSplineMesh,					NANITE_FIXED_FUNCTION_BIN_SPLINE,		0x0u);
 		InBinIndex |= select(MaterialFlags.bSkinnedMesh,	NANITE_FIXED_FUNCTION_BIN_SKINNED,		0x0u);
 		InBinIndex |= select(bCastShadow,					NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW,	0x0u);
+		InBinIndex |= select(bVoxel,						NANITE_FIXED_FUNCTION_BIN_VOXEL,		0x0u);
 	}
 
 	return InBinIndex;
@@ -546,25 +537,30 @@ void DecodeVertexBoneInfluence(FBoneInfluenceHeader BoneInfluenceHeader, uint Ve
 	const uint BitOffset = (VertIndex * BoneInfluenceHeader.NumVertexBoneInfluences + InfluenceIndex) * BitsPerInfluence;
 	FBitStreamReaderState BoneDataStream = BitStreamReader_Create_Aligned(BoneInfluenceHeader.DataAddress, BitOffset, 32);
 
-	OutBoneIndex = BitStreamReader_Read_RO(ClusterPageData, BoneDataStream, BoneInfluenceHeader.NumVertexBoneIndexBits, 16);
-	OutBoneWeight = (float)BitStreamReader_Read_RO(ClusterPageData, BoneDataStream, BoneInfluenceHeader.NumVertexBoneWeightBits, 16) / 65535.0f;
+	const float WeightScale = 1.0f / ((1u << BoneInfluenceHeader.NumVertexBoneWeightBits) - 1u);
+
+	OutBoneIndex = BitStreamReader_Read_RO(ClusterPageData, BoneDataStream, BoneInfluenceHeader.NumVertexBoneIndexBits, NANITE_MAX_BONE_INDEX_BITS);
+	OutBoneWeight = (float)BitStreamReader_Read_RO(ClusterPageData, BoneDataStream, BoneInfluenceHeader.NumVertexBoneWeightBits, NANITE_MAX_BLEND_WEIGHT_BITS) * WeightScale;
+	
+	OutBoneWeight = BoneInfluenceHeader.NumVertexBoneWeightBits ? OutBoneWeight : 1.0f;
 }
 
 #if COMPILER_SUPPORTS_HLSL2021
-FClusterBoneInfluence DecodeClusterBoneInfluence(FCluster Cluster, FBoneInfluenceHeader BoneInfluenceHeader, uint InfluenceIndex)
+FClusterBoneInfluence DecodeClusterBoneInfluence(FCluster Cluster, uint InfluenceIndex)
 {
-	// TODO: Nanite-Skinning: Just store cluster influences right after vertex influences for now. We probably want to make this easier to access.
-	const uint BitsPerInfluence = (BoneInfluenceHeader.NumVertexBoneIndexBits + BoneInfluenceHeader.NumVertexBoneWeightBits);
-	const uint BitOffset		= Cluster.NumVerts * BoneInfluenceHeader.NumVertexBoneInfluences * BitsPerInfluence;
-	const uint DwordOffset		= (BitOffset + 31) >> 5;
-
-	const uint BaseAddress		= BoneInfluenceHeader.DataAddress + DwordOffset * 4;
-
-	FClusterBoneInfluence Result = ClusterPageData.Load<FClusterBoneInfluence>(BaseAddress + InfluenceIndex * (uint)sizeof(FClusterBoneInfluence));
-	return Result;
+	return ClusterPageData.Load<FClusterBoneInfluence>(Cluster.ClusterBoneInfluenceAddress + InfluenceIndex * Cluster.ClusterBoneInfluenceStride);
 }
 #endif
 
+FVoxelBoneInfluence DecodeVoxelBoneInfluence(FCluster Cluster, uint InfluenceIndex)
+{
+	const uint PackedBoneInfluence = ClusterPageData.Load(Cluster.ClusterBoneInfluenceAddress + InfluenceIndex * Cluster.ClusterBoneInfluenceStride);
+
+	FVoxelBoneInfluence Influence;
+	Influence.BoneIndex = PackedBoneInfluence >> 8;
+	Influence.Weight = (PackedBoneInfluence & 0xFFu) * (1.0f / 255.0f);
+	return Influence;
+}
 
 // Decodes vertex attributes for N vertices. N must be compile-time constant and <= 3.
 // Decoding multiple vertices from the same cluster simultaneously tends to generate better code than decoding them individually.
@@ -925,7 +921,7 @@ void IterateClusterSegments(FCluster Cluster, ByteAddressBuffer InClusterPageDat
 			Processor.Process(Cluster.Material0Length, Cluster.Material1Length, Cluster.Material1Index);
 		}
 
-		const uint Material2Length = Cluster.NumTris - Cluster.Material0Length - Cluster.Material1Length;
+		const uint Material2Length = Cluster.MaterialTotalLength - Cluster.Material0Length - Cluster.Material1Length;
 		if (Material2Length > 0)
 		{
 			Processor.Process(Cluster.Material0Length + Cluster.Material1Length, Material2Length, Cluster.Material2Index);

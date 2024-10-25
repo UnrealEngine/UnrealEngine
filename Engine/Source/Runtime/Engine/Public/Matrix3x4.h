@@ -76,6 +76,15 @@ MS_ALIGN(16) struct FMatrix3x4
 	}
 } GCC_ALIGN(16);
 
+/** Serializes the Matrix. */
+inline FArchive& operator<<(FArchive& Ar, FMatrix3x4& M)
+{
+	Ar << M.M[0][0] << M.M[0][1] << M.M[0][2] << M.M[0][3];
+	Ar << M.M[1][0] << M.M[1][1] << M.M[1][2] << M.M[1][3];
+	Ar << M.M[2][0] << M.M[2][1] << M.M[2][2] << M.M[2][3];
+	return Ar;
+}
+
 template<>
 struct TShaderParameterTypeInfo<FMatrix3x4>
 {

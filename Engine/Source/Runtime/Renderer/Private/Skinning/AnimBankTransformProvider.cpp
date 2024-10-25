@@ -271,7 +271,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 		// Transform Buffer
 		{
-			const uint32 TransformSize = sizeof(FMatrix3x4) * BankData.TransformCount;
+			const uint32 TransformSize = sizeof(FCompressedBoneTransform) * BankData.TransformCount;
 			BankData.TransformBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(TransformSize), TEXT("AnimBank.Transforms"));
 		}
 
@@ -322,7 +322,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 				BankData.IdToOffsetMapping[BankRecord.RecordId] = Header.TransformOffset;
 				
-				TransformOffset += sizeof(FMatrix3x4) * Header.BoneCount;
+				TransformOffset += sizeof(FCompressedBoneTransform) * Header.BoneCount;
 
 				// Full bone blocks
 				uint32 BlockTransformOffset = Header.TransformOffset;
@@ -335,7 +335,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 					BlockHeaders[BlockWrite].BankRecordOffset		= BankRecordOffset;
 					++BlockWrite;
 
-					BlockTransformOffset += (sizeof(FMatrix3x4) * BonesPerGroup);
+					BlockTransformOffset += (sizeof(FCompressedBoneTransform) * BonesPerGroup);
 				}
 
 				// Partial bone block (remainder)
@@ -463,7 +463,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 	{
 		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
 
-		FMatrix3x4* Transforms = GraphBuilder.AllocPODArray<FMatrix3x4>(BankData.TransformCount);
+		FCompressedBoneTransform* Transforms = GraphBuilder.AllocPODArray<FCompressedBoneTransform>(BankData.TransformCount);
 
 		uint32 TransformOffset = 0;
 
@@ -477,7 +477,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 			check(BankRecord.PositionKeys.Num() == BankRecord.RotationKeys.Num());
 
-			BankData.IdToOffsetMapping[BankRecord.RecordId] = (TransformOffset * sizeof(FMatrix3x4));
+			BankData.IdToOffsetMapping[BankRecord.RecordId] = (TransformOffset * sizeof(FCompressedBoneTransform));
 
 			const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
 			const float TrackLength = float(BankRecord.FrameCount - 1) * SampleInterval;
@@ -533,14 +533,15 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 				MeshGlobalAnimPoseXform = InvGlobalRefPoseXform * MeshGlobalAnimPoseXform;
 
 				FMatrix44f Transform = (FMatrix44f)MeshGlobalAnimPoseXform.ToMatrixNoScale();
-				Transform.To3x4MatrixTranspose((float*)Transforms[TransformOffset].M);
+
+				StoreCompressedBoneTransform(&Transforms[TransformOffset], Transform);
 				++TransformOffset;
 			}
 		}
 
 		// Transform Buffer
 		{
-			const uint32 TransformSize = sizeof(FMatrix3x4) * BankData.TransformCount;
+			const uint32 TransformSize = sizeof(FCompressedBoneTransform) * BankData.TransformCount;
 			BankData.TransformBuffer = CreateByteAddressBuffer(
 				GraphBuilder,
 				TEXT("AnimBank.Transforms"),
@@ -634,8 +635,8 @@ void FAnimBankTransformProvider::ScatterAnimation(
 				BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
 				++BlockWrite;
 
-				SrcTransformOffset += (BonesPerGroup * sizeof(FMatrix3x4));
-				DstTransformOffset += (BonesPerGroup * sizeof(FMatrix3x4));
+				SrcTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
+				DstTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
 			}
 
 			if (PartialTransformCount > 0)
@@ -647,8 +648,8 @@ void FAnimBankTransformProvider::ScatterAnimation(
 				BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
 				++BlockWrite;
 
-				SrcTransformOffset += (PartialTransformCount * sizeof(FMatrix3x4));
-				DstTransformOffset += (PartialTransformCount * sizeof(FMatrix3x4));
+				SrcTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
+				DstTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
 			}
 
 			if (bIsPending)
@@ -665,7 +666,7 @@ void FAnimBankTransformProvider::ScatterAnimation(
 			}
 
 			// Advance past all the previous transforms as well
-			DstTransformOffset += (sizeof(FMatrix3x4) * TransformCount);
+			DstTransformOffset += (sizeof(FCompressedBoneTransform) * TransformCount);
 		}
 	}
 

@@ -107,7 +107,9 @@ namespace MenuExtension_StaticMesh
 			}
 		}
 
-		FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
+		FStaticMeshCompilingManager::FFinishCompilationOptions FinishCompilationOptions;
+		FinishCompilationOptions.bIncludeDependentMeshes = true;
+		FStaticMeshCompilingManager::Get().FinishCompilation(Meshes, FinishCompilationOptions);
 
 		for (UStaticMesh* Mesh : Meshes)
 		{

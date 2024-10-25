@@ -107,6 +107,7 @@ struct FPrimitiveSceneData
 	uint		NaniteResourceID;
 	float3		PreSkinnedLocalBoundsMax;
 	uint		NaniteHierarchyOffset;
+	uint		NaniteAssemblyTransformOffset;
 	float3		LocalObjectBoundsMin;
 	float		ObjectBoundsY;
 	float3		LocalObjectBoundsMax;
@@ -180,6 +181,7 @@ FPrimitiveSceneData GetPrimitiveDataFromUniformBuffer()
 	PrimitiveData.NaniteResourceID					= Primitive.NaniteResourceID;
 	PrimitiveData.PreSkinnedLocalBoundsMax			= Primitive.PreSkinnedLocalBoundsMax;
 	PrimitiveData.NaniteHierarchyOffset				= Primitive.NaniteHierarchyOffset;
+	PrimitiveData.NaniteAssemblyTransformOffset		= Primitive.NaniteAssemblyTransformOffset;
 	PrimitiveData.LocalObjectBoundsMin				= Primitive.LocalObjectBoundsMin;
 	PrimitiveData.ObjectBoundsY						= Primitive.ObjectBoundsY;
 	PrimitiveData.LocalObjectBoundsMax				= Primitive.LocalObjectBoundsMax;
@@ -242,6 +244,7 @@ struct FInstanceSceneData
 	uint     LastUpdateSceneFrameNumber;
 	uint     NaniteRuntimeResourceID;
 	uint     NaniteHierarchyOffset;
+	uint     NaniteAssemblyTransformOffset;
 	uint     SkinningData;
 	float    RandomID;
 #if ENABLE_PER_INSTANCE_CUSTOM_DATA
@@ -264,39 +267,40 @@ FInstanceSceneData WaveReadLaneAt(FInstanceSceneData In, uint SrcIndex)
 {
 	FInstanceSceneData Result;
 
-	Result.InstanceId					= WaveReadLaneAt(In.InstanceId, SrcIndex);
-	Result.LocalToWorld					= WaveReadLaneAt(In.LocalToWorld, SrcIndex);
-	Result.PrevLocalToWorld				= WaveReadLaneAt(In.PrevLocalToWorld, SrcIndex);
-	Result.WorldToLocal					= WaveReadLaneAt(In.WorldToLocal, SrcIndex);
-	Result.NonUniformScale				= WaveReadLaneAt(In.NonUniformScale, SrcIndex);
-	Result.InvNonUniformScale			= WaveReadLaneAt(In.InvNonUniformScale, SrcIndex);
-	Result.DeterminantSign				= WaveReadLaneAt(In.DeterminantSign, SrcIndex);
-	Result.LocalBoundsCenter			= WaveReadLaneAt(In.LocalBoundsCenter, SrcIndex);
-	Result.PrimitiveId					= WaveReadLaneAt(In.PrimitiveId, SrcIndex);
-	Result.RelativeId					= WaveReadLaneAt(In.RelativeId, SrcIndex);
-	Result.PayloadDataOffset			= WaveReadLaneAt(In.PayloadDataOffset, SrcIndex);
-	Result.PayloadExtensionOffset		= WaveReadLaneAt(In.PayloadExtensionOffset, SrcIndex);
-	Result.PayloadExtensionSize			= WaveReadLaneAt(In.PayloadExtensionSize, SrcIndex);
-	Result.LocalBoundsExtent			= WaveReadLaneAt(In.LocalBoundsExtent, SrcIndex);
-	Result.LocalBoundsCenter			= WaveReadLaneAt(In.LocalBoundsCenter, SrcIndex);
-	Result.PrimitiveId					= WaveReadLaneAt(In.PrimitiveId, SrcIndex);
-	Result.RelativeId					= WaveReadLaneAt(In.RelativeId, SrcIndex);
-	Result.PayloadDataOffset			= WaveReadLaneAt(In.PayloadDataOffset, SrcIndex);
-	Result.PayloadExtensionOffset		= WaveReadLaneAt(In.PayloadExtensionOffset, SrcIndex);
-	Result.PayloadExtensionSize			= WaveReadLaneAt(In.PayloadExtensionSize, SrcIndex);
-	Result.LocalBoundsExtent			= WaveReadLaneAt(In.LocalBoundsExtent, SrcIndex);
-	Result.LastUpdateSceneFrameNumber	= WaveReadLaneAt(In.LastUpdateSceneFrameNumber, SrcIndex);
-	Result.NaniteRuntimeResourceID		= WaveReadLaneAt(In.NaniteRuntimeResourceID, SrcIndex);
-	Result.NaniteHierarchyOffset		= WaveReadLaneAt(In.NaniteHierarchyOffset, SrcIndex);
-	Result.SkinningData					= WaveReadLaneAt(In.SkinningData, SrcIndex);
-	Result.RandomID						= WaveReadLaneAt(In.RandomID, SrcIndex);
+	Result.InstanceId						= WaveReadLaneAt(In.InstanceId, SrcIndex);
+	Result.LocalToWorld						= WaveReadLaneAt(In.LocalToWorld, SrcIndex);
+	Result.PrevLocalToWorld					= WaveReadLaneAt(In.PrevLocalToWorld, SrcIndex);
+	Result.WorldToLocal						= WaveReadLaneAt(In.WorldToLocal, SrcIndex);
+	Result.NonUniformScale					= WaveReadLaneAt(In.NonUniformScale, SrcIndex);
+	Result.InvNonUniformScale				= WaveReadLaneAt(In.InvNonUniformScale, SrcIndex);
+	Result.DeterminantSign					= WaveReadLaneAt(In.DeterminantSign, SrcIndex);
+	Result.LocalBoundsCenter				= WaveReadLaneAt(In.LocalBoundsCenter, SrcIndex);
+	Result.PrimitiveId						= WaveReadLaneAt(In.PrimitiveId, SrcIndex);
+	Result.RelativeId						= WaveReadLaneAt(In.RelativeId, SrcIndex);
+	Result.PayloadDataOffset				= WaveReadLaneAt(In.PayloadDataOffset, SrcIndex);
+	Result.PayloadExtensionOffset			= WaveReadLaneAt(In.PayloadExtensionOffset, SrcIndex);
+	Result.PayloadExtensionSize				= WaveReadLaneAt(In.PayloadExtensionSize, SrcIndex);
+	Result.LocalBoundsExtent				= WaveReadLaneAt(In.LocalBoundsExtent, SrcIndex);
+	Result.LocalBoundsCenter				= WaveReadLaneAt(In.LocalBoundsCenter, SrcIndex);
+	Result.PrimitiveId						= WaveReadLaneAt(In.PrimitiveId, SrcIndex);
+	Result.RelativeId						= WaveReadLaneAt(In.RelativeId, SrcIndex);
+	Result.PayloadDataOffset				= WaveReadLaneAt(In.PayloadDataOffset, SrcIndex);
+	Result.PayloadExtensionOffset			= WaveReadLaneAt(In.PayloadExtensionOffset, SrcIndex);
+	Result.PayloadExtensionSize				= WaveReadLaneAt(In.PayloadExtensionSize, SrcIndex);
+	Result.LocalBoundsExtent				= WaveReadLaneAt(In.LocalBoundsExtent, SrcIndex);
+	Result.LastUpdateSceneFrameNumber		= WaveReadLaneAt(In.LastUpdateSceneFrameNumber, SrcIndex);
+	Result.NaniteRuntimeResourceID			= WaveReadLaneAt(In.NaniteRuntimeResourceID, SrcIndex);
+	Result.NaniteHierarchyOffset			= WaveReadLaneAt(In.NaniteHierarchyOffset, SrcIndex);
+	Result.NaniteAssemblyTransformOffset	= WaveReadLaneAt(In.NaniteAssemblyTransformOffset, SrcIndex);
+	Result.SkinningData						= WaveReadLaneAt(In.SkinningData, SrcIndex);
+	Result.RandomID							= WaveReadLaneAt(In.RandomID, SrcIndex);
 #if ENABLE_PER_INSTANCE_CUSTOM_DATA
-	Result.CustomDataOffset				= WaveReadLaneAt(In.CustomDataOffset, SrcIndex);
-	Result.CustomDataCount				= WaveReadLaneAt(In.CustomDataCount, SrcIndex);
+	Result.CustomDataOffset					= WaveReadLaneAt(In.CustomDataOffset, SrcIndex);
+	Result.CustomDataCount					= WaveReadLaneAt(In.CustomDataCount, SrcIndex);
 #endif
-	Result.LightMapAndShadowMapUVBias	= WaveReadLaneAt(In.LightMapAndShadowMapUVBias, SrcIndex);
-	Result.ValidInstance				= WaveReadLaneAt(In.ValidInstance, SrcIndex);
-	Result.Flags						= WaveReadLaneAt(In.Flags, SrcIndex);
+	Result.LightMapAndShadowMapUVBias		= WaveReadLaneAt(In.LightMapAndShadowMapUVBias, SrcIndex);
+	Result.ValidInstance					= WaveReadLaneAt(In.ValidInstance, SrcIndex);
+	Result.Flags							= WaveReadLaneAt(In.Flags, SrcIndex);
 #if USE_EDITOR_SHADERS
 	//TODO
 #endif
@@ -463,6 +467,7 @@ FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 	PrimitiveData.PixelProgrammableDistanceSquared		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 32).z;
 	PrimitiveData.MaterialDisplacementFadeOutSize		= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 32).w;
 	PrimitiveData.MeshPaintTextureDescriptor			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 33).xy);
+	PrimitiveData.NaniteAssemblyTransformOffset			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 33).z);
 
 	// NOTE: Please make sure GetPrimitiveDataFromUniformBuffer() gets updated as well when adding new members here
 
@@ -1082,8 +1087,9 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 		InstanceData.LocalToWorld	= MakeDFMatrix(PositionHigh, LocalToRelativeWorld);
 		ComputeInstanceDerivedData(InstanceData, PositionHigh, LocalToRelativeWorld);
 
-		InstanceData.NaniteRuntimeResourceID	= PrimitiveData.NaniteResourceID;
-		InstanceData.NaniteHierarchyOffset		= PrimitiveData.NaniteHierarchyOffset;
+		InstanceData.NaniteRuntimeResourceID		= PrimitiveData.NaniteResourceID;
+		InstanceData.NaniteHierarchyOffset			= PrimitiveData.NaniteHierarchyOffset;
+		InstanceData.NaniteAssemblyTransformOffset	= PrimitiveData.NaniteAssemblyTransformOffset;
 
 		BRANCH
 		if (Offsets.HierarchyOffset != INVALID_INSTANCE_PAYLOAD_OFFSET)

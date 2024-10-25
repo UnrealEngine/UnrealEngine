@@ -323,7 +323,7 @@ public:
 	uint32 GetAllocatedSize() const;
 
 	// FSceneProxyBase interface.
-	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const override;
+	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& AssemblyTransformOffset, uint32& ImposterIndex) const override;
 
 	virtual Nanite::FResourceMeshInfo GetResourceMeshInfo() const override;
 

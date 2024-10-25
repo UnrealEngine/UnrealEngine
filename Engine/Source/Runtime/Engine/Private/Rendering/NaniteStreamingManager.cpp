@@ -256,8 +256,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("Nanite Resources"),					STAT_NaniteStreami
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Imposters"),							STAT_NaniteStreaming01_Imposters,						STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("HierarchyNodes"),						STAT_NaniteStreaming02_HierarchyNodes,					STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Peak"),							STAT_NaniteStreaming03_PeakHierarchyNodes,				STATGROUP_NaniteStreaming);
-DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Allocated"),						STAT_NaniteStreaming04_AllocatedHierarchyNodes,			STATGROUP_NaniteStreaming);
-DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("    Max Depth"),						STAT_NaniteStreaming05_MaxHierarchyLevels,				STATGROUP_NaniteStreaming);
+DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("    Max Depth"),						STAT_NaniteStreaming04_MaxHierarchyLevels,				STATGROUP_NaniteStreaming);
 
 DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("Root Pages"),							STAT_NaniteStreaming06_RootPages,						STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Peak"),							STAT_NaniteStreaming07_PeakRootPages,					STATGROUP_NaniteStreaming);
@@ -476,7 +475,8 @@ class FRelocateHierarchy_CS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, OldRootPageStart)
 		SHADER_PARAMETER(uint32, NewRootPageStart)
-		SHADER_PARAMETER(uint32, NumThreads)
+		SHADER_PARAMETER(uint32, NumRelocations)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector3>, RelocationsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, HierarchyBufferUAV)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1411,9 +1411,17 @@ void FStreamingManager::Add( FResources* Resources )
 	if (Resources->RuntimeResourceID == INDEX_NONE)
 	{
 		check(Resources->RootData.Num() > 0);
-		Resources->HierarchyOffset = Hierarchy.Allocator.Allocate(Resources->HierarchyNodes.Num());
-		Resources->NumHierarchyNodes = Resources->HierarchyNodes.Num();
-		Hierarchy.TotalUpload += Resources->HierarchyNodes.Num();
+
+		const uint32 NumHierarchyNodes = Resources->HierarchyNodes.Num();
+		const uint32 NumHierarchyNodeDwords = NumHierarchyNodes * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+		const uint32 NumAssemblyTransformDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumAssemblyTransformDwords;
+
+		Resources->HierarchyOffset = Hierarchy.Allocator.Allocate(TotalHierarchyDwords);
+		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords : MAX_uint32;
+		Resources->NumHierarchyNodes = NumHierarchyNodes;
+		Resources->NumHierarchyDwords = TotalHierarchyDwords;
+		Hierarchy.TotalUpload += TotalHierarchyDwords;
 		
 		StatNumHierarchyNodes += Resources->NumHierarchyNodes;
 		StatPeakHierarchyNodes = FMath::Max(StatPeakHierarchyNodes, StatNumHierarchyNodes);
@@ -1456,9 +1464,10 @@ void FStreamingManager::Add( FResources* Resources )
 													MaxRootPages, MaxRootPages, MaxPagePoolSize, GNaniteStreamingPoolSize, MaxPagePoolSize - GNaniteStreamingPoolSize, MaxRootPages);
 		}
 		RootPageInfos.SetNum(ClusterPageData.Allocator.GetMaxSize());
-		
+
 		RootPageVersions.SetNumZeroed(FMath::Max(RootPageVersions.Num(), ClusterPageData.Allocator.GetMaxSize()));	// Never shrink, so we never forget versions for root slots that were once allocated.
 																													// We need this to filter streaming requests that could still be in flight.
+
 		
 		const uint32 NumResourcePages = Resources->PageStreamingStates.Num();
 		const uint32 VirtualPageRangeStart = VirtualPageAllocator.Allocate(NumResourcePages);
@@ -1520,7 +1529,7 @@ void FStreamingManager::Remove( FResources* Resources )
 	LLM_SCOPE_BYTAG(Nanite);
 	if (Resources->RuntimeResourceID != INDEX_NONE)
 	{
-		Hierarchy.Allocator.Free( Resources->HierarchyOffset, Resources->NumHierarchyNodes );
+		Hierarchy.Allocator.Free( Resources->HierarchyOffset, Resources->NumHierarchyDwords );
 		Resources->HierarchyOffset = INDEX_NONE;
 
 		const uint32 RootPageIndex = Resources->RootPageIndex;
@@ -1640,7 +1649,6 @@ FRDGBufferSRV* FStreamingManager::GetImposterDataSRV(FRDGBuilder& GraphBuilder) 
 	return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ImposterData.DataBuffer));
 }
 
-
 void FStreamingManager::RegisterStreamingPage(uint32 RegisteredPageIndex, const FPageKey& Key)
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -1744,7 +1752,7 @@ static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex
 static void ValidateFixupChunk(const FFixupChunk& FixupChunk)
 {
 	const bool bValid =	FixupChunk.Header.NumClusters > 0 &&
-						FixupChunk.Header.NumHierachyFixups > 0 &&
+						FixupChunk.Header.NumHierarchyFixups > 0 &&
 						FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
 	{
@@ -1753,7 +1761,7 @@ static void ValidateFixupChunk(const FFixupChunk& FixupChunk)
 			FixupChunk.Header.Magic,
 			FixupChunk.Header.NumClusters,
 			FixupChunk.Header.NumClusterFixups,
-			FixupChunk.Header.NumHierachyFixups
+			FixupChunk.Header.NumHierarchyFixups
 		);
 	}
 }
@@ -1816,7 +1824,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	}
 
 	// Fixup hierarchy
-	for( uint32 i = 0; i < FixupChunk.Header.NumHierachyFixups; i++ )
+	for( uint32 i = 0; i < FixupChunk.Header.NumHierarchyFixups; i++ )
 	{
 		const FHierarchyFixup& Fixup = FixupChunk.GetHierarchyFixup( i );
 
@@ -1849,8 +1857,8 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 		check( HierarchyNodeIndex < Resources.NumHierarchyNodes );
 		uint32 ChildIndex = Fixup.GetChildIndex();
 		uint32 ChildStartReference = bUninstall ? 0xFFFFFFFFu : ( ( TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS ) | Fixup.GetClusterGroupPartStartIndex() );
-		uint32 Offset = ( size_t )&( ( (FPackedHierarchyNode*)0 )[ HierarchyOffset + HierarchyNodeIndex ].Misc1[ ChildIndex ].ChildStartReference );
-		Hierarchy.UploadBuffer.Add( Offset / sizeof( uint32 ), &ChildStartReference );
+		uint32 Offset = ( size_t )&( ( (FPackedHierarchyNode*)0 )[ HierarchyNodeIndex ].Misc1[ ChildIndex ].ChildStartReference );
+		Hierarchy.UploadBuffer.Add( HierarchyOffset + (Offset / sizeof( uint32 )), &ChildStartReference );
 	}
 }
 
@@ -1883,7 +1891,7 @@ void FStreamingManager::UninstallGPUPage(uint32 GPUPageIndex, bool bApplyFixup)
 
 void FStreamingManager::AddClusterLeafFlagUpdate(uint32 NumStreamingPages, uint32 GPUPageIndex, uint32 ClusterIndex, uint32 NumClusters, bool bReset, bool bUninstall)
 {
-	const uint32 FlagsOffset = offsetof(FPackedCluster, Flags);
+	const uint32 FlagsOffset = offsetof(FPackedCluster, Flags_NumClusterBoneInfluences);
 	const uint32 Offset = GPUPageIndexToGPUOffset(NumStreamingPages, GPUPageIndex) + NANITE_GPU_PAGE_HEADER_SIZE + ((FlagsOffset >> 4) * NumClusters + ClusterIndex) * 16 + (FlagsOffset & 15);
 	check((Offset & 3u) == 0);
 
@@ -2245,14 +2253,38 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 
 		{
 			// Update hierarchy. Relocate pointers to root pages and detach any streaming pages.
-			const FRDGBufferRef HierarchyBuffer = GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer);
 
-			const uint32 NumThreads = Hierarchy.Allocator.GetMaxSize() * NANITE_MAX_BVH_NODE_FANOUT;
+			TSet<FResources*> ResourcesSet;
+			for (FRootPageInfo& RootPage : RootPageInfos)
+			{
+				if (RootPage.Resources)
+				{
+					ResourcesSet.Add(RootPage.Resources);
+				}
+			}
+
+			const uint32 NumNodesPerGroup = 64 / NANITE_MAX_BVH_NODE_FANOUT;
+			TArray<FUintVector3> Relocations;
+			for (FResources* Resources : ResourcesSet)
+			{
+				const uint32 NumHierarchyNodes = Resources->NumHierarchyNodes;
+				for (uint32 Offset = 0; Offset < NumHierarchyNodes; Offset += NumNodesPerGroup)
+				{
+					uint32 Num = FMath::Min(NumHierarchyNodes - Offset, NumNodesPerGroup);
+					Relocations.Add(FUintVector3(Resources->HierarchyOffset, Offset, Num));
+				}
+			}
+
+			const FRDGBufferRef RelocationsBuffer = CreateStructuredBuffer(	GraphBuilder, TEXT("RelocationsBuffer"), Relocations.GetTypeSize(),
+																			Relocations.Num(), Relocations.GetData(), Relocations.Num() * Relocations.GetTypeSize());
+
+			const FRDGBufferRef HierarchyBuffer = GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer);
 
 			FRelocateHierarchy_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRelocateHierarchy_CS::FParameters>();
 			PassParameters->OldRootPageStart = OldMaxStreamingPages;
 			PassParameters->NewRootPageStart = MaxStreamingPages;
-			PassParameters->NumThreads = NumThreads;
+			PassParameters->NumRelocations = Relocations.Num();
+			PassParameters->RelocationsBuffer = GraphBuilder.CreateSRV(RelocationsBuffer);
 			PassParameters->HierarchyBufferUAV = GraphBuilder.CreateUAV(HierarchyBuffer);
 
 			auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FRelocateHierarchy_CS>();
@@ -2261,7 +2293,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 				RDG_EVENT_NAME("RelocateHierarchy"),
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCountWrapped(NumThreads, 64)
+				FComputeShaderUtils::GetGroupCountWrapped(Relocations.Num())
 			);
 		}
 
@@ -2333,15 +2365,12 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 
 	// Upload hierarchy for pending resources
 	Hierarchy.Allocator.Consolidate();
-	const uint32 NumAllocatedHierarchyNodes = FMath::RoundUpToPowerOfTwo(Hierarchy.Allocator.GetMaxSize());
-	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyNodes * sizeof(FPackedHierarchyNode), TEXT("Nanite.StreamingManager.Hierarchy"));
-
-	SET_DWORD_STAT(STAT_NaniteStreaming04_AllocatedHierarchyNodes, NumAllocatedHierarchyNodes);
-	SET_FLOAT_STAT(STAT_NaniteStreaming11_HiearchySizeMB, NumAllocatedHierarchyNodes * sizeof(FPackedHierarchyNode) / 1048576.0f);
-
+	const uint32 NumAllocatedHierarchyDwords = FMath::RoundUpToPowerOfTwo(Hierarchy.Allocator.GetMaxSize());
+	SET_FLOAT_STAT(STAT_NaniteStreaming11_HiearchySizeMB, NumAllocatedHierarchyDwords * sizeof(uint32) / 1048576.0f);
+	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyDwords * sizeof(uint32), TEXT("Nanite.StreamingManager.Hierarchy"));
+	Hierarchy.UploadBuffer.Init(GraphBuilder, Hierarchy.TotalUpload, sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
 
 	FRDGBuffer* ImposterDataBuffer = nullptr;
-
 	const bool bUploadImposters = GNaniteStreamingImposters && ImposterData.TotalUpload > 0;
 	if (bUploadImposters)
 	{
@@ -2356,11 +2385,6 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 
 		SET_FLOAT_STAT(STAT_NaniteStreaming10_ImpostersSizeMB, NumAllocatedImposters * AtlasBytes / 1048576.0f);
 	}
-
-	// TODO: These uploads can end up being quite large.
-	// We should try to change the high level logic so the proxy is not considered loaded until the root page has been loaded, so we can split this over multiple frames.
-	
-	Hierarchy.UploadBuffer.Init(GraphBuilder, Hierarchy.TotalUpload, sizeof(FPackedHierarchyNode), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
 
 	// Calculate total required size
 	uint32 TotalPageSize = 0;
@@ -2410,7 +2434,7 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			// Root node should only have fixups that depend on other non-root pages and cannot be satisfied yet.
 
 			// Fixup hierarchy
-			for (uint32 i = 0; i < FixupChunk.Header.NumHierachyFixups; i++)
+			for (uint32 i = 0; i < FixupChunk.Header.NumHierarchyFixups; i++)
 			{
 				const FHierarchyFixup& Fixup = FixupChunk.GetHierarchyFixup(i);
 				const uint32 HierarchyNodeIndex = Fixup.GetNodeIndex();
@@ -2436,7 +2460,13 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 
 		ModifiedResources.Add(Resources->RuntimeResourceID, Resources->NumResidentClusters);
 
-		Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset, Resources->HierarchyNodes.GetData(), Resources->HierarchyNodes.Num());
+		const uint32 HierarchyNodeSizeDwords = Resources->HierarchyNodes.Num() * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+		const uint32 AssemblyTransformSizeDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+		Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset, Resources->HierarchyNodes.GetData(), HierarchyNodeSizeDwords);
+		if (AssemblyTransformSizeDwords > 0)
+		{
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
+		}
 		if (bUploadImposters && Resources->ImposterAtlas.Num() > 0)
 		{
 			ImposterData.UploadBuffer.Add(Resources->ImposterIndex, Resources->ImposterAtlas.GetData());
@@ -2742,6 +2772,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 		// Prepare buffers for upload
 		const uint32 NumPages = AsyncState.NumReadyPages;
 		PageUploader->Init(GraphBuilder, NumPages, TotalPageSize, MaxStreamingPages);
+		// TODO: Nanite-Assemblies: The required upload size can be bigger now, need to either calc conservative max or dynamically size
 		Hierarchy.UploadBuffer.Init(GraphBuilder, 2 * NumPages * NANITE_MAX_CLUSTERS_PER_PAGE, sizeof(uint32), false, TEXT("Nanite.HierarchyUploadBuffer"));	// Allocate enough to load all selected pages and evict old pages
 		check(ClusterLeafFlagUpdates.Num() == 0);
 	}
@@ -3176,7 +3207,7 @@ void FStreamingManager::AsyncUpdate()
 	check(AsyncState.bUpdateActive);
 	InstallReadyPages(AsyncState.NumReadyPages);
 	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
-	SET_DWORD_STAT(STAT_NaniteStreaming05_MaxHierarchyLevels, MaxHierarchyLevels);
+	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
 
 	const uint32 StartTime = FPlatformTime::Cycles();
 

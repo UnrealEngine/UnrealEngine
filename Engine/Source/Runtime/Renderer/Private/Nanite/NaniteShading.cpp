@@ -1783,6 +1783,7 @@ FNaniteRasterPipeline FNaniteRasterPipeline::GetFixedFunctionPipeline(uint8 BinM
 	Pipeline.bWPOEnabled = false;
 	Pipeline.bDisplacementEnabled = false;
 	Pipeline.bPerPixelEval = false;
+	Pipeline.bVoxel = (BinMask & NANITE_FIXED_FUNCTION_BIN_VOXEL) != 0;
 	Pipeline.bSplineMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SPLINE) != 0;
 	Pipeline.bSkinnedMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SKINNED) != 0;
 	Pipeline.bHasWPODistance = false;
@@ -1817,16 +1818,16 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	} HashKey;
 
 	HashKey.MaterialFlags  = 0;
-	HashKey.MaterialFlags |= bIsTwoSided					? 0x1u   : 0x0u;
-	HashKey.MaterialFlags |= bWPOEnabled					? 0x2u   : 0x0u;
-	HashKey.MaterialFlags |= bDisplacementEnabled			? 0x4u   : 0x0u;
-	HashKey.MaterialFlags |= bPerPixelEval					? 0x8u   : 0x0u;
-	HashKey.MaterialFlags |= bSplineMesh					? 0x10u  : 0x0u;
-	HashKey.MaterialFlags |= bSkinnedMesh					? 0x20u  : 0x0u;
-	HashKey.MaterialFlags |= bCastShadow					? 0x40u  : 0x0u;
-	HashKey.MaterialFlags |= bFixedDisplacementFallback		? 0x80u  : 0x0u;
+	HashKey.MaterialFlags |= bIsTwoSided					? 0x1u : 0x0u;
+	HashKey.MaterialFlags |= bWPOEnabled					? 0x2u : 0x0u;
+	HashKey.MaterialFlags |= bDisplacementEnabled			? 0x4u : 0x0u;
+	HashKey.MaterialFlags |= bPerPixelEval					? 0x8u : 0x0u;
+	HashKey.MaterialFlags |= bSplineMesh					? 0x10u : 0x0u;
+	HashKey.MaterialFlags |= bSkinnedMesh					? 0x20u : 0x0u;
+	HashKey.MaterialFlags |= bCastShadow					? 0x40u : 0x0u;
+	HashKey.MaterialFlags |= bFixedDisplacementFallback		? 0x80u : 0x0u;
 	HashKey.MaterialFlags |= bVertexUVs						? 0x100u : 0x0u;
-
+	HashKey.MaterialFlags |= bVoxel							? 0x200u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
 	HashKey.DisplacementScaling = DisplacementScaling;
@@ -1843,7 +1844,8 @@ bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallba
 		(bIsTwoSided  ? NANITE_FIXED_FUNCTION_BIN_TWOSIDED    : 0) |
 		(bSplineMesh  ? NANITE_FIXED_FUNCTION_BIN_SPLINE      : 0) |
 		(bSkinnedMesh ? NANITE_FIXED_FUNCTION_BIN_SKINNED     : 0) |
-		(bCastShadow  ? NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW : 0);
+		(bCastShadow  ? NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW : 0) |
+		(bVoxel       ? NANITE_FIXED_FUNCTION_BIN_VOXEL       : 0);
 
 	// NOTE: Ordering matters here. We don't want to have to create many bins to handle enabled/disabled state of
 	// pixel programmable, WPO, and displacement, so when we have overlap, WPO disabled clusters rely on branching
@@ -1934,7 +1936,7 @@ void FNaniteRasterPipelines::AllocateFixedFunctionBins()
 	// We let the registration succeed because permutations are not actually fetched for the fixed function material here.
 	// When caching the raster passes we remap skinned | spline => skinned permutation and also skip launching these bins.
 
-	for (uint8 BinMask = 0; BinMask <= NANITE_FIXED_FUNCTION_BIN_MASK; ++BinMask)
+	for (uint32 BinMask = 0; BinMask <= NANITE_FIXED_FUNCTION_BIN_MASK; ++BinMask)
 	{
 		FFixedFunctionBin Bin;
 		FNaniteRasterPipeline Pipeline = FNaniteRasterPipeline::GetFixedFunctionPipeline(BinMask);
@@ -1976,6 +1978,7 @@ void FNaniteRasterPipelines::ReloadFixedFunctionBins()
 uint16 FNaniteRasterPipelines::AllocateBin(bool bPerPixelEval)
 {
 	TBitArray<>& BinUsageMask = bPerPixelEval ? PerPixelEvalPipelineBins : PipelineBins;
+	
 	int32 BinIndex = BinUsageMask.FindAndSetFirstZeroBit();
 	if (BinIndex == INDEX_NONE)
 	{

@@ -375,6 +375,7 @@ void StreamOutClusterCommon(FCluster Cluster, FCandidateCluster CandidateCluster
 
 	for (uint VertexIndex = 0; VertexIndex < Cluster.NumVerts; ++VertexIndex)
 	{
+		// TODO: Nanite-Assemblies: Do we need to apply assembly transform here?
 		const float3 Pos = DecodePosition(VertexIndex, Cluster);
 
 		const uint IndexInVertexBuffer = (VertexBufferOffset + ClusterVertexOffset + VertexIndex) * 3;
@@ -435,9 +436,9 @@ struct FNaniteTraversalStreamOutCallback
 		PrimitiveData = GetPrimitiveData(CandidateNode.PrimitiveId);
 	}
 
-	int GetHierarchyNodeIndex()
+	uint GetHierarchyNodeOffset()
 	{
-		return PrimitiveData.NaniteHierarchyOffset + CandidateNode.NodeIndex;
+		return ::GetHierarchyNodeOffset(PrimitiveData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)

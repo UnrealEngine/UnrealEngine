@@ -172,7 +172,8 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 	Store4(OutData, 33,
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.X,
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.Y,
-		0u, 0u);
+		PrimitiveUniformShaderParameters.NaniteAssemblyTransformOffset,
+		0u);
 
 	// Set all the custom primitive data float4. This matches the loop in SceneData.ush
 	const int32 CustomPrimitiveDataStartIndex = 34;

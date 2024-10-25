@@ -5,6 +5,7 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/Visualization.ush"
+#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 
 ByteAddressBuffer HeaderBuffer;
@@ -144,12 +145,7 @@ void BankEvaluateCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 			const float4x4 CurrentTransform44 = MatrixFromBoneTransform(MeshGlobalAnimPoseTransform);
 			const float3x4 CurrentTransform = (float3x4)transpose(CurrentTransform44);
 
-			const uint TransformOffset = BankRecordHeader.TransformOffset + (BoneIndex * (uint)sizeof(float3x4));
-		#if COMPILER_SUPPORTS_TYPEDSTORE
-			TransformBuffer.TypedStore<float3x4>(TransformOffset, CurrentTransform);
-		#else
-			TransformBuffer.Store<float3x4>(TransformOffset, CurrentTransform);
-		#endif
+			StoreCompressedBoneTransform(TransformBuffer, BankRecordHeader.TransformOffset, BoneIndex, transpose(CurrentTransform));
 		}
 	}
 }
@@ -163,35 +159,29 @@ void BankScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	const FBankScatterHeader BlockHeader = HeaderBuffer.Load<FBankScatterHeader>(GlobalBlockIndex * uint(sizeof(FBankScatterHeader)));
 	if (LocalTransformIndex < BlockHeader.BlockTransformCount)
 	{
-		const uint DstTransformOffset = BlockHeader.BlockDstTransformOffset + (LocalTransformIndex * (uint)sizeof(float3x4));
-
-		float3x4 PreviousTransform;
-		float3x4 CurrentTransform;
+		float4x3 PreviousTransform;
+		float4x3 CurrentTransform;
 
 		BRANCH
 		if (BlockHeader.BlockSrcTransformOffset == ~uint(0))
 		{
-			PreviousTransform[0] = float4(1.0f, 0.0f, 0.0f, 0.0f);
-			PreviousTransform[1] = float4(0.0f, 1.0f, 0.0f, 0.0f);
-			PreviousTransform[2] = float4(0.0f, 0.0f, 1.0f, 0.0f);
+			PreviousTransform[0] = float3(1.0f, 0.0f, 0.0f);
+			PreviousTransform[1] = float3(0.0f, 1.0f, 0.0f);
+			PreviousTransform[2] = float3(0.0f, 0.0f, 1.0f);
+			PreviousTransform[3] = float3(0.0f, 0.0f, 0.0f);
 
-			CurrentTransform[0] = float4(1.0f, 0.0f, 0.0f, 0.0f);
-			CurrentTransform[1] = float4(0.0f, 1.0f, 0.0f, 0.0f);
-			CurrentTransform[2] = float4(0.0f, 0.0f, 1.0f, 0.0f);
+			CurrentTransform[0] = float3(1.0f, 0.0f, 0.0f);
+			CurrentTransform[1] = float3(0.0f, 1.0f, 0.0f);
+			CurrentTransform[2] = float3(0.0f, 0.0f, 1.0f);
+			CurrentTransform[3] = float3(0.0f, 0.0f, 0.0f);
 		}
 		else
 		{
-			const uint SrcTransformOffset = BlockHeader.BlockSrcTransformOffset + (LocalTransformIndex * (uint)sizeof(float3x4));
-			PreviousTransform = TransformBuffer.Load<float3x4>(DstTransformOffset);
-			CurrentTransform  = SrcTransformBuffer.Load<float3x4>(SrcTransformOffset);
+			PreviousTransform	= LoadCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex);
+			CurrentTransform	= LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, LocalTransformIndex);
 		}
 
-	#if COMPILER_SUPPORTS_TYPEDSTORE
-		TransformBuffer.TypedStore<float3x4>(DstTransformOffset, CurrentTransform);
-		TransformBuffer.TypedStore<float3x4>(DstTransformOffset + (BlockHeader.TotalTransformCount * (uint)sizeof(float3x4)), PreviousTransform);
-	#else
-		TransformBuffer.Store<float3x4>(DstTransformOffset, CurrentTransform);
-		TransformBuffer.Store<float3x4>(DstTransformOffset + (BlockHeader.TotalTransformCount * sizeof(float3x4)), PreviousTransform);
-	#endif
+		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex, CurrentTransform);
+		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, BlockHeader.TotalTransformCount + LocalTransformIndex, PreviousTransform);
 	}
 }

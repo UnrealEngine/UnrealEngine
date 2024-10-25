@@ -244,8 +244,9 @@ namespace Nanite
 
 		uint32 NaniteResourceID = INDEX_NONE;
 		uint32 NaniteHierarchyOffset = INDEX_NONE;
+		uint32 NaniteAssemblyTransformOffset = INDEX_NONE; // TODO: Nanite-Assemblies
 		uint32 NaniteImposterIndex = INDEX_NONE;
-		NaniteProxy->GetNaniteResourceInfo(NaniteResourceID, NaniteHierarchyOffset, NaniteImposterIndex);
+		NaniteProxy->GetNaniteResourceInfo(NaniteResourceID, NaniteHierarchyOffset, NaniteAssemblyTransformOffset, NaniteImposterIndex);
 
 		// TODO: Should use both ResourceID and HierarchyOffset as identifier for raytracing geometry
 		// For example, FNaniteGeometryCollectionSceneProxy can use the same ResourceID with different HierarchyOffsets

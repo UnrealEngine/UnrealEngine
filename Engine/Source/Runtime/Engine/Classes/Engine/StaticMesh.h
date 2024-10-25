@@ -605,8 +605,10 @@ private:
 public:
 #if WITH_EDITOR
 	bool IsCompiling() const override { return AsyncTask != nullptr || LockedProperties.load(std::memory_order_relaxed) != 0; }
+	ENGINE_API bool HasAnyDependenciesCompiling() const;
 #else
 	FORCEINLINE bool IsCompiling() const { return false; }
+	bool HasAnyDependenciesCompiling() const { return false; }
 #endif
 	
 	ENGINE_API FStaticMeshRenderData* GetRenderData();
@@ -891,6 +893,36 @@ public:
 	 * This forces the SM to be Nanite even if the flag in the editor is set to false.
 	 */
 	ENGINE_API bool IsNaniteForceEnabled() const;
+
+	/**
+	 * Returns true if this SM is comprised of instanced copies of other SMs for at least
+	 * part of its own internal structure.
+	 **/
+	ENGINE_API bool IsNaniteAssembly() const;
+
+	/**
+	 * Caches the static meshes referenced by the Nanite Assembly data for the mesh to be used for build. Must
+	 * be called on the game thread before any asynchronous building. You should only need to call this externally
+	 * if caching render data manually (as opposed to using CacheDerivedData on the game thread or async mesh build).
+	 */
+	ENGINE_API void CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile = true);
+	
+	/**
+	 * Clears the cache of static meshes referenced by the Nanite Assembly data for this mesh. Must be called from the
+	 * game thread.
+	 */
+	ENGINE_API void ClearNaniteAssemblyReferenceCache();
+
+	/**
+	 * Returns whether or not Nanite Assembly reference meshes are adequately cached for build (always true for non-assemblies).
+	 */
+	ENGINE_API bool HasCachedNaniteAssemblyReferences() const;
+
+	/**
+	 * Retrieves the cached array of static meshes referenced by the Nanite Assembly data.
+	 * NOTE: This array is only meant to contain anything during static mesh build.
+	 */
+	ENGINE_API const TArray<TObjectPtr<UStaticMesh>>& GetCachedNaniteAssemblyReferences() const;
 #endif
 
 	// TODO: Temp/deprecated hack - Do not call
@@ -903,6 +935,11 @@ private:
 	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(BlueprintGetter = GetStaticMaterials, BlueprintSetter = SetStaticMaterials, Category = StaticMesh)
 	TArray<FStaticMaterial> StaticMaterials;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> AssemblyReferenceCache;
+#endif
 
 public:
 	static FName GetStaticMaterialsName()

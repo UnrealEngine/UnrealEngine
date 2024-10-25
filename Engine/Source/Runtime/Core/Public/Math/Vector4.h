@@ -152,7 +152,8 @@ public:
 	 *
 	 * @param InVector IntVector used to set vector.
 	 */
-	TVector4(const FIntVector4& InVector);
+	template<typename IntType>
+	TVector4(const TIntVector4<IntType>& InVector);
 
 	/**
 	 * Creates and initializes a new vector to zero.
@@ -238,6 +239,30 @@ public:
 	 * @return Copy of the vector after subtraction.
 	 */
 	FORCEINLINE TVector4<T> operator-=(const TVector4<T>& V);
+
+	/**
+     * Gets the result of adding to each component of the vector.
+     *
+     * @param Bias How much to add to each component.
+     * @return The result of addition.
+     */
+	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
+	FORCEINLINE TVector4<T> operator+(FArg Bias) const
+	{
+		return TVector4<T>(X + (T)Bias, Y + (T)Bias, Z + (T)Bias, W + (T)Bias);
+	}
+
+	/**
+     * Gets the result of subtracting from each component of the vector.
+     *
+     * @param Bias How much to subtract from each component.
+     * @return The result of subtraction.
+     */
+	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
+	FORCEINLINE TVector4<T> operator-(FArg Bias) const
+	{
+		return TVector4<T>(X - (T)Bias, Y - (T)Bias, Z - (T)Bias, W - (T)Bias);
+	}
 
 	/**
 	 * Gets the result of scaling this vector.
@@ -452,6 +477,12 @@ public:
 	 */
 	FORCEINLINE void Set(T InX, T InY, T InZ, T InW);
 
+	/** Gets the component-wise min of two vectors. */
+	TVector4<T> ComponentMin(const TVector4<T>& Other) const;
+
+	/** Gets the component-wise max of two vectors. */
+	TVector4<T> ComponentMax(const TVector4<T>& Other) const;
+
 	/**
 	 * Get the length of this vector not taking W component into account.
 	 *
@@ -624,7 +655,8 @@ FORCEINLINE TVector4<T>::TVector4(TVector2<T> InXY, TVector2<T> InZW)
 }
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(const FIntVector4& InVector)
+template<typename IntType>
+FORCEINLINE TVector4<T>::TVector4(const TIntVector4<IntType>& InVector)
 	: X((T)InVector.X)
 	, Y((T)InVector.Y)
 	, Z((T)InVector.Z)
@@ -800,6 +832,17 @@ FORCEINLINE TVector4<T> TVector4<T>::GetUnsafeNormal3() const
 	return TVector4(X*Scale, Y*Scale, Z*Scale, 0.0f);
 }
 
+template<typename T>
+FORCEINLINE TVector4<T> TVector4<T>::ComponentMin(const TVector4<T>& Other) const
+{
+    return TVector4<T>(FMath::Min(X, Other.X), FMath::Min(Y, Other.Y), FMath::Min(Z, Other.Z), FMath::Min(W, Other.W));
+}
+
+template<typename T>
+FORCEINLINE TVector4<T> TVector4<T>::ComponentMax(const TVector4<T>& Other) const
+{
+    return TVector4<T>(FMath::Max(X, Other.X), FMath::Max(Y, Other.Y), FMath::Max(Z, Other.Z), FMath::Max(W, Other.W));
+}
 
 template<typename T>
 FORCEINLINE T TVector4<T>::Size3() const

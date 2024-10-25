@@ -259,8 +259,20 @@ void UStaticMesh::BatchBuild(const TArray<UStaticMesh*>& InStaticMeshes, const F
 					EQueuedWorkPriority BasePriority = FStaticMeshCompilingManager::Get().GetBasePriority(StaticMesh);
 					check(StaticMesh->AsyncTask == nullptr);
 					StaticMesh->AsyncTask = MakeUnique<FStaticMeshAsyncBuildTask>(StaticMesh, MoveTemp(Context));
-					StaticMesh->AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, BuildRequiredMemory, TEXT("StaticMesh"));
-					FStaticMeshCompilingManager::Get().AddStaticMeshes({ StaticMesh });
+					if (!StaticMesh->HasAnyDependenciesCompiling())
+					{
+						StaticMesh->AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, BuildRequiredMemory, TEXT("StaticMesh"));
+					}
+
+					if (StaticMesh->IsNaniteAssembly())
+					{
+						// This static mesh has other static mesh dependencies that the compiler must keep track of
+						FStaticMeshCompilingManager::Get().AddStaticMeshesWithDependencies({ StaticMesh });
+					}
+					else
+					{
+						FStaticMeshCompilingManager::Get().AddStaticMeshes({ StaticMesh });
+					}
 					return true;
 				}
 
@@ -398,6 +410,10 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 	GetStaticMeshDerivedDataVersion();
 
 	PreMeshBuild.Broadcast(this);
+
+#if WITH_EDITORONLY_DATA
+	CacheNaniteAssemblyReferences(false);
+#endif
 	
 	// Ensure we have a bodysetup.
 	CreateBodySetup();
@@ -422,7 +438,7 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 		// Extended bounds are super important to avoid many stalls since a lot of different
 		// systems rely on mesh bounds. If mesh description is available and doesn't require being
 		// loaded, compute bounds right now so we can unlock the property before going async.
-		if (IsSourceModelValid(0) && GetSourceModel(0).GetCachedMeshDescription() != nullptr)
+		if (IsSourceModelValid(0) && GetSourceModel(0).GetCachedMeshDescription() != nullptr && !IsNaniteAssembly())
 		{
 			CachedMeshDescriptionBounds = GetSourceModel(0).GetCachedMeshDescription()->GetBounds();
 		}
@@ -647,6 +663,11 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 
 	// Update nav collision 
 	CreateNavCollision(/*bIsUpdate=*/true);
+
+#if WITH_EDITORONLY_DATA
+	// We can ditch the assembly references now
+	ClearNaniteAssemblyReferenceCache();
+#endif
 
 	// Async build is finished, we can unlock everything now.
 	ReleaseAsyncProperty();

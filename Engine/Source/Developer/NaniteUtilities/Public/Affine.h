@@ -3,37 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-namespace AbsHelper
-{
-	template< typename T >
-	T Abs( T A )
-	{
-		return FMath::Abs( A );
-	}
-
-	template< typename T >
-	UE::Math::TVector2<T> Abs( const UE::Math::TVector2<T>& A )
-	{
-		return A.GetAbs();
-	}
-
-	template< typename T >
-	UE::Math::TVector<T> Abs( const UE::Math::TVector<T>& A )
-	{
-		return A.GetAbs();
-	}
-
-	template< typename T >
-	UE::Math::TVector4<T> Abs( const UE::Math::TVector4<T>& A )
-	{
-		return UE::Math::TVector4<T>(
-			FMath::Abs( A.X ),
-			FMath::Abs( A.Y ),
-			FMath::Abs( A.Z ),
-			FMath::Abs( A.W ) );
-	}
-}
+#include "VectorUtil.h"
 
 // [ Thonat et al. 2021, "Tessellation-Free Displacement Mapping for Ray Tracing" ]
 // [ de Figueiredo and Stolf 2004, "Affine Arithmetic: Concepts and Applications" ]
@@ -104,7 +74,7 @@ struct TAffine
 
 	FORCEINLINE T GetMin() const
 	{
-		using namespace AbsHelper;
+		using namespace UE::Math::Scalar;
 
 		T Result = c - Abs(K);
 		for( uint32 i = 0; i < Num; i++ )
@@ -115,7 +85,7 @@ struct TAffine
 
 	FORCEINLINE T GetMax() const
 	{
-		using namespace AbsHelper;
+		using namespace UE::Math::Scalar;
 		
 		T Result = c + Abs(K);
 		for( uint32 i = 0; i < Num; i++ )
@@ -127,7 +97,7 @@ struct TAffine
 	// Smaller than (v|v)
 	FORCEINLINE TAffine< float, Num > SizeSquared() const
 	{
-		using namespace AbsHelper;
+		using namespace UE::Math::Scalar;
 		
 		TAffine< float, Num > Result;
 		Result.c = c.SizeSquared();
@@ -150,7 +120,7 @@ struct TAffine
 template< typename T, typename U, uint32 Num >
 FORCEINLINE TAffine< T, Num > operator*( const TAffine< T, Num >& A, const TAffine< U, Num >& B )
 {
-	using namespace AbsHelper;
+	using namespace UE::Math::Scalar;
 
 	TAffine< T, Num > Result;
 	Result.c = A.c * B.c;
@@ -174,7 +144,7 @@ FORCEINLINE TAffine< T, Num > operator*( const TAffine< T, Num >& A, const TAffi
 template< typename T, uint32 Num >
 FORCEINLINE TAffine< float, Num > operator|( const TAffine< T, Num >& A, const TAffine< T, Num >& B )
 {
-	using namespace AbsHelper;
+	using namespace UE::Math::Scalar;
 
 	TAffine< float, Num > Result;
 	Result.c = A.c | B.c;

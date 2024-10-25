@@ -17,12 +17,27 @@ namespace Nanite
 const int32 MaxSectionArraySize = 64;
 
 struct FResources;
+struct FIntermediateResources;
+using FAssemblyPartResourceRef = TSharedPtr<FIntermediateResources, ESPMode::NotThreadSafe>;
+using FMaterialRemapTable = TStaticArray<uint32, MaxSectionArraySize>;
+
+struct FInputAssemblyData
+{
+	struct FBuiltPartData
+	{
+		FAssemblyPartResourceRef Resource;
+		FMaterialRemapTable MaterialRemap;
+	};
+
+	bool IsValid() const { return Nodes.Num() > 0 && Parts.Num() > 0; }
+
+	TArray<FNaniteAssemblyNode> Nodes;
+	TArray<FBuiltPartData> Parts;
+};
 
 class IBuilderModule : public IModuleInterface
 {
 public:
-	typedef TDelegate<void(bool bFallbackIsReduced)> FOnFreeInputMeshData;
-
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
 	 * Beware of calling this during the shutdown phase, though.  Your module might have been unloaded already.
@@ -54,8 +69,8 @@ public:
 		TArray<int32>  MaterialIndices;
 		FStaticMeshSectionArray Sections;
 		FBounds3f VertexBounds;
-		uint32 NumTexCoords = 0;
-		uint32 NumBoneInfluences = 0;
+		uint8 NumTexCoords = 0;
+		uint8 NumBoneInfluences = 0;
 		float PercentTriangles = 1.0f;
 		float MaxDeviation = 0.0f;
 	};
@@ -67,12 +82,19 @@ public:
 		FStaticMeshSectionArray Sections;
 	};
 
+	virtual FAssemblyPartResourceRef BuildAssemblyPart(
+		FInputMeshData& InputMeshData,
+		const FMeshNaniteSettings& Settings)
+	{
+		return nullptr;
+	}
+
 	virtual bool Build(
 		FResources& Resources,
 		FInputMeshData& InputMeshData,
 		FOutputMeshData* OutFallbackMeshData,
 		const FMeshNaniteSettings& Settings,
-		FOnFreeInputMeshData OnFreeInputMeshData)
+		FInputAssemblyData* AssemblyData = nullptr)
 	{
 		return false;
 	}

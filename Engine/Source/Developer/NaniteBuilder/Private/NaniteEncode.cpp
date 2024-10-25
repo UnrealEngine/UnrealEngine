@@ -3,6 +3,7 @@
 #include "NaniteEncode.h"
 
 #include "Rendering/NaniteResources.h"
+#include "NaniteIntermediateResources.h"
 #include "Hash/CityHash.h"
 #include "Math/UnrealMath.h"
 #include "Cluster.h"
@@ -16,8 +17,8 @@
 															// This prevents long chains of dependent dispatches during decode.
 															// As this affects only a small fraction of pages, the compression impact is negligible.
 
-#define FLT_INT_MIN						(-2147483648.0f)	// Smallest float >= INT_MIN
-#define FLT_INT_MAX						2147483520.0f		// Largest float <= INT_MAX
+#define FLT_INT_MIN									(-2147483648.0f)	// Smallest float >= INT_MIN
+#define FLT_INT_MAX									2147483520.0f		// Largest float <= INT_MAX
 
 namespace Nanite
 {
@@ -25,37 +26,54 @@ namespace Nanite
 struct FClusterGroupPart					// Whole group or a part of a group that has been split.
 {
 	TArray<uint32>	Clusters;				// Can be reordered during page allocation, so we need to store a list here.
-	FBounds3f		Bounds;
 	uint32			PageIndex;
 	uint32			GroupIndex;				// Index of group this is a part of.
+	uint32			PageClusterOffset;
+	uint32			FirstInstanceIndex;
+	uint32			NumInstances;
+};
+
+struct FClusterGroupPartInstance			// Placed instance of a cluster group part (NOTE: 1:1 with cluster group parts when !assembly)
+{
+	uint32 			PartIndex;
+	uint32 			AssemblyTransformIndex;
 	uint32			HierarchyNodeIndex;
 	uint32			HierarchyChildIndex;
-	uint32			PageClusterOffset;
+	FBounds3f		Bounds;
 };
 
 struct FPageSections
 {
 	uint32 Cluster				= 0;
+	uint32 ClusterBoneInfluence = 0;
+	uint32 VoxelBoneInfluence	= 0;
 	uint32 MaterialTable		= 0;
 	uint32 VertReuseBatchInfo	= 0;
 	uint32 BoneInfluence		= 0;
+	uint32 BrickData			= 0;
 	uint32 ExtendedData			= 0;
 	uint32 DecodeInfo			= 0;
 	uint32 Index				= 0;
 	uint32 Position				= 0;
 	uint32 Attribute			= 0;
 
+	uint32 GetClusterBoneInfluenceSize() const	{ return Align(ClusterBoneInfluence, 16); }
+	uint32 GetVoxelBoneInfluenceSize() const	{ return Align(VoxelBoneInfluence, 16); }
 	uint32 GetMaterialTableSize() const			{ return Align(MaterialTable, 16); }
 	uint32 GetVertReuseBatchInfoSize() const	{ return Align(VertReuseBatchInfo, 16); }
 	uint32 GetBoneInfluenceSize() const			{ return Align(BoneInfluence, 16); }
+	uint32 GetBrickDataSize() const				{ return Align(BrickData, 16); }
 	uint32 GetExtendedDataSize() const			{ return Align(ExtendedData, 16); }
 	uint32 GetDecodeInfoSize() const			{ return Align(DecodeInfo, 16); }
 
 	uint32 GetClusterOffset() const				{ return NANITE_GPU_PAGE_HEADER_SIZE; }
-	uint32 GetMaterialTableOffset() const		{ return GetClusterOffset() + Cluster; }
+	uint32 GetClusterBoneInfluenceOffset() const{ return GetClusterOffset() + Cluster; }
+	uint32 GetVoxelBoneInfluenceOffset() const	{ return GetClusterBoneInfluenceOffset() + GetClusterBoneInfluenceSize(); }
+	uint32 GetMaterialTableOffset() const		{ return GetVoxelBoneInfluenceOffset() + GetVoxelBoneInfluenceSize(); }
 	uint32 GetVertReuseBatchInfoOffset() const	{ return GetMaterialTableOffset() + GetMaterialTableSize(); }
 	uint32 GetBoneInfluenceOffset() const		{ return GetVertReuseBatchInfoOffset() + GetVertReuseBatchInfoSize(); }
-	uint32 GetExtendedDataOffset() const		{ return GetBoneInfluenceOffset() + GetBoneInfluenceSize(); }
+	uint32 GetBrickDataOffset() const			{ return GetBoneInfluenceOffset() + GetBoneInfluenceSize(); }
+	uint32 GetExtendedDataOffset() const		{ return GetBrickDataOffset() + GetBrickDataSize(); }
 	uint32 GetDecodeInfoOffset() const			{ return GetExtendedDataOffset() + GetExtendedDataSize(); } 
 	uint32 GetIndexOffset() const				{ return GetDecodeInfoOffset() + GetDecodeInfoSize(); }
 	uint32 GetPositionOffset() const			{ return GetIndexOffset() + Index; }
@@ -67,9 +85,12 @@ struct FPageSections
 		return FPageSections
 		{
 			GetClusterOffset(),
+			GetClusterBoneInfluenceOffset(),
+			GetVoxelBoneInfluenceOffset(),
 			GetMaterialTableOffset(),
 			GetVertReuseBatchInfoOffset(),
 			GetBoneInfluenceOffset(),
+			GetBrickDataOffset(),
 			GetExtendedDataOffset(),
 			GetDecodeInfoOffset(),
 			GetIndexOffset(),
@@ -81,9 +102,12 @@ struct FPageSections
 	void operator+=(const FPageSections& Other)
 	{
 		Cluster				+=	Other.Cluster;
+		ClusterBoneInfluence+=	Other.ClusterBoneInfluence;
+		VoxelBoneInfluence	+=	Other.VoxelBoneInfluence;
 		MaterialTable		+=	Other.MaterialTable;
 		VertReuseBatchInfo	+=	Other.VertReuseBatchInfo;
 		BoneInfluence		+=	Other.BoneInfluence;
+		BrickData			+=	Other.BrickData;
 		ExtendedData		+=	Other.ExtendedData;
 		DecodeInfo			+=	Other.DecodeInfo;
 		Index				+=	Other.Index;
@@ -94,8 +118,12 @@ struct FPageSections
 
 struct FPageGPUHeader
 {
-	uint32 NumClusters = 0;
-	uint32 Pad[3] = { 0 };
+	uint32	NumClusters_MaxClusterBoneInfluences_MaxVoxelBoneInfluences = 0;		// NumClusters: 16, MaxClusterBoneInfluences: 8, MaxVoxelBoneInfluences: 8
+	uint32	Pad[3] = { 0 };
+
+	void	SetNumClusters(uint32 N)				{ SetBits(NumClusters_MaxClusterBoneInfluences_MaxVoxelBoneInfluences, N, 16,  0); }
+	void	SetMaxClusterBoneInfluences(uint32 N)	{ SetBits(NumClusters_MaxClusterBoneInfluences_MaxVoxelBoneInfluences, N,  8, 16); }
+	void	SetMaxVoxelBoneInfluences(uint32 N)		{ SetBits(NumClusters_MaxClusterBoneInfluences_MaxVoxelBoneInfluences, N,  8, 24); }
 };
 
 struct FPageDiskHeader
@@ -127,6 +155,8 @@ struct FPage
 	uint32	PartsNum = 0;
 	uint32	NumClusters = 0;
 	uint32	MaxHierarchyDepth = 0;
+	uint32	MaxClusterBoneInfluences = 0;
+	uint32	MaxVoxelBoneInfluences = 0;
 	bool	bRelativeEncoding = false;
 
 	FPageSections	GpuSizes;
@@ -145,12 +175,19 @@ struct FPackedUVHeader
 
 struct FClusterBoneInfluence
 {
-	// TODO: Nanite-Skinning: Pack this once we know what data we need. We probably don't actually want full per bone bounds.
 	uint32		BoneIndex;
+#if NANITE_USE_PRECISE_SKINNING_BOUNDS
+	// TODO: Nanite-Skinning: Pack this once we know what data we need. We probably don't actually want full per bone bounds.
 	float		MinWeight;
 	float		MaxWeight;
 	FVector3f	BoundMin;
 	FVector3f	BoundMax;
+#endif
+};
+
+struct FPackedVoxelBoneInfluence
+{
+	uint32		Weight_BoneIndex;	// Weight: 8, BoneIndex: 24
 };
 
 struct FBoneInfluenceInfo
@@ -161,18 +198,18 @@ struct FBoneInfluenceInfo
 	uint32	NumVertexBoneWeightBits = 0;
 
 	TArray<FClusterBoneInfluence> ClusterBoneInfluences;
+	TArray<FPackedVoxelBoneInfluence> VoxelBoneInfluences;
 };
 
 struct FPackedBoneInfluenceHeader
 {
-	uint32	DataOffset_VertexInfluences = 0u;											// DataOffset: 22, NumVertexInfluences: 8
-	uint32	NumVertexBoneIndexBits_NumVertexBoneWeightBits_NumClusterInfluences = 0u;	// NumVertexBoneIndexBits: 6, NumVertexBoneIndexBits: 6, NumClusterInfluences: 5
+	uint32	DataOffset_VertexInfluences = 0u;						// DataOffset: 22, NumVertexInfluences: 8
+	uint32	NumVertexBoneIndexBits_NumVertexBoneWeightBits = 0u;	// NumVertexBoneIndexBits: 6, NumVertexBoneWeightBits: 5
 
 	void	SetDataOffset(uint32 Offset)				{ SetBits(DataOffset_VertexInfluences, Offset, 22,  0); }
 	void	SetNumVertexInfluences(uint32 Num)			{ SetBits(DataOffset_VertexInfluences,    Num, 10, 22); }
-	void	SetNumVertexBoneIndexBits(uint32 NumBits)	{ SetBits(NumVertexBoneIndexBits_NumVertexBoneWeightBits_NumClusterInfluences, NumBits, 6,  0); }
-	void	SetNumVertexBoneWeightBits(uint32 NumBits)	{ SetBits(NumVertexBoneIndexBits_NumVertexBoneWeightBits_NumClusterInfluences, NumBits, 6,  6); }
-	void	SetNumClusterInfluences(uint32 Num)			{ SetBits(NumVertexBoneIndexBits_NumVertexBoneWeightBits_NumClusterInfluences,     Num, 5, 12); }
+	void	SetNumVertexBoneIndexBits(uint32 NumBits)	{ SetBits(NumVertexBoneIndexBits_NumVertexBoneWeightBits, NumBits, 6,  0); }
+	void	SetNumVertexBoneWeightBits(uint32 NumBits)	{ SetBits(NumVertexBoneIndexBits_NumVertexBoneWeightBits, NumBits, 5,  6); }
 };
 
 static void PackUVHeader(FPackedUVHeader& PackedUVHeader, const FUVInfo& UVInfo)
@@ -191,7 +228,62 @@ static void PackBoneInfluenceHeader(FPackedBoneInfluenceHeader& PackedBoneInflue
 	PackedBoneInfluenceHeader.SetNumVertexInfluences(BoneInfluenceInfo.NumVertexBoneInfluences);
 	PackedBoneInfluenceHeader.SetNumVertexBoneIndexBits(BoneInfluenceInfo.NumVertexBoneIndexBits);
 	PackedBoneInfluenceHeader.SetNumVertexBoneWeightBits(BoneInfluenceInfo.NumVertexBoneWeightBits);
-	PackedBoneInfluenceHeader.SetNumClusterInfluences((uint32)BoneInfluenceInfo.ClusterBoneInfluences.Num());
+}
+
+struct FPackedBrick
+{
+	uint32		VoxelMask[2];
+	uint32		PositionAndBrickMax[2];	// MaxX: 2, MaxY: 2, MaxZ: 2, PosX: 19, PosY: 19, PosZ: 19
+	uint32		VertOffset;
+};
+
+// Min inclusive, Max exclusive
+static void BlockBounds( uint64 BlockBits, FIntVector3& OutMin, FIntVector3& OutMax )
+{
+	check(BlockBits != 0);
+	OutMin.Z = (uint32)FMath::CountTrailingZeros64( BlockBits ) >> 4;
+	OutMax.Z = 4u - ( (uint32)FMath::CountLeadingZeros64( BlockBits ) >> 4 );
+
+	uint32 Bits = uint32( BlockBits ) | uint32( BlockBits >> 32 );
+	Bits = (Bits | (Bits << 16));
+	OutMin.Y = (uint32)FMath::CountTrailingZeros( Bits >> 16 ) >> 2;
+	OutMax.Y = 4u - ( (uint32)FMath::CountLeadingZeros( Bits ) >> 2 );
+	
+	Bits = (Bits | (Bits << 8));
+	Bits = (Bits | (Bits << 4));
+	OutMin.X = (uint32)FMath::CountTrailingZeros( Bits >> 28 );
+	OutMax.X = 4u - (uint32)FMath::CountLeadingZeros( Bits );
+	
+	check( OutMin.X >= 0 && OutMin.X <= 3 );
+	check( OutMin.Y >= 0 && OutMin.Y <= 3 );
+	check( OutMin.Z >= 0 && OutMin.Z <= 3 );
+
+	check( OutMax.X >= 1 && OutMax.X <= 4 );
+	check( OutMax.Y >= 1 && OutMax.Y <= 4 );
+	check( OutMax.Z >= 1 && OutMax.Z <= 4 );
+}
+
+static void PackBrick( FPackedBrick& PackedBrick, const FCluster::FBrick& Brick )
+{
+	PackedBrick = {};
+	PackedBrick.VoxelMask[0] = ReverseBits( uint32( Brick.VoxelMask >> 32 ) );
+	PackedBrick.VoxelMask[1] = ReverseBits( uint32( Brick.VoxelMask ) );
+	
+	const int PosBits = 19;
+	const int PosMask = (1 << PosBits) - 1;
+	const int PosMin = -( 1 << ( PosBits - 1 ) );
+	const int PosMax =  ( 1 << ( PosBits - 1 ) ) - 1;
+	check( Brick.Position.X >= PosMin && Brick.Position.X <= PosMax );
+	check( Brick.Position.Y >= PosMin && Brick.Position.Y <= PosMax );
+	check( Brick.Position.Z >= PosMin && Brick.Position.Z <= PosMax );
+	
+	FIntVector3 BlockMin, BlockMax;
+	BlockBounds( Brick.VoxelMask, BlockMin, BlockMax );
+	
+	PackedBrick.PositionAndBrickMax[0]	=	( BlockMax.X - 1 ) | ( ( BlockMax.Y - 1 ) << 2 ) | ( ( BlockMax.Z - 1 ) << 4 ) |
+											( ( Brick.Position.X & PosMask ) << 6 ) | ( ( Brick.Position.Y & PosMask ) << 25 );
+	PackedBrick.PositionAndBrickMax[1]	=	( ( Brick.Position.Y & PosMask ) >> 7 ) | ( ( Brick.Position.Z & PosMask ) << 12 );
+	PackedBrick.VertOffset				=	Brick.VertOffset;
 }
 
 struct FEncodingInfo
@@ -783,6 +875,8 @@ static uint32 PackMaterialInfo(const Nanite::FCluster& InCluster, TArray<uint32>
 
 static void PackCluster(Nanite::FPackedCluster& OutCluster, const Nanite::FCluster& InCluster, const FEncodingInfo& EncodingInfo, bool bHasTangents, uint32 NumTexCoords)
 {
+	const bool bVoxel = (InCluster.NumTris == 0);
+
 	FMemory::Memzero(OutCluster);
 
 	// 0
@@ -806,7 +900,7 @@ static void PackCluster(Nanite::FPackedCluster& OutCluster, const Nanite::FClust
 	OutCluster.SetPosBitsZ(InCluster.QuantizedPosBits.Z);
 
 	// 2
-	OutCluster.LODBounds				= FVector4f(InCluster.LODBounds.Center.X, InCluster.LODBounds.Center.Y, InCluster.LODBounds.Center.Z, InCluster.LODBounds.W);
+	OutCluster.LODBounds				= InCluster.LODBounds;
 
 	// 3
 	OutCluster.BoxBoundsCenter			= (InCluster.Bounds.Min + InCluster.Bounds.Max) * 0.5f;
@@ -814,7 +908,9 @@ static void PackCluster(Nanite::FPackedCluster& OutCluster, const Nanite::FClust
 
 	// 4
 	OutCluster.BoxBoundsExtent			= (InCluster.Bounds.Max - InCluster.Bounds.Min) * 0.5f;
-	OutCluster.Flags					= NANITE_CLUSTER_FLAG_STREAMING_LEAF | NANITE_CLUSTER_FLAG_ROOT_LEAF;
+	OutCluster.SetFlags(NANITE_CLUSTER_FLAG_STREAMING_LEAF | NANITE_CLUSTER_FLAG_ROOT_LEAF);
+	OutCluster.SetNumClusterBoneInfluences(bVoxel ? EncodingInfo.BoneInfluence.VoxelBoneInfluences.Num() :
+		EncodingInfo.BoneInfluence.ClusterBoneInfluences.Num());
 	
 	// 5
 	check(NumTexCoords <= NANITE_MAX_UVS);
@@ -839,20 +935,28 @@ static void PackCluster(Nanite::FPackedCluster& OutCluster, const Nanite::FClust
 	OutCluster.SetColorMode(EncodingInfo.ColorMode);
 	OutCluster.UVBitOffsets			= UVBitOffsets;
 	OutCluster.PackedMaterialInfo	= 0;	// Filled out by WritePages
+
 }
 
 struct FHierarchyNode
 {
-	FSphere3f		LODBounds[NANITE_MAX_BVH_NODE_FANOUT];
-	FBounds3f		Bounds[NANITE_MAX_BVH_NODE_FANOUT];
-	float			MinLODErrors[NANITE_MAX_BVH_NODE_FANOUT];
-	float			MaxParentLODErrors[NANITE_MAX_BVH_NODE_FANOUT];
-	uint32			ChildrenStartIndex[NANITE_MAX_BVH_NODE_FANOUT];
-	uint32			NumChildren[NANITE_MAX_BVH_NODE_FANOUT];
-	uint32			ClusterGroupPartIndex[NANITE_MAX_BVH_NODE_FANOUT];
+	FSphere3f	LODBounds[NANITE_MAX_BVH_NODE_FANOUT];
+	FBounds3f	Bounds[NANITE_MAX_BVH_NODE_FANOUT];
+	float		MinLODErrors[NANITE_MAX_BVH_NODE_FANOUT];
+	float		MaxParentLODErrors[NANITE_MAX_BVH_NODE_FANOUT];
+	uint32		ChildrenStartIndex[NANITE_MAX_BVH_NODE_FANOUT];
+	uint32		NumChildren[NANITE_MAX_BVH_NODE_FANOUT];
+	uint32		ClusterGroupPartInstanceIndex[NANITE_MAX_BVH_NODE_FANOUT];
+	uint32		AssemblyTransformIndex[NANITE_MAX_BVH_NODE_FANOUT];
 };
 
-static void PackHierarchyNode(Nanite::FPackedHierarchyNode& OutNode, const FHierarchyNode& InNode, const TArray<FClusterGroup>& Groups, const TArray<FClusterGroupPart>& GroupParts, const uint32 NumResourceRootPages)
+static void PackHierarchyNode(
+	Nanite::FPackedHierarchyNode& OutNode,
+	const FHierarchyNode& InNode,
+	const TArray<FClusterGroup>& Groups,
+	const TArray<FClusterGroupPart>& GroupParts,
+	const TArray<FClusterGroupPartInstance>& GroupPartInstances,
+	const uint32 NumResourceRootPages )
 {
 	static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS + NANITE_MAX_GROUP_PARTS_BITS <= 32, "");
 	for (uint32 i = 0; i < NANITE_MAX_BVH_NODE_FANOUT; i++)
@@ -870,10 +974,12 @@ static void PackHierarchyNode(Nanite::FPackedHierarchyNode& OutNode, const FHier
 		uint32 ResourcePageIndex_NumPages_GroupPartSize = 0;
 		if( InNode.NumChildren[ i ] > 0 )
 		{
-			if( InNode.ClusterGroupPartIndex[ i ] != MAX_uint32 )
+			if( InNode.ClusterGroupPartInstanceIndex[ i ] != MAX_uint32 )
 			{
 				// Leaf node
-				const FClusterGroup& Group = Groups[GroupParts[InNode.ClusterGroupPartIndex[i]].GroupIndex];
+				const FClusterGroupPartInstance& PartInstance = GroupPartInstances[InNode.ClusterGroupPartInstanceIndex[i]];
+				const FClusterGroupPart& Part = GroupParts[PartInstance.PartIndex];
+				const FClusterGroup& Group = Groups[Part.GroupIndex];
 				uint32 GroupPartSize = InNode.NumChildren[ i ];
 
 				// If group spans multiple pages, request all of them, except the root pages
@@ -889,10 +995,13 @@ static void PackHierarchyNode(Nanite::FPackedHierarchyNode& OutNode, const FHier
 			}
 		}
 		OutNode.Misc2[ i ].ResourcePageIndex_NumPages_GroupPartSize = ResourcePageIndex_NumPages_GroupPartSize;
+	#if NANITE_ASSEMBLY_DATA
+		OutNode.Misc2[ i ].AssemblyPartIndex = InNode.AssemblyTransformIndex[i];
+	#endif
 	}
 }
 
-static int32 CalculateQuantizedPositionsUniformGrid(TArray< FCluster >& Clusters, const FBounds3f& MeshBounds, const FMeshNaniteSettings& Settings)
+static int32 CalculateQuantizedPositionsUniformGrid(TArray< FCluster >& Clusters, const FMeshNaniteSettings& Settings)
 {
 	// Simple global quantization for EA
 	const int32 MaxPositionQuantizedValue	= (1 << NANITE_MAX_POSITION_QUANTIZATION_BITS) - 1;
@@ -906,9 +1015,6 @@ static int32 CalculateQuantizedPositionsUniformGrid(TArray< FCluster >& Clusters
 	int32 PositionPrecision = Settings.PositionPrecision;
 	if (PositionPrecision == MIN_int32)
 	{
-		// Auto: Guess required precision from bounds at leaf level
-		const float MaxSize = MeshBounds.GetExtent().GetMax();
-
 		// Heuristic: We want higher resolution if the mesh is denser.
 		// Use geometric average of cluster size as a proxy for density.
 		// Alternative interpretation: Bit precision is average of what is needed by the clusters.
@@ -1122,32 +1228,102 @@ static uint32 EncodeUVFloat(float Value, uint32 NumMantissaBits)
 	return Result;
 }
 
-static void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const Nanite::FCluster& Cluster)
+// Carefully quantize a set of weights while making sure their sum hits an exact target.
+template<typename TGetWeight, typename TArrayType>
+void QuantizeWeights(const uint32 N, const uint32 TargetTotalQuantizedWeight, TArrayType& QuantizedWeights, TGetWeight&& GetWeight)
+{
+	float TotalWeight = 0.0f;
+	for (uint32 i = 0; i < N; i++)
+	{
+		TotalWeight += (float)GetWeight(i);
+	}
+
+	struct FHeapEntry
+	{
+		float Error;
+		uint32 Index;
+	};
+
+	TArray<FHeapEntry, TInlineAllocator<64>> ErrorHeap;
+	QuantizedWeights.SetNum(N);
+	
+	uint32 TotalQuantizedWeight = 0;
+	for (uint32 i = 0; i < N; i++)
+	{
+		const float Weight = ((float)GetWeight(i) * (float)TargetTotalQuantizedWeight) / TotalWeight;
+		const uint32 QuantizedWeight = FMath::RoundToInt(Weight);
+		QuantizedWeights[i] = QuantizedWeight;
+		ErrorHeap.Emplace(FHeapEntry{ (float)QuantizedWeight - Weight, i });
+		TotalQuantizedWeight += QuantizedWeight;
+	}
+
+	if (TotalQuantizedWeight != TargetTotalQuantizedWeight)
+	{
+		// If the weights don't add up to TargetTotalQuantizedWeight exactly, iteratively increment/decrement the weight that introduces the smallest error.
+		const bool bTooSmall = (TotalQuantizedWeight < TargetTotalQuantizedWeight);
+		const int32 Diff = bTooSmall ? 1 : -1;
+
+		auto Predicate = [bTooSmall](const FHeapEntry& A, const FHeapEntry& B)
+			{
+				return bTooSmall ? (A.Error < B.Error) : (A.Error > B.Error);
+			};
+
+		ErrorHeap.Heapify(Predicate);
+			
+		while (TotalQuantizedWeight != TargetTotalQuantizedWeight)
+		{
+			check(ErrorHeap.Num() > 0);
+			FHeapEntry Entry;
+			ErrorHeap.HeapPop(Entry, Predicate, EAllowShrinking::No);
+				
+			QuantizedWeights[Entry.Index] += Diff;
+			TotalQuantizedWeight += Diff;
+		}
+	}
+
+#if DO_CHECK
+	uint32 WeightSum = 0;
+	for (uint32 i = 0; i < N; i++)
+	{
+		uint32 Weight = QuantizedWeights[i];
+		check(Weight <= TargetTotalQuantizedWeight);
+		WeightSum += Weight;
+	}
+	check(WeightSum == TargetTotalQuantizedWeight);
+#endif
+}
+
+
+static void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const Nanite::FCluster& Cluster, int32 BoneWeightPrecision)
 {
 	const uint32 NumClusterVerts	= Cluster.NumVerts;
-	const uint32 MaxBones			= Cluster.Settings.NumBoneInfluences;
+	const uint32 MaxBones			= Cluster.VertexFormat.NumBoneInfluences;
 
 	if (MaxBones == 0)
 		return;
 
 	uint32	MaxVertexInfluences		= 0;
 	uint32	MaxBoneIndex			= 0;
-	uint32	MaxBoneWeight			= 0;
 	bool	bClusterBoneOverflow	= false;
 
 	InfluenceInfo.ClusterBoneInfluences.Reserve(NANITE_MAX_CLUSTER_BONE_INFLUENCES);
+
+	TMap<uint32, float> TotalBoneWeightMap;
+	
+	TArray<uint32, TInlineAllocator<NANITE_MAX_CLUSTER_BONE_INFLUENCES>> NumBoneInfluenceRefs;
+	NumBoneInfluenceRefs.SetNum(NANITE_MAX_CLUSTER_BONE_INFLUENCES);
 
 	for (uint32 i = 0; i < NumClusterVerts; i++)
 	{
 		const FVector3f  LocalPosition	= Cluster.GetPosition(i);
 		const FVector2f* BoneInfluences = Cluster.GetBoneInfluences(i);
-		
+
 		uint32 NumVertexInfluences = 0;
 		for (uint32 j = 0; j < MaxBones; j++)
 		{
 			const uint32 BoneIndex	= (uint32)BoneInfluences[j].X;
-			const uint32 BoneWeight	= (uint32)BoneInfluences[j].Y;
-			const float fBoneWeight = float(BoneWeight) * (1.0f / 65535.0f);	// TODO: Nanite-Skinning: Figure out what is the appropriate normalization weight.
+			const float fBoneWeight = BoneInfluences[j].Y;
+			const uint32 BoneWeight = FMath::RoundToInt(fBoneWeight);
 
 			// Have we reached the end of weights?
 			if (BoneWeight == 0)
@@ -1155,18 +1331,26 @@ static void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const Nanite:
 				break;
 			}
 
+			TotalBoneWeightMap.FindOrAdd(BoneIndex) += fBoneWeight;
+
 			if (!bClusterBoneOverflow)
 			{
 				// Have we seen this bone index already?
 				bool bFound = false;
-				for (FClusterBoneInfluence& ClusterBoneInfluence : InfluenceInfo.ClusterBoneInfluences)
+				for (uint32 InfluenceIndex = 0; InfluenceIndex < (uint32)InfluenceInfo.ClusterBoneInfluences.Num(); InfluenceIndex++)
 				{
+					FClusterBoneInfluence& ClusterBoneInfluence = InfluenceInfo.ClusterBoneInfluences[InfluenceIndex];
+
 					if (ClusterBoneInfluence.BoneIndex == BoneIndex)
 					{
+						NumBoneInfluenceRefs[InfluenceIndex]++;
+
+					#if NANITE_USE_PRECISE_SKINNING_BOUNDS
 						ClusterBoneInfluence.BoundMin	= FVector3f::Min(ClusterBoneInfluence.BoundMin, LocalPosition);
 						ClusterBoneInfluence.BoundMax	= FVector3f::Max(ClusterBoneInfluence.BoundMax, LocalPosition);
 						ClusterBoneInfluence.MinWeight	= FMath::Min(ClusterBoneInfluence.MinWeight, fBoneWeight);
-						ClusterBoneInfluence.MaxWeight	= FMath::Min(ClusterBoneInfluence.MaxWeight, fBoneWeight);
+						ClusterBoneInfluence.MaxWeight	= FMath::Max(ClusterBoneInfluence.MaxWeight, fBoneWeight);
+					#endif
 
 						bFound = true;
 						break;
@@ -1177,12 +1361,16 @@ static void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const Nanite:
 				{
 					if (InfluenceInfo.ClusterBoneInfluences.Num() < NANITE_MAX_CLUSTER_BONE_INFLUENCES)
 					{
+						NumBoneInfluenceRefs[InfluenceInfo.ClusterBoneInfluences.Num()]++;
+
 						FClusterBoneInfluence ClusterBoneInfluence;
 						ClusterBoneInfluence.BoneIndex = BoneIndex;
+					#if NANITE_USE_PRECISE_SKINNING_BOUNDS
 						ClusterBoneInfluence.MinWeight = fBoneWeight;
 						ClusterBoneInfluence.MaxWeight = fBoneWeight;
 						ClusterBoneInfluence.BoundMin = LocalPosition;
 						ClusterBoneInfluence.BoundMax = LocalPosition;
+					#endif
 						InfluenceInfo.ClusterBoneInfluences.Add(ClusterBoneInfluence);
 					}
 					else
@@ -1195,39 +1383,97 @@ static void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const Nanite:
 			}
 				
 			MaxBoneIndex	= FMath::Max(MaxBoneIndex, BoneIndex);
-			MaxBoneWeight	= FMath::Max(MaxBoneWeight, BoneWeight);
 			NumVertexInfluences++;
 		}
 		MaxVertexInfluences = FMath::Max(MaxVertexInfluences, NumVertexInfluences);
 	}
 
+#if NANITE_USE_PRECISE_SKINNING_BOUNDS
+	// Zero MinWeight of any bone that isn't always referenced
+	for (uint32 InfluenceIndex = 0; InfluenceIndex < (uint32)InfluenceInfo.ClusterBoneInfluences.Num(); InfluenceIndex++)
+	{
+		if (NumBoneInfluenceRefs[InfluenceIndex] < NumClusterVerts)
+		{
+			InfluenceInfo.ClusterBoneInfluences[InfluenceIndex].MinWeight = 0.0f;
+		}
+	}
+#endif
+
+	if (TotalBoneWeightMap.Num() > 0)
+	{
+		// Pick the bones with the largest total influence
+		struct FBoneInfluence
+		{
+			uint32 Bone;
+			float Weight;
+		};
+
+		TArray<FBoneInfluence, TInlineAllocator<64>> SortedInfluences;
+		SortedInfluences.Reserve(TotalBoneWeightMap.Num());
+		for (const auto& Pair : TotalBoneWeightMap)
+		{
+			SortedInfluences.Emplace(FBoneInfluence{ Pair.Key, Pair.Value });
+		}
+
+		SortedInfluences.Sort([](const FBoneInfluence& A, const FBoneInfluence& B)
+			{
+				return A.Weight > B.Weight;
+			});
+
+		const uint32 NumElements = (uint32)FMath::Min(SortedInfluences.Num(), NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES);
+		
+		const uint32 TargetTotalQuantizedWeight = 255;
+
+		// Quantize weights to 8 bits
+		TArray<uint32, TInlineAllocator<64>> QuantizedWeights;
+		QuantizeWeights(NumElements, TargetTotalQuantizedWeight, QuantizedWeights,
+			[&SortedInfluences](uint32 Index)
+			{
+				return SortedInfluences[Index].Weight;
+			});
+
+		InfluenceInfo.VoxelBoneInfluences.Reserve(NumElements);
+		for (uint32 i = 0; i < NumElements; i++)
+		{
+			const uint32 Weight = QuantizedWeights[i];
+
+			if (Weight > 0)
+			{
+				const uint32 Weight_BoneIndex = Weight | (SortedInfluences[i].Bone << 8);
+				InfluenceInfo.VoxelBoneInfluences.Add(FPackedVoxelBoneInfluence{ Weight_BoneIndex });
+			}
+		}
+	}
+	
 	InfluenceInfo.NumVertexBoneInfluences	= MaxVertexInfluences;
 	InfluenceInfo.NumVertexBoneIndexBits	= FMath::CeilLogTwo(MaxBoneIndex + 1u);
-	InfluenceInfo.NumVertexBoneWeightBits	= FMath::CeilLogTwo(MaxBoneWeight + 1u);
+	InfluenceInfo.NumVertexBoneWeightBits	= MaxVertexInfluences > 1 ? BoneWeightPrecision : 0u;	// Drop bone weights if only one bone is used
 }
 
-static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& Cluster, int32 NormalPrecision, int32 TangentPrecision, bool bHasTangents, bool bHasColors, uint32 NumTexCoords)
+static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& Cluster, int32 NormalPrecision, int32 TangentPrecision, int32 BoneWeightPrecision)
 {
-	const uint32 NumClusterVerts = Cluster.NumVerts;
-	const uint32 NumClusterTris = Cluster.NumTris;
-	const uint32 MaxBones = Cluster.Settings.NumBoneInfluences;
+	const uint32 NumClusterVerts	= Cluster.NumVerts;
+	const uint32 NumClusterTris		= Cluster.NumTris;
+	const uint32 MaxBones			= Cluster.VertexFormat.NumBoneInfluences;
 
 	FMemory::Memzero(Info);
 
 	// Write triangles indices. Indices are stored in a dense packed bitstream using ceil(log2(NumClusterVerices)) bits per index. The shaders implement unaligned bitstream reads to support this.
-	const uint32 BitsPerIndex = NumClusterVerts > 1 ? (FGenericPlatformMath::FloorLog2(NumClusterVerts - 1) + 1) : 0;
+	const uint32 BitsPerIndex = NumClusterVerts > 1 && NumClusterTris > 1 ? (FGenericPlatformMath::FloorLog2(NumClusterVerts - 1) + 1) : 1;
 	const uint32 BitsPerTriangle = BitsPerIndex + 2 * 5;	// Base index + two 5-bit offsets
 	Info.BitsPerIndex = BitsPerIndex;
 
 	FPageSections& GpuSizes = Info.GpuSizes;
 	GpuSizes.Cluster = sizeof(FPackedCluster);
 	GpuSizes.MaterialTable = CalcMaterialTableSize(Cluster) * sizeof(uint32);
-	GpuSizes.VertReuseBatchInfo = Cluster.MaterialRanges.Num() > 3 ? CalcVertReuseBatchInfoSize(Cluster.MaterialRanges) * sizeof(uint32) : 0;
-	GpuSizes.DecodeInfo = NumTexCoords * sizeof(FPackedUVHeader) + (MaxBones > 0 ? sizeof(FPackedBoneInfluenceHeader) : 0);
+	GpuSizes.VertReuseBatchInfo = Cluster.NumTris && Cluster.MaterialRanges.Num() > 3 ? CalcVertReuseBatchInfoSize(Cluster.MaterialRanges) * sizeof(uint32) : 0;
+	GpuSizes.DecodeInfo = Cluster.VertexFormat.NumTexCoords * sizeof(FPackedUVHeader) + (MaxBones > 0 ? sizeof(FPackedBoneInfluenceHeader) : 0);
 	GpuSizes.Index = (NumClusterTris * BitsPerTriangle + 31) / 32 * 4;
 
+	GpuSizes.BrickData = Cluster.Bricks.Num() * sizeof(FPackedBrick);
+
 #if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
-	const uint32 AttribBytesPerVertex = (3 * sizeof(float) + (bHasTangents ? (4 * sizeof(float)) : 0) + sizeof(uint32) + NumTexCoords * 2 * sizeof(float));
+	const uint32 AttribBytesPerVertex = (3 * sizeof(float) + (Cluster.VertexFormat.bHasTangents ? (4 * sizeof(float)) : 0) + sizeof(uint32) + Cluster.VertexFormat.NumTexCoords * 2 * sizeof(float));
 
 	Info.BitsPerAttribute = AttribBytesPerVertex * 8;
 	Info.ColorMin = FIntVector4(0, 0, 0, 0);
@@ -1243,7 +1489,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& C
 #else
 	Info.BitsPerAttribute = 2 * NormalPrecision;
 
-	if (bHasTangents)
+	if (Cluster.VertexFormat.bHasTangents)
 	{
 		Info.BitsPerAttribute += 1 + TangentPrecision;
 	}
@@ -1258,7 +1504,7 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& C
 	// Vertex colors
 	Info.ColorMode = NANITE_VERTEX_COLOR_MODE_CONSTANT;
 	Info.ColorMin = FIntVector4(255, 255, 255, 255);
-	if (bHasColors)
+	if (Cluster.VertexFormat.bHasColors)
 	{
 		FIntVector4 ColorMin = FIntVector4( 255, 255, 255, 255);
 		FIntVector4 ColorMax = FIntVector4( 0, 0, 0, 0);
@@ -1292,11 +1538,11 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& C
 	}
 
 	const int NumMantissaBits = NANITE_UV_FLOAT_NUM_MANTISSA_BITS;	//TODO: make this a build setting
-	for( uint32 UVIndex = 0; UVIndex < NumTexCoords; UVIndex++ )
+	for( uint32 UVIndex = 0; UVIndex < Cluster.VertexFormat.NumTexCoords; UVIndex++ )
 	{
 		FUintVector2 UVMin = FUintVector2(0xFFFFFFFFu, 0xFFFFFFFFu);
 		FUintVector2 UVMax = FUintVector2(0u, 0u);
-		
+
 		for (uint32 i = 0; i < NumClusterVerts; i++)
 		{
 			const FVector2f& UV = Cluster.GetUVs(i)[UVIndex];
@@ -1322,17 +1568,14 @@ static void CalculateEncodingInfo(FEncodingInfo& Info, const Nanite::FCluster& C
 
 	if (MaxBones > 0)
 	{
-		CalculateInfluences(Info.BoneInfluence, Cluster);
+		CalculateInfluences(Info.BoneInfluence, Cluster, BoneWeightPrecision);
 
 		// TODO: Nanite-Skinning: Make this more compact. Range of indices? Palette of indices? Omit the last weight?
 		const uint32 VertexInfluenceSize	= ( NumClusterVerts * Info.BoneInfluence.NumVertexBoneInfluences * ( Info.BoneInfluence.NumVertexBoneIndexBits + Info.BoneInfluence.NumVertexBoneWeightBits ) + 31) / 32 * 4;
-		const uint32 ClusterInfluenceSize	= Info.BoneInfluence.ClusterBoneInfluences.Num() * sizeof(FClusterBoneInfluence);
-		GpuSizes.BoneInfluence				= VertexInfluenceSize + ClusterInfluenceSize;
+		GpuSizes.BoneInfluence				= VertexInfluenceSize;
 
 		check(GpuSizes.BoneInfluence % 4 == 0);
 	}
-	
-	GpuSizes.ExtendedData = Cluster.ExtendedData.Num() * sizeof(uint32);
 
 	const uint32 PositionBitsPerVertex = Cluster.QuantizedPosBits.X + Cluster.QuantizedPosBits.Y + Cluster.QuantizedPosBits.Z;
 	GpuSizes.Position = (NumClusterVerts * PositionBitsPerVertex + 31) / 32 * 4;
@@ -1345,9 +1588,7 @@ static void CalculateEncodingInfos(
 	const TArray<Nanite::FCluster>& Clusters,
 	int32 NormalPrecision,
 	int32 TangentPrecision,
-	bool bHasTangents,
-	bool bHasColors,
-	uint32 NumTexCoords
+	int32 BoneWeightPrecision
 )
 {
 	uint32 NumClusters = Clusters.Num();
@@ -1356,7 +1597,7 @@ static void CalculateEncodingInfos(
 	ParallelFor(TEXT("NaniteEncode.CalculateEncodingInfos.PF"), Clusters.Num(), 128, 
 		[&](uint32 ClusterIndex)
 		{
-			CalculateEncodingInfo(EncodingInfos[ClusterIndex], Clusters[ClusterIndex], NormalPrecision, TangentPrecision, bHasTangents, bHasColors, NumTexCoords);
+			CalculateEncodingInfo(EncodingInfos[ClusterIndex], Clusters[ClusterIndex], NormalPrecision, TangentPrecision, BoneWeightPrecision);
 		});	
 }
 
@@ -1382,113 +1623,118 @@ static int32 ShortestWrap(int32 Value, uint32 NumBits)
 	check(Value >= MinValue && Value <= MaxValue);
 	return Value;
 }
-static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster, const FEncodingInfo& EncodingInfo, uint32 NumTexCoords,
+static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& Cluster, const FEncodingInfo& EncodingInfo,
 								TArray<uint32>& StripBitmask, TArray<uint8>& IndexData,
 								TArray<uint32>& PageClusterMapData,
 								TArray<uint32>& VertexRefBitmask, TArray<uint16>& VertexRefData,
 								TArray<uint8>& LowByteStream, TArray<uint8>& MidByteStream, TArray<uint8>& HighByteStream,
 								TArray<uint8>& BoneInfluenceStream,
 								const TArrayView<uint32> PageDependencies, const TArray<TMap<FVariableVertex, FVertexMapEntry>>& PageVertexMaps,
-								TMap<FVariableVertex, uint32>& UniqueVertices, uint32& NumCodedVertices, bool bHasTangents)
+								TMap<FVariableVertex, uint32>& UniqueVertices, uint32& NumCodedVertices)
 {
 	const uint32 NumClusterVerts = Cluster.NumVerts;
 	const uint32 NumClusterTris = Cluster.NumTris;
 
 	VertexRefBitmask.AddZeroed(NANITE_MAX_CLUSTER_VERTICES / 32);
-#if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
-	// Disable vertex references in uncompressed mode
-	NumCodedVertices = NumClusterVerts;
-#else
-	// Find vertices from same page we can reference instead of storing duplicates
-	struct FVertexRef
-	{
-		uint32 PageIndex;
-		uint32 LocalClusterIndex;
-		uint32 VertexIndex;
-	};
 
-	TArray<FVertexRef> VertexRefs;
 	TArray<uint32> UniqueToVertexIndex;
-	for (uint32 VertexIndex = 0; VertexIndex < NumClusterVerts; VertexIndex++)
+
+	bool bUseVertexRefs = NumClusterTris > 0 && !NANITE_USE_UNCOMPRESSED_VERTEX_DATA;
+	if( !bUseVertexRefs )
 	{
-		FVariableVertex Vertex;
-		Vertex.Data = &Cluster.Verts[ VertexIndex * Cluster.GetVertSize() ];
-		Vertex.SizeInBytes = Cluster.GetVertSize() * sizeof(float);
-
-		FVertexRef VertexRef = {};
-		bool bFound = false;
-
-		// Look for vertex in parents
-		for (int32 SrcPageIndexIndex = 0; SrcPageIndexIndex < PageDependencies.Num(); SrcPageIndexIndex++)
-		{
-			uint32 SrcPageIndex = PageDependencies[SrcPageIndexIndex];
-			const FVertexMapEntry* EntryPtr = PageVertexMaps[SrcPageIndex].Find(Vertex);
-			if (EntryPtr)
-			{
-				VertexRef = FVertexRef{ (uint32)SrcPageIndexIndex + 1, EntryPtr->LocalClusterIndex, EntryPtr->VertexIndex };
-				bFound = true;
-				break;
-			}
-		}
-
-		if (!bFound)
-		{
-			// Look for vertex in current page
-			uint32* VertexPtr = UniqueVertices.Find(Vertex);
-			if (VertexPtr)
-			{
-				VertexRef = FVertexRef{ 0, (*VertexPtr >> NANITE_MAX_CLUSTER_VERTICES_BITS), *VertexPtr & NANITE_MAX_CLUSTER_VERTICES_MASK };
-				bFound = true;
-			}
-		}
-
-		if(bFound)
-		{
-			VertexRefs.Add(VertexRef);
-			const uint32 BitIndex = (LocalClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) + VertexIndex;
-			VertexRefBitmask[BitIndex >> 5] |= 1u << (BitIndex & 31);
-		}
-		else
-		{
-			uint32 Val = (LocalClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) | (uint32)VertexIndex;
-			UniqueVertices.Add(Vertex, Val);
-			UniqueToVertexIndex.Add(VertexIndex);
-		}
+		NumCodedVertices = NumClusterVerts;
 	}
-	NumCodedVertices = UniqueToVertexIndex.Num();
-
-	struct FClusterRef
+	else
 	{
-		uint32 PageIndex;
-		uint32 ClusterIndex;
+		// Find vertices from same page we can reference instead of storing duplicates
+		struct FVertexRef
+		{
+			uint32 PageIndex;
+			uint32 LocalClusterIndex;
+			uint32 VertexIndex;
+		};
+		TArray<FVertexRef> VertexRefs;
 
-		bool operator==(const FClusterRef& Other) const { return PageIndex == Other.PageIndex && ClusterIndex == Other.ClusterIndex; }
-		bool operator<(const FClusterRef& Other) const { return (PageIndex != Other.PageIndex) ? (PageIndex < Other.PageIndex) : (ClusterIndex == Other.ClusterIndex); }
-	};
+		for (uint32 VertexIndex = 0; VertexIndex < NumClusterVerts; VertexIndex++)
+		{
+			FVariableVertex Vertex;
+			Vertex.Data = &Cluster.Verts[ VertexIndex * Cluster.GetVertSize() ];
+			Vertex.SizeInBytes = Cluster.GetVertSize() * sizeof(float);
 
-	// Make list of unique Page-Cluster pairs
-	TArray<FClusterRef> ClusterRefs;
-	for (const FVertexRef& Ref : VertexRefs)
-		ClusterRefs.AddUnique(FClusterRef{ Ref.PageIndex, Ref.LocalClusterIndex });
+			FVertexRef VertexRef = {};
+			bool bFound = false;
+
+			// Look for vertex in parents
+			for (int32 SrcPageIndexIndex = 0; SrcPageIndexIndex < PageDependencies.Num(); SrcPageIndexIndex++)
+			{
+				uint32 SrcPageIndex = PageDependencies[SrcPageIndexIndex];
+				const FVertexMapEntry* EntryPtr = PageVertexMaps[SrcPageIndex].Find(Vertex);
+				if (EntryPtr)
+				{
+					VertexRef = FVertexRef{ (uint32)SrcPageIndexIndex + 1, EntryPtr->LocalClusterIndex, EntryPtr->VertexIndex };
+					bFound = true;
+					break;
+				}
+			}
+
+			if (!bFound)
+			{
+				// Look for vertex in current page
+				uint32* VertexPtr = UniqueVertices.Find(Vertex);
+				if (VertexPtr)
+				{
+					VertexRef = FVertexRef{ 0, (*VertexPtr >> NANITE_MAX_CLUSTER_VERTICES_BITS), *VertexPtr & NANITE_MAX_CLUSTER_VERTICES_MASK };
+					bFound = true;
+				}
+			}
+
+			if(bFound)
+			{
+				VertexRefs.Add(VertexRef);
+				const uint32 BitIndex = (LocalClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) + VertexIndex;
+				VertexRefBitmask[BitIndex >> 5] |= 1u << (BitIndex & 31);
+			}
+			else
+			{
+				uint32 Val = (LocalClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) | (uint32)VertexIndex;
+				UniqueVertices.Add(Vertex, Val);
+				UniqueToVertexIndex.Add(VertexIndex);
+			}
+		}
+		NumCodedVertices = UniqueToVertexIndex.Num();
+
+		struct FClusterRef
+		{
+			uint32 PageIndex;
+			uint32 ClusterIndex;
+
+			bool operator==(const FClusterRef& Other) const { return PageIndex == Other.PageIndex && ClusterIndex == Other.ClusterIndex; }
+			bool operator<(const FClusterRef& Other) const { return (PageIndex != Other.PageIndex) ? (PageIndex < Other.PageIndex) : (ClusterIndex == Other.ClusterIndex); }
+		};
+
+		// Make list of unique Page-Cluster pairs
+		TArray<FClusterRef> ClusterRefs;
+		for (const FVertexRef& Ref : VertexRefs)
+			ClusterRefs.AddUnique(FClusterRef{ Ref.PageIndex, Ref.LocalClusterIndex });
 	
-	ClusterRefs.Sort();
+		ClusterRefs.Sort();
 
-	for (const FClusterRef& Ref : ClusterRefs)
-	{
-		PageClusterMapData.Add((Ref.PageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | Ref.ClusterIndex);
-	}
+		for (const FClusterRef& Ref : ClusterRefs)
+		{
+			PageClusterMapData.Add((Ref.PageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | Ref.ClusterIndex);
+		}
 
-	// Write vertex refs using Page-Cluster index + vertex index
-	uint32 PrevVertexIndex = 0;
-	for (const FVertexRef& Ref : VertexRefs)
-	{
-		uint32 PageClusterIndex = ClusterRefs.Find(FClusterRef{ Ref.PageIndex, Ref.LocalClusterIndex });
-		check(PageClusterIndex < 256);
-		const uint32 VertexIndexDelta = (Ref.VertexIndex - PrevVertexIndex) & 0xFF;
-		VertexRefData.Add(uint16((PageClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) | EncodeZigZag(ShortestWrap(VertexIndexDelta, 8))));
-		PrevVertexIndex = Ref.VertexIndex;
+		// Write vertex refs using Page-Cluster index + vertex index
+		uint32 PrevVertexIndex = 0;
+		for (const FVertexRef& Ref : VertexRefs)
+		{
+			uint32 PageClusterIndex = ClusterRefs.Find(FClusterRef{ Ref.PageIndex, Ref.LocalClusterIndex });
+			check(PageClusterIndex < 256);
+			const uint32 VertexIndexDelta = (Ref.VertexIndex - PrevVertexIndex) & 0xFF;
+			VertexRefData.Add(uint16((PageClusterIndex << NANITE_MAX_CLUSTER_VERTICES_BITS) | EncodeZigZag(ShortestWrap(VertexIndexDelta, 8))));
+			PrevVertexIndex = Ref.VertexIndex;
+		}
 	}
-#endif
 
 	const uint32 BitsPerIndex = EncodingInfo.BitsPerIndex;
 	
@@ -1531,7 +1777,7 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 		BitWriter_Attribute.PutBits(*(uint32*)&Normal.Y, 32);
 		BitWriter_Attribute.PutBits(*(uint32*)&Normal.Z, 32);
 
-		if(bHasTangents)
+		if(Cluster.VertexFormat.bHasTangents)
 		{
 			const FVector3f TangentX = Cluster.GetTangentX(VertexIndex);
 			BitWriter_Attribute.PutBits(*(uint32*)&TangentX.X, 32);
@@ -1552,7 +1798,7 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 			const FVector2f* UVs = Cluster.GetUVs(VertexIndex);
 			for (uint32 TexCoordIndex = 0; TexCoordIndex < NumTexCoords; TexCoordIndex++)
 			{
-				const FVector2f& UV = UVs[TexCoordIndex];
+				const FVector2f UV = (TexCoordIndex < Cluster.Settings.NumTexCoords) ? UVs[TexCoordIndex] : FVector2f(0.0f);
 				BitWriter_Attribute.PutBits(*(uint32*)&UV.X, 32);
 				BitWriter_Attribute.PutBits(*(uint32*)&UV.Y, 32);
 			}
@@ -1560,21 +1806,26 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 	}
 	BitWriter_Attribute.Flush(sizeof(uint32));
 #else
+	const uint32 NumUniqueToVertices = bUseVertexRefs ? UniqueToVertexIndex.Num() : NumClusterVerts;
 
 	// Generate quantized texture coordinates
-	TArray<FIntVector2, TFixedAllocator<NANITE_MAX_CLUSTER_VERTICES*NANITE_MAX_UVS>> PackedUVs;
-	PackedUVs.AddUninitialized( NumClusterVerts * NumTexCoords );
+	TArray<FIntVector2, TInlineAllocator<NANITE_MAX_CLUSTER_VERTICES*NANITE_MAX_UVS>> PackedUVs;
+	PackedUVs.AddUninitialized( NumClusterVerts * Cluster.VertexFormat.NumTexCoords );
 
 	const uint32 NumMantissaBits = NANITE_UV_FLOAT_NUM_MANTISSA_BITS;
-	for( uint32 UVIndex = 0; UVIndex < NumTexCoords; UVIndex++ )
+	for( uint32 UVIndex = 0; UVIndex < Cluster.VertexFormat.NumTexCoords; UVIndex++ )
 	{
 		const FUVInfo& UVInfo = EncodingInfo.UVs[UVIndex];
 		const uint32 NumTexCoordValuesU = 1u << UVInfo.NumBits.X;
 		const uint32 NumTexCoordValuesV = 1u << UVInfo.NumBits.Y;
 
-		for(uint32 Index : UniqueToVertexIndex)
+		for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 		{
-			const FVector2f& UV = Cluster.GetUVs(Index)[UVIndex];
+			uint32 VertexIndex = LocalVertexIndex;
+			if( bUseVertexRefs )
+				VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+
+			const FVector2f UV = (UVIndex < Cluster.VertexFormat.NumTexCoords) ? Cluster.GetUVs(VertexIndex)[UVIndex] : FVector2f(0.0f);
 
 			uint32 EncodedU = EncodeUVFloat(UV.X, NumMantissaBits);
 			uint32 EncodedV = EncodeUVFloat(UV.Y, NumMantissaBits);
@@ -1586,9 +1837,9 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 			
 			check(EncodedU >= 0 && EncodedU < NumTexCoordValuesU);
 			check(EncodedV >= 0 && EncodedV < NumTexCoordValuesV);
-			PackedUVs[NumClusterVerts * UVIndex + Index].X = (int32)EncodedU;
-			PackedUVs[NumClusterVerts * UVIndex + Index].Y = (int32)EncodedV;
-		}
+			PackedUVs[NumClusterVerts * UVIndex + VertexIndex].X = (int32)EncodedU;
+			PackedUVs[NumClusterVerts * UVIndex + VertexIndex].Y = (int32)EncodedV;
+		}		
 	}
 
 	auto WriteZigZagDelta = [&LowByteStream, &MidByteStream, &HighByteStream](const int32 Delta, const uint32 NumBytes) {
@@ -1614,8 +1865,6 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 		}
 	};
 
-	const uint32 NumUniqueToVertices = UniqueToVertexIndex.Num();
-
 	const uint32 BytesPerPositionComponent = (FMath::Max3(Cluster.QuantizedPosBits.X, Cluster.QuantizedPosBits.Y, Cluster.QuantizedPosBits.Z) + 7) / 8;
 	const uint32 BytesPerNormalComponent = (EncodingInfo.NormalPrecision + 7) / 8;
 	const uint32 BytesPerTangentComponent = (EncodingInfo.TangentPrecision + 1 + 7) / 8;
@@ -1625,7 +1874,9 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 	// Position
 	for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 	{
-		const uint32 VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+		uint32 VertexIndex = LocalVertexIndex;
+		if( bUseVertexRefs )
+			VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
 
 		const FIntVector& Position = Cluster.QuantizedPositions[VertexIndex];
 		FIntVector PositionDelta = Position - PrevPosition;
@@ -1642,12 +1893,15 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 
 	FIntPoint PrevNormal = FIntPoint::ZeroValue;
 
-	uint32 PackedNormals[NANITE_MAX_CLUSTER_VERTICES];
+	TArray< uint32, TInlineAllocator<NANITE_MAX_CLUSTER_VERTICES> > PackedNormals;
+	PackedNormals.AddUninitialized( NumClusterVerts );
 
 	// Normal
 	for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 	{
-		const uint32 VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+		uint32 VertexIndex = LocalVertexIndex;
+		if( bUseVertexRefs )
+			VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
 
 		const uint32 PackedNormal = PackNormal(Cluster.GetNormal(VertexIndex), EncodingInfo.NormalPrecision);
 		const FIntPoint Normal = FIntPoint(PackedNormal & ((1u << EncodingInfo.NormalPrecision) - 1u), PackedNormal >> EncodingInfo.NormalPrecision);
@@ -1664,12 +1918,15 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 
 
 	// Tangent
-	if (bHasTangents)
+	if (Cluster.VertexFormat.bHasTangents)
 	{
 		uint32 PrevTangentBits = 0u;
 		for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 		{
-			const uint32 VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+			uint32 VertexIndex = LocalVertexIndex;
+			if( bUseVertexRefs )
+				VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+
 			const uint32 PackedTangentZ = PackedNormals[LocalVertexIndex];
 
 			FVector3f TangentX = Cluster.GetTangentX(VertexIndex);
@@ -1702,7 +1959,10 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 		FIntVector4 PrevColor = FIntVector4(0);
 		for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 		{
-			const uint32 VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+			uint32 VertexIndex = LocalVertexIndex;
+			if( bUseVertexRefs )
+				VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+
 			const FColor Color = Cluster.GetColor(VertexIndex).ToFColor(false);
 			const FIntVector4 ColorValue = FIntVector4(Color.R, Color.G, Color.B, Color.A) - EncodingInfo.ColorMin;
 			FIntVector4 ColorDelta = ColorValue - PrevColor;
@@ -1722,7 +1982,7 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 	}
 		
 	// UV
-	for (uint32 TexCoordIndex = 0; TexCoordIndex < NumTexCoords; TexCoordIndex++)
+	for (uint32 TexCoordIndex = 0; TexCoordIndex < Cluster.VertexFormat.NumTexCoords; TexCoordIndex++)
 	{
 		const int32 NumTexCoordBitsU = EncodingInfo.UVs[TexCoordIndex].NumBits.X;
 		const int32 NumTexCoordBitsV = EncodingInfo.UVs[TexCoordIndex].NumBits.Y;
@@ -1731,7 +1991,10 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 		FIntVector2 PrevUV = FIntVector2::ZeroValue;
 		for (uint32 LocalVertexIndex = 0; LocalVertexIndex < NumUniqueToVertices; LocalVertexIndex++)
 		{
-			const uint32 VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+			uint32 VertexIndex = LocalVertexIndex;
+			if( bUseVertexRefs )
+				VertexIndex = UniqueToVertexIndex[LocalVertexIndex];
+
 			const FIntVector2 UV = PackedUVs[NumClusterVerts * TexCoordIndex + VertexIndex];
 
 			FIntVector2 UVDelta = UV - PrevUV;
@@ -1757,13 +2020,17 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 				const uint32 BoneIndex = (uint32)BoneInfluences[j].X;
 				const uint32 BoneWeight = (uint32)BoneInfluences[j].Y;
 				BitWriter.PutBits(BoneWeight ? BoneIndex : 0u,	EncodingInfo.BoneInfluence.NumVertexBoneIndexBits);
-				BitWriter.PutBits(BoneWeight,					EncodingInfo.BoneInfluence.NumVertexBoneWeightBits);
+				
+				if(EncodingInfo.BoneInfluence.NumVertexBoneWeightBits > 0)
+				{
+					BitWriter.PutBits(BoneWeight, EncodingInfo.BoneInfluence.NumVertexBoneWeightBits);
+				}
 			}
 		}
 		BitWriter.Flush(sizeof(uint32));
 
-		BoneInfluenceStream.Append((uint8*)EncodingInfo.BoneInfluence.ClusterBoneInfluences.GetData(),
-									EncodingInfo.BoneInfluence.ClusterBoneInfluences.Num() * sizeof(FClusterBoneInfluence));
+		static_assert(sizeof(FClusterBoneInfluence) % 4 == 0, "sizeof(FClusterBoneInfluence) must be a multiple of 4");	// shader assumes multiple of 4
+		static_assert(sizeof(FPackedVoxelBoneInfluence) % 4 == 0, "sizeof(FPackedVoxelBoneInfluence) must be a multiple of 4");
 	}
 
 
@@ -1775,6 +2042,7 @@ static void EncodeGeometryData(	const uint32 LocalClusterIndex, const FCluster& 
 static TArray<uint32> CalculateClusterGroupPermutation( const TArray< FClusterGroup >& ClusterGroups )
 {
 	struct FClusterGroupSortEntry {
+		int32	AssemblyPartIndex;
 		int32	MipLevel;
 		uint32	MortonXYZ;
 		uint32	OldIndex;
@@ -1804,6 +2072,7 @@ static TArray<uint32> CalculateClusterGroupPermutation( const TArray< FClusterGr
 		uint32 Y = FMath::Clamp( (int32)ScaledCenter.Y, 0, 1023 );
 		uint32 Z = FMath::Clamp( (int32)ScaledCenter.Z, 0, 1023 );
 
+		SortEntry.AssemblyPartIndex = ClusterGroup.AssemblyPartIndex;
 		SortEntry.MipLevel = ClusterGroup.MipLevel;
 		SortEntry.MortonXYZ = ( FMath::MortonCode3(Z) << 2 ) | ( FMath::MortonCode3(Y) << 1 ) | FMath::MortonCode3(X);
 		if ((ClusterGroup.MipLevel & 1) != 0)
@@ -1814,6 +2083,8 @@ static TArray<uint32> CalculateClusterGroupPermutation( const TArray< FClusterGr
 	}
 
 	ClusterGroupSortEntries.Sort( []( const FClusterGroupSortEntry& A, const FClusterGroupSortEntry& B ) {
+		if (A.AssemblyPartIndex != B.AssemblyPartIndex)
+			return A.AssemblyPartIndex < B.AssemblyPartIndex;
 		if( A.MipLevel != B.MipLevel )
 			return A.MipLevel > B.MipLevel;
 		return A.MortonXYZ < B.MortonXYZ;
@@ -1841,32 +2112,62 @@ static void SortGroupClusters(TArray<FClusterGroup>& ClusterGroups, const TArray
 	}
 }
 
-/*
-	Build streaming pages
-	Page layout:
-		Fixup Chunk (Only loaded to CPU memory)
-		FPackedCluster
-		MaterialRangeTable
-		GeometryData
-*/
+static bool TryAddClusterToPage(FPage& Page, const FCluster& Cluster, const FEncodingInfo& EncodingInfo, bool bRootPage)
+{
+	FPage UpdatedPage = Page;
+
+	UpdatedPage.NumClusters++;
+	UpdatedPage.GpuSizes += EncodingInfo.GpuSizes;
+
+	// Calculate sizes that don't just depend on the individual cluster
+	if(Cluster.NumTris != 0)
+	{
+		UpdatedPage.MaxClusterBoneInfluences = FMath::Max(UpdatedPage.MaxClusterBoneInfluences, (uint32)EncodingInfo.BoneInfluence.ClusterBoneInfluences.Num());
+	}
+	else
+	{
+		UpdatedPage.MaxVoxelBoneInfluences = FMath::Max(UpdatedPage.MaxVoxelBoneInfluences, (uint32)EncodingInfo.BoneInfluence.VoxelBoneInfluences.Num());
+	}
+	
+	UpdatedPage.GpuSizes.ClusterBoneInfluence = UpdatedPage.NumClusters * UpdatedPage.MaxClusterBoneInfluences * sizeof(FClusterBoneInfluence);
+	UpdatedPage.GpuSizes.VoxelBoneInfluence = UpdatedPage.NumClusters * UpdatedPage.MaxVoxelBoneInfluences * sizeof(FPackedVoxelBoneInfluence);
+
+	if (UpdatedPage.GpuSizes.GetTotal() <= (bRootPage ? NANITE_ROOT_PAGE_GPU_SIZE : NANITE_STREAMING_PAGE_GPU_SIZE) &&
+		UpdatedPage.NumClusters <= (bRootPage ? NANITE_ROOT_PAGE_MAX_CLUSTERS : NANITE_STREAMING_PAGE_MAX_CLUSTERS))
+	{
+		Page = UpdatedPage;
+		return true;
+	}
+
+	return false;
+}
 
 static void AssignClustersToPages(
-	TArray< FClusterGroup >& ClusterGroups,
-	TArray< FCluster >& Clusters,
-	const TArray< FEncodingInfo >& EncodingInfos,
+	FClusterDAG& ClusterDAG,
+	const TArray<FEncodingInfo>& EncodingInfos,
 	TArray<FPage>& Pages,
 	TArray<FClusterGroupPart>& Parts,
-	const uint32 MaxRootPages
+	TArray<FClusterGroupPartInstance>& PartInstances,
+	const uint32 MaxRootPages,
+	FBoxSphereBounds3f& OutFinalBounds
 	)
 {
 	check(Pages.Num() == 0);
 	check(Parts.Num() == 0);
+	check(PartInstances.Num() == 0);
+
+	TArray<FCluster>& Clusters = ClusterDAG.Clusters;
+	TArray<FClusterGroup>& ClusterGroups = ClusterDAG.Groups;
 
 	const uint32 NumClusterGroups = ClusterGroups.Num();
 	Pages.AddDefaulted();
 
 	SortGroupClusters(ClusterGroups, Clusters);
 	TArray<uint32> ClusterGroupPermutation = CalculateClusterGroupPermutation(ClusterGroups);
+
+	OutFinalBounds.Origin		= ClusterDAG.TotalBounds.GetCenter();
+	OutFinalBounds.BoxExtent	= ClusterDAG.TotalBounds.GetExtent();
+	OutFinalBounds.SphereRadius = 0.0f;
 
 	for (uint32 i = 0; i < NumClusterGroups; i++)
 	{
@@ -1887,12 +2188,16 @@ static void AssignClustersToPages(
 			// Add to page
 			FPage* Page = &Pages.Top();
 			bool bRootPage =  (Pages.Num() - 1u) < MaxRootPages;
-			if (Page->GpuSizes.GetTotal() + EncodingInfo.GpuSizes.GetTotal() > (bRootPage ? NANITE_ROOT_PAGE_GPU_SIZE : NANITE_STREAMING_PAGE_GPU_SIZE) ||
-				Page->NumClusters + 1 > (bRootPage ? NANITE_ROOT_PAGE_MAX_CLUSTERS : NANITE_STREAMING_PAGE_MAX_CLUSTERS))
+
+			// Try adding cluster to current page
+			if (!TryAddClusterToPage(*Page, Cluster, EncodingInfo, bRootPage))
 			{
-				// Page is full. Need to start a new one
+				// Page is full. Start a new page.
 				Pages.AddDefaulted();
 				Page = &Pages.Top();
+
+				bool bResult = TryAddClusterToPage(*Page, Cluster, EncodingInfo, bRootPage);
+				check(bResult);
 			}
 			
 			// Start a new part?
@@ -1915,7 +2220,7 @@ static void AssignClustersToPages(
 			FClusterGroupPart& Part = Parts.Last();
 			if (Part.Clusters.Num() == 0)
 			{
-				Part.PageClusterOffset = Page->NumClusters;
+				Part.PageClusterOffset = Page->NumClusters - 1;
 				Part.PageIndex = PageIndex;
 			}
 			Part.Clusters.Add(ClusterIndex);
@@ -1927,9 +2232,6 @@ static void AssignClustersToPages(
 			{
 				GroupStartPage = PageIndex;
 			}
-			
-			Page->GpuSizes += EncodingInfo.GpuSizes;
-			Page->NumClusters++;
 		}
 
 		Group.PageIndexStart = GroupStartPage;
@@ -1938,18 +2240,81 @@ static void AssignClustersToPages(
 		check(Group.PageIndexNum <= NANITE_MAX_GROUP_PARTS_MASK);
 	}
 
-	// Recalculate bounds for group parts
+	// Generate group part instances and calculate their bounds
+	uint32 ClusterGroupPartIndex = 0;
 	for (FClusterGroupPart& Part : Parts)
 	{
 		check(Part.Clusters.Num() <= NANITE_MAX_CLUSTERS_PER_GROUP);
 		check(Part.PageIndex < (uint32)Pages.Num());
 
-		FBounds3f Bounds;
-		for (uint32 ClusterIndex : Part.Clusters)
+		Part.FirstInstanceIndex = PartInstances.Num();
+		Part.NumInstances = 0;
+
+		const FClusterGroup& Group = ClusterGroups[Part.GroupIndex];
+		if (Group.AssemblyPartIndex == INDEX_NONE)
 		{
-			Bounds += Clusters[ClusterIndex].Bounds;
+			FBounds3f Bounds;
+			for (uint32 ClusterIndex : Part.Clusters)
+			{
+				Bounds += Clusters[ClusterIndex].Bounds;
+
+				const FSphere3f SphereBounds = Clusters[ClusterIndex].SphereBounds;
+				const float Radius = (SphereBounds.Center - OutFinalBounds.Origin).Length() + SphereBounds.W;
+				OutFinalBounds.SphereRadius = FMath::Max(OutFinalBounds.SphereRadius, Radius);
+			}
+
+			PartInstances.Add(
+				{
+					.PartIndex = ClusterGroupPartIndex,
+					.AssemblyTransformIndex = MAX_uint32,
+					.Bounds = Bounds
+				}
+			);
+			++Part.NumInstances;
 		}
-		Part.Bounds = Bounds;
+		else
+		{
+			
+			const FAssemblyPartData& AssemblyPart = ClusterDAG.AssemblyPartData[Group.AssemblyPartIndex];
+			for (uint32 TransformIndex = 0; TransformIndex < AssemblyPart.NumTransforms; ++TransformIndex)
+			{
+				// Calculate the bounds of all clusters in their instanced location
+				const uint32 AssemblyTransformIndex = AssemblyPart.FirstTransform + TransformIndex;
+				const FMatrix44f& Transform = ClusterDAG.AssemblyTransforms[AssemblyTransformIndex];
+				const FVector3f AbsBasisX = FVector3f(Transform.M[0][0], Transform.M[0][1], Transform.M[0][2]).GetAbs();
+				const FVector3f AbsBasisY = FVector3f(Transform.M[1][0], Transform.M[1][1], Transform.M[1][2]).GetAbs();
+				const FVector3f AbsBasisZ = FVector3f(Transform.M[2][0], Transform.M[2][1], Transform.M[2][2]).GetAbs();
+
+				FBounds3f Bounds;
+				for (uint32 ClusterIndex : Part.Clusters)
+				{
+					Bounds += Clusters[ClusterIndex].Bounds;
+					
+					FSphere3f SphereBounds = Clusters[ClusterIndex].SphereBounds.TransformBy(Transform);
+					const float Radius = (SphereBounds.Center - OutFinalBounds.Origin).Length() + SphereBounds.W;
+					OutFinalBounds.SphereRadius = FMath::Max(OutFinalBounds.SphereRadius, Radius);
+				}
+
+				const FVector3f Center = Transform.TransformPosition(FVector3f(Bounds.GetCenter()));
+				
+				FVector3f Extent = Bounds.GetExtent();
+				Extent = Extent.X * AbsBasisX + Extent.Y * AbsBasisY + Extent.Z * AbsBasisZ;
+
+				Bounds.Min = FVector4f(Center - Extent, 0.0f);
+				Bounds.Max = FVector4f(Center + Extent, 0.0f);
+
+				PartInstances.Add(
+					{
+						.PartIndex = ClusterGroupPartIndex,
+						.AssemblyTransformIndex = AssemblyTransformIndex,
+						.Bounds = Bounds
+					}
+				);
+				++Part.NumInstances;
+			}
+		}
+
+		++ClusterGroupPartIndex;
 	}
 }
 
@@ -2027,7 +2392,7 @@ static uint32 MarkRelativeEncodingPagesRecursive(TArray<FPage>& Pages, TArray<ui
 	return Depth;
 }
 
-static uint32 MarkRelativeEncodingPages(const FResources& Resources, TArray<FPage>& Pages, const TArray<FClusterGroup>& Groups, const TArray<FClusterGroupPart>& Parts)
+static uint32 MarkRelativeEncodingPages(const FResources& Resources, TArray<FPage>& Pages, const TArray<FClusterGroup>& Groups)
 {
 	const uint32 NumPages = Resources.PageStreamingStates.Num();
 
@@ -2092,6 +2457,23 @@ static uint32 MarkRelativeEncodingPages(const FResources& Resources, TArray<FPag
 	return NumRelativeEncodingPages;
 }
 
+
+template<typename TLambda>
+void ProcessPageClusters(const FPage& Page, const TArray<FClusterGroupPart>& Parts, TLambda&& Lambda)
+{
+	uint32 LocalClusterIndex = 0;
+	for (uint32 PartIndex = 0; PartIndex < Page.PartsNum; PartIndex++)
+	{
+		const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + PartIndex];
+		for (uint32 i = 0; i < (uint32)Part.Clusters.Num(); i++)
+		{
+			Lambda(LocalClusterIndex, Part.Clusters[i]);
+			LocalClusterIndex++;
+		}
+	}
+	check(LocalClusterIndex == Page.NumClusters);
+}
+
 static TArray<TMap<FVariableVertex, FVertexMapEntry>> BuildVertexMaps(const TArray<FPage>& Pages, const TArray<FCluster>& Clusters, const TArray<FClusterGroupPart>& Parts)
 {
 	TArray<TMap<FVariableVertex, FVertexMapEntry>> VertexMaps;
@@ -2100,41 +2482,35 @@ static TArray<TMap<FVariableVertex, FVertexMapEntry>> BuildVertexMaps(const TArr
 	ParallelFor( TEXT("NaniteEncode.BuildVertexMaps.PF"), Pages.Num(), 1, [&VertexMaps, &Pages, &Clusters, &Parts](int32 PageIndex)
 	{
 		const FPage& Page = Pages[PageIndex];
-		for (uint32 i = 0; i < Page.PartsNum; i++)
+		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 		{
-			const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
-			for (uint32 j = 0; j < (uint32)Part.Clusters.Num(); j++)
-			{
-				const uint32 ClusterIndex = Part.Clusters[j];
-				const uint32 LocalClusterIndex = Part.PageClusterOffset + j;
-				const FCluster& Cluster = Clusters[ClusterIndex];
+			const FCluster& Cluster = Clusters[ClusterIndex];
 
-				for (uint32 VertexIndex = 0; VertexIndex < Cluster.NumVerts; VertexIndex++)
-				{
-					FVariableVertex Vertex;
-					Vertex.Data = &Cluster.Verts[VertexIndex * Cluster.GetVertSize()];
-					Vertex.SizeInBytes = Cluster.GetVertSize() * sizeof(float);
-					FVertexMapEntry Entry;
-					Entry.LocalClusterIndex = LocalClusterIndex;
-					Entry.VertexIndex = VertexIndex;
-					VertexMaps[PageIndex].Add(Vertex, Entry);
-				}
+			for (uint32 VertexIndex = 0; VertexIndex < Cluster.NumVerts; VertexIndex++)
+			{
+				FVariableVertex Vertex;
+				Vertex.Data = &Cluster.Verts[VertexIndex * Cluster.GetVertSize()];
+				Vertex.SizeInBytes = Cluster.GetVertSize() * sizeof(float);
+				FVertexMapEntry Entry;
+				Entry.LocalClusterIndex = LocalClusterIndex;
+				Entry.VertexIndex = VertexIndex;
+				VertexMaps[PageIndex].Add(Vertex, Entry);
 			}
-		}
+		});
 	});
 	return VertexMaps;
 }
 
-static void WritePages(	FResources& Resources,
-						TArray<FPage>& Pages,
-						const TArray<FClusterGroup>& Groups,
-						const TArray<FClusterGroupPart>& Parts,
-						TArray<FCluster>& Clusters,
-						const TArray<FEncodingInfo>& EncodingInfos,
-						const bool bHasSkinning,
-						const bool bHasTangents,
-						const uint32 NumTexCoords,
-						uint32* OutTotalGPUSize)
+static void WritePages(
+	FResources& Resources,
+	TArray<FPage>& Pages,
+	const TArray<FClusterGroup>& Groups,
+	const TArray<FClusterGroupPart>& Parts,
+	const TArray<FClusterGroupPartInstance>& PartInstances,
+	TArray<FCluster>& Clusters,
+	const TArray<FEncodingInfo>& EncodingInfos,
+	const bool bHasSkinning,
+	uint32* OutTotalGPUSize)
 {
 	check(Resources.PageStreamingStates.Num() == 0);
 
@@ -2143,32 +2519,9 @@ static void WritePages(	FResources& Resources,
 	const uint32 NumPages = Pages.Num();
 	Resources.PageStreamingStates.SetNum(NumPages);
 
-	uint32 NumReferencedClusters = 0;
-	TArray<FFixupChunk> FixupChunks;
-	FixupChunks.SetNum(NumPages);
-	for (uint32 PageIndex = 0; PageIndex < NumPages; PageIndex++)
-	{
-		const FPage& Page = Pages[PageIndex];
-		NumReferencedClusters += Page.NumClusters;
-
-		FFixupChunk& FixupChunk = FixupChunks[PageIndex];
-		FixupChunk.Header.Magic = NANITE_FIXUP_MAGIC;	
-		FixupChunk.Header.NumClusters = uint16(Page.NumClusters);
-
-		uint32 NumHierarchyFixups = 0;
-		for (uint32 i = 0; i < Page.PartsNum; i++)
-		{
-			const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
-			NumHierarchyFixups += Groups[Part.GroupIndex].PageIndexNum;
-		}
-
-		FixupChunk.Header.NumHierachyFixups = uint16(NumHierarchyFixups);	// NumHierarchyFixups must be set before writing cluster fixups
-	}
-
-	check(NumReferencedClusters <= (uint32)Clusters.Num());	// There can be unused clusters when trim is used
-	Resources.NumClusters = NumReferencedClusters;
-
 	// Add external fixups to pages
+	TArray<TArray<FClusterFixup>> ClusterFixupsPerPage;
+	ClusterFixupsPerPage.SetNum(NumPages);
 	for (const FClusterGroupPart& Part : Parts)
 	{
 		check(Part.PageIndex < NumPages);
@@ -2196,12 +2549,40 @@ static void WritePages(	FResources& Resources,
 				for (uint32 i = 0; i < GeneratingGroup.PageIndexNum; i++)
 				{
 					//TODO: Implement some sort of FFixupPart to not redundantly store PageIndexStart/PageIndexNum?
-					FFixupChunk& FixupChunk = FixupChunks[GeneratingGroup.PageIndexStart + i];
-					FixupChunk.GetClusterFixup(FixupChunk.Header.NumClusterFixups++) = ClusterFixup;
+					ClusterFixupsPerPage[GeneratingGroup.PageIndexStart + i].Add(ClusterFixup);
 				}
 			}
 		}
 	}
+
+	uint32 NumReferencedClusters = 0;
+	FFixupChunkBuffer FixupChunks;
+	FixupChunks.Reserve(NumPages);
+	for (uint32 PageIndex = 0; PageIndex < NumPages; PageIndex++)
+	{
+		const FPage& Page = Pages[PageIndex];
+		NumReferencedClusters += Page.NumClusters;
+
+		uint32 NumHierarchyFixups = 0;
+		for (uint32 i = 0; i < Page.PartsNum; i++)
+		{
+			const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
+			const FClusterGroup& Group = Groups[Part.GroupIndex];
+			NumHierarchyFixups += Group.PageIndexNum * Part.NumInstances;
+		}
+
+		// Allocate fixup chunk and write cluster fixups
+		const TArray<FClusterFixup>& ClusterFixups = ClusterFixupsPerPage[PageIndex];
+		const uint32 NumClusterFixups = ClusterFixups.Num();
+		FFixupChunk& FixupChunk = FixupChunks.Add_GetRef(Page.NumClusters, NumHierarchyFixups, NumClusterFixups);
+		for (uint32 i = 0; i < NumClusterFixups; ++i)
+		{
+			FixupChunk.GetClusterFixup(i) = ClusterFixups[i];
+		}
+	}
+
+	check(NumReferencedClusters <= (uint32)Clusters.Num());	// There can be unused clusters when trim is used
+	Resources.NumClusters = NumReferencedClusters;
 
 	// Generate page dependencies
 	for (uint32 PageIndex = 0; PageIndex < NumPages; PageIndex++)
@@ -2240,13 +2621,13 @@ static void WritePages(	FResources& Resources,
 
 	auto PageVertexMaps = BuildVertexMaps(Pages, Clusters, Parts);
 
-	const uint32 NumRelativeEncodingPages = MarkRelativeEncodingPages(Resources, Pages, Groups, Parts);
+	const uint32 NumRelativeEncodingPages = MarkRelativeEncodingPages(Resources, Pages, Groups);
 	
 	// Process pages
 	TArray< TArray<uint8> > PageResults;
 	PageResults.SetNum(NumPages);
 
-	ParallelFor(TEXT("NaniteEncode.BuildPages.PF"), NumPages, 1, [&Resources, &Pages, &Groups, &Parts, &Clusters, &EncodingInfos, &FixupChunks, &PageVertexMaps, &PageResults, bHasSkinning, bHasTangents, NumTexCoords](int32 PageIndex)
+	ParallelFor(TEXT("NaniteEncode.BuildPages.PF"), NumPages, 1, [&Resources, &Pages, &Groups, &Parts, &PartInstances, &Clusters, &EncodingInfos, &FixupChunks, &PageVertexMaps, &PageResults, bHasSkinning](int32 PageIndex)
 	{
 		const FPage& Page = Pages[PageIndex];
 		FFixupChunk& FixupChunk = FixupChunks[PageIndex];
@@ -2267,7 +2648,7 @@ static void WritePages(	FResources& Resources,
 				uint32 PageDependencyNum = Group.PageIndexNum;
 				RemoveRootPagesFromRange(PageDependencyStart, PageDependencyNum, Resources.NumRootPages);
 
-				// Add fixups to all parts of the group
+				// Add fixups to all part instances of the group
 				for (uint32 j = 0; j < Group.PageIndexNum; j++)
 				{
 					const FPage& Page2 = Pages[Group.PageIndexStart + j];
@@ -2276,14 +2657,18 @@ static void WritePages(	FResources& Resources,
 						const FClusterGroupPart& Part2 = Parts[Page2.PartsStartIndex + k];
 						if (Part2.GroupIndex == Part.GroupIndex)
 						{
-							const uint32 GlobalHierarchyNodeIndex = HierarchyRootOffset + Part2.HierarchyNodeIndex;
-							FixupChunk.GetHierarchyFixup(NumHierarchyFixups++) = FHierarchyFixup(Part2.PageIndex, GlobalHierarchyNodeIndex, Part2.HierarchyChildIndex, Part2.PageClusterOffset, PageDependencyStart, PageDependencyNum);
+							for (uint32 InstanceIndex = 0; InstanceIndex < Part2.NumInstances; ++InstanceIndex)
+							{
+								const FClusterGroupPartInstance& PartInstance = PartInstances[Part2.FirstInstanceIndex + InstanceIndex];
+								const uint32 GlobalHierarchyNodeIndex = HierarchyRootOffset + PartInstance.HierarchyNodeIndex;
+								FixupChunk.GetHierarchyFixup(NumHierarchyFixups++) = FHierarchyFixup(Part2.PageIndex, GlobalHierarchyNodeIndex, PartInstance.HierarchyChildIndex, Part2.PageClusterOffset, PageDependencyStart, PageDependencyNum);
+							}
 							break;
 						}
 					}
 				}
 			}
-			check(NumHierarchyFixups == FixupChunk.Header.NumHierachyFixups);
+			check(NumHierarchyFixups == FixupChunk.Header.NumHierarchyFixups);
 		}
 
 		// Pack clusters and generate material range data
@@ -2294,6 +2679,7 @@ static void WritePages(	FResources& Resources,
 		TArray<uint8>				CombinedIndexData;
 		TArray<uint8>				CombinedAttributeData;
 		TArray<uint8>				BoneInfluenceData;
+		TArray<uint8>				BrickData;
 		TArray<uint32>				ExtendedData;
 		TArray<uint32>				MaterialRangeData;
 		TArray<uint32>				VertReuseBatchInfo;
@@ -2331,88 +2717,98 @@ static void WritePages(	FResources& Resources,
 		FPageSections GpuSectionOffsets = Page.GpuSizes.GetOffsets();
 		TMap<FVariableVertex, uint32> UniqueVertices;
 
-		for (uint32 i = 0; i < Page.PartsNum; i++)
+		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 		{
-			const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
-			for (uint32 j = 0; j < (uint32)Part.Clusters.Num(); j++)
+			const FCluster& Cluster = Clusters[ClusterIndex];
+			const FEncodingInfo& EncodingInfo = EncodingInfos[ClusterIndex];
+
+			FPackedCluster& PackedCluster = PackedClusters[LocalClusterIndex];
+			PackCluster(PackedCluster, Cluster, EncodingInfos[ClusterIndex], Cluster.VertexFormat.bHasTangents, Cluster.VertexFormat.NumTexCoords);
+
+			check((GpuSectionOffsets.Index & 3) == 0);
+			check((GpuSectionOffsets.Position & 3) == 0);
+			check((GpuSectionOffsets.Attribute & 3) == 0);
+			PackedCluster.SetIndexOffset(GpuSectionOffsets.Index);
+			PackedCluster.SetPositionOffset(GpuSectionOffsets.Position);
+			PackedCluster.SetAttributeOffset(GpuSectionOffsets.Attribute);
+			PackedCluster.SetDecodeInfoOffset(GpuSectionOffsets.DecodeInfo);
+			PackedCluster.SetHasSkinning(bHasSkinning);
+
+			if(bHasSkinning)
 			{
-				const uint32 ClusterIndex = Part.Clusters[j];
-				const FCluster& Cluster = Clusters[ClusterIndex];
-				const FEncodingInfo& EncodingInfo = EncodingInfos[ClusterIndex];
-
-				const uint32 LocalClusterIndex = Part.PageClusterOffset + j;
-				FPackedCluster& PackedCluster = PackedClusters[LocalClusterIndex];
-				PackCluster(PackedCluster, Cluster, EncodingInfos[ClusterIndex], bHasTangents, NumTexCoords);
-
-				check((GpuSectionOffsets.Index & 3) == 0);
-				check((GpuSectionOffsets.Position & 3) == 0);
-				check((GpuSectionOffsets.Attribute & 3) == 0);
-				PackedCluster.SetIndexOffset(GpuSectionOffsets.Index);
-				PackedCluster.SetPositionOffset(GpuSectionOffsets.Position);
-				PackedCluster.SetAttributeOffset(GpuSectionOffsets.Attribute);
-				PackedCluster.SetDecodeInfoOffset(GpuSectionOffsets.DecodeInfo);
-				PackedCluster.SetHasSkinning(bHasSkinning);
-
-				if(bHasSkinning)
-				{
-					FPackedBoneInfluenceHeader& PackedBoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
-					PackBoneInfluenceHeader(PackedBoneInfluenceHeader, EncodingInfo.BoneInfluence);
-					check((GpuSectionOffsets.BoneInfluence & 3) == 0);
-					PackedBoneInfluenceHeader.SetDataOffset(GpuSectionOffsets.BoneInfluence);
-				}
-
-				if( Cluster.ExtendedData.Num() )
-				{
-					// No effect if unused
-					SetBits(PackedCluster.ExtendedDataOffset_Num, GpuSectionOffsets.ExtendedData, 22, 0);
-					SetBits(PackedCluster.ExtendedDataOffset_Num, Cluster.ExtendedData.Num(), 10, 22);
-					ExtendedData.Append( Cluster.ExtendedData );
-				}
-
-				PackedCluster.PackedMaterialInfo = PackMaterialInfo(Cluster, MaterialRangeData, MaterialTableStartOffsetInDwords);
-				
-				{
-					TArray<uint32> LocalVertReuseBatchInfo;
-					PackVertReuseBatchInfo(MakeArrayView(Cluster.MaterialRanges), LocalVertReuseBatchInfo);
-	
-					PackedCluster.SetVertResourceBatchInfo(LocalVertReuseBatchInfo, GpuSectionOffsets.VertReuseBatchInfo, Cluster.MaterialRanges.Num());
-					if (Cluster.MaterialRanges.Num() > 3)
-					{
-						VertReuseBatchInfo.Append(MoveTemp(LocalVertReuseBatchInfo));
-					}
-				}
-				
-				GpuSectionOffsets += EncodingInfo.GpuSizes;
-
-				const uint32 PrevLow = LowByteStream.Num();
-				const uint32 PrevMid = MidByteStream.Num();
-				const uint32 PrevHigh = HighByteStream.Num();
-
-				const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[PageIndex];
-				const uint32 DependenciesNum = (PageStreamingState.Flags & NANITE_PAGE_FLAG_RELATIVE_ENCODING) ? PageStreamingState.DependenciesNum : 0u;
-				const TArrayView<uint32> PageDependencies = TArrayView<uint32>(Resources.PageDependencies.GetData() + PageStreamingState.DependenciesStart, DependenciesNum);
-				const uint32 PrevPageClusterPairs = CombinedPageClusterPairData.Num();
-				uint32 NumCodedVertices = 0;
-				EncodeGeometryData(	LocalClusterIndex, Cluster, EncodingInfo, NumTexCoords, 
-									CombinedStripBitmaskData, CombinedIndexData,
-									CombinedPageClusterPairData, CombinedVertexRefBitmaskData, CombinedVertexRefData,
-									LowByteStream, MidByteStream, HighByteStream,
-									BoneInfluenceData,
-									PageDependencies, PageVertexMaps,
-									UniqueVertices, NumCodedVertices, bHasTangents);
-
-				ByteStreamCounters[LocalClusterIndex].Low	= LowByteStream.Num() - PrevLow;
-				ByteStreamCounters[LocalClusterIndex].Mid	= MidByteStream.Num() - PrevMid;
-				ByteStreamCounters[LocalClusterIndex].High	= HighByteStream.Num() - PrevHigh;
-
-				NumPageClusterPairsPerCluster[LocalClusterIndex] = CombinedPageClusterPairData.Num() - PrevPageClusterPairs;
-				CodedVerticesPerCluster[LocalClusterIndex] = uint16(NumCodedVertices);
+				FPackedBoneInfluenceHeader& PackedBoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
+				PackBoneInfluenceHeader(PackedBoneInfluenceHeader, EncodingInfo.BoneInfluence);
+				check((GpuSectionOffsets.BoneInfluence & 3) == 0);
+				PackedBoneInfluenceHeader.SetDataOffset(GpuSectionOffsets.BoneInfluence);
 			}
-		}
-		check(GpuSectionOffsets.Cluster							== Page.GpuSizes.GetMaterialTableOffset());
+
+			if( Cluster.Bricks.Num() > 0 )
+			{
+				PackedCluster.SetBrickDataOffset( GpuSectionOffsets.BrickData );
+				PackedCluster.SetBrickDataNum( Cluster.Bricks.Num() );
+
+				for( const FCluster::FBrick& Brick : Cluster.Bricks )
+				{
+					FPackedBrick PackedBrick;
+					PackBrick(PackedBrick, Brick);
+					BrickData.Append( (uint8*)&PackedBrick, sizeof(PackedBrick));
+				}
+			}
+
+
+			// No effect if unused
+			if( Cluster.ExtendedData.Num() > 0 )
+			{
+				PackedCluster.SetExtendedDataOffset( GpuSectionOffsets.ExtendedData );
+				PackedCluster.SetExtendedDataNum( Cluster.ExtendedData.Num() );
+				ExtendedData.Append( Cluster.ExtendedData );
+			}
+
+			PackedCluster.PackedMaterialInfo = PackMaterialInfo(Cluster, MaterialRangeData, MaterialTableStartOffsetInDwords);
+				
+			if( Cluster.NumTris )
+			{
+				TArray<uint32> LocalVertReuseBatchInfo;
+				PackVertReuseBatchInfo(MakeArrayView(Cluster.MaterialRanges), LocalVertReuseBatchInfo);
+	
+				PackedCluster.SetVertResourceBatchInfo(LocalVertReuseBatchInfo, GpuSectionOffsets.VertReuseBatchInfo, Cluster.MaterialRanges.Num());
+				if (Cluster.MaterialRanges.Num() > 3)
+				{
+					VertReuseBatchInfo.Append(MoveTemp(LocalVertReuseBatchInfo));
+				}
+			}
+				
+			GpuSectionOffsets += EncodingInfo.GpuSizes;
+
+			const uint32 PrevLow = LowByteStream.Num();
+			const uint32 PrevMid = MidByteStream.Num();
+			const uint32 PrevHigh = HighByteStream.Num();
+
+			const FPageStreamingState& PageStreamingState = Resources.PageStreamingStates[PageIndex];
+			const uint32 DependenciesNum = (PageStreamingState.Flags & NANITE_PAGE_FLAG_RELATIVE_ENCODING) ? PageStreamingState.DependenciesNum : 0u;
+			const TArrayView<uint32> PageDependencies = TArrayView<uint32>(Resources.PageDependencies.GetData() + PageStreamingState.DependenciesStart, DependenciesNum);
+			const uint32 PrevPageClusterPairs = CombinedPageClusterPairData.Num();
+			uint32 NumCodedVertices = 0;
+			EncodeGeometryData(	LocalClusterIndex, Cluster, EncodingInfo, 
+								CombinedStripBitmaskData, CombinedIndexData,
+								CombinedPageClusterPairData, CombinedVertexRefBitmaskData, CombinedVertexRefData,
+								LowByteStream, MidByteStream, HighByteStream,
+								BoneInfluenceData,
+								PageDependencies, PageVertexMaps,
+								UniqueVertices, NumCodedVertices);
+
+			ByteStreamCounters[LocalClusterIndex].Low	= LowByteStream.Num() - PrevLow;
+			ByteStreamCounters[LocalClusterIndex].Mid	= MidByteStream.Num() - PrevMid;
+			ByteStreamCounters[LocalClusterIndex].High	= HighByteStream.Num() - PrevHigh;
+
+			NumPageClusterPairsPerCluster[LocalClusterIndex] = CombinedPageClusterPairData.Num() - PrevPageClusterPairs;
+			CodedVerticesPerCluster[LocalClusterIndex] = uint16(NumCodedVertices);
+		});
+		check(GpuSectionOffsets.Cluster							== Page.GpuSizes.GetClusterBoneInfluenceOffset());
 		check(Align(GpuSectionOffsets.MaterialTable, 16)		== Page.GpuSizes.GetVertReuseBatchInfoOffset());
 		check(Align(GpuSectionOffsets.VertReuseBatchInfo, 16)	== Page.GpuSizes.GetBoneInfluenceOffset());
-		check(Align(GpuSectionOffsets.BoneInfluence, 16)		== Page.GpuSizes.GetExtendedDataOffset());
+		check(Align(GpuSectionOffsets.BoneInfluence, 16)		== Page.GpuSizes.GetBrickDataOffset());
+		check(Align(GpuSectionOffsets.BrickData, 16)			== Page.GpuSizes.GetExtendedDataOffset());
 		check(Align(GpuSectionOffsets.ExtendedData, 16)			== Page.GpuSizes.GetDecodeInfoOffset());
 		check(Align(GpuSectionOffsets.DecodeInfo, 16)			== Page.GpuSizes.GetIndexOffset());
 		check(GpuSectionOffsets.Index							== Page.GpuSizes.GetPositionOffset());
@@ -2439,7 +2835,8 @@ static void WritePages(	FResources& Resources,
 			for (uint32 ClusterPositionInPart = 0; ClusterPositionInPart < (uint32)Part.Clusters.Num(); ClusterPositionInPart++)
 			{
 				const FCluster& Cluster = Clusters[Part.Clusters[ClusterPositionInPart]];
-				uint32& ClusterFlags = PackedClusters[Part.PageClusterOffset + ClusterPositionInPart].Flags;
+				FPackedCluster& PackedCluster = PackedClusters[Part.PageClusterOffset + ClusterPositionInPart];
+				uint32 ClusterFlags = PackedCluster.GetFlags();
 
 				if (bRootGroup)
 				{
@@ -2470,6 +2867,7 @@ static void WritePages(	FResources& Resources,
 				{
 					ClusterFlags |= NANITE_CLUSTER_FLAG_FULL_LEAF;
 				}
+				PackedCluster.SetFlags(ClusterFlags);
 			}
 		}
 
@@ -2486,6 +2884,7 @@ static void WritePages(	FResources& Resources,
 		MaterialRangeData.SetNum(Align(MaterialRangeData.Num(), 4));
 		VertReuseBatchInfo.SetNum(Align(VertReuseBatchInfo.Num(), 4));
 		BoneInfluenceData.SetNum(Align(BoneInfluenceData.Num(), 16));
+		BrickData.SetNum(Align(BrickData.Num(), 16));
 		ExtendedData.SetNum(Align(ExtendedData.Num(), 4));
 
 		static_assert(sizeof(FPageGPUHeader) % 16 == 0, "sizeof(FGPUPageHeader) must be a multiple of 16");
@@ -2500,8 +2899,10 @@ static void WritePages(	FResources& Resources,
 		{
 			// GPU page header
 			FPageGPUHeader& GPUPageHeader = *PageWriter.Append_Ptr<FPageGPUHeader>(1);
-			GPUPageHeader = FPageGPUHeader{};
-			GPUPageHeader.NumClusters = Page.NumClusters;
+			GPUPageHeader = FPageGPUHeader();
+			GPUPageHeader.SetNumClusters(Page.NumClusters);
+			GPUPageHeader.SetMaxClusterBoneInfluences(Page.MaxClusterBoneInfluences);
+			GPUPageHeader.SetMaxVoxelBoneInfluences(Page.MaxVoxelBoneInfluences);
 		}
 
 		// Write clusters in SOA layout
@@ -2516,6 +2917,48 @@ static void WritePages(	FResources& Resources,
 					Dst += 16;
 				}
 			}
+		}
+
+
+		// Cluster bone data in SOA layout
+		{
+			const uint32 ClusterBoneInfluenceOffset = PageWriter.Offset();
+			FClusterBoneInfluence* Ptr = PageWriter.Append_Ptr<FClusterBoneInfluence>(Page.NumClusters * Page.MaxClusterBoneInfluences);
+			
+			ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
+			{
+				const TArray<FClusterBoneInfluence>& ClusterBoneInfluences = EncodingInfos[ClusterIndex].BoneInfluence.ClusterBoneInfluences;
+
+				const uint32 NumInfluences = FMath::Min((uint32)ClusterBoneInfluences.Num(), Page.MaxClusterBoneInfluences);
+				for (uint32 i = 0; i < NumInfluences; i++)
+				{
+					Ptr[Page.NumClusters * i + LocalClusterIndex] = ClusterBoneInfluences[i];
+				}
+			});
+
+			PageWriter.AlignRelativeToOffset(ClusterBoneInfluenceOffset, 16u);
+			check(PageWriter.Offset() - ClusterBoneInfluenceOffset == Page.GpuSizes.GetClusterBoneInfluenceSize());
+		}
+
+		// Voxel bone data in SOA layout
+		{
+			const uint32 VoxelBoneInfluenceOffset = PageWriter.Offset();
+
+			uint32* Ptr = PageWriter.Append_Ptr<uint32>(Page.NumClusters * Page.MaxVoxelBoneInfluences);
+			
+			ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
+			{
+				const TArray<FPackedVoxelBoneInfluence>& VoxelBoneInfluences = EncodingInfos[ClusterIndex].BoneInfluence.VoxelBoneInfluences;
+
+				const uint32 NumInfluences = FMath::Min((uint32)VoxelBoneInfluences.Num(), Page.MaxVoxelBoneInfluences);
+				for (uint32 k = 0; k < NumInfluences; k++)
+				{
+					Ptr[Page.NumClusters * k + LocalClusterIndex] = VoxelBoneInfluences[k].Weight_BoneIndex;
+				}
+			});
+			
+			PageWriter.AlignRelativeToOffset(VoxelBoneInfluenceOffset, 16u);
+			check(PageWriter.Offset() - VoxelBoneInfluenceOffset == Page.GpuSizes.GetVoxelBoneInfluenceSize());
 		}
 		
 		{
@@ -2543,6 +2986,14 @@ static void WritePages(	FResources& Resources,
 		}
 
 		{
+			// Brick data
+			uint32 BrickDataSize = BrickData.Num() * BrickData.GetTypeSize();
+			uint8* BrickDataPtr = PageWriter.Append_Ptr<uint8>(BrickDataSize);
+			FMemory::Memcpy(BrickDataPtr, BrickData.GetData(), BrickDataSize);
+			check(BrickDataSize == Page.GpuSizes.GetBrickDataSize());
+		}
+
+		{
 			// Extended data
 			uint32 ExtendedDataSize = ExtendedData.Num() * ExtendedData.GetTypeSize();
 			uint8* ExtendedDataPtr = PageWriter.Append_Ptr<uint8>(ExtendedDataSize);
@@ -2552,31 +3003,23 @@ static void WritePages(	FResources& Resources,
 
 		// Decode information
 		const uint32 DecodeInfoOffset = PageWriter.Offset();
+		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 		{
-			uint32 LocalClusterIndex = 0;
-			for (uint32 i = 0; i < Page.PartsNum; i++)
+			const FCluster& Cluster = Clusters[ClusterIndex];
+			FPackedUVHeader* UVHeaders = PageWriter.Append_Ptr<FPackedUVHeader>(Cluster.VertexFormat.NumTexCoords);
+
+			for (uint32 i = 0; i < Cluster.VertexFormat.NumTexCoords; i++)
 			{
-				const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
-			
-				for (uint32 j = 0; j < (uint32)Part.Clusters.Num(); j++)
-				{
-					FPackedUVHeader* UVHeaders = PageWriter.Append_Ptr<FPackedUVHeader>(NumTexCoords);
-				
-					const uint32 ClusterIndex = Part.Clusters[j];
-					for (uint32 k = 0; k < NumTexCoords; k++)
-					{
-						PackUVHeader(UVHeaders[k], EncodingInfos[ClusterIndex].UVs[k]);
-					}
-				
-					if (bHasSkinning)
-					{
-						FPackedBoneInfluenceHeader* BoneInfluenceHeader = PageWriter.Append_Ptr<FPackedBoneInfluenceHeader>(1);
-						*BoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
-					}
-					LocalClusterIndex++;
-				}
+				PackUVHeader(UVHeaders[i], EncodingInfos[ClusterIndex].UVs[i]);
 			}
-		}
+
+			if (bHasSkinning)
+			{
+				FPackedBoneInfluenceHeader* BoneInfluenceHeader = PageWriter.Append_Ptr<FPackedBoneInfluenceHeader>(1);
+				*BoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
+			}
+		});
+		
 		PageWriter.AlignRelativeToOffset(DecodeInfoOffset, 16u);
 		check(PageWriter.Offset() - DecodeInfoOffset == Page.GpuSizes.GetDecodeInfoSize());
 
@@ -2588,23 +3031,17 @@ static void WritePages(	FResources& Resources,
 			const uint32 StartOffset = PageWriter.Offset();
 			uint32 NextOffset = StartOffset;
 #if NANITE_USE_STRIP_INDICES
-			for (uint32 i = 0; i < Page.PartsNum; i++)
+			ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 			{
-				const FClusterGroupPart& Part = Parts[Page.PartsStartIndex + i];
-				for (uint32 j = 0; j < (uint32)Part.Clusters.Num(); j++)
-				{
-					const uint32 LocalClusterIndex = Part.PageClusterOffset + j;
-					const uint32 ClusterIndex = Part.Clusters[j];
-					const FCluster& Cluster = Clusters[ClusterIndex];
+				const FCluster& Cluster = Clusters[ClusterIndex];
 
-					FClusterDiskHeader& ClusterDiskHeader = ClusterDiskHeaders[LocalClusterIndex];
-					ClusterDiskHeader.IndexDataOffset = NextOffset;
-					ClusterDiskHeader.NumPrevNewVerticesBeforeDwords = Cluster.StripDesc.NumPrevNewVerticesBeforeDwords;
-					ClusterDiskHeader.NumPrevRefVerticesBeforeDwords = Cluster.StripDesc.NumPrevRefVerticesBeforeDwords;
+				FClusterDiskHeader& ClusterDiskHeader = ClusterDiskHeaders[LocalClusterIndex];
+				ClusterDiskHeader.IndexDataOffset = NextOffset;
+				ClusterDiskHeader.NumPrevNewVerticesBeforeDwords = Cluster.StripDesc.NumPrevNewVerticesBeforeDwords;
+				ClusterDiskHeader.NumPrevRefVerticesBeforeDwords = Cluster.StripDesc.NumPrevRefVerticesBeforeDwords;
 					
-					NextOffset += Cluster.StripIndexData.Num();
-				}
-			}
+				NextOffset += Cluster.StripIndexData.Num();
+			});
 
 			const uint32 Size = NextOffset - StartOffset;
 			uint8* IndexDataPtr = PageWriter.Append_Ptr<uint8>(Size);
@@ -2759,8 +3196,6 @@ static void WritePages(	FResources& Resources,
 
 		// Write fixup chunk
 		uint32 FixupChunkSize = FixupChunk.GetSize();
-		check(FixupChunk.Header.NumHierachyFixups <= NANITE_MAX_CLUSTERS_PER_PAGE);
-		check(FixupChunk.Header.NumClusterFixups <= NANITE_MAX_CLUSTERS_PER_PAGE);
 		BulkData.Append((uint8*)&FixupChunk, FixupChunkSize);
 		TotalFixupSize += FixupChunkSize;
 
@@ -2815,18 +3250,28 @@ static void WritePages(	FResources& Resources,
 
 struct FIntermediateNode
 {
-	uint32				PartIndex	= MAX_uint32;
-	uint32				MipLevel	= MAX_int32;
-	bool				bLeaf		= false;
+	uint32				PartInstanceIndex		= MAX_uint32;
+	uint32				AssemblyTransformIndex	= MAX_uint32;
+	uint32				MipLevel				= MAX_int32;
+	bool				bLeaf					= false;
 	
 	FBounds3f			Bound;
 	TArray< uint32 >	Children;
 };
 
-static uint32 BuildHierarchyRecursive(TArray<FPage>& Pages, TArray<Nanite::FHierarchyNode>& HierarchyNodes, const TArray<FIntermediateNode>& Nodes, const TArray<Nanite::FClusterGroup>& Groups, TArray<Nanite::FClusterGroupPart>& Parts, uint32 CurrentNodeIndex, uint32 Depth)
+static uint32 BuildHierarchyRecursive(
+	TArray<FPage>& Pages,
+	TArray<FHierarchyNode>& HierarchyNodes,
+	const TArray<FIntermediateNode>& Nodes,
+	const TArray<FClusterGroup>& Groups,
+	const TArray<FClusterGroupPart>& Parts,
+	TArray<FClusterGroupPartInstance>& PartInstances,
+	const TArray<FMatrix44f>& AssemblyTransforms,
+	uint32 CurrentNodeIndex,
+	uint32 Depth)
 {
 	const FIntermediateNode& INode = Nodes[ CurrentNodeIndex ];
-	check( INode.PartIndex == MAX_uint32 );
+	check( INode.PartInstanceIndex == MAX_uint32 );
 	check( !INode.bLeaf );
 
 	uint32 HNodeIndex = HierarchyNodes.Num();
@@ -2842,21 +3287,29 @@ static uint32 BuildHierarchyRecursive(TArray<FPage>& Pages, TArray<Nanite::FHier
 		{
 			// Cluster Group
 			check(ChildNode.bLeaf);
-			FClusterGroupPart& Part = Parts[ChildNode.PartIndex];
+			FClusterGroupPartInstance& PartInstance = PartInstances[ChildNode.PartInstanceIndex];
+			const FClusterGroupPart& Part = Parts[PartInstance.PartIndex];
 			const FClusterGroup& Group = Groups[Part.GroupIndex];
 
+			FSphere3f LODBounds = Group.LODBounds;
+			if (PartInstance.AssemblyTransformIndex != MAX_uint32)
+			{
+				LODBounds = LODBounds.TransformBy(AssemblyTransforms[PartInstance.AssemblyTransformIndex]);
+			}
+
 			FHierarchyNode& HNode = HierarchyNodes[HNodeIndex];
-			HNode.Bounds[ChildIndex] = Part.Bounds;
-			HNode.LODBounds[ChildIndex] = Group.LODBounds;
+			HNode.Bounds[ChildIndex] = PartInstance.Bounds;
+			HNode.LODBounds[ChildIndex] = LODBounds;
 			HNode.MinLODErrors[ChildIndex] = Group.MinLODError;
 			HNode.MaxParentLODErrors[ChildIndex] = Group.MaxParentLODError;
 			HNode.ChildrenStartIndex[ChildIndex] = 0xFFFFFFFFu;
 			HNode.NumChildren[ChildIndex] = Part.Clusters.Num();
-			HNode.ClusterGroupPartIndex[ChildIndex] = ChildNode.PartIndex;
+			HNode.ClusterGroupPartInstanceIndex[ChildIndex] = ChildNode.PartInstanceIndex;
+			HNode.AssemblyTransformIndex[ChildIndex] = PartInstance.AssemblyTransformIndex;
 
 			check(HNode.NumChildren[ChildIndex] <= NANITE_MAX_CLUSTERS_PER_GROUP);
-			Part.HierarchyNodeIndex = HNodeIndex;
-			Part.HierarchyChildIndex = ChildIndex;
+			PartInstance.HierarchyNodeIndex = HNodeIndex;
+			PartInstance.HierarchyChildIndex = ChildIndex;
 
 			Pages[Part.PageIndex].MaxHierarchyDepth = FMath::Max(Pages[Part.PageIndex].MaxHierarchyDepth, Depth);
 			check(Pages[Part.PageIndex].MaxHierarchyDepth <= NANITE_MAX_CLUSTER_HIERARCHY_DEPTH);
@@ -2865,7 +3318,7 @@ static uint32 BuildHierarchyRecursive(TArray<FPage>& Pages, TArray<Nanite::FHier
 		{
 
 			// Hierarchy node
-			uint32 ChildHierarchyNodeIndex = BuildHierarchyRecursive(Pages, HierarchyNodes, Nodes, Groups, Parts, ChildNodeIndex, Depth + 1);
+			uint32 ChildHierarchyNodeIndex = BuildHierarchyRecursive(Pages, HierarchyNodes, Nodes, Groups, Parts, PartInstances, AssemblyTransforms, ChildNodeIndex, Depth + 1);
 
 			const Nanite::FHierarchyNode& ChildHNode = HierarchyNodes[ChildHierarchyNodeIndex];
 
@@ -2890,7 +3343,8 @@ static uint32 BuildHierarchyRecursive(TArray<FPage>& Pages, TArray<Nanite::FHier
 			HNode.MaxParentLODErrors[ChildIndex] = MaxParentLODError;
 			HNode.ChildrenStartIndex[ChildIndex] = ChildHierarchyNodeIndex;
 			HNode.NumChildren[ChildIndex] = NANITE_MAX_CLUSTERS_PER_GROUP;
-			HNode.ClusterGroupPartIndex[ChildIndex] = MAX_uint32;
+			HNode.ClusterGroupPartInstanceIndex[ChildIndex] = MAX_uint32;
+			HNode.AssemblyTransformIndex[ChildIndex] = ChildNode.AssemblyTransformIndex;
 		}
 	}
 
@@ -3065,46 +3519,60 @@ static uint32 BuildHierarchyTopDown(TArray<FIntermediateNode>& Nodes, TArrayView
 	return NewRootIndex;
 }
 
-static void BuildHierarchies(FResources& Resources, TArray<FPage>& Pages, const TArray<FClusterGroup>& Groups, TArray<FClusterGroupPart>& Parts, uint32 NumMeshes)
+static void BuildHierarchies(
+	FResources& Resources,
+	TArray<FPage>& Pages,
+	const TArray<FClusterGroup>& Groups,
+	const TArray<FClusterGroupPart>& Parts,
+	TArray<FClusterGroupPartInstance>& PartInstances,
+	const TArray<FMatrix44f>& AssemblyTransforms,
+	uint32 NumMeshes)
 {
-	TArray<TArray<uint32>> PartsByMesh;
-	PartsByMesh.SetNum(NumMeshes);
+	TArray<TArray<uint32>> PartInstancesByMesh;
+	PartInstancesByMesh.SetNum(NumMeshes);
 
-	// Assign group parts to the meshes they belong to
-	const uint32 NumTotalParts = Parts.Num();
-	for (uint32 PartIndex = 0; PartIndex < NumTotalParts; PartIndex++)
+	// Assign group part instances to the meshes they belong to
+	const uint32 NumTotalPartInstances = PartInstances.Num();
+	for (uint32 PartInstanceIndex = 0; PartInstanceIndex < NumTotalPartInstances; PartInstanceIndex++)
 	{
-		FClusterGroupPart& Part = Parts[PartIndex];
-		PartsByMesh[Groups[Part.GroupIndex].MeshIndex].Add(PartIndex);
+		const FClusterGroupPartInstance& PartInstance = PartInstances[PartInstanceIndex];
+		const FClusterGroupPart& Part = Parts[PartInstance.PartIndex];
+		const FClusterGroup& Group = Groups[Part.GroupIndex];
+		PartInstancesByMesh[Group.MeshIndex].Add(PartInstanceIndex);
 	}
 
 	for (uint32 MeshIndex = 0; MeshIndex < NumMeshes; MeshIndex++)
 	{
-		const TArray<uint32>& PartIndices = PartsByMesh[MeshIndex];
-		const uint32 NumParts = PartIndices.Num();
+		const TArray<uint32>& PartInstanceIndices = PartInstancesByMesh[MeshIndex];
+		const uint32 NumPartInstances = PartInstanceIndices.Num();
 		
 		int32 MaxMipLevel = 0;
-		for (uint32 i = 0; i < NumParts; i++)
+		for (uint32 i = 0; i < NumPartInstances; i++)
 		{
-			MaxMipLevel = FMath::Max(MaxMipLevel, Groups[Parts[PartIndices[i]].GroupIndex].MipLevel);
+			const FClusterGroupPartInstance& PartInstance = PartInstances[PartInstanceIndices[i]];
+			const FClusterGroupPart& Part = Parts[PartInstance.PartIndex];
+			const FClusterGroup& Group = Groups[Part.GroupIndex];
+			MaxMipLevel = FMath::Max(MaxMipLevel, Group.MipLevel);
 		}
 
 		TArray< FIntermediateNode >	Nodes;
-		Nodes.SetNum(NumParts);
+		Nodes.SetNum(NumPartInstances);
 
 		// Build leaf nodes for each LOD level of the mesh
 		TArray<TArray<uint32>> NodesByMip;
 		NodesByMip.SetNum(MaxMipLevel + 1);
-		for (uint32 i = 0; i < NumParts; i++)
+		for (uint32 i = 0; i < NumPartInstances; i++)
 		{
-			const uint32 PartIndex = PartIndices[i];
-			const FClusterGroupPart& Part = Parts[PartIndex];
+			const uint32 PartInstanceIndex = PartInstanceIndices[i];
+			const FClusterGroupPartInstance& PartInstance = PartInstances[PartInstanceIndex];
+			const FClusterGroupPart& Part = Parts[PartInstance.PartIndex];
 			const FClusterGroup& Group = Groups[Part.GroupIndex];
 
 			const int32 MipLevel = Group.MipLevel;
 			FIntermediateNode& Node = Nodes[i];
-			Node.Bound = Part.Bounds;
-			Node.PartIndex = PartIndex;
+			Node.Bound = PartInstance.Bounds;
+			Node.PartInstanceIndex = PartInstanceIndex;
+			Node.AssemblyTransformIndex = PartInstance.AssemblyTransformIndex;
 			Node.MipLevel = Group.MipLevel;
 			Node.bLeaf = true;
 			NodesByMip[Group.MipLevel].Add(i);
@@ -3176,7 +3644,7 @@ static void BuildHierarchies(FResources& Resources, TArray<FPage>& Pages, const 
 #endif
 
 		TArray< FHierarchyNode > HierarchyNodes;
-		BuildHierarchyRecursive(Pages, HierarchyNodes, Nodes, Groups, Parts, RootIndex, 0);
+		BuildHierarchyRecursive(Pages, HierarchyNodes, Nodes, Groups, Parts, PartInstances, AssemblyTransforms, RootIndex, 0);
 
 		// Convert hierarchy to packed format
 		const uint32 NumHierarchyNodes = HierarchyNodes.Num();
@@ -3185,7 +3653,7 @@ static void BuildHierarchies(FResources& Resources, TArray<FPage>& Pages, const 
 		Resources.HierarchyNodes.AddDefaulted(NumHierarchyNodes);
 		for (uint32 i = 0; i < NumHierarchyNodes; i++)
 		{
-			PackHierarchyNode(Resources.HierarchyNodes[PackedBaseIndex + i], HierarchyNodes[i], Groups, Parts, Resources.NumRootPages);
+			PackHierarchyNode(Resources.HierarchyNodes[PackedBaseIndex + i], HierarchyNodes[i], Groups, Parts, PartInstances, Resources.NumRootPages);
 		}
 	}
 }
@@ -3201,7 +3669,7 @@ static void BuildMaterialRanges( TArray<FCluster>& Clusters )
 }
 
 // Prints material range stats. This has to happen separate from BuildMaterialRanges as materials might be recalculated because of cluster splitting.
-static void PrintMaterialRangeStats( TArray<FCluster>& Clusters )
+static void PrintMaterialRangeStats( const TArray<FCluster>& Clusters )
 {
 	TFixedBitVector<NANITE_MAX_CLUSTER_MATERIALS> UsedMaterialIndices;
 	UsedMaterialIndices.Clear();
@@ -3211,7 +3679,7 @@ static void PrintMaterialRangeStats( TArray<FCluster>& Clusters )
 	const uint32 NumClusters = Clusters.Num();
 	for( uint32 ClusterIndex = 0; ClusterIndex < NumClusters; ClusterIndex++ )
 	{
-		FCluster& Cluster = Clusters[ ClusterIndex ];
+		const FCluster& Cluster = Clusters[ ClusterIndex ];
 
 		// TODO: Valid assumption? All null materials should have been assigned default material at this point.
 		check( Cluster.MaterialRanges.Num() > 0 );
@@ -3237,11 +3705,47 @@ static void PrintMaterialRangeStats( TArray<FCluster>& Clusters )
 #endif
 }
 
+static void QuantizeBoneWeights(FCluster& Cluster, int32 BoneWeightPrecision)
+{
+	const uint32 NumVerts			= Cluster.NumVerts;
+	const uint32 NumBoneInfluences	= Cluster.VertexFormat.NumBoneInfluences;
+	
+	const uint32 TargetTotalBoneWeight = BoneWeightPrecision ? ((1u << BoneWeightPrecision) - 1u) : 1u;
+	
+	TArray<uint32, TInlineAllocator<64>> QuantizedWeights;
+
+	for (uint32 VertIndex = 0; VertIndex < NumVerts; VertIndex++)
+	{
+		FVector2f* BoneInfluences = Cluster.GetBoneInfluences(VertIndex);
+		
+		QuantizedWeights.Reset();
+		QuantizeWeights(NumBoneInfluences, TargetTotalBoneWeight, QuantizedWeights, [BoneInfluences](uint32 Index)
+			{
+				return (uint32)BoneInfluences[Index].Y;
+			});
+		
+		for (uint32 i = 0; i < NumBoneInfluences; i++)
+		{
+			BoneInfluences[i].Y = (float)QuantizedWeights[i];
+		}
+	}
+}
+
+static void QuantizeBoneWeights(TArray<FCluster>& Clusters, int32 BoneWeightPrecision)
+{
+	ParallelFor(TEXT("NaniteEncode.QuantizeBoneWeights.PF"), Clusters.Num(), 256,
+		[&Clusters, BoneWeightPrecision](uint32 ClusterIndex)
+		{
+			QuantizeBoneWeights(Clusters[ClusterIndex], BoneWeightPrecision);
+		});
+}
+
+
 #if DO_CHECK
-static void VerifyClusterConstaints( const FCluster& Cluster )
+static void VerifyClusterConstraints( const FCluster& Cluster )
 {
 	check( Cluster.NumTris * 3 == Cluster.Indexes.Num() );
-	check( Cluster.NumVerts <= 256 );
+	check( Cluster.NumVerts <= 256 || Cluster.NumTris == 0 );
 
 	const uint32 NumTriangles = Cluster.NumTris;
 
@@ -4363,7 +4867,8 @@ static void RemoveDegenerateTriangles(TArray<FCluster>& Clusters)
 	ParallelFor(TEXT("NaniteEncode.RemoveDegenerateTriangles.PF"), Clusters.Num(), 512,
 		[&]( uint32 ClusterIndex )
 		{
-			RemoveDegenerateTriangles( Clusters[ ClusterIndex ] );
+			if( Clusters[ ClusterIndex ].NumTris )
+				RemoveDegenerateTriangles( Clusters[ ClusterIndex ] );
 		} );
 }
 
@@ -4381,12 +4886,15 @@ static void ConstrainClusters( TArray< FClusterGroup >& ClusterGroups, TArray< F
 	ParallelFor(TEXT("NaniteEncode.ConstrainClusters.PF"), Clusters.Num(), 8,
 		[&]( uint32 i )
 		{
-#if NANITE_USE_STRIP_INDICES
-			FStripifier Stripifier;
-			Stripifier.ConstrainAndStripifyCluster(Clusters[i]);
-#else
-			ConstrainClusterFIFO(Clusters[i]);
-#endif
+			if( Clusters[i].NumTris )
+			{
+			#if NANITE_USE_STRIP_INDICES
+				FStripifier Stripifier;
+				Stripifier.ConstrainAndStripifyCluster(Clusters[i]);
+			#else
+				ConstrainClusterFIFO(Clusters[i]);
+			#endif
+			}
 		} );
 	
 	uint32 TotalNewTriangles = 0;
@@ -4400,7 +4908,7 @@ static void ConstrainClusters( TArray< FClusterGroup >& ClusterGroups, TArray< F
 		TotalNewVertices += Clusters[ i ].NumVerts;
 		
 		// Split clusters with too many verts
-		if( Clusters[ i ].NumVerts > 256 )
+		if( Clusters[ i ].NumVerts > 256 && Clusters[i].NumTris )
 		{
 			FCluster ClusterA, ClusterB;
 			uint32 NumTrianglesA = Clusters[ i ].NumTris / 2;
@@ -4434,7 +4942,7 @@ static void VerifyClusterContraints( const TArray< FCluster >& Clusters )
 	ParallelFor(TEXT("NaniteEncode.VerifyClusterConstraints.PF"), Clusters.Num(), 1024,
 		[&]( uint32 i )
 		{
-			VerifyClusterConstaints( Clusters[i] );
+			VerifyClusterConstraints( Clusters[i] );
 		} );
 }
 #endif
@@ -4508,7 +5016,8 @@ static void BuildVertReuseBatches(TArray<FCluster>& Clusters)
 	ParallelFor(TEXT("NaniteEncode.BuildVertReuseBatches.PF"), Clusters.Num(), 256,
 		[&Clusters](uint32 ClusterIndex)
 		{
-			BuildVertReuseBatches(Clusters[ClusterIndex]);
+			if( Clusters[ ClusterIndex ].NumTris )
+				BuildVertReuseBatches(Clusters[ClusterIndex]);
 		});
 }
 
@@ -4533,7 +5042,7 @@ static void DebugPoisonVertexAttributes(TArray< FCluster >& Clusters)
 				*(uint32*)&Normal.Z = RandDword();
 			}
 
-			if(Cluster.Settings.bHasColors)
+			if(Cluster.VertexFormat.bHasColors)
 			{
 				FLinearColor& Color = Cluster.GetColor(VertexIndex);
 				*(uint32*)&Color.R = RandDword();
@@ -4542,7 +5051,7 @@ static void DebugPoisonVertexAttributes(TArray< FCluster >& Clusters)
 				*(uint32*)&Color.A = RandDword();
 			}
 
-			for (uint32 UvIndex = 0; UvIndex < Cluster.Settings.NumTexCoords; UvIndex++)
+			for (uint32 UvIndex = 0; UvIndex < Cluster.VertexFormat.NumTexCoords; UvIndex++)
 			{
 				FVector2f& UV = Cluster.GetUVs(VertexIndex)[UvIndex];
 				*(uint32*)&UV.X = RandDword();
@@ -4554,25 +5063,28 @@ static void DebugPoisonVertexAttributes(TArray< FCluster >& Clusters)
 
 void Encode(
 	FResources& Resources,
+	FClusterDAG& ClusterDAG,
 	const FMeshNaniteSettings& Settings,
-	TArray< FCluster >& Clusters,
-	TArray< FClusterGroup >& Groups,
-	const FBounds3f& MeshBounds,
 	uint32 NumMeshes,
-	uint32 NumTexCoords,
-	bool bHasTangents,
-	bool bHasColors,
-	bool bHasSkinning,
 	uint32* OutTotalGPUSize
 )
 {
-	const uint32 MaxRootPages = CalculateMaxRootPages(Settings.TargetMinimumResidencyInKB);
+	{
+		// TODO: Nanite-Assemblies - Remove shear here by making matrices orthogonal?
+		const int32 NumTransforms = ClusterDAG.AssemblyTransforms.Num();
+		if (NumTransforms > 0)
+		{
+			check(NumTransforms <= NANITE_MAX_ASSEMBLY_TRANSFORMS); // should have been handled already
+			Resources.AssemblyTransforms.SetNumUninitialized(NumTransforms);
+			TransposeTransforms(Resources.AssemblyTransforms.GetData(), ClusterDAG.AssemblyTransforms.GetData(), NumTransforms);
+		}
+	}
 
 	// DebugPoisonVertexAttributes(Clusters);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::SanitizeVertexData);
-		for (FCluster& Cluster : Clusters)
+		for (FCluster& Cluster : ClusterDAG.Clusters)
 		{
 			Cluster.SanitizeVertexData();
 		}
@@ -4580,41 +5092,43 @@ void Encode(
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::RemoveDegenerateTriangles);	// TODO: is this still necessary?
-		RemoveDegenerateTriangles( Clusters );
+		RemoveDegenerateTriangles( ClusterDAG.Clusters );
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::BuildMaterialRanges);
-		BuildMaterialRanges( Clusters );
+		BuildMaterialRanges( ClusterDAG.Clusters );
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::ConstrainClusters);
-		ConstrainClusters( Groups, Clusters );
+		ConstrainClusters( ClusterDAG.Groups, ClusterDAG.Clusters );
 	}
 #if DO_CHECK
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::VerifyClusterConstraints);
-		VerifyClusterContraints( Clusters );
+		VerifyClusterContraints( ClusterDAG.Clusters );
 	}
 #endif
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::BuildVertReuseBatches);
-		BuildVertReuseBatches(Clusters);
+		BuildVertReuseBatches(ClusterDAG.Clusters);
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::CalculateQuantizedPositions);
-		Resources.PositionPrecision = CalculateQuantizedPositionsUniformGrid( Clusters, MeshBounds, Settings );	// Needs to happen after clusters have been constrained and split.
+		Resources.PositionPrecision = CalculateQuantizedPositionsUniformGrid( ClusterDAG.Clusters, Settings );	// Needs to happen after clusters have been constrained and split.
 	}
 
+	
+	int32 BoneWeightPrecision;
 	{
 		// Select appropriate Auto precision for Normals and Tangents
 		// Just use hard-coded defaults for now.
 		Resources.NormalPrecision = (Settings.NormalPrecision < 0) ? 8 : FMath::Clamp(Settings.NormalPrecision, 0, NANITE_MAX_NORMAL_QUANTIZATION_BITS);
 
-		if (bHasTangents)
+		if (ClusterDAG.bHasTangents)
 		{
 			Resources.TangentPrecision = (Settings.TangentPrecision < 0) ? 7 : FMath::Clamp(Settings.TangentPrecision, 0, NANITE_MAX_TANGENT_QUANTIZATION_BITS);
 		}
@@ -4622,37 +5136,46 @@ void Encode(
 		{
 			Resources.TangentPrecision = 0;
 		}
+
+		BoneWeightPrecision = (Settings.BoneWeightPrecision < 0) ? 8u : (int32)FMath::Clamp(Settings.BoneWeightPrecision, 0, NANITE_MAX_BLEND_WEIGHT_BITS);
 	}
-	
+
+	if (ClusterDAG.bHasSkinning)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::QuantizeBoneWeights);
+		QuantizeBoneWeights(ClusterDAG.Clusters, BoneWeightPrecision);
+	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::PrintMaterialRangeStats);
-		PrintMaterialRangeStats( Clusters );
+		PrintMaterialRangeStats( ClusterDAG.Clusters );
 	}
 
 	TArray<FPage> Pages;
 	TArray<FClusterGroupPart> GroupParts;
+	TArray<FClusterGroupPartInstance> GroupPartInstances;
 	TArray<FEncodingInfo> EncodingInfos;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::CalculateEncodingInfos);
-		CalculateEncodingInfos(EncodingInfos, Clusters, Resources.NormalPrecision, Resources.TangentPrecision, bHasTangents, bHasColors, NumTexCoords);
+		CalculateEncodingInfos(EncodingInfos, ClusterDAG.Clusters, Resources.NormalPrecision, Resources.TangentPrecision, BoneWeightPrecision);
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::AssignClustersToPages);
-		AssignClustersToPages(Groups, Clusters, EncodingInfos, Pages, GroupParts, MaxRootPages);
+		const uint32 MaxRootPages = CalculateMaxRootPages(Settings.TargetMinimumResidencyInKB);
+		AssignClustersToPages(ClusterDAG, EncodingInfos, Pages, GroupParts, GroupPartInstances, MaxRootPages, Resources.MeshBounds);
 		Resources.NumRootPages = FMath::Min((uint32)Pages.Num(), MaxRootPages);
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::BuildHierarchyNodes);
-		BuildHierarchies(Resources, Pages, Groups, GroupParts, NumMeshes);
+		BuildHierarchies(Resources, Pages, ClusterDAG.Groups, GroupParts, GroupPartInstances, ClusterDAG.AssemblyTransforms, NumMeshes);
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::WritePages);
-		WritePages(Resources, Pages, Groups, GroupParts, Clusters, EncodingInfos, bHasSkinning, bHasTangents, NumTexCoords, OutTotalGPUSize);
+		WritePages(Resources, Pages, ClusterDAG.Groups, GroupParts, GroupPartInstances, ClusterDAG.Clusters, EncodingInfos, ClusterDAG.bHasSkinning, OutTotalGPUSize);
 	}
 }
 

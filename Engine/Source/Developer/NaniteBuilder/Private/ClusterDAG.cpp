@@ -10,20 +10,216 @@
 namespace Nanite
 {
 
+void FClusterDAG::AddMesh(
+	const FConstMeshBuildVertexView& Verts,
+	TArrayView< const uint32 > Indexes,
+	TArrayView< const int32 > MaterialIndexes,
+	const FBounds3f& VertexBounds,
+	const FVertexFormat& VertexFormat )
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::ClusterTriangles);
+
+	uint32 Time0 = FPlatformTime::Cycles();
+
+	LOG_CRC( Verts );
+	LOG_CRC( Indexes );
+
+	bHasSkinning	|= VertexFormat.NumBoneInfluences > 0;
+	bHasTangents	|= VertexFormat.bHasTangents;
+	bHasColors		|= VertexFormat.bHasColors;
+
+	uint32 NumTriangles = Indexes.Num() / 3;
+
+	FAdjacency Adjacency( Indexes.Num() );
+	FEdgeHash EdgeHash( Indexes.Num() );
+
+	auto GetPosition = [ &Verts, &Indexes ]( uint32 EdgeIndex )
+	{
+		return Verts.Position[ Indexes[ EdgeIndex ] ];
+	};
+
+	ParallelFor( TEXT("Nanite.ClusterTriangles.PF"), Indexes.Num(), 4096,
+		[&]( int32 EdgeIndex )
+		{
+			EdgeHash.Add_Concurrent( EdgeIndex, GetPosition );
+		} );
+
+	ParallelFor( TEXT("Nanite.ClusterTriangles.PF"), Indexes.Num(), 1024,
+		[&]( int32 EdgeIndex )
+		{
+			int32 AdjIndex = -1;
+			int32 AdjCount = 0;
+			EdgeHash.ForAllMatching( EdgeIndex, false, GetPosition,
+				[&]( int32 EdgeIndex, int32 OtherEdgeIndex )
+				{
+					AdjIndex = OtherEdgeIndex;
+					AdjCount++;
+				} );
+
+			if( AdjCount > 1 )
+				AdjIndex = -2;
+
+			Adjacency.Direct[ EdgeIndex ] = AdjIndex;
+		} );
+
+	FDisjointSet DisjointSet( NumTriangles );
+
+	for( uint32 EdgeIndex = 0, Num = Indexes.Num(); EdgeIndex < Num; EdgeIndex++ )
+	{
+		if( Adjacency.Direct[ EdgeIndex ] == -2 )
+		{
+			// EdgeHash is built in parallel, so we need to sort before use to ensure determinism.
+			// This path is only executed in the rare event that an edge is shared by more than two triangles,
+			// so performance impact should be negligible in practice.
+			TArray< TPair< int32, int32 >, TInlineAllocator< 16 > > Edges;
+			EdgeHash.ForAllMatching( EdgeIndex, false, GetPosition,
+				[&]( int32 EdgeIndex0, int32 EdgeIndex1 )
+				{
+					Edges.Emplace( EdgeIndex0, EdgeIndex1 );
+				} );
+			Edges.Sort();	
+			
+			for( const TPair< int32, int32 >& Edge : Edges )
+			{
+				Adjacency.Link( Edge.Key, Edge.Value );
+			}
+		}
+
+		Adjacency.ForAll( EdgeIndex,
+			[&]( int32 EdgeIndex0, int32 EdgeIndex1 )
+			{
+				if( EdgeIndex0 > EdgeIndex1 )
+					DisjointSet.UnionSequential( EdgeIndex0 / 3, EdgeIndex1 / 3 );
+			} );
+	}
+
+	uint32 BoundaryTime = FPlatformTime::Cycles();
+	UE_LOG( LogStaticMesh, Log,
+		TEXT("Adjacency [%.2fs], tris: %i, UVs %i%s%s"),
+		FPlatformTime::ToMilliseconds( BoundaryTime - Time0 ) / 1000.0f,
+		Indexes.Num() / 3,
+		VertexFormat.NumTexCoords,
+		VertexFormat.bHasTangents ? TEXT(", Tangents") : TEXT(""),
+		VertexFormat.bHasColors ? TEXT(", Color") : TEXT("") );
+
+#if 0//NANITE_VOXEL_DATA
+	FBVHCluster Partitioner( NumTriangles, FCluster::ClusterSize - 4, FCluster::ClusterSize );
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::PartitionGraph);
+
+		Partitioner.Build(
+			[ &Verts, &Indexes ]( uint32 TriIndex )
+			{
+				FBounds3f Bounds;
+				Bounds  = Verts.Position[ Indexes[ TriIndex * 3 + 0 ] ];
+				Bounds += Verts.Position[ Indexes[ TriIndex * 3 + 1 ] ];
+				Bounds += Verts.Position[ Indexes[ TriIndex * 3 + 2 ] ];
+				return Bounds;
+			} );
+
+		check( Partitioner.Ranges.Num() );
+
+		LOG_CRC( Partitioner.Ranges );
+	}
+#else
+	FGraphPartitioner Partitioner( NumTriangles, FCluster::ClusterSize - 4, FCluster::ClusterSize );
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::PartitionGraph);
+
+		auto GetCenter = [ &Verts, &Indexes ]( uint32 TriIndex )
+		{
+			FVector3f Center;
+			Center  = Verts.Position[ Indexes[ TriIndex * 3 + 0 ] ];
+			Center += Verts.Position[ Indexes[ TriIndex * 3 + 1 ] ];
+			Center += Verts.Position[ Indexes[ TriIndex * 3 + 2 ] ];
+			return Center * (1.0f / 3.0f);
+		};
+		Partitioner.BuildLocalityLinks( DisjointSet, VertexBounds, MaterialIndexes, GetCenter );
+
+		auto* RESTRICT Graph = Partitioner.NewGraph( NumTriangles * 3 );
+
+		for( uint32 i = 0; i < NumTriangles; i++ )
+		{
+			Graph->AdjacencyOffset[i] = Graph->Adjacency.Num();
+
+			uint32 TriIndex = Partitioner.Indexes[i];
+
+			for( int k = 0; k < 3; k++ )
+			{
+				Adjacency.ForAll( 3 * TriIndex + k,
+					[ &Partitioner, Graph ]( int32 EdgeIndex, int32 AdjIndex )
+					{
+						Partitioner.AddAdjacency( Graph, AdjIndex / 3, 4 * 65 );
+					} );
+			}
+
+			Partitioner.AddLocalityLinks( Graph, TriIndex, 1 );
+		}
+		Graph->AdjacencyOffset[ NumTriangles ] = Graph->Adjacency.Num();
+
+		bool bSingleThreaded = NumTriangles < 5000;
+
+		Partitioner.PartitionStrict( Graph, !bSingleThreaded );
+		check( Partitioner.Ranges.Num() );
+
+		LOG_CRC( Partitioner.Ranges );
+	}
+#endif
+
+	const uint32 OptimalNumClusters = FMath::DivideAndRoundUp< int32 >( Indexes.Num(), FCluster::ClusterSize * 3 );
+
+	uint32 ClusterTime = FPlatformTime::Cycles();
+	UE_LOG( LogStaticMesh, Log, TEXT("Clustering [%.2fs]. Ratio: %f"), FPlatformTime::ToMilliseconds( ClusterTime - BoundaryTime ) / 1000.0f, (float)Partitioner.Ranges.Num() / (float)OptimalNumClusters );
+
+	const uint32 BaseCluster = Clusters.Num();
+	Clusters.AddDefaulted( Partitioner.Ranges.Num() );
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::BuildClusters);
+		ParallelFor( TEXT("Nanite.BuildClusters.PF"), Partitioner.Ranges.Num(), 1024,
+			[&]( int32 Index )
+			{
+				auto& Range = Partitioner.Ranges[ Index ];
+
+				Clusters[ BaseCluster + Index ] = FCluster(
+					Verts,
+					Indexes,
+					MaterialIndexes,
+					VertexFormat,
+					Range.Begin, Range.End,
+					Partitioner.Indexes, Partitioner.SortedTo, Adjacency );
+
+				// Negative notes it's a leaf
+				Clusters[ BaseCluster + Index ].EdgeLength *= -1.0f;
+			});
+	}
+
+	uint32 LeavesTime = FPlatformTime::Cycles();
+	UE_LOG( LogStaticMesh, Log, TEXT("Leaves [%.2fs]"), FPlatformTime::ToMilliseconds( LeavesTime - ClusterTime ) / 1000.0f );
+}
+
 static const uint32 MinGroupSize = 8;
 static const uint32 MaxGroupSize = 32;
 
-static void DAGReduce( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, TAtomic< uint32 >& NumClusters, TArrayView< uint32 > Children, uint32 MaxParents, int32 GroupIndex, uint32 MeshIndex );
-
-void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, uint32 ClusterRangeStart, uint32 ClusterRangeNum, uint32 MeshIndex, FBounds3f& MeshBounds )
+void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, uint32 MeshIndex )
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite.BuildDAG);
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::DAG.ReduceMesh);
 
 	if( ClusterRangeNum == 0 )
 	{
 		return;
 	}
 
+	TUniquePtr<FRayTracingScene> RayTracingScene;
+
+#if NANITE_VOXEL_DATA
+	if( Settings.bPreserveArea )
+	{
+		RayTracingScene = MakeUnique< FRayTracingScene >( Clusters, ClusterRangeStart, ClusterRangeNum );
+	}
+#endif
+	
 	uint32 LevelOffset	= ClusterRangeStart;
 	
 	TAtomic< uint32 > NumClusters( Clusters.Num() );
@@ -32,7 +228,7 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 
 	while( true )
 	{
-		TArrayView< FCluster > LevelClusters( &Clusters[LevelOffset], bFirstLevel ? ClusterRangeNum : (Clusters.Num() - LevelOffset) );
+		TArrayView< FCluster > LevelClusters( &Clusters[ LevelOffset ], bFirstLevel ? ClusterRangeNum : (Clusters.Num() - LevelOffset) );
 		bFirstLevel = false;
 
 		uint32 NumExternalEdges = 0;
@@ -44,7 +240,7 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 		for( FCluster& Cluster : LevelClusters )
 		{
 			NumExternalEdges	+= Cluster.NumExternalEdges;
-			MeshBounds			+= Cluster.Bounds;
+			TotalBounds			+= Cluster.Bounds;
 
 			MinError = FMath::Min( MinError, Cluster.LODError );
 			MaxError = FMath::Max( MaxError, Cluster.LODError );
@@ -54,9 +250,27 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 
 		UE_LOG( LogStaticMesh, Verbose, TEXT("Num clusters %i. Error %.4f, %.4f, %.4f"), LevelClusters.Num(), MinError, AvgError, MaxError );
 
+		uint32 MaxClusterSize = FCluster::ClusterSize;
 		if( LevelClusters.Num() < 2 )
-			break;
-
+		{
+			if( LevelClusters[0].NumTris )
+			{
+				break;
+			}
+			else if( LevelClusters[0].MaterialIndexes.Num() > 64 )
+			{
+				MaxClusterSize = 64;
+			}
+			else if( LevelClusters[0].MaterialIndexes.Num() > 32 )
+			{
+				MaxClusterSize = 32;
+			}
+			else
+			{
+				break;
+			}
+		}
+		
 		if( LevelClusters.Num() <= MaxGroupSize )
 		{
 			TArray< uint32, TInlineAllocator< MaxGroupSize > > Children;
@@ -67,13 +281,13 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 				NumGroupElements  += Cluster.MaterialIndexes.Num();
 				Children.Add( LevelOffset++ );
 			}
-			uint32 MaxParents = FMath::DivideAndRoundUp( NumGroupElements, FCluster::ClusterSize * 2 );
+			uint32 MaxParents = FMath::DivideAndRoundUp( NumGroupElements, MaxClusterSize * 2 );
 
 			LevelOffset = Clusters.Num();
 			Clusters.AddDefaulted( MaxParents );
 			Groups.AddDefaulted( 1 );
 
-			DAGReduce( Groups, Clusters, NumClusters, Children, MaxParents, Groups.Num() - 1, MeshIndex );
+			ReduceGroup( RayTracingScene.Get(), NumClusters, Children, MaxClusterSize, MaxParents, Groups.Num() - 1, MeshIndex );
 
 			check( LevelOffset < NumClusters );
 
@@ -204,19 +418,12 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 
 		FGraphPartitioner Partitioner( LevelClusters.Num(), MinGroupSize, MaxGroupSize );
 
-		// Sort to force deterministic order
-		Partitioner.Indexes.Sort(
-			[&LevelClusters](uint32 A, uint32 B)
-			{
-				return LevelClusters[A].GUID < LevelClusters[B].GUID;
-			} );
-
 		auto GetCenter = [&]( uint32 Index )
 		{
 			FBounds3f& Bounds = LevelClusters[ Index ].Bounds;
 			return 0.5f * ( Bounds.Min + Bounds.Max );
 		};
-		Partitioner.BuildLocalityLinks( DisjointSet, MeshBounds, TArrayView< const int32 >(), GetCenter );
+		Partitioner.BuildLocalityLinks( DisjointSet, TotalBounds, TArrayView< const int32 >(), GetCenter );
 
 		auto* RESTRICT Graph = Partitioner.NewGraph( NumAdjacency );
 
@@ -263,7 +470,7 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 				Partitioner.Indexes[i] += LevelOffset;
 				NumGroupElements += Clusters[ Partitioner.Indexes[i] ].MaterialIndexes.Num();
 			}
-			MaxParents += FMath::DivideAndRoundUp( NumGroupElements, FCluster::ClusterSize * 2 );
+			MaxParents += FMath::DivideAndRoundUp( NumGroupElements, MaxClusterSize * 2 );
 		}
 
 		LevelOffset = Clusters.Num();
@@ -283,11 +490,10 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 				{
 					NumGroupElements += Clusters[ Partitioner.Indexes[i] ].MaterialIndexes.Num();
 				}
-				uint32 MaxParents = FMath::DivideAndRoundUp( NumGroupElements, FCluster::ClusterSize * 2 );
-
+				uint32 MaxParents = FMath::DivideAndRoundUp( NumGroupElements, MaxClusterSize * 2 );
 				uint32 ClusterGroupIndex = PartitionIndex + Groups.Num() - Partitioner.Ranges.Num();
 
-				DAGReduce( Groups, Clusters, NumClusters, Children, MaxParents, ClusterGroupIndex, MeshIndex );
+				ReduceGroup( RayTracingScene.Get(), NumClusters, Children, MaxClusterSize, MaxParents, ClusterGroupIndex, MeshIndex );
 			} );
 
 		check( LevelOffset < NumClusters );
@@ -314,6 +520,13 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 		}
 		
 	}
+
+#if RAY_TRACE_VOXELS
+	for( FCluster& Cluster : Clusters )
+	{
+		Cluster.ExtraVoxels.Empty();	// VOXELTODO: Free this earlier
+	}
+#endif
 	
 	// Max out root node
 	uint32 RootIndex = LevelOffset;
@@ -325,128 +538,354 @@ void BuildDAG( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, ui
 	RootClusterGroup.MinLODError		= -1.0f;
 	RootClusterGroup.MipLevel			= Clusters[ RootIndex ].MipLevel + 1;
 	RootClusterGroup.MeshIndex			= MeshIndex;
+	RootClusterGroup.AssemblyPartIndex	= MAX_uint32;
 	RootClusterGroup.bTrimmed			= false;
 	Clusters[ RootIndex ].GroupIndex = Groups.Num();
 	Groups.Add( RootClusterGroup );
 }
 
-static void DAGReduce( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clusters, TAtomic< uint32 >& NumClusters, TArrayView< uint32 > Children, uint32 NumParents, int32 GroupIndex, uint32 MeshIndex )
+
+float InverseLerp(
+	float y,
+	float x0, float y0,
+	float x1, float y1 )
+{
+	return ( x0 * (y1 - y) - x1 * (y0 - y) ) / ( y1 - y0 );
+}
+
+float InverseLerp(
+	float y,
+	float x0, float y0,
+	float x1, float y1,
+	float x2, float y2 )
+{
+	// Inverse quadratic interpolation
+#if 0
+	float a = (y0 - y) * (x1 - x0) * (y1 - y2);
+	float b = (y1 - y) * (x1 - x2) * (x1 - x0) * (y2 - y0);
+	float c = (y2 - y) * (x1 - x2) * (y0 - y1);
+				
+	return x1 + b / (a + c);
+#else
+	return
+		(y - y1) * (y - y2) * x0 / ( (y0 - y1) * (y0 - y2) ) +
+		(y - y2) * (y - y0) * x1 / ( (y1 - y2) * (y1 - y0) ) +
+		(y - y0) * (y - y1) * x2 / ( (y2 - y0) * (y2 - y1) );
+#endif
+}
+
+// Brent's method
+template< typename FuncType >
+float BrentRootFind(
+	float y, float Tolerance,
+	float xA, float yA,
+	float xB, float yB,
+	float xGuess, bool bInitialGuess,
+	int32 MaxIter,
+	FuncType&& Func )
+{
+	if( FMath::Abs( yA - y ) < FMath::Abs( yB - y ) )
+	{
+		Swap( xA, xB );
+		Swap( yA, yB );
+	}
+
+	float xC = xA;
+	float yC = yA;
+	float xD = xA;
+
+	bool bBisection = true;
+
+	for( int32 i = 0; i < MaxIter; i++ )
+	{
+		if( FMath::Abs( xB - xA ) < SMALL_NUMBER ||
+			FMath::Abs( yB - y ) <= Tolerance )
+			break;
+
+		if( yC != yA && yC != yB )
+		{
+			xGuess = InverseLerp(
+				y,
+				xA, yA,
+				xB, yB,
+				xC, yC );
+		}
+		else if( !bInitialGuess )
+		{
+			xGuess = InverseLerp(
+				y,
+				xA, yA,
+				xB, yB );
+		}
+		bInitialGuess = false;
+
+		if( bBisection )
+		{
+			bBisection =
+				FMath::Abs( xGuess - xB ) >= 0.5f * FMath::Abs( xB - xC ) ||
+				FMath::Abs( xB - xC ) < SMALL_NUMBER;
+		}
+		else
+		{
+			bBisection =
+				FMath::Abs( xGuess - xB ) >= 0.5f * FMath::Abs( xC - xD ) ||
+				FMath::Abs( xC - xD ) < SMALL_NUMBER;
+		}
+
+		// Outside of interval
+		if( ( xGuess - ( 0.75f * xA + 0.25f * xB ) ) * ( xGuess - xB ) >= 0.0f )
+			bBisection = true;
+
+		if( bBisection )
+			xGuess = 0.5f * ( xA + xB );
+
+		float yGuess = Func( xGuess );
+
+		xD = xC;
+		xC = xB;
+		yC = yB;
+
+		if( ( yA - y ) * ( yGuess - y ) < 0.0f )
+		{
+			xB = xGuess;
+			yB = yGuess;
+		}
+		else
+		{
+			xA = xGuess;
+			yA = yGuess;
+		}
+
+		if( FMath::Abs( yA - y ) < FMath::Abs( yB - y ) )
+		{
+			Swap( xA, xB );
+			Swap( yA, yB );
+		}
+	}
+
+	return xB;
+}
+
+template< typename FPartitioner, typename FPartitionFunc >
+bool SplitCluster( FCluster& Merged, TArray< FCluster >& Clusters, TAtomic< uint32 >& NumClusters, uint32 MaxClusterSize, uint32& NumParents, uint32& ParentStart, uint32& ParentEnd, FPartitionFunc&& PartitionFunc )
+{
+	if( Merged.MaterialIndexes.Num() <= (int32)MaxClusterSize )
+	{
+		ParentEnd = ( NumClusters += 1 );
+		ParentStart = ParentEnd - 1;
+
+		Clusters[ ParentStart ] = Merged;
+		Clusters[ ParentStart ].Bound();
+		return true;
+	}
+	else if( NumParents > 1 )
+	{
+		check( MaxClusterSize == FCluster::ClusterSize );
+
+		FAdjacency Adjacency = Merged.BuildAdjacency();
+		FPartitioner Partitioner( Merged.MaterialIndexes.Num(), MaxClusterSize - 4, MaxClusterSize );
+		PartitionFunc( Partitioner, Adjacency );
+
+		if( Partitioner.Ranges.Num() <= (int32)NumParents )
+		{
+			NumParents = Partitioner.Ranges.Num();
+			ParentEnd = ( NumClusters += NumParents );
+			ParentStart = ParentEnd - NumParents;
+
+			int32 Parent = ParentStart;
+			for( auto& Range : Partitioner.Ranges )
+			{
+				Clusters[ Parent ] = FCluster( Merged, Range.Begin, Range.End, Partitioner.Indexes, Partitioner.SortedTo, Adjacency );
+				Parent++;
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FClusterDAG::ReduceGroup( FRayTracingScene* RayTracingScene, TAtomic< uint32 >& NumClusters, TArrayView< uint32 > Children, uint32 MaxClusterSize, uint32 NumParents, int32 GroupIndex, uint32 MeshIndex )
 {
 	check( GroupIndex >= 0 );
 
-	// Merge
-	TArray< const FCluster*, TInlineAllocator< MaxGroupSize > > MergeList;
-	for( int32 Child : Children )
-	{
-		MergeList.Add( &Clusters[ Child ] );
-	}
-	
-	// Force a deterministic order
-	MergeList.Sort(
-		[]( const FCluster& A, const FCluster& B )
-		{
-			return A.GUID < B.GUID;
-		} );
-
-	FCluster Merged( MergeList );
-
-	uint32 ParentStart = 0;
-	uint32 ParentEnd = 0;
-
-	float ParentMaxLODError = 0.0f;
-
-	for( int32 TargetClusterSize = FCluster::ClusterSize - 2; TargetClusterSize > FCluster::ClusterSize / 2; TargetClusterSize -= 2 )
-	{
-		int32 TargetNumTris = NumParents * TargetClusterSize;
-
-		// Simplify
-		ParentMaxLODError = Merged.Simplify( TargetNumTris );
-
-		// Split
-		if( Merged.MaterialIndexes.Num() <= FCluster::ClusterSize )
-		{
-			ParentEnd = ( NumClusters += 1 );
-			ParentStart = ParentEnd - 1;
-
-			Clusters[ ParentStart ] = Merged;
-			Clusters[ ParentStart ].Bound();
-			break;
-		}
-		else if( NumParents > 1 )
-		{
-			FAdjacency Adjacency = Merged.BuildAdjacency();
-#if 0
-			FBVHCluster Partitioner( Merged.MaterialIndexes.Num(), FCluster::ClusterSize - 4, FCluster::ClusterSize );
-			if( Merged.NumTris )
-			{
-				Partitioner.Build(
-					[ &Merged ]( uint32 TriIndex )
-					{
-						FBounds3f Bounds;
-						Bounds  = Merged.GetPosition( Merged.Indexes[ TriIndex * 3 + 0 ] );
-						Bounds += Merged.GetPosition( Merged.Indexes[ TriIndex * 3 + 1 ] );
-						Bounds += Merged.GetPosition( Merged.Indexes[ TriIndex * 3 + 2 ] );
-						return Bounds;
-					} );
-			}
-			else
-			{
-				Partitioner.Build(
-					[ &Merged ]( uint32 VertIndex )
-					{
-						FBounds3f Bounds;
-						Bounds = Merged.GetPosition( VertIndex );
-						return Bounds;
-					} );
-			}
-#else
-			FGraphPartitioner Partitioner( Merged.MaterialIndexes.Num(), FCluster::ClusterSize - 4, FCluster::ClusterSize );
-			Merged.Split( Partitioner, Adjacency );
-#endif
-
-			if( Partitioner.Ranges.Num() <= (int32)NumParents )
-			{
-				NumParents = Partitioner.Ranges.Num();
-				ParentEnd = ( NumClusters += NumParents );
-				ParentStart = ParentEnd - NumParents;
-
-				int32 Parent = ParentStart;
-				for( auto& Range : Partitioner.Ranges )
-				{
-					Clusters[ Parent ] = FCluster( Merged, Range.Begin, Range.End, Partitioner.Indexes, Partitioner.SortedTo, Adjacency );
-					Parent++;
-				}
-
-				break;
-			}
-		}
-
-		// Start over from scratch. Continuing from simplified cluster screws up ExternalEdges and LODError.
-		Merged = FCluster( MergeList );
-	}
+	bool bAnyTriangles = false;
+	bool bAllTriangles = true;
 
 	TArray< FSphere3f, TInlineAllocator< MaxGroupSize > > Children_LODBounds;
 	TArray< FSphere3f, TInlineAllocator< MaxGroupSize > > Children_SphereBounds;
-					
-	// Force monotonic nesting.
+
 	float ChildMinLODError = MAX_flt;
+	float ChildMaxLODError = 0.0f;
 	for( uint32 Child : Children )
 	{
-		bool bLeaf = Clusters[ Child ].EdgeLength < 0.0f;
-		float LODError = Clusters[ Child ].LODError;
+		FCluster& Cluster = Clusters[ Child ];
 
-		Children_LODBounds.Add( Clusters[ Child ].LODBounds );
-		Children_SphereBounds.Add( Clusters[ Child ].SphereBounds );
+		bAnyTriangles = bAnyTriangles || Cluster.NumTris > 0;
+		bAllTriangles = bAllTriangles && Cluster.NumTris > 0;
+
+		bool bLeaf = Cluster.EdgeLength < 0.0f;
+		float LODError = Cluster.LODError;
+
+		// Force monotonic nesting.
+		Children_LODBounds.Add( Cluster.LODBounds );
+		Children_SphereBounds.Add( Cluster.SphereBounds );
 		ChildMinLODError = FMath::Min( ChildMinLODError, bLeaf ? -1.0f : LODError );
-		ParentMaxLODError = FMath::Max( ParentMaxLODError, LODError );
+		ChildMaxLODError = FMath::Max( ChildMaxLODError, LODError );
 
-		Clusters[ Child ].GroupIndex = GroupIndex;
+		Cluster.GroupIndex = GroupIndex;
 		Groups[ GroupIndex ].Children.Add( Child );
 		check( Groups[ GroupIndex ].Children.Num() <= NANITE_MAX_CLUSTERS_PER_GROUP_TARGET );
 	}
 	
 	FSphere3f ParentLODBounds( Children_LODBounds.GetData(), Children_LODBounds.Num() );
 	FSphere3f ParentBounds( Children_SphereBounds.GetData(), Children_SphereBounds.Num() );
+
+	uint32 ParentStart = 0;
+	uint32 ParentEnd = 0;
+
+	FCluster Merged;
+	float SimplifyError = MAX_flt;
+
+	bool bVoxels = false;
+#if NANITE_VOXEL_DATA
+	FCluster& FirstCluster = Clusters[ Children[0] ];
+	bVoxels = !bAllTriangles || Settings.bPreserveArea;
+#endif
+
+	uint32 TargetClusterSize = MaxClusterSize - 2;
+	if( bAllTriangles )
+	{
+		uint32 TargetNumTris = NumParents * TargetClusterSize;
+
+	#if NANITE_VOXEL_DATA
+		if( !bVoxels ||
+			Settings.VoxelLevel == 0 ||
+			Settings.VoxelLevel > FirstCluster.MipLevel + 1 )
+	#endif
+		{
+			Merged = FCluster( *this, Children );
+			SimplifyError = Merged.Simplify( *this, TargetNumTris );
+		}
+	}
+
+#if NANITE_VOXEL_DATA
+	if( bVoxels )
+	{
+		uint32 TotalVerts = 0;
+		float SurfaceArea = 0.0f;
+		for( uint32 Child : Children )
+		{
+			TotalVerts	+= Clusters[ Child ].NumVerts;
+			SurfaceArea	+= Clusters[ Child ].SurfaceArea;
+		}
+
+		int32 TargetNumBricks = NumParents * MaxClusterSize;
+		//uint32 TargetNumVoxels = TargetNumBricks * 16;
+		uint32 TargetNumVoxels = ( TotalVerts * 3 ) / 4;
+
+		float VoxelSize = FMath::Sqrt( SurfaceArea / TargetNumVoxels );
+		VoxelSize *= 0.75f;
+
+		VoxelSize = FMath::Max( VoxelSize, ChildMaxLODError );
+
+	#if 0
+		// Round to pow2
+		// = exp2( floor( log2(x) + 0.5 ) )
+		FFloat32 VoxelSizeF( VoxelSize * UE_SQRT_2 );
+		VoxelSizeF.Components.Mantissa = 0;
+		VoxelSize = VoxelSizeF.FloatValue;
+	#endif
+
+		float EstimatedVoxelSize = VoxelSize;
+
+		while( VoxelSize < SimplifyError )
+		{
+			FCluster Voxelized;
+			Voxelized.Voxelize( *this, *RayTracingScene, Children, VoxelSize );
+
+			if( Voxelized.NumVerts		< TargetNumVoxels &&
+				Voxelized.Bricks.Num()	< TargetNumBricks )
+			{
+				bool bSplitSuccess = SplitCluster< FBVHCluster >( Voxelized, Clusters, NumClusters, MaxClusterSize, NumParents, ParentStart, ParentEnd,
+					[ &Voxelized ]( FBVHCluster& Partitioner, FAdjacency& Adjacency )
+					{
+						Partitioner.Build(
+							[ &Voxelized ]( uint32 VertIndex )
+							{
+								FBounds3f Bounds;
+								Bounds = FVector3f( Voxelized.Bricks[ VertIndex ].Position );
+								return Bounds;
+							} );
+					} );
+
+			#if RAY_TRACE_VOXELS
+				if( Voxelized.NumTris == 0 )
+				{
+					// Distribute extra voxels to closest clusters
+					for( const FVector3f& Position : Voxelized.ExtraVoxels )
+					{	
+						float BestDistance = MAX_flt;
+						uint32 BestParentIndex = 0xFFFFFFFFu;
+						for( uint32 ParentIndex = ParentStart; ParentIndex < ParentEnd; ParentIndex++ )
+						{
+							FVector3f BoundsCenter = Clusters[ ParentIndex ].Bounds.GetCenter();
+							float Distance = ( Position - BoundsCenter ).GetAbsMax();
+							if( Distance < BestDistance )
+							{
+								BestDistance = Distance;
+								BestParentIndex = ParentIndex;
+							}
+						}
+
+						Clusters[ BestParentIndex ].ExtraVoxels.Add( Position );
+					}
+				}
+			#endif
+
+				check( bSplitSuccess );
+				break;
+			}
+
+			VoxelSize *= 1.1f;
+		}
+
+		if( VoxelSize < SimplifyError )
+			SimplifyError = VoxelSize;
+		else
+			bVoxels = false;
+	}
+#endif
+
+	if( !bVoxels )
+	{
+		check( bAllTriangles );
+
+		while(1)
+		{
+			bool bSplitSuccess = SplitCluster< FGraphPartitioner >( Merged, Clusters, NumClusters, MaxClusterSize, NumParents, ParentStart, ParentEnd,
+				[ &Merged ]( FGraphPartitioner& Partitioner, FAdjacency& Adjacency )
+				{
+					Merged.Split( Partitioner, Adjacency );
+				} );
+
+			if( bSplitSuccess )
+				break;
+
+			TargetClusterSize -= 2;
+			if( TargetClusterSize <= MaxClusterSize / 2 )
+				break;
+
+			uint32 TargetNumTris = NumParents * TargetClusterSize;
+
+			// Start over from scratch. Continuing from simplified cluster screws up ExternalEdges and LODError.
+			Merged = FCluster( *this, Children );
+			SimplifyError = Merged.Simplify( *this, TargetNumTris );
+		}
+	}
+
+	float ParentMaxLODError = FMath::Max( ChildMaxLODError, SimplifyError );
 
 	// Force parents to have same LOD data. They are all dependent.
 	for( uint32 Parent = ParentStart; Parent < ParentEnd; Parent++ )
@@ -460,18 +899,17 @@ static void DAGReduce( TArray< FClusterGroup >& Groups, TArray< FCluster >& Clus
 	Groups[ GroupIndex ].LODBounds			= ParentLODBounds;
 	Groups[ GroupIndex ].MinLODError		= ChildMinLODError;
 	Groups[ GroupIndex ].MaxParentLODError	= ParentMaxLODError;
-	Groups[ GroupIndex ].MipLevel			= Merged.MipLevel - 1;
+	Groups[ GroupIndex ].MipLevel			= Clusters[ Children[0] ].MipLevel;
 	Groups[ GroupIndex ].MeshIndex			= MeshIndex;
+	Groups[ GroupIndex ].AssemblyPartIndex	= MAX_uint32;
 	Groups[ GroupIndex ].bTrimmed			= false;
 }
 
-FBinaryHeap< float > FindDAGCut(
-	const TArray< FClusterGroup >& Groups,
-	const TArray< FCluster >& Clusters,
+FBinaryHeap< float > FClusterDAG::FindCut(
 	uint32 TargetNumTris,
 	float  TargetError,
 	uint32 TargetOvershoot,
-	TBitArray<>* SelectedGroupsMask )
+	TBitArray<>* SelectedGroupsMask ) const
 {
 	const FClusterGroup&	RootGroup = Groups.Last();
 	const FCluster&			RootCluster = Clusters[ RootGroup.Children[0] ];
@@ -480,33 +918,34 @@ FBinaryHeap< float > FindDAGCut(
 
 	float MinError = RootCluster.LODError;
 
-	if( SelectedGroupsMask )
-	{
-		SelectedGroupsMask->Init( false, Groups.Num() );
-		(*SelectedGroupsMask)[ Groups.Num() - 1 ] = true;
-	}
+	TBitArray<> VisitedGroups;
+	VisitedGroups.Init(false, Groups.Num());
+	VisitedGroups[Groups.Num() - 1] = true;
 	
 	FBinaryHeap< float > Heap;
 	Heap.Add( -RootCluster.LODError, RootGroup.Children[0] );
 
+	uint32 CurNumTris = RootCluster.NumTris;
+
 	while( true )
 	{
 		// Grab highest error cluster to replace to reduce cut error
-		const FCluster& Cluster = Clusters[ Heap.Top() ];
+		const uint32 ClusterIndex = Heap.Top();
+		const FCluster& Cluster = Clusters[ ClusterIndex ];
+		const FClusterGroup& Group = Groups[ Cluster.GroupIndex ];
+		const uint32 NumInstances = Group.AssemblyPartIndex == MAX_uint32 ? 1u : AssemblyPartData[ Group.AssemblyPartIndex ].NumTransforms;
 
 		if( Cluster.MipLevel == 0 )
 			break;
 		if( Cluster.GeneratingGroupIndex == MAX_uint32 )
 			break;
 
-		bool bHitTarget =
-			Heap.Num() * FCluster::ClusterSize > TargetNumTris ||
-			MinError < TargetError;
+		bool bHitTarget = CurNumTris > TargetNumTris || MinError < TargetError;
 
 		// Overshoot the target by TargetOvershoot number of triangles. This allows granular edge collapses to better minimize error to the target.
 		if( TargetOvershoot > 0 && bHitTarget && !bHitTargetBefore )
 		{
-			TargetNumTris = Heap.Num() * FCluster::ClusterSize + TargetOvershoot;
+			TargetNumTris = CurNumTris + TargetOvershoot;
 			bHitTarget = false;
 			bHitTargetBefore = true;
 		}
@@ -515,16 +954,21 @@ FBinaryHeap< float > FindDAGCut(
 			break;
 		
 		Heap.Pop();
+		CurNumTris -= Cluster.NumTris * NumInstances;
 
 		check( Cluster.LODError <= MinError );
 		MinError = Cluster.LODError;
 
-		if( SelectedGroupsMask )
+		if (VisitedGroups[Cluster.GeneratingGroupIndex])
 		{
-			(*SelectedGroupsMask)[ Cluster.GeneratingGroupIndex ] = true;
+			continue;
 		}
+		VisitedGroups[Cluster.GeneratingGroupIndex] = true;
 
-		for( uint32 Child : Groups[ Cluster.GeneratingGroupIndex ].Children )
+		const FClusterGroup& NextGroup = Groups[ Cluster.GeneratingGroupIndex ];
+		const uint32 NextNumInstances = NextGroup.AssemblyPartIndex == MAX_uint32 ? 1u : AssemblyPartData[ NextGroup.AssemblyPartIndex ].NumTransforms;
+
+		for( uint32 Child : NextGroup.Children )
 		{
 			if( !Heap.IsPresent( Child ) )
 			{
@@ -533,8 +977,43 @@ FBinaryHeap< float > FindDAGCut(
 				check( ChildCluster.MipLevel < Cluster.MipLevel );
 				check( ChildCluster.LODError <= MinError );
 				Heap.Add( -ChildCluster.LODError, Child );
+				CurNumTris += ChildCluster.NumTris * NextNumInstances;
 			}
 		}
+
+		// TODO: Nanite-Assemblies: Double-check this. I think we have to handle the case where we cross the threshold from the mip tail
+		// into the lower mips of assembly parts. I believe it's possible otherwise to get into a situation where some mip tail clusters
+		// that were generated by assembly parts are still present on the heap and now overlap with an instanced, higher LOD of the part.
+		// Maybe this can be solved simply by detecting when we're crossing that threshold here and removing all clusters from the heap
+		// whose generating group == NextGroup like this? Not sure if it covers all cases though.
+		if (Group.AssemblyPartIndex == MAX_uint32 && NextGroup.AssemblyPartIndex != MAX_uint32)
+		{
+			for (int32 OtherGroupIndex = 0; OtherGroupIndex < Groups.Num(); ++OtherGroupIndex)
+			{
+				const FClusterGroup& OtherGroup = Groups[OtherGroupIndex];
+				if (OtherGroup.MipLevel < Group.MipLevel)
+				{
+					// Skip over higher mip groups
+					continue;
+				}
+				
+				for (uint32 OtherClusterIndex : OtherGroup.Children)
+				{
+					const FCluster& OtherCluster = Clusters[OtherClusterIndex];
+					if (Heap.IsPresent(OtherClusterIndex) &&
+						OtherCluster.GeneratingGroupIndex == Cluster.GeneratingGroupIndex)
+					{
+						Heap.Remove(OtherClusterIndex);
+						CurNumTris -= OtherCluster.NumTris;
+					}
+				}
+			}
+		}
+	}
+
+	if (SelectedGroupsMask)
+	{
+		*SelectedGroupsMask = MoveTemp(VisitedGroups);
 	}
 
 	return Heap;

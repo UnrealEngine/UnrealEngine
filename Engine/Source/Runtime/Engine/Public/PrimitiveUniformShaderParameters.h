@@ -48,6 +48,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters,ENGINE_AP
 	SHADER_PARAMETER(uint32,		NaniteResourceID)
 	SHADER_PARAMETER(FVector3f,		PreSkinnedLocalBoundsMax)								// Local space bounds, pre-skinning
 	SHADER_PARAMETER(uint32,		NaniteHierarchyOffset)
+	SHADER_PARAMETER(uint32,		NaniteAssemblyTransformOffset)
 	SHADER_PARAMETER(FVector3f,		LocalObjectBoundsMin)									// This is used in a custom material function (ObjectLocalBounds.uasset)
 	SHADER_PARAMETER(float,			ObjectBoundsY)											// Only needed for editor/development
 	SHADER_PARAMETER(FVector3f,		LocalObjectBoundsMax)									// This is used in a custom material function (ObjectLocalBounds.uasset)

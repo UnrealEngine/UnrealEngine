@@ -105,6 +105,9 @@ public:
 	template <typename IntType>
 	FORCEINLINE TVector2<T>(TIntPoint<IntType> InPos);
 
+	template <typename IntType>
+    explicit  TVector2<T>(TIntVector2<IntType> V);
+
 	/**
 	* Constructor which initializes all components to zero.
 	*
@@ -507,6 +510,12 @@ public:
 	*/
 	T GetMin() const;
 
+	/** Gets the component-wise min of two vectors. */
+	TVector2<T> ComponentMin(const TVector2<T>& Other) const;
+
+	/** Gets the component-wise max of two vectors. */
+	TVector2<T> ComponentMax(const TVector2<T>& Other) const;
+
 	/**
 	* Get the length (magnitude) of this vector.
 	*
@@ -844,6 +853,14 @@ FORCEINLINE TVector2<T>::TVector2(TIntPoint<IntType> InPos)
 }
 
 template<typename T>
+template<typename IntType>
+FORCEINLINE TVector2<T>::TVector2(TIntVector2<IntType> V)
+{
+	X = (T)V.X;
+	Y = (T)V.Y;
+}
+
+template<typename T>
 FORCEINLINE TVector2<T>::TVector2(EForceInit)
 	: X(0), Y(0)
 {
@@ -1080,6 +1097,18 @@ template<typename T>
 FORCEINLINE T TVector2<T>::GetMin() const
 {
 	return FMath::Min(X,Y);
+}
+
+template<typename T>
+FORCEINLINE TVector2<T> TVector2<T>::ComponentMin(const TVector2<T>& Other) const
+{
+    return TVector2<T>(FMath::Min(X, Other.X), FMath::Min(Y, Other.Y));
+}
+
+template<typename T>
+FORCEINLINE TVector2<T> TVector2<T>::ComponentMax(const TVector2<T>& Other) const
+{
+    return TVector2<T>(FMath::Max(X, Other.X), FMath::Max(Y, Other.Y));
 }
 
 template<typename T>

@@ -8,6 +8,7 @@
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "NaniteDefinitions.h"
+#include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "Matrix3x4.h"
 #include "Delegates/DelegateCombinations.h"
@@ -131,7 +132,7 @@ private:
 		TPersistentByteAddressBuffer<FNaniteSkinningHeader> HeaderDataBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
-		TPersistentByteAddressBuffer<FMatrix3x4> TransformDataBuffer;
+		TPersistentByteAddressBuffer<FCompressedBoneTransform> TransformDataBuffer;
 	};
 	
 	class FUploader
@@ -140,7 +141,7 @@ private:
 		TByteAddressBufferScatterUploader<FNaniteSkinningHeader> HeaderDataUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
-		TByteAddressBufferScatterUploader<FMatrix3x4> TransformDataUploader;
+		TByteAddressBufferScatterUploader<FCompressedBoneTransform> TransformDataUploader;
 	};
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }

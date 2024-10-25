@@ -26,6 +26,10 @@
 #include "EngineAnalytics.h"
 #include "FbxMeshUtils.h"
 
+#if NANITE_ASSEMBLY_DATA
+#include "PropertyCustomizationHelpers.h"
+#endif
+
 class IDetailCategoryBuilder;
 class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
@@ -106,6 +110,15 @@ public:
 		for (int32 i = DisplayTangentPrecisionMin; i <= DisplayTangentPrecisionMax; i++)
 		{
 			TangentPrecisionOptions.Add(MakeShared<FString>(TangentPrecisionValueToDisplayString(i)));
+		}
+
+		// Bone weight options
+		const FText BoneWeightAutoText = FText::Format(LOCTEXT("BoneWeightAuto", "Auto ({0} bits)"), 8);	//TODO: Just use Auto=8 for now
+		BoneWeightPrecisionOptions.Add(MakeShared<FString>(BoneWeightAutoText.ToString()));
+		BoneWeightPrecisionOptions.Add(MakeShared<FString>(LOCTEXT("BoneWeightRigid", "Rigid (0 bits)").ToString()));
+		for (int32 i = DisplayBoneWeightPrecisionMin; i <= DisplayBoneWeightPrecisionMax; i++)
+		{
+			BoneWeightPrecisionOptions.Add(MakeShared<FString>(BoneWeightPrecisionValueToDisplayString(i)));
 		}
 
 		// Residency options
@@ -254,6 +267,58 @@ public:
 		check(Value != DisplayTangentPrecisionAuto);
 		return FString::Printf(TEXT("%d bits"), Value);
 	}
+
+	/** Bone Weight Precision range selectable in the UI. */
+	static const int32 DisplayBoneWeightPrecisionAuto = -1;
+	static const int32 DisplayBoneWeightPrecisionRigid = 0;
+	static const int32 DisplayBoneWeightPrecisionMin = 4;
+	static const int32 DisplayBoneWeightPrecisionMax = 16;
+
+	static int32 BoneWeightPrecisionIndexToValue(int32 Index)
+	{
+		check(Index >= 0);
+
+		if (Index == 0)
+		{
+			return DisplayBoneWeightPrecisionAuto;
+		}
+		else if (Index == 1)
+		{
+			return DisplayBoneWeightPrecisionRigid;
+		}
+		else
+		{
+			int32 Value = DisplayBoneWeightPrecisionMin + (Index - 2);
+			Value = FMath::Min(Value, DisplayBoneWeightPrecisionMax);
+			return Value;
+		}
+	}
+
+	static int32 BoneWeightPrecisionValueToIndex(int32 Value)
+	{
+		if (Value == DisplayBoneWeightPrecisionAuto)
+		{
+			return 0;
+		}
+		else if (Value == DisplayBoneWeightPrecisionRigid)
+		{
+			return 1;
+		}
+		else
+		{
+			Value = FMath::Clamp(Value, DisplayBoneWeightPrecisionMin, DisplayBoneWeightPrecisionMax);
+			return Value - DisplayBoneWeightPrecisionMin + 2;
+		}
+	}
+
+	/** Display string to show in menus. */
+	static FString BoneWeightPrecisionValueToDisplayString(int32 Value)
+	{
+		check(Value != DisplayBoneWeightPrecisionAuto);
+		check(Value != DisplayBoneWeightPrecisionRigid);
+		return FString::Printf(TEXT("%d bits"), Value);
+	}
+
 
 	/** Residency range selectable in the UI. */
 	static const int32 DisplayMinimumResidencyMinimalIndex = 0;
@@ -407,6 +472,19 @@ protected:
 				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.NaniteSettings"), TEXT("TangentPrecision"), *NewValue.Get());
 			}
 			NaniteSettings.TangentPrecision = NewValueInt;
+		}
+	}
+
+	void OnBoneWeightPrecisionChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo)
+	{
+		int32 NewValueInt = BoneWeightPrecisionIndexToValue(BoneWeightPrecisionOptions.Find(NewValue));
+		if (NaniteSettings.BoneWeightPrecision != NewValueInt)
+		{
+			if (FEngineAnalytics::IsAvailable())
+			{
+				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.NaniteSettings"), TEXT("BoneWeightPrecision"), *NewValue.Get());
+			}
+			NaniteSettings.BoneWeightPrecision = NewValueInt;
 		}
 	}
 
@@ -613,6 +691,11 @@ protected:
 		return FReply::Handled();
 	}
 
+	bool IsSkeletalMesh() const
+	{
+		return TIsDerivedFrom<TMeshType, USkeletalMesh>::Value;
+	}
+
 public:
 	void AddToDetailsPanel(
 		TWeakObjectPtr<TMeshType> WeakMeshPtr,
@@ -779,6 +862,29 @@ public:
 				{
 					return NaniteSettings.bExplicitTangents ? EVisibility::Visible : EVisibility::Hidden;
 				})));
+		}
+
+		if(IsSkeletalMesh())
+		{
+			TSharedPtr<STextComboBox> ComboBox;
+			NaniteSettingsCategory.AddCustomRow(LOCTEXT("BoneWeightPrecision", "Bone Weight Precision"))
+			.IsEnabled( NaniteEnabledAttr )
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("BoneWeightPrecision", "Bone Weight Precision"))
+				.ToolTipText(LOCTEXT("BoneWeightPrecisionTooltip", "Precision of vertex bone weights."))
+			]
+			.ValueContent()
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(ComboBox, STextComboBox)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.OptionsSource(&BoneWeightPrecisionOptions)
+				.InitiallySelectedItem(BoneWeightPrecisionOptions[BoneWeightPrecisionValueToIndex(NaniteSettings.BoneWeightPrecision)])
+				.OnSelectionChanged(this, &TSettingsType::OnBoneWeightPrecisionChanged)
+			];
 		}
 
 		{
@@ -961,6 +1067,83 @@ public:
 		NANITE_ADD_DEFAULT_ROW( MaxEdgeLengthFactor )
 		.IsEnabled( NaniteEnabledAttr );
 
+	#if NANITE_VOXEL_DATA
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( NumRays )
+		.IsEnabled( NaniteEnabledAttr );
+
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( VoxelLevel )
+		.IsEnabled( NaniteEnabledAttr );
+
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( RayBackUp )
+		.IsEnabled( NaniteEnabledAttr );
+
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( bSeparable )
+		.IsEnabled( NaniteEnabledAttr );
+
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( bVoxelNDF )
+		.IsEnabled( NaniteEnabledAttr );
+
+		// VOXELTODO
+		NANITE_ADD_DEFAULT_ROW( bVoxelOpacity )
+		.IsEnabled( NaniteEnabledAttr );
+	#endif
+
+	#if NANITE_ASSEMBLY_DATA
+		// Generate a list of meshes referenced in the assembly data, where applicable, and show the number of instances
+		// per part. NOTE: They cannot be edited currently without re-importing
+		if (NaniteSettings.NaniteAssemblyData.IsValid())
+		{
+			auto CountNodes = [&Nodes = NaniteSettings.NaniteAssemblyData.Nodes](int32 PartIndex)
+			{
+				int32 Count = 0;
+				for (const auto& Node : Nodes)
+				{
+					if (Node.PartIndex == PartIndex)
+					{
+						++Count;
+					}
+				}
+				return Count;
+			};
+
+			static const FName PathToParts = TEXT("NaniteSettings.NaniteAssemblyData.Parts");
+			TSharedPtr<IPropertyHandle> PartsProperty = DetailBuilder.GetProperty(PathToParts);
+			check(PartsProperty.IsValid());
+
+			const FText AssemblyRefsGroupName = LOCTEXT("NaniteAssemblyRefs", "Nanite Assembly References");
+			IDetailGroup& AssemblyRefsGroup = NaniteSettingsCategory.AddGroup("NaniteAssemblyRefs", AssemblyRefsGroupName);
+			AssemblyRefsGroup.ToggleExpansion(false); // prefer collapsed to not take up too much real estate
+
+			for (int32 PartIndex = 0; PartIndex < NaniteSettings.NaniteAssemblyData.Parts.Num(); PartIndex++)
+			{
+				TSharedPtr<IPropertyHandle> PartProperty = PartsProperty->GetChildHandle(PartIndex);
+				check(PartProperty.IsValid());
+				TSharedPtr<IPropertyHandle> MeshObjectPathProperty = PartProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FNaniteAssemblyPart, MeshObjectPath));
+				check(MeshObjectPathProperty.IsValid());
+				
+				AssemblyRefsGroup.AddPropertyRow(MeshObjectPathProperty.ToSharedRef())
+				.OverrideResetToDefault(FResetToDefaultOverride::Hide())
+				.CustomWidget(true)
+				.NameContent()
+				[
+					SNew(STextBlock)
+					.Text(LOCGEN_FORMAT_ORDERED(LOCTEXT("PartIndex_Instances_FmtN", "Part {0} (Instances: {1})"), PartIndex, CountNodes(PartIndex)))
+				]
+				.ValueContent()
+				[
+					SNew(SObjectPropertyEntryBox)
+					.PropertyHandle(MeshObjectPathProperty)
+					.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+				];
+			}
+		}
+	#endif
+
 		//Nanite import button
 		{
 			NaniteSettingsCategory.AddCustomRow(LOCTEXT("NaniteHiResButtons", "Nanite Hi Res buttons"))
@@ -1063,6 +1246,7 @@ protected:
 	TArray<TSharedPtr<FString>> PositionPrecisionOptions;
 	TArray<TSharedPtr<FString>> NormalPrecisionOptions;
 	TArray<TSharedPtr<FString>> TangentPrecisionOptions;
+	TArray<TSharedPtr<FString>> BoneWeightPrecisionOptions;
 	TArray<TSharedPtr<FString>> ResidencyOptions;
 
 	FMeshNaniteSettings NaniteSettings;

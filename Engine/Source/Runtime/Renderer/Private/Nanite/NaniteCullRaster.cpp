@@ -3,6 +3,7 @@
 #include "NaniteCullRaster.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NaniteVisualizationData.h"
+#include "NaniteDefinitions.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
 #include "RHI.h"
@@ -37,7 +38,14 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, 
 #define CULLING_PASS_OCCLUSION_POST		2
 #define CULLING_PASS_EXPLICIT_LIST		3
 
+#if NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 3
+static_assert(	NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS +
+				NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_POOL_CLUSTER_REF_BITS + NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK_BITS <= 96,
+				"FVisibleCluster fields don't fit in 96bits");
+#else
+static_assert(NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 2);
 static_assert(NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS + NANITE_POOL_CLUSTER_REF_BITS <= 64, "FVisibleCluster fields don't fit in 64bits");
+#endif
 static_assert(1 + NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_INSTANCES_BITS <= 32, "FCandidateNode.x fields don't fit in 32bits");
 static_assert(1 + NANITE_MAX_NODES_PER_PRIMITIVE_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS <= 32, "FCandidateNode.y fields don't fit in 32bits");
 static_assert(1 + NANITE_MAX_BVH_NODES_PER_GROUP <= 32, "FCandidateNode.z fields don't fit in 32bits");
@@ -177,7 +185,35 @@ TAutoConsoleVariable<float> CVarNaniteDicingRate(
 static TAutoConsoleVariable<int32> CVarNaniteMaxPatchesPerGroup(
 	TEXT("r.Nanite.MaxPatchesPerGroup"),
 	5,
-	TEXT("Maximum number of patches to process per patch rasterizer group."),
+	TEXT("Maximum number of patches to process per rasterizer group."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteDepthBucketsMinZ(
+	TEXT("r.Nanite.DepthBucketsMinZ"),
+	1000.0f,
+	TEXT(""),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNaniteDepthBucketsMaxZ(
+	TEXT("r.Nanite.DepthBucketsMaxZ"),
+	100000.0f,
+	TEXT(""),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteDepthBucketing(
+	TEXT("r.Nanite.DepthBucketing"),
+	1,
+	TEXT(""),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteDepthBucketPixelProgrammable(
+	TEXT("r.Nanite.DepthBucketPixelProgrammable"),
+	1,
+	TEXT(""),
 	ECVF_RenderThreadSafe
 );
 
@@ -261,6 +297,13 @@ static TAutoConsoleVariable<int32> CVarNaniteCullingWPODisableDistance(
 	TEXT("r.Nanite.Culling.WPODisableDistance"),
 	1,
 	TEXT("Set to 0 to test disabling 'World Position Offset Disable Distance' for Nanite instances."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteCullingShowAssemblyParts(
+	TEXT("r.Nanite.Culling.ShowAssemblyParts"),
+	1,
+	TEXT("Set to 0 to test disabling all Nanite Assembly parts."),
 	ECVF_RenderThreadSafe
 );
 
@@ -950,7 +993,7 @@ class FInstanceCullVSM_CS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER( FInstanceCullVSM_CS, "/Engine/Private/Nanite/NaniteInstanceCulling.usf", "InstanceCullVSM", SF_Compute );
 
-BEGIN_SHADER_PARAMETER_STRUCT(FNodeAndClusterCullSharedParameters,)
+BEGIN_SHADER_PARAMETER_STRUCT(FNodeAndClusterCullSharedParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FCullingParameters, CullingParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualTargetParameters, VirtualShadowMap)
 
@@ -973,6 +1016,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNodeAndClusterCullSharedParameters,)
 	SHADER_PARAMETER(uint32, LargePageRectThreshold)
 	SHADER_PARAMETER(uint32, StreamingRequestsBufferVersion)
 	SHADER_PARAMETER(uint32, StreamingRequestsBufferSize)
+	SHADER_PARAMETER(float, DepthBucketsMinZ)
+	SHADER_PARAMETER(float, DepthBucketsMaxZ)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1197,8 +1242,9 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	class FPatches : SHADER_PERMUTATION_BOOL("PATCHES");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
 	class FBuildPassDim : SHADER_PERMUTATION_SPARSE_INT("RASTER_BIN_PASS", NANITE_RASTER_BIN_COUNT, NANITE_RASTER_BIN_SCATTER);
+	class FDepthBucketingDim : SHADER_PERMUTATION_BOOL("DEPTH_BUCKETING");
 
-	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FBuildPassDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FBuildPassDim, FDepthBucketingDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -1206,6 +1252,7 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>,	OutRasterBinMeta)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>,								OutRasterBinArgsSWHW)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector2>,			OutRasterBinData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>,					OutDepthBuckets)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InTotalPrevDrawClusters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InClusterCountSWHW)
@@ -1232,7 +1279,14 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+	#if !NANITE_DEPTH_BUCKETING
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FDepthBucketingDim>() )
+		{
+			return false;
+		}
+	#endif
+
 		return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
 	}
 
@@ -1291,6 +1345,30 @@ class FRasterBinReserve_CS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FRasterBinReserve_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinReserve", SF_Compute);
 
+class FRasterBinDepthBlock_CS : public FNaniteGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRasterBinDepthBlock_CS);
+	SHADER_USE_PARAMETER_STRUCT(FRasterBinDepthBlock_CS, FNaniteGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutDepthBuckets)
+	END_SHADER_PARAMETER_STRUCT()
+
+#if !NANITE_DEPTH_BUCKETING
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return false;
+	}
+#endif
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("RASTER_BIN_PASS"), NANITE_RASTER_BIN_DEPTHBLOCK);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FRasterBinDepthBlock_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinDepthBlock", SF_Compute);
+
 class FRasterBinFinalize_CS : public FNaniteGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FRasterBinFinalize_CS);
@@ -1338,6 +1416,7 @@ class FPatchSplitCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualTargetParameters, VirtualShadowMap )
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, ClusterPageData )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 
 		SHADER_PARAMETER_SRV( ByteAddressBuffer,	TessellationTable_Offsets )
 		SHADER_PARAMETER_SRV( ByteAddressBuffer,	TessellationTable_VertsAndIndexes )
@@ -1460,6 +1539,7 @@ BEGIN_SHADER_PARAMETER_STRUCT( FRasterizePassParameters, )
 	SHADER_PARAMETER(FUintVector4, PassData)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, ClusterPageData )
+	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, HierarchyBuffer )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedView >,	InViews )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer,					VisibleClustersSWHW )
@@ -1547,6 +1627,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FTessellationDim : SHADER_PERMUTATION_BOOL("NANITE_TESSELLATION");
 	class FPatchesDim : SHADER_PERMUTATION_BOOL("PATCHES");
+	class FVoxelsDim : SHADER_PERMUTATION_BOOL("NANITE_VOXELS");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
 	class FFixedDisplacementFallbackDim : SHADER_PERMUTATION_BOOL("FIXED_DISPLACEMENT_FALLBACK");
@@ -1560,6 +1641,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		FPixelProgrammableDim,
 		FTessellationDim,
 		FPatchesDim,
+		FVoxelsDim,
 		FSplineDeformDim,
 		FSkinningDim,
 		FFixedDisplacementFallbackDim
@@ -1624,6 +1706,18 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FVoxelsDim>())
+		{
+		#if NANITE_VOXEL_DATA
+			if (!Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() )
+			{
+				return false;
+			}
+		#else
+			return false;
+		#endif
+		}
+
 		if (PermutationVector.Get<FSplineDeformDim>())
 		{
 			if (!NaniteSplineMeshesSupported() || (!Parameters.MaterialParameters.bIsDefaultMaterial && !Parameters.MaterialParameters.bIsUsedWithSplineMeshes))
@@ -1675,6 +1769,10 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		if (PermutationVector.Get<FPixelProgrammableDim>() || PermutationVector.Get<FTessellationDim>())
 		{
 			OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
+		}
+
+		if (PermutationVector.Get<FPixelProgrammableDim>() || PermutationVector.Get<FTessellationDim>() || PermutationVector.Get<FVoxelsDim>())
+		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		}
 
@@ -2179,19 +2277,21 @@ struct FRasterizerPass
 		Hash = PointerHash(ClusterComputeShader.GetComputeShader(), Hash);
 		Hash = PointerHash(PatchComputeShader.GetComputeShader(), Hash);
 
-		// 0bABCx_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx
+		// 0bABCD_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx
 		// A: Pixel Programmable
-		// B: Vertex Programmable
-		// C: Programmable Bit
-		uint32 SortKey = (Hash >> 3);
+		// B: Voxel
+		// C: Vertex Programmable
+		// D: Programmable Bit
+		uint32 SortKey = (Hash >> 4);
 
 		// Any bins within the fixed function bin mask are special cased
 		// We want to make sure all fixed function bins are dispatched before any others
-		SortKey |= !IsFixedFunction() ? (1u << 29) : 0;
+		SortKey |= !IsFixedFunction() ? (1u << 28) : 0;
 
-		SortKey |= bVertexProgrammable ? (1u << 30) : 0;
+		SortKey |= bVertexProgrammable ? (1u << 29) : 0;
 
 		// Make sure z-testing shaders are last
+		SortKey |= RasterPipeline.bVoxel ? (1u << 30) : 0;
 		SortKey |= bPixelProgrammable ? (1u << 31) : 0;
 		return SortKey;
 	}
@@ -2240,6 +2340,7 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 		static const FString Bin2	= TEXT("Fixed Function (Spline)");
 		static const FString Bin4	= TEXT("Fixed Function (Skinned)");
 		static const FString Bin8	= TEXT("Fixed Function (CastShadow)");
+		static const FString Bin16	= TEXT("Fixed Function (Voxel)");
 
 		// Note: Spline and Skinned are mutually exclusive
 
@@ -2252,6 +2353,10 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 		static const FString Bin5	= TEXT("Fixed Function (Skinned | TwoSided)");
 		static const FString Bin12	= TEXT("Fixed Function (Skinned | CastShadow)");
 		static const FString Bin13	= TEXT("Fixed Function (Skinned | TwoSided | CastShadow)");
+
+		static const FString Bin20	= TEXT("Fixed Function (Voxel | Skinned)");
+		static const FString Bin24	= TEXT("Fixed Function (Voxel | CastShadow)");
+		static const FString Bin28	= TEXT("Fixed Function (Voxel | CastShadow | Skinned)");
 
 		switch (InRasterPass.RasterBin)
 		{
@@ -2271,6 +2376,9 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 
 		case NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW:
 			return Bin8;
+
+		case NANITE_FIXED_FUNCTION_BIN_VOXEL:
+			return Bin16;
 
 		case (NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW):
 			return Bin9;
@@ -2292,6 +2400,15 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 
 		case (NANITE_FIXED_FUNCTION_BIN_SKINNED | NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW):
 			return Bin13;
+
+		case (NANITE_FIXED_FUNCTION_BIN_VOXEL | NANITE_FIXED_FUNCTION_BIN_SKINNED):
+			return Bin20;
+
+		case (NANITE_FIXED_FUNCTION_BIN_VOXEL | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW):
+			return Bin24;
+
+		case (NANITE_FIXED_FUNCTION_BIN_VOXEL | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW | NANITE_FIXED_FUNCTION_BIN_SKINNED):
+			return Bin28;
 		}
 	}
 
@@ -2349,6 +2466,7 @@ static void GetMaterialShaderTypes(
 	bool bSkinnedMesh,
 	bool bDisplacement,
 	bool bFixedDisplacementFallback,
+	bool bVoxel,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2361,7 +2479,8 @@ static void GetMaterialShaderTypes(
 	check(!bSplineMesh  || NaniteSplineMeshesSupported());
 	check(!bSkinnedMesh || NaniteSkinnedMeshesSupported());
 	check((!bSplineMesh && !bSkinnedMesh) || (bSplineMesh != bSkinnedMesh)); // Mutually exclusive
-
+	check(!bVoxel || !(bSplineMesh || bIsTwoSided));
+	
 	ProgrammableShaderTypes.PipelineType = nullptr;
 
 	const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
@@ -2421,11 +2540,13 @@ static void GetMaterialShaderTypes(
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(bDisplacement);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(bVoxel);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(bSplineMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(bSkinnedMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(bVertexProgrammable);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(bPixelProgrammable);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
+
 	if (bVertexProgrammable || bPixelProgrammable)
 	{
 		ProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Cluster.ToDimensionValueId());
@@ -2460,6 +2581,7 @@ void CollectRasterPSOInitializersForPermutation(
 	bool bSkinnedMesh,
 	bool bDisplacement,
 	bool bFixedDisplacementFallback,
+	bool bVoxel,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2482,6 +2604,7 @@ void CollectRasterPSOInitializersForPermutation(
 		bSkinnedMesh,
 		bDisplacement,
 		bFixedDisplacementFallback,
+		bVoxel,
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -2652,8 +2775,16 @@ void CollectRasterPSOInitializersForDefaultMaterial(
 								if (bSkinnedMesh && bSplineMesh)
 									continue; // Mutually exclusive
 
-								CollectRasterPSOInitializersForPermutation(Material, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh, bDisplacement, bFixedDisplacementFallback,
-									PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCluster, PermutationVectorPatch, PSOCollectorIndex, PSOInitializers);
+								for (uint32 Voxel = 0; Voxel < 2; ++Voxel)
+								{
+									bool bVoxel = Voxel > 0;
+
+									if (bVoxel && (bIsTwoSided || bSplineMesh))
+										continue;
+
+									CollectRasterPSOInitializersForPermutation(Material, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh,
+										bDisplacement, bFixedDisplacementFallback, bVoxel, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCluster, PermutationVectorPatch, PSOCollectorIndex, PSOInitializers);
+								}
 							}
 						}
 					}
@@ -2727,7 +2858,7 @@ void CollectRasterPSOInitializersForPipeline(
 			ERasterizerCullMode MeshCullMode = FMeshPassProcessor::ComputeMeshCullMode(RasterMaterial, OverrideSettings);
 
 			CollectRasterPSOInitializersForPermutation(RasterMaterial, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh, bDisplacement, bFixedDisplacementFallback,
-				PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
+				/* bVoxel */ false, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
 		};
 
 		// Add initializers for all features that can be toggled in fallback bins (NOTE: can't disable both)
@@ -2969,6 +3100,7 @@ private:
 
 		TRDGUniformBufferRef<FNaniteRasterUniformParameters> RasterUniformBuffer = nullptr;
 
+		uint32 NumDepthBlocks = 0;
 		bool bAnyBindless = false;
 
 		void Reserve(int32 BinCount)
@@ -3161,7 +3293,7 @@ private:
 
 							uint32 FixedFunctionBin = NANITE_FIXED_FUNCTION_BIN;
 
-							if (RasterizerPass.bTwoSided)
+							if (RasterizerPass.bTwoSided && !RasterizerPass.RasterPipeline.bVoxel)
 							{
 								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_TWOSIDED;
 							}
@@ -3171,9 +3303,14 @@ private:
 							{
 								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SKINNED;
 							}
-							else if (RasterizerPass.bSplineMesh)
+							else if (RasterizerPass.bSplineMesh && !RasterizerPass.RasterPipeline.bVoxel)
 							{
 								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SPLINE;
+							}
+
+							if (RasterizerPass.RasterPipeline.bVoxel)
+							{
+								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_VOXEL;
 							}
 
 							const FRasterizerPass* FixedFunctionPass = RasterizerPasses.FindByPredicate([FixedFunctionBin](const FRasterizerPass& Pass)
@@ -3647,6 +3784,11 @@ FRenderer::FRenderer(
 			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_WPO_DISABLE_DISTANCE;
 		}
 
+		if (CVarNaniteCullingShowAssemblyParts.GetValueOnRenderThread() == 0)
+		{
+			DebugFlags |= NANITE_DEBUG_FLAG_HIDE_ASSEMBLY_PARTS;
+		}
+
 		if (Configuration.bDrawOnlyRootGeometry)
 		{
 			DebugFlags |= NANITE_DEBUG_FLAG_DRAW_ONLY_ROOT_DATA;
@@ -3657,13 +3799,15 @@ FRenderer::FRenderer(
 	const uint32 NumSceneInstancesPo2 = 
 		uint32(CVarNaniteOccludedInstancesBufferSizeMultiplier.GetValueOnRenderThread() *
 			   FMath::RoundUpToPowerOfTwo(FMath::Max(1024u * 128u, Scene.GPUScene.GetInstanceIdUpperBoundGPU())));
+
+	const uint32 VisibleClusterSize = NANITE_MAX_VISIBLE_CLUSTER_SIZE_DWORDS * 4;
 	
 	PageConstants.X					= Scene.GPUScene.InstanceSceneDataSOAStride;
 	PageConstants.Y					= Nanite::GStreamingManager.GetMaxStreamingPages();
 	
 	QueueState						= GraphBuilder.CreateBuffer( FRDGBufferDesc::CreateStructuredDesc( (6*2 + 1) * sizeof(uint32), 1), TEXT("Nanite.QueueState"));
 
-	VisibleClustersSWHW				= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(4*3 * Nanite::FGlobalResources::GetMaxVisibleClusters()), TEXT("Nanite.VisibleClustersSWHW"));
+	VisibleClustersSWHW				= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(VisibleClusterSize * Nanite::FGlobalResources::GetMaxVisibleClusters()), TEXT("Nanite.VisibleClustersSWHW"));
 	MainRasterizeArgsSWHW			= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.MainRasterizeArgsSWHW"));
 	SafeMainRasterizeArgsSWHW		= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.SafeMainRasterizeArgsSWHW"));
 	
@@ -3991,6 +4135,8 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass, bool bMultiView 
 	SharedParameters.LargePageRectThreshold = CVarLargePageRectThreshold.GetValueOnRenderThread();
 	SharedParameters.StreamingRequestsBufferVersion = GStreamingManager.GetStreamingRequestsBufferVersion();
 	SharedParameters.StreamingRequestsBufferSize = StreamingRequests->Desc.NumElements;
+	SharedParameters.DepthBucketsMinZ = CVarNaniteDepthBucketsMinZ.GetValueOnRenderThread();
+	SharedParameters.DepthBucketsMaxZ = CVarNaniteDepthBucketsMaxZ.GetValueOnRenderThread();
 
 	check(ViewsBuffer);
 
@@ -4332,6 +4478,8 @@ FBinningData FRenderer::AddPass_Binning(
 		check(MaxClusterIndirections > 0);
 		BinningData.DataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) * 2, MaxClusterIndirections), TEXT("Nanite.RasterBinData"));
 
+		const bool bDepthBucketing = NANITE_DEPTH_BUCKETING && (CVarNaniteDepthBucketing.GetValueOnRenderThread() != 0) && (NANITE_VOXEL_DATA || CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0);
+		
 		FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>();
 
 		PassParameters->Scene					= SceneUniformBuffer;
@@ -4342,6 +4490,15 @@ FBinningData FRenderer::AddPass_Binning(
 		PassParameters->IndirectArgs			= VisiblePatchesArgs ? VisiblePatchesArgs : ClusterClassifyArgs;
 		PassParameters->InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
 		PassParameters->OutRasterBinMeta		= GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+
+		FRDGBuffer* DepthBucketsBuffer = nullptr;
+		if (bDepthBucketing)
+		{
+			//TODO: Can't use DispatchContext.NumDepthBlocks here because that is filled out in a RDG task. Is there some workaround, so we don't need to allocate and clear the full buffer?
+			DepthBucketsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BinningData.BinCount * 2 * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK), TEXT("Nanite.DepthBuckets"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DepthBucketsBuffer), 0);
+			PassParameters->OutDepthBuckets	= GraphBuilder.CreateUAV(DepthBucketsBuffer);
+		}
 
 		if (VisiblePatches)
 		{
@@ -4366,6 +4523,7 @@ FBinningData FRenderer::AddPass_Binning(
 			PermutationVector.Set<FRasterBinBuild_CS::FPatches>(VisiblePatches != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(VirtualShadowMapArray != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FBuildPassDim>(NANITE_RASTER_BIN_COUNT);
+			PermutationVector.Set<FRasterBinBuild_CS::FDepthBucketingDim>(bDepthBucketing);
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinBuild_CS>(PermutationVector);
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
@@ -4427,6 +4585,33 @@ FBinningData FRenderer::AddPass_Binning(
 		PassParameters->OutRasterBinData = GraphBuilder.CreateUAV(BinningData.DataBuffer);
 		PassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
 
+		if(bDepthBucketing)
+		{
+			FRasterBinDepthBlock_CS::FParameters* DepthBlockPassParameters = GraphBuilder.AllocParameters<FRasterBinDepthBlock_CS::FParameters>();
+			DepthBlockPassParameters->OutDepthBuckets = GraphBuilder.CreateUAV(DepthBucketsBuffer);
+
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinDepthBlock_CS>();
+			ClearUnusedGraphResources(ComputeShader, DepthBlockPassParameters);
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("RasterBinDepthBlock"),
+				DepthBlockPassParameters,
+				PassFlags,
+				[DepthBlockPassParameters, &DispatchContext, VisiblePatches, ComputeShader](FRHIComputeCommandList& RHICmdList)
+				{
+					if (VisiblePatches == nullptr || DispatchContext.HasTessellated())
+					{
+						FComputeShaderUtils::Dispatch(
+							RHICmdList,
+							ComputeShader,
+							*DepthBlockPassParameters,
+							FIntVector3(DispatchContext.NumDepthBlocks,1,1)
+						);
+					}
+				}
+			);
+		}
+
 		// Scatter SW & HW Clusters
 		{
 			PassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
@@ -4436,6 +4621,7 @@ FBinningData FRenderer::AddPass_Binning(
 			PermutationVector.Set<FRasterBinBuild_CS::FPatches>(VisiblePatches != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(VirtualShadowMapArray != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FBuildPassDim>(NANITE_RASTER_BIN_SCATTER);
+			PermutationVector.Set<FRasterBinBuild_CS::FDepthBucketingDim>(bDepthBucketing);
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinBuild_CS>(PermutationVector);
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
@@ -4622,6 +4808,8 @@ void FRenderer::PrepareRasterizerPasses(
 		FMicropolyRasterizeCS::FPermutationDomain PermutationVectorCS_Cluster;
 		FMicropolyRasterizeCS::FPermutationDomain PermutationVectorCS_Patch;
 
+		const bool bDepthBucketPixelProgrammable = CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0;
+
 		const bool bUseWorkGraphShaders = UseWorkGraphForRasterBundles(ShaderPlatform);
 		const EShaderFrequency ShaderFrequencyCS = bUseWorkGraphShaders ? SF_WorkGraphComputeNode : SF_Compute;
 
@@ -4675,6 +4863,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(RasterizerPass.RasterPipeline.bIsTwoSided);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
+			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel); 
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
@@ -4688,10 +4877,12 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.ComputeMaterial = FixedMaterial;
 		};
 
+		uint32 TotalDepthBlocks = 0u;
+
 		const auto CacheRasterizerPass = [&](const FNaniteRasterEntry& RasterEntry, FRasterizerPass& RasterizerPass, FNaniteRasterMaterialCache& RasterMaterialCache)
 		{
 			FNaniteRasterBinMeta& BinMeta = Context.MetaBufferData[RasterizerPass.RasterBin];
-			uint32& MaterialBitFlags = BinMeta.MaterialFlags;
+			uint32 MaterialBitFlags = BinMeta.MaterialFlags_DepthBlock & 0xFFFFu;
 
 			RasterizerPass.RasterMaterialCache = &RasterMaterialCache;
 
@@ -4755,6 +4946,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.RasterPipeline.bSkinnedMesh,
 					RasterizerPass.bDisplacement,
 					false /*bFixedDisplacementFallback*/,
+					RasterizerPass.RasterPipeline.bVoxel,
 					PermutationVectorVS,
 					PermutationVectorMS,
 					PermutationVectorPS,
@@ -4847,6 +5039,19 @@ void FRenderer::PrepareRasterizerPasses(
 				Unpacked.bNoDerivativeOps = true;
 				MaterialBitFlags = PackNaniteMaterialBitFlags(Unpacked);
 			}
+
+			const uint32 NumDepthBlocks = RasterEntry.RasterPipeline.bVoxel ? 1 :
+										(bDepthBucketPixelProgrammable && RasterEntry.RasterPipeline.bPerPixelEval) ? 2 : 0;
+
+			uint32 DepthBlockIndex = 0xFFFFu;
+			if (NumDepthBlocks != 0u)
+			{
+				DepthBlockIndex = TotalDepthBlocks;
+				TotalDepthBlocks += NumDepthBlocks;
+			}
+
+			check(MaterialBitFlags <= 0xFFFFu);
+			BinMeta.MaterialFlags_DepthBlock = (DepthBlockIndex << 16) | MaterialBitFlags;
 		};
 
 		const FNaniteRasterPipelineMap& Pipelines = RasterPipelines.GetRasterPipelineMap();
@@ -4883,6 +5088,14 @@ void FRenderer::PrepareRasterizerPasses(
 				{
 					// Invalid combinations
 					continue;
+				}
+
+				if ((RasterEntry.BinIndex & NANITE_FIXED_FUNCTION_BIN_VOXEL) != 0u)
+				{
+					if ((RasterEntry.BinIndex & (NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_SPLINE)) != 0u)
+					{
+						continue;
+					}
 				}
 
 				if ((RasterEntry.BinIndex & NANITE_FIXED_FUNCTION_BIN_SPLINE) != 0 && !NaniteSplineMeshesSupported())
@@ -4940,6 +5153,7 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bIsDepthOnly = RasterMode == EOutputBufferMode::DepthOnly;
 				RasterMaterialCacheKey.bIsTwoSided = RasterizerPass.RasterPipeline.bIsTwoSided;
 				RasterMaterialCacheKey.bCastShadow = RasterizerPass.RasterPipeline.bCastShadow;
+				RasterMaterialCacheKey.bVoxel = RasterEntry.RasterPipeline.bVoxel;
 				RasterMaterialCacheKey.bSplineMesh = RasterEntry.RasterPipeline.bSplineMesh;
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
 				RasterMaterialCacheKey.bFixedDisplacementFallback = RasterEntry.RasterPipeline.bFixedDisplacementFallback;
@@ -5036,6 +5250,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel);
 
 					RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(ComputeShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
 					check(!RasterizerPass.ClusterComputeShader.IsNull());
@@ -5133,6 +5348,7 @@ void FRenderer::PrepareRasterizerPasses(
 			SortIndirections(Context.Dispatches_SW_Triangles);
 			SortIndirections(Context.Dispatches_HW_Triangles);
 		}
+		Context.NumDepthBlocks = TotalDepthBlocks;
 	},
 		bUseSetupCache ? &GNaniteRasterSetupPipe : nullptr,
 		GetVisibilityTask(VisibilityQuery),
@@ -5237,6 +5453,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 
 		RasterPassParameters->NaniteRaster				= DispatchContext.RasterUniformBuffer;
 		RasterPassParameters->ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		RasterPassParameters->HierarchyBuffer			= GStreamingManager.GetHierarchySRV(GraphBuilder);
 		RasterPassParameters->Scene						= SceneUniformBuffer;
 		RasterPassParameters->RasterParameters			= RasterParameters;
 		RasterPassParameters->VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
@@ -5473,6 +5690,7 @@ void FRenderer::AddPass_PatchSplit(
 		PassParameters->View						= SceneView.ViewUniformBuffer;
 		PassParameters->NaniteRaster				= DispatchContext.RasterUniformBuffer;
 		PassParameters->ClusterPageData				= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		PassParameters->HierarchyBuffer				= GStreamingManager.GetHierarchySRV(GraphBuilder);
 		PassParameters->Scene						= SceneUniformBuffer;
 		PassParameters->CullingParameters			= CullingParameters;
 		PassParameters->SplitWorkQueue				= SplitWorkQueue;
@@ -6143,7 +6361,12 @@ void FRenderer::DrawGeometry(
 	}
 
 	// Allocate candidate cluster buffer. Lifetime only duration of DrawGeometry
-	MainAndPostCandidateClustersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(Nanite::FGlobalResources::GetMaxCandidateClusters() * 2 * 4), TEXT("Nanite.MainAndPostCandidateClustersBuffer"));
+	MainAndPostCandidateClustersBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateByteAddressDesc(
+			Nanite::FGlobalResources::GetMaxCandidateClusters() * NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS * 4	
+		),
+		TEXT("Nanite.MainAndPostCandidateClustersBuffer")
+	);
 
 	FGlobalWorkQueueParameters SplitWorkQueue;
 	FGlobalWorkQueueParameters OccludedPatches;

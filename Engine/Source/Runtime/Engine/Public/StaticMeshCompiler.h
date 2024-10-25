@@ -18,6 +18,19 @@ enum class EQueuedWorkPriority : uint8;
 class FStaticMeshCompilingManager : IAssetCompilingManager
 {
 public:
+	struct FFinishCompilationOptions
+	{
+		/**
+		 * In addition to waiting for the specified static meshes and their dependencies to finish compiling, also wait for
+		 * all other meshes currently compiling that depend upon them.
+		 * NOTE: This should be set to true if you are about to modify the meshes after the call completes, so that you are
+		 * not concurrently editing a mesh that's being referenced by another mesh's async build.
+		 */
+		bool bIncludeDependentMeshes;
+
+		FFinishCompilationOptions() : bIncludeDependentMeshes(false) {}
+	};	
+
 	ENGINE_API static FStaticMeshCompilingManager& Get();
 
 	/**
@@ -31,14 +44,19 @@ public:
 	ENGINE_API int32 GetNumRemainingMeshes() const;
 
 	/** 
-	 * Adds static meshes compiled asynchronously so they are monitored. 
+	 * Adds static meshes compiled asynchronously so they are monitored.
 	 */
 	ENGINE_API void AddStaticMeshes(TArrayView<UStaticMesh* const> InStaticMeshes);
 
 	/** 
+	 * Adds static meshes (with dependencies that are still compiling) compiled asynchronously so they are monitored.
+	 */
+	ENGINE_API void AddStaticMeshesWithDependencies(TArrayView<UStaticMesh* const> InStaticMeshes);
+
+	/** 
 	 * Blocks until completion of the requested static meshes.
 	 */
-	ENGINE_API void FinishCompilation(TArrayView<UStaticMesh* const> InStaticMeshes);
+	ENGINE_API void FinishCompilation(TArrayView<UStaticMesh* const> InStaticMeshes, const FFinishCompilationOptions& Options = FFinishCompilationOptions());
 
 	/** 
 	 * Blocks until completion of all async static mesh compilation.
@@ -86,6 +104,8 @@ private:
 
 	bool bHasShutdown = false;
 	TSet<TWeakObjectPtr<UStaticMesh>> RegisteredStaticMesh;
+	TSet<TWeakObjectPtr<UStaticMesh>> StaticMeshesWithPendingDependencies;
+	TMap<TWeakObjectPtr<UStaticMesh>, TSet<TWeakObjectPtr<UStaticMesh>>> ReverseDependencyLookup;
 	TUniquePtr<FAsyncCompilationNotification> Notification;
 
 	void FinishCompilationsForGame();
@@ -95,6 +115,7 @@ private:
 
 	void PostCompilation(TArrayView<UStaticMesh* const> InStaticMeshes);
 	void PostCompilation(UStaticMesh* StaticMesh);
+	void SchedulePendingCompilations();
 
 	void OnPostReachabilityAnalysis();
 	FDelegateHandle PostReachabilityAnalysisHandle;

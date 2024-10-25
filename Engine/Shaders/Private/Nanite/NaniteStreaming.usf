@@ -70,21 +70,36 @@ void Memcpy(uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 
 uint OldRootPageStart;
 uint NewRootPageStart;
+uint NumRelocations;
 
-RWByteAddressBuffer		HierarchyBufferUAV;
+RWByteAddressBuffer			HierarchyBufferUAV;
+StructuredBuffer<uint3>		RelocationsBuffer;
 
 [numthreads(64, 1, 1)]
-void RelocateHierarchy(uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+void RelocateHierarchy(uint3 GroupID : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 {
-	const uint DispatchThreadId = GetUnWrappedDispatchThreadId(GroupID, GroupIndex, 64);
+	const uint RelocationIndex = GetUnWrappedDispatchGroupId(GroupID);
 
-	if (DispatchThreadId >= NumThreads)
+	if (RelocationIndex >= NumRelocations)
+	{
 		return;
+	}
 
-	const uint NodeIndex	= DispatchThreadId >> NANITE_MAX_BVH_NODE_FANOUT_BITS;
-	const uint ChildIndex	= DispatchThreadId & NANITE_MAX_BVH_NODE_FANOUT_MASK;
+	const uint3 Relocation = RelocationsBuffer[RelocationIndex];
+	const uint HierarchyOffset = Relocation.x;
+	const uint NodeStartIndex = Relocation.y;
+	const uint NumNodes = Relocation.z;
 
-	FHierarchyNodeSlice Node = GetHierarchyNodeSlice(HierarchyBufferUAV, NodeIndex, ChildIndex);
+	const uint LocalNodeIndex	= (ThreadIndex >> NANITE_MAX_BVH_NODE_FANOUT_BITS);
+	if (LocalNodeIndex >= NumNodes)
+	{
+		return;
+	}
+	const uint NodeIndex	= NodeStartIndex + LocalNodeIndex;
+	const uint ChildIndex	= ThreadIndex & NANITE_MAX_BVH_NODE_FANOUT_MASK;
+
+	const uint NodeOffset = GetHierarchyNodeOffset(HierarchyOffset, NodeIndex);
+	FHierarchyNodeSlice Node = GetHierarchyNodeSlice(HierarchyBufferUAV, NodeOffset, ChildIndex);
 	
 	if (Node.bEnabled && Node.bLeaf)	// Cluster group
 	{
@@ -101,6 +116,6 @@ void RelocateHierarchy(uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupInd
 			ChildStartReference = 0xFFFFFFFFu;
 		}
 			
-		StoreHierarchyNodeChildStartReference(HierarchyBufferUAV, NodeIndex, ChildIndex, ChildStartReference);
+		StoreHierarchyNodeChildStartReference(HierarchyBufferUAV, NodeOffset, ChildIndex, ChildStartReference);
 	}		
 }
