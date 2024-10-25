@@ -3239,12 +3239,16 @@ void UEngine::InitializeObjectReferences()
 		LoadSpecialMaterial(TEXT("BoneWeightMaterialName"), BoneWeightMaterialName.ToString(), BoneWeightMaterial, false);
 		LoadSpecialMaterial(TEXT("ClothPaintMaterialName"), ClothPaintMaterialName.ToString(), ClothPaintMaterial, false);
 		LoadSpecialMaterial(TEXT("ClothPaintMaterialWireframeName"), ClothPaintMaterialWireframeName.ToString(), ClothPaintMaterialWireframe, false);
+		LoadSpecialMaterial(TEXT("ClothPaintOpaqueMaterialName"), ClothPaintOpaqueMaterialName.ToString(), ClothPaintOpaqueMaterial, false);
+		LoadSpecialMaterial(TEXT("ClothPaintOpaqueMaterialWireframeName"), ClothPaintOpaqueMaterialWireframeName.ToString(), ClothPaintOpaqueMaterialWireframe, false);
 		LoadSpecialMaterial(TEXT("DebugEditorMaterialName"), DebugEditorMaterialName.ToString(), DebugEditorMaterial, false);
 		LoadSpecialMaterial(TEXT("PhysicalMaterialMaskMaterialName"), PhysicalMaterialMaskMaterialName.ToString(), PhysicalMaterialMaskMaterial, false);
 		LoadSpecialMaterial(TEXT("TexturePaintingMaskMaterialName"), TexturePaintingMaskMaterialName.ToString(), TexturePaintingMaskMaterial, false);
 
 		ClothPaintMaterialInstance = UMaterialInstanceDynamic::Create(ClothPaintMaterial, nullptr);
 		ClothPaintMaterialWireframeInstance = UMaterialInstanceDynamic::Create(ClothPaintMaterialWireframe, nullptr);
+		ClothPaintOpaqueMaterialInstance = UMaterialInstanceDynamic::Create(ClothPaintOpaqueMaterial, nullptr);
+		ClothPaintOpaqueMaterialWireframeInstance = UMaterialInstanceDynamic::Create(ClothPaintOpaqueMaterialWireframe, nullptr);
 #endif
 		FString ValidPreviewShadowsIndicatorMaterialName = PreviewShadowsIndicatorMaterialName.ToString();
 		if (ValidPreviewShadowsIndicatorMaterialName.IsEmpty())

@@ -87,7 +87,7 @@ class MESHPAINT_API UMeshPaintSettings : public UObject
 public:
 
 	/** Size of vertex points drawn when mesh painting is active. */
-	UPROPERTY(config, EditAnywhere, Category=Visualization)
+	UPROPERTY(config, EditAnywhere, Category=Visualization, Meta = (ClampMin = 0, UIMin = 0, UIMax = 10))
 	float VertexPreviewSize;
 
 };

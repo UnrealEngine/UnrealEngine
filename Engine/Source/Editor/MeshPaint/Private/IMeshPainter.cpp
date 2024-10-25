@@ -184,7 +184,8 @@ void IMeshPainter::RenderInteractorWidget(const FVector& InCameraOrigin, const F
 		const FLinearColor NormalLineColor(0.3f, 1.0f, 0.3f);
 		const FLinearColor BrushCueColor = (bArePainting ? FLinearColor(1.0f, 1.0f, 0.3f) : FLinearColor(0.3f, 1.0f, 0.3f));
 		const FLinearColor InnerBrushCueColor = (bArePainting ? FLinearColor(0.5f, 0.5f, 0.1f) : FLinearColor(0.1f, 0.5f, 0.1f));
-		const float PointDrawSize = GetDefault<UMeshPaintSettings>()->VertexPreviewSize;
+		const UMeshPaintSettings* const PaintSettings = GetPainterSettings();
+		const float PointDrawSize = PaintSettings ? PaintSettings->VertexPreviewSize : GetDefault<UMeshPaintSettings>()->VertexPreviewSize;
 
 		FVector BrushXAxis, BrushYAxis;
 		HitResult.Normal.FindBestAxisVectors(BrushXAxis, BrushYAxis);

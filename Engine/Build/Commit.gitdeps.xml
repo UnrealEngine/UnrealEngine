@@ -39636,6 +39636,8 @@
     <File Name="Engine/Content/EngineDebugMaterials/CASC_None.uasset" Hash="3798389672b2e0b5f6f8fd655de2fdb3dd0963ba" />
     <File Name="Engine/Content/EngineDebugMaterials/ClothMaterial.uasset" Hash="fb7942ce57d5154d9f3f496d183cb43589cb4bfc" />
     <File Name="Engine/Content/EngineDebugMaterials/ClothMaterial_WF.uasset" Hash="16778f113a5ba0c4c9f562c43285540bb459f4ae" />
+    <File Name="Engine/Content/EngineDebugMaterials/ClothOpaqueMaterial.uasset" Hash="0515ed6844fb3cdb720f3b303849c45ffa2d926d" />
+    <File Name="Engine/Content/EngineDebugMaterials/ClothOpaqueMaterial_WF.uasset" Hash="372d0c477422daa04bb4b64757bf98fc08faed9e" />
     <File Name="Engine/Content/EngineDebugMaterials/DebugEditorMaterial.uasset" Hash="4d4dec59e9447fc6969bb34c37a23cae450c4722" />
     <File Name="Engine/Content/EngineDebugMaterials/DebugMeshMaterial.uasset" Hash="ee2805fb724bbb1815ab49d2515728122795e771" />
     <File Name="Engine/Content/EngineDebugMaterials/DebugMeshMaterialFakeLight.uasset" Hash="9f704535d2327f67bacca23c34fdf6971d4a1358" />
@@ -106793,6 +106795,7 @@
     <Blob Hash="051438b32b36ae9db4ac64d4944f095ed9689767" Size="1356" PackHash="75ab6fd15d8872816151c29a44bfe66cbe386cb2" PackOffset="141316" />
     <Blob Hash="05146e348eac082b6fdb423fb512c0664b5ca86b" Size="505353" PackHash="4cc10717ca3453bd52f2c06b4349c94ae1af7a01" PackOffset="381677" />
     <Blob Hash="0514c1eb56e6e0b88c750dbf099640765d3d0f85" Size="439" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="765980" />
+    <Blob Hash="0515ed6844fb3cdb720f3b303849c45ffa2d926d" Size="16764" PackHash="678206ff9ab6ffa4771e53e507f4a4e9747a4286" PackOffset="8" />
     <Blob Hash="0516caed3072a4b407ef130a6f9953a5a0615ef2" Size="399" PackHash="c88e257c0a2e9ba0049babe50374dd7c3c3b7fbe" PackOffset="2026518" />
     <Blob Hash="0517c76e33891c1518e9a0de34a63b47d7767657" Size="333" PackHash="66eddecfbf4f99c6f574c303fcf69feee10d7d2c" PackOffset="7317" />
     <Blob Hash="0518ee7c8821096d567cd3366c97bd022817d32f" Size="12754" PackHash="2da45ea249437eb290dc1c3c5227bdedf08710ef" PackOffset="1760096" />
@@ -119312,6 +119315,7 @@
     <Blob Hash="372a00c3a0ea994d63ced6a643b9b307636abd64" Size="63" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1357742" />
     <Blob Hash="372c57f8542637990db94c0338eaac071a1a377c" Size="7174" PackHash="46fa19c9b4f5ab51c074c0eb372683e615c81fad" PackOffset="1832143" />
     <Blob Hash="372d0a1248143511b65eb2a1b452272e64a59a55" Size="1342033" PackHash="f7e425b43ba01a91a562c4b5b9832c3b3b7005a5" PackOffset="8" />
+    <Blob Hash="372d0c477422daa04bb4b64757bf98fc08faed9e" Size="27033" PackHash="678206ff9ab6ffa4771e53e507f4a4e9747a4286" PackOffset="16772" />
     <Blob Hash="372e3c3795e28855f890f436eecec7cc5d687c35" Size="8732" PackHash="ff59e2e6dd10fc5ff47379b73a828006776be7a7" PackOffset="8" />
     <Blob Hash="3731423e17b695c41520b0611d7ef3aedb44d729" Size="2568" PackHash="fde7d3d946371c13338ed761833dffc92feb6419" PackOffset="1021257" />
     <Blob Hash="373274324a4f73de2e5611a709c56d1a13f03b29" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="488729" />
@@ -173831,6 +173835,7 @@
     <Pack Hash="67702f9ad4b5ad043dd36e80f176c9bc1c3472cf" Size="2097007" CompressedSize="307503" RemotePath="UnrealEngine-30242140" />
     <Pack Hash="677369c572ee42d00b13491147ee0c11522e343d" Size="2092068" CompressedSize="575325" RemotePath="UnrealEngine-36904391" />
     <Pack Hash="6775d349469f1579f01b65f717cf18a7e6d778e4" Size="760" CompressedSize="317" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="678206ff9ab6ffa4771e53e507f4a4e9747a4286" Size="43805" CompressedSize="22351" RemotePath="UnrealEngine-37484538" />
     <Pack Hash="6789d0427de262859ff87741a6d002f825008854" Size="54202" CompressedSize="15942" RemotePath="UnrealEngine-35733782" />
     <Pack Hash="678f26f817ee94d2e3f522ad266e7da978280dbd" Size="3012" CompressedSize="986" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="6790809030a85accb18ac57f96429fd17b6494e8" Size="1695389" CompressedSize="512514" RemotePath="UnrealEngine-25328963" />

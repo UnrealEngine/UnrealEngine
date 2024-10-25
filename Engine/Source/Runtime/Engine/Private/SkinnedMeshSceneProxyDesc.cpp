@@ -190,6 +190,8 @@ void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& O
 		{
 			OutMaterials.Add(GEngine->ClothPaintMaterialInstance);
 			OutMaterials.Add(GEngine->ClothPaintMaterialWireframeInstance);
+			OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialInstance);
+			OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialWireframeInstance);
 		}
 #endif
 	}

@@ -62,7 +62,7 @@ FClothPainter::FClothPainter()
 	, BrushSettings(nullptr)
 {
 	VertexPointColor = FLinearColor::White;
-	WidgetLineThickness = .5f;
+	WidgetLineThickness = .0f;
 	bShouldSimulate = false;
 	bShowHiddenVerts = false;
 }
@@ -77,11 +77,12 @@ FClothPainter::~FClothPainter()
 
 void FClothPainter::Init()
 {
-	BrushSettings = DuplicateObject<UPaintBrushSettings>(GetMutableDefault<UPaintBrushSettings>(), GetTransientPackage());	
+	// Brush settings share their values by getting/setting per-property values in the config via Constructor/PostEditChange.
+	BrushSettings = NewObject<UPaintBrushSettings>(GetTransientPackage());
 	BrushSettings->AddToRoot();
 	BrushSettings->bOnlyFrontFacingTriangles = false;
-	PaintSettings = DuplicateObject<UClothPainterSettings>(GetMutableDefault<UClothPainterSettings>(), GetTransientPackage());
-	PaintSettings->AddToRoot();
+	PaintSettings = GetMutableDefault<UClothPainterSettings>();
+	PaintSettings->LoadConfig();
 
 	CommandList = MakeShareable(new FUICommandList);
 
@@ -237,6 +238,7 @@ void FClothPainter::ExitPaintMode()
 	if (PaintSettings)
 	{
 		PaintSettings->ClothingAssets.Reset();
+		PaintSettings->SaveConfig();
 	}
 }
 

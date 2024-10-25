@@ -1078,19 +1078,35 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UMaterial> ClothPaintMaterial;
 	UPROPERTY()
+	TObjectPtr<class UMaterial> ClothPaintOpaqueMaterial;
+	UPROPERTY()
 	TObjectPtr<class UMaterial> ClothPaintMaterialWireframe;
+	UPROPERTY()
+	TObjectPtr<class UMaterial> ClothPaintOpaqueMaterialWireframe;
 	UPROPERTY()
 	TObjectPtr<class UMaterialInstanceDynamic> ClothPaintMaterialInstance;
 	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceDynamic> ClothPaintOpaqueMaterialInstance;
+	UPROPERTY()
 	TObjectPtr<class UMaterialInstanceDynamic> ClothPaintMaterialWireframeInstance;
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceDynamic> ClothPaintOpaqueMaterialWireframeInstance;
 
 	/** Name of the material used to render cloth in the clothing tools */
 	UPROPERTY(globalconfig)
 	FSoftObjectPath ClothPaintMaterialName;
 
+	/** Name of the material used to render cloth in the clothing tools with full opacity */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath ClothPaintOpaqueMaterialName;
+
 	/** Name of the material used to render cloth wireframe in the clothing tools */
 	UPROPERTY(globalconfig)
 	FSoftObjectPath ClothPaintMaterialWireframeName;
+
+	/** Name of the material used to render cloth wireframe in the clothing tools with full opacity */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath ClothPaintOpaqueMaterialWireframeName;
 
 	/** A material used to render physical material mask on mesh. */
 	UPROPERTY()

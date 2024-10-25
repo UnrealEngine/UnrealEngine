@@ -1316,6 +1316,8 @@ void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& Out
 	{
 		OutMaterials.Add(GEngine->ClothPaintMaterialInstance);
 		OutMaterials.Add(GEngine->ClothPaintMaterialWireframeInstance);
+		OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialInstance);
+		OutMaterials.Add(GEngine->ClothPaintOpaqueMaterialWireframeInstance);
 	}
 }
 
@@ -1448,9 +1450,9 @@ void FDebugSkelMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
 				}
 
 				// Set material params
-				UMaterialInstanceDynamic* SurfaceMID = GEngine->ClothPaintMaterialInstance;
+				UMaterialInstanceDynamic* SurfaceMID = (DynamicData->bDoubleSidedOpaqueCloth && GEngine->ClothPaintOpaqueMaterialInstance) ? GEngine->ClothPaintOpaqueMaterialInstance : GEngine->ClothPaintMaterialInstance;
 				check(SurfaceMID);
-				UMaterialInstanceDynamic* WireMID = GEngine->ClothPaintMaterialWireframeInstance;
+				UMaterialInstanceDynamic* WireMID = (DynamicData->bDoubleSidedOpaqueCloth && GEngine->ClothPaintOpaqueMaterialWireframeInstance) ? GEngine->ClothPaintOpaqueMaterialWireframeInstance : GEngine->ClothPaintMaterialWireframeInstance;
 				check(WireMID);
 
 				FMaterialRenderProxy* MatProxySurface = SurfaceMID->GetRenderProxy();
@@ -1478,6 +1480,7 @@ FDebugSkelMeshDynamicData::FDebugSkelMeshDynamicData(UDebugSkelMeshComponent* In
 	, bDrawBinormals(InComponent->bDrawBinormals)
 	, bDrawClothPaintPreview(InComponent->bShowClothData)
 	, bFlipNormal(InComponent->bClothFlipNormal)
+	, bDoubleSidedOpaqueCloth(!InComponent->bClothCullBackface && InComponent->ClothMeshOpacity == 1.f)
 	, ClothingSimDataIndexWhenPainting(INDEX_NONE)
 	, PropertyViewMin(InComponent->MinClothPropertyView)
 	, PropertyViewMax(InComponent->MaxClothPropertyView)
@@ -1526,7 +1529,6 @@ FDebugSkelMeshDynamicData::FDebugSkelMeshDynamicData(UDebugSkelMeshComponent* In
 		SurfaceMID->SetScalarParameterValue(FName("ClothOpacity"), InComponent->ClothMeshOpacity);
 		SurfaceMID->SetScalarParameterValue(FName("BackfaceCull"), InComponent->bClothCullBackface ? 1.f : 0.f);
 	}
-
 	if (UMaterialInstanceDynamic* const WireMID = GEngine->ClothPaintMaterialWireframeInstance)
 	{
 		WireMID->SetScalarParameterValue(FName("ClothOpacity"), InComponent->ClothMeshOpacity);

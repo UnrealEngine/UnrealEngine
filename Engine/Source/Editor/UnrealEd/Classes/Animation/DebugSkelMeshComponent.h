@@ -114,6 +114,7 @@ public:
 
 	bool bFlipNormal;
 
+	bool bDoubleSidedOpaqueCloth;
 	int32 ClothingSimDataIndexWhenPainting;
 	TArray<uint32> ClothingSimIndices;
 
