@@ -7,6 +7,7 @@
 #include "Util/ColorConstants.h"
 #include "Operations/SmoothDynamicMeshAttributes.h"
 #include "DynamicMesh/DynamicMeshOverlay.h"
+#include "Operations/TransferDynamicMeshAttributes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshVertexColorFunctions)
 
@@ -478,7 +479,75 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVertexColorFunctions::BlurMeshVertexCol
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshVertexColorFunctions::TransferVertexColorsFromMesh(
+	UDynamicMesh* SourceMesh,
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptTransferMeshVertexColorsOptions Options,
+	FGeometryScriptMeshSelection Selection,
+	UGeometryScriptDebug* Debug)
+{
+	using namespace UE::Geometry;
 
+	if (SourceMesh == nullptr)
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("TransferVertexColorsFromMesh_InvalidSourceMesh", "TransferVertexColorsFromMesh: Source Mesh is Null"));
+		return TargetMesh;
+	}
+	if (TargetMesh == nullptr)
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("TransferVertexColorsFromMesh_InvalidTargetMesh", "TransferVertexColorsFromMesh: Target Mesh is Null"));
+		return TargetMesh;
+	}
+
+	SourceMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		if (!ReadMesh.HasAttributes() || !ReadMesh.Attributes()->HasPrimaryColors())
+		{
+			AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("TransferVertexColorsFromMesh_NoColor", "Source Mesh has no vertex color attribute"));
+			return;
+		}
+
+		FTransferVertexColorAttribute TransferColors(&ReadMesh);
+		TransferColors.TransferMethod = static_cast<FTransferVertexColorAttribute::ETransferMethod>(Options.TransferMethod);
+		TransferColors.bUseParallel = true;
+
+		TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+		{
+			if (!Selection.IsEmpty())
+			{
+				Selection.ConvertToMeshIndexArray(EditMesh, TransferColors.TargetVerticesSubset, EGeometryScriptIndexType::Vertex);
+			}
+			
+			if (!EditMesh.HasAttributes())
+			{
+				EditMesh.EnableAttributes();
+			}
+			
+			if (Options.TransferMethod == ETransferVertexColorMethod::Inpaint)
+			{
+				TransferColors.NormalThreshold = FMathd::DegToRad * Options.NormalThreshold;
+				TransferColors.SearchRadius = Options.RadiusPercentage * EditMesh.GetBounds().DiagonalLength();
+				TransferColors.NumSmoothingIterations = Options.NumSmoothingIterations;
+				TransferColors.SmoothingStrength = Options.SmoothingStrength;
+				TransferColors.LayeredMeshSupport = Options.LayeredMeshSupport;
+			}
+
+			if (TransferColors.Validate() != EOperationValidationResult::Ok)
+			{
+				AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("TransferVertexColorsFromMesh_ValidationFailed", "TransferVertexColorsFromMesh: Invalid parameters were set for the transfer colors operator"));
+				return;
+			}
+			
+			if (!TransferColors.TransferColorsToMesh(EditMesh))
+			{
+				AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("TransferVertexColorsFromMesh_TransferFailed", "TransferVertexColorsFromMesh: Failed to transfer the colors"));
+			}
+			
+		}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+	});
+
+	return TargetMesh;
+}
 
 
 
