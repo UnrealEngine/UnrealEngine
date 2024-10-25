@@ -5,6 +5,7 @@
 
 #include "AssetNotifications.h"
 #include "BoneWeights.h"
+#include "FileHelpers.h"
 #include "MeshDescription.h"
 #include "Animation/Skeleton.h"
 #include "ReferenceSkeleton.h"
@@ -603,6 +604,22 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: Skeleton can't be modified."));
 		return false;
+	}
+
+	// duplicate the skeleton if needed
+	if (SkeletonModifications == ESkeletonModificationType::DuplicateAndMerge)
+	{
+		TArray<UObject*> SavedObjects;
+		FEditorFileUtils::SaveAssetsAs({SkeletalMesh->GetSkeleton()}, SavedObjects);
+
+		USkeleton* NewSkeleton = SavedObjects.IsEmpty() ? nullptr : Cast<USkeleton>(SavedObjects[0]);
+		if (!NewSkeleton)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: Skeleton can't be duplicated."));
+			return false;
+		}
+
+		SkeletalMesh->SetSkeleton(NewSkeleton);
 	}
 	
 	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
