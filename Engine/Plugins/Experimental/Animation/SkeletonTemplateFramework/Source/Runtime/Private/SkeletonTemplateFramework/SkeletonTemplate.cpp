@@ -248,6 +248,11 @@ bool USkeletonTemplate::RenameNamedAttributeSet(const FName AttributeSetName, co
 	return true;
 }
 
+const TArray<FSkeletonNamedAttributeMapping>& USkeletonTemplate::GetNamedAttributeMappings() const
+{
+	return NamedAttributeMappings;
+}
+
 FSkeletonNamedAttribute* USkeletonTemplate::FindMutableNamedAttribute(const FName AttributeName)
 {
 	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)

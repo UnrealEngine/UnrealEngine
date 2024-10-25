@@ -35,6 +35,9 @@ class USkeletonBinding : public UObject
 public:
 	USkeletonBinding(const FObjectInitializer& ObjectInitializer);
 
+	// Sets up the named attributes using the provided template
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool InitializeFrom(const TObjectPtr<USkeletonTemplate> InTemplate, const TObjectPtr<USkeleton> InSkeleton);
+	
 protected:
 	// The skeleton template to bind
 	// We inherit everything from our parent template, allowing us to override things as needed

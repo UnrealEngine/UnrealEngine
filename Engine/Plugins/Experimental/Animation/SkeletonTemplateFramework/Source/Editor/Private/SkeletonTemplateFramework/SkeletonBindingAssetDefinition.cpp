@@ -2,7 +2,7 @@
 
 #include "SkeletonTemplateFramework/SkeletonBindingAssetDefinition.h"
 #include "SkeletonTemplateFramework/SkeletonBinding.h"
-#include "Toolkits/SimpleAssetEditor.h"
+#include "SkeletonTemplateFramework/SkeletonBindingEditorToolkit.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonTemplateFramework"
 
@@ -25,8 +25,8 @@ EAssetCommandResult UAssetDefinition_SkeletonBinding::OpenAssets(const FAssetOpe
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, OpenArgs.ToolkitHost, Assets);
+		const TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
+		MakeShared<FSkeletonBindingEditorToolkit>()->InitEditor(Assets);
 	}
 
 	return EAssetCommandResult::Handled;

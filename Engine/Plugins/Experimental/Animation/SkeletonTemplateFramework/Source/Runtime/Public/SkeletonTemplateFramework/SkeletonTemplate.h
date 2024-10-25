@@ -108,6 +108,8 @@ public:
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RenameNamedAttributeSet(const FName AttributeSetName, const FName NewAttributeSetName);
 
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeMapping>& GetNamedAttributeMappings() const;
+
 protected:
 	FSkeletonNamedAttribute* FindMutableNamedAttribute(const FName AttributeName);
 

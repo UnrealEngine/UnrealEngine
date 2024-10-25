@@ -7,6 +7,9 @@
 
 #include "SkeletonBindingFactory.generated.h"
 
+class USkeletonTemplate;
+class USkeleton;
+
 UCLASS()
 class USkeletonBindingFactory : public UFactory
 {
@@ -20,4 +23,8 @@ class USkeletonBindingFactory : public UFactory
 	{
 		return FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn, NAME_None);
 	}
+
+public:
+	TObjectPtr<USkeletonTemplate> SkeletonTemplate;
+	TObjectPtr<USkeleton> Skeleton;
 };
