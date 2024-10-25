@@ -1045,6 +1045,11 @@ UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntry(FName InName)
 
 	const TObjectPtr<UAnimNextRigVMAssetEntry>* FoundEntry = Entries.FindByPredicate([InName](const UAnimNextRigVMAssetEntry* InEntry)
 	{
+		if (!InEntry)
+		{
+			return false;
+		}
+
 		return InEntry->GetEntryName() == InName;
 	});
 
@@ -1471,6 +1476,11 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 	FName NewParameterName = InName;
 	auto DuplicateNamePredicate = [&NewParameterName](const UAnimNextRigVMAssetEntry* InEntry)
 	{
+		if (!InEntry)
+		{
+			return false;
+		}
+
 		return InEntry->GetEntryName() == NewParameterName;
 	};
 

@@ -695,10 +695,17 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 	// Prevent users adding more than one animation graph
 	if(InClass == UAnimNextAnimationGraphEntry::StaticClass())
 	{
-		if(Entries.ContainsByPredicate([](UAnimNextRigVMAssetEntry* InEntry)
+		auto IsAnimNextGraphEntry = [](UAnimNextRigVMAssetEntry* InEntry)
 		{
-			return InEntry->IsA<UAnimNextAnimationGraphEntry>();
-		}))
+			if (InEntry)
+			{
+				return InEntry->IsA<UAnimNextAnimationGraphEntry>();
+			}
+
+			return false;
+		};
+
+		if(Entries.ContainsByPredicate(IsAnimNextGraphEntry))
 		{
 			return false;
 		};
