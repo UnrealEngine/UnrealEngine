@@ -271,7 +271,7 @@ namespace UE
 		TEXT("Enables uobject annotation method to track property initialization state if IDOs disabled.")
 	);
 
-	bool bEnableUninitializedUI = false;
+	bool bEnableUninitializedUI = true;
 	FAutoConsoleVariableRef EnableUninitializedUI(
 		TEXT("IDO.EnableUninitializedAlertUI"),
 		bEnableUninitializedUI,
