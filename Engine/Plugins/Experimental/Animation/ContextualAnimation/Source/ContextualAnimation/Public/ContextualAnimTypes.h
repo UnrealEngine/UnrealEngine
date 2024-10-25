@@ -74,11 +74,21 @@ struct CONTEXTUALANIMATION_API FContextualAnimTrack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	float AnimMaxStartTime = 0.f;
 
+	/** If true, will set the movement mode of the character using CAS, to 'MovementMode', during the scope of this anim track. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
+	bool bChangeMovementMode = true;
+
+	/** If 'bChangeMovementMode' is true, will set the movement mode of the character using CAS, to this value, during the scope of this anim track. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults", meta = (EditConditionHides, EditCondition = "bChangeMovementMode"))
 	TEnumAsByte<enum EMovementMode> MovementMode = EMovementMode::MOVE_Walking;
 
+	/** If 'bChangeMovementMode' is true, and the 'MovementMode' is Custom, it'll set this custom movement mode during the scope of this anim track. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults", meta = (EditConditionHides, EditCondition = "MovementMode==EMovementMode::MOVE_Custom"))
 	uint8 CustomMovementMode = 0;
+
+	/** If true: disable orientation of the character towards movement, controller's rotation and physics driven rotation during root motion. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
+	bool bControlCharacterRotation = true;
 
 	/** Whether the actor that should play this animation is optional */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")

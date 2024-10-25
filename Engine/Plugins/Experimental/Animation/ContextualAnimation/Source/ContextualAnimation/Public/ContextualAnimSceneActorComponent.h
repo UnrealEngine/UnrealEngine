@@ -272,14 +272,19 @@ protected:
 	UPROPERTY(Transient)
 	TArray<FName> WarpTargetNamesCache;
 
-	struct FCharacterProperties
+	struct FCharacterRotationProperties
 	{
-		bool bIgnoreClientMovementErrorChecksAndCorrection = false;
 		bool bAllowPhysicsRotationDuringAnimRootMotion = false;
 		bool bUseControllerDesiredRotation = false;
 		bool bOrientRotationToMovement = false;
+	};
+
+	struct FCharacterProperties
+	{
+		bool bIgnoreClientMovementErrorChecksAndCorrection = false;
 		bool bSimulatePhysics = false;
-		EMovementMode MovementMode = EMovementMode::MOVE_Walking;
+		TOptional<FCharacterRotationProperties> RotationProperties;
+		TOptional<EMovementMode> MovementMode;
 		TArray<TTuple<ECollisionChannel, ECollisionResponse>> CollisionResponses;
 	};
 	FCharacterProperties CharacterPropertiesBackup;
@@ -311,7 +316,7 @@ protected:
 	virtual void SetCollisionState(const FContextualAnimSceneBinding& Binding);
 	virtual void RestoreCollisionState(const FContextualAnimSceneBinding& Binding);
 
-	void SetMovementState(const FContextualAnimSceneBinding& Binding, EMovementMode DesiredMoveMode, uint8 CustomMode = 0);
+	void SetMovementState(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
 	void RestoreMovementState(const FContextualAnimSceneBinding& Binding);
 
 	UFUNCTION()
