@@ -311,7 +311,7 @@ static const TCHAR* ImportProperties(
 	// Build list of all text properties.
 	bool ImportedBrush = 0;
 	int32 LinesConsumed = 0;
-	while (FParse::LineExtended(&SourceText, StrLine, LinesConsumed, true))
+	while (FParse::LineExtended(&SourceText, StrLine, LinesConsumed, FParse::ELineExtendedFlags::OldExactMode))
 	{
 		// remove extra whitespace and optional semicolon from the end of the line
 		{
@@ -1019,7 +1019,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 	int32 LinesConsumed = 0;
 	while (CurrentSourceText < EndOfSourceText)
 	{
-		if (!FParse::LineExtended(&CurrentSourceText, StrLine, LinesConsumed, true))
+		if (!FParse::LineExtended(&CurrentSourceText, StrLine, LinesConsumed, FParse::ELineExtendedFlags::OldExactMode))
 		{
 			break;
 		}
@@ -1444,7 +1444,7 @@ static const TCHAR* ImportPropertiesStep(
 	int32 LinesConsumed = 0;
 	while (CurrentSourceText < EndOfSourceText)
 	{
-		if (FParse::LineExtended(&CurrentSourceText, StrLine, LinesConsumed, true))
+		if (FParse::LineExtended(&CurrentSourceText, StrLine, LinesConsumed, FParse::ELineExtendedFlags::OldExactMode))
 		{
 			// remove extra whitespace and optional semicolon from the end of the line
 			{
