@@ -82,3 +82,9 @@ const FRHITextureDesc& FRHITextureReference::GetDesc() const
 	check(ReferencedTexture);
 	return ReferencedTexture->GetDesc();
 }
+
+void FRHITextureReference::SetTrackedAccessFromContext(ERHIAccess Access)
+{
+	check(ReferencedTexture);
+	ReferencedTexture->SetTrackedAccessFromContext(Access);
+}

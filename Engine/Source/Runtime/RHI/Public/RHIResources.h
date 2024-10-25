@@ -1344,6 +1344,11 @@ protected:
 		, TrackedAccess(InAccess, SubResourceCount)
 	{}
 
+	virtual void SetTrackedAccessFromContext(ERHIAccess Access)
+	{
+		TrackedAccess = Access;
+	}
+
 	void TakeOwnership(FRHIViewableResource& Other)
 	{
 		TrackedAccess = Other.TrackedAccess;

@@ -41,6 +41,9 @@ public:
 protected:
 	friend class FDynamicRHI;
 
+	// Only called from Platform Context
+	RHI_API virtual void SetTrackedAccessFromContext(ERHIAccess Access) override;
+
 	// Called only from FDynamicRHI::RHIUpdateTextureReference
 	void SetReferencedTexture(FRHITexture* InTexture)
 	{

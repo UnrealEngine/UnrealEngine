@@ -481,7 +481,7 @@ public:
 	{
 		check(Info.Resource != nullptr);
 		check(Info.Access != ERHIAccess::Unknown);
-		Info.Resource->TrackedAccess = Info.Access;
+		Info.Resource->SetTrackedAccessFromContext(Info.Access);
 	}
 
 	inline ERHIAccess GetTrackedAccess(const FRHIViewableResource* Resource) const
