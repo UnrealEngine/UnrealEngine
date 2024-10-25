@@ -17,7 +17,7 @@
 
 CSV_DEFINE_CATEGORY(NetworkProfiler, true);
 
-#define SCOPE_LOCK_REF(X) FScopeLock ScopeLock(&X);
+#define SCOPE_LOCK_REF(X) UE::TScopeLock ScopeLock(X);
 
 struct FNetworkProfilerCVarHelper
 {

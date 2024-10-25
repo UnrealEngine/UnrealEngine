@@ -13,6 +13,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 class AActor;
 class FOutBunch;
@@ -95,7 +96,7 @@ private:
 	FArchive*								FileWriter;
 
 	/** Critical section to sequence tracking.														*/
-	FCriticalSection						CriticalSection;
+	FTransactionallySafeCriticalSection		CriticalSection;
 
 	/** Mapping from name to index in name array.													*/
 	TMap<FString,int32>						NameToNameTableIndexMap;
@@ -378,7 +379,7 @@ public:
 	{
 		if (IsComparisonTrackingEnabled())
 		{
-            FScopeLock ScopeLock(&CriticalSection);
+			UE::TScopeLock ScopeLock(CriticalSection);
 
 			FString ObjectName = GetNameSafe(Object);
 			TArray<uint8> PropertyNameExportData;
