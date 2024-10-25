@@ -1634,7 +1634,10 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		TRACE_CPUPROFILER_EVENT_SCOPE(bDoingActorTicks);
 		SCOPE_CYCLE_COUNTER(STAT_TickTime);
 
-		FWorldDelegates::OnWorldPostActorTick.Broadcast(this, TickType, DeltaSeconds);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FWorldDelegates::OnWorldPostActorTick)
+			FWorldDelegates::OnWorldPostActorTick.Broadcast(this, TickType, DeltaSeconds);
+		}
 
 		// All tick is done, execute async trace
 		{

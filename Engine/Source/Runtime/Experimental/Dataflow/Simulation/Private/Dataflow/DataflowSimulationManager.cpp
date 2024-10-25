@@ -224,6 +224,8 @@ void UDataflowSimulationManager::OnStartup()
 	OnWorldPostActorTick = FWorldDelegates::OnWorldPostActorTick.AddLambda(
 	[](const UWorld* SimulationWorld, ELevelTick LevelTick, const float DeltaSeconds)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UDataflowSimulationManager::OnWorldPostActorTick)
+
 		if(SimulationWorld)
 		{
 			if (UDataflowSimulationManager* DataflowManager = SimulationWorld->GetSubsystem<UDataflowSimulationManager>())

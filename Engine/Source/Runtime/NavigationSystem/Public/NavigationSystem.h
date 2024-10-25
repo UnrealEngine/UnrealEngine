@@ -1425,7 +1425,11 @@ protected:
 	NAVIGATIONSYSTEM_API void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 
 	/** Handler for FWorldDelegates::OnWorldPostActorTick event */
-	void OnWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaTime) { PostponeAsyncQueries(); }
+	void OnWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaTime)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UNavigationSystemV1::OnWorldPostActorTick)
+		PostponeAsyncQueries();
+	}
 
 	/** Adds given request to requests queue. Note it's to be called only on game thread only */
 	NAVIGATIONSYSTEM_API void AddAsyncQuery(const FAsyncPathFindingQuery& Query);

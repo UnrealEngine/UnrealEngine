@@ -472,6 +472,8 @@ void UChaosDebugDrawSubsystem::StaticOnWorldTickStart(UWorld* World, ELevelTick 
 
 void UChaosDebugDrawSubsystem::StaticOnWorldTickEnd(UWorld* World, ELevelTick TickType, float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosDebugDrawSubsystem::StaticOnWorldTickEnd)
+
 	if (UChaosDebugDrawSubsystem* CDDSystem = World->GetSubsystem<UChaosDebugDrawSubsystem>())
 	{
 		CDDSystem->OnWorldTickEnd(TickType, Dt);
