@@ -11,15 +11,21 @@ class FSceneViewFamily;
 
 enum class ERayTracingInstanceMaskType : uint8
 {
-	// General mask type
+	// General mask type for primary and secondary rays
 	Opaque,
 	Translucent,
+
+	// Mask types for shadow rays
 	OpaqueShadow,
 	TranslucentShadow,
 	ThinShadow,
-	FarField,
+
+	// Geometry specific ray types
 	HairStrands,
+
+	// Special purpose ray types
 	FirstPersonWorldSpaceRepresentation,
+	FarField,
 
 	// path tracing specific mask type
 	VisibleInPrimaryRay,
@@ -40,25 +46,9 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingViewMaskMode MaskMode);
 
 
-/** Util struct and function to derive mask related info from scene proxy*/
-struct FSceneProxyRayTracingMaskInfo
-{
-	bool bAffectsIndirectLightingOnly = false;
-	bool bCastHiddenShadow = false;
-	bool bAffectsDynamicIndirectLighting = true;
-	bool bIsFirstPersonWorldSpaceRepresentation = false;
-	ERayTracingViewMaskMode MaskMode = ERayTracingViewMaskMode::RayTracing;
-};
-
-FSceneProxyRayTracingMaskInfo GetSceneProxyRayTracingMaskInfo(const FPrimitiveSceneProxy& PrimitiveSceneProxy);
-
-
 //-------------------------------------------------------
 //	Build Instance mask and flags (if needed)
 //-------------------------------------------------------
-
-FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(TArrayView<const FMeshBatch> MeshBatches, ERHIFeatureLevel::Type FeatureLevel,
-	const FSceneProxyRayTracingMaskInfo& SceneProxyRayTracingMaskInfo, ERayTracingInstanceLayer InstanceLayer, uint8 ExtraMask = 0);
 
 // Build mask and flags without modification of RayTracingInstance
 FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingInstance& Instance, const FPrimitiveSceneProxy& PrimitiveSceneProxy);

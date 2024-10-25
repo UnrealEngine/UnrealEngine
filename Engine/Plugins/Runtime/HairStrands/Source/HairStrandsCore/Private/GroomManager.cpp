@@ -1194,7 +1194,7 @@ static void RunHairStrandsInterpolation_Strands(
 		InstanceData.bNeedRaytracing			= false;
 		InstanceData.bNeedRaytracingUpdate		= false;
 		InstanceData.bNeedRaytracingBuild		= false;
-		InstanceData.bSupportVoxelization		= Instance->Strands.Modifier.bSupportVoxelization && bCastShadow;
+		InstanceData.bSupportVoxelization		= Instance->Strands.Modifier.bSupportVoxelization && (bCastShadow || Instance->Debug.Proxy->AffectsIndirectLightingWhileHidden()); // Lumen also uses hair voxelization
 
 		// Register resources
 		FInstanceRDGResources RDGResources;
@@ -2282,28 +2282,6 @@ static void AddCopyHairStrandsPositionPass(
 	AddCopyBufferPass(GraphBuilder, Deformed1Buffer, RestBuffer);
 }
 
-#if RHI_RAYTRACING
-static void AllocateRaytracingResources(FHairGroupInstance* Instance, int32 InMeshLODIndex)
-{
-	if (IsHairRayTracingEnabled() && !Instance->Strands.RenRaytracingResource)
-	{
-		check(Instance->Strands.IsValid());
-
-#if RHI_ENABLE_RESOURCE_INFO
-		FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *Instance->Debug.MeshComponentName, InMeshLODIndex));
-#else
-		FName OwnerName = NAME_None;
-#endif
-
-		// Allocate dynamic raytracing resources (owned by the groom component/instance)
-		FHairResourceName ResourceName(FName(Instance->Debug.GroomAssetName), Instance->Debug.GroupIndex);
-		Instance->Strands.RenRaytracingResource		 = new FHairStrandsRaytracingResource(Instance->Strands.GetData(), ResourceName, OwnerName);
-		Instance->Strands.RenRaytracingResourceOwned = true;
-	}
-	Instance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::PathTracing;
-}
-#endif
-
 void AddHairStreamingRequest(FHairGroupInstance* Instance, int32 InLODIndex)
 {
 	if (Instance && InLODIndex >= 0)
@@ -2611,8 +2589,7 @@ static bool SelectValidLOD(
 	float PrevHairLODIndex, 
 	float HairLODCount, 
 	float MeshLODIndex, 
-	float PrevMeshLODIndex, 
-	bool bHasPathTracingView)
+	float PrevMeshLODIndex)
 {
 	const int32 IntHairLODIndex = FMath::Clamp(FMath::FloorToInt(HairLODIndex), 0, HairLODCount - 1);
 	const TArray<bool>& LODVisibilities = Instance->HairGroupPublicData->GetLODVisibilities();
@@ -2740,7 +2717,6 @@ static bool SelectValidLOD(
 		if (Instance->Strands.DeformedRootResource)		{ Instance->Strands.DeformedRootResource->Allocate	(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount, false/*bAllowDeallocation*/, MeshLODIndex); }
 		if (Instance->Strands.DeformedResource)			{ Instance->Strands.DeformedResource->Allocate		(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount); }
 #if RHI_RAYTRACING
-		if (bHasPathTracingView)						{ AllocateRaytracingResources(Instance, MeshLODIndex); }
 		if (Instance->Strands.RenRaytracingResource)	{ Instance->Strands.RenRaytracingResource->Allocate	(GraphBuilder, EHairResourceLoadingType::Async, ResourceStatus, RequestedCurveCount, RequestedPointCount, Instance->Strands.RenRaytracingResourceOwned/*bAllowDeallocation*/); }
 #endif
 		Instance->Strands.VertexFactory->InitResources(GraphBuilder.RHICmdList);
@@ -2823,19 +2799,6 @@ static void RunHairLODSelection(
 	{
 		ShaderPlatform = Views[0]->GetShaderPlatform();
 	}
-
-	// Detect if one of the current view has path tracing enabled for allocating raytracing resources
-	bool bHasPathTracingView = false;
-#if RHI_RAYTRACING
-	for (const FSceneView* View : Views)
-	{
-		if (View->Family->EngineShowFlags.PathTracing)
-		{
-			bHasPathTracingView = true;
-			break;
-		}
-	}
-#endif
 
 	struct FInstanceData
 	{
@@ -3035,8 +2998,7 @@ static void RunHairLODSelection(
 			InstanceData.PrevHairLODIndex,
 			InstanceData.HairLOD.HairLODCount,
 			InstanceData.MeshLODIndex,
-			InstanceData.PrevMeshLODIndex,
-			bHasPathTracingView);
+			InstanceData.PrevMeshLODIndex);
 
 		// 2. If no valid LOD are found, try to find a coarser LOD which is:
 		// * loaded 
@@ -3060,8 +3022,7 @@ static void RunHairLODSelection(
 						InstanceData.PrevHairLODIndex,
 						InstanceData.HairLOD.HairLODCount,
 						InstanceData.MeshLODIndex,
-						InstanceData.PrevMeshLODIndex,
-						bHasPathTracingView);
+						InstanceData.PrevMeshLODIndex);
 					break;
 				}
 			}
@@ -3074,17 +3035,25 @@ static void RunHairLODSelection(
 			InstanceData.Instance->BindingType = EHairBindingType::NoneBinding;
 		}
 
-		// Cull instance which are not visibles
-		for (const FSceneView* View : Views)
+		// Cull instance if it is not visible in any View
 		{
-			if (!InstanceData.Instance->Debug.Proxy->IsShown(View) && !InstanceData.Instance->Debug.Proxy->IsShadowCast(View))
+			const FPrimitiveSceneProxy* Proxy = InstanceData.Instance->Debug.Proxy;
+			check(Proxy != nullptr);
+			bool bVisibleInView = false;
+			for (const FSceneView* View : Views)
+			{
+				if (Proxy->IsShown(View) || Proxy->IsShadowCast(View))
+				{
+					bVisibleInView = true;
+					break;
+				}
+			}
+			if (!bVisibleInView && !Proxy->AffectsIndirectLightingWhileHidden())
 			{
 				InstanceData.Instance->GeometryType = EHairGeometryType::NoneGeometry;
 				InstanceData.Instance->BindingType = EHairBindingType::NoneBinding;
-				break;
 			}
 		}
-
 		// Update the local-to-world transform based on the binding type 
 		if (GetHairSwapBufferType() == EHairBufferSwapType::BeginOfFrame || GetHairSwapBufferType() == EHairBufferSwapType::EndOfFrame)
 		{

@@ -972,6 +972,9 @@ public:
 
 		const bool bUseCardsOrMeshes = GeometryType == EHairGeometryType::Cards || GeometryType == EHairGeometryType::Meshes;
 		Mesh.CastShadow = bUseCardsOrMeshes;
+#if RHI_RAYTRACING
+		Mesh.CastRayTracedShadow = (MeshBatchType == EHairMeshBatchType::Raytracing || bUseCardsOrMeshes) && bCastDynamicShadow;
+#endif
 		Mesh.bUseForMaterial = MeshBatchType == EHairMeshBatchType::Raytracing || bUseCardsOrMeshes;
 		Mesh.bUseForDepthPass = bUseCardsOrMeshes;
 		Mesh.SegmentIndex = 0;
@@ -1080,7 +1083,8 @@ public:
 		// When path tracing is enabled force DrawRelevance if not visible in main view ('hidden in game'), 
 		// but visible in shadow 'hidden shadow') so that raytracing geometry is created/updated correctly
 		const bool bPathtracing = View->Family->EngineShowFlags.PathTracing;
-		const bool bForceDrawRelevance = bPathtracing && (!IsShown(View) && IsShadowCast(View));
+		const bool bIsShown = IsShown(View);
+		const bool bForceDrawRelevance = bPathtracing && (!bIsShown && (IsShadowCast(View) || bAffectIndirectLightingWhileHidden));
 		const bool bVisible = View->Family->EngineShowFlags.Hair;
 
 		bool bUseCardsOrMesh = false;
@@ -1094,7 +1098,7 @@ public:
 		FPrimitiveViewRelevance Result;
 
 		// Special pass for hair strands geometry (not part of the base pass, and shadowing is handlded in a custom fashion). When cards rendering is enabled we reusethe base pass
-		Result.bDrawRelevance		= bVisible && (IsShown(View) || bForceDrawRelevance);
+		Result.bDrawRelevance		= bVisible && (bIsShown || bForceDrawRelevance);
 		Result.bRenderInMainPass	= bUseCardsOrMesh && ShouldRenderInMainPass();
 		Result.bShadowRelevance		= IsShadowCast(View);
 		Result.bDynamicRelevance	= bUseCardsOrMesh;
@@ -1111,7 +1115,7 @@ public:
 		MaterialRelevance.SetPrimitiveViewRelevance(Result);
 
 		// Override the MaterialRelevance output
-		Result.bHairStrands = IsShown(View) || bForceDrawRelevance;
+		Result.bHairStrands = bIsShown || bForceDrawRelevance;
 		return Result;
 	}
 
@@ -2989,21 +2993,37 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			}
 
 			#if RHI_RAYTRACING
-			if (IsHairRayTracingEnabled() && HairGroupInstance->Strands.Modifier.bUseHairRaytracingGeometry && bVisibleInRayTracing)
+			HairGroupInstance->Strands.ViewRayTracingMask = EHairViewRayTracingMask::None;
+			if (IsHairRayTracingEnabled() && bVisibleInRayTracing)
 			{
-				HairGroupInstance->Strands.ViewRayTracingMask = EHairViewRayTracingMask::RayTracing | EHairViewRayTracingMask::PathTracing;
-				if (bNeedDynamicResources)
+				// If the project has path tracing, we may need raytracing resources
+				static const auto CVarLocalVariablePathTracing = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PathTracing"));
+				const int PathTracingEnabled = CVarLocalVariablePathTracing ? CVarLocalVariablePathTracing->GetValueOnAnyThread() : 0;
+				if (PathTracingEnabled)
 				{
-					// Allocate dynamic raytracing resources (owned by the groom component/instance)
-					HairGroupInstance->Strands.RenRaytracingResource = new FHairStrandsRaytracingResource(GroupData.Strands.BulkData, ResourceName, OwnerName);
-					HairGroupInstance->Strands.RenRaytracingResourceOwned = true;
+					// Always visible for path tracing
+					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::PathTracing;
 				}
-				else
+				// Visible to ray tracing if the user has opted in
+				if (HairGroupInstance->Strands.Modifier.bUseHairRaytracingGeometry)
 				{
-					// (Lazy) Allocate static raytracing resources (owned by the grooom asset)
-					HairGroupInstance->Strands.RenRaytracingResourceOwned = false;
-					HairGroupInstance->Strands.RenRaytracingResource = GroomAsset->AllocateStrandsRaytracingResources(GroupIt);
-					check(HairGroupInstance->Strands.RenRaytracingResource);
+					HairGroupInstance->Strands.ViewRayTracingMask |= EHairViewRayTracingMask::RayTracing;
+				}
+				if (HairGroupInstance->Strands.ViewRayTracingMask != EHairViewRayTracingMask::None)
+				{
+					if (bNeedDynamicResources)
+					{
+						// Allocate dynamic raytracing resources (owned by the groom component/instance)
+						HairGroupInstance->Strands.RenRaytracingResource = new FHairStrandsRaytracingResource(GroupData.Strands.BulkData, ResourceName, OwnerName);
+						HairGroupInstance->Strands.RenRaytracingResourceOwned = true;
+					}
+					else
+					{
+						// (Lazy) Allocate static raytracing resources (owned by the grooom asset)
+						HairGroupInstance->Strands.RenRaytracingResourceOwned = false;
+						HairGroupInstance->Strands.RenRaytracingResource = GroomAsset->AllocateStrandsRaytracingResources(GroupIt);
+						check(HairGroupInstance->Strands.RenRaytracingResource);
+					}
 				}
 			}
 			#endif
@@ -3900,9 +3920,8 @@ void UGroomComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		for (const TRefCountPtr<FHairGroupInstance>& Instance : HairGroupInstances)
 		{
 			const FHairGroupDesc GroupDesc = GetGroomGroupsDesc(GroomAsset, this, Instance->Debug.GroupIndex);
-			const bool bRecreate =
-				(Instance->Strands.RenRaytracingResource == nullptr && GroupDesc.bUseHairRaytracingGeometry) ||
-				(Instance->Strands.RenRaytracingResource != nullptr && !GroupDesc.bUseHairRaytracingGeometry);
+			const bool bWasUsingRayTracingGeometry = EnumHasAnyFlags(Instance->Strands.ViewRayTracingMask, EHairViewRayTracingMask::RayTracing);
+			const bool bRecreate = bWasUsingRayTracingGeometry != GroupDesc.bUseHairRaytracingGeometry;
 			if (bRecreate)
 			{
 				bRayTracingGeometryChanged = true;

@@ -32,7 +32,6 @@
 #define PATHTRACER_MASK_INDIRECT_TRANSLUCENT				0x80			
 
 #define PATHTRACER_MASK_IGNORE								0x00			// used when mapping general tracing mask to path tracing mask
-#define PATHTRACER_MASK_UNUSED	(PATHTRACER_MASK_EMPTY_SLOT1|PATHTRACER_MASK_EMPTY_SLOT2)	
 #define PATHTRACER_MASK_ALL									0xFF
 
 // Constants for light contribution types (AOV decomposition of the image)
