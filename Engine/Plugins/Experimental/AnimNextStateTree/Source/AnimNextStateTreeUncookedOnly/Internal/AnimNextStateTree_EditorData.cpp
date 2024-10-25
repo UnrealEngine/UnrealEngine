@@ -5,6 +5,7 @@
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
+#include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -124,7 +125,18 @@ void UAnimNextStateTree_EditorData::GetProgrammaticGraphs(const FRigVMCompileSet
 			InSettings.ReportError(TEXT("Failed to link TraitStack and Graph Output pins"));
 			return;
 		}
-		
-		OutGraphs.Add(Graph);	
+
+		// Give child nodes a chance to add graphs
+		for (FConstStructView Node : AnimStateTree->StateTree->GetNodes())
+		{
+			// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+			if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.GetPtr<const FAnimNextStateTreeRigVMConditionBase>())
+			{
+				Condition->GetProgrammaticGraphs(this, RigVMClient, OutGraphs);
+			}
+		}
+
+		// @TODO: This has to be the last graph or ST will not execute. Figure out why, graph order should not be implicitly required
+		OutGraphs.Add(Graph);
 	}
 }

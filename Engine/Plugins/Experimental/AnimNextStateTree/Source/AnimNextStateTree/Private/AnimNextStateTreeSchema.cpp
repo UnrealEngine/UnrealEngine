@@ -12,6 +12,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "AnimNextStateTreeContext.h"
+#include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 
 const FName UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName("ExecutionContext");
 
@@ -26,6 +27,7 @@ bool UStateTreeAnimNextSchema::IsStructAllowed(const UScriptStruct* InScriptStru
 	|| InScriptStruct->IsChildOf(FStateTreeEvaluatorCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FStateTreeTaskCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FStateTreeConsiderationCommonBase::StaticStruct())
+	|| InScriptStruct->IsChildOf(FAnimNextStateTreeRigVMConditionBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FStateTreePropertyFunctionCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FAnimNextStateTreeEvaluatorBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FAnimNextStateTreeTaskBase::StaticStruct());

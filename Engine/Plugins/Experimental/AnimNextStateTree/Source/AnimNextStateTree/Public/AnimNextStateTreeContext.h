@@ -29,6 +29,8 @@ struct FAnimNextStateTreeTraitContext
 
 	bool PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, FAnimNextDataInterfacePayload&& InPayload) const;
 	float QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const;
+
+	UE::AnimNext::FExecutionContext* GetAnimExecuteContext() { return Context; }
 protected:
 	FAnimNextStateTreeTraitContext(UE::AnimNext::FExecutionContext& InContext, const UE::AnimNext::FTraitBinding* InBinding) : Context(&InContext), Binding(InBinding) {}
 protected:
