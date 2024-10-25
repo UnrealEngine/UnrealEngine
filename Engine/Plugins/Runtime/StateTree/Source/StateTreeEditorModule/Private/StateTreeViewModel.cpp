@@ -241,7 +241,10 @@ FStateTreeViewModel::FStateTreeViewModel()
 
 FStateTreeViewModel::~FStateTreeViewModel()
 {
-	GEditor->UnregisterForUndo(this);
+	if (GEditor)
+	{
+	    GEditor->UnregisterForUndo(this);
+	}
 
 	UE::StateTree::Delegates::OnIdentifierChanged.RemoveAll(this);
 }
