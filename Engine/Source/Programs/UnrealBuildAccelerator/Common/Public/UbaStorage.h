@@ -205,6 +205,7 @@ namespace uba
 		ReaderWriterLock m_casLookupLock;
 		struct CasEntry
 		{
+			CasEntry(const CasKey& k) : key(k) {}
 			ReaderWriterLock lock;
 			CasKey key;
 			CasEntry* prevAccessed = nullptr;

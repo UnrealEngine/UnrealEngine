@@ -73,7 +73,7 @@ namespace uba
 		TString m_zone;
 
 		ReaderWriterLock m_localStorageFilesLock;
-		struct LocalFile { CasEntry casEntry; TString fileName; };
+		struct LocalFile { CasEntry casEntry; TString fileName; LocalFile() : casEntry(CasKeyZero) {} };
 		UnorderedMap<CasKey, LocalFile> m_localStorageFiles;
 
 		ReaderWriterLock m_sendOneAtTheTimeLock;

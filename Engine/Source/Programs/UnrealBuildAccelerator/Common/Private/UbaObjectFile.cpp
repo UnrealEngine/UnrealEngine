@@ -256,11 +256,14 @@ namespace uba
 		FileAccessor symFile(logger, filename);
 		if (!symFile.OpenMemoryRead())
 			return false;
+		if (symFile.GetSize() == 0)
+			return logger.Error(TC("%s - Import/export file corrupt (size 0)"), filename);
+
 		auto readPos = (const char*)symFile.GetData();
 
 		u8 version = *(u8*)readPos++;
 		if (SymbolFileVersion != version)
-			return logger.Error(TC("%s - Import/export file version mismatch"), filename);
+			return logger.Error(TC("%s - Import/export file version mismatch (application version %u, file version %u)"), filename, SymbolFileVersion, version);
 
 		type = *(const ObjectFileType*)readPos++;
 

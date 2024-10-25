@@ -799,7 +799,7 @@ namespace uba
 				CasKey casKey = reader.ReadCasKey();
 				//UBA_ASSERT(IsCompressed(casKey));
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-				auto casInsres = m_casLookup.try_emplace(casKey);
+				auto casInsres = m_casLookup.try_emplace(casKey, casKey);
 				CasEntry& casEntry = casInsres.first->second;
 				lookupLock.Leave();
 
@@ -857,14 +857,13 @@ namespace uba
 				reader.ReadString(hint);
 
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-				auto casInsres = m_casLookup.try_emplace(casKey);
+				auto casInsres = m_casLookup.try_emplace(casKey, casKey);
 				CasEntry& casEntry = casInsres.first->second;
 				lookupLock.Leave();
 
 				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
 				if (!casEntry.verified)
 				{
-					casEntry.key = casKey;
 					casEntry.verified = true;
 				}
 				else

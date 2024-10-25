@@ -2971,6 +2971,8 @@ namespace uba
 		if (!RegisterCreateFileForWrite(symFileKey, exportsFile, false, memoryBlock.writtenSize, lastWriteTime))
 			return false;
 
+		mg.Cancel();
+
 		auto insres = msg.process.m_writtenFiles.try_emplace(exportsFile.data);
 		WrittenFile& writtenFile = insres.first->second;
 

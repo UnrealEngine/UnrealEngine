@@ -878,7 +878,7 @@ namespace uba
 	{
 		UBA_ASSERTF(IsCompressed(casKey) == m_storeCompressed, TC("CasKey compress mode must match storage compress mode (%s)"), fileName);
 		SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-		auto insres = m_casLookup.try_emplace(casKey);
+		auto insres = m_casLookup.try_emplace(casKey, casKey);
 		CasEntry& casEntry = insres.first->second;
 		lookupLock.Leave();
 		CasEntryAccessed(casEntry);
@@ -889,7 +889,6 @@ namespace uba
 			if (casEntry.exists)
 				return true;
 
-		casEntry.key = casKey;
 		casEntry.disallowed = IsDisallowedPath(fileName);
 
 #if !UBA_USE_SPARSEFILE
@@ -1058,7 +1057,7 @@ namespace uba
 
 
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-				auto insres = m_casLookup.try_emplace(casKey);
+				auto insres = m_casLookup.try_emplace(casKey, casKey);
 				CasEntry& casEntry = insres.first->second;
 				casEntry.verified = true;
 				casEntry.exists = true;
@@ -1066,7 +1065,6 @@ namespace uba
 				m_casTotalBytes += size;
 				if (insres.second)
 				{
-					casEntry.key = casKey;
 					casEntry.size = size;
 					AttachEntry(casEntry);
 				}
@@ -1416,7 +1414,7 @@ namespace uba
 			CasKey casKey = reader.ReadCasKey();
 			if (casKey == CasKeyZero)
 				break;
-			auto insres = m_casLookup.try_emplace(casKey);
+			auto insres = m_casLookup.try_emplace(casKey, casKey);
 			if (!insres.second)
 			{
 				m_logger.Warning(TC("CasTable file %s is corrupt, it contains same cas key multiple times (%s)"), fileName.data, CasKeyString(casKey).str);
@@ -1426,7 +1424,6 @@ namespace uba
 				return false;
 			}
 			CasEntry& casEntry = insres.first->second;
-			casEntry.key = casKey;
 			casEntry.size = reader.ReadU64();
 			casEntry.exists = true;
 			m_casTotalBytes += casEntry.size;
@@ -2177,7 +2174,7 @@ namespace uba
 	bool StorageImpl::EnsureCasFile(const CasKey& casKey, const tchar* fileName)
 	{
 		SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-		auto insres = m_casLookup.try_emplace(casKey);
+		auto insres = m_casLookup.try_emplace(casKey, casKey);
 		CasEntry& casEntry = insres.first->second;
 		lookupLock.Leave();
 		CasEntryAccessed(casEntry);
@@ -2191,7 +2188,6 @@ namespace uba
 			if (!fileName)
 				return false;
 		}
-		casEntry.key = casKey;
 
 		StringBuffer<> casFile;
 #if !UBA_USE_SPARSEFILE
