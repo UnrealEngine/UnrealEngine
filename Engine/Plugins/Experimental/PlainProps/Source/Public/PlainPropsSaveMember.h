@@ -273,11 +273,18 @@ using TMemberSerializer = typename TSelectSerializer<T>::Type;
 
 //////////////////////////////////////////////////////////////////////////
 
+// Helps hide FBuiltRange internals
 class FRangeSaverBase
 {
-protected:
+public:
 	PLAINPROPS_API FRangeSaverBase(FScratchAllocator& Scratch, uint64 Num, SIZE_T ItemSize);
-	~FRangeSaverBase() { check(!Range);	}
+
+protected:
+	[[nodiscard]] FTypedRange Finalize(FMemberSchema RangeSchema)
+	{
+		check(It == End);
+		return { RangeSchema, Range };
+	}
 
 	FBuiltRange*				Range;
 	uint8*						It;
@@ -303,7 +310,6 @@ public:
 
 	void AddItem(const T& Item)
 	{
-		check(Range);
 		check(It < End);
 		reinterpret_cast<BuiltItemType&>(*It) = Schema.SaveItem(Item, Ctx);
 		It += ItemSize;
@@ -311,16 +317,41 @@ public:
 
 	[[nodiscard]] FTypedRange Finalize(ERangeSizeType MaxSize)
 	{
-		check(Range);
-		check(It == End);
-		FTypedRange Out { Schema.MakeMemberRangeSchema(MaxSize), Range };
-		Range = nullptr;
-		return Out;
+		return FRangeSaverBase::Finalize(Schema.MakeMemberRangeSchema(MaxSize));
 	}
 
 private:	
 	const FMemberSerializer&	Schema;
 	const FSaveContext&			Ctx;
+};
+
+// Saves an untyped homogeneous range - all items must have same type
+class FAnyRangeSaver : public FRangeSaverBase
+{
+public:
+	using FRangeSaverBase::FRangeSaverBase;
+	using FRangeSaverBase::Finalize;
+
+	inline void AddLeaf(const void* Item, SIZE_T ItemSize)
+	{
+		check(It < End);
+		FMemory::Memcpy(It, Item, ItemSize);
+		It += ItemSize;
+	}
+	
+	inline void AddRange(const FBuiltRange* Item)
+	{
+		check(It < End);
+		reinterpret_cast<const FBuiltRange*&>(*It) = Item;
+		It += sizeof(Item);
+	}
+
+	inline void AddStruct(const FBuiltStruct* Item)
+	{
+		check(It < End);
+		reinterpret_cast<const FBuiltStruct*&>(*It) = Item;
+		It += sizeof(Item);
+	}
 };
 
 } // namespace PlainProps

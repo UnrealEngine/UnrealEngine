@@ -14,6 +14,7 @@ public class PlainPropsUObject : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"CorePreciseFP",
 				"PlainProps",
 		});
 	}

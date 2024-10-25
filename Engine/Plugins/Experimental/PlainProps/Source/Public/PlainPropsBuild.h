@@ -219,11 +219,11 @@ struct FTypedValue
 struct FBuiltMember
 {
 	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.Schema, In.Value) {}
-	FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Schema, uint64 Value);
-	FBuiltMember(FMemberId Name, FTypedRange Range);
-	FBuiltMember(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Value);
 	FBuiltMember(FOptionalMemberId N, FMemberSchema S, FBuiltValue V) : Name(N), Schema(MoveTemp(S)), Value(V) {}
-	static FBuiltMember MakeSuper(FStructSchemaId Schema, FBuiltStruct* Value);
+	PLAINPROPS_API FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Schema, uint64 Value);
+	PLAINPROPS_API FBuiltMember(FMemberId Name, FTypedRange Range);
+	PLAINPROPS_API FBuiltMember(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Value);
+	PLAINPROPS_API static FBuiltMember MakeSuper(FStructSchemaId Schema, FBuiltStruct* Value);
 
 	FOptionalMemberId		Name;
 	FMemberSchema			Schema;

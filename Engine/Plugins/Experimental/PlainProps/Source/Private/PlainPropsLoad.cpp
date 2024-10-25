@@ -1055,14 +1055,6 @@ void FNestedRangeLoadIterator::operator++()
 
 ///////////////////////////////////////////////////////////////////////////
 
-FLeafRangeView FRangeLoadView::AsLeaves() const
-{
-	FUnpackedLeafType Leaf = Schema.ItemType.AsLeaf();
-	FOptionalEnumSchemaId EnumId = static_cast<FOptionalEnumSchemaId>(Schema.InnermostId);
-	const uint8* Data = static_cast<const uint8*>(Values.GetData());
-	return { Leaf, Schema.Batch.ReadId, EnumId, NumItems, Data };
-}
-
 FStructRangeLoadView FRangeLoadView::AsStructs() const
 {
 	check(IsStructRange());

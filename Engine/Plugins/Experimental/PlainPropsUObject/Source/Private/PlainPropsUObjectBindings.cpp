@@ -5,6 +5,7 @@
 #include "Algo/Compare.h"
 #include "Containers/PagedArray.h"
 #include "Hash/xxhash.h"
+#include "Math/PreciseFP.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
@@ -36,9 +37,13 @@ FCommonUObjectIds::FCommonUObjectIds(TIdIndexer<FName>& Names)
 , SoftObjectPtr(	Names.IndexStruct({CoreUObject, Names.MakeTypename("SoftObjectPtr")}))
 , ScriptInterface(	Names.IndexStruct({CoreUObject, Names.MakeTypename("ScriptInterface")}))
 , Optional(			Names.NameType("Optional"))
+, Map(				Names.NameType("Map"))
+, Set(				Names.NameType("Set"))
 , Pair(				Names.NameType("Pair"))
 , Key(				Names.NameMember("Key"))
 , Value(			Names.NameMember("Value"))
+, Add(				Names.NameMember("Add"))
+, Del(				Names.NameMember("Del"))
 {}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -211,32 +216,25 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GDestroyPropertyValue, FProperty
 namespace PlainProps::UE {
 
 
-inline void InitializeValue(FProperty* Property, void* Item)
+inline void InitializeValue(const FProperty* Property, void* Item)
 {
 	((*Property).*GInitPropertyValue)(Item);
 }
 
-inline void InitializeValues(FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
+inline void InitializeValues(const FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
 {
-	if (Property)
+	for (uint8* It = Items, *End = Items + NumBytes(Num, Stride); It != End; It += Stride)
 	{
-		for (uint8* It = Items, *End = Items + NumBytes(Num, Stride); It != End; It += Stride)
-		{
-			((*Property).*GInitPropertyValue)(It);
-		}
-	}
-	else
-	{
-		FMemory::Memzero(Items, NumBytes(Num, Stride));
+		((*Property).*GInitPropertyValue)(It);
 	}
 }
 
-inline void DestroyValue(FProperty* Property, void* Item)
+inline void DestroyValue(const FProperty* Property, void* Item)
 {
 	((*Property).*GDestroyPropertyValue)(Item);
 }
 
-inline void DestroyValues(FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
+inline void DestroyValues(const FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
 {
 	for (uint8* It = Items, *End = Items + NumBytes(Num, Stride); It != End; It += Stride)
 	{
@@ -347,7 +345,14 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 
 	void ConstructItems(int32 Num, uint8* Items) const
 	{
-		InitializeValues(Info.bConstructor ? Inner : nullptr, Items, Num, Info.ItemSize);
+		if (Info.bConstructor)
+		{
+			InitializeValues(Inner, Items, Num, Info.ItemSize);
+		}
+		else
+		{
+			FMemory::Memzero(Items, NumBytes(Num, Info.ItemSize));
+		}
 	}
 
 	void DestructItems(int32 Num, uint8* Items) const
@@ -378,7 +383,7 @@ struct TLeafArrayBinding : ILeafRangeBinding
 	{
 		FScriptArray& Array = *static_cast<FScriptArray*>(Range);
 		Array.SetNumUninitialized(static_cast<int32>(Leaves.Num()), LeafSize, LeafSize);
-		Leaves.Copy<Type, Width>(Array.GetData(), NumBytes(Array.Num()));
+		Leaves.AsBitCast<Type, Width>().Copy(Array.GetData(), NumBytes(Array.Num()));
 	}
 
 	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
@@ -531,19 +536,375 @@ inline void ReadSparseItems(FExistingItems& Dst, const FScriptSparseArray& Src, 
 	}
 }
 
-struct FSetBinding : IItemRangeBinding
+// Helps save TSet/TMap deltas
+struct FSubSetIterator
 {
-	FProperty*					Element;
 	const FScriptSetLayout		Layout;
-	const bool					bDestruct;
-	const bool					bConstruct;
+	const FScriptSet&			Set;
+	const TBitArray<>&			Subset;
+	const int32					Max;
+	int32						Idx;
+
+	FSubSetIterator(const FScriptSetLayout& InLayout, const FScriptSet& InSet, const TBitArray<>& InSubset)
+	: Layout(InLayout)
+	, Set(InSet)
+	, Subset(InSubset)
+	, Max(InSet.GetMaxIndex())
+	, Idx(Max > 0 ? Subset.Find(true) : INDEX_NONE)
+	{}
+
+	explicit operator bool() const	{ return Idx != INDEX_NONE; }
+	const void* operator*() const	{ return Set.GetData(Idx, Layout); }
+	void operator++()				{ Idx = ++Idx < Max ? Subset.FindFrom(true, Idx) : INDEX_NONE; }
+	uint32 CountNum() const			{ return Subset.CountSetBits(); }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Helpers to avoid using leaf FProperty instances after binding
+//
+// Below must match FFloatProperty, FDoubleProperty, FBoolProperty, FEnumProperty, TNumericProperty
+// Identical() and GetValueTypeHashInternal() implementations perfectly except not supporting nullptrs
+inline uint32	LeafPropertyHash(float In)											{ return ::UE::PreciseFPHash(In); }
+inline uint32	LeafPropertyHash(double In)											{ return ::UE::PreciseFPHash(In); }
+inline bool		LeafPropertyIdentical(float A, float B)								{ return ::UE::PreciseFPEqual(A, B); }
+inline bool		LeafPropertyIdentical(double A, double B)							{ return ::UE::PreciseFPEqual(A, B); }
+template<typename T>
+inline uint32	LeafPropertyHash(T In) requires (std::is_unsigned_v<T>)				{ return GetTypeHash(In); }
+template<typename T>
+inline bool		LeafPropertyIdentical(T A, T B) requires (std::is_unsigned_v<T>)	{ return A == B; }
+
+// Type-erased just enough to call LeafPropertyHash / LeafPropertyIdentical and FLeafRangeLoadView::As/AsBitcast
+enum class EPropertyKind : uint8 { Range, Struct, Bool, Integral8, Integral16, Integral32, Integral64, Float32, Float64 };
+
+template<EPropertyKind Kind>
+struct TLeafTypeOf											{ using Type = void; };
+template<> struct TLeafTypeOf<EPropertyKind::Bool>			{ using Type = bool; };
+template<> struct TLeafTypeOf<EPropertyKind::Integral8>		{ using Type = uint8; };
+template<> struct TLeafTypeOf<EPropertyKind::Integral16>	{ using Type = uint16; };
+template<> struct TLeafTypeOf<EPropertyKind::Integral32>	{ using Type = uint32; };
+template<> struct TLeafTypeOf<EPropertyKind::Integral64>	{ using Type = uint64; };
+template<> struct TLeafTypeOf<EPropertyKind::Float32>		{ using Type = float; };
+template<> struct TLeafTypeOf<EPropertyKind::Float64>		{ using Type = double; };
+
+template<EPropertyKind Kind>
+using LeafTypeOf = typename TLeafTypeOf<Kind>::Type;
+
+template<typename LeafType>
+uint32 LeafHash(const void* In)
+{
+	return LeafPropertyHash(*static_cast<const LeafType*>(In));
+}
+
+template<typename LeafType>
+bool LeafIdentical(const void* A, const void* B)
+{
+	return LeafPropertyIdentical(*static_cast<const LeafType*>(A), *static_cast<const LeafType*>(B));
+}
+
+template<typename LeafType>
+inline auto CastAs(FLeafRangeLoadView In)
+{
+	if constexpr (std::is_floating_point_v<LeafType>)
+	{
+		return In.As<LeafType>();
+	}
+	else
+	{
+		return In.AsBitCast<LeafType>();
+	}
+}
+
+inline EPropertyKind GetPropertyKind(FLeafBindType In)
+{
+	check(In.Bind.Type != ELeafBindType::BitfieldBool);
+	ELeafType Type = ToLeafType(In.Bind.Type);
+	ELeafWidth Width = In.Basic.Width;
+
+	if (Type == ELeafType::Float)
+	{
+		return Width == ELeafWidth::B32 ? EPropertyKind::Float32 : EPropertyKind::Float64;
+	}
+	else if (Type == ELeafType::Bool)
+	{
+		return EPropertyKind::Bool;
+	}
+	else switch (Width)
+	{
+		case ELeafWidth::B8:	return EPropertyKind::Integral8;
+		case ELeafWidth::B16:	return EPropertyKind::Integral16;
+		case ELeafWidth::B32:	return EPropertyKind::Integral32;
+		default:				return EPropertyKind::Integral64;
+	}								
+}
+
+static EPropertyKind GetPropertyKind(FMemberBinding In)
+{
+	return (In.RangeBindings.Num() > 0) ? EPropertyKind::Range
+										: In.InnermostType.IsStruct()
+										? EPropertyKind::Struct
+										: GetPropertyKind(In.InnermostType.AsLeaf());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
+{
+	return static_cast<uint32>(FXxHash64::HashBuffer(In.GetData(), In.NumBytes()).Hash);
+}
+
+inline uint32 HashSkipOffset(FMemberBinding In)
+{
+	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostSchema), GetTypeHash(In.InnermostType));
+	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
+}
+
+inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
+{
+	return A.InnermostType == B.InnermostType && A.InnermostSchema == B.InnermostSchema && Algo::Compare(A.RangeBindings, B.RangeBindings);
+}
+
+// Instead of TMap KeyFuncs
+struct FParameterBinding : FMemberBinding
+{
+	friend uint32 GetTypeHash(FParameterBinding In) { return HashSkipOffset(In); };
+	inline bool operator==(FParameterBinding O) const { return EqSkipOffset(*this, O); }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline bool operator==(FScriptSetLayout A, FScriptSetLayout B)
+{
+	return FMemory::Memcmp(&A, &B, sizeof(A)) == 0;
+}
+
+// Used for leaf sets
+template<EPropertyKind ItemKind, typename LeafType>
+struct TSetPropertyBase
+{
+	using SetElemT = TSetElement<LeafType>;
+
+	static constexpr int32							ElementSize = sizeof(LeafType);
+	static constexpr uint16							MaxLoadScratchItems = sizeof(FLoadRangeContext::Scratch) / ElementSize;
+	static constexpr FScriptSetLayout				Layout = {offsetof(SetElemT, HashNextId), offsetof(SetElemT, HashIndex), sizeof(SetElemT), {alignof(SetElemT), sizeof(SetElemT)}};
+	static constexpr bool							bDestruct = false;
+	static constexpr bool							bConstruct = false;
+	static constexpr SIZE_T							BuiltItemSize = ElementSize;
 	
-	explicit FSetBinding(FSetProperty* In)
-	: Element(In->ElementProp)
+	const FMemberBindType							InnerBindType;
+	const FMemberType								InnerType;
+	const FOptionalSchemaId							InnermostSchema;
+	const FRangeBinding								RangeBinding;					
+
+	TSetPropertyBase(FSetProperty* Set, FMemberBinding Elem, const IItemRangeBinding* This)
+	: InnerBindType(Elem.InnermostType)
+	, InnerType(ToLeafType(Elem.InnermostType.AsLeaf()))
+	, InnermostSchema(Elem.InnermostSchema)
+	, RangeBinding(*This, DefaultSizeType)
+	{
+		check(Layout == Set->SetLayout);
+		check(ElementSize == Set->ElementProp->GetElementSize());
+		check(ElementSize == SizeOf(InnerType.AsLeaf().Width));
+	}
+
+	static constexpr SIZE_T GetStride()								{ return sizeof(TSetElement<LeafType>); }
+	static constexpr void	InitCompactElems(void*, uint64, SIZE_T) {}
+	static constexpr void	DestructElems(FScriptSet& Set)			{}
+
+	static constexpr int32 FindIndex(const FScriptSet& Set, const void* Elem)
+	{
+		return Set.FindIndex(Elem, Layout, &LeafHash<LeafType>, &LeafIdentical<LeafType>);
+	}
+
+	static constexpr void Rehash(FScriptSet& Set)
+	{
+		Set.Rehash(Layout, &LeafHash<LeafType>);
+	}
+
+	inline FRangeMemberBinding MakeRangeMemberBinding() const
+	{
+		return { &InnerBindType, &RangeBinding, 1, InnermostSchema, 0 };
+	}
+
+	inline FMemberSchema MakeRangeSchema() const
+	{
+		return { FMemberType(DefaultSizeType), InnerType, 1, InnermostSchema, nullptr };
+	}
+
+	inline static void SaveDeltaItems(FAnyRangeSaver& Out, FSubSetIterator It, const FSaveContext&)
+	{
+		// Can be optimized by checking IsCompact() and adding FAnyRangeSaver::AddLeaves
+		for (; It; ++It)
+		{
+			Out.AddLeaf(*It, sizeof(LeafType));
+		}
+	}
+};
+
+// Used for non-leaf sets
+template<EPropertyKind ItemKind>
+struct TSetPropertyBase<ItemKind, void>
+{
+	static constexpr SIZE_T							BuiltItemSize = sizeof(FBuiltValue);
+
+	FProperty const* const							ElemProp;
+	const FScriptSetLayout							Layout;
+	const bool										bDestruct;
+	const bool										bConstruct;
+	const uint16									MaxLoadScratchItems;
+	const int32										ElementSize;
+	const FOptionalSchemaId							InnermostSchema;
+	TArray<FMemberType, TInlineAllocator<8>>		InnerTypes;
+	TArray<FMemberBindType, TInlineAllocator<8>>	InnerBindTypes;
+	TArray<FRangeBinding, TInlineAllocator<2>>		RangeBindings;
+
+	TSetPropertyBase(FSetProperty* In, FMemberBinding Elem, const IItemRangeBinding* This)
+	: ElemProp(In->ElementProp)
 	, Layout(In->SetLayout)
 	, bDestruct(HasDestructor(In->ElementProp))
 	, bConstruct(HasConstructor(In->ElementProp))
-	{}
+	, MaxLoadScratchItems(IntCastChecked<uint16>(sizeof(FLoadRangeContext::Scratch) / In->ElementProp->GetElementSize()))
+	, ElementSize(In->ElementProp->GetElementSize())
+	, InnermostSchema(Elem.InnermostSchema)
+	{
+		for (FRangeBinding Inner : Elem.RangeBindings)
+		{
+			InnerTypes.Emplace(Inner.GetSizeType());
+			InnerBindTypes.Emplace(Inner.GetSizeType());
+		}
+		InnerTypes.Emplace(Elem.InnermostType.IsStruct() ? FMemberType(Elem.InnermostType.AsStruct()) 
+														 : FMemberType(ToLeafType(Elem.InnermostType.AsLeaf())));
+		InnerBindTypes.Emplace(Elem.InnermostType);
+		RangeBindings.Emplace(*This, DefaultSizeType);
+		RangeBindings.Append(Elem.RangeBindings);
+		check(RangeBindings.Num() <= 0xFFFF);
+		check(Elem.RangeBindings.IsEmpty() == (ItemKind != EPropertyKind::Range));
+		check(ElemProp->GetElementSize() == ElemSize());
+	}
+
+	inline SIZE_T			GetStride() const					{ return Layout.Size; }
+	inline SIZE_T			ElemSize() const					{ return ElementSize; }
+	inline auto				MakeHashFn() const					{ return [P = ElemProp](const void* In) { return P->GetValueTypeHash(In); }; }
+	inline auto				MakeIdenticalFn() const				{ return [P = ElemProp](const void* A, const void* B) { return P->Identical(A, B); }; }
+
+	inline int32 FindIndex(const FScriptSet& Set, const void* Elem) const
+	{
+		return Set.FindIndex(Elem, Layout, MakeHashFn(), MakeIdenticalFn());
+	}
+
+	inline void Rehash(FScriptSet& Set) const
+	{
+		Set.Rehash(Layout, MakeHashFn());
+	}
+
+	inline FRangeMemberBinding MakeRangeMemberBinding() const
+	{
+		return { InnerBindTypes.GetData(), RangeBindings.GetData(), static_cast<uint16>(InnerBindTypes.Num()), InnermostSchema, 0 };
+	}
+
+	inline FMemberSchema MakeRangeSchema() const
+	{
+		return { FMemberType(DefaultSizeType), InnerTypes[0], static_cast<uint16>(InnerTypes.Num()), InnermostSchema, InnerTypes.Num() > 1 ? InnerTypes.GetData() : nullptr };
+	}
+
+	inline TConstArrayView<FRangeBinding> GetInnerBindings() const
+	{
+		return { RangeBindings.GetData() + 1, RangeBindings.Num() - 1 };
+	}
+
+	inline void* ConstructElem(void* Item) const
+	{
+		if (bConstruct)
+		{
+			InitializeValue(ElemProp, Item);
+		}
+		else
+		{
+			FMemory::Memzero(Item, ElemSize());
+		}
+		return Item;
+	}
+
+	inline void InitCompactElems(void* Items, uint64 Num, SIZE_T Stride) const
+	{
+		if (bConstruct)
+		{
+			InitializeValues(ElemProp, static_cast<uint8*>(Items), Num, Stride);
+		}
+		else
+		{
+			for (uint8* It = static_cast<uint8*>(Items), *End = It + Num * Stride; It != End; It += Stride)
+			{
+				FMemory::Memzero(It, ElemSize());
+			}
+		}
+	}
+
+	inline void DestructElem(void* Elem) const
+	{
+		if (bDestruct)
+		{
+			DestroyValue(ElemProp, Elem);
+		}
+	}
+
+	inline void DestructElems(FScriptSet& Set) const
+	{
+		check(bDestruct);
+		uint8* It = static_cast<uint8*>(Set.GetData(0, Layout));
+		SIZE_T Stride = GetStride();
+		if (IsCompact(Set))
+		{
+			DestroyValues(ElemProp, It, Set.Num(), Stride);
+		}
+		else
+		{
+			for (int32 Idx = 0, Max = Set.GetMaxIndex(); Idx < Max; ++Idx)
+			{
+				if (Set.IsValidIndex(Idx))
+				{
+					DestroyValue(ElemProp, It);
+				}
+				It += Stride;
+			}
+		}
+	}
+
+	inline void SaveDeltaItems(FAnyRangeSaver& Out, FSubSetIterator& It, const FSaveContext& Ctx) const requires (ItemKind == EPropertyKind::Range)
+	{
+		FRangeMemberBinding Inner = GetInnerRange(MakeRangeMemberBinding());
+		for (; It; ++It)
+		{
+			Out.AddRange(SaveRange(*It, Inner, Ctx));
+		}
+	}
+
+	inline void SaveDeltaItems(FAnyRangeSaver& Out, FSubSetIterator& It, const FSaveContext& Ctx) const requires (ItemKind == EPropertyKind::Struct)
+	{
+		FStructSchemaId Id = static_cast<FStructSchemaId>(InnermostSchema.Get());
+		// Todo: Lookup Ctx.Defaults and call SaveStructDelta instead
+		for (; It; ++It)
+		{
+			Out.AddStruct(SaveStruct(*It, Id, Ctx));
+		}
+	}
+};
+
+template<EPropertyKind ItemKind>
+struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding, TSetPropertyBase<ItemKind, LeafTypeOf<ItemKind>>
+{
+	using LeafType = LeafTypeOf<ItemKind>;
+	using Base = TSetPropertyBase<ItemKind, LeafType>;
+	static constexpr bool bLeafItems = !std::is_void_v<LeafType>;
+	
+	TSetPropertyBinding(FSetProperty* In, FMemberBinding Elem) : Base(In, Elem, this) {}
+	
+	using Base::ElementSize;
+	using Base::MaxLoadScratchItems;
+	using Base::Layout;
+	using Base::bConstruct;
+	using Base::bDestruct;
+	using Base::GetStride;
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
@@ -551,64 +912,389 @@ struct FSetBinding : IItemRangeBinding
 	}
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
-	{
+	{		
+		// Load into scratch and memcpy to sparse TSetElement array to avoid FProperty::CopyValuesInternal dependency
+		// TSet elements are always trivially relocatable. Scratch items are constructed but not destroyed.
+		const bool bScratch = Ctx.Request.NumTotal() > 1 && MaxLoadScratchItems > 1;
+		const int32 NumTotal = static_cast<int32>(Ctx.Request.NumTotal());
+		const SIZE_T ItemSize = ElementSize;
+		const SIZE_T Stride = GetStride();
+
 		FScriptSet& Set = Ctx.Request.GetRange<FScriptSet>();
-		const int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
-				
 		if (Ctx.Request.IsFirstCall())
 		{
 			if (bDestruct && !Set.IsEmpty())
 			{
-				DestructItems(Set);
+				Base::DestructElems(Set);
 			}
 
-			Set.Empty(NewNum, Layout);
+			Set.Empty(NumTotal, Layout);
 			
-			if (NewNum > 0)
+			if (NumTotal > 0)
 			{
-				// Todo: Add TScriptSparseArray::AppendUninitialized or SetNumUninitialized
-				for (int32 Idx = 0; Idx < NewNum; ++Idx)
+				// Todo: Add TScriptSparseArray::AppendUninitialized or SetNumUninitialized or Reset
+				for (int32 Idx = 0; Idx < NumTotal; ++Idx)
 				{
 					Set.AddUninitialized(Layout);
 				}
-				check(/* Set.IsCompact() */ Set.GetMaxIndex() == NewNum);
+				check(IsCompact(Set));
 
-				uint8* Data = static_cast<uint8*>(Set.GetData(0, Layout));
-				InitializeValues(bConstruct ? Element : nullptr, Data, NewNum, Layout.Size);
+				if (bScratch)
+				{
+					int32 NumScratch = FMath::Min(int32(MaxLoadScratchItems), NumTotal);
+					Base::InitCompactElems(Ctx.Scratch, NumScratch, ItemSize);
+					Ctx.Items.Set(Ctx.Scratch, NumScratch, ItemSize);
+				}
+				else // Initialize all elements and then load them one by one
+				{
+					uint8* Data = static_cast<uint8*>(Set.GetData(0, Layout));
+					Base::InitCompactElems(Data, NumTotal, Stride);
+					Ctx.Items.Set(Data, 1, ItemSize);
+				}
 
-				Ctx.Items.Set(Data, Ctx.Request.NumTotal(), Layout.Size);
 				Ctx.Items.RequestFinalCall();
 			}
 		}
+		else if (Ctx.Request.IsFinalCall())
+		{
+			Base::Rehash(Set);
+		}
 		else
 		{
-			check(Ctx.Request.IsFinalCall());
-			Set.Rehash(Layout, [this](const void* Src) { return Element->GetValueTypeHash(Src); });
-		}
-	}
+			uint8* DstIt = static_cast<uint8*>(Set.GetData(static_cast<int32>(Ctx.Request.GetIndex()), Layout));
 
-	inline void DestructItems(FScriptSet& Set) const
-	{
-		if (IsCompact(Set))
-		{
-			uint8* Data = static_cast<uint8*>(Set.GetData(0, Layout));
-			DestroyValues(Element, Data, Set.Num(), Layout.Size);
-		}
-		else
-		{
-			for (int32 Idx = 0, Num = Set.Num(); Idx < Num; ++Idx)
+			if (bScratch)
 			{
-				DestroyValue(Element, Set.GetData(Idx, Layout));
+				// Move loaded items from scratch to sparse array
+				for (const uint8* SrcIt = Ctx.Items.GetData(), *SrcEnd = Ctx.Items.GetDataEnd(); SrcIt != SrcEnd; SrcIt += ItemSize)
+				{
+					FMemory::Memcpy(DstIt, SrcIt, ItemSize);
+					DstIt += Stride;
+				}
+
+				Ctx.Items.UpdateNum(FMath::Min(Ctx.Request.NumMore(), uint64(MaxLoadScratchItems)));
+			}
+			else // Load one by one
+			{
+				Ctx.Items.Set(DstIt, 1, ItemSize);
 			}
 		}
 	}
+	
+	inline bool HasElem(const FScriptSet& Set, const void* Elem) const
+	{
+		return Base::FindIndex(Set, Elem) != INDEX_NONE;
+	}
+
+	inline void RemoveElem(FScriptSet& Set, const void* Elem) const
+	{
+		int32 Idx = Base::FindIndex(Set, Elem);
+		if (Idx != INDEX_NONE)
+		{
+			Set.RemoveAt(Idx, Layout);
+		}
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* InSrc, const void* InDefault, const FSaveContext& Ctx) override
+	{
+		const FScriptSet& Src = *static_cast<const FScriptSet*>(InSrc);
+		const FScriptSet* Default = static_cast<const FScriptSet*>(InDefault);
+
+		if (Src.IsEmpty())
+		{
+			if (Default && !Default->IsEmpty())
+			{
+				FBuiltRange* Range = SaveRange(Default, Base::MakeRangeMemberBinding(), Ctx);
+				Dst.AddRange(GUE.CommonIds.Del, { Base::MakeRangeSchema(), Range });
+			}
+		}
+		else if (Default && !Default->IsEmpty())
+		{
+			TBitArray<> DeletedIds(false, Default->GetMaxIndex());
+			for (int32 Idx = 0, Max = Default->GetMaxIndex(); Idx < Max; ++Idx)
+			{
+				DeletedIds[Idx] = Default->IsValidIndex(Idx) && HasElem(Src, Default->GetData(Idx, Layout));
+			}
+			if (FSubSetIterator Deleted{Layout, *Default, DeletedIds})
+			{
+				Dst.AddRange(GUE.CommonIds.Del, SaveDeltaRange(Deleted, Ctx));
+			}
+			
+			TBitArray<> AddedIds(false, Src.GetMaxIndex());
+			for (int32 Idx = 0, Max = Src.GetMaxIndex(); Idx < Max; ++Idx)
+			{
+				AddedIds[Idx] = Src.IsValidIndex(Idx) && !HasElem(*Default, Src.GetData(Idx, Layout));
+			}
+			if (FSubSetIterator Added{Layout, Src, AddedIds})
+			{
+				Dst.AddRange(GUE.CommonIds.Add, SaveDeltaRange(Added, Ctx));
+			}
+		}
+		else
+		{
+			FBuiltRange* Range = SaveRange(&Src, Base::MakeRangeMemberBinding(), Ctx);
+			Dst.AddRange(GUE.CommonIds.Add, { Base::MakeRangeSchema(), Range });
+		}
+	}
+
+	virtual void LoadCustom(void* InDst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		FScriptSet& Dst = *static_cast<FScriptSet*>(InDst);
+		FMemberLoader Members(Src);				
+		while (Members.HasMore())
+		{
+			if (Members.PeekName() == GUE.CommonIds.Add)
+			{
+				if (Dst.IsEmpty())
+				{
+					Append(Dst, Members.GrabRange());
+				}
+				else
+				{
+					Insert(Dst, Members.GrabRange());
+				}
+				check(!Members.HasMore());
+				break;
+			}
+
+			check(Members.PeekName() == GUE.CommonIds.Del);
+			if (!Dst.IsEmpty())
+			{
+				Remove(Dst, Members.GrabRange());
+			}
+		}	
+	}
+
+	virtual bool DiffCustom(const void* InA, const void* InB) const override
+	{
+		const FScriptSet& A = *static_cast<const FScriptSet*>(InA);
+		const FScriptSet& B = *static_cast<const FScriptSet*>(InB);
+
+		if (A.NumUnchecked() != B.NumUnchecked())
+		{
+			return true;
+		}
+
+		if (A.NumUnchecked() > 0)
+		{
+			for (int32 IdxA = 0, MaxA = A.GetMaxIndex(); IdxA < MaxA; ++IdxA)
+			{
+				if (A.IsValidIndex(IdxA) && !HasElem(B, A.GetData(IdxA, Layout)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+	
+	// Load into empty set
+	inline void Append(FScriptSet& Dst, FRangeLoadView Src) const
+	{
+		// There's no TScriptSparseArray::SetNumUninitialized() (yet), 
+		// reserve using Empty() and add items one by one instead
+		Dst.Empty(static_cast<int32>(Src.Num()), Layout);
+		for (uint64 Idx = 0; Idx < Src.Num(); ++Idx)
+		{
+			Dst.AddUninitialized(Layout);
+		}
+		check(IsCompact(Dst));
+		uint8* It = static_cast<uint8*>(Dst.GetData(0, Layout));
+		SIZE_T Stride = GetStride();
+		Base::InitCompactElems(It, Src.Num(), Stride);
+
+		if constexpr (bLeafItems)
+		{
+			for (LeafType Leaf : CastAs<LeafType>(Src.AsLeaves()))
+			{
+				*reinterpret_cast<LeafType*>(It) = Leaf;
+				It += Stride;
+			}
+		}
+		else if constexpr (ItemKind == EPropertyKind::Range)
+		{
+			TConstArrayView<FRangeBinding> Inners = Base::GetInnerBindings();
+			for (FRangeLoadView Range : Src.AsRanges())
+			{
+				LoadRange(It, Range, Inners);
+				It += Stride;
+			}
+		}
+		else
+		{
+			for (FStructLoadView Struct : Src.AsStructs())
+			{
+				LoadStruct(It, Struct);
+				It += Stride;
+			}
+		}
+
+		Base::Rehash(Dst);
+	}
+
+	
+	inline void Insert(FScriptSet& Dst, FRangeLoadView Src) const requires(bLeafItems)
+	{	
+		for (LeafType Leaf : CastAs<LeafType>(Src.AsLeaves()))
+		{
+			if (!HasElem(Dst, &Leaf))
+			{
+				 void* Elem = Dst.GetData(Dst.AddUninitialized(Layout), Layout);
+				 *static_cast<LeafType*>(Elem) = Leaf;
+			}
+		}
+
+		Base::Rehash(Dst);
+	}
+
+	inline void* AddConstructed(FScriptSparseArray& Dst, int32& OutIdx) const
+	{
+		OutIdx = Dst.AddUninitialized(Layout.SparseArrayLayout);
+		return Base::ConstructElem(Dst.GetData(OutIdx, Layout.SparseArrayLayout));
+	}
+
+	// Load structs or ranges into non-empty set
+	inline void Insert(FScriptSet& Dst, FRangeLoadView Src) const
+	{
+		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
+		// Items are loaded directly into sparse array and then removed if a duplicate existed
+
+		FScriptSparseArray& DstItems = reinterpret_cast<FScriptSparseArray&>(Dst);
+		const int32 OldNum = DstItems.NumUnchecked();
+		int32 TmpIdx;
+		void* Tmp = AddConstructed(DstItems, /* out*/ TmpIdx);
+		bool bSkip = true;
+		if constexpr (ItemKind == EPropertyKind::Range)
+		{
+			TConstArrayView<FRangeBinding> Inners = Base::GetInnerBindings();
+			for (FRangeLoadView Range : Src.AsRanges())
+			{
+				LoadRange(Tmp, Range, Inners);
+				bSkip = HasElem(Dst, Tmp);
+				Tmp = bSkip ? Tmp : AddConstructed(DstItems, /* out*/ TmpIdx);
+			}
+		}
+		else
+		{
+			for (FStructLoadView Struct : Src.AsStructs())
+			{
+				LoadStruct(Tmp, Struct);
+				bSkip = HasElem(Dst, Tmp);
+				Tmp = bSkip ? Tmp : AddConstructed(DstItems, /* out*/ TmpIdx);
+			}
+		}
+
+		if (bSkip)
+		{
+			Base::DestructElem(Tmp);
+			DstItems.RemoveAtUninitialized(Layout.SparseArrayLayout, TmpIdx, 1);
+		}
+
+		if (DstItems.NumUnchecked() != OldNum)
+		{
+			Base::Rehash(Dst);
+		}
+	}
+
+	inline void Remove(FScriptSet& Dst, FRangeLoadView Src) const requires(bLeafItems)
+	{
+		for (LeafType Item : CastAs<LeafType>(Src.AsLeaves()))
+		{
+			RemoveElem(Dst, &Item);
+		}
+	}
+
+	inline void Remove(FScriptSet& Dst, FRangeLoadView Src) const
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(ElementSize);
+		void* Tmp = Base::ConstructElem(Buffer.GetData());
+
+		if constexpr (ItemKind == EPropertyKind::Range)
+		{
+			TConstArrayView<FRangeBinding> Inners = Base::GetInnerBindings();
+			for (FRangeLoadView Item : Src.AsRanges())
+			{
+				LoadRange(Tmp, Item, Inners);
+				RemoveElem(Dst, Tmp);
+			}
+		}
+		else
+		{
+			for (FStructLoadView Item : Src.AsStructs())
+			{
+				LoadStruct(Tmp, Item);
+				RemoveElem(Dst, Tmp);
+			}
+		}
+
+		Base::DestructElem(Tmp);
+	}
+	
+	FTypedRange SaveDeltaRange(FSubSetIterator It, const FSaveContext& Ctx) const
+	{
+		FAnyRangeSaver Out(Ctx.Scratch, It.CountNum(), Base::BuiltItemSize);
+		Base::SaveDeltaItems(Out, It, Ctx);
+		return Out.Finalize(Base::MakeRangeSchema());
+	}
 };
 
-static FRangeBinding AllocateSetBinding(FSetProperty* Property)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FSetBindings
 {
-	// Todo: Ownership / memory leak
-	return FRangeBinding(*new FSetBinding(Property), DefaultSizeType);
-}
+	TMap<FParameterBinding, FRangeBinding> RangeBindings;
+
+	template<EPropertyKind ItemKind>
+	IItemRangeBinding* BindNew(FSetProperty* Property, FMemberBinding Elem, FStructSchemaId Id)
+	{
+		// Todo: Ownership / memory leak
+		TSetPropertyBinding<ItemKind>* Out = new TSetPropertyBinding<ItemKind>(Property, Elem);
+		GUE.DeltaCustoms.BindStruct(Id, Id, {}, *Out);
+		return Out;
+	}
+
+	IItemRangeBinding* DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FStructSchemaId Id)
+	{
+		switch (GetPropertyKind(Elem))
+		{
+		case EPropertyKind::Range:			return BindNew<EPropertyKind::Range>(Property, Elem, Id);
+		case EPropertyKind::Struct:			return BindNew<EPropertyKind::Struct>(Property, Elem, Id);
+		case EPropertyKind::Bool:			return BindNew<EPropertyKind::Bool>(Property, Elem, Id);
+		case EPropertyKind::Integral8:		return BindNew<EPropertyKind::Integral8>(Property, Elem, Id);
+		case EPropertyKind::Integral16:		return BindNew<EPropertyKind::Integral16>(Property, Elem, Id);
+		case EPropertyKind::Integral32:		return BindNew<EPropertyKind::Integral32>(Property, Elem, Id);
+		case EPropertyKind::Integral64:		return BindNew<EPropertyKind::Integral64>(Property, Elem, Id);
+		case EPropertyKind::Float32:		return BindNew<EPropertyKind::Float32>(Property, Elem, Id);
+		case EPropertyKind::Float64:		return BindNew<EPropertyKind::Float64>(Property, Elem, Id);
+		default: check(false);				return nullptr;
+		}
+	}
+public:
+
+	FRangeBinding Bind(FSetProperty* Property, FMemberBinding Elem)
+	{
+		check(Elem.Offset == 0);
+		if (const FRangeBinding* RangeBinding = RangeBindings.Find(FParameterBinding(Elem)))
+		{
+			return *RangeBinding;
+		}
+
+		// Index custom delta binding struct name
+		FTypeId Params[1] = { Elem.IndexParameterName(GUE.Names) };
+		FTypeId Type = { GUE.CommonIds.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.CommonIds.Set, Params)) };
+		FStructSchemaId Id = GUE.Names.IndexStruct(Type);
+		FMemberId Members[2] = { GUE.CommonIds.Del, GUE.CommonIds.Add };
+
+		// Todo: Ownership / memory leak
+		GUE.Types.DeclareStruct(Id, Type, Members, EMemberPresence::AllowSparse);
+		IItemRangeBinding* Out = DeltaBindNew(Property, Elem, Id);
+		return RangeBindings.Emplace(Elem, FRangeBinding(*Out, DefaultSizeType));
+	}
+};
+static FSetBindings GSets;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -651,8 +1337,9 @@ struct TMapPropertyBinding : IItemRangeBinding
 			Map.Empty(NewNum, Layout);
 			if (NewNum)
 			{
-				void* Data = AddAndInitItems(Map, NewNum);
-				Ctx.Items.Set(Data, Ctx.Request.NumTotal(), Layout.SetLayout.Size);
+				// Todo: Bug, mimic TSetPropertyBinding::MakeItems
+				void* Data = AddConstructedItems(Map, NewNum);
+				Ctx.Items.Set(Data, Ctx.Request.NumTotal(), ItemSize());
 				Ctx.Items.RequestFinalCall();
 			}
 		}
@@ -663,7 +1350,7 @@ struct TMapPropertyBinding : IItemRangeBinding
 		}
 	}
 
-	void* AddAndInitItems(ScriptMap& Map, const int32 Num) const
+	void* AddConstructedItems(ScriptMap& Map, const int32 Num) const
 	{
 		for (int32 Idx = 0; Idx < Num; ++Idx)
 		{
@@ -672,7 +1359,7 @@ struct TMapPropertyBinding : IItemRangeBinding
 		check(IsCompact(Map));
 
 		uint8* Data = static_cast<uint8*>(Map.GetData(0, Layout));
-		SIZE_T Stride = static_cast<SIZE_T>(Layout.SetLayout.Size);
+		SIZE_T Stride = ItemSize();
 		if constexpr (bConstructKey && bConstructValue == false)
 		{
 			FMemory::Memzero(Data, Stride * Num);
@@ -700,11 +1387,11 @@ struct TMapPropertyBinding : IItemRangeBinding
 					uint8* Data = static_cast<uint8*>(Map.GetData(0, Layout));
 					if constexpr (bDestructKey)
 					{
-						DestroyValues(KeyProp, Data, Num, Layout.SetLayout.Size);
+						DestroyValues(KeyProp, Data, Num, ItemSize());
 					}
 					if constexpr (bDestructValue)
 					{
-						DestroyValues(ValueProp, Data + Layout.ValueOffset, Num, Layout.SetLayout.Size);
+						DestroyValues(ValueProp, Data + Layout.ValueOffset, Num, ItemSize());
 					}
 				}
 				else
@@ -725,6 +1412,8 @@ struct TMapPropertyBinding : IItemRangeBinding
 			}
 		}
 	}
+
+	inline SIZE_T ItemSize() const { return Layout.SetLayout.SparseArrayLayout.Size; }
 };
 
 inline uint32 GetMapPropertyFlags(FProperty* Key, FProperty* Val)
@@ -770,22 +1459,6 @@ static FRangeBinding AllocateMapBinding(FMapProperty* Property)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
-{
-	return static_cast<uint32>(FXxHash64::HashBuffer(In.GetData(), In.NumBytes()).Hash);
-}
-
-inline uint32 HashSkipOffset(FMemberBinding In)
-{
-	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostSchema), GetTypeHash(In.InnermostType));
-	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
-}
-
-inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
-{
-	return A.InnermostType == B.InnermostType && A.InnermostSchema == B.InnermostSchema && Algo::Compare(A.RangeBindings, B.RangeBindings);
-}
 
 class FPairBindings
 {
@@ -837,15 +1510,9 @@ static FPairBindings GPairs;
 
 class FOptionalBindings
 {
-	struct FValueBinding : FMemberBinding
-	{
-		friend uint32 GetTypeHash(FValueBinding In) { return HashSkipOffset(In); };
-		inline bool operator==(FValueBinding O) const { return EqSkipOffset(*this, O); }
-	};
+	TMap<FParameterBinding, FStructSchemaId>	Bindings;
 
-	TMap<FValueBinding, FStructSchemaId>	Bindings;
-
-	inline FStructSchemaId BindImpl(const FValueBinding Value)
+	inline FStructSchemaId BindImpl(const FParameterBinding Value)
 	{
 		check(Value.Offset == 0);
 		if (const FStructSchemaId* Id = Bindings.Find(Value))
@@ -873,7 +1540,7 @@ public:
 	inline FMemberBinding Bind(FMemberBinding Value)
 	{
 		FMemberBinding Out(0);
-		Out.InnermostSchema = BindImpl(static_cast<FValueBinding>(Value));
+		Out.InnermostSchema = BindImpl(static_cast<FParameterBinding>(Value));
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
@@ -1083,13 +1750,13 @@ private:
 	}
 	inline FMemberBinding BindSet(FSetProperty* Property)
 	{
-		return BindAsRange(Property, AllocateSetBinding(Property), BindSingleProperty(Property->ElementProp));
+		FMemberBinding ElemBinding = BindSingleProperty(Property->ElementProp);
+		return BindAsRange(Property, GSets.Bind(Property, ElemBinding), ElemBinding);
 	}
 	inline FMemberBinding BindOptional(FOptionalProperty* Property)
 	{
 		return GOptionals.Bind(BindSingleProperty(Property->GetValueProperty()));
 	}
-
 
 	#if WITH_VERSE_VM
 	inline FMemberBinding BindVValue(FVValueProperty* Property) { return Todo(Property); }
@@ -1211,7 +1878,6 @@ private:
 			Out.InnermostSchema = static_cast<FSchemaId>(StaticArrayId);
 			Out.RangeBindings = {};
 		}
-		
 	
 		return Out;	
 	}

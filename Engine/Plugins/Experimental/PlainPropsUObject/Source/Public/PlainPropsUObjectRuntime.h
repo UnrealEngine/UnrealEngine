@@ -29,9 +29,13 @@ struct FCommonUObjectIds
 	FStructSchemaId				ScriptInterface;
 	
 	FConcreteTypenameId			Optional;
+	FConcreteTypenameId			Map;
+	FConcreteTypenameId			Set;
 	FConcreteTypenameId			Pair;
 	FMemberId					Key;
 	FMemberId					Value;
+	FMemberId					Add;
+	FMemberId					Del;	
 };
 
 struct FGlobals

@@ -139,6 +139,15 @@ FRangeBinding::FRangeBinding(const ILeafRangeBinding& Binding, ERangeSizeType Si
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FRangeMemberBinding GetInnerRange(FRangeMemberBinding In)
+{
+	check(In.NumRanges > 1);
+	check(In.InnerTypes[0].IsRange());
+	return { In.InnerTypes + 1, In.RangeBindings + 1, static_cast<uint16>(In.NumRanges - 1), In.InnermostSchema };
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 void* FLeafRangeAllocator::Allocate(uint64 Num, SIZE_T LeafSize)
 {
 	check(!Range);

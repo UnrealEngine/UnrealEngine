@@ -12,6 +12,7 @@
 namespace PlainProps
 {
 
+class FLeafRangeLoadView;
 class FMemberLoader;
 class FMemberPrinter;
 struct FEnumSchema;
@@ -339,10 +340,11 @@ public:
 	, NumBits(InNum)
 	{}
 
-	uint64 Num() const					{ return NumBits;}
-	bool operator[](uint64 Idx) const	{ return *FBoolRangeIterator(Data, Idx); }
-	FBoolRangeIterator begin() const	{ return FBoolRangeIterator(Data, 0); }
-	FBoolRangeIterator end() const		{ return FBoolRangeIterator(Data, NumBits); }
+	inline uint64				Num() const								{ return NumBits;}
+	inline bool					operator[](uint64 Idx) const			{ return *FBoolRangeIterator(Data, Idx); }
+	inline void					Copy(void* Dst, uint64 NumBytes) const;
+	inline FBoolRangeIterator	begin() const							{ return FBoolRangeIterator(Data, 0); }
+	inline FBoolRangeIterator	end() const								{ return FBoolRangeIterator(Data, NumBits); }
 
 private:
 	const uint8* Data;
@@ -362,10 +364,11 @@ public:
 	, NumItems(InNum)
 	{}
 
-	uint64 Num() const					{ return NumItems;}
-	T operator[](uint64 Idx) const		{ check(Idx < NumItems); return Data[Idx]; }
-	const T* begin() const				{ return Data; }
-	const T* end() const				{ return Data + NumItems; }
+	inline uint64			Num() const								{ return NumItems;}
+	inline T				operator[](uint64 Idx) const			{ check(Idx < NumItems); return Data[Idx]; }
+	inline void				Copy(void* Dst, uint64 NumBytes) const;
+	inline const T*			begin() const							{ return Data; }
+	inline const T*			end() const								{ return Data + NumItems; }
 private:
 	const T* Data;
 	uint64 NumItems;
@@ -393,6 +396,26 @@ bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 	}
 
 	return true;
+}
+
+inline void	FBoolRangeView::Copy(void* Dst, uint64 NumBytes) const
+{
+	check(NumBytes == NumBits);
+	bool* bOut = static_cast<bool*>(Dst);
+	for (bool b : *this)
+	{
+		*bOut++ = b;
+	}	
+}
+
+template<typename T>
+inline void TRangeView<T>::Copy(void* Dst, uint64 NumBytes) const
+{
+	check(NumBytes == NumItems * sizeof(T));
+	if (NumBytes)
+	{
+		FMemory::Memcpy(Dst, Data, NumBytes);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -450,6 +473,8 @@ public:
 	TRangeView<char8_t>		AsUtf8() const		{ return As<char8_t>(); }
 	TRangeView<char16_t>	AsUtf16() const		{ return As<char16_t>(); }
 	TRangeView<char32_t>	AsUtf32() const		{ return As<char32_t>(); }
+
+	FLeafRangeLoadView		AsLoadView() const;
 
 private:
 	ELeafType						Type;
@@ -546,27 +571,27 @@ public:
 	explicit FMemberReader(FStructView Struct) : FMemberReader(Struct.Schema.Resolve(), Struct.Values, Struct.Schema.Batch) {}
 	FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch);
 
-	bool					HasMore() const			{ return MemberIdx < NumMembers; }
+	bool								HasMore() const			{ return MemberIdx < NumMembers; }
 	
-	FOptionalMemberId		PeekName() const;		// @pre HasMore()
-	FOptionalMemberId		PeekNameUnchecked() const; // @pre HasMore()
-	EMemberKind				PeekKind() const;		// @pre HasMore()
-	FMemberType				PeekType() const;		// @pre HasMore()
+	PLAINPROPS_API FOptionalMemberId	PeekName() const;			// @pre HasMore()
+	PLAINPROPS_API FOptionalMemberId	PeekNameUnchecked() const; // @pre HasMore()
+	PLAINPROPS_API EMemberKind			PeekKind() const;			// @pre HasMore()
+	PLAINPROPS_API FMemberType			PeekType() const;			// @pre HasMore()
 
-	FLeafView				GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
-	FRangeView				GrabRange();			// @pre PeekKind() == EMemberKind::Range
-	FStructView				GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
-	//FAnyMemberView		GrabAny();				// @pre HasMore()
+	PLAINPROPS_API FLeafView			GrabLeaf();					// @pre PeekKind() == EMemberKind::Leaf
+	PLAINPROPS_API FRangeView			GrabRange();				// @pre PeekKind() == EMemberKind::Range
+	PLAINPROPS_API FStructView			GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
+	//FAnyMemberView					GrabAny();					// @pre HasMore()
 
 	// Experimental 
 	// @pre Has N more contiguous members of the expected leaf type
 	template<Arithmetic T>
-	void					GrabLeaves(T* Out, uint32 N);
+	void								GrabLeaves(T* Out, uint32 N);
 
 	// Experimental
 	// @pre Has N more contiguous members of the expected leaf type
 	template<Enumeration T>
-	void					GrabEnums(T* Out, uint32 N);
+	void								GrabEnums(T* Out, uint32 N);
 
 protected: // for unit tests
 	const FMemberType*		Footer;

@@ -178,6 +178,7 @@ struct TStringBinding : ILeafRangeBinding
 	{
 		TArray<CharType>& Dst = static_cast<StringType*>(Range)->GetCharArray();
 		TRangeView<char8_t> Utf8 = Items.As<char8_t>();
+		// Todo: Better abstraction that hides internal representation
 		const UTF8CHAR* Src = reinterpret_cast<const UTF8CHAR*>(Utf8.begin());
 		int32 SrcLen = static_cast<int32>(Utf8.Num());
 		if (SrcLen == 0)
@@ -647,13 +648,13 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	}
 
 	template<EOp Op, typename T>
-	void ApplyLeaves(SetType& Out, FLeafRangeView Items) const requires (Op == EOp::Add && !std::is_same_v<T, bool>)
+	void ApplyLeaves(SetType& Out, FLeafRangeLoadView Items) const requires (Op == EOp::Add && !std::is_same_v<T, bool>)
 	{
 		Out.Append(MakeArrayView(Items.As<T>()));
 	}
 
 	template<EOp Op, typename T>
-	void ApplyLeaves(SetType& Out, FLeafRangeView Items) const
+	void ApplyLeaves(SetType& Out, FLeafRangeLoadView Items) const
 	{
 		for (T Item : Items.As<T>())
 		{

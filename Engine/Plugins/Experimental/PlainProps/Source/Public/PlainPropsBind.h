@@ -205,6 +205,8 @@ struct FStructMemberBinding
 	SIZE_T					Offset;
 };
 
+PLAINPROPS_API FRangeMemberBinding GetInnerRange(FRangeMemberBinding In); // @pre In.NumRanges > 1
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FDualStructSchemaId
@@ -309,6 +311,7 @@ struct FRequireAll
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Request from loading layer to IItemRangeBinding to allocate and construct items
 class FConstructionRequest
 {
 	friend FRangeLoader;
@@ -330,6 +333,10 @@ public:
 	bool IsFinalCall() const { return Index == Num;}
 };
 
+// Response from IItemRangeBinding with contiguous items ready to be loaded
+//
+// Non-contiguous containers provide one items one by one or use
+// FLoadRangeContext::Scratch or a temp allocation to avoid that
 class FConstructedItems
 {
 public:
@@ -352,12 +359,21 @@ public:
 		Num = NumItems;
 		Size = ItemSize;
 	}
+	
+	void UpdateNum(uint64 NumItems)
+	{
+		check(Data);
+		Num = NumItems;
+	}
 
 	template<typename ItemType>
 	TArrayView<ItemType> Get()
 	{ 
 		return MakeArrayView(reinterpret_cast<ItemType*>(Data), Num);
 	}
+
+	inline uint8* GetData()		{ return Data; }
+	inline uint8* GetDataEnd()	{ return Data + NumBytes(); }
 
 private:
 	friend FRangeLoader;
@@ -469,65 +485,6 @@ public:
 	FBuiltRange* GetAllocatedRange() { return Range; }
 };
 
-// Hides internal representation to enable future format changes, 
-// e.g. store zeroes or 1.0f in some compact fashion or var int encodings
-class FLeafRangeLoadView
-{
-	const void*				Data;
-	uint64					NumItems;
-	FUnpackedLeafType		Leaf;
-
-	static constexpr bool CopyCompatible(ELeafType Dst, ELeafType Src)
-	{
-		return Dst == Src || (Dst == ELeafType::IntU && (Src == ELeafType::Hex || Src == ELeafType::Enum));
-	}
-
-public:
-	FLeafRangeLoadView(const void* InData, uint64 InNum, FUnpackedLeafType InLeaf)
-	: Data(InData)
-	, NumItems(InNum)
-	, Leaf(InLeaf)
-	{}
-
-	uint64 Num() const { return NumItems; }
-	
-	template<typename T>
-	auto As() const
-	{
-		check(Leaf == ReflectLeaf<T>);
-		return TRangeView<T>(static_cast<const T*>(Data), NumItems);
-	}
-
-	template<>
-	auto As<bool>() const
-	{
-		check(Leaf.Type == ELeafType::Bool && Leaf.Width == ELeafWidth::B8);
-		return FBoolRangeView(static_cast<const uint8*>(Data), NumItems);
-	}
-
-	template<ELeafType Type, ELeafWidth Width>
-	void Copy(void* Dst, uint64 NumBytes) const
-	{
-		check(Width == Leaf.Width && CopyCompatible(Type, Leaf.Type));
-		check(NumBytes == NumItems * SizeOf(Leaf.Width));
-		if (NumBytes)
-		{
-			FMemory::Memcpy(Dst, Data, NumBytes);
-		}
-	}
-
-	template<>
-	void Copy<ELeafType::Bool, ELeafWidth::B8>(void* Dst, uint64 NumBytes) const
-	{
-		check(Leaf == ReflectArithmetic<bool>);
-		check(NumBytes == NumItems);
-		bool* bOut = static_cast<bool*>(Dst);
-		for (bool b : As<bool>())
-		{
-			*bOut++ = b;
-		}	
-	}
-};
 
 // Specialized binding for transcoding leaf ranges
 struct alignas(16) ILeafRangeBinding
