@@ -57,14 +57,7 @@ void AOnlineBeacon::CleanupNetDriver()
 {
 	if (NetDriver)
 	{
-		if (NetDriver->IsInTick())
-		{
-			NetDriver->SetPendingDestruction(true);
-		}
-		else
-		{
-			GEngine->DestroyNamedNetDriver(GetWorld(), NetDriverName);
-		}
+		NetDriver->RequestNetDriverDestruction();
 		// If the net connection is currently in the middle of processing messages it is
 		// possible for the notifier to be fired again if not cleared.
 		NetDriver->Notify = nullptr;
