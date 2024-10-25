@@ -6,6 +6,7 @@
 #include "LandscapeDataAccess.h"
 #include "LandscapePatchUtil.h" // CopyTextureOnRenderThread
 #include "LandscapePatchLogging.h" 
+#include "LandscapeTexturePatchPS.h"
 #include "RenderGraphBuilder.h"
 #include "TextureCompiler.h"
 #include "RenderingThread.h"
