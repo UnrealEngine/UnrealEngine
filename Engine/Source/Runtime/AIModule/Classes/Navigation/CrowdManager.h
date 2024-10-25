@@ -65,7 +65,7 @@ typedef TSharedPtr<const FNavigationQueryFilter, ESPMode::ThreadSafe> FSharedCon
  *      CrowdManager->RegisterAgent(this);
  *   }
  *
- *   Check flags in CrowdDebugDrawing namespace (CrowdManager.cpp) for debugging options.
+ *   Check flags in FCrowdDebug namespace (CrowdManager.cpp) for debugging options.
  */
 
 USTRUCT()
