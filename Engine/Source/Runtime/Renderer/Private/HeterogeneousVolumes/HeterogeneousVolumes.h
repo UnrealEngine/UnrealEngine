@@ -93,6 +93,7 @@ namespace HeterogeneousVolumes
 	float GetShadowRelativeErrorThreshold();
 	bool UseAVSMCompression();
 	float GetCameraDownsampleFactor();
+	float GetIndirectLightingFactor();
 
 	int32 GetMipLevel();
 	int32 GetDebugMode();
@@ -210,6 +211,7 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FSparseVoxelUniformBufferParameters, )
 	SHADER_PARAMETER(float, StepFactor)
 	SHADER_PARAMETER(float, ShadowStepSize)
 	SHADER_PARAMETER(float, ShadowStepFactor)
+	SHADER_PARAMETER(float, IndirectInscatteringFactor)
 	SHADER_PARAMETER(int, bApplyHeightFog)
 	SHADER_PARAMETER(int, bApplyVolumetricFog)
 END_UNIFORM_BUFFER_STRUCT()

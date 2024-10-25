@@ -72,10 +72,10 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesHardwareRayTracing(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesIndirectLighting(
+static TAutoConsoleVariable<float> CVarHeterogeneousVolumesIndirectLighting(
 	TEXT("r.HeterogeneousVolumes.IndirectLighting"),
-	0,
-	TEXT("Enables indirect lighting (Default = 0)"),
+	0.0f,
+	TEXT("Enables indirect lighting (Default = 0.0)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -555,6 +555,11 @@ namespace HeterogeneousVolumes
 	bool UseIndirectLighting()
 	{
 		return CVarHeterogeneousVolumesIndirectLighting.GetValueOnRenderThread() != 0;
+	}
+
+	float GetIndirectLightingFactor()
+	{
+		return FMath::Max(CVarHeterogeneousVolumesIndirectLighting.GetValueOnRenderThread(), 0.0f);
 	}
 
 	bool ShouldApplyHeightFog()

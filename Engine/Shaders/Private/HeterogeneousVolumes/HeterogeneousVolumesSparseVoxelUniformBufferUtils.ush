@@ -67,6 +67,11 @@ int ShouldApplyVolumetricFog()
 	return SparseVoxelUniformBuffer.bApplyVolumetricFog;
 }
 
+float GetIndirectInscatteringFactor()
+{
+	return SparseVoxelUniformBuffer.IndirectInscatteringFactor;
+}
+
 uint3 GetVolumeResolution()
 {
 	return SparseVoxelUniformBuffer.VolumeResolution;

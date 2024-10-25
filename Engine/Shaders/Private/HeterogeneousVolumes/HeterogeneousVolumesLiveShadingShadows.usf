@@ -142,6 +142,11 @@ int GetStochasticFilteringMode()
 	return StochasticFilteringMode;
 }
 
+float GetIndirectInscatteringFactor()
+{
+	return 0.0;
+}
+
 struct FVolumeSampleContext
 {
 	FMaterialPixelParameters MaterialParameters;
