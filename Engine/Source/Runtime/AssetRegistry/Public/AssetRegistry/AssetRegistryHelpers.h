@@ -176,4 +176,15 @@ public:
 	 * @param	InOutSoftObjectPath	Asset path to resolve [In/Out].
 	 */
 	static ASSETREGISTRY_API void FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftObjectPath);
+
+#if WITH_EDITOR
+	/**
+	 * Returns all the corresponding assets from the provided paths that are outered to the provided outer name.
+	 * @param	InPackagePaths List of package paths to scan for assets.
+	 * @param	InOuterPath The outer path to filter asset with.
+	 * @param	bInRecursivePaths If we should scan recursively or not.
+	 * @param	bInIncludeOnlyOnDiskAsset If we should only include on disk assets.
+	 */
+	 static ASSETREGISTRY_API TArray<FAssetData> GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths = false, bool bInIncludeOnlyOnDiskAsset = false);
+#endif
 };

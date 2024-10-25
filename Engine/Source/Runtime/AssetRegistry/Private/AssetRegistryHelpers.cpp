@@ -5,6 +5,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry.h"
 #include "Algo/AnyOf.h"
+#include "Algo/RemoveIf.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
@@ -332,3 +333,27 @@ void UAssetRegistryHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
 	FixupRedirectedAssetPath(SoftObjectPath);
 	InOutAssetPath = FName(*SoftObjectPath.ToString());
 }
+
+#if WITH_EDITOR
+TArray<FAssetData> UAssetRegistryHelpers::GetAssetsWithOuterForPaths(const TArray<FName>& InPackagePaths, FName InOuterPath, bool bInRecursivePaths, bool bInIncludeOnlyOnDiskAssets)
+{
+	FARFilter Filter;
+	Filter.PackagePaths = InPackagePaths;
+	Filter.bRecursivePaths = bInRecursivePaths;
+	Filter.bIncludeOnlyOnDiskAssets = bInIncludeOnlyOnDiskAssets;
+
+	TArray<FString> PathsToScan;
+	PathsToScan.Reserve(Filter.PackagePaths.Num());
+	Algo::Transform(Filter.PackagePaths, PathsToScan, [](FName InPackagePath) { return InPackagePath.ToString(); });
+
+	TArray<FAssetData> Assets;
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	AssetRegistry.ScanSynchronous(PathsToScan, TArray<FString>());
+	AssetRegistry.GetAssets(Filter, Assets);
+
+	Assets.SetNum(Algo::RemoveIf(Assets, [InOuterPath](const FAssetData& InAssetData) { return InAssetData.GetOptionalOuterPathName() != InOuterPath; }));
+	Assets.Sort();
+
+	return Assets;
+}
+#endif
