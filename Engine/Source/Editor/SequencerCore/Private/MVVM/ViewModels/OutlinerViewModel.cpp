@@ -115,10 +115,9 @@ TArrayView<const TWeakViewModelPtr<IOutlinerExtension>> FOutlinerViewModel::GetT
 	// Update the root items if they have been invalidated
 	if (bRootItemsInvalidated)
 	{
-		bRootItemsInvalidated = false;
-
 		FOutlinerViewModel* MutableThis = const_cast<FOutlinerViewModel*>(this);
 
+		MutableThis->bRootItemsInvalidated = false;
 		MutableThis->RootItems.Reset();
 
 		TSharedPtr<FViewModel> Root = WeakRootDataModel.Pin();

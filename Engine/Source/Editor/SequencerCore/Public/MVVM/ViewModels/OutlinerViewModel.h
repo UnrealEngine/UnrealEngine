@@ -108,7 +108,7 @@ private:
 	TWeakViewModelPtr<IOutlinerExtension> WeakHoveredItem;
 
 	/** Whether root items should be re-evaluated */
-	mutable bool bRootItemsInvalidated;
+	bool bRootItemsInvalidated;
 };
 
 } // namespace UE::Sequencer
