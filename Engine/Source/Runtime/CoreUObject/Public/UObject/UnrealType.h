@@ -6491,6 +6491,8 @@ namespace EPropertyChangeType
 	inline const Type ArrayMove			= 1 << 8;
 	// Edit Condition State has changed
 	inline const Type ToggleEditable	= 1 << 9;
+	//
+	inline const Type ResetToDefault    = 1 << 10;
 };
 
 /**

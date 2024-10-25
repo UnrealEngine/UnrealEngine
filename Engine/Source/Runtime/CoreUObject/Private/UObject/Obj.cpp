@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
-#include "NonNullPropertyUtils.h"
+#include "UObject/NonNullPropertyUtils.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
@@ -474,20 +474,15 @@ void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 #if WITH_EDITORONLY_DATA
 	if (const FProperty* Property = PropertyChangedEvent.MemberProperty)
 	{
-		switch (PropertyChangedEvent.ChangeType)
+		const EPropertyChangeType::Type SetPropertyValueInitializedStates =
+			EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayMove | EPropertyChangeType::ValueSet | EPropertyChangeType::Interactive;
+		if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
 		{
-		case EPropertyChangeType::ArrayAdd:
-		case EPropertyChangeType::ArrayRemove:
-		case EPropertyChangeType::ArrayClear: // Clearing the entire array. No need for an index. Clear also counts as initialization of the property.
-		case EPropertyChangeType::ArrayMove:
-		case EPropertyChangeType::ValueSet:
-		case EPropertyChangeType::Interactive:
-			// No tracking for elements of container. Any change counts as initialization.
+			UE::ClearPropertyValueInitialized(GetClass(), this, Property);
+		}
+		else if (PropertyChangedEvent.ChangeType & SetPropertyValueInitializedStates)
+		{
 			UE::SetPropertyValueInitialized(GetClass(), this, Property);
-			break;
-		default:
-			// No op for now
-			break;
 		}
 	}
 #endif
@@ -1632,14 +1627,14 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 #if WITH_EDITORONLY_DATA
 		// Allow Null to be deserialized into a NonNull property
 		// Enabled for Undo/Redo purposes
-		UE::CoreUObject::Private::FScopedSetNullOnNonNullable ScopedAllowNullPtrDeserialization = [&UnderlyingArchive]()
+		UE::CoreUObject::FScopedSetNullOnNonNullable ScopedAllowNullPtrDeserialization = [&UnderlyingArchive]()
 		{
-			TOptional<UE::CoreUObject::Private::EAllowSetNullOnNonNullableBehavior> Behaviour;
+			TOptional<UE::CoreUObject::EAllowSetNullOnNonNullableBehavior> Behaviour;
 			if (UnderlyingArchive.IsTransacting() && UnderlyingArchive.IsLoading())
 			{
-				Behaviour.Emplace(UE::CoreUObject::Private::EAllowSetNullOnNonNullableBehavior::Enabled);
+				Behaviour.Emplace(UE::CoreUObject::EAllowSetNullOnNonNullableBehavior::Enabled);
 			}
-			return UE::CoreUObject::Private::FScopedSetNullOnNonNullable(Behaviour);
+			return UE::CoreUObject::FScopedSetNullOnNonNullable(Behaviour);
 		}();
 #endif
 		

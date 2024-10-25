@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NonNullPropertyUtils.h"
+#include "UObject/NonNullPropertyUtils.h"
 
 #include "HAL/IConsoleManager.h"
 
-namespace UE::CoreUObject::Private
+namespace UE::CoreUObject
 {
 #if WITH_EDITORONLY_DATA
 	TAutoConsoleVariable<bool> CVarEnableNullDeserializeToNonNullableOverride(
@@ -18,14 +18,14 @@ namespace UE::CoreUObject::Private
 	FScopedSetNullOnNonNullable::FScopedSetNullOnNonNullable(TOptional<EAllowSetNullOnNonNullableBehavior> InBehavior)
 		: Previous(nullptr)
 	{
-		if (InBehavior.IsSet() && Private::CVarEnableNullDeserializeToNonNullableOverride.GetValueOnAnyThread())
+		if (InBehavior.IsSet() && CVarEnableNullDeserializeToNonNullableOverride.GetValueOnAnyThread())
 		{
 			bIsBehaviorSet = true;
 			Behavior =  *InBehavior;
 
 			// Push the stack object to the list
-			Previous = Private::TLSScopedSetNullOnNonNullableBehaviorStackHead;
-			Private::TLSScopedSetNullOnNonNullableBehaviorStackHead = this;
+			Previous = TLSScopedSetNullOnNonNullableBehaviorStackHead;
+			TLSScopedSetNullOnNonNullableBehaviorStackHead = this;
 		}
 		else
 		{
@@ -39,8 +39,8 @@ namespace UE::CoreUObject::Private
 		if (bIsBehaviorSet)
 		{	
 			// Pop us from the stack and set the previous to head
-			check(Private::TLSScopedSetNullOnNonNullableBehaviorStackHead == this);
-			Private::TLSScopedSetNullOnNonNullableBehaviorStackHead = Previous;
+			check(TLSScopedSetNullOnNonNullableBehaviorStackHead == this);
+			TLSScopedSetNullOnNonNullableBehaviorStackHead = Previous;
 		}
 	}
 
