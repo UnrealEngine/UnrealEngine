@@ -29,17 +29,19 @@ namespace UE::CoreUObject::Private
 		FORCEINLINE static FRemoteObjectId GetRemoteId(const UObjectBase* Object)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (UNLIKELY(Object->InternalIndex < 0))
+			if (Object)
 			{
-				return Object->GetPendingRegistrantRemoteId();
+				if (UNLIKELY(Object->InternalIndex < 0))
+				{
+					return Object->GetPendingRegistrantRemoteId();
+				}
+				else
+				{
+					return GUObjectArray.GetRemoteId(Object->InternalIndex);
+				}
 			}
-			else
-			{
-				return GUObjectArray.GetRemoteId(Object->InternalIndex);
-			}
-#else
-			return FRemoteObjectId();
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
+			return FRemoteObjectId();
 		}
 	};
 }

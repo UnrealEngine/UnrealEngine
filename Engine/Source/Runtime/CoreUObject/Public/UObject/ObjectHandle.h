@@ -279,8 +279,8 @@ inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS,
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Handle;
 
-	bool bLhsResolved = IsObjectHandleResolved(LHS);
-	bool bRhsResolved = IsObjectHandleResolved(RHS);
+	const bool bLhsResolved = IsObjectHandleResolved_ForGC(LHS);
+	const bool bRhsResolved = IsObjectHandleResolved_ForGC(RHS);
 
 	//if both resolved or both unresolved compare the uintptr
 	if (bLhsResolved == bRhsResolved)
@@ -331,7 +331,7 @@ inline FRemoteObjectId GetRemoteObjectId(UE::CoreUObject::Private::FRemoteObject
 		return FRemoteObjectId();
 	}
 
-	if (IsObjectHandleResolved(Handle))
+	if (IsObjectHandleResolved_ForGC(Handle))
 	{
 		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
 		return FRemoteObjectId((const UObjectBase*)Obj);
@@ -494,8 +494,16 @@ namespace UE::CoreUObject::Private
 		return ResolvedObject;
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectHandle LocalHandle = Handle;
-		check(!!(LocalHandle.PointerOrHandle & 1) || !LocalHandle.PointerOrHandle);
-		UObject* ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
+		// Unresolved handle may mean two things: we still have the remote object memory (it hasn't been GC'd yet) or we only have a stub
+		UObject* ResolvedObject = nullptr;
+		if (IsObjectHandleResolved_ForGC(LocalHandle))
+		{
+			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ReadObjectHandlePointerNoCheck(LocalHandle));
+		}
+		else
+		{
+			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
+		}
 		LocalHandle = MakeObjectHandle(ResolvedObject);
 		Handle = LocalHandle;
 		return ResolvedObject;	

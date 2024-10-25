@@ -387,7 +387,12 @@ namespace ObjectPtr_Private
 			return false;	// from above, we already know that !Ptr is false
 		}
 #endif
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// avoids resolving since we can compare against globally unique id
+		return Ptr.GetRemoteId() == FRemoteObjectId(reinterpret_cast<const UObjectBase*>(Other));
+#else
 		return Ptr.GetNoReadNoCheck() == Other;
+#endif
 	}
 
 	/** Perform shallow equality check between a TObjectPtr and another (non TObjectPtr) type that we can coerce to a pointer. */
@@ -727,6 +732,13 @@ public:
 	{
 		Slot << ObjectPtr;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	{
+		return ObjectPtr.GetRemoteId();
+	}
+#endif
 
 	friend ObjectPtr_Private::Friend;
 	friend struct FObjectPtr;

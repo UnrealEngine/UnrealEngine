@@ -323,11 +323,7 @@ namespace UE::CoreUObject::Private
 		{
 			return ToStub()->Id;
 		}
-		else if (PointerOrHandle)
-		{
-			return FRemoteObjectId(reinterpret_cast<const UObjectBase*>(PointerOrHandle));
-		}
-		return FRemoteObjectId();
+		return FRemoteObjectId(reinterpret_cast<const UObjectBase*>(PointerOrHandle));
 	}
 
 	FRemoteObjectHandlePrivate FRemoteObjectHandlePrivate::ConvertToRemoteHandle(UObject* Object)
