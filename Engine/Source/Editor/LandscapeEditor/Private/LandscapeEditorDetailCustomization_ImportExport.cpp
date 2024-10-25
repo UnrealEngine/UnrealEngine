@@ -40,6 +40,9 @@
 #include "LandscapeRegionUtils.h"
 #include "LandscapeEditorUtils.h"
 
+
+#include "LandscapeEditorPrivate.h"
+
 #define LOCTEXT_NAMESPACE "LandscapeEditor.ImportExport"
 
 TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_ImportExport::MakeInstance()
@@ -188,6 +191,7 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 	TSharedPtr<SWidget> NameWidget;
 	TSharedPtr<SWidget> ValueWidget;
 	IDetailPropertyRow& ImportExportModeRow = ImportExportCategory.AddProperty(PropertyHandle_ImportExportMode);
+	ImportExportModeRow.Visibility(MakeAttributeLambda([]() { return FLandscapeEditorDetailCustomization_ImportExport::GetImportExportVisibility(true); }));
 	ImportExportModeRow.GetDefaultWidgets(NameWidget, ValueWidget);
 	ImportExportModeRow.CustomWidget()
 		.NameContent()
@@ -580,12 +584,10 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnImportExportButtonCli
 
 	if (ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get())
 	{
-		FIntRect LandscapeExtent;
-		LandscapeInfo->GetLandscapeExtent(LandscapeExtent);
-
+		FIntRect LandscapeExtent = LandscapeInfo->GetCompleteLandscapeExtent();
 		LandscapeExtent.Max.X += 1;
 		LandscapeExtent.Max.Y += 1;
-	
+
 		if (IsImporting())
 		{
 			FGuid CurrentLayerGuid = LandscapeEdMode->GetCurrentLayerGuid();
@@ -797,10 +799,8 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnImportExportButtonCli
 				});
 			}
 
-			FIntRect Extent;
-			LandscapeInfo->GetLandscapeExtent(Extent);
-			// Set the import gizmo location to landscape minx/miny
-			LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition = Extent.Min;
+			// Reset the import gizmo location to landscape minx/miny
+			LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition = LandscapeExtent.Min;
 		}
 	}
 

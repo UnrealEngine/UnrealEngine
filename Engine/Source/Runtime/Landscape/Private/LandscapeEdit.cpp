@@ -4752,6 +4752,57 @@ bool ULandscapeInfo::GetLandscapeExtent(int32& MinX, int32& MinY, int32& MaxX, i
 	return (MinX != MAX_int32);
 }
 
+// Returns the full landscape extent regardless of which proxies are loaded.  Similar behavior to GetCompleteBounds.
+// Extent is measured in quads, matching GetLandscapeExtent.
+FIntRect ULandscapeInfo::GetCompleteLandscapeExtent() const
+{
+	FIntRect Extent(MAX_int32, MAX_int32, MIN_int32, MIN_int32);
+	ALandscape* Landscape = LandscapeActor.Get();
+
+	// In WP mode, examine each proxy
+	if (Landscape && Landscape->GetWorld() && Landscape->GetWorld()->GetWorldPartition())
+	{
+		FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Landscape->GetWorld()->GetWorldPartition(), [this, &Extent, Landscape](const FWorldPartitionActorDescInstance* ActorDescInstance)
+		{
+			FLandscapeActorDesc* LandscapeActorDesc = (FLandscapeActorDesc*)ActorDescInstance->GetActorDesc();
+			ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor());
+
+			if (LandscapeProxy && (LandscapeProxy->GetGridGuid() == LandscapeGuid))
+			{
+				// Prioritize extent of loaded proxies, as the ActorDesc is not updated after edits until the level is saved.
+				// Note that the parent ALandscape actor will have an extent in the ActorDesc (which does not match the true extent) but usually
+				// no components.  That will hit this case and return false from GetLandscapeExtent.  Ignore this phantom extent.
+				FIntRect ProxyExtent;
+				bool bRet = GetLandscapeExtent(LandscapeProxy, ProxyExtent);
+				if (bRet)
+				{
+					Extent.Union(ProxyExtent);
+				}
+			}
+			else if(LandscapeActorDesc->GridGuid == LandscapeGuid)
+			{
+				// If not loaded, use the values from the FLandscapeActorDesc
+				int32 GridSize = IntCastChecked<int32>(LandscapeActorDesc->GridSize);
+				int32 X = IntCastChecked<int32>(LandscapeActorDesc->GridIndexX);
+				int32 Y = IntCastChecked<int32>(LandscapeActorDesc->GridIndexY);
+				FIntRect DescExtent(X * GridSize, Y * GridSize,
+					(X + 1) * GridSize, (Y + 1) * GridSize);
+
+				Extent.Union(DescExtent);
+			}
+
+			return true;
+		});
+	}
+	else
+	{
+		// Otherwise use the extent straight from the components.
+		GetLandscapeExtent(Extent);
+	}
+
+	return Extent;
+}
+
 bool ULandscapeInfo::GetLandscapeXYComponentBounds(FIntRect& OutXYComponentBounds) const
 {
 	OutXYComponentBounds = XYComponentBounds;
