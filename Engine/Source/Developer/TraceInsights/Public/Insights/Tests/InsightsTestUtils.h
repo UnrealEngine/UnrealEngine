@@ -24,7 +24,6 @@ public:
 	void ResetSession() const;
 	FString GetLiveTrace(const TCHAR* Host = TEXT("localhost"), int32 Port = 0U) const;
 	FString GetUTSPath() const;
-	const TArray<FString>& GetDefaultTraceChannels();
 
 private:
 	FAutomationTestBase* Test;
