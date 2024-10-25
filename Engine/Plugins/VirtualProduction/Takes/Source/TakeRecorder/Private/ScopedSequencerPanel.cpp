@@ -63,7 +63,10 @@ void FScopedSequencerPanel::Open(ULevelSequence* InSequence)
 
 void FScopedSequencerPanel::Close(ULevelSequence* InSequence)
 {
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(InSequence);
+	if (UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		EditorSubsystem->CloseAllEditorsForAsset(InSequence);
+	}
 }
 
 ECheckBoxState FScopedSequencerPanel::GetToggleCheckState() const
