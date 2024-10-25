@@ -72,6 +72,7 @@ void UUIFrameworkWidget::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Id, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, bIsEnabled, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Visibility, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, RenderOpacity, Params);
 
 	Params.Condition = COND_InitialOnly;
 	DOREPLIFETIME_WITH_PARAMS_FAST(UUIFrameworkWidget, WidgetClass, Params);
@@ -207,6 +208,21 @@ void UUIFrameworkWidget::SetHitTestVisible(bool bInHitTestVisible)
 	}
 }
 
+double UUIFrameworkWidget::GetRenderOpacity() const
+{
+	return RenderOpacity;
+}
+
+void UUIFrameworkWidget::SetRenderOpacity(double InRenderOpacity)
+{
+	if (RenderOpacity != InRenderOpacity)
+	{
+		RenderOpacity = InRenderOpacity;
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, RenderOpacity, this);
+		ForceNetUpdate();
+	}
+}
+
 void UUIFrameworkWidget::OnRep_IsEnabled()
 {
 	if (LocalUMGWidget)
@@ -220,5 +236,13 @@ void UUIFrameworkWidget::OnRep_Visibility()
 	if (LocalUMGWidget)
 	{
 		LocalUMGWidget->SetVisibility(Visibility);
+	}
+}
+
+void UUIFrameworkWidget::OnRep_RenderOpacity()
+{
+	if (LocalUMGWidget)
+	{
+		LocalUMGWidget->SetRenderOpacity((float)RenderOpacity);
 	}
 }
