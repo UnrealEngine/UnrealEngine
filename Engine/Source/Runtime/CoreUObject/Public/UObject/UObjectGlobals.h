@@ -967,7 +967,7 @@ ENUM_CLASS_FLAGS(EUniqueObjectNameOptions);
  * Create a unique name by combining a base name and an arbitrary number string.
  * The object name returned is guaranteed not to exist.
  *
- * @param	Parent		the outer for the object that needs to be named
+ * @param	Outer		the outer for the object that needs to be named
  * @param	Class		the class for the object
  * @param	BaseName	optional base name to use when generating the unique object name; if not specified, the class's name is used
  * @param	Options		Additional options. See EUniqueObjectNameOptions.
@@ -976,6 +976,17 @@ ENUM_CLASS_FLAGS(EUniqueObjectNameOptions);
  *			type that have been created since the last time the class was garbage collected.
  */
 COREUOBJECT_API FName MakeUniqueObjectName( UObject* Outer, const UClass* Class, FName BaseName = NAME_None, EUniqueObjectNameOptions Options = EUniqueObjectNameOptions::None);
+
+/**
+ * Create a globally unique name by combining a base name, a GUID and a timestamp.
+ * The object name returned is guaranteed not to locally and globally exist.
+ *
+ * @param	Outer		the outer for the object that needs to be named
+ * @param	BaseName	optional base name to use when generating the globally unique object name.
+ * 
+ * @return	name is the form BaseName_##, where ## a globally unique identifier making sure that name is globally unique.
+  */
+COREUOBJECT_API FName MakeGloballyUniqueObjectName(UObject* Outer, FName InBaseName = NAME_None);
 
 /**
  * Given a display label string, generates an FName slug that is a valid FName for that label.
@@ -994,7 +1005,7 @@ COREUOBJECT_API FName MakeObjectNameFromDisplayLabel(const FString& DisplayLabel
 /**
  * Returns whether an object is referenced, not counting references from itself
  *
- * @param	Obj			Object to check
+ * @param	Res			Object to check
  * @param	KeepFlags	Objects with these flags will be considered as being referenced
  * @param	InternalKeepFlags	Objects with these internal flags will be considered as being referenced
  * @param	bCheckSubObjects	Treat subobjects as if they are the same as passed in object
