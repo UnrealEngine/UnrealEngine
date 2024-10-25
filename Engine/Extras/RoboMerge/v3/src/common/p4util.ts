@@ -4,6 +4,14 @@ import { _setTimeout } from './helper';
 import { ContextualLogger } from './logger';
 import { Change, ClientSpec, PerforceContext, Workspace } from './perforce';
 
+
+export function makeRegexFromPerforcePath(path: string) {
+	path = path.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&') // re.escape
+	path = path.replace('\\*', '[^/]*')
+	path = path.replace('\\.\\.\\.', '.*')
+	return new RegExp(path)
+}
+
 const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'horde-p4bridge-',
 	'swarm-'
