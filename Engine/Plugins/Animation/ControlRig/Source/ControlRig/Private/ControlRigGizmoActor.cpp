@@ -247,6 +247,10 @@ namespace FControlRigShapeHelper
 			ShapeActor->ShapeName = CreationParam.ShapeName;
 			ShapeActor->SetSelectable(CreationParam.bSelectable);
 
+#if WITH_EDITOR
+			ShapeActor->SetActorLabel(CreationParam.ControlName.ToString(), false);
+#endif // WITH_EDITOR
+
 			UStaticMeshComponent* MeshComponent = ShapeActor->StaticMeshComponent;
 
 			if (!CreationParam.StaticMesh.IsValid())
