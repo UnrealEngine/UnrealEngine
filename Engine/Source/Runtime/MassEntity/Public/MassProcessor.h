@@ -152,7 +152,7 @@ protected:
 	/** Called to initialize the processor. Override to perform custom steps. */
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 
-	virtual void ConfigureQueries() PURE_VIRTUAL(UMassProcessor::ConfigureQueries);
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) PURE_VIRTUAL(UMassProcessor::ConfigureQueries);
 	virtual void PostInitProperties() override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
 
@@ -235,7 +235,9 @@ private:
 	//-----------------------------------------------------------------------------
 public:
 	UE_DEPRECATED(5.6, "Initialize is deprecated. Override Initialize(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
-	virtual void Initialize(UObject& Owner) final;
+	virtual void Initialize(UObject& Owner);
+	UE_DEPRECATED(5.6, "This flavor of ConfigureQueries is deprecated. Override ConfigureQueries(const TSharedRef<FMassEntityManager>&) instead.")
+	virtual void ConfigureQueries() {};
 };
 
 
@@ -299,7 +301,7 @@ public:
 	TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
 
 protected:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** RequestedGroupName can indicate a multi-level group name, like so: A.B.C

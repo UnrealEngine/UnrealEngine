@@ -24,7 +24,7 @@
 //----------------------------------------------------------------------//
 // UMassSmartObjectCandidatesFinderProcessor
 //----------------------------------------------------------------------//
-void UMassSmartObjectCandidatesFinderProcessor::ConfigureQueries()
+void UMassSmartObjectCandidatesFinderProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	WorldRequestQuery.AddRequirement<FMassSmartObjectWorldLocationRequestFragment>(EMassFragmentAccess::ReadOnly);
 	WorldRequestQuery.AddRequirement<FMassSmartObjectRequestResultFragment>(EMassFragmentAccess::ReadWrite);
@@ -304,7 +304,7 @@ void UMassSmartObjectCandidatesFinderProcessor::Execute(FMassEntityManager& Enti
 //----------------------------------------------------------------------//
 // UMassSmartObjectTimedBehaviorProcessor
 //----------------------------------------------------------------------//
-void UMassSmartObjectTimedBehaviorProcessor::ConfigureQueries()
+void UMassSmartObjectTimedBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassSmartObjectUserFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassSmartObjectTimedBehaviorFragment>(EMassFragmentAccess::ReadWrite);
@@ -392,7 +392,7 @@ UMassSmartObjectUserFragmentDeinitializer::UMassSmartObjectUserFragmentDeinitial
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }
 
-void UMassSmartObjectUserFragmentDeinitializer::ConfigureQueries()
+void UMassSmartObjectUserFragmentDeinitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassSmartObjectUserFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<USmartObjectSubsystem>(EMassFragmentAccess::ReadWrite);

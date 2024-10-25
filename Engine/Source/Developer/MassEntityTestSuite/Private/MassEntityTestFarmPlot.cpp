@@ -25,7 +25,7 @@ UFarmProcessorBase::UFarmProcessorBase()
 //-----------------------------------------------------------------------------
 // UFarmWaterProcessor
 //-----------------------------------------------------------------------------
-void UFarmWaterProcessor::ConfigureQueries()
+void UFarmWaterProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FFarmWaterFragment>(EMassFragmentAccess::ReadWrite);
 }
@@ -48,7 +48,7 @@ void UFarmWaterProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 //-----------------------------------------------------------------------------
 // UFarmHarvestTimerSystem_Flowers
 //-----------------------------------------------------------------------------
-void UFarmHarvestTimerSystem_Flowers::ConfigureQueries()
+void UFarmHarvestTimerSystem_Flowers::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FFarmWaterFragment>(EMassFragmentAccess::ReadOnly);
@@ -84,7 +84,7 @@ void UFarmHarvestTimerSystem_Flowers::Execute(FMassEntityManager& EntityManager,
 //-----------------------------------------------------------------------------
 // UFarmHarvestTimerSystem_Crops
 //-----------------------------------------------------------------------------
-void UFarmHarvestTimerSystem_Crops::ConfigureQueries()
+void UFarmHarvestTimerSystem_Crops::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FFarmWaterFragment>(EMassFragmentAccess::ReadOnly);
@@ -113,7 +113,7 @@ void UFarmHarvestTimerSystem_Crops::Execute(FMassEntityManager & EntityManager, 
 //-----------------------------------------------------------------------------
 // UFarmHarvestTimerExpired
 //-----------------------------------------------------------------------------
-void UFarmHarvestTimerExpired::ConfigureQueries()
+void UFarmHarvestTimerExpired::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FFarmJustBecameReadyToHarvestTag>(EMassFragmentPresence::None);
@@ -141,7 +141,7 @@ void UFarmHarvestTimerExpired::Execute(FMassEntityManager& EntityManager, FMassE
 //-----------------------------------------------------------------------------
 // UFarmHarvestTimerSetIcon
 //-----------------------------------------------------------------------------
-void UFarmHarvestTimerSetIcon::ConfigureQueries()
+void UFarmHarvestTimerSetIcon::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FFarmGridCellData>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FFarmVisualFragment>(EMassFragmentAccess::ReadWrite);

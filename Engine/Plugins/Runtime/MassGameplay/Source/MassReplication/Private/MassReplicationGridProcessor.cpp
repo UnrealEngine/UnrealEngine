@@ -25,7 +25,7 @@ UMassReplicationGridProcessor::UMassReplicationGridProcessor()
 	ProcessingPhase = EMassProcessingPhase::PostPhysics;
 }
 
-void UMassReplicationGridProcessor::ConfigureQueries()
+void UMassReplicationGridProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddToGridEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	AddToGridEntityQuery.AddRequirement<FMassReplicationGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
@@ -139,7 +139,7 @@ UMassReplicationGridRemoverProcessor::UMassReplicationGridRemoverProcessor()
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }
 
-void UMassReplicationGridRemoverProcessor::ConfigureQueries()
+void UMassReplicationGridRemoverProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassReplicationGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);

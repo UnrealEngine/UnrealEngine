@@ -1302,7 +1302,7 @@ bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueryCall
 	return Result;
 }
 
-void UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueries()
+void UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
 {
 	// When the extended query information is provided the native query will already be fully configured.
 }
@@ -1445,7 +1445,7 @@ bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallb
 	return Result;
 }
 
-void UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueries()
+void UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	// When the extended query information is provided the native query will already be fully configured.
 }

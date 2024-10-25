@@ -23,5 +23,5 @@ class UInstancedActorsVisualizationProcessor : public UMassVisualizationProcesso
 
 protected:
 	UInstancedActorsVisualizationProcessor();
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };

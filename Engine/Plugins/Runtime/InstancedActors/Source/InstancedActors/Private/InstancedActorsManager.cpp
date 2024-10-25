@@ -262,8 +262,9 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 {
 	check(IsValid(InstancedActorSubsystem));
 
-	if (InstancedActorLocationQuery.IsEmpty())
+	if (InstancedActorLocationQuery.IsInitialized() == false && ensure(MassEntityManager))
 	{
+		InstancedActorLocationQuery.Initialize(MassEntityManager.ToSharedRef());
 		InstancedActorLocationQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::ReadOnly);
 		InstancedActorLocationQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	}

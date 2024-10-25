@@ -17,7 +17,7 @@ public:
 	UMassCrowdVisualizationLODProcessor();
 
 protected:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
@@ -32,6 +32,6 @@ class MASSCROWD_API UMassCrowdLODCollectorProcessor : public UMassLODCollectorPr
 	UMassCrowdLODCollectorProcessor();
 
 protected:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
 

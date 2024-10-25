@@ -127,7 +127,16 @@ void UMassProcessor::CallInitialize(const gsl::not_null<UObject*> Owner, const T
 	if (ensure(HasAnyFlags(RF_ClassDefaultObject) == false 
 		&& GetClass()->HasAnyClassFlags(CLASS_Abstract) == false))
 	{
-		ConfigureQueries();
+		for (FMassEntityQuery* Query : OwnedQueries)
+		{
+			// we should never get nulls here since OwnedQueries is private and the only way to
+			// add queries to it is to go through RegisterQuery, which in turn ensures the
+			// input query is a member variable of the processor.
+			checkfSlow(Query, TEXT("We never expect nulls in OwnedQueries - those pointers are supposed to point at member variable."));
+			Query->Initialize(EntityManager);
+		}
+
+		ConfigureQueries(EntityManager);
 
 		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
 		for (const FMassEntityQuery* QueryPtr : OwnedQueries)
@@ -336,7 +345,7 @@ void UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcesso
 	ChildPipeline.SetProcessors(MoveTemp(InProcessors));
 }
 
-void UMassCompositeProcessor::ConfigureQueries()
+void UMassCompositeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	// nothing to do here since ConfigureQueries will get independently called for all the processors during their creation
 }

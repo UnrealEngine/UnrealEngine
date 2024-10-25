@@ -65,17 +65,17 @@ void UMassTestProcessorBase::Execute(FMassEntityManager& EntityManager, FMassExe
 	ExecutionFunction(EntityManager, Context);
 }
 
-UMassTestProcessor_Floats::UMassTestProcessor_Floats()
+void UMassTestProcessor_Floats::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 }
 
-UMassTestProcessor_Ints::UMassTestProcessor_Ints()
+void UMassTestProcessor_Ints::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
 }
 
-UMassTestProcessor_FloatsInts::UMassTestProcessor_FloatsInts()
+void UMassTestProcessor_FloatsInts::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);

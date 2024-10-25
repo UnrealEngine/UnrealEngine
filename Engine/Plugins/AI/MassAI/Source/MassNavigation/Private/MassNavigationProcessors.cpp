@@ -29,7 +29,7 @@ UMassOffLODNavigationProcessor::UMassOffLODNavigationProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Avoidance); // @todo: remove this direct dependency
 }
 
-void UMassOffLODNavigationProcessor::ConfigureQueries()
+void UMassOffLODNavigationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly);
@@ -77,7 +77,7 @@ UMassNavigationSmoothHeightProcessor::UMassNavigationSmoothHeightProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Movement);
 }
 
-void UMassNavigationSmoothHeightProcessor::ConfigureQueries()
+void UMassNavigationSmoothHeightProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly);
@@ -130,7 +130,7 @@ UMassMoveTargetFragmentInitializer::UMassMoveTargetFragmentInitializer()
 	Operation = EMassObservedOperation::Add;
 }
 
-void UMassMoveTargetFragmentInitializer::ConfigureQueries()
+void UMassMoveTargetFragmentInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	InitializerQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
 	InitializerQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -167,9 +167,9 @@ UMassNavigationObstacleGridProcessor::UMassNavigationObstacleGridProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Movement);
 }
 
-void UMassNavigationObstacleGridProcessor::ConfigureQueries()
+void UMassNavigationObstacleGridProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	FMassEntityQuery BaseEntityQuery;
+	FMassEntityQuery BaseEntityQuery(EntityManager);
 	BaseEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	BaseEntityQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
 	BaseEntityQuery.AddRequirement<FMassNavigationObstacleGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
@@ -286,7 +286,7 @@ UMassNavigationObstacleRemoverProcessor::UMassNavigationObstacleRemoverProcessor
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }
 
-void UMassNavigationObstacleRemoverProcessor::ConfigureQueries()
+void UMassNavigationObstacleRemoverProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassNavigationObstacleGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassNavigationSubsystem>(EMassFragmentAccess::ReadWrite);

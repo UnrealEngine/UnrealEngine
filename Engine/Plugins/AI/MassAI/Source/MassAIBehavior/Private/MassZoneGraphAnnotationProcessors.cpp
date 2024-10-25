@@ -23,7 +23,7 @@ UMassZoneGraphAnnotationTagsInitializer::UMassZoneGraphAnnotationTagsInitializer
 	Operation = EMassObservedOperation::Add;
 }
 
-void UMassZoneGraphAnnotationTagsInitializer::ConfigureQueries()
+void UMassZoneGraphAnnotationTagsInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassZoneGraphAnnotationFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassZoneGraphLaneLocationFragment>(EMassFragmentAccess::ReadOnly);
@@ -78,9 +78,9 @@ void UMassZoneGraphAnnotationTagUpdateProcessor::InitializeInternal(UObject& Own
 	}
 }
 
-void UMassZoneGraphAnnotationTagUpdateProcessor::ConfigureQueries()
+void UMassZoneGraphAnnotationTagUpdateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::ConfigureQueries();
+	Super::ConfigureQueries(EntityManager);
 	EntityQuery.AddRequirement<FMassZoneGraphAnnotationFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassZoneGraphLaneLocationFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddChunkRequirement<FMassZoneGraphAnnotationVariableTickChunkFragment>(EMassFragmentAccess::ReadWrite);

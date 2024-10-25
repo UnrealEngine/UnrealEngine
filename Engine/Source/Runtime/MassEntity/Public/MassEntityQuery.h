@@ -33,6 +33,8 @@ concept TArchetypeMatchOverrideConcept = requires(const FMassArchetypeCompositio
 };
 #endif
 
+struct FMassEntityManager;
+
 /** 
  *  FMassEntityQuery is a structure that is used to trigger calculations on cached set of valid archetypes as described 
  *  by requirements. See the parent classes FMassFragmentRequirements and FMassSubsystemRequirements for setting up the 
@@ -56,7 +58,7 @@ private:
     {
 		using MatchFunction = bool (*)(const void* /*Context*/, const FMassArchetypeCompositionDescriptor&);
 		
-		MatchFunction Match;
+		MatchFunction Match = nullptr;
     	TAlignedBytes<ArchetypeMatchOverrideSize, ArchetypeMatchOverrideAlignment> Data;
     };
 
@@ -67,10 +69,11 @@ public:
 		ForceParallelExecution // force
 	};
 
-	FMassEntityQuery();
-	FMassEntityQuery(std::initializer_list<UScriptStruct*> InitList);
-	FMassEntityQuery(TConstArrayView<const UScriptStruct*> InitList);
+	FMassEntityQuery() = default;
 	FMassEntityQuery(UMassProcessor& Owner);
+	FMassEntityQuery(const TSharedPtr<FMassEntityManager>& EntityManager);
+	FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, std::initializer_list<UScriptStruct*> InitList);
+	FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, TConstArrayView<const UScriptStruct*> InitList);
 
 	void RegisterWithProcessor(UMassProcessor& Owner);
 
@@ -220,12 +223,22 @@ private:
 	EMassExecutionContextType ExpectedContextType = EMassExecutionContextType::Local;
 
 #if WITH_MASSENTITY_DEBUG
-	uint8 bRegistered : 1;
+	uint8 bRegistered : 1 = false;
 #endif // WITH_MASSENTITY_DEBUG
 
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 	FArchetypeMatchOverride ArchetypeMatchOverride;
 #endif
+
+public:
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+	UE_DEPRECATED(5.6, "This type of FMassEntityQuery is no longer supported. Use one of the other constructors instead.")
+	FMassEntityQuery(std::initializer_list<UScriptStruct*> InitList);
+
+	UE_DEPRECATED(5.6, "This type of FMassEntityQuery is no longer supported. Use one of the other constructors instead.")
+	FMassEntityQuery(TConstArrayView<const UScriptStruct*> InitList);
 };
 
 #if WITH_ARCHETYPE_MATCH_OVERRIDE

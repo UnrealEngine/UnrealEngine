@@ -70,20 +70,30 @@ void FMassSubsystemRequirements::Reset()
 //-----------------------------------------------------------------------------
 // FMassFragmentRequirements
 //-----------------------------------------------------------------------------
-FMassFragmentRequirements::FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList)
+FMassFragmentRequirements::FMassFragmentRequirements(const TSharedPtr<FMassEntityManager>& EntityManager)
 {
-	for (const UScriptStruct* FragmentType : InitList)
+	if (ensure(EntityManager))
 	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+		Initialize(EntityManager.ToSharedRef());
 	}
 }
 
-FMassFragmentRequirements::FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList)
+FMassFragmentRequirements::FMassFragmentRequirements(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	for (const UScriptStruct* FragmentType : InitList)
+	Initialize(EntityManager);
+}
+
+void FMassFragmentRequirements::Initialize(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	UE_CLOG(CachedEntityManager && (CachedEntityManager != EntityManager), LogMass, Warning
+		, TEXT("Trying to initialize FMassFragmentRequirements with another entity manager"));
+	if (bInitialized)
 	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+		return;
 	}
+
+	CachedEntityManager = EntityManager;
+	bInitialized = true;
 }
 
 FMassFragmentRequirements& FMassFragmentRequirements::ClearTagRequirements(const FMassTagBitSet& TagsToRemoveBitSet)
@@ -108,7 +118,7 @@ void FMassFragmentRequirements::SortRequirements()
 	SharedFragmentRequirements.Sort(FScriptStructSortOperator());
 }
 
-FORCEINLINE void FMassFragmentRequirements::CachePropreties() const
+FORCEINLINE void FMassFragmentRequirements::CacheProperties() const
 {
 	if (bPropertiesCached == false)
 	{
@@ -138,14 +148,14 @@ FORCEINLINE void FMassFragmentRequirements::CachePropreties() const
 
 bool FMassFragmentRequirements::CheckValidity() const
 {
-	CachePropreties();
+	CacheProperties();
 	// @todo we need to add more sophisticated testing somewhere to detect contradicting requirements - like having and not having a given tag.
 	return bHasPositiveRequirements || bHasNegativeRequirements || bHasOptionalRequirements;
 }
 
 bool FMassFragmentRequirements::IsEmpty() const
 {
-	CachePropreties();
+	CacheProperties();
 	// note that even though at the moment the following condition is the same as negation of current CheckValidity value
 	// that will change in the future (with additional validity checks).
 	return !bHasPositiveRequirements && !bHasNegativeRequirements && !bHasOptionalRequirements;
@@ -172,7 +182,7 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchet
 	
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
 {
-	CachePropreties();
+	CacheProperties();
 
 	const bool bPassNegativeFilter = bHasNegativeRequirements == false
 		|| (ArchetypeComposition.Fragments.HasNone(RequiredNoneFragments)
@@ -241,4 +251,27 @@ void FMassFragmentRequirements::Reset()
 	RequiredNoneConstSharedFragments.Reset();
 
 	IncrementalChangesCount = 0;
+
+	// note that we're not resetting bInitialized nor CachedEntityManager, on purpose
+	// the point of this function is to just reset the contents while still being able
+	// to add elements to it. This "requirements" instance is now "empty" but still valid
+}
+
+//-----------------------------------------------------------------------------
+// DEPRECATED
+//-----------------------------------------------------------------------------
+FMassFragmentRequirements::FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList)
+{
+	for (const UScriptStruct* FragmentType : InitList)
+	{
+		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+	}
+}
+
+FMassFragmentRequirements::FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList)
+{
+	for (const UScriptStruct* FragmentType : InitList)
+	{
+		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+	}
 }

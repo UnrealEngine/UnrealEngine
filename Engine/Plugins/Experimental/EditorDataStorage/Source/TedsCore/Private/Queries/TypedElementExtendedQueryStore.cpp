@@ -151,8 +151,8 @@ namespace UE::Editor::DataStorage
 		FExtendedQuery& StoredQuery = GetMutableChecked(Result);
 		StoredQuery.Description = MoveTemp(Query);
 
-		FMassEntityQuery& NativeQuery = SetupNativeQuery(StoredQuery.Description, StoredQuery);
-		
+		FMassEntityQuery& NativeQuery = SetupNativeQuery(StoredQuery.Description, StoredQuery, Environment);
+
 		bool bContinueSetup =               SetupDynamicColumns(StoredQuery.Description, Environment);
 		bContinueSetup = bContinueSetup &&	SetupSelectedColumns(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupChunkFilters(Result, StoredQuery.Description, Environment, NativeQuery);
@@ -555,7 +555,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	FMassEntityQuery& FExtendedQueryStore::SetupNativeQuery(
-		FQueryDescription& Query, FExtendedQuery& StoredQuery)
+		FQueryDescription& Query, FExtendedQuery& StoredQuery, FEnvironment& Environment)
 	{
 		/**
 		 * Mass verifies that queries that are used by processors are on the processor themselves. It does this by taking the address of the query
@@ -608,10 +608,12 @@ namespace UE::Editor::DataStorage
 				default:
 					checkf(false, TEXT("The current Typed Elements Data Storage backend doesn't support %i subqueries per processor query."),
 						Query.Subqueries.Num());
+					StoredQuery.NativeQuery.Initialize(Environment.GetMassEntityManager().AsShared());
 					return StoredQuery.NativeQuery;
 				}
 				StoredQuery.Processor.Reset(Processor);
 				StoredQuery.QueryReference = &Processor->GetQuery();
+				StoredQuery.QueryReference->Initialize(Environment.GetMassEntityManager().AsShared());
 				return Processor->GetQuery();
 			}
 			case EQueryCallbackType::ObserveAdd:
@@ -655,6 +657,7 @@ namespace UE::Editor::DataStorage
 				}
 				StoredQuery.Processor.Reset(Observer);
 				StoredQuery.QueryReference = &Observer->GetQuery();
+				StoredQuery.QueryReference->Initialize(Environment.GetMassEntityManager().AsShared());
 				return Observer->GetQuery();
 			}
 			case EQueryCallbackType::PhasePreparation:
@@ -666,7 +669,8 @@ namespace UE::Editor::DataStorage
 				break;
 			}
 		}
-		
+
+		StoredQuery.NativeQuery.Initialize(Environment.GetMassEntityManager().AsShared());
 		return StoredQuery.NativeQuery;
 	}
 

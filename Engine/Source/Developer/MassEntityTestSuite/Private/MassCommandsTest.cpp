@@ -264,7 +264,7 @@ struct FCommands_PushWhileFlushing : FEntityTestBase
 		}
 
 
-		UMassTestProcessorBase* ObserverProcessor = NewObject<UMassTestProcessorBase>();
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		ObserverProcessor->ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context)
 			{
 				for (const FMassEntityHandle& EntityHandle : Context.GetEntities())

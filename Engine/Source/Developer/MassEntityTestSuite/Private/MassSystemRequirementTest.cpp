@@ -32,6 +32,7 @@ struct FSystemRequirementTestBase : FEntityTestBase
 		if (Super::SetUp())
 		{
 			EntityManager->CreateEntity(FloatsArchetype);
+			EntityQuery.Initialize(EntityManager.ToSharedRef());
 			EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
 			return true;
 		}

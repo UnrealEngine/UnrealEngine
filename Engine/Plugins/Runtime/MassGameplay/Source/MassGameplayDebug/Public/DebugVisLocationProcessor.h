@@ -17,7 +17,7 @@ public:
 	UDebugVisLocationProcessor();
 	
 protected:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
@@ -34,7 +34,7 @@ class MASSGAMEPLAYDEBUG_API UMassProcessor_UpdateDebugVis : public UMassProcesso
 	GENERATED_BODY()
 public:
 	UMassProcessor_UpdateDebugVis();
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 protected:

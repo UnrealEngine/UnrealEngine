@@ -18,7 +18,7 @@ UAssignDebugVisProcessor::UAssignDebugVisProcessor()
 	Operation = EMassObservedOperation::Add;
 }
 
-void UAssignDebugVisProcessor::ConfigureQueries()
+void UAssignDebugVisProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FSimDebugVisFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassDebuggerSubsystem>(EMassFragmentAccess::ReadWrite);

@@ -205,7 +205,7 @@ public:
 	 * since the EntityQuery configuration will take place after a processor instance gets created
 	 * (so after PostInitProperties has already been called). Use EntityQuery directly instead. 
 	 */
-	virtual void ConfigureQueries() override {}
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
 
 	using FExecutionFunction = TFunction<void(FMassEntityManager& EntityManager, FMassExecutionContext& Context)>;
 	FExecutionFunction ExecutionFunction;
@@ -265,7 +265,7 @@ class UMassTestProcessor_Floats : public UMassTestProcessorBase
 	GENERATED_BODY()
 public:
 	TArrayView<FTestFragment_Float> Floats;
-	UMassTestProcessor_Floats();
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
 
 UCLASS()
@@ -274,7 +274,7 @@ class UMassTestProcessor_Ints : public UMassTestProcessorBase
 	GENERATED_BODY()
 public:
 	TArrayView<FTestFragment_Int> Ints;
-	UMassTestProcessor_Ints();
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
 
 UCLASS()
@@ -284,8 +284,18 @@ class UMassTestProcessor_FloatsInts : public UMassTestProcessorBase
 public:
 	TArrayView<FTestFragment_Float> Floats;
 	TArrayView<FTestFragment_Int> Ints;
-	UMassTestProcessor_FloatsInts();
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
+
+template<typename T>
+T* NewTestProcessor(TSharedPtr<FMassEntityManager> EntityManager)
+{
+	check(EntityManager);
+	T* NewProcessor = NewObject<T>();
+	CA_ASSUME(NewProcessor);
+	NewProcessor->CallInitialize(GetTransientPackage(), EntityManager.ToSharedRef());
+	return NewProcessor;
+}
 
 UCLASS()
 class MASSENTITYTESTSUITE_API UMassTestStaticCounterProcessor : public UMassProcessor
@@ -298,8 +308,8 @@ public:
 	{
 		++StaticCounter;
 	}
-	virtual void ConfigureQueries() override {}
-	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const { return false; }
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
 
 	static int StaticCounter;
 };

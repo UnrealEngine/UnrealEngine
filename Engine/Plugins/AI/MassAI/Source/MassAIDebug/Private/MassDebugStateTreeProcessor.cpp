@@ -22,7 +22,7 @@ UMassDebugStateTreeProcessor::UMassDebugStateTreeProcessor()
 	ExecutionOrder.ExecuteAfter.Add(TEXT("MassStateTreeProcessor"));
 }
 
-void UMassDebugStateTreeProcessor::ConfigureQueries()
+void UMassDebugStateTreeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();

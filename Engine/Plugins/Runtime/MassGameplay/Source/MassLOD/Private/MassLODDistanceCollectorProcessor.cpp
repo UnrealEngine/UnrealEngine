@@ -21,9 +21,9 @@ UMassLODDistanceCollectorProcessor::UMassLODDistanceCollectorProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 }
 
-void UMassLODDistanceCollectorProcessor::ConfigureQueries()
+void UMassLODDistanceCollectorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	FMassEntityQuery BaseQuery;
+	FMassEntityQuery BaseQuery(EntityManager);
 	BaseQuery.AddTagRequirement<FMassCollectDistanceLODViewerInfoTag>(EMassFragmentPresence::All);
 	BaseQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	BaseQuery.AddRequirement<FMassViewerInfoFragment>(EMassFragmentAccess::ReadWrite);

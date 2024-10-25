@@ -22,7 +22,7 @@ struct FQueryTest_ProcessorRequirements : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		UMassTestProcessor_Floats* Processor = NewObject<UMassTestProcessor_Floats>();
+		UMassTestProcessor_Floats* Processor = NewTestProcessor<UMassTestProcessor_Floats>(EntityManager);
 		TConstArrayView<FMassFragmentRequirementDescription> Requirements = Processor->EntityQuery.GetFragmentRequirements();
 		
 		AITEST_TRUE("Query should have extracted some requirements from the given Processor", Requirements.Num() > 0);
@@ -41,7 +41,7 @@ struct FQueryTest_ExplicitRequirements : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 				
-		FMassEntityQuery Query({ FTestFragment_Float::StaticStruct()});
+		FMassEntityQuery Query(EntityManager.ToSharedRef(), { FTestFragment_Float::StaticStruct()});
 		TConstArrayView<FMassFragmentRequirementDescription> Requirements = Query.GetFragmentRequirements();
 
 		AITEST_TRUE("Query should have extracted some requirements from the given Processor", Requirements.Num() > 0);
@@ -64,7 +64,7 @@ struct FQueryTest_FragmentViewBinding : FEntityTestBase
 		FTestFragment_Float& TestedFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entity);
 		AITEST_TRUE("Initial value of the fragment should match expectations", TestedFragment.Value == 0.f);
 
-		UMassTestProcessor_Floats* Processor = NewObject<UMassTestProcessor_Floats>();
+		UMassTestProcessor_Floats* Processor = NewTestProcessor<UMassTestProcessor_Floats>(EntityManager);
 		Processor->ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) 
 		{
 			TArrayView<FTestFragment_Float> Floats = Context.GetMutableFragmentView<FTestFragment_Float>();
@@ -97,7 +97,7 @@ struct FQueryTest_ExecuteSingleArchetype : FEntityTestBase
 		int TotalProcessed = 0;
 
 		FMassExecutionContext ExecContext(*EntityManager.Get());
-		FMassEntityQuery Query({ FTestFragment_Float::StaticStruct() });
+		FMassEntityQuery Query(EntityManager.ToSharedRef(), { FTestFragment_Float::StaticStruct() });
 		Query.ForEachEntityChunk(*EntityManager, ExecContext, [&TotalProcessed](FMassExecutionContext& Context)
 			{
 				TotalProcessed += Context.GetNumEntities();
@@ -141,7 +141,7 @@ struct FQueryTest_ExecuteMultipleArchetypes : FEntityTestBase
 
 		int TotalProcessed = 0;
 		FMassExecutionContext ExecContext(*EntityManager.Get());
-		FMassEntityQuery Query({ FTestFragment_Float::StaticStruct() });
+		FMassEntityQuery Query(EntityManager.ToSharedRef(), { FTestFragment_Float::StaticStruct() });
 		Query.ForEachEntityChunk(*EntityManager, ExecContext, [&TotalProcessed](FMassExecutionContext& Context)
 			{
 				TotalProcessed += Context.GetNumEntities();
@@ -197,7 +197,7 @@ struct FQueryTest_ExecuteSparse : FEntityTestBase
 		int TotalProcessed = 0;
 
 		FMassExecutionContext ExecContext(*EntityManager.Get());
-		FMassEntityQuery TestQuery;
+		FMassEntityQuery TestQuery(EntityManager);
 		TestQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 		TestQuery.ForEachEntityChunk(FMassArchetypeEntityCollection(FloatsArchetype, EntitiesToProcess, FMassArchetypeEntityCollection::NoDuplicates)
 								, *EntityManager, ExecContext, [&TotalProcessed](FMassExecutionContext& Context)
@@ -240,7 +240,7 @@ struct FQueryTest_TagPresent : FEntityTestBase
 		TArray<const UScriptStruct*> Fragments = {FTestFragment_Float::StaticStruct(), FTestFragment_Tag::StaticStruct()};
 		const FMassArchetypeHandle FloatsTagArchetype = EntityManager->CreateArchetype(Fragments);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 		Query.AddTagRequirement<FTestFragment_Tag>(EMassFragmentPresence::All);
 		Query.CacheArchetypes(*EntityManager);
@@ -263,7 +263,7 @@ struct FQueryTest_TagAbsent : FEntityTestBase
 		TArray<const UScriptStruct*> Fragments = { FTestFragment_Float::StaticStruct(), FTestFragment_Tag::StaticStruct() };
 		const FMassArchetypeHandle FloatsTagArchetype = EntityManager->CreateArchetype(Fragments);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 		Query.AddTagRequirement<FTestFragment_Tag>(EMassFragmentPresence::None);
 		Query.CacheArchetypes(*EntityManager);
@@ -285,7 +285,7 @@ struct FQueryTest_FragmentPresent : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		// using EMassFragmentAccess::None to indicate we're interested only in the archetype having the fragment, no binding is required
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::None, EMassFragmentPresence::Any);
 		Query.CacheArchetypes(*EntityManager);
@@ -320,7 +320,7 @@ struct FQueryTest_OnlyAbsentFragments : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		AITEST_FALSE("The empty query is not valid", Query.CheckValidity());
 
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
@@ -351,7 +351,7 @@ struct FQueryTest_AbsentAndPresentFragments : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::None, EMassFragmentPresence::None);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
 
@@ -372,7 +372,7 @@ struct FQueryTest_SingleOptionalFragment : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 		Query.CacheArchetypes(*EntityManager);
 
@@ -392,7 +392,7 @@ struct FQueryTest_MultipleOptionalFragment : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 		Query.CacheArchetypes(*EntityManager);
@@ -420,7 +420,7 @@ struct FQueryTest_UsingOptionalFragment : FEntityTestBase
 		int TotalProcessed = 0;
 		int EmptyIntsViewCount = 0;
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
 		FMassExecutionContext ExecContext(*EntityManager.Get());
@@ -465,7 +465,7 @@ struct FQueryTest_AnyFragment : FEntityTestBase
 		const FMassArchetypeHandle BoolArchetype = EntityManager->CreateArchetype({ FTestFragment_Bool::StaticStruct() });
 		const FMassArchetypeHandle BoolFloatArchetype = EntityManager->CreateArchetype({ FTestFragment_Bool::StaticStruct(), FTestFragment_Float::StaticStruct() });
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Any);
 		Query.AddRequirement<FTestFragment_Bool>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Any);
 		// this query should match: 
@@ -507,7 +507,7 @@ struct FQueryTest_AnyTag : FEntityTestBase
 		const FMassArchetypeHandle BDArchetype = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestTag_B::StaticStruct(), FTestTag_D::StaticStruct() });
 		const FMassArchetypeHandle FloatACArchetype = EntityManager->CreateArchetype({ FTestFragment_Float::StaticStruct(), FTestTag_A::StaticStruct(), FTestTag_C::StaticStruct() });
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		// at least one fragment requirement needs to be present for the query to be valid
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly); 
 		Query.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::Any);
@@ -533,7 +533,7 @@ struct FQueryTest_AutoRecache : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		// at least one fragment requirement needs to be present for the query to be valid
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 		
@@ -582,7 +582,7 @@ struct FQueryTest_AllOptional : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::None, EMassFragmentPresence::Optional);
 		Query.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::Optional);
 		Query.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::None, EMassFragmentPresence::Optional);
@@ -667,7 +667,7 @@ struct FQueryTest_JustATag : FEntityTestBase
 	{
 		CA_ASSUME(EntityManager);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::All);
 		Query.CacheArchetypes(*EntityManager);
 
@@ -720,7 +720,7 @@ struct FQueryTest_JustAChunkFragment : FEntityTestBase
 
 		FMassArchetypeHandle TargetArchetype;
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
 		Query.CacheArchetypes(*EntityManager);
 
@@ -770,7 +770,7 @@ struct FQueryTest_JustASharedFragment : FEntityTestBase
 
 		FMassArchetypeHandle TargetArchetype;
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddSharedRequirement<FTestSharedFragment_Int>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
 		Query.CacheArchetypes(*EntityManager);
 
@@ -830,7 +830,7 @@ struct FQueryTest_JustAConstSharedFragment : FEntityTestBase
 
 		FMassArchetypeHandle TargetArchetype;
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddConstSharedRequirement<FTestConstSharedFragment_Int>(EMassFragmentPresence::All);
 		Query.CacheArchetypes(*EntityManager);
 

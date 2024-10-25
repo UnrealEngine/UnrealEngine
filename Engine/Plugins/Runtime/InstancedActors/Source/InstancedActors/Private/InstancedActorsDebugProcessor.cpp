@@ -116,7 +116,7 @@ namespace UE::InstancedActors::Debug
 				{
 					FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
-					FMassEntityQuery DetailedLODEntityQuery;
+					FMassEntityQuery DetailedLODEntityQuery(EntityManager.AsShared());
 					DetailedLODEntityQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::None);
 					DetailedLODEntityQuery.AddRequirement<FMassActorFragment>(EMassFragmentAccess::ReadOnly);
 					DetailedLODEntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);
@@ -171,7 +171,7 @@ UInstancedActorsDebugProcessor::UInstancedActorsDebugProcessor()
 	bRequiresGameThreadExecution = true; // for debug drawing
 }
 
-void UInstancedActorsDebugProcessor::ConfigureQueries()
+void UInstancedActorsDebugProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	DebugAllEntityQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::None);
 	DebugAllEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -308,7 +308,7 @@ UInstancedActorsDebugProcessor::UInstancedActorsDebugProcessor()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-void UInstancedActorsDebugProcessor::ConfigureQueries()
+void UInstancedActorsDebugProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 }
 

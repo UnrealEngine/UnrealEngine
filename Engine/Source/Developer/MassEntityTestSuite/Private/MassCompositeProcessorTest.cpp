@@ -52,7 +52,7 @@ struct FCompositeProcessorTest_NoWork : FEntityTestBase
 			TArray<UMassProcessor*> Processors;
 			for (int i = 0; i < 3; ++i)
 			{
-				UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+				UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 				Processor->ForEachEntityChunkExecutionFunction = QueryExecFunction;
 				// need to set up some requirements to make EntityQuery valid
 				Processor->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
@@ -77,7 +77,7 @@ struct FCompositeProcessorTest_NoWork : FEntityTestBase
 			TArray<TObjectPtr<UMassProcessor>> Processors;
 			for (int i = 0; i < 3; ++i)
 			{
-				UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+				UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 				Processor->ForEachEntityChunkExecutionFunction = QueryExecFunction;
 				Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
 				Processors.Add(Processor);
@@ -111,7 +111,7 @@ struct FCompositeProcessorTest_MultipleSubProcessors : FEntityTestBase
 			TArray<UMassProcessor*> Processors;
 			for (int i = 0; i < 3; ++i)
 			{
-				UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+				UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 				Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 				int Value = (int)FMath::Pow(10.f, float(i));
 				Processor->ForEachEntityChunkExecutionFunction = [&Result, Value](FMassExecutionContext& Context)

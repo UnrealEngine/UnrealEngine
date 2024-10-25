@@ -99,7 +99,7 @@ struct FEntityStorageTestBase : FAITestBase
 		int32 Index = 0;
 		for (const EEntityManagerMode Mode : ManagersToCreate)
 		{
-			TSharedPtr<FMassEntityManager> LocalEntityManager = MakeShareable(new FMassEntityManager(nullptr));
+			TSharedPtr<FMassEntityManager> LocalEntityManager = MakeShareable(new FMassEntityManager());
 			LocalEntityManager->SetDebugName(FString::Printf(TEXT("TestEntityManager_%d"), Index));
 			++Index;
 

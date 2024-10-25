@@ -120,7 +120,7 @@ class UFarmWaterProcessor : public UFarmProcessorBase
 	GENERATED_BODY()
 
 public:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
@@ -131,7 +131,7 @@ class UFarmHarvestTimerSystem_Flowers : public UFarmProcessorBase
 {
 	GENERATED_BODY()
 
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
@@ -142,7 +142,7 @@ class UFarmHarvestTimerSystem_Crops : public UFarmProcessorBase
 {
 	GENERATED_BODY()
 
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
@@ -153,7 +153,7 @@ class UFarmHarvestTimerExpired : public UFarmProcessorBase
 {
 	GENERATED_BODY()
 
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
@@ -174,7 +174,7 @@ public:
 	float HarvestIconScale;
 
 protected:
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 

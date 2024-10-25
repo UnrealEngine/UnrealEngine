@@ -22,7 +22,7 @@ UMassCharacterMovementToMassTranslator::UMassCharacterMovementToMassTranslator()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassCharacterMovementToMassTranslator::ConfigureQueries()
+void UMassCharacterMovementToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FCharacterMovementComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);
@@ -65,7 +65,7 @@ UMassCharacterMovementToActorTranslator::UMassCharacterMovementToActorTranslator
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassCharacterMovementToActorTranslator::ConfigureQueries()
+void UMassCharacterMovementToActorTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FCharacterMovementComponentWrapperFragment>(EMassFragmentAccess::ReadWrite);
@@ -103,7 +103,7 @@ UMassCharacterOrientationToMassTranslator::UMassCharacterOrientationToMassTransl
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassCharacterOrientationToMassTranslator::ConfigureQueries()
+void UMassCharacterOrientationToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FCharacterMovementComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);
@@ -145,7 +145,7 @@ UMassCharacterOrientationToActorTranslator::UMassCharacterOrientationToActorTran
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassCharacterOrientationToActorTranslator::ConfigureQueries()
+void UMassCharacterOrientationToActorTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FCharacterMovementComponentWrapperFragment>(EMassFragmentAccess::ReadWrite);

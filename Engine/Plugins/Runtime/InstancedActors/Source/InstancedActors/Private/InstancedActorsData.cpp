@@ -446,7 +446,7 @@ void UInstancedActorsData::DespawnEntities()
 	InstanceTransforms.SetNumZeroed(NumInstances);
 	NumValidInstances = 0;
 
-	FMassEntityQuery InstancedActorLocationQuery;
+	FMassEntityQuery InstancedActorLocationQuery(MassEntityManager.AsShared());
 	InstancedActorLocationQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::ReadOnly);
 	InstancedActorLocationQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 

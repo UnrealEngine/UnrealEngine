@@ -90,7 +90,7 @@ UInstancedActorsStationaryLODBatchProcessor::UInstancedActorsStationaryLODBatchP
 	DelayPerBulkLOD[(int)EInstancedActorsBulkLOD::Off] = 10.0;
 }
 
-void UInstancedActorsStationaryLODBatchProcessor::ConfigureQueries()
+void UInstancedActorsStationaryLODBatchProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)

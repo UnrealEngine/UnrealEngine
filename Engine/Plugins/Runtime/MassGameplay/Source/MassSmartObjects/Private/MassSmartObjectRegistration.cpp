@@ -24,7 +24,7 @@ UMassSmartObjectInitializerBase::UMassSmartObjectInitializerBase()
 	Operation = EMassObservedOperation::Add;
 }
 
-void UMassSmartObjectInitializerBase::ConfigureQueries()
+void UMassSmartObjectInitializerBase::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddTagRequirement<FMassInActiveSmartObjectsRangeTag>(EMassFragmentPresence::All);
@@ -82,7 +82,7 @@ UMassSmartObjectDeinitializerBase::UMassSmartObjectDeinitializerBase()
 	Operation = EMassObservedOperation::Remove;
 }
 
-void UMassSmartObjectDeinitializerBase::ConfigureQueries()
+void UMassSmartObjectDeinitializerBase::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -157,7 +157,7 @@ UMassActiveSmartObjectSignalProcessor::UMassActiveSmartObjectSignalProcessor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassActiveSmartObjectSignalProcessor::ConfigureQueries()
+void UMassActiveSmartObjectSignalProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	InsideSmartObjectActiveRangeQuery.AddSubsystemRequirement<USmartObjectSubsystem>(EMassFragmentAccess::ReadWrite);
 	InsideSmartObjectActiveRangeQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);

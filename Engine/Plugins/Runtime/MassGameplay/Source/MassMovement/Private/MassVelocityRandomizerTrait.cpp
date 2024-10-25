@@ -31,7 +31,7 @@ UMassRandomVelocityInitializer::UMassRandomVelocityInitializer()
 	RandomStream.Initialize(UE::Mass::Utils::GenerateRandomSeed());
 }
 
-void UMassRandomVelocityInitializer::ConfigureQueries()
+void UMassRandomVelocityInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite);
 }

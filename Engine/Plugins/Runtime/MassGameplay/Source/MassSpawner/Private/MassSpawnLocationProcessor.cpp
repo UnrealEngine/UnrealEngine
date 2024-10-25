@@ -19,7 +19,7 @@ UMassSpawnLocationProcessor::UMassSpawnLocationProcessor()
 	RandomStream.Initialize(UE::Mass::Utils::GenerateRandomSeed());
 }
 
-void UMassSpawnLocationProcessor::ConfigureQueries()
+void UMassSpawnLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 }

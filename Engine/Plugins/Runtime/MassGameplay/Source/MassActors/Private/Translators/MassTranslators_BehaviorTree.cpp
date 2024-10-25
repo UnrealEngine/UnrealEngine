@@ -10,7 +10,7 @@ UMassTranslator_BehaviorTree::UMassTranslator_BehaviorTree()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-void UMassTranslator_BehaviorTree::ConfigureQueries()
+void UMassTranslator_BehaviorTree::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FDataFragment_BehaviorTreeComponentWrapper>(EMassFragmentAccess::ReadWrite);
 }

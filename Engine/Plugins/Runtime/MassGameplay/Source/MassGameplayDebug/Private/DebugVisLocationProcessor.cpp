@@ -19,7 +19,7 @@ UDebugVisLocationProcessor::UDebugVisLocationProcessor()
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
 }
 
-void UDebugVisLocationProcessor::ConfigureQueries()
+void UDebugVisLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FSimDebugVisFragment>(EMassFragmentAccess::ReadOnly);
@@ -80,7 +80,7 @@ UMassProcessor_UpdateDebugVis::UMassProcessor_UpdateDebugVis()
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
 }
 
-void UMassProcessor_UpdateDebugVis::ConfigureQueries() 
+void UMassProcessor_UpdateDebugVis::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) 
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FDataFragment_DebugVis>(EMassFragmentAccess::ReadWrite);

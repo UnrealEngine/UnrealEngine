@@ -34,9 +34,9 @@ UMassCrowdVisualizationProcessor::UMassCrowdVisualizationProcessor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassCrowdVisualizationProcessor::ConfigureQueries()
+void UMassCrowdVisualizationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::ConfigureQueries();
+	Super::ConfigureQueries(EntityManager);
 	EntityQuery.AddTagRequirement<FMassCrowdTag>(EMassFragmentPresence::All);
 }
 
@@ -54,7 +54,7 @@ UMassDebugCrowdVisualizationProcessor::UMassDebugCrowdVisualizationProcessor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassDebugCrowdVisualizationProcessor::ConfigureQueries()
+void UMassDebugCrowdVisualizationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddTagRequirement<FMassCrowdTag>(EMassFragmentPresence::All);
 

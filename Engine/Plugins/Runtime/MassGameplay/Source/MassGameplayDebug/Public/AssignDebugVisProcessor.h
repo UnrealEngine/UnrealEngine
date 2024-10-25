@@ -15,7 +15,7 @@ class MASSGAMEPLAYDEBUG_API UAssignDebugVisProcessor : public UMassObserverProce
 	GENERATED_BODY()
 public:
 	UAssignDebugVisProcessor();
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 protected:

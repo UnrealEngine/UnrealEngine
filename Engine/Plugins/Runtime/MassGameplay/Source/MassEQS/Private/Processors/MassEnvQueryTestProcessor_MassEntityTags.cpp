@@ -24,7 +24,7 @@ UMassEnvQueryTestProcessor_MassEntityTags::UMassEnvQueryTestProcessor_MassEntity
 	CorrespondingRequestClass = UMassEnvQueryTest_MassEntityTags::StaticClass();
 }
 
-void UMassEnvQueryTestProcessor_MassEntityTags::ConfigureQueries()
+void UMassEnvQueryTestProcessor_MassEntityTags::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	ProcessorRequirements.AddSubsystemRequirement<UMassEQSSubsystem>(EMassFragmentAccess::ReadWrite);
 }

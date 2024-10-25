@@ -41,7 +41,7 @@ public:
 
 protected:
 	// UMassProcessor overrides begin
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	// UMassProcessor overrides end
 	// 
 	// UMassRepresentationProcessor overrides begin

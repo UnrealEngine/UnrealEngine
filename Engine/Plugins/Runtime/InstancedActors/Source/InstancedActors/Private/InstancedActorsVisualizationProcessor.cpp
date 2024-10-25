@@ -17,9 +17,9 @@ UInstancedActorsVisualizationProcessor::UInstancedActorsVisualizationProcessor()
 	UpdateParams.bTestCollisionAvailibilityForActorVisualization = false;
 }
 
-void UInstancedActorsVisualizationProcessor::ConfigureQueries() 
+void UInstancedActorsVisualizationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) 
 {
-	Super::ConfigureQueries();
+	Super::ConfigureQueries(EntityManager);
 
 	EntityQuery.ClearTagRequirements(FMassTagBitSet(*FMassVisualizationProcessorTag::StaticStruct()));
 	EntityQuery.AddTagRequirement<FInstancedActorsVisualizationProcessorTag>(EMassFragmentPresence::All);

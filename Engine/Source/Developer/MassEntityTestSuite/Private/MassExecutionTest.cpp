@@ -105,7 +105,7 @@ struct FExecution_SingleValidProcessor : FExecutionTestBase
 		CA_ASSUME(EntityManager);
 		const float DeltaSeconds = 0.f;
 		FMassProcessingContext ProcessingContext(EntityManager, DeltaSeconds);
-		UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+		UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		check(Processor);
 		// need to set up some requirements to make EntityQuery valid
 		Processor->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
@@ -148,7 +148,7 @@ struct FExecution_Sparse : FEntityTestBase
 		CA_ASSUME(EntityManager);
 		const float DeltaSeconds = 0.f;
 		FMassProcessingContext ProcessingContext(*EntityManager, DeltaSeconds);
-		UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+		UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		check(Processor);
 		// need to set up some requirements to make EntityQuery valid
 		Processor->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);

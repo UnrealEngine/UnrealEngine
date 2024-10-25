@@ -23,7 +23,7 @@ UMassCrowdLaneTrackingSignalProcessor::UMassCrowdLaneTrackingSignalProcessor()
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Behavior);
 }
 
-void UMassCrowdLaneTrackingSignalProcessor::ConfigureQueries()
+void UMassCrowdLaneTrackingSignalProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddTagRequirement<FMassCrowdTag>(EMassFragmentPresence::All);
 	EntityQuery.AddRequirement<FMassCrowdLaneTrackingFragment>(EMassFragmentAccess::ReadWrite);
@@ -72,7 +72,7 @@ UMassCrowdLaneTrackingDestructor::UMassCrowdLaneTrackingDestructor()
 	Operation = EMassObservedOperation::Remove;
 }
 
-void UMassCrowdLaneTrackingDestructor::ConfigureQueries()
+void UMassCrowdLaneTrackingDestructor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddTagRequirement<FMassCrowdTag>(EMassFragmentPresence::All);
 	EntityQuery.AddRequirement<FMassCrowdLaneTrackingFragment>(EMassFragmentAccess::ReadOnly);
@@ -118,7 +118,7 @@ void UMassCrowdDynamicObstacleProcessor::InitializeInternal(UObject& Owner, cons
 	checkf(ZoneGraphAnnotationSubsystem != nullptr, TEXT("UZoneGraphAnnotationSubsystem is mandatory when using this processor."));
 }
 
-void UMassCrowdDynamicObstacleProcessor::ConfigureQueries()
+void UMassCrowdDynamicObstacleProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery_Conditional.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -234,7 +234,7 @@ UMassCrowdDynamicObstacleInitializer::UMassCrowdDynamicObstacleInitializer()
 	Operation = EMassObservedOperation::Add;
 }
 
-void UMassCrowdDynamicObstacleInitializer::ConfigureQueries()
+void UMassCrowdDynamicObstacleInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassCrowdObstacleFragment>(EMassFragmentAccess::ReadWrite);
@@ -284,7 +284,7 @@ void UMassCrowdDynamicObstacleDeinitializer::InitializeInternal(UObject& Owner, 
 		, TEXT("UZoneGraphAnnotationSubsystem is mandatory when using this processor."));
 }
 
-void UMassCrowdDynamicObstacleDeinitializer::ConfigureQueries()
+void UMassCrowdDynamicObstacleDeinitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassCrowdObstacleFragment>(EMassFragmentAccess::ReadWrite);
 }

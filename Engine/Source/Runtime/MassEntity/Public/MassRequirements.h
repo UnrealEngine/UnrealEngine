@@ -165,12 +165,15 @@ struct MASSENTITY_API FMassFragmentRequirements
 	friend FMassRequirementAccessDetector;
 
 public:
-	FMassFragmentRequirements(){}
-	FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList);
-	FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList);
+	FMassFragmentRequirements() = default;
+	explicit FMassFragmentRequirements(const TSharedPtr<FMassEntityManager>& EntityManager);
+	explicit FMassFragmentRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
+
+	void Initialize(const TSharedRef<FMassEntityManager>& EntityManager);
 
 	FMassFragmentRequirements& AddRequirement(const UScriptStruct* FragmentType, const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(FragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item){ return Item.StructType == FragmentType; }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *GetNameSafe(FragmentType));
 		
@@ -203,6 +206,7 @@ public:
 	template<typename T>
 	FMassFragmentRequirements& AddRequirement(const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(FragmentRequirements.FindByPredicate([](const FMassFragmentRequirementDescription& Item) { return Item.StructType == T::StaticStruct(); }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 
@@ -235,6 +239,7 @@ public:
 
 	void AddTagRequirement(const UScriptStruct& TagType, const EMassFragmentPresence Presence)
 	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(int(Presence) != int(EMassFragmentPresence::MAX), TEXT("MAX presence is not a valid value for AddTagRequirement"));
 		switch (Presence)
 		{
@@ -257,6 +262,7 @@ public:
 	template<typename T>
 	FMassFragmentRequirements& AddTagRequirement(const EMassFragmentPresence Presence)
 	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(int(Presence) != int(EMassFragmentPresence::MAX), TEXT("MAX presence is not a valid value for AddTagRequirement"));
 		static_assert(TIsDerivedFrom<T, FMassTag>::IsDerived, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassFragment or one of its child-types.");
 		switch (Presence)
@@ -294,6 +300,7 @@ public:
 	FMassFragmentRequirements& AddChunkRequirement(const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
 		static_assert(TIsDerivedFrom<T, FMassChunkFragment>::IsDerived, "Given struct doesn't represent a valid chunk fragment type. Make sure to inherit from FMassChunkFragment or one of its child-types.");
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(ChunkFragmentRequirements.FindByPredicate([](const FMassFragmentRequirementDescription& Item) { return Item.StructType == T::StaticStruct(); }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 		checkf(Presence != EMassFragmentPresence::Any, TEXT("\'Any\' is not a valid Presence value for AddChunkRequirement."));
@@ -320,6 +327,7 @@ public:
 	FMassFragmentRequirements& AddConstSharedRequirement(const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
 		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(ConstSharedFragmentRequirements.FindByPredicate([](const FMassFragmentRequirementDescription& Item) { return Item.StructType == T::StaticStruct(); }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 		checkf(Presence != EMassFragmentPresence::Any, TEXT("\'Any\' is not a valid Presence value for AddConstSharedRequirement."));
@@ -350,6 +358,7 @@ public:
 			return *this;
 		}
 
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(ConstSharedFragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item) { return Item.StructType == FragmentType; }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *FragmentType->GetName());
 		checkf(Presence != EMassFragmentPresence::Any, TEXT("\'Any\' is not a valid Presence value for AddConstSharedRequirement."));
@@ -376,6 +385,7 @@ public:
 	FMassFragmentRequirements& AddSharedRequirement(const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
 		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(SharedFragmentRequirements.FindByPredicate([](const FMassFragmentRequirementDescription& Item) { return Item.StructType == T::StaticStruct(); }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 		checkf(Presence != EMassFragmentPresence::Any, TEXT("\'Any\' is not a valid Presence value for AddSharedRequirement."));
@@ -438,6 +448,7 @@ public:
 	const FMassConstSharedFragmentBitSet& GetRequiredOptionalConstSharedFragments() const { return RequiredOptionalConstSharedFragments; }
 	const FMassConstSharedFragmentBitSet& GetRequiredNoneConstSharedFragments() const { return RequiredNoneConstSharedFragments; }
 
+	bool IsInitialized() const { return bInitialized; }
 	bool IsEmpty() const;
 	bool HasPositiveRequirements() const { return bHasPositiveRequirements; }
 	bool HasNegativeRequirements() const { return bHasNegativeRequirements; }
@@ -461,7 +472,6 @@ protected:
 	void ConsumeIncrementalChangesCount() { IncrementalChangesCount = 0; }
 	bool HasIncrementalChanges() const{ return IncrementalChangesCount > 0; }
 
-protected:
 	friend FMassRequirementAccessDetector;
 
 	TArray<FMassFragmentRequirementDescription> FragmentRequirements;
@@ -490,8 +500,10 @@ protected:
 	FMassConstSharedFragmentBitSet RequiredOptionalConstSharedFragments;
 	FMassConstSharedFragmentBitSet RequiredNoneConstSharedFragments;
 
+	TSharedPtr<FMassEntityManager> CachedEntityManager;
+
 private:
-	FORCEINLINE void CachePropreties() const;
+	void CacheProperties() const;
 	mutable uint16 bPropertiesCached : 1 = false;
 	mutable uint16 bHasPositiveRequirements : 1 = false;
 	mutable uint16 bHasNegativeRequirements : 1 = false;
@@ -500,12 +512,19 @@ private:
 	 * the optional elements will be accepted. Note that RequiredNone* requirements are handled separately and if specified 
 	 * still need to be satisfied.
 	 */
-	//mutable uint16 bOptionalsOnly : 1 = false;
 	mutable uint16 bHasOptionalRequirements : 1 = false;
 
+	uint16 bInitialized : 1 = false;
 	uint16 IncrementalChangesCount = 0;
 
 	bool bRequiresGameThreadExecution = false;
+
+public:
+	UE_DEPRECATED(5.6, "This type of FMassFragmentRequirements is no longer supported. Use one of the other constructors instead.")
+	FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList);
+
+	UE_DEPRECATED(5.6, "This type of FMassFragmentRequirements is no longer supported. Use one of the other constructors instead.")
+	FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList);
 };
 
 template<>

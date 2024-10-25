@@ -19,7 +19,7 @@ UMassUpdateISMProcessor::UMassUpdateISMProcessor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassUpdateISMProcessor::ConfigureQueries()
+void UMassUpdateISMProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);

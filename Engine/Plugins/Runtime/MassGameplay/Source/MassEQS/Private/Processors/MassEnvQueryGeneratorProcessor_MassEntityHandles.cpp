@@ -15,7 +15,7 @@ UMassEnvQueryGeneratorProcessor_MassEntityHandles::UMassEnvQueryGeneratorProcess
 	CorrespondingRequestClass = UMassEnvQueryGenerator_MassEntityHandles::StaticClass();
 }
 
-void UMassEnvQueryGeneratorProcessor_MassEntityHandles::ConfigureQueries()
+void UMassEnvQueryGeneratorProcessor_MassEntityHandles::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	ProcessorRequirements.AddSubsystemRequirement<UMassEQSSubsystem>(EMassFragmentAccess::ReadWrite);

@@ -16,7 +16,7 @@ UMassSceneComponentLocationToMassTranslator::UMassSceneComponentLocationToMassTr
 	RequiredTags.Add<FMassSceneComponentLocationCopyToMassTag>();
 }
 
-void UMassSceneComponentLocationToMassTranslator::ConfigureQueries()
+void UMassSceneComponentLocationToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FMassSceneComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);
@@ -54,7 +54,7 @@ UMassSceneComponentLocationToActorTranslator::UMassSceneComponentLocationToActor
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassSceneComponentLocationToActorTranslator::ConfigureQueries()
+void UMassSceneComponentLocationToActorTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FMassSceneComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);

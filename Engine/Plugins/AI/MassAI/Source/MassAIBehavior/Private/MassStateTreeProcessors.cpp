@@ -87,7 +87,7 @@ void UMassStateTreeFragmentDestructor::InitializeInternal(UObject& Owner, const 
 	Super::InitializeInternal(Owner, EntityManager);
 }
 
-void UMassStateTreeFragmentDestructor::ConfigureQueries()
+void UMassStateTreeFragmentDestructor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();
@@ -141,7 +141,7 @@ UMassStateTreeActivationProcessor::UMassStateTreeActivationProcessor()
 	bRequiresGameThreadExecution = true; // due to UMassStateTreeSubsystem RW access
 }
 
-void UMassStateTreeActivationProcessor::ConfigureQueries()
+void UMassStateTreeActivationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();
@@ -266,7 +266,7 @@ void UMassStateTreeProcessor::InitializeInternal(UObject& Owner, const TSharedRe
 	SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::ContextualAnimTaskFinished);
 }
 
-void UMassStateTreeProcessor::ConfigureQueries()
+void UMassStateTreeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();

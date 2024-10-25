@@ -402,7 +402,7 @@ struct FEntityCollection_ZeroLength_Destroy : FEntityTestBase
 
 		AITEST_EQUAL("Entity creation generated expected number of entities", EntityCount, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities());
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.CacheArchetypes(*EntityManager);
 		FMassArchetypeEntityCollection Collection(SourceArchetype);
 		AITEST_EQUAL("Created collection has expected number of ranges (matching number of chunks created"
@@ -432,7 +432,7 @@ struct FEntityCollection_ZeroLength_Execute : FEntityTestBase
 		AITEST_EQUAL("Entity creation generated expected number of entities", EntityCount, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities());
 
 		int32 ProcessedEntitiesCount = 0;
-		UMassTestProcessorBase* Processor = NewObject<UMassTestProcessorBase>();
+		UMassTestProcessorBase* Processor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		Processor->ForEachEntityChunkExecutionFunction = [&ProcessedEntitiesCount](FMassExecutionContext& Context)
 		{
 			ProcessedEntitiesCount += Context.GetNumEntities();

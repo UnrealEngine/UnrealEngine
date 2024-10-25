@@ -35,7 +35,7 @@ UMassReplicationProcessor::UMassReplicationProcessor()
 	bRequiresGameThreadExecution = true;
 }
 
-void UMassReplicationProcessor::ConfigureQueries()
+void UMassReplicationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	SyncClientData.AddRequirement<FMassReplicationLODFragment>(EMassFragmentAccess::ReadWrite);
 	SyncClientData.AddRequirement<FMassReplicatedAgentFragment>(EMassFragmentAccess::ReadWrite);

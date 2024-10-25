@@ -52,31 +52,32 @@ FMassEntityQuery::FScopedSubsystemRequirementsRestore::~FScopedSubsystemRequirem
 //-----------------------------------------------------------------------------
 // FMassEntityQuery
 //-----------------------------------------------------------------------------
-FMassEntityQuery::FMassEntityQuery()
-{
-}
-
-FMassEntityQuery::FMassEntityQuery(std::initializer_list<UScriptStruct*> InitList)
-	: FMassEntityQuery()
-{
-	for (const UScriptStruct* FragmentType : InitList)
-	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
-	}
-}
-
-FMassEntityQuery::FMassEntityQuery(TConstArrayView<const UScriptStruct*> InitList)
-	: FMassEntityQuery()
-{
-	for (const UScriptStruct* FragmentType : InitList)
-	{
-		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
-	}
-}
-
 FMassEntityQuery::FMassEntityQuery(UMassProcessor& Owner)
 {
 	RegisterWithProcessor(Owner);
+}
+
+FMassEntityQuery::FMassEntityQuery(const TSharedPtr<FMassEntityManager>& EntityManager)
+	: FMassFragmentRequirements(EntityManager)
+{
+}
+
+FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, std::initializer_list<UScriptStruct*> InitList)
+	: FMassFragmentRequirements(EntityManager)
+{
+	for (const UScriptStruct* FragmentType : InitList)
+	{
+		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+	}
+}
+
+FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, TConstArrayView<const UScriptStruct*> InitList)
+	: FMassFragmentRequirements(EntityManager)
+{
+	for (const UScriptStruct* FragmentType : InitList)
+	{
+		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+	}
 }
 
 void FMassEntityQuery::RegisterWithProcessor(UMassProcessor& Owner)
@@ -504,4 +505,17 @@ void FMassEntityQuery::ExportRequirements(FMassExecutionRequirements& OutRequire
 {
 	FMassSubsystemRequirements::ExportRequirements(OutRequirements);
 	FMassFragmentRequirements::ExportRequirements(OutRequirements);
+}
+
+//-----------------------------------------------------------------------------
+// DEPRECATED
+//-----------------------------------------------------------------------------
+FMassEntityQuery::FMassEntityQuery(std::initializer_list<UScriptStruct*>)
+	: FMassEntityQuery()
+{
+}
+
+FMassEntityQuery::FMassEntityQuery(TConstArrayView<const UScriptStruct*>)
+	: FMassEntityQuery()
+{
 }

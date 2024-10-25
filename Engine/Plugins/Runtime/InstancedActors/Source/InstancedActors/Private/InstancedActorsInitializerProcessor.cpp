@@ -19,7 +19,7 @@ UInstancedActorsInitializerProcessor::UInstancedActorsInitializerProcessor()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-void UInstancedActorsInitializerProcessor::ConfigureQueries()
+void UInstancedActorsInitializerProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 

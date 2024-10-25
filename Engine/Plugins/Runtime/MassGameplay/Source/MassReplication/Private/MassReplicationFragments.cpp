@@ -17,7 +17,7 @@ UMassNetworkIDFragmentInitializer::UMassNetworkIDFragmentInitializer()
 	Operation = EMassObservedOperation::Add;
 }
 
-void UMassNetworkIDFragmentInitializer::ConfigureQueries()
+void UMassNetworkIDFragmentInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);

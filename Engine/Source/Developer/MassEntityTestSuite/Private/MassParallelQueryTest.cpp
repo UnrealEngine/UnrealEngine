@@ -27,7 +27,7 @@ struct FQueryTest_ParallelForBasic : FEntityTestBase
 		TArray<FMassEntityHandle> CreatedEntities;
 		EntityManager->BatchCreateEntities(FloatsArchetype, NumEntitiesToCreate, CreatedEntities);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 
 		std::atomic<int32> EntitiesProcessed = 0;
@@ -80,7 +80,7 @@ struct FQueryTest_ParallelForCollection : FEntityTestBase
 		const FMassArchetypeEntityCollection EntityCollection(FloatsArchetype, EntitiesToProcess, FMassArchetypeEntityCollection::NoDuplicates);
 		const int32 NumJobs = EntityCollection.GetRanges().Num();
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 
 		std::atomic<int32> EntitiesProcessed = 0;
@@ -128,7 +128,7 @@ struct FQueryTest_ParallelCommands : FEntityTestBase
 		TArray<FMassEntityHandle> CreatedEntities;
 		EntityManager->BatchCreateEntities(FloatsArchetype, NumEntitiesToCreate, CreatedEntities);
 
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager);
 		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadWrite);
 		Query.SetParallelCommandBufferEnabled(true);
 

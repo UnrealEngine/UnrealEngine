@@ -38,7 +38,7 @@ struct FDynamicProcessorsAddTrivial : FProcessingPhasesTestBase
 		if (TickIndex == AddDynamicProcessorOnTickIndex)
 		{
 			// on second tick we're adding a dynamic processor
-			DynamicProcessor = NewObject<UMassTestProcessorBase>(World);
+			DynamicProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 			DynamicProcessor->ExecutionFunction = [this](FMassEntityManager& InEntityManager, FMassExecutionContext& Context)
 			{
 				++NumberOfTimesTicked;
@@ -183,7 +183,7 @@ struct FDynamicProcessorMultipleInstances : FProcessingPhasesTestBase
 
 			for (int i = 0; i < NumberOfProcessorsToInstantiate; ++i)
 			{
-				UMassTestProcessorBase* DynamicProcessor = NewObject<UMassTestProcessorBase>(World);
+				UMassTestProcessorBase* DynamicProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 				DynamicProcessor->SetShouldAllowMultipleInstances(true);
 				DynamicProcessor->ExecutionFunction = [this, i](FMassEntityManager& InEntityManager, FMassExecutionContext& Context)
 				{

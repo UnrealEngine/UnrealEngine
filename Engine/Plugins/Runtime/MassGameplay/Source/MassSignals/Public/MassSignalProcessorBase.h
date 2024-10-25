@@ -27,7 +27,7 @@ protected:
 	virtual void BeginDestroy() override;
 
 	/** Configure the owned FMassEntityQuery instances to express processor queries requirements */
-	virtual void ConfigureQueries() override {}
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
 
 	/**
 	 * Actual method that derived class needs to implement to act on a signal that is raised for that frame

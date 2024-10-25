@@ -22,7 +22,7 @@ UInstancedActorsVisualizationSwitcherProcessor::UInstancedActorsVisualizationSwi
 	ExecutionOrder.ExecuteBefore.Add(UMassStationaryISMSwitcherProcessor::StaticClass()->GetFName());
 }
 
-void UInstancedActorsVisualizationSwitcherProcessor::ConfigureQueries()
+void UInstancedActorsVisualizationSwitcherProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FInstancedActorsMeshSwitchFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);

@@ -41,7 +41,7 @@ struct FTagBaseOperation : FEntityTestBase
 	{
 		if (FEntityTestBase::SetUp())
 		{
-			ObserverProcessor = NewObject<UMassTestProcessorBase>();
+			ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 			ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 			ObserverProcessor->EntityQuery.AddTagRequirement<FTagStruct>(EMassFragmentPresence::All);
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [bCommandsFlushedPtr = &bCommandsFlushed, AffectedEntitiesPtr = &AffectedEntities](FMassExecutionContext& Context)
@@ -296,7 +296,7 @@ struct FFragmentTestBase : FEntityTestBase
 	{
 		if (FEntityTestBase::SetUp())
 		{
-			ObserverProcessor = NewObject<UMassTestProcessorBase>();
+			ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 			ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadOnly);
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [bCommandsFlushedPtr = &bCommandsFlushed, AffectedEntitiesPtr = &AffectedEntities](FMassExecutionContext& Context)
 				{

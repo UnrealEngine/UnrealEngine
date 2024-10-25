@@ -534,7 +534,7 @@ void TClientBubbleHandlerBase<AgentArrayItem>::PostReplicatedAddEntitiesHelper(c
 
 
 		FMassExecutionContext ExecContext(EntityManager);
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager.AsShared());
 
 		AddRequirementsForSpawnQuery(Query);
 

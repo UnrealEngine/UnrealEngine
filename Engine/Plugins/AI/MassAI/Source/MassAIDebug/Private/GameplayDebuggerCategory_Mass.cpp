@@ -238,7 +238,7 @@ void FGameplayDebuggerCategory_Mass::PickEntity(const FVector& ViewLocation, con
 		TArray<FMassEntityHandle> Entities;
 		TArray<FVector> Locations;
 		FMassExecutionContext ExecutionContext(EntityManager);
-		FMassEntityQuery Query;
+		FMassEntityQuery Query(EntityManager.AsShared());
 		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 		Query.ForEachEntityChunk(EntityManager, ExecutionContext, [&Entities, &Locations](FMassExecutionContext& Context)
 		{
@@ -495,7 +495,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	NearEntityDescriptions.Reset();
 	if (bShowNearEntityOverview && OwnerPC)
 	{
-		FMassEntityQuery EntityQuery;
+		FMassEntityQuery EntityQuery(EntityManager.AsShared());
 		EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadOnly);
 		EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();
 		EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -762,7 +762,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 
 		if (bShowNearEntityAvoidance)
 		{
-			FMassEntityQuery EntityColliderQuery;
+			FMassEntityQuery EntityColliderQuery(EntityManager.AsShared());
 			EntityColliderQuery.AddRequirement<FMassAvoidanceColliderFragment>(EMassFragmentAccess::ReadOnly);
 			EntityColliderQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 			FMassExecutionContext Context(EntityManager, 0.f);

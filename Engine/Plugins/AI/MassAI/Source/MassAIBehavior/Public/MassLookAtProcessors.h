@@ -29,7 +29,7 @@ class MASSAIBEHAVIOR_API UMassLookAtProcessor : public UMassProcessor
 
 protected:
 
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** Selects a nearby target if possible or use a random fixed direction */

@@ -19,6 +19,7 @@ int32 SimpleProcessorRun(FMassEntityManager& EntityManager)
 {
 	int32 EntityProcessedCount = 0;
 	TProcessor* Processor = NewObject<TProcessor>();
+	Processor->CallInitialize(GetTransientPackage(), EntityManager.AsShared());
 	Processor->ForEachEntityChunkExecutionFunction = [&EntityProcessedCount](FMassExecutionContext& Context) 
 	{
 		EntityProcessedCount += Context.GetNumEntities();

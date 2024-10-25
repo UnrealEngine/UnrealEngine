@@ -121,7 +121,7 @@ protected:
 		FExtendedQueryStore& QueryStore,
 		FEnvironment& Environment,
 		TArrayView<FMassEntityQuery> Subqueries);
-	void ConfigureQueries() override;
+	void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override;
 	void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& TargetParentQuery) override;
 	
 	void PostInitProperties() override;
@@ -346,7 +346,7 @@ protected:
 		FExtendedQueryStore& QueryStore,
 		FEnvironment& Environment,
 		TArrayView<FMassEntityQuery> Subqueries);
-	virtual void ConfigureQueries() override;
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& TargetParentQuery) override;
 
 	virtual void PostInitProperties() override;
