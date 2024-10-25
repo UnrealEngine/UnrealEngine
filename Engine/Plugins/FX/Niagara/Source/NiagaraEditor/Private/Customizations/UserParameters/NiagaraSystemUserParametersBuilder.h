@@ -17,6 +17,7 @@ class SNiagaraParameterEditor;
 class FNiagaraParameterViewModelCustomDetails;
 class FNiagaraSimCacheCapture;
 class UNiagaraSystem;
+class INiagaraVerseReflectionUtilities;
 
 /** A specialized class to generate user parameters for a system asset's editor. Due to reliance on the system view model this should only be used within the asset editor. */
 class FNiagaraSystemUserParameterBuilder : public FNiagaraUserParameterNodeBuilder
@@ -73,6 +74,12 @@ private:
 	void OnDataInterfacePropertyValuePreChange();
 	void OnDataInterfacePropertyValueChangedWithData(const FPropertyChangedEvent& PropertyChangedEvent);
 	
+	bool IsParameterExposedToVerse(FNiagaraVariable UserParameter) const;
+	ENiagaraParameterAccessLevel GetParameterAccessLevel(FNiagaraVariable UserParameter) const;
+	const FSlateBrush* GetParameterAccessLevelBrush(FNiagaraVariable UserParameter) const;
+	FText GetParameterAccessLevelTooltip(FNiagaraVariable UserParameter) const;
+	bool CanExposeParameterToVerse(FNiagaraVariable UserParameter) const;
+
 private:
 	TWeakObjectPtr<UNiagaraSystem> System;
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
@@ -80,4 +87,5 @@ private:
 	TSharedPtr<SWidget> AdditionalHeaderWidgetsContainer;
 	TSharedPtr<class SComboButton> AddParameterButton;
 	TSharedPtr<class SNiagaraAddParameterFromPanelMenu> AddParameterMenu;
+	const INiagaraVerseReflectionUtilities* VerseReflectionUtilities = nullptr;
 };

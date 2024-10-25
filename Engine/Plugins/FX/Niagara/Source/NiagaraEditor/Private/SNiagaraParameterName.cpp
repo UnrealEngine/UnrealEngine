@@ -23,6 +23,7 @@ void SNiagaraParameterName::Construct(const FArguments& InArgs)
 	OnNameChangedDelegate = InArgs._OnNameChanged;
 	OnDoubleClickedDelegate = InArgs._OnDoubleClicked;
 	IsSelected = InArgs._IsSelected;
+	DecoratorLocation = InArgs._DecoratorLocation;
 	DecoratorHAlign = InArgs._DecoratorHAlign;
 	DecoratorPadding = InArgs._DecoratorPadding;
 	Decorator = InArgs._Decorator.Widget;
@@ -96,6 +97,24 @@ void SNiagaraParameterName::UpdateContent(FName InDisplayedParameterName, int32 
 	}
 
 	TSharedRef<SHorizontalBox> ContentBox = SNew(SHorizontalBox);
+
+	auto AddDecorator =
+		[this, &ContentBox](bool bShouldAdd)
+		{
+			if (bShouldAdd && Decorator.IsValid() && Decorator != SNullWidget::NullWidget)
+			{
+				ContentBox->AddSlot()
+					.VAlign(VAlign_Center)
+					.HAlign(DecoratorHAlign)
+					.Padding(DecoratorPadding)
+					[
+						Decorator.ToSharedRef()
+					];
+			}
+		};
+
+
+	AddDecorator(DecoratorLocation == ENiagaraParameterDecoratorLocation::BeforeName);
 
 	bool bAddNameWidget = true;
 	if (NameParts.Num() > 1 || SingleNameDisplayMode == ESingleNameDisplayMode::Namespace)
@@ -217,16 +236,7 @@ void SNiagaraParameterName::UpdateContent(FName InDisplayedParameterName, int32 
 		];
 	}
 
-	if (Decorator.IsValid() && Decorator != SNullWidget::NullWidget)
-	{
-		ContentBox->AddSlot()
-		.VAlign(VAlign_Center)
-		.HAlign(DecoratorHAlign)
-		.Padding(DecoratorPadding)
-		[
-			Decorator.ToSharedRef()
-		];
-	}
+	AddDecorator(DecoratorLocation == ENiagaraParameterDecoratorLocation::AfterName);
 
 	ChildSlot
 	[
@@ -355,6 +365,7 @@ void SNiagaraParameterNameTextBlock::Construct(const FArguments& InArgs)
 		.IsSelected(InArgs._IsSelected)
 		.OnVerifyNameChange(this, &SNiagaraParameterNameTextBlock::VerifyNameChange)
 		.OnNameChanged(this, &SNiagaraParameterNameTextBlock::NameChanged)
+		.DecoratorLocation(InArgs._DecoratorLocation)
 		.DecoratorHAlign(InArgs._DecoratorHAlign)
 		.DecoratorPadding(InArgs._DecoratorPadding)
 		.Decorator()
@@ -441,6 +452,7 @@ void SNiagaraParameterNamePinLabel::Construct(const FArguments& InArgs, UEdGraph
 			.OnVerifyTextChanged(InArgs._OnVerifyTextChanged)
 			.OnTextCommitted(InArgs._OnTextCommitted)
 			.IsSelected(InArgs._IsSelected)
+			.DecoratorLocation(InArgs._DecoratorLocation)
 			.DecoratorHAlign(InArgs._DecoratorHAlign)
 			.DecoratorPadding(InArgs._DecoratorPadding)
 			.Decorator()

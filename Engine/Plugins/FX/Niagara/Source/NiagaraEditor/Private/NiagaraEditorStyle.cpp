@@ -312,6 +312,9 @@ void FNiagaraEditorStyle::InitParameters()
 	Set("NiagaraEditor.Pins.StaticDisconnected", new IMAGE_BRUSH("Icons/StaticPin_Disconnected", Icon16x16));
 	Set("NiagaraEditor.Pins.StaticConnectedHovered", new IMAGE_BRUSH("Icons/StaticPin_Connected", Icon16x16, FLinearColor(0.8f, 0.8f, 0.8f)));
 	Set("NiagaraEditor.Pins.StaticDisconnectedHovered", new IMAGE_BRUSH("Icons/StaticPin_Disconnected", Icon16x16, FLinearColor(0.8f, 0.8f, 0.8f)));
+
+	Set("NiagaraEditor.Verse.Private",	new IMAGE_BRUSH_SVG("Icons/Verse_Icon", Icon20x20, FLinearColor(0.2f, 0.2f, 0.2f)));
+	Set("NiagaraEditor.Verse.Public",	new IMAGE_BRUSH_SVG("Icons/Verse_Icon", Icon20x20, FLinearColor(1.0f, 1.0f, 1.0f)));
 }
 
 void FNiagaraEditorStyle::InitParameterMapView()

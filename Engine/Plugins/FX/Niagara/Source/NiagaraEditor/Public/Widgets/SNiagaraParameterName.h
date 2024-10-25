@@ -14,6 +14,14 @@ class SInlineEditableTextBlock;
 class SBorder;
 class UEdGraphPin;
 
+enum class ENiagaraParameterDecoratorLocation
+{
+	BeforeName,
+	AfterName,
+
+	Default = AfterName
+};
+
 class SNiagaraParameterName : public SCompoundWidget
 {
 public:
@@ -32,6 +40,7 @@ public:
 		, _ReadOnlyTextStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("NiagaraEditor.ParameterText"))
 		, _IsReadOnly(false)
 		, _SingleNameDisplayMode(ESingleNameDisplayMode::Name)
+		, _DecoratorLocation(ENiagaraParameterDecoratorLocation::Default)
 		, _DecoratorHAlign(HAlign_Left)
 		, _DecoratorPadding(5.0f, 0.0f, 0.0f, 0.0f)
 	{
@@ -47,6 +56,7 @@ public:
 		SLATE_EVENT(FOnNameChanged, OnNameChanged)
 		SLATE_EVENT(FIsSelected, IsSelected)
 		SLATE_EVENT(FPointerEventHandler, OnDoubleClicked)
+		SLATE_ARGUMENT(ENiagaraParameterDecoratorLocation, DecoratorLocation)
 		SLATE_ARGUMENT(EHorizontalAlignment, DecoratorHAlign)
 		SLATE_ARGUMENT(FMargin, DecoratorPadding)
 		SLATE_NAMED_SLOT(FArguments, Decorator)
@@ -98,6 +108,7 @@ private:
 	TSharedPtr<SInlineEditableTextBlock> EditableModifierTextBlock;
 	bool bModifierIsPendingEdit;
 
+	ENiagaraParameterDecoratorLocation DecoratorLocation = ENiagaraParameterDecoratorLocation::Default;
 	EHorizontalAlignment DecoratorHAlign;
 	FMargin DecoratorPadding;
 	TSharedPtr<SWidget> Decorator;
@@ -112,6 +123,7 @@ public:
 		: _EditableTextStyle(&FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("InlineEditableTextBlockStyle"))
 		, _ReadOnlyTextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
 		, _IsReadOnly(false)
+		, _DecoratorLocation(ENiagaraParameterDecoratorLocation::Default)
 		, _DecoratorHAlign(HAlign_Left)
 		, _DecoratorPadding(5.0f, 0.0f, 0.0f, 0.0f)
 	{
@@ -126,6 +138,7 @@ public:
 		SLATE_EVENT(FOnTextCommitted, OnTextCommitted)
 		SLATE_EVENT(FOnDragDetectedHandler, OnDragDetected)
 		SLATE_EVENT(FIsSelected, IsSelected)
+		SLATE_ARGUMENT(ENiagaraParameterDecoratorLocation, DecoratorLocation)
 		SLATE_ARGUMENT(EHorizontalAlignment, DecoratorHAlign)
 		SLATE_ARGUMENT(FMargin, DecoratorPadding)
 		SLATE_NAMED_SLOT(FArguments, Decorator)
@@ -164,6 +177,7 @@ public:
 	SLATE_BEGIN_ARGS(SNiagaraParameterNamePinLabel)
 		: _EditableTextStyle(&FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("InlineEditableTextBlockStyle"))
 		, _IsReadOnly(false)
+		, _DecoratorLocation(ENiagaraParameterDecoratorLocation::Default)
 		, _DecoratorHAlign(HAlign_Left)
 		, _DecoratorPadding(5.0f, 0.0f, 0.0f, 0.0f)
 	{
@@ -176,6 +190,7 @@ public:
 		SLATE_EVENT(FOnVerifyTextChanged, OnVerifyTextChanged)
 		SLATE_EVENT(FOnTextCommitted, OnTextCommitted)
 		SLATE_EVENT(FIsSelected, IsSelected)
+		SLATE_ARGUMENT(ENiagaraParameterDecoratorLocation, DecoratorLocation)
 		SLATE_ARGUMENT(EHorizontalAlignment, DecoratorHAlign)
 		SLATE_ARGUMENT(FMargin, DecoratorPadding)
 		SLATE_NAMED_SLOT(FArguments, Decorator)

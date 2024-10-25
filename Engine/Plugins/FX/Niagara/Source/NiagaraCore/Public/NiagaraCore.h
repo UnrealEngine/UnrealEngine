@@ -9,6 +9,21 @@
 typedef uint64 FNiagaraSystemInstanceID;
 
 UENUM()
+enum class ENiagaraParameterAccessLevel : uint8
+{
+	/**
+	Parameter is not be visibile to Verse.
+	*/
+	Private,
+
+	/**
+	Parameter has unrestricted access, and can be modify anytime.
+	Note: Modifications such are renaming, deleting, changing default values, could have an impact on existing projects and result in compilation / publishing failures.
+	*/
+	Public,
+};
+
+UENUM()
 enum class ENiagaraIterationSource : uint8
 {
 	/** Iterate over all active particles. */

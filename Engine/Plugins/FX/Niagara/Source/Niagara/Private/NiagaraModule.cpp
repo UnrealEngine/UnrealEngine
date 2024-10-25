@@ -720,6 +720,23 @@ void INiagaraModule::UnregisterEditorOnlyDataUtilities(TSharedRef<INiagaraEditor
 	EditorOnlyDataUtilities.Reset();
 }
 
+const INiagaraVerseReflectionUtilities* INiagaraModule::GetVerseReflectionUtilities() const
+{
+	return VerseReflectionUtilities.Get();
+}
+
+void INiagaraModule::RegisterVerseReflectionUtilities(TSharedRef<INiagaraVerseReflectionUtilities> InUtilities)
+{
+	checkf(VerseReflectionUtilities.IsValid() == false, TEXT("Verse Reflection Utilities are already registered"));
+	VerseReflectionUtilities = InUtilities;
+}
+
+void INiagaraModule::UnregisterVerseReflectionUtilities(TSharedRef<INiagaraVerseReflectionUtilities> InUtilities)
+{
+	checkf(VerseReflectionUtilities == InUtilities, TEXT("Verse Reflection Utilities does not match the unregistered request"));
+	VerseReflectionUtilities.Reset();
+}
+
 int32 INiagaraModule::StartScriptCompileJob(const FNiagaraCompileRequestDataBase* InCompileData, const FNiagaraCompileRequestDuplicateDataBase* InCompileDuplicateData, const FNiagaraCompileOptions& InCompileOptions)
 {
 	checkf(ScriptCompilerDelegate.IsBound(), TEXT("Create default script compiler delegate not bound."));

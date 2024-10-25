@@ -12,10 +12,12 @@
 #include "NiagaraNodeInput.h"
 #include "IDetailChildrenBuilder.h"
 #include "NiagaraConstants.h"
+#include "NiagaraModule.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraUserRedirectionParameterStore.h"
+#include "INiagaraVerseReflectionUtilities.h"
 #include "SNiagaraParameterEditor.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "Widgets/Input/SButton.h"
@@ -36,6 +38,11 @@ FNiagaraSystemUserParameterBuilder::FNiagaraSystemUserParameterBuilder(TSharedPt
 	System = &InSystemViewModel->GetSystem();
 	SystemViewModel = InSystemViewModel;
 	bDelegatesInitialized = false;
+
+	if (INiagaraModule* NiagaraModule = FModuleManager::Get().LoadModulePtr<INiagaraModule>(TEXT("Niagara")))
+	{
+		VerseReflectionUtilities = NiagaraModule->GetVerseReflectionUtilities();
+	}
 }
 
 FNiagaraSystemUserParameterBuilder::~FNiagaraSystemUserParameterBuilder()
@@ -336,17 +343,23 @@ void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserPa
 
 TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::CreateUserParameterNameWidget(FNiagaraVariable UserParameter)
 {
+	TSharedPtr<SWidget> VerseWidget = SNullWidget::NullWidget;
+	if (VerseReflectionUtilities)
+	{
+		VerseWidget = SNew(SImage)
+			.ToolTipText(TAttribute<FText>::CreateSP(this, &FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelTooltip, UserParameter))
+			.Image(TAttribute<const FSlateBrush*>::CreateSP(this, &FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelBrush, UserParameter))
+			.ColorAndOpacity(FSlateColor::UseForeground());
+	}
+
 	// we make sure that within a system context, the name parameter is always prefixed with User.
 	FNiagaraUserRedirectionParameterStore::MakeUserVariable(UserParameter);
-	
+
 	/** Instead of pure text, we use the parameter widgets for display in a system asset. */
 	TSharedRef<SNiagaraParameterNameTextBlock> ParameterName = SNew(SNiagaraParameterNameTextBlock)
 		// if this is specified, we avoid the default behavior, which is "when clicked when the widget had keyboard focus already, enter editing mode"
 		// we don't want to be able to rename by clicking, only by context menu
-		.IsSelected_Lambda([]()
-		{
-			return false;
-		})
+		.IsSelected_Lambda([]() { return false; })
 		.ParameterText(FText::FromName(UserParameter.GetName()))
 		.OnDragDetected(this, &FNiagaraSystemUserParameterBuilder::GenerateParameterDragDropOp, UserParameter)
 		.OnVerifyTextChanged_Lambda([this, UserParameter](const FText& InNewName, FText& OutErrorMessage)
@@ -364,35 +377,40 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::CreateUserParameterNameW
 				// we return true, but renaming won't do anything if the name is the same as before
 				return true;
 			}
-			else
+
+			TArray<FNiagaraVariable> ExistingParameters;
+			UserParamToWidgetMap.GenerateKeyArray(ExistingParameters);
+
+			// Check to see if it already exists
 			{
-				TArray<FNiagaraVariable> ExistingParameters;
-				UserParamToWidgetMap.GenerateKeyArray(ExistingParameters);
+				const FString NewNameString = InNewName.ToString();
 
 				bool bNameExistsAlready = false;
-				for(FNiagaraVariable& ExistingUserParameter : ExistingParameters)
+				for (FNiagaraVariable& ExistingUserParameter : ExistingParameters)
 				{
-					if(ExistingUserParameter.GetName().IsEqual(FName(InNewName.ToString())))
+					if (ExistingUserParameter.GetName().ToString().Equals(NewNameString, ESearchCase::IgnoreCase))
 					{
 						bNameExistsAlready = true;
 						break;
 					}
 				}
 
-				if(bNameExistsAlready)
+				if (bNameExistsAlready)
 				{
 					OutErrorMessage = LOCTEXT("UserParameterAlreadyExists", "A User Parameter with the same name already exists");
-					return false;					
+					return false;
 				}
-
-				return true;
 			}
+
+			return true;
 		})
-		.OnTextCommitted_Lambda([this, UserParameter](const FText& InText, ETextCommit::Type Type)
-		{
-			RenameParameter(UserParameter, FName(InText.ToString()));
-		});
-	
+		.OnTextCommitted_Lambda([this, UserParameter](const FText& InText, ETextCommit::Type Type) { RenameParameter(UserParameter, FName(InText.ToString())); })
+		.DecoratorLocation(ENiagaraParameterDecoratorLocation::BeforeName)
+		.Decorator()
+		[
+			VerseWidget.ToSharedRef()
+		];
+
 	UserParamToWidgetMap.Add(UserParameter, ParameterName);
 
 	TAttribute<FText> Tooltip = FText::GetEmpty();
@@ -686,6 +704,58 @@ void FNiagaraSystemUserParameterBuilder::OnDataInterfacePropertyValuePreChange()
 void FNiagaraSystemUserParameterBuilder::OnDataInterfacePropertyValueChangedWithData(const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	GetSystem()->GetExposedParameters().OnInterfaceChange();
+}
+
+bool FNiagaraSystemUserParameterBuilder::IsParameterExposedToVerse(FNiagaraVariable UserParameter) const
+{
+	return GetParameterAccessLevel(UserParameter) != ENiagaraParameterAccessLevel::Private;
+}
+
+ENiagaraParameterAccessLevel FNiagaraSystemUserParameterBuilder::GetParameterAccessLevel(FNiagaraVariable UserParameter) const
+{
+	TOptional<ENiagaraParameterAccessLevel> AccessValue;
+	if ( VerseReflectionUtilities )
+	{
+		UserParameter.RemoveRootNamespace(FNiagaraConstants::UserNamespaceString);
+		if (!VerseReflectionUtilities->IsValidVariable(UserParameter).IsSet())
+		{
+			return ENiagaraParameterAccessLevel::Public;
+		}
+	}
+	return AccessValue.Get(ENiagaraParameterAccessLevel::Private);
+}
+
+const FSlateBrush* FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelBrush(FNiagaraVariable UserParameter) const
+{
+	switch (GetParameterAccessLevel(UserParameter))
+	{
+		case ENiagaraParameterAccessLevel::Public:
+			return FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Verse.Public");
+
+		default:
+		case ENiagaraParameterAccessLevel::Private:
+			return FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Verse.Private");
+	}
+}
+
+FText FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelTooltip(FNiagaraVariable UserParameter) const
+{
+	if (VerseReflectionUtilities)
+	{
+		TOptional<FText> ErrorText = VerseReflectionUtilities->IsValidVariable(UserParameter);
+		if (ErrorText.IsSet())
+		{
+			return ErrorText.GetValue();
+		}
+	}
+
+	const UEnum* Enum = StaticEnum<ENiagaraParameterAccessLevel>();
+	return Enum ? Enum->GetToolTipTextByIndex((int32)GetParameterAccessLevel(UserParameter)) : FText();
+}
+
+bool FNiagaraSystemUserParameterBuilder::CanExposeParameterToVerse(FNiagaraVariable UserParameter) const
+{
+	return VerseReflectionUtilities ? !VerseReflectionUtilities->IsValidVariable(UserParameter).IsSet() : false;
 }
 
 #undef LOCTEXT_NAMESPACE
