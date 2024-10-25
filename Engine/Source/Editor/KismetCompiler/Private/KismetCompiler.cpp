@@ -1178,6 +1178,12 @@ void FKismetCompilerContext::ValidateClassPropertyDefaults()
 	}
 }
 
+void FKismetCompilerContext::ResetAndPopulateBlueprintGeneratedVariables()
+{
+	Blueprint->GeneratedVariables.Reset();
+	PopulateBlueprintGeneratedVariables();
+}
+
 void FKismetCompilerContext::ValidateTimelineNames()
 {
 	TSharedPtr<FKismetNameValidator> ParentBPNameValidator;
@@ -1232,9 +1238,14 @@ void FKismetCompilerContext::CreateClassVariablesFromBlueprint()
 	}
 	NewClass->FieldNotifies.Reset();
 
-	for (int32 i = 0; i < Blueprint->NewVariables.Num(); ++i)
+	// Create variables in reverse order starting with NewVariables
+	const int32 NumVariables = Blueprint->NewVariables.Num() + Blueprint->GeneratedVariables.Num();
+	for (int32 i = 0; i < NumVariables; ++i)
 	{
-		FBPVariableDescription& Variable = Blueprint->NewVariables[Blueprint->NewVariables.Num() - (i + 1)];
+		const bool bIsGeneratedVariable = i >= Blueprint->NewVariables.Num();
+		FBPVariableDescription& Variable = bIsGeneratedVariable
+			? Blueprint->GeneratedVariables[Blueprint->GeneratedVariables.Num() - (i + 1 - Blueprint->NewVariables.Num())]
+			: Blueprint->NewVariables[Blueprint->NewVariables.Num() - (i + 1)];
 
 		FProperty* NewProperty = CreateVariable(Variable.VarName, Variable.VarType);
 		if (NewProperty != NULL)

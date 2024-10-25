@@ -307,6 +307,9 @@ public:
 	*/
 	void ValidateClassPropertyDefaults();
 
+	/** Resets the blueprint's GeneratedVariables list and calls PopulateBlueprintGeneratedVariables */
+	void ResetAndPopulateBlueprintGeneratedVariables();
+
 	/** Creates a class variable for each entry in the Blueprint NewVars array */
 	virtual void CreateClassVariablesFromBlueprint();
 
@@ -342,6 +345,9 @@ protected:
 	 * @param OldCDO			Reference to the old CDO of the class, so we can copy the properties from it to the new class's CDO
 	 */
 	virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& OldCDO);
+	
+	/** Compilers are expected to populate the blueprint's full list of GeneratedVariables here as the list is reset at this point */
+	virtual void PopulateBlueprintGeneratedVariables() {}
 
 	struct KISMETCOMPILER_API FSubobjectCollection
 	{

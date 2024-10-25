@@ -1729,6 +1729,14 @@ FName UBlueprint::FindBlueprintPropertyNameFromGuid(const FGuid& PropertyGuid) c
 			return BPVarDesc.VarName;
 		}
 	}
+
+	for (const FBPVariableDescription& BPVarDesc : GeneratedVariables)
+	{
+		if (BPVarDesc.VarGuid == PropertyGuid)
+		{
+			return BPVarDesc.VarName;
+		}
+	}
 #endif
 
 	return NAME_None;
@@ -1738,6 +1746,14 @@ FGuid UBlueprint::FindBlueprintPropertyGuidFromName(const FName PropertyName) co
 {
 #if WITH_EDITORONLY_DATA
 	for (const FBPVariableDescription& BPVarDesc : NewVariables)
+	{
+		if (BPVarDesc.VarName == PropertyName)
+		{
+			return BPVarDesc.VarGuid;
+		}
+	}
+
+	for (const FBPVariableDescription& BPVarDesc : GeneratedVariables)
 	{
 		if (BPVarDesc.VarName == PropertyName)
 		{

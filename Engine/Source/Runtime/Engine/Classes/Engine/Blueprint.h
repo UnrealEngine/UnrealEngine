@@ -600,7 +600,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Array of new variables to be added to generated class */
 	UPROPERTY()
-	TArray<struct FBPVariableDescription> NewVariables;
+	TArray<FBPVariableDescription> NewVariables;
+
+	/** Array of generated variables to be added to generated class */
+	UPROPERTY()
+	TArray<FBPVariableDescription> GeneratedVariables;
 
 	/** Array of user sorted categories */
 	UPROPERTY()
