@@ -1463,24 +1463,17 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 	FString ProcessedValue;
 	bool Done = false;
 	bool bHasHandledMetadata = false;
-
-	FParse::ELineExtendedFlags Flags = 
-		FParse::ELineExtendedFlags::SwallowDoubleSlashComments |
-		FParse::ELineExtendedFlags::AllowBracketedMultiline |
-		FParse::ELineExtendedFlags::AllowEscapedEOLMultiline |
-		FParse::ELineExtendedFlags::SwallowExtraEOLs;
-
-	while (!Done && Ptr - Buffer.GetData() < Buffer.Len())
+	while( !Done && Ptr - Buffer.GetData() < Buffer.Len() )
 	{
 		// Advance past new line characters
-		while (*Ptr == '\r' || *Ptr == '\n')
+		while( *Ptr=='\r' || *Ptr=='\n' )
 		{
 			Ptr++;
 		}
 
 		// read the next line
 		int32 LinesConsumed = 0;
-		FParse::LineExtended(&Ptr, /* reset */ TheLine, LinesConsumed, Flags);
+		FParse::LineExtended(&Ptr, /* reset */ TheLine, LinesConsumed, !!File->bPythonConfigParserMode);
 		if (Ptr == nullptr || *Ptr == 0)
 		{
 			Done = true;

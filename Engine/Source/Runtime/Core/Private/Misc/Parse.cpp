@@ -1175,153 +1175,139 @@ bool FParse::Line(const TCHAR** Stream, FStringView& Result, bool bExact)
 }
 
 template<class T>
-bool ParseLineExtended(const TCHAR** InOutStream, T& Result, int32& LinesConsumed, FParse::ELineExtendedFlags Flags)
+bool ParseLineExtended(const TCHAR** Stream, T& Result, int32& LinesConsumed, bool bExact)
 {
-	const TCHAR* Stream = *InOutStream;
 	bool bGotStream = false;
 	bool bIsQuoted = false;
 	bool bIgnore = false;
 	int32 BracketDepth = 0;
 
-	const bool bBreakOnPipe = EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::BreakOnPipe);
-	const bool bHandleBracketMultiline = EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::AllowBracketedMultiline);
-	const bool bHandleEscapedMultiline = EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::AllowEscapedEOLMultiline);
-	const bool bHandleDoubleSlashComments = EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::SwallowDoubleSlashComments);
-	const bool bHandleSemicolonComments = EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::SwallowSemicolonComments);
-
 	Result.Reset();
 	LinesConsumed = 0;
 
-	auto IsLineBreak = [](const TCHAR* Str, bool bProcessPipeAsBreak) -> bool
-		{
-			return Str[0] == '\n' || Str[0] == '\r' || (bProcessPipeAsBreak && Str[0] == '|');
-		};
-
-	auto TryConsumeLineBreak = [](const TCHAR* Str, bool bProcessPipeAsBreak, int& NumChars, int& NumLines) -> bool
-		{
-			if (Str[0] == '\n' || Str[0] == '\r' || (bProcessPipeAsBreak && Str[0] == '|'))
-			{
-				NumChars = 1;
-				// pipes are breaks that don't count as multiplle lines
-				if (Str[0] == '|')
-				{
-					NumLines = 0;
-				}
-				else
-				{
-					NumLines = 1;
-					// look for a \r\n (or \n\r?) pair
-					if ((Str[1] == '\n' || Str[1] == '\r') && Str[0] != Str[1])
-					{
-						NumChars = 2;
-					}
-				}
-
-				return true;
-			}
-			NumChars = 0;
-			NumLines = 0;
-			return false;
-		};
-
-	while (Stream[0] != '\0' && (!IsLineBreak(Stream, bBreakOnPipe && !bIsQuoted) || BracketDepth > 0))
+	while (**Stream != TEXT('\0') && ((**Stream != TEXT('\n') && **Stream != TEXT('\r')) || BracketDepth > 0))
 	{
-		// look for unquoted comments
-		if (!bIsQuoted && 
-			((bHandleDoubleSlashComments && Stream[0] == '/' && Stream[1] == '/') || 
-			(bHandleSemicolonComments && Stream[0] == ';')))
+		// Start of comments.
+		if (!bIsQuoted && !bExact && (*Stream)[0] == TEXT('/') && (*Stream)[1] == TEXT('/'))
 		{
 			bIgnore = true;
 		}
 
+		// Command chaining.
+		if (!bIsQuoted && !bExact && **Stream == TEXT('|'))
+		{
+			break;
+		}
+
 		bGotStream = true;
 
-		// process "allowed" line breaks (ones inside {} or after a \)
-		int NumChars, NumLines;
-		if ((bHandleBracketMultiline && BracketDepth > 0 && TryConsumeLineBreak(Stream, false, NumChars, NumLines)) ||
-			(bHandleEscapedMultiline && Stream[0] == '\\' && TryConsumeLineBreak(Stream + 1, false, NumChars, NumLines)))
+		// bracketed line break
+		if (**Stream == TEXT('\n') || **Stream == TEXT('\r'))
+		{
+			checkSlow(BracketDepth > 0);
+
+			Result += TEXT(' ');
+			LinesConsumed++;
+			(*Stream)++;
+			if (**Stream == TEXT('\n') || **Stream == TEXT('\r'))
+			{
+				(*Stream)++;
+			}
+		}
+		// allow line break if the end of the line is a backslash
+		else if (!bIsQuoted && (*Stream)[0] == TEXT('\\') && ((*Stream)[1] == TEXT('\n') || (*Stream)[1] == TEXT('\r')))
 		{
 			Result += TEXT(' ');
-			LinesConsumed += NumLines;
-			if (Stream[0] == '\\')
+			LinesConsumed++;
+			(*Stream) += 2;
+			if (**Stream == TEXT('\n') || **Stream == TEXT('\r'))
 			{
-				Stream++;
+				(*Stream)++;
 			}
-			Stream += NumChars;
-
 		}
 		// check for starting or ending brace
-		else if (bHandleBracketMultiline && !bIsQuoted && Stream[0] == '{')
+		else if (!bIsQuoted && **Stream == TEXT('{'))
 		{
 			BracketDepth++;
-			Stream++;
+			(*Stream)++;
 		}
-		else if (!bIsQuoted && Stream[0] == '}' && BracketDepth > 0)
+		else if (!bIsQuoted && **Stream == TEXT('}') && BracketDepth > 0)
 		{
 			BracketDepth--;
-			Stream++;
+			(*Stream)++;
 		}
 		// specifically consume escaped backslashes and quotes within quoted strings
-		else if (bIsQuoted && !bIgnore && Stream[0] == '\\' && (Stream[1] == '\"' || Stream[1] == '\\'))
+		else if (bIsQuoted && !bIgnore && (*Stream)[0] == TEXT('\\') && ( (*Stream)[1] == TEXT('\"') || (*Stream)[1] == TEXT('\\') ))
 		{
-			Result += FStringView(Stream, 2);
-			Stream += 2;
+			Result += FStringView(*Stream, 2);
+			(*Stream) += 2;
 		}
 		else
 		{
-			bIsQuoted = bIsQuoted ^ (Stream[0] == '\"');
+			bIsQuoted = bIsQuoted ^ (**Stream == TEXT('\"'));
 
 			// Got stuff.
 			if (!bIgnore)
 			{
-				Result += *(Stream++);
+				Result += *((*Stream)++);
 			}
 			else
 			{
-				Stream++;
+				(*Stream)++;
 			}
 		}
 	}
-
-	if (Stream[0] == '\0')
+	if (**Stream == 0)
 	{
 		if (bGotStream)
 		{
 			LinesConsumed++;
 		}
 	}
-	else 
+	else if (bExact)
 	{
-
-		// start eating up line breaks (\r, \n, \r\n, maybe |)
-		int NumChars, NumLines;
-		while (TryConsumeLineBreak(Stream, bBreakOnPipe, NumChars, NumLines))
+		// Eat up exactly one CR/LF.
+		if (**Stream == TEXT('\r') || **Stream == TEXT('\n'))
 		{
-			// move past the line break
-			Stream += NumChars;
-			// count lines
-			LinesConsumed += NumLines;
-
-			// if we aren't eating up extra lines, then just stop after one
-			if (!EnumHasAnyFlags(Flags, FParse::ELineExtendedFlags::SwallowExtraEOLs))
+			LinesConsumed++;
+			if (**Stream == TEXT('\r'))
 			{
-				break;
+				(*Stream)++;
+			}
+			if (**Stream == TEXT('\n'))
+			{
+				(*Stream)++;
 			}
 		}
 	}
+	else
+	{
+		// Eat up all CR/LF's.
+		while (**Stream == TEXT('\n') || **Stream == TEXT('\r') || **Stream == TEXT('|'))
+		{
+			if (**Stream != TEXT('|'))
+			{
+				LinesConsumed++;
+			}
+			if (((*Stream)[0] == TEXT('\n') && (*Stream)[1] == TEXT('\r')) || ((*Stream)[0] == TEXT('\r') && (*Stream)[1] == TEXT('\n')))
+			{
+				(*Stream)++;
+			}
+			(*Stream)++;
+		}
+	}
 
-	*InOutStream = Stream;
-	return **InOutStream != '\0' || bGotStream;
+	return **Stream != TEXT('\0') || bGotStream;
 }
 
-bool FParse::LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, ELineExtendedFlags Flags)
+bool FParse::LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool bExact)
 {
-	return ParseLineExtended(Stream, Result, LinesConsumed, Flags);
+	return ParseLineExtended(Stream, Result, LinesConsumed, bExact);
 }
 
-bool FParse::LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, ELineExtendedFlags Flags)
+bool FParse::LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool bExact)
 {
-	return ParseLineExtended(Stream, Result, LinesConsumed, Flags);
+	return ParseLineExtended(Stream, Result, LinesConsumed, bExact);
 }
 
 uint32 FParse::HexNumber(FStringView HexString)
@@ -1513,7 +1499,7 @@ bool FParseLineExtendedTest::RunTest(const FString& Parameters)
 		Result.Reset();
 
 		const TCHAR* Stream = Tests[Index];
-		bool bSuccess = FParse::LineExtended(&Stream, Result, LinesConsumed, FParse::ELineExtendedFlags::OldDefaultMode);
+		bool bSuccess = FParse::LineExtended(&Stream, Result, LinesConsumed, false);
 		TestTrue(*FString::Printf(TEXT("Expecting parsed line [%s] to be [%s]. Result was [%s]."), Tests[Index], Expected[Index], *Result), bSuccess && Result == Expected[Index]);
 	}
 

@@ -7,7 +7,6 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/Build.h"
-#include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 
 class FExec;
@@ -86,37 +85,8 @@ struct FParse
 	/** Get a line of Stream, with support for extending beyond that line with certain characters, e.g. {} and \
 	 * the out character array will not include the ignored endlines
 	 */
-	enum class ELineExtendedFlags : uint8
-	{
-		None = 0,
-		SwallowDoubleSlashComments = 1,
-		SwallowSemicolonComments = 2,
-		SwallowExtraEOLs = 4,
-		BreakOnPipe = 8,
-		AllowBracketedMultiline = 16, // if a EOL happens between {} curly brackets, insert a space, and continue parsing the next line
-		AllowEscapedEOLMultiline = 32, // if a EOL happens right after a \ backslash, insert a space, and continue parsing the next line
-		
-		// Standard maps to an "expected" set of flags (\<eol> is replaced with space, no comments, don't swallow extra EOLs, no { } processing)
-		Standard = AllowEscapedEOLMultiline,
-
-		// OldDefaultMode maps to what the previous 'bExact' mapped to when false
-		OldDefaultMode = SwallowDoubleSlashComments | BreakOnPipe | AllowBracketedMultiline | AllowEscapedEOLMultiline | SwallowExtraEOLs,
-		// OldExactMode maps to what the previous 'bExact' mapped to when true
-		OldExactMode = AllowBracketedMultiline | AllowEscapedEOLMultiline,
-	};
-
-	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
-	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
-	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool bExact)
-	{
-		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
-	}
-	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool bExact)
-	{
-		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
-	}
+	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool Exact = 0);
+	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool Exact = 0);
 	/** Grabs the next space-delimited (unless SingleCharacterDelimiter is provided) string from the input stream. If quoted, gets entire quoted string. */
 	static CORE_API bool Token( const TCHAR*& Str, TCHAR* Result, int32 MaxLen, bool bUseEscape, const TCHAR SingleCharacterDelimiter = TEXT('\0'));
 	/** Grabs the next space-delimited (unless SingleCharacterDelimiter is provided) string from the input stream. If quoted, gets entire quoted string. */
@@ -228,7 +198,6 @@ struct FParse
 };
 
 ENUM_CLASS_FLAGS(FParse::EGrammarBasedParseFlags);
-ENUM_CLASS_FLAGS(FParse::ELineExtendedFlags)
 
 #if !UE_BUILD_SHIPPING
 /** Needed for the console command "DumpConsoleCommands" */
