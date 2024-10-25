@@ -403,7 +403,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegisterLevelContextMenu(EDelayedRe
 					bool bAddResetSection = false;
 
 					const FAssetData& WorldAsset = Context->SelectedAssets[0];
-					if (Context->SelectedAssets[0].IsInstanceOf<UWorld>())
+					if (Context->SelectedAssets[0].IsInstanceOf<UWorld>() && Context->SelectedAssets[0].IsAssetLoaded())
 					{
 						if (UWorld* World = Cast<UWorld>(Context->SelectedAssets[0].GetAsset()))
 						{
