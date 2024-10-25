@@ -154,6 +154,9 @@ namespace uba
 					else if (name.Equals(TC("/LTCG")))
 					{
 					}
+					else if (name.StartsWith(TC("/OPT:")))
+					{
+					}
 					else
 					{
 						objFilesForImpLib.push_back(name.data);
