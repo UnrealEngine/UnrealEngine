@@ -600,7 +600,6 @@ namespace uba
 
 								if (extraBuffer)
 								{
-									UBA_ASSERT(responseSize > capacity);
 									memcpy(readPosition, extraBuffer, left);
 									memmove(extraBuffer, extraBuffer + left, u32(responseSize - left));
 									if (isFirstInBlock)
