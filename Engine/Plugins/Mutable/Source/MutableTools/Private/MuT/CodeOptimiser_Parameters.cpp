@@ -1926,34 +1926,38 @@ namespace mu
         if( type==OP_TYPE::IN_ADDIMAGE )
         {
 			ASTOpInstanceAdd* typedAt = static_cast<ASTOpInstanceAdd*>(at.get());
-			Ptr<ASTOp> imageAt = typedAt->value.child();
+			
+			if (typedAt && typedAt->value)
+			{			
+				Ptr<ASTOp> imageAt = typedAt->value.child();
 
-            // Does it have a runtime parameter in its subtree?
-            bool hasRuntimeParameter = m_hasRuntimeParamVisitor.HasAny( imageAt );
+				// Does it have a runtime parameter in its subtree?
+				bool hasRuntimeParameter = m_hasRuntimeParamVisitor.HasAny( imageAt );
 
-            if (bAlwaysUncompress || hasRuntimeParameter)
-            {
-                FImageDesc imageDesc = imageAt->GetImageDesc( true );
+				if (bAlwaysUncompress || hasRuntimeParameter)
+				{
+					FImageDesc imageDesc = imageAt->GetImageDesc( true );
 
-                // Is it a compressed format?
-				EImageFormat format = imageDesc.m_format;
-				EImageFormat uncompressedFormat = GetUncompressedFormat( format );
-                bool isCompressedFormat = (uncompressedFormat != format);
+					// Is it a compressed format?
+					EImageFormat format = imageDesc.m_format;
+					EImageFormat uncompressedFormat = GetUncompressedFormat( format );
+					bool isCompressedFormat = (uncompressedFormat != format);
 
-                if (isCompressedFormat)
-                {
-                    Ptr<ASTOpInstanceAdd> newAt = mu::Clone<ASTOpInstanceAdd>(at);
+					if (isCompressedFormat)
+					{
+						Ptr<ASTOpInstanceAdd> newAt = mu::Clone<ASTOpInstanceAdd>(at);
 
-                    // Add a new format operation to uncompress the image
-                    Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
-                    fop->Format = uncompressedFormat;
-                    fop->FormatIfAlpha = uncompressedFormat;
-                    fop->Source = imageAt;
+						// Add a new format operation to uncompress the image
+						Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
+						fop->Format = uncompressedFormat;
+						fop->FormatIfAlpha = uncompressedFormat;
+						fop->Source = imageAt;
 
-                    newAt->value = fop;
-                    at = newAt;
-                }
-            }
+						newAt->value = fop;
+						at = newAt;
+					}
+				}
+			}
         }
 
         return at;

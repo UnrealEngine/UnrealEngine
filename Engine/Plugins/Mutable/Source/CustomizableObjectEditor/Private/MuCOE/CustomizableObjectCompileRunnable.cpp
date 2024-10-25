@@ -22,7 +22,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 
-class ITargetPlatform;
+#include "Interfaces/ITargetPlatform.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -182,6 +182,12 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	CompilerOptions->SetEnableProgressiveImages(true);
 	
 	CompilerOptions->SetImageTiling(Options.ImageTiling);
+
+	// On server builds we don't want the images to be generted.
+	if (Options.TargetPlatform && Options.TargetPlatform->IsServerOnly())
+	{
+		CompilerOptions->SetDisableImageGeneration(true);
+	}
 
 	mu::Ptr<mu::Compiler> Compiler = new mu::Compiler(CompilerOptions);
 

@@ -5,6 +5,7 @@
 
 #include "MuT/AST.h"
 #include "MuT/ASTOpParameter.h"
+#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/CompilerPrivate.h"
@@ -185,6 +186,15 @@ namespace mu
 		m_pD->OptimisationOptions.ReferencedResourceProvider = Provider;
 	}
 
+    void CompilerOptions::SetDisableImageGeneration(bool bDisabled)
+    {
+		m_pD->OptimisationOptions.bDisableImageGeneration = bDisabled;
+    }
+
+    void CompilerOptions::SetDisableMeshGeneration(bool bDisabled)
+    {
+		m_pD->OptimisationOptions.bDisableMeshGeneration = bDisabled;
+    }
 
 	void CompilerOptions::LogStats() const
 	{
@@ -217,6 +227,74 @@ namespace mu
         m_pD = 0;
     }
 
+    namespace Private
+    {
+        void RemoveDisabledAddInstanceOpsValues(const Ptr<CompilerOptions>& Options, const TArray<FStateCompilationData>& States)
+        {
+            MUTABLE_CPUPROFILER_SCOPE(RemoveDisabledAddInstanceOpsValues);
+            
+            TArray<Ptr<ASTOp>> Roots;
+            for(const FStateCompilationData& State : States)
+            {
+                Roots.Add(State.root);
+            }
+
+            TArray<Ptr<ASTOpInstanceAdd>> InstanceAddOpsToRemove;
+
+            const bool bRemoveMeshes = Options->GetPrivate()->OptimisationOptions.bDisableMeshGeneration;
+            const bool bRemoveImages = Options->GetPrivate()->OptimisationOptions.bDisableImageGeneration;
+
+            // Gather all InstanceAddOps its value needs to be removed.
+            if (bRemoveMeshes || bRemoveImages)
+            {
+                ASTOp::Traverse_TopDown_Unique_Imprecise(Roots, [&](Ptr<ASTOp> Node)
+                //ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Node)
+                {
+			        
+                    bool bProcessChildren = GetOpDataType(Node->GetOpType()) == DT_INSTANCE;
+                    if (!bProcessChildren)
+                    {
+                        return false;
+                    }
+
+                    switch (Node->GetOpType())
+                    {
+
+                    case OP_TYPE::IN_ADDMESH:
+                    {
+                        Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
+                        if (bRemoveMeshes && TypedNode)
+                        {
+                            InstanceAddOpsToRemove.Add(TypedNode);
+                        }
+                        break;
+                    }
+                    case OP_TYPE::IN_ADDIMAGE:
+                    {
+                        Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
+                        if (bRemoveImages && TypedNode)
+                        {
+                            InstanceAddOpsToRemove.Add(TypedNode);
+                        }
+                        break;
+                    }
+
+                    default:
+                        break;
+                    }
+
+                    return true;
+                });
+            }
+
+            // Remove the ops dangling from the InstanceAddOp but keep the InstanceAddOp for simplicity and parity with a full AST.
+            // The case of missing value is contemplated in all usages.
+            for (Ptr<ASTOpInstanceAdd>& InstanceAddOp : InstanceAddOpsToRemove)
+            {
+                InstanceAddOp->value = nullptr;
+            }
+        }
+    }
 
     //---------------------------------------------------------------------------------------------
 	TSharedPtr<Model> Compiler::Compile( const Ptr<Node>& pNode )
@@ -269,6 +347,7 @@ namespace mu
 			Parameters.Sort(SortPredicate);
 		}
 
+        mu::Private::RemoveDisabledAddInstanceOpsValues(m_pD->m_options, states);
 
         // Slow AST code verification for debugging.
         //TArray<Ptr<ASTOp>> roots;

@@ -85,6 +85,9 @@ namespace mu
 		/** */
 		void SetReferencedResourceCallback(const FReferencedResourceFunc&);
 
+        void SetDisableImageGeneration(bool bDisabled);
+        void SetDisableMeshGeneration(bool bDisabled);
+
         //! Different data packing strategies
         enum class TextureLayoutStrategy : uint8
         {

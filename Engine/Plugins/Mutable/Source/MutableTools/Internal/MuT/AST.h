@@ -231,6 +231,9 @@ namespace mu
 
 		/** Function used to request an engine resource (image) from the compiler. */
 		FReferencedResourceFunc ReferencedResourceProvider;
+
+        bool bDisableImageGeneration = false;
+        bool bDisableMeshGeneration = false;
 	};
 
 
