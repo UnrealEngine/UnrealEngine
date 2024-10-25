@@ -43,6 +43,8 @@ float2 LocalExposure_BilateralGridUVScale;
 
 float LocalExposure_HighlightThreshold;
 float LocalExposure_ShadowThreshold;
+uint LocalExposure_bUseSoftThreshold;
+float LocalExposure_SoftThresholdStrength;
 
 float CalculateEyeAdaptationLuminance(float3 Color)
 {
@@ -252,8 +254,20 @@ float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleG
 	float ContrastScale = BaseCentered > 0 ? HighlightContrastScale : ShadowContrastScale;
 
 	// Apply threshold
+	float ThresholdOffset = 0;
 
-	float ThresholdOffset;
+	if(LocalExposure_bUseSoftThreshold != 0)
+	{
+		if (BaseCentered > 0)
+		{
+			ContrastScale = lerp(1, ContrastScale, saturate((BaseCentered - LocalExposure_HighlightThreshold) * LocalExposure_SoftThresholdStrength));
+		}
+		else
+		{
+			ContrastScale = lerp(1, ContrastScale, saturate((abs(BaseCentered) - LocalExposure_ShadowThreshold) * LocalExposure_SoftThresholdStrength));
+		}
+	}
+	else
 	{
 		if (BaseCentered > 0)
 		{

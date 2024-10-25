@@ -13,6 +13,18 @@
 #include "ShaderCompilerCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+static TAutoConsoleVariable<bool> CVarLocalExposureSoftThreshold(
+	TEXT("r.LocalExposure.SoftThreshold"),
+	false,
+	TEXT("Whether to use soft thresholds."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarLocalExposureSoftThresholdStrength(
+	TEXT("r.LocalExposure.SoftThreshold.Strength"),
+	1.0f,
+	TEXT(""),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarExposureFusionTargetLuminance(
 	TEXT("r.LocalExposure.ExposureFusion.TargetLuminance"),
 	0.5f,
@@ -260,6 +272,8 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntP
 	Parameters.BilateralGridUVScale = LocalExposureBilateralGridUVScale;
 	Parameters.HighlightThreshold = Settings.LocalExposureHighlightThreshold;
 	Parameters.ShadowThreshold = Settings.LocalExposureShadowThreshold;
+	Parameters.bUseSoftThreshold = CVarLocalExposureSoftThreshold.GetValueOnRenderThread() ? 1.0f : 0.0f;
+	Parameters.SoftThresholdStrength = CVarLocalExposureSoftThresholdStrength.GetValueOnRenderThread();
 	return Parameters;
 }
 
