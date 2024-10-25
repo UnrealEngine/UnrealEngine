@@ -81,6 +81,21 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
+	 * Flip/Invert the normal vectors of the triangles in a given selection of TargetMesh. For edge or vertex selections, normals for the triangles touching the selected edges or vertices will be flipped.
+	 * 
+	 * @param bFlipTriangleOrientation If true, triangles are flipped by reversing the mesh triangle orientations, ie triangle (a,b,c) becomes (b,a,c)
+	 * @param bFlipNormalDirection If true, normals of vertices on the selected triangles are flipped by multiplying them by -1
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	FlipTriangleSelectionNormals(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		bool bFlipTriangleOrientation = true,
+		bool bFlipNormalDirection = true,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	 * Attempt to repair inconsistent normals in TargetMesh. Currently this is done in two passes. In the first pass, triangles with
 	 * reversed orientation from their neighours are incrementally flipped until each connected component has a consistent orientation,
 	 * if this is possible (note that this is not always globally possible, eg for a mobius-strip topology there is no consistent orientation).
