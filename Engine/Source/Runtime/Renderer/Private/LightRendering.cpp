@@ -1303,7 +1303,13 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 					if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
 
 					SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
-					SortedLightInfo->SortKey.Fields.bHandledByMegaLights = bHandledByMegaLights;
+
+					if (bHandledByMegaLights)
+					{
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id & LIGHT_ID_MASK;
+						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
+					}
+
 					break;
 				}
 			}
