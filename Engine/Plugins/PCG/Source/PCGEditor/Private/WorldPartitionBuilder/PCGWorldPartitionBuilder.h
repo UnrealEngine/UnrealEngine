@@ -91,7 +91,7 @@ struct FPCGWorldPartitionBuilderArgs
 	/** Data layers that need to be unloaded when running builder. */
 	TArray<TObjectPtr<UDataLayerAsset>> ExcludedDataLayers;
 
-	static FPCGWorldPartitionBuilderArgs InitializeFrom(const FPCGWorldPartitionCommandlineArgs& CommandlineArgs);
+	static bool InitializeFrom(const FPCGWorldPartitionCommandlineArgs& CommandlineArgs, FPCGWorldPartitionBuilderArgs& OutArgs);
 };
 
 /**
