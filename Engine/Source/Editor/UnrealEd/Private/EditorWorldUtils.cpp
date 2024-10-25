@@ -59,6 +59,7 @@ void FScopedEditorWorld::Init(UWorld* InWorld, const UWorld::InitializationValue
 
 	// Initialize the world
 	World->WorldType = InWorldType;
+	World->ResetCleanedUpState(); // We reset the cleanedup state to be able to reuse the world
 	World->InitWorld(InInitializationValues);
 	World->PersistentLevel->UpdateModelComponents();
 	World->UpdateWorldComponents(true /*bRerunConstructionScripts*/, false /*bCurrentLevelOnly*/);
