@@ -297,3 +297,47 @@ public:
 	UFUNCTION(BlueprintNativeEvent)
 	void ProduceInput(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
 };
+
+
+/** 
+ * FMoverPredictTrajectoryParams: parameter block for querying future trajectory samples based on a starting state
+ * See UMoverComponent::GetPredictedTrajectory
+ */
+USTRUCT(BlueprintType)
+struct MOVER_API FMoverPredictTrajectoryParams
+{
+	GENERATED_BODY()
+
+	/** How many samples to predict into the future, including the first sample, which is always a snapshot of the
+	 *  starting state with 0 accumulated time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ClampMin = 1))
+	int32 NumPredictionSamples = 1;
+
+	/* How much time between predicted samples */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ClampMin = 0.00001))
+	float SecondsPerSample = 0.333f;
+
+	/** If true, samples are based on the visual component transform, rather than the 'updated' movement root.
+	 *  Typically, this is a mesh with its component location at the bottom of the collision primitive.
+	 *  If false, samples are from the movement root. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bUseVisualComponentRoot = false;
+
+	/** If true, gravity will not taken into account during prediction */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bDisableGravity = false;
+
+ 	/** Optional starting sync state. If not set, prediction will begin from the current state. */
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+ 	TOptional<FMoverSyncState> OptionalStartSyncState;
+ 
+ 	/** Optional starting aux state. If not set, prediction will begin from the current state. */
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+ 	TOptional<FMoverAuxStateContext> OptionalStartAuxState;
+
+ 	/** Optional input cmds to use, one per sample. If none are specified, prediction will begin with last-used inputs. 
+ 	 *  If too few are specified for the number of samples, the final input in the array will be used repeatedly to cover remaining samples. */
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+ 	TArray<FMoverInputCmdContext> OptionalInputCmds;
+
+};

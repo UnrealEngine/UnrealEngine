@@ -1760,13 +1760,33 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 {
 	if (ModeFSM)
 	{
-		FMoverTickStartData StartingState;
+		FMoverTickStartData StepState;
 
-		StartingState.InputCmd = GetLastInputCmd();
-		StartingState.SyncState = CachedLastSyncState;
-		StartingState.AuxState = CachedLastAuxState;
+		// Use the last-known input if none are specified.
+		if (PredictionParams.OptionalInputCmds.IsEmpty())
+		{
+			StepState.InputCmd = GetLastInputCmd();
+		}
 
-		FMoverTickStartData StepState = StartingState;
+		// Use preferred starting sync/aux state. Fall back to last-known state if not set.
+		if (PredictionParams.OptionalStartSyncState.IsSet())
+		{
+			StepState.SyncState = PredictionParams.OptionalStartSyncState.GetValue();
+		}
+		else
+		{
+			StepState.SyncState = CachedLastSyncState;
+		}
+
+		if (PredictionParams.OptionalStartAuxState.IsSet())
+		{
+			StepState.AuxState = PredictionParams.OptionalStartAuxState.GetValue();
+		}
+		else
+		{
+			StepState.AuxState = CachedLastAuxState;
+		}
+
 
 		FMoverTimeStep FutureTimeStep;
 		FutureTimeStep.StepMs = (PredictionParams.SecondsPerSample * 1000.f);
@@ -1794,6 +1814,12 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 				for (int32 i = 0; i < PredictionParams.NumPredictionSamples; ++i)
 				{
+					// If no further inputs are specified, the previous input cmd will continue to be used
+					if (i < PredictionParams.OptionalInputCmds.Num())
+					{
+						StepState.InputCmd = PredictionParams.OptionalInputCmds[i];
+					}
+
 					// Capture sample from current step state
 					FTrajectorySampleInfo& Sample = OutSamples[i];
 
