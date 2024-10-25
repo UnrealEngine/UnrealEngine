@@ -111,7 +111,7 @@ namespace Jupiter.Implementation
 		{
 			if (_settings.CurrentValue.UseV2ReferenceResolving)
 			{
-				await foreach (Attachment attachment in GetAttachmentsV2Async(ns, cb, cancellationToken).Prefetch(_settings.CurrentValue.PrefetchCount, cancellationToken))
+				await foreach (Attachment attachment in GetAttachmentsV2Async(ns, cb, cancellationToken))
 				{
 					yield return attachment;
 				}
@@ -137,60 +137,72 @@ namespace Jupiter.Implementation
 				{
 					List<CbField> fields = new List<CbField>();
 					parent.IterateAttachments(field => fields.Add(field));
-					
-					foreach (CbField field in fields)
+
+					foreach (CbField[] chunkedFields in fields.Chunk(_settings.CurrentValue.ChunkSize))
 					{
-						IoHash attachmentHash = field.AsAttachment();
-
-						if (field.IsBinaryAttachment())
+						List<Attachment> foundAttachments = new List<Attachment>();
+						await Parallel.ForEachAsync(chunkedFields, cancellationToken, async (field, token) =>
 						{
-							ContentId? contentId = null;
-							BlobId[]? resolvedBlobs = null;
-							BlobId? blobIdentifier = null;
-							bool wasContentId = false;
-							try
-							{
-								(contentId, resolvedBlobs) = await ResolveContentIdAsync(ns, ContentId.FromIoHash(attachmentHash), cancellationToken);
-								blobIdentifier = contentId.AsBlobIdentifier();
-								wasContentId = !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blobIdentifier));
-							}
-							catch (InvalidContentIdException)
-							{
-								resolvedBlobs = null;
-							}
-							catch (BlobNotFoundException e)
-							{
-								unresolvedBlobReferences.Add(e.Blob);
-							}
+							IoHash attachmentHash = field.AsAttachment();
 
-							if (wasContentId && resolvedBlobs != null)
+							if (field.IsBinaryAttachment())
 							{
-								yield return new ContentIdAttachment(contentId!, resolvedBlobs);
+								ContentId? contentId = null;
+								BlobId[]? resolvedBlobs = null;
+								BlobId? blobIdentifier = null;
+								bool wasContentId = false;
+								try
+								{
+									(contentId, resolvedBlobs) = await ResolveContentIdAsync(ns, ContentId.FromIoHash(attachmentHash), cancellationToken);
+									blobIdentifier = contentId.AsBlobIdentifier();
+									wasContentId = !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blobIdentifier));
+								}
+								catch (InvalidContentIdException)
+								{
+									resolvedBlobs = null;
+								}
+								catch (BlobNotFoundException e)
+								{
+									unresolvedBlobReferences.Add(e.Blob);
+								}
+
+								if (wasContentId && resolvedBlobs != null)
+								{
+									foundAttachments.Add(new ContentIdAttachment(contentId!, resolvedBlobs));
+								}
+								else
+								{
+									foundAttachments.Add(new BlobAttachment(blobIdentifier!));
+								}
+							}
+							else if (field.IsObjectAttachment())
+							{
+
+								BlobId blobIdentifier = BlobId.FromIoHash(attachmentHash);
+								foundAttachments.Add(new ObjectAttachment(blobIdentifier));
+								
+								try
+								{
+									CbObject childBinaryObject = await ParseCompactBinaryAttachmentAsync(ns, blobIdentifier, cancellationToken);
+									objectsToVisit.Enqueue(childBinaryObject);
+								}
+								catch (BlobNotFoundException e)
+								{
+									unresolvedBlobReferences.Add(e.Blob);
+								}
 							}
 							else
 							{
-								yield return new BlobAttachment(blobIdentifier!);
+								throw new NotImplementedException($"Unknown attachment type for field {field}");
 							}
-						}
-						else if (field.IsObjectAttachment())
+						});
+
+						// using a parallel foreach above and consuming the results here means we do not stream the attachments as they are found instead we chunk the fields into pieces and stream the attachments for each piece while still going wide within the chunk
+
+						foreach (Attachment attachment in foundAttachments)
 						{
-							BlobId blobIdentifier = BlobId.FromIoHash(attachmentHash);
-							yield return new ObjectAttachment(blobIdentifier);
-					
-							try
-							{
-								CbObject childBinaryObject = await ParseCompactBinaryAttachmentAsync(ns, blobIdentifier, cancellationToken);
-								objectsToVisit.Enqueue(childBinaryObject);
-							}
-							catch (BlobNotFoundException e)
-							{
-								unresolvedBlobReferences.Add(e.Blob);
-							}
-						}
-						else
-						{
-							throw new NotImplementedException($"Unknown attachment type for field {field}");
-						}
+							yield return attachment;
+						}	
 					}
 				}
 			}
@@ -485,7 +497,7 @@ namespace Jupiter.Implementation
 	public class ReferenceResolverSettings
 	{
 		public bool UseV2ReferenceResolving { get; set; } = false;
-		public int PrefetchCount { get; set; } = 64;
+		public int ChunkSize { get; set; } = 64;
 	}
 
 	public class PartialReferenceResolveException : Exception
