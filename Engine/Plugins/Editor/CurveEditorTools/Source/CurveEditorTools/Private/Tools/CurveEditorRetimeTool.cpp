@@ -468,6 +468,8 @@ void FCurveEditorRetimeTool::OnDragStart()
 			FCurveModel* CurveModel = CurveEditor->FindCurve(CurveID);
 			check(CurveModel);
 
+			CurveModel->Modify();
+
 			FPreDragChannelData& ChannelData = ResizeData.CurveChannels[ResizeData.CurveChannels.Emplace(CurveID)];
 
 			// Get all Key Handles
