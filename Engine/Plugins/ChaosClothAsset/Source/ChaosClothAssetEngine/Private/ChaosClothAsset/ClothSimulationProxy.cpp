@@ -179,18 +179,47 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CompleteParallelSimulation_GameThread();
 	}
 	
-	void FClothSimulationProxy::PreSolveProxy(const float DeltaTime)
+	bool FClothSimulationProxy::SetupSimulationData(float DeltaTime)
 	{
-		SetupSimulationData(DeltaTime);
+		PreProcess_GameThread(DeltaTime);
+		PreSimulate_GameThread(DeltaTime);
+		PostProcess_GameThread();
+		return bIsSimulating;
 	}
 
-	bool FClothSimulationProxy::SetupSimulationData(float DeltaTime)
+	void FClothSimulationProxy::PreProcess_GameThread(float DeltaTime)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
 
-		// Fill a new context, note the context is also needed when the simulation is suspended
+		// Set bIsSimulating to its default value, this will be changed in PreSimulate_GameThread if the simulation ever runs
+		bIsSimulating = false;
+
+		// Fill a new context, note the context is also needed when the simulation is suspended or playing back the cache
 		constexpr bool bIsInitializationFalse = false;
 		FillSimulationContext(DeltaTime, bIsInitializationFalse);
+
+		// Check whether the solver should be enabled for caching purpose
+		const bool bShouldEnableSolver = ShouldEnableSolver(Solver->GetEnableSolver());  // Note: needs to be called after filling the context
+		Solver->SetEnableSolver(bShouldEnableSolver);
+
+		// If a cache is provided, then read it now in the Tick function
+		if (!bShouldEnableSolver && ClothSimulationContext->CacheData.HasData())
+		{
+			// Tick with the solver disabled to read the sim from the cache, the simulation won't be called
+			Tick();
+		}
+	}
+
+	bool FClothSimulationProxy::PreSimulate_GameThread(float DeltaTime)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
+
+		// Check if it is playing the cache back
+		const bool bIsSolverEnabled = Solver->GetEnableSolver();
+		if (!bIsSolverEnabled && ClothSimulationContext->CacheData.HasData())
+		{
+			return false;
+		}
 
 		// Check that the render mesh current LOD isn't just fully skinned
 		const int32 LodIndex = ClothSimulationContext->LodIndex;
@@ -200,78 +229,84 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			!ClothAsset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
 			!ClothAsset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
 		{
-			return false; // Not Simulating
+			return false;
 		}
 
-		// Check whether the solver should be enabled for caching purpose
-		const bool bShouldEnableSolver = ShouldEnableSolver(Solver->GetEnableSolver());
-		Solver->SetEnableSolver(bShouldEnableSolver);
-
-		// Prepare the solver task
-		const bool bUseCache = ClothSimulationContext->CacheData.HasData();
-		const bool bCreateParallelTask = (DeltaTime > 0.f && !ClothComponent.IsSimulationSuspended()) || bUseCache;
-		if (bCreateParallelTask)
+		// Check whether there some actual simulation needs to happen
+		bIsSimulating = (DeltaTime > 0.f && !ClothComponent.IsSimulationSuspended() && bIsSolverEnabled);
+		if (!bIsSimulating)
 		{
-			if (bShouldEnableSolver)
-			{
-				// Update the config properties
-				InitializeConfigs();
-
-				// Update world forces
-				if (UWorld* const World = ClothComponent.GetWorld())
-				{
-					if (UPhysicsFieldComponent* const PhysicsField = World->PhysicsField)
-					{
-						const FBox BoundingBox = CalculateBounds_AnyThread().GetBox().TransformBy(ClothComponent.GetComponentTransform());
-
-						PhysicsField->FillTransientCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetTransientCommands());
-						PhysicsField->FillPersistentCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetPersistentCommands());
-					}
-				}
-
-				// Update external collision sources
-				CollisionSourcesProxy->ExtractCollisionData();
-			}
-
-			return true;  // Simulating
+			return false;
 		}
 
-		// It still needs to write back to the GT cache as the context has changed
-		UpdateClothLODs();
-		if (ClothComponent.IsSimulationEnabled())
+		// Update the config properties
+		InitializeConfigs();
+
+		// Update world forces
+		if (UWorld* const World = ClothComponent.GetWorld())
+		{
+			if (UPhysicsFieldComponent* const PhysicsField = World->PhysicsField)
+			{
+				const FBox BoundingBox = CalculateBounds_AnyThread().GetBox().TransformBy(ClothComponent.GetComponentTransform());
+
+				PhysicsField->FillTransientCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetTransientCommands());
+				PhysicsField->FillPersistentCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetPersistentCommands());
+			}
+		}
+
+		// Update external collision sources
+		CollisionSourcesProxy->ExtractCollisionData();
+
+		return bIsSimulating;
+	}
+
+	void FClothSimulationProxy::PostSimulate_GameThread()
+	{
+		if (bIsSimulating)
 		{
 			WriteSimulationData();
 		}
-		else
-		{
-			CurrentSimulationData.Reset();
-		}
-
-		return false;  // Not simulating
 	}
 
-	bool FClothSimulationProxy::PreSimulate_GameThread(float DeltaTime)
+	void FClothSimulationProxy::PostProcess_GameThread()
 	{
-		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
-
-		const bool bIsSimulating = SetupSimulationData(DeltaTime);
-		if(bIsSimulating && ClothSimulationContext->CacheData.HasData())
+		if (!bIsSimulating)
 		{
-			// Start the the cloth simulation thread only when reading cache
-			ParallelTask = TGraphTask<FClothSimulationProxyParallelTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this);
+			// Take care of the LOD switching, as the simulation won't do it
+			UpdateClothLODs();
+
+			// If the simulation is enabled, then it is suspended or reading from cache and the simulation data still needs updating (transforms and LODs)
+			if (ClothComponent.IsSimulationEnabled())
+			{
+				WriteSimulationData();
+			}
+			else
+			{
+				CurrentSimulationData.Reset();
+			}
 		}
-		return bIsSimulating;
 	}
 
 	bool FClothSimulationProxy::Tick_GameThread(float DeltaTime)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
 
-		const bool bIsSimulating = SetupSimulationData(DeltaTime);
-		if(bIsSimulating)
+		PreProcess_GameThread(DeltaTime);
+		PreSimulate_GameThread(DeltaTime);
+
+		if (bIsSimulating)
 		{
 			// Start the the cloth simulation thread
 			ParallelTask = TGraphTask<FClothSimulationProxyParallelTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this);
+
+			// Note: Post simulate and post process will be handled when the parallel task completes
+		}
+		else
+		{
+			// The post simulate doesn't do much right now, but better still call it for completion in case it one day does
+			PostSimulate_GameThread();
+			// The post process only happens when there isn't any simulation
+			PostProcess_GameThread();
 		}
 		return bIsSimulating;
 	}
@@ -433,7 +468,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ParallelTask.SafeRelease();
 
 			// Write back to the GT cache
-			WriteSimulationData();
+			PostSimulate_GameThread();
+			PostProcess_GameThread();
 		}
 	}
 

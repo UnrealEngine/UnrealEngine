@@ -204,6 +204,7 @@ protected:
 	virtual void WriteToSimulation(const float DeltaTime, const bool bAsyncTask) override;
 	virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;
 	virtual void PreProcessSimulation(const float DeltaTime) override;
+	virtual void PostProcessSimulation(const float DeltaTime) override;
 	// End IDataflowPhysicsSolverInterface overrides
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */

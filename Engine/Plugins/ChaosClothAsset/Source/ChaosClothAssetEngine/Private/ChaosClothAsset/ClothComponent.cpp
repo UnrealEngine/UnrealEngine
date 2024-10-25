@@ -263,10 +263,8 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 	// Make sure that the previous frame simulation has completed
 	HandleExistingParallelSimulation();
 	
-	if(!SimulationAsset.DataflowAsset)
+	if (!SimulationAsset.DataflowAsset)
 	{
-		// < This would be the right place to update the preset/use an interactor, ...etc.
-
 		// Update the proxy and start the simulation parallel task
 		StartNewParallelSimulation(DeltaTime);
 
@@ -644,13 +642,22 @@ void UChaosClothComponent::ResetSimulationProxy()
 	ClothSimulationProxy.Reset();
 }
 
+void UChaosClothComponent::PreProcessSimulation(const float DeltaTime)
+{
+	if (ClothSimulationProxy.IsValid())
+	{
+		ClothSimulationProxy->PreProcess_GameThread(DeltaTime);
+	}
+}
+
 void UChaosClothComponent::WriteToSimulation(const float DeltaTime, const bool bAsyncTask)
 {
 	if (ClothSimulationProxy.IsValid())
 	{
 		const bool bIsSimulating = ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
-		const int32 CurrentLOD = GetPredictedLODLevel();
 
+		// Clear property dirty flags
+		const int32 CurrentLOD = GetPredictedLODLevel();
 		if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
 		{
 			CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
@@ -658,19 +665,19 @@ void UChaosClothComponent::WriteToSimulation(const float DeltaTime, const bool b
 	}
 }
 
-void UChaosClothComponent::PreProcessSimulation(const float DeltaTime)
-{
-	if (ClothSimulationProxy.IsValid() && ClothSimulationProxy->HasCacheData())
-	{
-		WriteToSimulation(DeltaTime, false);
-	}
-}
-
-void UChaosClothComponent::ReadFromSimulation(const float DeltaTime, const bool bAsyncTask)
+void UChaosClothComponent::ReadFromSimulation(const float /*DeltaTime*/, const bool /*bAsyncTask*/)
 {
 	if (ClothSimulationProxy.IsValid())
 	{
 		ClothSimulationProxy->PostSimulate_GameThread();
+	}
+}
+
+void UChaosClothComponent::PostProcessSimulation(const float /*DeltaTime*/)
+{
+	if (ClothSimulationProxy.IsValid())
+	{
+		ClothSimulationProxy->PostProcess_GameThread();
 	}
 }
 

@@ -59,11 +59,14 @@ namespace UE::Chaos::ClothAsset
 		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
 		void CompleteParallelSimulation_GameThread();
 
-		/** write simulation data back onto GT after the simulation is done */
-		void PostSimulate_GameThread() {WriteSimulationData();}
-		
-		/** setup simulation data from GT before the simulation starts */
+		/** Prepare the proxy before the simulation is setup. For specialized usage when not calling Tick_GameThread. */
+		void PreProcess_GameThread(float DeltaTime);
+		/** Prepare the simulation data. For specialized usage when not calling Tick_GameThread. */
         bool PreSimulate_GameThread(float DeltaTime);
+		/** Write data back onto the game thread once the simulation is done. For specialized usage when not calling Tick_GameThread. */
+		void PostSimulate_GameThread();
+		/** Post setup, required for when the simulation didn't run. For specialized usage when not calling Tick_GameThread. */
+		void PostProcess_GameThread();
 
 		/**
 		 * Return a map of all simulation data as used by the skeletal rendering code.
@@ -89,11 +92,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		float GetLinearSolveError() const { return LastLinearSolveError; }
 		float GetSimulationTime() const { return SimulationTime; }
 		bool IsTeleported() const { return bIsTeleported; }
+		UE_DEPRECATED(5.6, "CacheData is reset after the context is updated, making this method unreliable.")
 		bool HasCacheData() const { return CacheData.IsValid(); }
 
 	protected:
 		void Tick();
 		void WriteSimulationData();
+		UE_DEPRECATED(5.6, "Use PreProcess_GameThread, PreSimulate_GameThread, PostSimulate_GameThread, and PostProcess_GameThread instead.")
 		bool SetupSimulationData(float DeltaTime);
 		void InitializeConfigs();
 		void FillSimulationContext(float DeltaTime, bool bIsInitialization = false);
@@ -103,8 +108,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		void UpdateClothLODs();
 
 		// Begin FDataflowPhysicsSolverProxy overrides
-		virtual void AdvanceSolverDatas(const float DeltaTime) override {Tick();}
-		virtual void PreSolveProxy(const float DeltaTime);
+		virtual void AdvanceSolverDatas(const float DeltaTime) override
+		{
+			Tick();
+		}
 		// End FDataflowPhysicsSolverProxy overrides
 
 		// Internal physics thread object
@@ -166,6 +173,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Cached value of the MaxPhysicsDeltaTime setting for the life of this proxy
 		const float MaxDeltaTime;
+
+		// Whether the proxy has been running the simulation, for internal use only
+		bool bIsSimulating;
 	};
 
 #if !defined(CHAOS_TRANSFORM_CLOTH_SIMUL_DATA_ISPC_ENABLED_DEFAULT)
