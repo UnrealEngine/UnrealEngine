@@ -784,6 +784,7 @@ void UMetaSoundBuilderDocument::OnFinishActiveBuilder()
 
 FMetaSoundFrontendDocumentBuilder::FMetaSoundFrontendDocumentBuilder(TScriptInterface<IMetaSoundDocumentInterface> InDocumentInterface, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> InDocumentDelegates, bool bPrimeCache)
 	: DocumentInterface(InDocumentInterface)
+	, BuildPageID(Metasound::Frontend::DefaultPageID)
 {
 	BeginBuilding(InDocumentDelegates, bPrimeCache);
 }
@@ -3012,6 +3013,38 @@ bool FMetaSoundFrontendDocumentBuilder::TransformTemplateNodes()
 void FMetaSoundFrontendDocumentBuilder::BeginBuilding(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates, bool bPrimeCache)
 {
 	using namespace Metasound::Frontend;
+
+	if (DocumentInterface)
+	{
+		// Potentially at cook and runtime, the default graph may have been cooked away,
+		// so initialize build page to a valid page ID if possible. On initial construction,
+		// it may be possible the default graph has yet to be initialized, so don't error if
+		// default page graph has yet to be created (BuildPageID is then left as ctor Default
+		// PageID).
+		const FMetasoundFrontendDocument& Document = DocumentInterface->GetConstDocument();
+		bool bPageIDSet = false;
+		Document.RootGraph.IterateGraphPages([&bPageIDSet, this](const FMetasoundFrontendGraph& Graph)
+		{
+			if (Graph.PageID == Metasound::Frontend::DefaultPageID)
+			{
+				bPageIDSet = true;
+				BuildPageID = Graph.PageID;
+			}
+			else if (!bPageIDSet)
+			{
+				BuildPageID = Graph.PageID;
+			}
+		});
+
+		if (UE_LOG_ACTIVE(LogMetaSound, VeryVerbose))
+		{
+			FTopLevelAssetPath DebugPath;
+			if (DebugPath.TrySetPath(DocumentInterface.GetObject()))
+			{
+				UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundFrontendDocumentBuilder::BeginBuilding for asset '%s': BuildPageID initialized to '%s'"), *DebugPath.ToString(), *BuildPageID.ToString());
+			}
+		}
+	}
 
 	if (Delegates.IsValid())
 	{

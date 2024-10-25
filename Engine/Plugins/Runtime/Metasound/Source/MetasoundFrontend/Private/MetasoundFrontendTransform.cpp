@@ -7,6 +7,7 @@
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "MetasoundAccessPtr.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentController.h"
@@ -600,6 +601,15 @@ namespace Metasound
 			{
 				if (bIsPreset)
 				{
+#if WITH_EDITORONLY_DATA
+					// This call to FindOrBeginBuilding is a bit of a hack to guarantee instantiation of the referenced graph's builder while
+					// using the deprecated controllers to rebuild the preset root graph.  This is needed in case the referenced graph implements
+					// page data as the builder is required to resolve the correct graph data used to rebuild the preset.  Once the rebuild transform
+					// is migrated to the Builder API, this will no longer be necessary.
+					TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = PresetReferencedMetaSoundAsset->GetOwningAsset();
+					FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(RefDocInterface);
+#endif // WITH_EDITORONLY_DATA
+
 					bDidEdit |= FRebuildPresetRootGraph(PresetReferencedMetaSoundAsset->GetDocumentHandle()).Transform(InDocument);
 					if (bDidEdit)
 					{
