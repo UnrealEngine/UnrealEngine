@@ -147,6 +147,10 @@ public:
 	TObjectPtr<AActor> GetPreviewActor() { return PreviewActor; }
 	const TObjectPtr<AActor> GetPreviewActor() const { return PreviewActor; }
 
+	/** LOD for preview actor components */
+	void SetPreviewLOD(int32 InLOD);
+	int32 GetPreviewLOD() const;
+
 private:
 
 	/** Bind the scene selection to the components */
@@ -175,6 +179,8 @@ private:
 
 	/** Handle for the delegate */
 	FDelegateHandle OnObjectsReinstancedHandle;
+
+	int32 CurrentPreviewLOD = INDEX_NONE;
 };
 
 

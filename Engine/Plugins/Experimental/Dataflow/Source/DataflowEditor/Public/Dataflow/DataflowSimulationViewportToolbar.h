@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -27,6 +27,11 @@ private:
 	TWeakPtr<SDataflowSimulationViewport> EditorViewport;
 
 	TSharedRef<SWidget> MakeToolBar(const TSharedPtr<FExtender> InExtenders) const;
+
+	EVisibility LODButtonVisibility() const;
+	FText LODButtonLabel() const;
+	int32 NumLODs() const;
+	TSharedRef<SWidget> MakeLODMenu() const;
 
 	TSharedPtr<FUICommandList> CommandList;
 	TSharedPtr<FExtender> Extenders;

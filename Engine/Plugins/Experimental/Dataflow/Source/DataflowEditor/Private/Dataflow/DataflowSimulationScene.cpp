@@ -183,6 +183,8 @@ void FDataflowSimulationScene::BindSceneSelection()
 
 void FDataflowSimulationScene::CreateSimulationScene()
 {
+	const int32 PreviewLOD = GetPreviewLOD();
+
 	if(SimulationGenerator && SceneDescription && SceneDescription->BlueprintClass && GetWorld())
 	{
 		SimulationGenerator->SetCacheParams(SceneDescription->CacheParams);
@@ -205,6 +207,8 @@ void FDataflowSimulationScene::CreateSimulationScene()
 
 	// update the selection binding since we are constantly editing the graph
 	BindSceneSelection();
+
+	SetPreviewLOD(PreviewLOD);
 }
 
 void FDataflowSimulationScene::UpdateSimulationCache()
@@ -213,6 +217,28 @@ void FDataflowSimulationScene::UpdateSimulationCache()
 	{
 		SimulationGenerator->RequestGeneratorAction(UE::Dataflow::EDataflowGeneratorActions::StartGenerate);
 	}
+}
+
+void FDataflowSimulationScene::SetPreviewLOD(int32 InLOD)
+{
+	CurrentPreviewLOD = InLOD;
+
+	if (PreviewActor)
+	{
+		PreviewActor->ForEachComponent<UActorComponent>(true, [this](UActorComponent* Component)
+		{
+			if (ILODSyncInterface* const LODInterface = Cast<ILODSyncInterface>(Component))
+			{
+				LODInterface->SetForceStreamedLOD(CurrentPreviewLOD);
+				LODInterface->SetForceRenderedLOD(CurrentPreviewLOD);
+			}
+		});
+	}
+}
+
+int32 FDataflowSimulationScene::GetPreviewLOD() const
+{
+	return CurrentPreviewLOD;
 }
 
 void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
