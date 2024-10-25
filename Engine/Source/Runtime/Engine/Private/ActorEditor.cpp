@@ -1913,6 +1913,7 @@ bool AActor::SupportsDataLayerType(TSubclassOf<UDataLayerInstance> InDataLayerTy
 	return (!bIsLevelNotPartitioned &&
 		!bHasComponentForceActorNoDataLayers &&
 		bActorTypeSupportsDataLayerType &&
+		IsPackageExternal() &&
 		!FActorEditorUtils::IsABuilderBrush(this) &&
 		!GetClass()->GetDefaultObject<AActor>()->bHiddenEd);
 }
