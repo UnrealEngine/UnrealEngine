@@ -23,7 +23,6 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInsightsTestUtils::FInsightsTestUtils(FAutomationTestBase* InTest) :
@@ -412,4 +411,24 @@ FString FInsightsTestUtils::FInsightsTestUtils::GetUTSPath() const
 	}
 
 	return EntireUTSPath;
+}
+
+const TArray<FString>& FInsightsTestUtils::GetDefaultTraceChannels()
+{
+	static TArray<FString> DefaultTraceChannels;
+	if (DefaultTraceChannels.IsEmpty())
+	{
+		FString DefaultChannelList;
+		auto GetDefaultPreset = [&DefaultChannelList](const FTraceAuxiliary::FChannelPreset& Preset)
+			{
+				if (FString(Preset.Name) == TEXT("Default"))
+				{
+					DefaultChannelList = Preset.ChannelList;
+				}
+				return FTraceAuxiliary::EEnumerateResult::Stop;
+			};
+		FTraceAuxiliary::EnumerateFixedChannelPresets(GetDefaultPreset);
+		DefaultChannelList.ParseIntoArray(DefaultTraceChannels, TEXT(","));
+	}
+	return DefaultTraceChannels;
 }
