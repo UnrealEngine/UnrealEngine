@@ -865,57 +865,57 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 						return;
 					}
 
-					if (ChangeType & EPropertyChangeType::ValueSet)
+					switch(ChangeType)
 					{
+					case EPropertyChangeType::ValueSet:
 						checkf(ArrayIndex != INDEX_NONE, TEXT("ValueSet change type should have associated indexes"));
-					}
-
-					if (ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::Unspecified))
-					{
-						if (ArrayIndex != INDEX_NONE)
+						// Intentional fall thru
+					case EPropertyChangeType::Unspecified:
 						{
-							// Overriding a single entry in the array
-							ArrayRemoveImpl();
+							if (ArrayIndex != INDEX_NONE)
+							{
+								// Overriding a single entry in the array
+								ArrayRemoveImpl();
+								ArrayAddImpl();
+							}
+							else
+							{
+								ArrayReplace();
+							}
+							return;
+						}
+					case EPropertyChangeType::ArrayAdd:
+						{
 							ArrayAddImpl();
+							return;
 						}
-						else
+					case EPropertyChangeType::ArrayRemove:
 						{
-							ArrayReplace();
-						}
-						return;
-					}
-
-					if (ChangeType & EPropertyChangeType::ArrayAdd)
-					{
-						ArrayAddImpl();
-						return;
-					}
-
-					if (ChangeType & EPropertyChangeType::ArrayRemove)
-					{
-						ArrayRemoveImpl();
-						return;
-					}
-			
-					if (ChangeType & EPropertyChangeType::ArrayClear)
-					{
-						checkf(ArrayIndex == INDEX_NONE, TEXT("ArrayClear change type should not have associated indexes"));
-
-						for (int i = 0; i < PreEditSubObjectsArrayHelper.Num(); ++i)
-						{
-							ArrayIndex = i;
 							ArrayRemoveImpl();
+							return;
 						}
-						return;
-					}
-			
-					if (ChangeType & EPropertyChangeType::ArrayMove)
-					{
-						UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
-						return;
-					}
+					case EPropertyChangeType::ArrayClear:
+						{
+							checkf(ArrayIndex == INDEX_NONE, TEXT("ArrayClear change type should not have associated indexes"));
 
-					UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));
+							for (int i = 0; i < PreEditSubObjectsArrayHelper.Num(); ++i)
+							{
+								ArrayIndex = i;
+								ArrayRemoveImpl();
+							}
+							return;
+						}
+					case EPropertyChangeType::ArrayMove:
+						{
+							UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+							return;
+						}
+					default:
+						{
+							UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));
+							break;
+						}
+					}
 				}
 				// Can only forward to subobject if we have a valid index
 				else if (ArrayHelper.IsValidIndex(ArrayIndex))
@@ -1080,63 +1080,57 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			if (ChangeType & EPropertyChangeType::ValueSet)
+			switch (ChangeType)
 			{
+			case EPropertyChangeType::ValueSet:
 				checkf(LogicalMapIndex != INDEX_NONE, TEXT("ValueSet change type should have associated indexes"));
-			}
-
-			if (ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::Unspecified))
-			{
-				if(LogicalMapIndex != INDEX_NONE)
+				// Intentional fall thru
+			case EPropertyChangeType::Unspecified:
 				{
-					// Overriding a single entry in the map
-					MapRemoveImpl();
+					if(LogicalMapIndex != INDEX_NONE)
+					{
+						// Overriding a single entry in the map
+						MapRemoveImpl();
+						MapAddImpl();
+					}
+					else
+					{
+						MapReplace();
+					}
+					return;
+				}
+			case EPropertyChangeType::ArrayAdd:
+				{
 					MapAddImpl();
+					return;
 				}
-				else
+			case EPropertyChangeType::ArrayRemove:
 				{
-					MapReplace();
-				}
-				return;
-			}
-
-			if (ChangeType & EPropertyChangeType::ArrayAdd)
-			{
-				MapAddImpl();
-				return;
-			}
-
-			if (ChangeType & EPropertyChangeType::ArrayRemove)
-			{
-				MapRemoveImpl();
-				return;
-			}
-			
-			if (ChangeType & EPropertyChangeType::ArrayClear)
-			{
-				checkf(InternalPreEditMapIndex == INDEX_NONE, TEXT("ArrayClear change type should not have associated indexes"));
-
-				for (FScriptMapHelper::FIterator It(PreEditMapHelper); It; ++It)
-				{
-					InternalPreEditMapIndex = It.GetInternalIndex();
 					MapRemoveImpl();
+					return;
 				}
-				return;
-			}
-			
-			if (ChangeType & EPropertyChangeType::ArrayMove)
-			{
-				UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
-				return;
-			}
+			case EPropertyChangeType::ArrayClear:
+				{
+					checkf(InternalPreEditMapIndex == INDEX_NONE, TEXT("ArrayClear change type should not have associated indexes"));
 
-			if (ChangeType & EPropertyChangeType::ArrayAdd)
-			{
-				MapAddImpl();
-				return;
+					for (FScriptMapHelper::FIterator It(PreEditMapHelper); It; ++It)
+					{
+						InternalPreEditMapIndex = It.GetInternalIndex();
+						MapRemoveImpl();
+					}
+					return;
+				}
+			case EPropertyChangeType::ArrayMove:
+				{
+					UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+					return;
+				}
+			default:
+				{
+					UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));
+					break;
+				}
 			}
-
-			UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));;
 		}
 		// Can only forward to subobject if we have a valid index
 		else if (MapHelper.IsValidIndex(InternalMapIndex))
