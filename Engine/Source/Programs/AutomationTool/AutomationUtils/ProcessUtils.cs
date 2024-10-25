@@ -877,6 +877,30 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Returns true if the given application executable is located withing the engine directory (as defined by CmdEnv.LocalRoot).
+		/// This check may not be perfectly accurate because it only relies on the string paths.
+		/// </summary>
+		/// <param name="App"></param>
+		/// <returns></returns>
+		private static bool IsEngineExecutable(string App)
+		{
+			if (!Path.IsPathFullyQualified(App))
+			{
+				App = WhichApp(App);
+
+				if (App == null)
+				{
+					return false;
+				}
+			}
+
+			string NormalizedRoot = ConvertSeparators(PathSeparator.Default, Path.GetFullPath(CmdEnv.LocalRoot));
+			string NormalizedApp  = ConvertSeparators(PathSeparator.Default, Path.GetFullPath(App));
+
+			return NormalizedApp.StartsWith(NormalizedRoot);
+		}
+
+		/// <summary>
 		/// Runs external program.
 		/// </summary>
 		/// <param name="App">Program filename.</param>
@@ -924,6 +948,23 @@ namespace AutomationTool
 			if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand))
 			{
 				LogWithVerbosity(SpewVerbosity,"Running: " + App + " " + (String.IsNullOrEmpty(CommandLine) ? "" : CommandLine));
+			}
+
+			if (!IsEngineExecutable(App))
+			{
+				Dictionary<string, string> FinalEnv = (Env != null) ? new Dictionary<string, string>(Env) : new Dictionary<string, string>();
+			
+				// We're clearing DOTNET_* for any external programs to avoid enforcing our version of .NET
+				// on applications that may not be compatible with it e.g. requiring a newer version that may be
+				// installed on the system as part of their installer.
+				FinalEnv["DOTNET_ROOT"] = "";
+				FinalEnv["DOTNET_MULTILEVEL_LOOKUP"] = "";
+				FinalEnv["DOTNET_ROLL_FORWARD"] = "";
+
+				// Clearing our variable as well to make sure that if the spawned tool ends up calling our .bat files, we will reinitialize the envvars.
+				FinalEnv["UE_DOTNET_VERSION"] = "";
+
+				Env = FinalEnv;					
 			}
 
 			bool bUseShellExecute = Options.HasFlag(ERunOptions.UseShellExecute);
