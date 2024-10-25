@@ -1981,6 +1981,13 @@ FString UMaterialExpression::GetDescription() const
 	TArray<FString> Captions;
 	GetCaption(Captions);
 
+	// Guard against GetCaption() implementations not populating the array
+	if (Captions.IsEmpty())
+	{
+		UMaterialExpression::GetCaption(Captions);
+		check(!Captions.IsEmpty());
+	}
+
 	if (Captions.Num() > 1)
 	{
 		FString Result = Captions[0];
