@@ -45,9 +45,20 @@ public:
 	// Called to determine the plugin URL for a given known Plugin. Can be used if the policy wants to deliver non file based URLs.
 	virtual bool GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
+	UE_DEPRECATED(5.6, "Replaced with IsPluginAllowed(PluginURL, OutReason).")
+	virtual bool IsPluginAllowed(const FString& PluginURL) const { return true; }
 	// Called to determine if a plugin is allowed to be loaded or not
 	// (e.g., when doing a fast cook a game might want to disable some or all game feature plugins)
-	virtual bool IsPluginAllowed(const FString& PluginURL) const { return true; }
+	virtual bool IsPluginAllowed(const FString& PluginURL, FString* OutReason) const 
+	{ 
+		if (OutReason)
+		{
+			OutReason = {};
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsPluginAllowed(PluginURL); 
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	// Called to resolve plugin dependencies, will successfully return an empty string if a dependency is not a GFP.
 	// This may be called with file protocol for built-in plugins in some cases, even if a different protocol is used at runtime.
