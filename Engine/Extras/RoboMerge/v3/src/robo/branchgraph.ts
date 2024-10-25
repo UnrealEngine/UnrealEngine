@@ -54,6 +54,7 @@ if (botname === '__TEST__') {
 	private propagateBotPropertiesToNodes() {
 		const propertiesToPropagate: [keyof BotConfig, keyof NodeOptions, ConfigBlendMode | null][] = [
 			['excludeAuthors', 'excludeAuthors', 'override'],
+			['excludeDescriptions', 'excludeDescriptions', 'override'],
 			['badgeUrlOverride', 'badgeUrlOverride', 'override']
 		]
 
@@ -88,6 +89,7 @@ if (botname === '__TEST__') {
 			['disallowSkip', 'disallowSkip', null],
 			['incognitoMode', 'incognitoMode', null],
 			['excludeAuthors', 'excludeAuthors', 'override'],
+			['excludeDescriptions', 'excludeDescriptions', 'override'],
 			['integrationWindow', 'integrationWindow', null],
 			['invertIntegrationWindow', 'invertIntegrationWindow', null],
 		]

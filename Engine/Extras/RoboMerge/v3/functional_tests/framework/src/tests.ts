@@ -17,6 +17,8 @@ import { ExclusiveCheckout } from './tests/exclusive-checkout'
 import { ExclusiveCheckoutUnlock } from './tests/exclusive-checkout-unlock'
 import { ExcludeAuthors } from './tests/exclude-authors'
 import { ExcludeAuthorsPerEdge } from './tests/exclude-authors-per-edge'
+import { ExcludeDescriptions } from './tests/exclude-descriptions'
+import { ExcludeDescriptionsPerEdge } from './tests/exclude-descriptions-per-edge'
 import { ForwardCommands, ForwardCommands2 } from './tests/forward-commands'
 import { Ignore } from './tests/ignore'
 import { ImplicitCommands } from './tests/implicit-commands'
@@ -219,7 +221,9 @@ async function go() {
 
 		new PostToAdditionalChannel(p4),
 		new BranchspecTest(p4),
-		new ExclusiveCheckoutUnlock(p4)
+		new ExclusiveCheckoutUnlock(p4),
+		new ExcludeDescriptions(p4),
+		new ExcludeDescriptionsPerEdge(p4) // 50
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

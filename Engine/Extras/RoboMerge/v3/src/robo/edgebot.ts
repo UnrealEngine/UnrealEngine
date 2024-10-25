@@ -170,6 +170,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	get excludedAuthors() {
 		return this.options.excludeAuthors || []
 	}
+	get excludedDescriptions() {
+		return this.options.excludeDescriptions || []
+	}
 	protected get logger() {
 		return this.edgeBotLogger
 	}
@@ -1076,6 +1079,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		status.disallowSkip = this.options.disallowSkip
 		status.incognitoMode = this.options.incognitoMode
 		status.excludeAuthors = this.options.excludeAuthors
+		status.excludeDescriptions = this.options.excludeDescriptions
 
 		return status as EdgeStatusFields
 	}

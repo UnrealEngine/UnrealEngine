@@ -20,6 +20,7 @@ export interface BotConfig {
 	triager: string | null
 	checkIntervalSecs: number
 	excludeAuthors: string[]
+	excludeDescriptions: string[]
 	emailOnBlockage: boolean
 	visibility: string[] | string
 	slackChannel: string
@@ -93,6 +94,7 @@ export const commonOptionFieldsPrototype = {
 	incognitoMode: false,
 
 	excludeAuthors: [] as string[], // if present, completely overrides BotConfig
+	excludeDescriptions: [] as string[], // if present, completely overrides BotConfig
 
 	// by default, specify when gate catch ups are allowed; can be inverted to disallow
 	integrationWindow: [] as IntegrationWindowPane[],
@@ -280,6 +282,7 @@ export class BranchDefs {
 			emailOnBlockage: true,
 			checkIntervalSecs: 30.0,
 			excludeAuthors: [],
+			excludeDescriptions: [],
 			visibility: ['fte'],
 			slackChannel: '',
 			reportToBuildHealth: false,

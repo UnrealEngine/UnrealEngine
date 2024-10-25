@@ -106,6 +106,7 @@ for both node and edge.
 |`disallowSkip`             |e |            | |Remove skip option from UI               | |
 |`emailOnBlockage`          |e |`true`      | |Email owners of conflicts?               | |
 |`excludeAuthors`           |e |            | |Skip changes by these authors, e.g. skip `buildmachine` commits| |
+|`excludeDescriptions`      |e |            | |Skip changes that contain these patterns in their description| |
 |`ignoreBranchspecs`        |e |            | |Where branchspecs specified, ignore for this edge| |
 |`incognitoMode`            |e |`false`     | |Terse description in committed changelists| |
 |`initialCL`                |e |            | |First run only: which CL start _after_   | |

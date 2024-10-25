@@ -114,6 +114,7 @@ export type EdgeStatusFields = BotStatusFields & {
 	disallowSkip: boolean
 	incognitoMode: boolean
 	excludeAuthors: string[]
+	excludeDescriptions: string[]
 
 	lastGoodCL?: number
 	lastGoodCLJobLink?: string

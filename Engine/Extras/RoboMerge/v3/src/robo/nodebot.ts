@@ -1951,14 +1951,28 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 							// let ignore and disregard cancel each other out here, but don't honour ignore here so we can validate it at the bottom of the function
 							const authorIsExcluded = edgeProperties && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
 
-							if (!authorIsExcluded || (flags.has('disregardexcludedauthors') && !flags.has('ignore'))) {
-								mergeActions.push(action)
-							}
-							else {
+							if (authorIsExcluded && (!flags.has('disregardexcludedauthors') || flags.has('ignore'))) {
 								// skip this one
 								const skipMessage = `Skipping CL ${info.cl} due to excluded author '${info.author}'`
 								this.nodeBotLogger.info(skipMessage)
+								continue
+							}
 
+							let descriptionIsExcluded = false
+							if (edgeProperties && edgeProperties.excludeDescriptions) {
+								for (const pattern of edgeProperties.excludeDescriptions) {
+									if (info.description.search(pattern) >= 0) {
+										//skip this one
+										const skipMessage = `Skipping CL ${info.cl} due to excluded description pattern '${pattern}'`
+										this.nodeBotLogger.info(skipMessage)
+										descriptionIsExcluded = true
+										break
+									}
+								}
+							}
+
+							if (!descriptionIsExcluded) { //TODO: consider disregard flag
+								mergeActions.push(action)
 							}
 						}
 

@@ -169,6 +169,7 @@ type RobomergeBranchOptions = {
 	incognitoMode: boolean
 
 	excludeAuthors: string[] // if present, completely overrides BotConfig
+	excludeDescriptions: string[] // if present, completely overrides BotConfig
 }
 
 export type RobomergeBranchSpec = Partial<RobomergeBranchOptions> & {
@@ -194,6 +195,7 @@ type EdgeOptionFields = {
 	terminal: boolean // changes go along terminal edges but no further
 
 	excludeAuthors: string[]
+	excludeDescriptions: string[]
 
 	// by default, specify when gate catch ups are allowed; can be inverted to disallow
 	integrationWindow: IntegrationWindowPane[]
@@ -1107,8 +1109,8 @@ export class P4Util {
 			.then(() => this.submit(client, `Adding file ${name}`))
 	}
 
-	static editFileAndSubmit(client: P4Client, name: string, newContent: string, robomergeCommand?: string) {
-		let commitMessage = `Edited file '${name}'`
+	static editFileAndSubmit(client: P4Client, name: string, newContent: string, robomergeCommand?: string, commitMessage?: string) {
+		commitMessage = commitMessage || `Edited file '${name}'`
 		if (robomergeCommand) {
 			commitMessage += '\n#robomerge ' + robomergeCommand
 		}
