@@ -676,7 +676,8 @@ void FRayTracingDynamicGeometryCollection::DispatchUpdates(FRHICommandList& RHIC
 				Cmd.ShaderBindings.SetParameters(BatchedParameters, &ShaderBindingState);
 				RHICmdList.SetBatchedShaderParameters(CurrentShader, BatchedParameters);
 
-				RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp<uint32>(Cmd.NumMaxVertices, 64), 1, 1);
+				const FIntVector NumWrappedThreadGroups = FComputeShaderUtils::GetGroupCountWrapped(Cmd.NumMaxVertices, 64);
+				RHICmdList.DispatchComputeShader(NumWrappedThreadGroups.X, NumWrappedThreadGroups.Y, NumWrappedThreadGroups.Z);
 			}
 
 			// Make sure buffers are readable again and disable UAV overlap.
