@@ -4,6 +4,8 @@
 #include "Editor.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 
+DEFINE_LOG_CATEGORY_STATIC(EditorWorldUtilsLog, Log, All);
+
 FScopedEditorWorld::FScopedEditorWorld()
 	: World(nullptr)
 	, PrevGWorld(nullptr)
@@ -73,6 +75,13 @@ UWorld* FScopedEditorWorld::GetWorld() const
 
 FScopedEditorWorld::~FScopedEditorWorld()
 {
+	// Ensure the editor's transaction system is reset to remove any lingering editor state changes when the ScopedEditorWorld is destroyed.
+	// This prevents issues with persistent state data, such as in landscape mode tests, where the previous world state may interfere with consequent test runs.
+	if (GEditor)
+	{
+		const FText TransReset = FText::FromString(TEXT("Resetting the Transaction System for ScopedEditorWorld destruction."));
+		GEditor->Cleanse(true, true, TransReset);
+	}
 	if (World)
 	{
 		// Destroy world
@@ -87,7 +96,6 @@ FScopedEditorWorld::~FScopedEditorWorld()
 		GWorld = PrevGWorld;
 	}
 }
-
 
 UPackage* LoadWorldPackageForEditor(const FStringView InLongPackageName, EWorldType::Type InWorldType, uint32 InLoadFlags)
 {

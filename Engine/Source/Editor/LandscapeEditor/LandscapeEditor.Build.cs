@@ -32,7 +32,9 @@ public class LandscapeEditor : ModuleRules
 				"SourceControl",
 				"DirectoryWatcher",
 				"DeveloperSettings",
-				"PlacementMode"
+				"PlacementMode",
+				"CQTest",
+				"NavigationSystem"
 			}
 			);
 

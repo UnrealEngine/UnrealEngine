@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Tests/AutomationTestSettings.h"
 #include "PlayInEditorDataTypes.h"
+#include "EditorWorldUtils.h"
 
 class UFactory;
 
@@ -24,6 +25,16 @@ public:
 	* @return - The UWorld for the new map
 	*/
 	static UNREALED_API UWorld* CreateNewMap();
+
+	/**
+	* Creates an editor world based on a specified template type or path.
+	 *
+	 * @param TemplateNameOrPath		The type of template to create (Basic, OpenWorld, ...).
+	 * @param InInitializationValues	Configuration settings for the world initialization.
+	 * @param InWorldType				The type of world to create (default: EWorldType::Editor).
+	 * @return							A unique pointer to the created FScopedEditorWorld, or nullptr if the template is not found.
+	 */
+	static UNREALED_API TUniquePtr<FScopedEditorWorld> CreateScopedEditorWorld(const FString& TemplateNameOrPath, const UWorld::InitializationValues& InInitializationValues, 	EWorldType::Type InWorldType = EWorldType::Editor);
 
 	/**
 	* Imports an object using a given factory

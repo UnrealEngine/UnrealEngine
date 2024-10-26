@@ -73,6 +73,46 @@ UWorld* FAutomationEditorCommonUtils::CreateNewMap()
 	return GEditor->NewMap();
 }
 
+TUniquePtr<FScopedEditorWorld> FAutomationEditorCommonUtils::CreateScopedEditorWorld(
+	const FString& TemplateNameOrPath,
+	const UWorld::InitializationValues& InInitializationValues,
+	EWorldType::Type InWorldType)
+{
+	// Get the list of template maps
+	TArray<FTemplateMapInfo> TemplateMaps;
+	FString TemplatePath;
+
+	if (GUnrealEd)
+	{
+		// Get the list of template maps from the editor engine
+		TemplateMaps = GUnrealEd->GetTemplateMapInfos();
+	}
+
+	// Search for the template by its display name
+	for (const FTemplateMapInfo& Template : TemplateMaps)
+	{
+		if (Template.DisplayName.ToString() == TemplateNameOrPath)
+		{
+			TemplatePath = Template.Map.ToString();
+			break;
+		}
+	}
+
+	// Create a new FScopedEditorWorld using the template.
+	if (!TemplatePath.IsEmpty())
+	{
+		return MakeUnique<FScopedEditorWorld>(TSoftObjectPtr<UWorld>(FSoftObjectPath(TemplatePath)), InInitializationValues, InWorldType);
+	}
+
+	// Create a new FScopedEditorWorld using the path to the level.
+	TUniquePtr<FScopedEditorWorld> ScopedWorld = MakeUnique<FScopedEditorWorld>(TSoftObjectPtr<UWorld>(FSoftObjectPath(TemplateNameOrPath)), InInitializationValues, InWorldType);
+	if (!ScopedWorld)
+	{
+		UE_LOG(LogAutomationEditorCommon, Error, TEXT("Failed to create scoped editor world. Could not resolve template name or path: %s"), *TemplateNameOrPath);
+	}
+	return ScopedWorld;
+}
+
 /**
 * Imports an object using a given factory
 *
