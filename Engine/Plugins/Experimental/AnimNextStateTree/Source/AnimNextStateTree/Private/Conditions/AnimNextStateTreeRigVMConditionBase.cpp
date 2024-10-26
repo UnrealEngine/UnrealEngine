@@ -363,4 +363,4 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 
 #endif // WITH_EDITOR
 
-#undef NAMESPACE_LOCTEXT
+#undef LOCTEXT_NAMESPACE
