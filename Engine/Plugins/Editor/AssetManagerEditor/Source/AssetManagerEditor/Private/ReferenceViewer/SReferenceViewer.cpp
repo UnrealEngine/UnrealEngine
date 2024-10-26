@@ -855,14 +855,22 @@ bool SReferenceViewer::IsForwardEnabled() const
 
 void SReferenceViewer::BackClicked()
 {
+	const TArray<FAssetIdentifier>& CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
+
 	Settings->SetFindPathEnabled(false);
 	HistoryManager.GoBack();
+
+	OnReferenceViewerSelectionChanged().Broadcast(CurrentlyVisualizedAssets, GraphObj->GetCurrentGraphRootIdentifiers());
 }
 
 void SReferenceViewer::ForwardClicked()
 {
+	const TArray<FAssetIdentifier>& CurrentlyVisualizedAssets = GraphObj->GetCurrentGraphRootIdentifiers();
+
 	Settings->SetFindPathEnabled(false);
 	HistoryManager.GoForward();
+
+	OnReferenceViewerSelectionChanged().Broadcast(CurrentlyVisualizedAssets, GraphObj->GetCurrentGraphRootIdentifiers());
 }
 
 void SReferenceViewer::RefreshClicked()
