@@ -20,7 +20,6 @@
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
 			"PlatformDenyList": [
-				"Android",
 				"IOS"
 			]
 		},
@@ -29,7 +28,6 @@
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
 			"PlatformDenyList": [
-				"Android",
 				"IOS"
 			]
 		},
@@ -38,7 +36,6 @@
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault",
 			"PlatformDenyList": [
-				"Android",
 				"IOS"
 			]
 		},
