@@ -630,12 +630,14 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 
 FValue* FEmitter::EmitParameter(FName Name, const FMaterialParameterMetadata& Metadata)
 {
-	UE_MIR_TODO();
+	// UE_MIR_TODO();
+	return nullptr;
 }
 
 FValue* FEmitter::EmitCustomPrimitiveData(uint32 PrimitiveDataIndex)
 {
-	UE_MIR_TODO();
+	// UE_MIR_TODO();
+	return nullptr;
 }
 
 FSetMaterialOutput* FEmitter::EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* InArgValue)
