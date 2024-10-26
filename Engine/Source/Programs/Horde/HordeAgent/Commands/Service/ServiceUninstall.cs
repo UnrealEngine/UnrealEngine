@@ -10,12 +10,12 @@ namespace HordeAgent.Commands.Service
 	/// Uninstalls the Windows service
 	/// </summary>
 	[Command("service", "uninstall", "Uninstalls the Windows service")]
-	class UninstallCommand : Command
+	class UninstallServiceCommand : Command
 	{
 		/// <summary>
 		/// Name of the service
 		/// </summary>
-		public const string ServiceName = InstallCommand.ServiceName;
+		public const string ServiceName = InstallServiceCommand.ServiceName;
 
 		/// <summary>
 		/// Uninstalls the service
@@ -40,7 +40,7 @@ namespace HordeAgent.Commands.Service
 							return Task.FromResult(1);
 						}
 
-						logger.LogInformation("Deleting service");
+						logger.LogInformation("Deleting service...");
 						service.Delete();
 					}
 					else

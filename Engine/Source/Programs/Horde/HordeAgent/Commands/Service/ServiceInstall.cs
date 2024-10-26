@@ -9,11 +9,19 @@ using Microsoft.Extensions.Logging;
 
 namespace HordeAgent.Commands.Service
 {
+	internal record InstallServiceOptions(
+		string? UserName = null,
+		string? Password = null,
+		string? ServerProfile = null,
+		string DotNetExecutable = "dotnet",
+		bool StartService = true
+	);
+	
 	/// <summary>
 	/// Installs the agent as a Windows service
 	/// </summary>
 	[Command("service", "install", "Installs the agent as a Windows service")]
-	class InstallCommand : Command
+	class InstallServiceCommand : Command
 	{
 		/// <summary>
 		/// Name of the service
@@ -53,72 +61,91 @@ namespace HordeAgent.Commands.Service
 				return Task.FromResult(1);
 			}
 
-			using (WindowsServiceManager serviceManager = new WindowsServiceManager())
+			InstallServiceOptions options = new ()
 			{
-				using (WindowsService service = serviceManager.Open(ServiceName))
+				UserName = UserName,
+				Password = Password,
+				ServerProfile = Server,
+				DotNetExecutable = DotNetExecutable,
+				StartService = Start != null && Start.Equals("true", StringComparison.OrdinalIgnoreCase),
+			};
+			return Task.FromResult(InstallService(options, logger));
+		}
+		
+		internal static bool StopAndDeleteWindowsService(ILogger logger)
+		{
+			using WindowsServiceManager serviceManager = new ();
+			using WindowsService service = serviceManager.Open(ServiceName);
+			if (service.IsValid)
+			{
+				logger.LogInformation("Stopping existing service...");
+				service.Stop();
+
+				WindowsServiceStatus status = service.WaitForStatusChange(WindowsServiceStatus.Stopping, TimeSpan.FromSeconds(30.0));
+				if (status != WindowsServiceStatus.Stopped)
 				{
-					if (service.IsValid)
-					{
-						logger.LogInformation("Stopping existing service...");
-						service.Stop();
-
-						WindowsServiceStatus status = service.WaitForStatusChange(WindowsServiceStatus.Stopping, TimeSpan.FromSeconds(30.0));
-						if (status != WindowsServiceStatus.Stopped)
-						{
-							logger.LogError("Unable to stop service (status = {Status})", status);
-							return Task.FromResult(1);
-						}
-
-						logger.LogInformation("Deleting service");
-						service.Delete();
-					}
+					logger.LogError("Unable to stop service (status = {Status})", status);
+					return false;
 				}
 
-				logger.LogInformation("Registering {ServiceName} service", ServiceName);
-
-				StringBuilder commandLine = new();
-				if (AgentApp.IsSelfContained)
-				{
-					if (Environment.ProcessPath == null)
-					{
-						logger.LogError("Unable to detect current process path");
-						return Task.FromResult(1);
-					}
-					commandLine.Append($"\"{Environment.ProcessPath}\" service run");
-				}
-				else
-				{
-#pragma warning disable IL3000 // Avoid accessing Assembly file path when publishing as a single file
-					commandLine.AppendFormat("{0} \"{1}\" service run", DotNetExecutable, Assembly.GetEntryAssembly()!.Location);
-#pragma warning restore IL3000 // Avoid accessing Assembly file path when publishing as a single file					
-				}
-
-				if (Server != null)
-				{
-					commandLine.Append($" -server={Server}");
-				}
-
-				using (WindowsService service = serviceManager.Create(ServiceName, "Horde Agent", commandLine.ToString(), UserName, Password))
-				{
-					service.SetDescription("Allows this machine to participate in a Horde farm.");
-
-					if (Start != null && Start.Equals("true", StringComparison.OrdinalIgnoreCase))
-					{
-						logger.LogInformation("Starting...");
-						service.Start();
-
-						WindowsServiceStatus status = service.WaitForStatusChange(WindowsServiceStatus.Starting, TimeSpan.FromSeconds(30.0));
-						if (status != WindowsServiceStatus.Running)
-						{
-							logger.LogError("Unable to start service (status = {Status})", status);
-							return Task.FromResult(1);
-						}
-					}
-
-					logger.LogInformation("Done.");
-				}
+				logger.LogInformation("Deleting service...");
+				service.Delete();
 			}
-			return Task.FromResult(0);
+			
+			return true;
+		}
+		
+		internal static int InstallService(InstallServiceOptions options, ILogger logger)
+		{
+			using WindowsServiceManager serviceManager = new ();
+			if (!StopAndDeleteWindowsService(logger))
+			{
+				return 1;
+			}
+			
+			logger.LogInformation("Registering {ServiceName} service", ServiceName);
+
+			StringBuilder commandLine = new();
+			if (AgentApp.IsSelfContained)
+			{
+				if (Environment.ProcessPath == null)
+				{
+					logger.LogError("Unable to detect current process path");
+					return 1;
+				}
+				commandLine.Append($"\"{Environment.ProcessPath}\" service run");
+			}
+			else
+			{
+#pragma warning disable IL3000 // Avoid accessing Assembly file path when publishing as a single file
+				commandLine.AppendFormat("{0} \"{1}\" service run", options.DotNetExecutable, Assembly.GetEntryAssembly()!.Location);
+#pragma warning restore IL3000 // Avoid accessing Assembly file path when publishing as a single file					
+			}
+
+			if (options.ServerProfile != null)
+			{
+				commandLine.Append($" -Server={options.ServerProfile}");
+			}
+
+			using (WindowsService service = serviceManager.Create(ServiceName, "Horde Agent", commandLine.ToString(), options.UserName, options.Password))
+			{
+				service.SetDescription("Allows this machine to participate in a Horde farm.");
+				if (options.StartService)
+				{
+					logger.LogInformation("Starting...");
+					service.Start();
+
+					WindowsServiceStatus status = service.WaitForStatusChange(WindowsServiceStatus.Starting, TimeSpan.FromSeconds(30.0));
+					if (status != WindowsServiceStatus.Running)
+					{
+						logger.LogError("Unable to start service (status = {Status})", status);
+						return 1;
+					}
+				}
+				logger.LogInformation("Done");
+			}
+
+			return 0;
 		}
 	}
 }
