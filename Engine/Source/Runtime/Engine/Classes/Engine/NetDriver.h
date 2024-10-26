@@ -1104,17 +1104,10 @@ public:
 	double GetElapsedTime() const { return ElapsedTime; }
 	void ResetElapsedTime() { ElapsedTime = 0.0; }
 
-	/** Trigger the destruction of this NetDriver. If called while the NetDriver is ticking it will queue the destruction request and execute it after all the NetDriver work is finished. */
-	ENGINE_API void RequestNetDriverDestruction();
-
-	/** True only inside one of the NetDriver's tick function. */
 	bool IsInTick() const { return bInTick; }
 
-	/** Is a destruction request queued to be executed later. */
 	bool GetPendingDestruction() const { return bPendingDestruction; }
-
-	UE_DEPRECATED(5.6, "SetPendingDestruction will be made private. Use RequestNetDriverDestruction instead")
-	ENGINE_API void SetPendingDestruction(bool bDestroy);
+	void SetPendingDestruction(bool bDestroy) { bPendingDestruction = bDestroy; }
 
 private:
 	double						ElapsedTime;

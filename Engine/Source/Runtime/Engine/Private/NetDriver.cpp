@@ -1461,26 +1461,20 @@ void UNetDriver::ProcessLocalClientPackets()
 
 void UNetDriver::PostTickFlush()
 {
-	// We are still ticking here
-	{
-		TGuardValue<bool> GuardInNetTick(bInTick, true);
 #if UE_WITH_IRIS
-		if (ReplicationSystem && (ServerConnection != nullptr || ClientConnections.Num() > 0))
-		{
-			ReplicationSystem->PostSendUpdate();
-		}
+	if (ReplicationSystem && (ServerConnection != nullptr || ClientConnections.Num() > 0))
+	{
+		ReplicationSystem->PostSendUpdate();
+	}
 #endif // UE_WITH_IRIS
 
-		if (World && !bSkipClearVoicePackets)
-		{
-			UOnlineEngineInterface::Get()->ClearVoicePackets(World);
-		}
+	if (World && !bSkipClearVoicePackets)
+	{
+		UOnlineEngineInterface::Get()->ClearVoicePackets(World);
 	}
 
-	// All ticks are finished, look if a destruction request was queued
 	if (bPendingDestruction)
 	{
-		check(IsInTick() == false);
 		if (World)
 		{
 			GEngine->DestroyNamedNetDriver(World, NetDriverName);
@@ -2083,8 +2077,8 @@ void UNetDriver::UnregisterTickEvents(class UWorld* InWorld)
 	{
 		InWorld->OnTickDispatch ().Remove(TickDispatchDelegateHandle);
 		InWorld->OnPostTickDispatch().Remove(PostTickDispatchDelegateHandle);
-		InWorld->OnTickFlush().Remove(TickFlushDelegateHandle);
-		InWorld->OnPostTickFlush().Remove(PostTickFlushDelegateHandle);
+		InWorld->OnTickFlush    ().Remove(TickFlushDelegateHandle);
+		InWorld->OnPostTickFlush   ().Remove(PostTickFlushDelegateHandle);
 	}
 }
 
@@ -2489,8 +2483,6 @@ void UNetDriver::TickDispatch( float DeltaTime )
 
 void UNetDriver::PostTickDispatch()
 {
-	TGuardValue<bool> GuardInNetTick(bInTick, true);
-
 	// Flush out of order packet caches for connections that did not receive the missing packets during TickDispatch
 	if (ServerConnection != nullptr)
 	{
@@ -2522,6 +2514,19 @@ void UNetDriver::PostTickDispatch()
 	{
 		GRPCCSVTracker.EndTickDispatch();
 		GReceiveRPCTimingEnabled = false;
+	}
+
+	if (bPendingDestruction)
+	{
+		if (World)
+		{ 
+			GEngine->DestroyNamedNetDriver(World, NetDriverName);
+		}
+		else
+		{
+			UE_LOG(LogNet, Error, TEXT("NetDriver %s pending destruction without valid world."), *NetDriverName.ToString());
+		}
+		bPendingDestruction = false;
 	}
 }
 
@@ -7551,35 +7556,6 @@ bool UNetDriver::ShouldSkipRepNotifies() const
 	return false;
 }
 
-void UNetDriver::RequestNetDriverDestruction()
-{
-	if (GetPendingDestruction())
-	{
-		// destruction already queued
-		return;
-	}
-
-	// If we are ticking, wait before triggering our destruction 
-	if (IsInTick())
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetPendingDestruction(true);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	else
-	{
-		if (ensureMsgf(World, TEXT("RequestNetDriverDestruction on %s failed due to no world assigned"), *GetDescription()))
-		{
-			GEngine->DestroyNamedNetDriver(World, NetDriverName);
-		}		
-	}
-}
-
-void UNetDriver::SetPendingDestruction(bool bDestroy)
-{
-	UE_LOG(LogNet, Log, TEXT("SetPendingDestruction: %d on %s)"), bDestroy, *GetDescription());
-	bPendingDestruction = bDestroy;
-}
 // --------------------------------------------------------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------------------------------------------------------
