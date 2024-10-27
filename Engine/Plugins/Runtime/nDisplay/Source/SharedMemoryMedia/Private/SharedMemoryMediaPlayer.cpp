@@ -851,9 +851,6 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 		RHICmdList.WriteGPUFence(FrameAckFences[SharedMemoryIdx]);
 	}
 
-	// Get the GPU Mask, which will be needed when waiting for the fence.
-	const FRHIGPUMask GPUMask = RHICmdList.GetGPUMask();
-
 	// spawn async task that will wait on FrameAckFence, ack the frame to the Media Capture, and flag that it is clear for re-use
 
 	RunningTasksCount++;
@@ -863,8 +860,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 			SharedMemoryData, 
 			ExpectedFrameNumber, 
 			SharedMemoryIdx, 
-			ReceiverIdx = ReceiverIndex[SharedMemoryIdx],
-			GPUMask,
+			ReceiverIdx = ReceiverIndex[SharedMemoryIdx], 
 			this
 	    ]()
 		{
@@ -876,9 +872,18 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 				RunningTasksCount--;
 			};
 
-			check(PlatformData.IsValid());
+			do
+			{
+				const bool bFenceReached = !FrameAckFences[SharedMemoryIdx] || FrameAckFences[SharedMemoryIdx]->Poll();
 
-			PlatformData->GPUFenceWait_AnyThread(FrameAckFences[SharedMemoryIdx], GPUMask);
+				if (bFenceReached)
+				{
+					break;
+				}
+
+				FPlatformProcess::SleepNoStats(SpinWaitTimeSeconds);
+
+			} while (true);
 
 			// We clear the fence and signal that it can be re-used.
 			FrameAckFences[SharedMemoryIdx]->Clear();

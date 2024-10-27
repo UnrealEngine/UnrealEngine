@@ -7,17 +7,6 @@
 #include "SharedMemoryMediaTypes.h"
 
 
-// Declaring this CVar as an extern so it can be accessed from different platform files.
-extern TAutoConsoleVariable<int32> CVarSharedMemoryMediaFenceWaitingMethod;
-
-/** Helper enum to interpret values from CVarSharedMemoryMediaFenceWaitingMethod more conveniently. */
-enum class ESharedMemoryMediaFenceWaitingMethod
-{
-	Poll = 0,
-	Wait = 1
-};
-
-
 /** This is the interface to the platform specific functions needed by shared memory media. 
  *  It is mostly about the platform specific implementation of cross gpu textures.
  */
@@ -40,9 +29,6 @@ public:
 
 	/** Release any platform specific resources related to the indexed texture */
 	virtual void ReleaseSharedTexture(uint32 BufferIdx) {};
-
-	/** Waits for the completion of a GPU fence. Can be called from any thread, unlike FRHIGPUFence::Wait in general */
-	virtual void GPUFenceWait_AnyThread(FGPUFenceRHIRef Fence, const FRHIGPUMask GpuMask);
 };
 
 /** Factory of registered FSharedMemoryMediaPlatform RHI implementations. Use RegisterPlatformForRhi to register them. */

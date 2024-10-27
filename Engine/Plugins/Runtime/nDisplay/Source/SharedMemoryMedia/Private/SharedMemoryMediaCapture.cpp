@@ -379,13 +379,10 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 			// Write GPU fence
 			RHICmdList.WriteGPUFence(TextureReadyFences[SharedTextureIdx]);
 
-			// Get the GPU Mask, which will be needed when waiting for the fence.
-			const FRHIGPUMask GPUMask = RHICmdList.GetGPUMask();
-
 			// Spawn a thread that via shared ram will notify receiver that data is ready
 			// It will also verify that the data has been consumed (with a timeout).
 			RunningTasksCount++;
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [FrameNumber = GFrameCounterRenderThread, SharedTextureIdx, GPUMask, this]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [FrameNumber = GFrameCounterRenderThread, SharedTextureIdx, this]()
 			{
 				// Decrement RunningTasksCount when the task exits
 				ON_SCOPE_EXIT
@@ -400,9 +397,10 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForGpuTextureReadyFence);
 
-					check(PlatformData.IsValid());
-
-					PlatformData->GPUFenceWait_AnyThread(TextureReadyFences[SharedTextureIdx], GPUMask);
+					while (TextureReadyFences[SharedTextureIdx] && !TextureReadyFences[SharedTextureIdx]->Poll())
+					{
+						FPlatformProcess::SleepNoStats(0);
+					}
 				}
 
 				// Update shared memory metadata to indicate to the receiver that there is new data

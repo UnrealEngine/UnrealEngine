@@ -2,17 +2,6 @@
 
 #include "SharedMemoryMediaPlatform.h"
 
-
-// Declare the CVar to control GPU fence waiting method
-TAutoConsoleVariable<int32> CVarSharedMemoryMediaFenceWaitingMethod(
-	TEXT("SharedMemoryMedia.FenceWaitingMethod"),
-	static_cast<int32>(ESharedMemoryMediaFenceWaitingMethod::Poll),
-	TEXT("Choose how GPU fences are waited on in shared memory media.\n")
-	TEXT("0: Poll Fence for completion\n")
-	TEXT("1: Use Fence->Wait. It is experimental, adds a variable amount of latency, but is more CPU efficient."),
-	ECVF_Default
-);
-
 FString FSharedMemoryMediaPlatformFactory::GetRhiTypeString(const ERHIInterfaceType RhiType)
 {
 	static TMap<ERHIInterfaceType, FString> Rhis;
@@ -57,10 +46,3 @@ FSharedMemoryMediaPlatformFactory* FSharedMemoryMediaPlatformFactory::Get()
 }
 
 
-void FSharedMemoryMediaPlatform::GPUFenceWait_AnyThread(FGPUFenceRHIRef Fence, const FRHIGPUMask GpuMask)
-{
-	while (Fence && !Fence->Poll())
-	{
-		FPlatformProcess::SleepNoStats(0);
-	}
-}
