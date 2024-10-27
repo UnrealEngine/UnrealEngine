@@ -294,6 +294,24 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 	);
 }
 
+void FSharedMemoryMediaPlatformWindowsD3D12::GPUFenceWait_AnyThread(FGPUFenceRHIRef Fence, const FRHIGPUMask GpuMask)
+{
+	if (CVarSharedMemoryMediaFenceWaitingMethod.GetValueOnAnyThread() == static_cast<int32>(ESharedMemoryMediaFenceWaitingMethod::Poll))
+	{
+		return FSharedMemoryMediaPlatform::GPUFenceWait_AnyThread(Fence, GpuMask);
+	}
+
+	if (!Fence)
+	{
+		return;
+	}
+
+	// We only pass a null reference because we have knowledge that FD3D12GPUFence::Wait does not use the RHI Cmd list passed,
+	// and instead only calls graph event functions. If that changes, this will need to change as well.
+	// Note: FRHICommandListImmediate::Get() checks if we are in the rendering thread.
+
+	Fence->Wait(*static_cast<FRHICommandListImmediate*>(nullptr), GpuMask);
+}
 
 const FString FSharedMemoryMediaPlatformWindowsD3D12::GetD3D12ComErrorDescription(HRESULT Hresult)
 {

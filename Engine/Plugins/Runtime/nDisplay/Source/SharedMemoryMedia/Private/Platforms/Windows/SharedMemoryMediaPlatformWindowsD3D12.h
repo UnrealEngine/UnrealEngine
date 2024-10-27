@@ -39,6 +39,7 @@ public:
 	virtual FTextureRHIRef CreateSharedTexture(EPixelFormat Format, bool bSrgb, int32 Width, int32 Height, const FGuid& Guid, uint32 BufferIdx, bool bCrossGpu) override;
 	virtual void ReleaseSharedTexture(uint32 BufferIdx) override;
 	virtual FTextureRHIRef OpenSharedTextureByGuid(const FGuid& Guid, FSharedMemoryMediaTextureDescription& OutTextureDescription) override;
+	virtual void GPUFenceWait_AnyThread(FGPUFenceRHIRef Fence, const FRHIGPUMask GpuMask) override;
 	//~ End FSharedMemoryMediaPlatform interface
 
 	FSharedMemoryMediaPlatformWindowsD3D12();
