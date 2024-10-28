@@ -865,7 +865,15 @@ namespace UnrealBuildTool
 								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
 							}
 						}
-
+						else if (Compiler.IsClang())
+						{
+							DirectoryReference HostBinDir = DirectoryReference.Combine(ToolChain.BaseDir, MSVCHostUnrealArch.bIsX64 ? "bin" : "bin-woa64");
+							DirectoryReference CrossBinDir = DirectoryReference.Combine(ToolChain.BaseDir, !MSVCHostUnrealArch.bIsX64 ? "bin" : "bin-woa64");
+							if (FileReference.Exists(HostBinDir) && FileReference.Exists(CrossBinDir))
+							{
+								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
+							}
+						}
 					}
 				}
 				return ToolChains;
