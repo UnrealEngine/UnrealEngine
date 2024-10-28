@@ -628,7 +628,7 @@ void FChangelistService::PrintFilesAndShelvedFiles()
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Files in CL:"));
 		for(const FSourceControlStateRef& File : FilesInCL)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\n%s"), *File->GetFilename());
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
 		}
 	}
 
@@ -637,7 +637,7 @@ void FChangelistService::PrintFilesAndShelvedFiles()
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Shelved Files in CL:"));
 		for(const FSourceControlStateRef& File : ShelvedFilesInCL)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\n%s"), *File->GetFilename());
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
 		}
 	}
 }
