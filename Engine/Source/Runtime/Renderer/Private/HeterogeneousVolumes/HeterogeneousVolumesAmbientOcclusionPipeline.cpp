@@ -741,6 +741,8 @@ void RenderAmbientOcclusionWithLiveShading(
 	FRDGTextureRef& AmbientOcclusionTexture
 )
 {
+	SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesAmbientOcclusion);
+
 	bool bRenderAmbientOcclusion = HeterogeneousVolumes::EnableAmbientOcclusion() && HeterogeneousVolumes::UseIndirectLighting();
 	if (!bRenderAmbientOcclusion || HeterogeneousVolumeInterface->IsHoldout())
 	{

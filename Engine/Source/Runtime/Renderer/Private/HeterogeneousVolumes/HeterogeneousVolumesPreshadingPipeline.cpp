@@ -727,74 +727,82 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Direct Volume Rendering");
 
-	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	bool bRenderLightingCache = !HeterogeneousVolumes::IsHoldout(HeterogeneousVolumeInterface);
+	if (bRenderLightingCache)
 	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesLightCache);
+
+		// Light culling
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
+		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
-
-	// Light loop:
-	int32 NumPasses = LightSceneInfoCompact.Num();
-	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
-	{
-		bool bApplyEmissionAndTransmittance = PassIndex == 0;
-		bool bApplyDirectLighting = !LightSceneInfoCompact.IsEmpty();
-		bool bApplyShadowTransmittance = false;
-
-		uint32 LightType = 0;
-		FLightSceneInfo* LightSceneInfo = nullptr;
-		const FVisibleLightInfo* VisibleLightInfo = nullptr;
-		if (bApplyDirectLighting)
-		{
-			LightType = LightSceneInfoCompact[PassIndex].LightType;
-			LightSceneInfo = LightSceneInfoCompact[PassIndex].LightSceneInfo;
-			check(LightSceneInfo != nullptr);
-
-			bApplyDirectLighting = (LightSceneInfo != nullptr);
-			if (LightSceneInfo)
+			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
+				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
 			{
-				VisibleLightInfo = &VisibleLightInfos[LightSceneInfo->Id];
-				bApplyShadowTransmittance = LightSceneInfo->Proxy->CastsVolumetricShadow();
+				LightSceneInfoCompact.Add(*LightIt);
 			}
 		}
 
-		RenderLightingCacheWithPreshadingCompute(
-			GraphBuilder,
-			// Scene data
-			Scene,
-			View, ViewIndex,
-			SceneTextures,
-			// Light data
-			bApplyEmissionAndTransmittance,
-			bApplyDirectLighting,
-			bApplyShadowTransmittance,
-			LightType,
-			LightSceneInfo,
-			// Shadow data
-			VisibleLightInfo,
-			VirtualShadowMapArray,
-			// Object data
-			HeterogeneousVolumeInterface,
-			// Volume data
-			NumVoxelsBuffer,
-			// Sparse voxel data
-			SparseVoxelUniformBuffer,
-			// Ray marching tile
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer,
-			// Output
-			LightingCacheTexture
-		);
+		// Light loop:
+		int32 NumPasses = LightSceneInfoCompact.Num();
+		for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
+		{
+			bool bApplyEmissionAndTransmittance = PassIndex == 0;
+			bool bApplyDirectLighting = !LightSceneInfoCompact.IsEmpty();
+			bool bApplyShadowTransmittance = false;
+
+			uint32 LightType = 0;
+			FLightSceneInfo* LightSceneInfo = nullptr;
+			const FVisibleLightInfo* VisibleLightInfo = nullptr;
+			if (bApplyDirectLighting)
+			{
+				LightType = LightSceneInfoCompact[PassIndex].LightType;
+				LightSceneInfo = LightSceneInfoCompact[PassIndex].LightSceneInfo;
+				check(LightSceneInfo != nullptr);
+
+				bApplyDirectLighting = (LightSceneInfo != nullptr);
+				if (LightSceneInfo)
+				{
+					VisibleLightInfo = &VisibleLightInfos[LightSceneInfo->Id];
+					bApplyShadowTransmittance = LightSceneInfo->Proxy->CastsVolumetricShadow();
+				}
+			}
+
+			RenderLightingCacheWithPreshadingCompute(
+				GraphBuilder,
+				// Scene data
+				Scene,
+				View, ViewIndex,
+				SceneTextures,
+				// Light data
+				bApplyEmissionAndTransmittance,
+				bApplyDirectLighting,
+				bApplyShadowTransmittance,
+				LightType,
+				LightSceneInfo,
+				// Shadow data
+				VisibleLightInfo,
+				VirtualShadowMapArray,
+				// Object data
+				HeterogeneousVolumeInterface,
+				// Volume data
+				NumVoxelsBuffer,
+				// Sparse voxel data
+				SparseVoxelUniformBuffer,
+				// Ray marching tile
+				NumRayMarchingTilesBuffer,
+				RayMarchingTilesBuffer,
+				VoxelsPerTileBuffer,
+				// Output
+				LightingCacheTexture
+			);
+		}
 	}
 
 	// Direct volume integrator
 	{
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesSingleScattering);
+
 		bool bApplyEmissionAndTransmittance = true;
 		bool bApplyDirectLighting = true;
 		bool bApplyShadowTransmittance = true;
@@ -1547,6 +1555,8 @@ void RenderWithPreshading(
 	FRDGTextureRef& HeterogeneousVolumeRadiance
 )
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+
 	// Determine baking voxel resolution
 	float LODFactor = HeterogeneousVolumes::CalcLODFactor(View, HeterogeneousVolumeInterface);
 	FIntVector VolumeResolution = HeterogeneousVolumes::GetVolumeResolution(HeterogeneousVolumeInterface);
@@ -1569,6 +1579,7 @@ void RenderWithPreshading(
 	// Preshading pipeline
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Preshading Pipeline");
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesMaterialBaking);
 
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Material Baking");
@@ -1614,6 +1625,7 @@ void RenderWithPreshading(
 	FRDGBufferRef VoxelBuffer;
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Sparse Voxel Pipeline");
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesMaterialBaking);
 
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Min Generation");

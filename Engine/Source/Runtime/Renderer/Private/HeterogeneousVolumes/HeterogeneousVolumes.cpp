@@ -762,6 +762,8 @@ bool ShouldCacheVoxelGrids(const FScene* Scene, FSceneViewState* ViewState)
 	return false;
 }
 
+DECLARE_CYCLE_STAT(TEXT("Heterogeneous Volumes Render"), STATGROUP_HeterogeneousVolumesRender, STATGROUP_HeterogeneousVolumesRT);
+
 void RenderHeterogeneousVolumeShadows(
 	FRDGBuilder& GraphBuilder,
 	FScene* Scene,
@@ -770,7 +772,7 @@ void RenderHeterogeneousVolumeShadows(
 	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
 )
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "HeterogeneousVolumeShadows");
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, HeterogeneousVolumeShadowsStat, "HeterogeneousVolumeShadows");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HeterogeneousVolumeShadowsStat);
 	SCOPED_NAMED_EVENT(HeterogeneousVolumes, FColor::Emerald);
 

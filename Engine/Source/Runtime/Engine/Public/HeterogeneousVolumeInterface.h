@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "Stats/Stats.h"
 #include "CoreMinimal.h"
 #include "SceneManagement.h"
 #include "PrimitiveSceneProxy.h"
@@ -121,3 +122,6 @@ public:
 	virtual FString GetReadableName() const { return PrimitiveSceneProxy->GetResourceName().ToString(); }
 #endif // ACTOR_HAS_LABELS
 };
+
+DECLARE_STATS_GROUP(TEXT("Heterogeneous Volumes RT"), STATGROUP_HeterogeneousVolumesRT, STATCAT_HeterogeneousVolumes);
+DECLARE_STATS_GROUP(TEXT("Heterogeneous Volumes GT"), STATGROUP_HeterogeneousVolumesGT, STATCAT_HeterogeneousVolumes);

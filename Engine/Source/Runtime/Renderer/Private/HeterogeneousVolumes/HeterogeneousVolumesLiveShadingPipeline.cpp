@@ -1463,9 +1463,13 @@ static void RenderWithInscatteringVolumePipeline(
 	FRDGTextureRef& HeterogeneousVolumeHoldout
 )
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+
 	bool bRenderLightingCache = !HeterogeneousVolumes::IsHoldout(HeterogeneousVolumeInterface);
 	if (bRenderLightingCache)
 	{
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesLightCache);
+
 		// Light culling
 		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
 		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
@@ -1530,6 +1534,8 @@ static void RenderWithInscatteringVolumePipeline(
 
 	// Direct volume integrator
 	{
+		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesSingleScattering);
+
 		bool bApplyEmissionAndTransmittance = true;
 		bool bApplyDirectLighting = true;
 		bool bApplyShadowTransmittance = true;
@@ -2090,6 +2096,8 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 	FRDGBufferRef& VolumetricShadowLinkedListBuffer
 )
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+	SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesShadows);
 	check(LightSceneInfo);
 	check(VisibleLightInfo);
 

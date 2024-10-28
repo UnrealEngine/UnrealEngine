@@ -4,6 +4,7 @@
 
 #include "Components/BillboardComponent.h"
 #include "Engine/Texture2D.h"
+#include "Stats/Stats.h"
 #include "HeterogeneousVolumeInterface.h"
 #include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
@@ -20,6 +21,10 @@
 #include "UObject/ConstructorHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HeterogeneousVolumeComponent)
+
+DECLARE_CYCLE_STAT(TEXT("Get Dynamic Mesh Elements"), STAT_HeterogeneousVolumeComponentGetDynamicMeshElements, STATGROUP_HeterogeneousVolumesRT);
+DECLARE_CYCLE_STAT(TEXT("Post Edit Change Property"), STAT_HeterogeneousVolumeComponentPostEditChangeProperty, STATGROUP_HeterogeneousVolumesGT);
+DECLARE_CYCLE_STAT(TEXT("Component Tick"), STAT_HeterogeneousVolumeComponentTick, STATGROUP_HeterogeneousVolumesGT);
 
 #define LOCTEXT_NAMESPACE "HeterogeneousVolumeComponent"
 
@@ -181,6 +186,8 @@ void FHeterogeneousVolumeSceneProxy::GetDynamicMeshElements(
 	uint32 VisibilityMap,
 	FMeshElementCollector& Collector) const
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+	SCOPE_CYCLE_COUNTER(STAT_HeterogeneousVolumeComponentGetDynamicMeshElements);
 	if (Views.IsEmpty())
 	{
 		return;
@@ -508,6 +515,8 @@ UMaterialInterface* UHeterogeneousVolumeComponent::GetHeterogeneousVolumeMateria
 #if WITH_EDITOR
 void UHeterogeneousVolumeComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+	SCOPE_CYCLE_COUNTER(STAT_HeterogeneousVolumeComponentPostEditChangeProperty);
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const int32 SVTParameterIndex = 0;
@@ -621,6 +630,8 @@ void UHeterogeneousVolumeComponent::SetMaterial(int32 ElementIndex, UMaterialInt
 
 void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+	SCOPE_CYCLE_COUNTER(STAT_HeterogeneousVolumeComponentTick);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	// Forcibly update the MID if it's not initialized
