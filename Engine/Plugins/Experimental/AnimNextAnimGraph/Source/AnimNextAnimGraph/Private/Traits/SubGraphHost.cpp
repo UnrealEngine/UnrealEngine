@@ -248,8 +248,10 @@ namespace UE::AnimNext
 		for (FSubGraphSlot& SubGraphEntry : InstanceData->SubGraphSlots)
 		{
 			Collector.AddReferencedObject(SubGraphEntry.AnimationGraph);
-			FAnimNextGraphInstance* ImplPtr = SubGraphEntry.GraphInstance.Get();
-			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
+			if(FAnimNextGraphInstance* ImplPtr = SubGraphEntry.GraphInstance.Get())
+			{
+				Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
+			}
 		}
 	}
 }

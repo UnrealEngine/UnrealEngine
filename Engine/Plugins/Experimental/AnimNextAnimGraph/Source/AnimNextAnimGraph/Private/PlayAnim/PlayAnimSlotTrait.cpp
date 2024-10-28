@@ -516,8 +516,10 @@ namespace UE::AnimNext
 			}
 
 			Collector.AddReferencedObject(SlotRequest.AnimationGraph);
-			FAnimNextGraphInstance* ImplPtr = SlotRequest.GraphInstance.Get();
-			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
+			if(FAnimNextGraphInstance* ImplPtr = SlotRequest.GraphInstance.Get())
+			{
+				Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
+			}
 		}
 	}
 }
