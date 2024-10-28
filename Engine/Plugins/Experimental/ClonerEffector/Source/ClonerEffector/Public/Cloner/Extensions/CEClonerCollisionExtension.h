@@ -7,6 +7,9 @@
 #include "CEPropertyChangeDispatcher.h"
 #include "CEClonerCollisionExtension.generated.h"
 
+class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
+
 /** Extension dealing with collisions and physics related options */
 UCLASS(MinimalAPI, BlueprintType, Within=CEClonerComponent, AutoExpandCategories=("Collisions"), meta=(Section="Physics", Priority=3))
 class UCEClonerCollisionExtension : public UCEClonerExtensionBase
@@ -108,6 +111,17 @@ public:
 		return MassMax;
 	}
 
+#if WITH_EDITORONLY_DATA
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetPreviewCollisionGrid(bool bInPreview);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	bool GetPreviewCollisionGrid() const
+	{
+		return bPreviewCollisionGrid;
+	}
+#endif
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -116,9 +130,15 @@ protected:
 	//~ End UObject
 
 	//~ Begin UCEClonerExtensionBase
+	virtual void OnExtensionDeactivated() override;
 	virtual void OnExtensionParametersChanged(UCEClonerComponent* InComponent) override;
 	virtual void OnClonerMeshesUpdated() override;
 	//~ End UCEClonerExtensionBase
+
+#if WITH_EDITOR
+	bool InitVisualizerComponent();
+	void DestroyVisualizerComponent();
+#endif
 
 	/**
 	 * Allow particles to react to surface by using the distance field,
@@ -162,6 +182,19 @@ protected:
 	/** Maximum particle mass, used for collisions to push apart */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Collisions", meta=(ClampMin="1"))
 	float MassMax = 2.f;
+
+#if WITH_EDITORONLY_DATA
+	/** Preview 3D neighbor grid used for collision */
+	UPROPERTY(EditInstanceOnly, Setter="SetPreviewCollisionGrid", Getter="GetPreviewCollisionGrid", Category="Collisions", meta=(EditCondition="bParticleCollisionEnabled", EditConditionHides))
+	bool bPreviewCollisionGrid = false;
+	
+	/** Used to preview collision grid in editor */
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UStaticMeshComponent> CollisionVisualizerComponent;
+
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UMaterialInstanceDynamic> CollisionVisualizerMaterial;
+#endif
 
 private:
 #if WITH_EDITOR

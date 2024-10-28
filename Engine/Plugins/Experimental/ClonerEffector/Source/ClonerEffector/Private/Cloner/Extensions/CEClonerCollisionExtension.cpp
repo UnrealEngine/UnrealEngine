@@ -3,6 +3,8 @@
 #include "Cloner/Extensions/CEClonerCollisionExtension.h"
 
 #include "Cloner/CEClonerComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
@@ -171,6 +173,16 @@ void UCEClonerCollisionExtension::OnExtensionParametersChanged(UCEClonerComponen
 			CollisionRadiiDI->GetArrayReference() = CollisionRadii;
 		}
 	}
+
+#if WITH_EDITOR
+	if (InitVisualizerComponent())
+	{
+		CollisionVisualizerComponent->SetVisibility(bParticleCollisionEnabled && bPreviewCollisionGrid);
+		// Divide by 100 because cube size is 100x100x100
+		CollisionVisualizerComponent->SetWorldScale3D(CollisionGridSize / 100.f);
+		CollisionVisualizerMaterial->SetScalarParameterValue(TEXT("GridTile"), CollisionGridResolution);
+	}
+#endif
 }
 
 void UCEClonerCollisionExtension::OnClonerMeshesUpdated()
@@ -180,7 +192,98 @@ void UCEClonerCollisionExtension::OnClonerMeshesUpdated()
 	MarkExtensionDirty();
 }
 
+void UCEClonerCollisionExtension::OnExtensionDeactivated()
+{
+	Super::OnExtensionDeactivated();
+
 #if WITH_EDITOR
+	DestroyVisualizerComponent();
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+void UCEClonerCollisionExtension::SetPreviewCollisionGrid(bool bInPreview)
+{
+	if (bPreviewCollisionGrid == bInPreview)
+	{
+		return;
+	}
+
+	bPreviewCollisionGrid = bInPreview;
+	MarkExtensionDirty();
+}
+#endif
+
+#if WITH_EDITOR
+bool UCEClonerCollisionExtension::InitVisualizerComponent()
+{
+	if (CollisionVisualizerComponent)
+	{
+		return !!CollisionVisualizerMaterial;
+	}
+
+	UCEClonerComponent* ClonerComponent = GetClonerComponent();
+
+	if (!ClonerComponent)
+	{
+		return false;
+	}
+
+	AActor* ClonerActor = ClonerComponent->GetOwner();
+
+	if (!ClonerActor)
+	{
+		return false;
+	}
+
+	CollisionVisualizerComponent = NewObject<UStaticMeshComponent>(
+		ClonerActor
+		, UStaticMeshComponent::StaticClass()
+		, MakeUniqueObjectName(ClonerActor, UStaticMeshComponent::StaticClass(), TEXT("ClonerCollisionVisualizerComponent"))
+		, RF_Transient);
+	
+	CollisionVisualizerComponent->OnComponentCreated();
+	CollisionVisualizerComponent->SetupAttachment(ClonerComponent);
+	CollisionVisualizerComponent->RegisterComponent();
+	
+	CollisionVisualizerComponent->SetIsVisualizationComponent(true);
+	CollisionVisualizerComponent->SetHiddenInGame(true);
+	CollisionVisualizerComponent->SetCastShadow(false);
+
+	// Setup Mesh
+	if (UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Cube.Cube'")))
+	{
+		CollisionVisualizerComponent->SetStaticMesh(CubeMesh);
+	}
+
+	// Setup Material
+	if (UMaterialInterface* VisualizerMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/ClonerEffector/Materials/M_ClonerGrid.M_ClonerGrid'")))
+	{
+		CollisionVisualizerMaterial = UMaterialInstanceDynamic::Create(
+			VisualizerMaterial,
+			CollisionVisualizerComponent
+		);
+		
+		CollisionVisualizerComponent->SetMaterial(0, CollisionVisualizerMaterial);
+	}
+
+	return !!CollisionVisualizerMaterial;
+}
+
+void UCEClonerCollisionExtension::DestroyVisualizerComponent()
+{
+	if (!CollisionVisualizerComponent)
+	{
+		return;
+	}
+
+	CollisionVisualizerComponent->DestroyComponent();
+	CollisionVisualizerComponent = nullptr;
+
+	CollisionVisualizerMaterial->MarkAsGarbage();
+	CollisionVisualizerMaterial = nullptr;
+}
+
 const TCEPropertyChangeDispatcher<UCEClonerCollisionExtension> UCEClonerCollisionExtension::PropertyChangeDispatcher =
 {
 	/** Collision */
@@ -194,6 +297,7 @@ const TCEPropertyChangeDispatcher<UCEClonerCollisionExtension> UCEClonerCollisio
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCollisionExtension, CollisionGridSize), &UCEClonerCollisionExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCollisionExtension, MassMin), &UCEClonerCollisionExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerCollisionExtension, MassMax), &UCEClonerCollisionExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerCollisionExtension, bPreviewCollisionGrid), &UCEClonerCollisionExtension::OnExtensionPropertyChanged },
 };
 
 void UCEClonerCollisionExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)

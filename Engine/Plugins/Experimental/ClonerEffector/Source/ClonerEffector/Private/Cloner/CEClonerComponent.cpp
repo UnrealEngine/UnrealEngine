@@ -1108,7 +1108,7 @@ void UCEClonerComponent::InitializeCloner()
 	RegisterTicker();
 
 	// Load layout after registering ticker to let attachment tree update, then layout rendering will occur with up to date attachment data
-	OnLayoutNameChanged();
+	OnEnabledChanged();
 
 	OnClonerInitializedDelegate.Broadcast(this);
 }
