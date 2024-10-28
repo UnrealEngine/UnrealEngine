@@ -16,7 +16,8 @@
 #include "IElectraCodecFactory.h"
 
 // Needed to extract information from headers of AVC, HEVC and AAC files.
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogElectraMKVParser, Log, All);
@@ -2728,9 +2729,8 @@ namespace Electra
 		if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("avc")))
 		{
 			// The codec private data is an AVCDecoderConfigurationRecord as per ISO/IEC-14496-15
-			ElectraDecodersUtil::MPEG::FAVCDecoderConfigurationRecord CodecSpecificDataAVC;
-			CodecSpecificDataAVC.SetRawData(InFromTrack->GetCodecPrivate().GetData(), InFromTrack->GetCodecPrivate().Num());
-			if (!CodecSpecificDataAVC.Parse())
+			ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord CodecSpecificDataAVC;
+			if (!CodecSpecificDataAVC.Parse(InFromTrack->GetCodecPrivate()))
 			{
 				return false;
 			}
@@ -2744,9 +2744,13 @@ namespace Electra
 			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataAVC.GetCodecSpecificData());
 			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
 			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
-			if (CodecSpecificDataAVC.GetNumberOfSPS())
+			if (CodecSpecificDataAVC.GetSequenceParameterSets().Num())
 			{
-				const ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data& sps = CodecSpecificDataAVC.GetParsedSPS(0);
+				ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet sps;
+				if (!ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(sps, CodecSpecificDataAVC.GetSequenceParameterSets()[0]))
+				{
+					return false;
+				}
 				int32 CropL, CropR, CropT, CropB;
 				sps.GetCrop(CropL, CropR, CropT, CropB);
 				OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
@@ -2763,7 +2767,7 @@ namespace Electra
 				// If there is no default duration set we try to calculate it from the VUI timing of the SPS if present.
 				if (InFromTrack->GetDefaultDurationNanos() == 0)
 				{
-					ElectraDecodersUtil::MPEG::FFractionalValue fv = sps.GetTiming();
+					ElectraDecodersUtil::FFractionalValue fv = sps.GetTiming();
 					FTimeFraction fr(fv.Denom, fv.Num);
 					if (fr.IsValid())
 					{
@@ -2807,9 +2811,8 @@ namespace Electra
 		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("hevc")))
 		{
 			// The codec private data is an HEVCDecoderConfigurationRecord as per ISO/IEC-14496-15
-			ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord CodecSpecificDataHEVC;
-			CodecSpecificDataHEVC.SetRawData(InFromTrack->GetCodecPrivate().GetData(), InFromTrack->GetCodecPrivate().Num());
-			if (!CodecSpecificDataHEVC.Parse())
+			ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord CodecSpecificDataHEVC;
+			if (!CodecSpecificDataHEVC.Parse(InFromTrack->GetCodecPrivate()))
 			{
 				return false;
 			}
@@ -2823,11 +2826,11 @@ namespace Electra
 			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataHEVC.GetCodecSpecificData());
 			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
 			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
-			if (CodecSpecificDataHEVC.GetNumberOfSPS() == 0)
+			if (CodecSpecificDataHEVC.GetParsedSequenceParameterSets().IsEmpty())
 			{
 				return false;
 			}
-			const ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data& sps = CodecSpecificDataHEVC.GetParsedSPS(0);
+			const ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet& sps = CodecSpecificDataHEVC.GetParsedSequenceParameterSets()[0];
 			int32 CropL, CropR, CropT, CropB;
 			sps.GetCrop(CropL, CropR, CropT, CropB);
 			OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
@@ -2836,17 +2839,17 @@ namespace Electra
 			sps.GetAspect(ar.Width, ar.Height);
 			OutCodecInformation.SetAspectRatio(ar);
 			OutCodecInformation.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
-			OutCodecInformation.SetProfileSpace(sps.general_profile_space);
-			OutCodecInformation.SetProfileTier(sps.general_tier_flag);
-			OutCodecInformation.SetProfile(sps.general_profile_idc);
-			OutCodecInformation.SetProfileLevel(sps.general_level_idc);
+			OutCodecInformation.SetProfileSpace(sps.profile_tier_level.general_profile_space);
+			OutCodecInformation.SetProfileTier(sps.profile_tier_level.general_tier_flag);
+			OutCodecInformation.SetProfile(sps.profile_tier_level.general_profile_idc);
+			OutCodecInformation.SetProfileLevel(sps.profile_tier_level.general_level_idc);
 			OutCodecInformation.SetProfileConstraints(sps.GetConstraintFlags());
-			OutCodecInformation.SetProfileCompatibilityFlags(sps.general_profile_compatibility_flag);
+			OutCodecInformation.SetProfileCompatibilityFlags(sps.profile_tier_level.general_profile_compatibility_flags);
 			OutCodecInformation.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
 			// If there is no default duration set we try to calculate it from the VUI timing of the SPS if present.
 			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{
-				ElectraDecodersUtil::MPEG::FFractionalValue fv = sps.GetTiming();
+				ElectraDecodersUtil::FFractionalValue fv = sps.GetTiming();
 				FTimeFraction fr(fv.Denom, fv.Num);
 				if (fr.IsValid())
 				{

@@ -3,7 +3,7 @@
 #include "VideoDecoderInputBitstreamProcessorH265.h"
 
 #include "Utilities/Utilities.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "StreamAccessUnitBuffer.h"
 #include "Decoder/VideoDecoderHelpers.h"
 
@@ -29,7 +29,7 @@ private:
 	{
 	public:
 		virtual ~FCodecSpecificMessages() = default;
-		TArray<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data> SPSs;
+		TArray<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet> SPSs;
 		TArray<ElectraDecodersUtil::MPEG::FSEIMessage> CSDPrefixSEIMessages;
 		TArray<ElectraDecodersUtil::MPEG::FSEIMessage> CSDSuffixSEIMessages;
 		TArray<ElectraDecodersUtil::MPEG::FSEIMessage> PrefixSEIMessages;
@@ -40,7 +40,7 @@ private:
 
 	TSharedPtr<const FAccessUnit::CodecData, ESPMode::ThreadSafe> PreviousCodecData;
 	TSharedPtr<const FAccessUnit::CodecData, ESPMode::ThreadSafe> CurrentCodecData;
-	TArray<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data> SPSs;
+	TArray<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet> SPSs;
 	TArray<ElectraDecodersUtil::MPEG::FSEIMessage> PrefixSEIMessages;
 	TArray<ElectraDecodersUtil::MPEG::FSEIMessage> SuffixSEIMessages;
 
@@ -108,13 +108,13 @@ IVideoDecoderInputBitstreamProcessor::EProcessResult FVideoDecoderInputBitstream
 			SuffixSEIMessages.Empty();
 			// The CSD may contain SEI messages that apply to the stream as a whole.
 			// We need to parse the CSD to get them, if there are any.
-			TArray<ElectraDecodersUtil::MPEG::FNaluInfo>	NALUs;
+			TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
 			const uint8* pD = InOutAccessUnit->AUCodecData->CodecSpecificData.GetData();
-			ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, pD, InOutAccessUnit->AUCodecData->CodecSpecificData.Num());
+			ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, pD, InOutAccessUnit->AUCodecData->CodecSpecificData.Num());
 			for(int32 i=0; i<NALUs.Num(); ++i)
 			{
 				const uint8* NALU = (const uint8*)Electra::AdvancePointer(pD, NALUs[i].Offset + NALUs[i].UnitLength);
-				uint8 nut = *NALU >> 1;
+				const uint8 nut = NALUs[i].Type;
 				// Prefix or suffix NUT?
 				if (nut == 39 || nut == 40)
 				{
@@ -123,8 +123,8 @@ IVideoDecoderInputBitstreamProcessor::EProcessResult FVideoDecoderInputBitstream
 				// SPS nut?
 				else if (nut == 33)
 				{
-					ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data sps;
-					if (ElectraDecodersUtil::MPEG::ParseH265SPS(sps, NALU, NALUs[i].Size))
+					ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet sps;
+					if (ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(sps, NALU, NALUs[i].Size))
 					{
 						SPSs.Emplace(MoveTemp(sps));
 					}
@@ -196,20 +196,25 @@ void FVideoDecoderInputBitstreamProcessorH265::SetPropertiesOnOutput(TSharedPtr<
 	// We only process the first SPS.
 	if (Msg->SPSs.Num() > 0)
 	{
+		const ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet& sps(Msg->SPSs[0]);
+
 		// Set the bit depth and the colorimetry.
 		uint8 colour_primaries=2, transfer_characteristics=2, matrix_coeffs=2;
 		uint8 video_full_range_flag=0, video_format=5;
-		num_bits = Msg->SPSs[0].bit_depth_luma_minus8 + 8;
-		if (Msg->SPSs[0].colour_description_present_flag)
+		num_bits = sps.bit_depth_luma_minus8 + 8;
+		if (sps.vui_parameters_present_flag)
 		{
-			colour_primaries = Msg->SPSs[0].colour_primaries;
-			transfer_characteristics = Msg->SPSs[0].transfer_characteristics;
-			matrix_coeffs = Msg->SPSs[0].matrix_coeffs;
-		}
-		if (Msg->SPSs[0].video_signal_type_present_flag)
-		{
-			video_full_range_flag = Msg->SPSs[0].video_full_range_flag;
-			video_format = Msg->SPSs[0].video_format;
+			if (sps.vui_parameters.colour_description_present_flag)
+			{
+				colour_primaries = sps.vui_parameters.colour_primaries;
+				transfer_characteristics = sps.vui_parameters.transfer_characteristics;
+				matrix_coeffs = sps.vui_parameters.matrix_coeffs;
+			}
+			if (sps.vui_parameters.video_signal_type_present_flag)
+			{
+				video_full_range_flag = sps.vui_parameters.video_full_range_flag;
+				video_format = sps.vui_parameters.video_format;
+			}
 		}
 
 		Colorimetry.Update(colour_primaries, transfer_characteristics, matrix_coeffs, video_full_range_flag, video_format);

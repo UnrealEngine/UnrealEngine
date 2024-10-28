@@ -4,7 +4,6 @@
 #include "Utils/ElectraBitstreamReader.h"
 #include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utilities/StringHelpers.h"
@@ -1521,17 +1520,17 @@ void FParserISO13818_1::ProcessDescriptor(ElectraDecodersUtil::FElectraBitstream
 		// HEVC_video_descriptor()
 		case 56:
 		{
-			ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data sps;
-			sps.general_profile_space = (uint8) br.GetBits(2);
-			sps.general_tier_flag = (uint8) br.GetBits(1);
-			sps.general_profile_idc = (uint8) br.GetBits(5);
-			sps.general_profile_compatibility_flag = br.GetBits(32);
-			sps.general_progressive_source_flag = (uint8) br.GetBits(1);
-			sps.general_interlaced_source_flag = (uint8) br.GetBits(1);
-			sps.general_non_packed_constraint_flag = (uint8) br.GetBits(1);
-			sps.general_frame_only_constraint_flag = (uint8) br.GetBits(1);
-			sps.general_reserved_zero_44bits = br.GetBits64(44);
-			sps.general_level_idc = (uint8) br.GetBits(8);
+			ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet sps;
+			sps.profile_tier_level.general_profile_space = (uint8) br.GetBits(2);
+			sps.profile_tier_level.general_tier_flag = (uint8) br.GetBits(1);
+			sps.profile_tier_level.general_profile_idc = (uint8) br.GetBits(5);
+			sps.profile_tier_level.general_profile_compatibility_flags = br.GetBits(32);
+			sps.profile_tier_level.general_progressive_source_flag = (uint8) br.GetBits(1);
+			sps.profile_tier_level.general_interlaced_source_flag = (uint8) br.GetBits(1);
+			sps.profile_tier_level.general_non_packed_constraint_flag = (uint8) br.GetBits(1);
+			sps.profile_tier_level.general_frame_only_constraint_flag = (uint8) br.GetBits(1);
+			sps.profile_tier_level.general_constraint_indicator_flags = br.GetBits64(44);
+			sps.profile_tier_level.general_level_idc = (uint8) br.GetBits(8);
 			const uint32 temporal_layer_subset_flag = br.GetBits(1);
 			const uint32 HEVC_still_present_flag = br.GetBits(1);
 			const uint32 HEVC_24hr_picture_present_flag = br.GetBits(1);
@@ -1547,12 +1546,12 @@ void FParserISO13818_1::ProcessDescriptor(ElectraDecodersUtil::FElectraBitstream
 			}
 			OutCodecInfo.SetStreamType(EStreamType::Video);
 			OutCodecInfo.SetCodec(FStreamCodecInformation::ECodec::H265);
-			OutCodecInfo.SetProfileSpace(sps.general_profile_space);
-			OutCodecInfo.SetProfileTier(sps.general_tier_flag);
-			OutCodecInfo.SetProfile(sps.general_profile_idc);
-			OutCodecInfo.SetProfileLevel(sps.general_level_idc);
+			OutCodecInfo.SetProfileSpace(sps.profile_tier_level.general_profile_space);
+			OutCodecInfo.SetProfileTier(sps.profile_tier_level.general_tier_flag);
+			OutCodecInfo.SetProfile(sps.profile_tier_level.general_profile_idc);
+			OutCodecInfo.SetProfileLevel(sps.profile_tier_level.general_level_idc);
 			OutCodecInfo.SetProfileConstraints(sps.GetConstraintFlags());
-			OutCodecInfo.SetProfileCompatibilityFlags(sps.general_profile_compatibility_flag);
+			OutCodecInfo.SetProfileCompatibilityFlags(sps.profile_tier_level.general_profile_compatibility_flags);
 			OutCodecInfo.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
 			break;
 		}

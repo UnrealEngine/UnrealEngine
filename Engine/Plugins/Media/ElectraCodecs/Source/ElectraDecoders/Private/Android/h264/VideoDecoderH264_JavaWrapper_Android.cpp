@@ -4,7 +4,7 @@
 
 #if PLATFORM_ANDROID
 #include "HAL/Platform.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 
 #if (defined(USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY) && USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY != 0) || USE_ANDROID_JNI
 #include "Android/AndroidPlatform.h"
@@ -452,13 +452,16 @@ int32 FElectraH264VideoDecoderAndroidJava::InitializeDecoder(const FCreateParame
 		//JEnv->SetBooleanField(CreateParams, FCreateParameters_bNeedTunneling, false);
 		JEnv->SetIntField(CreateParams, FCreateParameters_NativeDecoderID, InCreateParams.NativeDecoderID);
 
-		if (InCreateParams.CodecData && InCreateParams.CodecData->GetNumberOfSPS() > 0)
+		ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet SPS;
+		if (InCreateParams.CodecData && 
+		   !InCreateParams.CodecData->GetSequenceParameterSets().IsEmpty() &&
+		   !InCreateParams.CodecData->GetPictureParameterSets().IsEmpty() &&
+		   ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPS, InCreateParams.CodecData->GetSequenceParameterSets()[0]))
 		{
-			const ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data& SPS = InCreateParams.CodecData->GetParsedSPS(0);
 			JEnv->SetIntField(CreateParams, FCreateParameters_Width, SPS.GetWidth());
 			JEnv->SetIntField(CreateParams, FCreateParameters_Height, SPS.GetHeight());
-			jbyteArray CSD0 = MakeJavaByteArray(InCreateParams.CodecData->GetCodecSpecificDataSPS().GetData(), InCreateParams.CodecData->GetCodecSpecificDataSPS().Num());
-			jbyteArray CSD1 = MakeJavaByteArray(InCreateParams.CodecData->GetCodecSpecificDataPPS().GetData(), InCreateParams.CodecData->GetCodecSpecificDataPPS().Num());
+			jbyteArray CSD0 = MakeJavaByteArray(InCreateParams.CodecData->GetSequenceParameterSets()[0].GetData(), InCreateParams.CodecData->GetSequenceParameterSets()[0].Num());
+			jbyteArray CSD1 = MakeJavaByteArray(InCreateParams.CodecData->GetPictureParameterSets()[0].GetData(), InCreateParams.CodecData->GetPictureParameterSets()[0].Num());
 			JEnv->SetObjectField(CreateParams, FCreateParameters_CSD0, CSD0);
 			JEnv->SetObjectField(CreateParams, FCreateParameters_CSD1, CSD1);
 			JEnv->DeleteLocalRef(CSD0);

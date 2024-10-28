@@ -4,7 +4,7 @@
 
 #if PLATFORM_ANDROID
 #include "HAL/Platform.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_h265.h"
 
 #if (defined(USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY) && USE_ANDROID_JNI_WITHOUT_GAMEACTIVITY != 0) || USE_ANDROID_JNI
 #include "Android/AndroidPlatform.h"
@@ -450,10 +450,10 @@ int32 FElectraH265VideoDecoderAndroidJava::InitializeDecoder(const FCreateParame
 		//JEnv->SetBooleanField(CreateParams, FCreateParameters_bNeedTunneling, false);
 		JEnv->SetIntField(CreateParams, FCreateParameters_NativeDecoderID, InCreateParams.NativeDecoderID);
 
-		if (InCreateParams.CodecData && InCreateParams.CodecData->GetNumberOfSPS() > 0)
+		if (InCreateParams.CodecData && !InCreateParams.CodecData->GetParsedSequenceParameterSets().IsEmpty())
 		{
-			JEnv->SetIntField(CreateParams, FCreateParameters_Width, InCreateParams.CodecData->GetParsedSPS(0).GetWidth());
-			JEnv->SetIntField(CreateParams, FCreateParameters_Height, InCreateParams.CodecData->GetParsedSPS(0).GetHeight());
+			JEnv->SetIntField(CreateParams, FCreateParameters_Width, InCreateParams.CodecData->GetParsedSequenceParameterSets()[0].GetWidth());
+			JEnv->SetIntField(CreateParams, FCreateParameters_Height, InCreateParams.CodecData->GetParsedSequenceParameterSets()[0].GetHeight());
 			jbyteArray CSD0 = MakeJavaByteArray(InCreateParams.CodecData->GetCodecSpecificData().GetData(), InCreateParams.CodecData->GetCodecSpecificData().Num());
 			JEnv->SetObjectField(CreateParams, FCreateParameters_CSD0, CSD0);
 			JEnv->DeleteLocalRef(CSD0);

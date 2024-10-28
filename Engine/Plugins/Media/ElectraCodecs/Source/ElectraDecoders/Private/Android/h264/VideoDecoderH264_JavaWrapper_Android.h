@@ -10,7 +10,7 @@
 #include "Android/AndroidPlatform.h"
 #include "Android/AndroidJava.h"
 
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 
 class IElectraH264VideoDecoderAndroidJava
 {
@@ -27,7 +27,7 @@ public:
 		int32 MaxProfile = 0;
 		int32 MaxProfileLevel = 0;
 		int32 MaxFrameRate= 0;
-		const ElectraDecodersUtil::MPEG::FAVCDecoderConfigurationRecord* CodecData = nullptr;
+		const ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord* CodecData = nullptr;
 		uint32 NativeDecoderID = 0;
 		bool bUseVideoCodecSurface = false;
 		jobject VideoCodecSurface = nullptr; // global reference expected

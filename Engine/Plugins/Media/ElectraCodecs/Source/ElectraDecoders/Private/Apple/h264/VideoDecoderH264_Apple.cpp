@@ -6,7 +6,7 @@
 
 #include "DecoderErrors_Apple.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H264.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
@@ -241,7 +241,7 @@ private:
 	{
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
-		TSharedPtr<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe> SPS;
+		TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> SPS;
 		bool bDropOutput = false;
 	};
 
@@ -318,7 +318,7 @@ private:
 
 	bool PostError(int32_t ApiReturnValue, FString Message, int32 Code);
 
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
 	bool CreateFormatDescriptionFromOptions(CMFormatDescriptionRef& OutFormatDescription, const TMap<FString, FVariant>& InOptions);
 
 	bool InternalDecoderCreate(const TMap<FString, FVariant>& InAdditionalOptions);
@@ -343,7 +343,7 @@ private:
 	TArray<TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>> InDecoderInput;
 
 	TSharedPtr<FElectraVideoDecoderOutputH264_Apple, ESPMode::ThreadSafe> CurrentOutput;
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe> CurrentSPS;
+	TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> CurrentSPS;
 
 	TSharedPtr<FDecoderHandle, ESPMode::ThreadSafe> Decoder;
 
@@ -420,19 +420,19 @@ FElectraVideoDecoderH264_Apple::~FElectraVideoDecoderH264_Apple()
 	Close();
 }
 
-TSharedPtr<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe> FElectraVideoDecoderH264_Apple::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> FElectraVideoDecoderH264_Apple::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
 {
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		for(int32 i=0; i<NALUs.Num(); ++i)
 		{
-			if ((NALUs[i].Type & 0x1f) == 7)
+			if (NALUs[i].Type == 7)
 			{
-				TSharedPtr<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::FISO14496_10_seq_parameter_set_data, ESPMode::ThreadSafe>();
-				if (ElectraDecodersUtil::MPEG::ParseH264SPS(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
+				TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe>();
+				if (ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
 				{
 					return NewSPS;
 				}
@@ -453,8 +453,8 @@ bool FElectraVideoDecoderH264_Apple::CreateFormatDescriptionFromOptions(CMFormat
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		int32 NumRecords = NALUs.Num();
 		if (NumRecords)
 		{

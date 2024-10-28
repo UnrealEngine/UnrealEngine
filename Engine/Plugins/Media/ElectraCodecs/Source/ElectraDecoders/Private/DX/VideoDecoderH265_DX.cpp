@@ -5,7 +5,7 @@
 #include "DX/VideoDecoderH265_DX.h"
 #include "DX/DecoderErrors_DX.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
@@ -347,7 +347,7 @@ private:
 
 	void PostError(HRESULT ApiReturnValue, FString Message, int32 Code);
 
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
 
 	bool InternalDecoderCreate(const TMap<FString, FVariant>& InAdditionalOptions);
 	void InternalDecoderDestroy();
@@ -422,20 +422,19 @@ FElectraVideoDecoderH265_DX::~FElectraVideoDecoderH265_DX()
 	Close();
 }
 
-TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> FElectraVideoDecoderH265_DX::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> FElectraVideoDecoderH265_DX::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
 {
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		for(int32 i=0; i<NALUs.Num(); ++i)
 		{
-			uint8 nut = NALUs[i].Type >> 1;
-			if (nut == 33)
+			if (NALUs[i].Type == 33)
 			{
-				TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe>();
-				if (ElectraDecodersUtil::MPEG::ParseH265SPS(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
+				TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe>();
+				if (ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
 				{
 					return NewSPS;
 				}
@@ -819,11 +818,10 @@ bool FElectraVideoDecoderH265_DX::InternalDecoderCreate(const TMap<FString, FVar
 	VERIFY_HR(MediaType->SetBlob(MF_MT_USER_DATA, SidebandData.GetData(), SidebandData.Num()), TEXT("Failed to set input video CSD"), ERRCODE_INTERNAL_FAILED_TO_CREATE_DECODER);
 	// We need to set the resolution of the to-be-decoded stream, otherwise setting the output type will fail for some reason.
 	// If possible we get the actual resolution from the CSD, otherwise we set a common value. The exact size doesn't seem to be important.
-	ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord dcr;
-	dcr.SetRawData(SidebandData.GetData(), SidebandData.Num());
-	if (dcr.Parse() && dcr.GetNumberOfSPS() > 0)
+	ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord dcr;
+	if (dcr.Parse(SidebandData) && !dcr.GetParsedSequenceParameterSets().IsEmpty())
 	{
-		VERIFY_HR(MFSetAttributeSize(MediaType, MF_MT_FRAME_SIZE, dcr.GetParsedSPS(0).GetWidth(), dcr.GetParsedSPS(0).GetHeight()), "Failed to set video decoder input media type resolution", ERRCODE_INTERNAL_FAILED_TO_CREATE_DECODER);
+		VERIFY_HR(MFSetAttributeSize(MediaType, MF_MT_FRAME_SIZE, dcr.GetParsedSequenceParameterSets()[0].GetWidth(), dcr.GetParsedSequenceParameterSets()[0].GetHeight()), "Failed to set video decoder input media type resolution", ERRCODE_INTERNAL_FAILED_TO_CREATE_DECODER);
 	}
 	else
 	{

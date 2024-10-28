@@ -3,7 +3,7 @@
 #include "h265/VideoDecoderH265_Linux.h"
 #include "DecoderErrors_Linux.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
@@ -144,7 +144,7 @@ private:
 	{
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
-		TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> SPS;
+		TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> SPS;
 		bool bDropOutput = false;
 	};
 
@@ -156,8 +156,8 @@ private:
 
 	bool PostError(int32_t ApiReturnValue, FString Message, int32 Code);
 
-	TSharedPtr<ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> GetDCRFromOptions(const TMap<FString, FVariant>& InOptions);
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> GetDCRFromOptions(const TMap<FString, FVariant>& InOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
 
 	bool InternalDecoderCreate(const TMap<FString, FVariant>& InAdditionalOptions);
 	void InternalDecoderDestroy();
@@ -176,7 +176,7 @@ private:
 
 	TArray<TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>> InDecoderInput;
 	TSharedPtr<FElectraVideoDecoderOutputH265_Linux, ESPMode::ThreadSafe> CurrentOutput;
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> CurrentSPS;
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> CurrentSPS;
 
 	TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> DecoderInstance;
 	EDecodeState DecodeState = EDecodeState::Decoding;
@@ -243,15 +243,14 @@ FElectraVideoDecoderH265_Linux::~FElectraVideoDecoderH265_Linux()
 	Close();
 }
 
-TSharedPtr<ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetDCRFromOptions(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetDCRFromOptions(const TMap<FString, FVariant>& InOptions)
 {
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("dcr"));
 	if (SidebandData.Num())
 	{
-		TSharedPtr<ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> NewConfigRecord;
-		NewConfigRecord = MakeShared<ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe>();
-		NewConfigRecord->SetRawData(SidebandData.GetData(), SidebandData.Num());
-		if (NewConfigRecord->Parse())
+		TSharedPtr<ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe> NewConfigRecord;
+		NewConfigRecord = MakeShared<ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord, ESPMode::ThreadSafe>();
+		if (NewConfigRecord->Parse(SidebandData))
 		{
 			return NewConfigRecord;
 		}
@@ -264,20 +263,19 @@ TSharedPtr<ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord, ESPMode::
 	return nullptr;
 }
 
-TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
 {
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		for(int32 i=0; i<NALUs.Num(); ++i)
 		{
-			uint8 nut = NALUs[i].Type >> 1;
-			if (nut == 33)
+			if (NALUs[i].Type == 33)
 			{
-				TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe>();
-				if (ElectraDecodersUtil::MPEG::ParseH265SPS(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
+				TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe>();
+				if (ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
 				{
 					return NewSPS;
 				}
@@ -336,7 +334,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH265_Linux::IsCompatibleW
 		return IElectraDecoder::ECSDCompatibility::Compatible;
 	}
 
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> NewSPS = GetSPSFromOptions(CSDAndAdditionalOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = GetSPSFromOptions(CSDAndAdditionalOptions);
 	if (!NewSPS.IsValid())
 	{
 		UE_LOG(LogElectraDecoders, Warning, TEXT("No CSD provided to IsCompatibleWith(), returning to drain and reset."));
@@ -637,10 +635,11 @@ FElectraVideoDecoderH265_Linux::EConvertResult FElectraVideoDecoderH265_Linux::C
 		NewOutput->AspectW = 1;
 		NewOutput->AspectH = 1;
 	}
-	if (In->SPS->vui_parameters_present_flag && In->SPS->vui_timing_info_present_flag && In->SPS->vui_time_scale)
+	ElectraDecodersUtil::FFractionalValue fr(In->SPS->GetTiming());
+	if (fr.Denom)
 	{
-		NewOutput->FrameRateN = In->SPS->vui_time_scale;
-		NewOutput->FrameRateD = In->SPS->vui_num_units_in_tick;
+		NewOutput->FrameRateN = fr.Num;
+		NewOutput->FrameRateD = fr.Denom;
 	}
 
 	NewOutput->ExtraValues.Emplace(TEXT("platform"), FVariant(TEXT("linux")));

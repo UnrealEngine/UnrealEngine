@@ -6,7 +6,7 @@
 
 #include "DecoderErrors_Apple.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
@@ -241,7 +241,7 @@ private:
 	{
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
-		TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> SPS;
+		TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> SPS;
 		bool bDropOutput = false;
 	};
 
@@ -318,7 +318,7 @@ private:
 
 	bool PostError(int32_t ApiReturnValue, FString Message, int32 Code);
 
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> GetSPSFromOptions(const TMap<FString, FVariant>& InOptions);
 	bool CreateFormatDescriptionFromOptions(CMFormatDescriptionRef& OutFormatDescription, const TMap<FString, FVariant>& InOptions);
 
 	bool InternalDecoderCreate(const TMap<FString, FVariant>& InAdditionalOptions);
@@ -343,7 +343,7 @@ private:
 	TArray<TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>> InDecoderInput;
 
 	TSharedPtr<FElectraVideoDecoderOutputH265_Apple, ESPMode::ThreadSafe> CurrentOutput;
-	TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> CurrentSPS;
+	TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> CurrentSPS;
 
 	TSharedPtr<FDecoderHandle, ESPMode::ThreadSafe> Decoder;
 
@@ -369,7 +369,7 @@ void IElectraVideoDecoderH265_Apple::PlatformGetSupportedConfigurations(TArray<F
 		IElectraVideoDecoderH265_Apple_Platform::DecoderConfigurations.Empty();
 
 		// Perhaps these can be determined dynamically for each type of device (Mac, iPad, iPhone, AppleTV)?
-		// What is really supported isn't quite clear so allow for UHD.
+		// What is really supported isn't quite clear so allow for 4K.
 
 		// Main
 		IElectraVideoDecoderH265_Apple_Platform::DecoderConfigurations.Emplace(IElectraVideoDecoderH265_Apple::FSupportedConfiguration(0, 1, 0, 153, 120, 4096, 2304, 0));
@@ -420,20 +420,19 @@ FElectraVideoDecoderH265_Apple::~FElectraVideoDecoderH265_Apple()
 	Close();
 }
 
-TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Apple::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Apple::GetSPSFromOptions(const TMap<FString, FVariant>& InOptions)
 {
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		for(int32 i=0; i<NALUs.Num(); ++i)
 		{
-			uint8 nut = NALUs[i].Type >> 1;
-			if (nut == 33)
+			if (NALUs[i].Type == 33)
 			{
-				TSharedPtr<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::FISO23008_2_seq_parameter_set_data, ESPMode::ThreadSafe>();
-				if (ElectraDecodersUtil::MPEG::ParseH265SPS(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
+				TSharedPtr<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = MakeShared<ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet, ESPMode::ThreadSafe>();
+				if (ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(*NewSPS, ElectraDecodersUtil::AdvancePointer(SidebandData.GetData(), NALUs[i].Offset + NALUs[i].UnitLength), NALUs[i].Size))
 				{
 					return NewSPS;
 				}
@@ -456,8 +455,8 @@ bool FElectraVideoDecoderH265_Apple::CreateFormatDescriptionFromOptions(CMFormat
 	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("csd"));
 	if (SidebandData.Num())
 	{
-		TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
-		ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
+		TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
+		ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, SidebandData.GetData(), SidebandData.Num());
 		int32 NumRecords = NALUs.Num();
 		if (NumRecords)
 		{
@@ -948,10 +947,12 @@ FElectraVideoDecoderH265_Apple::EConvertResult FElectraVideoDecoderH265_Apple::C
 		NewOutput->AspectW = 1;
 		NewOutput->AspectH = 1;
 	}
-	if (In->SPS->vui_parameters_present_flag && In->SPS->vui_timing_info_present_flag && In->SPS->vui_time_scale)
+
+	ElectraDecodersUtil::FFractionalValue fr(In->SPS->GetTiming());
+	if (fr.Denom)
 	{
-		NewOutput->FrameRateN = In->SPS->vui_time_scale;
-		NewOutput->FrameRateD = In->SPS->vui_num_units_in_tick;
+		NewOutput->FrameRateN = fr.Num;
+		NewOutput->FrameRateD = fr.Denom;
 	}
 
 	NewOutput->ExtraValues.Emplace(TEXT("platform"), FVariant(TEXT("apple")));

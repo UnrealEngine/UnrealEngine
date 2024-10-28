@@ -24,8 +24,9 @@
 #include "Utilities/UtilsMP4.h"
 #include "Utilities/UtilsMPEG.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/ElectraBitstreamReader.h"
 #include "Misc/TVariant.h"
 #include "BufferedDataReader.h"
@@ -2778,7 +2779,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec() == FStreamCodecInformation::ECodec::H264 &&
 							CurrentlyActiveTrackData->CSD->RawCSD.IsEmpty())
 						{
-							ElectraDecodersUtil::MPEG::FAVCDecoderConfigurationRecord dcr;
+							ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord dcr;
 							if (dcr.CreateFromCodecSpecificData(CurrentlyActiveTrackData->CSD->CodecSpecificData))
 							{
 								CurrentlyActiveTrackData->CSD->RawCSD = dcr.GetRawData();
@@ -2792,7 +2793,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						else if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec() == FStreamCodecInformation::ECodec::H265 &&
 							CurrentlyActiveTrackData->CSD->RawCSD.IsEmpty())
 						{
-							ElectraDecodersUtil::MPEG::FHEVCDecoderConfigurationRecord dcr;
+							ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord dcr;
 							if (dcr.CreateFromCodecSpecificData(CurrentlyActiveTrackData->CSD->CodecSpecificData))
 							{
 								CurrentlyActiveTrackData->CSD->RawCSD = dcr.GetRawData();

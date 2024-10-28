@@ -97,15 +97,14 @@ IVideoDecoderInputBitstreamProcessor::EProcessResult FVideoDecoderInputBitstream
 		if (bDifferent)
 		{
 			SPSs.Empty();
-			TArray<ElectraDecodersUtil::MPEG::FNaluInfo> NALUs;
+			TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
 			const uint8* pD = InOutAccessUnit->AUCodecData->CodecSpecificData.GetData();
-			ElectraDecodersUtil::MPEG::ParseBitstreamForNALUs(NALUs, pD, InOutAccessUnit->AUCodecData->CodecSpecificData.Num());
+			ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, pD, InOutAccessUnit->AUCodecData->CodecSpecificData.Num());
 			for(int32 i=0; i<NALUs.Num(); ++i)
 			{
 				const uint8* NALU = (const uint8*)Electra::AdvancePointer(pD, NALUs[i].Offset + NALUs[i].UnitLength);
-				uint8 nal_unit_type = *NALU & 0x1f;
 				// SPS?
-				if (nal_unit_type == 7)
+				if (NALUs[i].Type == 7)
 				{
 					bool bOk = ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPSs, NALU, NALUs[i].Size);
 					check(bOk); (void)bOk;
