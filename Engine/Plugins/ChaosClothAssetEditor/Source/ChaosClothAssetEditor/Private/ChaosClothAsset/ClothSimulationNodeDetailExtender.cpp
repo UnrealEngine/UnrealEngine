@@ -7,6 +7,13 @@
 
 namespace UE::Chaos::ClothAsset
 {
+	const FName FClothSimulationNodeDetailExtender::Name = FName("FClothSimulationNodeDetailExtender");
+
+	FName FClothSimulationNodeDetailExtender::GetName() const
+	{
+		return Name;
+	}
+
 	bool FClothSimulationNodeDetailExtender::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& PropertyHandle) const
 	{
 		return PropertyHandle.HasMetaData(TEXT("InteractorName"));
