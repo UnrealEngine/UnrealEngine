@@ -49,6 +49,7 @@ namespace UE::DaySequence
 		float GetStaticTime(float InitialTime, float DayLength) const;
 		
 	private:
+		void ResetBlendState() const;
 		
 		// Handles multiple contributors of the same priority by averaging their weights and times and returning a single desired weight and time
 		FStaticTimeInfo ProcessPriorityGroup(int32 StartIdx, int32 EndIdx) const;
