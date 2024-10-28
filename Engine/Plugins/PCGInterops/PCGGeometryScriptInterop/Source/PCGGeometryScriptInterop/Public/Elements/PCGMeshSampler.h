@@ -57,6 +57,8 @@ class PCGGEOMETRYSCRIPTINTEROP_API UPCGMeshSamplerSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGMeshSamplerSettings();
+
 	//~Begin UObject interface
 	virtual void PostLoad() override;
 	//~End UObject interface

@@ -30,6 +30,8 @@ class UPCGCreatePointsGridSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGCreatePointsGridSettings();
+
 	//~Begin UObject interface
 	virtual void PostLoad() override;
 	//~End UObject interface

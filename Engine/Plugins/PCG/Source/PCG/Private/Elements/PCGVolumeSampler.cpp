@@ -134,6 +134,13 @@ namespace PCGVolumeSampler
 		return FPCGAsync::AsyncProcessing<FPCGPoint>(AsyncState, NumIterations, Points, AsyncProcessingFunc, /*bEnableTimeSlicing=*/Context && bTimeSlicingIsEnabled);
 	}
 }
+UPCGVolumeSamplerSettings::UPCGVolumeSamplerSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		PointSteepness = 1.0f;
+	}
+}
 
 #if WITH_EDITOR
 FText UPCGVolumeSamplerSettings::GetNodeTooltipText() const

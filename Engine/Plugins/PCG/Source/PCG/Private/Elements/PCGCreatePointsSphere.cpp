@@ -351,6 +351,14 @@ namespace PCGCreatePointsSphere
 	}
 }
 
+UPCGCreatePointsSphereSettings::UPCGCreatePointsSphereSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		PointSteepness = 1.0f;
+	}
+}
+
 TArray<FPCGPinProperties> UPCGCreatePointsSphereSettings::OutputPinProperties() const
 {
 	return DefaultPointOutputPinProperties();

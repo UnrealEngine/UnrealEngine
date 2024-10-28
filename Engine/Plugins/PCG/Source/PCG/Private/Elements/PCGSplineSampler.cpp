@@ -1444,6 +1444,14 @@ namespace PCGSplineSamplerHelpers
 	}
 }
 
+UPCGSplineSamplerSettings::UPCGSplineSamplerSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		SamplerParams.PointSteepness = 1.0f;
+	}
+}
+
 #if WITH_EDITOR
 FText UPCGSplineSamplerSettings::GetNodeTooltipText() const
 {

@@ -41,6 +41,8 @@ class UPCGCreatePointsSphereSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGCreatePointsSphereSettings();
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("CreatePointsSphere")); }

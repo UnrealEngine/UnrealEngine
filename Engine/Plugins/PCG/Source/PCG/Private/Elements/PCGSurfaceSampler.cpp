@@ -266,6 +266,14 @@ namespace PCGSurfaceSampler
 #endif
 }
 
+UPCGSurfaceSamplerSettings::UPCGSurfaceSamplerSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		PointSteepness = 1.0f;
+	}
+}
+
 #if WITH_EDITOR
 FText UPCGSurfaceSamplerSettings::GetNodeTooltipText() const
 {

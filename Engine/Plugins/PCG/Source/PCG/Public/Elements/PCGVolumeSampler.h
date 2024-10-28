@@ -57,6 +57,8 @@ class UPCGVolumeSamplerSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGVolumeSamplerSettings();
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data", meta = (PCG_Overridable))
 	FVector VoxelSize = PCGVolumeSampler::DefaultVoxelSize;
 

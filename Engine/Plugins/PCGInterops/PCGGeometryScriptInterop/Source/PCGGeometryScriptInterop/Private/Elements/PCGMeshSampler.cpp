@@ -292,6 +292,14 @@ void FPCGMeshSamplerContext::SetPointColorAndDensity(SetPointDensityFunc SetPoin
 	}
 }
 
+UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		PointSteepness = 1.0f;
+	}
+}
+
 void UPCGMeshSamplerSettings::PostLoad()
 {
 	Super::PostLoad();

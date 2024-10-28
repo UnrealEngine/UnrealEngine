@@ -12,6 +12,15 @@
 
 #define LOCTEXT_NAMESPACE "PCGCreatePointsGridElement"
 
+UPCGCreatePointsGridSettings::UPCGCreatePointsGridSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		PointSteepness = 1.0f;
+	}
+}
+
+
 void UPCGCreatePointsGridSettings::PostLoad()
 {
 	Super::PostLoad();
