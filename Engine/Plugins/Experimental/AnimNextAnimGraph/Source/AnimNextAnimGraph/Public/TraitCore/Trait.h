@@ -391,6 +391,8 @@ namespace UE::AnimNext
 
 		// Makes the Trait Editor only display this Trait in Advanced view
 		virtual bool IsHidden() const { return false; }
+
+		virtual bool MultipleInstanceSupport() const { return false; }
 #endif
 
 	protected:
@@ -425,6 +427,10 @@ namespace UE::AnimNext
 		DECLARE_ABSTRACT_ANIM_TRAIT(FAdditiveTrait, 0x0dbd1b3f, FTrait)
 
 		virtual ETraitMode GetTraitMode() const override { return ETraitMode::Additive; }
+
+#if WITH_EDITOR
+		virtual bool MultipleInstanceSupport() const override { return true; }
+#endif
 	};
 
 	/**

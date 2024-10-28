@@ -555,7 +555,7 @@ static bool IsTraitAvailable(const TWeakPtr<TArray<TSharedPtr<FTraitDataEditorDe
 		// No duplicated Traits allowed in the list
 		for (const TSharedPtr<FTraitDataEditorDef>& Trait : *CurrentTraitsDataShared.Get())
 		{
-			if (Trait->TraitUID == TraitUID)
+			if (Trait->TraitUID == TraitUID && !Trait->bMultipleInstanceSupport)
 			{
 				return false;
 			}

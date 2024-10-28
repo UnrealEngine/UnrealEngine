@@ -84,13 +84,14 @@ struct FTraitDataEditorDef
 	{
 	}
 
-	FTraitDataEditorDef(const FName& InTraitName, const FText& InTraitDisplayName, FTraitUID InTraitUUID, ETraitMode InTraitMode, const TArray<FTraitInterfaceUID>& InImplementedInterfaces, const TArray<FTraitInterfaceUID>& InRequiredInterfaces)
+	FTraitDataEditorDef(const FName& InTraitName, const FText& InTraitDisplayName, FTraitUID InTraitUUID, ETraitMode InTraitMode, const TArray<FTraitInterfaceUID>& InImplementedInterfaces, const TArray<FTraitInterfaceUID>& InRequiredInterfaces, bool bInMultipleInstanceSupport)
 		: TraitName(InTraitName)
 		, TraitDisplayName(InTraitDisplayName)
 		, TraitUID(InTraitUUID)
 		, TraitMode(InTraitMode)
 		, ImplementedInterfaces(InImplementedInterfaces)
 		, RequiredInterfaces(InRequiredInterfaces)
+		, bMultipleInstanceSupport(bInMultipleInstanceSupport)
 	{}
 
 	FName TraitName;
@@ -102,6 +103,8 @@ struct FTraitDataEditorDef
 	TArray<int32> ImplementedInterfacesStackListIndexes;
 	TArray<FTraitInterfaceUID> RequiredInterfaces;
 	TArray<int32> RequiredInterfacesStackListIndexes;
+
+	bool bMultipleInstanceSupport = false;
 
 	FTraitStackTraitStatus StackStatus;
 };

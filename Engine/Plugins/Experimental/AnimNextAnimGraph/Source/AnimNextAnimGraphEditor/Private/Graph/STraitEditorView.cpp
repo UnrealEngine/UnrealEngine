@@ -625,7 +625,8 @@ int32 STraitEditorView::GetTraitPinIndex(UAnimNextEdGraphNode* InEdGraphNode, co
 																																		, Trait->GetTraitUID()
 																																		, Trait->GetTraitMode()
 																																		, TArray<FTraitInterfaceUID>(TraitImplementedInterfaces)
-																																		, TArray<FTraitInterfaceUID>(TraitRequiredInterfaces)));
+																																		, TArray<FTraitInterfaceUID>(TraitRequiredInterfaces)
+																																		, Trait->MultipleInstanceSupport()));
 
 									for (const FTraitInterfaceUID& TraitInterface : TraitImplementedInterfaces)
 									{
@@ -687,7 +688,7 @@ int32 STraitEditorView::GetTraitPinIndex(UAnimNextEdGraphNode* InEdGraphNode, co
 
 			if (NumBaseTraits == 0)
 			{
-				TraitsData.Insert(MakeShared<FTraitDataEditorDef>(NAME_None, LOCTEXT("BaseTraitUnset", "<Base Trait Unset>"), FTraitUID(), ETraitMode::Base, TArray<FTraitInterfaceUID>(), TArray<FTraitInterfaceUID>()), 0);
+				TraitsData.Insert(MakeShared<FTraitDataEditorDef>(NAME_None, LOCTEXT("BaseTraitUnset", "<Base Trait Unset>"), FTraitUID(), ETraitMode::Base, TArray<FTraitInterfaceUID>(), TArray<FTraitInterfaceUID>(), false), 0);
 			}
 		}
 	}
