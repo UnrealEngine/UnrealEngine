@@ -36,7 +36,6 @@ namespace UE::Audio::Insights
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		void OnPIEStarted(bool bSimulating);
-		void OnPostPIEStarted(bool bSimulating);
 		void OnPIEStopped(bool bSimulating);
 
 		void RefreshDeviceSelector();
@@ -61,7 +60,6 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnDeviceDestroyedHandle;
 
 		FDelegateHandle OnPIEStartedHandle;
-		FDelegateHandle OnPostPIEStartedHandle;
 		FDelegateHandle OnPIEStoppedHandle;
 
 		bool bStartWithPIE = true;

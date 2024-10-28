@@ -96,12 +96,6 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FEditorDashboardFactory::OnPostPIEStarted(bool bSimulating)
-	{
-		int32 x = 0;
-		++x;
-	}
-
 	void FEditorDashboardFactory::OnPIEStopped(bool bSimulating)
 	{
 		if (bStopWithPIE)
@@ -196,12 +190,6 @@ namespace UE::Audio::Insights
 		{
 			FEditorDelegates::PreBeginPIE.Remove(OnPIEStartedHandle);
 			OnPIEStartedHandle.Reset();
-		}
-
-		if (OnPostPIEStartedHandle.IsValid())
-		{
-			FEditorDelegates::PostPIEStarted.Remove(OnPostPIEStartedHandle);
-			OnPostPIEStartedHandle.Reset();
 		}
 
 		if (OnPIEStoppedHandle.IsValid())
@@ -536,11 +524,6 @@ namespace UE::Audio::Insights
 		if (!OnPIEStartedHandle.IsValid())
 		{
 			OnPIEStartedHandle = FEditorDelegates::PreBeginPIE.AddSP(this, &FEditorDashboardFactory::OnPIEStarted);
-		}
-
-		if (!OnPostPIEStartedHandle.IsValid())
-		{
-			OnPostPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddSP(this, &FEditorDashboardFactory::OnPostPIEStarted);
 		}
 
 		if (!OnPIEStoppedHandle.IsValid())
