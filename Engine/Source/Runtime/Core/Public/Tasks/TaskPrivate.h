@@ -761,7 +761,10 @@ public:
 				bool PushIfNotClosed(FTaskBase* NewItem)
 				{
 					TASKGRAPH_VERBOSE_EVENT_SCOPE(FSubsequents::PushIfNotClosed);
-					if (bIsClosed.load(std::memory_order_relaxed))
+					// AddSubsequent expects acquire as some code can use the result here
+					// to decide if a task is finished and if the memory it produced/modified
+					// is safe to access.
+					if (bIsClosed.load(std::memory_order_acquire))
 					{
 						return false;
 					}
