@@ -29,6 +29,8 @@ FToolBarStyle::FToolBarStyle()
 	, BlockPadding(0)
 	, IndentedBlockPadding(0)
 	, BackgroundPadding(0)
+	, WrapButtonPadding(0)
+	, WrapButtonIndex(-1)
 	, IconSize(16, 16)
 	, bShowLabels(true)
 {}

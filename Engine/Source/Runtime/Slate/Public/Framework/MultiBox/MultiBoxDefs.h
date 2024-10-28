@@ -168,3 +168,22 @@ struct FMenuEntryStyleParams
 	/** (Optionally) set the desired height override */
 	TOptional<float> DesiredHeight;
 };
+
+struct FMenuEntryResizeParams
+{
+	// Keep default values separate from the attributes. This allows the attributes to act like unset optionals by default.
+	static constexpr int32 DefaultClippingPriority = 0;
+	static constexpr bool DefaultAllowClipping = true;
+	static constexpr bool DefaultVisibleInOverflow = true;
+
+	/** The priority of this entry during resizing (default is 0). A higher priority relative to other entries keeps
+	 * the entry visible for longer as size is constrained during toolbar resizing. */
+	TAttribute<int32> ClippingPriority;
+
+	/** If true (default), allow this entry to be clipped during resizing of toolbars. If false, this entry will never
+	 * be clipped and always stay in the toolbar. */
+	TAttribute<bool> AllowClipping;
+
+	/** If true (default), this entry will be visible in a toolbar overflow menu. If false, this entry will disappear when it overflows. */
+	TAttribute<bool> VisibleInOverflow;
+};

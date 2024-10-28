@@ -466,7 +466,8 @@ void FToolBarBuilder::AddToolBarButton(
 	FName InTutorialHighlightName,
 	FNewMenuDelegate InCustomMenuDelegate,
 	TAttribute<EVisibility> InVisibilityOverride,
-	TAttribute<FText> InToolbarLabelOverride
+	TAttribute<FText> InToolbarLabelOverride,
+	const TAttribute<FMenuEntryResizeParams>& InResizeParams
 )
 {
 	ApplySectionBeginning();
@@ -488,6 +489,7 @@ void FToolBarBuilder::AddToolBarButton(
 	NewToolBarButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
 	NewToolBarButtonBlock->SetCustomMenuDelegate(InCustomMenuDelegate);
 	NewToolBarButtonBlock->SetVisibilityOverride(InVisibilityOverride);
+	NewToolBarButtonBlock->SetResizeParams(InResizeParams);
 
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
@@ -549,7 +551,8 @@ void FToolBarBuilder::AddToolBarButton(
 	const EUserInterfaceActionType UserInterfaceActionType,
 	FName InTutorialHighlightName,
 	TAttribute<EVisibility> InVisibilityOverride,
-	TAttribute<FText> InToolbarLabelOverride
+	TAttribute<FText> InToolbarLabelOverride,
+	const TAttribute<FMenuEntryResizeParams>& InResizeParams
 )
 {
 	ApplySectionBeginning();
@@ -570,6 +573,7 @@ void FToolBarBuilder::AddToolBarButton(
 	NewToolBarButtonBlock->SetTutorialHighlightName(GenerateTutorialIdentifierName(TutorialHighlightName, InTutorialHighlightName, nullptr, MultiBox->GetBlocks().Num()));
 	NewToolBarButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
 	NewToolBarButtonBlock->SetVisibilityOverride(InVisibilityOverride);
+	NewToolBarButtonBlock->SetResizeParams(InResizeParams);
 
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
@@ -587,7 +591,8 @@ void FToolBarBuilder::AddComboButton(
 	TAttribute<EVisibility> InVisibilityOverride,
 	TAttribute<FText> InToolbarLabelOverride,
 	TAttribute<EMenuPlacement> InPlacementOverride,
-	const EUserInterfaceActionType InUserInterfaceActionType
+	const EUserInterfaceActionType InUserInterfaceActionType,
+	const TAttribute<FMenuEntryResizeParams>& InResizeParams
 )
 {
 	ApplySectionBeginning();
@@ -605,6 +610,7 @@ void FToolBarBuilder::AddComboButton(
 	NewToolBarComboButtonBlock->SetTutorialHighlightName(GenerateTutorialIdentifierName(TutorialHighlightName, InTutorialHighlightName, nullptr, MultiBox->GetBlocks().Num()));
 	NewToolBarComboButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
 	NewToolBarComboButtonBlock->SetVisibilityOverride(InVisibilityOverride);
+	NewToolBarComboButtonBlock->SetResizeParams(InResizeParams);
 
 	MultiBox->AddMultiBlock( NewToolBarComboButtonBlock );
 }
@@ -699,7 +705,8 @@ void FToolBarBuilder::AddWidget(
 	FName InTutorialHighlightName,
 	bool bInSearchable,
 	FNewMenuDelegate InCustomMenuDelegate,
-	TAttribute<EVisibility> InVisibilityOverride
+	TAttribute<EVisibility> InVisibilityOverride,
+	const TAttribute<FMenuEntryResizeParams>& InResizeParams
 )
 {
 	FMenuEntryStyleParams StyleParams = InStyleParams;
@@ -708,7 +715,9 @@ void FToolBarBuilder::AddWidget(
 		StyleParams.VerticalAlignment = VAlign_Center; // Default to centered, versions prior to 5.5 decide alignment based on label presence
 	}
 
-	AddWidgetInternal(InWidget, StyleParams, InTutorialHighlightName, bInSearchable, InCustomMenuDelegate, InVisibilityOverride);
+	AddWidgetInternal(
+		InWidget, StyleParams, InTutorialHighlightName, bInSearchable, InCustomMenuDelegate, InVisibilityOverride, InResizeParams
+	);
 }
 
 void FToolBarBuilder::AddWidgetInternal(
@@ -717,7 +726,8 @@ void FToolBarBuilder::AddWidgetInternal(
 	FName InTutorialHighlightName,
 	bool bInSearchable,
 	FNewMenuDelegate InCustomMenuDelegate,
-	TAttribute<EVisibility> InVisibilityOverride
+	TAttribute<EVisibility> InVisibilityOverride,
+	const TAttribute<FMenuEntryResizeParams>& InResizeParams
 )
 {
 	ApplySectionBeginning();
@@ -741,9 +751,12 @@ void FToolBarBuilder::AddWidgetInternal(
 	NewWidgetBlock->SetSearchable(bInSearchable);
 	NewWidgetBlock->SetCustomMenuDelegate(InCustomMenuDelegate);
 	NewWidgetBlock->SetVisibilityOverride(InVisibilityOverride);
+	NewWidgetBlock->SetResizeParams(InResizeParams);
 }
 
-void FToolBarBuilder::AddSeparator(FName InExtensionHook, TAttribute<EVisibility> InVisibilityOverride)
+void FToolBarBuilder::AddSeparator(
+	FName InExtensionHook, TAttribute<EVisibility> InVisibilityOverride, const TAttribute<FMenuEntryResizeParams>& InResizeParams
+)
 {
 	ApplySectionBeginning();
 
@@ -752,6 +765,7 @@ void FToolBarBuilder::AddSeparator(FName InExtensionHook, TAttribute<EVisibility
 	TSharedRef<FToolBarSeparatorBlock> NewSeparatorBlock = MakeShared<FToolBarSeparatorBlock>(InExtensionHook);
 	NewSeparatorBlock->SetStyleNameOverride(CurrentStyleOverride);
 	NewSeparatorBlock->SetVisibilityOverride(InVisibilityOverride);
+	NewSeparatorBlock->SetResizeParams(InResizeParams);
 
 	MultiBox->AddMultiBlock(NewSeparatorBlock);
 

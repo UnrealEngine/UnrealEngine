@@ -559,6 +559,7 @@ public:
 	 * @param	InCustomMenuDelegate	Optional custom menu delegate for cases where the toolbar is compressed into a menu
 	 * @param	InVisibilityOverride	Optional visibility override which, if set and returning anything but Visible, overrides the visibility of the toolbar button.
 	 * @param	InToolbarLabelOverride	Optional label override for when this block appears in a toolbar. If omitted, then the action's label will be used instead.
+	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
 	SLATE_API void AddToolBarButton(
 		const TSharedPtr<const FUICommandInfo> InCommand,
@@ -569,7 +570,8 @@ public:
 		FName InTutorialHighlightName = NAME_None,
 		FNewMenuDelegate InCustomMenuDelegate = FNewMenuDelegate(),
 		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
-		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>()
+		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
 	);
 
 	/**
@@ -584,6 +586,7 @@ public:
 	 * @param	InTutorialHighlightName	Name to identify this widget and highlight during tutorials
 	 * @param	InVisibilityOverride	Optional visibility override which, if set and returning anything but Visible, overrides the visibility of the toolbar button.
 	 * @param	InToolbarLabelOverride	Optional label override for when this block appears in a toolbar. If omitted, then the action's label will be used instead.
+	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
 	SLATE_API void AddToolBarButton(
 		const FUIAction& InAction,
@@ -594,7 +597,9 @@ public:
 		const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button,
 		FName InTutorialHighlightName = NAME_None,
 		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
-		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>() );
+		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
+	);
 
 	/**
 	 * Adds a combo button
@@ -610,6 +615,7 @@ public:
 	 * @param	InToolbarLabelOverride		Optional label override for when this block appears in a toolbar.  If omitted, then the action's label will be used instead.
 	 * @param	InPlacementOverride			Optional override placement to customize menu placement once opened via e.g. a toolbar menu button.
 	 * @param	InUserInterfaceActionType	Optional user interface action type to use if a command isn't bound. If a command is bound, we use the action type associated with the command instead.
+	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
 	SLATE_API void AddComboButton(
 		const FUIAction& InAction,
@@ -622,7 +628,8 @@ public:
 		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
 		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
 		TAttribute<EMenuPlacement> InPlacementOverride = TAttribute<EMenuPlacement>(),
-		const EUserInterfaceActionType InUserInterfaceActionType = EUserInterfaceActionType::Button
+		const EUserInterfaceActionType InUserInterfaceActionType = EUserInterfaceActionType::Button,
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
 	);
 
 	/**
@@ -672,6 +679,7 @@ public:
 	 * @param	bInSearchable			If true, widget will be searchable (default == true)
 	 * @param	InCustomMenuDelegate	Optional custom menu delegate for cases where the toolbar is compressed into a menu
 	 * @param	InVisibilityOverride	Optional visibility override which, if set and returning anything but Visible, overrides the visibility of the widget.
+	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
 	SLATE_API void AddWidget(
 		TSharedRef<SWidget> InWidget,
@@ -679,7 +687,8 @@ public:
 		FName InTutorialHighlightName = NAME_None,
 		bool bInSearchable = true,
 		FNewMenuDelegate InCustomMenuDelegate = FNewMenuDelegate(),
-		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>()
+		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
 	);
 
 	/**
@@ -688,9 +697,12 @@ public:
 	 * @param	InExtensionHook			Optional extensibility hook.
 	 * @param	InVisibilityOverride	Optional visibility override which, if set and returning anything but Visible,
 	 * overrides the visibility of the separator.
+	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
 	SLATE_API void AddSeparator(
-		FName InExtensionHook = NAME_None, TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>()
+		FName InExtensionHook = NAME_None,
+		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
 	);
 
 	/**
@@ -748,7 +760,8 @@ protected:
 		FName InTutorialHighlightName = NAME_None,
 		bool bInSearchable = true,
 		FNewMenuDelegate InCustomMenuDelegate = FNewMenuDelegate(),
-		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>()
+		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
+		const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>()
 	);
 
 private:

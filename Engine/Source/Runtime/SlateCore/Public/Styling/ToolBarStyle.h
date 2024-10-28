@@ -126,6 +126,22 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	FToolBarStyle& SetBackgroundPadding(const FMargin& InMargin) { BackgroundPadding = InMargin; return *this; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FMargin WrapButtonPadding;
+	FToolBarStyle& SetWrapButtonPadding(const FMargin& InWrapButtonPadding)
+	{
+		WrapButtonPadding = InWrapButtonPadding;
+		return *this;
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	int32 WrapButtonIndex;
+	FToolBarStyle& SetWrapButtonIndex(int32 InWrapButtonIndex)
+	{
+		WrapButtonIndex = InWrapButtonIndex;
+		return *this;
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FDeprecateSlateVector2D IconSize;
 	FToolBarStyle& SetIconSize(const UE::Slate::FDeprecateVector2DParameter& InIconSize) { IconSize = InIconSize; return *this; }
 

@@ -251,6 +251,12 @@ public:
 	/** Set the visibility override for this block. */
 	void SetVisibilityOverride(TAttribute<EVisibility> InVisibilityOverride);
 
+	/** Get the resize parameters which determine how this block behaves during toolbar resizing.*/
+	FMenuEntryResizeParams GetResizeParams() const;
+
+	/** Set the resize parameters which determine how this block behaves during toolbar resizing.*/
+	void SetResizeParams(const TAttribute<FMenuEntryResizeParams>& InResizeParams);
+
 private:
 	/**
 	 * Allocates a widget for this type of MultiBlock.  Override this in derived classes.
@@ -310,6 +316,9 @@ private:
 
 	/** Visibility override which, if set and returning anything but Visible, takes priority over other methods of determining visibility. */
 	TAttribute<EVisibility> VisibilityOverride;
+
+	/** Resize parameters which determine how this block behaves during toolbar resizing. */
+	TAttribute<FMenuEntryResizeParams> ResizeParams;
 };
 
 

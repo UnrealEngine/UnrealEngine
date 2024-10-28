@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using UnrealBuildTool;
 
+using System.IO;
+
 public class SlateTests : TestModuleRules
 {
 	static SlateTests()
@@ -47,5 +49,11 @@ public class SlateTests : TestModuleRules
 					"DesktopPlatform"
 				});
 		}
+
+		PrivateIncludePaths.AddRange(
+			new string[] {
+				Path.Combine(Target.RelativeEnginePath, "Source", "Runtime", "Slate", "Private"),
+			}
+		);
 	}
 }

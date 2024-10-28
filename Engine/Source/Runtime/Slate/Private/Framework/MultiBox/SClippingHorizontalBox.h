@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Framework/SlateDelegates.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -12,6 +13,33 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 class SComboButton;
+
+DECLARE_DELEGATE_RetVal_OneParam(FMenuEntryResizeParams, FOnGetWidgetResizeParams, const TSharedRef<SWidget>&);
+
+namespace UE::Slate
+{
+
+struct FClippingInfo
+{
+	TSharedPtr<SWidget> Widget;
+	FMenuEntryResizeParams ResizeParams;
+	double X = 0.0;
+	double Width = 0.0;
+	bool bIsStretchable = false;
+	bool bAppearsInOverflow = false;
+	bool bWasClipped = false;
+};
+
+void PrioritizedResize(
+	double InAllottedWidth,
+	double InWrapButtonWidth,
+	const FMargin& InWrapButtonPadding,
+	int32 InWrapButtonIndex,
+	TArray<FClippingInfo>& InOutClippingInfos,
+	double& OutWrapButtonX
+);
+
+}; // namespace UE::Slate
 
 /** Specialized control for handling the clipping of toolbars and menubars */
 class SClippingHorizontalBox : public SHorizontalBox
@@ -25,6 +53,7 @@ public:
 		SLATE_ARGUMENT(const ISlateStyle*, StyleSet)
 		SLATE_ARGUMENT(FName, StyleName)
 		SLATE_ARGUMENT(bool, IsFocusable)
+		SLATE_ARGUMENT(FOnGetWidgetResizeParams, OnGetWidgetResizeParams)
 	SLATE_END_ARGS()
 
 	/** SWidget interface */
@@ -49,7 +78,6 @@ private:
 	void OnWrapButtonOpenChanged(bool bIsOpen);
 	EActiveTimerReturnType UpdateWrapButtonStatus(double CurrentTime, float DeltaTime);
 
-private:
 	/** The button that is displayed when a toolbar or menubar is clipped */
 	TSharedPtr<SComboButton> WrapButton;
 
@@ -62,10 +90,13 @@ private:
 	bool bIsFocusable = true;
 
 	float WrapButtonWidth = 0.0f; // Fixed width, initialized after button creation
+	int32 WrapButtonIndex = -1; // 0 is left-most index, -1 is right-most index (Python style).
 
 	/** The style to use */
 	const ISlateStyle* StyleSet = nullptr;
 	FName StyleName;
+
+	FOnGetWidgetResizeParams OnGetWidgetResizeParams;
 
 	mutable TArray<TWeakPtr<SWidget>> ClippedWidgets;
 };

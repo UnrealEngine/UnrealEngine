@@ -273,6 +273,16 @@ void FMultiBlock::SetVisibilityOverride(TAttribute<EVisibility> InVisibilityOver
 	VisibilityOverride = InVisibilityOverride;
 }
 
+FMenuEntryResizeParams FMultiBlock::GetResizeParams() const
+{
+	return ResizeParams.Get();
+}
+
+void FMultiBlock::SetResizeParams(const TAttribute<FMenuEntryResizeParams>& InResizeParams)
+{
+	ResizeParams = InResizeParams;
+}
+
 /**
  * Constructor
  *
@@ -1082,11 +1092,26 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 	case EMultiBoxType::ToolBar:
 	case EMultiBoxType::SlimHorizontalToolBar:
 		{
-			MainWidget = HorizontalBox = ClippedHorizontalBox = SNew(SClippingHorizontalBox)
-				.OnWrapButtonClicked(FOnGetContent::CreateSP(this, &SMultiBoxWidget::OnWrapButtonClicked))
-				.IsFocusable(MultiBox->bIsFocusable)
-				.StyleSet(StyleSet)
-				.StyleName(StyleName);
+			MainWidget = HorizontalBox = ClippedHorizontalBox =
+				SNew(SClippingHorizontalBox)
+					.OnWrapButtonClicked(FOnGetContent::CreateSP(this, &SMultiBoxWidget::OnWrapButtonClicked))
+					.OnGetWidgetResizeParams(FOnGetWidgetResizeParams::CreateLambda(
+						[this](const TSharedRef<SWidget>& InWidget) -> FMenuEntryResizeParams
+						{
+							for (const TPair<TSharedPtr<SWidget>, TSharedPtr<const FMultiBlock>>& Pair : FinalMultiBoxWidgets)
+							{
+								if (InWidget == Pair.Key)
+								{
+									return Pair.Value->GetResizeParams();
+								}
+							}
+
+							return FMenuEntryResizeParams();
+						}
+					))
+					.IsFocusable(MultiBox->bIsFocusable)
+					.StyleSet(StyleSet)
+					.StyleName(StyleName);
 		}
 		break;
 	case EMultiBoxType::VerticalToolBar:
