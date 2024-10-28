@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if SUBSTRATE_ENABLED
-
 ///////////////////////////////////////////////////////////////////////////////
 // Material buffer writing
 
@@ -72,5 +70,3 @@ void WriteDataToBuffer(RWTexture2D<uint> OutBuffer, uint InData, uint2 InCoord, 
 	#endif
 	}
 }
-
-#endif // SUBSTRATE_ENABLED
