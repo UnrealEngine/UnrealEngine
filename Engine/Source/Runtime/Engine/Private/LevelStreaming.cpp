@@ -1337,13 +1337,16 @@ void ULevelStreaming::RemoveLevelAnnotation(const ULevel* Level)
 ULevelStreaming* ULevelStreaming::FindStreamingLevel(const ULevel* Level)
 {
 	ULevelStreaming* FoundLevelStreaming = nullptr;
-	if (Level && Level->OwningWorld && !Level->IsPersistentLevel())
+	if (Level && ensure(IsValid(Level)))
 	{
-		FLevelAnnotation LevelAnnotation = LevelAnnotations.GetAnnotation(Level);
-		if (LevelAnnotation.LevelStreaming)
+		if (Level->OwningWorld && !Level->IsPersistentLevel())
 		{
-			check(LevelAnnotation.LevelStreaming->GetLoadedLevel() == Level);
-			FoundLevelStreaming = LevelAnnotation.LevelStreaming;
+			FLevelAnnotation LevelAnnotation = LevelAnnotations.GetAnnotation(Level);
+			if (LevelAnnotation.LevelStreaming)
+			{
+				check(LevelAnnotation.LevelStreaming->GetLoadedLevel() == Level);
+				FoundLevelStreaming = LevelAnnotation.LevelStreaming;
+			}
 		}
 	}
 
