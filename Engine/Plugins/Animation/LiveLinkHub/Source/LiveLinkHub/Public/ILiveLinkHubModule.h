@@ -6,12 +6,13 @@
 
 class LIVELINKHUB_API ILiveLinkHubModule : public IModuleInterface
 {
-public:
-	virtual void PreinitializeLiveLinkHub() = 0;
+	UE_DEPRECATED(5.6, "There's no need to call this method anymore, it's now handled by StartupModule and ShutdownModule.")
+	virtual void PreinitializeLiveLinkHub() {}
 
+	UE_DEPRECATED(5.6, "There's no need to call this method anymore, it's now handled by StartupModule and ShutdownModule.")
 	/** Launch the slate application hosting the live link hub. */
-	virtual void StartLiveLinkHub(bool bLauncherDistribution = false) = 0;
+	virtual void StartLiveLinkHub(bool bLauncherDistribution = false) {}
 
-	virtual void ShutdownLiveLinkHub() = 0;
+	UE_DEPRECATED(5.6, "There's no need to call this method anymore, it's now handled by StartupModule and ShutdownModule.")
+	virtual void ShutdownLiveLinkHub() {}
 };
-

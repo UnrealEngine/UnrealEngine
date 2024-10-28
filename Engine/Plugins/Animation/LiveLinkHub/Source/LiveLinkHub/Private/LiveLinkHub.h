@@ -49,13 +49,9 @@ public:
 	//~ End ILiveLinkHub interface
 
 public:
-	/** First phase initialization; must precede FEngineLoop::Init(). */
-	void Preinitialize(class FLiveLinkHubTicker& Ticker);
 	/** 
-	 * Launch the slate application and initialize its components. 
-	 * @param bLauncherDistribution Whether the hub should be initialized as a launcher distributed LiveLinkHub.
-	 */
-	void Initialize(bool bLauncherDistribution);
+	 * Initialize LiveLinkHub. */
+	void Initialize(class FLiveLinkHubTicker& Ticker);
 	/** Tick the hub. */
 	void Tick();
 	/** Get the root window that hosts the hub's slate application. */
@@ -76,6 +72,9 @@ public:
 	TSharedPtr<ILiveLinkHubSessionManager> GetSessionManager() const;
 	
 private:
+	/** Complete the initialization after core engine systems have been initialized. */
+	void InitializePostEngineInit();
+
 	//~ LiveLink Client delegates
 	void OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, const FLiveLinkStaticDataStruct& InStaticDataStruct) const;
 	void OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, const FLiveLinkFrameDataStruct& InFrameDataStruct) const;

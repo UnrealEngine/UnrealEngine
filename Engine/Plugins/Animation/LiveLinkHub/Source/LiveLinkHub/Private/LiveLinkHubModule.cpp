@@ -3,9 +3,6 @@
 #include "LiveLinkHubModule.h"
 
 #include "Clients/LiveLinkHubProvider.h"
-#include "Editor/EditorPerformanceSettings.h"
-#include "LiveLinkHubApplication.h"
-#include "LiveLinkHubLog.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkSettings.h"
 #include "Misc/ConfigCacheIni.h"
@@ -17,12 +14,14 @@
 #include "Settings/LiveLinkHubSettingsCustomization.h"
 #include "Settings/LiveLinkSettingsCustomization.h"
 #include "Subjects/LiveLinkHubSubjectSettingsDetailsCustomization.h"
+#include "Textures/SlateIcon.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubModule"
 
-void FLiveLinkHubModule::PreinitializeLiveLinkHub()
+void FLiveLinkHubModule::StartupModule()
 {
-	check(!LiveLinkHub);
+	TRACE_CPUPROFILER_EVENT_SCOPE(StartLiveLinkHub);
 
 	if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
 	{
@@ -30,34 +29,8 @@ void FLiveLinkHubModule::PreinitializeLiveLinkHub()
 	}
 
 	LiveLinkHub = MakeShared<FLiveLinkHub>();
-	LiveLinkHub->Preinitialize(Ticker);
-}
+	LiveLinkHub->Initialize(Ticker);
 
-void FLiveLinkHubModule::StartLiveLinkHub(bool bLauncherDistribution)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(StartLiveLinkHub);
-	checkf(LiveLinkHub, TEXT("Ensure PreinitializeLiveLinkHub was called first"));
-
-	LiveLinkHub->Initialize(bLauncherDistribution);
-
-#if IS_PROGRAM
-	LiveLinkHubLoop(LiveLinkHub);
-#endif
-}
-
-void FLiveLinkHubModule::ShutdownLiveLinkHub()
-{
-	if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
-	{
-		Ticker.Exit();
-		Ticker.Stop();
-	}
-
-	LiveLinkHub.Reset();
-}
-
-void FLiveLinkHubModule::StartupModule()
-{
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertyModule.RegisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkHubSettingsCustomization::MakeInstance));
@@ -93,6 +66,14 @@ void FLiveLinkHubModule::ShutdownModule()
 			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSubjectSettings::StaticClass()->GetFName());
 		}
 	}
+
+	if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
+	{
+		Ticker.Exit();
+		Ticker.Stop();
+	}
+
+	LiveLinkHub.Reset();
 }
 
 TSharedPtr<FLiveLinkHub> FLiveLinkHubModule::GetLiveLinkHub() const
@@ -131,4 +112,5 @@ TSharedPtr<ILiveLinkHubSessionManager> FLiveLinkHubModule::GetSessionManager() c
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubModule, LiveLinkHub);
+
 #undef LOCTEXT_NAMESPACE /* LiveLinkHubModule */

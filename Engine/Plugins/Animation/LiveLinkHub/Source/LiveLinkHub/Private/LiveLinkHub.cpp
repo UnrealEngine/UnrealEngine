@@ -29,9 +29,19 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub"
 
-
-void FLiveLinkHub::Preinitialize(FLiveLinkHubTicker& Ticker)
+namespace LiveLinkHubInternalUtils
 {
+	/** Is this a standalone distributed build on the EGS? */
+	bool IsDistributedBuild()
+	{
+		return FPaths::FileExists(TEXT("../../../LiveLinkHub/LiveLinkHub.uproject"));
+	}
+}
+
+void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHub::Initialize);
+
 	// We must register the livelink client first since we might rely on the modular feature to initialize the controllers/managers.
 	if (GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
 	{
@@ -41,18 +51,8 @@ void FLiveLinkHub::Preinitialize(FLiveLinkHubTicker& Ticker)
 	{
 		LiveLinkHubClient = MakeShared<FLiveLinkHubClient>(AsShared(), Ticker.OnTick());
 	}
-	
+
 	IModularFeatures::Get().RegisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
-}
-
-void FLiveLinkHub::Initialize(bool bLauncherDistribution)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHub::Initialize);
-
-#if IS_PROGRAM
-	// Re-enable this since we've disabled it to avoid the creation of the console window.
-	GIsSilent = false;
-#endif
 
 	SessionManager = MakeShared<FLiveLinkHubSessionManager>();
 	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef());
@@ -60,7 +60,7 @@ void FLiveLinkHub::Initialize(bool bLauncherDistribution)
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");
 
-	if (bLauncherDistribution)
+	if (LiveLinkHubInternalUtils::IsDistributedBuild())
 	{
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 		const FString FilePath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), *FApp::GetEpicProductIdentifier(), TEXT("LiveLinkHub"), TEXT("Content"));
@@ -80,10 +80,14 @@ void FLiveLinkHub::Initialize(bool bLauncherDistribution)
 		SubjectController = MakeShared<FLiveLinkHubSubjectController>();
 	}
 
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
+}
 
+void FLiveLinkHub::InitializePostEngineInit()
+{
 	FLiveLinkHubCommands::Register();
 	BindCommands();
-	
+
 	FString LiveLinkHubLayoutIni = GConfig->GetConfigFilename(TEXT("LiveLinkHubLayout"));
 	WindowController = MakeShared<FLiveLinkHubWindowController>(FLiveLinkHubWindowInitParams{ LiveLinkHubLayoutIni });
 	WindowController->RestoreLayout();
