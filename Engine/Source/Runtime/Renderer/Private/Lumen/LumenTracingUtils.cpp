@@ -5,11 +5,17 @@
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 
-float GLumenSkylightLeakingRoughness = 0.3f;
-FAutoConsoleVariableRef CVarLumenSkylightLeakingRoughness(
+static TAutoConsoleVariable<float> CVarLumenSkylightLeakingRoughness(
 	TEXT("r.Lumen.SkylightLeaking.Roughness"),
-	GLumenSkylightLeakingRoughness,
+	0.3f,
 	TEXT("Roughness used to sample the skylight leaking cubemap.  A value of 0 gives no prefiltering of the skylight leaking, while larger values can be useful to hide sky features in the leaking."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenSkylightLeakingReflectionAverageAlbedo(
+	TEXT("r.Lumen.SkylightLeaking.ReflectionAverageAlbedo"),
+	0.25f,
+	TEXT("Average albedo when approximating Skyleaking for reflection hit points."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -36,8 +42,9 @@ void GetLumenCardTracingParameters(
 	TracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 	
 	TracingParameters.DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
-	TracingParameters.SkylightLeaking = View.FinalPostProcessSettings.LumenSkylightLeaking;
-	TracingParameters.SkylightLeakingRoughness = GLumenSkylightLeakingRoughness;
+	TracingParameters.SkylightLeakingColor = FMath::Max(View.FinalPostProcessSettings.LumenSkylightLeaking, 0.0f) * FVector3f(View.FinalPostProcessSettings.LumenSkylightLeakingTint);
+	TracingParameters.ReflectionSkylightLeakingAverageAlbedo = FMath::Max(CVarLumenSkylightLeakingReflectionAverageAlbedo.GetValueOnRenderThread(), 0.0f);
+	TracingParameters.SkylightLeakingRoughness = CVarLumenSkylightLeakingRoughness.GetValueOnRenderThread();
 	TracingParameters.InvFullSkylightLeakingDistance = 1.0f / FMath::Clamp<float>(View.FinalPostProcessSettings.LumenFullSkylightLeakingDistance, .1f, Lumen::GetMaxTraceDistance(View));
 
 	TracingParameters.SampleHeightFog = CVarLumenSampleFog.GetValueOnRenderThread() > 0 ? 1u : 0u;

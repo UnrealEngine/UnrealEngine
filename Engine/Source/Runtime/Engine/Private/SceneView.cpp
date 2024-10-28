@@ -1746,6 +1746,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 
 		LERP_PP(LumenDiffuseColorBoost);
 		LERP_PP(LumenSkylightLeaking);
+		LERP_PP(LumenSkylightLeakingTint);
 		LERP_PP(LumenFullSkylightLeakingDistance);
 
 		SET_PP(LumenRayLightingMode);

@@ -573,6 +573,7 @@ FPostProcessSettings::FPostProcessSettings()
 	LumenMaxTraceDistance = 20000.0f;
 	LumenDiffuseColorBoost = 1.0f;
 	LumenSkylightLeaking = 0.0f;
+	LumenSkylightLeakingTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	LumenFullSkylightLeakingDistance = 1000.0f;
 
 	ColorGradingIntensity = 1.0f;

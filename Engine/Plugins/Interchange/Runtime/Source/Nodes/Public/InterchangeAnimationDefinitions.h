@@ -283,6 +283,7 @@ enum class EInterchangePropertyTracks : int32
 	CameraPostProcessSettingsLumenSceneLightingUpdateSpeed,
 	CameraPostProcessSettingsLumenSceneViewDistance,
 	CameraPostProcessSettingsLumenSkylightLeaking,
+	CameraPostProcessSettingsLumenSkylightLeakingTint,
 	CameraPostProcessSettingsMotionBlurAmount,
 	CameraPostProcessSettingsMotionBlurMax,
 	CameraPostProcessSettingsMotionBlurPerObjectSize,

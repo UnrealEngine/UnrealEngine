@@ -62,24 +62,40 @@ void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult Tra
 #endif
 }
 
-float SkylightLeaking;
+float3 SkylightLeakingColor;
+float ReflectionSkylightLeakingAverageAlbedo;
 float SkylightLeakingRoughness;
 float InvFullSkylightLeakingDistance;
 uint  SampleHeightFog;
 
-float CalculateSkylightLeakingAmount(float HitDistance)
+float CalculateSkylightLeakingDistanceFactor(float HitDistance)
 {
-	return SkylightLeaking * saturate(HitDistance * InvFullSkylightLeakingDistance);
+	return saturate(HitDistance * InvFullSkylightLeakingDistance);
 }
 
 float3 GetSkylightLeaking(float3 ConeDirection, float HitDistance)
 {
 	float3 Lighting = 0;
 
-	if (ReflectionStruct.SkyLightParameters.y > 0 && SkylightLeaking > 0.0f)
+	if (ReflectionStruct.SkyLightParameters.y > 0 && any(SkylightLeakingColor > 0.0f))
 	{
 		float SkyAverageBrightness = 1.0f;
-		Lighting = GetSkyLightReflection(ConeDirection, SkylightLeakingRoughness, SkyAverageBrightness) * CalculateSkylightLeakingAmount(HitDistance);
+		Lighting = GetSkyLightReflection(ConeDirection, SkylightLeakingRoughness, SkyAverageBrightness) * SkylightLeakingColor * CalculateSkylightLeakingDistanceFactor(HitDistance);
+	}
+
+	return Lighting;
+}
+
+// Reflections should look exactly like primary view.
+// In order to achieve that, Skylight leaking approximates GetSkylightLeaking for the hit point.
+float3 GetSkylightLeakingForReflections(float3 ConeDirection, float3 HitNormal, float HitDistance)
+{
+	float3 Lighting = 0;
+	float3 SkylightLeakingMult = View.SkyLightColor.rgb * SkylightLeakingColor * ReflectionSkylightLeakingAverageAlbedo;
+
+	if (and(ReflectionStruct.SkyLightParameters.y > 0.0f, any(SkylightLeakingMult > 0.0f)))
+	{
+		Lighting = GetSkySHDiffuse(HitNormal) * SkylightLeakingMult;
 	}
 
 	return Lighting;

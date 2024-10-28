@@ -204,6 +204,7 @@ void FPostProcessSettingsCollection::OverrideChanged(const FPostProcessSettings&
 
 		UE_SET_PP(LumenDiffuseColorBoost);
 		UE_SET_PP(LumenSkylightLeaking);
+		UE_SET_PP(LumenSkylightLeakingTint);
 		UE_SET_PP(LumenFullSkylightLeakingDistance);
 
 		UE_SET_PP(LumenRayLightingMode);
@@ -515,6 +516,7 @@ void FPostProcessSettingsCollection::InternalLerpChanged(const FPostProcessSetti
 
 		UE_LERP_PP(LumenDiffuseColorBoost);
 		UE_LERP_PP(LumenSkylightLeaking);
+		UE_LERP_PP(LumenSkylightLeakingTint);
 		UE_LERP_PP(LumenFullSkylightLeakingDistance);
 
 		UE_SET_PP(LumenRayLightingMode);
