@@ -105,6 +105,9 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 FLiveLinkHub::~FLiveLinkHub()
 {
+	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
+	CommandExecutor.Reset();
+
 	UnregisterLiveLinkHubSettings();
 
 	RecordingController.Reset();

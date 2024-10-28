@@ -23,13 +23,19 @@ void FLiveLinkHubModule::StartupModule()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(StartLiveLinkHub);
 
-	if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
-	{
-		Ticker.StartTick();
-	}
+	bCreateLiveLinkHubInstance =
+		GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
 
-	LiveLinkHub = MakeShared<FLiveLinkHub>();
-	LiveLinkHub->Initialize(Ticker);
+	if (bCreateLiveLinkHubInstance)
+	{
+		if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
+		{
+			Ticker.StartTick();
+		}
+
+		LiveLinkHub = MakeShared<FLiveLinkHub>();
+		LiveLinkHub->Initialize(Ticker);
+	}
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -67,13 +73,13 @@ void FLiveLinkHubModule::ShutdownModule()
 		}
 	}
 
-	if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
+	if (bCreateLiveLinkHubInstance)
 	{
-		Ticker.Exit();
 		Ticker.Stop();
-	}
+		Ticker.Exit();
 
-	LiveLinkHub.Reset();
+		LiveLinkHub.Reset();
+	}
 }
 
 TSharedPtr<FLiveLinkHub> FLiveLinkHubModule::GetLiveLinkHub() const
