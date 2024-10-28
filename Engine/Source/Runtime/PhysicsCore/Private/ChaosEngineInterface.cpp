@@ -427,7 +427,7 @@ bool FChaosEngineInterface::IsKinematic_AssumesLocked(const FPhysicsActorHandle&
 
 bool FChaosEngineInterface::IsSleeping(const FPhysicsActorHandle& InActorReference)
 {
-	return InActorReference->GetGameThreadAPI().ObjectState() == Chaos::EObjectStateType::Sleeping;
+	return InActorReference->GetGameThreadAPI().ObjectState() != Chaos::EObjectStateType::Dynamic;
 }
 
 bool FChaosEngineInterface::IsCcdEnabled(const FPhysicsActorHandle& InActorReference)
