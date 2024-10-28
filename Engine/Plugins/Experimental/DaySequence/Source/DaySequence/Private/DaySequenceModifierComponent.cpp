@@ -279,14 +279,16 @@ void UDaySequenceModifierComponent::DaySequenceUpdate()
 
 		if (OverrideUpdateIntervalHandle)
 		{
-			if (bIsEnabled && bSmoothBlending &&
-			FMath::IsWithin(GetBlendWeight(), 0.f + UE_KINDA_SMALL_NUMBER, 1.f - UE_KINDA_SMALL_NUMBER))
+			if (bIsEnabled && bSmoothBlending)
 			{
-				OverrideUpdateIntervalHandle->StartOverriding();
-			}
-			else
-			{
-				OverrideUpdateIntervalHandle->StopOverriding();
+				if (bForceSmoothBlending || FMath::IsWithin(GetBlendWeight(), 0.f + UE_KINDA_SMALL_NUMBER, 1.f - UE_KINDA_SMALL_NUMBER))
+				{
+					OverrideUpdateIntervalHandle->StartOverriding();
+				}
+				else
+				{
+					OverrideUpdateIntervalHandle->StopOverriding();
+				}
 			}
 		}
 	}

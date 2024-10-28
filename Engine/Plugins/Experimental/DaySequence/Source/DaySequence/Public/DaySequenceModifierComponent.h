@@ -329,6 +329,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Day Sequence")
 	uint8 bSmoothBlending : 1;
 
+	/** If true, day sequence evaluation will be smooth regardless of blend weight. Note: Is always be very expensive! */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Day Sequence", meta=(EditCondition="bSmoothBlending", EditConditionHides))
+	uint8 bForceSmoothBlending : 1;
+
 private:
 	
 	/**
