@@ -454,7 +454,7 @@ TSharedRef<SWidget> UE::AnimationEditor::MakeFollowBoneWidget(
 
 FToolMenuEntry UE::AnimationEditor::CreateShowSubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Show",
 		LOCTEXT("ShowSubmenuLabel", "Show"),
 		LOCTEXT("ShowSubmenuTooltip", "Show options"),
@@ -466,6 +466,11 @@ FToolMenuEntry UE::AnimationEditor::CreateShowSubmenu()
 			}
 		)
 	);
+
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+
+	return Entry;
 }
 
 void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)
@@ -1035,7 +1040,7 @@ TSharedRef<SWidget> UE::AnimationEditor::MakeFloorOffsetWidget(const TWeakPtr<SA
 
 FToolMenuEntry UE::AnimationEditor::CreateSettingsSubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Settings",
 		LOCTEXT("SettingsSubmenuLabel", "Settings"),
 		LOCTEXT("SettingsSubmenuTooltip", "Settings"),
@@ -1082,6 +1087,11 @@ FToolMenuEntry UE::AnimationEditor::CreateSettingsSubmenu()
 			}
 		)
 	);
+
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.ToolBarData.LabelOverride = FText();
+
+	return Entry;
 }
 
 void UE::AnimationEditor::ExtendCameraMenu(FName InCameraOptionsMenuName)

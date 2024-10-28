@@ -123,7 +123,7 @@ FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 
 FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry ShowSubmenu = FToolMenuEntry::InitSubMenu(
 		"Show",
 		LOCTEXT("ShowSubmenuLabel", "Show"),
 		FText(),
@@ -134,6 +134,11 @@ FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 			}
 		)
 	);
+
+	ShowSubmenu.ToolBarData.LabelOverride = FText();
+	ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+
+	return ShowSubmenu;
 }
 
 TSharedRef<SWidget> UE::StaticMeshEditor::GenerateLODMenuWidget(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport
