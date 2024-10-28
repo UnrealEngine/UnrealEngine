@@ -460,11 +460,37 @@ void UStateTreeEditorMode::HandleModelSelectionChanged(const TArray<TWeakObjectP
 
 void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const
 {
-	TSharedPtr<IDetailsView> DetailsView = GetDetailsView();
-	if (DetailsView && State)
+	auto BingToFocus = [](const FPropertyPath& HighlightPath, TSharedPtr<IDetailsView>& DetailsView)
+		{
+			if (HighlightPath.IsValid())
+			{
+				constexpr bool bExpandProperty = true;
+				DetailsView->ScrollPropertyIntoView(HighlightPath, bExpandProperty);
+				DetailsView->HighlightProperty(HighlightPath);
+
+				constexpr bool bLoop = false;
+				FTimerHandle HighlightTimerHandle;
+				GEditor->GetTimerManager()->SetTimer(
+					HighlightTimerHandle,
+					FTimerDelegate::CreateLambda([SelectionDetailsView = DetailsView]()
+						{
+							SelectionDetailsView->HighlightProperty({});
+						}),
+					1.0f,
+					bLoop);
+			}
+		};
+
+	if (State)
 	{
+		TSharedPtr<IDetailsView> DetailsView = GetDetailsView();
+		if (DetailsView == nullptr)
+		{
+			return;
+		}
+
 		FPropertyPath HighlightPath;
-	
+
 		if (!HighlightPath.IsValid())
 		{
 			FArrayProperty* TasksProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks)));
@@ -478,7 +504,7 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 				HighlightPath.AddProperty(FPropertyInfo(TasksProperty->Inner, TaskIndex));
 			}
 		}
-	
+
 		if (!HighlightPath.IsValid())
 		{
 			FProperty* SingleTaskProperty = CastFieldChecked<FProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, SingleTask)));
@@ -487,7 +513,7 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 				HighlightPath.AddProperty(FPropertyInfo(SingleTaskProperty));
 			}
 		}
-	
+
 		if (!HighlightPath.IsValid())
 		{
 			FArrayProperty* TransitionsProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)));
@@ -501,7 +527,7 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 				HighlightPath.AddProperty(FPropertyInfo(TransitionsProperty->Inner, TransitionIndex));
 			}
 		}
-	
+
 		if (!HighlightPath.IsValid())
 		{
 			FArrayProperty* EnterConditionsProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions)));
@@ -515,22 +541,57 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 				HighlightPath.AddProperty(FPropertyInfo(EnterConditionsProperty->Inner, EnterConditionIndex));
 			}
 		}
-	
-		if (HighlightPath.IsValid())
-		{
-			DetailsView->ScrollPropertyIntoView(HighlightPath, /*bExpandProperty*/true);
-			DetailsView->HighlightProperty(HighlightPath);
 
-			FTimerHandle HighlightTimerHandle;
-			GEditor->GetTimerManager()->SetTimer(
-				HighlightTimerHandle,
-				FTimerDelegate::CreateLambda([SelectionDetailsView = DetailsView]()
-				{
-					SelectionDetailsView->HighlightProperty({});
-				}),
-				1.0f,
-				/*Loop*/false);
+		BingToFocus(HighlightPath, DetailsView);
+	}
+	else
+	{
+		UStateTree* StateTree = GetStateTree();
+		if (StateTree == nullptr)
+		{
+			return;
 		}
+		const UStateTreeEditorData* TreeData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+		if (TreeData == nullptr)
+		{
+			return;
+		}
+		TSharedPtr<IDetailsView> DetailsView = GetAssetDetailsView();
+		if (DetailsView == nullptr)
+		{
+			return;
+		}
+
+		FPropertyPath HighlightPath;
+		if (!HighlightPath.IsValid())
+		{
+			FArrayProperty* TasksProperty = CastFieldChecked<FArrayProperty>(UStateTreeEditorData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks)));
+			const int32 TaskIndex = TreeData->GlobalTasks.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
+			{
+				return Node.ID == NodeID;
+			});
+			if (TaskIndex != INDEX_NONE)
+			{
+				HighlightPath.AddProperty(FPropertyInfo(TasksProperty));
+				HighlightPath.AddProperty(FPropertyInfo(TasksProperty->Inner, TaskIndex));
+			}
+		}
+
+		if (!HighlightPath.IsValid())
+		{
+			FArrayProperty* EvaluatorsProperty = CastFieldChecked<FArrayProperty>(UStateTreeEditorData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators)));
+			const int32 TaskIndex = TreeData->Evaluators.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
+			{
+				return Node.ID == NodeID;
+			});
+			if (TaskIndex != INDEX_NONE)
+			{
+				HighlightPath.AddProperty(FPropertyInfo(EvaluatorsProperty));
+				HighlightPath.AddProperty(FPropertyInfo(EvaluatorsProperty->Inner, TaskIndex));
+			}
+		}
+
+		BingToFocus(HighlightPath, DetailsView);
 	}
 }
 

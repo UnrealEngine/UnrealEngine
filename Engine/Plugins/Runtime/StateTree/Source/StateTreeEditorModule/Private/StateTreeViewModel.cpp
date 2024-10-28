@@ -610,8 +610,10 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 	}
 
 	SelectedStates.Reset();
-
-	SelectedStates.Add(Selected);
+	if (Selected == nullptr)
+	{
+		SelectedStates.Add(Selected);
+	}
 
 	TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
 	SelectedStatesArr.Add(Selected);

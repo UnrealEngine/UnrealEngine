@@ -55,11 +55,12 @@ protected:
 	TSharedPtr<SWidget> DebuggerView = nullptr;	
 	TWeakPtr<SDockTab> WeakDebuggerTab = nullptr;
 public:
-	static const FName DebuggerTabId;
+	static const FLazyName DebuggerTabId;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 	
-	static const FName StateTreeOutlinerTabId;
-	static const FName StateTreeStatisticsTabId;
+	static const FLazyName StateTreeOutlinerTabId;
+	static const FLazyName StateTreeSearchTabId;
+	static const FLazyName StateTreeStatisticsTabId;
 };
 
 
