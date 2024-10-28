@@ -35,7 +35,6 @@ public:
 private:
 	TSharedPtr<IDetailLayoutBuilder> DetailBuilder;
 	FText FileLengthText;
-	FText RoundedLengthToolTipText;
 	TSharedPtr<STextBlock> FileLengthTextBlock;
 	TSharedPtr<SHorizontalBox> LengthBox;
 	FDetailWidgetRow* LengthRow = nullptr;
