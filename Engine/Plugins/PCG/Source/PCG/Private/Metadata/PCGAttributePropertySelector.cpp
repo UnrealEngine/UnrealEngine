@@ -399,6 +399,13 @@ bool FPCGAttributePropertyInputSelector::SerializeFromMismatchedTag(const struct
 		FPCGAttributePropertyInputSelector::StaticStruct()->SerializeItem(Slot, this, nullptr);
 		return true;
 	}
+	else if (Tag.GetType().GetName() == NAME_NameProperty)
+	{
+		FName Value;
+		Slot << Value;
+		SetAttributeName(Value);
+		return true;
+	}
 
 	return false;
 }
@@ -457,6 +464,13 @@ bool FPCGAttributePropertyOutputSelector::SerializeFromMismatchedTag(const struc
 	if (Tag.GetType().IsStruct(FPCGAttributePropertySelector::StaticStruct()->GetFName()))
 	{
 		FPCGAttributePropertyOutputSelector::StaticStruct()->SerializeItem(Slot, this, nullptr);
+		return true;
+	}
+	else if (Tag.GetType().GetName() == NAME_NameProperty)
+	{
+		FName Value;
+		Slot << Value;
+		SetAttributeName(Value);
 		return true;
 	}
 

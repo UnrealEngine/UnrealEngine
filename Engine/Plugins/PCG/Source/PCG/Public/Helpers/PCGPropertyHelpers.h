@@ -72,7 +72,7 @@ namespace PCGPropertyHelpers
 
 		TArray<FPCGAttributePropertySelector> PropertySelectors;
 
-		// Optional name of the attribute that will receive the extracted property. If None, will take the property name. 
+		// Optional name of the attribute that will receive the extracted property. If @Source or @SourceName, will take the property name. 
 		// Also not used for Structs/Object extraction, as we will create multiple attributes, and they will be the name of all the extracted members.
 		FName OutputAttributeName = NAME_None;
 

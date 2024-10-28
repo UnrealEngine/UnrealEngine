@@ -359,7 +359,9 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		else
 		{
 			// For non struct/object, there is just a single property to extract with no shenanigans for address indirection.
-			const FName AttributeName = (bIgnoreOutputAttributeName || Parameters.OutputAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName) ? Property->GetFName() : Parameters.OutputAttributeName;
+			const bool bIsSourceName = Parameters.OutputAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName || Parameters.OutputAttributeName == PCGMetadataAttributeConstants::SourceAttributeName;
+			
+			const FName AttributeName = (bIgnoreOutputAttributeName || bIsSourceName) ? Property->GetFName() : Parameters.OutputAttributeName;
 			ExtractableProperties.Emplace(AttributeName.ToString(), Property);
 			// Identity
 			AddressFunc = [](const void* InAddress) { return InAddress; };

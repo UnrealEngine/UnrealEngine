@@ -18,10 +18,15 @@
 UPCGGetActorPropertySettings::UPCGGetActorPropertySettings(const FObjectInitializer& ObjectInitializer)
 {
 	// To not break previous behavior, we keep this false by default, but will force it to true for new nodes as it makes more sense to process them all,
-	// as we have no guarantee on the order components are found.
+	// as we have no guarantee on the order components are found. Also the new default is @Source for the output attribute
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
 		bProcessAllComponents = true;
+		OutputAttributeName.SetAttributeName(PCGMetadataAttributeConstants::SourceAttributeName);
+	}
+	else
+	{
+		OutputAttributeName.SetAttributeName(NAME_None);
 	}
 }
 
@@ -291,7 +296,9 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 
 		for (UObject* ObjectToInspect : ObjectsToInspect)
 		{
-			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), Settings->OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+			const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
+
+			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
 
 			// Don't care for object traversed in non-editor build, since it is only useful for tracking.
 			TSet<FSoftObjectPath>* ObjectTraversedPtr = nullptr;

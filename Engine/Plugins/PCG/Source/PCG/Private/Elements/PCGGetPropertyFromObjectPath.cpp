@@ -5,9 +5,23 @@
 #include "PCGComponent.h"
 #include "PCGParamData.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGGetPropertyFromObjectPathElement"
+
+UPCGGetPropertyFromObjectPathSettings::UPCGGetPropertyFromObjectPathSettings()
+{
+	// Default was None, but for new objects it will be @Source
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		OutputAttributeName.SetAttributeName(PCGMetadataAttributeConstants::SourceAttributeName);
+	}
+	else
+	{
+		OutputAttributeName.SetAttributeName(NAME_None);
+	}
+}
 
 #if WITH_EDITOR
 void UPCGGetPropertyFromObjectPathSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
@@ -204,7 +218,9 @@ bool FPCGGetPropertyFromObjectPathElement::ExecuteInternal(FPCGContext* Context)
 			continue;
 		}
 
-		PCGPropertyHelpers::FExtractorParameters Parameters(Object, Object->GetClass(), Settings->PropertyName.ToString(), Settings->OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+		const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
+
+		PCGPropertyHelpers::FExtractorParameters Parameters(Object, Object->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
 
 		if (UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Parameters, Context))
 		{

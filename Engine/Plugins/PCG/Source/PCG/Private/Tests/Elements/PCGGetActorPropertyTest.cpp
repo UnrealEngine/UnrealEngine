@@ -48,7 +48,7 @@ bool VerifyAttributeValue(FPCGTestBaseClass* TestInstance, PCGTestsCommon::FTest
 	}
 
 	Settings->PropertyName = PropertyName;
-	Settings->OutputAttributeName = AttributeNames[0];
+	Settings->OutputAttributeName.SetAttributeName(AttributeNames[0]);
 	Settings->bForceObjectAndStructExtraction = AttributeNames.Num() > 1;
 
 	// Add 2 nodes, PropertyToParamDataNode and a Trivial node (just there for the connection)

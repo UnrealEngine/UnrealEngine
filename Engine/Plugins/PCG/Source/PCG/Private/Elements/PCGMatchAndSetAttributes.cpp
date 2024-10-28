@@ -8,6 +8,7 @@
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGBlueprintHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPointDataPartition.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
@@ -27,6 +28,22 @@ namespace PCGMatchAndSetAttributesConstants
 {
 	const FName MatchDataLabel = TEXT("Match Data");
 	const FName MaxDistanceLabel = TEXT("Max Match Distance");
+}
+
+UPCGMatchAndSetAttributesSettings::UPCGMatchAndSetAttributesSettings()
+{
+	// Weight attribute is None by default
+	WeightAttribute.SetAttributeName(NAME_None);
+	
+	// The match attribute will be @Last, but leave None for not new object as it was the previous default.
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		MatchAttribute.SetAttributeName(PCGMetadataAttributeConstants::LastAttributeName);
+	}
+	else
+	{
+		MatchAttribute.SetAttributeName(NAME_None);
+	}
 }
 
 #if WITH_EDITOR
@@ -560,9 +577,9 @@ public:
 		AttributeSetPartition.Initialize(Context,
 			ParamData,
 			Settings->bMatchAttributes,
-			Settings->MatchAttribute,
+			Settings->MatchAttribute.CopyAndFixLast(ParamData).GetName(),
 			Settings->bUseWeightAttribute,
-			Settings->WeightAttribute,
+			Settings->WeightAttribute.CopyAndFixLast(ParamData).GetName(),
 			Settings->bFindNearest,
 			Settings->MaxDistanceMode,
 			&Settings->MaxDistanceForNearestMatch);
@@ -629,6 +646,19 @@ public:
 		TArray<EPCGMetadataTypes> ParamAttributeTypes;
 		ParamData->ConstMetadata()->GetAttributes(ParamAttributeNames, ParamAttributeTypes);
 
+		const FPCGAttributePropertyInputSelector MatchAttributeSelector = Settings->MatchAttribute.CopyAndFixLast(ParamData);
+		const FPCGAttributePropertyInputSelector WeightAttributeSelector = Settings->WeightAttribute.CopyAndFixLast(ParamData);
+
+		// Validate that the selector are basic attributes
+		if (!MatchAttributeSelector.IsBasicAttribute() || !WeightAttributeSelector.IsBasicAttribute())
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NotBasicAttribute", "Match attribute {0} and/or weight attribute {1} are not basic attributes. Not yet supported, we will only use the basic attribute."),
+				MatchAttributeSelector.GetDisplayText(), WeightAttributeSelector.GetDisplayText()), Context);
+		}
+
+		const FName MatchAttribute = MatchAttributeSelector.GetName();
+		const FName WeightAttribute = WeightAttributeSelector.GetName();
+
 		UPCGMetadata* OutMetadata = OutData->MutableMetadata();
 		check(OutMetadata);
 
@@ -636,8 +666,8 @@ public:
 		{
 			const FName AttributeName = ParamAttributeNames[AttributeIndex];
 
-			if ((Settings->bMatchAttributes && AttributeName == Settings->MatchAttribute) ||
-				(Settings->bUseWeightAttribute && AttributeName == Settings->WeightAttribute))
+			if ((Settings->bMatchAttributes && AttributeName == MatchAttribute) ||
+				(Settings->bUseWeightAttribute && AttributeName == WeightAttribute))
 			{
 				continue;
 			}

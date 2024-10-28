@@ -45,6 +45,8 @@ class UPCGMatchAndSetAttributesSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGMatchAndSetAttributesSettings();
+
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
@@ -72,8 +74,8 @@ public:
 	FPCGAttributePropertyInputSelector InputAttribute;
 
 	/** Attribute from the attribute set to match against. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bMatchAttributes", PCG_Overridable))
-	FName MatchAttribute = NAME_None;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bMatchAttributes", PCG_Overridable, PCG_DiscardPropertySelection))
+	FPCGAttributePropertyInputSelector MatchAttribute;
 
 	/** Controls whether points that have no valid match in the attribute set are kept as is (default values) or removed from the output. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bMatchAttributes", PCG_Overridable))
@@ -107,8 +109,8 @@ public:
 	bool bUseWeightAttribute = false;
 
 	/** Attribute to weight more or less some entries from the attribute set. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName="Match Weight Attribute", EditCondition = "bUseWeightAttribute", PCG_Overridable))
-	FName WeightAttribute = NAME_None;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName="Match Weight Attribute", EditCondition = "bUseWeightAttribute", PCG_Overridable, PCG_DiscardPropertySelection))
+	FPCGAttributePropertyInputSelector WeightAttribute;
 
 	/** Controls whether we will emit a warning and return nothing if there is no provided attribute set. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)

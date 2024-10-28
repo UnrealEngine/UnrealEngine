@@ -7,6 +7,7 @@
 #include "PCGPin.h"
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -29,16 +30,29 @@ FText UPCGAttributeGetFromPointIndexSettings::GetDefaultNodeTitle() const
 void UPCGAttributeGetFromPointIndexSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
 	if (DataVersion < FPCGCustomVersion::UpdateAttributePropertyInputSelector
-		&& (OutputAttributeName == NAME_None))
+		&& (OutputAttributeName.GetName() == NAME_None))
 	{
 		// Previous behavior of the output attribute for this node was:
 		// None => SameName
-		OutputAttributeName = PCGMetadataAttributeConstants::SourceNameAttributeName;
+		OutputAttributeName.SetAttributeName(PCGMetadataAttributeConstants::SourceNameAttributeName);
 	}
 
 	Super::ApplyDeprecation(InOutNode);
 }
 #endif
+
+UPCGAttributeGetFromPointIndexSettings::UPCGAttributeGetFromPointIndexSettings()
+{
+	// Default was None, but for new objects it will be @Source
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		OutputAttributeName.SetAttributeName(PCGMetadataAttributeConstants::SourceAttributeName);
+	}
+	else
+	{
+		OutputAttributeName.SetAttributeName(NAME_None);
+	}
+}
 
 void UPCGAttributeGetFromPointIndexSettings::PostLoad()
 {
@@ -109,9 +123,10 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 		TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 		const FPCGPoint& Point = PointData->GetPoints()[Index];
 
-		FPCGAttributePropertyInputSelector InputSource = Settings->InputSource.CopyAndFixLast(PointData);
-
-		const FName OutputAttributeName = (Settings->OutputAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName) ? InputSource.GetName() : Settings->OutputAttributeName;
+		const FPCGAttributePropertyInputSelector InputSource = Settings->InputSource.CopyAndFixLast(PointData);
+		const FPCGAttributePropertyOutputSelector OutputTarget = Settings->OutputAttributeName.CopyAndFixSource(&InputSource);
+		
+		const FName OutputAttributeName = OutputTarget.GetName();
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(PointData, InputSource);
 		FPCGAttributeAccessorKeysPoints PointKey(Point);

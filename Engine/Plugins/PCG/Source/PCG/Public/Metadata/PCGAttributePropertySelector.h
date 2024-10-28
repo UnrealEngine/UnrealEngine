@@ -41,6 +41,7 @@ struct PCG_API FPCGAttributePropertySelector
 	GENERATED_BODY()
 
 public:
+	FPCGAttributePropertySelector() = default;
 	virtual ~FPCGAttributePropertySelector() = default;
 
 	bool operator==(const FPCGAttributePropertySelector& Other) const;
@@ -127,6 +128,23 @@ public:
 		T Selector;
 		Selector.Update(String);
 		return Selector;
+	}
+
+	// For deprecation purposes
+	explicit FPCGAttributePropertySelector(const FName InName)
+	{
+		SetAttributeName(InName);
+	}
+	
+	FPCGAttributePropertySelector& operator=(const FName InName)
+	{
+		SetAttributeName(InName);
+		return *this;
+	}
+
+	explicit operator FName() const
+	{
+		return GetName();
 	}
 
 	void ImportFromOtherSelector(const FPCGAttributePropertySelector& InOther);
