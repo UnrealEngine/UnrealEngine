@@ -1875,9 +1875,18 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 			if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
 			{
 				const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-				TOptional<bool> bBaseSectionResetActive;
-				TOptional<bool> bSectionResetActive; 
 				
+				//if section is additive an control not there, skip it. we need to keep overrides since we may be blending over
+				//an additive and we want the full override value (with prpoer scale)
+				const bool bMaskKeyOut = (Section->GetBlendType().IsValid() && Section->GetBlendType() == EMovieSceneBlendType::Additive 
+					&& Section->GetControlNameMask(ControlElement->GetFName()) == false);
+				if (bMaskKeyOut)
+				{
+					continue;
+				}
+
+				TOptional<bool> bBaseSectionResetActive;
+				TOptional<bool> bSectionResetActive;
 				if (ShouldDisableSection(BaseSection, ControlElement))
 				{
 					bBaseSectionResetActive = BaseSection->IsActive();
@@ -1889,6 +1898,8 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 					bSectionResetActive = Section->IsActive();
 					Section->SetIsActive(false);
 				}
+
+				
 
 				switch (ControlElement->Settings.ControlType)
 				{

@@ -947,7 +947,8 @@ public:
 		{
 			MergeAlgorithm = FChannelMergeAlgorithm::Override;
 		}
-		else
+		else if (TopSection->GetBlendType().IsValid() && TopSection->GetBlendType().Get() == EMovieSceneBlendType::Absolute)
+
 		{
 			MergeAlgorithm = FChannelMergeAlgorithm::Average;
 		}
