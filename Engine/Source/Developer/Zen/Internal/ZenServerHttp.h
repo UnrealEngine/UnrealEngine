@@ -105,6 +105,8 @@ public:
 		return int(ResponseCode);
 	}
 
+	ZEN_API FAnsiStringView GetError() const;
+
 	inline const bool GetResponseFormatValid() const
 	{
 		return bResponseFormatValid;
@@ -177,15 +179,12 @@ public:
 	ZEN_API Result PerformRpc(FStringView Uri, FCbObjectView Request, FCbPackage &OutResponse);
 	ZEN_API Result PerformRpc(FStringView Uri, const FCbPackage& Request, FCbPackage& OutResponse);
 
-	/** Returns the response buffer as a string. Note that is the request is performed
+	/** Returns the response buffer as a string. Note that if the request is performed
 		with an external buffer as target buffer this string will be empty.
 	 */
-	inline FString GetResponseAsString() const
-	{
-		return GetAnsiBufferAsString(ResponseBuffer);
-	}
+	ZEN_API FString GetResponseAsString() const;
 
-	/** Returns the response buffer. Note that is the request is performed
+	/** Returns the response buffer. Note that if the request is performed
 	  * with an external buffer as target buffer this will be empty.
 	  */
 	inline const TArray64<uint8>& GetResponseBuffer() const
@@ -197,6 +196,8 @@ public:
 	ZEN_API FCbPackage GetResponseAsPackage() const;
 
 	ZEN_API bool GetHeader(const ANSICHAR* Header, FString& OutValue) const;
+
+	ZEN_API static FAnsiStringView LexResponseCodeToString(int HttpCode);
 
 private:
 #if defined(CURL_STRICTER)

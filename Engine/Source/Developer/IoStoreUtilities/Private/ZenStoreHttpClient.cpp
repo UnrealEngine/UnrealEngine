@@ -505,6 +505,10 @@ TIoStatusOr<uint64> FZenStoreHttpClient::GetChunkSize(const FIoChunkId& Id)
 		const uint64 ChunkSize = ResponseObj["size"].AsUInt64(0);
 		return ChunkSize;
 	}
+	else if (int ResponseCode = Request->GetResponseCode(); ResponseCode != 404)
+	{
+		UE_LOG(LogZenStore, Verbose, TEXT("Request '%s' failed. Error: %s. Status: %s (%d). \"%s\""), *ChunkUri, *FString(Request->GetError()), *FString(UE::Zen::FZenHttpRequest::LexResponseCodeToString(ResponseCode)), ResponseCode, *Request->GetResponseAsString());
+	}
 	return FIoStatus(EIoErrorCode::NotFound);
 }
 

@@ -167,7 +167,7 @@ private:
 
 	static FCompositeBuffer SaveRpcPackage(const FCbPackage& Package);
 	void CreateRpcRequest(IRequestOwner& Owner, FHttpRequestQueue::FOnRequest&& OnRequest);
-	using FOnRpcComplete = TUniqueFunction<void(const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)>;
+	using FOnRpcComplete = TUniqueFunction<void(const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)>;
 	void EnqueueAsyncRpc(IRequestOwner& Owner, FCbObject RequestObject, FOnRpcComplete&& OnComplete);
 	void EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& RequestPackage, FOnRpcComplete&& OnComplete);
 
@@ -364,7 +364,7 @@ public:
 			BatchWriter.EndObject();
 			BatchPackage.SetObject(BatchWriter.Save().AsObject());
 
-			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FPutOp>(this), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)
+			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FPutOp>(this), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)
 			{
 				const bool bCanceled = !HttpResponse || HttpResponse->GetErrorCode() == EHttpErrorCode::Canceled;
 
@@ -406,8 +406,8 @@ public:
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
 					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from PutCacheRecords RPC: from %s"),
-						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
+						TEXT("%s: Error response received from PutCacheRecords RPC: from %s. \"%.*s\""),
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
 				for (const TRequestWithStats<FCachePutRequest>& RequestWithStats : Batch.RightChop(RequestIndex))
@@ -571,7 +571,7 @@ public:
 			BatchRequest.EndObject();
 
 			FGetOp* OriginalOp = this;
-			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)
+			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)
 			{
 				const bool bCanceled = !HttpResponse || HttpResponse->GetErrorCode() == EHttpErrorCode::Canceled;
 
@@ -621,8 +621,8 @@ public:
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
 					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetCacheRecords RPC: from %s"),
-						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
+						TEXT("%s: Error response received from GetCacheRecords RPC: from %s.\"%.*s\""),
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 					
 				for (const TRequestWithStats<FCacheGetRequest>& RequestWithStats : Batch.RightChop(RequestIndex))
@@ -781,7 +781,7 @@ public:
 			BatchWriter.EndObject();
 			BatchPackage.SetObject(BatchWriter.Save().AsObject());
 
-			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FPutValueOp>(this), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)
+			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FPutValueOp>(this), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)
 			{
 				const bool bCanceled = !HttpResponse || HttpResponse->GetErrorCode() == EHttpErrorCode::Canceled;
 
@@ -822,8 +822,8 @@ public:
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
 					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from PutCacheValues RPC: from %s"),
-						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
+						TEXT("%s: Error response received from PutCacheValues RPC: from %s. \"%.*s\""),
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
 				for (const TRequestWithStats<FCachePutValueRequest>& RequestWithStats : Batch.RightChop(RequestIndex))
@@ -975,7 +975,7 @@ public:
 			BatchRequest.EndObject();
 
 			FGetValueOp* OriginalOp = this;
-			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetValueOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)
+			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetValueOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)
 			{
 				const bool bCanceled = !HttpResponse || HttpResponse->GetErrorCode() == EHttpErrorCode::Canceled;
 
@@ -1039,8 +1039,8 @@ public:
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
 					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetCacheValues RPC: from %s"),
-						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
+						TEXT("%s: Error response received from GetCacheValues RPC: from %s. \"%.*s\""),
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
 				for (const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats : Batch.RightChop(RequestIndex))
@@ -1200,7 +1200,7 @@ public:
 			BatchRequest.EndObject();
 
 			FGetChunksOp* OriginalOp = this;
-			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetChunksOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response)
+			auto OnRpcComplete = [this, OpRef = TRefCountPtr<FGetChunksOp>(OriginalOp), Batch](const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response, FStringView ResponseText)
 			{
 				const bool bCanceled = !HttpResponse || HttpResponse->GetErrorCode() == EHttpErrorCode::Canceled;
 
@@ -1289,8 +1289,8 @@ public:
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
 					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetChunks RPC: from %s"),
-						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
+						TEXT("%s: Error response received from GetChunks RPC: from %s. \"%.*s\""),
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
 				for (const TRequestWithStats<FCacheGetChunkRequest>& RequestWithStats : Batch.RightChop(RequestIndex))
@@ -1499,6 +1499,11 @@ public:
 	{
 	}
 
+	const FMemoryView Body() const
+	{
+		return MakeMemoryView(BodyArray);
+	}
+
 private:
 	IHttpReceiver* OnCreate(IHttpResponse& Response) final
 	{
@@ -1509,16 +1514,28 @@ private:
 	{
 		if (Response.GetErrorCode() == EHttpErrorCode::None)
 		{
-			FMemoryView MemoryView = MakeMemoryView(BodyArray);
+			EHttpMediaType ContentType = Response.GetContentType();
+			switch (ContentType)
 			{
-				FMemoryReaderView Ar(MemoryView);
-				if (Zen::Http::TryLoadCbPackage(Package, Ar))
+				case EHttpMediaType::CbPackage:
 				{
-					return Next;
+					const FMemoryView MemoryView = Body();
+					{
+						FMemoryReaderView Ar(MemoryView);
+						if (Zen::Http::TryLoadCbPackage(Package, Ar))
+						{
+							BodyArray.Reset();
+							return Next;
+						}
+					}
+					FMemoryReaderView Ar(MemoryView);
+					if (Package.TryLoad(Ar))
+					{
+						BodyArray.Reset();
+					}
 				}
+				break;
 			}
-			FMemoryReaderView Ar(MemoryView);
-			Package.TryLoad(Ar);
 		}
 		return Next;
 	}
@@ -1601,7 +1618,8 @@ private:
 				{
 					// Ensuring that the OnRpcComplete method is destroyed by the time we exit this method by moving it to a local scope variable
 					FOnRpcComplete LocalOnComplete = MoveTemp(Self->OnRpcComplete);
-					LocalOnComplete(Self->Response, Self->Package);
+
+					LocalOnComplete(Self->Response, Self->Package, Self->GetPayloadAsString());
 				});
 			}
 		});
@@ -1609,6 +1627,31 @@ private:
 	}
 
 private:
+	FString GetPayloadAsString() const
+	{
+		EHttpMediaType ContentType = Response->GetContentType();
+		FMemoryView BodyView = BaseReceiver.Body();
+		switch (ContentType)
+		{
+			case EHttpMediaType::Text:
+			case EHttpMediaType::Yaml:
+			case EHttpMediaType::Json:
+				if (BodyView.GetSize() > 0)
+				{
+					TStringBuilder<128> PayloadText;
+					PayloadText << FAnsiStringView((const ANSICHAR*)BodyView.GetData(), (int)(BodyView.GetSize()));
+					return *PayloadText;
+				}
+				return {};
+			default:
+			{
+				TStringBuilder<128> SizeText;
+				SizeText << "Payload (" << LexToString(ContentType) << "): " << BodyView.GetSize() << " bytes";
+				return *SizeText;
+			}
+		}
+	}
+
 	THttpUniquePtr<IHttpRequest> Request;
 	THttpUniquePtr<IHttpResponse> Response;
 	TRefCountPtr<IHttpResponseMonitor> Monitor;
@@ -1836,7 +1879,7 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, FCbObject RequestObje
 	{
 		if (UNLIKELY(!Request))
 		{
-			OnComplete({}, {});
+			OnComplete({}, {}, {});
 			return;
 		}
 		Request->SetContentType(EHttpMediaType::CbObject);
@@ -1851,7 +1894,7 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& Req
 	{
 		if (UNLIKELY(!Request))
 		{
-			OnComplete({}, {});
+			OnComplete({}, {}, {});
 			return;
 		}
 		Request->SetContentType(EHttpMediaType::CbPackage);

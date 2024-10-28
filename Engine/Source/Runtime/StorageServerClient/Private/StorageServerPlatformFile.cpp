@@ -887,6 +887,10 @@ void FStorageServerPlatformFile::InitializeConnection()
 		UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
 		FPlatformMisc::RequestExit(true);
 	}
+	else
+	{
+		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
+	}
 }
 
 bool FStorageServerPlatformFile::FileExists(const TCHAR* Filename)

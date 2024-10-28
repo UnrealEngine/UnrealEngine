@@ -40,6 +40,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 		CurrentHostAddr = HostAddress;
 		if (HandshakeRequest())
 		{
+			UE_LOG(LogStorageServerConnection, Display, TEXT("Zen store connection established to %s:%i."), *CurrentHostAddr, Port);
 			return true;
 		}
 	}
@@ -415,14 +416,11 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 
 bool FStorageServerConnection::HandshakeRequest()
 {
-	TAnsiStringBuilder<256> ResourceBuilder;
-	ResourceBuilder.Append(BaseURI);
-
 	// Handshakes are done with a limited connection timeout so that we can find out if the destination is unreachable in a timely manner.
 	const float ConnectionTimeoutSeconds = 5.0f;
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
-		*ResourceBuilder,
+		BaseURI,
 		EStorageServerContentType::Unknown,
 		"GET",
 		TOptional<FIoBuffer>(),
