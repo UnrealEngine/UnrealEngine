@@ -357,34 +357,9 @@ void FLiveLinkMessageBusSource::InitializeMessageEndpoint(FMessageEndpointBuilde
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MessageEndpoint = EndpointBuilder
-	.Handling<FLiveLinkSubjectDataMessage>(this, &FLiveLinkMessageBusSource::HandleSubjectData)
-	.Handling<FLiveLinkSubjectFrameMessage>(this, &FLiveLinkMessageBusSource::HandleSubjectFrame)
 	.Handling<FLiveLinkHeartbeatMessage>(this, &FLiveLinkMessageBusSource::HandleHeartbeat)
 	.Handling<FLiveLinkClearSubject>(this, &FLiveLinkMessageBusSource::HandleClearSubject)
 	.ReceivingOnAnyThread()
 	.WithCatchall(this, &FLiveLinkMessageBusSource::InternalHandleMessage);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FLiveLinkMessageBusSource::HandleSubjectData(const FLiveLinkSubjectDataMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
-{
-	UpdateConnectionLastActive();
-
-	Client->PushSubjectSkeleton(SourceGuid, Message.SubjectName, Message.RefSkeleton);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FLiveLinkMessageBusSource::HandleSubjectFrame(const FLiveLinkSubjectFrameMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
-{
-	UpdateConnectionLastActive();
-
-	FLiveLinkFrameData FrameData;
-	FrameData.Transforms = Message.Transforms;
-	FrameData.CurveElements = Message.Curves;
-	FrameData.MetaData = Message.MetaData;
-	FrameData.WorldTime = FLiveLinkWorldTime(Message.Time);
-	Client->PushSubjectData(SourceGuid, Message.SubjectName, FrameData);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

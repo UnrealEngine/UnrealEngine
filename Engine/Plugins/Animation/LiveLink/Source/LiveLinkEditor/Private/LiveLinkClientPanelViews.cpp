@@ -171,7 +171,7 @@ FText FLiveLinkSubjectUIEntry::GetItemText() const
 
 TSubclassOf<ULiveLinkRole> FLiveLinkSubjectUIEntry::GetItemRole() const
 {
-	return IsSubject() ? Client->GetSubjectRole(SubjectKey) : TSubclassOf<ULiveLinkRole>();
+	return IsSubject() ? Client->GetSubjectRole_AnyThread(SubjectKey) : TSubclassOf<ULiveLinkRole>();
 }
 
 void FLiveLinkSubjectUIEntry::RemoveFromClient() const

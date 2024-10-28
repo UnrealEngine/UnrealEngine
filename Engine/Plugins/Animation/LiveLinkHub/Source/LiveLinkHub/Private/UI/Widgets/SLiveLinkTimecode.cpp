@@ -523,17 +523,20 @@ void SLiveLinkTimecode::MakeTimecodeMenuItems(FMenuBuilder& MenuBuilder)
 			EUserInterfaceActionType::Check);
 	}
 
-	TArray<FName> Subjects;
-	WorkingClient->GetSubjectNames(Subjects);
-	for (FName Subject : Subjects)
+	constexpr bool bIncludeDisabledSubject = false;
+    constexpr bool bIncludeVirtualSubject = true;
+	TArray<FLiveLinkSubjectKey> Subjects = WorkingClient->GetSubjects(bIncludeDisabledSubject, bIncludeVirtualSubject);
+
+
+	for (const FLiveLinkSubjectKey& Subject : Subjects)
 	{
 		FTextBuilder SubjectText;
-		SubjectText.AppendLineFormat(LOCTEXT("LiveLinkHubTimecodeSourceSubject_Tooltip", "{0}'s timecode"), FText::FromName(Subject));
+		SubjectText.AppendLineFormat(LOCTEXT("LiveLinkHubTimecodeSourceSubject_Tooltip", "{0}'s timecode"), FText::FromName(Subject.SubjectName));
 		MenuBuilder.AddMenuEntry(
-			FText::FromName(Subject),
+			FText::FromName(Subject.SubjectName),
 			SubjectText.ToText(),
 			FSlateIcon(),
-			GenerateUIAction(Subject),
+			GenerateUIAction(Subject.SubjectName),
 			NAME_None,
 			EUserInterfaceActionType::Check);
 	}
@@ -584,23 +587,26 @@ void SLiveLinkTimecode::MakeCustomTimeStepMenuItems(FMenuBuilder& MenuBuilder)
 	FNewMenuDelegate SubMenuDelegate = FNewMenuDelegate::CreateLambda(
 		[this](FMenuBuilder& SubMenuBuilder)
 		{
-			TArray<FName> Subjects;
-			WorkingClient->GetSubjectNames(Subjects);
-			for (FName Subject : Subjects)
+			constexpr bool bIncludeDisabledSubject = false;
+			constexpr bool bIncludeVirtualSubject = true;
+
+			TArray<FLiveLinkSubjectKey> Subjects = WorkingClient->GetSubjects(bIncludeDisabledSubject, bIncludeVirtualSubject);
+
+			for (const FLiveLinkSubjectKey& Subject : Subjects)
 			{
 				FTextBuilder SubjectText;
 				SubjectText.AppendLineFormat(
 					LOCTEXT("LiveLinkHubCustomTimeStepSourceSubject_Tooltip", "Use {0} as a frame lock source."),
-					FText::FromName(Subject)
+					FText::FromName(Subject.SubjectName)
 				);
 
 				FUIAction Action = FUIAction(
-					FExecuteAction::CreateSP(this, &SLiveLinkTimecode::SetCustomTimeStepSubject, Subject),
+					FExecuteAction::CreateSP(this, &SLiveLinkTimecode::SetCustomTimeStepSubject, Subject.SubjectName.Name),
 					FCanExecuteAction::CreateLambda([] { return true; }),
-					FIsActionChecked::CreateLambda([this, Subject] { return Subject == ActiveSubjectCustomTimeStep; }));
+					FIsActionChecked::CreateLambda([this, Subject] { return Subject.SubjectName == ActiveSubjectCustomTimeStep; }));
 
 				SubMenuBuilder.AddMenuEntry(
-					FText::FromName(Subject),
+					FText::FromName(Subject.SubjectName),
 					SubjectText.ToText(),
 					FSlateIcon(),
 					Action,

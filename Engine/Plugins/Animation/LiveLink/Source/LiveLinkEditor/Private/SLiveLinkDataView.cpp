@@ -179,7 +179,7 @@ void SLiveLinkDataView::Tick(const FGeometry& AllottedGeometry, const double InC
 
 		if (Client->IsSubjectEnabled(SubjectKey, true))
 		{
-			TSubclassOf<ULiveLinkRole> SubjectRole = Client->GetSubjectRole(SubjectKey.SubjectName);
+			TSubclassOf<ULiveLinkRole> SubjectRole = Client->GetSubjectRole_AnyThread(SubjectKey.SubjectName);
 			if (SubjectRole)
 			{
 				FLiveLinkSubjectFrameData SubjectData;

@@ -26,41 +26,7 @@ struct FLiveLinkSubjectTimeSyncData
 	FFrameRate SampleFrameRate;
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-struct FLiveLinkSkeletonStaticData;
-
-class LIVELINK_API FLiveLinkClient_Base_DEPRECATED : public ILiveLinkClient
-{
-public:
-	//~ Begin ILiveLinkClient implementation
-	virtual void PushSubjectSkeleton(FGuid SourceGuid, FName SubjectName, const FLiveLinkRefSkeleton& RefSkeleton) override;
-	virtual void PushSubjectData(FGuid SourceGuid, FName SubjectName, const FLiveLinkFrameData& FrameData) override;
-	virtual void ClearSubject(FName SubjectName) override;
-	virtual void GetSubjectNames(TArray<FName>& SubjectNames) override;
-	virtual const FLiveLinkSubjectFrame* GetSubjectData(FName InSubjectName) override;
-	virtual const FLiveLinkSubjectFrame* GetSubjectDataAtWorldTime(FName InSubjectName, double InWorldTime) override;
-	virtual const FLiveLinkSubjectFrame* GetSubjectDataAtSceneTime(FName InSubjectName, const FTimecode& InSceneTime) override;
-	virtual bool EvaluateFrameAtSceneTime_AnyThread(FLiveLinkSubjectName SubjectName, const FTimecode& SceneTime, TSubclassOf<ULiveLinkRole> DesiredRole, FLiveLinkSubjectFrameData& OutFrame) override;
-	virtual const TArray<FLiveLinkFrame>* GetSubjectRawFrames(FName SubjectName) override;
-	virtual void ClearSubjectsFrames(FName SubjectName) override;
-	virtual void ClearAllSubjectsFrames() override;
-	virtual TSubclassOf<ULiveLinkRole> GetSubjectRole(const FLiveLinkSubjectKey& SubjectKey) const override;
-	virtual TSubclassOf<ULiveLinkRole> GetSubjectRole(FLiveLinkSubjectName SubjectName) const override;
-	virtual bool DoesSubjectSupportsRole(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> SupportedRole) const override;
-	virtual bool DoesSubjectSupportsRole(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> SupportedRole) const override;
-
-	//~ End ILiveLinkClient implementation
-
-protected:
-	virtual void AquireLock_Deprecation() = 0;
-	virtual void ReleaseLock_Deprecation() = 0;
-	virtual void ClearFrames_Deprecation(const FLiveLinkSubjectKey& SubjectKey) = 0;
-	virtual FLiveLinkSkeletonStaticData* GetSubjectAnimationStaticData_Deprecation(const FLiveLinkSubjectKey& SubjectKey) = 0;
-};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-
-class LIVELINK_API FLiveLinkClient : public FLiveLinkClient_Base_DEPRECATED
+class LIVELINK_API FLiveLinkClient : public ILiveLinkClient
 {
 public:
 	/** Default constructor that setups LiveLink to use the SamplingInput delegate to tick. */
@@ -206,32 +172,7 @@ public:
 	/** Push subject static data with additional metadata. */
 	void PushPendingSubject_AnyThread(FPendingSubjectStatic&& PendingSubject);
 
-	UE_DEPRECATED(4.23, "FLiveLinkClient::GetSourceTypeForEntry is deprecated. Please use GetSourceType instead!")
-	FText GetSourceTypeForEntry(FGuid EntryGuid) const { return GetSourceType(EntryGuid); }
-	UE_DEPRECATED(4.23, "FLiveLinkClient::GetMachineNameForEntry is deprecated. Please use GetSourceMachineName instead!")
-	FText GetMachineNameForEntry(FGuid EntryGuid) const { return GetSourceMachineName(EntryGuid); }
-	UE_DEPRECATED(4.23, "FLiveLinkClient::GetEntryStatusForEntry is deprecated. Please use GetSourceStatus instead!")
-	FText GetEntryStatusForEntry(FGuid EntryGuid) const { return GetSourceStatus(EntryGuid); }
-	UE_DEPRECATED(4.23, "FLiveLinkClient::GetSourceEntries is deprecated. Please use ILiveLinkClient::GetSources instead!")
-	const TArray<FGuid>& GetSourceEntries() const;
-	UE_DEPRECATED(4.23, "FLiveLinkClient::AddVirtualSubject(FName) is deprecated. Please use AddVirtualSubject(FName, TSubClass<ULiveLinkVirtualSubject>) instead!")
-	void AddVirtualSubject(FName NewVirtualSubjectName);
-	UE_DEPRECATED(4.25, "FLiveLinkClient::AddVirtualSubject(FLiveLinkSubjectName, TSubclassOf<ULiveLinkVirtualSubject>) is deprecated. Please use bool AddVirtualSubject(FLiveLinkSubjectKey, TSubClass<ULiveLinkVirtualSubject>) instead!")
-	void AddVirtualSubject(FLiveLinkSubjectName VirtualSubjectName, TSubclassOf<ULiveLinkVirtualSubject> VirtualSubjectClass);
-	UE_DEPRECATED(4.23, "FLiveLinkClient::OnLiveLinkSourcesChanged is deprecated. Please use OnLiveLinkSourceAdded instead!")
-	FDelegateHandle RegisterSourcesChangedHandle(const FSimpleMulticastDelegate::FDelegate& SourcesChanged);
-	UE_DEPRECATED(4.23, "FLiveLinkClient::OnLiveLinkSourcesChanged is deprecated. Please use OnLiveLinkSourceAdded instead!")
-	void UnregisterSourcesChangedHandle(FDelegateHandle Handle);
-
 protected:
-	//~ Begin FLiveLinkClient_Base_DEPRECATED implementation
-	using FLiveLinkClient_Base_DEPRECATED::EvaluateFrameAtSceneTime_AnyThread;
-	virtual void AquireLock_Deprecation() override;
-	virtual void ReleaseLock_Deprecation() override;
-	virtual void ClearFrames_Deprecation(const FLiveLinkSubjectKey& SubjectKey) override;
-	virtual FLiveLinkSkeletonStaticData* GetSubjectAnimationStaticData_Deprecation(const FLiveLinkSubjectKey& SubjectKey) override;
-	//~ End FLiveLinkClient_Base_DEPRECATED implementation
-
 	/**
 	 * Add delegates that will be triggered for all subjects.
 	 * @param InOnStaticDataAdded The delegate for when static data is added.
