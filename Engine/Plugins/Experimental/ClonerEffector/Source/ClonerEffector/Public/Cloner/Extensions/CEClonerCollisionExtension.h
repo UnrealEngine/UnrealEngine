@@ -111,17 +111,6 @@ public:
 		return MassMax;
 	}
 
-#if WITH_EDITORONLY_DATA
-	UFUNCTION(BlueprintCallable, Category="Cloner")
-	CLONEREFFECTOR_API void SetPreviewCollisionGrid(bool bInPreview);
-
-	UFUNCTION(BlueprintPure, Category="Cloner")
-	bool GetPreviewCollisionGrid() const
-	{
-		return bPreviewCollisionGrid;
-	}
-#endif
-
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -185,7 +174,7 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Preview 3D neighbor grid used for collision */
-	UPROPERTY(EditInstanceOnly, Setter="SetPreviewCollisionGrid", Getter="GetPreviewCollisionGrid", Category="Collisions", meta=(EditCondition="bParticleCollisionEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Category="Collisions", meta=(EditCondition="bParticleCollisionEnabled", EditConditionHides))
 	bool bPreviewCollisionGrid = false;
 	
 	/** Used to preview collision grid in editor */

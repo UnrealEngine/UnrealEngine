@@ -201,19 +201,6 @@ void UCEClonerCollisionExtension::OnExtensionDeactivated()
 #endif
 }
 
-#if WITH_EDITORONLY_DATA
-void UCEClonerCollisionExtension::SetPreviewCollisionGrid(bool bInPreview)
-{
-	if (bPreviewCollisionGrid == bInPreview)
-	{
-		return;
-	}
-
-	bPreviewCollisionGrid = bInPreview;
-	MarkExtensionDirty();
-}
-#endif
-
 #if WITH_EDITOR
 bool UCEClonerCollisionExtension::InitVisualizerComponent()
 {
