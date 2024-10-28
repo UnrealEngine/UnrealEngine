@@ -7,6 +7,7 @@
 #include "Online/OnlineServicesDelegates.h"
 #include "Online/OnlineTypeInfo.h"
 #include "Async/Async.h"
+#include "Containers/Ticker.h"
 #include "Traits/ElementType.h"
 
 namespace UE::Online {
@@ -1065,12 +1066,12 @@ public:
 			}
 			else
 			{
-				Async(EAsyncExecution::TaskGraphMainThread, MoveTemp(Callable));
+				ExecuteOnGameThread(OpType::Name, MoveTemp(Callable));
 			}
 			break;
 
 		case EOnlineAsyncExecutionPolicy::RunOnNextTick:
-			Async(EAsyncExecution::TaskGraphMainThread, MoveTemp(Callable));
+			ExecuteOnGameThread(OpType::Name, MoveTemp(Callable));
 			break;
 
 		case EOnlineAsyncExecutionPolicy::RunOnThreadPool:
