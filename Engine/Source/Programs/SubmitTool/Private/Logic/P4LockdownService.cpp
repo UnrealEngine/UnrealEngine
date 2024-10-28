@@ -304,7 +304,7 @@ void FP4LockdownService::ParseAllowListData()
 					if(ViewLine.StartsWith(TEXT("-"), ESearchCase::CaseSensitive))
 					{
 						bIsLocked = false;
-						ViewLine.MidInline(2);
+						ViewLine.MidInline(1);
 					}
 
 					RegexEscapeInline(ViewLine);

@@ -27,7 +27,7 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 	ConfigHierarchy.Add({ TEXT("RootBase"), **RootBase, EConfigLayerFlags::NoExpand });
 
 	FString* RootPlatform = new FString(FPaths::Combine(RootDir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-	ConfigHierarchy.Add({ TEXT("RootPlatform"), **RootPlatform, EConfigLayerFlags::NoExpand });
+	ConfigHierarchy.Add({ TEXT("RootPlatform"), **RootPlatform });
 
 	if(!RootDir.IsEmpty())
 	{
@@ -50,7 +50,7 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 							ConfigHierarchy.Add( { TEXT("Project"), **ProjectIni, EConfigLayerFlags::NoExpand } );
 
 							FString* ProjectPlatform = new FString(FPaths::Combine(Dir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-							ConfigHierarchy.Add({ TEXT("ProjectPlatform"), **ProjectPlatform, EConfigLayerFlags::NoExpand });
+							ConfigHierarchy.Add({ TEXT("ProjectPlatform"), **ProjectPlatform });
 
 							// Let's hold on to this info for the preflight parameters
 							for (const FString& UProjectName : UProjects)
