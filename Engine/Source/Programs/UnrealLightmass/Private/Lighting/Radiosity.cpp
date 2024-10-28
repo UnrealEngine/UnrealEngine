@@ -6,6 +6,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
 #include "TextureMappingSetup.h"
+#include "Misc/Compression.h"
 
 namespace Lightmass
 {
