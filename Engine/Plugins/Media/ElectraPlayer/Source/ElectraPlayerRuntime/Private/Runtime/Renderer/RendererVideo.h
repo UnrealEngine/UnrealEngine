@@ -49,8 +49,6 @@ public:
 	OpenError Open(const InstanceConfiguration& Config);
 	void Close(void);
 
-	void PrepareForDecoderShutdown();
-
 	//-------------------------------------------------------------------------
 	// Methods for UE interface
 	//
@@ -78,7 +76,7 @@ public:
 	UEMediaError ReleaseBufferPool() override;
 
 	bool CanReceiveOutputFrames(uint64 NumFrames) const override;
-	
+
 	bool GetEnqueuedFrameInfo(int32& OutNumberOfEnqueuedFrames, Electra::FTimeValue& OutDurationOfEnqueuedFrames) const override;
 
 	// Receives the render clock we need to update with the most recently rendered sample's timestamp.
@@ -99,19 +97,17 @@ public:
 	// Stops rendering of sample buffers
 	void StopRendering(const Electra::FParamDict& InOptions) override;
 
-	//! Tick any output buffer logic that might need regular updates
-	void TickOutputBufferPool() override;
-
 	//! Called from FElectraPlayerVideoDecoderOutput[Platform] when texture is returned to pool
 	void SampleReleasedToPool(IDecoderOutput* InDecoderOutput) override;
 
 private:
 
-
 	TWeakPtr<FElectraPlayer, ESPMode::ThreadSafe> Player;
 	TWeakPtr<IMediaRenderer, ESPMode::ThreadSafe> ParentRenderer;
 
-	TDecoderOutputObjectPool<FVideoDecoderOutput, FElectraPlayerPlatformVideoDecoderOutputFactory> DecoderOutputPool;
+	using FVideoPool = TDecoderOutputObjectPool<FVideoDecoderOutput, FElectraPlayerPlatformVideoDecoderOutputFactory>;
+	TSharedPtr<FVideoPool, ESPMode::ThreadSafe> DecoderOutputPool;
+
 	int32 NumOutputTexturesInUse;
 
 
@@ -137,15 +133,10 @@ private:
 		FVideoDecoderOutputPtr	DecoderOutput;
 	};
 
-
-
-
 	void AcquireFromPool(FVideoDecoderOutputPtr& DelayedImage);
-
 
 	Electra::FParamDict BufferPoolProperties;
 	int32 NumBuffers;
 	int32 NumBuffersAcquiredForDecoder;
 	TSharedPtr<Electra::IMediaRenderClock, ESPMode::ThreadSafe>	RenderClock;
 };
-

@@ -3,11 +3,14 @@
 
 #include "Misc/Timespan.h"
 #include "Math/IntPoint.h"
+#include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/RefCounting.h"
 #include "Containers/Queue.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformMisc.h"
+#include "Tickable.h"
 
 #include "ParameterDictionary.h"
 
@@ -36,276 +39,264 @@ public:
 template<typename ObjectType> class TElectraPoolDefaultObjectFactory
 {
 public:
-	static ObjectType* Create() { return new ObjectType; }
+	static ObjectType* Create()
+	{
+		return new ObjectType;
+	}
 };
 
+
+/**
+ * This class defines a pool of objects that inherit from the `IDecoderOutputPoolable` interface.
+ * The pool has no bound on the number of objects created, it merely tracks which objects have
+ * been handed out and awaits their return when the pool is destroyed.
+ */
 template<typename ObjectType, typename ObjectFactory = TElectraPoolDefaultObjectFactory<ObjectType>>
 class TDecoderOutputObjectPool
 {
+public:
+	/**
+	 * Creates a new object pool.
+	 * The pool has a custom deleter which only marks the pool as expired, but keeps it
+	 * around until all the elements it has ever handed out are returned and indicate
+	 * that they are no longer being used.
+	 */
+	static TSharedPtr<TDecoderOutputObjectPool, ESPMode::ThreadSafe> Create()
+	{
+		return MakeShareable(new TDecoderOutputObjectPool(), FPoolDeleter());
+	}
+
+	/**
+	 * Acquires an object from the pool.
+	 * This returns either a new object or one that was used before and has been
+	 * returned to the pool. The object will not be re-initialized by default.
+	 * For this your managed object needs to implement the `InitializePoolable()`
+	 * method. Likewise, for object members that should be freed before the object
+	 * enters the pool for re-use, the object needs to implement the `ShutdownPoolable()`
+	 * method.
+	 */
+	TSharedRef<ObjectType, ESPMode::ThreadSafe> AcquireShared()
+	{
+		return MakeShareable(ObjectPool->Acquire(), TObjectDeleter(ObjectPool));
+	}
+
+private:
 	static_assert(TPointerIsConvertibleFromTo<ObjectType, IDecoderOutputPoolable>::Value, "Poolable objects must implement the IDecoderOutputPoolable interface.");
 
-	/** Object pool storage. */
-	class TStorage
+	/**
+	 * This class defines the actual pool.
+	 */
+	template<typename T=ObjectFactory>
+	class TObjectPool : public FTickableGameObject
 	{
-		static float constexpr kStorageBusyWaitPollInterval = 0.002f;
-
 	public:
-		TStorage(ObjectFactory* InObjectFactoryInstance)
-			: ObjectFactoryInstance(InObjectFactoryInstance)
-		{}
+		TObjectPool() = default;
+		~TObjectPool() = default;
 
-		/** Destructor. */
-		~TStorage()
+		/** Called by the enclosing pool when it goes out of scope to let us handle cleanup of in-flight objects. */
+		void SetPendingDestruction(TSharedPtr<TObjectPool<T>, ESPMode::ThreadSafe> InSelf)
 		{
-			Reserve(0);
-
-			double StartTime = FPlatformTime::Seconds();
-			bool bDidWait = false;
-			ObjectType* Object;
-			while (WaitReadyForReuse.Dequeue(Object))
-			{
-				while (!Object->IsReadyForReuse() && GIsRunning)
-				{
-					// If we encounter an object that is still busy, we wait a bit and try again
-					// (Assumptions:
-					//  - there will not be that many busy objects
-					//  - usually the state of a busy object should become idle quite quickly)
-					bDidWait = true;
-					FPlatformProcess::Sleep(kStorageBusyWaitPollInterval);
-				}
-
-				Object->ShutdownPoolable();
-				delete Object;
-			}
-
-			if (bDidWait)
-			{
-				double EndTime = FPlatformTime::Seconds();
-				UE_LOG(LogTemp, Log, TEXT("[%p] TDecoderOutputObjectPool::TStorage::~TStorage() finished after %.3f msec!"), this, (EndTime - StartTime) * 1000.0);
-			}
+			Self = MoveTemp(InSelf);
+			bIsPendingDestruction = true;
 		}
-
-	public:
 
 		/** Acquire an object from the pool. */
 		ObjectType* Acquire()
 		{
-			ObjectType* Result = nullptr;
+			// `Acquire()` cannot possibly be called when pool destruction is pending.
+			check(!bIsPendingDestruction);
+
+			ObjectType* Object = nullptr;
+
+			CriticalSection.Lock();
+			// Handle objects that have just become reusable again.
+			HandleNewReturns();
+			// Take an object from the available list, if there is one.
+			if (Available.Num() > 0)
 			{
-				FScopeLock Lock(&CriticalSection);
-
-				if (Pool.Num() > 0)
-				{
-					Result = Pool.Pop(EAllowShrinking::No);
-				}
-				else
-				{
-					// Check for objects to ready to enter the pool & grab the first we find as our result...
-					// (we move all into the pool, we can to possibly safe on resources allocated by the objects)
-					ObjectType* PeekObject;
-					while (WaitReadyForReuse.Peek(PeekObject))
-					{
-						if (!PeekObject->IsReadyForReuse())
-						{
-							break;
-						}
-
-						WaitReadyForReuse.Pop();
-						PeekObject->ShutdownPoolable();
-						if (!Result)
-						{
-							Result = PeekObject;
-						}
-						else
-						{
-							Pool.Add(PeekObject);
-						}
-					}
-				}
+				Object = Available.Pop(EAllowShrinking::No);
 			}
-
-			if (Result == nullptr)
+			CriticalSection.Unlock();
+			// If there is no object, we have to create a new one.
+			if (Object == nullptr)
 			{
-				Result = ObjectFactoryInstance->Create();
+				Object = T::Create();
 			}
+			Object->InitializePoolable();
 
-			Result->InitializePoolable();
+			// Take note of the object we are handing out.
+			CriticalSection.Lock();
+			InFlight.Emplace(Object);
+			CriticalSection.Unlock();
 
-			return Result;
-		}
-
-		/** Get the number of objects stored. */
-		int32 Num() const
-		{
-			FScopeLock Lock(&CriticalSection);
-			return Pool.Num();
+			return Object;
 		}
 
 		/** Return the given object to the pool. */
-		void Release(ObjectType* Object)
+		void Release(ObjectType* InObject)
 		{
-			if (Object == nullptr)
+			if (InObject == nullptr)
 			{
 				return;
 			}
 
 			FScopeLock Lock(&CriticalSection);
+			check(InFlight.Contains(InObject));
 
-			if (Object->IsReadyForReuse())
+			InFlight.RemoveSwap(InObject, EAllowShrinking::No);
+			if (InObject->IsReadyForReuse())
 			{
-				Object->ShutdownPoolable();
-				Pool.Push(Object);
+				InObject->ShutdownPoolable();
+				Available.Push(InObject);
 			}
 			else
 			{
-				WaitReadyForReuse.Enqueue(Object);
+				Returned.Emplace(InObject);
 			}
 		}
 
-		/** Reserve the specified number of objects. */
-		void Reserve(uint32 NumObjects)
+		bool IsTickableWhenPaused() const override
+		{ return true; }
+		bool IsTickableInEditor() const override
+		{ return true; }
+		void Tick(float /*InDeltaTime*/) override
 		{
-			FScopeLock Lock(&CriticalSection);
-
-			while (NumObjects < (uint32)Pool.Num())
+			if (!bIsPendingDestruction)
 			{
-				delete Pool.Pop(EAllowShrinking::No);
-			}
-
-			while (NumObjects > (uint32)Pool.Num())
-			{
-				Pool.Push(ObjectFactoryInstance->Create());
-			}
-		}
-
-		/** Regular tick call */
-		void Tick()
-		{
-			if (WaitReadyForReuse.IsEmpty())
-			{
-				// Conservative early out to avoid CS: we will get any items missed the next time around
 				return;
 			}
 
-			FScopeLock Lock(&CriticalSection);
-
-			ObjectType* Object;
-			while (WaitReadyForReuse.Peek(Object))
+			CriticalSection.Lock();
+			// Handle objects that have just become reusable again.
+			HandleNewReturns();
+			CriticalSection.Unlock();
+			// Release all objects that are available now.
+			// We do not need to lock the mutex for this since `Acquire()` - which would need that -
+			// can no longer get called during a pending destruction as there is no user-code owner any more.
+			while(!Available.IsEmpty())
 			{
-				if (!Object->IsReadyForReuse())
-				{
-					break;
-				}
+				delete Available.Pop();
+			}
+			// If there are no more in-flight objects or objects that await reusability we can destroy ourselved.
+			if (InFlight.IsEmpty() && Returned.IsEmpty())
+			{
+				// Bye-bye.
+				Self.Reset();
+			}
+		}
+		bool IsTickable() const override
+		{ return true; }
+		TStatId GetStatId() const override
+		{ RETURN_QUICK_DECLARE_CYCLE_STAT(TObjectPool, STATGROUP_Tickables); }
 
-				Object->ShutdownPoolable();
-				Pool.Push(Object);
-				WaitReadyForReuse.Pop();
+	private:
+		void HandleNewReturns()
+		{
+			// NOTE: This method expects the `CriticalSection` lock to have been locked already
+			//       in order to reduce the number of lock/unlocks.
+
+			// Move all the returned objects that have become ready for reuse into a temporary list.
+			TArray<ObjectType*> NewlyReusableObjects;
+			for(int32 i=Returned.Num()-1; i>=0; --i)
+			{
+				if (Returned[i]->IsReadyForReuse())
+				{
+					NewlyReusableObjects.Emplace(Returned[i]);
+					Returned.RemoveAtSwap(i);
+				}
+			}
+			// If there are objects that have just become reusable we call their `ShutdownPoolable()`
+			// outside of our mutex lock in case what they are doing is costly.
+			if (NewlyReusableObjects.Num())
+			{
+				CriticalSection.Unlock();
+				for(int32 i=NewlyReusableObjects.Num()-1; i>=0; --i)
+				{
+					NewlyReusableObjects[i]->ShutdownPoolable();
+				}
+				CriticalSection.Lock();
+				Available.Append(MoveTemp(NewlyReusableObjects));
 			}
 		}
 
-		void PrepareForDecoderShutdown()
-		{
-			// [...]
-		}
-
-	private:
-
 		/** Critical section for synchronizing access to the free list. */
-		mutable FCriticalSection CriticalSection;
+		FCriticalSection CriticalSection;
 
-		/** List of unused objects. */
-		TArray<ObjectType*> Pool;
+		/** List of available objects. */
+		TArray<ObjectType*> Available;
 
-		/** List of unused objects, waiting for reuse-ability. */
-		TQueue<ObjectType*> WaitReadyForReuse;
+		/** List of in-flight objects. */
+		TArray<ObjectType*> InFlight;
 
-		/** Object factory instance (nullptr by default) */
-		ObjectFactory* ObjectFactoryInstance;
+		/** List of returned objects, waiting for reuseability. */
+		TArray<ObjectType*> Returned;
+
+		/** Pointer to self, which gets set when pool destruction is pending to lock it until complete. */
+		TSharedPtr<TObjectPool<T>, ESPMode::ThreadSafe> Self;
+
+		/** Flag indicating whether or not the pool is pending destruction. */
+		TAtomic<bool> bIsPendingDestruction { false };
 	};
 
 
 	/** Deleter for pooled objects. */
-	class TDeleter
+	class TObjectDeleter
 	{
 	public:
 
 		/** Create and initialize a new instance. */
-		TDeleter(const TSharedRef<TStorage, ESPMode::ThreadSafe>& InStorage)
-			: StoragePtr(InStorage)
+		TObjectDeleter(const TSharedPtr<TObjectPool<ObjectFactory>, ESPMode::ThreadSafe>& InOwningPool)
+			: OwningPool(InOwningPool)
 		{ }
 
 		/** Function operator to execute deleter. */
 		void operator()(ObjectType* ObjectToDelete)
 		{
-			TSharedPtr<TStorage, ESPMode::ThreadSafe> PinnedStorage = StoragePtr.Pin();
-
-			if (PinnedStorage.IsValid())
+			TSharedPtr<TObjectPool<ObjectFactory>, ESPMode::ThreadSafe> PinnedStorage = OwningPool.Pin();
+			// The weak pointer must be lockable since the pool has a circular reference to itself
+			// during pool destruction.
+			if (ensure(PinnedStorage.IsValid()))
 			{
 				PinnedStorage->Release(ObjectToDelete);
 			}
 			else
 			{
-				delete ObjectToDelete;
+				if (ensure(ObjectToDelete->IsReadyForReuse()))
+				{
+					delete ObjectToDelete;
+				}
 			}
 		}
 
 	private:
-
-		/** Weak pointer to object pool storage. */
-		TWeakPtr<TStorage, ESPMode::ThreadSafe> StoragePtr;
+		/** Weak pointer to the owning object pool. */
+		TWeakPtr<TObjectPool<ObjectFactory>, ESPMode::ThreadSafe> OwningPool;
 	};
 
-public:
 
-	TDecoderOutputObjectPool(ObjectFactory* ObjectFactoryInstance = nullptr)
-		: Storage(MakeShareable(new TStorage(ObjectFactoryInstance)))
+	/**
+	 * This deleter class is invoked when the pool is to be destroyed.
+	 * We flag the actual pool as such and let its handling take care of this.
+	 */
+	class FPoolDeleter
+	{
+	public:
+		void operator()(TDecoderOutputObjectPool* InPool)
+		{
+			// Only mark the actual pool for destruction.
+			// It handles itself during `Tick()` and will destroy itself
+			// once all objects are returned it it.
+			check(InPool->ObjectPool.IsValid());
+			InPool->ObjectPool->SetPendingDestruction(MoveTemp(InPool->ObjectPool));
+		}
+	};
+
+	/** Private constructor. */
+	TDecoderOutputObjectPool() : ObjectPool(MakeShareable(new TObjectPool<ObjectFactory>()))
 	{ }
 
-	TDecoderOutputObjectPool(uint32 NumReserve, ObjectFactory* ObjectFactoryInstance = nullptr)
-		: Storage(MakeShareable(new TStorage(ObjectFactoryInstance)))
-	{
-		Storage->Reserve(NumReserve);
-	}
-
-public:
-
-	TSharedRef<ObjectType, ESPMode::ThreadSafe> AcquireShared()
-	{
-		ObjectType* Object = Storage->Acquire();
-		check(Object != nullptr);
-
-		return MakeShareable(Object, TDeleter(Storage));
-	}
-
-	int32 Num() const
-	{
-		return Storage->Num();
-	}
-
-	void Release(ObjectType* Object)
-	{
-		Storage->Release(Object);
-	}
-
-	void Reset(uint32 NumObjects = 0)
-	{
-		Storage->Reserve(NumObjects);
-	}
-
-	void Tick()
-	{
-		Storage->Tick();
-	}
-
-	void PrepareForDecoderShutdown()
-	{
-		Storage->PrepareForDecoderShutdown();
-	}
-
-private:
-
-	/** Storage for pooled objects. */
-	TSharedRef<TStorage, ESPMode::ThreadSafe> Storage;
+	/** The actual pool object. */
+	TSharedPtr<TObjectPool<ObjectFactory>, ESPMode::ThreadSafe> ObjectPool;
 };
 
 

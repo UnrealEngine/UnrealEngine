@@ -101,7 +101,8 @@ private:
 	TWeakPtr<FElectraPlayer, ESPMode::ThreadSafe> Player;
 	TWeakPtr<IMediaRenderer, ESPMode::ThreadSafe> ParentRenderer;
 
-	TDecoderOutputObjectPool<IAudioDecoderOutput, FElectraPlayerPlatformAudioDecoderOutputFactory> DecoderOutputPool;
+	using FAudioPool = TDecoderOutputObjectPool<IAudioDecoderOutput, FElectraPlayerPlatformAudioDecoderOutputFactory>;
+	TSharedPtr<FAudioPool, ESPMode::ThreadSafe> DecoderOutputPool;
 
 	uint32					 MaxBufferSize;
 	int32				     NumOutputAudioBuffersInUse;
@@ -135,5 +136,3 @@ private:
 	int32 NumBuffersAcquiredForDecoder;
 	TSharedPtr<Electra::IMediaRenderClock, ESPMode::ThreadSafe>	RenderClock;
 };
-
-

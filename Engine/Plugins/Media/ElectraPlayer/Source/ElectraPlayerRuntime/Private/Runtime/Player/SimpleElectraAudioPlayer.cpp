@@ -252,17 +252,17 @@ public:
 		}
 	}
 	void Resume() override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
 			LockedPlayer->Resume();
 		}
 	}
 	void Stop() override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			LockedPlayer->Stop(); 
+			LockedPlayer->Stop();
 		}
 	}
 	bool HasErrored() const override
@@ -270,7 +270,7 @@ public:
 	FString GetError() const override
 	{ return ErrorMessage; }
 	bool HaveMetadata() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
 			return LockedPlayer->HaveMetadata();
@@ -279,7 +279,7 @@ public:
 	}
 	int32 GetBinaryMetadata(TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& OutMetadata) const override;
 	FTimespan GetDuration() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
 			return LockedPlayer->GetDuration().GetAsTimespan();
@@ -289,7 +289,7 @@ public:
 	FTimespan GetPlayPosition() const override
 	{ return NextPTS; }
 	bool HasEnded() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
 			return LockedPlayer->HasEnded();
@@ -297,42 +297,42 @@ public:
 		return false;
 	}
 	bool IsBuffering() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			return LockedPlayer->IsBuffering(); 
+			return LockedPlayer->IsBuffering();
 		}
 		return false;
 	}
 	bool IsSeeking() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			return LockedPlayer->IsSeeking(); 
+			return LockedPlayer->IsSeeking();
 		}
 		return false;
 	}
 	bool IsPlaying() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			return LockedPlayer->IsPlaying(); 
+			return LockedPlayer->IsPlaying();
 		}
 		return false;
 	}
 	bool IsPaused() const override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			return LockedPlayer->IsPaused(); 
+			return LockedPlayer->IsPaused();
 		}
 		return false;
 	}
 	void SetBitrateCeiling(int32 HighestSelectableBitrate) override
-	{ 
+	{
 		if (TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> LockedPlayer = Player)
 		{
-			LockedPlayer->SetBitrateCeiling(HighestSelectableBitrate); 
+			LockedPlayer->SetBitrateCeiling(HighestSelectableBitrate);
 		}
 	}
 
@@ -772,7 +772,7 @@ private:
 			Analytics_NumSegmentsLoadedAtQuality = MakeAnalyticsStringFromMap(NumSegmentsLoadedAtQuality);
 			Analytics_CacheHitsAtQuality = MakeAnalyticsStringFromMap(CacheHitsAtQuality);
 		}
-	
+
 		FString MakeAnalyticsStringFromMap(TMap<int32, int32>& InMap) const
 		{
 			InMap.KeySort([](int32 A, int32 B){return A<B;});
@@ -830,6 +830,7 @@ public:
 	FSimpleElectraAudioPlayerRenderer(TSharedPtr<FSimpleElectraAudioPlayer, ESPMode::ThreadSafe> InParentPlayer)
 	{
 		Player = InParentPlayer;
+		DecoderOutputPool = FAudioPool::Create();
 	}
 	virtual ~FSimpleElectraAudioPlayerRenderer()
 	{ }
@@ -874,7 +875,8 @@ private:
 
 	TWeakPtr<FSimpleElectraAudioPlayer, ESPMode::ThreadSafe> Player;
 	TWeakPtr<IMediaRenderer, ESPMode::ThreadSafe> ParentRenderer;
-	TDecoderOutputObjectPool<IAudioDecoderOutput, FElectraPlayerPlatformAudioDecoderOutputFactory> DecoderOutputPool;
+	using FAudioPool = TDecoderOutputObjectPool<IAudioDecoderOutput, FElectraPlayerPlatformAudioDecoderOutputFactory>;
+	TSharedPtr<FAudioPool, ESPMode::ThreadSafe> DecoderOutputPool;
 	FParamDict BufferPoolProperties;
 	uint32 MaxBufferSize = 0;
 	int32 NumOutputAudioBuffersInUse = 0;
@@ -1794,7 +1796,7 @@ int64 FSimpleElectraAudioPlayer::GetNextSamples(FTimespan& OutPTS, bool& bOutIsF
 			lock.Unlock();
 			// Fill the output with silence.
 			FMemory::Memzero(OutBuffer, InNumFramesToGet * sizeof(int16) * nc);
-			return InNumFramesToGet; 
+			return InNumFramesToGet;
 		}
 	}
 	int32 NumFramesToGo = InNumFramesToGet < CurrentReadSampleBlock->NumFramesAvailable ? InNumFramesToGet : CurrentReadSampleBlock->NumFramesAvailable;
@@ -1933,7 +1935,7 @@ UEMediaError FSimpleElectraAudioPlayerRenderer::AcquireBuffer(IBuffer*& OutBuffe
 	{
 		return UEMEDIA_ERROR_INSUFFICIENT_DATA;
 	}
-	IAudioDecoderOutputPtr DecoderOutput = DecoderOutputPool.AcquireShared();
+	IAudioDecoderOutputPtr DecoderOutput = DecoderOutputPool->AcquireShared();
 	DecoderOutput->SetOwner(SharedThis(this));
 	FPlatformAtomics::InterlockedIncrement(&NumBuffersAcquiredForDecoder);
 	DecoderOutput->Reserve(MaxBufferSize);

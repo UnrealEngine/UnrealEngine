@@ -477,12 +477,6 @@ bool FElectraPlayerPlugin::CanReceiveAudioSamples(int32 NumFrames)
 	return MediaSamples->CanReceiveAudioSamples(NumFrames);
 }
 
-void FElectraPlayerPlugin::PrepareForDecoderShutdown()
-{
-	OutputTexturePool->PrepareForDecoderShutdown();
-}
-
-
 FString FElectraPlayerPlugin::GetVideoAdapterName() const
 {
 	return GRHIAdapterName;

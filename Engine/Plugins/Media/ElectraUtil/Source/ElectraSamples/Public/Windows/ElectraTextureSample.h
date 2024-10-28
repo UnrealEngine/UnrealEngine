@@ -77,10 +77,4 @@ private:
 
 using FElectraTextureSamplePtr = TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe>;
 using FElectraTextureSampleRef = TSharedRef<FElectraTextureSample, ESPMode::ThreadSafe>;
-
-class FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample>
-{
-public:
-	void PrepareForDecoderShutdown() {}
-};
-
+using FElectraTextureSamplePool = TMediaObjectPool<FElectraTextureSample>;

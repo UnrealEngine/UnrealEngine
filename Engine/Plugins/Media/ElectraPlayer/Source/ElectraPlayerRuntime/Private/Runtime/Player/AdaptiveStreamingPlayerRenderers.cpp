@@ -118,7 +118,6 @@ namespace Electra
 		UEMediaError Flush(const FParamDict& InOptions) override;
 		void StartRendering(const FParamDict& InOptions) override;
 		void StopRendering(const FParamDict& InOptions) override;
-		void TickOutputBufferPool() override;
 
 		UEMediaError ReturnVideoBuffer(IBuffer* Buffer, bool bRender, FParamDict& InSampleProperties);
 		UEMediaError ReturnAudioBuffer(IBuffer* Buffer, bool bRender, FParamDict& InSampleProperties);
@@ -566,11 +565,6 @@ void FAdaptiveStreamingWrappedRenderer::StopRendering(const FParamDict& InOption
 	Lock.Unlock();
 
 	WrappedRenderer->StopRendering(InOptions);
-}
-
-void FAdaptiveStreamingWrappedRenderer::TickOutputBufferPool()
-{
-	WrappedRenderer->TickOutputBufferPool();
 }
 
 void FAdaptiveStreamingWrappedRenderer::ReturnAllPendingBuffers(bool bForFlush)

@@ -90,7 +90,6 @@ public:
 	virtual void PresentMetadataSample(const IMetaDataDecoderOutputPtr& InMetadataSample) = 0;
 	virtual bool CanReceiveVideoSamples(int32 NumFrames) = 0;
 	virtual bool CanReceiveAudioSamples(int32 NumFrames) = 0;
-	virtual void PrepareForDecoderShutdown() = 0;
 
 	virtual FString GetVideoAdapterName() const = 0;
 

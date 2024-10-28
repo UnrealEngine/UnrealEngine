@@ -168,7 +168,6 @@ private:
 	void PresentMetadataSample(const IMetaDataDecoderOutputPtr& InMetadataSample) override;
 	bool CanReceiveVideoSamples(int32 NumFrames) override;
 	bool CanReceiveAudioSamples(int32 NumFrames) override;
-	void PrepareForDecoderShutdown() override;
 	FString GetVideoAdapterName() const override;
 	TSharedPtr<IElectraPlayerResourceDelegate, ESPMode::ThreadSafe> GetResourceDelegate() const override;
 

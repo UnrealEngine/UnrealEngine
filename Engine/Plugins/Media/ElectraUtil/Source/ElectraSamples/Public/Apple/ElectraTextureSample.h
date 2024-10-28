@@ -89,9 +89,7 @@ private:
 
 class ELECTRASAMPLES_API FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
 {
-	using ParentClass = TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>;
 	using TextureSample = FElectraTextureSample;
-
 public:
 	FElectraTextureSamplePool()
 		: TMediaObjectPool<TextureSample, FElectraTextureSamplePool>(this)
@@ -103,11 +101,6 @@ public:
 		return new TextureSample(TexConv);
 	}
 
-	void PrepareForDecoderShutdown()
-	{
-	}
-
 private:
 	TSharedPtr<FElectraMediaTexConvApple, ESPMode::ThreadSafe> TexConv;
 };
-

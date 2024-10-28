@@ -112,7 +112,6 @@ using FElectraTextureSampleRef  = TSharedRef<FElectraTextureSample, ESPMode::Thr
 
 class ELECTRASAMPLES_API FElectraTextureSamplePool : public TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>
 {
-	using ParentClass = TMediaObjectPool<FElectraTextureSample, FElectraTextureSamplePool>;
 	using TextureSample = FElectraTextureSample;
 
 public:
@@ -123,14 +122,8 @@ public:
 		return new TextureSample(Support);
 	}
 
-	void PrepareForDecoderShutdown()
-	{
-	}
-
 	void* GetCodecSurface();
 
 private:
 	TSharedPtr<FElectraTextureSampleSupport, ESPMode::ThreadSafe> Support;
 };
-
-

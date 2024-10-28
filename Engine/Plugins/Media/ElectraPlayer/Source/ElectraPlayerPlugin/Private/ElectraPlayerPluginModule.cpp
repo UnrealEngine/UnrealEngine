@@ -89,7 +89,6 @@ public:
 			void PresentMetadataSample(const IMetaDataDecoderOutputPtr& InMetadataSample) override { }
 			bool CanReceiveVideoSamples(int32 NumFrames) override { return false; }
 			bool CanReceiveAudioSamples(int32 NumFrames) override { return false; }
-			void PrepareForDecoderShutdown() override { }
 			FString GetVideoAdapterName() const override { return FString(); }
 			TSharedPtr<IElectraPlayerResourceDelegate, ESPMode::ThreadSafe> GetResourceDelegate() const override { return PlayerResourceDlg; }
 		private:

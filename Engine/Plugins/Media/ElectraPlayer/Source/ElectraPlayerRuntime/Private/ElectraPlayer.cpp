@@ -426,18 +426,10 @@ void FElectraPlayer::CloseInternal(bool bKillAfterClose)
 	if (Player->RendererVideo.IsValid())
 	{
 		Player->RendererVideo->DetachPlayer();
-		// In addition we prepare the video renderer for decoder shutdown now.
-		Player->RendererVideo->PrepareForDecoderShutdown();
 	}
 	if (Player->RendererAudio.IsValid())
 	{
 		Player->RendererAudio->DetachPlayer();
-	}
-
-	TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
-	if (PinnedAdapterDelegate.IsValid())
-	{
-		PinnedAdapterDelegate->PrepareForDecoderShutdown();
 	}
 
 	// Next up we clear out the sample queues.

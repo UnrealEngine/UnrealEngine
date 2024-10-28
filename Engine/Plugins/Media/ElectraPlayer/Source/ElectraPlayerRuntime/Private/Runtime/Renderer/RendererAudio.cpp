@@ -69,7 +69,7 @@ const Electra::FParamDict& FElectraRendererAudio::GetBufferPoolProperties() cons
 UEMediaError FElectraRendererAudio::CreateBufferPool(const Electra::FParamDict& Parameters)
 {
 	// Create a new pool and overwrite all "pending" values...
-	DecoderOutputPool.Reset();
+	DecoderOutputPool = FAudioPool::Create();
 	NumOutputAudioBuffersInUse = 0;
 
 	const FVariantValue& variantNumBuffers = Parameters.GetValue(RenderOptionKeys::NumBuffers);
@@ -107,7 +107,7 @@ UEMediaError FElectraRendererAudio::AcquireBuffer(IBuffer*& OutBuffer, int32 Tim
 		return UEMEDIA_ERROR_INSUFFICIENT_DATA;
 	}
 
-	IAudioDecoderOutputPtr DecoderOutput = DecoderOutputPool.AcquireShared();
+	IAudioDecoderOutputPtr DecoderOutput = DecoderOutputPool->AcquireShared();
 	DecoderOutput->SetOwner(SharedThis(this));
 
 	FPlatformAtomics::InterlockedIncrement(&NumBuffersAcquiredForDecoder);

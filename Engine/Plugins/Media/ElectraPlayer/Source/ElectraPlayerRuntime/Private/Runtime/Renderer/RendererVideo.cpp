@@ -50,6 +50,7 @@ FElectraRendererVideo::FElectraRendererVideo(TSharedPtr<FElectraPlayer, ESPMode:
 	, NumBuffers(0)
 	, NumBuffersAcquiredForDecoder(0)
 {
+	DecoderOutputPool = FVideoPool::Create();
 }
 
 FElectraRendererVideo::~FElectraRendererVideo()
@@ -74,12 +75,6 @@ void FElectraRendererVideo::DetachPlayer()
 }
 
 
-void FElectraRendererVideo::PrepareForDecoderShutdown()
-{
-	DecoderOutputPool.PrepareForDecoderShutdown();
-}
-
-
 const Electra::FParamDict& FElectraRendererVideo::GetBufferPoolProperties() const
 {
 	return BufferPoolProperties;
@@ -94,7 +89,7 @@ const Electra::FParamDict& FElectraRendererVideo::GetBufferPoolProperties() cons
 void FElectraRendererVideo::AcquireFromPool(FVideoDecoderOutputPtr& DelayedImage)
 {
 	// Acquire a decoder output item
-	DelayedImage = DecoderOutputPool.AcquireShared();
+	DelayedImage = DecoderOutputPool->AcquireShared();
 	DelayedImage->SetOwner(SharedThis(this));
 
 	FPlatformAtomics::InterlockedIncrement(&NumOutputTexturesInUse);
@@ -113,7 +108,7 @@ UEMediaError FElectraRendererVideo::CreateBufferPool(const Electra::FParamDict& 
 	// Update dict for later query via GetBufferPoolProperties
 	BufferPoolProperties.Set(RenderOptionKeys::MaxBuffers, Electra::FVariantValue((int64)RequestedNumBuffers));
 
-	// Currently, we only handle enlargement of the buffer pool. If the size should shrink,
+	// Currently, we only handle enlargement of the buffer pool.
 	if (RequestedNumBuffers != NumBuffers)
 	{
 		// Preallocate the buffer structures, but do not do the actual memory allocation!
@@ -283,11 +278,6 @@ void FElectraRendererVideo::StopRendering(const Electra::FParamDict& InOptions)
 	{
 		PinnedPlayer->OnVideoRenderingStopped();
 	}
-}
-
-void FElectraRendererVideo::TickOutputBufferPool()
-{
-	DecoderOutputPool.Tick();
 }
 
 /**

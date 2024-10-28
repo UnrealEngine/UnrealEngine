@@ -215,13 +215,6 @@ namespace Electra
 		 * @param InOptions Reserved for future use.
 		 */
 		virtual void StopRendering(const FParamDict& InOptions) = 0;
-
-		/**
-		 * Work any regular tasks on the output buffer pool
-		 *
-		 * @note Expected to be called as needed from (normally) the decoder worker thread
-		 */
-		virtual void TickOutputBufferPool() {};
 	};
 
 

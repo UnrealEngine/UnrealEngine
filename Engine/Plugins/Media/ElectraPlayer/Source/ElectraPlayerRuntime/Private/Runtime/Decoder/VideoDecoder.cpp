@@ -807,8 +807,6 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 				continue;
 			}
 
-			Renderer->TickOutputBufferPool();
-
 			// Check if the renderer can accept the output we want to send to it.
 			if (Renderer.IsValid() && !Renderer->CanReceiveOutputFrames(1))
 			{
