@@ -22,6 +22,7 @@ FElectraProtronPlayer::FElectraProtronPlayer(IMediaEventSink& InEventSink)
 
 FElectraProtronPlayer::~FElectraProtronPlayer()
 {
+	Close();
 }
 
 void FElectraProtronPlayer::Close()
