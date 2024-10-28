@@ -143,24 +143,28 @@ bool FInstancedStruct::Serialize(FArchive& Ar)
 		}
 	}
 
-	UScriptStruct* NonConstStruct = const_cast<UScriptStruct*>(GetScriptStruct());
-
 	if (Ar.IsLoading())
 	{
 		// UScriptStruct type
-		Ar << NonConstStruct;
-		if (NonConstStruct)
+		UScriptStruct* SerializedScriptStruct = nullptr;
+		Ar << SerializedScriptStruct;
+		if (SerializedScriptStruct)
 		{
-			Ar.Preload(NonConstStruct);
+			Ar.Preload(SerializedScriptStruct);
 		}
-		InitializeAs(NonConstStruct);
+
+		// Initialize only if the type changes.
+		if (ScriptStruct != SerializedScriptStruct)
+		{
+			InitializeAs(SerializedScriptStruct);
+		}
 
 		// Size of the serialized memory
 		int32 SerialSize = 0; 
 		Ar << SerialSize;
 
 		// Serialized memory
-		if (NonConstStruct == nullptr && SerialSize > 0)
+		if (ScriptStruct == nullptr && SerialSize > 0)
 		{
 			// A null struct indicates an old struct or an unsupported one for the current target.
 			// In this case we manually seek in the archive to skip its serialized content. 
@@ -172,16 +176,16 @@ bool FInstancedStruct::Serialize(FArchive& Ar)
 				Ar.GetLinker() ? *GetPathNameSafe(Ar.GetLinker()->LinkerRoot) : TEXT("NoLinker"));
 			Ar.Seek(Ar.Tell() + SerialSize);
 		}
-		else if (NonConstStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
+		else if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			NonConstStruct->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
 		}
 	}
 	else if (Ar.IsSaving())
 	{
 		// UScriptStruct type
 #if WITH_EDITOR
-		const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(NonConstStruct);
+		const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(ScriptStruct);
 		if (UserDefinedStruct
 			&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
 			&& UserDefinedStruct->PrimaryStruct.IsValid())
@@ -194,7 +198,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar)
 		else
 #endif // WITH_EDITOR
 		{
-			Ar << NonConstStruct;
+			Ar << ScriptStruct;
 		}
 	
 		// Size of the serialized memory (reserve location)
@@ -204,9 +208,9 @@ bool FInstancedStruct::Serialize(FArchive& Ar)
 		
 		// Serialized memory
 		const int64 InitialOffset = Ar.Tell(); // Position before struct serialization to compute its serial size
-		if (NonConstStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
+		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			NonConstStruct->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
 		}
 		const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
 
@@ -219,12 +223,12 @@ bool FInstancedStruct::Serialize(FArchive& Ar)
 	else if (Ar.IsCountingMemory() || Ar.IsModifyingWeakAndStrongReferences() || Ar.IsObjectReferenceCollector())
 	{
 		// Report type
-		Ar << NonConstStruct;
+		Ar << ScriptStruct;
 	
 		// Report value
-		if (NonConstStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
+		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			NonConstStruct->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
 		}
 	}
 
@@ -367,9 +371,9 @@ bool FInstancedStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStru
 
 void FInstancedStruct::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
-	if (UScriptStruct* NonConstStruct = const_cast<UScriptStruct*>(GetScriptStruct()))
+	if (ScriptStruct)
 	{
-		OutDeps.Add(NonConstStruct);
+		OutDeps.Add(ConstCast(ScriptStruct));
 
 		// Report direct dependencies of the instanced struct
 		if (UScriptStruct::ICppStructOps* CppStructOps = GetScriptStruct()->GetCppStructOps())
@@ -479,14 +483,14 @@ bool FInstancedStruct::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 	{
 		if (Ar.IsLoading())
 		{
-			UScriptStruct* NonConstStruct = nullptr;
+			UScriptStruct* SerializedScriptStruct = nullptr;
 
-			Ar << NonConstStruct;
+			Ar << SerializedScriptStruct;
 
 			// Initialize only if the type changes.
-			if (ScriptStruct != NonConstStruct)
+			if (ScriptStruct != SerializedScriptStruct)
 			{
-				InitializeAs(NonConstStruct);
+				InitializeAs(SerializedScriptStruct);
 			}
 
 			if (!IsValid())
