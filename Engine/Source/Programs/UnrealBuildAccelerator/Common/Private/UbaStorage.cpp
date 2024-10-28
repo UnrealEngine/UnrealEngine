@@ -83,6 +83,39 @@ namespace uba
 		table.GetValueAsString(rootDir, TC("RootDir"));
 	}
 
+	struct FileMappingScope
+	{
+		u8* MapView(const tchar* func, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* fileName_)
+		{
+			fileName = fileName_;
+			constexpr u64 pageSize = 64*1024;
+			u64 endOffset = mappingOffset + fileSize;
+			u64 alignedOffsetStart = AlignUp(mappingOffset - (pageSize - 1), pageSize);
+			u64 alignedOffsetEnd = AlignUp(endOffset, pageSize);
+			mapSize = alignedOffsetEnd - alignedOffsetStart;
+			mappedMem = MapViewOfFile(logger, mappingHandle, FILE_MAP_READ, alignedOffsetStart, mapSize);
+			if (!mappedMem)
+				mappedMem = MapViewOfFile(logger, mappingHandle, FILE_MAP_READ, alignedOffsetStart, 0);
+			if (mappedMem)
+				return mappedMem + (mappingOffset - alignedOffsetStart);
+			logger.Error(TC("[%s] Failed to map view of file %s at offset %llu and size %llu (%s)"), func, fileName, alignedOffsetStart, mapSize, LastErrorToText().data);
+			return nullptr;
+		}
+
+		FileMappingScope(Logger& l) : logger(l) {}
+		~FileMappingScope()
+		{
+			if (mappedMem)
+				if (!UnmapViewOfFile(logger, mappedMem, mapSize, fileName))
+					logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), fileName, mappedMem, mapSize, LastErrorToText().data);
+		}
+
+		Logger& logger;
+		const tchar* fileName;
+		u8* mappedMem = nullptr;
+		u64 mapSize = 0;
+	};
+
 	void StorageImpl::CasEntryAccessed(CasEntry& casEntry)
 	{
 		bool hasMapping;
@@ -211,6 +244,8 @@ namespace uba
 			//UBA_ASSERT(false);
 #endif
 
+			//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
+
 			casEntry.verified = true; // Verified to be deleted
 
 			rec.casEntry.lock.LeaveWrite();
@@ -253,10 +288,28 @@ namespace uba
 		casEntry.nextAccessed = nullptr;
 	}
 
-	bool StorageImpl::WriteCompressed(WriteResult& out, const tchar* from, const tchar* to)
+	void StorageImpl::RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider)
+	{
+		m_externalFileMappingsProvider = std::move(provider);
+	}
+
+	bool StorageImpl::WriteCompressed(WriteResult& out, const StringKey& fromKey, const tchar* from, const tchar* to)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
+
+		if (m_externalFileMappingsProvider)
+		{
+			ExternalFileMapping externalMapping;
+			if (m_externalFileMappingsProvider(externalMapping, fromKey, from))
+			{
+				FileMappingScope scope(m_logger);
+				u8* fileMem = scope.MapView(TC("WriteCompressed"), externalMapping.handle, externalMapping.offset, externalMapping.size, from);
+				if (!fileMem)
+					return false;
+				return StorageImpl::WriteCompressed(out, from, InvalidFileHandle, fileMem, externalMapping.size, to, nullptr, 0);
+			}
+		}
 
 		FileHandle readHandle;
 		if (!OpenFileSequentialRead(m_logger, from, readHandle))
@@ -535,11 +588,11 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const tchar* fileName, bool fileIsCompressed, const tchar* casFile, bool storeCompressed)
+	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, bool fileIsCompressed, const tchar* casFile, bool storeCompressed)
 	{
 		if (storeCompressed && !fileIsCompressed)
 		{
-			if (!WriteCompressed(out, fileName, casFile))
+			if (!WriteCompressed(out, fileNameKey, fileName, casFile))
 				return false;
 		}
 		else if (fileIsCompressed && !storeCompressed)
@@ -606,7 +659,12 @@ namespace uba
 		//UBA_ASSERT(false);
 #endif
 
-		return WriteCasFileNoCheck(out, fileName, fileIsCompressed, casFile.data, IsCompressed(casKey));
+		StringBuffer<> temp;
+		temp.Append(fileName);
+		if (CaseInsensitiveFs)
+			temp.MakeLower();
+		StringKey fileNameKey = ToStringKey(temp);
+		return WriteCasFileNoCheck(out, fileNameKey, fileName, fileIsCompressed, casFile.data, IsCompressed(casKey));
 	}
 
 	void StorageImpl::CasEntryAccessed(const CasKey& casKey)
@@ -921,7 +979,7 @@ namespace uba
 
 		WriteResult res;
 #if !UBA_USE_SPARSEFILE
-		if (!WriteCasFileNoCheck(res, fileName, fileIsCompressed, casFile.data, IsCompressed(casKey)))
+		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, fileIsCompressed, casFile.data, IsCompressed(casKey)))
 			return false;
 #else
 
@@ -1942,25 +2000,39 @@ namespace uba
 		}
 		fileEntry.verified = true;
 
-		// Use OpenFile+GetFileInformationByHandle+close instead of Getting file attributes because it is actually faster on cloud setups (weirdly enough)
-		FileHandle fileHandle;
-		if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
-		{
-			fileEntry.casKey = CasKeyZero;
-			out = CasKeyZero;
-			return true;
-		}
+
+		ExternalFileMapping externalMapping;
+
+		FileHandle fileHandle = InvalidFileHandle;
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, fileHandle); });
 
-		FileInformation info;
-		if (!GetFileInformationByHandle(info, m_logger, fileName, fileHandle))
-		{
-			fileEntry.casKey = CasKeyZero;
-			return m_logger.Error(TC("GetFileInformationByHandle failed on %s"), fileName);
-		}
+		u64 fileSize = 0;
+		u64 lastWriteTime = 0;
 
-		u64 fileSize = info.size;
-		u64 lastWritten = info.lastWriteTime;
+		if (m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
+		{
+			fileSize = externalMapping.size;
+			lastWriteTime = externalMapping.lastWriteTime;
+		}
+		else
+		{
+			// Use OpenFile+GetFileInformationByHandle+close instead of Getting file attributes because it is actually faster on cloud setups (weirdly enough)
+			if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
+			{
+				fileEntry.casKey = CasKeyZero;
+				out = CasKeyZero;
+				return true;
+			}
+
+			FileInformation info;
+			if (!GetFileInformationByHandle(info, m_logger, fileName, fileHandle))
+			{
+				fileEntry.casKey = CasKeyZero;
+				return m_logger.Error(TC("GetFileInformationByHandle failed on %s"), fileName);
+			}
+			fileSize = info.size;
+			lastWriteTime = info.lastWriteTime;
+		}
 
 		if (fileEntry.casKey != CasKeyZero)
 		{
@@ -1972,7 +2044,7 @@ namespace uba
 				out = fileEntry.casKey;
 				return true;
 			}
-			if (fileSize == fileEntry.size && lastWritten == fileEntry.lastWritten && fileEntry.casKey != CasKeyInvalid)
+			if (fileSize == fileEntry.size && (lastWriteTime && lastWriteTime == fileEntry.lastWritten) && fileEntry.casKey != CasKeyInvalid)
 			{
 				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, fileIsCompressed))
 					return false;
@@ -1982,7 +2054,7 @@ namespace uba
 		}
 
 		fileEntry.size = fileSize;
-		fileEntry.lastWritten = lastWritten;
+		fileEntry.lastWritten = lastWriteTime;
 		if (casKeyOverride == CasKeyZero)
 		{
 			if (fileIsCompressed)
@@ -1991,6 +2063,14 @@ namespace uba
 				if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
 					return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
 				fileEntry.casKey = AsCompressed(header.casKey, m_storeCompressed);
+			}
+			else if (externalMapping.handle.IsValid())
+			{
+				FileMappingScope scope(m_logger);
+				u8* fileMem = scope.MapView(TC("StoreCasFile"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
+				if (!fileMem)
+					return false;
+				fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
 			}
 			else
 			{
@@ -2120,7 +2200,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory, bool storeCompressed)
+	bool StorageImpl::StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory, bool storeCompressed)
 	{
 		UBA_ASSERT(false);
 		return false;

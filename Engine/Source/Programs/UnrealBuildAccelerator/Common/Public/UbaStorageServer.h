@@ -38,8 +38,6 @@ namespace uba
 
 		virtual bool GetZone(StringBufferBase& out) override;
 		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, u64 memoryMapAlignment = 1, bool allowProxy = true) override;
-		virtual bool StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation = false, bool keepMappingInMemory = false, bool storeCompressed = true) override;
-		virtual bool WriteCompressed(WriteResult& out, const tchar* from, const tchar* toFile) override;
 		virtual bool IsDisallowedPath(const tchar* fileName) override;
 		virtual void SetTrace(Trace* trace, bool detailed) override;
 		virtual bool HasProxy(u32 clientId) override;
@@ -110,17 +108,6 @@ namespace uba
 		ReaderWriterLock m_availableIdsLock;
 		Vector<u16> m_availableIds;
 		u16 m_availableIdsHigh = 1;
-
-
-		struct ExternalFileMapping
-		{
-			FileMappingHandle mappingHandle;
-			u64 mappingOffset;
-			u64 fileSize;
-		};
-		ReaderWriterLock m_externalFileMappingsLock;
-		UnorderedMap<StringKey, ExternalFileMapping> m_externalFileMappings;
-
 
 		struct ProxyEntry
 		{

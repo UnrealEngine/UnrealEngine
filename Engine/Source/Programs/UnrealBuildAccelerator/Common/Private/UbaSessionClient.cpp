@@ -600,8 +600,7 @@ namespace uba
 		CasKey casKey;
 		{
 			TimerScope ts(m_stats.storageSend);
-			bool deferCreation = false;
-			if (!m_storage.StoreCasFile(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, deferCreation, keepMappingInMemory, compressed))
+			if (!m_storage.StoreCasFileClient(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, keepMappingInMemory, compressed))
 				return false;
 		}
 		UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas file for %s (destination %s)"), source.name.c_str(), destination);

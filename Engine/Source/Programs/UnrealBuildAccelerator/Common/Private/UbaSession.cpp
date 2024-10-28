@@ -524,6 +524,7 @@ namespace uba
 		auto _ = MakeGuard([&](){ uba::CloseFile(fileName, fileHandle); });
 
 		u64 size = 0;
+		u64 lastWriteTime = 0;
 
 		if (!isDir)
 		{
@@ -539,6 +540,7 @@ namespace uba
 					return false;
 
 				size = info.size;
+				lastWriteTime = info.lastWriteTime;
 			}
 		}
 
@@ -587,6 +589,7 @@ namespace uba
 
 		entry.isDir = isDir;
 		entry.size = size;
+		entry.lastWriteTime = lastWriteTime;
 		
 		out.size = size;
 		return true;
@@ -1195,6 +1198,24 @@ namespace uba
 			CloseHandle(pi.hProcess);
 		}
 		#endif
+
+		m_storage.RegisterExternalFileMappingsProvider([this](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)
+			{
+				SCOPED_READ_LOCK(m_fileMappingTableLookupLock, lookupLock);
+				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+				if (findIt == m_fileMappingTableLookup.end())
+					return false;
+				FileMappingEntry& entry = findIt->second;
+				lookupLock.Leave();
+				SCOPED_READ_LOCK(entry.lock, entryLock);
+				if (!entry.handled || !entry.success || !entry.mapping.IsValid())
+					return false;
+				out.handle = entry.mapping;
+				out.offset = entry.mappingOffset;
+				out.size = entry.size;
+				out.lastWriteTime = entry.lastWriteTime;
+				return true;
+			});
 
 		return true;
 	}
@@ -2349,6 +2370,7 @@ namespace uba
 				entry.mapping = file.mappingHandle;
 				entry.mappingOffset = 0;
 				entry.size = file.mappingWritten;
+				entry.lastWriteTime = file.lastWriteTime;
 				entry.isDir = false;
 				entry.success = true;
 				entry.owned = true;
@@ -2554,6 +2576,7 @@ namespace uba
 		entry.mappingOffset = sourceOffset;
 		entry.size = sourceSize;
 		entry.handled = true;
+		entry.lastWriteTime = 0; // TODO: Take lastwritetime of source file?
 
 		StringBuffer<> mappingName;
 		Storage::GetMappingString(mappingName, mappingHandle, sourceOffset);
