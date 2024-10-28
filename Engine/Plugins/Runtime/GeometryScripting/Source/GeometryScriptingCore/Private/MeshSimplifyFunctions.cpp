@@ -142,6 +142,11 @@ void DoSimplifyMesh(
 		Options.bAllowSeamSplits, Options.bAllowSeamSmoothing, Options.bAllowSeamCollapse);
 	Simplifier.SetExternalConstraints(MoveTemp(Constraints));
 
+	if (Options.bPreserveVertexPositions)
+	{
+		Simplifier.CollapseMode = SimplificationType::ESimplificationCollapseModes::MinimalExistingVertexError;
+	}
+
 	if ( ProjectionTarget != nullptr && GeometricTolerance > 0)
 	{
 		Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
