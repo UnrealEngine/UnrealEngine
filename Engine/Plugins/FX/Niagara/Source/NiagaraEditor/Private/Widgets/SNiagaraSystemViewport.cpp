@@ -221,10 +221,23 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
-	//-TODO:Stateless: Temporary to draw some debug information
+	const bool bDrawBounds = NiagaraViewport.IsValid() && NiagaraViewport->GetDrawElement(SNiagaraSystemViewport::EDrawElements::Bounds);
+	if (bDrawBounds)
+	{
+		EngineShowFlags.SetBounds(true);
+		EngineShowFlags.Game = 1;
+	}
+	else
+	{
+		EngineShowFlags.SetBounds(false);
+		EngineShowFlags.Game = 0;
+	}
+
 	if (ParticleSystem && Component)
 	{
 		UWorld* World = Component->GetWorld();
+
+		//-TODO:Stateless: Temporary to draw some debug information
 		for (const FNiagaraEmitterHandle& EmitterHandle : ParticleSystem->GetEmitterHandles())
 		{
 			UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle.GetStatelessEmitter();
@@ -235,17 +248,22 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 
 			StatelessEmitter->DrawModuleDebug(World, Component->GetComponentTransform());
 		}
-	}
 
-	if (NiagaraViewport.IsValid() && NiagaraViewport->GetDrawElement(SNiagaraSystemViewport::EDrawElements::Bounds))
-	{
-		EngineShowFlags.SetBounds(true);
-		EngineShowFlags.Game = 1;
-	}
-	else
-	{
-		EngineShowFlags.SetBounds(false);
-		EngineShowFlags.Game = 0;
+		// Draw Streaming Bounds if enabled
+		if (bDrawBounds)
+		{
+			const FBox StreamingBounds = ParticleSystem->GetInitialStreamingBounds();
+			if (StreamingBounds.IsValid)
+			{
+				DrawDebugBox(
+					World,
+					FVector::ZeroVector,//LocalToWorldTransform.TransformPosition(Center),
+					StreamingBounds.GetExtent(),
+					FQuat::Identity,//LocalToWorldTransform.TransformRotation(Rotation),
+					FColor::Green
+				);
+			}
+		}
 	}
 
 	FEditorViewportClient::Draw(InViewport, Canvas);

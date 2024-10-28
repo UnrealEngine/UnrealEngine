@@ -208,7 +208,6 @@ struct FNiagaraSystemScalabilityOverrides
 	TArray<FNiagaraSystemScalabilityOverride> Overrides;
 };
 
-
 /** A Niagara System contains multiple Niagara Emitters to create various effects.
  * Niagara Systems can be placed in the world, unlike Emitters, and expose User Parameters to configure an effect at runtime.*/
 UCLASS(BlueprintType, MinimalAPI, meta = (LoadBehavior = "LazyOnDemand"))
@@ -742,6 +741,8 @@ public:
 	NIAGARA_API FBox GetFixedBounds() const;
 	FORCEINLINE void SetFixedBounds(const FBox& Box) { FixedBounds = Box;  }
 
+	FBox GetInitialStreamingBounds() const { return bUseInitialStreamingBounds ? InitialStreamingBounds : FBox(); }
+
 #if WITH_EDITOR
 	NIAGARA_API void SetEffectType(UNiagaraEffectType* EffectType);
 
@@ -941,6 +942,20 @@ protected:
 	/** The fixed bounding box value for the whole system. When placed in the level and the bounding box is not visible to the camera, the effect is culled from rendering. */
 	UPROPERTY(EditAnywhere, Category = "System", meta = (SkipSystemResetOnChange = "true", EditCondition = "bFixedBounds"))
 	FBox FixedBounds;
+
+	UPROPERTY(EditAnywhere, Category = "System", meta = (InlineEditConditionToggle, SkipSystemResetOnChange = "true"))
+	bool bUseInitialStreamingBounds = false;
+
+	/**
+	Initial streaming bounds are only included when the streaming system asks for the inital bounds,
+	it is the union of the currently calculated generated bounds and these bounds.
+	Any future updates to the bounds in the streamer will use the component bounds only and not these bounds.
+	Setting initial streaming bounds can help in situations where textures do not stream in correctly as the
+	heuristic to updating the bounds inside the streaming system does not update them at all, or frequently enough.
+	This is generally an issue with dynamic bounds, if your system has fixed bounds it is unlikely you will need to use this.
+	*/
+	UPROPERTY(EditAnywhere, Category = "System", meta = (SkipSystemResetOnChange = "true", EditCondition = "bUseInitialStreamingBounds"))
+	FBox InitialStreamingBounds = FBox(FVector(-100), FVector(100));
 
 	UPROPERTY()
 	bool bNeedsGPUContextInitForDataInterfaces;

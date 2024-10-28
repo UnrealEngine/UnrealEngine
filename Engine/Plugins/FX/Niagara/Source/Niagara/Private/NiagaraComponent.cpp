@@ -539,7 +539,7 @@ void FNiagaraSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 		}
 	}
 
-	if (ViewFamily.EngineShowFlags.Particles && ViewFamily.EngineShowFlags.Niagara)
+	if (ViewFamily.EngineShowFlags.Bounds && ViewFamily.EngineShowFlags.Particles && ViewFamily.EngineShowFlags.Niagara)
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -2419,6 +2419,19 @@ void UNiagaraComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContex
 		SystemInstanceController->GetMaterialStreamingInfo(MaterialAndScales);
 
 		LevelContext.BindBuildData(nullptr);
+
+		// Build the streaming bounds
+		FBoxSphereBounds StreamingBounds = Bounds;
+		if (Asset)
+		{
+			const FBox InitialStreamingBounds = Asset->GetInitialStreamingBounds();
+			if (InitialStreamingBounds.IsValid)
+			{
+				const FTransform& LocalToWorld = GetComponentTransform();
+				StreamingBounds = StreamingBounds + InitialStreamingBounds.TransformBy(LocalToWorld);
+			}
+		}
+
 		if (MaterialAndScales.Num() > 0)
 		{
 			static const FMeshUVChannelInfo UVChannelData(1.f);
@@ -2431,11 +2444,11 @@ void UNiagaraComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContex
 			{
 				check(MaterialAndScale.Material != nullptr);
 				MaterialData.Material = MaterialAndScale.Material;
-				LevelContext.ProcessMaterial(Bounds, MaterialData, Bounds.SphereRadius * MaterialAndScale.Scale, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData, this);
+				LevelContext.ProcessMaterial(StreamingBounds, MaterialData, StreamingBounds.SphereRadius * MaterialAndScale.Scale, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData, this);
 			}
 		}
 
-		SystemInstanceController->GetStreamingMeshInfo(Bounds, LevelContext, OutStreamingRenderAssets);
+		SystemInstanceController->GetStreamingMeshInfo(StreamingBounds, LevelContext, OutStreamingRenderAssets);
 	}
 }
 
