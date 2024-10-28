@@ -44,5 +44,5 @@ private:
 
 
 private:
-	uint32 NumInstances;
+	uint32 NumInstances = 0;
 };
