@@ -8,6 +8,7 @@
 
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/UObjectArray.h"
+#include "UObject/UObjectBaseUtility.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -1206,7 +1207,13 @@ public:
 	FORCEINLINE TAnnotation GetAnnotation(const UObjectBase *Object)
 	{
 		check(Object);
-		return GetAnnotation(GUObjectArray.ObjectToIndex(Object));
+		int32 Index = GUObjectArray.ObjectToIndex(Object);
+		// Since we are potentially dealing with a corrupt ptr validation is broken into two checks.
+		// First to tell if something is wrong and the second to try to provide
+		// more information to the user (however in a potentially unsafe way by reading the ptr).
+		ensureAlwaysMsgf(Index >= 0, TEXT("Corrupt object with negative Index passed to GetAnnotation: Index == %d"), Index);
+		checkf(Index >= 0, TEXT("Failed GetAnnotation for Object '%s'"), *static_cast<const UObjectBaseUtility*>(Object)->GetPathName());
+		return GetAnnotation(Index);
 	}
 
 	/**
