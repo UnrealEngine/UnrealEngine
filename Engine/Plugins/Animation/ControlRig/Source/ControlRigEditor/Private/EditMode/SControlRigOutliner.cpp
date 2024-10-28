@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditMode/SControlRigOutliner.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -13,32 +11,24 @@
 #include "Styling/CoreStyle.h"
 #include "ScopedTransaction.h"
 #include "ControlRig.h"
-#include "UnrealEdGlobals.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
 #include "ISequencer.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Selection/Selection.h"
-#include "LevelSequence.h"
-#include "Selection.h"
 #include "Editor.h"
-#include "LevelEditor.h"
 #include "Widgets/Text/STextBlock.h"
 #include "EditMode/ControlRigControlsProxy.h"
-#include "EditMode/ControlRigEditModeSettings.h"
 #include "TimerManager.h"
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigObjectBinding.h"
-#include "ControlRigEditorStyle.h"
 #include "Settings/ControlRigSettings.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "PropertyCustomizationHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Editor/EditorEngine.h"
-#include "HelperUtil.h"
 #include "ScopedTransaction.h"
 #include "Rigs/FKControlRig.h"
 
@@ -346,6 +336,11 @@ TPair<const FSlateBrush*, FSlateColor> SMultiRigHierarchyItem::GetBrushForElemen
 //////////////////////////////////////////////////////////////
 /// SRigHierarchyTreeView
 ///////////////////////////////////////////////////////////
+
+SMultiRigHierarchyTreeView::~SMultiRigHierarchyTreeView()
+{
+	UnregisterPendingRefresh();
+}
 
 void SMultiRigHierarchyTreeView::Construct(const FArguments& InArgs)
 {
@@ -725,108 +720,172 @@ bool SMultiRigHierarchyTreeView::RemoveElement(const FMultiRigData& InData)
 	return ElementMap.Remove(InData) > 0;
 }
 
-void SMultiRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
+void SMultiRigHierarchyTreeView::RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction)
 {
-	TMap<FMultiRigData, bool> ExpansionState;
+	UnregisterPendingRefresh();
 
-	if (bRebuildContent)
+	if (InRefreshFunction)
 	{
-		for (TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
+		PendingTreeViewRefreshHandle = RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this, RefreshFunction = MoveTemp(InRefreshFunction)](double, float)
+			{
+				RefreshFunction();
+				return EActiveTimerReturnType::Stop;
+			})
+		);		
+	}
+	else
+	{
+		PendingTreeViewRefreshHandle = RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+			{
+				RefreshTreeView();
+				return EActiveTimerReturnType::Stop;
+			})
+		);
+	}
+}
+
+void SMultiRigHierarchyTreeView::UnregisterPendingRefresh()
+{
+	if (PendingTreeViewRefreshHandle.IsValid())
+	{
+		if (TSharedPtr<FActiveTimerHandle> ActiveTimerHandle = PendingTreeViewRefreshHandle.Pin())
 		{
-			ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
+			UnRegisterActiveTimer(ActiveTimerHandle.ToSharedRef());
 		}
+		PendingTreeViewRefreshHandle.Reset();
+	}
+}
 
-		// internally save expansion states before rebuilding the tree, so the states can be restored later
-		SaveAndClearSparseItemInfos();
-
-		RootElements.Reset();
-		ElementMap.Reset();
-		ParentMap.Reset();
+void SMultiRigHierarchyTreeView::RefreshTreeView()
+{
+	// store expansion state
+	TMap<FMultiRigData, bool> ExpansionState;
+	for (TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
+	{
+		ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
 	}
 
-	if (bRebuildContent)
+	// internally save expansion states before rebuilding the tree, so the states can be restored later
+	SaveAndClearSparseItemInfos();
+
+	RootElements.Reset();
+	ElementMap.Reset();
+	ParentMap.Reset();
+
+	// rebuild elements
+	static FMultiRigData EmptyParentData(nullptr, FRigElementKey());
+	for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
 	{
-		for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
+		if (UControlRig* ControlRig  = ControlRigPtr.Get())
 		{
-			if (UControlRig* ControlRig  = ControlRigPtr.Get())
+			FMultiRigData CRData;
+			CRData.ControlRig = ControlRig; //leave key unset so it's valid
+
+			// add root element
+			AddElement(CRData, EmptyParentData);
+
+			// add children
+			if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 			{
-				FMultiRigData Empty(nullptr, FRigElementKey());
-				FMultiRigData CRData;
-				CRData.ControlRig = ControlRig; //leave key unset so it's valid
-
-				AddElement(CRData, Empty);
-				if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+				Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
 				{
-					Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
-						{
-							AddElement(ControlRig,Element);
-							bContinue = true;
-						});
+					AddElement(ControlRig, Element);
+					bContinue = true;
+				});
+			}
+		}
+	}
 
-					// expand all elements upon the initial construction of the tree
-					if (ExpansionState.Num() == 0)
-					{
-						for (TSharedPtr<FMultiRigTreeElement> RootElement : RootElements)
-						{
-							SetExpansionRecursive(RootElement, false, true);
-						}
-					}
-					else if (ExpansionState.Num() < ElementMap.Num())
-					{
-						for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Element : ElementMap)
-						{
-							if (!ExpansionState.Contains(Element.Key))
-							{
-								SetItemExpansion(Element.Value, true);
-							}
-						}
-					}
+	// expand all elements upon the initial construction of the tree
+	if (ExpansionState.Num() == 0)
+	{
+		for (TSharedPtr<FMultiRigTreeElement> RootElement : RootElements)
+		{
+			SetExpansionRecursive(RootElement, false, true);
+		}
+	}
+	else if (ExpansionState.Num() < ElementMap.Num())
+	{
+		for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Element : ElementMap)
+		{
+			if (!ExpansionState.Contains(Element.Key))
+			{
+				SetItemExpansion(Element.Value, true);
+			}
+		}
+	}
 
-					for (const auto& Pair : ElementMap)
-					{
-						RestoreSparseItemInfos(Pair.Value);
-					}
+	// restore infos	
+	for (const auto& Pair : ElementMap)
+	{
+		RestoreSparseItemInfos(Pair.Value);
+	}
 
+	RequestTreeRefresh();
+
+	// update selection
+	
+	TMap<UControlRig*, TArray<FRigElementKey>> RigAndSelection;
+	for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
+	{
+		if (UControlRig* ControlRig = ControlRigPtr.Get())
+		{
+			if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			{
+				TArray<FRigElementKey> Selection = Hierarchy->GetSelectedKeys();
+				if (!Selection.IsEmpty())
+				{
+					RigAndSelection.Emplace(ControlRig, MoveTemp(Selection));
 				}
 			}
 		}
 	}
-	else
-	{
-		if (RootElements.Num() > 0)
-		{
-			// elements may be added at the end of the list after a spacer element
-			// we need to remove the spacer element and re-add it at the end
-			RootElements.RemoveAll([](TSharedPtr<FMultiRigTreeElement> InElement)
-				{
-					return (InElement.Get()->Data.ControlRig == nullptr && InElement.Get()->Data.Key == FRigElementKey());
-				});
-		}
-	}
+	
+	ClearSelection();
 
-	RequestTreeRefresh();
+	for (const TPair<UControlRig*, TArray<FRigElementKey>>& RigAndKeys : RigAndSelection)
 	{
-		ClearSelection();
+		UControlRig* ControlRig = RigAndKeys.Key;
+		
+		// look for the root item referencing this rig
+		FMultiRigData ControlRigData;
+		ControlRigData.ControlRig = ControlRig;
 
-		for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
+		const int32 RootElementIndex = RootElements.IndexOfByPredicate([ControlRigData](const TSharedPtr<FMultiRigTreeElement>& Root)
 		{
-			if (UControlRig* ControlRig = ControlRigPtr.Get())
+			return Root->Data == ControlRigData;
+		});
+
+		if (RootElementIndex != INDEX_NONE)
+		{
+			// look for the child item referencing this key
+			const TSharedPtr<FMultiRigTreeElement>& Root = RootElements[RootElementIndex];
+			for (const FRigElementKey& Key : RigAndKeys.Value)
 			{
-				if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+				const FMultiRigData Data(ControlRig, Key);
+				const TSharedPtr<FMultiRigTreeElement> Found = FindElement(Data, Root);
+				if (Found.IsValid())
 				{
-
-					TArray<FRigElementKey> Selection = Hierarchy->GetSelectedKeys();
-					for (const FRigElementKey& Key : Selection)
+					SetItemSelection(Found, true, ESelectInfo::OnNavigation);
+				}
+			}
+		}
+		else 
+		{
+			// otherwise, iterate thru the elements if there's a filter as the root might have been skipped because of it  
+			const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+			const FString FilteredString = Settings.FilterText.ToString();
+			if (!FilteredString.IsEmpty())
+			{
+				for (const FRigElementKey& Key : RigAndKeys.Value)
+				{
+					const FMultiRigData Data(ControlRig, Key);
+					TSharedPtr<FMultiRigTreeElement>* Found = ElementMap.Find(Data);
+					if (Found && Found->IsValid())
 					{
-						for (int32 RootIndex = 0; RootIndex < RootElements.Num(); ++RootIndex)
-						{
-							FMultiRigData Data(ControlRig, Key);
-							TSharedPtr<FMultiRigTreeElement> Found = FindElement(Data, RootElements[RootIndex]);
-							if (Found.IsValid())
-							{
-								SetItemSelection(Found, true, ESelectInfo::OnNavigation);
-							}
-						}
+						SetItemSelection(*Found, true, ESelectInfo::OnNavigation);
 					}
 				}
 			}
@@ -895,28 +954,18 @@ TArray<URigHierarchy*> SMultiRigHierarchyTreeView::GetHierarchy() const
 	return RigHierarchy;
 }
 
-void SMultiRigHierarchyTreeView::SetControlRigs(TArrayView < TWeakObjectPtr<UControlRig>>& InControlRigs)
+void SMultiRigHierarchyTreeView::SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs)
 {
 	ControlRigs.SetNum(0);
-	TArray < TPair<UControlRig*, TArray<FName>>> SelectedControls;
 	for (TWeakObjectPtr<UControlRig>& ControlRig : InControlRigs)
 	{
 		if (ControlRig.IsValid())
 		{
 			ControlRigs.Add(ControlRig.Get());
-			SelectedControls.Add(TPair<UControlRig*, TArray<FName>>(ControlRig.Get(), ControlRig->CurrentControlSelection()));
 		}
 	}
 	
-	RefreshTreeView(true);
-	//reselect controls that will have gotten cleared by the refresh, this situation can happen on save
-	for (TPair<UControlRig*, TArray<FName>>& CRS : SelectedControls)
-	{
-		for (const FName& Name : CRS.Value)
-		{
-			CRS.Key->SelectControl(Name, true);
-		}
-	}
+	RequestTreeViewRefresh();
 }
 
 //////////////////////////////////////////////////////////////
@@ -978,7 +1027,7 @@ const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplayS
 void SSearchableMultiRigHierarchyTreeView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
-	GetTreeView()->RefreshTreeView();
+	GetTreeView()->RequestTreeViewRefresh();
 }
 
 //////////////////////////////////////////////////////////////
@@ -1048,7 +1097,7 @@ void SControlRigOutliner::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldT
 	}
 	if (bNewControlRig)
 	{
-		HierarchyTreeView->GetTreeView()->RefreshTreeView(true);
+		HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
 	}
 }
 
@@ -1102,7 +1151,6 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 		}
 	}
 }
-
 
 void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {

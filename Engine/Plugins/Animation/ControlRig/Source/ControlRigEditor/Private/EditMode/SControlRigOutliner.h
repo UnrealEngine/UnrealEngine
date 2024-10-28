@@ -141,7 +141,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SMultiRigHierarchyTreeView() {}
+	virtual ~SMultiRigHierarchyTreeView();
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
@@ -180,7 +180,6 @@ public:
 	bool AddElement(UControlRig* InControlRig, const FRigBaseElement* InElement);
 	bool ReparentElement(const FMultiRigData& InData, const FMultiRigData& InParentData);
 	bool RemoveElement(const FMultiRigData& InData);
-	void RefreshTreeView(bool bRebuildContent = true);
 	void SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMultiRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FMultiRigTreeElement> InItem, TArray<TSharedPtr<FMultiRigTreeElement>>& OutChildren);
@@ -190,8 +189,13 @@ public:
 	FMultiRigTreeDelegates& GetTreeDelegates() { return Delegates; }
 
 	TArray<URigHierarchy*> GetHierarchy() const;
-	void SetControlRigs(TArrayView < TWeakObjectPtr<UControlRig>>& InControlRigs);
+	void SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs);
 
+	/** Requests a tree view refresh. The actual refresh will be done lazily.
+	 * Note that the refresh function will be set to RefreshTreeView if no function is passed. 
+	 * InRefreshFunction can capture what's necessary if anything has to be done once the tree rebuilt. */
+	void RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction = nullptr);
+	
 private:
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
@@ -211,6 +215,11 @@ private:
 	friend class SRigHierarchy;
 
 	TArray <TWeakObjectPtr<UControlRig>> ControlRigs;
+
+	/** Pending function to refresh the tree view. */
+	TWeakPtr<FActiveTimerHandle> PendingTreeViewRefreshHandle;
+	void UnregisterPendingRefresh();
+	void RefreshTreeView();
 };
 
 class SSearchableMultiRigHierarchyTreeView : public SCompoundWidget
