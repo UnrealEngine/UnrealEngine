@@ -170,7 +170,7 @@ void FAvaOutlinerSpec::Define()
 							, TestItems[TestItemIndex]);
 					});
 
-					It("should have each duplicate item right above its respective template item", [this]()
+					It("should have each duplicate item right below its respective template item", [this]()
 					{
 						constexpr int32 TestItemIndex = 0;
 
@@ -188,8 +188,8 @@ void FAvaOutlinerSpec::Define()
 						const int32 TemplateItemIndex  = ParentItem->GetChildIndex(TemplateItem);
 						const int32 DuplicateItemIndex = ParentItem->GetChildIndex(DuplicateItem);
 
-						TestEqual(TEXT("The duplicate item is right above template item")
-							, TemplateItemIndex - 1
+						TestEqual(TEXT("The duplicate item is right below template item")
+							, TemplateItemIndex + 1
 							, DuplicateItemIndex);
 					});
 				});

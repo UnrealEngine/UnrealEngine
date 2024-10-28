@@ -72,12 +72,6 @@ void FAvaOutlinerActorDropHandler::MoveItems(EItemDropZone InDropZone, FAvaOutli
 			return !InItem.IsValid() || !InItem->GetParent().IsValid() || DraggedItemSet.Contains(InItem->GetParent());
 		});
 
-	// Reverse order for Onto since Item->AddChild(...) adds it to Index 0, so last item would be at the top, which is reversed
-	if (InDropZone == EItemDropZone::OntoItem)
-	{
-		Algo::Reverse(Items);
-	}
-
 	TSharedRef<FAvaOutliner> Outliner = StaticCastSharedRef<FAvaOutliner>(InTargetItem->GetOwnerOutliner());
 
 	for (const FAvaOutlinerItemPtr& Item : Items)

@@ -229,7 +229,7 @@ public:
 	 * Helper function to sort the given array of items based on their ordering in the Outliner
 	 * @see FAvaOutliner::CompareOutlinerItemOrder
 	 */
-	static void SortItems(TArray<FAvaOutlinerItemPtr>& OutOutlinerItems, bool bInReverseOrder = false);
+	static void SortItems(TArray<FAvaOutlinerItemPtr>& OutOutlinerItems);
 
 	/** Normalizes the given Items by removing selected items that have their parent item also in the selection */
 	static void NormalizeItems(TArray<FAvaOutlinerItemPtr>& InOutItems);

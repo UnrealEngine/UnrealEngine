@@ -334,12 +334,12 @@ void FAvaOutlinerItem::AddChildChecked(const FAvaOutlinerAddItemParams& InAddIte
 		}
 		else
 		{
-			Children.EmplaceAt(0, InAddItemParams.Item);
+			Children.Emplace(InAddItemParams.Item);
 		}
 	}
 	else
 	{
-		Children.EmplaceAt(0, InAddItemParams.Item);
+		Children.Emplace(InAddItemParams.Item);
 	}
 
 	InAddItemParams.Item->SetParent(SharedThis(this));

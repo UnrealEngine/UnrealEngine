@@ -547,7 +547,7 @@ void FAvaOutliner::OnActorsDuplicated(const TMap<AActor*, AActor*>& InDuplicateA
 		}
 	}
 
-	const EItemDropZone RelativeDropZone = InRelativeDropZone.Get(EItemDropZone::AboveItem);
+	const EItemDropZone RelativeDropZone = InRelativeDropZone.Get(EItemDropZone::BelowItem);
 
 	// Newly Duplicated Items don't have a Parent Item set yet, so it's not going to call RemoveFromParent, which handles Detachment
 	bool bShouldDetachActors = false;
@@ -574,22 +574,9 @@ void FAvaOutliner::OnActorsDuplicated(const TMap<AActor*, AActor*>& InDuplicateA
 		return UE::AvaOutliner::CompareOutlinerItemOrder(TemplateItemA, TemplateItemB);
 	});
 
-	/*
-	 * REVERSE the ordering of Duplicate Actors
-	 * The order needs to be reversed when items are not added above the target item (e.g. RelativeDropZone is either below or onto)
-	 * Some context:
-	 * ABOVE- items are added just above the target, so the first one will always be topmost. Order is preserved
-	 * BELOW- items are added just below the target, so the last one added will be the topmost. Order is in reverse.
-	 * ONTO - items are added at index 0, so last one added will be topmost. Order is in reverse
-	 */
-	if (RelativeDropZone != EItemDropZone::AboveItem)
-	{
-		Algo::Reverse(DuplicateActors);
-	}
-	
 	TArray<TSharedPtr<IAvaOutlinerAction>> ItemActions;
 	ItemActions.Reserve(DuplicateActors.Num());
-	
+
 	FAvaOutlinerAddItemParams Params;
 	Params.RelativeDropZone = RelativeDropZone;
 	Params.Flags            = EAvaOutlinerAddItemFlags::AddChildren;
@@ -640,18 +627,8 @@ void FAvaOutliner::OnActorsDuplicated(const TMap<AActor*, AActor*>& InDuplicateA
 		}
 
 		TSharedRef<FAvaOutlinerAddItem> AddItemAction = NewItemAction<FAvaOutlinerAddItem>(Params);
+		ItemActions.Add(AddItemAction);
 
-		// If parent is duplicated, make sure we add this item to index 0 so that children are added in reverse order
-		// this is because ParentItem->AddChild(...) adds the Child at Index 0, so it's correcting the ordering issue
-		if (bIsParentDuplicated)
-		{
-			ItemActions.EmplaceAt(0, AddItemAction);
-		}
-		else
-		{
-			ItemActions.Add(AddItemAction);
-		}		
-		
 		// Append after first selected item is added
 		Params.SelectionFlags |= EAvaOutlinerItemSelectionFlags::AppendToCurrentSelection;
 	}
@@ -712,9 +689,8 @@ void FAvaOutliner::GroupSelection(AActor* InGroupingActor, const TOptional<FAtta
 		return;
 	}
 
-	// Sort Items in reverse order of hierarchy as Add Item will add them at index 0 by default
-	SortItems(SelectedItems, true);
-		
+	SortItems(SelectedItems);
+
 	FAvaOutlinerAddItemParams AddChildItemParams;
 	AddChildItemParams.RelativeItem     = GroupingItem;
 	AddChildItemParams.RelativeDropZone = EItemDropZone::OntoItem;
@@ -1163,11 +1139,11 @@ FAvaSceneItem FAvaOutliner::MakeSceneItemFromOutlinerItem(const FAvaOutlinerItem
 	return FAvaSceneItem(InItem->GetItemId().GetStringId());
 }
 
-void FAvaOutliner::SortItems(TArray<FAvaOutlinerItemPtr>& OutOutlinerItems, bool bInReverseOrder)
+void FAvaOutliner::SortItems(TArray<FAvaOutlinerItemPtr>& OutOutlinerItems)
 {
-	OutOutlinerItems.Sort([bInReverseOrder](const FAvaOutlinerItemPtr& ItemA, const FAvaOutlinerItemPtr& ItemB)
+	OutOutlinerItems.Sort([](const FAvaOutlinerItemPtr& ItemA, const FAvaOutlinerItemPtr& ItemB)
 	{
-		return UE::AvaOutliner::CompareOutlinerItemOrder(ItemA, ItemB) != bInReverseOrder;
+		return UE::AvaOutliner::CompareOutlinerItemOrder(ItemA, ItemB);
 	});
 }
 
