@@ -82,6 +82,11 @@ namespace UE::Audio::Insights
 		RefreshDeviceSelector();
 	}
 
+	void FEditorDashboardFactory::OnWorldUnregisteredFromAudioDevice(const UWorld* InWorld, ::Audio::FDeviceId InDeviceId)
+	{
+		RefreshDeviceSelector();
+	}
+
 	void FEditorDashboardFactory::OnPIEStarted(bool bSimulating)
 	{
 		if (bStartWithPIE)
@@ -93,7 +98,8 @@ namespace UE::Audio::Insights
 
 	void FEditorDashboardFactory::OnPostPIEStarted(bool bSimulating)
 	{
-		OnActiveAudioDeviceChanged.Broadcast();
+		int32 x = 0;
+		++x;
 	}
 
 	void FEditorDashboardFactory::OnPIEStopped(bool bSimulating)
@@ -107,9 +113,9 @@ namespace UE::Audio::Insights
 		RefreshDeviceSelector();
 	}
 
-	void FEditorDashboardFactory::OnWorldUnregisteredFromAudioDevice(const UWorld* InWorld, ::Audio::FDeviceId InDeviceId)
+	void FEditorDashboardFactory::OnDeviceCreated(::Audio::FDeviceId InDeviceId)
 	{
-		RefreshDeviceSelector();
+		OnActiveAudioDeviceChanged.Broadcast();
 	}
 
 	void FEditorDashboardFactory::OnDeviceDestroyed(::Audio::FDeviceId InDeviceId)
@@ -172,6 +178,12 @@ namespace UE::Audio::Insights
 		{
 			FAudioDeviceWorldDelegates::OnWorldUnregisteredWithAudioDevice.Remove(OnWorldUnregisteredFromAudioDeviceHandle);
 			OnWorldUnregisteredFromAudioDeviceHandle.Reset();
+		}
+
+		if (OnDeviceCreatedHandle.IsValid())
+		{
+			FAudioDeviceManagerDelegates::OnAudioDeviceCreated.Remove(OnDeviceCreatedHandle);
+			OnDeviceCreatedHandle.Reset();
 		}
 
 		if (OnDeviceDestroyedHandle.IsValid())
@@ -509,6 +521,11 @@ namespace UE::Audio::Insights
 		if (!OnWorldUnregisteredFromAudioDeviceHandle.IsValid())
 		{
 			OnWorldUnregisteredFromAudioDeviceHandle = FAudioDeviceWorldDelegates::OnWorldUnregisteredWithAudioDevice.AddSP(this, &FEditorDashboardFactory::OnWorldUnregisteredFromAudioDevice);
+		}
+
+		if (!OnDeviceCreatedHandle.IsValid())
+		{
+			OnDeviceCreatedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceCreated.AddSP(this, &FEditorDashboardFactory::OnDeviceCreated);
 		}
 
 		if (!OnDeviceDestroyedHandle.IsValid())

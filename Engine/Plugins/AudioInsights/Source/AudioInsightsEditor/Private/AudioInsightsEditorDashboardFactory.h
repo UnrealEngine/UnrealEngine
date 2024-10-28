@@ -31,6 +31,8 @@ namespace UE::Audio::Insights
 	private:
 		void OnWorldRegisteredToAudioDevice(const UWorld* InWorld, ::Audio::FDeviceId InDeviceId);
 		void OnWorldUnregisteredFromAudioDevice(const UWorld* InWorld, ::Audio::FDeviceId InDeviceId);
+
+		void OnDeviceCreated(::Audio::FDeviceId InDeviceId);
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		void OnPIEStarted(bool bSimulating);
@@ -52,9 +54,11 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FLayout> LoadLayoutFromConfig();
 		void SaveLayoutToConfig();
 
-		FDelegateHandle OnDeviceDestroyedHandle;
 		FDelegateHandle OnWorldRegisteredToAudioDeviceHandle;
 		FDelegateHandle OnWorldUnregisteredFromAudioDeviceHandle;
+
+		FDelegateHandle OnDeviceCreatedHandle;
+		FDelegateHandle OnDeviceDestroyedHandle;
 
 		FDelegateHandle OnPIEStartedHandle;
 		FDelegateHandle OnPostPIEStartedHandle;
