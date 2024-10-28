@@ -6,6 +6,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
+#include "GeometryScript/MeshSpatialFunctions.h"
 #include "MeshBasicEditFunctions.generated.h"
 
 class UDynamicMesh;
@@ -84,6 +85,26 @@ public:
 
 	void UpdateAttributesForCombineMode(UE::Geometry::FDynamicMesh3& Target, const UE::Geometry::FDynamicMesh3& Source);
 };
+
+/**
+ * Options for merging vertex pairs
+ */
+USTRUCT(BlueprintType)
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMergeVertexOptions
+{
+	GENERATED_BODY()
+public:
+
+	// Whether to restrict merges to boundary vertices
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bOnlyBoundary = true;
+
+	// Whether to allow the merge to introduce a non-boundary bowtie vertex (has no effect if bOnlyBoundary is true)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bAllowNonBoundaryBowties = false;
+
+};
+
 
 
 UCLASS(meta = (ScriptName = "GeometryScript_MeshEdits"))
@@ -227,6 +248,60 @@ public:
 		FGeometryScriptMeshSelection Selection,
 		int& NumDeleted,
 		bool bDeferChangeNotifications = false );
+
+	/**
+	 * Attempt to merge together two vertices, and report whether they were merged.
+	 * Note that some merges may be prevented because they would create non-manifold edges in the mesh, which are not supported.
+	 * 
+	 * @param TargetMesh Mesh in which to merge vertices 
+	 * @param VertexKeep Vertex to keep after merge
+	 * @param VertexDiscard Vertex to discard after merge
+	 * @param Options Options for merge, controlling which merges should be permitted
+	 * @param bSuccess Flag indicating whether the merge succeeded
+	 * @param InterpParam The kept vertex is moved to interpolated position Lerp(VertexKeep Position, VertexDiscard Position, InterpParam)
+	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	MergeMeshVertexPair(
+		UDynamicMesh* TargetMesh,
+		int32 VertexKeep,
+		int32 VertexDiscard,
+		FGeometryScriptMergeVertexOptions Options,
+		bool& bSuccess,
+		double InterpParam = .5,
+		bool bDeferChangeNotifications = false,
+		UGeometryScriptDebug* Debug = nullptr
+	);
+
+	/**
+	 * Attempt to merge together vertices in one selection to their closest vertices in the second selection, within a distance threshold.
+	 * Note that some merges may be prevented because they would create non-manifold edges in the mesh, which are not supported.
+	 * 
+	 * @param TargetMesh Mesh in which to merge vertices 
+	 * @param SelectionKeep Selection of vertices to be merged with SelectionDiscard, treated as 'kept' vertices for purposes of interpolation.
+	 * @param SelectionDiscard Selection of vertices to be merged with SelectionKeep. Note: If a vertex is in both selections, it will be treated as if it were only in SelectionKeep.
+	 * @param Options Options for merge, controlling which merges should be permitted
+	 * @param NumMerged Number of vertices merged
+	 * @param InterpParam The kept vertex is moved to interpolated position Lerp(VertexKeep Position, VertexDiscard Position, InterpParam)
+	 * @param DistanceThreshold Vertices further apart than this threshold will not be merged
+	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	MergeMeshVerticesInSelections(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection SelectionKeep,
+		FGeometryScriptMeshSelection SelectionDiscard,
+		FGeometryScriptMergeVertexOptions Options,
+		int& NumMerged,
+		double InterpParam = .5,
+		double DistanceThreshold = 1,
+		bool bDeferChangeNotifications = false,
+		UGeometryScriptDebug* Debug = nullptr
+	);
+
+
 
 	/**
 	 * Apply Append Transform to Append Mesh and then add its geometry to the Target Mesh.
