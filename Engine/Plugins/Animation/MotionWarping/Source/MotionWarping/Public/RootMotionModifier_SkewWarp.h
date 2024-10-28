@@ -41,4 +41,14 @@ public:
 		UPARAM(DisplayName = "Rotation Method") EMotionWarpRotationMethod InRotationMethod = EMotionWarpRotationMethod::Slerp,
 		UPARAM(DisplayName = "Warp Rotation Time Multiplier") float InWarpRotationTimeMultiplier = 1.f,
 		UPARAM(DisplayName = "Warp Max Rotation Rate") float InWarpMaxRotationRate = 0.f);
+
+protected:
+	/**
+	* Allows to set maximum warp translation speed clamp ratio.
+	* Ratio is relative to the original animation translation speed. E.g. if the MaxSpeedClampRatio == 2.0f actor well be moving with maximum 2x speed of the animation.
+	* Applied only in cases when animation has root motion translation.
+	* Zero treated as no clamping.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
+	float MaxSpeedClampRatio = 0.0f;
 };

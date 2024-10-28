@@ -191,7 +191,20 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 				const FTransform MeshTransform = FTransform(MeshRotationOffset, MeshTranslationOffset) * OwnerAsActor->GetActorTransform();
 				TargetLocation = MeshTransform.InverseTransformPositionNoScale(TargetLocation) - RootMotionRemainingAfterNotify.GetTranslation();
 
-				const FVector WarpedTranslation = WarpTranslation(FTransform::Identity, DeltaTranslation, TotalTranslation, TargetLocation) + ExtraRootMotion.GetLocation();
+				FVector WarpedTranslation = WarpTranslation(FTransform::Identity, DeltaTranslation, TotalTranslation, TargetLocation) + ExtraRootMotion.GetLocation();
+				if (MaxSpeedClampRatio > 0.0f)
+				{
+					if (bIgnoreZAxis)
+					{
+						const float AnimationSpeed = DeltaTranslation.Size2D();
+						WarpedTranslation = WarpedTranslation.GetClampedToMaxSize2D(AnimationSpeed * MaxSpeedClampRatio);
+					}
+					else
+					{
+						const float AnimationSpeed = DeltaTranslation.Size();
+						WarpedTranslation = WarpedTranslation.GetClampedToMaxSize(AnimationSpeed * MaxSpeedClampRatio);
+					}
+				}
 				FinalRootMotion.SetTranslation(WarpedTranslation);
 			}
 		}
