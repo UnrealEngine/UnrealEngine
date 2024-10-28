@@ -1486,7 +1486,7 @@ class GAMEPLAYABILITIES_API UAbilitySystemComponent : public UGameplayTasksCompo
 	bool IsAnimatingAbility(UGameplayAbility* Ability) const;
 
 	/** Returns the current animating ability */
-	UGameplayAbility* GetAnimatingAbility();
+	UGameplayAbility* GetAnimatingAbility() const;
 
 	/** Returns montage that is currently playing */
 	UAnimMontage* GetCurrentMontage() const;

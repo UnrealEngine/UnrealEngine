@@ -3748,7 +3748,7 @@ bool UAbilitySystemComponent::IsAnimatingAbility(UGameplayAbility* InAbility) co
 	return (LocalAnimMontageInfo.AnimatingAbility.Get() == InAbility);
 }
 
-UGameplayAbility* UAbilitySystemComponent::GetAnimatingAbility()
+UGameplayAbility* UAbilitySystemComponent::GetAnimatingAbility() const
 {
 	return LocalAnimMontageInfo.AnimatingAbility.Get();
 }
