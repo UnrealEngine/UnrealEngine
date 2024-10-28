@@ -270,28 +270,38 @@ void FValidatorBase::SetSelectedOption(const FString& InOptionName, const FStrin
 	OptionsProvider.SetSelectedOption(InOptionName, InOptionValue);
 }
 
+bool FValidatorBase::CanPrintErrors() const
+{
+	if (State == EValidationStates::Failed || State == EValidationStates::Timeout)
+	{
+		return !ErrorListCache.IsEmpty();
+	}
+	else
+	{
+		return false;
+	}
+}
+
 void FValidatorBase::PrintErrorSummary() const
 {
-	if(State == EValidationStates::Failed || State == EValidationStates::Timeout)
+	FScopeLock Lock(&Mutex);
+
+	if (CanPrintErrors())
 	{
-		FScopeLock Lock(&Mutex);
-		if(ErrorListCache.Num() > 0)
+		if (Definition->IsRequired)
 		{
-			if (Definition->IsRequired)
+			for(const FString& ErrorStr : ErrorListCache)
 			{
-				for(const FString& ErrorStr : ErrorListCache)
-				{
-					UE_LOG(LogValidators, Error, TEXT("%s"), *ErrorStr);
-					UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *ErrorStr);
-				}
+				UE_LOG(LogValidators, Error, TEXT("%s"), *ErrorStr);
+				UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *ErrorStr);
 			}
-			else
+		}
+		else
+		{
+			for (const FString& ErrorStr : ErrorListCache)
 			{
-				for (const FString& ErrorStr : ErrorListCache)
-				{
-					UE_LOG(LogValidators, Warning, TEXT("%s"), *ErrorStr);
-					UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *ErrorStr);
-				}				
+				UE_LOG(LogValidators, Warning, TEXT("%s"), *ErrorStr);
+				UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *ErrorStr);
 			}
 		}
 	}

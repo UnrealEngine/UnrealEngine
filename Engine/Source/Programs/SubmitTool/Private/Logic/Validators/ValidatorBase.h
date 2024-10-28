@@ -171,12 +171,9 @@ public:
 	void SetSelectedOption(const FString& InOptionName, const FString& InOptionValue);
 
 	virtual const TArray<FAnalyticsEventAttribute> GetTelemetryAttributes() const;
-	virtual void PrintErrorSummary() const;
-
-	const TArray<FString>& GetErrorList() const
-	{
-		return ErrorListCache;
-	}
+	
+	bool CanPrintErrors() const;
+	void PrintErrorSummary() const;
 
 	const FString GetValidationConfigId() const;
 

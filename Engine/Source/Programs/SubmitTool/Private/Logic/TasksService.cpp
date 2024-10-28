@@ -174,7 +174,7 @@ void FTasksService::PrintErrorSummary()
 	bool bHeaderPrinted = false;
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
-		if (TaskPair.Value->GetErrorList().Num() != 0)
+		if (TaskPair.Value->CanPrintErrors())
 		{
 			if (!bHeaderPrinted)
 			{
