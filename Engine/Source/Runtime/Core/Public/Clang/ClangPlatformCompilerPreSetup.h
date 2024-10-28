@@ -113,6 +113,17 @@
 	_Pragma("clang diagnostic pop")
 #endif // PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 
+#ifndef PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+	#define PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wswitch-enum\"")
+#endif // PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
+
+#ifndef PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+	#define PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS \
+		_Pragma("clang diagnostic pop")
+#endif // PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
+
 #if __has_warning("-Wordered-compare-function-pointers")
 #define DISABLE_ORDERED_COMPARE_FUNCTION_POINTERS _Pragma("clang diagnostic ignored \"-Wordered-compare-function-pointers\"")
 #else

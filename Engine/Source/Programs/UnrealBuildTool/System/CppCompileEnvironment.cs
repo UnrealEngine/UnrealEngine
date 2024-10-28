@@ -372,6 +372,11 @@ namespace UnrealBuildTool
 		public WarningLevel UndefinedIdentifierWarningLevel = WarningLevel.Off;
 
 		/// <summary>
+		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
+		/// </summary>
+		public WarningLevel SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Off;
+
+		/// <summary>
 		/// Whether to treat all warnings as errors
 		/// </summary>
 		public bool bWarningsAsErrors = false;
@@ -784,6 +789,7 @@ namespace UnrealBuildTool
 			DeprecationWarningLevel = Other.DeprecationWarningLevel;
 			ShadowVariableWarningLevel = Other.ShadowVariableWarningLevel;
 			UnsafeTypeCastWarningLevel = Other.UnsafeTypeCastWarningLevel;
+			SwitchUnhandledEnumeratorWarningLevel = Other.SwitchUnhandledEnumeratorWarningLevel;
 			UndefinedIdentifierWarningLevel = Other.UndefinedIdentifierWarningLevel;
 			bWarningsAsErrors = Other.bWarningsAsErrors;
 			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;

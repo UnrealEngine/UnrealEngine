@@ -1109,6 +1109,18 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (CompileEnvironment.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
+			{
+				if (CompileEnvironment.UndefinedIdentifierWarningLevel == WarningLevel.Error)
+				{
+					Arguments.Add("/we4061");
+				}
+				else
+				{
+					Arguments.Add("/w44061");
+				}
+			}
+
 			// The unsafe type cast warnings setting controls the following warnings currently:
 			//   4244: conversion from 'type1' to 'type2', possible loss of data
 			//   4838: conversion from 'type1' to 'type2' requires a narrowing conversion

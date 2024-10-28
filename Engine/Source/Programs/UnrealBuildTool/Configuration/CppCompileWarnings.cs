@@ -70,6 +70,19 @@ namespace UnrealBuildTool
 
 		private WarningLevel _undefinedIdentifierWarningLevelPrivate;
 
+		/// <summary>
+		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-SwitchUnhandledEnumeratorWarningLevel=")]
+		[RequiresUniqueBuildEnvironment]
+		public WarningLevel SwitchUnhandledEnumeratorWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.SwitchUnhandledEnumeratorWarningLevel, _switchUnhandledEnumeratorWarningLevelPrivate);
+			set => _switchUnhandledEnumeratorWarningLevelPrivate = value;
+		}
+
+		private WarningLevel _switchUnhandledEnumeratorWarningLevelPrivate;
 
 		#endregion  -- Compiler Warning Settings --
 
@@ -187,6 +200,7 @@ namespace UnrealBuildTool
 			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
 			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
 			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Error;
+			_switchUnhandledEnumeratorWarningLevelPrivate = WarningLevel.Off;
 		}
 
 		#endregion -- Private API --
