@@ -32,12 +32,35 @@ void FOverridableManager::Enable(UObject& Object)
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::Disable(UObject& Object)
+void FOverridableManager::Disable(UObject& Object, bool bPropagateToSubObject/*= false*/)
 {
 #if WITH_EDITORONLY_DATA
 	OverriddenObjectAnnotations.RemoveAnnotation(&Object);
+
+	if (bPropagateToSubObject)
+	{
+		TArray<UObject*> InstancedSubObjects;
+		constexpr bool bIncludeNestedObjects = false;
+		GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+		for (UObject* InstancedSubObject : InstancedSubObjects)
+		{
+			checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
+			DisableInstancedSubObject(Object, *InstancedSubObject);
+		}
+	}
 #endif // WITH_EDITORONLY_DATA
 }
+
+void FOverridableManager::DisableInstancedSubObject(const UObject& Object, UObject& InstancedSubObject)
+{
+#if WITH_EDITORONLY_DATA
+	if (InstancedSubObject.IsIn(&Object))
+	{
+		Disable(InstancedSubObject, /*bPropagateToSubObject*/ true);
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
 
 void FOverridableManager::InheritEnabledFrom(UObject& Object, const UObject* DefaultData)
 {
@@ -154,7 +177,7 @@ void FOverridableManager::OverrideObject(UObject& Object)
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::OverrideInstancedSubObject(UObject& Object, UObject& InstancedSubObject)
+void FOverridableManager::OverrideInstancedSubObject(const UObject& Object, UObject& InstancedSubObject)
 {
 #if WITH_EDITORONLY_DATA
 	if (InstancedSubObject.IsIn(&Object))
@@ -250,7 +273,7 @@ void FOverridableManager::ClearOverrides(UObject& Object)
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::ClearInstancedSubObjectOverrides(UObject& Object, UObject& InstancedSubObject)
+void FOverridableManager::ClearInstancedSubObjectOverrides(const UObject& Object, UObject& InstancedSubObject)
 {
 #if WITH_EDITORONLY_DATA
 	if (InstancedSubObject.IsIn(&Object))

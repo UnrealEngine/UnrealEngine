@@ -118,9 +118,17 @@ public:
 	COREUOBJECT_API void Enable(UObject& Object);
 
 	/**
-	 * Sets on the specified object to use overridable serialization
-	 * @param Object to disable */
-	COREUOBJECT_API void Disable(UObject& Object);
+	 * Sets on the specified object to not use overridable serialization
+	 * @param Object to disable
+	 * @param bPropagateToSubObjects true if wants to propagate the disable to all subobjects */
+	COREUOBJECT_API void Disable(UObject& Object, bool bPropagateToSubObjects = false);
+
+	/**
+	 * Sets on the specified object to not use overridable serialization
+	 * Sets the specified instanced subobject to not use overridable serialization if it is really owned by the referencer
+	 * @param Object referencing this subobject
+	 * @param InstancedSubObject the sub object to override all its properties */
+	COREUOBJECT_API void DisableInstancedSubObject(const UObject& Object, UObject& InstancedSubObject);
 
 	/**
 	 * Inherit if the specified object should enable overridable serialization. It inherits it from either its default object or its outer.
@@ -168,7 +176,7 @@ public:
 	 * Override all the properties of the specified instanced subobject if it is really owned by the referencer
 	 * @param Object referencing this subobject
 	 * @param InstancedSubObject the sub object to override all its properties */
-	COREUOBJECT_API void OverrideInstancedSubObject(UObject& Object, UObject& InstancedSubObject);
+	COREUOBJECT_API void OverrideInstancedSubObject(const UObject& Object, UObject& InstancedSubObject);
 
 	/**
 	 * Propagate override to all instanced sub object of the specified object
@@ -184,7 +192,7 @@ public:
 	 * Clear all overrides of the specified instanced subobject if it is really owned by the referencer
 	 * @param Object referencing the subobject
 	 * @param InstancedSubObject to clear overrides on */
-	COREUOBJECT_API void ClearInstancedSubObjectOverrides(UObject& Object, UObject& InstancedSubObject);
+	COREUOBJECT_API void ClearInstancedSubObjectOverrides(const UObject& Object, UObject& InstancedSubObject);
 
 	/**
 	 * Propagate the clear overrides to all instanced suboject of the specified object
