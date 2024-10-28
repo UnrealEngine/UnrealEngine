@@ -41,6 +41,19 @@ void VBytecodeSuspension::VisitReferencesImpl(TVisitor& Visitor)
 	});
 }
 
+template <typename Captures>
+static void DestroyCaptures(Captures& TheCaptures)
+{
+	TheCaptures.~Captures();
+}
+
+VBytecodeSuspension::~VBytecodeSuspension()
+{
+	CaptureSwitch([](auto& Captures) {
+		DestroyCaptures(Captures);
+	});
+}
+
 template <typename TVisitor>
 void VLambdaSuspension::VisitReferencesImpl(TVisitor& Visitor)
 {

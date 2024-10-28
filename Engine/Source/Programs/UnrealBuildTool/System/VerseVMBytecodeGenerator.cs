@@ -730,7 +730,7 @@ namespace UnrealBuildTool
 			S.Append("template <typename TFunc>\n");
 			S.Append("void VBytecodeSuspension::CaptureSwitch(const TFunc& Func)\n");
 			S.Append("{\n");
-			S.Append("    switch (PC->Opcode)\n");
+			S.Append("    switch (Opcode)\n");
 			S.Append("    {\n");
 			foreach (Instruction Inst in Instructions.Where(I => I._Suspends))
 			{

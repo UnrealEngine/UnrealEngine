@@ -435,11 +435,11 @@ class FInterpreter
 		return TraceOperandsImpl(Op, {EOperandRole::UnifyDef, EOperandRole::ClobberDef});
 	}
 
-	FString TracePrefix(VProcedure* Procedure, VRestValue* CurrentEffectToken, FOp* PC, bool bLenient)
+	FString TracePrefix(VProcedure* Procedure, VRestValue* CurrentEffectToken, EOpcode Opcode, uint32 BytecodeOffset, bool bLenient)
 	{
 		FString String;
 		String += FString::Printf(TEXT("%p"), Procedure);
-		String += FString::Printf(TEXT("#%u|"), Procedure->BytecodeOffset(*PC));
+		String += FString::Printf(TEXT("#%u|"), BytecodeOffset);
 		if (CurrentEffectToken)
 		{
 			String += TEXT("EffectToken=");
@@ -450,7 +450,7 @@ class FInterpreter
 		{
 			String += TEXT("Lenient|");
 		}
-		String += ToString(PC->Opcode);
+		String += ToString(Opcode);
 		String += TEXT("(");
 		return String;
 	}
@@ -469,7 +469,7 @@ class FInterpreter
 			return;
 		}
 
-		ExecutionTrace = TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC, false);
+		ExecutionTrace = TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
 
 #define VISIT_OP(Name)                                                     \
 	case EOpcode::Name:                                                    \
@@ -495,7 +495,7 @@ class FInterpreter
 			getchar();
 		}
 
-		ExecutionTrace = TracePrefix(Suspension.Procedure.Get(), nullptr, Suspension.PC, true);
+		ExecutionTrace = TracePrefix(Suspension.Procedure.Get(), nullptr, Suspension.Opcode, Suspension.BytecodeOffset, true);
 		ExecutionTrace += TraceInputs(Captures);
 		ExecutionTrace += TEXT(")");
 	}
@@ -2844,7 +2844,7 @@ class FInterpreter
 				{
 					VBytecodeSuspension& BytecodeSuspension = CurrentSuspension->StaticCast<VBytecodeSuspension>();
 
-					switch (BytecodeSuspension.PC->Opcode)
+					switch (BytecodeSuspension.Opcode)
 					{
 						OP_IMPL(Add)
 						OP_IMPL(Sub)
