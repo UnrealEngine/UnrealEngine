@@ -868,7 +868,7 @@ void FContextImpl::StartComputationWatchdog()
 				// Every 3s, check if the current transaction has exceeded the computation time limit
 				FPlatformProcess::Sleep(3.0f);
 
-				if (VerseHangDetection::IsComputationLimitExceeded(StartTime))
+				if (bVerseIsRunning && VerseHangDetection::IsComputationLimitExceeded(StartTime))
 				{
 					// Turn this into a runtime error (SOL-4563)
 					V_DIE("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
