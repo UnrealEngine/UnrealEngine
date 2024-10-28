@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PoseSearchFeatureChannel_Position.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Position.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "PoseSearch/PoseSearchAssetIndexer.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"

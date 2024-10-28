@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PoseSearchFeatureChannel_Pose.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Pose.h"
 #include "Animation/Skeleton.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
-#include "PoseSearchFeatureChannel_Heading.h"
-#include "PoseSearchFeatureChannel_Phase.h"
-#include "PoseSearchFeatureChannel_Position.h"
-#include "PoseSearchFeatureChannel_Velocity.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Phase.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Position.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Velocity.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchFeatureChannels"
 

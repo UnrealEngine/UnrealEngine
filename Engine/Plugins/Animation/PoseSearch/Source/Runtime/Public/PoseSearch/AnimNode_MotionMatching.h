@@ -34,7 +34,6 @@ public:
 
 	const FAnimNodeFunctionRef& GetOnUpdateMotionMatchingStateFunction() const;
 
-private:
 	// FAnimNode_Base interface
 	// @todo: implement CacheBones_AnyThread to rebind the schema bones
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
@@ -59,6 +58,8 @@ private:
 	// FAnimNode_AssetPlayerBase interface
 	virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_AssetPlayerBase interface
+
+private:
 
 #if WITH_EDITORONLY_DATA
 	

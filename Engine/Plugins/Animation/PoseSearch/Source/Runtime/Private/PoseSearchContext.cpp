@@ -8,9 +8,9 @@
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearch/PoseSearchTrajectoryTypes.h"
-#include "PoseSearchFeatureChannel_Heading.h"
-#include "PoseSearchFeatureChannel_PermutationTime.h"
-#include "PoseSearchFeatureChannel_Position.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
+#include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Position.h"
 
 namespace UE::PoseSearch
 {

@@ -6,10 +6,10 @@
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchResult.h"
-#include "PoseSearchFeatureChannel_Padding.h"
-#include "PoseSearchFeatureChannel_PermutationTime.h"
-#include "PoseSearchFeatureChannel_Pose.h"
-#include "PoseSearchFeatureChannel_Trajectory.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Padding.h"
+#include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Pose.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
 #include "UObject/ObjectSaveContext.h"
 
 void UPoseSearchSchema::AddChannel(UPoseSearchFeatureChannel* Channel)
