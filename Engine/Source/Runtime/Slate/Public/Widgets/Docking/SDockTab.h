@@ -89,6 +89,7 @@ public:
 		, _TabColorScale(FLinearColor::Transparent)
 		, _ForegroundColor(FSlateColor::UseStyle())
 		, _IconColor()
+		, _LabelOverflowPolicy(ETextOverflowPolicy::Ellipsis)
 		{}
 
 		SLATE_DEFAULT_SLOT( FArguments, Content )
@@ -120,6 +121,7 @@ public:
 		SLATE_ATTRIBUTE( FLinearColor, TabColorScale )
 		SLATE_ATTRIBUTE( FSlateColor, ForegroundColor )
 		SLATE_ATTRIBUTE( FLinearColor, IconColor)
+		SLATE_ARGUMENT( ETextOverflowPolicy, LabelOverflowPolicy )
 	SLATE_END_ARGS()
 
 
@@ -218,6 +220,9 @@ public:
 
 	/** Set Label Suffix.  A second text field at the end of the Label that takes precedence and isn't lost when space is restricted */
 	SLATE_API void SetTabLabelSuffix(const TAttribute<FText>& InTabLabelSuffix);
+
+	/** Set the Label overflow policy */
+	SLATE_API void SetTabLabelOverflowPolicy(ETextOverflowPolicy InOverflowPolicy) const;
 
 	/** The tooltip text that appears on the tab. */
 	SLATE_API void SetTabToolTipWidget(TSharedPtr<SToolTip> InTabToolTipWidget);

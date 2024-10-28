@@ -16,6 +16,7 @@
 #include "Styling/SegmentedControlStyle.h"
 #include "Styling/StyleColors.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 
 
 #define ICON_FONT(...) FSlateFontInfo(RootToContentDir("Fonts/FontAwesome", TEXT(".ttf")), __VA_ARGS__)
@@ -3060,6 +3061,7 @@ void FStarshipEditorStyle::FStyle::SetupProjectBadgeStyle()
 void FStarshipEditorStyle::FStyle::SetupDockingStyles()
 {
 	// Use the Docking Styles defined in StarshipCoreStyle
+	FGlobalTabmanager::Get()->SetShouldUseMiddleEllipsisForDockTabLabel(GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis);
 }
 
 void FStarshipEditorStyle::FStyle::SetupTutorialStyles()

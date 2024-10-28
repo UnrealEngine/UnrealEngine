@@ -13,6 +13,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/Capabilities/TypedElementUiEditableCapability.h"
 #include "Elements/Interfaces/Capabilities/TypedElementUiStyleOverrideCapability.h"
+#include "Settings/EditorStyleSettings.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
@@ -184,7 +185,9 @@ TSharedRef<SWidget> FOutlinerLabelWidgetConstructor::CreateLabel(IEditorDataStor
 	{
 		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-			
+
+		const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
+
 		TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
 			.OnTextCommitted_Lambda(
 				[DataStorage, TargetRow](const FText& NewText, ETextCommit::Type CommitInfo)
@@ -209,6 +212,7 @@ TSharedRef<SWidget> FOutlinerLabelWidgetConstructor::CreateLabel(IEditorDataStor
 				})
 			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
 			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+			.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
 			.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected));
 
 		TextBlock->AddMetadata(MakeShared<TTypedElementUiEditableCapability<SInlineEditableTextBlock>>(*TextBlock));

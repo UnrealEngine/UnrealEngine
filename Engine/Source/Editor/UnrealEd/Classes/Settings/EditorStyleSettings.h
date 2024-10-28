@@ -166,6 +166,10 @@ public:
 	UPROPERTY(config)
 	FGuid CurrentAppliedTheme; 
 
+	/** If true MiddleEllipsis will be used by certain editor widget (ex: Tab Title/Outliner Actor Names), otherwise the default policy will be used instead */
+	UPROPERTY(EditAnywhere, config, Category=Text, meta = (ConfigRestartRequired = true))
+	bool bEnableMiddleEllipsis = true;
+
 public:
 
 	/**

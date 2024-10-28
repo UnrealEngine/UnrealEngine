@@ -1380,6 +1380,12 @@ public:
 
 	SLATE_API void SetProxyTabManager(TSharedPtr<FProxyTabmanager> InProxyTabManager);
 
+	/** Get if the DockTab label should use the MiddleEllipsis overflow policy */
+	SLATE_API bool GetShouldUseMiddleEllipsisForDockTabLabel() const;
+
+	/** Set whether the DockTab label should use the MiddleEllipsis overflow policy */
+	SLATE_API void SetShouldUseMiddleEllipsisForDockTabLabel(const bool bInShouldUseMiddleEllipsis);
+
 	DECLARE_DELEGATE(FOnOverrideDockableAreaRestore);
 	/** Used to override dockable area restoration behavior */
 	FOnOverrideDockableAreaRestore OnOverrideDockableAreaRestore_Handler;
@@ -1412,7 +1418,9 @@ public:
 	SLATE_API TSharedPtr<FTabManager::FLayout> GetInitialLayoutSP();
 	
 private:
-	
+	/** Whether tabs label should use MiddleEllipsis OverflowPolicy*/
+	bool bShouldUseMiddleEllipsisForDockTabLabel = false;
+
 	/** Pairs of Major Tab and the TabManager that manages tabs within it. */
 	struct FSubTabManager
 	{

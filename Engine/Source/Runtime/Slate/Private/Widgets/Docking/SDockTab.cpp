@@ -679,7 +679,7 @@ void SDockTab::Construct( const FArguments& InArgs )
 						SAssignNew(LabelWidget, STextBlock)
 						.TextStyle(&GetCurrentStyle().TabTextStyle)
 						.Text(this, &SDockTab::GetTabLabel)
-						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.OverflowPolicy(InArgs._LabelOverflowPolicy)
 					]
 
 					// Tab Label Suffix
@@ -910,6 +910,14 @@ FText SDockTab::GetTabLabelSuffix() const
 void SDockTab::SetTabLabelSuffix(const TAttribute<FText>& InTabLabelSuffix)
 {
 	TabLabelSuffix = InTabLabelSuffix;
+}
+
+void SDockTab::SetTabLabelOverflowPolicy(ETextOverflowPolicy InOverflowPolicy) const
+{
+	if (LabelWidget.IsValid())
+	{
+		LabelWidget->SetOverflowPolicy(InOverflowPolicy);
+	}
 }
 
 const FSlateBrush* SDockTab::GetTabIcon() const

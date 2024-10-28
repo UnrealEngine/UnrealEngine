@@ -2079,7 +2079,12 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 				PendingMainNonClosableTab = nullptr;
 				MainNonCloseableTabID = TabId;
 			}
-			
+
+			if (FGlobalTabmanager::Get()->GetShouldUseMiddleEllipsisForDockTabLabel())
+			{
+				NewTabWidget->SetTabLabelOverflowPolicy(ETextOverflowPolicy::MiddleEllipsis);
+			}
+
 			NewTabWidget->SetLayoutIdentifier(TabId);
 			NewTabWidget->ProvideDefaultLabel(Spawner->GetDisplayName().IsEmpty() ? FText::FromName(Spawner->TabType) : Spawner->GetDisplayName());
 			NewTabWidget->ProvideDefaultIcon(Spawner->GetIcon().GetIcon());
@@ -2588,6 +2593,16 @@ const TSharedRef<FGlobalTabmanager>& FGlobalTabmanager::Get()
 	//        All those modules are unloaded first, so unbinding the delegates will cause a problem.
 	static const TSharedRef<FGlobalTabmanager>* NeverDestroyGlobalTabManager = new TSharedRef<FGlobalTabmanager>( Instance );
 	return Instance;
+}
+
+bool FGlobalTabmanager::GetShouldUseMiddleEllipsisForDockTabLabel() const
+{
+	return bShouldUseMiddleEllipsisForDockTabLabel;
+}
+
+void FGlobalTabmanager::SetShouldUseMiddleEllipsisForDockTabLabel(const bool bInShouldUseMiddleEllipsis)
+{
+	bShouldUseMiddleEllipsisForDockTabLabel = bInShouldUseMiddleEllipsis;
 }
 
 FDelegateHandle FGlobalTabmanager::OnActiveTabChanged_Subscribe( const FOnActiveTabChanged::FDelegate& InDelegate )
