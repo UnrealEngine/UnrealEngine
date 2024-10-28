@@ -81,8 +81,8 @@ struct VTask : VValueObject
 		return Result;
 	}
 
-	COREUOBJECT_API void ResumeInTransaction(FRunningContext Context, VValue ResumeArgument);
-	COREUOBJECT_API void UnwindInTransaction(FRunningContext Context);
+	COREUOBJECT_API void Resume(FRunningContext Context, VValue ResumeArgument);
+	COREUOBJECT_API void Unwind(FRunningContext Context);
 
 	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);

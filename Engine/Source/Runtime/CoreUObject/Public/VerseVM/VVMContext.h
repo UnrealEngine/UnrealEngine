@@ -446,14 +446,6 @@ struct FAccessContext : FContext
 		GetImpl()->RunInNativeContext(FailureContext, PC, Frame, Task, F);
 	}
 
-	// Run the functor in a new transaction with a fresh native context (i.e. new failure context) stashed in this context
-	// TFunctor is ()->void
-	template <typename TFunctor>
-	void TransactInNewNativeContext(const TFunctor& F)
-	{
-		GetImpl()->TransactInNewNativeContext(F);
-	}
-
 protected:
 	friend struct FContextImpl;
 
@@ -552,27 +544,30 @@ struct FRunningContext : FAccessContext
 		CheckForHandshake([] {});
 	}
 
-	// Note: This is a good candidate for becoming an 'onEnterVerseVM' function
-	// but until more functionality is added it will stay named for what it does
+	// The entry point that all `C++` calls into Verse should go through
 	template <typename TFunctor>
-	void RunWithComputationWatchdog(TFunctor F)
+	void EnterVM(TFunctor F)
 	{
-		GetImpl()->StartComputationWatchdog();
-		F();
-		GetImpl()->PauseComputationWatchdog();
-	}
-
-	// Only runs the watchdog if we are top-level (ie: _NativeContext == nullptr)
-	template <typename TFunctor>
-	void MaybeRunWithComputationWatchdog(TFunctor F)
-	{
-		if (GetImpl()->_NativeContext)
+		const bool bTopLevel = GetImpl()->_NativeContext == nullptr;
+		if (bTopLevel)
 		{
-			F();
+			GetImpl()->StartComputationWatchdog();
+		}
+
+		if (AutoRTFM::IsTransactional())
+		{
+			GetImpl()->EnterVM(F);
 		}
 		else
 		{
-			RunWithComputationWatchdog(F);
+			AutoRTFM::TransactThenOpen([&] {
+				GetImpl()->EnterVM(F);
+			});
+		}
+
+		if (bTopLevel)
+		{
+			GetImpl()->PauseComputationWatchdog();
 		}
 	}
 
@@ -792,16 +787,14 @@ void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp
 }
 
 template <typename TFunctor>
-void FContextImpl::TransactInNewNativeContext(const TFunctor& F)
+void FContextImpl::EnterVM(const TFunctor& F)
 {
-	AutoRTFM::TransactThenOpen([&] {
-		FNativeContext NativeContext = MakeNewNativeContext();
-		TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
-		FRunningContext Context(this, EIsInHandshake::No);
-		_NativeContext->Start(Context);
-		F();
-		_NativeContext->Commit(Context);
-	});
+	FNativeContext NativeContext = MakeNewNativeContext();
+	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
+	FRunningContext Context(this, EIsInHandshake::No);
+	_NativeContext->Start(Context);
+	F();
+	_NativeContext->Commit(Context);
 }
 
 } // namespace Verse

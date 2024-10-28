@@ -415,11 +415,6 @@ struct FContextImpl
 	template <typename TFunctor>
 	void RunInNativeContext(VFailureContext*, const FOp*, VFrame*, VTask*, const TFunctor&);
 
-	// Run the functor in a new transaction with a fresh native context stashed in this context
-	// TFunctor is ()->void
-	template <typename TFunctor>
-	void TransactInNewNativeContext(const TFunctor& F);
-
 	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
 	void StopComputationWatchdog();
@@ -510,6 +505,9 @@ private:
 	COREUOBJECT_API void ClearManualStackScanRequestWhileHoldingLock();
 
 	COREUOBJECT_API FNativeContext MakeNewNativeContext();
+
+	template <typename TFunctor>
+	void EnterVM(const TFunctor& F);
 
 	template <typename Function>
 	static void AttachedOrDetachedDebuggerOrProfilerImpl(Function F);

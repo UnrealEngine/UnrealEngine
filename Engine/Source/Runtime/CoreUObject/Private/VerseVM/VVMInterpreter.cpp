@@ -3121,9 +3121,11 @@ public:
 		return NativeContext->FailureContext->bFailed ? FOpResult(FOpResult::Fail) : FOpResult(FOpResult::Return, ReturnSlot.Get(Context));
 	}
 
-	static void ResumeInTransaction(FRunningContext Context, VValue ResumeArgument, VTask& Task)
+	static void Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
 	{
-		// Normal resumption of a canceled task is a no-op.
+		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
+		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
+
 		if (Task.Phase != VTask::EPhase::Active)
 		{
 			return;
@@ -3135,50 +3137,42 @@ public:
 			UE_LOG(LogVerseVM, Display, TEXT("Resuming:"));
 		}
 
-		VFailureContext& FailureContext = VFailureContext::New(
-			Context,
-			/*Task*/ nullptr,
-			/*Parent*/ nullptr,
-			*Task.YieldFrame,
-			VValue(),
-			&StopInterpreterSentry);
 		Task.Resume(Context);
 
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
-			&FailureContext,
+			Context.NativeContext()->FailureContext,
 			&Task,
 			VValue::EffectDoneMarker());
-		AutoRTFM::TransactThenOpen([&] {
-			FailureContext.Transaction.Start(Context);
 
-			if (Task.NativeDefer)
-			{
-				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Task.NativeDefer(Context, &Task); });
-				Task.NativeDefer.Reset();
-				V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-			}
+		if (Task.NativeDefer)
+		{
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Task.NativeDefer(Context, &Task); });
+			Task.NativeDefer.Reset();
+			V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+		}
 
-			bool bExecute = true;
-			if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.CurrentSuspension))
-			{
-				Interpreter.Fail(*Interpreter.Failure);
-				bExecute = Interpreter.UnwindIfNeeded();
-			}
+		bool bExecute = true;
+		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.CurrentSuspension))
+		{
+			Interpreter.Fail(*Interpreter.Failure);
+			bExecute = Interpreter.UnwindIfNeeded();
+		}
 
-			if (bExecute)
-			{
-				Interpreter.Execute();
-			}
+		if (bExecute)
+		{
+			Interpreter.Execute();
+		}
 
-			V_DIE_IF(FailureContext.bFailed || FailureContext.Transaction.bHasAborted);
-			FailureContext.Transaction.Commit(Context);
-		});
+		V_DIE_IF(Interpreter.Failure->bFailed || Interpreter.Failure->Transaction.bHasAborted);
 	}
 
-	static void UnwindInTransaction(FRunningContext Context, VTask& Task)
+	static void Unwind(FRunningContext Context, VTask& Task)
 	{
+		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
+		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
+
 		V_DIE_UNLESS(Task.Phase == VTask::EPhase::CancelStarted && !Task.LastChild);
 
 		if (CVarTraceExecution.GetValueOnAnyThread())
@@ -3187,30 +3181,19 @@ public:
 			UE_LOG(LogVerseVM, Display, TEXT("Unwinding:"));
 		}
 
-		VFailureContext& FailureContext = VFailureContext::New(
-			Context,
-			/*Task*/ nullptr,
-			/*Parent*/ nullptr,
-			*Task.YieldFrame,
-			VValue(), // IncomingEffectToken doesn't matter here, since we bail out if we fail at the top level.
-			&StopInterpreterSentry);
 		Task.Resume(Context);
 
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
-			&FailureContext,
+			Context.NativeContext()->FailureContext,
 			&Task,
 			VValue::EffectDoneMarker());
-		AutoRTFM::TransactThenOpen([&] {
-			FailureContext.Transaction.Start(Context);
 
-			Interpreter.BeginUnwind(Interpreter.State.PC);
-			Interpreter.Execute();
+		Interpreter.BeginUnwind(Interpreter.State.PC);
+		Interpreter.Execute();
 
-			V_DIE_IF(FailureContext.bFailed || FailureContext.Transaction.bHasAborted);
-			FailureContext.Transaction.Commit(Context);
-		});
+		V_DIE_IF(Interpreter.Failure->bFailed || Interpreter.Failure->Transaction.bHasAborted);
 	}
 };
 
@@ -3235,14 +3218,14 @@ FOpResult VFunction::Invoke(FRunningContext Context, VValue Argument, TWriteBarr
 	return Result;
 }
 
-void VTask::ResumeInTransaction(FRunningContext Context, VValue ResumeArgument)
+void VTask::Resume(FRunningContext Context, VValue ResumeArgument)
 {
-	FInterpreter::ResumeInTransaction(Context, ResumeArgument, *this);
+	FInterpreter::Resume(Context, ResumeArgument, *this);
 }
 
-void VTask::UnwindInTransaction(FRunningContext Context)
+void VTask::Unwind(FRunningContext Context)
 {
-	FInterpreter::UnwindInTransaction(Context, *this);
+	FInterpreter::Unwind(Context, *this);
 }
 
 } // namespace Verse

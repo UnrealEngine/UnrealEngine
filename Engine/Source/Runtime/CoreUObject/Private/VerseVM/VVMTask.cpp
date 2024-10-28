@@ -182,7 +182,7 @@ FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 			V_YIELD();
 		}
 
-		Self->UnwindInTransaction(Context);
+		Self->Unwind(Context);
 	}
 
 	V_RETURN(GlobalFalse());
@@ -228,7 +228,7 @@ bool VTask::CancelChildren(FRunningContext Context)
 		}
 
 		V_DIE_UNLESS(Child == LastChild.Get());
-		Child->UnwindInTransaction(Context);
+		Child->Unwind(Context);
 	}
 
 	return true;
