@@ -103,7 +103,18 @@ public:
 		const bool bExplicitConstructor = true;
 		return TAttribute( InGetter, bExplicitConstructor );
 	}
-	
+
+	/**
+	 * Static: Creates an attribute that's pre-bound to the specified 'getter' delegate
+	 *
+	 * @param  InGetter		Delegate to bind
+	 */
+	[[nodiscard]] static TAttribute Create(FGetter&& InGetter)
+	{
+		const bool bExplicitConstructor = true;
+		return TAttribute(MoveTemp(InGetter), bExplicitConstructor);
+	}
+
 	/**
 	 * Creates an attribute by binding an arbitrary function that will be called to generate this attribute's value on demand. 
 	 * After binding, the attribute will no longer have a value that can be accessed directly, and instead the bound
@@ -486,6 +497,13 @@ private:
 		: Value()		
 		, bIsSet( true )
 		, Getter(InGetter)
+	{ }
+
+	/** Special explicit constructor for TAttribute::Create() */
+	TAttribute(FGetter&& InGetter, bool bExplicitConstructor)
+		: Value()
+		, bIsSet(true)
+		, Getter(MoveTemp(InGetter))
 	{ }
 
 	// We declare ourselves as a friend (templated using OtherType) so we can access members as needed
