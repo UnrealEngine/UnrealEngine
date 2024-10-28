@@ -161,6 +161,14 @@ namespace UE { namespace DDS
 		D3D10,	// Always write a D3D10-format .DDS file
 	};
 
+	// Mip data read modes
+	enum class EDDSReadMipMode
+	{
+		Full,
+		HeaderOnly,
+		HeaderWithMipInfo,
+	};
+
 	// Error codes
 	enum class EDDSError
 	{
@@ -286,11 +294,14 @@ namespace UE { namespace DDS
 		IMAGECORE_API bool IsValidTextureArray() const;
 		IMAGECORE_API bool IsValidTextureVolume() const;
 
+		UE_DEPRECATED(5.6, "This function is now deprecated, please use CreateFromDDSInMemory with EDDSReadMipMode instead.")
+		IMAGECORE_API static FDDSFile* CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError* OutError, bool bHeaderOnly);
+
 		// Used for loading from a DDS file image in memory.
 		// 
 		// On error, returns nullptr. If a non-null OutError is supplied, error information
 		// is written there.
-		IMAGECORE_API static FDDSFile* CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError* OutError=nullptr, bool bHeaderOnly = false);
+		IMAGECORE_API static FDDSFile* CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError* OutError=nullptr, EDDSReadMipMode InMipReadMode = EDDSReadMipMode::Full);
 		
 		// is this buffer a DDS ?
 		IMAGECORE_API static bool IsADDS(const uint8* InDDS, int64 InDDSSize);

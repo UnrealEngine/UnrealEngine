@@ -371,6 +371,25 @@ static void InitMip(FDDSMip* InMip, uint32 InWidth, uint32 InHeight, uint32 InDe
 	InMip->Data = 0;
 }
 
+static int64 InitMips(FDDSFile* InDDS, const FDXGIFormatInfo* InFormatInfo)
+{
+	int64 AllMipsSize = 0;
+	for (uint32 ArrayIndex = 0; ArrayIndex < InDDS->ArraySize; ++ArrayIndex)
+	{
+		for (uint32 MipIndex = 0; MipIndex < InDDS->MipCount; ++MipIndex)
+		{
+			FDDSMip* Mip = &InDDS->Mips[ArrayIndex * InDDS->MipCount + MipIndex];
+			uint32 MipWidth = MipDimension(InDDS->Width, MipIndex);
+			uint32 MipHeight = MipDimension(InDDS->Height, MipIndex);
+			uint32 MipDepth = MipDimension(InDDS->Depth, MipIndex);
+			InitMip(Mip, MipWidth, MipHeight, MipDepth, InFormatInfo);
+			AllMipsSize += Mip->DataSize;
+		}
+	}
+
+	return AllMipsSize;
+}
+
 EDDSError FDDSFile::Validate() const
 {
 	// Supported pixel format?
@@ -577,19 +596,7 @@ static EDDSError AllocateMips(FDDSFile* InDDS, const FDXGIFormatInfo* InFormatIn
 		// first pass, add up all sizes
 		//	then alloc it, second pass hand out all the pointers
 
-		int64 AllMipsSize = 0;
-		for (uint32 ArrayIndex = 0; ArrayIndex < InDDS->ArraySize; ++ArrayIndex) 
-		{
-			for (uint32 MipIndex = 0; MipIndex < InDDS->MipCount; ++MipIndex) 
-			{
-				FDDSMip* Mip = &InDDS->Mips[ArrayIndex * InDDS->MipCount + MipIndex];
-				uint32 MipWidth = MipDimension(InDDS->Width, MipIndex);
-				uint32 MipHeight = MipDimension(InDDS->Height, MipIndex);
-				uint32 MipDepth = MipDimension(InDDS->Depth, MipIndex);
-				InitMip(Mip, MipWidth, MipHeight, MipDepth, InFormatInfo);
-				AllMipsSize += Mip->DataSize;
-			}
-		}
+		int64 AllMipsSize = InitMips(InDDS, InFormatInfo);
 
 		InDDS->MipRawData.SetNumUninitialized(AllMipsSize);
 
@@ -748,8 +755,12 @@ int64 GetDDSHeaderMinimalSize()
 }
 
 
+FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError* OutError, bool bHeaderOnly)
+{
+	return CreateFromDDSInMemory(InDDS, InDDSSize, OutError, static_cast<EDDSReadMipMode>(bHeaderOnly));
+}
 
-/* static */ FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError *OutError, bool bHeaderOnly)
+/* static */ FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, EDDSError *OutError, EDDSReadMipMode InMipReadMode)
 {
 	// If no OutError passed in, redirect it to dummy storage on stack.
 	EDDSError DummyError;
@@ -804,9 +815,22 @@ int64 GetDDSHeaderMinimalSize()
 	FDDSFile* DDS = new FDDSFile();
 
 	*OutError = ParseHeader(DDS, &DDSHeader, &DDS10Header);
-	if (*OutError == EDDSError::OK && !bHeaderOnly)
+	if (*OutError == EDDSError::OK)
 	{
-		*OutError = ReadPayload(DDS, ReadCursor, ReadEnd);
+		if (InMipReadMode == UE::DDS::EDDSReadMipMode::Full)
+		{
+			*OutError = ReadPayload(DDS, ReadCursor, ReadEnd);
+		}
+		else if(InMipReadMode == UE::DDS::EDDSReadMipMode::HeaderWithMipInfo)
+		{
+			const FDXGIFormatInfo* FormatInfo = DXGIFormatGetInfo(DDS->DXGIFormat);
+
+			DDS->Mips.Empty();
+			DDS->Mips.SetNumZeroed(DDS->ArraySize * DDS->MipCount);
+
+			// Fill mips info without allocating storage
+			InitMips(DDS, FormatInfo);
+		}
 	}
 
 	if (*OutError != EDDSError::OK)

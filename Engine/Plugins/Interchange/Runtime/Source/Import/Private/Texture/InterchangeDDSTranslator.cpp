@@ -80,7 +80,8 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 		}
 
 		UE::DDS::EDDSError Error;
-		TUniquePtr<UE::DDS::FDDSFile> DDS = TUniquePtr<UE::DDS::FDDSFile>(UE::DDS::FDDSFile::CreateFromDDSInMemory(DDSSourceData.GetData(), DDSSourceData.Num(), &Error, bHeaderOnly));
+		const UE::DDS::EDDSReadMipMode MipReadMode = bHeaderOnly ? UE::DDS::EDDSReadMipMode::HeaderOnly : UE::DDS::EDDSReadMipMode::Full;
+		TUniquePtr<UE::DDS::FDDSFile> DDS = TUniquePtr<UE::DDS::FDDSFile>(UE::DDS::FDDSFile::CreateFromDDSInMemory(DDSSourceData.GetData(), DDSSourceData.Num(), &Error, MipReadMode));
 		if (!DDS.IsValid())
 		{
 			// NotADds is okay/expected , we try this on all image buffers
