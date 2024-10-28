@@ -3780,7 +3780,6 @@ private:
 	/**
 	 * Tests if all properties tagged with Replicate were registered in GetLifetimeReplicatedProps
 	 */
-	COREUOBJECT_API void ValidateRuntimeReplicationData();
 	COREUOBJECT_API void AssembleReferenceTokenStreamInternal(bool bForce = false);
 	COREUOBJECT_API void InternalCreateDefaultObjectWrapper() const;
 protected:

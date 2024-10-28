@@ -7,6 +7,7 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/MemoryLayoutUtil.h"
 #include "Net/Core/NetBitArray.h"
+#include "Net/Core/Misc/NetCVars.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/InternalPropertyReplicationState.h"
@@ -1995,7 +1996,7 @@ bool FPropertyReplicationStateDescriptorBuilder::IsSupportedProperty(FMemberProp
 	OutMemberProperty.ExternalSizeAndAlignment = { 0, 0 };
 
 	// Init traits
-	GetIrisPropertyTraits(OutMemberProperty, Property, Parameters. LifeTimeProperties, Parameters.InObjectClass);
+	GetIrisPropertyTraits(OutMemberProperty, Property, Parameters.LifeTimeProperties, Parameters.InObjectClass);
 	GetSerializerTraits(OutMemberProperty, Property, NetSerializerInfo, Parameters.bAllowFastArrayWithExtraReplicatedProperties);
 
 	// $IRIS: $TODO: Add property attribute to control how many changemask bits we want to use per property
@@ -2324,8 +2325,6 @@ EMemberPropertyTraits FPropertyReplicationStateDescriptorBuilder::GetFastArrayPr
 namespace UE::Net
 {
 
-const IConsoleVariable* FReplicationStateDescriptorBuilder::CVarReplicateCustomDeltaPropertiesInRepIndexOrder = nullptr;
-
 FReplicationStateDescriptorBuilder::FParameters::FParameters()
 : DescriptorRegistry(nullptr),
   ReplicationSystem(nullptr),
@@ -2636,18 +2635,38 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	{
 		IRIS_PROFILER_SCOPE(FReplicationStateDescriptorBuilder_GetLifeTimeProperties);
 
+		// Keep track of non user registered properties
+		FNetBitArray RegisteredProperty(InObjectClass->ClassReps.Num());
+
 		LifeTimePropertiesOriginalOrder.Reserve(InObjectClass->ClassReps.Num());
 		UObject* Object = InObjectClass->GetDefaultObject();
 		Object->GetLifetimeReplicatedProps(LifeTimePropertiesOriginalOrder);
 
 		// Lifetime properties aren't sorted and searching for a property with a specific RepIndex in the array is linear.
 		// Let's put them where we want them.
-		static_assert(TIsZeroConstructType<FLifetimeProperty>::Value, "Need to use SetNum() instead of SetNumZeroed()");
-		LifeTimeProperties.SetNumZeroed(InObjectClass->ClassReps.Num());
+		LifeTimeProperties.SetNum(InObjectClass->ClassReps.Num());
 		for (const FLifetimeProperty& LifetimeProperty : LifeTimePropertiesOriginalOrder)
 		{
 			LifeTimeProperties[LifetimeProperty.RepIndex] = LifetimeProperty;
+			RegisteredProperty.SetBit(LifetimeProperty.RepIndex);
 		}
+
+		RegisteredProperty.ForAllUnsetBits([&LifeTimeProperties, InObjectClass](uint32 Index)
+		{
+			LifeTimeProperties[Index].RepIndex = static_cast<uint16>(Index);
+
+			if (UE::Net::bAutoRegisterReplicatedProperties == false)
+			{
+				// Never replicate this property when auto-registration is disabled
+				LifeTimeProperties[Index].Condition = COND_Never;
+
+				if (UE::Net::bEnsureForMissingProperties)
+				{
+					ensureMsgf(false, TEXT("Property %s::%s (SourceClass: %s) was not registered in GetLifetimeReplicatedProps. This property will not be replicated. Use DISABLE_REPLICATED_PROPERTY if not replicating was intentional."), 
+							   *GetNameSafe(InObjectClass), *GetNameSafe(InObjectClass->ClassReps[Index].Property), *GetNameSafe(InObjectClass->ClassReps[Index].Property->GetOwnerClass()));
+				}
+			}
+		});
 	}
 
 	// For a UClass we split up our state into separate replication states based on common traits (Conditionals)
@@ -2827,10 +2846,8 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// We may have to re-order custom properties if there are more than one.
 	if (CustomProperties.Num() > 1)
 	{
-		InitCVarReplicateCustomDeltaPropertiesInRepIndexOrder();
-
-		// If CVarReplicateCustomDeltaPropertiesInRepIndexOrder is false then we use the GetLifetimeReplicatedPropsOrder instead, which is the RepLayout legacy behavior.
-		if (CVarReplicateCustomDeltaPropertiesInRepIndexOrder != nullptr && !CVarReplicateCustomDeltaPropertiesInRepIndexOrder->GetBool())
+		// If bReplicateCustomDeltaPropertiesInRepIndexOrder is false then we use the GetLifetimeReplicatedPropsOrder instead, which is the RepLayout legacy behavior.
+		if (!UE::Net::bReplicateCustomDeltaPropertiesInRepIndexOrder)
 		{
 			TArray<FPropertyReplicationStateDescriptorBuilder::FMemberProperty, TInlineAllocator<8>> NewCustomProperties;
 			NewCustomProperties.Reserve(CustomProperties.Num());
@@ -2882,15 +2899,6 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	}
 	
 	return CreatedDescriptors.Num();
-}
-
-void FReplicationStateDescriptorBuilder::InitCVarReplicateCustomDeltaPropertiesInRepIndexOrder()
-{
-	if (CVarReplicateCustomDeltaPropertiesInRepIndexOrder == nullptr)
-	{
-		CVarReplicateCustomDeltaPropertiesInRepIndexOrder = IConsoleManager::Get().FindConsoleVariable(TEXT("net.ReplicateCustomDeltaPropertiesInRepIndexOrder"));
-		ensureMsgf(CVarReplicateCustomDeltaPropertiesInRepIndexOrder != nullptr, TEXT("Unable to find cvar net.ReplicateCustomDeltaPropertiesInRepIndexOrder"));
-	}
 }
 
 }

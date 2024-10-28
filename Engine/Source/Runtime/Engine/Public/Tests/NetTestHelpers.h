@@ -5,7 +5,8 @@
 #include "HAL/Platform.h"
 #include "Engine/NetDriver.h"
 
-class APlayerController;
+#include "GameFramework/PlayerController.h"
+
 class IConsoleVariable;
 class UGameInstance;
 class UWorld;

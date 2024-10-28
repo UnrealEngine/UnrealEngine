@@ -279,6 +279,10 @@ public:
 	template<typename T>
 	void ForAllSetBits(T&& Functor) const;
 
+	/** Iterate over all the zero bits and invoke functor with signature void(uint32 BitIndex). */
+	template<typename T>
+	void ForAllUnsetBits(T&& Functor) const;
+
 	/** Iterate over all words and execute Functor, with signature void(uint32 BitIndex), for all set bits after executing WordOpFunctor */
 	template<typename T, typename V>
 	static void ForAllSetBits(const FNetBitArray& A, const FNetBitArray& B, T&& WordOpFunctor, V&& Functor);
@@ -496,6 +500,10 @@ public:
 	/** Iterate over all set bits and invoke functor with signature void(uint32 BitIndex). */
 	template <typename T>
 	void ForAllSetBits(T&& Functor) const;
+
+	/** Iterate over all the zero bits and invoke functor with signature void(uint32 BitIndex). */
+	template<typename T>
+	void ForAllUnsetBits(T&& Functor) const;
 
 	/** Iterate over all words and execute Functor, with signature void(uint32 BitIndex), for all set bits after executing WordOpFunctor */
 	template <typename T, typename V>
@@ -833,6 +841,32 @@ private:
 		{
 			StorageWordType CurrentWord = Storage[WordIt] & ((WordIt == LastWordIt) ? LastWordMask : ~0U);
 
+			// Test All bits in the CurrentWord and invoke functor if they are set
+			uint32 LocalBitIndex = CurrentBitIndex;
+			while (CurrentWord)
+			{
+				if (CurrentWord & 0x1)
+				{
+					Functor(LocalBitIndex);
+				}
+				CurrentWord >>= 1;
+				++LocalBitIndex;
+			}
+		}
+	}
+
+	template<typename T> static void ForAllUnsetBits(const StorageWordType* Storage, const uint32 WordCount, const uint32 BitCount, T&& Functor)
+	{
+		const StorageWordType LastWordMask = ~StorageWordType(0) >> (uint32(-int32(BitCount)) & (WordBitCount - 1));
+		const uint32 LastWordIt = WordCount - 1;
+
+		for (uint32 WordIt = 0, CurrentBitIndex = 0; WordIt < WordCount; ++WordIt, CurrentBitIndex += WordBitCount)
+		{
+			const StorageWordType WordMask = ((WordIt == LastWordIt) ? LastWordMask : ~0U);
+
+			// Flip bits to test the zero values
+			StorageWordType CurrentWord = ~Storage[WordIt] & WordMask;
+			
 			// Test All bits in the CurrentWord and invoke functor if they are set
 			uint32 LocalBitIndex = CurrentBitIndex;
 			while (CurrentWord)
@@ -1197,6 +1231,11 @@ template<typename T> inline void FNetBitArray::ForAllSetBits(T&& Functor) const
 	FNetBitArrayHelper::ForAllSetBits(Storage.GetData(), Storage.Num(), BitCount, Functor);
 }
 
+template<typename T> inline void FNetBitArray::ForAllUnsetBits(T&& Functor) const
+{
+	FNetBitArrayHelper::ForAllUnsetBits(Storage.GetData(), Storage.Num(), BitCount, Functor);
+}
+
 template <typename T, typename V> inline void FNetBitArray::ForAllSetBits(const FNetBitArray& A, const FNetBitArray& B, T&& WordOpFunctor, V&& Functor)
 {
 	UE_NETBITARRAY_CHECK(A.GetNumBits() == B.GetNumBits());
@@ -1442,6 +1481,12 @@ template<typename WordOpFunctor1, typename WordOpFunctor2> inline void FNetBitAr
 template<typename T> inline void FNetBitArrayView::ForAllSetBits(T&& Functor) const
 {
 	FNetBitArrayHelper::ForAllSetBits(Storage, WordCount, BitCount, Functor);
+}
+
+
+template<typename T> inline void FNetBitArrayView::ForAllUnsetBits(T&& Functor) const
+{
+	FNetBitArrayHelper::ForAllUnsetBits(Storage, WordCount, BitCount, Functor);
 }
 
 template <typename T, typename V>
