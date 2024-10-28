@@ -1777,7 +1777,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		&& bUseGBuffer
 		&& !bHasRayTracedOverlay;
 
-	bool bComputeLightGrid = false;
 	bool bAnyLumenEnabled = false;
 
 	// Virtual texturing isn't needed for depth prepass
@@ -1807,35 +1806,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		}
 #endif // RHI_RAYTRACING
 
+		if (!bHasRayTracedOverlay)
 		{
-			if (bUseGBuffer)
+			for (const FViewInfo& View : Views)
 			{
-				bComputeLightGrid = bRenderDeferredLighting;
+				bAnyLumenEnabled = bAnyLumenEnabled
+					|| GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
+					|| GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen;
 			}
-			else
-			{
-				bComputeLightGrid = ViewFamily.EngineShowFlags.Lighting;
-			}
-
-			if (!bHasRayTracedOverlay)
-			{
-				for (const FViewInfo& View : Views)
-				{
-					bAnyLumenEnabled = bAnyLumenEnabled
-						|| GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
-						|| GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen;
-				}
-			}
-
-			bComputeLightGrid |= (
-				bShouldRenderVolumetricFog ||
-				VolumetricCloudWantsToSampleLocalLights(Scene, ViewFamily.EngineShowFlags) ||
-				ViewFamily.ViewMode != VMI_Lit ||
-				bAnyLumenEnabled ||
-				VirtualShadowMapArray.IsEnabled() ||
-				ShouldVisualizeLightGrid() ||
-				ShouldRenderLocalFogVolume(Scene, ViewFamily)); // Needed when accessing forward light data for the directional light
-			bComputeLightGrid &= !ViewFamily.EngineShowFlags.PathTracing;
 		}
 
 		{
@@ -2282,7 +2260,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			RDG_GPU_STAT_SCOPE(GraphBuilder, SortLights);
 
 			GatherAndSortLightsTask.Wait();
-			ComputeLightGridOutput = GatherLightsAndComputeLightGrid(GraphBuilder, bComputeLightGrid, *SortedLightSet);
+			ComputeLightGridOutput = GatherLightsAndComputeLightGrid(GraphBuilder, /*bComputeLightGrid*/ ViewFamily.EngineShowFlags.Lighting && !ViewFamily.EngineShowFlags.PathTracing, *SortedLightSet);
 
 			CSV_CUSTOM_STAT(LightCount, All,  float(SortedLightSet->SortedLights.Num()), ECsvCustomStatOp::Set);
 			CSV_CUSTOM_STAT(LightCount, Batched, float(SortedLightSet->UnbatchedLightStart), ECsvCustomStatOp::Set);
