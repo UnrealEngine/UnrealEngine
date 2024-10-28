@@ -11,6 +11,17 @@
 
 class UWorld;
 
+namespace Chaos
+{
+	enum class EQueryInfo : uint8;
+	enum class EThreadQueryContext;
+
+	struct FCommonQueryData;
+	struct FOverlapQueryData;
+	struct FRayQueryData;
+	struct FSweepQueryData;
+}
+
 struct FGenericPhysicsInterface
 {
 	/** Trace a ray against the world and return if a blocking hit is found */
@@ -107,5 +118,19 @@ namespace Chaos::Private
 		*  Falls back to a raycast is the query radius is less than or equal to zero.
 		*/
 		static ENGINE_API bool SpherecastMulti(const UWorld* World, float QueryRadius, TArray<FHitResult>& OutHits, FVector Start, FVector End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+	};
+
+	// This is for internal use so that the QueryInterface API can resume queries.
+	struct FQueryInterface_Internal
+	{
+		static bool Overlap(const EQueryInfo InfoType, const EThreadQueryContext ThreadContext, const UWorld* World, const FOverlapQueryData& OverlapData, const FCommonQueryData& CommonData, TArray<FOverlapResult>& OutOverlaps);
+
+		static bool RaycastTest(const EThreadQueryContext ThreadContext, const UWorld* World, const FRayQueryData& RayData, const FCommonQueryData& CommonData, FHitResult& OutHits);
+		static bool RaycastSingle(const EThreadQueryContext ThreadContext, const UWorld* World, const FRayQueryData& RayData, const FCommonQueryData& CommonData, FHitResult& OutHits);
+		static bool RaycastMulti(const EThreadQueryContext ThreadContext, const UWorld* World, const FRayQueryData& RayData, const FCommonQueryData& CommonData, TArray<FHitResult>& OutHits);
+
+		static bool SweepTest(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, FHitResult& OutHits);
+		static bool SweepSingle(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, FHitResult& OutHits);
+		static bool SweepMulti(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, TArray<FHitResult>& OutHits);
 	};
 }

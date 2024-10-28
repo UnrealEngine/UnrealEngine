@@ -21,6 +21,7 @@
 #include "EngineDefines.h"
 #include "Engine/PendingNetGame.h"
 #include "Engine/LatentActionManager.h"
+#include "Physics/PhysicsQueryHandler.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "Particles/WorldPSCPool.h"
 #include "Containers/SortedMap.h"
@@ -900,6 +901,10 @@ class ENGINE_API UWorld final : public UObject, public FNetworkNotify
 	/** Instance of this world's game-specific physics collision handler */
 	UPROPERTY(Transient)
 	TObjectPtr<class UPhysicsCollisionHandler>				PhysicsCollisionHandler;
+
+	/** Instance of this world's game-specific physics query handler */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPhysicsQueryHandler>				    PhysicsQueryHandler;
 
 	/** Array of any additional objects that need to be referenced by this world, to make sure they aren't GC'd */
 	UPROPERTY(Transient)
