@@ -185,8 +185,6 @@ namespace mu
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		UE_LOG(LogMutableCore, Log, TEXT("Forcing a working memory clear."));
-
 		// rom caches
 		for (FWorkingMemoryManager::FModelCacheEntry& ModelCache : m_pD->WorkingMemoryManager.CachePerModel)
 		{
