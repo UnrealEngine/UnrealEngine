@@ -29,7 +29,6 @@ public:
 	{
 	}
 
-
 	virtual ~FOnlineErrorDetails() {}
 
 	virtual FString GetFriendlyErrorCode(const FOnlineError&) const override
@@ -48,6 +47,10 @@ public:
 	}
 
 protected:
+	FOnlineErrorDetails()
+	{
+	}
+
 	FString FriendlyErrorCode;
 	FString LogString;
 	FText Text;

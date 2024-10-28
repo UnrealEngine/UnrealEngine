@@ -43,6 +43,7 @@ ONLINESERVICESINTERFACE_API uint64 ErrorCodeValue(ErrorCodeType ErrorCode);
 
 // define an error category
 #define UE_ONLINE_ERROR_CATEGORY(Name, InSystem, Value, Description) \
+namespace ErrorCode { namespace Category { static constexpr int Category_Value_##Value##_Is_Taken_In_##InSystem = 0; } }\
 namespace ErrorCode { namespace Category { static constexpr int Name = Value; } }\
 namespace ErrorCode { namespace Category { static constexpr int Name##_System = UE::Online::Errors::ErrorCode::System::InSystem; } }  
 
