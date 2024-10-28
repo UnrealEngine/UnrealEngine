@@ -145,8 +145,6 @@ struct FNiagaraScriptExecutionContextBase
 
 	TArray<FNiagaraDataSetExecutionInfo, TInlineAllocator<2>> DataSetInfo;
 
-	static uint32 TickCounter;
-
 	/** The script type this context is for. Allows us to access the correct per instance function table on the system instance. */
 	ENiagaraSystemSimulationScript ScriptType;
 

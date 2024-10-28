@@ -16,8 +16,6 @@ DECLARE_CYCLE_STAT(TEXT("Rebind DInterface Func Table"), STAT_NiagaraRebindDataI
 	
 	//Internal constants - only needed for non-GPU sim
 
-uint32 FNiagaraScriptExecutionContextBase::TickCounter = 0;
-
 static int32 GbExecVMScripts = 1;
 static FAutoConsoleVariableRef CVarNiagaraExecVMScripts(
 	TEXT("fx.ExecVMScripts"),
@@ -221,8 +219,6 @@ bool FNiagaraScriptExecutionContextBase::Execute(class FNiagaraSystemInstance* I
 		DataSetInfo.Reset();
 		return true;
 	}
-
-	++TickCounter;//Should this be per execution?
 
 	DIStageTickHandler.PreStageTick(Instance, DeltaSeconds);
 
