@@ -18,6 +18,7 @@ import { StepsPanelV2 } from "./JobDetailViewSteps";
 import { SummaryPanel } from "./JobDetailViewSummary";
 import { JobOperations } from "./JobOperationsBar";
 import { StepDetailView } from "./StepDetailView";
+import userInactivity from "horde/backend/UserInactivity";
 
 class BreadcrumbDataView extends JobDataView {
 
@@ -398,8 +399,17 @@ export const JobDetailViewV2: React.FC = () => {
 
    useEffect(() => {
 
-      // reload the page once an hour
-      const interval = setInterval(() => location.reload(), 3600000);
+      function reloadPage() {
+
+         // If haven't touched page in 10 minutes reload it
+         if (userInactivity.getSecondsSinceLastActivity() > 600) {
+            location.reload();
+         }
+
+      }
+
+      // reload the page once every 2 hours of inactivity
+      const interval = setInterval(() => reloadPage(), 3600000 * 2);
 
       return () => {
          clearInterval(interval);

@@ -11,7 +11,8 @@ class UserInactivity {
     }
 
     start() {
-        // Not listening for 'mousemove' as it's fired a lot and can affect performance
+        
+        window.addEventListener('mousemove', this.eventHandler);
         window.addEventListener('mouseenter', this.eventHandler);
         window.addEventListener('mouseleave', this.eventHandler);
         window.addEventListener('touchstart', this.eventHandler);
