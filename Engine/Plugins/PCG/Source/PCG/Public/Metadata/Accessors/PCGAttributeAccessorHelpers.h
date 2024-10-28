@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -12,17 +13,16 @@
 #include "UObject/NameTypes.h"
 
 enum class EPCGExtraProperties : uint8;
+struct FPCGContext;
+struct FPCGDataCollection;
+struct FPCGSettingsOverridableParam;
+class FProperty;
 class IPCGAttributeAccessor;
 class IPCGAttributeAccessorKeyIterator;
 class IPCGAttributeAccessorKeys;
-class FProperty;
 class UClass;
 class UPCGData;
 class UStruct;
-struct FPCGAttributePropertySelector;
-struct FPCGDataCollection;
-struct FPCGSettingsOverridableParam;
-
 
 namespace PCGAttributeAccessorHelpers
 {
@@ -92,6 +92,89 @@ namespace PCGAttributeAccessorHelpers
 
 	PCG_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
 	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
+
+	/** 
+	 * Utility function to create the accessor and keys and extract all the values for all the keys. Also, automatically resolve the selector for @Last.
+	 *
+	 * @param InData      Input data to extract the value from. Will also be used to resolve @Last on the selector.
+	 * @param InSelector  Selector to know which value to extract. Will be resolved if it is @Last.
+	 * @param OutArray    Output array where the values will be written.
+	 * @param Context     Optional context for logging. Can be null.
+	 * @param GetFlags    Flags for the get accessor. By default, is broadcast and constructible.
+	 * @return true if it succeeded.
+	 */
+	template <typename T, typename AllocatorType>
+	bool ExtractAllValues(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<T, AllocatorType>& OutArray, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
+	{
+		// TODO: Provide a version that take advantage of compressed attributes (Keys + Values)
+		
+		const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
+
+		TUniquePtr<const IPCGAttributeAccessor> Accessor = CreateConstAccessor(InData, Selector);
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = CreateConstKeys(InData, Selector);
+		if (!Accessor.IsValid() || !Keys.IsValid())
+		{
+			PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
+			return false;
+		}
+			
+		if constexpr (std::is_trivially_copyable_v<T>)
+		{
+			OutArray.SetNumUninitialized(Keys->GetNum());
+		}
+		else
+		{
+			OutArray.SetNum(Keys->GetNum());
+		}
+
+		if (!Accessor->GetRange<T>(OutArray, 0, *Keys, GetFlags))
+		{
+			PCGLog::Metadata::LogFailToGetAttributeError<T>(Selector, Accessor.Get(), Context);
+			return false;
+		}
+
+		return true;
+	}
+	
+	/** 
+	 * Utility function to create the accessor and keys and write all the values for all the keys coming from InValues. Also, automatically resolve the selector for @Last.
+	 *
+	 * @param OutputData      Input data to extract the value from. Will also be used to resolve @Source on the selector.
+	 * @param OutputSelector  Selector to know which value to write to. Will be resolved if it is @Source.
+	 * @param InValues        Input view where the values will be read from. InValues MUST be the same size as the keys that will be created by CreateKeys on the OutputData. 
+	 * @param SourceSelector  Optional source selector for @Source resolve. Can be null.
+	 * @param Context         Optional context for logging. Can be null.
+	 * @param SetFlags        Flags for the set accessor. By default, is broadcast and constructible.
+	 * @return true if it succeeded.
+	 */
+	template <typename T>
+	bool WriteAllValues(UPCGData* OutputData, const FPCGAttributePropertyOutputSelector& OutputSelector, TArrayView<const T> InValues, const FPCGAttributePropertyInputSelector* SourceSelector = nullptr, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags SetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
+	{
+		// TODO: Provide a version that take advantage of compressed attributes (Keys + Values)
+		
+		const FPCGAttributePropertyOutputSelector Selector = OutputSelector.CopyAndFixSource(SourceSelector, OutputData);
+
+		TUniquePtr<IPCGAttributeAccessor> Accessor = CreateAccessor(OutputData, Selector);
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = CreateKeys(OutputData, Selector);
+		if (!Accessor.IsValid() || !Keys.IsValid())
+		{
+			PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
+			return false;
+		}
+
+		if (!ensureMsgf(Keys->GetNum() == InValues.GetNum(), TEXT("Number of values passed (%d) mismatches with the number of keys (%d)"), Keys->GetNum(), InValues.GetNum()))
+		{
+			return false;
+		}
+
+		if (!Accessor->SetRange<T>(InValues, 0, *Keys, SetFlags))
+		{
+			PCGLog::Metadata::LogFailToSetAttributeError<T>(Selector, Accessor.Get(), Context);
+			return false;
+		}
+
+		return true;
+	}
 
 	namespace Private
 	{

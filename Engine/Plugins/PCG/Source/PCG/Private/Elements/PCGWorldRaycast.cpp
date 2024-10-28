@@ -57,6 +57,8 @@ TArray<FPCGPinProperties> UPCGWorldRaycastElementSettings::InputPinProperties() 
 	BoundingShapeInputPin.Tooltip = LOCTEXT("BoundingShapeInputPinTooltip", "All projected points must be contained within this shape. If this input is omitted then bounds will be taken from the actor so that points are contained within actor bounds.");
 #endif // WITH_EDITOR
 
+	WorldQueryParams.AddFilterPinIfNeeded(PinProperties);
+
 	return PinProperties;
 }
 
@@ -70,6 +72,22 @@ FPCGElementPtr UPCGWorldRaycastElementSettings::CreateElement() const
 	return MakeShared<FPCGWorldRaycastElement>();
 }
 
+#if WITH_EDITOR
+EPCGChangeType UPCGWorldRaycastElementSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType Result = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGWorldRaycastElementSettings, WorldQueryParams) &&
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FPCGWorldCommonQueryParams, ActorFilterFromInput))
+	{
+		// This can add/remove a pin, so we need a structural change
+		Result |= EPCGChangeType::Structural;
+	}
+
+	return Result;
+}
+#endif // WITH_EDITOR
+
 bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 	ContextType* Context = static_cast<ContextType*>(InContext);
@@ -79,8 +97,9 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	const TArray<FPCGTaggedData> OriginsInputData = Context->InputData.GetInputsByPin(PCGWorldRaycastElementConstants::OriginsInputLabel);
 	const TArray<FPCGTaggedData> EndPointsInputData = Context->InputData.GetInputsByPin(PCGWorldRaycastElementConstants::EndPointsInputLabel);
+	const TArray<FPCGTaggedData> FilterActorInputData = Context->InputData.GetInputsByPin(PCGWorldRayHitConstants::FilterActorPinLabel);
 
-	const EPCGTimeSliceInitResult ExecutionInitResult = Context->InitializePerExecutionState([&OriginsInputData, &EndPointsInputData, Settings](ContextType* Context, ExecStateType& OutState)
+	const EPCGTimeSliceInitResult ExecutionInitResult = Context->InitializePerExecutionState([&OriginsInputData, &EndPointsInputData, &FilterActorInputData, Settings](ContextType* Context, ExecStateType& OutState)
 	{
 		// With no origins data, early out
 		if (OriginsInputData.IsEmpty())
@@ -105,6 +124,12 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidEndPointDataCount", "End point input data count must match the Origins input data count."), Context);
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
+		
+		if (FilterActorInputData.Num() > 1 && FilterActorInputData.Num() != OriginsInputData.Num())
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidFilterActorInputCount", "Filter Actor input data count must be 1 or match the Origins input data count."), Context);
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
 
 		OutState.CollisionQueryParams.bTraceComplex = Settings->WorldQueryParams.bTraceComplex;
 		OutState.CollisionQueryParams.bReturnPhysicalMaterial = Settings->WorldQueryParams.bGetReferenceToPhysicalMaterial;
@@ -119,44 +144,33 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	Context->InitializePerIterationStates(OriginsInputData.Num(), [Context, Settings, OriginsInputData, EndPointsInputData](IterStateType& OutState, const ExecStateType&, int32 Index)
+	Context->InitializePerIterationStates(OriginsInputData.Num(), [Context, Settings, &OriginsInputData, &EndPointsInputData, &FilterActorInputData](IterStateType& OutState, const ExecStateType&, int32 Index)
 	{
 		const UPCGData* OriginsData = OriginsInputData[Index].Data;
+		const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[Index % FilterActorInputData.Num()].Data : nullptr;
 
 		// Accept only point or param data
-		if (!OriginsData || !OriginsData->ConstMetadata())
+		if (!OriginsData || (!OriginsData->IsA<UPCGPointData>() && !OriginsData->IsA<UPCGParamData>()))
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoDataFoundOnOriginsInput", "No valid data found on Origins input {0}"), Index), Context);
+			PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, PCGWorldRaycastElementConstants::OriginsInputLabel, Context);
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		// Given a selector, will populate a given array view with attributes
-		auto CacheArray = [Settings, Context]<typename Type>(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<Type>& OutArray)
+		// Accept only point or param data
+		if (FilterActorsData && !FilterActorsData->IsA<UPCGPointData>() && !FilterActorsData->IsA<UPCGParamData>())
 		{
-			const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
+			PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, PCGWorldRayHitConstants::FilterActorPinLabel, Context);
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
 
-			TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InData, Selector);
-			TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, Selector);
-			if (!Accessor.IsValid() || !Keys.IsValid())
-			{
-				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("AttributeDoesNotExist", "Attribute/property '{0}' does not exist - skipped."), Selector.GetDisplayText()), Context);
-				return false;
-			}
-
-			OutArray.Empty();
-			OutArray.SetNumUninitialized(Keys->GetNum());
-
-			if (!Accessor->GetRange<Type>(OutArray, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible))
-			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidAttributeValues", "Could not get the range of values for attribute/property '{0}'."), Selector.GetDisplayText()), Context);
-				return false;
-			}
-
-			return true;
-		};
+		// --- Gather filtered actors ---
+		if (!Settings->WorldQueryParams.ExtractActorFiltersIfNeeded(FilterActorsData, OutState.CachedFilterActors, Context))
+		{
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
 
 		// --- Find the ray origin ---
-		if (!CacheArray(OriginsData, Settings->OriginInputAttribute, OutState.CachedRayOrigins))
+		if (!PCGAttributeAccessorHelpers::ExtractAllValues(OriginsData, Settings->OriginInputAttribute, OutState.CachedRayOrigins, Context))
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
@@ -173,7 +187,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 			}
 
 			TArray<FVector> EndPoints;
-			if (!CacheArray(EndPointsData, Settings->EndPointAttribute, EndPoints))
+			if (!PCGAttributeAccessorHelpers::ExtractAllValues(EndPointsData, Settings->EndPointAttribute, EndPoints, Context))
 			{
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
@@ -200,9 +214,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 		else if (Settings->bOverrideRayDirections) // Use a selector to determine the (non-normalized) directions
 		{
-			const FPCGAttributePropertyInputSelector DirectionSelector = Settings->RayDirectionAttribute.CopyAndFixLast(OriginsData);
-
-			if (!CacheArray(OriginsData, DirectionSelector, OutState.CachedRayVectors))
+			if (!PCGAttributeAccessorHelpers::ExtractAllValues(OriginsData, Settings->RayDirectionAttribute, OutState.CachedRayVectors, Context))
 			{
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
@@ -234,7 +246,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 			{
 				const FPCGAttributePropertyInputSelector LengthSelector = Settings->RayLengthAttribute.CopyAndFixLast(OriginsData);
 
-				if (!CacheArray(OriginsData, LengthSelector, OutState.CachedRayLengths))
+				if (!PCGAttributeAccessorHelpers::ExtractAllValues(OriginsData, LengthSelector, OutState.CachedRayLengths, Context))
 				{
 					return EPCGTimeSliceInitResult::NoOperation;
 				}
@@ -333,7 +345,7 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 
 			TArray<FHitResult> Hits;
 			World->LineTraceMultiByObjectType(Hits, Origin, Origin + RayVector, ExecState.CollisionObjectQueryParams, ExecState.CollisionQueryParams);
-			const TOptional<FHitResult>& HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&WorldQueryParams, Context->SourceComponent, Hits);
+			const TOptional<FHitResult>& HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&WorldQueryParams, Context->SourceComponent, Hits, IterState.CachedFilterActors);
 
 			// If there's a hit, and it's within bounds, keep the point
 			if (HitResult.IsSet() && (Settings->bUnbounded || PCGHelpers::IsInsideBounds(ExecState.Bounds, HitResult.GetValue().ImpactPoint)))

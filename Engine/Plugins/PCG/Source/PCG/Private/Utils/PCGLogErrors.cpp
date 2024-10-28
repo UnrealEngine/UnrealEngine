@@ -44,11 +44,13 @@ namespace PCGLog::Metadata
 {
 	namespace Format
 	{
-		const FTextFormat CreateAccessorFailure = LOCTEXT("CreateAccessorFailure", "Couldn't create accessor. Attribute '{0}' was not found.");
-		const FTextFormat CreateAttributeFailure = LOCTEXT("CreateAttributeFailure", "Couldn't create attribute '{0}' of type '{1}'.");
-		const FTextFormat GetAttributeFailure = LOCTEXT("GetAttributeFailure", "Couldn't retrieve attribute '{0}' value.");
-		const FTextFormat GetTypedAttributeFailure = LOCTEXT("GetTypedAttributeFailure", "Couldn't retrieve attribute '{0}' value. Expected type: {1}, Actual Type: {2}.");
-		const FTextFormat GetTypedAttributeFailureNoAccessor = LOCTEXT("GetTypedAttributeFailureNoAccessor", "Couldn't retrieve attribute '{0}' value of type: '{1}.");
+		const FTextFormat CreateAccessorFailure = LOCTEXT("CreateAccessorFailure", "Could not create accessor. Attribute '{0}' was not found.");
+		const FTextFormat CreateAttributeFailure = LOCTEXT("CreateAttributeFailure", "Could not create attribute '{0}' of type '{1}'.");
+		const FTextFormat GetAttributeFailure = LOCTEXT("GetAttributeFailure", "Could not retrieve attribute '{0}' value.");
+		const FTextFormat GetTypedAttributeFailure = LOCTEXT("GetTypedAttributeFailure", "Could not retrieve attribute '{0}' value. Expected type: {1}, Actual Type: {2}.");
+		const FTextFormat GetTypedAttributeFailureNoAccessor = LOCTEXT("GetTypedAttributeFailureNoAccessor", "Could not retrieve attribute '{0}' value of type: '{1}.");
+		const FTextFormat SetTypedAttributeFailure = LOCTEXT("SetTypedAttributeFailure", "Could not set value in attribute '{0}'. Attribute type: {1}, Value Type: {2}.");
+		const FTextFormat SetTypedAttributeFailureNoAccessor = LOCTEXT("SetTypedAttributeFailureNoAccessor", "Could not set value in attribute '{0}' value of type: '{1}.");
 		const FTextFormat IncomparableTypesFailure = LOCTEXT("IncomparableTypesFailure", "Attributes '{0}' and '{1}' are incomparable. Ensure they are either of the same or compatible types.");
 	}
 

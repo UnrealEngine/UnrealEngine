@@ -40,6 +40,8 @@ namespace PCGLog
 			PCG_API extern const FTextFormat CreateAttributeFailure;
 			PCG_API extern const FTextFormat GetTypedAttributeFailure;
 			PCG_API extern const FTextFormat GetTypedAttributeFailureNoAccessor;
+			PCG_API extern const FTextFormat SetTypedAttributeFailure;
+			PCG_API extern const FTextFormat SetTypedAttributeFailureNoAccessor;
 		}
 
 		// Errors
@@ -85,6 +87,31 @@ namespace PCGLog
 		void LogFailToGetAttributeError(const FPCGAttributePropertySelector& Selector, const IPCGAttributeAccessor* Accessor, const FPCGContext* InContext = nullptr)
 		{
 			return LogFailToGetAttributeError<T>(Selector.GetDisplayText(), Accessor, InContext);
+		}
+		
+		template <typename T>
+		void LogFailToSetAttributeError(const FText& AttributeName, const IPCGAttributeAccessor* Accessor, const FPCGContext* InContext = nullptr)
+		{
+			if (Accessor)
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(Format::SetTypedAttributeFailure, AttributeName, PCG::Private::GetTypeNameText(Accessor->GetUnderlyingType()), PCG::Private::GetTypeNameText<T>()), InContext);
+			}
+			else
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(Format::SetTypedAttributeFailureNoAccessor, AttributeName, PCG::Private::GetTypeNameText<T>()), InContext);
+			}
+		}
+
+		template <typename T>
+		void LogFailToSetAttributeError(FName AttributeName, const IPCGAttributeAccessor* Accessor, const FPCGContext* InContext = nullptr)
+		{
+			LogFailToSetAttributeError<T>(FText::FromName(AttributeName), Accessor, InContext);
+		}
+
+		template <typename T>
+		void LogFailToSetAttributeError(const FPCGAttributePropertySelector& Selector, const IPCGAttributeAccessor* Accessor, const FPCGContext* InContext = nullptr)
+		{
+			return LogFailToSetAttributeError<T>(Selector.GetDisplayText(), Accessor, InContext);
 		}
 	}
 

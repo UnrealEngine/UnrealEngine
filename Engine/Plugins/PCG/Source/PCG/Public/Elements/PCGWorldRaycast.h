@@ -33,6 +33,9 @@ protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
+#endif // WITH_EDITOR
 	//~End UPCGSettings interface
 
 public:
@@ -99,6 +102,7 @@ namespace FPCGWorldRaycast
 		TArray<FVector> CachedRayOrigins;
 		TArray<FVector> CachedRayVectors;
 		TArray<double> CachedRayLengths;
+		TArray<TSoftObjectPtr<AActor>> CachedFilterActors;
 	};
 }
 

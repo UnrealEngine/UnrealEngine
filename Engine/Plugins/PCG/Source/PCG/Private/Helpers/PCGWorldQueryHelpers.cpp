@@ -10,6 +10,7 @@
 #include "Helpers/PCGHelpers.h"
 
 #include "LandscapeProxy.h"
+#include "Algo/AnyOf.h"
 #include "Components/BrushComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/HitResult.h"
@@ -38,7 +39,8 @@ namespace PCGWorldQueryHelpers
 	bool FilterCommonQueryResults(
 		const FPCGWorldCommonQueryParams* QueryParams,
 		const UPrimitiveComponent* TriggeredComponent,
-		const TWeakObjectPtr<UPCGComponent> OriginatingComponent)
+		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
+		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
 	{
 		check(QueryParams && TriggeredComponent);
 
@@ -73,26 +75,52 @@ namespace PCGWorldQueryHelpers
 		}
 
 		// Additional filter as provided in the QueryParams base class
-		if (QueryParams->ActorTagFilter != EPCGWorldQueryFilterByTag::NoTagFilter)
+		if (QueryParams->ActorTagFilter != EPCGWorldQueryFilter::None
+			|| QueryParams->ActorClassFilter != EPCGWorldQueryFilter::None
+			|| QueryParams->ActorFilterFromInput != EPCGWorldQueryFilter::None)
 		{
-			if (AActor* Actor = TriggeredComponent->GetOwner())
+			AActor* Actor = TriggeredComponent->GetOwner();
+			if (!Actor)
 			{
-				bool bFoundMatch = false;
-				for (const FName& Tag : Actor->Tags)
-				{
-					if (QueryParams->ParsedActorTagsList.Contains(Tag))
-					{
-						bFoundMatch = true;
-						break;
-					}
-				}
-
-				if (bFoundMatch != (QueryParams->ActorTagFilter == EPCGWorldQueryFilterByTag::IncludeTagged))
-				{
-					return false;
-				}
+				return false;
 			}
-			else if (QueryParams->ActorTagFilter == EPCGWorldQueryFilterByTag::IncludeTagged)
+			
+			bool bSoftInclude = false;
+			bool bHasIncludeFilter = false;
+			bool bHardExclude = false;
+
+			// Exclude and requires will force the exclude if the criteria doesn't match (Hard exclude)
+			// Include and requires will have a soft include if the criteria does match
+			// Also keep track if we have an include filter. If we didn't, and we have not a hard exclude, it should be included (if we had just exclude filters).
+			auto UpdateIncludeExcludeStates = [&bSoftInclude, &bHardExclude, &bHasIncludeFilter](const EPCGWorldQueryFilter Filter, const bool bFoundMatch)
+			{
+				bHardExclude |= ((Filter == EPCGWorldQueryFilter::Exclude && bFoundMatch) || (Filter == EPCGWorldQueryFilter::Require && !bFoundMatch));
+				
+				const bool bIsIncludeFilter = (Filter == EPCGWorldQueryFilter::Include) || (Filter == EPCGWorldQueryFilter::Require);
+				bSoftInclude |= (bIsIncludeFilter && bFoundMatch);
+				bHasIncludeFilter |= bIsIncludeFilter;
+			};
+
+			if (QueryParams->ActorTagFilter != EPCGWorldQueryFilter::None)
+			{
+				const bool bFoundMatch = Algo::AnyOf(Actor->Tags, [QueryParams](const FName Tag) { return QueryParams->ParsedActorTagsList.Contains(Tag); });
+				UpdateIncludeExcludeStates(QueryParams->ActorTagFilter, bFoundMatch);
+			}
+
+			// No need to check if we already know we are going to discard it.
+			if (!bHardExclude && QueryParams->ActorClassFilter != EPCGWorldQueryFilter::None)
+			{
+				const bool bFoundMatch = Actor->GetClass() && Actor->GetClass()->IsChildOf(QueryParams->ActorClass);
+				UpdateIncludeExcludeStates(QueryParams->ActorClassFilter, bFoundMatch);
+			}
+
+			if (!bHardExclude && QueryParams->ActorFilterFromInput != EPCGWorldQueryFilter::None)
+			{
+				const bool bFoundMatch = Algo::AnyOf(FilteredActorReferences, [Actor](const TSoftObjectPtr<AActor>& ActorRef) { return ActorRef == Actor; });
+				UpdateIncludeExcludeStates(QueryParams->ActorFilterFromInput, bFoundMatch);
+			}
+
+			if (bHardExclude || (!bSoftInclude && bHasIncludeFilter))
 			{
 				return false;
 			}
@@ -119,7 +147,8 @@ namespace PCGWorldQueryHelpers
 	TOptional<FHitResult> FilterRayHitResults(
 		const FPCGWorldRaycastQueryParams* QueryParams,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
-		const TArray<FHitResult>& HitResults)
+		const TArray<FHitResult>& HitResults,
+		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
 	{
 		check(QueryParams);
 
@@ -127,7 +156,7 @@ namespace PCGWorldQueryHelpers
 		{
 			const UPrimitiveComponent* HitComponent = Hit.GetComponent();
 
-			if (!FilterCommonQueryResults(QueryParams, HitComponent, OriginatingComponent))
+			if (!FilterCommonQueryResults(QueryParams, HitComponent, OriginatingComponent, FilteredActorReferences))
 			{
 				continue;
 			}
@@ -151,7 +180,8 @@ namespace PCGWorldQueryHelpers
 	TOptional<FOverlapResult> FilterOverlapResults(
 		const FPCGWorldVolumetricQueryParams* QueryParams,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
-		const TArray<FOverlapResult>& OverlapResults)
+		const TArray<FOverlapResult>& OverlapResults,
+		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
 	{
 		check(QueryParams);
 
@@ -159,7 +189,7 @@ namespace PCGWorldQueryHelpers
 		{
 			const UPrimitiveComponent* OverlappedComponent = Overlap.GetComponent();
 
-			if (!FilterCommonQueryResults(QueryParams, OverlappedComponent, OriginatingComponent))
+			if (!FilterCommonQueryResults(QueryParams, OverlappedComponent, OriginatingComponent, FilteredActorReferences))
 			{
 				continue;
 			}

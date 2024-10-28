@@ -90,6 +90,11 @@ TArray<FPCGPinProperties> UPCGPathfindingSettings::InputPinProperties() const
 		Properties.Emplace_GetRef(PCGPathfindingElement::Constants::GoalLocationsInputPinLabel, EPCGDataType::PointOrParam, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false).SetRequiredPin();
 	}
 
+	if (bUsePathTraces)
+	{
+		PathTraceParams.AddFilterPinIfNeeded(Properties);
+	}
+
 	return Properties;
 }
 
@@ -114,18 +119,23 @@ FPCGElementPtr UPCGPathfindingSettings::CreateElement() const
 }
 
 #if WITH_EDITOR
-EPCGChangeType UPCGPathfindingSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+EPCGChangeType UPCGPathfindingSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
 {
 	EPCGChangeType LocalChangeType = EPCGChangeType::Cosmetic;
 
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bOutputAsSpline)
-		|| InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bStartLocationsAsInput)
-		|| InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bGoalLocationsAsInput))
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bOutputAsSpline)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bStartLocationsAsInput)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, bGoalLocationsAsInput)
+		|| (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGPathfindingSettings, PathTraceParams) &&
+			MemberPropertyName == GET_MEMBER_NAME_CHECKED(FPCGWorldCommonQueryParams, ActorFilterFromInput)))
 	{
 		LocalChangeType |= EPCGChangeType::Structural;
 	}
 
-	return Super::GetChangeTypeForProperty(InPropertyName) | LocalChangeType;
+	return Super::GetChangeTypeForProperty(PropertyChangedEvent) | LocalChangeType;
 }
 #endif // WITH_EDITOR
 
@@ -146,18 +156,25 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 	check(Settings);
 
 	const TArray<FPCGTaggedData> PointInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData> FilterActorInputData = Context->InputData.GetInputsByPin(PCGWorldRayHitConstants::FilterActorPinLabel);
 
 	if (PointInputs.IsEmpty())
 	{
 		return true;
 	}
 
-	const EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([&PointInputs, Settings](const ContextType* SlicedContext, ExecStateType& OutState)
+	const EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([&PointInputs, &FilterActorInputData, Settings](const ContextType* SlicedContext, ExecStateType& OutState)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::PrepareData::InitializePerExecutionState);
 
 		if (PointInputs.IsEmpty())
 		{
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
+		
+		if (Settings->bUsePathTraces && FilterActorInputData.Num() > 1 && FilterActorInputData.Num() != PointInputs.Num())
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidFilterActorInputCount", "Filter Actor input data count must be 1 or match the In pin data count."), SlicedContext);
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
@@ -271,7 +288,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	Context->InitializePerIterationStates(PointInputs.Num(), [&PointInputs, Settings, Context](IterStateType& OutState, const ExecStateType& ExecutionState, const uint32 IterationIndex)
+	Context->InitializePerIterationStates(PointInputs.Num(), [&PointInputs, &FilterActorInputData, Settings, Context](IterStateType& OutState, const ExecStateType& ExecutionState, const uint32 IterationIndex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::PrepareData::InitializePerIterationStates);
 
@@ -308,6 +325,22 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		if (Settings->bUsePathTraces)
 		{
+			const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[IterationIndex % FilterActorInputData.Num()].Data : nullptr;
+
+			// Accept only point or param data
+			if (FilterActorsData && !FilterActorsData->IsA<UPCGPointData>() && !FilterActorsData->IsA<UPCGParamData>())
+			{
+				PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, PCGWorldRayHitConstants::FilterActorPinLabel, Context);
+				return EPCGTimeSliceInitResult::NoOperation;
+			}
+
+			// --- Gather filtered actors ---
+			TArray<TSoftObjectPtr<AActor>> CachedFilterActors;
+			if (!Settings->PathTraceParams.ExtractActorFiltersIfNeeded(FilterActorsData, CachedFilterActors, Context))
+			{
+				return EPCGTimeSliceInitResult::NoOperation;
+			}
+			
 			if (UWorld* World = Context->SourceComponent.Get() ? Context->SourceComponent->GetWorld() : nullptr)
 			{
 				FPCGWorldRaycastQueryParams PathTraceParams = Settings->PathTraceParams;
@@ -318,12 +351,12 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 				FCollisionQueryParams Params;
 				Params.bTraceComplex = PathTraceParams.bTraceComplex;
 
-				LineTraceTest = [World, ObjectQueryParams = MoveTemp(ObjectQueryParams), Params = MoveTemp(Params), OriginatingComponent, PathTraceParams = MoveTemp(PathTraceParams)](const FVector& StartPosition, const FVector& EndPosition) -> bool
+				LineTraceTest = [World, ObjectQueryParams = MoveTemp(ObjectQueryParams), Params = MoveTemp(Params), OriginatingComponent, PathTraceParams = MoveTemp(PathTraceParams), CachedFilterActors = MoveTemp(CachedFilterActors)](const FVector& StartPosition, const FVector& EndPosition) -> bool
 				{
 					TArray<FHitResult> OutHits;
 					if (World->LineTraceMultiByObjectType(OutHits, StartPosition, EndPosition, ObjectQueryParams, Params))
 					{
-						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&PathTraceParams, OriginatingComponent, OutHits);
+						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&PathTraceParams, OriginatingComponent, OutHits,CachedFilterActors);
 						return !HitResult.IsSet();
 					}
 					else

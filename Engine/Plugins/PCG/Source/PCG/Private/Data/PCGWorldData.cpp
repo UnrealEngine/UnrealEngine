@@ -13,6 +13,7 @@
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "LandscapeProxy.h"
 #include "Components/BrushComponent.h"
@@ -22,9 +23,40 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWorldData)
 
+#define LOCTEXT_NAMESPACE "PCGWorldData"
+
+void FPCGWorldCommonQueryParams::AddFilterPinIfNeeded(TArray<FPCGPinProperties>& PinProperties) const
+{
+	if (ActorFilterFromInput != EPCGWorldQueryFilter::None)
+	{
+		FPCGPinProperties& FilterActors = PinProperties.Emplace_GetRef(PCGWorldRayHitConstants::FilterActorPinLabel, EPCGDataType::PointOrParam);
+#if WITH_EDITOR
+		FilterActors.Tooltip = LOCTEXT("ActorFilterFromInputTooltip", "All hit actors will be filtered against this list. Can be 1 list or N lists, N being the number of data in Origins pin.");
+#endif // WITH_EDITOR
+	}
+}
+
+bool FPCGWorldCommonQueryParams::ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext) const
+{
+	if (ActorFilterFromInput != EPCGWorldQueryFilter::None)
+	{
+		TArray<FSoftObjectPath> FilterActors;
+
+		if (!PCGAttributeAccessorHelpers::ExtractAllValues(InData, ActorFilterInputSource, FilterActors, InContext))
+		{
+			return false;
+		}
+
+		OutArray.Empty(FilterActors.Num());
+		Algo::Transform(FilterActors, OutArray, [](const FSoftObjectPath& ActorPath) { return TSoftObjectPtr<AActor>(ActorPath); });
+	}
+
+	return true;
+}
+
 void FPCGWorldCommonQueryParams::Initialize()
 {
-	if (ActorTagFilter == EPCGWorldQueryFilterByTag::NoTagFilter)
+	if (ActorTagFilter == EPCGWorldQueryFilter::None)
 	{
 		ParsedActorTagsList.Reset();
 	}
@@ -118,7 +150,7 @@ bool UPCGWorldVolumetricData::SamplePoint(const FTransform& InTransform, const F
 	TArray<FOverlapResult> Overlaps;
 	/*bool bOverlaps =*/ World->OverlapMultiByObjectType(Overlaps, InTransform.TransformPosition(InBounds.GetCenter()), InTransform.GetRotation(), ObjectQueryParams, CollisionShape, Params);
 
-	TOptional<FOverlapResult> Overlap = PCGWorldQueryHelpers::FilterOverlapResults(&QueryParams, OriginatingComponent, Overlaps);
+	TOptional<FOverlapResult> Overlap = PCGWorldQueryHelpers::FilterOverlapResults(&QueryParams, OriginatingComponent, Overlaps, FilterActors);
 
 	// If searched for overlap and found one, or didn't search and didn't find one, set the point and return true. Otherwise, return false.
 	if (Overlap.IsSet() == QueryParams.bSearchForOverlap)
@@ -232,7 +264,7 @@ bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox&
 	TArray<FHitResult> Hits;
 	if (World->LineTraceMultiByObjectType(Hits, RayOrigin, RayEnd, ObjectQueryParams, Params))
 	{
-		TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&QueryParams, OriginatingComponent, Hits);
+		TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&QueryParams, OriginatingComponent, Hits, FilterActors);
 
 		if (HitResult.IsSet())
 		{
@@ -297,3 +329,5 @@ UPCGSpatialData* UPCGWorldRayHitData::CopyInternal(FPCGContext* Context) const
 
 	return NewData;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -17,11 +17,25 @@ class UPCGMetadata;
 class UPCGComponent;
 
 UENUM()
-enum class EPCGWorldQueryFilterByTag
+enum class UE_DEPRECATED(5.6, "Not used anymore, replaced by EPCGWorldQueryFilter.") EPCGWorldQueryFilterByTag
 {
 	NoTagFilter,
 	IncludeTagged,
 	ExcludeTagged
+};
+
+UENUM(Blueprintable)
+enum class EPCGWorldQueryFilter : uint8
+{
+	None    UMETA(Tooltip = "Filter disabled"),
+	Include UMETA(Tooltip = "Includes the actor if no other filter explicitly filters it out (either by exclusion or by requiring an unmet criteria)."),
+	Exclude UMETA(Tooltip = "Always exclude an actor if it matches this filter."),
+	Require UMETA(Tooltip = "Requires the actor to match to this filter to be included."),
+
+	// Deprecation values to support deserializing from EPCGWorldQueryFilterByTag, since it is deserialized by name. To be removed when EPCGWorldQueryFilterByTag is removed.
+	NoTagFilter = None UMETA(Hidden),
+	IncludeTagged = Include UMETA(Hidden),
+	ExcludeTagged = Exclude UMETA(Hidden)
 };
 
 UENUM()
@@ -36,6 +50,8 @@ namespace PCGWorldRayHitConstants
 {
 	UE_DEPRECATED(5.5, "Please use 'PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute' instead.")
 	const FName PhysicalMaterialReferenceAttribute = PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute;
+	
+	const FName FilterActorPinLabel = TEXT("FilterActors");
 }
 
 USTRUCT(BlueprintType)
@@ -62,10 +78,24 @@ struct FPCGWorldCommonQueryParams
 	bool bTraceComplex = false;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable))
-	EPCGWorldQueryFilterByTag ActorTagFilter = EPCGWorldQueryFilterByTag::NoTagFilter;
+	EPCGWorldQueryFilter ActorTagFilter = EPCGWorldQueryFilter::None;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable, EditCondition = "ActorTagFilter != EPCGWorldQueryFilterByTag::NoTagFilter"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable, EditCondition = "ActorTagFilter != EPCGWorldQueryFilter::None"))
 	FString ActorTagsList;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable))
+	EPCGWorldQueryFilter ActorClassFilter = EPCGWorldQueryFilter::None;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable, EditCondition = "ActorClassFilter != EPCGWorldQueryFilter::None"))
+	TSubclassOf<AActor> ActorClass;
+
+	/** Will add an input pin to pass a list of actor references for filtering if this value is not set to None. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable))
+	EPCGWorldQueryFilter ActorFilterFromInput = EPCGWorldQueryFilter::None;
+
+	/** Input source for the attribute to read from the Filter Actor pin. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable, EditCondition = "ActorFilterFromInput != EPCGWorldQueryFilter::None"))
+	FPCGAttributePropertyInputSelector ActorFilterInputSource;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Filtering", meta = (PCG_Overridable, PCG_OverrideAliases="bIgnoreLandscapeHits"))
 	EPCGWorldQuerySelectLandscapeHits SelectLandscapeHits = EPCGWorldQuerySelectLandscapeHits::Include;
@@ -84,6 +114,12 @@ struct FPCGWorldCommonQueryParams
 	// Not exposed, will be filled in when initializing this
 	UPROPERTY()
 	TSet<FName> ParsedActorTagsList;
+
+	/** Utility function to add a filter pin with the right label and tooltip to the pin properties. */
+	PCG_API void AddFilterPinIfNeeded(TArray<FPCGPinProperties>& PinProperties) const;
+
+	/** Utility function to extract the Actor Filters from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	PCG_API bool ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext = nullptr) const;
 
 protected:
 	/** Sets up the data we need to efficiently perform the queries */
@@ -160,7 +196,7 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldRaycastQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldRaycastQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldRaycastQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
 {
 	enum
 	{
@@ -182,7 +218,7 @@ struct FPCGWorldVolumetricQueryParams : public FPCGWorldCommonQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldVolumetricQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldVolumetricQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldVolumetricQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
 {
 	enum
 	{
@@ -216,7 +252,7 @@ struct FPCGWorldRayHitQueryParams : public FPCGWorldRaycastQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldRayHitQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldRayHitQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldRayHitQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
 {
 	enum
 	{
@@ -257,6 +293,9 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGWorldVolumetricQueryParams QueryParams;
+	
+	UPROPERTY()
+    TArray<TSoftObjectPtr<AActor>> FilterActors;
 };
 
 /** Executes collision queries against world collision. */
@@ -301,4 +340,7 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGWorldRayHitQueryParams QueryParams;
+	
+	UPROPERTY()
+	TArray<TSoftObjectPtr<AActor>> FilterActors;
 };

@@ -17,12 +17,43 @@
 
 #define LOCTEXT_NAMESPACE "PCGWorldQuery"
 
+namespace PCGWorldQuery
+{
+	template <typename WorldQueryDataType>
+	void ExtractActorFiltersIfNeeded(const FPCGWorldCommonQueryParams& QueryParams, FPCGContext* Context, WorldQueryDataType* WorldQueryData)
+	{
+		check(WorldQueryData);
+		
+		if (QueryParams.ActorFilterFromInput != EPCGWorldQueryFilter::None)
+		{
+			const TArray<FPCGTaggedData> ActorFilterTaggedData = Context->InputData.GetInputsByPin(PCGWorldRayHitConstants::FilterActorPinLabel);
+			if (ActorFilterTaggedData.Num() > 1)
+			{
+				PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGWorldRayHitConstants::FilterActorPinLabel, Context);
+			}
+
+			const UPCGData* ActorFilterData = ActorFilterTaggedData.IsEmpty() ? nullptr : ActorFilterTaggedData[0].Data;
+			if (ActorFilterData && !QueryParams.ExtractActorFiltersIfNeeded(ActorFilterData, WorldQueryData->FilterActors, Context))
+			{
+				PCGLog::LogWarningOnGraph(LOCTEXT("FailExtractActorFilters", "Failed to extract actor filters."));
+			}
+		}
+	}
+}
+
 #if WITH_EDITOR
 FText UPCGWorldQuerySettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("WorldQueryTooltip", "Allows generic access (based on overlaps) to collisions in the world that behaves like a volume.");
 }
 #endif
+
+TArray<FPCGPinProperties> UPCGWorldQuerySettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	QueryParams.AddFilterPinIfNeeded(PinProperties);
+	return PinProperties;
+}
 
 TArray<FPCGPinProperties> UPCGWorldQuerySettings::OutputPinProperties() const
 {
@@ -36,6 +67,22 @@ FPCGElementPtr UPCGWorldQuerySettings::CreateElement() const
 {
 	return MakeShared<FPCGWorldVolumetricQueryElement>();
 }
+
+#if WITH_EDITOR
+EPCGChangeType UPCGWorldQuerySettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType Result = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGWorldQuerySettings, QueryParams) &&
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FPCGWorldCommonQueryParams, ActorFilterFromInput))
+	{
+		// This can add/remove a pin, so we need a structural change
+		Result |= EPCGChangeType::Structural;
+	}
+
+	return Result;
+}
+#endif // WITH_EDITOR
 
 bool FPCGWorldVolumetricQueryElement::ExecuteInternal(FPCGContext* Context) const
 {
@@ -57,6 +104,8 @@ bool FPCGWorldVolumetricQueryElement::ExecuteInternal(FPCGContext* Context) cons
 	Data->QueryParams.Initialize();
 	Data->OriginatingComponent = Context->SourceComponent;
 
+	PCGWorldQuery::ExtractActorFiltersIfNeeded(Settings->QueryParams, Context, Data);
+
 	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 	Output.Data = Data;
 
@@ -70,6 +119,13 @@ FText UPCGWorldRayHitSettings::GetNodeTooltipText() const
 }
 #endif
 
+TArray<FPCGPinProperties> UPCGWorldRayHitSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	QueryParams.AddFilterPinIfNeeded(PinProperties);
+	return PinProperties;
+}
+
 TArray<FPCGPinProperties> UPCGWorldRayHitSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -82,6 +138,22 @@ FPCGElementPtr UPCGWorldRayHitSettings::CreateElement() const
 {
 	return MakeShared<FPCGWorldRayHitQueryElement>();
 }
+
+#if WITH_EDITOR
+EPCGChangeType UPCGWorldRayHitSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType Result = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGWorldRayHitSettings, QueryParams) &&
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FPCGWorldCommonQueryParams, ActorFilterFromInput))
+	{
+		// This can add/remove a pin, so we need a structural change
+		Result |= EPCGChangeType::Structural;
+	}
+
+	return Result;
+}
+#endif // WITH_EDITOR
 
 bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 {
@@ -188,6 +260,8 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 	{
 		Data->QueryParams.bApplyMetadataFromLandscape = false;
 	}
+
+	PCGWorldQuery::ExtractActorFiltersIfNeeded(Settings->QueryParams, Context, Data);
 
 	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 	Output.Data = Data;
