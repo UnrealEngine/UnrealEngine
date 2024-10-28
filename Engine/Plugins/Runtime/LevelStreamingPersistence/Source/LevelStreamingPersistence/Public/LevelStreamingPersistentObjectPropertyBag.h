@@ -35,10 +35,10 @@ struct FLevelStreamingPersistentObjectPropertyBag
 
 private:
 	template<typename PropertyType>
-	EPropertyBagResult SetValue(const FName InPropertyName, const PropertyType& InPropertyValue) { return EPropertyBagResult::PropertyNotFound; }
+	EPropertyBagResult SetValue(const FName InPropertyName, const PropertyType& InPropertyValue);
 	
 	template<typename PropertyType>
-	TValueOrError<PropertyType, EPropertyBagResult> GetValue(const FName InPropertyName) const { return MakeError(EPropertyBagResult::PropertyNotFound); }
+	TValueOrError<PropertyType, EPropertyBagResult> GetValue(const FName InPropertyName) const;
 
 	template<typename PropertyType>
 	TValueOrError<PropertyType, EPropertyBagResult> GetValueStruct(const FName InPropertyName) const;

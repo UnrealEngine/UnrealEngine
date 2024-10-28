@@ -24,6 +24,8 @@
 #include "Misc/Paths.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreamingPersistenceManager)
+
 DEFINE_LOG_CATEGORY_STATIC(LogLevelStreamingPersistenceManager, All, All);
 
 /*
