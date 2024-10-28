@@ -85,6 +85,11 @@
 #define WORKGRAPH_NODE 0
 #endif
 
+#if SUBSTRATE_ENABLED && COMPUTE_SHADED
+// To enable proper  data propagation when VRS is enable, uncomment this.
+// #define SUBSTRATE_VRS_WRITE 1
+#endif 
+
 // For the base pass SUBSTRATE_INLINE_SHADING is defined in BasePassRendering.h
 #include "SHCommon.ush"
 #include "/Engine/Generated/Material.ush"
@@ -816,7 +821,7 @@ void FPixelShaderInOut_MainPS(
 	FBasePassInterpolantsVSToPS BasePassInterpolants,
 	in FPixelShaderIn In,
 	inout FPixelShaderOut Out,
-	bool bAllowWrite=true)
+	uint QuadPixelWriteMask=1)
 {
 #if INSTANCED_STEREO
 	const uint EyeIndex = Interpolants.EyeIndex;
@@ -1749,7 +1754,7 @@ void FPixelShaderInOut_MainPS(
 
 		// Generate the Substrate material data to write out
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(ResolvedView.BufferSizeAndInvSize.xy), SubstrateStruct.MaxBytesPerPixel);
-		FRWSubstrateMaterialContainer RWSubstrateMaterialContainer = InitialiseRWSubstrateMaterialContainer(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, bAllowWrite);
+		FRWSubstrateMaterialContainer RWSubstrateMaterialContainer = InitialiseRWSubstrateMaterialContainer(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, QuadPixelWriteMask);
 		PackSubstrateOut(
 			RWSubstrateMaterialContainer,
 			SubstrateStruct.MaterialTextureArrayUAVWithoutRTs,
@@ -1784,20 +1789,25 @@ void FPixelShaderInOut_MainPS(
 		Out.SubstrateTopLayerData = SubstratePackTopLayerData(TopLayerData);
 	#if SUBSTRATE_OUTPUT_ROUGH_REFRACTION
 		OpaqueRoughRefractionData.OpaqueRoughRefractionEnabled = true; // As long as we output to rough refraction, we want it to be enabled for the tiling process.
-		if (bAllowWrite)
+		if (QuadPixelWriteMask>0)
 		{
-			SubstrateStruct.OpaqueRoughRefractionTextureUAV[PixelPos] = SubstratePackOpaqueRoughRefractionData(OpaqueRoughRefractionData);
+			const float3 OpaqueRefractionData = SubstratePackOpaqueRoughRefractionData(OpaqueRoughRefractionData);
+			WriteDataToBuffer(SubstrateStruct.OpaqueRoughRefractionTextureUAV, OpaqueRefractionData, PixelPos, QuadPixelWriteMask);
 		}
 	#endif
 
 		// Only write SSS data if needed
 		BRANCH
-		if(SubstrateSubSurfaceHeaderGetIsValid(SSSData.Header) && bAllowWrite)
+		if(SubstrateSubSurfaceHeaderGetIsValid(SSSData.Header) && QuadPixelWriteMask>0)
 		{
-			SubstrateStoreSubsurfaceHeader(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Header.Bytes);
+			// Subsurface header
+			{
+				SubstrateStoreSubsurfaceHeader(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Header.Bytes, QuadPixelWriteMask);
+			}
+			// Subsurface data
 			if (SubstrateSubSurfaceHeaderHasExtras(SSSData.Header))
 			{
-				SubstrateStoreSubsurfaceExtras(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Extras.Bytes);
+				SubstrateStoreSubsurfaceExtras(SubstrateStruct.MaterialTextureArrayUAVWithoutRTs, SubstrateStruct.FirstSliceStoringSubstrateSSSDataWithoutMRT, PixelPos, SSSData.Extras.Bytes, QuadPixelWriteMask);
 			}
 		}
 

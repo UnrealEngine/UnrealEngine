@@ -40,7 +40,7 @@ uint GetDataByteOffset()	{ return GetRootConstant3(); }
 	#endif
 #endif
 
-FPixelShaderOut ShadePixel(const float2 SVPositionXY, const uint2 PixelPos, uint QuadIndex, uint PixelWriteMask)
+FPixelShaderOut ShadePixel(const float2 SVPositionXY, const uint2 PixelPos, uint QuadIndex, uint QuadPixelWriteMask)
 {
 	// Note: Driven by bHighPrecisionGBuffers in GBufferInfo.cpp
 	const bool bHighPrecision = GetHighPrecision() != 0u;
@@ -77,13 +77,15 @@ FPixelShaderOut ShadePixel(const float2 SVPositionXY, const uint2 PixelPos, uint
 
 #if PIXELSHADEROUTPUT_BASEPASS
 	FBasePassInterpolantsVSToPS BasePassInterpolants = (FBasePassInterpolantsVSToPS)0;
-	FPixelShaderInOut_MainPS(Interpolants, BasePassInterpolants, PixelShaderIn, PixelShaderOut, PixelWriteMask != 0);
+	FPixelShaderInOut_MainPS(Interpolants, BasePassInterpolants, PixelShaderIn, PixelShaderOut, QuadPixelWriteMask);
 #endif
 
+#if !SUBSTRATE_ENABLED
 	if (!bHighPrecision)
 	{
 		PixelShaderOut.MRT[3] = float4(LinearToSrgb(PixelShaderOut.MRT[3].rgb), PixelShaderOut.MRT[3].a); // BaseColor is sRGB
 	}
+#endif
 
 	return PixelShaderOut;
 }
@@ -150,10 +152,15 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 	// MRT2 is precomputed shadow if both velocity and prec shadow are enabled.
 	// After, Substrate top layer data appended. Remaining Substrate outputs are in the 2d array UAV
 
-	ConditionalExport(true,  PixelPos, ShadedPixel, 0);
-	ConditionalExport(false, PixelPos, ShadedPixel, 1);
-	ConditionalExport(false, PixelPos, ShadedPixel, 2);
-	ConditionalExport(true,  PixelPos, ShadedPixel.SubstrateTopLayerData);
+	// Export Substrate data
+	// * Layer0 is always exported as it contains the header data, used for classification and pixel prunning
+	// * SubstrateTopLayerData is also always exported for the same reason
+	UNROLL 
+	for (uint LayerIt=0; LayerIt<SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT; ++LayerIt)
+	{
+		ConditionalExport(LayerIt == 0 /*bForceOutput*/,  PixelPos, ShadedPixel, LayerIt);
+	}
+	ConditionalExport(true /*bForceOutput*/, PixelPos, ShadedPixel.SubstrateTopLayerData);
 
 #else // SUBSTRATE_OPAQUE_DEFERRED
 

@@ -1764,8 +1764,7 @@ EMaterialShadingRate FMaterialResource::GetShadingRate() const { return Material
 bool FMaterialResource::IsVariableRateShadingAllowed() const {
 	return Material->bAllowVariableRateShading
 		&& !IsMasked()								// When using pixel discard, coarse shading causes the whole block to get discarded resulting in noticeable artifacts
-		&& !Material->HasCustomPrimitiveData()		// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters
-		&& !Substrate::IsSubstrateEnabled();		// For now disable VRS when Substrate is enabled due to incorrect data replication between neighbor pixels
+		&& !Material->HasCustomPrimitiveData();		// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters
 }
 FString FMaterialResource::GetBaseMaterialPathName() const { return Material->GetPathName(); }
 FString FMaterialResource::GetDebugName() const
