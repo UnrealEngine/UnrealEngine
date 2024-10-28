@@ -267,15 +267,15 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 					.Image(InTileOrListItem, &T::GetDirtyImage)
 				]
 			];
-		}
 
-		// Tools for thumbnail edit mode
-		ItemContentsOverlay->AddSlot()
-		[
-			SNew(SThumbnailEditModeTools, InTileOrListItem->AssetThumbnail)
-			.SmallView(!InTileOrListItem->CanDisplayPrimitiveTools())
-			.Visibility(InTileOrListItem, &T::GetThumbnailEditModeUIVisibility)
-		];
+			// Tools for thumbnail edit mode
+			ItemContentsOverlay->AddSlot()
+			[
+				SNew(SThumbnailEditModeTools, InTileOrListItem->AssetThumbnail)
+				.SmallView(!InTileOrListItem->CanDisplayPrimitiveTools())
+				.Visibility(InTileOrListItem, &T::GetThumbnailEditModeUIVisibility)
+			];
+		}
 	}
 	
 	return ItemContentsOverlay;

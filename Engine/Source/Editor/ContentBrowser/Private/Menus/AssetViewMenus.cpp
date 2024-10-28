@@ -257,7 +257,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							));
 						}
 
-						if (!GEnableContentBrowserNewStyle)
+						// Thumbnail EditMode Section
 						{
 							Section.AddMenuEntry(
 								"ThumbnailEditMode",
