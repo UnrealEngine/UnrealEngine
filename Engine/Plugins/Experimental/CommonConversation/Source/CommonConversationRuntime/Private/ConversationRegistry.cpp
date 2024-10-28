@@ -517,8 +517,11 @@ void UConversationRegistry::BuildDependenciesGraph()
 
 			for (FGuid& NodeId : NodeIds)
 			{
-				check(!NodeGuidToConversation.Contains(NodeId));
-				NodeGuidToConversation.Add(NodeId, ConversationDataAsset.ToSoftObjectPath());
+				if (const FSoftObjectPath* const ExistingEntry = NodeGuidToConversation.Find(NodeId);
+					ensureAlwaysMsgf(ExistingEntry == nullptr, TEXT("Trying to register NodeId %s to %s, but it's already registered to %s"), *NodeId.ToString(), *ConversationDataAsset.ToSoftObjectPath().ToString(), *ExistingEntry->ToString()))
+				{
+					NodeGuidToConversation.Add(NodeId, ConversationDataAsset.ToSoftObjectPath());
+				}
 			}
 		}
 	}
