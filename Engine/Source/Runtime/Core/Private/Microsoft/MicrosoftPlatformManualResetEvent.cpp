@@ -25,7 +25,7 @@ bool FMicrosoftPlatformManualResetEvent::WaitUntil(FMonotonicTimePoint WaitTime)
 
 		for (;;)
 		{
-			if (WaitOnAddress(&bWait, &bLocalWait, sizeof(bool), INFINITE) && !bWait)
+			if (WaitOnAddress(&bWait, &bLocalWait, sizeof(bool), INFINITE) && !bWait.load(std::memory_order_relaxed))
 			{
 				return true;
 			}
@@ -44,7 +44,7 @@ bool FMicrosoftPlatformManualResetEvent::WaitUntil(FMonotonicTimePoint WaitTime)
 				return false;
 			}
 			const DWORD WaitMs = DWORD(FPlatformMath::CeilToInt64(WaitSpan.ToMilliseconds()));
-			if (WaitOnAddress(&bWait, &bLocalWait, sizeof(bool), WaitMs) && !bWait)
+			if (WaitOnAddress(&bWait, &bLocalWait, sizeof(bool), WaitMs) && !bWait.load(std::memory_order_relaxed))
 			{
 				return true;
 			}
@@ -54,7 +54,7 @@ bool FMicrosoftPlatformManualResetEvent::WaitUntil(FMonotonicTimePoint WaitTime)
 
 void FMicrosoftPlatformManualResetEvent::Notify()
 {
-	bWait = false;
+	bWait.store(false, std::memory_order_relaxed);
 	WakeByAddressSingle((void*)&bWait);
 }
 
