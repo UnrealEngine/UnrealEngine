@@ -206,6 +206,32 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 					}
 				}
 
+				//We must add all nodes that are not part of any lod to all lods upper then 0
+				if (MeshUidsPerLodIndex.Num() > 1)
+				{
+					constexpr int32 LodIndexZero = 0;
+					for (const FString& MeshUid : MeshUids)
+					{
+						const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
+						if (MeshInstance.LodGroupNode == nullptr
+							&& MeshInstance.SceneNodePerLodIndex.Num() == 1
+							&& MeshInstance.SceneNodePerLodIndex.Contains(LodIndexZero)
+							&& MeshInstance.SceneNodePerLodIndex[LodIndexZero].SceneNodes.Num() == 1)
+						{
+							const UInterchangeSceneNode* SceneNode = MeshInstance.SceneNodePerLodIndex[LodIndexZero].SceneNodes[0];
+							//This mesh must be added to all existing LODs over 0
+							for (TPair<int32, TArray<FString>>& MeshUidsPerLodIndexPair : MeshUidsPerLodIndex)
+							{
+								if (MeshUidsPerLodIndexPair.Key > LodIndexZero)
+								{
+									TArray<FString>& TranslatedNodes = MeshUidsPerLodIndexPair.Value;
+									TranslatedNodes.AddUnique(SceneNode->GetUniqueID());
+								}
+							}
+						}
+					}
+				}
+
 				// If we got some instances, create a static mesh factory node
 				if (MeshUidsPerLodIndex.Num() > 0)
 				{
