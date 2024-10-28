@@ -2461,7 +2461,7 @@ namespace Chaos
 			return Normal;
 		}
 
-		return FVec3(0, 0, 1);
+		return OriginalNormal;
 	}
 
 	void FHeightField::CalcBounds()

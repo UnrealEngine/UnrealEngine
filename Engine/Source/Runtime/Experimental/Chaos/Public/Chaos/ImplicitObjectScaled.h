@@ -861,7 +861,7 @@ public:
 		if (NormalLength == 0)
 		{
 			CHAOS_ENSURE(false);
-			Normal = FVec3(0, 0, 1);
+			Normal = OriginalNormal;
 		}
 
 		return Normal;

@@ -559,7 +559,7 @@ namespace Chaos
 				const FPlaneType& OpposingFace = GetFaces()[FaceIndex];
 				return OpposingFace.Normal();
 			}
-			return FVec3(0.f, 0.f, 1.f);
+			return OriginalNormal;
 		}
 
 		CHAOS_API virtual int32 FindClosestFaceAndVertices(const FVec3& Position, TArray<FVec3>& FaceVertices, FReal SearchDist = 0.01f) const override;

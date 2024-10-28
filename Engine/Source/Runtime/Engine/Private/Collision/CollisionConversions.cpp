@@ -438,6 +438,12 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 	{
 		OutResult.FaceIndex = GetTriangleMeshExternalFaceIndex(*GTShape, InternalFaceIndex);
 	}
+	else if (GeomType == ECollisionShapeType::Convex)
+	{
+		// Convex gets a face index set so that an impact normal can be set for sweeps.
+		// This isn't a true face index that matches to anything a user would expect, so clear this away.
+		OutResult.FaceIndex = INDEX_NONE;
+	}
 
 	return EConvertQueryResult::Valid;
 }
@@ -464,7 +470,7 @@ EConvertQueryResult ConvertTraceResults(bool& OutHasValidBlockingHit, const UWor
 		HitType& Hit = Hits[i];
 		if(GetDistance(Hit) <= MaxDistance)
 		{
-			if constexpr (std::is_same_v<HitType, FHitSweep>)
+			if constexpr (std::is_same_v<HitType, FHitSweep> || std::is_same_v<HitType, ChaosInterface::FPTSweepHit>)
 			{
 				if (!HadInitialOverlap(Hit))
 				{
@@ -497,7 +503,7 @@ template <typename Hit>
 EConvertQueryResult ConvertTraceResults(bool& OutHasValidBlockingHit, const UWorld* World, int32 NumHits, Hit* Hits, float CheckLength, const FCollisionFilterData& QueryFilter, FHitResult& OutHit, const FVector& StartLoc, const FVector& EndLoc, const FPhysicsGeometry* Geom, const FTransform& QueryTM, float MaxDistance, bool bReturnFaceIndex, bool bReturnPhysMat)
 {
 	const FVector Dir = (EndLoc - StartLoc).GetSafeNormal();
-	if constexpr (std::is_same_v<Hit, FHitSweep>)
+	if constexpr (std::is_same_v<Hit, FHitSweep> || std::is_same_v<Hit, ChaosInterface::FPTSweepHit>)
 	{
 		if (!HadInitialOverlap(Hits[0]))
 		{

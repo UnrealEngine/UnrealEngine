@@ -1872,7 +1872,11 @@ int32 FTriangleMeshImplicitObject::FindMostOpposingFaceScaled(const FVec3& Posit
 
 FVec3 FTriangleMeshImplicitObject::FindGeometryOpposingNormal(const FVec3& DenormDir, int32 FaceIndex, const FVec3& OriginalNormal) const
 {
-	return GetFaceNormal(FaceIndex);
+	if (CHAOS_ENSURE(FaceIndex != INDEX_NONE))
+	{
+		return GetFaceNormal(FaceIndex);
+	}
+	return OriginalNormal;
 }
 
 template <typename IdxType>
