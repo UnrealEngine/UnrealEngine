@@ -7722,32 +7722,12 @@ UMaterialExpressionSetMaterialAttributes::UMaterialExpressionSetMaterialAttribut
 #if WITH_EDITOR
 uint64 UMaterialExpressionSetMaterialAttributes::GetConnectedInputs() const
 {
-	static TArray<FMaterialCustomOutputAttributeDefintion> CustomAttributeList;
-	if (CustomAttributeList.Num() == 0)
-	{
-		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttributeList);
-	}
-
 	uint64 Out = 0ull;
 	const int32 NumInputPins = AttributeSetTypes.Num();
 	for (int32 i = 0; i < NumInputPins; ++i)
 	{
-		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeSetTypes[i]);
-		if (Property == MP_CustomOutput)
-		{
-			if (const FMaterialCustomOutputAttributeDefintion* Attribute = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeSetTypes[i]))
-			{
-				const uint32 CustomIndex = CustomAttributeList.IndexOfByPredicate([Attribute](const FMaterialCustomOutputAttributeDefintion& A) { return A.AttributeID == Attribute->AttributeID; });
-				if (CustomIndex != INDEX_NONE)
-				{
-					Out |= 1ull << (MP_MAX + CustomIndex);
-				}
-			}
-		}
-		else if (Property != MP_MAX)
-		{
-			Out |= 1ull << uint64(Property);
-		}
+		const uint64 Bitmask = FMaterialAttributeDefinitionMap::GetBitmask(AttributeSetTypes[i]);
+		Out |= Bitmask;
 	}
 	return Out;
 }

@@ -628,6 +628,7 @@ public:
 	void GatherCustomVertexInterpolators(const ExpressionsArrayType& Expressions);
 
 	void CompileCustomOutputs(TArray<UMaterialExpressionCustomOutput*>& CustomOutputExpressions, TSet<UClass*>& SeenCustomOutputExpressionsClasses, bool bIsBeforeAttributes);
+	uint64 CompileMaterialAttributesCustomOutputs(uint64 CustomOutputNodeBitmask);
 
 	template<typename ExpressionsArrayType>
 	EMaterialExpressionVisitResult VisitExpressionsRecursive(const ExpressionsArrayType& Expressions, IMaterialExpressionVisitor& InVisitor);
@@ -1265,6 +1266,7 @@ protected:
 
 	virtual int32 CustomExpression(class UMaterialExpressionCustom* Custom, int32 OutputIndex, TArray<int32>& CompiledInputs) override;
 	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode) override;
+	int32 CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode); // Only used internally and intentionally not exposed on FMaterialCompiler.
 
 	virtual int32 VirtualTextureOutput(uint8 MaterialAttributeMask) override;
 
@@ -1363,11 +1365,6 @@ protected:
 	virtual int32 SubstrateAddParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 ACodeChunk, int32 BCodeChunk) override;
 	virtual int32 SubstrateVerticalLayeringParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 TopCodeChunk) override;
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) override;
-
-#if HANDLE_CUSTOM_OUTPUTS_AS_MATERIAL_ATTRIBUTES
-	/** Used to translate code for custom output attributes such as ClearCoatBottomNormal */
-	void GenerateCustomAttributeCode(int32 OutputIndex, int32 OutputCode, EMaterialValueType OutputType, FString& DisplayName);
-#endif
 
 	/**
 	 * Adds code to return a random value shared by all geometry for any given instanced static mesh
