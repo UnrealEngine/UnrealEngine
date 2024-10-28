@@ -164,7 +164,7 @@ void UPoseSearchFeatureChannel_FilterCrashingLegs::DebugDraw(const UE::PoseSearc
 // IPoseSearchFilter interface
 bool UPoseSearchFeatureChannel_FilterCrashingLegs::IsFilterActive() const
 {
-	return AllowedTolerance > 0.f;
+	return AllowedTolerance != 0.f;
 }
 
 bool UPoseSearchFeatureChannel_FilterCrashingLegs::IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const

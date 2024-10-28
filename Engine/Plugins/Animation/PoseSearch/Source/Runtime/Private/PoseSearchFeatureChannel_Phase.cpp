@@ -383,10 +383,7 @@ void UPoseSearchFeatureChannel_Phase::DebugDraw(const UE::PoseSearch::FDebugDraw
 
 		const FVector PhaseVector = (TransformZAxisVector * Phase.X + TransformYAxisVector * Phase.Y) * ScaleFactor;
 		DrawParams.DrawLine(BonePos, BonePos + PhaseVector, Color);
-
-		FMatrix CircleTransform;
-		CircleTransform.SetAxes(&TransformXAxisVector, &TransformYAxisVector, &TransformZAxisVector, &BonePos);
-		DrawParams.DrawCircle(CircleTransform, PhaseVector.Length(), Segments, Color);
+		DrawParams.DrawCircle(BonePos, TransformXAxisVector, PhaseVector.Length(), Segments, Color);
 	}
 }
 #endif // ENABLE_DRAW_DEBUG

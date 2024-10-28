@@ -145,6 +145,12 @@ public:
 		return static_cast<const ChannelType*>(FindChannel([this](const UPoseSearchFeatureChannel* Channel) -> const UPoseSearchFeatureChannel* { return Cast<ChannelType>(Channel); }));
 	}
 
+	template <typename IteratePredicateType>
+	void IterateChannels(IteratePredicateType IteratePredicate) const
+	{
+		IterateChannelsRecursive(GetChannels(), IteratePredicate);
+	}
+
 	// UObject
 	virtual void PostLoad() override;
 
@@ -197,6 +203,19 @@ private:
 			}
 		}
 		return nullptr;
+	}
+
+	template <typename IteratePredicateType>
+	static void IterateChannelsRecursive(TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> Channels, IteratePredicateType IteratePredicate)
+	{
+		for (const TObjectPtr<UPoseSearchFeatureChannel>& ChannelPtr : Channels)
+		{
+			if (ChannelPtr)
+			{
+				IteratePredicate(ChannelPtr);
+				IterateChannelsRecursive(ChannelPtr->GetSubChannels(), IteratePredicate);
+			}
+		}
 	}
 
 	void Finalize();

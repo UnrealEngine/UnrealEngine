@@ -373,6 +373,27 @@ void FDebugDrawParams::DrawPoint(const FVector& Position, const FColor& Color, f
 	}
 }
 
+void FDebugDrawParams::DrawCircle(const FVector& Center, const FVector& UpVector, float Radius, int32 Segments, const FColor& Color, float Thickness) const
+{
+	FVector A = UpVector;
+	if (A.Normalize())
+	{
+		FMatrix TransformMatrix;
+		FVector B = A.Cross(FVector::ZAxisVector);
+		if (B.Normalize())
+		{
+			const FVector C = A.Cross(B);
+			TransformMatrix = FMatrix(A, B, C, Center);
+		}
+		else
+		{
+			TransformMatrix = FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, Center);
+		}
+
+		DrawCircle(TransformMatrix, Radius, Segments, Color, Thickness);
+	}
+}
+
 void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, int32 Segments, const FColor& Color, float Thickness) const
 {
 	if (Color.A > 0)
@@ -386,6 +407,33 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 			// any Mesh is fine to draw
 			DrawDebugCircle(World, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness, false);
 		}
+	}
+}
+
+void FDebugDrawParams::DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness) const
+{
+	FVector NormalizedDirection = Direction;
+	if (Color.A > 0 && Segments > 0 && NormalizedDirection.Normalize())
+	{
+		float AngleDeg = -Width * 0.5f;
+		const float AngleDegIncrement = Width / (Segments - 1);
+
+		FVector PrevDirection = NormalizedDirection.RotateAngleAxis(AngleDeg, FVector::ZAxisVector);
+		DrawLine(PrevDirection * OuterRadius + Origin, PrevDirection * InnerRadius + Origin, Color);
+
+		for (int32 Segment = 1; Segment < Segments; ++Segment)
+		{
+			AngleDeg += AngleDegIncrement;
+
+			const FVector CurrDirection = NormalizedDirection.RotateAngleAxis(AngleDeg, FVector::ZAxisVector);
+			
+			DrawLine(PrevDirection * InnerRadius + Origin, CurrDirection * InnerRadius + Origin, Color);
+			DrawLine(PrevDirection * OuterRadius + Origin, CurrDirection * OuterRadius + Origin, Color);
+
+			PrevDirection = CurrDirection;
+		}
+
+		DrawLine(PrevDirection * OuterRadius + Origin, PrevDirection * InnerRadius + Origin, Color);
 	}
 }
 
@@ -929,6 +977,5 @@ bool FSearchContext::CanUseCurrentResult() const
 	check(!CachedQueries.IsEmpty());
 	return CurrentResult.IsValid() && CurrentResult.Database->Schema == CachedQueries.Last().GetSchema();
 }
-
 
 } // namespace UE::PoseSearch

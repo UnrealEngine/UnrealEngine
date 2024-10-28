@@ -655,7 +655,7 @@ TConstArrayView<float> UPoseSearchDatabase::CalculateDynamicWeightsSqrt(TArrayVi
 	check(DynamicWeightsSqrtBuffer.Num() == SearchIndex.WeightsSqrt.Num());
 
 	bool bInitialized = false;
-	Schema->FindChannel([&bInitialized, &SearchIndex, &DynamicWeightsSqrtBuffer](const UPoseSearchFeatureChannel* Channel)
+	Schema->IterateChannels([&bInitialized, &SearchIndex, &DynamicWeightsSqrtBuffer](const UPoseSearchFeatureChannel* Channel)
 		{
 			if (const UPoseSearchFeatureChannel_GroupBase* ChannelGroupBase = Cast<UPoseSearchFeatureChannel_GroupBase>(Channel))
 			{
@@ -672,7 +672,6 @@ TConstArrayView<float> UPoseSearchDatabase::CalculateDynamicWeightsSqrt(TArrayVi
 					FMemory::Memzero(DynamicWeightsSqrtBuffer.GetData() + ChannelGroupBase->GetChannelDataOffset(), ChannelGroupBase->GetChannelCardinality() * sizeof(float));
 				}
 			}
-			return nullptr;
 		});
 
 	if (bInitialized)
