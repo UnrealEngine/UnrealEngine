@@ -1013,40 +1013,6 @@ namespace AutomationScripts
 			{
 				SC.PackageStoreData = new PackageStoreData();
 				SC.PackageStoreData.ManifestFullPath = PackageStoreManifestFile.FullName;
-
-				byte[] ManifestData = File.ReadAllBytes(PackageStoreManifestFile.FullName);
-				CbObject ManifestObject = new CbField(ManifestData).AsObject();
-				CbObject ZenServerObject = ManifestObject["zenserver"].AsObject();
-				if (ZenServerObject != CbObject.Empty)
-				{
-					Logger.LogInformation("Reading oplog from Zen...");
-					string Host = "localhost";
-					bool IsLocalHost = true;
-					int Port = 8558;
-					string ProjectId = ZenServerObject["projectid"].AsString();
-					string OplogId = ZenServerObject["oplogid"].AsString();
-					bool bAutoLaunch = false;
-					CbObject SettingsObject = ZenServerObject["settings"].AsObject();
-					if (SettingsObject != CbObject.Empty)
-					{
-						bAutoLaunch = SettingsObject["bAutoLaunch"].AsBool();
-						CbObject AutoLaunchSettingsObject = SettingsObject["AutoLaunchSettings"].AsObject();
-						if (AutoLaunchSettingsObject != CbObject.Empty)
-						{
-							Port = AutoLaunchSettingsObject["DesiredPort"].AsInt16();
-						}
-						CbObject ConnectExistingSettingsObject = SettingsObject["ConnectExistingSettings"].AsObject();
-						if (ConnectExistingSettingsObject != CbObject.Empty)
-						{
-							Host = ConnectExistingSettingsObject["HostName"].AsString();
-							IsLocalHost = Host == "localhost" || Host == "127.0.0.1" || Host == "::1";
-							Port = ConnectExistingSettingsObject["Port"].AsInt16();
-						}
-					}
-
-					SC.PackageStoreData.ZenServerStore = new ZenServerStoreData { HostName = Host, HostPort = Port, ProjectId = ProjectId, OplogId = OplogId, IsLocalHost = IsLocalHost };
-					SC.PackageStoreData.ZenCookedFiles = ReadZenCookedFilesFromZenServer(Host, Port, ProjectId, OplogId, Params, SC, bAutoLaunch, "PackageStoreManifest", PackageStoreManifestFile.FullName);
-				}
 				return;
 			}
 

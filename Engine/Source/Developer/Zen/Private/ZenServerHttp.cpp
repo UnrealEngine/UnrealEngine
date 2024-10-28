@@ -60,12 +60,16 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
-	FZenHttpRequest::FZenHttpRequest(FStringView InDomain, bool bInLogErrors)
+	FZenHttpRequest::FZenHttpRequest(FStringView InDomain, bool bInLogErrors, uint32_t ConnectTimeoutMS)
 		: bLogErrors(bInLogErrors)
 		, Domain(InDomain)
 	{
 		Curl = curl_easy_init();
 		Reset();
+		if (ConnectTimeoutMS != 0)
+		{
+			curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, ConnectTimeoutMS);
+		}
 	}
 
 	FZenHttpRequest::~FZenHttpRequest()
@@ -90,7 +94,7 @@ namespace UE::Zen {
 		curl_easy_reset(Curl);
 
 		// Options that are always set for all connections.
-		curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT, 30L);
+		curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT, 5L);
 		curl_easy_setopt(Curl, CURLOPT_EXPECT_100_TIMEOUT_MS, 0);
 		curl_easy_setopt(Curl, CURLOPT_NOSIGNAL, 1L);
 		curl_easy_setopt(Curl, CURLOPT_DNS_CACHE_TIMEOUT, -1L); // Don't re-resolve names mid-session

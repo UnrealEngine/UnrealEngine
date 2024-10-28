@@ -86,7 +86,7 @@ inline FStringView GetMimeType(EContentType Type)
 class FZenHttpRequest
 {
 public:
-	ZEN_API FZenHttpRequest(FStringView InDomain, bool bInLogErrors);
+	ZEN_API FZenHttpRequest(FStringView InDomain, bool bInLogErrors, uint32_t ConnectTimeoutMS = 0);
 	ZEN_API ~FZenHttpRequest();
 
 	/**

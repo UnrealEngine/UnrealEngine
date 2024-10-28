@@ -9605,41 +9605,6 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			SponsorProcessIds.Add(SponsorProcessId);
 		}
 
-		FString ManifestFilename;
-		if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), ManifestFilename))
-		{
-			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*ManifestFilename));
-			if (Ar)
-			{
-				FCbObject ManifestObject = LoadCompactBinary(*Ar).AsObject();
-				FCbObject OplogObject;
-				FCbField ZenServerField = ManifestObject["zenserver"];
-				if (ZenServerField)
-				{
-					UE::Zen::FServiceSettings ZenServiceSettings;
-					ZenServiceSettings.ReadFromCompactBinary(ZenServerField["settings"]);
-					FString ProjectId = FString(ZenServerField["projectid"].AsString());
-					FString OplogId = FString(ZenServerField["oplogid"].AsString());
-
-					// We just want the auto launch functionality
-					UE::FZenStoreHttpClient ZenStoreClient(MoveTemp(ZenServiceSettings));
-					ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
-
-					if (!SponsorProcessIds.IsEmpty() && ZenServiceSettings.IsAutoLaunch() &&
-						ZenServiceSettings.SettingsVariant.Get<UE::Zen::FServiceAutoLaunchSettings>().bLimitProcessLifetime)
-					{
-						ZenStoreClient.GetZenServiceInstance().AddSponsorProcessIDs(SponsorProcessIds);
-					}
-
-					return 0;
-				}
-			}
-			else
-			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed reading package store manifest"));
-			}
-		}
-
 		FString MarkerFilename;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), MarkerFilename))
 		{
@@ -9647,12 +9612,21 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			if (Ar)
 			{
 				UE::Zen::FZenServiceInstance& ZenServiceInstance = UE::Zen::GetDefaultServiceInstance();
-				const UE::Zen::FServiceSettings& ZenServiceSettings = ZenServiceInstance.GetServiceSettings();
+				if (!ZenServiceInstance.IsServiceReady())
+				{
+					UE_LOG(LogIoStore, Error, TEXT("Failed to launch ZenServer."));
+					return -1;
+				}
 
+				const UE::Zen::FServiceSettings& ZenServiceSettings = ZenServiceInstance.GetServiceSettings();
 				if (!SponsorProcessIds.IsEmpty() && ZenServiceSettings.IsAutoLaunch() &&
 					ZenServiceInstance.GetServiceSettings().SettingsVariant.Get<UE::Zen::FServiceAutoLaunchSettings>().bLimitProcessLifetime)
 				{
-					ZenServiceInstance.AddSponsorProcessIDs(SponsorProcessIds);
+					if (!ZenServiceInstance.AddSponsorProcessIDs(SponsorProcessIds))
+					{
+						UE_LOG(LogIoStore, Error, TEXT("Failed to add sponsor process IDs to launched ZenServer."));
+						return -1;
+					}
 				}
 				return 0;
 			}

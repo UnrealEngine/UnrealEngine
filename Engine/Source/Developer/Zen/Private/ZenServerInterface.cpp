@@ -853,41 +853,45 @@ FServiceSettings::ReadFromConfig()
 bool
 FServiceSettings::ReadFromCompactBinary(FCbFieldView Field)
 {
-	if (bool bAutoLaunchValue = Field["bAutoLaunch"].AsBool())
+	if (Field.IsObject())
 	{
-		if (!TryApplyAutoLaunchOverride())
+		if (bool bAutoLaunchValue = Field["bAutoLaunch"].AsBool())
 		{
-			SettingsVariant.Emplace<FServiceAutoLaunchSettings>();
-			FServiceAutoLaunchSettings& AutoLaunchSettings = SettingsVariant.Get<FServiceAutoLaunchSettings>();
-
-			if (FCbObjectView AutoLaunchSettingsObject = Field["AutoLaunchSettings"].AsObjectView())
+			if (!TryApplyAutoLaunchOverride())
 			{
-				AutoLaunchSettings.DataPath = FString(AutoLaunchSettingsObject["DataPath"].AsString());
-				AutoLaunchSettings.ExtraArgs = FString(AutoLaunchSettingsObject["ExtraArgs"].AsString());
-				AutoLaunchSettings.DesiredPort = AutoLaunchSettingsObject["DesiredPort"].AsInt16();
-				AutoLaunchSettings.bShowConsole = AutoLaunchSettingsObject["ShowConsole"].AsBool();
-				AutoLaunchSettings.bIsDefaultDataPath = AutoLaunchSettingsObject["IsDefaultDataPath"].AsBool();
-				AutoLaunchSettings.bLimitProcessLifetime = AutoLaunchSettingsObject["LimitProcessLifetime"].AsBool();
-				ApplyProcessLifetimeOverride(AutoLaunchSettings.bLimitProcessLifetime);
-				AutoLaunchSettings.bAllowRemoteNetworkService = AutoLaunchSettingsObject["AllowRemoteNetworkService"].AsBool();
-				AutoLaunchSettings.bSendUnattendedBugReports = AutoLaunchSettingsObject["SendUnattendedBugReports"].AsBool();
-				AutoLaunchSettings.bIsDefaultSharedRunContext = AutoLaunchSettingsObject["IsDefaultSharedRunContext"].AsBool(AutoLaunchSettings.bIsDefaultSharedRunContext);
-				AutoLaunchSettings.InstallMode = ZenGetInstallModeFromString(FString(AutoLaunchSettingsObject["InstallMode"].AsString()));
+				SettingsVariant.Emplace<FServiceAutoLaunchSettings>();
+				FServiceAutoLaunchSettings& AutoLaunchSettings = SettingsVariant.Get<FServiceAutoLaunchSettings>();
+
+				if (FCbObjectView AutoLaunchSettingsObject = Field["AutoLaunchSettings"].AsObjectView())
+				{
+					AutoLaunchSettings.DataPath = FString(AutoLaunchSettingsObject["DataPath"].AsString());
+					AutoLaunchSettings.ExtraArgs = FString(AutoLaunchSettingsObject["ExtraArgs"].AsString());
+					AutoLaunchSettings.DesiredPort = AutoLaunchSettingsObject["DesiredPort"].AsInt16();
+					AutoLaunchSettings.bShowConsole = AutoLaunchSettingsObject["ShowConsole"].AsBool();
+					AutoLaunchSettings.bIsDefaultDataPath = AutoLaunchSettingsObject["IsDefaultDataPath"].AsBool();
+					AutoLaunchSettings.bLimitProcessLifetime = AutoLaunchSettingsObject["LimitProcessLifetime"].AsBool();
+					ApplyProcessLifetimeOverride(AutoLaunchSettings.bLimitProcessLifetime);
+					AutoLaunchSettings.bAllowRemoteNetworkService = AutoLaunchSettingsObject["AllowRemoteNetworkService"].AsBool();
+					AutoLaunchSettings.bSendUnattendedBugReports = AutoLaunchSettingsObject["SendUnattendedBugReports"].AsBool();
+					AutoLaunchSettings.bIsDefaultSharedRunContext = AutoLaunchSettingsObject["IsDefaultSharedRunContext"].AsBool(AutoLaunchSettings.bIsDefaultSharedRunContext);
+					AutoLaunchSettings.InstallMode = ZenGetInstallModeFromString(FString(AutoLaunchSettingsObject["InstallMode"].AsString()));
+				}
 			}
 		}
-	}
-	else
-	{
-		SettingsVariant.Emplace<FServiceConnectSettings>();
-		FServiceConnectSettings& ConnectExistingSettings = SettingsVariant.Get<FServiceConnectSettings>();
-
-		if (FCbObjectView ConnectExistingSettingsObject = Field["ConnectExistingSettings"].AsObjectView())
+		else
 		{
-			ConnectExistingSettings.HostName = FString(ConnectExistingSettingsObject["HostName"].AsString());
-			ConnectExistingSettings.Port = ConnectExistingSettingsObject["Port"].AsInt16();
+			SettingsVariant.Emplace<FServiceConnectSettings>();
+			FServiceConnectSettings& ConnectExistingSettings = SettingsVariant.Get<FServiceConnectSettings>();
+
+			if (FCbObjectView ConnectExistingSettingsObject = Field["ConnectExistingSettings"].AsObjectView())
+			{
+				ConnectExistingSettings.HostName = FString(ConnectExistingSettingsObject["HostName"].AsString());
+				ConnectExistingSettings.Port = ConnectExistingSettingsObject["Port"].AsInt16();
+			}
 		}
+		return true;
 	}
-	return true;
+	return false;
 }
 
 bool
@@ -1288,6 +1292,10 @@ FZenLocalServiceRunContext::ReadFromJson(FJsonObject& JsonObject)
 	WorkingDirectory = JsonObject.Values.FindRef(TEXT("WorkingDirectory"))->AsString();
 	DataPath = JsonObject.Values.FindRef(TEXT("DataPath"))->AsString();
 	bShowConsole = JsonObject.Values.FindRef(TEXT("ShowConsole"))->AsBool();
+	if (!JsonObject.TryGetBoolField(TEXT("LimitProcessLifetime"), bLimitProcessLifetime))
+	{
+		bLimitProcessLifetime = false;
+	}
 	return true;
 }
 
@@ -1299,6 +1307,7 @@ FZenLocalServiceRunContext::WriteToJson(TJsonWriter<TCHAR, TPrettyJsonPrintPolic
 	Writer.WriteValue(TEXT("WorkingDirectory"), WorkingDirectory);
 	Writer.WriteValue(TEXT("DataPath"), DataPath);
 	Writer.WriteValue(TEXT("ShowConsole"), bShowConsole);
+	Writer.WriteValue(TEXT("LimitProcessLifetime"), bLimitProcessLifetime);
 }
 
 bool
@@ -1355,12 +1364,17 @@ IsLocalServiceRunning(const TCHAR* DataPath, uint16* OutEffectivePort)
 }
 
 FProcHandle
-StartLocalService(const FZenLocalServiceRunContext& Context, const TCHAR* TransientArgs)
+StartLocalService(const FZenLocalServiceRunContext& Context, FStringView TransientArgs)
 {
 	FString Parms = Context.GetCommandlineArguments();
-	if (TransientArgs)
+	if (Context.GetLimitProcessLifetime())
 	{
-		Parms.Appendf(TEXT(" %s"), TransientArgs);
+		Parms.Appendf(TEXT(" --owner-pid %d"), FPlatformProcess::GetCurrentProcessId());
+	}
+
+	if (!TransientArgs.IsEmpty())
+	{
+		Parms.Appendf(TEXT(" %.*s"), TransientArgs.Len(), TransientArgs.GetData());
 	}
 
 	UE_LOG(LogZenServiceInstance, Display, TEXT("Launching executable '%s', working dir '%s', data dir '%s', args '%s'"), *Context.GetExecutable(), *Context.GetWorkingDirectory(), *Context.GetDataPath(), *Parms);
@@ -1437,6 +1451,109 @@ StartLocalService(const FZenLocalServiceRunContext& Context, const TCHAR* Transi
 	return Proc;
 }
 
+bool
+StartLocalService(const FZenLocalServiceRunContext& Context)
+{
+	FString TransientParms;
+	FString StartupEventName = ZenSharedEvent::GetStartupEventName();
+	ZenSharedEvent StartupEvent(StartupEventName);
+	if (!StartupEvent.Create())
+	{
+		UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed to create startup event when launcing executable '%s'"), *Context.GetExecutable());
+		return false;
+	}
+	TransientParms.Appendf(TEXT(" --child-id %s"), *StartupEventName);
+
+	FProcHandle Proc = StartLocalService(Context, TransientParms);
+	if (Proc.IsValid())
+	{
+		bool ZenServerIsReady = false;
+		FScopedSlowTask WaitForZenReadySlowTask(0, NSLOCTEXT("Zen", "Zen_WaitingForReady", "Waiting for ZenServer to be ready"));
+		uint64 ZenWaitStartTime = FPlatformTime::Cycles64();
+
+		enum class EWaitDurationPhase
+		{
+			Short,
+			Medium,
+			Long
+		} DurationPhase = EWaitDurationPhase::Short;
+
+		while (FPlatformProcess::IsProcRunning(Proc))
+		{
+			if (StartupEvent.Wait(5000))
+			{
+				ZenServerIsReady = true;
+				break;
+			}
+
+			double ZenWaitDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ZenWaitStartTime);
+			if (ZenWaitDuration >= 10.0)
+			{
+				if (DurationPhase == EWaitDurationPhase::Short)
+				{
+					if (!FPlatformProcess::IsProcRunning(Proc))
+					{
+#if !IS_PROGRAM
+						if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+						{
+							FText ZenLaunchFailurePromptTitle = NSLOCTEXT("Zen", "Zen_LaunchFailurePromptTitle", "Failed to launch");
+
+							FFormatNamedArguments FormatArguments;
+							FString LogFilePath = FPaths::Combine(Context.GetDataPath(), TEXT("logs"), TEXT("zenserver.log"));
+							FPaths::MakePlatformFilename(LogFilePath);
+							FormatArguments.Add(TEXT("LogFilePath"), FText::FromString(LogFilePath));
+							FText ZenLaunchFailurePromptText = FText::Format(NSLOCTEXT("Zen", "Zen_LaunchFailurePromptText", "Unreal Zen Storage Server failed to launch. Please check the ZenServer log file for details:\n{LogFilePath}"), FormatArguments);
+							FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ZenLaunchFailurePromptText.ToString(), *ZenLaunchFailurePromptTitle.ToString());
+							break;
+						}
+						else
+#endif
+						{
+							// Just log as there is no one to show a message
+							UE_LOG(LogZenServiceInstance, Warning, TEXT("Unreal Zen Storage Server did not launch in the expected duration"));
+							break;
+						}
+					}
+
+					// Note that the dialog may not show up when zenserver is needed early in the launch cycle, but this will at least ensure
+					// the splash screen is refreshed with the appropriate text status message.
+					WaitForZenReadySlowTask.MakeDialog(true, false);
+					UE_LOG(LogZenServiceInstance, Display, TEXT("Waiting for ZenServer to be ready..."));
+					DurationPhase = EWaitDurationPhase::Medium;
+				}
+#if !IS_PROGRAM
+				else if (!(FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript) && ZenWaitDuration > 20.0 && (DurationPhase == EWaitDurationPhase::Medium))
+				{
+					FText ZenLongWaitPromptTitle = NSLOCTEXT("Zen", "Zen_LongWaitPromptTitle", "Wait for ZenServer?");
+					FText ZenLongWaitPromptText = NSLOCTEXT("Zen", "Zen_LongWaitPromptText", "Unreal Zen Storage Server is taking a long time to launch. It may be performing maintenance. Keep waiting?");
+					if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *ZenLongWaitPromptText.ToString(), *ZenLongWaitPromptTitle.ToString()) == EAppReturnType::No)
+					{
+						break;
+					}
+					DurationPhase = EWaitDurationPhase::Long;
+				}
+#endif
+				if (WaitForZenReadySlowTask.ShouldCancel())
+				{
+					break;
+				}
+			}
+		}
+
+		if (!ZenServerIsReady)
+		{
+			if (FPlatformProcess::IsProcRunning(Proc))
+			{
+				UE_LOG(LogZenServiceInstance, Warning, TEXT("Terminating unresponsive process for executable '%s'"), *Context.GetExecutable());
+				FPlatformProcess::TerminateProc(Proc, true);
+			}
+		}
+		FPlatformProcess::CloseProc(Proc);
+		return ZenServerIsReady;
+	}
+	return false;
+}
+	
 bool
 StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSeconds)
 {
@@ -1591,15 +1708,23 @@ FZenServiceInstance::IsServiceRunning()
 	return !Settings.IsAutoLaunch() || bHasLaunchedLocal;
 }
 
-bool 
+bool
 FZenServiceInstance::IsServiceReady()
+{
+	return PingService(2);
+}
+
+bool 
+FZenServiceInstance::PingService(uint32_t AttemptCount)
 {
 	uint32 Attempt = 0;
 	while (IsServiceRunning())
 	{
+		Attempt++;
+
 		TStringBuilder<128> ZenDomain;
 		ZenDomain << HostName << TEXT(":") << Port;
-		Zen::FZenHttpRequest Request(ZenDomain.ToString(), false);
+		Zen::FZenHttpRequest Request(ZenDomain.ToString(), false, 500);
 		Zen::FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("health/ready"), nullptr, Zen::EContentType::Text);
 		
 		if (Result == Zen::FZenHttpRequest::Result::Success && Zen::IsSuccessCode(Request.GetResponseCode()))
@@ -1610,7 +1735,7 @@ FZenServiceInstance::IsServiceReady()
 
 		if (IsServiceRunningLocally())
 		{
-			if (Attempt > 4)
+			if (Attempt == AttemptCount)
 			{
 				UE_LOG(LogZenServiceInstance, Warning, TEXT("Unable to reach Unreal Zen Storage Server HTTP service at %s. Status: %d . Response: %s"), ZenDomain.ToString(), Request.GetResponseCode(), *Request.GetResponseAsString());
 				break;
@@ -1621,7 +1746,6 @@ FZenServiceInstance::IsServiceReady()
 			UE_LOG(LogZenServiceInstance, Display, TEXT("Unable to reach Unreal Zen Storage Server HTTP service at %s. Status: %d . Response: %s"), ZenDomain.ToString(), Request.GetResponseCode(), *Request.GetResponseAsString());
 			break;
 		}
-		Attempt++;
 	}
 	return false;
 }
@@ -1654,7 +1778,7 @@ FZenServiceInstance::TryRecovery()
 		}
 
 		// We test if the service is healthy as a different process might already have triggered a recovery
-		bLastRecoveryResult = IsServiceReady();
+		bLastRecoveryResult = PingService(1);
 		if (bLastRecoveryResult)
 		{
 			UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer status: Healthy. Skipping recovery"));
@@ -1688,7 +1812,7 @@ FZenServiceInstance::TryRecovery()
 				AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, HostName, Port);
 
 				FDateTime StartedWaitingForHealth = FDateTime::UtcNow();
-				bLastRecoveryResult = IsServiceReady();
+				bLastRecoveryResult = PingService(1);
 				while (!bLastRecoveryResult)
 				{
 					FTimespan WaitForHealth = FDateTime::UtcNow() - StartedWaitingForHealth;
@@ -1703,7 +1827,7 @@ FZenServiceInstance::TryRecovery()
 					{
 						AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, HostName, Port);
 					}
-					bLastRecoveryResult = IsServiceReady();
+					bLastRecoveryResult = PingService(1);
 				}
 				LastRecoveryTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
 				UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer recovery finished."));
@@ -1786,7 +1910,7 @@ FZenServiceInstance::Initialize()
 							}
 							AutoLaunchedPort = Port;
 							bIsRunningLocally = true;
-							if (IsServiceReady())
+							if (PingService(2))
 							{
 								break;
 							}
@@ -2122,6 +2246,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 				DesiredRunContext.WorkingDirectory = WorkingDirectory;
 				DesiredRunContext.DataPath = InSettings.DataPath;
 				DesiredRunContext.bShowConsole = InSettings.bShowConsole;
+				DesiredRunContext.bLimitProcessLifetime = InSettings.bLimitProcessLifetime;
 
 				FZenLocalServiceRunContext CurrentRunContext;
 
@@ -2226,12 +2351,6 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		}
 
 		FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings, InSettings.DesiredPort);
-		FString TransientParms;
-
-		if (InSettings.bLimitProcessLifetime)
-		{
-			TransientParms.Appendf(TEXT("--owner-pid %d"), FPlatformProcess::GetCurrentProcessId());
-		}
 
 		FZenLocalServiceRunContext EffectiveRunContext;
 		EffectiveRunContext.Executable = ExecutablePath;
@@ -2239,105 +2358,14 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		EffectiveRunContext.WorkingDirectory = WorkingDirectory;
 		EffectiveRunContext.DataPath = InSettings.DataPath;
 		EffectiveRunContext.bShowConsole = InSettings.bShowConsole;
+		EffectiveRunContext.bLimitProcessLifetime = InSettings.bLimitProcessLifetime;
 
-		FString StartupEventName = ZenSharedEvent::GetStartupEventName();
-		ZenSharedEvent StartupEvent(StartupEventName);
-		if (!StartupEvent.Create())
-		{
-			return false;
-		}
-		TransientParms.Appendf(TEXT(" --child-id %s"), *StartupEventName);
-
-		FProcHandle Proc = StartLocalService(EffectiveRunContext, TransientParms.IsEmpty() ? nullptr : *TransientParms);
-
-		if (Proc.IsValid())
+		if (StartLocalService(EffectiveRunContext))
 		{
 			// Only write run context if we're using the default shared run context
 			if (InSettings.bIsDefaultSharedRunContext)
 			{
 				EffectiveRunContext.WriteToJsonFile(*ExecutionContextFilePath);
-			}
-
-			bool ZenServerIsReady = false;
-			FScopedSlowTask WaitForZenReadySlowTask(0, NSLOCTEXT("Zen", "Zen_WaitingForReady", "Waiting for ZenServer to be ready"));
-			uint64 ZenWaitStartTime = FPlatformTime::Cycles64();
-
-			enum class EWaitDurationPhase
-			{
-				Short,
-				Medium,
-				Long
-			} DurationPhase = EWaitDurationPhase::Short;
-
-			while (FPlatformProcess::IsProcRunning(Proc))
-			{
-				if (StartupEvent.Wait(5000))
-				{
-					ZenServerIsReady = true;
-					break;
-				}
-
-				double ZenWaitDuration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ZenWaitStartTime);
-				if (ZenWaitDuration >= 10.0)
-				{
-					if (DurationPhase == EWaitDurationPhase::Short)
-					{
-						if (!FPlatformProcess::IsProcRunning(Proc))
-						{
-#if !IS_PROGRAM
-							if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
-							{
-								FText ZenLaunchFailurePromptTitle = NSLOCTEXT("Zen", "Zen_LaunchFailurePromptTitle", "Failed to launch");
-
-								FFormatNamedArguments FormatArguments;
-								FString LogFilePath = FPaths::Combine(InSettings.DataPath, TEXT("logs"), TEXT("zenserver.log"));
-								FPaths::MakePlatformFilename(LogFilePath);
-								FormatArguments.Add(TEXT("LogFilePath"), FText::FromString(LogFilePath));
-								FText ZenLaunchFailurePromptText = FText::Format(NSLOCTEXT("Zen", "Zen_LaunchFailurePromptText", "Unreal Zen Storage Server failed to launch. Please check the ZenServer log file for details:\n{LogFilePath}"), FormatArguments);
-								FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ZenLaunchFailurePromptText.ToString(), *ZenLaunchFailurePromptTitle.ToString());
-								break;
-							}
-							else
-#endif
-							{
-								// Just log as there is no one to show a message
-								UE_LOG(LogZenServiceInstance, Warning, TEXT("Unreal Zen Storage Server did not launch in the expected duration"));
-								break;
-							}
-						}
-
-						// Note that the dialog may not show up when zenserver is needed early in the launch cycle, but this will at least ensure
-						// the splash screen is refreshed with the appropriate text status message.
-						WaitForZenReadySlowTask.MakeDialog(true, false);
-						UE_LOG(LogZenServiceInstance, Display, TEXT("Waiting for ZenServer to be ready..."));
-						DurationPhase = EWaitDurationPhase::Medium;
-					}
-#if !IS_PROGRAM
-					else if (!(FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript) && ZenWaitDuration > 20.0 && (DurationPhase == EWaitDurationPhase::Medium))
-					{
-						FText ZenLongWaitPromptTitle = NSLOCTEXT("Zen", "Zen_LongWaitPromptTitle", "Wait for ZenServer?");
-						FText ZenLongWaitPromptText = NSLOCTEXT("Zen", "Zen_LongWaitPromptText", "Unreal Zen Storage Server is taking a long time to launch. It may be performing maintenance. Keep waiting?");
-						if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *ZenLongWaitPromptText.ToString(), *ZenLongWaitPromptTitle.ToString()) == EAppReturnType::No)
-						{
-							break;
-						}
-						DurationPhase = EWaitDurationPhase::Long;
-					}
-#endif
-					if (WaitForZenReadySlowTask.ShouldCancel())
-					{
-						break;
-					}
-				}
-			}
-
-			if (!ZenServerIsReady)
-			{
-				if (FPlatformProcess::IsProcRunning(Proc))
-				{
-					UE_LOG(LogZenServiceInstance, Warning, TEXT("Terminating unresponsive process for executable '%s' on port %u"), *ExecutablePath, InSettings.DesiredPort);
-					FPlatformProcess::TerminateProc(Proc, true);
-				}
 			}
 		}
 		else
@@ -2356,7 +2384,7 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		}
 		else if (!RunningEntry->AddSponsorProcess(FPlatformProcess::GetCurrentProcessId()))
 		{
-			UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed attach as sponsor process to executable '%s' on port %u, too many sponsored processes attached already"), *ExecutablePath, InSettings.DesiredPort);
+			UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed attach as sponsor process to executable '%s' on port %u, too many sponsored processes attached already or zenserver is unresponsive"), *ExecutablePath, InSettings.DesiredPort);
 		}
 	}
 

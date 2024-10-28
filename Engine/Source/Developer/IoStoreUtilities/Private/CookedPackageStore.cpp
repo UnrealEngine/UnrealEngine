@@ -35,12 +35,18 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 	FCbObject OplogObject;
 	if (FCbFieldView ZenServerField = ManifestObject["zenserver"])
 	{
-		UE::Zen::FServiceSettings ZenServiceSettings;
-		ZenServiceSettings.ReadFromCompactBinary(ZenServerField["settings"]);
 		FString ProjectId = FString(ZenServerField["projectid"].AsString());
 		FString OplogId = FString(ZenServerField["oplogid"].AsString());
 
-		ZenStoreClient = MakeUnique<UE::FZenStoreHttpClient>(MoveTemp(ZenServiceSettings));
+		UE::Zen::FServiceSettings ZenServiceSettings;
+		if (ZenServiceSettings.ReadFromCompactBinary(ZenServerField["settings"]))
+		{
+			ZenStoreClient = MakeUnique<UE::FZenStoreHttpClient>(MoveTemp(ZenServiceSettings));
+		}
+		else
+		{
+			ZenStoreClient = MakeUnique<UE::FZenStoreHttpClient>();
+		}
 		ZenStoreClient->InitializeReadOnly(ProjectId, OplogId);
 
 		COOKEDPACKAGESTORE_CPU_SCOPE(FetchOplog);

@@ -97,10 +97,11 @@ public:
 	FString GetWorkingDirectory() const { return WorkingDirectory; }
 	FString GetDataPath() const { return DataPath; }
 	bool GetShowConsole() const { return bShowConsole; }
+	bool GetLimitProcessLifetime() const { return bLimitProcessLifetime; }
 
 	friend inline bool operator==(FZenLocalServiceRunContext LHS, FZenLocalServiceRunContext RHS)
 	{
-		return (LHS.Executable == RHS.Executable) && (LHS.CommandlineArguments == RHS.CommandlineArguments) && (LHS.WorkingDirectory == RHS.WorkingDirectory) && (LHS.DataPath == RHS.DataPath);
+		return (LHS.Executable == RHS.Executable) && (LHS.CommandlineArguments == RHS.CommandlineArguments) && (LHS.WorkingDirectory == RHS.WorkingDirectory) && (LHS.DataPath == RHS.DataPath) && (LHS.bLimitProcessLifetime == RHS.bLimitProcessLifetime);
 	}
 
 private:
@@ -108,7 +109,8 @@ private:
 	FString CommandlineArguments;
 	FString WorkingDirectory;
 	FString DataPath;
-	bool bShowConsole;
+	bool bShowConsole = false;
+	bool bLimitProcessLifetime = false;
 
 	bool ReadFromJson(FJsonObject& JsonObject);
 	void WriteToJson(TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>& Writer) const;
@@ -121,7 +123,7 @@ private:
 };
 
 UE_API bool IsLocalServiceRunning(const TCHAR* DataPath, uint16* OutPort = nullptr);
-UE_API FProcHandle StartLocalService(const FZenLocalServiceRunContext& Context, const TCHAR* TransientArgs = nullptr);
+UE_API bool StartLocalService(const FZenLocalServiceRunContext& Context);
 UE_API bool StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSeconds = 25.0);
 
 UE_API FString GetLocalServiceInstallPath();
@@ -212,7 +214,8 @@ private:
 	void Initialize();
 	bool ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::EInstallMode InstallMode);
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FString& OutHostName, uint16& OutPort);
-	
+	bool PingService(uint32_t AttemptCount);
+
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
 	mutable TOptional<FGCStatus> LastGCStatus;
 	mutable uint64 LastGCStatusTime = 0;

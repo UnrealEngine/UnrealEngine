@@ -401,24 +401,41 @@ const ZenServerState::ZenServerEntry* ZenServerState::LookupByPid(uint32 Pid) co
 bool
 ZenServerState::ZenServerEntry::AddSponsorProcess(uint32 PidToAdd)
 {
-	for (std::atomic<uint32>& PidEntry : SponsorPids)
-	{
-		if (PidEntry.load(std::memory_order_relaxed) == 0)
+	uint32_t ServerPid = Pid.load();
+
+	// Sponsor processes are checked every second, so 2 second wait time should be enough
+	const FTimespan MaximumWaitForPickup = FTimespan::FromSeconds(2);
+	auto	 WaitForPickup = [&](uint32_t AddedSlotIndex) {
+		FDateTime StartedWaitingForPickup = FDateTime::UtcNow();
+		while (SponsorPids[AddedSlotIndex] == PidToAdd)
 		{
-			uint32 Expected = 0;
-			if (PidEntry.compare_exchange_strong(Expected, PidToAdd))
+			FTimespan WaitForPickup = FDateTime::UtcNow() - StartedWaitingForPickup;
+			if (WaitForPickup > MaximumWaitForPickup)
 			{
-				// Success!
-				return true;
+				SponsorPids[AddedSlotIndex].compare_exchange_strong(PidToAdd, 0);
+				return false;
 			}
+			if (!IsProcessRunning(ServerPid))
+			{
+				SponsorPids[AddedSlotIndex].compare_exchange_strong(PidToAdd, 0);
+				return false;
+			}
+			FPlatformProcess::Sleep(0.1f);
 		}
-		else if (PidEntry.load(std::memory_order_relaxed) == PidToAdd)
+		return true;
+	};
+	for (uint32_t SponsorIndex = 0; SponsorIndex < 8; SponsorIndex++)
+	{
+		if (SponsorPids[SponsorIndex].load(std::memory_order_relaxed) == PidToAdd)
 		{
-			// Success, the because pid is already in the list
-			return true;
+			return WaitForPickup(SponsorIndex);
+		}
+		uint32_t Expected = 0;
+		if (SponsorPids[SponsorIndex].compare_exchange_strong(Expected, PidToAdd))
+		{
+			return WaitForPickup(SponsorIndex);
 		}
 	}
-
 	return false;
 }
 
