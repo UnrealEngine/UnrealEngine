@@ -161,13 +161,16 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 				}
 
 				TArray<FHairGroupInfoWithVisibility> HairGroupsInfo = GroomAssetForCache->GetHairGroupsInfo();
-				TArray<FHairDescriptionGroup> HairGroupsData;
-				HairGroupsData.SetNum(GroupCount);
+				TArray<FGroomCacheInputData> CacheInputDatas;
+				CacheInputDatas.SetNum(GroupCount);
 				for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 				{
-					const FHairDescriptionGroup& HairGroup = HairDescriptionGroups.HairGroups[GroupIndex];
-					FHairDescriptionGroup& HairGroupData = HairGroupsData[GroupIndex];
-					FGroomBuilder::BuildData(HairGroup, GroomAssetForCache->GetHairGroupsInterpolation()[GroupIndex], HairGroupsInfo[GroupIndex], HairGroupData.Strands, HairGroupData.Guides);
+					FGroomBuilder::BuildData(
+						HairDescriptionGroups.HairGroups[GroupIndex], 
+						GroomAssetForCache->GetHairGroupsInterpolation()[GroupIndex], 
+						HairGroupsInfo[GroupIndex], 
+						CacheInputDatas[GroupIndex].Strands, 
+						CacheInputDatas[GroupIndex].Guides);
 				}
 
 				// Validate that the GroomCache has the same topology as the static groom
@@ -179,17 +182,17 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 						// Since the groom cache needs to be independent of this settings (since the data is serialized directly into the asset
 						// and not rebuilt from a description), it does not contains these extra control points.
 						// We account for them for validation here
-						const uint32 ExtraControlPointCount = GetHairStrandsUsesTriangleStrips() ? HairGroupsData[GroupIndex].Strands.GetNumCurves() : 0u;
+						const uint32 ExtraControlPointCount = GetHairStrandsUsesTriangleStrips() ? CacheInputDatas[GroupIndex].Strands.GetNumCurves() : 0u;
 
-						const bool bCurveCountMatch = HairGroupsData[GroupIndex].Strands.GetNumCurves() == GroupPlatformData[GroupIndex].Strands.BulkData.GetNumCurves();
-						const bool bPointCountMatch = HairGroupsData[GroupIndex].Strands.GetNumPoints() + ExtraControlPointCount == GroupPlatformData[GroupIndex].Strands.BulkData.GetNumPoints();
+						const bool bCurveCountMatch = CacheInputDatas[GroupIndex].Strands.GetNumCurves() == GroupPlatformData[GroupIndex].Strands.BulkData.GetNumCurves();
+						const bool bPointCountMatch = CacheInputDatas[GroupIndex].Strands.GetNumPoints() + ExtraControlPointCount == GroupPlatformData[GroupIndex].Strands.BulkData.GetNumPoints();
 
 						if (!bCurveCountMatch || !bPointCountMatch)
 						{
 							bSuccess = false;
 							UE_LOG(LogGroomCacheImporter, Warning, TEXT("GroomCache frame %d does not have the same number of curves (%u) \
 								or vertices (%u) for the strands as the static groom (%u and %u respectively). Aborting GroomCache import."),
-								FrameIndex, HairGroupsData[GroupIndex].Strands.GetNumCurves(), HairGroupsData[GroupIndex].Strands.GetNumPoints(),
+								FrameIndex, CacheInputDatas[GroupIndex].Strands.GetNumCurves(), CacheInputDatas[GroupIndex].Strands.GetNumPoints(),
 								GroupPlatformData[GroupIndex].Strands.BulkData.GetNumCurves(), GroupPlatformData[GroupIndex].Strands.BulkData.GetNumPoints());
 							break;
 						}
@@ -197,22 +200,22 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 
 					if (bImportGuidesCache)
 					{
-						if (HairGroupsData[GroupIndex].Strands.GetNumPoints() == 0)
+						if (CacheInputDatas[GroupIndex].Strands.GetNumPoints() == 0)
 						{
 							bGuidesOnly = true;
 						}
 
-						const uint32 ExtraControlPointCount = GetHairStrandsUsesTriangleStrips() ? HairGroupsData[GroupIndex].Guides.GetNumCurves() : 0u;
+						const uint32 ExtraControlPointCount = GetHairStrandsUsesTriangleStrips() ? CacheInputDatas[GroupIndex].Guides.GetNumCurves() : 0u;
 
-						const bool bCurveCountMatch = HairGroupsData[GroupIndex].Guides.GetNumCurves() == GroupPlatformData[GroupIndex].Guides.BulkData.GetNumCurves();
-						const bool bPointCountMatch = HairGroupsData[GroupIndex].Guides.GetNumPoints() + ExtraControlPointCount == GroupPlatformData[GroupIndex].Guides.BulkData.GetNumPoints();
+						const bool bCurveCountMatch = CacheInputDatas[GroupIndex].Guides.GetNumCurves() == GroupPlatformData[GroupIndex].Guides.BulkData.GetNumCurves();
+						const bool bPointCountMatch = CacheInputDatas[GroupIndex].Guides.GetNumPoints() + ExtraControlPointCount == GroupPlatformData[GroupIndex].Guides.BulkData.GetNumPoints();
 
 						if (!bCurveCountMatch || !bPointCountMatch)
 						{
 							bSuccess = false;
 							UE_LOG(LogGroomCacheImporter, Warning, TEXT("GroomCache frame %d does not have the same number of curves (%u) \
 								or vertices (%u) for the guides as the static groom (%u and %u respectively). Aborting GroomCache import."),
-								FrameIndex, HairGroupsData[GroupIndex].Guides.GetNumCurves(), HairGroupsData[GroupIndex].Guides.GetNumPoints(),
+								FrameIndex, CacheInputDatas[GroupIndex].Guides.GetNumCurves(), CacheInputDatas[GroupIndex].Guides.GetNumPoints(),
 								GroupPlatformData[GroupIndex].Guides.BulkData.GetNumCurves(), GroupPlatformData[GroupIndex].Guides.BulkData.GetNumPoints());
 							break;
 						}
@@ -227,12 +230,12 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 				// The HairGroupData is converted into animated groom data by the GroomCacheProcessor
 				if (bImportStrandsCache && !bGuidesOnly)
 				{
-					StrandsProcessor.AddGroomSample(MoveTemp(HairGroupsData));
+					StrandsProcessor.AddGroomSample(MoveTemp(CacheInputDatas));
 				}
 
 				if (bImportGuidesCache)
 				{
-					GuidesProcessor.AddGroomSample(MoveTemp(HairGroupsData));
+					GuidesProcessor.AddGroomSample(MoveTemp(CacheInputDatas));
 				}
 			}
 		}

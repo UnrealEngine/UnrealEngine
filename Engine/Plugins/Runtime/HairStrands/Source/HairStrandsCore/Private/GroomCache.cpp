@@ -327,13 +327,13 @@ FGroomCacheProcessor::FGroomCacheProcessor(EGroomCacheType InType, EGroomCacheAt
 {
 }
 
-void FGroomCacheProcessor::AddGroomSample(TArray<FHairDescriptionGroup>&& GroupData)
+void FGroomCacheProcessor::AddGroomSample(TArray<FGroomCacheInputData>&& InputDatas)
 {
 	TArray<uint8> TempBytes;
 	FMemoryWriter Ar(TempBytes, true);
 
 	// The HairGroupData is converted into GroomCacheAnimationData and serialized to a buffer
-	FGroomCacheAnimationData AnimData(MoveTemp(GroupData), FGroomCacheInfo::GetCurrentVersion(), Type, Attributes);
+	FGroomCacheAnimationData AnimData(MoveTemp(InputDatas), FGroomCacheInfo::GetCurrentVersion(), Type, Attributes);
 	AnimData.Serialize(Ar);
 
 	FGroomCacheChunk& Chunk = Chunks.AddDefaulted_GetRef();

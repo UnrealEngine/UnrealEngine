@@ -94,6 +94,12 @@ void FHairStrandsPoints::SetNum(const uint32 NumPoints, uint32 InAttributes)
 	if (HasHairAttribute(InAttributes, EHairAttribute::AO))			{ PointsAO.SetNum(NumPoints); }
 }
 
+void FHairStrandsRawDatas::Reset()
+{
+	StrandsCurves.Reset();
+	StrandsPoints.Reset();
+}
+
 void FHairStrandsDatas::Reset()
 {
 	StrandsCurves.Reset();

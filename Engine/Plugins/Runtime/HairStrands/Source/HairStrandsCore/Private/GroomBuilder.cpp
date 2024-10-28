@@ -51,7 +51,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	return TEXT("v16e");
+	return TEXT("v17_debug0");
 }
 
 namespace GroomBuilder_Voxelization
@@ -97,32 +97,32 @@ namespace FHairStrandsDecimation
 
 namespace HairStrandsBuilder
 {
-	/** Build the internal points and curves data */
-	void BuildInternalData(FHairStrandsDatas& HairStrands)
+	/** Build FHairStrandsDatas from a FHairStrandsRawDatas */
+	FHairStrandsDatas BuildInternalData(const FHairStrandsCommonDatas& In)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(HairStrandsBuilder::BuildInternalData);
+		FHairStrandsDatas Out;
 
-		FHairStrandsCurves& Curves = HairStrands.StrandsCurves;
-		FHairStrandsPoints& Points = HairStrands.StrandsPoints;
+		Out.StrandsCurves = In.StrandsCurves;
+		Out.StrandsPoints = In.StrandsPoints;
+		Out.BoundingBox.Min = {  FLT_MAX,  FLT_MAX ,  FLT_MAX };
+		Out.BoundingBox.Max = { -FLT_MAX, -FLT_MAX , -FLT_MAX };
+		Out.BoundingBox.IsValid = 0;
 
-		HairStrands.BoundingBox.Min = {  FLT_MAX,  FLT_MAX ,  FLT_MAX };
-		HairStrands.BoundingBox.Max = { -FLT_MAX, -FLT_MAX , -FLT_MAX };
-		HairStrands.BoundingBox.IsValid = 0;
-
-		if (HairStrands.GetNumCurves() > 0 && HairStrands.GetNumPoints() > 0)
+		if (Out.GetNumCurves() > 0 && Out.GetNumPoints() > 0)
 		{
-			TArray<FVector3f>::TIterator PositionIterator = Points.PointsPosition.CreateIterator();
-			TArray<float>::TIterator RadiusIterator = Points.PointsRadius.CreateIterator();
-			TArray<float>::TIterator CoordUIterator = Points.PointsCoordU.CreateIterator();
+			TArray<FVector3f>::TIterator PositionIterator = Out.StrandsPoints.PointsPosition.CreateIterator();
+			TArray<float>::TIterator RadiusIterator = Out.StrandsPoints.PointsRadius.CreateIterator();
+			TArray<float>::TIterator CoordUIterator = Out.StrandsPoints.PointsCoordU.CreateIterator();
 
-			TArray<uint16>::TIterator CountIterator = Curves.CurvesCount.CreateIterator();
-			TArray<uint32>::TIterator OffsetIterator = Curves.CurvesOffset.CreateIterator();
-			TArray<float>::TIterator LengthIterator = Curves.CurvesLength.CreateIterator();
+			TArray<uint16>::TIterator CountIterator = Out.StrandsCurves.CurvesCount.CreateIterator();
+			TArray<uint32>::TIterator OffsetIterator = Out.StrandsCurves.CurvesOffset.CreateIterator();
+			TArray<float>::TIterator LengthIterator = Out.StrandsCurves.CurvesLength.CreateIterator();
 
 			uint32 StrandOffset = 0;
 			*OffsetIterator = StrandOffset; ++OffsetIterator;
 
-			for (uint32 CurveIndex = 0; CurveIndex < HairStrands.GetNumCurves(); ++CurveIndex, ++OffsetIterator, ++LengthIterator, ++CountIterator)
+			for (uint32 CurveIndex = 0; CurveIndex < Out.GetNumCurves(); ++CurveIndex, ++OffsetIterator, ++LengthIterator, ++CountIterator)
 			{
 				const uint16& StrandCount = *CountIterator;
 
@@ -133,8 +133,8 @@ namespace HairStrandsBuilder
 				FVector3f PreviousPosition(0.0, 0.0, 0.0);
 				for (uint32 PointIndex = 0; PointIndex < StrandCount; ++PointIndex, ++PositionIterator, ++RadiusIterator, ++CoordUIterator)
 				{
-					HairStrands.BoundingBox += *PositionIterator;
-					HairStrands.BoundingBox.IsValid = 1;
+					Out.BoundingBox += *PositionIterator;
+					Out.BoundingBox.IsValid = 1;
 					if (PointIndex > 0)
 					{
 						StrandLength += (*PositionIterator - PreviousPosition).Size();
@@ -150,7 +150,7 @@ namespace HairStrandsBuilder
 			RadiusIterator.Reset();
 			CoordUIterator.Reset();
 
-			for (uint32 CurveIndex = 0; CurveIndex < HairStrands.GetNumCurves(); ++CurveIndex, ++LengthIterator, ++CountIterator)
+			for (uint32 CurveIndex = 0; CurveIndex < Out.GetNumCurves(); ++CurveIndex, ++LengthIterator, ++CountIterator)
 			{
 				const uint16& StrandCount = *CountIterator;
 
@@ -163,6 +163,7 @@ namespace HairStrandsBuilder
 				}
 			}
 		}
+		return Out;
 	}
 
 	inline void CopyVectorToPosition(const FVector3f& InVector, FHairStrandsPositionFormat::Type& OutPosition)
@@ -2082,7 +2083,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			}
 		}
 
-		FHairStrandsDatas* CurrentHairStrandsDatas = nullptr;
+		FHairStrandsRawDatas* CurrentHairStrandsDatas = nullptr;
 		FHairDescriptionGroup& Group = FindOrAdd(StrandID);
 		bool bNumCurveValid = false;
 		if (bHasInvalidPosition)
@@ -2347,9 +2348,9 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 	return true;
 }
 
-void FGroomBuilder::BuildData(FHairStrandsDatas& OutStrands)
+void FGroomBuilder::BuildData(const FHairStrandsRawDatas& In, FHairStrandsDatas& Out)
 {
-	HairStrandsBuilder::BuildInternalData(OutStrands);
+	Out = HairStrandsBuilder::BuildInternalData(In);
 }
 
 void FGroomBuilder::BuildData(
@@ -2391,11 +2392,10 @@ void FGroomBuilder::BuildData(
 		OutGroupInfo.GroupName = InHairDescriptionGroup.Info.GroupName;
 
 		// Rendering data
+		OutRen.Reset();
 		if (InHairDescriptionGroup.Strands.IsValid())
 		{
-			OutRen = InHairDescriptionGroup.Strands;
-
-			HairStrandsBuilder::BuildInternalData(OutRen);
+			OutRen = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Strands);
 
 			// Decimate
 			if (CurveDecimation < 1 || VertexDecimation < 1 || bCurveReordering)
@@ -2411,37 +2411,36 @@ void FGroomBuilder::BuildData(
 			// Sanity check
 			check(OutGroupInfo.NumCurves		<= InHairDescriptionGroup.Info.NumCurves);
 			check(OutGroupInfo.NumCurveVertices <= InHairDescriptionGroup.Info.NumCurveVertices);
-
 		}
 
 		// Simulation data
+		OutSim.Reset();
 		{
-			OutSim = InHairDescriptionGroup.Guides;
 			const bool bHasImportedGuides = InHairDescriptionGroup.Info.NumGuides > 0;
 			if (bHasImportedGuides && InSettings.InterpolationSettings.GuideType == EGroomGuideType::Imported)
 			{
-				HairStrandsBuilder::BuildInternalData(OutSim);
+				OutSim = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Guides);
 			}
 			else
 			{
-				OutSim.Reset();
 				if(InSettings.InterpolationSettings.GuideType == EGroomGuideType::Rigged)
 				{
 					if (InHairDescriptionGroup.Info.NumGuides > 0)
 					{
 						// Pick the new guides among the imported ones
-						FHairStrandsDatas TempSim = InHairDescriptionGroup.Guides;
-						HairStrandsBuilder::BuildInternalData(TempSim);
+						FHairStrandsDatas TempSim = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Guides);
 						FHairStrandsDecimation::Decimate(TempSim, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim);
 					}
 					else
 					{
 						// Otherwise let s pick the guides among the rendered strands
+						check(OutRen.GetNumPoints() > 0);
 						FHairStrandsDecimation::Decimate(OutRen, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim);
 					}
 				}
 				else if (!bHasImportedGuides || InSettings.InterpolationSettings.GuideType == EGroomGuideType::Generated)
 				{
+					check(OutRen.GetNumPoints() > 0);
 					FHairStrandsDecimation::Decimate(OutRen, HairToGuideDensity, 1, false, OutSim);
 				}
 				else
@@ -2485,7 +2484,7 @@ void FGroomBuilder::BuildBulkData(
 	TArray<GroomBuilder_Voxelization::FCoverageScale> CoverageScales;
 	if (bIsNotGuide)
 	{
-		GroomBuilder_Voxelization::ComputeHairCoverageScale(InData, CoverageScales);
+		GroomBuilder_Voxelization::ComputeHairCoverageScale(InData, CoverageScales); // TODO This should be done during the build step, not the bulk data build step
 	}
 	else
 	{
@@ -2780,7 +2779,7 @@ void Decimate(
 		OutPointOffset += OutPointCount;
 	}
 
-	HairStrandsBuilder::BuildInternalData(OutData);
+	OutData = HairStrandsBuilder::BuildInternalData(OutData);
 }
 } // namespace FHairStrandsDecimation
 
@@ -2885,13 +2884,8 @@ static void AllocateVoxels(const FBox3f& InBoundingBox, FHairGrid& Out)
 	Out.Voxels.SetNum(FMath::Max(Out.Resolution.X * Out.Resolution.Y * Out.Resolution.Z, 1));
 }
 
-static void VoxelizeCurves(const FHairStrandsDatas& InData, uint32 InGroupIndex, FHairGrid& Out)
+static void VoxelizeCurves(const FHairStrandsDatas& In, uint32 InGroupIndex, FHairGrid& Out)
 {
-	// 3. Voxelization curves
-	// Local copy of the hair strands data, and build the derived data so that curve offset are available
-	FHairStrandsDatas In = InData;
-	HairStrandsBuilder::BuildInternalData(In);
-
 	const uint32 Attributes = In.GetAttributes();
 
 	// Fill in voxel (TODO: make it parallel)
@@ -2948,7 +2942,9 @@ static void Voxelize(const FHairDescriptionGroups& InGroups, FHairGrid& Out)
 	uint32 GroupIndex = 0;
 	for (const FHairDescriptionGroup& Group : InGroups.HairGroups)
 	{
-		VoxelizeCurves(Group.Strands, GroupIndex, Out);
+		// Build the derived data so that curve offset are available
+		FHairStrandsDatas BuiltData = HairStrandsBuilder::BuildInternalData(Group.Strands);
+		VoxelizeCurves(BuiltData, GroupIndex, Out);
 		++GroupIndex;
 	}
 }

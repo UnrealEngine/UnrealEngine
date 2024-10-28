@@ -2842,8 +2842,8 @@ static bool InternalImportCardGeometry(
 	// * Voxelize hair strands data (all group), to transfer group index from strands to cards
 	//FHairGroupInfo DummyInfo;
 
-	FHairStrandsDatas TempHairGuidesData = InHairDescriptionGroups.HairGroups[InDesc->GroupIndex].Guides;
-	FHairStrandsDatas TempHairStrandsData = InHairDescriptionGroups.HairGroups[InDesc->GroupIndex].Strands;
+	FHairStrandsDatas TempHairGuidesData;
+	FHairStrandsDatas TempHairStrandsData;
 	FGroomBuilder::BuildData(
 		InHairDescriptionGroups.HairGroups[InDesc->GroupIndex], 
 		InHairInterpolationGroups[InDesc->GroupIndex],
@@ -2986,8 +2986,7 @@ bool UGroomAsset::BuildHairGroup_Cards(uint32 GroupIndex)
 
 				FHairGroupInfo DummyGroupInfo;
 
-				// 1. Build data & bulk data for the cards guides
-				FGroomBuilder::BuildData(LODGuidesData);
+				// 1. Build bulk data for the cards guides
 				FGroomBuilder::BuildBulkData(DummyGroupInfo, LODGuidesData, LOD.GuideBulkData, false /*bAllowCompression*/);
 
 				// 2. (Re)Build data for the sim guides (since there are transient/no-cached)

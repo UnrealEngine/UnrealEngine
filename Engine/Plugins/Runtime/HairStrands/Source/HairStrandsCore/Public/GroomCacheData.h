@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "HairStrandsDatas.h"
 #include "GroomCacheData.generated.h"
 
 class FRDGPooledBuffer;
@@ -156,11 +157,18 @@ struct FGroomCacheGroupData
 	void Serialize(FArchive& Ar, int32 Version, EGroomCacheAttributes InAttributes);
 };
 
+/** Built groom data input used for a groom cache animation frame */
+struct FGroomCacheInputData
+{
+	FHairStrandsDatas Strands;
+	FHairStrandsDatas Guides;
+};
+
 /** Groom animation data for a frame*/
 struct FGroomCacheAnimationData
 {
 	FGroomCacheAnimationData() = default;
-	FGroomCacheAnimationData(TArray<struct FHairDescriptionGroup>&& HairGroupData, int32 Version, EGroomCacheType Type, EGroomCacheAttributes Attributes);
+	FGroomCacheAnimationData(TArray<struct FGroomCacheInputData>&& HairGroupData, int32 Version, EGroomCacheType Type, EGroomCacheAttributes Attributes);
 
 	TArray<FGroomCacheGroupData> GroupsData;
 	EGroomCacheAttributes Attributes;

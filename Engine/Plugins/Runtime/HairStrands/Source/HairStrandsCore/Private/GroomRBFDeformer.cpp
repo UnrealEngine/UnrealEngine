@@ -695,7 +695,7 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 		for (const FHairDescriptionGroup& Group : HairDescriptionGroups.HairGroups)
 		{
 			const uint32 GroupIndex = Group.Info.GroupID;
-			const FHairStrandsDatas& OriginalGuides = Group.Guides;
+			const FHairStrandsRawDatas& OriginalGuides = Group.Guides;
 			const FHairGroupPlatformData& HairGroupData = InGroomAsset->GetHairGroupsPlatformData()[GroupIndex];
 
 			FHairStrandsDatas StrandsData;

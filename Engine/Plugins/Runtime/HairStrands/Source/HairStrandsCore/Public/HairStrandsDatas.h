@@ -573,7 +573,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsCurves
 };
 
 /** Hair strands datas that are stored on CPU */
-struct HAIRSTRANDSCORE_API FHairStrandsDatas
+struct HAIRSTRANDSCORE_API FHairStrandsCommonDatas
 {
 	/* Get the total number of points */
 	uint32 GetNumPoints() const { return StrandsPoints.Num(); }
@@ -588,16 +588,29 @@ struct HAIRSTRANDSCORE_API FHairStrandsDatas
 
 	bool IsValid() const { return StrandsCurves.Num() > 0 && StrandsPoints.Num() > 0; }
 
-	/* Copy a point or a curve from In to Out data */
-	static void CopyCurve(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
-	static void CopyPoint(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
-	static void CopyPointLerp(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex0, uint32 InIndex1, float InAlpha, uint32 OutIndex);
-
 	/** List of all the strands points */
 	FHairStrandsPoints StrandsPoints;
 
 	/** List of all the strands curves */
 	FHairStrandsCurves StrandsCurves;
+};
+
+/** Hair strands raw datas that are stored on CPU */
+/** Unlike FHairStrandsDatas, this is raw datas, i.e. not processed by any built step */
+struct HAIRSTRANDSCORE_API FHairStrandsRawDatas : public FHairStrandsCommonDatas
+{
+	void Reset();
+};
+
+/** Built hair strands data (decimated/shuffled/...) */
+struct HAIRSTRANDSCORE_API FHairStrandsDatas : public FHairStrandsCommonDatas
+{
+	void Reset();
+
+	/* Copy a point or a curve from In to Out data */
+	static void CopyCurve(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
+	static void CopyPoint(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
+	static void CopyPointLerp(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex0, uint32 InIndex1, float InAlpha, uint32 OutIndex);
 
 	/** The Standard Hair Density */
 	float HairDensity = 1;

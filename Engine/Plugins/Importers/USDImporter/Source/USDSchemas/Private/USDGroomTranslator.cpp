@@ -379,27 +379,26 @@ protected:
 					const uint32 GroupCount = HairDescriptionGroups.HairGroups.Num();
 
 					TArray<FHairGroupInfoWithVisibility> HairGroupsInfo = GroomAsset->GetHairGroupsInfo();
-					TArray<FHairDescriptionGroup> HairGroupsData;
-					HairGroupsData.SetNum(GroupCount);
+					TArray<FGroomCacheInputData> CacheInputData;
+					CacheInputData.SetNum(GroupCount);
 					for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 					{
 						const FHairDescriptionGroup& HairGroup = HairDescriptionGroups.HairGroups[GroupIndex];
-						FHairDescriptionGroup& HairGroupData = HairGroupsData[GroupIndex];
 						FGroomBuilder::BuildData(
 							HairGroup,
 							GroomAsset->GetHairGroupsInterpolation()[GroupIndex],
 							HairGroupsInfo[GroupIndex],
-							HairGroupData.Strands,
-							HairGroupData.Guides
+							CacheInputData[GroupIndex].Strands,
+							CacheInputData[GroupIndex].Guides
 						);
 					}
 
 					// Validate that the GroomCache has the same topology as the static groom
-					if (HairGroupsData.Num() == GroomHairGroupsData.Num())
+					if (CacheInputData.Num() == GroomHairGroupsData.Num())
 					{
 						for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 						{
-							if (HairGroupsData[GroupIndex].Strands.GetNumPoints() != GroomHairGroupsData[GroupIndex].Strands.BulkData.GetNumPoints())
+							if (CacheInputData[GroupIndex].Strands.GetNumPoints() != GroomHairGroupsData[GroupIndex].Strands.BulkData.GetNumPoints())
 							{
 								bSuccess = false;
 								UE_LOG(
@@ -408,7 +407,7 @@ protected:
 									TEXT("GroomCache frame %d does not have the same number of vertices as the static groom (%u instead of %u). "
 										 "Aborting GroomCache import."),
 									FrameIndex,
-									HairGroupsData[GroupIndex].Strands.GetNumPoints(),
+									CacheInputData[GroupIndex].Strands.GetNumPoints(),
 									GroomHairGroupsData[GroupIndex].Strands.BulkData.GetNumPoints()
 								);
 								break;
@@ -423,7 +422,7 @@ protected:
 							Warning,
 							TEXT("GroomCache does not have the same number of groups as the static groom (%d instead of %d). Aborting GroomCache "
 								 "import."),
-							HairGroupsData.Num(),
+							CacheInputData.Num(),
 							GroomHairGroupsData.Num()
 						);
 					}
@@ -434,7 +433,7 @@ protected:
 					}
 
 					// The HairGroupData is converted into animated groom data by the GroomCacheProcessor
-					GroomCacheProcessor.AddGroomSample(MoveTemp(HairGroupsData));
+					GroomCacheProcessor.AddGroomSample(MoveTemp(CacheInputData));
 				}
 
 				if (bSuccess)

@@ -99,7 +99,7 @@ bool FHairStrandsCurves::HasPrecomputedWeights() const
 	return HasAttribute(EHairAttribute::PrecomputedGuideWeights); 
 }
 
-uint32 FHairStrandsDatas::GetAttributes() const
+uint32 FHairStrandsCommonDatas::GetAttributes() const
 {
 	uint32 Out = 0;
 	for (uint32 It=0;It<uint32(EHairAttribute::Count); ++It)
@@ -113,7 +113,7 @@ uint32 FHairStrandsDatas::GetAttributes() const
 	return Out;
 }
 
-uint32 FHairStrandsDatas::GetAttributeFlags() const
+uint32 FHairStrandsCommonDatas::GetAttributeFlags() const
 {
 	return StrandsCurves.AttributeFlags;
 }

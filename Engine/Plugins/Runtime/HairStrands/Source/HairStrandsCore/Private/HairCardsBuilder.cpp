@@ -69,9 +69,9 @@ FString GetVersion()
 	return TEXT("11");
 }
 
-bool InternalCreateCardsGuides(
+static bool InternalCreateCardsGuides(
 	FHairCardsGeometry& InCards,
-	FHairStrandsDatas& OutGuides,
+	FHairStrandsRawDatas& OutGuides,
 	TArray<float>& OutCardLengths)
 {
 	// Build the guides from the triangles that form the card
@@ -85,7 +85,6 @@ bool InternalCreateCardsGuides(
 	OutGuides.StrandsPoints.PointsRadius.Reserve(MaxGuidePoints);
 	OutGuides.StrandsPoints.PointsCoordU.Reserve(MaxGuidePoints);
 	OutGuides.StrandsCurves.SetNum(NumCards, 0u);
-	OutGuides.BoundingBox.Init();
 
 	InCards.CoordU.SetNum(InCards.Positions.Num());
 	InCards.LocalUVs.SetNum(InCards.Positions.Num());
@@ -329,8 +328,6 @@ bool InternalCreateCardsGuides(
 		{
 			const FVector3f P0 = CenterPoints[PointIt];
 
-			OutGuides.BoundingBox += P0;
-
 			OutGuides.StrandsPoints.PointsPosition.Add(P0);
 			OutGuides.StrandsPoints.PointsCoordU.Add(FMath::Clamp(CurrentLength / TotalLength, 0.f, 1.f));
 			OutGuides.StrandsPoints.PointsRadius.Add(1);
@@ -351,7 +348,7 @@ bool InternalCreateCardsGuides(
 // Build interpolation data between the cards geometry and the guides
 void InternalCreateCardsInterpolation(
 	const FHairCardsGeometry& InCards,
-	const FHairStrandsDatas& InGuides,
+	const FHairStrandsRawDatas& InGuides,
 	FHairCardsInterpolationDatas& Out)
 {		
 	const uint32 TotalVertexCount = InCards.Positions.Num();
@@ -605,13 +602,14 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 
 	const uint32 CardsCount = Out.Cards.IndexOffsets.Num();
 
+	FHairStrandsRawDatas OutRawGuides;
 	TArray<float> CardLengths;
 	CardLengths.Reserve(CardsCount);
-	bool bSuccess = InternalCreateCardsGuides(Out.Cards, OutGuides, CardLengths);
+	bool bSuccess = InternalCreateCardsGuides(Out.Cards, OutRawGuides, CardLengths);
 	if (bSuccess)
 	{
 		FHairCardsInterpolationDatas InterpolationData;
-		InternalCreateCardsInterpolation(Out.Cards, OutGuides, InterpolationData);
+		InternalCreateCardsInterpolation(Out.Cards, OutRawGuides, InterpolationData);
 
 		// Fill out the interpolation data
 		static_assert(sizeof(FHairCardsInterpolationVertex) == HAIR_INTERPOLATION_CARDS_GUIDE_STRIDE);
@@ -865,6 +863,10 @@ static bool InternalImportGeometry_WithGeneratedGuides(
 		}
 	}
 
+	// Build the FHairStrandsData from the FHairStrandsRawData
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FGroomBuilder::BuildData(OutRawGuides, OutGuides);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return bSuccess;
 }
 

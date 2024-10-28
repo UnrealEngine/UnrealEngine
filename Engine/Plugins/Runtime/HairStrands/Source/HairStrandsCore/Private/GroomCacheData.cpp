@@ -87,14 +87,14 @@ void FGroomCacheGroupData::Serialize(FArchive& Ar, int32 Version, EGroomCacheAtt
 	StrandData.Serialize(Ar, Version, Attributes);
 }
 
-FGroomCacheAnimationData::FGroomCacheAnimationData(TArray<FHairDescriptionGroup>&& HairGroupData, int32 InVersion, EGroomCacheType Type, EGroomCacheAttributes InAttributes)
+FGroomCacheAnimationData::FGroomCacheAnimationData(TArray<FGroomCacheInputData>&& InputDatas, int32 InVersion, EGroomCacheType Type, EGroomCacheAttributes InAttributes)
 : Version(InVersion)
 {
 	Attributes = Type == EGroomCacheType::Strands ? InAttributes : InAttributes & EGroomCacheAttributes::Position;
 
-	for (FHairDescriptionGroup& GroupData : HairGroupData)
+	for (FGroomCacheInputData& InputData : InputDatas)
 	{
-		GroupsData.Add(FGroomCacheGroupData(MoveTemp(Type == EGroomCacheType::Strands ? GroupData.Strands : GroupData.Guides)));
+		GroupsData.Add(FGroomCacheGroupData(MoveTemp(Type == EGroomCacheType::Strands ? InputData.Strands : InputData.Guides)));
 	}
 }
 

@@ -9,6 +9,7 @@
 #include "Math/IntVector.h"
 
 struct FHairStrandsDatas;
+struct FHairStrandsRawDatas;
 struct FHairStrandsClusterData;
 struct FHairStrandsClusterBulkData;
 struct FHairGroupsLOD;
@@ -47,22 +48,22 @@ struct FHairStrandsVoxelData
 
 // Data flow overview
 // ==================
-// HairDescription -> HairDescriptionGroups -> HairStrandsData -> HairStrandsBulkData*
-//															   -> HairStrandsInterpolationData ->HairStrandsInterpolationBulkData*
-//															   -> HairStrandsClusterData*
+// HairDescription -> HairDescriptionGroups (HairStrandsRawData) -> HairStrandsData -> HairStrandsBulkData*
+//																 -> HairStrandsInterpolationData ->HairStrandsInterpolationBulkData*
+//																 -> HairStrandsClusterData*
 //
 // * Data used at runtime. Other type of data are intermediate data used only during building/within the editor
 struct HAIRSTRANDSCORE_API FGroomBuilder
 {
 	static FString GetVersion();
 
-	// 1. Build hair group based on the hair description
+	// 1. Build hair *group* description based on the hair description. This builds HairStrandsRawData.
 	static bool BuildHairDescriptionGroups(
 		const FHairDescription& HairDescription, 
 		FHairDescriptionGroups& Out,
 		bool bAllowAddEndControlPoint=true);
 
-	// 2.a Build FHairStrandsDatas for Strands & Guides, based on HairDescriptionGroups and DecimationSettings
+	// 2.a Build FHairStrandsDatas from HairDescriptionGroups(HairStrandsRawData) and DecimationSettings (Strands / Guides)
 	static void BuildData(
 		const FHairDescriptionGroup& InHairDescriptionGroup,
 		const FHairGroupsInterpolation& InSettings,
@@ -78,13 +79,11 @@ struct HAIRSTRANDSCORE_API FGroomBuilder
 		FHairStrandsDatas& OutGuides,
 		bool bAllowCurveReordering=true);
 
-	// 2.b Build FHairStrandsDatas for Strands or Guides. 
-	// This version:
-	// * Suppose OutStrands already contains curves & points data. 
-	// * Compute only offset data/bounding box/max length/max radius/...
-	static void BuildData(FHairStrandsDatas& OutStrands);
+	// 2.b Build FHairStrandsDatas from a FHairStrandsRawDatas (Strands / Guides)
+	UE_DEPRECATED(5.6, "Please, no longer use this build function, as it does not contains certain build steps (decimation/shuffling)")
+	static void BuildData(const FHairStrandsRawDatas& In, FHairStrandsDatas& Out);
 
-	// 3. Build bulk data for Strands / Guides
+	// 3. Build bulk data from a FHairStrandsDatas (Strands / Guides)
 	static void BuildBulkData(
 		const FHairGroupInfo& InInfo,
 		const FHairStrandsDatas& InData,
