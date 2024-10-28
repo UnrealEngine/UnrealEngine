@@ -82,7 +82,7 @@ private:
 
 #define AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING() \
 	AutoRTFMTestUtils::ScopedMemoryValidationLevel EnableMemoryValidationAsWarning \
-		{AutoRTFM::EMemoryValidationLevel::EnabledAsWarning}; \
+		{AutoRTFM::EMemoryValidationLevel::Warn}; \
 	static_assert(true) /* require semicolon */
 
 static constexpr const TCHAR* kMemoryModifiedWarning =

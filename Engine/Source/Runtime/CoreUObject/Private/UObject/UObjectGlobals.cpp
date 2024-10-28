@@ -3771,7 +3771,8 @@ void UObject::PostInitProperties()
 	FOverridableManager::Get().ClearOverrides(*this);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+// UObjects can be reconstructed after use, which can upset the validator.
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 UObject::UObject()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE

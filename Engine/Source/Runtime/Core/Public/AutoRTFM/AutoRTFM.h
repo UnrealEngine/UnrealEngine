@@ -37,10 +37,12 @@
 #if UE_AUTORTFM
 #define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]
 #define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_disable_memory_validation]]
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
 #else
 #define UE_AUTORTFM_NOAUTORTFM
 #define UE_AUTORTFM_ALWAYS_OPEN
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
 #endif
 
@@ -51,6 +53,8 @@
 #define UE_AUTORTFM_ENSURE_SAFE
 #define UE_AUTORTFM_ASSUME_SAFE
 #endif
+
+#include "AutoRTFMConstants.h"
 
 #if defined(UE_AUTORTFM_STANDALONE)
 #include <stdlib.h>
@@ -129,25 +133,6 @@ typedef enum
 	autortfm_status_aborted_by_cascade,
 	autortfm_status_in_static_local_initializer
 } autortfm_status;
-
-// An enumerator of transactional memory validation levels.
-// Memory validation is used to detect modification by open-code to memory that was written by a
-// transaction. In this situation, aborting the transaction can corrupt memory as the undo will
-// overwrite the writes made in the open-code.
-typedef enum
-{
-	// Use the default memory validation level.
-	autortfm_memory_validation_level_default,
-
-	// Disable memory validation.
-	autortfm_memory_validation_level_disabled,
-
-	// Enable memory validation. Memory validation failures are treated as warnings.
-	autortfm_memory_validation_level_warning,
-
-	// Enable memory validation. Memory validation are treated as fatal.
-	autortfm_memory_validation_level_enabled,
-} autortfm_memory_validation_level;
 
 #if UE_AUTORTFM_ENABLED
 // Note: There is no implementation of this function.
@@ -401,7 +386,6 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_check_abi(void* ptr, size_t size)
 }
 
 #include <algorithm>
-#include <initializer_list>
 #include <tuple>
 
 namespace AutoRTFM
@@ -475,11 +459,11 @@ enum class EMemoryValidationLevel : uint8_t
 	// Disable memory validation.
 	Disabled = autortfm_memory_validation_level_disabled,
 
-	// Enable memory validation. Memory validation failures are treated as warnings.
-	EnabledAsWarning = autortfm_memory_validation_level_warning,
+	// Memory validation enabled as warnings.
+	Warn = autortfm_memory_validation_level_warn,
 
-	// Enable memory validation. Memory validation are treated as fatal.
-	Enabled = autortfm_memory_validation_level_enabled,
+	// Memory validation enabled as errors.
+	Error = autortfm_memory_validation_level_error,
 };
 
 #if UE_AUTORTFM

@@ -61,11 +61,11 @@ namespace
 		case AutoRTFM::EMemoryValidationLevel::Disabled:
 			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: disabled"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Disabled"));
-		case AutoRTFM::EMemoryValidationLevel::EnabledAsWarning:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled-as-warning"));
-			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("EnabledAsWarning"));
-		case AutoRTFM::EMemoryValidationLevel::Enabled:
-			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled"));
+		case AutoRTFM::EMemoryValidationLevel::Warn:
+			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled as warning"));
+			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Warn"));
+		case AutoRTFM::EMemoryValidationLevel::Error:
+			UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: enabled as error"));
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
 		}
 	}
@@ -262,8 +262,8 @@ namespace AutoRTFM
 #if UE_AUTORTFM
 			// Check memory validation is enabled, otherwise we won't have a
 			// hash to compare against.
-			ASSERT(GetMemoryValidationLevel() == EMemoryValidationLevel::Enabled ||
-				GetMemoryValidationLevel() == EMemoryValidationLevel::EnabledAsWarning);
+			ASSERT(GetMemoryValidationLevel() == EMemoryValidationLevel::Error ||
+				GetMemoryValidationLevel() == EMemoryValidationLevel::Warn);
 			if (FTransaction* Transaction = AutoRTFM::FContext::Get()->GetMaterializedTransaction()) {
 				Transaction->DebugBreakIfMemoryValidationFails();
 			}
