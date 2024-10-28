@@ -25,6 +25,7 @@
 #include "LevelEditor.h"
 #include "SLevelViewport.h"
 #include "Sequencer/AnimLayers/SAnimLayers.h"
+#include "Sequencer/AnimLayers/AnimLayers.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigEditModeToolkit"
 
@@ -457,6 +458,14 @@ void FControlRigEditModeToolkit::InvokeUI()
 		if (bAnimLayerTabOpen)
 		{
 			TryInvokeToolkitUI(AnimLayerTabName);
+		}
+		else if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+		{
+			//wasn't open but there are layers in open level sequence we try to open it
+			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+			{
+				TryInvokeToolkitUI(AnimLayerTabName);
+			}
 		}
 		if (bSnapperTabOpen)
 		{
