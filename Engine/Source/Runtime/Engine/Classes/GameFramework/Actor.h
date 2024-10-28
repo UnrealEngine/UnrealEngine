@@ -17,6 +17,8 @@
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
 #include "Engine/ReplicatedState.h"
 
+#include <atomic>
+
 #if WITH_EDITOR
 #include "Folder.h"
 #endif
@@ -129,7 +131,23 @@ enum class UE_DEPRECATED(5.0, "EActorGridPlacement is deprecated.") EActorGridPl
 /** Helper struct that allows UPrimitiveComponent and FPrimitiveSceneInfo write to the Actor's LastRenderTime member */
 struct FActorLastRenderTime
 {
-	float LastRenderTime;
+	UE_DEPRECATED(5.6, "Use GetLastRenderTime/SetLastRenderTime instead.")
+	std::atomic<float> LastRenderTime;
+
+	void SetLastRenderTime(float InLastRenderTime)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LastRenderTime.store(InLastRenderTime, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	float GetLastRenderTime() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LastRenderTime.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	std::atomic_int32_t NumAlwaysVisibleComponents = 0;
 
 private:
@@ -4577,7 +4595,7 @@ private:
 
 inline void FActorLastRenderTime::Set(AActor* InActor, float LastRenderTime)
 {
-	InActor->LastRenderTime.LastRenderTime = LastRenderTime;
+	InActor->LastRenderTime.SetLastRenderTime(LastRenderTime);
 }
 
 inline FActorLastRenderTime* FActorLastRenderTime::GetPtr(AActor* InActor)

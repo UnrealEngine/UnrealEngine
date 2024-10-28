@@ -2173,7 +2173,7 @@ float AActor::GetLastRenderTime() const
 			return World->GetTimeSeconds();
 		}
 	}
-	return LastRenderTime.LastRenderTime;
+	return LastRenderTime.GetLastRenderTime();
 }
 
 void AActor::SetOwner(AActor* NewOwner)

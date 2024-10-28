@@ -18,6 +18,6 @@ void FPrimitiveSceneInfoData::SetLastRenderTime(float InLastRenderTime, bool bUp
 
 	if (OwnerLastRenderTimePtr)
 	{
-		OwnerLastRenderTimePtr->LastRenderTime = InLastRenderTime;
+		OwnerLastRenderTimePtr->SetLastRenderTime(InLastRenderTime);
 	}
 }
