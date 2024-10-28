@@ -43,7 +43,7 @@ namespace UE::RemoteObject::Handle
 	};
 
 	/**
-	* Resolves a remote object given its stub
+	* Resolves a remote object given its stub, aborting the active transaction if the object is unavailable
 	* @param Stub Basic data required to migrate a remote object
 	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
@@ -51,12 +51,19 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
 
 	/**
-	* Resolves a remote object
+	* Resolves a remote object, aborting the active transaction if the object is unavailable
 	* @param Object Object to resolve (remote object memory that has not yet been GC'd)
 	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
 	*/
 	COREUOBJECT_API UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
+
+	/**
+	* Sends a request to a remote server for the object
+	* @param Object Object to resolve
+	* @return true if the object is already local, false if a request was sent
+	*/
+	COREUOBJECT_API bool RequestObject(FRemoteObjectId ObjectId);
 
 	/**
 	* Resolves a remote object

@@ -503,7 +503,11 @@ struct FActorTickFunction : public FTickFunction
 	GENERATED_USTRUCT_BODY()
 
 	/**  AActor  that is the target of this tick **/
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TObjectPtr<AActor> Target;
+#else
 	class AActor*	Target;
+#endif
 
 	/** 
 		* Abstract function actually execute the tick. 
@@ -513,9 +517,16 @@ struct FActorTickFunction : public FTickFunction
 		* @param MyCompletionGraphEvent - completion event for this task. Useful for holding the completetion of this task until certain child tasks are complete.
 	**/
 	ENGINE_API virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	ENGINE_API void ExecuteActorTickImpl(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
+
 	/** Abstract function to describe this tick. Used to print messages about illegal cycles in the dependency graph **/
 	ENGINE_API virtual FString DiagnosticMessage() override;
 	ENGINE_API virtual FName DiagnosticContext(bool bDetailed) override;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Exposes references to GC system */
+	ENGINE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
+#endif
 };
 
 template<>
@@ -523,6 +534,9 @@ struct TStructOpsTypeTraits<FActorTickFunction> : public TStructOpsTypeTraitsBas
 {
 	enum
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WithAddStructReferencedObjects = true,
+#endif
 		WithCopy = false
 	};
 };

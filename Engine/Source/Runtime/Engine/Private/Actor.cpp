@@ -77,6 +77,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/ActorInstanceGuids.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 DEFINE_LOG_CATEGORY(LogActor);
 
@@ -278,6 +279,20 @@ void AActor::InitializeDefaults()
 
 void FActorTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	auto ExecuteTickWork = [this, DeltaTime, TickType, CurrentThread, &MyCompletionGraphEvent]()
+	{
+		ExecuteActorTickImpl(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent);
+	};
+
+	UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
+#else
+	ExecuteActorTickImpl(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent);
+#endif
+}
+
+void FActorTickFunction::ExecuteActorTickImpl(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
 	if (IsValid(Target))
 	{
 		if (TickType != LEVELTICK_ViewportsOnly || Target->ShouldTickIfViewportsOnly())
@@ -306,6 +321,13 @@ FName FActorTickFunction::DiagnosticContext(bool bDetailed)
 		return GetParentNativeClass(Target->GetClass())->GetFName();
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void FActorTickFunction::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Target);
+}
+#endif
 
 bool AActor::CheckDefaultSubobjectsInternal() const
 {

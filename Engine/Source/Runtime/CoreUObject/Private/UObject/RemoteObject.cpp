@@ -18,6 +18,12 @@
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
 
+namespace UE::RemoteObject::Transfer
+{
+	extern FRemoteObjectId GNextRequestedObjectId;
+	extern UObject* GNextRequestedDestinationOuter;
+}
+
 namespace UE::RemoteObject::Private
 {
 
@@ -26,7 +32,7 @@ std::atomic<uint64> RemoteObjectSerialNumber(1);
 
 class FRemoteObjectMaps
 {
-	mutable FCriticalSection ObjectMapCritical;
+	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
 	TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*> RemoteObjects;
 	TMap<FRemoteObjectId, UObject*> IdToObjectMap;
 
@@ -34,7 +40,7 @@ public:
 
 	bool IsMapped(FRemoteObjectId ObjectId) const
 	{
-		FScopeLock MapLock(&ObjectMapCritical);
+		UE::TScopeLock MapLock(ObjectMapCritical);
 		return IdToObjectMap.Contains(ObjectId);
 	}
 
@@ -42,7 +48,7 @@ public:
 	{
 		FRemoteObjectId Id = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 		{
-			FScopeLock MapLock(&ObjectMapCritical);
+			UE::TScopeLock MapLock(ObjectMapCritical);
 			UObject*& MappedObject = IdToObjectMap.FindOrAdd(Id);
 			MappedObject = Object;
 		}
@@ -52,14 +58,14 @@ public:
 	{
 		FRemoteObjectId Id = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 		{
-			FScopeLock MapLock(&ObjectMapCritical);
+			UE::TScopeLock MapLock(ObjectMapCritical);
 			IdToObjectMap.Remove(Id);
 		}
 	}
 
 	UObject* FindObject(FRemoteObjectId Id)
 	{
-		FScopeLock MapLock(&ObjectMapCritical);
+		UE::TScopeLock MapLock(ObjectMapCritical);
 		UObject** MappedObject = IdToObjectMap.Find(Id);
 		return MappedObject ? *MappedObject : nullptr;
 	}
@@ -68,7 +74,7 @@ public:
 	{
 		using namespace UE::RemoteObject::Handle;
 
-		FScopeLock MapLock(&ObjectMapCritical);
+		UE::TScopeLock MapLock(ObjectMapCritical);
 		if (FRemoteObjectStub** ExistingStub = RemoteObjects.Find(Id))
 		{
 			return *ExistingStub;
@@ -80,7 +86,7 @@ public:
 	{
 		using namespace UE::RemoteObject::Handle;
 
-		FScopeLock MapLock(&ObjectMapCritical);
+		UE::TScopeLock MapLock(ObjectMapCritical);
 		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(Id);
 		if (!Stub)
 		{
@@ -95,7 +101,7 @@ public:
 	{
 		using namespace UE::RemoteObject::Handle;
 
-		FScopeLock MapLock(&ObjectMapCritical);
+		UE::TScopeLock MapLock(ObjectMapCritical);
 		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
 		if (!Stub)
 		{
@@ -145,7 +151,7 @@ void InitRemoteObjects()
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
 
-	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::TickRemoteObjectRequests);
+	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::WaitForServersToSync);
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
@@ -155,6 +161,7 @@ void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
 	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
 	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference);
 	ObjectMaps->FindOrAddRemoteObjectStub(Object, DestinationServerId);
+	ObjectMaps->UnmapObject(Object);
 }
 
 void MarkAsLocal(UObject* Object)
@@ -256,9 +263,45 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 		checkf(!GIsGarbageCollecting, TEXT("Resolving remote objects while collecting garbage is not allowed (trying to resolve object %s (%s)"), *Stub->Id.ToString(), *Stub->Name.ToString());
 
 		UObject* Outer = Object ? Object->GetOuter() : ObjectMaps->FindObject(Stub->OuterId);
-		Object = MigrateObjectFromRemoteServer(Stub->Id, Stub->RemoteServerId, Outer);
+
+		// ensure the global writes are put into the Open so after we abort we can read them
+		UE_AUTORTFM_OPEN
+		{
+			GNextRequestedObjectId = Stub->Id;
+			GNextRequestedDestinationOuter = Outer;
+
+			UE_LOG(LogObj, Warning, TEXT("Aborting transaction, need obj id %s on server %s"),
+				*Stub->Id.ToString(),
+				*Stub->RemoteServerId.ToString());
+		};
+
+		AutoRTFM::AbortTransaction();
 	}
 	return Object;
+}
+
+bool RequestObject(const FRemoteObjectStub* Stub)
+{
+	using namespace UE::RemoteObject::Transfer;
+	using namespace UE::RemoteObject::Private;
+
+	UObject* Object = ObjectMaps->FindObject(Stub->Id);
+	bool bRemoteObject = false;
+	if (Object)
+	{
+		bRemoteObject = IsRemote(Object);
+	}
+	else
+	{
+		bRemoteObject = IsRemote(Stub->Id);
+	}
+
+	if (bRemoteObject)
+	{
+		RequestObjectData(Stub->Id, Stub->RemoteServerId, GetGlobalServerId());
+	}
+
+	return !bRemoteObject;
 }
 
 UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
@@ -275,6 +318,22 @@ UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemote
 		return ResolveObject(Stub, RefType);
 	}
 	return Object;
+}
+
+bool RequestObject(FRemoteObjectId ObjectId)
+{
+	using namespace UE::RemoteObject::Private;
+
+	if (IsRemote(ObjectId))
+	{
+		FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId);
+		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *ObjectId.ToString());
+		return RequestObject(Stub);
+	}
+	else
+	{
+		return true;
+	}
 }
 
 bool CanResolveObject(FRemoteObjectId ObjectId)

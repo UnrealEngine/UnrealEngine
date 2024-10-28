@@ -10,7 +10,11 @@
 
 namespace UE::RemoteObject::Transfer
 {
-	using FRemoteObjectDataFuture = TSharedFuture<TUniquePtr<FRemoteObjectData>>;
+	/**
+	* Execute the Work under an transaction that can catch remote object requests
+	* as well as negotiating remote object transfers, retrying the transaction until it succeeds.
+	*/
+	COREUOBJECT_API void ExecuteTransactional(const TFunction<void(void)>& Work);
 
 	/**
 	* Called when remote object data has been received from a remote server
@@ -21,13 +25,19 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data);
 
 	/**
+	* Called when a remote object request was denied by a remote server
+	* @param ObjectId Remote object id
+	* @param RemoteServerId Server that owns the object data
+	*/
+	COREUOBJECT_API void OnObjectDataDenied(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId);
+
+	/**
 	* Requests remote object data to be transferred from Current Owner Server to Destination Server
 	* @param ObjectId Remote object id
 	* @param CurrentOwnerServerId Id of a remote server that is known to currently own the object
 	* @param DestinationServerId Id of a remote server that wants to own the object (may be different than the the server that sent the request)
-	* @return Future that will receive the object data
 	*/
-	COREUOBJECT_API FRemoteObjectDataFuture RequestObjectData(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
+	COREUOBJECT_API void RequestObjectData(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
 
 	/**
 	* Migrates an object to a remote server
@@ -44,15 +54,6 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void MigrateObjectToRemoteServer(FRemoteObjectId Id, FRemoteServerId DestinationServerId);
 
 	/**
-	* Migrates an object from a remote server (temp function)
-	* @param ObjectId Remote object id
-	* @param CurrentOwnerServerId Id of a remote server that currently owns the object
-	* @param DestinationOuter Optional outer the migrated object should be reparented to
-	* @return Migrated object
-	*/
-	COREUOBJECT_API UObject* MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, UObject* DestinationOuter = nullptr);
-
-	/**
 	* Utility that converts FRemoteObjectId to TObjectPtr of a given type. Will not resolve the object if it's not local.
 	*/
 	FORCEINLINE FObjectPtr RemoteObjectIdToObjectPtr(FRemoteObjectId RemoteId)
@@ -65,25 +66,30 @@ namespace UE::RemoteObject::Transfer
 	}
 
 	/**
-	* Ticks remote object requests (send and receive requests)
-	*/
-	COREUOBJECT_API void TickRemoteObjectRequests();
-
-	/**
 	* Ticks remote object requests until all have been processed (send and receive requests)
 	*/
 	COREUOBJECT_API void FlushRemoteObjectRequests();
+
+	/**
+	* Establishes a synchronization barrier across all servers
+	*/
+	COREUOBJECT_API void WaitForServersToSync();
 
 	extern COREUOBJECT_API const FRemoteServerId DatabaseId;
 
 	/** Delegate that transfers object data to another server */
 	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
 
+	/** Delegate that handles an object request being denied */
+	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/)> RemoteObjectDeniedTransferDelegate;
+
 	/** Delegate that requests remote object data from CurrentOwnerServerId to be transferred to DestinationServerId */
 	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
 
 	/** Delegate that flushes remote object requests */
 	extern COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+	/** Delegate that syncs all servers */
+	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
 
 	/** 
 	 * Delegate executed when objects have been migrated from another server. 
