@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlinePIESettings.h"
+#include "OnlinePIEConfig.h"
 #include "OnlineSubsystem.h"
 #include "Misc/AES.h"
 
@@ -131,8 +132,9 @@ void UOnlinePIESettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 					Login.Id.TrimStartAndEndInline();
 
 					const bool bIsExistingLogin = Ids.Contains(Login.Id);
-					// Allow duplicate for Developer credentials.  This is intended to support logins where other fields uniquely identify the login but require the same id.
-					const bool bDuplicateAllowed = Login.Type.Equals(TEXT("Developer"), ESearchCase::IgnoreCase);
+					// Allow duplicate credentials or when allowed.  This is intended to support logins where other fields uniquely identify the login but require the same id.
+					const UOnlinePIEConfig* OnlinePIEConfig = GetDefault<UOnlinePIEConfig>();
+					const bool bDuplicateAllowed = OnlinePIEConfig->LoginTypesAllowingDuplicates.Contains(Login.Type);
 					if (bIsExistingLogin && !bDuplicateAllowed)
 					{
 						// Don't allow duplicate login ids
