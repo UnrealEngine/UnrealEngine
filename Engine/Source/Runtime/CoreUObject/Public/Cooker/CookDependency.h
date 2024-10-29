@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
@@ -45,7 +46,10 @@ struct FCookDependencyContext
 {
 public:
 	/** InHasher is void* to mask the implementation details of the hashbuilder. See Update function. */
-	explicit FCookDependencyContext(void* InHasher, TUniqueFunction<void(FString&&)>&& InOnLogError, FName InPackageName);
+	explicit FCookDependencyContext(void* InHasher,
+		TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
+		TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
+		FName InPackageName);
 
 	/**
 	 * Update the hashbuilder for the key being constructed (e.g. TargetDomainKey for cooked packages)
@@ -54,12 +58,29 @@ public:
 	COREUOBJECT_API void Update(const void* Data, uint64 Size);
 
 	/**
-	 * Reports failure to compute the hash (e.g. because a file cannot be read).
-	 * When calculating the initial hash during package save, this error will be logged as an error
-	 * and the package will be recooked on the next cook. When calculating the hash during an incremental cook
-	 * the message will be logged at Log level and will cause the package to be recooked.
+	 * Reports that current evaluation of the function is different from all previous evaluations for a reason that
+	 * cannot be reported as data passed into Update. When called while calculating the initial hash this call is
+	 * ignored. When called while testing iteratively skippable the package is marked modified and recooked.
 	 */
-	COREUOBJECT_API void LogError(FString Message);
+	COREUOBJECT_API void ReportInvalidated();
+	/**
+	 * Reports failure to compute the hash (e.g. because a file cannot be read).
+	 * When called while calculating the initial hash the storage of the key fails and the package will be recooked on
+	 * the next cook. When called while testing iteratively skippable the package is marked modified and recooked.
+	 */
+	COREUOBJECT_API void ReportError();
+
+	/**
+	 * Send a message to the cook dependency context with the given severity. The message may be suppressed or
+	 * reduced in verbosity based on the calling context.
+	 */
+	COREUOBJECT_API void Log(ELogVerbosity::Type, FString Message);
+
+	/** Calls Log(Error, Message) and ReportError. */
+	void LogError(FString Message);
+
+	/** Calls Log(Display, Message) and ReportInvalidated. */
+	void LogInvalidated(FString Message);
 
 	/**
 	 * Private implementation struct used for AddErrorHandlerScope. Should only be used via
@@ -89,7 +110,8 @@ public:
 	 */
 	COREUOBJECT_API FName GetPackageName() const { return PackageName; }
 private:
-	TUniqueFunction<void(FString&&)> OnLogError;
+	TUniqueFunction<void(ELogVerbosity::Type, FString&&)> OnLog;
+	TUniqueFunction<void(ELogVerbosity::Type)> OnInvalidated;
 	TArray<TUniqueFunction<FString(FString&&)>, TInlineAllocator<1>> ErrorHandlers;
 	FName PackageName;
 	void* Hasher; // Type is void* to mask the implementation detail
@@ -399,6 +421,18 @@ struct FCookDependencyFunctionRegistration
 namespace UE::Cook
 {
 
+inline void FCookDependencyContext::LogError(FString Message)
+{
+	Log(ELogVerbosity::Error, MoveTemp(Message));
+	ReportError();
+}
+
+inline void FCookDependencyContext::LogInvalidated(FString Message)
+{
+	Log(ELogVerbosity::Display, MoveTemp(Message));
+	ReportInvalidated();
+}
+
 inline ECookDependency FCookDependency::GetType() const
 {
 	return Type;
@@ -613,8 +647,12 @@ inline bool FCookDependency::operator!=(const FCookDependency& Other) const
 	return !(*this == Other);
 }
 
-inline FCookDependencyContext::FCookDependencyContext(void* InHasher, TUniqueFunction<void(FString&&)>&& InOnLogError, FName InPackageName)
-	: OnLogError(MoveTemp(InOnLogError))
+inline FCookDependencyContext::FCookDependencyContext(void* InHasher,
+	TUniqueFunction<void(ELogVerbosity::Type, FString&&)>&& InOnLog,
+	TUniqueFunction<void(ELogVerbosity::Type)>&& InOnInvalidated,
+	FName InPackageName)
+	: OnLog(MoveTemp(InOnLog))
+	, OnInvalidated(MoveTemp(InOnInvalidated))
 	, PackageName(InPackageName)
 	, Hasher(InHasher)
 {

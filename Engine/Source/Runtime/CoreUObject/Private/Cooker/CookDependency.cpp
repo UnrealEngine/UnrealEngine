@@ -716,13 +716,23 @@ void FCookDependencyContext::Update(const void* Data, uint64 Size)
 	Blake3Hasher.Update(Data, Size);
 }
 
-void FCookDependencyContext::LogError(FString Message)
+void FCookDependencyContext::ReportInvalidated()
+{
+	OnInvalidated(ELogVerbosity::Display);
+}
+
+void FCookDependencyContext::ReportError()
+{
+	OnInvalidated(ELogVerbosity::Error);
+}
+
+void FCookDependencyContext::Log(ELogVerbosity::Type Verbosity, FString Message)
 {
 	for (TUniqueFunction<FString(FString&&)>& Handler : ErrorHandlers)
 	{
 		Message = Handler(MoveTemp(Message));
 	}
-	OnLogError(MoveTemp(Message));
+	OnLog(Verbosity, MoveTemp(Message));
 }
 
 FCookDependencyContext::FErrorHandlerScope::FErrorHandlerScope(FCookDependencyContext& InContext)

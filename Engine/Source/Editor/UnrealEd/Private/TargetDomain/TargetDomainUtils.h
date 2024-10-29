@@ -7,8 +7,10 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
+#include "Containers/UnrealString.h"
 #include "DerivedDataBuildDefinition.h"
 #include "IO/IoHash.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
 #include "UObject/NameTypes.h"
@@ -16,7 +18,6 @@
 class FCbObject;
 class FCbObjectView;
 class FCbWriter;
-class FString;
 class ITargetPlatform;
 class UPackage;
 struct FSavePackageResultStruct;
@@ -91,7 +92,14 @@ public:
 	bool HasKeyMatch(const FAssetPackageData* OverrideAssetPackageData);
 
 	// Modifying the structure data
-	bool TryCalculateCurrentKey(const FAssetPackageData* OverrideAssetPackageData, FString* OutErrorMessage = nullptr);
+	enum class ECurrentKeyResult
+	{
+		Success,
+		Invalidated,
+		Error,
+	};
+	ECurrentKeyResult TryCalculateCurrentKey(const FAssetPackageData* OverrideAssetPackageData,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 	void Reset();
 	void Empty();
 
@@ -102,8 +110,9 @@ public:
 	 */
 	static FCookDependencies Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
 		FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult,
-		TArray<FName>&& RuntimeDependencies, FString* OutErrorMessage = nullptr);
-	static FCookDependencies CollectSettingsObject(const UObject* Object, FString* OutErrorMessage);
+		TArray<FName>&& RuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+	static FCookDependencies CollectSettingsObject(const UObject* Object,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
 	// this structure. Use FCookAttachments instead. 
@@ -140,7 +149,7 @@ public:
 	struct FRecordedDependencies
 	{
 		FCookDependencies Dependencies;
-		FString ErrorMessage;
+		TArray<TPair<ELogVerbosity::Type,FString>> Messages;
 		bool bInitialized = false;
 	};
 
@@ -162,7 +171,7 @@ public:
 
 	/** Collect DDC BuildDefinitions that were issued from the load/save of the given package and platform. */
 	static FBuildDefinitionList Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-		FString* OutErrorMessage = nullptr);
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 private:
 	friend bool ::LoadFromCompactBinary(FCbObject&& ObjectView, FBuildDefinitionList& Definitions);

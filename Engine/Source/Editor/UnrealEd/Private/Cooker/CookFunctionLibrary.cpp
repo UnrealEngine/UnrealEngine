@@ -213,11 +213,17 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		FGeneratedPackageResultStruct* Todo = nullptr;
 		TArray<FName> RuntimeDepsTodo; // I don't believe we need valid data in here at this time
 
-		FString ErrorMessage;
-		FCookDependencies Deps = FCookDependencies::Collect(Package, TargetPlatform, &Result, Todo, MoveTemp(RuntimeDepsTodo), &ErrorMessage);
-		if(!ErrorMessage.IsEmpty())
+		TArray<TPair<ELogVerbosity::Type, FString>> Messages;
+		FCookDependencies Deps = FCookDependencies::Collect(Package, TargetPlatform, &Result, Todo, MoveTemp(RuntimeDepsTodo), &Messages);
+		if (!Deps.IsValid())
 		{
-			UE_LOG(LogCook, Warning, TEXT("Error collecting cook dependencies: %s"), *ErrorMessage);
+			TStringBuilder<256> ErrorMessage;
+			ErrorMessage << TEXT("Error collecting cook dependencies:");
+			for (TPair<ELogVerbosity::Type, FString>& MessagePair : Messages)
+			{
+				ErrorMessage << TEXT("\n\t") << MessagePair.Value;
+			}
+			UE_LOG(LogCook, Warning, TEXT("%s"), *ErrorMessage);
 		}
 
 		// persist cook dependencies along side the loose files we wrote above..

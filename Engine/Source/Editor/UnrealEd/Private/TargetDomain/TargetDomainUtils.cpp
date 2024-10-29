@@ -121,7 +121,8 @@ bool FCookDependencies::HasKeyMatch(const FAssetPackageData* OverrideAssetPackag
 	}
 	if (CurrentKey.IsZero())
 	{
-		if (!TryCalculateCurrentKey(OverrideAssetPackageData))
+		ECurrentKeyResult Result = TryCalculateCurrentKey(OverrideAssetPackageData);
+		if (Result != ECurrentKeyResult::Success)
 		{
 			return false;
 		}
@@ -129,25 +130,26 @@ bool FCookDependencies::HasKeyMatch(const FAssetPackageData* OverrideAssetPackag
 	return CurrentKey == StoredKey;
 }
 
-bool FCookDependencies::TryCalculateCurrentKey(const FAssetPackageData* OverrideAssetPackageData,
-	FString* OutErrorMessage)
+FCookDependencies::ECurrentKeyResult FCookDependencies::TryCalculateCurrentKey(
+	const FAssetPackageData* OverrideAssetPackageData,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (PackageName.IsNone())
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("PackageName is not set.");
-		return false;
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("PackageName is not set."));
+		return ECurrentKeyResult::Error;
 	}
 	if (!AssetRegistry)
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("AssetRegistry is unavailable.");
-		return false;
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
+		return ECurrentKeyResult::Error;
 	}
 	FEditorDomain* EditorDomain = FEditorDomain::Get();
 	if (!EditorDomain)
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("EditorDomain is unavailable.");
-		return false;
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
+		return ECurrentKeyResult::Error;
 	}
 	FBlake3 KeyBuilder;
 	KeyBuilder.Update(&TargetDomainVersion, sizeof(TargetDomainVersion));
@@ -157,8 +159,8 @@ bool FCookDependencies::TryCalculateCurrentKey(const FAssetPackageData* Override
 		EditorDomain->GetPackageDigest(PackageName);
 	if (!PackageDigest.IsSuccessful())
 	{
-		if (OutErrorMessage) *OutErrorMessage = PackageDigest.GetStatusString();
-		return false;
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, PackageDigest.GetStatusString());
+		return ECurrentKeyResult::Error;
 	}
 	KeyBuilder.Update(&PackageDigest.Hash, sizeof(PackageDigest.Hash));
 
@@ -171,23 +173,23 @@ bool FCookDependencies::TryCalculateCurrentKey(const FAssetPackageData* Override
 			FTopLevelAssetPath& ClassPath = ClassPaths.Emplace_GetRef(ClassPathStr);
 			if (!ClassPath.IsValid())
 			{
-				if (OutErrorMessage)
+				if (OutMessages)
 				{
-					*OutErrorMessage = FString::Printf(
-						TEXT("ClassDependency failed: %s is not a valid TopLevelAssetPath."), *ClassPathStr);
+					OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(
+						TEXT("ClassDependency failed: %s is not a valid TopLevelAssetPath."), *ClassPathStr));
 				}
-				return false;
+				return ECurrentKeyResult::Error;
 			}
 		}
 		FString AppendDigestError;
 		if (!UE::EditorDomain::TryAppendClassDigests(KeyBuilder, ClassPaths, &AppendDigestError))
 		{
-			if (OutErrorMessage)
+			if (OutMessages)
 			{
-				*OutErrorMessage = FString::Printf(
-					TEXT("ClassDependency failed: %s"), *AppendDigestError);
+				OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(
+					TEXT("ClassDependency failed: %s"), *AppendDigestError));
 			}
-			return false;
+			return ECurrentKeyResult::Error;
 		}
 	}
 
@@ -196,12 +198,12 @@ bool FCookDependencies::TryCalculateCurrentKey(const FAssetPackageData* Override
 		PackageDigest = EditorDomain->GetPackageDigest(PackageDependency);
 		if (!PackageDigest.IsSuccessful())
 		{
-			if (OutErrorMessage)
+			if (OutMessages)
 			{
-				*OutErrorMessage = FString::Printf(TEXT("Could not create PackageDigest for %s: %s"),
-					*PackageDependency.ToString(), *PackageDigest.GetStatusString());
+				OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(TEXT("Could not create PackageDigest for %s: %s"),
+					*PackageDependency.ToString(), *PackageDigest.GetStatusString()));
 			}
-			return false;
+			return ECurrentKeyResult::Error;
 		}
 		KeyBuilder.Update(&PackageDigest.Hash, sizeof(PackageDigest.Hash));
 	}
@@ -230,39 +232,36 @@ bool FCookDependencies::TryCalculateCurrentKey(const FAssetPackageData* Override
 		}
 	}
 
+	ECurrentKeyResult Result = ECurrentKeyResult::Success;
 	if (!CookDependencies.IsEmpty())
 	{
-		bool bError = false;
-		UE::Cook::FCookDependencyContext Context(&KeyBuilder, [&bError, OutErrorMessage](FString&& ErrorMessage)
+		UE::Cook::FCookDependencyContext Context(&KeyBuilder,
+			[&Result, OutMessages](ELogVerbosity::Type Verbosity, FString&& Message)
 			{
-				if (OutErrorMessage)
+				if (OutMessages)
 				{
-					if (bError)
-					{
-						*OutErrorMessage += TEXT("\n");
-						*OutErrorMessage += ErrorMessage;
-					}
-					else
-					{
-						*OutErrorMessage = MoveTemp(ErrorMessage);
-					}
+					OutMessages->Emplace(Verbosity, MoveTemp(Message));
 				}
-				bError = true;
-			}, PackageName);
+			},
+			[&Result](ELogVerbosity::Type Verbosity)
+			{
+				ECurrentKeyResult NewResult = Verbosity <= ELogVerbosity::Error
+					? ECurrentKeyResult::Error : ECurrentKeyResult::Invalidated;
+				Result = FMath::Max(Result, NewResult);
+			},
+			PackageName);
 
 		for (UE::Cook::FCookDependency& CookDependency : CookDependencies)
 		{
 			CookDependency.UpdateHash(Context);
 		}
-		if (bError)
-		{
-			return false;
-		}
 	}
 
-	if (OutErrorMessage) OutErrorMessage->Reset();
-	CurrentKey = KeyBuilder.Finalize();
-	return true;
+	if (Result != ECurrentKeyResult::Error)
+	{
+		CurrentKey = KeyBuilder.Finalize();
+	}
+	return Result;
 }
 
 void FCookDependencies::Reset()
@@ -316,25 +315,42 @@ EPackageMountPoint GetPackageMountPoint(FName PackageName, FName TransientPackag
 	return EPackageMountPoint::Content;
 }
 
+static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
+	TArray<TPair<ELogVerbosity::Type, FString>>& Messages)
+{
+	if (Messages.IsEmpty())
+	{
+		OutText << TEXT(".");
+	}
+	else
+	{
+		OutText << TEXT(":");
+		for (TPair<ELogVerbosity::Type, FString>& MessagePair : Messages)
+		{
+			OutText << TEXT("\n\t") << MessagePair.Value;
+		}
+	}
+}
+
 FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
 	FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult, 
-	TArray<FName>&& RuntimeDependencies, FString* OutErrorMessage)
+	TArray<FName>&& RuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	if (!Package)
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("Invalid null package.");
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("Invalid null package."));
 		return FCookDependencies();
 	}
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (!AssetRegistry)
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("AssetRegistry is unavailable.");
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
 		return FCookDependencies();
 	}
 	FEditorDomain* EditorDomain = FEditorDomain::Get();
 	if (!EditorDomain)
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("EditorDomain is unavailable.");
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
 		return FCookDependencies();
 	}
 
@@ -465,9 +481,10 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 				NextIncludedDependencies->Reset();
 				if (IncludedDependenciesRound > MaxNumberOfIncludedDependenciesRounds)
 				{
-					if (OutErrorMessage)
+					if (OutMessages)
 					{
-						*OutErrorMessage = TEXT("More rounds than expected when handling included dependencies.");
+						OutMessages->Emplace(ELogVerbosity::Error,
+							TEXT("More rounds than expected when handling included dependencies."));
 					}
 					return FCookDependencies();
 				}
@@ -516,16 +533,18 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 						if (!IncludeDependencies.bInitialized)
 						{
 							IncludeDependencies.Dependencies = CollectSettingsObject(SettingsObject,
-								&IncludeDependencies.ErrorMessage);
+								&IncludeDependencies.Messages);
 							IncludeDependencies.bInitialized = true;
 						}
 						if (!IncludeDependencies.Dependencies.IsValid())
 						{
-							if (OutErrorMessage)
+							if (OutMessages)
 							{
-								*OutErrorMessage = FString::Printf(
-									TEXT("Dependencies for SettingsObject %s are unavailable: %s."),
-									*SettingsObject->GetPathName(), *IncludeDependencies.ErrorMessage);
+								TStringBuilder<256> ErrorText;
+								ErrorText << TEXT("Dependencies for SettingsObject ") << SettingsObject->GetPathName()
+									<< TEXT(" are unavailable");
+								JoinMessagesIntoErrorReason(ErrorText, IncludeDependencies.Messages);
+								OutMessages->Emplace(ELogVerbosity::Error, FString(*ErrorText));
 							}
 							return FCookDependencies();
 						}
@@ -605,24 +624,25 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 	Result.ScriptPackageDependencies.SetNum(Algo::Unique(Result.ScriptPackageDependencies), EAllowShrinking::Yes);
 
 	const FAssetPackageData* AssetPackageData = GeneratedResult ? &GeneratedResult->AssetPackageData : nullptr;
-	if (!Result.TryCalculateCurrentKey(AssetPackageData, OutErrorMessage))
+	ECurrentKeyResult CurrentKeyResult = Result.TryCalculateCurrentKey(AssetPackageData, OutMessages);
+	if (CurrentKeyResult == ECurrentKeyResult::Error)
 	{
 		return FCookDependencies();
 	}
 	Result.StoredKey = Result.CurrentKey;
 	Result.bValid = true;
 
-	if (OutErrorMessage) OutErrorMessage->Reset();
 	return Result;
 }
 
-FCookDependencies FCookDependencies::CollectSettingsObject(const UObject* Object, FString* OutErrorMessage)
+FCookDependencies FCookDependencies::CollectSettingsObject(const UObject* Object,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	if (!Object)
 	{
-		if (OutErrorMessage)
+		if (OutMessages)
 		{
-			*OutErrorMessage = TEXT("Invalid null Object.");
+			OutMessages->Emplace(ELogVerbosity::Error, TEXT("Invalid null Object."));
 		}
 		return FCookDependencies();
 	}
@@ -630,18 +650,19 @@ FCookDependencies FCookDependencies::CollectSettingsObject(const UObject* Object
 	UClass* Class = Object->GetClass();
 	if (!Class->HasAnyClassFlags(CLASS_Config | CLASS_PerObjectConfig))
 	{
-		if (OutErrorMessage)
+		if (OutMessages)
 		{
-			*OutErrorMessage = FString::Printf(TEXT("Class %s is not a config class."), *Class->GetPathName());
+			OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(
+				TEXT("Class %s is not a config class."), *Class->GetPathName()));
 		}
 		return FCookDependencies();
 	}
 	if (!Class->HasAnyClassFlags(CLASS_PerObjectConfig) && Object != Class->GetDefaultObject())
 	{
-		if (OutErrorMessage)
+		if (OutMessages)
 		{
-			*OutErrorMessage = FString::Printf(TEXT("Class %s is not a per-object-config class."),
-				*Class->GetPathName());
+			OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(
+				TEXT("Class %s is not a per-object-config class."), *Class->GetPathName()));
 		}
 		return FCookDependencies();
 	}
@@ -819,7 +840,7 @@ FCookDependencyGroups::FRecordedDependencies& FCookDependencyGroups::FindOrCreat
 }
 
 FBuildDefinitionList FBuildDefinitionList::Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	FString* OutErrorMessage)
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	using namespace UE::DerivedData;
 
@@ -828,7 +849,7 @@ FBuildDefinitionList FBuildDefinitionList::Collect(UPackage* Package, const ITar
 	// TODO_BuildDefinitionList: Calculate and store BuildDefinitionList on the PackageData, or collect it here from some other source.
 	if (Result.Definitions.IsEmpty())
 	{
-		if (OutErrorMessage) *OutErrorMessage = TEXT("Not yet implemented");
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("Not yet implemented"));
 		return FBuildDefinitionList();
 	}
 
@@ -838,7 +859,6 @@ FBuildDefinitionList FBuildDefinitionList::Collect(UPackage* Package, const ITar
 			return A.GetKey().Hash < B.GetKey().Hash;
 		});
 
-	if (OutErrorMessage) OutErrorMessage->Reset();
 	return Result;
 }
 
@@ -914,16 +934,18 @@ bool TryCollectAndStoreCookDependencies(UPackage* Package, const ITargetPlatform
 	FSavePackageResultStruct* SaveResult, const FGeneratedPackageResultStruct* GeneratedResult,
 	TArray<FName>&& RuntimeDependencies, IPackageWriter::FCommitAttachmentInfo& OutResult)
 {
-	FString ErrorMessage;
+	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
 	FCookDependencies CookDependencies = FCookDependencies::Collect(Package, TargetPlatform, SaveResult,
-		GeneratedResult, MoveTemp(RuntimeDependencies), &ErrorMessage);
+		GeneratedResult, MoveTemp(RuntimeDependencies), &Messages);
 	if (!CookDependencies.IsValid())
 	{
+		TStringBuilder<256> LogText;
+		LogText << TEXT("Could not collect CookDependencies for package '") << Package->GetFName() << TEXT("'");
+		JoinMessagesIntoErrorReason(LogText, Messages);
+
 		// IterativeTODO: This error occurs due to dependencies on _Verse and on some transient packages.
-#if 0
-		UE_LOG(LogCook, Error, TEXT("Could not collect CookDependencies for package '%s': %s"),
-			*Package->GetName(), *ErrorMessage);
-#endif
+		// Raise Verbosity to Error once that is fixed.
+		UE_LOG(LogCook, Verbose, TEXT("%s"), *LogText);
 		OutResult.Value = FCbObject();
 		return false;
 	}
