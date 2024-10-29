@@ -15,8 +15,14 @@
 
 UPCGCreatePointsSettings::UPCGCreatePointsSettings()
 {
-	// Add one default point in the array
-	PointsToCreate.Add(FPCGPoint());
+	// Add one default point in the array, with a steepness of 1 for new nodes.
+	FPCGPoint DefaultPoint{};
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		DefaultPoint.Steepness = 1.0f;
+	}
+	
+	PointsToCreate.Add(DefaultPoint);
 }
 
 void UPCGCreatePointsSettings::PostLoad()
@@ -33,6 +39,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
+
+#if WITH_EDITOR
+void UPCGCreatePointsSettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGCreatePointsSettings, PointsToCreate)
+		&& PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd && !PointsToCreate.IsEmpty())
+	{
+		// Force the steepness to 1 to any new added points to the array.
+		PointsToCreate.Last().Steepness = 1.0f;	
+	}
+}
+#endif // WITH_EDITOR
 
 TArray<FPCGPinProperties> UPCGCreatePointsSettings::InputPinProperties() const
 {

@@ -29,6 +29,9 @@ public:
 
 	//~Begin UObject interface
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 	//~End UObject interface
 
 	//~Begin UPCGSettings interface
