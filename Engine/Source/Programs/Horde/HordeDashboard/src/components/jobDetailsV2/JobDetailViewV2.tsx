@@ -408,8 +408,8 @@ export const JobDetailViewV2: React.FC = () => {
 
       }
 
-      // reload the page once every 2 hours of inactivity
-      const interval = setInterval(() => reloadPage(), 3600000 * 2);
+      // reload the page once every 8 hours of inactivity
+      const interval = setInterval(() => reloadPage(), 3600000 * 8);
 
       return () => {
          clearInterval(interval);
