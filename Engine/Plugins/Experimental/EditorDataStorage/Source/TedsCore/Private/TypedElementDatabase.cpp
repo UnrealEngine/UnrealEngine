@@ -15,7 +15,7 @@
 #include "MassSubsystemAccess.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "UObject/UObjectIterator.h"

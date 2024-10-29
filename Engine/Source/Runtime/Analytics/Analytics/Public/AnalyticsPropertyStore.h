@@ -16,7 +16,7 @@
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 

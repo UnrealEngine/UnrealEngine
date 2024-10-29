@@ -12,7 +12,6 @@
 #include "HAL/PlatformAtomics.h"
 #include "Math/UnrealMathUtility.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 
 struct FGenericMemoryStats;
 

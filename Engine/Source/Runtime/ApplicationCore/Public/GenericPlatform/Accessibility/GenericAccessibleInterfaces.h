@@ -14,7 +14,6 @@
 #include "Math/Box2D.h"
 #include "Misc/Variant.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 

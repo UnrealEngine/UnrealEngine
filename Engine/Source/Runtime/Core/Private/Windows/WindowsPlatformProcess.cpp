@@ -28,6 +28,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
@@ -1665,7 +1666,7 @@ bool FWindowsPlatformProcess::ResolveNetworkPath( FString InUNCPath, FString& Ou
 void FWindowsPlatformProcess::Sleep( float Seconds )
 {
 	SCOPE_CYCLE_COUNTER( STAT_Sleep );
-	FThreadIdleStats::FScopeIdle Scope;
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 	SleepNoStats( Seconds );
 }
 
@@ -1735,7 +1736,7 @@ bool FEventWin::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= fals
 	check(Event);
 
 	LowLevelTasks::FOversubscriptionScope _(WaitTime != 0); // Let the scheduler know one of its thread might be waiting.
-	FThreadIdleStats::FScopeIdle Scope( bIgnoreThreadIdleStats );
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope( bIgnoreThreadIdleStats );
 	return (WaitForSingleObject( Event, WaitTime ) == WAIT_OBJECT_0);
 }
 

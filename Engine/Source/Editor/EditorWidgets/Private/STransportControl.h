@@ -5,7 +5,7 @@
 #include "ITransportControl.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "TickableEditorObject.h"
 #include "Types/SlateEnums.h"

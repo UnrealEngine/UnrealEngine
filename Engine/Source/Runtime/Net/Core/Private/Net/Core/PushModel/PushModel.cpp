@@ -12,7 +12,7 @@
 #include "Types/PushModelPerNetDriverState.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 DECLARE_CYCLE_STAT(TEXT("PushModel PostGarbageCollect"), STAT_PushModel_PostGarbageCollect, STATGROUP_Net);
 DEFINE_LOG_CATEGORY_STATIC(LogPushModel, All, All);

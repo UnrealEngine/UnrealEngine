@@ -23,7 +23,6 @@
 #include "PluginDescriptor.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "String/RemoveFrom.h"
 #include "Templates/Function.h"
 #include "Templates/Less.h"

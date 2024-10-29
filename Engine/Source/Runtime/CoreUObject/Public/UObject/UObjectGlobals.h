@@ -30,7 +30,6 @@
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/MemoryLayout.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/PointerIsConvertibleFromTo.h"

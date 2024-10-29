@@ -27,7 +27,7 @@
 
 #include "Misc/ScopeLock.h"
 #include "RenderCommandFence.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Styling/SlateStyle.h"
 
 

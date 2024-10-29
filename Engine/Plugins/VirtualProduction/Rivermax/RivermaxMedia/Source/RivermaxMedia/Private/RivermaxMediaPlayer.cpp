@@ -22,7 +22,7 @@
 #include "RivermaxTracingUtils.h"
 #include "RivermaxTimecodeProvider.h"
 #include "RivermaxTypes.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Tasks/Task.h"
 
 #if WITH_EDITOR

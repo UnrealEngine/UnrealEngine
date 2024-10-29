@@ -9,7 +9,6 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/DateTime.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 
 class FConfigFile;
 template<typename TTask> class FAsyncTask;

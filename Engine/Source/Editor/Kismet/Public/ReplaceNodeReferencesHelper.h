@@ -9,7 +9,7 @@
 #include "FindInBlueprintManager.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ScopedTransaction.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "TickableEditorObject.h"

@@ -9,7 +9,7 @@
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Tickable.h"
 #include "UObject/NameTypes.h"

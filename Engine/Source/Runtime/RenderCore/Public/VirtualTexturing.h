@@ -12,11 +12,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "PixelFormat.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "RHIDefinitions.h"
-#endif
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"

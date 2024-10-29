@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Logging/LogMacros.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkHub, Log, All);
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "RemoteSession.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Tickable.h"
 
 enum class EStatFlags : uint8;

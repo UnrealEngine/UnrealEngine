@@ -6,7 +6,6 @@
 #include "Delegates/DelegateInstancesImpl.h"
 #include "Misc/CoreDelegates.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 
 FTSBackgroundableTicker& FTSBackgroundableTicker::GetCoreTicker()
 {

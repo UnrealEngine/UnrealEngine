@@ -5,6 +5,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "IRenderCaptureProvider.h"
+#include "Stats/ThreadIdleStats.h"
 
 #ifndef D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES
 #define D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES 1
@@ -1146,7 +1147,7 @@ void FD3D12DynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 		if (!GraphEvent || !GraphEvent->IsComplete())
 		{
 			// If we're waiting for a sync point, accumulate the idle time
-			FThreadIdleStats::FScopeIdle IdleScope(/* bIgnore = */GraphEvent == nullptr);
+			UE::Stats::FThreadIdleStats::FScopeIdle IdleScope(/* bIgnore = */GraphEvent == nullptr);
 
 		Retry:
 			if (InterruptCS.TryLock())

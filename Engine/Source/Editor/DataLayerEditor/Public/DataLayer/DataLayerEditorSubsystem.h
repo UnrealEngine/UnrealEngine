@@ -11,7 +11,7 @@
 #include "EditorSubsystem.h"
 #include "Engine/World.h"
 #include "IActorEditorContextClient.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tickable.h"

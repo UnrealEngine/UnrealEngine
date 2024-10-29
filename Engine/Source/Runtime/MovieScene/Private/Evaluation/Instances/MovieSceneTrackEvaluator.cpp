@@ -8,7 +8,7 @@
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedCaptureSources.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 #include "IMovieSceneModule.h"
 #include "Algo/Sort.h"

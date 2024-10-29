@@ -11,7 +11,6 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "UObject/ReferenceToken.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"

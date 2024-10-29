@@ -23,7 +23,6 @@
 #include "Misc/Compression.h"
 #include "Serialization/Archive.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Stats/StatsCommon.h"
 #include "Stats/StatsData.h"
 #include "Trace/Detail/Channel.h"

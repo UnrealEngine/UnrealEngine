@@ -7,7 +7,7 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Misc/PackagePath.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"

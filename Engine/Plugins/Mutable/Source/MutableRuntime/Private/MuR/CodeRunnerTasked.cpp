@@ -35,7 +35,7 @@
 #include "MuR/Settings.h"
 #include "MuR/SystemPrivate.h"
 #include "MuR/MutableRuntimeModule.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"

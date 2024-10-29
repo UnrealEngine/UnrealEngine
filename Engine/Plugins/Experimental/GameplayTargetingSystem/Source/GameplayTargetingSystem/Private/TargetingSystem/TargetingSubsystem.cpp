@@ -7,7 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "TargetingSystem/TargetingPreset.h"
 #include "Tasks/CollisionQueryTaskData.h"
 #include "Types/TargetingSystemLogs.h"

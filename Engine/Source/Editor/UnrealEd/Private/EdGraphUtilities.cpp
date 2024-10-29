@@ -23,7 +23,6 @@
 #include "Math/IntRect.h"
 #include "Misc/AssertionMacros.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Templates/Casts.h"

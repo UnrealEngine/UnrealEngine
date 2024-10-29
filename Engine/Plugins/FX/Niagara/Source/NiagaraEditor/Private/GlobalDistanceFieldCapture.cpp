@@ -9,7 +9,7 @@
 #include "IContentBrowserSingleton.h"
 #include "LevelEditorViewport.h"
 #include "NiagaraEditorModule.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 
 

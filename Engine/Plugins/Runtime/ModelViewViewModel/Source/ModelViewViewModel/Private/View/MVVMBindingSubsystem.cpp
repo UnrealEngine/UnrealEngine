@@ -5,7 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MemStack.h"
 #include "SlateGlobals.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "View/MVVMView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMBindingSubsystem)

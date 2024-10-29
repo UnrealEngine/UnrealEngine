@@ -6,6 +6,7 @@
 #include "SwitchboardListenerVersion.h"
 
 #include "RequiredProgramMainCPPInclude.h"
+#include "Stats/StatsSystem.h"
 
 
 IMPLEMENT_APPLICATION(SwitchboardListenerCmd, "SwitchboardListenerCmd");
@@ -114,7 +115,7 @@ int32 SwitchboardListenerMain()
 		Listener.Tick();
 
 		GFrameCounter++;
-		FStats::AdvanceFrame(false);
+		UE::Stats::FStats::AdvanceFrame(false);
 		GLog->FlushThreadedLogs();
 
 		// Run garbage collection for the UObjects for the rest of the frame or at least to 2 ms

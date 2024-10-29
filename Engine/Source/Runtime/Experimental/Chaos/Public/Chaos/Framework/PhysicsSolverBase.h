@@ -12,7 +12,7 @@
 #include "Containers/Queue.h"
 #include "Chaos/ChaosMarshallingManager.h"
 #include "Chaos/AsyncInitBodyHelper.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "ChaosSolversModule.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER

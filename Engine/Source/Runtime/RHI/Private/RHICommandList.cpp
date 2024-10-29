@@ -13,6 +13,7 @@
 #include "RHIFwd.h"
 #include "RHITransition.h"
 #include "Stats/StatsTrace.h"
+#include "Stats/ThreadIdleStats.h"
 #include "HAL/PlatformMisc.h"
 
 CSV_DEFINE_CATEGORY_MODULE(RHI_API, RHITStalls, false);
@@ -1524,7 +1525,7 @@ void FRHICommandListExecutor::WaitOnRHIThreadFence(FGraphEventRef& Fence)
 	check(IsInRenderingThread());
 
 	// Exclude RHIT waits from the RT critical path stat (these waits simply get longer if the RT is running faster, so we don't get useful results)
-	FThreadIdleStats::FScopeNonCriticalPath NonCriticalPathScope;
+	UE::Stats::FThreadIdleStats::FScopeNonCriticalPath NonCriticalPathScope;
 
 	if (Fence.GetReference() && !Fence->IsComplete())
 	{

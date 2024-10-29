@@ -20,6 +20,7 @@
 #include "OutputLogModule.h"
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
+#include "Stats/StatsSystem.h"
 
 #define IDEAL_FRAMERATE 60;
 
@@ -119,7 +120,7 @@ void FUserInterfaceCommand::Run(  )
 		DeltaTime =  CurrentTime - LastTime;
 		LastTime = CurrentTime;
 
-		FStats::AdvanceFrame( false );
+		UE::Stats::FStats::AdvanceFrame( false );
 		FCoreDelegates::OnEndFrame.Broadcast();
 
 		GLog->FlushThreadedLogs();

@@ -5,7 +5,7 @@
 #include "GameFramework/Controller.h"
 #include "AIController.h"
 #include "Perception/AISenseConfig.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIPerceptionComponent)

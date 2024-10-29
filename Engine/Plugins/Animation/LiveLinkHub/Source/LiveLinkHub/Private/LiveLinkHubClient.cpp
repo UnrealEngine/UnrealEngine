@@ -13,7 +13,7 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Recording/LiveLinkHubPlaybackSourceSettings.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"

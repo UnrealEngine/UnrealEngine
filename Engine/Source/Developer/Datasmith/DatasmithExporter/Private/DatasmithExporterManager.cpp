@@ -21,6 +21,7 @@
 #include "Misc/AssertionMacros.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "StandaloneRenderer.h"
+#include "Stats/StatsSystem.h"
 
 #ifndef UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME
 	#define UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME 0
@@ -177,7 +178,7 @@ uint32 FDatasmithGameThread::Run()
 	while (bKeepRunning)
 	{
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		FStats::AdvanceFrame(false);
+		UE::Stats::FStats::AdvanceFrame(false);
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();

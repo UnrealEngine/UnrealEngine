@@ -4,7 +4,7 @@
 #include "Tasks/Task.h"
 #include "Algo/RandomShuffle.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Misc/AutomationTest.h"
 
 namespace UE::MovieScene

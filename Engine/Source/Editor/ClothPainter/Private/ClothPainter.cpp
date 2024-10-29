@@ -33,7 +33,7 @@
 #include "Misc/Guid.h"
 #include "PointWeightMap.h"
 #include "SClothPaintWidget.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Casts.h"
 #include "Templates/Tuple.h"
 #include "UObject/ObjectPtr.h"

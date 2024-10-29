@@ -20,6 +20,7 @@
 #include "Modules/ModuleManager.h"
 #include "StandaloneRenderer.h"
 #include "Styling/AppStyle.h"
+#include "Stats/StatsSystem.h"
 #include "Widgets/Docking/SDockTab.h"
 
 // TraceInsightsCore
@@ -150,7 +151,7 @@ void FUserInterfaceCommand::Run(bool bFrontendMode, const FString& TraceFileToOp
 		DeltaTime =  CurrentTime - LastTime;
 		LastTime = CurrentTime;
 
-		FStats::AdvanceFrame(false);
+		UE::Stats::FStats::AdvanceFrame(false);
 
 		FCoreDelegates::OnEndFrame.Broadcast();
 		GLog->FlushThreadedLogs();

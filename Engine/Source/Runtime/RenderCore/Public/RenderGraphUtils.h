@@ -29,7 +29,7 @@
 #include "Shader.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/RefCounting.h"

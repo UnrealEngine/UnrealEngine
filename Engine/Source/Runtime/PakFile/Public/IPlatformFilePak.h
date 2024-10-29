@@ -40,7 +40,6 @@
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryImage.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"

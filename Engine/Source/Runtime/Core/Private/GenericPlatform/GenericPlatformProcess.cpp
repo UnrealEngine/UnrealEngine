@@ -13,6 +13,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Misc/CoreStats.h"
 #include "Misc/EventPool.h"
 #include "Misc/EngineVersion.h"
@@ -374,7 +375,7 @@ void FGenericPlatformProcess::ExploreFolder( const TCHAR* FilePath )
 void FGenericPlatformProcess::Sleep( float Seconds )
 {
 	SCOPE_CYCLE_COUNTER(STAT_Sleep);
-	FThreadIdleStats::FScopeIdle Scope;
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 	SleepNoStats(Seconds);
 }
 
@@ -415,7 +416,7 @@ void FGenericPlatformProcess::ConditionalSleep(TFunctionRef<bool()> Condition, f
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_Sleep);
-	FThreadIdleStats::FScopeIdle Scope;
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 	do
 	{
 		FPlatformProcess::SleepNoStats(SleepTime);
@@ -432,7 +433,7 @@ bool FPThreadEvent::Wait(uint32 WaitTime, const bool bIgnoreThreadIdleStats /*= 
 
 	SCOPE_CYCLE_COUNTER(STAT_EventWait);
 	CSV_SCOPED_WAIT(WaitTime);
-	FThreadIdleStats::FScopeIdle Scope(bIgnoreThreadIdleStats);
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope(bIgnoreThreadIdleStats);
 
 	check(bInitialized);
 

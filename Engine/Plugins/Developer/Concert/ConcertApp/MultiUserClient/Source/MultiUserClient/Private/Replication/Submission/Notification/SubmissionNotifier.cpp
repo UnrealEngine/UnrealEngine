@@ -11,7 +11,7 @@
 
 #include "Framework/Notifications/NotificationManager.h"
 #include "Input/Reply.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 namespace UE::MultiUserClient::Replication

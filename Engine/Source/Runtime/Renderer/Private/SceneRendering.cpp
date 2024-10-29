@@ -100,6 +100,7 @@
 #include "LocalFogVolumeRendering.h"
 #include "OIT/OIT.h"
 #include "Rendering/CustomRenderPass.h"
+#include "Stats/ThreadIdleStats.h"
 #include "CustomRenderPassSceneCapture.h"
 #include "LightFunctionAtlas.h"
 #include "EnvironmentComponentsFlags.h"
@@ -5550,12 +5551,12 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 		World = Scene->GetWorld();
 		if (World)
 		{
-			FThreadIdleStats::BeginCriticalPath();
+			UE::Stats::FThreadIdleStats::BeginCriticalPath();
 			{
 				// Guarantee that all render proxies are up to date before kicking off a BeginRenderViewFamily.
 				World->SendAllEndOfFrameUpdates();
 			}
-			FThreadIdleStats::EndCriticalPath();
+			UE::Stats::FThreadIdleStats::EndCriticalPath();
 
 			GetNaniteVisualizationData().Pick(World);
 		}
@@ -5565,7 +5566,7 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 		[](FRHICommandList& RHICmdList)
 		{
 			// Rendering is up and running now, so waits are considered part of the RT critical path
-			FThreadIdleStats::BeginCriticalPath();
+			UE::Stats::FThreadIdleStats::BeginCriticalPath();
 		});
 
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;

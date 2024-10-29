@@ -19,7 +19,6 @@
 #include "Misc/Build.h"
 #include "Misc/Parse.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Stats/StatsCommon.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"

@@ -11,7 +11,6 @@
 #include "HAL/PlatformCrt.h"
 #include "Misc/NamePermissionList.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Tickable.h"
 #include "TickableEditorObject.h"
 #include "UObject/GCObject.h"

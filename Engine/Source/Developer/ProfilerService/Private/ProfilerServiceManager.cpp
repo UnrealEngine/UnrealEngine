@@ -5,6 +5,7 @@
 #include "Misc/App.h"
 #include "ProfilerServiceMessages.h"
 #include "Serialization/MemoryReader.h"
+#include "Stats/StatsCommand.h"
 #include "Stats/StatsData.h"
 #include "Stats/StatsFile.h"
 #include "Tasks/Pipe.h"
@@ -60,7 +61,7 @@ FProfilerServiceManager::FProfilerServiceManager()
 void FProfilerServiceManager::StartCapture()
 {
 #if STATS
-	DirectStatsCommand(TEXT("stat startfile"));
+	UE::Stats::DirectStatsCommand(TEXT("stat startfile"));
 #endif
 }
 
@@ -68,7 +69,7 @@ void FProfilerServiceManager::StartCapture()
 void FProfilerServiceManager::StopCapture()
 {
 #if STATS
-	DirectStatsCommand(TEXT("stat stopfile"),true);
+	UE::Stats::DirectStatsCommand(TEXT("stat stopfile"),true);
 	// Not thread-safe, but in this case it is ok, because we are waiting for completion.
 	LastStatsFilename = FCommandStatsFile::Get().LastFileSaved;
 #endif

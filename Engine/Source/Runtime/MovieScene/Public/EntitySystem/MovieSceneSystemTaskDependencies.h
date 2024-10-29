@@ -9,7 +9,7 @@
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 
 #include <initializer_list>

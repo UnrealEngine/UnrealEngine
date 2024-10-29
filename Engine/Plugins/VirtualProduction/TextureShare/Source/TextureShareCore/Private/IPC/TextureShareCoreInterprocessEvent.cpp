@@ -3,7 +3,8 @@
 #include "IPC/TextureShareCoreInterprocessEvent.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
+#include "Stats/ThreadIdleStats.h"
 
 #include "Module/TextureShareCoreLog.h"
 
@@ -103,7 +104,7 @@ bool FTextureShareCoreInterprocessEventWin::Wait(uint32 MaxMillisecondsToWait, c
 
 #if !TEXTURESHARECORE_SDK
 	CSV_SCOPED_WAIT(MaxMillisecondsToWait);
-	FThreadIdleStats::FScopeIdle Scope(bIgnoreThreadIdleStats);
+	UE::Stats::FThreadIdleStats::FScopeIdle Scope(bIgnoreThreadIdleStats);
 #endif
 
 	if (!MaxMillisecondsToWait)

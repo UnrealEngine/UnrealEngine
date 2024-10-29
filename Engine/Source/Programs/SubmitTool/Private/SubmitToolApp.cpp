@@ -9,6 +9,7 @@
 #include "StandaloneRenderer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Stats/StatsSystem.h"
 
 #include "CommandLine/CmdLineParameters.h"
 
@@ -156,7 +157,7 @@ int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
 				BeginExitIfRequested();
 
 				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-				FStats::AdvanceFrame(false);
+				UE::Stats::FStats::AdvanceFrame(false);
 				FTSTicker::GetCoreTicker().Tick(FSlateApplication::Get().GetDeltaTime());
 				FSlateApplication::Get().PumpMessages();
 				FSlateApplication::Get().Tick();

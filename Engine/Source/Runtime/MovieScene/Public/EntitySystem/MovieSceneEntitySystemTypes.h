@@ -15,7 +15,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <atomic>

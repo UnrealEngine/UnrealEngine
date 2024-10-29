@@ -33,7 +33,6 @@
 #include "SKismetInspector.h"
 #include "SourceControlOperations.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/SharedPointer.h"

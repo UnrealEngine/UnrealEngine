@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Misc/TVariant.h"
 #include "EntitySystem/RelativePtr.h"
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"

@@ -14,7 +14,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackageSegment.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 #include "Tickable.h"

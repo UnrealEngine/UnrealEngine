@@ -54,6 +54,7 @@
 #include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SlatePostProcessor.h"
+#include "Stats/ThreadIdleStats.h"
 
 #if WITH_EDITORONLY_DATA
 #include "ShaderCompiler.h"
@@ -981,7 +982,7 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 
 	uint32 RenderThreadIdle = 0;
 
-	FThreadIdleStats& RenderThread = FThreadIdleStats::Get();
+	UE::Stats::FThreadIdleStats& RenderThread = UE::Stats::FThreadIdleStats::Get();
 	GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForAllOtherSleep] = RenderThread.Waits;
 	GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUPresent] += GSwapBufferTime;
 
@@ -1029,7 +1030,7 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 		RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
 		{
 			// Update RHI thread time
-			FThreadIdleStats& RHIThreadStats = FThreadIdleStats::Get();
+			UE::Stats::FThreadIdleStats& RHIThreadStats = UE::Stats::FThreadIdleStats::Get();
 
 			if (!RHITCycles.IsSet())
 			{

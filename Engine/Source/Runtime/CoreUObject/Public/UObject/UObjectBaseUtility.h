@@ -14,7 +14,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Stats/StatsCommon.h"
 #include "Trace/Detail/Channel.h"
 #include "Trace/Detail/Channel.inl"

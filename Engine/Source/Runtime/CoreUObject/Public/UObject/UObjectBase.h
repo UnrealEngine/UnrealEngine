@@ -13,7 +13,6 @@
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "UObject/NameTypes.h"
 #include "UObject/RemoteObjectTypes.h"
 #include "UObject/ObjectMacros.h"

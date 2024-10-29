@@ -17,7 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "SlateOptMacros.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"

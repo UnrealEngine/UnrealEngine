@@ -28,6 +28,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Misc/OutputDeviceFile.h"
 #include "Math/ColorList.h"
 #include "Stats/StatsMisc.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/StringFormatArg.h"
@@ -2731,7 +2732,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		if( WaitTime > 0 )
 		{
 			// track all this waiting so that Game Thread is correct
-			FThreadIdleStats::FScopeIdle Scope;
+			UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 
 			FSimpleScopeSecondsCounter ActualWaitTimeCounter(ActualWaitTime);
 			double WaitEndTime = CurrentRealTime + WaitTime;

@@ -32,6 +32,7 @@
 #include "RenderGraphUtils.h"
 #include "DynamicResolutionState.h"
 #include "Stats/StatsTrace.h"
+#include "Stats/ThreadIdleStats.h"
 #include "RHIUtilities.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
@@ -1773,7 +1774,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 						static uint32 Lastimestamp = 0;
 						static bool bStarted = false;
 						uint32 CurrentTime	= FPlatformTime::Cycles();
-						FThreadIdleStats& GameThread = FThreadIdleStats::Get();
+						UE::Stats::FThreadIdleStats& GameThread = UE::Stats::FThreadIdleStats::Get();
 						if (bStarted)
 						{
 							uint32 ThreadTime	= CurrentTime - Lastimestamp;

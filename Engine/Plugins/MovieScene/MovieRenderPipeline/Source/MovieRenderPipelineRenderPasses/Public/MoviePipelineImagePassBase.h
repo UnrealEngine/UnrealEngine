@@ -13,7 +13,6 @@
 #include "Templates/Function.h"
 #include "Stats/Stats.h"
 #include "CanvasTypes.h"
-#include "Stats/Stats2.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "OpenColorIODisplayExtension.h"
 

@@ -26,7 +26,7 @@
 #include "RenderGraphValidation.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tasks/Pipe.h"

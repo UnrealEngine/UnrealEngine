@@ -19,7 +19,6 @@
 #include "Serialization/BufferReader.h"
 #include "Serialization/MemoryLayout.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "String/BytesToHex.h"
 #include "String/HexToBytes.h"
 #include "Templates/UnrealTemplate.h"

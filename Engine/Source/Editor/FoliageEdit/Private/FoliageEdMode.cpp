@@ -95,7 +95,6 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Casts.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"

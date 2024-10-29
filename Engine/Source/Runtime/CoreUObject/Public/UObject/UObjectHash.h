@@ -13,7 +13,6 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"

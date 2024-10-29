@@ -10,7 +10,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RenderGraphBuilder.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "UObject/ObjectPtr.h"
 
 namespace UE::MediaCaptureData

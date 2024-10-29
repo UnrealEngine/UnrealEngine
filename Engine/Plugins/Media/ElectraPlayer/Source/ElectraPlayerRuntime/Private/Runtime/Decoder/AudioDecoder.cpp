@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 
 #include "PlayerCore.h"
 #include "PlayerRuntimeGlobal.h"

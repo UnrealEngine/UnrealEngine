@@ -23,7 +23,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "SlateFwd.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"

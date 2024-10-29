@@ -5,7 +5,7 @@
 #include "DeferredSubmitter.h"
 #include "Replication/Submission/ISubmissionWorkflow.h"
 
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 namespace UE::MultiUserClient::Replication
 {

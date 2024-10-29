@@ -5,7 +5,6 @@
 #include "Async/AsyncWork.h"
 #include "IPAddress.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 
 /**
  * Abstract interface used by clients to get async host name resolution to work in a

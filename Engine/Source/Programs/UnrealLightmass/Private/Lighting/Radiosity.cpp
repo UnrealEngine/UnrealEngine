@@ -3,6 +3,7 @@
 #include "Raster.h"
 #include "LightingSystem.h"
 #include "LightmassSwarm.h"
+#include "Misc/Compression.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
 #include "TextureMappingSetup.h"

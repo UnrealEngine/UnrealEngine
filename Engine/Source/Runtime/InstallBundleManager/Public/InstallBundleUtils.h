@@ -15,7 +15,7 @@
 #include "InstallBundleTypes.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Serialization/JsonSerializerMacros.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Function.h"
 #include "Templates/IsEnum.h"
 #include "Templates/SharedPointer.h"

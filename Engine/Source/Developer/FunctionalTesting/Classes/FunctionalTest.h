@@ -7,7 +7,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
 #include "Math/RandomStream.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "GameFramework/Actor.h"
 #include "ProfilingDebugging/ExternalProfiler.h"
 #include "Math/StatisticalFloat.h"

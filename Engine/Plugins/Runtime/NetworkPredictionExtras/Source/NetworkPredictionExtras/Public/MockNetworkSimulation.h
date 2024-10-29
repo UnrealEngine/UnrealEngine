@@ -21,7 +21,7 @@
 #include "NetworkPredictionModelDef.h"
 #include "NetworkPredictionComponent.h"
 #include "Misc/StringBuilder.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "NetworkPredictionTrace.h"
 
 #include "MockNetworkSimulation.generated.h"

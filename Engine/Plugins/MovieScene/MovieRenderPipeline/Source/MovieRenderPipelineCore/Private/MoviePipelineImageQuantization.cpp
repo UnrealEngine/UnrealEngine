@@ -2,7 +2,7 @@
 
 #include "MoviePipelineImageQuantization.h"
 #include "ImagePixelData.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Math/NumericLimits.h"
 #include "Async/ParallelFor.h"

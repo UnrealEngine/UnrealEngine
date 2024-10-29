@@ -11,7 +11,6 @@
 #include "Misc/AssertionMacros.h"
 #include "MovieSceneFwd.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 

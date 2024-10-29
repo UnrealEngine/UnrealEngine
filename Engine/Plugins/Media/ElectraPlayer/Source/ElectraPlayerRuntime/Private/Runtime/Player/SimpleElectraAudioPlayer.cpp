@@ -10,7 +10,6 @@
 #include "Tickable.h"
 #include "CoreGlobals.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "MediaAudioDecoderOutput.h"
 #include "Utilities/URLParser.h"
 #include "HAL/IConsoleManager.h"

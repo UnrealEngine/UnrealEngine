@@ -16,7 +16,7 @@
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/IToolkit.h"
 #include "Types/SlateEnums.h"

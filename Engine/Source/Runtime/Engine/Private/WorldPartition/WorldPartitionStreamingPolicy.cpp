@@ -12,7 +12,7 @@
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Misc/HashBuilder.h"
 #include "Misc/ScopeExit.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "UObject/Package.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"

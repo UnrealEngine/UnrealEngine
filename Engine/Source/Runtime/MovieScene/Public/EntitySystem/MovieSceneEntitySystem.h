@@ -9,7 +9,7 @@
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "HAL/Platform.h"
 #include "Misc/EnumClassFlags.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"

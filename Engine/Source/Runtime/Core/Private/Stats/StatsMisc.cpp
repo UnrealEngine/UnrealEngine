@@ -4,36 +4,6 @@
 #include "Stats/Stats.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
-#include "AutoRTFM/AutoRTFM.h"
-
-
-#if !STATS && !UE_BUILD_DEBUG && defined(USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION) && USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
-#include "HAL/ThreadHeartBeat.h"
-#include "HAL/ThreadManager.h"
-
-UE_AUTORTFM_ALWAYS_OPEN
-void FLightweightStatScope::ReportHitch()
-{
-	if (StatString)
-	{
-		float Delta = float(FGameThreadHitchHeartBeat::Get().GetCurrentTime() - FGameThreadHitchHeartBeat::Get().GetFrameStartTime()) * 1000.0f;
-
-		const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
-		const bool isGT = CurrentThreadId == GGameThreadId;
-		const FString& ThreadString = FThreadManager::GetThreadName(CurrentThreadId);
-		FString StackString = StatString; // possibly convert from ANSICHAR
-
-		if (!isGT && (StackString == TEXT("STAT_EventWait") || StackString == TEXT("STAT_FQueuedThread_Run_WaitForWork")))
-		{
-			return;
-		}
-
-		UE_LOG(LogCore, Error, TEXT("Leaving stat scope on hitch (+%8.2fms) [%s] %s"), Delta, *ThreadString, *StackString);
-	}
-}
-
-#endif
-
 
 FConditionalScopeLogTime::FConditionalScopeLogTime( bool bCondition, const WIDECHAR* InName, FTotalTimeAndCount* InCumulative /*= nullptr */, EScopeLogTimeUnits InUnits /*= ScopeLog_Milliseconds */ )
 : StartTime( bCondition ? FPlatformTime::Seconds() : 0.0 )

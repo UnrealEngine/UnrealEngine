@@ -17,7 +17,6 @@
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"

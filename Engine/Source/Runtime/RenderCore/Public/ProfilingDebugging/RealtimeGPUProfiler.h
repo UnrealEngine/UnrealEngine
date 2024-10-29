@@ -18,7 +18,6 @@
 #include "RHIBreadcrumbs.h"
 #include "RenderingThread.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "UObject/NameTypes.h"
 #include <tuple>
 

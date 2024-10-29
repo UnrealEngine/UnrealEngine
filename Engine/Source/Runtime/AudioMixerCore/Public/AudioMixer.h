@@ -26,7 +26,6 @@
 #include "Misc/SingleThreadRunnable.h"
 #include "Modules/ModuleInterface.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"

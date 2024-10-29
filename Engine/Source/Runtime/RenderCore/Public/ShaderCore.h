@@ -34,7 +34,6 @@
 #include "Serialization/MemoryLayout.h"
 #include "ShaderParameterMetadata.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"

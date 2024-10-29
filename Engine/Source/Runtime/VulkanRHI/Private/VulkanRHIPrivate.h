@@ -8,6 +8,7 @@
 
 // Dependencies
 #include "CoreMinimal.h"
+#include "Containers/IndirectArray.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
 #include "RenderUtils.h"
@@ -31,7 +32,7 @@
 #include "GPUProfiler.h"
 #include "VulkanQueue.h"
 #include "VulkanCommandBuffer.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 class FVulkanQueue;
 class FVulkanCommandBuffer;

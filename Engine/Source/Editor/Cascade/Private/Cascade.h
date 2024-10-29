@@ -18,7 +18,7 @@
 #include "Misc/Optional.h"
 #include "ParticleHelper.h"
 #include "Particles/ParticleEmitter.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Tickable.h"
 #include "TickableEditorObject.h"

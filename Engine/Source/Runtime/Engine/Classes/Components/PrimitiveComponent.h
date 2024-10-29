@@ -28,7 +28,7 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "HLOD/HLODBatchingPolicy.h"
 #include "HLOD/HLODLevelExclusion.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "PSOPrecacheFwd.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "PrimitiveSceneInfoData.h"

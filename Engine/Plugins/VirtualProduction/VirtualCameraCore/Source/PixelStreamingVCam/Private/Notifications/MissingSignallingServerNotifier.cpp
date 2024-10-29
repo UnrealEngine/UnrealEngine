@@ -12,7 +12,7 @@
 
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/CoreDelegates.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "FMissingSignallingServerNotifier"

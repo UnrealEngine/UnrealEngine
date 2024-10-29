@@ -22,7 +22,6 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/Less.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"

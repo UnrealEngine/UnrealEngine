@@ -27,6 +27,7 @@
 #include "XmlParser.h"
 #include "Containers/Map.h"
 #include "CrashReportAnalyticsSessionSummary.h"
+#include "Stats/StatsSystem.h"
 
 #if !CRASH_REPORT_UNATTENDED_ONLY
 	#include "SCrashReportClient.h"
@@ -1238,7 +1239,7 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 			FTSTicker::GetCoreTicker().Tick(DeltaTime);
 
 			GFrameCounter++;
-			FStats::AdvanceFrame(false);
+			UE::Stats::FStats::AdvanceFrame(false);
 
 			// Run garbage collection for the UObjects for the rest of the frame or at least to 2 ms, but never more than 1 second.
 			const float PurgeSeconds = IdealFrameTime - static_cast<float>(FPlatformTime::Seconds() - CurrLoopStartTime);

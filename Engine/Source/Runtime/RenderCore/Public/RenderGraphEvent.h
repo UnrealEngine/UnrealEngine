@@ -19,7 +19,7 @@
 #include "RenderGraphAllocator.h"
 #include "RenderGraphDefinitions.h"
 #include "RendererInterface.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 

@@ -28,6 +28,7 @@
 #include "UObject/Stack.h"
 #include "PhysicsEngine/CollisionAnalyzerCapture.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "Stats/ThreadIdleStats.h"
 
 #if !UE_SERVER
 #include "IMediaModule.h"
@@ -1269,7 +1270,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		return;
 	}
 
-	FThreadIdleStats::BeginCriticalPath();
+	UE::Stats::FThreadIdleStats::BeginCriticalPath();
 
 	RHI_BREADCRUMB_EVENT_GAMETHREAD("WorldTick");
 
@@ -1810,7 +1811,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	StateStreamManager->Game_BeginTick();
 #endif
 
-	FThreadIdleStats::EndCriticalPath();
+	UE::Stats::FThreadIdleStats::EndCriticalPath();
 }
 
 void UWorld::CleanupActors()

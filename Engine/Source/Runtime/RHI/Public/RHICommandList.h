@@ -34,6 +34,7 @@
 #include "RHIShaderParameters.h"
 #include "RHITextureReference.h"
 #include "RHIResourceReplace.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Trace/Trace.h"
 
 #include "DynamicRHI.h"
@@ -122,7 +123,7 @@ extern RHI_API uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num];
 /** Helper to mark scopes as idle time on the render or RHI threads. */
 struct FRenderThreadIdleScope
 {
-	FThreadIdleStats::FScopeIdle RHIThreadIdleScope;
+	UE::Stats::FThreadIdleStats::FScopeIdle RHIThreadIdleScope;
 
 	const ERenderThreadIdleTypes::Type Type;
 	const bool bCondition;

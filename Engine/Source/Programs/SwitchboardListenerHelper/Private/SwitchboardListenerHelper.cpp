@@ -12,6 +12,7 @@
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "SBLHelperService.h"
+#include "Stats/StatsSystem.h"
 
 IMPLEMENT_APPLICATION(SwitchboardListenerHelper, "SwitchboardListenerHelper");
 DEFINE_LOG_CATEGORY(LogSwitchboardListenerHelper);
@@ -124,7 +125,7 @@ namespace UE::SwitchboardListenerHelper
 			Service.Tick();
 
 			GFrameCounter++;
-			FStats::AdvanceFrame(false);
+			UE::Stats::FStats::AdvanceFrame(false);
 			GLog->FlushThreadedLogs();
 
 			// Run garbage collection for the UObjects for the rest of the frame or at least to 10 ms

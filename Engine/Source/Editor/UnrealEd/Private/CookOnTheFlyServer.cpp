@@ -142,6 +142,7 @@
 #include "ShaderLibraryChunkDataGenerator.h"
 #include "ShaderStats.h"
 #include "ShaderStatsCollector.h"
+#include "Stats/StatsSystem.h"
 #include "String/Find.h"
 #include "String/ParseLines.h"
 #include "String/ParseTokens.h"
@@ -2267,7 +2268,7 @@ static void ProcessDeferredCommands(UCookOnTheFlyServer& COTFS)
 static void CBTBTickCommandletStats()
 {
 	UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_TickCommandletStats, DetailedCookStats::TickLoopTickCommandletStatsTimeSec);
-	FStats::TickCommandletStats();
+	UE::Stats::FStats::TickCommandletStats();
 }
 
 static void TickShaderCompilingManager(UE::Cook::FTickStackData& StackData)

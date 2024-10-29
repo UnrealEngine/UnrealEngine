@@ -26,7 +26,7 @@
 #include "Misc/ScopeLock.h"
 #include "QueuedThreadPool.h"
 #include "ScopeRWLock.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/Atomic.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"

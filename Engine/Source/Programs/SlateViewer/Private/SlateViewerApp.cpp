@@ -11,6 +11,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserWindow.h"
 #include "IWebBrowserPopupFeatures.h"
+#include "Stats/StatsSystem.h"
 #include "WebBrowserModule.h"
 
 #include "Styling/StarshipCoreStyle.h"
@@ -99,7 +100,7 @@ int RunSlateViewer( const TCHAR* CommandLine )
 		BeginExitIfRequested();
 
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		FStats::AdvanceFrame(false);
+		UE::Stats::FStats::AdvanceFrame(false);
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		FSlateApplication::Get().PumpMessages();
 		FSlateApplication::Get().Tick();		

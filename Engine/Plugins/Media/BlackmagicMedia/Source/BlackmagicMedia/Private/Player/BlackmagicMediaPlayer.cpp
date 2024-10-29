@@ -21,7 +21,7 @@
 #include "OpenColorIOColorSpace.h"
 #include "RenderCommandFence.h"
 #include "Slate/SceneViewport.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Styling/SlateStyle.h"
 #include "Templates/Atomic.h"
 

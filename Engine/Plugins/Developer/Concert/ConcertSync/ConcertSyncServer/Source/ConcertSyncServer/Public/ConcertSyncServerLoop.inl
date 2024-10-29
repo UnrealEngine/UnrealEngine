@@ -17,6 +17,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Stats/StatsSystem.h"
 
 #include "Runtime/Launch/Resources/Version.h"
 
@@ -204,7 +205,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 		FTSTicker::GetCoreTicker().Tick(DeltaTime);
 
 		GFrameCounter++;
-		FStats::AdvanceFrame(false);
+		UE::Stats::FStats::AdvanceFrame(false);
 		GLog->FlushThreadedLogs();
 
 		// Run garbage collection for the UObjects for the rest of the frame or at least to 2 ms

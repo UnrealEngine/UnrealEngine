@@ -10,7 +10,7 @@
 #include "IAnimationEditor.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 #include "Templates/SharedPointer.h"
 #include "Tickable.h"
 #include "TickableEditorObject.h"

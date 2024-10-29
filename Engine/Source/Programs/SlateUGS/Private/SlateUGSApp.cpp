@@ -5,6 +5,7 @@
 #include "RequiredProgramMainCPPInclude.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Stats/StatsSystem.h"
 
 #include "Widgets/SGameSyncTab.h"
 #include "Widgets/SWorkspaceWindow.h"
@@ -52,7 +53,7 @@ int RunSlateUGS(const TCHAR* CommandLine)
 			BeginExitIfRequested();
 
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-			FStats::AdvanceFrame(false);
+			UE::Stats::FStats::AdvanceFrame(false);
 			FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 			FSlateApplication::Get().PumpMessages();
 			FSlateApplication::Get().Tick();

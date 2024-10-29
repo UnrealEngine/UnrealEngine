@@ -21,7 +21,6 @@
 #include "RenderGraphResources.h"
 #include "ShaderParameterMacros.h"
 #include "Stats/Stats.h"
-#include "Stats/Stats2.h"
 #include "Templates/EnableIf.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"

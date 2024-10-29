@@ -5,7 +5,7 @@
 #if UE_NET_REPACTOR_NAME_DEBUG
 #include "UObject/Class.h"
 #include "HAL/IConsoleManager.h"
-#include "Stats/Stats2.h"
+#include "Stats/Stats.h"
 
 
 #ifndef UE_NET_REPACTOR_NAME_DEBUG_PROFILING

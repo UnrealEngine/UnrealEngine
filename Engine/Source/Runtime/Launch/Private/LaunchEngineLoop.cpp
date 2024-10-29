@@ -45,6 +45,8 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Stats/StatsMallocProfilerProxy.h"
+#include "Stats/StatsSystem.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Trace/Trace.inl"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -2378,7 +2380,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif
 #if STATS
 		// Leave the stats enabled.
-		if (!FStats::EnabledForCommandlet())
+		if (!UE::Stats::FStats::EnabledForCommandlet())
 		{
 			FThreadStats::PrimaryDisableForever();
 		}
@@ -4134,7 +4136,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			// We have to close the scope, otherwise we will end with broken stats.
 			CycleCount_AfterStats.StopAndResetStatId();
 #endif // STATS
-			FStats::TickCommandletStats();
+			UE::Stats::FStats::TickCommandletStats();
 
 #if WITH_ENGINE
 			PRIVATE_GRunningCommandletClass = CommandletClass;
@@ -4151,7 +4153,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			PRIVATE_GRunningCommandletClass = nullptr;
 #endif
 
-			FStats::TickCommandletStats();
+			UE::Stats::FStats::TickCommandletStats();
 
 			RequestEngineExit(FString::Printf(TEXT("Commandlet %s finished execution (result %d)"), *Commandlet->GetName(), ErrorLevel));
 
@@ -4756,7 +4758,7 @@ void FEngineLoop::InitTime()
 void GameLoopIsStarved()
 {
 	FlushPendingDeleteRHIResources_GameThread();
-	FStats::AdvanceFrame( true, FStats::FOnAdvanceRenderingThreadStats::CreateStatic( &AdvanceRenderingThreadStatsGT ) );
+	UE::Stats::FStats::AdvanceFrame( true, UE::Stats::FStats::FOnAdvanceRenderingThreadStats::CreateStatic( &AdvanceRenderingThreadStatsGT ) );
 }
 
 
@@ -5540,7 +5542,7 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 	GVisualizeTexture.BeginFrameRenderThread();
 
 	// Waits after this point but before BeginRenderingViewFamilies are not on the RT critical path (since we're waiting for the GT)
-	FThreadIdleStats::EndCriticalPath();
+	UE::Stats::FThreadIdleStats::EndCriticalPath();
 }
 
 
@@ -5769,7 +5771,7 @@ void FEngineLoop::Tick()
 #endif
 	}
 
-	FStats::AdvanceFrame( false, FStats::FOnAdvanceRenderingThreadStats::CreateStatic( &AdvanceRenderingThreadStatsGT ) );
+	UE::Stats::FStats::AdvanceFrame( false, UE::Stats::FStats::FOnAdvanceRenderingThreadStats::CreateStatic( &AdvanceRenderingThreadStatsGT ) );
 
 	{
 		SCOPE_CYCLE_COUNTER( STAT_FrameTime );
