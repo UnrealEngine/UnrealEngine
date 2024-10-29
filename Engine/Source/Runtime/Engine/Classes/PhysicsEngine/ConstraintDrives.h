@@ -24,11 +24,11 @@ struct FConstraintDrive
 {
 	GENERATED_BODY()
 
-	/** The spring strength of the drive. Force proportional to the position error. */
+	/** The spring strength of the drive. Force proportional to the position error. In force mode the unit is kg * cm / s^-2. In acceleration mode the unit is cm / s^-2. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Constraint, meta = (ClampMin = "0.0"))
 	float Stiffness;
 
-	/** The damping strength of the drive. Force proportional to the velocity error. */
+	/** The damping strength of the drive. Force proportional to the velocity error. In force mode the unit is kg * cm / s^-1. In acceleration mode the unit is cm / s^-1.*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Constraint, meta = (ClampMin = "0.0"))
 	float Damping;
 
@@ -83,6 +83,7 @@ struct FLinearDriveConstraint
 	UPROPERTY(EditAnywhere, Category = LinearMotor)
 	FConstraintDrive ZDrive;
 	
+	/** Whether the specified strength is acceleration or force. (default: acceleration) */
 	UPROPERTY(EditAnywhere, Category = AngularMotor)
 	bool bAccelerationMode = true;
 
@@ -150,6 +151,7 @@ struct FAngularDriveConstraint
 	UPROPERTY(EditAnywhere, Category = AngularMotor)
 	TEnumAsByte<enum EAngularDriveMode::Type> AngularDriveMode;
 
+	/** Whether to use acceleration mode for angular drive. The other option is force mode. (default:true) */
 	UPROPERTY(EditAnywhere, Category = AngularMotor)
 	bool bAccelerationMode = true;
 
