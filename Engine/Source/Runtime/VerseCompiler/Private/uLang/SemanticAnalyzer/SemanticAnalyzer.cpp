@@ -9350,7 +9350,7 @@ private:
                     {
                         // If Bound is DLB_MIN then this technically sets error codes but we'll get the right answer.
                         // Also we have to use -0.0 since Verse doesn't distinguish between zeros.
-                        Bound = std::nexttoward(Bound ? Bound : -0.0, -INFINITY);
+                        Bound = std::nexttoward(Bound != 0.0 ? Bound : -0.0, -INFINITY);
                     }
                     ULANG_FALLTHROUGH;
                 }
@@ -9375,7 +9375,7 @@ private:
                     {
                         // If Bound is DLB_MIN then this technically sets error codes but we'll get the right answer.
                         // Also we have to use 0.0 since Verse doesn't distinguish between zeros.
-                        Bound = std::nexttoward(Bound ? Bound : 0.0, INFINITY);
+                        Bound = std::nexttoward(Bound != 0.0 ? Bound : 0.0, INFINITY);
                     }
                     ULANG_FALLTHROUGH;
                 }

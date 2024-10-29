@@ -30,7 +30,7 @@ TOptional<CUTF8String> CSourceFileSnippet::GetText() const
 
     // Otherwise fetch current version from disk
     CUTF8StringBuilder FileContents;
-    const bool bReadSuccess = _FileSystem->FileRead(_FilePath.AsCString(), [&FileContents](int32_t ByteSize)
+    const bool bReadSuccess = _FileSystem->FileRead(_FilePath.AsCString(), [&FileContents](size_t ByteSize)
     {
         return (void*)FileContents.AppendBuffer(ByteSize);
     });
@@ -276,7 +276,7 @@ void CSourceFilePackage::ReadPackageFile(const CUTF8String& PackageFilePath, con
     }
 
     CUTF8StringBuilder PackageFileContents;
-    const bool bReadSuccess = _FileSystem->FileRead(PackageFilePath.AsCString(), [&PackageFileContents](int32_t ByteSize)
+    const bool bReadSuccess = _FileSystem->FileRead(PackageFilePath.AsCString(), [&PackageFileContents](size_t ByteSize)
         {
             return (void*)PackageFileContents.AppendBuffer(ByteSize);
         });
@@ -569,7 +569,7 @@ CSourceFileProject::CSourceFileProject(const CUTF8String& ProjectFilePath, const
 {
     // Parse project file and load packages specified in it
     CUTF8StringBuilder ProjectFileContents;
-    const bool bReadSuccess = _FileSystem->FileRead(ProjectFilePath.AsCString(), [&ProjectFileContents](int32_t ByteSize)
+    const bool bReadSuccess = _FileSystem->FileRead(ProjectFilePath.AsCString(), [&ProjectFileContents](size_t ByteSize)
     {
         return (void*)ProjectFileContents.AppendBuffer(ByteSize);
     });

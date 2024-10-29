@@ -33,7 +33,7 @@ public:
      * CFileMemAllocator
      * @return Buffer pointer to fill, null if the requested memory allocation failed or is disallowed.
      */
-    using CFileMemAllocator = TFunction<void*(int32_t /*NeededByteSize*/)>;
+    using CFileMemAllocator = TFunction<void*(size_t /*NeededByteSize*/)>;
 
     virtual bool FileRead(const char* FilePath, const CFileMemAllocator& Allocator) = 0;
     virtual bool FileWrite(const char* FilePath, const char* Output, const size_t ByteSize, const EWriteFlags WriteFlags = EWriteFlags::None) = 0;
