@@ -22,10 +22,20 @@ using AddressFamily = System.Net.Sockets.AddressFamily;
 
 namespace HordeAgent.Services
 {
+	internal interface ICapabilitiesService
+	{
+		/// <summary>
+		/// Gets the hardware capabilities of this worker
+		/// </summary>
+		/// <param name="workingDir">Working directory for the agent</param>
+		/// <returns>Worker object for advertising to the server</returns>
+		Task<RpcAgentCapabilities> GetCapabilitiesAsync(DirectoryReference? workingDir);
+	}
+	
 	/// <summary>
 	/// Implements the message handling loop for an agent. Runs asynchronously until disposed.
 	/// </summary>
-	class CapabilitiesService
+	class CapabilitiesService : ICapabilitiesService
 	{
 		static readonly DateTimeOffset s_startTime = DateTimeOffset.Now;
 		static readonly DateTimeOffset s_bootTime = DateTimeOffset.Now - TimeSpan.FromTicks(Environment.TickCount64 * TimeSpan.TicksPerMillisecond);
@@ -469,8 +479,6 @@ namespace HordeAgent.Services
 			// Used during the transition period over from multi-platform, non-self-contained agent packages.
 			capabilities.Properties.Add($"SelfContained={AgentApp.IsSelfContained}");
 			capabilities.Properties.Add($"DotNetFramework={RuntimeInformation.FrameworkDescription}");
-			capabilities.Properties.Add($"ProcessArch={RuntimeInformation.ProcessArchitecture}");
-			capabilities.Properties.Add($"OsArch={RuntimeInformation.OSArchitecture}");
 
 			// Add any additional properties from the config file
 			capabilities.Properties.AddRange(_settings.CurrentValue.Properties.Select(kvp => $"{kvp.Key}={kvp.Value}"));
@@ -510,7 +518,7 @@ namespace HordeAgent.Services
 		/// <param name="hostname">A hostname to test against</param>
 		/// <param name="timeoutMs">Max time to wait for a connect, in milliseconds</param>
 		/// <returns>Local IP address of this machine</returns>
-		public async Task<IPAddress?> GetLocalIpAddressAsync(string hostname, int timeoutMs = 2000)
+		private async Task<IPAddress?> GetLocalIpAddressAsync(string hostname, int timeoutMs = 2000)
 		{
 			using TelemetrySpan _ = _tracer.StartActiveSpan(nameof(GetLocalIpAddressAsync));
 			try

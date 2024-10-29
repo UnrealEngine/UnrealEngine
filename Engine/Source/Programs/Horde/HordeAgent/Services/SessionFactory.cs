@@ -41,7 +41,7 @@ namespace HordeAgent.Services
 		/// <summary>
 		/// Horde client instance
 		/// </summary>
-		HordeClient HordeClient { get; }
+		IHordeClient HordeClient { get; }
 	}
 
 	/// <summary>
@@ -72,12 +72,12 @@ namespace HordeAgent.Services
 		public DirectoryReference WorkingDir { get; }
 
 		/// <inheritdoc/>
-		public HordeClient HordeClient { get; }
+		public IHordeClient HordeClient { get; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public Session(AgentId agentId, SessionId sessionId, DirectoryReference workingDir, HordeClient hordeClient)
+		public Session(AgentId agentId, SessionId sessionId, DirectoryReference workingDir, IHordeClient hordeClient)
 		{
 			AgentId = agentId;
 			SessionId = sessionId;
@@ -213,7 +213,10 @@ namespace HordeAgent.Services
 		/// <returns></returns>
 		public async ValueTask DisposeAsync()
 		{
-			await HordeClient.DisposeAsync();
+			if (HordeClient is IAsyncDisposable disposableClient)
+			{
+				await disposableClient.DisposeAsync();
+			}
 		}
 
 		static FileReference GetRegistrationFile()

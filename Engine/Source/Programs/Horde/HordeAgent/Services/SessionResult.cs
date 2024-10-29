@@ -24,16 +24,42 @@ namespace HordeAgent.Services
 		/// </summary>
 		RunCallback,
 	}
+	
+	/// <summary>
+	/// Reason for outcome of a session
+	/// </summary>
+	enum SessionReason
+	{
+		/// <summary>
+		/// Session completed its operations normally
+		/// </summary>
+		Completed,
+		
+		/// <summary>
+		/// Session encountered an unrecoverable error
+		/// </summary>
+		Failed,
+		
+		/// <summary>
+		/// Session was explicitly cancelled by user or system
+		/// </summary>
+		Cancelled,
+	}
 
 	/// <summary>
 	/// Result from executing a session
 	/// </summary>
-	class SessionResult
+	class SessionResult : IEquatable<SessionResult>
 	{
 		/// <summary>
 		/// The outcome code
 		/// </summary>
 		public SessionOutcome Outcome { get; }
+		
+		/// <summary>
+		/// Reason for the outcome
+		/// </summary>
+		public SessionReason Reason { get; }
 
 		/// <summary>
 		/// Callback for running upgrades
@@ -43,9 +69,10 @@ namespace HordeAgent.Services
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SessionResult(SessionOutcome outcome)
+		public SessionResult(SessionOutcome outcome, SessionReason reason)
 		{
 			Outcome = outcome;
+			Reason = reason;
 		}
 
 		/// <summary>
@@ -55,6 +82,26 @@ namespace HordeAgent.Services
 		{
 			Outcome = SessionOutcome.RunCallback;
 			CallbackAsync = callbackAsync;
+		}
+		
+		public bool Equals(SessionResult? other)
+		{
+			return Outcome == other?.Outcome && Reason == other.Reason;
+		}
+		
+		public override bool Equals(object? obj)
+		{
+			return obj is SessionResult other && Equals(other);
+		}
+		
+		public override int GetHashCode()
+		{
+			return HashCode.Combine((int)Outcome, (int)Reason);
+		}
+		
+		public override string ToString()
+		{
+			return $"Outcome={Outcome} Reason={Reason}";
 		}
 	}
 }
