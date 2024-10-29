@@ -456,7 +456,7 @@ void GeneratePageFlagsFromPixels(
 
 	// Local lights
 	// Don't mark pixels originating from first person if disabled.
-	if (bIsFirstPersonPixel && !bMarkFirstPersonPixels)
+	if (!bIsFirstPersonPixel || bMarkFirstPersonPixels)
 	{
 		const bool bUsePageDilation = PageDilationBorderSizeLocal > 0.0f;
 		const float2 PageDilationOffset = PageDilationBorderSizeLocal * PageDilationDither;
