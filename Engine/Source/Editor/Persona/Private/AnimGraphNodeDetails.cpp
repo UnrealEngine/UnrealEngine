@@ -117,7 +117,7 @@ void FAnimGraphNodeDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailB
 	}
 
 	// In the case of property row generators, we dont have a details view, so we can skip this work
-	if(DetailBuilder.GetDetailsView() == nullptr)
+	if(DetailBuilder.GetDetailsViewSharedPtr() == nullptr)
 	{
 		return;
 	}

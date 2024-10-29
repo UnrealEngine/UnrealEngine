@@ -6529,7 +6529,7 @@ bool FBlueprintGraphActionDetails::IsAddNewInputOutputEnabled() const
 {
 	if (DetailsLayoutPtr)
 	{
-		if (const IDetailsView* DetailsView = DetailsLayoutPtr->GetDetailsView())
+		if (TSharedPtr<const IDetailsView> DetailsView = DetailsLayoutPtr->GetDetailsViewSharedPtr())
 		{
 			return DetailsView->IsPropertyEditingEnabled();
 		}

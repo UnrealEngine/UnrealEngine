@@ -196,8 +196,8 @@ public:
 	virtual TSharedPtr<FOnPasteFromText> OnPasteFromText() const override { return PasteFromTextDelegate; }
 
 	/** FDetailTreeNode interface */
-	virtual IDetailsView* GetNodeDetailsView() const override { return GetDetailsView(); }
-	virtual IDetailsViewPrivate* GetDetailsView() const override;
+	virtual TSharedPtr<IDetailsView> GetNodeDetailsViewSharedPtr() const override { return GetDetailsViewSharedPtr(); }
+	virtual TSharedPtr<IDetailsViewPrivate> GetDetailsViewSharedPtr() const override;
 	virtual TSharedRef< ITableRow > GenerateWidgetForTableView(const TSharedRef<STableViewBase>& OwnerTable, bool bAllowFavoriteSystem) override;
 	virtual bool GenerateStandaloneWidget(FDetailWidgetRow& OutRow) const override;
 

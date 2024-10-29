@@ -50,7 +50,7 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 	// Is this the media plate editor window?
 	bool bIsMediaPlateWindow = false;
 
-	if (const IDetailsView* DetailsView = DetailBuilder.GetDetailsView())
+	if (TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr())
 	{
 		TSharedPtr<FTabManager> HostTabManager = DetailsView->GetHostTabManager();
 		bIsMediaPlateWindow = (HostTabManager.IsValid() == false);

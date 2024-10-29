@@ -91,18 +91,18 @@ void FCustomDetailsViewDetailTreeNodeItem::InitWidget(const TSharedRef<IDetailTr
 	DetailWidgetRow.ExtensionWidget.Widget->SetEnabled(IsEnabledAttribute);
 }
 
-IDetailsView* FCustomDetailsViewDetailTreeNodeItem::GetDetailsView() const
+TSharedPtr<IDetailsView> FCustomDetailsViewDetailTreeNodeItem::GetDetailsView() const
 {
 	if (const TSharedPtr<IDetailTreeNode> DetailTreeNode = GetRowTreeNode())
 	{
-		return DetailTreeNode->GetNodeDetailsView();
+		return DetailTreeNode->GetNodeDetailsViewSharedPtr();
 	}
 
 	TSharedPtr<ICustomDetailsViewItem> ParentItem = GetParent();
 
 	while (ParentItem.IsValid())
 	{
-		if (IDetailsView* DetailsView = ParentItem->GetDetailsView())
+		if (TSharedPtr<IDetailsView> DetailsView = ParentItem->GetDetailsView())
 		{
 			return DetailsView;
 		}

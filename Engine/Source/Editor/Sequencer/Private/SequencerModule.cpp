@@ -99,7 +99,7 @@ static TSharedPtr<IDetailKeyframeHandler> GetKeyframeHandler(TWeakPtr<IDetailTre
 		return TSharedPtr<IDetailKeyframeHandler>();
 	}
 
-	IDetailsView* DetailsView = OwnerTreeNodePtr->GetNodeDetailsView();
+	TSharedPtr<IDetailsView> DetailsView = OwnerTreeNodePtr->GetNodeDetailsViewSharedPtr();
 	if (DetailsView == nullptr)
 	{
 		return TSharedPtr<IDetailKeyframeHandler>();

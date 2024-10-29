@@ -44,8 +44,8 @@ void FCustomizableObjectPopulationClassDetails::CustomizeDetails(IDetailLayoutBu
 	PopulationClass = nullptr;
 	DetailBuilderPtr = &DetailBuilder;
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
-	if (DetailsView->GetSelectedObjects().Num())
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		PopulationClass = Cast<UCustomizableObjectPopulationClass>(DetailsView->GetSelectedObjects()[0].Get());
 	}

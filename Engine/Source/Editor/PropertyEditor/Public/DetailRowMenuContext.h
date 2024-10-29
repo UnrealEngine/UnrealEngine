@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,11 +15,6 @@ class PROPERTYEDITOR_API UDetailRowMenuContext : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual ~UDetailRowMenuContext() override
-	{
-		DetailsView = nullptr;		
-	}
-	
 	/** Optionally invoke to refresh the widget. */
 	TMulticastDelegate<void()>& ForceRefreshWidget() { return ForceRefreshWidgetDelegate; } 
 	
@@ -27,7 +22,7 @@ public:
 	TArray<TSharedPtr<IPropertyHandle>> PropertyHandles;
 
 	/** Containing DetailsView. */
-	IDetailsView* DetailsView = nullptr;
+	TWeakPtr<IDetailsView> DetailsView;
 	
 private:
 	/** Optionally invoke to refresh the widget. */

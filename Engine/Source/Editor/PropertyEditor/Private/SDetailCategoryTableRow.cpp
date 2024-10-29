@@ -30,7 +30,7 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 	bShowBorder = InArgs._ShowBorder;
 	bIsEmpty = InArgs._IsEmpty;
 
-	IDetailsViewPrivate* DetailsView = InOwnerTreeNode->GetDetailsView();
+	TSharedPtr<IDetailsViewPrivate> DetailsView = InOwnerTreeNode->GetDetailsViewSharedPtr();
 	FDetailColumnSizeData& ColumnSizeData = DetailsView->GetColumnSizeData();
 	DisplayManager = DetailsView->GetDisplayManager();
 
@@ -453,7 +453,7 @@ void SDetailCategoryTableRow::OnPasteCategory()
 				*FString::Join(PropertiesNotPasted, TEXT("\n")));
 		}
 
-		IDetailsViewPrivate* DetailsView = OwnerTreeNode.Pin()->GetDetailsView();
+		TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
 		DetailsView->ForceRefresh();
 	}
 }

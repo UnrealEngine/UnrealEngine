@@ -242,10 +242,16 @@ void FSceneComponentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuild
 	// Details panel for BP component will have the base class be the Actor due to how the SKismetInspector works, but in that case we
 	// have a class default object selected, so use that to infer that this is the component directly selected and since BPs do not do
 	// property flattening it all kind of works
-	if (DetailBuilder.GetBaseClass()->IsChildOf<AActor>() && DetailBuilder.GetDetailsView() && !DetailBuilder.GetDetailsView()->HasClassDefaultObject())
+	if (DetailBuilder.GetBaseClass()->IsChildOf<AActor>())
 	{
-		TSharedPtr<IPropertyHandle> ComponentHiddenInGameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneComponent, bHiddenInGame));
-		ComponentHiddenInGameProperty->MarkHiddenByCustomization();
+		if (TSharedPtr<IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr())
+		{
+			if (!DetailsView->HasClassDefaultObject())
+			{
+				TSharedPtr<IPropertyHandle> ComponentHiddenInGameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneComponent, bHiddenInGame));
+				ComponentHiddenInGameProperty->MarkHiddenByCustomization();
+			}
+		}
 	}
 }
 
@@ -254,7 +260,7 @@ void FSceneComponentDetails::MakeTransformDetails( IDetailLayoutBuilder& DetailB
 	int SelectedActorsNum = 0;
 	const FSelectedActorInfo* SelectedActorInfoPtr = nullptr;
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView)
 	{
 		SelectedActorsNum = DetailsView->GetSelectedActors().Num();

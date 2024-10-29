@@ -65,8 +65,8 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 {
 	TWeakObjectPtr<UObject> Node = nullptr;
 
-	const IDetailsView* DetailsView = DetailsBuilder.GetDetailsView();
-	if (DetailsView->GetSelectedObjects().Num())
+	TSharedPtr<const IDetailsView> DetailsView = DetailsBuilder.GetDetailsViewSharedPtr();
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		Node = DetailsView->GetSelectedObjects()[0].Get();
 	}

@@ -30,9 +30,9 @@ void FActorModifierCoreEditorDetailCustomization::CustomizeDetails(IDetailLayout
 	);
 
 	TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = nullptr;
-	if (InDetailBuilder.GetDetailsView())
+	if (TSharedPtr<IDetailsView> DetailsView = InDetailBuilder.GetDetailsViewSharedPtr())
 	{
-		KeyframeHandler = InDetailBuilder.GetDetailsView()->GetKeyframeHandler();
+		KeyframeHandler = DetailsView->GetKeyframeHandler();
 	}
 	
 	if (!ModifiersPropertyHandle.IsValid()

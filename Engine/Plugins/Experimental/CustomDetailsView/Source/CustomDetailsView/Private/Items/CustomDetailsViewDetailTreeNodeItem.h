@@ -30,7 +30,7 @@ public:
 	void InitWidget(const TSharedRef<IDetailTreeNode>& InDetailTreeNode);
 
 	//~ Begin ICustomDetailsViewItem
-	virtual IDetailsView* GetDetailsView() const override;
+	virtual TSharedPtr<IDetailsView> GetDetailsView() const override;
 	virtual void RefreshItemId() override;
 	virtual const TArray<TSharedPtr<ICustomDetailsViewItem>>& GetChildren() const override final { return Children; }
 	virtual void SetResetToDefaultOverride(const FResetToDefaultOverride& InOverride) override;

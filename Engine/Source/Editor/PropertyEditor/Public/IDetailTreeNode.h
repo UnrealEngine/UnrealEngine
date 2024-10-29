@@ -123,7 +123,13 @@ public:
 	/** 
 	 * @return Get the details view that this node is contained in.
 	 */
-	virtual class IDetailsView* GetNodeDetailsView() const = 0;
+	virtual TSharedPtr<class IDetailsView> GetNodeDetailsViewSharedPtr() const = 0;
+
+	UE_DEPRECATED(5.5, "Use GetNodeDetailsViewSharedPtr() instead.")
+	class IDetailsView* GetNodeDetailsView() const
+	{
+		return GetNodeDetailsViewSharedPtr().Get();
+	}
 
 	/**
 	 * @return The type of this node.  Should be used to determine any external styling to apply to the generated r ow

@@ -34,7 +34,6 @@ public:
 	void Construct( const FArguments& InArgs, IDetailsViewPrivate* InDetailsView, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		IsExpanded = InArgs._IsExpanded;
-		DetailsView = InDetailsView;
 		OnClicked = InArgs._OnClicked;
 
 		TAttribute<bool> IsVisibleBool = InArgs._IsVisible;
@@ -102,7 +101,7 @@ public:
 				this->GetRowBackgroundColor();
 		};
 
-		FDetailsViewStyle ViewStyle = DetailsView ? DetailsView->GetStyleKey() : SDetailsView::GetPrimaryDetailsViewStyleKey();
+		FDetailsViewStyle ViewStyle = InDetailsView ? InDetailsView->GetStyleKey() : SDetailsView::GetPrimaryDetailsViewStyleKey();
 
 		ChildSlot
 		[
@@ -198,12 +197,11 @@ private:
 	TSharedPtr<SButton> ExpanderButton;
 	FOnClicked OnClicked;
 	bool bDisplayShowAdvancedMessage;
-	IDetailsViewPrivate* DetailsView;
 };
 
 TSharedRef< ITableRow > FAdvancedDropdownNode::GenerateWidgetForTableView( const TSharedRef<STableViewBase>& OwnerTable, bool bAllowFavoriteSystem)
 {
-	return SNew(SAdvancedDropdownRow, ParentCategory.GetDetailsView(), OwnerTable)
+	return SNew(SAdvancedDropdownRow, ParentCategory.GetDetailsViewSharedPtr().Get(), OwnerTable)
 		.OnClicked(this, &FAdvancedDropdownNode::OnAdvancedDropDownClicked)
 		.IsButtonEnabled(IsEnabled)
 		.IsExpanded(IsExpanded)
@@ -225,7 +223,7 @@ FReply FAdvancedDropdownNode::OnAdvancedDropDownClicked()
 
 ENodeVisibility FAdvancedDropdownNode::GetVisibility() const
 {
-	IDetailsViewPrivate* DetailsView = GetDetailsView();
+	TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr();
 	if (!DetailsView || DetailsView->IsCustomRowVisible(FName(NAME_None), FName(*GetParentCategory()->GetDisplayName().ToString())))
 	{
 		return ENodeVisibility::Visible;

@@ -86,7 +86,7 @@ void FActorDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 	}
 
 	// These details only apply when adding an instance of the actor in a level
-	if (!DetailLayout.HasClassDefaultObject() && DetailLayout.GetDetailsView() && DetailLayout.GetDetailsView()->GetSelectedActorInfo().NumSelected > 0)
+	if (TSharedPtr<IDetailsView> DetailsView = DetailLayout.GetDetailsViewSharedPtr(); !DetailLayout.HasClassDefaultObject() && DetailsView && DetailsView->GetSelectedActorInfo().NumSelected > 0)
 	{
 		// Build up a list of unique blueprints in the selection set (recording the first actor in the set for each one)
 		TMap<UBlueprint*, UObject*> UniqueBlueprints;
@@ -466,7 +466,7 @@ void FActorDetails::AddLayersCategory( IDetailLayoutBuilder& DetailBuilder )
 
 void FActorDetails::AddTransformCategory( IDetailLayoutBuilder& DetailBuilder )
 {
-	const FSelectedActorInfo& SelectedActorInfo = DetailBuilder.GetDetailsView()->GetSelectedActorInfo();
+	const FSelectedActorInfo& SelectedActorInfo = DetailBuilder.GetDetailsViewSharedPtr()->GetSelectedActorInfo();
 
 	bool bAreBrushesSelected = SelectedActorInfo.bHaveBrush;
 	bool bIsOnlyWorldPropsSelected =  SelectedActors.Num() == 1 && SelectedActors[0].IsValid() && SelectedActors[0]->IsA<AWorldSettings>();
@@ -588,7 +588,7 @@ void FActorDetails::AddActorCategory( IDetailLayoutBuilder& DetailBuilder, const
 	const FLevelEditorCommands& Commands = LevelEditor.GetLevelEditorCommands();
 	TSharedRef<const FUICommandList> CommandBindings = LevelEditor.GetGlobalLevelEditorActions();
 
-	const FSelectedActorInfo& SelectedActorInfo = DetailBuilder.GetDetailsView()->GetSelectedActorInfo();
+	const FSelectedActorInfo& SelectedActorInfo = DetailBuilder.GetDetailsViewSharedPtr()->GetSelectedActorInfo();
 	TSharedPtr<SVerticalBox> LevelBox;
 
 	IDetailCategoryBuilder& ActorCategory = DetailBuilder.EditCategory("Actor", FText::GetEmpty(), ECategoryPriority::Uncommon );

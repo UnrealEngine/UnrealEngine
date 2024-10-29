@@ -28,7 +28,7 @@ public:
 	virtual ~FDetailLayoutBuilderImpl() override;
 
 	/** IDetailLayoutBuilder Interface */
-	virtual const IDetailsView* GetDetailsView() const override;
+	virtual TSharedPtr<const IDetailsView> GetDetailsViewSharedPtr() const override;
 	virtual void GetObjectsBeingCustomized(TArray< TWeakObjectPtr<UObject> >& OutObjects) const override;
 	virtual void GetStructsBeingCustomized(TArray< TSharedPtr<FStructOnScope> >& OutStructs) const override;
 	virtual IDetailCategoryBuilder& EditCategory(FName CategoryName, const FText& NewLocalizedDisplayName = FText::GetEmpty(), ECategoryPriority::Type CategoryType = ECategoryPriority::Default) override;
@@ -211,7 +211,7 @@ public:
 	void ClearExternalRootPropertyNodes();
 
 	/** @return The details view that owns this layout */
-	IDetailsViewPrivate* GetDetailsView() { return DetailsView; }
+	TSharedPtr<IDetailsView> GetDetailsViewSharedPtr() override { return DetailsView.Pin(); }
 	/** @return The root node for this customization */
 	TSharedPtr<FComplexPropertyNode> GetRootNode() const { return RootNode.Pin(); }
 
@@ -285,7 +285,7 @@ private:
 	/** Internal utilities for generating property layouts. */
 	const TWeakPtr<IPropertyGenerationUtilities> PropertyGenerationUtilities;
 	/** The view where this detail customizer resides */
-	class IDetailsViewPrivate* DetailsView;
+	TWeakPtr<IDetailsViewPrivate> DetailsView;
 	/** The current class being customized */
 	UStruct* CurrentCustomizationClass;
 	/** True if the layout is for an external root property node and not in the main set of objects the details panel is observing */

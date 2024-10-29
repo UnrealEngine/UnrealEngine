@@ -11,7 +11,7 @@ namespace AsyncDetailViewDiffHelpers
 	TArray<TWeakObjectPtr<UObject>> GetObjects(const TSharedPtr<FDetailTreeNode>& TreeNode)
 	{
 		TArray<UObject*> Result;
-		if (const IDetailsViewPrivate* DetailsView = TreeNode->GetDetailsView())
+		if (TSharedPtr<const IDetailsViewPrivate> DetailsView = TreeNode->GetDetailsViewSharedPtr())
 		{
 			return DetailsView->GetSelectedObjects();
 		}

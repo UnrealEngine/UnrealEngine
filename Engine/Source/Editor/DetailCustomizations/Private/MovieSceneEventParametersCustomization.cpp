@@ -90,18 +90,19 @@ void FMovieSceneEventParametersCustomization::CustomizeChildren(TSharedRef<IProp
 		}
 	}
 
-	TSharedRef<const SWidget> DetailsView = ChildBuilder.GetParentCategory().GetParentLayout().GetDetailsView()->AsShared();
-
-	PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateLambda(
-		[DetailsView]
-		{
-			FWidgetPath WidgetPath;
-			bool bFound = FSlateApplication::Get().FindPathToWidget(DetailsView, WidgetPath);
-			if (bFound)
+	if (TSharedPtr<const SWidget> DetailsView = ChildBuilder.GetParentCategory().GetParentLayout().GetDetailsViewSharedPtr())
+	{
+		PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateLambda(
+			[DetailsView]
 			{
-				FSlateApplication::Get().SetAllUserFocus(WidgetPath, EFocusCause::SetDirectly);
-			}
-		}));
+				FWidgetPath WidgetPath;
+				bool bFound = FSlateApplication::Get().FindPathToWidget(DetailsView.ToSharedRef(), WidgetPath);
+				if (bFound)
+				{
+					FSlateApplication::Get().SetAllUserFocus(WidgetPath, EFocusCause::SetDirectly);
+				}
+			}));
+	}
 }
 
 void FMovieSceneEventParametersCustomization::OnStructChanged(const FAssetData& AssetData)

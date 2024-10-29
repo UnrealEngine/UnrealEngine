@@ -27,9 +27,9 @@ void FCustomizableObjectNodeObjectGroupDetails::CustomizeDetails(IDetailLayoutBu
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 
-	if (DetailsView->GetSelectedObjects().Num())
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		if (DetailsView->GetSelectedObjects()[0].Get()->IsA(UCustomizableObjectNodeObjectGroup::StaticClass()))
 		{

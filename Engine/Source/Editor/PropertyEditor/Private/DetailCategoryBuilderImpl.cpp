@@ -291,22 +291,25 @@ void FDetailCategoryImpl::AddCustomBuilder(TSharedRef<IDetailCustomNodeBuilder> 
 		NewCustomization.CustomBuilderRow->SetOriginalPath(PathToNode.ToString());
 	}
 
-	if (GetDetailsView() != nullptr && !bFavoriteCategory)
+	if (!bFavoriteCategory)
 	{
-		if (GetDetailsView()->IsCustomBuilderFavorite(NewCustomization.CustomBuilderRow->GetOriginalPath()))
+		if (TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
 		{
-			TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
-			if (ParentLayout.IsValid())
+			if (DetailsView->IsCustomBuilderFavorite(NewCustomization.CustomBuilderRow->GetOriginalPath()))
 			{
-				static const FName FavoritesCategoryName(TEXT("Favorites"));
-				FDetailCategoryImpl& FavoritesCategory = ParentLayout->DefaultCategory(FavoritesCategoryName);
+				TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
+				if (ParentLayout.IsValid())
+				{
+					static const FName FavoritesCategoryName(TEXT("Favorites"));
+					FDetailCategoryImpl& FavoritesCategory = ParentLayout->DefaultCategory(FavoritesCategoryName);
 
-				FDetailLayoutCustomization FavoritesCustomization;
-				FavoritesCustomization.bCustom = true;
-				FavoritesCustomization.bAdvanced = false;
-				FavoritesCustomization.CustomBuilderRow = MakeShareable(new FDetailCustomBuilderRow(InCustomBuilder));
-				FavoritesCustomization.CustomBuilderRow->SetOriginalPath(NewCustomization.CustomBuilderRow->GetOriginalPath());
-				FavoritesCategory.AddCustomLayout(FavoritesCustomization);
+					FDetailLayoutCustomization FavoritesCustomization;
+					FavoritesCustomization.bCustom = true;
+					FavoritesCustomization.bAdvanced = false;
+					FavoritesCustomization.CustomBuilderRow = MakeShareable(new FDetailCustomBuilderRow(InCustomBuilder));
+					FavoritesCustomization.CustomBuilderRow->SetOriginalPath(NewCustomization.CustomBuilderRow->GetOriginalPath());
+					FavoritesCategory.AddCustomLayout(FavoritesCustomization);
+				}
 			}
 		}
 	}
@@ -385,9 +388,9 @@ void FDetailCategoryImpl::SetCategoryVisibility(bool bIsVisible)
 	{
 		bIsCategoryVisible = bIsVisible;
 
-		if (GetDetailsView())
+		if (TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
 		{
-			GetDetailsView()->RerunCurrentFilter();
+			DetailsView->RerunCurrentFilter();
 		}
 
 		TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
@@ -736,9 +739,9 @@ bool FDetailCategoryImpl::ShouldAdvancedBeVisible() const
 
 void FDetailCategoryImpl::RequestItemExpanded(TSharedRef<FDetailTreeNode> TreeNode, bool bShouldBeExpanded)
 {
-	if (GetDetailsView())
+	if (TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
 	{		
-		GetDetailsView()->RequestItemExpanded(TreeNode, bShouldBeExpanded);
+		DetailsView->RequestItemExpanded(TreeNode, bShouldBeExpanded);
 	}
 }
 
@@ -781,9 +784,9 @@ void FDetailCategoryImpl::RefreshTreeInternal(bool bRefilterCategory)
 	}
 	else
 	{
-		if (GetDetailsView())
+		if (TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr())
 		{
-			GetDetailsView()->RefreshTree();
+			DetailsView->RefreshTree();
 		}
 	}
 }
@@ -881,12 +884,12 @@ void FDetailCategoryImpl::SetDisplayName(FName InCategoryName, const FText& Loca
 	}
 }
 
-IDetailsViewPrivate* FDetailCategoryImpl::GetDetailsView() const
+TSharedPtr<IDetailsViewPrivate> FDetailCategoryImpl::GetDetailsViewSharedPtr() const
 {
 	TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
 	if (ParentLayout.IsValid())
 	{
-		return ParentLayout->GetDetailsView();
+		return StaticCastSharedPtr<IDetailsViewPrivate>(ParentLayout->GetDetailsViewSharedPtr());
 	}
 
 	return nullptr;
@@ -1352,7 +1355,7 @@ void FDetailCategoryImpl::GenerateLayout()
 
 bool FDetailCategoryImpl::IsParentEnabled() const
 {
-	IDetailsViewPrivate* DetailsView = GetDetailsView();
+	TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr();
 	return !DetailsView || DetailsView->IsPropertyEditingEnabled();
 }
 

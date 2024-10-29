@@ -831,7 +831,7 @@ class FRecorderSourceObjectCustomization : public IDetailCustomization
 {
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
-		FText NewTitle = ComputeTitle(DetailBuilder.GetDetailsView());
+		FText NewTitle = ComputeTitle(DetailBuilder.GetDetailsViewSharedPtr());
 		if (!NewTitle.IsEmpty())
 		{
 			// Edit the category and add *all* properties for the object to it
@@ -850,8 +850,13 @@ class FRecorderSourceObjectCustomization : public IDetailCustomization
 		}
 	}
 
-	FText ComputeTitle(const IDetailsView* DetailsView) const
+	FText ComputeTitle(const TSharedPtr<const IDetailsView>& DetailsView) const
 	{
+		if (!DetailsView)
+		{
+			return FText();
+		}
+
 		// Compute the title for all the sources that this details panel is editing
 		static const FName CategoryName = "Category";
 

@@ -49,7 +49,7 @@ void FPCGEditableUserParameterDetails::CustomizeDetails(IDetailLayoutBuilder& De
 	}
 
 	// Cache the parent details view to be used on tick
-	ParentDetailsView = StaticCastWeakPtr<IDetailsView>(DetailBuilder.GetDetailsView()->AsWeak());
+	ParentDetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 
 	if (UPCGUserParameterGetSettings* Settings = Cast<UPCGUserParameterGetSettings>(SettingsObject.Get()))
 	{

@@ -72,7 +72,7 @@ FReply SDetailMultiTopLevelObjectTableRow::OnMouseButtonDoubleClick( const FGeom
 }
 
 
-FDetailMultiTopLevelObjectRootNode::FDetailMultiTopLevelObjectRootNode(const TSharedPtr<IDetailRootObjectCustomization>& InRootObjectCustomization, IDetailsViewPrivate* InDetailsView, const FObjectPropertyNode* RootNode)
+FDetailMultiTopLevelObjectRootNode::FDetailMultiTopLevelObjectRootNode(const TSharedPtr<IDetailRootObjectCustomization>& InRootObjectCustomization, const TSharedPtr<IDetailsViewPrivate>& InDetailsView, const FObjectPropertyNode* RootNode)
 	: DetailsView(InDetailsView)
 	, RootObjectCustomization(InRootObjectCustomization)
 	, bShouldBeVisible(false)
@@ -199,9 +199,9 @@ void FDetailMultiTopLevelObjectRootNode::FilterNode( const FDetailFilter& InFilt
 		{
 			bShouldBeVisible = true;
 
-			if (DetailsView)
+			if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 			{
-				DetailsView->RequestItemExpanded(Child, Child->ShouldBeExpanded());
+				DetailsViewPinned->RequestItemExpanded(Child, Child->ShouldBeExpanded());
 			}
 		}
 	}

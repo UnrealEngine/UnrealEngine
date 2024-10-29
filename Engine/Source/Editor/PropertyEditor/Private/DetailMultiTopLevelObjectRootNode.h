@@ -45,11 +45,11 @@ private:
 class FDetailMultiTopLevelObjectRootNode : public FDetailTreeNode, public TSharedFromThis<FDetailMultiTopLevelObjectRootNode>
 {
 public:
-	FDetailMultiTopLevelObjectRootNode(const TSharedPtr<IDetailRootObjectCustomization>& RootObjectCustomization, IDetailsViewPrivate* InDetailsView, const FObjectPropertyNode* RootNode);
+	FDetailMultiTopLevelObjectRootNode(const TSharedPtr<IDetailRootObjectCustomization>& RootObjectCustomization, const TSharedPtr<IDetailsViewPrivate>& InDetailsView, const FObjectPropertyNode* RootNode);
 	void SetChildren(const FDetailNodeList& InChildNodes);
 private:
-	virtual IDetailsView* GetNodeDetailsView() const override { return DetailsView; }
-	virtual IDetailsViewPrivate* GetDetailsView() const override { return DetailsView; }
+	virtual TSharedPtr<IDetailsView> GetNodeDetailsViewSharedPtr() const override { return DetailsView.Pin(); }
+	virtual TSharedPtr<IDetailsViewPrivate> GetDetailsViewSharedPtr() const override { return DetailsView.Pin(); }
 	virtual void OnItemExpansionChanged(bool bIsExpanded, bool bShouldSaveState) override;
 	virtual bool ShouldBeExpanded() const override;
 	virtual ENodeVisibility GetVisibility() const override;
@@ -66,7 +66,7 @@ private:
 
 private:
 	FDetailNodeList ChildNodes;
-	IDetailsViewPrivate* DetailsView;
+	TWeakPtr<IDetailsViewPrivate> DetailsView;
 	TWeakPtr<IDetailRootObjectCustomization> RootObjectCustomization;
 	FDetailsObjectSet RootObjectSet;
 	const UClass* CommonBaseClass;

@@ -115,9 +115,12 @@ void FCustomDetailsViewRowExtensions::FillPropertyRightClickMenu(UToolMenu* InTo
 	const bool bCanCopy = CopyAction.ExecuteAction.IsBound();
 	bool bCanPaste = true;
 
-	if (RowMenuContext->DetailsView && !RowMenuContext->DetailsView->IsPropertyEditingEnabled())
+	if (TSharedPtr<IDetailsView> DetailsView = RowMenuContext->DetailsView.Pin())
 	{
-		bCanPaste = false;
+		if (!DetailsView->IsPropertyEditingEnabled())
+		{
+			bCanPaste = false;
+		}
 	}
 	else if (PropertyHandle->IsEditConst() || !PropertyHandle->IsEditable())
 	{

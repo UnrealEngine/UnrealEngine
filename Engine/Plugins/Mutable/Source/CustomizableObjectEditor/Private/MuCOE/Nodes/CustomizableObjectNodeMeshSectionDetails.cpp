@@ -31,8 +31,8 @@ void FCustomizableObjectNodeMeshSectionDetails::CustomizeDetails( IDetailLayoutB
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
-	if ( DetailsView->GetSelectedObjects().Num() )
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		Node = Cast<UCustomizableObjectNodeMaterial>( DetailsView->GetSelectedObjects()[0].Get() );
 	}

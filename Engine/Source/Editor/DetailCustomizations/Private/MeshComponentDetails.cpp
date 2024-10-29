@@ -23,7 +23,8 @@ void FMeshComponentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout
 	if( MaterialProperty->IsValidHandle() )
 	{
 		// Only show this in the advanced section of the category if we have selected actors (which will show a separate material section)
-		bool bIsAdvanced = DetailLayout.GetDetailsView() && DetailLayout.GetDetailsView()->GetSelectedActorInfo().NumSelected > 0;
+		TSharedPtr<IDetailsView> DetailsView = DetailLayout.GetDetailsViewSharedPtr();
+		bool bIsAdvanced = DetailsView && DetailsView->GetSelectedActorInfo().NumSelected > 0;
 
 		RenderingCategory->AddProperty( MaterialProperty, bIsAdvanced ? EPropertyLocation::Advanced : EPropertyLocation::Default );
 	}

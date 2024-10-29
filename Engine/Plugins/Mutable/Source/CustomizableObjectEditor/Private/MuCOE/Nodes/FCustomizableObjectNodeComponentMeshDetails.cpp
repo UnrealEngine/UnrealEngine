@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CustomizableObjectNodeComponentMeshDetails.h"
 
@@ -26,7 +26,12 @@ void FCustomizableObjectNodeComponentMeshDetails::CustomizeDetails(IDetailLayout
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
 	
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
+	if (!DetailsView)
+	{
+		return;
+	}
+
 	if (DetailsView->GetSelectedObjects().IsEmpty())
 	{
 		return;

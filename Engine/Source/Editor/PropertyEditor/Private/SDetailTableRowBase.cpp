@@ -29,7 +29,7 @@ FReply SDetailTableRowBase::OnMouseButtonUp(const FGeometry& MyGeometry, const F
 
 					UDetailRowMenuContext* RowMenuContext = NewObject<UDetailRowMenuContext>();					
 					RowMenuContext->PropertyHandles = GetPropertyHandles(true);
-					RowMenuContext->DetailsView = OwnerTreeNode.Pin()->GetDetailsView();
+					RowMenuContext->DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
 					RowMenuContext->ForceRefreshWidget().AddSPLambda(this, [this]
 					{
 						ForceRefresh();						
@@ -64,13 +64,16 @@ int32 SDetailTableRowBase::GetIndentLevelForBackgroundColor() const
 		IndentLevel = GetIndentLevel() - 1;
 	}
 
-	TSharedPtr<FDetailTreeNode> DetailTreeNode = OwnerTreeNode.Pin();
-	if (DetailTreeNode.IsValid() && 
-		DetailTreeNode->GetDetailsView() != nullptr && 
-		DetailTreeNode->GetDetailsView()->ContainsMultipleTopLevelObjects())
+	if (TSharedPtr<FDetailTreeNode> DetailTreeNode = OwnerTreeNode.Pin())
 	{
-		// if the row is in a multiple top level object display (eg. Project Settings), don't display an indent for the initial level
-		--IndentLevel;
+		if (TSharedPtr<IDetailsViewPrivate> DetailsView = DetailTreeNode->GetDetailsViewSharedPtr())
+		{
+			if (DetailsView->ContainsMultipleTopLevelObjects())
+			{
+				// if the row is in a multiple top level object display (eg. Project Settings), don't display an indent for the initial level
+				--IndentLevel;
+			}
+		}
 	}
 
 	return FMath::Max(0, IndentLevel);
@@ -183,7 +186,7 @@ void SDetailTableRowBase::ForceRefresh()
 	if (const TSharedPtr<FDetailTreeNode> Owner = OwnerTreeNode.Pin();
 		Owner.IsValid())
 	{
-		if (IDetailsViewPrivate* DetailsView = Owner->GetDetailsView())
+		if (TSharedPtr<IDetailsViewPrivate> DetailsView = Owner->GetDetailsViewSharedPtr())
 		{
 			DetailsView->ForceRefresh();
 		}

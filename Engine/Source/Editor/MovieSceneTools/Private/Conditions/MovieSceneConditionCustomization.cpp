@@ -173,7 +173,7 @@ void FMovieSceneConditionCustomization::CustomizeChildren(TSharedRef<IPropertyHa
 	//IDetailCategoryBuilder& NewCategory = LayoutBuilder.EditCategory(TEXT("Condition"), FText::GetEmpty(), ECategoryPriority::TypeSpecific);
 
 	// Hold onto a reference to the details view to prevent it from being destroyed immediately when the menu goes away. 
-	DetailsView = StaticCastSharedPtr<IDetailsView>(LayoutBuilder.GetDetailsView()->AsShared().ToSharedPtr());
+	DetailsView = LayoutBuilder.GetDetailsViewSharedPtr();
 
 	// Customize and display the inner children of the Condition property itself as the children here.
 

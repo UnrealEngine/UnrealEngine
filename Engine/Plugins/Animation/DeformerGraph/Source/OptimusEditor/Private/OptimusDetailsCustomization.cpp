@@ -1665,7 +1665,10 @@ void FOptimusSourceDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 
 	TSharedRef<IPropertyHandle> SourcePropertyHandle = DetailBuilder.GetProperty(TEXT("SourceText"));
-	DetailBuilder.GetDetailsView()->HideFilterArea(true);
+	if (TSharedPtr<IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr())
+	{
+		DetailsView->HideFilterArea(true);
+	}
 	DetailBuilder.EditDefaultProperty(SourcePropertyHandle)->CustomWidget()
 	[
 		SNew(SBox)

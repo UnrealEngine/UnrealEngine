@@ -194,7 +194,11 @@ void FPaperTileMapDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	}
 
 	// Try to get the hosting command list from the details view
-	TSharedPtr<FUICommandList> CommandList = DetailLayout.GetDetailsView()->GetHostCommandList();
+	TSharedPtr<FUICommandList> CommandList;
+	if (TSharedPtr<IDetailsView> DetailsView = DetailLayout.GetDetailsViewSharedPtr())
+	{
+		CommandList = DetailsView->GetHostCommandList();
+	}
 	if (!CommandList.IsValid())
 	{
 		CommandList = MakeShareable(new FUICommandList);

@@ -24,8 +24,8 @@ void FCustomizableObjectNodeModifierTransformInMeshDetails::CustomizeDetails(IDe
 	Node = nullptr;
 	DetailBuilderPtr = &DetailBuilder;
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
-	if (DetailsView->GetSelectedObjects().Num())
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		Node = Cast<UCustomizableObjectNodeModifierTransformInMesh>(DetailsView->GetSelectedObjects()[0].Get());
 	}

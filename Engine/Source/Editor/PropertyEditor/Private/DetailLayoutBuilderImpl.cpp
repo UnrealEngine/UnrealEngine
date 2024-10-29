@@ -17,7 +17,7 @@ FDetailLayoutBuilderImpl::FDetailLayoutBuilderImpl(TSharedPtr<FComplexPropertyNo
 	, PropertyMap( InPropertyMap )
 	, PropertyDetailsUtilities( InPropertyUtilities )
 	, PropertyGenerationUtilities( InPropertyGenerationUtilities )
-	, DetailsView( InDetailsView.Get() )
+	, DetailsView( InDetailsView )
 	, CurrentCustomizationClass( nullptr )
 	, bLayoutForExternalRoot(bIsExternal)
 {
@@ -582,14 +582,15 @@ void FDetailLayoutBuilderImpl::GenerateDetailLayout()
 	}
 
 	TSharedPtr<FComplexPropertyNode> RootNodePinned = RootNode.Pin();
-	if (DetailsView && DetailsView->GetRootObjectCustomization() && RootNodePinned->GetInstancesNum() && !bLayoutForExternalRoot)
+	TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin();
+	if (DetailsViewPinned && DetailsViewPinned->GetRootObjectCustomization() && RootNodePinned->GetInstancesNum() && !bLayoutForExternalRoot)
 	{
 		FObjectPropertyNode* ObjectNode = RootNodePinned->AsObjectNode();
 
-		TSharedPtr<IDetailRootObjectCustomization> RootObjectCustomization = DetailsView->GetRootObjectCustomization();
+		TSharedPtr<IDetailRootObjectCustomization> RootObjectCustomization = DetailsViewPinned->GetRootObjectCustomization();
 
 		// there are multiple objects in the details panel.  Separate each one with a unique object name node to differentiate them
-		TSharedRef<FDetailMultiTopLevelObjectRootNode> NewRootNode = MakeShared<FDetailMultiTopLevelObjectRootNode>(RootObjectCustomization, DetailsView, ObjectNode);
+		TSharedRef<FDetailMultiTopLevelObjectRootNode> NewRootNode = MakeShared<FDetailMultiTopLevelObjectRootNode>(RootObjectCustomization, DetailsViewPinned, ObjectNode);
 		NewRootNode->SetChildren(CategoryNodes);
 
 		AllRootTreeNodes.Add(NewRootNode);
@@ -615,9 +616,9 @@ void FDetailLayoutBuilderImpl::FilterDetailLayout( const FDetailFilter& InFilter
 		if(RootTreeNode->GetVisibility() == ENodeVisibility::Visible)
 		{
 			FilteredRootTreeNodes.Add(RootTreeNode);
-			if (DetailsView)
+			if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 			{
-				DetailsView->RequestItemExpanded(RootTreeNode, RootTreeNode->ShouldBeExpanded());
+				DetailsViewPinned->RequestItemExpanded(RootTreeNode, RootTreeNode->ShouldBeExpanded());
 			}
 		}
 	}
@@ -830,9 +831,9 @@ TSharedRef<IPropertyHandle> FDetailLayoutBuilderImpl::GetPropertyHandle( TShared
 void FDetailLayoutBuilderImpl::AddExternalRootPropertyNode(TSharedRef<FComplexPropertyNode> InExternalRootNode)
 {
 	ExternalRootPropertyNodes.Add(InExternalRootNode);
-	if (GetDetailsView())
+	if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 	{
-		GetDetailsView()->RestoreExpandedItems(InExternalRootNode);
+		DetailsViewPinned->RestoreExpandedItems(InExternalRootNode);
 	}
 }
 
@@ -843,19 +844,22 @@ void FDetailLayoutBuilderImpl::RemoveExternalRootPropertyNode(TSharedRef<FComple
 		return ExternalRootPropertyNode == InExternalRootNode;
 	});
 
-	if (NumRemoved > 0 && GetDetailsView())
+	if (NumRemoved > 0)
 	{
-		GetDetailsView()->SaveExpandedItems(InExternalRootNode);
+		if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
+		{
+			DetailsViewPinned->SaveExpandedItems(InExternalRootNode);
+		}
 	}
 }
 
 void FDetailLayoutBuilderImpl::ClearExternalRootPropertyNodes()
 {
-	if (GetDetailsView())
+	if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 	{
 		for (const TSharedPtr<FComplexPropertyNode>& ExternalRootPropertyNode : ExternalRootPropertyNodes)
 		{
-			GetDetailsView()->SaveExpandedItems(ExternalRootPropertyNode.ToSharedRef());
+			DetailsViewPinned->SaveExpandedItems(ExternalRootPropertyNode.ToSharedRef());
 		}
 	}
 
@@ -906,20 +910,23 @@ TSharedPtr<FAssetThumbnailPool> FDetailLayoutBuilderImpl::GetThumbnailPool() con
 
 bool FDetailLayoutBuilderImpl::IsPropertyVisible( TSharedRef<IPropertyHandle> PropertyHandle ) const
 {
-	if (PropertyHandle->IsValidHandle() && DetailsView != nullptr)
+	if (PropertyHandle->IsValidHandle())
 	{
-		TSharedPtr<FPropertyNode> PropertyNode = StaticCastSharedRef<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode();
-		const FCategoryPropertyNode* CategoryNode = PropertyNode.IsValid() ? PropertyNode->AsCategoryNode() : nullptr;
-		if (CategoryNode != nullptr)
+		if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 		{
-			// this is a subcategory
-			FName CategoryName = CategoryNode->GetCategoryName();
-			return DetailsView->IsCustomRowVisible(FName(), CategoryName);
-		}
-		else if (PropertyHandle->GetProperty() != nullptr)
-		{
-			FPropertyAndParent PropertyAndParent(PropertyHandle);
-			return DetailsView->IsPropertyVisible(PropertyAndParent);
+			TSharedPtr<FPropertyNode> PropertyNode = StaticCastSharedRef<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode();
+			const FCategoryPropertyNode* CategoryNode = PropertyNode.IsValid() ? PropertyNode->AsCategoryNode() : nullptr;
+			if (CategoryNode != nullptr)
+			{
+				// this is a subcategory
+				FName CategoryName = CategoryNode->GetCategoryName();
+				return DetailsViewPinned->IsCustomRowVisible(FName(), CategoryName);
+			}
+			else if (PropertyHandle->GetProperty() != nullptr)
+			{
+				FPropertyAndParent PropertyAndParent(PropertyHandle);
+				return DetailsViewPinned->IsPropertyVisible(PropertyAndParent);
+			}
 		}
 	}
 
@@ -928,7 +935,8 @@ bool FDetailLayoutBuilderImpl::IsPropertyVisible( TSharedRef<IPropertyHandle> Pr
 
 bool FDetailLayoutBuilderImpl::IsPropertyVisible( const struct FPropertyAndParent& PropertyAndParent ) const
 {
-	return DetailsView ? DetailsView->IsPropertyVisible( PropertyAndParent ) : true;
+	TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin();
+	return DetailsViewPinned ? DetailsViewPinned->IsPropertyVisible( PropertyAndParent ) : true;
 }
 
 void FDetailLayoutBuilderImpl::HideCategory( FName CategoryName )
@@ -936,9 +944,9 @@ void FDetailLayoutBuilderImpl::HideCategory( FName CategoryName )
 	ForceHiddenCategories.Add(CategoryName);
 }
 
-const IDetailsView* FDetailLayoutBuilderImpl::GetDetailsView() const
+TSharedPtr<const IDetailsView> FDetailLayoutBuilderImpl::GetDetailsViewSharedPtr() const
 { 
-	return DetailsView; 
+	return DetailsView.Pin();
 }
 
 void FDetailLayoutBuilderImpl::GetObjectsBeingCustomized( TArray< TWeakObjectPtr<UObject> >& OutObjects ) const
@@ -1083,15 +1091,16 @@ void FDetailLayoutBuilderImpl::RemoveTickableNode( FDetailTreeNode& TickableNode
 
 void FDetailLayoutBuilderImpl::SaveExpansionState( const FString& NodePath, bool bIsExpanded )
 {
-	if (DetailsView)
+	if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
 	{
-		DetailsView->SaveCustomExpansionState(NodePath, bIsExpanded);
+		DetailsViewPinned->SaveCustomExpansionState(NodePath, bIsExpanded);
 	}
 }
 
 bool FDetailLayoutBuilderImpl::GetSavedExpansionState( const FString& NodePath ) const
 {
-	return DetailsView ? DetailsView->GetCustomSavedExpansionState(NodePath) : false;
+	TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin();
+	return DetailsViewPinned ? DetailsViewPinned->GetCustomSavedExpansionState(NodePath) : false;
 }
 
 void FDetailLayoutBuilderImpl::RegisterInstancedCustomPropertyTypeLayout(FName PropertyTypeName, FOnGetPropertyTypeCustomizationInstance PropertyTypeLayoutDelegate, TSharedPtr<IPropertyTypeIdentifier> Identifier)
@@ -1152,15 +1161,17 @@ void FDetailLayoutBuilderImpl::DisableInstancedReference(TSharedRef<IPropertyHan
 
 bool FDetailLayoutBuilderImpl::AddEmptyCategoryIfNeeded(TSharedPtr<FComplexPropertyNode> Node)
 {
+	TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin();
+
 	const bool bHasNoValidCategories = DefaultCategoryMap.IsEmpty();
-	const bool bHasValidDisplayManager = DetailsView && DetailsView->GetDisplayManager().IsValid();
+	const bool bHasValidDisplayManager = DetailsViewPinned && DetailsViewPinned->GetDisplayManager().IsValid();
 	const bool bHasValidPropertyNode = Node.IsValid();
 	
 	if ( bHasNoValidCategories &&
 		 bHasValidDisplayManager &&
 		 bHasValidPropertyNode )
 	{
- 		return DetailsView->GetDisplayManager()->AddEmptyCategoryToDetailLayoutIfNeeded(Node.ToSharedRef(), SharedThis(this));
+ 		return DetailsViewPinned->GetDisplayManager()->AddEmptyCategoryToDetailLayoutIfNeeded(Node.ToSharedRef(), SharedThis(this));
 	}
 	return false;
 }

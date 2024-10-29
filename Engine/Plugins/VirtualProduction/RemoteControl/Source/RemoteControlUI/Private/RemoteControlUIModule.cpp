@@ -1342,7 +1342,7 @@ UMeshComponent* FRemoteControlUIModule::GetSelectedMeshComponentToBeModified(UOb
 
 	if (TSharedPtr<IDetailTreeNode> OwnerTreeNode = WeakDetailsTreeNode.Pin())
 	{
-		if (IDetailsView* DetailsView = OwnerTreeNode->GetNodeDetailsView())
+		if (TSharedPtr<IDetailsView> DetailsView = OwnerTreeNode->GetNodeDetailsViewSharedPtr())
 		{
 			SelectedActors = DetailsView->GetSelectedActors();
 
@@ -1426,7 +1426,7 @@ void FRemoteControlUIModule::RefreshPanels()
 {
 	if (TSharedPtr<IDetailTreeNode> OwnerTreeNode = WeakDetailsTreeNode.Pin())
 	{
-		if (IDetailsView* DetailsView = OwnerTreeNode->GetNodeDetailsView())
+		if (TSharedPtr<IDetailsView> DetailsView = OwnerTreeNode->GetNodeDetailsViewSharedPtr())
 		{
 			DetailsView->ForceRefresh();
 		}

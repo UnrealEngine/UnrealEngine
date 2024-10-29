@@ -120,9 +120,12 @@ void FDMValueDetailsRowExtensions::FillPropertyRightClickMenu(UToolMenu* InToolM
 		return;
 	}
 
-	if (RowMenuContext->DetailsView && !RowMenuContext->DetailsView->IsPropertyEditingEnabled())
+	if (TSharedPtr<IDetailsView> DetailsView = RowMenuContext->DetailsView.Pin())
 	{
-		return;
+		if (!DetailsView->IsPropertyEditingEnabled())
+		{
+			return;
+		}
 	}
 
 	if (PropertyHandle->IsEditConst() || !PropertyHandle->IsEditable())

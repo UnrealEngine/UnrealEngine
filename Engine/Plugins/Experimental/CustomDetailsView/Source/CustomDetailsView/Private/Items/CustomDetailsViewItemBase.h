@@ -36,7 +36,7 @@ public:
 
 	//~ Begin ICustomDetailsViewItem
 	virtual TSharedPtr<ICustomDetailsView> GetCustomDetailsView() const override;
-	virtual IDetailsView* GetDetailsView() const override { return nullptr; }
+	virtual TSharedPtr<IDetailsView> GetDetailsView() const override { return nullptr; }
 	virtual const FCustomDetailsViewItemId& GetItemId() const override final;
 	virtual TSharedPtr<ICustomDetailsViewItem> GetRoot() const override;
 	virtual TSharedPtr<ICustomDetailsViewItem> GetParent() const override;

@@ -114,7 +114,7 @@ const UStruct* FDetailTreeNode::GetParentBaseStructure() const
 	}
 	// If category fails, use the first selected object. This should be rare, if it's even possible
 	// (maybe a custom builder appearing in a detail property row or something?)
-	for (TWeakObjectPtr<UObject> Selected : GetDetailsView()->GetSelectedObjects())
+	for (TWeakObjectPtr<UObject> Selected : GetDetailsViewSharedPtr()->GetSelectedObjects())
 	{
 		if (UObject* Object = Selected.Get())
 		{

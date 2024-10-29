@@ -44,7 +44,13 @@ public:
 	virtual bool GetInitiallyCollapsed() const override { return false; }
 
 	/** @return The details view that this node is in */
-	virtual IDetailsViewPrivate* GetDetailsView() const = 0;
+	virtual TSharedPtr<IDetailsViewPrivate> GetDetailsViewSharedPtr() const = 0;
+
+	UE_DEPRECATED(5.5, "Use GetDetailsViewSharedPtr() instead.")
+	IDetailsViewPrivate* GetDetailsView() const
+	{
+		return GetDetailsViewSharedPtr().Get();
+	}
 
 	/**
 	 * Generates the widget representing this node

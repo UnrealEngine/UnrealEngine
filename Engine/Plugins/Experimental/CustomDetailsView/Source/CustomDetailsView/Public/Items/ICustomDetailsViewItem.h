@@ -20,7 +20,7 @@ public:
 	virtual TSharedPtr<ICustomDetailsView> GetCustomDetailsView() const = 0;
 
 	/** Details view containing this item */
-	virtual IDetailsView* GetDetailsView() const = 0;
+	virtual TSharedPtr<IDetailsView> GetDetailsView() const = 0;
 
 	/** Called to update the Item's Id */
 	virtual void RefreshItemId() = 0;

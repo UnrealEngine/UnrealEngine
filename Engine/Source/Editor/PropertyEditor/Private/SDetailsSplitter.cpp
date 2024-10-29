@@ -16,7 +16,7 @@ namespace DetailsSplitterHelpers
 {
 	const TArray<TWeakObjectPtr<UObject>>* GetObjects(const TSharedPtr<FDetailTreeNode>& TreeNode)
 	{
-		if (const IDetailsViewPrivate* DetailsView = TreeNode->GetDetailsView())
+		if (TSharedPtr<const IDetailsViewPrivate> DetailsView = TreeNode->GetDetailsViewSharedPtr())
 		{
 			return &DetailsView->GetSelectedObjects();
 		}
@@ -491,7 +491,7 @@ void SDetailsSplitter::HighlightFromMergeResults(const TMap<FString, TMap<FPrope
 		const TSharedPtr<FDetailTreeNode> DetailNode = DiffNode->ValueA.IsValid() ? DiffNode->ValueA.Pin() : DiffNode->ValueB.Pin();
 		
 		FPropertyPath Path = DetailNode->GetPropertyPath();
-		const UObject* OwningObject = DetailNode->GetDetailsView()->GetSelectedObjects()[0].Get();
+		const UObject* OwningObject = DetailNode->GetDetailsViewSharedPtr()->GetSelectedObjects()[0].Get();
 		if (OwningObject && Path.IsValid())
 		{
 			FPropertyPath PathFromSubObject;

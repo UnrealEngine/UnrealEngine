@@ -62,7 +62,8 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 {
 	LayoutBuilder = DetailBuilder;
 
-	const IDetailsView* DetailsView = DetailBuilder->GetDetailsView();
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr();
+	check(DetailsView.IsValid());
 	check(DetailsView->GetSelectedObjects().Num());
 
 	CustomInstance = Cast<UCustomizableObjectInstance>(DetailsView->GetSelectedObjects()[0].Get());

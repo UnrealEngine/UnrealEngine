@@ -58,12 +58,24 @@ public:
 	/**
 	 * @return the parent detail view for this layout builder
 	 */
-	virtual const IDetailsView* GetDetailsView() const = 0;
+	virtual TSharedPtr<const IDetailsView> GetDetailsViewSharedPtr() const = 0;
+
+	UE_DEPRECATED(5.5, "Use GetDetailsViewSharedPtr() instead.")
+	const IDetailsView* GetDetailsView() const
+	{
+		return GetDetailsViewSharedPtr().Get();
+	}
 
 	/**
 	 * @return the parent detail view for this layout builder
 	 */
-	virtual IDetailsView* GetDetailsView() = 0;
+	virtual TSharedPtr<IDetailsView> GetDetailsViewSharedPtr() = 0;
+
+	UE_DEPRECATED(5.5, "Use GetDetailsViewSharedPtr() instead.")
+	IDetailsView* GetDetailsView()
+	{
+		return GetDetailsViewSharedPtr().Get();
+	}
 
 	/**
 	 * @return The base class of the objects being customized in this detail layout

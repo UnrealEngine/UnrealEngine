@@ -85,8 +85,11 @@ void FActorSequenceComponentCustomization::CustomizeDetails(IDetailLayoutBuilder
 		return;
 	}
 
-	const IDetailsView* DetailsView = DetailBuilder.GetDetailsView();
-	TSharedPtr<FTabManager> HostTabManager = DetailsView->GetHostTabManager();
+	TSharedPtr<FTabManager> HostTabManager;
+	if (TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr())
+	{
+		HostTabManager = DetailsView->GetHostTabManager();
+	}
 
 	DetailBuilder.HideProperty("Sequence");
 

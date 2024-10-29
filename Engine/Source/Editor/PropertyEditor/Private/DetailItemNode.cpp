@@ -577,7 +577,7 @@ static bool PassesAllFilters( FDetailItemNode* ItemNode, const FDetailLayoutCust
 		}
 		static bool ItemIsKeyable( FDetailItemNode *InItemNode, UClass *ObjectClass, TSharedPtr<FPropertyNode> PropertyNode)
 		{
-			IDetailsViewPrivate* DetailsView = InItemNode->GetDetailsView();
+			TSharedPtr<IDetailsViewPrivate> DetailsView = InItemNode->GetDetailsViewSharedPtr();
 			TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = DetailsView->GetKeyframeHandler();
 			if (KeyframeHandler.IsValid())
 			{
@@ -592,7 +592,7 @@ static bool PassesAllFilters( FDetailItemNode* ItemNode, const FDetailLayoutCust
 
 		static bool ItemIsAnimated(FDetailItemNode *InItemNode, TSharedPtr<FPropertyNode> PropertyNode)
 		{
-			IDetailsViewPrivate* DetailsView = InItemNode->GetDetailsView();
+			TSharedPtr<IDetailsViewPrivate> DetailsView = InItemNode->GetDetailsViewSharedPtr();
 			TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = DetailsView->GetKeyframeHandler();
 			if (KeyframeHandler.IsValid())
 			{
@@ -844,7 +844,7 @@ EVisibility FDetailItemNode::ComputeItemVisibility() const
 		}
 	}
 
-	const IDetailsViewPrivate* DetailsView = GetDetailsView();
+	TSharedPtr<const IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr();
 	if (DetailsView != nullptr)
 	{
 		// check the details view's IsCustomRowVisible delegate if this isn't a property row
@@ -935,7 +935,7 @@ bool FDetailItemNode::IsPropertyEditingEnabledImpl() const
 {
 	bool bIsEnabled = IsParentEnabled.Get(true);
 
-	IDetailsViewPrivate* DetailsView = GetDetailsView();
+	TSharedPtr<IDetailsViewPrivate> DetailsView = GetDetailsViewSharedPtr();
 	if (DetailsView)
 	{
 		if (Customization.HasPropertyNode())

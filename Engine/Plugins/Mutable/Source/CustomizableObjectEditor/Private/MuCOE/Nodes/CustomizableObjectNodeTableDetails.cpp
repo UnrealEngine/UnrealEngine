@@ -41,9 +41,9 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 	Node = 0;
 	DetailBuilderPtr = DetailBuilder;
 
-	const IDetailsView* DetailsView = DetailBuilder->GetDetailsView();
+	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr();
 
-	if (DetailsView->GetSelectedObjects().Num())
+	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
 		Node = Cast<UCustomizableObjectNodeTable>(DetailsView->GetSelectedObjects()[0].Get());
 	}
