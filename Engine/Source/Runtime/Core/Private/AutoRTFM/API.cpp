@@ -29,7 +29,7 @@ namespace
 
 	int GMemoryValidationLevel = static_cast<int>(GDefaultMemoryValidationLevel);
 
-	bool GAutoRTFMAssertOnError = true;
+	bool GAutoRTFMAssertOnError = false;
 
 	void OnIsAutoRTFMEnabledChanged()
 	{
