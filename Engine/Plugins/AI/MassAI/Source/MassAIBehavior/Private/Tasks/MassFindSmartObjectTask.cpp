@@ -8,7 +8,6 @@
 #include "MassSmartObjectHandler.h"
 #include "MassStateTreeExecutionContext.h"
 #include "MassZoneGraphNavigationFragments.h"
-#include "SmartObjectDefinitionReference.h"
 #include "SmartObjectSubsystem.h"
 #include "SmartObjectZoneAnnotations.h"
 #include "StateTreeLinker.h"
@@ -44,7 +43,6 @@ void FMassFindSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, co
 		USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
 		UMassSignalSubsystem& SignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
 		const FMassSmartObjectHandler MassSmartObjectHandler(
-			MassStateTreeContext.GetEntityManager(),
 			MassStateTreeContext.GetMassEntityExecutionContext(),
 			SmartObjectSubsystem,
 			SignalSubsystem);
@@ -85,7 +83,6 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 	UMassSignalSubsystem& SignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	const FMassSmartObjectHandler MassSmartObjectHandler(
-		MassStateTreeContext.GetEntityManager(),
 		MassStateTreeContext.GetMassEntityExecutionContext(),
 		SmartObjectSubsystem,
 		SignalSubsystem);

@@ -25,16 +25,20 @@ struct MASSSMARTOBJECTS_API FMassSmartObjectHandler
 {
 	/**
 	 * FMassSmartObjectHandler constructor
-	 * @param InEntitySubsystem is the entity subsystem that the smart object should belong to
 	 * @param InExecutionContext is the current execution context of the entity subsystem
 	 * @param InSmartObjectSubsystem is the smart object subsystem
 	 * @param InSignalSubsystem is the mass signal subsystem to use to send signal to affected entities
 	 */
-	FMassSmartObjectHandler(FMassEntityManager& InEntityManager, FMassExecutionContext& InExecutionContext, USmartObjectSubsystem& InSmartObjectSubsystem, UMassSignalSubsystem& InSignalSubsystem)
-		: EntityManager(InEntityManager)
-		, ExecutionContext(InExecutionContext)
+	FMassSmartObjectHandler(FMassExecutionContext& InExecutionContext, USmartObjectSubsystem& InSmartObjectSubsystem, UMassSignalSubsystem& InSignalSubsystem)
+		: ExecutionContext(InExecutionContext)
 		, SmartObjectSubsystem(InSmartObjectSubsystem)
 		, SignalSubsystem(InSignalSubsystem)
+	{
+	}
+
+	UE_DEPRECATED(5.6, "Use the other constructor that doesn't require MassEntityManager")
+	FMassSmartObjectHandler(FMassEntityManager& InEntityManager, FMassExecutionContext& InExecutionContext, USmartObjectSubsystem& InSmartObjectSubsystem, UMassSignalSubsystem& InSignalSubsystem)
+		: FMassSmartObjectHandler(InExecutionContext, InSmartObjectSubsystem, InSignalSubsystem)
 	{
 	}
 
@@ -120,7 +124,6 @@ struct MASSSMARTOBJECTS_API FMassSmartObjectHandler
 	void ReleaseSmartObject(const FMassEntityHandle Entity, FMassSmartObjectUserFragment& User, const FSmartObjectClaimHandle ClaimHandle) const;
 
 private:
-	FMassEntityManager& EntityManager;
 	FMassExecutionContext& ExecutionContext;
 	USmartObjectSubsystem& SmartObjectSubsystem;
 	UMassSignalSubsystem& SignalSubsystem;

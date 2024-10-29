@@ -3,7 +3,6 @@
 #include "MassStateTreeProcessors.h"
 #include "StateTree.h"
 #include "MassStateTreeExecutionContext.h"
-#include "MassEntityView.h"
 #include "MassExecutionContext.h"
 #include "MassNavigationTypes.h"
 #include "MassSimulationLOD.h"
@@ -27,8 +26,6 @@ namespace UE::MassBehavior
 template<typename TFunc>
 void ForEachEntityInChunk(
 	FMassExecutionContext& Context,
-	FMassEntityManager& EntityManager,
-	UMassSignalSubsystem& SignalSubsystem,
 	UMassStateTreeSubsystem& MassStateTreeSubsystem,
 	TFunc&& Callback)
 {
@@ -48,7 +45,7 @@ void ForEachEntityInChunk(
 		FStateTreeInstanceData* InstanceData = MassStateTreeSubsystem.GetInstanceData(StateTreeFragment.InstanceHandle);
 		if (InstanceData != nullptr)
 		{
-			FMassStateTreeExecutionContext StateTreeContext(MassStateTreeSubsystem, *StateTree, *InstanceData, EntityManager, SignalSubsystem, Context);
+			FMassStateTreeExecutionContext StateTreeContext(MassStateTreeSubsystem, *StateTree, *InstanceData, Context);
 			StateTreeContext.SetEntity(Entity);
 
 			// Make sure all required external data are set.
@@ -102,16 +99,15 @@ void UMassStateTreeFragmentDestructor::Execute(FMassEntityManager& EntityManager
 	}
 
 	EntityQuery.ForEachEntityChunk(EntityManager, Context,
-		[&EntityManager, SignalSubsystem = SignalSubsystem](FMassExecutionContext& Context)
+		[](FMassExecutionContext& Context)
 		{
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 			const TArrayView<FMassStateTreeInstanceFragment> StateTreeInstanceList = Context.GetMutableFragmentView<FMassStateTreeInstanceFragment>();
-			const FMassStateTreeSharedFragment& SharedStateTree = Context.GetConstSharedFragment<FMassStateTreeSharedFragment>();
 
 			const int32 NumEntities = Context.GetNumEntities();
 	
-			UE::MassBehavior::ForEachEntityInChunk(Context, EntityManager, *SignalSubsystem, MassStateTreeSubsystem,
-				[](FMassStateTreeExecutionContext& StateTreeExecutionContext, FMassStateTreeInstanceFragment& StateTreeFragment)
+			UE::MassBehavior::ForEachEntityInChunk(Context, MassStateTreeSubsystem,
+				[](FMassStateTreeExecutionContext& StateTreeExecutionContext, FMassStateTreeInstanceFragment&)
 				{
 					// Stop the tree instance
 					StateTreeExecutionContext.Stop();
@@ -159,7 +155,7 @@ void UMassStateTreeActivationProcessor::Execute(FMassEntityManager& EntityManage
 	const UMassBehaviorSettings* BehaviorSettings = GetDefault<UMassBehaviorSettings>();
 	check(BehaviorSettings);
  
-	// StateTree processor relies on signals to be ticked but we need an 'initial tick' to set the tree in the proper state.
+	// StateTree processor relies on signals to be ticked, but we need an 'initial tick' to set the tree in the proper state.
 	// The initializer provides that by sending a signal to all new entities that use StateTree.
 	const double TimeInSeconds = EntityManager.GetWorld()->GetTimeSeconds();
 
@@ -167,7 +163,7 @@ void UMassStateTreeActivationProcessor::Execute(FMassEntityManager& EntityManage
 	int32 ActivationCounts[EMassLOD::Max] {0,0,0,0};
 	
 	EntityQuery.ForEachEntityChunk(EntityManager, Context,
-		[&EntitiesToSignal, &ActivationCounts, SignalSubsystem = &SignalSubsystem, &EntityManager, MaxActivationsPerLOD = BehaviorSettings->MaxActivationsPerLOD, TimeInSeconds](FMassExecutionContext& Context)
+		[&EntitiesToSignal, &ActivationCounts, MaxActivationsPerLOD = BehaviorSettings->MaxActivationsPerLOD, TimeInSeconds](FMassExecutionContext& Context)
 		{
 			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 			const int32 NumEntities = Context.GetNumEntities();
@@ -190,7 +186,7 @@ void UMassStateTreeActivationProcessor::Execute(FMassEntityManager& EntityManage
 			}
 			
 			// Start StateTree. This may do substantial amount of work, as we select and enter the first state.
-			UE::MassBehavior::ForEachEntityInChunk(Context, EntityManager, *SignalSubsystem, MassStateTreeSubsystem,
+			UE::MassBehavior::ForEachEntityInChunk(Context, MassStateTreeSubsystem,
 				[TimeInSeconds](FMassStateTreeExecutionContext& StateTreeExecutionContext, FMassStateTreeInstanceFragment& StateTreeFragment)
 				{
 					// Start the tree instance
@@ -271,6 +267,7 @@ void UMassStateTreeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManag
 	EntityQuery.AddRequirement<FMassStateTreeInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassStateTreeSharedFragment>();
 	EntityQuery.AddSubsystemRequirement<UMassStateTreeSubsystem>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 
 	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -286,14 +283,14 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 
 	TArray<FMassEntityHandle> EntitiesToSignal;
 
-	auto TickFunc = [&](FMassExecutionContext& Context)
+	auto TickFunc = [TimeInSeconds, &EntitiesToSignal, &EntitySignals](FMassExecutionContext& ExecutionContext)
 		{
 			// Keep stats regarding the amount of tree instances ticked per frame
-			CSV_CUSTOM_STAT(StateTreeProcessor, NumTickedStateTree, Context.GetNumEntities(), ECsvCustomStatOp::Accumulate);
+			CSV_CUSTOM_STAT(StateTreeProcessor, NumTickedStateTree, ExecutionContext.GetNumEntities(), ECsvCustomStatOp::Accumulate);
 
-			UMassStateTreeSubsystem& MassStateTreeSubsystem = Context.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
+			UMassStateTreeSubsystem& MassStateTreeSubsystem = ExecutionContext.GetMutableSubsystemChecked<UMassStateTreeSubsystem>();
 
-			UE::MassBehavior::ForEachEntityInChunk(Context, EntityManager, SignalSubsystem, MassStateTreeSubsystem,
+			UE::MassBehavior::ForEachEntityInChunk(ExecutionContext, MassStateTreeSubsystem,
 				[TimeInSeconds, &EntitiesToSignal, &EntitySignals, &MassStateTreeSubsystem]
 				(FMassStateTreeExecutionContext& StateTreeExecutionContext, FMassStateTreeInstanceFragment& StateTreeFragment)
 				{
@@ -323,7 +320,7 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 					// Tick the tree instance
 					StateTreeExecutionContext.Tick(AdjustedDeltaTime);
 
-					// When last tick status is different than "Running", the state tree need to be tick again
+					// When last tick status is different from "Running", the state tree need to be tick again
 					// For performance reason, tick again to see if we could find a new state right away instead of waiting the next frame.
 					if (StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Running)
 					{
