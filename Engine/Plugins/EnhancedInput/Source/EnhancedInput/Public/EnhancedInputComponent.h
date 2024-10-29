@@ -20,12 +20,6 @@ DECLARE_DYNAMIC_DELEGATE_TwoParams(FInputDebugKeyHandlerDynamicSignature, FKey, 
 DECLARE_DELEGATE(FEnhancedInputActionHandlerSignature);
 DECLARE_DELEGATE_OneParam(FEnhancedInputActionHandlerValueSignature, const FInputActionValue&);
 DECLARE_DELEGATE_OneParam(FEnhancedInputActionHandlerInstanceSignature, const FInputActionInstance&);	// Provides full access to value and timers
-/**
- * @param ActionValue		The combined value of all inputs mapped to this action.
- * @param ElapsedTime		The amount of time in seconds that has elapsed since this input action has begun processing its input values. 
- * @param TriggeredTime		The amount of time in seconds that this input action has been in the "triggered" state.
- * @param SourceAction		The input action which caused this event to fire. 
- */
 DECLARE_DYNAMIC_DELEGATE_FourParams(FEnhancedInputActionHandlerDynamicSignature, FInputActionValue, ActionValue, float, ElapsedTime, float, TriggeredTime, const UInputAction*, SourceAction);
 
 // By default this behavior is on in the editor only. If you would like to turn this

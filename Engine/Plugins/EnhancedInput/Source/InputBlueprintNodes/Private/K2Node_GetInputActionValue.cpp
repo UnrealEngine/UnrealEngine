@@ -142,11 +142,10 @@ void UK2Node_GetInputActionValue::ExpandNode(class FKismetCompilerContext& Compi
 
 	// And finally hook the InputActionValueAccessor's return value up to the GetInputActionValue return pin's connected nodes, automatically inserting appropriate conversion nodes.
 	TArray<UEdGraphPin*> LinkedTo(ReturnValue->LinkedTo);
-	UEdGraphPin* AccessorReturnPin = AccessorNode->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue);
-	
 	for (UEdGraphPin* EachLink : LinkedTo)
 	{
-		Schema->TryCreateConnection(AccessorReturnPin, EachLink);
+		// TODO: Batch connections by conversion node type so conversion node is only hit once.
+		Schema->TryCreateConnection(AccessorNode->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue), EachLink);
 	}
 }
 

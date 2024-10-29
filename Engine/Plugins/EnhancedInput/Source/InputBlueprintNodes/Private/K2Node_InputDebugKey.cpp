@@ -135,6 +135,14 @@ FText UK2Node_InputDebugKey::GetKeyText() const
 
 FText UK2Node_InputDebugKey::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	// TODO: The menu title version makes it very confusing to separate from the basic input system's key bindings.
+#if 0
+	if (TitleType == ENodeTitleType::MenuTitle)
+	{
+		return GetKeyText();
+	}
+#endif 
+
 	if (CachedNodeTitle.IsOutOfDate(this))
 	{
 		FFormatNamedArguments Args;
