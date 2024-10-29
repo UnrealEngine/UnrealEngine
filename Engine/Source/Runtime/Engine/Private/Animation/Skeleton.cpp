@@ -8,6 +8,7 @@
 
 #include "AnimationSequenceCompiler.h"
 #include "Animation/AnimData/AnimDataModel.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "Engine/AssetUserData.h"

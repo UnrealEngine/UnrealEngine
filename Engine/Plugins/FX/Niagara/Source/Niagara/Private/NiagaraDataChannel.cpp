@@ -2,6 +2,7 @@
 
 #include "NiagaraDataChannel.h"
 
+#include "Misc/LargeWorldRenderPosition.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannelHandler.h"

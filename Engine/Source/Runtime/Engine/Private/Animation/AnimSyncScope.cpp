@@ -3,6 +3,7 @@
 #include "Animation/AnimSyncScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
+#include "Animation/AnimTrace.h"
 
 IMPLEMENT_ANIMGRAPH_MESSAGE(UE::Anim::FAnimSyncGroupScope);
 

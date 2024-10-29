@@ -16,6 +16,7 @@
 #include "DynamicMaterialModule.h"
 #include "Engine/Texture.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Materials/Material.h"
 #include "SAssetDropTarget.h"
 #include "Styling/StyleColors.h"
 #include "UI/Menus/DMMaterialStageMenus.h"

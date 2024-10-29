@@ -8,6 +8,7 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraObjectSelection.h"
 #include "UObject/Linker.h"
+#include "UObject/UObjectIterator.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"

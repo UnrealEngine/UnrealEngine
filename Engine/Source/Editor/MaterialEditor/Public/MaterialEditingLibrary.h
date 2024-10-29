@@ -11,6 +11,7 @@
 
 class UMaterialFunction;
 class UMaterialInstance;
+class FMaterialUpdateContext;
 class UMaterialInstanceConstant;
 class URuntimeVirtualTexture;
 

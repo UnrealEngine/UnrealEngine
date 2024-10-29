@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosModularVehicle/AnimNode_ModularVehicleController.h"
+#include "Animation/AnimTrace.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimStats.h"
 #include "SimModule/SimulationModuleBase.h"

@@ -7,6 +7,7 @@
 #include "Animation/AnimNode_TransitionPoseEvaluator.h"
 #include "Animation/AnimNode_Inertialization.h"
 #include "Animation/AnimStats.h"
+#include "Animation/AnimTrace.h"
 #include "Animation/BlendProfile.h"
 #include "Animation/AnimNode_LinkedAnimLayer.h"
 #include "Animation/ActiveStateMachineScope.h"

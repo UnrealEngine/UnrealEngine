@@ -34,6 +34,7 @@ class UMaterialInterface;
 class UTextureRenderTarget;
 class FNiagaraSystemInstanceController;
 class FNiagaraSceneProxy;
+class FStreamingTextureLevelContext;
 
 using FNiagaraSystemInstanceControllerPtr = TSharedPtr<FNiagaraSystemInstanceController, ESPMode::ThreadSafe>;
 using FNiagaraSystemInstanceControllerConstPtr = TSharedPtr<const FNiagaraSystemInstanceController, ESPMode::ThreadSafe>;

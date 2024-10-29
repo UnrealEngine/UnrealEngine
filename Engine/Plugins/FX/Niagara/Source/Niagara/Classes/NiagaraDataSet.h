@@ -3,7 +3,6 @@
 
 #include "CoreMinimal.h"
 #include "NiagaraCommon.h"
-#include "NiagaraCompileHashVisitor.h"
 #include "NiagaraDataSetCompiledData.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RHI.h"
@@ -593,3 +592,7 @@ namespace NiagaraDataSetPrivate
 		return DataBuffer->GetNumInstances();
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "NiagaraCompileHashVisitor.h"
+#endif

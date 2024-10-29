@@ -3,6 +3,7 @@
 
 #include "NiagaraSystem.h"
 
+#include "Containers/StridedView.h"
 #include "EngineAnalytics.h"
 #include "Components/PrimitiveComponent.h"
 #include "NiagaraSystemImpl.h"

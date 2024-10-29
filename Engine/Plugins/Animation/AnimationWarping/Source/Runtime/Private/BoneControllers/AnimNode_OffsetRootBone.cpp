@@ -5,6 +5,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "VisualLogger/VisualLogger.h"
 

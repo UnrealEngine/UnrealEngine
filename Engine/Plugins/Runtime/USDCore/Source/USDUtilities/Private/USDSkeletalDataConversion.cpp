@@ -2,6 +2,7 @@
 
 #include "USDSkeletalDataConversion.h"
 
+#include "Materials/Material.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAttributeUtils.h"
 #include "USDClassesModule.h"

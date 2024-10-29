@@ -3,6 +3,7 @@
 #include "AnimNodes/AnimNode_RetargetPoseFromMesh.h"
 
 #include "Animation/AnimCurveUtils.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"

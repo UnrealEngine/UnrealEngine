@@ -14,9 +14,10 @@ class UNiagaraNodeStaticSwitch;
 class UNiagaraParameterDefinitions;
 class UNiagaraScriptVariable;
 class UNiagaraHierarchyRoot;
-struct FSynchronizeWithParameterDefinitionsArgs;
+struct FNiagaraCompileHashVisitorDebugInfo;
 struct FNiagaraScriptVariableData;
 struct FNiagaraStaticVariableSearchContext;
+struct FSynchronizeWithParameterDefinitionsArgs;
 
 /** This is the type of action that occurred on a given Niagara graph. Note that this should follow from EEdGraphActionType, leaving some slop for growth. */
 enum ENiagaraGraphActionType

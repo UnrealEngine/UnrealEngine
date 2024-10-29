@@ -98,6 +98,7 @@
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "LooseFilesCookArtifactReader.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshCardRepresentation.h"

@@ -15,6 +15,7 @@
 
 class UAnimInstance;
 class USkeletalMeshComponent;
+template <class T> class TAutoConsoleVariable;
 
 extern TAutoConsoleVariable<int32> CVarEnableDynamics;
 extern ANIMGRAPHRUNTIME_API TAutoConsoleVariable<int32> CVarLODThreshold;

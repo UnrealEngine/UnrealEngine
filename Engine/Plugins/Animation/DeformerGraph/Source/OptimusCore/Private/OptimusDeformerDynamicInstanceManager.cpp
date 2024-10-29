@@ -2,6 +2,7 @@
 
 #include "OptimusDeformerDynamicInstanceManager.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "ControlRig.h"
 #include "IControlRigObjectBinding.h"
 #include "OptimusDeformerInstance.h"

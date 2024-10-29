@@ -3,6 +3,7 @@
 #include "Animation/AnimNode_SaveCachedPose.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_SaveCachedPose)
 

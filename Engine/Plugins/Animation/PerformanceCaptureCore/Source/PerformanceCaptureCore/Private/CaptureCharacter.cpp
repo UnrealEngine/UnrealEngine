@@ -2,6 +2,7 @@
 
 #include "CaptureCharacter.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "RetargetAnimInstance.h"
 #include "RetargetComponent.h"
 

@@ -20,7 +20,6 @@
 #include "SceneTypes.h"
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
-#include "Materials/MaterialIRModule.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "MaterialSceneTextureId.h"
 #include "Materials/MaterialRelevance.h"
@@ -1275,3 +1274,7 @@ ENGINE_API FMaterialResource* FindOrCreateMaterialResource(TArray<FMaterialResou
 	UMaterialInstance* OwnerMaterialInstance,
 	ERHIFeatureLevel::Type InFeatureLevel,
 	EMaterialQualityLevel::Type QualityLevel);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Materials/MaterialIRModule.h"
+#endif

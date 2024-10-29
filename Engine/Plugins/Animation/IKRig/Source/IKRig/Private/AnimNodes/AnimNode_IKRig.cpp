@@ -2,6 +2,8 @@
 
 #include "AnimNodes/AnimNode_IKRig.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimTrace.h"
 #include "Rig/IKRigProcessor.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/Solvers/IKRigSolver.h"

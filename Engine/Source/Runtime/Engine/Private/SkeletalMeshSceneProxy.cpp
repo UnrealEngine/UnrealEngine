@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
 #include "MaterialDomain.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"

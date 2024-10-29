@@ -29,6 +29,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "Application/SlateApplicationBase.h"
 #include "Shader.h"
 #include "GlobalShader.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderParameterUtils.h"
 #include "EngineModule.h"
 #include "Engine/TextureRenderTarget2D.h"

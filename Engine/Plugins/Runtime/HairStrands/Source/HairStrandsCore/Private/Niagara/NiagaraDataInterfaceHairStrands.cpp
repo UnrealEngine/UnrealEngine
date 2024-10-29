@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Niagara/NiagaraDataInterfaceHairStrands.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "NiagaraShader.h"
 #include "NiagaraComponent.h"
 #include "NiagaraGpuComputeDispatchInterface.h"

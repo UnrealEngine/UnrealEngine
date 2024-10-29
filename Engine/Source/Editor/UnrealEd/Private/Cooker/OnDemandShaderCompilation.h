@@ -5,6 +5,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Materials/MaterialInterface.h"
 
+class FMaterialShaderMap;
 class UMaterialInterface;
 
 namespace UE::Cook

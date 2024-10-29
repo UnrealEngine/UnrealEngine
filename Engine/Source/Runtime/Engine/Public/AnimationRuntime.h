@@ -15,17 +15,18 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/SkeletonRemapping.h"
-#include "Components/SkinnedMeshComponent.h"
 #include "BonePose.h"
 #include "Containers/ArrayView.h"
 
 class UBlendSpace;
 class USkeletalMeshComponent;
 class UMirrorDataTable;
+class UMorphTarget;
 struct FA2CSPose;
 struct FA2Pose;
 struct FInputBlendPose;
 struct FAnimationPoseData;
+using FMorphTargetWeightMap = TMap<const UMorphTarget*, int32>;
 
 namespace UE { namespace Anim { struct FStackAttributeContainer; }}
 
@@ -655,3 +656,7 @@ public:
 };
 
 ENUM_CLASS_FLAGS(FAnimationRuntime::EBlendPosesPerBoneFilterFlags);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Components/SkinnedMeshComponent.h"
+#endif

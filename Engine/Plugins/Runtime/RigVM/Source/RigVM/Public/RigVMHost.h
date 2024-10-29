@@ -9,7 +9,6 @@
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
-#include "SceneManagement.h"
 #if WITH_EDITOR
 #include "RigVMCore/RigVMDebugInfo.h"
 #endif
@@ -560,3 +559,7 @@ private:
 
 	int32& Bracket;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "SceneManagement.h"
+#endif

@@ -12,7 +12,6 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/PerPlatformProperties.h"
-#include "PSOPrecache.h"
 #include "SkinnedAsset.generated.h"
 
 struct FSkeletalMaterial;
@@ -26,8 +25,11 @@ class UMeshDeformer;
 class UMorphTarget;
 class UPhysicsAsset;
 class USkeleton;
+struct FPSOPrecacheVertexFactoryDataPerMaterialIndex;
 struct FSkinnedAssetAsyncBuildTask;
 enum class ESkeletalMeshVertexFlags : uint8;
+typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4> > FPSOPrecacheVertexFactoryDataPerMaterialIndexList;
+
 enum class ESkinnedAssetAsyncPropertyLockType
 {
 	None = 0,
@@ -235,7 +237,7 @@ public:
 	ENGINE_API virtual void PostLoad() override;
 	//~ End UObject Interface
 		
-	ENGINE_API FPSOPrecacheVertexFactoryDataPerMaterialIndexList GetVertexFactoryTypesPerMaterialIndex(USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
+	ENGINE_API void GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList, USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel);
 
 	/** Helper function for resource tracking, construct a string using the skinned asset's path name and LOD index . */
 	static ENGINE_API FString GetLODPathName(const USkinnedAsset* Mesh, int32 LODIndex);
@@ -353,3 +355,6 @@ private:
 	static ENGINE_API TArray<FSkeletalMaterial>& GetSkeletalMaterialDummyArray();
 };
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "PSOPrecache.h"
+#endif

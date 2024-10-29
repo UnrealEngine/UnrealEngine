@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Niagara/NiagaraDataInterfacePressureGrid.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "NiagaraShader.h"
 #include "NiagaraComponent.h"
 #include "NiagaraGpuComputeDispatchInterface.h"

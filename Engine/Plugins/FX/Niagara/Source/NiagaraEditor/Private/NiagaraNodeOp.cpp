@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraNodeOp.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "NiagaraHlslTranslator.h"
 #include "GraphEditorSettings.h"
 

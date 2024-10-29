@@ -3,6 +3,7 @@
 #include "NiagaraDataChannel_Islands.h"
 
 #include "Engine/AssetManager.h"
+#include "Misc/LargeWorldRenderPosition.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "NiagaraFunctionLibrary.h"

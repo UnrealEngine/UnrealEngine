@@ -2,6 +2,7 @@
 
 #include "BoneControllers/AnimNode_FootPlacement.h"
 #include "Animation/AnimNodeFunctionRef.h"
+#include "Animation/AnimTrace.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"

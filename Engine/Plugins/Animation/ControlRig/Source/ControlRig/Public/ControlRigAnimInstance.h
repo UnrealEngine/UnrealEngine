@@ -4,6 +4,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AttributesRuntime.h"
 #include "ControlRigAnimInstance.generated.h"
 
 struct FMeshPoseBoneIndex;

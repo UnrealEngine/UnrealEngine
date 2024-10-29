@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CapturePerformer.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "PerformerComponent.h"
 
 // Sets default values

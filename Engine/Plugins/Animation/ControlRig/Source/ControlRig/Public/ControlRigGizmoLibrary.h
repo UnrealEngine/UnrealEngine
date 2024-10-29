@@ -6,11 +6,11 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 #include "Engine/StaticMesh.h"
-#include "Materials/Material.h"
 
 #include "ControlRigGizmoLibrary.generated.h"
 
 class UControlRigShapeLibrary;
+class UMaterial;
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Shape"))
 struct CONTROLRIG_API FControlRigShapeDefinition
@@ -77,3 +77,7 @@ private:
 
 	TArray<FName> NameList;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Materials/Material.h"
+#endif

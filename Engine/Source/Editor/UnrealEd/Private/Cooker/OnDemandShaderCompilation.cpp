@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "LandscapeMaterialInstanceConstant.h"
+#include "MaterialShared.h"
 #include "UObject/CoreRedirects.h"
 #include "PackageTools.h"
 #include "WorldPartition/WorldPartitionHelpers.h"

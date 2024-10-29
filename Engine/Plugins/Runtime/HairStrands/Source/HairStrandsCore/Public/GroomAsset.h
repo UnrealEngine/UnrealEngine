@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "PSOPrecache.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "HairDescription.h"

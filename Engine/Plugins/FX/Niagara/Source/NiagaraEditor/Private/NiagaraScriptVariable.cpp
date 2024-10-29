@@ -5,6 +5,7 @@
 #include "EdGraphSchema_Niagara.h"
 #include "INiagaraEditorTypeUtilities.h"
 #include "NiagaraCommon.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorUtilities.h"

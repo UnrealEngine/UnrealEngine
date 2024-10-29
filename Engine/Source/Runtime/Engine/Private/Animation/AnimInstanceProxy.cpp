@@ -5,6 +5,7 @@
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimSlotEvaluationPose.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimTrace.h"
 #include "Animation/PoseAsset.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Animation/AnimStats.h"
@@ -3271,9 +3272,9 @@ void FAnimInstanceProxy::ResetDynamics()
 	ResetDynamics(ETeleportType::ResetPhysics);
 }
 
-#if ANIM_TRACE_ENABLED
 void FAnimInstanceProxy::TraceMontageEvaluationData(const FAnimationUpdateContext& InContext, const FName& InSlotName)
 {
+#if ANIM_TRACE_ENABLED
 	for (const FMontageEvaluationState& MontageEvaluationState : GetMontageEvaluationData())
 	{
 		if (MontageEvaluationState.Montage != nullptr && MontageEvaluationState.Montage->IsValidSlot(InSlotName))
@@ -3294,8 +3295,8 @@ void FAnimInstanceProxy::TraceMontageEvaluationData(const FAnimationUpdateContex
 			}
 		}
 	}
-}
 #endif
+}
 
 TArray<const FAnimNode_AssetPlayerBase*> FAnimInstanceProxy::GetInstanceAssetPlayers(const FName& GraphName) const
 {

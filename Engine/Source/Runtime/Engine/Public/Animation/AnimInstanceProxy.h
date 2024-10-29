@@ -9,7 +9,6 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimClassInterface.h"
-#include "Animation/AnimTrace.h"
 #include "Animation/AnimSync.h"
 #include "Animation/AnimInertializationRequest.h"
 
@@ -20,6 +19,7 @@ class UBlendProfile;
 class UBlendSpace;
 class FTokenizedMessage;
 namespace EMessageSeverity { enum Type : int; }
+struct FAnimationEvaluationContext;
 struct FAnimationPoseData;
 struct FAnimBlueprintDebugData_NodeVisit;
 struct FAnimBlueprintDebugData_AttributeRecord;
@@ -34,7 +34,10 @@ struct FAnimNode_StateMachine;
 struct FAnimTickRecord;
 struct FBakedAnimationStateMachine;
 struct FCompactPose;
+struct FMontageActiveSlotTracker;
 struct FMontageEvaluationState;
+struct FNativeStateBinding;
+struct FNativeTransitionBinding;
 struct FNodeDebugData;
 struct FPoseContext;
 struct FPoseSnapshot;
@@ -62,6 +65,9 @@ extern const FName NAME_AnimBlueprintLog;
 extern const FName NAME_Evaluate;
 extern const FName NAME_Update;
 extern const FName NAME_AnimGraph;
+
+DECLARE_DELEGATE_RetVal(bool, FCanTakeTransition);
+DECLARE_DELEGATE_ThreeParams(FOnGraphStateChanged, const struct FAnimNode_StateMachine&, int32, int32);
 
 UENUM()
 namespace EDrawDebugItemType
@@ -549,10 +555,8 @@ public:
 	/** Get the transform of the actor we are running on */
 	const FTransform& GetActorTransform() const { return ActorTransform; }
 
-#if ANIM_TRACE_ENABLED
 	// Trace montage debug data for the specified slot
 	ENGINE_API void TraceMontageEvaluationData(const FAnimationUpdateContext& InContext, const FName& InSlotName);
-#endif
 
 	/** Get the debug data for this instance's anim bp */
 	ENGINE_API FAnimBlueprintDebugData* GetAnimBlueprintDebugData() const;
@@ -1196,3 +1200,7 @@ private:
 
 	uint8 bUseMainInstanceMontageEvaluationData : 1;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Animation/AnimTrace.h"
+#endif

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNode_RigidBodyWithControl.h"
+#include "Animation/AnimInstance.h"
 #include "PhysicsControlLog.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimInstanceProxy.h"

@@ -4,6 +4,7 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimTrace.h"
 #include "Animation/AnimationPoseData.h"
 #include "Animation/AnimPoseSearchProvider.h"
 #include "Animation/ExposedValueHandler.h"

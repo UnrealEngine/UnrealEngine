@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleInterface.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "BoneControllers/AnimNode_AnimDynamics.h"
 #include "UObject/UObjectIterator.h"

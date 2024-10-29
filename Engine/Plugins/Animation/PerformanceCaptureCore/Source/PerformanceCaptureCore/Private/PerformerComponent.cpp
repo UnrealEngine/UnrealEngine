@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PerformerComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "LiveLinkInstance.h"
 
 // Sets default values for this component's properties

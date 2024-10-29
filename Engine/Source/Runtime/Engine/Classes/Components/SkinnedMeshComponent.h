@@ -16,7 +16,6 @@
 #include "LODSyncInterface.h"
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
-#include "Animation/SkinWeightProfile.h"
 #include "StateStream/SkinnedMeshStateStreamHandle.h"
 #include "SkinnedMeshComponent.generated.h"
 
@@ -2159,3 +2158,7 @@ FVector3f GetTypedSkinnedVertexPosition(
 	const int32 VertIndex,
 	const TArray<FMatrix44f> & RefToLocals = TArray<FMatrix44f>()
 );
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Animation/SkinWeightProfile.h"
+#endif

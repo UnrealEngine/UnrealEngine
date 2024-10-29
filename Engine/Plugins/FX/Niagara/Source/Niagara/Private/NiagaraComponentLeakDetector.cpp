@@ -5,6 +5,7 @@
 #include "NiagaraEffectType.h"
 #include "NiagaraSystem.h"
 #include "NiagaraWorldManager.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_NIAGARA_LEAK_DETECTOR
 

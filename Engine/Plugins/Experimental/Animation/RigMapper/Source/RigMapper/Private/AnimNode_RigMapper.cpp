@@ -2,6 +2,8 @@
 
 #include "AnimNode_RigMapper.h"
 
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "UObject/SoftObjectPath.h"
 #include "RigMapperDefinition.h"
 #include "Animation/AnimCurveUtils.h"

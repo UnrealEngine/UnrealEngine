@@ -5,6 +5,7 @@
 #include "Animation/AnimAttributes.h"
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimSubsystem_Base.h"
+#include "Animation/AnimTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNodeBase)
 

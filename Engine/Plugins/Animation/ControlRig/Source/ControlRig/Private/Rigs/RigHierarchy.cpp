@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rigs/RigHierarchy.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "ControlRig.h"
 
+#include "Engine/World.h"
 #include "Rigs/RigHierarchyElements.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ModularRigRuleManager.h"

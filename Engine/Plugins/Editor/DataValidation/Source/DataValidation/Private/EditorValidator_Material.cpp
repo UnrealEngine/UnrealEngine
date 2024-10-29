@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorValidator_Material.h"
 #include "AssetCompilingManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DetailWidgetRow.h"
 #include "EditorValidatorSubsystem.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Misc/DataValidation.h"

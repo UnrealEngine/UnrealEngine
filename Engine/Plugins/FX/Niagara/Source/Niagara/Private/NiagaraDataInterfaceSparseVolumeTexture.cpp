@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceSparseVolumeTexture.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "NiagaraComputeExecutionContext.h"
 #include "NiagaraCustomVersion.h"

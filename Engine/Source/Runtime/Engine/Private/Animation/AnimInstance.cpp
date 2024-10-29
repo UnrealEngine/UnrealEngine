@@ -6,6 +6,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimTrace.h"
 #include "GameFramework/Pawn.h"
 #include "Animation/AnimStats.h"
 #include "UObject/Package.h"

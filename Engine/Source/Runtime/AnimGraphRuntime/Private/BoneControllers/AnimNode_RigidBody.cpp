@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BoneControllers/AnimNode_RigidBody.h"
+#include "Animation/AnimInstance.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimInstanceProxy.h"
 

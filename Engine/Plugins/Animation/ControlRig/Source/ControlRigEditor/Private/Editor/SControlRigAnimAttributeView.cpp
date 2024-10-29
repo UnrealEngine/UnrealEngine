@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/SControlRigAnimAttributeView.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Editor/ControlRigEditor.h"
 #include "ControlRigBlueprint.h"
 #include "Engine/Console.h"

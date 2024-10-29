@@ -6,6 +6,8 @@
 #include "AnimEncoding.h"
 #include "Animation/AnimSequenceHelpers.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "HAL/IConsoleManager.h"
+
 #if INTEL_ISPC
 #include "BonePose.ispc.generated.h"
 

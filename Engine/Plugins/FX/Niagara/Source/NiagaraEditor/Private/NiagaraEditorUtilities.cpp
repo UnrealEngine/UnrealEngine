@@ -7,6 +7,7 @@
 #include "ContentBrowserModule.h"
 #include "EdGraphSchema_Niagara.h"
 #include "GeneralProjectSettings.h"
+#include "NiagaraCompileHashVisitor.h"
 #include "Styling/AppStyle.h"
 #include "IContentBrowserSingleton.h"
 #include "INiagaraEditorTypeUtilities.h"

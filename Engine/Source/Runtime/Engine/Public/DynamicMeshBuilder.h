@@ -6,11 +6,12 @@
 
 #pragma once
 
+#include "Components.h"
 #include "CoreMinimal.h"
 #include "PackedNormal.h"
 #include "HitProxies.h"
+#include "RenderResource.h"
 #include "RenderUtils.h"
-#include "LocalVertexFactory.h"
 #include "RenderMath.h"
 
 class FMaterialRenderProxy;
@@ -237,3 +238,7 @@ public:
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "LocalVertexFactory.h"
+#endif

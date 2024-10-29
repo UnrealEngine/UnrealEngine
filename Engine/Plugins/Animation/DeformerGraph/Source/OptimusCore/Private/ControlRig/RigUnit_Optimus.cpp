@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #include "RigUnit_Optimus.h"
 
+#include "Components/SkeletalMeshComponent.h"
+
 #if WITH_EDITOR
 #include "RigVMModel/RigVMController.h"
 #endif 

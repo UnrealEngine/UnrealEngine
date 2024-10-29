@@ -6,6 +6,7 @@
 #if WITH_GAMEPLAY_DEBUGGER_MENU
 
 #include "GameFramework/PlayerController.h"
+#include "GlobalRenderResources.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "EnvironmentQuery/EnvQueryManager.h"

@@ -2,6 +2,7 @@
 
 #include "EvaluationVM/Tasks/DeadBlending.h"
 
+#include "Animation/AnimTrace.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 

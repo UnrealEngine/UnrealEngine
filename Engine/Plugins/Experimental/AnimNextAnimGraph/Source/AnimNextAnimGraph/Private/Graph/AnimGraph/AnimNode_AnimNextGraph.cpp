@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimGraph/AnimNode_AnimNextGraph.h"
+#include "Animation/AnimInstance.h"
 #include "DataRegistry.h"
 #include "ReferencePose.h"
 #include "Components/SkeletalMeshComponent.h"

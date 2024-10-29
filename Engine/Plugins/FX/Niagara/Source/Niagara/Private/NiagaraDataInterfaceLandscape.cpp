@@ -3,6 +3,7 @@
 #include "NiagaraDataInterfaceLandscape.h"
 
 #include "Containers/ResourceArray.h"
+#include "Misc/LargeWorldRenderPosition.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "GlobalRenderResources.h"
 #include "NiagaraStats.h"

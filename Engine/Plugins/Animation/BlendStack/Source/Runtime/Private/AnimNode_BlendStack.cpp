@@ -9,6 +9,7 @@
 #include "Animation/AnimNode_Inertialization.h"
 #include "Animation/AnimPoseSearchProvider.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimTrace.h"
 #include "Animation/BlendSpace.h"
 #include "BlendStack/AnimNode_BlendStackInput.h"
 #include "BlendStackAnimEventsFilterScope.h"

@@ -4,6 +4,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "CanvasItem.h"
+#include "DrawDebugHelpers.h"
 #include "EditorViewportCommands.h"
 #include "EngineUtils.h"
 #include "ImageUtils.h"

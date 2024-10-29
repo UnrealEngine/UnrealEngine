@@ -16,7 +16,6 @@
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraSystemInstance.h"
 #include "GlobalDistanceFieldParameters.h"
-#include "NiagaraDataInterfaceSkeletalMesh.h"
 #include "NiagaraComponentPool.h"
 #include "NiagaraEffectType.h"
 #include "NiagaraScalabilityManager.h"
@@ -468,3 +467,7 @@ void FNiagaraWorldManager::ForAllWorldManagers(TAction Func)
 		}
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "NiagaraDataInterfaceSkeletalMesh.h"
+#endif
