@@ -17670,7 +17670,7 @@ public:
 
 namespace UE::Engine::Private
 {
-	static bool bUseOldDuplicateEditInlineSubObjectsPath = false;
+	static bool bUseOldDuplicateEditInlineSubObjectsPath = true;
 	static FAutoConsoleVariableRef CVarUseOldDuplicateEditInlineSubObjectsPath(
 		TEXT("CPFUO.UseOldDuplicateEditInlineSubObjectsPath"),
 		bUseOldDuplicateEditInlineSubObjectsPath,
