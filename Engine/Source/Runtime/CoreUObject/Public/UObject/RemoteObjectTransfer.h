@@ -66,11 +66,6 @@ namespace UE::RemoteObject::Transfer
 	}
 
 	/**
-	* Ticks remote object requests until all have been processed (send and receive requests)
-	*/
-	COREUOBJECT_API void FlushRemoteObjectRequests();
-
-	/**
 	* Establishes a synchronization barrier across all servers
 	*/
 	COREUOBJECT_API void WaitForServersToSync();
