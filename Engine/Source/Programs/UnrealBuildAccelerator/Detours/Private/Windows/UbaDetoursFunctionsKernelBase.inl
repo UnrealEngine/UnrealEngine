@@ -2665,16 +2665,16 @@ BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
 BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles,
 	DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
-	const tchar* originalCmd = lpCommandLine ? lpCommandLine : TC("");
+	StringView originalCmd = ToView(lpCommandLine ? lpCommandLine : TC(""));
 
 	DETOURED_CALL(CreateProcessW);
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu WorkDir: %s", lpApplicationName, originalCmd, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), (lpCurrentDirectory ? lpCurrentDirectory : L""));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu WorkDir: %s", lpApplicationName, originalCmd.data, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), (lpCurrentDirectory ? lpCurrentDirectory : L""));
 
-	const tchar* testName = lpApplicationName;
+	StringView testName = ToView(lpApplicationName ? lpApplicationName : TC(""));
 
-	if (!lpApplicationName || !*lpApplicationName)
+	if (!testName.count)
 	{
-		if (!*originalCmd)
+		if (!originalCmd.count)
 		{
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return FALSE;
@@ -2685,7 +2685,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 
 	// Debug binaries started when process crash... we don't want to detour these.
-	if (Contains(testName, L"winedbg") || Contains(testName, L"werfault.exe") || Contains(testName, L"vsjitdebugger.exe") || Contains(testName, L"crashpad_handler.exe"))
+	if (testName.Contains(L"winedbg") || testName.Contains(L"werfault.exe") || testName.Contains(L"vsjitdebugger.exe") || testName.Contains(L"crashpad_handler.exe"))
 	{
 		if (g_runningRemote)
 		{
@@ -2703,7 +2703,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	bool isChild = true;
 	// We don't care about tracking mspdbsrv or vctip.. they are services just spawned by this process
-	if (Contains(testName, L"mspdbsrv.exe") || Contains(testName, L"vctip.exe") || Contains(testName, L"git.exe"))
+	if (testName.Contains(L"mspdbsrv.exe") || testName.Contains(L"vctip.exe") || testName.Contains(L"git.exe"))
 	{
 		if (!g_runningRemote)
 		{
@@ -2728,15 +2728,15 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateProcess);
-		writer.WriteString(application.data);
-		writer.WriteString(originalCmd);
+		writer.WriteString(application);
+		WriteLongString(writer, originalCmd);
 		writer.WriteString(lpCurrentDirectory ? lpCurrentDirectory : g_virtualWorkingDir.data);
 		writer.WriteBool(startSuspended);
 		writer.WriteBool(isChild);
 		writer.Flush();
 		BinaryReader reader;
 		processId = reader.ReadU32();
-		UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd);
+		UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd.data);
 		if (!processId)
 			return FALSE;
 
@@ -2748,7 +2748,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 		currentDir = reader.ReadString();
 		commandLine = reader.ReadString();
-		DEBUG_LOG_PIPE(L"CreateProcess", L"%ls %ls", application.data, originalCmd);
+		DEBUG_LOG_PIPE(L"CreateProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
 	LPCSTR dlls[] = { dll };

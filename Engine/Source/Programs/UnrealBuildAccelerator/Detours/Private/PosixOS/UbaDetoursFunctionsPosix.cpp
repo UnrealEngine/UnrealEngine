@@ -7,6 +7,7 @@
 #include "UbaDirectoryTable.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
+#include "UbaProcessUtils.h"
 #include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
@@ -1923,7 +1924,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateProcess);
 		writer.WriteString(path); // Application
-		writer.WriteString(cmdLine); // Full command line
+		WriteLongString(writer, cmdLine); // Full command line
 		writer.WriteString(pwd); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child

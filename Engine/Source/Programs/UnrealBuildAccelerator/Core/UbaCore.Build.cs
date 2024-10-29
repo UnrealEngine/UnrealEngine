@@ -29,6 +29,7 @@ public class UbaCore : ModuleRules
 		PublicIncludePathModuleNames.AddRange(new string[]
 		{
 			"UbaMimalloc",
+			"OodleDataCompression",
 		});
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)

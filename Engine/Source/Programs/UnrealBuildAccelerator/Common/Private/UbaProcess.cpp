@@ -946,8 +946,8 @@ namespace uba
 		#endif
 
 		TString applicationStr = reader.ReadString();
-		StringBuffer<64*1024*2> fullCommandLine;
-		reader.ReadString(fullCommandLine);
+		TString fullCommandLine = ReadLongString(reader);
+
 		StringBuffer<> currentDir;
 		reader.ReadString(currentDir);
 		if (currentDir.IsEmpty())
@@ -960,13 +960,13 @@ namespace uba
 		// Remove application from command line
 		if (fullCommandLine[0] == '"')
 		{
-			const tchar* second = fullCommandLine.First('"', 1);
+			const tchar* second = TStrchr(fullCommandLine.data() + 1, '"');
 			if (!second)
-				second = fullCommandLine.data + fullCommandLine.count;
+				second = fullCommandLine.data() + fullCommandLine.size();
 			//UBA_ASSERTF(second, TC("Missing second '\"' in command line: %s"), fullCommandLine.data); // "Unsupported cmd line format"
 			commandLine = second + 1;
 			if (applicationStr.empty())
-				applicationStr.assign(fullCommandLine.data + 1, u64(second - fullCommandLine.data - 1));
+				applicationStr.assign(fullCommandLine.data() + 1, u64(second - fullCommandLine.data() - 1));
 		}
 		else
 		{
@@ -974,17 +974,17 @@ namespace uba
 			if (applicationStr.empty() && IsWindows)
 			{
 				const tchar* extPos = nullptr;
-				fullCommandLine.Contains(TC(".exe"), true, &extPos);
+				Contains(fullCommandLine.data(),TC(".exe"), true, &extPos);
 				UBA_ASSERT(extPos);
-				searchOffset = u32(extPos - fullCommandLine.data);
+				searchOffset = u32(extPos - fullCommandLine.data());
 			}
-			const tchar* secondParamStart = fullCommandLine.First(' ', searchOffset);
+			const tchar* secondParamStart = TStrchr(fullCommandLine.data() + searchOffset, ' ');
 			if (!secondParamStart)
 				commandLine = TC("");
 			else
 				commandLine = secondParamStart + 1;
 			if (applicationStr.empty())
-				applicationStr.assign(fullCommandLine.data, u64(secondParamStart - fullCommandLine.data));
+				applicationStr.assign(fullCommandLine.data(), u64(secondParamStart - fullCommandLine.data()));
 		}
 
 		while (*commandLine == ' ')

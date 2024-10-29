@@ -13,14 +13,14 @@ public class UbaDetours : ModuleRules
 		bUseUnity = false;
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"UbaCore"
+			"UbaCore",
+			"OodleDataCompression",
 		});
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
 				"Detours",
-				"OodleDataCompression",
 			});
 
 			PublicSystemLibraries.AddRange(new string[] {

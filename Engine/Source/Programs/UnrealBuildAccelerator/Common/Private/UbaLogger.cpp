@@ -142,19 +142,25 @@ namespace uba
 		constexpr size_t _TRUNCATE = (size_t)-1;
 		#endif
 
-		tchar buffer[1024];
+		tchar buffer[2048];
 		int len = _vsnwprintf_s(buffer, sizeof_array(buffer), _TRUNCATE, format, args);
 		if (len != -1)
 		{
 			Log(type, buffer, u32(len));
+			return;
 		}
-		else
+
+		len = _vsnwprintf_s(buffer, sizeof_array(buffer), 0, format, args);
+		if (len == -1)
 		{
-			Vector<tchar> buf;
-			buf.resize(64 * 1024);
-			_vsnwprintf_s(buf.data(), buf.size(), buf.size(), format, args);
-			Log(type, buf.data(), u32(buf.size()));
+			Error(TC("LogArg failed. bad format"));
+			return;
 		}
+
+		Vector<tchar> buf;
+		buf.resize(len + 1);
+		_vsnwprintf_s(buf.data(), buf.size(), buf.size(), format, args);
+		Log(type, buf.data(), u32(buf.size()));
 	}
 
 	LoggerWithWriter::LoggerWithWriter(LogWriter& writer, const tchar* prefix)
