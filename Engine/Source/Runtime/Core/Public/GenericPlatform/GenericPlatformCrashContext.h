@@ -736,11 +736,18 @@ public:
 		{
 		// Verse runtime errors only halt the Verse runtime itself; they do not result in a crash.
 		// Certain runtime errors may be recoverable from in the future.
-		case ECrashContextType::VerseRuntimeError: [[fallthrough]];
+		case ECrashContextType::VerseRuntimeError:
 		case ECrashContextType::Ensure:
-			return true;
 		case ECrashContextType::Stall:
 			return true;
+
+		case ECrashContextType::Crash:
+		case ECrashContextType::Assert:
+		case ECrashContextType::GPUCrash:
+		case ECrashContextType::Hang:
+		case ECrashContextType::OutOfMemory:
+		case ECrashContextType::AbnormalShutdown:
+		case ECrashContextType::Max:
 		default:
 			return false;
 		}

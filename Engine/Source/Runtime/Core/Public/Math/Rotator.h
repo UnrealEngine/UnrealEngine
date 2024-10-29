@@ -778,6 +778,7 @@ FORCEINLINE T TRotator<T>::GetComponentForAxis(EAxis::Type Axis) const
 		return Pitch;
 	case EAxis::Z:
 		return Yaw;
+	case EAxis::None:
 	default:
 		return 0.f;
 	}
@@ -796,6 +797,9 @@ FORCEINLINE void TRotator<T>::SetComponentForAxis(EAxis::Type Axis, T Component)
 		break;
 	case EAxis::Z:
 		Yaw = Component;
+		break;
+	case EAxis::None:
+	default:
 		break;
 	}
 }

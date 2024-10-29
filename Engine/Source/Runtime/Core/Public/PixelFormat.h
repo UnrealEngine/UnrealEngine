@@ -269,6 +269,7 @@ ENUM_CLASS_FLAGS(EPixelFormatCapabilities);
 
 static inline bool IsETCBlockCompressedPixelFormat(EPixelFormat PixelFormat)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (PixelFormat)
 	{
 	case PF_ETC2_RGB:
@@ -277,11 +278,13 @@ static inline bool IsETCBlockCompressedPixelFormat(EPixelFormat PixelFormat)
 	case PF_ETC2_RG11_EAC:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
 FORCEINLINE bool IsASTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (PixelFormat)
 	{
 	case PF_ASTC_4x4:
@@ -303,10 +306,12 @@ FORCEINLINE bool IsASTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 	default:
 		return false;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 }
 
 static inline bool IsBlockCompressedFormat(EPixelFormat Format)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)
 	{
 	case PF_DXT1:
@@ -318,6 +323,7 @@ static inline bool IsBlockCompressedFormat(EPixelFormat Format)
 	case PF_BC7:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
@@ -331,6 +337,7 @@ FORCEINLINE bool IsHDR(EPixelFormat PixelFormat)
 
 FORCEINLINE bool IsInteger(EPixelFormat PixelFormat)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (PixelFormat)
 	{
 	case PF_R32_UINT:
@@ -352,12 +359,14 @@ FORCEINLINE bool IsInteger(EPixelFormat PixelFormat)
 	case PF_R16G16_SINT:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
 // IsFloatFormat does not include all floating point formats; see also IsHDR
 static bool IsFloatFormat(EPixelFormat Format)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)
 	{
 	case PF_A32B32G32R32F:
@@ -372,11 +381,13 @@ static bool IsFloatFormat(EPixelFormat Format)
 	case PF_FloatR11G11B10:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
 FORCEINLINE bool IsDepthOrStencilFormat(EPixelFormat Format)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)
 	{
 	case PF_D24:
@@ -386,22 +397,26 @@ FORCEINLINE bool IsDepthOrStencilFormat(EPixelFormat Format)
 	case PF_R32_FLOAT:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
 FORCEINLINE bool IsStencilFormat(EPixelFormat Format)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)
 	{
 	case PF_DepthStencil:
 	case PF_X24_G8:
 		return true;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	return false;
 }
 
 FORCEINLINE bool IsDXTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (PixelFormat)
 	{
 	case PF_DXT1:
@@ -415,6 +430,7 @@ FORCEINLINE bool IsDXTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 	default:
 		return false;
 	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 }
 
 FORCEINLINE bool RequiresBlock4Alignment(EPixelFormat PixelFormat)

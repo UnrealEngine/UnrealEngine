@@ -37,6 +37,7 @@ inline const TCHAR* LexToString(EQueuedWorkPriority Priority)
 		return TEXT("Low");
 	case EQueuedWorkPriority::Lowest:
 		return TEXT("Lowest");
+	case EQueuedWorkPriority::Count:
 	default:
 		check(false);
 		return TEXT("Unknown");

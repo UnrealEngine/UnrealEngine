@@ -698,6 +698,7 @@ FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView
 			case EMemberType::VerseValueArray:			Dispatcher.HandleVerseValueArray(*(TArray<Verse::VValue>*)MemberPtr, FMemberId(DebugIdx), Origin);
 			break;
 #endif
+			case EMemberType::Count:
 			default:									LogIllegalTypeFatal(Member.Type, DebugIdx, Instance);
 			return;
 			}

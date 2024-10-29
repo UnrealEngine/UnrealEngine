@@ -1922,6 +1922,7 @@ public:
 	{
 		if (const EName* TagType = Tag.Type.ToEName(); TagType && Tag.Type.GetNumber() == NAME_NO_NUMBER_INTERNAL)
 		{
+			PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 			switch (*TagType)
 			{
 			case NAME_Int8Property:
@@ -1985,6 +1986,7 @@ public:
 				// We didn't convert it
 				break;
 			}
+			PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 		}
 
 		return EConvertFromTypeResult::UseSerializeItem;

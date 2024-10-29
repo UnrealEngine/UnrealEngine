@@ -657,6 +657,7 @@ inline TVector<T> TMatrix<T>::GetScaledAxis(EAxis::Type InAxis) const
 	case EAxis::Z:
 		return TVector<T>(M[2][0], M[2][1], M[2][2]);
 
+	case EAxis::None:
 	default:
 		ensure(0);
 		return TVector<T>::ZeroVector;

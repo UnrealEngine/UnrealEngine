@@ -138,6 +138,8 @@ struct ECollectionShareType
 			return NSLOCTEXT("ECollectionShareType", "CST_Private_Description", "Private. This collection is only visible to you.");
 		case CST_Shared:
 			return NSLOCTEXT("ECollectionShareType", "CST_Shared_Description", "Shared. This collection is visible to everyone.");
+		case CST_System:
+		case CST_All:
 		default:
 			break;
 		}
@@ -154,6 +156,8 @@ struct ECollectionShareType
 			return FName(*FString::Printf(TEXT("ContentBrowser.Private%s"), InSizeSuffix));
 		case CST_Shared:
 			return FName(*FString::Printf(TEXT("ContentBrowser.Shared%s"), InSizeSuffix));
+		case CST_System:
+		case CST_All:
 		default:
 			break;
 		}

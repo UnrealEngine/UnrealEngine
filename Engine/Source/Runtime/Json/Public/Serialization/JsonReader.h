@@ -111,6 +111,11 @@ public:
 					ReadWasSuccess = ReadNextObjectValue( /*OUT*/ CurrentToken );
 					break;
 
+				case EJson::None:
+				case EJson::Null:
+				case EJson::String:
+				case EJson::Number:
+				case EJson::Boolean:
 				default:
 					ReadWasSuccess = ReadStart( /*OUT*/ CurrentToken );
 					break;

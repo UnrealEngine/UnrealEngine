@@ -1952,6 +1952,7 @@ FORCEINLINE T TVector<T>::GetComponentForAxis(EAxis::Type Axis) const
         return Y;
     case EAxis::Z:
         return Z;
+	case EAxis::None:
     default:
         return 0.f;
     }
@@ -1971,6 +1972,9 @@ FORCEINLINE void TVector<T>::SetComponentForAxis(EAxis::Type Axis, T Component)
     case EAxis::Z:
         Z = Component;
         break;
+	case EAxis::None:
+	default:
+		break;
     }
 }
 

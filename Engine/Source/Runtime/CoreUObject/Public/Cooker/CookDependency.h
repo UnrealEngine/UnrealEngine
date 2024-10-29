@@ -421,6 +421,7 @@ inline FCbFieldViewIterator FCookDependency::GetFunctionArgs() const
 
 inline FName FCookDependency::GetPackageName() const
 {
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (GetType())
 	{
 	case ECookDependency::TransitiveBuild:
@@ -430,6 +431,7 @@ inline FName FCookDependency::GetPackageName() const
 	default:
 		return NAME_None;
 	};
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 }
 
 inline bool FCookDependency::IsAlsoAddRuntimeDependency() const
@@ -523,6 +525,7 @@ inline bool FCookDependency::operator<(const FCookDependency& Other) const
 			return false; // equal
 		}
 		return ARFilterLessThan(*ARFilter, *Other.ARFilter);
+	case ECookDependency::Count:
 	default:
 		checkNoEntry();
 		return false;
@@ -598,6 +601,7 @@ inline bool FCookDependency::operator==(const FCookDependency& Other) const
 
 		return ARFilterEqual(*ARFilter, *Other.ARFilter);
 	}
+	case ECookDependency::Count:
 	default:
 		checkNoEntry();
 		return false;

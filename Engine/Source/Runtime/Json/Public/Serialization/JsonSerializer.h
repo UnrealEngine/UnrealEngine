@@ -98,6 +98,11 @@ public:
 		case EJson::Array:
 			OutValue = MakeShared<FJsonValueArray>(State.Array);
 			break;
+		case EJson::None:
+		case EJson::Null:
+		case EJson::String:
+		case EJson::Number:
+		case EJson::Boolean:
 		default:
 			// FIXME: would be nice to handle non-composite root values but StackState Deserialize just drops them on the floor
 			return false;
@@ -548,6 +553,7 @@ private:
 				}
 				break;
 
+			case EJson::None:
 			default: 
 				UE_LOG(LogJson, Fatal,TEXT("Could not print Json Value, unrecognized type."));
 			}
