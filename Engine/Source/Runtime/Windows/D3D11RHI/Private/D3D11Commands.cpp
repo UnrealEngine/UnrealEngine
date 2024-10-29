@@ -1696,7 +1696,7 @@ void FD3D11GPUFence::Clear()
 
 bool FD3D11GPUFence::Poll() const
 {
-	return !Event || Event->IsComplete();
+	return Event && Event->IsComplete();
 }
 
 void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const

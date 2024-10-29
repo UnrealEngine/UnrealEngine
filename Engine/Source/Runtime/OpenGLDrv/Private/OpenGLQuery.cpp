@@ -746,7 +746,7 @@ void FOpenGLGPUFence::Clear()
 
 bool FOpenGLGPUFence::Poll() const
 {
-	return !Event || Event->IsComplete();
+	return Event && Event->IsComplete();
 }
 
 void FOpenGLGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
