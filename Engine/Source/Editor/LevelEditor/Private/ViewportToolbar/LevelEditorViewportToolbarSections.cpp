@@ -2006,6 +2006,7 @@ FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu()
 								FToolMenuEntry& MaximizeRestoreEntry =
 									InnerSection.AddMenuEntry("MaximizeRestore", Label, Tooltip, Icon, Action);
 								MaximizeRestoreEntry.SetShowInToolbarTopLevel(true);
+								MaximizeRestoreEntry.ToolBarData.ResizeParams.AllowClipping = false;
 								MaximizeRestoreEntry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
 							}
 						)
@@ -2016,6 +2017,7 @@ FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu()
 	);
 
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.AllowClipping = false;
 	Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
 
 	return Entry;
@@ -2498,12 +2500,12 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 	);
 }
 
-FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu()
+FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu(int32 InClippingPriority)
 {
-	return FToolMenuEntry::InitDynamicEntry(
+	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
 		"DynamicCameraOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InDynamicSection) -> void
+			[InClippingPriority](FToolMenuSection& InDynamicSection) -> void
 			{
 				if (ULevelViewportContext* const LevelViewportContext =
 						InDynamicSection.FindContext<ULevelViewportContext>())
@@ -2522,7 +2524,7 @@ FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu()
 						}
 					);
 
-					InDynamicSection.AddSubMenu(
+					FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 						"CameraOptions",
 						Label,
 						LOCTEXT("CameraSubmenuTooltip", "Camera options"),
@@ -2535,10 +2537,13 @@ FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu()
 						false,
 						Icon
 					);
+					Entry.ToolBarData.ResizeParams.ClippingPriority = InClippingPriority;
 				}
 			}
 		)
 	);
+
+	return Entry;
 }
 
 } // namespace UE::LevelEditor

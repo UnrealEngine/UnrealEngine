@@ -1963,6 +1963,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry TransformsSubmenu = UE::UnrealEd::CreateViewportToolbarTransformsSection();
 					TransformsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					TransformsSubmenu.ToolBarData.ResizeParams.ClippingPriority = 1000;
 					LeftSection.AddEntry(TransformsSubmenu);
 				}
 
@@ -1970,6 +1971,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
 					SnappingSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					SnappingSubmenu.ToolBarData.ResizeParams.ClippingPriority = 900;
 					LeftSection.AddEntry(SnappingSubmenu);
 				}
 			}
@@ -2007,7 +2009,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
 					UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 
-					FToolMenuEntry CameraSubmenu = UE::LevelEditor::CreateLevelViewportToolbarCameraSubmenu();
+					constexpr uint16 ResizePriority = 800;
+					FToolMenuEntry CameraSubmenu = UE::LevelEditor::CreateLevelViewportToolbarCameraSubmenu(ResizePriority);
 					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(CameraSubmenu);
 				}
@@ -2041,7 +2044,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 					// Create and add the submenu entry to make the menu we just created and extended appear in the
 					// viewport toolbar itself.
-					FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
+					constexpr uint16 ResizePriority = 800;
+					FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu(ResizePriority);
 					ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(ViewModesSubmenu);
 				}
@@ -2061,6 +2065,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 					FToolMenuEntry ShowSubmenu = UE::LevelEditor::CreateViewportToolbarShowSubmenu();
 					ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					ShowSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 					RightSection.AddEntry(ShowSubmenu);
 				}
 
@@ -2068,6 +2073,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry PerfSubmenu = UE::LevelEditor::CreateViewportToolbarPerformanceAndScalabilitySubmenu();
 					PerfSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					PerfSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 					RightSection.AddEntry(PerfSubmenu);
 				}
 
@@ -2075,6 +2081,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry SettingsSubmenu = UE::LevelEditor::CreateLevelEditorViewportToolbarSettingsSubmenu();
 					SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					SettingsSubmenu.ToolBarData.ResizeParams.ClippingPriority = 1000;
 					RightSection.AddEntry(SettingsSubmenu);
 				}
 
@@ -2082,6 +2089,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry ViewportSizingSubmenu = UE::LevelEditor::CreateLevelEditorViewportToolbarViewportSizingSubmenu();
 					ViewportSizingSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					ViewportSizingSubmenu.ToolBarData.ResizeParams.AllowClipping = false;
 					RightSection.AddEntry(ViewportSizingSubmenu);
 				}
 			}

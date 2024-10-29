@@ -60,7 +60,7 @@ UNREALED_API void PopulateViewModesMenu(UToolMenu* InMenu);
 UNREALED_API UUnrealEdViewportToolbarContext* CreateViewportToolbarDefaultContext(const TWeakPtr<SEditorViewport>& InViewport
 );
 
-UNREALED_API FToolMenuEntry CreateViewportToolbarViewModesSubmenu();
+UNREALED_API FToolMenuEntry CreateViewportToolbarViewModesSubmenu(int32 InClippingPriority = 0);
 
 DECLARE_DELEGATE_TwoParams(FRotationGridCheckboxListExecuteActionDelegate, int, ERotationGridMode);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRotationGridCheckboxListIsCheckedDelegate, int, ERotationGridMode);

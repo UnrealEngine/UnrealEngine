@@ -1698,13 +1698,13 @@ UUnrealEdViewportToolbarContext* CreateViewportToolbarDefaultContext(const TWeak
 	return ContextObject;
 }
 
-FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
+FToolMenuEntry CreateViewportToolbarViewModesSubmenu(int32 InClippingPriority)
 {
 	// This has to be a dynamic entry for the ViewModes submenu's label to be able to access the context.
 	return FToolMenuEntry::InitDynamicEntry(
 		"DynamicViewModes",
 		FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InDynamicSection) -> void
+			[InClippingPriority](FToolMenuSection& InDynamicSection) -> void
 			{
 				// Base the label on the current view mode.
 				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
@@ -1727,7 +1727,7 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
 					);
 				}
 
-				InDynamicSection.AddSubMenu(
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"ViewModes",
 					LabelAttribute,
 					LOCTEXT("ViewModesSubmenuTooltip", "View mode settings for the current viewport."),
@@ -1740,6 +1740,7 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
 					false,
 					IconAttribute
 				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = InClippingPriority;
 			}
 		)
 	);
@@ -3077,6 +3078,7 @@ FToolMenuEntry CreateScalabilitySubmenu()
 				if (UE::UnrealEd::IsScalabilityWarningVisible())
 				{
 					ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
+					ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = false;
 				}
 			}
 		)
@@ -3318,6 +3320,7 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 					if (!EditorViewport->IsRealtime())
 					{
 						ToggleRealtime.StyleNameOverride = "ViewportToolbarWarning";
+						ToggleRealtime.ToolBarData.ResizeParams.AllowClipping = false;
 					}
 				}
 
