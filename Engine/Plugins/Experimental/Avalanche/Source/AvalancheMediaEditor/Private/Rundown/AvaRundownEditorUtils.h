@@ -107,4 +107,9 @@ namespace UE::AvaRundownEditor::Utils
 	TArray<TSharedPtr<FAvaRundownManagedInstance>> GetManagedInstancesForPage(const UAvaRundown* InRundown, const FAvaRundownPage& InPage);
 	bool MergeDefaultRemoteControlValues(const TArray<TSharedPtr<FAvaRundownManagedInstance>>& InManagedInstances, FAvaPlayableRemoteControlValues& OutMergedValues);
 	EAvaPlayableRemoteControlChanges UpdateDefaultRemoteControlValues(UAvaRundown* InRundown, const TArray<int32>& InSelectedPageIds);
+	
+	/**
+     * Utility function to force update the page summary from the controller values. 
+     */
+    bool ForceUpdatePageSummary(int32 InPageId, UAvaRundown* InRundown);
 }

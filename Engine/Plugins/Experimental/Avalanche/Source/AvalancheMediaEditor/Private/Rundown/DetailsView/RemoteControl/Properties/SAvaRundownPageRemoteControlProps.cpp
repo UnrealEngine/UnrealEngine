@@ -327,42 +327,7 @@ void SAvaRundownPageRemoteControlProps::OnRemoteControlExposedPropertiesModified
 
 	if (const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
 	{
-		bool bModified = false;
-
-		for (const FGuid& Id : InModifiedProperties)
-		{
-			if (const TSharedPtr<FRemoteControlEntity> Entity = InPreset->GetExposedEntity<FRemoteControlEntity>(Id).Pin())
-			{
-				FAvaPlayableRemoteControlValue EntityValue;
-
-				{
-					using namespace UE::AvaPlayableRemoteControl;
-					if (const EAvaPlayableRemoteControlResult Result = GetValueOfEntity(Entity, EntityValue.Value); Failed(Result))
-					{
-						UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to get value of entity \"%s\": %s"),
-							*Entity->GetLabel().ToString(), *EnumToString(Result));
-						continue;
-					}
-				}
-				
-				const FAvaPlayableRemoteControlValue* StoredEntityValue = GetSelectedPageEntityValue(Entity);
-
-				if (StoredEntityValue && StoredEntityValue->IsSameValueAs(EntityValue))
-				{
-					continue;	// Skip if value is identical.
-				}
-
-				if (!SetSelectedPageEntityValue(Entity, EntityValue))
-				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to set page entity value for: \"%s\""), *Entity->GetLabel().ToString());
-					continue;
-				}
-
-				bModified = true;
-			}
-		}
-
-		if (bModified)
+		if (SaveRemoteControlEntitiesToPage(InPreset, InModifiedProperties, RundownEditor->GetRundown(), ActivePageId))
 		{
 			RundownEditor->MarkAsModified();
 		}
@@ -509,6 +474,51 @@ bool SAvaRundownPageRemoteControlProps::SetSelectedPageEntityValue(const TShared
 const TArray<FAvaRundownRCPropertyItemPtr> SAvaRundownPageRemoteControlProps::GetSelectedPropertyItems() const
 {
 	return PropertyContainer->GetSelectedItems();
+}
+
+bool SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(const URemoteControlPreset* InPreset, const TSet<FGuid>& InPropertyIds, UAvaRundown* InRundown, int32 InPageId)
+{
+	using namespace UE::AvaPlayableRemoteControl;
+	
+	if (!IsValid(InPreset) || InPageId == FAvaRundownPage::InvalidPageId || !InRundown)
+	{
+		return false;
+	}
+
+	const FAvaRundownPage& Page = InRundown->GetPage(InPageId);
+
+	bool bModified = false;
+
+	for (const FGuid& Id : InPropertyIds)
+	{
+		if (const TSharedPtr<const FRemoteControlEntity> Entity = InPreset->GetExposedEntity<const FRemoteControlEntity>(Id).Pin())
+		{
+			FAvaPlayableRemoteControlValue EntityValue;
+			
+			if (const EAvaPlayableRemoteControlResult Result = GetValueOfEntity(Entity, EntityValue.Value); Failed(Result))
+			{
+				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to get value of entity \"%s\": %s"),
+					*Entity->GetLabel().ToString(), *EnumToString(Result));
+				continue;
+			}
+			
+			const FAvaPlayableRemoteControlValue* StoredEntityValue = Page.GetRemoteControlEntityValue(Entity->GetId());
+
+			if (StoredEntityValue && StoredEntityValue->IsSameValueAs(EntityValue))
+			{
+				continue;	// Skip if value is identical.
+			}
+			
+			if (!InRundown->SetRemoteControlEntityValue(InPageId, Entity->GetId(), EntityValue))
+			{
+				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to set page entity value for: \"%s\""), *Entity->GetLabel().ToString());
+				continue;
+			}
+
+			bModified = true;
+		}
+	}
+	return bModified;
 }
 
 TSharedPtr<FAvaRundownPageRCPropsNotifyHook> SAvaRundownPageRemoteControlProps::GetNotifyHook() const

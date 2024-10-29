@@ -4,9 +4,11 @@
 #include "AvaRundownRCControllerItem.h"
 #include "Controller/RCController.h"
 #include "IAvaMediaEditorModule.h"
+#include "Playable/AvaPlayableRemoteControl.h"
 #include "Rundown/AvaRundownCommands.h"
 #include "Rundown/AvaRundownEditor.h"
 #include "Rundown/AvaRundownPage.h"
+#include "Rundown/DetailsView/RemoteControl/Properties/SAvaRundownPageRemoteControlProps.h"
 #include "SAvaRundownRCControllerPanel.h"
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
@@ -168,8 +170,15 @@ bool FAvaRundownPageControllerContextMenu::HasValidSelectedItems() const
 
 void FAvaRundownPageControllerContextMenu::ResetValuesToDefaults(const bool bInUseTemplateValues)
 {
-	UAvaRundown* const Rundown = GetContextRundown();
+	const TSharedPtr<FAvaRundownEditor> RundownEditor = CurrentContext.IsValid() ? CurrentContext->GetRundownEditor() : nullptr;
+	UAvaRundown* const Rundown = RundownEditor.IsValid() ? RundownEditor->GetRundown() : nullptr;
 	if (!IsValid(Rundown))
+	{
+		return;
+	}
+
+	const FAvaRundownPage& Page = Rundown->GetPage(CurrentContext->GetRundownPageId());
+	if (!Page.IsValidPage())
 	{
 		return;
 	}
@@ -177,17 +186,51 @@ void FAvaRundownPageControllerContextMenu::ResetValuesToDefaults(const bool bInU
 	FScopedTransaction Transaction(LOCTEXT("ResetControllerValuesTransaction", "Reset RC Controller Values"));
 	Rundown->Modify();
 
+	bool bControllerValueModified = false;
+	
 	TArray<TWeakPtr<FAvaRundownRCControllerItem>> SelectedControllerItems = GetSelectedControllerItems();
 	for (const TWeakPtr<FAvaRundownRCControllerItem>& ControllerItemWeak : SelectedControllerItems)
 	{
-		if (TSharedPtr<FAvaRundownRCControllerItem> ControllerItem = ControllerItemWeak.Pin())
+		if (const TSharedPtr<FAvaRundownRCControllerItem> ControllerItem = ControllerItemWeak.Pin())
 		{
-			const URCController* const Controller = ControllerItem->GetController();
+			URCController* const Controller = ControllerItem->GetController();
 			if (IsValid(Controller))
 			{
-				Rundown->ResetRemoteControlControllerValue(CurrentContext->GetRundownPageId()
-					, Controller->Id, bInUseTemplateValues, /*bInIsDefault=*/false);
+				const EAvaPlayableRemoteControlChanges Changes = Rundown->ResetRemoteControlControllerValue(
+					CurrentContext->GetRundownPageId(), Controller->Id, bInUseTemplateValues, /*bInIsDefault=*/false);
+
+				if (Changes != EAvaPlayableRemoteControlChanges::None)
+				{
+					RundownEditor->MarkAsModified();
+					
+					// Apply the reset controller values from the page to the RCP so it updates the behaviors (and controlled entities).
+					using namespace UE::AvaPlayableRemoteControl;
+					if (const FAvaPlayableRemoteControlValue* ControllerValue = Page.GetRemoteControlValues().GetControllerValue(Controller->Id))
+					{
+						// This will execute the behaviours.
+						if (SetValueOfController(Controller, ControllerValue->Value) == EAvaPlayableRemoteControlResult::Completed)
+						{
+							bControllerValueModified = true;
+							
+							// Read values of the controlled entities and save that back in the page.
+							if (const URemoteControlPreset* Preset = Controller->PresetWeakPtr.Get())
+							{
+								TSet<FGuid> EntityIds;
+								GetEntitiesControlledByController(Preset, Controller, EntityIds);
+								SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(Preset, EntityIds, Rundown, CurrentContext->GetRundownPageId());
+							}
+						}
+					}
+				}
 			}
+		}
+	}
+
+	if (bControllerValueModified)
+	{
+		if (const TSharedPtr<SAvaRundownRCControllerPanel> ControllerListWidget = CurrentContext->GetControllerListWidget())
+		{
+			ControllerListWidget->UpdatePageSummary(true);
 		}
 	}
 }

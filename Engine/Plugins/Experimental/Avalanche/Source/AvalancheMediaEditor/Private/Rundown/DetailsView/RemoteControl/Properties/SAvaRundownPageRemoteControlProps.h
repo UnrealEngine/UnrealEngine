@@ -21,6 +21,7 @@ class ITableRow;
 class SAvaRundownPageRemoteControlProps;
 class STableViewBase;
 class SWidget;
+class UAvaRundown;
 class URemoteControlPreset;
 struct FAvaPlayableRemoteControlValue;
 struct FAvaRundownPage;
@@ -75,6 +76,15 @@ public:
 	const TArray<FAvaRundownRCPropertyItemPtr> GetSelectedPropertyItems() const;
 	
 	TSharedPtr<FAvaRundownPageRCPropsNotifyHook> GetNotifyHook() const;
+
+	/**
+	 * Utility to save the given Preset's Entities to the given page's property.
+	 * @param InPreset Source Preset the entity values are read from.
+	 * @param InEntityIds Set of entity ids to read from the given preset and save to the given page.
+	 * @param InRundown Rundown.
+	 * @param InPageId Page Id to save the value to.
+	 */
+	static bool SaveRemoteControlEntitiesToPage(const URemoteControlPreset* InPreset, const TSet<FGuid>& InEntityIds, UAvaRundown* InRundown, int32 InPageId);
 
 private:
 	static FAvaRundownRCPropertyHeaderRowExtensionDelegate HeaderRowExtensionDelegate;

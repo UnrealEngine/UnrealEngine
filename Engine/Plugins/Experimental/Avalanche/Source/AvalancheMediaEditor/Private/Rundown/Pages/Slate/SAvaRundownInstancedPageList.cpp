@@ -1490,7 +1490,13 @@ void SAvaRundownInstancedPageList::ResetPagesToDefaults(bool bInResetToTemplate)
 
 		for (int32 PageId : SelectedPageIds)
 		{
-			Rundown->ResetRemoteControlValues(PageId, bInResetToTemplate, /*bInIsDefault=*/false);
+			const EAvaPlayableRemoteControlChanges Changes =
+				Rundown->ResetRemoteControlValues(PageId, bInResetToTemplate, /*bInIsDefault=*/false);
+
+			if (EnumHasAnyFlags(Changes, EAvaPlayableRemoteControlChanges::ControllerValues))
+			{
+				UE::AvaRundownEditor::Utils::ForceUpdatePageSummary(PageId, Rundown);
+			}
 		}
 	}
 }

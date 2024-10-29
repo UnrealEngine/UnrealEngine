@@ -53,6 +53,8 @@ public:
 
 	const TArray<FAvaRundownRCControllerItemPtr> GetSelectedControllerItems() const;
 
+	void UpdatePageSummary(bool bInIsPresetChanged);
+
 private:
 	static FAvaRundownRCControllerHeaderRowExtensionDelegate HeaderRowExtensionDelegate;
 	static TMap<FName, TArray<FAvaRundownRCControllerTableRowExtensionDelegate>> TableRowExtensionDelegates;
@@ -72,7 +74,6 @@ private:
 
 	const FAvaPlayableRemoteControlValue* GetSelectedPageControllerValue(const URCVirtualPropertyBase* InController) const;
 	bool SetSelectedPageControllerValue(const URCVirtualPropertyBase* InController, const FAvaPlayableRemoteControlValue& InValue) const;
-	void UpdatePageSummary(bool bInIsPresetChanged);
 
 	UAvaRundown* GetRundown() const;
 	const FAvaRundownPage& GetActivePage(const UAvaRundown* InRundown) const;

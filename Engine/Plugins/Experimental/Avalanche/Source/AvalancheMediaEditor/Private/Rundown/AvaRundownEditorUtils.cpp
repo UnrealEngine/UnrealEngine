@@ -12,6 +12,7 @@
 #include "IContentBrowserSingleton.h"
 #include "JsonObjectConverter.h"
 #include "Misc/PathViews.h"
+#include "RCVirtualProperty.h"
 #include "Rundown/AvaRundown.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 #include "StructDeserializer.h"
@@ -630,6 +631,62 @@ EAvaPlayableRemoteControlChanges UE::AvaRundownEditor::Utils::UpdateDefaultRemot
 		}
 	}
 	return Changes;
+}
+
+// Todo: merge with FAvaRundownPage::UpdatePageSummary(InRundown).
+// This will also be needed for rundown server.
+// It would need to add a "force update" parameter.
+bool UE::AvaRundownEditor::Utils::ForceUpdatePageSummary(int32 InPageId, UAvaRundown* InRundown)
+{
+	FAvaRundownPage& Page = InRundown ? InRundown->GetPage(InPageId) : FAvaRundownPage::NullPage;
+	if (!Page.IsValidPage())
+	{
+		return false;
+	}
+
+	// Important: the managed instance cache is used by the page details panel, which assumes the instances it holds
+	// for the current page are not modified by something else.
+	// This is why we need to backup the controllers and restore them at the end of the function. 
+	const TArray<TSharedPtr<FAvaRundownManagedInstance>> ManagedInstances = GetManagedInstancesForPage(InRundown, Page);
+	TArray<const URemoteControlPreset*> Presets;
+	Presets.Reserve(ManagedInstances.Num());
+
+	FAvaPlayableRemoteControlValues AllControllerValuesBackup;
+	
+	for (const TSharedPtr<FAvaRundownManagedInstance>& Instance : ManagedInstances)
+	{
+		if (URemoteControlPreset* Preset = Instance->GetRemoteControlPreset())
+		{
+			// Backup controllers
+			for (const URCVirtualPropertyBase* Controller : Preset->GetControllers())
+			{
+				if (!AllControllerValuesBackup.SetControllerValue(Controller->Id, Preset, /*bInIsDefault*/ false))
+				{
+					// Don't risk stomping preset controllers.
+					UE_LOG(LogAvaRundown, Error, TEXT("Unable to backup preset controllers. Aborting page summary update."));
+					return false;
+				}
+			}
+			
+			// Apply page controller value to preset without running the behaviors. We only care about controllers for page summary. 
+			Page.GetRemoteControlValues().ApplyControllerValuesToRemoteControlPreset(Preset, /*bInForceDisableBehaviors*/ true);
+			
+			Presets.Add(Preset);
+		}
+	}
+
+	const bool bSummaryUpdated = Page.UpdatePageSummary(Presets, /*bInIsPresetChanged*/ true);
+
+	// Restore managed instances controllers
+	for (const TSharedPtr<FAvaRundownManagedInstance>& Instance : ManagedInstances)
+	{
+		if (URemoteControlPreset* Preset = Instance->GetRemoteControlPreset())
+		{
+			AllControllerValuesBackup.ApplyControllerValuesToRemoteControlPreset(Preset, /*bInForceDisableBehaviors*/ true);
+		}
+	}
+
+	return bSummaryUpdated;
 }
 
 #undef LOCTEXT_NAMESPACE
