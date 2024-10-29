@@ -57,7 +57,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 				LOCTEXT(
 					"LocalTransformsInEachLocalSpaceTooltip", "When multiple objects are selected, whether or not to transform each invidual object along its own local transform space."
 				),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.LocalTransformsInEachLocalSpace"),
 				Action,
 				EUserInterfaceActionType::ToggleButton
 			);
@@ -94,7 +94,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 					"RestoreCoordinateSpaceOnSwitchTooltip",
 					"Whether to restore the coordinate space when changing Widget Modes in the Viewport."
 				),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RestoreCoordinateSpaceOnSwitch"),
 				Action,
 				EUserInterfaceActionType::ToggleButton
 			);
@@ -132,7 +132,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 				"OnlySelectRigControls",
 				LOCTEXT("OnlySelectRigControlsLabel", "Select Only Control Rig Controls"),
 				LOCTEXT("OnlySelectRigControlsTooltip", "Whether or not only Rig Controls can be selected."),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.OnlySelectRigControls"),
 				Action,
 				EUserInterfaceActionType::ToggleButton
 			);

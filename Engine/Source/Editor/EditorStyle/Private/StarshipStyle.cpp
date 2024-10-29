@@ -4520,6 +4520,12 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 			new IMAGE_BRUSH_SVG("Starship/Common/transform-local", Icon16x16));
 		Set("EditorViewport.RelativeCoordinateSystem_Parent",
 			new CORE_IMAGE_BRUSH_SVG("Starship/Common/ParentHierarchy", Icon16x16));
+		Set("EditorViewport.RestoreCoordinateSpaceOnSwitch",
+			new IMAGE_BRUSH_SVG("Starship/EditorViewport/RestoreCoordinateSpace_16", Icon16x16));
+		Set("EditorViewport.LocalTransformsInEachLocalSpace",
+			new IMAGE_BRUSH_SVG("Starship/EditorViewport/LocalTransformsLocalSpace_16", Icon16x16));
+		Set("EditorViewport.OnlySelectRigControls",
+			new IMAGE_BRUSH_SVG("Starship/Animation/AnimationSelectOnlyControlRig_16", Icon16x16));
 
 		Set( "EditorViewport.CamSpeedSetting", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/camera", Icon16x16) );
 		
