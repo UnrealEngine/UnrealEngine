@@ -303,6 +303,16 @@ void FNiagaraDistributionRangeFloat::InitConstant(float Value)
 #endif
 }
 
+void FNiagaraDistributionRangeFloat::InitRange(float MinValue, float MaxValue)
+{
+	Mode = ENiagaraDistributionMode::UniformRange;
+	Min = MinValue;
+	Max = MaxValue;
+#if WITH_EDITORONLY_DATA
+	ChannelConstantsAndRanges = TArray<float>({ MinValue, MaxValue });
+#endif
+}
+
 FNiagaraStatelessRangeFloat FNiagaraDistributionRangeFloat::CalculateRange(const float Default) const
 {
 	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeFloat(Min, Min) : FNiagaraStatelessRangeFloat(Min, Max);
@@ -690,6 +700,19 @@ bool FNiagaraDistributionRangeFloat::SerializeFromMismatchedTag(const struct FPr
 		float Value;
 		Slot << Value;
 		*this = FNiagaraDistributionRangeFloat(Value);
+		return true;
+	}
+
+	return false;
+}
+
+bool FNiagaraDistributionRangeVector2::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.GetType().IsStruct(NAME_Vector2f))
+	{
+		FVector2f Value;
+		Slot << Value;
+		*this = FNiagaraDistributionRangeVector2(Value);
 		return true;
 	}
 

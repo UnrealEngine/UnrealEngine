@@ -12,27 +12,31 @@ float3 ShapeLocation_GetLocation(inout FStatelessParticle Particle)
 	BRANCH
 	if ( ShapeLocation_Mode.x == 0 )
 	{
-		const float3 BoxScale = ShapeLocation_Parameters0.xyz;
-		const float3 BoxBias = ShapeLocation_Parameters1.xyz;
+		const float3 BoxSize = ShapeLocation_Parameters0.xyz;
 		const bool bOnSurface = ShapeLocation_Mode.y == 1;
-		const float SurfaceScale = ShapeLocation_Parameters0.w;
-		const float SurfaceBias = ShapeLocation_Parameters1.w;
 
-		const float3 P0 = RandomFloat3(0);
+		const float3 P0 = RandomFloat3(0) - 0.5f;
 		if (bOnSurface)
 		{
-			//-TODO: This isn't quite what we want
-			const float3 L0 = round(P0);
-			const uint S = RandomUInt(1) % 3;
+			const float3 FaceDirA[] = { float3(0.0f, 1.0f, 0.0f), float3( 0.0f, 1.0f, 0.0f), float3(0.0f, 0.0f, 1.0f), float3(0.0f, 0.0f, 1.0f), float3(1.0f, 0.0f, 0.0f), float3(1.0f, 0.0f, 0.0f) };
+			const float3 FaceDirB[] = { float3(0.0f, 0.0f, 1.0f), float3( 0.0f, 0.0f, 1.0f), float3(1.0f, 0.0f, 0.0f), float3(1.0f, 0.0f, 0.0f), float3(0.0f, 1.0f, 0.0f), float3(0.0f, 1.0f, 0.0f) };
+			const float3 FaceDirC[] = { float3(1.0f, 0.0f, 0.0f), float3(-1.0f, 0.0f, 0.0f), float3(0.0f, 1.0f, 0.0f), float3(0.0f,-1.0f, 0.0f), float3(0.0f, 0.0f, 1.0f), float3(0.0f, 0.0f,-1.0f) };
+			const uint NumFaces = ShapeLocation_Mode.z;
+
+			const float3 Thickness = ShapeLocation_Parameters1.xyz;
+			const float3 LocalBoxSize = BoxSize + (Thickness * P0.z);
+				
+			const uint iAxis = RandomUInt(1) % NumFaces;
 			float3 Location;
-			Location.x = S != 0 ? P0.x : L0.x;
-			Location.y = S != 1 ? P0.y : L0.y;
-			Location.z = S != 2 ? P0.z : L0.z;
-			return (Location * BoxScale + BoxBias) + (P0 * SurfaceScale + SurfaceBias);
+			Location  = LocalBoxSize * FaceDirA[iAxis] * P0.x;
+			Location += LocalBoxSize * FaceDirB[iAxis] * P0.y;
+			Location += LocalBoxSize * FaceDirC[iAxis] * 0.5f;
+				
+			return Location;
 		}
 		else
 		{
-			return P0 * BoxScale + BoxBias;
+			return P0 * BoxSize;
 		}
 	}
 

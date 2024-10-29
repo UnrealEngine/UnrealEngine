@@ -112,6 +112,7 @@ struct FNiagaraDistributionRangeFloat : public FNiagaraDistributionBase
 
 	FNiagaraDistributionRangeFloat() = default;
 	explicit FNiagaraDistributionRangeFloat(float ConstantValue) { InitConstant(ConstantValue); }
+	explicit FNiagaraDistributionRangeFloat(float MinValue, float MaxValue) { InitRange(MinValue, MaxValue); }
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	float Min = 0.0f;
@@ -120,6 +121,7 @@ struct FNiagaraDistributionRangeFloat : public FNiagaraDistributionBase
 	float Max = 0.0f;
 
 	NIAGARA_API void InitConstant(float Value);
+	NIAGARA_API void InitRange(float MinValue, float MaxValue);
 	NIAGARA_API FNiagaraStatelessRangeFloat CalculateRange(const float Default = 0.0f) const;
 
 #if WITH_EDITORONLY_DATA
@@ -154,6 +156,7 @@ struct FNiagaraDistributionRangeVector2 : public FNiagaraDistributionBase
 	virtual void UpdateValuesFromDistribution() override;
 	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec2Def(); }
 #endif
+	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
 
 USTRUCT()
@@ -338,6 +341,15 @@ struct FNiagaraDistributionColor : public FNiagaraDistributionBase
 
 template<>
 struct TStructOpsTypeTraits<FNiagaraDistributionRangeFloat> : public TStructOpsTypeTraitsBase2<FNiagaraDistributionRangeFloat>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+};
+
+template<>
+struct TStructOpsTypeTraits<FNiagaraDistributionRangeVector2> : public TStructOpsTypeTraitsBase2<FNiagaraDistributionRangeVector2>
 {
 	enum
 	{

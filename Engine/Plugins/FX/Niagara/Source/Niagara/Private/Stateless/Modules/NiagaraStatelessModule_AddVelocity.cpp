@@ -13,10 +13,10 @@ void UNiagaraStatelessModule_AddVelocity::BuildEmitterData(const FNiagaraStatele
 	NiagaraStateless::FPhysicsBuildData& PhysicsBuildData = BuildContext.GetTransientBuildData<NiagaraStateless::FPhysicsBuildData>();
 	if (VelocityType == ENSM_VelocityType::Linear)
 	{
-		const FNiagaraStatelessRangeVector3 VelocityRange = LinearVelocityDistribution.CalculateRange(FVector3f::ZeroVector);
+		const FNiagaraStatelessRangeVector3 VelocityRange = BuildContext.ConvertDistributionToRange(LinearVelocityDistribution, FVector3f::ZeroVector);
 		PhysicsBuildData.VelocityCoordinateSpace = CoordinateSpace;
-		PhysicsBuildData.VelocityRange.Min += VelocityRange.Min * LinearVelocityScale;
-		PhysicsBuildData.VelocityRange.Max += VelocityRange.Max * LinearVelocityScale;
+		PhysicsBuildData.VelocityRange = BuildContext.ConvertDistributionToRange(LinearVelocityDistribution, FVector3f::ZeroVector);
+		PhysicsBuildData.LinearVelocityScale = BuildContext.ConvertDistributionToRange(LinearVelocityScale, 1.0f);
 	}
 	else if (VelocityType == ENSM_VelocityType::FromPoint)
 	{
@@ -24,7 +24,7 @@ void UNiagaraStatelessModule_AddVelocity::BuildEmitterData(const FNiagaraStatele
 
 		PhysicsBuildData.bPointVelocity = true;
 		PhysicsBuildData.PointCoordinateSpace = CoordinateSpace;
-		PhysicsBuildData.PointVelocityRange = PointVelocityDistribution.CalculateRange(0.0f);
+		PhysicsBuildData.PointVelocityRange = BuildContext.ConvertDistributionToRange(PointVelocityDistribution, 0.0f);
 		PhysicsBuildData.PointOrigin = PointOrigin;
 	}
 	else if (VelocityType == ENSM_VelocityType::InCone)
@@ -34,7 +34,7 @@ void UNiagaraStatelessModule_AddVelocity::BuildEmitterData(const FNiagaraStatele
 		PhysicsBuildData.bConeVelocity = true;
 		PhysicsBuildData.ConeCoordinateSpace = CoordinateSpace;
 		PhysicsBuildData.ConeQuat = FQuat4f(ConeRotation.Quaternion());
-		PhysicsBuildData.ConeVelocityRange = ConeVelocityDistribution.CalculateRange(0.0f);
+		PhysicsBuildData.ConeVelocityRange = BuildContext.ConvertDistributionToRange(ConeVelocityDistribution, 0.0f);
 		PhysicsBuildData.ConeOuterAngle = ConeAngle;
 		PhysicsBuildData.ConeInnerAngle = InnerCone;
 		PhysicsBuildData.ConeVelocityFalloff = bSpeedFalloffFromConeAxisEnabled ? FMath::Clamp(SpeedFalloffFromConeAxis, 0.0f, 1.0f) : 0.0f;
@@ -49,8 +49,9 @@ void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawD
 		case ENSM_VelocityType::Linear:
 		{
 			const FNiagaraStatelessRangeVector3 VelocityRange = LinearVelocityDistribution.CalculateRange(FVector3f::ZeroVector);
-			const FVector MinDir = FVector(VelocityRange.Min * LinearVelocityScale);
-			const FVector MaxDir = FVector(VelocityRange.Max * LinearVelocityScale);
+			const FNiagaraStatelessRangeFloat LinearVelocityScaleRange = LinearVelocityScale.CalculateRange();
+			const FVector MinDir = FVector(VelocityRange.Min * LinearVelocityScale.Min);
+			const FVector MaxDir = FVector(VelocityRange.Max * LinearVelocityScale.Max);
 			DrawDebugContext.DrawArrow(FVector::ZeroVector, MinDir);
 
 			if (!FMath::IsNearlyEqual(MinDir.Length(), MaxDir.Length()))

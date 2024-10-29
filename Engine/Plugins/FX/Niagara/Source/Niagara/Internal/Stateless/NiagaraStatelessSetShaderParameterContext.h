@@ -10,15 +10,7 @@ class FNiagaraStatelessSetShaderParameterContext
 public:
 	UE_NONCOPYABLE(FNiagaraStatelessSetShaderParameterContext);
 
-	explicit FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters)
-		: SpaceTransforms(InSpaceTransforms)
-		, RendererParameterData(InRendererParameterData)
-		, BuiltData(InBuiltData)
-		, ShaderParametersBase(InShaderParameters)
-		, ParameterOffset(0)
-		, ShaderParametersMetadata(InShaderParametersMetadata)
-	{
-	}
+	explicit FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters);
 
 	const FNiagaraStatelessSpaceTransforms& GetSpaceTransforms() const { return SpaceTransforms; }
 
@@ -26,9 +18,9 @@ public:
 	T* GetParameterNestedStruct() const
 	{
 		const uint32 StructOffset = Align(ParameterOffset, TShaderParameterStructTypeInfo<T>::Alignment);
-	#if DO_CHECK
+#if DO_CHECK
 		ValidateIncludeStructType(StructOffset, TShaderParameterStructTypeInfo<T>::GetStructMetadata());
-	#endif
+#endif
 		ParameterOffset = StructOffset + TShaderParameterStructTypeInfo<T>::GetStructMetadata()->GetSize();
 		return reinterpret_cast<T*>(ShaderParametersBase + StructOffset);
 	}
@@ -42,30 +34,35 @@ public:
 		return reinterpret_cast<const T*>(BuiltData.GetData() + Offset);
 	}
 
-	template<typename T>
-	void GetRendererParameterValue(T& OutValue, int32 Offset, const T& DefaultValue) const
+	template<typename TValueType>
+	TValueType GetRendererParameterValue(int32 Offset, const TValueType& DefaultValue) const
 	{
 		if (Offset != INDEX_NONE)
 		{
+			TValueType Value;
 			Offset *= sizeof(uint32);
-			check(Offset >= 0 && Offset + sizeof(T) <= RendererParameterData.Num());
-			FMemory::Memcpy(&OutValue, RendererParameterData.GetData() + Offset, sizeof(T));
+			check(Offset >= 0 && Offset + sizeof(TValueType) <= RendererParameterData.Num());
+			FMemory::Memcpy(&Value, RendererParameterData.GetData() + Offset, sizeof(TValueType));
+			return Value;
 		}
-		else
-		{
-			OutValue = DefaultValue;
-		}
+		return DefaultValue;
 	}
 
-	void ConvertRangeToScaleBias(const FNiagaraStatelessRangeFloat& Range, float& OutScale, float& OutBias) const { OutScale = Range.GetScale(); GetRendererParameterValue(OutBias, Range.ParameterOffset, Range.Min); }
-	void ConvertRangeToScaleBias(const FNiagaraStatelessRangeVector2& Range, FVector2f& OutScale, FVector2f& OutBias) const { OutScale = Range.GetScale(); GetRendererParameterValue(OutBias, Range.ParameterOffset, Range.Min); }
-	void ConvertRangeToScaleBias(const FNiagaraStatelessRangeVector3& Range, FVector3f& OutScale, FVector3f& OutBias) const { OutScale = Range.GetScale(); GetRendererParameterValue(OutBias, Range.ParameterOffset, Range.Min); }
-	void ConvertRangeToScaleBias(const FNiagaraStatelessRangeColor& Range, FLinearColor& OutScale, FLinearColor& OutBias) const { OutScale = Range.GetScale(); GetRendererParameterValue(OutBias, Range.ParameterOffset, Range.Min); }
+	template<typename TValueType>
+	void ConvertRangeToScaleBias(const FNiagaraStatelessRange<TValueType>& Range, TValueType& OutScale, TValueType& OutBias) const
+	{
+		OutBias = GetRendererParameterValue(Range.ParameterOffset, Range.Min);
+		OutScale = Range.ParameterOffset == INDEX_NONE ? Range.GetScale() : FNiagaraStatelessRangeDefaultValue<TValueType>::Zero();
+	}
 
-	float ConvertRangeToValue(const FNiagaraStatelessRangeFloat& Range) const { float OutValue; GetRendererParameterValue(OutValue, Range.ParameterOffset, Range.Min); return OutValue; }
-	FVector2f ConvertRangeToValue(const FNiagaraStatelessRangeVector2& Range) const { FVector2f OutValue; GetRendererParameterValue(OutValue, Range.ParameterOffset, Range.Min); return OutValue; }
-	FVector3f ConvertRangeToValue(const FNiagaraStatelessRangeVector3& Range) const { FVector3f OutValue; GetRendererParameterValue(OutValue, Range.ParameterOffset, Range.Min); return OutValue; }
-	FLinearColor ConvertRangeToValue(const FNiagaraStatelessRangeColor& Range) const { FLinearColor OutValue; GetRendererParameterValue(OutValue, Range.ParameterOffset, Range.Min); return OutValue; }
+	template<typename TValueType>
+	TValueType ConvertRangeToValue(const FNiagaraStatelessRange<TValueType>& Range) const
+	{
+		return GetRendererParameterValue(Range.ParameterOffset, Range.Min);
+	}
+
+	void TransformVectorRangeToScaleBias(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace, FVector3f& OutScale, FVector3f& OutBias) const;
+	FVector3f TransformPositionRangeToValue(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace) const;
 
 protected:
 #if DO_CHECK

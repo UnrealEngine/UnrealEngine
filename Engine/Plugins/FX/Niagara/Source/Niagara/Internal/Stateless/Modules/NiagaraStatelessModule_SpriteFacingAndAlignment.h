@@ -17,8 +17,8 @@ class UNiagaraStatelessModule_SpriteFacingAndAlignment : public UNiagaraStateles
 
 	struct FModuleBuiltData
 	{
-		FVector3f	SpriteFacing	= FVector3f::XAxisVector;
-		FVector3f	SpriteAlignment = FVector3f::YAxisVector;
+		FNiagaraStatelessRangeVector3	SpriteFacing	= FNiagaraStatelessRangeVector3(FVector3f::XAxisVector);
+		FNiagaraStatelessRangeVector3	SpriteAlignment = FNiagaraStatelessRangeVector3(FVector3f::YAxisVector);
 
 		int32		SpriteFacingVariableOffset = INDEX_NONE;
 		int32		PreviousSpriteFacingVariableOffset = INDEX_NONE;
@@ -35,11 +35,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
 	bool bSpriteAlignmentEnabled = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditCondition = "bSpriteFacingEnabled"))
-	FVector3f	SpriteFacing = FVector3f::XAxisVector;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableUniformDistribution, EditCondition = "bSpriteFacingEnabled"))
+	FNiagaraDistributionRangeVector3	SpriteFacing = FNiagaraDistributionRangeVector3(FVector3f::XAxisVector);
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditCondition = "bSpriteAlignmentEnabled"))
-	FVector3f	SpriteAlignment = FVector3f::YAxisVector;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableUniformDistribution, EditCondition = "bSpriteAlignmentEnabled"))
+	FNiagaraDistributionRangeVector3	SpriteAlignment = FNiagaraDistributionRangeVector3(FVector3f::YAxisVector);
 
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override
 	{
@@ -67,8 +67,14 @@ public:
 			return;
 		}
 
-		BuiltData->SpriteFacing		= SpriteFacing;
-		BuiltData->SpriteAlignment	= SpriteAlignment;
+		if (bSpriteFacingEnabled)
+		{
+			BuiltData->SpriteFacing = BuildContext.ConvertDistributionToRange(SpriteFacing, FVector3f::ZeroVector);
+		}
+		if (bSpriteAlignmentEnabled)
+		{
+			BuiltData->SpriteAlignment	= BuildContext.ConvertDistributionToRange(SpriteAlignment, FVector3f::ZeroVector);
+		}
 
 		BuildContext.AddParticleSimulationExecSimulate(&UNiagaraStatelessModule_SpriteFacingAndAlignment::ParticleSimulate);
 	}
@@ -83,8 +89,8 @@ public:
 		FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
 		const FModuleBuiltData* ModuleBuiltData = SetShaderParameterContext.ReadBuiltData<FModuleBuiltData>();
 
-		Parameters->SpriteFacingAndAlignment_SpriteFacing		= ModuleBuiltData->SpriteFacing;
-		Parameters->SpriteFacingAndAlignment_SpriteAlignment	= ModuleBuiltData->SpriteAlignment;
+		Parameters->SpriteFacingAndAlignment_SpriteFacing		= SetShaderParameterContext.ConvertRangeToValue(ModuleBuiltData->SpriteFacing);
+		Parameters->SpriteFacingAndAlignment_SpriteAlignment	= SetShaderParameterContext.ConvertRangeToValue(ModuleBuiltData->SpriteAlignment);
 	}
 
 	static void ParticleSimulate(const NiagaraStateless::FParticleSimulationContext& ParticleSimulationContext)
@@ -92,14 +98,15 @@ public:
 		using namespace NiagaraStateless;
 
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
+		const FParameters* Parameters = ParticleSimulationContext.ReadParameterNestedStruct<FParameters>();
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SpriteFacingVariableOffset, i, ModuleBuiltData->SpriteFacing);
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousSpriteFacingVariableOffset, i, ModuleBuiltData->SpriteFacing);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SpriteFacingVariableOffset, i, Parameters->SpriteFacingAndAlignment_SpriteFacing);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousSpriteFacingVariableOffset, i, Parameters->SpriteFacingAndAlignment_SpriteFacing);
 
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SpriteAlignmentVariable, i, ModuleBuiltData->SpriteAlignment);
-			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousSpriteAlignmentVariable, i, ModuleBuiltData->SpriteAlignment);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->SpriteAlignmentVariable, i, Parameters->SpriteFacingAndAlignment_SpriteAlignment);
+			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousSpriteAlignmentVariable, i, Parameters->SpriteFacingAndAlignment_SpriteAlignment);
 		}
 	}
 

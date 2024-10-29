@@ -51,6 +51,14 @@ private:
 	FTransform3f	Transforms[2];			// World to Local & Local to World
 };
 
+template<typename TType> struct FNiagaraStatelessRangeDefaultValue {};
+template<> struct FNiagaraStatelessRangeDefaultValue<int32> { static constexpr int32 Zero() { return 0; } };
+template<> struct FNiagaraStatelessRangeDefaultValue<float> { static constexpr float Zero() { return 0.0f; } };
+template<> struct FNiagaraStatelessRangeDefaultValue<FVector2f> { static const FVector2f Zero() { return FVector2f(0.0f, 0.0f); } };
+template<> struct FNiagaraStatelessRangeDefaultValue<FVector3f> { static const FVector3f Zero() { return FVector3f(0.0f, 0.0f, 0.0f); } };
+template<> struct FNiagaraStatelessRangeDefaultValue<FVector4f> { static const FVector4f Zero() { return FVector4f(0.0f, 0.0f, 0.0f, 0.0f); } };
+template<> struct FNiagaraStatelessRangeDefaultValue<FLinearColor> { static const FLinearColor Zero() { return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f); } };
+
 template<typename TType>
 struct FNiagaraStatelessRange
 {
@@ -64,8 +72,8 @@ struct FNiagaraStatelessRange
 	ValueType GetScale() const { return Max - Min; }
 
 	int32		ParameterOffset = INDEX_NONE;
-	ValueType	Min = {};
-	ValueType	Max = {};
+	ValueType	Min = FNiagaraStatelessRangeDefaultValue<TType>::Zero();
+	ValueType	Max = FNiagaraStatelessRangeDefaultValue<TType>::Zero();
 };
 
 using FNiagaraStatelessRangeInt		= FNiagaraStatelessRange<int32>;
