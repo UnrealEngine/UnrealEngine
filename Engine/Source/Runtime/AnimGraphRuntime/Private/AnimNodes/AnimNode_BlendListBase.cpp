@@ -42,7 +42,7 @@ void FAnimNode_BlendListBase::Initialize_AnyThread(const FAnimationInitializeCon
 
 void FAnimNode_BlendListBase::Initialize()
 {
-	UBlendProfile* CurrentBlendProfile = GetBlendProfile();
+	SetCurrentBlendProfile(GetBlendProfile());
 
 	const int32 NumPoses = BlendPose.Num();
 
@@ -63,11 +63,25 @@ void FAnimNode_BlendListBase::Initialize()
 			PerBlendData[i].StartAlpha = 0.0f;
 		}
 	}
-	PerBlendData[0].Blend.SetAlpha(1.0f);
 
+	PerBlendData[0].Blend.SetAlpha(1.0f);
+	PerBlendData[0].StartAlpha = 1.0f;
+}
+
+void FAnimNode_BlendListBase::SetCurrentBlendProfile(UBlendProfile* NewBlendProfile)
+{
+	CurrentBlendProfile = NewBlendProfile;
+	if (CurrentBlendProfile && PerBoneSampleData.IsEmpty())
+	{
+		InitializePerBoneData();
+	}
+}
+
+void FAnimNode_BlendListBase::InitializePerBoneData()
+{
 	if (CurrentBlendProfile)
 	{
-		PerBlendData[0].StartAlpha = 1.0f;
+		const int32 NumPoses = BlendPose.Num();
 
 		// Initialise per-bone data
 		PerBoneSampleData.Empty(NumPoses);
@@ -103,13 +117,13 @@ void FAnimNode_BlendListBase::Update_AnyThread(const FAnimationUpdateContext& Co
 	
 	if (NumPoses > 0)
 	{
-		UBlendProfile* CurrentBlendProfile = GetBlendProfile();
-		
 		// Handle a change in the active child index; adjusting the target weights
 		const int32 ChildIndex = GetActiveChildIndex();
 		
 		if (ChildIndex != LastActiveChildIndex)
 		{
+			SetCurrentBlendProfile(GetBlendProfile());	// Blend profile can change based on the active child
+
 			bool LastChildIndexIsInvalid = (LastActiveChildIndex == INDEX_NONE);
 			
 			const float CurrentWeight = PerBlendData[ChildIndex].Weight;
@@ -297,7 +311,6 @@ void FAnimNode_BlendListBase::Evaluate_AnyThread(FPoseContext& Output)
 
 	if ((NumPoses > 0) && (BlendPose.Num() == BlendWeights.Num()))
 	{
-		UBlendProfile* CurrentBlendProfile = GetBlendProfile();
 		if(NumPoses == 1 && FAnimWeight::IsFullWeight(BlendWeights[PosesToEvaluate[0]]) && CurrentBlendProfile == nullptr)
 		{
 			// Single full weight pose - pass-through fast common case

@@ -85,6 +85,10 @@ protected:
 	TArray<FBlendSampleData> PerBoneSampleData;
 
 	int32 LastActiveChildIndex = 0;
+
+	// The blend profile used for the current blend
+	// Note its possible that the blend profile changes based on the active child
+	UBlendProfile* CurrentBlendProfile = nullptr;
 	
 public:	
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -142,13 +146,16 @@ public:
 	ANIMGRAPHRUNTIME_API UCurveFloat* GetCustomBlendCurve() const;
 
 	// Get the blend profile to use when blending, if any
-	ANIMGRAPHRUNTIME_API UBlendProfile* GetBlendProfile() const;
+	// Note that its possible for the blend profile to change based on the active child
+	ANIMGRAPHRUNTIME_API virtual UBlendProfile* GetBlendProfile() const;
 	
 protected:
 	virtual int32 GetActiveChildIndex() { return 0; }
 	virtual FString GetNodeName(FNodeDebugData& DebugData) { return DebugData.GetNodeName(this); }
 
 	ANIMGRAPHRUNTIME_API void Initialize();
+	void InitializePerBoneData();
+	void SetCurrentBlendProfile(UBlendProfile* NewBlendProfile);	
 
 	friend class UBlendListBaseLibrary;
 };
