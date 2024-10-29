@@ -59,6 +59,9 @@ struct HAIRSTRANDSCORE_API FHairGroupInfo
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Info")
+	int32 GroupIndex = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Info")
 	int32 GroupID = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Info")

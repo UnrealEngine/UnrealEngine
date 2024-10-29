@@ -2294,13 +2294,12 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		}
 	}
 
-	// Sparse->Dense Groups
-	// Change GroupID to be contiguous
+	// Initialize group index
 	{
 		int32 GroupIndex = 0;
 		for (FHairDescriptionGroup& Group : Out.HairGroups)
 		{
-			Group.Info.GroupID = GroupIndex++;
+			Group.Info.GroupIndex = GroupIndex++;
 		}
 	}
 
@@ -2388,6 +2387,7 @@ void FGroomBuilder::BuildData(
 	const bool bCurveReordering 	= bAllowCurveReordering;
 
 	{
+		OutGroupInfo.GroupIndex = InHairDescriptionGroup.Info.GroupIndex;
 		OutGroupInfo.GroupID = InHairDescriptionGroup.Info.GroupID;
 		OutGroupInfo.GroupName = InHairDescriptionGroup.Info.GroupName;
 

@@ -537,7 +537,7 @@ static bool BuildHairGroup_Strands(
 	{
 		const FHairDescriptionGroup& HairGroup = HairDescriptionGroups.HairGroups[GroupIndex];
 		check(GroupIndex <= HairDescriptionGroups.HairGroups.Num());
-		check(GroupIndex == HairGroup.Info.GroupID);
+		check(GroupIndex == HairGroup.Info.GroupIndex);
 
 		FHairStrandsDatas StrandsData;
 		FHairStrandsDatas GuidesData;
@@ -1162,7 +1162,7 @@ void UGroomAsset::UpdateHairGroupsInfo()
 	for (FHairGroupPlatformData& Data: GetHairGroupsPlatformData())
 	{
 		FHairGroupInfoWithVisibility& Info = GetHairGroupsInfo()[GroupIndex];
-		Info.GroupID = GroupIndex;
+		Info.GroupIndex = GroupIndex;
 		Info.NumCurves = Data.Strands.BulkData.GetNumCurves();
 		Info.NumGuides = Data.Guides.BulkData.GetNumCurves();
 		Info.NumCurveVertices = Data.Strands.BulkData.GetNumPoints();
@@ -3716,7 +3716,7 @@ bool UGroomAsset::GetHairStrandsDatas(
 	if (bIsValid)
 	{
 		const FHairDescriptionGroup& HairGroup = DescriptionGroups.HairGroups[GroupIndex];
-		check(GroupIndex == HairGroup.Info.GroupID);
+		check(GroupIndex == HairGroup.Info.GroupIndex);
 
 		FHairGroupInfo DummyInfo;
 		FGroomBuilder::BuildData(HairGroup, GetHairGroupsInterpolation()[GroupIndex], OutStrandsData, OutGuidesData);

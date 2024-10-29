@@ -168,6 +168,7 @@ void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom)
 		FHairStrandsDatas GuidesData;
 		FGroomBuilder::BuildData(HairDescriptionGroups.HairGroups[GroupIndex], In.GetHairGroupsInterpolation()[GroupIndex], GroupInfo, StrandsData, GuidesData);
 
+		Out.Groups[GroupIndex].GroupIndex = GroupIndex;
 		Out.Groups[GroupIndex].GroupID = GroupInfo.GroupID;
 		Out.Groups[GroupIndex].GroupName = GroupInfo.GroupName;
 		HairStrandsDataToEditableHairGuides(GuidesData, Out.Groups[GroupIndex].Guides);
@@ -321,6 +322,7 @@ static void InternalEditTest4(UGroomAsset* InGroom)
 		const FEditableGroomGroup& SrcG = EditGroom.Groups[0];
 		FEditableGroomGroup& DstG = EditGroom.Groups[GroupIt];
 
+		DstG.GroupIndex = GroupIt;
 		DstG.GroupID = GroupIt;
 		DstG.GroupName = FName(TEXT("MyNewGroup"));
 

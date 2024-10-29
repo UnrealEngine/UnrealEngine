@@ -382,14 +382,15 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 				FGroomHairGroupPreview& OutGroup = GroupsPreview->Groups.AddDefaulted_GetRef();
 				OutGroup.GroupName  	= Group.Info.GroupName;
 				OutGroup.GroupID		= Group.Info.GroupID;
+				OutGroup.GroupIndex		= Group.Info.GroupIndex;
 				OutGroup.CurveCount 	= Group.Info.NumCurves;
 				OutGroup.GuideCount 	= Group.Info.NumGuides;
 				OutGroup.Attributes 	= Group.GetHairAttributes();
 				OutGroup.AttributeFlags = Group.GetHairAttributeFlags();
 				OutGroup.Flags			= Group.Info.Flags;
-				if (OutGroup.GroupID < OutDescription.HairGroups.Num())
+				if (OutGroup.GroupIndex < OutDescription.HairGroups.Num())
 				{
-					OutGroup.InterpolationSettings = GroomReimportOptions->InterpolationSettings[OutGroup.GroupID];
+					OutGroup.InterpolationSettings = GroomReimportOptions->InterpolationSettings[OutGroup.GroupIndex];
 				}
 			}
 		}
@@ -404,9 +405,9 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 		// Save the options as the new default
 		for (const FGroomHairGroupPreview& GroupPreview : GroupsPreview->Groups)
 		{
-			if (GroupPreview.GroupID < OutDescription.HairGroups.Num())
+			if (GroupPreview.GroupIndex < OutDescription.HairGroups.Num())
 			{
-				GroomReimportOptions->InterpolationSettings[GroupPreview.GroupID] = GroupPreview.InterpolationSettings;
+				GroomReimportOptions->InterpolationSettings[GroupPreview.GroupIndex] = GroupPreview.InterpolationSettings;
 			}
 		}
 	}

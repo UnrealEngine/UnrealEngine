@@ -115,7 +115,8 @@ void ExecuteRebuild(const FToolMenuContext& InContext)
 					for (uint32 GroupIndex = 0; GroupIndex < GroupCount; GroupIndex++)
 					{
 						FGroomHairGroupPreview& OutGroup = GroupsPreview->Groups.AddDefaulted_GetRef();
-						OutGroup.GroupID    	= GroupIndex;
+						OutGroup.GroupIndex 	= GroupIndex;
+						OutGroup.GroupID		= GroomAsset->GetHairGroupsInfo()[GroupIndex].GroupID;
 						OutGroup.GroupName		= GroomAsset->GetHairGroupsInfo()[GroupIndex].GroupName;
 						OutGroup.CurveCount 	= GroomAsset->GetHairGroupsPlatformData()[GroupIndex].Strands.BulkData.GetNumCurves();
 						OutGroup.GuideCount 	= GroomAsset->GetHairGroupsPlatformData()[GroupIndex].Guides.BulkData.GetNumCurves();
@@ -150,7 +151,7 @@ void ExecuteRebuild(const FToolMenuContext& InContext)
 					CurrentOptions->Rename(nullptr, GroomAssetImportData);
 					for (const FGroomHairGroupPreview& GroupPreview : GroupsPreview->Groups)
 					{
-						CurrentOptions->InterpolationSettings[GroupPreview.GroupID] = GroupPreview.InterpolationSettings;
+						CurrentOptions->InterpolationSettings[GroupPreview.GroupIndex] = GroupPreview.InterpolationSettings;
 					}
 					GroomAssetImportData->ImportOptions = CurrentOptions;
 					GroomAsset->MarkPackageDirty();

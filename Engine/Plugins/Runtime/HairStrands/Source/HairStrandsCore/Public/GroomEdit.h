@@ -53,6 +53,7 @@ struct FEditableHairGuide
 // Group & Groom
 struct FEditableGroomGroup
 {
+	uint32 GroupIndex;
 	uint32 GroupID;
 	FName GroupName;
 	TArray<FEditableHairStrand> Strands;

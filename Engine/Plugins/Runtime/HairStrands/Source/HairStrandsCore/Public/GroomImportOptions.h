@@ -28,6 +28,9 @@ struct HAIRSTRANDSCORE_API FGroomHairGroupPreview
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Preview)
+	int32 GroupIndex = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Preview)
 	FName GroupName;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Preview)

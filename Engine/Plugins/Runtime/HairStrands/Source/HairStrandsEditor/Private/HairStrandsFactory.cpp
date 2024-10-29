@@ -140,6 +140,7 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 				FGroomHairGroupPreview& OutGroup = GroupsPreview->Groups.AddDefaulted_GetRef();
 				OutGroup.GroupName  		= Group.Info.GroupName;
 				OutGroup.GroupID			= Group.Info.GroupID;
+				OutGroup.GroupIndex			= Group.Info.GroupIndex;
 				OutGroup.CurveCount 		= Group.Info.NumCurves;
 				OutGroup.GuideCount 		= Group.Info.NumGuides;
 				OutGroup.Attributes 		= Group.GetHairAttributes();
@@ -147,9 +148,9 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 				OutGroup.Flags      		= Group.Info.Flags;
 				bGuidesOnly |= (OutGroup.CurveCount == 0 && OutGroup.GuideCount > 0);
 
-				if (OutGroup.GroupID < OutDescription.HairGroups.Num())
+				if (OutGroup.GroupIndex < OutDescription.HairGroups.Num())
 				{				
-					OutGroup.InterpolationSettings = ImportOptions->InterpolationSettings[OutGroup.GroupID];
+					OutGroup.InterpolationSettings = ImportOptions->InterpolationSettings[OutGroup.GroupIndex];
 				}
 			}
 		}
@@ -179,9 +180,9 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 			// Save the options as the new default
 			for (const FGroomHairGroupPreview& GroupPreview : GroupsPreview->Groups)
 			{
-				if (GroupPreview.GroupID < OutDescription.HairGroups.Num())
+				if (GroupPreview.GroupIndex < OutDescription.HairGroups.Num())
 				{
-					ImportOptions->InterpolationSettings[GroupPreview.GroupID] = GroupPreview.InterpolationSettings;
+					ImportOptions->InterpolationSettings[GroupPreview.GroupIndex] = GroupPreview.InterpolationSettings;
 				}
 			}
 			ImportOptions->SaveConfig();
