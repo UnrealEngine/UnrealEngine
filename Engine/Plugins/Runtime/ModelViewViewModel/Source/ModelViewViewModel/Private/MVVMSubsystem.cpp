@@ -9,6 +9,10 @@
 #include "Types/MVVMAvailableBinding.h"
 #include "Kismet/KismetMathLibrary.h"
 
+#if WITH_EDITORONLY_DATA
+#include "Engine/Blueprint.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMSubsystem)
 
 #define LOCTEXT_NAMESPACE "MVVMSubsystem"
@@ -309,6 +313,17 @@ namespace UE::MVVM::Private
 		const UClass* OwnerClass = Cast<UClass>(FieldVariant.GetOwner());
 		if (OwnerClass && OwnerClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()))
 		{
+#if WITH_EDITORONLY_DATA
+			// Can't access the CDO while changing layout, fallback to skeleton
+			if (OwnerClass->bLayoutChanging)
+			{
+				const UBlueprint* OwnerBlueprint = Cast<UBlueprint>(OwnerClass->ClassGeneratedBy);
+				if (OwnerBlueprint && OwnerBlueprint->SkeletonGeneratedClass)
+				{
+					OwnerClass = OwnerBlueprint->SkeletonGeneratedClass;
+				}
+			}
+#endif
 			TScriptInterface<INotifyFieldValueChanged> DefaultObject = OwnerClass->GetDefaultObject();
 			const UE::FieldNotification::IClassDescriptor& ClassDescriptor = DefaultObject->GetFieldNotificationDescriptor();
 			return GetAvailableBinding(FieldVariant, InAccessor, &ClassDescriptor, bIsBindingToEvent);
