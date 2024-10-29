@@ -110,10 +110,12 @@ inline uint32 GetTypeHash(const VShape::VEntry& Field)
 			return HashCombineFast(::GetTypeHash(static_cast<int8>(Field.Type)), ::GetTypeHash(Field.Index));
 		case Verse::EFieldType::Constant:
 			return HashCombineFast(::GetTypeHash(static_cast<int8>(Field.Type)), GetTypeHash(Field.Value.Get()));
+		case Verse::EFieldType::FProperty:
+		case Verse::EFieldType::FPropertyVar:
+		case Verse::EFieldType::FVerseProperty:
 		default:
-			break;
+			VERSE_UNREACHABLE();
 	}
-	VERSE_UNREACHABLE();
 }
 
 inline uint32 GetTypeHash(const VShape& Shape)

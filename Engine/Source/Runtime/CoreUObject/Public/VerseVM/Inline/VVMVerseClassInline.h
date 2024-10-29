@@ -46,9 +46,9 @@ inline Verse::VValue UVerseClass::LoadField(Verse::FAllocationContext Context, U
 				return FieldValue;
 			}
 		}
+		case EFieldType::Offset:
 		default:
 			VERSE_UNREACHABLE();
-			break;
 	}
 }
 

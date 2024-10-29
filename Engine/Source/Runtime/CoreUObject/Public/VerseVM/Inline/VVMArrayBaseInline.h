@@ -48,8 +48,9 @@ inline VValue VArrayBase::GetValue(uint32 Index)
 			return VValue::Char(GetData<UTF8CHAR>()[Index]);
 		case EArrayType::Char32:
 			return VValue::Char32(GetData<UTF32CHAR>()[Index]);
+		case EArrayType::None:
 		default:
-			V_DIE("Unhandled EArrayType encountered!");
+			V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
 	}
 }
 
@@ -66,8 +67,9 @@ inline const VValue VArrayBase::GetValue(uint32 Index) const
 			return VValue::Char(GetData<UTF8CHAR>()[Index]);
 		case EArrayType::Char32:
 			return VValue::Char32(GetData<UTF32CHAR>()[Index]);
+		case EArrayType::None:
 		default:
-			V_DIE("Unhandled EArrayType encountered!");
+			V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
 	}
 }
 
@@ -117,8 +119,10 @@ inline void VArrayBase::SetValueImpl(FAllocationContext Context, uint32 Index, V
 				case EArrayType::Char32:
 					SetChar32(Index, Value.AsChar32());
 					break;
+				case EArrayType::VValue:
+				case EArrayType::None:
 				default:
-					V_DIE("Unhandled EArrayType encountered!");
+					V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
 			}
 		};
 

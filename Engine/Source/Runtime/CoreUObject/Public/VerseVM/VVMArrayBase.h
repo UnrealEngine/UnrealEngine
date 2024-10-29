@@ -464,8 +464,9 @@ public:
 					return VValue::Char(*Char);
 				case EArrayType::Char32:
 					return VValue::Char32(*Char32);
+				case EArrayType::None:
 				default:
-					V_DIE("Unhandled EArrayType encountered!");
+					V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(ArrayType));
 			}
 		}
 
@@ -489,8 +490,9 @@ public:
 				case EArrayType::Char32:
 					++Char32;
 					break;
+				case EArrayType::None:
 				default:
-					V_DIE("Unhandled EArrayType encountered!");
+					V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(ArrayType));
 			}
 			return *this;
 		}

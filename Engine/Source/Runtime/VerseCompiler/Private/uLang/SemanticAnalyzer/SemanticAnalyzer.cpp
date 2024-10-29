@@ -13891,80 +13891,77 @@ private:
 
     void MaybeAppendUnsupportedAttributeValueErrors(const TSPtr<CExpressionBase>& Value)
     {
-        switch (Value->GetNodeType())
+        auto&& AppendUnsupportedAttributeValueError = [&]()
         {
-            case EAstNodeType::Literal_String:
-            case EAstNodeType::Literal_Number:
-            case EAstNodeType::Literal_Char:
-            case EAstNodeType::Literal_Logic:
-                return;
+            AppendGlitch(
+                Value->GetMappedVstNode(),
+                EDiagnostic::ErrAssembler_AttributeError,
+                CUTF8String("Unsupported attribute value expression: %s", Value->GetErrorDesc().AsCString()));
+        };
 
-            case EAstNodeType::Invoke_MakeArray:
-                for (const TSPtr<CExpressionBase>& Element : Value.As<CExprMakeArray>()->GetSubExprs())
-                {
-                    MaybeAppendUnsupportedAttributeValueErrors(Element);
-                }
-                return;
-
-            case EAstNodeType::Invoke_ArchetypeInstantiation:
-                for (const TSRef<CExpressionBase>& Argument : Value.As<CExprArchetypeInstantiation>()->Arguments())
-                {
-                    MaybeAppendUnsupportedAttributeValueErrors(Argument.As<CExprDefinition>()->Value().As<CExprInvokeType>()->_Argument);
-                }
-                return;
-
-            case EAstNodeType::Invoke_MakeOption:
-                if (const TSPtr<CExpressionBase>& Operand = Value.As<CExprMakeOption>()->Operand())
-                {
-                    MaybeAppendUnsupportedAttributeValueErrors(Operand);
-                }
-                return;
-
-            case EAstNodeType::Identifier_Data:
+        if (Value->GetNodeType() == Cases<
+            EAstNodeType::Literal_String,
+            EAstNodeType::Literal_Number,
+            EAstNodeType::Literal_Char,
+            EAstNodeType::Literal_Logic>)
+        {
+        }
+        else if (auto MakeArray = AsNullable<CExprMakeArray>(Value))
+        {
+            for (const TSPtr<CExpressionBase>& Element : MakeArray->GetSubExprs())
             {
-                const TSPtr<CExprIdentifierData>& Identifier = Value.As<CExprIdentifierData>();
-
-                const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
-                if (Definition == nullptr || Definition->Value()->GetNodeType() != EAstNodeType::Invoke_Type)
-                {
-                    break;
-                }
+                MaybeAppendUnsupportedAttributeValueErrors(Element);
+            }
+        }
+        else if (auto ArchetypeInstantiation = AsNullable<CExprArchetypeInstantiation>(Value))
+        {
+            for (const TSRef<CExpressionBase>& Argument : ArchetypeInstantiation->Arguments())
+            {
+                MaybeAppendUnsupportedAttributeValueErrors(Argument.As<CExprDefinition>()->Value().As<CExprInvokeType>()->_Argument);
+            }
+        }
+        else if (auto MakeOption = AsNullable<CExprMakeOption>(Value))
+        {
+            if (const TSPtr<CExpressionBase>& Operand = MakeOption->Operand())
+            {
+                MaybeAppendUnsupportedAttributeValueErrors(Operand);
+            }
+        }
+        else if (auto Identifier = AsNullable<CExprIdentifierData>(Value))
+        {
+            const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
+            if (Definition && Definition->Value()->GetNodeType() == EAstNodeType::Invoke_Type)
+            {
                 MaybeAppendUnsupportedAttributeValueErrors(Definition->Value());
-                return;
             }
-
-            case EAstNodeType::Invoke_Type:
+            else
             {
-                MaybeAppendUnsupportedAttributeValueErrors(Value.As<CExprInvokeType>()->_Argument);
-                return;
+                AppendUnsupportedAttributeValueError();
             }
-
-            case EAstNodeType::Invoke_Invocation:
+        }
+        else if (auto InvokeType = AsNullable<CExprInvokeType>(Value))
+        {
+            MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
+        }
+        else if (auto Invocation = AsNullable<CExprInvocation>(Value))
+        {
+            if (auto Function = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
             {
-                const TSPtr<CExprInvocation>& Invocation = Value.As<CExprInvocation>();
-                if (Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_Function)
-                {
-                    break;
-                }
-
-                const TSPtr<CExprIdentifierFunction>& Function = Invocation->GetCallee().As<CExprIdentifierFunction>();
                 CFunction* MakeMessageInternal = _Program->FindDefinitionByVersePath<CFunction>("/Verse.org/Verse/MakeMessageInternal");
                 if (&Function->_Function != MakeMessageInternal)
                 {
-                    break;
+                    AppendUnsupportedAttributeValueError();
                 }
-
-                return;
             }
-
-            default:
-                break;
+            else
+            {
+                AppendUnsupportedAttributeValueError();
+            }
         }
-
-        AppendGlitch(
-            Value->GetMappedVstNode(),
-            EDiagnostic::ErrAssembler_AttributeError,
-            CUTF8String("Unsupported attribute value expression: %s", Value->GetErrorDesc().AsCString()));
+        else
+        {
+            AppendUnsupportedAttributeValueError();
+        }
     }
 
     void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass& Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
