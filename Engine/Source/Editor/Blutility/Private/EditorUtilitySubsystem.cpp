@@ -275,17 +275,43 @@ void UEditorUtilitySubsystem::RegisterTabAndGetID(class UEditorUtilityWidgetBlue
 	{
 		FName RegistrationName = NewTabID.IsNone() ? FName(*(InBlueprint->GetPathName() + LOCTEXT("ActiveTabSuffix", "_ActiveTab").ToString())) : FName(*(InBlueprint->GetPathName() + NewTabID.ToString()));
 		FText DisplayName = InBlueprint->GetTabDisplayName();
+		IBlutilityModule& BlutilityModule = FModuleManager::GetModuleChecked<IBlutilityModule>("Blutility");
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+
 		if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
 		{
-			if (!LevelEditorTabManager->HasTabSpawner(RegistrationName))
+			// Nomad tabs need to have their tab spawner registered with the global tab manager via RegisterNomadTabSpawner
+			if (InBlueprint->ShouldSpawnAsNomadTab())
 			{
-				IBlutilityModule* BlutilityModule = FModuleManager::GetModulePtr<IBlutilityModule>("Blutility");
-				LevelEditorTabManager->RegisterTabSpawner(RegistrationName, FOnSpawnTab::CreateUObject(InBlueprint, &UEditorUtilityWidgetBlueprint::SpawnEditorUITab))
-					.SetDisplayName(DisplayName)
-					.SetGroup(BlutilityModule->GetMenuGroup().ToSharedRef());
-				InBlueprint->SetRegistrationName(RegistrationName);
+				if (LevelEditorTabManager->HasTabSpawner(RegistrationName))
+				{
+					LevelEditorTabManager->UnregisterTabSpawner(RegistrationName);
+				}
+
+				if (!FGlobalTabmanager::Get()->HasTabSpawner(RegistrationName))
+				{
+					FGlobalTabmanager::Get()->RegisterNomadTabSpawner(RegistrationName, FOnSpawnTab::CreateUObject(InBlueprint, &UEditorUtilityWidgetBlueprint::SpawnEditorUITab))
+						.SetDisplayName(DisplayName)
+						.SetGroup(BlutilityModule.GetMenuGroup().ToSharedRef());
+					InBlueprint->SetRegistrationName(RegistrationName);
+				}
 			}
+			else
+			{
+				if (FGlobalTabmanager::Get()->HasTabSpawner(RegistrationName))
+				{
+					FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(RegistrationName);
+				}
+
+				if (!LevelEditorTabManager->HasTabSpawner(RegistrationName))
+				{
+					LevelEditorTabManager->RegisterTabSpawner(RegistrationName, FOnSpawnTab::CreateUObject(InBlueprint, &UEditorUtilityWidgetBlueprint::SpawnEditorUITab))
+						.SetDisplayName(DisplayName)
+						.SetGroup(BlutilityModule.GetMenuGroup().ToSharedRef());
+					InBlueprint->SetRegistrationName(RegistrationName);
+				}
+			}
+
 			RegisteredTabs.Add(RegistrationName, InBlueprint);
 			NewTabID = RegistrationName;
 		}
@@ -365,24 +391,23 @@ bool UEditorUtilitySubsystem::SpawnRegisteredTabByID(FName NewTabID)
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 		if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
 		{
-			if (LevelEditorTabManager->HasTabSpawner(NewTabID))
+			// Invoke the tab via the LevelEditor's TabManager even if the tab spawner is registered globally as a nomad tab.
+			// TryInvokeTab will invoke in the global tab manager if the tab is not found in the LevelEditor.
+			if (TSharedPtr<SDockTab> NewDockTab = LevelEditorTabManager->TryInvokeTab(NewTabID))
 			{
-				if (TSharedPtr<SDockTab> NewDockTab = LevelEditorTabManager->TryInvokeTab(NewTabID))
+				NewDockTab->SetEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
+				IBlutilityModule* BlutilityModule = FModuleManager::GetModulePtr<IBlutilityModule>("Blutility");
+				UEditorUtilityWidgetBlueprint** WidgetToSpawn = RegisteredTabs.Find(NewTabID);
+				if (WidgetToSpawn)
 				{
-					NewDockTab->SetEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
-					IBlutilityModule* BlutilityModule = FModuleManager::GetModulePtr<IBlutilityModule>("Blutility");
-					UEditorUtilityWidgetBlueprint** WidgetToSpawn = RegisteredTabs.Find(NewTabID);
-					if (WidgetToSpawn)
-					{
-						check(*WidgetToSpawn);
-						BlutilityModule->AddLoadedScriptUI(*WidgetToSpawn);
-						return true;
-					}
+					check(*WidgetToSpawn);
+					BlutilityModule->AddLoadedScriptUI(*WidgetToSpawn);
+					return true;
 				}
-				else
-				{
-					UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("TryInvokeTab failed with TabId: %s"), *NewTabID.ToString());
-				}
+			}
+			else
+			{
+				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("TryInvokeTab failed with TabId: %s"), *NewTabID.ToString());
 			}
 		}
 	}
@@ -401,6 +426,11 @@ bool UEditorUtilitySubsystem::DoesTabExist(FName NewTabID)
 			{
 				return true;
 			}
+		}
+
+		if (TSharedPtr<SDockTab> FoundNomadTab = FGlobalTabmanager::Get()->FindExistingLiveTab(NewTabID))
+		{
+			return true;
 		}
 	}
 
@@ -421,6 +451,12 @@ bool UEditorUtilitySubsystem::CloseTabByID(FName NewTabID)
 				return true;
 			}
 		}
+
+		if (TSharedPtr<SDockTab> FoundNomadTab = FGlobalTabmanager::Get()->FindExistingLiveTab(NewTabID))
+		{
+			FoundNomadTab->RequestCloseTab();
+			return true;
+		}
 	}
 
 	return false;
@@ -432,16 +468,32 @@ bool UEditorUtilitySubsystem::UnregisterTabByID(FName TabID)
 	{
 		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		const TSharedPtr<SDockTab> FoundTab = LevelEditorTabManager->FindExistingLiveTab(TabID);
+		TSharedPtr<SDockTab> FoundTab = LevelEditorTabManager->FindExistingLiveTab(TabID);
+
+		if (!FoundTab)
+		{
+			FoundTab = FGlobalTabmanager::Get()->FindExistingLiveTab(TabID);
+		}
+
 		if (FoundTab)
 		{
 			FoundTab->RequestCloseTab();
 		}
 
-		if (RegisteredTabs.Contains(TabID) && LevelEditorTabManager->HasTabSpawner(TabID))
+		if (RegisteredTabs.Contains(TabID))
 		{
 			RegisteredTabs.Remove(TabID);
-			LevelEditorTabManager->UnregisterTabSpawner(TabID);
+			
+			if (LevelEditorTabManager->HasTabSpawner(TabID))
+			{
+				LevelEditorTabManager->UnregisterTabSpawner(TabID);
+			}
+
+			if (FGlobalTabmanager::Get()->HasTabSpawner(TabID))
+			{
+				FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabID);
+			}
+
 			return true;
 		}
 	}

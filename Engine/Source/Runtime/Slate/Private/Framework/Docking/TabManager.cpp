@@ -1506,16 +1506,26 @@ TSharedPtr<SDockingTabStack> FTabManager::AttemptToOpenTab( const FTabId& Closed
 	if ( CollapsedAreaWithMatchingTabIndex != INDEX_NONE )
 	{
 		TSharedRef<FTabManager::FArea> CollapsedAreaWithMatchingTab = CollapsedDockAreas[CollapsedAreaWithMatchingTabIndex];
-		
-		TSharedPtr<SDockingArea> RestoredArea = RestoreArea(CollapsedDockAreas[CollapsedAreaWithMatchingTabIndex],
-			GetPrivateApi().GetParentWindow(), false, EOutputCanBeNullptr::Never, bForceOpenWindowIfNeeded);
-		check(RestoredArea.IsValid());
-		// We have just un-collapsed this dock area.
-		// Don't rely on the collapsed tab index: RestoreArea() can end up kicking the task graph which could do other tab work and modify the CollapsedDockAreas array.
-		CollapsedDockAreas.Remove(CollapsedAreaWithMatchingTab);
-		if (RestoredArea.IsValid())
+
+		// If this is not the global tab manager and the tab is a NomadTab in a floating window, then remove it from the collapsed area.
+		if (FGlobalTabmanager::Get() != SharedThis(this) &&
+			NomadTabSpawner->Contains(ClosedTabId.TabType) &&
+			CollapsedAreaWithMatchingTab->WindowPlacement != FTabManager::FArea::EWindowPlacement::Placement_NoWindow)
 		{
-			StackWithClosedTab = FindTabInLiveArea(TabMatcher, StaticCastSharedRef<SDockingArea>(RestoredArea->AsShared()));
+			RemoveTabFromCollapsedAreas(TabMatcher);
+		}
+		else
+		{
+			TSharedPtr<SDockingArea> RestoredArea = RestoreArea(CollapsedDockAreas[CollapsedAreaWithMatchingTabIndex],
+				GetPrivateApi().GetParentWindow(), false, EOutputCanBeNullptr::Never, bForceOpenWindowIfNeeded);
+			check(RestoredArea.IsValid());
+			// We have just un-collapsed this dock area.
+			// Don't rely on the collapsed tab index: RestoreArea() can end up kicking the task graph which could do other tab work and modify the CollapsedDockAreas array.
+			CollapsedDockAreas.Remove(CollapsedAreaWithMatchingTab);
+			if (RestoredArea.IsValid())
+			{
+				StackWithClosedTab = FindTabInLiveArea(TabMatcher, StaticCastSharedRef<SDockingArea>(RestoredArea->AsShared()));
+			}
 		}
 	}
 
