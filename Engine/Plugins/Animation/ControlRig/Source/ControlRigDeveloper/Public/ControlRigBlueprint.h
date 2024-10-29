@@ -211,14 +211,15 @@ public:
 	static EControlRigType GetRigType(const FAssetData& InAsset);
 	static TArray<FSoftObjectPath> GetReferencesToRigModule(const FAssetData& InModuleAsset);
 
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	void UpdateExposedModuleConnectors() const;
+	
 protected:
 
 	TArray<FModuleReferenceData> GetModuleReferenceData() const;
 
 	FOnRigTypeChanged OnRigTypeChangedDelegate;
 	
-	void UpdateExposedModuleConnectors() const;
-
 	bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
 
 	void UpdateConnectionMapFromModel();

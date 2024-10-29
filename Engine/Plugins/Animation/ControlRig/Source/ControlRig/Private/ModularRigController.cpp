@@ -108,6 +108,42 @@ const FRigModuleReference* UModularRigController::FindModule(const FString& InPa
 	return const_cast<UModularRigController*>(this)->FindModule(InPath);
 }
 
+FRigModuleReference UModularRigController::GetModuleReference(FString InModulePath) const
+{
+	if(const FRigModuleReference* Module = FindModule(InModulePath))
+	{
+		return *Module;
+	}
+	return FRigModuleReference();
+}
+
+TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FString InModulePath) const
+{
+	TArray<FRigElementKey> ConnectorsForModule;
+
+	if(const FRigModuleReference* Module = FindModule(InModulePath))
+	{
+		UControlRig* RigCDO = Module->Class->GetDefaultObject<UControlRig>();
+		if (!RigCDO)
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Invalid rig module class %s"), *Module->Class->GetPathName());
+			return ConnectorsForModule;
+		}
+
+		const TArray<FRigModuleConnector>& ExposedConnectors = RigCDO->GetRigModuleSettings().ExposedConnectors;
+		for(const FRigModuleConnector& ExposedConnector : ExposedConnectors)
+		{
+			ConnectorsForModule.Emplace(*URigHierarchy::JoinNameSpace(InModulePath, ExposedConnector.Name), ERigElementType::Connector);
+		}
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModulePath);
+	}
+
+	return ConnectorsForModule;
+}
+
 bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage)
 {
 	FString ConnectorModulePath, ConnectorName;
@@ -183,7 +219,7 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 
 	// Make sure the connection is valid
 	{
-		UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged());
+		UModularRig* ModularRig = GetDebuggedModularRig();
 		if (!ModularRig)
 		{
 			OutErrorMessage = FText::FromString(FString::Printf(TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName()));
@@ -243,7 +279,7 @@ bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InCo
 
 #if WITH_EDITOR
 	FName TargetModulePathName = NAME_None;
-	UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged());
+	UModularRig* ModularRig = GetDebuggedModularRig();
 	if(ModularRig)
 	{
 		if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
@@ -468,7 +504,7 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 	const UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter());
 	check(Blueprint);
 
-	const UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged());
+	const UModularRig* ModularRig = GetDebuggedModularRig();
 	if (!ModularRig)
 	{
 		return DisconnectedConnectors;
@@ -528,7 +564,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 		return false;
 	}
 
-	const UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged());
+	const UModularRig* ModularRig = GetDebuggedModularRig();
 	if (!ModularRig)
 	{
 		UE_LOG(LogControlRig, Error, TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName());
@@ -679,7 +715,7 @@ bool UModularRigController::AutoConnectModules(const TArray<FString>& InModulePa
 		return false;
 	}
 
-	const UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged());
+	const UModularRig* ModularRig = GetDebuggedModularRig();
 	if (!ModularRig)
 	{
 		UE_LOG(LogControlRig, Error, TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName());
@@ -1753,6 +1789,17 @@ bool UModularRigController::SetModuleSelection(const TArray<FString>& InModulePa
 	return bResult;
 }
 
+TArray<FString> UModularRigController::GetAllModules() const
+{
+	TArray<FString> Paths;
+	Model->ForEachModule([&Paths](const FRigModuleReference* Module) -> bool
+	{
+		Paths.Add(Module->GetPath());
+		return true;
+	});
+	return Paths;
+}
+
 TArray<FString> UModularRigController::GetSelectedModules() const
 {
 	return Model->SelectedModulePaths;
@@ -2101,6 +2148,32 @@ void UModularRigController::UpdateShortNames()
 		}
 		
 	}
+}
+
+UModularRig* UModularRigController::GetDebuggedModularRig()
+{
+#if WITH_EDITOR
+	if(const UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter()))
+	{
+		if(UModularRig* ModularRig = Cast<UModularRig>(Blueprint->GetObjectBeingDebugged()))
+		{
+			return ModularRig;
+		}
+		if(const UClass* Class = Blueprint->GeneratedClass)
+		{
+			if(UModularRig* CDO = Cast<UModularRig>(Class->GetDefaultObject(true)))
+			{
+				return CDO;
+			}
+		}
+	}
+#endif
+	return nullptr;
+}
+
+const UModularRig* UModularRigController::GetDebuggedModularRig() const
+{
+	return const_cast<UModularRigController*>(this)->GetDebuggedModularRig();
 }
 
 FModularRigControllerCompileBracketScope::FModularRigControllerCompileBracketScope(UModularRigController* InController)

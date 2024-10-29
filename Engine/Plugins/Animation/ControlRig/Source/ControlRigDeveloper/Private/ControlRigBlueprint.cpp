@@ -1878,6 +1878,14 @@ void UControlRigBlueprint::RecompileModularRig()
 		}
 	}
 	UpdateModularDependencyDelegates();
+
+#if WITH_EDITOR
+	if(GetObjectBeingDebugged() == nullptr)
+	{
+		SetObjectBeingDebugged(CreateControlRig());
+	}
+#endif
+
 	OnModularRigCompiled().Broadcast(this);
 }
 

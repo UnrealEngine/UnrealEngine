@@ -562,17 +562,7 @@ void UModularRig::ExecuteQueue()
 				}
 
 				// Copy variable bindings
-				for (TPair<FName, FRigVMExternalVariable>& Pair : ExecutionElement.ModuleInstance->VariableBindings)
-				{
-					const FRigVMExternalVariable TargetVariable = ExecutionElement.ModuleInstance->GetRig()->GetPublicVariableByName(Pair.Key);
-					if(ensure(TargetVariable.Property))
-					{
-						if (RigVMTypeUtils::AreCompatible(Pair.Value.Property, TargetVariable.Property))
-						{
-							Pair.Value.Property->CopyCompleteValue(TargetVariable.Memory, Pair.Value.Memory);
-						}
-					}
-				}
+				UpdateModuleVariables(ExecutionElement.ModuleInstance);
 			
 				ModuleRig->Execute_Internal(ExecutionElement.EventName);
 				ExecutionElement.bExecuted = true;
@@ -714,6 +704,20 @@ void UModularRig::UpdateSupportedEvents() const
 	});
 }
 
+TArray<FString> UModularRig::GetModulePaths() const
+{
+	TArray<FString> Paths;
+	Paths.Reserve(Modules.Num());
+	ForEachModule([&Paths](const FRigModuleInstance* Module) -> bool
+	{
+		// don't need to use AddUnique since module paths are
+		// guaranteed to be unique already.
+		Paths.Add(Module->GetPath());
+		return true;
+	});
+	return Paths;
+}
+
 void UModularRig::RunPostConstructionEvent()
 {
 	RecomputeShortestDisplayPathCache();
@@ -853,6 +857,24 @@ bool UModularRig::SetModuleVariableBindings(const FString& InModulePath, const T
 	return false;
 }
 
+void UModularRig::UpdateModuleVariables(const FRigModuleInstance* InModule)
+{
+	if(const UControlRig* ModuleRig = InModule->GetRig())
+	{
+		for (const TPair<FName, FRigVMExternalVariable>& Pair : InModule->VariableBindings)
+		{
+			const FRigVMExternalVariable TargetVariable = ModuleRig->GetPublicVariableByName(Pair.Key);
+			if(ensure(TargetVariable.Property))
+			{
+				if (RigVMTypeUtils::AreCompatible(Pair.Value.Property, TargetVariable.Property))
+				{
+					Pair.Value.Property->CopyCompleteValue(TargetVariable.Memory, Pair.Value.Memory);
+				}
+			}
+		}
+	}
+}
+
 void UModularRig::DiscardModuleRig(UControlRig* InControlRig)
 {
 	if(InControlRig)
@@ -954,6 +976,11 @@ void UModularRig::RecomputeShortestDisplayPathCache() const
 
 const FRigModuleInstance* UModularRig::FindModule(const FString& InPath) const
 {
+	return const_cast<UModularRig*>(this)->FindModule(InPath);
+}
+
+FRigModuleInstance* UModularRig::FindModule(const FString& InPath)
+{
 	if(InPath.EndsWith(NamespaceSeparator))
 	{
 		return FindModule(InPath.Left(InPath.Len() - 1));
@@ -966,8 +993,13 @@ const FRigModuleInstance* UModularRig::FindModule(const FString& InPath) const
 
 const FRigModuleInstance* UModularRig::FindModule(const UControlRig* InModuleInstance) const
 {
-	const FRigModuleInstance* FoundModule = nullptr;
-	ForEachModule([InModuleInstance, &FoundModule](const FRigModuleInstance* Module) -> bool
+	return const_cast<UModularRig*>(this)->FindModule(InModuleInstance);
+}
+
+FRigModuleInstance* UModularRig::FindModule(const UControlRig* InModuleInstance)
+{
+	FRigModuleInstance* FoundModule = nullptr;
+	ForEachModule([InModuleInstance, &FoundModule](FRigModuleInstance* Module) -> bool
 	{
 		if(Module->GetRig() == InModuleInstance)
 		{
@@ -983,6 +1015,11 @@ const FRigModuleInstance* UModularRig::FindModule(const UControlRig* InModuleIns
 
 const FRigModuleInstance* UModularRig::FindModule(const FRigBaseElement* InElement) const
 {
+	return const_cast<UModularRig*>(this)->FindModule(InElement);
+}
+
+FRigModuleInstance* UModularRig::FindModule(const FRigBaseElement* InElement)
+{
 	if(InElement)
 	{
 		return FindModule(InElement->GetKey());
@@ -991,6 +1028,11 @@ const FRigModuleInstance* UModularRig::FindModule(const FRigBaseElement* InEleme
 }
 
 const FRigModuleInstance* UModularRig::FindModule(const FRigElementKey& InElementKey) const
+{
+	return const_cast<UModularRig*>(this)->FindModule(InElementKey);
+}
+
+FRigModuleInstance* UModularRig::FindModule(const FRigElementKey& InElementKey)
 {
 	if(const URigHierarchy* Hierarchy = GetHierarchy())
 	{
@@ -1003,9 +1045,35 @@ const FRigModuleInstance* UModularRig::FindModule(const FRigElementKey& InElemen
 	return nullptr;
 }
 
-FString UModularRig::GetParentPath(const FString& InPath) const
+const UControlRig* UModularRig::GetModuleRig(FString InModulePath) const
 {
-	if (const FRigModuleInstance* Element = FindModule(InPath))
+	return const_cast<UModularRig*>(this)->GetModuleRig(InModulePath);
+}
+
+UControlRig* UModularRig::GetModuleRig(FString InModulePath)
+{
+	if(const FRigModuleInstance* Module = FindModule(InModulePath))
+	{
+		UpdateModuleVariables(Module);
+		if(UControlRig* ModuleRig = Module->GetRig())
+		{
+			return ModuleRig;
+		}
+		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		return nullptr;
+	}
+	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	return nullptr;
+}
+
+FString UModularRig::GetParentPathForBP(FString InModulePath) const
+{
+	return GetParentPath(InModulePath);
+}
+
+FString UModularRig::GetParentPath(const FString& InModulePath) const
+{
+	if (const FRigModuleInstance* Element = FindModule(InModulePath))
 	{
 		return Element->ParentPath;
 	}
@@ -1071,7 +1139,7 @@ void UModularRig::ExecuteConnectorEvent(const FRigElementKey& InConnector, const
 		return;
 	}
 
-	TArray<FRigElementResolveResult> Candidates = InOutCandidates;
+	const TArray<FRigElementResolveResult> Candidates = InOutCandidates;
 	
 	FControlRigExecuteContext& PublicContext = GetRigVMExtendedExecuteContext().GetPublicDataSafe<FControlRigExecuteContext>();
 
@@ -1081,13 +1149,112 @@ void UModularRig::ExecuteConnectorEvent(const FRigElementKey& InConnector, const
 	TGuardValue<TArray<FRigElementResolveResult>> CandidatesGuard(PublicContext.UnitContext.ConnectionResolve.Matches, Candidates);
 	TGuardValue<TArray<FRigElementResolveResult>> MatchesGuard(PublicContext.UnitContext.ConnectionResolve.Excluded, {});
 	
-	FRigModuleExecutionElement ExecutionElement(Module, FRigUnit_ConnectorExecution::EventName);
-	TGuardValue<TArray<FRigModuleExecutionElement>> ExecutionGuard(ExecutionQueue, {ExecutionElement});
-	TGuardValue<int32> ExecutionFrontGuard(ExecutionQueueFront, 0);
 	TGuardValue<FRigElementKeyRedirector> RedirectorGuard(ElementKeyRedirector, *InRedirector);
+	ExecuteEventOnModule(FRigUnit_ConnectorExecution::EventName, Module);
 	ExecuteQueue();
 
 	InOutCandidates = PublicContext.UnitContext.ConnectionResolve.Matches;
+}
+
+TArray<FName> UModularRig::GetEventsForAllModules() const
+{
+	TArray<FName> Events;
+	ForEachModule([&Events](const FRigModuleInstance* Module) -> bool
+	{
+		if(const UControlRig* ModuleRig = Module->GetRig())
+		{
+			const TArray<FName> SupportedEvents = ModuleRig->GetSupportedEvents();
+			for(const FName& SupportedEvent : SupportedEvents)
+			{
+				Events.AddUnique(SupportedEvent);
+			}
+		}
+		return true;
+	});
+	return Events;
+}
+
+TArray<FName> UModularRig::GetEventsForModule(FString InModulePath) const
+{
+	if(const UControlRig* ModuleRig = GetModuleRig(InModulePath))
+	{
+		return ModuleRig->GetSupportedEvents();
+	}
+	return TArray<FName>();
+}
+
+TArray<FString> UModularRig::ExecuteEventOnAllModules(FName InEvent)
+{
+	TArray<FRigModuleExecutionElement> QueueForEvent;
+
+	ForEachModule([&QueueForEvent, InEvent](FRigModuleInstance* Module) -> bool
+	{
+		if(const UControlRig* ModuleRig = Module->GetRig())
+		{
+			if(ModuleRig->SupportsEvent(InEvent))
+			{
+				QueueForEvent.Emplace(Module, InEvent);
+			}
+		}
+		return true;
+	});
+
+	TArray<FString> ModulesWhichRanEvent;
+	if(QueueForEvent.IsEmpty())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Event '%s' is not supported by any module on this modular rig."), *InEvent.ToString());
+		return ModulesWhichRanEvent;
+	}
+	
+	TGuardValue<TArray<FRigModuleExecutionElement>> ExecutionGuard(ExecutionQueue, QueueForEvent);
+	TGuardValue<int32> ExecutionFrontGuard(ExecutionQueueFront, 0);
+	ExecuteQueue();
+
+	for(const FRigModuleExecutionElement& ExecutionElement : ExecutionQueue)
+	{
+		if(ExecutionElement.bExecuted)
+		{
+			ModulesWhichRanEvent.Add(ExecutionElement.ModulePath);
+		}
+		else
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Module '%s' did not run event '%s' successfully."), *ExecutionElement.ModulePath, *InEvent.ToString());
+		}
+	}
+		
+	return ModulesWhichRanEvent;
+}
+
+bool UModularRig::ExecuteEventOnModuleForBP(FName InEvent, FString InModulePath)
+{
+	if(FRigModuleInstance* Module = FindModule(InModulePath))
+	{
+		if(const UControlRig* ModuleRig = Module->GetRig())
+		{
+			if(ModuleRig->SupportsEvent(InEvent))
+			{
+				return ExecuteEventOnModule(InEvent, Module); 
+			}
+			UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't support the event '%s'."), *InModulePath, *InEvent.ToString());
+			return false;
+		}
+		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		return false;
+	}
+	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	return false;
+}
+
+bool UModularRig::ExecuteEventOnModule(const FName& InEvent, FRigModuleInstance* InModule)
+{
+	check(InModule);
+
+	TArray<FRigModuleExecutionElement> QueueForEvent;
+	QueueForEvent.Emplace(InModule, InEvent);
+	TGuardValue<TArray<FRigModuleExecutionElement>> ExecutionGuard(ExecutionQueue, QueueForEvent);
+	TGuardValue<int32> ExecutionFrontGuard(ExecutionQueueFront, 0);
+	ExecuteQueue();
+	return ExecutionQueue[0].bExecuted;
 }
 
 #undef LOCTEXT_NAMESPACE

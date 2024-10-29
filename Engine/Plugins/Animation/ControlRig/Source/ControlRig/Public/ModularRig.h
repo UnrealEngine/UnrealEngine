@@ -181,17 +181,72 @@ public:
 	void UpdateCachedChildren();
 	void UpdateSupportedEvents() const;
 
+	/**
+	 * @return Returns all of the module paths within this rig
+	 */
+	UFUNCTION(BlueprintPure, Category=ModularRig)
+	TArray<FString> GetModulePaths() const;
+	
 	const FRigModuleInstance* FindModule(const FString& InPath) const;
 	const FRigModuleInstance* FindModule(const UControlRig* InModuleInstance) const;
 	const FRigModuleInstance* FindModule(const FRigBaseElement* InElement) const;
 	const FRigModuleInstance* FindModule(const FRigElementKey& InElementKey) const;
-	FString GetParentPath(const FString& InPath) const;
+
+	FRigModuleInstance* FindModule(const FString& InPath);
+	FRigModuleInstance* FindModule(const UControlRig* InModuleInstance);
+	FRigModuleInstance* FindModule(const FRigBaseElement* InElement);
+	FRigModuleInstance* FindModule(const FRigElementKey& InElementKey);
+
+	/**
+	 * @param InModulePath The path of the module to run the event on
+	 * @return Returns the rig instance for a given module path
+	 */
+	UFUNCTION(BlueprintCallable, Category=ModularRig)
+	UControlRig* GetModuleRig(FString InModulePath);
+	const UControlRig* GetModuleRig(FString InModulePath) const;
+
+	/**
+	 * @param InModulePath The path of the module to receive the parent path for
+	 * @return Returns the parent path for a given module path (or an empty string)
+	 */
+	UFUNCTION(BlueprintPure, Category=ModularRig, meta=(ScriptName="GetParentPath", DisplayName="Get Parent Path"))
+	FString GetParentPathForBP(FString InModulePath) const;
+	FString GetParentPath(const FString& InModulePath) const;
 	FString GetShortestDisplayPathForElement(const FRigElementKey& InElementKey, bool bAlwaysShowNameSpace) const;
 
 	void ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction);
 	void ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction) const;
 
 	void ExecuteConnectorEvent(const FRigElementKey& InConnector, const FRigModuleInstance* InModuleInstance, const FRigElementKeyRedirector* InRedirector, TArray<FRigElementResolveResult>& InOutCandidates);
+
+	/**
+	 * @return Returns all of the events supported by the modules in this modular rig
+	 */
+	UFUNCTION(BlueprintPure, Category=ModularRig)
+	TArray<FName> GetEventsForAllModules() const;
+
+	/**
+	 * @param InModulePath The path of the module to receive the events for
+	 * @return Returns the names of all supported events for a given module path
+	 */
+	UFUNCTION(BlueprintPure, Category=ModularRig)
+	TArray<FName> GetEventsForModule(FString InModulePath) const;
+
+	/**
+	 * @param InEvent The name of the event to run
+	 * @return Returns the paths of all modules which ran the event successfully
+	 */
+	UFUNCTION(BlueprintCallable, Category=ModularRig)
+	TArray<FString> ExecuteEventOnAllModules(FName InEvent);
+
+	/**
+	 * @param InEvent The name of the event to run
+	 * @param InModulePath The path of the module to run the event on
+	 * @return Returns true if the event was run successfully
+	 */
+	UFUNCTION(BlueprintCallable, Category=ModularRig, meta=(ScriptName="ExecuteEventOnModule", DisplayName="Execute Event On Module"))
+	bool ExecuteEventOnModuleForBP(FName InEvent, FString InModulePath);
+	bool ExecuteEventOnModule(const FName& InEvent, FRigModuleInstance* InModule);
 
 	/**
 	 * Returns a handle to an existing module
@@ -220,6 +275,9 @@ private:
 
 	/** Updates the module's variable bindings */
 	bool SetModuleVariableBindings(const FString& InModulePath, const TMap<FName, FString>& InVariableBindings);
+
+	/** Updates the module's variable values based on its binding */
+	void UpdateModuleVariables(const FRigModuleInstance* InModule);
 
 	/** Destroys / discards a module instance rig */
 	static void DiscardModuleRig(UControlRig* InControlRig);

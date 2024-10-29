@@ -6,6 +6,7 @@
 #include "ModularRigController.generated.h"
 
 struct FRigModuleReference;
+class UModularRig;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FModularRigModifiedEvent, EModularRigNotification /* type */, const FRigModuleReference* /* element */);
 
@@ -90,6 +91,9 @@ class CONTROLRIG_API UModularRigController : public UObject
 	bool SetModuleSelection(const TArray<FString>& InModulePaths);
 
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	TArray<FString> GetAllModules() const;
+
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
 	TArray<FString> GetSelectedModules() const;
 
 	void RefreshModuleVariables(bool bSetupUndo = true);
@@ -106,16 +110,33 @@ class CONTROLRIG_API UModularRigController : public UObject
 	const FRigModuleReference* FindModule(const FString& InPath) const;
 	FModularRigModifiedEvent& OnModified() { return ModifiedEvent; }
 
+	/**
+	 * @param InModulePath The path of the module reference to return
+	 * @return Returns all of the module paths within this rig
+	 */
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	FRigModuleReference GetModuleReference(FString InModulePath) const;
+
+	/**
+	 * @param InModulePath The path of the module reference to return
+	 * @return Returns all of associated connectors for a given module path
+	 */
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	TArray<FRigElementKey> GetConnectorsForModule(FString InModulePath) const;
+
 private:
 
 	void SetModel(FModularRigModel* InModel) { Model = InModel; }
 	void Notify(const EModularRigNotification& InNotification, const FRigModuleReference* InElement);
 	void UpdateShortNames();
+	UModularRig* GetDebuggedModularRig();
+	const UModularRig* GetDebuggedModularRig() const;
 
 	bool bAutomaticReparenting;
-	
+
 	friend struct FModularRigModel;
 	friend class FModularRigControllerCompileBracketScope;
+	friend class UControlRigBlueprint;
 };
 
 class CONTROLRIG_API FModularRigControllerCompileBracketScope
