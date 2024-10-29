@@ -164,7 +164,7 @@ namespace UE::MVVM::BindingHelper
 
 	bool IsValidForEventBinding(const UFunction* InFunction)
 	{
-		return Private::IsValidCommon(InFunction) && !InFunction->HasAnyFunctionFlags(FUNC_Const | FUNC_BlueprintPure | FUNC_BlueprintEvent);
+		return Private::IsValidCommon(InFunction) && !InFunction->HasAnyFunctionFlags(FUNC_Const | FUNC_BlueprintPure);
 	}
 
 
