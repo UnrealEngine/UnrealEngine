@@ -161,7 +161,9 @@ enum class ECEClonerEffectorMode : uint8
 	/** Pushes clones apart based on a strength and direction */
 	Push,
 	/** Accumulate transform on clones based on their index */
-	Step
+	Step,
+	/** Culls clones based on a zone */
+	Cull
 };
 
 /** Enumerates the effector push direction available */

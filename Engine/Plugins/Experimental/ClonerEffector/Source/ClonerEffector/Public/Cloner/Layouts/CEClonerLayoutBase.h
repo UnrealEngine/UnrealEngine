@@ -18,6 +18,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	PreVersioning = 0,
 	/** Niagara System is now cached to improve loading time */
 	CachedVersion,
+	/** Cull clones feature added */
+	CullEffector,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };
