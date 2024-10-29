@@ -20,6 +20,7 @@
 #include "IImageWrapperModule.h"
 #include "IImgMediaModule.h"
 #include "Readers/IImgMediaReader.h"
+#include "Readers/DdsImgMediaReader.h"
 #include "ImgMediaLoaderWork.h"
 #include "Scheduler/ImgMediaScheduler.h"
 #include "Player/ImgMediaTextureSample.h"
@@ -840,6 +841,10 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		return false;
 #endif
 	}
+	else if (FirstExtension == TEXT("dds"))
+	{
+		Reader = MakeShared<FDdsImgMediaReader>(AsShared());
+	}
 	else
 	{
 		Reader = MakeShareable(new FGenericImgMediaReader(ImageWrapperModule, AsShared()));
@@ -1003,7 +1008,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Found %i image files in %s"), this, FoundFiles.Num(), *SequencePath);
 
 	// Same list of extensions as FGenericImgMediaReader::LoadFrameImage() with the addition of exr
-	const TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp") };
+	const TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
 
 	TArray<FString> UnnumberedFiles;
 	TSortedMap<int32, FString> SortedFoundFiles;

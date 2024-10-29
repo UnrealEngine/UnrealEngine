@@ -225,6 +225,7 @@ private:
 		TEXT("jpg"),
 		TEXT("jpeg"),
 		TEXT("png"),
+		TEXT("dds"),
 	};
 };
 

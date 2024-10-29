@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"ImageCore",
 					"ImgMediaEngine",
 					"ImgMediaFactory",
 					"MediaUtils",
