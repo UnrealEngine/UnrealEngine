@@ -48,6 +48,7 @@ struct FProjectionShadingInfo
 	bool bIsHair;
 	bool bIsSubsurface;
 	bool bDisableBackFaceCulling;
+	bool bIsFirstPerson;
 
 	float3 WorldNormal;
 };
@@ -82,6 +83,7 @@ FProjectionShadingInfo GetProjectionShadingInfo(uint2 PixelPos)
 	{
 		Out.bDisableBackFaceCulling = true;
 	}
+	Out.bIsFirstPerson = SubstratePixelHeader.IsFirstPerson();
 #else
 	const FGBufferData GBufferData = GetGBufferDataUint(PixelPos, true);
 	Out.bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
@@ -89,6 +91,7 @@ FProjectionShadingInfo GetProjectionShadingInfo(uint2 PixelPos)
 	Out.bIsSubsurface = IsSubsurfaceModel(GBufferData.ShadingModelID);
 	Out.bDisableBackFaceCulling = GBufferData.ShadingModelID == SHADINGMODELID_CLEAR_COAT;
 	Out.WorldNormal = GBufferData.WorldNormal;
+	Out.bIsFirstPerson = IsFirstPerson(GBufferData);
 #endif
 
 	Out.bDisableBackFaceCulling = Out.bDisableBackFaceCulling || Out.bIsSubsurface || Out.bIsHair;
@@ -162,6 +165,10 @@ RWTexture2D< float4 > OutVisualize;
 int VisualizeModeId;
 int bVisualizeCachedPagesOnly;
 int VisualizeVirtualShadowMapId;
+
+#if FIRST_PERSON_SHADOW
+int FirstPersonVirtualShadowMapId;
+#endif
 
 // Type of input data consume by the page allocation (i.e., data read from the source buffer: Gbuffer, HairStrands data, ...)
 #define INPUT_TYPE_GBUFFER 0
@@ -280,6 +287,53 @@ FVirtualShadowMapSampleResult ProjectLight(
 				SMRTRayOffset,
 				WorldNormal);
 		}
+#if FIRST_PERSON_SHADOW
+		// If there is an extra FP shadow map, it represents the shadow cast from the 3rd person mesh of the player onto the world only, thus it should only be sampled if
+		// 1. the pixel is not marked as FP (e.g., the weapon)
+		// 
+		// 2. the pixel is not already in shadow (100%)
+		bool bFullyShadowed = Result.bValid && Result.ShadowFactor == 0.0f;
+
+		if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
+		{
+			FVirtualShadowMapSampleResult FPResult = InitVirtualShadowMapSampleResult();
+			if (GetSMRTRayCount() > 0)
+			{
+				FPResult = TraceDirectional(
+					FirstPersonVirtualShadowMapId,
+					Light,
+					PixelPos,
+					SceneDepth,
+					TranslatedWorldPosition,
+					SMRTRayOffset,
+					Noise,
+					WorldNormal);
+			}
+			else
+			{
+				FPResult = SampleVirtualShadowMapDirectional(
+					FirstPersonVirtualShadowMapId,
+					TranslatedWorldPosition,
+					SMRTRayOffset,
+					WorldNormal);
+			}
+			if (FPResult.bValid)
+			{
+				if (!Result.bValid)
+				{
+					Result = FPResult;
+				}
+				else
+				{
+					// Merge the result, picking the most-shadowed value & nearest occluder distance
+					Result.ShadowFactor = min(Result.ShadowFactor, FPResult.ShadowFactor);
+					Result.OccluderDistance = min(Result.OccluderDistance, FPResult.OccluderDistance);
+				}
+			}
+		}
+#endif // FIRST_PERSON_SHADOW
+
+
 		#else // !DIRECTIONAL_LIGHT
 		if (GetSMRTRayCount() > 0)
 		{

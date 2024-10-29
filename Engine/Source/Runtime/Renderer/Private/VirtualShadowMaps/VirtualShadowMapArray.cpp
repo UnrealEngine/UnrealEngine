@@ -129,6 +129,22 @@ static TAutoConsoleVariable<float> CVarPageDilationBorderSizeDirectional(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarFirstPersonPixelRequestBias(
+	TEXT("r.FirstPerson.Shadow.Virtual.Clipmap.PixelRequestBias"),
+	2.0f,
+	TEXT("Pixels marked with as coming from first person geometry can request a biased resolution as they are not self-shadowing and also very close to the camera (if scaled).\n")
+	TEXT("  Setting to a negative value disables page marking from the FP geometry, which can be used to avoid marking high-res pages for geometry that is scaled to be very small."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarFirstPersonPixelRequestLevelClamp(
+	TEXT("r.FirstPerson.Shadow.Virtual.Clipmap.RequestMinLevelClamp"),
+	8,
+	TEXT("Clamp to avoid high-resolution requests from first-person geometry close to the camera, while still allowing more distant first-person geometry to request full resolution from the environment.\n")
+	TEXT("  Note that this interacts with r.Shadow.Virtual.Clipmap.FirstLevel (as this is what is being clamped) and so may need to be configured in scalability settings."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarPageDilationBorderSizeLocal(
 	TEXT("r.Shadow.Virtual.PageDilationBorderSizeLocal"),
 	0.05f,
@@ -904,6 +920,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER(uint32, bCullBackfacingPixels)
 	SHADER_PARAMETER(uint32, NumDirectionalLightSmInds)
 	SHADER_PARAMETER(uint32, MipModeLocal)
+	SHADER_PARAMETER(float, FirstPersonPixelRequestBias)	
+	SHADER_PARAMETER(uint32, FirstPersonPixelRequestLevelClamp)	
 END_SHADER_PARAMETER_STRUCT()
 
 class FGeneratePageFlagsFromPixelsCS : public FVirtualShadowMapPageManagementShader
@@ -1916,6 +1934,15 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 					DirectionalLightIds.Add(ClipmapID);
 				}
 			}
+
+			for (const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap : VisibleLightInfo.FirstPersonVirtualShadowMapClipmaps)
+			{
+				// mark pages from both views in stereo for the left (primary) view clipmap - assumes GetPrimaryView returns self for non-stereo views.
+				if (Clipmap->GetDependentView() == Views[ViewIndex].GetPrimaryView())
+				{
+					DirectionalLightIds.Add(Clipmap->GetVirtualShadowMapId());
+				}
+			}
 		}	
 		
 		// This view contained no local lights (that were stored in the light grid), and no directional lights, so nothing to do.
@@ -2022,6 +2049,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				BaseParameters.bCullBackfacingPixels = ShouldCullBackfacingPixels() ? 1 : 0;
 				BaseParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 				BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
+				BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
+				BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
 
 				auto GeneratePageFlags = [&](const EVirtualShadowMapProjectionInputType InputType)
 				{

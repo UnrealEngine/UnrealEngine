@@ -25,6 +25,20 @@ TAutoConsoleVariable<int32> CVarShadowSceneLightActiveFrameCount(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarVirtualShadowMapFirstPersonClipmap(
+	TEXT( "r.FirstPerson.Shadow.Virtual.Clipmap" ),
+	true,
+	TEXT( "Enable/Disable support for first-person clipmap for the world-space representation." ),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static bool IsFirstPersonVirtualShadowMapEnabled(EShaderPlatform ShaderPlatform)
+{
+	const bool bCVarEnabled = CVarVirtualShadowMapFirstPersonClipmap.GetValueOnRenderThread() != 0;
+	const bool bGBufferBitSupported = HasFirstPersonGBufferBit(ShaderPlatform);
+	return bCVarEnabled && bGBufferBitSupported;
+}
+
 DECLARE_DWORD_COUNTER_STAT(TEXT("Active Light Count"), STAT_ActiveLightCount, STATGROUP_ShadowRendering);
 
 
@@ -107,6 +121,10 @@ void FShadowScene::PostSceneUpdate(const FScenePreUpdateChangeSet &ScenePreUpdat
 		{
 			AlwaysInvalidatingPrimitives.RemoveSwap(PrimitiveSceneInfo);
 		}
+		if (bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
+		{
+			FirstPersonWorldSpacePrimitives.RemoveSwap(PrimitiveSceneInfo);
+		}
 	}
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ScenePostUpdateChangeSet.AddedPrimitiveSceneInfos)
 	{
@@ -114,6 +132,29 @@ void FShadowScene::PostSceneUpdate(const FScenePreUpdateChangeSet &ScenePreUpdat
 		{
 			AlwaysInvalidatingPrimitives.Add(PrimitiveSceneInfo);
 		}
+		if (bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
+		{
+			FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
+		}
+	}
+
+	const bool bNewEnabled = IsFirstPersonVirtualShadowMapEnabled(Scene.GetShaderPlatform());
+	// When toggled we must find all primitives marked for this path
+	if (bNewEnabled && !bEnableVirtualShadowMapFirstPersonClipmap)
+	{
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene.Primitives)
+		{
+			if (PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
+			{
+				FirstPersonWorldSpacePrimitives.Add(PrimitiveSceneInfo);
+			}
+		}
+	}
+	bEnableVirtualShadowMapFirstPersonClipmap = bNewEnabled;
+
+	if (!bEnableVirtualShadowMapFirstPersonClipmap)
+	{
+		FirstPersonWorldSpacePrimitives.Empty();
 	}
 }
 

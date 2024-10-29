@@ -502,6 +502,10 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 			Data.Flags |= VSM_PROJ_FLAG_IS_COARSE_CLIP_LEVEL;
 		}
 	}
+	if (Config.bIsFirstPersonShadow)
+	{
+		Data.Flags |= VSM_PROJ_FLAG_IS_FIRST_PERSON_SHADOW;
+	}
 
 	Data.TexelDitherScale = GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();
 	return Data;

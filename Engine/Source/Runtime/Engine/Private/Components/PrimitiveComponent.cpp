@@ -1358,6 +1358,8 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 		static FName CastCinematicShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastCinematicShadow);
 		static FName CastInsetShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastInsetShadow);
 		static FName CastShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, CastShadow);
+		static FName CastHiddenShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastHiddenShadow);
+		static FName OwnerNoSeeName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bOwnerNoSee);
 
 		if (PropertyName == LightmassSettingsName)
 		{
@@ -1393,6 +1395,13 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 		if (PropertyName == CastInsetShadowName)
 		{
 			return !bSelfShadowOnly;
+		}
+
+		// FirstPersonWorldSpaceRepresentation primitives must have bCastHiddenShadows=false and bOwnerNoSee=true to work correctly with VSM.
+		// Other setups are not expected to be needed, so to avoid confusion, we'll gray out these properties and simply override them on the scene proxy.
+		if (PropertyName == CastHiddenShadowName || PropertyName == OwnerNoSeeName)
+		{
+			return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::WorldSpaceRepresentation;
 		}
 	}
 

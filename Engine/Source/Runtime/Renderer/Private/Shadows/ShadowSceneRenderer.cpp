@@ -7,6 +7,7 @@
 #include "ShadowRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "SceneCulling/SceneCulling.h"
 #include "Rendering/NaniteStreamingManager.h"
 
@@ -81,6 +82,20 @@ static TAutoConsoleVariable<float> CVarResolutionLodBiasLocalMoving(
 	1.0f,
 	TEXT("Bias applied to LOD calculations for local lights that are moving. -1.0 doubles resolution, 1.0 halves it and so on.\n")
 	TEXT("The bias transitions smoothly back to ResolutionLodBiasLocal as the light transitions to non-moving, see 'r.Shadow.Scene.LightActiveFrameCount'."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarVirtualShadowMapFirstPersonClipmapFirstLevel(
+	TEXT( "r.FirstPerson.Shadow.Virtual.Clipmap.FirstLevel" ),
+	8,
+	TEXT( "First level of the virtual clipmap. Lower values allow higher resolution shadows closer to the camera, but may increase page count." ),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarVirtualShadowMapFirstPersonClipmapLastLevel(
+	TEXT( "r.FirstPerson.Shadow.Virtual.Clipmap.LastLevel" ),
+	18,
+	TEXT( "Last level of the virtual clipmap. Indirectly determines radius the clipmap can cover. Each extra level doubles the maximum range, but may increase page count." ),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -259,7 +274,6 @@ FVirtualShadowMapProjectionShaderData FShadowSceneRenderer::GetLocalLightProject
 	return Data;
 }
 
-
 /**
  * Calculate the radius in world-space units of a single pixel at a given depth.
  */
@@ -418,6 +432,53 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FProjectedShadowInfo* Proje
 {
 	FDirectionalLightShadowFrameSetup& DirectionalLightShadowFrameSetup = DirectionalLights.AddDefaulted_GetRef();
 	DirectionalLightShadowFrameSetup.ProjectedShadowInfo = ProjectedShadowInfo;
+
+	if (!ShadowScene.FirstPersonWorldSpacePrimitives.IsEmpty())
+	{
+		FViewInfo& View = *ProjectedShadowInfo->DependentView;
+		FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
+		FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[LightSceneInfo.Id];
+
+		// Arbitrary type ID for first person shadow
+		constexpr uint32 FirstPersonShadowTypeId = 123u;
+
+		// Clone the setup from the regular VSM clipmap
+		FVirtualShadowMapClipmapConfig Config = FVirtualShadowMapClipmapConfig::GetGlobal();
+		Config.ShadowTypeId = FirstPersonShadowTypeId;
+		Config.bForceInvalidate = true;
+		Config.FirstCoarseLevel = -1;
+		Config.LastCoarseLevel = -1;
+		Config.FirstLevel = CVarVirtualShadowMapFirstPersonClipmapFirstLevel.GetValueOnRenderThread();
+		Config.LastLevel = CVarVirtualShadowMapFirstPersonClipmapLastLevel.GetValueOnRenderThread();
+		Config.bIsFirstPersonShadow = true;
+
+		TSharedPtr<FVirtualShadowMapClipmap> FPClipmap = TSharedPtr<FVirtualShadowMapClipmap>(new FVirtualShadowMapClipmap(
+			VirtualShadowMapArray,
+			LightSceneInfo,
+			View.ViewMatrices,
+			View.ViewRect.Size(),
+			&View,
+			1.0f,// mobility factor as if moving - this VSM has no persistence, though perhaps it should for HZB?
+			Config
+		));
+
+		FProjectedShadowInfo* FPProjectedShadowInfo = SceneRenderer.Allocator.Create<FProjectedShadowInfo>();
+		FPProjectedShadowInfo->SetupClipmapProjection(&LightSceneInfo, &View, FPClipmap, ProjectedShadowInfo->GetMaxNonFarCascadeDistance());
+		
+		// Need their own array or they'll be found at the wrong times, and we also need them in here to be able to find them during page marking (sigh)
+		VisibleLightInfo.FirstPersonVirtualShadowMapClipmaps.Add(FPClipmap);
+		
+		// This is needed to get it into the line for ending up in the SortedShadowsForShadowDepthPass.VirtualShadowMapShadows which is what drives the shadow rendering.
+		VisibleLightInfo.AllProjectedShadows.Add(FPProjectedShadowInfo);
+		
+		FPProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry = FPClipmap->GetCacheEntry();
+
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.FirstPersonWorldSpacePrimitives)
+		{
+			// _invert_ the shadow relevance because we want to render the thing despite being owner no see, and NOT anyting that is the opposite (owned by other views).
+			FPProjectedShadowInfo->AddSubjectPrimitive(PrimitiveSceneInfo, SceneRenderer.Views, false, true);
+		}
+	}
 }
 
 void FShadowSceneRenderer::PostInitDynamicShadowsSetup()
@@ -709,7 +770,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						VisibleLightInfo.FindShadowClipmapForView(&View),
 						false, // bModulateRGB
 						nullptr, // TiledVSMProjection
-						OutputScreenShadowMaskTexture);
+						OutputScreenShadowMaskTexture,
+						VisibleLightInfo.FindFirstPersonShadowClipmapForView(&View));				
 				}
 				else if (bShouldUseVirtualShadowMapOnePassProjection)
 				{
@@ -760,7 +822,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						VisibleLightInfo.FindShadowClipmapForView(&View),
 						false, // bModulateRGB
 						nullptr, // TiledVSMProjection
-						OutputScreenShadowMaskSubPixelTexture);
+						OutputScreenShadowMaskSubPixelTexture,
+						VisibleLightInfo.FindFirstPersonShadowClipmapForView(&View));
 				}
 				else if (bShouldUseVirtualShadowMapOnePassProjection)
 				{

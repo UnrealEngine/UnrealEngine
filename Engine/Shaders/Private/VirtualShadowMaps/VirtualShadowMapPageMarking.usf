@@ -39,9 +39,9 @@ uint bCullBackfacingPixels;
 uint NumDirectionalLightSmInds;
 uint MipModeLocal;
 
-int GetBiasedClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
+int GetBiasedClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition, float ExtraBias)
 {
-	float BiasedLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition) + BaseProjectionData.ResolutionLodBias + VirtualShadowMap.GlobalResolutionLodBias;
+	float BiasedLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition) + BaseProjectionData.ResolutionLodBias + VirtualShadowMap.GlobalResolutionLodBias + ExtraBias;
 	return int(floor(BiasedLevel));
 }
 
@@ -115,9 +115,11 @@ void MarkPageClipmap(
 	FVirtualShadowMapProjectionShaderData ProjectionData,
 	bool bUsePageDilation, 
 	float2 PageDilationOffset,
-	float3 TranslatedWorldPosition)
+	float3 TranslatedWorldPosition,
+	float ExtraBias = 0.0f,
+	int MinLevelClamp = 0)
 {
-	const int ClipmapLevel = GetBiasedClipmapLevel(ProjectionData, TranslatedWorldPosition);
+	const int ClipmapLevel = max(MinLevelClamp, GetBiasedClipmapLevel(ProjectionData, TranslatedWorldPosition, ExtraBias));
 	int ClipmapIndex = max(0, ClipmapLevel - ProjectionData.ClipmapLevel);
 	if (ClipmapIndex < ProjectionData.ClipmapLevelCountRemaining)
 	{
@@ -224,6 +226,10 @@ FPositionData InitPositionData(uint2 PixelPos, float DeviceZ, bool bIsValid)
 	return Out;
 }
 
+// Bias applied to pixels originating from first-person geometry, if negative marking is skipped for these
+float FirstPersonPixelRequestBias;
+int FirstPersonPixelRequestLevelClamp;
+
 // Note: we use the tile size defined by the water as the group-size - this is needed because the tile mask testing code relies on the size being the same to scalarize efficiently.
 [numthreads(SLW_TILE_SIZE_XY, SLW_TILE_SIZE_XY, 1)]
 void GeneratePageFlagsFromPixels(
@@ -263,6 +269,7 @@ void GeneratePageFlagsFromPixels(
 	bool   bIsValid					= true;
 	bool   bIsWaterDepthValid		= false;
 	bool   bIsTranslucencyDepthValid= false;
+	bool   bIsFirstPersonPixel		= false;
 #if PERMUTATION_INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	{
 		DeviceZ = HairStrands.HairOnlyDepthTexture.Load(uint3(PixelPos, 0)).x;
@@ -279,12 +286,14 @@ void GeneratePageFlagsFromPixels(
 		WorldNormal = TopLayerData.WorldNormal;
 		bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
 		bBackfaceCull = bBackfaceCull && !SubstratePixelHeader.HasSubsurface();
+		bIsFirstPersonPixel = SubstratePixelHeader.IsFirstPerson();
 	#else // !SUBSTRATE_ENABLED
 		FGBufferData GBufferData = GetGBufferDataUint(PixelPos, true);
 		WorldNormal = GBufferData.WorldNormal;
 		// Excluding unlit to avoid including processing sky dome
 		bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
 		bBackfaceCull = bBackfaceCull && !IsSubsurfaceModel(GBufferData.ShadingModelID);
+		bIsFirstPersonPixel = IsFirstPerson(GBufferData);
 	#endif // SUBSTRATE_ENABLED
 
 	#if PERMUTATION_WATER_DEPTH
@@ -391,6 +400,12 @@ void GeneratePageFlagsFromPixels(
 		(GroupIndex & 1) ? 1.0f : -1.0f,
 		(GroupIndex & 2) ? 1.0f : -1.0f);
 		
+	// Apply extra bias if the pixel is from first-person geometry, as this geometry is not self-shadowing and very close to the camera (requesting high resolution)
+	// We can't outright skip the pixels as we want environment shadow cast onto the FP geometry.
+	float PrimaryExtraBias = bIsFirstPersonPixel ? FirstPersonPixelRequestBias : 0.0f;
+	int PrimaryMinLevelClamp = bIsFirstPersonPixel ? FirstPersonPixelRequestLevelClamp : 0;
+
+	bool bMarkFirstPersonPixels = FirstPersonPixelRequestBias >= 0.0f;
 	// Directional lights
 	{
 		const bool bUsePageDilation = PageDilationBorderSizeDirectional > 0.0f;
@@ -410,9 +425,16 @@ void GeneratePageFlagsFromPixels(
 			}
 			#endif
 
+			// Don't mark first person pixels in a first person (world space) shadow map as it doesn't cast shadow onto the FP mesh, or if the extra bias is negative (to explictly disable).
+			bool bIsFirstPersonShadowMap = (ProjectionData.Flags & VSM_PROJ_FLAG_IS_FIRST_PERSON_SHADOW) != 0u;
+			if (bIsFirstPersonPixel && (bIsFirstPersonShadowMap || !bMarkFirstPersonPixels))
+			{
+				bMarkPrimary = false;
+			}
+
 			if (bMarkPrimary)
 			{
-				MarkPageClipmap(ProjectionData, bUsePageDilation, PageDilationOffset, Primary.TranslatedWorldPosition);
+				MarkPageClipmap(ProjectionData, bUsePageDilation, PageDilationOffset, Primary.TranslatedWorldPosition, PrimaryExtraBias, PrimaryMinLevelClamp);
 			}
 			
 			#if PERMUTATION_WATER_DEPTH
@@ -433,6 +455,8 @@ void GeneratePageFlagsFromPixels(
 	}
 
 	// Local lights
+	// Don't mark pixels originating from first person if disabled.
+	if (bIsFirstPersonPixel && !bMarkFirstPersonPixels)
 	{
 		const bool bUsePageDilation = PageDilationBorderSizeLocal > 0.0f;
 		const float2 PageDilationOffset = PageDilationBorderSizeLocal * PageDilationDither;

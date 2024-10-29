@@ -44,7 +44,8 @@ void RenderVirtualShadowMapProjection(
 	const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
 	bool bModulateRGB,
 	FTiledVSMProjection* TiledVSMProjection,
-	FRDGTextureRef OutputShadowMaskTexture);
+	FRDGTextureRef OutputShadowMaskTexture,
+	const TSharedPtr<FVirtualShadowMapClipmap>& FirstPersonClipmap);
 
 void RenderVirtualShadowMapProjection(
 	FRDGBuilder& GraphBuilder,

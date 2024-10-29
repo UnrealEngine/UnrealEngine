@@ -946,7 +946,8 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 						VisibleLightInfo.FindShadowClipmapForView(&View),
 						true, // bModulateRGB
 						bRunTiled  ? &TiledVSMProjection : nullptr,
-						SceneWithoutWaterTextures.SeparatedMainDirLightTexture);
+						SceneWithoutWaterTextures.SeparatedMainDirLightTexture,
+						VisibleLightInfo.FindFirstPersonShadowClipmapForView(&View));
 				}
 			}
 

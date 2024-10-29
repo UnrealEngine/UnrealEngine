@@ -19,8 +19,9 @@ class FVirtualShadowMapArray;
 class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 
-struct FVirtualShadowMapClipmapConfig
+class FVirtualShadowMapClipmapConfig
 {
+public:
 	static FVirtualShadowMapClipmapConfig GetGlobal();
 
 	int32 FirstLevel = 8;
@@ -29,6 +30,7 @@ struct FVirtualShadowMapClipmapConfig
 	int32 LastCoarseLevel = -1;
 	uint32 ShadowTypeId = 0u;
 	bool bForceInvalidate = false;
+	bool bIsFirstPersonShadow = false;
 };
 
 class FVirtualShadowMapClipmap : FRefCountedObject

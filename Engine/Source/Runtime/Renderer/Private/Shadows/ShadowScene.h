@@ -51,7 +51,7 @@ public:
 	TArrayView<FPrimitiveSceneInfo*> GetAlwaysInvalidatingPrimitives() { return AlwaysInvalidatingPrimitives; }
 
 private:
-	//friend class FShadowSceneRenderer;
+	friend class FShadowSceneRenderer;
 
 	inline bool IsActive(int32 LightId) const { return ActiveLights[LightId]; }
 
@@ -82,4 +82,9 @@ private:
 
 	// List of always invalidating primitives, if this gets too popular perhaps a TSet or some such is more appropriate for performance scaling.
 	TArray<FPrimitiveSceneInfo*> AlwaysInvalidatingPrimitives;
+
+	// List of primitives that are marked as "first person world-space" meaning they are to cast shadows only onto the world but not the FP geo itself
+	TArray<FPrimitiveSceneInfo*> FirstPersonWorldSpacePrimitives;
+
+	bool bEnableVirtualShadowMapFirstPersonClipmap = false;
 };

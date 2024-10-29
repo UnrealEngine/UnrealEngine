@@ -583,7 +583,7 @@ FASTVRAM_CVAR(DistanceFieldAOScreenGridResources, 1);
 FASTVRAM_CVAR(ForwardLightingCullingResources, 1);
 FASTVRAM_CVAR(GlobalDistanceFieldCullGridBuffers, 1);
 
-TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindShadowClipmapForView(const FViewInfo* View) const
+static TSharedPtr<FVirtualShadowMapClipmap> FindShadowClipmapForView(const TArray<TSharedPtr<FVirtualShadowMapClipmap>,SceneRenderingAllocator>& VirtualShadowMapClipmaps, const FViewInfo* View)
 {
 	for (const auto& Clipmap : VirtualShadowMapClipmaps)
 	{
@@ -601,6 +601,16 @@ TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindShadowClipmapForView
 	}
 
 	return TSharedPtr<FVirtualShadowMapClipmap>();
+}
+
+TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindShadowClipmapForView(const FViewInfo* View) const
+{
+	return ::FindShadowClipmapForView(VirtualShadowMapClipmaps, View);
+}
+
+TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindFirstPersonShadowClipmapForView(const FViewInfo* View) const
+{
+	return ::FindShadowClipmapForView(FirstPersonVirtualShadowMapClipmaps, View);
 }
 
 int32 FVisibleLightInfo::GetVirtualShadowMapId(const FViewInfo* View) const

@@ -702,6 +702,14 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	}
 #endif
 
+	// FirstPersonWorldSpaceRepresentation primitives must have bCastHiddenShadow=false and bOwnerNoSee=true.
+	// This way, they are skipped by regular shadow rendering and can be picked up by the special first person
+	// shadow path in VSM. Raytraced shadows ignore these flags anyways, so this works for all cases.
+	if (bIsFirstPersonWorldSpaceRepresentation)
+	{
+		bCastHiddenShadow = false;
+		bOwnerNoSee = true;
+	}
 }
 
 bool FPrimitiveSceneProxy::OnLevelAddedToWorld_RenderThread()

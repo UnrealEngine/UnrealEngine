@@ -132,7 +132,8 @@ enum class EFirstPersonPrimitiveType : uint8
 	None UMETA(DisplayName = "None"),
 	/** Primitive is rendered as first person and affected by first person properties on the camera. */
 	FirstPerson UMETA(DisplayName = "First Person"),
-	/** Primitive represents a first person primitive in world space. This is the primitive that other players would see and is used to cast shadow onto the ground among other things. */
+	/** Primitive represents a first person primitive in world space. This is the primitive that other players would see and is used to cast shadow onto the ground among other things.
+		Implicitly sets bCastHiddenShadow=false and bOwnerNoSee=true internally, which is required for first person shadow to work correctly with VSM. */
 	WorldSpaceRepresentation UMETA(DisplayName = "World Space Representation"),
 };
 
@@ -444,7 +445,7 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering, Interp)
 	uint8 bHoldout : 1;
 
-	/** If this is True, this component won't be visible when the view actor is the component's owner, directly or indirectly. */
+	/** If this is True, this component won't be visible when the view actor is the component's owner, directly or indirectly. Will be internally overridden to true when FirstPersonPrimitiveType is set to WorldSpaceRepresentation. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
 	uint8 bOwnerNoSee:1;
 
@@ -563,7 +564,8 @@ public:
 	/** 
 	 *	If true, the primitive will cast shadows even if bHidden is true.
 	 *	Controls whether the primitive should cast shadows when hidden.
-	 *	This flag is only used if CastShadow is true.
+	 *	This flag is only used if CastShadow is true and will be internally 
+	 *  overridden to false if FirstPersonPrimitiveType is set to WorldSpaceRepresentation.
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting, meta=(EditCondition="CastShadow", DisplayName = "Hidden Shadow"), Interp)
 	uint8 bCastHiddenShadow:1;

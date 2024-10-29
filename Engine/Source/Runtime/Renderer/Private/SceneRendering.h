@@ -217,12 +217,20 @@ public:
 
 	/** Virtual shadow map clipmap shadows */
 	TArray<TSharedPtr<FVirtualShadowMapClipmap>,SceneRenderingAllocator> VirtualShadowMapClipmaps;
-	
+
+	/** First-person clipmap shadows */
+	TArray<TSharedPtr<FVirtualShadowMapClipmap>,SceneRenderingAllocator> FirstPersonVirtualShadowMapClipmaps;
+
 	/**
 	 * Search VirtualShadowMapClipmaps for the one that was set up with the given view. 
 	 * TODO: should VirtualShadowMapClipmap move to FVisibleLightViewInfo?
 	 */
 	TSharedPtr<FVirtualShadowMapClipmap> FindShadowClipmapForView(const FViewInfo* View) const;
+
+	/**
+	 * Find (if any) first-person special clipmap is present for the given view.
+	 */
+	TSharedPtr<FVirtualShadowMapClipmap> FindFirstPersonShadowClipmapForView(const FViewInfo* View) const;
 
 	/** 
 	* Returns true if the light has only virtual shadow maps (or no shadows at all), i.e. no conventional shadow maps that are allocated

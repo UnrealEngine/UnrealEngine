@@ -103,6 +103,7 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 	class FVisualizeOutputDim		: SHADER_PERMUTATION_BOOL("VISUALIZE_OUTPUT");
 	class FExtrapolateSlopeDim		: SHADER_PERMUTATION_BOOL("SMRT_EXTRAPOLATE_SLOPE");
 	class FUseTileList				: SHADER_PERMUTATION_BOOL("USE_TILE_LIST");
+	class FFirstPersonShadow		: SHADER_PERMUTATION_BOOL("FIRST_PERSON_SHADOW");
 	// -1 means dynamic count
 	class FSMRTStaticSampleCount	: SHADER_PERMUTATION_RANGE_INT("SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY", -1, 2);
 	// Used for A/B testing a change that affects reg allocation, etc.
@@ -115,6 +116,7 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		FVisualizeOutputDim,
 		FExtrapolateSlopeDim,
 		FUseTileList,
+		FFirstPersonShadow,
 		FSMRTStaticSampleCount
 #if MAX_TEST_PERMUTATION > 0
 		, FTestDim
@@ -140,6 +142,8 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
 		SHADER_PARAMETER(int32, LightUniformVirtualShadowMapId)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutShadowFactor)
+		// First Person shadow parameters
+		SHADER_PARAMETER(int32, FirstPersonVirtualShadowMapId)		
 		// Visualization output
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPhysicalPageMetaData >, PhysicalPageMetaData)
 		SHADER_PARAMETER(int32, VisualizeModeId)
@@ -183,6 +187,12 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 			return false;
 		}
 		
+		// Only need the first person permutation for directional lights.
+		if( PermutationVector.Get< FFirstPersonShadow >() && !PermutationVector.Get< FDirectionalLightDim >() )
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
 	}
 
@@ -207,9 +217,10 @@ static void RenderVirtualShadowMapProjectionCommon(
 	const FIntRect ProjectionRect,
 	EVirtualShadowMapProjectionInputType InputType,
 	FRDGTextureRef OutputTexture,
-	const FLightSceneProxy* LightProxy = nullptr,
-	int32 VirtualShadowMapId = INDEX_NONE,
-	FTiledVSMProjection* TiledVSMProjection = nullptr)
+	const FLightSceneProxy* LightProxy,
+	int32 VirtualShadowMapId,
+	FTiledVSMProjection* TiledVSMProjection,
+	int32 FirstPersonVirtualShadowMapId)
 {
 	check(GRHISupportsWaveOperations);
 
@@ -241,6 +252,8 @@ static void RenderVirtualShadowMapProjectionCommon(
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+	PassParameters->FirstPersonVirtualShadowMapId = FirstPersonVirtualShadowMapId;
+	bool bHasFirstPersonShadow = FirstPersonVirtualShadowMapId != INDEX_NONE;
 
 	bool bDirectionalLight = false;
 	bool bOnePassProjection = LightProxy == nullptr;
@@ -292,6 +305,12 @@ static void RenderVirtualShadowMapProjectionCommon(
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FExtrapolateSlopeDim >(ExtrapolateMaxSlope > 0.0f);
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FUseTileList >(bUseTileList);
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FSMRTStaticSampleCount >(StaticSamplesPerRay);
+	
+	if (bHasFirstPersonShadow && !ensureMsgf(bDirectionalLight, TEXT("First person shadow can only be used with pass-per light direction shadow projection and will be disabled.")))
+	{
+		bHasFirstPersonShadow = false;
+	}
+	PermutationVector.Set< FVirtualShadowMapProjectionCS::FFirstPersonShadow >(bHasFirstPersonShadow);
 #if MAX_TEST_PERMUTATION > 0
 	{
 		int32 TestPermutation = FMath::Clamp(CVarTestPermutation.GetValueOnRenderThread(), 0, MAX_TEST_PERMUTATION);
@@ -363,7 +382,11 @@ void RenderVirtualShadowMapProjectionOnePass(
 		VirtualShadowMapArray,
 		ProjectionRect,
 		InputType,
-		ShadowMaskBits);
+		ShadowMaskBits,
+		nullptr,
+		INDEX_NONE,
+		nullptr,
+		INDEX_NONE);
 }
 
 static FRDGTextureRef CreateShadowMaskTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent)
@@ -409,7 +432,9 @@ void RenderVirtualShadowMapProjection(
 		InputType,
 		VirtualShadowMaskTexture,
 		LightSceneInfo.Proxy,
-		VirtualShadowMapId);
+		VirtualShadowMapId,
+		nullptr,
+		INDEX_NONE);
 
 	CompositeVirtualShadowMapMask(
 		GraphBuilder,
@@ -432,7 +457,8 @@ void RenderVirtualShadowMapProjection(
 	const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
 	bool bModulateRGB,
 	FTiledVSMProjection* TiledVSMProjection,
-	FRDGTextureRef OutputShadowMaskTexture)
+	FRDGTextureRef OutputShadowMaskTexture,
+	const TSharedPtr<FVirtualShadowMapClipmap>& FirstPersonClipmap)
 {
 	FRDGTextureRef VirtualShadowMaskTexture = CreateShadowMaskTexture(GraphBuilder, View.ViewRect.Max);
 
@@ -446,7 +472,8 @@ void RenderVirtualShadowMapProjection(
 		VirtualShadowMaskTexture,
 		Clipmap->GetLightSceneInfo().Proxy,
 		Clipmap->GetVirtualShadowMapId(),
-		TiledVSMProjection);
+		TiledVSMProjection,
+		FirstPersonClipmap.IsValid() ? FirstPersonClipmap->GetVirtualShadowMapId() : INDEX_NONE);
 	
 	CompositeVirtualShadowMapMask(
 		GraphBuilder,
