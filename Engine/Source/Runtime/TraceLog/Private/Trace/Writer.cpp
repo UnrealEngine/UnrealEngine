@@ -577,7 +577,7 @@ static bool Writer_UpdateConnection()
 	// Generate Guid for new connection
 	Writer_CreateGuid(&GTraceGuid);
 
-	GDataHandle = PendingDataHandle;
+	AtomicStoreRelaxed(&GDataHandle, PendingDataHandle);
 	if (!Writer_SessionPrologue())
 	{
 		return false;
@@ -683,9 +683,9 @@ void Writer_CallbackOnConnect()
 	// trace data to that tail. We do not want that data to be sent over the
 	// wire as that would cause data to be sent out-of-order.
 	UPTRINT DataHandle = GDataHandle;
-	GDataHandle = 0;
+	AtomicStoreRelaxed(&GDataHandle, (UPTRINT)0);
 	Writer_DrainLocalBuffers();
-	GDataHandle = DataHandle;
+	AtomicStoreRelaxed(&GDataHandle, DataHandle);
 
 	// Issue callback. We assume any events emitted here are not marked as
 	// important and emitted on this thread.
@@ -1218,7 +1218,7 @@ bool Writer_SendSnapshotTo(const ANSICHAR* Host, uint32 Port)
 ////////////////////////////////////////////////////////////////////////////////
 bool Writer_IsTracing()
 {
-	return GDataHandle != 0 || GPendingDataHandle != 0;
+	return AtomicLoadRelaxed(&GDataHandle) != 0 || AtomicLoadRelaxed(&GPendingDataHandle) != 0;
 }
 	
 ////////////////////////////////////////////////////////////////////////////////
