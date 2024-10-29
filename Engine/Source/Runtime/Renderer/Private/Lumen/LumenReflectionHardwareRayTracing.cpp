@@ -27,6 +27,20 @@ static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracing(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenReflectionsHardwareRayTracingBias(
+	TEXT("r.Lumen.Reflections.HardwareRayTracing.Bias"),
+	0.1f,
+	TEXT("Constant bias for hardware ray traced reflection rays."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsHardwareRayTracingNormalBias(
+	TEXT("r.Lumen.Reflections.HardwareRayTracing.NormalBias"),
+	0.1f,
+	TEXT("Normal bias for hardware ray traced reflection rays."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingBucketMaterials(
 	TEXT("r.Lumen.Reflections.HardwareRayTracing.BucketMaterials"),
 	1,
@@ -137,7 +151,9 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(uint32, UseReflectionCaptures)
-	
+
+		SHADER_PARAMETER(float, RayTracingBias)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
 		SHADER_PARAMETER(float, FarFieldBias)
 		SHADER_PARAMETER(float, PullbackBias)
 		SHADER_PARAMETER(int, ApplySkyLight)
@@ -441,6 +457,8 @@ void DispatchRayGenOrComputeShader(
 		Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 		Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();
 		
+		Parameters->RayTracingBias = CVarLumenReflectionsHardwareRayTracingBias.GetValueOnRenderThread();
+		Parameters->RayTracingNormalBias = CVarLumenReflectionsHardwareRayTracingNormalBias.GetValueOnRenderThread();
 		Parameters->FarFieldBias = LumenHardwareRayTracing::GetFarFieldBias();
 		Parameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 		Parameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();

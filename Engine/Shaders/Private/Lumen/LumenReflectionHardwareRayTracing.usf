@@ -68,6 +68,8 @@ uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 uint UseReflectionCaptures;
 
+float RayTracingBias;
+float RayTracingNormalBias;
 float NearFieldMaxTraceDistance;
 float FarFieldBias;
 float FarFieldMaxTraceDistance;
@@ -123,7 +125,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
-		float RayBias = (RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD) ? FarFieldBias : 0.05f;
+		float RayBias = (RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD) ? FarFieldBias : RayTracingBias;
 
 		FRayDesc Ray;
 		Ray.Origin = TranslatedWorldPosition;
@@ -138,8 +140,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		}
 		#endif
 
-		float NormalBias = 0.05;
-		ApplyPositionBias(Ray.Origin, Ray.Direction, WorldNormal, NormalBias);
+		// Normal bias
+		if (RayTracingNormalBias > 0.0f)
+		{
+			Ray.Origin += WorldNormal * saturate(dot(WorldNormal, Ray.Direction)) * RayTracingNormalBias;
+		}
 
 		FRayCone RayCone = (FRayCone)0;
 		RayCone.SpreadAngle = View.EyeToPixelSpreadAngle;
