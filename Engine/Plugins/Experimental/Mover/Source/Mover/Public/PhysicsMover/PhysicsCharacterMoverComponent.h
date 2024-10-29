@@ -25,6 +25,8 @@ protected:
 	UFUNCTION()
 	virtual void OnMoverPostSimulationTick(const FMoverTimeStep& TimeStep);
 
+	virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd) override {};
+
 private:
 
 	// Keeps track of post processing that needs to take place on the game thread, after the stance is processed in the simulation tick.
