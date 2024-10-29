@@ -78,6 +78,7 @@ struct FIESTextureManager : public FRenderResource
 	TQueue<uint32> FreeSlots;
 	TQueue<uint32> FreeSlices;
 
+	uint32 RequestedSliceCountWhenTextureAllocated = 0;
 	bool bHasPendingAdds = false;
 	bool bHasPendingRefreshes = false;
 
@@ -452,7 +453,8 @@ float GetAtlasSlot(uint32 InSlotId)
 {
 	if (InSlotId < uint32(GIESTextureManager.Slots.Num()) && GIESTextureManager.AtlasTexture)
 	{
-		return float(GIESTextureManager.Slots[InSlotId].SliceIndex);
+		uint32 SlotSliceIndex = GIESTextureManager.Slots[InSlotId].SliceIndex;
+		return (SlotSliceIndex != InvalidSliceIndex) ? float(SlotSliceIndex) : float(INDEX_NONE);
 	}
 	else
 	{
@@ -503,7 +505,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 	if (GIESTextureManager.bHasPendingAdds)
 	{
 		RequestedSliceCount = FMath::Min(CachedAtlasMaxSlice, GetRequestedSlotCount(GIESTextureManager));
-		bForceRecreate = GIESTextureManager.AtlasTexture == nullptr || (GIESTextureManager.AtlasTexture != nullptr && GIESTextureManager.AtlasTexture->GetDesc().ArraySize < RequestedSliceCount);
+		bForceRecreate = (GIESTextureManager.AtlasTexture == nullptr) || (GIESTextureManager.RequestedSliceCountWhenTextureAllocated < RequestedSliceCount);
 	}
 	bForceRecreate = bForceRecreate || bHasSettingChanged;
 
@@ -568,6 +570,7 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 			{
 				AtlasTexture = CreateAtlasTexture(GraphBuilder, ShaderPlatform, CachedAtlasResolution, RequestedSliceCount);
 				bNeedExtraction = true;
+				GIESTextureManager.RequestedSliceCountWhenTextureAllocated = RequestedSliceCount;
 			}
 			else
 			{
