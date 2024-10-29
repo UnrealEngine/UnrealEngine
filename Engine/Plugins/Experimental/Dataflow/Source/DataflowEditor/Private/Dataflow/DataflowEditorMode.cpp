@@ -240,13 +240,18 @@ void UDataflowEditorMode::AddNode(FName NewNodeType)
 	const UEdGraphNode* const NewNode = CreateAndConnectNewNode(NewNodeType, *CurrentlySelectedNode, ConnectionType, ConnectionName);
 	verifyf(NewNode, TEXT("Failed to create a new node: %s"), *NewNodeType.ToString());
 
+	// Wait for FDataflowEditorToolkit::OnNodeSelectionChanged to execute before actually starting the tool
+	bPendingNodeSelectionChanged = true;
+
+	// This will queue the tool to start after FDataflowEditorToolkit::OnNodeSelectionChanged finishes
 	StartToolForSelectedNode(NewNode);
 }
 
 bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 {
 	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(FManagedArrayCollection::StaticType());
-	return (CurrentlySelectedNode != nullptr);
+	const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
+	return CurrentlySelectedNode && !bToolActive;
 }
 
 void UDataflowEditorMode::RegisterTools()
@@ -271,10 +276,11 @@ void UDataflowEditorMode::RegisterTools()
 		RegisterDataflowTool(CommandInfo, RegisteredNodeName.ToString() + FString(TEXT("Tool")), Builder, ConstructionViewportToolsContext);
 
 		NodeTypeToToolCommandMap.Add(RegisteredNodeName, CommandInfo);
+
+		// Register "Add Node" commands for buttons in the UI. The EditorToolkit will construct the actual toolbar buttons.
+		NodeTypeToAddNodeCommandMap.Add(RegisteredNodeName, ToolRegistry.GetAddNodeCommandForNode(RegisteredNodeName));
 	}
 
-	// Register "Add Node" commands for buttons in the UI. The EditorToolkit will construct the actual toolbar buttons.
-	NodeTypeToAddNodeCommandMap.Add(FDataflowCollectionAddScalarVertexPropertyNode::StaticType(), CommandInfos.AddWeightMapNode);
 }
 
 bool UDataflowEditorMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) const
@@ -589,7 +595,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		}
 	}
 
-	if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left))
+	if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left) && !bPendingNodeSelectionChanged)
 	{
 		const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
 		const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommandsImpl::Get();

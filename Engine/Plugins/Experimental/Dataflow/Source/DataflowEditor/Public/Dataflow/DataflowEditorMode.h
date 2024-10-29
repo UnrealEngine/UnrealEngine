@@ -168,6 +168,11 @@ private:
 	void InitializeContextObject();
 	void DeleteContextObject();
 
+	void SetPendingNodeSelectionChanged(bool bIsPending)
+	{
+		bPendingNodeSelectionChanged = bIsPending;
+	}
+
 	/** Dataflow construction scene from the toolkit */
 	FDataflowConstructionScene* ConstructionScene = nullptr;
 
@@ -222,6 +227,9 @@ private:
 	// Whether we have a single mesh selected in the Construction Scene prior to shutting down a running tool. The Scene will likely be rebuilt when the tool ends, resulting in
 	// losing selection information, so we save this before shutting the tool down.
 	bool bHadSingleSelectionBeforeToolShutdown = false;
+
+	// Whether we are waiting for a node selection change to finish before starting a tool
+	bool bPendingNodeSelectionChanged = false;
 
 	UDataflowEditor* DataflowEditor = nullptr;
 

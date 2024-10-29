@@ -9,6 +9,8 @@
 #include "ChaosClothAsset/WeightMapNode.h"
 #include "ChaosClothAsset/ClothToolActionCommandBindings.h"
 
+#define LOCTEXT_NAMESPACE "ChaosClothAssetEditorToolsModule"
+
 namespace UE::Chaos::ClothAsset
 {
 	class FChaosClothAssetEditorToolsModule : public IModuleInterface
@@ -20,9 +22,23 @@ namespace UE::Chaos::ClothAsset
 		
 			const TSharedRef<const FClothToolActionCommandBindings> ClothToolActions = MakeShared<FClothToolActionCommandBindings>();
 
-			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetWeightMapNode::StaticType(), NewObject<UClothEditorWeightMapPaintToolBuilder>(), ClothToolActions);
-			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetSelectionNode_v2::StaticType(), NewObject<UClothMeshSelectionToolBuilder>(), ClothToolActions);
-			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetTransferSkinWeightsNode::StaticType(), NewObject<UClothTransferSkinWeightsToolBuilder>(), ClothToolActions);
+			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetWeightMapNode::StaticType(),          // Node type
+				NewObject<UClothEditorWeightMapPaintToolBuilder>(),                                 // Tool builder
+				ClothToolActions,                                                                   // Tool action bindings
+				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddWeightMapNode")),   // Button icon (see FChaosClothAssetEditorStyle)
+				LOCTEXT("AddWeightMapNodeButtonText", "Weight Map"));                               // Button text
+
+			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetSelectionNode_v2::StaticType(), 
+				NewObject<UClothMeshSelectionToolBuilder>(), 
+				ClothToolActions, 
+				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddMeshSelectionNode")),
+				LOCTEXT("AddSelectionNodeButtonText", "Selection"));
+
+			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetTransferSkinWeightsNode::StaticType(), 
+				NewObject<UClothTransferSkinWeightsToolBuilder>(), 
+				ClothToolActions, 
+				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddTransferSkinWeightsNode")),
+				LOCTEXT("AddTransferSkinWeightNodeButtonText", "Transfer Skin Weights"));
 		}
 
 		virtual void ShutdownModule() override
@@ -36,3 +52,5 @@ namespace UE::Chaos::ClothAsset
 }
 
 IMPLEMENT_MODULE(UE::Chaos::ClothAsset::FChaosClothAssetEditorToolsModule, ChaosClothAssetEditorTools)
+
+#undef LOCTEXT_NAMESPACE

@@ -506,7 +506,7 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	FName ParentToolbarName;
 	const FName ToolBarName = GetToolMenuToolbarName(ParentToolbarName);
 	UToolMenu* const AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolBarName);
-	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("ClothTools");
+	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("DataflowTools");
 
 	for (const TPair<FName, TSharedPtr<const FUICommandInfo>>& NodeAndAddCommand : DataflowMode->NodeTypeToAddNodeCommandMap)
 	{
@@ -1052,6 +1052,8 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 			// TODO: Clear and disable View Mode Button. For now set default mode to the built-in 3D view mode.
 			DataflowMode->SetConstructionViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
 		}
+
+		DataflowMode->SetPendingNodeSelectionChanged(false);
 	}
 }
 

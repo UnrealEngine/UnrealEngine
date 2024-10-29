@@ -106,6 +106,18 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 			EUserInterfaceActionType::Button,
 			FInputChord()
 		);
+
+		FUICommandInfo::MakeCommandInfo(
+			this->AsShared(),
+			ToolRegistry.GetAddNodeCommandForNode(NodeName),
+			FName("Add_" + NodeName.ToString()),
+			ToolRegistry.GetAddNodeButtonText(NodeName),
+			FText::Format(LOCTEXT("AddDataflowNodeTooltip", "Add a \"{0}\" node to the graph"), FText::FromString(NodeName.ToString())),
+			ToolRegistry.GetAddNodeButtonIcon(NodeName),
+			EUserInterfaceActionType::Button,
+			FInputChord()
+		);
+
 	}
 
 }

@@ -18,15 +18,29 @@ namespace UE::Dataflow
 		TLazySingleton<FDataflowToolRegistry>::TearDown();
 	}
 
-	void FDataflowToolRegistry::AddNodeToToolMapping(const FName& NodeName, TObjectPtr<UInteractiveToolBuilder> ToolBuilder, const TSharedRef<const IDataflowToolActionCommands>& ToolActionRegistry)
+	void FDataflowToolRegistry::AddNodeToToolMapping(const FName& NodeName, TObjectPtr<UInteractiveToolBuilder> ToolBuilder, const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands, const FSlateIcon& AddNodeButtonIcon, const FText& AddNodeButtonText)
 	{
 		ensureMsgf(!FDataflowEditorCommands::IsRegistered(), TEXT("FDataflowToolRegistry: DataflowEditorCommands have already been registered. \
 				Newly registered Tools may not be available in the Editor. \
 				Ensure that AddNodeToToolMapping is called before the DataflowEditor module is loaded."));
 
 		// FUICommandInfo is uninitialized, it will be created later in FDataflowEditorCommandsImpl::RegisterCommands
-		NodeTypeToToolMap.Add(NodeName, { ToolBuilder, ToolActionRegistry, nullptr });
+		NodeTypeToToolMap.Add(NodeName, FToolInfo{ ToolBuilder, ToolActionCommands, AddNodeButtonIcon, AddNodeButtonText, nullptr, nullptr });
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void FDataflowToolRegistry::AddNodeToToolMapping(const FName& NodeName,
+		TObjectPtr<UInteractiveToolBuilder> ToolBuilder,
+		const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands)
+	{
+		ensureMsgf(!FDataflowEditorCommands::IsRegistered(), TEXT("FDataflowToolRegistry: DataflowEditorCommands have already been registered. \
+				Newly registered Tools may not be available in the Editor. \
+				Ensure that AddNodeToToolMapping is called before the DataflowEditor module is loaded."));
+
+		// FUICommandInfo is uninitialized, it will be created later in FDataflowEditorCommandsImpl::RegisterCommands
+		NodeTypeToToolMap.Add(NodeName, FToolInfo{ ToolBuilder, ToolActionCommands, FSlateIcon(), FText(), nullptr, nullptr });
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FDataflowToolRegistry::RemoveNodeToToolMapping(const FName& NodeName)
 	{
@@ -40,6 +54,24 @@ namespace UE::Dataflow
 		return NodeNames;
 	}
 	
+	TSharedPtr<FUICommandInfo>& FDataflowToolRegistry::GetAddNodeCommandForNode(const FName& NodeType)
+	{
+		check(NodeTypeToToolMap.Contains(NodeType));
+		return NodeTypeToToolMap[NodeType].AddNodeCommand;
+	}
+
+	const FSlateIcon& FDataflowToolRegistry::GetAddNodeButtonIcon(const FName& NodeType) const
+	{
+		check(NodeTypeToToolMap.Contains(NodeType));
+		return NodeTypeToToolMap[NodeType].AddNodeButtonIcon;
+	}
+
+	const FText& FDataflowToolRegistry::GetAddNodeButtonText(const FName& NodeType) const
+	{
+		check(NodeTypeToToolMap.Contains(NodeType));
+		return NodeTypeToToolMap[NodeType].AddNodeButtonText;
+	}
+
 	TSharedPtr<FUICommandInfo>& FDataflowToolRegistry::GetToolCommandForNode(const FName& NodeName)
 	{
 		check(NodeTypeToToolMap.Contains(NodeName));
