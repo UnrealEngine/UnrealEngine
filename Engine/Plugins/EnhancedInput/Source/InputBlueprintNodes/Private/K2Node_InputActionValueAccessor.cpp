@@ -42,14 +42,3 @@ void UK2Node_InputActionValueAccessor::RegisterDynamicBinding(UDynamicBlueprintB
 
 	InputActionBindingObject->InputActionValueBindings.Add(Binding);
 }
-// TODO: Do we care about unique signatures per input action?
-//
-//FBlueprintNodeSignature UK2Node_InputActionValueAccessor::GetSignature() const
-//{
-//	FBlueprintNodeSignature NodeSignature = Super::GetSignature();
-//	NodeSignature.AddKeyValue(InputAction->GetFName().ToString());
-//
-//	return NodeSignature;
-//}
-
-
