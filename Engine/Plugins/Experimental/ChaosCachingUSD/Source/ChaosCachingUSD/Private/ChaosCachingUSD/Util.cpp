@@ -81,7 +81,7 @@ UE::ChaosCachingUSDUtil::Private::SetPointsExtentAndPrimXform(
 	PointBased.MakeMatrixXform().Set(PrimXf, Time);
 	PointBased.CreateExtentAttr().Set(Extent, Time);
 	if (!PointBased.CreatePointsAttr().Set(Points, Time)) return false;
-	if (!Vels.empty() && !PointBased.CreateVelocitiesAttr().Set(Vels, Time)) return false;
+	if (!PointBased.CreateVelocitiesAttr().Set(Vels, Time)) return false;
 	return true;
 }
 

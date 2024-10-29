@@ -92,7 +92,7 @@ namespace Chaos
 				const FParticles& Particles = Evolution->Particles();
 
 				const uint32 NumParticles = Particles.Size();
-				if (NumParticles > 0)
+				//We always write a cache even if there are no particles
 				{
 #if USE_USD_SDK && DO_USD_CACHING
 					FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
