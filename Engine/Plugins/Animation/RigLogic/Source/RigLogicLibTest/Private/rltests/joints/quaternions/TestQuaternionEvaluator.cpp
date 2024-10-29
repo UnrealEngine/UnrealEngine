@@ -150,7 +150,8 @@ TYPED_TEST(QuaternionEvaluatorTest, EvaluatePerLOD) {
                                                                     0,
                                                                     0,
                                                                     0);
-    auto inputInstance = inputInstanceFactory(&this->memRes);
+    rl4::Vector<float> initialValues(rltests::qs::input::values.size());
+    auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
     std::copy(rltests::qs::input::values.begin(), rltests::qs::input::values.end(), inputBuffer.begin());
 

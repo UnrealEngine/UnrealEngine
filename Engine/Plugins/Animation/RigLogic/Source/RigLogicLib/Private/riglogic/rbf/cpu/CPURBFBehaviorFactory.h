@@ -28,6 +28,7 @@ class Factory {
             std::uint16_t maximumInputCount{};
             std::uint16_t maximumTargetCount{};
             Matrix<std::uint16_t> solverRawControlInputIndices{memRes};
+            Matrix<std::uint16_t> solverRawControlOutputIndices{memRes};
             Matrix<std::uint16_t> solverPoseIndices{memRes};
             Matrix<std::uint16_t> poseInputControlIndices{memRes};
             Matrix<std::uint16_t> poseOutputControlIndices{memRes};
@@ -43,6 +44,7 @@ class Factory {
                 return factory.create(LODSpec<std::uint16_t>{memRes},
                                       std::move(solvers),
                                       std::move(solverRawControlInputIndices),
+                                      std::move(solverRawControlOutputIndices),
                                       std::move(solverPoseIndices),
                                       std::move(poseInputControlIndices),
                                       std::move(poseOutputControlIndices),
@@ -55,6 +57,7 @@ class Factory {
             auto lods = computeLODs(reader, memRes);
             solvers.reserve(lods.count);
             solverRawControlInputIndices.resize(lods.count);
+            solverRawControlOutputIndices.resize(lods.count);
             solverPoseIndices.resize(lods.count);
 
             RBFSolverRecipe recipe{};
@@ -91,6 +94,16 @@ class Factory {
                 auto poseIndices = reader->getRBFSolverPoseIndices(solverIndex);
                 solverPoseIndices[solverIndex].assign(poseIndices.begin(), poseIndices.end());
 
+                auto& solverOutputIndices = solverRawControlOutputIndices[solverIndex];
+                solverOutputIndices.reserve(poseIndices.size());
+                for (const auto poseIndex : poseIndices) {
+                    const auto poseOutputIndices = reader->getRBFPoseOutputControlIndices(poseIndex);
+                    solverOutputIndices.insert(solverOutputIndices.end(), poseOutputIndices.begin(), poseOutputIndices.end());
+                }
+                std::sort(solverOutputIndices.begin(), solverOutputIndices.end());
+                solverOutputIndices.erase(std::unique(solverOutputIndices.begin(), solverOutputIndices.end()),
+                                          solverOutputIndices.end());
+
                 const auto targetCount = static_cast<std::uint16_t>(poseIndices.size());
                 if (targetCount > maximumTargetCount) {
                     maximumTargetCount = targetCount;
@@ -123,6 +136,7 @@ class Factory {
             return factory.create(std::move(lods),
                                   std::move(solvers),
                                   std::move(solverRawControlInputIndices),
+                                  std::move(solverRawControlOutputIndices),
                                   std::move(solverPoseIndices),
                                   std::move(poseInputControlIndices),
                                   std::move(poseOutputControlIndices),

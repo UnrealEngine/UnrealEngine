@@ -12,9 +12,10 @@ StandardControlsInputInstance::StandardControlsInputInstance(std::uint16_t guiCo
                                                              std::uint16_t psdControlCount_,
                                                              std::uint16_t mlControlCount_,
                                                              std::uint16_t rbfControlCount_,
+                                                             ConstArrayView<float> initialValues,
                                                              MemoryResource* memRes) :
     guiControlBuffer{guiControlCount_, {}, memRes},
-    inputBuffer{static_cast<std::size_t>(rawControlCount_ + psdControlCount_ + mlControlCount_ + rbfControlCount_), {}, memRes},
+    inputBuffer{initialValues.begin(), initialValues.end(), memRes},
     guiControlCount{guiControlCount_},
     rawControlCount{rawControlCount_},
     psdControlCount{psdControlCount_},

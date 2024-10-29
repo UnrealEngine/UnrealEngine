@@ -82,10 +82,11 @@ const Matrix<std::uint16_t> poseInputControlIndices =
 {{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {1u}};
 
 const Matrix<std::uint16_t> poseOutputControlIndices =
-{{8u}, {9u}, {10u}, {11u}, {12u}, {13u}, {14u}, {15u}, {16u}, {17u}, {18u}, {19u}, {20u}, {21u}, {22u, 23u}};
+{{8u}, {9u}, {10u}, {11u}, {12u}, {13u}, {14u}, {15u}, {16u}, {17u}, {18u}, {19u}, {20u}, {21u, 22u}, {22u, 23u}};
 
 const Matrix<float> poseOutputControlWeights =
-{{1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {0.5f, 0.5f}};
+{{1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f}, {1.0f, 1.0f},
+    {0.5f, 0.5f}};
 
 const pma::Matrix<float> solverRawControlValues = {
     {
@@ -244,7 +245,7 @@ const Matrix<float> valuesPerLOD = {
         0.0198993f,
         0.0f,
         0.453696f,
-        0.09189290998017785f,
+        0.5455889099f,
         0.09189290998017785f,
     },
     {

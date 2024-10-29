@@ -41,7 +41,8 @@ TEST_P(AnimatedMapsTest, LODLimitsCondTableSize) {
         {0.3f, 0.6f},  // LOD0
         {0.3f, 0.0f}  // LOD1
     };
-    auto inputInstance = inputInstanceFactory(&amr);
+    rl4::Vector<float> initialValues(conditionalTableInputs.size());
+    auto inputInstance = inputInstanceFactory(initialValues, &amr);
     auto inputBuffer = inputInstance->getInputBuffer();
     std::copy(conditionalTableInputs.begin(), conditionalTableInputs.end(), inputBuffer.begin());
 

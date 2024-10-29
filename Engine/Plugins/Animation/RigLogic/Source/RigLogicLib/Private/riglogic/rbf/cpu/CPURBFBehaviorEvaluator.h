@@ -33,6 +33,7 @@ class Evaluator : public RBFBehaviorEvaluator {
         Evaluator(LODSpec<std::uint16_t>&& lods_,
                   SolverVectorType&& solvers_,
                   Matrix<std::uint16_t>&& solverRawControlInputIndices_,
+                  Matrix<std::uint16_t>&& solverRawControlOutputIndices_,
                   Matrix<std::uint16_t>&& solverPoseIndices_,
                   Matrix<std::uint16_t>&& poseInputControlIndices_,
                   Matrix<std::uint16_t>&& poseOutputControlIndices_,
@@ -43,6 +44,7 @@ class Evaluator : public RBFBehaviorEvaluator {
             lods{std::move(lods_)},
             solvers{std::move(solvers_)},
             solverRawControlInputIndices{std::move(solverRawControlInputIndices_)},
+            solverRawControlOutputIndices{std::move(solverRawControlOutputIndices_)},
             solverPoseIndices{std::move(solverPoseIndices_)},
             poseInputControlIndices{std::move(poseInputControlIndices_)},
             poseOutputControlIndices{std::move(poseOutputControlIndices_)},
@@ -64,6 +66,7 @@ class Evaluator : public RBFBehaviorEvaluator {
 
             assert(solverIndex < solvers.size());
             const auto& rawControlInputIndices = solverRawControlInputIndices[solverIndex];
+            const auto& rawControlOutputIndices = solverRawControlOutputIndices[solverIndex];
             const auto rawControlInputCount = rawControlInputIndices.size();
             inputBuffer = inputBuffer.subview(0u, rawControlInputCount);
 
@@ -71,6 +74,10 @@ class Evaluator : public RBFBehaviorEvaluator {
             const auto poseCount = poseIndices.size();
             intermediateWeightsBuffer = intermediateWeightsBuffer.subview(0u, poseCount);
             outputWeightsBuffer = outputWeightsBuffer.subview(0u, poseCount);
+
+            for (const auto outputIndex : rawControlOutputIndices) {
+                rawControls[outputIndex] = 0.0f;
+            }
 
             for (std::uint16_t i = {}; i < rawControlInputCount; ++i) {
                 const std::uint16_t ri = rawControlInputIndices[i];
@@ -102,10 +109,6 @@ class Evaluator : public RBFBehaviorEvaluator {
             assert(lod < lods.indicesPerLOD.size());
             const auto& solverIndices = lods.indicesPerLOD[lod];
             auto rawControls = inputs->getInputBuffer();
-            const auto offset = static_cast<std::size_t>(inputs->getRawControlCount()) +
-                static_cast<std::size_t>(inputs->getPSDControlCount()) +
-                static_cast<std::size_t>(inputs->getMLControlCount());
-            std::fill_n(rawControls.data() + offset, inputs->getRBFControlCount(), 0.0f);
             auto inputBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getInputBuffer();
             auto intermediateWeightsBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getIntermediateWeightsBuffer();
             auto outputWeightsBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getOutputWeightsBuffer();
@@ -121,14 +124,8 @@ class Evaluator : public RBFBehaviorEvaluator {
                        std::uint16_t solverIndex) const override {
             assert(lod < lods.indicesPerLOD.size());
             static_cast<void>(lod);
-
             assert(solverIndex < solvers.size());
-
             auto rawControls = inputs->getInputBuffer();
-            const auto offset = static_cast<std::size_t>(inputs->getRawControlCount()) +
-                static_cast<std::size_t>(inputs->getPSDControlCount()) +
-                static_cast<std::size_t>(inputs->getMLControlCount());
-            std::fill_n(rawControls.data() + offset, inputs->getRBFControlCount(), 0.0f);
             auto inputBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getInputBuffer();
             auto intermediateWeightsBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getIntermediateWeightsBuffer();
             auto outputWeightsBuffer = static_cast<OutputInstance*>(intermediateOutputs)->getOutputWeightsBuffer();
@@ -154,6 +151,7 @@ class Evaluator : public RBFBehaviorEvaluator {
                 solvers[i]->load(archive);
             }
             archive(solverRawControlInputIndices);
+            archive(solverRawControlOutputIndices);
             archive(solverPoseIndices);
             archive(poseInputControlIndices);
             archive(poseOutputControlIndices);
@@ -172,6 +170,7 @@ class Evaluator : public RBFBehaviorEvaluator {
                 solver->save(archive);
             }
             archive(solverRawControlInputIndices);
+            archive(solverRawControlOutputIndices);
             archive(solverPoseIndices);
             archive(poseInputControlIndices);
             archive(poseOutputControlIndices);
@@ -184,6 +183,7 @@ class Evaluator : public RBFBehaviorEvaluator {
         LODSpec<std::uint16_t> lods;
         SolverVectorType solvers;
         Matrix<std::uint16_t> solverRawControlInputIndices;
+        Matrix<std::uint16_t> solverRawControlOutputIndices;
         Matrix<std::uint16_t> solverPoseIndices;
         Matrix<std::uint16_t> poseInputControlIndices;
         Matrix<std::uint16_t> poseOutputControlIndices;

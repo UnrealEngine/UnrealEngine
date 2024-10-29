@@ -25,7 +25,9 @@ TEST(ControlsTest, GUIToRawMapping) {
     const std::uint16_t rawControlCount = conditionals.getOutputCount();
     const std::uint16_t psdControlCount = psds.getDistinctPSDCount();
     auto instanceFactory = ControlsFactory::getInstanceFactory(guiControlCount, rawControlCount, psdControlCount, 0u, 0u);
-    rl4::Controls controls{std::move(conditionals), std::move(psds), instanceFactory};
+
+    rl4::Vector<float> initialValues(static_cast<std::size_t>(rawControlCount) + static_cast<std::size_t>(psdControlCount));
+    rl4::Controls controls{std::move(conditionals), std::move(psds), std::move(initialValues), instanceFactory};
 
     const rl4::Vector<float> guiControls{0.1f, 0.2f};
     const rl4::Vector<float> expected{0.3f, 0.6f};
@@ -56,7 +58,8 @@ TEST(ControlsTest, PSDsAppendToOutput) {
     const std::uint16_t rawControlCount = conditionals.getOutputCount();
     const std::uint16_t psdControlCount = psds.getDistinctPSDCount();
     auto instanceFactory = ControlsFactory::getInstanceFactory(guiControlCount, rawControlCount, psdControlCount, 0u, 0u);
-    rl4::Controls controls{std::move(conditionals), std::move(psds), instanceFactory};
+    rl4::Vector<float> initialValues(static_cast<std::size_t>(rawControlCount) + static_cast<std::size_t>(psdControlCount));
+    rl4::Controls controls{std::move(conditionals), std::move(psds), std::move(initialValues), instanceFactory};
     auto instance = controls.createInstance(&amr);
     auto buffer = instance->getInputBuffer();
     std::copy(rawControls.begin(), rawControls.end(), buffer.begin());

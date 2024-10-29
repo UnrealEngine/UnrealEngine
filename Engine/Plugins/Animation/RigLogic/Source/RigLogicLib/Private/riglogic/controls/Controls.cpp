@@ -11,14 +11,18 @@
 
 namespace rl4 {
 
-Controls::Controls(ConditionalTable&& guiToRawMapping_, PSDMatrix&& psds_, ControlsInputInstance::Factory instanceFactory_) :
+Controls::Controls(ConditionalTable&& guiToRawMapping_,
+                   PSDMatrix&& psds_,
+                   Vector<float>&& initialValues_,
+                   ControlsInputInstance::Factory instanceFactory_) :
     guiToRawMapping{std::move(guiToRawMapping_)},
     psds{std::move(psds_)},
+    initialValues{std::move(initialValues_)},
     instanceFactory{instanceFactory_} {
 }
 
 ControlsInputInstance::Pointer Controls::createInstance(MemoryResource* instanceMemRes) const {
-    return instanceFactory(instanceMemRes);
+    return instanceFactory(initialValues, instanceMemRes);
 }
 
 void Controls::mapGUIToRaw(ControlsInputInstance* instance) const {

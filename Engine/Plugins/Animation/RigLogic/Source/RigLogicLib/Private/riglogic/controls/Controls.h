@@ -16,7 +16,10 @@ class Controls {
         using Pointer = UniqueInstance<Controls>::PointerType;
 
     public:
-        Controls(ConditionalTable&& guiToRawMapping_, PSDMatrix&& psds_, ControlsInputInstance::Factory instanceFactory_);
+        Controls(ConditionalTable&& guiToRawMapping_,
+                 PSDMatrix&& psds_,
+                 Vector<float>&& initialValues_,
+                 ControlsInputInstance::Factory instanceFactory_);
 
         ControlsInputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
         void mapGUIToRaw(ControlsInputInstance* instance) const;
@@ -25,12 +28,13 @@ class Controls {
 
         template<class Archive>
         void serialize(Archive& archive) {
-            archive(guiToRawMapping, psds);
+            archive(guiToRawMapping, psds, initialValues);
         }
 
     private:
         ConditionalTable guiToRawMapping;
         PSDMatrix psds;
+        Vector<float> initialValues;
         ControlsInputInstance::Factory instanceFactory;
 
 };

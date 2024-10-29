@@ -18,7 +18,7 @@ namespace rl4 {
 class ControlsInputInstance {
     public:
         using Pointer = UniqueInstance<ControlsInputInstance>::PointerType;
-        using Factory = std::function<Pointer(MemoryResource*)>;
+        using Factory = std::function<Pointer(ConstArrayView<float>, MemoryResource*)>;
 
     public:
         virtual ~ControlsInputInstance();

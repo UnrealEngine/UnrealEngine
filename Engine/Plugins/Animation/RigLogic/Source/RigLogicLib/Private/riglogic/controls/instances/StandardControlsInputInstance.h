@@ -16,6 +16,7 @@ class StandardControlsInputInstance : public ControlsInputInstance {
                                       std::uint16_t psdControlCount_,
                                       std::uint16_t mlControlCount_,
                                       std::uint16_t rbfControlCount_,
+                                      ConstArrayView<float> initialValues,
                                       MemoryResource* memRes);
 
         ArrayView<float> getGUIControlBuffer() override;
