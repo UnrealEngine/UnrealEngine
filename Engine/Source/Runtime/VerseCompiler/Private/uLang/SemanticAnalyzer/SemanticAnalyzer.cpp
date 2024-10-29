@@ -1154,12 +1154,12 @@ public:
         auto GetLevelsString = [&]()
         {
             CUTF8StringBuilder LevelsStr(48u);
-            if (PublicCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Public)); }
-            if (ProtectedCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Protected)); }
-            if (PrivateCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Private)); }
-            if (InternalCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Internal)); }
-            if (EpicInternalCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::EpicInternal)); }
-            if (ScopedCount) { LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Scoped)); }
+            if (PublicCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Public)); }
+            if (ProtectedCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Protected)); }
+            if (PrivateCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Private)); }
+            if (InternalCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Internal)); }
+            if (EpicInternalCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::EpicInternal)); }
+            if (ScopedCount) { if (LevelsStr.IsFilled()) LevelsStr.Append(", "); LevelsStr.Append(SAccessLevel::KindAsCString(SAccessLevel::EKind::Scoped)); }
             return LevelsStr.MoveToString();
         };
 
@@ -2120,17 +2120,69 @@ public:
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CEnumeration& Enumeration, const CEnumeration& CompatConstraintEnumeration)
     {
-        AnalyzeCompatConstraintScope(CompatConstraintEnumeration);
-
-        // For the moment, don't allow adding enumerators to enumerations, since that can break exhaustive case expressions.
-        for (const TSRef<CEnumerator>& Enumerator : Enumeration.GetDefinitionsOfKind<CEnumerator>())
+        // <open> attribute
         {
-            if (!CompatConstraintEnumeration.FindDefinitions(Enumerator->GetName()).Num())
+            // No moving from closed to open
+            const bool bEnumIsOpen = Enumeration.IsOpen();
+            const bool bConstraintEnumIsOpen = CompatConstraintEnumeration.IsOpen();
+
+            // It's illegal to move from closed-to-open, open-to-closed is allowed
+            if (!bConstraintEnumIsOpen && bEnumIsOpen)
             {
                 AppendGlitch(
-                    *Enumerator->GetAstNode(),
+                    *Enumeration.GetAstNode(),
                     EDiagnostic::ErrSemantic_CompatibilityRequirementType,
-                    "This enumerator is not present in the published definition of the enumeration. Adding enumerators is not allowed as it can break exhaustive case expressions.");
+                    CUTF8String(
+                        "%s was already published as a <closed> enumeration. Republishing it as an <open> enumeration is not backward compatible.",
+                        Enumeration.AsNameCString()
+                    ));
+            }
+        }
+
+        AnalyzeCompatConstraintScope(CompatConstraintEnumeration);
+
+        // For the moment, don't allow adding enumerators to enumerations unless the Enumeration is open, since that can break exhaustive case expressions.
+        if (!Enumeration.IsOpen())
+        {
+            bool bFoundEnumerationError = false;
+            for (const TSRef<CEnumerator>& Enumerator : Enumeration.GetDefinitionsOfKind<CEnumerator>())
+            {
+                if (!CompatConstraintEnumeration.FindDefinitions(Enumerator->GetName()).Num())
+                {
+                    AppendGlitch(
+                        *Enumerator->GetAstNode(),
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                        "This enumerator is not present in the published definition of the enumeration. Adding enumerators is not allowed as it can break exhaustive case expressions.");
+                    bFoundEnumerationError = true;
+                }
+            }
+
+            // non-open enumerations cannot be reordered.
+            if (!bFoundEnumerationError)
+            {
+                if (Enumeration.GetDefinitions().Num() == CompatConstraintEnumeration.GetDefinitions().Num())
+                {
+                    TFilteredDefinitionRange<CEnumerator> NewEnumerators = Enumeration.GetDefinitionsOfKind<CEnumerator>();
+                    TFilteredDefinitionRange<CEnumerator> OldEnumerators = CompatConstraintEnumeration.GetDefinitionsOfKind<CEnumerator>();
+                    TFilteredDefinitionRange<CEnumerator>::Iterator NewEnumeratorsIter = NewEnumerators.begin();
+                    TFilteredDefinitionRange<CEnumerator>::Iterator OldEnumeratorsIter = OldEnumerators.begin();
+
+                    for (; NewEnumeratorsIter != NewEnumerators.end() && OldEnumeratorsIter != OldEnumerators.end(); ++NewEnumeratorsIter, ++OldEnumeratorsIter)
+                    {
+                        TSRef<CEnumerator> NewEnumerator = *NewEnumeratorsIter;
+                        TSRef<CEnumerator> OldEnumerator = *OldEnumeratorsIter;
+
+                        if (NewEnumerator.Get() != OldEnumerator->GetConstrainedDefinition())
+                        {
+                            AppendGlitch(
+                                *NewEnumerator->GetAstNode(),
+                                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                                CUTF8String("Reordering enumerator values of published <closed> enumeration `%s` is not backwards compatible.", Enumeration.AsNameCString()));
+                            bFoundEnumerationError = true;
+                            break;
+                        }
+                    }
+                }
             }
         }
     }
@@ -4949,6 +5001,20 @@ private:
         }
     }
     
+    bool RequireNonDuplicateAttributes(const CAstNode& ErrorNode, const CAttributable& Attributable, const CClass* AttributeClass, const char* AssertionContext, const char* ContextName)
+    {
+        if (Attributable.GetAttributeClassCount(AttributeClass, *GetProgram()) > 1)
+        {
+            AppendGlitch(ErrorNode,
+                EDiagnostic::ErrSemantic_DuplicateAttributeNotAllowed,
+                CUTF8String("%s `%s` can only have one `%s` attribute.", AssertionContext, ContextName, AttributeClass->AsCode().AsCString()));
+
+            return false;
+        }
+
+        return true;
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSRef<CExpressionBase> AnalyzeMacroCall_Enum(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
@@ -4964,8 +5030,7 @@ private:
                 AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
-            const CSymbol EnumName = ExprArgs.MacroCallDefinitionContext->_Name;
-            
+           
             // Only allow enums at snippet scope.
             if (!_Context._Scope->IsModuleOrSnippet())
             {
@@ -4975,13 +5040,14 @@ private:
 
             CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
 
+            const CSymbol EnumName = ExprArgs.MacroCallDefinitionContext->_Name;
             CEnumeration& Enumeration = _Context._Scope->CreateEnumeration(EnumName);
 
             TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(&Enumeration);
 
             TArray<TSRef<CExpressionBase>> Members = Move(MacroClause.Exprs());
-            for (int32_t EnumIdx = 0; EnumIdx < Members.Num(); EnumIdx += 1)
+            for (int32_t EnumIdx = 0; EnumIdx < Members.Num(); ++EnumIdx)
             {
                 TSRef<CExpressionBase>& Member = Members[EnumIdx];
                 if (Member->GetNodeType() != EAstNodeType::Identifier_Unresolved)
@@ -5029,7 +5095,7 @@ private:
                 Enumeration.SetAccessLevel(GetAccessLevelFromAttributes(*Enumeration.GetAstNode()->GetMappedVstNode(), Enumeration));
                 ValidateExperimentalAttribute(Enumeration);
             });
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [&Enumeration]
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Enumeration]
             {
                 if (Enumeration.IsPersistable())
                 {
@@ -5037,6 +5103,16 @@ private:
                     {
                         ParentModule->MarkPersistenceCompatConstraint();
                     }
+                }
+
+                RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_openClass, "Enumeration", Enumeration.AsCode().AsCString());
+                RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_closedClass, "Enumeration", Enumeration.AsCode().AsCString());
+
+                if (Enumeration.GetOpenness() == CEnumeration::EEnumOpenness::Invalid)
+                {
+                    // Enumerations cannot be both marked <open> and <closed> at the same time
+                    AppendGlitch(*Enumeration.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                        CUTF8String("Using both <open> and <closed> on enum `%s` is not allowed.", Enumeration.AsNameCString()));
                 }
             });
 
@@ -13158,15 +13234,19 @@ private:
             
             TArray<const CEnumerator*> RemainingEnumerators;
             const CNormalType& ValueNormalType = ValueType->GetNormalType();
-            if (ValueNormalType.IsA<CEnumeration>())
+            const CEnumeration* EnumValueNormalType = ValueNormalType.AsNullable<CEnumeration>();
+            bool bEnumeratorIsOpen = false;
+            if (EnumValueNormalType != nullptr)
             {
-                for (const CEnumerator* Enumerator : ValueNormalType.AsChecked<CEnumeration>().GetDefinitionsOfKind<CEnumerator>())
+                bEnumeratorIsOpen = EnumValueNormalType->IsOpen();
+
+                for (const CEnumerator* Enumerator : EnumValueNormalType->GetDefinitionsOfKind<CEnumerator>())
                 {
                     RemainingEnumerators.Push(Enumerator);
                 }
             }
 
-            // Collect the least-ubber-bound (LUB) type of all of the pattern ranges (i.e. the code that executes for the
+            // Collect the least-upper-bound (LUB) type of all of the pattern ranges (i.e. the code that executes for the
             // case patterns) first. This is important. We want to produce a single LUB type that all of the Ifs use, so
             // that the else case of an If that has an If doesn't have to do its own type conversion.
             const CTypeBase* LubType = nullptr;
@@ -13197,6 +13277,18 @@ private:
                 }
             }
             
+            auto IsWildcardCase = [this](const CExpressionBase* CallbackExpression) -> bool
+                {
+                    if (const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(CallbackExpression))
+                    {
+                        if (const CExprIdentifierUnresolved* Identifier = AsNullable<CExprIdentifierUnresolved>(Callback->Domain()))
+                        {
+                            return Identifier->_Symbol == _Program->_IntrinsicSymbols._Wildcard;
+                        }
+                    }
+                    return false;
+                };
+
             auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSPtr<CExpressionBase>&& Expr)
             {
                 if (OwnerOfDanglingElse)
@@ -13212,38 +13304,42 @@ private:
             for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
             {
                 TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
-                if (Expression->GetNodeType() != EAstNodeType::Literal_Function)
+
+                const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(Expression);
+                if (Callback == nullptr )
                 {
                     return ReplaceNodeWithError(MacroCallAst);
                 }
 
-                TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
                 TSPtr<CExpressionBase> PatternRange = Callback->Range();
 
-                if (Callback->Domain()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                if (IsWildcardCase(Callback))
                 {
                     TSRef<CExprIdentifierUnresolved> Identifier = Callback->Domain().As<CExprIdentifierUnresolved>();
-                    if (Identifier->_Symbol == _Program->_IntrinsicSymbols._Wildcard)
+                    if (Identifier->Qualifier())
                     {
-                        if (Identifier->Qualifier())
+                        AppendGlitch(*PatternsClause.Exprs()[Index], EDiagnostic::ErrSemantic_UnexpectedQualifier,
+                            CUTF8String("You do not need to explicitly qualify the built-in wildcard (`%s`) identifier since there isn't any disambiguation.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
+                    }
+                    // i.e. `A._`
+                    else if (Identifier->Context())
+                    {
+                        AppendGlitch(
+                            *PatternsClause.Exprs()[Index],
+                            EDiagnostic::ErrSemantic_BadCasePattern,
+                            CUTF8String("Wildcard (`%s`) identifiers cannot have a prefix.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
+                    }
+                    else
+                    {
+                        if (Index != PatternsClause.Exprs().Num() - 1)
                         {
-                            AppendGlitch(*PatternsClause.Exprs()[Index], EDiagnostic::ErrSemantic_UnexpectedQualifier,
-                                CUTF8String("You do not need to explicitly qualify the built-in wildcard (`%s`) identifier since there isn't any disambiguation.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
+                            AppendGlitch(
+                                *PatternsClause.Exprs()[Index],
+                                EDiagnostic::ErrSemantic_UnreachableCases,
+                                CUTF8String("The wildcard ('%s') case should come last in order to avoid unreachable cases", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                         }
-                        // i.e. `A._`
-                        else if (Identifier->Context())
-                        {
-                            AppendGlitch(*PatternsClause.Exprs()[Index], EDiagnostic::ErrSemantic_BadCasePattern, CUTF8String("Wildcard (`%s`) identifiers cannot have a prefix.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
-                        }
-                        else
-                        {
-                            if (Index != PatternsClause.Exprs().Num() - 1)
-                            {
-                                AppendGlitch(*PatternsClause.Exprs()[Index + 1], EDiagnostic::ErrSemantic_UnreachableCases);
-                            }
-                            FillDanglingElse(Move(PatternRange));
-                            break;
-                        }
+                        FillDanglingElse(Move(PatternRange));
+                        break;
                     }
                 }
 
@@ -13256,11 +13352,12 @@ private:
                 const CTypeBase* CaseType = CaseDomain->GetResultType(*_Program);
                 // We're currently opting in only certain literals. In the future we can dramatically relax this
                 // filter.
-                if (CaseDomain->GetNodeType() != EAstNodeType::Literal_Logic  &&
-                    CaseDomain->GetNodeType() != EAstNodeType::Literal_Number &&
-                    CaseDomain->GetNodeType() != EAstNodeType::Literal_Char   &&
-                    CaseDomain->GetNodeType() != EAstNodeType::Literal_String &&
-                    CaseDomain->GetNodeType() != EAstNodeType::Literal_Enum)
+                if (CaseDomain->GetNodeType() != Cases<
+                    EAstNodeType::Literal_Logic,
+                    EAstNodeType::Literal_Number,
+                    EAstNodeType::Literal_Char,
+                    EAstNodeType::Literal_String,
+                    EAstNodeType::Literal_Enum>)
                 {
                     AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals are supported.", CaseType->AsCode().AsCString()));
                 }
@@ -13307,19 +13404,50 @@ private:
                     
                     if (!RemainingEnumerators.RemoveSingle(CaseDomain.As<CExprEnumLiteral>()->_Enumerator))
                     {
-                        AppendGlitch(*Callback, EDiagnostic::ErrSemantic_UnreachableCases, CUTF8String("Duplicate (and unreachable) enum case"));
+                        if (!Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+                        {
+                            AppendGlitch(*Callback, EDiagnostic::ErrSemantic_UnreachableCases, CUTF8String("Duplicate (and unreachable) enum case"));
+                        }
                     }
 
-                    if (!RemainingEnumerators.Num())
+                    // if we've covered all our enumerators and we're not an open enum,
+                    // then we can't fail, so we don't need to check for a failure context.
+                    if (!RemainingEnumerators.Num() && !bEnumeratorIsOpen)
                     {
                         FillDanglingElse(Move(PatternRange));
                         
                         if (Index != PatternsClause.Exprs().Num() - 1)
                         {
-                            AppendGlitch(*PatternsClause.Exprs()[Index + 1], EDiagnostic::ErrSemantic_UnreachableCases);
-                            return ReplaceNodeWithError(MacroCallAst);
+                            // Look at all the unreachable cases that are left. If any of them aren't marked ignore_unreachable, then output a diagnostic
+                            for (int32_t UnreachableIndex = Index + 1; UnreachableIndex < PatternsClause.Exprs().Num(); ++UnreachableIndex)
+                            {
+                                TSRef<CExpressionBase> UnreachablePattern = PatternsClause.Exprs()[UnreachableIndex];
+
+                                // check for @ignore_unreachable attribute
+                                if (UnreachablePattern->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+                                {
+                                    continue;
+                                }
+
+                                if (UnreachableIndex == PatternsClause.Exprs().Num() - 1
+                                    && IsWildcardCase(PatternsClause.Exprs().Last()))
+                                {
+                                    // if there was exactly one extra case and it's the wildcard case, then it's just a warning
+                                    AppendGlitch(
+                                        *PatternsClause.Exprs()[UnreachableIndex],
+                                        EDiagnostic::WarnSemantic_UnreachableCases,
+                                        CUTF8String("Unreachable wildcard ('%s') case when using a closed enumerator.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
+                                }
+                                else
+                                {
+                                    AppendGlitch(
+                                        *PatternsClause.Exprs()[UnreachableIndex],
+                                        EDiagnostic::ErrSemantic_UnreachableCases,
+                                        "Unreachable enum case");
+                                    return ReplaceNodeWithError(MacroCallAst);
+                                }
+                            }
                         }
-                        
                         break;
                     }
                 }
@@ -13405,9 +13533,18 @@ private:
                     // We could let QueryValue to this check for us but then we'd have to map it to a VST node.
                     if (!ExprCtx.AllowedEffects[EEffect::decides])
                     {
-                        AppendGlitch(
-                            *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
-                            CUTF8String("Case might fail because it doesn't handle all possible values and doesn't have a default clause (e.g. _ => {})."));
+                        if (bEnumeratorIsOpen)
+                        {
+                            AppendGlitch(
+                                *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                CUTF8String("Case might fail because its argument is an open enumeration type `%s`, and doesn't have a default clause (e.g. _ => {}).", EnumValueNormalType->AsNameCString()));
+                        }
+                        else
+                        {
+                            AppendGlitch(
+                                *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                CUTF8String("Case might fail because it doesn't handle all possible values and doesn't have a default clause (e.g. _ => {})."));
+                        }
                     }
                     else
                     {

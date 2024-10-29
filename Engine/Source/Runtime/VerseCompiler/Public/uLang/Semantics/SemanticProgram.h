@@ -310,6 +310,8 @@ public:
     CClass* _allocatesClass{nullptr};    // <allocates> - adds some finer granularity on <varies> for unique classes and mutable values
 
     CClass* _constructorClass{nullptr};  // <constructor> - this function is a constructor for the result class
+    CClass* _openClass{nullptr};         // <open> - used for open enumerations
+    CClass* _closedClass{nullptr};       // <closed> - default for enumerations - opposite of open
     CClass* _overrideClass{nullptr};     // <override> - this function overrides an inherited function
     CClass* _publicClass{nullptr};       // <public> - member which can be accessed from anywhere 
     CClass* _privateClass{nullptr};      // <private> - member which can only be accessed by the owning class

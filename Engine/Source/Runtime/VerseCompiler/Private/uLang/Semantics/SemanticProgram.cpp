@@ -876,6 +876,16 @@ void CSemanticProgram::PopulateCoreAPI()
         _overrideClass->_Definition->AddAttributeClass(_attributeScopeName);
         _overrideClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
+    _openClass = CreateAttributeClass(VerseModuleBuiltInPart, "open", _attributeClass);
+    {
+        _openClass->_Definition->AddAttributeClass(_attributeScopeEnum);
+        _openClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
+    }
+    _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
+    {
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
+    }
 
     auto MakeEffectAttributeClass = [&](const char* Name) -> CClassDefinition*
     {

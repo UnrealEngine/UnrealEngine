@@ -89,6 +89,18 @@ public:
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
+
+    bool IsOpen() const { return GetOpenness() == EEnumOpenness::Open; }
+    bool IsClosed() const { return GetOpenness() == EEnumOpenness::Closed; }
+
+    enum class EEnumOpenness
+    {
+        Closed,
+        Open,
+        Invalid,
+    };
+
+    EEnumOpenness GetOpenness() const;
 };
 
 }

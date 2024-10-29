@@ -100,4 +100,19 @@ CExprEnumDefinition* CEnumeration::GetIrNode(bool bForce) const
 {
     return static_cast<CExprEnumDefinition*>(CDefinition::GetIrNode(bForce));
 }
+
+CEnumeration::EEnumOpenness CEnumeration::GetOpenness() const
+{
+    const bool bHasOpen = _EffectAttributable.HasAttributeClass(GetProgram()._openClass, GetProgram());
+
+    if (bHasOpen)
+    {
+        // We can't have both open and closed - that's invalid
+        const bool bHasClosed = _EffectAttributable.HasAttributeClass(GetProgram()._closedClass, GetProgram());
+        return bHasClosed ? EEnumOpenness::Invalid : EEnumOpenness::Open;
+    }
+
+    return EEnumOpenness::Closed;
+}
+
 }

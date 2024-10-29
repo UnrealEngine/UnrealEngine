@@ -66,6 +66,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2200, Warning, WarnProject_EmptyProject,                      "Project contains no code.") \
     v(2300, Warning, WarnParser_CommentsAreNotContentInStrings,     "Comments will not be considered part of a string literal's contents in a future version of Verse. To preserve this current behaviour, you can wrap your inline comment with curly braces (e.g. `\"ab {<# comment #>} cd\"`).") \
     v(2301, Warning, WarnParser_SpaceBetweenEqualsAndUnary,         "") \
+    v(2302, Warning, WarnSemantic_UnreachableCases,         "") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \
@@ -274,6 +275,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3678, Error,   ErrSemantic_TypeNotMarkedAsCastable,         	"") \
     v(3679, Error,   ErrSemantic_DirectTypeLacksBaseType,         	"") \
     v(3680, Error,   ErrSemantic_MissingAttribute,         	        "") \
+    v(3681, Error,   ErrSemantic_DuplicateAttributeNotAllowed,      "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
