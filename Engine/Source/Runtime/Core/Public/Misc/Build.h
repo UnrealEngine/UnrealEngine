@@ -22,6 +22,9 @@
 #ifndef UE_GAME
 	#define UE_GAME						0
 #endif
+#ifndef UE_CLIENT
+	#define UE_CLIENT					0
+#endif
 #ifndef UE_EDITOR
 	#define UE_EDITOR					0
 #endif
