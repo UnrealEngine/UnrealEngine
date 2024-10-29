@@ -129,6 +129,14 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OffsetRootBone : public FAnimNode_B
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditCondition = bClampToRotationVelocity, FoldProperty, PinHiddenByDefault))
 	float RotationSpeedRatio = 0.5f;
 
+	// When OnGround is true, root motion velicities will be projected onto the ground surface
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty, PinHiddenByDefault))
+	bool bOnGround = true;
+	
+	// Surface normal of the ground
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty, PinHiddenByDefault))
+	FVector GroundNormal = { 0, 0, 1 };
+
 	// Delta applied to the translation offset this frame. 
 	// For procedural values, consider adjusting the input by delta time.
 	UPROPERTY(EditAnywhere, Category = Evaluation, meta = (FoldProperty, PinHiddenByDefault))
@@ -161,6 +169,8 @@ public:
 	// Folded property accesors
 	EWarpingEvaluationMode GetEvaluationMode() const;
 	bool GetResetEveryFrame() const;
+	bool GetOnGround() const;
+	const FVector& GetGroundNormal() const;
 	const FVector& GetTranslationDelta() const;
 	const FRotator& GetRotationDelta() const;
 	EOffsetRootBoneMode GetTranslationMode() const;
