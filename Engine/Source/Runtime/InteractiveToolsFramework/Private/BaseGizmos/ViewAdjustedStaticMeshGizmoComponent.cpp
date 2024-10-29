@@ -6,6 +6,7 @@
 #include "BaseGizmos/CombinedTransformGizmo.h"
 #include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "SceneInterface.h"
 #include "StaticMeshResources.h"
