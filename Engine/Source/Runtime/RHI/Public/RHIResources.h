@@ -34,6 +34,7 @@ class FRHIShaderBindingLayout;
 class FResourceBulkDataInterface;
 class FResourceArrayInterface;
 struct FResourceArrayUploadInterface;
+class FRayTracingPipelineStateInitializer;
 
 struct FClearValueBinding;
 struct FRHIResourceInfo;
@@ -1133,9 +1134,16 @@ public:
 };
 
 class FRHIRayTracingPipelineState : public FRHIResource
+#if ENABLE_RHI_VALIDATION
+	, public RHIValidation::FRayTracingPipelineState
+#endif
 {
 public:
-	FRHIRayTracingPipelineState() : FRHIResource(RRT_RayTracingPipelineState) {}
+	FRHIRayTracingPipelineState(const FRayTracingPipelineStateInitializer& InInitializer) : FRHIResource(RRT_RayTracingPipelineState) 
+#if ENABLE_RHI_VALIDATION
+		, RHIValidation::FRayTracingPipelineState(InInitializer)
+#endif
+	{}
 };
 
 //
@@ -3341,7 +3349,7 @@ enum class ERayTracingAccelerationStructureFlags
 };
 ENUM_CLASS_FLAGS(ERayTracingAccelerationStructureFlags);
 
-enum class ERayTracingShaderBindingMode
+enum class ERayTracingShaderBindingMode : uint8
 {
 	Disabled	= 0,				//< No binding data at all
 	Inline		= 1 << 0,			//< Binding data for inline raytracing
@@ -3349,7 +3357,7 @@ enum class ERayTracingShaderBindingMode
 };
 ENUM_CLASS_FLAGS(ERayTracingShaderBindingMode);
 
-enum class ERayTracingHitGroupIndexingMode
+enum class ERayTracingHitGroupIndexingMode : uint8
 {
 	Allow,
 	Disallow,
@@ -3527,12 +3535,15 @@ public:
 class FRHIShaderBindingTable
 	: public FRHIResource
 #if ENABLE_RHI_VALIDATION
-	, public RHIValidation::FRayTracingShaderBindingTable
+	, public RHIValidation::FShaderBindingTable
 #endif
 {
 public:
 	FRHIShaderBindingTable(const FRayTracingShaderBindingTableInitializer& InInitializer)
-		: FRHIResource(RRT_RayTracingShaderBindingTable)
+		: FRHIResource(RRT_RayTracingShaderBindingTable)	
+#if ENABLE_RHI_VALIDATION
+		, RHIValidation::FShaderBindingTable(InInitializer)
+#endif
 		, Initializer(InInitializer)
 	{}
 

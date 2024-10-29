@@ -15,6 +15,7 @@
 #include "RHIUtilities.h"
 #include "VulkanResourceCollection.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 
 static TAutoConsoleVariable<int32> GCVarSubmitOnDispatch(
 	TEXT("r.Vulkan.SubmitOnDispatch"),
@@ -215,7 +216,7 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 	if (Frequency == SF_Compute)
 	{
 		FVulkanResourceBinder Binder(*this, Frequency, PendingComputeState);
-		UE::RHICore::SetResourcesFromTables(
+		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			Binder
 			, *Shader
 			, DirtyUniformBuffers[Frequency]
@@ -228,7 +229,7 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 	else
 	{
 		FVulkanResourceBinder Binder(*this, Frequency, PendingGfxState);
-		UE::RHICore::SetResourcesFromTables(
+		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			Binder
 			, *Shader
 			, DirtyUniformBuffers[Frequency]

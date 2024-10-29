@@ -1185,13 +1185,13 @@ public:
 
 	void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
-		SBT->SetCommitted(false);
+		SBT->Clear();
 		RHIContext->RHIClearShaderBindingTable(SBT);
 	}
 
 	void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
-		SBT->SetCommitted(true);
+		SBT->Commit();
 		RHIContext->RHICommitShaderBindingTable(SBT);
 	}
 
@@ -1243,7 +1243,7 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
-		ensureMsgf(SBT->IsCommitted(), TEXT("RayTracing bindings have not been committed. You must call CommitRayTracingBindings first."));
+		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
 	}
 
@@ -1255,13 +1255,13 @@ public:
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 
-		ensureMsgf(SBT->IsCommitted(), TEXT("RayTracing bindings have not been committed. You must call CommitRayTracingBindings first."));
+		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
 	}
 
 	virtual void RHISetBindingsOnShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIRayTracingPipelineState* Pipeline, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType) override final
 	{
-		SBT->SetCommitted(false);
+		SBT->SetBindingsOnShaderBindingTable(Pipeline, NumBindings, Bindings, BindingType);
 		RHIContext->RHISetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, BindingType);
 	}
 

@@ -12,6 +12,7 @@
 #include "RHIStrings.h"
 #include "RHIAccess.h"
 #include "RHIBreadcrumbs.h"
+#include "Templates/TypeHash.h"
 
 #if ENABLE_RHI_VALIDATION
 extern RHI_API bool GRHIValidationEnabled;
@@ -37,6 +38,14 @@ struct FRHITextureCreateDesc;
 struct FRHITransitionInfo;
 struct FRHIViewDesc;
 
+class FRayTracingPipelineStateInitializer;
+class FRHIRayTracingPipelineState;
+struct FRayTracingShaderBindingTableInitializer;
+struct FRayTracingLocalShaderBindings;
+
+enum class ERayTracingBindingType : uint8;
+enum class ERayTracingShaderBindingMode : uint8;
+enum class ERayTracingHitGroupIndexingMode : uint8;
 
 namespace RHIValidation
 {
@@ -231,6 +240,16 @@ namespace RHIValidation
 		inline bool IsWholeResource(FResource& Resource) const;
 	};
 
+	inline uint32 GetTypeHash(const FSubresourceRange& Range)
+	{
+		uint32 Hash = HashCombineFast(Range.MipIndex, Range.NumMips);
+		Hash = HashCombineFast(Hash, Range.ArraySlice);
+		Hash = HashCombineFast(Hash, Range.NumArraySlices);
+		Hash = HashCombineFast(Hash, Range.PlaneIndex);
+		Hash = HashCombineFast(Hash, Range.NumPlanes);
+		return Hash;
+	}
+
 	struct FResourceIdentity
 	{
 		FResource* Resource;
@@ -249,6 +268,13 @@ namespace RHIValidation
 			return !(*this == RHS);
 		}
 	};
+	
+	inline uint32 GetTypeHash(const FResourceIdentity& ResourceIdentiy)
+	{
+		uint32 Hash = PointerHash(ResourceIdentiy.Resource);
+		Hash = HashCombineFast(Hash, GetTypeHash(ResourceIdentiy.SubresourceRange));
+		return Hash;
+	}
 
 	struct FViewIdentity : public FResourceIdentity
 	{
@@ -440,21 +466,7 @@ namespace RHIValidation
 	{
 	public:
 	};
-
-	class FRayTracingShaderBindingTable
-	{
-	public:
-		void SetCommitted(bool bInCommitted)
-		{
-			bCommitted = bInCommitted;
-		}
-
-		bool IsCommitted() const { return bCommitted; }
-
-	private:
-		bool bCommitted = false;
-	};
-
+	   
 	class FTextureResource
 	{
 	private:
@@ -502,6 +514,83 @@ namespace RHIValidation
 
 			return Identity;
 		}
+	};
+
+	class FRayTracingPipelineState
+	{
+	public:
+
+		RHI_API FRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer);
+		RHI_API FRHIRayTracingShader* GetShader(ERayTracingBindingType BindingType, uint32 Index) const;
+
+	private:
+		
+		// Cache the RHIShaders per binding type so they can be retrieved during SetBindingsOnShaderBindingTable to find all the used resources for a certain RHIShader
+		TArray<FRHIRayTracingShader*> MissShaders;
+		TArray<FRHIRayTracingShader*> HitGroupShaders;
+		TArray<FRHIRayTracingShader*> CallableShaders;
+	};
+		
+	struct FUAVBinding
+	{
+		FRHIUnorderedAccessView* UAV = nullptr;
+		uint32 Slot = 0;
+
+		inline bool operator == (FUAVBinding const& RHS) const
+		{
+			return UAV == RHS.UAV
+			&& Slot == RHS.Slot;
+		}
+
+		inline bool operator != (FUAVBinding const& RHS) const
+		{
+			return !(*this == RHS);
+		}
+	};
+		
+	inline uint32 GetTypeHash(const FUAVBinding& UAVBinding)
+	{
+		uint32 Hash = PointerHash(UAVBinding.UAV);
+		Hash = HashCombineFast(Hash, UAVBinding.Slot);
+		return Hash;
+	}
+
+	class FShaderBindingTable
+	{
+	public:
+
+		RHI_API FShaderBindingTable(const FRayTracingShaderBindingTableInitializer& InInitializer);
+
+		RHI_API void Clear();
+		RHI_API void SetBindingsOnShaderBindingTable(FRayTracingPipelineState* RayTracingPipelineState, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType);
+		RHI_API void Commit();
+
+		RHI_API void ValidateStateForDispatch(RHIValidation::FTracker* Tracker) const;
+		
+		void AddSRV(const FResourceIdentity& ResourceIdentity, uint32 WorkerIndex)
+		{
+			WorkerData[WorkerIndex].SRVs.Add(ResourceIdentity);
+		}
+
+		void AddUAV(FRHIUnorderedAccessView* UAV, uint32 InSlot, uint32 WorkerIndex)
+		{
+			WorkerData[WorkerIndex].UAVs.Add({ UAV, InSlot });
+		}
+
+	private:
+						
+		ERayTracingShaderBindingMode ShaderBindingMode;
+		ERayTracingHitGroupIndexingMode HitGroupIndexingMode;
+		bool bIsDirty = true;
+		
+		struct FWorkerThreadData
+		{
+			TSet<FResourceIdentity> SRVs;
+			TSet<FUAVBinding> UAVs;
+		};
+
+		static constexpr uint32 MaxBindingWorkers = 5; // RHI thread + 4 parallel workers.
+		FWorkerThreadData WorkerData[MaxBindingWorkers];
 	};
 
 	struct FFence

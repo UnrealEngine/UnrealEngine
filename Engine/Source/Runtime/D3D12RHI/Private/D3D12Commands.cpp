@@ -9,6 +9,7 @@ D3D12Commands.cpp: D3D RHI commands implementation.
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "D3D12ResourceCollection.h"
 #include "D3D12TextureReference.h"
+#include "RHIUniformBufferUtilities.h"
 
 static int32 GD3D12AllowDiscardResources = 1;
 static FAutoConsoleVariableRef CVarD3D12AllowDiscardResources(
@@ -1475,7 +1476,7 @@ void FD3D12CommandContext::SetResourcesFromTables(const ShaderType* RESTRICT Sha
 	static constexpr EShaderFrequency Frequency = static_cast<EShaderFrequency>(ShaderType::StaticFrequency);
 
 	FD3D12ResourceBinder Binder(*this, Frequency, Shader);
-	UE::RHICore::SetResourcesFromTables(
+	UE::RHI::Private::SetUniformBufferResourcesFromTables(
 		  Binder
 		, *Shader
 		, DirtyUniformBuffers[Frequency]

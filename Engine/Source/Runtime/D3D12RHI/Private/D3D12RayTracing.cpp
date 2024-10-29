@@ -23,6 +23,7 @@
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12ResourceCollection.h"
 #include "RHIShaderBindingLayout.h"
+#include "RHIUniformBufferUtilities.h"
 
 extern int32 GD3D12ExplicitViewDescriptorHeapSize;
 extern int32 GD3D12ExplicitViewDescriptorHeapOverflowReported;
@@ -1933,7 +1934,7 @@ public:
 
 	UE_NONCOPYABLE(FD3D12RayTracingPipelineState)
 
-	FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer)
+	FD3D12RayTracingPipelineState(FD3D12Device* Device, const FRayTracingPipelineStateInitializer& Initializer) : FRHIRayTracingPipelineState(Initializer)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
 		TRACE_CPUPROFILER_EVENT_SCOPE(RTPSO_CreatePipeline);
@@ -4628,7 +4629,7 @@ static bool SetRayTracingShaderResources(
 
 	{
 		uint32 DirtyUniformBuffers = ~(0u);
-		UE::RHICore::SetResourcesFromTables(
+		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			  Bindings
 			, *Shader
 			, DirtyUniformBuffers

@@ -11,6 +11,7 @@
 #include "D3D12TextureReference.h"
 #include "PipelineStateCache.h"
 #include "ShaderBundles.h"
+#include "RHIUniformBufferUtilities.h"
 
 static bool GShaderBundleSkipDispatch = false;
 static FAutoConsoleVariableRef CVarShaderBundleSkipDispatch(
@@ -401,7 +402,7 @@ static void RecordBindings(
 
 
 	uint32 FakeDirtyUniformBuffers = ~(0u);
-	UE::RHICore::SetResourcesFromTables(BundleBinder, *WorkGraphShaderRHI, FakeDirtyUniformBuffers, BundleUniformBuffers
+	UE::RHI::Private::SetUniformBufferResourcesFromTables(BundleBinder, *WorkGraphShaderRHI, FakeDirtyUniformBuffers, BundleUniformBuffers
 #if ENABLE_RHI_VALIDATION
 		, Context.Tracker
 #endif

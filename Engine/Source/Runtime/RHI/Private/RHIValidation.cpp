@@ -13,7 +13,9 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "RHIContext.h"
 #include "RHIStrings.h"
+#include "RHIUniformBufferUtilities.h"
 #include "Algo/BinarySearch.h"
+#include "Async/ParallelFor.h"
 
 #if ENABLE_RHI_VALIDATION
 
@@ -329,7 +331,215 @@ namespace RHIValidation
 			}
 		}
 	}
+			
+	FRayTracingPipelineState::FRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer)
+	{		
+		HitGroupShaders = Initializer.GetHitGroupTable();
+		MissShaders = Initializer.GetMissTable();
+		CallableShaders = Initializer.GetCallableTable();
+	}
+
+	FRHIRayTracingShader* FRayTracingPipelineState::GetShader(ERayTracingBindingType BindingType, uint32 Index) const
+	{
+		switch (BindingType)
+		{
+			case ERayTracingBindingType::HitGroup:
+				return HitGroupShaders[Index];
+			case ERayTracingBindingType::CallableShader:
+				return CallableShaders[Index];
+			case ERayTracingBindingType::MissShader:
+				return MissShaders[Index];
+		}
+
+		return nullptr;
+	}
+
+	FShaderBindingTable::FShaderBindingTable(const FRayTracingShaderBindingTableInitializer& InInitializer)
+	{
+		ShaderBindingMode = InInitializer.ShaderBindingMode;
+		HitGroupIndexingMode = InInitializer.HitGroupIndexingMode;
+	}
+
+	void FShaderBindingTable::Clear()
+	{
+		WorkerData[0].SRVs.Empty();
+		WorkerData[0].UAVs.Empty();
+
+		bIsDirty = true;
+	}
+	
+	static void CollectShaderBindingTableResources(FRayTracingPipelineState* RayTracingPipelineState, FShaderBindingTable* ShaderTable, const FRayTracingLocalShaderBindings& LocalShaderBinding, ERayTracingBindingType BindingType, uint32 WorkerIndex)
+	{
+		FRHIRayTracingShader* Shader = RayTracingPipelineState->GetShader(BindingType, LocalShaderBinding.ShaderIndexInPipeline);
+		ensure(Shader);
+
+		struct FResourceBinder
+		{
+			FResourceBinder(FShaderBindingTable* InShaderTable, FRHIRayTracingShader* InShader, uint32 InWorkerIndex, uint32 InRecordIndex) :
+			ShaderBindingTable(InShaderTable), RHIShader(InShader), WorkerIndex(InWorkerIndex), RecordIndex(InRecordIndex)
+			{					
+			}
+
+			void SetUAV(FRHIUnorderedAccessView* UAV, uint8 Index)
+			{
+				if (GRHIValidationEnabled)
+				{
+					RHIValidation::ValidateUnorderedAccessView(RHIShader, Index, UAV);
+				}
+				ShaderBindingTable->AddUAV(UAV, Index, WorkerIndex);
+			}
+
+			void SetSRV(FRHIShaderResourceView* SRV, uint8 Index)
+			{
+				if (GRHIValidationEnabled)
+				{
+					RHIValidation::ValidateShaderResourceView(RHIShader, Index, SRV);
+				}
+				ShaderBindingTable->AddSRV(SRV->GetViewIdentity(), WorkerIndex);
+			}
+
+			void SetTexture(FRHITexture* Texture, uint8 Index)
+			{
+				if (GRHIValidationEnabled)
+				{
+					RHIValidation::ValidateShaderResourceView(RHIShader, Index, Texture);
+				}				
+				ShaderBindingTable->AddSRV(Texture->GetWholeResourceIdentitySRV(), WorkerIndex);
+			}
+
+			void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint8 Index)
+			{
+				for (const FRHIResourceCollectionMember& Member : ResourceCollection->Members)
+				{
+					switch (Member.Type)
+					{
+						case FRHIResourceCollectionMember::EType::Texture:
+							if (FRHITexture* Texture = static_cast<FRHITexture*>(Member.Resource))
+							{
+								ShaderBindingTable->AddSRV(Texture->GetWholeResourceIdentitySRV(), WorkerIndex);
+							}
+							break;
+						case FRHIResourceCollectionMember::EType::TextureReference:
+							if (FRHITextureReference* Texture = static_cast<FRHITextureReference*>(Member.Resource))
+							{
+								ShaderBindingTable->AddSRV(Texture->GetWholeResourceIdentitySRV(), WorkerIndex);
+							}
+							break;
+						case FRHIResourceCollectionMember::EType::ShaderResourceView:
+							if (FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Member.Resource))
+							{
+								ShaderBindingTable->AddSRV(SRV->GetViewIdentity(), WorkerIndex);
+							}
+							break;
+						default:
+							break;
+					}
+				}
+			}
+
+			void SetSampler(FRHISamplerState* RHISampler, uint8 Index)
+			{				
+				// nothing to validate
+			}
+
+			FShaderBindingTable* ShaderBindingTable;
+			FRHIRayTracingShader* RHIShader;
+			uint32 WorkerIndex;
+			uint32 RecordIndex;
+		};
+		FResourceBinder Binder(ShaderTable, Shader, WorkerIndex, LocalShaderBinding.RecordIndex);
+		
+		// Don't need to perform the state validation now because they can still change before the actual ray dispatch
+		RHIValidation::FTracker* ValidationTracker = nullptr; 
+
+		// Use rhi core function to find all the used RHI resources in the uniform buffers
+		uint32 DirtyUniformBuffers = ~(0u);
+		UE::RHI::Private::SetUniformBufferResourcesFromTables(Binder, *Shader, DirtyUniformBuffers, LocalShaderBinding.UniformBuffers, ValidationTracker);
+	}		
+
+	void FShaderBindingTable::SetBindingsOnShaderBindingTable(FRayTracingPipelineState* RayTracingPipelineState, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType)
+	{		
+		TRACE_CPUPROFILER_EVENT_SCOPE(RHIValidation-SetBindingsOnShaderBindingTable);
+		
+		FGraphEventArray TaskList;
+
+		const uint32 NumWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
+		const uint32 MaxTasks = FApp::ShouldUseThreadingForPerformance() ? FMath::Min<uint32>(NumWorkerThreads, MaxBindingWorkers) : 1;
+
+		struct FTaskContext
+		{
+			uint32 WorkerIndex = 0;
+		};
+
+		TArray<FTaskContext, TInlineAllocator<MaxBindingWorkers>> TaskContexts;
+		for (uint32 WorkerIndex = 0; WorkerIndex < MaxTasks; ++WorkerIndex)
+		{
+			TaskContexts.Add(FTaskContext{WorkerIndex});
+		}
+
+		auto BindingTask = [this, RayTracingPipelineState, Bindings, BindingType](const FTaskContext& Context, int32 CurrentIndex)
+		{
+			const FRayTracingLocalShaderBindings& Binding = Bindings[CurrentIndex];
+
+			// only collect shader binding data if RTPSO & hit group indexing mode
+			if (HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Allow && Binding.Geometry)
+			{
+				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
+				{
+					CollectShaderBindingTableResources(RayTracingPipelineState, this, Binding, BindingType, Context.WorkerIndex);
+				}
+			}
+		};
+
+		const int32 ItemsPerTask = 1024;
+		ParallelForWithExistingTaskContext(TEXT("SetRayTracingBindings"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
+				
+		// Mark dirty
+		bIsDirty = true;
+	}
+
+	void FShaderBindingTable::Commit()
+	{		
+		ensureMsgf(bIsDirty, TEXT("bIsDirty should be checked before calling Commit()"));
+		
+		// Merge all data from worker threads into the main set
+		for (uint32 WorkerIndex = 1; WorkerIndex < MaxBindingWorkers; ++WorkerIndex)
+		{
+			for (const FResourceIdentity& ResourceIdentity : WorkerData[WorkerIndex].SRVs)
+			{
+				AddSRV(ResourceIdentity, 0);
+			}
+
+			for (const FUAVBinding& UAVBinding : WorkerData[WorkerIndex].UAVs)
+			{
+				AddUAV(UAVBinding.UAV, UAVBinding.Slot, 0);
+			}
+
+			WorkerData[WorkerIndex].SRVs.Empty();
+			WorkerData[WorkerIndex].UAVs.Empty();
+		}
+
+		bIsDirty = false;
+	}
+
+	void FShaderBindingTable::ValidateStateForDispatch(RHIValidation::FTracker* Tracker) const
+	{
+		ensureMsgf(!bIsDirty, TEXT("RayTracing bindings have not been committed. You must call CommitRayTracingBindings first."));
+
+		// Validate all used SRVs
+		for (const FResourceIdentity& SRV : WorkerData[0].SRVs)
+		{
+			Tracker->Assert(SRV, ERHIAccess::SRVCompute);
+		}
+
+		// Validate all used UAVs
+		for (const FUAVBinding& UAVBinding : WorkerData[0].UAVs)
+		{
+			Tracker->AssertUAV(UAVBinding.UAV, ERHIAccess::UAVCompute, UAVBinding.Slot);
+		}
+	}
 }
+
 
 TSet<uint32> FValidationRHI::SeenFailureHashes;
 FCriticalSection FValidationRHI::SeenFailureHashesMutex;
@@ -3100,7 +3310,7 @@ void ValidateShaderParameters(FRHIShader* RHIShader, RHIValidation::FTracker* Tr
 						}
 						break;
 					case FRHIResourceCollectionMember::EType::ShaderResourceView:
-						if (FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Parameter.Resource))
+						if (FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Member.Resource))
 						{
 							Tracker->Assert(SRV->GetViewIdentity(), InRequiredAccess);
 						}

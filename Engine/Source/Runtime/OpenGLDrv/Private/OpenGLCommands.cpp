@@ -19,6 +19,7 @@
 #include "RHICoreShader.h"
 #include "RHIShaderParametersShared.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RHIUniformBufferUtilities.h"
 
 /*
 #define DECLARE_ISBOUNDSHADER(ShaderType) template <typename TShaderType> inline void ValidateBoundShader(TRefCountPtr<FOpenGLBoundShaderState> InBoundShaderState, FRHIGraphicsShader* GfxShader, TShaderType* ShaderTypeRHI) \
@@ -2097,7 +2098,7 @@ FORCEINLINE void FOpenGLDynamicRHI::SetResourcesFromTables(ShaderType* Shader)
 
 	static constexpr EShaderFrequency Frequency = ShaderType::Frequency;
 
-	UE::RHICore::SetResourcesFromTables(
+	UE::RHI::Private::SetUniformBufferResourcesFromTables(
 		FOpenGLResourceBinder(*this, Frequency, true)
 		, *Shader
 		, PendingState.DirtyUniformBuffers[Frequency]

@@ -15,6 +15,7 @@
 #include "SceneUtils.h"
 #include "EngineGlobals.h"
 #include "RHIShaderParametersShared.h"
+#include "RHIUniformBufferUtilities.h"
 
 // For Depth Bounds Test interface
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -1012,7 +1013,7 @@ void FD3D11DynamicRHI::SetResourcesFromTables(const ShaderType* RESTRICT Shader)
 	checkSlow(Shader);
 	static constexpr EShaderFrequency Frequency = static_cast<EShaderFrequency>(ShaderType::StaticFrequency);
 
-	UE::RHICore::SetResourcesFromTables(
+	UE::RHI::Private::SetUniformBufferResourcesFromTables(
 		  FD3D11ResourceBinder<Frequency> { *this }
 		, *Shader
 		, DirtyUniformBuffers[Frequency]

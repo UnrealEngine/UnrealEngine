@@ -14,6 +14,7 @@
 #include "RHIShaderParametersShared.h"
 #include "MetalResourceCollection.h"
 #include "MetalDynamicRHI.h"
+#include "RHIUniformBufferUtilities.h"
 
 #if PLATFORM_MAC
 	#ifndef UINT128_MAX
@@ -1961,7 +1962,7 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 #endif
 		};
 
-		UE::RHICore::SetResourcesFromTables(
+		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			  FUniformResourceBinder { *this, Frequency }
 			, *Shader
 			, DirtyUniformBuffers[Frequency]

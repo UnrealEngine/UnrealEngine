@@ -1430,7 +1430,7 @@ void FVulkanDevice::CleanUpRayTracing()
 
 
 FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice* const InDevice, const FRayTracingPipelineStateInitializer& Initializer)
-	: FDeviceChild(InDevice)
+	: FRHIRayTracingPipelineState(Initializer), FDeviceChild(InDevice)
 {
 	checkf(InDevice->SupportsBindless(), TEXT("Vulkan ray tracing pipelines are only supported in bindless."));
 
