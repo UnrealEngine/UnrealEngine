@@ -108,6 +108,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "USD|Dialogs")
 	bool bShowTransformTrackOnCameraComponentWarning = true;
 
+	// Whether to show the warning dialog when snapping a subsequence section to the playback range
+	UPROPERTY(config, EditAnywhere, Category = "USD|Dialogs")
+	bool bShowSubsectionSnappingWarning = true;
+
 	// Whether to show the warning dialog when authoring new visibility tracks from Unreal
 	UPROPERTY(config, EditAnywhere, Category = "USD|Dialogs")
 	bool bShowInheritedVisibilityWarning = true;
