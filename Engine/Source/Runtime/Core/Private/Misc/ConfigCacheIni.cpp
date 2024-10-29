@@ -3635,7 +3635,7 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 		{
 			if (Now - Branch->InactiveTimer > GTimeToUnloadConfig)
 			{
-				UE_LOG(LogConfig, Log, TEXT("Unloading %s due to inactivity"), *Branch->IniPath);
+				UE_LOG(LogConfig, Verbose, TEXT("Unloading %s due to inactivity"), *Branch->IniPath);
 				
 				Branch->SafeUnload();
 				Branch->InactiveTimer = 0;
