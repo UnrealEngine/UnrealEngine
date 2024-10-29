@@ -366,6 +366,12 @@ void UAvaGameInstance::EndPlayWorld()
 	OnEndPlay.Broadcast(this, PlayingChannelName);
 	PlayingChannelName = NAME_None;
 
+	if (LocalPlayer)
+	{
+		RemoveLocalPlayer(LocalPlayer);
+		LocalPlayer = nullptr;
+	}
+
 	if (PlayWorld)
 	{
 		PlayWorld->EndPlay(EEndPlayReason::LevelTransition);

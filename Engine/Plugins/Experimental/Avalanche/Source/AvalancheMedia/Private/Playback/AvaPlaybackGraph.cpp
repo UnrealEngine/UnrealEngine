@@ -84,7 +84,12 @@ void UAvaPlaybackGraph::Stop(EAvaPlaybackStopOptions InStopOptions)
 {
 	const bool bIsForceImmediate = EnumHasAnyFlags(InStopOptions, EAvaPlaybackStopOptions::ForceImmediate);
 	const bool bIsUnload = EnumHasAnyFlags(InStopOptions, EAvaPlaybackStopOptions::Unload);
-
+	bool bIsShuttingDown = false;
+	if (const TSharedPtr<FAvaPlaybackManager> PlaybackManager = PlaybackManagerWeak.Pin())
+	{
+		bIsShuttingDown = PlaybackManager->IsShuttingDown();
+	}
+	
 	// We need to unload all the playables, not just the ones currently traversed by the graph.
 	// We keep track of all the local playables in ChannelPlayableGroups. This now includes the
 	// remote playables.
@@ -96,10 +101,10 @@ void UAvaPlaybackGraph::Stop(EAvaPlaybackStopOptions InStopOptions)
 		
 		for (UAvaPlayable* Playable : Playables)
 		{
-			// EndPlayWorld is no longer issued here as some of the engine systems don't seem
+			// EndPlayWorld is no longer issued here (unless shutting down) as some of the engine systems don't seem
 			// to support a EndPlay, BeginPlay sequence anymore. It is unknown if this situation
 			// will change in the future, so we keep the option.
-			Playable->EndPlay(EAvaPlayableEndPlayOptions::None);
+			Playable->EndPlay(EAvaPlayableEndPlayOptions::None); //bIsShuttingDown ? EAvaPlayableEndPlayOptions::ConditionalEndPlayWorld : EAvaPlayableEndPlayOptions::None);
 
 			if (bIsUnload)
 			{

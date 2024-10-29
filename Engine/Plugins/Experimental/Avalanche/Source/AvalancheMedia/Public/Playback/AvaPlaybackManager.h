@@ -236,6 +236,8 @@ public:
 	 */
 	void StartShuttingDown() { bIsShuttingDown = true;}
 
+	bool IsShuttingDown() const { return bIsShuttingDown; }
+	
 	EAvaPlaybackStopOptions GetPlaybackStopOptions(bool bInUnload) const
 	{
 		EAvaPlaybackStopOptions Options = bIsShuttingDown ? EAvaPlaybackStopOptions::ForceImmediate : EAvaPlaybackStopOptions::None;
