@@ -7,6 +7,8 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
+#include "EvaluationNotifies/AnimNode_EvaluationNotifies.h"
+#include "EvaluationNotifies/AnimNotifyState_Alignment.h"
 
 class FAnimationWarpingRuntimeModule : public IAnimationWarpingRuntimeModule
 {
@@ -42,11 +44,15 @@ FModule::FModule()
 void FModule::StartupModule()
 {
 	IModularFeatures::Get().RegisterModularFeature(UE::Anim::IAnimRootMotionProvider::ModularFeatureName, this);
+
+	FAnimNode_EvaluationNotifies::RegisterEvaluationHandler(UNotifyState_Alignment::StaticClass(), FAlignmentNotifyInstance::StaticStruct());
 }
 
 void FModule::ShutdownModule()
 {
 	IModularFeatures::Get().UnregisterModularFeature(UE::Anim::IAnimRootMotionProvider::ModularFeatureName, this);
+	
+	FAnimNode_EvaluationNotifies::UnregisterEvaluationHandler(UNotifyState_Alignment::StaticClass());
 }
 
 void FModule::SampleRootMotion(const FDeltaTimeRecord& SampleRange, const UAnimSequence& Sequence, bool bLoopingSequence, UE::Anim::FStackAttributeContainer& OutAttributes) const
