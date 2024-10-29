@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/AnsiString.h"
 #include "Containers/Utf8String.h"
 #include "Serialization/JsonTypes.h"
 #include "Serialization/BufferReader.h"
