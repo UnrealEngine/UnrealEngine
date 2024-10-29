@@ -6,6 +6,7 @@
 #include "RigHierarchyDefines.h"
 #include "RigHierarchyMetadata.h"
 #include "RigConnectionRules.h"
+#include "RigReusableElementStorage.h"
 #include "RigHierarchyElements.generated.h"
 
 struct FRigVMExecuteContext;
@@ -20,6 +21,7 @@ DECLARE_DELEGATE_ThreeParams(FRigElementMetadataTagChangedDelegate, const FRigEl
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FRigReferenceGetWorldTransformDelegate, const FRigVMExecuteContext*, const FRigElementKey& /* Key */, bool /* bInitial */);
 
 #define DECLARE_RIG_ELEMENT_METHODS(ElementType) \
+virtual UScriptStruct* GetElementStruct() const override { return ElementType::StaticStruct(); } \
 template<typename T> \
 friend const T* Cast(const ElementType* InElement) \
 { \
@@ -253,187 +255,6 @@ namespace ERigTransformStorageType
 		NumStorageTypes
 	};
 }
-
-template<typename T>
-struct CONTROLRIG_API FRigReusableElementStorage
-{
-	TArray<T> Storage;
-	TArray<int32> FreeList;
-
-	bool IsValidIndex(const int32& InIndex) const
-	{
-		return Storage.IsValidIndex(InIndex);
-	}
-
-	int32 Num() const
-	{
-		return Storage.Num();
-	}
-
-	T& operator[](int InIndex)
-	{
-		return Storage[InIndex];
-	}
-
-	const T& operator[](int InIndex) const
-	{
-		return Storage[InIndex];
-	}
-
-	typename TArray<T>::RangedForIteratorType begin() { return Storage.begin(); }
-	typename TArray<T>::RangedForIteratorType end() { return Storage.end(); }
-	typename TArray<T>::RangedForConstIteratorType begin() const { return Storage.begin(); }
-	typename TArray<T>::RangedForConstIteratorType end() const { return Storage.end(); }
-
-	const T* GetData() const
-	{
-		return Storage.GetData();
-	}
-
-	TArray<int32, TInlineAllocator<4>> Allocate(int32 InCount, const T& InDefault)
-	{
-		TArray<int32, TInlineAllocator<4>> Indices;
-	
-		const int32 NumToAllocate = InCount - FMath::Min(InCount, FreeList.Num());
-		if(NumToAllocate > 0)
-		{
-			Storage.Reserve(Storage.Num() + NumToAllocate);
-		}
-	
-		for(int32 Index = 0; Index < InCount; Index++)
-		{
-			if(FreeList.IsEmpty())
-			{
-				Indices.Push(Storage.Add(InDefault));
-			}
-			else
-			{
-				Indices.Push(FreeList.Pop(EAllowShrinking::No));
-				Storage[Indices.Last()] = InDefault;
-			}
-		}
-
-		return Indices;
-	}
-
-	void Deallocate(int32& InIndex, T** InStorage)
-	{
-		if(InIndex == INDEX_NONE)
-		{
-			return;
-		}
-#if WITH_EDITOR
-		check(Storage.IsValidIndex(InIndex));
-		check(!FreeList.Contains(InIndex));
-#endif
-		FreeList.Add(InIndex);
-		InIndex = INDEX_NONE;
-		if(InStorage)
-		{
-			*InStorage = nullptr;
-		}
-	}
-
-	void Deallocate(const TConstArrayView<int32>& InIndices)
-	{
-		if(InIndices.IsEmpty())
-		{
-			return;
-		}
-		FreeList.Reserve(FreeList.Num() + InIndices.Num());
-		for(int32 Index : InIndices)
-		{
-			if(Index != INDEX_NONE && !FreeList.Contains(Index))
-			{
-				Deallocate(Index, nullptr);
-			}
-		}
-	}
-
-	template<typename OwnerType>
-	void Deallocate(OwnerType* InOwner)
-	{
-		check(InOwner);
-		Deallocate(InOwner->StorageIndex, &InOwner->Storage);
-	}
-
-	void Reset(TFunction<void(int32, T&)> OnDestroyCallback = nullptr)
-	{
-		if(OnDestroyCallback)
-		{
-			for(int32 Index = 0; Index < Storage.Num(); Index++)
-			{
-				OnDestroyCallback(Index, Storage[Index]);
-			}
-		}
-		Storage.Reset();
-		FreeList.Reset();
-	}
-
-	bool Contains(int32 InIndex, const T* InStorage)
-	{
-		if(!IsValidIndex(InIndex))
-		{
-			return false;
-		}
-		return GetData() + InIndex == InStorage;
-	}
-
-	template<typename OwnerType>
-	bool Contains(const OwnerType* InOwner)
-	{
-		check(InOwner);
-		return Contains(InOwner->StorageIndex, InOwner->Storage);
-	}
-
-	TMap<int32, int32> Shrink(TFunction<void(int32, T&)> OnDestroyCallback = nullptr)
-	{
-		TMap<int32, int32> OldToNew;
-		
-		if(!FreeList.IsEmpty())
-		{
-			TArray<bool> ToRemove;
-
-			if(FreeList.Num() != Storage.Num() || OnDestroyCallback != nullptr)
-			{
-				ToRemove.AddZeroed(Storage.Num());
-				for(int32 FreeIndex : FreeList)
-				{
-					ToRemove[FreeIndex] = true;
-					if(OnDestroyCallback)
-					{
-						OnDestroyCallback(FreeIndex, Storage[FreeIndex]);
-					}
-				}
-			}
-
-			if(FreeList.Num() != Storage.Num())
-			{
-				TArray<T> NewStorage;
-				NewStorage.Reserve(FMath::Max(Storage.Num() - FreeList.Num(), 0));
-				for(int32 OldIndex = 0; OldIndex < Storage.Num(); OldIndex++)
-				{
-					if(!ToRemove[OldIndex])
-					{
-						OldToNew.Add(OldIndex, NewStorage.Add(Storage[OldIndex]));
-					}
-				}
-				Storage = NewStorage;
-			}
-			else
-			{
-				Storage.Reset();
-			}
-
-			FreeList.Reset();
-		}
-
-		FreeList.Shrink();
-		Storage.Shrink();
-
-		return OldToNew;
-	}
-};
 
 USTRUCT(BlueprintType)
 struct CONTROLRIG_API FRigTransformDirtyState
@@ -927,6 +748,7 @@ public:
 		// with BP and details view wrappers. 
 		// These copies are solely intended for UControlRig::OnControlSelected_BP
 		Key = InOther.Key;
+		CachedNameString.Reset();
 		Index = InOther.Index;
 		SubIndex = InOther.SubIndex;
 		CreatedAtInstructionIndex = InOther.CreatedAtInstructionIndex;
@@ -988,7 +810,7 @@ protected:
 
 public:
 
-	UScriptStruct* GetElementStruct() const;
+	virtual UScriptStruct* GetElementStruct() const { return FRigBaseElement::StaticStruct(); }
 	void Serialize(FArchive& Ar, ESerializationPhase SerializationPhase);
 	virtual void Save(FArchive& Ar, ESerializationPhase SerializationPhase);
 	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase);

@@ -9,6 +9,8 @@
 #include "AnimationCoreLibrary.h"
 #include "Algo/Transform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyElements)
+
 ////////////////////////////////////////////////////////////////////////////////
 // FRigBaseElement
 ////////////////////////////////////////////////////////////////////////////////
@@ -21,50 +23,6 @@ FRigBaseElement::~FRigBaseElement()
 	{
 		Owner->RemoveAllMetadataForElement(this);
 	}
-}
-
-UScriptStruct* FRigBaseElement::GetElementStruct() const
-{
-	switch(GetType())
-	{
-		case ERigElementType::Bone:
-		{
-			return FRigBoneElement::StaticStruct();
-		}
-		case ERigElementType::Null:
-		{
-			return FRigNullElement::StaticStruct();
-		}
-		case ERigElementType::Control:
-		{
-			return FRigControlElement::StaticStruct();
-		}
-		case ERigElementType::Curve:
-		{
-			return FRigCurveElement::StaticStruct();
-		}
-		case ERigElementType::Reference:
-		{
-			return FRigReferenceElement::StaticStruct();
-		}
-		case ERigElementType::Physics:
-		{
-			return FRigPhysicsElement::StaticStruct();
-		}
-		case ERigElementType::Connector:
-		{
-			return FRigConnectorElement::StaticStruct();
-		}
-		case ERigElementType::Socket:
-		{
-			return FRigSocketElement::StaticStruct();
-		}
-		default:
-		{
-			break;
-		}
-	}
-	return FRigBaseElement::StaticStruct();
 }
 
 void FRigBaseElement::Serialize(FArchive& Ar, ESerializationPhase SerializationPhase)

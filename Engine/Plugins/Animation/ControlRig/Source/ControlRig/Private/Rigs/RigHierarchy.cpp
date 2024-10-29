@@ -485,7 +485,7 @@ void URigHierarchy::Load(FArchive& Ar)
 				CurveElement->StorageIndex = CurveIndices[UsedCurveIndex++];
 			}
 
-			Element->LinkStorage(ElementTransforms.Storage, ElementDirtyStates.Storage, ElementCurves.Storage);
+			Element->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
 			Element->Load(*ArchiveForElements, FRigBaseElement::StaticData);
 		}
 	}
@@ -547,7 +547,7 @@ void URigHierarchy::Load(FArchive& Ar)
 		{
 			FRigBaseElement* Element = Find(Entry.Key);
 			Element->MetadataStorageIndex = ElementMetadata.Num();
-			ElementMetadata.Storage.Add(MoveTemp(Entry.Value));
+			ElementMetadata.Add(MoveTemp(Entry.Value));
 		}
 	}
 
@@ -612,9 +612,9 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 		ElementDirtyStates.Reset();
 		ElementCurves.Reset();
 
-		ElementMetadata.Reset([](int32 InIndex, FMetadataStorage& MetadataStorage)
+		ElementMetadata.Reset([](int32 InIndex, FMetadataStorage* MetadataStorage)
 		{
-			for (TTuple<FName, FRigBaseMetadata*>& Item: MetadataStorage.MetadataMap)
+			for (TTuple<FName, FRigBaseMetadata*>& Item: MetadataStorage->MetadataMap)
 			{
 				FRigBaseMetadata::DestroyMetadata(&Item.Value);
 			} 
@@ -898,7 +898,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 			{
 				CurveElement->StorageIndex = CurveIndices[UsedCurveIndex++];
 			}
-			Target->LinkStorage(ElementTransforms.Storage, ElementDirtyStates.Storage, ElementCurves.Storage);
+			Target->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
 
 			Target->CopyFrom(Source);
 
@@ -6157,7 +6157,7 @@ void URigHierarchy::AllocateDefaultElementStorage(FRigBaseElement* InElement, bo
 	}
 	else
 	{
-		InElement->LinkStorage(ElementTransforms.Storage, ElementDirtyStates.Storage, ElementCurves.Storage);
+		InElement->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
 	}
 	ElementTransformRanges.Reset();
 }
@@ -6171,7 +6171,7 @@ void URigHierarchy::UpdateElementStorage()
 {
 	for(FRigBaseElement* Element : Elements)
 	{
-		Element->LinkStorage(ElementTransforms.Storage, ElementDirtyStates.Storage, ElementCurves.Storage);
+		Element->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
 	}
 	ElementTransformRanges.Reset();
 }
@@ -6315,8 +6315,8 @@ bool URigHierarchy::SortElementStorage()
 
 	FRigReusableElementStorage<FTransform> NewElementTransforms;
 	FRigReusableElementStorage<bool> NewElementDirtyStates;
-	NewElementDirtyStates.Storage.Reserve(ElementDirtyStates.Storage.Num() - ElementDirtyStates.FreeList.Num());
-	NewElementDirtyStates.Storage.Reserve(ElementDirtyStates.Storage.Num() - ElementDirtyStates.FreeList.Num());
+	NewElementDirtyStates.Reserve(ElementDirtyStates.Num() - ElementDirtyStates.GetFreeList().Num());
+	NewElementDirtyStates.Reserve(ElementDirtyStates.Num() - ElementDirtyStates.GetFreeList().Num());
 
 	bHasMatchingRanges = true;
 	NewRanges.Reset();
@@ -6330,13 +6330,13 @@ bool URigHierarchy::SortElementStorage()
 
 		if(CurrentTransformIndex != INDEX_NONE)
 		{
-			NewTransformIndex = NewElementTransforms.Storage.Add(ElementTransforms[CurrentTransformIndex]);
+			NewTransformIndex = NewElementTransforms.Add(ElementTransforms[CurrentTransformIndex]);
 			TransformInfos[Index].ComputedTransform->StorageIndex = NewTransformIndex;
 		}
 
 		if(CurrentDirtyStateIndex != INDEX_NONE)
 		{
-			NewDirtyStateIndex = NewElementDirtyStates.Storage.Add(ElementDirtyStates[CurrentDirtyStateIndex]);
+			NewDirtyStateIndex = NewElementDirtyStates.Add(ElementDirtyStates[CurrentDirtyStateIndex]);
 			TransformInfos[Index].DirtyState->StorageIndex = NewDirtyStateIndex;
 		}
 
@@ -6595,7 +6595,7 @@ FRigBaseMetadata* URigHierarchy::GetMetadataForElement(FRigBaseElement* InElemen
 {
 	if (!ElementMetadata.IsValidIndex(InElement->MetadataStorageIndex))
 	{
-		InElement->MetadataStorageIndex = ElementMetadata.Allocate(1, FMetadataStorage())[0];
+		InElement->MetadataStorageIndex = ElementMetadata.Add(FMetadataStorage());
 	}
 	
 	FMetadataStorage& Storage = ElementMetadata[InElement->MetadataStorageIndex];
