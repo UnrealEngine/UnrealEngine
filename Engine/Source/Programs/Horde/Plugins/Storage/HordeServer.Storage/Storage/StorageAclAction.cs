@@ -20,6 +20,21 @@ namespace HordeServer.Storage
 		public static AclAction WriteBlobs { get; } = new AclAction("WriteBlobs");
 
 		/// <summary>
+		/// Ability to read aliases from the storage service
+		/// </summary>
+		public static AclAction ReadAliases { get; } = new AclAction("ReadAliases");
+
+		/// <summary>
+		/// Ability to write aliases to the storage service
+		/// </summary>
+		public static AclAction WriteAliases { get; } = new AclAction("WriteAliases");
+
+		/// <summary>
+		/// Ability to write aliases to the storage service
+		/// </summary>
+		public static AclAction DeleteAliases { get; } = new AclAction("DeleteAliases");
+
+		/// <summary>
 		/// Ability to read refs from the storage service
 		/// </summary>
 		public static AclAction ReadRefs { get; } = new AclAction("ReadRefs");

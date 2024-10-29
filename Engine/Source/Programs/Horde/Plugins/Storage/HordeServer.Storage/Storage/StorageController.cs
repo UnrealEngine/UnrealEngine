@@ -45,6 +45,23 @@ namespace HordeServer.Storage
 			return _storageConfig.Value.TryGetNamespace(namespaceId, out NamespaceConfig? namespaceConfig) && namespaceConfig.Authorize(action, User);
 		}
 
+		bool AuthorizePaths(NamespaceId namespaceId, AclAction action, IEnumerable<string> paths)
+		{
+			if (!paths.Any())
+			{
+				return true;
+			}
+			if (Authorize(namespaceId, action))
+			{
+				return true;
+			}
+			if (paths.All(x => HasPathClaim(User, HordeClaimTypes.WriteNamespace, namespaceId, x)))
+			{
+				return true;
+			}
+			return false;
+		}
+
 		/// <summary>
 		/// Update aliases in the storage service
 		/// </summary>
@@ -60,11 +77,26 @@ namespace HordeServer.Storage
 			{
 				return NotFound(namespaceId);
 			}
-			if (!Authorize(namespaceId, StorageAclAction.WriteRefs))
+
+			// Authorize access to the target paths
+			if (!AuthorizePaths(namespaceId, StorageAclAction.WriteAliases, request.AddAliases.Select(x => x.Target.ToString())))
+			{
+				return Forbid(StorageAclAction.WriteAliases, namespaceId);
+			}
+			if (!AuthorizePaths(namespaceId, StorageAclAction.DeleteAliases, request.RemoveAliases.Select(x => x.Target.ToString())))
+			{
+				return Forbid(StorageAclAction.DeleteAliases, namespaceId);
+			}
+			if (!AuthorizePaths(namespaceId, StorageAclAction.WriteRefs, request.AddRefs.Select(x => x.RefName.ToString())))
 			{
 				return Forbid(StorageAclAction.WriteRefs, namespaceId);
 			}
+			if (!AuthorizePaths(namespaceId, StorageAclAction.DeleteRefs, request.RemoveRefs.Select(x => x.RefName.ToString())))
+			{
+				return Forbid(StorageAclAction.DeleteRefs, namespaceId);
+			}
 
+			// Execute the requests
 			foreach (AddAliasRequest addAlias in request.AddAliases)
 			{
 				await backend.AddAliasAsync(addAlias.Name, addAlias.Target, addAlias.Rank, addAlias.Data ?? Array.Empty<byte>(), cancellationToken);
