@@ -4265,29 +4265,30 @@ bool FControlRigEditMode::ShapeSelectionOverride(const UPrimitiveComponent* InCo
 
 void FControlRigEditMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
-	for (int32 RigIndex = 0; RigIndex < RuntimeControlRigs.Num(); RigIndex++)
+	bool bHasAnyRigBeenReplaced = false;
+	
+	const TArray<TWeakObjectPtr<UControlRig>> PreviousRuntimeRigs(RuntimeControlRigs);
+	for (const TWeakObjectPtr<UControlRig>& WeakControlRig: PreviousRuntimeRigs)
 	{
-		UObject* OldObject = RuntimeControlRigs[RigIndex].Get();
-		UObject* NewObject = OldToNewInstanceMap.FindRef(OldObject);
-		if (NewObject)
+		if (UControlRig* OldControlRig = WeakControlRig.Get())
 		{
-			TArray<TWeakObjectPtr<UControlRig>> PreviousRuntimeRigs = RuntimeControlRigs;
-			for (int32 PreviousRuntimeRigIndex = 0; PreviousRuntimeRigIndex < PreviousRuntimeRigs.Num(); PreviousRuntimeRigIndex++)
+			if (UControlRig* NewControlRig = Cast<UControlRig>(OldToNewInstanceMap.FindRef(OldControlRig)))
 			{
-				if (PreviousRuntimeRigs[PreviousRuntimeRigIndex].IsValid())
-				{
-					RemoveControlRig(PreviousRuntimeRigs[PreviousRuntimeRigIndex].Get());
-				}
+				// remove old rig (this will also remove it from RuntimeControlRigs)
+				RemoveControlRig(OldControlRig);
+
+				// add new rig
+				AddControlRigInternal(NewControlRig);
+				NewControlRig->Initialize();
+
+				bHasAnyRigBeenReplaced = true;
 			}
-			RuntimeControlRigs.Reset();
-
-			UControlRig* NewRig = Cast<UControlRig>(NewObject);
-			AddControlRigInternal(NewRig);
-
-			NewRig->Initialize();
-
-			SetObjects_Internal();
 		}
+	}
+
+	if (bHasAnyRigBeenReplaced)
+	{
+		SetObjects_Internal();
 	}
 }
 
@@ -5154,7 +5155,10 @@ void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 
 	InControlRig->SetControlsVisible(true);
 	InControlRig->PostInitInstanceIfRequired();
+
 	InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
+	InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+	
 	InControlRig->GetHierarchy()->OnModified().AddSP(this, &FControlRigEditMode::OnHierarchyModified_AnyThread);
 	InControlRig->OnPostConstruction_AnyThread().AddSP(this, &FControlRigEditMode::OnPostConstruction_AnyThread);
 
@@ -5211,10 +5215,14 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 	{
 		return;
 	}
-	InControlRig->ControlModified().RemoveAll(this);
-	InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
-	InControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
-	InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+
+	if (!URigVMHost::IsGarbageOrDestroyed(InControlRig))
+	{
+		InControlRig->ControlModified().RemoveAll(this);
+		InControlRig->GetHierarchy()->OnModified().RemoveAll(this);
+		InControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
+		InControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+	}
 	
 	int32 Index = RuntimeControlRigs.Find(InControlRig);
 	TStrongObjectPtr<UControlRigEditModeDelegateHelper>* DelegateHelper = DelegateHelpers.Find(InControlRig);
@@ -5237,6 +5245,8 @@ void FControlRigEditMode::RemoveControlRig(UControlRig* InControlRig)
 	{
 		LastShapeLibraryHash.RemoveAt(Index);
 	}
+
+	ControlRigsToRecreate.Remove(InControlRig);
 
 	//needed for the control rig track editor delegates to get removed
 	if (WeakSequencer.IsValid())
