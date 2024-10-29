@@ -33,6 +33,11 @@ namespace HordeServer.Devices
 		public int ProblemDelta { get; set; } = 0;
 
 		/// <summary>
+		/// Percent of reported problems against the number of reservation (rounded down)
+		/// </summary>
+		public int ProblemPercent { get; set; } = 0;
+
+		/// <summary>
 		/// The last problem Description
 		/// </summary>
 		public string? LastProblemDesc { get; set; }
@@ -425,9 +430,9 @@ namespace HordeServer.Devices
 				}
 
 				// Report device issues, though only if not since disabled or put into maintenance
-				List<IDeviceTelemetry> problems = telemetry.Where(t => t.ProblemTimeUtc != null).OrderByDescending(t => t.ProblemTimeUtc!).ToList();
+				IEnumerable<IDeviceTelemetry> problems = telemetry.Where(t => t.ProblemTimeUtc != null).OrderByDescending(t => t.ProblemTimeUtc!);
 
-				if (problems.Count == 0)
+				if (!problems.Any())
 				{
 					return;
 				}
@@ -435,11 +440,21 @@ namespace HordeServer.Devices
 				// mark that this device reported a problem
 				metrics.Problems += 1;
 
-				IDeviceTelemetry lastProblem = problems[0];
+				int problemsCount = problems.Count();
+				int problemsPercent = (int)((double)problemsCount / telemetry.Count * 100);
+
+				// don't report low problem rate
+				if (problemsPercent < 10)
+				{
+					return;
+				}
+
+				IDeviceTelemetry lastProblem = problems.First();
 
 				DeviceReport deviceReport = new DeviceReport(platform.Id.ToString(), platform.Name, device.Id.ToString(), device.Name, device.Address ?? "Unknown Address", pool.Id.ToString(), pool.Name, telemetry);
 
-				deviceReport.ProblemDelta = problems.Count;
+				deviceReport.ProblemDelta = problemsCount;
+				deviceReport.ProblemPercent = problemsPercent;
 
 				if (lastProblem.JobName != null && lastProblem.StepName != null && lastProblem.JobId != null && lastProblem.StepId != null)
 				{
