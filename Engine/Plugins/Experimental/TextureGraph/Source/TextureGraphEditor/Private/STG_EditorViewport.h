@@ -14,6 +14,7 @@
 #include "UObject/GCObject.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+class UTextureGraphBase;
 class SVerticalBox;
 class SRichTextBlock;
 class ITG_Editor;
@@ -27,7 +28,7 @@ class STG_EditorViewport : public SAssetEditorViewport, public FGCObject, public
 public:
 	SLATE_BEGIN_ARGS(STG_EditorViewport)
 	{}
-	SLATE_ARGUMENT(UTextureGraph*, InTextureGraph)
+	SLATE_ARGUMENT(UTextureGraphBase*, InTextureGraph)
 		SLATE_END_ARGS()
 
 
@@ -37,7 +38,7 @@ private:
 	FName									RenderModeName;	///Current Selected render mode name
 	TArray<FName>							RenderModesList;
 	TSharedPtr<class FEditorViewportClient> EditorViewportClient;	/// Editor viewport client
-	TObjectPtr<UTextureGraph>				TextureGraphPtr;		/// Pointer to the Texture Graph being shown
+	TObjectPtr<UTextureGraphBase>		TextureGraphPtr;		/// Pointer to the Texture Graph being shown
 	
 	EViewModeIndex							CurrentViewMode;		/// The currently selected view mode
 	TSharedPtr<FAdvancedPreviewScene>		PreviewScene;			/// The scene for this viewport
@@ -56,7 +57,7 @@ protected:
 	virtual FReply							OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 public:
 	void									Construct(const FArguments& InArgs);
-	void									SetTextureGraph(const TObjectPtr<UTextureGraph>& InTextureGraph){ TextureGraphPtr = InTextureGraph; }
+	void									SetTextureGraph(const TObjectPtr<UTextureGraphBase>& InTextureGraph);
 
 	STG_EditorViewport();
 	virtual									~STG_EditorViewport() override;
@@ -76,7 +77,7 @@ public:
 	TArray<FName>							GetRenderModesList() const { return RenderModesList;};
 	bool									IsRenderModeEnabled(FName RenderModeTypeArg) const;
 	void									SetRenderMode(FName RenderModeTypeArg);
-	void									InitRenderModes(UTextureGraph* InTextureGraph);
+	void									InitRenderModes(UTextureGraphBase* InTextureGraph);
 	void									UpdateRenderMode();
 	FText									GetRenderModeName() { return FText::FromName(RenderModeName); }
 	FName									GetRenderModeFName() { return RenderModeName; }

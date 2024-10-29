@@ -5,7 +5,7 @@
 #include <memory>
 #include "TG_RenderModeManager.generated.h"
 
-class UTextureGraph;
+class UTextureGraphBase;
 
 UENUM()
 enum class ERenderModes : uint8
@@ -42,14 +42,14 @@ protected:
 	TMap<int, MaterialMap>			_renderModeMaterials;
 	TArray<FName>					_renderModesString;
 
-	void							InitializeDefaultMaterials(int totalTargets, UTextureGraph* TextureGraph);
+	void							InitializeDefaultMaterials(int totalTargets, UTextureGraphBase* TextureGraph);
 	RenderMaterial_BPPtr			GetTargetRenderModeMaterial(int targetId, FName renderMode);
 	void							BindBlobToMaterial(RenderMaterialPtr renderMaterial, TiledBlobPtr blobToBind, const FName& targetName);
-	virtual void					UpdateRenderMode(UTextureGraph* TextureGraph);
+	virtual void					UpdateRenderMode(UTextureGraphBase* TextureGraph);
 public:
 									TG_RenderModeManager();
 	virtual							~TG_RenderModeManager();		
-	virtual void					ChangeRenderMode(FName NewRenderMode, UTextureGraph* TextureGraph);
+	virtual void					ChangeRenderMode(FName NewRenderMode, UTextureGraphBase* TextureGraph);
 	void							Clear();
 	bool							IsCurrentRenderModelLit(int targetId = 0);
 	//////////////////////////////////////////////////////////////////////////

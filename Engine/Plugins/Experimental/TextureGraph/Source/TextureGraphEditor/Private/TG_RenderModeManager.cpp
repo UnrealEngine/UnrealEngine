@@ -22,14 +22,14 @@ TG_RenderModeManager::~TG_RenderModeManager()
 	
 }
 
-void TG_RenderModeManager::ChangeRenderMode(FName NewRenderMode, UTextureGraph* TextureGraph)
+void TG_RenderModeManager::ChangeRenderMode(FName NewRenderMode, UTextureGraphBase* TextureGraph)
 {
 	_lastRenderMode = _currentRenderMode;
 	_currentRenderMode = NewRenderMode;
 	UpdateRenderMode(TextureGraph);
 }
 
-void TG_RenderModeManager::UpdateRenderMode(UTextureGraph* TextureGraph)
+void TG_RenderModeManager::UpdateRenderMode(UTextureGraphBase* TextureGraph)
 {
 	UMixSettings* settings = TextureGraph->GetSettings();
 	size_t NumTargets = settings->NumTargets();
@@ -91,7 +91,7 @@ bool TG_RenderModeManager::IsCurrentRenderModelLit(int targetId /* = 0*/)
 }
 
 
-void TG_RenderModeManager::InitializeDefaultMaterials(int totalTargets, UTextureGraph* TextureGraph)
+void TG_RenderModeManager::InitializeDefaultMaterials(int totalTargets, UTextureGraphBase* TextureGraph)
 {
 	_renderModeMaterials.Empty();
 

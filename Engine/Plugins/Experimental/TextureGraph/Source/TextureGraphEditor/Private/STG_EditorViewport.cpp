@@ -46,7 +46,7 @@
 class FTG_EditorViewportClient : public FEditorViewportClient
 {
 public:
-	FTG_EditorViewportClient(TObjectPtr<UTextureGraph> InTextureGraphPtr, FAdvancedPreviewScene& InPreviewScene, const TSharedRef<STG_EditorViewport>& InTG_AssetEditorViewport);
+	FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase> InTextureGraphPtr, FAdvancedPreviewScene& InPreviewScene, const TSharedRef<STG_EditorViewport>& InTG_AssetEditorViewport);
 
 	// FEditorViewportClient interface
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
@@ -69,14 +69,14 @@ public:
 private:
 
 	/** Pointer to the Edited Texture Graph */
-	TObjectPtr<UTextureGraph> TextureGraphPtr;
+	TObjectPtr<UTextureGraphBase> TextureGraphPtr;
 
 	/** Preview Scene - uses advanced preview settings */
 	class FAdvancedPreviewScene* AdvancedPreviewScene;
 };
 
 
-FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraph> InTextureGraphPtr, FAdvancedPreviewScene& InPreviewScene, const TSharedRef<STG_EditorViewport>& InTG_EditorViewport)
+FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase> InTextureGraphPtr, FAdvancedPreviewScene& InPreviewScene, const TSharedRef<STG_EditorViewport>& InTG_EditorViewport)
 	: FEditorViewportClient(nullptr, &InPreviewScene, StaticCastSharedRef<SEditorViewport>(InTG_EditorViewport))
 	, TextureGraphPtr(InTextureGraphPtr)
 {
@@ -250,12 +250,6 @@ void STG_EditorViewport::Construct(const FArguments& InArgs)
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 
 	PreviewMeshComponent = nullptr;
-	
-	ERHIFeatureLevel::Type FeatureLevel = GEditor->PreviewPlatform.GetEffectivePreviewFeatureLevel();
-	if (FeatureLevel <= ERHIFeatureLevel::ES3_1)
-	{
-		PreviewMeshComponent->SetMobility(EComponentMobility::Static);
-	}
 
 	UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
 	const int32 ProfileIndex = PreviewScene->GetCurrentProfileIndex();
@@ -266,6 +260,12 @@ void STG_EditorViewport::Construct(const FArguments& InArgs)
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &STG_EditorViewport::OnObjectPropertyChanged);
 	
+	GenerateRendermodeToolbar();
+}
+
+void STG_EditorViewport::SetTextureGraph(const TObjectPtr<UTextureGraphBase>& InTextureGraph)
+{
+	TextureGraphPtr = InTextureGraph;
 	GenerateRendermodeToolbar();
 }
 
@@ -443,7 +443,7 @@ void STG_EditorViewport::SetRenderMode(FName InRenderModeName)
 #endif
 }
 
-void STG_EditorViewport::InitRenderModes(UTextureGraph* InTextureGraph)
+void STG_EditorViewport::InitRenderModes(UTextureGraphBase* InTextureGraph)
 {
 	if (!RenderModeMgr)
 		RenderModeMgr = MakeShared<TG_RenderModeManager>();
@@ -462,7 +462,6 @@ void STG_EditorViewport::InitPreviewMesh()
 {
 	UStaticMesh* Primitive = GUnrealEd->GetThumbnailManager()->EditorCube;
 	SetPreviewAsset(Primitive);
-	TextureGraphPtr->GetSettings()->SetPreviewMesh(Primitive);	
 			
 }
 
@@ -487,7 +486,6 @@ void STG_EditorViewport::OnSetPreviewPrimitive(EThumbnailPrimType PrimType, bool
 		if (Primitive != nullptr)
 		{
 			SetPreviewAsset(Primitive);
-			TextureGraphPtr->GetSettings()->SetPreviewMesh(Primitive);	
 			
 			RefreshViewport();
 		}
@@ -512,7 +510,6 @@ void STG_EditorViewport::OnSetPreviewMeshFromSelection()
 				if (ComponentClass->IsChildOf(UMeshComponent::StaticClass()))
 				{
 					SetPreviewAsset(TestAsset);
-					TextureGraphSettings->SetPreviewMesh(Cast<UStaticMesh>(TestAsset));
 					bFoundPreviewMesh = true;
 				}
 			}
@@ -668,6 +665,10 @@ bool STG_EditorViewport::SetPreviewAsset(UObject* InAsset)
 		{
 			const FRotator PlaneRotation(-90.0f, 180.0f, 0.0f);
 			Transform.SetRotation(FQuat(PlaneRotation));
+		}
+		if (TextureGraphPtr)
+		{
+			TextureGraphPtr->GetSettings()->SetPreviewMesh(StaticMesh);
 		}
 	}
 	else if (InAsset != nullptr)

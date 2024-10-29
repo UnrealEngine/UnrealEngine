@@ -12,6 +12,9 @@ struct FTG_CustomVersion
 		// Before any version changes were made
 		BeforeCustomVersionWasAdded = 0,
 
+		// Added TexturePath to FTG_Texture
+		TGTextureAddedTexturePath,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

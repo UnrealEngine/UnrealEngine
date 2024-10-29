@@ -4,6 +4,7 @@
 
 #include <functional>
 
+#include "TG_CustomVersion.h"
 #include "TG_Texture.h"
 #include "TG_OutputSettings.h"
 #include "TG_Variant.h"
@@ -227,13 +228,16 @@ void Generic_Struct_Serializer(FTG_Var::VarPropertySerialInfo& Info)
 	{
 		if (!Info.Var->IsEmpty() && Info.Var->IsValid())
 		{
-			*PropertyValue = Info.Var->GetAs<T_ValueType>();
+			T_ValueType* VarValue = &Info.Var->GetAs<T_ValueType>();
+			StructProperty->SetValue_InContainer(Info.Owner, VarValue);
 		}
 		else
 		{
 			T_ValueType* DefaultValue = StructProperty->ContainerPtrToValuePtrForDefaults<T_ValueType>(StructProperty->Struct, Info.Owner, Info.ClampedIndex());
 			if (DefaultValue)
-				*PropertyValue = *DefaultValue;
+			{
+				StructProperty->SetValue_InContainer(Info.Owner, DefaultValue);
+			}
 		}
 	}
 	else
@@ -589,7 +593,7 @@ void FTG_Var::CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg, int Index)
 
 void FTG_Var::CopyTo(FTG_Var* InVar)
 {
-	if (Concept && InVar)
+	if (Concept.IsValid() && InVar)
 	{
 		InVar->Concept = Concept->Clone();
 	}
@@ -625,7 +629,37 @@ void Generic_Simple_ArSerializer(FTG_Var::VarArchiveSerialInfo& Info)
 
 void VarArchiveSerializer_FTG_Texture(FTG_Var::VarArchiveSerialInfo& Info)
 {
-	//Generic_Simple_ArSerializer<FTG_Texture>(Info);
+	Info.Ar.UsingCustomVersion(FTG_CustomVersion::GUID);
+	if (Info.Var->IsEmpty())
+	{
+		Info.Var->ResetAs<FTG_Texture>();
+	}
+	FTG_Texture& Texture = Info.Var->EditAs<FTG_Texture>();
+	
+	if (Info.Ar.IsSaving())
+	{
+		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("        Save Var %s: %s"), *Info.Var->GetId().ToString(), *Info.Var->LogValue());
+		// Convert the TObjectPtr<UTexture> to FSoftObjectPath to save the asset path
+		FSoftObjectPath AssetPath = FSoftObjectPath(Texture.TexturePath);
+		AssetPath.SerializePath(Info.Ar);
+	}
+	
+	if (Info.Ar.IsLoading())
+	{
+		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("        Loaded Var %s: %s"), *Info.Var->GetId().ToString(), *Info.Var->LogValue());
+		int32 Version = Info.Ar.CustomVer(FTG_CustomVersion::GUID);
+		if (Version < FTG_CustomVersion::TGTextureAddedTexturePath)
+		{
+			Texture.TexturePath = FString(); // Default value for older assets
+		}
+		else
+		{
+			// Load the asset path and resolve it back to a UTexture pointer
+			FSoftObjectPath AssetPath;
+			AssetPath.SerializePath(Info.Ar);
+			Texture.TexturePath = AssetPath.GetAssetPathString();
+		}
+	}
 }
 
 void VarArchiveSerializer_FTG_VariantArray(FTG_Var::VarArchiveSerialInfo& Info)
@@ -665,7 +699,46 @@ void VarArchiveSerializer_bool(FTG_Var::VarArchiveSerialInfo& Info)
 {
 	Generic_Simple_ArSerializer<bool>(Info);
 }
+void VarArchiveSerializer_UTexture(FTG_Var::VarArchiveSerialInfo& Info)
+{
+	//Generic_Simple_ArSerializer<TObjectPtr<UTexture>>(Info);
+	if (Info.Var->IsEmpty())
+	{
+		Info.Var->ResetAs<TObjectPtr<UTexture>>();
+	}
+	TObjectPtr<UTexture>& Texture = Info.Var->EditAs<TObjectPtr<UTexture>>();
+	
+	if (Info.Ar.IsSaving())
+	{
+		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("        Save Var %s: %s"), *Info.Var->GetId().ToString(), *Info.Var->LogValue());
+		// Convert the TObjectPtr<UTexture> to FSoftObjectPath to save the asset path
+		FSoftObjectPath AssetPath = Texture != nullptr ? FSoftObjectPath(Texture.Get()) : FSoftObjectPath();
+		AssetPath.SerializePath(Info.Ar);
+	}
+	
+	// Info.Ar << Value;
+	// TSoftObjectPtr SoftValue = Value.Get();
+	// SoftValue->Serialize(Info.Ar);
+	if (Info.Ar.IsLoading())
+	{
+		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("        Loaded Var %s: %s"), *Info.Var->GetId().ToString(), *Info.Var->LogValue());
+		// Load the asset path and resolve it back to a UTexture pointer
+		FSoftObjectPath AssetPath;
+		AssetPath.SerializePath(Info.Ar);
 
+		// Resolve the asset path into a UTexture object (loaded asynchronously or synchronously)
+		if (!AssetPath.IsNull())
+		{
+			// Load the texture synchronously (can be async depending on your needs)
+			Texture = Cast<UTexture>(AssetPath.TryLoad());
+		}
+		else
+		{
+			Texture = nullptr;
+		}
+	}
+
+}
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 (
@@ -675,6 +748,7 @@ FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 		VAR_ARCHIVE_SERIALIZER_DEF(uint32),
 		VAR_ARCHIVE_SERIALIZER_DEF(float),
 		VAR_ARCHIVE_SERIALIZER_DEF(FTG_Texture),
+		VAR_ARCHIVE_SERIALIZER("TObjectPtr<UTexture>", VarArchiveSerializer_UTexture),
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector4f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector2f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FLinearColor),

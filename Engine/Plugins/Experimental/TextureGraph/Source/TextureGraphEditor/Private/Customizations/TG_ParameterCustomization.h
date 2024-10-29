@@ -64,7 +64,7 @@ public:
 					TArray<UObject*> ExternalObjects;
 					ExternalObjects.Add(ExpressionPtr);
 
-					FName PinName;
+					FName PinName = PinPtr->GetArgumentName();
 
 					// In case of texture expression
 					// Param is TG_Texture but it cannot be modified here
@@ -72,11 +72,16 @@ public:
 					UTG_Expression_Texture* TextureExpression = Cast<UTG_Expression_Texture>(ExpressionPtr);
 					if(TextureExpression)
 					{
-						PinName = GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Source);
-					}
-					else
-					{
-						PinName = PinPtr->GetArgumentName();
+						if (PinName == GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Source))
+						{
+							// skip the Source pin to be shown directly
+							return;
+						}
+						else if (PinName == GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Texture))
+						{
+							// allow the Texture pin instead with the correct parameter alias name but internally use the Source pin.
+							PinName = GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Source);
+						}
 					}
 					
 					IDetailPropertyRow* ParameterDetailsPropertyRow = ChildBuilder.AddExternalObjectProperty(ExternalObjects, PinName, FAddPropertyParams().HideRootObjectNode(true));

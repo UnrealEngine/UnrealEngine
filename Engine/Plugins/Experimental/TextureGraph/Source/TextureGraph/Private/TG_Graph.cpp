@@ -861,6 +861,43 @@ int UTG_Graph::GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<
 	return NumFounds;
 }
 
+FTG_VarMap UTG_Graph::GetInputParamsVarMap()
+{
+	FTG_VarMap Map;
+	for (auto Param : Params)
+	{
+		UTG_Pin* ParamPin = GetPin(Param.Value);
+		if (ParamPin)
+		{
+			if (ParamPin->IsInput())
+			{
+				Map.VarArguments.Add(ParamPin->GetAliasName(), { *ParamPin->EditSelfVar(), ParamPin->GetArgument() });
+			}
+		}
+	};
+	return Map;
+}
+
+void UTG_Graph::SetInputParamsFromVarMap(FTG_VarMap InMap)
+{
+	auto InputIds = GetInputParamIds();
+	for (auto InputId : InputIds)
+	{
+		UTG_Pin* Pin = Cast<UTG_Pin>(GetPin(InputId));
+		FTG_Var* VarToCopy = InMap.GetVar(Pin->GetAliasName());
+		const FTG_Argument* VarArgument = InMap.GetVarArgument(Pin->GetAliasName());
+		if (VarToCopy)
+		{
+			Pin->EditSelfVar()->CopyFrom(VarToCopy);
+
+			UTG_Expression* OwnerExpression = Pin->GetNodePtr()->GetExpression();
+			// also copy to expression
+			OwnerExpression->CopyVarToExpressionArgument(*VarArgument, Pin->EditSelfVar());
+		}
+	};
+	
+}
+
 FTG_Ids UTG_Graph::GatherSourceNodes(const UTG_Node* InNode) const
 {
 	FTG_Ids SourceNodes; // the array of source nodes that will be return, empty for now
@@ -1072,7 +1109,7 @@ void UTG_Graph::Evaluate(FTG_EvaluationContext* InContext)
 
 FString NewLine = TEXT("\r\n");
 
-void UTG_Graph::Log()
+void UTG_Graph::Log() const
 {
 	FString LogMessage;
 	FString Tab = "   ";
@@ -1092,7 +1129,7 @@ void UTG_Graph::Log()
 	}
 }
 
-FString UTG_Graph::LogNodes(FString InTab)
+FString UTG_Graph::LogNodes(FString InTab) const
 {
 	FString Tab = InTab + "    ";
 	FString PinTab = Tab + "    ";
@@ -1109,7 +1146,7 @@ FString UTG_Graph::LogNodes(FString InTab)
 	return LogMessage;
 }
 
-FString UTG_Graph::LogParams(FString InTab)
+FString UTG_Graph::LogParams(FString InTab) const
 {
 	FString Tab = InTab + "    ";
 	FString ParamTab = InTab + "    " + "    ";
@@ -1134,7 +1171,7 @@ FString UTG_Graph::LogParams(FString InTab)
 	return LogMessage;
 }
 
-FString UTG_Graph::LogVars(FString InTab)
+FString UTG_Graph::LogVars(FString InTab) const
 {
 	FString Tab = InTab + "    ";
 
@@ -1150,7 +1187,7 @@ FString UTG_Graph::LogVars(FString InTab)
 	return LogMessage;
 }
 
-FString UTG_Graph::LogTraversal(FString InTab)
+FString UTG_Graph::LogTraversal(FString InTab) const
 {
 	FString Tab = InTab + "    ";
 

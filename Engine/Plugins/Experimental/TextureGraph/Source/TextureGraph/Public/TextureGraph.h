@@ -4,32 +4,27 @@
 
 #include "Model/Mix/MixInterface.h"
 #include "TG_OutputSettings.h"
+#include "TG_GraphEvaluation.h"
 #include "TextureGraph.generated.h"
 
 class UTG_Graph;
 using ErrorReportMap = TMap<int32, TArray<FTextureGraphErrorReport>>;
 
-UCLASS(BlueprintType)
-class TEXTUREGRAPH_API UTextureGraph : public UMixInterface
+UCLASS(abstract, BlueprintType, MinimalAPI)
+class UTextureGraphBase : public UMixInterface
 {
 	GENERATED_BODY()
 
 protected:
-	UPROPERTY(EditAnywhere, Category="TG_GraphParams")
-	TObjectPtr<class UTG_Graph> TextureGraph;
-
-	void GatherAllDependentGraphs(TArray<UTextureGraph*>& DependentGraphs) const;
 	
-	bool CheckRecursiveDependency(const UTextureGraph* InTextureGraph) const;
-	
-public:
+	EResolution GetMaxWidth();
 
-	bool IsDependentOn(const UTextureGraph* TextureGraph) const;
-	bool HasCyclicDependency() const;
-	
-	// Construct the script giving it its name Initialize to a default one output script
-	virtual void Construct(FString Name);
+	EResolution GetMaxHeight();
 
+	int32 GetMaxBufferChannels();
+
+	BufferFormat GetMaxBufferFormat();
+	
 	// Override Serialize method of UObject
 	virtual void Serialize(FArchive& Ar) override;
 
@@ -38,27 +33,71 @@ public:
 
 	// Override PreSave method of UObject
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	void PostMeshLoad() override;
 
-	virtual const UTG_Graph* Graph() const { return TextureGraph; }
-	virtual UTG_Graph* Graph() { return TextureGraph; }
-
+public:
+	virtual const UTG_Graph* Graph() const { return nullptr; }
+	virtual UTG_Graph* Graph() { return nullptr; }
+	
+	// Construct the script giving it its name Initialize to a default one output script
+	virtual void Construct(FString Name);
+	
 	void InvalidateAll() override;
 	void Update(MixUpdateCyclePtr InCycle) override;
 
-	void PostMeshLoad() override;
 
-	void TriggerUpdate(bool Tweaking);
-	void FlushInvalidations();
+	TEXTUREGRAPH_API void TriggerUpdate(bool Tweaking);
+	TEXTUREGRAPH_API void FlushInvalidations();
+	TEXTUREGRAPH_API void UpdateGlobalTGSettings();
+	TEXTUREGRAPH_API void Log() const;
+};
 
-	void UpdateGlobalTGSettings();
+UCLASS(BlueprintType)
+class TEXTUREGRAPH_API UTextureGraph: public UTextureGraphBase
+{
+	GENERATED_BODY()
 
-	EResolution GetMaxWidth();
+public:
+	UPROPERTY()
+	TObjectPtr<class UTG_Graph> TextureGraph;
+	
+protected:
+	void GatherAllDependentGraphs(TArray<UTextureGraph*>& DependentGraphs) const;
+	
+	bool CheckRecursiveDependency(const UTextureGraph* InTextureGraph) const;
+	
+public:
+	virtual void Construct(FString Name) override;
+	virtual const UTG_Graph* Graph() const { return TextureGraph; }
+	virtual UTG_Graph* Graph() { return TextureGraph; }
+	bool IsDependentOn(const UTextureGraph* TextureGraph) const;
+	bool HasCyclicDependency() const;
+};
 
-	EResolution GetMaxHeight();
+UCLASS(BlueprintType)
+class TEXTUREGRAPH_API UTextureGraphInstance: public UTextureGraphBase
+{
+	friend struct FTG_InstanceImpl;
+	GENERATED_BODY()
+	
+private:
+	TStrongObjectPtr<UTG_Graph>	RuntimeGraph;		// The runtime graph instance to use for the sub-graph
+public:
+	
+	UPROPERTY(EditAnywhere, Category=TextureGraphInstance)
+	FTG_VarMap InputParams;
+	
+	/** Parent Texture Graph. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=TextureGraphInstance, AssetRegistrySearchable)
+	TObjectPtr<UTextureGraph> ParentTextureGraph;
 
-	int32 GetMaxBufferChannels();
+	virtual void Construct(FString Name) override;
 
-	BufferFormat GetMaxBufferFormat();
-
-	void Log() const;
+	void CopyParamsToRuntimeGraph();
+	void Update(MixUpdateCyclePtr InCycle) override;
+	void SetParent(const TObjectPtr<UTextureGraph>& Parent);
+	
+	virtual const UTG_Graph* Graph() const { return RuntimeGraph.Get(); }
+	virtual UTG_Graph* Graph() { return RuntimeGraph.Get(); }
+	void Initialize();
 };

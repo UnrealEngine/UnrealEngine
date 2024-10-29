@@ -92,7 +92,7 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 			}
 		}
 
-		Context->Inputs.VarArguments.Add(Arg.GetName(), { Var, Arg });
+		Context->Inputs.VarArguments.Add(Arg.GetName(), { *Var, Arg });
 	}
 	else if (Arg.IsOutput())
 	{
@@ -100,7 +100,7 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 		/// This will get copied to anyway when the expression runs. 
 		if (Var->IsArray())
 			Var->Reset();
-		Context->Outputs.VarArguments.Add(Arg.GetName(), { Var, Arg });
+		Context->Outputs.VarArguments.Add(Arg.GetName(), { *Var, Arg });
 	}
 }
 
@@ -584,7 +584,7 @@ void FTG_Evaluation::EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* In
 			auto TheVar = InGraph->GetVar(ParamId);
 			if (TheVar)
 			{
-				V.Value.Var->CopyTo(TheVar);
+				V.Value.Var.CopyTo(TheVar);
 				//TheVar->ShareData(*V.Value.Var);
 				EvalContext.ConnectedInputParamIds.Add(ParamId);
 			}
@@ -616,7 +616,7 @@ void FTG_Evaluation::EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* In
 			auto TheVar = InGraph->GetVar(ParamId);
 			if (TheVar)
 			{
-				V.Value.Var->ShareData(*TheVar);
+				V.Value.Var.ShareData(*TheVar);
 			}
 		}
 	}
@@ -696,7 +696,7 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 
 				FTG_Evaluation::VarConverterInfo Info;
 				Info.Context = InContext;
-				Info.InVar = OutputVar.Value.Var;
+				Info.InVar = &OutputVar.Value.Var;
 				Info.OutVar = &VariantVar; // Generate the converted version of the connected input into the CoonvertedVar of the Pin
 				Info.Index = -1;
 
@@ -707,7 +707,7 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 			}
 			else
 			{
-				ArrayOutput->Set(VarIndex, OutputVar.Value.Var->GetAs<FTG_Variant>());
+				ArrayOutput->Set(VarIndex, OutputVar.Value.Var.GetAs<FTG_Variant>());
 			}
 		}
 	}
@@ -717,9 +717,9 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 	for (auto& OutputVar : InContext->Outputs.VarArguments)
 	{
 		FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
-		OutputVar.Value.Var->ResetAs<FTG_VariantArray>();
-		OutputVar.Value.Var->SetAs<FTG_VariantArray>(*ArrayOutput);
-		OutputVar.Value.Var->SetArray();
+		OutputVar.Value.Var.ResetAs<FTG_VariantArray>();
+		OutputVar.Value.Var.SetAs<FTG_VariantArray>(*ArrayOutput);
+		OutputVar.Value.Var.SetArray();
 	}
 }
 

@@ -239,7 +239,7 @@ public:
 
 		PropertyHandle->GetOuterObjects(ExternalObjects);
 		UObject* OutermostObject = ExternalObjects[0]->GetOutermostObject();
-		UTextureGraph* TextureGraph = CastChecked<UTextureGraph>(OutermostObject);
+		UTextureGraphBase* TextureGraph = CastChecked<UTextureGraphBase>(OutermostObject);
 
 		FTG_Id OutputNodeId = OutputExpressionInfo->OutputNodeID;
 

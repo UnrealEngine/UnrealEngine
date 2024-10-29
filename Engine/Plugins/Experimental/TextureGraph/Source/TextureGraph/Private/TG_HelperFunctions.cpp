@@ -94,7 +94,7 @@ void FTG_HelperFunctions::EnsureOutputIsTexture(MixUpdateCyclePtr Cycle, UTG_Nod
 	}
 }
 
-JobBatchPtr FTG_HelperFunctions::InitExportBatch(UTextureGraph* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings,
+JobBatchPtr FTG_HelperFunctions::InitExportBatch(UTextureGraphBase* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings,
 	bool OverrideExportPath, bool OverwriteTextures, bool ExportAllOutputs, bool bSave)
 {
 	FString ErrorMessage = "";
@@ -197,7 +197,7 @@ JobBatchPtr FTG_HelperFunctions::InitExportBatch(UTextureGraph* InTextureGraph, 
 	return Batch;
 }
 
-AsyncBool FTG_HelperFunctions::ExportAsync(UTextureGraph* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings, bool OverrideExportPath, bool OverwriteTextures /*= true*/, bool ExportAllOutputs /*= false*/,bool bSave /*= true*/)
+AsyncBool FTG_HelperFunctions::ExportAsync(UTextureGraphBase* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings, bool OverrideExportPath, bool OverwriteTextures /*= true*/, bool ExportAllOutputs /*= false*/,bool bSave /*= true*/)
 {
 	JobBatchPtr Batch = InitExportBatch(InTextureGraph, ExportPath, AssetName, TargetExportSettings, OverrideExportPath, OverwriteTextures, ExportAllOutputs, bSave);
 
@@ -227,7 +227,7 @@ AsyncBool FTG_HelperFunctions::ExportAsync(UTextureGraph* InTextureGraph, FStrin
 		});
 }
 
-void FTG_HelperFunctions::InitTargets(UTextureGraph* InTextureGraph)
+void FTG_HelperFunctions::InitTargets(UTextureGraphBase* InTextureGraph)
 {
 	TextureGraphEngine::RegisterErrorReporter(InTextureGraph, std::make_shared<FTextureGraphErrorReporter>());
 	/// Now run the update Cycle
@@ -254,7 +254,7 @@ void FTG_HelperFunctions::InitTargets(UTextureGraph* InTextureGraph)
 	}
 }
 
-JobBatchPtr FTG_HelperFunctions::InitRenderBatch(UTextureGraph* InTextureGraph, JobBatchPtr ExistingBatch /* = nullptr */)
+JobBatchPtr FTG_HelperFunctions::InitRenderBatch(UTextureGraphBase* InTextureGraph, JobBatchPtr ExistingBatch /* = nullptr */)
 {
 	/// Now run the update Cycle
 	JobBatchPtr NewBatch = nullptr;
@@ -278,7 +278,7 @@ JobBatchPtr FTG_HelperFunctions::InitRenderBatch(UTextureGraph* InTextureGraph, 
 	return Batch;
 }
 
-AsyncBool FTG_HelperFunctions::RenderAsync(UTextureGraph* InTextureGraph, JobBatchPtr ExistingBatch /* = nullptr */)
+AsyncBool FTG_HelperFunctions::RenderAsync(UTextureGraphBase* InTextureGraph, JobBatchPtr ExistingBatch /* = nullptr */)
 {
 	JobBatchPtr Batch = InitRenderBatch(InTextureGraph, ExistingBatch);
 

@@ -9,7 +9,8 @@
 void UTG_Expression_Texture::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
-	if (Texture)
+	
+	if (Texture && Texture.RasterBlob)
 	{
 		Output = Texture;
 	}
@@ -24,7 +25,6 @@ void UTG_Expression_Texture::Evaluate(FTG_EvaluationContext* InContext)
 		// the override value will always be set to false while combining the buffers
 		auto DesiredDesc = Output.GetBufferDescriptor();
 		DesiredDesc.bIsSRGB = Source->SRGB;
-
 		Output = StaticImageResource->GetBlob(InContext->Cycle, &DesiredDesc, 0);
 	}
 	else
@@ -51,6 +51,90 @@ bool UTG_Expression_Texture::Validate(MixUpdateCyclePtr Cycle)
 	
 	return true;
 }
+
+
+void UTG_Expression_Texture::SetSource(UTexture* InSource)
+{
+	bool bHasChanged = Source != InSource;
+	Source = InSource;
+
+	if (bHasChanged)
+	{
+		SetSourceInternal();
+	}
+}
+
+void UTG_Expression_Texture::SetSourceInternal()
+{
+	FString PrevTexturePath = Texture.TexturePath;
+	if (Source)
+	{
+		Texture.TexturePath = Source->GetPathName();
+	}
+	else
+	{
+		Texture.TexturePath = "";
+	}
+	// We need to find its property and trigger property change event manually.
+	const auto SourcePin = GetParentNode()->GetInputPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Source));
+	check(SourcePin)
+	if(SourcePin)
+	{
+		FProperty* Property = SourcePin->GetExpressionProperty();
+		NotifyExpressionChanged(FPropertyChangedEvent(Property));
+	}
+	
+	// if TexturePath changed
+	if (PrevTexturePath != Texture.TexturePath)
+	{
+		// We need to find its property and trigger property change event manually.
+		const auto TexturePin = GetParentNode()->GetInputPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Texture));
+		check(TexturePin)
+		if(TexturePin)
+		{
+			FProperty* Property = TexturePin->GetExpressionProperty();
+			NotifyExpressionChanged(FPropertyChangedEvent(Property));
+		}
+	}
+}
+
+void UTG_Expression_Texture::SetTexture(const FTG_Texture& InTexture)
+{
+	bool bHasChanged = Texture != InTexture;
+	Texture = InTexture;
+
+	if (bHasChanged)
+	{
+		SetTextureInternal();
+	}
+}
+
+void UTG_Expression_Texture::SetTextureInternal()
+{
+	bool bTextureHasPath = !Texture.TexturePath.IsEmpty();
+	if (bTextureHasPath)
+	{
+		FSoftObjectPath ObjectPath(Texture.TexturePath);
+		SetSource(Cast<UTexture>(ObjectPath.TryLoad()));
+	}
+}
+#if WITH_EDITOR
+void UTG_Expression_Texture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// if Graph changes catch it first
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Source))
+	{
+		SetSourceInternal();
+	}
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Texture))
+	{
+		SetTextureInternal();
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
 void UTG_Expression_Texture::SetTitleName(FName NewName)
 {
 	GetParentNode()->GetPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Texture, Texture))->SetAliasName(NewName);

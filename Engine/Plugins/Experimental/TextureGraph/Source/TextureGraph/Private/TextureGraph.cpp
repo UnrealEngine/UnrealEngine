@@ -20,6 +20,84 @@
 #include "Transform/Mix/T_InvalidateTiles.h"
 #include "Transform/Mix/T_UpdateTargets.h"
 
+/** ---------------------------------------
+ *	Texture Graph Instance implementation
+ * ---------------------------------------**/
+
+void UTextureGraphInstance::Construct(FString InName)
+{
+	Super::Construct(InName);
+	RuntimeGraph = TStrongObjectPtr<UTG_Graph>(NewObject<UTG_Graph>(GetTransientPackage(), NAME_None,RF_Transactional));
+	RuntimeGraph->Construct(InName);
+	
+	const UTG_Node* OutputNode = RuntimeGraph->CreateExpressionNode(UTG_Expression_Output::StaticClass());
+
+	UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(OutputNode->GetExpression());
+	OutputExpression->InitializeOutputSettings();
+
+	Settings->GetViewportSettings().InitDefaultSettings(OutputNode->GetNodeName());
+}
+
+void UTextureGraphInstance::CopyParamsToRuntimeGraph()
+{
+	check (RuntimeGraph);
+	RuntimeGraph->SetInputParamsFromVarMap(InputParams);
+}
+
+void UTextureGraphInstance::Update(MixUpdateCyclePtr InCycle)
+{
+	// Graph Evaluate
+	SceneTargetUpdatePtr Target = std::make_shared<MixTargetUpdate>(InCycle->GetMix(), 0);
+	InCycle->AddTarget(Target);
+	
+	T_InvalidateTiles::Create(InCycle, 0);
+
+	// Now Evaluate the Graph!
+	FTG_EvaluationContext EvaluationContext;
+	EvaluationContext.Inputs = InputParams;
+	EvaluationContext.Cycle = InCycle;
+	EvaluationContext.Cycle->PushMix(this);
+	
+	if (Graph()->Validate(InCycle))
+		Graph()->Evaluate(&EvaluationContext);
+	
+	InputParams = Graph()->GetInputParamsVarMap();
+	
+	EvaluationContext.Cycle->PopMix();
+	
+	/// This will be the final result of the rendering
+	T_UpdateTargets::Create(InCycle, 0, true);
+	
+}
+
+void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraph>& Parent)
+{
+	this->ParentTextureGraph = Parent;
+	if (Parent == nullptr)
+	{
+		RuntimeGraph = nullptr;
+		Settings = nullptr;
+		InputParams.Empty();
+	}
+	else
+	{
+		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(Parent->Graph(), GetTransientPackage()));
+		Settings = DuplicateObject(Parent->GetSettings(), this);
+	}
+}
+
+void UTextureGraphInstance::Initialize()
+{
+	if (ParentTextureGraph)
+	{
+		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage()));
+		CopyParamsToRuntimeGraph();
+	}
+}
+
+/** ---------------------------------------
+ *	Texture Graph implementation
+ * ---------------------------------------**/
 
 bool UTextureGraph::CheckRecursiveDependency(const UTextureGraph* InTextureGraph) const
 {
@@ -36,10 +114,26 @@ bool UTextureGraph::CheckRecursiveDependency(const UTextureGraph* InTextureGraph
 				(Package == SecondPackage && !bIsTransientPackage);
 	});
 }
+
+void UTextureGraph::Construct(FString InName)
+{
+	Super::Construct(InName);
+	TextureGraph = NewObject<UTG_Graph>(this, NAME_None,RF_Transactional);
+	TextureGraph->Construct(InName);
+
+	const UTG_Node* OutputNode = TextureGraph->CreateExpressionNode(UTG_Expression_Output::StaticClass());
+
+	UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(OutputNode->GetExpression());
+	OutputExpression->InitializeOutputSettings();
+
+	Settings->GetViewportSettings().InitDefaultSettings(OutputNode->GetNodeName());
+}
+
 bool UTextureGraph::HasCyclicDependency() const
 {
 	return CheckRecursiveDependency(this);
 }
+
 void UTextureGraph::GatherAllDependentGraphs(TArray<UTextureGraph*>& DependentGraphs) const
 {
 	Graph()->ForEachNodes(
@@ -84,27 +178,21 @@ bool UTextureGraph::IsDependentOn(const UTextureGraph* InTextureGraph) const
 	return false;
 }
 
-void UTextureGraph::Construct(FString InName)
+/** ---------------------------------------
+ *	Texture Graph Base implementation
+ * ---------------------------------------**/
+
+void UTextureGraphBase::Construct(FString InName)
 {
 	// On the first new texture script we set the engine in run mode
 	TextureGraphEngine::SetRunEngine();
 
 	Settings = NewObject<UMixSettings>(this);
 	bInvalidateTextures = false;
-	
-	TextureGraph = NewObject<UTG_Graph>(this, NAME_None,RF_Transactional);
-	TextureGraph->Construct(InName);
-
-	const UTG_Node* OutputNode = TextureGraph->CreateExpressionNode(UTG_Expression_Output::StaticClass());
-
-	UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(OutputNode->GetExpression());
-	OutputExpression->InitializeOutputSettings();
-
-	Settings->GetViewportSettings().InitDefaultSettings(OutputNode->GetNodeName());
 }
 
 
-void UTextureGraph::Serialize(FArchive& Ar)
+void UTextureGraphBase::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FTG_CustomVersion::GUID);
@@ -117,7 +205,7 @@ void UTextureGraph::Serialize(FArchive& Ar)
 		*FString::FromInt(Version));
 }
 
-void UTextureGraph::PostLoad()
+void UTextureGraphBase::PostLoad()
 {
 	// On the first script load we set the engine in run mode as well
 	TextureGraphEngine::SetRunEngine();
@@ -134,10 +222,10 @@ void UTextureGraph::PostLoad()
 	// Fallback to default material.
 	if(!Settings->GetViewportSettings().Material)
 	{
-		FTG_Ids OutputIds = TextureGraph->GetOutputParamIds();
+		FTG_Ids OutputIds = Graph()->GetOutputParamIds();
 		if (!OutputIds.IsEmpty())
 		{
-			Settings->GetViewportSettings().InitDefaultSettings(TextureGraph->GetNode(OutputIds[0])->GetNodeName());
+			Settings->GetViewportSettings().InitDefaultSettings(Graph()->GetNode(OutputIds[0])->GetNodeName());
 		}
 		else // the TG doesn't have any output? that's weird but could happen, let's simply create the material regardless targeting a name
 		{
@@ -146,13 +234,13 @@ void UTextureGraph::PostLoad()
 	}
 }
 
-void UTextureGraph::PreSave(FObjectPreSaveContext SaveContext)
+void UTextureGraphBase::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
 	UE_LOG(LogTextureGraph, Verbose, TEXT("PreSave Script: %s"), *GetName());
 }
 
-void UTextureGraph::Update(MixUpdateCyclePtr InCycle)
+void UTextureGraphBase::Update(MixUpdateCyclePtr InCycle)
 {
 	// Graph Evaluate
 	SceneTargetUpdatePtr Target = std::make_shared<MixTargetUpdate>(InCycle->GetMix(), 0);
@@ -186,18 +274,18 @@ void UTextureGraph::Update(MixUpdateCyclePtr InCycle)
 	T_UpdateTargets::Create(InCycle, 0, true);
 }
 
-void UTextureGraph::PostMeshLoad()
+void UTextureGraphBase::PostMeshLoad()
 {
 	FModelInvalidateInfo InvalidateInfo;
 	Invalidate(InvalidateInfo);
 }
 
-void UTextureGraph::FlushInvalidations()
+void UTextureGraphBase::FlushInvalidations()
 {
 	TextureGraphEngine::GetMixManager()->FlushMix(this);
 }
 
-void UTextureGraph::TriggerUpdate(bool Tweaking)
+void UTextureGraphBase::TriggerUpdate(bool Tweaking)
 {
 	FModelInvalidateInfo InvalidateInfo;
 
@@ -208,7 +296,7 @@ void UTextureGraph::TriggerUpdate(bool Tweaking)
 	TextureGraphEngine::GetMixManager()->InvalidateMix(this, InvalidateInfo.Details);
 }
 
-void UTextureGraph::InvalidateAll()
+void UTextureGraphBase::InvalidateAll()
 {
 	FInvalidationDetails Details = FInvalidationDetails().All();
 	Details.Mix = this;
@@ -218,7 +306,7 @@ void UTextureGraph::InvalidateAll()
 	TextureGraphEngine::GetMixManager()->InvalidateMix(this, Details);
 }
 
-void UTextureGraph::UpdateGlobalTGSettings()
+void UTextureGraphBase::UpdateGlobalTGSettings()
 {
 	check(GetSettings());
 	GetSettings()->SetWidth(GetMaxWidth());
@@ -230,7 +318,7 @@ void UTextureGraph::UpdateGlobalTGSettings()
 	GetSettings()->SetTextureFormat(TextureFormat);
 }
 
-EResolution UTextureGraph::GetMaxWidth()
+EResolution UTextureGraphBase::GetMaxWidth()
 {
 	EResolution MaxWidth = EResolution::Auto;
 	Graph()->ForEachOutputSettings( [MaxWidth](const FTG_OutputSettings& OutSettings) mutable
@@ -241,7 +329,7 @@ EResolution UTextureGraph::GetMaxWidth()
 	return MaxWidth;
 }
 
-EResolution UTextureGraph::GetMaxHeight()
+EResolution UTextureGraphBase::GetMaxHeight()
 {
 	EResolution MaxHeight = EResolution::Auto;
 	Graph()->ForEachOutputSettings( [MaxHeight](const FTG_OutputSettings& OutSettings) mutable
@@ -252,7 +340,7 @@ EResolution UTextureGraph::GetMaxHeight()
 	return MaxHeight;
 }
 
-int32 UTextureGraph::GetMaxBufferChannels()
+int32 UTextureGraphBase::GetMaxBufferChannels()
 {
 	uint32 MaxBufferChannels = 0;
 	Graph()->ForEachOutputSettings( [MaxBufferChannels](const FTG_OutputSettings& OutSettings) mutable
@@ -265,7 +353,7 @@ int32 UTextureGraph::GetMaxBufferChannels()
 	return MaxBufferChannels;
 }
 
-BufferFormat UTextureGraph::GetMaxBufferFormat()
+BufferFormat UTextureGraphBase::GetMaxBufferFormat()
 {
 	BufferFormat MaxBufferFormat = BufferFormat::Auto;
 	Graph()->ForEachOutputSettings( [MaxBufferFormat](const FTG_OutputSettings& OutSettings) mutable
@@ -278,7 +366,7 @@ BufferFormat UTextureGraph::GetMaxBufferFormat()
 	return MaxBufferFormat;
 }
 
-void UTextureGraph::Log() const
+void UTextureGraphBase::Log() const
 {
-	TextureGraph->Log();
+	Graph()->Log();
 }

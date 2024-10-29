@@ -273,13 +273,13 @@ void UTG_Expression::SetupAndEvaluate(FTG_EvaluationContext* InContext)
 	// Copy input var values TO this expression's matching properties
 	for(auto& InputVar : InContext->Inputs.VarArguments)
 	{
-		InputVar.Value.Var->CopyTo(this, InputVar.Value.Argument);
+		InputVar.Value.Var.CopyTo(this, InputVar.Value.Argument);
 	}
 
 	// Copy Output var values TO this expression's matching properties (Mainly to copy existing thumbs for Output FTG_Textures)
 	for (auto& OutputVar : InContext->Outputs.VarArguments)
 	{
-		OutputVar.Value.Var->CopyTo(this, OutputVar.Value.Argument);
+		OutputVar.Value.Var.CopyTo(this, OutputVar.Value.Argument);
 	}
 
 	// For debug purpose, log the expression evaluation
@@ -294,7 +294,8 @@ void UTG_Expression::SetupAndEvaluate(FTG_EvaluationContext* InContext)
 	// AFTER evaluation, copy output var values FROM this expression's matching properties
 	for (auto& OutputVar : InContext->Outputs.VarArguments)
 	{
-		OutputVar.Value.Var->CopyFrom(this, OutputVar.Value.Argument);
+		FTG_Var* OutputVarInGraph = InContext->Graph->GetVar(OutputVar.Value.Var.GetId());
+		OutputVarInGraph->CopyFrom(this, OutputVar.Value.Argument);
 	}
 }
 
@@ -318,10 +319,10 @@ void UTG_Expression::LogEvaluation(FTG_EvaluationContext* InContext)
 {
 	TArray<FTG_Id> InVarIds;
 	for (auto& VarMapEntry : InContext->Inputs.VarArguments)
-		InVarIds.Emplace(VarMapEntry.Value.Var->GetId());
+		InVarIds.Emplace(VarMapEntry.Value.Var.GetId());
 	TArray<FTG_Id> OutVarIds;
 	for (auto& VarMapEntry : InContext->Outputs.VarArguments)
-		OutVarIds.Emplace(VarMapEntry.Value.Var->GetId());
+		OutVarIds.Emplace(VarMapEntry.Value.Var.GetId());
 
 	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("%-*s %s"), UTG_Graph::LogHeaderWidth, *GetDefaultName().ToString(), *UTG_Graph::LogCall(InVarIds, OutVarIds));
 }

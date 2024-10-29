@@ -240,8 +240,9 @@ public:
 	// along with their names optionally
 	int GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
 
-
-	//////////////////////////////////////////////////////////////////////////
+	FTG_VarMap GetInputParamsVarMap();
+    void SetInputParamsFromVarMap(FTG_VarMap InMap);
+    //////////////////////////////////////////////////////////////////////////
 	// Traverseal of the graph and evaluation 
 	//////////////////////////////////////////////////////////////////////////
 
@@ -255,7 +256,7 @@ public:
 	TArray<FTG_Id> GatherAllSourceNodes(const UTG_Node* Node) const;
 
 	//// Graph methods to traverse the graph!
-
+	
 	// Validate internal checks, warnings and errors, Returns true if Graph is valid and has no validation errors
 	bool Validate(MixUpdateCyclePtr	Cycle);
 
@@ -316,13 +317,13 @@ public:
 	//// Logging Utilities
 
 	// Log the graph description to the log output buffer
-	void Log();
+	void Log() const;
 
 	static constexpr int32 LogHeaderWidth = 32; // width in number of chars for any header token during logging
-	FString LogNodes(FString InTab = TEXT(""));
-	FString LogParams(FString InTab = TEXT(""));
-	FString LogTraversal(FString InTab = TEXT(""));
-	FString LogVars(FString InTab = TEXT(""));
+	FString LogNodes(FString InTab = TEXT("")) const;
+	FString LogParams(FString InTab = TEXT("")) const;
+	FString LogTraversal(FString InTab = TEXT("")) const;
+	FString LogVars(FString InTab = TEXT("")) const;
 	static FString LogCall(const TArray<FTG_Id>& PinInputs, const  TArray<FTG_Id>& PinOutputs, int32 InputLogWidth = 10);
 
 	//// Testing zone

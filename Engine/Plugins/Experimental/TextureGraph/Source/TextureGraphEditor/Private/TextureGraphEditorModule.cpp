@@ -7,7 +7,9 @@
 #include "EdGraph/TG_EditorGraphPanelPinFactory.h"
 #include "TextureGraphEngine.h"
 #include "AssetDefinition_TextureGraph.h"
+#include "AssetDefinition_TextureGraphInstance.h"
 #include "TG_Editor.h"
+#include "TG_InstanceEditor.h"
 #include "TG_EditorCommands.h"
 #include "TG_Style.h"
 #include "EdGraph/TG_EditorErrorReporter.h"
@@ -45,6 +47,7 @@ void FTextureGraphEditorModule::StartupModule()
 	// Register slate style overrides
 	FTG_Style::Register();
 	FTG_EditorCommands::Register();
+	FTG_ExporterCommands::Register();
 	
 	GraphNodeFactory = MakeShareable(new FTG_EditorGraphNodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);
@@ -52,7 +55,7 @@ void FTextureGraphEditorModule::StartupModule()
 	GraphPanelPinFactory = MakeShared<FTG_EditorGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 	
-	TG_Exporter = MakeUnique<FTG_Exporter>();
+	TG_Exporter = MakeUnique<FTG_ExporterUtility>();
 	
 	StartTextureGraphEngine();
 }
@@ -63,6 +66,7 @@ void FTextureGraphEditorModule::ShutdownModule()
 	// we call this function before unloading the module.
 	UnRegisterAllAssetTypeActions();
 	FTG_EditorCommands::Unregister();
+	FTG_ExporterCommands::Unregister();
 	
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	// Unregister the details customization
@@ -140,6 +144,13 @@ TSharedRef<ITG_Editor> FTextureGraphEditorModule::CreateTextureGraphEditor(const
 {
 	TSharedRef<FTG_Editor> NewEditor(new FTG_Editor());
 	NewEditor->InitEditor(Mode, InitToolkitHost, InTextureGraph);
+	
+	return NewEditor;
+}
+TSharedRef<ITG_Editor> FTextureGraphEditorModule::CreateTextureGraphInstanceEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UTextureGraphInstance* InTextureGraphInstance)
+{
+	TSharedRef<FTG_InstanceEditor> NewEditor(new FTG_InstanceEditor());
+	NewEditor->InitEditor(Mode, InitToolkitHost, InTextureGraphInstance);
 	
 	return NewEditor;
 }

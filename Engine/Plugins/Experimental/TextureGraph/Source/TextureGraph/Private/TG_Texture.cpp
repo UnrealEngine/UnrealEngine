@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TG_Texture.h"
+
+#include "TG_CustomVersion.h"
 #include "TG_Var.h"
+#include "Model/StaticImageResource.h"
 
 template <> FString TG_Var_LogValue(FTG_Texture& Value)
 {
@@ -10,4 +13,22 @@ template <> FString TG_Var_LogValue(FTG_Texture& Value)
 
 	return FString::Printf(TEXT("FTG_Texture <0x%0*x> %dx%d"), 8, Value.RasterBlob.get(), Value.RasterBlob->GetWidth(), Value.RasterBlob->GetHeight());
 
+}
+
+bool FTG_Texture::operator==(const FTG_Texture& RHS) const
+{
+	return (this->RasterBlob == RHS.RasterBlob &&
+			this->TexturePath == RHS.TexturePath);
+}
+
+void FTG_Texture::ResetTexturePath()
+{
+	TexturePath.Empty();
+}
+
+FArchive& operator<<(FArchive& Ar, FTG_Texture& T)
+{
+	Ar << T.TexturePath;
+	Ar << T.Descriptor;
+	return Ar;
 }

@@ -78,22 +78,24 @@ public:
 	TiledBlobPtr RasterBlob = nullptr;
 	
 	UPROPERTY(EditAnywhere, Category = "TextureDescriptor")
+	FString TexturePath;
+	
+	UPROPERTY(EditAnywhere, Category = "TextureDescriptor")
 	FTG_TextureDescriptor Descriptor;
 
 	FTG_Texture() = default;
-	FTG_Texture(TiledBlobPtr RHS) : RasterBlob(RHS) {}
+	FTG_Texture(TiledBlobPtr RHS) : RasterBlob(RHS) { }
 	
 	operator TiledBlobPtr() { return RasterBlob; }
 	operator TiledBlobRef() { return RasterBlob; }
 	operator bool() const { return !!RasterBlob; }
-	friend FArchive& operator<<(FArchive& Ar, FTG_Texture& T)
-	{
-		Ar << T.Descriptor;
-		return Ar;
-	}
-	FTG_Texture& operator = (TiledBlobRef RHS) { RasterBlob = RHS; return *this; }
-	FTG_Texture& operator = (TiledBlobPtr RHS) { RasterBlob = RHS; return *this; }
+	friend FArchive& operator<<(FArchive& Ar, FTG_Texture& T);
+	FTG_Texture& operator = (TiledBlobRef RHS) { RasterBlob = RHS; ResetTexturePath(); return *this; }
+	FTG_Texture& operator = (TiledBlobPtr RHS) { RasterBlob = RHS; ResetTexturePath(); return *this; }
+	bool operator == (const FTG_Texture& RHS) const;
 	FORCEINLINE TiledBlob* operator -> () const { return RasterBlob.get(); }
+	void ResetTexturePath();
+	
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////

@@ -9,6 +9,7 @@ class IAssetTools;
 class IAssetTypeActions;
 class ITG_Editor;
 class UTextureGraph;
+class UTextureGraphInstance;
 class FTG_EditorGraphNodeFactory;
 class FTG_EditorGraphPanelPinFactory;
 typedef TArray<TSharedPtr<IAssetTypeActions>> AssetTypeActionsArray;
@@ -23,7 +24,7 @@ private:
 	FTickerDelegate					TickDelegate;
 	/** Handle of the delegate to run the Tick method in charge of running TextureGraphEngine update*/
 	FTSTicker::FDelegateHandle		TickDelegateHandle;
-	TUniquePtr<FTG_Exporter>		TG_Exporter;
+	TUniquePtr<FTG_ExporterUtility>		TG_Exporter;
 
 protected:
 	TSharedPtr<FTG_EditorGraphNodeFactory> GraphNodeFactory;
@@ -41,7 +42,8 @@ public:
 	void							RegisterAssetTypeAction(IAssetTools& AssetTools, TSharedRef<IAssetTypeActions> Action);
 	void							UnRegisterAllAssetTypeActions();
 	static TSharedRef<ITG_Editor>	CreateTextureGraphEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UTextureGraph* InTextureGraph);
+	static TSharedRef<ITG_Editor>	CreateTextureGraphInstanceEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UTextureGraphInstance* InTextureGraphInstance);
 
 	/** Returns a reference to the Blueprint Debugger state object */
-	const TUniquePtr<FTG_Exporter>& GetTextureExporter() const { return TG_Exporter; }
+	const TUniquePtr<FTG_ExporterUtility>& GetTextureExporter() const { return TG_Exporter; }
 };

@@ -46,7 +46,7 @@ public:
 	{
 		check(MixSettings)
 
-		UTextureGraph* TextureGraph = Cast<UTextureGraph>(MixSettings->Mix());
+		UTextureGraphBase* TextureGraph = Cast<UTextureGraphBase>(MixSettings->Mix());
 
 		OutComboBoxStrings.Add(MakeShared<FString>("None"));		
 		TextureGraph->Graph()->ForEachNodes(

@@ -4,26 +4,57 @@
 
 #include "Model/Mix/MixInterface.h"
 #include "TG_Var.h"
-
+#include "TG_GraphEvaluation.generated.h"
 class UTG_Graph;
 class UTG_Node;
 
+	
+USTRUCT()
+struct TEXTUREGRAPH_API FVarArgument
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FTG_Var Var;
+
+	UPROPERTY()
+	FTG_Argument Argument;
+
+	// Custom Serialize method for FVarArgument
+	bool Serialize(FArchive& Ar)
+	{
+		FTG_Argument::StaticStruct()->SerializeItem(Ar, ((void*) &Argument), nullptr);
+		// Argument.Serialize(Ar);
+		Argument.SetPersistentSelfVar();
+
+		Var.Serialize(Ar, FTG_Id(), Argument);
+		
+		return true;
+	}
+};
+template<>
+struct TStructOpsTypeTraits<FVarArgument> : public TStructOpsTypeTraitsBase2<FVarArgument>
+{
+	enum
+	{
+		WithSerializer = true,  // Enables the use of a custom Serialize method
+	};
+};
+USTRUCT()
 struct TEXTUREGRAPH_API FTG_VarMap
 {
-	struct FVarArgument
-	{
-		FTG_Var* Var;
-		FTG_Argument Argument;
-	};
+	GENERATED_BODY()
+
+	UPROPERTY()
 	TMap<FName, FVarArgument> VarArguments;
 
-	FTG_Var* GetVar(FName Name) const
+	FTG_Var* GetVar(FName Name)
 	{
 		auto Element = VarArguments.Find(Name);
 		
 		if (Element)
 		{
-			return Element->Var;
+			return &Element->Var;
 		}
 
 		return nullptr;
