@@ -1136,12 +1136,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			UpdateLightFunctionAtlasTaskFunction();
 
 			GatherAndSortLights(SortedLightSet, bShadowedLightsInClustered);
-			int32 NumReflectionCaptures = Views[0].NumBoxReflectionCaptures + Views[0].NumSphereReflectionCaptures;
-			bool bCullLightsToGrid = (((bEnableClusteredReflections || bDeferredShading) && NumReflectionCaptures > 0) || bEnableClusteredLocalLights);
-			if (bCullLightsToGrid)
-			{
-				ComputeLightGrid(GraphBuilder, bEnableClusteredLocalLights, SortedLightSet);
-			}
+
+			const int32 NumReflectionCaptures = Views[0].NumBoxReflectionCaptures + Views[0].NumSphereReflectionCaptures;
+			const bool bCullLightsToGrid = (((bEnableClusteredReflections || bDeferredShading) && NumReflectionCaptures > 0) || bEnableClusteredLocalLights);
+			PrepareForwardLightData(GraphBuilder, bCullLightsToGrid, SortedLightSet);
 
 			LightFunctionAtlas.RenderLightFunctionAtlas(GraphBuilder, Views);
 		}

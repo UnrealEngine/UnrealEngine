@@ -716,7 +716,7 @@ FLightGrid LightGridInjection(
 	return Output;
 }
 
-FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet)
+FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightData*, TInlineAllocator<2>>& PerViewForwardLightData)
 {
 	FComputeLightGridOutput Result = {};
 
@@ -740,7 +740,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		View.ForwardLightingResources.SelectedForwardDirectionalLightProxy = nullptr;
 
-		FForwardLightData* ForwardLightData = GraphBuilder.AllocParameters<FForwardLightData>();
+		FForwardLightData* ForwardLightData = PerViewForwardLightData[ViewIndex];
 		ForwardLightData->DirectionalLightShadowmapAtlas = SystemTextures.Black;
 		ForwardLightData->DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
 
@@ -1227,7 +1227,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightData->CulledLightDataGrid32Bit = LightGrid.CulledLightDataGridSRV;
 		ForwardLightData->CulledLightDataGrid16Bit = LightGrid.CulledLightDataGridSRV;
 		ForwardLightData->NumCulledLightsGrid = LightGrid.NumCulledLightsGridSRV;
-		View.ForwardLightingResources.SetUniformBuffer(GraphBuilder.CreateUniformBuffer(ForwardLightData));
 	}
 
 #if WITH_EDITOR
@@ -1244,21 +1243,25 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	return Result;
 }
 
-FComputeLightGridOutput FDeferredShadingSceneRenderer::GatherLightsAndComputeLightGrid(FRDGBuilder& GraphBuilder, bool bNeedLightGrid, const FSortedLightSetSceneInfo& SortedLightSet)
+FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet)
 {
-	SCOPED_NAMED_EVENT(GatherLightsAndComputeLightGrid, FColor::Emerald);
-	FComputeLightGridOutput Result = {};
+	SCOPED_NAMED_EVENT(PrepareForwardLightData, FColor::Emerald);
 
-	if (!bNeedLightGrid)
+	TArray<FForwardLightData*, TInlineAllocator<2>> PerViewForwardLightData;
+	PerViewForwardLightData.Reserve(Views.Num());
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		SetDummyForwardLightUniformBufferOnViews(GraphBuilder, ShaderPlatform, Views);
-		return Result;
+		PerViewForwardLightData.Add(GraphBuilder.AllocParameters<FForwardLightData>());
 	}
 
-	Result = ComputeLightGrid(GraphBuilder, true, SortedLightSet);
+	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, PerViewForwardLightData);
 
-	// Store this flag if lights are injected in the grids, check with 'AreLightsInLightGrid()'
-	bAreLightsInLightGrid = true;
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		View.ForwardLightingResources.SetUniformBuffer(GraphBuilder.CreateUniformBuffer(PerViewForwardLightData[ViewIndex]));
+	}
 
 	return Result;
 }

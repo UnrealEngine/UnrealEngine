@@ -2260,7 +2260,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			RDG_GPU_STAT_SCOPE(GraphBuilder, SortLights);
 
 			GatherAndSortLightsTask.Wait();
-			ComputeLightGridOutput = GatherLightsAndComputeLightGrid(GraphBuilder, /*bComputeLightGrid*/ ViewFamily.EngineShowFlags.Lighting && !ViewFamily.EngineShowFlags.PathTracing, *SortedLightSet);
+
+			if (ViewFamily.EngineShowFlags.Lighting && !ViewFamily.EngineShowFlags.PathTracing)
+			{
+				ComputeLightGridOutput = PrepareForwardLightData(GraphBuilder, true, *SortedLightSet);
+
+				// Store this flag if lights are injected in the grids, check with 'AreLightsInLightGrid()'
+				bAreLightsInLightGrid = true;
+			}
+			else
+			{
+				SetDummyForwardLightUniformBufferOnViews(GraphBuilder, ShaderPlatform, Views);
+			}
 
 			CSV_CUSTOM_STAT(LightCount, All,  float(SortedLightSet->SortedLights.Num()), ECsvCustomStatOp::Set);
 			CSV_CUSTOM_STAT(LightCount, Batched, float(SortedLightSet->UnbatchedLightStart), ECsvCustomStatOp::Set);
