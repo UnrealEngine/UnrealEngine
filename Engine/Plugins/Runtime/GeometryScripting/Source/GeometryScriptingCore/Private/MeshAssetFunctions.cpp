@@ -1012,6 +1012,7 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 			NewMaterial.UVChannelData = FMeshUVChannelInfo(1.f);		// this avoids an ensure in  UStaticMesh::GetUVChannelData
 			NewMaterials.Add(NewMaterial);
 		}
+		SkeletalLODInfo->LODMaterialMap.Empty();
 		
 		ToSkeletalMeshAsset->SetMaterials(NewMaterials);
 	}
