@@ -62,6 +62,7 @@ namespace uLangUE_Impl
 		case uLang::ELogVerbosity::Warning:        UEVerbosity = ELogVerbosity::Warning; break;
 		case uLang::ELogVerbosity::Log:            UEVerbosity = ELogVerbosity::Log; break;
 		case uLang::ELogVerbosity::Verbose:        UEVerbosity = ELogVerbosity::Verbose; break;
+		case uLang::ELogVerbosity::Display:
 		default:                                   UEVerbosity = ELogVerbosity::Display; break;
 		}
 
