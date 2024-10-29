@@ -169,6 +169,7 @@ static float GetInitialBuildPriority(ERTAccelerationStructureBuildPriority InBui
 
 FRayTracingGeometryManager::BuildRequestIndex FRayTracingGeometryManager::RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode)
 {
+	check(InGeometry->RayTracingBuildRequestIndex == INDEX_NONE);
 	FBuildRequest Request;
 	Request.BuildPriority = GetInitialBuildPriority(InPriority);
 	Request.Owner = InGeometry;
@@ -181,6 +182,8 @@ FRayTracingGeometryManager::BuildRequestIndex FRayTracingGeometryManager::Reques
 	INC_DWORD_STAT(STAT_RayTracingPendingBuilds);
 	INC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InGeometry->Initializer.TotalPrimitiveCount);
 
+	InGeometry->RayTracingBuildRequestIndex = RequestIndex;
+	
 	return RequestIndex;
 }
 
@@ -1184,7 +1187,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, bool bRemoveFromRequestArray)
 {
-	check(InBuildRequest.RequestIndex != INDEX_NONE && InBuildRequest.Owner->RayTracingBuildRequestIndex != INDEX_NONE);
+	check(InBuildRequest.RequestIndex != INDEX_NONE && InBuildRequest.RequestIndex == InBuildRequest.Owner->RayTracingBuildRequestIndex);
 	checkf(InBuildRequest.Owner->GetRHI() != nullptr, TEXT("Build request for FRayTracingGeometry without valid RHI. Was the FRayTracingGeometry evicted or released without calling RemoveBuildRequest()?"));
 
 	FRayTracingGeometryBuildParams BuildParam;
