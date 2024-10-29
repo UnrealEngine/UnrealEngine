@@ -26,6 +26,7 @@ struct FWheeledVehicleDebugParams
 	bool ShowBatchQueryExtents = false;
 	bool ShowRaycastComponent = false;
 	bool ShowRaycastMaterial = false;
+	bool CacheSuspensionOffset = true;
 	int TraceTypeOverride = 0;
 
 	bool DisableSuspensionForces = false;
