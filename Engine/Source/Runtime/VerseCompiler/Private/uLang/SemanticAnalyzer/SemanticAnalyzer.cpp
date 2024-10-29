@@ -10306,12 +10306,23 @@ private:
             }
 
             // Only allow generic function identifiers to be used directly as the callee of a call.
-            if (!bResultIsCalled && !bResultIsIgnored && (bSuperQualified || bIsIntrinsic))
+            if (!bResultIsCalled && (bSuperQualified || bIsIntrinsic))
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "References to overloaded, super qualified, and intrinsic functions are not yet implemented.");
-                TSRef<CExprError> Error = TSRef<CExprError>::New();
-                Error->AppendChild(Move(FunctionIdentifier));
-                return ReplaceMapping(Identifier, Move(Error));
+                // We haven't implemented super-qualified or intrinsic function reference expressions yet.
+                if (bResultIsIgnored)
+                {
+                    // The expression is being ignored, so lack of support doesn't matter.
+                    // Replace the unsupported expression with an empty code block.
+                    return ReplaceMapping(Identifier, MakeCodeBlock().AsRef());
+                }
+                else
+                {
+                    // We can't represent this function reference yet, so emit an error.
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "References to overloaded, super qualified, and intrinsic functions are not yet implemented.");
+                    TSRef<CExprError> Error = TSRef<CExprError>::New();
+                    Error->AppendChild(Move(FunctionIdentifier));
+                    return ReplaceMapping(Identifier, Move(Error));
+                }
             }
             else
             {
