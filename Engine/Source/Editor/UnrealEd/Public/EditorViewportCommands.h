@@ -212,6 +212,9 @@ public:
 	/** Local relative coordinate system */
 	TSharedPtr< FUICommandInfo > RelativeCoordinateSystem_Local;
 
+	/** Parent-relative coordinate system */
+	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Parent;
+
 	TSharedPtr< FUICommandInfo > CycleTransformGizmos;
 	TSharedPtr< FUICommandInfo > CycleTransformGizmoCoordSystem;
 

@@ -383,6 +383,13 @@ void SEditorViewport::BindCommands()
 		);
 
 	CommandListRef.MapAction(
+		Commands.RelativeCoordinateSystem_Parent,
+		FExecuteAction::CreateSP(ClientRef, &FEditorViewportClient::SetWidgetCoordSystemSpace, COORD_Parent),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SEditorViewport::IsCoordSystemActive, COORD_Parent)
+	);
+
+	CommandListRef.MapAction(
 		Commands.CycleTransformGizmos,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleWidgetMode ),
 		FCanExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::CanCycleWidgetMode )

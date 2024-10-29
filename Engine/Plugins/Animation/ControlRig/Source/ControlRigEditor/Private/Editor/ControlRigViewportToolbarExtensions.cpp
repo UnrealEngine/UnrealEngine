@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/ControlRigViewportToolbarExtensions.h"
 
 #include "ControlRigEditorCommands.h"
 #include "DetailCategoryBuilder.h"
+#include "EditorViewportCommands.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "ToolMenus.h"
 #include "Tools/MotionTrailOptions.h"
@@ -139,6 +140,20 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 			Entry.SetShowInToolbarTopLevel(true);
 			SelectionSection.AddEntry(Entry);
+		}
+	}
+
+	// Coordinate space submenu.
+	{
+		const FName SubmenuName = UToolMenus::JoinMenuPaths(InMenuName, "CoordinateSystem");
+
+		UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);
+		if (Submenu)
+		{
+			FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
+			UnnamedSection.AddEntry(
+				FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent)
+			);
 		}
 	}
 }

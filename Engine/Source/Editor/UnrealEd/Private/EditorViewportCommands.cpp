@@ -167,6 +167,13 @@ void FEditorViewportCommands::RegisterCommands()
 		EUserInterfaceActionType::RadioButton,
 		FInputChord()
 	);
+	UI_COMMAND(
+		RelativeCoordinateSystem_Parent,
+		"Parent Space",
+		"Move and rotate objects relative to the parent's axes",
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
 
 #if PLATFORM_MAC
 	UI_COMMAND( CycleTransformGizmoCoordSystem, "Cycle Transform Coordinate System", "Cycles the transform gizmo coordinate systems between world and local (object) space", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Command, EKeys::Tilde));

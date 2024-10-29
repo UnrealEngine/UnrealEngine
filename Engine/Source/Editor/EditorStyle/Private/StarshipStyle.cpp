@@ -4518,6 +4518,8 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.RelativeCoordinateSystem_World", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/globe", Icon16x16 ) );
 		Set("EditorViewport.RelativeCoordinateSystem_Local",
 			new IMAGE_BRUSH_SVG("Starship/Common/transform-local", Icon16x16));
+		Set("EditorViewport.RelativeCoordinateSystem_Parent",
+			new CORE_IMAGE_BRUSH_SVG("Starship/Common/ParentHierarchy", Icon16x16));
 
 		Set( "EditorViewport.CamSpeedSetting", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/camera", Icon16x16) );
 		
