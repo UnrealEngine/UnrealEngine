@@ -126,6 +126,11 @@ private:
 
 struct FPCGDataCollectionDesc
 {
+	static FPCGDataCollectionDesc BuildFromDataCollection(
+		const FPCGDataCollection& InDataCollection,
+		const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
+		const TArray<FString>& InStringTable);
+
 	static FPCGDataCollectionDesc BuildFromInputDataCollectionAndInputPinLabel(
 		const FPCGDataCollection& InDataCollection,
 		FName InputPinLabel,

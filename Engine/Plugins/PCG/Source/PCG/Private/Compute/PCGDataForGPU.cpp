@@ -746,6 +746,26 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 	}
 }
 
+FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
+	const FPCGDataCollection& InDataCollection,
+	const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
+	const TArray<FString>& InStringTable)
+{
+	FPCGDataCollectionDesc CollectionDesc;
+
+	for (const FPCGTaggedData& Data : InDataCollection.TaggedData)
+	{
+		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedInDataCollection(Data.Data->GetDataType()))
+		{
+			continue;
+		}
+
+		CollectionDesc.DataDescs.Emplace(Data.Data, InAttributeLookupTable, InStringTable);
+	}
+
+	return CollectionDesc;
+}
+
 FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
 	const FPCGDataCollection& InDataCollection,
 	FName InputPinLabel,

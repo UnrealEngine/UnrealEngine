@@ -355,6 +355,21 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 			TArray<FName> AttributeNames;
 			SpawnerSettings->InstanceDataPackerParameters->GetAttributeNames(&AttributeNames);
 
+			for (FName AttributeName : AttributeNames)
+			{
+				if (AttributeName == NAME_None)
+				{
+					UE_LOG(LogPCG, Error, TEXT("Invalid instance data attribute specified '%s'."), *AttributeName.ToString());
+					continue;
+				}
+
+				if (!InBinding->GetAttributeLookupTable().Find(AttributeName) && !InBinding->GetInputAttributeTable().Find(AttributeName))
+				{
+					UE_LOG(LogPCG, Error, TEXT("Instance data attribute '%s' not found."), *AttributeName.ToString());
+					continue;
+				}
+			}
+
 			PCGDataForGPUHelpers::ComputeCustomFloatPacking(AttributeNames, InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
 		}
 
@@ -369,9 +384,21 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 			const FName SelectedName = SelectorByAttribute->AttributeName;
 
 			const FPCGKernelAttributeIDAndType* FoundAttribute = InBinding->GetAttributeLookupTable().Find(SelectedName);
+
+			if (!FoundAttribute)
+			{
+				FoundAttribute = InBinding->GetInputAttributeTable().Find(SelectedName);
+			}
+
 			if (!FoundAttribute)
 			{
 				UE_LOG(LogPCG, Error, TEXT("Mesh selector attribute '%s' not found."), *SelectedName.ToString());
+				continue;
+			}
+
+			if (FoundAttribute->Type != EPCGKernelAttributeType::StringKey)
+			{
+				UE_LOG(LogPCG, Error, TEXT("Mesh selector attribute '%s' must be of type String Key."), *SelectedName.ToString());
 				continue;
 			}
 

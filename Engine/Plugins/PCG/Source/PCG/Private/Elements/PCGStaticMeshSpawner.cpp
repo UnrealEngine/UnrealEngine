@@ -176,25 +176,6 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 
 void UPCGStaticMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	if (InstanceDataPackerParameters)
-	{
-		TArray<FName> AttributeNames;
-		if (ensure(InstanceDataPackerParameters->GetAttributeNames(&AttributeNames)))
-		{
-			for (const FName& AttributeName : AttributeNames)
-			{
-				// We don't know the type statically before execution, leave unset.
-				OutKeys.AddUnique(FPCGKernelAttributeKey(AttributeName, EPCGKernelAttributeType::None));
-			}
-		}
-	}
-
-	if (const UPCGMeshSelectorByAttribute* Selector = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
-	{
-		// Add an attribute key for the given attribute so we register it as being read.
-		OutKeys.AddUnique(FPCGKernelAttributeKey(Selector->AttributeName, EPCGKernelAttributeType::None));
-	}
-
 	// Write out attribute.
 	OutKeys.AddUnique(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey));
 }
