@@ -979,15 +979,13 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 	if (StaticMesh->bSupportRayTracing && BuildParameters.TargetPlatform->UsesRayTracing())
 	{
-		const bool bUsingRenderingLODs = true;
-
-		if (bUsingRenderingLODs)
+		if (!StaticMeshRenderData.RayTracingProxy)
 		{
 			StaticMeshRenderData.InitializeRayTracingRepresentationFromRenderingLODs();
 		}
 		else
 		{
-			unimplemented();
+			check(!StaticMeshRenderData.RayTracingProxy->bUsingRenderingLODs);
 		}
 	}
 	
