@@ -87,7 +87,16 @@ public:
 
 	/** Evaluate the given expression, resulting in either a double value, or an error */
 	CORE_API TValueOrError<double, FExpressionError> Evaluate(const TCHAR* InExpression, double InExistingValue = 0) const;
-	
+
+	/**
+	 * Utils that can be re-used as part of more complex evaluators
+	 * 
+	 * Note precedences are 3-5 for power/multiplicative/additive 
+	 */
+	CORE_API static void DefineArithmeticTokens(FTokenDefinitions& TokenDefinitions);
+	CORE_API static void DefineArithmeticOperators(FExpressionGrammar& TokenDefinitions);
+	CORE_API static void MapArithmeticOperators(FOperatorJumpTable& JumpTable);
+
 private:
 	FTokenDefinitions TokenDefinitions;
 	FExpressionGrammar Grammar;

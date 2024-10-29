@@ -139,13 +139,10 @@ namespace ExpressionParser
 	}
 }
 
-FBasicMathExpressionEvaluator::FBasicMathExpressionEvaluator()
+void FBasicMathExpressionEvaluator::DefineArithmeticTokens(FTokenDefinitions& TokenDefinitions)
 {
 	using namespace ExpressionParser;
 
-	TokenDefinitions.IgnoreWhitespace();
-	TokenDefinitions.DefineToken(&ConsumeSymbol<FSubExpressionStart>);
-	TokenDefinitions.DefineToken(&ConsumeSymbol<FSubExpressionEnd>);
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FPlusEquals>);
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FMinusEquals>);
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FStarEquals>);
@@ -157,9 +154,12 @@ FBasicMathExpressionEvaluator::FBasicMathExpressionEvaluator()
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FPercent>);
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FSquareRoot>);
 	TokenDefinitions.DefineToken(&ConsumeSymbol<FPower>);
-	TokenDefinitions.DefineToken(&ConsumeLocalizedNumberWithAgnosticFallback);
+}
 
-	Grammar.DefineGrouping<FSubExpressionStart, FSubExpressionEnd>();
+void FBasicMathExpressionEvaluator::DefineArithmeticOperators(FExpressionGrammar& Grammar)
+{
+	using namespace ExpressionParser;
+
 	Grammar.DefinePreUnaryOperator<FPlus>();
 	Grammar.DefinePreUnaryOperator<FMinus>();
 	Grammar.DefinePreUnaryOperator<FSquareRoot>();
@@ -171,6 +171,12 @@ FBasicMathExpressionEvaluator::FBasicMathExpressionEvaluator()
 	Grammar.DefineBinaryOperator<FForwardSlash>(4, EAssociativity::LeftToRight);
 	Grammar.DefineBinaryOperator<FPercent>(4, EAssociativity::LeftToRight);
 	Grammar.DefineBinaryOperator<FPower>(3);
+
+}
+
+void FBasicMathExpressionEvaluator::MapArithmeticOperators(FOperatorJumpTable& JumpTable)
+{
+	using namespace ExpressionParser;
 
 	JumpTable.MapPreUnary<FPlus>([](double N)			{ return N; });
 	JumpTable.MapPreUnary<FMinus>([](double N)			{ return -N; });
@@ -197,6 +203,22 @@ FBasicMathExpressionEvaluator::FBasicMathExpressionEvaluator()
 
 		return MakeValue(double(FMath::Fmod((float)A, (float)B))); //@TODO: FLOATPRECISION: Needs a double version of FMod
 	});
+}
+
+FBasicMathExpressionEvaluator::FBasicMathExpressionEvaluator()
+{
+	using namespace ExpressionParser;
+
+	TokenDefinitions.IgnoreWhitespace();
+	TokenDefinitions.DefineToken(&ConsumeSymbol<FSubExpressionStart>);
+	TokenDefinitions.DefineToken(&ConsumeSymbol<FSubExpressionEnd>);
+	DefineArithmeticTokens(TokenDefinitions);
+	TokenDefinitions.DefineToken(&ConsumeLocalizedNumberWithAgnosticFallback);
+
+	Grammar.DefineGrouping<FSubExpressionStart, FSubExpressionEnd>();
+	DefineArithmeticOperators(Grammar);
+
+	MapArithmeticOperators(JumpTable);
 }
 
 TValueOrError<double, FExpressionError> FBasicMathExpressionEvaluator::Evaluate(const TCHAR* InExpression, double InExistingValue) const
