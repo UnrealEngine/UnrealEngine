@@ -281,6 +281,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 				float2 RaySphereHit = RayIntersectSphere(TranslatedDistantRayOrigin, RayData.Direction, float4(View.TranslatedWorldCameraOrigin, DistantScreenTracesStartDistance));
 				if (RaySphereHit.x < 0 && RaySphereHit.y > 0)
 				{
+					// Pull the origin inside the sphere slightly to reduce the gap created by jittering ray step offset
+					// t + (t - 1) / (n * 2 - 1) where n is the number of distant screen trace steps
+					RaySphereHit.y = max((32.f / 31.f) * RaySphereHit.y - (1.f / 31.f) * MaxTraceDistanceForDistantScreenTrace, 0);
+
 					TranslatedDistantRayOrigin += RaySphereHit.y * RayData.Direction;
 					MaxTraceDistanceForDistantScreenTrace -= RaySphereHit.y;	
 				}

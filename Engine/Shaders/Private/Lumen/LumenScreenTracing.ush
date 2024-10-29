@@ -365,6 +365,7 @@ bool SampleSceneColorAtHit(float3 HitTranslatedWorldPosition, float3 HitGeometry
 
 float DistantScreenTraceSlopeCompareTolerance;
 float DistantScreenTraceMaxTraceDistance;
+float DistantScreenTraceStepOffsetBias;
 Texture2D DistantScreenTraceFurthestHZBTexture;
 
 void DistantScreenTrace(
@@ -381,7 +382,7 @@ void DistantScreenTrace(
 	float StartMipLevel = 0.0f;
 	float RayRoughness = 0.0f;
 	float Noise = InterleavedGradientNoise(NoiseCoord, View.StateFrameIndexMod8);
-	float StepOffset = Noise - .5f;
+	float StepOffset = Noise + DistantScreenTraceStepOffsetBias;
 
 	FSSRTCastingSettings CastSettings = CreateDefaultCastSettings();
 
@@ -395,7 +396,8 @@ void DistantScreenTrace(
 		/* SceneDepth = */ SceneDepth,
 		/* SlopeCompareToleranceScale */ DistantScreenTraceSlopeCompareTolerance,
 		/* bExtendRayToScreenBorder = */ false,
-		/* out */ bRayWasClipped);
+		/* out */ bRayWasClipped,
+		/* WorldTMaxClamp */ 10000000.f);
 
 	bool bUncertain;
 	float3 DebugOutput;

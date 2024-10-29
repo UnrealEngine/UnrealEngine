@@ -142,6 +142,7 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		SHADER_PARAMETER(float, DistantScreenTraceSlopeCompareTolerance)
 		SHADER_PARAMETER(float, DistantScreenTraceMaxTraceDistance)
 		SHADER_PARAMETER(float, DistantScreenTracesStartDistance)
+		SHADER_PARAMETER(float, DistantScreenTraceStepOffsetBias)
 
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, SampleSceneColorNormalTreshold)
@@ -445,6 +446,7 @@ void DispatchRayGenOrComputeShader(
 		Parameters->DistantScreenTraceFurthestHZBTexture = View.HZB;
 		Parameters->DistantScreenTraceSlopeCompareTolerance = GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
 		Parameters->DistantScreenTraceMaxTraceDistance = GLumenReflectionDistantScreenTraceMaxTraceDistance;
+		Parameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();
 		Parameters->DistantScreenTracesStartDistance = RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled ? GetRayTracingCullingRadius() : FLT_MAX;
 
 		extern float GLumenReflectionSampleSceneColorRelativeDepthThreshold;

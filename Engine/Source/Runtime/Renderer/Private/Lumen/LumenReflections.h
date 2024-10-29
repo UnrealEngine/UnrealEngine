@@ -111,6 +111,7 @@ namespace LumenReflections
 	bool UseSurfaceCacheFeedback();
 	bool UseScreenTraces(const FViewInfo& View);
 	bool UseDistantScreenTraces(const FViewInfo& View);
+	float GetDistantScreenTraceStepOffsetBias();
 	float GetSampleSceneColorNormalTreshold();
 	uint32 GetMaxReflectionBounces(const FViewInfo& View);
 	uint32 GetMaxRefractionBounces(const FViewInfo& View);

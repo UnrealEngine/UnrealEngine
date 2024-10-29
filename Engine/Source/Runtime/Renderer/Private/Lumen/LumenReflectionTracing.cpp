@@ -136,6 +136,13 @@ FAutoConsoleVariableRef GVarLumenReflectionDistantScreenTraceMaxTraceDistance(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarLumenReflectionDistantScreenTraceStepOffsetBias(
+	TEXT("r.Lumen.Reflections.DistantScreenTraces.StepOffsetBias"),
+	0.f,
+	TEXT("A bias added to the ray step offset to shift the center of jittering."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenReflectionsSampleSceneColorNormalTreshold(
 	TEXT("r.Lumen.Reflections.SampleSceneColorNormalTreshold"),
 	85.0f,
@@ -172,6 +179,11 @@ bool LumenReflections::UseScreenTraces(const FViewInfo& View)
 bool LumenReflections::UseDistantScreenTraces(const FViewInfo& View)
 {
 	return GLumenReflectionsDistantScreenTraces != 0 && UseScreenTraces(View);
+}
+
+float LumenReflections::GetDistantScreenTraceStepOffsetBias()
+{
+	return CVarLumenReflectionDistantScreenTraceStepOffsetBias.GetValueOnRenderThread();
 }
 
 float LumenReflections::GetSampleSceneColorNormalTreshold()
@@ -525,6 +537,7 @@ class FReflectionTraceVoxelsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistantScreenTraceFurthestHZBTexture)
 		SHADER_PARAMETER(float, DistantScreenTraceSlopeCompareTolerance)
 		SHADER_PARAMETER(float, DistantScreenTraceMaxTraceDistance)
+		SHADER_PARAMETER(float, DistantScreenTraceStepOffsetBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FThreadGroupSize32 : SHADER_PERMUTATION_BOOL("THREADGROUP_SIZE_32");
@@ -1145,6 +1158,7 @@ void TraceReflections(
 			PassParameters->DistantScreenTraceFurthestHZBTexture = View.HZB;
 			PassParameters->DistantScreenTraceSlopeCompareTolerance = GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
 			PassParameters->DistantScreenTraceMaxTraceDistance = GLumenReflectionDistantScreenTraceMaxTraceDistance;
+			PassParameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();
 
 			FReflectionTraceVoxelsCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FReflectionTraceVoxelsCS::FThreadGroupSize32 >(Lumen::UseThreadGroupSize32());

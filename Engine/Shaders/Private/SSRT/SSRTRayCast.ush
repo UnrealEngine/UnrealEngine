@@ -73,9 +73,10 @@ FSSRTRay InitScreenSpaceRayFromWorldSpace(
 	float SceneDepth,
 	float SlopeCompareToleranceScale,
 	const bool bExtendRayToScreenBorder,
-	out bool bRayWasClipped)
+	out bool bRayWasClipped,
+	const float WorldTMaxClamp = 1000000)
 {
-	WorldTMax = min(WorldTMax, 1000000);
+	WorldTMax = min(WorldTMax, WorldTMaxClamp);
 
 	float3 ViewRayDirection = mul(float4(WorldRayDirection, 0.0), View.TranslatedWorldToView).xyz;
 
@@ -448,7 +449,8 @@ void CastScreenSpaceRay(
 
 		// Evaluates the intersections.
 		MultipleSampleDepthDiff = SamplesZ - SampleDepth;
-		bMultipleSampleHit = abs(MultipleSampleDepthDiff + CompareTolerance) < CompareTolerance;
+		// Do not report a hit if we hit the far clip
+		bMultipleSampleHit = and(abs(MultipleSampleDepthDiff + CompareTolerance) < CompareTolerance, SampleDepth != FarDepthValue);
 
 		// Determines whether the ray is uncertain because might be going beind geometry.
 		{

@@ -211,6 +211,10 @@ void ClipRayToStartOutsideGlobalSDF(inout float3 TranslatedRayOrigin, float3 Ray
 
 	if (IntersectionTimes.x < IntersectionTimes.y)
 	{
+		// Pull the origin inside the box slightly to reduce the gap created by jittering ray step offset
+		// t + (t - 1) / (n * 2 - 1) where n is the number of distant screen trace steps
+		IntersectionTimes.y = max((32.f / 31.f) * IntersectionTimes.y - 1.f / 31.f, 0);
+
 		TranslatedRayOrigin += RayDirection * IntersectionTimes.y * RayLength;
 		RayLength = max(RayLength * (1.0f - IntersectionTimes.y), 0);
 	}
