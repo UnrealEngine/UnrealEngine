@@ -57,14 +57,17 @@ void AOnlineBeacon::CleanupNetDriver()
 {
 	if (NetDriver)
 	{
-		if (NetDriver->IsInTick())
+		if (NetDriver->GetWorld())
 		{
-			NetDriver->SetPendingDestruction(true);
+			UE_LOG(LogBeacon, Log, TEXT("OnlineBeacon %s requesting net driver destruction: %s"), *GetName(), *NetDriver->GetDescription());
+			NetDriver->RequestNetDriverDestruction();
 		}
 		else
 		{
+			UE_LOG(LogBeacon, Log, TEXT("OnlineBeacon %s immediately destroying netdriver: %s"),*GetName(), *NetDriver->GetDescription());
 			GEngine->DestroyNamedNetDriver(GetWorld(), NetDriverName);
 		}
+
 		// If the net connection is currently in the middle of processing messages it is
 		// possible for the notifier to be fired again if not cleared.
 		NetDriver->Notify = nullptr;

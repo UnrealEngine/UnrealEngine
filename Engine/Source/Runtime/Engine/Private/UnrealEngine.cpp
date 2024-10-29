@@ -14108,7 +14108,7 @@ void UEngine::ShutdownWorldNetDriver( UWorld * World )
 		for (int32 Index = 0; Index < Context.ActiveNetDrivers.Num(); Index++)
 		{
 			NetDriver = Context.ActiveNetDrivers[Index].NetDriver;
-			if (NetDriver && NetDriver->GetWorld() == World)
+			if (NetDriver && NetDriver->GetWorld() == World && !NetDriver->GetPendingDestruction())
 			{
 				UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 				DestroyNamedNetDriver(World, NetDriver->NetDriverName);
@@ -14500,12 +14500,18 @@ namespace UE::Private
 		{
 			FNamedNetDriver& NamedNetDriver = Context.ActiveNetDrivers[Index];
 			UNetDriver* NetDriver = NamedNetDriver.NetDriver;
+
 			if (NetDriver && NetDriver->NetDriverName == NetDriverName)
 			{
-				UE_LOG(LogNet, Log, TEXT("DestroyNamedNetDriver %s [%s]"), *NetDriver->GetName(), *NetDriverName.ToString());
-				
-				ensureMsgf(!(NetDriver->IsInTick() && NetDriverName != NAME_PendingNetDriver), TEXT("Attempting to destroy NetDriver %s [%s] while it is ticking."), *NetDriver->GetName(), *NetDriverName.ToString());
+				// Can't destroy immediately while inside the NetDriver's tick.
+				if (NetDriver && NetDriver->IsInTick())
+				{
+					NetDriver->RequestNetDriverDestruction();
+					continue;
+				}
 
+				UE_LOG(LogNet, Log, TEXT("DestroyNamedNetDriver: %s "), *NetDriver->GetDescription());
+				
 				Context.ActiveNetDrivers.RemoveAtSwap(Index);
 				Context.GarbageObjectsToVerify.Add(NetDriver);
 				NetDriver->SetWorld(NULL);
