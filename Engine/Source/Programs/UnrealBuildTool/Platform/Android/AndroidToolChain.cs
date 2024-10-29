@@ -471,6 +471,8 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-reorder");                  // member initialization order
 			Arguments.Add("-Wno-logical-op-parentheses");   // needed for external headers we can't change
 			Arguments.Add("-Wno-nonportable-include-path"); // not all of these are real
+			Arguments.Add("-Wno-extra-qualification");      // metasound DECLARE_METASOUND_xxx sometimes have redundant ::Metasound prefix
+			Arguments.Add("-Wno-shorten-64-to-32");         // too many right now, same on other platforms 
 		}
 
 		/// <inheritdoc/>
