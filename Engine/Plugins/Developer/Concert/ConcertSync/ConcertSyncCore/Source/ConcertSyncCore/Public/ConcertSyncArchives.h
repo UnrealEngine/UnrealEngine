@@ -23,6 +23,47 @@ CONCERTSYNCCORE_API bool CanExportProperty(const FProperty* Property, const bool
 
 CONCERTSYNCCORE_API void ResetObjectPropertiesToArchetypeValues(UObject* Object, const bool InIncludeEditorOnlyData);
 
+struct FResetValueOptions
+{
+	/**
+	 * True if we should also reset editor-only properties.
+	 */
+	bool bIncludeEditorOnlyData = true;
+
+	/**
+	 * True when Object is considered a duplicate of Template (eg, two instances with the same archetype, where we want to make Object the same as Template).
+	 * @note If true this sets PPF_Duplicate on the archive when copying data, and automatically skips CPF_DuplicateTransient properties.
+	 */
+	bool bIsDuplicate = false;
+
+	/**
+	 * True to only consider things marked CPF_SaveGame.
+	 * @note If true this sets the ArIsSaveGame flag on the archive when copying the data.
+	 */
+	bool bSaveGameOnly = false;
+
+	/**
+	 * Set of objects that should have their references skipped when resetting values.
+	 * @note Objects skipped via this set are not passed to ShouldSkipObjectReference.
+	 */
+	TSet<FSoftObjectPath> ObjectsToSkip;
+
+	/**
+	 * Filter used to decide whether the given property should be skipped when resetting values.
+	 * @note Properties skipped internally by the archive will not be passed to this function.
+	 */
+	TFunction<bool(const FArchive& Ar, const FProperty* Property)> ShouldSkipProperty;
+
+	/**
+	 * Filter used to decide whether the given property reference should be skipped when resetting values.
+	 * @param OldValue The current object reference from Object.
+	 * @param NewValue The proposed new object reference from Template.
+	 */
+	TFunction<bool(const FArchive& Ar, const FSoftObjectPath& OldValue, const FSoftObjectPath& NewValue)> ShouldSkipObjectReference;
+};
+
+CONCERTSYNCCORE_API void ResetObjectPropertiesToTemplateValues(UObject* Object, const UObject* Template, const FResetValueOptions& Options);
+
 CONCERTSYNCCORE_API const FSoftObjectPath& GetSkipObjectPath();
 }
 
