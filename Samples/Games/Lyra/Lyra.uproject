@@ -205,6 +205,11 @@
 			]
 		},
 		{
+			"Name": "EOSReservedHooks",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
 			"Name": "OnlineSubsystemEOS",
 			"Enabled": true
 		},
