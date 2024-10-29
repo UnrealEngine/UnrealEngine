@@ -1263,6 +1263,13 @@ namespace Electra
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 			uint32 entry_count;
 			ar.Read(entry_count);
+		/*
+			Note: We read this box unconditionally as if it were version 1 using signed composition offsets.
+			      This addresses the issue that under the QuickTime brand this box is always using signed integers
+				  even in version 0.
+				  It stands to reason that no video will actually require unsigned values >0x7fffffff even if using
+				  HNS as timescale for which 0x7fffffff would still give about 214 seconds...
+
 			if (Parsed->Version == 0)
 			{
 				Parsed->Entries.SetNumUninitialized(entry_count);
@@ -1276,6 +1283,7 @@ namespace Electra
 				}
 			}
 			else if (Parsed->Version == 1)
+		*/
 			{
 				Parsed->Entries.SetNumUninitialized(entry_count);
 				int32 Value32;

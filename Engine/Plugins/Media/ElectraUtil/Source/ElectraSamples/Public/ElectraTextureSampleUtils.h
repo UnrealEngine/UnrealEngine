@@ -18,14 +18,22 @@ namespace ElectraColorimetryUtils
 		{
 			case 1:				// Rec709
 			case 2:				// unknown
+			{
 				return UE::Color::EColorSpace::sRGB;
+			}
 			case 6:				// Rec601
 			case 7:				// Rec601 (historical)
+			{
 				return UE::Color::EColorSpace::sRGB;
+			}
 			case 9:				// Rec2020
+			{
 				return UE::Color::EColorSpace::Rec2020;
+			}
 			default:
-				check(!"Unexpected MPEG color primaries value!");
+			{
+				break;
+			}
 		}
 		return UE::Color::EColorSpace::sRGB;
 	}
@@ -35,17 +43,27 @@ namespace ElectraColorimetryUtils
 		switch (InMatrixCoefficients)
 		{
 			case 0:				// ID (RGB)
+			{
 				return UE::Color::EColorSpace::None;
+			}
 			case 1:				// Rec709
 			case 2:				// unknown
+			{
 				return UE::Color::EColorSpace::sRGB;
+			}
 			case 6:				// Rec601
 			case 7:				// Rec601 (historical)
+			{
 				return UE::Color::EColorSpace::sRGB;
+			}
 			case 9:				// Rec2020
+			{
 				return UE::Color::EColorSpace::Rec2020;
+			}
 			default:
-				check(!"Unexpected MPEG color primaries value!");
+			{
+				break;
+			}
 		}
 		return UE::Color::EColorSpace::sRGB;
 	}
@@ -56,18 +74,32 @@ namespace ElectraColorimetryUtils
 		{
 			case 1:
 			case 6:
+			case 7:
 			case 14:
-			case 15:
-			case 2:				// unknown
-				return UE::Color::EEncoding::sRGB;
-			case 8:
-				return UE::Color::EEncoding::Linear;
-			case 16:
-				return UE::Color::EEncoding::ST2084;
-			case 18:
+			case 15: // Rec. ITU-R BT.1886-0
+			{
 				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
+			}
+			case 18: // Rec. ITU-R BT.2100-2
+			{
+				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
+			}
+			case 2:				// unknown
+			{
+				return UE::Color::EEncoding::sRGB;
+			}
+			case 8:
+			{
+				return UE::Color::EEncoding::Linear;
+			}
+			case 16:
+			{
+				return UE::Color::EEncoding::ST2084;
+			}
 			default:
-				check(!"*** Unexpected MPEG color transfer characteristics!");
+			{
+				break;
+			}
 		}
 		return UE::Color::EEncoding::sRGB;
 	}

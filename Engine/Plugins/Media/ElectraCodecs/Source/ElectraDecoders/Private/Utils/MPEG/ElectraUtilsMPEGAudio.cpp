@@ -72,10 +72,8 @@ namespace ElectraDecodersUtil
 			StreamTypeID = static_cast<FStreamType>(BitReader.GetBits(6));
 			// Skip upstream flag
 			BitReader.SkipBits(1);
-			if (BitReader.GetBits(1) != 1)	// reserved, must be 1
-			{
-				return false;
-			}
+			// Reserved '1'
+			BitReader.SkipBits(1);	// this bit must be 1, but it is sometimes incorrectly set to 0, so we do not check it.
 			BufferSize = BitReader.GetBits(24);
 			MaxBitrate = BitReader.GetBits(32);
 			AvgBitrate = BitReader.GetBits(32);

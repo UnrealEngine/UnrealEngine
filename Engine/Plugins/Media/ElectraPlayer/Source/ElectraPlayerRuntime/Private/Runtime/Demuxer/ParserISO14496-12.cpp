@@ -3683,7 +3683,15 @@ namespace Electra
 			FEntry e;
 			e.SampleCount = Entries[EntryIndex].SampleCount;
 			// For box version 0 return the unsigned value, otherwise convert the unsigned to signed (first to 32, then to 64 bits)
-			e.SampleOffset = Version == 0 ? (int64)Entries[EntryIndex].SampleOffset : (int64)((int32)Entries[EntryIndex].SampleOffset);
+//			e.SampleOffset = Version == 0 ? (int64)Entries[EntryIndex].SampleOffset : (int64)((int32)Entries[EntryIndex].SampleOffset);
+		/*
+			Note: We treat this box unconditionally as if it were version 1 using signed composition offsets.
+			      This addresses the issue that under the QuickTime brand this box is always using signed integers
+				  even in version 0.
+				  It stands to reason that no video will actually require unsigned values >0x7fffffff even if using
+				  HNS as timescale for which 0x7fffffff would still give about 214 seconds...
+		*/
+			e.SampleOffset = (int64)((int32)Entries[EntryIndex].SampleOffset);
 			return e;
 		}
 

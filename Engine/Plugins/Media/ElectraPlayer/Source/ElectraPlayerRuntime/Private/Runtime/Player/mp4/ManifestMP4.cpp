@@ -938,17 +938,15 @@ void FManifestMP4Internal::FTimelineAssetMP4::UpdatePlayRangeEndInfo(const FTime
 							bFirst = false;
 							TrackLocalTime = PlayRangeEndInfo.Time.GetAsTimebase(TrkIt->GetTimescale());
 						}
-						// Look at the DTS, not the PTS since a frame with a larger PTS may still be referenced
-						// by earlier frames (In case of video: B frame reordering).
-						if (TrkIt->GetDTS() >= TrackLocalTime)
+						if (TrkIt->GetDTS() >= TrackLocalTime && TrkIt->GetPTS() >= TrackLocalTime)
 						{
-							TrackEndBytePos = TrkIt->GetSampleFileOffset() + TrkIt->GetSampleSize();
-							if (TrackEndBytePos > PlayRangeEndInfo.TotalFileEndOffset)
-							{
-								PlayRangeEndInfo.TotalFileEndOffset = TrackEndBytePos;
-							}
 							break;
 						}
+					}
+					TrackEndBytePos = TrkIt->GetSampleFileOffset() + TrkIt->GetSampleSize();
+					if (TrackEndBytePos > PlayRangeEndInfo.TotalFileEndOffset)
+					{
+						PlayRangeEndInfo.TotalFileEndOffset = TrackEndBytePos;
 					}
 				}
 				PlayRangeEndInfo.FileOffsetsPerTrackID.Emplace(TrackEndBytePos);

@@ -109,10 +109,7 @@ namespace Electra
 			StreamTypeID = static_cast<FStreamType>(BitReader.GetBits(6));
 			// Skip upstream flag
 			BitReader.SkipBits(1);
-			if (BitReader.GetBits(1) != 1)	// reserved, must be 1
-			{
-				return false;
-			}
+			BitReader.SkipBits(1);	// this bit is reserved and must be 1, but it is sometimes incorrectly set to 0, so do not check for it being 1!
 			BufferSize = BitReader.GetBits(24);
 			MaxBitrate = BitReader.GetBits(32);
 			AvgBitrate = BitReader.GetBits(32);
