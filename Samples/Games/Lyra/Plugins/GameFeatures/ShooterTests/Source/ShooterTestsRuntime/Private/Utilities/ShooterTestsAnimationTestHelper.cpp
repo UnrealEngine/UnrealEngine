@@ -2,6 +2,7 @@
 
 #include "ShooterTestsAnimationTestHelper.h"
 
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
 #include "Engine/SkeletalMesh.h"
