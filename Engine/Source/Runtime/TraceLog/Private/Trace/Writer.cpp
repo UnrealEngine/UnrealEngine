@@ -197,6 +197,11 @@ void Writer_CreateGuid(FTraceGuid* OutGuid)
 	Octets[6] = Version | (~VersionMask & Octets[6]); // Octet 9
 	Octets[8] = Variant | (~VariantMask & Octets[8]); // Octet 7
 }
+	
+////////////////////////////////////////////////////////////////////////////////
+
+OnScopeBeginFunc* FProfilerScope::OnScopeBegin = nullptr;
+OnScopeEndFunc* FProfilerScope::OnScopeEnd = nullptr;
 
 ////////////////////////////////////////////////////////////////////////////////
 void*			(*AllocHook)(SIZE_T, uint32);			// = nullptr
@@ -330,6 +335,8 @@ static bool Writer_FlushSendBuffer() { return true; }
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_SendDataImpl(const void* Data, uint32 Size)
 {
+	FProfilerScope _(__func__);
+
 #if TRACE_PRIVATE_STATISTICS
 	GTraceStatistics.BytesSent += Size;
 #endif
@@ -389,6 +396,8 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 	{
 		return;
 	}
+	
+	FProfilerScope _(__func__);
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
@@ -532,6 +541,8 @@ static bool Writer_UpdateConnection()
 		return false;
 	}
 
+	FProfilerScope _(__func__);
+
 	// Is this a close request? So that we capture some of the events around
 	// the closure we will add some inertia before enacting the close.
 	static int32 CloseInertia = 0;
@@ -610,6 +621,9 @@ static bool Writer_SessionPrologue()
 	if (!GSendBuffer)
 	{
 		GSendBuffer = static_cast<uint8*>(Writer_MemoryAllocate(GSendBufferSize, 16));
+#if TRACE_PRIVATE_STATISTICS
+		AtomicAddRelaxed(&GTraceStatistics.FixedBufferAllocated, uint32(GSendBufferSize));
+#endif
 	}
 	GSendBufferCursor = GSendBuffer;
 #endif
@@ -688,6 +702,7 @@ static volatile uint32	GUpdateInProgress = 1;	// Don't allow updates until initi
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_WorkerUpdateInternal()
 {
+	FProfilerScope _(__func__);
 	Writer_UpdateControl();
 	Writer_UpdateConnection();
 	Writer_DescribeAnnounce();
@@ -811,6 +826,9 @@ static void Writer_InternalShutdown()
 	if (GSendBuffer)
 	{
 		Writer_MemoryFree(GSendBuffer, GSendBufferSize);
+#if TRACE_PRIVATE_STATISTICS
+		AtomicSubRelaxed(&GTraceStatistics.FixedBufferAllocated, uint32(GSendBufferSize));
+#endif
 		GSendBuffer = nullptr;
 		GSendBufferCursor = nullptr;
 	}
@@ -850,6 +868,12 @@ void Writer_InternalInitialize()
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_Initialize(const FInitializeDesc& Desc)
 {
+	// Store scope callbacks for optional profiling
+	FProfilerScope::OnScopeBegin = Desc.OnScopeBeginFunc;
+	FProfilerScope::OnScopeEnd = Desc.OnScopeEndFunc;
+
+	FProfilerScope _(__func__);
+	
 	Writer_InitializeTail(Desc.TailSizeBytes);
 
 	if (Desc.bUseImportantCache)

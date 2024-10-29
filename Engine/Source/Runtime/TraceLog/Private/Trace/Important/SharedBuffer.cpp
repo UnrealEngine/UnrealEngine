@@ -42,9 +42,13 @@ static FSharedBuffer* Writer_CreateSharedBuffer(uint32 SizeHint=0)
 
 	void* Block = Writer_MemoryAllocate(BlockSize, alignof(FSharedBuffer));
 	auto* Buffer = (FSharedBuffer*)(UPTRINT(Block) + BlockSize) - 1;
+	
+#if TRACE_PRIVATE_STATISTICS
+	AtomicAddRelaxed(&GTraceStatistics.SharedBufferAllocated, BlockSize);
+#endif
 
 	Buffer->Size = uint32(UPTRINT(Buffer) - UPTRINT(Block));
-	Buffer->Size -= sizeof(uint32); // to preceed event data with a small header when sending.
+	Buffer->Size -= sizeof(uint32); // to precede event data with a small header when sending.
 	Buffer->Cursor = (Buffer->Size << FSharedBuffer::CursorShift) | FSharedBuffer::RefInit;
 	Buffer->Next = nullptr;
 	Buffer->Final = 0;
@@ -85,6 +89,9 @@ FNextSharedBuffer Writer_NextSharedBuffer(FSharedBuffer* Buffer, int32 RegionSta
 			}
 		}
 
+#if TRACE_PRIVATE_STATISTICS
+		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, uint64(-Buffer->Cursor >> FSharedBuffer::CursorShift));
+#endif
 		AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
 
 		// Try and allocate some space in the next buffer.  The next buffer may have insufficient
@@ -117,8 +124,12 @@ static void Writer_RetireSharedBufferImpl()
 	}
 
 	FSharedBuffer* Temp = GTailBuffer->Next;
-	void* Block = (uint8*)GTailBuffer - GTailBuffer->Size - sizeof(uint32);
-	Writer_MemoryFree(Block, GBlockSize);
+	const uint32 AllocSizeBytes = GTailBuffer->Size + sizeof(uint32) + sizeof(FSharedBuffer);
+	void* Block = (uint8*)GTailBuffer - AllocSizeBytes;
+	Writer_MemoryFree(Block, AllocSizeBytes);
+#if TRACE_PRIVATE_STATISTICS
+	AtomicSubRelease(&GTraceStatistics.SharedBufferAllocated, AllocSizeBytes);
+#endif
 	GTailBuffer = Temp;
 	GTailPreSent = 0;
 }
@@ -142,6 +153,7 @@ static void Writer_RetireSharedBuffer()
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_UpdateSharedBuffers()
 {
+	FProfilerScope _(__func__);
 	int32 ThrottleRestore = -1;
 	ON_SCOPE_EXIT {
 		if (ThrottleRestore >= 0)

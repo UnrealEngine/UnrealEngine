@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "Platform.h"
 
 THIRD_PARTY_INCLUDES_START
 #if defined(_MSC_VER)
@@ -29,6 +30,9 @@ namespace Private {
 ////////////////////////////////////////////////////////////////////////////////
 int32 Encode(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
 {
+#if TRACE_PRIVATE_MINIMAL_ENABLED
+	FProfilerScope _(__func__);
+#endif
 	return TRACE_PRIVATE_LZ4_NAMESPACE LZ4_compress_fast(
 		(const char*)Src,
 		(char*)Dest,

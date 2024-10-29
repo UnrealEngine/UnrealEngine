@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Platform.h"
 #include "Trace/Config.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
+#include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Protocol.h"
 #include "Trace/Detail/Transport.h"
 
@@ -25,6 +27,8 @@ void*		Writer_MemoryAllocate(SIZE_T, uint32);
 void		Writer_MemoryFree(void*, uint32);
 void		Writer_SendData(uint32, uint8* __restrict, uint32);
 void		Writer_SendDataRaw(const void*, uint32);
+
+extern FStatistics GTraceStatistics;	
 
 #if UE_TRACE_PACKET_VERIFICATION	
 extern uint64 GPacketSerial;
@@ -71,6 +75,9 @@ static_assert(std::is_trivial<FPacketRing>(), "FPacketRing must be trivial");
 void FPacketRing::Initialize(uint32 InSize)
 {
 	Data = (uint8*)Writer_MemoryAllocate(InSize, 16);
+#if TRACE_PRIVATE_STATISTICS
+	AtomicAddRelaxed(&GTraceStatistics.FixedBufferAllocated, uint32(InSize));
+#endif
 	Size = InSize;
 	Reset();
 }
@@ -79,6 +86,9 @@ void FPacketRing::Initialize(uint32 InSize)
 void FPacketRing::Shutdown()
 {
 	Writer_MemoryFree(Data, Size);
+#if TRACE_PRIVATE_STATISTICS
+	AtomicSubRelaxed(&GTraceStatistics.FixedBufferAllocated, uint32(Size));
+#endif
 	Data = nullptr;
 }
 
@@ -205,6 +215,8 @@ static FPacketRing GPacketRing; // = {};
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 {
+	FProfilerScope _(__func__);
+	
 	// Perhaps tail tracing is disabled?
 	if (!GPacketRing.IsActive())
 	{
@@ -264,6 +276,8 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_TailOnConnect()
 {
+	FProfilerScope _(__func__);
+	
 	// If there's no tail being maintained then there is nothing to send.
 	if (!GPacketRing.IsActive())
 	{

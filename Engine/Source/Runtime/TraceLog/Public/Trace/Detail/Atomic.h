@@ -30,6 +30,9 @@ template <typename Type> bool	AtomicCompareExchangeRelease(Type volatile* Target
 template <typename Type> Type	AtomicAddRelaxed(Type volatile* Target, Type Value);
 template <typename Type> Type	AtomicAddRelease(Type volatile* Target, Type Value);
 template <typename Type> Type	AtomicAddAcquire(Type volatile* Target, Type Value);
+template <typename Type> Type	AtomicSubRelaxed(Type volatile* Target, Type Value);
+template <typename Type> Type	AtomicSubRelease(Type volatile* Target, Type Value);
+template <typename Type> Type	AtomicSubAcquire(Type volatile* Target, Type Value);
 void							PlatformYield();
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -147,6 +150,30 @@ inline Type AtomicAddRelease(Type volatile* Target, Type Value)
 	return T->fetch_add(Value, std::memory_order_release);
 }
 
+////////////////////////////////////////////////////////////////////////////////
+template <typename Type>
+inline Type AtomicSubRelaxed(Type volatile* Target, Type Value)
+{
+	std::atomic<Type>* T = (std::atomic<Type>*) Target;
+	return T->fetch_sub(Value, std::memory_order_relaxed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+template <typename Type>
+inline Type AtomicSubAcquire(Type volatile* Target, Type Value)
+{
+	std::atomic<Type>* T = (std::atomic<Type>*) Target;
+	return T->fetch_sub(Value, std::memory_order_acquire);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+template <typename Type>
+inline Type AtomicSubRelease(Type volatile* Target, Type Value)
+{
+	std::atomic<Type>* T = (std::atomic<Type>*) Target;
+	return T->fetch_sub(Value, std::memory_order_release);
+}
+	
 } // namespace Private
 } // namespace Trace
 } // namespace UE

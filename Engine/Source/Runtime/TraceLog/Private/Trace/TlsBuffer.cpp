@@ -111,6 +111,13 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 	}
 	else
 	{
+	#if TRACE_PRIVATE_STATISTICS
+		// Note that we only track the emitted bytes when a buffer is filled as the overhead
+		// of doing on every event would be too large.
+		const uint64 Used = CurrentBuffer->Cursor - ((uint8*)CurrentBuffer - CurrentBuffer->Size);
+		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, Used);
+	#endif
+		
 		NextBuffer->ThreadId = CurrentBuffer->ThreadId;
 		NextBuffer->PrevTimestamp = CurrentBuffer->PrevTimestamp;
 		AtomicStoreRelease(&(CurrentBuffer->NextBuffer), NextBuffer);
@@ -154,6 +161,7 @@ static bool Writer_DrainBuffer(uint32 ThreadId, FWriteBuffer* Buffer)
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_DrainBuffers()
 {
+	FProfilerScope _(__func__);
 	struct FRetireList
 	{
 		FWriteBuffer* __restrict Head = nullptr;

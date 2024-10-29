@@ -6,6 +6,7 @@
 
 
 #include "Misc/Launder.h"
+#include "Misc/CoreMiscDefines.h"
 
 #include <type_traits>
 

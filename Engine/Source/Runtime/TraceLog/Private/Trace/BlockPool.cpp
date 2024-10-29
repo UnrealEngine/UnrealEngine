@@ -16,7 +16,7 @@ namespace Private {
 void*		Writer_MemoryAllocate(SIZE_T, uint32);
 void		Writer_MemoryFree(void*, uint32);
 
-
+extern FStatistics GTraceStatistics;
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FPoolPage
@@ -42,7 +42,6 @@ static const uint32						GPoolInitPageSize	= GPoolBlockSize << 6;
 T_ALIGN static FWriteBuffer* volatile	GPoolFreeList;		// = nullptr;
 T_ALIGN static UPTRINT volatile			GPoolFutex;			// = 0
 T_ALIGN static FPoolPage* volatile		GPoolPageList;		// = nullptr;
-static uint32							GPoolUsage;			// = 0;
 #undef T_ALIGN
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -50,7 +49,10 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
 {
 	// The free list is empty so we have to populate it with some new blocks.
 	uint8* PageBase = (uint8*)Writer_MemoryAllocate(PageSize, PLATFORM_CACHE_LINE_SIZE);
-	GPoolUsage += PageSize;
+	
+#if TRACE_PRIVATE_STATISTICS
+	AtomicAddRelaxed(&GTraceStatistics.BlockPoolAllocated, uint64(PageSize));
+#endif
 
 	uint32 BufferSize = GPoolBlockSize;
 	BufferSize -= sizeof(FWriteBuffer);
@@ -180,8 +182,10 @@ void Writer_ShutdownPool()
 	for (auto* Page = AtomicLoadRelaxed(&GPoolPageList); Page != nullptr;)
 	{
 		FPoolPage* NextPage = Page->NextPage;
-		uint32 PageSize = (NextPage == nullptr) ? GPoolBlockSize : GPoolPageSize;
-		Writer_MemoryFree(Page, PageSize);
+		Writer_MemoryFree(Page, Page->AllocSize);
+#if TRACE_PRIVATE_STATISTICS
+		AtomicSubRelease(&GTraceStatistics.BlockPoolAllocated, uint64(Page->AllocSize));
+#endif
 		Page = NextPage;
 	}
 }

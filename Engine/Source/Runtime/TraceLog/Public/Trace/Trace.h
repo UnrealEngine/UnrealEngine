@@ -147,15 +147,19 @@ struct FMessageEvent
 };
 
 using OnMessageFunc = void(const FMessageEvent&);
+using OnScopeBeginFunc = void(const ANSICHAR*);
+using OnScopeEndFunc = void(void);
 
 struct FInitializeDesc
 {
-	uint32			TailSizeBytes		= 4 << 20; // can be set to 0 to disable the tail buffer
-	uint32			ThreadSleepTimeInMS = 0;
-	bool			bUseWorkerThread	= true;
-	bool			bUseImportantCache	= true;
-	uint32			SessionGuid[4]		= {0,0,0,0}; // leave as zero to generate random
-	OnConnectFunc*	OnConnectionFunc	= nullptr;
+	uint32				TailSizeBytes		= 4 << 20; // can be set to 0 to disable the tail buffer
+	uint32				ThreadSleepTimeInMS = 0;
+	bool				bUseWorkerThread	= true;
+	bool				bUseImportantCache	= true;
+	uint32				SessionGuid[4]		= {0,0,0,0}; // leave as zero to generate random
+	OnConnectFunc*		OnConnectionFunc	= nullptr;
+	OnScopeBeginFunc*	OnScopeBeginFunc	= nullptr;
+	OnScopeEndFunc*		OnScopeEndFunc		= nullptr;
 };
 
 typedef uint32 FChannelId;
@@ -180,12 +184,16 @@ typedef bool		ChannelIterCallback(const FChannelInfo& Info, void*/*User*/);
 
 struct FStatistics
 {
-	uint64		BytesSent		= 0;
-	uint64		BytesTraced		= 0;
-	uint64		MemoryUsed		= 0;
-	uint32		CacheAllocated	= 0;	// Total memory allocated in cache buffers
-	uint32		CacheUsed		= 0;	// Used cache memory; Important-marked events are stored in the cache.
-	uint32		CacheWaste		= 0;	// Unused memory from retired cache buffers
+	uint64	BytesSent				= 0;	// Bytes sent/written to the current endpoint
+	uint64	BytesTraced				= 0;	// Bytes sent/written to the current endpoint (uncompressed)
+	uint64	BytesEmitted			= 0;	// Bytes emitted but potentially not yet written
+	uint64	MemoryUsed				= 0;	// Memory allocated by TraceLog allocator functions
+	uint64	BlockPoolAllocated		= 0;	// Memory allocated for the (TLS) block pool.
+	uint32	SharedBufferAllocated	= 0;	// Memory allocated for shared buffers
+	uint32	FixedBufferAllocated	= 0;	// Memory allocated for fixed buffers (tail, send)
+	uint32	CacheAllocated			= 0;	// Total memory allocated in cache buffers
+	uint32	CacheUsed				= 0;	// Used cache memory; Important-marked events are stored in the cache.
+	uint32	CacheWaste				= 0;	// Unused memory from retired cache buffers
 };
 
 struct FSendFlags
