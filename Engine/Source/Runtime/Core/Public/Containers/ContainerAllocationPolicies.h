@@ -629,7 +629,7 @@ private:
 	using USizeType = std::make_unsigned_t<SizeType>;
 
 public:
-	enum { NeedsElementType = true };
+	enum { NeedsElementType = false };
 	enum { RequireRangeCheck = true };
 
 	class ForAnyElementType
