@@ -12,6 +12,12 @@ namespace MovieScene
 
 TAutoRegisterPreAnimatedStorageID<FPreAnimatedComponentTransformStorage> FPreAnimatedComponentTransformStorage::StorageID;
 
+int32 GResetComponentVelocity = 1;
+static FAutoConsoleVariableRef CVarResetComponentVelocity(
+	TEXT("MovieScene.ResetComponentVelocity"),
+	GResetComponentVelocity,
+	TEXT("If 1 set component velocity to 0 on restore state, otherwise don't do anything (previous behavior)."),
+	ECVF_Default);
 
 struct FTemporaryMobilityScope
 {
@@ -35,6 +41,12 @@ struct FTemporaryMobilityScope
 		if (PreviousMobility != EComponentMobility::Movable)
 		{
 			SceneComponent->SetMobility(PreviousMobility);
+		}
+
+		// Forcibly reset the component velocity which is set in FIntermediate3DTransform::ApplyTransformTo
+		if (CVarResetComponentVelocity->GetInt() > 0)
+		{
+			SceneComponent->ComponentVelocity = FVector(0.f);
 		}
 	}
 
