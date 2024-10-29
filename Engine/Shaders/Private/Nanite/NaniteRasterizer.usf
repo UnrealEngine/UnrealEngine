@@ -822,10 +822,6 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 #if NANITE_TESSELLATION_PATCH_REFS
 		const uint2 VisiblePatch = VisiblePatches.Load2(VisibleIndex * 8);
 		Patches_EncodedPatch = SplitWorkQueue.DataBuffer_Load4(VisiblePatch.x * 16);
-#if !NANITE_SEPARATE_SPLIT_QUEUE_CLEAR
-		DeviceMemoryBarrierWithGroupSync();
-		SplitWorkQueue.DataBuffer_Store4(VisiblePatch.x * 16, ~0u);
-#endif
 #else
 		Patches_EncodedPatch = VisiblePatches.Load4(VisibleIndex * 16);
 #endif

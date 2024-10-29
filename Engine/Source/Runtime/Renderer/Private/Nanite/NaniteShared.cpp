@@ -298,9 +298,6 @@ void FGlobalResources::ReleaseRHI()
 
 		PickingBuffers.Reset();
 
-		SplitWorkQueueBuffer.SafeRelease();
-		OccludedPatchesBuffer.SafeRelease();
-
 		MainPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 		PostPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 

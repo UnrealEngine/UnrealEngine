@@ -36,6 +36,7 @@
 
 uint MeshPassIndex;
 uint MinSupportedWaveSize;
+uint MaxVisiblePatches;
 
 RWStructuredBuffer<FNaniteRasterBinMeta> OutRasterBinMeta;
 RWStructuredBuffer<uint> OutDepthBuckets;
@@ -103,7 +104,7 @@ uint GetRemappedRasterBinFromIndex(
 [numthreads(1, 1, 1)]
 void InitVisiblePatchesArgs() 
 {
-	const uint NumVisiblePatches = RWVisiblePatchesArgs[3];
+	const uint NumVisiblePatches = min( RWVisiblePatchesArgs[3], MaxVisiblePatches );
 
 	RWVisiblePatchesArgs[0] = ( NumVisiblePatches + 63u ) / 64u;
 	RWVisiblePatchesArgs[1] = 1;
@@ -458,7 +459,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 {
 #if PATCHES
 	const uint VisibleIndex = RelativeClusterIndex;
-	const uint NumVisiblePatches = VisiblePatchesArgs[3];
+	const uint NumVisiblePatches = min( VisiblePatchesArgs[3], MaxVisiblePatches );
 	
 	if( VisibleIndex < NumVisiblePatches )
 	{

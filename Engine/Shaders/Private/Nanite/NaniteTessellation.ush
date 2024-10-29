@@ -327,16 +327,6 @@ FSplitPatch WaveReadLaneAt(FSplitPatch In, uint SrcIndex)
 #include "../WorkDistribution.ush"
 
 #if SPLIT_WORK_QUEUE	// TODO: Remove once shader rewriter has been fixed (UE-202409)
-#ifdef COHERENT_QUEUE
-RWCoherentByteAddressBuffer						SplitWorkQueue_DataBuffer;
-RWCoherentStructuredBuffer( FWorkQueueState )	SplitWorkQueue_StateBuffer;
-
-// TODO: Use function to return a non-const variable before setting it in the queue to work around issue in bindless, remove when fixed in DXC
-RWCoherentByteAddressBuffer                     GetSplitWorkQueue_DataBuffer() { return SplitWorkQueue_DataBuffer; }
-RWCoherentStructuredBuffer( FWorkQueueState )   GetSplitWorkQueue_StateBuffer() { return SplitWorkQueue_StateBuffer; }
-
-static const FGlobalWorkQueue SplitWorkQueue = { GetSplitWorkQueue_DataBuffer(), GetSplitWorkQueue_StateBuffer(), 0, NaniteRaster.MaxCandidatePatches };
-#else
 RWByteAddressBuffer						SplitWorkQueue_DataBuffer;
 RWStructuredBuffer< FWorkQueueState >	SplitWorkQueue_StateBuffer;
 
@@ -345,7 +335,6 @@ RWByteAddressBuffer						GetSplitWorkQueue_DataBuffer() { return SplitWorkQueue_
 RWStructuredBuffer< FWorkQueueState >	GetSplitWorkQueue_StateBuffer() { return SplitWorkQueue_StateBuffer; }
 
 static const FOutputQueue SplitWorkQueue = { GetSplitWorkQueue_DataBuffer(), GetSplitWorkQueue_StateBuffer(), 0, NaniteRaster.MaxCandidatePatches };
-#endif
 #endif
 
 RWByteAddressBuffer						OccludedPatches_DataBuffer;

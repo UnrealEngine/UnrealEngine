@@ -250,9 +250,6 @@ public:
 	int32 PickingBufferNumPending = 0;
 	TArray<TUniquePtr<FRHIGPUBufferReadback>> PickingBuffers;
 
-	TRefCountPtr<FRDGPooledBuffer>	SplitWorkQueueBuffer;
-	TRefCountPtr<FRDGPooledBuffer>	OccludedPatchesBuffer;
-
 	FNodesAndClusterBatchesBuffer	MainAndPostNodesAndClusterBatchesBuffer;
 
 public:
