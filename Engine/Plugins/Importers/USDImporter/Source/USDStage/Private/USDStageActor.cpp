@@ -2917,7 +2917,7 @@ void AUsdStageActor::SetTime(float InTime)
 	Refresh();
 }
 
-ULevelSequence* AUsdStageActor::GetLevelSequence()
+ULevelSequence* AUsdStageActor::GetLevelSequence() const
 {
 	return LevelSequence;
 }

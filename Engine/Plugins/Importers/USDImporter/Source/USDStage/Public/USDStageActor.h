@@ -271,7 +271,7 @@ public:
 	USDSTAGE_API void SetTime(float InTime);
 
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
-	USDSTAGE_API ULevelSequence* GetLevelSequence();
+	USDSTAGE_API ULevelSequence* GetLevelSequence() const;
 
 	/**
 	 * Gets the transient component that was generated for a prim with a given prim path.

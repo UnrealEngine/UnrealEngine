@@ -16,10 +16,11 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DesktopPlatform",
 					"DesktopWidgets",
-					"EditorFramework",	
+					"EditorFramework",
 					"Engine",
 					"InputCore",
 					"LevelEditor",
+					"LevelSequence",
 					"LiveLinkEditor", // For SLiveLinkSubjectRepresentationPicker
 					"LiveLinkInterface", // For the ULiveLinkAnimation/TransformRole classes
 					"Projects", // So that we can use the IPluginManager, required for our custom style

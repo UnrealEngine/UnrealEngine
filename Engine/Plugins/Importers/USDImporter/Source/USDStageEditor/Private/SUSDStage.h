@@ -73,6 +73,8 @@ public:
 	void ActionsImportWithDialog();
 	void ActionsImport(const FString& OutputContentFolder, UUsdStageImportOptions* Options);
 	void ActionsRegenerate();
+	void ActionsSelectStageActor();
+	void ActionsOpenLevelSequence();
 	void ExportSelectedLayers(const FString& OutputLayerOrDirectory = {});
 
 protected:

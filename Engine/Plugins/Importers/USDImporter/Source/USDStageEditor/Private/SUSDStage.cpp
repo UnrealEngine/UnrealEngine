@@ -33,12 +33,14 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISceneOutliner.h"
 #include "ISceneOutlinerColumn.h"
+#include "LevelSequence.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SceneOutlinerModule.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
 #include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -726,7 +728,8 @@ TSharedRef<SWidget> SUsdStage::MakeActorPickerMenuContent()
 				}
 			),
 			bCanBeHidden,
-			FillSize};
+			FillSize
+		};
 
 		FSceneOutlinerInitializationOptions InitOptions;
 		InitOptions.bShowHeaderRow = true;	  // The header lets us resize/hide the columns if we want
@@ -1020,6 +1023,49 @@ void SUsdStage::FillActionsMenu(FMenuBuilder& MenuBuilder)
 							{
 								return true;
 							}
+						}
+
+						return false;
+					}
+				)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("Stage Actor", LOCTEXT("Stage Actor", "Stage Actor"));
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("SelectStageActor", "Select stage actor"),
+			LOCTEXT("SelectStageActor_ToolTip", "Selects the currently attached USD Stage Actor"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SUsdStage::ActionsSelectStageActor),
+				FCanExecuteAction::CreateLambda(
+					[this]()
+					{
+						return ViewModel.UsdStageActor.Get() != nullptr;
+					}
+				)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("OpenLevelSequence", "Open level sequence"),
+			LOCTEXT("OpenLevelSequence_ToolTip", "Opens the generated LevelSequence asset for this stage"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SUsdStage::ActionsOpenLevelSequence),
+				FCanExecuteAction::CreateLambda(
+					[this]()
+					{
+						if (const AUsdStageActor* StageActor = ViewModel.UsdStageActor.Get())
+						{
+							return static_cast<bool>(StageActor->GetUsdStage()) && (StageActor->GetLevelSequence() != nullptr);
 						}
 
 						return false;
@@ -1499,7 +1545,8 @@ void SUsdStage::FillMaterialPurposeSubMenu(FMenuBuilder& MenuBuilder)
 	MaterialPurposes = {
 		MakeShared<FString>(UnrealIdentifiers::MaterialAllPurpose),
 		MakeShared<FString>(UnrealIdentifiers::MaterialPreviewPurpose),
-		MakeShared<FString>(UnrealIdentifiers::MaterialFullPurpose)};
+		MakeShared<FString>(UnrealIdentifiers::MaterialFullPurpose)
+	};
 
 	// Add additional purposes from project settings
 	if (const UUsdProjectSettings* ProjectSettings = GetDefault<UUsdProjectSettings>())
@@ -1509,7 +1556,8 @@ void SUsdStage::FillMaterialPurposeSubMenu(FMenuBuilder& MenuBuilder)
 		TSet<FString> ExistingEntries = {
 			UnrealIdentifiers::MaterialAllPurpose,
 			UnrealIdentifiers::MaterialPreviewPurpose,
-			UnrealIdentifiers::MaterialFullPurpose};
+			UnrealIdentifiers::MaterialFullPurpose
+		};
 
 		for (const FName& AdditionalPurpose : ProjectSettings->AdditionalMaterialPurposes)
 		{
@@ -2772,6 +2820,48 @@ void SUsdStage::ActionsRegenerate()
 	{
 		StageActor->RepopulateLevelSequence();
 	}
+}
+
+void SUsdStage::ActionsSelectStageActor()
+{
+	AUsdStageActor* StageActor = ViewModel.UsdStageActor.Get();
+	if (!StageActor)
+	{
+		return;
+	}
+
+	// Don't use GEditor->SelectNone() as that will affect *every type of selection in the editor*,
+	// including even some UI menus, brushes, etc.
+	if (USelection* SelectedActors = GEditor->GetSelectedActors())
+	{
+		SelectedActors->DeselectAll(AActor::StaticClass());
+	}
+	if (USelection* SelectedComponents = GEditor->GetSelectedComponents())
+	{
+		SelectedComponents->DeselectAll(UActorComponent::StaticClass());
+	}
+
+	const bool bSelected = true;
+	const bool bNotifySelectionChanged = true;
+	GEditor->SelectActor(StageActor, bSelected, bNotifySelectionChanged);
+}
+
+void SUsdStage::ActionsOpenLevelSequence()
+{
+	AUsdStageActor* StageActor = ViewModel.UsdStageActor.Get();
+	if (!StageActor)
+	{
+		return;
+	}
+
+	ULevelSequence* LevelSequence = StageActor->GetLevelSequence();
+	if (!LevelSequence)
+	{
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	AssetEditorSubsystem->OpenEditorForAsset(LevelSequence);
 }
 
 void SUsdStage::ExportSelectedLayers(const FString& OutputLayerOrDirectory)
