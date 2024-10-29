@@ -22,19 +22,10 @@ void PrioritizedResize(
 )
 {
 	double WidthOfAllChildren = 0.0;
-	double WidthOfAllChildrenWhenWrapButtonIsNeeded = 0.0;
 	double NonClippingWidgetWidths = 0.0;
 	for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
 	{
 		WidthOfAllChildren += Info.Width;
-
-		// Find the combined width of widgets that either appear in the overflow menu or never clips, i.e. the widgets
-		// that compete with the wrap button for space. Any other widgets than these we'll just clip before adding a wrap button.
-		if (Info.ResizeParams.VisibleInOverflow.Get(FMenuEntryResizeParams::DefaultVisibleInOverflow)
-			|| !Info.ResizeParams.AllowClipping.Get(FMenuEntryResizeParams::DefaultAllowClipping))
-		{
-			WidthOfAllChildrenWhenWrapButtonIsNeeded += Info.Width;
-		}
 
 		// Find the combined width of widgets that should never clip.
 		if (!Info.ResizeParams.AllowClipping.Get(FMenuEntryResizeParams::DefaultAllowClipping))
@@ -44,7 +35,6 @@ void PrioritizedResize(
 	}
 
 	const bool bNeedsClipping = WidthOfAllChildren > InAllottedWidth;
-	const bool bNeedsWrapButton = WidthOfAllChildrenWhenWrapButtonIsNeeded > InAllottedWidth;
 
 	// Early out if we don't need to clip.
 	if (!bNeedsClipping)
@@ -52,6 +42,15 @@ void PrioritizedResize(
 		return;
 	}
 
+	// Propagate the resize parameter's visibility overflow to the clipping info.
+	for (UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+	{
+		Info.bAppearsInOverflow = Info.ResizeParams.VisibleInOverflow.Get(FMenuEntryResizeParams::DefaultVisibleInOverflow);
+	}
+
+	const double PaddedWidthOfWrapButton = InWrapButtonWidth + InWrapButtonPadding.Left + InWrapButtonPadding.Right;
+
+	bool bNeedsWrapButton = false;
 	// Clip widgets in priority order.
 	{
 		// Construct a priority-sorted array of pointers into the clipping infos. Work on this copy
@@ -73,30 +72,44 @@ void PrioritizedResize(
 		// once their combined width is larger than our allotted width. Start counting at the width required by
 		// non-clipping widgets to make sure we start clipping clippable widgets immediately once non-clippable widths
 		// and the accumulator sum up to our allotted width.
+		//
+		// If we find that we need a wrap button, restart the clipping loop and include the width of the warp button in
+		// the initial accumulator width.
+		for (int32 NumClippingAttemptsLeft = 1; NumClippingAttemptsLeft > 0; --NumClippingAttemptsLeft)
 		{
 			double WidthAccumulator = NonClippingWidgetWidths;
 			// If we need a wrap button, clip widgets as if the wrap button is already taking up space.
 			if (bNeedsWrapButton)
 			{
-				WidthAccumulator += InWrapButtonWidth + InWrapButtonPadding.Left + InWrapButtonPadding.Right;
+				WidthAccumulator += PaddedWidthOfWrapButton;
 			}
 
-			for (UE::Slate::FClippingInfo* Info : PrioritySortedClippingInfos)
+			for (int32 InfoIndex = 0; InfoIndex < PrioritySortedClippingInfos.Num(); ++InfoIndex)
 			{
+				UE::Slate::FClippingInfo& Info = *PrioritySortedClippingInfos[InfoIndex];
+
 				// Don't clip non-clipping widgets and also don't count their width, we've already done that above.
-				if (!Info->ResizeParams.AllowClipping.Get(FMenuEntryResizeParams::DefaultAllowClipping))
+				if (!Info.ResizeParams.AllowClipping.Get(FMenuEntryResizeParams::DefaultAllowClipping))
 				{
 					continue;
 				}
 
-				WidthAccumulator += Info->Width;
+				WidthAccumulator += Info.Width;
 
 				// We are wider than our allotted width, so mark this widget for clipping.
 				if (WidthAccumulator > InAllottedWidth)
 				{
-					Info->bWasClipped = true;
-					Info->bAppearsInOverflow =
-						Info->ResizeParams.VisibleInOverflow.Get(FMenuEntryResizeParams::DefaultVisibleInOverflow);
+					Info.bWasClipped = true;
+
+					// If this widget appears in an overflow menu, but we haven't taken the wrap button width
+					// into account, we need to restart the clipping loop and do it over again while taking the wrap button width into account.
+					if (Info.bAppearsInOverflow && !bNeedsWrapButton)
+					{
+						bNeedsWrapButton = true;
+
+						++NumClippingAttemptsLeft;
+						break;
+					}
 				}
 			}
 		}
@@ -122,8 +135,8 @@ void PrioritizedResize(
 		Info.X -= WidthOfRemovedWidgets;
 	}
 
-	// Here we want to EXPAND again to fill up the whole post-clip toolbar if possible. The reason is because we've
-	// reduced the width of the toolbar in "integer steps", i.e. by clipping whole widgets, and in general we'll have
+	// Here we want to EXPAND again to fill up the whole post-clip toolbar if possible. The reason is we've reduced
+	// the width of the toolbar in "integer steps", i.e. by clipping whole widgets, and in general we'll have
 	// some slack space left.
 	//
 	// An example of widgets to expand are variable-sized spacers that were previously shrunk to make things fit.
@@ -141,11 +154,11 @@ void PrioritizedResize(
 		if (NumStretchWidgets > 0)
 		{
 			// Distribute our extra space to our stretching children.
-			const double ExtraSpace =
-				InAllottedWidth - WidthOfAllChildren
-				- (bNeedsWrapButton ? InWrapButtonWidth + InWrapButtonPadding.Left + InWrapButtonPadding.Right : 0.0)
-				+ WidthOfRemovedWidgets;
+			const double ExtraSpace = InAllottedWidth - WidthOfAllChildren
+									- (bNeedsWrapButton ? PaddedWidthOfWrapButton : 0.0) + WidthOfRemovedWidgets;
 			const double ExtraSpacePerStretchChild = ExtraSpace / NumStretchWidgets;
+
+			if (ExtraSpace > 0.0)
 			{
 				double StretchSpaceAdded = 0.0;
 				for (UE::Slate::FClippingInfo& Info : InOutClippingInfos)
@@ -219,7 +232,6 @@ void PrioritizedResize(
 			OutWrapButtonX = InAllottedWidth - InWrapButtonWidth - InWrapButtonPadding.Right;
 		}
 
-		const double PaddedWidthOfWrapButton = InWrapButtonWidth + InWrapButtonPadding.Left + InWrapButtonPadding.Right;
 		for (int32 Index = IndexFromWhichToPushToTheRight; !NonClippedInfos.IsEmpty() && Index < NonClippedInfos.Num();
 			 ++Index)
 		{
@@ -298,7 +310,7 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 
 	for (const UE::Slate::FClippingInfo& Info : ClippingInfos)
 	{
-		if (Info.bAppearsInOverflow)
+		if (Info.bWasClipped && Info.bAppearsInOverflow)
 		{
 			ClippedWidgets.Add(Info.Widget.ToWeakPtr());
 		}

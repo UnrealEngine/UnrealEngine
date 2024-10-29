@@ -65,6 +65,8 @@ public:
 
 	/** Optional override placement to customize menu placement once opened via e.g. a toolbar menu button */
 	TAttribute<EMenuPlacement> PlacementOverride;
+
+	FMenuEntryResizeParams ResizeParams;
 };
 
 

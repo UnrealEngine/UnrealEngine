@@ -113,9 +113,8 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing with constrained size and two wid
 	const FMargin WrapButtonPadding = FMargin(4.0f, 0);
 	constexpr int32 WrapButtonIndex = -1;
 	TArray<UE::Slate::FClippingInfo> InOutClippingInfos = {
-		UE::Slate::FClippingInfo{ .ResizeParams = FMenuEntryResizeParams{ .AllowClipping = true }, .X = 0.0,  .Width = 50.0 },
-		UE::Slate::FClippingInfo{
-								  .ResizeParams = FMenuEntryResizeParams{ .AllowClipping = false }, .X = 50.0, .Width = 50.0 },
+		UE::Slate::FClippingInfo{ .ResizeParams = FMenuEntryResizeParams{ .AllowClipping = true },  .X = 0.0,  .Width = 50.0 },
+		UE::Slate::FClippingInfo{ .ResizeParams = FMenuEntryResizeParams{ .AllowClipping = false }, .X = 50.0, .Width = 50.0 },
 	};
 	double WrapButtonX = 0.0;
 
@@ -130,7 +129,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing with constrained size and two wid
 TEST_CASE("Runtime::Slate::PrioritizedResizing superfluous space after clipping is distributed to stretching widgets", "[Slate]")
 {
 	constexpr double WrapButtonWidth = 0.0;
-	const FMargin WrapButtonPadding = FMargin(0.0f, 0);
+	const FMargin WrapButtonPadding = FMargin(0);
 	constexpr int32 WrapButtonIndex = -1;
 	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
 		UE::Slate::FClippingInfo{ .X = 0.0, .Width = 50.0 },
@@ -198,7 +197,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing superfluous space after clipping 
 TEST_CASE("Runtime::Slate::PrioritizedResizing all superfluous space is eaten by stretching widgets", "[Slate]")
 {
 	constexpr double WrapButtonWidth = 0.0;
-	const FMargin WrapButtonPadding = FMargin(0.0f, 0);
+	const FMargin WrapButtonPadding = FMargin(0);
 	constexpr int32 WrapButtonIndex = -1;
 	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
 		UE::Slate::FClippingInfo{ .X = 0.0, .Width = 50.0 },
@@ -233,7 +232,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing all superfluous space is eaten by
 TEST_CASE("Runtime::Slate::PrioritizedResizing sorts zero-width widgets identical to input regardless of clipping priority", "[Slate]")
 {
 	constexpr double WrapButtonWidth = 0.0;
-	const FMargin WrapButtonPadding = FMargin(0.0f, 0);
+	const FMargin WrapButtonPadding = FMargin(0);
 	constexpr int32 WrapButtonIndex = -1;
 
 	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
@@ -244,7 +243,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing sorts zero-width widgets identica
 	};
 	double WrapButtonX = 0.0;
 
-	SECTION("When size is contrained")
+	SECTION("When size is constrained")
 	{
 		constexpr double AllottedWidth = 50.0;
 
@@ -266,7 +265,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing sorts zero-width widgets identica
 TEST_CASE("Runtime::Slate::PrioritizedResizing positions a wrap button at index 1 snugly", "[Slate]")
 {
 	constexpr double WrapButtonWidth = 40;
-	const FMargin WrapButtonPadding = FMargin(0.0f, 0);
+	const FMargin WrapButtonPadding = FMargin(0);
 	constexpr int32 WrapButtonIndex = 1;
 
 	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
@@ -277,7 +276,7 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing positions a wrap button at index 
 	};
 	double WrapButtonX = 0.0;
 
-	SECTION("When size is contrained")
+	SECTION("When size is constrained")
 	{
 		constexpr double AllottedWidth = 190;
 
@@ -298,6 +297,299 @@ TEST_CASE("Runtime::Slate::PrioritizedResizing positions a wrap button at index 
 
 			CHECK(InOutClippingInfos[2].X == 140);
 			CHECK(InOutClippingInfos[2].Width == 50);
+		}
+	}
+}
+
+TEST_CASE("Runtime::Slate::PrioritizedResizing adds wrap button when needed", "[Slate]")
+{
+	constexpr double WrapButtonWidth = 40;
+	const FMargin WrapButtonPadding = FMargin(0);
+	constexpr int32 WrapButtonIndex = 1;
+
+	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
+		UE::Slate::FClippingInfo{ .X = 0, .Width = 50 },
+		UE::Slate::FClippingInfo{ .X = 50, .Width = 50, .ResizeParams = { .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 100, .Width = 50, .ResizeParams = { .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 150, .Width = 50 },
+	};
+	double WrapButtonX = 0.0;
+
+	SECTION("When size is constrained")
+	{
+		constexpr double AllottedWidth = 190;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		SECTION("The non-right-most widgets are not clipped")
+		{
+			CHECK(InOutClippingInfos[0].bWasClipped == false);
+			CHECK(InOutClippingInfos[1].bWasClipped == false);
+			CHECK(InOutClippingInfos[2].bWasClipped == false);
+		}
+
+		SECTION("The right-most widget is clipped")
+		{
+			CHECK(InOutClippingInfos[3].bWasClipped == true);
+		}
+
+		SECTION("The wrap button is positioned")
+		{
+			CHECK(WrapButtonX == 50);
+		}
+	}
+}
+
+TEST_CASE("Runtime::Slate::PrioritizedResizing with complex set of entries", "[Slate]")
+{
+	constexpr double WrapButtonWidth = 40;
+	const FMargin WrapButtonPadding = FMargin(0);
+	constexpr int32 WrapButtonIndex = 1;
+
+	// clang-format off
+	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
+		UE::Slate::FClippingInfo{ .X =   0, .Width = 50, .ResizeParams = { .ClippingPriority = 1000 } },
+		UE::Slate::FClippingInfo{ .X =  50, .Width = 50, .ResizeParams = { .ClippingPriority =  500, .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 100, .Width = 50, .ResizeParams = { .ClippingPriority =  500, .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 150, .Width = 50, .ResizeParams = { .ClippingPriority =  800 } },
+		UE::Slate::FClippingInfo{ .X = 200, .Width = 50, .ResizeParams = { .ClippingPriority =  400, .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 250, .Width = 50, .ResizeParams = { .ClippingPriority =  400, .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 300, .Width = 50, .bIsStretchable = true, .ResizeParams = { .AllowClipping = false } },
+		UE::Slate::FClippingInfo{ .X = 350, .Width = 50, .ResizeParams = { .ClippingPriority = 1000, .VisibleInOverflow = false } },
+		UE::Slate::FClippingInfo{ .X = 400, .Width = 50, .ResizeParams = { .AllowClipping = false } },
+		UE::Slate::FClippingInfo{ .X = 450, .Width = 50, .ResizeParams = { .VisibleInOverflow = false, .AllowClipping = false } },
+	};
+	// clang-format on
+	double WrapButtonX = -1.0;
+
+	GIVEN("Size is not constrained")
+	{
+		constexpr double AllottedWidth = 501;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("No widgets are clipped")
+		{
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				CHECK(Info.bWasClipped == false);
+			}
+		}
+
+		THEN("The wrap button is not placed")
+		{
+			CHECK(WrapButtonX < 0.0);
+		}
+	}
+
+	GIVEN("Size is constrained by one pixel")
+	{
+		constexpr double AllottedWidth = 499;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("The right-most of the lowest priority entries is clipped")
+		{
+			CHECK(InOutClippingInfos[5].bWasClipped == true);
+		}
+
+		THEN("Only one entry is clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 1);
+		}
+
+		THEN("The wrap button is not placed")
+		{
+			CHECK(WrapButtonX < 0.0);
+		}
+	}
+
+	GIVEN("Size is constrained by a little more than one button width")
+	{
+		constexpr double AllottedWidth = 445;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("Two entries are clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 2);
+		}
+
+		THEN("The wrap button is not placed")
+		{
+			CHECK(WrapButtonX < 0.0);
+		}
+	}
+
+	GIVEN("Size is constrained by a little more than two button widths")
+	{
+		constexpr double AllottedWidth = 395;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("Three entries are clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 3);
+		}
+
+		THEN("The wrap button is not placed")
+		{
+			CHECK(WrapButtonX < 0.0);
+		}
+	}
+
+	GIVEN("Size is constrained by a little more three button widths")
+	{
+		constexpr double AllottedWidth = 345;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("Four entries are clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 4);
+		}
+
+		THEN("The wrap button is not placed")
+		{
+			CHECK(WrapButtonX < 0.0);
+		}
+	}
+}
+
+TEST_CASE("Runtime::Slate::PrioritizedResizing takes the wrapping button width into account", "[Slate]")
+{
+	constexpr double WrapButtonWidth = 40.0;
+	const FMargin WrapButtonPadding = FMargin(3.0f, 0);
+	constexpr int32 WrapButtonIndex = -2;
+
+	const TArray<UE::Slate::FClippingInfo> OriginalClippingInfos = {
+		UE::Slate::FClippingInfo{ .X = 0,   .Width = 70 },
+		UE::Slate::FClippingInfo{ .X = 70,  .Width = 70 },
+		UE::Slate::FClippingInfo{ .X = 140, .Width = 70 },
+		UE::Slate::FClippingInfo{ .X = 210, .Width = 70 },
+	};
+	double WrapButtonX = -1.0;
+
+	GIVEN("Size is constrained by a few pixels")
+	{
+		constexpr double AllottedWidth = 274.0;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("The wrapping button is placed")
+		{
+			// Position + Left padding
+			CHECK(WrapButtonX == 140 + 3);
+		}
+
+		THEN("The last widget is clipped")
+		{
+			CHECK(InOutClippingInfos[3].bWasClipped);
+		}
+
+		THEN("Only one widget is clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 1);
+		}
+	}
+
+	GIVEN("Size is constrained enough so the wrap button will force another widget to clip")
+	{
+		constexpr double AllottedWidth = 230.0;
+
+		TArray<UE::Slate::FClippingInfo> InOutClippingInfos = OriginalClippingInfos;
+		UE::Slate::PrioritizedResize(
+			AllottedWidth, WrapButtonWidth, WrapButtonPadding, WrapButtonIndex, InOutClippingInfos, WrapButtonX
+		);
+
+		THEN("The wrapping button is placed")
+		{
+			// Position + Left padding
+			CHECK(WrapButtonX == 70 + 3);
+		}
+
+		THEN("The second last widget is clipped")
+		{
+			CHECK(InOutClippingInfos[2].bWasClipped);
+		}
+
+		THEN("The last widget is clipped")
+		{
+			CHECK(InOutClippingInfos[3].bWasClipped);
+		}
+
+		THEN("Two widgets are clipped")
+		{
+			int32 NumClipped = 0;
+			for (const UE::Slate::FClippingInfo& Info : InOutClippingInfos)
+			{
+				if (Info.bWasClipped)
+				{
+					++NumClipped;
+				}
+			}
+			CHECK(NumClipped == 2);
 		}
 	}
 }

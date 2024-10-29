@@ -1469,7 +1469,6 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 		const TTuple<UToolMenu*, FToolMenuEntry*, FName> SubMenuBlock = SubMenuBlocks.Pop(EAllowShrinking::No);
 		UToolMenu* const SubMenu = SubMenuBlock.Get<0>();
 		FToolMenuEntry* const Block = SubMenuBlock.Get<1>();
-		const FName SectionName = SubMenuBlock.Get<2>();
 
 		// Keep track of how many blocks we've visited to ensure we don't loop indefinitely.
 		if (++NumIterations > 5000)
@@ -1602,14 +1601,18 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 			);
 
 			const FName UnsetExtensionHook = NAME_None;
-			ToolBarBuilder.AddSeparator(UnsetExtensionHook, VisibilityOverride);
+
+			FMenuEntryResizeParams ResizeParams;
+			ResizeParams.VisibleInOverflow = false;
+
+			ToolBarBuilder.AddSeparator(UnsetExtensionHook, VisibilityOverride, ResizeParams);
 			bHasRaisedEntrySinceLastSeparator = false;
 		}
 
 		// Make sure we actually add the entry if the reason we added a separator above was that the section names changed.
 		if (Entry->Type != EMultiBlockType::Separator)
 		{
-			const bool bRaiseToTopLevel = true;
+			constexpr bool bRaiseToTopLevel = true;
 			PopulateToolBarBuilderWithEntry(ToolBarBuilder, SubMenu, *Entry, bRaiseToTopLevel);
 			bHasRaisedEntrySinceLastSeparator = true;
 
@@ -1647,6 +1650,10 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 			}
 		);
 
+		FMenuEntryResizeParams ResizeParams;
+		// Never show spacers in overflow menus.
+		ResizeParams.VisibleInOverflow = false;
+
 		const FToolBarStyle ToolbarStyle = ParentMenu->StyleSet->GetWidgetStyle<FToolBarStyle>(ParentMenu->StyleName);
 		ToolBarBuilder.AddWidget(
 			SNew(SSpacer).Size(FVector2D(ToolbarStyle.RaisedChildrenRightPadding, 0)),
@@ -1654,7 +1661,8 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 			TutorialHighlightName,
 			bSearchable,
 			CustomMenuDelegate,
-			SpacerVisibilityOverride
+			SpacerVisibilityOverride,
+			ResizeParams
 		);
 	}
 }
@@ -1734,6 +1742,12 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		ToolbarLabelOverride = FText();
 	}
 
+	FMenuEntryResizeParams ActualResizeParams = Block.ToolBarData.ResizeParams;
+	if (bIsRaisingToTopLevel && !Block.ToolBarData.ResizeParams.VisibleInOverflow.IsSet())
+	{
+		ActualResizeParams.VisibleInOverflow = false;
+	}
+
 	if (Block.Type == EMultiBlockType::ToolBarButton || (Block.Type == EMultiBlockType::MenuEntry && !Block.IsSubMenu()))
 	{
 		if (Block.Command.IsValid() && !Block.IsCommandKeybindOnly())
@@ -1761,7 +1775,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.TutorialHighlightName,
 				FNewMenuDelegate(),
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				ActualResizeParams
 			);
 
 			if (bPopCommandList)
@@ -1782,7 +1797,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.UserInterfaceActionType,
 				Block.TutorialHighlightName,
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				ActualResizeParams
 			);
 		}
 		else
@@ -1796,7 +1812,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.UserInterfaceActionType,
 				Block.TutorialHighlightName,
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				ActualResizeParams
 			);
 		}
 
@@ -1815,7 +1832,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				VisibilityOverride,
 				ToolbarLabelOverride,
 				Block.ToolBarData.PlacementOverride,
-				Block.UserInterfaceActionType
+				Block.UserInterfaceActionType,
+				ActualResizeParams
 			);
 		}
 	}
@@ -1837,7 +1855,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				VisibilityOverride,
 				ToolbarLabelOverride,
 				Block.ToolBarData.PlacementOverride,
-				Block.UserInterfaceActionType
+				Block.UserInterfaceActionType,
+				ActualResizeParams
 			);
 		}
 		else
@@ -1863,7 +1882,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				VisibilityOverride,
 				ToolbarLabelOverride,
 				Block.ToolBarData.PlacementOverride,
-				Block.UserInterfaceActionType
+				Block.UserInterfaceActionType,
+				ActualResizeParams
 			);
 
 			// Also add any top-level flagged children to the toolbar.
@@ -1967,7 +1987,18 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 			StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_StretchContent;
 			StyleParams.MinSize = 0.5f;
 
-			ToolBarBuilder.AddWidget(SNew(SSpacer), StyleParams, NAME_None, true, {});
+			FMenuEntryResizeParams ResizeParams;
+			// Never show spacers in overflow menus.
+			ResizeParams.VisibleInOverflow = false;
+			// Prevent our spacers from overflowing. This will keep them in the toolbar, but they will still shrink so
+			// overflow of other entries will not be affected. What will be affected, however, is stretching of the
+			// toolbar after entries have been clipped. By keeping the stretchers in the toolbar, we can grow them to
+			// fill up any space left over when a widget is clipped.
+			ResizeParams.AllowClipping = false;
+
+			ToolBarBuilder.AddWidget(
+				SNew(SSpacer), StyleParams, NAME_None, false, FNewMenuDelegate(), TAttribute<EVisibility>(), ResizeParams
+			);
 		}
 
 		// Keep track if this is the first section we're adding for the CurrentAlignment. Make an exception if the
