@@ -18,8 +18,10 @@ class UReplicationSystem;
 
 #if UE_NET_ENABLE_READ_JOURNAL
 	#define UE_ADD_READ_JOURNAL_ENTRY(SerializationContext, X) SerializationContext.AddReadJournalEntry(X);
+	#define UE_RESET_READ_JOURNAL(SerializationContext) SerializationContext.ResetReadJournal();
 #else
 	#define UE_ADD_READ_JOURNAL_ENTRY(...)
+#define UE_RESET_READ_JOURNAL(...)
 #endif
 
 namespace UE::Net

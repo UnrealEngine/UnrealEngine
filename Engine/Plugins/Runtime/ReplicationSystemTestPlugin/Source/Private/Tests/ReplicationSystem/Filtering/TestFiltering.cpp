@@ -3120,13 +3120,13 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LotsOfObjectsCanBeFilteredOutViaHyste
 	for (uint32 It = 0; It < HighObjectCount; ++It)
 	{
 		Server->UpdateAndSend({ Client });
-		if (Client->GetReplicationBridge()->GetReplicatedObject(ServerObjects[HighObjectCount - 1]->NetRefHandle) != nullptr)
+		if (Client->IsResolvableNetRefHandle(ServerObjects[HighObjectCount - 1]->NetRefHandle))
 		{
 			bAllObjectsCreated = true;
 
 			for (const UReplicatedTestObject* ServerObject : ServerObjects)
 			{
-				if (Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) == nullptr)
+				if (!Client->IsResolvableNetRefHandle(ServerObject->NetRefHandle))
 				{
 					bAllObjectsCreated = false;
 					break;
@@ -3144,14 +3144,20 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LotsOfObjectsCanBeFilteredOutViaHyste
 
 	SetDynamicFilterStatus(ENetFilterStatus::Disallow);
 
-	// Send and deliver packet. Need to update twice to have the objects filtered out.
+	// Send and deliver packet. Need to update a couple of times to have the objects filtered out.
 	Server->UpdateAndSend({ Client });
-	Server->UpdateAndSend({ Client });
+	for (uint32 It = 0; It < HighObjectCount; ++It)
+	{
+		if (!Server->UpdateAndSend({ Client }))
+		{
+			break;
+		}
+	}
 
 	// All client objects should be destroyed
 	for (const UReplicatedTestObject* ServerObject : ServerObjects)
 	{
-		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+		UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObject->NetRefHandle));
 	}
 }
 

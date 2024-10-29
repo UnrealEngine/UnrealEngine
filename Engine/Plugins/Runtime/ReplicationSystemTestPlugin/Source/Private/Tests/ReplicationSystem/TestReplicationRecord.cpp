@@ -8,7 +8,7 @@ namespace UE::Net::Private
 {
 
 static constexpr FReplicationRecord::ReplicationRecordIndex InvalidReplicationRecordIndex = FReplicationRecord::InvalidReplicationRecordIndex;
-static constexpr FReplicationRecord::ReplicationRecordIndex ReplicationRecordIndexMask = FReplicationRecord::ReplicationRecordIndexMask;
+static constexpr FReplicationRecord::ReplicationRecordIndex MaxReplicationRecordCount = FReplicationRecord::MaxReplicationRecordCount;
 
 UE_NET_TEST(ReplicationRecord, ResetRecordList)
 {
@@ -40,15 +40,15 @@ UE_NET_TEST(ReplicationRecord, PushInfoAndAddToList)
 	UE_NET_ASSERT_EQ(0U, (uint32)List.FirstRecordIndex);
 
 	// Iterate over entries from start to end
-	uint16 CurrentIndex = List.FirstRecordIndex;
-	uint16 CurrentExpectedIndex = 0;
+	FReplicationRecord::ReplicationRecordIndex CurrentIndex = List.FirstRecordIndex;
+	FReplicationRecord::ReplicationRecordIndex CurrentExpectedIndex = 0;
 	
 	while (CurrentIndex != InvalidReplicationRecordIndex)
 	{
 		UE_NET_ASSERT_EQ(CurrentExpectedIndex, CurrentIndex);
 
 		const FReplicationRecord::FRecordInfo* CurrentRecordInfo = ReplicationRecord.GetInfoForIndex(CurrentIndex);
-		UE_NET_ASSERT_TRUE(CurrentRecordInfo != nullptr);
+		UE_NET_ASSERT_NE(CurrentRecordInfo, nullptr);
 
 		CurrentIndex = CurrentRecordInfo->NextIndex;
 		++CurrentExpectedIndex;
@@ -100,7 +100,7 @@ UE_NET_TEST(ReplicationRecord, TestMaxCapacityAndWraparound)
 	ReplicationRecord.ResetList(List);
 
 	// Insert entries in list to max capacity
-	const uint32 InfoCount = ReplicationRecordIndexMask + 1;
+	const uint32 InfoCount = MaxReplicationRecordCount;
 	for (uint32 It = 0; It < InfoCount; ++It)
 	{
 		FReplicationRecord::FRecordInfo Info;
@@ -108,13 +108,13 @@ UE_NET_TEST(ReplicationRecord, TestMaxCapacityAndWraparound)
 		ReplicationRecord.PushInfoAndAddToList(List, Info);
 	}
 
-	UE_NET_ASSERT_EQ(ReplicationRecordIndexMask, List.LastRecordIndex);
-	UE_NET_ASSERT_EQ(0U, (uint32)List.FirstRecordIndex);
+	UE_NET_ASSERT_EQ((uint32)List.LastRecordIndex, MaxReplicationRecordCount - 1U);
+	UE_NET_ASSERT_EQ((uint32)List.FirstRecordIndex, 0U);
 
 	// Pop one so we can test wraparound
 	ReplicationRecord.PopInfoAndRemoveFromList(List);
 	
-	UE_NET_ASSERT_EQ(1U, (uint32)ReplicationRecord.GetFrontIndex());
+	UE_NET_ASSERT_EQ((uint32)ReplicationRecord.GetFrontIndex(), 1U);
 
 	// Push one more
 	FReplicationRecord::FRecordInfo Info;
@@ -125,7 +125,7 @@ UE_NET_TEST(ReplicationRecord, TestMaxCapacityAndWraparound)
 
 	// Access Last pushed entry and verify that it points to what we expect
 	FReplicationRecord::FRecordInfo* LastInfo = ReplicationRecord.GetInfoForIndex(List.LastRecordIndex);
-	UE_NET_ASSERT_TRUE(LastInfo != nullptr);
+	UE_NET_ASSERT_NE(LastInfo, nullptr);
 	UE_NET_ASSERT_EQ(InvalidReplicationRecordIndex, LastInfo->NextIndex);
 }
 

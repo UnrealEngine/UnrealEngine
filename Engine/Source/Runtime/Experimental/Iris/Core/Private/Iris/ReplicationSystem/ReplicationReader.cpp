@@ -25,6 +25,7 @@
 #include "HAL/IConsoleManager.h"
 #include "UObject/Class.h"
 #include "Algo/RemoveIf.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #if UE_NET_ENABLE_REPLICATIONREADER_LOG
@@ -166,6 +167,7 @@ struct FReplicationReader::FDispatchObjectInfo
 	uint32 bDestroy : 1 = false;
 	uint32 bTearOff : 1 = false;
 	uint32 bDeferredEndReplication : 1 = false;
+	uint32 bProcessEndReplicationForHierarchy : 1 = false;
 	uint32 bShouldCallSubObjectCreatedFromReplication : 1 = false;
 	uint32 bDynamicObjectCreated : 1 = false;
 };
@@ -377,72 +379,177 @@ FNetRefHandle FReplicationReader::ReadNetRefHandleId(FNetSerializationContext& C
 uint32 FReplicationReader::ReadObjectsPendingDestroy(FNetSerializationContext& Context)
 {
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
+	const bool bReadbjectsAndSubObjectsIndividually = Reader.ReadBool();
+	if (bReadbjectsAndSubObjectsIndividually)
+	{
+		return ReadObjectsAndSubObjectsPendingDestroy(Context);
+	}
+	else
+	{
+		return ReadRootObjectsPendingDestroy(Context);
+	}
+}
 
-	UE_NET_TRACE_SCOPE(ObjectsPendingDestroy, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+uint32 FReplicationReader::ReadObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context)
+{
+	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
+
+	UE_NET_TRACE_SCOPE(ObjectsAndSubObjectsPendingDestroy, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
 	// Read how many destroyed objects we have
-	const uint32 ObjectsToRead = Reader.ReadBits(16);
+	constexpr uint32 DestroyObjectBitCount = 16U;
+	constexpr uint32 MaxDestroyObjectCount = (1U << DestroyObjectBitCount) - 1U;
+	const uint32 ObjectsToRead = Reader.ReadBits(DestroyObjectBitCount);
 	
-	if (!Context.HasErrorOrOverflow())
+	if (Context.HasErrorOrOverflow())
 	{
-		const bool bHasPendingBatches = PendingBatches.GetHasPendingBatches();
+		return 0;
+	}
+
+	const bool bHasPendingBatches = PendingBatches.GetHasPendingBatches();
 	
-		for (uint32 It = 0; It < ObjectsToRead; ++It)
+	for (uint32 It = 0; It < ObjectsToRead; ++It)
+	{
+		UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+		FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
+		FNetRefHandle SubObjectRootOrHandle = IncompleteHandle;
+		if (Reader.ReadBool())
 		{
-			UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+			SubObjectRootOrHandle = ReadNetRefHandleId(Context, Reader);
+		}
+		const bool bShouldDestroyInstance = Reader.ReadBool();
+		if (Context.HasErrorOrOverflow())
+		{
+			break;
+		}
 
-			FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
-			FNetRefHandle SubObjectRootOrHandle = IncompleteHandle;
-			if (Reader.ReadBool())
-			{
-				SubObjectRootOrHandle = ReadNetRefHandleId(Context, Reader);
-			}
-			const bool bShouldDestroyInstance = Reader.ReadBool();
-			if (Context.HasErrorOrOverflow())
-			{
-				break;
-			}
+		if (FPendingBatchData* PendingBatchData = bHasPendingBatches ? PendingBatches.Find(SubObjectRootOrHandle) : nullptr)
+		{
+			// We expect end replication requests for subobjects too so we should only handle one object at a time.
+			constexpr bool bShouldProcessHierarchy = false;
+			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, bShouldProcessHierarchy, IncompleteHandle);
+			continue;
+		}
 
-			if (FPendingBatchData* PendingBatchData = bHasPendingBatches ? PendingBatches.Find(SubObjectRootOrHandle) : nullptr)
+		{
+			// Resolve handle and destroy using bridge
+			const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
+			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
 			{
-				EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, IncompleteHandle);
-				continue;
-			}
+				UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
 
-			{
-				// Resolve handle and destroy using bridge
-				const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
-				if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+				// Defer EndReplication until after applying state data
+				if (bDeferEndReplication)
 				{
-					UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
+					FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
 
-					// Defer EndReplication until after applying state data
-					if (bDeferEndReplication)
-					{
-						FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
+					Info.bDestroy = bShouldDestroyInstance;
+					Info.bTearOff = false;
+					Info.bDeferredEndReplication = true;
+					Info.InternalIndex = InternalIndex;
+					Info.bIsInitialState = 0U;
+					Info.bHasState = 0U;
+					Info.bHasAttachments = 0U;
+					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
 
-						Info.bDestroy = bShouldDestroyInstance;
-						Info.bTearOff = false;
-						Info.bDeferredEndReplication = true;
-						Info.InternalIndex = InternalIndex;
-						Info.bIsInitialState = 0U;
-						Info.bHasState = 0U;
-						Info.bHasAttachments = 0U;
-						Info.bShouldCallSubObjectCreatedFromReplication = 0U;
-
-						// Mark for dispatch
-						ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
-					}
-					else
-					{
-						EndReplication(InternalIndex, false, bShouldDestroyInstance);
-					}
+					// Mark for dispatch
+					ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
 				}
 				else
 				{
-					// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
-					UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object with %s (This can occur if the server sends destroy for an object that has not yet been confirmed as created)"), *IncompleteHandle.ToString());
+					EndReplication(InternalIndex, false, bShouldDestroyInstance);
 				}
+			}
+			else
+			{
+				// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
+				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object %s. This can occur if the server sends destroy for an object that has not yet been confirmed as created."), *IncompleteHandle.ToString());
+			}
+		}
+	}
+
+	return ObjectsToRead;
+}
+
+uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContext& Context)
+{
+	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
+
+	UE_NET_TRACE_SCOPE(RootObjectsPendingDestroy, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+	// Read how many destroyed objects we have
+	constexpr uint32 DestroyObjectBitCount = 16U;
+	constexpr uint32 MaxDestroyObjectCount = (1U << DestroyObjectBitCount) - 1U;
+	const uint32 ObjectsToRead = Reader.ReadBits(DestroyObjectBitCount);
+	
+	if (Context.HasErrorOrOverflow())
+	{
+		return 0;
+	}
+
+	const bool bHasPendingBatches = PendingBatches.GetHasPendingBatches();
+	
+	for (uint32 It = 0; It < ObjectsToRead; ++It)
+	{
+		UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+		FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
+		const bool bShouldDestroyInstance = Reader.ReadBool();
+		if (Context.HasErrorOrOverflow())
+		{
+			break;
+		}
+
+		if (FPendingBatchData* PendingBatchData = bHasPendingBatches ? PendingBatches.Find(IncompleteHandle) : nullptr)
+		{
+			constexpr bool bShouldProcessHierarchy = true;
+			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, bShouldProcessHierarchy, IncompleteHandle);
+			continue;
+		}
+
+		{
+			// Resolve handle and destroy using bridge
+			const FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
+			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+			{
+				UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
+
+				// Defer EndReplication until after applying state data
+				if (bDeferEndReplication)
+				{
+					FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
+
+					Info.bDestroy = bShouldDestroyInstance;
+					Info.bTearOff = false;
+					Info.bDeferredEndReplication = true;
+					Info.bProcessEndReplicationForHierarchy = true;
+					Info.InternalIndex = InternalIndex;
+					Info.bIsInitialState = 0U;
+					Info.bHasState = 0U;
+					Info.bHasAttachments = 0U;
+					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
+
+					// Mark for dispatch
+					ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
+				}
+				else
+				{
+					constexpr bool bTearOff = false;
+					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
+					for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+					{
+						// End replication for all subobjects and destroy dynamic ones
+						const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
+						const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
+						EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject);
+					}
+				}
+			}
+			else
+			{
+				// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
+				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object %s. This can occur if the server sends destroy for an object that has not yet been confirmed as created."), *IncompleteHandle.ToString());
 			}
 		}
 	}
@@ -996,7 +1103,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	else
 	{
 		bHasErrors = Context.HasErrorOrOverflow();
-		UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject ErrorOrOverFlow after reading object header %s"), *Context.PrintReadJournal())
+		UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject ErrorOrOverFlow after reading object header. Overflow: %c Error: %s Bit stream bits left: %u position: %u %s"), TEXT("YN")[Context.HasError()], ToCStr(Context.GetError().ToString()), Reader.GetBitsLeft(), Reader.GetPosBits(), *Context.PrintReadJournal())
 
 		if (bHasErrors || !IncompleteHandle.IsValid())
 		{
@@ -2192,12 +2299,21 @@ void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Contex
 	{
 		if (Info.bDeferredEndReplication)
 		{
-			// Detach destroy object
+			// Detach and destroy object
 			EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy);
+			if (Info.bProcessEndReplicationForHierarchy)
+			{
+				for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(Info.InternalIndex))
+				{
+					// End replication for all subobjects and destroy dynamic ones
+					const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
+					const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
+					EndReplication(SubObjectIndex, Info.bTearOff, bShouldDestroySubObject);
+				}
+			}
 		}
 	}
 }
-
 
 void FReplicationReader::ReadObjects(FNetSerializationContext& Context, uint32 ObjectBatchCountToRead, uint32 ReadObjectFlags)
 {
@@ -2240,6 +2356,21 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 
 	UE_NET_TRACE_NAMED_SCOPE(HugeObjectTraceScope, HugeObjectState, HugeObjectReader, HugeObjectTraceCollector, ENetTraceVerbosity::Trace);
 
+	ON_SCOPE_EXIT
+	{
+#if UE_NET_TRACE_ENABLED
+		UE_NET_TRACE_EXIT_NAMED_SCOPE(HugeObjectTraceScope);
+
+		// Append huge object state at end of stream.
+		if (FNetTraceCollector* TraceCollector = Context.GetTraceCollector())
+		{
+			FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
+			// Inject after all other trace events
+			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader));
+		}
+#endif
+	};
+
 	// Find out how many objects to read so we can reserve object dispatch infos.
 	FNetObjectBlob::FHeader HugeObjectHeader = {};
 	FNetObjectBlob::DeserializeHeader(HugeObjectSerializationContext, HugeObjectHeader);
@@ -2262,25 +2393,13 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 		Context.SetError(GNetError_BitStreamError);
 		return;
 	}
-
-#if UE_NET_TRACE_ENABLED
-	UE_NET_TRACE_EXIT_NAMED_SCOPE(HugeObjectTraceScope);
-
-	// Append huge object state at end of stream.
-	if (FNetTraceCollector* TraceCollector = Context.GetTraceCollector())
-	{
-		FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
-		// Inject after all other trace events
-		FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader));
-	}
-#endif
 }
 
-bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, FNetRefHandle NetRefHandleToEndReplication)
+bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, bool bShouldProcessHierarchy, FNetRefHandle NetRefHandleToEndReplication)
 {
 	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Handle.ToString());
 		
-	const uint32 MaxNumDataBits = 65U;
+	const uint32 MaxNumDataBits = 66U;
 	const uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
 
 	// Enqueue BatchData
@@ -2297,10 +2416,15 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 	FNetBitStreamWriter Writer;
 	Writer.InitBytes(PendingBatchData->DataChunkStorage.GetData() + DataChunk.StorageOffset, NumDataWords*sizeof(uint32));
 
-	// Write data
+	// Write data to be parsed by ProcessQueuedBatches
 	WriteUint64(&Writer, NetRefHandleToEndReplication.GetId());
 	Writer.WriteBool(bShouldDestroyInstance);
+	Writer.WriteBool(bShouldProcessHierarchy);
 	Writer.CommitWrites();
+	ensure(Writer.GetPosBits() <= MaxNumDataBits);
+	
+	// Set chunk's actual bit count
+	DataChunk.NumBits = Writer.GetPosBits();
 
 	if (Writer.IsOverflown())
 	{
@@ -2361,6 +2485,11 @@ void FReplicationReader::ProcessQueuedBatches()
 		{
 			UE_LOG(LogIris, Verbose, TEXT("ProcessQueuedBatches processing %d queued batches for Handle %s "), PendingBatchData.QueuedDataChunks.Num(), *PendingBatchData.Handle.ToString());
 
+			// Reset for batch
+			Context.ResetErrorContext();
+			UE_RESET_READ_JOURNAL(Context);
+			UE_ADD_READ_JOURNAL_ENTRY(Context, ToCStr(FString::Printf(TEXT("ProcessQueuedBatches for %s"), ToCStr(PendingBatchData.Handle.ToString()))));
+
 			// Process batched data & dispatch data
 			for (const FQueuedDataChunk& CurrentChunk : PendingBatchData.QueuedDataChunks)
 			{
@@ -2373,6 +2502,7 @@ void FReplicationReader::ProcessQueuedBatches()
 					// this can be the batch root or a subobject owned by the batched root.
 					const uint64 NetRefHandleIdToEndReplication = ReadUint64(&Reader);
 					const bool bShouldDestroyInstance = Reader.ReadBool();
+					const bool bShouldProcessHierarchy = Reader.ReadBool();
 					
 					const FNetRefHandle NetRefHandleToEndReplication = FNetRefHandleManager::MakeNetRefHandleFromId(NetRefHandleIdToEndReplication);
 					
@@ -2380,7 +2510,22 @@ void FReplicationReader::ProcessQueuedBatches()
 					const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandleToEndReplication);
 					if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
 					{
-						EndReplication(InternalIndex, false, bShouldDestroyInstance);
+						constexpr bool bTearOff = false;
+						if (bShouldProcessHierarchy)
+						{
+							EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
+							for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+							{
+								// End replication for all subobjects and destroy dynamic ones
+								const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
+								const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
+								EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject);
+							}
+						}
+						else
+						{
+							EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
+						}
 					}
 
 					// Remove from broken list
@@ -2414,14 +2559,15 @@ void FReplicationReader::ProcessQueuedBatches()
 
 				if (Context.HasErrorOrOverflow())
 				{
+						// Log error  if get more incoming data for an object in the broken state we will skip it.
+					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(PendingBatchData.Handle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
+
+					BrokenObjects.AddUnique(PendingBatchData.Handle);
+
 					if (Context.GetError() == GNetError_BrokenNetHandle)
 					{
 						// $TODO: Report this to the server so it knows that the state of data in the batch is unknown
 
-						// Log error and try to recover, if get more incoming data for an object in the broken state we will skip it.
-						UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data"), ToCStr(PendingBatchData.Handle.ToString()));
-					
-						BrokenObjects.AddUnique(PendingBatchData.Handle);
 
 						Context.ResetErrorContext();
 					}

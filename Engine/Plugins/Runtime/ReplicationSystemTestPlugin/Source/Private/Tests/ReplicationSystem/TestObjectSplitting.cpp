@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
+#include "Iris/ReplicationSystem/ReplicationRecord.h"
+#include "Misc/ScopeExit.h"
 #include "NetBlob/NetBlobTestFixture.h"
 #include "NetBlob/MockNetBlob.h"
 #include "NetBlob/MockNetObjectAttachment.h"
@@ -1145,6 +1148,62 @@ UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, TestDependentObjectCannotBeDestroye
 	// Make sure the dependent object was destroyed.
 	const UTestReplicatedIrisObject* ClientDependentObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerDependentObject->NetRefHandle));
 	UE_NET_ASSERT_EQ(ClientDependentObject, nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FSplitObjectTestFixture, TestHugeObjectCanBeSentDuringReplicationRecordStarvation)
+{
+	IConsoleVariable* CVarReplicationRecordStarvationThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.ReplicationWriterReplicationRecordStarvationThreshold"));
+	UE_NET_ASSERT_NE(CVarReplicationRecordStarvationThreshold, nullptr);
+	UE_NET_ASSERT_TRUE(CVarReplicationRecordStarvationThreshold->IsVariableInt());
+	const int32 PrevReplicationRecordStarvationThreshold = CVarReplicationRecordStarvationThreshold->GetInt();
+	ON_SCOPE_EXIT
+	{
+		CVarReplicationRecordStarvationThreshold->Set(PrevReplicationRecordStarvationThreshold, ECVF_SetByCode);
+	};
+	
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Set starvation threshold to highest possible
+	CVarReplicationRecordStarvationThreshold->Set(FReplicationRecord::MaxReplicationRecordCount, ECVF_SetByCode);
+
+	// Consume a few ReplicationRecords to enter starvation
+	for (int It : {0, 1, 2})
+	{
+		Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	}
+
+	// Create huge object so that the ReplicationWriter will use the huge object path.
+	UTestReplicatedIrisObject* ServerHugeObject = CreateHugeObject(Server);
+
+	// Write packet
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	for (uint32 RetryIt = 0; RetryIt != HugeObjectMaxNetTickCountToArrive; ++RetryIt)
+	{
+		Server->PreSendUpdate();
+		const bool bPacketWasWritten = Server->SendUpdate(Client->ConnectionIdOnServer, TEXT("Create HugeObject"));
+		Server->PostSendUpdate();
+		if (!bPacketWasWritten)
+		{
+			break;
+		}
+	}
+
+	// Deliver object creation packets
+	{
+		const auto& ConnectionInfo = Server->GetConnectionInfo(Client->ConnectionIdOnServer);
+		const SIZE_T PacketCount = ConnectionInfo.WrittenPackets.Count();
+		for (SIZE_T PacketIt = 0; PacketIt != PacketCount; ++PacketIt)
+		{
+			Server->DeliverTo(Client, DeliverPacket);
+		}
+	}
+
+	// The huge object should have been delivered despite the ReplicationRecord starvation
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerHugeObject->NetRefHandle));
 }
 
 // Below test will fail as we only have a special path for reliable attachments for objects that stopped replicating, not for being filtered out.

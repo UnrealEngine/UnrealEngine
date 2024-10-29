@@ -236,16 +236,26 @@ private:
 		// How many objects that were attempted to be replicated but which ultimately didn't fit in the packet.
 		uint32 FailedToWriteSmallObjectCount;
 
+		// How many root object destroys and destruction infos have been replicated.
+		uint32 WrittenDestroyObjectCount;
+
 		// How many packets have we written to?
 		uint32 NumWrittenPacketsInThisBatch = 0U;
 		bool bCanWriteMoreData = false;
 		
 		EDataStreamWriteMode WriteMode = EDataStreamWriteMode::Full;	
 	
+		// Whether we're running low on ReplicationRecords or not. If starving only OOB and huge objects are sent, if at all possible.
+		uint32 bIsInReplicationRecordStarvation : 1;
+		// Whether there are destroyed objects to send or not
 		uint32 bHasDestroyedObjectsToSend : 1;
+		// Whether there are dirty objects to send or not
 		uint32 bHasUpdatedObjectsToSend : 1;
+		// Whether there is at least one huge object to send or not
 		uint32 bHasHugeObjectToSend : 1;
+		// Whether there are OOB attachments to send or not
 		uint32 bHasOOBAttachmentsToSend : 1;
+		// Whether this context is valid or not
 		uint32 bIsValid : 1;
 
 		FNetSendStats Stats;
@@ -444,6 +454,8 @@ private:
 	
 	// Push and link info for written object to ReplicationRecord
 	void CommitObjectRecord(uint32 InternalObjectIndex, const FObjectRecord& Record);
+	// Push and link info for destroyed root object
+	void CommitObjectDestroyRecord(uint32 InternalObjectIndex, const FObjectRecord& ObjectRecord, const FReplicationRecord::FSubObjectRecord& SubObjectRecord);
 
 	void CommitBatchRecord(const FBatchRecord& BatchRecord);
 
@@ -454,8 +466,12 @@ private:
 	// Partial sort of OutScheduledObjectIndices, will sort at most PartialSortObjectCount objects
 	uint32 SortScheduledObjects(FScheduleObjectInfo* ScheduledObjectIndices, uint32 ScheduledObjectCount, uint32 StartIndex);
 
-	// Write all objects pending destroy (or as many as we fit in the current packet)
+	// Write all objects pending destroy (or as many as we fit in the current packet). Will call one of WriteObjectsAndSubObjectsPendingDestroy and WriteRootObjectsPendingDestroy depending on cvar net.Iris.DestroyRootAndSubObjectsIndividually
 	uint32 WriteObjectsPendingDestroy(FNetSerializationContext& Context);
+	// Used when net.Iris.DestroyRootAndSubObjectsIndividually is true. Will send destroy for every root and subobject. Leagcy Iris behavior.
+	uint32 WriteObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context);
+	// Used when net.Iris.DestroyRootAndSubObjectsIndividually is false. Will only send destroy for root objects and subobjects will be gathered on the client side and destroyed. This guarantees atomic object hierarchy destroys.
+	uint32 WriteRootObjectsPendingDestroy(FNetSerializationContext& Context);
 
 	// Write object and SubObjects
 	EWriteObjectStatus WriteObjectAndSubObjects(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags, FBatchInfo& OutBatchInfo);

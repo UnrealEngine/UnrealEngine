@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReplicationSystemServerClientTestFixture.h"
-#include "Iris/Serialization/NetBitStreamReader.h"
-#include "Iris/Serialization/NetBitStreamWriter.h"
-#include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
-#include "Net/Core/NetToken/NetToken.h"
+#include "HAL/IConsoleManager.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Metrics/NetMetrics.h"
-#include "Misc/ScopeExit.h"
+#include "Iris/ReplicationSystem/ReplicationRecord.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/Serialization/NetBitStreamReader.h"
+#include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopeExit.h"
+#include "Net/Core/NetToken/NetToken.h"
 
 namespace UE::Net::Private
 {
@@ -23,23 +25,19 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0,0);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that created server handle now also exists on client
-	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
 
 	// Destroy the spawned object on server
 	Server->DestroyObject(ServerObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that object now is destroyed on client as well
-	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObject->NetRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDroppedDestroyed)
@@ -51,28 +49,22 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDroppedDestro
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0,0);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that created server handle now also exists on client
-	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
 
 	// Destroy the spawned object on server
 	Server->DestroyObject(ServerObject);
 
 	// Send and drop packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, false);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DoNotDeliverPacket);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that object now is destroyed on client
-	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObject->NetRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWhilePendingCreate)
@@ -82,31 +74,25 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWhileP
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0,0);
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
 
-	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, false);
-
-	Server->PostSendUpdate();
+	// Send and drop packet
+	Server->UpdateAndSend({Client}, DoNotDeliverPacket);
 
 	// Destroy
 	Server->DestroyObject(ServerObject);
 
-	// Verify that created server handle does not exists on client
-	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	// Verify that the object does not exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
 
 	// Send and drop packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, false);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DoNotDeliverPacket);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DeliverPacket);
 
-	// Verify that object now is destroyed on client
-	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+	// Verify the object still doesn't exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWhileWaitingOnCreate)
@@ -116,8 +102,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWhileW
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0,0);
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
 
-	// Send packet with create
+	// Write packet with create
 	Server->PreSendUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
@@ -125,16 +112,22 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWhileW
 	// Destroy while we are waiting for confirmation
 	Server->DestroyObject(ServerObject);
 
-	// Send packet with destroy
+	// Write packet with destroy
 	Server->PreSendUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
 
-	// Drop and report packet with create as lost
-	Server->DeliverTo(Client, false);
+	// Drop packet with create
+	Server->DeliverTo(Client, DoNotDeliverPacket);
 
-	// deliver packet with destroy
-	Server->DeliverTo(Client, true);
+	// Verify that the object does not exists on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
+
+	// Deliver packet with destroy
+	Server->DeliverTo(Client, DeliverPacket);
+
+	// Verify the object still doesn't exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWithDataInFlight)
@@ -144,34 +137,42 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDestroyWithDa
 
 	// Spawn object on server
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
-	Server->GetReplicationSystem()->SetStaticPriority(ServerObject->NetRefHandle, 1.f);
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	Server->GetReplicationSystem()->SetStaticPriority(ServerObjectRefHandle, 1.f);
 
 	// Send packet with create
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
+
+	// Verify that the object exists on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
 
 	// Modify some data to mark object dirty
 	ServerObject->IntA = 13;
 
-	// Trigger send 
+	// Write a packet with updated data
 	Server->PreSendUpdate();
 	UE_NET_ASSERT_TRUE(Server->SendTo(Client));
 	Server->PostSendUpdate();
 
-	// Destroy while we are waiting for confirmation
+	// Destroy while we are waiting for ack on update
 	Server->DestroyObject(ServerObject);
 
-	// Send packet with destroy
+	// Write packet with destroy
 	Server->PreSendUpdate();
 	UE_NET_ASSERT_TRUE(Server->SendTo(Client));
 	Server->PostSendUpdate();
 
-	// Drop and report packet with create as lost
-	Server->DeliverTo(Client, false);
+	// Drop and report packet with update as lost
+	Server->DeliverTo(Client, DoNotDeliverPacket);
 
-	// deliver packet with destroy
-	Server->DeliverTo(Client, true);
+	// Verify that the object still exists on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	
+	// Deliver packet with destroy
+	Server->DeliverTo(Client, DeliverPacket);
+
+	// Verify that the object is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObject)
@@ -181,29 +182,27 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0,0);
-
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
 	// Spawn second object on server as a subobject
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that created server handles now also exists on client
-	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
-	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+	// Verify that created server objects now also exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned subobject on server
 	Server->DestroyObject(ServerSubObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that object now is destroyed on client as well
-	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+	// Verify that only the subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroyMultipleSubObjects)
@@ -213,51 +212,45 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
-
-	// Spawn second object on server as a subobject
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that created server handles now also exists on client
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that created server objects now also exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned subobject on server
 	Server->DestroyObject(ServerSubObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that subobject now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that the subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
 
 	// Spawn second object on server as a subobject
 	ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that second subobject replicated properly to server
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned object on server
 	Server->DestroyObject(ServerSubObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that object now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that the second subobjects object is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectAndDestroyOwner)
@@ -267,18 +260,17 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
-
-	// Spawn second object on server as a subobject
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that created server handles now also exists on client
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that created server handles now also exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned subobject on server
 	Server->DestroyObject(ServerSubObject);
@@ -287,12 +279,13 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 	Server->DestroyObject(ServerObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that subobject now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that the subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
+
+	// Verify that the root object is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectAndDestroyOwnerWithDataInFlight)
@@ -302,37 +295,32 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
-
-	// Spawn second object on server as a subobject
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that created server handles now also exists on client
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that created server handles now also exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned subobject on server
 	Server->DestroyObject(ServerSubObject);
 
 	// Send and drop packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, false);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DoNotDeliverPacket);
 
 	// Destroy owner after we spawned subobject on server
 	Server->DestroyObject(ServerObject);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DeliverPacket);
 
-	// Verify that subobject now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that the subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectWithLostData)
@@ -342,34 +330,29 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
-
-	// Spawn second object on server as a subobject
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
-	// Verify that created server handles now also exists on client
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
-	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that created server objects exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
 
 	// Destroy the spawned subobject on server
 	Server->DestroyObject(ServerSubObject);
 
 	// Send and drop packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, false);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DoNotDeliverPacket);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client}, DeliverPacket);
 
-	// Verify that subobject now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that subobject is destroyed on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestroySubObjectPendingCreateConfirmation)
@@ -379,12 +362,13 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
-
-	// Spawn second object on server as a subobject
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+	// Spawn subobject on server
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
 
 	uint32 NumUnAcknowledgedPackets = 0;
-	// Send and deliver packet
+	// Write a packet
 	Server->PreSendUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
@@ -397,21 +381,143 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ReplicateAndDestr
 	UE_NET_ASSERT_FALSE(Server->SendTo(Client));
 	Server->PostSendUpdate();
 
-	Server->DeliverTo(Client, false);
-	// As we did not send any data we do not have anything to deliver
-	//Server->DeliverTo(Client, true);
+	// Drop creation packet
+	Server->DeliverTo(Client, DoNotDeliverPacket);
 
-	Server->PreSendUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	// As the second update did not send any data we do not have anything to deliver
+	//Server->DeliverTo(Client, true);
 
 	// Send and deliver packet
 	Server->PreSendUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
-	// Verify that subobject now is destroyed on client as well
-	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	// Verify that the subobject does not exist on the client
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
+
+	// The root object should exist on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+}
+
+// In this test we're going to create a subobject after the root has been created on the client. Then create it with a bit of latency and destroy root prior to subobject being created on the client.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, LateCreatedSubObjectIsDestroyedWithRoot)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedTestObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+
+	// Spawn subobject
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObjectRefHandle, UTestReplicatedIrisObject::FComponents{});
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
+
+	// Put subobject in WaitOnCreateConfirmation state
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	// Destroy the root object
+	Server->DestroyObject(ServerObject);
+
+	// Write a packet
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	// Deliver first packet
+	Server->DeliverTo(Client, DeliverPacket);
+
+	// Verify the root and subobject are created/still created on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
+
+	// Deliver second packet
+	Server->DeliverTo(Client, DeliverPacket);
+
+	// Verify the root and subobject are created/still created on the client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObjectRefHandle));
+
+	// Update and send
+	Server->UpdateAndSend({Client});
+
+	// Verify the root and subobject are fully destroyed
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerSubObjectRefHandle));
+}
+
+// In this test we're going to try destroying an object with thousands of subobjects atomically.
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, CanDestroyObjectHierarchyAtomically)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedTestObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	const FNetRefHandle ServerObjectRefHandle = ServerObject->NetRefHandle;
+
+	constexpr unsigned SubObjectCount = 2001;
+	TArray<FNetRefHandle> ServerSubObjectRefHandles;
+	ServerSubObjectRefHandles.Reserve(SubObjectCount);
+
+	// Spawn thousands of subobjects over several frames to avoid huge object path.
+	for (;ServerSubObjectRefHandles.Num() < SubObjectCount;)
+	{
+		constexpr uint32 MaxSubObjectCreationCountPerFrame = 15;
+		for (unsigned It = 0; It < MaxSubObjectCreationCountPerFrame && ServerSubObjectRefHandles.Num() < SubObjectCount; ++It)
+		{
+			UReplicatedTestObject* ServerSubObject = Server->CreateSubObject<UReplicatedTestObject>(ServerObjectRefHandle);
+			ServerSubObjectRefHandles.Add(ServerSubObject->NetRefHandle);
+		}
+
+		Server->UpdateAndSend({Client});
+	}
+
+	// We expect to be done creating the object hierarchy by now. Make sure of it.
+	UE_NET_ASSERT_FALSE(Server->UpdateAndSend({ Client }));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerObjectRefHandle));
+	for (const FNetRefHandle SubObjectRefHandle : ServerSubObjectRefHandles)
+	{
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(SubObjectRefHandle));
+	}
+
+	// Destroy the root object
+	Server->DestroyObject(ServerObject);
+
+	for (unsigned It = 0, MaxTryCount = SubObjectCount/50; It < MaxTryCount; ++It)
+	{
+		const bool bDidSendSomething = Server->UpdateAndSend({ Client });
+
+		// Verify the object hierarchy is destroyed as a whole or not at all. Once we've stopped sending data we should have destroyed the object as a whole on the client.
+		const bool bRootIsResolvable = Client->IsResolvableNetRefHandle(ServerObjectRefHandle);
+		if (bRootIsResolvable && bDidSendSomething)
+		{
+			for (const FNetRefHandle SubObjectRefHandle : ServerSubObjectRefHandles)
+			{
+				UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(SubObjectRefHandle));
+			}
+		}
+		else
+		{
+			UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObjectRefHandle));
+			for (const FNetRefHandle SubObjectRefHandle : ReverseIterate(ServerSubObjectRefHandles))
+			{
+				UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(SubObjectRefHandle));
+			}
+		}
+
+		if (!bDidSendSomething)
+		{
+			break;
+		}
+	}
 }
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectDefaultReplicationOrder)
@@ -2066,6 +2172,67 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNetMetric)
 		Metric.Set(5);
 		UE_NET_ASSERT_TRUE(Metric.GetDataType() == FNetMetric::EDataType::Signed);
 	}
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestReplicationRecordStarvation)
+{
+	IConsoleVariable* CVarReplicationRecordStarvationThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.ReplicationWriterReplicationRecordStarvationThreshold"));
+	UE_NET_ASSERT_NE(CVarReplicationRecordStarvationThreshold, nullptr);
+	UE_NET_ASSERT_TRUE(CVarReplicationRecordStarvationThreshold->IsVariableInt());
+	const int32 PrevReplicationRecordStarvationThreshold = CVarReplicationRecordStarvationThreshold->GetInt();
+	ON_SCOPE_EXIT
+	{
+		CVarReplicationRecordStarvationThreshold->Set(PrevReplicationRecordStarvationThreshold, ECVF_SetByCode);
+	};
+	
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Set starvation threshold to highest possible
+	CVarReplicationRecordStarvationThreshold->Set(FReplicationRecord::MaxReplicationRecordCount, ECVF_SetByCode);
+
+	// Consume one ReplicationRecord to enter starvation
+	UReplicatedTestObject* FirstObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	const FNetRefHandle FirstObjectRefHandle = FirstObject->NetRefHandle;
+
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	// Try creating a second object. This should not succeed but we won't be able to test until we've delivered packets. 
+	UReplicatedTestObject* SecondObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents{});
+	const FNetRefHandle SecondObjectRefHandle = SecondObject->NetRefHandle;
+
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	Server->DeliverTo(Client, DeliverPacket);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(FirstObjectRefHandle));
+
+	// The second packet, if any, should not allow object replication due to starvation.
+	Server->DeliverTo(Client, DeliverPacket);
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(SecondObjectRefHandle));
+
+	// Now we should be able replicate objects again. Retry sending the second object.
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	// Try destroying the first object. This should not succeed. 
+	Server->DestroyObject(FirstObject);
+
+	// Deliver the attempt to create the second object and verify it exists on the client.
+	Server->DeliverTo(Client, DeliverPacket);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(SecondObjectRefHandle));
+
+	// The second packet, if any, should not allow object destruction due to starvation.
+	Server->DeliverTo(Client, DeliverPacket);
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(FirstObjectRefHandle));
+
+	// Now we should be able to destroy objects again. Retry destroying the first object
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(FirstObjectRefHandle));
 }
 
 } // end namespace UE::Net::Private
