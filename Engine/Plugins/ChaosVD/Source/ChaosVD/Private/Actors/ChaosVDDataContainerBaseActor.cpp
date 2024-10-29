@@ -1,11 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDDataContainerBaseActor.h"
+#include "Actors/ChaosVDDataContainerBaseActor.h"
+
+#include "ChaosVDModule.h"
 #include "Components/ChaosVDSolverDataComponent.h"
+#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 
 AChaosVDDataContainerBaseActor::AChaosVDDataContainerBaseActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
+}
+
+AChaosVDDataContainerBaseActor::~AChaosVDDataContainerBaseActor()
+{
+	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
 }
 
 void AChaosVDDataContainerBaseActor::UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData)
@@ -16,6 +24,18 @@ void AChaosVDDataContainerBaseActor::UpdateFromNewGameFrameData(const FChaosVDGa
 		if (Component)
 		{
 			Component->UpdateFromNewGameFrameData(InGameFrameData);
+		}
+	}
+}
+
+void AChaosVDDataContainerBaseActor::UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
+{
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->UpdateFromSolverFrameData(InSolverFrameData);
 		}
 	}
 }
@@ -34,3 +54,47 @@ void AChaosVDDataContainerBaseActor::Destroyed()
 	Super::Destroyed();
 }
 
+void AChaosVDDataContainerBaseActor::PostActorCreated()
+{
+	Super::PostActorCreated();
+	
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
+	{		
+		HandlePostInitializationExtensionRegistered(Extension);
+
+		return true;
+	});
+
+	FChaosVDExtensionsManager::Get().OnExtensionRegistered().AddUObject(this, &AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered);
+}
+
+void AChaosVDDataContainerBaseActor::HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension)
+{
+	TConstArrayView<TSubclassOf<UActorComponent>> CustomDataComponentsClasses = NewExtension->GetSolverDataComponentsClasses();
+
+	for (const TSubclassOf<UActorComponent>& ComponentClass : CustomDataComponentsClasses)
+	{
+		UActorComponent* DataComponent = NewObject<UActorComponent>(this, ComponentClass);
+		AddOwnedComponent(DataComponent);
+		DataComponent->RegisterComponent();
+
+		if (UChaosVDSolverDataComponent* SolverDataComponent = Cast<UChaosVDSolverDataComponent>(DataComponent))
+		{
+			SolverDataComponent->SetSolverID(SolverDataID);
+		}
+	}
+}
+
+void AChaosVDDataContainerBaseActor::SetSolverID(int32 InSolverID)
+{
+	SolverDataID = InSolverID;
+	
+	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
+	for (UChaosVDSolverDataComponent* Component : SolverDataComponents)
+	{
+		if (Component)
+		{
+			Component->SetSolverID(InSolverID);
+		}
+	}
+}

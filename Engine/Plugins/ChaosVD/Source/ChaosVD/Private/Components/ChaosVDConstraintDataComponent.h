@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Components/ChaosVDConstraintDataHelpers.h"
-#include "ChaosVDSolverDataComponent.h"
+#include "Components/ChaosVDSolverDataComponent.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "ChaosVDConstraintDataComponent.generated.h"
 

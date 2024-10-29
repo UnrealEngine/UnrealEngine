@@ -16,7 +16,6 @@
 #include "UnrealWidget.h"
 #include "Actors/ChaosVDGameFrameInfoActor.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
-#include "Components/ChaosVDGenericDebugDrawDataComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 #include "Widgets/SChaosVDMainTab.h"

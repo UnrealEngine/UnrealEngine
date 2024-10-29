@@ -4,11 +4,11 @@
 
 #include "ChaosVDConstraintDataHelpers.h"
 
+#include "Components/ChaosVDSolverDataComponent.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
 #include "GameFramework/Info.h"
-#include "ChaosVDSolverDataComponent.h"
 #include "Templates/SharedPointer.h"
 
 #include "ChaosVDSolverCollisionDataComponent.generated.h"

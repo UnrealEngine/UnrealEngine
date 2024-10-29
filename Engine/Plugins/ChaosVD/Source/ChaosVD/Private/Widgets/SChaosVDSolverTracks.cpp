@@ -4,7 +4,7 @@
 
 #include "ChaosVDModule.h"
 #include "ChaosVDPlaybackController.h"
-#include "SChaosVDMainTab.h"
+#include "Widgets/SChaosVDMainTab.h"
 #include "SChaosVDWarningMessageBox.h"
 #include "Settings/ChaosVDSolverTrackSettings.h"
 #include "ToolMenu.h"

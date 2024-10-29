@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "ChaosVDCoreSettings.h"
+
+#include "Settings/ChaosVDCoreSettings.h"
 
 #include "ChaosVDSceneQueryVisualizationSettings.generated.h"
 

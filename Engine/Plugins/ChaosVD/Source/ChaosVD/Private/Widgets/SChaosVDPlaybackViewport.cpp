@@ -10,7 +10,7 @@
 #include "EditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "SChaosVDGameFramesPlaybackControls.h"
-#include "SChaosVDMainTab.h"
+#include "Widgets/SChaosVDMainTab.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SChaosVDTimelineWidget.h"
 #include "Widgets/SChaosVDViewportToolbar.h"

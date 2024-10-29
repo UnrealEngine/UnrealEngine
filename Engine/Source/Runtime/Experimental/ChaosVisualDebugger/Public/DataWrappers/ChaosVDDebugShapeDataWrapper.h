@@ -7,6 +7,17 @@
 #include "ChaosVDDebugShapeDataWrapper.generated.h"
 
 USTRUCT()
+struct FChaosVDDebugShapeDataContainer
+{
+	GENERATED_BODY()
+
+	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>>> RecordedDebugDrawBoxesBySolverID;
+	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>>> RecordedDebugDrawLinesBySolverID;
+	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>>> RecordedDebugDrawSpheresBySolverID;
+	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>>> RecordedDebugDrawImplicitObjectsBySolverID;
+};
+
+USTRUCT()
 struct FChaosVDDebugDrawShapeBase : public FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDDataContainerBaseActor.h"
+#include "Actors/ChaosVDDataContainerBaseActor.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectPtr.h"
 
@@ -19,11 +19,4 @@ class AChaosVDGameFrameInfoActor : public AChaosVDDataContainerBaseActor
 
 public:
 	AChaosVDGameFrameInfoActor();
-
-	UChaosVDGenericDebugDrawDataComponent* GetGenericDebugDrawDataComponent() const { return GenericDebugDrawDataComponent.Get(); }
-
-	void CleanUp();
-
-	UPROPERTY()
-	TObjectPtr<UChaosVDGenericDebugDrawDataComponent> GenericDebugDrawDataComponent;
 };

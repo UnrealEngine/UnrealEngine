@@ -3,7 +3,7 @@
 #pragma once
 
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
-#include "ChaosVDSolverDataComponent.h"
+#include "Components/ChaosVDSolverDataComponent.h"
 #include "ChaosVDSolverDataSelection.h"
 
 #include "ChaosVDSceneQueryDataComponent.generated.h"

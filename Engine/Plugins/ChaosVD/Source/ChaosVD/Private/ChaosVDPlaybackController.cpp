@@ -7,6 +7,7 @@
 #include "ChaosVDRecording.h"
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDScene.h"
+#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
 #include "Trace/ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceProvider.h"
@@ -85,7 +86,7 @@ bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FCha
 	
 	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneToControl.Pin())
 	{
-		ScenePtr->LoadedRecording = LoadedRecording;
+		ScenePtr->SetLoadedRecording(LoadedRecording);
 	}
 	
 	bHasPendingGTUpdateBroadcast = true;
@@ -150,7 +151,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 		constexpr bool bRequestingKeyFrameOnly = true;
 		if (const FChaosVDSolverFrameData* SolverFrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(InTrackID, FrameNumber, bRequestingKeyFrameOnly))
 		{
-			PlaySolverStepData(InTrackID, InSceneToControl.AsShared(), *SolverFrameData, SolverStage);
+			PlaySolverStageData(InTrackID, InSceneToControl.AsShared(), *SolverFrameData, SolverStage);
 		}
 		else
 		{
@@ -165,7 +166,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 	FChaosVDSolverFrameData CollapsedFrameData;
 	LoadedRecording->CollapseSolverFramesRange_AssumesLocked(InTrackID, KeyFrameNumber, FrameNumber, CollapsedFrameData);
 
-	PlaySolverStepData(InTrackID, InSceneToControl.AsShared(), CollapsedFrameData, SolverStage);
+	PlaySolverStageData(InTrackID, InSceneToControl.AsShared(), CollapsedFrameData, SolverStage);
 }
 
 void FChaosVDPlaybackController::EnqueueTrackInfoUpdate(const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo, FGuid InstigatorID)
@@ -183,16 +184,16 @@ void FChaosVDPlaybackController::EnqueueGeometryDataUpdate(const Chaos::FConstIm
 	GeometryDataUpdateGTQueue.Enqueue({NewGeometry, GeometryID });
 }
 
-void FChaosVDPlaybackController::PlaySolverStepData(int32 TrackID, const TSharedRef<FChaosVDScene>& InSceneToControlSharedPtr, const FChaosVDSolverFrameData& InSolverFrameData, int32 StepIndex)
+void FChaosVDPlaybackController::PlaySolverStageData(int32 TrackID, const TSharedRef<FChaosVDScene>& InSceneToControlSharedPtr, const FChaosVDSolverFrameData& InSolverFrameData, int32 StageIndex)
 {
-	if (InSolverFrameData.SolverSteps.IsValidIndex(StepIndex))
+	if (InSolverFrameData.SolverSteps.IsValidIndex(StageIndex))
 	{
-		InSceneToControlSharedPtr->UpdateFromRecordedStepData(TrackID, InSolverFrameData.SolverSteps[StepIndex], InSolverFrameData);
+		InSceneToControlSharedPtr->UpdateFromRecordedStepData(TrackID, InSolverFrameData.SolverSteps[StageIndex], InSolverFrameData);
 	}
 	else
 	{
 		// This is common if we stop PIE, change worlds, and PIE again without stopping the recording
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Tried to scrub to an invalid step | Step Number [%d] ..."), ANSI_TO_TCHAR(__FUNCTION__), StepIndex);
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Tried to scrub to an invalid step | Step Number [%d] ..."), ANSI_TO_TCHAR(__FUNCTION__), StageIndex);
 	}
 }
 
@@ -261,12 +262,12 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 				{
 					for (int32 StageIndex = 0; StageIndex <= TargetStageIndex; StageIndex++)
 					{
-						PlaySolverStepData(InTrackID, SceneToControlSharedPtr.ToSharedRef(), *SolverFrameData, StageIndex);
+						PlaySolverStageData(InTrackID, SceneToControlSharedPtr.ToSharedRef(), *SolverFrameData, StageIndex);
 					}
 				}
 				else
 				{
-					PlaySolverStepData(InTrackID, SceneToControlSharedPtr.ToSharedRef(), *SolverFrameData, TargetStageIndex);
+					PlaySolverStageData(InTrackID, SceneToControlSharedPtr.ToSharedRef(), *SolverFrameData, TargetStageIndex);
 				}
 
 				if (CurrentTrackInfo->CurrentFrame != FrameNumber)
@@ -283,7 +284,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 				CurrentTrackInfo->bIsReSimulated = SolverFrameData->bIsResimulated;
 
 				CurrentTrackInfo->CurrentStageNames.Reset();
-				Algo::Transform(SolverFrameData->SolverSteps, CurrentTrackInfo->CurrentStageNames, &FChaosVDStepData::StepName);
+				Algo::Transform(SolverFrameData->SolverSteps, CurrentTrackInfo->CurrentStageNames, &FChaosVDFrameStageData::StepName);
 			
 				EnqueueTrackInfoUpdate(CurrentTrackInfo.ToSharedRef(), InstigatorID);
 			}
@@ -383,7 +384,7 @@ void FChaosVDPlaybackController::GoToTrackFrame_AssumesLockedAndSync(FGuid Insti
 	}
 }
 
-int32 FChaosVDPlaybackController::GetTrackStepsNumberAtFrame_AssumesLocked(EChaosVDTrackType TrackType, const int32 InTrackID, const int32 FrameNumber) const
+int32 FChaosVDPlaybackController::GetTrackStagesNumberAtFrame_AssumesLocked(EChaosVDTrackType TrackType, const int32 InTrackID, const int32 FrameNumber) const
 {
 	if (!LoadedRecording.IsValid())
 	{
@@ -414,7 +415,7 @@ int32 FChaosVDPlaybackController::GetTrackStepsNumberAtFrame_AssumesLocked(EChao
 	}
 }
 
-const FChaosVDStepsContainer* FChaosVDPlaybackController::GetTrackStepsDataAtFrame_AssumesLocked(EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber) const
+const FChaosVDFrameStagesContainer* FChaosVDPlaybackController::GetTrackStagesDataAtFrame_AssumesLocked(EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber) const
 {
 	if (!LoadedRecording.IsValid())
 	{
@@ -563,7 +564,7 @@ int32 FChaosVDPlaybackController::GetTrackCurrentFrame(EChaosVDTrackType TrackTy
 	return INDEX_NONE;
 }
 
-int32 FChaosVDPlaybackController::GetTrackCurrentStep(EChaosVDTrackType TrackType, const int32 InTrackID) const
+int32 FChaosVDPlaybackController::GetTrackCurrentStage(EChaosVDTrackType TrackType, const int32 InTrackID) const
 {
 	if (const TrackInfoByIDMap* TrackInfoByID = TrackInfoPerType.Find(TrackType))
 	{
@@ -589,7 +590,7 @@ int32 FChaosVDPlaybackController::GetTrackLastStageAtFrame_AssumesLocked(EChaosV
 	{
 		case EChaosVDTrackType::Solver:
 		{
-			const int32 AvailableSteps = GetTrackStepsNumberAtFrame_AssumesLocked(EChaosVDTrackType::Solver, InTrackID, InFrameNumber);
+			const int32 AvailableSteps = GetTrackStagesNumberAtFrame_AssumesLocked(EChaosVDTrackType::Solver, InTrackID, InFrameNumber);
 			return AvailableSteps == INDEX_NONE ? INDEX_NONE: AvailableSteps -1;
 			break;
 		}
@@ -619,19 +620,19 @@ TSharedPtr<FChaosVDTrackInfo> FChaosVDPlaybackController::GetMutableTrackInfo(EC
 	return nullptr;
 }
 
-void FChaosVDPlaybackController::LockTrackInCurrentStep(EChaosVDTrackType TrackType, int32 TrackID)
+void FChaosVDPlaybackController::LockTrackInCurrentStage(EChaosVDTrackType TrackType, int32 TrackID)
 {
 	if (TSharedPtr<FChaosVDTrackInfo> TrackInfo = GetMutableTrackInfo(TrackType, TrackID))
 	{
-		TrackInfo->LockedOnStep = TrackInfo->CurrentStage;
+		TrackInfo->LockedOnStage = TrackInfo->CurrentStage;
 	}
 }
 
-void FChaosVDPlaybackController::UnlockTrackStep(EChaosVDTrackType TrackType, int32 TrackID)
+void FChaosVDPlaybackController::UnlockTrackStage(EChaosVDTrackType TrackType, int32 TrackID)
 {
 	if (TSharedPtr<FChaosVDTrackInfo> TrackInfo = GetMutableTrackInfo(TrackType, TrackID))
 	{
-		TrackInfo->LockedOnStep = INDEX_NONE;
+		TrackInfo->LockedOnStage = INDEX_NONE;
 	}
 }
 
@@ -741,6 +742,12 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 
 	if (bHasPendingGTUpdateBroadcast)
 	{
+		FChaosVDExtensionsManager::Get().EnumerateExtensions([ThisWeakPtr](const TSharedRef<FChaosVDExtension>& Extension)
+		{
+			Extension->HandlePlaybackControllerDataUpdated(ThisWeakPtr);
+			return true;
+		});
+
 		ControllerUpdatedDelegate.Broadcast(ThisWeakPtr);
 		bHasPendingGTUpdateBroadcast = false;
 	}
@@ -751,6 +758,12 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 		while (TrackInfoUpdateGTQueue.Dequeue(TrackInfoUpdate))
 		{
 			OnTrackFrameUpdated().Broadcast(ThisWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
+
+			FChaosVDExtensionsManager::Get().EnumerateExtensions([ThisWeakPtr, &TrackInfoUpdate](const TSharedRef<FChaosVDExtension>& Extension)
+			{
+				Extension->HandleControllerTrackFrameUpdated(ThisWeakPtr, TrackInfoUpdate.TrackInfo, TrackInfoUpdate.InstigatorID);
+				return true;
+			});
 		}
 	}
 

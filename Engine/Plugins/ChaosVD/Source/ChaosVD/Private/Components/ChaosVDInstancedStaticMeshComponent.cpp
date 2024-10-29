@@ -155,7 +155,7 @@ void UChaosVDInstancedStaticMeshComponent::Initialize()
 	{
 		if (!HasOverrideMaterials())
 		{
-			GeometryBuilder->RequestMaterialInstance(this);
+			GeometryBuilder->RequestMaterialUpdate(this);
 		}
 	}
 }

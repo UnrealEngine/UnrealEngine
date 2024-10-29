@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDDataContainerBaseActor.h"
+#include "Actors/ChaosVDDataContainerBaseActor.h"
 #include "ChaosVDParticleActor.h"
 #include "ChaosVDSceneSelectionObserver.h"
 #include "GameFramework/Actor.h"
@@ -13,7 +13,6 @@ class UChaosVDSolverCharacterGroundConstraintDataComponent;
 class UChaosVDSolverJointConstraintDataComponent;
 struct FChaosVDParticleDataWrapper;
 class AChaosVDParticleActor;
-class UChaosVDGenericDebugDrawDataComponent;
 class UChaosVDParticleDataComponent;
 class UChaosVDSceneQueryDataComponent;
 class UChaosVDSolverCollisionDataComponent;
@@ -31,7 +30,6 @@ public:
 
 	AChaosVDSolverInfoActor();
 
-	void SetSolverID(int32 InSolverID);
 	int32 GetSolverID() const { return SolverID; }
 
 	void SetSolverName(const FName& InSolverName);
@@ -43,15 +41,13 @@ public:
 	virtual void SetScene(TWeakPtr<FChaosVDScene> InScene) override;
 
 	void SetSimulationTransform(const FTransform& InSimulationTransform) { SimulationTransform = InSimulationTransform; }
-	const FTransform& GetSimulationTransform() const { return SimulationTransform; }
+	virtual const FTransform& GetSimulationTransform() const override { return SimulationTransform; }
 
 	UChaosVDSolverCollisionDataComponent* GetCollisionDataComponent() { return CollisionDataComponent; }
 	UChaosVDParticleDataComponent* GetParticleDataComponent() { return ParticleDataComponent; }
 	UChaosVDSolverJointConstraintDataComponent* GetJointsDataComponent() { return JointsDataComponent; }
 	UChaosVDSolverCharacterGroundConstraintDataComponent* GetCharacterGroundConstraintDataComponent() { return CharacterGroundConstraintDataComponent; }
-	UChaosVDGTAccelerationStructuresDataComponent* GetGTAccelerationStructuresDataComponent() { return GTAccelerationStructuresDataComponent; }
 	UChaosVDSceneQueryDataComponent* GetSceneQueryDataComponent() const { return SceneQueryDataComponent.Get(); }
-	UChaosVDGenericDebugDrawDataComponent* GetGenericDebugDrawDataComponent() const { return GenericDebugDrawDataComponent.Get(); }
 
 	void RegisterParticleActor(int32 ParticleID, AChaosVDParticleActor* ParticleActor);
 
@@ -123,13 +119,7 @@ protected:
 	TObjectPtr<UChaosVDSolverCharacterGroundConstraintDataComponent> CharacterGroundConstraintDataComponent;
 
 	UPROPERTY()
-	TObjectPtr<UChaosVDGTAccelerationStructuresDataComponent> GTAccelerationStructuresDataComponent;
-
-	UPROPERTY()
 	TObjectPtr<UChaosVDSceneQueryDataComponent> SceneQueryDataComponent;
-	
-	UPROPERTY()
-	TObjectPtr<UChaosVDGenericDebugDrawDataComponent> GenericDebugDrawDataComponent;
 };
 
 template <typename TCallback>

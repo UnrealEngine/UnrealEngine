@@ -5,7 +5,7 @@
 #include "ChaosVDScene.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
-#include "SChaosVDMainTab.h"
+#include "Widgets/SChaosVDMainTab.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Widgets/SChaosVDWarningMessageBox.h"
 #include "Modules/ModuleManager.h"

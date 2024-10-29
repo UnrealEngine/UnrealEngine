@@ -7,7 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
 
-struct FChaosVDStepData;
+struct FChaosVDFrameStageData;
 class FChaosVDTraceProvider;
 
 namespace TraceServices { class IAnalysisSession; }

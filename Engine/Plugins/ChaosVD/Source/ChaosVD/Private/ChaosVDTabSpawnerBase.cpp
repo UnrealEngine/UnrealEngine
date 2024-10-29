@@ -11,6 +11,7 @@
 
 FChaosVDTabSpawnerBase::FChaosVDTabSpawnerBase(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget)
 {
+	TabID = InTabID;
 	OwningTabWidget = InOwningTabWidget;
 	InTabManager->RegisterTabSpawner(InTabID, FOnSpawnTab::CreateRaw(this, &FChaosVDTabSpawnerBase::HandleTabSpawnRequest));
 }
@@ -21,10 +22,10 @@ void FChaosVDTabSpawnerBase::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
 	InTabClosed->SetOnTabClosed(SDockTab::FOnTabClosedCallback());
 }
 
-void FChaosVDTabSpawnerBase::HandleTabSpawned(TSharedRef<SDockTab> InTabClosed)
+void FChaosVDTabSpawnerBase::HandleTabSpawned(TSharedRef<SDockTab> InTabSpawned)
 {
-	OnTabSpawned().Broadcast(InTabClosed);
-	InTabClosed->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FChaosVDTabSpawnerBase::HandleTabClosed));
+	OnTabSpawned().Broadcast(InTabSpawned);
+	InTabSpawned->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FChaosVDTabSpawnerBase::HandleTabClosed));
 }
 
 TSharedRef<SWidget> FChaosVDTabSpawnerBase::GenerateErrorWidget()

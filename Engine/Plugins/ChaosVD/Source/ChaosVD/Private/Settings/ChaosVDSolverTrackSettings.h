@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDCoreSettings.h"
+#include "Settings/ChaosVDCoreSettings.h"
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDSolverTrackSettings.generated.h"
 

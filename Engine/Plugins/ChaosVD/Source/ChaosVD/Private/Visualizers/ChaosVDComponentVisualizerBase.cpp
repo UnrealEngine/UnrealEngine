@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDComponentVisualizerBase.h"
+#include "Visualizers/ChaosVDComponentVisualizerBase.h"
 
 #include "ChaosVDEngine.h"
 #include "ChaosVDScene.h"

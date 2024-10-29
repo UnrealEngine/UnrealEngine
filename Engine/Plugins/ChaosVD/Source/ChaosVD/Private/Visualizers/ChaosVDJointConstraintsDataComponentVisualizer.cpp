@@ -150,7 +150,7 @@ void FChaosVDJointConstraintsDataComponentVisualizer::DrawVisualization(const UA
 		return;
 	}
 
-	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->LoadedRecording;
+	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->GetLoadedRecording();
 	if (!CVDRecording)
 	{
 		return;

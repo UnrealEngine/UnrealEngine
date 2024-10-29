@@ -74,7 +74,7 @@ void UChaosVDStaticMeshComponent::UpdateInstanceColor(const TSharedPtr<FChaosVDM
 
 			Chaos::VisualDebugger::Utils::EnumAddToggleFlag(MeshComponentAttributeFlags, EChaosVDMeshAttributesFlags::TranslucentGeometry);
 			
-			GeometryBuilder->RequestMaterialInstance(this);
+			GeometryBuilder->RequestMaterialUpdate(this);
 		}
 	}
 }
@@ -216,6 +216,6 @@ void UChaosVDStaticMeshComponent::Initialize()
 	TSharedPtr<FChaosVDGeometryBuilder> GeometryBuilder = GeometryBuilderWeakPtr.Pin();
 	if (ensure(GeometryBuilder))
 	{
-		GeometryBuilder->RequestMaterialInstance(this);
+		GeometryBuilder->RequestMaterialUpdate(this);
 	}
 }

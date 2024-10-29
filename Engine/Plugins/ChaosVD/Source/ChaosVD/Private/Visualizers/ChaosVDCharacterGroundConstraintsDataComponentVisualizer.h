@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "ChaosVDComponentVisualizerBase.h"
-#include "ComponentVisualizer.h"
+#include "Visualizers/ChaosVDComponentVisualizerBase.h"
+
 #include "Chaos/Core.h"
 
 struct FChaosVDSolverDataSelectionHandle;

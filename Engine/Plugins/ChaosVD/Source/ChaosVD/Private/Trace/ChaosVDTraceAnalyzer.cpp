@@ -124,7 +124,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			{
 				if (FrameData->SolverSteps.Num() > 0)
 				{
-					FChaosVDStepData& LastSolverStage = FrameData->SolverSteps.Last();
+					FChaosVDFrameStageData& LastSolverStage = FrameData->SolverSteps.Last();
 					if (EnumHasAnyFlags(LastSolverStage.StageFlags, EChaosVDSolverStageFlags::Open) && ensure(!EnumHasAnyFlags(LastSolverStage.StageFlags, EChaosVDSolverStageFlags::ExplicitStage)))
 					{
 						// If the current Solver stage was implicitly generated, we need to close it before starting a new one.
@@ -134,7 +134,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 				}
 
 				// Add an empty step. It will be filled out by the particle (and later on other objects/elements) events
-				FChaosVDStepData& NewSolverStageData = FrameData->SolverSteps.AddDefaulted_GetRef();
+				FChaosVDFrameStageData& NewSolverStageData = FrameData->SolverSteps.AddDefaulted_GetRef();
 
 				FWideStringView DebugNameView;
 				EventData.GetString("StepName", DebugNameView);
@@ -181,7 +181,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		{
 			const int32 DataID = EventData.GetValue<int32>("DataID");
 			
-			FChaosVDBinaryDataContainer& DataContainer = ChaosVDTraceProvider->FindOrAddUnprocessedData(DataID);
+			FChaosVDTraceProvider::FBinaryDataContainer& DataContainer = ChaosVDTraceProvider->FindOrAddUnprocessedData(DataID);
 			DataContainer.bIsCompressed = EventData.GetValue<bool>("IsCompressed");
 			DataContainer.UncompressedSize = EventData.GetValue<uint32>("OriginalSize");
 			DataContainer.DataID = EventData.GetValue<int32>("DataID");
@@ -197,7 +197,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		{
 			const int32 DataID = EventData.GetValue<int32>("DataID");	
 
-			FChaosVDBinaryDataContainer& DataContainer = ChaosVDTraceProvider->FindOrAddUnprocessedData(DataID);
+			FChaosVDTraceProvider::FBinaryDataContainer& DataContainer = ChaosVDTraceProvider->FindOrAddUnprocessedData(DataID);
 
 			const TArrayView<const uint8> SerializedDataChunk = EventData.GetArrayView<uint8>("RawData");
 			DataContainer.RawData.Append(SerializedDataChunk.GetData(), SerializedDataChunk.Num());

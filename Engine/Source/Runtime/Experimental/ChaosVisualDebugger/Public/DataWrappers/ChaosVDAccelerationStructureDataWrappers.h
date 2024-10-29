@@ -147,6 +147,14 @@ struct FChaosVDAABBTreeLeafDataWrapper : public FChaosVDWrapperDataBase
 CVD_IMPLEMENT_SERIALIZER(FChaosVDAABBTreeLeafDataWrapper)
 #pragma warning(default : 4996)
 
+USTRUCT()
+struct FChaosVDAccelerationStructureContainer
+{
+	GENERATED_BODY()
+
+	TMap<int32, TArray<TSharedPtr<FChaosVDAABBTreeDataWrapper>>> RecordedAABBTreesBySolverID;
+};
+
 USTRUCT(DisplayName="AABB Tree Data")
 struct FChaosVDAABBTreeDataWrapper : public FChaosVDAccelerationStructureBase
 {

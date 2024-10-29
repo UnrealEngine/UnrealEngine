@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDComponentVisualizerBase.h"
+#include "Visualizers/ChaosVDComponentVisualizerBase.h"
 #include "ComponentVisualizer.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ImplicitObject.h"

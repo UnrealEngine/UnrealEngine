@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDCoreSettings.h"
+#include "Settings/ChaosVDCoreSettings.h"
 #include "ChaosVDMiscSettings.generated.h"
 
 /** Structure with the details about a recently open CVD file */

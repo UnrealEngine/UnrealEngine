@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "ChaosVDComponentVisualizerBase.h"
+#include "Visualizers/ChaosVDComponentVisualizerBase.h"
 #include "ChaosVDSolverDataSelection.h"
 #include "Chaos/Core.h"
 #include "Components/ChaosVDSolverJointConstraintDataComponent.h"

@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "ChaosVDDataProcessorBase.h"
+#include "Trace/DataProcessors/ChaosVDDataProcessorBase.h"
 
 struct FChaosVDSolverFrameData;
-struct FChaosVDStepData;
+struct FChaosVDFrameStageData;
 struct FChaosVDConstraint;
 
 /**
@@ -17,5 +17,5 @@ public:
 	
 	virtual bool ProcessRawData(const TArray<uint8>& InData) override;
 
-	void AddConstraintToParticleIDMap(const FChaosVDConstraint& InConstraintData, int32 ParticleID, FChaosVDStepData& InSolverStageData);
+	void AddConstraintToParticleIDMap(const FChaosVDConstraint& InConstraintData, int32 ParticleID, FChaosVDFrameStageData& InSolverStageData);
 };

@@ -16,6 +16,7 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "DetailsCustomizations/ChaosVDShapeDataCustomization.h"
+#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -82,6 +83,8 @@ void FChaosVDModule::ShutdownModule()
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 	CloseActiveInstances();
+
+	FChaosVDExtensionsManager::TearDown();
 	
 	FChaosVDSettingsManager::TearDown();
 }

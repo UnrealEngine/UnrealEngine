@@ -1,11 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "ChaosVDDataProcessorBase.h"
+#include "Trace/DataProcessors/ChaosVDDataProcessorBase.h"
 #include "Templates/SharedPointer.h"
 
 struct FChaosVDSolverFrameData;
-struct FChaosVDStepData;
+struct FChaosVDFrameStageData;
 struct FChaosVDParticlePairMidPhase;
 
 /**
@@ -18,5 +18,5 @@ public:
 
 	virtual bool ProcessRawData(const TArray<uint8>& InData) override;
 
-	void AddMidPhaseToParticleIDMap(const TSharedPtr<FChaosVDParticlePairMidPhase>& MidPhaseData, int32 ParticleID, FChaosVDStepData& InSolverStageData);
+	void AddMidPhaseToParticleIDMap(const TSharedPtr<FChaosVDParticlePairMidPhase>& MidPhaseData, int32 ParticleID, FChaosVDFrameStageData& InSolverStageData);
 };

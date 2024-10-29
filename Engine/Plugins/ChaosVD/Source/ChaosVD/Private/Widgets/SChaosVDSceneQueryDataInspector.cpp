@@ -9,7 +9,7 @@
 #include "EditorViewportClient.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
-#include "SChaosVDMainTab.h"
+#include "Widgets/SChaosVDMainTab.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 #include "Modules/ModuleManager.h"

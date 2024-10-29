@@ -81,7 +81,7 @@ void FChaosVDSceneQueryDataComponentVisualizer::DrawVisualization(const UActorCo
 		return;
 	}
 
-	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->LoadedRecording;
+	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->GetLoadedRecording();
 	if (!CVDRecording)
 	{
 		return;

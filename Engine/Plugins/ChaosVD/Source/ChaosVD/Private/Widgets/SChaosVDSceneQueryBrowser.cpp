@@ -11,7 +11,7 @@
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "SChaosVDGameFramesPlaybackControls.h"
-#include "SChaosVDMainTab.h"
+#include "Widgets/SChaosVDMainTab.h"
 #include "SChaosVDSceneQueryTree.h"
 #include "SChaosVDWarningMessageBox.h"
 #include "Settings/ChaosVDSceneQueryVisualizationSettings.h"
@@ -751,7 +751,7 @@ void SChaosVDSceneQueryBrowser::HandleTreeItemFocused(const TSharedPtr<FChaosVDS
 		return;
 	}
 
-	TSharedPtr<FChaosVDRecording> RecordedData = ScenePtr->LoadedRecording;
+	TSharedPtr<FChaosVDRecording> RecordedData = ScenePtr->GetLoadedRecording();
 	if (!RecordedData)
 	{
 		return;

@@ -42,7 +42,7 @@ enum class EChaosVDObjectStateType: int8
 
 /** Base struct that declares the interface to be used for any ParticleData Viewer */
 USTRUCT()
-struct FChaosVDWrapperDataBase
+struct CHAOSVDRUNTIME_API FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
 	virtual ~FChaosVDWrapperDataBase() = default;

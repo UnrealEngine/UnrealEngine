@@ -71,7 +71,7 @@ void FChaosVDCharacterGroundConstraintDataComponentVisualizer::DrawVisualization
 		return;
 	}
 
-	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->LoadedRecording;
+	const TSharedPtr<FChaosVDRecording> CVDRecording = CVDScene->GetLoadedRecording();
 	if (!CVDRecording)
 	{
 		return;

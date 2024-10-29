@@ -4,17 +4,12 @@
 
 #include "ChaosVDModule.h"
 #include "ChaosVDRecording.h"
-
-#include "ChaosVisualDebugger/ChaosVDSerializedNameTable.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
-
 #include "Compression/OodleDataCompressionUtil.h"
-#include "DataProcessors/ChaosVDAABBTreeDataProcessor.h"
+#include "Containers/Ticker.h"
 #include "DataProcessors/ChaosVDCollisionChannelsInfoDataProcessor.h"
-#include "DataProcessors/ChaosVDDebugDrawBoxDataProcessor.h"
-#include "DataProcessors/ChaosVDDebugDrawImplicitObjectDataProcessor.h"
-#include "DataProcessors/ChaosVDDebugDrawLineDataProcessor.h"
-#include "DataProcessors/ChaosVDDebugDrawSphereDataProcessor.h"
+#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
+#include "Misc/MessageDialog.h"
 #include "Trace/DataProcessors/ChaosVDCharacterGroundConstraintDataProcessor.h"
 #include "Trace/DataProcessors/ChaosVDConstraintDataProcessor.h"
 #include "Trace/DataProcessors/ChaosVDJointConstraintDataProcessor.h"
@@ -35,6 +30,8 @@ namespace Chaos::VisualDebugger::Cvars
 		MaxFramesToQueue,
 		TEXT("The max number of game frames we will queue before processing them while the trace files is being loaded."));
 }
+
+#define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 FName FChaosVDTraceProvider::ProviderName("ChaosVDProvider");
 
@@ -83,6 +80,19 @@ void FChaosVDTraceProvider::GetAvailablePendingSolverIDsAtGameFrame(const TShare
 			OutSolverIDs.Add(FrameDataWithSolverID.Key);
 		}
 	}
+}
+
+FString FChaosVDTraceProvider::GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet)
+{
+	FString FormattedString = TEXT("");
+	for (const FString& ListEntry : StringsSet)
+	{
+		FormattedString.Append(TEXT("- "));
+		FormattedString.Append(ListEntry);
+		FormattedString.Append(TEXT("\n"));
+	}
+
+	return MoveTemp(FormattedString);
 }
 
 void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
@@ -157,16 +167,16 @@ TWeakPtr<FChaosVDGameFrameData> FChaosVDTraceProvider::GetCurrentGameFrame()
 	return CurrentGameFrame;
 }
 
-FChaosVDBinaryDataContainer& FChaosVDTraceProvider::FindOrAddUnprocessedData(const int32 DataID)
+FChaosVDTraceProvider::FBinaryDataContainer& FChaosVDTraceProvider::FindOrAddUnprocessedData(const int32 DataID)
 {
-	if (const TSharedPtr<FChaosVDBinaryDataContainer>* UnprocessedData = UnprocessedDataByID.Find(DataID))
+	if (const TSharedPtr<FBinaryDataContainer>* UnprocessedData = UnprocessedDataByID.Find(DataID))
 	{
 		check(UnprocessedData->IsValid());
 		return *UnprocessedData->Get();
 	}
 	else
 	{
-		const TSharedPtr<FChaosVDBinaryDataContainer> DataContainer = MakeShared<FChaosVDBinaryDataContainer>(DataID);
+		const TSharedPtr<FBinaryDataContainer> DataContainer = MakeShared<FBinaryDataContainer>(DataID);
 		UnprocessedDataByID.Add(DataID, DataContainer);
 		return *DataContainer.Get();
 	}
@@ -176,9 +186,9 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 {
 	RegisterDefaultDataProcessorsIfNeeded();
 
-	if (const TSharedPtr<FChaosVDBinaryDataContainer>* UnprocessedDataPtr = UnprocessedDataByID.Find(DataID))
+	if (const TSharedPtr<FBinaryDataContainer>* UnprocessedDataPtr = UnprocessedDataByID.Find(DataID))
 	{
-		const TSharedPtr<FChaosVDBinaryDataContainer> UnprocessedData = *UnprocessedDataPtr;
+		const TSharedPtr<FBinaryDataContainer> UnprocessedData = *UnprocessedDataPtr;
 		if (UnprocessedData.IsValid())
 		{
 			UnprocessedData->bIsReady = true;
@@ -207,13 +217,14 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					}
 					else
 					{
-						UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to serialize Binary Data with ID [%d] | Type [%s]"), ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
+						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Failed to serialize Binary Data with ID [%d] | Type [%s]"), ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
+						TypesFailedToSerialize.Add(UnprocessedData->TypeName);
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Data processor for type [%s] not found"), ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+				MissingDataProcessors.Add(UnprocessedData->TypeName);	
 			}
 		}
 
@@ -235,6 +246,32 @@ void FChaosVDTraceProvider::RegisterDataProcessor(TSharedPtr<FChaosVDDataProcess
 
 void FChaosVDTraceProvider::HandleAnalysisComplete()
 {
+	if (!MissingDataProcessors.IsEmpty())
+	{
+		FString MissingProcessorNameList = GenerateFormattedStringListFromSet(MissingDataProcessors);
+	
+		FText MissingDataProcessorsMessage = FText::FormatOrdered(LOCTEXT("MissingDataProcessorMessage", "This recording was made with CVD extensions that are not supported in this version. \n\nAs a result, the following data types could not be read and will be ignored : \n\n {0}"), FText::FromString(MissingProcessorNameList));
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([MissingDataProcessorsMessage](float DeltaTime)
+		{
+			FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::Ok, MissingDataProcessorsMessage, LOCTEXT("MissingDataProcessorMessageTitle", "Partially unsupported CVD Recording"));
+			return false;
+		}));
+	}
+
+	if (!TypesFailedToSerialize.IsEmpty())
+	{
+		FString FailedTypeList = GenerateFormattedStringListFromSet(TypesFailedToSerialize);
+	
+		FText MissingDataProcessorsMessage = FText::FormatOrdered(LOCTEXT("FailedSerializationMessage", "The following data types were part of the recording, but they couldn't be read : \n\n {0} \n\n Visualization related to that data will not be shown."), FText::FromString(FailedTypeList));
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([MissingDataProcessorsMessage](float DeltaTime)
+		{
+			FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, MissingDataProcessorsMessage, LOCTEXT("FailedSerializationMessageTitle", "Failed to read data"));
+			return false;
+		}));
+	}
+
 	UnprocessedDataByID.Reset();
 
 	UE_LOG(LogChaosVDEditor, Log, TEXT("Trace Analysis complete for session [%s] | Calculating data loaded stats..."), Session.GetName());
@@ -265,12 +302,12 @@ void FChaosVDTraceProvider::HandleAnalysisComplete()
 	UE_LOG(LogChaosVDEditor, Log, TEXT("Total size of loaded data => [%s]"), *FText::AsMemory(TotalBytes, &SizeFormattingOptions,nullptr, EMemoryUnitStandard::IEC).ToString());
 }
 
-FChaosVDStepData* FChaosVDTraceProvider::GetCurrentSolverStageDataForCurrentFrame(int32 SolverID, EChaosVDSolverStageAccessorFlags Flags)
+FChaosVDFrameStageData* FChaosVDTraceProvider::GetCurrentSolverStageDataForCurrentFrame(int32 SolverID, EChaosVDSolverStageAccessorFlags Flags)
 {
 	auto CreateInBetweenSolverStage = [](FChaosVDSolverFrameData& InFrameData)
 	{
 		// Add an empty step. It will be filled out by the particle (and later on other objects/elements) events
-		FChaosVDStepData& SolverStageData = InFrameData.SolverSteps.AddDefaulted_GetRef();
+		FChaosVDFrameStageData& SolverStageData = InFrameData.SolverSteps.AddDefaulted_GetRef();
 		SolverStageData.StepName = TEXT("Between Stage Data");
 		EnumAddFlags(SolverStageData.StageFlags, EChaosVDSolverStageFlags::Open);
 
@@ -287,7 +324,7 @@ FChaosVDStepData* FChaosVDTraceProvider::GetCurrentSolverStageDataForCurrentFram
 			}
 		}
 
-		FChaosVDStepData& CurrentSolverStage = FrameData->SolverSteps.Last();
+		FChaosVDFrameStageData& CurrentSolverStage = FrameData->SolverSteps.Last();
 		if (EnumHasAnyFlags(CurrentSolverStage.StageFlags, EChaosVDSolverStageFlags::Open))
 		{
 			return &CurrentSolverStage;
@@ -348,30 +385,16 @@ void FChaosVDTraceProvider::RegisterDefaultDataProcessorsIfNeeded()
 	TSharedPtr<FChaosVDArchiveHeaderProcessor> ArchiveHeaderDataProcessor = MakeShared<FChaosVDArchiveHeaderProcessor>();
 	ArchiveHeaderDataProcessor->SetTraceProvider(AsShared());
 	RegisterDataProcessor(ArchiveHeaderDataProcessor);
-
-	TSharedPtr<FChaosVDAABBTreeDataProcessor> AABBTreeDataProcessor = MakeShared<FChaosVDAABBTreeDataProcessor>();
-	AABBTreeDataProcessor->SetTraceProvider(AsShared());
-	RegisterDataProcessor(AABBTreeDataProcessor);
-
-	TSharedPtr<FChaosVDDebugDrawBoxDataProcessor> DebugDrawBoxesDataProcessor = MakeShared<FChaosVDDebugDrawBoxDataProcessor>();
-	DebugDrawBoxesDataProcessor->SetTraceProvider(AsShared());
-	RegisterDataProcessor(DebugDrawBoxesDataProcessor);
-
-	TSharedPtr<FChaosVDDebugDrawLineDataProcessor> DebugDrawLinesDataProcessor = MakeShared<FChaosVDDebugDrawLineDataProcessor>();
-	DebugDrawLinesDataProcessor->SetTraceProvider(AsShared());
-	RegisterDataProcessor(DebugDrawLinesDataProcessor);
-
-	TSharedPtr<FChaosVDDebugDrawSphereDataProcessor> DebugDrawSpheresDataProcessor = MakeShared<FChaosVDDebugDrawSphereDataProcessor>();
-	DebugDrawSpheresDataProcessor->SetTraceProvider(AsShared());
-	RegisterDataProcessor(DebugDrawSpheresDataProcessor);
-
-	TSharedPtr<FChaosVDDebugDrawImplicitObjectDataProcessor> DebugDrawImplicitObjectDataProcessor = MakeShared<FChaosVDDebugDrawImplicitObjectDataProcessor>();
-	DebugDrawImplicitObjectDataProcessor->SetTraceProvider(AsShared());
-	RegisterDataProcessor(DebugDrawImplicitObjectDataProcessor);
 	
 	TSharedPtr<FChaosVDCollisionChannelsInfoDataProcessor> CollisionChannelsInfoDataProcessor = MakeShared<FChaosVDCollisionChannelsInfoDataProcessor>();
 	CollisionChannelsInfoDataProcessor->SetTraceProvider(AsShared());
 	RegisterDataProcessor(CollisionChannelsInfoDataProcessor);
+
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
+	{
+		Extension->RegisterDataProcessorsInstancesForProvider(StaticCastSharedRef<FChaosVDTraceProvider>(AsShared()));
+		return true;
+	});
 
 	bDefaultDataProcessorsRegistered = true;
 }
@@ -388,3 +411,5 @@ void FChaosVDTraceProvider::DeQueueGameFrameForProcessing(TSharedPtr<FChaosVDGam
 	CurrentGameFrameQueue.Dequeue(OutFrameData);
 	CurrentGameFrameQueueSize--;
 }
+
+#undef LOCTEXT_NAMESPACE

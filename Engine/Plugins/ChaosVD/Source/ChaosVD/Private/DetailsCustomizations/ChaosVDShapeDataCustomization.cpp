@@ -59,7 +59,7 @@ void FChaosVDShapeDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 		return;
 	}
 
-	if (TSharedPtr<FChaosVDRecording> CVDRecording = Scene->LoadedRecording)
+	if (TSharedPtr<FChaosVDRecording> CVDRecording = Scene->GetLoadedRecording())
 	{
 		UpdateCollisionChannelsInfoCache(CVDRecording->GetCollisionChannelsInfoContainer());
 	}

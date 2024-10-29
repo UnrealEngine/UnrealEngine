@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDCoreSettings.h"
+#include "Settings/ChaosVDCoreSettings.h"
 
 #include "Misc/ConfigContext.h"
 #include "Widgets/SChaosVDPlaybackViewport.h"

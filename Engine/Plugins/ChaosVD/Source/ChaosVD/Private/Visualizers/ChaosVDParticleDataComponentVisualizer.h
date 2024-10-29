@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ChaosVDComponentVisualizerBase.h"
+#include "Visualizers/ChaosVDComponentVisualizerBase.h"
 #include "ComponentVisualizer.h"
 #include "HAL/Platform.h"
 #include "IChaosVDParticleVisualizationDataProvider.h"

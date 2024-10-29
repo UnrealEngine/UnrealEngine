@@ -4,6 +4,22 @@
 #include "Chaos/ImplicitObject.h"
 #include "ChaosVisualDebugger/ChaosVDSerializedNameTable.h"
 
+FName FChaosVDCustomUserDataHandle::GetTypeName() const
+{
+	const UStruct* Struct = DataStruct->GetStruct();
+	if (ensure(Struct != nullptr))
+	{
+		return Struct->GetFName();
+	}
+
+	return NAME_Name;
+}
+
+void FChaosVDCustomFrameData::AddData(const FChaosVDCustomUserDataHandle& InData)
+{
+	CustomDataHandlesByType.Add(InData.GetTypeName(), InData);
+}
+
 FChaosVDRecording::FChaosVDRecording()
 {
 	NameTable = MakeShared<Chaos::VisualDebugger::FChaosVDSerializableNameTable>();
@@ -379,7 +395,7 @@ void FChaosVDRecording::CollapseSolverFramesRange_AssumesLocked(int32 SolverID, 
 
 			if (SolverFrameData->SolverSteps.Num() > 0)
 			{
-				for (const FChaosVDStepData& StepData : SolverFrameData->SolverSteps)
+				for (const FChaosVDFrameStageData& StepData : SolverFrameData->SolverSteps)
 				{
 					for (const TSharedPtr<FChaosVDParticleDataWrapper>& ParticleData : StepData.RecordedParticlesData)
 					{
@@ -411,17 +427,17 @@ void FChaosVDRecording::CollapseSolverFramesRange_AssumesLocked(int32 SolverID, 
 				OutCollapsedFrameData.SimulationTransform = SolverFrameData->SimulationTransform;
 				OutCollapsedFrameData.DebugFName = SolverFrameData->DebugFName;
 
-				FChaosVDStepData CollapsedStepData;
-				CollapsedStepData.StepName = TEXT("Auto Generated Stage");
+				FChaosVDFrameStageData CollapsedStageData;
+				CollapsedStageData.StepName = TEXT("Auto Generated Stage");
 
 				// Although this is a generated on load stage, is based on explicit stage data, therefore it needs to be treated as such
-				EnumAddFlags(CollapsedStepData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage);
+				EnumAddFlags(CollapsedStageData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage);
 
-				ParticlesOnCurrentGeneratedKeyframe.GenerateValueArray(CollapsedStepData.RecordedParticlesData);
+				ParticlesOnCurrentGeneratedKeyframe.GenerateValueArray(CollapsedStageData.RecordedParticlesData);
 
 				ParticlesOnCurrentGeneratedKeyframe.Reset();
 				
-				OutCollapsedFrameData.SolverSteps.Add(MoveTemp(CollapsedStepData));
+				OutCollapsedFrameData.SolverSteps.Add(MoveTemp(CollapsedStageData));
 			}
 		}
 	}

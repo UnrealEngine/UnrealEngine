@@ -98,7 +98,7 @@ void FChaosVDCollisionChannelsCustomizationBase::CustomizeChildren(TSharedRef<IP
 	TSharedPtr<SChaosVDMainTab> MainTabPtr =  MainTabWeakPtr.Pin(); 
 	TSharedPtr<FChaosVDScene> Scene = MainTabPtr ? MainTabPtr->GetChaosVDEngineInstance()->GetCurrentScene() : nullptr;
 
-	if (TSharedPtr<FChaosVDRecording> CVDRecording = Scene ? Scene->LoadedRecording : nullptr)
+	if (TSharedPtr<FChaosVDRecording> CVDRecording = Scene ? Scene->GetLoadedRecording() : nullptr)
 	{
 		UpdateCollisionChannelsInfoCache(CVDRecording->GetCollisionChannelsInfoContainer());
 	}
