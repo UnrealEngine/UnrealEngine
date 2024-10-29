@@ -9,8 +9,9 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
-
 #include "SIKRigSolverStack.h"
+
+#include "SIKRigHierarchy.generated.h"
 
 class FIKRigEditorController;
 class SIKRigHierarchy;
@@ -164,6 +165,19 @@ struct FIKRigHierarchyFilterOptions
 	}
 };
 
+USTRUCT()
+struct FIKRigHierarchyImportSettings
+{
+	GENERATED_BODY()
+
+	FIKRigHierarchyImportSettings()
+	: Mesh(nullptr)
+	{}
+
+	UPROPERTY(EditAnywhere, Category = "Hierachy Import")
+	TObjectPtr<USkeletalMesh> Mesh;
+};
+
 typedef SBaseHierarchyTreeView<FIKRigTreeElement> SIKRigSkeletonTreeView;
 
 class SIKRigHierarchy : public SCompoundWidget, public FEditorUndoClient
@@ -199,6 +213,11 @@ public:
 	bool IsElementConnectedToAnySolver(TWeakPtr<FIKRigTreeElement> TreeElement);
 	/** determine if the element is an excluded bone*/
 	bool IsElementExcludedBone(TWeakPtr<FIKRigTreeElement> TreeElement);
+
+	/** return true if a skeleton hierarchy has been loaded from an asset*/
+	bool IsSkeletonLoaded() const;
+	/** import skeletal mesh into the asset */
+	FReply OnImportSkeletonClicked() const;
 
 private:
 	/** SWidget interface */

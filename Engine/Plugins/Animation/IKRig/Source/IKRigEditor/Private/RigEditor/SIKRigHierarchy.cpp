@@ -395,6 +395,8 @@ void SIKRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FIKRigEdito
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
+			.Visibility_Lambda([this](){return IsSkeletonLoaded() ? EVisibility::Visible : EVisibility::Collapsed; })
+			
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -434,11 +436,33 @@ void SIKRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FIKRigEdito
 				]
 			]
 		]
+
+    	+ SVerticalBox::Slot()
+		.AutoHeight()
+		.VAlign(VAlign_Top)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([this](){return IsSkeletonLoaded() ? EVisibility::Collapsed : EVisibility::Visible; })
+
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.MaxWidth(180.0f)
+			.Padding(3.0f, 1.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+				.ForegroundColor(FLinearColor::White)
+				.OnClicked(FOnClicked::CreateSP(this, &SIKRigHierarchy::OnImportSkeletonClicked))
+				.Text(LOCTEXT("ImportSkeletonLabel", "Import Hierarchy"))
+				.IsEnabled_Lambda([this](){ return !IsSkeletonLoaded(); })
+			]
+		]
 		
         +SVerticalBox::Slot()
         .Padding(0.0f, 0.0f)
         [
             SNew(SBorder)
+        	.Visibility_Lambda([this](){return IsSkeletonLoaded() ? EVisibility::Visible : EVisibility::Collapsed; })
             .Padding(2.0f)
             .BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
             [
@@ -697,6 +721,42 @@ bool SIKRigHierarchy::IsElementExcludedBone(TWeakPtr<FIKRigTreeElement> TreeElem
 	// is this bone excluded?
 	const UIKRigController* AssetController = EditorController.Pin()->AssetController;
 	return AssetController->GetBoneExcluded(TreeElement.Pin()->BoneName);
+}
+
+bool SIKRigHierarchy::IsSkeletonLoaded() const
+{
+	const UIKRigController* AssetController = EditorController.Pin()->AssetController;
+	return AssetController->GetAsset()->GetPreviewMesh() != nullptr;
+}
+
+FReply SIKRigHierarchy::OnImportSkeletonClicked() const
+{
+	FIKRigHierarchyImportSettings Settings;
+	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FIKRigHierarchyImportSettings::StaticStruct(), (uint8*)&Settings));
+
+	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
+	KismetInspector->ShowSingleStruct(StructToDisplay);
+
+	SGenericDialogWidget::FArguments DialogArguments;
+	DialogArguments.OnOkPressed_Lambda([&Settings, this] ()
+	{
+		if (Settings.Mesh == nullptr)
+		{
+			return;
+		}
+
+		FIKRigEditorController* Controller = EditorController.Pin().Get();
+		if (!Controller)
+		{
+			return;
+		}
+
+		Controller->AssetController->SetSkeletalMesh(Settings.Mesh);
+	});
+
+	SGenericDialogWidget::OpenDialog(LOCTEXT("IKRigHierarchyImport", "Import Hierarchy"), KismetInspector, DialogArguments, true);
+
+	return FReply::Handled();
 }
 
 void SIKRigHierarchy::BindCommands()
