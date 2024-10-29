@@ -23,6 +23,7 @@ struct FJsonSerializerBase
 	virtual void Serialize(FStringView Name, int64& Value) = 0;
 	virtual void Serialize(FStringView Name, bool& Value) = 0;
 	virtual void Serialize(FStringView Name, FString& Value) = 0;
+	virtual void Serialize(FStringView Name, FUtf8String& Value) = 0;
 	virtual void Serialize(FStringView Name, FText& Value) = 0;
 	virtual void Serialize(FStringView Name, float& Value) = 0;
 	virtual void Serialize(FStringView Name, double& Value) = 0;
@@ -43,6 +44,7 @@ struct FJsonSerializerBase
 	virtual TSharedPtr<FJsonObject> GetObject() = 0;
 	virtual void WriteIdentifierPrefix(FStringView Name) = 0;
 	virtual void WriteRawJSONValue(FStringView Value) = 0;
+	virtual void WriteRawJSONValue(FUtf8StringView Value) = 0;
 
 #if !PLATFORM_TCHAR_IS_UTF8CHAR
 

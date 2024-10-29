@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ContainersFwd.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "Misc/CString.h"
@@ -25,6 +27,9 @@ public:
 
 	/** Returns this value as a string, logging an error and returning an empty string if not possible */
 	JSON_API FString AsString() const;
+
+	/** Returns this value as a utf8 string, logging an error and returning an empty string if not possible */
+	JSON_API FUtf8String AsUtf8String() const;
 
 	/** Returns this value as a boolean, logging an error and returning false if not possible */
 	JSON_API bool AsBool() const;
@@ -67,6 +72,9 @@ public:
 
 	/** Tries to convert this value to a string, returning false if not possible */
 	virtual bool TryGetString(FString& OutString) const { return false; }
+
+	/** Tries to convert this value to a utf8 string, returning false if not possible */
+	virtual bool TryGetUtf8String(FUtf8String& OutString) const { return false; }
 
 	/** Tries to convert this value to a bool, returning false if not possible */
 	virtual bool TryGetBool(bool& OutBool) const { return false; }
@@ -129,21 +137,86 @@ protected:
 	}
 };
 
+template <typename CharType>
+struct TJsonValueStringType
+{
+	static_assert(sizeof(CharType) == 0, "Unsupported type");
+};
+
+template <>
+struct TJsonValueStringType<TCHAR>
+{
+	static FString GetType()
+	{
+		return TEXT("String");
+	}
+};
+
+template <>
+struct TJsonValueStringType<UTF8CHAR>
+{
+	static FString GetType()
+	{
+		return TEXT("Utf8String");
+	}
+};
 
 /** A Json String Value. */
-class FJsonValueString : public FJsonValue
+template <typename CharType>
+class TJsonValueString : public FJsonValue
 {
 public:
-	FJsonValueString(const FString& InString) : Value(InString) {Type = EJson::String;}
-	FJsonValueString(FString&& InString) : Value(MoveTemp(InString)) {Type = EJson::String;}
+	TJsonValueString(const TString<CharType>& InString) : Value(InString) {Type = EJson::String;}
+	TJsonValueString(TString<CharType>&& InString) : Value(MoveTemp(InString)) {Type = EJson::String;}
 
-	virtual bool TryGetString(FString& OutString) const override	{ OutString = Value; return true; }
-	virtual bool TryGetNumber(double& OutDouble) const override		{ if (Value.IsNumeric()) { OutDouble = FCString::Atod(*Value); return true; } else { return false; } }
-	virtual bool TryGetNumber(int32& OutValue) const override		{ LexFromString(OutValue, *Value); return true; }
-	virtual bool TryGetNumber(uint32& OutValue) const override		{ LexFromString(OutValue, *Value); return true; }
-	virtual bool TryGetNumber(int64& OutValue) const override		{ LexFromString(OutValue, *Value); return true; }
-	virtual bool TryGetNumber(uint64& OutValue) const override		{ LexFromString(OutValue, *Value); return true; }
-	virtual bool TryGetBool(bool& OutBool) const override			{ OutBool = Value.ToBool(); return true; }
+	virtual bool TryGetString(FString& OutString) const override
+	{
+		if constexpr (std::is_same_v<FString, TString<CharType>>)
+		{
+			OutString = Value;
+		}
+		else
+		{
+			OutString = FString(Value);
+		}
+		return true; 
+	}
+	
+	virtual bool TryGetUtf8String(FUtf8String& OutString) const override
+	{
+		if constexpr (std::is_same_v<FUtf8String, TString<CharType>>)
+		{
+			OutString = Value;
+		}
+		else
+		{
+			OutString = FUtf8String(Value);
+		}
+		return true;
+	}
+	
+	virtual bool TryGetNumber(double& OutDouble) const override
+	{
+		if (Value.IsNumeric())
+		{
+			OutDouble = TCString<CharType>::Atod(*Value);
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	virtual bool TryGetNumber(int32& OutValue) const override	{ LexFromString(OutValue, *Value); return true; }
+	
+	virtual bool TryGetNumber(uint32& OutValue) const override	{ LexFromString(OutValue, *Value); return true; }
+
+	virtual bool TryGetNumber(int64& OutValue) const override	{ LexFromString(OutValue, *Value); return true; }
+
+	virtual bool TryGetNumber(uint64& OutValue) const override	{ LexFromString(OutValue, *Value); return true; }
+
+	virtual bool TryGetBool(bool& OutBool) const override		{ OutBool = Value.ToBool(); return true; }
 
 	// Way to check if string value is empty without copying the string 
 	bool IsEmpty() const { return Value.IsEmpty(); }
@@ -151,13 +224,15 @@ public:
 	virtual SIZE_T GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
 
 protected:
-	FString Value;
+	TString<CharType> Value;
 
-	virtual FString GetType() const override {return TEXT("String");}
+	virtual FString GetType() const override { return TJsonValueStringType<CharType>::GetType(); }
+
 	/** Helper to calculate allocated size of the Value string */
 	SIZE_T GetAllocatedSize() const { return Value.GetAllocatedSize(); }
 };
 
+using FJsonValueString = TJsonValueString<TCHAR>;
 
 /** A Json Number Value. */
 class FJsonValueNumber : public FJsonValue
@@ -167,6 +242,7 @@ public:
 	virtual bool TryGetNumber(double& OutNumber) const override		{ OutNumber = Value; return true; }
 	virtual bool TryGetBool(bool& OutBool) const override			{ OutBool = (Value != 0.0); return true; }
 	virtual bool TryGetString(FString& OutString) const override	{ OutString = FString::SanitizeFloat(Value, 0); return true; }
+	virtual bool TryGetUtf8String(FUtf8String& OutString) const override { OutString = FUtf8String::SanitizeFloat(Value, 0); return true; }
 	virtual SIZE_T GetMemoryFootprint() const override { return sizeof(*this); }
 
 protected:
@@ -176,15 +252,65 @@ protected:
 	virtual FString GetType() const override {return TEXT("Number");}
 };
 
+template <typename CharType>
+struct TJsonValueNumberType
+{
+	static_assert(sizeof(CharType), "Unsupported type");
+};
+
+template <>
+struct TJsonValueNumberType<TCHAR>
+{
+	static FString GetType()
+	{
+		return TEXT("NumberString");
+	}
+};
+
+template <>
+struct TJsonValueNumberType<UTF8CHAR>
+{
+	static FString GetType()
+	{
+		return TEXT("Utf8NumberString");
+	}
+};
 
 /** A Json Number Value, stored internally as a string so as not to lose precision */
-class FJsonValueNumberString : public FJsonValue
+template <typename CharType>
+class TJsonValueNumberString : public FJsonValue
 {
 public:
-	FJsonValueNumberString(const FString& InString) : Value(InString) { Type = EJson::Number; }
-	FJsonValueNumberString(FString&& InString) : Value(MoveTemp(InString)) { Type = EJson::Number; }
+	TJsonValueNumberString(const TString<CharType>& InString) : Value(InString) { Type = EJson::Number; }
 
-	virtual bool TryGetString(FString& OutString) const override { OutString = Value; return true; }
+	TJsonValueNumberString(TString<CharType>&& InString) : Value(MoveTemp(InString)) { Type = EJson::Number; }
+
+	virtual bool TryGetString(FString& OutString) const override
+	{
+		if constexpr (std::is_same_v<FString, TString<CharType>>)
+		{
+			OutString = Value;
+		}
+		else
+		{
+			OutString = FString(Value);
+		}
+		return true;
+	}
+	
+	virtual bool TryGetUtf8String(FUtf8String& OutString) const override
+	{
+		if constexpr (std::is_same_v<FUtf8String, TString<CharType>>)
+		{
+			OutString = Value;
+		}
+		else
+		{
+			OutString = FUtf8String(Value);
+		}
+		return true;
+	}
+	
 	virtual bool TryGetNumber(double& OutDouble) const override { return LexTryParseString(OutDouble, *Value); }
 	virtual bool TryGetNumber(float &OutDouble) const override { return LexTryParseString(OutDouble, *Value); }
 	virtual bool TryGetNumber(int8& OutValue) const override { return LexTryParseString(OutValue, *Value); }
@@ -200,13 +326,14 @@ public:
 	virtual SIZE_T GetMemoryFootprint() const override { return sizeof(*this) + GetAllocatedSize(); }
 
 protected:
-	FString Value;
+	TString<CharType> Value;
 
-	virtual FString GetType() const override { return TEXT("NumberString"); }
+	virtual FString GetType() const override { return TJsonValueNumberType<CharType>::GetType(); }
 	/** Helper to calculate allocated size of the Value string */
 	SIZE_T GetAllocatedSize() const { return Value.GetAllocatedSize(); }
 };
 
+using FJsonValueNumberString = TJsonValueNumberString<TCHAR>;
 
 /** A Json Boolean Value. */
 class FJsonValueBoolean : public FJsonValue
@@ -216,6 +343,7 @@ public:
 	virtual bool TryGetNumber(double& OutNumber) const override		{ OutNumber = Value ? 1 : 0; return true; }
 	virtual bool TryGetBool(bool& OutBool) const override			{ OutBool = Value; return true; }
 	virtual bool TryGetString(FString& OutString) const override	{ OutString = Value ? TEXT("true") : TEXT("false"); return true; }
+	virtual bool TryGetUtf8String(FUtf8String& OutString) const override { OutString = Value ? UTF8TEXT("true") : UTF8TEXT("false"); return true; }
 	virtual SIZE_T GetMemoryFootprint() const override { return sizeof(*this); }
 
 protected:

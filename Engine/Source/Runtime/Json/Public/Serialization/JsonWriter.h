@@ -2,10 +2,23 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "Serialization/JsonTypes.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "Serialization/MemoryWriter.h"
+
+/**
+* Takes an input source char representing and returns if it is possible to represent in DstChar expected encoding
+* 
+* @param Char source char
+* @return false if character is a control char or if it is out of range of representation in case of converting to ANSICHAR. true otherwise
+**/
+template <typename DstChar, typename SrcChar>
+bool HasDestinationJsonStringCharRepresentation(SrcChar Char)
+{
+	return Char >= CHARTEXT(SrcChar, ' ') && (std::is_same_v<DstChar, SrcChar> || !std::is_same_v<DstChar, ANSICHAR> || Char <= (SrcChar)0x79);
+}
 
 /**
  * Takes an input string and escapes it so it can be written as a valid Json string. Also adds the quotes.
@@ -19,31 +32,32 @@
 template<typename StringType>
 inline StringType& AppendEscapeJsonString(StringType& AppendTo, const FString& StringVal)
 {
+	using CharType = typename StringType::ElementType;
 	AppendTo += TEXT("\"");
-	for (const TCHAR* Char = *StringVal; *Char != TCHAR('\0'); ++Char)
+	for (const CharType* Char = *StringVal; *Char != CHARTEXT(CharType, '\0'); ++Char)
 	{
 		switch (*Char)
 		{
-		case TCHAR('\\'): AppendTo += TEXT("\\\\"); break;
-		case TCHAR('\n'): AppendTo += TEXT("\\n"); break;
-		case TCHAR('\t'): AppendTo += TEXT("\\t"); break;
-		case TCHAR('\b'): AppendTo += TEXT("\\b"); break;
-		case TCHAR('\f'): AppendTo += TEXT("\\f"); break;
-		case TCHAR('\r'): AppendTo += TEXT("\\r"); break;
-		case TCHAR('\"'): AppendTo += TEXT("\\\""); break;
+		case CHARTEXT(CharType, '\\'): AppendTo += CHARTEXT(CharType, "\\\\"); break;
+		case CHARTEXT(CharType, '\n'): AppendTo += CHARTEXT(CharType, "\\n"); break;
+		case CHARTEXT(CharType, '\t'): AppendTo += CHARTEXT(CharType, "\\t"); break;
+		case CHARTEXT(CharType, '\b'): AppendTo += CHARTEXT(CharType, "\\b"); break;
+		case CHARTEXT(CharType, '\f'): AppendTo += CHARTEXT(CharType, "\\f"); break;
+		case CHARTEXT(CharType, '\r'): AppendTo += CHARTEXT(CharType, "\\r"); break;
+		case CHARTEXT(CharType, '\"'): AppendTo += CHARTEXT(CharType, "\\\""); break;
 		default:
-			// Must escape control characters
-			if (*Char >= TCHAR(32))
+			// Must escape control characters or non representable characters
+			if (HasDestinationJsonStringCharRepresentation<CharType>(*Char) )
 			{
 				AppendTo += *Char;
 			}
 			else
 			{
-				AppendTo.Appendf(TEXT("\\u%04x"), *Char);
+				AppendTo.Appendf(CHARTEXT(CharType, "\\u%04x"), *Char);
 			}
 		}
 	}
-	AppendTo += TEXT("\"");
+	AppendTo += CHARTEXT(CharType, "\"");
 
 	return AppendTo;
 }
@@ -261,12 +275,14 @@ public:
 	// Use this to insert the results of a different JSON Writer in.
 	void WriteRawJSONValue( FStringView Identifier, FStringView Value )
 	{
-		check( Stack.Top() == EJson::Object );
-		WriteIdentifier( Identifier );
+		WriteRawJSONValueImpl(Identifier, Value);
+	}
 
-		PrintPolicy::WriteSpace(Stream);
-		PrintPolicy::WriteString(Stream, Value);
-		PreviousTokenWritten = EJsonToken::String;
+	// WARNING: THIS IS DANGEROUS. Use this only if you know for a fact that the Value is valid JSON!
+	// Use this to insert the results of a different JSON Writer in.
+	void WriteRawJSONValue( FUtf8StringView Identifier, FUtf8StringView Value )
+	{
+		WriteRawJSONValueImpl(Identifier, Value);
 	}
 
 	template<typename IdentifierType>
@@ -284,21 +300,14 @@ public:
 	// Use this to insert the results of a different JSON Writer in.
 	void WriteRawJSONValue(FStringView Value)
 	{
-		check(CanWriteValueWithoutIdentifier());
-		WriteCommaIfNeeded();
+		WriteRawJSONValueImpl(Value);
+	}
 
-		if ( PreviousTokenWritten != EJsonToken::True && PreviousTokenWritten != EJsonToken::False && PreviousTokenWritten != EJsonToken::SquareOpen )
-		{
-			PrintPolicy::WriteLineTerminator(Stream);
-			PrintPolicy::WriteTabs(Stream, IndentLevel);
-		}
-		else
-		{
-			PrintPolicy::WriteSpace( Stream );
-		}
-
-		PrintPolicy::WriteString(Stream, Value);
-		PreviousTokenWritten = EJsonToken::String;
+	// WARNING: THIS IS DANGEROUS. Use this only if you know for a fact that the Value is valid JSON!
+	// Use this to insert the results of a different JSON Writer in.
+	void WriteRawJSONValue(FUtf8StringView Value)
+	{
+		WriteRawJSONValueImpl(Value);
 	}
 
 	void WriteNull()
@@ -361,27 +370,19 @@ protected:
 		}
 	}
 
-	void WriteIdentifier(const ANSICHAR* Identifier)
+	template <typename InCharType>
+	void WriteIdentifier(const InCharType* Identifier)
 	{
 		WriteCommaIfNeeded();
 		PrintPolicy::WriteLineTerminator(Stream);
 
 		PrintPolicy::WriteTabs(Stream, IndentLevel);
-		WriteStringValue(FAnsiStringView(Identifier));
+		WriteStringValue(TStringView<InCharType>(Identifier));
 		PrintPolicy::WriteChar(Stream, CharType(':'));
 	}
 	
-	void WriteIdentifier(const TCHAR* Identifier)
-	{
-		WriteCommaIfNeeded();
-		PrintPolicy::WriteLineTerminator(Stream);
-
-		PrintPolicy::WriteTabs(Stream, IndentLevel);
-		WriteStringValue(FStringView(Identifier));
-		PrintPolicy::WriteChar(Stream, CharType(':'));
-	}
-
-	void WriteIdentifier(FStringView Identifier)
+	template <typename InCharType>
+	void WriteIdentifier(TStringView<InCharType> Identifier)
 	{
 		WriteCommaIfNeeded();
 		PrintPolicy::WriteLineTerminator(Stream);
@@ -466,6 +467,12 @@ protected:
 		return EJsonToken::String;
 	}
 
+	FORCEINLINE EJsonToken WriteValueOnly(FUtf8StringView Value)
+	{
+		WriteStringValue(Value);
+		return EJsonToken::String;
+	}
+
 	virtual void WriteStringValue(FAnsiStringView String)
 	{
 		PrintPolicy::WriteChar(Stream, CharType('"'));
@@ -485,6 +492,51 @@ protected:
 		TJsonWriter::WriteStringValue(FStringView(String));
 	}
 
+	virtual void WriteStringValue(FUtf8StringView String)
+	{
+		PrintPolicy::WriteChar(Stream, CharType('"'));
+		WriteEscapedString(String);
+		PrintPolicy::WriteChar(Stream, CharType('"'));
+	}
+
+	virtual void WriteStringValue(const FUtf8String& String)
+	{
+		TJsonWriter::WriteStringValue(FUtf8StringView(String));
+	}
+
+	// WARNING: THIS IS DANGEROUS. Use this only if you know for a fact that the Value is valid JSON!
+	// Use this to insert the results of a different JSON Writer in.
+	template <typename InCharType>
+	void WriteRawJSONValueImpl(FStringView Identifier, TStringView<InCharType> Value)
+	{
+		check(Stack.Top() == EJson::Object);
+		WriteIdentifier(Identifier);
+
+		PrintPolicy::WriteSpace(Stream);
+		PrintPolicy::WriteString(Stream, Value);
+		PreviousTokenWritten = EJsonToken::String;
+	}
+
+	template <typename InCharType>
+	void WriteRawJSONValueImpl(TStringView<InCharType> Value)
+	{
+		check(CanWriteValueWithoutIdentifier());
+		WriteCommaIfNeeded();
+
+		if (PreviousTokenWritten != EJsonToken::True && PreviousTokenWritten != EJsonToken::False && PreviousTokenWritten != EJsonToken::SquareOpen)
+		{
+			PrintPolicy::WriteLineTerminator(Stream);
+			PrintPolicy::WriteTabs(Stream, IndentLevel);
+		}
+		else
+		{
+			PrintPolicy::WriteSpace(Stream);
+		}
+
+		PrintPolicy::WriteString(Stream, Value);
+		PreviousTokenWritten = EJsonToken::String;
+	}
+
 	template<typename InCharType>
 	void WriteEscapedString(TStringView<InCharType> InView)
 	{
@@ -492,16 +544,16 @@ protected:
 		{
 			switch (Char)
 			{
-			case TCHAR('\\'): return true;
-			case TCHAR('\n'): return true;
-			case TCHAR('\t'): return true;
-			case TCHAR('\b'): return true;
-			case TCHAR('\f'): return true;
-			case TCHAR('\r'): return true;
-			case TCHAR('\"'): return true;
+			case CHARTEXT(InCharType, '\\'): return true;
+			case CHARTEXT(InCharType, '\n'): return true;
+			case CHARTEXT(InCharType, '\t'): return true;
+			case CHARTEXT(InCharType, '\b'): return true;
+			case CHARTEXT(InCharType, '\f'): return true;
+			case CHARTEXT(InCharType, '\r'): return true;
+			case CHARTEXT(InCharType, '\"'): return true;
 			default:
-				// Must escape control characters
-				if (Char >= TCHAR(32))
+				// Must escape control characters or non representable characters
+				if (HasDestinationJsonStringCharRepresentation<CharType>(Char))
 				{
 					return false;
 				}
@@ -532,21 +584,21 @@ protected:
 			InView.RightChopInline(EndIndex);
 			for (EndIndex = 0; EndIndex < InView.Len(); ++EndIndex)
 			{
-				TCHAR Char = InView[EndIndex]; 
+				InCharType Char = InView[EndIndex];
 				switch (Char)
 				{
-				case TCHAR('\\'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\\\")); continue;
-				case TCHAR('\n'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\n")); continue;
-				case TCHAR('\t'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\t")); continue;
-				case TCHAR('\b'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\b")); continue;
-				case TCHAR('\f'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\f")); continue;
-				case TCHAR('\r'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\r")); continue;
-				case TCHAR('\"'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\\"")); continue;
+				case CHARTEXT(InCharType, '\\'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\\\")); continue;
+				case CHARTEXT(InCharType, '\n'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\n")); continue;
+				case CHARTEXT(InCharType, '\t'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\t")); continue;
+				case CHARTEXT(InCharType, '\b'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\b")); continue;
+				case CHARTEXT(InCharType, '\f'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\f")); continue;
+				case CHARTEXT(InCharType, '\r'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\r")); continue;
+				case CHARTEXT(InCharType, '\"'): PrintPolicy::WriteString(Stream, TEXTVIEW("\\\"")); continue;
 				default: break;
 				}
 
-				// Must escape control characters
-				if (Char >= TCHAR(32))
+				// Must escape control characters or non representable characters
+				if (HasDestinationJsonStringCharRepresentation<CharType>(Char))
 				{
 					break;
 				}
@@ -570,11 +622,13 @@ protected:
 
 template <class PrintPolicy = TPrettyJsonPrintPolicy<TCHAR>>
 class TJsonStringWriter
-	: public TJsonWriter<TCHAR, PrintPolicy>
+	: public TJsonWriter<typename PrintPolicy::CharType, PrintPolicy>
 {
 public:
+	using CharType = typename PrintPolicy::CharType;
+	using StringType = TString<CharType>;
 
-	static TSharedRef<TJsonStringWriter> Create( FString* const InStream, int32 InitialIndent = 0 )
+	static TSharedRef<TJsonStringWriter> Create(StringType* const InStream, int32 InitialIndent = 0 )
 	{
 		return MakeShareable(new TJsonStringWriter(InStream, InitialIndent));
 	}
@@ -589,20 +643,20 @@ public:
 
 	virtual bool Close() override
 	{
-		OutString->Reset(Bytes.Num()/sizeof(TCHAR));
-		for (int32 i = 0; i < Bytes.Num(); i+=sizeof(TCHAR))
+		OutString->Reset(Bytes.Num()/sizeof(CharType));
+		for (int32 i = 0; i < Bytes.Num(); i+=sizeof(CharType))
 		{
-			TCHAR* Char = static_cast<TCHAR*>(static_cast<void*>(&Bytes[i]));
+			CharType* Char = static_cast<CharType*>(static_cast<void*>(&Bytes[i]));
 			*OutString += *Char;
 		}
 
-		return TJsonWriter<TCHAR, PrintPolicy>::Close();
+		return TJsonWriter<CharType, PrintPolicy>::Close();
 	}
 
 protected:
 
-	TJsonStringWriter( FString* const InOutString, int32 InitialIndent )
-		: TJsonWriter<TCHAR, PrintPolicy>(new FMemoryWriter(Bytes), InitialIndent)
+	TJsonStringWriter(StringType* const InOutString, int32 InitialIndent )
+		: TJsonWriter<CharType, PrintPolicy>(new FMemoryWriter(Bytes), InitialIndent)
 		, Bytes()
 		, OutString(InOutString)
 	{ }
@@ -610,22 +664,22 @@ protected:
 private:
 
 	TArray<uint8> Bytes;
-	FString* OutString;
+	StringType* OutString;
 };
-
 
 template <class CharType = TCHAR, class PrintPolicy = TPrettyJsonPrintPolicy<CharType>>
 class TJsonWriterFactory
 {
 public:
+	using StringType = TString<CharType>;
 
-	static TSharedRef<TJsonWriter<CharType, PrintPolicy>> Create( FArchive* const Stream, int32 InitialIndent = 0 )
+	static TSharedRef<TJsonWriter<CharType, PrintPolicy>> Create(FArchive* const Stream, int32 InitialIndent = 0)
 	{
 		return TJsonWriter< CharType, PrintPolicy >::Create(Stream, InitialIndent);
 	}
 
-	static TSharedRef<TJsonWriter<TCHAR, PrintPolicy>> Create( FString* const Stream, int32 InitialIndent = 0 )
+	static TSharedRef<TJsonWriter<CharType, PrintPolicy>> Create(StringType* const Stream, int32 InitialIndent = 0)
 	{
-		return StaticCastSharedRef<TJsonWriter<TCHAR, PrintPolicy>>(TJsonStringWriter<PrintPolicy>::Create(Stream, InitialIndent));
+		return StaticCastSharedRef<TJsonWriter<CharType, PrintPolicy>>(TJsonStringWriter<PrintPolicy>::Create(Stream, InitialIndent));
 	}
 };

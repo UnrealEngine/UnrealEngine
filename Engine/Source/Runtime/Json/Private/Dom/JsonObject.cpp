@@ -97,6 +97,11 @@ FString FJsonObject::GetStringField(FStringView FieldName) const
 	return GetField<EJson::None>(FieldName)->AsString();
 }
 
+FUtf8String FJsonObject::GetUtf8StringField(FStringView FieldName) const
+{
+	return GetField<EJson::None>(FieldName)->AsUtf8String();
+}
+
 bool FJsonObject::TryGetStringField(FStringView FieldName, FString& OutString) const
 {
 	TSharedPtr<FJsonValue> Field = TryGetField(FieldName);
@@ -136,7 +141,7 @@ bool FJsonObject::TryGetStringArrayField(FStringView FieldName, TArray<FString>&
 
 void FJsonObject::SetStringField(FString&& FieldName, FString&& StringValue)
 {
-	this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueString>(MoveTemp(StringValue)));
+	this->Values.Add(MoveTemp(FieldName), MakeShared<TJsonValueString<TCHAR>>(MoveTemp(StringValue)));
 }
 
 void FJsonObject::SetStringField(FString&& FieldName, const FString& StringValue)
@@ -150,6 +155,26 @@ void FJsonObject::SetStringField(const FString& FieldName, FString&& StringValue
 }
 
 void FJsonObject::SetStringField(const FString& FieldName, const FString& StringValue)
+{
+	SetStringField(CopyTemp(FieldName), CopyTemp(StringValue));
+}
+
+void FJsonObject::SetStringField(FString&& FieldName, FUtf8String&& StringValue)
+{
+	this->Values.Add(MoveTemp(FieldName), MakeShared<TJsonValueString<UTF8CHAR>>(MoveTemp(StringValue)));
+}
+
+void FJsonObject::SetStringField(FString&& FieldName, const FUtf8String& StringValue)
+{
+	SetStringField(MoveTemp(FieldName), CopyTemp(StringValue));
+}
+
+void FJsonObject::SetStringField(const FString& FieldName, FUtf8String&& StringValue)
+{
+	SetStringField(CopyTemp(FieldName), MoveTemp(StringValue));
+}
+
+void FJsonObject::SetStringField(const FString& FieldName, const FUtf8String& StringValue)
 {
 	SetStringField(CopyTemp(FieldName), CopyTemp(StringValue));
 }

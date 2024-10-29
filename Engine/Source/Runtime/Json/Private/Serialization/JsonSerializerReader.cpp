@@ -98,6 +98,14 @@ void FJsonSerializerReader::Serialize(FStringView Name, FString& Value)
 	}
 }
 
+void FJsonSerializerReader::Serialize(FStringView Name, FUtf8String& Value)
+{
+	if (JsonObject->HasTypedField<EJson::String>(Name))
+	{
+		Value = JsonObject->GetUtf8StringField(Name);
+	}
+}
+
 void FJsonSerializerReader::Serialize(FStringView Name, FText& Value) 
 {
 	if (JsonObject->HasTypedField<EJson::String>(Name))
@@ -314,6 +322,12 @@ void FJsonSerializerReader::WriteIdentifierPrefix(FStringView Name)
 }
 
 void FJsonSerializerReader::WriteRawJSONValue(FStringView Value)
+{
+	// Should never be called on a reader
+	check(false);
+}
+
+void FJsonSerializerReader::WriteRawJSONValue(FUtf8StringView Value)
 {
 	// Should never be called on a reader
 	check(false);

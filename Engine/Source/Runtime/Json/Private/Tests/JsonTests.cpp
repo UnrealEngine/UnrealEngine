@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 #include "CoreMinimal.h"
+#include "Containers/AnsiString.h"
 #include "Misc/AutomationTest.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
@@ -17,6 +18,10 @@
 
 typedef TJsonWriterFactory< TCHAR, TCondensedJsonPrintPolicy<TCHAR> > FCondensedJsonStringWriterFactory;
 typedef TJsonWriter< TCHAR, TCondensedJsonPrintPolicy<TCHAR> > FCondensedJsonStringWriter;
+typedef TJsonWriterFactory< ANSICHAR, TCondensedJsonPrintPolicy<ANSICHAR> > FCondensedJsonAnsiStringWriterFactory;
+typedef TJsonWriter< ANSICHAR, TCondensedJsonPrintPolicy<ANSICHAR> > FCondensedJsonAnsiStringWriter;
+typedef TJsonWriterFactory< UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR> > FCondensedJsonUtf8StringWriterFactory;
+typedef TJsonWriter< UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR> > FCondensedJsonUtf8StringWriter;
 
 typedef TJsonWriterFactory< TCHAR, TPrettyJsonPrintPolicy<TCHAR> > FPrettyJsonStringWriterFactory;
 typedef TJsonWriter< TCHAR, TPrettyJsonPrintPolicy<TCHAR> > FPrettyJsonStringWriter;
@@ -695,6 +700,40 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(OutputString == TestOutput);
 	}
 
+	// String Test ANSI
+	{
+		const ANSICHAR* InputString =
+			"{" \
+				"\"Value\":\"Some String, Escape Chars: \\\\, \\\", \\/, \\b, \\f, \\n, \\r, \\t, \\u002B\\uD83D\\uDE10\""\
+			"}";
+
+		TSharedRef< TJsonReader<ANSICHAR> > Reader = TJsonReaderFactory<ANSICHAR>::CreateFromView(InputString);
+
+		TSharedPtr<FJsonObject> Object;
+		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object);
+		REQUIRE(bSuccessful);
+		REQUIRE(Object.IsValid());
+
+		{
+			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value"));
+			REQUIRE((Value && (*Value)->Type == EJson::String));
+			const FString String = (*Value)->AsString();
+			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
+			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			REQUIRE(Utf8String == UTF8TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
+		}
+
+		FAnsiString AnsiOutputString;
+		TSharedRef< FCondensedJsonAnsiStringWriter > AnsiWriter = FCondensedJsonAnsiStringWriterFactory::Create(&AnsiOutputString);
+		REQUIRE(FJsonSerializer::Serialize(Object.ToSharedRef(), AnsiWriter));
+
+		const FAnsiString AnsiTestOutput =
+			"{" \
+				"\"Value\":\"Some String, Escape Chars: \\\\, \\\", /, \\b, \\f, \\n, \\r, \\t, +\\ud83d\\ude10\""\
+			"}";
+		REQUIRE(AnsiOutputString == AnsiTestOutput);
+	}
+
 	// String Test UTF8
 	{
 		// UTF8TEXT will prepend the first u8 literal specifier
@@ -720,24 +759,32 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
+			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			REQUIRE(Utf8String == UTF8TEXT("Some String, Escape Chars: \\, \", /, \b, \f, \n, \r, \t, +😐"));
 		}
 		{
 			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value1"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
+			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			REQUIRE(Utf8String == UTF8TEXT("Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη"));
 		}
 		{
 			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value2"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
+			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			REQUIRE(Utf8String == UTF8TEXT("Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป"));
 		}
 		{
 			const TSharedPtr<FJsonValue>* Value = Object->Values.Find(TEXT("Value3"));
 			REQUIRE((Value && (*Value)->Type == EJson::String));
 			const FString String = (*Value)->AsString();
 			REQUIRE(String == TEXT("Hello world, Καλημέρα κόσμε, コンニチハ"));
+			const FUtf8String Utf8String = (*Value)->AsUtf8String();
+			REQUIRE(Utf8String == UTF8TEXT("Hello world, Καλημέρα κόσμε, コンニチハ"));
 		}
 
 		FString OutputString;
@@ -753,6 +800,20 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 				TEXT("\"Value3\":\"Hello world, Καλημέρα κόσμε, コンニチハ\"")
 			TEXT("}");
 		REQUIRE(OutputString == TestOutput);
+
+		FUtf8String Utf8OutputString;
+		TSharedRef< FCondensedJsonUtf8StringWriter > Utf8Writer = FCondensedJsonUtf8StringWriterFactory::Create(&Utf8OutputString);
+		REQUIRE(FJsonSerializer::Serialize(Object.ToSharedRef(), Utf8Writer));
+
+		// Note: The literal prefix for the string (u8, L), must be present for every concatenated string, not just the first one
+		const FUtf8String Utf8TestOutput =
+			UTF8TEXT("{"\
+						"\"Value\":\"Some String, Escape Chars: \\\\, \\\", /, \\b, \\f, \\n, \\r, \\t, +😐\","\
+						"\"Value1\":\"Greek String, Σὲ γνωρίζω ἀπὸ τὴν κόψη\","\
+						"\"Value2\":\"Thai String, สิบสองกษัตริย์ก่อนหน้าแลถัดไป\","\
+						"\"Value3\":\"Hello world, Καλημέρα κόσμε, コンニチハ\""\
+					"}");
+		REQUIRE(Utf8OutputString == Utf8TestOutput);
 	}
 
 	// Number Test

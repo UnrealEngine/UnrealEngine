@@ -80,6 +80,13 @@ public:
 	 * @param Name the name of the field to read
 	 * @param Value the out value to read the data into
 	 */
+	JSON_API virtual void Serialize(FStringView Name, FUtf8String& Value) override;
+	/**
+	 * If the underlying json object has the field, it is read into the value
+	 *
+	 * @param Name the name of the field to read
+	 * @param Value the out value to read the data into
+	 */
 	JSON_API virtual void Serialize(FStringView Name, FText& Value) override;
 	/**
 	 * If the underlying json object has the field, it is read into the value
@@ -196,10 +203,11 @@ public:
 	 */
 	JSON_API virtual void SerializeMapSafe(FStringView Name, FJsonSerializableKeyValueMap& Map) override;
 
-	JSON_API virtual void WriteIdentifierPrefix(FStringView Name);
+	JSON_API virtual void WriteIdentifierPrefix(FStringView Name) override;
 
-	JSON_API virtual void WriteRawJSONValue(FStringView Value);
+	JSON_API virtual void WriteRawJSONValue(FStringView Value) override;
 
+	JSON_API virtual void WriteRawJSONValue(FUtf8StringView Value) override;
 private:
 	/** The object that holds the parsed JSON data */
 	TSharedPtr<FJsonObject> JsonObject;

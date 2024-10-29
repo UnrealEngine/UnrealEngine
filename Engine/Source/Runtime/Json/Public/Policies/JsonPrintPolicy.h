@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 
 /**
@@ -9,9 +10,11 @@
  *
  * @param CharType The type of characters to print, i.e. TCHAR or ANSICHAR.
  */
-template <class CharType>
+template <class InCharType>
 struct TJsonPrintPolicy
 {
+	using CharType = InCharType;
+
 	/**
 	 * Writes a single character to the output stream.
 	 *
@@ -29,18 +32,6 @@ struct TJsonPrintPolicy
 	 * @param Stream The stream to write to.
 	 * @param String The string to write.
 	 */
-	static inline void WriteString( FArchive* Stream, const FString& String )
-	{
-		auto Conv = StringCast<CharType>(*String, String.Len());
-		Stream->Serialize((void*)Conv.Get(), Conv.Length() * sizeof(CharType));
-	}
-
-	/**
-	 * Writes a string to the output stream.
-	 *
-	 * @param Stream The stream to write to.
-	 * @param String The string to write.
-	 */
 	static inline void WriteString(FArchive* Stream, FStringView String)
 	{
 		auto Conv = StringCast<CharType>(String.GetData(), String.Len());
@@ -48,12 +39,12 @@ struct TJsonPrintPolicy
 	}
 
 	/**
-	 * Writes a string to the output stream.
+	 * Writes a utf8 string to the output stream.
 	 *
 	 * @param Stream The stream to write to.
 	 * @param String The string to write.
 	 */
-	static inline void WriteString(FArchive* Stream, FAnsiStringView String)
+	static inline void WriteString(FArchive* Stream, FUtf8StringView String)
 	{
 		auto Conv = StringCast<CharType>(String.GetData(), String.Len());
 		Stream->Serialize((void*)Conv.Get(), Conv.Length() * sizeof(CharType));
@@ -86,18 +77,6 @@ struct TJsonPrintPolicy
 
 
 #if !PLATFORM_TCHAR_IS_CHAR16
-
-/**
- * Specialization for UTF16CHAR that writes FString data UTF-16.
- */
-template <>
-inline void TJsonPrintPolicy<UTF16CHAR>::WriteString(FArchive* Stream, const FString& String)
-{
-	// Note: This is a no-op on platforms that are using a 16-bit TCHAR
-	FTCHARToUTF16 UTF16String(*String, String.Len());
-
-	Stream->Serialize((void*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
-}
 
 /**
  * Specialization for UTF16CHAR that writes FString data UTF-16.

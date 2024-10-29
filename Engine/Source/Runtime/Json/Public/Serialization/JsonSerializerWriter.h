@@ -128,6 +128,16 @@ public:
 		JsonWriter->WriteValue(Name, Value);
 	}
 	/**
+	* Writes the field name and the corresponding value to the JSON data
+	*
+	* @param Name the field name to write out
+	* @param Value the value to write out
+	*/
+	virtual void Serialize(FStringView Name, FUtf8String& Value) override
+	{
+		JsonWriter->WriteValue(Name, Value);
+	}
+	/**
 	 * Writes the field name and the corresponding value to the JSON data
 	 *
 	 * @param Name the field name to write out
@@ -388,6 +398,11 @@ public:
 	}
 
 	virtual void WriteRawJSONValue(FStringView Value)
+	{
+		JsonWriter->WriteRawJSONValue(Value);
+	}
+
+	virtual void WriteRawJSONValue(FUtf8StringView Value)
 	{
 		JsonWriter->WriteRawJSONValue(Value);
 	}

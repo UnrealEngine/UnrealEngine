@@ -116,18 +116,19 @@
 #define JSON_SERIALIZE_RAW_JSON_STRING(JsonName, JsonValue) \
 		if (Serializer.IsLoading()) \
 		{ \
+			using CharType = TElementType_T<decltype(JsonValue)>; \
 			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
 			{ \
 				TSharedPtr<FJsonObject> JsonObject = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \
 				if (JsonObject.IsValid()) \
 				{ \
-					auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonValue); \
+					auto Writer = TJsonWriterFactory<CharType, TCondensedJsonPrintPolicy<CharType>>::Create(&JsonValue); \
 					FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer); \
 				} \
 			} \
 			else \
 			{ \
-				JsonValue = FString(); \
+				JsonValue = TString<CharType>(); \
 			} \
 		} \
 		else \

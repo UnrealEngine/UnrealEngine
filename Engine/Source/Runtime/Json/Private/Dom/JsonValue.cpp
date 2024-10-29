@@ -28,6 +28,17 @@ FString FJsonValue::AsString() const
 	return String;
 }
 
+FUtf8String FJsonValue::AsUtf8String() const
+{
+	FUtf8String String;
+
+	if (!TryGetUtf8String(String))
+	{
+		ErrorMessage(TEXT("Utf8String"));
+	}
+
+	return String;
+}
 
 bool FJsonValue::AsBool() const 
 {

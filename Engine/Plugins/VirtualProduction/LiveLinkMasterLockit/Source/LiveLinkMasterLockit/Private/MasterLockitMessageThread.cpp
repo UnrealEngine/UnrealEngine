@@ -257,7 +257,7 @@ void FMasterLockitMessageThread::ParsePacket(FArrayReader& InPacketData)
 			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 			FString JsonString = Payload.GetData();
 			JsonString.RemoveAt(Payload.Num(), JsonString.Len() + 1 - Payload.Num());
-			TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<ANSICHAR>::Create(JsonString);
+			TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
 			FJsonSerializer::Deserialize(JsonReader, JsonObject);
 
 			// Acquire references to metadata categories that are present in all DeviceTypes 

@@ -184,6 +184,9 @@ public:
 	/** Get the field named FieldName as a string. */
 	JSON_API FString GetStringField(FStringView FieldName) const;
 
+	/** Get the field named FieldName as a UTF8 string. */
+	JSON_API FUtf8String GetUtf8StringField(FStringView FieldName) const;
+
 	/** Get the field named FieldName as a string. Returns false if it doesn't exist or cannot be converted. */
 	JSON_API bool TryGetStringField(FStringView FieldName, FString& OutString) const;
 
@@ -213,10 +216,39 @@ public:
 	}
 
 	/** Add a field named FieldName with value of StringValue */
+	void SetStringField(FString&& FieldName, const ANSICHAR* StringValue)
+	{
+		SetStringField(MoveTemp(FieldName), FUtf8String(StringValue));
+	}
+	void SetStringField(const FString& FieldName, const ANSICHAR* StringValue)
+	{
+		SetStringField(FieldName, FUtf8String(StringValue));
+	}
+	void SetStringField(FString&& FieldName, const TCHAR* StringValue)
+	{
+		SetStringField(MoveTemp(FieldName), FString(StringValue));
+	}
+	void SetStringField(const FString& FieldName, const TCHAR* StringValue)
+	{
+		SetStringField(FieldName, FString(StringValue));
+	}
+	void SetStringField(FString&& FieldName, const UTF8CHAR* StringValue)
+	{
+		SetStringField(MoveTemp(FieldName), FUtf8String(StringValue));
+	}
+	void SetStringField(const FString& FieldName, const UTF8CHAR* StringValue)
+	{
+		SetStringField(FieldName, FUtf8String(StringValue));
+	}
+
 	JSON_API void SetStringField(FString&& FieldName, FString&& StringValue);
 	JSON_API void SetStringField(FString&& FieldName, const FString& StringValue);
 	JSON_API void SetStringField(const FString& FieldName, FString&& StringValue);
 	JSON_API void SetStringField(const FString& FieldName, const FString& StringValue);
+	JSON_API void SetStringField(FString&& FieldName, FUtf8String&& StringValue);
+	JSON_API void SetStringField(FString&& FieldName, const FUtf8String& StringValue);
+	JSON_API void SetStringField(const FString& FieldName, FUtf8String&& StringValue);
+	JSON_API void SetStringField(const FString& FieldName, const FUtf8String& StringValue);
 
 	/**
 	 * Gets the field with the specified name as a boolean.

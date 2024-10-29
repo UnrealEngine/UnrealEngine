@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Utf8String.h"
 #include "Serialization/JsonTypes.h"
 #include "Serialization/BufferReader.h"
 #include "Misc/StringBuilder.h"
@@ -38,6 +39,10 @@ template <class CharType = TCHAR>
 class TJsonReader
 {
 public:
+	// Store ANSICHAR in FUtf8String because JSON may contain scaped unicode characters that would not be recoverable otherwise. Use default string type for the char type otherwise
+	using StoredStringType = std::conditional_t<std::is_same_v<CharType, ANSICHAR>, FUtf8String, TString<CharType>>;
+	using StoredCharType = TElementType_T<StoredStringType>;
+	using ValueAsStringReturnType = std::conditional_t<std::is_same_v<StoredStringType, FString>, const FString&, FString>;
 
 	static TSharedRef< TJsonReader<CharType> > Create( FArchive* const Stream )
 	{
@@ -152,25 +157,45 @@ public:
 
 	FORCEINLINE virtual const FString& GetIdentifier() const { return Identifier; }
 
-	FORCEINLINE virtual  const FString& GetValueAsString() const 
-	{ 
+	FORCEINLINE virtual ValueAsStringReturnType GetValueAsString() const
+	{
+		check(CurrentToken == EJsonToken::String);
+		if constexpr (std::is_same_v<StoredStringType, FString>)
+		{
+			return StringValue;
+		}
+		else
+		{
+			// Construct FString from a different string type
+			return FString(StringValue);
+		}
+	}
+
+	FORCEINLINE virtual const StoredStringType& GetInternalValueAsString() const
+	{
 		check(CurrentToken == EJsonToken::String);
 		return StringValue;
 	}
-	
+
+	FORCEINLINE virtual StoredStringType StealInternalValueAsString()
+	{
+		check(CurrentToken == EJsonToken::String);
+		return MoveTemp(StringValue);
+	}
+
 	FORCEINLINE double GetValueAsNumber() const 
 	{ 
 		check(CurrentToken == EJsonToken::Number);
 		return NumberValue;
 	}
 
-	FORCEINLINE const FString& GetValueAsNumberString() const
+	FORCEINLINE const StoredStringType& GetValueAsNumberString() const
 	{
 		check(CurrentToken == EJsonToken::Number);
 		return StringValue;
 	}
 	
-	FORCEINLINE bool GetValueAsBoolean() const 
+	FORCEINLINE bool GetValueAsBoolean() const
 	{ 
 		check((CurrentToken == EJsonToken::True) || (CurrentToken == EJsonToken::False));
 		return BoolValue; 
@@ -334,7 +359,8 @@ private:
 				return false;
 			}
 
-			Identifier = StringValue;
+			// Move value if possible. A conversion will happen if StringValue is not an FString
+			Identifier = FString(MoveTemp(StringValue));
 			Token = EJsonToken::None;
 
 			if (!NextToken(Token))
@@ -499,7 +525,7 @@ private:
 				case CharType('n'): case CharType('N'):
 				case CharType('-'):
 					{
-						FString Test;
+						StoredStringType Test;
 						Test += Char;
 
 						while (!Stream->AtEnd())
@@ -523,27 +549,27 @@ private:
 							}
 						}
 
-						if (Test == TEXT("False"))
+						if (Test == CHARTEXT(CharType, "False"))
 						{
 							BoolValue = false;
 							OutToken = EJsonToken::False;
 							return true;
 						}
 
-						if (Test == TEXT("True"))
+						if (Test == CHARTEXT(CharType, "True"))
 						{
 							BoolValue = true;
 							OutToken = EJsonToken::True;
 							return true;
 						}
 
-						if (Test == TEXT("Null"))
+						if (Test == CHARTEXT(CharType, "Null"))
 						{
 							OutToken = EJsonToken::Null;
 							return true;
 						}
 
-						if (Test.Compare(TEXT("NaN"), ESearchCase::IgnoreCase) == 0)
+						if (Test.Compare(CHARTEXT(CharType, "NaN"), ESearchCase::IgnoreCase) == 0)
 						{
 							NumberValue = std::numeric_limits<double>::quiet_NaN();
 							OutToken = EJsonToken::Number;
@@ -575,7 +601,7 @@ private:
 
 	bool ParseStringToken()
 	{
-		TStringBuilderWithBuffer<CharType, 512> StringBuffer;
+		TStringBuilderWithBuffer<StoredCharType, 512> StringBuffer;
 		TStringBuilderWithBuffer<WIDECHAR, 512> UTF16CodePoints;
 
 		// Add escaped surrogate pairs
@@ -583,7 +609,7 @@ private:
 		{
 			if (UTF16CodePoints.Len() > 0)
 			{
-				// Will convert to CharType encoding if needed
+				// Will convert to StoredCharType encoding if needed
 				StringBuffer.Append(UTF16CodePoints);
 				UTF16CodePoints.Reset();
 			}
@@ -678,17 +704,17 @@ private:
 			}
 		}
 
-		StringValue = FString(StringBuffer);
+		StringValue = StoredStringType(StringBuffer);
 
 		// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-		StringConv::InlineCombineSurrogates(StringValue);
+		InlineCombineSurrogates(StringValue);
 
 		return true;
 	}
 
 	bool ParseNumberToken( CharType FirstChar )
 	{
-		FString String;
+		StoredStringType String;
 		int32 State = 0;
 		bool UseFirstChar = true;
 		bool StateError = false;
@@ -717,7 +743,7 @@ private:
 			}
 
 			// The following code doesn't actually derive the Json Number: that is handled
-			// by the function FCString::Atof below. This code only ensures the Json Number is
+			// by the function FPlatformString::Atod below. This code only ensures the Json Number is
 			// EXACTLY to specification
 			if (IsJsonNumber(Char))
 			{
@@ -805,7 +831,7 @@ private:
 		if (!StateError && ((State == 2) || (State == 3) || (State == 6) || (State == 8)))
 		{
 			StringValue = String;
-			NumberValue = FCString::Atod(*String);
+			NumberValue = FPlatformString::Atod(*String);
 			return true;
 		}
 
@@ -892,6 +918,14 @@ protected:
 		return true;
 	}
 
+	template <typename Type>
+	void InlineCombineSurrogates(Type& String)
+	{
+		if constexpr (std::is_same_v<Type, FString>)
+		{
+			StringConv::InlineCombineSurrogates(String);
+		}
+	}
 protected:
 
 	TArray<EJson> ParseState;
@@ -900,7 +934,7 @@ protected:
 	FArchive* Stream;
 	FString Identifier;
 	FString ErrorMessage;
-	FString StringValue;
+	StoredStringType StringValue;
 	double NumberValue;
 	uint32 LineNumber;
 	uint32 CharacterNumber;
@@ -909,28 +943,28 @@ protected:
 };
 
 
-class FJsonStringReader
-	: public TJsonReader<TCHAR>
+template <typename CharType>
+class TJsonStringReader
+	: public TJsonReader<CharType>
 {
 public:
-
-	static TSharedRef<FJsonStringReader> Create(const FString& JsonString)
+	static TSharedRef<TJsonStringReader> Create(const TString<CharType>& JsonString)
 	{
-		return MakeShareable(new FJsonStringReader(JsonString));
+		return MakeShareable(new TJsonStringReader(JsonString));
 	}
 
-	static TSharedRef<FJsonStringReader> Create(FString&& JsonString)
+	static TSharedRef<TJsonStringReader> Create(TString<CharType>&& JsonString)
 	{
-		return MakeShareable(new FJsonStringReader(MoveTemp(JsonString)));
+		return MakeShareable(new TJsonStringReader(MoveTemp(JsonString)));
 	}
 
-	const FString& GetSourceString() const
+	const TString<CharType>& GetSourceString() const
 	{
 		return Content;
 	}
 public:
 
-	virtual ~FJsonStringReader() = default;
+	virtual ~TJsonStringReader() = default;
 
 protected:
 
@@ -939,7 +973,7 @@ protected:
 	 *
 	 * @param JsonString The Json string to parse.
 	 */
-	explicit FJsonStringReader(const FString& JsonString)
+	explicit TJsonStringReader(const TString<CharType>& JsonString)
 		: Content(JsonString)
 		, Reader(nullptr)
 	{
@@ -951,7 +985,7 @@ protected:
 	 *
 	 * @param JsonString The Json string to parse.
 	 */
-	explicit FJsonStringReader(FString&& JsonString)
+	explicit TJsonStringReader(TString<CharType>&& JsonString)
 		: Content(MoveTemp(JsonString))
 		, Reader(nullptr)
 	{
@@ -965,14 +999,16 @@ protected:
 			return;
 		}
 
-		Reader = MakeUnique<FBufferReader>((void*)*Content, Content.Len() * sizeof(TCHAR), false);
-		Stream = Reader.Get();
+		Reader = MakeUnique<FBufferReader>((void*)*Content, Content.Len() * sizeof(CharType), false);
+		this->Stream = Reader.Get();
 	}
 
 protected:
-	const FString Content;
+	const TString<CharType> Content;
 	TUniquePtr<FBufferReader> Reader;
 };
+
+using FJsonStringReader = TJsonStringReader<TCHAR>;
 
 template <class CharType>
 class TJsonStringViewReader
@@ -1023,15 +1059,16 @@ template <class CharType = TCHAR>
 class TJsonReaderFactory
 {
 public:
+	using StringType = TString<CharType>;
 
-	static TSharedRef<TJsonReader<TCHAR>> Create(const FString& JsonString)
+	static TSharedRef<TJsonReader<TElementType_T<StringType>>> Create(StringType&& JsonString)
 	{
-		return FJsonStringReader::Create(JsonString);
+		return TJsonStringReader<TElementType_T<StringType>>::Create(MoveTemp(JsonString));
 	}
 
-	static TSharedRef<TJsonReader<TCHAR>> Create(FString&& JsonString)
+	static TSharedRef<TJsonReader<TElementType_T<StringType>>> Create(const StringType& JsonString)
 	{
-		return FJsonStringReader::Create(MoveTemp(JsonString));
+		return TJsonStringReader<TElementType_T<StringType>>::Create(JsonString);
 	}
 
 	static TSharedRef<TJsonReader<CharType>> Create(FArchive* const Stream)

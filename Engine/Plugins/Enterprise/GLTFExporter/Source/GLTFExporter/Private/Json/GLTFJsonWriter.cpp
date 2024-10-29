@@ -158,9 +158,10 @@ struct TGLTFJsonPrintPolicyUTF8
 		Stream->Serialize(Buffer, Length);
 	}
 
-	static void WriteString(FArchive* Stream, const FString& String)
+	template <typename CharType>
+	static void WriteStringView(FArchive* Stream, TStringView<CharType> String)
 	{
-		const TCHAR* CharPtr = *String;
+		const CharType* CharPtr = String.GetData();
 
 		for (int32 CharIndex = 0; CharIndex < String.Len(); ++CharIndex, ++CharPtr)
 		{
@@ -168,24 +169,14 @@ struct TGLTFJsonPrintPolicyUTF8
 		}
 	}
 
-	static inline void WriteString(FArchive* Stream, FStringView String)
+	static void WriteString(FArchive* Stream, FStringView String)
 	{
-		const TCHAR* CharPtr = String.GetData();
-
-		for (int32 CharIndex = 0; CharIndex < String.Len(); ++CharIndex, ++CharPtr)
-		{
-			WriteChar(Stream, *CharPtr);
-		}
+		WriteStringView(Stream, String);
 	}
 
-	static inline void WriteString(FArchive* Stream, FAnsiStringView String)
+	static void WriteString(FArchive* Stream, FUtf8StringView String)
 	{
-		const ANSICHAR* CharPtr = String.GetData();
-
-		for (int32 CharIndex = 0; CharIndex < String.Len(); ++CharIndex, ++CharPtr)
-		{
-			WriteChar(Stream, *CharPtr);
-		}
+		WriteStringView(Stream, String);
 	}
 
 	static void WriteFloat(FArchive* Stream, float Number)

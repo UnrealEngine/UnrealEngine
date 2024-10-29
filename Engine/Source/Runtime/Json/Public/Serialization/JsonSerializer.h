@@ -351,13 +351,17 @@ private:
 				break;
 
 			case EJsonNotation::String:
-				NewValue = MakeShared<FJsonValueString>(Reader.GetValueAsString());
+				{
+					using StoredCharType = typename TJsonReader<CharType>::StoredCharType;
+					NewValue = MakeShared<TJsonValueString<StoredCharType>>(Reader.StealInternalValueAsString());
+				}
 				break;
 
 			case EJsonNotation::Number:
 				if (EnumHasAnyFlags(InOptions, EFlags::StoreNumbersAsStrings))
 				{
-					NewValue = MakeShared<FJsonValueNumberString>(Reader.GetValueAsNumberString());
+					using StoredCharType = typename TJsonReader<CharType>::StoredCharType;
+					NewValue = MakeShared<TJsonValueNumberString<StoredCharType>>(Reader.GetValueAsNumberString());
 				}
 				else
 				{
