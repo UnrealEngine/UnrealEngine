@@ -170,7 +170,7 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 
 						FQuat DeltaToTargetOrientation = RootBoneRotation.Inverse() * InstanceData->TargetOrientation;
 
-						if (SharedData->AnimatedTargetTime > 0)
+						if (SharedData->AnimatedTargetTime > 0.0f)
 						{
 							if (const UAnimSequenceBase* AnimSequence = InstanceData->CurrentAnimAsset)
 							{
