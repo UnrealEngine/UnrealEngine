@@ -200,7 +200,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 			// compute the delta transform in local space
 			FTransform LocalDeltaTransform = LocalToMatch * LocalToAlign.Inverse();
 
-			Controller->SetRotationOffsetForRetargetPoseBone(BoneToAlign, LocalDeltaTransform.GetRotation(), SideToAlign);
+			Controller->SetRotationOffsetForRetargetPoseBone(BoneToAlign, LocalDeltaTransform.GetRotation().GetNormalized(), SideToAlign);
 			Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SideToAlign);
 			
 			return;
