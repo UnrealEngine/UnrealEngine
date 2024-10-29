@@ -26,7 +26,7 @@ public class NNEOnnxruntime : ModuleRules
 			
 			RuntimeDependencies.Add(Path.Combine(OrtPlatformPath, SharedLibFileName));
 		}
-		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 		{
 			SharedLibFileName = "libonnxruntime.so.1.17.1";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.so";

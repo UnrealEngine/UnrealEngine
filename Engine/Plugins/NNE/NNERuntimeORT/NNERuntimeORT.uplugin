@@ -20,7 +20,7 @@
 			"Name": "NNERuntimeORT",
 			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ]
+			"PlatformAllowList": [ "Win64", "Linux", "LinuxArm64", "Mac" ]
 		}
 	]
 }
