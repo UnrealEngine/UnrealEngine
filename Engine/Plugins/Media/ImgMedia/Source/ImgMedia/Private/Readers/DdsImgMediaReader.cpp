@@ -96,27 +96,35 @@ namespace ImgMedia
 		}
 
 		/* Returns whether the DDS file is sRGB-encoded. */
-		bool DDSPayloadIsSRGB(const TUniquePtr<UE::DDS::FDDSFile>& DDS, ERawImageFormat::Type RawFormat)
+		bool DDSPayloadIsSRGB(const TUniquePtr<UE::DDS::FDDSFile>& DDS)
 		{
-			if (ERawImageFormat::GetFormatNeedsGammaSpace(RawFormat))
+			if (DDS->CreateFlags & UE::DDS::FDDSFile::CREATE_FLAG_WAS_D3D9)
 			{
-				if (UE::DDS::DXGIFormatHasLinearAndSRGBForm(DDS->DXGIFormat))
-				{
-					return UE::DDS::DXGIFormatIsSRGB(DDS->DXGIFormat);
-				}
-
+				// no SRGB info in Dx9 format
+				// assume SRGB yes
 				return true;
 			}
+			else if (UE::DDS::DXGIFormatHasLinearAndSRGBForm(DDS->DXGIFormat))
+			{
+				// Dx10 file with format that has linear/srgb pair
+				//	( _UNORM when _UNORM_SRGB)
+				return UE::DDS::DXGIFormatIsSRGB(DDS->DXGIFormat);
+			}
+			else
+			{
+				// Dx10 format that doesn't have linear/srgb pairs
 
-			return false;
+				// R8G8_UNORM and R8_UNORM have no _SRGB pair
+				// so no way to clearly indicate SRGB or Linear for them
+				// assume SRGB yes
+				return true;
+			}
 		}
 
 		/* Returns DDS file frame information for image sequence playback. */
 		FImgMediaFrameInfo GetFrameInfo(const TUniquePtr<UE::DDS::FDDSFile>& DDS)
 		{
 			FImgMediaFrameInfo OutInfo;
-
-			ERawImageFormat::Type RawFormat = UE::DDS::DXGIFormatGetClosestRawFormat(DDS->DXGIFormat);
 
 			OutInfo.CompressionName = UE::DDS::DXGIFormatGetName(DDS->DXGIFormat);
 			OutInfo.Dim.X = DDS->Width;
@@ -125,7 +133,7 @@ namespace ImgMedia
 			OutInfo.NumMipLevels = GetMipCount(DDS);
 			OutInfo.FormatName = TEXT("DDS");
 			OutInfo.FrameRate = GetDefault<UImgMediaSettings>()->DefaultFrameRate;
-			OutInfo.Srgb = DDSPayloadIsSRGB(DDS, RawFormat);
+			OutInfo.Srgb = DDSPayloadIsSRGB(DDS);
 			OutInfo.NumChannels = 4;
 			OutInfo.bHasTiles = false;
 			OutInfo.TileDimensions = OutInfo.Dim;
