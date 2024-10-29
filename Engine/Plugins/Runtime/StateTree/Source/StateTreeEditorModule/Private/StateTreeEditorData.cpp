@@ -295,6 +295,12 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 
 	UE::StateTree::PropertyHelpers::DispatchPostEditToNodes(*this, PropertyChangedEvent, *this);
 }
+
+void UStateTreeEditorData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	DuplicateIDs();
+}
 #endif // WITH_EDITOR
 
 void UStateTreeEditorData::GetAccessibleStructs(const FGuid TargetStructID, TArray<FStateTreeBindableStructDesc>& OutStructDescs) const
@@ -971,6 +977,134 @@ void UStateTreeEditorData::FixDuplicateIDs()
 	TMap<FGuid, const FStateTreeDataView> AllValues;
 	GetAllStructValues(AllValues);
 	EditorBindings.RemoveUnusedBindings(AllValues);
+}
+
+void UStateTreeEditorData::DuplicateIDs()
+{
+	TMap<FGuid, FGuid> OldToNewIDs;
+
+	// Visit and create new ids
+	{
+		auto AddId = [&OldToNewIDs](const FGuid& OldID, bool bTestIfContains = true)
+		{
+			ensureAlwaysMsgf(bTestIfContains == false || !OldToNewIDs.Contains(OldID), TEXT("The id is duplicated and FixDuplicateIDs failed to fix it."));
+
+			if (OldID.IsValid())
+			{
+				const FGuid NewID = FGuid::NewGuid();
+				OldToNewIDs.Add(OldID, NewID);
+			}
+		};
+
+		auto AddIds = [&AddId](TArrayView<FStateTreeEditorNode> Nodes)
+		{
+			for (FStateTreeEditorNode& Node : Nodes)
+			{
+				AddId(Node.ID);
+			}
+		};
+
+		// Do not use the VisitGlobalNodes because the schema should not be included in OldToNewIDs 
+		OldToNewIDs.Add(RootParameters.ID, FGuid::NewGuid());
+		AddIds(Evaluators);
+		AddIds(GlobalTasks);
+		for (FStateTreeEditorColor& Color : Colors)
+		{
+			AddId(Color.ColorRef.ID);
+		}
+
+		VisitHierarchy([Self = this, &AddId, &OldToNewIDs](const UStateTreeState& State, UStateTreeState* ParentState)
+		{
+			AddId(State.ID);
+			AddId(State.Parameters.ID);
+
+			for (const FStateTreeTransition& Transition : State.Transitions)
+			{
+				AddId(Transition.ID);
+			}
+
+			return Self->VisitStateNodes(State, [&AddId](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+			{
+				AddId(Desc.ID, /*bTestIfContains*/false);
+				return EStateTreeVisitor::Continue;
+			});
+		});
+
+		// Confirms that we collected everything.
+		{
+			TMap<FGuid, const FStateTreeDataView> AllStructValues;
+			GetAllStructValues(AllStructValues);
+			// Schema ids are not duplicated
+			if (Schema != nullptr)
+			{
+				for (const FStateTreeExternalDataDesc& ContextDesc : Schema->GetContextDataDescs())
+				{
+					AllStructValues.Remove(ContextDesc.ID);
+				}
+			}
+			for (auto& StructValue : AllStructValues)
+			{
+				ensureMsgf(OldToNewIDs.Contains(StructValue.Key), TEXT("An ID container was not duplicated for asset '%s'."), *GetOutermost()->GetName());
+			}
+		}
+	}
+
+	// Remap ids properties to the new generated ids
+	{
+		TArray<const UObject*> ObjectToSearch;
+		TSet<const UObject*> ObjectSearched;
+		ObjectToSearch.Add(this);
+		ObjectSearched.Add(this);
+		while (ObjectToSearch.Num())
+		{
+			const UObject* CurrentObject = ObjectToSearch.Pop();
+			for (TPropertyValueIterator<FProperty> It(CurrentObject->GetClass(), CurrentObject, EPropertyValueIteratorFlags::FullRecursion, EFieldIteratorFlags::ExcludeDeprecated); It; ++It)
+			{
+				const FProperty* Property = It.Key();
+				if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+				{
+					if (StructProperty->Struct == TBaseStructure<FGuid>::Get())
+					{
+						// Skip the guid properties.
+						It.SkipRecursiveProperty();
+
+						// Modify the value if needed.
+						// We const_cast because we don't change the layout and the iterator advance is still going to work.
+						FGuid* GuidValue = reinterpret_cast<FGuid*>(const_cast<void*>(It.Value()));
+						if (FGuid* NewGuidValue = OldToNewIDs.Find(*GuidValue))
+						{
+							*GuidValue = *NewGuidValue;
+						}
+					}
+				}
+				else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+				{
+					if (const UObject* ObjectValue = ObjectProperty->GetPropertyValue(It.Value()))
+					{
+						if (!ObjectSearched.Contains(ObjectValue))
+						{
+							// Add the inner properties of this instanced object.
+							bool bAddObject = false;
+							if (Property->HasAllPropertyFlags(CPF_ExportObject) && ObjectValue->GetClass()->HasAllClassFlags(CLASS_EditInlineNew))
+							{
+								bAddObject = true;
+							}
+							else if (Property->HasAllPropertyFlags(CPF_InstancedReference))
+							{
+								bAddObject = true;
+							}
+
+							if (bAddObject)
+							{
+								ObjectSearched.Add(ObjectValue);
+								ObjectToSearch.Add(ObjectValue);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 void UStateTreeEditorData::UpdateBindingsInstanceStructs()

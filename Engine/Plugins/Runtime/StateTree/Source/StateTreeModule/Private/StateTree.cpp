@@ -329,6 +329,12 @@ void UStateTree::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	ResetCompiled();
+}
+
 void UStateTree::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;

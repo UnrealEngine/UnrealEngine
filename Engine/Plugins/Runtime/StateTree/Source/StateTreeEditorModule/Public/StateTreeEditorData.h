@@ -94,6 +94,7 @@ public:
 	virtual void BeginDestroy() override;
 	virtual void PostLoad() override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #endif
 
 	/** @returns parent state of a struct, or nullptr if not found. */
@@ -283,6 +284,7 @@ private:
 	void FixObjectInstance(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	void FixObjectNodes();
 	void FixDuplicateIDs();
+	void DuplicateIDs();
 	void UpdateBindingsInstanceStructs();
 	void CallPostLoadOnNodes();
 
