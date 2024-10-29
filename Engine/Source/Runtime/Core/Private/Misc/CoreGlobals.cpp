@@ -205,7 +205,7 @@ bool					GFirstFrameIntraFrameDebugging	= false;
 bool					GEdSelectionLock				= false;					/* Are selections locked? (you can't select/deselect additional actors) */
 bool					GIsClient						= false;					/* Whether engine was launched as a client */
 bool					GIsServer						= false;					/* Whether engine was launched as a server, true if GIsClient */
-bool					GIsCriticalError				= false;					/* An appError() has occured */
+TSAN_ATOMIC(bool)		GIsCriticalError				= false;					/* An appError() has occured */
 bool					GIsGuarded						= false;					/* Whether execution is happening within main()/WinMain()'s try/catch handler */
 TSAN_ATOMIC(bool)		GIsRunning(false);											/* Whether execution is happening within MainLoop() */
 FIsDuplicatingClassForReinstancing	GIsDuplicatingClassForReinstancing;					        /* Whether we are currently using SDO on a UClass or CDO for live reinstancing */

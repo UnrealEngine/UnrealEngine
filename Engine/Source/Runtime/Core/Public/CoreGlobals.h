@@ -337,7 +337,7 @@ public:
 extern CORE_API bool GEdSelectionLock;
 extern CORE_API bool GIsClient;
 extern CORE_API bool GIsServer;
-extern CORE_API bool GIsCriticalError;
+extern CORE_API TSAN_ATOMIC(bool) GIsCriticalError;
 extern CORE_API TSAN_ATOMIC(bool) GIsRunning;
 extern CORE_API FIsDuplicatingClassForReinstancing GIsDuplicatingClassForReinstancing;
 
