@@ -257,7 +257,7 @@ FCookDependencies::ECurrentKeyResult FCookDependencies::TryCalculateCurrentKey(
 		}
 	}
 
-	if (Result != ECurrentKeyResult::Error)
+	if (Result != ECurrentKeyResult::Error) // -V547
 	{
 		CurrentKey = KeyBuilder.Finalize();
 	}
