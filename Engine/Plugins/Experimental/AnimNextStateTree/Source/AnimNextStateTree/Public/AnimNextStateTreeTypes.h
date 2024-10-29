@@ -24,4 +24,8 @@ USTRUCT(meta = (DisplayName = "AnimNext Task Base", Hidden))
 struct ANIMNEXTSTATETREE_API FAnimNextStateTreeTaskBase : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
+
+#if WITH_EDITOR
+	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, const FStateTreeDataView InstanceDataView) const {} 
+#endif // WITH_EDITOR
 };

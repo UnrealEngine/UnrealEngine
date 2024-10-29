@@ -19,7 +19,7 @@ struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextRunAnimationGraph : public FRigUni
 	void Execute();
 
 	// Graph to run
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, ExportAsReference="true"))
 	TObjectPtr<UAnimNextAnimationGraph> Graph;
 
 	// Instance used to hold graph state

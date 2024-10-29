@@ -21,7 +21,7 @@ void UAnimNextAnimGraphWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegist
 			Data.Asset = Asset;
 		}
 
-		UE::AnimNext::UncookedOnly::FUtils::GetAssetOutlinerItems(EditorData, Exports);
+		UE::AnimNext::UncookedOnly::FUtils::GetAssetOutlinerItems(EditorData, Exports, Context);
 	}
 
 	FString TagValue;

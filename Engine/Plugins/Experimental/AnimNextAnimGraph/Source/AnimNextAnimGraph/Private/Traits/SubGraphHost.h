@@ -20,7 +20,7 @@ struct FAnimNextSubGraphHostTraitSharedData : public FAnimNextTraitSharedData
 	GENERATED_BODY()
 
 	/** Asset to use as a sub-graph */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, Category = "Default", meta=(ExportAsReference="true"))
 	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
 	/** A dummy child that we can use to output the bind pose. This property is hidden and automatically populated during compilation. */

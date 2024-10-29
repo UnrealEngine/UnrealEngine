@@ -16,7 +16,7 @@ struct FAnimNextMakeGraphFromChooserTraitSharedData : public FAnimNextTraitShare
 	GENERATED_BODY()
 
 	// The chooser to use to pick an animation graph 
-	UPROPERTY(EditAnywhere, Category = "Chooser")
+	UPROPERTY(EditAnywhere, Category = "Chooser", meta=(ExportAsReference="true"))
 	TObjectPtr<UChooserTable> Chooser;
 
 	// Latent pin support boilerplate

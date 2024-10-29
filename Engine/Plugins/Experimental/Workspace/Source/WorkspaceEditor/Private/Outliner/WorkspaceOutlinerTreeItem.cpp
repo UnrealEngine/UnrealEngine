@@ -133,6 +133,10 @@ namespace UE::Workspace
 	FWorkspaceOutlinerTreeItem::FWorkspaceOutlinerTreeItem(const FItemData& InItemData) : ISceneOutlinerTreeItem(FWorkspaceOutlinerTreeItem::Type), Export(InItemData.Export)
 	{
 		ItemDetails = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export));
+		if (ItemDetails.IsValid())
+		{
+			Flags.bIsExpanded = ItemDetails->IsExpandedByDefault();
+		}
 	}
 
 	bool FWorkspaceOutlinerTreeItem::IsValid() const
@@ -147,6 +151,11 @@ namespace UE::Workspace
 
 	FString FWorkspaceOutlinerTreeItem::GetDisplayString() const
 	{
+		if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedFactory = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
+		{
+			return SharedFactory->GetDisplayString(Export);
+		}
+		
 		return Export.GetIdentifier().ToString();
 	}
 
@@ -164,9 +173,9 @@ namespace UE::Workspace
 			const UPackage* Package = SharedFactory->GetPackage(Export);
 			return Package != nullptr ? Package->GetName() : FString();
 		}
-		else if (Export.GetParentIdentifier() == NAME_None && Export.GetAssetPath().IsValid())
+		else if (Export.GetParentIdentifier() == NAME_None && Export.GetFirstAssetPath().IsValid())
 		{
-			return Export.GetAssetPath().GetLongPackageName();
+			return Export.GetFirstAssetPath().GetLongPackageName();
 		}	
 		
 		return ISceneOutlinerTreeItem::GetPackageName();

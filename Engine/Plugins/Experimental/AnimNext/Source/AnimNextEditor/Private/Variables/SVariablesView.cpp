@@ -249,16 +249,19 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 	TArray<FSoftObjectPath> AssetsToAsyncLoad;
 	for(const FWorkspaceOutlinerItemExport& Export : InExports)
 	{
-		if(Export.GetAssetPath().IsAsset() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextRigVMAssetOutlinerData::StaticStruct()))
+		const FSoftObjectPath FirstAssetPath = Export.GetFirstAssetPath();
+		if(FirstAssetPath.IsAsset())
 		{
-			Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Export.GetAssetPath()));
-			UAnimNextRigVMAsset* ResolvedAsset = Cast<UAnimNextRigVMAsset>(Export.GetAssetPath().ResolveObject());
-			if(ResolvedAsset == nullptr)
+			Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(FirstAssetPath));
+
+			UObject* ResolvedObject = FirstAssetPath.ResolveObject();
+			UAnimNextRigVMAsset* ResolvedAsset = Cast<UAnimNextRigVMAsset>(ResolvedObject);
+			if(ResolvedObject == nullptr)
 			{
-				AssetsToAsyncLoad.Add(Export.GetAssetPath());
+				AssetsToAsyncLoad.Add(FirstAssetPath);
 			}
 		}
-		else if(Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextAssetEntryOutlinerData::StaticStruct()))
+		else if(Export.HasData() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextAssetEntryOutlinerData::StaticStruct()))
 		{
 			// TODO: As we are not showing references in the workspace yet, we are just traversing the outer here and showing the containing asset's
 			// variables. Eventually we would want to recurse up to the root of the export hierarchy, which will entail changing the signature of

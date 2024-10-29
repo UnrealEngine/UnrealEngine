@@ -77,13 +77,13 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 					CommonSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Rename, MenuContext->WeakCommandList.Pin());
 					// TODO JDB more possible actions? (find in content browser?)
 
-					const bool bSelectionContainsTopLevelAsset = MenuContext->SelectedExports.Num() && MenuContext->SelectedExports.ContainsByPredicate([](const FWorkspaceOutlinerItemExport& Export)
+					const bool bSelectionContainsValidAssetPath = MenuContext->SelectedExports.Num() && MenuContext->SelectedExports.ContainsByPredicate([](const FWorkspaceOutlinerItemExport& Export)
 					{
-						return Export.GetParentIdentifier() == NAME_None;
+						return Export.GetFirstAssetPath().IsValid();
 					});
 					
 					FToolMenuSection& AssetsSection = InMenu->AddSection("Assets", LOCTEXT("AssetSectionLabel", "Assets"));
-					if (bSelectionContainsTopLevelAsset)
+					if (bSelectionContainsValidAssetPath)
 					{
 						AssetsSection.AddMenuEntry(TEXT("BrowseToAsset"),
 							LOCTEXT("BrowseToAssetLabel", "Browse to Asset"),
@@ -95,10 +95,7 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 									FARFilter Filter;	
 									for (const FWorkspaceOutlinerItemExport& ItemExport : SelectedExports)
 									{
-										if (ItemExport.GetParentIdentifier() == NAME_None)
-										{
-											Filter.SoftObjectPaths.AddUnique(ItemExport.GetAssetPath());
-										}
+										Filter.SoftObjectPaths.AddUnique(ItemExport.GetFirstAssetPath());
 									}
 
 									TArray<FAssetData> AssetDataList;
@@ -136,9 +133,9 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 											SavablePackages.AddUnique(Package);								
 										}										
 									}
-									else if (ItemExport.GetParentIdentifier() == NAME_None)
+									else
 									{
-										if (UPackage* Package = FindPackage(nullptr, *ItemExport.GetAssetPath().GetLongPackageName()))
+										if (UPackage* Package = FindPackage(nullptr, *ItemExport.GetFirstAssetPath().GetLongPackageName()))
 										{
 											if (IsPackageDirty(Package))
 											{
@@ -168,7 +165,7 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 									}
 									else if (ItemExport.GetParentIdentifier() == NAME_None)
 									{
-										if (const UPackage* Package = FindPackage(nullptr, *ItemExport.GetAssetPath().GetLongPackageName()))
+										if (const UPackage* Package = FindPackage(nullptr, *ItemExport.GetFirstAssetPath().GetLongPackageName()))
 										{
 											if (IsPackageDirty(Package))
 											{
@@ -251,7 +248,13 @@ void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 					},
 					[](const FSceneOutlinerTreeItemPtr& InItem)
 					{
-						return InItem->CastTo<FWorkspaceOutlinerTreeItem>()->Export;
+						FWorkspaceOutlinerTreeItem* TreeItem = InItem->CastTo<FWorkspaceOutlinerTreeItem>();
+						if (TreeItem->Export.HasData() && TreeItem->Export.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
+						{
+							return TreeItem->Export.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>().ReferredExport;
+						}
+
+						return TreeItem->Export;
 					});
 
 			// Singular item selected
@@ -269,20 +272,20 @@ void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 					bHandled = SharedDetails->HandleSelected(Context);
 				}
 				
-				if(!bHandled && SelectedExport.GetData().IsValid())
+				if(!bHandled && SelectedExport.HasData())
 				{
 					TSharedPtr<FStructOnScope> ExportDataView = MakeShared<FStructOnScope>(SelectedExport.GetData().GetScriptStruct(), SelectedExport.GetData().GetMutableMemory());
 					// TODO JDB handle struct selections
 					//SharedWorkspaceEditor->SetDetailsStruct(ExportDataView);
 				}
 
-				UObject* LoadedAsset = SelectedExport.GetAssetPath().ResolveObject();
+				UObject* LoadedAsset = SelectedExport.GetTopLevelAssetPath().ResolveObject();
 				if (!bHandled && LoadedAsset)
 				{
 					SharedWorkspaceEditor->SetDetailsObjects({LoadedAsset});
 				}
 			}
-			else
+			else if (MenuContext->SelectedExports.Num() > 1)
 			{
 				const UScriptStruct* DataType = MenuContext->SelectedExports[0].GetData().GetScriptStruct();
 				Algo::ForEach(MenuContext->SelectedExports, [&DataType](const FWorkspaceOutlinerItemExport& Export)
@@ -398,24 +401,35 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 	{
 		if (const FWorkspaceOutlinerTreeItem* TreeItem = Item->CastTo<FWorkspaceOutlinerTreeItem>())
 		{
-			if(TreeItem->Export.GetParentIdentifier() == NAME_None)
+			bool bHandled = false;
+
+			FWorkspaceOutlinerItemExport Export = [&TreeItem]()
+			{
+				const FWorkspaceOutlinerTreeItem* OutlinerTreeItem = TreeItem->CastTo<FWorkspaceOutlinerTreeItem>();
+				if (OutlinerTreeItem->Export.HasData() && OutlinerTreeItem->Export.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
+				{
+					return OutlinerTreeItem->Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>().ReferredExport;
+				}
+
+				return TreeItem->Export;
+			}();
+			
+			if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedDetails = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
+			{
+				UWorkspaceItemMenuContext* MenuContext = NewObject<UWorkspaceItemMenuContext>();
+				MenuContext->SelectedExports.Add(Export);
+				
+				FToolMenuContext Context(MenuContext);
+				WeakWorkspaceEditor.Pin()->InitToolMenuContext(Context);
+				
+				bHandled = SharedDetails->HandleDoubleClick(Context);
+			}
+			
+			if(!bHandled)
 			{
 				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
 				{
-					SharedWorkspaceEditor->OpenAssets({TreeItem->Export.GetAssetPath().TryLoad()});
-				}
-			}
-			else
-			{
-				if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedDetails = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(TreeItem->Export)))
-				{
-					UWorkspaceItemMenuContext* MenuContext = NewObject<UWorkspaceItemMenuContext>();
-					MenuContext->SelectedExports.Add(TreeItem->Export);
-				
-					FToolMenuContext Context(MenuContext);
-					WeakWorkspaceEditor.Pin()->InitToolMenuContext(Context);
-				
-					SharedDetails->HandleDoubleClick(Context);
+					SharedWorkspaceEditor->OpenAssets({TreeItem->Export.GetFirstAssetPath().TryLoad()});
 				}
 			}
 		}
@@ -461,7 +475,7 @@ void FWorkspaceOutlinerMode::Delete()
 
 		if(TreeItem->Export.GetParentIdentifier() == NAME_None)
 		{
-			Filter.SoftObjectPaths.AddUnique(TreeItem->Export.GetAssetPath());
+			Filter.SoftObjectPaths.AddUnique(TreeItem->Export.GetFirstAssetPath());
 		}
 		else
 		{

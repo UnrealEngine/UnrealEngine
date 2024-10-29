@@ -20,7 +20,7 @@
 namespace UE::AnimNext::Editor
 {
 
-void FAnimNextCollapseNodeItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
+bool FAnimNextCollapseNodeItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
 {
 	const UWorkspaceItemMenuContext* WorkspaceItemContext = ToolMenuContext.FindContext<UWorkspaceItemMenuContext>();
 	const UAssetEditorToolkitMenuContext* AssetEditorContext = ToolMenuContext.FindContext<UAssetEditorToolkitMenuContext>();
@@ -36,10 +36,13 @@ void FAnimNextCollapseNodeItemDetails::HandleDoubleClick(const FToolMenuContext&
 				{
 					UObject* EditorObject = CollapseGraphData.EditorObject.Get();
 					WorkspaceEditor->OpenObjects({ EditorObject });
+					return true;
 				}
 			}
 		}
 	}
+	
+	return false;
 }
 
 bool FAnimNextCollapseNodeItemDetails::CanDelete(const FWorkspaceOutlinerItemExport& Export) const

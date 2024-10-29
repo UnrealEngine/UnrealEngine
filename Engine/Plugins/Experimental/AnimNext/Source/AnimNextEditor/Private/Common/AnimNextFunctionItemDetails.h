@@ -13,7 +13,7 @@ public:
 	FAnimNextFunctionItemDetails() = default;
 	virtual ~FAnimNextFunctionItemDetails() override = default;
 
-	virtual void HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const override;
+	virtual bool HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const override;
 	virtual bool CanDelete(const FWorkspaceOutlinerItemExport& Export) const override;
 	virtual void Delete(TConstArrayView<FWorkspaceOutlinerItemExport> Exports) const override;
 	virtual bool CanRename(const FWorkspaceOutlinerItemExport& Export) const override;

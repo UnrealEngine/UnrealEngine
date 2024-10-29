@@ -76,6 +76,7 @@ private:
 	friend class FWorkspaceOutlinerMode;
 	friend class FWorkspaceOutlinerSourceControlColumn;
 	friend class FWorkspaceOutlinerFileStateColumn;
+	friend class FWorkspaceAssetReferenceOutlinerItemDetails;
 	friend SWorkspaceTabWrapper;
 	friend FWorkspaceEditorContext;
 };

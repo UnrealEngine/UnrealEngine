@@ -20,7 +20,7 @@
 namespace UE::AnimNext::Editor
 {
 
-void FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
+bool FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
 {
 	const UWorkspaceItemMenuContext* WorkspaceItemContext = ToolMenuContext.FindContext<UWorkspaceItemMenuContext>();
 	const UAssetEditorToolkitMenuContext* AssetEditorContext = ToolMenuContext.FindContext<UAssetEditorToolkitMenuContext>();
@@ -35,10 +35,13 @@ void FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& Too
 				if (GraphFunctionData.EditorObject.IsValid())
 				{
 					WorkspaceEditor->OpenObjects({ GraphFunctionData.EditorObject.Get() });
+					return true;					
 				}
 			}
 		}
 	}
+
+	return false;
 }
 
 bool FAnimNextFunctionItemDetails::CanDelete(const FWorkspaceOutlinerItemExport& Export) const

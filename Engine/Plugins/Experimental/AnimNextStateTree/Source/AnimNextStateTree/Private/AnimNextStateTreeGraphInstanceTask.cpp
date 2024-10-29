@@ -77,4 +77,12 @@ void FAnimNextStateTreeGraphInstanceTask::PostEditInstanceDataChangeChainPropert
 		GetDefault<UAnimNextAnimGraphSettings>()->GetNonNativePayloadFromGraph(InstanceData.Asset, AnimationGraph, InstanceData.Payload);
 	}
 }
+
+void FAnimNextStateTreeGraphInstanceTask::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, FStateTreeDataView InstanceDataView) const
+{
+	if (InstanceDataView.IsValid())
+	{
+		OutReferencedObjects.Add(InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().Asset.Get());
+	}	
+}
 #endif

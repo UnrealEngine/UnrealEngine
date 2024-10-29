@@ -83,9 +83,12 @@ struct FWorkspaceOutlinerItemExport
 		Path.PathSegments.Add(InIdentifier);
 	}
 	
-	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent)
+	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent) : Path(InParent.Path.AppendSegment(InIdentifier))
 	{
-		Path = InParent.Path.AppendSegment(InIdentifier);
+	}
+
+	FWorkspaceOutlinerItemExport(const FName InIdentifier, const FWorkspaceOutlinerItemExport& InParent, const TInstancedStruct<FWorkspaceOutlinerItemData>& InData) : Path(InParent.Path.AppendSegment(InIdentifier)),  Data(InData)
+	{
 	}
 
 protected:
@@ -118,20 +121,100 @@ public:
 
 		return NAME_None;
 	}
-	
-	FSoftObjectPath GetAssetPath() const
+
+	template<typename AssetClass>
+	AssetClass* GetFirstAssetOfType() const
+	{
+		if(Path.PathSegments.Num() > 0)
+		{
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					if (UObject* Object = ObjectPath.TryLoad())
+					{
+						if (AssetClass* TypedObject = Cast<AssetClass>(Object))
+						{
+							return TypedObject;
+						}
+					}
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+	// Returns the first FSoftObjectPath found in segments, starting from the end. e.g. "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return SoftObjectPathTwo
+	FSoftObjectPath GetFirstAssetPath() const
 	{
 		// Path needs atleast one segment to contain a (potentially) valid asset path
 		if(Path.PathSegments.Num() > 0)
 		{
-			return FSoftObjectPath(Path.PathSegments[0].ToString());	
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					return ObjectPath;	
+				}
+			}
+			
+			return FSoftObjectPath(Path.PathSegments[0].ToString());
+		}
+		
+		return FSoftObjectPath();
+	}
+
+	// Returns the first path segment as a FSoftObjectPath. e.g:
+	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return SoftObjectPath	
+	//  - "Foo" - "SoftObjectPath" - "SoftObjectPathTwo" - "Bar" will return FSoftObjectPath()
+	FSoftObjectPath GetTopLevelAssetPath() const
+	{
+		// Path needs atleast one segment to contain a (potentially) valid asset path
+		if(Path.PathSegments.Num() > 0)
+		{
+			return FSoftObjectPath(Path.PathSegments[0].ToString());
+		}
+		
+		return FSoftObjectPath();
+	}
+
+	// Returns all valid FSoftObjectPaths found in path segments, starting from the end. e.g:
+	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return "SoftObjectPathTwo", "SoftObjectPath"
+	//  - "Foo" - "SoftObjectPath" - "SoftObjectPathTwo" - "Bar" will also return "SoftObjectPathTwo", "SoftObjectPath"	
+	void GetAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
+	{
+		if(Path.PathSegments.Num() > 0)
+		{
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					OutAssetPaths.Add(ObjectPath);
+				}
+			}
+		}
+	}
+
+	FString GetFullPath() const
+	{
+		FString FullPath;
+		for (int32 SegmentIndex = 0; SegmentIndex < Path.PathSegments.Num(); SegmentIndex++)
+		{
+			FullPath.Append(Path.PathSegments[SegmentIndex].ToString());
 		}
 
-		return FSoftObjectPath();
+		return FullPath;
 	}
 	
 	// Remove identifier segment to retrieve parent path hash
 	uint32 GetParentHash() const { return GetTypeHash(Path.RemoveSegment()); }
+
+	// Returns whether or not Data has any instanced struct setup
+	bool HasData() const { return Data.IsValid(); }
 	
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& GetData() const { return Data; }
 	TInstancedStruct<FWorkspaceOutlinerItemData>& GetData() { return Data; }	
@@ -140,6 +223,23 @@ public:
 	{
 		return GetTypeHash(Export.Path);
 	}
+};
+
+USTRUCT()
+struct WORKSPACEEDITOR_API FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemData
+{
+	GENERATED_BODY()
+
+	FWorkspaceOutlinerAssetReferenceItemData() = default;
+
+	UPROPERTY()
+	FSoftObjectPath ReferredObjectPath;
+
+	UPROPERTY()
+	FWorkspaceOutlinerItemExport ReferredExport;
+
+	UPROPERTY()
+	bool bRecursiveReference = false;
 };
 
 namespace UE::Workspace

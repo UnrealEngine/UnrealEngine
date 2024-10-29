@@ -27,6 +27,7 @@
 #include "DataInterface/AnimNextDataInterface.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "Logging/MessageLog.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
@@ -810,7 +811,7 @@ void FUtils::GetAssetVariables(const UAnimNextRigVMAssetEditorData* InEditorData
 	}
 }
 
-void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports)
+void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FAssetRegistryTagsContext Context)
 {
 	FWorkspaceOutlinerItemExport AssetIdentifier = FWorkspaceOutlinerItemExport(EditorData->GetOuter()->GetFName(), EditorData->GetOuter());
 	for(UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
@@ -821,7 +822,7 @@ void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorDa
 			{
 				if (URigVMEdGraph* RigVMEdGraph = GraphInterface->GetEdGraph())
 				{
-					CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, AssetIdentifier, RigVMEdGraph);
+					CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, AssetIdentifier, RigVMEdGraph, Context);
 				}
 			}
 			else
@@ -835,7 +836,7 @@ void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorDa
 
 				if (URigVMEdGraph* RigVMEdGraph = GraphInterface->GetEdGraph())
 				{
-					CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, RigVMEdGraph);
+					CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, RigVMEdGraph, Context);
 				}
 			}
 		}
@@ -844,11 +845,72 @@ void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorDa
 	//CreateFunctionLibraryOutlinerItemsRecursive(EditorData, OutExports, AssetIdentifier, EditorData->GetRigVMGraphFunctionStore()->PublicFunctions, EditorData->GetRigVMGraphFunctionStore()->PrivateFunctions);
 }
 
-void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FWorkspaceOutlinerItemExport& ParentExport, URigVMEdGraph* RigVMEdGraph)
+void ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& ParentExport)
+{
+	if (InPin)
+	{
+		const UObject* TypeObject = InPin->GetCPPTypeObject();
+		if (Cast<UClass>(TypeObject))
+		{
+			const FSoftObjectPath ObjectPath(InPin->GetDefaultValue());
+			if (ObjectPath.IsValid())
+			{
+				FWorkspaceOutlinerItemExport& ReferenceExport = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(ObjectPath.ToString()), ParentExport));
+				ReferenceExport.GetData().InitializeAs<FWorkspaceOutlinerAssetReferenceItemData>();
+				ReferenceExport.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>().ReferredObjectPath = ObjectPath;
+			}
+		}
+
+		for (const URigVMPin* SubPin : InPin->GetSubPins())
+		{
+			ProcessPinAssetReferences(SubPin, OutExports, ParentExport);
+		}
+	}
+	
+}
+
+void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FWorkspaceOutlinerItemExport& ParentExport, URigVMEdGraph* RigVMEdGraph, FAssetRegistryTagsContext Context)
 {
 	if (RigVMEdGraph == nullptr)
 	{
 		return;
+	}
+
+	// Handle pin asset references (disabled during save as GetMetaData can cause StaticFindFast calls which is prohibited during save)
+	if (!Context.IsSaving())
+	{
+		for (const TObjectPtr<class UEdGraphNode>& Node : RigVMEdGraph->Nodes)
+		{
+			if (URigVMEdGraphNode* RigVMEdNode = Cast<URigVMEdGraphNode>(Node))
+			{
+				if (URigVMTemplateNode* TemplateRigVMNode = Cast<URigVMTemplateNode>(RigVMEdNode->GetModelNode()))
+				{
+					if (TemplateRigVMNode->GetScriptStruct()->IsChildOf(FRigUnit_AnimNextBase::StaticStruct()))
+					{
+						for (URigVMPin* ModelPin : TemplateRigVMNode->GetPins())
+						{
+							if (ModelPin->GetDirection() == ERigVMPinDirection::Input)
+							{
+								auto HandlePin = [&OutExports, ParentExport](const URigVMPin* InPin)
+								{
+									if (InPin->GetMetaData(TEXT("ExportAsReference")) == TEXT("true"))
+									{
+										ProcessPinAssetReferences(InPin, OutExports, ParentExport);
+									}										
+								};
+								
+								HandlePin(ModelPin);
+								
+								for (URigVMPin* TraitPin : ModelPin->GetSubPins())
+								{									
+									HandlePin(TraitPin);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// ---- Collapsed graphs ---
@@ -867,7 +929,7 @@ void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 				FAnimNextCollapseGraphOutlinerData& FnGraphData = Export.GetData().GetMutable<FAnimNextCollapseGraphOutlinerData>();
 				FnGraphData.EditorObject = EditorObject;
 
-				CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, EditorObject);
+				CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, EditorObject, Context);
 			}
 		}
 	}
@@ -899,7 +961,7 @@ void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 						FnGraphData.EditorObject = ContainedEdGraph;
 						FnGraphData.EdGraphNode = EdNode;
 						
-						CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, ContainedEdGraph);
+						CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, ContainedEdGraph, Context);
 					}
 				}
 			}

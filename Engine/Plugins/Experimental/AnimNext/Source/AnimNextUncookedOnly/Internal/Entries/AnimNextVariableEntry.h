@@ -54,6 +54,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UAnimNextModule_EditorData;
 	friend class UAnimNextDataInterface_EditorData;
 	friend class UAnimNextDataInterfaceEntry;
+	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UE::AnimNext::Tests::FEditor_Variables;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
