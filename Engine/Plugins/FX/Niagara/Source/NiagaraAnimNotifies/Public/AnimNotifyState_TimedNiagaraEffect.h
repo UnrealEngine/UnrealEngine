@@ -37,6 +37,10 @@ class UAnimNotifyState_TimedNiagaraEffect : public UAnimNotifyState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NiagaraSystem, meta = (ToolTip = "Rotation offset from the socket or bone for the Niagara system"))
 	FRotator RotationOffset;
 
+	// Scale to spawn the Niagara system at
+	UPROPERTY(EditAnywhere, Category = NiagaraSystem)
+	FVector Scale = FVector(1.0f);
+
 	// Should we set the animation rate scale as time dilation on the spawn effect?
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NiagaraSystem)
 	bool bApplyRateScaleAsTimeDilation = false;

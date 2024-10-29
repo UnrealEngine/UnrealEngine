@@ -25,7 +25,17 @@ UFXSystemComponent* UAnimNotifyState_TimedNiagaraEffect::SpawnEffect(USkeletalMe
 	// Only spawn if we've got valid params
 	if (ValidateParameters(MeshComp))
 	{
-		if (UNiagaraComponent* NewComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Template, MeshComp, SocketName, LocationOffset, RotationOffset, EAttachLocation::KeepRelativeOffset, !bDestroyAtEnd))
+		FFXSystemSpawnParameters SpawnParams;
+		SpawnParams.SystemTemplate		= Template;
+		SpawnParams.AttachToComponent	= MeshComp;
+		SpawnParams.AttachPointName		= SocketName;
+		SpawnParams.Location			= LocationOffset;
+		SpawnParams.Rotation			= RotationOffset;
+		SpawnParams.Scale				= Scale;
+		SpawnParams.LocationType		= EAttachLocation::KeepRelativeOffset;
+		SpawnParams.bAutoDestroy		= !bDestroyAtEnd;
+
+		if (UNiagaraComponent* NewComponent = UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(SpawnParams))
 		{
 			if (bApplyRateScaleAsTimeDilation)
 			{
