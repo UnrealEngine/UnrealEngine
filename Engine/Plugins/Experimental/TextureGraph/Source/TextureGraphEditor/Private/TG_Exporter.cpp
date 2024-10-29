@@ -84,12 +84,12 @@ FTG_InstanceImpl::~FTG_InstanceImpl()
 	ParametersView.Reset();
 
 	// cleanup UI
-	if (Parameters->IsValidLowLevelFast())
+	if (Parameters && Parameters->IsValidLowLevelFast())
 	{
 		Parameters->Parameters.Empty();
 		Parameters = nullptr;
 	}
-	if (ExportSettings->IsValidLowLevelFast())
+	if (ExportSettings && ExportSettings->IsValidLowLevelFast())
 	{
 		ExportSettings->OutputExpressionsInfos.Empty();
 		ExportSettings = nullptr;
