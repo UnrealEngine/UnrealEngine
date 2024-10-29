@@ -19,11 +19,8 @@ namespace UE::PixelStreaming2
 
 	void FMockVideoSink::OnFrame(const EpicRtcVideoFrame& Frame)
 	{
-		if (!bReceivedFrame)
-		{
-			VideoBuffer = Frame._buffer;
-			bReceivedFrame = true;
-		}
+		VideoBuffer = Frame._buffer;
+		bReceivedFrame = true;
 	}
 
 	void FMockVideoSink::ResetReceivedFrame()
