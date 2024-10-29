@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/InputScaleBias.h"
