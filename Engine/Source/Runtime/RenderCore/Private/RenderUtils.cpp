@@ -732,17 +732,25 @@ RENDERCORE_API ShaderPlatformMaskType GRayTracingShadersPlatformMask;
 RENDERCORE_API ERayTracingMode GRayTracingMode = ERayTracingMode::Disabled;
 
 #if WITH_EDITOR
-void GetAllPossiblePreviewPlatformsForMainShaderPlatform(TArray<EShaderPlatform>& OutPreviewPlatforms, EShaderPlatform ParentShaderPlatform)
+void GetAllPossiblePreviewPlatformsForMainShaderFormat(TArray<EShaderPlatform>& OutPreviewPlatforms, FName MainShaderFormat)
 {
 	for (int i = 0; i < EShaderPlatform::SP_NumPlatforms; ++i)
 	{
 		EShaderPlatform ShaderPlatform = EShaderPlatform(i);
 		if (FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
 		{
-			bool bIsPreviewPlatform = FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform) && (FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform) == ParentShaderPlatform);
+			bool bIsPreviewPlatform = FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform);
 			if (bIsPreviewPlatform)
 			{
-				OutPreviewPlatforms.Add(ShaderPlatform);
+				EShaderPlatform ParentShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform);
+				if (FDataDrivenShaderPlatformInfo::IsValid(ParentShaderPlatform))
+				{
+					bool bIsSameShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ParentShaderPlatform) == MainShaderFormat;
+					if (bIsSameShaderFormat)
+					{
+						OutPreviewPlatforms.Add(ShaderPlatform);
+					}
+				}
 			}
 		}
 	}
@@ -789,7 +797,7 @@ RENDERCORE_API void RenderUtilsInit()
 			{
 				EShaderPlatform ShaderPlatform = ShaderFormatNameToShaderPlatform(Format);
 				TArray<EShaderPlatform> PossiblePreviewPlatformsAndMainPlatform;
-				GetAllPossiblePreviewPlatformsForMainShaderPlatform(PossiblePreviewPlatformsAndMainPlatform, ShaderPlatform);
+				GetAllPossiblePreviewPlatformsForMainShaderFormat(PossiblePreviewPlatformsAndMainPlatform, Format);
 				PossiblePreviewPlatformsAndMainPlatform.Add(ShaderPlatform);
 
 				for (EShaderPlatform ShaderPlatformToEdit : PossiblePreviewPlatformsAndMainPlatform)
@@ -831,7 +839,7 @@ RENDERCORE_API void RenderUtilsInit()
 				{
 					EShaderPlatform MainShaderPlatform = ShaderFormatNameToShaderPlatform(FormatName);
 					TArray<EShaderPlatform> PossiblePreviewPlatformsAndMainPlatform;
-					GetAllPossiblePreviewPlatformsForMainShaderPlatform(PossiblePreviewPlatformsAndMainPlatform, MainShaderPlatform);
+					GetAllPossiblePreviewPlatformsForMainShaderFormat(PossiblePreviewPlatformsAndMainPlatform, FormatName);
 
 					PossiblePreviewPlatformsAndMainPlatform.Add(MainShaderPlatform);
 
