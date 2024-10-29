@@ -28,7 +28,6 @@ ALevelInstance::ALevelInstance()
 	RootComponent->Mobility = EComponentMobility::Static;
 
 #if WITH_EDITORONLY_DATA
-	bIsEditorOnlyActor = true;
 	DesiredRuntimeBehavior = ELevelInstanceRuntimeBehavior::Partitioned;
 #endif
 }
@@ -373,21 +372,6 @@ bool ALevelInstance::EditorCanAttachFrom(const AActor* InChild, FText& OutReason
 	if (IsEditing())
 	{
 		return true;
-	}
-
-	return false;
-}
-
-bool ALevelInstance::IsEditorOnly() const
-{
-	if (IsRunningCookCommandlet() && GetLevel() && !GetLevel()->bIsPartitioned)
-	{
-		return false;
-	}
-
-	if (DesiredRuntimeBehavior == ELevelInstanceRuntimeBehavior::Partitioned)
-	{
-		return Super::IsEditorOnly();
 	}
 
 	return false;
