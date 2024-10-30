@@ -2305,7 +2305,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		{
 			continue;
 		}
-		
+
+		if (ComponentMesh->GetSurfaceCount() == 0 && !ComponentMesh->IsReference())
+		{
+			continue;
+		}
+
 		// If it is a referenced resource, only the first LOD is relevant.
 		if (ComponentMesh->IsReference())
         {
