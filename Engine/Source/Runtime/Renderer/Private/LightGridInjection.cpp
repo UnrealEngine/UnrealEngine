@@ -1289,6 +1289,11 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 					const FLightSceneInfo::FPersistentId LightSceneId = LightSceneInfo->Id;
 
+					if (!ensureMsgf(LightViewData.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					{
+						continue;
+					}
+
 					if (!ensureMsgf(Scene->Lights.IsAllocated(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
