@@ -22,6 +22,7 @@ namespace UE::IoStoreInsights
 		static const FName ColumnRequestChunkId;
 		static const FName ColumnRequestChunkType;
 		static const FName ColumnRequestStartTime;
+		static const FName ColumnRequestBackend;
 	};
 
 	class FIoStoreActivityTable : public UE::Insights::FTable

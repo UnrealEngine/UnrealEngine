@@ -96,7 +96,7 @@ namespace UE::IoStoreInsights
 							TimingEventType = HashCombine(TimingEventType, IoStoreRequest.PackageId);
 
 							uint32 Type = ((uint32)IoStoreActivity->ActivityType & 0x0F) | (IoStoreActivity->Failed ? 0x80 : 0);
-							AllIoEvents.Add(FIoStoreEventState{ RequestState, EventStartTime, EventEndTime, IoStoreActivity->ActualSize, IoStoreActivity->BackendHandle, TimingEventType, LocalDepth, Type });
+							AllIoEvents.Add(FIoStoreEventState{ RequestState, EventStartTime, EventEndTime, IoStoreActivity->ActualSize, IoStoreActivity->BackendName, TimingEventType, LocalDepth, Type });
 							return TraceServices::EEventEnumerate::Continue;
 						});
 

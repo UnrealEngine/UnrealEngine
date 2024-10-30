@@ -36,10 +36,8 @@ namespace UE::IoStoreInsights
 		void EndIoStoreActivity(uint32 IoStoreRequestIndex, uint64 ActivityIndex, uint64 ActualSize, bool Failed, double Time);
 
 		void AddPackageMapping(uint64 PackageId, const TCHAR* PackageName);
-		virtual const TCHAR* GetPackageName(uint64 PackageId) const override;
 
 		void AddBackendName(uint64 BackendHandle, const TCHAR* BackendName);
-		virtual const TCHAR* GetBackendName(uint64 BackendHandle) const override;
 
 		virtual const FIoStoreRequest& GetIoStoreRequest(uint32 IoStoreRequestIndex) const override;
 
@@ -57,6 +55,7 @@ namespace UE::IoStoreInsights
 		TMap<uint64, const TCHAR*> BackendNameMap;
 
 		TMap<uint64,TArray<uint32>> PendingPackageNameMap;
+		TMap<uint64,TArray<FIoStoreActivity*>> PendingBackendNameMap;
 	};
 
 } // namespace UE::IoStoreInsights

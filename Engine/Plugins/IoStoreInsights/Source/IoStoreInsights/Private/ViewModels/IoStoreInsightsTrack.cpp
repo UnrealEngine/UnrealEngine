@@ -98,7 +98,7 @@ namespace UE::IoStoreInsights
 						InOutTooltip.AddNameValueTextLine(TEXT("Size:"), FText::AsNumber(IoStoreRequest.Size).ToString() + TEXT(" bytes"));
 					}
 					InOutTooltip.AddNameValueTextLine(TEXT("Result Size:"), FText::AsNumber(InEvent.ActualSize).ToString() + TEXT(" bytes"));
-					InOutTooltip.AddNameValueTextLine(TEXT("Backend:"), IoStoreActivityProvider->GetBackendName(InEvent.BackendHandle));
+					InOutTooltip.AddNameValueTextLine(TEXT("Backend:"), InEvent.BackendName);
 				}
 				else
 				{
@@ -193,8 +193,7 @@ namespace UE::IoStoreInsights
 		}
 		else if (ActivityType == EIoStoreActivityType::Request_Read)
 		{
-			const TCHAR* BackendName = IoStoreActivityProvider->GetBackendName(Event.BackendHandle);
-			Color =  FTimingEvent::ComputeEventColor(BackendName);
+			Color =  FTimingEvent::ComputeEventColor(Event.BackendName);
 		}
 		else
 		{

@@ -70,13 +70,25 @@ namespace UE::IoStoreInsights
 		FIoStoreRequestInfoInternal& IoStoreRequestInfo = IoStoreRequests[IoStoreRequestIndex];
 		FIoStoreActivity& IoStoreActivity = IoStoreRequestStates.PushBack();
 		IoStoreActivity.IoStoreRequest = &IoStoreRequestInfo.IoStoreRequestInfo;
-		IoStoreActivity.BackendHandle = BackendHandle;
 		IoStoreActivity.ActualSize = 0;
 		IoStoreActivity.StartTime = Time;
 		IoStoreActivity.EndTime = std::numeric_limits<double>::infinity();
 		IoStoreActivity.ThreadId = ThreadId;
 		IoStoreActivity.ActivityType = Type;
 		IoStoreActivity.Failed = false;
+
+		const TCHAR** BackendNamePtr = BackendNameMap.Find(BackendHandle);
+		if (BackendNamePtr)
+		{
+			IoStoreActivity.BackendName = (*BackendNamePtr);
+		}
+		else
+		{
+			IoStoreActivity.BackendName = TEXT("(Unknown)");
+			TArray<FIoStoreActivity*> PendingBackendNameItems = PendingBackendNameMap.FindOrAdd(BackendHandle);
+			PendingBackendNameItems.Add(&IoStoreActivity);
+		}
+		
 	
 		return IoStoreRequestInfo.ActivityTimeline->AppendBeginEvent(Time, &IoStoreActivity);
 	}
@@ -116,30 +128,20 @@ namespace UE::IoStoreInsights
 
 
 
-	const TCHAR* FIoStoreInsightsProvider::GetPackageName(uint64 PackageId) const
-	{
-		const TCHAR* const* PackageNamePtr = PackageMap.Find(PackageId);
-		if (PackageNamePtr)
-		{
-			return *PackageNamePtr;
-		}
-
-		return TEXT("");
-	}
-
-
-
 	void FIoStoreInsightsProvider::AddBackendName(uint64 BackendHandle, const TCHAR* BackendName)
 	{
 		BackendNameMap.Add(BackendHandle, BackendName);
-	}
 
+		const TArray<FIoStoreActivity*>* PendingBackendNameItemsPtr = PendingBackendNameMap.Find(BackendHandle);
+		if (PendingBackendNameItemsPtr != nullptr && *BackendName != '\0')
+		{
+			for ( FIoStoreActivity* IoStoreActivity : (*PendingBackendNameItemsPtr) )
+			{
+				IoStoreActivity->BackendName = BackendName;
+			}
 
-
-	const TCHAR* FIoStoreInsightsProvider::GetBackendName(uint64 BackendHandle) const
-	{
-		const TCHAR* const* BackendNamePtr = BackendNameMap.Find(BackendHandle);
-		return BackendNamePtr ? *BackendNamePtr : TEXT("unknown backend");
+			PendingBackendNameMap.Remove(BackendHandle);
+		}
 	}
 
 

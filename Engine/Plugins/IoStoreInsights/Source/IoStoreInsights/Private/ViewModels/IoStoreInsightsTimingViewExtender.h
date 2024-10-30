@@ -35,7 +35,7 @@ namespace UE::IoStoreInsights
 		double StartTime;
 		double EndTime;
 		uint64 ActualSize;
-		uint64 BackendHandle;
+		const TCHAR* BackendName;
 		uint64 TimingEventType;
 		uint32 Depth; // During update, this is local within a track - then it's set to a global depth
 		uint32 Type; // EIoStoreActivityType + "Failed" flag

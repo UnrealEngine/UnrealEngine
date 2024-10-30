@@ -36,7 +36,7 @@ namespace UE::IoStoreInsights
 		double StartTime = 0.0;
 		double EndTime = 0.0;
 		uint64 ActualSize = 0;
-		uint64 BackendHandle = 0;
+		const TCHAR* BackendName = nullptr;
 		uint32 ThreadId = 0;
 		EIoStoreActivityType ActivityType = EIoStoreActivityType::Invalid;
 		bool Failed = false;
@@ -52,8 +52,6 @@ namespace UE::IoStoreInsights
 		virtual ~IIoStoreInsightsProvider() = default;
 		virtual void EnumerateIoStoreRequests(TFunctionRef<bool(const FIoStoreRequest&, const Timeline&)> Callback) const = 0;
 
-		virtual const TCHAR* GetPackageName(uint64 PackageId) const = 0;
-		virtual const TCHAR* GetBackendName(uint64 BackendHandle) const = 0;
 		virtual const FIoStoreRequest& GetIoStoreRequest(uint32 IoStoreRequestIndex) const = 0;
 	};
 

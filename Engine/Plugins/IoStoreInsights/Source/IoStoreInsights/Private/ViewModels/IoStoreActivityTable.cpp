@@ -23,6 +23,7 @@ namespace UE::IoStoreInsights
 	const FName FActivityTableColumns::ColumnRequestChunkId("ChunkId");
 	const FName FActivityTableColumns::ColumnRequestChunkType("ChunkType");
 	const FName FActivityTableColumns::ColumnRequestStartTime("StartTime");
+	const FName FActivityTableColumns::ColumnRequestBackend("Backend");
 
 	typedef FTableCellValue (*FActivityFieldGetterFn) (const FTableColumn&, const FIoStoreActivity*);
 
@@ -80,6 +81,7 @@ namespace UE::IoStoreInsights
 		static FTableCellValue GetChunkId  (const FTableColumn& Column, const FIoStoreActivity* Activity) { return FTableCellValue((int64)Activity->IoStoreRequest->ChunkIdHash); }
 		static FTableCellValue GetChunkType(const FTableColumn& Column, const FIoStoreActivity* Activity) { return FTableCellValue(FText::FromString(LexToString((EIoChunkType)Activity->IoStoreRequest->ChunkType))); }
 		static FTableCellValue GetStartTime(const FTableColumn& Column, const FIoStoreActivity* Activity) { return FTableCellValue(Activity->StartTime); }
+		static FTableCellValue GetBackend  (const FTableColumn& Column, const FIoStoreActivity* Activity) { return FTableCellValue(Activity->BackendName); }
 	};
 
 
@@ -231,6 +233,22 @@ namespace UE::IoStoreInsights
 			Column.SetValueFormatter(MakeShared<FDoubleValueFormatterAsTimeAuto>());
 			Column.SetValueSorter(MakeShared<FSorterByDoubleValue>(ColumnRef));
 			Column.SetAggregation(ETableColumnAggregation::Min);
+		}
+
+		// Backend Column
+		{
+			TSharedRef<FTableColumn> ColumnRef = MakeColumn(FActivityTableColumns::ColumnRequestBackend,
+															LOCTEXT("BackendName",  "Backend"),
+															LOCTEXT("BackendTitle", "Backend"),
+															LOCTEXT("BackendDesc",  "IoDispatcher Backend that handled the request"),
+															75.0f);
+			FTableColumn& Column = *ColumnRef;
+			Column.SetFlags(ETableColumnFlags::ShouldBeVisible | ETableColumnFlags::CanBeHidden | ETableColumnFlags::CanBeFiltered);
+			Column.SetDataType(ETableCellDataType::CString);
+			Column.SetValueGetter(MakeShared<FActivityColumnValueGetter<DefaultActivityFieldGetterFuncs::GetBackend>>());
+			Column.SetValueFormatter(MakeShared<FCStringValueFormatterAsText>());
+			Column.SetValueSorter(MakeShared<FSorterByCStringValue>(ColumnRef));
+			Column.SetAggregation(ETableColumnAggregation::SameValue);
 		}
 	}
 
