@@ -54,9 +54,10 @@ public class ConfigRulesTool
 		String key = "";
 		int headerSize = 2 + 4 + 4;
 		
+		System.out.println("ConfigRulesTool v1.1\n");
+
 		if (args.length == 0)
 		{
-			System.out.println("ConfigRulesTool v1.0\n");
 			System.out.println("Usage: [op] inputfile outputfile [key]\n");
 			System.out.println("\tc = compress and encrypt if key provided");
 			System.out.println("\td = decrypt and decompress");
