@@ -17,7 +17,7 @@
 #include "Components/BillboardComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Texture2D.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/ReflectionCapture.h"
 #include "EngineModule.h"
 #include "Serialization/MemoryReader.h"

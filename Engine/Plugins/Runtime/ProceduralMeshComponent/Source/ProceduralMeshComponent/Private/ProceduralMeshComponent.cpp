@@ -9,7 +9,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Engine/Engine.h"
 #include "RenderUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponentPluginPrivate.h"

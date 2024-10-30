@@ -24,7 +24,7 @@
 #include "NiagaraRibbonCompute.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 DECLARE_CYCLE_STAT(TEXT("Generate Ribbon Vertex Data [GT]"), STAT_NiagaraGenRibbonVertexData, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Render Ribbons [RT]"), STAT_NiagaraRenderRibbons, STATGROUP_Niagara);

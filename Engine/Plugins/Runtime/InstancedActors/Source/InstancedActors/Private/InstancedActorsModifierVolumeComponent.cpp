@@ -12,7 +12,7 @@
 #include "Algo/NoneOf.h"
 #include "Net/UnrealNetwork.h"
 #include "PrimitiveSceneProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
 #include "UObject/Package.h"

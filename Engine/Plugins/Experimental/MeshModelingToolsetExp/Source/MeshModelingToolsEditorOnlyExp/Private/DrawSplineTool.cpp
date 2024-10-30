@@ -21,7 +21,7 @@
 #include "Modules/ModuleManager.h"
 #include "Kismet2/ComponentEditorUtils.h" // GenerateValidVariableName
 #include "Mechanics/ConstructionPlaneMechanic.h"
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 #include "Selection/ToolSelectionUtil.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "SplineUtil.h"

@@ -9,7 +9,7 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "Components/PrimitiveComponent.h"
 #include "Operations/GroupTopologyDeformer.h"
-#include "SceneManagement.h" //FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" //FPrimitiveDrawInterface
 #include "ToolDataVisualizer.h"
 #include "ToolSceneQueriesUtil.h"
 #include "SceneQueries/SceneSnappingManager.h"

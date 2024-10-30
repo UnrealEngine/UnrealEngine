@@ -9,7 +9,7 @@
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"		// for GEngine definition
 #include "MeshCardRepresentation.h"
 #include "MeshCardBuild.h"

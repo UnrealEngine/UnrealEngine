@@ -30,7 +30,7 @@
 #include "IDisplayClusterCallbacks.h"
 
 #include "EngineUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
 

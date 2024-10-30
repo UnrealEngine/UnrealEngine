@@ -12,7 +12,7 @@
 #include "ContextualAnimActorInterface.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "MotionWarpingComponent.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "RootMotionModifier.h"

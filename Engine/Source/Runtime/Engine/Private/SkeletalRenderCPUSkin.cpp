@@ -9,7 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRender.h"
 #include "RenderCore.h"

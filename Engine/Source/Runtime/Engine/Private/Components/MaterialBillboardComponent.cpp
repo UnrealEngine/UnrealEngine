@@ -7,7 +7,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Curves/CurveFloat.h"
 #include "SceneInterface.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneView.h"

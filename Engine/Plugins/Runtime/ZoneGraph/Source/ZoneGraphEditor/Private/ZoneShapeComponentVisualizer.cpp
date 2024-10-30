@@ -28,7 +28,7 @@
 #include "Curves/BezierUtilities.h"
 #include "CanvasTypes.h"
 #include "Modules/ModuleManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 // Uncomment to draw additional rotation debug visualizations.
 // #define ZONEGRAPH_DEBUG_ROTATIONS

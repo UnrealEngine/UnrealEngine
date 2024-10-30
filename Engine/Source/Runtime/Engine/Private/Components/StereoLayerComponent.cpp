@@ -7,7 +7,7 @@
 #include "StereoRendering.h"
 #include "StereoLayerAdditionalFlagsManager.h"
 #if WITH_EDITOR
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #else
 #include "StereoRendering.h"
 #endif

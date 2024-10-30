@@ -6,7 +6,7 @@
 #include "RigVMCore/RigVMNativized.h"
 #include "RigVMObjectVersion.h"
 #include "RigVMTypeUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"

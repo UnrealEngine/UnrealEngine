@@ -9,7 +9,7 @@
 #include "Animation/AnimMontage.h"
 #include "Engine/Engine.h"
 #include "SceneInterface.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "EngineGlobals.h"
 #include "GameFramework/WorldSettings.h"
 #include "SceneView.h"

@@ -7,7 +7,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "Components/PrimitiveComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneCore.h"
 #include "VelocityRendering.h"
 #include "ScenePrivate.h"

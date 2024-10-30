@@ -13,7 +13,7 @@
 #include "InteractiveToolManager.h"
 #include "MeshOpPreviewHelpers.h"
 #include "ModelingOperators.h" // FDynamicMeshOperator
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "Selection/StoredMeshSelectionUtil.h"
 #include "ToolActivities/PolyEditActivityContext.h"

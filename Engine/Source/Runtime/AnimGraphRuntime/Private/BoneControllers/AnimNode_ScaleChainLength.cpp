@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BoneControllers/AnimNode_ScaleChainLength.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimStats.h"

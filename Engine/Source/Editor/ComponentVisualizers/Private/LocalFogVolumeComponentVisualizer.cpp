@@ -5,7 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "SceneView.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 void FLocalFogVolumeComponentVisualizer::DrawVisualization( const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI )
 {

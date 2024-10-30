@@ -55,7 +55,7 @@
 #include "SEditorViewport.h"
 #include "SSCSEditorViewport.h"
 #include "SSubobjectEditor.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorViewportSettings.h"

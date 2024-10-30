@@ -6,7 +6,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Engine/Engine.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SpriteEditor/SpriteEditorSelections.h"
 #include "GeomTools.h"

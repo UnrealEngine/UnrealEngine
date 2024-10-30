@@ -5,7 +5,7 @@
 #include "BaseGizmos/GizmoMath.h"
 #include "InputState.h"
 #include "Materials/MaterialInterface.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementCone)
 

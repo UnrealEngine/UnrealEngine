@@ -11,7 +11,7 @@
 #include "MeshOpPreviewHelpers.h" // UMeshOpPreviewWithBackgroundCompute
 #include "Properties/MeshMaterialProperties.h"
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolBuilderUtil.h"
 #include "ToolSetupUtil.h"

@@ -4,7 +4,7 @@
 
 #include "LandscapeTexturePatch.h"
 
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 
 void FLandscapeTexturePatchVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {

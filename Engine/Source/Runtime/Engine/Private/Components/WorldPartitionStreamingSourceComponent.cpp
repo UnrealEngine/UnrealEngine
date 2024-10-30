@@ -3,7 +3,7 @@
 #include "Components/WorldPartitionStreamingSourceComponent.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionStreamingSourceComponent)

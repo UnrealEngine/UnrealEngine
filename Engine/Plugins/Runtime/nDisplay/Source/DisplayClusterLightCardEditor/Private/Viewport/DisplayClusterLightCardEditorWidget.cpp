@@ -5,7 +5,7 @@
 #include "DisplayClusterLightCardEditorViewportClient.h"
 
 #include "Engine/Texture2D.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "TextureResource.h"
 #include "UnrealWidget.h"
 

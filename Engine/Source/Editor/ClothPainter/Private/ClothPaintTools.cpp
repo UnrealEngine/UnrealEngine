@@ -36,7 +36,7 @@
 #include "MeshPaintTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "PropertyEditorDelegates.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ScopedTransaction.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/Casts.h"

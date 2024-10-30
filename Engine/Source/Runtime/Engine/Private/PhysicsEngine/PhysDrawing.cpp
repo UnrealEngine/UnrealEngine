@@ -4,7 +4,7 @@
 #include "RenderUtils.h"
 #include "Engine/Engine.h"
 #include "Math/RotationMatrix.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "DynamicMeshBuilder.h"

@@ -29,7 +29,7 @@
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
 #include "Misc/AssertionMacros.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 #include "UObject/ObjectPtr.h"
 #include "UnrealClient.h"

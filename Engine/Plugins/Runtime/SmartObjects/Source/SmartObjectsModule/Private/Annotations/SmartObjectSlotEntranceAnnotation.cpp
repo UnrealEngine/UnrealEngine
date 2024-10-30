@@ -5,7 +5,7 @@
 #include "Engine/OverlapResult.h"
 #include "SmartObjectDefinition.h"
 #include "SmartObjectVisualizationContext.h"
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 #include "NavigationSystem.h"
 #include "NavigationData.h"
 #include "NavFilters/NavigationQueryFilter.h"

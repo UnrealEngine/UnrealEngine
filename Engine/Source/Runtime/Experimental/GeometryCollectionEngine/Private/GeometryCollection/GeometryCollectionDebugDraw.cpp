@@ -7,7 +7,7 @@
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollectionProxyData.h"
 
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PhysicsEngine/SphereElem.h"
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/BoxElem.h"

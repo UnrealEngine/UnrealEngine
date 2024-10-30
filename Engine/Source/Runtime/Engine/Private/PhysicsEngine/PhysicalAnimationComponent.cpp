@@ -2,7 +2,7 @@
 
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Chaos/ImplicitFwd.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"

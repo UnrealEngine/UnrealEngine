@@ -8,7 +8,7 @@
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ToolContextInterfaces.h"
 
 // localization namespace

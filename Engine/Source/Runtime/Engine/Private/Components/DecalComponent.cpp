@@ -10,7 +10,7 @@
 #include "MaterialDomain.h"
 #include "SceneInterface.h"
 #include "TimerManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneView.h"
 #include "LocalVertexFactory.h"

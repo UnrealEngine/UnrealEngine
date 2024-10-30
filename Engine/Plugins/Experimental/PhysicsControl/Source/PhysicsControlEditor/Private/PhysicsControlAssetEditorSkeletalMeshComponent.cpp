@@ -21,7 +21,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SkeletalMeshTypes.h"
 #include "Styling/AppStyle.h"
 #include "UObject/Package.h"

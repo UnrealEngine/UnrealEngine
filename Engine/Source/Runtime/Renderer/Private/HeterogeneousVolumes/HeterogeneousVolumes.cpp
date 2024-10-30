@@ -10,7 +10,7 @@
 #include "RayTracingInstanceBufferUtil.h"
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumes(
 	TEXT("r.HeterogeneousVolumes"),

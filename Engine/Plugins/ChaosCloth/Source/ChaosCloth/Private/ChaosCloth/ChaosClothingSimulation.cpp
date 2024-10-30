@@ -16,7 +16,7 @@
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 
 #include "HAL/IConsoleManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #if !UE_BUILD_SHIPPING
 #include "FramePro/FramePro.h"

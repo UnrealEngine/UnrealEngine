@@ -17,7 +17,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Modules/ModuleManager.h"
 #include "MaterialDomain.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraMeshRendererProperties)
 

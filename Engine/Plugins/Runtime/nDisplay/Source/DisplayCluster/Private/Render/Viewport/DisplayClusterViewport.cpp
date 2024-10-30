@@ -30,7 +30,7 @@
 
 #include "EngineUtils.h"
 #include "OpenColorIORendering.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
 

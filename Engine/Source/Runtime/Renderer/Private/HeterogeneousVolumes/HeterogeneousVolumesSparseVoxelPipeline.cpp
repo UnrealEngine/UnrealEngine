@@ -8,7 +8,7 @@
 #include "RayTracingInstanceBufferUtil.h"
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FSparseVoxelUniformBufferParameters, "SparseVoxelUniformBuffer");
 

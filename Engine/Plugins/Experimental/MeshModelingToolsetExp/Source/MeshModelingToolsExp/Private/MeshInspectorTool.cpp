@@ -21,7 +21,7 @@
 #include "Polygroups/PolygroupUtil.h"
 #include "Util/ColorConstants.h"
 
-#include "SceneManagement.h" // for FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // for FPrimitiveDrawInterface
 
 #include "ToolSetupUtil.h"
 #include "AssetUtils/MeshDescriptionUtil.h"

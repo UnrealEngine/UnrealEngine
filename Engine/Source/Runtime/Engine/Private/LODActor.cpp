@@ -17,7 +17,7 @@
 #include "Misc/UObjectToken.h"
 
 #include "Engine/StaticMesh.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "StaticMeshResources.h"
 #include "EngineUtils.h"
 #include "UObject/FrameworkObjectVersion.h"

@@ -15,7 +15,7 @@
 #include "SceneInterface.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Texture2D.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "DynamicMeshBuilder.h"
 #include "Engine/TextRenderActor.h"
 #include "Materials/MaterialInstanceDynamic.h"

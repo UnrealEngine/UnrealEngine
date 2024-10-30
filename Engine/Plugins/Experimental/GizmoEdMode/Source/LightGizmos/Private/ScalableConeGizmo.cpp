@@ -5,7 +5,7 @@
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseGizmos/TransformProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/HitResult.h"
 #include "InteractiveGizmoManager.h"
 #include "ToolContextInterfaces.h"

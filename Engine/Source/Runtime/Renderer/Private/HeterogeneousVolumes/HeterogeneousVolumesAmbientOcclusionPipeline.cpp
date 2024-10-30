@@ -12,7 +12,7 @@
 #include "RayTracingInstanceBufferUtil.h"
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 #include "BlueNoise.h"

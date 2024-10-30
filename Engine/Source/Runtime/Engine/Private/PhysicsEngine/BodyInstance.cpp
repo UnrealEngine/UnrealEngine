@@ -11,7 +11,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Collision.h"
 #include "Materials/MaterialInterface.h"
 #include "Physics/PhysicsFiltering.h"

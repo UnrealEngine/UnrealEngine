@@ -3,7 +3,7 @@
 #include "DrawCurveOnMeshSampleTool.h"
 #include "Engine/HitResult.h"
 #include "InteractiveToolManager.h"
-#include "SceneManagement.h"   // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h"   // FPrimitiveDrawInterface
 #include "ToolContextInterfaces.h"
 
 // localization namespace

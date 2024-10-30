@@ -17,7 +17,7 @@
 #include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Misc/AssertionMacros.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UnrealWidgetFwd.h"

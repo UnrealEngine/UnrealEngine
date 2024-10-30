@@ -2,7 +2,7 @@
 
 #include "GroomCardsEditorTool.h"
 #include "InteractiveToolManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ToolBuilderUtil.h"
 
 #include "BaseBehaviors/SingleClickBehavior.h"

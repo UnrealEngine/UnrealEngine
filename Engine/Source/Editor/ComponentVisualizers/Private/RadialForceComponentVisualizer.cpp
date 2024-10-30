@@ -8,7 +8,7 @@
 #include "Math/Color.h"
 #include "Math/Transform.h"
 #include "PhysicsEngine/RadialForceComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 
 

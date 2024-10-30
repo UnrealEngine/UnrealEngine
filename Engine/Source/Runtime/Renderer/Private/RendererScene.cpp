@@ -27,7 +27,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "MaterialShared.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PrecomputedLightVolume.h"
 #include "PrecomputedVolumetricLightmap.h"
 #include "Components/LightComponent.h"

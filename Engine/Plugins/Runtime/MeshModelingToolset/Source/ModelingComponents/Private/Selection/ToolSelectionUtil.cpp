@@ -17,7 +17,7 @@
 // For debug drawing
 #include "Engine/Engine.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 
 using namespace UE::Geometry;

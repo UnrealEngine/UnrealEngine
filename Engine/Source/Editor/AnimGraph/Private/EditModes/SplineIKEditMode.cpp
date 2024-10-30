@@ -21,7 +21,7 @@
 #include "Math/TransformVectorized.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Templates/Casts.h"
 #include "UObject/ObjectPtr.h"

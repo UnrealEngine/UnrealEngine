@@ -19,7 +19,7 @@
 #include "DetailCategoryBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 // UE_DISABLE_OPTIMIZATION;
 

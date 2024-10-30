@@ -15,7 +15,7 @@
 #include "UnrealEngine.h"
 #include "Behaviors/MultiButtonClickDragBehavior.h"
 #include "Intersection/IntersectionUtil.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #define LOCTEXT_NAMESPACE "UTransformGizmo"
 

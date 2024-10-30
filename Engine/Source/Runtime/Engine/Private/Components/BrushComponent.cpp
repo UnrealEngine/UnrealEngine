@@ -22,7 +22,7 @@
 #include "Engine/LevelStreaming.h"
 #include "LevelUtils.h"
 #include "ActorEditorUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "DynamicMeshBuilder.h"
 

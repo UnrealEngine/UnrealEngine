@@ -5,7 +5,7 @@
 #include "NavigationSystem.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"
 #include "Engine/StaticMesh.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "NavAreas/NavArea.h"
 #include "AI/NavigationSystemHelpers.h"
 #include "DerivedDataPluginInterface.h"

@@ -7,7 +7,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Engine/CollisionProfile.h"
 #include "Materials/Material.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "DynamicMeshBuilder.h"
 #include "Engine/Engine.h"

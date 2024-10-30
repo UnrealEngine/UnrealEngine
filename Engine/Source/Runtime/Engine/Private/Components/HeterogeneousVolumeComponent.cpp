@@ -14,7 +14,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticMeshResources.h"

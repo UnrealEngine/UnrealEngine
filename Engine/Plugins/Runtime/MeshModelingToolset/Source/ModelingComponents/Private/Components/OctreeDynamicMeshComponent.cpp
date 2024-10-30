@@ -10,7 +10,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Materials/Material.h"
 #include "LocalVertexFactory.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "DynamicMeshBuilder.h"
 #include "EngineGlobals.h"
 #include "Engine/Engine.h"

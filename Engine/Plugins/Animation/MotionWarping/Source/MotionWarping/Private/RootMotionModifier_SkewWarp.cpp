@@ -12,7 +12,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AnimPreviewInstance.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "BonePose.h"
 #include "Engine/Font.h"
 #include "CanvasTypes.h"

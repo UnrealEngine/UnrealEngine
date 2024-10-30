@@ -21,7 +21,7 @@
 #include "ScenePrivate.h"
 #include "SceneTextureReductions.h"
 #include "PixelShaderUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SimpleMeshDrawCommandPass.h"
 
 DECLARE_GPU_STAT(HairStrandsVisibility);

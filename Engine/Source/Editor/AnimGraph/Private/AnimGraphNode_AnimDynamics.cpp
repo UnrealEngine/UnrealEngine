@@ -5,7 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineGlobals.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "Widgets/Input/SButton.h"

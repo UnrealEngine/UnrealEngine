@@ -40,7 +40,7 @@
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderPublic.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MLDeformerOctree.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 namespace UE::MLDeformer
 {

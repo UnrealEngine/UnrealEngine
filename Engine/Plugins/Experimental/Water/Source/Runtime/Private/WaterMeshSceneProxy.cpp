@@ -8,7 +8,7 @@
 #include "Materials/Material.h"
 #include "WaterUtils.h"
 #include "PrimitiveViewRelevance.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneRendering.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Math/ColorList.h"

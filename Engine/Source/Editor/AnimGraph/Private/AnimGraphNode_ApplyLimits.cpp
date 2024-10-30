@@ -3,7 +3,7 @@
 #include "AnimGraphNode_ApplyLimits.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ApplyLimits

@@ -9,7 +9,7 @@
 #include "Engine/Engine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Kismet/KismetMathLibrary.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 
 #define LOCTEXT_NAMESPACE "SplineComponentVisualizer"

@@ -17,7 +17,7 @@
 #include "SceneVisibility.h"
 #include "RendererInterface.h"
 #include "PrimitiveViewRelevance.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ScenePrivateBase.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "Math/GenericOctree.h"

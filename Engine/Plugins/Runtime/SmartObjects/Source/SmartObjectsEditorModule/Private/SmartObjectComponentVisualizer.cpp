@@ -3,7 +3,7 @@
 #include "SmartObjectComponentVisualizer.h"
 #include "Engine/Engine.h"
 #include "SmartObjectComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SmartObjectAnnotation.h"
 #include "SmartObjectVisualizationContext.h"
 #include "Misc/EnumerateRange.h"

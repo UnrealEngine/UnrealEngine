@@ -14,7 +14,7 @@
 #include "Math/Vector.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 
 static const FColor	JointFrame1Color(255,0,0);

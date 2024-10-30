@@ -7,7 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PhysicsAssetEditorSharedData.h"
 #include "PhysicsAssetEditorHitProxies.h"
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"

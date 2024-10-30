@@ -4,7 +4,7 @@
 #include "AnimationCoreLibrary.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimStats.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimTrace.h"
 

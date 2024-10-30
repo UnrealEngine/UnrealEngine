@@ -8,7 +8,7 @@
 #include "TwoBoneIK.h"
 #include "AnimationCoreLibrary.h"
 #include "Animation/AnimInstanceProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
 #include "Animation/AnimTrace.h"

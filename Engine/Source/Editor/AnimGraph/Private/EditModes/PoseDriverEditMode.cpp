@@ -23,7 +23,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "RBF/RBFSolver.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"

@@ -23,7 +23,7 @@
 #include "NearestNeighborModelVizSettings.h"
 #include "NearestNeighborTrainingModel.h"
 #include "Rendering/SkeletalMeshModel.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SkeletalMeshAttributes.h"
 
 #define LOCTEXT_NAMESPACE "NearestNeighborEditorModel"

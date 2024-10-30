@@ -16,7 +16,7 @@
 #include "ModelingObjectsCreationAPI.h"
 #include "Selection/ToolSelectionUtil.h"
 
-#include "SceneManagement.h" // for FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // for FPrimitiveDrawInterface
 
 #include "Modules/ModuleManager.h"
 

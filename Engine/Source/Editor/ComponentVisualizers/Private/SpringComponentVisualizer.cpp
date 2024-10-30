@@ -10,7 +10,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "PhysicsEngine/PhysicsSpringComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 
 static const FColor	DisabledColor(128, 128, 128);

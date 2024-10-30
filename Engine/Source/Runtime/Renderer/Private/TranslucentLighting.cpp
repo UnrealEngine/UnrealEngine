@@ -20,7 +20,7 @@
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "Components/LightComponent.h"
 #include "Materials/Material.h"

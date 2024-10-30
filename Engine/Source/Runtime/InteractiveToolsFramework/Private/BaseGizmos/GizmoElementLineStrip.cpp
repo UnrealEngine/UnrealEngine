@@ -6,7 +6,7 @@
 #include "InputState.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Ray.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Math/UnrealMathUtility.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementLineStrip)

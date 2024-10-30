@@ -8,7 +8,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "Engine/CollisionProfile.h"
 #include "RayTracingInstance.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "Engine/Engine.h"
 #include "Materials/MaterialInstanceDynamic.h"

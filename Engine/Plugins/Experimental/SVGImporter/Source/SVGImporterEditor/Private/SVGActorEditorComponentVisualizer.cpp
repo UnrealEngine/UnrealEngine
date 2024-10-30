@@ -5,7 +5,7 @@
 #include "HitProxies.h"
 #include "SVGActor.h"
 #include "SVGActorEditorComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 float FSVGActorEditorComponentVisualizer::FillsExtrudeMin = 0.01f;
 float FSVGActorEditorComponentVisualizer::FillsExtrudeMax = 20.0f;

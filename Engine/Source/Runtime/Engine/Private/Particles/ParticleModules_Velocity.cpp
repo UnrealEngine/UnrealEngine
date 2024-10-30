@@ -23,7 +23,7 @@
 #include "Particles/Velocity/ParticleModuleVelocity_Seeded.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 UParticleModuleVelocityBase::UParticleModuleVelocityBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

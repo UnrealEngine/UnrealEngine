@@ -15,7 +15,7 @@
 #include "Engine/LightMapTexture2D.h"
 #include "SceneInterface.h"
 #include "UnrealClient.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 void DrawPlane10x10(class FPrimitiveDrawInterface* PDI,const FMatrix& ObjectToWorld, float Radii, FVector2D UVMin, FVector2D UVMax, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriorityGroup)
 {

@@ -208,7 +208,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/LODActor.h"
 #include "Engine/AssetManager.h"
 #include "GameplayTagsManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #if !UE_BUILD_SHIPPING
 #include "IAutomationWorkerModule.h"

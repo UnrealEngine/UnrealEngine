@@ -41,7 +41,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "UObject/UnrealType.h"
 
 

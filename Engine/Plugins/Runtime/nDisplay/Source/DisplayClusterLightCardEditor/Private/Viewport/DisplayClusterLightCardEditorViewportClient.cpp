@@ -19,7 +19,7 @@
 #include "DisplayClusterRootActor.h"
 #include "DisplayClusterRootActorContainers.h"
 #include "IDisplayClusterScenePreview.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Settings/DisplayClusterLightCardEditorSettings.h"
 
 #include "IDisplayClusterLightCardExtenderModule.h"

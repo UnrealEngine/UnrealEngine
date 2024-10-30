@@ -21,7 +21,7 @@
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/TextureLightProfile.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"

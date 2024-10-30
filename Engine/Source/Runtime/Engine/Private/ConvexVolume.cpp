@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "ConvexVolume.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Polys.h"
 
 /**

@@ -2,7 +2,7 @@
 
 #include "SVGDynamicMeshVisualizer.h"
 #include "ProceduralMeshes/SVGDynamicMeshComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 void FSVGDynamicMeshVisualizer::DrawVisualization(const UActorComponent* InComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI)
 {

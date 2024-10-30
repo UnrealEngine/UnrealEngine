@@ -7,7 +7,7 @@
 
 #include "MathUtil.h"
 
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 
 using namespace UE::Geometry;
 

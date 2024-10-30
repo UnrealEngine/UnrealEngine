@@ -8,7 +8,7 @@
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
 #include "EditorViewportClient.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Components/ChaosVDSolverJointConstraintDataComponent.h"

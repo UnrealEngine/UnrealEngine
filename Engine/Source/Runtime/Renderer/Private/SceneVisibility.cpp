@@ -18,7 +18,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "Materials/Material.h"
 #include "MaterialShared.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ScenePrivateBase.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneCore.h"

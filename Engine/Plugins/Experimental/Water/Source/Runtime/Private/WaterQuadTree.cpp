@@ -3,7 +3,7 @@
 #include "WaterQuadTree.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/ColorList.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #if WITH_WATER_SELECTION_SUPPORT
 #endif // WITH_WATER_SELECTION_SUPPORT

@@ -10,7 +10,7 @@
 #include "PixelShaderUtils.h"
 #include "ScenePrivate.h"
 #include "SceneTextureReductions.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "DebugViewModeHelpers.h"
 #include "Materials/Material.h"

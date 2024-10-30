@@ -10,7 +10,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "LocalVertexFactory.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "DynamicMeshBuilder.h"
 #include "StaticMeshResources.h"
 #include "Algo/Accumulate.h"

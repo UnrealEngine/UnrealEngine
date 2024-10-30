@@ -17,7 +17,7 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/AutomationTest.h"
 #include "GlobalShader.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "TextureResource.h"
 #include "MeshCardBuild.h"
 #include "MeshCardRepresentation.h"

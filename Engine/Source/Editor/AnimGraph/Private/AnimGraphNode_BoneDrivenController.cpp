@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_BoneDrivenController.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Kismet2/CompilerResultsLog.h"

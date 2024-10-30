@@ -3,7 +3,7 @@
 #include "ToolDataVisualizer.h"
 #include "MaterialShared.h"
 #include "ToolContextInterfaces.h"
-#include "SceneManagement.h"   // DrawCircle
+#include "PrimitiveDrawingUtils.h"   // DrawCircle
 #include "BaseGizmos/GizmoMath.h"
 
 

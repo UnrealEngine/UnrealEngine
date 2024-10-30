@@ -15,7 +15,7 @@
 
 #include "Materials/Material.h"
 #include "Engine/HLODProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HLODBuilderMeshSimplify)

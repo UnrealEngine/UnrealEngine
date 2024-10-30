@@ -10,7 +10,7 @@
 #include "Math/Color.h"
 #include "Math/Transform.h"
 #include "Math/UnrealMathSSE.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
 #include "Templates/Casts.h"

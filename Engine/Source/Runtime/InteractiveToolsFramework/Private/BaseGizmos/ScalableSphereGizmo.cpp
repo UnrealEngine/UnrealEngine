@@ -2,7 +2,7 @@
 
 #include "BaseGizmos/ScalableSphereGizmo.h"
 #include "InteractiveGizmoManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "BaseGizmos/GizmoBoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/CollisionProfile.h"

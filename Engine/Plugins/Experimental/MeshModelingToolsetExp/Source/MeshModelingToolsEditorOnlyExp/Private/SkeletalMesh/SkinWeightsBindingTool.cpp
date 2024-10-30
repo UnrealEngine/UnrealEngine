@@ -16,7 +16,7 @@
 #include "ToolTargetManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Spatial/MeshWindingNumberGrid.h"
 
 #include "ModelingToolTargetUtil.h"

@@ -10,7 +10,7 @@
 #include "EngineGlobals.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Selection.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "EditorModeManager.h"
 #include "GameFramework/WorldSettings.h"

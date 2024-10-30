@@ -13,7 +13,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimStats.h"
 #include "Algo/ForEach.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "Logging/LogVerbosity.h"
 #include "VisualLogger/VisualLogger.h"

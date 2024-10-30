@@ -2,7 +2,7 @@
 
 #include "Mechanics/SpatialCurveDistanceMechanic.h"
 #include "ToolSceneQueriesUtil.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "Distance/DistRay3Segment3.h"
 

@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "NiagaraDataChannelAccessor.h"
 #include "PrimitiveSceneProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR

@@ -13,7 +13,7 @@
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "EngineModule.h"

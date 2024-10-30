@@ -12,7 +12,7 @@
 #include "ISequencer.h"
 #include "CanvasTypes.h"
 #include "MovieSceneSection.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 
 namespace UE

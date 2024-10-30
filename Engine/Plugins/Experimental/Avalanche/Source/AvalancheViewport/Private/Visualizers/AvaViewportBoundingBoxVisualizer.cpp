@@ -8,7 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "Math/Color.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Selection.h"
 #include "Selection/AvaSelectionProviderSubsystem.h"
 

@@ -10,7 +10,7 @@
 #include "Drawing/LineSetComponent.h"
 #include "Drawing/PointSetComponent.h"
 #include "Engine/World.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "InteractiveToolManager.h"
 #include "Polyline3.h"
 #include "ToolSceneQueriesUtil.h"

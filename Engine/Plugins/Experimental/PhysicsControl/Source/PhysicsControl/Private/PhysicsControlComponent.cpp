@@ -21,7 +21,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 DECLARE_CYCLE_STAT(TEXT("PhysicsControl UpdateTargetCaches"), STAT_PhysicsControl_UpdateTargetCaches, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("PhysicsControl UpdateControls"), STAT_PhysicsControl_UpdateControls, STATGROUP_Anim);

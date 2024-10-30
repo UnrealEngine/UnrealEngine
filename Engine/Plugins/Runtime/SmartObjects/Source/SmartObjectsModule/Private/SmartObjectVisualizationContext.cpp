@@ -1,8 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "SmartObjectVisualizationContext.h"
 #include "CanvasTypes.h"
 #include "SceneView.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SmartObjectDefinition.h"
 #include "SmartObjectTypes.h"
 

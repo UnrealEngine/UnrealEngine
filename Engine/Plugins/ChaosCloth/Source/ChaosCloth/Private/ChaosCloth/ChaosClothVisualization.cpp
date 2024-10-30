@@ -36,7 +36,7 @@
 #include "DynamicMeshBuilder.h"
 #include "Engine/EngineTypes.h"
 #include "Misc/LazySingleton.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Chaos/MLLevelset.h"
 #if WITH_EDITOR

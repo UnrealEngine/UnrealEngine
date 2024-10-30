@@ -5,7 +5,7 @@
 #include "HairStrandsUtils.h"
 #include "HairStrandsData.h"
 #include "SceneRendering.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "RendererInterface.h"
 #include "Shader.h"
 #include "GlobalShader.h"

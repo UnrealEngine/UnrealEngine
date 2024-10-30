@@ -12,7 +12,7 @@
 #include "BaseGizmos/GizmoLineHandleComponent.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "InteractiveGizmoManager.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "InteractiveToolManager.h"
 #include "SubTransformProxy.h"

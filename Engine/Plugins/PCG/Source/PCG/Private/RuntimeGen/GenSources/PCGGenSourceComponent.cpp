@@ -5,7 +5,7 @@
 #include "PCGSubsystem.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
 
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 

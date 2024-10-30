@@ -9,7 +9,7 @@
 #include "LidarPointCloudShared.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #define LOCTEXT_NAMESPACE "LidarPointCloudEditorTool"
 

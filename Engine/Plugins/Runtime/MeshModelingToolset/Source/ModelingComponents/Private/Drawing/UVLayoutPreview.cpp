@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Drawing/UVLayoutPreview.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ToolSetupUtil.h"
 #include "Drawing/MeshElementsVisualizer.h"
 

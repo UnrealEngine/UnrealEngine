@@ -1,10 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Annotations/SmartObjectAnnotation_SlotUserCollision.h"
 #include "SmartObjectSubsystem.h"
 #include "SmartObjectDefinition.h"
 #include "SmartObjectVisualizationContext.h"
-#include "SceneManagement.h" // FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h" // FPrimitiveDrawInterface
 #include "NavigationSystem.h"
 #include "NavigationData.h"
 #include "Annotations/SmartObjectSlotEntranceAnnotation.h"

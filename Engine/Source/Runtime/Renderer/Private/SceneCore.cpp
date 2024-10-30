@@ -6,7 +6,7 @@
 
 #include "SceneCore.h"
 #include "SceneInterface.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "DepthRendering.h"

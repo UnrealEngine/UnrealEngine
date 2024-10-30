@@ -9,7 +9,7 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/Transform.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 
 static const FColor	ArmColor(255,0,0);

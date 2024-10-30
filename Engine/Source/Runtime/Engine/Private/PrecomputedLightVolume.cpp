@@ -7,7 +7,7 @@
 #include "PrecomputedLightVolume.h"
 #include "SceneInterface.h"
 #include "UObject/RenderingObjectVersion.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Stats/StatsTrace.h"
 #include "UnrealEngine.h"
 #include "Engine/MapBuildDataRegistry.h"

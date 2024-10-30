@@ -15,7 +15,7 @@
 #include "Math/Rotator.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
 #include "Templates/Casts.h"

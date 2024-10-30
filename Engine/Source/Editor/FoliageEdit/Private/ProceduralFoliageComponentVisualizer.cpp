@@ -10,7 +10,7 @@
 #include "Math/Vector.h"
 #include "ProceduralFoliageComponent.h"
 #include "ProceduralFoliageSpawner.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Templates/Casts.h"
 #include "UObject/ObjectPtr.h"
 

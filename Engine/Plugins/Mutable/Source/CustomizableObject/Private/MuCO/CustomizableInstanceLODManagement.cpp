@@ -25,7 +25,7 @@
 #include "LevelEditorViewport.h"
 #else
 #include "Camera/CameraComponent.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #endif
 
 static TAutoConsoleVariable<int32> CVarNumGeneratedInstancesLimit(

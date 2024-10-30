@@ -20,7 +20,7 @@
 #include "TextureResource.h"
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "Engine/TextureCube.h"
