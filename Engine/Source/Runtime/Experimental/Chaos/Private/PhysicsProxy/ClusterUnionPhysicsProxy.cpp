@@ -92,6 +92,8 @@ namespace Chaos
 		Particle_External->SetUserData(InitData.UserData);
 		Particle_External->SetX(InitData.InitialTransform.GetTranslation());
 		Particle_External->SetR(InitData.InitialTransform.GetRotation());
+		Particle_External->SetCCDEnabled(InitData.bCCDEnabled);
+		Particle_External->SetMACDEnabled(InitData.bMACDEnabled);
 
 		// NO DIRTY FLAGS ALLOWED. We must strictly manage the dirty flags on the particle.
 		// Setting the particle's XR on the particle will set the XR dirty flag but that isn't
@@ -143,6 +145,8 @@ namespace Chaos
 			Particle_Internal->SetQf(Particle_Internal->GetRf());
 			Particle_Internal->SetCenterOfMass(FVector3f::ZeroVector);
 			Particle_Internal->SetRotationOfMass(FQuat::Identity);
+			Particle_Internal->SetCCDEnabled(InitData.bCCDEnabled);
+			Particle_Internal->SetMACDEnabled(InitData.bMACDEnabled);
 
 #if CHAOS_DEBUG_NAME
 			if (Particle_External.IsValid())

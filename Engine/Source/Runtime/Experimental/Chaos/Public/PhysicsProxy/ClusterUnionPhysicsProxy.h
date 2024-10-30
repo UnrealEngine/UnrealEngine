@@ -36,6 +36,8 @@ namespace Chaos
 		bool bUnbreakable = false;
 		bool bGenerateConnectivityEdges = true;
 		int32 GravityGroupOverride = INDEX_NONE;
+		bool bCCDEnabled = false;
+		bool bMACDEnabled = false;
 #if CHAOS_DEBUG_NAME
 		TSharedPtr<FString, ESPMode::ThreadSafe> DebugName;
 #endif

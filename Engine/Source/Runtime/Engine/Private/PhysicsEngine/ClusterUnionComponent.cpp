@@ -715,6 +715,8 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 	InitData.ComponentId = GetUniqueID();
 	InitData.InitialTransform = GetComponentTransform();
 	InitData.GravityGroupOverride = GravityGroupIndexOverride;
+	InitData.bCCDEnabled = BodyInstance.bUseCCD;
+	InitData.bMACDEnabled = BodyInstance.GetUseMACD();
 
 	// Client needs to be set to unbreakable so the server is authoritative.
 	InitData.bUnbreakable = !bHasAuthority;
