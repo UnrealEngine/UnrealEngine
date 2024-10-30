@@ -36,7 +36,7 @@ public class DirectML : ModuleRules
 
 		PublicDefinitions.Add("DIRECTML_PATH=" + LibSubDir);
 
-		if (Target.Type == TargetType.Editor && Target.Configuration == UnrealTargetConfiguration.Debug)
+		if (Target.Type == TargetType.Editor)
 		{
 			RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", LibSubDir, DbgDllFileName), Path.Combine(BinDirPath, DbgDllFileName));
 			PublicDelayLoadDLLs.Add(DbgDllFileName);
