@@ -15,6 +15,7 @@
 #include "ShallowWaterSubsystem.generated.h"
 
 class AWaterBody;
+class AWaterZone;
 class UWaterBodyComponent;
 class UNiagaraComponent;
 class APawn;
@@ -264,6 +265,8 @@ private:
 	bool bIsShallowWaterInitialized = false;
 
 	bool bInitializationAsyncLoadsAttempted = false;
+
+	TSet<const AWaterZone*> WaterZonesWithMaterialsInitialized;
 
 	struct PendingImpact
 	{

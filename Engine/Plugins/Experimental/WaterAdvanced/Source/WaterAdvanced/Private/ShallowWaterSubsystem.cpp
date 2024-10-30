@@ -203,7 +203,28 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 			{
 				continue;
 			}
-			TryUpdateWaterBodyMIDParameters(Water->GetWaterBodyComponent());
+
+			// loop over the water bodies for the current water zone and make sure each one has all of the materials setup with 
+			// references to the simulation texture(s)
+			if (const UWaterBodyComponent* WaterBodyComp = Water->GetWaterBodyComponent())
+			{
+				if (const AWaterZone* WaterZone = WaterBodyComp->GetWaterZone())
+				{
+					// Update all water bodies in the water zone only if it hasn't already been done
+					if (!WaterZonesWithMaterialsInitialized.Find(WaterZone))
+					{
+						WaterZone->ForEachWaterBodyComponent([this](UWaterBodyComponent* WaterBodyComponent)
+							{
+								TryUpdateWaterBodyMIDParameters(WaterBodyComponent);
+
+								return true;
+							}
+						);
+
+						WaterZonesWithMaterialsInitialized.Add(WaterZone);
+					}
+				}
+			}
 		}
 	}
 
@@ -334,6 +355,8 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	 */
 
 	bIsShallowWaterInitialized = true;
+	
+	WaterZonesWithMaterialsInitialized.Empty();
 	
 	CreateRTs();
 	
