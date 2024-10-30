@@ -42,5 +42,7 @@ public:
 	 */
 	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
 
+	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const override;
+
 	/* IInterchangeTexturePayloadInterface End */
 };

@@ -10,6 +10,7 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Scene/InterchangeVariantSetPayloadInterface.h"
 #include "Texture/InterchangeTexturePayloadInterface.h"
+#include "Texture/InterchangeTextureLightProfilePayloadInterface.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
@@ -27,6 +28,7 @@ class UInterchangeGLTFTranslator : public UInterchangeTranslatorBase
 	, public IInterchangeTexturePayloadInterface
 	, public IInterchangeAnimationPayloadInterface
 	, public IInterchangeVariantSetPayloadInterface
+	, public IInterchangeTextureLightProfilePayloadInterface
 {
 	GENERATED_BODY()
 
@@ -60,6 +62,10 @@ public:
 	/* IInterchangeVariantSetPayloadInterface Begin */
 	virtual TOptional<UE::Interchange::FVariantSetPayloadData> GetVariantSetPayloadData(const FString& PayloadKey) const override;
 	/* IInterchangeVariantSetPayloadInterface End */
+
+	/* IInterchangeTextureLightProfilePayloadInterface Begin */
+	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	/* IInterchangeTextureLightProfilePayloadInterface End */
 
 protected:
 	using FNodeUidMap = TMap<const GLTF::FNode*, FString>;

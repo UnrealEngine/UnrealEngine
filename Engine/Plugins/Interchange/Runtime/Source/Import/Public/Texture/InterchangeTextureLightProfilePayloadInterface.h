@@ -39,4 +39,9 @@ public:
 	 * @return a PayloadData containing the import light profile data. The TOptional will not be set if there is an error.
 	 */
 	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTextureLightProfilePayloadInterface::GetLightProfilePayloadData, return{};);
+
+	/**
+	* IESTranslator uses this, but we also expose it here in case otrher translators want to use directly.
+	*/
+	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const { return {}; }
 };

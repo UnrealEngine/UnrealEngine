@@ -249,12 +249,14 @@ namespace GLTF
 		GLTF::GenerateNames(Name + TEXT("_animation_"), Animations);
 		GLTF::GenerateNames(Name + TEXT("_image_"), Images);
 		GLTF::GenerateNames(Name + TEXT("_mesh_"), Meshes);
+		GLTF::GenerateNames(Name + TEXT("_IES_"), LightsIES);
 
 		// Validate FName criteria for Materials Textures Meshes Animations (assets)
 		GLTF::ValidateFNameCriteria(TEXT("Material_"), Materials);
 		GLTF::ValidateFNameCriteria(TEXT("Texture_"), Textures);
 		GLTF::ValidateFNameCriteria(TEXT("Mesh_"), Meshes);
 		GLTF::ValidateFNameCriteria(TEXT("Animation_"), Animations);
+		GLTF::ValidateFNameCriteria(TEXT("TextureIES_"), LightsIES);
 
 		//Generate MorphTarget Names:
 		//MorphTargetNames have to be unique across meshes as well:
@@ -421,6 +423,8 @@ namespace GLTF
 				return TEXT("KHR_lights_punctual");
 			case GLTF::EExtension::KHR_Lights:
 				return TEXT("KHR_lights");
+			case GLTF::EExtension::EXT_LightsIES:
+				return TEXT("EXT_lights_ies");
 			case GLTF::EExtension::KHR_Blend:
 				return TEXT("KHR_blend");
 			case GLTF::EExtension::MSFT_TextureDDS:

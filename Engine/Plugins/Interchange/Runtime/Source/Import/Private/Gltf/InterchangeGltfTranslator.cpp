@@ -23,6 +23,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
 #include "InterchangeVariantSetNode.h"
+#include "InterchangeTextureLightProfileNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
@@ -45,6 +46,9 @@
 #include "EngineAnalytics.h"
 #include "Engine/RendererSettings.h"
 
+#include "IESConverter.h"
+#include "Texture/TextureTranslatorUtilities.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGltfTranslator)
 
 #define LOCTEXT_NAMESPACE "InterchangeGLTFTranslator"
@@ -53,6 +57,7 @@ static const TArray<FString> ImporterSupportedExtensions = {
 	/* Lights */
 	GLTF::ToString(GLTF::EExtension::KHR_LightsPunctual),
 	GLTF::ToString(GLTF::EExtension::KHR_Lights),
+	GLTF::ToString(GLTF::EExtension::EXT_LightsIES),
 	/* Variants */
 	GLTF::ToString(GLTF::EExtension::KHR_MaterialsVariants),
 	/* Materials */
@@ -351,7 +356,73 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		{
 			Transform.ConcatenateRotation(FRotator(0, -90, 0).Quaternion());
 
-			if ( GltfAsset.Lights.IsValidIndex( GltfNode.LightIndex ) )
+			if (GltfAsset.LightsIES.IsValidIndex(GltfNode.LightIES.Index))
+			{
+				FString LightIESInstanceHash = GltfNode.LightIES.GetHash();
+				const GLTF::FLightIES& LightIES = GltfAsset.LightsIES[GltfNode.LightIES.Index];
+				//As LightIES values can be instance specific, we create LightIES on Demand
+
+				const FString LightIESUid = TEXT("\\LightIES\\") + GltfAsset.LightsIES[GltfNode.LightIES.Index].UniqueId;
+
+				auto SetupLightIESInstanceNode = [&GltfNode, &LightIESUid, &NodeContainer](UInterchangeLightNode* LightNode, const FString& LightIESInstanceUid, const FString& DisplayLabel, const EInterchangeNodeContainerType& ContainerType)
+					{
+						LightNode->InitializeNode(LightIESInstanceUid, DisplayLabel, ContainerType);
+
+						if (GltfNode.LightIES.bHasColor)
+						{
+							LightNode->SetCustomLightColor(FLinearColor(GltfNode.LightIES.Color));
+						}
+
+						if (GltfNode.LightIES.bHasIntensityMultiplier)
+						{
+							LightNode->SetCustomUseIESBrightness(true);
+							LightNode->SetCustomIESBrightnessScale(GltfNode.LightIES.IntensityMultipler);
+						}
+
+						LightNode->SetCustomIESTexture(LightIESUid);
+
+						NodeContainer.AddNode(LightNode);
+					};
+
+				if (!GltfAsset.Lights.IsValidIndex(GltfNode.LightIndex))
+				{//No Base Light
+					const FString LightIESInstanceUid = TEXT("\\LightIESInstance\\LightIES-") + LightIES.UniqueId + TEXT("\\") + LightIESInstanceHash;
+				
+					if (!NodeContainer.GetNode(LightIESInstanceUid))
+					{
+						UInterchangePointLightNode* LightIESInstanceNode = NewObject< UInterchangePointLightNode >(&NodeContainer);
+						SetupLightIESInstanceNode(LightIESInstanceNode, LightIESInstanceUid, GltfAsset.LightsIES[GltfNode.LightIES.Index].Name, EInterchangeNodeContainerType::TranslatedAsset);
+
+						//Default is Candelas with 1 intensity:
+						LightIESInstanceNode->SetCustomIntensityUnits(EInterchangeLightUnits::Candelas);
+						LightIESInstanceNode->SetCustomIntensity(1.f);
+					}
+
+					InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+				}
+				else
+				{//Base Light defined, needs duplication in order to be able to set the IES Instance.
+					const FString LightIESInstanceUid = TEXT("\\LightIESInstance\\Light-") + GltfAsset.Lights[GltfNode.LightIndex].UniqueId + TEXT("_LightIES-") + LightIES.UniqueId + TEXT("\\") + LightIESInstanceHash;
+
+					if (!NodeContainer.GetNode(LightIESInstanceUid))
+					{
+						const FString LightNodeUid = TEXT("\\Light\\") + GltfAsset.Lights[GltfNode.LightIndex].UniqueId;
+
+						const UInterchangeBaseNode* OriginalLightBaseNode = NodeContainer.GetNode(LightNodeUid);
+						if (const UInterchangeLightNode* OriginalLightNode = Cast<UInterchangeLightNode>(OriginalLightBaseNode))
+						{
+							//Duplicate the originalLightNode so we can set the LightProfile on it:
+							if (UInterchangeLightNode* DuplicatedObject = Cast<UInterchangeLightNode>(StaticDuplicateObject(OriginalLightNode, &NodeContainer)))
+							{
+								SetupLightIESInstanceNode(DuplicatedObject, LightIESInstanceUid, DuplicatedObject->GetDisplayLabel(), DuplicatedObject->GetNodeContainerType());
+							}
+						}
+					}
+
+					InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+				}
+			}
+			else if ( GltfAsset.Lights.IsValidIndex( GltfNode.LightIndex ) )
 			{
 				const FString LightNodeUid = TEXT("\\Light\\") + GltfAsset.Lights[ GltfNode.LightIndex ].UniqueId;
 				InterchangeSceneNode->SetCustomAssetInstanceUid( LightNodeUid );
@@ -580,6 +651,21 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			{
 				UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(TextureNode, Extra.Key, Extra.Value, TOptional<FString>());
 			}
+		}
+	}
+
+	//IES
+	{
+		for (const GLTF::FLightIES& LightIES : GltfAsset.LightsIES)
+		{
+			UInterchangeTextureLightProfileNode* TextureLightProfileNode = NewObject< UInterchangeTextureLightProfileNode>(&NodeContainer, UInterchangeTextureLightProfileNode::StaticClass());
+
+			FString LightIESUid = TEXT("\\LightIES\\") + LightIES.UniqueId;
+
+			TextureLightProfileNode->InitializeNode(LightIESUid, LightIES.Name, EInterchangeNodeContainerType::TranslatedAsset);
+			TextureLightProfileNode->SetPayLoadKey(FString::FromInt(LightIES.Index));
+
+			NodeContainer.AddNode(TextureLightProfileNode);
 		}
 	}
 
@@ -1499,6 +1585,46 @@ UInterchangeGLTFTranslator::UInterchangeGLTFTranslator()
 	{
 		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
 	}
+}
+
+TOptional<UE::Interchange::FImportLightProfile> UInterchangeGLTFTranslator::GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const
+{
+	using namespace UE::Interchange;
+
+	int32 IndexLightIES = INDEX_NONE;
+	LexFromString(IndexLightIES, *PayloadKey);
+
+	if (!GltfAsset.LightsIES.IsValidIndex(IndexLightIES))
+	{
+		return {};
+	}
+	
+	const bool bUseBuffer = GltfAsset.LightsIES[IndexLightIES].BufferViewIndex != INDEX_NONE;
+	
+	//faking the filepath for buffered version
+	const FString FilePath = bUseBuffer ? TEXT("FakeFor_glTF_IES_Buffer_Import.ies") : FPaths::ConvertRelativePathToFull(GltfAsset.LightsIES[IndexLightIES].FilePath);
+
+	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(FilePath);
+	FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
+	if (!PayloadSourceData)
+	{
+		return TOptional<UE::Interchange::FImportLightProfile>();
+	}
+
+	PayloadSourceData->ClearInternalFlags(EInternalObjectFlags::Async);
+
+	UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
+	FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
+	const IInterchangeTextureLightProfilePayloadInterface* TextureTranslator = Cast< IInterchangeTextureLightProfilePayloadInterface >(SourceTranslator);
+	if (!ensure(TextureTranslator))
+	{
+		return TOptional<UE::Interchange::FImportLightProfile>();
+	}
+
+	SourceTranslator->ClearInternalFlags(EInternalObjectFlags::Async);
+	SourceTranslator->SetResultsContainer(Results);
+
+	return bUseBuffer ? TextureTranslator->GetLightProfilePayloadData(GltfAsset.LightsIES[IndexLightIES].Data, GltfAsset.LightsIES[IndexLightIES].DataByteLength) : TextureTranslator->GetLightProfilePayloadData(FilePath, AlternateTexturePath);
 }
 
 #undef LOCTEXT_NAMESPACE

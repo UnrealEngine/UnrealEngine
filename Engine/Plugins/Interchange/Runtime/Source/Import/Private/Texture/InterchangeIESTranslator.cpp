@@ -50,27 +50,34 @@ TOptional<UE::Interchange::FImportLightProfile> UInterchangeIESTranslator::GetLi
 		return {};
 	}
 
-	const uint8* Buffer = SourceDataBuffer.GetData();
+	return GetLightProfilePayloadData(SourceDataBuffer.GetData(), SourceDataBuffer.Num());
+}
 
-	FIESConverter IESConverter(Buffer, SourceDataBuffer.Num());
+TOptional<UE::Interchange::FImportLightProfile> UInterchangeIESTranslator::GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const
+{
+	UE::Interchange::FImportLightProfile Payload;
 
-	if(IESConverter.IsValid())
+	Payload.SourceDataBuffer.SetNum(BufferLength);
+
+	FPlatformMemory::Memcpy(Payload.SourceDataBuffer.GetData(), Buffer, BufferLength);
+
+	FIESConverter IESConverter(Payload.SourceDataBuffer.GetData(), Payload.SourceDataBuffer.Num());
+
+	if (IESConverter.IsValid())
 	{
-		UE::Interchange::FImportLightProfile Payload;
-
 		Payload.Init2DWithParams(
 			IESConverter.GetWidth(),
 			IESConverter.GetHeight(),
 			TSF_RGBA16F,
 			false
-			);
+		);
 
 		Payload.CompressionSettings = TC_HDR;
 		Payload.Brightness = IESConverter.GetBrightness();
 		Payload.TextureMultiplier = IESConverter.GetMultiplier();
 
 
-		const TArray<uint8>&  RawData = IESConverter.GetRawData();;
+		const TArray<uint8>& RawData = IESConverter.GetRawData();;
 
 		FPlatformMemory::Memcpy(Payload.RawData.GetData(), RawData.GetData(), Payload.RawData.GetSize());
 
@@ -78,7 +85,7 @@ TOptional<UE::Interchange::FImportLightProfile> UInterchangeIESTranslator::GetLi
 	}
 	else
 	{
-		FTextureTranslatorUtilities::LogError(*this, FText::Format(LOCTEXT("IESImportFailure_Generic", "IES import failed: \"{0}\""), FText::FromString(IESConverter.GetError())));
+		UE::Interchange::FTextureTranslatorUtilities::LogError(*this, FText::Format(LOCTEXT("IESImportFailure_Generic", "IES import failed: \"{0}\""), FText::FromString(IESConverter.GetError())));
 	}
 
 	return {};

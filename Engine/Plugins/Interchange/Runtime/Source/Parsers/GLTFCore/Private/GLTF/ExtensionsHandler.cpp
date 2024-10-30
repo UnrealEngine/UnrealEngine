@@ -6,6 +6,8 @@
 #include "GLTFAsset.h"
 #include "GLTFNode.h"
 #include "MaterialUtilities.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
+#include "Misc/Paths.h"
 
 #if USE_DRACO_LIBRARY
 #include "draco/mesh/mesh.h"
@@ -115,25 +117,7 @@ namespace GLTF
 
 	namespace
 	{
-		static const TArray<FString> LightExtensions = { GLTF::ToString(GLTF::EExtension::KHR_LightsPunctual), GLTF::ToString(GLTF::EExtension::KHR_Lights) };
 		static const TArray<FString> MaterialsExtensions = { GLTF::ToString(GLTF::EExtension::KHR_MaterialsVariants) };
-	
-		TSharedPtr<FJsonObject> GetLightExtension(const TSharedPtr<FJsonObject>& Object)
-		{
-			if (!Object)
-				return nullptr;
-
-			TSharedPtr<FJsonObject> LightsObj;
-			if (Object->HasTypedField<EJson::Object>(LightExtensions[0]))
-			{
-				LightsObj = Object->GetObjectField(LightExtensions[0]);
-			}
-			else if (Object->HasTypedField<EJson::Object>(LightExtensions[1]))
-			{
-				LightsObj = Object->GetObjectField(LightExtensions[1]);
-			}
-			return LightsObj;
-		}
 
 		TSharedPtr<FJsonObject> GetExtensions(const FJsonObject& Object)
 		{
@@ -152,7 +136,103 @@ namespace GLTF
 	{
 	}
 
-	void FExtensionsHandler::SetupAssetExtensions(const FJsonObject& Object) const
+	void FExtensionsHandler::SetupLightExtensions(const FJsonObject& Object, const FString& InResourcesPath) const
+	{
+		static const TArray<EExtension> Extensions = {
+			EExtension::KHR_LightsPunctual,
+			EExtension::KHR_Lights,
+			EExtension::EXT_LightsIES
+		};
+		TArray<FString> ExtensionsStringified;
+		for (size_t ExtensionIndex = 0; ExtensionIndex < Extensions.Num(); ExtensionIndex++)
+		{
+			ExtensionsStringified.Add(GLTF::ToString(Extensions[ExtensionIndex]));
+		}
+
+		const FJsonObject& ExtensionsObj = *Object.GetObjectField(TEXT("extensions"));
+		for (int32 Index = 0; Index < Extensions.Num(); ++Index)
+		{
+			const FString ExtensionName = ExtensionsStringified[Index];
+			if (!ExtensionsObj.HasTypedField<EJson::Object>(ExtensionName))
+				continue;
+
+			const FJsonObject& ExtObj = *ExtensionsObj.GetObjectField(ExtensionName);
+
+			const EExtension Extension = Extensions[Index];
+			
+			switch (Extension)
+			{
+				case EExtension::KHR_Lights:
+				case EExtension::KHR_LightsPunctual:
+					{
+						const FJsonObject& LightsObj = ExtObj;
+
+						Asset->ProcessedExtensions.Add(EExtension::KHR_LightsPunctual);
+
+						uint32 LightCount = ArraySize(LightsObj, TEXT("lights"));
+						if (LightCount > 0)
+						{
+							Asset->Lights.Reserve(LightCount);
+							for (const TSharedPtr<FJsonValue>& Value : LightsObj.GetArrayField(TEXT("lights")))
+							{
+								SetupLightPunctual(*Value->AsObject());
+							}
+						}
+					}
+					break;
+				case EExtension::EXT_LightsIES:
+					{
+						const FJsonObject& LightsIESObj = ExtObj;
+
+						Asset->ProcessedExtensions.Add(EExtension::EXT_LightsIES);
+
+						uint32 LightIESCount = ArraySize(LightsIESObj, TEXT("lights"));
+						if (LightIESCount > 0)
+						{
+							Asset->LightsIES.Reserve(LightIESCount);
+							
+							for (const TSharedPtr<FJsonValue>& Value : LightsIESObj.GetArrayField(TEXT("lights")))
+							{
+								const FJsonObject& ObjectLightIES = *Value->AsObject();
+								
+								FLightIES& LightIES = Asset->LightsIES.Emplace_GetRef();
+								LightIES.Index = Asset->LightsIES.Num() - 1;
+								
+								LightIES.URI = GetString(ObjectLightIES, TEXT("uri"));
+								if (LightIES.URI.Len() > 0)
+								{
+									LightIES.URI = FGenericPlatformHttp::UrlDecode(LightIES.URI);
+									LightIES.FilePath = InResourcesPath / LightIES.URI;
+								}
+
+								LightIES.BufferViewIndex = GetIndex(ObjectLightIES, TEXT("bufferView"));
+								if (Asset->BufferViews.IsValidIndex(LightIES.BufferViewIndex))
+								{
+									const FBufferView& BufferView = Asset->BufferViews[LightIES.BufferViewIndex];
+									LightIES.DataByteLength = BufferView.ByteLength;
+									LightIES.Data = static_cast<const uint8*>(BufferView.DataAt(0));
+								}
+
+								LightIES.MimeType = GetString(ObjectLightIES, TEXT("mimeType"));
+								LightIES.Name = GetString(ObjectLightIES, TEXT("name"));
+
+								if (LightIES.Name.Len() == 0 && LightIES.URI.Len() > 0)
+								{
+									LightIES.Name = FPaths::GetBaseFilename(LightIES.URI);
+								}
+							}
+						}
+					}
+					break;
+				default:
+					break;
+			}
+		}
+
+		CheckExtensions(Object, ExtensionsStringified);
+	}
+
+	void FExtensionsHandler::SetupAssetExtensions(const FJsonObject& Object, const FString& InResourcesPath) const
 	{
 		const TSharedPtr<FJsonObject>& ExtensionsObj = GetExtensions(Object);
 
@@ -162,21 +242,7 @@ namespace GLTF
 		}
 
 		// lights
-
-		if (TSharedPtr<FJsonObject> LightsObj = GetLightExtension(ExtensionsObj))
-		{
-			Asset->ProcessedExtensions.Add(EExtension::KHR_LightsPunctual);
-
-			uint32 LightCount = ArraySize(*LightsObj, TEXT("lights"));
-			if (LightCount > 0)
-			{
-				Asset->Lights.Reserve(LightCount);
-				for (const TSharedPtr<FJsonValue>& Value : LightsObj->GetArrayField(TEXT("lights")))
-				{
-					SetupLightPunctual(*Value->AsObject());
-				}
-			}
-		}
+		SetupLightExtensions(Object, InResourcesPath);
 
 		// variants
 
@@ -199,8 +265,10 @@ namespace GLTF
 		}
 		
 		TArray<FString> SupportedExtensions;
-		SupportedExtensions.Append(LightExtensions);
 		SupportedExtensions.Append(MaterialsExtensions);
+		SupportedExtensions.Add(GLTF::ToString(GLTF::EExtension::KHR_Lights));
+		SupportedExtensions.Add(GLTF::ToString(GLTF::EExtension::KHR_LightsPunctual));
+		SupportedExtensions.Add(GLTF::ToString(GLTF::EExtension::EXT_LightsIES));
 
 		CheckExtensions(Object, SupportedExtensions);
 	}
@@ -587,14 +655,65 @@ namespace GLTF
 
 	void FExtensionsHandler::SetupNodeExtensions(const FJsonObject& Object, FNode& Node) const
 	{
-		const TSharedPtr<FJsonObject>& ExtensionsObj = GetExtensions(Object);
-		if (TSharedPtr<FJsonObject> LightsObj = GetLightExtension(ExtensionsObj))
+		static const TArray<EExtension> Extensions = {
+			EExtension::KHR_LightsPunctual,
+			EExtension::KHR_Lights,
+			EExtension::EXT_LightsIES
+		};
+		TArray<FString> ExtensionsStringified;
+		for (size_t ExtensionIndex = 0; ExtensionIndex < Extensions.Num(); ExtensionIndex++)
 		{
-			Node.LightIndex = GetIndex(*LightsObj, TEXT("light"));
+			ExtensionsStringified.Add(GLTF::ToString(Extensions[ExtensionIndex]));
 		}
 
-		static const TArray<FString> Extensions = LightExtensions;
-		CheckExtensions(Object, Extensions);
+		if (Object.HasField(TEXT("extensions")))
+		{
+			const FJsonObject& ExtensionsObj = *Object.GetObjectField(TEXT("extensions"));
+			for (int32 Index = 0; Index < Extensions.Num(); ++Index)
+			{
+				const FString ExtensionName = ExtensionsStringified[Index];
+				if (!ExtensionsObj.HasTypedField<EJson::Object>(ExtensionName))
+					continue;
+
+				const FJsonObject& ExtObj = *ExtensionsObj.GetObjectField(ExtensionName);
+
+				const EExtension Extension = Extensions[Index];
+
+				switch (Extension)
+				{
+					case EExtension::KHR_Lights:
+					case EExtension::KHR_LightsPunctual:
+					{
+						Node.LightIndex = GetIndex(ExtObj, TEXT("light"));
+					}
+					break;
+					case EExtension::EXT_LightsIES:
+					{
+						const FJsonObject& IESNodeLight = ExtObj;
+
+						Node.LightIES.Index = GetIndex(IESNodeLight, TEXT("light"));
+
+						if (IESNodeLight.HasField(TEXT("multiplier")))
+						{
+							Node.LightIES.bHasIntensityMultiplier = true;
+							Node.LightIES.IntensityMultipler = GetScalar(IESNodeLight, TEXT("multiplier"), 1.0f);
+						}
+
+						if (IESNodeLight.HasField(TEXT("color")))
+						{
+							Node.LightIES.bHasColor = true;
+							Node.LightIES.Color = GetVec3(IESNodeLight, TEXT("color"), FVector(1.f));
+						}
+
+					}
+					break;
+					default:
+						break;
+				}
+			}
+		}
+
+		CheckExtensions(Object, ExtensionsStringified);
 	}
 
 	void FExtensionsHandler::SetupCameraExtensions(const FJsonObject& Object, FCamera& Camera) const

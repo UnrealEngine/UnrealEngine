@@ -1207,7 +1207,7 @@ namespace GLTF
 			}
 		}
 
-		ExtensionsHandler->SetupAssetExtensions(*JsonRoot);
+		ExtensionsHandler->SetupAssetExtensions(*JsonRoot, InResourcesPath);
 	}
 
 	bool FFileReader::CheckForErrors(int32 StartIndex) const
@@ -1294,7 +1294,7 @@ namespace GLTF
 			{
 				Node.Type = FNode::EType::Camera;
 			}
-			else if (Node.LightIndex != INDEX_NONE)
+			else if (Node.LightIndex != INDEX_NONE || Node.LightIES.Index != INDEX_NONE)
 			{
 				Node.Type = FNode::EType::Light;
 			}

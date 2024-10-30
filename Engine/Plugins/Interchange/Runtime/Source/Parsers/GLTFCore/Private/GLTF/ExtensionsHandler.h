@@ -31,7 +31,7 @@ namespace GLTF
 
 		void SetAsset(GLTF::FAsset& InAsset);
 
-		void SetupAssetExtensions(const FJsonObject& Object) const;
+		void SetupAssetExtensions(const FJsonObject& Object, const FString& InResourcesPath) const;
 		void SetupBufferExtensions(const FJsonObject& Object, FBuffer& Buffer) const;
 		void SetupBufferViewExtensions(const FJsonObject& Object, FBufferView& BufferView) const;
 		void SetupAccessorExtensions(const FJsonObject& Object, FAccessor& Accessor) const;
@@ -46,6 +46,7 @@ namespace GLTF
 		void SetupSamplerExtensions(const FJsonObject& Object, FSampler& Sampler) const;
 		void SetupTextureExtensions(const FJsonObject& Object, FTexture& Texture) const;
 		void SetupMaterialExtensions(const FJsonObject& Object, FMaterial& Material) const;
+		void SetupLightExtensions(const FJsonObject& Object, const FString& InResourcesPath) const;
 
 		TArray<FLogMessage>& GetMessages()
 		{

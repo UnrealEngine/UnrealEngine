@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "InterchangeTexture2DFactoryNode.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Misc/Base64.h"
 
 #if WITH_ENGINE
 #include "Engine/Texture.h"
@@ -20,6 +21,10 @@ class INTERCHANGEFACTORYNODES_API UInterchangeTextureLightProfileFactoryNode : p
 	GENERATED_BODY()
 
 public:
+	UInterchangeTextureLightProfileFactoryNode()
+	{
+		AttributeHelperIESSourceFileContentChunks.Initialize(Attributes, TEXT("IESSourceFileContentChunks"));
+	}
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Texture")
 	bool GetCustomBrightness(float& AttributeValue) const
@@ -54,6 +59,50 @@ public:
 #endif
 	}
 
+	void StoreIESSourceFileContents(const TArray64<uint8>& IESSourceFileContents) 
+	{
+		int64 NumberOfElements = IESSourceFileContents.Num();
+		constexpr int64 SubPartSize = 65536;// 2 ^ 16;
+		int64 ElementIndex = 0;
+		while (ElementIndex < NumberOfElements)
+		{
+			int64 RawSubPartSize = ((ElementIndex + SubPartSize) < NumberOfElements) ? SubPartSize : (NumberOfElements - ElementIndex);
+			TArray<uint8> RawSubPart;
+			RawSubPart.SetNum(RawSubPartSize);
+
+			FPlatformMemory::Memcpy(RawSubPart.GetData(), IESSourceFileContents.GetData() + ElementIndex * sizeof(uint8), RawSubPartSize * sizeof(uint8));
+
+			AttributeHelperIESSourceFileContentChunks.AddItem(FBase64::Encode(RawSubPart));
+
+			ElementIndex += SubPartSize;
+		}
+	}
+
+	void GetIESSourceFileContents(TArray64<uint8>& IESSourceFileContent) const
+	{
+		TArray<FString> IESSourceFileContentChunks;
+		AttributeHelperIESSourceFileContentChunks.GetItems(IESSourceFileContentChunks);
+
+		int64 NumberOfElements = 0;
+		for (const FString& Chunk : IESSourceFileContentChunks)
+		{
+			NumberOfElements += Chunk.Len();
+		}
+
+		IESSourceFileContent.Reserve(NumberOfElements);
+
+		int64 ElementIndex = 0;
+		for (const FString& Chunk : IESSourceFileContentChunks)
+		{
+			TArray<uint8> ChunkDecoded;
+			FBase64::Decode(Chunk, ChunkDecoded);
+
+			IESSourceFileContent.SetNum(ElementIndex + ChunkDecoded.Num());
+
+			FPlatformMemory::Memcpy(IESSourceFileContent.GetData() + ElementIndex * sizeof(uint8), ChunkDecoded.GetData(), ChunkDecoded.Num() * sizeof(uint8));
+		}
+	}
+
 	virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override
 	{
 		Super::CopyWithObject(SourceNode, Object);
@@ -67,6 +116,8 @@ public:
 #endif
 	}
 
+	
+
 private:
 	virtual UClass* GetObjectClass() const override
 	{
@@ -77,4 +128,6 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Brightness);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TextureMultiplier);
 
+	//Note: Base64 encoded chunks of 2^16 sized strings.
+	UE::Interchange::TArrayAttributeHelper<FString> AttributeHelperIESSourceFileContentChunks; 
 };

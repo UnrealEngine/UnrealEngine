@@ -1697,7 +1697,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 #endif
 	}
 
-	void SetupTexture2DSourceDataFromPayload(UTexture2D* Texture2D, FProcessedPayload& ProcessedPayload, bool bIsReimport)
+	void SetupTexture2DSourceDataFromPayload(UInterchangeFactoryBaseNode* FactorBaseNode, UTexture2D* Texture2D, FProcessedPayload& ProcessedPayload, bool bIsReimport)
 	{
 #if WITH_EDITOR
 		if (TOptional<FImportBlockedImage>* BlockedImage = ProcessedPayload.SettingsFromPayload.TryGet<TOptional<FImportBlockedImage>>())
@@ -1726,16 +1726,15 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 				{
 					SetupTextureSourceDataFromBulkData(TextureLightProfile, LightProfile, MoveTemp(ProcessedPayload.PayloadAndId), bIsReimport);
 
-					if (const TOptional<FImportLightProfile>* ImportLightProfilePtr = ProcessedPayload.SettingsFromPayload.TryGet<TOptional<FImportLightProfile>>())
-					{
-						if (ImportLightProfilePtr->IsSet())
-						{
-							const UE::Interchange::FImportLightProfile& ImportLightProfile = ImportLightProfilePtr->GetValue();
+					const UE::Interchange::FImportLightProfile& ImportLightProfile = OptionalLightProfile->GetValue();
 
-							// The legacy factory updated these setting on each reimport (leave it as it is for 5.1 but we should look into moving that decision into the pipelines)
-							TextureLightProfile->Brightness = ImportLightProfile.Brightness;
-							TextureLightProfile->TextureMultiplier = ImportLightProfile.TextureMultiplier;
-						}
+					// The legacy factory updated these setting on each reimport (leave it as it is for 5.1 but we should look into moving that decision into the pipelines)
+					TextureLightProfile->Brightness = ImportLightProfile.Brightness;
+					TextureLightProfile->TextureMultiplier = ImportLightProfile.TextureMultiplier;
+
+					if (UInterchangeTextureLightProfileFactoryNode* TextureProfileFactoryNode = Cast<UInterchangeTextureLightProfileFactoryNode>(FactorBaseNode))
+					{
+						TextureProfileFactoryNode->StoreIESSourceFileContents(ImportLightProfile.SourceDataBuffer);
 					}
 				}
 				else
@@ -1761,11 +1760,11 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 #endif // WITH_EDITORONLY_DATA
 	}
 
-	void SetupTextureSourceDataFromPayload(UTexture* Texture, FProcessedPayload& ProcessedPayload, bool bIsReimport)
+	void SetupTextureSourceDataFromPayload(UInterchangeFactoryBaseNode* FactorBaseNode, UTexture* Texture, FProcessedPayload& ProcessedPayload, bool bIsReimport)
 	{
 		if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
 		{
-			SetupTexture2DSourceDataFromPayload(Texture2D, ProcessedPayload, bIsReimport);
+			SetupTexture2DSourceDataFromPayload(FactorBaseNode, Texture2D, ProcessedPayload, bIsReimport);
 		}
 #if WITH_EDITOR
 		else if (UTextureCube* TextureCube = Cast<UTextureCube>(Texture))
@@ -2110,10 +2109,10 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 		using namespace UE::Interchange::Private::InterchangeTextureFactory;
 
 		// Setup source data
-		SetupTextureSourceDataFromPayload(Texture, ProcessedPayload, Arguments.bIsReimport);
+		UInterchangeFactoryBaseNode* TextureFactoryNode = Arguments.FactoryNode;
+		SetupTextureSourceDataFromPayload(TextureFactoryNode, Texture, ProcessedPayload, Arguments.bIsReimport);
 
 #if WITH_EDITOR
-		UInterchangeFactoryBaseNode* TextureFactoryNode = Arguments.FactoryNode;
 		if (!Arguments.bIsReimport)
 		{
 			// Finalize texture properties, before ApplyAllCustomAttributeToObject :

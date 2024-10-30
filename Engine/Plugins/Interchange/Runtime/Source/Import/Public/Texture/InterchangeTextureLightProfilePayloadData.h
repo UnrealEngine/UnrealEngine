@@ -11,5 +11,7 @@ namespace UE::Interchange
 		float Brightness = 0.0f;
 
 		float TextureMultiplier = 0.0f;
+
+		TArray64<uint8> SourceDataBuffer;
 	};
 }

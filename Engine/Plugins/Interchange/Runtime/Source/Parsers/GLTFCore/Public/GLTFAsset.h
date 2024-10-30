@@ -43,6 +43,7 @@ namespace GLTF
 		KHR_DracoMeshCompression,
 		KHR_LightsPunctual,
 		KHR_Lights,
+		EXT_LightsIES,
 		KHR_Blend,
 		MSFT_TextureDDS,
 		MSFT_PackingNormalRoughnessMetallic,
@@ -95,6 +96,7 @@ namespace GLTF
 		TArray<FNode>      Nodes;
 		TArray<FCamera>    Cameras;
 		TArray<FLight>     Lights;
+		TArray<FLightIES>  LightsIES;
 		TArray<FSkinInfo>  Skins;
 		TArray<FAnimation> Animations;
 
