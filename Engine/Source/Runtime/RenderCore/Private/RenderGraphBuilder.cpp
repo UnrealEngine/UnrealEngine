@@ -3938,7 +3938,7 @@ void FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 			if (!SubresourceStateBefore)
 			{
 				SubresourceStateBefore = AllocSubresource();
-				SubresourceStateBefore->SetPass(GetPassPipeline(Texture->FirstPass), Texture->FirstPass);
+				SubresourceStateBefore->SetPass(ERHIPipeline::Graphics, GetProloguePassHandle());
 			}
 
 			State = SubresourceStateBefore;
