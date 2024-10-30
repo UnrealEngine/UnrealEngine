@@ -206,6 +206,12 @@ END_SHADER_PARAMETER_STRUCT()
 
 static bool PostProcessUsesSceneDepth(const FViewInfo& View)
 {
+	if ((View.FinalPostProcessSettings.DepthOfFieldScale > 0.0f && View.Family->EngineShowFlags.DepthOfField)
+		|| View.MobileLightShaft.IsSet())
+	{
+		return true;
+	}
+	
 	// Find out whether post-process materials use CustomDepth/Stencil lookups
 	const FBlendableManager& BlendableManager = View.FinalPostProcessSettings.BlendableManager;
 	FBlendableEntry* BlendableIt = nullptr;
