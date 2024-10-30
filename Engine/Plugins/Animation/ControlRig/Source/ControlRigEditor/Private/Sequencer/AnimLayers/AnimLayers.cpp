@@ -1423,6 +1423,28 @@ void UAnimLayers::AddBaseLayer()
 	AnimLayers.Add(AnimLayer);
 }
 
+bool UAnimLayers::HasAnimLayers(ISequencer* InSequencer)
+{
+	if (!InSequencer)
+	{
+		return false;
+	}
+	if(ULevelSequence* LevelSequence = Cast<ULevelSequence>(InSequencer->GetFocusedMovieSceneSequence()))
+	{ 
+		if (LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+		{
+			if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+			{
+				if (UAnimLayers* AnimLayers = AssetUserDataInterface->GetAssetUserData< UAnimLayers >())
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 UAnimLayers* UAnimLayers::GetAnimLayers(ISequencer* SequencerPtr)
 {
 	if (!SequencerPtr)

@@ -290,6 +290,8 @@ public:
 	//Get
 	static UAnimLayers* GetAnimLayers(ISequencer* InSequencer);
 	static UAnimLayers* GetAnimLayers(ULevelSequence* InLevelSequence);
+	static bool HasAnimLayers(ISequencer* InSequencer);
+
 	static 	TSharedPtr<ISequencer> GetSequencerFromAsset();
 public:
 	DECLARE_EVENT_OneParam(UAnimLayers, FAnimLayerListChanged, UAnimLayers*);
