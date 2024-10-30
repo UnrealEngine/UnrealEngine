@@ -174,6 +174,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Back)
 	bool bIsBackActionDisplayedInActionBar = false;
 
+	/** You can specify an override for display name for the back action. If left empty, the default will be used. */
+	UPROPERTY(EditAnywhere, Category = Back)
+	FText OverrideBackActionDisplayName;
+
 	/** True to automatically activate upon construction */
 	UPROPERTY(EditAnywhere, Category = Activation)
 	bool bAutoActivate = false;
