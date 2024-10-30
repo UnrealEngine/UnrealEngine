@@ -55,6 +55,10 @@ void FWebBrowserModule::StartupModule()
 		CEF3Utils::BackupCEF3Logfile(FPaths::ProjectLogDir());
 	}
 	bLoadedCEFModule = CEF3Utils::LoadCEF3Modules(true);
+	if (!bLoadedCEFModule)
+	{
+		return;
+	}
 #if PLATFORM_MAC
 	// Dynamically load the CEF framework library into this dylibs memory space.
 	// CEF now loads function pointers at runtime so we need this to be dylib specific.
