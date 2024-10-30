@@ -160,7 +160,13 @@ namespace Metasound::Engine
 			EDataValidationResult Result = EDataValidationResult::Valid;
 			if (MetasoundEngineModulePrivate::EnableMetaSoundEditorAssetValidation)
 			{
-				Result = IsClassNameUnique(Document, InOutContext);
+				// We cannot rely on the asset registry scan being complete during the call
+				// to IsDataValid(...) while running a cook commandlet. The IMetasoundAssetManager
+				// will still log errors on duplicate assets which will fail cook. 
+				if (!IsRunningCookCommandlet())
+				{
+					Result = IsClassNameUnique(Document, InOutContext);
+				}
 			}
 
 			const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
