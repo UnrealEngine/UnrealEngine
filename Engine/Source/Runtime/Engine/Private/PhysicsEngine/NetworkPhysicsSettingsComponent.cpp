@@ -80,17 +80,19 @@ void UNetworkPhysicsSettingsComponent::InitializeComponent()
 						{
 							if (Chaos::FConstPhysicsObjectHandle PhysicsObject = RootPrimComp->GetPhysicsObjectByName(NAME_None))
 							{
-								FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External();
-								AsyncInput->PhysicsObject = PhysicsObject;
-								FNetworkPhysicsSettingsAsync Settings
+								if (FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External())
 								{
-									.GeneralSettings = GeneralSettings,
-									.DefaultReplicationSettings = DefaultReplicationSettings,
-									.PredictiveInterpolationSettings = PredictiveInterpolationSettings,
-									.ResimulationSettings = ResimulationSettings,
-									.NetworkPhysicsComponentSettings = NetworkPhysicsComponentSettings,
-								};
-								AsyncInput->Settings = Settings;
+									AsyncInput->PhysicsObject = PhysicsObject;
+									FNetworkPhysicsSettingsAsync Settings
+									{
+										.GeneralSettings = GeneralSettings,
+										.DefaultReplicationSettings = DefaultReplicationSettings,
+										.PredictiveInterpolationSettings = PredictiveInterpolationSettings,
+										.ResimulationSettings = ResimulationSettings,
+										.NetworkPhysicsComponentSettings = NetworkPhysicsComponentSettings,
+									};
+									AsyncInput->Settings = Settings;
+								}
 							}
 						}
 					}
@@ -151,9 +153,15 @@ void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitive
 	{
 		if (Chaos::FConstPhysicsObjectHandle PhysicsObject = ChangedComponent->GetPhysicsObjectByName(NAME_None))
 		{
-			FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External();
-			AsyncInput->PhysicsObject = PhysicsObject;
+			if (NetworkPhysicsSettings_Internal)
+			{
+				if (FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External())
+				{
+					AsyncInput->PhysicsObject = PhysicsObject;
+				}
+			}
 		}
+
 		RegisterInPhysicsReplicationLOD();
 	}
 }
