@@ -920,13 +920,17 @@ void OnMessageCallback(const UE::Trace::FMessageEvent& Message)
 ////////////////////////////////////////////////////////////////////////////////
 void OnScopeBeginCallback(const ANSICHAR* ScopeName)
 {
+#if CPUPROFILERTRACE_ENABLED
 	FCpuProfilerTrace::OutputBeginDynamicEvent(ScopeName);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void OnScopeEndCallback()
 {
+#if CPUPROFILERTRACE_ENABLED
 	FCpuProfilerTrace::OutputEndEvent();
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
