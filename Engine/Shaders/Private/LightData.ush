@@ -4,6 +4,7 @@
 
 #include "Common.ush"
 #include "HairShadingCommon.ush" // Used for FHairTransmittanceData
+#include "/Engine/Shared/LightViewData.h"
 #include "/Engine/Shared/LightDefinitions.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -504,15 +505,15 @@ FDeferredLightData ConvertToDeferredLight(
 }
 
 // Helper function for converting FLightSceneData into FDeferredLightData
-FDeferredLightData ConvertToDeferredLight(FLightSceneData In)
+FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InViewData)
 {
 	FDeferredLightData Out = (FDeferredLightData)0;
 
 	const uint LightType = UnpackLightType(In.LightTypeAndShadowMapChannelMaskPacked);
 
-	Out.TranslatedWorldPosition = DFFastAddDemote(In.WorldPosition, PrimaryView.PreViewTranslation);
+	Out.TranslatedWorldPosition = InViewData.TranslatedWorldPosition;
 	Out.InvRadius				= In.InvRadius;
-	Out.Color					= In.Color.xyz;
+	Out.Color					= In.Color.xyz * InViewData.ColorScale;
 	Out.FalloffExponent			= In.FalloffExponent;
 	Out.Direction				= In.Direction;
 	Out.SpotAngles				= In.SpotAngles;

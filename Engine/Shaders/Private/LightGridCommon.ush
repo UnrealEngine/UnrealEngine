@@ -365,6 +365,28 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 	return Out;
 }
 
+FLightViewData GetLightViewDataNonStereo(int LightId)
+{
+	return ForwardLightData.LightViewData[LightId];
+}
+
+FLightViewData GetLightViewData(int LightId, uint EyeIndex)
+{
+#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
+	BRANCH
+	if (EyeIndex == 0)
+	{
+#endif
+		return ForwardLightData.LightViewData[LightId];
+#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
+	}
+	else
+	{
+		return ForwardLightDataISR.LightViewData[LightId];
+	}
+#endif
+}
+
 /**
  * Helpers to pack/unpack the shadow mask for cluster shading and virtual shadow map
  * Currently hard-coded for 4 bits per light, up to 32 lights per pixel in a uint4

@@ -38,6 +38,7 @@ LightGridInjection.cpp
 #include "MegaLights/MegaLights.h"
 #include "LightGridDefinitions.h"
 #include "VolumetricFog.h"
+#include "LightViewData.h"
 
 int32 GLightGridPixelSize = 64;
 FAutoConsoleVariableRef CVarLightGridPixelSize(
@@ -1253,6 +1254,83 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		PerViewForwardLightData.Add(GraphBuilder.AllocParameters<FForwardLightData>());
+	}
+
+	// TODO: Add simple lights to GPU Scene Lights
+
+	// Build light view data buffers
+	const bool bRenderRectLightsAsSpotLights = RenderRectLightsAsSpotLights(FeatureLevel);
+	const uint32 LightShaderParameterFlags = bRenderRectLightsAsSpotLights ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
+
+	UE::Tasks::FTask PrerequisiteTask; // TODO: should match prerequisite of FGPUScene::UpdateGPULights(...), currently is null
+
+	const int32 MaxLightId = Scene->GPUScene.GetMaxLightId();
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		const float Exposure = View.GetLastEyeAdaptationExposure();
+
+		FRDGUploadData<FLightViewData> LightViewData(GraphBuilder, FMath::Max(1, MaxLightId));
+
+		GraphBuilder.AddSetupTask([this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure]
+			{
+				SCOPED_NAMED_EVENT(PrepareLightViewData, FColor::Green);
+
+				for (int32 SortedIndex = SortedLightSet.SimpleLightsEnd; SortedIndex < SortedLightSet.SortedLights.Num(); ++SortedIndex)
+				{
+					const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedIndex];
+					const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
+					const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
+
+					const FLightSceneInfo::FPersistentId LightSceneId = LightSceneInfo->Id;
+
+					if (!ensureMsgf(Scene->Lights.IsAllocated(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					{
+						continue;
+					}
+
+					if (!ensureMsgf(VisibleLightInfos.IsValidIndex(LightSceneId), TEXT("Visible light doesn't have valid info.")))
+					{
+						continue;
+					}
+
+					if (LightSceneInfo->ShouldRenderLight(View))
+					{
+						FLightRenderParameters LightParameters;
+						LightProxy->GetLightShaderParameters(LightParameters, LightShaderParameterFlags);
+
+						const float LightFade = GetLightFadeFactor(View, LightProxy);
+
+						float VolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
+						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneId], *Scene))
+						{
+							// Disable this lights forward shading volumetric scattering contribution
+							VolumetricScatteringIntensity = 0;
+						}
+
+						const int32 VirtualShadowMapId = ViewFamily.EngineShowFlags.DynamicShadows ? VisibleLightInfos[LightSceneId].GetVirtualShadowMapId(&View) : INDEX_NONE;
+
+						LightViewData[LightSceneId].TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
+						LightViewData[LightSceneId].ColorScale = LightFade * LightParameters.GetLightExposureScale(Exposure);
+						LightViewData[LightSceneId].VolumetricScatteringIntensity = VolumetricScatteringIntensity;
+						LightViewData[LightSceneId].VirtualShadowMapId = VirtualShadowMapId;
+					}
+					else
+					{
+						LightViewData[LightSceneId].TranslatedWorldPosition = FVector3f::ZeroVector;
+						LightViewData[LightSceneId].ColorScale = 0.0f;
+						LightViewData[LightSceneId].VolumetricScatteringIntensity = 0.0f;
+						LightViewData[LightSceneId].VirtualShadowMapId = INDEX_NONE;
+					}
+				}
+			}, PrerequisiteTask);
+
+		FRDGBufferRef LightViewDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LightViewData"), LightViewData);
+
+		FForwardLightData* ForwardLightData = PerViewForwardLightData[ViewIndex];
+		ForwardLightData->LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
 	}
 
 	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, PerViewForwardLightData);
