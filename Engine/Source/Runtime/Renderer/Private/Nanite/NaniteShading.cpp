@@ -1816,6 +1816,8 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 		};
 
 	} HashKey;
+	
+	FMemory::Memzero(HashKey);
 
 	HashKey.MaterialFlags  = 0;
 	HashKey.MaterialFlags |= bIsTwoSided					? 0x1u : 0x0u;
@@ -1830,8 +1832,14 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	HashKey.MaterialFlags |= bVoxel							? 0x200u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
-	HashKey.DisplacementScaling = DisplacementScaling;
-	HashKey.DisplacementFadeRange = DisplacementFadeRange;
+	if (bDisplacementEnabled)
+	{
+		HashKey.DisplacementScaling = DisplacementScaling;
+		if (bHasDisplacementFadeOut)
+		{
+			HashKey.DisplacementFadeRange = DisplacementFadeRange;
+		}
+	}
 
 	const uint64 PipelineHash = CityHash64((char*)&HashKey, sizeof(FHashKey));
 	return HashCombineFast(uint32(PipelineHash & 0xFFFFFFFF), uint32((PipelineHash >> 32) & 0xFFFFFFFF));
