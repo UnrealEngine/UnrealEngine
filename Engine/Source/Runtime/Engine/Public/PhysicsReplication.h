@@ -193,7 +193,8 @@ public:
 	}
 };
 
-class FPhysicsReplicationAsync : public Chaos::TSimCallbackObject<
+class FPhysicsReplicationAsync : public IPhysicsReplicationAsync,
+	public Chaos::TSimCallbackObject<
 	FPhysicsReplicationAsyncInput,
 	Chaos::FSimCallbackNoOutput,
 	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
@@ -212,7 +213,7 @@ class FPhysicsReplicationAsync : public Chaos::TSimCallbackObject<
 	virtual bool ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds);
 
 public:
-	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings);
+	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings) override;
 
 private:
 	float LatencyOneWay;
@@ -232,7 +233,13 @@ private:
 	void CacheResimInteractions();
 	// Sets SettingsCurrent to either the objects custom settings or to the default settings
 	void FetchObjectSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject); 
+	bool UsePhysicsReplicationLOD();
+	void ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags);
+	
+	/** Static function to extrapolate a target for N ticks using X DeltaSeconds */
 	static void ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const int32 ExtrapolateFrames, const float DeltaSeconds);
+	/** Static function to extrapolate a target for N Seconds */
+	static void ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const float ExtrapolationTime);
 
 public:
 	void Setup(FRigidBodyErrorCorrection ErrorCorrection)

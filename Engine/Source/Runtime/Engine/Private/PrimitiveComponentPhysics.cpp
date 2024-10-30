@@ -69,6 +69,34 @@ void UPrimitiveComponent::SetRigidBodyReplicatedTarget(FRigidBodyState& UpdatedS
 	}
 }
 
+void UPrimitiveComponent::RegisterAsFocalPointInPhysicsReplicationLOD() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		{
+			if (IPhysicsReplicationLOD* PhysicsReplicationLOD = PhysScene->GetPhysicsReplicationLOD())
+			{
+				PhysicsReplicationLOD->RegisterFocalPoint_External(this);
+			}
+		}
+	}
+}
+
+void UPrimitiveComponent::UnregisterAsFocalPointInPhysicsReplicationLOD() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		{
+			if (IPhysicsReplicationLOD* PhysicsReplicationLOD = PhysScene->GetPhysicsReplicationLOD())
+			{
+				PhysicsReplicationLOD->UnregisterFocalPoint_External(this);
+			}
+		}
+	}
+}
+
 bool UPrimitiveComponent::GetRigidBodyState(FRigidBodyState& OutState, FName BoneName)
 {
 	// If we have a BodyInstance, use it

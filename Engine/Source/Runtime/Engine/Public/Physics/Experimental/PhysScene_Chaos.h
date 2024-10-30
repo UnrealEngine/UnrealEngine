@@ -28,6 +28,7 @@ class UPrimitiveComponent;
 
 class AdvanceOneTimeStepTask;
 class IPhysicsReplication;
+class IPhysicsReplicationLOD;
 class FPhysicsReplicationCache;
 class FPhysInterface_Chaos;
 class FChaosSolversModule;
@@ -169,8 +170,9 @@ public:
 
 	ENGINE_API IPhysicsReplication* CreatePhysicsReplication();
 
-	UE_DEPRECATED(5.3, "If possible, avoid directly setting physics replication at runtime - this function will take ownership of the IPhysicsReplication's lifetime. Instead, specify a PhysicsReplication factory and if you must change the replication class at runtime run RecreatePhysicsReplication after having set the factory.")
-	ENGINE_API void SetPhysicsReplication(IPhysicsReplication* InPhysicsReplication);
+	ENGINE_API IPhysicsReplicationLOD* GetPhysicsReplicationLOD();
+
+	ENGINE_API IPhysicsReplicationLOD* CreatePhysicsReplicationLOD();
 
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	/** Given a solver object, returns its associated component. */
@@ -388,8 +390,11 @@ private:
 	ENGINE_API void HandleRemovalEvents(const Chaos::FRemovalEventData& Event);
 	ENGINE_API void HandleCrumblingEvents(const Chaos::FCrumblingEventData& Event);
 
-	/** Replication manager that updates physics bodies towards replicated physics state */
+	/** Physics Replication manager which updates physics particles state to replicate towards networked target states */
 	TUniquePtr<IPhysicsReplication> PhysicsReplication;
+
+	/** Physics Replication "Level of Detail" that recommends physics replication mode and how much forward prediction should be applied for replicated physics particles */
+	TUniquePtr<IPhysicsReplicationLOD> PhysicsReplicationLOD;
 
 #if CHAOS_WITH_PAUSABLE_SOLVER
 	/** Callback that checks the status of the world settings for this scene before pausing/unpausing its solver. */

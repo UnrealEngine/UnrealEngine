@@ -95,7 +95,7 @@ struct FPhysicsReplicationResimulationSettings
 	UPROPERTY(config, EditDefaultsOnly, Category = "Replication", Meta = (InlineEditConditionToggle))
 	bool bEnableResimulationErrorPositionThreshold;
 
-	/** Distance in centimeters before a state discrepancy triggers a resimulation */
+	/** Enable positional error threshold to trigger resimulation and set distance in centimeters before a state discrepancy triggers a resimulation */
 	UPROPERTY(EditAnywhere, Category = "Replication", meta = (editcondition = "bEnableResimulationErrorPositionThreshold"))
 	float ResimulationErrorPositionThreshold;
 
@@ -103,7 +103,7 @@ struct FPhysicsReplicationResimulationSettings
 	UPROPERTY(config, EditDefaultsOnly, Category = "Replication", Meta = (InlineEditConditionToggle))
 	bool bEnableResimulationErrorRotationThreshold;
 
-	/** Rotation difference in degrees before a state discrepancy triggers a resimulation */
+	/** Enable rotational error threshold to trigger resimulation and set rotation difference in degrees before a state discrepancy triggers a resimulation */
 	UPROPERTY(EditAnywhere, Category = "Replication", meta = (editcondition = "bEnableResimulationErrorRotationThreshold"))
 	float ResimulationErrorRotationThreshold;
 
@@ -111,7 +111,7 @@ struct FPhysicsReplicationResimulationSettings
 	UPROPERTY(config, EditDefaultsOnly, Category = "Replication", Meta = (InlineEditConditionToggle))
 	bool bEnableResimulationErrorLinearVelocityThreshold;
 
-	/** Velocity difference in centimeters / second before a state discrepancy triggers a resimulation */
+	/** Enable linear velocity error threshold to trigger resimulation and set velocity difference in centimeters / second before a state discrepancy triggers a resimulation */
 	UPROPERTY(EditAnywhere, Category = "Replication", meta = (editcondition = "bEnableResimulationErrorLinearVelocityThreshold"))
 	float ResimulationErrorLinearVelocityThreshold;
 
@@ -119,7 +119,7 @@ struct FPhysicsReplicationResimulationSettings
 	UPROPERTY(config, EditDefaultsOnly, Category = "Replication", Meta = (InlineEditConditionToggle))
 	bool bEnableResimulationErrorAngularVelocityThreshold;
 
-	/** Velocity degrees / second before a state discrepancy triggers a resimulation */
+	/** Enable angular velocity error threshold to trigger resimulation and set velocity degrees / second before a state discrepancy triggers a resimulation */
 	UPROPERTY(EditAnywhere, Category = "Replication", meta = (editcondition = "bEnableResimulationErrorAngularVelocityThreshold"))
 	float ResimulationErrorAngularVelocityThreshold;
 
@@ -135,6 +135,43 @@ struct FPhysicsReplicationResimulationSettings
 	{ }
 };
 
+/** Default settings for physics replication LOD */
+USTRUCT()
+struct FPhysicsReplicationLODSettings
+{
+	GENERATED_BODY();
+
+	/** Enable physics replication LOD */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Replication")
+	bool bEnablePhysicsReplicationLOD;
+
+	/** Within this distance from Focal Points in LOD, physics replicated objects will use EPhysicsReplicationMode::Resimulation
+	* Resimulation is fully forward predicted physics replication, for a seamless LOD transition this should be equal to or lower than DistanceForFullPrediction, read that property for information. */
+	UPROPERTY(EditAnywhere, Category = "Replication")
+	float DistanceForResimulationMode;
+
+	/** Within this distance from Focal Points in LOD, physics replicated objects will be in the clients forward predicted timeline
+	* The local player is typically forward predicted, while physics replicated objects are replicated without forward prediction.
+	* Physics replication LOD gradually forward predicts the physics replication when objects get closer to focal points in LOD.
+	* Read the TimeOverDistance property for details on how forward prediction is gradually applied up until the distance of DistanceForFullPrediction. */
+	UPROPERTY(EditAnywhere, Category = "Replication")
+	float DistanceForFullPrediction;
+
+	/** Time/Distance alignment value, used as Distance * TimeOverDistance = Time
+	* Time is how far behind the current timeline replication should run
+	* Starts outside of DistanceForFullPrediction and gets clamped by the received states timeline
+	* Lower value = Slower timeline transition which produces a larger LOD radius.
+	* EXAMPLE: At 500cm away an object should be 37,5ms behind the clients timeline if DistanceFullPrediction is 250cm and TimeOverDistance is 0.15ms/cm. (500cm - 250cm) * 0.15ms/cm = 37,5ms */
+	UPROPERTY(EditAnywhere, Category = "Replication")
+	float TimeOverDistance;
+
+	FPhysicsReplicationLODSettings()
+		: bEnablePhysicsReplicationLOD(false)
+		, DistanceForResimulationMode(200.0f)
+		, DistanceForFullPrediction(250.0f)
+		, TimeOverDistance(0.15f)
+	{ }
+};
 
 /** Physics Prediction Settings */
 USTRUCT()
@@ -170,6 +207,10 @@ struct FPhysicsPredictionSettings
 	/** Default settings for physics replication using EPhysicsReplicationMode::Resimulation. */
 	UPROPERTY(EditAnywhere, Category = "Replication", meta = (DisplayName = "Default Resimulation Replication Settings (EPhysicsReplicationMode::Resimulation)"))
 	FPhysicsReplicationResimulationSettings ResimulationSettings;
+
+	/** Default settings for physics replication LOD. */
+	UPROPERTY(EditAnywhere, Category = "Replication", meta = (DisplayName = "Default settings for physics replication LOD"))
+	FPhysicsReplicationLODSettings PhysicsReplicationLODSettings;
 
 	FPhysicsPredictionSettings()
 		: bEnablePhysicsResimulation_DEPRECATED(false)

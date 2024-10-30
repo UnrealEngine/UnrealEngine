@@ -7,6 +7,7 @@
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "PhysicsInterfaceUtilsCore.h"
 #include "PhysicsReplicationInterface.h"
+#include "PhysicsReplicationLODInterface.h"
 #include "Misc/CoreMiscDefines.h"
 
 class FPhysScene_PhysX;
@@ -30,18 +31,11 @@ struct FConstraintBrokenDelegateData
 	int32 ConstraintIndex;
 };
 
-class FPhysicsReplication;
-
 /** Interface for the creation of customized physics replication.*/
 class IPhysicsReplicationFactory
 {
 public:
 
-	// NOTE: Once the old Create/Destroy methods are deprecated, remove the default implementation!
-	ENGINE_API virtual TUniquePtr<IPhysicsReplication> CreatePhysicsReplication(FPhysScene* OwningPhysScene);
-
-	UE_DEPRECATED(5.3, "Use CreatePhysicsReplication (which gives a replication interface) instead")
-	virtual FPhysicsReplication* Create(FPhysScene* OwningPhysScene) { return nullptr; }
-	UE_DEPRECATED(5.3, "No longer used - PhysScene owns the physics replication ptr once it is created. If you need a custom deleter, override CreatePhysicsReplication and specify the deleter in TUniquePtr.")
-	virtual void Destroy(FPhysicsReplication* PhysicsReplication) { }
+	ENGINE_API virtual TUniquePtr<IPhysicsReplication> CreatePhysicsReplication(FPhysScene* OwningPhysScene) { return nullptr; }
+	ENGINE_API virtual TUniquePtr<IPhysicsReplicationLOD> CreatePhysicsReplicationLOD(FPhysScene* OwningPhysScene) { return nullptr; }
 };

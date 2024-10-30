@@ -881,6 +881,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Replication)
 	ENGINE_API EPhysicsReplicationMode GetPhysicsReplicationMode();
 
+	/** Register this actors root components physics object as a focal particle in Physics Repliocation LOD */
+	UFUNCTION(BlueprintCallable, Category = Replication)
+	ENGINE_API void RegisterAsFocalPointInPhysicsReplicationLOD() const;
+
+	/** Unregister this actors root components physics object from being a focal particle in Physics Repliocation LOD */
+	UFUNCTION(BlueprintCallable, Category = Replication)
+	ENGINE_API void UnregisterAsFocalPointInPhysicsReplicationLOD() const;
+
 	/** Can this body trigger a resimulation when Physics Prediction is enabled */
 	UFUNCTION(BlueprintCallable, Category = Physics)
 	ENGINE_API bool CanTriggerResimulation() const;

@@ -87,6 +87,10 @@ struct FNetworkPhysicsSettings
 	// Override the EPhysicsReplicationMode for Actors with ENetRole::ROLE_SimulatedProxy.
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideSimProxyRepMode"))
 	EPhysicsReplicationMode SimProxyRepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+	
+	// Register this actors Autonomous Proxy as a focal point / focal particle in Physics Replication LOD.
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides")
+	bool bFocalParticleInPhysicsReplicationLOD = false;
 };
 
 USTRUCT()
@@ -448,6 +452,8 @@ class UNetworkPhysicsSettingsComponent : public UActorComponent
 public:
 	ENGINE_API UNetworkPhysicsSettingsComponent();
 
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
 	virtual void InitializeComponent() override;
 	virtual void UninitializeComponent() override;
 
@@ -455,6 +461,13 @@ public:
 
 	/** Get the settings internal to the PhysicsThread (Only access construct on the Physics Thread) */
 	FNetworkPhysicsSettingsComponentAsync* GetNetworkPhysicsSettings_Internal() const { return NetworkPhysicsSettings_Internal; };
+
+private:
+	UFUNCTION()
+	void OnComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
+	
+	/** Perform logic to register this actor into physics replication LOD, depending on settings */
+	void RegisterInPhysicsReplicationLOD();
 
 public:
 	UPROPERTY(EditDefaultsOnly, Category = "Networked Physics Settings")
@@ -511,23 +524,30 @@ struct FNetworkPhysicsSettingsAsync
 
 struct FNetworkPhysicsSettingsAsyncInput : public Chaos::FSimCallbackInput
 {
-	Chaos::FConstPhysicsObjectHandle PhysicsObject;
-	FNetworkPhysicsSettingsAsync Settings;
+	TOptional<Chaos::FConstPhysicsObjectHandle> PhysicsObject;
+	TOptional<FNetworkPhysicsSettingsAsync> Settings;
 
 	void Reset()
 	{
-		Settings = FNetworkPhysicsSettingsAsync();
+		PhysicsObject.Reset();
+		Settings.Reset();
 	}
 };
 
 class FNetworkPhysicsSettingsComponentAsync : public Chaos::TSimCallbackObject<FNetworkPhysicsSettingsAsyncInput>
 {
 public:
-	virtual void OnPostInitialize_Internal() override;
-	virtual void OnPreSimulate_Internal() override { };
+	virtual void OnPreSimulate_Internal() override;
+
+private:
+	void ConsumeAsyncInput();
+	void RegisterSettingsInPhysicsReplication();
 
 public:
 	FNetworkPhysicsSettingsAsync Settings;
+
+private:
+	Chaos::FConstPhysicsObjectHandle PhysicsObject;
 };
 
 #pragma endregion // FNetworkPhysicsSettingsComponentAsync

@@ -21,7 +21,6 @@ static int32 NextConstraintIdValue = 0;
 class FPhysInterface_Chaos;
 struct FBodyInstance;
 struct FPhysxUserData;
-class IPhysicsReplicationFactory;
 struct FConstraintDrive;
 struct FLinearDriveConstraint;
 struct FAngularDriveConstraint;

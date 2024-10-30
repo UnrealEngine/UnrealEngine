@@ -23,6 +23,8 @@
 
 class FChaosSolversModule;
 class FPhysicsReplicationAsync;
+class IPhysicsReplicationAsync;
+class IPhysicsReplicationLODAsync;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FSolverPreAdvance, Chaos::FReal);
 DECLARE_MULTICAST_DELEGATE_OneParam(FSolverPreBuffer, Chaos::FReal);
@@ -459,14 +461,36 @@ namespace Chaos
 			return bUseCollisionResimCache;
 		}
 
-		void SetPhysicsReplication(FPhysicsReplicationAsync* InPhysicsReplication)
+		UE_DEPRECATED(5.6, "Use SetPhysicsReplication_Internal")
+			void SetPhysicsReplication(FPhysicsReplicationAsync* InPhysicsReplication)
 		{
-			PhysicsReplication = InPhysicsReplication;
+			PhysicsReplication_DEPRECATED = InPhysicsReplication;
 		}
 
-		FPhysicsReplicationAsync* GetPhysicsReplication()
+		UE_DEPRECATED(5.6, "Use GetPhysicsReplication_Internal which return the interface instead of the implementation")
+			FPhysicsReplicationAsync* GetPhysicsReplication()
 		{
-			return PhysicsReplication;
+			return PhysicsReplication_DEPRECATED;
+		}
+
+		void SetPhysicsReplication_Internal(IPhysicsReplicationAsync* InPhysicsReplication)
+		{
+			PhysicsReplicationAsync = InPhysicsReplication;
+		}
+
+		IPhysicsReplicationAsync* GetPhysicsReplication_Internal()
+		{
+			return PhysicsReplicationAsync;
+		}
+
+		void SetPhysicsReplicationLOD_Internal(IPhysicsReplicationLODAsync* InPhysicsReplicationLOD)
+		{
+			PhysicsReplicationLODAsync = InPhysicsReplicationLOD;
+		}
+
+		IPhysicsReplicationLODAsync* GetPhysicsReplicationLOD_Internal()
+		{
+			return PhysicsReplicationLODAsync;
 		}
 
 		//Used as helper for GT to go from unique idx back to gt particle
@@ -890,7 +914,9 @@ namespace Chaos
 
 		TUniquePtr<FRewindData> MRewindData;
 		TUniquePtr<IRewindCallback> MRewindCallback;
-		FPhysicsReplicationAsync* PhysicsReplication;
+		FPhysicsReplicationAsync* PhysicsReplication_DEPRECATED;
+		IPhysicsReplicationAsync* PhysicsReplicationAsync;
+		IPhysicsReplicationLODAsync* PhysicsReplicationLODAsync;
 
 		bool bUseCollisionResimCache;
 

@@ -11,6 +11,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "PhysicsReplication.h"
+#include "PhysicsReplicationLOD.h"
 #include "Physics/PhysicsReplicationCache.h"
 #include "PhysicsEngine/ClusterUnionComponent.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -533,6 +534,7 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 #endif
 	)
 	, PhysicsReplication(nullptr)
+	, PhysicsReplicationLOD(nullptr)
 	, SolverActor(InSolverActor)
 	, LastEventDispatchTime(Chaos::FReal(-1))
 	, LastBreakEventDispatchTime(Chaos::FReal(-1))
@@ -570,8 +572,11 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 	Scene.GetSolver()->GetEvolution()->GetParticles().AddArray(BodyInstances.Get());
 #endif
 
-	// Create replication manager
+	// Create physics replication manager
 	CreatePhysicsReplication();
+
+	// Create physics replication LOD manager
+	CreatePhysicsReplicationLOD();
 
 	FPhysicsDelegates::OnPhysSceneInit.Broadcast(this);
 
@@ -590,6 +595,7 @@ FPhysScene_Chaos::~FPhysScene_Chaos()
 	
 	// Make sure physics replication is cleared before we're fully destructed
 	PhysicsReplication.Reset();
+	PhysicsReplicationLOD.Reset();
 	PhysicsReplicationCache.Reset();
 
 	FPhysicsDelegates::OnPhysSceneTerm.Broadcast(this);
@@ -831,18 +837,43 @@ IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication()
 IPhysicsReplication* FPhysScene_Chaos::CreatePhysicsReplication()
 {
 	// Create replication manager
-	PhysicsReplication
-		= PhysicsReplicationFactory.IsValid()
-		? PhysicsReplicationFactory->CreatePhysicsReplication(this)
-		: MakeUnique<FPhysicsReplication>(this);
+	PhysicsReplication = nullptr;
+	if (PhysicsReplicationFactory.IsValid())
+	{
+		PhysicsReplication = PhysicsReplicationFactory->CreatePhysicsReplication(this);
+	}
+
+	// Check that replication manager was created, else create the default implementation
+	if (PhysicsReplication == nullptr)
+	{
+		PhysicsReplication = MakeUnique<FPhysicsReplication>(this);
+	}
 
 	// Return ptr to the new physics rep
 	return PhysicsReplication.Get();
 }
 
-void FPhysScene_Chaos::SetPhysicsReplication(IPhysicsReplication* InPhysicsReplication)
+IPhysicsReplicationLOD* FPhysScene_Chaos::GetPhysicsReplicationLOD()
 {
-	PhysicsReplication = TUniquePtr<IPhysicsReplication>(InPhysicsReplication);
+	return PhysicsReplicationLOD.Get();
+}
+
+IPhysicsReplicationLOD* FPhysScene_Chaos::CreatePhysicsReplicationLOD()
+{
+	PhysicsReplicationLOD = nullptr;
+	if (PhysicsReplicationFactory.IsValid())
+	{
+		PhysicsReplicationLOD = PhysicsReplicationFactory->CreatePhysicsReplicationLOD(this);
+	}
+
+	// Check that replication LOD manager was created, else create the default implementation
+	if (PhysicsReplicationLOD == nullptr)
+	{
+		PhysicsReplicationLOD = MakeUnique<FPhysicsReplicationLOD>(this);
+	}
+
+	// Return ptr to the new physics replication LOD 
+	return PhysicsReplicationLOD.Get();
 }
 
 void FPhysScene_Chaos::AddReferencedObjects(FReferenceCollector& Collector)

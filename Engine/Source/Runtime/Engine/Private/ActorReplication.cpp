@@ -1196,6 +1196,23 @@ EPhysicsReplicationMode AActor::GetPhysicsReplicationMode()
 	return PhysicsReplicationMode;
 }
 
+
+void AActor::RegisterAsFocalPointInPhysicsReplicationLOD() const
+{
+	if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(RootComponent))
+	{
+		RootPrimComp->RegisterAsFocalPointInPhysicsReplicationLOD();
+	}
+}
+
+void AActor::UnregisterAsFocalPointInPhysicsReplicationLOD() const
+{
+	if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(RootComponent))
+	{
+		RootPrimComp->UnregisterAsFocalPointInPhysicsReplicationLOD();
+	}
+}
+
 float AActor::GetResimulationThreshold() const
 {
 	return UPhysicsSettings::Get()->PhysicsPrediction.ResimulationSettings.ResimulationErrorPositionThreshold;

@@ -2865,6 +2865,14 @@ public:
 	 */
 	ENGINE_API void SetRigidBodyReplicatedTarget(FRigidBodyState& UpdatedState, const FName BoneName = NAME_None, int32 ServerFrame = 0, int32 ServerHandle = 0);
 
+	/** Register this components physics object as a focal particle in Physics Repliocation LOD */
+	UFUNCTION(BlueprintCallable, Category = Replication)
+	ENGINE_API void RegisterAsFocalPointInPhysicsReplicationLOD() const;
+
+	/** Unregister this components physics object from being a focal particle in Physics Repliocation LOD */
+	UFUNCTION(BlueprintCallable, Category = Replication)
+	ENGINE_API void UnregisterAsFocalPointInPhysicsReplicationLOD() const;
+
 protected:
 	ENGINE_API virtual bool CanBeUsedInPhysicsReplication(const FName BoneName = NAME_None) const { return true; }
 

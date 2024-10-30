@@ -31,6 +31,32 @@ UNetworkPhysicsSettingsComponent::UNetworkPhysicsSettingsComponent()
 	bAutoActivate = true;
 }
 
+void UNetworkPhysicsSettingsComponent::OnRegister()
+{
+	Super::OnRegister();
+
+	if (AActor* Owner = GetOwner())
+	{
+		if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
+		{
+			RootPrimComp->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &ThisClass::OnComponentPhysicsStateChanged);
+		}
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::OnUnregister()
+{
+	Super::OnUnregister();
+
+	if (AActor* Owner = GetOwner())
+	{
+		if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
+		{
+			RootPrimComp->OnComponentPhysicsStateChanged.RemoveDynamic(this, &ThisClass::OnComponentPhysicsStateChanged);
+		}
+	}
+}
+
 void UNetworkPhysicsSettingsComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
@@ -56,11 +82,15 @@ void UNetworkPhysicsSettingsComponent::InitializeComponent()
 							{
 								FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External();
 								AsyncInput->PhysicsObject = PhysicsObject;
-								AsyncInput->Settings.GeneralSettings = GeneralSettings;
-								AsyncInput->Settings.DefaultReplicationSettings = DefaultReplicationSettings;
-								AsyncInput->Settings.ResimulationSettings = ResimulationSettings;
-								AsyncInput->Settings.PredictiveInterpolationSettings = PredictiveInterpolationSettings;
-								AsyncInput->Settings.NetworkPhysicsComponentSettings = NetworkPhysicsComponentSettings;
+								FNetworkPhysicsSettingsAsync Settings
+								{
+									.GeneralSettings = GeneralSettings,
+									.DefaultReplicationSettings = DefaultReplicationSettings,
+									.PredictiveInterpolationSettings = PredictiveInterpolationSettings,
+									.ResimulationSettings = ResimulationSettings,
+									.NetworkPhysicsComponentSettings = NetworkPhysicsComponentSettings,
+								};
+								AsyncInput->Settings = Settings;
 							}
 						}
 					}
@@ -112,6 +142,36 @@ void UNetworkPhysicsSettingsComponent::BeginPlay()
 			Owner->SetPhysicsReplicationMode(RepMode);
 		}
 	}
+	RegisterInPhysicsReplicationLOD();
+}
+
+void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange)
+{
+	if (StateChange == EComponentPhysicsStateChange::Created)
+	{
+		if (Chaos::FConstPhysicsObjectHandle PhysicsObject = ChangedComponent->GetPhysicsObjectByName(NAME_None))
+		{
+			FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External();
+			AsyncInput->PhysicsObject = PhysicsObject;
+		}
+		RegisterInPhysicsReplicationLOD();
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::RegisterInPhysicsReplicationLOD()
+{
+	if (!GeneralSettings.bFocalParticleInPhysicsReplicationLOD)
+	{
+		return;
+	}
+
+	if (AActor* Owner = GetOwner())
+	{
+		if (Owner->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
+		{
+			Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
+		}
+	}
 }
 
 UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsForActor(AActor* Owner)
@@ -122,19 +182,36 @@ UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsF
 
 #pragma region // FNetworkPhysicsSettingsComponentAsync
 
-void FNetworkPhysicsSettingsComponentAsync::OnPostInitialize_Internal()
+void FNetworkPhysicsSettingsComponentAsync::OnPreSimulate_Internal()
 {
-	// Receive settings data on PT from GT
+	ConsumeAsyncInput();
+};
+
+void FNetworkPhysicsSettingsComponentAsync::ConsumeAsyncInput()
+{
+	// Receive data on PT from GT
 	if (const FNetworkPhysicsSettingsAsyncInput* AsyncInput = GetConsumerInput_Internal())
 	{
-		Settings = AsyncInput->Settings;
-		
-		if (Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
+		if (AsyncInput->PhysicsObject.IsSet())
 		{
-			if (FPhysicsReplicationAsync* PhysRep = RigidsSolver->GetPhysicsReplication())
-			{
-				PhysRep->RegisterSettings(AsyncInput->PhysicsObject, Settings);
-			}
+			PhysicsObject = *AsyncInput->PhysicsObject;
+			RegisterSettingsInPhysicsReplication();
+		}
+
+		if (AsyncInput->Settings.IsSet())
+		{
+			Settings = *AsyncInput->Settings;
+		}
+	}
+}
+
+void FNetworkPhysicsSettingsComponentAsync::RegisterSettingsInPhysicsReplication()
+{
+	if (Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
+	{
+		if (IPhysicsReplicationAsync* PhysRep = RigidsSolver->GetPhysicsReplication_Internal())
+		{
+			PhysRep->RegisterSettings(PhysicsObject, Settings);
 		}
 	}
 }

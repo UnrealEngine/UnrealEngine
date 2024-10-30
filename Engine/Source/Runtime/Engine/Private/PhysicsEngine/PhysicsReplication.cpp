@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PhysicsReplication.h"
+#include "PhysicsReplicationLOD.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -871,12 +872,9 @@ void FPhysicsReplicationAsync::FetchObjectSettings(Chaos::FConstPhysicsObjectHan
 
 void FPhysicsReplicationAsync::OnPostInitialize_Internal()
 {
-	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
-	
-	if (ensure(RigidsSolver))
-	{
-		RigidsSolver->SetPhysicsReplication(this);
-	}
+	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+
+	RigidsSolver.SetPhysicsReplication_Internal(this);
 }
 
 void FPhysicsReplicationAsync::OnPreSimulate_Internal()
@@ -1110,7 +1108,10 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		// Update waiting state
 		Target->UpdateWaiting(Input.ServerFrame);
 
-		if (Input.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+		// Apply full Replication LOD on received target
+		ApplyPhysicsReplicationLOD(Input.PhysicsObject, *Target, EPhysicsReplicationLODFlags::LODFlag_All);
+
+		if (Target->RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 		{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugTargets)
@@ -1124,6 +1125,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 			Target->PrevPosTarget = Input.TargetState.Position;
 			Target->PrevRotTarget = Input.TargetState.Quaternion;
 		
+			// TickCount is 0 by default at this point and when LOD is used, TickCount will be 0 if no LOD alignment was performed, in this case perform the normal target alignment
+			if (Target->TickCount == 0)
 			{
 				/** Target Alignment Feature
 				* With variable network conditions state inputs from the server can arrive both later or earlier than expected.
@@ -1171,6 +1174,14 @@ void FPhysicsReplicationAsync::CacheResimInteractions()
 {
 	if(!PhysicsReplicationCVars::ResimulationCVars::bDisableReplicationOnInteraction)
 	{
+		ParticlesInResimIslands.Empty();
+		return;
+	}
+
+	if (UsePhysicsReplicationLOD())
+	{
+		// This will be handled by the LOD system
+		ParticlesInResimIslands.Empty();
 		return;
 	}
 
@@ -1181,8 +1192,10 @@ void FPhysicsReplicationAsync::CacheResimInteractions()
 	}
 
 	ParticlesInResimIslands.Empty(FMath::CeilToInt(static_cast<float>(ParticlesInResimIslands.Num()) * 0.9f));
+
 	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver->GetEvolution()->GetIslandManager();
-	Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+
 	for (auto Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
 	{
 		FReplicatedPhysicsTargetAsync& Target = Itr.Value();
@@ -1218,48 +1231,102 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds, 
 		}
 	}
 
+	/** Helper function to remove replicated target*/
+	auto RemoveTargetHelper = [this](TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync>::TIterator Itr, FGeometryParticleHandle* Handle)
+	{
+		if (Handle)
+		{
+			ReplicatedParticleIDs.Remove(Handle->ParticleID());
+		}
+		Itr.RemoveCurrent();
+	};
+
 	// PhysicsObject flow
 	Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-	for (auto Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
+	for (TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync>::TIterator Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
 	{
 		bool bRemoveItr = true; // Remove current cached replication target unless replication logic tells us to store it for next tick
-		FParticleID ParticleID;
 
 		Chaos::FConstPhysicsObjectHandle& POHandle = Itr.Key();
-		if (FGeometryParticleHandle* Handle = Interface.GetParticle(POHandle))
+		FGeometryParticleHandle* Handle = Interface.GetParticle(POHandle);
+		if (!Handle)
 		{
-			FReplicatedPhysicsTargetAsync& Target = Itr.Value();
-
-			if (FPBDRigidParticleHandle* RigidHandle = Handle->CastToRigidParticle())
-			{
-				ParticleID = RigidHandle->ParticleID();
-
-				// Cache custom settings for this object if there are any
-				FetchObjectSettings(POHandle);
-
-				const EPhysicsReplicationMode RepMode = Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode;
-				switch (RepMode)
-				{
-					case EPhysicsReplicationMode::Default:
-						bRemoveItr = DefaultReplication(RigidHandle, Target, DeltaSeconds);
-						break;
-
-					case EPhysicsReplicationMode::PredictiveInterpolation:
-						bRemoveItr = PredictiveInterpolation(RigidHandle, Target, DeltaSeconds);
-						break;
-
-					case EPhysicsReplicationMode::Resimulation:
-						bRemoveItr = ResimulationReplication(RigidHandle, Target, DeltaSeconds);
-						break;
-				}
-				Target.TickCount++;
-			}
+			RemoveTargetHelper(Itr, nullptr);
+			continue;
 		}
 
+		FPBDRigidParticleHandle* RigidHandle = Handle->CastToRigidParticle();
+		if (!RigidHandle)
+		{
+			RemoveTargetHelper(Itr, Handle);
+			continue;
+		}
+
+		FReplicatedPhysicsTargetAsync& Target = Itr.Value();
+
+		// Cache custom settings for this object if there are any
+		FetchObjectSettings(POHandle);
+
+		// Apply limited Replication LOD
+		ApplyPhysicsReplicationLOD(POHandle, Target, EPhysicsReplicationLODFlags::LODFlag_IslandCheck);
+
+		const EPhysicsReplicationMode RepMode = Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode;
+		switch (RepMode)
+		{
+			case EPhysicsReplicationMode::Default:
+				bRemoveItr = DefaultReplication(RigidHandle, Target, DeltaSeconds);
+				break;
+
+			case EPhysicsReplicationMode::PredictiveInterpolation:
+				bRemoveItr = PredictiveInterpolation(RigidHandle, Target, DeltaSeconds);
+				break;
+
+			case EPhysicsReplicationMode::Resimulation:
+				bRemoveItr = ResimulationReplication(RigidHandle, Target, DeltaSeconds);
+				break;
+		}
+		Target.TickCount++;
+			
 		if (bRemoveItr)
 		{
-			ReplicatedParticleIDs.Remove(ParticleID);
-			Itr.RemoveCurrent();
+			RemoveTargetHelper(Itr, RigidHandle);
+		}
+	}
+}
+
+void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFLags)
+{
+	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+
+	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver.GetPhysicsReplicationLOD_Internal();
+	if (!PhysRepLod || !PhysRepLod->IsEnabled())
+	{
+		return;
+	}
+
+	FPhysicsRepLodData* LodData = PhysRepLod->GetLODData_Internal(PhysicsObjectHandle, LODFLags);
+	if (LodData && LodData->DataAssigned)
+	{
+		// Apply recommended replication mode
+		Target.RepMode = LodData->ReplicationMode;
+
+		if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
+		{
+			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
+			int32 TargetSourceClientFrame = (Target.ServerFrame - Target.FrameOffset);
+
+			// If we use Predicitve Interpolation and we should not sleep and the aligned frame from LOD is ahead of the target, perform LOD aligment extrapolation
+			if (!bShouldSleep && LodData->AlignedFrame > TargetSourceClientFrame)
+			{
+				// Calculate how far to forward predict and extrapolate target by that amount
+				const int32 FullPredictionFrames = RigidsSolver.GetCurrentFrame() - TargetSourceClientFrame;
+				const float FullPredictionTime = (FullPredictionFrames * GetDeltaTime_Internal());
+				const float AlignedPredictionTime = FullPredictionTime - LodData->AlignedTime;
+				FPhysicsReplicationAsync::ExtrapolateTarget(Target, AlignedPredictionTime);
+
+				// Update tick count based on LOD alignment
+				Target.TickCount = (LodData->AlignedFrame + Target.FrameOffset) - Target.ServerFrame;  
+			}
 		}
 	}
 }
@@ -1574,11 +1641,6 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 		return true;
 	}
 
-	if (Target.IsWaiting())
-	{
-		return false;
-	}
-
 	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 	if (RigidsSolver == nullptr)
 	{
@@ -1651,6 +1713,12 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 
 		return bClearTarget;
 	};
+
+	// If waiting on an up to date state, early out but allow target clearing since we might not receive a new state if target is already set to sleep for example
+	if (Target.IsWaiting())
+	{
+		return EndReplicationHelper(Target, true);
+	}
 
 	// If target velocity is low enough, check the distance from the current position to the source position of our target to see if it's low enough to early out of replication
 	const bool bXCanEarlyOut = (PhysicsReplicationCVars::PredictiveInterpolationCVars::bEarlyOutWithVelocity || Target.TargetState.LinVel.SizeSquared() < UE_KINDA_SMALL_NUMBER) &&
@@ -1973,7 +2041,12 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 void FPhysicsReplicationAsync::ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const int32 ExtrapolateFrames, const float DeltaSeconds)
 {
 	const float ExtrapolationTime = DeltaSeconds * static_cast<float>(ExtrapolateFrames);
+	FPhysicsReplicationAsync::ExtrapolateTarget(Target, ExtrapolationTime);
+}
 
+/** Static function to extrapolate a target for N Seconds */
+void FPhysicsReplicationAsync::ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const float ExtrapolationTime)
+{
 	// Extrapolate target position
 	Target.TargetState.Position = Target.TargetState.Position + Target.TargetState.LinVel * ExtrapolationTime;
 
@@ -1997,6 +2070,11 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 
 	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
 	if (RewindData == nullptr)
+	{
+		return true;
+	}
+
+	if (Target.ServerFrame <= 0)
 	{
 		return true;
 	}
@@ -2160,6 +2238,11 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 			RigidsSolver->GetEvolution()->ApplySleepOnConnectedParticles(Handle);
 		}
 	}
+	else if (Target.IsWaiting()) 
+	{
+		// Don't clear the target if we are waiting for a specific target frame and not sleeping
+		bClearTarget = false;
+	}
 
 	return bClearTarget;
 }
@@ -2168,6 +2251,14 @@ FName FPhysicsReplicationAsync::GetFNameForStatId() const
 {
 	const static FLazyName StaticName("FPhysicsReplicationAsyncCallback");
 	return StaticName;
+}
+
+bool FPhysicsReplicationAsync::UsePhysicsReplicationLOD()
+{
+	Chaos::FPBDRigidsSolver& RigidsSolver = GetSolver()->CastChecked();
+
+	IPhysicsReplicationLODAsync* PhysRepLod = RigidsSolver.GetPhysicsReplicationLOD_Internal();
+	return PhysRepLod && PhysRepLod->IsEnabled();
 }
 
 #pragma endregion // FPhysicsReplicationAsync
