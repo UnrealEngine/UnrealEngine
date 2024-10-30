@@ -85,6 +85,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankItem> AnimBankItems;
 
+	/** Screen space footprint (in primary view) cutoff which dictates the far distance the instance will play back animation. 
+	 *  Using 0.0 (the default) falls back to a global threshold, a negative value disables the cutoff.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	float AnimationMinScreenSize = 0.0f;
+
 	/** If true, this component will avoid serializing its per instance data / those properties will also not be editable */
 	UPROPERTY()
 	uint8 bInheritPerInstanceData : 1;

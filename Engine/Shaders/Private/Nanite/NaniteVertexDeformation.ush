@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "../ViewData.ush"
 #include "../SplineMeshCommon.ush"
 #include "NaniteSceneCommon.ush"
 #include "NaniteAttributeDecode.ush"
@@ -33,7 +34,7 @@ struct FNanitePostDeformVertex
 	FNaniteRawAttributeData RawAttributeData;
 };
 
-FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FCluster Cluster, FNaniteLocalVertex Input)
+FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FInstanceViewData InstanceViewData, FCluster Cluster, FNaniteLocalVertex Input)
 {
 	FNanitePostDeformVertex Output;
 	Output.VertIndex			= Input.VertIndex;
@@ -45,8 +46,9 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	Output.PreSkinnedNormal		= Output.TangentBasis.TangentZ;
 
 #if USE_SKINNING
+	bool bActiveSkinning = Cluster.bSkinning && InstanceViewData.bIsDeforming;
 	BRANCH
-	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && Cluster.bSkinning)
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && bActiveSkinning)
 	{
 		FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
@@ -99,11 +101,12 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	return Output;
 }
 
-FNanitePostDeformVertex FetchAndDeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FCluster Cluster, FVisibleCluster VisibleCluster, uint VertIndex, uint CompileTimeMaxTexCoords)
+FNanitePostDeformVertex FetchAndDeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FInstanceViewData InstanceViewData, FCluster Cluster, FVisibleCluster VisibleCluster, uint VertIndex, uint CompileTimeMaxTexCoords)
 {
 	return DeformLocalNaniteVertex(
 		PrimitiveData,
 		InstanceData,
+		InstanceViewData,
 		Cluster,
 		FetchLocalNaniteVertex(InstanceData, Cluster, VisibleCluster, VertIndex, CompileTimeMaxTexCoords));
 }
@@ -111,6 +114,7 @@ FNanitePostDeformVertex FetchAndDeformLocalNaniteVertex(FPrimitiveSceneData Prim
 void FetchAndDeformLocalNaniteTriangle(
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
 	FCluster Cluster,
 	FVisibleCluster VisibleCluster,
 	uint3 VertIndexes,
@@ -123,7 +127,7 @@ void FetchAndDeformLocalNaniteTriangle(
 	UNROLL_N(3)
 	for(uint i = 0; i < 3; ++i)
 	{
-		OutVerts[i] = DeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, InVerts[i]);
+		OutVerts[i] = DeformLocalNaniteVertex(PrimitiveData, InstanceData, InstanceViewData, Cluster, InVerts[i]);
 	}
 }
 
@@ -393,8 +397,11 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 	}
 
 #if USE_SKINNING
+	// TODO: Skipping this means the AA smears the foliage such that it looks like there's movement, is this a good idea or a bug?
+	bool bActiveSkinning = Cluster.bSkinning && GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
+
 	BRANCH
-	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && Cluster.bSkinning)
+	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && bActiveSkinning)
 	{
 		FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
 		FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);

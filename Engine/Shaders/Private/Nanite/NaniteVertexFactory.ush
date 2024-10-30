@@ -438,6 +438,7 @@ FNaniteTransformedTri TransformNaniteTriangle(FPrimitiveSceneData PrimitiveData,
 FNaniteTransformedTri FetchTransformedNaniteTriangle(
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
 	FNaniteVertTransforms Transforms,
 	FCluster Cluster,
 	FVisibleCluster VisibleCluster,
@@ -445,7 +446,7 @@ FNaniteTransformedTri FetchTransformedNaniteTriangle(
 	bool bEvaluateWPO)
 {
 	FNanitePostDeformVertex Verts[3];
-	FetchAndDeformLocalNaniteTriangle(PrimitiveData, InstanceData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, Verts);
+	FetchAndDeformLocalNaniteTriangle(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, Verts);
 
 	return TransformNaniteTriangle(PrimitiveData, InstanceData, Transforms, Verts, bEvaluateWPO);
 }
@@ -528,13 +529,14 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 FNaniteTransformedVert FetchTransformedNaniteVertex(
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
 	FNaniteVertTransforms Transforms,
 	FCluster Cluster,
 	FVisibleCluster VisibleCluster,
 	uint VertIndex,
 	bool bEvaluateWPO)
 {
-	FNanitePostDeformVertex Vert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
+	FNanitePostDeformVertex Vert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
 	return TransformNaniteVertex(PrimitiveData, InstanceData, Transforms, Vert, bEvaluateWPO);
 }
 
@@ -889,7 +891,7 @@ FMaterialPixelParameters FetchNaniteMaterialPixelParameters(FNaniteView NaniteVi
 		bEvaluateWPO &= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 	#endif
 		const FNaniteVertTransforms Transforms = CalculateNaniteVertexTransforms(InstanceData, InstanceDynamicData, NaniteView);
-		const FNaniteTransformedTri Tri = FetchTransformedNaniteTriangle(PrimitiveData, InstanceData, Transforms, Cluster, VisibleCluster, TriIndices, bEvaluateWPO);
+		const FNaniteTransformedTri Tri = FetchTransformedNaniteTriangle(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Transforms, Cluster, VisibleCluster, TriIndices, bEvaluateWPO);
 
 		if (bCalcBarycentrics)
 		{
@@ -1037,7 +1039,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 	const FNaniteVertTransforms Transforms = CalculateNaniteVertexTransforms(InstanceData, InstanceDynamicData, NaniteView);
 	const bool bEvaluateWPO = false;
-	const FNaniteTransformedTri Tri = FetchTransformedNaniteTriangle(PrimitiveData, InstanceData, Transforms, Cluster, VisibleCluster, TriIndices, bEvaluateWPO);
+	const FNaniteTransformedTri Tri = FetchTransformedNaniteTriangle(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Transforms, Cluster, VisibleCluster, TriIndices, bEvaluateWPO);
 	const float2 HitBarycentrics = HitAttributes.GetBarycentrics();
 
 #if USE_ANALYTIC_DERIVATIVES

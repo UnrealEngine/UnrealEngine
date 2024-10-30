@@ -46,6 +46,7 @@ public:
 
 	FAnimBankMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, UAnimBankMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData)
 	: Super(MaterialAudit, InComponent, InRenderData, false /* bAllowScale */)
+	, AnimationMinScreenSize(InComponent->AnimationMinScreenSize)
 	{
 	#if WITH_EDITOR
 		const bool bSupportInstancePicking = HasPerInstanceHitProxies() && SMInstanceElementDataUtil::SMInstanceElementsEnabled();
@@ -277,6 +278,9 @@ public:
 		return AnimBankIds;
 	}
 
+	// FSkinnedSceneProxy interface
+	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
+
 public:
 	// FPrimitiveSceneProxy interface.
 	virtual SIZE_T GetTypeHash() const override
@@ -296,6 +300,7 @@ private:
 	TArray<FAnimBankRecordHandle> AnimBankHandles;
 	TArray<FAnimBankItem> AnimBankItems;
 	uint64 BankRegistration = 0;
+	float AnimationMinScreenSize = 0.0f;
 };
 
 /** 

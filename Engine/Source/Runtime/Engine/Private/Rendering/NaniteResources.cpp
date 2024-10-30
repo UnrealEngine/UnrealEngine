@@ -2152,10 +2152,6 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
 
-	// TODO: Temp until proper GPU driven shadow cache invalidation is implemented, as well as accurate cluster bounds
-	bHasDeformableMesh = true;
-	ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
-
 	// Use fast path that does not update static draw lists.
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
 

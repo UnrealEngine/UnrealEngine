@@ -8,6 +8,19 @@
 #include "/Engine/Shared/LightSceneData.h"
 #include "/Engine/Shared/SceneDefinitions.h"
 
+// default to using the global Scene uniform buffer binding
+#ifndef USE_EXPLICIT_SCENE_UB_MODULES
+	#define USE_EXPLICIT_SCENE_UB_MODULES 0
+#endif
+
+#if USE_EXPLICIT_SCENE_UB_MODULES
+// Mangle the name into an explicit UB for SceneUB sub-module
+#define SceneUB(FieldName) SceneUbEx##FieldName
+#else
+// Default, global, Scene uniform buffer binding
+#define SceneUB(FieldName) Scene.FieldName
+#endif
+
 #ifndef USE_GLOBAL_GPU_SCENE_DATA
 	#define USE_GLOBAL_GPU_SCENE_DATA 0
 #endif

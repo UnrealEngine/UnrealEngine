@@ -1,10 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteSkinningSceneExtension.h"
+#include "ViewDefinitions.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "ViewData.h"
+
+// TODO: these are prototype macros for how we might expose SceneUB for direct binding. 
+//       If this becomes the way we want to expose this, then we should move this to shared headers.
+//       There's still some machinery we _could_ add to make it work nicely as an API, e.g., interface to get the associated sub-UB & register a provider (or something).
+
+#define IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, MangledName) \
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MangledName)	\
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(StructType, #MangledName, MangledName);
+
+/**
+ * Implement a Scene UB sub-struct _with_ a global UB definition for binding stand-alone.
+ */
+#define IMPLEMENT_SCENE_UB_STRUCT_EX(StructType, FieldName, DefaultValueFactoryType) \
+	TSceneUniformBufferMemberRegistration<StructType> SceneUB::FieldName { TEXT(#FieldName), DefaultValueFactoryType }; \
+	IMPLEMENT_STATIC_UNIFORM_BUFFER_SCENE_UB(StructType, SceneUbEx##FieldName)
 
 static TAutoConsoleVariable<int32> CVarNaniteTransformDataBufferMinSizeBytes(
 	TEXT("r.Nanite.SkinningBuffers.TransformDataMinSizeBytes"),
@@ -68,12 +86,18 @@ static TAutoConsoleVariable<bool> CVarSkinningTransformProviders(
 	ECVF_RenderThreadSafe
 );
 
-BEGIN_SHADER_PARAMETER_STRUCT(FNaniteSkinningParameters, RENDERER_API)
+static TAutoConsoleVariable<float> CVarNaniteSkinningDefaultAnimationMinScreenSize(
+	TEXT("r.Nanite.Skinning.DefaultAnimationMinScreenSize"),
+	0.1f,
+	TEXT("Default animation screen size to stop animating at, applies when the per-component value is 0.0."),
+	ECVF_RenderThreadSafe
+);
+BEGIN_UNIFORM_BUFFER_STRUCT(FNaniteSkinningParameters, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SkinningHeaders)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneHierarchy)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneObjectSpace)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneTransforms)
-END_SHADER_PARAMETER_STRUCT()
+END_UNIFORM_BUFFER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FNaniteSkinningParameters, NaniteSkinning, RENDERER_API)
 
@@ -606,6 +630,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.MaxInfluenceCount = SkinnedProxy->GetMaxBoneInfluenceCount();
 					NewHeader.UniqueAnimationCount = SkinnedProxy->GetUniqueAnimationCount();
 					NewHeader.bHasScale = SkinnedProxy->HasScale();
+					NewHeader.AnimationMinScreenSize = FMath::Clamp(SkinnedProxy->GetAnimationMinScreenSize(), -1.0f, 1.0f); 
 
 					SceneData->HeaderData.EmplaceAt(PersistentIndex, NewHeader);
 
@@ -955,6 +980,88 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	}
 }
 
+using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
+
+class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS);
+	SHADER_USE_PARAMETER_STRUCT(FNaniteSkinningUpdateViewDataCS, FGlobalShader)
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteSkinningParameters, Scene_NaniteSkinning)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLoadBalancer::FShaderParameters, LoadBalancerParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
+		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)		
+	END_SHADER_PARAMETER_STRUCT()
+
+	// This is probably fine even in instance list mode
+	static constexpr int ThreadGroupSize = FLoadBalancer::ThreadGroupSize;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("VIEW_DATA_ACCESS_MODE"), VIEW_DATA_ACCESS_RW);
+		// Don't access the global Scene uniform buffer but map to indivdual UBs for each used module.
+		OutEnvironment.SetDefine(TEXT("USE_EXPLICIT_SCENE_UB_MODULES"), 1);
+
+		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS, "/Engine/Private/Nanite/NaniteSkinningUpdateViewData.usf", "NaniteSkinningUpdateViewDataCS", SF_Compute);
+
+
+void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
+{
+	FLoadBalancer LoadBalancer;
+#if 1
+	for (FHeaderData& HeaderDataItem : SceneData->HeaderData)
+	{
+		LoadBalancer.Add(HeaderDataItem.PrimitiveSceneInfo->GetInstanceSceneDataOffset(), HeaderDataItem.PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
+	}
+#else
+	for (const auto* PrimitiveSceneInfo : SceneData->Scene->Primitives)
+	{
+		if (PrimitiveSceneInfo->Proxy->AnyMaterialHasWorldPositionOffset())
+		{
+			LoadBalancer.Add(PrimitiveSceneInfo->GetInstanceSceneDataOffset(), PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
+		}
+	}
+#endif
+	FLoadBalancer::FGPUData LoadBalancerGpuData = LoadBalancer.Upload(GraphBuilder);
+
+	{
+		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
+
+		//PassParameters->Scene = SceneCullingInfo.SceneUniformBuffer;
+		PassParameters->GPUScene = SceneData->Scene->GPUScene.GetShaderParameters(GraphBuilder);
+		FNaniteSkinningParameters* NaniteSkinningParameters = GraphBuilder.AllocParameters<FNaniteSkinningParameters>();
+		SceneData->FinishSkinningBufferUpload(GraphBuilder, NaniteSkinningParameters);
+		PassParameters->Scene_NaniteSkinning = GraphBuilder.CreateUniformBuffer(NaniteSkinningParameters);
+		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
+		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
+
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene->GetFeatureLevel())->GetShader<FNaniteSkinningUpdateViewDataCS>();
+
+		LoadBalancerGpuData.AddPass(
+			GraphBuilder, 
+			RDG_EVENT_NAME("NaniteSkinningUpdateViewData (%d batches)", LoadBalancerGpuData.NumBatches),
+			ComputeShader,
+			PassParameters
+		);
+
+	}
+}
+
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	FSceneUniformBuffer& SceneUniformBuffer
@@ -1196,4 +1303,5 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 } // Nanite
 
-IMPLEMENT_SCENE_UB_STRUCT(FNaniteSkinningParameters, NaniteSkinning, Nanite::GetDefaultSkinningParameters);
+IMPLEMENT_SCENE_UB_STRUCT_EX(FNaniteSkinningParameters, NaniteSkinning, Nanite::GetDefaultSkinningParameters);
+

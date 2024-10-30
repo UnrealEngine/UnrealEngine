@@ -17,6 +17,13 @@
 
 class FNaniteSkinningParameters;
 
+
+// TODO: move to sensible place (or find existing)
+inline uint32 PackNormToUintCeil(float Value, uint32 MaxBits)
+{
+	return FMath::CeilToInt(Value * float((1u << MaxBits) - 1u));
+}
+
 namespace Nanite
 {
 
@@ -55,6 +62,9 @@ public:
 	
 	public:
 		FRenderer(FSkinningSceneExtension& InSceneData) : SceneData(&InSceneData) {}
+
+		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
+
 		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Buffer) override;
 
 	private:
@@ -97,6 +107,7 @@ private:
 		uint32 HierarchyBufferCount				= 0;
 		uint32 TransformBufferOffset			= INDEX_NONE;
 		uint32 TransformBufferCount				= 0;
+		float AnimationMinScreenSize				= -1.0f;
 		uint16 MaxTransformCount				= 0;
 		uint8  MaxInfluenceCount				= 0;
 		uint8  UniqueAnimationCount				= 1;
@@ -119,6 +130,8 @@ private:
 			Output.MaxInfluenceCount		= MaxInfluenceCount;
 			Output.UniqueAnimationCount		= UniqueAnimationCount;
 			Output.bHasScale				= bHasScale;
+			Output.bHasLODScreenSize		= AnimationMinScreenSize >= 0.0f;
+			Output.AnimationMinScreenSize	= PackNormToUintCeil(FMath::Max(0.0f, AnimationMinScreenSize), SKINNING_LOD_SCREEN_SIZE_BITS);
 			Output.Padding					= 0;
 			return Output;
 		}

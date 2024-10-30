@@ -206,7 +206,7 @@ struct FNaniteView
 	int			TargetPrevLayerIndex;
 	float		RangeBasedCullingDistance;
 	int4		HZBTestViewRect;
-	float		CullingViewScreenMultiple;
+	float		CullingViewScreenMultipleSq;
 	uint		InstanceOcclusionQueryMask;
 	bool		bUseLightingChannelMask;
 	uint		LightingChannelMask;
@@ -922,7 +922,7 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 	NaniteView.LODScale						= PackedView.LODScales.x;
 	NaniteView.LODScaleHW					= PackedView.LODScales.y;
 	NaniteView.CullingViewMinRadiusTestFactorSq			= PackedView.CullingViewMinRadiusTestFactorSq;
-	NaniteView.CullingViewScreenMultiple	= PackedView.CullingViewScreenMultiple;
+	NaniteView.CullingViewScreenMultipleSq	= PackedView.CullingViewScreenMultipleSq;
 	NaniteView.StreamingPriorityCategory	= PackedView.StreamingPriorityCategory_AndFlags & NANITE_STREAMING_PRIORITY_CATEGORY_MASK;
 	NaniteView.Flags						= PackedView.StreamingPriorityCategory_AndFlags >> NANITE_NUM_STREAMING_PRIORITY_CATEGORY_BITS;
 	
@@ -1106,7 +1106,7 @@ void WriteRasterizerArgsSWHW(RWBuffer<uint> RasterizerArgsSWHW, uint ArgsOffset,
 FNaniteSkinningHeader LoadNaniteSkinningHeader(uint InPrimitiveIndex)
 {
 	const uint Offset = InPrimitiveIndex * (uint)sizeof(FNaniteSkinningHeader);
-	return Scene.NaniteSkinning.SkinningHeaders.Load<FNaniteSkinningHeader>(Offset);
+	return SceneUB(NaniteSkinning).SkinningHeaders.Load<FNaniteSkinningHeader>(Offset);
 }
 
 #if USE_COMPRESSED_BONE_TRANSFORM
@@ -1184,19 +1184,19 @@ void StoreCompressedBoneTransform(RWByteAddressBuffer DstBuffer, uint BaseOffset
 
 float4x3 LoadNaniteBoneTransform(uint TransformIndex)
 {
-	return LoadCompressedBoneTransform(Scene.NaniteSkinning.BoneTransforms, 0, TransformIndex);
+	return LoadCompressedBoneTransform(SceneUB(NaniteSkinning).BoneTransforms, 0, TransformIndex);
 }
 
 FBoneTransformWithScale LoadNaniteBoneObjectSpaceWithScale(uint BufferOffset, uint BoneIndex)
 {
 	const uint BufferOffsetBytes = BufferOffset * (uint)sizeof(float);
-	return Scene.NaniteSkinning.BoneObjectSpace.Load<FBoneTransformWithScale>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransformWithScale));
+	return SceneUB(NaniteSkinning).BoneObjectSpace.Load<FBoneTransformWithScale>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransformWithScale));
 }
 
 FBoneTransform LoadNaniteBoneObjectSpace(uint BufferOffset, uint BoneIndex)
 {
 	const uint BufferOffsetBytes = BufferOffset * (uint)sizeof(float);
-	return Scene.NaniteSkinning.BoneObjectSpace.Load<FBoneTransform>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransform));
+	return SceneUB(NaniteSkinning).BoneObjectSpace.Load<FBoneTransform>(BufferOffsetBytes + BoneIndex * (uint)sizeof(FBoneTransform));
 }
 
 float4x4 LoadNaniteAssemblyTransform(uint HierarchyBufferOffset, uint TransformIndex)

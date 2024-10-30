@@ -95,10 +95,9 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		// Culling uses main view for distance and screen size.
 		InOutParams.bUseCullingViewOverrides = true;
 		InOutParams.CullingViewOrigin = InCullingView->ViewMatrices.GetViewOrigin();
-		InOutParams.CullingViewScreenMultiple = FMath::Max(InCullingView->ViewMatrices.GetProjectionMatrix().M[0][0], InCullingView->ViewMatrices.GetProjectionMatrix().M[1][1]);
 		// We bake the view lod scales into ScreenMultiple since the two things are always used together.
 		const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * InCullingView->LODDistanceFactor;
-		InOutParams.CullingViewScreenMultiple /= LODDistanceScale;
+		InOutParams.CullingViewScreenMultipleSq = FMath::Square(FMath::Max(InCullingView->ViewMatrices.GetProjectionMatrix().M[0][0], InCullingView->ViewMatrices.GetProjectionMatrix().M[1][1]) / LODDistanceScale);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
 		InOutParams.SceneRendererPrimaryViewId = InCullingView->GPUSceneViewId;
 	}
@@ -129,7 +128,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	// We bake the view lod scales into ScreenMultiple since the two things are always used together.
 	const float ViewDistanceLODScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * Params.ViewLODDistanceFactor;
 	const float ScreenMultiple = FMath::Max(Params.ViewMatrices.GetProjectionMatrix().M[0][0], Params.ViewMatrices.GetProjectionMatrix().M[1][1]) / ViewDistanceLODScale;
-	const float CullingViewScreenMulitple = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultiple > 0.f ? Params.CullingViewScreenMultiple : ScreenMultiple;
+	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : FMath::Square(ScreenMultiple);
 
 	const FDFVector3 PrevPreViewTranslation(Params.PrevViewMatrices.GetPreViewTranslation());
 
@@ -148,7 +147,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.ViewOriginHighY				= AbsoluteViewOrigin.High.Y;
 	PackedView.ViewOriginHighZ				= AbsoluteViewOrigin.High.Z;
 	PackedView.RangeBasedCullingDistance	= Params.RangeBasedCullingDistance;
-	PackedView.CullingViewScreenMultiple	= CullingViewScreenMulitple;
+	PackedView.CullingViewScreenMultipleSq	= CullingViewScreenMultipleSq;
 	PackedView.CullingViewMinRadiusTestFactorSq	= Params.bUseCullingViewOverrides ? Params.CullingViewMinRadiusTestFactorSq : FMath::Square(Params.ViewLODDistanceFactor * Params.MinBoundsRadius);
 
 	PackedView.PrevTranslatedWorldToView	= FMatrix44f(Params.PrevViewMatrices.GetOverriddenTranslatedViewMatrix()); // LWC_TODO: Precision loss? (and below)

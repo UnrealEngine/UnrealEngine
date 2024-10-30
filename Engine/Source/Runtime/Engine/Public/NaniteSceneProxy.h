@@ -697,6 +697,9 @@ public:
 	ENGINE_API virtual ~FSkinnedSceneProxy();
 
 public:
+	// FSkinnedSceneProxy interface
+	virtual float GetAnimationMinScreenSize() const  { return -1.0f; }
+
 	// FPrimitiveSceneProxy interface.
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	virtual SIZE_T GetTypeHash() const override;

@@ -65,7 +65,7 @@ struct FPackedView
 	FVector4f	TranslatedGlobalClipPlane;
 
 	FVector3f	PreViewTranslationLow;
-	float		CullingViewScreenMultiple;
+	float		CullingViewScreenMultipleSq;
 
 	FVector2f	LODScales;
 	uint32		InstanceOcclusionQueryMask;
@@ -170,7 +170,7 @@ struct FPackedViewParams
 
 	bool bUseCullingViewOverrides = false;
 	FVector CullingViewOrigin = FVector::ZeroVector;
-	float CullingViewScreenMultiple = -1.0f;
+	float CullingViewScreenMultipleSq = 0.0f;
 	float CullingViewMinRadiusTestFactorSq = 0.0f;  // not used unless the flag NANITE_VIEW_MIN_SCREEN_RADIUS_CULL is set and support is compiled into the culling shader
 
 	FPlane GlobalClippingPlane = {0.0f, 0.0f, 0.0f, 0.0f};

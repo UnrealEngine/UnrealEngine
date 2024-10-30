@@ -352,8 +352,7 @@ struct FBoxCull
 			if (MinScreenSize != MaxScreenSize)
 #endif
 			{
-				float ScreenMultiple = NaniteView.CullingViewScreenMultiple;
-				float ScreenSizeSq = ScreenMultiple * ScreenMultiple * RadiusSq / max(InstanceDrawDistSq, 1.0f);
+				float ScreenSizeSq = NaniteView.CullingViewScreenMultipleSq * RadiusSq / max(InstanceDrawDistSq, 1.0f);
 				float MinScreenSizeSq = MinScreenSize * MinScreenSize;
 				float MaxScreenSizeSq = MaxScreenSize * MaxScreenSize;
 				bIsVisible = ScreenSizeSq >= MinScreenSizeSq && (MaxScreenSize == 0 || ScreenSizeSq < MaxScreenSizeSq);

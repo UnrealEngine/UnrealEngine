@@ -37,7 +37,7 @@ struct FPackedNaniteView
 	float4		TranslatedGlobalClipPlane; // Not actually used unless project setting is enabled
 
 	float3		PreViewTranslationLow;
-	float		CullingViewScreenMultiple;
+	float		CullingViewScreenMultipleSq;
 	
 	float2		LODScales;
 	uint		InstanceOcclusionQueryMask;
