@@ -1102,18 +1102,28 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 				if (bCancelImmediately)
 				{
 					// release active render from the state, and cancel and self destruct it
+					// (this may cause a stall in the render thread waiting for GPU completion)
 					FLandscapeGrassWeightExporter* Render = State.ActiveRender.Release();
 					Render->CancelAndSelfDestruct();
 				}
-				else if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, State.TickCount > 4))
-				{
-					// we can't cancel yet.. must wait for the readback to complete
-					return false;
-				}
 				else
 				{
-					// readback is complete, we can delete the active render
-					State.ActiveRender.Reset();
+					// generally we arrive here when the Component was unregistered,
+					// but we must wait for the readback to complete before exiting the rendering state.
+					// Because Components can be re-registered and pick up where they left off, we don't want to cancel the operation outright just yet.
+					// To avoid potential render thread stalls we let the operation continue asynchronously for up to four ticks,
+					// before forcing completion (this also gives us more time for re-register)
+					if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, State.TickCount > 4))
+					{
+						// we can't evict yet.. must wait for the readback to complete
+						return false;
+					}
+					else
+					{
+						// readback is complete, we can delete the active render and move to the pending state
+						// (under the hood this queues deletion on render thread)
+						State.ActiveRender.Reset();
+					}
 				}
 			}
 			check(RenderingCount > 0);

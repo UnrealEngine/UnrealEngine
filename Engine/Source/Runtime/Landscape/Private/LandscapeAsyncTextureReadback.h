@@ -12,9 +12,9 @@
 class FLandscapeAsyncTextureReadback
 {
 private:
-	// game thread state
-	bool bFinishQueuedFromGameThread = false;					// game thread has sent the finish command to the render thread
-	bool bCancel = false;										// game thread wants to cancel readback, don't need to produce valid results
+	// game thread / render thread shared state
+	std::atomic_int PendingRenderThreadCommands = 0;			// number of render thread commands queued and not yet executed (for sanity checks)
+	std::atomic_bool bCancel = false;							// set by game thread to signal cancel readback: we don't need to produce valid results
 
 	// render thread state
 	std::atomic_bool bStartedOnRenderThread = false;			// render thread start command has sent the readback command to the GPU
@@ -40,19 +40,21 @@ public:
 	// use this to start an async readback operation from the render thread (on a render graph texture)
 	void StartReadback_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef RDGTexture);
 
+	// checks if the operation is ready to finish, and if it is, calls FinishReadback_RenderThread() to complete the readback.
+	// bInForceFinish will force the readback to finish by stalling the render thread until it is ready
+	void CheckAndUpdate_RenderThread(const bool bInForceFinish);
+
 	// use this to finish an async readback operation from the render thread
 	// Calling this when !IsComplete() will cause a stall until the GPU has completed the readback
 	void FinishReadback_RenderThread();
 
-	// TODO [chris.tchou] : add other StartReadback functions as needed
-
 	// Non-blocking call from the game thread to check readback status and start the finish command if needed.
 	// Returns true when the AsyncReadbackResults are available to the game thread, at which point you can call TakeResults() to access them.
-	// bOutFinishCommandQueued is set to true if the finish render command was queued in this call, othwerwise unchanged.
+	// bOutRenderCommandQueued is set to true if any render command was queued in this call, othwerwise unchanged.
 	// You must call this function occasionally or the readback will never complete, as the finish command is required.
 	// bInForceFinish will force the finish process to be queued on the render thread (potentially stalling render thread, but forcing it to finish the readback)
-	// bInForceFinish may not make the results immediately available, but will ensure they are available after the render thread executes the command.
-	bool CheckAndUpdate(bool& bOutFinishCommandQueued, const bool bInForceFinish);
+	// bInForceFinish DOES NOT generally make the results immediately available, but it will ensure they are available after the render thread executes the command.
+	bool CheckAndUpdate(bool& bOutRenderCommandQueued, const bool bInForceFinish);
 
 	// Call from game thread to terminate any readback in flight and queue deletion of this (FLandscapeAsyncTextureReadback) on the render thread
 	void CancelAndSelfDestruct();
@@ -78,7 +80,7 @@ public:
 	FString ToString()
 	{
 		FString Result;
-		Result.Appendf(TEXT("FLandscapeAsyncTextureReadback { RTStart: %d RTComplete: %d Queued: %d Cancel: %d AsyncReadback: %p }"), bStartedOnRenderThread.load(), bFinishedOnRenderThread.load(), bFinishQueuedFromGameThread, bCancel, AsyncReadback.Get());
+		Result.Appendf(TEXT("FLandscapeAsyncTextureReadback { RTStart: %d RTComplete: %d PendingCommands: %d Cancel: %d AsyncReadback: %p }"), bStartedOnRenderThread.load(), bFinishedOnRenderThread.load(), PendingRenderThreadCommands.load(), bCancel.load(), AsyncReadback.Get());
 		return Result;
 	}
 

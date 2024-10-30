@@ -19,9 +19,28 @@ void FLandscapeAsyncTextureReadback::StartReadback_RenderThread(FRDGBuilder& Gra
 	bStartedOnRenderThread = true;
 }
 
+void FLandscapeAsyncTextureReadback::CheckAndUpdate_RenderThread(const bool bInForceFinish)
+{
+	// StartReadback_RenderThread() must execute before CheckAndUpdate_RenderThread()
+	check(bStartedOnRenderThread);
+	if (bFinishedOnRenderThread)
+	{
+		// already finished, nothing to do!
+		return;
+	}
+	check(AsyncReadback.IsValid());
+	if (bInForceFinish || AsyncReadback->IsReady())
+	{
+		FinishReadback_RenderThread();
+	}
+}
+
 void FLandscapeAsyncTextureReadback::FinishReadback_RenderThread()
 {
 	check(bStartedOnRenderThread && AsyncReadback.IsValid());
+
+	// always run the lock first -- even if we are cancelling the operation
+	// this ensures that we wait until the readback is complete
 	int32 RowPitchInPixels = 0;
 	int32 BufferHeight = 0;
 	void* SrcData = AsyncReadback->Lock(RowPitchInPixels, &BufferHeight);	// this will block if the readback is not yet ready
@@ -29,7 +48,7 @@ void FLandscapeAsyncTextureReadback::FinishReadback_RenderThread()
 	check(RowPitchInPixels >= TextureWidth);
 	check(BufferHeight >= TextureHeight);
 
-	if (!bCancel)	// skip the copy work if we're cancelling
+	if (!bCancel)	// we can skip the copy work if we're cancelling
 	{
 		// copy into ReadbackResults
 		ReadbackResults.SetNumUninitialized(TextureWidth * TextureHeight);
@@ -79,38 +98,28 @@ void FLandscapeAsyncTextureReadback::FinishReadback_RenderThread()
 	AsyncReadback->Unlock();
 	AsyncReadback.Reset();
 
-	FPlatformMisc::MemoryBarrier();
 	bFinishedOnRenderThread = true;
 }
 
-bool FLandscapeAsyncTextureReadback::CheckAndUpdate(bool& bOutFinishCommandQueued, const bool bInForceFinish)
+bool FLandscapeAsyncTextureReadback::CheckAndUpdate(bool& bOutRenderCommandQueued, const bool bInForceFinish)
 {
-	// if we already queued the finish commands to render thread, then we're just waiting on it signaling readback complete	
-	if (bFinishQueuedFromGameThread)
+	// if we're already finished, then nothing to do!
+	if (bFinishedOnRenderThread)
 	{
-		return bFinishedOnRenderThread;
+		return true;
 	}
 	
-	// if we haven't started, or if the readback is not yet ready, then we have nothing to do but wait
-	if (!bStartedOnRenderThread || (!bInForceFinish && !AsyncReadback->IsReady()))
-	{
-		return false;
-	}
-
-	// the readback was started and it is ready, but we have not yet queued the finish command.
-	// queue it to make the data available to the game thread
+	// We can only safely check the status on the render thread, so queue a command to check it
 	FLandscapeAsyncTextureReadback* Readback = this;
-	ENQUEUE_RENDER_COMMAND(FLandscapeAsyncTextureReadback_FinishReadback)(
+	PendingRenderThreadCommands++;
+	ENQUEUE_RENDER_COMMAND(FLandscapeAsyncTextureReadback_CheckAndUpdate)(
 		[Readback, bInForceFinish](FRHICommandListImmediate& RHICmdList)
 		{
-			// sanity check the state 
-			check(Readback->bStartedOnRenderThread && !Readback->bFinishedOnRenderThread);
-			check(Readback->AsyncReadback.IsValid() && (bInForceFinish || Readback->AsyncReadback->IsReady()));
-			Readback->FinishReadback_RenderThread();
+			Readback->CheckAndUpdate_RenderThread(bInForceFinish);
+			Readback->PendingRenderThreadCommands--;
 		});
 
-	bFinishQueuedFromGameThread = true;
-	bOutFinishCommandQueued = true;
+	bOutRenderCommandQueued = true;
 
 	return false;
 }
@@ -120,26 +129,25 @@ void FLandscapeAsyncTextureReadback::CancelAndSelfDestruct()
 	// set the cancel flag, which will reduce work done by the finish command
 	bCancel = true;
 
-	// run a render thread finish command if it hasn't been queued  yet
-	bool bNeedsFinish = !bFinishQueuedFromGameThread;
-	bFinishQueuedFromGameThread = true;
-
 	FLandscapeAsyncTextureReadback* Readback = this;
-	ENQUEUE_RENDER_COMMAND(FCancelAndSelfDestructCommand)(
-		[Readback, bNeedsFinish](FRHICommandListImmediate& RHICmdList)
+	PendingRenderThreadCommands++;
+	ENQUEUE_RENDER_COMMAND(FLandscapeAsyncTextureReadback_CancelAndSelfDestruct)(
+		[Readback](FRHICommandListImmediate& RHICmdList)
 		{
 			check(Readback->bStartedOnRenderThread);
 			check(Readback->bCancel);
 
-			// if not yet finished, run the finish command
-			if (bNeedsFinish)
+			// check no commands were queued AFTER calling CancelAndSelfDestruct()
+			check(Readback->PendingRenderThreadCommands == 1);
+
+			// if not yet finished, force run the finish command (may stall til completion)
+			if (!Readback->bFinishedOnRenderThread)
 			{
 				Readback->FinishReadback_RenderThread();
 			}
-
 			check(Readback->bFinishedOnRenderThread);
 
-			// self destruct
+			// self destruct (from render thread)
 			delete Readback;
 		});
 }
@@ -151,9 +159,14 @@ void FLandscapeAsyncTextureReadback::QueueDeletionFromGameThread()
 	check(bFinishedOnRenderThread);
 
 	FLandscapeAsyncTextureReadback* Readback = this;
-	ENQUEUE_RENDER_COMMAND(FLandscapeAsyncTextureReadback_CheckAndUpdate)(
+	PendingRenderThreadCommands++;
+	ENQUEUE_RENDER_COMMAND(FLandscapeAsyncTextureReadback_QueueDeletion)(
 		[Readback](FRHICommandListImmediate& RHICmdList)
 		{
+			// check no commands were queued AFTER calling QueueDeletionFromGameThread()
+			check(Readback->PendingRenderThreadCommands == 1);
+
+			// self destruct (from render thread)
 			delete Readback;
 		});
 }
