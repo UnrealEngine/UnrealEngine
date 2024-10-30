@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PrimitiveDrawingUtils.h"
 #include "Math/RandomStream.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
