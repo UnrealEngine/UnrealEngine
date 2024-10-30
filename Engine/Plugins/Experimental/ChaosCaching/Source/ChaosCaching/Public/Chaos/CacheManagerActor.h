@@ -13,6 +13,7 @@ namespace Chaos { class FPhysicsSolverEvents; }
 
 class UChaosCacheCollection;
 class UPrimitiveComponent;
+class UBillboardComponent;
 
 namespace Chaos
 {
@@ -279,6 +280,8 @@ public:
 	
 #if WITH_EDITOR
 	CHAOSCACHING_API void SetObservedComponentProperties(const ECacheMode& NewCacheMode);
+
+	CHAOSCACHING_API void SetEditorIconVisibility(bool bVisibility);
 #endif
 	
 
@@ -387,6 +390,12 @@ private:
 
 	// since the object persists
 	float StartTimeAtBeginPlay;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<UBillboardComponent> EditorIconComponent;
+#endif
+
 };
 
 UCLASS(Experimental, MinimalAPI)

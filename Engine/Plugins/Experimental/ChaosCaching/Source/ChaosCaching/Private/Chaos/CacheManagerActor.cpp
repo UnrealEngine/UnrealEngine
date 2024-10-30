@@ -104,16 +104,17 @@ AChaosCacheManager::AChaosCacheManager(const FObjectInitializer& ObjectInitializ
 		};
 		static FConstructorStatics ConstructorStatics;
 
-		UBillboardComponent* SpriteComp = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UBillboardComponent>(this, TEXT("Editor Icon"));
+		EditorIconComponent = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UBillboardComponent>(this, TEXT("Editor Icon"));
 
-		if (SpriteComp)
+		if (EditorIconComponent)
 		{
-			SpriteComp->Sprite = ConstructorStatics.SpriteTextureObject.Get();
-			SpriteComp->SpriteInfo.Category = ConstructorStatics.ID_CacheManager;
-			SpriteComp->SpriteInfo.DisplayName = ConstructorStatics.NAME_CacheManager;
-			SpriteComp->Mobility = EComponentMobility::Static;
-			SpriteComp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			EditorIconComponent->Sprite = ConstructorStatics.SpriteTextureObject.Get();
+			EditorIconComponent->SpriteInfo.Category = ConstructorStatics.ID_CacheManager;
+			EditorIconComponent->SpriteInfo.DisplayName = ConstructorStatics.NAME_CacheManager;
+			EditorIconComponent->Mobility = EComponentMobility::Static;
+			EditorIconComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 		}
+
 	}
 #endif
 }
@@ -962,7 +963,16 @@ void AChaosCacheManager::SetObservedComponentProperties(const ECacheMode& NewCac
 		}
 	}
 }
-#endif
+
+void AChaosCacheManager::SetEditorIconVisibility(bool bVisibility)
+{
+	if (EditorIconComponent)
+	{
+		EditorIconComponent->SetVisibility(bVisibility);
+	}
+}
+
+#endif	// WITH_EDITOR
 
 AChaosCachePlayer::AChaosCachePlayer(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: Super(ObjectInitializer)

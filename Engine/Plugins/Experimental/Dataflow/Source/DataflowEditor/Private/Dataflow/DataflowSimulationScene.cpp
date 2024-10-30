@@ -38,7 +38,9 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 	SceneDescription->SetSimulationScene(this);
 
 	SimulationGenerator = MakeShared<UE::Dataflow::FDataflowSimulationGenerator>();
-	RootSceneActor = GetWorld()->SpawnActor<AChaosCacheManager>();
+	AChaosCacheManager* const CacheManager = GetWorld()->SpawnActor<AChaosCacheManager>();
+	CacheManager->SetEditorIconVisibility(false);
+	RootSceneActor = CacheManager;
 
 	if(GetEditorContent())
 	{
