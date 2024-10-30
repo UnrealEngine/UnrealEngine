@@ -1940,12 +1940,12 @@ namespace EpicGames.UHT.Types
 				{
 					if (classObj.ClassType != UhtClassType.Class)
 					{
-						this.LogError("FieldNofity are not valid on UInterface.");
+						this.LogError("FieldNotify are not valid on UInterface.");
 					}
 				}
 				else
 				{
-					this.LogError("FieldNofity property are only valid as UClass member variable.");
+					this.LogError("FieldNotify property are only valid as UClass member variable.");
 				}
 			}
 		}
