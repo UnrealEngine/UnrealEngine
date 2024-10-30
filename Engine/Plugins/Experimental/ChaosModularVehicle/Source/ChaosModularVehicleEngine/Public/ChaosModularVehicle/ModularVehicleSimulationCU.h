@@ -7,6 +7,7 @@
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/SimModulesInclude.h"
 #include "ModularVehicleBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 struct FModularVehicleAsyncInput;
 struct FChaosSimModuleManagerAsyncOutput;
@@ -51,7 +52,7 @@ public:
 	void Terminate();
 	void SetInputMappings(const FInputNameMap& InNameMap)
 	{ 
-		FWriteScopeLock InputConfigLock(InputConfigurationLock);
+		FTransactionallySafeWriteScopeLock InputConfigLock(InputConfigurationLock);
 		InputNameMap = InNameMap; 
 	}
 
@@ -84,7 +85,7 @@ public:
 	/** Current control inputs that is being used on the PT */
 	FModularVehicleInputs VehicleInputs;
 	FInputNameMap InputNameMap;
-	FRWLock InputConfigurationLock;
+	FTransactionallySafeRWLock InputConfigurationLock;
 
 	int8 NetMode;
 

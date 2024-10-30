@@ -98,7 +98,7 @@ void FModularVehicleSimulationCU::Simulate_ClusterUnion(UWorld* InWorld, float D
 		//		, *Proxy->GetParticle_Internal()->W().ToString()));
 		//}
 
-		FReadScopeLock InputConfigLock(InputConfigurationLock);
+		FTransactionallySafeReadScopeLock InputConfigLock(InputConfigurationLock);
 
 		FModuleInputContainer Container = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
 		FInputInterface InputInterface(InputNameMap, Container);
