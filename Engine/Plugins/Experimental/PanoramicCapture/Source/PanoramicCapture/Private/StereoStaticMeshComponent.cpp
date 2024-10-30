@@ -5,7 +5,7 @@
 #include "StaticMeshSceneProxy.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
-
+#include "StereoRendering.h"
 
 class FStereoStaticMeshSceneProxy final
 	: public FStaticMeshSceneProxy

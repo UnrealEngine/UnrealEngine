@@ -4,6 +4,7 @@
 #include "BasePassRendering.h"
 #include "SceneView.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PipelineStateCache.h"

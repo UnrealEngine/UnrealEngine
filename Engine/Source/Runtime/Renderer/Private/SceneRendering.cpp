@@ -21,6 +21,8 @@
 #include "DynamicPrimitiveDrawing.h"
 #include "RendererModule.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/DiaphragmDOF.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"

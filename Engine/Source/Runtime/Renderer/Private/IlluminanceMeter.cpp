@@ -12,6 +12,7 @@
 #include "PixelShaderUtils.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ShaderCompiler.h"
 #include "PostProcess/PostProcessing.h"
 

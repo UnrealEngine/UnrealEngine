@@ -36,6 +36,8 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "SkyAtmosphereRendering.h"
 #include "PathTracingSpatialTemporalDenoising.h"
 #include "PostProcess/DiaphragmDOF.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "EnvironmentComponentsFlags.h"
 #include <limits>
 

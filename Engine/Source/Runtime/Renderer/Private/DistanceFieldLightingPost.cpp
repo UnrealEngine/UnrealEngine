@@ -12,6 +12,7 @@
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "PipelineStateCache.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 int32 GAOUseHistory = 1;

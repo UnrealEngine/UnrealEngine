@@ -12,6 +12,8 @@
 #include "PixelShaderUtils.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderTargetParameters.h"
 #include "VolumeLighting.h"
 #include "VolumetricCloudRendering.h"

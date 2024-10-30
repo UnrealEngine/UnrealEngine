@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "SceneView.h"
 #include "Slate/WidgetRenderer.h"
 #if !UE_SERVER
 #include "RHI.h"

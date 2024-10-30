@@ -11,6 +11,8 @@
 #include "PrimitiveSceneProxy.h"
 #include "MeshPassProcessor.inl"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SkyPassRendering.h"
 #include "RenderGraphUtils.h"
 #include "VolumetricCloudRendering.h"

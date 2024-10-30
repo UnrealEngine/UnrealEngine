@@ -17,6 +17,7 @@
 #include "HairStrandsRendering.h"
 #include "ReflectionEnvironment.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "RenderGraphEvent.h"
 #include "PostProcess/PostProcessing.h"
 #include "ShaderPrint.h"

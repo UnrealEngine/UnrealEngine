@@ -12,6 +12,7 @@
 #include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
 #include "SceneInterface.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "UObject/UObjectIterator.h"
 #include "SceneManagement.h"
 #include "UObject/ConstructorHelpers.h"

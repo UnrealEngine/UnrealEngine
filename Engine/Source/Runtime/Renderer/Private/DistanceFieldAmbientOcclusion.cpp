@@ -18,6 +18,7 @@
 #include "Lumen/Lumen.h"
 #include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
 
 DEFINE_LOG_CATEGORY(LogDistanceField);

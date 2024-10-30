@@ -11,6 +11,7 @@
 #include "RendererUtils.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/DeferredDecalProxy.h"
 #include "SystemTextures.h"
 #include "VelocityRendering.h"
 #include "VisualizeTexture.h"

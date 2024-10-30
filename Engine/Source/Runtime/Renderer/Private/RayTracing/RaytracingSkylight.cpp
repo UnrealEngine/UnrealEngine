@@ -26,6 +26,7 @@ static FAutoConsoleVariableRef CVarRayTracingSkyLight(
 #include "DistanceFieldAmbientOcclusion.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "RenderGraphBuilder.h"
 #include "RenderTargetPool.h"

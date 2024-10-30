@@ -24,6 +24,7 @@
 #include "GlobalShader.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "FXSystem.h"
 #include "PostProcess/PostProcessing.h"

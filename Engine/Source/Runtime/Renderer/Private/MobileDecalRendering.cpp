@@ -13,6 +13,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/DeferredDecalProxy.h"
 #include "DecalRenderingCommon.h"
 #include "DecalRenderingShared.h"
 #include "RenderCore.h"

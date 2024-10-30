@@ -30,6 +30,8 @@
 #include "SceneRendering.h"
 #include "SceneViewExtension.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
 #include "ScreenRendering.h"

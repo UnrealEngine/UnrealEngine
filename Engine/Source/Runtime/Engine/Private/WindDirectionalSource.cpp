@@ -7,6 +7,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "SceneManagement.h"
+#include "SceneProxies/WindSourceSceneProxy.h"
 #include "Components/WindDirectionalSourceComponent.h"
 #include "Components/BillboardComponent.h"
 

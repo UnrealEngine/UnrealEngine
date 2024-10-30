@@ -14,6 +14,7 @@
 #include "Shader.h"
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
 #include "PostProcess/SceneRenderTargets.h"

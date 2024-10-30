@@ -5,6 +5,7 @@
 #include "RHI.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LumenSceneData.h"
 #include "RenderUtils.h"

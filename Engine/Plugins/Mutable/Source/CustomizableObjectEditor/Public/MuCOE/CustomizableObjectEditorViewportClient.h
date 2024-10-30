@@ -23,6 +23,7 @@ class UCustomizableObjectNodeModifierClipMorph;
 class UCustomizableObjectNodeProjectorConstant;
 class UCustomizableObjectNodeProjectorParameter;
 class UDebugSkelMeshComponent;
+class ULightComponent;
 class UMaterial;
 class UMaterialInterface;
 class UObject;

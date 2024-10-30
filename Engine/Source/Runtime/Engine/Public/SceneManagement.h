@@ -39,7 +39,6 @@ class FLightMap;
 class FLightmapResourceCluster;
 class FLightSceneInfo;
 class FLightSceneProxy;
-class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
 class FScene;
 class FSceneViewState;
@@ -48,21 +47,15 @@ class FStaticLightingBuildContext;
 class FStaticMeshRenderData;
 class FTexture;
 class UDecalComponent;
-class ULightComponent;
 class ULightMapTexture2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UShadowMapTexture2D;
-class USkyAtmosphereComponent;
-class FSkyAtmosphereRenderSceneInfo;
-class USkyLightComponent;
 class UTexture2D;
 class UTexture;
-class UTextureLightProfile;
 struct FDynamicMeshVertex;
 class ULightMapVirtualTexture2D;
 class FGPUScenePrimitiveCollector;
-class FVirtualShadowMapArrayCacheManager;
 class FRayTracingGeometry;
 struct FViewMatrices;
 struct FEngineShowFlags;
@@ -1110,123 +1103,6 @@ public:
 
 ENGINE_API extern TGlobalResource<FDefaultMobileReflectionCaptureUniformBuffer> GDefaultMobileReflectionCaptureUniformBuffer;
 
-/** Represents a USkyLightComponent to the rendering thread. */
-class FSkyLightSceneProxy
-{
-public:
-
-	/** Initialization constructor. */
-	ENGINE_API FSkyLightSceneProxy(const class USkyLightComponent* InLightComponent);
-
-	ENGINE_API void Initialize(
-		float InBlendFraction, 
-		const FSHVectorRGB3* InIrradianceEnvironmentMap, 
-		const FSHVectorRGB3* BlendDestinationIrradianceEnvironmentMap,
-		const float* InAverageBrightness,
-		const float* BlendDestinationAverageBrightness,
-		const FLinearColor* InSpecifiedCubemapColorScale);
-
-	const USkyLightComponent* LightComponent;
-	FTexture* ProcessedTexture;
-	float BlendFraction;
-	float SkyDistanceThreshold;
-	FTexture* BlendDestinationProcessedTexture;
-	uint8 bCastShadows:1;
-	uint8 bWantsStaticShadowing:1;
-	uint8 bHasStaticLighting:1;
-	uint8 bCastVolumetricShadow:1;
-	TEnumAsByte<ECastRayTracedShadow::Type> CastRayTracedShadow;
-	uint8 bAffectReflection:1;
-	uint8 bAffectGlobalIllumination:1;
-	uint8 bTransmission:1;
-	TEnumAsByte<EOcclusionCombineMode> OcclusionCombineMode;
-	float AverageBrightness;
-	float IndirectLightingIntensity;
-	float VolumetricScatteringIntensity;
-	FSHVectorRGB3 IrradianceEnvironmentMap;
-	float OcclusionMaxDistance;
-	float Contrast;
-	float OcclusionExponent;
-	float MinOcclusion;
-	FLinearColor OcclusionTint;
-	bool bCloudAmbientOcclusion;
-	float CloudAmbientOcclusionExtent;
-	float CloudAmbientOcclusionStrength;
-	float CloudAmbientOcclusionMapResolutionScale;
-	float CloudAmbientOcclusionApertureScale;
-	int32 SamplesPerPixel;
-	bool bRealTimeCaptureEnabled;
-	FVector CapturePosition;
-	uint32 CaptureCubeMapResolution;
-	FLinearColor LowerHemisphereColor;
-	bool bLowerHemisphereIsSolidColor;
-	FLinearColor SpecifiedCubemapColorScale;
-
-	bool IsMovable() { return bMovable; }
-
-	void SetLightColor(const FLinearColor& InColor)
-	{
-		LightColor = InColor;
-	}
-	ENGINE_API FLinearColor GetEffectiveLightColor() const;
-
-#if WITH_EDITOR
-	float SecondsToNextIncompleteCapture;
-	bool bCubemapSkyLightWaitingForCubeMapTexture;
-	bool bCaptureSkyLightWaitingForShaders;
-	bool bCaptureSkyLightWaitingForMeshesOrTextures;
-#endif
-
-private:
-	FLinearColor LightColor;
-	const uint8 bMovable : 1;
-};
-
-/** Represents a USkyAtmosphereComponent to the rendering thread. */
-class FSkyAtmosphereSceneProxy
-{
-public:
-
-	// Initialization constructor.
-	ENGINE_API FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent);
-	ENGINE_API ~FSkyAtmosphereSceneProxy();
-
-	FLinearColor GetSkyLuminanceFactor() const { return SkyLuminanceFactor; }
-	FLinearColor GetSkyAndAerialPerspectiveLuminanceFactor() const { return SkyAndAerialPerspectiveLuminanceFactor; }
-	float GetAerialPespectiveViewDistanceScale() const { return AerialPespectiveViewDistanceScale; }
-	float GetHeightFogContribution() const { return HeightFogContribution; }
-	float GetAerialPerspectiveStartDepthKm() const { return AerialPerspectiveStartDepthKm; }
-	float GetTraceSampleCountScale() const { return TraceSampleCountScale; }
-
-	const FAtmosphereSetup& GetAtmosphereSetup() const { return AtmosphereSetup; }
-
-	bool IsHoldout() const { return bHoldout; }
-	bool IsRenderedInMainPass() const { return bRenderInMainPass; }
-
-	void UpdateTransform(const FTransform& ComponentTransform, uint8 TranformMode) { AtmosphereSetup.UpdateTransform(ComponentTransform, TranformMode); }
-	void ApplyWorldOffset(const FVector3f& InOffset) { AtmosphereSetup.ApplyWorldOffset((FVector)InOffset); }
-
-	ENGINE_API FVector GetAtmosphereLightDirection(int32 AtmosphereLightIndex, const FVector& DefaultDirection) const;
-
-	bool bStaticLightingBuilt;
-	FSkyAtmosphereRenderSceneInfo* RenderSceneInfo;
-private:
-
-	FAtmosphereSetup AtmosphereSetup;
-
-	FLinearColor SkyLuminanceFactor;
-	FLinearColor SkyAndAerialPerspectiveLuminanceFactor;
-	float AerialPespectiveViewDistanceScale;
-	float HeightFogContribution;
-	float AerialPerspectiveStartDepthKm;
-	float TraceSampleCountScale;
-	bool bHoldout;
-	bool bRenderInMainPass;
-
-	bool OverrideAtmosphericLight[NUM_ATMOSPHERE_LIGHTS];
-	FVector OverrideAtmosphericLightDirection[NUM_ATMOSPHERE_LIGHTS];
-};
-
 /** Shader paraneter structure for rendering lights. */
 BEGIN_SHADER_PARAMETER_STRUCT(FLightShaderParameters, ENGINE_API)
 	// Position of the light in the translated world space.
@@ -1375,219 +1251,6 @@ struct FLightRenderParameters
 
 
 extern ENGINE_API void ComputeShadowCullingVolume(bool bReverseCulling, const FVector* CascadeFrustumVerts, const FVector& LightDirection, FConvexVolume& ConvexVolumeOut, FPlane& NearPlaneOut, FPlane& FarPlaneOut);
-
-
-/** Encapsulates the data which is used to render a decal parallel to the game thread. */
-class FDeferredDecalProxy
-{
-public:
-	/** constructor */
-	ENGINE_API FDeferredDecalProxy(const UDecalComponent* InComponent);
-	ENGINE_API FDeferredDecalProxy(const USceneComponent* InComponent, UMaterialInterface* InMaterial);
-	ENGINE_API FDeferredDecalProxy(const struct FDeferredDecalSceneProxyDesc& Desc);
-
-	/**
-	 * Updates the decal proxy's cached transform and bounds.
-	 * @param InComponentToWorldIncludingDecalSize - The new component-to-world transform including the DecalSize
-	 * @param InBounds - The new world-space bounds including the DecalSize
-	 */
-	ENGINE_API void SetTransformIncludingDecalSize(const FTransform& InComponentToWorldIncludingDecalSize, const FBoxSphereBounds& InBounds);
-
-	ENGINE_API void InitializeFadingParameters(float AbsSpawnTime, float FadeDuration, float FadeStartDelay, float FadeInDuration, float FadeInStartDelay);
-
-	/** @return True if the decal is visible in the given view. */
-	ENGINE_API bool IsShown( const FSceneView* View ) const;
-
-	inline const FBoxSphereBounds& GetBounds() const { return Bounds; }
-
-	/** Pointer back to the game thread owner component. */
-	const USceneComponent* Component;
-
-	UMaterialInterface* DecalMaterial;
-
-	/** Used to compute the projection matrix on the render thread side, includes the DecalSize  */
-	FTransform ComponentTrans;
-
-private:
-	/** Whether or not the decal should be drawn in the game, or when the editor is in 'game mode'. */
-	bool DrawInGame;
-
-	/** Whether or not the decal should be drawn in the editor. */
-	bool DrawInEditor;
-
-	FBoxSphereBounds Bounds;
-
-public:
-
-	/** Larger values draw later (on top). */
-	int32 SortOrder;
-
-	float InvFadeDuration;
-
-	float InvFadeInDuration;
-
-	/**
-	* FadeT = saturate(1 - (AbsTime - FadeStartDelay - AbsSpawnTime) / FadeDuration)
-	*
-	*		refactored as muladd:
-	*		FadeT = saturate((AbsTime * -InvFadeDuration) + ((FadeStartDelay + AbsSpawnTime + FadeDuration) * InvFadeDuration))
-	*/
-	float FadeStartDelayNormalized;
-
-	float FadeInStartDelayNormalized;
-
-	float FadeScreenSize;
-
-	FLinearColor DecalColor = FLinearColor::White;
-};
-
-struct FDeferredDecalUpdateParams
-{
-	enum class EOperationType : int
-	{
-		AddToSceneAndUpdate,				// Adds the decal to the scene an updates the parameters
-		Update,								// Updates the decals parameters
-		RemoveFromSceneAndDelete,			// Remove the decal from the scene and deletes the proxy
-	};
-
-	EOperationType			OperationType = EOperationType::Update;
-	FDeferredDecalProxy*	DecalProxy = nullptr;
-	FTransform				Transform;
-	FBoxSphereBounds		Bounds;
-	float					AbsSpawnTime = 0.0f;
-	float					FadeDuration = 0.0f;
-	float					FadeStartDelay = 1.0f;
-	float					FadeInDuration = 0.0f;
-	float					FadeInStartDelay = 0.0f;
-	float					FadeScreenSize = 0.01f;
-	int32					SortOrder = 0;
-	FLinearColor			DecalColor = FLinearColor::White;
-};
-
-/** Reflection capture shapes. */
-namespace EReflectionCaptureShape
-{
-	enum Type
-	{
-		Sphere,
-		Box,
-		Plane,
-		Num
-	};
-}
-
-/** Represents a reflection capture to the renderer. */
-class FReflectionCaptureProxy
-{
-public:
-	const class UReflectionCaptureComponent* Component;
-
-	int32 PackedIndex;
-
-	/** Used with mobile renderer */
-	TUniformBufferRef<FMobileReflectionCaptureShaderParameters> MobileUniformBuffer;
-	FTexture* EncodedHDRCubemap;
-	float EncodedHDRAverageBrightness;
-
-	EReflectionCaptureShape::Type Shape;
-
-	// Properties shared among all shapes
-	FDFVector3 Position;
-	float InfluenceRadius;
-	float Brightness;
-	uint32 Guid;
-	FVector3f CaptureOffset;
-	int32 SortedCaptureIndex; // Index into ReflectionSceneData.SortedCaptures (and ReflectionCaptures uniform buffer).
-
-	// Box properties
-	FMatrix44f BoxTransform;
-	FVector3f BoxScales;
-	float BoxTransitionDistance;
-
-	// Plane properties
-	FPlane4f LocalReflectionPlane;
-	FVector4 ReflectionXAxisAndYScale;
-
-	bool bUsingPreviewCaptureData;
-
-	ENGINE_API FReflectionCaptureProxy(const class UReflectionCaptureComponent* InComponent);
-
-	ENGINE_API void SetTransform(const FMatrix& InTransform);
-	ENGINE_API void UpdateMobileUniformBuffer(FRHICommandListBase& RHICmdList);
-	
-	UE_DEPRECATED(5.3, "UpdateMobileUniformBuffer now takes a command list.")
-	ENGINE_API void UpdateMobileUniformBuffer();
-};
-
-/** Calculated wind data with support for accumulating other weighted wind data */
-class FWindData
-{
-public:
-	FWindData()
-		: Speed(0.0f)
-		, MinGustAmt(0.0f)
-		, MaxGustAmt(0.0f)
-		, Direction(1.0f, 0.0f, 0.0f)
-	{
-	}
-
-	ENGINE_API void PrepareForAccumulate();
-	ENGINE_API void AddWeighted(const FWindData& InWindData, float Weight);
-	ENGINE_API void NormalizeByTotalWeight(float TotalWeight);
-
-	float Speed;
-	float MinGustAmt;
-	float MaxGustAmt;
-	FVector Direction;
-};
-
-/** Represents a wind source component to the scene manager in the rendering thread. */
-class FWindSourceSceneProxy
-{
-public:	
-
-	/** Initialization constructor. */
-	FWindSourceSceneProxy(const FVector& InDirection, float InStrength, float InSpeed, float InMinGustAmt, float InMaxGustAmt) :
-	  Position(FVector::ZeroVector),
-		  Direction(InDirection),
-		  Strength(InStrength),
-		  Speed(InSpeed),
-		  MinGustAmt(InMinGustAmt),
-		  MaxGustAmt(InMaxGustAmt),
-		  Radius(0),
-		  bIsPointSource(false)
-	  {}
-
-	  /** Initialization constructor. */
-	FWindSourceSceneProxy(const FVector& InPosition, float InStrength, float InSpeed, float InMinGustAmt, float InMaxGustAmt, float InRadius) :
-	  Position(InPosition),
-		  Direction(FVector::ZeroVector),
-		  Strength(InStrength),
-		  Speed(InSpeed),
-		  MinGustAmt(InMinGustAmt),
-		  MaxGustAmt(InMaxGustAmt),
-		  Radius(InRadius),
-		  bIsPointSource(true)
-	  {}
-
-	  ENGINE_API bool GetWindParameters(const FVector& EvaluatePosition, FWindData& WindData, float& Weight) const;
-	  ENGINE_API bool GetDirectionalWindParameters(FWindData& WindData, float& Weight) const;
-	  ENGINE_API void ApplyWorldOffset(FVector InOffset);
-
-private:
-
-	FVector Position;
-	FVector	Direction;
-	float Strength;
-	float Speed;
-	float MinGustAmt;
-	float MaxGustAmt;
-	float Radius;
-	bool bIsPointSource;
-};
-
-
-
 
 /**
  * An interface implemented by dynamic resources which need to be initialized and cleaned up by the rendering thread.
@@ -3028,4 +2691,9 @@ extern ENGINE_API void InitializeSharedSamplerStates();
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "MeshPaintVisualize.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SceneProxies/WindSourceSceneProxy.h"
+#include "SceneProxies/DeferredDecalProxy.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
 #endif

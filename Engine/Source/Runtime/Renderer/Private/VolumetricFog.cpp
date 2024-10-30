@@ -9,6 +9,7 @@ VolumetricFog.cpp
 #include "FogRendering.h"
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "GlobalDistanceField.h"
 #include "GlobalDistanceFieldParameters.h"

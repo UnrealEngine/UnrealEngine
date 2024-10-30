@@ -20,6 +20,7 @@ class UInstancedStaticMeshComponent;
 class UMapBuildDataRegistry;
 class UPrimitiveComponent;
 struct FQuantizedLightmapData;
+class ULightComponent;
 class UVirtualTexture;
 class FShadowMapData2D;
 class FFourDistanceFieldSamples;

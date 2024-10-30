@@ -8,6 +8,8 @@
 #include "TranslucentRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"
 #include "PrimitiveSceneInfo.h"

@@ -13,6 +13,7 @@
 #include "SparseVolumeTexture/SparseVolumeTextureViewerRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneOcclusion.h"
 #include "ScreenRendering.h"
 #include "PostProcess/SceneFilterRendering.h"

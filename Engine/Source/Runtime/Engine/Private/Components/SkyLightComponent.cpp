@@ -20,6 +20,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Misc/MapErrors.h"
 #include "SceneInterface.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "ShaderCompiler.h"
 #include "Components/BillboardComponent.h"
 #include "UObject/ReleaseObjectVersion.h"

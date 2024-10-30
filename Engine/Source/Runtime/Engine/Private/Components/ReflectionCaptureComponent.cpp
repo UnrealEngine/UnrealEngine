@@ -10,6 +10,7 @@
 #include "RenderUtils.h"
 #include "UObject/ReflectionCaptureObjectVersion.h"
 #include "SceneInterface.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Stats/StatsTrace.h"
 #include "UObject/ConstructorHelpers.h"

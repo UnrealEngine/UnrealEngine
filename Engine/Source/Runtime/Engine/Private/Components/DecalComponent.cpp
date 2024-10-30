@@ -11,6 +11,7 @@
 #include "SceneInterface.h"
 #include "TimerManager.h"
 #include "SceneManagement.h"
+#include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneView.h"
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"

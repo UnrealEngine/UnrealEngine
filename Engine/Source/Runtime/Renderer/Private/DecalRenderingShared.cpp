@@ -13,6 +13,8 @@
 #include "MaterialShader.h"
 #include "DebugViewModeRendering.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/DeferredDecalProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 #include "PipelineStateCache.h"
 #include "MobileBasePassRendering.h"
 #include "Async/ParallelFor.h"

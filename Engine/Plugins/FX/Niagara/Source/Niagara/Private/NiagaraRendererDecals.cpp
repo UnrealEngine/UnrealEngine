@@ -12,6 +12,7 @@
 #include "Components/LineBatchComponent.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
+#include "SceneProxies/DeferredDecalProxy.h"
 
 namespace NiagaraRendererDecalsLocal
 {
