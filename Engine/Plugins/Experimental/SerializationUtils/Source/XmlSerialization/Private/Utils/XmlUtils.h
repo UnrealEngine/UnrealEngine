@@ -9,7 +9,7 @@
 #include "Misc/CString.h"
 #include "XmlSerializationDefines.h"
 
-#include "MaterialXFormat/PugiXML/pugixml.hpp"
+#include "MaterialXFormat/External/PugiXML/pugixml.hpp"
 
 /**
  * Pugi can be compiled either in WChar mode (recommended) or Ansi mode.

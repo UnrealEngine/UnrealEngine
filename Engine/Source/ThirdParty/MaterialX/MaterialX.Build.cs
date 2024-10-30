@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 
@@ -11,15 +12,16 @@ public class MaterialX : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "MaterialX-1.38.5");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "MaterialX-1.38.10");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
-		string[] MaterialXLibraries = {
+		List<string> MaterialXLibraries = new List<string> {
 			"MaterialXCore",
 			"MaterialXFormat",
 			"MaterialXGenGlsl",
 			"MaterialXGenMdl",
+			"MaterialXGenMsl",
 			"MaterialXGenOsl",
 			"MaterialXGenShader",
 			"MaterialXRender",
@@ -47,6 +49,9 @@ public class MaterialX : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
+			// MaterialXRenderMsl is only supported on Mac.
+			MaterialXLibraries.Add("MaterialXRenderMsl");
+
 			string LibDirectory = Path.Combine(
 				DeploymentDirectory,
 				"Mac",
@@ -66,11 +71,12 @@ public class MaterialX : ModuleRules
 			// libraries, since MaterialX does not offer a way to
 			// disable only MaterialXRenderGlsl, which requires
 			// linking against OpenGL.
-			MaterialXLibraries = new string[] {
+			MaterialXLibraries = new List<string> {
 				"MaterialXCore",
 				"MaterialXFormat",
 				"MaterialXGenGlsl",
 				"MaterialXGenMdl",
+				"MaterialXGenMsl",
 				"MaterialXGenOsl",
 				"MaterialXGenShader"
 			};
