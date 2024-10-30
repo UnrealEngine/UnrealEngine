@@ -133,8 +133,6 @@ uint2 HistoryVisibleLightHashViewSizeInTiles;
 uint GuideByHistoryMode;
 float LightWasHiddenPDFWeightScale;
 
-uint HasLightingChannels;
-
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
 
@@ -317,11 +315,7 @@ void GenerateLightSamplesCS(
 				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
 				const uint NumLocalLights = GetNumLocalLights(EyeIndex);
 
-				uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
-				if (HasLightingChannels != 0 && bSceneLightingChannelsValid != 0)
-				{
-					LightingChannelMask = SceneLightingChannels.Load(uint3(ScreenCoord, 0)).x;
-				}
+				const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
 				// Initialize random variables using Fast Blue Noise
 				{

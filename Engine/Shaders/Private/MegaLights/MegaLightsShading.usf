@@ -41,8 +41,6 @@ uint TileDataStride;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleUVTexture;
 
-uint HasLightingChannels;
-
 float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
 int UseIESProfiles;
@@ -124,11 +122,7 @@ void ShadeLightSamplesCS(
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
 
-			uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
-			if (HasLightingChannels != 0 && bSceneLightingChannelsValid != 0)
-			{
-				LightingChannelMask = SceneLightingChannels.Load(uint3(ScreenCoord, 0)).x;
-			}
+			const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
 			// #ml_todo: handle this path when shadows are disabled
 			float ScreenSpaceAO = 1.0f;//Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, ScreenUV, 0).x;

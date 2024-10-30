@@ -451,6 +451,7 @@ namespace MegaLights
 	{
 		FForwardLightingParameters::ModifyCompilationEnvironment(Platform, OutEnvironment);
 		ShaderPrint::ModifyCompilationEnvironment(Platform, OutEnvironment);
+		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 	}
 
 	// Keep in sync with TILE_TYPE_* in shaders
@@ -652,8 +653,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		const int32 NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
@@ -665,6 +664,9 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		{
 			OutEnvironment.SetDefine(TEXT("FORCE_DISABLE_GLINTS_AA"), 1); // SUBSTRATE_TODO Temporary, while Metal compute does not have derivatives.
 		}
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 };
 
@@ -1322,8 +1324,13 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			MegaLightsParameters.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
-			MegaLightsParameters.HasLightingChannels = SortedLightSet.bHasLightChannels ? 1 : 0;
+
 			MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);
+			if (!SortedLightSet.bHasLightChannels)
+			{
+				MegaLightsParameters.LightingChannelParameters.bSceneLightingChannelsValid = 0;
+			}
+
 			MegaLightsParameters.BlueNoise = BlueNoiseUniformBuffer;
 			MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
