@@ -12,6 +12,7 @@
 #include "PBDRigidsSolver.h"
 #include "PhysicsReplication.h"
 #include "Components/PrimitiveComponent.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
 
 namespace PhysicsReplicationCVars
 {
@@ -184,11 +185,16 @@ void UNetworkPhysicsSettingsComponent::RegisterInPhysicsReplicationLOD()
 
 UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsForActor(AActor* Owner)
 {
-	UNetworkPhysicsSettingsComponent** Value = ObjectToSettings_External.Find(Owner);
+	UNetworkPhysicsSettingsComponent** Value = UNetworkPhysicsSettingsComponent::ObjectToSettings_External.Find(Owner);
 	return Value ? *Value : nullptr;
 }
 
 #pragma region // FNetworkPhysicsSettingsComponentAsync
+
+FNetworkPhysicsSettingsComponentAsync::FNetworkPhysicsSettingsComponentAsync() : TSimCallbackObject()
+	, Settings()
+	, PhysicsObject(nullptr)
+{}
 
 void FNetworkPhysicsSettingsComponentAsync::OnPreSimulate_Internal()
 {

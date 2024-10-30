@@ -69,9 +69,13 @@ struct FBaseRewindHistory
 
 	/** Record data into the history buffer at a given time */
 	FORCEINLINE virtual bool RecordData(const int32 RecordFrame, const void* HistoryData) { return true; }
+
 	UE_DEPRECATED(5.4, "Deprecated, use RecordData() instead")
 	FORCEINLINE virtual bool RecordDatas(const int32 RecordFrame, const void* HistoryDatas) { return RecordData(RecordFrame, HistoryDatas); }
-	
+
+	/** Set if this history should only allow overriding of data if it has a higher value than current recorded data */
+	FORCEINLINE virtual void SetRecordDataIncremental(const bool bInIncremental) { }
+
 	/** Copy all data from local history into into @param OutHistory
 	* @param bIncludeUnimportant = If to copy unimportant data entries
 	* @param bIncludeImportant = If to copy important data entries */
@@ -138,13 +142,13 @@ template<typename DataType>
 struct TDataRewindHistory : public FBaseRewindHistory
 {
 	FORCEINLINE TDataRewindHistory(const int32 FrameCount, const bool bIsHistoryLocal) :
-		bIsLocalHistory(bIsHistoryLocal), DataHistory(), LatestFrame(INDEX_NONE), CurrentFrame(0), CurrentIndex(0), NumFrames(FrameCount)
+		bIsLocalHistory(bIsHistoryLocal), bIncremental(false), DataHistory(), LatestFrame(INDEX_NONE), CurrentFrame(0), CurrentIndex(0), NumFrames(FrameCount)
 	{
 		DataHistory.SetNum(NumFrames);
 	}
 
 	FORCEINLINE TDataRewindHistory(const int32 FrameCount) :
-		DataHistory(), LatestFrame(INDEX_NONE), CurrentFrame(0), CurrentIndex(0), NumFrames(FrameCount)
+		bIsLocalHistory(false), bIncremental(false), DataHistory(), LatestFrame(INDEX_NONE), CurrentFrame(0), CurrentIndex(0), NumFrames(FrameCount)
 	{
 		DataHistory.SetNum(NumFrames);
 	}
@@ -310,16 +314,29 @@ public :
 	UE_DEPRECATED(5.4, "Deprecated, use EvalData() instead")
 	FORCEINLINE bool EvalDatas(const int32 EvalFrame) { return EvalData(EvalFrame); }
 
-	/** Record the data from the buffer at a specific frame */
 	FORCEINLINE virtual bool RecordData(const int32 RecordFrame, const void* HistoryData) override
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Change to LoadData() in UE 5.6 and remove deprecation pragma
 		LoadDatas(RecordFrame);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		DataHistory[CurrentIndex] = *static_cast<const DataType*>(HistoryData);
+
+		const DataType* HistoryDataCast = static_cast<const DataType*>(HistoryData);
+
+		// If incremental recording, early out if currently cached data is newer than the data to record
+		if (bIncremental && DataHistory[CurrentIndex].LocalFrame >= HistoryDataCast->LocalFrame)
+		{
+			return false;
+		}
+
+		DataHistory[CurrentIndex] = *HistoryDataCast;
 
 		LatestFrame = FMath::Max(LatestFrame, DataHistory[CurrentIndex].LocalFrame);
 		return true;
+	}
+
+	FORCEINLINE virtual void SetRecordDataIncremental(const bool bInIncremental) override
+	{
+		bIncremental = bInIncremental;
 	}
 
 	/** Current data that is being loaded/recorded*/
@@ -412,6 +429,9 @@ protected :
 
 	/** Check if the history is on the local/remote client*/
 	bool bIsLocalHistory;
+
+	/** If this history only record data that is of a higher frame value than previous recorded frame on the same index */
+	bool bIncremental;
 
 	/** Data buffer holding the history */
 	TArray<DataType> DataHistory;

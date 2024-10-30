@@ -304,6 +304,11 @@ void FNetworkModularVehicleInputs::MergeData(const FNetworkPhysicsData& FromData
 	VehicleInputs.Container.Merge(FromInput.VehicleInputs.Container);
 }
 
+void FNetworkModularVehicleInputs::DecayData(float DecayAmount)
+{
+	VehicleInputs.Container.Decay(DecayAmount);
+}
+
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	using namespace UE::Net;

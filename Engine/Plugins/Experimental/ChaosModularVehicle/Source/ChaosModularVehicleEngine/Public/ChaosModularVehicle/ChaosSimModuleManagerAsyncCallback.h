@@ -91,6 +91,8 @@ struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleInputs : public FNetw
 	/** Merge data when multiple inputs happen an same simulation tick*/
 	virtual void MergeData(const FNetworkPhysicsData& FromData) override;
 
+	/**  Decay data during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
+	virtual void DecayData(float DecayAmount) override;
 };
 
 template<>

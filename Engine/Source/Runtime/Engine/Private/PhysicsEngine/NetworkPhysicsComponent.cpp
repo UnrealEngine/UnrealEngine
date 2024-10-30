@@ -23,7 +23,9 @@ namespace PhysicsReplicationCVars
 	namespace ResimulationCVars
 	{
 		int32 RedundantInputs = 2;
-		static FAutoConsoleVariableRef CVarResimRedundantInputs(TEXT("np2.Resim.RedundantInputs"), RedundantInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss."));
+		static FAutoConsoleVariableRef CVarResimRedundantInputs(TEXT("np2.Resim.RedundantInputs"), RedundantInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss. From owning client to server and back to owning client."));
+		int32 RedundantRemoteInputs = 1;
+		static FAutoConsoleVariableRef CVarResimRedundantRemoteInputs(TEXT("np2.Resim.RedundantRemoteInputs"), RedundantRemoteInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss. From server to remote clients."));
 		int32 RedundantStates = 0;
 		static FAutoConsoleVariableRef CVarResimRedundantStates(TEXT("np2.Resim.RedundantStates"), RedundantStates, TEXT("How many extra states to send with each unreliable network message, to account for packetloss."));
 		bool bAllowRewindToClosestState = true;
@@ -152,6 +154,7 @@ FNetworkPhysicsRewindDataProxy& FNetworkPhysicsRewindDataProxy::operator=(const 
 
 #if UE_WITH_IRIS
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataInputProxy);
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataRemoteInputProxy);
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataStateProxy);
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataImportantInputProxy);
 UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsRewindDataImportantStateProxy);
@@ -160,6 +163,11 @@ UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(Ne
 bool FNetworkPhysicsRewindDataInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedInputs.History->CreateNew(); });
+}
+
+bool FNetworkPhysicsRewindDataRemoteInputProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	return NetSerializeBase(Ar, Map, bOutSuccess, [this]() { return Owner->ReplicatedRemoteInputs.History->CreateNew(); });
 }
 
 bool FNetworkPhysicsRewindDataStateProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
@@ -427,11 +435,15 @@ void UNetworkPhysicsComponent::InitPhysics()
 {
 	if (const IConsoleVariable* CVarRedundantInputs = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.RedundantInputs")))
 	{
-		SetNumberOfInputsToNetwork(CVarRedundantInputs->GetInt());
+		SetNumberOfInputsToNetwork(CVarRedundantInputs->GetInt() + 1);
+	}
+	if (const IConsoleVariable* CVarRedundantRemoteInputs = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.RedundantRemoteInputs")))
+	{
+		SetNumberOfRemoteInputsToNetwork(CVarRedundantRemoteInputs->GetInt() + 1);
 	}
 	if (const IConsoleVariable* CVarRedundantStates = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.Resim.RedundantStates")))
 	{
-		SetNumberOfStatesToNetwork(CVarRedundantStates->GetInt());
+		SetNumberOfStatesToNetwork(CVarRedundantStates->GetInt() + 1);
 	}
 
 	if (AActor* Owner = GetOwner())
@@ -475,8 +487,9 @@ void UNetworkPhysicsComponent::InitializeComponent()
 		UNetworkPhysicsSettingsComponent* SettingsComponent = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>();
 		if (SettingsComponent)
 		{
-			SetNumberOfInputsToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantInputs());
-			SetNumberOfStatesToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantStates());
+			SetNumberOfInputsToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantInputs() + 1);
+			SetNumberOfRemoteInputsToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantRemoteInputs() + 1);
+			SetNumberOfStatesToNetwork(SettingsComponent->NetworkPhysicsComponentSettings.GetRedundantStates() + 1);
 			bEnableUnreliableFlow = SettingsComponent->NetworkPhysicsComponentSettings.GetEnableUnreliableFlow();
 			bEnableReliableFlow = SettingsComponent->NetworkPhysicsComponentSettings.GetEnableReliableFlow();
 			bValidateDataOnGameThread = SettingsComponent->NetworkPhysicsComponentSettings.GetValidateDataOnGameThread();
@@ -484,6 +497,10 @@ void UNetworkPhysicsComponent::InitializeComponent()
 			if (ReplicatedInputs.History)
 			{
 				ReplicatedInputs.History->ResizeDataHistory(InputsToNetwork);
+			}
+			if (ReplicatedRemoteInputs.History)
+			{
+				ReplicatedRemoteInputs.History->ResizeDataHistory(InputsToNetworkRemote);
 			}
 			if (ReplicatedStates.History)
 			{
@@ -538,13 +555,24 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	FDoRepLifetimeParams ReplicatedParams;
-	ReplicatedParams.Condition = COND_None;
-	ReplicatedParams.RepNotifyCondition = REPNOTIFY_Always; //REPNOTIFY_OnChanged;
-	ReplicatedParams.bIsPushBased = true;
+	FDoRepLifetimeParams ReplicatedParamsOwner;
+	ReplicatedParamsOwner.Condition = COND_OwnerOnly;
+	ReplicatedParamsOwner.RepNotifyCondition = REPNOTIFY_Always;
+	ReplicatedParamsOwner.bIsPushBased = true;
 
-	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputs, ReplicatedParams);
-	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedStates, ReplicatedParams);
+	FDoRepLifetimeParams ReplicatedParamsRemote;
+	ReplicatedParamsRemote.Condition = COND_SkipOwner;
+	ReplicatedParamsRemote.RepNotifyCondition = REPNOTIFY_Always;
+	ReplicatedParamsRemote.bIsPushBased = true;
+
+	FDoRepLifetimeParams ReplicatedParamsAll;
+	ReplicatedParamsAll.Condition = COND_None;
+	ReplicatedParamsAll.RepNotifyCondition = REPNOTIFY_Always;
+	ReplicatedParamsAll.bIsPushBased = true;
+
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputs, ReplicatedParamsOwner);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, ReplicatedParamsRemote);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedStates, ReplicatedParamsAll);
 }
 
 // Called every Game Thread frame
@@ -570,7 +598,15 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 			{
 				if (bIsServer)
 				{
-					// Server sends inputs through property replication
+					if (IsLocallyControlled())
+					{
+						// Send inputs to remote clients after getting marshaled from PT if server is the one controlling the component
+						ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+						ReplicatedInputs.History->CopyAllData(*ReplicatedRemoteInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputs, this);
+					}
+
+					// Server sends inputs through property replication to owning client
 					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedInputs, this);
 				}
 				else if (IsLocallyControlled())
@@ -729,6 +765,25 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputs()
 	}
 }
 
+void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputs()
+{
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputs.History)
+	{
+		return ;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		if (!AsyncInput->InputData)
+		{
+			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(InputsToNetwork);
+		}
+
+		AsyncInput->InputData->ResetFast();
+		ReplicatedRemoteInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+	}
+}
+
 /** DEPRECATED UE 5.4*/
 void UNetworkPhysicsComponent::ServerReceiveInputsDatas_Implementation(const FNetworkPhysicsRewindDataInputProxy& ClientInputs)
 {
@@ -757,6 +812,11 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 
 		AsyncInput->InputData->ResetFast();
 		ClientInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+
+		// Send received inputs to remote clients
+		ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+		ClientInputs.History->CopyAllData(*ReplicatedRemoteInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputs, this);
 	}
 }
 
@@ -1714,13 +1774,19 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPh
 		return 0.0f;
 	}
 
+	const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
+	const FRuntimeFloatCurve& InputDecayCurve = ComponentSettings.GetInputDecayCurve();
+
 	const float NumPredictedInputs = RewindData->CurrentFrame() - PhysicsData->LocalFrame; // Number of frames we have used the same PhysicsData for during resim
 	const float MaxPredictedInputs = RewindData->GetLatestFrame() - 1 - PhysicsData->LocalFrame; // Max number of frames PhysicsData registered frame until end of resim
 
 	// Linear decay
 	const float PredictionAlpha = MaxPredictedInputs > 0 ? (NumPredictedInputs / MaxPredictedInputs) : 0.0f;
 
-	return PredictionAlpha;
+	// Get decay from curve
+	const float InputDecay = InputDecayCurve.GetRichCurveConst()->Eval(PredictionAlpha);
+
+	return InputDecay;
 }
 
 void FAsyncNetworkPhysicsComponent::RegisterDataHistoryInRewindData()

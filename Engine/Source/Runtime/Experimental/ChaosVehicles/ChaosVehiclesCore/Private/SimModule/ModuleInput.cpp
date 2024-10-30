@@ -116,7 +116,30 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 		checkf(false, TEXT("Unsupported value type for module input value!"));
 		break;
 	}
+}
 
+void FModuleInputValue::Decay(const float DecayAmount)
+{
+	if (!ShouldApplyInputDecay())
+	{
+		return;
+	}
+
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+		// Don't decay boolean
+		break;
+	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis2D:
+	case EModuleInputValueType::MAxis3D:
+		// Reduce input value by DecayAmount
+		Value = (1.0f - DecayAmount) * Value;
+		break;
+	default:
+		checkf(false, TEXT("Unsupported value type for module input value!"));
+		break;
+	}
 }
 
 FString FModuleInputValue::ToString() const
@@ -204,6 +227,7 @@ void FModuleInputContainer::Initialize(TArray<FModuleInputSetup>& SetupData, FIn
 	for (FModuleInputSetup& Setup : SetupData)
 	{
 		int Index = AddInput(Setup.Type, Setup.InputModifierClass);
+		InputValues[Index].SetApplyInputDecay(Setup.bApplyInputDecay);
 		NameMapOut.Add(Setup.Name, Index);
 	}
 }
@@ -227,10 +251,12 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 
 	// Array of bits to mark which inputs to serialize or not
 	FNetBitArray InputsBitArray(Number);
+	FNetBitArray InputDecayBitArray(Number);
 
 	if (Ar.IsLoading())
 	{
 		Ar.SerializeBits(InputsBitArray.GetData(), Number);
+		Ar.SerializeBits(InputDecayBitArray.GetData(), Number);
 
 		InputValues.Reset(Number);
 		for (uint32 I = 0; I < Number; I++)
@@ -241,6 +267,7 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 			if (bHasNonZeroValue)
 			{
 				Value.Serialize(Ar, Map, bOutSuccess);
+				Value.SetApplyInputDecay(InputDecayBitArray.IsBitSet(I));
 			}
 			InputValues.EmplaceAt(I, Value);
 		}
@@ -253,9 +280,14 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 			if (InputValues[I].IsNonZero())
 			{
 				InputsBitArray.SetBit(I);
+				if (InputValues[I].ShouldApplyInputDecay())
+				{
+					InputDecayBitArray.SetBit(I);
+				}
 			}
 		}
 		Ar.SerializeBits(InputsBitArray.GetData(), Number);
+		Ar.SerializeBits(InputDecayBitArray.GetData(), Number);
 
 		for (uint32 I = 0; I < Number; I++)
 		{
@@ -298,6 +330,13 @@ void FModuleInputContainer::Merge(const FModuleInputContainer& From)
 	}
 }
 
+void FModuleInputContainer::Decay(const float DecayAmount)
+{
+	for (int I = 0; I < InputValues.Num(); I++)
+	{
+		InputValues[I].Decay(DecayAmount);
+	}
+}
 
 void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InValue)
 {

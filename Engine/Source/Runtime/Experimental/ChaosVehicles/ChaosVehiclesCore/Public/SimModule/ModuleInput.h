@@ -328,8 +328,14 @@ public:
 
 	void Merge(const FModuleInputValue& From);
 
+	void Decay(const float DecayAmount);
+
 	// Type sensitive debug stringify
 	FString ToString() const;
+
+	/** During physics resimulation, apply decay for this input while it's being extrapolated */
+	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
+	bool ShouldApplyInputDecay() { return  bApplyInputDecay; }
 
 protected:
 	void SetMagnitude(float NewSize);
@@ -339,6 +345,9 @@ protected:
 
 	UPROPERTY()
 	EModuleInputValueType ValueType = EModuleInputValueType::MBoolean;
+
+	UPROPERTY()
+	bool bApplyInputDecay;
 };
 
 // Supported getter specializations
@@ -473,6 +482,10 @@ struct CHAOSVEHICLESCORE_API FModuleInputSetup
 
 	UPROPERTY(EditAnywhere, Category = VehicleInput)
 	TSubclassOf<UDefaultModularVehicleInputModifier> InputModifierClass;
+
+	/** During physics resimulation, apply decay for this input while it's being extrapolated */
+	UPROPERTY(EditAnywhere, Category = VehicleInput)
+	bool bApplyInputDecay;
 };
 
 class CHAOSVEHICLESCORE_API FScopedModuleInputInitializer
@@ -547,6 +560,9 @@ public:
 	void Lerp(const FModuleInputContainer& Min, const FModuleInputContainer& Max, float Alpha);
 
 	void Merge(const FModuleInputContainer& From);
+
+	/**  Decay input during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
+	void Decay(const float DecayAmount);
 
 private:
 	UPROPERTY()

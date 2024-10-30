@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Chaos/SimCallbackObject.h"
+#include "Curves/CurveFloat.h"
 
 #include "NetworkPhysicsSettingsComponent.generated.h"
 
@@ -68,6 +69,7 @@ namespace PhysicsReplicationCVars
 		extern bool bAllowInputExtrapolation;
 		extern bool bValidateDataOnGameThread;
 		extern int32 RedundantInputs;
+		extern int32 RedundantRemoteInputs;
 		extern int32 RedundantStates;
 		extern bool bCompareStateToTriggerRewind;
 		extern bool bCompareInputToTriggerRewind;
@@ -251,7 +253,7 @@ struct FNetworkPhysicsSettingsResimulation
 {
 	FNetworkPhysicsSettingsResimulation()
 	: bOverrideResimulationErrorThreshold_DEPRECATED(0)
-	, ResimulationErrorThreshold_DEPRECATED(10.0f)
+	, ResimulationErrorThreshold_DEPRECATED(10)
 	{};
 
 	GENERATED_BODY()
@@ -265,7 +267,7 @@ struct FNetworkPhysicsSettingsResimulation
 	uint32 ResimulationErrorThreshold_DEPRECATED;
 
 	UE_DEPRECATED(5.5, "GetResimulationErrorThreshold has been renamed, please use GetResimulationErrorPositionThreshold.")
-	uint32 GetResimulationErrorThreshold(uint32 DefaultValue) { return GetResimulationErrorPositionThreshold(DefaultValue); }
+	uint32 GetResimulationErrorThreshold(uint32 DefaultValue) { return (uint32)FMath::CeilToInt(GetResimulationErrorPositionThreshold(DefaultValue)); }
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideResimulationErrorPositionThreshold : 1;
@@ -348,21 +350,36 @@ struct FNetworkPhysicsSettingsResimulation
 USTRUCT()
 struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 {
+	FNetworkPhysicsSettingsNetworkPhysicsComponent()
+	: InputDecayCurve()
+	{
+		InputDecayCurve.GetRichCurve()->AddKey(0.0f, 0.0f);
+		InputDecayCurve.GetRichCurve()->AddKey(0.5f, 1.0f);
+		InputDecayCurve.GetRichCurve()->AddKey(1.0f, 1.0f);
+	};
+
 	GENERATED_BODY()
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideRedundantInputs : 1;
-	// Overrides CVar: np2.Resim.RedundantInputs -- How many extra inputs to send with each unreliable network message, to account for packetloss.
+	// Overrides CVar: np2.Resim.RedundantInputs -- How many extra inputs to send with each unreliable network message, to account for packetloss. From owning client to server and server to owning client.
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideRedundantInputs"))
-	uint16 RedundantInputs = PhysicsReplicationCVars::ResimulationCVars::RedundantInputs;
-	const uint16 GetRedundantInputs() const { return bOverrideRedundantInputs ? RedundantInputs : PhysicsReplicationCVars::ResimulationCVars::RedundantInputs; }
+	uint16 RedundantInputs = (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantInputs;
+	const uint16 GetRedundantInputs() const { return bOverrideRedundantInputs ? RedundantInputs : (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantInputs; }
+
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
+	uint32 bOverrideRedundantRemoteInputs : 1;
+	// Overrides CVar: np2.Resim.RedundantRemoteInputs -- How many extra inputs to send with each unreliable network message, to account for packetloss. From Server to remote clients.
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideRedundantRemoteInputs"))
+	uint16 RedundantRemoteInputs = (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantRemoteInputs;
+	const uint16 GetRedundantRemoteInputs() const { return bOverrideRedundantRemoteInputs ? RedundantRemoteInputs : (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantRemoteInputs; }
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideRedundantStates : 1;
-	// Overrides CVar: np2.Resim.RedundantStates -- How many extra states to send with each unreliable network message, to account for packetloss.
+	// Overrides CVar: np2.Resim.RedundantStates -- How many extra states to send with each unreliable network message, to account for packetloss. From Server to remote clients.
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideRedundantStates"))
-	uint16 RedundantStates = PhysicsReplicationCVars::ResimulationCVars::RedundantStates;
-	const uint16 GetRedundantStates() const { return bOverrideRedundantStates ? RedundantStates : PhysicsReplicationCVars::ResimulationCVars::RedundantStates; }
+	uint16 RedundantStates = (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantStates;
+	const uint16 GetRedundantStates() const { return bOverrideRedundantStates ? RedundantStates : (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantStates; }
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideCompareStateToTriggerRewind : 1;
@@ -426,6 +443,13 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideApplySimProxyInputAtRuntime"))
 	bool bApplySimProxyInputAtRuntime = PhysicsReplicationCVars::ResimulationCVars::bApplySimProxyInputAtRuntime;
 	const bool GetApplySimProxyInputAtRuntime() const { return bOverrideApplySimProxyInputAtRuntime ? bApplySimProxyInputAtRuntime : PhysicsReplicationCVars::ResimulationCVars::bApplySimProxyInputAtRuntime; }
+
+	/* Curve for input decay during resimulation if input is being reused. 
+	* XAxis = Alpha value from 0.0 to 1.0 where 0 is the start of reusing input and 1 is the last time we will reuse the input this resimulation.
+	* YAxis = The Input Decay value from 0.0 to 1.0 (as a percentage where 1.0 = 100% decay) for the given Alpha. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (XAxisName="LerpAlpha", YAxisName="DecayValue"))
+	FRuntimeFloatCurve InputDecayCurve;
+	const FRuntimeFloatCurve& GetInputDecayCurve() const { return InputDecayCurve; }
 };
 
 /*
@@ -496,11 +520,12 @@ public:
 private:
 	FNetworkPhysicsSettingsComponentAsync* NetworkPhysicsSettings_Internal;
 
+
+	/* --- Static API --- */
+private:
 	// Game Thread map of settings component per actor
 	static TMap<AActor*, UNetworkPhysicsSettingsComponent*> ObjectToSettings_External;
 
-
-	/* --- Static API --- */
 public:
 	/** Get the settings component for a specified actor  */
 	static UNetworkPhysicsSettingsComponent* GetSettingsForActor(AActor* Owner);
@@ -537,6 +562,9 @@ struct FNetworkPhysicsSettingsAsyncInput : public Chaos::FSimCallbackInput
 class FNetworkPhysicsSettingsComponentAsync : public Chaos::TSimCallbackObject<FNetworkPhysicsSettingsAsyncInput>
 {
 public:
+	FNetworkPhysicsSettingsComponentAsync();
+	~FNetworkPhysicsSettingsComponentAsync() {};
+
 	virtual void OnPreSimulate_Internal() override;
 
 private:

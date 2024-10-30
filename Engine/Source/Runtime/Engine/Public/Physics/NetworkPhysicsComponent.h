@@ -395,6 +395,27 @@ struct TStructOpsTypeTraits<FNetworkPhysicsRewindDataInputProxy> : public TStruc
 };
 
 /**
+ * Struct suitable for use as a replicated property to replicate input rewind history
+ */
+USTRUCT()
+struct FNetworkPhysicsRewindDataRemoteInputProxy : public FNetworkPhysicsRewindDataProxy
+{
+	GENERATED_BODY()
+		
+	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+};
+
+template<>
+struct TStructOpsTypeTraits<FNetworkPhysicsRewindDataRemoteInputProxy> : public TStructOpsTypeTraitsBase2<FNetworkPhysicsRewindDataRemoteInputProxy>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithIdenticalViaEquality = true
+	};
+};
+
+/**
  * Struct suitable for use as a replicated property to replicate state rewind history
  */
 USTRUCT()
@@ -790,17 +811,25 @@ protected :
 	UPROPERTY(Transient)
 	FNetworkPhysicsRewindDataImportantStateProxy ReplicatedImportantState;
 
-	// repnotify for the inputs on the client
+	// repnotify for inputs on owner client
 	UFUNCTION()
 	ENGINE_API void OnRep_SetReplicatedInputs();
+
+	// repnotify for inputs on remote clients
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedRemoteInputs();
 
 	// repnotify for the states on the client
 	UFUNCTION()
 	ENGINE_API void OnRep_SetReplicatedStates();
 
-	// replicated physics inputs
+	// replicated physics inputs for owner client
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedInputs)
 	FNetworkPhysicsRewindDataInputProxy ReplicatedInputs;
+
+	// replicated physics inputs for remote clients
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedRemoteInputs)
+	FNetworkPhysicsRewindDataRemoteInputProxy ReplicatedRemoteInputs;
 
 	// replicated physics states 
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStates)
@@ -816,16 +845,24 @@ private:
 	/** Setup data type and history in async input and trigger the creation of data history in the async component */
 	ENGINE_API void CreateAsyncDataHistory();
 
-	/** Set number of inputs to send over the network with each message, clamped to 1 as minimum */
-	void SetNumberOfInputsToNetwork(uint16 RedundantInputs)
+	/** Set number of inputs to send over the network with each message, clamped to 1 as minimum 
+	* From owning client to server and server to owning client. */
+	void SetNumberOfInputsToNetwork(uint16 NumInputs)
 	{
-		InputsToNetwork = FMath::Max((uint16)(1 + RedundantInputs), (uint16)1);
+		InputsToNetwork = FMath::Max((uint16)(NumInputs), (uint16)1);
+	}
+
+	/** Set number of inputs to send over the network with each message, clamped to 1 as minimum.
+	* From server to remote clients. */
+	void SetNumberOfRemoteInputsToNetwork(uint16 NumInputs)
+	{
+		InputsToNetworkRemote = FMath::Max((uint16)(NumInputs), (uint16)1);
 	}
 
 	/** Set number of states to send over the network with each message, clamped to 1 as minimum */
-	void SetNumberOfStatesToNetwork(uint16 RedundantStates)
+	void SetNumberOfStatesToNetwork(uint16 NumInputs)
 	{
-		StatesToNetwork = FMath::Max((uint16)(1 + RedundantStates), (uint16)1);
+		StatesToNetwork = FMath::Max((uint16)(NumInputs), (uint16)1);
 	}
 
 public:
@@ -843,6 +880,7 @@ private:
 
 	friend FNetworkPhysicsCallback;
 	friend struct FNetworkPhysicsRewindDataInputProxy;
+	friend struct FNetworkPhysicsRewindDataRemoteInputProxy;
 	friend struct FNetworkPhysicsRewindDataStateProxy;
 	friend struct FNetworkPhysicsRewindDataImportantInputProxy;
 	friend struct FNetworkPhysicsRewindDataImportantStateProxy;
@@ -862,10 +900,13 @@ private:
 	// Helper for the creation of state data and history with correct derived type
 	TUniquePtr<FNetworkPhysicsDataHelper> StateHelper;
 
-	// Send last N number of inputs each replication call to patch up holes due to packet loss
+	// Send last N number of inputs each replication call from owning client to server and server to owning client
 	uint16 InputsToNetwork = 3;
 
-	// Send last N number of states each replication call to patch up holes due to packet loss
+	// Send last N number of inputs each replication call from server to remote clients
+	uint16 InputsToNetworkRemote = 2;
+
+	// Send last N number of states each replication call from server to remote clients
 	uint16 StatesToNetwork = 1;
 
 	// Actor component that will be used to fill the histories
@@ -989,6 +1030,9 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* Hi
 	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork);
 	ReplicatedInputs.Owner = this;
 
+	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetworkRemote);
+	ReplicatedRemoteInputs.Owner = this;
+
 	ReplicatedStates.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::StatesType>>(StatesToNetwork);
 	ReplicatedStates.Owner = this;
 
@@ -1010,6 +1054,9 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* H
 
 	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork);
 	ReplicatedInputs.Owner = this;
+
+	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetworkRemote);
+	ReplicatedRemoteInputs.Owner = this;
 
 	ReplicatedImportantInput.History = MakeUnique<TNetRewindHistory<InputsType>>(1);
 	ReplicatedImportantInput.Owner = this;
