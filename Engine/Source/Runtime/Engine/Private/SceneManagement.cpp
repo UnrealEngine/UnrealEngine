@@ -465,7 +465,19 @@ FMeshElementCollector::~FMeshElementCollector()
 	MaterialProxiesToDelete.Empty();
 }
 
-void FMeshElementCollector::SetPrimitive(const FPrimitiveSceneProxy* InPrimitiveSceneProxy, FHitProxyId DefaultHitProxyId)
+FPrimitiveDrawInterface* FMeshElementCollector::GetPDI(int32 ViewIndex)
+{
+	return SimpleElementCollectors[ViewIndex];
+}
+
+#if UE_ENABLE_DEBUG_DRAWING
+FPrimitiveDrawInterface* FMeshElementCollector::GetDebugPDI(int32 ViewIndex)
+{
+	return DebugSimpleElementCollectors[ViewIndex];
+}
+#endif
+
+void FMeshElementCollector::SetPrimitive(const FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FHitProxyId& DefaultHitProxyId)
 {
 	check(InPrimitiveSceneProxy);
 	PrimitiveSceneProxy = InPrimitiveSceneProxy;
