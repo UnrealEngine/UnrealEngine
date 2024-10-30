@@ -600,6 +600,9 @@ private:
 	/** Whether the level will force trash its packages in CleanupLevel (including object packages of objects outered to the level) (editor-only) */
 	uint8										bForcePackageTrashingAtCleanup:1;
 #endif
+
+	/** Whether the level owns it's MapBuildData and associated resources and must release them (LevelInstance will use their owner level MapBuildData) */
+	uint8										bIsMapBuildDataOwner:1;
 	
 public:
 	/** The below variables are used temporarily while making a level visible.				*/

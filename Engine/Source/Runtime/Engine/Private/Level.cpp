@@ -448,6 +448,7 @@ ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 	IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
 	CurrentActorIndexForIncrementalUpdate = 0;
 	CurrentActorIndexForUnregisterComponents = 0;
+	bIsMapBuildDataOwner = true;
 }
 
 void ULevel::Initialize(const FURL& InURL)
@@ -3363,6 +3364,7 @@ void ULevel::OnLevelLoaded()
 	if (ULevel* OwningLevel = ULevelInstanceSubsystem::GetOwningLevel(this, true))
 	{
 		MapBuildData = OwningLevel->MapBuildData;
+		bIsMapBuildDataOwner = (OwningLevel == this);
 	}
 
 	// 1. Cook commandlet does it's own UWorldPartition::Initialize call in FWorldPartitionCookPackageSplitter::GetGenerateList
@@ -3817,7 +3819,7 @@ UPackage* ULevel::CreateMapBuildDataPackage() const
 
 bool ULevel::IsMapBuildDataOwner() const
 {
-	return ULevelInstanceSubsystem::GetOwningLevel(this, true) == this;
+	return bIsMapBuildDataOwner;
 }
 
 UMapBuildDataRegistry* ULevel::GetOrCreateMapBuildData()
@@ -3847,6 +3849,7 @@ UMapBuildDataRegistry* ULevel::GetOrCreateMapBuildData()
 			if (ULevelInstanceSubsystem::GetOwningLevel(Level, true) == this)
 			{
 				Level->MapBuildData = MapBuildData;
+				Level->bIsMapBuildDataOwner = false;
 			}
 		}
 		MarkPackageDirty();
