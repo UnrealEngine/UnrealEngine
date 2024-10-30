@@ -627,7 +627,7 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 
 	// this is inefficient for structs... but it papers over some
 	// problematic identical implementations. We will improve it
-	bool bMatchesDefault = DefaultContainer != nullptr;
+	bool bMatchesDefault = DefaultContainer != nullptr && IsDeltaEncoding();
 	for (int32 Idx = 0; Idx < Property->ArrayDim && bMatchesDefault; ++Idx)
 	{
 		const void* Value = Property->ContainerPtrToValuePtr<void>(Container, Idx);
@@ -951,6 +951,11 @@ TArray<uint8> FJsonStringifyImpl::StructuredDataToJson(const UObject* Object, in
 	return StructuredData.ToJson();
 }
 #endif // WITH_TEXT_ARCHIVE_SUPPORT
+
+bool FJsonStringifyImpl::IsDeltaEncoding() const
+{
+	return !EnumHasAnyFlags(WriteOptions.Flags, EJsonStringifyFlags::DisableDeltaEncoding);
+}
 
 FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, TFunctionRef<void()> Prefix)
 	: Owner(To)

@@ -67,6 +67,8 @@ private:
 	TArray<uint8> StructuredDataToJson(const UObject* Object, int32 InitialIndentLevel);
 #endif// WITH_TEXT_ARCHIVE_SUPPORT
 
+	bool IsDeltaEncoding() const;
+
 	const FJsonStringifyOptions& WriteOptions;
 
 	TArray<uint8> Result;

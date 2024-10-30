@@ -16,6 +16,8 @@ enum class EJsonStringifyFlags : uint8
 	Default = 0,
 	/** Filters editor only data such that it is not written to the Json */
 	FilterEditorOnlyData = 1 << 1,
+	/** Disables delta encoding such that all properties are encoded in the Json, rather than only changes from the objects' archetypes */
+	DisableDeltaEncoding = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EJsonStringifyFlags);
 
