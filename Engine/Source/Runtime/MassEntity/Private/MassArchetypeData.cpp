@@ -55,7 +55,7 @@ bool FMassArchetypeData::HasFragmentType(const UScriptStruct* FragmentType) cons
 	return (FragmentType && CompositionDescriptor.Fragments.Contains(*FragmentType));
 }
 
-void FMassArchetypeData::Initialize(const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion)
+void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion)
 {
 	if (!ensureMsgf(Chunks.Num() == 0, TEXT("Trying to re-initialize non-empty Mass Archetype is not supported")))
 	{
@@ -68,7 +68,7 @@ void FMassArchetypeData::Initialize(const FMassArchetypeCompositionDescriptor& I
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 	CompositionDescriptor.Fragments = InCompositionDescriptor.Fragments;
-	ConfigureFragments();
+	ConfigureFragments(EntityManager);
 
 	// Tags
 	CompositionDescriptor.Tags = InCompositionDescriptor.Tags;
@@ -91,7 +91,7 @@ void FMassArchetypeData::Initialize(const FMassArchetypeCompositionDescriptor& I
 	EntityListOffsetWithinChunk = 0;
 }
 
-void FMassArchetypeData::InitializeWithSimilar(const FMassArchetypeData& BaseArchetype, FMassArchetypeCompositionDescriptor&& NewComposition, const uint32 ArchetypeDataVersion)
+void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype, FMassArchetypeCompositionDescriptor&& NewComposition, const uint32 ArchetypeDataVersion)
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
@@ -101,7 +101,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassArchetypeData& BaseArc
 	CompositionDescriptor = MoveTemp(NewComposition);
 	if (CompositionDescriptor.Fragments != BaseArchetype.GetCompositionDescriptor().Fragments)
 	{
-		ConfigureFragments();
+		ConfigureFragments(EntityManager);
 	}
 	else
 	{
@@ -115,7 +115,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassArchetypeData& BaseArc
 	EntityListOffsetWithinChunk = 0;
 }
 
-void FMassArchetypeData::ConfigureFragments()
+void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityManager)
 {
 	TArray<const UScriptStruct*, TInlineAllocator<16>> SortedFragmentList;
 	CompositionDescriptor.Fragments.ExportTypes(SortedFragmentList);
