@@ -19,6 +19,7 @@
 #include "UObject/UObjectIterator.h"
 #include "binkplugin_ue4.h"
 #include "egttypes.h"
+#include "RectLightTexture.h"
 
 //#include "Media/Public/IMediaEventSink.h" //For EMediaEvent
 
@@ -618,7 +619,7 @@ void UBinkMediaPlayer::Tick(float DeltaTime)
 	}
 }
 
-void UBinkMediaPlayer::UpdateTexture(FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr) 
+void UBinkMediaPlayer::UpdateTexture(const UTexture *tex, FRHICommandListImmediate &RHICmdList, FTextureRHIRef ref, void *nativePtr, int width, int height, bool isEditor, bool tonemap, int output_nits, float alpha, bool srgb_decode, bool is_hdr) 
 {
 	check(IsInRenderingThread());
 
@@ -630,6 +631,13 @@ void UBinkMediaPlayer::UpdateTexture(FRHICommandListImmediate &RHICmdList, FText
 		BinkPluginSetRenderTargetFormat(bnk, is_hdr ? 1 : 0);
 		BinkPluginScheduleToTexture(bnk, BinkDestinationUpperLeft.X, BinkDestinationUpperLeft.Y, BinkDestinationLowerRight.X, BinkDestinationLowerRight.Y, 0, ref.GetReference(), width, height);
 		BinkActiveTextureRefs.Push(ref);
+
+		// Update rect-lights with this texture
+		if (tex)
+		{
+			// Lock/Enqueue rect atlas refresh if that texture is used by a rect. light
+			RectLightAtlas::FAtlasTextureInvalidationScope InvalidationScope(tex);
+		}
 	}
 }
 
@@ -656,6 +664,7 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 	struct parms_t 
 	{
 		UBinkMediaPlayer *player;
+		UTexture* tex;
 		FTextureRHIRef ref;
 		void *native;
 		int width, height;
@@ -664,10 +673,10 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 		bool hdr;
 		int out_nits;
 		float alpha;
-	} parms = { this, ref, native, width, height, tonemap, srgb_decode, hdr, out_nits, alpha };
+	} parms = { this, texture, ref, native, width, height, tonemap, srgb_decode, hdr, out_nits, alpha };
 	ENQUEUE_RENDER_COMMAND(BinkMediaPlayer_Draw)([parms](FRHICommandListImmediate& RHICmdList) 
 	{ 
-		parms.player->UpdateTexture(RHICmdList, parms.ref, parms.native, parms.width, parms.height, false, parms.tonemap, parms.out_nits, parms.alpha, parms.srgb_decode, parms.hdr);
+		parms.player->UpdateTexture(parms.tex, RHICmdList, parms.ref, parms.native, parms.width, parms.height, false, parms.tonemap, parms.out_nits, parms.alpha, parms.srgb_decode, parms.hdr);
 	});
 }
 

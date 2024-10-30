@@ -34,7 +34,7 @@ struct FBinkMediaPlayerEditorTexture : public FTickableGameObject
 				return;
 			}
 
-			MediaPlayer->UpdateTexture(RHICmdList, tex, tex->GetNativeResource(), tex->GetSizeX(), tex->GetSizeY(), true, true, 80, 1, false, false);
+			MediaPlayer->UpdateTexture(NULL, RHICmdList, tex, tex->GetNativeResource(), tex->GetSizeX(), tex->GetSizeY(), true, true, 80, 1, false, false);
 		});
 	}
 	

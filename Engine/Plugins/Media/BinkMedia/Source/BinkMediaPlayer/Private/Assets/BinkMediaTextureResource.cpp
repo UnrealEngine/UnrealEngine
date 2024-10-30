@@ -101,7 +101,7 @@ void FBinkMediaTextureResource::UpdateDeferredResource(FRHICommandListImmediate&
 	uint32 width = tex->GetSizeX();
 	uint32 height = tex->GetSizeY();
 	bool is_hdr = PixelFormat != PF_B8G8R8A8;
-	Player->UpdateTexture(RHICmdList, tex, tex->GetNativeResource(), width, height, false, Owner->Tonemap, Owner->OutputNits, Owner->Alpha, Owner->DecodeSRGB, is_hdr);
+	Player->UpdateTexture(Owner, RHICmdList, tex, tex->GetNativeResource(), width, height, false, Owner->Tonemap, Owner->OutputNits, Owner->Alpha, Owner->DecodeSRGB, is_hdr);
 }
 
 void FBinkMediaTextureResource::Clear() 

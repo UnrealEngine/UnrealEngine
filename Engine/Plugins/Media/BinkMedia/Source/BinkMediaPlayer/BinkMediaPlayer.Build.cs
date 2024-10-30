@@ -15,12 +15,15 @@ public class BinkMediaPlayer : ModuleRules
 		PublicDependencyModuleNames.Add("CoreUObject");
 		PublicDependencyModuleNames.Add("Engine");
 		PublicDependencyModuleNames.Add("InputCore");
-		PublicDependencyModuleNames.Add("RenderCore");
-		PublicDependencyModuleNames.Add("RHI");
 		PublicDependencyModuleNames.Add("MoviePlayer");
 		//PublicDependencyModuleNames.Add("MediaAssets");
 		PublicDependencyModuleNames.Add("Projects");
 		//PublicDependencyModuleNames.Add("PixelStreaming");
+
+		PrivateDependencyModuleNames.Add("RenderCore");
+		PrivateDependencyModuleNames.Add("RHI");
+		//PrivateDependencyModuleNames.Add("ColorManagement");
+		PrivateDependencyModuleNames.Add("Renderer");
 		
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "BinkMediaPlayerSDK");
 		
