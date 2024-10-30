@@ -40,6 +40,7 @@ public:
 	//provide all our needed combined status information in 1 struct
 	struct FCombinedProgress
 	{
+		float BackgroundDownloadProgressPercent = 0.0f;
 		float ProgressPercent = 0.0f;
 		ECombinedBundleStatus CombinedStatus = ECombinedBundleStatus::Unknown;
 		EInstallBundlePauseFlags CombinedPauseFlags = EInstallBundlePauseFlags::None;
@@ -81,6 +82,7 @@ private:
 	INSTALLBUNDLEMANAGER_API void OnBundleInstallPauseChanged(FInstallBundlePauseInfo PauseInfo);
 	
 	INSTALLBUNDLEMANAGER_API float GetCombinedProgressPercent() const;
+	INSTALLBUNDLEMANAGER_API float GetBackgroundDownloadProgressPercent() const;
 	
 private:
 	//All bundles we need including pre-reqs

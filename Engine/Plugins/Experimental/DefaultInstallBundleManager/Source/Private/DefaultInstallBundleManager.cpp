@@ -3916,17 +3916,20 @@ TOptional<FInstallBundleProgress> FDefaultInstallBundleManager::GetBundleProgres
 			const float SourceWeight = BundleSources.FindChecked(Pair.Key)->GetSourceWeight();
 			check(SourceWeight > 0.0f);
 			TotalWeight += SourceWeight;
+			CombinedStatus->BackgroundDownload_Percent += SourceWeight * Pair.Value.BackgroundDownload_Percent;
 			CombinedStatus->Install_Percent += SourceWeight * Pair.Value.Install_Percent;
 		}
 
 		check(TotalWeight >= 0.0f);
 		if (TotalWeight > 0.0f)
 		{
+			CombinedStatus->BackgroundDownload_Percent /= TotalWeight;
 			CombinedStatus->Install_Percent /= TotalWeight;
 		}
 	}
 	else if (State > EContentRequestState::UpdatingBundleSources && Request->Result == EInstallBundleResult::OK)
 	{
+		CombinedStatus->BackgroundDownload_Percent = 1.0f;
 		CombinedStatus->Install_Percent = 1.0f;
 	}
 

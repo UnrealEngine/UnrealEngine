@@ -395,6 +395,7 @@ struct FInstallBundleSourceProgress
 {
 	FName BundleName;
 
+	float BackgroundDownload_Percent = 0;
 	float Install_Percent = 0;
 };
 

@@ -38,6 +38,7 @@ struct FInstallBundleProgress
 
 	EInstallBundlePauseFlags PauseFlags = EInstallBundlePauseFlags::None;
 
+	float BackgroundDownload_Percent = 0;
 	float Install_Percent = 0;
 
 	float Finishing_Percent = 0;
