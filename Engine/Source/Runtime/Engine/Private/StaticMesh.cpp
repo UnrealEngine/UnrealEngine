@@ -13,6 +13,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/CollisionProfile.h"
 #include "Math/ScaleRotationTranslationMatrix.h"
+#include "Serialization/MemoryReader.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/EditorObjectVersion.h"
 #include "PhysicsEngine/BoxElem.h"
