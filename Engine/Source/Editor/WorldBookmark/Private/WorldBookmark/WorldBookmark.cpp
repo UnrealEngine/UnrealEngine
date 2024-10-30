@@ -68,6 +68,12 @@ void UWorldBookmark::OverridePerObjectConfigSection(FString& SectionName)
 	SectionName = FString::Printf(TEXT("WorldBookmark %s"), *BookmarkGuid.ToString());
 }
 
+FName UWorldBookmark::GetWorldNameAssetTag()
+{
+	static const FName NAME_WorldName = "WorldName";
+	return NAME_WorldName;
+}
+
 void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -80,8 +86,7 @@ void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 			FSoftObjectPath WorldPath = FSoftObjectPath(World.ToString());
 			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldPath);
 
-			static const FName NAME_BookmarkWorld = "WorldName";
-			Context.AddTag(FAssetRegistryTag(NAME_BookmarkWorld, WorldPath.ToString(), FAssetRegistryTag::TT_Hidden));
+			Context.AddTag(FAssetRegistryTag(GetWorldNameAssetTag(), WorldPath.ToString(), FAssetRegistryTag::TT_Hidden));
 		}
 	}
 }

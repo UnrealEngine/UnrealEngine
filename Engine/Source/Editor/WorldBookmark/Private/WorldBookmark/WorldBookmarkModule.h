@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 
@@ -30,6 +31,10 @@ private:
 	void RegisterWorldBookmarkBrowserTab(TSharedPtr<FTabManager> InTabManager);
 	TSharedRef<SDockTab> SpawnWorldBookmarkBrowserTab(const FSpawnTabArgs& Args);
 	TSharedRef<SWidget> CreateWorldBookmarkBrowser();
+
+	void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
+
+	FDelegateHandle OnAddExtraObjectsToDeleteDelegateHandle;
 
 	TArray<FName> ClassesToUnregisterOnShutdown;
 };

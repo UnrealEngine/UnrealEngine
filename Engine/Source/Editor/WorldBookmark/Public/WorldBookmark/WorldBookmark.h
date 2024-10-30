@@ -39,6 +39,9 @@ class UWorldBookmark : public UObject
 	/** Store the last time that bookmark was loaded, in UTC. */
 	void SetUserLastLoadedTimeStampUTC(const FDateTime& InLastLoadedTimeStampUTC);
 
+    /** Get the asset registry tag used to store the matching world's name. */
+	static FName GetWorldNameAssetTag();
+
 private:
 	friend class FWorldBookmarkDetailsCustomization;
 
