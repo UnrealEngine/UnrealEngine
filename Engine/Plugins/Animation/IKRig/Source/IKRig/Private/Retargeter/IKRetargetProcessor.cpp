@@ -936,6 +936,10 @@ void FChainRetargeterIK::DecodePose(
 	const float DeltaTime,
     const TArray<FTransform>& InGlobalPose)
 {
+	//
+	// calculate ROTATION of IK goal ...
+	//
+	
 	// apply delta rotation from input
 	const FQuat DeltaRotation = Source.CurrentEndRotation * Source.InitialEndRotation.Inverse();
 	FQuat GoalRotation = DeltaRotation * Target.InitialEndRotation;
@@ -943,8 +947,16 @@ void FChainRetargeterIK::DecodePose(
 	// apply static rotation offset in the local space of the foot
 	GoalRotation = GoalRotation * Settings.StaticRotationOffset.Quaternion();
 
+	// blend to source rotation
+	const float BlendToSourceRotation = Settings.BlendToSource * Settings.BlendToSourceRotation;
+	if (BlendToSourceRotation > KINDA_SMALL_NUMBER)
+	{
+		GoalRotation = FQuat::FastLerp(GoalRotation, Source.CurrentEndRotation, BlendToSourceRotation);
+		GoalRotation.Normalize();
+	}
+
 	//
-	// calculate position of IK goal ...
+	// calculate POSITION of IK goal ...
 	//
 	
 	// set position to length-scaled direction from source limb
@@ -954,10 +966,11 @@ void FChainRetargeterIK::DecodePose(
 	FVector GoalPosition = Start + (Source.CurrentEndDirectionNormalized * Target.InitialLength);
 
 	// blend to source location
-	if (Settings.BlendToSource > KINDA_SMALL_NUMBER)
+	const float BlendToSourceTranslation = Settings.BlendToSource * Settings.BlendToSourceTranslation;
+	if (BlendToSourceTranslation > KINDA_SMALL_NUMBER)
 	{
 		const FVector RootModification = RootRetargeter.Target.RootTranslationDelta * RootRetargeter.Settings.GetAffectIKWeightVector();
-		const FVector Weight = Settings.BlendToSource * Settings.BlendToSourceWeights;
+		const FVector Weight = BlendToSourceTranslation * Settings.BlendToSourceWeights;
 		const FVector SourceLocation = Source.CurrentEndPosition + RootModification;
 		GoalPosition.X = FMath::Lerp(GoalPosition.X, SourceLocation.X, Weight.X);
 		GoalPosition.Y = FMath::Lerp(GoalPosition.Y, SourceLocation.Y, Weight.Y);

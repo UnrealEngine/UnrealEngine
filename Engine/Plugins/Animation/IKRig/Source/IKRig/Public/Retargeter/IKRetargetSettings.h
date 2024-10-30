@@ -119,11 +119,23 @@ struct IKRIG_API FTargetChainIKSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Adjustments")
 	bool EnableIK = true;
 
-	/** Range 0 to 1. Default 0. Blends IK goal position from retargeted location (0) to source bone location (1).
+	/** Range 0 to 1. Default 0. Blends IK goal transform from retargeted transform (0) to source bone transform (1).
+	*  At 0 the goal is placed at the retargeted location and rotation.
+	*  At 1 the goal is placed at the location and rotation of the source chain's end bone. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Adjustments", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float BlendToSource = 0.0f;
+
+	/** Range 0 to 1. Default 1. Blends the translational component of BlendToSource on/off.
 	*  At 0 the goal is placed at the retargeted location.
 	*  At 1 the goal is placed at the location of the source chain's end bone. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Adjustments", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float BlendToSource = 0.0f;
+	float BlendToSourceTranslation = 1.0f;
+
+	/** Range 0 to 1. Default 0. Blends the rotational component of BlendToSource on/off.
+	*  At 0 the goal is oriented to the retargeted rotation.
+	*  At 1 the goal is oriented to the source chain's end bone rotation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Adjustments", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float BlendToSourceRotation = 0.0f;
 	
 	/** Range 0 to 1. Default 1. Weight each axis separately when using Blend To Source.
 	*  At 0 the goal is placed at the retargeted location.
