@@ -933,56 +933,92 @@ ByteAddressBuffer InRestPointToCurveBuffer;
 StructuredBuffer<float4> InDeformedOffsetBuffer;
 RWByteAddressBuffer OutDeformedBuffer;
 
+float3 ReadCachePosition(uint InCachePointIndex)
+{
+	const uint Index3 = InCachePointIndex * 3;
+	const float3 InPosition0 = float3(
+		InPosition0Buffer[Index3],
+		InPosition0Buffer[Index3+1],
+		InPosition0Buffer[Index3+2]);
+	
+	const float3 InPosition1 = float3(
+		InPosition1Buffer[Index3],
+		InPosition1Buffer[Index3+1],
+		InPosition1Buffer[Index3+2]);
+	return lerp(InPosition0, InPosition1, InterpolationFactor);
+}
+
+float ReadCacheRadius(uint InCachePointIndex)
+{
+	return lerp(InRadius0Buffer[InCachePointIndex], InRadius1Buffer[InCachePointIndex], InterpolationFactor);
+}
+
 [numthreads(GROUP_SIZE, 1, 1)]
 void MainCS(uint DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint RestPointIndex = DispatchThreadId;
-	const uint CurveIndex = ReadHairPointToCurveIndex(InRestPointToCurveBuffer, RestPointIndex);
-	const FHairCurve Curve = ReadHairCurve(InRestCurveBuffer, CurveIndex);
-
-	const bool bIsEndPoint = RestPointIndex == (Curve.PointIndex + Curve.PointCount - 1);
-	if (bHasAddedControlPoint && bIsEndPoint)
-	{
-		return; // By pass update of the last point
-	}
-
-	// Make the assumption that there is no clamped curve data.
-	// One extra point per curve.
-	const uint NumAddedPoints = bHasAddedControlPoint ? CurveIndex : 0;
-
-	const uint CachePointIndex = RestPointIndex - NumAddedPoints;
-	if (CachePointIndex >= CachePointCount)
+	if (RestPointIndex >= PointCount)
 	{
 		return;
 	}
-	
-	FHairControlPoint CP = ReadHairControlPoint(InRestPositionBuffer, RestPointIndex, float3(0, 0, 0)/*Offset*/, 1/*Radius*/, 1/*RootScale*/, 1/*TipScale*/);
 
-	// Position
-	{
-		const uint Index3 = CachePointIndex * 3;
-		const float3 InPosition0 = float3(
-			InPosition0Buffer[Index3],
-			InPosition0Buffer[Index3+1],
-			InPosition0Buffer[Index3+2]);
-	
-		const float3 InPosition1 = float3(
-			InPosition1Buffer[Index3],
-			InPosition1Buffer[Index3+1],
-			InPosition1Buffer[Index3+2]);
-
-		CP.Position = lerp(InPosition0, InPosition1, InterpolationFactor);
-	}
-
-	// Radius
-	if (bHasRadiusData == 1)
-	{
-		CP.WorldRadius = lerp(InRadius0Buffer[CachePointIndex], InRadius1Buffer[CachePointIndex], InterpolationFactor);
-	}
-
+	const uint CurveIndex = ReadHairPointToCurveIndex(InRestPointToCurveBuffer, RestPointIndex);
+	const FHairCurve Curve = ReadHairCurve(InRestCurveBuffer, CurveIndex);
 	const float3 DeformedPositionOffset = ReadRenPositionOffset(InDeformedOffsetBuffer, InstanceRegisteredIndex);
 
-	WriteHairControlPointPosition(OutDeformedBuffer, RestPointIndex, CP, DeformedPositionOffset, MaxHairRadius);
+	// Cache data does not contain extra CP at the end of each curve when UseTriangleStrip geometry is used.
+	// This is because the cache data are directly serialized in to the asset, and needs to be independent of this project settings.
+	// To account for this, we remap the rest position to the cache data. The added CP is set to the last point curve point available in the cache. 
+	// This ensures that the guide cache and the strands cache produce valid results
+	uint CachePointIndex = CachePointCount;
+	bool bExtendedPosition = false;
+	if (bHasAddedControlPoint)
+	{
+		// Make the assumption that there is no clamped curve data.
+		// One extra point per curve.
+		const bool bIsEndPoint = RestPointIndex == (Curve.PointIndex + Curve.PointCount - 1);
+		if (bIsEndPoint)
+		{
+			const uint NumAddedPoints  = CurveIndex + 1; // 1 CP for each curve + 1 CP for this last point
+			CachePointIndex = RestPointIndex - NumAddedPoints;
+			bExtendedPosition = Curve.PointCount > 1 && CachePointIndex > 0; // If this is the last point, we need to shift it slightly so that normal computation are correct, otherwise the shader of the last visible CP will be incorrect
+		}
+		else
+		{
+			const uint NumAddedPoints = CurveIndex; // 1 CP for each curve
+			CachePointIndex = RestPointIndex - NumAddedPoints;
+		}
+	}
+	else
+	{
+		CachePointIndex = RestPointIndex;
+	}
+
+	if (CachePointIndex < CachePointCount)
+	{
+		FHairControlPoint CP = ReadHairControlPoint(InRestPositionBuffer, RestPointIndex, float3(0, 0, 0)/*Offset*/, 1/*Radius*/, 1/*RootScale*/, 1/*TipScale*/);
+
+		// Position
+		if (bExtendedPosition)
+		{
+			const int CachePointIndex0 = CachePointIndex-1;
+			const int CachePointIndex1 = CachePointIndex;
+			float3 P0 = ReadCachePosition(CachePointIndex0);
+			float3 P1 = ReadCachePosition(CachePointIndex1);
+			CP.Position = (P1 - P0) * 0.1f + P1;
+		}
+		else
+		{
+			CP.Position = ReadCachePosition(CachePointIndex);
+		}
+
+		// Radius
+		if (bHasRadiusData == 1)
+		{
+			CP.WorldRadius = ReadCacheRadius(CachePointIndex);
+		}
+		WriteHairControlPointPosition(OutDeformedBuffer, RestPointIndex, CP, DeformedPositionOffset, MaxHairRadius);
+	}
 }
 
 #endif // SHADER_GROOMCACHE_UPDATE

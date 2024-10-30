@@ -234,6 +234,8 @@ class FGroomCacheUpdatePassCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, InstanceRegisteredIndex)
+		SHADER_PARAMETER(uint32, PointCount)
+		SHADER_PARAMETER(uint32, CurveCount)
 		SHADER_PARAMETER(uint32, CachePointCount)
 		SHADER_PARAMETER(uint32, bHasRadiusData)
 		SHADER_PARAMETER(uint32, bHasAddedControlPoint)
@@ -282,10 +284,15 @@ void AddGroomCacheUpdatePass(
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddGroomCacheUpdatePass);
 
 	if (PointCount == 0 || !CacheResources0.PositionBuffer || !CacheResources1.PositionBuffer) return;
+	
+	// Retrive the cache point count from the SRV.
+	const uint32 CachePointCount = CacheResources0.PositionBuffer->GetParent() ? CacheResources0.PositionBuffer->GetParent()->Desc.NumElements / 3u : PointCount;
 
 	FGroomCacheUpdatePassCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGroomCacheUpdatePassCS::FParameters>();
 	Parameters->InstanceRegisteredIndex = InstanceRegisteredIndex;
-	Parameters->CachePointCount = PointCount;
+	Parameters->PointCount = PointCount;
+	Parameters->CurveCount = CurveCount;
+	Parameters->CachePointCount = CachePointCount;
 	Parameters->InPosition0Buffer = CacheResources0.PositionBuffer;
 	Parameters->InPosition1Buffer = CacheResources1.PositionBuffer;
 	Parameters->InRadius0Buffer = CacheResources0.RadiusBuffer;
