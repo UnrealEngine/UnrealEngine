@@ -399,7 +399,7 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 			}
 
 			// Only partition splines if they are spatially loaded & not editor only
-			if (SplineActor->ShouldPartitionSpline())
+			if (!SplineActor->ShouldPartitionSpline())
 			{
 				continue;
 			}
