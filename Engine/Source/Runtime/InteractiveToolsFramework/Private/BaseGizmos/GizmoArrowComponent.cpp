@@ -3,10 +3,11 @@
 #include "BaseGizmos/GizmoArrowComponent.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoViewContext.h"
+#include "MeshElementCollector.h"
 #include "PrimitiveSceneProxy.h"
 #include "Materials/Material.h"
 #include "MaterialShared.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoArrowComponent)
 

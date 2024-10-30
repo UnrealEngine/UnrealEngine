@@ -7,8 +7,9 @@
 #if UE_ENABLE_DEBUG_DRAWING
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "MeshElementCollector.h"
 #include "Debug/DebugDrawService.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavTestRenderingComponent)

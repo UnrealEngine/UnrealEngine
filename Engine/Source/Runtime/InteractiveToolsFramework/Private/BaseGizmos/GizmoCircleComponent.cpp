@@ -4,8 +4,9 @@
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoViewContext.h"
+#include "MeshElementCollector.h"
 #include "PrimitiveSceneProxy.h"
-#include "SceneManagement.h" // FMeshElementCollector, FPrimitiveDrawInterface
+#include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoCircleComponent)
 

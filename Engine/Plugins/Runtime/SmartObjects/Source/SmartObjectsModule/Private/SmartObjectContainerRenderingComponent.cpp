@@ -8,7 +8,8 @@
 
 #if WITH_EDITORONLY_DATA
 #include "Engine/CollisionProfile.h"
-#include "SceneManagement.h"
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawingUtils.h"
 #include "DebugRenderSceneProxy.h"
 #include "Math/ColorList.h"
 #include "SmartObjectPersistentCollection.h"

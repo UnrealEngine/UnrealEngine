@@ -3,7 +3,8 @@
 #include "SkeletalDebugRendering.h"
 #include "DrawDebugHelpers.h"
 #include "Math/RotationMatrix.h"
-#include "SceneManagement.h"
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/PoseWatchRenderData.h"
 #include "ReferenceSkeleton.h"
 

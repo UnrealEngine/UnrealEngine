@@ -8,7 +8,8 @@
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "Engine/CollisionProfile.h"
-#include "SceneManagement.h"
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DrawFrustumComponent)

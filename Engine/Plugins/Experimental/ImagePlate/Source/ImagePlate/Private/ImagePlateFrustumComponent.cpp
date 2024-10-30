@@ -8,7 +8,8 @@
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "Engine/CollisionProfile.h"
-#include "SceneManagement.h"
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawingUtils.h"
 #include "ImagePlateComponent.h"
 #include "SceneView.h"
 

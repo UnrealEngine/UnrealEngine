@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/BillboardComponent.h"
+#include "MeshElementCollector.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "PrimitiveViewRelevance.h"
@@ -9,7 +10,7 @@
 #include "Engine/CollisionProfile.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Texture2D.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Light.h"
 #include "Engine/Engine.h"
 #include "TextureResource.h"

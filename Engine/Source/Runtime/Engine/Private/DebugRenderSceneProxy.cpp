@@ -8,12 +8,13 @@
 
 #include "DebugRenderSceneProxy.h"
 #include "DynamicMeshBuilder.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/Canvas.h"
 #include "Debug/DebugDrawService.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "MeshElementCollector.h"
 
 static TAutoConsoleVariable<bool> CVarDebugRenderAllowFrustumCulling(
 	TEXT("r.DebugRender.AllowFrustumCulling"), true,

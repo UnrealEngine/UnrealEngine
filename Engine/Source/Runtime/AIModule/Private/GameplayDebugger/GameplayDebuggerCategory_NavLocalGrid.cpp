@@ -7,12 +7,13 @@
 #include "GameFramework/PlayerController.h"
 #include "AIController.h"
 #include "Engine/Engine.h"
+#include "MeshElementCollector.h"
 #include "Navigation/NavLocalGridManager.h"
 #include "Navigation/GridPathFollowingComponent.h"
 #include "DebugRenderSceneProxy.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 //////////////////////////////////////////////////////////////////////////
 // Scene proxy

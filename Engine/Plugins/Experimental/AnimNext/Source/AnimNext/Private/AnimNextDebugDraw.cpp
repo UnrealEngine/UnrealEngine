@@ -2,13 +2,14 @@
 
 #include "AnimNextDebugDraw.h"
 
+#include "MeshElementCollector.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
 #include "RigVMCore/RigVMDrawInstruction.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Module/AnimNextModuleInstance.h"
 

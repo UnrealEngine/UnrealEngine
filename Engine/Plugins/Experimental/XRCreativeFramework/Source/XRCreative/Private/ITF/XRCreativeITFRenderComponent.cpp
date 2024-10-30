@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "XRCreativeITFRenderComponent.h"
+#include "MeshElementCollector.h"
 #include "PrimitiveSceneProxy.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 
 
 namespace UE::XRCreative::Private

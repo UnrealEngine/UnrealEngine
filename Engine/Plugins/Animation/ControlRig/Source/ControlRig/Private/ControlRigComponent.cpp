@@ -2,6 +2,7 @@
 
 #include "ControlRigComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "MeshElementCollector.h"
 #include "SceneView.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -12,7 +13,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "AnimCustomInstanceHelper.h"
 #include "ControlRigObjectBinding.h"
-#include "SceneManagement.h"
+#include "PrimitiveDrawingUtils.h"
 #include "Math/ControlRigMathLibrary.h"
 #include "ControlRig.h"
 
