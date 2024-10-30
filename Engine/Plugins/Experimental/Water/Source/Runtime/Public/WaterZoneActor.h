@@ -202,7 +202,7 @@ private:
 	bool bHalfPrecisionTexture = true;
 
 	/** Radius of the velocity blur in the finalize water info pass */
-	UPROPERTY(Category = Water, EditAnywhere, AdvancedDisplay)
+	UPROPERTY(Category = Water, EditAnywhere, AdvancedDisplay, meta = (ClampMin = 0, ClampMax = 16))
 	int32 VelocityBlurRadius = 1;
 
 	/** Higher number is higher priority. If Water Zones overlap and a water body does not have a manual water zone override, this priority will be used when automatically assigning the zone. */

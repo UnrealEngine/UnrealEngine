@@ -469,7 +469,7 @@ void UpdateWaterInfoRendering2(FSceneView& InView, const FRenderingContext& Cont
 	RenderingParams.CaptureZ = ViewLocation.Z;
 	RenderingParams.WaterHeightExtents = Context.ZoneToRender->GetWaterHeightExtents();
 	RenderingParams.GroundZMin = Context.ZoneToRender->GetGroundZMin();
-	RenderingParams.VelocityBlurRadius = Context.ZoneToRender->GetVelocityBlurRadius();
+	RenderingParams.VelocityBlurRadius = FMath::Clamp(Context.ZoneToRender->GetVelocityBlurRadius(), 0, 16);
 	RenderingParams.WaterZoneExtents = ZoneExtent;
 	RenderingParams.RenderTargetArrayLayer = RenderTargetArrayLayer;
 
@@ -760,7 +760,7 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	Params.CaptureZ = ViewLocation.Z;
 	Params.WaterHeightExtents = Context.ZoneToRender->GetWaterHeightExtents();
 	Params.GroundZMin = Context.ZoneToRender->GetGroundZMin();
-	Params.VelocityBlurRadius = Context.ZoneToRender->GetVelocityBlurRadius();
+	Params.VelocityBlurRadius = FMath::Clamp(Context.ZoneToRender->GetVelocityBlurRadius(), 0, 16);
 	Params.WaterZoneExtents = ZoneExtent;
 
 	PassInput.ShowOnlyPrimitives = MoveTemp(ComponentsToRenderInDilationPass);
