@@ -135,7 +135,10 @@ public class Core : ModuleRules
 				PublicFrameworks.Add("CoreMotion");
 			}
 
-			PrivateIncludePathModuleNames.Add("ApplicationCore");
+			if (Target.bCompileAgainstApplicationCore)
+			{
+				PrivateIncludePathModuleNames.Add("ApplicationCore");
+			}
 
 			bool bSupportAdvertising = Target.Platform == UnrealTargetPlatform.IOS;
 			if (bSupportAdvertising)
