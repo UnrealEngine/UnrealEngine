@@ -1284,12 +1284,15 @@ void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, con
 	}
 }
 
-void SModularRigModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void SModularRigModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if(!ControlRigBlueprint.IsValid())
 	{
 		return;
 	}
+	
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
 	
 	switch(InNotif)
 	{

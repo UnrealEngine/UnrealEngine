@@ -233,7 +233,7 @@ void UControlRigSkeletalMeshComponent::SetControlRigBeingDebugged(UControlRig* I
 }
 
 void UControlRigSkeletalMeshComponent::OnHierarchyModified(ERigHierarchyNotification InNotif,
-    URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+    URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	switch(InNotif)
 	{
@@ -273,7 +273,7 @@ void UControlRigSkeletalMeshComponent::OnHierarchyModified(ERigHierarchyNotifica
 }
 
 void UControlRigSkeletalMeshComponent::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif,
-    URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+    URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if (bIsConstructionEventRunning)
 	{
@@ -281,9 +281,9 @@ void UControlRigSkeletalMeshComponent::OnHierarchyModified_AnyThread(ERigHierarc
 	}
 	
 	FRigElementKey Key;
-	if(InElement)
+	if(InSubject.Element)
 	{
-		Key = InElement->GetKey();
+		Key = InSubject.Element->GetKey();
 	}
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;

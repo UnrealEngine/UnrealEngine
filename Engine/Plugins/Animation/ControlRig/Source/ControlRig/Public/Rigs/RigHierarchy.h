@@ -26,7 +26,7 @@ class URigHierarchy;
 class URigHierarchyController;
 class UModularRigRuleManager; 
 
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigHierarchyModifiedEvent, ERigHierarchyNotification /* type */, URigHierarchy* /* hierarchy */, const FRigBaseElement* /* element */);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FRigHierarchyModifiedEvent, ERigHierarchyNotification /* type */, URigHierarchy* /* hierarchy */, const FRigNotificationSubject& /* element or component */);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FRigHierarchyModifiedDynamicEvent, ERigHierarchyNotification, NotifType, URigHierarchy*, Hierarchy, FRigElementKey, Subject);
 DECLARE_EVENT_FiveParams(URigHierarchy, FRigHierarchyUndoRedoTransformEvent, URigHierarchy*, const FRigElementKey&, ERigTransformType::Type, const FTransform&, bool /* bUndo */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FRigHierarchyMetadataChangedDelegate, const FRigElementKey& /* Key */, const FName& /* Name */);
@@ -704,6 +704,84 @@ public:
 	{
 		return Get<T>(GetIndex(InKey));
 	}
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	const FRigBaseComponent* GetComponent(int32 InIndex) const;
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	FRigBaseComponent* GetComponent(int32 InIndex);
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * This templated method also casts to the chosen
+	 * component type but does not guarantee a valid result.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	const T* GetComponent(int32 InIndex) const
+	{
+		return Cast<T>(GetComponent(InIndex));
+	}
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * This templated method also casts to the chosen
+	 * component type but does not guarantee a valid result.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	T* GetComponent(int32 InIndex)
+	{
+		return Cast<T>(GetComponent(InIndex));
+	}
+
+	/**
+	 * Returns a component at a given index.
+	 * This templated method also casts to the chosen
+	 * component type and checks for a the valid result.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	const T* GetComponentChecked(int32 InIndex) const
+	{
+		return CastChecked<T>(GetComponent(InIndex));
+	}
+
+	/**
+	 * Returns a component at a given index.
+	 * This templated method also casts to the chosen
+	 * component type and checks for a the valid result.
+	 * @param InIndex The index of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+    T* GetComponentChecked(int32 InIndex)
+	{
+		return CastChecked<T>(GetComponent(InIndex));
+	}
+	
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	int32 NumComponents(FRigElementKey InElement) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FName GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const;
+	
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UScriptStruct* GetComponentType(FRigElementKey InElement, int32 InComponentIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FString GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const;
 
 private:
 	/**
@@ -2890,7 +2968,6 @@ public:
 	/**
 	 * Sets a curve's value given its key
 	 * @param InKey The key of the element to set the value for
-	 * @param InValue The value to set on the curve
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
@@ -3965,7 +4042,7 @@ private:
 
 public:
 
-	void Notify(ERigHierarchyNotification InNotifType, const FRigBaseElement* InElement);
+	void Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject);
 
 	/**
 	 * Returns a transform based on a given transform type
@@ -4251,7 +4328,7 @@ private:
 	FRigBaseElement* MakeElement(ERigElementType InElementType, int32 InCount = 1, int32* OutStructureSize = nullptr); 
 
 	/*
-	* Helper function to create an element for a given type
+	* Helper function to destroy an element
 	*/
 	void DestroyElement(FRigBaseElement*& InElement);
 
@@ -4275,6 +4352,32 @@ private:
 			}
 		}
 		return NewElements;
+	}
+
+	FRigBaseComponent* MakeComponent(const UScriptStruct* InComponentStruct, const FName& InName, FRigBaseElement* InElement); 
+
+	/*
+	 * Helper function to destroy a component
+	 */
+	void DestroyComponent(FRigBaseComponent*& InComponent);
+
+	/*
+	 * Helper function to destroy all components of an element
+	 */
+	void DestroyComponents(FRigBaseElement* InElement);
+
+	/*
+	 * Helper function to shrink component memory
+	 */
+	void ShrinkComponentStorage();
+
+	/*
+	 * Templated helper function to create an element
+	 */
+	template<typename ComponentType = FRigBaseComponent>
+	ComponentType* NewComponent(const FName& InName, FRigBaseElement* InElement)
+	{
+		return MakeComponent(ComponentType::StaticStruct(), InName, InElement);
 	}
 
 	/**
@@ -4423,6 +4526,11 @@ private:
 	// the element storage. Copied elements via the copy constructor or copy operator
 	// do not have URigHierarchy as an owner and therefore do not carry metadata with them.
 	FRigReusableElementStorage<FMetadataStorage> ElementMetadata;
+
+	// Element component storage. Storage is defined here rather than on the elements
+	// to reduce memory consumption. Only elements created by MakeComponent point to
+	// the component storage.
+	TArray<FInstancedStruct> ElementComponents;
 
 	// A quick-lookup cache for elements' children. Each element that has a ChildCacheIndex
 	// not equal to INDEX_NONE is an index into the offset and count cache below, which in
@@ -4975,15 +5083,16 @@ private:
 	{
 		ERigHierarchyNotification Type;
 		FRigElementKey Key;
+		FName ComponentName;
 		
 		bool operator == (const FQueuedNotification& InOther) const
 		{
-			return Type == InOther.Type && Key == InOther.Key;
+			return Type == InOther.Type && Key == InOther.Key && ComponentName == InOther.ComponentName;
 		}
 	};
 	TQueue<FQueuedNotification> QueuedNotifications;
 
-	void QueueNotification(ERigHierarchyNotification InNotification, const FRigBaseElement* InElement);
+	void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject);
 	void SendQueuedNotifications();
 	void Reset_Impl(bool bResetElements);
 #if WITH_EDITOR
@@ -5084,12 +5193,12 @@ public:
 		: Hierarchy(InHierarchy)
 	{
 		check(Hierarchy);
-		Hierarchy->Notify(ERigHierarchyNotification::InteractionBracketOpened, nullptr);
+		Hierarchy->Notify(ERigHierarchyNotification::InteractionBracketOpened, {});
 	}
 
 	~FRigHierarchyInteractionBracket()
 	{
-		Hierarchy->Notify(ERigHierarchyNotification::InteractionBracketClosed, nullptr);
+		Hierarchy->Notify(ERigHierarchyNotification::InteractionBracketClosed, {});
 	}
 
 private:

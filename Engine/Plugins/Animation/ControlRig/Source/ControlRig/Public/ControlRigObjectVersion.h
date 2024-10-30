@@ -110,6 +110,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Compress the rig hierarchy when storing to disk
 		RigHierarchyCompressElements,
 
+		// Added the notion of components to the rig hierarchy
+		RigHierarchyStoresComponents,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

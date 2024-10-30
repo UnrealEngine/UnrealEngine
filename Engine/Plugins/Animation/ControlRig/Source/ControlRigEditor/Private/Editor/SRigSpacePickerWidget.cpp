@@ -854,8 +854,11 @@ bool SRigSpacePickerWidget::IsSpaceMoveDownEnabled(FRigElementKey InKey) const
 }
 
 void SRigSpacePickerWidget::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy,
-                                                const FRigBaseElement* InElement)
+                                                const FRigNotificationSubject& InSubject)
 {
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
+
 	if(InElement == nullptr)
 	{
 		return;

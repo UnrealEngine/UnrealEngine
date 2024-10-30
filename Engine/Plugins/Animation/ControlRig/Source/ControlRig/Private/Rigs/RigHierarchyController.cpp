@@ -19,6 +19,29 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyController)
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigHierarchyImportErrorContext
+////////////////////////////////////////////////////////////////////////////////
+
+class FRigHierarchyImportErrorContext : public FOutputDevice
+{
+public:
+
+	int32 NumErrors;
+
+	FRigHierarchyImportErrorContext()
+		: FOutputDevice()
+		, NumErrors(0)
+	{
+	}
+
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Error Importing To Hierarchy: %s"), V);
+		NumErrors++;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////
 // URigHierarchyController
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -858,6 +881,198 @@ bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigContr
 	return true;
 }
 
+FName URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if(!IsValid())
+	{
+		return NAME_None;
+	}
+	
+	if(InComponentStruct == nullptr)
+	{
+		ReportError(TEXT("The passed component struct is nullptr."));
+		return NAME_None;
+	}
+
+	if(InName.IsNone())
+	{
+		ReportError(TEXT("The passed name is None."));
+		return NAME_None;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	
+	FRigBaseElement* Element = Hierarchy->Find(InElement);
+	if(Element == nullptr)
+	{
+		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+		return NAME_None;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Add Component", "Add Component"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	const FRigBaseComponent* NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
+	(void)SetComponentContent(NewComponent->GetFName(), NewComponent->GetElementKey(), InContent, false, false);
+	Hierarchy->IncrementTopologyVersion();
+	Notify(ERigHierarchyNotification::ComponentAdded, NewComponent);
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+
+	if (bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		{
+			TArray<FString> Commands = GetAddComponentPythonCommands(NewComponent);
+			for (const FString& Command : Commands)
+			{			
+				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+					FString::Printf(TEXT("%s"), *Command));
+			}
+		}
+	}
+#endif
+
+	return NewComponent->GetFName();
+}
+
+bool URigHierarchyController::RemoveComponent(FName InName, FRigElementKey InElement, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+	
+	if(InName.IsNone())
+	{
+		ReportError(TEXT("The passed name is None."));
+		return false;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	
+	FRigBaseElement* Element = Hierarchy->Find(InElement);
+	if(Element == nullptr)
+	{
+		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+		return false;
+	}
+
+	FRigBaseComponent* Component = Element->GetComponentByName(InName);
+	if(Component == nullptr)
+	{
+		ReportErrorf(TEXT("The component '%s' cannot be found on element '%s'."), *InName.ToString(), *InElement.ToString());
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Remove Component", "Remove Component"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	Notify(ERigHierarchyNotification::ComponentRemoved, Component);
+	Hierarchy->DestroyComponent(Component);
+	Hierarchy->IncrementTopologyVersion();
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+
+	if (bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				FString::Printf(TEXT("hierarchy_controller.remove_component('%s', %s"), *InName.ToString(), *InElement.ToPythonString()));
+		}
+	}
+#endif
+
+	return true;
+}
+
+bool URigHierarchyController::SetComponentContent(FName InName, FRigElementKey InElement, const FString& InContent, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+	
+	if(InName.IsNone())
+	{
+		ReportError(TEXT("The passed name is None."));
+		return false;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	
+	FRigBaseElement* Element = Hierarchy->Find(InElement);
+	if(Element == nullptr)
+	{
+		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+		return false;
+	}
+
+	FRigBaseComponent* Component = Element->GetComponentByName(InName);
+	if(Component == nullptr)
+	{
+		ReportErrorf(TEXT("The component '%s' cannot be found on element '%s'."), *InName.ToString(), *InElement.ToString());
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Set Component Content", "Set Component Content"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	// create a dummy component first to import onto
+	FStructOnScope ScopedStruct(Component->GetScriptStruct());
+	FRigHierarchyImportErrorContext ErrorPipe;
+	Component->GetScriptStruct()->ImportText(*InContent, ScopedStruct.GetStructMemory(), nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, Component->GetScriptStruct()->GetName(), true);
+	if (ErrorPipe.NumErrors > 0)
+	{
+		return false;;
+	}
+
+	// now import onto the actual component
+	ErrorPipe.NumErrors = 0;
+	Component->GetScriptStruct()->ImportText(*InContent, Component, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, Component->GetScriptStruct()->GetName(), true);
+
+	Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+
+	if (bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				FString::Printf(TEXT("hierarchy_controller.set_component_content('%s', %s, '%s'"), *InName.ToString(), *InElement.ToPythonString(), *InContent));
+		}
+	}
+#endif
+
+	return true;
+}
+
 TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkeleton& InSkeleton,
                                                             const FName& InNameSpace, bool bReplaceExistingBones, bool bRemoveObsoleteBones, bool bSelectBones,
                                                             bool bSetupUndo)
@@ -1405,25 +1620,6 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 	FRigHierarchyCopyPasteContent::StaticStruct()->ExportText(ExportedText, &Data, &DefaultContent, nullptr, PPF_None, nullptr);
 	return ExportedText;
 }
-
-class FRigHierarchyImportErrorContext : public FOutputDevice
-{
-public:
-
-	int32 NumErrors;
-
-	FRigHierarchyImportErrorContext()
-        : FOutputDevice()
-        , NumErrors(0)
-	{
-	}
-
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
-	{
-		UE_LOG(LogControlRig, Error, TEXT("Error Importing To Hierarchy: %s"), V);
-		NumErrors++;
-	}
-};
 
 TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent, bool bReplaceExistingElements, bool bSelectNewElements, bool bSetupUndo, bool bPrintPythonCommands)
 {
@@ -2113,9 +2309,29 @@ TArray<FString> URigHierarchyController::GetSetControlShapeTransformPythonComman
 		*RigVMPythonUtils::TransformToPythonString(InTransform),
 		bInitial ? TEXT("True") : TEXT("False"))};
 }
+
+TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRigBaseComponent* Component) const
+{
+	TArray<FString> Commands;
+
+	const FString ElementKeyStr = Component->GetElement()->GetKey().ToPythonString();
+
+	FString ContentStr;
+	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);
+	
+	// AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent);
+	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_component(unreal.%s, '%s', %s, '%s')"),
+		*Component->GetScriptStruct()->GetName(),
+		*Component->GetName(),
+		*ElementKeyStr,
+		*ContentStr
+	));
+
+	return Commands;
+}
 #endif
 
-void URigHierarchyController::Notify(ERigHierarchyNotification InNotifType, const FRigBaseElement* InElement)
+void URigHierarchyController::Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject)
 {
 	if(!IsValid())
 	{
@@ -2133,10 +2349,10 @@ void URigHierarchyController::Notify(ERigHierarchyNotification InNotifType, cons
 			return;
 		}
 	}	
-	GetHierarchy()->Notify(InNotifType, InElement);
+	GetHierarchy()->Notify(InNotifType, InSubject);
 }
 
-void URigHierarchyController::HandleHierarchyModified(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigBaseElement* InElement) const
+void URigHierarchyController::HandleHierarchyModified(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject) const
 {
 	if(bSuspendAllNotifications)
 	{
@@ -2144,7 +2360,7 @@ void URigHierarchyController::HandleHierarchyModified(ERigHierarchyNotification 
 	}
 	ensure(IsValid());
 	ensure(InHierarchy == GetHierarchy());
-	ModifiedEvent.Broadcast(InNotifType, InHierarchy, InElement);
+	ModifiedEvent.Broadcast(InNotifType, InHierarchy, InSubject);
 }
 
 bool URigHierarchyController::IsValid() const
@@ -2410,7 +2626,7 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 	Notify(ERigHierarchyNotification::ElementRemoved, InElement);
 	if(Hierarchy->Num() == 0)
 	{
-		Notify(ERigHierarchyNotification::HierarchyReset, nullptr);
+		Notify(ERigHierarchyNotification::HierarchyReset, {});
 	}
 
 	if (InElement->OwnedInstances == 1)

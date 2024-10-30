@@ -4366,8 +4366,11 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 	RequestToRecreateControlShapeActors(NewControlRig);
 
 }
-void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
+	
 	if(bSuspendHierarchyNotifs || InElement == nullptr)
 	{
 		return;
@@ -4581,7 +4584,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 	}
 }
 
-void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if(bSuspendHierarchyNotifs)
 	{
@@ -4595,7 +4598,7 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 
 	if(IsInGameThread())
 	{
-		OnHierarchyModified(InNotif, InHierarchy, InElement);
+		OnHierarchyModified(InNotif, InHierarchy, InSubject);
 		return;
 	}
 
@@ -4606,19 +4609,25 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 		InNotif != ERigHierarchyNotification::ElementSelected &&
 		InNotif != ERigHierarchyNotification::ElementDeselected)
 	{
-		OnHierarchyModified(InNotif, InHierarchy, InElement);
+		OnHierarchyModified(InNotif, InHierarchy, InSubject);
 		return;
 	}
 	
 	FRigElementKey Key;
-	if(InElement)
+	FName ComponentName = NAME_None;
+	if(InSubject.Element)
 	{
-		Key = InElement->GetKey();
+		Key = InSubject.Element->GetKey();
+	}
+	else if(InSubject.Component)
+	{
+		Key = InSubject.Component->GetElementKey();
+		ComponentName = InSubject.Component->GetFName();
 	}
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 	
-	FFunctionGraphTask::CreateAndDispatchWhenReady([this, InNotif, WeakHierarchy, Key]()
+	FFunctionGraphTask::CreateAndDispatchWhenReady([this, InNotif, WeakHierarchy, Key, ComponentName]()
 	{
 		if(!WeakHierarchy.IsValid())
 		{
@@ -4626,7 +4635,14 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 		}
 		if (const FRigBaseElement* Element = WeakHierarchy.Get()->Find(Key))
 		{
-			OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
+			if(ComponentName.IsNone())
+			{
+				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
+			}
+			else if(const FRigBaseComponent* Component = Element->GetComponentByName(ComponentName))
+			{
+				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Component);
+			}
 		}
 		
 	}, TStatId(), NULL, ENamedThreads::GameThread);

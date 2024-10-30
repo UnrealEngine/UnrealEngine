@@ -159,6 +159,80 @@ void FRigBaseElement::NotifyMetadataTagChanged(const FName& InTag, bool bAdded)
 	}
 }
 
+int32 FRigBaseElement::NumComponents() const
+{
+	return ComponentIndices.Num();
+}
+
+const FRigBaseComponent* FRigBaseElement::GetComponent(int32 InIndex) const
+{
+	return const_cast<FRigBaseElement*>(this)->GetComponent(InIndex);
+}
+
+FRigBaseComponent* FRigBaseElement::GetComponent(int32 InIndex)
+{
+	if(ComponentIndices.IsValidIndex(InIndex))
+	{
+		if(URigHierarchy* Hierarchy = GetOwner())
+		{
+			return Hierarchy->GetComponent(ComponentIndices[InIndex]);
+		}
+	}
+	return nullptr;
+}
+
+const FRigBaseComponent* FRigBaseElement::GetComponentByName(const FName& InName) const
+{
+	return const_cast<FRigBaseElement*>(this)->GetComponentByName(InName);
+}
+
+FRigBaseComponent* FRigBaseElement::GetComponentByName(const FName& InName)
+{
+	if(!ComponentIndices.IsEmpty())
+	{
+		if(URigHierarchy* Hierarchy = GetOwner())
+		{
+			for(int32 ComponentIndex : ComponentIndices)
+			{
+				if(FRigBaseComponent* Component = Hierarchy->GetComponent(ComponentIndex))
+				{
+					if(Component->GetName() == InName)
+					{
+						return Component;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+const FRigBaseComponent* FRigBaseElement::GetComponentOfType(const UScriptStruct* InComponentStruct) const
+{
+	return const_cast<FRigBaseElement*>(this)->GetComponentOfType(InComponentStruct);
+}
+
+FRigBaseComponent* FRigBaseElement::GetComponentOfType(const UScriptStruct* InComponentStruct)
+{
+	if(!ComponentIndices.IsEmpty())
+	{
+		if(URigHierarchy* Hierarchy = GetOwner())
+		{
+			for(const int32& ComponentIndex : ComponentIndices)
+			{
+				if(FRigBaseComponent* Component = Hierarchy->GetComponent(ComponentIndex))
+				{
+					if(Component->IsA(InComponentStruct))
+					{
+						return Component;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
 
 void FRigBaseElement::InitializeFrom(const FRigBaseElement* InOther)
 {
@@ -544,6 +618,40 @@ FRigBaseElement* FRigElementHandle::Get()
 	if(Hierarchy.IsValid())
 	{
 		return Hierarchy->Find(Key);
+	}
+	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// FRigComponentHandle
+////////////////////////////////////////////////////////////////////////////////
+
+FRigComponentHandle::FRigComponentHandle(URigHierarchy* InHierarchy, const FRigElementKey& InKey, const FName& InComponentName)
+: ElementHandle(InHierarchy, InKey)
+, ComponentName(InComponentName)
+{
+}
+
+FRigComponentHandle::FRigComponentHandle(URigHierarchy* InHierarchy, const FRigBaseComponent* InComponent)
+: ElementHandle(InHierarchy, InComponent->GetElement())
+, ComponentName(InComponent->GetFName())
+{
+}
+
+const FRigBaseComponent* FRigComponentHandle::Get() const
+{
+	if(const FRigBaseElement* Element = ElementHandle.Get())
+	{
+		return Element->GetComponentByName(ComponentName);
+	}
+	return nullptr;
+}
+
+FRigBaseComponent* FRigComponentHandle::Get()
+{
+	if(FRigBaseElement* Element = ElementHandle.Get())
+	{
+		return Element->GetComponentByName(ComponentName);
 	}
 	return nullptr;
 }

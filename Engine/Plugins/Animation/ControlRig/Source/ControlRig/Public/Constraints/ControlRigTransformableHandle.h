@@ -134,7 +134,7 @@ private:
 	void OnHierarchyModified(
 		ERigHierarchyNotification InNotif,
 		URigHierarchy* InHierarchy,
-		const FRigBaseElement* InElement);
+		const FRigNotificationSubject& InSubject);
 
 	void OnControlRigBound(UControlRig* InControlRig);
 	void OnObjectBoundToControlRig(UObject* InObject);

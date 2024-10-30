@@ -51,8 +51,8 @@ public:
 	 */
 	void RebuildDebugDrawSkeleton();
 
-	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement);
-	void OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement);
+	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	void OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 	void OnPreConstruction_AnyThread(UControlRig* InControlRig, const FName& InEventName);
 	void OnPostConstruction_AnyThread(UControlRig* InControlRig, const FName& InEventName);

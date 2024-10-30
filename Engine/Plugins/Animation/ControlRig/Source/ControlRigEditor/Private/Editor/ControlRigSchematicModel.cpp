@@ -1838,8 +1838,11 @@ void FControlRigSchematicModel::OnHideCandidatesForConnector()
 	UpdateElementKeyLinks();
 }
 
-void FControlRigSchematicModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void FControlRigSchematicModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
+	
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementSelected:

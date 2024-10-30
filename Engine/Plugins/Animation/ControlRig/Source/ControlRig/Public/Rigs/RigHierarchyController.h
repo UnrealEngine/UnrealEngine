@@ -284,6 +284,42 @@ public:
     bool SetControlSettings(FRigElementKey InKey, FRigControlSettings InSettings, bool bSetupUndo = false) const;
 
 	/**
+	 * Adds a component to the hierarchy
+	 * @param InComponentStruct The script struct of the component to add
+	 * @param InName The suggested name of the new component.
+	 * @param InElement The element the component will be added to.
+	 * @param InContent The (optional) serialized text default for the component
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @return The name of the newly created component
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	FName AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent = TEXT(""), bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
+     * Removes a component from the hierarchy
+     * @param InName The name of the component to remove
+     * @param InElement The element the component belongs to
+     * @param bSetupUndo If set to true the stack will record the change for undo / redo
+     * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+     * @return True if the component was removed successfully
+     */
+    UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+    bool RemoveComponent(FName InName, FRigElementKey InElement, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
+	 * Updates the content of a component in the hierarchy
+	 * @param InName The name of the component
+	 * @param InElement The element the component belongs to
+	 * @param InContent The serialized text default for the component
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @return True if the component was updated correctly
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SetComponentContent(FName InName, FRigElementKey InElement, const FString& InContent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
 	 * Imports an existing skeleton to the hierarchy
 	 * @param InSkeleton The skeleton to import
 	 * @param InNameSpace The namespace to prefix the bone names with
@@ -710,13 +746,15 @@ public:
 	TArray<FString> GetSetControlOffsetTransformPythonCommands(const FRigControlElement* Control, const FTransform& Offset, bool bInitial = false, bool bAffectChildren = true) const;
 	
 	TArray<FString> GetSetControlShapeTransformPythonCommands(const FRigControlElement* Control, const FTransform& Transform, bool bInitial = false) const;
+
+	TArray<FString> GetAddComponentPythonCommands(const FRigBaseComponent* Component) const;
 #endif
 	
 private:
 
 	FRigHierarchyModifiedEvent ModifiedEvent;
-	void Notify(ERigHierarchyNotification InNotifType, const FRigBaseElement* InElement);
-	void HandleHierarchyModified(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigBaseElement* InElement) const;
+	void Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject);
+	void HandleHierarchyModified(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject) const;
 
 	/**
 	 * Returns true if this controller is valid / linked to a valid hierarchy.

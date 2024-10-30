@@ -581,13 +581,14 @@ void SRigCurveContainer::OnSelectionChanged(FDisplayedRigCurveInfoPtr Selection,
 	}
 }
 
-void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void SRigCurveContainer::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if (bIsChangingRigHierarchy)
 	{
 		return;
 	}
 
+	const FRigBaseElement* InElement = InSubject.Element;
 	if(InElement)
 	{
 		if(!InElement->IsTypeOf(ERigElementType::Curve))

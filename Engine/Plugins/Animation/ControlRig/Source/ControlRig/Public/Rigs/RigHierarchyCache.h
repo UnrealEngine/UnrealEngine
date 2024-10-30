@@ -22,12 +22,14 @@ public:
 		: Key()
 		, Index(UINT16_MAX)
 		, ContainerVersion(INDEX_NONE)
+		, Element(nullptr)
 	{}
 
 	FCachedRigElement(const FRigElementKey& InKey, const URigHierarchy* InHierarchy, bool bForceStoreKey = false)
 		: Key()
 		, Index(UINT16_MAX)
 		, ContainerVersion(INDEX_NONE)
+		, Element(nullptr)
 	{
 		UpdateCache(InKey, InHierarchy);
 		if(bForceStoreKey)
@@ -39,6 +41,13 @@ public:
 	bool IsValid() const
 	{
 		return GetIndex() != INDEX_NONE && Key.IsValid();
+	}
+
+	void Invalidate()
+	{
+		Index = UINT16_MAX;
+		ContainerVersion = INDEX_NONE;
+		Element = nullptr;
 	}
 
 	void Reset()
@@ -83,6 +92,15 @@ public:
 	const FRigBaseElement* GetElement() const
 	{
 		return Element;
+	}
+
+	const FRigBaseElement* GetElement(const URigHierarchy* InHierarchy)
+	{
+		if(UpdateCache(InHierarchy))
+		{
+			return Element;
+		}
+		return nullptr;
 	}
 
 	bool UpdateCache(const URigHierarchy* InHierarchy);
@@ -156,6 +174,172 @@ private:
 	int32 ContainerVersion;
 
 	const FRigBaseElement* Element;
+	friend struct FCachedRigComponent;
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FCachedRigComponent
+{
+	GENERATED_BODY()
+
+public:
+
+	FCachedRigComponent()
+		: CachedElement()
+		, Name(NAME_None)
+		, Index(UINT16_MAX)
+		, Component(nullptr)
+	{}
+
+	FCachedRigComponent(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy, bool bForceStoreName = false)
+		: CachedElement(InKey, InHierarchy, bForceStoreName)
+		, Name(NAME_None)
+		, Index(UINT16_MAX)
+		, Component(nullptr)
+	{
+		UpdateCache(InKey, InName, InHierarchy);
+		if(bForceStoreName)
+		{
+			Name = InName;
+		}
+	}
+
+	bool IsValid() const
+	{
+		return GetIndex() != INDEX_NONE && CachedElement.IsValid();
+	}
+
+	void Invalidate()
+	{
+		CachedElement.Invalidate();
+		Index = UINT16_MAX;
+		Component = nullptr;
+	}
+
+	void Reset()
+	{
+		CachedElement.Reset();
+		Index = UINT16_MAX;
+		Name = NAME_None;
+		Component = nullptr;
+	}
+
+	explicit operator bool() const
+	{
+		return IsValid();
+	}
+
+	operator int32() const
+	{
+		return GetIndex();
+	}
+
+	int32 GetIndex() const
+	{
+		if(Index == UINT16_MAX)
+		{
+			return INDEX_NONE;
+		}
+		return (int32)Index;
+	}
+
+	const FRigElementKey& GetElementKey() const
+	{
+		return CachedElement.GetKey();
+	}
+
+	const FRigElementKey& GetResolvedElementKey() const;
+
+	const FName& GetName() const
+	{
+		return Name;
+	}
+
+	const FRigBaseElement* GetElement() const
+	{
+		return CachedElement.GetElement();
+	}
+
+	const FRigBaseElement* GetElement(const URigHierarchy* InHierarchy)
+	{
+		return CachedElement.GetElement(InHierarchy);
+	}
+
+	const FRigBaseComponent* GetComponent() const
+	{
+		return Component;
+	}
+
+	const FRigBaseComponent* GetComponent(const URigHierarchy* InHierarchy)
+	{
+		if(UpdateCache(InHierarchy))
+		{
+			return Component;
+		}
+		return nullptr;
+	}
+
+	bool UpdateCache(const URigHierarchy* InHierarchy);
+
+	bool UpdateCache(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
+
+	friend uint32 GetTypeHash(const FCachedRigComponent& CachedComponent)
+	{
+		return GetTypeHash(CachedComponent.CachedElement) * 17 + (uint32)CachedComponent.Index;
+	}
+
+	bool IsIdentical(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
+
+	bool operator ==(const FCachedRigComponent& Other) const
+	{
+		return Index == Other.Index && CachedElement == Other.CachedElement;
+	}
+
+	bool operator !=(const FCachedRigComponent& Other) const
+	{
+		return Index != Other.Index || CachedElement != Other.CachedElement;
+	}
+
+	bool operator ==(const int32& Other) const
+	{
+		return GetIndex() == Other;
+	}
+
+	bool operator !=(const int32& Other) const
+	{
+		return GetIndex() != Other;
+	}
+
+	bool operator <(const FCachedRigComponent& Other) const
+	{
+		if (CachedElement < Other.CachedElement)
+		{
+			return true;
+		}
+		return Index < Other.Index;
+	}
+
+	bool operator >(const FCachedRigComponent& Other) const
+	{
+		if (CachedElement > Other.CachedElement)
+		{
+			return true;
+		}
+		return Index > Other.Index;
+	}
+
+private:
+
+	UPROPERTY()
+	FCachedRigElement CachedElement;
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	uint16 Index;
+
+	const FRigBaseComponent* Component;
 };
 
 class CONTROLRIG_API FRigElementKeyRedirector

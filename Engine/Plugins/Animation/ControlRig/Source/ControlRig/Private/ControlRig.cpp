@@ -604,7 +604,7 @@ void UControlRig::InitializeFromCDO()
 #endif
 
 			// notify clients that the hierarchy has changed
-			Hierarchy->Notify(ERigHierarchyNotification::HierarchyReset, nullptr);
+			Hierarchy->Notify(ERigHierarchyNotification::HierarchyReset, {});
 
 			// copy hierarchy settings
 			HierarchySettings = CDO->HierarchySettings;
@@ -2377,8 +2377,11 @@ void UControlRig::RunPostConstructionEvent()
 }
 
 void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy,
-                                          const FRigBaseElement* InElement)
+                                          const FRigNotificationSubject& InSubject)
 {
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
+	
 	switch(InNotification)
 	{
 		case ERigHierarchyNotification::ElementSelected:

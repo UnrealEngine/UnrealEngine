@@ -2672,7 +2672,7 @@ void UControlRigBlueprint::RefreshModuleConnectors(const FRigModuleReference* In
 	}
 }
 
-void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 #if WITH_EDITOR
 
@@ -2680,6 +2680,9 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 	{
 		return;
 	}
+
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
 
 	switch(InNotification)
 	{
@@ -2878,7 +2881,7 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 			Hierarchy->Modify();
 			
 			UpdateConnectionMapFromModel();
-			HierarchyModifiedEvent.Broadcast(ERigHierarchyNotification::HierarchyReset, Hierarchy, nullptr);
+			HierarchyModifiedEvent.Broadcast(ERigHierarchyNotification::HierarchyReset, Hierarchy, {});
 			break;
 		}
 		case EModularRigNotification::ModuleClassChanged:

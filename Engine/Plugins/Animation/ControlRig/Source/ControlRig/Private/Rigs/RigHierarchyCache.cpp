@@ -6,6 +6,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyCache)
 
+////////////////////////////////////////////////////////////////////////////////
+// FCachedRigElement
+////////////////////////////////////////////////////////////////////////////////
+
 const FRigElementKey& FCachedRigElement::GetResolvedKey() const
 {
 	if(Element)
@@ -65,7 +69,7 @@ bool FCachedRigElement::UpdateCache(const FRigElementKey& InKey, const URigHiera
 			}
 			else
 			{
-				Reset();
+				Invalidate();
 				Key = KeyToResolve;
 			}
 
@@ -80,6 +84,72 @@ bool FCachedRigElement::IsIdentical(const FRigElementKey& InKey, const URigHiera
 {
 	return InKey == Key && InHierarchy->GetTopologyVersionHash() == ContainerVersion;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// FCachedRigComponent
+////////////////////////////////////////////////////////////////////////////////
+
+const FRigElementKey& FCachedRigComponent::GetResolvedElementKey() const
+{
+	if(Component)
+	{
+		if(const FRigBaseElement* Element = Component->GetElement())
+		{
+			return Element->GetKey();
+		}
+	}
+	static FRigElementKey InvalidKey;
+	return InvalidKey;
+}
+
+bool FCachedRigComponent::UpdateCache(const URigHierarchy* InHierarchy)
+{
+	if(!IsValid() || InHierarchy->GetTopologyVersionHash() != CachedElement.ContainerVersion || Component != InHierarchy->GetComponent(Index))
+	{
+		return UpdateCache(GetElementKey(), GetName(), InHierarchy);
+	}
+	return IsValid();
+}
+
+bool FCachedRigComponent::UpdateCache(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy)
+{
+	if(InHierarchy)
+	{
+		if(!IsValid() || !IsIdentical(InKey, InName, InHierarchy) || Component != InHierarchy->GetComponent(Index))
+		{
+			if(CachedElement.UpdateCache(InKey, InHierarchy))
+			{
+				if(const FRigBaseElement* Element = CachedElement.GetElement())
+				{
+					Component = Element->GetComponentByName(InName);
+					if(Component)
+					{
+						Index = Component->GetIndexInHierarchy();
+					}
+					else
+					{
+						Invalidate();
+					}
+				}
+				else
+				{
+					Invalidate();
+				}
+			}
+		}
+		return IsValid();
+	}
+	return false;
+}
+
+bool FCachedRigComponent::IsIdentical(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy)
+{
+	return InName == Name && CachedElement.IsIdentical(InKey, InHierarchy);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// FRigElementKeyRedirector
+////////////////////////////////////////////////////////////////////////////////
 
 FRigElementKeyRedirector::FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKey>& InMap, const URigHierarchy* InHierarchy)
 {

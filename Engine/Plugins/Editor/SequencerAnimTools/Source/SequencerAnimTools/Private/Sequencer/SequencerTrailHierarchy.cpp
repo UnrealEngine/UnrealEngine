@@ -791,16 +791,15 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 	);
 	
 	DelegateHandles.OnHierarchyModified = RigHierarchy->OnModified().AddLambda(
-		[this, RigHierarchy, ControlRig](ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement) {
+		[this, RigHierarchy, ControlRig](ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject) {
 			TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 			check(Sequencer);
 
-			const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement); 
+			const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element); 
 			if(ControlElement == nullptr)
 			{
 				return;
 			}
-
 			
 			if(InNotif == ERigHierarchyNotification::ElementRemoved)
 			{

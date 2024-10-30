@@ -1214,7 +1214,7 @@ void FControlRigEditor::SetDetailViewForRigElements(const TArray<FRigElementKey>
 			continue;
 		}
 
-		URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetBlueprintObj(), Element->GetElementStruct(), (uint8*)Element, HierarchyBeingDebugged);
+		URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), GetBlueprintObj(), Element->GetScriptStruct(), (uint8*)Element, HierarchyBeingDebugged);
 		WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(this, &FControlRigEditor::OnWrappedPropertyChangedChainEvent);
 		WrapperObject->AddToRoot();
 
@@ -2964,7 +2964,7 @@ void FControlRigEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMes
 			
 			if(UControlRig* DebuggedControlRig = Cast<UControlRig>(ControlRigBP->GetObjectBeingDebugged()))
 			{
-				DebuggedControlRig->GetHierarchy()->Notify(ERigHierarchyNotification::HierarchyReset, nullptr);
+				DebuggedControlRig->GetHierarchy()->Notify(ERigHierarchyNotification::HierarchyReset, {});
 				DebuggedControlRig->Initialize(true);
 			}
 
@@ -3859,7 +3859,7 @@ void FControlRigEditor::OnHierarchyChanged()
 }
 
 
-void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetBlueprintObj());
 	if(RigBlueprint == nullptr)
@@ -3876,6 +3876,9 @@ void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, U
 	{
 		return;
 	}
+
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
 
 	switch(InNotif)
 	{
@@ -4069,7 +4072,7 @@ void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, U
 	}
 }
 
-void FControlRigEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigBaseElement* InElement)
+void FControlRigEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if(bIsConstructionEventRunning)
 	{
@@ -4078,13 +4081,19 @@ void FControlRigEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotification 
 
 	if(SchematicViewport)
 	{
-		SchematicModel.OnHierarchyModified(InNotif, InHierarchy, InElement);
+		SchematicModel.OnHierarchyModified(InNotif, InHierarchy, InSubject);
 	}
 	
 	FRigElementKey Key;
-	if(InElement)
+	FName ComponentName = NAME_None;
+	if(InSubject.Element)
 	{
-		Key = InElement->GetKey();
+		Key = InSubject.Element->GetKey();
+	}
+	else if(InSubject.Component)
+	{
+		Key = InSubject.Component->GetElementKey();
+		ComponentName = InSubject.Component->GetFName();
 	}
 
 	if(IsInGameThread())
@@ -4099,14 +4108,19 @@ void FControlRigEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotification 
 	}
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
-	auto Task = [this, InNotif, WeakHierarchy, Key]()
+	auto Task = [this, InNotif, WeakHierarchy, Key, ComponentName]()
     {
 		if(!WeakHierarchy.IsValid())
     	{
     		return;
     	}
 
+		FRigBaseComponent* Component = nullptr;
         FRigBaseElement* Element = WeakHierarchy.Get()->Find(Key);
+		if(Element)
+		{
+			Component = Element->GetComponentByName(ComponentName);
+		}
 
 		switch(InNotif)
 		{

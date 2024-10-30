@@ -9,6 +9,7 @@
 
 class URigHierarchy;
 struct FRigBaseElement;
+struct FRigBaseComponent;
 
 // Debug define which performs a full check on the cache validity for all elements of the hierarchy.
 // This can be useful for debugging cache validity bugs.
@@ -99,9 +100,33 @@ enum class ERigHierarchyNotification : uint8
 	SocketDescriptionChanged,
 	SocketDesiredParentChanged,
 	HierarchyCopied,
+	ComponentAdded,
+	ComponentRemoved,
+	ComponentContentChanged,
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
+};
+
+/*
+ * Used for notifications - the subject can be a variety of things
+ */
+struct CONTROLRIG_API FRigNotificationSubject
+{
+	FRigNotificationSubject() = default;
+
+	FRigNotificationSubject(const FRigBaseElement* InElement)
+	: Element(InElement)
+	, Component(nullptr)
+	{}
+
+	FRigNotificationSubject(const FRigBaseComponent* InComponent)
+	: Element(nullptr)
+	, Component(InComponent)
+	{}
+	
+	const FRigBaseElement* Element = nullptr;
+	const FRigBaseComponent* Component = nullptr;
 };
 
 UENUM(meta = (RigVMTypeAllowed))

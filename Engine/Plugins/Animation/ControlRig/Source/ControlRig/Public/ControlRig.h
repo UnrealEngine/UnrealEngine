@@ -497,7 +497,7 @@ private:
 	FControlRigExecuteEvent PreAdditiveValuesApplicationEvent;
 
 	/** Handle changes within the hierarchy */
-	void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigBaseElement* InElement);
+	void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 protected:
 	

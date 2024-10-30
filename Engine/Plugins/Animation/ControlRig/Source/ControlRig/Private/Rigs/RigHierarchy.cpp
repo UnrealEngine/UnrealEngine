@@ -179,7 +179,7 @@ void URigHierarchy::AddReferencedObjects(UObject* InpThis, FReferenceCollector& 
 	FScopeLock Lock(&pThis->ElementsLock);
 	for (FRigBaseElement* Element : pThis->Elements)
 	{
-		Collector.AddPropertyReferencesWithStructARO(Element->GetElementStruct(), Element, pThis);
+		Collector.AddPropertyReferencesWithStructARO(Element->GetScriptStruct(), Element, pThis);
 	}
 }
 
@@ -273,6 +273,24 @@ void URigHierarchy::Save(FArchive& Ar)
 		}
 		
 		*ArchiveForElements << ElementMetadataToSave;
+	}
+
+	// save all components
+	int32 NumComponents = 0;
+	for(FInstancedStruct& InstancedStruct : ElementComponents)
+	{
+		if(InstancedStruct.IsValid())
+		{
+			NumComponents++;
+		}
+	}
+	*ArchiveForElements << NumComponents;
+	for(FInstancedStruct& InstancedStruct : ElementComponents)
+	{
+		if(InstancedStruct.IsValid())
+		{
+			InstancedStruct.Serialize(*ArchiveForElements);
+		}
 	}
 
 	if(bUseCompressedArchive)
@@ -551,6 +569,30 @@ void URigHierarchy::Load(FArchive& Ar)
 		}
 	}
 
+	if (ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyStoresComponents)
+	{
+		ElementComponents.Reset();
+
+		int32 NumComponents = 0;
+		*ArchiveForElements << NumComponents;
+
+		ElementComponents.AddZeroed(NumComponents);
+		for (int32 ComponentIndex = 0; ComponentIndex < ElementComponents.Num(); ComponentIndex++)
+		{
+			FInstancedStruct& InstancedStruct = ElementComponents[ComponentIndex];
+			InstancedStruct.Serialize(*ArchiveForElements);
+			
+			FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+			FRigBaseElement* Element = Find(Component->GetElementKey());
+			check(Element);
+			Component->IndexInHierarchy = ComponentIndex;
+			Component->Element = Element;
+			Component->IndexInElement = Element->ComponentIndices.Add(Component->IndexInHierarchy);
+		}
+
+		IncrementTopologyVersion();
+	}
+
 	(void)SortElementStorage();
 }
 
@@ -562,7 +604,7 @@ void URigHierarchy::PostLoad()
 
 	CleanupInvalidCaches();
 
-	Notify(ERigHierarchyNotification::HierarchyReset, nullptr);
+	Notify(ERigHierarchyNotification::HierarchyReset, {});
 }
 
 #if WITH_EDITORONLY_DATA
@@ -637,7 +679,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 
 	{
 		FGCScopeGuard Guard;
-		Notify(ERigHierarchyNotification::HierarchyReset, nullptr);
+		Notify(ERigHierarchyNotification::HierarchyReset, {});
 	}
 
 	if(HierarchyForCacheValidation)
@@ -794,6 +836,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 
 				Target->SubIndex = SubIndex;
 				Target->Index = Elements.Add(Target);
+				Target->ComponentIndices.Reset();
 
 				ElementsPerType[ElementTypeIndex].Add(Target);
 				IndexLookup.Add(Key, Target->Index);
@@ -831,6 +874,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 
 				check(Target->Key.Type == Source->Key.Type);
 				Target->InitializeFrom(Source);
+				Target->ComponentIndices.Reset();
 
 				NumTransforms += Target->GetNumTransforms();
 				NumDirtyStates += Target->GetNumTransforms();
@@ -912,6 +956,22 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 		// make sure the curves are marked as unset after copying
 		UnsetCurveValues();
 
+		// Components
+		ElementComponents.Reset();
+		ElementComponents.Reserve(InHierarchy->ElementComponents.Num());
+		for(int32 SourceComponentIndex = 0; SourceComponentIndex < ElementComponents.Num(); SourceComponentIndex++)
+		{
+			if(!InHierarchy->ElementComponents[SourceComponentIndex].IsValid())
+			{
+				continue;
+			}
+			const int32 TargetComponentIndex = ElementComponents.Add(InHierarchy->ElementComponents[SourceComponentIndex]);
+			FRigBaseComponent* TargetComponent = ElementComponents[TargetComponentIndex].GetMutablePtr<FRigBaseComponent>();
+			TargetComponent->Element = Find(TargetComponent->ElementKey);
+			TargetComponent->IndexInHierarchy = TargetComponentIndex;
+			TargetComponent->IndexInElement = TargetComponent->Element->ComponentIndices.Add(TargetComponent->IndexInHierarchy);
+		}
+
 		// copy the topology version from the hierarchy.
 		// for this we'll include the hash of the hierarchy to make sure we
 		// are deterministic for different hierarchies.
@@ -933,7 +993,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 	EnsureCacheValidity();
 
 	bIsCopyingHierarchy = false;
-	Notify(ERigHierarchyNotification::HierarchyCopied, nullptr);
+	Notify(ERigHierarchyNotification::HierarchyCopied, {});
 }
 
 uint32 URigHierarchy::GetNameHash() const
@@ -998,6 +1058,17 @@ uint32 URigHierarchy::GetTopologyHash(bool bIncludeTopologyVersion, bool bInclud
 		if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Element))
 		{
 			Hash = HashCombine(Hash, GetTypeHash(ConnectorElement->Settings));
+		}
+	}
+
+	for(int32 ComponentIndex = 0; ComponentIndex < ElementComponents.Num(); ComponentIndex++)
+	{
+		if(const FRigBaseComponent* Component = GetComponent(ComponentIndex))
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Component->GetScriptStruct()));
+			Hash = HashCombine(Hash, GetTypeHash(Component->GetIndexInHierarchy()));
+			Hash = HashCombine(Hash, GetTypeHash(Component->GetIndexInElement()));
+			Hash = HashCombine(Hash, GetTypeHash(Component->GetElement()->GetIndex()));
 		}
 	}
 
@@ -1358,6 +1429,77 @@ bool URigHierarchy::IsProcedural(const FRigBaseElement* InElement) const
 		return false;
 	}
 	return InElement->IsProcedural();
+}
+
+const FRigBaseComponent* URigHierarchy::GetComponent(int32 InIndex) const
+{
+	if(ElementComponents.IsValidIndex(InIndex))
+	{
+		if(ElementComponents[InIndex].IsValid())
+		{
+			return ElementComponents[InIndex].GetPtr<FRigBaseComponent>();
+		}
+	}
+	return nullptr;
+}
+
+FRigBaseComponent* URigHierarchy::GetComponent(int32 InIndex)
+{
+	if(ElementComponents.IsValidIndex(InIndex))
+	{
+		if(ElementComponents[InIndex].IsValid())
+		{
+			return ElementComponents[InIndex].GetMutablePtr<FRigBaseComponent>();
+		}
+	}
+	return nullptr;
+}
+
+int32 URigHierarchy::NumComponents(FRigElementKey InElement) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		return Element->NumComponents();
+	}
+	return 0;
+}
+
+FName URigHierarchy::GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
+		{
+			return Component->GetFName();
+		}
+	}
+	return NAME_None;
+}
+
+UScriptStruct* URigHierarchy::GetComponentType(FRigElementKey InElement, int32 InComponentIndex) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
+		{
+			return Component->GetScriptStruct();
+		}
+	}
+	return nullptr;
+}
+
+FString URigHierarchy::GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
+		{
+			FString Content;
+			Component->GetScriptStruct()->ExportText(Content, Component, Component, nullptr, PPF_None, nullptr);
+			return Content;
+		}
+	}
+	return FString();
 }
 
 TArray<FRigSocketState> URigHierarchy::GetSocketStates() const
@@ -3564,7 +3706,7 @@ void URigHierarchy::LinkPoseAdapter(TSharedPtr<FRigHierarchyPoseAdapter> InPoseA
 	}
 }
 
-void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigBaseElement* InElement)
+void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject)
 {
 	if(bSuspendNotifications)
 	{
@@ -3581,7 +3723,7 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigBase
 		FScopeLock Lock(&ExecuteContextLock);
 		if(ExecuteContext != nullptr)
 		{
-			QueueNotification(InNotifType, InElement);
+			QueueNotification(InNotifType, InSubject);
 			return;
 		}
 	}
@@ -3589,22 +3731,25 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigBase
 
 	if(QueuedNotifications.IsEmpty())
 	{
-		ModifiedEvent.Broadcast(InNotifType, this, InElement);
+		ModifiedEvent.Broadcast(InNotifType, this, InSubject);
 		if(ModifiedEventDynamic.IsBound())
 		{
 			FRigElementKey Key;
-			if(InElement)
+			if(InSubject.Element)
 			{
-				Key = InElement->GetKey();
+				Key = InSubject.Element->GetKey();
 			}
 			ModifiedEventDynamic.Broadcast(InNotifType, this, Key);
 		}
 	}
 	else
 	{
-		QueueNotification(InNotifType, InElement);
+		QueueNotification(InNotifType, InSubject);
 		SendQueuedNotifications();
 	}
+
+	const FRigBaseElement* InElement = InSubject.Element;
+	const FRigBaseComponent* InComponent = InSubject.Component;
 
 #if WITH_EDITOR
 
@@ -3633,6 +3778,28 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigBase
 			}
 			break;
 		}
+		case ERigHierarchyNotification::ComponentAdded:
+		case ERigHierarchyNotification::ComponentRemoved:
+		{
+			if (ensure(InComponent != nullptr))
+			{
+				const FRigBaseElement* Element = InComponent->GetElement();
+				ForEachListeningHierarchy([this, InNotifType, InComponent, Element](const FRigHierarchyListener& Listener)
+				{
+					if (URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
+					{			
+						if(const FRigBaseElement* ListeningElement = ListeningHierarchy->Find( Element->GetKey()))
+						{
+							if(const FRigBaseComponent* ListeningComponent = ListeningElement->GetComponentByName(InComponent->GetFName()))
+							{
+								ListeningHierarchy->Notify(InNotifType, ListeningComponent);
+							}
+						}
+					}
+				});
+			}
+			break;
+		}
 		default:
 		{
 			break;
@@ -3642,11 +3809,24 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigBase
 #endif
 }
 
-void URigHierarchy::QueueNotification(ERigHierarchyNotification InNotification, const FRigBaseElement* InElement)
+void URigHierarchy::QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject)
 {
 	FQueuedNotification Entry;
 	Entry.Type = InNotification;
-	Entry.Key = InElement ? InElement->GetKey() : FRigElementKey();
+	if(InSubject.Element)
+	{
+		Entry.Key = InSubject.Element->GetKey();
+		Entry.ComponentName = NAME_None;
+	}
+	else if(InSubject.Component)
+	{
+		Entry.Key = InSubject.Component->GetElementKey();
+		Entry.ComponentName = InSubject.Component->GetFName();
+	}
+	else
+	{
+		checkNoEntry();
+	}
 	QueuedNotifications.Enqueue(Entry);
 }
 
@@ -3699,6 +3879,7 @@ void URigHierarchy::SendQueuedNotifications()
 			case ERigHierarchyNotification::HierarchyReset:
 			case ERigHierarchyNotification::ElementRemoved:
 			case ERigHierarchyNotification::ElementRenamed:
+			case ERigHierarchyNotification::ComponentRemoved:
 			{
 				// we don't allow these to happen during the run of a VM
 				if(const URigHierarchyController* Controller = GetController())
@@ -3745,6 +3926,8 @@ void URigHierarchy::SendQueuedNotifications()
 				break;
 			}
 			case ERigHierarchyNotification::ElementAdded:
+			case ERigHierarchyNotification::ComponentAdded:
+			case ERigHierarchyNotification::ComponentContentChanged:
 			case ERigHierarchyNotification::InteractionBracketOpened:
 			case ERigHierarchyNotification::InteractionBracketClosed:
 			default:
@@ -3772,7 +3955,7 @@ void URigHierarchy::SendQueuedNotifications()
 		return;
 	}
 
-	ModifiedEvent.Broadcast(ERigHierarchyNotification::InteractionBracketOpened, this, nullptr);
+	ModifiedEvent.Broadcast(ERigHierarchyNotification::InteractionBracketOpened, this, {});
 	if(ModifiedEventDynamic.IsBound())
 	{
 		ModifiedEventDynamic.Broadcast(ERigHierarchyNotification::InteractionBracketOpened, this, FRigElementKey());
@@ -3783,18 +3966,27 @@ void URigHierarchy::SendQueuedNotifications()
 	for(int32 Index = FilteredNotifications.Num() - 1; Index >= 0; Index--)
 	{
 		const FQueuedNotification& Entry = FilteredNotifications[Index];
-		const FRigBaseElement* Element = Find(Entry.Key);
-		if(Element)
+		FRigNotificationSubject Subject;
+		Subject.Element = Find(Entry.Key);
+		if(Subject.Element)
 		{
-			ModifiedEvent.Broadcast(Entry.Type, this, Element);
-			if(ModifiedEventDynamic.IsBound())
+			Subject.Component = Subject.Element->GetComponentByName(Entry.ComponentName);
+			if(Subject.Component)
 			{
-				ModifiedEventDynamic.Broadcast(Entry.Type, this, Element->GetKey());
+				Subject.Element = nullptr;
+			}
+
+			ModifiedEvent.Broadcast(Entry.Type, this, Subject);
+
+			// the dynamic multicast for now only supports element notifs
+			if(Subject.Element && ModifiedEventDynamic.IsBound())
+			{
+				ModifiedEventDynamic.Broadcast(Entry.Type, this, Subject.Element->GetKey());
 			}
 		}
 	}
 
-	ModifiedEvent.Broadcast(ERigHierarchyNotification::InteractionBracketClosed, this, nullptr);
+	ModifiedEvent.Broadcast(ERigHierarchyNotification::InteractionBracketClosed, this, {});
 	if(ModifiedEventDynamic.IsBound())
 	{
 		ModifiedEventDynamic.Broadcast(ERigHierarchyNotification::InteractionBracketClosed, this, FRigElementKey());
@@ -5632,6 +5824,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigBoneElement(); 
 			}
@@ -5643,6 +5836,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigNullElement(); 
 			}
@@ -5654,6 +5848,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigControlElement(); 
 			}
@@ -5665,6 +5860,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigCurveElement(); 
 			}
@@ -5676,6 +5872,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigPhysicsElement(); 
 			}
@@ -5687,6 +5884,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigReferenceElement(); 
 			}
@@ -5698,6 +5896,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigConnectorElement(); 
 			}
@@ -5709,6 +5908,7 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 			for(int32 Index=0;Index<Count;Index++)
 			{
 				TGuardValue<const FRigBaseElement*> DestroyGuard(ElementBeingDestroyed, &ExistingElements[Index]);
+				DestroyComponents(&ExistingElements[Index]);
 				DeallocateElementStorage(&ExistingElements[Index]);
 				ExistingElements[Index].~FRigSocketElement(); 
 			}
@@ -5725,6 +5925,121 @@ void URigHierarchy::DestroyElement(FRigBaseElement*& InElement)
 	InElement = nullptr;
 	
 	ElementTransformRanges.Reset();
+}
+
+FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponentStruct, const FName& InName, FRigBaseElement* InElement)
+{
+	check(InComponentStruct);
+	check(InComponentStruct->IsChildOf(FRigBaseComponent::StaticStruct()));
+	check(InElement);
+	check(InElement->GetOwner() == this);
+	
+	int32 ComponentIndex = INDEX_NONE;
+	for(int32 ExistingIndex = 0; ExistingIndex < ElementComponents.Num(); ExistingIndex++)
+	{
+		if(!ElementComponents[ExistingIndex].IsValid())
+		{
+			ComponentIndex = ExistingIndex;
+			ElementComponents[ComponentIndex] = FInstancedStruct(InComponentStruct);
+			break;
+		}
+	}
+
+	if(ComponentIndex == INDEX_NONE)
+	{
+		ComponentIndex = ElementComponents.Emplace(InComponentStruct);
+	}
+
+	FRigName SanitizedName = InName;
+	SanitizeName(SanitizedName, false);
+
+	FRigName UniqueName = SanitizedName;
+
+	int32 Suffix = 1;
+	while (InElement->GetComponentByName(UniqueName) != nullptr)
+	{
+		FString BaseString = SanitizedName.GetName();
+		if (BaseString.Len() > GetMaxNameLength() - 4)
+		{
+			BaseString.LeftChopInline(BaseString.Len() - (GetMaxNameLength() - 4));
+		}
+		UniqueName.SetName(FString::Printf(TEXT("%s_%d"), *BaseString, ++Suffix));
+	}
+	
+	FRigBaseComponent* Component = ElementComponents[ComponentIndex].GetMutablePtr<FRigBaseComponent>();
+	Component->Name = UniqueName;
+	Component->Element = InElement;
+	Component->ElementKey = InElement->GetKey();
+	Component->IndexInHierarchy = ComponentIndex;
+	Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
+
+	return Component;
+}
+
+void URigHierarchy::DestroyComponent(FRigBaseComponent*& InComponent)
+{
+	for(int32 ComponentIndex = 0; ComponentIndex < ElementComponents.Num(); ComponentIndex ++)
+	{
+		FInstancedStruct& InstancedStruct = ElementComponents[ComponentIndex];
+		const FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+		if(Component == InComponent)
+		{
+			if(FRigBaseElement* Element = Find(Component->GetElementKey()))
+			{
+				Element->ComponentIndices.Remove(ComponentIndex);
+				
+				for(int32 IndexInElement = 0; IndexInElement < Element->ComponentIndices.Num(); IndexInElement++)
+				{
+					if(FRigBaseComponent* RemainingComponent = GetComponent(Element->ComponentIndices[IndexInElement]))
+					{
+						RemainingComponent->IndexInElement = IndexInElement;
+					}
+				}
+			}
+			InstancedStruct.Reset();
+			InComponent = nullptr;
+			break;
+		}
+	}
+}
+
+void URigHierarchy::DestroyComponents(FRigBaseElement* InElement)
+{
+	for(const int32& ComponentIndex : InElement->ComponentIndices)
+	{
+		ElementComponents[ComponentIndex].Reset();
+	}
+	InElement->ComponentIndices.Reset();
+}
+
+void URigHierarchy::ShrinkComponentStorage()
+{
+	// only shrink the memory if any of the components is invalid
+	if(!ElementComponents.ContainsByPredicate([](const FInstancedStruct& InstancedStruct) -> bool
+	{
+		return !InstancedStruct.IsValid();
+	}))
+	{
+		return;
+	}
+
+	for(FRigBaseElement* Element : Elements)
+	{
+		Element->ComponentIndices.Reset();
+	}
+
+	ElementComponents.RemoveAll([](const FInstancedStruct& InstancedStruct) -> bool
+	{
+		return !InstancedStruct.IsValid();
+	});
+
+	for(int32 ComponentIndex = 0; ComponentIndex < ElementComponents.Num(); ComponentIndex ++)
+	{
+		FInstancedStruct& InstancedStruct = ElementComponents[ComponentIndex];
+		FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+		Component->Element = Find(Component->GetElementKey());
+		Component->Element->ComponentIndices.Add(ComponentIndex);
+	}
 }
 
 void URigHierarchy::PropagateDirtyFlags(FRigTransformElement* InTransformElement, bool bInitial, bool bAffectChildren, bool bComputeOpposed, bool bMarkDirty) const

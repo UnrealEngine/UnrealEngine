@@ -2,8 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "RigHierarchyDefines.h"
+#include "RigHierarchyComponents.h"
 #include "RigHierarchyMetadata.h"
 #include "RigConnectionRules.h"
 #include "RigReusableElementStorage.h"
@@ -21,16 +20,16 @@ DECLARE_DELEGATE_ThreeParams(FRigElementMetadataTagChangedDelegate, const FRigEl
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FRigReferenceGetWorldTransformDelegate, const FRigVMExecuteContext*, const FRigElementKey& /* Key */, bool /* bInitial */);
 
 #define DECLARE_RIG_ELEMENT_METHODS(ElementType) \
-virtual UScriptStruct* GetElementStruct() const override { return ElementType::StaticStruct(); } \
+virtual UScriptStruct* GetScriptStruct() const override { return ElementType::StaticStruct(); } \
 template<typename T> \
 friend const T* Cast(const ElementType* InElement) \
 { \
-   return Cast<T>((const FRigBaseElement*) InElement); \
+	return Cast<T>((const FRigBaseElement*) InElement); \
 } \
 template<typename T> \
 friend T* Cast(ElementType* InElement) \
 { \
-   return Cast<T>((FRigBaseElement*) InElement); \
+	return Cast<T>((FRigBaseElement*) InElement); \
 } \
 template<typename T> \
 friend const T* CastChecked(const ElementType* InElement) \
@@ -41,6 +40,10 @@ template<typename T> \
 friend T* CastChecked(ElementType* InElement) \
 { \
 	return CastChecked<T>((FRigBaseElement*) InElement); \
+} \
+static bool IsClassOf(const FRigBaseElement* InElement) \
+{ \
+	return InElement->GetScriptStruct()->IsChildOf(StaticStruct()); \
 } \
 virtual int32 GetElementTypeIndex() const override { return (int32)ElementType::ElementTypeIndex; }
 
@@ -706,6 +709,58 @@ private:
 	FRigElementKey Key;
 };
 
+struct CONTROLRIG_API FRigComponentHandle
+{
+public:
+
+	FRigComponentHandle()
+		: ElementHandle()
+		, ComponentName(NAME_None)
+	{}
+
+	FRigComponentHandle(URigHierarchy* InHierarchy, const FRigElementKey& InKey, const FName& InComponentName);
+	FRigComponentHandle(URigHierarchy* InHierarchy, const FRigBaseComponent* InComponent);
+
+	bool IsValid() const { return Get() != nullptr; }
+	operator bool() const { return IsValid(); }
+	
+	const URigHierarchy* GetHierarchy() const { return ElementHandle.GetHierarchy(); }
+	URigHierarchy* GetHierarchy() { return ElementHandle.GetHierarchy(); }
+	const FRigElementKey& GetElementKey() const { return ElementHandle.GetKey(); }
+
+	const FRigBaseComponent* Get() const;
+	FRigBaseComponent* Get();
+
+	template<typename T>
+	T* Get()
+	{
+		return Cast<T>(Get());
+	}
+
+	template<typename T>
+	const T* Get() const
+	{
+		return Cast<T>(Get());
+	}
+
+	template<typename T>
+	T* GetChecked()
+	{
+		return CastChecked<T>(Get());
+	}
+
+	template<typename T>
+	const T* GetChecked() const
+	{
+		return CastChecked<T>(Get());
+	}
+
+private:
+
+	FRigElementHandle ElementHandle;
+	FName ComponentName;
+};
+
 USTRUCT(BlueprintType)
 struct CONTROLRIG_API FRigBaseElement
 {
@@ -805,12 +860,15 @@ protected:
 
 	// Index into the metadata storage for this element.
 	int32 MetadataStorageIndex = INDEX_NONE;
+
+	// The indices of the components on this element
+	TArray<int32> ComponentIndices;
 	
 	mutable FString CachedNameString;
 
 public:
 
-	virtual UScriptStruct* GetElementStruct() const { return FRigBaseElement::StaticStruct(); }
+	virtual UScriptStruct* GetScriptStruct() const { return FRigBaseElement::StaticStruct(); }
 	void Serialize(FArchive& Ar, ESerializationPhase SerializationPhase);
 	virtual void Save(FArchive& Ar, ESerializationPhase SerializationPhase);
 	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase);
@@ -846,9 +904,35 @@ public:
 	
 	void NotifyMetadataTagChanged(const FName& InTag, bool bAdded);
 
+	// Components
+	int32 NumComponents() const;
+	const FRigBaseComponent* GetComponent(int32 InIndex) const;
+	FRigBaseComponent* GetComponent(int32 InIndex);
+	const FRigBaseComponent* GetComponentByName(const FName& InName) const;
+	FRigBaseComponent* GetComponentByName(const FName& InName);
+	const FRigBaseComponent* GetComponentOfType(const UScriptStruct* InComponentStruct) const;
+	FRigBaseComponent* GetComponentOfType(const UScriptStruct* InComponentStruct);
+
+	template<typename T>
+	const T* GetComponent() const
+	{
+		return Cast<T>(GetComponentOfType(T::StaticStruct()));
+	}
+
+	template<typename T>
+	T* GetComponent()
+	{
+		return Cast<T>(GetComponentOfType(T::StaticStruct()));
+	}
+
 	virtual int32 GetNumTransforms() const { return 0; }
 	virtual int32 GetNumCurves() const { return 0; }
-	
+
+	bool IsA(const UScriptStruct* InScriptStruct) const
+	{
+		return GetScriptStruct()->IsChildOf(InScriptStruct);
+	}
+
 	template<typename T>
 	bool IsA() const { return T::IsClassOf(this); }
 
@@ -995,16 +1079,6 @@ protected:
 	typedef TArray<FElementToDirty, TInlineAllocator<3>> FElementsToDirtyArray;  
 	FElementsToDirtyArray ElementsToDirty;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Bone ||
-			InElement->GetType() == ERigElementType::Null ||
-			InElement->GetType() == ERigElementType::Control ||
-			InElement->GetType() == ERigElementType::Physics ||
-			InElement->GetType() == ERigElementType::Reference ||
-			InElement->GetType() == ERigElementType::Socket;
-	}
-
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
 	virtual void LinkStorage(const TArrayView<FTransform>& InTransforms, const TArrayView<bool>& InDirtyStates, const TArrayView<float>& InCurves) override;
@@ -1039,14 +1113,6 @@ protected:
 
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Bone ||
-			InElement->GetType() == ERigElementType::Physics ||
-			InElement->GetType() == ERigElementType::Reference ||
-			InElement->GetType() == ERigElementType::Socket;
-	}
-	
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
 };
@@ -1193,11 +1259,6 @@ protected:
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 	
 private:
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Null ||
-			InElement->GetType() == ERigElementType::Control;
-	}
 
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
@@ -1242,11 +1303,6 @@ private:
 
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Bone;
-	}
-
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
 };
@@ -1271,11 +1327,6 @@ private:
 	explicit FRigNullElement(URigHierarchy* InOwner)
 		: FRigMultiParentElement(InOwner, ERigElementType::Null)
 	{}
-
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Null;
-	}
 
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
@@ -1661,11 +1712,6 @@ private:
 
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Control;
-	}
-
 	// Offset storage for this element.
 	FRigCurrentAndInitialTransform OffsetStorage;
 	FRigCurrentAndInitialDirtyState OffsetDirtyState;
@@ -1722,11 +1768,6 @@ private:
 	{}
 	
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
-
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Curve;
-	}
 
 	// Set to true if the value was actually set. Used to carry back and forth blend curve
 	// value validity state.
@@ -1901,11 +1942,6 @@ private:
 	
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Physics;
-	}
-
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
 };
@@ -1941,11 +1977,6 @@ private:
 	FRigReferenceGetWorldTransformDelegate GetWorldTransformDelegate;
 
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
-
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Reference;
-	}
 
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
@@ -2063,11 +2094,6 @@ private:
 	
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
 
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Connector;
-	}
-
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;
 };
@@ -2130,11 +2156,6 @@ private:
 	{ }
 	
 	virtual void CopyFrom(const FRigBaseElement* InOther) override;
-
-	static bool IsClassOf(const FRigBaseElement* InElement)
-	{
-		return InElement->GetType() == ERigElementType::Socket;
-	}
 
 	friend class URigHierarchy;
 	friend struct FRigBaseElement;

@@ -416,7 +416,7 @@ void UTransformableControlHandle::RegisterDelegates()
 void UTransformableControlHandle::OnHierarchyModified(
 	ERigHierarchyNotification InNotif,
 	URigHierarchy* InHierarchy,
-	const FRigBaseElement* InElement)
+	const FRigNotificationSubject& InSubject)
 {
 	if (!ControlRig.IsValid())
 	{
@@ -428,6 +428,8 @@ void UTransformableControlHandle::OnHierarchyModified(
 	{
 		return;
 	}
+
+	const FRigBaseElement* InElement = InSubject.Element;
 
 	switch (InNotif)
 	{
