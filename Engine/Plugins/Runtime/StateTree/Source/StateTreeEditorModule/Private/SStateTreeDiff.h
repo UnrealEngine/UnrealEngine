@@ -10,6 +10,7 @@
 class FSpawnTabArgs;
 class FTabManager;
 class FUICommandList;
+class UStateTreeState;
 
 namespace UE::StateTree::Diff
 {
