@@ -120,11 +120,11 @@ namespace UE::PixelStreamingVCam
 			Private::ConditionallySetLiveLinkSubjectToThis(*This);
 		}
 
-		// If we don't have a UMG assigned, we still need to create an empty 'dummy' UMG in order to properly route the input back from the RemoteSession device
+		// If we don't have a UMG assigned, we still need to create an empty 'dummy' UMG in order to properly route input to a widget.
 		if (!This->GetUMGClass())
 		{
 			bUsingDummyUMG = true;
-			const FSoftClassPath EmptyUMGSoftClassPath(TEXT("/VCamCore/Assets/VCam_EmptyVisibleUMG.VCam_EmptyVisibleUMG_C"));
+			const FSoftClassPath EmptyUMGSoftClassPath(TEXT("/VirtualCameraCore/Assets/EmptyWidgetForInput.EmptyWidgetForInput_C"));
 			This->SetUMGClass(EmptyUMGSoftClassPath.TryLoadClass<UUserWidget>());
 		}
 
@@ -491,11 +491,19 @@ namespace UE::PixelStreamingVCam
 			}
 
 			MediaOutput->GetStreamer()->SetTargetWindow(InputWindow);
+			if (const TSharedPtr<FSceneViewport> Viewport = This->GetTargetSceneViewport())
+			{
+				MediaOutput->GetStreamer()->SetTargetViewport(Viewport->GetViewportWidget());
+			}
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
 		}
 		else
 		{
 			MediaOutput->GetStreamer()->SetTargetWindow(This->GetTargetInputWindow());
+			if (const TSharedPtr<FSceneViewport> Viewport = This->GetTargetSceneViewport())
+			{
+				MediaOutput->GetStreamer()->SetTargetViewport(Viewport->GetViewportWidget());
+			}
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
 			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport"));
 		}
