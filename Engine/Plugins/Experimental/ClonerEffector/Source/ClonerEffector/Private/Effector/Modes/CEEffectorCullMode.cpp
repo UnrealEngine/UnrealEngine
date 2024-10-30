@@ -4,6 +4,7 @@
 
 #include "Effector/CEEffectorComponent.h"
 #include "NiagaraTypes.h"
+#include "NiagaraTypeRegistry.h"
 
 void UCEEffectorCullMode::SetBehavior(ECEEffectorCullModeBehavior InBehavior)
 {
