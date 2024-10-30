@@ -35,7 +35,7 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 	struct FSortedBinding
 	{
 		FStateTreePropertyPathBinding Binding;
-		TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
 	};
 	TArray<FSortedBinding> NewBindings;
 
@@ -55,8 +55,8 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 		}
 
 		FString Error;
-		TArray<FStateTreePropertyPathIndirection> SourceIndirections;
-		TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+		TArray<FPropertyBindingPathIndirection> SourceIndirections;
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
 		
 		if (!Binding.GetSourcePath().ResolveIndirections(SourceStruct->Struct, SourceIndirections, &Error))
 		{
@@ -71,8 +71,8 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 		}
 
 		FStateTreePropertyCopy DummyCopy;
-		FStateTreePropertyPathIndirection LastSourceIndirection = !SourceIndirections.IsEmpty() ? SourceIndirections.Last() : FStateTreePropertyPathIndirection(SourceStruct->Struct);
-		FStateTreePropertyPathIndirection LastTargetIndirection = !TargetIndirections.IsEmpty() ? TargetIndirections.Last() : FStateTreePropertyPathIndirection(TargetStruct.Struct);
+		FPropertyBindingPathIndirection LastSourceIndirection = !SourceIndirections.IsEmpty() ? SourceIndirections.Last() : FPropertyBindingPathIndirection(SourceStruct->Struct);
+		FPropertyBindingPathIndirection LastTargetIndirection = !TargetIndirections.IsEmpty() ? TargetIndirections.Last() : FPropertyBindingPathIndirection(TargetStruct.Struct);
 		if (!PropertyBindings->ResolveCopyType(LastSourceIndirection, LastTargetIndirection, DummyCopy))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct,
@@ -160,7 +160,7 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 		}
 
 		FString Error;
-		TArray<FStateTreePropertyPathIndirection> SourceIndirections;
+		TArray<FPropertyBindingPathIndirection> SourceIndirections;
 		if (!Binding.GetSourcePath().ResolveIndirectionsWithValue(*SourceDataView, SourceIndirections, &Error))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *SourceStruct->ToString(), *Error);
@@ -176,18 +176,18 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 			return false;
 		}
 
-		TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
 		if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(InstanceDataView, TargetIndirections, &Error))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *TargetStruct.ToString(), *Error);
 			return false;
 		}
 
-		FStateTreePropertyPathIndirection& TargetLeafIndirection = TargetIndirections.Last();
-		FStateTreePropertyRef* PropertyRef = reinterpret_cast<FStateTreePropertyRef*>(const_cast<uint8*>(TargetLeafIndirection.GetPropertyAddress()));
+		FPropertyBindingPathIndirection& TargetLeafIndirection = TargetIndirections.Last();
+		FStateTreePropertyRef* PropertyRef = static_cast<FStateTreePropertyRef*>(const_cast<void*>(TargetLeafIndirection.GetPropertyAddress()));
 		check(PropertyRef);
 
-		FStateTreePropertyPathIndirection& SourceLeafIndirection = SourceIndirections.Last();
+		FPropertyBindingPathIndirection& SourceLeafIndirection = SourceIndirections.Last();
 		if (!UE::StateTree::PropertyRefHelpers::IsPropertyRefCompatibleWithProperty(*TargetLeafIndirection.GetProperty(), *SourceLeafIndirection.GetProperty(), PropertyRef, SourceLeafIndirection.GetPropertyAddress()))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct,
@@ -282,208 +282,6 @@ int32 FStateTreePropertyBindingCompiler::GetSourceStructIndexByID(const FGuid& I
 {
 	return SourceStructs.IndexOfByPredicate([ID](const FStateTreeBindableStructDesc& Structs) { return (Structs.ID == ID); });
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FStateTreePropertyBindingCompiler::ResolvePropertyPath(const FStateTreeBindableStructDesc& InStructDesc, const FStateTreeEditorPropertyPath& InPath,
-															TArray<FStateTreePropertySegment>& OutSegments, const FProperty*& OutLeafProperty, int32& OutLeafArrayIndex,
-															FStateTreeCompilerLog* InLog, const FStateTreeBindableStructDesc* InLogContextStruct)
-{
-	if (!InPath.IsValid())
-	{
-		if (InLog != nullptr && InLogContextStruct != nullptr)
-		{
-			InLog->Reportf(EMessageSeverity::Error, *InLogContextStruct,
-					TEXT("Invalid path '%s:%s'."),
-					*InStructDesc.Name.ToString(), *InPath.ToString());
-		}
-		return false;
-	}
-
-	// If the path is empty, we're pointing directly at the source struct.
-	if (InPath.Path.Num() == 0)
-	{
-		OutLeafProperty = nullptr;
-		OutLeafArrayIndex = INDEX_NONE;
-		return true;
-	}
-
-	const UStruct* CurrentStruct = InStructDesc.Struct;
-	const FProperty* LeafProperty = nullptr;
-	int32 LeafArrayIndex = INDEX_NONE;
-	bool bResult = true;
-
-	for (int32 SegmentIndex = 0; SegmentIndex < InPath.Path.Num(); SegmentIndex++)
-	{
-		const FString& SegmentString = InPath.Path[SegmentIndex];
-		const TCHAR* PropertyNamePtr = nullptr;
-		int32 PropertyNameLength = 0;
-		int32 ArrayIndex = INDEX_NONE;
-		PropertyPathHelpers::FindFieldNameAndArrayIndex(SegmentString.Len(), *SegmentString, PropertyNameLength, &PropertyNamePtr, ArrayIndex);
-		ensure(PropertyNamePtr != nullptr);
-		FString PropertyNameString(PropertyNameLength, PropertyNamePtr);
-		const FName PropertyName = FName(*PropertyNameString, FNAME_Find);
-
-		const bool bFinalSegment = SegmentIndex == (InPath.Path.Num() - 1);
-
-		if (CurrentStruct == nullptr)
-		{
-			if (InLog != nullptr && InLogContextStruct != nullptr)
-			{
-				InLog->Reportf(EMessageSeverity::Error, *InLogContextStruct,
-						TEXT("Malformed path '%s:%s'."),
-						*InStructDesc.Name.ToString(), *InPath.ToString(SegmentIndex, TEXT("<"), TEXT(">")));
-			}
-			bResult = false;
-			break;
-		}
-
-		const FProperty* Property = CurrentStruct->FindPropertyByName(PropertyName);
-		if (Property == nullptr)
-		{
-			// TODO: use core redirects to fix up the name.
-			if (InLog != nullptr && InLogContextStruct != nullptr)
-			{
-				InLog->Reportf(EMessageSeverity::Error, *InLogContextStruct,
-						TEXT("Malformed path '%s:%s', could not find property '%s%s.%s'."),
-						*InStructDesc.Name.ToString(), *InPath.ToString(SegmentIndex, TEXT("<"), TEXT(">")),
-						CurrentStruct->GetPrefixCPP(), *CurrentStruct->GetName(), *PropertyName.ToString());
-			}
-			bResult = false;
-			break;
-		}
-
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(ArrayIndex); Validation.DidFail())
-		{
-			if (InLog != nullptr)
-			{
-				Validation.Log(*InLog, TEXT("ArrayIndex"), InStructDesc);
-			}
-			return false;
-		}
-
-		FStateTreePropertySegment& Segment = OutSegments.AddDefaulted_GetRef();
-		Segment.Name = PropertyName;
-		Segment.ArrayIndex = FStateTreeIndex16(ArrayIndex);
-
-		// Check to see if it is an array access first
-		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		if (ArrayProperty != nullptr && ArrayIndex != INDEX_NONE)
-		{
-			// It is an array, now check to see if this is an array of structures
-			if (const FStructProperty* ArrayOfStructsProperty = CastField<FStructProperty>(ArrayProperty->Inner))
-			{
-				Segment.Type = EStateTreePropertyAccessType::IndexArray;
-				CurrentStruct = ArrayOfStructsProperty->Struct;
-			}
-			// if it's not an array of structs, maybe it's an array of objects
-			else if (const FObjectPropertyBase* ArrayOfObjectsProperty = CastField<FObjectPropertyBase>(ArrayProperty->Inner))
-			{
-				Segment.Type = EStateTreePropertyAccessType::IndexArray;
-				CurrentStruct = ArrayOfObjectsProperty->PropertyClass;
-
-				if (!bFinalSegment)
-				{
-					// Object arrays need an object dereference adding if non-leaf
-					FStateTreePropertySegment& ExtraSegment = OutSegments.AddDefaulted_GetRef();
-					ExtraSegment.ArrayIndex = FStateTreeIndex16(0);
-					ExtraSegment.Type = EStateTreePropertyAccessType::Object;
-					const FProperty* InnerProperty = ArrayProperty->Inner;
-					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InnerProperty))
-					{
-						ExtraSegment.Type = EStateTreePropertyAccessType::Object;
-					}
-					else if (const FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(InnerProperty))
-					{
-						ExtraSegment.Type = EStateTreePropertyAccessType::WeakObject;
-					}
-					else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InnerProperty))
-					{
-						ExtraSegment.Type = EStateTreePropertyAccessType::SoftObject;
-					}
-				}
-			}
-			else
-			{
-				Segment.Type = EStateTreePropertyAccessType::IndexArray;
-				Segment.ArrayIndex = FStateTreeIndex16(ArrayIndex);
-				CurrentStruct = nullptr;
-			}
-		}
-		// Leaf segments all get treated the same, plain, array, struct or object. Copy type is figured out separately.
-		else if (bFinalSegment)
-		{
-			Segment.Type = EStateTreePropertyAccessType::Offset;
-			CurrentStruct = nullptr;
-		}
-		// Check to see if this is a simple structure (eg. not an array of structures)
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			Segment.Type = EStateTreePropertyAccessType::Offset;
-			CurrentStruct = StructProperty->Struct;
-		}
-		// Check to see if this is a simple object (eg. not an array of objects)
-		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-		{
-			Segment.Type = EStateTreePropertyAccessType::Object;
-			CurrentStruct = ObjectProperty->PropertyClass;
-		}
-		// Check to see if this is a simple weak object property (eg. not an array of weak objects).
-		else if (const FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
-		{
-			Segment.Type = EStateTreePropertyAccessType::WeakObject;
-			CurrentStruct = WeakObjectProperty->PropertyClass;
-		}
-		// Check to see if this is a simple soft object property (eg. not an array of soft objects).
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-		{
-			Segment.Type = EStateTreePropertyAccessType::SoftObject;
-			CurrentStruct = SoftObjectProperty->PropertyClass;
-		}
-		else
-		{
-			if (InLog != nullptr && InLogContextStruct != nullptr)
-			{
-				InLog->Reportf(EMessageSeverity::Error, *InLogContextStruct,
-						TEXT("Unsupported segment %s in path '%s:%s'."),
-						*InStructDesc.Name.ToString(), *InPath.ToString(SegmentIndex, TEXT("<"), TEXT(">")),
-						*Property->GetCPPType(), *InStructDesc.Name.ToString(), *InPath.ToString(SegmentIndex, TEXT("<"), TEXT(">")));
-			}
-			bResult = false;
-			break;
-		}
-
-		if (bFinalSegment)
-		{
-			LeafProperty = Property;
-			LeafArrayIndex = ArrayIndex;
-		}
-	}
-
-	if (!bResult)
-	{
-		return false;
-	}
-
-	OutLeafProperty = LeafProperty;
-	OutLeafArrayIndex = LeafArrayIndex;
-
-	return true;
-}
-
-EPropertyAccessCompatibility FStateTreePropertyBindingCompiler::GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty)
-{
-	const EStateTreePropertyAccessCompatibility Result = FStateTreePropertyBindings::GetPropertyCompatibility(FromProperty, ToProperty);
-	if (Result == EStateTreePropertyAccessCompatibility::Compatible)
-	{
-		return EPropertyAccessCompatibility::Compatible;
-	}
-	if (Result == EStateTreePropertyAccessCompatibility::Promotable)
-	{
-		return EPropertyAccessCompatibility::Promotable;
-	}
-	return EPropertyAccessCompatibility::Incompatible;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FStateTreePropertyBindingCompiler::StoreSourceStructs()
 {

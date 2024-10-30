@@ -143,10 +143,10 @@ bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataVie
 	return true;
 }
 
-FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances) const
+FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances, const int32 FirstSegment) const
 {
-	FString Result;
-	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(Segments))
+	FStringBuilderBase Result;
+	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(TConstArrayView<FPropertyBindingPathSegment>(Segments).Mid(FMath::Max(FirstSegment, 0))))
 	{
 		if (Segment.GetIndex() > 0)
 		{
@@ -162,13 +162,30 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 			Result += FString::Printf(TEXT("(%s)"), *GetNameSafe(Segment->GetInstanceStruct()));
 		}
 
-		if (Segment->GetArrayIndex() >= 0)
+#if WITH_EDITORONLY_DATA
+		const UStruct* ParentInstanceStruct = Segment.GetIndex() > 0 ? Segments[Segment.GetIndex() - 1].GetInstanceStruct() : nullptr;
+		if (const UUserDefinedStruct* ParentUserDefinedStruct = Cast<const UUserDefinedStruct>(ParentInstanceStruct))
 		{
-			Result += FString::Printf(TEXT("%s[%d]"), *Segment->GetName().ToString(), Segment->GetArrayIndex());
+			// Find friendly names for UDS properties (the property name itself has hash in it). 
+			const FString FriendlyName = FStructureEditorUtils::GetVariableFriendlyName(ParentUserDefinedStruct, Segment->GetPropertyGuid());
+			if (!FriendlyName.IsEmpty())
+			{
+				Result += FriendlyName;
+			}
+			else
+			{
+				Result += Segment->GetName().ToString();
+			}
 		}
 		else
+#endif // WITH_EDITORONLY_DATA
 		{
 			Result += Segment->GetName().ToString();
+		}
+
+		if (Segment->GetArrayIndex() >= 0)
+		{
+			Result += FString::Printf(TEXT("[%d]"), Segment->GetArrayIndex());
 		}
 
 		if (Segment.GetIndex() == HighlightedSegment && HighlightPostfix)
@@ -176,9 +193,34 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 			Result += HighlightPostfix;
 		}
 	}
-	return Result;
+	return Result.ToString();
 }
 
+
+bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
+{
+#if WITH_EDITORONLY_DATA
+	if (StructID != Other.StructID)
+	{
+		return false;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	if (Segments.Num() < Other.Segments.Num())
+	{
+		return false;
+	}
+
+	for (TEnumerateRef<const FPropertyBindingPathSegment> OtherSegment : EnumerateRange(Other.Segments))
+	{
+		if (*OtherSegment != Segments[OtherSegment.GetIndex()])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
 {
@@ -199,7 +241,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		return true;
 	}
 
-	const void* CurrentAddress = BaseValueView.GetMemory();
+	const uint8* CurrentAddress = static_cast<const uint8*>(BaseValueView.GetMemory());
 	const UStruct* CurrentStruct = BaseValueView.GetStruct();
 	
 	for (const TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(Segments))
@@ -339,7 +381,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 
 			if (bWithValue)
 			{
-				FScriptArrayHelper Helper(ArrayProperty, (uint8*)CurrentAddress + ArrayProperty->GetOffset_ForInternal());
+				FScriptArrayHelper Helper(ArrayProperty, CurrentAddress + ArrayProperty->GetOffset_ForInternal());
 				if (!Helper.IsValidIndex(Segment->GetArrayIndex()))
 				{
 					if (OutError)
@@ -477,8 +519,8 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			{
 				if (bWithValue)
 				{
-					const UObject* Object = *reinterpret_cast<UObject* const*>((uint8*)CurrentAddress + Offset);
-					CurrentAddress = Object;
+					const UObject* Object = *reinterpret_cast<UObject* const*>(CurrentAddress + Offset);
+					CurrentAddress = reinterpret_cast<const uint8*>(Object);
 					
 					// The property path is pointing into the object, if the object is present use it's specific type, otherwise use the type of the pointer.
 					if (Object)
@@ -511,19 +553,45 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			// Check to see if this is a simple weak object property (eg. not an array of weak objects).
 			else if (const FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
 			{
-				const TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<const TWeakObjectPtr<UObject>*>((uint8*)CurrentAddress + Offset);
-				const UObject* Object = WeakObjectPtr.Get();
-				CurrentAddress = Object;
-				CurrentStruct = WeakObjectProperty->PropertyClass;
+				if (bWithValue)
+				{
+					const TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<const TWeakObjectPtr<UObject>*>(CurrentAddress + Offset);
+					const UObject* Object = WeakObjectPtr.Get();
+					CurrentAddress = reinterpret_cast<const uint8*>(Object);
+
+					if (Object)
+					{
+						CurrentStruct = Object->GetClass();
+						Indirection.InstanceStruct = CurrentStruct;
+					}
+				}
+				else
+				{
+					CurrentStruct = WeakObjectProperty->PropertyClass;
+				}
+
 				Indirection.AccessType = EPropertyBindingAccessType::WeakObject;
 			}
 			// Check to see if this is a simple soft object property (eg. not an array of soft objects).
 			else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
 			{
-				const FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<const FSoftObjectPtr*>((uint8*)CurrentAddress + Offset);
-				const UObject* Object = SoftObjectPtr.Get();
-				CurrentAddress = Object;
-				CurrentStruct = SoftObjectProperty->PropertyClass;
+				if (bWithValue)
+				{
+					const FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<const FSoftObjectPtr*>(CurrentAddress + Offset);
+					const UObject* Object = SoftObjectPtr.Get();
+					CurrentAddress = reinterpret_cast<const uint8*>(Object);
+
+					if (Object)
+					{
+						CurrentStruct = Object->GetClass();
+						Indirection.InstanceStruct = CurrentStruct;
+					}
+				}
+				else
+				{
+					CurrentStruct = SoftObjectProperty->PropertyClass;
+				}
+
 				Indirection.AccessType = EPropertyBindingAccessType::SoftObject;
 			}
 			else

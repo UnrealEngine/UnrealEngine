@@ -274,7 +274,7 @@ static FPropertySoftPath GetPropertyPath(const FStateTreePropertyPath& StateTree
 		|| CheckNodes(StateTreeState->Tasks, "Tasks")
 		|| CheckTransitions(StateTreeState->Transitions, "Transitions"))
 	{
-		for (const FStateTreePropertyPathSegment& PropertySegment : StateTreePropertyPath.GetSegments())
+		for (const FPropertyBindingPathSegment& PropertySegment : StateTreePropertyPath.GetSegments())
 		{
 			Path.Add(PropertySegment.GetName());
 		}

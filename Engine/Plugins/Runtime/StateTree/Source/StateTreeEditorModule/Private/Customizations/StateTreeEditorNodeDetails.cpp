@@ -175,7 +175,7 @@ namespace UE::StateTreeEditor::Internal
 					FStateTreeDataView TargetDataView;
 					if (ensure(EditorData->GetDataViewByID(ID, TargetDataView)))
 					{
-						TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+						TArray<FPropertyBindingPathIndirection> TargetIndirections;
 						if (ensure(Path.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
 						{
 							const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();

@@ -11,7 +11,6 @@
 #include "UObject/Package.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "Kismet2/StructureEditorUtils.h"
 #include "UObject/Field.h"
 #endif
 
@@ -92,50 +91,6 @@ namespace UE::StateTree
 
 } // UE::StateTree
 
-namespace UE::StateTree::Private
-{
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FStateTreePropertyPath ConvertEditorPath(const FStateTreeEditorPropertyPath& InEditorPath)
-	{
-		FStateTreePropertyPath Path;
-		Path.SetStructID(InEditorPath.StructID);
-
-		for (const FString& Segment : InEditorPath.Path)
-		{
-			const TCHAR* PropertyNamePtr = nullptr;
-			int32 PropertyNameLength = 0;
-			int32 ArrayIndex = INDEX_NONE;
-			PropertyPathHelpers::FindFieldNameAndArrayIndex(Segment.Len(), *Segment, PropertyNameLength, &PropertyNamePtr, ArrayIndex);
-			FString PropertyNameString(PropertyNameLength, PropertyNamePtr);
-			const FName PropertyName(*PropertyNameString, FNAME_Find);
-			Path.AddPathSegment(PropertyName, ArrayIndex);
-		}
-		return Path;
-	}
-
-	FStateTreeEditorPropertyPath ConvertEditorPath(const FStateTreePropertyPath& InPath)
-	{
-		FStateTreeEditorPropertyPath Path;
-		Path.StructID = InPath.GetStructID();
-		for (const FStateTreePropertyPathSegment& Segment : InPath.GetSegments())
-		{
-			if (Segment.GetArrayIndex() != INDEX_NONE)
-			{
-				Path.Path.Add(FString::Printf(TEXT("%s[%d]"), *Segment.GetName().ToString(), Segment.GetArrayIndex()));
-			}
-			else
-			{
-				Path.Path.Add(Segment.GetName().ToString());
-			}
-		}
-		return Path;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
-} // UE::StateTree::Private 
-
 
 //----------------------------------------------------------------//
 //  FStateTreeBindableStructDesc
@@ -155,32 +110,6 @@ FString FStateTreeBindableStructDesc::ToString() const
 
 	return Result.ToString();
 }
-
-//----------------------------------------------------------------//
-//  FStateTreePropertyPathBinding
-//----------------------------------------------------------------//
-void FStateTreePropertyPathBinding::PostSerialize(const FArchive& Ar)
-{
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SourcePath_DEPRECATED.IsValid())
-	{
-		SourcePropertyPath = UE::StateTree::Private::ConvertEditorPath(SourcePath_DEPRECATED);
-		SourcePath_DEPRECATED.StructID = FGuid();
-		SourcePath_DEPRECATED.Path.Reset();
-	}
-
-	if (TargetPath_DEPRECATED.IsValid())
-	{
-		TargetPropertyPath = UE::StateTree::Private::ConvertEditorPath(TargetPath_DEPRECATED);
-		TargetPath_DEPRECATED.StructID = FGuid();
-		TargetPath_DEPRECATED.Path.Reset();
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
-
-}
-
 
 //----------------------------------------------------------------//
 //  FStateTreePropertyBindings
@@ -272,8 +201,8 @@ bool FStateTreePropertyBindings::ResolvePaths()
 
 			// Resolve paths and validate the copy. Stops on first failure.
 			bool bSuccess = true;
-			FStateTreePropertyPathIndirection SourceLeafIndirection;
-			FStateTreePropertyPathIndirection TargetLeafIndirection;
+			FPropertyBindingPathIndirection SourceLeafIndirection;
+			FPropertyBindingPathIndirection TargetLeafIndirection;
 			bSuccess = bSuccess && ResolvePath(SourceStruct, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection);
 			bSuccess = bSuccess && ResolvePath(TargetStruct, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection);
 			bSuccess = bSuccess && ResolveCopyType(SourceLeafIndirection, TargetLeafIndirection, Copy);
@@ -297,7 +226,7 @@ bool FStateTreePropertyBindings::ResolvePaths()
 		const FStateTreeBindableStructDesc* SourceDesc = GetSourceDescByHandle(PropertyAccess.SourceDataHandle);
 		PropertyAccess.SourceStructType = SourceDesc->Struct;
 
-		FStateTreePropertyPathIndirection SourceLeafIndirection;
+		FPropertyBindingPathIndirection SourceLeafIndirection;
 		if (!ResolvePath(SourceDesc->Struct, ReferencePath.GetSourcePath(), PropertyAccess.SourceIndirection, SourceLeafIndirection))
 		{
 			bResult = false;
@@ -309,7 +238,14 @@ bool FStateTreePropertyBindings::ResolvePaths()
 	return bResult;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection)
+{
+	return ResolvePath(Struct, Path, OutFirstIndirection, static_cast<FPropertyBindingPathIndirection&>(OutLeafIndirection));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
 {
 	if (!Struct)
  	{
@@ -318,7 +254,7 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 	}
 
 	FString Error;
-	TArray<FStateTreePropertyPathIndirection> PathIndirections;
+	TArray<FPropertyBindingPathIndirection> PathIndirections;
 	if (!Path.ResolveIndirections(Struct, PathIndirections, &Error))
 	{
 		UE_LOG(LogStateTree, Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
@@ -337,7 +273,7 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 	};
 
 	TArray<FStateTreePropertyIndirection, TInlineAllocator<16>> TempIndirections;
-	for (FStateTreePropertyPathIndirection& PathIndirection : PathIndirections)
+	for (FPropertyBindingPathIndirection& PathIndirection : PathIndirections)
 	{
 		FStateTreePropertyIndirection& Indirection = TempIndirections.AddDefaulted_GetRef();
 
@@ -346,7 +282,7 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 		Indirection.Offset = static_cast<uint16>(PathIndirection.GetPropertyOffset());
 		Indirection.Type = PathIndirection.GetAccessType();
 
-		if (Indirection.Type == EStateTreePropertyAccessType::IndexArray)
+		if (Indirection.Type == EPropertyBindingAccessType::IndexArray)
 		{
 			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PathIndirection.GetProperty()))
 			{
@@ -366,8 +302,8 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 				return false;
 			}
 		}
-		else if (Indirection.Type == EStateTreePropertyAccessType::StructInstance
-				|| Indirection.Type == EStateTreePropertyAccessType::ObjectInstance)
+		else if (Indirection.Type == EPropertyBindingAccessType::StructInstance
+				|| Indirection.Type == EPropertyBindingAccessType::ObjectInstance)
 		{
 			if (PathIndirection.GetInstanceStruct())
 			{
@@ -390,33 +326,33 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 			if ((Index + 1) < TempIndirections.Num())
 			{
 				const FStateTreePropertyIndirection& NextIndirection = TempIndirections[Index + 1];
-				if (Indirection.Type == EStateTreePropertyAccessType::Offset
-					&& NextIndirection.Type == EStateTreePropertyAccessType::Offset)
+				if (Indirection.Type == EPropertyBindingAccessType::Offset
+					&& NextIndirection.Type == EPropertyBindingAccessType::Offset)
 				{
 					// Collapse adjacent offset indirections
 					Indirection.Offset += NextIndirection.Offset;
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if (Indirection.Type == EStateTreePropertyAccessType::IndexArray
-					&& NextIndirection.Type == EStateTreePropertyAccessType::Offset
+				else if (Indirection.Type == EPropertyBindingAccessType::IndexArray
+					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after array indexing.
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if (Indirection.Type == EStateTreePropertyAccessType::StructInstance
-					&& NextIndirection.Type == EStateTreePropertyAccessType::Offset
+				else if (Indirection.Type == EPropertyBindingAccessType::StructInstance
+					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after struct indirection.
 					TempIndirections.RemoveAt(Index + 1);
 					Index--;
 				}
-				else if ((Indirection.Type == EStateTreePropertyAccessType::Object
-						|| Indirection.Type == EStateTreePropertyAccessType::ObjectInstance)
-					&& NextIndirection.Type == EStateTreePropertyAccessType::Offset
+				else if ((Indirection.Type == EPropertyBindingAccessType::Object
+						|| Indirection.Type == EPropertyBindingAccessType::ObjectInstance)
+					&& NextIndirection.Type == EPropertyBindingAccessType::Offset
 					&& NextIndirection.Offset == 0)
 				{
 					// Remove empty offset after object indirection.
@@ -444,15 +380,22 @@ bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FState
 		// Indirections can be empty in case we're directly binding to source structs.
 		// Zero offset will return the struct itself.
 		OutFirstIndirection.Offset = 0;
-		OutFirstIndirection.Type = EStateTreePropertyAccessType::Offset;
+		OutFirstIndirection.Type = EPropertyBindingAccessType::Offset;
 
-		OutLeafIndirection = FStateTreePropertyPathIndirection(Struct);
+		OutLeafIndirection = FPropertyBindingPathIndirection(Struct);
 	}
 
 	return true;
 }
 
-bool FStateTreePropertyBindings::ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection,const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool FStateTreePropertyBindings::ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+{
+	return ResolveCopyType(static_cast<const FPropertyBindingPathIndirection&>(SourceIndirection), TargetIndirection, OutCopy);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
 {
 	// @todo: see if GetPropertyCompatibility() can be implemented as call to ResolveCopyType() instead so that we write this logic just once.
 	
@@ -835,7 +778,7 @@ EStateTreePropertyAccessCompatibility FStateTreePropertyBindings::GetPropertyCom
 
 uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection, const FProperty* LeafProperty) const
 {
-	uint8* Address = InStructView.GetMutableMemory();
+	uint8* Address = (uint8*)InStructView.GetMutableMemory();
 	if (Address == nullptr)
 	{
 		// Failed indirection, will be reported by caller.
@@ -848,32 +791,32 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 	{
 		switch (Indirection->Type)
 		{
-		case EStateTreePropertyAccessType::Offset:
+		case EPropertyBindingAccessType::Offset:
 		{
 			Address = Address + Indirection->Offset;
 			break;
 		}
-		case EStateTreePropertyAccessType::Object:
+		case EPropertyBindingAccessType::Object:
 		{
 			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EStateTreePropertyAccessType::WeakObject:
+		case EPropertyBindingAccessType::WeakObject:
 		{
 			TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(Address + Indirection->Offset);
 			UObject* Object = WeakObjectPtr.Get();
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EStateTreePropertyAccessType::SoftObject:
+		case EPropertyBindingAccessType::SoftObject:
 		{
 			FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(Address + Indirection->Offset);
 			UObject* Object = SoftObjectPtr.Get();
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
 		}
-		case EStateTreePropertyAccessType::ObjectInstance:
+		case EPropertyBindingAccessType::ObjectInstance:
 		{
 			check(Indirection->InstanceStruct);
 			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
@@ -889,7 +832,7 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 			}
 			break;
 		}
-		case EStateTreePropertyAccessType::StructInstance:
+		case EPropertyBindingAccessType::StructInstance:
 		{
 			check(Indirection->InstanceStruct);
 			FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(Address + Indirection->Offset);
@@ -906,7 +849,7 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 			}
 			break;
 		}
-		case EStateTreePropertyAccessType::IndexArray:
+		case EPropertyBindingAccessType::IndexArray:
 		{
 			check(Indirection->ArrayProperty);
 			FScriptArrayHelper Helper(Indirection->ArrayProperty, Address + Indirection->Offset);
@@ -923,13 +866,13 @@ uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, c
 		}
 		default:
 			ensureMsgf(false, TEXT("FStateTreePropertyBindings::GetAddress: Unhandled indirection type %s for '%s'"),
-				*StaticEnum<EStateTreePropertyAccessType>()->GetValueAsString(Indirection->Type), *LeafProperty->GetNameCPP());
+				*StaticEnum<EPropertyBindingAccessType>()->GetValueAsString(Indirection->Type), *LeafProperty->GetNameCPP());
 		}
 
 		Indirection = Indirection->NextIndex.IsValid() ? &PropertyIndirections[Indirection->NextIndex.Get()] : nullptr;
 	}
 
-	return Address;
+	return (uint8*)Address;
 }
 
 void FStateTreePropertyBindings::PerformCopy(const FStateTreePropertyCopy& Copy, uint8* SourceAddress, uint8* TargetAddress) const
@@ -1230,7 +1173,7 @@ bool FStateTreePropertyBindings::ContainsAnyStruct(const TSet<const UStruct*>& S
 
 	auto PathContainsStruct = [&Structs](const FStateTreePropertyPath& PropertyPath)
 	{
-		for (const FStateTreePropertyPathSegment& Segment : PropertyPath.GetSegments())
+		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
 		{
 			if (Structs.Contains(Segment.GetInstanceStruct()))
 			{
@@ -1356,626 +1299,3 @@ FString FStateTreePropertyBindings::DebugInternalLayoutAsString() const
 	return DebugString.ToString();
 }
 #endif // WITH_EDITOR || WITH_STATETREE_DEBUG
-
-
-//----------------------------------------------------------------//
-//  FStateTreePropertyPath
-//----------------------------------------------------------------//
-
-bool FStateTreePropertyPath::FromString(const FStringView InPath)
-{
-	Segments.Reset();
-	
-	if (InPath.IsEmpty())
-	{
-		return true;
-	}
-	
-	auto ParseSegment = [This = this](const FStringView Segment)
-	{
-		if (Segment.IsEmpty())
-		{
-			return false;
-		}
-
-		int32 FirstBracket = INDEX_NONE;
-		int32 LastBracket = INDEX_NONE;
-		if (Segment.FindChar(TEXT('['), FirstBracket) && Segment.FindLastChar(TEXT(']'), LastBracket))
-		{
-			const int32 NameStringLength = FirstBracket;
-			const int32 IndexStringLength = LastBracket - FirstBracket - 1;
-			if (NameStringLength < 1
-				|| IndexStringLength <= 0)
-			{
-				return false;
-			}
-
-			const FStringView NameString = Segment.Left(FirstBracket);
-			const FStringView IndexString = Segment.Mid(FirstBracket + 1, IndexStringLength);
-			int32 ArrayIndex = INDEX_NONE;
-			LexFromString(ArrayIndex, IndexString.GetData());
-			if (ArrayIndex < 0)
-			{
-				return false;
-			}
-			
-			This->AddPathSegment(FName(NameString), ArrayIndex);
-		}
-		else
-		{
-			This->AddPathSegment(FName(Segment));
-		}
-		return true;
-	};
-
-	bool bResult = true;
-	FStringView Path = InPath;
-	int32 FoundChar = INDEX_NONE;
-	while (Path.FindChar(TEXT('.'), FoundChar))
-	{
-		const FStringView Segment = Path.SubStr(0, FoundChar);
-		if (!ParseSegment(Segment))
-		{
-			bResult = false;
-			break;
-		}
-		Path = Path.Mid(FoundChar+1);
-	}
-	if (bResult)
-	{
-		bResult = ParseSegment(Path);
-	}
-
-	if (!bResult)
-	{
-		Segments.Reset();
-	}
-	
-	return bResult;
-}
-
-bool FStateTreePropertyPath::UpdateSegments(const UStruct* BaseStruct, FString* OutError)
-{
-	return UpdateSegmentsFromValue(FStateTreeDataView(BaseStruct, nullptr), OutError);
-}
-
-bool FStateTreePropertyPath::UpdateSegmentsFromValue(const FStateTreeDataView BaseValueView, FString* OutError)
-{
-	TArray<FStateTreePropertyPathIndirection> Indirections;
-	if (!ResolveIndirectionsWithValue(BaseValueView, Indirections, OutError, /*bHandleRedirects*/true))
-	{
-		return false;
-	}
-
-	for (FStateTreePropertyPathSegment& Segment : Segments)
-	{
-		Segment.SetInstanceStruct(nullptr);
-	}
-	
-	for (const FStateTreePropertyPathIndirection& Indirection : Indirections)
-	{
-		if (Indirection.InstanceStruct != nullptr)
-		{
-			Segments[Indirection.PathSegmentIndex].SetInstanceStruct(Indirection.InstanceStruct);
-		}
-#if WITH_EDITORONLY_DATA		
-		if (!Indirection.GetRedirectedName().IsNone())
-		{
-			Segments[Indirection.PathSegmentIndex].SetName(Indirection.GetRedirectedName());
-		}
-		Segments[Indirection.PathSegmentIndex].SetPropertyGuid(Indirection.GetPropertyGuid());
-#endif			
-	}
-
-	return true;
-}
-
-FString FStateTreePropertyPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances, const int32 FirstSegment) const
-{
-	FStringBuilderBase Result;
-	for (TEnumerateRef<const FStateTreePropertyPathSegment> Segment : EnumerateRange(TConstArrayView<FStateTreePropertyPathSegment>(Segments).Mid(FMath::Max(FirstSegment, 0))))
-	{
-		if (Segment.GetIndex() > 0)
-		{
-			Result += TEXT(".");
-		}
-		if (Segment.GetIndex() == HighlightedSegment && HighlightPrefix)
-		{
-			Result += HighlightPrefix;
-		}
-
-		if (bOutputInstances && Segment->GetInstanceStruct())
-		{
-			Result += FString::Printf(TEXT("(%s)"), *GetNameSafe(Segment->GetInstanceStruct()));
-		}
-
-#if WITH_EDITORONLY_DATA
-		const UStruct* ParentInstanceStruct = Segment.GetIndex() > 0 ? Segments[Segment.GetIndex() - 1].GetInstanceStruct() : nullptr;
-		if (const UUserDefinedStruct* ParentUserDefinedStruct = Cast<const UUserDefinedStruct>(ParentInstanceStruct))
-		{
-			// Find friendly names for UDS properties (the property name itself has hash in it). 
-			const FString FriendlyName = FStructureEditorUtils::GetVariableFriendlyName(ParentUserDefinedStruct, Segment->GetPropertyGuid());
-			if (!FriendlyName.IsEmpty())
-			{
-				Result += FriendlyName;
-			}
-			else
-			{
-				Result += Segment->GetName().ToString();
-			}
-		}
-		else
-#endif			
-		{
-			Result += Segment->GetName().ToString();
-		}
-
-		if (Segment->GetArrayIndex() >= 0)
-		{
-			Result += FString::Printf(TEXT("[%d]"), Segment->GetArrayIndex());
-		}
-
-		if (Segment.GetIndex() == HighlightedSegment && HighlightPostfix)
-		{
-			Result += HighlightPostfix;
-		}
-	}
-	return Result.ToString();
-}
-
-
-bool FStateTreePropertyPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FStateTreePropertyPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
-{
-	return ResolveIndirectionsWithValue(FStateTreeDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
-}
-
-bool FStateTreePropertyPath::ResolveIndirectionsWithValue(const FStateTreeDataView BaseValueView, TArray<FStateTreePropertyPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
-{
-	OutIndirections.Reset();
-	if (OutError)
-	{
-		OutError->Reset();
-	}
-	
-	// Nothing to do for an empty path.
-	if (IsPathEmpty())
-	{
-		return true;
-	}
-
-	const uint8* CurrentAddress = BaseValueView.GetMemory();
-	const UStruct* CurrentStruct = BaseValueView.GetStruct();
-	
-	for (const TEnumerateRef<const FStateTreePropertyPathSegment> Segment : EnumerateRange(Segments))
-	{
-		if (CurrentStruct == nullptr)
-		{
-			if (OutError)
-			{
-				*OutError = FString::Printf(TEXT("Malformed path '%s'."),
-					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
-			}
-			OutIndirections.Reset();
-			return false;
-		}
-
-		const FProperty* Property = CurrentStruct->FindPropertyByName(Segment->GetName());
-		const bool bWithValue = CurrentAddress != nullptr;
-
-#if WITH_EDITORONLY_DATA
-		FName RedirectedName;
-		FGuid PropertyGuid = Segment->GetPropertyGuid();
-
-		// Try to fix the path in editor.
-		if (bHandleRedirects)
-		{
-			
-			// Check if there's a core redirect for it.
-			if (!Property)
-			{
-				// Try to match by property ID (Blueprint or User Defined Struct).
-				if (Segment->GetPropertyGuid().IsValid())
-				{
-					if (const UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(CurrentStruct))
-					{
-						if (const FName* Name = BlueprintClass->PropertyGuids.FindKey(Segment->GetPropertyGuid()))
-						{
-							RedirectedName = *Name;
-							Property = CurrentStruct->FindPropertyByName(RedirectedName);
-						}
-					}
-					else if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-					{
-						if (FProperty* FoundProperty = FStructureEditorUtils::GetPropertyByGuid(UserDefinedStruct, Segment->GetPropertyGuid()))
-						{
-							RedirectedName = FoundProperty->GetFName();
-							Property = FoundProperty;
-						}
-					}
-					else if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(CurrentStruct))
-					{
-						if (const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByID(Segment->GetPropertyGuid()))
-						{
-							if (Desc->CachedProperty)
-							{
-								RedirectedName = Desc->CachedProperty->GetFName();
-								Property = Desc->CachedProperty;
-							}
-						}
-					}
-				}
-				else
-				{
-					// Try core redirect
-					const FCoreRedirectObjectName OldPropertyName(Segment->GetName(), CurrentStruct->GetFName(), *CurrentStruct->GetOutermost()->GetPathName());
-					const FCoreRedirectObjectName NewPropertyName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldPropertyName);
-					if (OldPropertyName != NewPropertyName)
-					{
-						// Cached the result for later use.
-						RedirectedName = NewPropertyName.ObjectName;
-
-						Property = CurrentStruct->FindPropertyByName(RedirectedName);
-					}
-				}
-			}
-
-			// Update PropertyGuid 
-			if (Property)
-			{
-				const FName PropertyName = !RedirectedName.IsNone() ? RedirectedName : Segment->GetName();
-				if (const UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(CurrentStruct))
-				{
-					if (const FGuid* VarGuid = BlueprintClass->PropertyGuids.Find(PropertyName))
-					{
-						PropertyGuid = *VarGuid;
-					}
-				}
-				else if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-				{
-					// Parse Guid from UDS property name.
-					PropertyGuid = FStructureEditorUtils::GetGuidFromPropertyName(PropertyName);
-				}
-				else if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(CurrentStruct))
-				{
-					if (const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByPropertyName(PropertyName))
-					{
-						PropertyGuid = Desc->ID;
-					}
-				}
-			}
-		}
-#endif // WITH_EDITORONLY_DATA
-
-		if (!Property)
-		{
-			if (OutError)
-			{
-				*OutError = FString::Printf(TEXT("Malformed path '%s', could not find property '%s%s::%s'."),
-					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")),
-					CurrentStruct->GetPrefixCPP(), *CurrentStruct->GetName(), *Segment->GetName().ToString());
-			}
-			OutIndirections.Reset();
-			return false;
-		}
-
-		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		int ArrayIndex = 0;
-		int32 Offset = 0;
-		if (ArrayProperty && Segment->GetArrayIndex() != INDEX_NONE)
-		{
-			FStateTreePropertyPathIndirection& Indirection = OutIndirections.AddDefaulted_GetRef();
-			Indirection.Property = Property;
-			Indirection.ContainerAddress = CurrentAddress;
-			Indirection.ContainerStruct = CurrentStruct;
-			Indirection.InstanceStruct = nullptr;
-			Indirection.ArrayIndex = Segment->GetArrayIndex();
-			Indirection.PropertyOffset = ArrayProperty->GetOffset_ForInternal();
-			Indirection.PathSegmentIndex = Segment.GetIndex();
-			Indirection.AccessType = EStateTreePropertyAccessType::IndexArray;
-#if WITH_EDITORONLY_DATA
-			Indirection.RedirectedName = RedirectedName;
-			Indirection.PropertyGuid = PropertyGuid;
-#endif
-			
-			ArrayIndex = 0;
-			Offset = 0;
-			Property = ArrayProperty->Inner;
-
-			if (bWithValue)
-			{
-				FScriptArrayHelper Helper(ArrayProperty, CurrentAddress + ArrayProperty->GetOffset_ForInternal());
-				if (!Helper.IsValidIndex(Segment->GetArrayIndex()))
-				{
-					if (OutError)
-					{
-						*OutError = FString::Printf(TEXT("Index %d out of range (num elements %d) trying to access dynamic array '%s'."),
-							Segment->GetArrayIndex(), Helper.Num(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
-					}
-					OutIndirections.Reset();
-					return false;
-				}
-				CurrentAddress = Helper.GetRawPtr(Segment->GetArrayIndex());
-			}
-		}
-		else
-		{
-			if (Segment->GetArrayIndex() > Property->ArrayDim)
-			{
-				if (OutError)
-				{
-					*OutError = FString::Printf(TEXT("Index %d out of range %d trying to access static array '%s'."),
-						Segment->GetArrayIndex(), Property->ArrayDim, *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
-				}
-				OutIndirections.Reset();
-				return false;
-			}
-			ArrayIndex = FMath::Max(0, Segment->GetArrayIndex());
-			Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * ArrayIndex;
-		}
-
-		FStateTreePropertyPathIndirection& Indirection = OutIndirections.AddDefaulted_GetRef();
-		Indirection.Property = Property;
-		Indirection.ContainerAddress = CurrentAddress;
-		Indirection.ContainerStruct = CurrentStruct;
-		Indirection.ArrayIndex = ArrayIndex;
-		Indirection.PropertyOffset = Offset;
-		Indirection.PathSegmentIndex = Segment.GetIndex();
-		Indirection.AccessType = EStateTreePropertyAccessType::Offset; 
-#if WITH_EDITORONLY_DATA
-		Indirection.RedirectedName = RedirectedName;
-		Indirection.PropertyGuid = PropertyGuid;
-#endif
-		const bool bLastSegment = Segment.GetIndex() == (Segments.Num() - 1);
-
-		if (!bLastSegment)
-		{
-			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-			{
-				if (bWithValue)
-				{
-					if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
-					{
-						// The property path is pointing into the instanced struct, it must be present.
-						// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
-						//			Omitting for now to have matching functionality in editor and runtime.
-						const FInstancedStruct& InstancedStruct = *reinterpret_cast<const FInstancedStruct*>(CurrentAddress + Offset);
-						if (!InstancedStruct.IsValid())
-						{
-							if (OutError)
-							{
-								*OutError = FString::Printf(TEXT("Expecting valid instanced struct value at path '%s'."),
-									*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
-							}
-							OutIndirections.Reset();
-							return false;
-						}
-						const UScriptStruct* ValueInstanceStructType = InstancedStruct.GetScriptStruct();
-
-						CurrentAddress = InstancedStruct.GetMemory();
-						CurrentStruct = ValueInstanceStructType;
-						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EStateTreePropertyAccessType::StructInstance; 
-					}
-					else
-					{
-						CurrentAddress = CurrentAddress + Offset;
-						CurrentStruct = StructProperty->Struct;
-						Indirection.AccessType = EStateTreePropertyAccessType::Offset;
-					}
-				}
-				else
-				{
-					if (Segment->GetInstanceStruct())
-					{
-						CurrentStruct = Segment->GetInstanceStruct();
-						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EStateTreePropertyAccessType::StructInstance;
-					}
-					else
-					{
-						CurrentStruct = StructProperty->Struct;
-						Indirection.AccessType = EStateTreePropertyAccessType::Offset;
-					}
-				}
-			}
-			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-			{
-				if (bWithValue)
-				{
-					const UObject* Object = *reinterpret_cast<UObject* const*>(CurrentAddress + Offset);
-					CurrentAddress = reinterpret_cast<const uint8*>(Object);
-					
-					// The property path is pointing into the object, if the object is present use it's specific type, otherwise use the type of the pointer.
-					if (Object)
-					{
-						CurrentStruct = Object->GetClass();
-						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EStateTreePropertyAccessType::ObjectInstance;
-					}
-					else
-					{
-						CurrentStruct = ObjectProperty->PropertyClass;
-						Indirection.AccessType = EStateTreePropertyAccessType::Object;
-					}
-				}
-				else
-				{
-					if (Segment->GetInstanceStruct())
-					{
-						CurrentStruct = Segment->GetInstanceStruct();
-						Indirection.InstanceStruct = CurrentStruct;
-						Indirection.AccessType = EStateTreePropertyAccessType::ObjectInstance;
-					}
-					else
-					{
-						CurrentStruct = ObjectProperty->PropertyClass;
-						Indirection.AccessType = EStateTreePropertyAccessType::Object;
-					}
-				}
-			}
-			// Check to see if this is a simple weak object property (eg. not an array of weak objects).
-			else if (const FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
-			{
-				if (bWithValue)
-				{
-					const TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<const TWeakObjectPtr<UObject>*>(CurrentAddress + Offset);
-					const UObject* Object = WeakObjectPtr.Get();
-					CurrentAddress = reinterpret_cast<const uint8*>(Object);
-
-					if (Object)
-					{
-						CurrentStruct = Object->GetClass();
-						Indirection.InstanceStruct = CurrentStruct;
-					}
-				}
-				else
-				{
-					CurrentStruct = WeakObjectProperty->PropertyClass;
-				}
-				
-				Indirection.AccessType = EStateTreePropertyAccessType::WeakObject;
-			}
-			// Check to see if this is a simple soft object property (eg. not an array of soft objects).
-			else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-			{
-				if (bWithValue)
-				{
-					const FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<const FSoftObjectPtr*>(CurrentAddress + Offset);
-					const UObject* Object = SoftObjectPtr.Get();
-					CurrentAddress = reinterpret_cast<const uint8*>(Object);
-
-					if (Object)
-					{
-						CurrentStruct = Object->GetClass();
-						Indirection.InstanceStruct = CurrentStruct;
-					}			
-				}
-				else
-				{			
-					CurrentStruct = SoftObjectProperty->PropertyClass;
-				}
-
-				Indirection.AccessType = EStateTreePropertyAccessType::SoftObject;
-			}
-			else
-			{
-				// We get here if we encounter a property type that is not supported for indirection (e.g. Map or Set).
-				if (OutError)
-				{
-					*OutError = FString::Printf(TEXT("Unsupported property indirection type %s in path '%s'."),
-						*Property->GetCPPType(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
-				}
-				OutIndirections.Reset();
-				return false;
-			}
-		}
-	}
-
-	return true;
-}
-
-bool FStateTreePropertyPath::Includes(const FStateTreePropertyPath& Other) const
-{
-#if WITH_EDITORONLY_DATA
-	if (StructID != Other.StructID)
-	{
-		return false;
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	if (Segments.Num() < Other.Segments.Num())
-	{
-		return false;
-	}
-
-	for (TEnumerateRef<const FStateTreePropertyPathSegment> OtherSegment : EnumerateRange(Other.Segments))
-	{
-		if (*OtherSegment != Segments[OtherSegment.GetIndex()])
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-
-
-bool FStateTreePropertyPath::operator==(const FStateTreePropertyPath& RHS) const
-{
-#if WITH_EDITORONLY_DATA
-	if (StructID != RHS.StructID)
-	{
-		return false;
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	if (Segments.Num() != RHS.Segments.Num())
-	{
-		return false;
-	}
-
-	for (TEnumerateRef<const FStateTreePropertyPathSegment> Segment : EnumerateRange(Segments))
-	{
-		if (*Segment != RHS.Segments[Segment.GetIndex()])
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-
-//----------------------------------------------------------------//
-//  FStateTreeEditorPropertyPath
-//----------------------------------------------------------------//
-
-FString FStateTreeEditorPropertyPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix) const
-{
-	FString Result;
-	for (int32 i = 0; i < Path.Num(); i++)
-	{
-		if (i > 0)
-		{
-			Result += TEXT(".");
-		}
-		if (i == HighlightedSegment && HighlightPrefix)
-		{
-			Result += HighlightPrefix;
-		}
-
-		Result += Path[i];
-
-		if (i == HighlightedSegment && HighlightPostfix)
-		{
-			Result += HighlightPostfix;
-		}
-	}
-	return Result;
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FStateTreeEditorPropertyPath::operator==(const FStateTreeEditorPropertyPath& RHS) const
-{
-	if (StructID != RHS.StructID)
-	{
-		return false;
-	}
-
-	if (Path.Num() != RHS.Path.Num())
-	{
-		return false;
-	}
-
-	for (int32 i = 0; i < Path.Num(); i++)
-	{
-		if (Path[i] != RHS.Path[i])
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

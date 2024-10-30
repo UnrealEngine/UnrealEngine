@@ -117,7 +117,7 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 			CurrentProperty = ArrayProperty->Inner;
 		}
 
-		FStateTreePropertyPathSegment PathSegment(CurrentProperty->GetFName());
+		FPropertyBindingPathSegment PathSegment(CurrentProperty->GetFName());
 		if (const FStructProperty* StructProperty = CastField<FStructProperty>(CurrentProperty))
 		{
 			if (StructProperty->Struct == FInstancedStruct::StaticStruct())
@@ -155,7 +155,7 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 					const FName EditorNodeChildMemberName = CurrentPropNode->GetValue()->GetFName();
 					if (EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance) || EditorNodeChildMemberName == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject))
 					{
-						CurrentAddress = LastEditorNode->GetInstance().GetMutableMemory();
+						CurrentAddress = static_cast<uint8*>(LastEditorNode->GetInstance().GetMutableMemory());
 						CurrentPropNode = CurrentPropNode->GetNextNode();
 						continue;
 					}

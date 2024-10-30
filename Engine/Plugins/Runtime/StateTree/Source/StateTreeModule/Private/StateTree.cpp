@@ -765,7 +765,7 @@ bool UStateTree::PatchBindings()
 
 	auto PatchPropertyPath = [](FStateTreePropertyPath& PropertyPath)
 	{
-		for (FStateTreePropertyPathSegment& Segment : PropertyPath.GetMutableSegments())
+		for (FPropertyBindingPathSegment& Segment : PropertyPath.GetMutableSegments())
 		{
 			if (const UClass* InstanceStruct = Cast<UClass>(Segment.GetInstanceStruct()))
 			{

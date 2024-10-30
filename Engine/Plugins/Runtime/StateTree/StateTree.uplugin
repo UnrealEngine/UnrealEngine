@@ -35,6 +35,10 @@
 		{
 			"Name": "PropertyAccessEditor",
 			"Enabled": true
+		},
+		{
+			"Name": "PropertyBindingUtils",
+			"Enabled": true
 		}
 	]
 }

@@ -115,7 +115,7 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
-		FStateTreePropertyPathSegment PathSegmentToFuncResult = FStateTreePropertyPathSegment(TEXT("Result"));
+		FPropertyBindingPathSegment PathSegmentToFuncResult = FPropertyBindingPathSegment(TEXT("Result"));
 
 		// Condition with property function binding.
 		{

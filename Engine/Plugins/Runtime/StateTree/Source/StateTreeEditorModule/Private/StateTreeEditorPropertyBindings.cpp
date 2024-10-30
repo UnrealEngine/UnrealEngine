@@ -48,7 +48,7 @@ void FStateTreeEditorPropertyBindings::AddPropertyBinding(const FStateTreeProper
 	PropertyBindings.Add(Binding);
 }
 
-FStateTreePropertyPath FStateTreeEditorPropertyBindings::AddFunctionPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FStateTreePropertyPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
+FStateTreePropertyPath FStateTreeEditorPropertyBindings::AddFunctionPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
 {
 	check(PropertyFunctionNodeStruct->IsChildOf<FStateTreePropertyFunctionBase>());
 
@@ -188,7 +188,7 @@ void FStateTreeEditorPropertyBindings::RemoveUnusedBindings(const TMap<FGuid, co
 				if (SourceValue && SourceValue->IsValid())
 				{
 					FString Error;
-					TArray<FStateTreePropertyPathIndirection> Indirections;
+					TArray<FPropertyBindingPathIndirection> Indirections;
 					if (!Binding.GetSourcePath().ResolveIndirectionsWithValue(*SourceValue, Indirections, &Error))
 					{
 						UE_LOG(LogStateTree, Verbose, TEXT("Removing binding to %s because binding source path cannot be resolved: %s"),
@@ -203,7 +203,7 @@ void FStateTreeEditorPropertyBindings::RemoveUnusedBindings(const TMap<FGuid, co
 			{
 				const FStateTreeDataView TargetValue = ValidStructs.FindChecked(Binding.GetTargetPath().GetStructID());
 				FString Error;
-				TArray<FStateTreePropertyPathIndirection> Indirections;
+				TArray<FPropertyBindingPathIndirection> Indirections;
 				if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(TargetValue, Indirections, &Error))
 				{
 					UE_LOG(LogStateTree, Verbose, TEXT("Removing binding to %s because binding target path cannot be resolved: %s"),
@@ -222,7 +222,7 @@ bool FStateTreeEditorPropertyBindings::ContainsAnyStruct(const TSet<const UStruc
 {
 	auto PathContainsStruct = [&Structs](const FStateTreePropertyPath& PropertyPath)
 	{
-		for (const FStateTreePropertyPathSegment& Segment : PropertyPath.GetSegments())
+		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
 		{
 			if (Structs.Contains(Segment.GetInstanceStruct()))
 			{
@@ -248,33 +248,6 @@ bool FStateTreeEditorPropertyBindings::ContainsAnyStruct(const TSet<const UStruc
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FStateTreeEditorPropertyBindings::AddPropertyBinding(const FStateTreeEditorPropertyPath& SourcePath, const FStateTreeEditorPropertyPath& TargetPath)
-{
-	AddPropertyBinding(UE::StateTree::Private::ConvertEditorPath(SourcePath), UE::StateTree::Private::ConvertEditorPath(TargetPath));
-}
-
-void FStateTreeEditorPropertyBindings::RemovePropertyBindings(const FStateTreeEditorPropertyPath& TargetPath)
-{
-	RemovePropertyBindings(UE::StateTree::Private::ConvertEditorPath(TargetPath), ESearchMode::Exact);
-}
-
-bool FStateTreeEditorPropertyBindings::HasPropertyBinding(const FStateTreeEditorPropertyPath& TargetPath) const
-{
-	return HasPropertyBinding(UE::StateTree::Private::ConvertEditorPath(TargetPath), ESearchMode::Exact);
-}
-
-const FStateTreeEditorPropertyPath* FStateTreeEditorPropertyBindings::GetPropertyBindingSource(const FStateTreeEditorPropertyPath& TargetPath) const
-{
-	static FStateTreeEditorPropertyPath Dummy;
-	const FStateTreePropertyPath* SourcePath = GetPropertyBindingSource(UE::StateTree::Private::ConvertEditorPath(TargetPath));
-	if (SourcePath != nullptr)
-	{
-		Dummy = UE::StateTree::Private::ConvertEditorPath(*SourcePath);
-		return &Dummy;
-	}
-	return nullptr;
-}
-
 void FStateTreeEditorPropertyBindings::GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const
 {
 	TArray<const FStateTreePropertyPathBinding*> NodeBindings;
@@ -282,36 +255,6 @@ void FStateTreeEditorPropertyBindings::GetPropertyBindingsFor(const FGuid Struct
 	Algo::Transform(NodeBindings, OutBindings, [](const FStateTreePropertyPathBinding* BindingPtr) { return *BindingPtr; });
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void FStateTreeEditorPropertyBindings::RemoveUnusedBindings(const TMap<FGuid, const UStruct*>& ValidStructs)
-{
-	PropertyBindings.RemoveAllSwap([ValidStructs](const FStateTreePropertyPathBinding& Binding)
-		{
-			// Remove binding if it's target struct has been removed
-			if (!ValidStructs.Contains(Binding.GetTargetPath().GetStructID()))
-			{
-				return true;
-			}
-
-			// Target path should always have at least one segment (copy bind directly on a target struct/object). 
-			if (Binding.GetTargetPath().IsPathEmpty())
-			{
-				return true;
-			}
-		
-			// Remove binding if path containing instanced indirections (e.g. instance struct or object) cannot be resolved.
-			// TODO: Try to use core redirect to find new name.
-			const UStruct* Struct = ValidStructs.FindChecked(Binding.GetTargetPath().GetStructID());
-			TArray<FStateTreePropertyPathIndirection> Indirections;
-			if (!Binding.GetTargetPath().ResolveIndirections(Struct, Indirections))
-			{
-				// Remove
-				return true;
-			}
-
-			return false;
-		});
-}
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -410,11 +353,11 @@ FText FStateTreeBindingLookup::GetBindingSourceDisplayName(const FStateTreePrope
 	FStateTreeBindableStructDesc TargetStructDesc;
 	if (BindingOwner->GetStructByID(InTargetPath.GetStructID(), TargetStructDesc))
 	{
-		TArray<FStateTreePropertyPathIndirection> Indirection;
+		TArray<FPropertyBindingPathIndirection> Indirection;
 		if (InTargetPath.ResolveIndirections(TargetStructDesc.Struct, Indirection)
 			&& Indirection.Num() > 0)
 		{
-			const FStateTreePropertyPathIndirection& Leaf = Indirection.Last(); 
+			const FPropertyBindingPathIndirection& Leaf = Indirection.Last();
 			TargetProperty = Leaf.GetProperty();
 			if (TargetProperty)
 			{
@@ -459,7 +402,7 @@ const FProperty* FStateTreeBindingLookup::GetPropertyPathLeafProperty(const FSta
 	FStateTreeBindableStructDesc Struct;
 	if (BindingOwner->GetStructByID(InPath.GetStructID(), Struct))
 	{
-		TArray<FStateTreePropertyPathIndirection> Indirection;
+		TArray<FPropertyBindingPathIndirection> Indirection;
 		if (InPath.ResolveIndirections(Struct.Struct, Indirection) && Indirection.Num() > 0)
 		{
 			return Indirection.Last().GetProperty();

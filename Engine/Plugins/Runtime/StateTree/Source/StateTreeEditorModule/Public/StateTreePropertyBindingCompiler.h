@@ -76,32 +76,6 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/**
-	 * Resolves a string based property path in specified struct into segments of property names and access types.
-	 * If logging is required both, Log and LogContextStruct needs to be non-null.
-	 * @param InStructDesc Description of the struct in which the property path is valid.
-	 * @param InPath The property path in string format.
-	 * @param OutSegments The resolved property access path as segments.
-	 * @param OutLeafProperty The leaf property of the resolved path.
-	 * @param OutLeafArrayIndex The left array index (or INDEX_NONE if not applicable) of the resolved path.
-	 * @param Log Pointer to compiler log, or null if no logging needed.
-	 * @param LogContextStruct Pointer to bindable struct desc where the property path belongs to.
-	 * @return True of the property was solved successfully.
-	 */
-	UE_DEPRECATED(5.3, "Use FStateTreePropertyPath resolve indirection methods instead.")
-	[[nodiscard]] static bool ResolvePropertyPath(const FStateTreeBindableStructDesc& InStructDesc, const FStateTreeEditorPropertyPath& InPath,
-												  TArray<FStateTreePropertySegment>& OutSegments, const FProperty*& OutLeafProperty, int32& OutLeafArrayIndex,
-												  FStateTreeCompilerLog* Log = nullptr, const FStateTreeBindableStructDesc* LogContextStruct = nullptr);
-
-	/**
-	 * Checks if two property types can are compatible for copying.
-	 * @param FromProperty Property to copy from.
-	 * @param ToProperty Property to copy to.
-	 * @return Incompatible if the properties cannot be copied, Compatible if they are trivially copyable, or Promotable if numeric values can be promoted to another numeric type.
-	 */
-	UE_DEPRECATED(5.3, "Use FStateTreePropertyBindings::GetPropertyCompatibility instead.")
-	static EPropertyAccessCompatibility GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty);
-
 	UE_DEPRECATED(5.5, "Use CompileBatch with PropertyFuncsBegin and PropertyFuncsEnd instead.")
 	[[nodiscard]] bool CompileBatch(const FStateTreeBindableStructDesc& InTargetStruct, TConstArrayView<FStateTreePropertyPathBinding> InPropertyBindings, int32& OutBatchIndex) 
 	{

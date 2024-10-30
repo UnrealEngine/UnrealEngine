@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 				"SourceControl",
 				"Projects",
 				"BlueprintGraph",
+				"PropertyBindingUtils",
 				"PropertyAccessEditor",
 				"StructUtilsEditor",
 				"GameplayTags",

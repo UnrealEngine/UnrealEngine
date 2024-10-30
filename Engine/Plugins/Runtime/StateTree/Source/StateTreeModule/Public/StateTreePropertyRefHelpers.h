@@ -11,6 +11,7 @@
 #endif
 
 class FProperty;
+struct FPropertyBindingPathIndirection;
 struct FBindingChainElement;
 struct FStateTreeBindableStructDesc;
 struct FStateTreePropertyPathIndirection;
@@ -26,7 +27,7 @@ namespace UE::StateTree::PropertyRefHelpers
 	STATETREEMODULE_API extern const FName RefTypeName;
 	/**
 	 * @param RefProperty Property of PropertyRef type.
-	 * @param SourceProperty Property to check it's type compatibility.
+	 * @param SourceProperty Property to check its type compatibility.
 	 * @param PropertyRefAddress Address of PropertyRef
 	 * @param SourceAddress Address of checked property value.
 	 * @return true if SourceProperty type is compatible with PropertyRef.
@@ -38,6 +39,9 @@ namespace UE::StateTree::PropertyRefHelpers
 	 * @param SourceStruct Bindable owner of referenced property.
 	 * @return true if property can be referenced by PropertyRef.
 	 */
+	bool STATETREEMODULE_API IsPropertyAccessibleForPropertyRef(TConstArrayView<FPropertyBindingPathIndirection> SourcePropertyPathIndirections, FStateTreeBindableStructDesc SourceStruct);
+
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
 	bool STATETREEMODULE_API IsPropertyAccessibleForPropertyRef(TConstArrayView<FStateTreePropertyPathIndirection> SourcePropertyPathIndirections, FStateTreeBindableStructDesc SourceStruct);
 
 	/**

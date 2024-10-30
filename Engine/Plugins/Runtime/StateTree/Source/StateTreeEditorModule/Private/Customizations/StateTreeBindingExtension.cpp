@@ -83,7 +83,7 @@ UStruct* ResolveLeafValueStructType(FStateTreeDataView ValueView, TConstArrayVie
 		}
 	}
 
-	TArray<FStateTreePropertyPathIndirection> Indirections;
+	TArray<FPropertyBindingPathIndirection> Indirections;
 	if (!Path.ResolveIndirectionsWithValue(ValueView, Indirections)
 		|| Indirections.IsEmpty())
 	{
@@ -91,7 +91,7 @@ UStruct* ResolveLeafValueStructType(FStateTreeDataView ValueView, TConstArrayVie
 	}
 
 	// Last indirection points to the value of the leaf property, check the type.
-	const FStateTreePropertyPathIndirection& LastIndirection = Indirections.Last();
+	const FPropertyBindingPathIndirection& LastIndirection = Indirections.Last();
 
 	UStruct* Result = nullptr;
 
@@ -144,7 +144,7 @@ EStateTreePropertyUsage MakeStructPropertyPathFromPropertyHandle(TSharedPtr<cons
 	OutPath.Reset();
 
 	FGuid StructID;
-	TArray<FStateTreePropertyPathSegment> PathSegments;
+	TArray<FPropertyBindingPathSegment> PathSegments;
 	EStateTreePropertyUsage ResultUsage = EStateTreePropertyUsage::Invalid; 
 
 	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle;
@@ -153,7 +153,7 @@ EStateTreePropertyUsage MakeStructPropertyPathFromPropertyHandle(TSharedPtr<cons
 		const FProperty* Property = CurrentPropertyHandle->GetProperty();
 		if (Property)
 		{
-			FStateTreePropertyPathSegment& Segment = PathSegments.InsertDefaulted_GetRef(0); // Traversing from leaf to root, insert in reverse.
+			FPropertyBindingPathSegment& Segment = PathSegments.InsertDefaulted_GetRef(0); // Traversing from leaf to root, insert in reverse.
 
 			// Store path up to the property which has ID.
 			Segment.SetName(Property->GetFName());
@@ -446,7 +446,7 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 					const FProperty* SingleOutputProperty = UE::StateTree::GetStructSingleOutputProperty(*BindableStruct.Struct);
 					check(SingleOutputProperty);
 
-					FStateTreePropertyPathSegment SingleOutputPropertySegment = FStateTreePropertyPathSegment(SingleOutputProperty->GetFName());
+					FPropertyBindingPathSegment SingleOutputPropertySegment = FPropertyBindingPathSegment(SingleOutputProperty->GetFName());
 					SourcePath = EditorBindings->AddFunctionPropertyBinding(PropertyFunctionNodeStruct, {SingleOutputPropertySegment}, TargetPath);
 				}
 				else
@@ -629,10 +629,10 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 		FStateTreeDataView TargetDataView;
 		if (BindingOwner->GetDataViewByID(TargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
 		{
-			TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+			TArray<FPropertyBindingPathIndirection> TargetIndirections;
 			if (ensure(TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
 			{
-				const FStateTreePropertyPathIndirection& LastIndirection = TargetIndirections.Last();
+				const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
 				TargetProperty = LastIndirection.GetProperty();
 				TargetContainerAddress = LastIndirection.GetContainerAddress();
 			}
@@ -737,10 +737,10 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 		if (bIsPropertyRef && TargetDataView.IsValid())
 		{
 			// Use internal type to construct PinType if it's property of PropertyRef type.
-			TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+			TArray<FPropertyBindingPathIndirection> TargetIndirections;
 			if (ensure(TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)))
 			{
-				const uint8* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
+				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
 				PinType = UE::StateTree::PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(*Property, PropertyRef);
 			}
 		}
@@ -779,8 +779,8 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 				if (BindingOwner->GetDataViewByID(SourcePath.GetStructID(), SourceDataView)
 					&& TargetDataView.IsValid())
 				{
-					TArray<FStateTreePropertyPathIndirection> SourceIndirections;
-					TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+					TArray<FPropertyBindingPathIndirection> SourceIndirections;
+					TArray<FPropertyBindingPathIndirection> TargetIndirections;
 
 					// Resolve source and target properties.
 					// Source path can be empty, when the binding binds directly to a context struct/class.
@@ -789,11 +789,11 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 						&& TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)
 						&& !TargetIndirections.IsEmpty())
 					{
-						const FStateTreePropertyPathIndirection TargetLeafIndirection = TargetIndirections.Last();
+						const FPropertyBindingPathIndirection TargetLeafIndirection = TargetIndirections.Last();
 						if (SourceIndirections.Num() > 0)
 						{
 							// Binding to a source property.
-							const FStateTreePropertyPathIndirection SourceLeafIndirection = SourceIndirections.Last();
+							const FPropertyBindingPathIndirection SourceLeafIndirection = SourceIndirections.Last();
 							SourceLeafProperty = SourceLeafIndirection.GetProperty();
 							bIsValidBinding = ArePropertiesCompatible(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceLeafIndirection.GetPropertyAddress(), TargetLeafIndirection.GetPropertyAddress());
 						}
@@ -1004,7 +1004,7 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 		FStateTreePropertyPath SourcePath;
 		UE::StateTree::PropertyBinding::MakeStructPropertyPathFromBindingChain(AccessibleStructs[SourceStructIndex].ID, InBindingChain, SourceDataView, SourcePath);
 
-		TArray<FStateTreePropertyPathIndirection> SourceIndirections;
+		TArray<FPropertyBindingPathIndirection> SourceIndirections;
 		void* TargetValueAddress = nullptr;
 		if (PropertyHandle->GetValueData(TargetValueAddress) == FPropertyAccess::Success && SourcePath.ResolveIndirectionsWithValue(SourceDataView, SourceIndirections))
 		{

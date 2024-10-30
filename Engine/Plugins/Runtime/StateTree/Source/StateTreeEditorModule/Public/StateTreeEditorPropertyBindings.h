@@ -42,7 +42,7 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings
 	 * @param TargetPath Binding target property path.
 	 * @return Constructed binding source property path.
 	 */
-	FStateTreePropertyPath AddFunctionPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FStateTreePropertyPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath);
+	FStateTreePropertyPath AddFunctionPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath);
 
 	enum class ESearchMode
 	{
@@ -108,25 +108,10 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.3, "Use version with FStateTreePropertyPath instead.")
-	void AddPropertyBinding(const FStateTreeEditorPropertyPath& SourcePath, const FStateTreeEditorPropertyPath& TargetPath);
-
-	UE_DEPRECATED(5.3, "Use version with FStateTreePropertyPath instead.")
-	void RemovePropertyBindings(const FStateTreeEditorPropertyPath& TargetPath);
-
-	UE_DEPRECATED(5.3, "Use version with FStateTreePropertyPath instead.")
-	bool HasPropertyBinding(const FStateTreeEditorPropertyPath& TargetPath) const;
-
-	UE_DEPRECATED(5.3, "Use version with FStateTreePropertyPath instead.")
-	const FStateTreeEditorPropertyPath* GetPropertyBindingSource(const FStateTreeEditorPropertyPath& TargetPath) const;
-
-	UE_DEPRECATED(5.3, "Use RemoveUnusedBindings with values instead.")
-	void RemoveUnusedBindings(const TMap<FGuid, const UStruct*>& ValidStructs);
-
 	UE_DEPRECATED(5.5, "Use GetPropertyBindingsFor returning pointers instead.")
 	void GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+
 private:
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> PropertyBindings;

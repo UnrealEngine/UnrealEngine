@@ -70,29 +70,37 @@ enum class EPropertyBindingAccessType : uint8
 };
 
 /**
- * Short lived pointer to an object or struct.
- * The data view expects a type (UStruct) when you pass in a valid memory. In case of null, the type can be empty too.
+ * Short-lived pointer to an object or struct.
+ * Can be constructed directly from a pointer to a UObject or from a StructView.
+ *
+ * When creating from a generic UStruct, the data view expects a valid type (UStruct) when a valid memory pointer is provided.
+ * It that case it is also fine to provide null for both and the constructed data view will be considered as invalid.
  */
 struct PROPERTYBINDINGUTILS_API FPropertyBindingDataView
 {
 	FPropertyBindingDataView() = default;
 
-	// Generic struct constructor.
+	/**
+	 * Generic struct constructor.
+	 * Valid UStruct is required when passing in valid memory pointer.
+	 * Both can be null and the constructed data view will be considered as invalid.
+	 * @see IsValid
+	 */
 	FPropertyBindingDataView(const UStruct* InStruct, void* InMemory) : Struct(InStruct), Memory(InMemory)
 	{
 		// Must have type with valid pointer.
 		check(!Memory || (Memory && Struct));
 	}
 
-	// UObject constructor.
+	/** UObject constructor. */
 	FPropertyBindingDataView(UObject* Object) : Struct(Object ? Object->GetClass() : nullptr), Memory(Object)
 	{
 		// Must have type with valid pointer.
 		check(!Memory || (Memory && Struct));
 	}
 
-	// Struct from a StructView.
-	FPropertyBindingDataView(FStructView StructView) : Struct(StructView.GetScriptStruct()), Memory(StructView.GetMemory())
+	/** Struct from a StructView. */
+	FPropertyBindingDataView(const FStructView StructView) : Struct(StructView.GetScriptStruct()), Memory(StructView.GetMemory())
 	{
 		// Must have type with valid pointer.
 		check(!Memory || (Memory && Struct));
@@ -101,13 +109,13 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingDataView
 	/**
 	 * Check is the view is valid (both pointer and type are set). On valid views it is safe to call the Get<>() methods returning a reference.
 	 * @return True if the view is valid.
-	*/
+	 */
 	bool IsValid() const
 	{
 		return Memory != nullptr && Struct != nullptr;
 	}
 
-	/*
+	/**
 	 * UObject getters (reference & pointer, const & mutable)
 	 */
 	template <typename T>
@@ -146,7 +154,7 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingDataView
 		return ((T*)Memory);
 	}
 
-	/*
+	/**
 	 * Struct getters (reference & pointer, const & mutable)
 	 */
 	template <typename T>
@@ -185,7 +193,7 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingDataView
 		return ((T*)Memory);
 	}
 
-	/*
+	/**
 	 * IInterface getters (reference & pointer, const & mutable)
 	 */
 	template <typename T>
@@ -494,8 +502,9 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingPath
 	 * @param HighlightPrefix String to append before highlighted segment
 	 * @param HighlightPostfix String to append after highlighted segment
 	 * @param bOutputInstances if true, the instance struct types will be output. 
+	 * @param FirstSegment Index of the first path segment to be stringified.
 	 */
-	FString ToString(const int32 HighlightedSegment = INDEX_NONE, const TCHAR* HighlightPrefix = nullptr, const TCHAR* HighlightPostfix = nullptr, const bool bOutputInstances = false) const;
+	FString ToString(const int32 HighlightedSegment = INDEX_NONE, const TCHAR* HighlightPrefix = nullptr, const TCHAR* HighlightPostfix = nullptr, const bool bOutputInstances = false, const int32 FirstSegment = 0) const;
 
 	/**
 	 * Resolves the property path against base struct type. The path is assumed to be relative to the BaseStruct.
@@ -606,6 +615,12 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingPath
 
 	/** Test if paths are equal. */
 	bool operator==(const FPropertyBindingPath& RHS) const;
+
+	/**
+	 * Test if this paths includes the provided path.
+	 * A path includes another one when they are == but this path can be longer.
+	 */
+	bool Includes(const FPropertyBindingPath& Other) const;
 
 private:
 #if WITH_EDITORONLY_DATA

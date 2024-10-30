@@ -20,7 +20,8 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"Engine",
 					"AIModule",
-					"GameplayTags"
+					"GameplayTags",
+					"PropertyBindingUtils"
 				}
 			);
 

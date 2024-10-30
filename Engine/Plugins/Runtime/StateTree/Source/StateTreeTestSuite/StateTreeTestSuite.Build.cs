@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 					"StateTreeEditorModule",
 					"AITestSuite",
 					"GameplayTags",
+					"PropertyBindingUtils"
 				}
 			);
 

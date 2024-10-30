@@ -4,9 +4,7 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTestTypes.h"
 
-#include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
-#include "StateTreeCompiler.h"
 #include "Conditions/StateTreeCommonConditions.h"
 
 #define LOCTEXT_NAMESPACE "AITestSuite_StateTreeTest"
@@ -27,15 +25,15 @@ struct FStateTreeTest_PropertyPathOffset : FStateTreeTestBase
 		AITEST_EQUAL("Should have 2 path segments", Path.NumSegments(), 2);
 
 		FString ResolveErrors;
-		TArray<FStateTreePropertyPathIndirection> Indirections;
+		TArray<FPropertyBindingPathIndirection> Indirections;
 		const bool bResolveResult = Path.ResolveIndirections(FStateTreeTest_PropertyStruct::StaticStruct(), Indirections, &ResolveErrors);
 
 		AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 		AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 		
 		AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-		AITEST_EQUAL("Indirection 0 should be Offset type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::Offset);
-		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::Offset);
+		AITEST_EQUAL("Indirection 0 should be Offset type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::Offset);
+		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
 
 		return true;
 	}
@@ -92,7 +90,7 @@ struct FStateTreeTest_PropertyPathOffsetFail : FStateTreeTestBase
 		AITEST_EQUAL("Should have 2 path segments", Path.NumSegments(), 2);
 
 		FString ResolveErrors;
-		TArray<FStateTreePropertyPathIndirection> Indirections;
+		TArray<FPropertyBindingPathIndirection> Indirections;
 		const bool bResolveResult = Path.ResolveIndirections(FStateTreeTest_PropertyStruct::StaticStruct(), Indirections, &ResolveErrors);
 
 		AITEST_FALSE("Resolve path should not succeeed", bResolveResult);
@@ -144,12 +142,12 @@ struct FStateTreeTest_PropertyPathWrongObject : FStateTreeTestBase
 		Object->InstancedObject = NewObject<UStateTreeTest_PropertyObjectInstancedWithB>();
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-			AITEST_TRUE("Object ", Indirections[0].GetAccessType() == EStateTreePropertyAccessType::ObjectInstance);
+			AITEST_TRUE("Object ", Indirections[0].GetAccessType() == EPropertyBindingAccessType::ObjectInstance);
 			AITEST_TRUE("Object ", Indirections[0].GetContainerStruct() == Object->GetClass());
 			AITEST_TRUE("Object ", Indirections[0].GetInstanceStruct() == UStateTreeTest_PropertyObjectInstancedWithB::StaticClass());
 			AITEST_EQUAL("Should not have error", ResolveErrors.Len(), 0);
@@ -158,7 +156,7 @@ struct FStateTreeTest_PropertyPathWrongObject : FStateTreeTestBase
 		Object->InstancedObject = NewObject<UStateTreeTest_PropertyObjectInstanced>();
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 			AITEST_FALSE("Resolve path should fail", bResolveResult);
@@ -186,14 +184,14 @@ struct FStateTreeTest_PropertyPathArray : FStateTreeTestBase
 		Object->ArrayOfInts.Add(123);
 
 		FString ResolveErrors;
-		TArray<FStateTreePropertyPathIndirection> Indirections;
+		TArray<FPropertyBindingPathIndirection> Indirections;
 		const bool bResolveResult = Path.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 		AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 		AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 		AITEST_EQUAL("Should have 2 indirections", Indirections.Num(), 2);
-		AITEST_EQUAL("Indirection 0 should be IndexArray type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::IndexArray);
-		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::Offset);
+		AITEST_EQUAL("Indirection 0 should be IndexArray type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
+		AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
 
 		const int32 Value = *reinterpret_cast<const int32*>(Indirections[1].GetPropertyAddress());
 		AITEST_EQUAL("Value should be 123", Value, 123);
@@ -218,7 +216,7 @@ struct FStateTreeTest_PropertyPathArrayInvalidIndex : FStateTreeTestBase
 		Object->ArrayOfInts.Add(123);
 
 		FString ResolveErrors;
-		TArray<FStateTreePropertyPathIndirection> Indirections;
+		TArray<FPropertyBindingPathIndirection> Indirections;
 		const bool bResolveResult = Path.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 		AITEST_FALSE("Resolve path should fail", bResolveResult);
@@ -245,15 +243,15 @@ struct FStateTreeTest_PropertyPathArrayOfStructs : FStateTreeTestBase
 
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path1.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 			AITEST_TRUE("Resolve path1 should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::Offset);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EStateTreePropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[2].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 3", Value, 3);
@@ -261,16 +259,16 @@ struct FStateTreeTest_PropertyPathArrayOfStructs : FStateTreeTestBase
 
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path2.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 			AITEST_TRUE("Resolve path2 should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 4 indirections", Indirections.Num(), 4);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::Offset);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EStateTreePropertyAccessType::Offset);
-			AITEST_EQUAL("Indirection 3 should be Offset type", Indirections[3].GetAccessType(), EStateTreePropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be Offset type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
+			AITEST_EQUAL("Indirection 3 should be Offset type", Indirections[3].GetAccessType(), EPropertyBindingAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[3].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 42", Value, 42);
@@ -301,28 +299,28 @@ struct FStateTreeTest_PropertyPathArrayOfInstancedObjects : FStateTreeTestBase
 
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path.ResolveIndirections(UStateTreeTest_PropertyObject::StaticClass(), Indirections, &ResolveErrors);
 
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::StructInstance);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EStateTreePropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::StructInstance);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
 		}
 
 		{
 			FString ResolveErrors;
-			TArray<FStateTreePropertyPathIndirection> Indirections;
+			TArray<FPropertyBindingPathIndirection> Indirections;
 			const bool bResolveResult = Path.ResolveIndirectionsWithValue(FStateTreeDataView(Object), Indirections, &ResolveErrors);
 
 			AITEST_TRUE("Resolve path should succeeed", bResolveResult);
 			AITEST_EQUAL("Should have no resolve errors", ResolveErrors.Len(), 0);
 			AITEST_EQUAL("Should have 3 indirections", Indirections.Num(), 3);
-			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EStateTreePropertyAccessType::IndexArray);
-			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EStateTreePropertyAccessType::StructInstance);
-			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EStateTreePropertyAccessType::Offset);
+			AITEST_EQUAL("Indirection 0 should be ArrayIndex type", Indirections[0].GetAccessType(), EPropertyBindingAccessType::IndexArray);
+			AITEST_EQUAL("Indirection 1 should be StructInstance type", Indirections[1].GetAccessType(), EPropertyBindingAccessType::StructInstance);
+			AITEST_EQUAL("Indirection 2 should be Offset type", Indirections[2].GetAccessType(), EPropertyBindingAccessType::Offset);
 
 			const int32 Value = *reinterpret_cast<const int32*>(Indirections[2].GetPropertyAddress());
 			AITEST_EQUAL("Value should be 123", Value, 123);

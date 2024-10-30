@@ -249,10 +249,17 @@ namespace UE::StateTree::PropertyRefHelpers
 		return false;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool IsPropertyAccessibleForPropertyRef(TConstArrayView<FStateTreePropertyPathIndirection> SourcePropertyPathIndirections, FStateTreeBindableStructDesc SourceStruct)
 	{
+		return false;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	bool IsPropertyAccessibleForPropertyRef(TConstArrayView<FPropertyBindingPathIndirection> SourcePropertyPathIndirections, FStateTreeBindableStructDesc SourceStruct)
+	{
 		bool bIsOutput = false;
-		for (const FStateTreePropertyPathIndirection& Indirection : SourcePropertyPathIndirections)
+		for (const FPropertyBindingPathIndirection& Indirection : SourcePropertyPathIndirections)
 		{
 			if (UE::StateTree::GetUsageFromMetaData(Indirection.GetProperty()) == EStateTreePropertyUsage::Output)
 			{

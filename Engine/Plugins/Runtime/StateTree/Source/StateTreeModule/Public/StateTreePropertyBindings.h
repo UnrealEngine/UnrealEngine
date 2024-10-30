@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PropertyBindingPath.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeTypes.h"
 #include "StateTreePropertyRefHelpers.h"
@@ -10,7 +11,6 @@
 #include "StateTreePropertyBindings.generated.h"
 
 class FProperty;
-struct FStateTreePropertyPath;
 struct FStateTreePropertyBindingCompiler;
 struct FStateTreePropertyRef;
 class UStateTree;
@@ -43,21 +43,6 @@ enum class EStateTreeBindableStructSource : uint8
 	PropertyFunction,
 };
 
-
-/**
- * The type of access a property path describes.
- */
-UENUM()
-enum class EStateTreePropertyAccessType : uint8
-{
-	Offset,			// Access node is a simple basePtr + offset
-	Object,			// Access node needs to dereference an object at its current address
-	WeakObject,		// Access is a weak object
-	SoftObject,		// Access is a soft object
-	ObjectInstance,	// Access node needs to dereference an object of specific type at its current address
-	StructInstance,	// Access node needs to dereference an instanced struct of specific type at its current address
-	IndexArray,		// Access node indexes a dynamic array
-};
 
 /**
  * Describes how the copy should be performed.
@@ -208,312 +193,20 @@ struct STATETREEMODULE_API FStateTreeBindableStructDesc
 #endif
 };
 
-/** Struct describing a path segment in FStateTreePropertyPath. */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyPathSegment
+struct UE_DEPRECATED(5.6, "Use FPropertyBindingPathIndirection instead") FStateTreePropertyPathIndirection : FPropertyBindingPathIndirection
 {
-	GENERATED_BODY()
-
-	FStateTreePropertyPathSegment() = default;
-
-	explicit FStateTreePropertyPathSegment(const FName InName, const int32 InArrayIndex = INDEX_NONE, const UStruct* InInstanceStruct = nullptr)
-		: Name(InName)
-		, ArrayIndex(InArrayIndex)
-		, InstanceStruct(InInstanceStruct)
-	{
-	}
-
-	bool operator==(const FStateTreePropertyPathSegment& RHS) const
-	{
-		return Name == RHS.Name && InstanceStruct == RHS.InstanceStruct && ArrayIndex == RHS.ArrayIndex;
-	}
-
-	bool operator!=(const FStateTreePropertyPathSegment& RHS) const
-	{
-		return !(*this == RHS);
-	}
-
-	void SetName(const FName InName)
-	{
-		Name = InName;
-	}
-
-	FName GetName() const
-	{
-		return Name;
-	}
-
-	void SetArrayIndex(const int32 InArrayIndex)
-	{
-		ArrayIndex = InArrayIndex;
-	}
-
-	int32 GetArrayIndex() const
-	{
-		return ArrayIndex;
-	}
-
-	void SetInstanceStruct(const UStruct* InInstanceStruct)
-	{
-		InstanceStruct = InInstanceStruct;
-	}
-
-	const UStruct* GetInstanceStruct() const
-	{
-		return InstanceStruct;
-	}
-
-#if WITH_EDITORONLY_DATA
-	FGuid GetPropertyGuid() const
-	{
-		return PropertyGuid;
-	}
-
-	void SetPropertyGuid(const FGuid NewGuid)
-	{
-		PropertyGuid = NewGuid;
-	}
-#endif
-	
-private:
-	/** Name of the property */
-	UPROPERTY()
-	FName Name;
-
-#if WITH_EDITORONLY_DATA
-	/** Guid of the property for Blueprint classes or User Defined Structs. */
-	FGuid PropertyGuid;
-#endif
-
-	/** Array index if the property is dynamic or static array. */
-	UPROPERTY()
-	int32 ArrayIndex = INDEX_NONE;
-
-	/** Type of the instanced struct or object reference by the property at the segment. This allows the path to be resolved when it points to a specific instance. */
-	UPROPERTY()
-	TObjectPtr<const UStruct> InstanceStruct = nullptr;
 };
-
-/**
- * Struct describing an indirection at specific segment at path.
- * Returned by FStateTreePropertyPath::ResolveIndirections() and FStateTreePropertyPath::ResolveIndirectionsWithValue().
- * Generally there's one indirection per FProperty. Containers have one path segment but two indirection (container + inner type).
- */
-struct FStateTreePropertyPathIndirection
-{
-	FStateTreePropertyPathIndirection() = default;
-	explicit FStateTreePropertyPathIndirection(const UStruct* InContainerStruct)
-		: ContainerStruct(InContainerStruct)
-	{
-	}
-
-	const FProperty* GetProperty() const { return Property; }
-	const uint8* GetContainerAddress() const { return ContainerAddress; }
-	const UStruct* GetInstanceStruct() const { return InstanceStruct; }
-	const UStruct* GetContainerStruct() const { return ContainerStruct; }
-	int32 GetArrayIndex() const { return ArrayIndex; }
-	int32 GetPropertyOffset() const { return PropertyOffset; }
-	int32 GetPathSegmentIndex() const { return PathSegmentIndex; }
-	EStateTreePropertyAccessType GetAccessType() const { return AccessType; }
-	const uint8* GetPropertyAddress() const { return ContainerAddress + PropertyOffset; }
-
-#if WITH_EDITORONLY_DATA
-	FName GetRedirectedName() const { return RedirectedName; }
-	FGuid GetPropertyGuid() const { return PropertyGuid; }
-#endif
-	
-private:
-	/** Property at the indirection. */
-	const FProperty* Property = nullptr;
-	
-	/** Address of the container class/struct where the property belongs to. Only valid if created with ResolveIndirectionsWithValue() */
-	const uint8* ContainerAddress = nullptr;
-	
-	/** Type of the container class/struct. */
-	const UStruct* ContainerStruct = nullptr;
-	
-	/** Type of the instance class/struct of when AccessType is ObjectInstance or StructInstance. */
-	const UStruct* InstanceStruct = nullptr;
-
-#if WITH_EDITORONLY_DATA
-	/** Redirected name, if the give property name was not found but was reconciled using core redirect or property Guid. Requires ResolveIndirections/WithValue() to be called with bHandleRedirects = true. */
-	FName RedirectedName;
-
-	/** Guid of the property for Blueprint classes or User Defined Structs. Requires ResolveIndirections/WithValue() to be called with bHandleRedirects = true. */
-	FGuid PropertyGuid;
-#endif
-	
-	/** Array index for static and dynamic arrays. Note: static array indexing is baked in the PropertyOffset. */
-	int32 ArrayIndex = 0;
-	
-	/** Offset of the property relative to ContainerAddress. Includes static array indexing. */
-	int32 PropertyOffset = 0;
-	
-	/** Index of the path segment where indirection originated from. */
-	int32 PathSegmentIndex = 0;
-	
-	/** How to access the data through the indirection. */
-	EStateTreePropertyAccessType AccessType = EStateTreePropertyAccessType::Offset;
-
-	friend FStateTreePropertyPath;
-};
-	
 
 /**
  * Representation of a property path used for property binding in StateTree.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyPath
+struct STATETREEMODULE_API FStateTreePropertyPath : public FPropertyBindingPath
 {
 	GENERATED_BODY()
 
-	FStateTreePropertyPath() = default;
-
-#if WITH_EDITORONLY_DATA
-	explicit FStateTreePropertyPath(const FGuid InStructID)
-		: StructID(InStructID)
-	{
-	}
-
-	explicit FStateTreePropertyPath(const FGuid InStructID, const FName PropertyName)
-		: StructID(InStructID)
-	{
-		Segments.Emplace(PropertyName);
-	}
-	
-	explicit FStateTreePropertyPath(const FGuid InStructID, TConstArrayView<FStateTreePropertyPathSegment> InSegments)
-		: StructID(InStructID)
-		, Segments(InSegments)
-	{
-	}
-#endif // WITH_EDITORONLY_DATA
-	
-	/**
-	 * Parses path from string. The path should be in format: Foo.Bar[1].Baz
-	 * @param InPath Path string to parse
-	 * @return true if path was parsed successfully.
-	 */
-	bool FromString(const FStringView InPath);
-
-	/**
-	 * Returns the property path as a one string. Highlight allows to decorate a specific segment.
-	 * @param HighlightedSegment Index of the highlighted path segment
-	 * @param HighlightPrefix String to append before highlighted segment
-	 * @param HighlightPostfix String to append after highlighted segment
-	 * @param bOutputInstances if true, the instance struct types will be output. 
-	 * @param FirstSegment Index of the first path segment to be stringified.
-	 */
-	FString ToString(const int32 HighlightedSegment = INDEX_NONE, const TCHAR* HighlightPrefix = nullptr, const TCHAR* HighlightPostfix = nullptr, const bool bOutputInstances = false, const int32 FirstSegment = 0) const;
-
-	/**
-	 * Resolves the property path against base struct type. The path is assumed to be relative to the BaseStruct.
-	 * @param BaseStruct Base struct/class type the path is relative to.
-	 * @param OutIndirections Indirections describing how the properties were accessed. 
-	 * @param OutError Optional, pointer to string where error will be logged if update fails.
-	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
-	 * @return true of path could be resolved against the base value, and instance types were updated.
-	 */
-	bool ResolveIndirections(const UStruct* BaseStruct, TArray<FStateTreePropertyPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	
-	/**
-	 * Resolves the property path against base value. The path is assumed to be relative to the BaseValueView.
-	 * @param BaseValueView Base value the path is relative to.
-	 * @param OutIndirections Indirections describing how the properties were accessed. 
-	 * @param OutError Optional, pointer to string where error will be logged if update fails.
-	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
-	 * @return true of path could be resolved against the base value, and instance types were updated.
-	 */
-	bool ResolveIndirectionsWithValue(const FStateTreeDataView BaseValueView, TArray<FStateTreePropertyPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-
-	/**
-	 * Updates property segments from base struct type. The path is expected to be relative to the BaseStruct.
-	 * The method handles renamed properties (core redirect, Blueprint and User Defined Structs by ID).
-	 * @param BaseValueView Base value the path is relative to.
-	 * @param OutError Optional, pointer to string where error will be logged if update fails.
-	 * @return true of path could be resolved against the base value, and instance types were updated.
-	 */
-	bool UpdateSegments(const UStruct* BaseStruct, FString* OutError = nullptr);
-
-	/**
-	 * Updates property segments from base value. The path is expected to be relative to the base value.
-	 * The method updates instance types, and handles renamed properties (core redirect, Blueprint and User Defined Structs by ID).
-	 * By storing the instance types on the path, we can resolve the path without the base value later.
-	 * @param BaseValueView Base value the path is relative to.
-	 * @param OutError Optional, pointer to string where error will be logged if update fails.
-	 * @return true of path could be resolved against the base value, and instance types were updated.
-	 */
-	bool UpdateSegmentsFromValue(const FStateTreeDataView BaseValueView, FString* OutError = nullptr);
-
-	UE_DEPRECATED(5.3, "Use UpdateSegmentsFromValue instead")
-	bool UpdateInstanceStructsFromValue(const FStateTreeDataView BaseValueView, FString* OutError = nullptr)
-	{
-		return UpdateSegmentsFromValue(BaseValueView, OutError);
-	}
-	
-	/** @return true if the path is empty. In that case the path points to the struct. */
-	bool IsPathEmpty() const { return Segments.IsEmpty(); }
-
-	/** @return true if any of the path segments is and indirection via instanced struct or object. */
-	bool HasAnyInstancedIndirection() const
-	{
-		return Segments.ContainsByPredicate([](const FStateTreePropertyPathSegment& Segment)
-		{
-			return Segment.GetInstanceStruct() != nullptr;
-		});
-	}
-
-	/** Reset the path to empty. */
-	void Reset()
-	{
-#if WITH_EDITORONLY_DATA
-		StructID = FGuid();
-#endif
-		Segments.Reset();
-	}
-
-#if WITH_EDITORONLY_DATA
-	const FGuid& GetStructID() const { return StructID; }
-	void SetStructID(const FGuid NewStructID) { StructID = NewStructID; }
-#endif // WITH_EDITORONLY_DATA
-
-	TConstArrayView<FStateTreePropertyPathSegment> GetSegments() const { return Segments; }
-	TArrayView<FStateTreePropertyPathSegment> GetMutableSegments() { return Segments; }
-	int32 NumSegments() const { return Segments.Num(); }
-	const FStateTreePropertyPathSegment& GetSegment(const int32 Index) const { return Segments[Index]; }
-
-	/** Adds a path segment to the path. */
-	void AddPathSegment(const FName InName, const int32 InArrayIndex = INDEX_NONE, const UStruct* InInstanceType = nullptr)
-	{
-		Segments.Emplace(InName, InArrayIndex, InInstanceType);
-	}
-
-	/** Adds a path segment to the path. */
-	void AddPathSegment(const FStateTreePropertyPathSegment& PathSegment)
-	{
-		Segments.Add(PathSegment);
-	}
-
-	/**
-	 * Test if this paths includes the provided path.
-	 * A path includes another one when they are == but this path can be longer.
-	 */
-	bool Includes(const FStateTreePropertyPath& Other) const;
-
-	/** Test if paths are equal. */
-	bool operator==(const FStateTreePropertyPath& RHS) const;
-
-private:
-#if WITH_EDITORONLY_DATA
-	/** ID of the struct this property path is relative to. */
-	UPROPERTY()
-	FGuid StructID;
-#endif // WITH_EDITORONLY_DATA
-
-	/** Path segments pointing to a specific property on the path. */
-	UPROPERTY()
-	TArray<FStateTreePropertyPathSegment> Segments;
+	using FPropertyBindingPath::FPropertyBindingPath;
 };
-
 
 USTRUCT()
 struct UE_DEPRECATED(5.3, "Use FStateTreePropertyPath instead.") STATETREEMODULE_API FStateTreeEditorPropertyPath
@@ -592,8 +285,6 @@ FStateTreePropertyPathBinding(FConstStructView InFunctionNodeStruct, const FStat
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	void PostSerialize(const FArchive& Ar);
-
 	const FStateTreePropertyPath& GetSourcePath() const { return SourcePropertyPath; }
 	const FStateTreePropertyPath& GetTargetPath() const { return TargetPropertyPath; }
 
@@ -637,15 +328,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeEditorPropertyPath TargetPath_DEPRECATED;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
-};
-
-template<>
-struct TStructOpsTypeTraits<FStateTreePropertyPathBinding> : public TStructOpsTypeTraitsBase2<FStateTreePropertyPathBinding>
-{
-	enum 
-	{
-		WithPostSerialize = true,
-	};
 };
 
 using FStateTreeEditorPropertyBinding UE_DEPRECATED(5.3, "Deprecated struct. Please use FStateTreePropertyPathBinding instead.") = FStateTreePropertyPathBinding;
@@ -708,7 +390,7 @@ struct UE_DEPRECATED(5.3, "Use FStateTreePropertyPath instead.") STATETREEMODULE
 
 	/** Type of access/indirection. */
 	UPROPERTY()
-	EStateTreePropertyAccessType Type = EStateTreePropertyAccessType::Offset;
+	EPropertyBindingAccessType Type = EPropertyBindingAccessType::Offset;
 };
 
 
@@ -765,7 +447,7 @@ struct STATETREEMODULE_API FStateTreePropertyIndirection
 
 	/** Type of access/indirection. */
 	UPROPERTY()
-	EStateTreePropertyAccessType Type = EStateTreePropertyAccessType::Offset;
+	EPropertyBindingAccessType Type = EPropertyBindingAccessType::Offset;
 
 	/** Type of the struct or object instance in case the segment is pointing into an instanced data. */
 	UPROPERTY()
@@ -997,6 +679,10 @@ struct STATETREEMODULE_API FStateTreePropertyBindings
 	 * @param OutCopy Resulting copy type.
 	 * @return true if copy was resolved, or false if no copy could be resolved between paths.
 	 */
+	[[nodiscard]] static bool ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
 	[[nodiscard]] static bool ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy);
 
 	UE_DEPRECATED(5.3, "Should not be used, will be removed in a future version.")
@@ -1013,13 +699,15 @@ struct STATETREEMODULE_API FStateTreePropertyBindings
 
 	UE_DEPRECATED(5.5, "DebugPrintInternalLayout is deprecated. Use GetDebugInfo instead.")
 	void DebugPrintInternalLayout(FString& OutString) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
 	[[nodiscard]] FString DebugInternalLayoutAsString() const;
 #endif
 
 private:
-	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection);
+	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
+
 	const FStateTreeBindableStructDesc* GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle);
 
 	void PerformCopy(const FStateTreePropertyCopy& Copy, uint8* SourceAddress, uint8* TargetAddress) const;
@@ -1057,8 +745,11 @@ private:
 	/** Flag indicating if the properties has been resolved successfully . */
 	bool bBindingsResolved = false;
 
-#if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
+	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FStateTreePropertyPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection);
+
+#if WITH_EDITORONLY_DATA
 	
 	UE_DEPRECATED_FORGAME(5.3, "Use PropertyPathBindings instead.")
 	UPROPERTY()
@@ -1067,9 +758,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED_FORGAME(5.3, "Use PropertyPathBindings instead.")
 	UPROPERTY()
 	TArray<FStateTreePropertySegment> PropertySegments_DEPRECATED;
-	
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend FStateTreePropertyBindingCompiler;
 	friend UStateTree;

@@ -1814,7 +1814,7 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 
 bool FStateTreeCompiler::IsPropertyOfTypeOrChild(UScriptStruct& Type, const FStateTreeBindableStructDesc& Struct, FStateTreePropertyPath Path) const
 {
-	TArray<FStateTreePropertyPathIndirection> Indirection;
+	TArray<FPropertyBindingPathIndirection> Indirection;
 	const bool bResolved = Path.ResolveIndirections(Struct.Struct, Indirection);
 	
 	if (bResolved && Indirection.Num() > 0)
@@ -1835,7 +1835,7 @@ bool FStateTreeCompiler::ValidateStructRef(const FStateTreeBindableStructDesc& S
 											const FStateTreeBindableStructDesc& TargetStruct, FStateTreePropertyPath TargetPath) const
 {
 	FString ResolveError;
-	TArray<FStateTreePropertyPathIndirection> TargetIndirection;
+	TArray<FPropertyBindingPathIndirection> TargetIndirection;
 	if (!TargetPath.ResolveIndirections(TargetStruct.Struct, TargetIndirection, &ResolveError))
 	{
 		// This will later be reported by the bindings compiler.
@@ -1861,7 +1861,7 @@ bool FStateTreeCompiler::ValidateStructRef(const FStateTreeBindableStructDesc& S
 		return false;
 	}
 
-	TArray<FStateTreePropertyPathIndirection> SourceIndirection;
+	TArray<FPropertyBindingPathIndirection> SourceIndirection;
 	if (!SourcePath.ResolveIndirections(SourceStruct.Struct, SourceIndirection, &ResolveError))
 	{
 		// This will later be reported by the bindings compiler.
@@ -2076,7 +2076,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 		if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*Property))
 		{
-			TArray<FStateTreePropertyPathIndirection> TargetIndirections;
+			TArray<FPropertyBindingPathIndirection> TargetIndirections;
 			FStateTreePropertyPath TargetPath(TargetStruct.ID, PropertyName);
 			if (!TargetPath.ResolveIndirectionsWithValue(TargetValue, TargetIndirections))
 			{
