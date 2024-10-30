@@ -1,29 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AudioMixerXAudio2.h"
 #include "AudioMixerPlatformXAudio2.h"
 #include "AudioMixer.h"
 #include "Modules/ModuleManager.h"
 
-class FAudioMixerModuleXAudio2 : public IAudioDeviceModule
+void FAudioMixerModuleXAudio2::StartupModule() 
 {
-public:
-	virtual void StartupModule() override
-	{
-		IAudioDeviceModule::StartupModule();
+	IAudioDeviceModule::StartupModule();
 
-		FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
-		FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
-	}
+	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
+	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
+}
 
-	virtual bool IsAudioMixerModule() const override 
-	{ 
-		return true;
-	}
+bool FAudioMixerModuleXAudio2::IsAudioMixerModule() const
+{
+	return true;
+}
 
-	virtual Audio::IAudioMixerPlatformInterface* CreateAudioMixerPlatformInterface() override
-	{
-		return new Audio::FMixerPlatformXAudio2();
-	}
-};
+Audio::IAudioMixerPlatformInterface* FAudioMixerModuleXAudio2::CreateAudioMixerPlatformInterface() 
+{
+	return new Audio::FMixerPlatformXAudio2();
+}
 
+#if PLATFORM_WINDOWS
 IMPLEMENT_MODULE(FAudioMixerModuleXAudio2, AudioMixerXAudio2);
+#endif //PLATFORM_WINDOWS
