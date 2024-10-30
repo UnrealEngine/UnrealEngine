@@ -1282,7 +1282,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 		FNewToolMenuDelegate::CreateLambda([ WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
 		{
 			FToolMenuSection& MeshElementSelectionOptionsSection =
-			Submenu->FindOrAddSection("Mesh Element Selection", LOCTEXT("MeshElementSelectionLabel", "Mesh Element Selection"));
+			Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
 			if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
 			{
 				auto CreateToolMenuEntry = [&CommandList, &MeshElementSelectionOptionsSection](const TSharedPtr<FUICommandInfo>& Command)
@@ -1325,7 +1325,8 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 			}
 		})
 	);
-	
+
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 950;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.InsertPosition = FToolMenuInsert("Transform", EToolMenuInsertType::After);
 	Entry.Icon = FSlateIcon(FModelingToolsEditorModeStyle::GetStyleSetName(), "ModelingToolsManagerCommands.MeshElementSelection");
