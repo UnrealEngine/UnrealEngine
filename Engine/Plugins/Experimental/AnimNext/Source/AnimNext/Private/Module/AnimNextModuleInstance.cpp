@@ -7,6 +7,7 @@
 #endif
 #include "Engine/World.h"
 #include "AnimNextStats.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "SceneInterface.h"
 #include "Algo/TopologicalSort.h"
 #include "Logging/StructuredLog.h"
