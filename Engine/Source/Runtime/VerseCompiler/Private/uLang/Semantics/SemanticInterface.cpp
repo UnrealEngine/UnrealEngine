@@ -181,9 +181,9 @@ const CNominalType* CInterface::FindExplicitlyCastableBase() const
     return nullptr;
 }
 
-bool CInterface::HasDirectBaseAttribute() const
+bool CInterface::HasFinalSuperBaseAttribute() const
 {
-    return _EffectAttributable.HasAttributeClass(GetProgram()._directBaseClass, GetProgram());
+    return _EffectAttributable.HasAttributeClass(GetProgram()._finalSuperBaseClass, GetProgram());
 }
 
 const CNormalType& CInstantiatedInterface::CreateNormalType() const

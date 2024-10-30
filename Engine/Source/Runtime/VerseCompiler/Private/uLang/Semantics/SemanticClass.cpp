@@ -158,14 +158,14 @@ const CNominalType* CClass::FindExplicitlyCastableBase() const
     return nullptr;
 }
 
-bool CClass::HasDirectBaseAttribute() const
+bool CClass::HasFinalSuperBaseAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._directBaseClass, GetProgram());
+    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._finalSuperBaseClass, GetProgram());
 }
 
-bool CClass::HasDirectAttribute() const
+bool CClass::HasFinalSuperAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._directClass, GetProgram());
+    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._finalSuperClass, GetProgram());
 }
 
 SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const

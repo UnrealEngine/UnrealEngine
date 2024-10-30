@@ -136,11 +136,11 @@ public:
     /// Is this class castable either by having a castable attribute or inheriting one
     bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
 
-    /// Does this class hold a <direct_base> attribute?
-    bool HasDirectBaseAttribute() const;
+    /// Does this class hold a <final_super_base> attribute?
+    bool HasFinalSuperBaseAttribute() const;
     
-    /// Does this class hold a <direct> attribute?
-    bool HasDirectAttribute() const;
+    /// Does this class hold a <final_super> attribute?
+    bool HasFinalSuperAttribute() const;
 
     // CScope interface
     virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }

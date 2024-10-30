@@ -1871,7 +1871,7 @@ public:
         }
     }
 
-    void CheckDirectInterfaceConstraint(const CClass& ClassType, const CInterface* CompatSuperInterface)
+    void CheckFinalSuperInterfaceConstraint(const CClass& ClassType, const CInterface* CompatSuperInterface)
     {
         ULANG_ASSERTF(CompatSuperInterface != nullptr, "Null interface reference found");
 
@@ -1882,7 +1882,7 @@ public:
                 *ClassType.Definition()->GetAstNode(),
                 EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 CUTF8String(
-                    "The definition of class `%s` does not inherit directly from interface `%s`, but the published definition does. Because `%s` is marked <direct>, the new version must inherit from `%s` directly.",
+                    "The definition of class `%s` does not inherit directly from interface `%s`, but the published definition does. Because `%s` is marked <final_super>, the new version must inherit from `%s` directly.",
                     ClassType.AsCode().AsCString(),
                     ExpectedSuperInterface->AsCode().AsCString(),
                     ClassType.AsCode().AsCString(),
@@ -2024,13 +2024,13 @@ public:
                 }
             }
 
-            // <direct> attribute
+            // <final_super> attribute
             {
-                if (CompatConstraintClass.HasDirectAttribute())
+                if (CompatConstraintClass.HasFinalSuperAttribute())
                 {
-                    if (Class.HasDirectAttribute())
+                    if (Class.HasFinalSuperAttribute())
                     {
-                        // if both versions have a <direct> attribute - make sure the superclasses match as well
+                        // if both versions have a <final_super> attribute - make sure the superclasses match as well
                         if (CompatConstraintClass._Superclass)
                         {
                             const CClass* ExpectedSuperClass = CompatConstraintClass._Superclass->Definition()->GetConstrainedDefinition()->AsNullable<CClassDefinition>();
@@ -2040,7 +2040,7 @@ public:
                                     *Class.GetAstNode(),
                                     EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                                     CUTF8String(
-                                        "The definition of class `%s` does not inherit directly from base class `%s`, but the published definition does. Because `%s` is marked <direct>, the new version must inherit from `%s` directly.",
+                                        "The definition of class `%s` does not inherit directly from base class `%s`, but the published definition does. Because `%s` is marked <final_super>, the new version must inherit from `%s` directly.",
                                         Class.AsNameCString(),
                                         ExpectedSuperClass->AsCode().AsCString(),
                                         Class.AsNameCString(),
@@ -2052,17 +2052,17 @@ public:
                         // Also look at _SuperInterfaces
                         for (const CInterface* CompatSuperInterface : CompatConstraintClass._SuperInterfaces)
                         {
-                            CheckDirectInterfaceConstraint(Class, CompatSuperInterface);
+                            CheckFinalSuperInterfaceConstraint(Class, CompatSuperInterface);
                         }
                     }
                     else
                     {
-                        // Can't remove the <direct> attribute
+                        // Can't remove the <final_super> attribute
                         AppendGlitch(
                             *Class.GetAstNode(),
                             EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                             CUTF8String(
-                                "The definition of `%s` is not marked with the <direct> attribute, but the published definition is. For backward compatibility, the new version must be <direct>.",
+                                "The definition of `%s` is not marked with the <final_super> attribute, but the published definition is. For backward compatibility, the new version must be <final_super>.",
                                 Class.AsNameCString()
                             ));
                     }
@@ -4434,58 +4434,57 @@ private:
         }
     }
 
-    void ValidateDirectAttribute(const CAstNode* ErrorNode, const CClass* ClassType)
+    void ValidateFinalSuperAttribute(const CAstNode* ErrorNode, const CClass* ClassType)
     {
-        if (ClassType->HasDirectAttribute())
+        if (ClassType->HasFinalSuperAttribute())
         {
             if (!ClassType->_Superclass && ClassType->_SuperInterfaces.IsEmpty())
             {
                 AppendGlitch(
                     *ErrorNode,
                     EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
-                    CUTF8String("Class `%s` is marked <direct>, but lacks a base class or interface.",
+                    CUTF8String("Class `%s` is marked <final_super>, but lacks a base class or interface.",
                         ClassType->Definition()->AsNameCString()));
             }
         }
         else
         {
-            if ((ClassType->_Superclass && ClassType->_Superclass->HasDirectBaseAttribute())
-                || ClassType->_SuperInterfaces.ContainsByPredicate([](const CInterface* SuperInterface) { return SuperInterface->HasDirectBaseAttribute(); }))
+            if ((ClassType->_Superclass && ClassType->_Superclass->HasFinalSuperBaseAttribute())
+                || ClassType->_SuperInterfaces.ContainsByPredicate([](const CInterface* SuperInterface) { return SuperInterface->HasFinalSuperBaseAttribute(); }))
             {
-                CUTF8StringBuilder DirectBaseString;
+                CUTF8StringBuilder FinalSuperBaseString;
                 int Count = 0;
 
-                TSet<CUTF8String> DirectBaseTypes;
-                if (ClassType->_Superclass && ClassType->_Superclass->HasDirectBaseAttribute())
+                if (ClassType->_Superclass && ClassType->_Superclass->HasFinalSuperBaseAttribute())
                 {
                     Count++;
-                    DirectBaseString.Append("`");
-                    DirectBaseString.Append(ClassType->_Superclass->AsCode());
-                    DirectBaseString.Append("`");
+                    FinalSuperBaseString.Append("`");
+                    FinalSuperBaseString.Append(ClassType->_Superclass->AsCode());
+                    FinalSuperBaseString.Append("`");
                 }
 
                 for (CInterface* SuperInterface : ClassType->_SuperInterfaces)
                 {
-                    if (SuperInterface->HasDirectBaseAttribute())
+                    if (SuperInterface->HasFinalSuperBaseAttribute())
                     {
                         if (Count++)
                         {
-                            DirectBaseString.Append(", ");
+                            FinalSuperBaseString.Append(", ");
                         }
-                        DirectBaseString.Append("`");
-                        DirectBaseString.Append(SuperInterface->AsCode());
-                        DirectBaseString.Append("`");
+                        FinalSuperBaseString.Append("`");
+                        FinalSuperBaseString.Append(SuperInterface->AsCode());
+                        FinalSuperBaseString.Append("`");
                     }
                 }
 
-                // This class doesn't have a direct attribute, but one of the immediate super types is a direct_base. We should report this as an error
+                // This class doesn't have a final_super attribute, but one of the immediate super types is a final_super_base. We should report this as an error
                 AppendGlitch(
                     *ErrorNode,
                     EDiagnostic::ErrSemantic_MissingAttribute,
-                    CUTF8String("Class `%s` should be marked <direct> because it is a subtype of %s: %s.",
+                    CUTF8String("Class `%s` should be marked <final_super> because it is a subtype of %s: %s.",
                         ClassType->Definition()->AsNameCString(),
                         Count > 1 ? "types" : "type",
-                        DirectBaseString.AsCString()));
+                        FinalSuperBaseString.AsCString()));
             }
         }
     }
@@ -4624,7 +4623,7 @@ private:
             {
                 ValidateCastability(DefinitionAst, Class);
 
-                ValidateDirectAttribute(DefinitionAst, Class);
+                ValidateFinalSuperAttribute(DefinitionAst, Class);
 
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 // Ensure no inherited data members are shadowed.
