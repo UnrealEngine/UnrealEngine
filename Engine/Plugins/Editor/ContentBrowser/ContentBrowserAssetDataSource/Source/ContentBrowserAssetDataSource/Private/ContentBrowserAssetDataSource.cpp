@@ -50,7 +50,20 @@
 
 namespace UE::Editor::ContentBrowser
 {
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
+	inline bool IsNewStyleEnabled()
+	{
+		static bool bIsNewStyleEnabled = false;
+		UE_CALL_ONCE([&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
+				bIsNewStyleEnabled = CVar->GetBool();
+			}
+		});
+
+		return bIsNewStyleEnabled;
+	}
 }
 
 namespace AssetDataSource
@@ -3596,7 +3609,7 @@ void UContentBrowserAssetDataSource::PopulateContentBrowserToolBar(UToolMenu* In
 
 	TSharedPtr<SWidget> ImportButton = nullptr;
 
-	if (UE::Editor::ContentBrowser::GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		SAssignNew(ImportButton, SActionButton)
 			.ToolTipText(LOCTEXT("ImportTooltip", "Import assets from files to the currently selected folder"))

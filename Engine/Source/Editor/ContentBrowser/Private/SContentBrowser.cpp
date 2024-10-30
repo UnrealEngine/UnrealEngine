@@ -165,8 +165,6 @@ struct FSlateBrush;
 
 const FString SContentBrowser::SettingsIniSection = TEXT("ContentBrowser");
 
-using namespace UE::Editor::ContentBrowser;
-
 namespace ContentBrowserSourcesWidgetSwitcherIndex
 {
 	static constexpr int32 PathView = 0;
@@ -490,7 +488,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	// Note, for backwards compatibility ShowBottomToolbar controls the visibility of view options so we respect that here
 	if (bShowBottomToolbar)
 	{
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ViewOptions =
 				SNew(SActionButton)
@@ -530,7 +528,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 		}
 	}
 
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		constexpr float ToolBarVerticalPadding = 4.0f; // ToolBar total height should be 36.0f
 		constexpr float PanelInsetPadding = 2.0f;
@@ -1225,7 +1223,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLockButton(const FContentBrowserConfi
 
 void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		if (NewLayout == EFilterBarLayout::Horizontal)
 		{
@@ -1509,7 +1507,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 				   .Visibility((Config != nullptr ? Config->bCanShowAssetSearch : true) ? EVisibility::Visible : EVisibility::Collapsed)
 				   .AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSearchAssets")));
 
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		NavigationBar = SNew(SNavigationBar)
 						.OnPathClicked(this, &SContentBrowser::OnPathClicked)
@@ -1526,7 +1524,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 	 * which is called initially called through SAssetFilterBar::LoadSettings through SContentBrowser::LoadSettings()
 	 */
 	const FMargin AssetViewPadding =
-		GEnableContentBrowserNewStyle
+		UE::Editor::ContentBrowser::IsNewStyleEnabled()
 			? FMargin(2.0f, 0.0f, 2.0f, 0.0f)
 			: FMargin(2.0f, 2.0f, 2.0f, 0.0f);
 
@@ -1833,7 +1831,7 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 				{
 					if (bShowLockButton)
 					{
-						if (GEnableContentBrowserNewStyle)
+						if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 						{
 							FToolMenuSection& Section = InMenu->FindOrAddSection("Manage");
 							Section.AddMenuEntry(
@@ -1863,10 +1861,10 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 
 					if (bShowSourcesView)
 					{
-						FToolMenuSection& Section = InMenu->FindOrAddSection(GEnableContentBrowserNewStyle ? "Show" : "View");
+						FToolMenuSection& Section = InMenu->FindOrAddSection(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "Show" : "View");
 						Section.AddMenuEntry(
 							"ToggleSources",
-							GEnableContentBrowserNewStyle
+							UE::Editor::ContentBrowser::IsNewStyleEnabled()
 							? LOCTEXT("ToggleSourcesView_NewStyle", "Sources Panel")
 							: LOCTEXT("ToggleSourcesView", "Show Sources Panel"),
 							LOCTEXT("ToggleSourcesView_Tooltip", "Show or hide the sources panel"),

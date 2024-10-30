@@ -37,10 +37,21 @@
 
 namespace UE::Editor::ContentBrowser
 {
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-}
+	inline bool IsNewStyleEnabled()
+	{
+		static bool bIsNewStyleEnabled = false;
+		UE_CALL_ONCE([&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
+				bIsNewStyleEnabled = CVar->GetBool();
+			}
+		});
 
-using namespace UE::Editor::ContentBrowser;
+		return bIsNewStyleEnabled;
+	}
+}
 
 FText SLibraryViewItem::GetFavoriteToggleToolTipText() const
 {
@@ -163,7 +174,7 @@ TSharedRef<SWidget> SLibraryView::ConstructViewOptions()
 		{
 			for (int32 EnumValue = (int32)EThumbnailSize::Tiny; EnumValue < (int32)EThumbnailSize::MAX; ++EnumValue)
 			{
-				if (GEnableContentBrowserNewStyle)
+				if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 				{
 					if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
 					{

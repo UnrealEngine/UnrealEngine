@@ -54,6 +54,23 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
+namespace UE::Editor::ContentBrowser
+{
+	inline bool IsNewStyleEnabled()
+	{
+		static bool bIsNewStyleEnabled = false;
+		UE_CALL_ONCE([&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
+				bIsNewStyleEnabled = CVar->GetBool();
+			}
+		});
+
+		return bIsNewStyleEnabled;
+	}
+}
 namespace AssetThumbnailPool
 {
 	const FObjectThumbnail* LoadThumbnailsFromPackage(const FAssetData& AssetData, FThumbnailMap& OutThumbnailMap)
@@ -170,10 +187,7 @@ public:
 
 		TSharedRef<SOverlay> OverlayWidget = SNew(SOverlay);
 
-		static const IConsoleVariable* CVarEnableContentBrowserNewStyle = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-		const bool bEnableContentBrowserNewStyle = CVarEnableContentBrowserNewStyle && CVarEnableContentBrowserNewStyle->GetBool();
-
-		if (bEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			if (InArgs._TooltipOverride.IsSet())
 			{
@@ -305,8 +319,7 @@ public:
 		}
 
 		TSharedRef<SWidget> ContentWidget = OverlayWidget;
-
-		if (bEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			if (bShowAssetChip)
 			{
@@ -361,7 +374,7 @@ public:
 			];
 		}
 
-		if (bEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			// AssetEditMode, do not create it if there is no config argument to show it
 			if (EditModeVisibility.IsSet())
@@ -377,13 +390,13 @@ public:
 
 		const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(Class);
 
-		if (bEnableContentBrowserNewStyle)
+		if (!AssetDefinition)
 		{
-			if (!AssetDefinition)
-			{
-				AssetDefinition = GetDefault<UAssetDefinitionDefault>();
-			}
+			AssetDefinition = GetDefault<UAssetDefinitionDefault>();
+		}
 
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
 			if (InArgs._AllowAssetStatusThumbnailOverlay && AssetDefinition)
 			{
 				const TSharedPtr<FAssetStatusAssetDataInfoProvider> AssetDataInfoProvider = MakeShared<FAssetStatusAssetDataInfoProvider>(AssetData);
@@ -439,7 +452,8 @@ public:
 		if( InArgs._AllowAssetSpecificThumbnailOverlay && AssetTypeActions.IsValid() )
 		{
 			FAssetActionThumbnailOverlayInfo OutThumbnailInfo;
-			if (bEnableContentBrowserNewStyle && AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled()
+				&& AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
 			{
 				constexpr int32 OverlayZOrder = 1;
 				if (OutThumbnailInfo.ActionImageWidget.IsValid())
@@ -542,7 +556,7 @@ public:
 			}
 		}
 
-		if (bEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ChildSlot
 			[
@@ -1059,11 +1073,8 @@ private:
 			AssetColor = AssetTypeActions->GetTypeColor();
 		}
 
-		static const IConsoleVariable* CVarEnableContentBrowserNewStyle = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-		const bool bEnableContentBrowserNewStyle = CVarEnableContentBrowserNewStyle && CVarEnableContentBrowserNewStyle->GetBool();
-
 		//AssetBackgroundWidget->SetBorderBackgroundColor(AssetColor.CopyWithNewOpacity(0.3f));
-		if (bEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			if (LayeredImage.IsValid())
 			{
@@ -1483,10 +1494,7 @@ bool SAssetThumbnailToolTip::IsEmpty() const
 
 void SAssetThumbnailToolTip::OnOpening()
 {
-	static const IConsoleVariable* CVarEnableContentBrowserNewStyle = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
-	const bool bEnableContentBrowserNewStyle = CVarEnableContentBrowserNewStyle && CVarEnableContentBrowserNewStyle->GetBool();
-
-	if (bEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		TSharedPtr<SAssetThumbnail> AssetViewItemPin = AssetThumbnail.Pin();
 		if (AssetViewItemPin.IsValid())
@@ -1600,30 +1608,54 @@ void FAssetThumbnail::SetAsset( const FAssetData& InAssetData )
 
 TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailConfig& InConfig )
 {
-	return
-		SNew(SAssetThumbnail)
-		.AssetThumbnail(SharedThis(this))
-		.ThumbnailPool(ThumbnailPool.Pin())
-		.AllowFadeIn(InConfig.bAllowFadeIn)
-		.ForceGenericThumbnail(InConfig.bForceGenericThumbnail)
-		.Label(InConfig.ThumbnailLabel)
-		.HighlightedText(InConfig.HighlightedText)
-		.HintColorAndOpacity(InConfig.HintColorAndOpacity)
-		.AllowHintText(InConfig.bAllowHintText)
-		.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
-		.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
-		.AllowAssetSpecificThumbnailOverlay(InConfig.bAllowAssetSpecificThumbnailOverlay)
-		.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
-		.Padding(InConfig.Padding)
-		.GenericThumbnailSize(InConfig.GenericThumbnailSize)
-		.AssetSystemInfoProvider(InConfig.AssetSystemInfoProvider)
-		.TooltipOverride(InConfig.TooltipOverride)
-		.AllowAssetStatusThumbnailOverlay(InConfig.bAllowAssetStatusThumbnailOverlay)
-		.ShowAssetChip(InConfig.bShowAssetChip)
-		.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)
-		.CanDisplayEditModePrimitiveTools(InConfig.bCanDisplayEditModePrimitiveTools)
-		.IsEditModeVisible(InConfig.IsEditModeVisible)
-		.ColorStripOrientation(InConfig.ColorStripOrientation);
+	TSharedPtr<SWidget> ThumbnailWidget = nullptr;
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		ThumbnailWidget =
+			SNew(SAssetThumbnail)
+			.AssetThumbnail(SharedThis(this))
+			.ThumbnailPool(ThumbnailPool.Pin())
+			.AllowFadeIn(InConfig.bAllowFadeIn)
+			.ForceGenericThumbnail(InConfig.bForceGenericThumbnail)
+			.Label(InConfig.ThumbnailLabel)
+			.HighlightedText(InConfig.HighlightedText)
+			.HintColorAndOpacity(InConfig.HintColorAndOpacity)
+			.AllowHintText(InConfig.bAllowHintText)
+			.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
+			.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
+			.AllowAssetSpecificThumbnailOverlay(InConfig.bAllowAssetSpecificThumbnailOverlay)
+			.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
+			.Padding(InConfig.Padding)
+			.GenericThumbnailSize(InConfig.GenericThumbnailSize)
+			.AssetSystemInfoProvider(InConfig.AssetSystemInfoProvider)
+			.TooltipOverride(InConfig.TooltipOverride)
+			.AllowAssetStatusThumbnailOverlay(InConfig.bAllowAssetStatusThumbnailOverlay)
+			.ShowAssetChip(InConfig.bShowAssetChip)
+			.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)
+			.ColorStripOrientation(InConfig.ColorStripOrientation);
+	}
+	else
+	{
+		ThumbnailWidget =
+			SNew(SAssetThumbnail)
+			.AssetThumbnail(SharedThis(this))
+			.ThumbnailPool(ThumbnailPool.Pin())
+			.AllowFadeIn(InConfig.bAllowFadeIn)
+			.ForceGenericThumbnail(InConfig.bForceGenericThumbnail)
+			.Label(InConfig.ThumbnailLabel)
+			.HighlightedText(InConfig.HighlightedText)
+			.HintColorAndOpacity(InConfig.HintColorAndOpacity)
+			.AllowHintText(InConfig.bAllowHintText)
+			.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
+			.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
+			.AllowAssetSpecificThumbnailOverlay(InConfig.bAllowAssetSpecificThumbnailOverlay)
+			.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
+			.Padding(InConfig.Padding)
+			.GenericThumbnailSize(InConfig.GenericThumbnailSize)
+			.ColorStripOrientation(InConfig.ColorStripOrientation);
+	}
+
+	return ThumbnailWidget.ToSharedRef();
 }
 
 void FAssetThumbnail::RefreshThumbnail()

@@ -2,6 +2,7 @@
 
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserMenuUtils.h"
+#include "ContentBrowserStyle.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SAssetView.h"
 #include "SContentBrowser.h"
@@ -16,8 +17,6 @@
 
 namespace UE::Editor::ContentBrowser
 {
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-
 	namespace Private
 	{
 		TSharedRef<SWidget> GetExtendedToolTipMouseWheel()
@@ -77,6 +76,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(AssetViewOptionsMenuName);
 		Menu->bCloseSelfOnly = true;
+
+		static bool bIsNewStyleEnabled = UE::Editor::ContentBrowser::IsNewStyleEnabled();
 
 		Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
@@ -153,7 +154,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-					if (!GEnableContentBrowserNewStyle)
+					if (!bIsNewStyleEnabled)
 					{
 						// Filter Bar Section
 						if (TSharedPtr<SFilterList> FilterBarPinned = AssetView->FilterBar.Pin())
@@ -206,7 +207,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 					// Thumbnails Section
 					{
-						const FToolMenuInsert SectionInsert(GEnableContentBrowserNewStyle ? "AssetViewType" : "Search", EToolMenuInsertType::After);
+						const FToolMenuInsert SectionInsert(bIsNewStyleEnabled ? "AssetViewType" : "Search", EToolMenuInsertType::After);
 						FToolMenuSection& Section = InMenu->FindOrAddSection("AssetThumbnails", LOCTEXT("ThumbnailsHeading", "Thumbnails"), SectionInsert);
 
 						auto CreateThumbnailSizeSubMenu = [AssetView](UToolMenu* SubMenu)
@@ -215,7 +216,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 							for (int32 EnumValue = static_cast<int32>(EThumbnailSize::Tiny); EnumValue < static_cast<int32>(EThumbnailSize::MAX); ++EnumValue)
 							{
-								if (!GEnableContentBrowserNewStyle)
+								if (!bIsNewStyleEnabled)
 								{
 									if ((EThumbnailSize)EnumValue == EThumbnailSize::XLarge)
 									{
@@ -238,7 +239,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							}
 						};
 
-						if (!GEnableContentBrowserNewStyle)
+						if (!bIsNewStyleEnabled)
 						{
 							Section.AddEntry(FToolMenuEntry::InitSubMenu(
 								"ThumbnailSize",
@@ -290,8 +291,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 					// Show/View Section
 					{
 						FToolMenuSection& Section = InMenu->FindOrAddSection(
-							GEnableContentBrowserNewStyle ? "Show" : "View",
-							GEnableContentBrowserNewStyle ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"));
+							bIsNewStyleEnabled ? "Show" : "View",
+							bIsNewStyleEnabled ? LOCTEXT("ShowHeading", "Show") : LOCTEXT("ViewHeading", "View"));
 
 						Section.AddMenuEntry(
 							"ShowFolders",
@@ -332,7 +333,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							EUserInterfaceActionType::ToggleButton
 						);
 
-						if (!GEnableContentBrowserNewStyle)
+						if (!bIsNewStyleEnabled)
 						{
 							Section.AddMenuEntry(
 								"FilterRecursively",
@@ -427,7 +428,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
-					if (GEnableContentBrowserNewStyle)
+					if (bIsNewStyleEnabled)
 					{
 						// Manage Section
 						{
@@ -447,7 +448,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						}
 					}
 
-					if (!GEnableContentBrowserNewStyle)
+					if (!bIsNewStyleEnabled)
 					{
 						// Asset Columns Section
 						if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
@@ -500,7 +501,9 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 			AssetCountSection.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::Last);
 			AssetCountSection.Alignment = EToolMenuSectionAlign::Last;
 
-			if (GEnableContentBrowserNewStyle)
+			static bool bIsNewStyleEnabled = UE::Editor::ContentBrowser::IsNewStyleEnabled();
+
+			if (bIsNewStyleEnabled)
 			{
 				AssetCountSection.AddDynamicEntry(
 					"AssetCount",

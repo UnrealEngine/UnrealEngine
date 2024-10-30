@@ -22,62 +22,8 @@ DEFINE_LOG_CATEGORY(LogContentBrowser);
 
 const FName FContentBrowserModule::NumberOfRecentAssetsName(TEXT("NumObjectsInRecentList"));
 
-// @todo: Can remove after permanent switch to new style
-namespace UE::Editor::ContentBrowser
-{
-	bool GEnableContentBrowserNewStyle = false;
-
-	namespace Private
-	{
-		static FAutoConsoleVariableRef CVarEnableContentBrowserNewStyle(
-			TEXT("ContentBrowser.EnableNewStyle"),
-			GEnableContentBrowserNewStyle,
-			TEXT("Whether or not to enable the Content Browser restyle (~5.6).")
-		);
-
-		void SetEnableNewStyleFromCmdLine()
-		{
-			static constexpr const TCHAR* CVarName = TEXT("ContentBrowser.EnableNewStyle");
-
-			const FString OriginalCmdLine = FCommandLine::GetOriginal();
-			if (const int32 FoundIdx = OriginalCmdLine.Find(CVarName);
-				FoundIdx != INDEX_NONE)
-			{
-				// If present, enable
-				GEnableContentBrowserNewStyle = true;
-
-				// Check for explicit disable =0 or \s0
-				for (int32 CharIdx = FoundIdx + FCString::Strlen(CVarName); CharIdx < OriginalCmdLine.Len(); ++CharIdx)
-				{
-					if (OriginalCmdLine[CharIdx] == TEXT(' ')
-						|| OriginalCmdLine[CharIdx] == TEXT('='))
-					{
-						continue;
-					}
-
-					if (FChar::IsDigit(OriginalCmdLine[CharIdx]))
-					{
-						const int32 Value = FChar::ConvertCharDigitToInt(OriginalCmdLine[CharIdx]);
-
-						// Explicitly disable
-						if (Value == 0)
-						{
-							GEnableContentBrowserNewStyle = false;
-							break;
-						}
-					}
-
-					break;
-				}
-			}
-		}
-	}
-}
-
 void FContentBrowserModule::StartupModule()
 {
-	UE::Editor::ContentBrowser::Private::SetEnableNewStyleFromCmdLine();
-
 	// Ensure the data module is loaded
 	IContentBrowserDataModule::Get();
 

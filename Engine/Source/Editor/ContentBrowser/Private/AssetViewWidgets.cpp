@@ -92,13 +92,6 @@ class FDragDropEvent;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
-namespace UE::Editor::ContentBrowser
-{
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-}
-
-using namespace UE::Editor::ContentBrowser;
-
 ///////////////////////////////
 // FAssetViewModeUtils
 ///////////////////////////////
@@ -252,7 +245,7 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 			]
 		];
 
-		if (!GEnableContentBrowserNewStyle)
+		if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			// Dirty state
 			ItemContentsOverlay->AddSlot()
@@ -304,11 +297,11 @@ public:
 		SToolTip::Construct(
 			SToolTip::FArguments()
 			.TextMargin(
-				GEnableContentBrowserNewStyle
+				UE::Editor::ContentBrowser::IsNewStyleEnabled()
 				? FMargin(12.f, 8.f, 12.f, 2.f)
 				: FMargin(1.0f))
 			.BorderImage(
-				GEnableContentBrowserNewStyle
+				UE::Editor::ContentBrowser::IsNewStyleEnabled()
 				? FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border")
 				: UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.TileViewTooltip.ToolTipBorder")));
 	}
@@ -1143,7 +1136,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 				}
 			}
 
-			if (GEnableContentBrowserNewStyle)
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 			{
 				// Default values
 				FName FolderBrushName = TEXT("ContentBrowser.ListViewFolderIcon");
@@ -1336,7 +1329,7 @@ FText SAssetViewItem::GetAssetUserDescription() const
 
 void SAssetViewItem::AddToToolTipInfoBox(const TSharedRef<SVerticalBox>& InfoBox, const FText& Key, const FText& Value, bool bImportant) const
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		InfoBox->AddSlot()
 		.Padding(0.f, 0.f, 0.f, 6.f)
@@ -1690,7 +1683,7 @@ void SAssetViewItem::CacheDisplayTags()
 
 const FSlateBrush* SAssetViewItem::GetBorderImage() const
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		return bDraggedOver ? FAppStyle::GetBrush("AssetThumbnail.AssetBorder") : FAppStyle::GetBrush("NoBorder");
 	}
@@ -2080,7 +2073,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.Padding= FMargin(2.0f);
 		ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetTileItem::GetGenericThumbnailSize);
 
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
@@ -2111,7 +2104,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 		Thumbnail = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
 
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			// Use the same tooltip as the Thumbnail
 			if (const TSharedPtr<IToolTip>& ThumbnailTooltip = Thumbnail->GetToolTip())
@@ -2158,7 +2151,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 			.ColorAndOpacity(this, &SAssetTileItem::GetNameAreaTextColor);
 	}
 
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		constexpr float BorderPadding = 1.f;
 		constexpr float ShadowLeftTopPadding = 3.f;
@@ -2345,7 +2338,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 	if(AssetItem.IsValid())
 	{
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			AssetItem->OnRenameRequested().BindSP(this, &SAssetTileItem::OnRequestingRename);
 		}
@@ -2465,7 +2458,7 @@ FOptionalSize SAssetTileItem::GetStateIconImageSize() const
 
 FOptionalSize SAssetTileItem::GetThumbnailBoxSize() const
 {
-	return GEnableContentBrowserNewStyle ? FOptionalSize(ThumbnailDimension.Get()) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FOptionalSize(ThumbnailDimension.Get()) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
 }
 
 EVisibility SAssetTileItem::GetAssetClassLabelVisibility() const
@@ -2484,12 +2477,12 @@ FSlateColor SAssetTileItem::GetAssetClassLabelTextColor() const
 		return FStyleColors::White;
 	}
 
-	return GEnableContentBrowserNewStyle ? FStyleColors::Hover2 : FSlateColor::UseSubduedForeground();
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FStyleColors::Hover2 : FSlateColor::UseSubduedForeground();
 }
 
 FSlateFontInfo SAssetTileItem::GetThumbnailFont() const
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		const static FLazyName RegularFont("ContentBrowser.AssetTileViewNameFont");
 		return FAppStyle::GetFontStyle(RegularFont);
@@ -2562,10 +2555,10 @@ const FSlateBrush* SAssetTileItem::GetNameAreaBackgroundImage() const
 		return FStyleDefaults::GetNoBrush();
 	}
 
-	const FName SelectedHover = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentSelectedHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedHoverBackground";
-	const FName Selected = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentSelectedBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedBackground";
-	const FName Hovered = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContentHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaHoverBackground";
-	const FName Normal = GEnableContentBrowserNewStyle ? "ContentBrowser.AssetTileItem.AssetContent" : "ContentBrowser.AssetTileItem.NameAreaBackground";
+	const FName SelectedHover = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "ContentBrowser.AssetTileItem.AssetContentSelectedHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedHoverBackground";
+	const FName Selected = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "ContentBrowser.AssetTileItem.AssetContentSelectedBackground" : "ContentBrowser.AssetTileItem.NameAreaSelectedBackground";
+	const FName Hovered = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "ContentBrowser.AssetTileItem.AssetContentHoverBackground" : "ContentBrowser.AssetTileItem.NameAreaHoverBackground";
+	const FName Normal = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? "ContentBrowser.AssetTileItem.AssetContent" : "ContentBrowser.AssetTileItem.NameAreaBackground";
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
@@ -2648,12 +2641,12 @@ FSlateColor SAssetTileItem::GetNameAreaTextColor() const
 		return FStyleColors::White;
 	}
 
-	return GEnableContentBrowserNewStyle ? FStyleColors::Foreground : FSlateColor::UseForeground();
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FStyleColors::Foreground : FSlateColor::UseForeground();
 }
 
 FOptionalSize SAssetTileItem::GetNameAreaMaxDesiredHeight() const
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		constexpr int32 MaxHeightNameArea = 42;
 		return MaxHeightNameArea;
@@ -2667,7 +2660,7 @@ FOptionalSize SAssetTileItem::GetNameAreaMaxDesiredHeight() const
 int32 SAssetTileItem::GetGenericThumbnailSize() const
 {
 	const int32 ThumbnailSizeIdx = (int32)CurrentThumbnailSize.Get();
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 80, 96, 112, 128, 136, 160 };
 		return GenericThumbnailSizes[ThumbnailSizeIdx];
@@ -2682,7 +2675,7 @@ int32 SAssetTileItem::GetGenericThumbnailSize() const
 EVisibility SAssetTileItem::GetSCCIconVisibility() const
 {
 	// Hide the scc state icon when there is no brush or in tiny size since there isn't enough space
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		return bHasCCStateBrush && ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable() ? EVisibility::Visible : EVisibility::Collapsed;
 	}
@@ -2736,7 +2729,7 @@ void SAssetTileItem::InitializeAssetNameHeights()
 			AssetNameHeights[(int32)EThumbnailSize::Medium] = RegularFontHeight * MediumSizeMultiplier;
 			AssetNameHeights[(int32)EThumbnailSize::Large] = RegularFontHeight * LargeSizeMultiplier;
 
-			if (GEnableContentBrowserNewStyle)
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 			{
 				AssetNameHeights[(int32)EThumbnailSize::XLarge] = RegularFontHeight * XLargeSizeMultiplier;
 				AssetNameHeights[(int32)EThumbnailSize::Huge] = RegularFontHeight * HugeSizeMultiplier;

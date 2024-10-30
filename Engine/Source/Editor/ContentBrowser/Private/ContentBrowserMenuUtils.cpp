@@ -2,17 +2,12 @@
 
 #include "ContentBrowserMenuUtils.h"
 #include "ContentBrowserConfig.h"
+#include "ContentBrowserMenuContexts.h"
+#include "ContentBrowserStyle.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "ToolMenu.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserMenuUtils"
-
-namespace UE::Editor::ContentBrowser
-{
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-}
-
-using namespace UE::Editor::ContentBrowser;
 
 namespace ContentBrowserMenuUtils::Filters
 {
@@ -216,14 +211,14 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 		ContentMenuInsert.Position = EToolMenuInsertType::After;
 	}
 
-	FToolMenuSection& Section = GEnableContentBrowserNewStyle ? InMenu->FindOrAddSection("Show") : InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
+	FToolMenuSection& Section = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? InMenu->FindOrAddSection("Show") : InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
 
 	// New style omits the "Show" prefix
-	const FText ShowCppLabel = GEnableContentBrowserNewStyle ?  LOCTEXT("ShowCppClassesOption_NewStyle", "C++ Classes") : LOCTEXT("ShowCppClassesOption", "Show C++ Classes");
-	const FText ShowDevelopersContentLabel = GEnableContentBrowserNewStyle ? LOCTEXT("ShowDevelopersContentOption_NewStyle", "Developers Content") : LOCTEXT("ShowDevelopersContentOption", "Show Developers Content");
-	const FText ShowEngineContentLabel = GEnableContentBrowserNewStyle ? LOCTEXT("ShowEngineFolderOption_NewStyle", "Engine Content") : LOCTEXT("ShowEngineFolderOption", "Show Engine Content");
-	const FText ShowPluginContentLabel = GEnableContentBrowserNewStyle ? LOCTEXT("ShowPluginFolderOption_NewStyle", "Plugin Content") : LOCTEXT("ShowPluginFolderOption", "Show Plugin Content");
-	const FText ShowLocalizedContentLabel = GEnableContentBrowserNewStyle ? LOCTEXT("ShowLocalizedContentOption_NewStyle", "Localized Content") : LOCTEXT("ShowLocalizedContentOption", "Show Localized Content");
+	const FText ShowCppLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ?  LOCTEXT("ShowCppClassesOption_NewStyle", "C++ Classes") : LOCTEXT("ShowCppClassesOption", "Show C++ Classes");
+	const FText ShowDevelopersContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowDevelopersContentOption_NewStyle", "Developers Content") : LOCTEXT("ShowDevelopersContentOption", "Show Developers Content");
+	const FText ShowEngineContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowEngineFolderOption_NewStyle", "Engine Content") : LOCTEXT("ShowEngineFolderOption", "Show Engine Content");
+	const FText ShowPluginContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowPluginFolderOption_NewStyle", "Plugin Content") : LOCTEXT("ShowPluginFolderOption", "Show Plugin Content");
+	const FText ShowLocalizedContentLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? LOCTEXT("ShowLocalizedContentOption_NewStyle", "Localized Content") : LOCTEXT("ShowLocalizedContentOption", "Show Localized Content");
 
 	Section.AddMenuEntry(
 		"ShowCppClasses",

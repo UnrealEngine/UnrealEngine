@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ContentBrowserMenuContexts.h"
+#include "ContentBrowserStyle.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SActionButton.h"
 #include "SAssetSearchBox.h"
@@ -12,13 +13,6 @@
 #include "UObject/NameTypes.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
-
-namespace UE::Editor::ContentBrowser
-{
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-}
-
-using namespace UE::Editor::ContentBrowser;
 
 FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
@@ -39,7 +33,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		.AddDynamicEntry(NAME_None,
 			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				if (!GEnableContentBrowserNewStyle)
+				if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 				{
 					return;
 				}
@@ -89,7 +83,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InSection)
 			{
-				if (!GEnableContentBrowserNewStyle)
+				if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 				{
 					return;
 				}
@@ -278,7 +272,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
 						TSharedPtr<SWidget> SaveButton = nullptr;
-						if (GEnableContentBrowserNewStyle)
+						if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 						{
 							SaveButton =
 								SNew(SActionButton)
@@ -335,7 +329,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 				}
 			}));
 
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ToolBar->AddSection("Filter")
 			.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(

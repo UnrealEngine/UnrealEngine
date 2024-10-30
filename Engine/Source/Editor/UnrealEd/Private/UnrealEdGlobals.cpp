@@ -55,6 +55,64 @@ bool GLevelEditorModeToolsIsValid()
 	return Internal::EditorModeToolsSingleton.IsValid();
 }
 
+// @todo: Can remove after permanent switch to new style
+namespace UE::Editor::ContentBrowser
+{
+	namespace Private
+	{
+		static FAutoConsoleVariable CVarEnableContentBrowserNewStyle(
+			TEXT("ContentBrowser.EnableNewStyle"),
+			false,
+			TEXT("Whether or not to enable the Content Browser restyle (~5.6).")
+		);
+
+		void SetEnableNewStyleFromCmdLine()
+		{
+			static constexpr const TCHAR* CVarName = TEXT("ContentBrowser.EnableNewStyle");
+
+			const FString OriginalCmdLine = FCommandLine::GetOriginal();
+			if (const int32 FoundIdx = OriginalCmdLine.Find(CVarName);
+				FoundIdx != INDEX_NONE)
+			{
+				// If present, enable
+				bool bEnableNewStyle = true;
+
+				// Check for explicit disable =0 or \s0
+				for (int32 CharIdx = FoundIdx + FCString::Strlen(CVarName); CharIdx < OriginalCmdLine.Len(); ++CharIdx)
+				{
+					if (OriginalCmdLine[CharIdx] == TEXT(' ')
+						|| OriginalCmdLine[CharIdx] == TEXT('='))
+					{
+						continue;
+					}
+
+					if (FChar::IsDigit(OriginalCmdLine[CharIdx]))
+					{
+						const int32 Value = FChar::ConvertCharDigitToInt(OriginalCmdLine[CharIdx]);
+						// Explicitly disable
+						if (Value == 0)
+						{
+							bEnableNewStyle = false;
+							break;
+						}
+					}
+
+					break;
+				}
+
+				CVarEnableContentBrowserNewStyle->Set(bEnableNewStyle);
+			}
+		}
+
+		static FDelayedAutoRegisterHelper EnableContentBrowserNewStyleCVarRegistration(
+			EDelayedRegisterRunPhase::FileSystemReady,
+			[]()
+			{
+				SetEnableNewStyleFromCmdLine();
+			});
+	}
+}
+
 FEditorModeTools& GLevelEditorModeTools()
 {
 	checkf(!IsRunningCommandlet(), TEXT("The global mode manager should not be created or accessed in a commandlet environment. Check that your mode or module is not accessing the global mode tools or that scriptable features of modes have been moved to subsystems."));

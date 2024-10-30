@@ -86,8 +86,6 @@
 	#define checkAssetList(cond)
 #endif
 
-using namespace UE::Editor::ContentBrowser;
-
 namespace UE::AssetView
 {
 	/** Time delay between recently added items being added to the filtered asset items list */
@@ -1112,7 +1110,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	TileViewThumbnailResolution = 256;
 
 	// Max Size for the thumbnail
-	const int32 MaxTileViewThumbnailSize = GEnableContentBrowserNewStyle ? 160 : 150;
+	const int32 MaxTileViewThumbnailSize = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? 160 : 150;
 
 	TileViewThumbnailSize = MaxTileViewThumbnailSize;
 
@@ -1370,7 +1368,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	{
 		const TSharedRef<SHorizontalBox> BottomToolBarBox = SNew(SHorizontalBox);
 
-		if (!GEnableContentBrowserNewStyle)
+		if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			// Asset count
 			BottomToolBarBox->AddSlot()
@@ -1855,7 +1853,7 @@ void SAssetView::LoadSettings(const FString& IniFilename, const FString& IniSect
 		ThumbnailSizeConfig = FMath::Clamp<int32>(ThumbnailSizeConfig, 0, (int32)EThumbnailSize::MAX-1);
 
 		// TODO: Remove this afterwards, current CB should hide new size
-		if (!GEnableContentBrowserNewStyle)
+		if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			if ((EThumbnailSize)ThumbnailSizeConfig == EThumbnailSize::XLarge)
 			{
@@ -2491,7 +2489,7 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 	// Make sure to not change the thumbnail scaling when we're in Columns view since thumbnail scaling isn't applicable there.
 	if (MouseEvent.IsControlDown() && IsThumbnailScalingAllowed())
 	{
-		if (GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			if (MouseEvent.IsShiftDown())
 			{
@@ -4833,7 +4831,7 @@ TSharedPtr<FAssetThumbnail> SAssetView::AddItemToNewThumbnailRelevancyMap(const 
 		}
 
 		// The thumbnail newly relevant, create a new thumbnail
-		int32 ThumbnailResolution = GEnableContentBrowserNewStyle
+		int32 ThumbnailResolution = UE::Editor::ContentBrowser::IsNewStyleEnabled()
 			? CurrentThumbnailSize
 			: FMath::TruncToInt((float)CurrentThumbnailSize * MaxThumbnailScale);
 
@@ -5332,7 +5330,7 @@ bool SAssetView::IsThumbnailScalingAllowed() const
 
 float SAssetView::GetTileViewTypeNameHeight() const
 {
-	if (GEnableContentBrowserNewStyle)
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		if (ThumbnailSize == EThumbnailSize::Tiny)
 		{
@@ -5382,21 +5380,21 @@ float SAssetView::GetListViewItemHeight() const
 
 float SAssetView::GetTileViewItemHeight() const
 {
-	return GEnableContentBrowserNewStyle
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewItemBaseWidth() + GetTileViewTypeNameHeight() + TileViewHeightPadding
 		: (((float)TileViewNameHeight + GetTileViewTypeNameHeight()) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale())) + GetTileViewItemBaseHeight() * FillScale + GetSourceControlIconHeight();
 }
 
 float SAssetView::GetTileViewItemBaseHeight() const
 {
-	return GEnableContentBrowserNewStyle
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewItemBaseWidth()
 		: (float)(TileViewThumbnailSize + TileViewThumbnailPadding * 2) * FMath::Lerp(MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale());
 }
 
 float SAssetView::GetTileViewItemWidth() const
 {
-	return GEnableContentBrowserNewStyle
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewItemBaseWidth() + TileViewWidthPadding
 		: GetTileViewItemBaseWidth() * FillScale;
 }
@@ -5408,7 +5406,7 @@ float SAssetView::GetTileViewThumbnailDimension() const
 
 float SAssetView::GetTileViewItemBaseWidth() const //-V524
 {
-	return GEnableContentBrowserNewStyle
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewThumbnailDimension()
 		: (float)( TileViewThumbnailSize + TileViewThumbnailPadding * 2 ) * FMath::Lerp( MinThumbnailScale, MaxThumbnailScale, GetThumbnailScale() );
 }

@@ -9,11 +9,6 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 
-namespace UE::Editor::ContentBrowser
-{
-	extern CONTENTBROWSER_API bool GEnableContentBrowserNewStyle;
-}
-
 namespace UE::ContentBrowser::Private
 {
 	FName FContentBrowserStyle::StyleName("ContentBrowser");
@@ -317,7 +312,7 @@ namespace UE::ContentBrowser::Private
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
-		if (UE::Editor::ContentBrowser::GEnableContentBrowserNewStyle)
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
 		}
