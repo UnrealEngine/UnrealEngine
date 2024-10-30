@@ -13,7 +13,9 @@ public:
 	TSharedPtr<FUICommandInfo> UpdateBookmark;
 	TSharedPtr<FUICommandInfo> AddToFavorite;
 	TSharedPtr<FUICommandInfo> RemoveFromFavorite;
-		
+	TSharedPtr<FUICommandInfo> PlayFromLocation;
+	TSharedPtr<FUICommandInfo> MoveCameraToLocation;
+	
 	/**
 	 * Initialize commands
 	 */

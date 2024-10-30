@@ -2,16 +2,24 @@
 
 #pragma once
 
-#include "EditorState/EditorState.h"
+#include "EditorState/WorldEditorState.h"
 #include "LevelEditorCameraEditorState.generated.h"
 
-UCLASS()
-class ULevelEditorCameraEditorState : public UEditorState
+class SLevelViewport;
+
+UCLASS(MinimalAPI)
+class ULevelEditorCameraEditorState : public UWorldDependantEditorState
 {
 	GENERATED_UCLASS_BODY()
 
+public:
 	//~ Begin UEditorState Interface
 	virtual FText GetCategoryText() const override;
+
+	LEVELEDITOR_API const FVector& GetCameraLocation() const;
+	LEVELEDITOR_API const FRotator& GetCameraRotation() const;
+	LEVELEDITOR_API const float GetCameraFOVAngle() const;
+
 private:
 	virtual FOperationResult CaptureState() override;
 	virtual FOperationResult RestoreState() const override;

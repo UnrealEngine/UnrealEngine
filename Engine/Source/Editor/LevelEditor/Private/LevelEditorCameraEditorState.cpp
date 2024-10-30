@@ -19,6 +19,21 @@ FText ULevelEditorCameraEditorState::GetCategoryText() const
 	return FText(LOCTEXT("LevelEditorCameraEditorStateCategoryText", "Camera"));
 }
 
+const FVector& ULevelEditorCameraEditorState::GetCameraLocation() const
+{
+	return CameraLocation;
+}
+
+const FRotator& ULevelEditorCameraEditorState::GetCameraRotation() const
+{
+	return CameraRotation;
+}
+
+const float ULevelEditorCameraEditorState::GetCameraFOVAngle() const
+{
+	return CameraFOVAngle;
+}
+
 UEditorState::FOperationResult ULevelEditorCameraEditorState::CaptureState()
 {
 	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetActiveLevelViewport();

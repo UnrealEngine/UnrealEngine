@@ -118,10 +118,15 @@ bool UWorldBookmark::CanLoad(FText* FailureReason) const
 
 void UWorldBookmark::Load()
 {
+	LoadStates({});
+}
+
+void UWorldBookmark::LoadStates(const TArray<TSubclassOf<UEditorState>>& InStatesToLoad)
+{
 	FText CanLoadFailureReason;
 	if (CanLoad(&CanLoadFailureReason))
 	{
-		UEditorStateSubsystem::Get()->RestoreEditorState(EditorState);
+		UEditorStateSubsystem::Get()->RestoreEditorState(EditorState, InStatesToLoad);
 
 		SetUserLastLoadedTimeStampUTC(FDateTime::UtcNow());
 		SaveConfig();
@@ -138,7 +143,7 @@ void UWorldBookmark::Load()
 			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
-		
+
 		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to load bookmark: %s"), *CanLoadFailureReason.ToString());
 	}
 }
@@ -191,6 +196,11 @@ bool UWorldBookmark::CanUpdate(FText* FailureReason) const
 
 void UWorldBookmark::Update()
 {
+	UpdateStates({});
+}
+
+void UWorldBookmark::UpdateStates(const TArray<TSubclassOf<UEditorState>>& InStatesToUpdate)
+{
 	FText CanUpdateFailureReason;
 	if (CanUpdate(&CanUpdateFailureReason))
 	{
@@ -198,7 +208,7 @@ void UWorldBookmark::Update()
 
 		Modify();
 
-		UEditorStateSubsystem::Get()->CaptureEditorState(EditorState, this);
+		UEditorStateSubsystem::Get()->CaptureEditorState(EditorState, InStatesToUpdate, this);
 
 		PostEditChange();
 	}

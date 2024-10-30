@@ -45,10 +45,23 @@ public:
 	UNREALED_API void CaptureEditorState(FEditorStateCollection& OutState, UObject* InStateOuter);
 
 	/**
+	 * Captures the state of the editor using all the registered EditorState subclasses.
+	 * @param OutState		Collection of states that will be populated with state data.
+	 * @param InStateOuter	Outer to use for the UEditorState objects that may be created by this method.
+	 */
+	UNREALED_API void CaptureEditorState(FEditorStateCollection& OutState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter, UObject* InStateOuter);
+
+	/**
 	 * Restore the state of the editor using a state collection previously captured with CaptureEditorState().
 	 * @param InState		Collection of states to restore.
 	 */
 	UNREALED_API void RestoreEditorState(const FEditorStateCollection& InState);
+
+	/**
+	 * Restore the state of the editor using a state collection previously captured with CaptureEditorState().
+	 * @param InState		Collection of states to restore.
+	 */
+	UNREALED_API void RestoreEditorState(const FEditorStateCollection& InState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter);
 	
 private:
 	UNREALED_API void RegisterEditorStateType(TSubclassOf<UEditorState> InEditorStateType);

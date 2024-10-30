@@ -35,17 +35,17 @@ struct FEditorStateCollection
 	}
 
 	/** Iterate over each state, making sure iteration is done over dependant states first */
-	void ForEachState(TFunctionRef<bool(const UEditorState*, bool)> InFunc) const
+	void ForEachState(TFunctionRef<bool(const UEditorState*, bool)> InFunc, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter = {}) const
 	{
-		ForEachState(this, InFunc);
+		ForEachState(this, InFunc, InEditorStateTypeFilter);
 	}
 
 	/** Iterate over each state, making sure iteration is done over dependant states first */
-	void ForEachState(TFunctionRef<bool(UEditorState*, bool)> InFunc)
+	void ForEachState(TFunctionRef<bool(UEditorState*, bool)> InFunc, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter = {})
 	{
-		ForEachState(this, InFunc);
+		ForEachState(this, InFunc, InEditorStateTypeFilter);
 	}
-	
+
 	TArray<UEditorState*> GetStates() const
 	{
 		TArray<UEditorState*> Values;
@@ -60,7 +60,7 @@ struct FEditorStateCollection
 
 private:
 	template <typename ThisType, typename FuncType>
-	static void ForEachState(ThisType* Self, FuncType InFunc)
+	static void ForEachState(ThisType* Self, FuncType InFunc, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter = {})
 	{
 		// Keep track of processed states to avoid cycles
 		TMap<TSubclassOf<UEditorState>, bool> ProcessedStates;
@@ -103,6 +103,11 @@ private:
 
 		for (const auto& KeyValue : Self->EditorStates)
 		{
+			if (!InEditorStateTypeFilter.IsEmpty() && !InEditorStateTypeFilter.Contains(KeyValue.Value->GetClass()))
+			{
+				continue;
+			}
+
 			ProcessState(KeyValue.Value);
 		}
 	}

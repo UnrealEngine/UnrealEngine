@@ -75,16 +75,31 @@ void UEditorStateSubsystem::OutputOperationResult(const UEditorState* InState, b
 		break;
 	}
 }
-	
+
 void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState, UObject* InStateOuter)
+{
+	CaptureEditorState(OutState, {}, InStateOuter);
+}
+
+void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter, UObject* InStateOuter)
 {
 	UE_LOG(LogEditorState, Log, TEXT("Capturing editor state..."));
 
-	OutState.EditorStates.Reset();
-
-	for (TSubclassOf<UEditorState> EditorStateType : RegisteredEditorStateTypes)
+	if (InEditorStateTypeFilter.IsEmpty())
 	{
-		OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
+		OutState.EditorStates.Reset();
+
+		for (TSubclassOf<UEditorState> EditorStateType : RegisteredEditorStateTypes)
+		{
+			OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
+		}
+	}
+	else
+	{
+		for (TSubclassOf<UEditorState> EditorStateType : InEditorStateTypeFilter)
+		{
+			OutState.EditorStates.Emplace(EditorStateType, NewObject<UEditorState>(InStateOuter, EditorStateType));
+		}
 	}
 
 	OutState.ForEachState([&OutState, this](UEditorState* StateToCapture, bool bCapturedDependencies)
@@ -111,7 +126,7 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 		}
 
 		return bCaptureSuccess;
-	});
+	}, InEditorStateTypeFilter);
 
 	// Remove invalidated states
 	for (FEditorStateCollection::FEditorStateMap::TIterator It(OutState.EditorStates); It; ++It)
@@ -126,6 +141,11 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 }
 
 void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InState)
+{
+	RestoreEditorState(InState, {});
+}
+
+void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter)
 {
 	UE_LOG(LogEditorState, Log, TEXT("Restoring editor state..."));
 
@@ -142,7 +162,7 @@ void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InS
 
 		return Result == UEditorState::FOperationResult::Success ||
 			   Result == UEditorState::FOperationResult::Warning;
-	});
+	}, InEditorStateTypeFilter);
 
 	UE_LOG(LogEditorState, Log, TEXT("Restored editor state... DONE"));
 }

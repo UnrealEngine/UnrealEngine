@@ -27,6 +27,12 @@ class UWorldBookmark : public UObject
 	/** Update the bookmark so that it reflects the current state of the editor. */
 	void Update();
 
+	/** Load the bookmark data, restoring only a specific set of editor states. */
+	void LoadStates(const TArray<TSubclassOf<UEditorState>>& InStatesToLoad);
+
+	/** Update a set of states for the bookmark. */
+	void UpdateStates(const TArray<TSubclassOf<UEditorState>>& InStatesToUpdate);
+
 	/** Return true if this bookmark was flagged as being a favorite bookmark of the user. */
 	bool GetIsUserFavorite() const;
 
@@ -41,6 +47,18 @@ class UWorldBookmark : public UObject
 
     /** Get the asset registry tag used to store the matching world's name. */
 	static FName GetWorldNameAssetTag();
+
+	template <typename TEditorStateType>
+	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasEditorState() const
+	{
+		return EditorState.HasState<TEditorStateType>();
+	}
+
+	template <typename TEditorStateType>
+	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType*>::Type GetEditorState() const
+	{
+		return EditorState.GetState<TEditorStateType>();
+	}
 
 private:
 	friend class FWorldBookmarkDetailsCustomization;

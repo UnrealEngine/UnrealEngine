@@ -12,10 +12,14 @@
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
+#include "LevelEditorCameraEditorState.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
+#include "SLevelViewport.h"
 #include "SourceControlHelpers.h"
 #include "SSimpleButton.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
@@ -217,7 +221,7 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(FWorldBookmarkStyle::Get().GetBrush("WorldBookmark.Create"))
+						.Image(FWorldBookmarkStyle::Get().GetBrush("WorldBookmark.CreateBookmark"))
 					]
 				]
 
@@ -273,11 +277,11 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 
 	Commands->MapAction(FWorldBookmarkCommands::Get().LoadBookmark,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::LoadSelectedBookmark),
-		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::CanExecuteBookmarkAction));
 
 	Commands->MapAction(FWorldBookmarkCommands::Get().UpdateBookmark,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::UpdateSelectedBookmark),
-		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected));
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::CanExecuteBookmarkAction));
 	
 	Commands->MapAction(FWorldBookmarkCommands::Get().AddToFavorite,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::AddSelectedBookmarkToFavorites),
@@ -290,6 +294,14 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::IsValidBookmarkSelected),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateSP(this, &SWorldBookmarkBrowser::IsSelectedBookmarkFavorite));
+
+	Commands->MapAction(FWorldBookmarkCommands::Get().PlayFromLocation,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::PlayFromSelectedBookmarkLocation),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::CanGoToSelectedBookmarkLocation));
+
+	Commands->MapAction(FWorldBookmarkCommands::Get().MoveCameraToLocation,
+		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::GoToSelectedBookmarkLocation),
+		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::CanGoToSelectedBookmarkLocation));
 }
 
 TSharedRef<SWidget> SWorldBookmarkBrowser::GetSettingsMenuContent()
@@ -891,6 +903,8 @@ TSharedPtr<SWidget> SWorldBookmarkBrowser::OnContextMenuOpening()
 		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().UpdateBookmark);
 		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().AddToFavorite);
 		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().RemoveFromFavorite);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().PlayFromLocation);
+		MenuBuilder.AddMenuEntry(FWorldBookmarkCommands::Get().MoveCameraToLocation);
 	}
 
 	MenuBuilder.EndSection();
@@ -1017,6 +1031,18 @@ void SWorldBookmarkBrowser::OnSettingsChanged()
 void SWorldBookmarkBrowser::OnUncontrolledChangelistModuleChanged()
 {
 	RefreshItems();
+}
+
+bool SWorldBookmarkBrowser::CanExecuteBookmarkAction() const
+{
+	// Disable actions in PIE
+	if (GEditor->PlayWorld != nullptr || GEditor->bIsSimulatingInEditor)
+	{
+		return false;
+	}
+
+	// Disable actions if no bookmark is selected
+	return IsValidBookmarkSelected();
 }
 
 void SWorldBookmarkBrowser::LoadSelectedBookmark()
@@ -1178,6 +1204,82 @@ void SWorldBookmarkBrowser::DeleteSelectedBookmark()
 	if (FWorldBookmarkTreeItemPtr SelectedBookmarkTreeItem = GetSelectedBookmarkTreeItem())
 	{
 		ObjectTools::DeleteAssets({ SelectedBookmarkTreeItem->BookmarkAsset });
+	}
+}
+
+static bool AskForWorldChangeConfirmation(UWorldBookmark* WorldBookmark)
+{
+	TSoftObjectPtr<UWorld> BookmarkWorld = WorldBookmark->GetEditorState<UWorldEditorState>()->GetStateWorld();
+	if (BookmarkWorld != GetCurrentWorld())
+	{
+		const FText MessageBoxTitle = LOCTEXT("WorldBookmark_DifferentWorldDlg_Title", "Open Bookmark World?");
+		const FText MessageBoxText = LOCTEXT("WorldBookmark_DifferentWorldDlg_Text", "This bookmark is for a different world, are you sure you want to open it?");
+		const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, MessageBoxText, MessageBoxTitle);
+		if (Response != EAppReturnType::Yes)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool SWorldBookmarkBrowser::CanGoToSelectedBookmarkLocation() const
+{
+	if (!CanExecuteBookmarkAction())
+	{
+		return false;
+	}
+
+	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
+	{
+		if (SelectedBookmark->HasEditorState<ULevelEditorCameraEditorState>())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void SWorldBookmarkBrowser::PlayFromSelectedBookmarkLocation()
+{
+	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
+	{
+		// Test if state contains LevelEditorCameraState ?
+		if (SelectedBookmark->HasEditorState<ULevelEditorCameraEditorState>())
+		{
+			if (!AskForWorldChangeConfirmation(SelectedBookmark))
+			{
+				return;
+			}
+
+			SelectedBookmark->LoadStates({ UWorldEditorState::StaticClass() });
+
+			if (const ULevelEditorCameraEditorState* CameraEditorState = SelectedBookmark->GetEditorState<ULevelEditorCameraEditorState>())
+			{
+				FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+				TSharedPtr<IAssetViewport> ActiveViewport = LevelEditorModule.GetFirstActiveViewport();
+				FPlayWorldCommandCallbacks::StartPlayFromHere(CameraEditorState->GetCameraLocation(), CameraEditorState->GetCameraRotation(), ActiveViewport);
+			}
+		}
+	}
+}
+
+void SWorldBookmarkBrowser::GoToSelectedBookmarkLocation()
+{
+	if (UWorldBookmark* SelectedBookmark = GetSelectedBookmark())
+	{
+		// Test if state contains LevelEditorCameraState ?
+		if (SelectedBookmark->HasEditorState<ULevelEditorCameraEditorState>())
+		{
+			if (!AskForWorldChangeConfirmation(SelectedBookmark))
+			{
+				return;
+			}
+
+			SelectedBookmark->LoadStates({ ULevelEditorCameraEditorState::StaticClass() });
+		}
 	}
 }
 

@@ -100,6 +100,8 @@ private:
 	UWorldBookmark* GetSelectedBookmark() const;
 	void SetSelectedBookmark(UWorldBookmark* InBookmark);
 
+	bool CanExecuteBookmarkAction() const;
+
 	void LoadSelectedBookmark();
 	void UpdateSelectedBookmark();
 	void FindSelectedBookmarkInContentBrowser();
@@ -112,6 +114,10 @@ private:
 
 	void RequestRenameSelectedBookmark();
 	void DeleteSelectedBookmark();
+
+	bool CanGoToSelectedBookmarkLocation() const;
+	void PlayFromSelectedBookmarkLocation();
+	void GoToSelectedBookmarkLocation();
 
 private:
 	FDelegateHandle OnAssetAddedHandle;

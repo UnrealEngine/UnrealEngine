@@ -43,7 +43,7 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 {
 	if (World.IsNull())
 	{
-		return FOperationResult(FOperationResult::Failure, LOCTEXT("RestoreStateFailure_UnsavedWorld", "Bookmark world is invalid"));
+		return FOperationResult(FOperationResult::Failure, LOCTEXT("RestoreStateFailure_UnsavedWorld", "World is invalid"));
 	}
 
 	FString WorldPackageString = World.GetLongPackageName();
@@ -52,7 +52,7 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 
 	if (IAssetRegistry::GetChecked().TryGetAssetByObjectPath(World.ToSoftObjectPath(), WorldAsset) != UE::AssetRegistry::EExists::Exists)
 	{
-		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetWorldNotFound", "Bookmark world {0} couldn't be resolved"), WorldPackageText));
+		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetWorldNotFound", "World {0} couldn't be resolved"), WorldPackageText));
 	}
 
 	if (WorldAsset.AssetClassPath != UWorld::StaticClass()->GetClassPathName())
@@ -64,7 +64,7 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	if (CurrentWorld == World)
 	{
-		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "Bookmark world {0} was already active"), WorldPackageText));
+		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "World {0} was already active"), WorldPackageText));
 	}
 
 	// If there are any unsaved changes to the current level, see if the user wants to save those first
