@@ -106,6 +106,8 @@ public:
 	FSlot* GetChildSlot(int32 SlotIndex);
 
 	void SetTransition(float Duration, ETransitionCurve Curve);
+	void SetTransition(float Duration, ETransitionCurve Curve, ECommonSwitcherTransition NewTransitionType);
+	void SetTransitionType(ECommonSwitcherTransition NewTransitionType);
 
 	bool IsTransitionPlaying() const;
 	

@@ -141,6 +141,17 @@ void SCommonAnimatedSwitcher::SetTransition(float Duration, ETransitionCurve Cur
 	TransitionSequence = FCurveSequence(0.f, Duration * 0.5f, TransitionCurveToCurveEaseFunction(Curve));
 }
 
+void SCommonAnimatedSwitcher::SetTransition(float Duration, ETransitionCurve Curve, ECommonSwitcherTransition NewTransitionType)
+{
+	SetTransition(Duration, Curve);
+	SetTransitionType(NewTransitionType);
+}
+
+void SCommonAnimatedSwitcher::SetTransitionType(ECommonSwitcherTransition NewTransitionType)
+{
+	TransitionType = NewTransitionType;
+}
+
 void SCommonAnimatedSwitcher::OnSlotAdded(int32 AddedIndex)
 {
 	SWidgetSwitcher::OnSlotAdded(AddedIndex);
