@@ -74,6 +74,16 @@
 	#define FORCEINLINE_DEBUGGABLE FORCEINLINE
 #endif
 
+// Macro to disable inlining of function calls within the statement that follows
+// e.g: UE_DONT_INLINE_CALL ThisFunctionCallWontBeInlined(Foo->ThisIsntInlinedEither());
+#if !defined(UE_DONT_INLINE_CALL)
+	#if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::noinline)
+		#define UE_DONT_INLINE_CALL [[clang::noinline]]
+	#else
+		#define UE_DONT_INLINE_CALL
+	#endif
+#endif
+
 
 #if STATS
 	#define CLOCK_CYCLES(Timer)   {Timer -= FPlatformTime::Cycles();}

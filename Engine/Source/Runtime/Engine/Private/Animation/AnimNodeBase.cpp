@@ -223,7 +223,7 @@ void FPoseLinkBase::Initialize(const FAnimationInitializeContext& InContext)
 		FAnimationInitializeContext LinkContext(InContext);
 		LinkContext.SetNodeId(LinkID);
 		TRACE_SCOPED_ANIM_NODE(LinkContext);
-		LinkedNode->Initialize_AnyThread(LinkContext);
+		UE_DONT_INLINE_CALL LinkedNode->Initialize_AnyThread(LinkContext);
 	}
 }
 
@@ -289,7 +289,7 @@ void FPoseLinkBase::CacheBones(const FAnimationCacheBonesContext& InContext)
 
 	if (LinkedNode != nullptr)
 	{
-		LinkedNode->CacheBones_AnyThread(InContext);
+		UE_DONT_INLINE_CALL LinkedNode->CacheBones_AnyThread(InContext);
 	}
 }
 
@@ -340,7 +340,7 @@ void FPoseLinkBase::Update(const FAnimationUpdateContext& InContext)
 			UE::Anim::FNodeFunctionCaller::BecomeRelevant(LinkContext, *LinkedNode);
 			UE::Anim::FNodeFunctionCaller::Update(LinkContext, *LinkedNode);
 		}
-		LinkedNode->Update_AnyThread(LinkContext);
+		UE_DONT_INLINE_CALL LinkedNode->Update_AnyThread(LinkContext);
 	}
 }
 
@@ -389,7 +389,7 @@ void FPoseLink::Evaluate(FPoseContext& Output)
 		{
 			Output.SetNodeId(LinkID);
 			TRACE_SCOPED_ANIM_NODE(Output);
-			LinkedNode->Evaluate_AnyThread(Output);
+			UE_DONT_INLINE_CALL LinkedNode->Evaluate_AnyThread(Output);
 			TRACE_ANIM_NODE_BLENDABLE_ATTRIBUTES(Output, SourceID, LinkID);
 		}
 
@@ -461,7 +461,7 @@ void FComponentSpacePoseLink::EvaluateComponentSpace(FComponentSpacePoseContext&
 		{
 			Output.SetNodeId(LinkID);
 			TRACE_SCOPED_ANIM_NODE(Output);
-			LinkedNode->EvaluateComponentSpace_AnyThread(Output);
+			UE_DONT_INLINE_CALL LinkedNode->EvaluateComponentSpace_AnyThread(Output);
 			TRACE_ANIM_NODE_BLENDABLE_ATTRIBUTES(Output, SourceID, LinkID);
 		}
 

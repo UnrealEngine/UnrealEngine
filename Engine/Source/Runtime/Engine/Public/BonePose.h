@@ -493,7 +493,7 @@ struct FCSPose
 	* But the blending is done in Local Space. Also we need to refresh any Children they have
 	* that has been previously converted to Component Space.
 	*/
-	void LocalBlendCSBoneTransforms(TConstArrayView<FBoneTransform> BoneTransforms, float Alpha);
+	FORCEINLINE_DEBUGGABLE void LocalBlendCSBoneTransforms(TConstArrayView<FBoneTransform> BoneTransforms, float Alpha);
 
 	/** This function convert component space to local space to OutPose 
 	 *
@@ -503,7 +503,7 @@ struct FCSPose
 	 *
 	 * If a part of chain hasn't been converted, it will trigger ensure. 
 	 */
-	static void ConvertComponentPosesToLocalPoses(FCSPose<PoseType>&& InPose, PoseType& OutPose);
+	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPoses(FCSPose<PoseType>&& InPose, PoseType& OutPose);
 	
 	/** This function convert component space to local space to OutPose 
 	 *
@@ -512,7 +512,7 @@ struct FCSPose
 	 *
 	 * If a part of chain hasn't been converted, it will trigger ensure. 
 	 */
-	static void ConvertComponentPosesToLocalPoses(const FCSPose<PoseType>& InPose, PoseType& OutPose);
+	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPoses(const FCSPose<PoseType>& InPose, PoseType& OutPose);
 
 	/**
 	 * This function convert component space to local space to OutPose
@@ -525,7 +525,7 @@ struct FCSPose
 	 *
 	 * However it is more expensive as a result. 
 	 */
-	static void ConvertComponentPosesToLocalPosesSafe(FCSPose<PoseType>& InPose, PoseType& OutPose);
+	FORCEINLINE_DEBUGGABLE static void ConvertComponentPosesToLocalPosesSafe(FCSPose<PoseType>& InPose, PoseType& OutPose);
 protected:
 	PoseType Pose;
 
