@@ -231,6 +231,11 @@ EAnimGroupRole::Type FAnimNode_BlendSpacePlayer::GetGroupRole() const
 	return GET_ANIM_NODE_DATA(TEnumAsByte<EAnimGroupRole::Type>, GroupRole);
 }
 
+bool FAnimNode_BlendSpacePlayer::GetOverridePositionWhenJoiningSyncGroupAsLeader() const
+{
+	return GET_ANIM_NODE_DATA(bool, bOverridePositionWhenJoiningSyncGroupAsLeader);
+}
+
 EAnimSyncMethod FAnimNode_BlendSpacePlayer::GetGroupMethod() const
 {
 	return GET_ANIM_NODE_DATA(EAnimSyncMethod, Method);
@@ -268,6 +273,21 @@ bool FAnimNode_BlendSpacePlayer::SetGroupRole(EAnimGroupRole::Type InRole)
 		return true;
 	}
 
+	return false;
+}
+
+bool FAnimNode_BlendSpacePlayer::SetOverridePositionWhenJoiningSyncGroupAsLeader(bool InOverridePositionWhenJoiningSyncGroupAsLeader)
+{
+#if WITH_EDITORONLY_DATA
+	bOverridePositionWhenJoiningSyncGroupAsLeader = InOverridePositionWhenJoiningSyncGroupAsLeader;
+#endif
+
+	if (bool* OverridePositionPtr = GET_INSTANCE_ANIM_NODE_DATA_PTR(bool, bOverridePositionWhenJoiningSyncGroupAsLeader))
+	{
+		*OverridePositionPtr = InOverridePositionWhenJoiningSyncGroupAsLeader;
+		return true;
+	}
+	
 	return false;
 }
 

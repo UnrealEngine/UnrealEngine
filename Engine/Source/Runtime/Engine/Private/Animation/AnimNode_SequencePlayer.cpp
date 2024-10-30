@@ -245,6 +245,11 @@ EAnimGroupRole::Type FAnimNode_SequencePlayer::GetGroupRole() const
 	return GET_ANIM_NODE_DATA(TEnumAsByte<EAnimGroupRole::Type>, GroupRole);
 }
 
+bool FAnimNode_SequencePlayer::GetOverridePositionWhenJoiningSyncGroupAsLeader() const
+{
+	return GET_ANIM_NODE_DATA(bool, bOverridePositionWhenJoiningSyncGroupAsLeader);
+}
+
 EAnimSyncMethod FAnimNode_SequencePlayer::GetGroupMethod() const
 {
 	return GET_ANIM_NODE_DATA(EAnimSyncMethod, Method);
@@ -279,6 +284,21 @@ bool FAnimNode_SequencePlayer::SetGroupRole(EAnimGroupRole::Type InRole)
 	if(TEnumAsByte<EAnimGroupRole::Type>* GroupRolePtr = GET_INSTANCE_ANIM_NODE_DATA_PTR(TEnumAsByte<EAnimGroupRole::Type>, GroupRole))
 	{
 		*GroupRolePtr = InRole;
+		return true;
+	}
+
+	return false;
+}
+
+bool FAnimNode_SequencePlayer::SetOverridePositionWhenJoiningSyncGroupAsLeader(bool InOverridePositionWhenJoiningSyncGroupAsLeader)
+{
+#if WITH_EDITORONLY_DATA
+	bOverridePositionWhenJoiningSyncGroupAsLeader = InOverridePositionWhenJoiningSyncGroupAsLeader;
+#endif
+
+	if (bool* OverridePtr = GET_INSTANCE_ANIM_NODE_DATA_PTR(bool, bOverridePositionWhenJoiningSyncGroupAsLeader))
+	{
+		*OverridePtr = InOverridePositionWhenJoiningSyncGroupAsLeader;
 		return true;
 	}
 
