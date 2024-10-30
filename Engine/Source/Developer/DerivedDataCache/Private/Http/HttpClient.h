@@ -237,6 +237,9 @@ public:
 	/** Set the URI used for the request, including the scheme and authority. */
 	virtual void SetUri(FAnsiStringView Uri) = 0;
 
+	/** Set a Unix socket path that should be used for sending requests */
+	virtual void SetUnixSocketPath(FAnsiStringView SocketPath) = 0;
+
 	/** Set the method used for the request. Defaults to GET. */
 	virtual void SetMethod(EHttpMethod Method) = 0;
 

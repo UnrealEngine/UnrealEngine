@@ -4,6 +4,7 @@
 
 #include "Async/InheritedContext.h"
 #include "Async/ManualResetEvent.h"
+#include "Containers/AnsiString.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/LockFreeList.h"
 #include "Containers/StringView.h"
@@ -238,6 +239,7 @@ public:
 
 	void Reset() final;
 	void SetUri(FAnsiStringView Uri) final;
+	void SetUnixSocketPath(FAnsiStringView Uri) final;
 	void SetMethod(EHttpMethod Method) final;
 	void SetBody(const FCompositeBuffer& Body) final;
 	void AddHeader(FAnsiStringView Name, FAnsiStringView Value) final;
@@ -264,6 +266,7 @@ private:
 
 	EHttpMethod Method;
 	FAnsiStringBuilderBase Uri;
+	FAnsiString UnixSocketPath;
 	FCurlHttpClient& Client;
 	FCurlHttpHeaders Headers;
 	FCompositeBuffer Body;
@@ -716,6 +719,7 @@ void FCurlHttpRequest::Reset()
 	curl_easy_reset(Curl);
 	Headers.Reset();
 	Uri.Reset();
+	UnixSocketPath.Empty();
 	Body.Reset();
 	SetDefaultOptions();
 }
@@ -750,6 +754,22 @@ void FCurlHttpRequest::SetUri(const FAnsiStringView InUri)
 	Uri.Reset();
 	Uri.Append(InUri);
 	curl_easy_setopt(Curl, CURLOPT_URL, *Uri);
+}
+
+void FCurlHttpRequest::SetUnixSocketPath(const FAnsiStringView InSocketPath)
+{
+	CheckIdle(TEXT("SetUnixSocketPath"));
+	UnixSocketPath.Empty();
+	UnixSocketPath.Append(InSocketPath);
+
+	if (UnixSocketPath.Len() > 0)
+	{
+		curl_easy_setopt(Curl, CURLOPT_UNIX_SOCKET_PATH, *UnixSocketPath);
+	}
+	else
+	{
+		curl_easy_setopt(Curl, CURLOPT_UNIX_SOCKET_PATH, NULL);
+	}
 }
 
 void FCurlHttpRequest::SetMethod(const EHttpMethod InMethod)
