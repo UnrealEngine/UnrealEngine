@@ -718,22 +718,32 @@ bool FUtils::GetExportedVariablesFromAssetRegistry(TMap<FAssetData, FAnimNextAss
 	return OutExports.Num() > 0;
 }
 
-bool FUtils::GetExportedFunctionsForAsset(const FAssetData& InAsset, FAnimNextAssetRegistryExports& OutExports)
+void FUtils::GetAssetFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports)
 {
-	const FString TagValue = InAsset.GetTagValueRef<FString>(UE::AnimNext::ExportsAnimNextAssetRegistryTag);
-	
-	bool bContainsFunctions = false;
-	FAnimNextAssetRegistryExports AssetExports;
-	if (FAnimNextAssetRegistryExports::StaticStruct()->ImportText(*TagValue, &AssetExports, nullptr, PPF_None, nullptr, FAnimNextAssetRegistryExports::StaticStruct()->GetName()) != nullptr)
+	for (const FRigVMGraphFunctionData& FunctionData : InEditorData->GraphFunctionStore.PublicFunctions)
 	{
-		if (AssetExports.PublicHeaders.Num() > 0)
+		if (FunctionData.CompilationData.IsValid())
 		{
-			OutExports = MoveTemp(AssetExports);
-			bContainsFunctions = true;
+			OutExports.Headers.Add(FunctionData.Header);
 		}
 	}
+}
 
-	return bContainsFunctions;
+void FUtils::GetAssetPrivateFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports)
+{
+	for (const FRigVMGraphFunctionData& FunctionData : InEditorData->GraphFunctionStore.PrivateFunctions)
+	{
+		// Note: We dont check compilation data here as private functions are not compiled if they are not referenced
+		OutExports.Headers.Add(FunctionData.Header);
+	}
+}
+
+bool FUtils::GetExportedFunctionsForAsset(const FAssetData& InAsset, FName Tag, FRigVMGraphFunctionHeaderArray& OutExports)
+{
+	const FString TagValue = InAsset.GetTagValueRef<FString>(Tag);
+	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
+	HeadersProperty->ImportText_Direct(*TagValue, &OutExports, nullptr, EPropertyPortFlags::PPF_None);
+	return OutExports.Headers.Num() > 0;
 }
 
 bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports)
@@ -752,7 +762,8 @@ bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, F
 		{
 			if (AssetExports.Headers.Num() > 0)
 			{
-				OutExports.Add(Asset, MoveTemp(AssetExports));
+				FRigVMGraphFunctionHeaderArray& AssetArray = OutExports.FindOrAdd(Asset);
+				AssetArray.Headers.Append(MoveTemp(AssetExports.Headers));
 			}
 		}
 	}
@@ -842,7 +853,7 @@ void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorDa
 		}
 	}
 
-	//CreateFunctionLibraryOutlinerItemsRecursive(EditorData, OutExports, AssetIdentifier, EditorData->GetRigVMGraphFunctionStore()->PublicFunctions, EditorData->GetRigVMGraphFunctionStore()->PrivateFunctions);
+	CreateFunctionLibraryOutlinerItemsRecursive(EditorData, OutExports, AssetIdentifier, EditorData->GetRigVMGraphFunctionStore()->PublicFunctions, EditorData->GetRigVMGraphFunctionStore()->PrivateFunctions);
 }
 
 void ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& ParentExport)
@@ -973,10 +984,8 @@ void FUtils::CreateFunctionLibraryOutlinerItemsRecursive(const UAnimNextRigVMAss
 {
 	if (PrivateFunctions.Num() > 0 || PublicFunctions.Num() > 0)
 	{
-		FWorkspaceOutlinerItemExport& Export = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(*GetFunctionLibraryDisplayName().ToString(), ParentExport));
-
-		CreateFunctionsOutlinerItemsRecursive(EditorData, OutExports, Export, PrivateFunctions, false);
-		CreateFunctionsOutlinerItemsRecursive(EditorData, OutExports, Export, PublicFunctions, true);
+		CreateFunctionsOutlinerItemsRecursive(EditorData, OutExports, ParentExport, PrivateFunctions, false);
+		CreateFunctionsOutlinerItemsRecursive(EditorData, OutExports, ParentExport, PublicFunctions, true);
 	}
 }
 
@@ -1041,6 +1050,12 @@ void FUtils::OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* EditorData, c
 	}
 }
 #endif // WITH_EDITOR
+
+FString FUtils::MakeFunctionWrapperEventName(FName InFunctionName)
+{
+	return TEXT("__InternalCall_") + InFunctionName.ToString();
+}
+
 }
 
 #undef LOCTEXT_NAMESPACE

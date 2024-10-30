@@ -133,7 +133,9 @@ void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuB
 
 	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
 	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+	// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
+	// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
+//	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 
 	for (const auto& Export : FunctionExports.Array())
 	{

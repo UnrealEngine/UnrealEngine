@@ -31,11 +31,34 @@ bool FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& Too
 			const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = WorkspaceItemContext->SelectedExports[0].GetData();
 			if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 			{
-				const FAnimNextGraphFunctionOutlinerData& GraphFunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
-				if (GraphFunctionData.EditorObject.IsValid())
+				const FAnimNextGraphFunctionOutlinerData& FunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
+				if (FunctionData.EditorObject.IsValid())
 				{
-					WorkspaceEditor->OpenObjects({ GraphFunctionData.EditorObject.Get() });
-					return true;					
+					WorkspaceEditor->OpenObjects({ FunctionData.EditorObject.Get() });
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool FAnimNextFunctionItemDetails::HandleSelected(const FToolMenuContext& ToolMenuContext) const
+{
+	const UWorkspaceItemMenuContext* WorkspaceItemContext = ToolMenuContext.FindContext<UWorkspaceItemMenuContext>();
+	const UAssetEditorToolkitMenuContext* AssetEditorContext = ToolMenuContext.FindContext<UAssetEditorToolkitMenuContext>();
+	if (WorkspaceItemContext && AssetEditorContext)
+	{
+		if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorContext->Toolkit.Pin()))
+		{
+			const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = WorkspaceItemContext->SelectedExports[0].GetData();
+			if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
+			{
+				const FAnimNextGraphFunctionOutlinerData& FunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
+				if (FunctionData.EditorObject.IsValid())
+				{
+					WorkspaceEditor->SetDetailsObjects({ FunctionData.EditorObject.Get() });
+					return true;
 				}
 			}
 		}
@@ -49,10 +72,10 @@ bool FAnimNextFunctionItemDetails::CanDelete(const FWorkspaceOutlinerItemExport&
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 	{
-		const FAnimNextGraphFunctionOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-		if (CollapseGraphData.EditorObject.IsValid())
+		const FAnimNextGraphFunctionOutlinerData& FunctionData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
+		if (FunctionData.EditorObject.IsValid())
 		{
-			URigVMEdGraph* EdGraph = CollapseGraphData.EditorObject.Get();
+			URigVMEdGraph* EdGraph = FunctionData.EditorObject.Get();
 			if (EdGraph->bAllowDeletion)
 			{
 				return true;
@@ -70,18 +93,37 @@ void FAnimNextFunctionItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItem
 		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 		if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 		{
-			const FAnimNextGraphFunctionOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-			if (GraphData.EditorObject.IsValid() && GraphData.EdGraphNode.IsValid())
+			const FAnimNextGraphFunctionOutlinerData& FunctionData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
+			if (FunctionData.EditorObject.IsValid())
 			{
-				const URigVMEdGraphNode* EdGraphNode = GraphData.EdGraphNode.Get();
-				if (EdGraphNode->CanUserDeleteNode())
+				if(FunctionData.EdGraphNode.IsValid())
 				{
-					if (URigVMGraph* Model = EdGraphNode->GetModel())
+					const URigVMEdGraphNode* EdGraphNode = FunctionData.EdGraphNode.Get();
+					if (EdGraphNode->CanUserDeleteNode())
 					{
-						if (URigVMNode* ModelNode = Model->FindNodeByName(*EdGraphNode->GetModelNodePath()))
+						if (URigVMGraph* Model = EdGraphNode->GetModel())
 						{
-							FScopedTransaction Transaction(LOCTEXT("DeleteFunctionInOutliner", "Delete Function"));
-							EdGraphNode->GetController()->RemoveNode(ModelNode);
+							if (URigVMNode* ModelNode = Model->FindNodeByName(*EdGraphNode->GetModelNodePath()))
+							{
+								FScopedTransaction Transaction(LOCTEXT("DeleteFunctionInOutliner", "Delete Function"));
+								EdGraphNode->GetController()->RemoveNode(ModelNode);
+							}
+						}
+					}
+				}
+				else
+				{
+					URigVMEdGraph* EdGraph = FunctionData.EditorObject.Get();
+					if (EdGraph->bAllowDeletion)
+					{
+						if(IRigVMClientHost* ClientHost = EdGraph->GetImplementingOuter<IRigVMClientHost>())
+						{
+							if(URigVMController* Controller = ClientHost->GetController(ClientHost->GetLocalFunctionLibrary()))
+							{
+								FScopedTransaction Transaction(LOCTEXT("DeleteFunctionInOutliner", "Delete Function"));
+								URigVMLibraryNode* LibraryNode = CastChecked<URigVMLibraryNode>(EdGraph->GetModel()->GetOuter());
+								Controller->RemoveFunctionFromLibrary(LibraryNode->GetFName());
+							}
 						}
 					}
 				}
@@ -95,10 +137,10 @@ bool FAnimNextFunctionItemDetails::CanRename(const FWorkspaceOutlinerItemExport&
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 	{
-		const FAnimNextGraphFunctionOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-		if (CollapseGraphData.EditorObject.IsValid())
+		const FAnimNextGraphFunctionOutlinerData& FunctionData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
+		if (FunctionData.EditorObject.IsValid())
 		{
-			URigVMEdGraph* EdGraph = CollapseGraphData.EditorObject.Get();
+			URigVMEdGraph* EdGraph = FunctionData.EditorObject.Get();
 			if (EdGraph->bAllowRenaming)
 			{
 				return true;
@@ -114,10 +156,10 @@ void FAnimNextFunctionItemDetails::Rename(const FWorkspaceOutlinerItemExport& Ex
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 	{
-		const FAnimNextGraphFunctionOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-		if (CollapseGraphData.EditorObject.IsValid())
+		const FAnimNextGraphFunctionOutlinerData& FunctionData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
+		if (FunctionData.EditorObject.IsValid())
 		{
-			URigVMEdGraph* EdGraph = CollapseGraphData.EditorObject.Get();
+			URigVMEdGraph* EdGraph = FunctionData.EditorObject.Get();
 			if (EdGraph->bAllowRenaming)
 			{
 				if (const UEdGraphSchema* GraphSchema = EdGraph->GetSchema())
@@ -160,10 +202,10 @@ UPackage* FAnimNextFunctionItemDetails::GetPackage(const FWorkspaceOutlinerItemE
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphFunctionOutlinerData::StaticStruct())
 	{
-		const FAnimNextGraphFunctionOutlinerData& GraphFunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
-		if (GraphFunctionData.EditorObject.IsValid())
+		const FAnimNextGraphFunctionOutlinerData& FunctionData = Data.Get<FAnimNextGraphFunctionOutlinerData>();
+		if (FunctionData.EditorObject.IsValid())
 		{
-			return GraphFunctionData.EditorObject->GetPackage();
+			return FunctionData.EditorObject->GetPackage();
 		}
 	}
 	return nullptr;
@@ -171,7 +213,7 @@ UPackage* FAnimNextFunctionItemDetails::GetPackage(const FWorkspaceOutlinerItemE
 
 const FSlateBrush* FAnimNextFunctionItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 {
-	return FAppStyle::GetBrush(TEXT("GraphEditor.EventGraph_24x"));
+	return FAppStyle::GetBrush(TEXT("GraphEditor.Function_24x"));
 }
 
 void FAnimNextFunctionItemDetails::RegisterToolMenuExtensions()

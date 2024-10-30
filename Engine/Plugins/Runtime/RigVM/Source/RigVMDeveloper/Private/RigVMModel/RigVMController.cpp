@@ -19154,7 +19154,11 @@ void URigVMController::PostProcessDefaultValue(const URigVMPin* Pin, FString& Ou
 	}
 	if (Pin->IsStruct() || Pin->IsArray())
 	{
-		if (!OutDefaultValue.IsEmpty())
+		// We cannot sanitize struct text defaults that have native import/export, as they do not have to follow conventional syntax 
+		const UScriptStruct* ScriptStruct = Pin->GetScriptStruct();
+		const bool bHasNativeImportExport = ScriptStruct && ((ScriptStruct->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) != 0);
+
+		if (!OutDefaultValue.IsEmpty() && !bHasNativeImportExport)
 		{
 			if (OutDefaultValue[0] != TCHAR('(') || OutDefaultValue[OutDefaultValue.Len()-1] != TCHAR(')'))
 			{

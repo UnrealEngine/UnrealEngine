@@ -98,9 +98,6 @@ struct FAnimNextAssetRegistryExports
 
 	UPROPERTY()
 	TArray<FAnimNextAssetRegistryExportedVariable> Variables;
-
-	UPROPERTY()
-	TArray<FRigVMGraphFunctionHeader> PublicHeaders;
 };
 
 namespace UE::AnimNext::UncookedOnly
@@ -164,7 +161,7 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 	static bool GetExportedVariablesFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports);
 
 	// Gets the functions that are exported to the asset registry for an asset
-	static bool GetExportedFunctionsForAsset(const FAssetData& InAsset, FAnimNextAssetRegistryExports& OutExports);
+	static bool GetExportedFunctionsForAsset(const FAssetData& InAsset, FName Tag, FRigVMGraphFunctionHeaderArray& OutExports);
 
 	// Gets all the functions that are exported to the asset registry for the specified Tag
 	static bool GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports);
@@ -172,6 +169,12 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 	// Gets the exported variables that are used by a RigVM asset
 	static void GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports);
 	static void GetAssetVariables(const UAnimNextRigVMAssetEditorData* EditorData, TSet<FAnimNextAssetRegistryExportedVariable>& OutExports);
+
+	// Gets the exported public functions that are used by a RigVM asset
+	static void GetAssetFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
+
+	// Gets the non-exported private functions that are used by a RigVM asset
+	static void GetAssetPrivateFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
 	// Gets the asset-registry information needed for representing the contained data into the Workspace Outliner
 	static void GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FAssetRegistryTagsContext Context);
@@ -190,6 +193,9 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 #if WITH_EDITOR
 	static void OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* EditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
 #endif // WITH_EDITOR
+
+	// Make an event name that we use as a wrapper to call RigVM functions 
+	static FString MakeFunctionWrapperEventName(FName InFunctionName);
 };
 
 }

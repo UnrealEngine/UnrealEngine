@@ -40,10 +40,11 @@ namespace UE::AnimNext
 		AnimationGraph.ExecuteDefinition = ExecuteDefinition;
 		AnimationGraph.SharedDataArchiveBuffer = SharedDataArchiveBuffer;
 		AnimationGraph.GraphReferencedObjects.Empty();
+		AnimationGraph.GraphReferencedSoftObjects.Empty();
 
 		// Reconstruct our graph shared data
 		FMemoryReader GraphSharedDataArchive(SharedDataArchiveBuffer);
-		FTraitReader TraitReader(AnimationGraph.GraphReferencedObjects, GraphSharedDataArchive);
+		FTraitReader TraitReader(AnimationGraph.GraphReferencedObjects, AnimationGraph.GraphReferencedSoftObjects, GraphSharedDataArchive);
 
 		const FTraitReader::EErrorState ErrorState = TraitReader.ReadGraph(AnimationGraph.SharedDataBuffer);
 		if (ErrorState == FTraitReader::EErrorState::None)

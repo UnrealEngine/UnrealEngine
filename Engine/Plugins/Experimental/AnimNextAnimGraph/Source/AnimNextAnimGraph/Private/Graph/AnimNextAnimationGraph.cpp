@@ -166,7 +166,7 @@ bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InShare
 
 	// Reconstruct our graph shared data
 	FMemoryReader GraphSharedDataArchive(InSharedDataArchiveBuffer);
-	FTraitReader TraitReader(GraphReferencedObjects, GraphSharedDataArchive);
+	FTraitReader TraitReader(GraphReferencedObjects, GraphReferencedSoftObjects, GraphSharedDataArchive);
 
 	const FTraitReader::EErrorState ErrorState = TraitReader.ReadGraph(SharedDataBuffer);
 	if (ErrorState == FTraitReader::EErrorState::None)

@@ -20,6 +20,7 @@
 #include "AnimNextRigVMAsset.h"
 #include "IWorkspaceEditor.h"
 #include "WorkspaceAssetRegistryInfo.h"
+#include "Common/AnimNextFunctionItemDetails.h"
 #include "Outliner/VariablesOutlinerAssetItem.h"
 
 #define LOCTEXT_NAMESPACE "SVariablesView"
@@ -272,6 +273,20 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 				if(UAnimNextRigVMAsset* Asset = EntryData.Entry->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
 					Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
+				}
+			}
+		}
+		else if(Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextGraphFunctionOutlinerData::StaticStruct()))
+		{
+			const FAnimNextGraphFunctionOutlinerData& EntryData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
+			if(EntryData.EditorObject.IsValid())
+			{
+				if(URigVMEdGraph* EdGraph = EntryData.EditorObject.Get())
+				{
+					if(UAnimNextRigVMAsset* Asset = EdGraph->GetTypedOuter<UAnimNextRigVMAsset>())
+					{
+						Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
+					}
 				}
 			}
 		}

@@ -491,7 +491,7 @@ void URigVMBuildData::ClearInvalidReferences()
 		return;
 	}
 	
-	Modify();
+	Modify(false);
 	
 	// check each function's each reference
 	int32 NumRemoved = 0;

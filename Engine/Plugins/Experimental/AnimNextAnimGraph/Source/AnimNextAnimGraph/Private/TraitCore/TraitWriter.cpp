@@ -75,6 +75,7 @@ namespace UE::AnimNext
 
 		bIsNodeWriting = true;
 		GraphReferencedObjects.Reset();
+		GraphReferencedSoftObjects.Reset();
 
 		// Serialize the node templates
 		TArray<FNodeTemplateRegistryHandle> NodeTemplateHandles;
@@ -229,6 +230,11 @@ namespace UE::AnimNext
 		return GraphReferencedObjects;
 	}
 
+	const TArray<FSoftObjectPath>& FTraitWriter::GetGraphReferencedSoftObjects() const
+	{
+		return GraphReferencedSoftObjects;
+	}
+
 	FArchive& FTraitWriter::operator<<(UObject*& Obj)
 	{
 		// Add our object for tracking
@@ -243,6 +249,28 @@ namespace UE::AnimNext
 	FArchive& FTraitWriter::operator<<(FObjectPtr& Obj)
 	{
 		return FArchiveUObject::SerializeObjectPtr(*this, Obj);
+	}
+
+	FArchive& FTraitWriter::operator<<(FSoftObjectPath& Value)
+	{
+		// Add our object for tracking
+		int32 SoftObjectIndex = GraphReferencedSoftObjects.AddUnique(Value);
+
+		// Save our index, we'll use it to resolve the soft object on load
+		*this << SoftObjectIndex;
+
+		return *this;
+	}
+
+	FArchive& FTraitWriter::operator<<(FSoftObjectPtr& Value)
+	{
+		// Add our object for tracking
+		int32 SoftObjectIndex = GraphReferencedSoftObjects.AddUnique(Value.ToSoftObjectPath());
+
+		// Save our index, we'll use it to resolve the soft object on load
+		*this << SoftObjectIndex;
+
+		return *this;
 	}
 }
 #endif

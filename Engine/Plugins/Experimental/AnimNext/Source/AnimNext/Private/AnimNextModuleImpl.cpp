@@ -21,6 +21,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextFieldPath.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
 
@@ -50,6 +51,7 @@ namespace UE::AnimNext
 			FUniversalObjectLocator::StaticStruct(),
 			FAnimNextFieldPath::StaticStruct(),
 			FAnimNextSoftFunctionPtr::StaticStruct(),
+			FRigVMGraphFunctionHeader::StaticStruct(),
 		};
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

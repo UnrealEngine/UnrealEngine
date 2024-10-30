@@ -47,6 +47,9 @@ public:
 	// Get public variable defaults property bag
 	const FInstancedPropertyBag& GetPublicVariableDefaults() const { return PublicVariableDefaults; }
 
+	// Get the RigVM object we host
+	const URigVM* GetRigVM() const { return RigVM; }
+
 private:
 	// URigVMHost interface
 	virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
