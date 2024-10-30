@@ -202,6 +202,9 @@ void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForward
 	ForwardLightData.LightFunctionAtlasLightIndex = 0;
 
 	ForwardLightData.bAffectsTranslucentLighting = 0;
+
+	FRDGBufferRef LightViewDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FLightViewData));
+	ForwardLightData.LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
 }
 
 TRDGUniformBufferRef<FForwardLightData> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
