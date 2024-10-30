@@ -139,10 +139,8 @@ namespace UE::Learning
 
 		// If to use TensorBoard for logging and tracking the training progress.
 		// 
-		// Even when enabled, TensorBoard will only work if it is installed in your Unreal Editor
-		// bundled version of Python, which is not the case by default. TensorBoard can be installed 
-		// for this version of Python by going to your Unreal Editor Python Binaries directory 
-		// (e.g. "\Engine\Binaries\ThirdParty\Python3\Win64") and running `python -m pip install tensorboard`. 
+		// TensorBoard will only work if it is installed in Unreal Engine's python environment. This can be done by
+		// enabling the "Tensorboard" plugin in your project.
 		bool bUseTensorboard = false;
 
 		// If to save snapshots of the trained networks every 1000 iterations

@@ -229,7 +229,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	ELearningAgentsTrainingDevice Device = ELearningAgentsTrainingDevice::GPU;
 
-	/** If true, TensorBoard logs will be emitted to the intermediate directory. */
+	/**
+	 * If true, TensorBoard logs will be emitted to the intermediate directory.
+	 * 
+	 * TensorBoard will only work if it is installed in Unreal Engine's python environment. This can be done by
+	 * enabling the "Tensorboard" plugin in your project.
+	 */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bUseTensorboard = false;
 
