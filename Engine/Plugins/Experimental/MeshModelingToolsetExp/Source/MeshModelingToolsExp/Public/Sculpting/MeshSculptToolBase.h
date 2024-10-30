@@ -583,6 +583,9 @@ public:
 protected:
 	virtual void UpdateWorkPlane();
 	virtual bool ShowWorkPlane() const { return false; };
+	// Only relevant when ShowWorkPlane() returns true. Determines whether the plane
+	//  grid lines are drawn.
+	bool bDrawWorkPlaneGridLines = true;
 
 protected:
 	TValueWatcher<FVector> GizmoPositionWatcher;

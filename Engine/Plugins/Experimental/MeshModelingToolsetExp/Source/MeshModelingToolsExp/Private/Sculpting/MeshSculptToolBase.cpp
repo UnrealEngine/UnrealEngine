@@ -280,7 +280,7 @@ void UMeshSculptToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 		BrushIndicatorMaterial->SetScalarParameterValue(TEXT("FalloffWidth"), FixedDimScale);
 	}
 
-	if (ShowWorkPlane())
+	if (ShowWorkPlane() && bDrawWorkPlaneGridLines)
 	{
 		FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 		FColor GridColor(128, 128, 128, 32);
@@ -340,7 +340,10 @@ void UMeshSculptToolBase::RegisterBrushType(int32 Identifier, FText Name, TUniqu
 	BrushOpPropSets.Add(Identifier, PropSet);
 	BrushOpFactories.Add(Identifier, MoveTemp(Factory));
 
-	AddToolPropertySource(PropSet);
+	if (!ToolPropertyObjects.Contains(PropSet))
+	{
+		AddToolPropertySource(PropSet);
+	}
 	SetToolPropertySourceEnabled(PropSet, false);
 }
 
@@ -355,7 +358,10 @@ void UMeshSculptToolBase::RegisterSecondaryBrushType(int32 Identifier, FText Nam
 	SecondaryBrushOpPropSets.Add(Identifier, PropSet);
 	SecondaryBrushOpFactories.Add(Identifier, MoveTemp(Factory));
 
-	AddToolPropertySource(PropSet);
+	if (!ToolPropertyObjects.Contains(PropSet))
+	{
+		AddToolPropertySource(PropSet);
+	}
 	SetToolPropertySourceEnabled(PropSet, false);
 }
 
@@ -390,7 +396,7 @@ void UMeshSculptToolBase::SetActivePrimaryBrushType(int32 Identifier)
 	TUniquePtr<FMeshSculptBrushOpFactory>* Factory = BrushOpFactories.Find(Identifier);
 	if (Factory == nullptr)
 	{
-		check(false);
+		ensure(false);
 		return;
 	}
 
@@ -420,7 +426,7 @@ void UMeshSculptToolBase::SetActiveSecondaryBrushType(int32 Identifier)
 	TUniquePtr<FMeshSculptBrushOpFactory>* Factory = SecondaryBrushOpFactories.Find(Identifier);
 	if (Factory == nullptr)
 	{
-		check(false);
+		ensure(false);
 		return;
 	}
 
