@@ -10,6 +10,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "Materials/Material.h"
 #include "DynamicMeshBuilder.h"
+#include "SceneView.h"
 
 class APlayerController;
 class FMaterialRenderProxy;

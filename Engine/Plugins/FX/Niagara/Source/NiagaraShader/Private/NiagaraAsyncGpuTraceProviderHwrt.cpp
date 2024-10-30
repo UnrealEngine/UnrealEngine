@@ -3,6 +3,8 @@
 #include "NiagaraAsyncGpuTraceProviderHwrt.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 
+#include "SceneView.h"
+
 #if RHI_RAYTRACING
 
 #include "Containers/StridedView.h"

@@ -6,6 +6,7 @@
 #include "Features/IModularFeatures.h"
 #include "GameFramework/WorldSettings.h"
 #include "MotionDelayBuffer.h"
+#include "SceneView.h"
 #include "UObject/VRObjectVersion.h"
 #include "IXRTrackingSystem.h"
 

@@ -4,6 +4,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/FeedbackContext.h"
+#include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "EngineDefines.h"
 #include "RHI.h"

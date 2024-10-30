@@ -19,6 +19,7 @@
 
 #include "Implicit/SweepingMeshSDF.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "SceneView.h"
 #include "Spatial/FastWinding.h"
 #include "HAL/IConsoleManager.h"
 

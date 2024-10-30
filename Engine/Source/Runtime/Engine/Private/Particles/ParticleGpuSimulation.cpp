@@ -26,6 +26,7 @@
 #include "ParticleResources.h"
 #include "ParticleSystemSceneProxy.h"
 #include "Particles/ParticleModule.h"
+#include "SceneView.h"
 #include "ShaderParameterStruct.h"
 #include "VectorFieldVisualization.h"
 #include "Particles/ParticleSpriteEmitter.h"

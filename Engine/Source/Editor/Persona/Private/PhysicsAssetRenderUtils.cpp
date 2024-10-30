@@ -14,6 +14,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Chaos/Core.h"
 #include "Chaos/SkinnedTriangleMesh.h"
+#include "SceneView.h"
 #include "SkeletalMeshTypes.h"
 #include "Styling/AppStyle.h"
 #include "Animation/DebugSkelMeshComponent.h"

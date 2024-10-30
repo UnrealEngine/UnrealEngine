@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
 #include "Animation/AnimSequence.h"
+#include "SceneView.h"
 #include "Styling/AppStyle.h"
 #include "AnimationEditorPreviewScene.h"
 #include "Materials/Material.h"

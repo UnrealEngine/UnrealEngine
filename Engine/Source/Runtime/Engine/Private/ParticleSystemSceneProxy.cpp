@@ -10,6 +10,7 @@
 #include "RenderCore.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "UnrealEngine.h"
 
 #if WITH_EDITOR

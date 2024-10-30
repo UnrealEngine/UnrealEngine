@@ -8,6 +8,7 @@
 #include "BodySetupEnums.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
+#include "SceneView.h"
 #include "UObject/Package.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"

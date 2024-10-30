@@ -63,6 +63,8 @@ class UParticleModuleOrientationAxisLock;
 
 class UParticleLODLevel;
 
+enum ETrailWidthMode : int;
+
 struct FLODBurstFired
 {
 	TArray<bool> Fired;

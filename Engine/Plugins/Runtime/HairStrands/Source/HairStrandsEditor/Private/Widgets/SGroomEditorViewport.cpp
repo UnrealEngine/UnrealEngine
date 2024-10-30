@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Widgets/SGroomEditorViewport.h"
+#include "FinalPostProcessSettings.h"
+#include "SceneView.h"
 #include "Widgets/Layout/SBox.h"
 #include "Editor/UnrealEdEngine.h"
 #include "ThumbnailRendering/ThumbnailManager.h"

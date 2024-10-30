@@ -16,6 +16,7 @@
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
 #include "SceneInterface.h"
+#include "SceneView.h"
 #include "TextureResource.h"
 #include "VirtualHeightfieldMeshComponent.h"
 #include "VirtualHeightfieldMeshVertexFactory.h"

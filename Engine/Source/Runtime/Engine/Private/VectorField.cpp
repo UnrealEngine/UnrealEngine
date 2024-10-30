@@ -15,6 +15,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/Texture2D.h"
 #include "ComponentReregisterContext.h"
+#include "SceneView.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UnrealType.h"
 #include "VectorFieldVisualization.h"

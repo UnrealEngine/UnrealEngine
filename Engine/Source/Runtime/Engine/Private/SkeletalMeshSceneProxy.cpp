@@ -13,6 +13,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
+#include "SceneView.h"
 #include "SkeletalDebugRendering.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"

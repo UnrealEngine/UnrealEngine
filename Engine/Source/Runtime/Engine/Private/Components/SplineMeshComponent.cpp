@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "Engine/CollisionProfile.h"
 #include "Materials/MaterialInterface.h"
+#include "SceneView.h"
 #include "StaticMeshResources.h"
 #include "MeshDrawShaderBindings.h"
 #include "SplineMeshSceneProxy.h"

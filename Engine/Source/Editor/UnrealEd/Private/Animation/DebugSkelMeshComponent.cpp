@@ -12,6 +12,7 @@
 #include "SceneManagement.h"
 #include "EngineGlobals.h"
 #include "GameFramework/WorldSettings.h"
+#include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 #include "AnimPreviewInstance.h"
 #include "Animation/AnimComposite.h"

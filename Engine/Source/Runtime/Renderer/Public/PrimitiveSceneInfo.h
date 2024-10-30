@@ -15,16 +15,7 @@
 #include "PrimitiveDirtyState.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
-#include "MeshPassProcessor.h"
 #include "RayTracingMeshDrawCommands.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/Scene.h"
-#include "RenderingThread.h"
-#include "MeshPassProcessor.h"
-#include "PrimitiveSceneProxy.h"
-#include "SceneTypes.h"
-#endif
 
 enum class ERayTracingPrimitiveFlags : uint8;
 
@@ -859,3 +850,6 @@ struct FPrimitiveOctreeSemantics
 	static void SetOctreeNodeIndex(const FPrimitiveSceneInfoCompact& Element, FOctreeElementId2 Id);
 };
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MeshPassProcessor.h"
+#endif

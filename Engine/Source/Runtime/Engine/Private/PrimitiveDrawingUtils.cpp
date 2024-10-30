@@ -7,6 +7,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
+#include "SceneView.h"
 #include "UnrealEngine.h"
 #include "DynamicMeshBuilder.h"
 #include "PrimitiveSceneProxy.h"

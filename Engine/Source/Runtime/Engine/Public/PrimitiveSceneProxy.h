@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RendererInterface.h"
 #include "SceneViewOwner.h"
 #include "Stats/Stats.h"
 #include "Misc/MemStack.h"
@@ -14,7 +15,6 @@
 #include "SceneTypes.h"
 #include "Engine/Scene.h"
 #include "UniformBuffer.h"
-#include "SceneView.h"
 #include "PrimitiveUniformShaderParameters.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "InstanceUniformShaderParameters.h"
@@ -44,6 +44,7 @@ class IHeterogeneousVolumeInterface;
 struct FPrimitiveUniformShaderParametersBuilder;
 struct FPrimitiveSceneProxyDesc;
 class IPrimitiveComponent;
+struct FEngineShowFlags;
 struct FRenderTransform;
 struct FRenderBounds;
 
@@ -628,12 +629,7 @@ public:
 	 * @param View - The view to determine the primitive's DPG for.
 	 * @return The DPG the primitive should be rendered in for the given view.
 	 */
-	ESceneDepthPriorityGroup GetDepthPriorityGroup(const FSceneView* View) const
-	{
-		return (bUseViewOwnerDepthPriorityGroup && IsOwnedBy(View->ViewActor)) ?
-			(ESceneDepthPriorityGroup)ViewOwnerDepthPriorityGroup :
-			(ESceneDepthPriorityGroup)StaticDepthPriorityGroup;
-	}
+	ENGINE_API ESceneDepthPriorityGroup GetDepthPriorityGroup(const FSceneView* View) const;
 
 	/** Every derived class should override these functions */
 	virtual uint32 GetMemoryFootprint( void ) const = 0;
@@ -815,7 +811,7 @@ public:
 	inline FColor GetOverlayColor() const { return OverlayColor; }
 #endif // WITH_EDITOR
 	
-	inline bool UseEditorCompositing(const FSceneView* View) const { return GIsEditor && bUseEditorCompositing && !View->bIsGameView; }
+	ENGINE_API bool UseEditorCompositing(const FSceneView* View) const;
 	inline const FVector& GetActorPosition() const { return ActorPosition; }
 	inline const bool ReceivesDecals() const { return bReceivesDecals; }
 	inline bool WillEverBeLit() const { return bWillEverBeLit; }
@@ -1721,3 +1717,7 @@ ENGINE_API extern bool SupportsNaniteRendering(const class FVertexFactoryType* R
 
 // Whether scene proxies will have GetDynamicMeshElements called in parallel.
 ENGINE_API bool IsParallelGatherDynamicMeshElementsEnabled();
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "SceneView.h"
+#endif

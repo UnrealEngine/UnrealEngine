@@ -2,6 +2,7 @@
 
 #include "ControlRigComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "SceneView.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_Hierarchy.h"

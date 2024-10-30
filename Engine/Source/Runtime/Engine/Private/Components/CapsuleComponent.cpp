@@ -9,6 +9,7 @@
 #include "SceneManagement.h"
 #include "PhysicsEngine/SphylElem.h"
 #include "PrimitiveSceneProxy.h"
+#include "SceneView.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CapsuleComponent)

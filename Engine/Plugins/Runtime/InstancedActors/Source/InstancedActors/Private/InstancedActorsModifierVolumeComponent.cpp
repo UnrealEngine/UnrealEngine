@@ -13,6 +13,7 @@
 #include "Net/UnrealNetwork.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "ShowFlags.h"
 #include "UObject/Package.h"
 #include "WorldPartition/WorldPartitionRuntimeLevelStreamingCell.h"

@@ -12,6 +12,7 @@
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
+#include "SceneView.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
 

@@ -16,6 +16,8 @@
 #include "PrimitiveViewRelevance.h"
 #include "SceneInterface.h"
 
+#include "SceneView.h"
+
 DECLARE_CYCLE_STAT(TEXT("Generate Particle Lights"), STAT_NiagaraGenLights, STATGROUP_Niagara);
 
 static int32 GbEnableNiagaraLightRendering = 1;

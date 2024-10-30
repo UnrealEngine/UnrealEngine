@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SceneView.h"
 #include "ShaderParameterMacros.h"
 #include "GlobalShader.h"
 #include "UnifiedBuffer.h"

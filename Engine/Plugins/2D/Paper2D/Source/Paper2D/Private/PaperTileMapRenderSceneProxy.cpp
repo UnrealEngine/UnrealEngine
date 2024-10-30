@@ -10,6 +10,8 @@
 #include "PaperTileMapComponent.h"
 #include "SceneInterface.h"
 
+#include "SceneView.h"
+
 DECLARE_CYCLE_STAT(TEXT("Tile Map Proxy"), STAT_TileMap_GetDynamicMeshElements, STATGROUP_Paper2D);
 DECLARE_CYCLE_STAT(TEXT("Tile Map Editor Grid"), STAT_TileMap_EditorWireDrawing, STATGROUP_Paper2D);
 

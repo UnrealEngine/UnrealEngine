@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/BillboardComponent.h"
+#include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"

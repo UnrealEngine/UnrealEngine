@@ -23,6 +23,7 @@
 
 #include "Misc/RuntimeErrors.h"
 #include "Engine/Engine.h"
+#include "SceneView.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Stats/Stats.h"
 #include "UObject/ConstructorHelpers.h"

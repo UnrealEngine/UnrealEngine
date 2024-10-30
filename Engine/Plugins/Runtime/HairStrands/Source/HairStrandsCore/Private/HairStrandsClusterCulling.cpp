@@ -2,6 +2,7 @@
 
 #include "HairStrandsClusterCulling.h"
 #include "RendererInterface.h"
+#include "SceneView.h"
 #include "Shader.h"
 #include "RenderGraph.h"
 #include "GlobalShader.h"

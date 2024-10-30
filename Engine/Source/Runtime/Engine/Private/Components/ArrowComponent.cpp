@@ -10,6 +10,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "DynamicMeshBuilder.h"
+#include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 #include "StaticMeshResources.h"
 

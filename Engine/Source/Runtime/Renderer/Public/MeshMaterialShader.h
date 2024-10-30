@@ -17,6 +17,8 @@
 #endif
 
 class FPrimitiveSceneProxy;
+class FSceneView;
+struct FMeshBatch;
 struct FMeshBatchElement;
 struct FMeshDrawingRenderState;
 struct FMeshPassProcessorRenderState;

@@ -15,6 +15,7 @@
 #include "NavLinkRenderingProxy.h"
 #include "NavLinkHostInterface.h"
 #include "NavMesh/RecastNavMesh.h"
+#include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavLinkRenderingComponent)
 

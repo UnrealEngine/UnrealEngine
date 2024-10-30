@@ -20,6 +20,7 @@
 #include "SceneManagement.h"
 #include "MotionWarpingComponent.h"
 #include "Engine/World.h"
+#include "SceneView.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimSceneActorComponent)

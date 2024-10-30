@@ -24,6 +24,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/Font.h"
 
+#include "SceneView.h"
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorEditMode"
 
 FName FPhysicsAssetEditorEditMode::ModeName("PhysicsAssetEditor");

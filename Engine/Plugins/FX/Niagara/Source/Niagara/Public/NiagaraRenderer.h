@@ -15,7 +15,6 @@ NiagaraRenderer.h: Base class for Niagara render modules
 #include "ParticleHelper.h"
 #include "NiagaraRendererProperties.h"
 #include "RenderingThread.h"
-#include "SceneView.h"
 #include "NiagaraCutoutVertexBuffer.h"
 #include "NiagaraBoundsCalculator.h"
 #include "RayTracingGeometry.h"
@@ -184,3 +183,7 @@ protected:
 	TArray<UMaterialInterface*> BaseMaterials_GT;
 	FMaterialRelevance BaseMaterialRelevance_GT;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "SceneView.h"
+#endif

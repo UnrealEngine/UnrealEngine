@@ -13,6 +13,7 @@
 #include "Math/UnrealMath.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneTypes.h"
+#include "SceneView.h"
 
 class FLightPrimitiveInteraction;
 class FLightSceneInfo;

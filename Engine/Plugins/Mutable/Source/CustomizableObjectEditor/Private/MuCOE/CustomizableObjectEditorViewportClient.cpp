@@ -45,6 +45,7 @@
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "Preferences/PersonaOptions.h"
+#include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "SkeletalDebugRendering.h"
 #include "UnrealWidget.h"

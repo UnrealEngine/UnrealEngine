@@ -228,6 +228,11 @@ void FMaterialShader::SetViewParameters(FRHIBatchedShaderParameters& BatchedPara
 	}
 }
 
+void FMaterialShader::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material, const FSceneView& View)
+{
+	SetParameters(BatchedParameters, MaterialRenderProxy, Material, View.Family->Scene);
+}
+
 static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material, const FGuid& ParameterCollectionGuid)
 {
 	// Dump the currently registered parameter collections and the ID we failed to find.

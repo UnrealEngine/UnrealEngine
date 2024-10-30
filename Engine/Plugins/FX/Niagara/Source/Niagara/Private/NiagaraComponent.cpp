@@ -23,6 +23,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "UObject/NameTypes.h"
 #include "Engine/StaticMesh.h"
 #include "NiagaraCullProxyComponent.h"

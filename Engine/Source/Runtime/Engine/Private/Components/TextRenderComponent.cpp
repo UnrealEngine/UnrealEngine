@@ -2,6 +2,7 @@
 
 #include "Components/TextRenderComponent.h"
 #include "Internationalization/TextLocalizationManager.h"
+#include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "PrimitiveViewRelevance.h"
 #include "MaterialDomain.h"

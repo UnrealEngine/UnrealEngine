@@ -7,6 +7,8 @@
 #include "MeshMaterialShader.h"
 #include "RenderUtils.h"
 
+#include "SceneView.h"
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FWaterVertexFactoryParameters, "WaterVF");
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FWaterVertexFactoryRaytracingParameters, "WaterRaytracingVF");
 

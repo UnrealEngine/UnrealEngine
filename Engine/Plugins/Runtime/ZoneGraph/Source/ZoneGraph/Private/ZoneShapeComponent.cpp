@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
+#include "SceneView.h"
 #include "ZoneGraphSubsystem.h"
 #include "ZoneGraphSettings.h"
 #include "ZoneGraphDelegates.h"

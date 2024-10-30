@@ -10,6 +10,7 @@
 
 class UParticleEmitter;
 class UParticleLODLevel;
+namespace EParticleCollisionMode { enum Type : int; }
 
 /**
  * How particles respond to collision events.

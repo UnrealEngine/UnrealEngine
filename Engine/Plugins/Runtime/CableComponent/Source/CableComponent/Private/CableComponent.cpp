@@ -12,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "CableComponentStats.h"
 #include "DynamicMeshBuilder.h"
+#include "SceneView.h"
 #include "StaticMeshResources.h"
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"

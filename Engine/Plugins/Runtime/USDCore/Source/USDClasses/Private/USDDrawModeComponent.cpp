@@ -2,6 +2,7 @@
 
 #include "USDDrawModeComponent.h"
 
+#include "SceneView.h"
 #include "USDAssetUserData.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"

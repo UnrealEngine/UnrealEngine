@@ -6,6 +6,7 @@
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "CommonRenderResources.h"
 #include "RHIStaticStates.h"
+#include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 #include "RayTracingDynamicGeometryCollection.h"
 #include "RenderGraphUtils.h"

@@ -18,6 +18,8 @@
 #include "SEditorViewport.h"
 #include "Framework/Application/SlateApplication.h"
 
+#include "SceneView.h"
+
 FName FPhysicsControlAssetEditorEditMode::ModeName("PhysicsControlAssetEditMode");
 
 //======================================================================================================================

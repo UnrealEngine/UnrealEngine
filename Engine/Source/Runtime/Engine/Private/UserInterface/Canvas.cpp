@@ -7,6 +7,7 @@
 #include "Engine/Canvas.h"
 #include "CanvasBatchedElementRenderItem.h"
 #include "Internationalization/IBreakIterator.h"
+#include "SceneView.h"
 #include "UnrealEngine.h"
 #include "RenderingThread.h"
 #include "UObject/Package.h"

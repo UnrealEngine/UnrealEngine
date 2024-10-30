@@ -10,6 +10,7 @@
 #include "SceneManagement.h"
 #include "Engine/Engine.h"
 #include "PrimitiveSceneProxy.h"
+#include "SceneView.h"
 #include "StaticMeshResources.h"
 #include "PSOPrecache.h"
 #include "DataDrivenShaderPlatformInfo.h"

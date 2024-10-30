@@ -4,6 +4,7 @@
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "Materials/Material.h"
 #include "Misc/Guid.h"
+#include "SceneView.h"
 #include "Serialization/MemoryReader.h"
 #include "Stats/Stats.h"
 #include "Serialization/BufferArchive.h"

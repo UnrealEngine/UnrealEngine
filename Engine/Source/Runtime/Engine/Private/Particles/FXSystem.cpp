@@ -11,6 +11,7 @@
 #include "GPUSort.h"
 #include "Particles/ParticleCurveTexture.h"
 #include "Particles/ParticleSortingGPU.h"
+#include "SceneView.h"
 #include "VectorField/VectorField.h"
 #include "Components/VectorFieldComponent.h"
 #include "SceneInterface.h"

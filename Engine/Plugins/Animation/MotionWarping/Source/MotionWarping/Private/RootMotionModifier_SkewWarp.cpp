@@ -6,6 +6,8 @@
 #include "Components/CapsuleComponent.h"
 #include "MotionWarpingComponent.h"
 #include "MotionWarpingAdapter.h"
+#include "SceneView.h"
+
 #if WITH_EDITOR
 #include "Animation/AnimInstance.h"
 #include "Animation/DebugSkelMeshComponent.h"

@@ -12,6 +12,7 @@ MeshPassProcessor.inl:
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "PSOPrecacheValidation.h"
+#include "SceneView.h"
 #include "VariableRateShadingImageManager.h"
 
 

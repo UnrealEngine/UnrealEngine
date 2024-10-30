@@ -2,6 +2,7 @@
 
 #include "OceanCollisionComponent.h"
 #include "BodySetupEnums.h"
+#include "SceneView.h"
 #include "WaterBodyActor.h"
 #include "Chaos/CollisionConvexMesh.h"
 #include "PrimitiveSceneProxy.h"

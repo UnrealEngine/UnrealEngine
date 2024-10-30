@@ -8,6 +8,7 @@
 
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"
+#include "RendererInterface.h"
 #include "SceneUtils.h"
 #include "MeshBatch.h"
 #include "MeshDrawCommandStatsDefines.h"

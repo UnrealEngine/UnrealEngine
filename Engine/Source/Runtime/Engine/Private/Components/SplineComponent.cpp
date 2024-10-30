@@ -6,6 +6,7 @@
 
 #include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
+#include "SceneView.h"
 #include "UObject/EditorObjectVersion.h"
 #include "Math/RotationMatrix.h"
 #include "PrimitiveViewRelevance.h"

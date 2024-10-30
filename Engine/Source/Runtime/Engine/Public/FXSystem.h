@@ -10,7 +10,6 @@
 #include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
 #include "RenderGraphDefinitions.h"
-#include "SceneView.h"
 
 class FCanvas;
 class FGPUSortManager;
@@ -24,6 +23,11 @@ class FSceneInterface;
 class UVectorFieldComponent;
 class FGlobalDistanceFieldParameterData;
 class FSceneUniformBuffer;
+class FSceneViewFamily;
+class FSceneTextureUniformParameters;
+class FViewInfo;
+template<typename TBufferStruct> class TUniformBufferRef;
+
 /*-----------------------------------------------------------------------------
 	Forward declarations.
 -----------------------------------------------------------------------------*/
@@ -329,3 +333,7 @@ void BeginUpdateGPUSpriteResources(FGPUSpriteResources* Resources, const FGPUSpr
  * @param Resources The resources to be released.
  */
 void BeginReleaseGPUSpriteResources(FGPUSpriteResources* Resources);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "SceneView.h"
+#endif

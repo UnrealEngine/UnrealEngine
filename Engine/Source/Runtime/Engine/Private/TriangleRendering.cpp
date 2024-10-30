@@ -11,6 +11,7 @@
 #include "EngineModule.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
+#include "SceneView.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
 

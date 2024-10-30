@@ -13,6 +13,8 @@
 #include "Engine/World.h"
 #include "SceneInterface.h"
 
+#include "SceneView.h"
+
 namespace NiagaraRendererVolumesLocal
 {
 	static bool GRendererEnabled = true;

@@ -11,6 +11,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
 #include "PrimitiveSceneProxyDesc.h"
+#include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"

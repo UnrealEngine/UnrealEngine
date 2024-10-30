@@ -23,6 +23,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "RenderGraphBuilder.h"
 #include "MeshPaintVisualize.h"
+#include "SceneView.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"

@@ -2,6 +2,7 @@
 
 #include "LandscapeCulling.h"
 #include "LandscapeRender.h"
+#include "SceneView.h"
 #include "ShaderParameterStruct.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"

@@ -4,6 +4,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "RHIStaticStates.h"
+#include "SceneView.h"
 #include "ShaderParameterUtils.h"
 #include "MeshDrawShaderBindings.h"
 #include "SceneInterface.h"

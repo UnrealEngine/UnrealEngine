@@ -8,6 +8,7 @@ the same VectorVM byte code / compute shader code
 #pragma once
 
 #include "FXSystem.h"
+#include "GameTime.h"
 #include "GlobalDistanceFieldParameters.h"
 #include "NiagaraCommon.h"
 #include "NiagaraComputeExecutionContext.h"

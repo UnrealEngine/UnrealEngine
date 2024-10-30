@@ -20,6 +20,7 @@
 #include "Engine/StaticMesh.h"
 #include "ComponentReregisterContext.h"
 #include "EngineUtils.h"
+#include "SceneView.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "PhysicalMaterials/PhysicalMaterialMask.h"

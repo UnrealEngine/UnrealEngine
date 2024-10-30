@@ -2,6 +2,7 @@
 
 #include "LakeCollisionComponent.h"
 #include "BodySetupEnums.h"
+#include "SceneView.h"
 #include "WaterBodyActor.h"
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "WaterSplineComponent.h"

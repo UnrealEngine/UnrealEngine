@@ -2,6 +2,7 @@
 
 #include "CascadePreviewViewportClient.h"
 #include "EngineGlobals.h"
+#include "SceneView.h"
 #include "UObject/Package.h"
 #include "Engine/Engine.h"
 #include "Components/StaticMeshComponent.h"

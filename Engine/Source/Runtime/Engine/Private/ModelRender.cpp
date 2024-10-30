@@ -24,6 +24,8 @@
 #include "SceneInterface.h"
 #include "Hash/Blake3.h"
 
+#include "SceneView.h"
+
 namespace
 {
 	/** Returns true if a surface should be drawn. This only affects dynamic drawing for selection. */

@@ -3,6 +3,7 @@
 
 #include "BatchedElements.h"
 
+#include "SceneView.h"
 #include "SimpleElementShaders.h"
 #include "RHIStaticStates.h"
 #include "MeshPassProcessor.h"

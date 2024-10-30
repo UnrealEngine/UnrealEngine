@@ -4,6 +4,7 @@
 #include "MaterialBakingStructures.h"
 
 #include "EngineModule.h"
+#include "SceneView.h"
 #include "StaticMeshAttributes.h"
 #include "DynamicMeshBuilder.h"
 #include "MeshPassProcessor.h"

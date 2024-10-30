@@ -21,6 +21,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 
+#include "SceneView.h"
+
 #if INTEL_ISPC
 #include "GeometryCacheSceneProxy.ispc.generated.h"
 #endif

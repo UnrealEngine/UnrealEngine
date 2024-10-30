@@ -7,6 +7,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "PrimitiveViewRelevance.h"
+#include "SceneView.h"
 #include "UObject/Package.h"
 #include "LevelUtils.h"
 #include "Engine/Engine.h"
@@ -1042,6 +1043,11 @@ bool FPrimitiveSceneProxy::IsInstanceDataGPUOnly() const
 	return GetInstanceDataHeader().bInstanceDataIsGPUOnly;
 }
 
+bool FPrimitiveSceneProxy::UseEditorCompositing(const FSceneView* View) const
+{
+	return GIsEditor && bUseEditorCompositing && !View->bIsGameView;
+}
+
 #if ENABLE_DRAW_DEBUG
 void FPrimitiveSceneProxy::SetDebugMassData(const TArray<FDebugMassData>& InDebugMassData)
 {
@@ -1494,6 +1500,13 @@ void FPrimitiveSceneProxy::SetEvaluateWorldPositionOffset_GameThread(bool bEvalu
 			PrimitiveSceneProxy->OnEvaluateWorldPositionOffsetChanged_RenderThread();
 		}
 	});
+}
+
+ESceneDepthPriorityGroup FPrimitiveSceneProxy::GetDepthPriorityGroup(const FSceneView* View) const
+{
+	return (bUseViewOwnerDepthPriorityGroup && IsOwnedBy(View->ViewActor)) ?
+		(ESceneDepthPriorityGroup)ViewOwnerDepthPriorityGroup :
+		(ESceneDepthPriorityGroup)StaticDepthPriorityGroup;
 }
 
 void FPrimitiveSceneProxy::SetCollisionEnabled_GameThread(const bool bNewEnabled)

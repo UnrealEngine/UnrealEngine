@@ -16,6 +16,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 
 #include "FxMaterial.h"
+#include "SceneView.h"
 #include "TileInfo_FX.h"
 
 #include "Device/Device.h"

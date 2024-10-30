@@ -7,6 +7,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/Engine.h"
 #include "PaperSpriteComponent.h"
+#include "SceneView.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FPaperSpriteSceneProxy

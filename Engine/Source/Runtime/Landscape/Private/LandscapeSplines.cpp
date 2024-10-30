@@ -8,6 +8,7 @@
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "Misc/Guid.h"
 #include "Math/RandomStream.h"
+#include "SceneView.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/Casts.h"
 #include "UObject/ConstructorHelpers.h"

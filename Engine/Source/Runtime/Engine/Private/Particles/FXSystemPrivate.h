@@ -17,6 +17,7 @@ class FCanvas;
 class FGlobalDistanceFieldParameterData;
 class FParticleSimulationGPU;
 class FParticleSimulationResources;
+class FViewUniformShaderParameters;
 class IParticleEmitterInstanceOwner;
 class UParticleSystemComponent;
 class UVectorFieldComponent;

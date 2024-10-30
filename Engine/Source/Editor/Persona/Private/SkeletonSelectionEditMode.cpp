@@ -16,6 +16,8 @@
 #include "IPersonaToolkit.h"
 #include "IEditableSkeleton.h"
 
+#include "SceneView.h"
+
 #define LOCTEXT_NAMESPACE "SkeletonSelectionEditMode"
 
 namespace SkeletonSelectionModeConstants

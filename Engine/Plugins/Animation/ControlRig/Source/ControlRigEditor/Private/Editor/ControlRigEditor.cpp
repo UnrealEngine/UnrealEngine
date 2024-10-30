@@ -8,6 +8,7 @@
 #include "Editor/ControlRigEditorMode.h"
 #include "SKismetInspector.h"
 #include "SEnumCombo.h"
+#include "SceneView.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Editor.h"

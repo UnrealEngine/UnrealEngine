@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterBodyInfoMeshComponent.h"
+#include "SceneView.h"
 #include "WaterInfoRendering.h"
 #include "StaticMeshSceneProxy.h"
 #include "UObject/UObjectIterator.h"

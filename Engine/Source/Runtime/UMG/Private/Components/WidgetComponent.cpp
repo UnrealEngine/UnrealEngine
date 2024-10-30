@@ -8,6 +8,7 @@
 #include "Materials/Material.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
+#include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "EngineGlobals.h"
 #include "MaterialShared.h"
