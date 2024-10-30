@@ -418,7 +418,7 @@ inline void FRDGBuilder::QueueBufferUpload(FRDGBufferRef Buffer, FRDGBufferIniti
 inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, uint64 CommitSizeInBytes)
 {
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCommitBuffer(Buffer, CommitSizeInBytes));
-	if (IsImmediateMode())
+	if (IsImmediateMode() || GRHICommandList.Bypass())
 	{
 		Buffer->PendingCommitSize = CommitSizeInBytes;
 	}
