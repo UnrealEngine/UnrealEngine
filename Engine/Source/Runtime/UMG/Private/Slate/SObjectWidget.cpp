@@ -518,6 +518,15 @@ FReply SObjectWidget::OnTouchForceChanged(const FGeometry& MyGeometry, const FPo
 	return FReply::Unhandled();
 }
 
+FReply SObjectWidget::OnTouchFirstMove(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
+{
+	if (CanRouteEvent())
+	{
+		return WidgetObject->NativeOnTouchFirstMove(MyGeometry, InTouchEvent);
+	}
+	return FReply::Unhandled();
+}
+
 void SObjectWidget::OnFinishedPointerInput()
 {
 	WidgetObject->NativeOnFinishedPointerInput();

@@ -2329,6 +2329,11 @@ FReply UUserWidget::NativeOnTouchForceChanged(const FGeometry& InGeometry, const
 	return OnTouchForceChanged(InGeometry, InTouchEvent).NativeReply;
 }
 
+FReply UUserWidget::NativeOnTouchFirstMove(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return OnTouchFirstMove(InGeometry, InTouchEvent).NativeReply;
+}
+
 FCursorReply UUserWidget::NativeOnCursorQuery( const FGeometry& InGeometry, const FPointerEvent& InCursorEvent )
 {
 	return (bOverride_Cursor)
