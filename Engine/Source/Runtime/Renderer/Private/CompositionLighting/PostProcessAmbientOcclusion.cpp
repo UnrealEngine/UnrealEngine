@@ -99,8 +99,8 @@ static TAutoConsoleVariable<int32> CVarGTAOUseNormals(
 	TEXT("r.GTAO.UseNormals"),
 	0,
 	TEXT("Whether to use GBuffer Normals or Depth Derived normals \n ")
-	TEXT("0: Off \n ")
-	TEXT("1: On (default)\n "),
+	TEXT("0: Off (default) \n ")
+	TEXT("1: On\n "),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarGTAOFilterWidth(

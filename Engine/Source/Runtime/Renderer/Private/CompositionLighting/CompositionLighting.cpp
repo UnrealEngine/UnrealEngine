@@ -50,14 +50,6 @@ static TAutoConsoleVariable<int32> CVarGTAOSpatialFilter(
 	TEXT("1: On (default)\n "),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-static TAutoConsoleVariable<int32> CVarGTAOCombined(
-	TEXT("r.GTAO.Combined"),
-	1,
-	TEXT("Enable Spatial Filter for GTAO \n ")
-	TEXT("0: Off \n ")
-	TEXT("1: On (default)\n "),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
 bool IsAmbientCubemapPassRequired(const FSceneView& View)
 {
 	return View.FinalPostProcessSettings.ContributingCubemaps.Num() != 0 && IsUsingGBuffers(View.GetShaderPlatform());
