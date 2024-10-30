@@ -5562,10 +5562,10 @@ namespace ThumbnailTools
 
 
 	/** Loads thumbnails from the specified package file name */
-	bool LoadThumbnailsFromPackageInternal( const FString& InPackageFileName, const TSet< FName >& InObjectFullNames, FThumbnailMap& InOutThumbnails )
+	bool LoadThumbnailsFromPackageDirectly(const FString& InPackageFileName, const TSet<FName>& InObjectFullNames, FThumbnailMap& InOutThumbnails, const FString& InPackageFileNameToOpen)
 	{
 		// Create a file reader to load the file
-		TUniquePtr< FArchive > FileReader( IFileManager::Get().CreateFileReader( *InPackageFileName ) );
+		TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*InPackageFileNameToOpen));
 		if( FileReader == nullptr )
 		{
 			// Couldn't open the file
@@ -5762,18 +5762,60 @@ namespace ThumbnailTools
 	}
 
 
+	TArray<FLoadThumbnailsFromPackage>& GetLoadThumbnailsFromPackageDelegate()
+	{
+		static TArray<FLoadThumbnailsFromPackage> LoadThumbnailsFromPackageDelegates;
+		return LoadThumbnailsFromPackageDelegates;
+	}
+
+	FDelegateHandle AddLoadThumbnailsFromPackageDelegate(FLoadThumbnailsFromPackage InDelegate)
+	{
+		return GetLoadThumbnailsFromPackageDelegate().Add_GetRef(InDelegate).GetHandle();
+	}
+
+	void RemoveLoadThumbnailsFromPackageDelegate(const FDelegateHandle InHandle)
+	{
+		GetLoadThumbnailsFromPackageDelegate().RemoveAll([InHandle](const FLoadThumbnailsFromPackage& Entry)
+		{
+			return Entry.GetHandle() == InHandle || !Entry.IsBound();
+		});
+	}
 
 	/** Loads thumbnails from the specified package file name, try loading from external cache file if not found in package file */
 	bool LoadThumbnailsFromPackage( const FString& InPackageFileName, const TSet< FName >& InObjectFullNames, FThumbnailMap& InOutThumbnails )
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("ThumbnailTools::LoadThumbnailsFromPackage");
-		if (LoadThumbnailsFromPackageInternal(InPackageFileName, InObjectFullNames, InOutThumbnails))
+		if (LoadThumbnailsFromPackageDirectly(InPackageFileName, InObjectFullNames, InOutThumbnails, InPackageFileName))
 		{
 			return true;
 		}
 		else if (FThumbnailExternalCache::Get().LoadThumbnailsFromExternalCache(InObjectFullNames, InOutThumbnails))
 		{
 			return true;
+		}
+		else
+		{
+			// Delegates
+			bool bDelegatesNeedCleanup = false;
+			for (const FLoadThumbnailsFromPackage& DelegateEntry : GetLoadThumbnailsFromPackageDelegate())
+			{
+				if (DelegateEntry.IsBound())
+				{
+					if (DelegateEntry.Execute(InPackageFileName, InObjectFullNames, InOutThumbnails))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					bDelegatesNeedCleanup = true;
+				}
+			}
+
+			if (bDelegatesNeedCleanup)
+			{
+				RemoveLoadThumbnailsFromPackageDelegate(FDelegateHandle());
+			}
 		}
 
 		return false;
