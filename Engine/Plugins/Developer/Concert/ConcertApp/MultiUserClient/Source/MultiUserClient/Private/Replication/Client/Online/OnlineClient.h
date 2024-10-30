@@ -168,11 +168,8 @@ namespace UE::MultiUserClient::Replication
 		 */
 		FOnModelExternallyChanged OnModelChangedDelegate;
 
-		struct FDeferredOnModelChangedData
-		{
-			TSet<TWeakObjectPtr<UObject>> AccumulatedAddedObjects;
-		};
-		TOptional<FDeferredOnModelChangedData> DeferredOnModelChangedData;
+		/** Whether there are any deferred data changes to process. */
+		bool bHasDeferredDataChanges = false;
 
 		// Respond to model changing
 		void OnObjectsChanged(TConstArrayView<UObject*> AddedObjects, TConstArrayView<FSoftObjectPath> RemovedObjects, ConcertSharedSlate::EReplicatedObjectChangeReason ReplicatedObjectChangeReason);
@@ -181,16 +178,15 @@ namespace UE::MultiUserClient::Replication
 		void OnServerStateChanged();
 
 		/** Defers rebuilding operations, such as refreshing state and calling OnModelChanged, in case there are multiple changes in the same frame. */
-		void DeferOnModelChanged() { DeferOnModelChanged({}); }
-		void DeferOnModelChanged(TConstArrayView<UObject*> AddedObjects);
+		void DeferOnModelChanged();
 		/** Processes all changes that have happened to the stream this frame. */
 		void ProcessOnModelChanged();
 		
-		/** Takes authority over newly added objects for better UX */
-		void TakeAuthorityOverNewlyAddedObjects(const FDeferredOnModelChangedData& ChangeData);
+		/** Determines the objects that were newly added. */
+		TArray<UObject*> DetermineAddedObjects() const;
 
 		/** Applies default replication frequency settings specified in the Multi User settings */
-		void ApplyDefaultFrequencySettings(const FDeferredOnModelChangedData& ChangeData);
+		void ApplyDefaultFrequencySettings(const TArray<UObject*>& ChangeData);
 		
 		/** Removes authority if request fails */
 		void OnAuthoritySubmissionCompleted(const FSubmitAuthorityChangesRequest& Request, const FSubmitAuthorityChangesResponse& Response);
