@@ -8,7 +8,7 @@
 
 namespace UE::Editor::ContentBrowser
 {
-	inline bool IsNewStyleEnabled()
+	static bool IsNewStyleEnabled()
 	{
 		static bool bIsNewStyleEnabled = false;
 		UE_CALL_ONCE([&]()
