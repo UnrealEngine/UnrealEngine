@@ -1323,7 +1323,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 			MegaLightsParameters.HasLightingChannels = SortedLightSet.bHasLightChannels ? 1 : 0;
-			MegaLightsParameters.LightingChannelsTexture = LightingChannelsTexture;
+			MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);
 			MegaLightsParameters.BlueNoise = BlueNoiseUniformBuffer;
 			MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

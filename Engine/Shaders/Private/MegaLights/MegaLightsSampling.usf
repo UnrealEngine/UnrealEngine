@@ -134,7 +134,6 @@ uint GuideByHistoryMode;
 float LightWasHiddenPDFWeightScale;
 
 uint HasLightingChannels;
-Texture2D<uint> LightingChannelsTexture;
 
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
@@ -319,9 +318,9 @@ void GenerateLightSamplesCS(
 				const uint NumLocalLights = GetNumLocalLights(EyeIndex);
 
 				uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
-				if (HasLightingChannels != 0)
+				if (HasLightingChannels != 0 && bSceneLightingChannelsValid != 0)
 				{
-					LightingChannelMask = LightingChannelsTexture.Load(uint3(ScreenCoord, 0)).x;
+					LightingChannelMask = SceneLightingChannels.Load(uint3(ScreenCoord, 0)).x;
 				}
 
 				// Initialize random variables using Fast Blue Noise

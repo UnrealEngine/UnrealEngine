@@ -42,7 +42,6 @@ Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleUVTexture;
 
 uint HasLightingChannels;
-Texture2D<uint> LightingChannelsTexture;
 
 float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
@@ -126,9 +125,9 @@ void ShadeLightSamplesCS(
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
 
 			uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
-			if (HasLightingChannels != 0)
+			if (HasLightingChannels != 0 && bSceneLightingChannelsValid != 0)
 			{
-				LightingChannelMask = LightingChannelsTexture.Load(uint3(ScreenCoord, 0)).x;
+				LightingChannelMask = SceneLightingChannels.Load(uint3(ScreenCoord, 0)).x;
 			}
 
 			// #ml_todo: handle this path when shadows are disabled
