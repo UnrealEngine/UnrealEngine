@@ -41,6 +41,9 @@ uint TileDataStride;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleUVTexture;
 
+uint HasLightingChannels;
+Texture2D<uint> LightingChannelsTexture;
+
 float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
 int UseIESProfiles;
@@ -121,6 +124,12 @@ void ShadeLightSamplesCS(
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
+
+			uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
+			if (HasLightingChannels != 0)
+			{
+				LightingChannelMask = LightingChannelsTexture.Load(uint3(ScreenCoord, 0)).x;
+			}
 
 			// #ml_todo: handle this path when shadows are disabled
 			float ScreenSpaceAO = 1.0f;//Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, ScreenUV, 0).x;
@@ -269,63 +278,66 @@ void ShadeLightSamplesCS(
 						const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
 						FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-						if (UseLightFunctionAtlas == 0)
+						if ((LightingChannelMask & UnpackLightingChannelMask(LocalLightData)) != 0)
 						{
-							LightData.LightFunctionAtlasLightIndex = 0;
-						}
+							if (UseLightFunctionAtlas == 0)
+							{
+								LightData.LightFunctionAtlasLightIndex = 0;
+							}
 
-						if (UseIESProfiles == 0)
-						{
-							LightData.IESAtlasIndex = -1;
-						}
+							if (UseIESProfiles == 0)
+							{
+								LightData.IESAtlasIndex = -1;
+							}
 						
-						if (!IsRectLightTileType(TILE_TYPE))
-						{
-							LightData.bRectLight = false;
-						}
+							if (!IsRectLightTileType(TILE_TYPE))
+							{
+								LightData.bRectLight = false;
+							}
 
-						if (!IsTexturedLightTileType(TILE_TYPE))
-						{
-							LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
-						}
+							if (!IsTexturedLightTileType(TILE_TYPE))
+							{
+								LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
+							}
 						
-						if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
-						{
-							SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-						}
+							if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
+							{
+								SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+							}
 
-						#if DEBUG_MODE
-						if (bDebug)
-						{
-							Newline(Context);
-							Print(Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-							Print(Context, SampleWeight, FontValue);
-						}
-						#endif
-
-						if (SampleWeight > 0.0f)
-						{
-							float4 LightAttenuation = 1.0f;
-							float Dither = 0.5f;
-							float SurfaceShadow = 1;
-							float AmbientOcclusion = ScreenSpaceAO;
-							LightData.ShadowedBits = 0;
-
-							FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
-								TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
-								LightData, LightAttenuation, Dither, ScreenCoord, 
-								SurfaceShadow);
-
-							DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
-							SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
-
-							#if DEBUG_MODE 
+							#if DEBUG_MODE
 							if (bDebug)
 							{
-								Print(Context, SplitLighting.DiffuseLighting.xyz, FontValue);
-								Print(Context, SplitLighting.SpecularLighting.xyz, FontValue);
+								Newline(Context);
+								Print(Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+								Print(Context, SampleWeight, FontValue);
 							}
 							#endif
+
+							if (SampleWeight > 0.0f)
+							{
+								float4 LightAttenuation = 1.0f;
+								float Dither = 0.5f;
+								float SurfaceShadow = 1;
+								float AmbientOcclusion = ScreenSpaceAO;
+								LightData.ShadowedBits = 0;
+
+								FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
+									TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
+									LightData, LightAttenuation, Dither, ScreenCoord, 
+									SurfaceShadow);
+
+								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
+								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
+
+								#if DEBUG_MODE 
+								if (bDebug)
+								{
+									Print(Context, SplitLighting.DiffuseLighting.xyz, FontValue);
+									Print(Context, SplitLighting.SpecularLighting.xyz, FontValue);
+								}
+								#endif
+							}							
 						}
 					}
 				}

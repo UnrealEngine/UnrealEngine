@@ -12,13 +12,15 @@ static TAutoConsoleVariable<int32> CVarMegaLightsProjectSetting(
 	TEXT("r.MegaLights.EnableForProject"),
 	0,
 	TEXT("Whether to use MegaLights by default, but this can still be overridden by Post Process Volumes, or disabled per-light. MegaLights uses stochastic sampling to render many shadow casting lights efficiently, with a consistent low GPU cost. MegaLights requires Hardware Ray Tracing, and does not support Directional Lights. Experimental feature."),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsAllowed(
 	TEXT("r.MegaLights.Allowed"),
 	1,
 	TEXT("Whether the MegaLights feature is allowed by scalability and device profiles."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("r.MegaLights.NumSamplesPerPixel"),
@@ -27,7 +29,8 @@ static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("2 - 0.5 trace per pixel\n")
 	TEXT("4 - 1 trace per pixel\n")
 	TEXT("16 - 4 traces per pixel"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<float> CVarMegaLightsMinSampleWeight(
 	TEXT("r.MegaLights.MinSampleWeight"),
@@ -216,13 +219,15 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolume(
 	TEXT("r.MegaLights.Volume"),
 	1,
 	TEXT("Whether to enable a translucency volume used for Volumetric Fog and Volume Lit Translucency."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeHZBOcclusionTest(
 	TEXT("r.MegaLights.Volume.HZBOcclusionTest"),
 	1,
 	TEXT("Whether to skip computation for cells occluded by HZB."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeNumSamplesPerVoxel(
 	TEXT("r.MegaLights.Volume.NumSamplesPerVoxel"),
@@ -230,13 +235,15 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeNumSamplesPerVoxel(
 	TEXT("Number of samples (shadow rays) per half-res voxel.\n")
 	TEXT("2 - 0.25 trace per voxel\n")
 	TEXT("4 - 0.5 trace per pixel"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<float> CVarMegaLightsVolumeMinSampleWeight(
 	TEXT("r.MegaLights.Volume.MinSampleWeight"),
 	0.1f,
 	TEXT("Determines minimal sample influence on lighting cached in a volume. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeStochasticSampleInterpolation(
 	TEXT("r.MegaLights.Volume.StochasticSampleInterpolation"),
@@ -594,6 +601,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
 		SHADER_PARAMETER(float, LightWasHiddenPDFWeightScale)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
@@ -1145,7 +1153,7 @@ DECLARE_GPU_STAT(MegaLights);
 /**
  * Single pass batched light rendering using ray tracing (distance field or triangle) for stochastic light (BRDF and visibility) sampling.
  */
-void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
 	{
@@ -1314,6 +1322,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			MegaLightsParameters.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
+			MegaLightsParameters.HasLightingChannels = SortedLightSet.bHasLightChannels ? 1 : 0;
+			MegaLightsParameters.LightingChannelsTexture = LightingChannelsTexture;
 			MegaLightsParameters.BlueNoise = BlueNoiseUniformBuffer;
 			MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

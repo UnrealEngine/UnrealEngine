@@ -731,7 +731,9 @@ private:
 
 	void RenderMegaLights(
 		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures);
+		const FSceneTextures& SceneTextures,
+		FRDGTextureRef LightingChannelsTexture,
+		const FSortedLightSetSceneInfo& SortedLightSet);
 
 	FSSDSignalTextures RenderLumenFinalGather(
 		FRDGBuilder& GraphBuilder,

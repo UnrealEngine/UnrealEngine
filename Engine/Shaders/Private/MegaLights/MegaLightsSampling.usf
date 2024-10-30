@@ -133,6 +133,9 @@ uint2 HistoryVisibleLightHashViewSizeInTiles;
 uint GuideByHistoryMode;
 float LightWasHiddenPDFWeightScale;
 
+uint HasLightingChannels;
+Texture2D<uint> LightingChannelsTexture;
+
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
 
@@ -172,10 +175,15 @@ struct FLightSampler
 	float WeightSum;
 };
 
-void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaLightsMaterial Material, uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], bool bHasValidHistory, uint LocalLightIndex, inout FLightSampler LightSampler, inout FDebug Debug)
+void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaLightsMaterial Material, uint LightingChannelMask, uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], bool bHasValidHistory, uint LocalLightIndex, inout FLightSampler LightSampler, inout FDebug Debug)
 {
 	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
+
+	if ((LightingChannelMask & UnpackLightingChannelMask(LocalLightData)) == 0)
+	{
+		return;
+	}
 
 	if (UseLightFunctionAtlas == 0)
 	{
@@ -310,6 +318,12 @@ void GenerateLightSamplesCS(
 				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
 				const uint NumLocalLights = GetNumLocalLights(EyeIndex);
 
+				uint LightingChannelMask = LIGHTING_CHANNEL_MASK;
+				if (HasLightingChannels != 0)
+				{
+					LightingChannelMask = LightingChannelsTexture.Load(uint3(ScreenCoord, 0)).x;
+				}
+
 				// Initialize random variables using Fast Blue Noise
 				{
 					float RandomScalar = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
@@ -441,7 +455,7 @@ void GenerateLightSamplesCS(
 						}
 						
 						++GridLightIndex;
-						SampleLight(ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, Debug);
+						SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, Debug);
 					}
 				}
 				else
@@ -459,7 +473,7 @@ void GenerateLightSamplesCS(
 						if (LocalLightIndex == VectorLocalLightIndex)
 						{
 							++GridLightIndex;
-							SampleLight(ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, Debug);
+							SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, Debug);
 						}
 					}
 				}
