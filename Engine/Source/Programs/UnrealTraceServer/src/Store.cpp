@@ -479,7 +479,7 @@ uint32 FStore::FMount::Refresh()
 	std::error_code Ec;
 	for (auto& DirItem : std::filesystem::directory_iterator(Dir, Ec))
 	{
-		if (DirItem.is_directory())
+		if (!DirItem.is_regular_file(Ec) && !DirItem.is_symlink(Ec))
 		{
 			continue;
 		}
