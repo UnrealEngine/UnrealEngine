@@ -6990,6 +6990,7 @@ namespace UnrealGameSync
 			if (FilterContextMenu_Author_Name.Text == AuthorFilterPlaceholderText)
 			{
 				FilterContextMenu_Author_Name.Text = "";
+				FilterContextMenu_Author_Name.ForeColor = Color.Black;
 				FilterContextMenu_Author_Name.TextBox.ForeColor = Color.Black;
 			}
 		}
@@ -7005,6 +7006,7 @@ namespace UnrealGameSync
 			if (String.IsNullOrEmpty(FilterContextMenu_Author_Name.Text))
 			{
 				FilterContextMenu_Author_Name.Text = AuthorFilterPlaceholderText;
+				FilterContextMenu_Author_Name.ForeColor = Color.DarkGray;
 				FilterContextMenu_Author_Name.TextBox.ForeColor = Color.DarkGray;
 			}
 		}
@@ -7022,6 +7024,10 @@ namespace UnrealGameSync
 			{
 				_authorsFilter.Clear();
 				_authorsFilter.AddAll( _authorFilterText.Split([';', '+'], StringSplitOptions.TrimEntries));
+			}
+			else
+			{
+				_authorsFilter.Clear();
 			}
 
 			UpdateBuildListFilter();
