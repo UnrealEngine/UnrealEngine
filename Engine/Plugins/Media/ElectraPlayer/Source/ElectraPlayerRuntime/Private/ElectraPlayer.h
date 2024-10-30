@@ -74,12 +74,12 @@ public:
 	bool CanPresentVideoFrames(uint64 NumFrames);
 	bool CanPresentAudioFrames(uint64 NumFrames);
 
-	FString GetUrl() const
+	FString GetUrl() const override
 	{
 		return MediaUrl;
 	}
 
-	void SetGuid(const FGuid& Guid)
+	void SetGuid(const FGuid& Guid) override
 	{
 		PlayerGuid = Guid;
 	}
@@ -500,7 +500,7 @@ private:
 		TSharedPtr<FElectraRendererAudio, ESPMode::ThreadSafe>		RendererAudio;
 
 		/** */
-		static void DoCloseAsync(TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> && Player, TSharedPtr<IAsyncResourceReleaseNotifyContainer, ESPMode::ThreadSafe> AsyncDestructNotification);
+		static void DoCloseAsync(TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe>&& Player, uint32 PlayerID, TSharedPtr<IAsyncResourceReleaseNotifyContainer, ESPMode::ThreadSafe> AsyncDestructNotification);
 	};
 
 	mutable FCriticalSection										PlayerLock;
@@ -810,6 +810,10 @@ private:
 
 	/** Custom analytics constants. **/
 	FString									AnalyticsCustomValues[8];
+
+
+	/** Unique instance ID */
+	uint32 InstanceID = 0;
 
 	void HandleBlobDownload();
 

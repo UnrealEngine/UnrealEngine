@@ -19,6 +19,7 @@
 #include "Logging/LogMacros.h"
 #include "ElectraTextureSample.h"
 #include "ElectraPlayerAudioSample.h"
+#include <atomic>
 
 class IElectraPlayerRuntimeModule;
 class IElectraSafeMediaOptionInterface;
@@ -246,6 +247,8 @@ private:
 
 	/** The actual player */
 	TSharedPtr<IElectraPlayerInterface, ESPMode::ThreadSafe> Player;
+	static std::atomic<uint32> NextPlayerUniqueID;
+	uint32 PlayerUniqueID = 0;
 
 	/** Current player stream metadata */
 	mutable bool bMetadataChanged = false;
