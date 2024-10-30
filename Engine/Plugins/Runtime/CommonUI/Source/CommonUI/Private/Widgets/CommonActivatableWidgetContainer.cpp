@@ -3,6 +3,7 @@
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "CommonActivatableWidget.h"
 #include "CommonUIPrivate.h"
+#include "CommonWidgetPaletteCategories.h"
 #include "Slate/SCommonAnimatedSwitcher.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -167,6 +168,13 @@ void UCommonActivatableWidgetContainerBase::SetSwitcherIndex(int32 TargetIndex, 
 		MySwitcher->TransitionToIndex(TargetIndex, bInstantTransition);
 	}
 }
+
+#if WITH_EDITOR
+const FText UCommonActivatableWidgetContainerBase::GetPaletteCategory()
+{
+	return CommonWidgetPaletteCategories::Default;
+}
+#endif // WITH_EDITOR
 
 UCommonActivatableWidget* UCommonActivatableWidgetContainerBase::BP_AddWidget(TSubclassOf<UCommonActivatableWidget> ActivatableWidgetClass)
 {

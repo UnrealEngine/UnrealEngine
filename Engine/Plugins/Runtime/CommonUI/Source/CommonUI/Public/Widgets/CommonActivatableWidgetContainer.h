@@ -97,6 +97,10 @@ protected:
 
 	void SetSwitcherIndex(int32 TargetIndex, bool bInstantTransition = false);
 
+#if WITH_EDITOR
+	virtual const FText GetPaletteCategory() override;
+#endif // WITH_EDITOR
+
 	/** The type of transition to play between widgets */
 	UPROPERTY(EditAnywhere, Category = Transition)
 	ECommonSwitcherTransition TransitionType;

@@ -83,6 +83,10 @@ protected:
 	void RegisterScrollRecipient(const UWidget& AnalogScrollRecipient);
 	void UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient);
 
+#if WITH_EDITOR
+	virtual const FText GetPaletteCategory() override;
+#endif // WITH_EDITOR
+
 	/** True to generally display this widget's actions in the action bar, assuming it has actions. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = true))
 	bool bDisplayInActionBar = false;

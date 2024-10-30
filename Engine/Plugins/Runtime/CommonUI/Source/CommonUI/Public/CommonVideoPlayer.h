@@ -80,6 +80,10 @@ protected:
 	virtual void HandleMediaPlayerEvent(EMediaEvent EventType);
 	virtual void PlaybackTick(double InCurrentTime, float InDeltaTime);
 
+#if WITH_EDITOR
+	virtual const FText GetPaletteCategory() override;
+#endif // WITH_EDITOR
+
 private:
 	EActiveTimerReturnType HandlePlaybackTick(double InCurrentTime, float InDeltaTime);
 
