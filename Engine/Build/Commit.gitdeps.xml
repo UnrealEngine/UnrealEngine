@@ -34522,7 +34522,6 @@
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/conf/security/policy/unlimited/default_US_export.policy" Hash="f3f974d3f6245c50804dcc47173aa29d4d7f0e2c" />
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/conf/security/policy/unlimited/default_local.policy" Hash="ad2509631ed743c882999ac1200fd5fb8a593639" />
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/conf/sound.properties" Hash="9afceb218059d981d0fa9f07aad3c5097cf41b0c" />
-    <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/legal/java.base/COPYRIGHT" Hash="c725183c757011e7ba96c83c1e86ee7e8b516a2b" />
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/lib/classlist" Hash="6e3415b4400c28db07be32fcb636b9dd9c4ba991" />
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/lib/ct.sym" Hash="2af2d1e3c52a331c8e96fdc1a8634b516712c17f" />
     <File Name="Engine/Build/IOS/ConfigRulesTool/ConfigRulesTool.app/Contents/runtime/Contents/Home/lib/fontconfig.bfc" Hash="ce9b4348accb4b90c679985e91ebe26032399f5c" />
@@ -154523,7 +154522,6 @@
     <Blob Hash="c722f36dff78afc31178077deb3b8b1223ef0022" Size="1800" PackHash="48d24e2982f6d98825baced1b4ff4d71c7aecf7a" PackOffset="2086604" />
     <Blob Hash="c723b4be35054ce38676d30e8c85becca97e0628" Size="336" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="459576" />
     <Blob Hash="c724fdbab059c478c64ec6aa843e57720d047494" Size="67469" PackHash="7b8552e6858eecca01238cb97286d406a00712f4" PackOffset="221291" />
-    <Blob Hash="c725183c757011e7ba96c83c1e86ee7e8b516a2b" Size="3244" PackHash="d8f71c35d85be9f4115a3d85f54a8bf4ff73e4ea" PackOffset="630251" />
     <Blob Hash="c725ca18ba2a3f07a94f425bc23173fb11392a85" Size="82531" PackHash="ee4d8e720d410ce2a7b12dbb11bde18ea8ee0e28" PackOffset="225511" />
     <Blob Hash="c72625587eb3c001c73901a0d27a91dc26d19c23" Size="757" PackHash="e48d2cbcdc86432ef16277ce88a3e14455c9357e" PackOffset="585958" />
     <Blob Hash="c727159ede9376f1851f4473156cbc5c9c0b7104" Size="452671" PackHash="383c64ba5c3fee7286300c85db54313053f1e615" PackOffset="986823" />
