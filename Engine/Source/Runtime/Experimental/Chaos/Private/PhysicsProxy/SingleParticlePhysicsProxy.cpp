@@ -70,6 +70,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 	{
 		auto NewXR = ParticleData.FindXR(Manager, DataIdx);
 		auto NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
+		auto NewDynamicMiscData = ParticleData.FindDynamicMisc(Manager, DataIdx);
 
 		if(NewXR)
 		{
@@ -77,7 +78,13 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 			// For now we just set bIsTeleport to true since that's the no-impact option for SetParticleTransform
 			// (there would be issues if we report a non-teleport move for an initial-position a long way from the origin)
 			const bool bIsTeleport = true;
-			Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport);
+			bool bWakeUp = true;
+			if (NewDynamicMiscData && NewDynamicMiscData->ObjectState() == EObjectStateType::Sleeping)
+			{
+				bWakeUp = false;
+			}
+
+			Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport, bWakeUp);
 		}
 
 		if(NewNonFrequentData)
@@ -124,9 +131,9 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				Evolution.ResetVSmoothFromForces(*RigidHandle);
 			}
 
-			if(auto NewData = ParticleData.FindDynamicMisc(Manager,DataIdx))
+			if(NewDynamicMiscData)
 			{
-				Solver.SetParticleDynamicMisc(RigidHandle, *NewData);
+				Solver.SetParticleDynamicMisc(RigidHandle, *NewDynamicMiscData);
 			}
 		}
 

@@ -161,7 +161,7 @@ namespace Chaos
 		 * Does not change velocity.
 		 * Will wake the particle if this is a move (i.e., bIsTeleport is false)
 		 */
-		CHAOS_API void SetParticleTransform(FGeometryParticleHandle* InParticle, const FVec3& InPos, const FRotation3& InRot, const bool bIsTeleport);
+		CHAOS_API void SetParticleTransform(FGeometryParticleHandle* InParticle, const FVec3& InPos, const FRotation3& InRot, const bool bIsTeleport, const bool bWakeUp = true);
 
 		/**
 		 * Move a particle to a new location with a sweep and stop and the first opposing contact.
@@ -200,7 +200,7 @@ namespace Chaos
 		/**
 		 * Called when a particle is moved. We need to reset some friction properties, sleeping properties, etc
 		 */
-		CHAOS_API void OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport);
+		CHAOS_API void OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport, const bool bWakeUp = true);
 
 		/**
 		 * User has changed particle velocity or angular velocity

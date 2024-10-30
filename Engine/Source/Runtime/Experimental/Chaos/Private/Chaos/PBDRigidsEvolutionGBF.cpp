@@ -1409,14 +1409,14 @@ void FPBDRigidsEvolutionGBF::DestroyTransientConstraints()
 	}
 }
 
-void FPBDRigidsEvolutionGBF::SetParticleTransform(FGeometryParticleHandle* InParticle, const FVec3& InPos, const FRotation3& InRot, const bool bIsTeleport)
+void FPBDRigidsEvolutionGBF::SetParticleTransform(FGeometryParticleHandle* InParticle, const FVec3& InPos, const FRotation3& InRot, const bool bIsTeleport, const bool bWakeUp)
 {
 	const FVec3 PrevX = InParticle->GetX();
 	const FRotation3 PrevR = InParticle->GetR();
 
 	FGenericParticleHandle(InParticle)->SetTransform(InPos, InRot);
 
-	OnParticleMoved(InParticle, PrevX, PrevR, bIsTeleport);
+	OnParticleMoved(InParticle, PrevX, PrevR, bIsTeleport, bWakeUp);
 
 	// This is a bit overkill, if this becomes an issue we will need to look into adding support
 	// to record partial updates of particles, only the transform in this case
@@ -1455,7 +1455,7 @@ void FPBDRigidsEvolutionGBF::SetParticleTransformSwept(FGeometryParticleHandle* 
 	if (TOI > 0)
 	{
 		const FVec3 NewPos = FMath::Lerp(SweepStart, InPos, TOI);
-		SetParticleTransform(InParticle, NewPos, InRot, bIsTeleport);
+		SetParticleTransform(InParticle, NewPos, InRot, bIsTeleport, true);
 	}
 }
 
@@ -1486,7 +1486,7 @@ void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle*
 	}
 }
 
-void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport)
+void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport, const bool bWakeUp)
 {
 	// When a particle is moved, we need to 
 	// - tell the collisions because they cache friction state and would attempt to undo small translations within the friction cone
@@ -1497,7 +1497,10 @@ void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle
 	const FReal CollisionRotationTolerance = FReal(1.e-6);
 	if (!FVec3::IsNearlyEqual(PrevX, InParticle->GetX(), CollisionPositionTolerance) || !FRotation3::IsNearlyEqual(PrevR, InParticle->GetR(), CollisionRotationTolerance))
 	{
-		GetIslandManager().WakeParticleIslands(InParticle);
+		if (bWakeUp)
+		{
+			GetIslandManager().WakeParticleIslands(InParticle);
+		}
 
 		InParticle->ParticleCollisions().VisitCollisions([this, InParticle](FPBDCollisionConstraint& Collision)
 			{
