@@ -12,6 +12,7 @@
 #include "DynamicMeshBuilder.h"
 #include "Engine/Engine.h"
 #include "SceneInterface.h"
+#include "SceneView.h"
 #include "StaticMeshResources.h"
 
 /** Scene proxy */

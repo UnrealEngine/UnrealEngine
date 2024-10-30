@@ -14,6 +14,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "SceneView.h"
 #include "UnrealClient.h"
 
 #if WITH_EDITOR

@@ -9,6 +9,7 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "Module/AnimNextModuleInstance.h"
 
 namespace UE::AnimNext::Debug

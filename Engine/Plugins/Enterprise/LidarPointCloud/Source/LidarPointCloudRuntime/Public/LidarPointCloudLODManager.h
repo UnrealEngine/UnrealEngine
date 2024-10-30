@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ConvexVolume.h"
 #include "CoreMinimal.h"
 #include "Tickable.h"
 #include "PrimitiveSceneProxy.h"

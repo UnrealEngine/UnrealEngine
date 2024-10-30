@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "DebugViewModeHelpers.h"
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"
 #include "RendererInterface.h"
