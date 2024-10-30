@@ -437,6 +437,40 @@ TEST_CASE("Open.Collision")
             Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
     }
 
+    SECTION("Transact(Assign, OpenNoValidation(Assign))")
+    {
+        AutoRTFM::Transact([&] ()
+        {
+            I = 42;
+            AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
+            {
+                I = 10;
+            });
+        });
+
+        REQUIRE(WarningContext.GetWarnings().empty());
+    }
+
+    SECTION("Transact(Assign, AlwaysOpenNoValidation(Assign))")
+    {
+        struct S
+        {
+            UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+            static void AssignToInt(int& I)
+            {
+                I = 10;
+            }
+        };
+
+        AutoRTFM::Transact([&] ()
+        {
+            I = 42;
+            S::AssignToInt(I);
+        });
+
+        REQUIRE(WarningContext.GetWarnings().empty());
+    }
+
     SECTION("Transact(Assign, Open(Assign, OpenNoValidation()))")
     {
         AutoRTFM::Transact([&] ()
