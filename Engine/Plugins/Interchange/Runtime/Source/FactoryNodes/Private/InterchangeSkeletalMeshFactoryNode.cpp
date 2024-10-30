@@ -11,19 +11,23 @@
 #if WITH_EDITOR
 
 #define IMPLEMENT_SKELETAL_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
+bool bResult = false;																\
 AttributeType ValueData;															\
 if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData))	\
 {																					\
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset))					\
 	{																				\
-		if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(0))			\
+		for(int32 LodIndex = 0; LodIndex < SkeletalMesh->GetLODNum(); ++LodIndex)	\
 		{																			\
-			LodInfo->BuildSettings.PropertyName = ValueData;						\
-			return true;															\
+			if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex))	\
+			{																		\
+				LodInfo->BuildSettings.PropertyName = ValueData;					\
+				bResult = true;														\
+			}																		\
 		}																			\
 	}																				\
 }																					\
-return false;
+return bResult;
 
 #define IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)					\
 if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset))						\

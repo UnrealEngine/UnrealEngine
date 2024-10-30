@@ -8,21 +8,27 @@
 
 #if WITH_EDITOR
 
+//We set the build value to all LODs
 #define IMPLEMENT_STATICMESH_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
+bool bResult = false;																\
 AttributeType ValueData;															\
 if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData))	\
 {																					\
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))							\
 	{																				\
-		if (StaticMesh->GetNumSourceModels() > 0)									\
+		for(int32 LodIndex = 0; LodIndex < StaticMesh->GetNumSourceModels(); ++LodIndex) \
 		{																			\
-			StaticMesh->GetSourceModel(0).BuildSettings.PropertyName = ValueData;	\
-			return true;															\
+			if (StaticMesh->IsSourceModelValid(LodIndex))							\
+			{																		\
+				StaticMesh->GetSourceModel(LodIndex).BuildSettings.PropertyName = ValueData;	\
+				bResult = true;														\
+			}																		\
 		}																			\
 	}																				\
 }																					\
-return false;
+return bResult;
 
+//We take only the lod zero to get back the value
 #define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)	\
 if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
 {																					\
