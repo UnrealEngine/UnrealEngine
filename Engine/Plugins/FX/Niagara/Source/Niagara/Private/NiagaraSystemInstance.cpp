@@ -2484,6 +2484,11 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 	if (OverrideParameters->GetInterfacesDirty())
 	{
 		Reset(EResetMode::ReInit);
+
+		if (USceneComponent* Component = GetAttachComponent())
+		{
+			Component->MarkRenderStateDirty();
+		}
 		return;
 	}
 
