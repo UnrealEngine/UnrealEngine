@@ -2242,9 +2242,7 @@ void USkinWeightsPaintTool::Setup()
 	{
 		ViewportClient->SetViewMode(VMI_Lit_Wireframe);
 	}
-	// turn on bone colors
-	bBoneColorsToRestore = GetDefault<UPersonaOptions>()->bShowBoneColors;
-	GetMutableDefault<UPersonaOptions>()->bShowBoneColors = true;
+	
 	// set focus to viewport so brush hotkey works
 	SetFocusInViewport();
 	
@@ -3238,7 +3236,6 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	// restore viewport show flags and preview settings
 	FPreviewProfileController PreviewProfileController;
 	PreviewProfileController.SetActiveProfile(PreviewProfileToRestore);
-	GetMutableDefault<UPersonaOptions>()->bShowBoneColors = bBoneColorsToRestore;
 
 	if (EditorContext.IsValid())
 	{

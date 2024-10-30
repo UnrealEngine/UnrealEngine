@@ -973,7 +973,6 @@ protected:
 	
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
-	bool bBoneColorsToRestore;
 
 	friend SkinPaintTool::FSkinToolDeformer;
 };
