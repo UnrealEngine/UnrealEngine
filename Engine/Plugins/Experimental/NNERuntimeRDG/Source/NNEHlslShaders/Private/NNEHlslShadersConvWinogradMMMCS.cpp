@@ -30,6 +30,21 @@ namespace UE::NNEHlslShaders::Internal
 		ENNEShaderDataType DataType = PermutationVector.Get<FConvWinogradMMMCS::FDataType>();
 		OutEnvironment.SetDefine(TEXT("WORK_TYPE"), ShaderDataTypeToName(DataType));
 
+		// Winograd does not compile on D3D12 SM6 + bindless if using vector<x,y> atm
+		// hence the define here directly set to the vectorized type rather as a define of a templated vector in the shader
+		if (DataType == ENNEShaderDataType::FLOAT16)
+		{
+			OutEnvironment.SetDefine(TEXT("WORK_TYPE_VECTOR"), TEXT("float16_t2"));
+		}
+		else if (DataType == ENNEShaderDataType::FLOAT32)
+		{
+			OutEnvironment.SetDefine(TEXT("WORK_TYPE_VECTOR"), TEXT("float2"));
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TEXT("WORK_TYPE_VECTOR"), TEXT("UNSUPPORTED_DATA_TYPE"));
+		}
+
 		FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
 	}

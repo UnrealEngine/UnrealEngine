@@ -17,7 +17,10 @@
 #define THREADGROUP_SIZE_Y (BLOCK_COUNT / THREADGROUP_SIZE_X)
 #define THREADGROUP_SIZE (THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y)
 
-#define WORK_TYPE_VECTOR vector <WORK_TYPE, VECTOR_SIZE>
+// Winograd does not compile on D3D12 SM6 + bindless if using vector<x,y> atm
+// hence the define is directly set to the vectorized type in ModifyCompilationEnvironment()
+// rather than defined as a templated vector here
+//#define WORK_TYPE_VECTOR vector <WORK_TYPE, VECTOR_SIZE>
 
 Buffer<WORK_TYPE_VECTOR> Input; // Ni x 36 x K x M
 Buffer<WORK_TYPE_VECTOR> Weight; // 36 x K x N 
