@@ -335,6 +335,11 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 						DataflowNode->Invalidate();
 						OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
 
+						if (Context.IsValid())
+						{
+							DataflowNode->OnPropertyChanged(*Context, InPropertyChangedEvent);
+						}
+
 						// Reflect the active state on the drawing of the node
 						if (DataflowNode->bActive != Node->IsNodeEnabled())
 						{

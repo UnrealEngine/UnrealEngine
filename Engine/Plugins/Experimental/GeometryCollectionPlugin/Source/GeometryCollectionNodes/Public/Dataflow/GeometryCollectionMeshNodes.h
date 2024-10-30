@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowSelection.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMeshProcessor.h"
 
 #include "GeometryCollectionMeshNodes.generated.h"
 
@@ -56,6 +57,82 @@ public:
 
 };
 
+
+/**
+ * Base class for nodes that applying Geometry Script Mesh Processors
+ */
+USTRUCT()
+struct FMeshProcessorDataflowNodeBase : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+
+public:
+
+	FMeshProcessorDataflowNodeBase() = default;
+
+	FMeshProcessorDataflowNodeBase(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid), OwningObject(InParam.OwningObject)
+	{
+	}
+
+	~FMeshProcessorDataflowNodeBase()
+	{
+		TeardownBlueprintEvent();
+	}
+
+protected:
+
+	UPROPERTY(EditAnywhere, Category = "Processor Type")
+	TSubclassOf<UDynamicMeshProcessorBlueprint> MeshProcessor = nullptr;
+
+	UPROPERTY(EditAnywhere, Instanced, NoClear, Category = "Instance", meta = (ShowOnlyInnerProperties))
+	TObjectPtr<UDynamicMeshProcessorBlueprint> MeshProcessorInstance;
+
+	virtual void PostSerialize(const FArchive& Ar) override final
+	{
+		Super::PostSerialize(Ar);
+		SetupBlueprintEvent();
+	}
+
+private:
+
+	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	// Handling for the selected blueprint being changed under the node (e.g., recompiled)
+	FDelegateHandle BlueprintChangeDelegateHandle;
+	void TeardownBlueprintEvent();
+	void SetupBlueprintEvent();
+
+	// Remember the parent UObject so that we can properly parent MeshProcessorInstance when the MeshProcessor changes 
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> OwningObject;
+};
+
+/**
+ * Apply a Geometry Script Mesh Processors to an input UDynamicMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FApplyMeshProcessorToMeshDataflowNode final : public FMeshProcessorDataflowNodeBase
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FApplyMeshProcessorToMeshDataflowNode, "ApplyGeometryScriptToMesh", "Mesh|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "Mesh")
+
+public:
+
+	/** Input/Output mesh */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Mesh", DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+	FApplyMeshProcessorToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FMeshProcessorDataflowNodeBase(InParam, InGuid)
+	{
+		RegisterInputConnection(&Mesh);
+		RegisterOutputConnection(&Mesh, &Mesh);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
  *

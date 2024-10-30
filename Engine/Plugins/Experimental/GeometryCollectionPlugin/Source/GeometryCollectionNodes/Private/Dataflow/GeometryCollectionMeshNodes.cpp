@@ -3,6 +3,7 @@
 #include "Dataflow/GeometryCollectionMeshNodes.h"
 #include "Dataflow/DataflowCore.h"
 
+#include "Engine/Blueprint.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -50,6 +51,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshBooleanDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToMeshDataflowNode);
+
 
 		// Mesh
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Mesh", FLinearColor(1.f, 0.16f, 0.05f), CDefaultNodeBodyTintColor);
@@ -417,3 +420,77 @@ void FGetMeshDataDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 }
 
+void FMeshProcessorDataflowNodeBase::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet 
+		&& PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMeshProcessorDataflowNodeBase, MeshProcessor))
+	{
+		if (MeshProcessor)
+		{
+			MeshProcessorInstance = NewObject<UDynamicMeshProcessorBlueprint>(OwningObject, MeshProcessor, NAME_None, RF_Transactional);
+			TeardownBlueprintEvent();
+			SetupBlueprintEvent();
+		}
+		else
+		{
+			MeshProcessorInstance = nullptr;
+		}
+	}
+}
+
+void FMeshProcessorDataflowNodeBase::SetupBlueprintEvent()
+{
+#if WITH_EDITOR
+	if (MeshProcessor)
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
+		{
+			BlueprintChangeDelegateHandle = Blueprint->OnChanged().AddLambda([this](UBlueprint* BP)
+			{
+				Invalidate();
+			});
+		}
+	}
+#endif
+}
+
+void FMeshProcessorDataflowNodeBase::TeardownBlueprintEvent()
+{
+#if WITH_EDITOR
+	if (MeshProcessor && BlueprintChangeDelegateHandle.IsValid())
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
+		{
+			Blueprint->OnChanged().Remove(BlueprintChangeDelegateHandle);
+		}
+	}
+#endif
+}
+
+void FApplyMeshProcessorToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<TObjectPtr<UDynamicMesh>>(&Mesh))
+	{
+		if (TObjectPtr<const UDynamicMesh> InMesh = GetValue<TObjectPtr<UDynamicMesh>>(Context, &Mesh))
+		{
+			if (!MeshProcessorInstance)
+			{
+				SafeForwardInput(Context, &Mesh, &Mesh);
+				return;
+			}
+
+			// Creating a new mesh object from InMesh
+			TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+			NewMesh->SetMesh(InMesh->GetMeshRef());
+
+			bool bFailed = false;
+			MeshProcessorInstance->ProcessDynamicMesh(NewMesh, bFailed);
+
+			SetValue(Context, NewMesh, &Mesh);
+		}
+		else
+		{
+			SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
+		}
+	}
+}
