@@ -23,11 +23,11 @@ struct FNaniteAssemblyNode
 	
 	/** The index of the assembly part mesh this node instances */
 	UPROPERTY()
-	int32 PartIndex;
+	int32 PartIndex = INDEX_NONE;
 
 	/** The local transform of the node */
 	UPROPERTY()
-	FMatrix44f Transform;
+	FMatrix44f Transform = FMatrix44f::Identity;
 
 	bool operator==(const FNaniteAssemblyNode& Other) const
 	{
