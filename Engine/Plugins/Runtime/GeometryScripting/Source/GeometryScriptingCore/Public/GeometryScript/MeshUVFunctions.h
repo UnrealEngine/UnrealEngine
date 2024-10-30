@@ -647,5 +647,16 @@ public:
 		double UVRotationDeg = 0.0,
 		UGeometryScriptDebug* Debug = nullptr );
 
+	/**
+	 * Test two Box2D bounds for intersection, with optional support for working in a wrapped space
+	 * 
+	 * @param A First box
+	 * @param B Second box
+	 * @param bWrappedCoordinates Whether to test the boxes for intersection in a space wrapped to unit range of [0, 1]
+	 * @return Whether the boxes intersect
+	 */
+	UFUNCTION(BlueprintPure, Category = "GeometryScript|UVs", meta = (DisplayName = "Intersects (UV Box2D)"))
+	static bool IntersectsUVBox2D(FBox2D A, FBox2D B, bool bWrappedToUnitRange = false);
+
 
 };
