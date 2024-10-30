@@ -60,10 +60,10 @@ void SMaterialEditorViewportToolBar::Construct(const FArguments& InArgs, TShared
 
 TSharedRef<SWidget> SMaterialEditorViewportToolBar::GenerateShowMenu() const
 {
-	if (MaterialEditorViewportPtr)
+	if (TSharedPtr<SMaterialEditor3DPreviewViewport> MaterialEditorViewport = MaterialEditorViewportPtr.Pin())
 	{
 		constexpr bool bShowViewportStats = false;
-		return UE::MaterialEditor::CreateShowMenuWidget(MaterialEditorViewportPtr.ToSharedRef(), bShowViewportStats);
+		return UE::MaterialEditor::CreateShowMenuWidget(MaterialEditorViewport.ToSharedRef(), bShowViewportStats);
 	}
 
 	return SNullWidget::NullWidget;

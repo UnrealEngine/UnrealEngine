@@ -28,7 +28,7 @@ public:
 	virtual bool IsViewModeSupported(EViewModeIndex ViewModeIndex) const override;
 
 private:
-	TSharedPtr<SMaterialEditor3DPreviewViewport> MaterialEditorViewportPtr;
+	TWeakPtr<SMaterialEditor3DPreviewViewport> MaterialEditorViewportPtr;
 };
 
 ///////////////////////////////////////////////////////////
