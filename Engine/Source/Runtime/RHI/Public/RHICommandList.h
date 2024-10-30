@@ -829,10 +829,18 @@ public:
 	FORCEINLINE void UpdateStreamSourceSlot(FRHIStreamSourceSlot* StreamSourceSlotRHI, FRHIBuffer* BufferRHI)
 	{
 		check(StreamSourceSlotRHI);
-		EnqueueLambda([this, StreamSourceSlotRHI, BufferRHI] (FRHICommandListBase&)
+		if (Bypass())
 		{
 			StreamSourceSlotRHI->Buffer = BufferRHI;
-		});
+		}
+		else
+		{
+			EnqueueLambda([this, StreamSourceSlotRHI, BufferRHI] (FRHICommandListBase&)
+			{
+				StreamSourceSlotRHI->Buffer = BufferRHI;
+			});
+			RHIThreadFence(true);
+		}
 	}
 
 	FORCEINLINE void UpdateTexture2D(FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
