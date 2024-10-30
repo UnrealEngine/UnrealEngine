@@ -20,6 +20,7 @@ public class Niagara : ModuleRules
                 "Json",
                 "JsonUtilities",
                 "Landscape",
+                "Projects",
                 "Renderer",
                 "SignalProcessing",
                 "TimeManagement",

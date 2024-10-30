@@ -445,14 +445,7 @@ const UNiagaraClipboardFunctionInput* CreateLocalValue(UObject* InOuter, FName I
 
 FNiagaraTypeDefinition UNiagaraClipboardEditorScriptingUtilities::GetRegisteredTypeDefinitionByName(FName InTypeName)
 {
-	for (const FNiagaraTypeDefinition& RegisteredType : FNiagaraTypeRegistry::GetRegisteredTypes())
-	{
-		if (RegisteredType.GetFName() == InTypeName)
-		{
-			return RegisteredType;
-		}
-	}
-	return FNiagaraTypeDefinition();
+	return FNiagaraTypeRegistry::GetRegisteredTypeByName(InTypeName).Get(FNiagaraTypeDefinition());
 }
 
 UNiagaraClipboardFunctionInput* UNiagaraClipboardEditorScriptingUtilities::CreateFloatLocalValueInput(UObject* InOuter, FName InInputName, bool bInHasEditCondition, bool bInEditConditionValue, float InFloatValue)

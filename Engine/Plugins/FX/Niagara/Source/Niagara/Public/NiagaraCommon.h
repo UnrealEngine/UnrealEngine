@@ -14,6 +14,7 @@
 #include "NiagaraScalabilityState.h"
 #include "NiagaraTickBehaviorEnum.h"
 #include "NiagaraTypes.h"
+#include "NiagaraTypeRegistry.h"
 #include "NiagaraCore.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
