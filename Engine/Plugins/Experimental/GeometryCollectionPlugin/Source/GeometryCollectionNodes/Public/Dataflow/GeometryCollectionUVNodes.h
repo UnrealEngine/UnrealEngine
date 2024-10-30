@@ -61,7 +61,7 @@ private:
 
 	/** Gutter Size in pixels for a 4096x4096 reference resolution */
 	UPROPERTY(EditAnywhere, Category = Options)
-	int32 GutterSize;
+	int32 GutterSize = 1;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
