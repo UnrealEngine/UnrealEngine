@@ -69,6 +69,7 @@ FPerforceSourceControlProvider::FPerforceSourceControlProvider()
 	, InitialSettings(FSourceControlInitSettings::EBehavior::OverrideExisting, FSourceControlInitSettings::ECmdLineFlags::ReadAll)
 	, OwnerName(TEXT("Default"))
 	, bServerAvailable(false)
+	, bIsWorkspaceValidForProject(true)
 	, bLoginError(false)
 	, PersistentConnection(nullptr)
 {
@@ -82,6 +83,7 @@ FPerforceSourceControlProvider::FPerforceSourceControlProvider(const FStringView
 	, InitialSettings(InInitialSettings)
 	, OwnerName(InOwnerName)
 	, bServerAvailable(false)
+	, bIsWorkspaceValidForProject(true)
 	, bLoginError(false)
 	, PersistentConnection(nullptr)
 {
@@ -213,7 +215,7 @@ bool FPerforceSourceControlProvider::IsEnabled() const
 
 bool FPerforceSourceControlProvider::IsAvailable() const
 {
-	return bServerAvailable && !IsLoginError();
+	return bServerAvailable && !IsLoginError() && bIsWorkspaceValidForProject;
 }
 
 bool FPerforceSourceControlProvider::EstablishPersistentConnection(FSourceControlResultInfo* OutResultInfo)
@@ -368,6 +370,11 @@ void FPerforceSourceControlProvider::SetLastErrors(const TArray<FText>& InErrors
 bool FPerforceSourceControlProvider::IsLoginError() const
 {
 	return bLoginError;
+}
+
+void FPerforceSourceControlProvider::SetIsWorkspaceValidForProject(const bool bInIsWorkspaceValidForProject)
+{
+	bIsWorkspaceValidForProject = bInIsWorkspaceValidForProject;
 }
 
 TArray<FText> FPerforceSourceControlProvider::GetLastErrors() const

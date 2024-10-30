@@ -78,6 +78,9 @@ public:
 	/** Did most recent command generate a login error */
 	bool IsLoginError() const;
 
+	/** Sets whether or not the current workspace maps to the current project directory */
+	void SetIsWorkspaceValidForProject(const bool bInIsWorkspaceValidForProject);
+
 	/** Get list of error messages that occurred after last perforce command */
 	TArray<FText> GetLastErrors() const;
 
@@ -174,6 +177,9 @@ private:
 
 	/** Indicates if source control integration is available or not. */
 	bool bServerAvailable;
+
+	/** Whether or not the current workspace maps to the current project directory; this is true unless explicitly cleared */
+	TAtomic<bool> bIsWorkspaceValidForProject;
 
 	/** Saw login error when running last command. */
 	TAtomic<bool> bLoginError;

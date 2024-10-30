@@ -221,6 +221,13 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 
 void FSourceControlModule::OnSourceControlDialogClosed(const TSharedRef<SWindow>& InWindow)
 {
+#if SOURCE_CONTROL_WITH_SLATE
+	if (!SourceControlLoginPtr->IsConnected())
+	{
+		SetProvider("None");
+	}
+#endif
+	
 	SourceControlLoginWindowPtr = NULL;
 	SourceControlLoginPtr = NULL;
 	--TemporarilyDisabledCount;

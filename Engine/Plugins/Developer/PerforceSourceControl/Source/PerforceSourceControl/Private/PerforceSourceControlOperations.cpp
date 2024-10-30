@@ -433,9 +433,9 @@ bool FPerforceConnectWorker::Execute(FPerforceSourceControlCommand& InCommand)
 		// Running FConnect for perforce does not actually connect to the server but
 		// validates that the clientspec for the connection is correct and working.
 		// So if the connection does not have a valid clientspec then we might as well
-		// early out at this point and return true.
+		// early out at this point and return false.
 
-		InCommand.bCommandSuccessful = true;
+		InCommand.bCommandSuccessful = false;
 		return InCommand.bCommandSuccessful;
 	}
 
@@ -468,6 +468,8 @@ bool FPerforceConnectWorker::Execute(FPerforceSourceControlCommand& InCommand)
 				TSharedRef<FConnect, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FConnect>(InCommand.Operation);
 				Operation->SetErrorText(Notification);
 			}
+			
+			GetSCCProvider().SetIsWorkspaceValidForProject(InCommand.bCommandSuccessful);
 		}
 
 		if(InCommand.bCommandSuccessful)
