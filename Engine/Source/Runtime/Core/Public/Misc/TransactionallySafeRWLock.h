@@ -169,6 +169,11 @@ struct FTransactionallySafeRWLockDefinition
 		}
 	}
 
+	bool TryWriteLock()
+	{
+		return false;
+	}
+
 private:
 	UE_NONCOPYABLE(FTransactionallySafeRWLockDefinition)
 
