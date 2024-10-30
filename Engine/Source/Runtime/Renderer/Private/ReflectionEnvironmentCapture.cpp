@@ -518,7 +518,7 @@ void CaptureSceneToScratchCubemap(
 
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
 
-	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CubeMapCapture"), ERDGBuilderFlags::Parallel);
+	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CubeMapCapture"), ERDGBuilderFlags::Parallel, SceneRenderer->ShaderPlatform);
 
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "CubeMapCapture");

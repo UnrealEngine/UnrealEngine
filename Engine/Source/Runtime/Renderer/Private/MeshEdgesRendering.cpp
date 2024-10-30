@@ -278,7 +278,7 @@ void RenderMeshEdges_RenderThread(
 
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
 
-	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("MeshEdges"), ERDGBuilderFlags::Parallel);
+	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("MeshEdges"), ERDGBuilderFlags::Parallel, SceneRenderer->ShaderPlatform);
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "RenderMeshEdges_RenderThread");
 

@@ -225,20 +225,20 @@ FORCEINLINE bool IsImmediateMode()
 	return GRDGImmediateMode != 0;
 }
 
-FORCEINLINE bool IsRenderPassMergeEnabled()
+FORCEINLINE bool IsRenderPassMergeEnabled(EShaderPlatform ShaderPlatform)
 {
-	return GRDGMergeRenderPasses != 0 && !IsImmediateMode() && FDataDrivenShaderPlatformInfo::IsValid(GMaxRHIShaderPlatform) && RHIHasTiledGPU(GMaxRHIShaderPlatform) && !GRDGDebugFlushGPU;
+	return GRDGMergeRenderPasses != 0 && !IsImmediateMode() && FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && RHIHasTiledGPU(ShaderPlatform) && !GRDGDebugFlushGPU;
 }
 
-FORCEINLINE bool IsAsyncComputeSupported()
+FORCEINLINE bool IsAsyncComputeSupported(EShaderPlatform ShaderPlatform)
 {
 	// Render pass merging and async compute are mutually exclusive since they are mutually dependent on each other (i.e. we can't
 	// merge render passes that involve async compute fences, since transitions would be relocated to the ends of the merged region).
-	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled() && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess && !GTriggerGPUProfile;
+	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled(ShaderPlatform) && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess && !GTriggerGPUProfile;
 }
 
-extern bool IsParallelExecuteEnabled();
-extern bool IsParallelSetupEnabled();
+extern bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform);
+extern bool IsParallelSetupEnabled(EShaderPlatform ShaderPlatform);
 extern bool IsExtendedLifetimeResource(FRDGViewableResource* Resource);
 
 inline bool IsAsyncComputeTransientAliasingEnabled()

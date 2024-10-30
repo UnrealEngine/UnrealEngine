@@ -262,7 +262,7 @@ FAutoConsoleVariableSink CVarRDGAsyncComputeSink(FConsoleCommandDelegate::Create
 		GRDGAsyncCompute = 0;
 	}
 
-	if (!IsAsyncComputeSupported())
+	if (!IsAsyncComputeSupported(GMaxRHIShaderPlatform))
 	{
 		GRDGAsyncCompute = 0;
 	}
@@ -621,7 +621,7 @@ void ShutdownRenderGraph()
 	FRDGBuilder::WaitForAsyncDeleteTask();
 }
 
-bool IsParallelExecuteEnabled()
+bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform)
 {
 	return GRDGParallelExecute > 0
 		&& !GRHICommandList.Bypass()
@@ -629,9 +629,9 @@ bool IsParallelExecuteEnabled()
 		&& !GRDGDebug
 		&& !GRDGDebugFlushGPU
 		&& !GRDGTransitionLog
-		&& !IsMobilePlatform(GMaxRHIShaderPlatform)
-		&& !IsOpenGLPlatform(GMaxRHIShaderPlatform)
-		&& !IsVulkanMobileSM5Platform(GMaxRHIShaderPlatform)
+		&& !IsMobilePlatform(ShaderPlatform)
+		&& !IsOpenGLPlatform(ShaderPlatform)
+		&& !IsVulkanMobileSM5Platform(ShaderPlatform)
 		&& GRHISupportsMultithreadedShaderCreation
 #if WITH_DUMPGPU
 		&& !UE::RenderCore::DumpGPU::IsDumpingFrame()
@@ -641,16 +641,16 @@ bool IsParallelExecuteEnabled()
 		;
 }
 
-bool IsParallelSetupEnabled()
+bool IsParallelSetupEnabled(EShaderPlatform ShaderPlatform)
 {
 	return GRDGParallelSetup > 0
 		&& !GRHICommandList.Bypass()
 		&& !IsImmediateMode()
 		&& !GRDGDebug
 		&& !GRDGTransitionLog
-		&& !IsMobilePlatform(GMaxRHIShaderPlatform)
-		&& !IsOpenGLPlatform(GMaxRHIShaderPlatform)
-		&& !IsVulkanMobileSM5Platform(GMaxRHIShaderPlatform)
+		&& !IsMobilePlatform(ShaderPlatform)
+		&& !IsOpenGLPlatform(ShaderPlatform)
+		&& !IsVulkanMobileSM5Platform(ShaderPlatform)
 		&& GRHISupportsMultithreadedShaderCreation
 #if WITH_DUMPGPU
 		&& !UE::RenderCore::DumpGPU::IsDumpingFrame()

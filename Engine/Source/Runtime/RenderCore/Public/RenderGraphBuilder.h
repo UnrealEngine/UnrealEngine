@@ -78,7 +78,7 @@ class FRDGBuilder
 	FRDGAllocatorScope RootAllocatorScope;
 
 public:
-	RENDERCORE_API FRDGBuilder(FRHICommandListImmediate& RHICmdList, FRDGEventName Name = {}, ERDGBuilderFlags Flags = ERDGBuilderFlags::None);
+	RENDERCORE_API FRDGBuilder(FRHICommandListImmediate& RHICmdList, FRDGEventName Name = {}, ERDGBuilderFlags Flags = ERDGBuilderFlags::None, EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform);
 	FRDGBuilder(const FRDGBuilder&) = delete;
 	RENDERCORE_API ~FRDGBuilder();
 
@@ -480,13 +480,16 @@ private:
 	FRDGPass* ProloguePass = nullptr;
 	FRDGPass* EpiloguePass = nullptr;
 
+	bool bSupportsAsyncCompute = false;
+	bool bSupportsRenderPassMerge = false;
+
 	uint32 AsyncComputePassCount = 0;
 	uint32 RasterPassCount = 0;
 
 	/** Tracks dispatch passes that need to launch tasks. */
 	TArray<FRDGDispatchPass*, FRDGArrayAllocator> DispatchPasses;
 
-	static RENDERCORE_API ERDGPassFlags OverridePassFlags(const TCHAR* PassName, ERDGPassFlags Flags);
+	RENDERCORE_API ERDGPassFlags OverridePassFlags(const TCHAR* PassName, ERDGPassFlags Flags) const;
 
 	FORCEINLINE FRDGPass* GetProloguePass() const
 	{
