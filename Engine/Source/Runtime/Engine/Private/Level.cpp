@@ -528,14 +528,6 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 {
 	OnCleanupLevel.Broadcast();
 
-	if (bCleanupResources)
-	{
-		if (UWorldPartition* WorldPartition = GetWorldPartition(); WorldPartition && WorldPartition->IsInitialized())
-		{
-			WorldPartition->Uninitialize();
-		}
-	}
-
 	bool bTrashPackage = !ULevelStreaming::ShouldReuseUnloadedButStillAroundLevels(this);
 #if WITH_EDITOR
 	if (bForcePackageTrashingAtCleanup)

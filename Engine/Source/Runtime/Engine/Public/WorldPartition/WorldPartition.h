@@ -552,6 +552,9 @@ private:
 	bool bShouldCheckEnableStreamingWarning;
 #endif
 
+private:
+	void OnCleanupLevel();
+
 public:
 	UE_DEPRECATED(5.4, "Use GetActorDescContainerInstance")
 	UActorDescContainer* GetActorDescContainer() const { return nullptr; }

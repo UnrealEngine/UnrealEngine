@@ -858,6 +858,15 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	FWorldPartitionEvents::BroadcastWorldPartitionInitialized(World, this);
 }
 
+void UWorldPartition::OnCleanupLevel()
+{
+#if WITH_EDITOR
+	FWorldPartitionLoadingContext::FNull LoadingContext;
+#endif
+
+	Uninitialize();
+}
+
 void UWorldPartition::Uninitialize()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartition::Uninitialize);
@@ -1096,6 +1105,8 @@ void UWorldPartition::RegisterDelegates()
 
 		World->GetSubsystem<UWorldPartitionSubsystem>()->OnStreamingStateUpdated().AddUObject(this, &UWorldPartition::OnStreamingStateUpdated);
 	}
+
+	GetTypedOuter<ULevel>()->OnCleanupLevel.AddUObject(this, &UWorldPartition::OnCleanupLevel);
 }
 
 void UWorldPartition::UnregisterDelegates()
@@ -1147,6 +1158,8 @@ void UWorldPartition::UnregisterDelegates()
 
 		World->GetSubsystem<UWorldPartitionSubsystem>()->OnStreamingStateUpdated().RemoveAll(this);
 	}
+
+	GetTypedOuter<ULevel>()->OnCleanupLevel.RemoveAll(this);
 }
 
 #if !UE_BUILD_SHIPPING

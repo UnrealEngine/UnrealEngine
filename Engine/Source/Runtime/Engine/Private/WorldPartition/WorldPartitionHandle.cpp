@@ -77,14 +77,18 @@ void FWorldPartitionLoadingContext::UnloadAndUnregisterActor(FWorldPartitionActo
 */
 FWorldPartitionLoadingContext::IContext::IContext()
 {
-	check(ActiveContext == &DefaultContext);
-	ActiveContext = this;
+	if (ActiveContext == &DefaultContext)
+	{
+		ActiveContext = this;
+	}
 }
 
 FWorldPartitionLoadingContext::IContext::~IContext()
 {
-	check(ActiveContext == this);
-	ActiveContext = &DefaultContext;
+	if (ActiveContext == this)
+	{
+		ActiveContext = &DefaultContext;
+	}
 }
 
 /**

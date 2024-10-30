@@ -671,6 +671,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FLevelTransformEvent, const FTransform&);
 	FLevelTransformEvent OnApplyLevelTransform;
 
+	// Event on level cleanup
 	DECLARE_MULTICAST_DELEGATE(FLevelCleanupEvent);
 	FLevelCleanupEvent OnCleanupLevel;
 
