@@ -873,7 +873,7 @@ UPCGComputeGraph* FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			if (!UpstreamDI)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Encountered missing data interface, skipping."))
+				UE_LOG(LogPCG, Warning, TEXT("Failed to find data interface associated with pin '%s'."), *Input.UpstreamPin->Label.ToString());
 				continue;
 			}
 
@@ -900,8 +900,9 @@ UPCGComputeGraph* FPCGGraphCompilerGPU::CompileComputeGraph(
 			}
 
 			UPCGComputeDataInterface** FoundDI = OutputPinDataInterfaces.Find({ TaskId, OutputPinProperties.Label });
-			if (!ensure(FoundDI) || !ensure(*FoundDI))
+			if (!FoundDI || !*FoundDI)
 			{
+				UE_LOG(LogPCG, Warning, TEXT("Failed to find data interface associated with pin '%s'."), *OutputPinProperties.Label.ToString());
 				continue;
 			}
 
@@ -936,8 +937,9 @@ UPCGComputeGraph* FPCGGraphCompilerGPU::CompileComputeGraph(
 
 					// DIs for output pins should have all been created.
 					UPCGComputeDataInterface** FoundOutputDI = OutputPinDataInterfaces.Find({ TaskId, OutputPinLabel });
-					if (!ensure(FoundOutputDI) || !ensure(*FoundOutputDI))
+					if (!FoundOutputDI || !*FoundOutputDI)
 					{
+						UE_LOG(LogPCG, Warning, TEXT("Failed to find data interface associated with pin '%s'."), *OutputPinLabel.ToString());
 						continue;
 					}
 
