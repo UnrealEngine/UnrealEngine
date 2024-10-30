@@ -37,6 +37,7 @@
 uint MeshPassIndex;
 uint MinSupportedWaveSize;
 uint MaxVisiblePatches;
+uint MaxClusterIndirections;
 
 RWStructuredBuffer<FNaniteRasterBinMeta> OutRasterBinMeta;
 RWStructuredBuffer<uint> OutDepthBuckets;
@@ -166,35 +167,53 @@ void RasterBinFinalize(uint RasterBinIndex : SV_DispatchThreadID)
 {
 	if (RasterBinIndex < RasterBinCount)
 	{
-		uint Offset = (RasterBinIndex * NANITE_RASTERIZER_ARG_COUNT);
+		const uint Offset			= (RasterBinIndex * NANITE_RASTERIZER_ARG_COUNT);
+		const uint HWCounterIndex	= GetHWClusterCounterIndex(RenderFlags);
+
+		const uint BinOffset = GetRasterBinOffset(RasterBinIndex);
+
+		const uint SWClusterCount = OutRasterBinArgsSWHW[Offset + 0u];
+		const uint HWClusterCount = OutRasterBinArgsSWHW[Offset + HWCounterIndex];
+
+		const uint ClampedSWClusterCount = min(BinOffset + SWClusterCount, MaxClusterIndirections) - min(BinOffset, MaxClusterIndirections);
+		const uint ClampedHWClusterCount = min(BinOffset + SWClusterCount + HWClusterCount, MaxClusterIndirections) - min(BinOffset + SWClusterCount, MaxClusterIndirections);
+
+		OutRasterBinMeta[RasterBinIndex].BinSWCount = ClampedSWClusterCount;
+		OutRasterBinMeta[RasterBinIndex].BinHWCount = ClampedHWClusterCount;
+
+		OutRasterBinArgsSWHW[Offset + 0u]			= ClampedSWClusterCount;
+		
+		const bool bMeshShader = (RenderFlags & NANITE_RENDER_FLAG_MESH_SHADER) != 0;
+
 		BRANCH
-		if (RenderFlags & NANITE_RENDER_FLAG_MESH_SHADER)
+		if (FinalizeMode == 0 && bMeshShader) // Wrapping
 		{
-			const uint ClusterCount = OutRasterBinArgsSWHW[Offset + 4u]; // HW: ThreadGroupCountX
+		#if !PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
+			// Need to span the launch size across X,Y,Z so any single dimension does not exceed the 64k
+			// limit as per https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html#dispatchmesh-api
+			// The product of X*Y*Z can be 2^22, so we convert 1D->3D->1D to work around this limitation.
+			const uint DimensionLimit = (1u << 16u) - 1u;
 
-			BRANCH
-			if (FinalizeMode == 0) // Wrapping
-			{
-			#if !PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
-				// Need to span the launch size across X,Y,Z so any single dimension does not exceed the 64k
-				// limit as per https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html#dispatchmesh-api
-				// The product of X*Y*Z can be 2^22, so we convert 1D->3D->1D to work around this limitation.
-				const uint DimensionLimit = (1u << 16u) - 1u;
+			const uint3 GroupCount = GetGroupCountWrapped(ClampedHWClusterCount, DimensionLimit.xx);
 
-				const uint3 GroupCount = GetGroupCountWrapped(ClusterCount, DimensionLimit.xx);
-
-				// HW: ThreadGroupCountXYZ
-				OutRasterBinArgsSWHW[Offset + 4u] = GroupCount.x;
-				OutRasterBinArgsSWHW[Offset + 5u] = GroupCount.y;
-				OutRasterBinArgsSWHW[Offset + 6u] = GroupCount.z;
-			#endif
-			}
-			else if (FinalizeMode == 1) // VK_NV_mesh_shader
-			{
-				// VK_NV_mesh_shader draw indirect command (count, first, <unused>)
-				// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDrawMeshTasksIndirectCommandNV.html
-				OutRasterBinArgsSWHW[Offset + 5u] = 0u;
-			}
+			// HW: ThreadGroupCountXYZ
+			OutRasterBinArgsSWHW[Offset + 4u] = GroupCount.x;
+			OutRasterBinArgsSWHW[Offset + 5u] = GroupCount.y;
+			OutRasterBinArgsSWHW[Offset + 6u] = GroupCount.z;
+		#else
+			OutRasterBinArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
+		#endif
+		}
+		else if (FinalizeMode == 1 && bMeshShader) // VK_NV_mesh_shader
+		{
+			// VK_NV_mesh_shader draw indirect command (count, first, <unused>)
+			// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDrawMeshTasksIndirectCommandNV.html
+			OutRasterBinArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
+			OutRasterBinArgsSWHW[Offset + 5u] = 0u;
+		}
+		else
+		{
+			OutRasterBinArgsSWHW[Offset + HWCounterIndex] = ClampedHWClusterCount;
 		}
 	}
 }
@@ -417,6 +436,10 @@ void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint
 	IncrementRasterBinCount(RasterBin, bSoftware, BatchCount, FlatDepthBucket);
 #elif RASTER_BIN_SCATTER
 	const uint BinClusterMapping = AllocateRasterBinCluster(RasterBin, bSoftware, BatchCount, FlatDepthBucket);
+
+	// Trim any overflow exports
+	BatchCount = min(BinClusterMapping + BatchCount, MaxClusterIndirections) - min(BinClusterMapping, MaxClusterIndirections);
+
 	for (uint BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 	{
 		if (bUseBatch)

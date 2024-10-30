@@ -1277,6 +1277,7 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, MeshPassIndex)
 		SHADER_PARAMETER(uint32, MinSupportedWaveSize)
 		SHADER_PARAMETER(uint32, MaxVisiblePatches)
+		SHADER_PARAMETER(uint32, MaxClusterIndirections)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1380,10 +1381,12 @@ class FRasterBinFinalize_CS : public FNaniteGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutRasterBinArgsSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>, OutRasterBinMeta)
 
 		SHADER_PARAMETER(uint32, RasterBinCount)
 		SHADER_PARAMETER(uint32, FinalizeMode)
 		SHADER_PARAMETER(uint32, RenderFlags)
+		SHADER_PARAMETER(uint32, MaxClusterIndirections)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -4480,6 +4483,7 @@ FBinningData FRenderer::AddPass_Binning(
 		PassParameters->MaxPatchesPerGroup = GetMaxPatchesPerGroup();
 		PassParameters->MeshPassIndex = MeshPass;
 		PassParameters->MinSupportedWaveSize = GRHIMinimumWaveSize;
+		PassParameters->MaxClusterIndirections = MaxClusterIndirections;
 
 		// Count SW & HW Clusters
 		{
@@ -4612,16 +4616,19 @@ FBinningData FRenderer::AddPass_Binning(
 		}
 
 		// Finalize Bin Ranges
-		if ((RenderFlags & NANITE_RENDER_FLAG_MESH_SHADER) && HardwarePath != ERasterHardwarePath::MeshShader) // Only run for VK NV or wrapped mesh shader rasterization for now
+		if(VisiblePatches == nullptr)
 		{
-			check(HardwarePath == ERasterHardwarePath::MeshShaderNV || HardwarePath == ERasterHardwarePath::MeshShaderWrapped);
-			const uint32 FinalizeMode = HardwarePath == ERasterHardwarePath::MeshShaderNV ? 1u : 0u;
+			const uint32 FinalizeMode = (HardwarePath == ERasterHardwarePath::MeshShaderWrapped) ? 0u :
+										(HardwarePath == ERasterHardwarePath::MeshShaderNV) ? 1u :
+										2u;
 
 			FRasterBinFinalize_CS::FParameters* FinalizePassParameters = GraphBuilder.AllocParameters<FRasterBinFinalize_CS::FParameters>();
 			FinalizePassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
+			FinalizePassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
 			FinalizePassParameters->RasterBinCount = BinningData.BinCount;
 			FinalizePassParameters->FinalizeMode = FinalizeMode;
 			FinalizePassParameters->RenderFlags = RenderFlags;
+			FinalizePassParameters->MaxClusterIndirections = MaxClusterIndirections;
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinFinalize_CS>();
 			ClearUnusedGraphResources(ComputeShader, FinalizePassParameters);
