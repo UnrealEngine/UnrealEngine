@@ -74,6 +74,20 @@ FName UWorldBookmark::GetWorldNameAssetTag()
 	return NAME_WorldName;
 }
 
+FSoftObjectPath UWorldBookmark::GetWorldFromAssetData(const FAssetData& InAssetData)
+{
+	FSoftObjectPath WorldPath;
+
+	FString WorldAssetName;
+	if (InAssetData.GetTagValue(GetWorldNameAssetTag(), WorldAssetName))
+	{
+		WorldPath = FSoftObjectPath(WorldAssetName);
+		UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldPath);
+	}
+
+	return WorldPath;
+}
+
 void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

@@ -48,6 +48,9 @@ class UWorldBookmark : public UObject
     /** Get the asset registry tag used to store the matching world's name. */
 	static FName GetWorldNameAssetTag();
 
+	/** Get the world associated with a bookmark's asset data. */
+	static FSoftObjectPath GetWorldFromAssetData(const FAssetData& InAssetData);
+
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasEditorState() const
 	{
