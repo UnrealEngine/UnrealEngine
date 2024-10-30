@@ -547,7 +547,6 @@ bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParame
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
-		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -580,7 +579,6 @@ bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParame
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_NodeLifetime -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
-			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph
@@ -758,7 +756,6 @@ bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InP
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
-		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -781,7 +778,6 @@ bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InP
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_TraitStackBinding -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
-			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph
@@ -1261,7 +1257,6 @@ bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& In
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
-		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -1353,7 +1348,6 @@ bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& In
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_TraitSerialization -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
-			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Clear out the node template registry to test registration on load

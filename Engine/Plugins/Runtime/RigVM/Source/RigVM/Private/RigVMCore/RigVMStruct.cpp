@@ -607,12 +607,10 @@ FString FRigVMStruct::ExportToFullyQualifiedText(const FProperty* InMemberProper
 	}
 	else
 	{
-		// Note we pass PPF_Delimited here to correctly escape strings
-		InMemberProperty->ExportTextItem_Direct(DefaultValue, InMemberMemoryPtr, nullptr, nullptr, PPF_Delimited);
+		InMemberProperty->ExportTextItem_Direct(DefaultValue, InMemberMemoryPtr, nullptr, nullptr, PPF_None);
 
 		if (CastField<FNameProperty>(InMemberProperty) != nullptr ||
-			CastField<FStrProperty>(InMemberProperty) != nullptr ||
-			CastField<FTextProperty>(InMemberProperty) != nullptr)
+			CastField<FStrProperty>(InMemberProperty) != nullptr)
 		{
 			if(bUseQuotes)
 			{
@@ -620,14 +618,10 @@ FString FRigVMStruct::ExportToFullyQualifiedText(const FProperty* InMemberProper
 				{
 					DefaultValue = TEXT("\"\"");
 				}
-				else if (DefaultValue[0] != TCHAR('\"') && DefaultValue[DefaultValue.Len() - 1] != TCHAR('\"'))
+				else
 				{
 					DefaultValue = FString::Printf(TEXT("\"%s\""), *DefaultValue);
 				}
-			}
-			else
-			{
-				DefaultValue = DefaultValue.TrimQuotes();
 			}
 		}
 	}
@@ -640,38 +634,26 @@ FString FRigVMStruct::ExportToFullyQualifiedText(const UScriptStruct* InStruct, 
 	check(InStruct);
 	check(InStructMemoryPtr);
 
-	// If a struct has a custom text import/export, we must use its ExportText call rather than going per-property
-	if((InStruct->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) != 0)
+	TArray<FString> FieldValues;
+	for (TFieldIterator<FProperty> It(InStruct); It; ++It)
 	{
-		FInstancedStruct Defaults;
-		Defaults.InitializeAs(InStruct);
-		FString Value;
-		InStruct->ExportText(Value, InStructMemoryPtr, Defaults.GetMemory(), nullptr, PPF_None, nullptr);
-		return Value;
-	}
-	else
-	{
-		TArray<FString> FieldValues;
-		for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+		if(It->HasAnyPropertyFlags(CPF_Transient))
 		{
-			if(It->HasAnyPropertyFlags(CPF_Transient))
-			{
-				continue;
-			}
+			continue;
+		}
 		
-			FString PropertyName = It->GetName();
-			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(InStructMemoryPtr);
-			FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, bUseQuotes);
-			FieldValues.Add(FString::Printf(TEXT("%s=%s"), *PropertyName, *DefaultValue));
-		}
-
-		if (FieldValues.Num() == 0)
-		{
-			return TEXT("()");
-		}
-
-		return FString::Printf(TEXT("(%s)"), *FString::Join(FieldValues, TEXT(",")));
+		FString PropertyName = It->GetName();
+		const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(InStructMemoryPtr);
+		FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, bUseQuotes);
+		FieldValues.Add(FString::Printf(TEXT("%s=%s"), *PropertyName, *DefaultValue));
 	}
+
+	if (FieldValues.Num() == 0)
+	{
+		return TEXT("()");
+	}
+
+	return FString::Printf(TEXT("(%s)"), *FString::Join(FieldValues, TEXT(",")));
 }
 
 FString FRigVMStruct::ExportToFullyQualifiedText(const UScriptStruct* InScriptStruct, const FName& InPropertyName, const uint8* InStructMemoryPointer, bool bUseQuotes) const
@@ -730,32 +712,28 @@ FName FRigVMStruct::GetNextAggregateName(const FName& InLastAggregatePinName) co
 TMap<FName, FString> FRigVMStruct::GetDefaultValues(UScriptStruct* InScriptStruct) const
 {
 	check(InScriptStruct);
-
+	
 	TMap<FName, FString> DefaultValues;
-	// If a struct has a custom text import/export, we cannot extract its property values individually
-	if((InScriptStruct->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) == 0)
+	for (TFieldIterator<FProperty> It(InScriptStruct); It; ++It)
 	{
-		for (TFieldIterator<FProperty> It(InScriptStruct); It; ++It)
+		if(It->HasAnyPropertyFlags(CPF_Transient))
 		{
-			if(It->HasAnyPropertyFlags(CPF_Transient))
-			{
-				continue;
-			}
+			continue;
+		}
 
 #if WITH_EDITOR
-			if(!It->HasMetaData(FRigVMStruct::InputMetaName) &&
-				!It->HasMetaData(FRigVMStruct::OutputMetaName) &&
-				!It->HasMetaData(FRigVMStruct::VisibleMetaName))
-			{
-				continue;
-			}
-#endif
-			
-			const FName PropertyName = It->GetFName();
-			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(this);
-			const FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, false);
-			DefaultValues.Add(PropertyName, DefaultValue);
+		if(!It->HasMetaData(FRigVMStruct::InputMetaName) &&
+			!It->HasMetaData(FRigVMStruct::OutputMetaName) &&
+			!It->HasMetaData(FRigVMStruct::VisibleMetaName))
+		{
+			continue;
 		}
+#endif
+		
+		const FName PropertyName = It->GetFName();
+		const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(this);
+		const FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, false);
+		DefaultValues.Add(PropertyName, DefaultValue);
 	}
 
 	return DefaultValues;

@@ -77,10 +77,6 @@ FRigUnit_AnimNextRunAnimationGraph_Execute()
 		Instance.BindPublicVariables(Hosts);
 	}
 
-	// Propagate delta time
-	FAnimNextExecuteContext& AnimNextExecuteContext = Instance.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
-
 	const UE::AnimNext::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
 
 	// TODO: Currently forcing additive flag to false here

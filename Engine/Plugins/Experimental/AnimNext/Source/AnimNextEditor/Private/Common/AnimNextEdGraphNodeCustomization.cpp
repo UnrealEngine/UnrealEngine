@@ -377,7 +377,7 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 				}
 
 				const FProperty* Property = PinnedPropertyHandle->GetProperty();
-				const FString ValueStr = FRigVMStruct::ExportToFullyQualifiedText(Property, (uint8*)InRawData, false);
+				const FString ValueStr = FRigVMStruct::ExportToFullyQualifiedText(Property, (uint8*)InRawData, true);
 
 				// Transform property path into pin path
 				FString PropertyPath(PinnedPropertyHandle->GetPropertyPath());
@@ -394,10 +394,7 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 				// Prefix node path
 				const FString NodePath = EdGraphNode->GetModelNodePath();
 				PinPath = NodePath + TEXT(".") + PinPath;
-				if(!Controller->SetPinDefaultValue(PinPath, ValueStr))
-				{
-					UE_LOG(LogAnimation, Warning, TEXT("Could not set default value for pin '%s'"), *PinPath);
-				}
+				Controller->SetPinDefaultValue(PinPath, ValueStr);
 
 				return true;
 			});

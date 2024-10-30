@@ -13,8 +13,6 @@
 #include "ScopedTransaction.h"
 #include "RigVMModel/RigVMClient.h"
 #include "ToolMenus.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Module/AnimNextModule_EditorData.h"
@@ -29,11 +27,7 @@ namespace UE::AnimNext::Editor
 
 const FSlateBrush* FAnimNextAssetItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 {
-	const FSoftObjectPath& AssetPath = Export.GetTopLevelAssetPath();
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath);
-	const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(AssetData);
-	return FSlateIconFinder::FindIconForClass(AssetClass).GetIcon();
+	return FAppStyle::GetBrush(TEXT("LevelEditor.Tabs.Outliner"));
 }
 
 void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
@@ -202,26 +196,6 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 					));
 			}
 		}
-
-		AssetSection.AddMenuEntry(
-			"AddFunction",
-			LOCTEXT("AddFunctionLabel", "Add Function"),
-			LOCTEXT("AddFunctionTooltip", "Add a function to this asset"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Function_16x"),
-			FUIAction(
-				FExecuteAction::CreateWeakLambda(WorkspaceItemContext, [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor), EditorData]()
-				{
-					FScopedTransaction Transaction(LOCTEXT("AddFunctionTransaction", "Add Function"));
-					URigVMLibraryNode* NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true);
-
-					// Open the new function's graph
-					if(TSharedPtr<UE::Workspace::IWorkspaceEditor> PinnedWorkspaceEditor = WeakWorkspaceEditor.Pin())
-					{
-						UObject* EditorObject = EditorData->GetEditorObjectForRigVMGraph(NewFunction->GetContainedGraph());
-						PinnedWorkspaceEditor->OpenObjects({EditorObject});
-					}
-				})
-			));
 	}));
 }
 

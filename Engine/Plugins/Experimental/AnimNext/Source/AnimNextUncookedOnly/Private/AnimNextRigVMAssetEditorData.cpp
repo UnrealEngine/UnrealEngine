@@ -267,7 +267,13 @@ void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsConte
 
 	{
 		FRigVMGraphFunctionHeaderArray FunctionExports;
-		UE::AnimNext::UncookedOnly::FUtils::GetAssetFunctions(this, FunctionExports);
+		for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PublicFunctions)
+		{
+			if (FunctionData.CompilationData.IsValid())
+			{
+				FunctionExports.Headers.Add(FunctionData.Header);
+			}
+		}
 
 		FString TagValue;
 		const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
@@ -821,11 +827,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	{
 		FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
 	}
-	else
 #endif
-	{
-		RemoveProgrammaticGraphs(ProgrammaticGraphs);
-	}
 
 #if WITH_EDITOR
 //	RefreshBreakpoints(EditorData);
@@ -835,17 +837,6 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 	{
 		AssetRegistry->AssetUpdateTags(Asset, EAssetRegistryTagsCaller::Fast);
-	}
-}
-
-void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs)
-{
-	FRigVMClient* VMClient = GetRigVMClient();
-	
-	for(URigVMGraph* Graph : InGraphs)
-	{
-		VMClient->RemoveController(Graph);
-		Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	}
 }
 
@@ -1735,12 +1726,6 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
 
 	return NewEntry;
-}
-
-URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bInPrintPythonCommand)
-{
-	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
-	return Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, bInPrintPythonCommand);
 }
 
 bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const

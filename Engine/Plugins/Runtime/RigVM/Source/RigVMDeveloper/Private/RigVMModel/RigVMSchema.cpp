@@ -245,14 +245,6 @@ bool URigVMSchema::ShouldUnfoldStruct(URigVMController* InController, const UStr
 	{
 		return false;
 	}
-	if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct))
-	{
-		// We cannot unfold structs that have native import/exports, as their members may not correspond directly to pins
-		if ((ScriptStruct->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) != 0)
-		{
-			return false;
-		}
-	}
 
 	return true;
 }

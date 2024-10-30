@@ -43,7 +43,6 @@ namespace UE::AnimNext::Editor
 	class FVariableProxyCustomization;
 	struct FPublicVariablesImpl;
 	class SActionMenu;
-	class FCallFunctionSharedDataDetails;
 }
 
 namespace UE::AnimNext::Tests
@@ -130,9 +129,6 @@ public:
 	/** Adds a data interface to this asset */
 	UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	/** Adds a function to this asset */
-	URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bInPrintPythonCommand = true);
-
 	// Find an entry by name
 	UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
 
@@ -181,7 +177,6 @@ protected:
 	friend class UAnimNextDataInterfaceEntry;
 	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
 	friend UE::AnimNext::Editor::SActionMenu;
-	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -438,9 +433,6 @@ protected:
 
 	// Remove an entry to this asset, taking into account external packaging status
 	void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
-
-	// Remove any programmatic graphs generated during compilation and consign them to the transient package
-	void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
 
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)

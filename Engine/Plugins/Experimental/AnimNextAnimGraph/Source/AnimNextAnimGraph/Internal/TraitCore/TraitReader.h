@@ -35,7 +35,7 @@ namespace UE::AnimNext
 			NodeInstanceDataTooLarge,	// Exceeded the maximum node instance data size, @see FNodeInstance::MAXIMUM_NODE_INSTANCE_DATA_SIZE
 		};
 
-		explicit FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, const TArray<FSoftObjectPath>& InGraphReferencedSoftObjects, FArchive& Ar);
+		explicit FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, FArchive& Ar);
 
 		[[nodiscard]] EErrorState ReadGraph(TArray<uint8>& GraphSharedData);
 
@@ -54,8 +54,6 @@ namespace UE::AnimNext
 		// FArchive implementation
 		virtual FArchive& operator<<(UObject*& Obj) override;
 		virtual FArchive& operator<<(FObjectPtr& Obj) override;
-		virtual FArchive& operator<<(FSoftObjectPath& Value) override;
-		virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
 
 	private:
 		// Call first to read the graph shared data
@@ -63,9 +61,6 @@ namespace UE::AnimNext
 
 		// A list of UObject references within the graph
 		const TArray<TObjectPtr<UObject>>& GraphReferencedObjects;
-
-		// A list of soft object references within the graph
-		const TArray<FSoftObjectPath>& GraphReferencedSoftObjects;
 
 		// A list of node handles for each node within the archive
 		TArray<FNodeHandle> NodeHandles;

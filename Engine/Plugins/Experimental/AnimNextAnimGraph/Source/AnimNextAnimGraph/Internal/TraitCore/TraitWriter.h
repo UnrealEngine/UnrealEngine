@@ -10,7 +10,6 @@
 #include "TraitCore/LatentPropertyHandle.h"
 #include "TraitCore/NodeHandle.h"
 #include "TraitCore/NodeTemplateRegistryHandle.h"
-#include "UObject/SoftObjectPath.h"
 
 namespace UE::AnimNext
 {
@@ -64,15 +63,10 @@ namespace UE::AnimNext
 		// Returns the list of referenced UObjects in this graph
 		[[nodiscard]] const TArray<UObject*>& GetGraphReferencedObjects() const;
 
-		// Returns the list of referenced soft objects in this graph
-		[[nodiscard]] const TArray<FSoftObjectPath>& GetGraphReferencedSoftObjects() const;
-
 		// FArchive implementation
 		virtual FArchive& operator<<(UObject*& Obj) override;
 		virtual FArchive& operator<<(FObjectPtr& Obj) override;
-		virtual FArchive& operator<<(FSoftObjectPath& Value) override;
-		virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
-		
+
 	private:
 		struct FNodeMapping
 		{
@@ -94,7 +88,6 @@ namespace UE::AnimNext
 
 		// To track node writing
 		TArray<UObject*> GraphReferencedObjects;
-		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		uint32 NumNodesWritten;
 		bool bIsNodeWriting;
 

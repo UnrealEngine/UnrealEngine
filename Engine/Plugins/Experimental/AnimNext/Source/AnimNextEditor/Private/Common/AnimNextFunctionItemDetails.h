@@ -21,7 +21,6 @@ public:
 	virtual bool ValidateName(const FWorkspaceOutlinerItemExport& Export, const FText& InName, FText& OutErrorMessage) const override;
 	virtual UPackage* GetPackage(const FWorkspaceOutlinerItemExport& Export) const override;
 	virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override;
-	virtual bool HandleSelected(const FToolMenuContext& ToolMenuContext) const override;
 
 	static void RegisterToolMenuExtensions();
 	static void UnregisterToolMenuExtensions();

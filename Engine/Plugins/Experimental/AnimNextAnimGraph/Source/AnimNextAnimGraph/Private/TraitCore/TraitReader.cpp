@@ -12,10 +12,9 @@
 
 namespace UE::AnimNext
 {
-	FTraitReader::FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, const TArray<FSoftObjectPath>& InGraphReferencedSoftObjects, FArchive& Ar)
+	FTraitReader::FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, FArchive& Ar)
 		: FArchiveProxy(Ar)
 		, GraphReferencedObjects(InGraphReferencedObjects)
-		, GraphReferencedSoftObjects(InGraphReferencedSoftObjects)
 	{
 	}
 
@@ -226,44 +225,6 @@ namespace UE::AnimNext
 	FArchive& FTraitReader::operator<<(FObjectPtr& Obj)
 	{
 		return FArchiveUObject::SerializeObjectPtr(*this, Obj);
-	}
-
-	FArchive& FTraitReader::operator<<(FSoftObjectPath& Value)
-	{
-		// Load the object index
-		int32 SoftObjectIndex = INDEX_NONE;
-		*this << SoftObjectIndex;
-
-		if (ensure(GraphReferencedSoftObjects.IsValidIndex(SoftObjectIndex)))
-		{
-			Value = GraphReferencedSoftObjects[SoftObjectIndex];
-		}
-		else
-		{
-			// Something went wrong, the reference list must have gotten out of sync which shouldn't happen
-			Value.Reset();
-		}
-
-		return *this;
-	}
-
-	FArchive& FTraitReader::operator<<(FSoftObjectPtr& Value)
-	{
-		// Load the object index
-		int32 SoftObjectIndex = INDEX_NONE;
-		*this << SoftObjectIndex;
-
-		if (ensure(GraphReferencedSoftObjects.IsValidIndex(SoftObjectIndex)))
-		{
-			Value = FSoftObjectPtr(GraphReferencedSoftObjects[SoftObjectIndex]);
-		}
-		else
-		{
-			// Something went wrong, the reference list must have gotten out of sync which shouldn't happen
-			Value.Reset();
-		}
-
-		return *this;
 	}
 
 	FNodeHandle FTraitReader::ResolveNodeHandle(FNodeHandle NodeHandle) const
