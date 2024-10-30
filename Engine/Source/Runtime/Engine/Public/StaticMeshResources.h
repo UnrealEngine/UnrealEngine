@@ -31,6 +31,7 @@
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexDataInterface.h"
 #include "Rendering/NaniteInterface.h"
+#include "Rendering/RayTracingStreamableAsset.h"
 #include "RenderTransform.h"
 #include "Templates/UniquePtr.h"
 #include "Serialization/BulkData.h"
@@ -687,7 +688,7 @@ struct FStaticMeshVertexFactories
 using FStaticMeshLODResourcesArray = TIndirectArray<FStaticMeshLODResources>;
 using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 
-struct FStaticMeshRayTracingProxyLOD
+struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 {
 	FRayTracingGeometry* RayTracingGeometry = nullptr;
 
@@ -697,20 +698,24 @@ struct FStaticMeshRayTracingProxyLOD
 	FRawStaticIndexBuffer* IndexBuffer = nullptr;
 
 	FByteBulkData StreamableData;
+	uint32 BuffersSize = 0;
+	uint32 OfflineBVHOffset = 0;
+	uint32 OfflineBVHSize = 0;
 
 	bool bOwnsRayTracingGeometry : 1 = true;
 	bool bOwnsBuffers : 1 = true;
 	bool bBuffersInlined : 1 = false;
 
-	ENGINE_API ~FStaticMeshRayTracingProxyLOD();
+	ENGINE_API virtual ~FStaticMeshRayTracingProxyLOD();
 
 	void InitResources(UStaticMesh* Owner, int32 LODIndex);
 	void ReleaseResources();
 
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Index);
 
-	uint32 SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags);
-	void SerializeBuffersMetaData(FArchive& Ar);
+	void SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags);
+	void SerializeRayTracingGeometry(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags);
+	void SerializeMetaData(FArchive& Ar);
 
 	/** Discard loaded data. Used when a streaming request is cancelled */
 	void DiscardCPUData();
@@ -718,6 +723,12 @@ struct FStaticMeshRayTracingProxyLOD
 #if RHI_RAYTRACING
 	void SetupRayTracingGeometryInitializer(FRayTracingGeometryInitializer& Initializer, const FDebugName& DebugName, const FName& OwnerName) const;
 #endif // RHI_RAYTRACING
+
+	// FRayTracingStreamableAsset
+	ENGINE_API virtual uint32 GetRequestSize() const override;
+	ENGINE_API virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer) override;
+	ENGINE_API virtual void InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData) override;
+	ENGINE_API virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 };
 
 using FStaticMeshRayTracingProxyLODArray = TIndirectArray<FStaticMeshRayTracingProxyLOD>;

@@ -81,6 +81,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Streaming/StaticMeshUpdate.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMesh)
 
@@ -1621,10 +1622,10 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 	if (bOwnsBuffers)
 	{
 		BeginInitResource(OwnerName, IndexBuffer);
+
 		BeginInitResource(OwnerName, &VertexBuffers->StaticMeshVertexBuffer);
 		BeginInitResource(OwnerName, &VertexBuffers->PositionVertexBuffer);
-
-		// todo: support ColorVertexBuffer
+		BeginInitResource(OwnerName, &VertexBuffers->ColorVertexBuffer);
 	}
 
 	if (Parent && !Parent->bSupportRayTracing)
@@ -1635,6 +1636,14 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr && bOwnsRayTracingGeometry)
 	{
+		if(RayTracingGeometry->RawDataHeader.IsValid())
+		{
+			FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(RayTracingGeometry->RawDataHeader);
+
+			OfflineBVHOffset += OfflineMetadata.SerializedOffset;
+			OfflineBVHSize = OfflineMetadata.SerializedSize;
+		}
+
 		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
 			[this, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
 			{
@@ -1722,32 +1731,36 @@ void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int3
 		RayTracingGeometry = new FRayTracingGeometry();
 	}
 
+	// TODO: Support DDC streaming in editor
+	bool bTmpBuffersInlined = !Ar.IsCooking();
+	Ar << bTmpBuffersInlined;
+	bBuffersInlined = bTmpBuffersInlined;
+
 	if (bBuffersInlined)
 	{
-		SerializeBuffersMetaData(Ar);
 		SerializeBuffers(Ar, OwnerStaticMesh, 0);
+		SerializeRayTracingGeometry(Ar, OwnerStaticMesh, 0);
+		SerializeMetaData(Ar);
 	}
 	else
 	{
-		SerializeBuffersMetaData(Ar);
-
 #if WITH_EDITOR
-		// Serialize buffers to FByteBulkData when saving to DDC
-		// (don't need to do it again when cooking)
-		if (Ar.IsSaving() && !Ar.IsCooking())
+		if (Ar.IsSaving())
 		{
+			checkf(Ar.IsCooking(), TEXT("Only expected to serialize buffers to FByteBulkData when cooking."));
+
 			TArray<uint8> TmpBuff;
-			uint32 BuffersSize = 0;
 
 			{
 				FMemoryWriter MemWriter(TmpBuff, /*bIsPersistent=*/ true);
 				MemWriter.SetSavePackageData(Ar.GetSavePackageData());
 				MemWriter.SetByteSwapping(Ar.IsByteSwapping());
 
-				BuffersSize = SerializeBuffers(MemWriter, OwnerStaticMesh, 0);
+				SerializeBuffers(MemWriter, OwnerStaticMesh, 0);
+				SerializeRayTracingGeometry(MemWriter, OwnerStaticMesh, 0);
 			}
 
-			if(BuffersSize > 0)
+			if(!TmpBuff.IsEmpty())
 			{
 				StreamableData.Lock(LOCK_READ_WRITE);
 
@@ -1761,45 +1774,68 @@ void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int3
 #endif
 		
 		StreamableData.Serialize(Ar, Owner, Index);
+
+		SerializeMetaData(Ar);
 	}
 }
 
-uint32 FStaticMeshRayTracingProxyLOD::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags)
+void FStaticMeshRayTracingProxyLOD::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags)
 {
-	uint32 OutSize = 0;
-
 	if (bOwnsBuffers)
 	{
+		const int64 BeforeOffset = Ar.Tell();
+
 		VertexBuffers->PositionVertexBuffer.Serialize(Ar, false);
 		VertexBuffers->StaticMeshVertexBuffer.Serialize(Ar, false);
 		VertexBuffers->ColorVertexBuffer.Serialize(Ar, false);
 
 		IndexBuffer->Serialize(Ar, false);
 
-		OutSize += VertexBuffers->PositionVertexBuffer.GetNumVertices() * VertexBuffers->PositionVertexBuffer.GetStride();
-		OutSize += VertexBuffers->StaticMeshVertexBuffer.GetResourceSize();
-		OutSize += VertexBuffers->ColorVertexBuffer.GetNumVertices() * VertexBuffers->ColorVertexBuffer.GetStride();
+		const int64 AfterOffset = Ar.Tell();
 
-		OutSize += IndexBuffer->GetIndexDataSize();
+		if (Ar.IsSaving())
+		{
+			BuffersSize = AfterOffset - BeforeOffset;
+		}
 	}
-
-	if (bOwnsRayTracingGeometry)
-	{
-		const uint32 RawDataSize = RayTracingGeometry->RawData.Num() * RayTracingGeometry->RawData.GetTypeSize();
-
-		// serialize RawData as a memory blob to be able to stream-in specific chunks based on FRayTracingAccelerationStructureOfflineMetadata
-		Ar.Serialize(RayTracingGeometry->RawData.GetData(), RawDataSize);
-
-		OutSize += RawDataSize;
-	}
-
-	return OutSize;
 }
 
-void FStaticMeshRayTracingProxyLOD::SerializeBuffersMetaData(FArchive& Ar)
+void FStaticMeshRayTracingProxyLOD::SerializeRayTracingGeometry(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags)
+{
+	if (bOwnsRayTracingGeometry)
+	{
+		// logic similar to TArray::BulkSerialize(...)
+		// but want to track specific offset of RawData to be able to stream-in specific chunks based on FRayTracingAccelerationStructureOfflineMetadata
+
+		uint32 RawDataNum = RayTracingGeometry->RawData.Num();
+		Ar << RawDataNum;
+
+		if (Ar.IsLoading())
+		{
+			RayTracingGeometry->RawData.Empty(RawDataNum);
+			RayTracingGeometry->RawData.AddUninitialized(RawDataNum);
+		}
+
+		const int64 BeforeOffset = Ar.Tell();
+
+		Ar.Serialize(RayTracingGeometry->RawData.GetData(), RawDataNum * RayTracingGeometry->RawData.GetTypeSize());
+
+		const int64 AfterOffset = Ar.Tell();
+
+		if (Ar.IsSaving())
+		{
+			OfflineBVHOffset = BeforeOffset;
+			OfflineBVHSize = AfterOffset - BeforeOffset;
+		}
+	}
+}
+
+void FStaticMeshRayTracingProxyLOD::SerializeMetaData(FArchive& Ar)
 {
 	if (bOwnsBuffers)
 	{
+		Ar << BuffersSize;
+
 		VertexBuffers->PositionVertexBuffer.SerializeMetaData(Ar);
 		VertexBuffers->StaticMeshVertexBuffer.SerializeMetaData(Ar);
 		VertexBuffers->ColorVertexBuffer.SerializeMetaData(Ar);
@@ -1809,7 +1845,135 @@ void FStaticMeshRayTracingProxyLOD::SerializeBuffersMetaData(FArchive& Ar)
 
 	if (bOwnsRayTracingGeometry)
 	{
+		Ar << OfflineBVHOffset;
+		Ar << OfflineBVHSize;
+
 		Ar << RayTracingGeometry->RawDataHeader;
+	}
+}
+
+uint32 FStaticMeshRayTracingProxyLOD::GetRequestSize() const
+{
+	const uint32 RequestSize = BuffersSize + OfflineBVHSize;
+	check(RequestSize < StreamableData.GetBulkDataSize());
+	return RequestSize;
+}
+
+void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer)
+{
+	checkf(!StreamableData.IsBulkDataLoaded(), TEXT("Bulk data should not be loaded yet!"));
+	checkf(StreamableData.CanLoadFromDisk(), TEXT("Bulk data is not loaded and cannot be loaded from disk!"));
+	check(!StreamableData.IsStoredCompressedOnDisk()); // We do not support compressed Bulkdata for this system. Limitation of the streaming request/bulk data
+
+	const bool bRequestBuffers = BuffersSize > 0;
+	const bool bRequestOfflineBVH = OfflineBVHSize > 0;
+
+	uint32 BatchSize = 0;
+	BatchSize += bRequestBuffers ? 1 : 0;
+	BatchSize += bRequestOfflineBVH ? 1 : 0;
+
+	// TODO: We're currently using a single batch per request so we can individually cancel and wait on requests.
+	// This isn't ideal and should be revisited in the future.
+	TRACE_IOSTORE_METADATA_SCOPE_TAG("StaticMeshRayTracingProxyLOD");
+	FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(BatchSize);
+	if (bRequestBuffers)
+	{
+		Batch.Read(StreamableData, 0, BuffersSize);
+	}
+	if (bRequestOfflineBVH)
+	{
+		Batch.Read(StreamableData, OfflineBVHOffset, OfflineBVHSize);
+	}
+	Batch.Issue(RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, Request);
+}
+
+void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData)
+{
+	FMemoryReaderView Ar(StreamedData, /*bIsPersistent=*/ true);
+
+	SerializeBuffers(Ar, /*OwnerStaticMesh*/nullptr, /*InStripFlags*/0);
+
+	if (bOwnsRayTracingGeometry && OfflineBVHSize > 0)
+	{
+		RayTracingGeometry->RawData.Empty(OfflineBVHSize);
+		RayTracingGeometry->RawData.AddUninitialized(OfflineBVHSize);
+		Ar.Serialize(RayTracingGeometry->RawData.GetData(), OfflineBVHSize);
+	}
+	
+	check(!Ar.IsError());
+
+	if (bOwnsBuffers)
+	{
+		FStaticMeshVertexBuffers& VBs = *VertexBuffers;
+		FBufferRHIRef TangentsVertexBuffer = VBs.StaticMeshVertexBuffer.CreateTangentsRHIBuffer(RHICmdList);
+		FBufferRHIRef TexCoordVertexBuffer = VBs.StaticMeshVertexBuffer.CreateTexCoordRHIBuffer(RHICmdList);
+		FBufferRHIRef PositionVertexBuffer = VBs.PositionVertexBuffer.CreateRHIBuffer(RHICmdList);
+		FBufferRHIRef ColorVertexBuffer = VBs.ColorVertexBuffer.CreateRHIBuffer(RHICmdList);
+		FBufferRHIRef IndexBufferRHI = IndexBuffer->CreateRHIBuffer(RHICmdList);
+
+		FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
+
+		VBs.StaticMeshVertexBuffer.InitRHIForStreaming(TangentsVertexBuffer, TexCoordVertexBuffer, Batcher);
+		VBs.PositionVertexBuffer.InitRHIForStreaming(PositionVertexBuffer, Batcher);
+		VBs.ColorVertexBuffer.InitRHIForStreaming(ColorVertexBuffer, Batcher);
+		IndexBuffer->InitRHIForStreaming(IndexBufferRHI, Batcher);
+	}
+
+#if RHI_RAYTRACING
+	if (bOwnsRayTracingGeometry)
+	{
+		{
+			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
+			FRayTracingGeometryInitializer IntermediateInitializer = RayTracingGeometry->Initializer;
+			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
+
+			if (!RayTracingGeometry->RawData.IsEmpty())
+			{
+				IntermediateInitializer.OfflineData = &RayTracingGeometry->RawData;
+			}
+
+			FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);
+
+			RayTracingGeometry->SetRequiresBuild(IntermediateInitializer.OfflineData == nullptr || IntermediateRayTracingGeometry->IsCompressed());
+
+			RayTracingGeometry->InitRHIForStreaming(IntermediateRayTracingGeometry, Batcher);
+
+			// When Batcher goes out of scope it will add commands to copy the BLAS buffers on RHI thread.
+			// We need to do it before we build the current geometry (also on RHI thread).
+		}
+
+		if (!RayTracingGeometry->GetRequiresBuild())
+		{
+			// only need to request here if no build will be requested since build path already requests update as necessary
+			GRayTracingGeometryManager->RequestUpdateCachedRenderState(RayTracingGeometry->GroupHandle);
+		}
+
+		RayTracingGeometry->RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+	}
+#endif // RHI_RAYTRACING
+
+	if (!GRHIGlobals.RayTracing.SupportsShaders && !GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+	{
+		// TODO: stream out VB/IB
+	}
+}
+
+void FStaticMeshRayTracingProxyLOD::ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher)
+{
+#if RHI_RAYTRACING
+	if (bOwnsRayTracingGeometry)
+	{
+		RayTracingGeometry->ReleaseRHIForStreaming(Batcher);
+	}
+#endif // RHI_RAYTRACING
+
+	if (bOwnsBuffers)
+	{
+		VertexBuffers->PositionVertexBuffer.ReleaseRHIForStreaming(Batcher);
+		VertexBuffers->StaticMeshVertexBuffer.ReleaseRHIForStreaming(Batcher);
+		VertexBuffers->ColorVertexBuffer.ReleaseRHIForStreaming(Batcher);
+
+		IndexBuffer->ReleaseRHIForStreaming(Batcher);
 	}
 }
 
@@ -2376,9 +2540,7 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 						{
 							((FRayTracingGeometryManager*)GRayTracingGeometryManager)->SetRayTracingGeometryStreamingData(
 								RayTracingLOD.RayTracingGeometry,
-								RayTracingLOD.StreamableData,
-								0,
-								RayTracingLOD.StreamableData.GetBulkDataSize());
+								RayTracingLOD);
 						}
 					}
 				}

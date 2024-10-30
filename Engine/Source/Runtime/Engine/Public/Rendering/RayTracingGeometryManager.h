@@ -12,6 +12,7 @@
 
 class FPrimitiveSceneProxy;
 class UStaticMesh;
+class FRayTracingStreamableAsset;
 
 class FRayTracingGeometryManager : public IRayTracingGeometryManager
 {
@@ -35,7 +36,7 @@ public:
 
 	ENGINE_API virtual void RefreshRegisteredGeometry(RayTracingGeometryHandle Handle) override;
 
-	void SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FByteBulkData& BulkData, uint32 Offset, uint32 Size);
+	void SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FRayTracingStreamableAsset& StreamableAsset);
 	void SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::GeometryGroupHandle Handle, uint8 CurrentFirstLODIdx);
 
 	ENGINE_API virtual void PreRender() override;
@@ -108,8 +109,7 @@ private:
 		uint64 LastReferencedFrame = 0;
 		uint32 Size = 0;
 
-		FByteBulkData* StreamableData = nullptr;
-		uint32 StreamableDataOffset = 0;
+		FRayTracingStreamableAsset* StreamableAsset = nullptr;
 		uint32 StreamableDataSize = 0;
 
 		int16 StreamingRequestIndex = INDEX_NONE;

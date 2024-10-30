@@ -12,7 +12,7 @@
 #include "RayTracingGeometry.h"
 #include "RenderUtils.h"
 
-#include "Serialization/MemoryReader.h"
+#include "Rendering/RayTracingStreamableAsset.h"
 
 #include "Math/UnitConversion.h"
 
@@ -354,19 +354,15 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracingGeome
 	DEC_DWORD_STAT(STAT_RayTracingGeometryCount);
 }
 
-void FRayTracingGeometryManager::SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FByteBulkData& BulkData, uint32 Offset, uint32 Size)
+void FRayTracingGeometryManager::SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FRayTracingStreamableAsset& StreamableAsset)
 {
 	FScopeLock ScopeLock(&MainCS);
 
 	checkf(RegisteredGeometries.IsValidIndex(Geometry->RayTracingGeometryHandle), TEXT("SetRayTracingGeometryStreamingData(...) can only be used with FRayTracingGeometry that has been registered with FRayTracingGeometryManager."));
 
-	FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(Geometry->Initializer.OfflineDataHeader);
-	check(OfflineMetadata.SerializedSize <= Size);
-
 	FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[Geometry->RayTracingGeometryHandle];
-	RegisteredGeometry.StreamableData = &BulkData;
-	RegisteredGeometry.StreamableDataOffset = Offset + OfflineMetadata.SerializedOffset;
-	RegisteredGeometry.StreamableDataSize = OfflineMetadata.SerializedSize;
+	RegisteredGeometry.StreamableAsset = &StreamableAsset;
+	RegisteredGeometry.StreamableDataSize = StreamableAsset.GetRequestSize();
 }
 
 
@@ -885,8 +881,6 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		}
 	}
 
-	FByteBulkData* StreamableData = RegisteredGeometry.StreamableData;
-
 	TResourceArray<uint8> RawData;
 	RawData.SetAllowCPUAccess(true);
 
@@ -898,29 +892,8 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 
 		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
 	}
-	else if (StreamableData->IsBulkDataLoaded())
-	{
-		{
-			const uint8* Ptr = (const uint8*)StreamableData->LockReadOnly();
-
-			FMemoryView MemView(Ptr + RegisteredGeometry.StreamableDataOffset, RegisteredGeometry.StreamableDataSize);
-
-			FMemoryReaderView MemReader(MemView, true);
-			RawData.BulkSerialize(MemReader);
-			StreamableData->Unlock();
-		}
-
-		if (!RawData.IsEmpty())
-		{
-			OfflineData = &RawData;
-		}
-
-		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
-	}
 	else
 	{
-		checkf(StreamableData->CanLoadFromDisk(), TEXT("Bulk data is not loaded and cannot be loaded from disk!"));
-		check(!StreamableData->IsStoredCompressedOnDisk()); // We do not support compressed Bulkdata for this system. Limitation of the streaming request/bulk data
 
 		if (NumStreamingRequests >= GRayTracingStreamingMaxPendingRequests)
 		{
@@ -938,12 +911,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		StreamingRequest.GeometryHandle = Geometry->RayTracingGeometryHandle;
 		StreamingRequest.RequestBuffer = FIoBuffer(RegisteredGeometry.StreamableDataSize); // TODO: Use FIoBuffer::Wrap with preallocated memory
 
-		// TODO: We're currently using a single batch per request so we can individually cancel and wait on requests.
-		// This isn't ideal and should be revisited in the future.
-		TRACE_IOSTORE_METADATA_SCOPE_TAG("RaytracingGeometry");
-		FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
-		Batch.Read(*StreamableData, RegisteredGeometry.StreamableDataOffset, RegisteredGeometry.StreamableDataSize);
-		Batch.Issue(StreamingRequest.RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, StreamingRequest.Request);
+		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer);
 
 		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::Streaming;
 	}
@@ -1008,56 +976,16 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 			if (!PendingRequest.Request.IsOk())
 			{
 				// Retry if IO request failed for some reason
-
-				FByteBulkData* StreamableData = RegisteredGeometry.StreamableData;
-
-				TRACE_IOSTORE_METADATA_SCOPE_TAG("RaytracingGeometry (Retry)");
-				FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
-				Batch.Read(*StreamableData, RegisteredGeometry.StreamableDataOffset, RegisteredGeometry.StreamableDataSize);
-				Batch.Issue(PendingRequest.RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, PendingRequest.Request);
+				RegisteredGeometry.StreamableAsset->IssueRequest(PendingRequest.Request, PendingRequest.RequestBuffer);
 						
 				// TODO: Could other requests already be completed?
 				break;
 			}
 			else
 			{
-				{
-					RegisteredGeometry.Geometry->RawData.SetNum(RegisteredGeometry.StreamableDataSize);
-
-					FMemoryReaderView Ar(PendingRequest.RequestBuffer.GetView(), /*bIsPersistent=*/ true);
-					Ar.Serialize(RegisteredGeometry.Geometry->RawData.GetData(), RegisteredGeometry.StreamableDataSize);
-					check(!Ar.IsError());
-				}
-
-				{
-					FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
-					FRayTracingGeometryInitializer IntermediateInitializer = RegisteredGeometry.Geometry->Initializer;
-					IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
-
-					if (!RegisteredGeometry.Geometry->RawData.IsEmpty())
-					{
-						IntermediateInitializer.OfflineData = &RegisteredGeometry.Geometry->RawData;
-					}
-
-					FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);
-
-					RegisteredGeometry.Geometry->SetRequiresBuild(IntermediateInitializer.OfflineData == nullptr || IntermediateRayTracingGeometry->IsCompressed());
-
-					RegisteredGeometry.Geometry->InitRHIForStreaming(IntermediateRayTracingGeometry, Batcher);
-
-					// When Batcher goes out of scope it will add commands to copy the BLAS buffers on RHI thread.
-					// We need to do it before we build the current geometry (also on RHI thread).
-				}
+				RegisteredGeometry.StreamableAsset->InitWithStreamedData(RHICmdList, PendingRequest.RequestBuffer.GetView());
 
 				RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
-
-				if (!RegisteredGeometry.Geometry->GetRequiresBuild())
-				{
-					// only need to request here if no build will be requested since build path already requests update as necessary
-					RequestUpdateCachedRenderState(RegisteredGeometry.Geometry->GroupHandle);
-				}
-
-				RegisteredGeometry.Geometry->RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
 			}
 
 			PendingRequest.Reset();
