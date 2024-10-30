@@ -225,6 +225,15 @@ namespace UE
 			return IsInside(OuterGrid, OuterGridTransform * InnerGridTransform.Inverse(), TOrientedBox3<RealType>(InnerGrid.Bounds()));
 		}
 
+
+		// Cylinder
+
+		/**
+		 * Test if QueryPoint is inside (or on) the given cylinder.
+		 */
+		template<typename RealType>
+		bool DoesCylinderContainPoint(const TVector<RealType>& CylinderCenter, const TVector<RealType>& NormalizedCylinderAxis,
+			RealType CylinderRadius, RealType CylindeHeight, const TVector<RealType>& QueryPoint);
 	}
 }
 
