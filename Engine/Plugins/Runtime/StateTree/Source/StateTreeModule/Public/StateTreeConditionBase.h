@@ -96,8 +96,3 @@ struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
 		WithNoDestructor = true, \
 	}; \
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "StateTreeExecutionContext.h"
-#include "StateTreePropertyBindings.h"
-#endif

@@ -692,20 +692,6 @@ UStateTreeState* UStateTreeEditorData::GetMutableStateByID(const FGuid StateID)
 	return Result;
 }
 
-void UStateTreeEditorData::GetAllStructIDs(TMap<FGuid, const UStruct*>& AllStructs) const
-{
-	AllStructs.Reset();
-
-	const UStateTree* StateTree = GetTypedOuter<UStateTree>();
-	checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
-
-	VisitAllNodes([&AllStructs](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
-		{
-			AllStructs.Emplace(Desc.ID, Desc.Struct);
-			return EStateTreeVisitor::Continue;
-		});
-}
-
 void UStateTreeEditorData::GetAllStructValues(TMap<FGuid, const FStateTreeDataView>& AllValues) const
 {
 	AllValues.Reset();
@@ -1146,117 +1132,6 @@ void UStateTreeEditorData::CallPostLoadOnNodes()
 	}
 }
 
-EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& State, TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FGuid& ID, const FName& Name, const EStateTreeNodeType NodeType, const UScriptStruct* NodeStruct, const UStruct* InstanceStruct)> InFunc) const
-{
-	bool bContinue = true;
-
-	auto VisitFuncNodes = [&InFunc, &State, this](const FGuid StructID, const FName NodeName)
-	{
-		const FString StatePath = FString::Printf(TEXT("%s/%s"), *State.GetPath(), *NodeName.ToString());
-		return VisitStructBoundPropertyFunctions(StructID, StatePath, [&InFunc, &State](const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, FStateTreeDataView Value)
-		{
-			return InFunc(&State, EditorNode.ID, EditorNode.GetName(), EStateTreeNodeType::PropertyFunction, EditorNode.Node.GetScriptStruct(), EditorNode.GetInstance().GetStruct());
-		});
-	};
-
-	if (bContinue)
-	{
-		// Enter conditions
-		for (const FStateTreeEditorNode& Node : State.EnterConditions)
-		{
-			if (VisitFuncNodes(Node.ID, Node.GetName()) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-				break;
-			}
-			else if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
-			{
-				if (InFunc(&State, Node.ID, Node.Node.GetScriptStruct()->GetFName(), EStateTreeNodeType::EnterCondition, Node.Node.GetScriptStruct(), Cond->GetInstanceDataType()) == EStateTreeVisitor::Break)
-				{
-					bContinue = false;
-					break;
-				}
-			}
-		}
-	}
-	if (bContinue)
-	{
-		// Tasks
-		for (const FStateTreeEditorNode& Node : State.Tasks)
-		{
-			if (VisitFuncNodes(Node.ID, Node.GetName()) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-				break;
-			}
-			else if (const FStateTreeTaskBase* Task = Node.Node.GetPtr<FStateTreeTaskBase>())
-			{
-				if (InFunc(&State, Node.ID, Task->Name, EStateTreeNodeType::Task, Node.Node.GetScriptStruct(), Task->GetInstanceDataType()) == EStateTreeVisitor::Break)
-				{
-					bContinue = false;
-					break;
-				}
-			}
-		}
-	}
-	if (bContinue)
-	{
-		if (const FStateTreeTaskBase* Task = State.SingleTask.Node.GetPtr<FStateTreeTaskBase>())
-		{
-			if (VisitFuncNodes(State.SingleTask.ID, State.SingleTask.GetName()) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-			}
-			else if (InFunc(&State, State.SingleTask.ID, Task->Name, EStateTreeNodeType::Task, State.SingleTask.Node.GetScriptStruct(), Task->GetInstanceDataType()) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-			}
-		}
-
-	}
-	if (bContinue)
-	{
-		// Transitions
-		for (const FStateTreeTransition& Transition : State.Transitions)
-		{
-			for (const FStateTreeEditorNode& Node : Transition.Conditions)
-			{
-				if (VisitFuncNodes(Node.ID, Node.GetName()) == EStateTreeVisitor::Break)
-				{
-					bContinue = false;
-					break;
-				}
-				else if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
-				{
-					if (InFunc(&State, Node.ID, Node.Node.GetScriptStruct()->GetFName(), EStateTreeNodeType::TransitionCondition, Node.Node.GetScriptStruct(), Cond->GetInstanceDataType()) == EStateTreeVisitor::Break)
-					{
-						bContinue = false;
-						break;
-					}
-				}
-			}
-		}
-	}
-	if (bContinue)
-	{
-		// Bindable state parameters
-		if (State.Type != EStateTreeStateType::Subtree
-			&& State.Parameters.Parameters.IsValid())
-		{
-			if (VisitFuncNodes(State.Parameters.ID, UE::StateTree::Editor::ParametersNodeName) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-			}
-			else if (InFunc(&State, State.Parameters.ID, State.Name, EStateTreeNodeType::StateParameters, nullptr, State.Parameters.Parameters.GetPropertyBagStruct()) == EStateTreeVisitor::Break)
-			{
-				bContinue = false;
-			}
-		}
-	}
-
-	return bContinue ? EStateTreeVisitor::Continue : EStateTreeVisitor::Break;
-}
-
 EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& State, TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const
 {
 	auto VisitFuncNodes = [&InFunc, &State, this](const FGuid StructID, const FName NodeName)
@@ -1556,16 +1431,6 @@ EStateTreeVisitor UStateTreeEditorData::VisitHierarchy(TFunctionRef<EStateTreeVi
 	}
 
 	return EStateTreeVisitor::Continue;
-}
-
-void UStateTreeEditorData::VisitHierarchyNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FGuid& ID, const FName& Name, const EStateTreeNodeType NodeType, const UScriptStruct* NodeStruct, const UStruct* InstanceStruct)> InFunc) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	VisitHierarchy([this, &InFunc](const UStateTreeState& State, UStateTreeState* /*ParentState*/)
-	{
-		return VisitStateNodes(State, InFunc);
-	});
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const

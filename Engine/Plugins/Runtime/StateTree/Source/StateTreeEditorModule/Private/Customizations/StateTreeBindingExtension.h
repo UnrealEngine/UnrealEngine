@@ -10,7 +10,6 @@ enum class EStateTreePropertyUsage : uint8;
 class IPropertyHandle;
 class IDetailLayoutBuilder;
 class IPropertyAccessEditor;
-struct FStateTreeEditorPropertyPath;
 struct FStateTreePropertyPath;
 class FProperty;
 

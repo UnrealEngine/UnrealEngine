@@ -278,11 +278,6 @@ int32 FStateTreePropertyBindingCompiler::AddSourceStruct(const FStateTreeBindabl
 	return SourceStructs.Num() - 1;
 }
 
-int32 FStateTreePropertyBindingCompiler::GetSourceStructIndexByID(const FGuid& ID) const
-{
-	return SourceStructs.IndexOfByPredicate([ID](const FStateTreeBindableStructDesc& Structs) { return (Structs.ID == ID); });
-}
-
 void FStateTreePropertyBindingCompiler::StoreSourceStructs()
 {
 	// Check that existing structs are compatible

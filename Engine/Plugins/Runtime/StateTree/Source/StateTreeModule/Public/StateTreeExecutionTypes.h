@@ -107,17 +107,8 @@ struct STATETREEMODULE_API FStateTreeExternalDataHandle
 	
 	bool IsValid() const { return DataHandle.IsValid(); }
 
-	UE_DEPRECATED(5.4, "Index is deprecated, use DataHandle instead.")
-	static bool IsValidIndex(const int32 Index) { return FStateTreeDataHandle::IsValidIndex(Index); }
-
 	UPROPERTY()
 	FStateTreeDataHandle DataHandle = FStateTreeDataHandle::Invalid;
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.4, "Use DataHandle instead.")
-	UPROPERTY()
-	FStateTreeIndex16 DataViewIndex_DEPRECATED = FStateTreeIndex16::Invalid;
-#endif // WITH_EDITORONLY_DATA
 };
 
 /**
@@ -702,20 +693,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Used by state tree random-based operations. */
 	UPROPERTY()
 	FRandomStream RandomStream;
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.3, "Use DataHandle instead.")
-	UPROPERTY()
-	FStateTreeActiveStates CurrentActiveStates_DEPRECATED;
-	
-	/** Index of the first task struct in the currently initialized instance data. */
-	UE_DEPRECATED(5.4, "Superceded by State Tree Data Handles.")
-	FStateTreeIndex16 FirstTaskStructIndex_DEPRECATED = FStateTreeIndex16::Invalid;
-	
-	/** Index of the first task object in the currently initialized instance data. */
-	UE_DEPRECATED(5.4, "Superceded by State Tree Data Handles.")
-	FStateTreeIndex16 FirstTaskObjectIndex_DEPRECATED = FStateTreeIndex16::Invalid;
-#endif	
 };
 
 /** Contains StateTree events used during State Selection for a single execution frame. */
@@ -792,16 +769,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Root state the execution frame where the transition was requested. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
-	
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.4, "Use the ActiveFrames on FStateTreeExecutionState instead.")
-	UPROPERTY()
-	FStateTreeActiveStates CurrentActiveStates_DEPRECATED;
-
-	UE_DEPRECATED(5.4, "Use the NextActiveFrames instead.")
-	UPROPERTY()
-	FStateTreeActiveStates NextActiveStates_DEPRECATED;
-#endif	
 };
 
 /*

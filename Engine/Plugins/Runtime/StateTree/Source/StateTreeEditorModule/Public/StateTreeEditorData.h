@@ -9,7 +9,6 @@
 #include "StateTreeEditorData.generated.h"
 
 struct FStateTreeBindableStructDesc;
-struct FStateTreeEditorPropertyPath;
 
 class UStateTreeSchema;
 
@@ -152,15 +151,6 @@ public:
 	 * @param OutStructDescs Array of nodes accessible on the given path.  
 	 */
 	void GetAccessibleStructs(const TConstArrayView<const UStateTreeState*> Path, const FGuid TargetStructID, TArray<FStateTreeBindableStructDesc>& OutStructDescs) const;
-
-	UE_DEPRECATED(5.3, "Use VisitHierarchyNodes with State, Desc, Value instead.")
-	void VisitHierarchyNodes(TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FGuid& ID, const FName& Name, const EStateTreeNodeType NodeType, const UScriptStruct* NodeStruct, const UStruct* InstanceStruct)> InFunc) const;
-
-	UE_DEPRECATED(5.3, "Use VisitStateNodes with State, Desc, Value instead.")
-	EStateTreeVisitor VisitStateNodes(const UStateTreeState& State, TFunctionRef<EStateTreeVisitor(const UStateTreeState* State, const FGuid& ID, const FName& Name, const EStateTreeNodeType NodeType, const UScriptStruct* NodeStruct, const UStruct* InstanceStruct)> InFunc) const;
-
-	UE_DEPRECATED(5.3, "Use GetAllStructValues with values instead.")
-	void GetAllStructIDs(TMap<FGuid, const UStruct*>& AllStructs) const;
 
 	void ReparentStates();
 	

@@ -61,23 +61,15 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Tick"))
 	void ReceiveLatentTick(const float DeltaTime);
 
-	UE_DEPRECATED(5.3, "Use the new EnterState event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
+	UE_DEPRECATED(all, "Use the new EnterState event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "EnterState (Deprecated)", DeprecatedFunction, DeprecationMessage="Use the new EnterState event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running."))
 	EStateTreeRunStatus ReceiveEnterState(const FStateTreeTransitionResult& Transition);
 
-	UE_DEPRECATED(5.3, "Use the new Tick event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
+	UE_DEPRECATED(all, "Use the new Tick event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Tick (Deprecated)", DeprecatedFunction, DeprecationMessage="Use the new Tick event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running."))
 	EStateTreeRunStatus ReceiveTick(const float DeltaTime);
 
 protected:
-	/**
-	 * Note: The API has been deprecated. ChangeType is moved into FStateTreeTransitionResult.
-	 * You can configure the task to be only called on state changes (that is, never call sustained changes) by setting bShouldStateChangeOnReselect to true.
-	 */
-	UE_DEPRECATED(5.2, "Use EnterState without ChangeType instead.")
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const EStateTreeStateChangeType ChangeType, const FStateTreeTransitionResult& Transition) final { return EStateTreeRunStatus::Running; }
-	UE_DEPRECATED(5.2, "Use ExitState without ChangeType instead.")
-	virtual void ExitState(FStateTreeExecutionContext& Context, const EStateTreeStateChangeType ChangeType, const FStateTreeTransitionResult& Transition) final {};
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
@@ -124,9 +116,9 @@ protected:
 	uint8 bHasStateCompleted : 1;
 	uint8 bHasLatentEnterState : 1;
 	uint8 bHasLatentTick : 1;
-	UE_DEPRECATED(5.3, "Use bHasLatentEnterState instead.")
+	UE_DEPRECATED(all, "Use bHasLatentEnterState instead.")
 	uint8 bHasEnterState_DEPRECATED : 1;
-	UE_DEPRECATED(5.3, "Use bHasLatentTick instead.")
+	UE_DEPRECATED(all, "Use bHasLatentTick instead.")
 	uint8 bHasTick_DEPRECATED : 1;
 
 	friend struct FStateTreeBlueprintTaskWrapper;
@@ -155,8 +147,3 @@ struct STATETREEMODULE_API FStateTreeBlueprintTaskWrapper : public FStateTreeTas
 	UPROPERTY()
 	TSubclassOf<UStateTreeTaskBlueprintBase> TaskClass = nullptr;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "StateTreeEvents.h"
-#endif

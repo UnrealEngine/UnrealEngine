@@ -250,18 +250,6 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 
 	/** Get the data used at runtime to confirm the inner working of the StateTree. */
 	UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const;
-	
-	UE_DEPRECATED(5.4, "Use Num() instead.")
-	int32 NumStructs() const { return 0; }
-
-	UE_DEPRECATED(5.4, "Use IsValidIndex() instead.")
-	bool IsValidStructIndex(const int32 Index) const { return false; }
-	
-	UE_DEPRECATED(5.4, "Use Num() instead.")
-	int32 NumObjects() const { return 0; }
-
-	UE_DEPRECATED(5.4, "Not used anymore, since ExecutionState is stored separately.")
-	bool IsValid() const { return false; }
 
 protected:
 	/** Struct instances (Not transient, as we use FStateTreeInstanceData to store default values for instance data) */
@@ -466,36 +454,6 @@ struct STATETREEMODULE_API FStateTreeInstanceData
 	{
 		return GetStorage().GetRuntimeValidation();
 	}
-	
-	UE_DEPRECATED(5.4, "Use the structs only Init(), objects should be wrapped in FStateTreeInstanceObjectWrapper.")
-	void Init(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, TConstArrayView<const UObject*> InObjects);
-
-	UE_DEPRECATED(5.4, "Use the structs only Init(), objects should be wrapped in FStateTreeInstanceObjectWrapper.")
-	void Init(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<const UObject*> InObjects);
-
-	UE_DEPRECATED(5.4, "Use the structs only Init(), objects should be wrapped in FStateTreeInstanceObjectWrapper.")
-	void Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, TConstArrayView<const UObject*> InObjects);
-
-	UE_DEPRECATED(5.4, "Use the structs only Init(), objects should be wrapped in FStateTreeInstanceObjectWrapper.")
-	void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<const UObject*> InObjects);
-
-	UE_DEPRECATED(5.4, "Use the one param ShrinkTo().")
-	void ShrinkTo(const int32 NumStructs, const int32 NumObjects);
-
-	UE_DEPRECATED(5.4, "Use IsValidIndex() instead.")
-	bool IsValidStructIndex(const int32 Index) const { return false; }
-
-	UE_DEPRECATED(5.4, "Use Num() instead.")
-	int32 NumStructs() const { return GetStorage().InstanceStructs.Num(); }
-	
-	UE_DEPRECATED(5.4, "Use Num() instead.")
-	int32 NumObjects() const { return 0; }
-
-	UE_DEPRECATED(5.4, "Use Num() instead.")
-	int32 GetNumItems() const { return 0; }
-
-	UE_DEPRECATED(5.4, "InstanceData is always valid.")
-	bool IsValid() const { return true; }
 
 protected:
 	/** Storage for the actual instance data, always stores FStateTreeInstanceStorage. */
@@ -607,14 +565,6 @@ struct TStateTreeInstanceDataStructRef
 
 		check(Struct.GetScriptStruct() == TBaseStructure<T>::Get());
 		return reinterpret_cast<T*>(Struct.GetMemory());
-	}
-
-	UE_DEPRECATED(5.4, "Please use GetPtr(), as the ref may be invalidated while in use.")
-	T& operator*()
-	{
-		T* Result = GetPtr();
-		check(Result);
-		return *Result;
 	}
 
 protected:

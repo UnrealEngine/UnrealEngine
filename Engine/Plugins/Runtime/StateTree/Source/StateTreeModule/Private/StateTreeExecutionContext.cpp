@@ -4549,16 +4549,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::GetLastTickStatus() const
 	return Exec.LastTickStatus;
 }
 
-void FStateTreeExecutionContext::SetDefaultParameters()
-{
-	SetGlobalParameters(RootStateTree.GetDefaultParameters());
-}
-
-void FStateTreeExecutionContext::SetParameters(const FInstancedPropertyBag& Parameters)
-{
-	SetGlobalParameters(Parameters);
-}
-
 FString FStateTreeExecutionContext::GetInstanceDescription() const
 {
 	return Owner.GetName();

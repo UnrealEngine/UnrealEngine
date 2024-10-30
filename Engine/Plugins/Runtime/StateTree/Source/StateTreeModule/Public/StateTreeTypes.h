@@ -81,7 +81,7 @@ enum class EStateTreeTransitionType : uint8
 	/** Transition to the next selectable sibling state */
 	NextSelectableState,
 
-	NotSet UE_DEPRECATED(5.0, "Use None instead."),
+	NotSet UE_DEPRECATED(all, "Use None instead."),
 };
 
 /** Operand in an expression */
@@ -1011,11 +1011,6 @@ struct STATETREEMODULE_API FStateTreeStateLink
 
 #if WITH_EDITORONLY_DATA
 	FStateTreeStateLink(const EStateTreeTransitionType InType) : LinkType(InType) {}
-
-	UE_DEPRECATED(5.2, "Use UStateTreeState::GetLinkToState() instead.")
-	void Set(const EStateTreeTransitionType InType, const class UStateTreeState* InState = nullptr) {}
-	UE_DEPRECATED(5.2, "Use UStateTreeState::GetLinkToState() instead.")
-	void Set(const class UStateTreeState* InState) {}
 #endif // WITH_EDITORONLY_DATA
 	
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1029,9 +1024,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void PostSerialize(const FArchive& Ar);
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.2, "Will be removed in later releases.")
-	bool IsValid() const { return ID.IsValid(); }
-	
 	/** Name of the state at the time of linking, used for error reporting. */
 	UPROPERTY(EditDefaultsOnly, Category = "Link")
 	FName Name;
@@ -1044,7 +1036,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Link")
 	EStateTreeTransitionType LinkType = EStateTreeTransitionType::None;
 
-	UE_DEPRECATED(5.2, "Use LinkType instead.")
+	UE_DEPRECATED(all, "Use LinkType instead.")
 	UPROPERTY()
 	EStateTreeTransitionType Type_DEPRECATED = EStateTreeTransitionType::GotoState;
 #endif // WITH_EDITORONLY_DATA

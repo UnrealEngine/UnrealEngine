@@ -61,12 +61,6 @@ struct STATETREEMODULE_API FStateTreeReference
 	void SyncParameters();
 
 	/**
-	 * Sync provided parameters to be compatible with those exposed by the selected StateTree asset.
-	 */
-	UE_DEPRECATED(5.4, "Use SyncParameters() instead.")
-	void SyncParametersToMatchStateTree(FInstancedPropertyBag& ParametersToSync) const;
-
-	/**
 	 * Indicates if current parameters are compatible with those available in the selected StateTree asset.
 	 * @return true when parameters requires to be synced to be compatible with those available in the selected StateTree asset, false otherwise.
 	 */

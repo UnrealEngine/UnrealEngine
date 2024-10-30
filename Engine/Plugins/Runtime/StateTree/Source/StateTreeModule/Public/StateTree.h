@@ -170,9 +170,6 @@ public:
 		return bHasGlobalTickTasks || (bHasEvent && bHasGlobalTickTasksOnlyOnEvents);
 	}
 
-	UE_DEPRECATED(5.4, "Replaced with GetNumContextDataViews() which contains context data and external data only.")
-	int32 GetNumDataViews() const { return 0; }
-
 #if WITH_EDITOR
 	/** Resets the compiled data to empty. */
 	void ResetCompiled();
@@ -229,8 +226,6 @@ protected:
 	virtual void BeginDestroy() override;
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 protected:
 	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
 public:
@@ -373,8 +368,3 @@ private:
 	friend struct FStateTreeCompiler;
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/ScopeRWLock.h"
-#endif

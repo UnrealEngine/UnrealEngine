@@ -99,17 +99,6 @@ public:
 	FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData);
 	virtual ~FStateTreeExecutionContext();
 
-	/** Updates data view of the parameters by using the default values defined in the StateTree asset. */
-	UE_DEPRECATED(5.4, "Not providing parameters to Start() leads to setting up default values now.")
-	void SetDefaultParameters();
-
-	/**
-	 * Updates data view of the parameters by replacing the default values defined in the StateTree asset by the provided values.
-	 * Note: caller is responsible to make sure external parameters lifetime matches the context.
-	 */
-	UE_DEPRECATED(5.4, "Provide parameters through Start() instead.")
-	void SetParameters(const FInstancedPropertyBag& Parameters);
-
 	/** Sets callback used to collect external data views during State Tree execution. */
 	void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 
@@ -193,14 +182,6 @@ public:
 
 	/** @return the status of the last tick function */
 	EStateTreeRunStatus GetLastTickStatus() const;
-
-	/** @return reference to the list of currently active states. */
-	UE_DEPRECATED(5.4, "Use GetActiveFrames() instead.")
-	const FStateTreeActiveStates& GetActiveStates() const
-	{
-		static FStateTreeActiveStates Dummy;
-		return Dummy;
-	}
 
 	/** @return reference to the list of currently active frames and states. */
 	TConstArrayView<FStateTreeExecutionFrame> GetActiveFrames() const;
@@ -321,25 +302,10 @@ public:
 		return RootStateTree.GetStateFromHandle(StateHandle);
 	}
 
-	/** @return Array view to external data descriptors associated with this context. Note: Init() must be called before calling this method. */
-	UE_DEPRECATED(5.4, "Use CollectStateTreeExternalData delegate instead.")
-	TConstArrayView<FStateTreeExternalDataDesc> GetExternalDataDescs() const
-	{
-		return RootStateTree.ExternalDataDescs;
-	}
-
 	/** @return Array view to named external data descriptors associated with this context. Note: Init() must be called before calling this method. */
 	TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
 	{
 		return RootStateTree.GetContextDataDescs();
-	}
-
-	/** @return Handle to external data of type InStruct, or invalid handle if struct not found. */
-	UE_DEPRECATED(5.4, "Not supported anymore.")
-	FStateTreeExternalDataHandle GetExternalDataHandleByStruct(const UStruct* InStruct) const
-	{
-		const FStateTreeExternalDataDesc* DataDesc = RootStateTree.ExternalDataDescs.FindByPredicate([InStruct](const FStateTreeExternalDataDesc& Item) { return Item.Struct == InStruct; });
-		return DataDesc != nullptr ? DataDesc->Handle : FStateTreeExternalDataHandle::Invalid;
 	}
 
 	/** Sets context data view value for specific item. */
@@ -355,20 +321,6 @@ public:
 
 	/** @return True if all context data pointers are set. */ 
 	bool AreContextDataViewsValid() const;
-
-	/** @return True if all required external data pointers are set. */ 
-	UE_DEPRECATED(5.4, "Please AreContextDataViewsValid().")
-	bool AreExternalDataViewsValid() const
-	{
-		return AreContextDataViewsValid();
-	}
-
-	/** Sets external data view value for specific item. */
-	UE_DEPRECATED(5.4, "Use SetContextData() for context data, or set SetExternalDataDelegate() to provide external data.")
-	void SetExternalData(const FStateTreeExternalDataHandle Handle, FStateTreeDataView DataView)
-	{
-		SetContextData(Handle, DataView);
-	}
 
 	/**
 	 * Returns reference to external data based on provided handle. The return type is deduced from the handle's template type.

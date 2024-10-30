@@ -6,7 +6,6 @@
 #include "StateTreeNodeBase.generated.h"
 
 struct FStateTreeLinker;
-struct FStateTreeEditorPropertyPath;
 struct FStateTreePropertyPath;
 struct IStateTreeBindingLookup;
 
@@ -69,10 +68,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) { return EDataValidationResult::NotValidated; }
 	
 #if WITH_EDITOR
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.3, "Use version with FStateTreePropertyPath instead.")
-	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FStateTreeEditorPropertyPath& SourcePath, const FStateTreeEditorPropertyPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) final {}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Returns description for the node, use in the UI.
@@ -152,19 +147,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Data handle to access the instance data. */
 	UPROPERTY()
-	FStateTreeDataHandle InstanceDataHandle = FStateTreeDataHandle::Invalid; 
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.4, "InstanceDataHandle is used instead to reference to the instance data.")
-	UPROPERTY()
-	FStateTreeIndex16 DataViewIndex_DEPRECATED = FStateTreeIndex16::Invalid;
-
-	UE_DEPRECATED(5.4, "InstanceDataHandle is used instead to reference to the instance data.")
-	UPROPERTY()
-	FStateTreeIndex16 InstanceIndex_DEPRECATED = FStateTreeIndex16::Invalid;
-	
-	UE_DEPRECATED(5.4, "InstanceDataHandle is used to determine if the node has object data.")
-	UPROPERTY()
-	uint8 bInstanceIsObject_DEPRECATED : 1;
-#endif
+	FStateTreeDataHandle InstanceDataHandle = FStateTreeDataHandle::Invalid;
 };

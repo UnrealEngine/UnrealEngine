@@ -33,18 +33,6 @@ void FStateTreeReference::SyncParameters()
 	}
 }
 
-void FStateTreeReference::SyncParametersToMatchStateTree(FInstancedPropertyBag& ParametersToSync) const
-{
-	if (StateTree == nullptr)
-	{
-		ParametersToSync.Reset();
-	}
-	else
-	{
-		ParametersToSync.MigrateToNewBagInstance(StateTree->GetDefaultParameters());
-	}
-}
-
 bool FStateTreeReference::RequiresParametersSync() const
 {
 	bool bShouldSync = false;

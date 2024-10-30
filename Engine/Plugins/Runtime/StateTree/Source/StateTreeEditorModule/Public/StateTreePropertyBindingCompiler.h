@@ -56,20 +56,6 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  */
 	int32 AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct);
 
-	/** @return Index of a source struct by specified ID, or INDEX_NONE if not found. */
-	UE_DEPRECATED(5.4, "Use GetSourceStructDescByID() instead.")
-	int32 GetSourceStructIndexByID(const FGuid& ID) const;
-
-	/** @return Reference to a source struct based on ID. */
-	UE_DEPRECATED(5.4, "Use GetSourceStructDescByID() instead.")
-	const FStateTreeBindableStructDesc& GetSourceStructDesc(const int32 Index) const
-	{
-		return SourceStructs[Index];
-	}
-
-	UE_DEPRECATED(5.4, "Use CompileReferences with additional IDToStructValue parameter instead.")
-	[[nodiscard]] bool CompileReferences(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyReferenceBindings, FStateTreeDataView InstanceDataView) { return false; }
-
 	const FStateTreeBindableStructDesc* GetSourceStructDescByID(const FGuid& ID) const
 	{
 		return SourceStructs.FindByPredicate([ID](const FStateTreeBindableStructDesc& Structs) { return (Structs.ID == ID); });
@@ -105,11 +91,3 @@ protected:
 
 	FStateTreeCompilerLog* Log = nullptr;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "IPropertyAccessEditor.h"
-#include "StateTreeCompilerLog.h"
-#include "StateTreeEditorPropertyBindings.h"
-#include "UObject/Interface.h"
-#endif

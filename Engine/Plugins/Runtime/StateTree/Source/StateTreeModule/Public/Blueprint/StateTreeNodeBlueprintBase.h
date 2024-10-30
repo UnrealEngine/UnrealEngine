@@ -86,12 +86,7 @@ protected:
 	/** These methods are const as they set mutable variables and need to be called from a const method. */
 	void SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& Context) const;
 	void ClearCachedInstanceData() const;
-	
-	UE_DEPRECATED(5.2, "Use SetCachedInstanceDataFromContext() instead.")
-	void SetCachedEventQueueFromContext(const FStateTreeExecutionContext& Context) const { SetCachedInstanceDataFromContext(Context); }
-	UE_DEPRECATED(5.2, "Use ClearCachedInstanceData() instead.")
-	void ClearCachedEventQueue() const { ClearCachedInstanceData(); }
-	
+
 private:
 	DECLARE_FUNCTION(execGetPropertyReference);
 
@@ -139,8 +134,3 @@ private:
 	static const IStateTreeBindingLookup* CachedBindingLookup;
 #endif	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "StateTreeEvents.h"
-#include "StateTreeExecutionContext.h"
-#endif
