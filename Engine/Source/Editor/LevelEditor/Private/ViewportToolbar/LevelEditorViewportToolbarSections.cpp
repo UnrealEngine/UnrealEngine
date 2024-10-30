@@ -1430,7 +1430,7 @@ FToolMenuEntry CreateShowStatsSubmenu(bool bInAddToggleStatsCheckbox, TAttribute
 }
 #endif
 
-FToolMenuEntry CreateViewportToolbarShowSubmenu()
+FToolMenuEntry CreateShowSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Show",
@@ -1516,8 +1516,10 @@ FToolMenuEntry CreateViewportToolbarShowSubmenu()
 			}
 		)
 	);
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 	return Entry;
 }
 
@@ -1629,7 +1631,7 @@ FToolMenuEntry CreateMaterialQualityLevelSubmenu()
 	);
 }
 
-FToolMenuEntry CreateViewportToolbarPerformanceAndScalabilitySubmenu()
+FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"PerformanceAndScalability",
@@ -1682,7 +1684,9 @@ FToolMenuEntry CreateViewportToolbarPerformanceAndScalabilitySubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 	return Entry;
 }
 
@@ -1851,7 +1855,7 @@ TSharedRef<SWidget> BuildVolumeControlCustomWidget()
 	// clang-format on
 }
 
-FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu()
+FToolMenuEntry CreateSettingsSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Settings",
@@ -1879,11 +1883,13 @@ FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
 	return Entry;
 }
 
-FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu()
+FToolMenuEntry CreateViewportSizingSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"ViewportSizing",
@@ -2016,9 +2022,10 @@ FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu()
 		)
 	);
 
+	Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.AllowClipping = false;
-	Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
 
 	return Entry;
 }
@@ -2500,12 +2507,12 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 	);
 }
 
-FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu(int32 InClippingPriority)
+FToolMenuEntry CreateToolbarCameraSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
 		"DynamicCameraOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
-			[InClippingPriority](FToolMenuSection& InDynamicSection) -> void
+			[](FToolMenuSection& InDynamicSection) -> void
 			{
 				if (ULevelViewportContext* const LevelViewportContext =
 						InDynamicSection.FindContext<ULevelViewportContext>())
@@ -2537,7 +2544,8 @@ FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu(int32 InClippingPriority)
 						false,
 						Icon
 					);
-					Entry.ToolBarData.ResizeParams.ClippingPriority = InClippingPriority;
+					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 				}
 			}
 		)

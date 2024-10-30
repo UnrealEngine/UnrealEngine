@@ -655,6 +655,11 @@ FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem)
 
 FToolMenuEntry CreateViewportToolbarTransformsSection()
 {
+	return CreateTransformsSubmenu();
+}
+
+FToolMenuEntry CreateTransformsSubmenu()
+{
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Transform",
 		LOCTEXT("TransformsSubmenuLabel", "Transform"),
@@ -823,9 +828,11 @@ FToolMenuEntry CreateViewportToolbarTransformsSection()
 			}
 		)
 	);
-
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.SelectMode");
+	Entry.InsertPosition.Position = EToolMenuInsertType::First;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
+
 	return Entry;
 }
 
@@ -1120,6 +1127,11 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 
 FToolMenuEntry CreateViewportToolbarSnappingSubmenu()
 {
+	return CreateSnappingSubmenu();
+}
+
+FToolMenuEntry CreateSnappingSubmenu()
+{
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Snapping",
 		LOCTEXT("SnappingSubmenuLabel", "Snapping"),
@@ -1150,8 +1162,10 @@ FToolMenuEntry CreateViewportToolbarSnappingSubmenu()
 		)
 	);
 
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Snap");
+	Entry.InsertPosition.Position = EToolMenuInsertType::First;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 900;
 	return Entry;
 }
 
@@ -1698,13 +1712,18 @@ UUnrealEdViewportToolbarContext* CreateViewportToolbarDefaultContext(const TWeak
 	return ContextObject;
 }
 
-FToolMenuEntry CreateViewportToolbarViewModesSubmenu(int32 InClippingPriority)
+FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
+{
+	return CreateViewModesSubmenu();
+}
+
+FToolMenuEntry CreateViewModesSubmenu()
 {
 	// This has to be a dynamic entry for the ViewModes submenu's label to be able to access the context.
 	return FToolMenuEntry::InitDynamicEntry(
 		"DynamicViewModes",
 		FNewToolMenuSectionDelegate::CreateLambda(
-			[InClippingPriority](FToolMenuSection& InDynamicSection) -> void
+			[](FToolMenuSection& InDynamicSection) -> void
 			{
 				// Base the label on the current view mode.
 				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
@@ -1740,7 +1759,8 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu(int32 InClippingPriority)
 					false,
 					IconAttribute
 				);
-				Entry.ToolBarData.ResizeParams.ClippingPriority = InClippingPriority;
+				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 			}
 		)
 	);
@@ -2388,6 +2408,11 @@ TSharedRef<SWidget> CreateCameraSpeedSliderWidget(const TWeakPtr<SEditorViewport
 
 FToolMenuEntry CreateViewportToolbarCameraSubmenu()
 {
+	return CreateCameraSubmenu();
+}
+
+FToolMenuEntry CreateCameraSubmenu()
+{
 	return FToolMenuEntry::InitDynamicEntry(
 		"DynamicCameraOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
@@ -2426,7 +2451,7 @@ FToolMenuEntry CreateViewportToolbarCameraSubmenu()
 					}
 				);
 
-				InDynamicSection.AddSubMenu(
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"CameraOptions",
 					Label,
 					LOCTEXT("CameraSubmenuTooltip", "Camera options"),
@@ -2439,12 +2464,19 @@ FToolMenuEntry CreateViewportToolbarCameraSubmenu()
 					false,
 					Icon
 				);
+				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 			}
 		)
 	);
 }
 
 FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu()
+{
+	return CreateAssetViewerProfileSubmenu();
+}
+
+FToolMenuEntry CreateAssetViewerProfileSubmenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
 		"AssetViewerProfile",
@@ -2473,7 +2505,7 @@ FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu()
 
 				TWeakPtr<IPreviewProfileController> PreviewProfileControllerWeak = PreviewProfileController;
 
-				InnerSection.AddSubMenu(
+				FToolMenuEntry& Entry = InnerSection.AddSubMenu(
 					"AssetViewerProfile",
 					TAttribute<FText>::CreateLambda(
 						[PreviewProfileControllerWeak]()
@@ -2551,6 +2583,8 @@ FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu()
 						}
 					)
 				);
+				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
 			}
 		)
 	);
@@ -3113,7 +3147,9 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
 	return Entry;
 }
@@ -3163,8 +3199,10 @@ FToolMenuEntry CreateDefaultShowSubmenu()
 		)
 	);
 
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
 	return Entry;
 }

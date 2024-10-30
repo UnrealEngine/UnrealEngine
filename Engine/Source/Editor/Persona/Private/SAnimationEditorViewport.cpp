@@ -170,30 +170,13 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 		{
 			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
 
-			// Add the "Transforms" sub menu.
-			{
-				FToolMenuEntry TransformsSubmenu = UE::UnrealEd::CreateViewportToolbarTransformsSection();
-				TransformsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(TransformsSubmenu);
-			}
-
-			// Add the "Selection" sub menu.
-			{
-				// todo: needs specific menu for Skel Mesh
-			}
-
-			// Add the "Snapping" sub menu.
-			{
-				FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
-				SnappingSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(SnappingSubmenu);
-			}
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			// TODO: Needs specific Select menu for Skel Mesh.
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
-			// default-positioned submenus external code might add.
 			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
@@ -222,9 +205,7 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName, bShowFarViewPlaneEntry);
 				UE::AnimationEditor::ExtendCameraMenu(SubmenuName);
 
-				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(CameraSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// Add the "View Modes" sub menu.
@@ -246,32 +227,12 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 				UE::AnimationEditor::ExtendViewModesSubmenu(ViewModesMenuName);
 
-				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-
-				RightSection.AddEntry(ViewModesSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the "Show" sub menu
-			{
-				FToolMenuEntry ShowSubmenu = UE::AnimationEditor::CreateShowSubmenu();
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(ShowSubmenu);
-			}
-
-			// Add the "LOD" sub menu
-			{
-				FToolMenuEntry LODSubmenu = UE::AnimationEditor::CreateLODSubmenu();
-				LODSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(LODSubmenu);
-			}
-
-			// Add the "Settings" sub menu
-			{
-				FToolMenuEntry SettingsSubmenu = UE::AnimationEditor::CreateSettingsSubmenu();
-				SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(SettingsSubmenu);
-			}
+			RightSection.AddEntry(UE::AnimationEditor::CreateShowSubmenu());
+			RightSection.AddEntry(UE::AnimationEditor::CreateLODSubmenu());
+			RightSection.AddEntry(UE::AnimationEditor::CreateSettingsSubmenu());
 		}
 	}
 

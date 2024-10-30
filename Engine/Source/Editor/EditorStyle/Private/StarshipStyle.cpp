@@ -2517,13 +2517,13 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetButtonStyle(InnerButtonStyle);
 		}
 
-		FToolBarStyle ToolBarStyle = SlimToolBarStyle;
+		FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
 		{
 			FSlateBrush SeparatorBrush;
 			SeparatorBrush.DrawAs = ESlateBrushDrawType::Box;
 			SeparatorBrush.TintColor = FStyleColors::Hover;
 
-			ToolBarStyle.SetIconSize(Icon16x16)
+			ViewportToolbarStyle.SetIconSize(Icon16x16)
 				.SetButtonStyle(ButtonStyle)
 				.SetToggleButtonStyle(ToggleButtonStyle)
 				.SetButtonPadding(FMargin(2.0f, 0))
@@ -2535,14 +2535,14 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetSeparatorPadding(FMargin(4.0f, 0))
 				.SetBackgroundPadding(FMargin(0, 4.0f, 4.0f, 4.0f))
 				.SetWrapButtonPadding(FMargin(4.0f, 0))
-				.SetWrapButtonIndex(-3)
+				.SetWrapButtonIndex(-1)
 				.SetRaisedChildrenRightPadding(16.0f);
 
-			Set("ViewportToolbar", ToolBarStyle);
+			Set("ViewportToolbar", ViewportToolbarStyle);
 		}
 
 		// Special styling for top-level raised buttons.
-		FToolBarStyle NewViewportToolbarTopLevelRaisedStyle = ToolBarStyle;
+		FToolBarStyle ViewportToolbarRaisedStyle = ViewportToolbarStyle;
 		{
 			FButtonStyle ButtonStyleRaised = ButtonStyle;
 			{
@@ -2553,14 +2553,24 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				ButtonStyleRaised.SetNormal(BackgroundBrushRaised).SetNormalForeground(FStyleColors::Foreground);
 			}
 
-			NewViewportToolbarTopLevelRaisedStyle.SetButtonStyle(ButtonStyleRaised).SetComboButtonPadding(0);
-			Set("ViewportToolbar.Raised", NewViewportToolbarTopLevelRaisedStyle);
+			ViewportToolbarRaisedStyle.SetButtonStyle(ButtonStyleRaised).SetComboButtonPadding(0);
+			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
+		}
+
+		// Create a special viewport toolbar style for the level editor. To accomodate the persistent top-right min/max
+		// button, we put the overflow wrap button at index -3. This adds the wrap button to the left of the min/max
+		// button, keeping it in the far-right position even as toolbar size is constrained.
+		{
+			FToolBarStyle LevelEditorViewportToolbarStyle = FToolBarStyle(ViewportToolbarStyle).SetWrapButtonIndex(-3);
+
+			Set("LevelEditorViewportToolbar", LevelEditorViewportToolbarStyle);
+			Set("LevelEditorViewportToolbar.Raised", ViewportToolbarRaisedStyle);
 		}
 
 		// Special styling for warnings.
 		{
 			// Use normal styling for non-raised buttons.
-			Set("ViewportToolbarWarning", ToolBarStyle);
+			Set("ViewportToolbarWarning", ViewportToolbarStyle);
 
 			{
 				FLinearColor WarningColor = FStyleColors::Warning.GetSpecifiedColor();
@@ -2577,7 +2587,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				const FSlateRoundedBoxBrush WarningPressedBrush(WarningPressedColor, 5.0f, WarningPressedColor, 1.0f);
 
 				const FCheckBoxStyle ToggleButtonStyleRaisedWarning =
-					FCheckBoxStyle(NewViewportToolbarTopLevelRaisedStyle.ToggleButton)
+					FCheckBoxStyle(ViewportToolbarRaisedStyle.ToggleButton)
 						.SetBackgroundImage(WarningBrush)
 						.SetBackgroundHoveredImage(WarningHoveredBrush)
 						.SetUncheckedImage(WarningBrush)
@@ -2591,17 +2601,16 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 						.SetUndeterminedForegroundColor(FStyleColors::ForegroundInverted)
 						.SetPressedForegroundColor(FStyleColors::ForegroundInverted);
 
-				const FButtonStyle ButtonStyleRaisedWarning =
-					FButtonStyle(NewViewportToolbarTopLevelRaisedStyle.ButtonStyle)
-						.SetHovered(WarningHoveredBrush)
-						.SetPressed(WarningPressedBrush)
-						.SetNormal(WarningBrush)
-						.SetNormalForeground(FStyleColors::ForegroundInverted)
-						.SetHoveredForeground(FStyleColors::ForegroundInverted)
-						.SetPressedForeground(FStyleColors::ForegroundInverted);
+				const FButtonStyle ButtonStyleRaisedWarning = FButtonStyle(ViewportToolbarRaisedStyle.ButtonStyle)
+																  .SetHovered(WarningHoveredBrush)
+																  .SetPressed(WarningPressedBrush)
+																  .SetNormal(WarningBrush)
+																  .SetNormalForeground(FStyleColors::ForegroundInverted)
+																  .SetHoveredForeground(FStyleColors::ForegroundInverted)
+																  .SetPressedForeground(FStyleColors::ForegroundInverted);
 
 				const FToolBarStyle NewViewportToolbarTopLevelWarningRaisedStyle =
-					FToolBarStyle(NewViewportToolbarTopLevelRaisedStyle)
+					FToolBarStyle(ViewportToolbarRaisedStyle)
 						.SetToggleButtonStyle(ToggleButtonStyleRaisedWarning)
 						.SetButtonStyle(ButtonStyleRaisedWarning);
 
@@ -2626,7 +2635,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 					.SetDownArrowImage(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2D(6, 20)))
 					.SetButtonStyle(ViewportSizingButtonStyle);
 
-			const FToolBarStyle ViewportSizingStyle = FToolBarStyle(ToolBarStyle)
+			const FToolBarStyle ViewportSizingStyle = FToolBarStyle(ViewportToolbarStyle)
 														  .SetButtonStyle(ViewportSizingButtonStyle)
 														  .SetComboButtonStyle(ViewportSizingComboButtonStyle)
 														  .SetComboButtonPadding(FMargin(4.0f, 0, 1.0f, 0))
@@ -2650,7 +2659,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 						.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0, 4.0f, 4.0f, 0)));
 				}
 
-				const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ToolBarStyle)
+				const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ViewportToolbarStyle)
 																	.SetButtonStyle(ButtonStyleRaised)
 																	.SetButtonPadding(0)
 																	.SetComboButtonPadding(FMargin(2.0f, 0));
@@ -4522,6 +4531,7 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 			new IMAGE_BRUSH_SVG("Starship/Common/transform-local", Icon16x16));
 		Set("EditorViewport.RelativeCoordinateSystem_Parent",
 			new CORE_IMAGE_BRUSH_SVG("Starship/Common/ParentHierarchy", Icon16x16));
+
 		Set("EditorViewport.RestoreCoordinateSpaceOnSwitch",
 			new IMAGE_BRUSH_SVG("Starship/EditorViewport/RestoreCoordinateSpace_16", Icon16x16));
 		Set("EditorViewport.LocalTransformsInEachLocalSpace",

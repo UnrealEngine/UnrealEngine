@@ -70,8 +70,10 @@ FToolMenuEntry UE::MaterialEditor::CreateShowSubmenu()
 			}
 		)
 	);
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
 	return Entry;
 }

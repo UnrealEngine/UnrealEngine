@@ -108,8 +108,6 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
-			// default-positioned submenus external code might add.
 			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
@@ -136,9 +134,7 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 
-				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(CameraSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// Add the "View Modes" sub menu.
@@ -156,31 +152,12 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 					UToolMenus::Get()->RegisterMenu("WaterWavesEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
 				}
 
-				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(ViewModesSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the Show submenu.
-			{
-				FToolMenuEntry ShowSubmenu = UE::UnrealEd::CreateDefaultShowSubmenu();
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(ShowSubmenu);
-			}
-
-			// Add the Performance and Scalability submenu.
-			{
-				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
-			}
-
-			// Add the "Preview Profile" sub menu.
-			{
-				FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
-				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(PreviewProfileSubmenu);
-			}
+			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		}
 	}
 

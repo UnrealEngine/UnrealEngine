@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSmartObjectViewport.h"
 
@@ -63,8 +63,6 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
-			// default-positioned submenus external code might add.
 			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
@@ -91,9 +89,7 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 
-				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(CameraSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// Add the "View Modes" sub menu.
@@ -111,35 +107,13 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 					UToolMenus::Get()->RegisterMenu("SmartObjectEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
 				}
 
-				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(ViewModesSubmenu);
-
-				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the Show submenu.
-			{
-				FToolMenuEntry ShowSubmenu = UE::UnrealEd::CreateDefaultShowSubmenu();
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(ShowSubmenu);
-			}
-
-			// Add the Performance and Scalability submenu.
-			{
-				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
-			}
-
-			// Add the "Preview Profile" sub menu.
-			{
-				FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
-				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(PreviewProfileSubmenu);
-			}
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		}
 	}
 

@@ -428,25 +428,12 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 		{
 			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
 
-			// Add the "Transforms" sub menu.
-			{
-				FToolMenuEntry TransformsSubmenu = UE::UnrealEd::CreateViewportToolbarTransformsSection();
-				TransformsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(TransformsSubmenu);
-			}
-
-			// Add the "Snapping" sub menu.
-			{
-				FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
-				SnappingSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(SnappingSubmenu);
-			}
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
-			// default-positioned submenus external code might add.
 			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
@@ -473,9 +460,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 				UE::SCSEditor::Private::ExtendCameraSubmenu(SubmenuName, ViewportClient);
 
-				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(CameraSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// TODO: Filter this menu with IsViewModeSupportedDelegate (see further down in this file) and remove the
@@ -496,9 +481,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 					UToolMenus::Get()->RegisterMenu("SCSEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
 				}
 
-				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(ViewModesSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
 			// Add the "Show" submenu.
@@ -519,6 +502,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				ShowSubmenu.ToolBarData.LabelOverride = FText();
 				ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
 				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				ShowSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 				RightSection.AddEntry(ShowSubmenu);
 			}
 
@@ -539,6 +523,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				PerfSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
 				PerfSubmenu.ToolBarData.LabelOverride = FText();
 				PerfSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				PerfSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 				RightSection.AddEntry(PerfSubmenu);
 			}
 		}

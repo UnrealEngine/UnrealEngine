@@ -798,26 +798,12 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 		// Add the left-aligned part of the viewport toolbar.
 		{
 			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
-
-			// Add the "Transforms" sub menu.
-			{
-				FToolMenuEntry TransformsSubmenu = UE::UnrealEd::CreateViewportToolbarTransformsSection();
-				TransformsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(TransformsSubmenu);
-			}
-
-			// Add the "Snapping" sub menu.
-			{
-				FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
-				SnappingSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				LeftSection.AddEntry(SnappingSubmenu);
-			}
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			// Add the submenus of this section as EToolMenuInsertType::Last to sort them after any
-			// default-positioned submenus external code might add.
 			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
@@ -844,9 +830,7 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 
-				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(CameraSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// Add the "View Modes" sub menu.
@@ -864,39 +848,13 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 					UToolMenus::Get()->RegisterMenu("StaticMeshEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
 				}
 
-				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(ViewModesSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the "Show" sub menu
-			{
-				FToolMenuEntry ShowSubmenu = UE::StaticMeshEditor::CreateShowSubmenu();
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(ShowSubmenu);
-			}
-
-			// Add the "LOD" sub menu
-			{
-				FToolMenuEntry LODSubmenu = UE::StaticMeshEditor::CreateLODSubmenu();
-				LODSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(LODSubmenu);
-			}
-
-			// Add the "Performance and Scalability" sub menu.
-			{
-				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
-			}
-
-			// Add the "Preview Profile" sub menu.
-			{
-				FToolMenuEntry PreviewProfileSubmenu =
-					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
-				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-				RightSection.AddEntry(PreviewProfileSubmenu);
-			}
+			RightSection.AddEntry(UE::StaticMeshEditor::CreateShowSubmenu());
+			RightSection.AddEntry(UE::StaticMeshEditor::CreateLODSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		}
 	}
 

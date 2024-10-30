@@ -80,7 +80,7 @@ FText UE::StaticMeshEditor::GetLODMenuLabel(const TSharedPtr<SStaticMeshEditorVi
 
 FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 {
-	return FToolMenuEntry::InitDynamicEntry(
+	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
 		"DynamicLODOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InDynamicSection) -> void
@@ -119,11 +119,14 @@ FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 			}
 		)
 	);
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+	return Entry;
 }
 
 FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 {
-	FToolMenuEntry ShowSubmenu = FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Show",
 		LOCTEXT("ShowSubmenuLabel", "Show"),
 		FText(),
@@ -134,11 +137,12 @@ FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 			}
 		)
 	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
-	ShowSubmenu.ToolBarData.LabelOverride = FText();
-	ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-
-	return ShowSubmenu;
+	return Entry;
 }
 
 TSharedRef<SWidget> UE::StaticMeshEditor::GenerateLODMenuWidget(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport

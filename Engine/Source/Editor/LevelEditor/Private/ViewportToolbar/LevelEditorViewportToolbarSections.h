@@ -22,7 +22,7 @@ FToolMenuEntry CreateFOVMenu(TWeakPtr<SLevelViewport> InLevelViewportWeak);
 FToolMenuEntry CreateFarViewPlaneMenu(TWeakPtr<SLevelViewport> InLevelViewportWeak);
 FToolMenuEntry CreateCameraSpeedSlider(TWeakPtr<SLevelViewport> InLevelViewportWeak);
 FToolMenuEntry CreateCameraSpeedScalarSlider(TWeakPtr<SLevelViewport> InLevelViewportWeak);
-FToolMenuEntry CreateLevelViewportToolbarCameraSubmenu(int32 InClippingPriority = 0);
+FToolMenuEntry CreateToolbarCameraSubmenu();
 
 TSharedPtr<FExtender> GetViewModesLegacyExtenders();
 void PopulateViewModesMenu(UToolMenu* InMenu);
@@ -38,17 +38,17 @@ FToolMenuEntry CreateShowStatsSubmenu(
 );
 #endif
 FToolMenuEntry CreateShowVolumesSubmenu();
-FToolMenuEntry CreateViewportToolbarShowSubmenu();
+FToolMenuEntry CreateShowSubmenu();
 
 FToolMenuEntry CreateFeatureLevelPreviewSubmenu();
 FToolMenuEntry CreateMaterialQualityLevelSubmenu();
-FToolMenuEntry CreateViewportToolbarPerformanceAndScalabilitySubmenu();
+FToolMenuEntry CreatePerformanceAndScalabilitySubmenu();
 
 void GenerateViewportLayoutsMenu(UToolMenu* InMenu);
 TSharedRef<SWidget> BuildVolumeControlCustomWidget();
-FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu();
+FToolMenuEntry CreateSettingsSubmenu();
 
-FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu();
+FToolMenuEntry CreateViewportSizingSubmenu();
 
 void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
 } // namespace UE::LevelEditor

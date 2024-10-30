@@ -949,83 +949,52 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 	const FName MaterialEditorViewportToolbarName = "MaterialEditor.ViewportToolbar";
 
 	// Register the viewport toolbar if another viewport hasn't already (it's shared).
+	if (!UToolMenus::Get()->IsMenuRegistered(MaterialEditorViewportToolbarName))
 	{
-		if (!UToolMenus::Get()->IsMenuRegistered(MaterialEditorViewportToolbarName))
+		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
+			MaterialEditorViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+		);
+
+		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+
+		// Add the left-aligned part of the viewport toolbar.
 		{
-			UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
-				MaterialEditorViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
-			);
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
+		}
 
-			ViewportToolbarMenu->StyleName = "ViewportToolbar";
+		// Add the right-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
-			// Add the Left-aligned part of the viewport toolbar.
+			// Add the "Camera" submenu.
 			{
-				// Adding it even if empty in order to keep proper toolbar layout
-				ViewportToolbarMenu->FindOrAddSection("Left");
+				// Create our grandparent menu.
+				if (!UToolMenus::Get()->IsMenuRegistered("UnrealEd.ViewportToolbar.Camera"))
+				{
+					UToolMenus::Get()->RegisterMenu("UnrealEd.ViewportToolbar.Camera");
+				}
+
+				// Create our parent menu.
+				if (!UToolMenus::Get()->IsMenuRegistered("MaterialEditor.ViewportToolbar.Camera"))
+				{
+					UToolMenus::Get()->RegisterMenu("MaterialEditor.ViewportToolbar.Camera", "UnrealEd.ViewportToolbar.Camera");
+				}
+
+				// Create our menu.
+				UToolMenus::Get()->RegisterMenu(
+					"MaterialEditor.ViewportToolbar.CameraOptions", "MaterialEditor.ViewportToolbar.Camera"
+				);
+
+				UE::UnrealEd::ExtendCameraSubmenu("MaterialEditor.ViewportToolbar.CameraOptions");
+
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
-			// Add the right-aligned part of the viewport toolbar.
-			{
-				FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
-				RightSection.Alignment = EToolMenuSectionAlign::Last;
-
-				// Add the "Camera" submenu.
-				{
-					// Create our grandparent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered("UnrealEd.ViewportToolbar.Camera"))
-					{
-						UToolMenus::Get()->RegisterMenu("UnrealEd.ViewportToolbar.Camera");
-					}
-
-					// Create our parent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered("MaterialEditor.ViewportToolbar.Camera"))
-					{
-						UToolMenus::Get()->RegisterMenu(
-							"MaterialEditor.ViewportToolbar.Camera", "UnrealEd.ViewportToolbar.Camera"
-						);
-					}
-
-					// Create our menu.
-					UToolMenus::Get()->RegisterMenu(
-						"MaterialEditor.ViewportToolbar.CameraOptions", "MaterialEditor.ViewportToolbar.Camera"
-					);
-
-					UE::UnrealEd::ExtendCameraSubmenu("MaterialEditor.ViewportToolbar.CameraOptions");
-
-					FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-					RightSection.AddEntry(CameraSubmenu);
-				}
-
-				// Add the View Modes submenu.
-				{
-					FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-					ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-					RightSection.AddEntry(ViewModesSubmenu);
-				}
-
-				// Add the Show submenu.
-				{
-					FToolMenuEntry ShowSubmenu = UE::MaterialEditor::CreateShowSubmenu();
-					ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-					RightSection.AddEntry(ShowSubmenu);
-				}
-
-				// Add the Performance and Scalability submenu.
-				{
-					FToolMenuEntry PerformanceAndScalabilitySubmenu =
-						UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-					PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-					RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
-				}
-
-				// Add the "Preview Profile" sub menu.
-				{
-					FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
-					PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
-					RightSection.AddEntry(PreviewProfileSubmenu);
-				}
-			}
+			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			RightSection.AddEntry(UE::MaterialEditor::CreateShowSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		}
 	}
 
@@ -1041,23 +1010,24 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}
-		// clang-format off
-		const TSharedRef<SWidget> NewViewportToolbar =
-			SNew(SBox)
-			.Visibility_Lambda(
-			[this]() -> EVisibility
-			{
-				if (!UE::UnrealEd::ShowNewViewportToolbars())
-				{
-					return EVisibility::Collapsed;
-				}
 
-				return EVisibility::Visible;
-			})
-			[
-				UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
-			];
-			// clang-format on
+	// clang-format off
+	const TSharedRef<SWidget> NewViewportToolbar =
+		SNew(SBox)
+		.Visibility_Lambda(
+		[this]() -> EVisibility
+		{
+			if (!UE::UnrealEd::ShowNewViewportToolbars())
+			{
+				return EVisibility::Collapsed;
+			}
+
+			return EVisibility::Visible;
+		})
+		[
+			UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
+		];
+	// clang-format on
 
 	return NewViewportToolbar;
 }

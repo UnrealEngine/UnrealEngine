@@ -26,8 +26,10 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 			}
 		)
 	);
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
 	return Entry;
 }
@@ -90,8 +92,10 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
-	
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
+
 	return Entry;
 }
 

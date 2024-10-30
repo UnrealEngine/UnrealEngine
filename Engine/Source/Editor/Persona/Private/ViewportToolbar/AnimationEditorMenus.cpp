@@ -467,8 +467,10 @@ FToolMenuEntry UE::AnimationEditor::CreateShowSubmenu()
 		)
 	);
 
-	Entry.ToolBarData.LabelOverride = FText();
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
 	return Entry;
 }
@@ -908,7 +910,7 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu, bool bInSho
 
 FToolMenuEntry UE::AnimationEditor::CreateLODSubmenu()
 {
-	return FToolMenuEntry::InitDynamicEntry(
+	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
 		"DynamicLODOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InDynamicSection) -> void
@@ -947,6 +949,10 @@ FToolMenuEntry UE::AnimationEditor::CreateLODSubmenu()
 			}
 		)
 	);
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+
+	return Entry;
 }
 
 FText UE::AnimationEditor::GetLODMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab)
@@ -1073,7 +1079,7 @@ FToolMenuEntry UE::AnimationEditor::CreateSettingsSubmenu()
 				{
 					FToolMenuSection& PreviewSceneSection =
 						Submenu->AddSection("PreviewScene", LOCTEXT("PreviewSceneLabel", "Preview Scene"));
-					FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
+					FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateAssetViewerProfileSubmenu();
 
 					PreviewSceneSection.AddEntry(PreviewProfileSubmenu);
 				}
@@ -1089,7 +1095,9 @@ FToolMenuEntry UE::AnimationEditor::CreateSettingsSubmenu()
 	);
 
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
 
 	return Entry;
 }

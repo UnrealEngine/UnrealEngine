@@ -38,12 +38,17 @@ UNREALED_API bool ShowOldViewportToolbars();
 UNREALED_API bool ShowNewViewportToolbars();
 
 UNREALED_API FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem);
+
+UE_DEPRECATED(5.6, "Use CreateTransformsSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarTransformsSection();
+UNREALED_API FToolMenuEntry CreateTransformsSubmenu();
 
 UE_DEPRECATED(5.6, "Viewport toolbar no longer has a Select Menu.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarSelectSection();
 
+UE_DEPRECATED(5.6, "Use CreateSnappingSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarSnappingSubmenu();
+UNREALED_API FToolMenuEntry CreateSnappingSubmenu();
 
 UNREALED_API FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport);
 
@@ -60,7 +65,9 @@ UNREALED_API void PopulateViewModesMenu(UToolMenu* InMenu);
 UNREALED_API UUnrealEdViewportToolbarContext* CreateViewportToolbarDefaultContext(const TWeakPtr<SEditorViewport>& InViewport
 );
 
-UNREALED_API FToolMenuEntry CreateViewportToolbarViewModesSubmenu(int32 InClippingPriority = 0);
+UE_DEPRECATED(5.6, "Use CreateViewModesSubmenu() instead.")
+UNREALED_API FToolMenuEntry CreateViewportToolbarViewModesSubmenu();
+UNREALED_API FToolMenuEntry CreateViewModesSubmenu();
 
 DECLARE_DELEGATE_TwoParams(FRotationGridCheckboxListExecuteActionDelegate, int, ERotationGridMode);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRotationGridCheckboxListIsCheckedDelegate, int, ERotationGridMode);
@@ -139,9 +146,13 @@ UNREALED_API FToolMenuEntry CreateNumericEntry(
 UNREALED_API FText GetCameraSpeedLabel(const TWeakPtr<SEditorViewport>& WeakViewport);
 UNREALED_API FText GetCameraSubmenuLabelFromViewportType(const ELevelViewportType ViewportType);
 UNREALED_API FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewportType ViewportType);
+UE_DEPRECATED(5.6, "Use CreateCameraSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarCameraSubmenu();
+UNREALED_API FToolMenuEntry CreateCameraSubmenu();
 
+UE_DEPRECATED(5.6, "Use CreateAssetViewerProfileSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu();
+UNREALED_API FToolMenuEntry CreateAssetViewerProfileSubmenu();
 
 UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
 
