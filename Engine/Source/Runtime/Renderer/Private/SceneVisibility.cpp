@@ -55,6 +55,7 @@
 #include "ViewDebug.h"
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "DecalRenderingShared.h"
 
 bool GDistanceCullToSphereEdge = true;
 static FAutoConsoleVariableRef CVarDistanceCullToSphereEdge(
@@ -5683,6 +5684,11 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	// Start processing dynamic mesh elements tasks early enough to overlap with shadows and GPU scene update.
 	TaskDatas.VisibilityTaskData->StartGatherDynamicMeshElements();
+
+	if (!ViewFamily.EngineShowFlags.HitProxies)
+	{
+		TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, Views);
+	}
 
 	// Attempt to launch dynamic shadow tasks early before finalizing visibility.
 	if (bRendererOutputFinalSceneColor)

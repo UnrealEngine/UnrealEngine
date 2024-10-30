@@ -24,25 +24,120 @@ static TAutoConsoleVariable<float> CVarDecalFadeScreenSizeMultiplier(
 	TEXT("  Smaller means decals fade less aggressively.")
 	);
 
-static TAutoConsoleVariable<bool> CVarDecalVisibilityMultithreaded(
-	TEXT("r.Decal.Visibility.Multithreaded"),
-	true,
-	TEXT("Whether to build visible decal list using multithreading. 0=disabled, 1=enabled (default)"),
-	ECVF_RenderThreadSafe);
-
-template<> struct TIsPODType<FTransientDecalRenderData> { enum { Value = true }; };
-
-FTransientDecalRenderData::FTransientDecalRenderData(const FDeferredDecalProxy& InDecalProxy, float InConservativeRadius, float InFadeAlpha, EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
-	: Proxy(&InDecalProxy)
-	, MaterialProxy(InDecalProxy.DecalMaterial->GetRenderProxy())
+FVisibleDecal::FVisibleDecal(const FDeferredDecalProxy& InDecalProxy, float InConservativeRadius, float InFadeAlpha, EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
+	: MaterialProxy(InDecalProxy.DecalMaterial->GetRenderProxy())
+	, Component((uintptr_t)InDecalProxy.Component)
+	, SortOrder(InDecalProxy.SortOrder)
 	, ConservativeRadius(InConservativeRadius)
 	, FadeAlpha(InFadeAlpha)
+	, InvFadeDuration(InDecalProxy.InvFadeDuration)
+	, InvFadeInDuration(InDecalProxy.InvFadeInDuration)
+	, FadeStartDelayNormalized(InDecalProxy.FadeStartDelayNormalized)
+	, FadeInStartDelayNormalized(InDecalProxy.FadeInStartDelayNormalized)
 	, DecalColor(InDecalProxy.DecalColor)
+	, ComponentTrans(InDecalProxy.ComponentTrans)
+	, BoxBounds(InDecalProxy.GetBounds().GetBox())
 {
 	// Build BlendDesc from a potentially incomplete material.
 	// If our shader isn't compiled yet then we will potentially render later with a different fallback material.
 	FMaterial const& MaterialResource = MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 	BlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, MaterialResource);
+}
+
+FDecalVisibilityTaskData* FDecalVisibilityTaskData::Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo> Views)
+{
+	const FSceneViewFamily& ViewFamily = *Views[0].Family;
+	if (AreDecalsEnabled(ViewFamily) && !HasRayTracedOverlay(ViewFamily))
+	{
+		const bool bDBufferEnabled = ::IsDBufferEnabled(ViewFamily, ViewFamily.GetShaderPlatform());
+		const bool bGBufferEnabled = IsUsingGBuffers(ViewFamily.GetShaderPlatform());
+
+		return GraphBuilder.AllocObject<FDecalVisibilityTaskData>(Scene, Views, bDBufferEnabled, bGBufferEnabled);
+	}
+	return nullptr;
+}
+
+FDecalVisibilityTaskData::FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo> Views, bool bInDBufferEnabled, bool bInGBufferEnabled)
+	: bDBufferEnabled(bInDBufferEnabled)
+	, bGBufferEnabled(bInGBufferEnabled)
+{
+	ViewPackets.Reserve(Views.Num());
+
+	for (const FViewInfo& View : Views)
+	{
+		ViewPackets.Emplace(*this, Scene, View);
+	}
+}
+
+FDecalVisibilityViewPacket::FDecalVisibilityViewPacket(const FDecalVisibilityTaskData& InTaskData, const FScene& Scene, const FViewInfo& InView)
+	: TaskData(InTaskData)
+	, View(InView)
+{
+	VisibleDecals.Task = LaunchSceneRenderTask(TEXT("BuildVisibleDecalList"), [&OutputList = VisibleDecals.List, &InputList = Scene.Decals, &View = View]
+	{
+		OutputList = DecalRendering::BuildVisibleDecalList(InputList, View);
+	});
+
+	AllTasksEvent.AddPrerequisites(VisibleDecals.Task);
+
+	const auto LaunchRelevantDecalTask = [this] (EDecalRenderStage Stage)
+	{
+		FRelevantDecals& RelevantDecals = RelevantDecalsMap.Emplace(Stage);
+
+		RelevantDecals.Task = LaunchSceneRenderTask(TEXT("BuildRelevantDecalList"), [&OutputList = RelevantDecals.List, &InputList = VisibleDecals.List, Stage]
+		{
+			OutputList = DecalRendering::BuildRelevantDecalList(InputList, Stage);
+
+		}, VisibleDecals.Task);
+
+		AllTasksEvent.AddPrerequisites(RelevantDecals.Task);
+	};
+
+	// DBuffer Passes
+	if (TaskData.bDBufferEnabled)
+	{
+		LaunchRelevantDecalTask(EDecalRenderStage::BeforeBasePass);
+		LaunchRelevantDecalTask(EDecalRenderStage::Emissive);
+	}
+	// GBuffer Passes
+	else if (TaskData.bGBufferEnabled)
+	{
+		LaunchRelevantDecalTask(EDecalRenderStage::BeforeLighting);
+	}
+
+	// AmbientOcclusion Pass gets built on-demand, since we don't know if it will be enabled until later in the pipeline.
+}
+
+TConstArrayView<FVisibleDecal> FDecalVisibilityViewPacket::FinishVisibleDecals()
+{
+	check(IsInRenderingThread());
+	if (VisibleDecals.Task.IsValid())
+	{
+		VisibleDecals.Task.Wait();
+		VisibleDecals.Task = {};
+	}
+	return VisibleDecals.List;
+}
+
+TConstArrayView<const FVisibleDecal*> FDecalVisibilityViewPacket::FinishRelevantDecals(EDecalRenderStage Stage)
+{
+	check(IsInRenderingThread());
+	FRelevantDecals* RelevantDecals = RelevantDecalsMap.Find(Stage);
+	if (RelevantDecals)
+	{
+		if (RelevantDecals->Task.IsValid())
+		{
+			RelevantDecals->Task.Wait();
+			RelevantDecals->Task = {};
+		}
+	}
+	else
+	{
+		// Wasn't requested as a task. Build on-demand.
+		RelevantDecals = &RelevantDecalsMap.Emplace(Stage);
+		RelevantDecals->List = DecalRendering::BuildRelevantDecalList(FinishVisibleDecals(), Stage);
+	}
+	return RelevantDecals->List;
 }
 
 /**
@@ -99,19 +194,19 @@ public:
 		MobileReflectionCaptureParam.Bind(Initializer.ParameterMap, FMobileReflectionCaptureShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
 	}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FDeferredDecalProxy& DecalProxy, const FMaterialRenderProxy* MaterialProxy, const FMaterial* MaterialResource, const float FadeAlphaValue = 1.0f, const FScene* Scene = nullptr)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FVisibleDecal& VisibleDecal, const FMaterialRenderProxy* MaterialProxy, const FMaterial* MaterialResource, const float FadeAlphaValue = 1.0f, const FScene* Scene = nullptr)
 	{
 		auto& PrimitivePS = GetUniformBufferParameter<FPrimitiveUniformShaderParameters>();
 		SetUniformBufferParameter(BatchedParameters, PrimitivePS, GIdentityPrimitiveUniformBuffer);
 
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, *MaterialResource, View);
 
-		const FMatrix DecalToWorldMatrix = DecalProxy.ComponentTrans.ToMatrixWithScale();
-		const FMatrix WorldToDecalMatrix = DecalProxy.ComponentTrans.ToInverseMatrixWithScale();
+		const FMatrix DecalToWorldMatrix = VisibleDecal.ComponentTrans.ToMatrixWithScale();
+		const FMatrix WorldToDecalMatrix = VisibleDecal.ComponentTrans.ToInverseMatrixWithScale();
 		const FDFVector3 AbsoluteOrigin(DecalToWorldMatrix.GetOrigin());
 		const FVector3f PositionHigh = AbsoluteOrigin.High;
 		const FMatrix44f RelativeDecalToWorldMatrix = FDFMatrix::MakeToRelativeWorldMatrix(PositionHigh, DecalToWorldMatrix).M;
-		const FVector3f OrientationVector = (FVector3f)DecalProxy.ComponentTrans.GetUnitAxis(EAxis::X);
+		const FVector3f OrientationVector = (FVector3f)VisibleDecal.ComponentTrans.GetUnitAxis(EAxis::X);
 
 		if (DecalPositionHigh.IsBound())
 		{
@@ -172,11 +267,11 @@ public:
 		// Certain engine captures (e.g. environment reflection) don't have a tick. Default to fully opaque.
 		if (View.Family->Time.GetWorldTimeSeconds())
 		{
-			LifetimeAlpha = FMath::Clamp(FMath::Min(View.Family->Time.GetWorldTimeSeconds() * -DecalProxy.InvFadeDuration + DecalProxy.FadeStartDelayNormalized, View.Family->Time.GetWorldTimeSeconds() * DecalProxy.InvFadeInDuration + DecalProxy.FadeInStartDelayNormalized), 0.0f, 1.0f);
+			LifetimeAlpha = FMath::Clamp(FMath::Min(View.Family->Time.GetWorldTimeSeconds() * -VisibleDecal.InvFadeDuration + VisibleDecal.FadeStartDelayNormalized, View.Family->Time.GetWorldTimeSeconds() * VisibleDecal.InvFadeInDuration + VisibleDecal.FadeInStartDelayNormalized), 0.0f, 1.0f);
 		}
  
 		SetShaderValue(BatchedParameters, DecalParams, FVector2f(FadeAlphaValue, LifetimeAlpha));
-		SetShaderValue(BatchedParameters, DecalColorParam, DecalProxy.DecalColor);
+		SetShaderValue(BatchedParameters, DecalColorParam, VisibleDecal.DecalColor);
 
 		if (MobileDirectionLightBufferParam.IsBound() && Scene)
 		{
@@ -313,212 +408,136 @@ namespace DecalRendering
 		return FMath::Clamp(Alpha, 0.0f, 1.0f);
 	}
 
-	void SortDecalList(FTransientDecalRenderDataList& Decals)
+	void SortDecalList(FRelevantDecalList& Decals)
 	{
-		// Sort by sort order to allow control over composited result
-		// Then sort decals by state to reduce render target switches
-		// Also sort by component since Sort() is not stable
-		struct FCompareFTransientDecalRenderData
+		Decals.Sort([](const FVisibleDecal& A, const FVisibleDecal& B)
 		{
-			FORCEINLINE bool operator()(const FTransientDecalRenderData& A, const FTransientDecalRenderData& B) const
-			{
-				if (B.Proxy->SortOrder != A.Proxy->SortOrder)
-				{ 
-					return A.Proxy->SortOrder < B.Proxy->SortOrder;
-				}
-				if (B.BlendDesc.bWriteNormal != A.BlendDesc.bWriteNormal)
-				{
-					// bWriteNormal here has priority because we want to render decals that output normals before those could read normals.
-					// Also this is the only flag that can trigger a change of EDecalRenderTargetMode inside a single EDecalRenderStage, and we batch according to this.
-					return B.BlendDesc.bWriteNormal < A.BlendDesc.bWriteNormal; // < so that those outputting normal are first.
-				}
-				if (B.BlendDesc.Packed != A.BlendDesc.Packed)
-				{
-					// Sorting by the FDecalBlendDesc contents will reduce blend state changes.
-					return (int32)B.BlendDesc.Packed < (int32)A.BlendDesc.Packed;
-				}
-				if (B.MaterialProxy != A.MaterialProxy)
-				{
-					// Batch decals with the same material together
-					return B.MaterialProxy < A.MaterialProxy;
-				}
-				return (PTRINT)B.Proxy->Component < (PTRINT)A.Proxy->Component;
+			// Sort by sort order to allow control over composited result
+			if (B.SortOrder != A.SortOrder)
+			{ 
+				return A.SortOrder < B.SortOrder;
 			}
-		};
-
-		// Sort decals by blend mode to reduce render target switches
-		Decals.Sort(FCompareFTransientDecalRenderData());
+			// Then sort decals by state to reduce render target switches
+			if (B.BlendDesc.bWriteNormal != A.BlendDesc.bWriteNormal)
+			{
+				// bWriteNormal here has priority because we want to render decals that output normals before those could read normals.
+				// Also this is the only flag that can trigger a change of EDecalRenderTargetMode inside a single EDecalRenderStage, and we batch according to this.
+				return B.BlendDesc.bWriteNormal < A.BlendDesc.bWriteNormal; // < so that those outputting normal are first.
+			}
+			// Sort decals by blend mode to reduce render target switches
+			if (B.BlendDesc.Packed != A.BlendDesc.Packed)
+			{
+				// Sorting by the FDecalBlendDesc contents will reduce blend state changes.
+				return (int32)B.BlendDesc.Packed < (int32)A.BlendDesc.Packed;
+			}
+			if (B.MaterialProxy != A.MaterialProxy)
+			{
+				// Batch decals with the same material together
+				return B.MaterialProxy < A.MaterialProxy;
+			}
+			// Also sort by component since Sort() is not stable
+			return B.Component < A.Component;
+		});
 	}
 
-	static bool ProcessDecal(const FDeferredDecalProxy* DecalProxy, const FViewInfo& View, float FadeMultiplier, EShaderPlatform ShaderPlatform, bool bIsPerspectiveProjection, FTransientDecalRenderData& OutData)
+	FVisibleDecalList BuildVisibleDecalList(TConstArrayView<FDeferredDecalProxy*> Decals, const FViewInfo& View)
 	{
-		if (!DecalProxy->DecalMaterial || !DecalProxy->DecalMaterial->IsValidLowLevelFast())
-		{
-			return false;
-		}
-
-		if (!DecalProxy->IsShown(&View))
-		{
-			return false;
-		}
-
-		const FMatrix ComponentToWorldMatrix = DecalProxy->ComponentTrans.ToMatrixWithScale();
-
-		// can be optimized as we test against a sphere around the box instead of the box itself
-		const float ConservativeRadius = FMath::Sqrt(
-			ComponentToWorldMatrix.GetScaledAxis(EAxis::X).SizeSquared() +
-			ComponentToWorldMatrix.GetScaledAxis(EAxis::Y).SizeSquared() +
-			ComponentToWorldMatrix.GetScaledAxis(EAxis::Z).SizeSquared());
-
-		const bool bIsVisibleInFirstView = View.ViewFrustum.IntersectSphere(ComponentToWorldMatrix.GetOrigin(), ConservativeRadius);
-		const FViewInfo* InstancedView = View.GetInstancedView();
-		const bool bIsVisibleInSecondView = InstancedView ? InstancedView->ViewFrustum.IntersectSphere(ComponentToWorldMatrix.GetOrigin(), ConservativeRadius) : false;
-
-		// can be optimized as the test is too conservative (sphere instead of OBB)
-		if (ConservativeRadius < SMALL_NUMBER || !(bIsVisibleInFirstView || bIsVisibleInSecondView))
-		{
-			return false;
-		}
-
-		float FadeAlpha = 1.0f;
-
-		if (bIsPerspectiveProjection && DecalProxy->FadeScreenSize != 0.0f)
-		{
-			FadeAlpha = CalculateDecalFadeAlpha(DecalProxy->FadeScreenSize, ComponentToWorldMatrix, View, FadeMultiplier);
-		}
-
-		const bool bShouldRender = FadeAlpha > 0.0f;
-
-		if (!bShouldRender)
-		{
-			return false;
-		}
-
-		OutData = FTransientDecalRenderData(*DecalProxy, ConservativeRadius, FadeAlpha, ShaderPlatform, View.GetFeatureLevel());
-
-		return true;
-	};
-
-	FTransientDecalRenderDataList BuildVisibleDecalList(TConstArrayView<FDeferredDecalProxy*> Decals, const FViewInfo& View)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(BuildVisibleDecalList);
+		TRACE_CPUPROFILER_EVENT_SCOPE(BuildVisibleDecalList);
 
 		// Don't draw for shader complexity mode.
 		// todo: Handle shader complexity mode for deferred decal.
-		if (View.Family->EngineShowFlags.ShaderComplexity)
+		if (Decals.IsEmpty() || View.Family->EngineShowFlags.ShaderComplexity)
 		{
 			return {};
 		}
 
-		FTransientDecalRenderDataList OutVisibleDecals;
+		FVisibleDecalList VisibleDecals;
+		VisibleDecals.Reserve(Decals.Num());
 
 		const float FadeMultiplier = GetDecalFadeScreenSizeMultiplier();
 		const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 
 		const bool bIsPerspectiveProjection = View.IsPerspectiveProjection();
 
-		// Build a list of decals that need to be rendered for this view
-
-		if (CVarDecalVisibilityMultithreaded.GetValueOnRenderThread() && FApp::ShouldUseThreadingForPerformance())
+		for (const FDeferredDecalProxy* DecalProxy : Decals)
 		{
-			struct FVisibleDecalListContext
+			if (!DecalProxy->DecalMaterial || !DecalProxy->DecalMaterial->IsValidLowLevelFast())
 			{
-				TChunkedArray<FTransientDecalRenderData> VisibleDecals;
-			};
-
-			TArray<FVisibleDecalListContext> Contexts;
-			const int32 MinBatchSize = 128;
-			ParallelForWithTaskContext(
-				TEXT("BuildVisibleDecalList_Parallel"),
-				Contexts,
-				Decals.Num(),
-				MinBatchSize,
-				[Decals, &View, ShaderPlatform, bIsPerspectiveProjection, FadeMultiplier](FVisibleDecalListContext& Context, int32 ItemIndex)
-				{
-					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-
-					const FDeferredDecalProxy* DecalProxy = Decals[ItemIndex];
-
-					FTransientDecalRenderData Data;
-
-					if (ProcessDecal(DecalProxy, View, FadeMultiplier, ShaderPlatform, bIsPerspectiveProjection, Data))
-					{
-						Context.VisibleDecals.AddElement(MoveTemp(Data));
-					}
-				});
-
-			if (Contexts.Num() > 0)
-			{
-				SCOPED_NAMED_EVENT(BuildVisibleDecalList_Parallel_Merge, FColor::Emerald);
-
-				int32 NumVisibleDecals = 0;
-
-				for (auto& Context : Contexts)
-				{
-					NumVisibleDecals += Context.VisibleDecals.Num();
-				}
-
-				OutVisibleDecals.Empty(NumVisibleDecals);
-
-				for (auto& Context : Contexts)
-				{
-					Context.VisibleDecals.CopyToLinearArray(OutVisibleDecals);
-				}
+				continue;
 			}
-		}
-		else
-		{
-			for (const FDeferredDecalProxy* DecalProxy : Decals)
-			{
-				FTransientDecalRenderData Data;
 
-				if (ProcessDecal(DecalProxy, View, FadeMultiplier, ShaderPlatform, bIsPerspectiveProjection, Data))
-				{
-					OutVisibleDecals.Add(MoveTemp(Data));
-				}
+			if (!DecalProxy->IsShown(&View))
+			{
+				continue;
 			}
+
+			const FMatrix ComponentToWorldMatrix = DecalProxy->ComponentTrans.ToMatrixWithScale();
+
+			// can be optimized as we test against a sphere around the box instead of the box itself
+			const float ConservativeRadius = FMath::Sqrt(
+				ComponentToWorldMatrix.GetScaledAxis(EAxis::X).SizeSquared() +
+				ComponentToWorldMatrix.GetScaledAxis(EAxis::Y).SizeSquared() +
+				ComponentToWorldMatrix.GetScaledAxis(EAxis::Z).SizeSquared());
+
+			const bool bIsVisibleInFirstView = View.ViewFrustum.IntersectSphere(ComponentToWorldMatrix.GetOrigin(), ConservativeRadius);
+			const FViewInfo* InstancedView = View.GetInstancedView();
+			const bool bIsVisibleInSecondView = InstancedView ? InstancedView->ViewFrustum.IntersectSphere(ComponentToWorldMatrix.GetOrigin(), ConservativeRadius) : false;
+
+			// can be optimized as the test is too conservative (sphere instead of OBB)
+			if (ConservativeRadius < SMALL_NUMBER || !(bIsVisibleInFirstView || bIsVisibleInSecondView))
+			{
+				continue;
+			}
+
+			float FadeAlpha = 1.0f;
+
+			if (bIsPerspectiveProjection && DecalProxy->FadeScreenSize != 0.0f)
+			{
+				FadeAlpha = CalculateDecalFadeAlpha(DecalProxy->FadeScreenSize, ComponentToWorldMatrix, View, FadeMultiplier);
+			}
+
+			const bool bShouldRender = FadeAlpha > 0.0f;
+
+			if (!bShouldRender)
+			{
+				continue;
+			}
+
+			VisibleDecals.Emplace(*DecalProxy, ConservativeRadius, FadeAlpha, ShaderPlatform, View.GetFeatureLevel());
 		}
 
-		return OutVisibleDecals;
+		return VisibleDecals;
 	}
 
-	bool BuildRelevantDecalList(TConstArrayView<FTransientDecalRenderData> Decals, EDecalRenderStage DecalRenderStage, FTransientDecalRenderDataList* OutVisibleDecals)
+	FRelevantDecalList BuildRelevantDecalList(TConstArrayView<FVisibleDecal> Decals, EDecalRenderStage DecalRenderStage)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(BuildRelevantDecalList);
+		TRACE_CPUPROFILER_EVENT_SCOPE(BuildRelevantDecalList);
 
-		if (OutVisibleDecals)
+		FRelevantDecalList RelevantDecals;
+		RelevantDecals.Reserve(Decals.Num());
+
+		for (const FVisibleDecal& VisibleDecal : Decals)
 		{
-			OutVisibleDecals->Empty(Decals.Num());
-		}
-
-		// Build a list of decals that need to be rendered for this stage in SortedDecals
-		for (const FTransientDecalRenderData& DecalRenderData : Decals)
-		{
-			checkf(DecalRenderData.Proxy->DecalMaterial && DecalRenderData.Proxy->DecalMaterial->IsValidLowLevelFast(),
-				TEXT("Decals should've been filtered earlier in BuildVisibleDecalList(...)"));
-
-			if (IsCompatibleWithRenderStage(DecalRenderData.BlendDesc, DecalRenderStage))
+			if (IsCompatibleWithRenderStage(VisibleDecal.BlendDesc, DecalRenderStage))
 			{
-				if (!OutVisibleDecals)
-				{
-					return true;
-				}
-
-				OutVisibleDecals->Add(DecalRenderData);
+				RelevantDecals.Emplace(&VisibleDecal);
 			}
 		}
 
-		if (!OutVisibleDecals)
-		{
-			return false;
-		}
+		SortDecalList(RelevantDecals);
+		return RelevantDecals;
+	}
 
-		if (OutVisibleDecals->Num() > 0)
-		{
-			// Could potentially run sort of auxiliary thread (kicked-off in BuildVisibleDecalList(...))
-			SortDecalList(*OutVisibleDecals);
+	bool HasRelevantDecals(TConstArrayView<FVisibleDecal> Decals, EDecalRenderStage DecalRenderStage)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(HasRelevantDecals);
 
-			return true;
+		for (const FVisibleDecal& VisibleDecal : Decals)
+		{
+			if (IsCompatibleWithRenderStage(VisibleDecal.BlendDesc, DecalRenderStage))
+			{
+				return true;
+			}
 		}
 
 		return false;
@@ -641,11 +660,11 @@ namespace DecalRendering
 	}
 
 	void SetShader(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32 StencilRef, const FViewInfo& View,
-		const FTransientDecalRenderData& DecalData, EDecalRenderStage DecalRenderStage, const FMatrix& FrustumComponentToClip, const FScene* Scene)
+		const FVisibleDecal& VisibleDecal, EDecalRenderStage DecalRenderStage, const FMatrix& FrustumComponentToClip, const FScene* Scene)
 	{
 		FMaterial const* MaterialResource = nullptr;
 		TShaderRef<FDeferredDecalPS> PixelShader;
-		FMaterialRenderProxy const* MaterialProxy = TryGetDeferredDecalMaterial(DecalData.MaterialProxy, View.GetFeatureLevel(), DecalRenderStage, MaterialResource, PixelShader);
+		FMaterialRenderProxy const* MaterialProxy = TryGetDeferredDecalMaterial(VisibleDecal.MaterialProxy, View.GetFeatureLevel(), DecalRenderStage, MaterialResource, PixelShader);
 
 		TShaderMapRef<FDeferredDecalVS> VertexShader(View.ShaderMap);
 
@@ -666,7 +685,7 @@ namespace DecalRendering
 
 		// Set pixel shader parameters.
 		{
-			SetShaderParametersLegacyPS(RHICmdList, PixelShader, View, *DecalData.Proxy, MaterialProxy, MaterialResource, DecalData.FadeAlpha, Scene);
+			SetShaderParametersLegacyPS(RHICmdList, PixelShader, View, VisibleDecal, MaterialProxy, MaterialResource, VisibleDecal.FadeAlpha, Scene);
 		}
 
 		// Set stream source after updating cached strides

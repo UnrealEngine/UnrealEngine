@@ -10,7 +10,7 @@
 
 enum class EDecalRenderStage : uint8;
 enum class EDecalRenderTargetMode : uint8;
-struct FTransientDecalRenderData;
+struct FVisibleDecal;
 struct FDBufferTextures;
 struct FSceneTextures;
 class FViewInfo;
@@ -43,17 +43,17 @@ struct FDeferredDecalPassTextures
 };
 
 FDeferredDecalPassTextures GetDeferredDecalPassTextures(
-	FRDGBuilder& GraphBuilder, 
+	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FSubstrateSceneData& SubstrateSceneData,
-	const FSceneTextures& SceneTextures, 
+	const FSceneTextures& SceneTextures,
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage);
 
 void AddDeferredDecalPass(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& ViewInfo,
-	TConstArrayView<FTransientDecalRenderData> VisibleDecals,
+	TConstArrayView<const FVisibleDecal*> SortedDecals,
 	const FDeferredDecalPassTextures& Textures,
 	FInstanceCullingManager& InstanceCullingManager,
 	EDecalRenderStage RenderStage);

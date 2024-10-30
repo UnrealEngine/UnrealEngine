@@ -2159,7 +2159,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 	FComputeLightGridOutput ComputeLightGridOutput = {};
 
-	FCompositionLighting CompositionLighting(Views, SceneTextures, [this](int32 ViewIndex)
+	FCompositionLighting CompositionLighting(InitViewTaskDatas.Decals, Views, SceneTextures, [this](int32 ViewIndex)
 	{
 		return GetViewPipelineState(Views[ViewIndex]).AmbientOcclusionMethod == EAmbientOcclusionMethod::SSAO;
 	});

@@ -637,7 +637,7 @@ void CollectDeferredDecalPassPSOInitializers(
 void AddDeferredDecalPass(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
-	TConstArrayView<FTransientDecalRenderData> VisibleDecals,
+	TConstArrayView<const FVisibleDecal*> SortedDecals,
 	const FDeferredDecalPassTextures& PassTextures,
 	FInstanceCullingManager& InstanceCullingManager,
 	EDecalRenderStage DecalRenderStage)
@@ -658,20 +658,11 @@ void AddDeferredDecalPass(
 	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
 	const uint32 DecalCount = Scene.Decals.Num();
-	uint32 SortedDecalCount = 0;
-	FTransientDecalRenderDataList* SortedDecals = nullptr;
+	uint32 SortedDecalCount = SortedDecals.Num();
+	INC_DWORD_STAT_BY(STAT_Decals, SortedDecalCount);
 
 	checkf(DecalRenderStage != EDecalRenderStage::AmbientOcclusion || PassTextures.ScreenSpaceAO, TEXT("Attepting to render AO decals without SSAO having emitted a valid render target."));
 	checkf(DecalRenderStage != EDecalRenderStage::BeforeBasePass || IsUsingDBuffers(ShaderPlatform), TEXT("Only DBuffer decals are supported before the base pass."));
-
-	if (!VisibleDecals.IsEmpty())
-	{
-		SortedDecals = GraphBuilder.AllocObject<FTransientDecalRenderDataList>();
-		DecalRendering::BuildRelevantDecalList(VisibleDecals, DecalRenderStage, SortedDecals);
-		SortedDecalCount = SortedDecals->Num();
-
-		INC_DWORD_STAT_BY(STAT_Decals, SortedDecalCount);
-	}
 
 	const bool bHasAnyDrawCommandDecalCount = HasAnyDrawCommandDecalCount(DecalRenderStage, View);
 	const bool bVisibleDecalsInView = SortedDecalCount > 0 || bHasAnyDrawCommandDecalCount;
@@ -696,11 +687,11 @@ void AddDeferredDecalPass(
 		auto* PassParameters = GraphBuilder.AllocParameters<FDeferredDecalPassParameters>();
 		GetDeferredDecalPassParameters(GraphBuilder, View, PassTextures, DecalRenderStage, RenderTargetMode, *PassParameters);
 
-		GraphBuilder.AddPass(
+		FRDGPass* Pass = GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Batch [%d, %d]", DecalIndexBegin, DecalIndexEnd - 1),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[&View, FeatureLevel, ShaderPlatform, DecalIndexBegin, DecalIndexEnd, SortedDecals, DecalRenderStage, RenderTargetMode, bStencilSizeThreshold, bShaderComplexity](FRHICommandList& RHICmdList)
+			[&View, FeatureLevel, ShaderPlatform, DecalIndexBegin, DecalIndexEnd, SortedDecals, DecalRenderStage, RenderTargetMode, bStencilSizeThreshold, bShaderComplexity](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
@@ -710,9 +701,8 @@ void AddDeferredDecalPass(
 
 			for (uint32 DecalIndex = DecalIndexBegin; DecalIndex < DecalIndexEnd; ++DecalIndex)
 			{
-				const FTransientDecalRenderData& DecalData = (*SortedDecals)[DecalIndex];
-				const FDeferredDecalProxy& DecalProxy = *DecalData.Proxy;
-				const FMatrix ComponentToWorldMatrix = DecalProxy.ComponentTrans.ToMatrixWithScale();
+				const FVisibleDecal& VisibleDecal = *SortedDecals[DecalIndex];
+				const FMatrix ComponentToWorldMatrix = VisibleDecal.ComponentTrans.ToMatrixWithScale();
 				const FMatrix FrustumComponentToClip = DecalRendering::ComputeComponentToClipMatrix(View, ComponentToWorldMatrix);
 				const bool bStencilThisDecal = IsStencilOptimizationAvailable(DecalRenderStage);
 
@@ -723,14 +713,14 @@ void AddDeferredDecalPass(
 					bThisDecalUsesStencil = RenderPreStencil(RHICmdList, View, ComponentToWorldMatrix, FrustumComponentToClip);
 				}
 
-				const bool bInsideDecal = ((FVector)View.ViewMatrices.GetViewOrigin() - ComponentToWorldMatrix.GetOrigin()).SizeSquared() < FMath::Square(DecalData.ConservativeRadius * 1.05f + View.NearClippingDistance * 2.0f);
+				const bool bInsideDecal = ((FVector)View.ViewMatrices.GetViewOrigin() - ComponentToWorldMatrix.GetOrigin()).SizeSquared() < FMath::Square(VisibleDecal.ConservativeRadius * 1.05f + View.NearClippingDistance * 2.0f);
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
 				{
 					// Account for the reversal of handedness caused by negative scale on the decal
-					const FVector Scale = DecalProxy.ComponentTrans.GetScale3D();
+					const FVector Scale = VisibleDecal.ComponentTrans.GetScale3D();
 					const bool bReverseHanded = Scale.X * Scale.Y * Scale.Z < 0.0f;
 					const EDecalRasterizerState DecalRasterizerState = DecalRendering::GetDecalRasterizerState(bInsideDecal, bReverseHanded, View.bReverseCulling);
 					GraphicsPSOInit.RasterizerState = DecalRendering::GetDecalRasterizerState(DecalRasterizerState);
@@ -743,15 +733,15 @@ void AddDeferredDecalPass(
 					GraphicsPSOInit.DepthStencilState = GetDecalDepthState(StencilRef, DecalDepthState);
 				}
 
-				GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(DecalData.BlendDesc, DecalRenderStage, RenderTargetMode);
+				GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(VisibleDecal.BlendDesc, DecalRenderStage, RenderTargetMode);
 				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
-				DecalRendering::SetShader(RHICmdList, GraphicsPSOInit, StencilRef, View, DecalData, DecalRenderStage, FrustumComponentToClip);
+				DecalRendering::SetShader(RHICmdList, GraphicsPSOInit, StencilRef, View, VisibleDecal, DecalRenderStage, FrustumComponentToClip);
 
 #if PSO_PRECACHING_VALIDATE
 				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
-				{					
-					PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, DecalData.MaterialProxy, &FLocalVertexFactory::StaticType, nullptr, PSOCollectorIndex);
+				{
+					PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, VisibleDecal.MaterialProxy, &FLocalVertexFactory::StaticType, nullptr, PSOCollectorIndex);
 				}
 #endif // PSO_PRECACHING_VALIDATE
 
@@ -759,6 +749,8 @@ void AddDeferredDecalPass(
 				RHICmdList.DrawIndexedPrimitive(GetUnitCubeIndexBuffer(), 0, 0, 8, 0, UE_ARRAY_COUNT(GCubeIndices) / 3, InstanceCount);
 			}
 		});
+
+		GraphBuilder.SetPassWorkload(Pass, DecalIndexEnd - DecalIndexBegin);
 	};
 
 	if (bVisibleDecalsInView)
@@ -772,21 +764,25 @@ void AddDeferredDecalPass(
 
 		if (SortedDecalCount > 0)
 		{
-			RDG_EVENT_SCOPE(GraphBuilder, "Decals (Relevant: %d, Visible: %d, Total: %d)", SortedDecalCount, VisibleDecals.Num(), DecalCount);
+			RDG_EVENT_SCOPE(GraphBuilder, "Decals (Relevant: %d, Total: %d)", SortedDecalCount, DecalCount);
 
+			const int32 MaxNumDecals = 128;
+
+			uint32 NumDecals = 0;
 			uint32 SortedDecalIndex = 1;
 			uint32 LastSortedDecalIndex = 0;
-			EDecalRenderTargetMode LastRenderTargetMode = DecalRendering::GetRenderTargetMode((*SortedDecals)[0].BlendDesc, DecalRenderStage);
+			EDecalRenderTargetMode LastRenderTargetMode = DecalRendering::GetRenderTargetMode(SortedDecals[0]->BlendDesc, DecalRenderStage);
 
-			for (; SortedDecalIndex < SortedDecalCount; ++SortedDecalIndex)
+			for (; SortedDecalIndex < SortedDecalCount; ++SortedDecalIndex, ++NumDecals)
 			{
-				const EDecalRenderTargetMode RenderTargetMode = DecalRendering::GetRenderTargetMode((*SortedDecals)[SortedDecalIndex].BlendDesc, DecalRenderStage);
+				const EDecalRenderTargetMode RenderTargetMode = DecalRendering::GetRenderTargetMode(SortedDecals[SortedDecalIndex]->BlendDesc, DecalRenderStage);
 
-				if (LastRenderTargetMode != RenderTargetMode)
+				if (LastRenderTargetMode != RenderTargetMode || NumDecals > MaxNumDecals)
 				{
 					RenderDecals(LastSortedDecalIndex, SortedDecalIndex, LastRenderTargetMode);
 					LastRenderTargetMode = RenderTargetMode;
 					LastSortedDecalIndex = SortedDecalIndex;
+					NumDecals = 0;
 				}
 			}
 

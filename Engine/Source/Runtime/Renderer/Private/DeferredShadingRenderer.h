@@ -48,6 +48,8 @@ namespace LumenRadiosity
 class FRenderLightParameters;
 class FRayTracingScene;
 class FNaniteVisibility;
+class FDecalVisibilityTaskData;
+
 struct FNaniteVisibilityQuery;
 
 struct FSceneWithoutWaterTextures;
@@ -563,6 +565,7 @@ private:
 		FILCUpdatePrimTaskData* ILCUpdatePrim = nullptr;
 		RayTracing::FGatherInstancesTaskData* RayTracingGatherInstances = nullptr;
 		FDynamicShadowsTaskData* DynamicShadows = nullptr;
+		FDecalVisibilityTaskData* Decals = nullptr;
 		FLumenDirectLightingTaskData* LumenDirectLighting = nullptr;
 		FLumenSceneFrameTemporaries* LumenFrameTemporaries = nullptr;
 	};

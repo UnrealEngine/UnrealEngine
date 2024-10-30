@@ -18,7 +18,8 @@
 class FCompositionLighting
 {
 public:
-	FCompositionLighting(TArrayView<FViewInfo> InViews, const FSceneTextures& InSceneTextures, TUniqueFunction<bool(int32)> RequestSSAOFunction);
+	FCompositionLighting(FDecalVisibilityTaskData* InDecalVisibility, TArrayView<FViewInfo> InViews, const FSceneTextures& InSceneTextures, TUniqueFunction<bool(int32)> RequestSSAOFunction);
+	~FCompositionLighting();
 
 	void ProcessAfterOcclusion(FRDGBuilder& GraphBuilder);
 
@@ -40,9 +41,6 @@ private:
 	const FSceneViewFamily& ViewFamily;
 	const FSceneTextures& SceneTextures;
 
-	const bool bEnableDBuffer;
-	const bool bEnableDecals;
-
 	enum class ESSAOLocation
 	{
 		None,
@@ -59,8 +57,8 @@ private:
 		bool bRequested = false;
 	};
 
+	FDecalVisibilityTaskData* DecalVisibility = nullptr;
 	TArray<FAOConfig, TInlineAllocator<8>> ViewAOConfigs;
-	TArray<FTransientDecalRenderDataList, TInlineAllocator<8>> VisibleDecals;
 	FRDGTextureRef HorizonsTexture = nullptr;
 	bool bInitialized = false;
 };
