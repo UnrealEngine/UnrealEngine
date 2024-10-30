@@ -258,6 +258,11 @@ namespace ReimportGroomCacheHelpers
 	}
 }
 
+void RemapHairGroupInteprolationSettings(
+	const UGroomAsset* InGroomAsset, 
+	const FHairDescriptionGroups& InHairDescriptionGroups,
+	TArray<FHairGroupsInterpolation>& OutInterpolationSettings);
+
 EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 {
 	// The reimport can start either from a GroomAsset or from a GroomCache
@@ -353,21 +358,8 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 
 		FGroomBuilder::BuildHairDescriptionGroups(HairDescription, OutDescription);
 
-		// Populate the interpolation settings based on the group count from the description
-		const uint32 GroupCount = OutDescription.HairGroups.Num();
-		if (uint32(HairAsset->GetNumHairGroups()) != GroupCount)
-		{
-			// When reimporting an asset, if the number of groups has changed, we try to preserve existing settings
-			HairAsset->SetNumGroup(GroupCount, true /*bResetGroupData*/, false /*bResetOtherData*/);
-		}
-
-		// Initialized the settings value based on the assets interpolation options 
-		// (if the group are not resize above, the settings are preserved)
-		GroomReimportOptions->InterpolationSettings.Init(FHairGroupsInterpolation(), GroupCount);
-		for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
-		{
-			GroomReimportOptions->InterpolationSettings[GroupIndex] = HairAsset->GetHairGroupsInterpolation()[GroupIndex];
-		}
+		// Remap existing interpolation settings based on GroupName if possible, otherwise initialize them to default
+		RemapHairGroupInteprolationSettings(HairAsset, OutDescription, GroomReimportOptions->InterpolationSettings);
 	}
 
 	FGroomCacheImporter::SetupImportSettings(GroomCacheReimportOptions->ImportSettings, AnimInfo);

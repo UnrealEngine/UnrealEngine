@@ -227,4 +227,5 @@ struct HAIRSTRANDSCORE_API FHairGroupsLOD
 	bool operator==(const FHairGroupsLOD& A) const;
 
 	void BuildDDCKey(FArchive& Ar);
+	static FHairGroupsLOD GetDefault();
 };

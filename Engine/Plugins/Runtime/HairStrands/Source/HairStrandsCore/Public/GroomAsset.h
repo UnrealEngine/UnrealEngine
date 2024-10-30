@@ -692,6 +692,8 @@ public:
 	void ReleaseMeshesResource(uint32 GroupIndex);
 
 	void SetNumGroup(uint32 InGroupCount, bool bResetGroupData=true, bool bResetOtherData=true);
+	void ClearNumGroup(uint32 InGroupCount);
+
 	bool AreGroupsValid() const;
 	int32 GetNumHairGroups() const;
 

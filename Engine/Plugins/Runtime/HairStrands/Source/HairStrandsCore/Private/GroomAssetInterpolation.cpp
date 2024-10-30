@@ -123,3 +123,12 @@ void FHairGroupsLOD::BuildDDCKey(FArchive& Ar)
 		Ar << LOD.GlobalInterpolation;
 	}
 }
+
+FHairGroupsLOD FHairGroupsLOD::GetDefault()
+{
+	FHairGroupsLOD Out;
+	FHairLODSettings& S = Out.LODs.AddDefaulted_GetRef();
+	S.ScreenSize = 1;
+	S.CurveDecimation = 1;
+	return Out;
+}

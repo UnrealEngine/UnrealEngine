@@ -2053,9 +2053,7 @@ void UGroomAsset::SetNumGroup(uint32 InGroupCount, bool bResetGroupData, bool bR
 		{
 			if (GroupLOD.LODs.IsEmpty())
 			{
-				FHairLODSettings& S = GroupLOD.LODs.AddDefaulted_GetRef();
-				S.ScreenSize = 1;
-				S.CurveDecimation = 1;
+				GroupLOD = FHairGroupsLOD::GetDefault();
 			}
 		}
 	}
@@ -2084,6 +2082,31 @@ void UGroomAsset::SetNumGroup(uint32 InGroupCount, bool bResetGroupData, bool bR
 	CardsDerivedDataKey.SetNum(InGroupCount);
 	MeshesDerivedDataKey.SetNum(InGroupCount);
 #endif
+}
+
+void UGroomAsset::ClearNumGroup(uint32 InGroupCount)
+{
+	ReleaseResource();
+
+	const FHairGroupsLOD Default = FHairGroupsLOD::GetDefault();
+
+	GetHairGroupsPlatformData().Init(FHairGroupPlatformData(), InGroupCount);
+	GetHairGroupsResources().Init(FHairGroupResources(), InGroupCount);
+	GetHairGroupsPhysics().Init(FHairGroupsPhysics(), InGroupCount);
+	GetHairGroupsRendering().Init(FHairGroupsRendering(), InGroupCount);
+	GetHairGroupsInterpolation().Init(FHairGroupsInterpolation(), InGroupCount);	
+	GetHairGroupsLOD().Init(Default, InGroupCount);
+	GetHairGroupsInfo().Init(FHairGroupInfoWithVisibility(), InGroupCount);
+	GetEffectiveLODBias().Init(0, InGroupCount);
+	// The following groups remain unchanged:
+	// * HairGroupsCards
+	// * GetHairGroupsMeshes()
+	// * GetHairGroupsMaterials()
+	#if WITH_EDITORONLY_DATA
+	StrandsDerivedDataKey.Init(FString(), InGroupCount);
+	CardsDerivedDataKey.Init(FString(), InGroupCount);
+	MeshesDerivedDataKey.Init(FString(), InGroupCount);
+	#endif
 }
 
 void UGroomAsset::SetStableRasterization(bool bEnable)
