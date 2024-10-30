@@ -27,6 +27,9 @@ public:
 	static bool GetShowOnlyLastRecentlyUsedBookmarks();
 	static void ToggleShowOnlyLastRecentlyUsedBookmarks();
 
+	static TArray<FName> GetHiddenColumns();
+	static void SetHiddenColumns(const TArray<FName>& InHiddenColumns);
+
 	static int32 GetMaxLastRecentlyUsedItems();
 	static void SetMaxLastRecentlyUsedItems(int32 InMaxLastRecentlyUsedItems);
 
@@ -47,8 +50,11 @@ private:
 	UPROPERTY(meta=(EditorConfig))
 	bool bShowOnlyLastRecentlyUsedBookmarks = false;
 
-	UPROPERTY(meta = (EditorConfig))
+	UPROPERTY(meta=(EditorConfig))
 	int32 MaxLastRecentlyUsedItems = 5;
+
+	UPROPERTY(meta=(EditorConfig))
+	TArray<FName> HiddenColumns;
 
 	FWorldBookmarkBrowserSettingChanged OnSettingsChangedDelegate;
 

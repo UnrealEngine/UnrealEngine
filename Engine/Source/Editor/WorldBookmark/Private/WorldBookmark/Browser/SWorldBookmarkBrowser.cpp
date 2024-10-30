@@ -39,26 +39,35 @@
 
 namespace WorldBookmarkBrowserColumn
 {
-	namespace Favorite
+	const FColumnDefinition Favorite =
 	{
-		FName Id = TEXT("Favorite");
-		FText DisplayText = FText::GetEmpty();
-		FText ToolTipText = LOCTEXT("Favorite_Tooltip", "Favorite");
+		TEXT("Favorite"),
+		LOCTEXT("Column_Favorite_Text", "Favorite"),
+		LOCTEXT("Column_Favorite_Tooltip", "Favorite")
 	};
 
-	namespace RecentlyUsed
+	const FColumnDefinition RecentlyUsed =
 	{
-		FName Id = TEXT("RecentlyUsed");
-		FText DisplayText = FText::GetEmpty();
-		FText ToolTipText = LOCTEXT("RecentlyUsed_Tooltip", "Recently Used");
+		TEXT("RecentlyUsed"),
+		LOCTEXT("Column_RecentlyUsed_Text", "Recently Used"),
+		LOCTEXT("Column_RecentlyUsed_Tooltip", "Recently Used")
 	};
 
-	namespace Label
+	const FColumnDefinition Label =
 	{
-		FName Id = TEXT("Label");
-		FText DisplayText = LOCTEXT("Label_Text", "Name");
-		FText ToolTipText = LOCTEXT("Label_Tooltip", "World Bookmark name");
+		TEXT("Label"),
+		LOCTEXT("Column_Label_Text", "Name"),
+		LOCTEXT("Column_Label_Tooltip", "World Bookmark name")
 	};
+
+	const FColumnDefinition World =
+	{
+		TEXT("World"),
+		LOCTEXT("Column_World_Text", "World"),
+		LOCTEXT("Column_World_Tooltip", "World Name")
+	};
+
+	const TArray<FName> DefaultHiddenColumns = { World.Id };
 }
 
 static UWorld* GetCurrentWorld()
@@ -92,8 +101,8 @@ SWorldBookmarkBrowser::SWorldBookmarkBrowser()
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 	OnMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &SWorldBookmarkBrowser::OnMapChanged);
 
-	ColumnsSortingParams[EColumnSortPriority::Primary] = { WorldBookmarkBrowserColumn::Favorite::Id, EColumnSortMode::Ascending };
-	ColumnsSortingParams[EColumnSortPriority::Secondary] = { WorldBookmarkBrowserColumn::Label::Id, EColumnSortMode::Ascending };
+	ColumnsSortingParams[EColumnSortPriority::Primary] = { WorldBookmarkBrowserColumn::Favorite.Id, EColumnSortMode::Ascending };
+	ColumnsSortingParams[EColumnSortPriority::Secondary] = { WorldBookmarkBrowserColumn::Label.Id, EColumnSortMode::Ascending };
 
 	OnSettingsChangedHandle = UWorldBookmarkBrowserSettings::OnSettingsChanged().AddRaw(this, &SWorldBookmarkBrowser::OnSettingsChanged);
 }
@@ -127,6 +136,20 @@ static FSlateIcon GetRecentlyUsedWorldBookmarkIcon()
 	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), RecentlyUsedIconName);
 }
 
+static TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
+{
+	return SNew(SBox)
+		.Padding(2.0f)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SImage)
+				.DesiredSizeOverride(FVector2D(20, 20))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(SlateIcon.GetIcon())
+		];
+}
+
 void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 {
 	RefreshItems();
@@ -139,33 +162,46 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 	PropertyView = EditModule.CreateDetailView(DetailsViewArgs);
 	PropertyView->SetObject(nullptr, true);
 
+	auto HeaderRowColumn = [this](const WorldBookmarkBrowserColumn::FColumnDefinition& InColumn) -> SHeaderRow::FColumn::FArguments
+	{
+		return SHeaderRow::Column(InColumn.Id)
+			.SortMode(this, &SWorldBookmarkBrowser::GetColumnSortMode, InColumn.Id)
+			.SortPriority(this, &SWorldBookmarkBrowser::GetColumnSortPriority, InColumn.Id)
+			.OnSort(this, &SWorldBookmarkBrowser::OnColumnSortChanged)
+			.DefaultLabel(InColumn.DisplayText)
+			.DefaultTooltip(InColumn.ToolTipText);
+	};
+
 	TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow)
+		.CanSelectGeneratedColumn(true)
+		.HiddenColumnsList(UWorldBookmarkBrowserSettings::GetHiddenColumns())
+		.OnHiddenColumnsListChanged_Lambda([this]()
+		{
+			UWorldBookmarkBrowserSettings::SetHiddenColumns(BookmarksView->GetHeaderRow()->GetHiddenColumnIds());
+		})
 
 		// Favorite
-		+ SHeaderRow::Column(WorldBookmarkBrowserColumn::Favorite::Id)
-		.SortMode(this, &SWorldBookmarkBrowser::GetColumnSortMode, WorldBookmarkBrowserColumn::Favorite::Id)
-		.SortPriority(this, &SWorldBookmarkBrowser::GetColumnSortPriority, WorldBookmarkBrowserColumn::Favorite::Id)
-		.OnSort(this, &SWorldBookmarkBrowser::OnColumnSortChanged)
+		+ HeaderRowColumn(WorldBookmarkBrowserColumn::Favorite)
 		.FixedWidth(32)
-		.DefaultLabel(WorldBookmarkBrowserColumn::Favorite::DisplayText)
-		.DefaultTooltip(WorldBookmarkBrowserColumn::Favorite::ToolTipText)
+		.HeaderContent()
+		[
+			CreateIconWidget(GetFavoriteWorldBookmarkIcon(true))
+		]
 
 		// RecentlyUsed
-		+ SHeaderRow::Column(WorldBookmarkBrowserColumn::RecentlyUsed::Id)
-		.SortMode(this, &SWorldBookmarkBrowser::GetColumnSortMode, WorldBookmarkBrowserColumn::RecentlyUsed::Id)
-		.SortPriority(this, &SWorldBookmarkBrowser::GetColumnSortPriority, WorldBookmarkBrowserColumn::RecentlyUsed::Id)
-		.OnSort(this, &SWorldBookmarkBrowser::OnColumnSortChanged)
+		+ HeaderRowColumn(WorldBookmarkBrowserColumn::RecentlyUsed)
 		.FixedWidth(32)
-		.DefaultLabel(WorldBookmarkBrowserColumn::RecentlyUsed::DisplayText)
-		.DefaultTooltip(WorldBookmarkBrowserColumn::RecentlyUsed::ToolTipText)
+		.HeaderContent()
+		[
+			CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon())
+		]
 
 		// Label
-		+ SHeaderRow::Column(WorldBookmarkBrowserColumn::Label::Id)
-		.SortMode(this, &SWorldBookmarkBrowser::GetColumnSortMode, WorldBookmarkBrowserColumn::Label::Id)
-		.SortPriority(this, &SWorldBookmarkBrowser::GetColumnSortPriority, WorldBookmarkBrowserColumn::Label::Id)
-		.OnSort(this, &SWorldBookmarkBrowser::OnColumnSortChanged)
-		.DefaultLabel(WorldBookmarkBrowserColumn::Label::DisplayText)
-		.DefaultTooltip(WorldBookmarkBrowserColumn::Label::ToolTipText);
+		+ HeaderRowColumn(WorldBookmarkBrowserColumn::Label)
+		.ShouldGenerateWidget(true) // Ensure the column cannot be hidden (grayed out in the show/hide drop down menu)
+
+		// World
+		+ HeaderRowColumn(WorldBookmarkBrowserColumn::World);
 
 	BookmarksView = SNew(STreeView<FWorldBookmarkTreeItemPtr>)
 		.TreeItemsSource(&WorldBookmarkTreeItems)
@@ -583,17 +619,21 @@ void SWorldBookmarkBrowser::SortItems()
 				return WorldBookmarkA ? -1 : 0;
 			}
 
-			if (SortOrder.Key == WorldBookmarkBrowserColumn::Favorite::Id)
+			if (SortOrder.Key == WorldBookmarkBrowserColumn::Favorite.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetIsUserFavorite() == WorldBookmarkB->GetIsUserFavorite() ? 0 : WorldBookmarkA->GetIsUserFavorite() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::RecentlyUsed::Id)
+			else if (SortOrder.Key == WorldBookmarkBrowserColumn::RecentlyUsed.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetUserLastLoadedTimeStampUTC() == WorldBookmarkB->GetUserLastLoadedTimeStampUTC() ? 0 : WorldBookmarkA->GetUserLastLoadedTimeStampUTC() < WorldBookmarkB->GetUserLastLoadedTimeStampUTC() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::Label::Id)
+			else if (SortOrder.Key == WorldBookmarkBrowserColumn::Label.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetName() == WorldBookmarkB->GetName() ? 0 : WorldBookmarkA->GetName() < WorldBookmarkB->GetName() ? -1 : 1);
+			}
+			else if (SortOrder.Key == WorldBookmarkBrowserColumn::World.Id)
+			{
+				return ApplySortMode(A->GetBookmarkWorld().GetAssetName() == B->GetBookmarkWorld().GetAssetName() ? 0 : A->GetBookmarkWorld().GetAssetName() < B->GetBookmarkWorld().GetAssetName() ? -1 : 1);
 			}
 		
 			checkf(false, TEXT("Unsupported sort order: %s"), *SortOrder.Key.ToString());
@@ -618,6 +658,16 @@ void SWorldBookmarkBrowser::SortItems()
 	}
 }
 
+const FSoftObjectPath& FWorldBookmarkTreeItem::GetBookmarkWorld() const
+{
+	if (CachedBookmarkWorld.IsNull())
+	{
+		CachedBookmarkWorld = UWorldBookmark::GetWorldFromAssetData(BookmarkAsset);
+	}	
+
+	return CachedBookmarkWorld;
+}
+
 void FWorldBookmarkTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem)
 {
 	WeakWorldBookmarkTreeItem = InItem;	
@@ -628,46 +678,28 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 {
 	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
 	{
-		if (ColumnName == WorldBookmarkBrowserColumn::Favorite::Id)
+		if (ColumnName == WorldBookmarkBrowserColumn::Favorite.Id)
 		{
 			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
 			{
 				if (WorldBookmark->GetIsUserFavorite())
 				{
-					return SNew(SBox)
-						.Padding(2.0f)
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-								.DesiredSizeOverride(FVector2D(20, 20))
-								.ColorAndOpacity(FSlateColor::UseForeground())
-								.Image(GetFavoriteWorldBookmarkIcon(true).GetIcon())
-						];
+					return CreateIconWidget(GetFavoriteWorldBookmarkIcon(true));
 				}
 			}
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::RecentlyUsed::Id)
+		else if (ColumnName == WorldBookmarkBrowserColumn::RecentlyUsed.Id)
 		{
 			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
 			{
 				FTimespan LastLoaded = FDateTime::UtcNow() - WorldBookmark->GetUserLastLoadedTimeStampUTC();
 				if (LastLoaded < FTimespan::FromDays(14))
 				{
-					return SNew(SBox)
-						.Padding(2.0f)
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-								.DesiredSizeOverride(FVector2D(20, 20))
-								.ColorAndOpacity(FSlateColor::UseForeground())
-								.Image(GetRecentlyUsedWorldBookmarkIcon().GetIcon())
-						];
+					return CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon());
 				}
 			}
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::Label::Id)
+		else if (ColumnName == WorldBookmarkBrowserColumn::Label.Id)
 		{
 			TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 
@@ -697,6 +729,17 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 			WorldBookmarkTreeItem->OnRenameRequested.BindSP(InlineEditableTextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
 
 			return LabelWidget;
+		}
+		else if (ColumnName == WorldBookmarkBrowserColumn::World.Id)
+		{
+			return SNew(SBox)
+				.Padding(2.0f)
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+						.Text(this, &FWorldBookmarkTableRow::GetWorldNameText)
+				];
 		}
 	}
 
@@ -780,6 +823,16 @@ FText FWorldBookmarkTableRow::GetLastAccessedText() const
 				return FText::Format(LOCTEXT("LastAccessedDateTime", "Last accessed {0}"), FText::AsDateTime(LastLoadedUTC, TEXT("%Y-%m-%d %H:%M")));
 			}
 		}
+	}
+
+	return FText();
+}
+
+FText FWorldBookmarkTableRow::GetWorldNameText() const
+{
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
+	{
+		return FText::FromString(WorldBookmarkTreeItem->GetBookmarkWorld().GetAssetName());
 	}
 
 	return FText();

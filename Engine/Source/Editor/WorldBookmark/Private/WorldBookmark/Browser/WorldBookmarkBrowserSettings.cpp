@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WorldBookmarkBrowserSettings.h"
+#include "WorldBookmark/Browser/WorldBookmarkBrowserSettings.h"
+#include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
 
 TObjectPtr<UWorldBookmarkBrowserSettings> UWorldBookmarkBrowserSettings::Instance = nullptr;
 
@@ -9,6 +10,9 @@ UWorldBookmarkBrowserSettings& UWorldBookmarkBrowserSettings::Get()
 	if (!Instance)
 	{
 		Instance = NewObject<UWorldBookmarkBrowserSettings>();
+
+		Instance->HiddenColumns = WorldBookmarkBrowserColumn::DefaultHiddenColumns;
+
 		Instance->LoadEditorConfig();
 		Instance->AddToRoot();
 	}
@@ -74,6 +78,21 @@ void UWorldBookmarkBrowserSettings::ToggleShowOnlyLastRecentlyUsedBookmarks()
 	UWorldBookmarkBrowserSettings& Settings = Get();
 	Settings.bShowOnlyLastRecentlyUsedBookmarks = !Settings.bShowOnlyLastRecentlyUsedBookmarks;
 	Settings.ApplySettingsChanges();
+}
+
+TArray<FName> UWorldBookmarkBrowserSettings::GetHiddenColumns()
+{
+	return Get().HiddenColumns;
+}
+
+void UWorldBookmarkBrowserSettings::SetHiddenColumns(const TArray<FName>& InHiddenColumns)
+{
+	UWorldBookmarkBrowserSettings& Settings = Get();
+	if (Settings.HiddenColumns != InHiddenColumns)
+	{
+		Settings.HiddenColumns = InHiddenColumns;
+		Settings.ApplySettingsChanges();
+	}
 }
 
 int32 UWorldBookmarkBrowserSettings::GetMaxLastRecentlyUsedItems()

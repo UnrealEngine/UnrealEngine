@@ -14,16 +14,38 @@ class UWorldBookmark;
 class IDetailsView;
 class SAssetView;
 
+namespace WorldBookmarkBrowserColumn
+{
+	struct FColumnDefinition
+	{
+		FName Id;
+		FText DisplayText;
+		FText ToolTipText;
+	};
+
+	extern const FColumnDefinition Favorite;
+	extern const FColumnDefinition RecentlyUsed;
+	extern const FColumnDefinition Label;
+	extern const FColumnDefinition World;
+
+	extern const TArray<FName> DefaultHiddenColumns;
+}
+
 struct FWorldBookmarkTreeItem : TSharedFromThis<FWorldBookmarkTreeItem>
 {
 public:
 	FAssetData BookmarkAsset;
+
+	const FSoftObjectPath& GetBookmarkWorld() const;
 
 	bool bInEditingMode = false;
 
 	/** Delegate for when the context menu requests a rename */
 	DECLARE_DELEGATE(FOnRenameRequested);
 	FOnRenameRequested OnRenameRequested;
+
+private:
+	mutable FSoftObjectPath CachedBookmarkWorld;
 };
 
 typedef TSharedPtr<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemPtr;
@@ -38,6 +60,8 @@ private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 	FText GetLastAccessedText() const;
+	FText GetWorldNameText() const;
+
 	bool OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
 	void OnLabelTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
 	void OnEnterEditingMode();
@@ -81,7 +105,7 @@ private:
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	EColumnSortPriority::Type GetColumnSortPriority(const FName InColumnId) const;
 	TArray<FAssetViewCustomColumn> GetCustomColumns() const;
-
+	
 	void OnAssetsAdded(TConstArrayView<FAssetData> InAssets);
 	void OnAssetRemoved(const FAssetData& InAssetData);
 	void OnAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath);
