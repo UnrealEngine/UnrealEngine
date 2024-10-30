@@ -120,7 +120,8 @@ void FSamplingProfiler::Dump()
 		VProcedure* Procedure = Tuple.template Get<0>();
 		uint32 BytecodeOffset = Tuple.template Get<1>();
 		uint32 Count = Tuple.template Get<2>();
-		UE_LOG(LogVerseVM, Display, TEXT("%s/bc#%u %u"), *FString(Procedure->Name->AsStringView()), BytecodeOffset, Count);
+		const FLocation* Location = Procedure->GetLocation(BytecodeOffset);
+		UE_LOG(LogVerseVM, Display, TEXT("%s/bc#%u/line#%u %u"), *FString(Procedure->Name->AsStringView()), BytecodeOffset, Location ? Location->Line : 0u, Count);
 
 		if (++NumPrints > MaxPrints)
 		{
