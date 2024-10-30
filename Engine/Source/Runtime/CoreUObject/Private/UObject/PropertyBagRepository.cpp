@@ -797,11 +797,6 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 	return Owner ? *Owner : nullptr;
 }
 
-bool FPropertyBagRepository::WasPropertyValueSerialized(const UStruct* Struct, const void* StructData, const FProperty* Property, int32 ArrayIndex)
-{
-	return UE::WasPropertyValueSerialized(Struct, StructData, Property, ArrayIndex);
-}
-
 void FPropertyBagRepository::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FPropertyBagPlaceholderTypeRegistry::Get().AddReferencedObjects(Collector);

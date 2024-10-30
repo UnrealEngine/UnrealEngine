@@ -7,7 +7,9 @@
 #if WITH_EDITORONLY_DATA
 
 #include "Containers/ContainersFwd.h"
+#include "Serialization/StructuredArchive.h"
 #include "Templates/SharedPointerFwd.h"
+#include "UObject/Class.h"
 
 class FName;
 class FProperty;
@@ -20,45 +22,109 @@ namespace UE { class FPropertyTypeName; }
 
 #define UE_API COREUOBJECT_API
 
-#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
-	#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
-#endif
-
 namespace UE
 {
+
+/**
+ * An accessor for a specific property value flag.
+ *
+ * All functions that take FProperty require the property to be owned directly by the struct/class
+ * that this is constructed with, or a super struct/class of that type.
+ */
+template <EPropertyValueFlags Flag>
+class TPropertyValueState
+{
+public:
+	/** Construct an accessor for the property value flags of instance of InStruct pointed to by InData. */
+	inline explicit TPropertyValueState(const UStruct* InStruct, void* InData)
+		: Struct(InStruct)
+		, Data(InData)
+	{
+	}
+
+	/** Construct an accessor for the property value flags of the object. */
+	inline explicit TPropertyValueState(UObject* Object)
+		: Struct(Object->GetClass())
+		, Data(Object)
+	{
+	}
+
+	/** Try to activate tracking of the property value flag. Returns true if tracking is active, otherwise false. */
+	inline bool ActivateTracking()
+	{
+		return Struct->ActivateTrackingPropertyValueFlag(Flag, Data);
+	}
+
+	/** Query whether property value flag is being tracked. */
+	inline bool IsTracking() const
+	{
+		return Struct->IsTrackingPropertyValueFlag(Flag, Data);
+	}
+
+	/** Query whether the property has the property value flag set. */
+	inline bool IsSet(const FProperty* Property, int32 ArrayIndex = 0) const
+	{
+		return Struct->HasPropertyValueFlag(Flag, Data, Property, ArrayIndex);
+	}
+
+	/** Set the property value flag for the property to bValue. */
+	inline void SetTo(bool bValue, const FProperty* Property, int32 ArrayIndex = 0)
+	{
+		Struct->SetPropertyValueFlag(Flag, bValue, Data, Property, ArrayIndex);
+	}
+
+	/** Set the property value flag for the property. */
+	inline void Set(const FProperty* Property, int32 ArrayIndex = 0)
+	{
+		SetTo(/*bValue*/ true, Property, ArrayIndex);
+	}
+
+	/** Clear the property value flag for the property. */
+	inline void Clear(const FProperty* Property, int32 ArrayIndex = 0)
+	{
+		SetTo(/*bValue*/ false, Property, ArrayIndex);
+	}
+
+	/** Reset the property value flag for every property in the type. */
+	inline void Reset()
+	{
+		Struct->ResetPropertyValueFlags(Flag, Data);
+	}
+
+	/** Serialize the property value flags for every property in the type. */
+	inline void Serialize(FStructuredArchiveRecord Record)
+	{
+		Struct->SerializePropertyValueFlags(Flag, Data, Record, GetArchiveFieldName());
+	}
+
+private:
+	inline static FArchiveFieldName GetArchiveFieldName()
+	{
+		static_assert(Flag == EPropertyValueFlags::Initialized || Flag == EPropertyValueFlags::Serialized);
+		if constexpr (Flag == EPropertyValueFlags::Initialized)
+		{
+			return TEXT("PropertyValueInitializedFlags");
+		}
+		else
+		{
+			return TEXT("PropertyValueSerializedFlags");
+		}
+	}
+
+	const UStruct* Struct = nullptr;
+	void* Data = nullptr;
+};
 
 // A property is initialized if it has a value set on it.
 // A property may be uninitialized if it has no default and has never been set.
 // A property may be uninitialized if it is an unknown property in an InstanceDataObject (IDO)
 // and has no value on a particular instance or has had its value unset while being fixed up.
-
-/** Try to activate tracking of property value initialization for the struct. */
-UE_API bool ActivateTrackingPropertyValueInitialized(const UStruct* Struct, void* Data);
-/** Query whether property value initialization is being tracked for the struct. */
-UE_API bool IsTrackingPropertyValueInitialized(const UStruct* Struct, const void* Data);
-/** Query whether the property value is initialized for a property in the struct. */
-UE_API bool IsPropertyValueInitialized(const UStruct* Struct, const void* Data, const FProperty* Property, int32 ArrayIndex = 0);
-/** Set the flag that the property value is initialized for a property in the struct. */
-UE_API void SetPropertyValueInitialized(const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex = 0);
-/** Clear the flag that the property value is initialized for a property in the struct. */
-UE_API void ClearPropertyValueInitialized(const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex = 0);
-/** Reset the property value initialized flags for every property in the struct. */
-UE_API void ResetPropertyValueInitialized(const UStruct* Struct, void* Data);
-/** Serialize the property value initialized flags for every property in the struct. */
-UE_API void SerializePropertyValueInitialized(const UStruct* Struct, void* Data, FStructuredArchiveRecord Record);
+using FInitializedPropertyValueState = TPropertyValueState<EPropertyValueFlags::Initialized>;
 
 // A property is serialized if a value was loaded into it during serialization.
 // A property may be initialized without having been serialized because a template object provided a default.
 // A property may be serialized without being initialized if its value was removed following serialization.
-
-/** Try to activate tracking of property value serialization for the struct. */
-bool ActivateTrackingPropertyValueSerialized(const UStruct* Struct, void* Data);
-/** Query whether property value serialization is being tracked for the struct. */
-bool IsTrackingPropertyValueSerialized(const UStruct* Struct, const void* Data);
-/** Set the flag that the property value was deserialized for a property in the struct. */
-void MarkPropertyValueSerialized(const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex = 0);
-/** Query whether the property value was deserialized for a property in a struct. */
-bool WasPropertyValueSerialized(const UStruct* Struct, const void* Data, const FProperty* Property, int32 ArrayIndex = 0);
+using FSerializedPropertyValueState = TPropertyValueState<EPropertyValueFlags::Serialized>;
 
 /**
  * A tree of unknown properties found during serialization. Used with bTrackUnknownProperties.

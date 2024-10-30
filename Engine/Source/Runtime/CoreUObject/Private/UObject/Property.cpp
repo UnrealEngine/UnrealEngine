@@ -2406,10 +2406,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 					const TCHAR* Result = ImportText(Str, Property, Property->ContainerPtrToValuePtr<void>(DestData, Index));
 
 #if WITH_EDITORONLY_DATA
-					if (UE::SupportsPropertyInitStateTracking(ObjectStruct, DestData))
-					{
-						UE::SetPropertyValueInitialized(ObjectStruct, DestData, Property);
-					}
+					UE::FInitializedPropertyValueState(ObjectStruct, DestData).Set(Property, Index);
 #endif
 					
 					// in the failure case, don't return NULL so the caller can potentially skip less and get values further in the string

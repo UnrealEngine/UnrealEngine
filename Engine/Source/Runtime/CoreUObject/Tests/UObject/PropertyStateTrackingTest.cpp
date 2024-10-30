@@ -24,112 +24,114 @@ namespace UE
 
 TEST_CASE_NAMED(FPropertyValueFlagsTest, "CoreUObject::Serialization::PropertyValueFlags", "[CoreUObject][EngineFilter]")
 {
-	const auto SavePropertyValueInitializedFlags = [](const UStruct* Struct, void* Data, TArray<uint8>& OutFlags)
+	const auto SavePropertyValueInitializedFlags = [](FInitializedPropertyValueState& InitializedState, TArray<uint8>& OutFlags)
 	{
 		FMemoryWriter Ar(OutFlags, /*bIsPersistent*/ true);
 		FBinaryArchiveFormatter Formatter(Ar);
 		FStructuredArchive StructuredAr(Formatter);
-		SerializePropertyValueInitialized(Struct, Data, StructuredAr.Open().EnterRecord());
+		InitializedState.Serialize(StructuredAr.Open().EnterRecord());
 	};
 
-	const auto LoadPropertyValueInitializedFlags = [](const UStruct* Struct, void* Data, TArray<uint8>& OutFlags)
+	const auto LoadPropertyValueInitializedFlags = [](FInitializedPropertyValueState& InitializedState, TArray<uint8>& OutFlags)
 	{
 		FMemoryReader Ar(OutFlags, /*bIsPersistent*/ true);
 		FBinaryArchiveFormatter Formatter(Ar);
 		FStructuredArchive StructuredAr(Formatter);
-		SerializePropertyValueInitialized(Struct, Data, StructuredAr.Open().EnterRecord());
+		InitializedState.Serialize(StructuredAr.Open().EnterRecord());
 	};
 
 	UTestInstanceDataObjectClass* BaseObject = NewObject<UTestInstanceDataObjectClass>();
 
 	// Test BaseObject w/o IDOs
 	{
-		UObject* TestObject = BaseObject;
-		UClass* TestClass = UTestInstanceDataObjectClass::StaticClass();
+		FInitializedPropertyValueState InitializedState(BaseObject);
 
-		CHECK_FALSE(IsTrackingPropertyValueInitialized(TestClass, TestObject));
+		CHECK_FALSE(InitializedState.IsTracking());
 
 		// Test serialization of empty flags.
 		{
 			TArray<uint8> FlagsData;
-			SavePropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
-			LoadPropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
-			CHECK_FALSE(IsTrackingPropertyValueInitialized(TestClass, TestObject));
+			SavePropertyValueInitializedFlags(InitializedState, FlagsData);
+			LoadPropertyValueInitializedFlags(InitializedState, FlagsData);
+			CHECK_FALSE(InitializedState.IsTracking());
 		}
 
-		CHECK(ActivateTrackingPropertyValueInitialized(TestClass, TestObject));
-		CHECK(IsTrackingPropertyValueInitialized(TestClass, TestObject));
+		CHECK(InitializedState.ActivateTracking());
+		CHECK(InitializedState.IsTracking());
 
-		FIntProperty* AProperty = FindFProperty<FIntProperty>(TestClass, TEXT("A"));
-		FFloatProperty* BProperty = FindFProperty<FFloatProperty>(TestClass, TEXT("B"));
-		FInt64Property* CProperty = FindFProperty<FInt64Property>(TestClass, TEXT("C"));
-		FIntProperty* DProperty = FindFProperty<FIntProperty>(TestClass, TEXT("D"));
-		FIntProperty* EProperty = FindFProperty<FIntProperty>(TestClass, TEXT("E"));
+		const UClass* SearchClass = BaseObject->GetClass();
+		FIntProperty* AProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("A"));
+		FFloatProperty* BProperty = FindFProperty<FFloatProperty>(SearchClass, TEXT("B"));
+		FInt64Property* CProperty = FindFProperty<FInt64Property>(SearchClass, TEXT("C"));
+		FIntProperty* DProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("D"));
+		FIntProperty* EProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("E"));
 		REQUIRE(AProperty);
 		REQUIRE(BProperty);
 		REQUIRE(CProperty);
 		REQUIRE(DProperty);
 		REQUIRE(EProperty);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK_FALSE(InitializedState.IsSet(EProperty));
 
-		SetPropertyValueInitialized(TestClass, TestObject, AProperty, 1);
-		SetPropertyValueInitialized(TestClass, TestObject, AProperty, 3);
-		SetPropertyValueInitialized(TestClass, TestObject, CProperty);
-		SetPropertyValueInitialized(TestClass, TestObject, EProperty);
+		InitializedState.Set(AProperty, 1);
+		InitializedState.Set(AProperty, 3);
+		InitializedState.Set(CProperty);
+		InitializedState.Set(EProperty);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK(InitializedState.IsSet(EProperty));
 
 		TArray<uint8> FlagsData;
-		SavePropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
+		SavePropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		ResetPropertyValueInitialized(TestClass, TestObject);
+		InitializedState.Reset();
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK_FALSE(InitializedState.IsSet(EProperty));
 
-		LoadPropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
+		LoadPropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK(InitializedState.IsSet(EProperty));
 
 		UTestInstanceDataObjectClass* EmptyObject = NewObject<UTestInstanceDataObjectClass>();
-		LoadPropertyValueInitializedFlags(TestClass, EmptyObject, FlagsData);
+		FInitializedPropertyValueState EmptyInitializedState(EmptyObject);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, EmptyObject, AProperty, 0));
-		CHECK(IsPropertyValueInitialized(TestClass, EmptyObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, EmptyObject, AProperty, 2));
-		CHECK(IsPropertyValueInitialized(TestClass, EmptyObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, EmptyObject, BProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, EmptyObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, EmptyObject, DProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, EmptyObject, EProperty));
+		LoadPropertyValueInitializedFlags(EmptyInitializedState, FlagsData);
+
+		CHECK_FALSE(EmptyInitializedState.IsSet(AProperty, 0));
+		CHECK(EmptyInitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(EmptyInitializedState.IsSet(AProperty, 2));
+		CHECK(EmptyInitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(EmptyInitializedState.IsSet(BProperty));
+		CHECK(EmptyInitializedState.IsSet(CProperty));
+		CHECK_FALSE(EmptyInitializedState.IsSet(DProperty));
+		CHECK(EmptyInitializedState.IsSet(EProperty));
 	}
 
 	// Create IDO for BaseObject
@@ -141,69 +143,72 @@ TEST_CASE_NAMED(FPropertyValueFlagsTest, "CoreUObject::Serialization::PropertyVa
 
 	// Test BaseObject w/ IDOs
 	{
-		ResetPropertyValueInitialized(TestClass, TestObject);
+		FInitializedPropertyValueState InitializedState(TestObject);
 
-		CHECK(ActivateTrackingPropertyValueInitialized(TestClass, TestObject));
-		CHECK(IsTrackingPropertyValueInitialized(TestClass, TestObject));
+		InitializedState.Reset();
 
-		FIntProperty* AProperty = FindFProperty<FIntProperty>(TestClass, TEXT("A"));
-		FFloatProperty* BProperty = FindFProperty<FFloatProperty>(TestClass, TEXT("B"));
-		FInt64Property* CProperty = FindFProperty<FInt64Property>(TestClass, TEXT("C"));
-		FIntProperty* DProperty = FindFProperty<FIntProperty>(TestClass, TEXT("D"));
-		FIntProperty* EProperty = FindFProperty<FIntProperty>(TestClass, TEXT("E"));
+		CHECK(InitializedState.ActivateTracking());
+		CHECK(InitializedState.IsTracking());
+
+		const UClass* SearchClass = TestObject->GetClass();
+		FIntProperty* AProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("A"));
+		FFloatProperty* BProperty = FindFProperty<FFloatProperty>(SearchClass, TEXT("B"));
+		FInt64Property* CProperty = FindFProperty<FInt64Property>(SearchClass, TEXT("C"));
+		FIntProperty* DProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("D"));
+		FIntProperty* EProperty = FindFProperty<FIntProperty>(SearchClass, TEXT("E"));
 		REQUIRE(AProperty);
 		REQUIRE(BProperty);
 		REQUIRE(CProperty);
 		REQUIRE(DProperty);
 		REQUIRE(EProperty);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK_FALSE(InitializedState.IsSet(EProperty));
 
-		SetPropertyValueInitialized(TestClass, TestObject, AProperty, 1);
-		SetPropertyValueInitialized(TestClass, TestObject, AProperty, 3);
-		SetPropertyValueInitialized(TestClass, TestObject, CProperty);
-		SetPropertyValueInitialized(TestClass, TestObject, EProperty);
+		InitializedState.Set(AProperty, 1);
+		InitializedState.Set(AProperty, 3);
+		InitializedState.Set(CProperty);
+		InitializedState.Set(EProperty);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK(InitializedState.IsSet(EProperty));
 
 		TArray<uint8> FlagsData;
-		SavePropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
+		SavePropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		ResetPropertyValueInitialized(TestClass, TestObject);
+		InitializedState.Reset();
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK_FALSE(InitializedState.IsSet(EProperty));
 
-		LoadPropertyValueInitializedFlags(TestClass, TestObject, FlagsData);
+		LoadPropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
-		CHECK(IsPropertyValueInitialized(TestClass, TestObject, EProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 0));
+		CHECK(InitializedState.IsSet(AProperty, 1));
+		CHECK_FALSE(InitializedState.IsSet(AProperty, 2));
+		CHECK(InitializedState.IsSet(AProperty, 3));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
+		CHECK(InitializedState.IsSet(EProperty));
 	}
 
 	// Test BaseObject.Struct with IDOs
@@ -212,7 +217,10 @@ TEST_CASE_NAMED(FPropertyValueFlagsTest, "CoreUObject::Serialization::PropertyVa
 		REQUIRE(StructProperty);
 		REQUIRE(StructProperty->Struct);
 		void* StructData = StructProperty->ContainerPtrToValuePtr<void>(TestObject);
-		ResetPropertyValueInitialized(StructProperty->Struct, StructData);
+
+		FInitializedPropertyValueState InitializedState(StructProperty->Struct, StructData);
+
+		InitializedState.Reset();
 
 		FIntProperty* AProperty = FindFProperty<FIntProperty>(StructProperty->Struct, TEXT("A"));
 		FIntProperty* BProperty = FindFProperty<FIntProperty>(StructProperty->Struct, TEXT("B"));
@@ -223,41 +231,41 @@ TEST_CASE_NAMED(FPropertyValueFlagsTest, "CoreUObject::Serialization::PropertyVa
 		REQUIRE(CProperty);
 		REQUIRE(DProperty);
 
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, AProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, DProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
 
-		SetPropertyValueInitialized(StructProperty->Struct, StructData, AProperty);
-		SetPropertyValueInitialized(StructProperty->Struct, StructData, CProperty);
-		CHECK(IsPropertyValueInitialized(StructProperty->Struct, StructData, AProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, BProperty));
-		CHECK(IsPropertyValueInitialized(StructProperty->Struct, StructData, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, DProperty));
+		InitializedState.Set(AProperty);
+		InitializedState.Set(CProperty);
+		CHECK(InitializedState.IsSet(AProperty));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
 
-		ClearPropertyValueInitialized(StructProperty->Struct, StructData, AProperty);
-		ClearPropertyValueInitialized(StructProperty->Struct, StructData, CProperty);
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, AProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, CProperty));
+		InitializedState.Clear(AProperty);
+		InitializedState.Clear(CProperty);
+		CHECK_FALSE(InitializedState.IsSet(AProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
 
-		SetPropertyValueInitialized(StructProperty->Struct, StructData, BProperty);
-		SetPropertyValueInitialized(StructProperty->Struct, StructData, DProperty);
+		InitializedState.Set(BProperty);
+		InitializedState.Set(DProperty);
 
 		TArray<uint8> FlagsData;
-		SavePropertyValueInitializedFlags(StructProperty->Struct, StructData, FlagsData);
+		SavePropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		ResetPropertyValueInitialized(StructProperty->Struct, StructData);
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, AProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, CProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, DProperty));
+		InitializedState.Reset();
+		CHECK_FALSE(InitializedState.IsSet(AProperty));
+		CHECK_FALSE(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK_FALSE(InitializedState.IsSet(DProperty));
 
-		LoadPropertyValueInitializedFlags(StructProperty->Struct, StructData, FlagsData);
+		LoadPropertyValueInitializedFlags(InitializedState, FlagsData);
 
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, AProperty));
-		CHECK(IsPropertyValueInitialized(StructProperty->Struct, StructData, BProperty));
-		CHECK_FALSE(IsPropertyValueInitialized(StructProperty->Struct, StructData, CProperty));
-		CHECK(IsPropertyValueInitialized(StructProperty->Struct, StructData, DProperty));
+		CHECK_FALSE(InitializedState.IsSet(AProperty));
+		CHECK(InitializedState.IsSet(BProperty));
+		CHECK_FALSE(InitializedState.IsSet(CProperty));
+		CHECK(InitializedState.IsSet(DProperty));
 	}
 }
 
@@ -309,7 +317,9 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	UObject* TestObject = NewObject<UTestInstanceDataObjectClass>();
 	UClass* TestClass = TestObject->GetClass();
 	UObject* DefaultObject = TestClass->GetDefaultObject();
-	ActivateTrackingPropertyValueInitialized(TestClass, TestObject);
+	FInitializedPropertyValueState InitializedState(TestObject);
+	
+	InitializedState.ActivateTracking();
 
 	FStructProperty* StructProperty = FindFProperty<FStructProperty>(TestClass, TEXT("Struct"));
 	REQUIRE(StructProperty);
@@ -333,10 +343,10 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	CProperty->SetPropertyValue_InContainer(TestObject, 6);
 	DProperty->SetPropertyValue_InContainer(TestObject, -1);
 
-	SetPropertyValueInitialized(TestClass, TestObject, AProperty, 0);
-	SetPropertyValueInitialized(TestClass, TestObject, AProperty, 2);
-	SetPropertyValueInitialized(TestClass, TestObject, BProperty);
-	SetPropertyValueInitialized(TestClass, TestObject, DProperty);
+	InitializedState.Set(AProperty, 0);
+	InitializedState.Set(AProperty, 2);
+	InitializedState.Set(BProperty);
+	InitializedState.Set(DProperty);
 
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	TGuardValue<bool> TrackInitializedPropertiesScope(SerializeContext->bTrackInitializedProperties, true);
@@ -367,7 +377,7 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	CProperty->SetPropertyValue_InContainer(TestObject, 7);
 	DProperty->SetPropertyValue_InContainer(TestObject, 7);
 
-	ResetPropertyValueInitialized(TestClass, TestObject);
+	InitializedState.Reset();
 
 	{
 		FMemoryReader Ar(BinaryData, /*bIsPersistent*/ true);
@@ -384,13 +394,13 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	CHECK(CProperty->GetPropertyValue_InContainer(TestObject) == 7); // C unchanged because it was not initialized
 	CHECK(DProperty->GetPropertyValue_InContainer(TestObject) == 7); // D unchanged because it was serialized without its value
 
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-	CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-	CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-	CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
+	CHECK(InitializedState.IsSet(AProperty, 0));
+	CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+	CHECK(InitializedState.IsSet(AProperty, 2));
+	CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+	CHECK(InitializedState.IsSet(BProperty));
+	CHECK_FALSE(InitializedState.IsSet(CProperty));
+	CHECK(InitializedState.IsSet(DProperty));
 
 #if WITH_TEXT_ARCHIVE_SUPPORT
 	AProperty->SetPropertyValue_InContainer(TestObject, 7, 0);
@@ -401,7 +411,7 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	CProperty->SetPropertyValue_InContainer(TestObject, 7);
 	DProperty->SetPropertyValue_InContainer(TestObject, 7);
 
-	ResetPropertyValueInitialized(TestClass, TestObject);
+	InitializedState.Reset();
 
 	{
 		FMemoryReader Ar(JsonData, /*bIsPersistent*/ true);
@@ -419,13 +429,13 @@ TEST_CASE_NAMED(FTrackInitializedPropertiesTest, "CoreUObject::Serialization::Tr
 	CHECK(CProperty->GetPropertyValue_InContainer(TestObject) == 7); // C unchanged because it was not initialized
 	CHECK(DProperty->GetPropertyValue_InContainer(TestObject) == 7); // D unchanged because it was serialized without its value
 
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 0));
-	//CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 1));
-	//CHECK(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 2));
-	//CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, AProperty, 3));
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, BProperty));
-	CHECK_FALSE(IsPropertyValueInitialized(TestClass, TestObject, CProperty));
-	CHECK(IsPropertyValueInitialized(TestClass, TestObject, DProperty));
+	CHECK(InitializedState.IsSet(AProperty, 0));
+	//CHECK_FALSE(InitializedState.IsSet(AProperty, 1));
+	//CHECK(InitializedState.IsSet(AProperty, 2));
+	//CHECK_FALSE(InitializedState.IsSet(AProperty, 3));
+	CHECK(InitializedState.IsSet(BProperty));
+	CHECK_FALSE(InitializedState.IsSet(CProperty));
+	CHECK(InitializedState.IsSet(DProperty));
 #endif // WITH_TEXT_ARCHIVE_SUPPORT
 }
 

@@ -1396,7 +1396,7 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties)
 					{
-						UE::SetPropertyValueInitialized(Struct, Data, Property, ArrayIndex);
+						UE::FInitializedPropertyValueState(Struct, Data).Set(Property, ArrayIndex);
 					}
 				#endif
 				};
@@ -1718,7 +1718,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties && Property)
 					{
-						UE::SetPropertyValueInitialized(this, Data, Property, Tag.ArrayIndex);
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 					}
 				#endif
 					continue;
@@ -1761,7 +1761,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 #if WITH_EDITORONLY_DATA
 				if (SerializeContext->bTrackSerializedProperties && Property)
 				{
-					UE::MarkPropertyValueSerialized(this, Data, Property, Tag.ArrayIndex);
+					UE::FSerializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 				}
 #endif
 
@@ -1926,7 +1926,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties && Property)
 					{
-						UE::SetPropertyValueInitialized(this, Data, Property, Tag.ArrayIndex);
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 					}
 				#endif
 				}
@@ -1986,7 +1986,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						(FOverridableSerializationLogic::IsEnabled() && FOverridableSerializationLogic::GetOverriddenPropertyOperation(UnderlyingArchive, Property, DataPtr, DefaultValue) != EOverriddenPropertyOperation::None) ||
 						(!FOverridableSerializationLogic::IsEnabled() && !Property->Identical(DataPtr, DefaultValue, UnderlyingArchive.GetPortFlags())));
 				#if WITH_EDITORONLY_DATA
-					const bool bInitializedValue = !SerializeContext->bTrackInitializedProperties || UE::IsPropertyValueInitialized(this, Data, Property, Idx);
+					const bool bInitializedValue = !SerializeContext->bTrackInitializedProperties || UE::FInitializedPropertyValueState(this, Data).IsSet(Property, Idx);
 					if (bInitializedValue && (bSerializeValue || SerializeContext->bTrackInitializedProperties))
 				#else
 					if (bSerializeValue)

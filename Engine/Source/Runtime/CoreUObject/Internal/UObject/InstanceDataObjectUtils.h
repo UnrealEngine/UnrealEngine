@@ -46,10 +46,6 @@ UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree,
 /** Copy whether each property was set by serialization from one IDO to another. */
 void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
 
-UE_API bool SupportsPropertyInitStateTracking();
-
-UE_API bool SupportsPropertyInitStateTracking(const UStruct* Struct, void* StructData);
-
 } // UE
 
 #undef UE_API

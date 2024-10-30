@@ -11,6 +11,7 @@
 #include "Editor.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/PropertyStateTracking.h"
 
 #include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
@@ -932,28 +933,17 @@ void FInstanceDataObjectFixupPanel::OnRedirectProperty(FPropertyPath From, FProp
 static void InitRedirectedPropertyTreeRec(const TSharedPtr<FRedirectedPropertyNode>& Node, FProperty* Property, void* Value, TSet<UObject*>& EnteredObjects);
 static void InitRedirectedPropertyTreeRec(const TSharedPtr<FRedirectedPropertyNode>& Node, UStruct* Struct, void* StructValue, TSet<UObject*>& EnteredObjects)
 {
+	const UE::FSerializedPropertyValueState SerializedState(Struct, StructValue);
 	for (FProperty* Property : TFieldRange<FProperty>(Struct))
 	{
-		if (Property->ArrayDim == 1)
+		for (int32 StaticArrayIndex = 0; StaticArrayIndex < Property->ArrayDim; ++StaticArrayIndex)
 		{
-			if (UE::FPropertyBagRepository::WasPropertyValueSerialized(Struct, StructValue, Property))
+			if (SerializedState.IsSet(Property, StaticArrayIndex))
 			{
-				const TSharedPtr<FRedirectedPropertyNode>& ChildNode = Node->FindOrAdd(FPropertyInfo(Property));
-				void* Value = Property->ContainerPtrToValuePtr<void>(StructValue);
+				const TSharedPtr<FRedirectedPropertyNode>& ChildNode = Node->FindOrAdd(FPropertyInfo(Property, StaticArrayIndex));
+				void* Value = Property->ContainerPtrToValuePtr<void>(StructValue, StaticArrayIndex);
 				InitRedirectedPropertyTreeRec(ChildNode, Property, Value, EnteredObjects);
 			}
-		}
-		else
-		{
-			for (int32 StaticArrayIndex = 0; StaticArrayIndex < Property->ArrayDim; ++StaticArrayIndex)
-            {
-            	if (UE::FPropertyBagRepository::WasPropertyValueSerialized(Struct, StructValue, Property, StaticArrayIndex))
-            	{
-            		const TSharedPtr<FRedirectedPropertyNode>& ChildNode = Node->FindOrAdd(FPropertyInfo(Property, StaticArrayIndex));
-            		void* Value = Property->ContainerPtrToValuePtr<void>(StructValue, StaticArrayIndex);
-            		InitRedirectedPropertyTreeRec(ChildNode, Property, Value, EnteredObjects);
-            	}
-            }
 		}
 	}
 }

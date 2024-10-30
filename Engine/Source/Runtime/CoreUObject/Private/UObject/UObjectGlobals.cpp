@@ -112,6 +112,20 @@ static FAutoConsoleVariableRef CVarAllowParseObjectLoading(
 	ECVF_Default
 );
 
+#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
+#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
+#endif
+#if WITH_EDITORONLY_DATA
+// We disable the activation of property initialization tracking when PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT is 0.
+// This is a workaround for an AutoRTFM issue with the lifetime of static local variables.
+bool bUseAnnotationsForPropertyInitializedStateTracking = PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT;
+FAutoConsoleVariableRef CVarUseAnnotationBasedPropertyInitializedStateTracking(
+	TEXT("AnnotationBasedPropertyInitStateTracking"),
+	bUseAnnotationsForPropertyInitializedStateTracking,
+	TEXT("If true, enables annotation-based tracking of UObject property initialization state.")
+);
+#endif
+
 void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoadedPackages);
 
 COREUOBJECT_API bool GetAllowNativeComponentClassOverrides()
@@ -4097,14 +4111,15 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-	// We disable the activation of property initialization tracking when PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT is 0.
-	// This is a workaround for a number of Verse tests, as property tracking does not work correctly with AutoRTFM yet.
-#if WITH_EDITORONLY_DATA && PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
-	// Activate tracking of initialized property state for Verse objects.
-	// The Class of the Class may not be available during very early initialization of CoreUObject.
-	if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->IsChildOf<UVerseClass>())
+#if WITH_EDITORONLY_DATA
+	if (bUseAnnotationsForPropertyInitializedStateTracking)
 	{
-		UE::ActivateTrackingPropertyValueInitialized(Class, Obj);
+		// Activate tracking of initialized property state for Verse objects.
+		// The Class of the Class may not be available during very early initialization of CoreUObject.
+		if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->IsChildOf<UVerseClass>())
+		{
+			UE::FInitializedPropertyValueState(Obj).ActivateTracking();
+		}
 	}
 #endif
 
@@ -4341,15 +4356,17 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 	}
 
 #if WITH_EDITORONLY_DATA
-	auto SetUpPropertyInitializedFlag = [Obj, Class, bTrackInitializedProperties = UE::IsTrackingPropertyValueInitialized(Class, Obj)](UObject* Defaults, FProperty* Property)
+	UE::FInitializedPropertyValueState InitializedState(Obj);
+	auto SetUpPropertyInitializedFlag = [InitializedState, bTrackInitializedProperties = InitializedState.IsTracking()](UObject* Defaults, FProperty* Property) mutable
 	{
 		if (bTrackInitializedProperties)
 		{
-			// A required property is only initialized if the copied default is initialized.
-			const bool bInitialized =
-				!Property->HasAllPropertyFlags(CPF_RequiredParm) ||
-				Defaults->GetClass()->HasPropertyValueFlag(EPropertyValueFlags::Initialized, Defaults, Property);
-			Class->SetPropertyValueFlag(EPropertyValueFlags::Initialized, bInitialized, Obj, Property);
+			for (int32 ArrayIndex = 0; ArrayIndex < Property->ArrayDim; ++ArrayIndex)
+			{
+				// A required property is only initialized if the copied default is initialized.
+				const bool bInitialized = !Property->HasAllPropertyFlags(CPF_RequiredParm) || UE::FInitializedPropertyValueState(Defaults).IsSet(Property, ArrayIndex);
+				InitializedState.SetTo(bInitialized, Property, ArrayIndex);
+			}
 		}
 	};
 #endif // WITH_EDITORONLY_DATA

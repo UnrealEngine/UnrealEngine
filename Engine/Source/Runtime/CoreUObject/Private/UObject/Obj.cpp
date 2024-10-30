@@ -478,11 +478,11 @@ void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 			EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayMove | EPropertyChangeType::ValueSet | EPropertyChangeType::Interactive;
 		if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
 		{
-			UE::ClearPropertyValueInitialized(GetClass(), this, Property);
+			UE::FInitializedPropertyValueState(this).Clear(Property);
 		}
 		else if (PropertyChangedEvent.ChangeType & SetPropertyValueInitializedStates)
 		{
-			UE::SetPropertyValueInitialized(GetClass(), this, Property);
+			UE::FInitializedPropertyValueState(this).Set(Property);
 		}
 	}
 #endif
@@ -1715,7 +1715,7 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 			{
 				FOverridableManager::Get().SerializeOverriddenProperties(*this, Record);
 #if WITH_EDITORONLY_DATA
-				UE::SerializePropertyValueInitialized(GetClass(), this, Record);
+				UE::FInitializedPropertyValueState(this).Serialize(Record);
 #endif
 			}
 

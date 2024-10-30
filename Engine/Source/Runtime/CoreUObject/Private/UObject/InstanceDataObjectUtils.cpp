@@ -2,14 +2,12 @@
 
 #include "UObject/InstanceDataObjectUtils.h"
 
-#include "Serialization/ObjectReader.h"
-#include "Serialization/ObjectWriter.h"
-#include "VerseVM/VVMVerseClass.h"
-
 #if WITH_EDITORONLY_DATA
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/ReverseIterate.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
@@ -21,6 +19,7 @@
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectAnnotation.h"
+#include "VerseVM/VVMVerseClass.h"
 
 // Implemented in Class.cpp
 int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, int32 ArrayIndex);
@@ -262,13 +261,6 @@ namespace UE
 		TEXT("IDO.ExcludedLoosePropertyTypes"),
 		ExcludedLoosePropertyTypesVar,
 		TEXT("Comma separated list of property types that will be excluded from loose properties in IDOs.")
-	);
-	
-	bool bUseAnnotationsForPropertyStateInitTracking = PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT;
-	FAutoConsoleVariableRef CVarUseAnnotationBasedPropertyStateInitTracking(
-		TEXT("AnnotationBasedPropertyInitStateTracking"),
-		bUseAnnotationsForPropertyStateInitTracking,
-		TEXT("Enables uobject annotation method to track property initialization state if IDOs disabled.")
 	);
 
 	bool bEnableUninitializedUI = true;
@@ -988,7 +980,9 @@ namespace UE
 			{
 				SerializedValuesProperty->InitializeValue_InContainer(NewDataPtr);
 			}
-			
+
+			const FSerializedPropertyValueState OldSerializedState(OldAsStruct, OldDataPtr);
+			FSerializedPropertyValueState NewSerializedState(NewAsStruct, NewDataPtr);
 			for (const FProperty* OldSubProperty : TFieldRange<FProperty>(OldAsStruct))
 			{
 				if (const FProperty* NewSubProperty = FindMatchingProperty(NewAsStruct, OldSubProperty))
@@ -996,14 +990,14 @@ namespace UE
 					for (int32 ArrayIndex = 0; ArrayIndex < FMath::Min(OldSubProperty->ArrayDim, NewSubProperty->ArrayDim); ++ArrayIndex)
 					{
 						// copy set flags to new struct instance
-						if (WasPropertyValueSerialized(OldAsStruct, OldDataPtr, OldSubProperty, ArrayIndex))
+						if (OldSerializedState.IsSet(OldSubProperty, ArrayIndex))
 						{
-							MarkPropertyValueSerialized(NewAsStruct, NewDataPtr, NewSubProperty, ArrayIndex);
+							NewSerializedState.Set(NewSubProperty, ArrayIndex);
 						}
 						else if (NewSubProperty->GetBoolMetaData(NAME_IsLooseMetadata))
 						{
 							// loose properties should be marked as serialized regardless of whether the old struct marked them as such
-							MarkPropertyValueSerialized(NewAsStruct, NewDataPtr, NewSubProperty, ArrayIndex);
+							NewSerializedState.Set(NewSubProperty, ArrayIndex);
 						}
 					
 						// recurse
@@ -1014,20 +1008,6 @@ namespace UE
 				}
 			}
 		}
-	}
-
-	bool SupportsPropertyInitStateTracking()
-	{
-		return bUseAnnotationsForPropertyStateInitTracking || bEnableIDOSupport;
-	}
-
-	bool SupportsPropertyInitStateTracking(const UStruct* Struct, void* StructData)
-	{
-		if (bUseAnnotationsForPropertyStateInitTracking || bEnableIDOSupport)
-		{
-			return IsTrackingPropertyValueInitialized(Struct, StructData);
-		}
-		return false;
 	}
 
 } // UE
