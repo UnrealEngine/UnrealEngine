@@ -668,6 +668,16 @@ private:
 		Array.Add({ A, B, {__VA_ARGS__,} });														\
 		return Array;}
 
+#define DATAFLOW_NODE_RENDER_TYPE_START() \
+	virtual TArray<::UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const {		\
+		TArray<::UE::Dataflow::FRenderingParameter> Array;								
+
+#define DATAFLOW_NODE_RENDER_TYPE_ADD(A, B, ...)												\
+		Array.Add({ A, B, {__VA_ARGS__,} });	
+
+#define DATAFLOW_NODE_RENDER_TYPE_END()	\
+		return Array;}
+
 #define DATAFLOW_NODE_DEFINE_INTERNAL(TYPE, DISPLAY_NAME, CATEGORY, TAGS)			\
 public:																				\
 	static FName StaticType() {return #TYPE;}										\

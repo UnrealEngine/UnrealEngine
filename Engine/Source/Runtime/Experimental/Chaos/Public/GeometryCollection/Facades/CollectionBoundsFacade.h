@@ -55,6 +55,13 @@ namespace GeometryCollection::Facades
 
 		/** TransformToGeometryIndex Access */
 		const TManagedArray< int32 >& GetTransformToGeometryIndex() const { return TransformToGeometryIndexAttribute.Get(); }
+
+		/** BoundingSphere for the whole collection in Collection space */
+		CHAOS_API FSphere GetBoundingSphereInCollectionSpace();
+
+		/** Compute boundingBox for a point cloud */
+		CHAOS_API FBox ComputeBoundingBox(const TArray<FVector> InPoints);
+
 	protected:
 
 		/** Transform based bounds evaluation, where the vertices are nested within a transform */
@@ -62,6 +69,16 @@ namespace GeometryCollection::Facades
 
 		/** Vertex based bounds evaluation, where the vertices are NOT nested within a transform */
 		void UpdateVertexBasedBoundingBox();
+
+	private:
+		/** Compute a bounding sphere of a box */
+		FSphere ComputeBoundingSphere(const FBox& InBoundingBox);
+
+		/** Compute a bounding sphere of a point cloud 
+		* These are different implementations and we use the better result */
+		void ComputeBoundingSphereImpl(const TArray<FVector>& InVertices, FSphere& OutSphere) const;
+		void ComputeBoundingSphereImpl2(const TArray<FVector>& InVertices, FSphere& OutSphere) const;
+		void ComputeBoundingSphere(const TArray<FVector>& InVertices, FSphere& OutSphere) const ;
 
 	private:
 		const FManagedArrayCollection& ConstCollection;

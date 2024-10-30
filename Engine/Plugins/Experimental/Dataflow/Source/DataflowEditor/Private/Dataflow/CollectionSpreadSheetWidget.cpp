@@ -115,6 +115,11 @@ namespace CollectionSpreadSheetHelpers
 		return FString::Printf(TEXT("%d %d %d"), Value.X, Value.Y, Value.Z);
 	}
 
+	FString AttributeValueToString(FIntVector4 Value)
+	{
+		return FString::Printf(TEXT("%d %d %d %d"), Value[0], Value[1], Value[2], Value[3]);
+	}
+
 	template<typename T>
 	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn)
 	{
@@ -202,6 +207,10 @@ namespace CollectionSpreadSheetHelpers
 
 		case FManagedArrayCollection::EArrayType::FTransform3fType:
 			ValueAsString = AttributeValueToString<FTransform3f>(InCollection, InAttributeName, InGroupName, InIdxColumn);
+			break;
+
+		case FManagedArrayCollection::EArrayType::FIntVector4Type:
+			ValueAsString = AttributeValueToString<FIntVector4>(InCollection, InAttributeName, InGroupName, InIdxColumn);
 			break;
 
 		default:

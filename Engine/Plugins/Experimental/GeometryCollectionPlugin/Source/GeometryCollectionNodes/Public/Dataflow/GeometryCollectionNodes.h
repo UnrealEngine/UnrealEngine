@@ -197,6 +197,36 @@ public:
 
 };
 
+/**
+ *
+ * Description for this node
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBoundingSphereDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingSphereDataflowNode, "BoundingSphere", "Utilities|Sphere", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FSphere"), "BoundingSphere")
+
+public:
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FSphere BoundingSphere = FSphere(ForceInit);
+
+	FBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&BoundingSphere);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+};
+
 UENUM()
 enum class EBoxLengthMeasurementMethod : uint8
 {
@@ -310,7 +340,42 @@ public:
 
 };
 
+/**
+ *
+ * Expands data of FSphere
+ *
+ */
+USTRUCT()
+struct FExpandBoundingSphereDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandBoundingSphereDataflowNode, "ExpandBoundingSphere", "Utilities|Sphere", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointRender", FName("FVector"), "Center")
 
+public:
+	UPROPERTY(meta = (DataflowInput))
+	FSphere BoundingSphere = FSphere(ForceInit);;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector(0.0);
+
+	UPROPERTY(meta = (DataflowOutput))
+	float Radius = 0.f;
+
+	UPROPERTY(meta = (DataflowOutput))
+	float Volume = 0.f;
+
+	FExpandBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&BoundingSphere);
+		RegisterOutputConnection(&Center);
+		RegisterOutputConnection(&Radius);
+		RegisterOutputConnection(&Volume);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 
 /**
@@ -1664,6 +1729,109 @@ public:
 // Example of experimental Dataflow node
  //USTRUCT(meta = (Experimental))
  //struct FLogStringDataflowNode_v2 : public FDataflowNode
+
+/**
+ *
+ * Visualize tetrahedrons in a collection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FVisualizeTetrahedronsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FVisualizeTetrahedronsDataflowNode, "VisualizeTetrahedrons", "Flesh|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE_START()
+	DATAFLOW_NODE_RENDER_TYPE_ADD("TetrahedronRender", FGeometryCollection::StaticType(), "Collection")
+	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Vertices")
+	DATAFLOW_NODE_RENDER_TYPE_END()
+
+private:
+	/** Collection for the custom attribute */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> Vertices;
+
+public:
+	FVisualizeTetrahedronsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&Vertices);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+};
+
+/**
+ *
+ * Add point cloud to a collection as vertices
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FPointsToCollectionDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FPointsToCollectionDataflowNode, "PointsToCollection", "GeometryCollection|Utilities", "")
+
+private:
+	/** Collection to add the points to */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Points to add to the collection */
+	UPROPERTY(EditAnyWhere, Category = "Points", meta = (DataflowInput))
+	TArray<FVector> Points;
+
+public:
+	FPointsToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&Points);
+		RegisterOutputConnection(&Collection, &Collection);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Get vertices from a collection as a point cloud
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionToPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionToPointsDataflowNode, "CollectionToPoints", "GeometryCollection|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE_START()
+	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
+	DATAFLOW_NODE_RENDER_TYPE_END()
+
+private:
+	/** Collection storing the points */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Points from the collection */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> Points;
+
+public:
+	FCollectionToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&Points);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 namespace UE::Dataflow
 {

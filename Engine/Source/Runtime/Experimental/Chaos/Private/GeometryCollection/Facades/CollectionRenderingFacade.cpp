@@ -121,6 +121,71 @@ namespace GeometryCollection::Facades
 		return 0;
 	}
 
+	void FRenderingFacade::AddPoint(const FVector3f& InPoint)
+	{
+		constexpr int32 NumVertices = 15;
+		constexpr int32 NumTriangles = 9;
+
+		TArray<FVector3f> Vertices; Vertices.AddUninitialized(NumVertices);
+		TArray<FIntVector> Tris; Tris.AddUninitialized(NumTriangles);
+
+		constexpr float Extension = 1.f;
+
+		// Add vertices
+		Vertices[0] = FVector3f(InPoint) + FVector3f(-Extension, 0.f, 0.f);
+		Vertices[1] = FVector3f(InPoint) + FVector3f(Extension, 0.f, 0.f);
+		FVector3f Dir = Vertices[1] - Vertices[0];
+		FVector3f DirAdd = Dir;
+		DirAdd.Y += Extension * 0.1f;
+		FVector3f OrthogonalDir = (Dir ^ DirAdd).GetSafeNormal();
+		OrthogonalDir *= 0.02f;
+		Vertices[2] = FVector3f(InPoint) + OrthogonalDir;
+
+		Vertices[3] = FVector3f(InPoint) + FVector3f(0.f, -Extension, 0.f);
+		Vertices[4] = FVector3f(InPoint) + FVector3f(0.f, Extension, 0.f);
+		Dir = Vertices[4] - Vertices[0];
+		DirAdd = Dir;
+		DirAdd.X += Extension * 0.1f;
+		OrthogonalDir = (Dir ^ DirAdd).GetSafeNormal();
+		OrthogonalDir *= 0.02f;
+		Vertices[5] = FVector3f(InPoint) + OrthogonalDir;
+
+		Vertices[6] = FVector3f(InPoint) + FVector3f(0.f, 0.f, -Extension);
+		Vertices[7] = FVector3f(InPoint) + FVector3f(0.f, 0.f, Extension);
+		Dir = Vertices[7] - Vertices[0];
+		DirAdd = Dir;
+		DirAdd.X += Extension * 0.1f;
+		OrthogonalDir = (Dir ^ DirAdd).GetSafeNormal();
+		OrthogonalDir *= 0.02f;
+		Vertices[8] = FVector3f(InPoint) + OrthogonalDir;
+
+		constexpr float SmallExtension = .5f * Extension;
+
+		Vertices[9] = FVector3f(InPoint) + FVector3f(-SmallExtension, 0.f, 0.f);
+		Vertices[10] = FVector3f(InPoint) + FVector3f(SmallExtension, 0.f, 0.f);
+		Vertices[11] = FVector3f(InPoint) + FVector3f(0.f, -SmallExtension, 0.f);
+		Vertices[12] = FVector3f(InPoint) + FVector3f(0.f, SmallExtension, 0.f);
+		Vertices[13] = FVector3f(InPoint) + FVector3f(0.f, 0.f, -SmallExtension);
+		Vertices[14] = FVector3f(InPoint) + FVector3f(0.f, 0.f, SmallExtension);
+
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[1], Vertices[2]));
+		AddTriangle(Chaos::FTriangle(Vertices[3], Vertices[4], Vertices[5]));
+		AddTriangle(Chaos::FTriangle(Vertices[6], Vertices[7], Vertices[8]));
+		AddTriangle(Chaos::FTriangle(Vertices[13], Vertices[9], Vertices[14]));
+		AddTriangle(Chaos::FTriangle(Vertices[14], Vertices[10], Vertices[13]));
+		AddTriangle(Chaos::FTriangle(Vertices[9], Vertices[11], Vertices[10]));
+		AddTriangle(Chaos::FTriangle(Vertices[10], Vertices[12], Vertices[9]));
+		AddTriangle(Chaos::FTriangle(Vertices[13], Vertices[11], Vertices[12]));
+		AddTriangle(Chaos::FTriangle(Vertices[12], Vertices[11], Vertices[14]));
+	}
+
+	void FRenderingFacade::AddPoints(TArray<FVector3f>&& InPoints)
+	{
+		for (int32 Idx = 0; Idx < InPoints.Num(); ++Idx)
+		{
+			AddPoint(InPoints[Idx]);
+		}
+	}
 
 	void FRenderingFacade::AddTriangle(const Chaos::FTriangle& InTriangle)
 	{
@@ -142,6 +207,156 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	void FRenderingFacade::AddBox(const FBox& InBox)
+	{
+		AddBox((FVector3f)InBox.Min, (FVector3f)InBox.Max);
+	}
+
+	void FRenderingFacade::AddBox(const FVector3f& InMinVertex, const FVector3f& InMaxVertex)
+	{
+		constexpr int32 NumVertices = 8;
+		constexpr int32 NumTriangles = 12;
+
+		TArray<FVector3f> Vertices; Vertices.AddUninitialized(NumVertices);
+		TArray<FIntVector> Tris; Tris.AddUninitialized(NumTriangles);
+
+		// Add vertices
+		Vertices[0] = InMinVertex;
+		Vertices[1] = FVector3f(InMaxVertex.X, InMinVertex.Y, InMinVertex.Z);
+		Vertices[2] = FVector3f(InMaxVertex.X, InMaxVertex.Y, InMinVertex.Z);
+		Vertices[3] = FVector3f(InMinVertex.X, InMaxVertex.Y, InMinVertex.Z);
+		Vertices[4] = FVector3f(InMinVertex.X, InMinVertex.Y, InMaxVertex.Z);
+		Vertices[5] = FVector3f(InMaxVertex.X, InMinVertex.Y, InMaxVertex.Z);
+		Vertices[6] = InMaxVertex;
+		Vertices[7] = FVector3f(InMinVertex.X, InMaxVertex.Y, InMaxVertex.Z);
+
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[1], Vertices[3]));
+		AddTriangle(Chaos::FTriangle(Vertices[1], Vertices[2], Vertices[3]));
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[4], Vertices[1]));
+		AddTriangle(Chaos::FTriangle(Vertices[4], Vertices[5], Vertices[1]));
+		AddTriangle(Chaos::FTriangle(Vertices[5], Vertices[2], Vertices[1]));
+		AddTriangle(Chaos::FTriangle(Vertices[5], Vertices[6], Vertices[2]));
+		AddTriangle(Chaos::FTriangle(Vertices[3], Vertices[2], Vertices[6]));
+		AddTriangle(Chaos::FTriangle(Vertices[7], Vertices[3], Vertices[6]));
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[3], Vertices[7]));
+		AddTriangle(Chaos::FTriangle(Vertices[4], Vertices[0], Vertices[7]));
+		AddTriangle(Chaos::FTriangle(Vertices[5], Vertices[4], Vertices[7]));
+		AddTriangle(Chaos::FTriangle(Vertices[5], Vertices[7], Vertices[6]));
+	}
+
+	void FRenderingFacade::AddSphere(const FSphere& InSphere, const FLinearColor& InColor)
+	{
+		AddSphere((FVector3f)InSphere.Center, (float)InSphere.W, InColor);
+	}
+
+	void FRenderingFacade::AddSphere(const FVector3f& InCenter, const float InRadius, const FLinearColor& InColor)
+	{
+		constexpr int32 NumVertices = 26;
+		constexpr int32 NumTriangles = 48;
+
+		TArray<FVector3f> Vertices; Vertices.AddUninitialized(NumVertices);
+		TArray<FIntVector> Tris; Tris.AddUninitialized(NumTriangles);
+
+		// Add vertices
+		Vertices[0] = FVector3f(0.f, 0.f, 1.f);
+		Vertices[1] = FVector3f(0.f, 0.f, -1.f);
+		Vertices[2] = FVector3f(0.707107f, 0.f, 0.707107f);
+		Vertices[3] = FVector3f(0.5f, -0.5f, 0.707107f);
+		Vertices[4] = FVector3f(0.f, -0.707107f, 0.707107f);
+		Vertices[5] = FVector3f(-0.5f, -0.5f, 0.707107f);
+		Vertices[6] = FVector3f(-0.707107f, 0.f, 0.707107f);
+		Vertices[7] = FVector3f(-0.5f, 0.5f, 0.707107f);
+		Vertices[8] = FVector3f(0.f, 0.707107f, 0.707107f);
+		Vertices[9] = FVector3f(0.5f, 0.5f, 0.707107f);
+		Vertices[10] = FVector3f(1.f, 0.f, 0.f);
+		Vertices[11] = FVector3f(0.707107f, -0.707107f, 0.f);
+		Vertices[12] = FVector3f(0.f, -1.f, 0.f);
+		Vertices[13] = FVector3f(-0.707107f, -0.707107f, 0.f);
+		Vertices[14] = FVector3f(-1.f, 0.f, 0.f);
+		Vertices[15] = FVector3f(-0.707107f, 0.707107f, 0.f);
+		Vertices[16] = FVector3f(0.f, 1.f, 0.f);
+		Vertices[17] = FVector3f(0.707107f, 0.707107f, 0.f);
+		Vertices[18] = FVector3f(0.707107f, 0.f, -0.707107f);
+		Vertices[19] = FVector3f(0.5f, -0.5f, -0.707107f);
+		Vertices[20] = FVector3f(0.f, -0.707107f, -0.707107f);
+		Vertices[21] = FVector3f(-0.5f, -0.5f, -0.707107f);
+		Vertices[22] = FVector3f(-0.707107f, 0.f, -0.707107f);
+		Vertices[23] = FVector3f(-0.5f, 0.5f, -0.707107f);
+		Vertices[24] = FVector3f(0.f, 0.707107f, -0.707107f);
+		Vertices[25] = FVector3f(0.5f, 0.5f, -0.707107f);
+
+		for (int32 Idx = 0; Idx < NumVertices; ++Idx)
+		{
+			Vertices[Idx] *= InRadius;
+			Vertices[Idx] += FVector3f(InCenter);
+		}
+
+		// Add triangles
+		Tris[0] = FIntVector(0, 2, 3); Tris[1] = FIntVector(0, 3, 4);
+		Tris[2] = FIntVector(0, 4, 5); Tris[3] = FIntVector(0, 5, 6);
+		Tris[4] = FIntVector(0, 6, 7); Tris[5] = FIntVector(0, 7, 8);
+		Tris[6] = FIntVector(0, 8, 9); Tris[7] = FIntVector(0, 9, 2);
+		Tris[8] = FIntVector(2, 10, 11); Tris[9] = FIntVector(2, 11, 3);
+		Tris[10] = FIntVector(3, 11, 12); Tris[11] = FIntVector(3, 12, 4);
+		Tris[12] = FIntVector(4, 12, 13); Tris[13] = FIntVector(4, 13, 5);
+		Tris[14] = FIntVector(5, 13, 14); Tris[15] = FIntVector(5, 14, 6);
+		Tris[16] = FIntVector(6, 14, 15); Tris[17] = FIntVector(6, 15, 7);
+		Tris[18] = FIntVector(7, 15, 16); Tris[19] = FIntVector(7, 16, 8);
+		Tris[20] = FIntVector(8, 16, 17); Tris[21] = FIntVector(8, 17, 9);
+		Tris[22] = FIntVector(9, 17, 10); Tris[23] = FIntVector(9, 10, 2);
+		Tris[24] = FIntVector(10, 18, 19); Tris[25] = FIntVector(10, 19, 11);
+		Tris[26] = FIntVector(11, 19, 20); Tris[27] = FIntVector(11, 20, 12);
+		Tris[28] = FIntVector(12, 20, 21); Tris[29] = FIntVector(12, 21, 13);
+		Tris[30] = FIntVector(13, 21, 22); Tris[31] = FIntVector(13, 22, 14);
+		Tris[32] = FIntVector(14, 22, 23); Tris[33] = FIntVector(14, 23, 15);
+		Tris[34] = FIntVector(15, 23, 24); Tris[35] = FIntVector(15, 24, 16);
+		Tris[36] = FIntVector(16, 24, 25); Tris[37] = FIntVector(16, 25, 17);
+		Tris[38] = FIntVector(17, 25, 18); Tris[39] = FIntVector(17, 18, 10);
+		Tris[40] = FIntVector(18, 1, 19); Tris[41] = FIntVector(19, 1, 20);
+		Tris[42] = FIntVector(20, 1, 21); Tris[43] = FIntVector(21, 1, 22);
+		Tris[44] = FIntVector(22, 1, 23); Tris[45] = FIntVector(23, 1, 24);
+		Tris[46] = FIntVector(24, 1, 25); Tris[47] = FIntVector(25, 1, 18);
+
+		TArray<FVector3f> VertexNormals; VertexNormals.AddUninitialized(NumVertices);
+		// TODO: Compute vertex normals
+
+		// Add VertexNormal and VertexColor
+		TArray<FLinearColor> VertexColors; VertexColors.AddUninitialized(Vertices.Num());
+		for (int32 VertexIdx = 0; VertexIdx < VertexNormals.Num(); ++VertexIdx)
+		{
+			VertexNormals[VertexIdx] = FVector3f(0.f);
+			VertexColors[VertexIdx] = FLinearColor(InColor);
+		}
+
+		AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+	}
+
+	void FRenderingFacade::AddTetrahedron(const TArray<FVector3f>& InVertices, const FIntVector4& InIndices)
+	{
+		constexpr int32 NumVertices = 4;
+		constexpr int32 NumTriangles = 4;
+
+		TArray<FVector3f> Vertices; Vertices.AddUninitialized(NumVertices);
+		TArray<FIntVector> Tris; Tris.AddUninitialized(NumTriangles);
+
+		Vertices[0] = InVertices[InIndices[0]];
+		Vertices[1] = InVertices[InIndices[1]];
+		Vertices[2] = InVertices[InIndices[2]];
+		Vertices[3] = InVertices[InIndices[3]];
+
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[1], Vertices[2]));
+		AddTriangle(Chaos::FTriangle(Vertices[0], Vertices[3], Vertices[1]));
+		AddTriangle(Chaos::FTriangle(Vertices[2], Vertices[0], Vertices[3]));
+		AddTriangle(Chaos::FTriangle(Vertices[3], Vertices[1], Vertices[2]));
+	}
+
+	void FRenderingFacade::AddTetrahedrons(TArray<FVector3f>&& InVertices, TArray<FIntVector4>&& InIndices)
+	{
+		for (int32 Idx = 0; Idx < InIndices.Num(); ++Idx)
+		{
+			AddTetrahedron(InVertices, InIndices[Idx]);
+		}
+	}
 
 	void FRenderingFacade::AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors)
 	{

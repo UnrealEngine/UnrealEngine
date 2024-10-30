@@ -82,6 +82,11 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSelectionToVertexListDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBranchFloatDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBranchIntDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingSphereDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandBoundingSphereDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVisualizeTetrahedronsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToPointsDataflowNode);
 
 		// GeometryCollection
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection", FLinearColor(0.55f, 0.45f, 1.0f), CDefaultNodeBodyTintColor);
@@ -1178,3 +1183,206 @@ void FBranchIntDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 	}
 }
 
+void FBoundingSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingSphere))
+	{
+		if (IsConnected(&Collection))
+		{
+			const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+
+			GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+			const FSphere& BoundingSphereInCollectionSpace = BoundsFacade.GetBoundingSphereInCollectionSpace();
+
+			SetValue(Context, BoundingSphereInCollectionSpace, &BoundingSphere);
+			return;
+		}
+
+		SetValue(Context, FSphere(), &BoundingSphere);
+	}
+}
+
+void FExpandBoundingSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	FSphere InSphere = GetValue(Context, &BoundingSphere);
+
+	if (Out->IsA(&Center))
+	{
+		SetValue(Context, InSphere.Center, &Center);
+	}
+	else if (Out->IsA(&Radius))
+	{
+		SetValue(Context, (float)InSphere.W, &Radius);
+	}
+	else if (Out->IsA(&Volume))
+	{
+		SetValue(Context, (float)InSphere.GetVolume(), &Volume);
+	}
+}
+
+void FVisualizeTetrahedronsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&Vertices))
+	{
+		if (IsConnected(&Collection))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+			if (InCollection.HasAttribute("Vertex", FGeometryCollection::VerticesGroup) &&
+				InCollection.HasAttribute("TransformToGeometryIndex", FGeometryCollection::TransformGroup) &&
+				InCollection.HasAttribute("VertexStart", FGeometryCollection::GeometryGroup) &&
+				InCollection.HasAttribute("VertexCount", FGeometryCollection::GeometryGroup))
+			{
+				GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+				if (TransformFacade.IsValid())
+				{
+					TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+					const TManagedArray<FVector3f>& Vertex = InCollection.GetAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+					const TManagedArray<int32>& TransformToGeometryIndex = InCollection.GetAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
+					const TManagedArray<int32>& VertexStartArr = InCollection.GetAttribute<int32>("VertexStart", FGeometryCollection::GeometryGroup);
+					const TManagedArray<int32>& VertexCountArr = InCollection.GetAttribute<int32>("VertexCount", FGeometryCollection::GeometryGroup);
+
+					TArray<FVector> VerticesInCollectionSpace;
+					VerticesInCollectionSpace.AddUninitialized(Vertex.Num());
+
+					for (int32 TransformIndex = 0; TransformIndex < CollectionSpaceTransforms.Num(); ++TransformIndex)
+					{
+						const FTransform CollectionSpaceTransform = CollectionSpaceTransforms[TransformIndex];
+						const int32 GeoIndex = TransformToGeometryIndex[TransformIndex];
+						const int32 VertexStart = VertexStartArr[GeoIndex];
+						const int32 VertexCount = VertexCountArr[GeoIndex];
+
+						for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+						{
+							VerticesInCollectionSpace[VertexIdx] = CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]);
+						}
+					}
+
+					SetValue(Context, MoveTemp(VerticesInCollectionSpace), &Vertices);
+					return;
+				}
+			}
+		}
+
+		SetValue(Context, TArray<FVector>(), &Vertices);
+	}
+}
+
+void FPointsToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		if (IsConnected(&Collection) && IsConnected(&Points))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+			const TArray<FVector> InPoints = GetValue(Context, &Points);
+
+			const int32 NumTransforms = InCollection.NumElements(FGeometryCollection::TransformGroup);
+			const int32 NumGeoms = InCollection.NumElements(FGeometryCollection::GeometryGroup);
+			const int32 NumVertices = InCollection.NumElements(FGeometryCollection::VerticesGroup);
+
+			// Add new element to groups
+			InCollection.AddElements(1, FGeometryCollection::TransformGroup);
+			InCollection.AddElements(1, FGeometryCollection::GeometryGroup);
+			InCollection.AddElements(InPoints.Num(), FGeometryCollection::VerticesGroup);
+
+			TManagedArray<FTransform>& Transform = InCollection.AddAttribute<FTransform>("Transform", FGeometryCollection::TransformGroup);
+			TManagedArray<FString>& BoneName = InCollection.AddAttribute<FString>("BoneName", FGeometryCollection::TransformGroup);
+			TManagedArray<FLinearColor>& BoneColor = InCollection.AddAttribute<FLinearColor>("BoneColor", FGeometryCollection::TransformGroup);
+			TManagedArray<int32>& Parent = InCollection.AddAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
+			TManagedArray<TSet<int32>>& Children = InCollection.AddAttribute<TSet<int32>>("Children", FGeometryCollection::TransformGroup);
+			TManagedArray<int32>& TransformToGeometryIndex = InCollection.AddAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
+			TManagedArray<FVector3f>& Vertex = InCollection.AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+			TManagedArray<int32>& BoneMap = InCollection.AddAttribute<int32>("BoneMap", FGeometryCollection::VerticesGroup);
+			TManagedArray<int32>& TransformIndex = InCollection.AddAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
+			TManagedArray<FBox>& BoundingBox = InCollection.AddAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+			TManagedArray<int32>& VertexStart = InCollection.AddAttribute<int32>("VertexStart", FGeometryCollection::GeometryGroup);
+			TManagedArray<int32>& VertexCount = InCollection.AddAttribute<int32>("VertexCount", FGeometryCollection::GeometryGroup);
+
+			Transform[NumTransforms] = FTransform::Identity;
+			BoneName[NumTransforms] = FString(TEXT("Points"));
+			BoneColor[NumTransforms] = FLinearColor(0.02f, 0.01f, 0.1f, 1.0f);
+			Parent[NumTransforms] = -1;
+			Children[NumTransforms] = TSet<int32>();
+			TransformToGeometryIndex[NumTransforms] = NumGeoms;
+
+			for (int32 VertexIdx = 0; VertexIdx < InPoints.Num(); ++VertexIdx)
+			{
+				Vertex[NumVertices + VertexIdx] = (FVector3f)InPoints[VertexIdx];
+			}
+
+			TransformIndex[NumGeoms] = NumTransforms;
+			VertexStart[NumGeoms] = NumVertices;
+			VertexCount[NumGeoms] = InPoints.Num();
+
+
+			GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+			const FBox& BoundingBoxOfPoints = BoundsFacade.ComputeBoundingBox(InPoints);
+
+			BoundingBox[NumGeoms] = BoundingBoxOfPoints;
+
+			SetValue(Context, MoveTemp(InCollection), &Collection);
+			return;
+		}
+
+		SetValue(Context, FManagedArrayCollection(), &Collection);
+	}
+}
+
+void FCollectionToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&Points))
+	{
+		if (IsConnected(&Collection))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+			if (InCollection.HasAttribute("Vertex", FGeometryCollection::VerticesGroup) &&
+				InCollection.HasAttribute("TransformToGeometryIndex", FGeometryCollection::TransformGroup) &&
+				InCollection.HasAttribute("VertexStart", FGeometryCollection::GeometryGroup) &&
+				InCollection.HasAttribute("VertexCount", FGeometryCollection::GeometryGroup))
+			{
+				GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+				if (TransformFacade.IsValid())
+				{
+					TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+					const TManagedArray<FVector3f>& Vertex = InCollection.GetAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+					const TManagedArray<int32>& TransformToGeometryIndex = InCollection.GetAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
+					const TManagedArray<int32>& VertexStartArr = InCollection.GetAttribute<int32>("VertexStart", FGeometryCollection::GeometryGroup);
+					const TManagedArray<int32>& VertexCountArr = InCollection.GetAttribute<int32>("VertexCount", FGeometryCollection::GeometryGroup);
+
+					TArray<FVector> VerticesInCollectionSpace;
+					VerticesInCollectionSpace.AddUninitialized(Vertex.Num());
+
+					for (int32 TransformIndex = 0; TransformIndex < CollectionSpaceTransforms.Num(); ++TransformIndex)
+					{
+						const FTransform CollectionSpaceTransform = CollectionSpaceTransforms[TransformIndex];
+						const int32 GeoIndex = TransformToGeometryIndex[TransformIndex];
+						const int32 VertexStart = VertexStartArr[GeoIndex];
+						const int32 VertexCount = VertexCountArr[GeoIndex];
+
+						for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+						{
+							VerticesInCollectionSpace[VertexIdx] = CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]);
+						}
+					}
+
+					SetValue(Context, MoveTemp(VerticesInCollectionSpace), &Points);
+					return;
+				}
+			}
+		}
+
+		SetValue(Context, TArray<FVector>(), &Points);
+	}
+}

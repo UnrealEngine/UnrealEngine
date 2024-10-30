@@ -57,6 +57,7 @@ struct FMakePointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakePointsDataflowNode, "MakePoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Point")
@@ -142,6 +143,7 @@ struct FMakeSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeSphereDataflowNode, "MakeSphere", "Generators|Sphere", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FSphere"), "Sphere")
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
@@ -370,7 +372,7 @@ public:
 
 /**
  *
- * Description for this node
+ * M
  *
  */
 USTRUCT()
@@ -402,6 +404,31 @@ public:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
+};
+
+/**
+ *
+ * Make an empty ManagedArrayCollection
+ *
+ */
+USTRUCT()
+struct FMakeCollectionDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCollectionDataflowNode, "MakeCollection", "Generators|Collection", "")
+
+private:
+	UPROPERTY(meta = (DataflowOutput));
+	FManagedArrayCollection Collection;
+
+public:
+	FMakeCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterOutputConnection(&Collection);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 namespace UE::Dataflow
