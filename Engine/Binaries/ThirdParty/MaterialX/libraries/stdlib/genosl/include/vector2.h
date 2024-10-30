@@ -151,6 +151,11 @@ vector2 ceil(vector2 a)
     return vector2 (ceil(a.x), ceil(a.y));
 }
 
+vector2 round(vector2 a)
+{
+    return vector2 (round(a.x), round(a.y));
+}
+
 vector2 floor(vector2 a)
 {
     return vector2 (floor(a.x), floor(a.y));
@@ -179,6 +184,11 @@ vector2 log2(vector2 a)
 vector2 mix(vector2 a, vector2 b, float x )
 {
     return vector2 (mix(a.x, b.x, x), mix(a.y, b.y, x));
+}
+
+vector2 mix(vector2 a, vector2 b, vector2 x )
+{
+    return vector2 (mix(a.x, b.x, x.x), mix(a.y, b.y, x.y));
 }
 
 float dot(vector2 a, vector2 b)

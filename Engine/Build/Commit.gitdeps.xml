@@ -30214,173 +30214,119 @@
     <File Name="Engine/Binaries/ThirdParty/Ionic/Ionic.Zip.Reduced.dll" Hash="745e673fe109639f92c02c383c71dbb99c33a314" />
     <File Name="Engine/Binaries/ThirdParty/MCPP/NEWS" Hash="d264afddc144be718270a807bb5473fce095845a" />
     <File Name="Engine/Binaries/ThirdParty/MCPP/bin/mcpp.exe" Hash="60562eb1f61fe22a8c61436de195437787efcbb3" IsExecutable="true" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/disney_brdf_2012.mtlx" Hash="9431cb0b85accaddfef09b7e25e07454b75f8483" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/disney_brdf_2015.mtlx" Hash="57f65dc6f0f8543bd93f32eef84776402d9d8ad1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/gltf_pbr.mtlx" Hash="433777129b62b1e6463e0d62922f5959b72c2cb2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/disney_brdf_2012.mtlx" Hash="d7020dae7c8d53acfb144af639ad89944b184f98" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/disney_brdf_2015.mtlx" Hash="49cd4f84f00a5dd4c9bca66bd9cc54b4eddbc96d" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/gltf_pbr.mtlx" Hash="92cdf0f0c1aef359ef16789dcc9b543c657783f3" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_add.mtlx" Hash="c9a07e3be7feaca8fc8468c23b2edc9be4beb022" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_conductor.mtlx" Hash="db638c87de78a5fffaa45d71b1fe2e80425ce339" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_dielectric.mtlx" Hash="e24247e5ac892f1e841f8815613d5aef964a8e37" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_diffuse.mtlx" Hash="1c0ed3a18f434782a7cd44eb30eeb0ebf760b9b4" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_emission.mtlx" Hash="658f0a151b52ed04007b1524b76c303c0c0de541" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_layer.mtlx" Hash="540df3d63102ccbf53d80a93b177dd6af547bcc9" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_mix.mtlx" Hash="aad28c3e2863dc1818e527ae6470325a7e75c0d1" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_mix.mtlx" Hash="4457cd8cd01c9cb435a9c2be3892462f754d8133" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_sheen.mtlx" Hash="712055b49b9f698afbe3404ff2e2f47d1d384132" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_sss.mtlx" Hash="6767d3a975212a21e4f32cddb5a05b24bd50fc63" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_sss.mtlx" Hash="3707543ddc91e3f9f6c6fa000a05bf9697992dbe" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/lama/lama_translucent.mtlx" Hash="f6acd43477682f26fc3db29983e0dda0f9c26158" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/open_pbr_surface.mtlx" Hash="db02cb94937bd8f7b8de0443de995ba3b21d4b95" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/standard_surface.mtlx" Hash="10a29b188d2e66fdda8436ee0d6d6985a8681ff8" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/translation/standard_surface_to_usd.mtlx" Hash="b6c1a21aba8bcf46e94d4ec89e12556d5b54fc3f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/usd_preview_surface.mtlx" Hash="3474b22051c1d9f730b038129e12275254ab336d" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/standard_surface.mtlx" Hash="0681890ea385c9bc404b867bd44cee053afe46e2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/translation/standard_surface_to_gltf_pbr.mtlx" Hash="4b67fb60af130ba6ec35e0b3a20e9c29d8c4bb21" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/translation/standard_surface_to_usd.mtlx" Hash="f09318b965ea716ee77338d4baca36854e5ad148" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/bxdf/usd_preview_surface.mtlx" Hash="fe6b3c7a70df67e54226826e0d315db75074a54f" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/cmlib/cmlib_defs.mtlx" Hash="bf2b997107188a1980973e8591ae832413a13005" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/cmlib/cmlib_ng.mtlx" Hash="42bd3ef185e64fb1d4bcdab257f2c41276079000" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/genglsl/lights_genglsl_impl.mtlx" Hash="892dd91d7881194e071e58b22b6817d1af3f7611" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/lights_defs.mtlx" Hash="4150e240fe8b900593e8950044b4f2935e3fcb27" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/cm.mdl" Hash="6287df756aee478196ace7c8207988284283c9ad" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/core.mdl" Hash="9dd2e2a99b4dd1a9d226b5a34f1f696f3f045567" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/hsv.mdl" Hash="58c993f0dfa7efa3a226f4ca1f6d3e25179ace53" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/noise.mdl" Hash="d354500d4207e500b94294a4f03d8f056d6f9f96" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/pbrlib.mdl" Hash="707f4b8bb973dcdac2df4f9c6bf27b3c5a3dfaca" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/sampling.mdl" Hash="2efaae31eff2b3d1766e4b15e27b13166bfef985" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/stdlib.mdl" Hash="0762cf0b8a602e9c34e8110dcf52b72194124ed5" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/swizzle.mdl" Hash="186a7d483756f449a62d6cd5e708201309b3b63a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genglsl/pbrlib_genglsl_impl.mtlx" Hash="1b4702580aa7984ed3ee8d7c137b017e54b7ef92" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genmdl/pbrlib_genmdl_impl.mtlx" Hash="ee8380e2aff776fe9cf0c6d174e7f94d10521867" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/genmsl/lights_genmsl_impl.mtlx" Hash="bc94c1877e73e2cf06a0e7e588aebc21f5c8e569" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/genmsl/mx_directional_light.metal" Hash="e123bb050f3bcdbc35fe4535d4ecb4e53c5f7957" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/genmsl/mx_point_light.metal" Hash="461dac2bf57c12b1e7df036f2252d5e7c99ed037" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/genmsl/mx_spot_light.metal" Hash="faede8fb68e4f39b408f2cca5b6934f73bef6349" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/lights/lights_defs.mtlx" Hash="a12cd61eb853864d428df09e72472045d675410f" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/core.mdl" Hash="bc847d6043e33ec8eacb7eb09592f751cc053ca0" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/hsv.mdl" Hash="390afd1bed0ef53efa866c95a746f62e903f9aba" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/noise.mdl" Hash="6f57b2e7c3eccab6d526c5c755d4e74d2d083dd2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/pbrlib.mdl" Hash="d16a8a9f92dc235f664d91f6f467b3c2f09931e7" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/pbrlib_1_6.mdl" Hash="57619eb8ad87b5dd6bbc94d1c52a948263651edc" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/pbrlib_1_7.mdl" Hash="e4a2169aa81df3ce328670390314fe7332830051" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/pbrlib_1_8.mdl" Hash="d21d0511190a08412c1ea6e83d81ed419f94e428" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/sampling.mdl" Hash="1907f9ca5c990008f0c47466fa77aaddbbc36cc1" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/stdlib.mdl" Hash="ded08928c38963497e84961a5e06ae88e1cd9125" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/stdlib_1_6.mdl" Hash="93bcc7ed9885c2151b841dcd2d149e18f6ee1e7c" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/stdlib_1_7.mdl" Hash="03b7ca9ed5f6a9ea691282ce58e53e29480c6326" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/stdlib_1_8.mdl" Hash="d8305ec2d1f3a3f9e69e5079a52c63ad7623eb18" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/mdl/materialx/swizzle.mdl" Hash="98101b3fd644ca46f1bcf0e6b2ee50173527954a" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/genglsl/nprlib_genglsl_impl.mtlx" Hash="16f0296555f12bcb2279f8a48931d09f0a8aa384" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/genmdl/nprlib_genmdl_impl.mtlx" Hash="3c0b41005521a011fc4b2de9f6b54c0182d43470" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/genmsl/nprlib_genmsl_impl.mtlx" Hash="9062a9fbf8e130afb4ca165c9064641d84463f9f" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/genosl/nprlib_genosl_impl.mtlx" Hash="df1a625e594a3b422ef8d539b46d1a28f98ae222" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/nprlib_defs.mtlx" Hash="e4c827310785a2a1d8f69625485920b722b9665f" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/nprlib/nprlib_ng.mtlx" Hash="19ea26826c479b645304f43c5cd80943682c2841" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genglsl/pbrlib_genglsl_impl.mtlx" Hash="a8300e742137f1b6a1d70f196817ac86263c8314" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genmdl/pbrlib_genmdl_impl.mtlx" Hash="25640f655c1917666ac30033dca5ec91173515fb" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genmsl/pbrlib_genmsl_impl.mtlx" Hash="7ce868e3ac95ca1a6d8df8e8525858d9aa7f2a42" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_anisotropic_vdf.osl" Hash="3b711a1395abb3148bc901b85881f2d221be01f0" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_burley_diffuse_bsdf.osl" Hash="559f5f7d56d49b0d20745ec90ca4d91b0062c632" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_conductor_bsdf.osl" Hash="a44ed64f4947c5bdebd06b6c826b1790ca4b3b67" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_dielectric_bsdf.osl" Hash="dd8b4fcd8919a09c3b9d91ce210dd7c3f8ec77d0" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_generalized_schlick_bsdf.osl" Hash="cb5ac12e5cbb0a98b7f4215289bc79d79479656a" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_oren_nayar_diffuse_bsdf.osl" Hash="b6600622a50478f4bed7ff8ff5fc322ad5f641e2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_sheen_bsdf.osl" Hash="381cb3d8694d6cee4caccc799961f0083245c3fa" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_subsurface_bsdf.osl" Hash="5ae2b5439bdd8ed47e90192eb9db10c8a5d3f1e0" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_surface.osl" Hash="2ba4962feb16a30de2cb8beaa89137ff73acb3b3" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/legacy/mx_translucent_bsdf.osl" Hash="1f09a8e5c74821bd5adf54e24c14adf7c9ff8fef" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/lib/mx_microfacet.osl" Hash="e02c8d43540627899dbc170bd122da92c2500f50" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/lib/mx_microfacet_sheen.osl" Hash="b55a3819968216434a499c37184a042d699922b8" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/lib/mx_microfacet_specular.osl" Hash="65fa0c0ba17c44aee9700af11c524b4ba6bd949f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_anisotropic_vdf.osl" Hash="3b711a1395abb3148bc901b85881f2d221be01f0" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_anisotropic_vdf.osl" Hash="955706d368f965cf1aa64f0e051a176cbca016d1" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_artistic_ior.osl" Hash="49d638dac6b58f6986c02bfc964c6c4ccbfc040e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_burley_diffuse_bsdf.osl" Hash="559f5f7d56d49b0d20745ec90ca4d91b0062c632" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_conductor_bsdf.osl" Hash="1e3e55802a0aa959d07893c218894f2042128de1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_dielectric_bsdf.osl" Hash="c7011ce69b3d0defb43e773fce7bb90e2d5fed8a" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_blackbody.osl" Hash="0495c9106661bccbc26a04dec104ac3798f57be2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_dielectric_bsdf.osl" Hash="1a3154e35dacaf1343b9c1785620700f26d9a192" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_displacement_float.osl" Hash="e68fc34874d5999dd7853e2297cd7ef05c3a5513" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_displacement_vector3.osl" Hash="31920b9259bbb74d2af4173a04e214341f16ae16" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_generalized_schlick_bsdf.osl" Hash="42c087cb690249f00bdd96e3c76b1b161d5593c2" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_oren_nayar_diffuse_bsdf.osl" Hash="b6600622a50478f4bed7ff8ff5fc322ad5f641e2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_generalized_schlick_bsdf.osl" Hash="22a33b3bb104308e527a3a50aaa8de19971b4321" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_generalized_schlick_edf.osl" Hash="63f0a6b9526a2a1a5f7a13f4a71b70da7116024f" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_roughness_anisotropy.osl" Hash="6c461566dc22eb1121c76e9a00f1bb857ea91cab" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_roughness_dual.osl" Hash="a7285ef817a279cd966da41a6f5694d239686d5e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_sheen_bsdf.osl" Hash="c73c16e273d989fec9567823acb6a893cb00ac44" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_subsurface_bsdf.osl" Hash="5ae2b5439bdd8ed47e90192eb9db10c8a5d3f1e0" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_surface.osl" Hash="4c580447312ca7d69326990793b4a4941e9d7e62" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_translucent_bsdf.osl" Hash="1f09a8e5c74821bd5adf54e24c14adf7c9ff8fef" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_uniform_edf.inline" Hash="a08f1ef53be37d6c03ba1b300143936e66629157" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/pbrlib_genosl_impl.mtlx" Hash="487d59129a6b4897017c1ff4218ad219066ba5b8" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/pbrlib_defs.mtlx" Hash="1ea3b8dd4257f8a5e7a50766065f76e3dc24ffdf" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/pbrlib_ng.mtlx" Hash="56544c6f125c677892c4c04720aae3f52b840019" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_absval.inline" Hash="c6dc63612000e6e0bd427311e4e28e5b729ee470" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_acos.inline" Hash="4f0737a2bfce2eec13dcf07ff389d30cbb38495f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_add.inline" Hash="ac125babcb9f858e26b5ca2c12479ab3a578dee6" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_asin.inline" Hash="8271cca6dc675dcffe8e8a2e3b72540a968ac618" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_atan2.inline" Hash="6a61da5a6491a129a8547a16e4d119c5260407e8" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_ceil.inline" Hash="0d2a290600c79e10dd7b4caf6a1f51c0e9cb0302" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_clamp.inline" Hash="f7d1819fb2ada528b773f0de6301b139cfb5032e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_constant.inline" Hash="da448b448b731d140b1ba47c23bdb3156d43824c" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_cos.inline" Hash="6a2860455317ced61f5748a6e6331eade2b831b1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_crossproduct.inline" Hash="0abaabbc4c60636885d39d19b6434fc541f5ed7e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_determinant.inline" Hash="76dff80ff0fb2954f57ec00cf942a704abe9f990" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_difference.inline" Hash="9b5c8d400a3fd7dbb526cd02f00edd5ce9d4f225" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_divide.inline" Hash="11742a8d7cc3e5ffdece0bb5fd54be44054120fd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_dodge.inline" Hash="631045c3ecde78b4e0643bf7f4fba776f7aecbbc" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_dot.inline" Hash="9a00f57759c7f40c2cf8eaf8df8ad9001b955e15" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_dotproduct.inline" Hash="e93552f924c9216489a822ae48e705836c049014" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_exp.inline" Hash="c0550dd5f3fbea027269a03f9085598e1b4c9dfa" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_floor.inline" Hash="c90e64827c28aa0e28b601bfef1ccacfdbd4804e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_in_color4.inline" Hash="11823084c60caab1d7c68a5cc5e610ebf1a78871" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_inside.inline" Hash="1fd202a387ad61317fa9265a39b0c4950bf82122" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_invert.inline" Hash="84ec8466d970898392e60e801905bc7e7873c6ae" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_invertM.inline" Hash="5e0b0f15eec37fa4c1a8b220b9e0d37df26f5d7d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_ln.inline" Hash="cda189c9f3a9eac4a92f2e1419df7d00273a48cf" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_magnitude.inline" Hash="e6f90535f96f98732b5ced90e113aeacbdfd735a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_mask_color4.inline" Hash="6b77dd7d4248947903b913445702d3190caef70b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_matte_color4.inline" Hash="d1bcecb12e674ba576218f8b27d5806daca2a33e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_max.inline" Hash="cfca7595f53e6b64c79033f5b8a4d52ce5f61f77" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_min.inline" Hash="fbb34f8cf49d9cab924f87e9dacca2c60eb90330" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_minus.inline" Hash="3de2021bda20324c1ec3734788b48f14efd714ec" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_mix.inline" Hash="650e878324cbbfe3670e64afdde043b8ba8a7028" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_modulo.inline" Hash="9266a938accc9300089fe10e43874db3741c5a47" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_multiply.inline" Hash="80a95aec77e164aedc3b614fe8843031f59a500d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_normalize.inline" Hash="d13c585f3f223f88162af17d23c575e98ec36763" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_out_color2.inline" Hash="5ddbcb4f8a83356ade8c9282c1e0bd4641a37d72" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_out_color4.inline" Hash="c54ebe312cab5137a62b39a2a48410485daaf808" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_outside.inline" Hash="0809f67304ac1721aecdc9b0697d132ef993ae79" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_over_color2.inline" Hash="b53fd4ed0e7aba0215b95171fa21c926dd917691" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_over_color4.inline" Hash="22ce62d757da476da5962ecc9e7bb70eb5c66a27" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_overlay_float.inline" Hash="d331b42de04abb0b4eb5d68b52adfb997e45cc05" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_plus.inline" Hash="ed52090e9915749d24356fedcd853b933a94d14a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power.inline" Hash="337008c63d72944cbe4d64d6ef004d6cac7d06e9" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power_color3_float.inline" Hash="dcddfc2bb9f9c2b010f8c3f315ad6c57ea6a9d71" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power_color4_float.inline" Hash="c849e8908f78ccef2cdeaba4b8deac618eedc817" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power_vector2_float.inline" Hash="3001a93ff07662fa5b11813a472d2334da27786a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power_vector3_float.inline" Hash="dcddfc2bb9f9c2b010f8c3f315ad6c57ea6a9d71" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_power_vector4_float.inline" Hash="c849e8908f78ccef2cdeaba4b8deac618eedc817" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_remap.inline" Hash="4fe1e89a0e16af5efa650a8a10cf631418385eba" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_screen.inline" Hash="fa7f03bcf264db27686c365074f92de86c42b01f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_sign.inline" Hash="bb8360c0fa0e479d86c6d79456f0a25a4addf669" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_sin.inline" Hash="4310ce6f6b99d082591ba8ef8d268f2a9aa0b1c3" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_sqrt.inline" Hash="3d4b04bce944066282331ce56da954ec9d2c63ef" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_subtract.inline" Hash="c8aba95b7c77ebff93c5257cbc18870ea9523712" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_tan.inline" Hash="1e785d8adde6a88347a6d4002ab5af47dd76e467" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_transformmatrix.inline" Hash="04e51b25c30bc1ee6904937c410d974279515ecb" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/mx_transpose.inline" Hash="d8e483e0618052f4fe58ef6d06c9a088b5e4aa78" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/stdlib_genglsl_cm_impl.mtlx" Hash="0b7c8f2b905c202cf689b74d25d8e20ce4c0464f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/stdlib_genglsl_impl.mtlx" Hash="c824414f241dd2a4b8dbceb34fa7f5a85264f338" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/stdlib_genglsl_unit_impl.mtlx" Hash="7f7db26c2f2cf014a1199f7dcf15a153fd0c5aa5" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmdl/stdlib_genmdl_cm_impl.mtlx" Hash="96877749520e5d19654a7a486db23e5c9d49477a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmdl/stdlib_genmdl_impl.mtlx" Hash="60671a08e5ce29f3db448b46597aee3733f193a9" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmdl/stdlib_genmdl_unit_impl.mtlx" Hash="bffa7de4d647b33eddc434cb5b3c4525dc1f38e9" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_subsurface_bsdf.osl" Hash="5105888f8c544b5a47dbf369c27cf88de0297e09" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/mx_surface.osl" Hash="99baf22b3bbb3ca2e1a27035554c537f073cb2a3" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/genosl/pbrlib_genosl_impl.mtlx" Hash="d96f587ffa82d4aaacce32b164fcfc3aa073942b" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/pbrlib_defs.mtlx" Hash="4b4650f181afab1f837b4fb250be6d01ef0f689a" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/pbrlib/pbrlib_ng.mtlx" Hash="2bb7f7b9755a88795d31e4d65d14ba3ee629be89" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genglsl/stdlib_genglsl_impl.mtlx" Hash="439c9b13af615c45e99702e7cc42c8008be24372" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmdl/stdlib_genmdl_impl.mtlx" Hash="bd12410d45054d2845d7a033cc4d81d840a8b96c" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/lib/mx_math.metal" Hash="3473bb2eac942b30013255646351074935cb3ef7" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/lib/mx_matscalaroperators.metal" Hash="ef96dda770fce42c9da4bcedd4f315a3f0f4194a" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/lib/mx_sampling.metal" Hash="09413bad2658267d8eb672af93da13aa1bec254b" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/lib/mx_texture.metal" Hash="03e4ec815a606425158cfbd82eb1351a8c8a88a7" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_burn_color3.metal" Hash="109f972111bde4d70c911e505f622dce070906d3" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_burn_color4.metal" Hash="09463a9e2113e71f05a1abfaa370e217d4d39c12" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_burn_float.metal" Hash="6ccecbdca9ca5e47d0c372f8931bfbc294a5bbe2" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_dodge_color3.metal" Hash="8e53be200a78c01cb5860fe127e5a2e14004668d" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_dodge_color4.metal" Hash="f5d0e79be9dc0cd57e2e1c71af3b59406614cdfa" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_dodge_float.metal" Hash="74ccc5a020dabed5c3eea2dd331a794eb23f3eb7" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_normalmap.metal" Hash="1760b91665914c9bab0cb3a4683ecba14fa4c61d" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_smoothstep_float.metal" Hash="8cce28c65868b156717222aba9dc4c2371228e94" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_smoothstep_vector2.metal" Hash="43871bb6794e2c7a6d20db559e47f4beb61fbebc" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_smoothstep_vector3.metal" Hash="1ad00b49d8e49d28855919d4061b0a66308ada40" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/mx_smoothstep_vector4.metal" Hash="c4ecd8a051087495900ce279c80a13cced1fa860" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genmsl/stdlib_genmsl_impl.mtlx" Hash="8d41c3a223f6d67f8b935d5311c6f2a5b1936ce5" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/lib/mx_sampling.osl" Hash="9c166f2043b30269a2afddeb3653ae875535f707" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/lib/mx_transform_color.osl" Hash="ceb7156723dc008614eaea49a09d656daac2688d" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/lib/mx_transform_uv.osl" Hash="6fada4218f64343cfb87cb6b119fa616b598c461" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/lib/mx_transform_uv_vflip.osl" Hash="2b67ecb949c48ad2a3ade2fc22e06f4c94e351bd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_absval.inline" Hash="c6dc63612000e6e0bd427311e4e28e5b729ee470" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_acos.inline" Hash="4f0737a2bfce2eec13dcf07ff389d30cbb38495f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_add.inline" Hash="25e9f8db96e5bf200fa13b596b7818ac53b19dd8" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ambientocclusion_float.osl" Hash="30f25c567251ab10b978cf01cf28a8838cb86d7d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ap1_to_rec709_color3.osl" Hash="7962098435aa0141d8f857dbc96b7a00790a914b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ap1_to_rec709_color4.osl" Hash="870526b2ed204e4f3940405fddd06c5c3ebe50f0" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_asin.inline" Hash="8271cca6dc675dcffe8e8a2e3b72540a968ac618" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_atan2.inline" Hash="e05dc478e620ebab356fdd5d2696e85003290a40" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_bitangent_vector3.inline" Hash="5f36975a886bbbe3a0be753891cc43638e4a3ab2" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_burn_color3.osl" Hash="22558dff00b9d499755c4a0902dade0784467a72" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_burn_color4.osl" Hash="920ab09b04bc61b3216f85e60502cce14dd530f4" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_burn_float.osl" Hash="34cb7af6831de00593820036621c8694018d9a56" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ceil.inline" Hash="0d2a290600c79e10dd7b4caf6a1f51c0e9cb0302" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_cellnoise2d_float.osl" Hash="87f204940d2b88884f8ea8166534252373e64c14" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_cellnoise3d_float.osl" Hash="21ba306204ff84e8876798c3d2ccbd3cc4b2282f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_clamp.inline" Hash="f7d1819fb2ada528b773f0de6301b139cfb5032e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_constant.inline" Hash="da448b448b731d140b1ba47c23bdb3156d43824c" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_contrast.inline" Hash="86aeb93bc0c2cef55b08eda37e37f526cc0df394" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_cos.inline" Hash="6a2860455317ced61f5748a6e6331eade2b831b1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_crossproduct.inline" Hash="0abaabbc4c60636885d39d19b6434fc541f5ed7e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_determinant.inline" Hash="76dff80ff0fb2954f57ec00cf942a704abe9f990" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_difference.inline" Hash="9b5c8d400a3fd7dbb526cd02f00edd5ce9d4f225" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_creatematrix.osl" Hash="b080caabe2534832d3370e61577de14f3dd3e025" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_disjointover_color4.osl" Hash="63d998b39d39e5979582afb7e8d0281e36e1a5f7" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_divide.inline" Hash="11742a8d7cc3e5ffdece0bb5fd54be44054120fd" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_dodge_color3.osl" Hash="fa7df95a86ae1191a58d14db0762ad5086b22219" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_dodge_color4.osl" Hash="81e181b07acf706a5e2d8eadcb63691b4b548570" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_dodge_float.osl" Hash="f12bbddd77ead3a04bf269d40869a69cd8a1f10d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_dot.inline" Hash="9a00f57759c7f40c2cf8eaf8df8ad9001b955e15" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_dotproduct.inline" Hash="e93552f924c9216489a822ae48e705836c049014" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_exp.inline" Hash="c0550dd5f3fbea027269a03f9085598e1b4c9dfa" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_floor.inline" Hash="c90e64827c28aa0e28b601bfef1ccacfdbd4804e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_color3.osl" Hash="2453bbb3d860e2d11563513e9459399b6969f5b9" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_color4.osl" Hash="2f9f77a3a64a45f7d606f187cfaa9fd47f613060" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_fa_color3.osl" Hash="1e096fc33ad808113eb1b028c2d259b4ce14dc0f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_fa_color4.osl" Hash="0d7ef4d6c6edc5767c3e3be225ca41f69107efff" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_fa_vector2.osl" Hash="ccbdd3f371cdaed18e759a0ffe826562dfda0762" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_fa_vector3.osl" Hash="2866bf0db01867fdf8360d7300d06ea693b5c5fd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_fa_vector4.osl" Hash="3c940dacb6b12b581acc06082122ac3d58181185" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_float.osl" Hash="2873a33b5b0917cd96ed6d1e28393e172d71b622" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector2.osl" Hash="2833d6952bea57762bdc1c92efdaa81ca5cfb040" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector3.osl" Hash="dbfe3dec006179311c76fecacd623b7c0e12e41b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector4.osl" Hash="0816e9ea6c7a515ac1019a301448ecc62b1e9fbb" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_float.osl" Hash="3e16cc2bd5fc66c30a64ddaa9aa962cc85e31526" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector2.osl" Hash="c9dfedf2c6ef9dd96bfad2ff95cb54ae5950e18e" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector3.osl" Hash="6abf2fa92b22dbfcb855f7f21844bb96831bd48f" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_fractal3d_vector4.osl" Hash="ee18fbb0f58567adb9f86904d05e2241169b88cd" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_frame_float.osl" Hash="ba34c31622a647101bd1bd0b0d04ab1aaeffb53d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_g22_ap1_to_lin_rec709_color3.osl" Hash="9c4b0b62cd8cf2c55f46db7f462de7583fb8ee4d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_g22_ap1_to_lin_rec709_color4.osl" Hash="b6076af96321206ce2d973c74083b68a08619ec8" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma18_to_linear_color3.osl" Hash="1a81e5c205ad392099904ba81a69dbc8c122df8b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma18_to_linear_color4.osl" Hash="fbd2d6c4f95bf8e45d7a80535a736571e8efa833" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma22_to_linear_color3.osl" Hash="d3207625e20ae10f7edda5f63255a2d962a8fcc2" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma22_to_linear_color4.osl" Hash="3826b9975f66bf632cfd8e9cfc27fe375a78d6ca" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma24_to_linear_color3.osl" Hash="508e01310d028eb8decff96b1ee0a9ac50f6a448" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_gamma24_to_linear_color4.osl" Hash="ec6f11387d01b45e5c38518322cd711f8cd69e3a" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_geomcolor_color3.osl" Hash="d23cef82ffc3236395458f1d632ae07f82a2b727" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_geomcolor_color4.osl" Hash="bde1e78aebe63b7ddc69dcecaec38f3dfe3d42c7" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_geomcolor_float.osl" Hash="842686695d5a4ba7cfc0079c71a7e0470b462c57" />
@@ -30396,94 +30342,32 @@
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_heighttonormal_vector3.osl" Hash="209663a0b21cee9bb2e7800b4b43399d8037d457" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_hsvtorgb_color3.osl" Hash="ec641adae24f20f2bdfa51dd6cc70a3aa1845a86" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_hsvtorgb_color4.osl" Hash="75b94c369e652e9de6a08798bf5e3fd14dc448f7" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_color3.osl" Hash="7571d9ad0a229c346dca32101c21844210f57f55" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_color4.osl" Hash="0a9a4cf01f5f54248460290b0cfc897ee00f7f5b" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_color3.osl" Hash="c7fdd02944c2e9f1d22fc68f95c2b22f132512e3" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_color4.osl" Hash="e980fbc7ae7c748452d7b85af06087bd6b41ce78" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_float.osl" Hash="b432c6d209f55d6914e04e818b0c46ce6d8ad8a3" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_vector2.osl" Hash="f5b2e7c8b33a449db69855a02a62d7f4270e60e7" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_vector3.osl" Hash="28cd7c561ecee52da7bb073299db0d0ae7bd43eb" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_image_vector4.osl" Hash="32cf7a86f91f9e8379d804bd1fe5d18ec1db7a84" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_in.inline" Hash="2239bc571870c69f38a41fed8a20aa3135da4a8d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_inside.inline" Hash="1fd202a387ad61317fa9265a39b0c4950bf82122" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_invert.inline" Hash="84ec8466d970898392e60e801905bc7e7873c6ae" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_invertM.inline" Hash="b4d846f29d3f3c6b5d476c267f438d667826ba1d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ln.inline" Hash="cda189c9f3a9eac4a92f2e1419df7d00273a48cf" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_luminance_color3.osl" Hash="ef493109ef4e436335861a6cb6645d92b61588ae" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_luminance_color4.osl" Hash="359a121b8f18236d6d26b21b0148d6399d87f046" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_magnitude.inline" Hash="e6f90535f96f98732b5ced90e113aeacbdfd735a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_mask.inline" Hash="6b77dd7d4248947903b913445702d3190caef70b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_matte_color4.inline" Hash="c7629ce6e3ed1a5fc4365108ac7294acd9413f7b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_max.inline" Hash="cfca7595f53e6b64c79033f5b8a4d52ce5f61f77" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_min.inline" Hash="fbb34f8cf49d9cab924f87e9dacca2c60eb90330" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_minus.inline" Hash="3de2021bda20324c1ec3734788b48f14efd714ec" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_mix.inline" Hash="650e878324cbbfe3670e64afdde043b8ba8a7028" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_modulo.inline" Hash="9266a938accc9300089fe10e43874db3741c5a47" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_modulo_color3FA.inline" Hash="054a3fda2a89c7990c0ed67f59fbc678677cccb2" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_modulo_vector3FA.inline" Hash="c566213eb06fb64270b52035e042007bac30c49c" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_multiply.inline" Hash="80a95aec77e164aedc3b614fe8843031f59a500d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_color3.osl" Hash="3ff10700bea7a9fc995617c52c2db7d9418dcf9e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_color4.osl" Hash="872b6e58bfb2951e8089dc0a0ea02bfb5e728b96" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_fa_color3.osl" Hash="a119ae5ee474304991343fb90fdb89a657689eff" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_fa_color4.osl" Hash="e2393c639346c014c9b73ee1b6e9f1d487fb43cd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_fa_vector2.osl" Hash="cb743a3e7f648cb939e3b99f3bdb334484b0cf44" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_fa_vector3.osl" Hash="03335e708a83fd74a657554c156df5acf15f5aba" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_fa_vector4.osl" Hash="9f92e6f114dc9c4a9c03b1e75971266fc10e0bb9" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_mix_surfaceshader.osl" Hash="9a5b3768e585c49b0a8fd9d180aad5fbf319488f" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_float.osl" Hash="b2c011fcaf0caa6ecdf766d00ebb8ca14bed8dc1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_vector2.osl" Hash="877e7c2c3b28667783bb65196df4e5c4cf59ddc7" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_vector2.osl" Hash="446f8fc140f13cfc81a78ef2973692fe89e674d5" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_vector3.osl" Hash="10449c9be4525ac908de5cc7172b6c96ff194c73" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_vector4.osl" Hash="ba6c75db26f2db2c66376afca3cd76eb1d7042f6" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_color3.osl" Hash="d138c53906debc1b38ce7078aca04e1d156530c5" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_color4.osl" Hash="96ce6aa1138cdf0793b2cea09aa8a7afe21d98c5" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_fa_color3.osl" Hash="5c8ad287e2b5865f91168b7be3f7acc5da9d4a01" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_fa_color4.osl" Hash="9e3cfa66ee32d7ffb699ccb3faa8e249b575dab7" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_fa_vector2.osl" Hash="fd1ba4d4f1684d41f66585359595fdc047d94ffc" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_fa_vector3.osl" Hash="28a82adfb5100ddefa857edc113e5ede1084bc33" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_fa_vector4.osl" Hash="60a6f872da649b0f98d35d038520c4ba64ff54e6" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise2d_vector4.osl" Hash="99d3f1624a1c1d8e741bb43a6e575750ac7ffdf9" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_float.osl" Hash="c973ddbd1b35d44efc97365f3eb644d5a9d6afdb" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_vector2.osl" Hash="1eea5285471dab67fa0fb51968b738187899af65" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_vector2.osl" Hash="52d97cdc778338940a634911c33a0a2c2179adf3" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_vector3.osl" Hash="9c4c4843b2e187dc4e2728ace14f55640ce502d1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_vector4.osl" Hash="9bda3f43b897c8bf01949a99edeaffa8602666e4" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_normal_vector3.inline" Hash="b7bd05f3306d08f5bb0a2f3762a470ea79345230" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_normalize.inline" Hash="d13c585f3f223f88162af17d23c575e98ec36763" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_normalmap.osl" Hash="97f03c05b7fb0ad30fa63466a9b5a7b3ff14529c" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_out.inline" Hash="360276cf34c3a4c672eed17f57f9dd6208357947" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_outside.inline" Hash="0809f67304ac1721aecdc9b0697d132ef993ae79" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_over.inline" Hash="0b02bdb43e86015ef4d4dd77311ef39891056cb1" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_overlay.inline" Hash="d331b42de04abb0b4eb5d68b52adfb997e45cc05" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_overlay_color3.osl" Hash="2820ed46ab17da63f172e14fb18b2297a4548b99" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_overlay_color4.osl" Hash="592f6376a0198f924c1feaa02e520c093c73afbf" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_plus.inline" Hash="ed52090e9915749d24356fedcd853b933a94d14a" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_position_vector3.inline" Hash="3ee1b58615eb336dfbdbd2a9bc3f5479aaa1c12b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_power.inline" Hash="337008c63d72944cbe4d64d6ef004d6cac7d06e9" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_noise3d_vector4.osl" Hash="b62a38fd760b3e18a92f06ad6e278cf83979c139" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_normalmap.osl" Hash="7509abccba0ed270f429487843f67a8e222a58f2" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_premult_color4.osl" Hash="afb1a9aa22602f906da03cc868359dd991bad1bd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ramplr.inline" Hash="5b47bc6b7dab48a09a9be034e1b785fd1cc66c13" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_ramptb.inline" Hash="336c0d9a2c579052a6d4af141e082dd332655296" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_remap.inline" Hash="960cb95e50e98779f054aaa86c03cbab3cb8239b" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_rgbtohsv_color3.osl" Hash="0f967f96a2320eaca34249ad49186deca400e02e" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_rgbtohsv_color4.osl" Hash="ee2dae151195f5c6a5503b487b10e9eb234ef6c0" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_rotate_vector2.osl" Hash="5d88b9cfb643b8691e5df5bd47f928a16d1dad07" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_rotate_vector3.osl" Hash="6a17e765345cb455f5358b481877382d23b4fca2" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_screen.inline" Hash="5e2fb8f682c33f2282ee3419f34cb749de802f30" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_sign.inline" Hash="bb8360c0fa0e479d86c6d79456f0a25a4addf669" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_sin.inline" Hash="4310ce6f6b99d082591ba8ef8d268f2a9aa0b1c3" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_smoothstep.inline" Hash="a02409c1708389f769a8a6f74051bd96620b4d1e" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_splitlr.inline" Hash="899b2f2b370ace4dac703f734c21bee122f4a209" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_splittb.inline" Hash="f9af901e3551f394b9f377348bbc607874fad8b0" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_sqrt.inline" Hash="3d4b04bce944066282331ce56da954ec9d2c63ef" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_srgb_texture_to_lin_rec709_color3.osl" Hash="d9d74a9370393e50ae1eb76b82c74bfc8de11301" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_srgb_texture_to_lin_rec709_color4.osl" Hash="ea49f4efc138ecef4d64b7177131672ef2225d89" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_subtract.inline" Hash="3b56c2b032bf801f78793e5b11352bd303d7631f" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_surface_unlit.osl" Hash="95f2ad7fd25394379e7c96d45f3957da1e55371d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_tan.inline" Hash="1e785d8adde6a88347a6d4002ab5af47dd76e467" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_tangent_vector3.inline" Hash="66f3bf5b4ea030f07d8c0c9983fd6fd8b3e6e78b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_texcoord_vector2.inline" Hash="8f7da217e01da07cf6966c58b4f138e520e40c41" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_texcoord_vector3.inline" Hash="46c4747e3fa65b7f06016f8a58e8a85036a357d3" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_surface_unlit.osl" Hash="c76bf397e5b7bb4e7f3517a323ae33077284dfca" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_time_float.osl" Hash="b18ec5b86352dcc2abb6157c81b2b9dac8407f26" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transformmatrix.inline" Hash="d9533381db27635c07f402c7bf650c0e31a292ce" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transformmatrix_vector2M3.osl" Hash="ce4318c884c36a4aa21d5e8302e808163ce221ce" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transformnormal.inline" Hash="1f6c29457996105055c56a4b3c74534e1d966154" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transformpoint.inline" Hash="69b626effc90ecc8d8ac4091c1982991115114dd" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transformvector.inline" Hash="bd0cc169f945ef3ec196f482d5161d8568d87d91" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_transpose.inline" Hash="d8e483e0618052f4fe58ef6d06c9a088b5e4aa78" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_unpremult_color4.osl" Hash="cfbd8951544ce947d4c82365d5428e9a4b424dc7" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_worleynoise2d_float.osl" Hash="a0489a9b9846483dab4b209715c8382ba41304d3" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_worleynoise2d_vector2.osl" Hash="263b0b4f908b0170c6e080496849848cb29d7e52" />
@@ -30491,15 +30375,14 @@
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_worleynoise3d_float.osl" Hash="be254dd01beac10d76dddc29c9e1a224e37b4d58" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_worleynoise3d_vector2.osl" Hash="e485cd61a60984aacff05937a242d0a4b5f6b2bf" />
     <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/mx_worleynoise3d_vector3.osl" Hash="46709079aa02d80a3d2245bd647fa001aa1c2a14" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/stdlib_genosl_cm_impl.mtlx" Hash="862b4c454e463b9064ba5fb475eaefa3343533d5" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/stdlib_genosl_impl.mtlx" Hash="21d235589d11d9c9781bb476b31e53a85d638466" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/stdlib_genosl_unit_impl.mtlx" Hash="4a031959bed3dda88e9570c922a4a1bb00844b32" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/stdlib_defs.mtlx" Hash="9069d8a05f46cb369f0229f174bf85893b502108" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/stdlib_ng.mtlx" Hash="37d6d162c46b5f9cab7bd961a05e7b67954707cc" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/essl.mtlx" Hash="a49b20c016a4361ba38dd1e81ba9fe272b0d2681" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genglsl.mtlx" Hash="b97c1c3136081a4c5f5f7598ec5601df7384544b" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genmdl.mtlx" Hash="8d020a9f46924c7fb81aea6dabf8d1c7a43c8b9d" />
-    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genosl.mtlx" Hash="7dcdf7c4d9ad9c54db0c6b494208f9e22ce4ddfc" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/genosl/stdlib_genosl_impl.mtlx" Hash="4811975aacf616de2369314b671106f098e4fc2c" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/stdlib_defs.mtlx" Hash="e9402af067310a1d14d0cb8626a62cd80ecced65" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/stdlib/stdlib_ng.mtlx" Hash="8b459ea8bde433ffef5c726dcab474173deaee22" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/essl.mtlx" Hash="d23fce3de102b005f89c16a4498667ab03406721" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genglsl.mtlx" Hash="27af2dab59cd4f97c6599c8a033072b404657078" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genmdl.mtlx" Hash="aadfc6f736564a8f2fab4c134248f79e04741a01" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genmsl.mtlx" Hash="c619b78c0058927bc1b7ca944303d29e3c670a8e" />
+    <File Name="Engine/Binaries/ThirdParty/MaterialX/libraries/targets/genosl.mtlx" Hash="e35e4e43e3f951e8e11c6b2c26429c89ae4716c6" />
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/linux/libmsquic.so" Hash="c720b962018c9c00357e89810d7a6e1e3e5ddde4" />
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/linux/libmsquic.so.2" Hash="1d118f4a7000273015c8b55e8d0c2fd15286fd93" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/macos/libmsquic.dylib" Hash="3e48644da3223404c401815dd53628584d7d9223" />

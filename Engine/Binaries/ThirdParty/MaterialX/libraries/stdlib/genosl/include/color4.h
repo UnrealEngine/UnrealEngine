@@ -151,6 +151,11 @@ color4 ceil(color4 a)
     return color4(ceil(a.rgb), ceil(a.a));
 }
 
+color4 round(color4 a)
+{
+    return color4(round(a.rgb), round(a.a));
+}
+
 color4 floor(color4 a)
 {
     return color4(floor(a.rgb), floor(a.a));
@@ -180,6 +185,12 @@ color4 mix(color4 a, color4 b, float x )
 {
     return color4(mix(a.rgb, b.rgb, x),
                   mix(a.a, b.a, x));
+}
+
+color4 mix(color4 a, color4 b, color4 x )
+{
+    return color4(mix(a.rgb, b.rgb, x.rgb),
+                  mix(a.a, b.a, x.a));
 }
 
 float dot(color4 a, color b)
