@@ -794,6 +794,7 @@ public:
 		, StringMountPointReplacements(InStringMountPointReplacements)
 		, DstArchive(InDstArchive)
 		, bPatchPrimaryAssetTag(false)
+		, bIsPackagePathInNametable(false)
 		, bIsNonOneFilePerActorPackage(false)
 	{
 		for (auto TagToIgnore : TagsToIgnore)
@@ -851,6 +852,7 @@ public:
 	FName OriginalNonOneFilePerActorPackagePath; // e.g. "/MountName/MountName"
 	FString OriginalPrimaryAssetName;			 // e.g. "MountName"
 	bool bPatchPrimaryAssetTag;
+	bool bIsPackagePathInNametable;
 	bool bIsNonOneFilePerActorPackage;
 
 	// NameTable Members
@@ -1879,6 +1881,7 @@ void FAssetHeaderPatcherInner::PatchHeader_PatchSections()
 		// extend this special case of NameTable patching to all packages, OFPA or not.
 		if (NameToIndexMap.Find(OriginalPackagePath.GetDisplayIndex()))
 		{
+			bIsPackagePathInNametable = true;
 			RemapFName(OriginalPackagePath, DstPackageName.PackageName);
 		}
 	}
@@ -2012,7 +2015,9 @@ void FAssetHeaderPatcherInner::PatchHeader_PatchSections()
 					ObjData.ObjectData.ObjectPath = SrdDstObjectPath.ToString();
 				}
 			}
-			else
+			// Only use OriginalPackagePath if it was in the nametable to begin with, 
+			// since if it wasn't we can't have a remapping for the ObjectPath
+			else if(bIsPackagePathInNametable)
 			{
 				FTopLevelAssetPath SrcDstTopLevelAssetPath(OriginalPackagePath, FName(ObjData.ObjectData.ObjectPath));
 				SrcObjectPath.SetPath(SrcDstTopLevelAssetPath, SrcObjectPath.GetSubPathString());
