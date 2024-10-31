@@ -25,6 +25,22 @@ struct FFrame;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBlueprintEditorLib, Warning, All);
 
+/**
+ * The results of comparing an assets save version to another
+ */
+UENUM(BlueprintType)
+enum class EAssetSaveVersionComparisonResults : uint8
+{
+	// The comparison could not be completed
+	InvalidComparison,
+	// The asset save version is identical to what it is being compared to
+	Identical,
+	// The asset save version is newer than what it is being compared to
+	Newer,
+	// The asset save version is older than what it is being compared to
+	Older
+};
+
 UCLASS()
 class BLUEPRINTEDITORLIBRARY_API UBlueprintEditorLibrary : public UBlueprintFunctionLibrary
 {
@@ -51,6 +67,54 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
 	static UEdGraph* FindEventGraph(UBlueprint* Blueprint);
+
+	/**
+	 * Compares the given assets save version to the VersionToCheck. 
+	 * 
+	 * @param Asset				The asset which you would like to check the SavedByEngineVersion of.
+	 * 
+	 * @param VersionToCheck	String representation of the engine version to compare against. For example, "5.6.0-37518009+++UE5+Main"
+	 *							@see GetSavedByEngineVersion and GetCurrentEngineVersion
+	 * 
+	 * @param Result			The outcome of the version comparison
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools",  Meta = (ExpandEnumAsExecs = "Result"))
+	static void CompareAssetSaveVersionTo(const UObject* Asset, const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
+
+	/**
+	 * Compares the given soft object's save version to the VersionToCheck. This will read the packages file header
+	 * 
+	 * @param ObjectToCheck		Soft object pointer to the object whose save version you would like to compare.
+	 * 
+	 * @param VersionToCheck	String representation of the engine version to compare against.  For example, "5.6.0-37518009+++UE5+Main"
+	 *							@see GetSavedByEngineVersion and GetCurrentEngineVersion
+	 * 
+	 * @param Result			The outcome of the version comparison
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools",  Meta = (ExpandEnumAsExecs = "Result"))
+	static void CompareSoftObjectSaveVersionTo(const TSoftObjectPtr<UObject> ObjectToCheck,  const FString& VersionToCheck, EAssetSaveVersionComparisonResults& Result);
+
+	/**
+	 * Returns a string representation of the engine version which the given asset was saved with.
+	 * 
+	 * @see FLinker::Summary::SavedByEngineVersion
+	 * @see FPackageFileSummary
+	 * 
+	 * @param Asset The asset to check the saved by engine version of.
+	 * 
+	 * @return	String representation of the engine version which this asset was saved with. "INVALID" if none. 
+	 *			For example: "5.6.0-37518009+++UE5+Main"
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools")
+	static FString GetSavedByEngineVersion(const UObject* Asset);
+
+	/**
+	 * Returns a string which represents the current engine version (FEngineVersion::Current())
+	 * 
+	 * For example: "5.6.0-37518009+++UE5+Main"
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Blueprint Upgrade Tools")
+	static FString GetCurrentEngineVersion();
 
 	/**
 	* Finds the graph with the given name on the blueprint. Null if it doesn't have one. 
