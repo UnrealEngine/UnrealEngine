@@ -21,13 +21,13 @@ bool FAnimGraphUtils::IsTraitStackNode(URigVMNode* InModelNode)
 	return false;
 }
 
-void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* InController)
+void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* InController, bool bSetupUndoRedo /*= true*/)
 {
 	// Clear the graph
 	InController->RemoveNodes(InController->GetGraph()->GetNodes());
 
 	// Add root node
-	URigVMUnitNode* MainEntryPointNode = InController->AddUnitNode(FRigUnit_AnimNextGraphRoot::StaticStruct(), FRigUnit_AnimNextGraphRoot::EventName, FVector2D(-400.0f, 0.0f), FString(), false);
+	URigVMUnitNode* MainEntryPointNode = InController->AddUnitNode(FRigUnit_AnimNextGraphRoot::StaticStruct(), FRigUnit_AnimNextGraphRoot::EventName, FVector2D(-400.0f, 0.0f), FString(), bSetupUndoRedo);
 	if(MainEntryPointNode == nullptr)
 	{
 		return;
@@ -45,7 +45,7 @@ void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* In
 		return;
 	}
 
-	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString());
+	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString(), true, bSetupUndoRedo);
 }
 
 }
