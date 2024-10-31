@@ -25,7 +25,7 @@ struct FManagedArrayCollection;
 
 
 UCLASS()
-class CHAOSCLOTHASSETEDITORTOOLS_API UClothEditorContextObject : public UObject
+class UE_DEPRECATED(5.6, "Use UDataflowContextObject instead") CHAOSCLOTHASSETEDITORTOOLS_API UClothEditorContextObject : public UObject
 {
 	GENERATED_BODY()
 
