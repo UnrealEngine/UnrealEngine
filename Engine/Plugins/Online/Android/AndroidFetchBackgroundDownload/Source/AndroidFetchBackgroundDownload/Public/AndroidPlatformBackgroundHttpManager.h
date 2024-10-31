@@ -158,6 +158,8 @@ protected:
 		FPolyglotTextData DefaultNotificationText_Complete;
 		FPolyglotTextData DefaultNotificationText_Cancel;
 		FPolyglotTextData DefaultNotificationText_NoInternet;
+		FPolyglotTextData DefaultNotificationText_AirplaneMode;
+		FPolyglotTextData DefaultNotificationText_DataSaverEnabled;
 		FPolyglotTextData DefaultNotificationText_WaitingForCellular;
 		FPolyglotTextData DefaultNotificationText_Approve;
 
@@ -229,6 +231,8 @@ public:
 	static const FString NOTIFICATION_CONTENT_TEXT_KEY;
 	static const FString NOTIFICATION_CONTENT_CANCEL_DOWNLOAD_TEXT_KEY;
 	static const FString NOTIFICATION_CONTENT_NO_INTERNET_TEXT_KEY;
+	static const FString NOTIFICATION_CONTENT_AIRPLANE_MODE_TEXT_KEY;
+	static const FString NOTIFICATION_CONTENT_DATA_SAVER_ENABLED_TEXT_KEY;
 	static const FString NOTIFICATION_CONTENT_COMPLETE_TEXT_KEY;
 	static const FString NOTIFICATION_CONTENT_WAITING_FOR_CELLULAR_TEXT_KEY;
 	static const FString NOTIFICATION_CONTENT_APPROVE_TEXT_KEY;

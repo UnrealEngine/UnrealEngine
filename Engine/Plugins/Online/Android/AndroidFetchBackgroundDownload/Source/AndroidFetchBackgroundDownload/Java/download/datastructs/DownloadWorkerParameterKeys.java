@@ -36,6 +36,8 @@ public class DownloadWorkerParameterKeys
 	public final static String NOTIFICATION_CONTENT_TEXT_KEY = "NotificationContentText";
 	public final static String NOTIFICATION_CONTENT_CANCEL_DOWNLOAD_TEXT_KEY = "NotificationContentCancelDownloadText";
 	public final static String NOTIFICATION_CONTENT_NO_INTERNET_TEXT_KEY = "NotificationContentNoInternetDownloadText";
+	public final static String NOTIFICATION_CONTENT_AIRPLANE_MODE_TEXT_KEY = "NotificationContentAirplaneModeText";
+	public final static String NOTIFICATION_CONTENT_DATA_SAVER_ENABLED_TEXT_KEY = "NotificationContentDataSaverEnabledText";
 	public final static String NOTIFICATION_CONTENT_COMPLETE_TEXT_KEY = "NotificationContentCompleteText";
 	public final static String NOTIFICATION_CONTENT_WAITING_FOR_CELLULAR_TEXT_KEY = "NotificationContentWaitingForCellularText";
 	public final static String NOTIFICATION_CONTENT_APPROVE_TEXT_KEY = "NotificationContentApproveText";

@@ -95,6 +95,18 @@ public class DownloadNotificationDescription
 				NoInternetAvailable = "No Internet Available";
 			}
 
+			AirplaneModeText = data.getString(DownloadWorkerParameterKeys.NOTIFICATION_CONTENT_AIRPLANE_MODE_TEXT_KEY);
+			if (null == AirplaneModeText)
+			{
+				AirplaneModeText = "Airplane Mode Enabled";
+			}
+			
+			DataSaverEnabledText = data.getString(DownloadWorkerParameterKeys.NOTIFICATION_CONTENT_DATA_SAVER_ENABLED_TEXT_KEY);
+			if (null == DataSaverEnabledText)
+			{
+				DataSaverEnabledText = "Data Saver Enabled";
+			}
+
 			WaitingForCellularText = data.getString(DownloadWorkerParameterKeys.NOTIFICATION_CONTENT_WAITING_FOR_CELLULAR_TEXT_KEY);
 			if (null == WaitingForCellularText)
 			{
@@ -252,6 +264,8 @@ public class DownloadNotificationDescription
 	public String ContentCompleteText = null;
 	public String CancelText = null;
 	public String NoInternetAvailable = null;
+	public String AirplaneModeText = null;
+	public String DataSaverEnabledText = null;
 	public String WaitingForCellularText = null;
 	public String ApproveText = null;
 	

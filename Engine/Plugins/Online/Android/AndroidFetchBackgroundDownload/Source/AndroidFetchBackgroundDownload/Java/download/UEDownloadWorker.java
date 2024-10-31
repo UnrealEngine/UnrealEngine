@@ -47,6 +47,11 @@ import static com.tonyodev.fetch2.util.FetchUtils.canRetryDownload;
 
 import java.util.concurrent.TimeUnit;
 
+import android.app.Activity;
+import android.net.ConnectivityManager;
+import android.content.Context;
+import android.provider.Settings;
+
 import static android.content.Context.NOTIFICATION_SERVICE;
 
 //Helper class to manage our different work requests and callbacks
@@ -58,6 +63,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		Error,
 		OutOfRetries
 	}
+
+	public enum MeteredType
+	{
+		UNMETERED,
+		METERED_DATASAVER_ON,
+		METERED_DATASAVER_ALLOWED,
+		METERED_DATASAVER_OFF
+	}
 	
 	public UEDownloadWorker(Context context, WorkerParameters params)
 	{
@@ -66,7 +79,56 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		//Overwrite the default log to have a more specific log identifier tag
 		Log = new Logger("UE", "UEDownloadWorker");
 	}
-	
+
+	private boolean checkAirplaneMode()
+	{
+		Context context = getApplicationContext();
+		return Settings.Global.getInt(context.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+	}
+
+	private MeteredType checkMetered()
+	{
+		if (null == connectivityManager)
+		{
+			Context context = getApplicationContext();
+			connectivityManager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+		}
+
+		if (connectivityManager.isActiveNetworkMetered())
+		{
+			switch (connectivityManager.getRestrictBackgroundStatus())
+			{
+				case android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED:
+					// background data usage blocked for this app.
+					return MeteredType.METERED_DATASAVER_ON;
+
+				case android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED:
+					// app allowed to bypass Data Saver, try to minimize Data
+					return MeteredType.METERED_DATASAVER_ALLOWED;
+
+				case android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED:
+					// Data Saver is disabled.
+					return MeteredType.METERED_DATASAVER_OFF;
+			}
+		}
+		return MeteredType.UNMETERED;
+	}
+
+	private boolean checkCellularAllowed()
+	{
+		if (null == preferences)
+		{
+			Context context = getApplicationContext();
+			preferences = context.getSharedPreferences("CellularNetworkPreferences", context.MODE_PRIVATE);
+		}
+		boolean allowCell = (preferences.getInt("AllowCellular", 0) > 0);
+
+		// treat metered data saver allowed as permission
+		allowCell |= (meteredType == MeteredType.METERED_DATASAVER_ALLOWED);
+
+		return allowCell;
+	}
+		
 	@Override
 	public void InitWorker()
 	{
@@ -179,73 +241,80 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	// Will pause all downloads if the network type is Cellular
 	private void NetworkTypeCheck()
 	{
-		boolean ShouldHandleCellular = false;
-		if (NotificationDescription != null)
-		{
-			ShouldHandleCellular = true; //NotificationDescription.ShouldHandleCellular;
-		}
+//		boolean ShouldHandleCellular = true;
+//		if (NotificationDescription != null)
+//		{
+//			ShouldHandleCellular = true; //NotificationDescription.ShouldHandleCellular;
+//		}
+
 		// This should be handled by the Game thread otherwise
-		if (!bGameThreadIsActive && ShouldHandleCellular)
+//		if (!bGameThreadIsActive && ShouldHandleCellular)
 		{
-			// Pause all downloads if we lose all network connectivity
-			if (bLostNetwork)
+			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
+			meteredType = checkMetered();
+
+			// check if network disabled
+			bAirplaneMode = checkAirplaneMode();
+			if (bAirplaneMode)
+			{
+				// allow direct ethernet connection in airplane mode
+				if (networkType == NetworkConnectivityClient.NetworkTransportType.ETHERNET)
+				{
+					bAirplaneMode = false;
+				}
+			}
+
+			// Pause all downloads if we lose all network connectivity, airplane mode, or data saver enabled
+			if (bLostNetwork || bAirplaneMode || meteredType == MeteredType.METERED_DATASAVER_ON)
 			{
 				if (!bWaitingForNetwork)
 				{
 					// wait for network to return and pause all downloads
 					bWaitingForNetwork = true;
+					bWaitingForCellularApproval = true;
 					mFetchManager.PauseAllDownloads();
 				}
 				return;
 			}
 
-			// Pause all downloads if the current cellular preference does not allow cellular downloading
-			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
-			if (!bWaitingForCellularApproval && networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR)
+			// Need permission for using cellular
+			if (networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR)
 			{
-				Context context = getApplicationContext();
-				SharedPreferences preferences = context.getSharedPreferences("CellularNetworkPreferences", context.MODE_PRIVATE);
-				boolean allowCell = (preferences.getInt("AllowCellular", 0) > 0);
-				if (!allowCell)
+				// check if we have permission granted
+				boolean allowCell = checkCellularAllowed();
+
+				// if not already waiting, check if we have permission
+				if (!bWaitingForCellularApproval)
 				{
-					if (!bWaitingForNetwork)
+					if (!allowCell)
 					{
+						// no permission so pause and wait for it
 						mFetchManager.PauseAllDownloads();
+						bWaitingForCellularApproval = true;
 					}
-					bWaitingForCellularApproval = true;
 				}
-				else if (bWaitingForNetwork)
+				else
 				{
-					// network reconnected so resume (cellular allowed)
-					mFetchManager.ResumeAllDownloads();
-					bWaitingForNetwork = false;
+					// see if we got permission
+					if (allowCell)
+					{
+						// permission granted so resume download
+						mFetchManager.ResumeAllDownloads();
+						bWaitingForNetwork = false;
+						bWaitingForCellularApproval = false;
+					}
 				}
 			}
-			else if (bWaitingForCellularApproval)
+			else
 			{
-				Context context = getApplicationContext();
-				SharedPreferences preferences = context.getSharedPreferences("CellularNetworkPreferences", context.MODE_PRIVATE);
-				boolean allowCell = (preferences.getInt("AllowCellular", 0) > 0);
-				if (allowCell)
+				// have a network connection that is not cellular
+				if (bWaitingForNetwork || bWaitingForCellularApproval)
 				{
+					// resume any downloads
 					mFetchManager.ResumeAllDownloads();
-					bWaitingForCellularApproval = false;
 					bWaitingForNetwork = false;
-				}
-				else if (networkType == NetworkConnectivityClient.NetworkTransportType.WIFI ||
-						networkType == NetworkConnectivityClient.NetworkTransportType.ETHERNET)
-				{
-					// WiFi or Ethernet connected while waiting for cellular approval
-					mFetchManager.ResumeAllDownloads();
 					bWaitingForCellularApproval = false;
-					bWaitingForNetwork = false;
 				}
-			}
-			else if (bWaitingForNetwork)
-			{
-				// network reconnected so resume (cellular checks done above)
-				mFetchManager.ResumeAllDownloads();
-				bWaitingForNetwork = false;
 			}
 		}
 	}
@@ -344,19 +413,27 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		}
 		
 		Notification notification = null;
-		if (bWaitingForCellularApproval)
+		if (bAirplaneMode)
 		{
-			notification = CreateCellularWaitNotification(context, Description, pendingNotificationIntent);
+			notification = CreateAirplaneModeNotification(context, Description, pendingNotificationIntent);
 		}
-		else if(!bLostNetwork)
+		else if (meteredType == MeteredType.METERED_DATASAVER_ON)
 		{
-			notification = CreateDownloadProgressNotification(context, Description, pendingNotificationIntent);
+			notification = CreateDataSaverEnabledNotification(context, Description, pendingNotificationIntent);
 		}
-		else
+		else if (bLostNetwork)
 		{
 			notification = CreateNoInternetDownloadNotification(context, Description, pendingNotificationIntent);
 		}
-		
+		else if (bWaitingForCellularApproval && !checkCellularAllowed())
+		{
+			notification = CreateCellularWaitNotification(context, Description, pendingNotificationIntent);
+		}
+		else
+		{
+			notification = CreateDownloadProgressNotification(context, Description, pendingNotificationIntent);
+		}
+
 		return new ForegroundInfo(Description.NotificationID,notification);
 	}
 
@@ -390,7 +467,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		int CurrentProgress = bShowPercentage ? Description.CurrentProgress : 0;
 		boolean Indeterminate = bShowPercentage ? Description.Indeterminate : true;
 
-		Notification notification = new NotificationCompat.Builder(context, Description.NotificationChannelID)
+		NotificationCompat.Builder builder = new NotificationCompat.Builder(context, Description.NotificationChannelID)
 			.setContentTitle(Description.NoInternetAvailable)
 			.setTicker(Description.TitleText)
 			.setContentText(NotificationTextToUse)
@@ -399,11 +476,106 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			.setOngoing(true)
 			.setOnlyAlertOnce (true)
 			.setSmallIcon(Description.SmallIconResourceID)
-			.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent)
-			.setNotificationSilent()
-			.build();
+			.setNotificationSilent();
+		if (!bGameThreadIsActive)
+		{
+			builder.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent);
+		}
+		return builder.build();
+	}
 
-		return notification;
+	public Notification CreateAirplaneModeNotification(Context context,
+		DownloadNotificationDescription Description,
+		PendingIntent pendingNotificationIntent)
+	{
+		//Setup Notification Text Values (ContentText and ContentInfo)
+		boolean bShowPercentage = ShouldShowPercentage(context);
+		boolean bIsComplete = (Description.CurrentProgress >= Description.MAX_PROGRESS);
+		String NotificationTextToUse = null;
+		if (!bIsComplete)
+		{
+			if (bShowPercentage)
+			{
+				NotificationTextToUse = String.format(Description.ContentText, Description.CurrentProgress);
+			}
+			else
+			{
+				NotificationTextToUse = Description.ContentText.replace("%3d%%", "");
+			}
+
+			// for now don't show "Download in Progress"
+			NotificationTextToUse = "";
+		}
+		else
+		{
+			NotificationTextToUse = Description.ContentCompleteText;
+		}
+
+		int CurrentProgress = bShowPercentage ? Description.CurrentProgress : 0;
+		boolean Indeterminate = bShowPercentage ? Description.Indeterminate : true;
+
+		NotificationCompat.Builder builder = new NotificationCompat.Builder(context, Description.NotificationChannelID)
+			.setContentTitle(Description.AirplaneModeText)
+			.setTicker(Description.TitleText)
+			.setContentText(NotificationTextToUse)
+			.setContentIntent(pendingNotificationIntent)
+			.setProgress(Description.MAX_PROGRESS, CurrentProgress, Indeterminate)
+			.setOngoing(true)
+			.setOnlyAlertOnce (true)
+			.setSmallIcon(Description.SmallIconResourceID)
+			.setNotificationSilent();
+		if (!bGameThreadIsActive)
+		{
+			builder.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent);
+		}
+		return builder.build();
+	}
+
+	public Notification CreateDataSaverEnabledNotification(Context context,
+		DownloadNotificationDescription Description,
+		PendingIntent pendingNotificationIntent)
+	{
+		//Setup Notification Text Values (ContentText and ContentInfo)
+		boolean bShowPercentage = ShouldShowPercentage(context);
+		boolean bIsComplete = (Description.CurrentProgress >= Description.MAX_PROGRESS);
+		String NotificationTextToUse = null;
+		if (!bIsComplete)
+		{
+			if (bShowPercentage)
+			{
+				NotificationTextToUse = String.format(Description.ContentText, Description.CurrentProgress);
+			}
+			else
+			{
+				NotificationTextToUse = Description.ContentText.replace("%3d%%", "");
+			}
+
+			// for now don't show "Download in Progress"
+			NotificationTextToUse = "";
+		}
+		else
+		{
+			NotificationTextToUse = Description.ContentCompleteText;
+		}
+
+		int CurrentProgress = bShowPercentage ? Description.CurrentProgress : 0;
+		boolean Indeterminate = bShowPercentage ? Description.Indeterminate : true;
+
+		NotificationCompat.Builder builder = new NotificationCompat.Builder(context, Description.NotificationChannelID)
+			.setContentTitle(Description.DataSaverEnabledText)
+			.setTicker(Description.TitleText)
+			.setContentText(NotificationTextToUse)
+			.setContentIntent(pendingNotificationIntent)
+			.setProgress(Description.MAX_PROGRESS, CurrentProgress, Indeterminate)
+			.setOngoing(true)
+			.setOnlyAlertOnce (true)
+			.setSmallIcon(Description.SmallIconResourceID)
+			.setNotificationSilent();
+		if (!bGameThreadIsActive)
+		{
+			builder.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent);
+		}
+		return builder.build();
 	}
 
 	public Notification CreateCellularWaitNotification(Context context,
@@ -432,47 +604,28 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		{
 			NotificationTextToUse = Description.ContentCompleteText;
 		}
-		PendingIntent cellularNotificationIntent = null;
-		{
-			cellularNotificationIntent = PendingIntent.getBroadcast(context, Description.NotificationID, ApproveIntent, PendingIntent.FLAG_IMMUTABLE);
-		}
 
 		int CurrentProgress = bShowPercentage ? Description.CurrentProgress : 0;
 		boolean Indeterminate = bShowPercentage ? Description.Indeterminate : true;
 
-		Notification notification;
-		if (bGameThreadIsActive)
+		NotificationCompat.Builder builder = new NotificationCompat.Builder(context, Description.NotificationChannelID)
+			.setContentTitle(Description.WaitingForCellularText)
+			.setTicker(Description.WaitingForCellularText)
+			.setContentText(NotificationTextToUse)
+			.setContentIntent(pendingNotificationIntent)
+			.setProgress(Description.MAX_PROGRESS, CurrentProgress, Indeterminate)
+			.setOngoing(true)
+			.setOnlyAlertOnce (true)
+			.setSmallIcon(Description.SmallIconResourceID)
+			.setNotificationSilent();
+		if (!bGameThreadIsActive)
 		{
-			notification = new NotificationCompat.Builder(context, Description.NotificationChannelID)
-				.setContentTitle(Description.WaitingForCellularText)
-				.setTicker(Description.WaitingForCellularText)
-				.setContentText(NotificationTextToUse)
-				.setContentIntent(pendingNotificationIntent)
-				.setProgress(Description.MAX_PROGRESS, CurrentProgress, Indeterminate)
-				.setOngoing(true)
-				.setOnlyAlertOnce (true)
-				.setSmallIcon(Description.SmallIconResourceID)
-				.setNotificationSilent()
-				.build();
+			PendingIntent cellularNotificationIntent = null;
+			cellularNotificationIntent = PendingIntent.getBroadcast(context, Description.NotificationID, ApproveIntent, PendingIntent.FLAG_IMMUTABLE);
+			builder.addAction(Description.CancelIconResourceID, Description.ApproveText, cellularNotificationIntent);
+			builder.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent);
 		}
-		else
-		{
-			notification = new NotificationCompat.Builder(context, Description.NotificationChannelID)
-				.setContentTitle(Description.WaitingForCellularText)
-				.setTicker(Description.WaitingForCellularText)
-				.setContentText(NotificationTextToUse)
-				.setContentIntent(pendingNotificationIntent)
-				.setProgress(Description.MAX_PROGRESS, CurrentProgress, Indeterminate)
-				.setOngoing(true)
-				.setOnlyAlertOnce (true)
-				.setSmallIcon(Description.SmallIconResourceID)
-				.addAction(Description.CancelIconResourceID, Description.ApproveText, cellularNotificationIntent)
-				.addAction(Description.CancelIconResourceID, Description.CancelText, CancelIntent)
-				.setNotificationSilent()
-				.build();
-		}
-		
-		return notification;
+		return builder.build();
 	}
 
 	public Notification CreateDownloadProgressNotification(Context context,
@@ -673,7 +826,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		boolean ShouldHandleCellular = false;
 		if (NotificationDescription != null)
 		{
-			ShouldHandleCellular = NotificationDescription.ShouldHandleCellular;
+			ShouldHandleCellular = true; // NotificationDescription.ShouldHandleCellular;
 		}
 		if (ShouldHandleCellular)
 		{
@@ -713,9 +866,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	public native void nativeAndroidBackgroundDownloadOnAllComplete(boolean bDidAllRequestsSucceed);
 	public native void nativeAndroidBackgroundDownloadOnTick();
 	
+	private ConnectivityManager connectivityManager = null;
+	SharedPreferences preferences = null;
+
 	private boolean bWaitingForCellularApproval = false;
 	private NetworkConnectivityClient.Listener NetworkListener = null;
 	private boolean bLostNetwork = false;
+	private boolean bAirplaneMode = false;
+	private MeteredType meteredType = MeteredType.UNMETERED;
 	private boolean bWaitingForNetwork = false;
 	private boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;

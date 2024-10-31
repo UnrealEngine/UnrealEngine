@@ -282,8 +282,11 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 				return;
 			}
 			
-			MatchedDesc.bIsPaused = true;
-			FetchInstance.pause(MatchedDesc.CachedFetchID);
+			if (!MatchedDesc.bIsPaused)
+			{
+				MatchedDesc.bIsPaused = true;
+				FetchInstance.pause(MatchedDesc.CachedFetchID);
+			}
 		}
 	}
 
@@ -304,8 +307,11 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 				return;
 			}
 			
-			MatchedDesc.bIsPaused = false;
-			FetchInstance.resume(MatchedDesc.CachedFetchID);
+			if (MatchedDesc.bIsPaused)
+			{
+				MatchedDesc.bIsPaused = false;
+				FetchInstance.resume(MatchedDesc.CachedFetchID);
+			}
 		}
 	}
 
