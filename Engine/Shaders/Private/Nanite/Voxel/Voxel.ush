@@ -330,8 +330,8 @@ float RayCastBrick_L1_YZ( FRay Ray, uint BrickOffset, inout FRayCastCounters Cou
 
 		uint x0 = uint( clamp( floor( ColumnX0 ), 0, 4 ) );
 		uint x1 = uint( clamp(  ceil( ColumnX1 ), 0, 4 ) );
-		uint Mask0 = ( 0b1111 << x0 ) & 0b1111;
-		uint Mask1 = ( 0b1111 << x1 ) & 0b1111;
+		uint Mask0 = ( 0b1111u << x0 ) & 0b1111u;
+		uint Mask1 = ( 0b1111u << x1 ) & 0b1111u;
 		uint LineMask = Mask0 & ~Mask1;
 
 		uint RayMask = LineMask << ( DDA.VoxelIndex & 31 );

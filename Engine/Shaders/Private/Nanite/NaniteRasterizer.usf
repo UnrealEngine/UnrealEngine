@@ -1297,7 +1297,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 	GetIndexAndTriRangeSW( VisibleIndex );
 
 	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
-	FInstanceSceneData InstanceData = GetInstanceSceneData( VisibleCluster.InstanceId, false );
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
 	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
 	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
 	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
