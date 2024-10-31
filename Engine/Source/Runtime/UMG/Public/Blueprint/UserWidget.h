@@ -1678,8 +1678,7 @@ private:
 	/** Get World calls can be expensive for Widgets, we speed them up by caching the last found world until it goes away. */
 	mutable TWeakObjectPtr<UWorld> CachedWorld;
 
-	static UMG_API bool bTemplateInitializing;
-	static UMG_API uint32 bInitializingFromWidgetTree;
+	static UMG_API uint32& GetInitializingFromWidgetTree();
 
 protected:
 

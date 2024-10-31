@@ -49,7 +49,15 @@ TAutoConsoleVariable<bool> CVarUserWidgetUseParallelAnimation(
 	ECVF_Default
 );
 
-uint32 UUserWidget::bInitializingFromWidgetTree = 0;
+namespace UE::UMG::Private
+{
+	static thread_local uint32 InitializingFromWidgetTree = 0;
+}
+
+uint32& UUserWidget::GetInitializingFromWidgetTree()
+{
+	return UE::UMG::Private::InitializingFromWidgetTree;
+}
 
 static FGeometry NullGeometry;
 static FSlateRect NullRect;
@@ -195,7 +203,7 @@ void UUserWidget::InitializeNamedSlots()
 
 void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree, const TMap<FName, UWidget*>& NamedSlotContentToMerge)
 {
-	TScopeCounter<uint32> ScopeInitializingFromWidgetTree(bInitializingFromWidgetTree);
+	TScopeCounter<uint32> ScopeInitializingFromWidgetTree(GetInitializingFromWidgetTree());
 
 	if ( ensure(InWidgetTree) && !HasAnyFlags(RF_NeedPostLoad))
 	{
@@ -338,7 +346,7 @@ void UUserWidget::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 	
-	if ( bInitializingFromWidgetTree )
+	if ( GetInitializingFromWidgetTree() != 0 )
 	{
 		// If this is a sub-widget of another UserWidget, default designer flags to match those of the owning widget before initialize.
 		if (UUserWidget* OwningUserWidget = GetTypedOuter<UUserWidget>())

@@ -853,7 +853,7 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 		FixAbandonedWidgetTree(WidgetBP);
 
 		{
-			TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::bInitializingFromWidgetTree, 0);
+			TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::GetInitializingFromWidgetTree(), 0);
 
 			// Need to clear archetype flag before duplication as we check during dup to see if we should postload
 			EObjectFlags PreviousFlags = WidgetBP->WidgetTree->GetFlags();
