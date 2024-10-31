@@ -307,6 +307,26 @@ namespace UE::NNE::RuntimeBasic
 			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
+		 * Makes a Multi-Layer Perceptron network using Skip layers that concatenate the input to each intermediate layer followed by a LayerNorm.
+		 *
+		 * @param InputSize					Input Vector Size
+		 * @param OutputSize				Output Vector Size
+		 * @param HiddenSize				Number of hidden units to use on internal layers.
+		 * @param LayerNum					Number of layers. Includes input and output layers.
+		 * @param ActivationFunction		Activation function to use.
+		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
+		 */
+		FModelBuilderElement MakeSkipMLPWithLayerNorm(
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const uint32 HiddenSize,
+			const uint32 LayerNum,
+			const EActivationFunction ActivationFunction,
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
+
+		/**
 		 * Make a new Memory Cell layer.
 		 *
 		 * @param InputNum					Number of normal inputs to the model.
