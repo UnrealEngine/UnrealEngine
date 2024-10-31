@@ -7,9 +7,10 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Containers/RingBuffer.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Tasks/Task.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/ObjectKey.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -40,6 +41,7 @@ struct FSlateBrush;
 namespace PCGEditorGraphAttributeListView
 {
 	constexpr float MaxColumnWidth = 200.0f;
+	constexpr int32 MaxNodeColumnWidthCachedItems = 256;
 }
 
 struct FPCGListViewItem
@@ -159,6 +161,12 @@ private:
 
 	void OnGenerateUpdated(UPCGComponent* InPCGComponent);
 
+	void ResizeColumnToMaxWidth(FName InColumnId);
+	void ResetColumnsWidthToDefault();
+	void ExpendAllColumnToMaxWidth();
+	void CacheColumnWidthVisibility();
+	void RestoreColumnWidthVisibility();
+
 	void RefreshAttributeList();
 	void RefreshPinComboBox();
 	void RefreshDataComboBox();
@@ -266,6 +274,13 @@ private:
 	TArray<FName> HiddenAttributes;
 
 	TMap<FName, FPCGColumnData> PCGColumnData;
+	
+	/** Contains info of the max width to display the full content of the column. Computed only for string types. */
+	TMap<FName, float> ColumnsMaxWidthMapping;
+
+	/** Ring buffer to keep the latest inspected nodes column width and visibility. */
+	using FNodeKeyToColumnWidthVisibilityMap = TTuple<TObjectKey<UPCGEditorGraphNodeBase>, TMap<FName, TTuple<float, bool>>>;
+	TRingBuffer<FNodeKeyToColumnWidthVisibilityMap> ColumnWidthVisibilityCache;
 
 	FText ActiveFilterText;
 

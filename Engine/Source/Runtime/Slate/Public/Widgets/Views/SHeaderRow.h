@@ -147,6 +147,9 @@ public:
 			SLATE_NAMED_SLOT( FArguments, MenuContent )
 			SLATE_EVENT( FOnGetContent, OnGetMenuContent )
 
+			/** Allow to provide a custom handler when a splitter is double-clicked in Manual column size mode. */
+			SLATE_EVENT( FPointerEventHandler, OnColumnSplitterDoubleClick )
+
 			SLATE_ARGUMENT( EHorizontalAlignment, HAlignCell )
 			SLATE_ARGUMENT( EVerticalAlignment, VAlignCell )
 
@@ -171,6 +174,7 @@ public:
 			, HeaderContent( InArgs._HeaderContent )
 			, HeaderMenuContent( InArgs._MenuContent )
 			, OnGetMenuContent( InArgs._OnGetMenuContent )
+			, OnColumnSplitterDoubleClick( InArgs._OnColumnSplitterDoubleClick )
 			, HeaderHAlignment( InArgs._HAlignHeader )
 			, HeaderVAlignment( InArgs._VAlignHeader )
 			, HeaderContentPadding( InArgs._HeaderContentPadding )
@@ -254,6 +258,7 @@ public:
 		TAlwaysValidWidget HeaderMenuContent;
 
 		FOnGetContent OnGetMenuContent;
+		FPointerEventHandler OnColumnSplitterDoubleClick;
 
 		EHorizontalAlignment HeaderHAlignment;
 		EVerticalAlignment HeaderVAlignment;
