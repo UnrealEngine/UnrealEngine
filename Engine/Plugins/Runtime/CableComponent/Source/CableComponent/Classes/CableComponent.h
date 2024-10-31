@@ -166,6 +166,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cable Rendering", meta=(UIMin = "0.1", UIMax = "8"))
 	float TileMaterial;
 
+	/**
+	* Always reset cable particle positions and velocities on a teleport.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teleport")
+	bool bResetAfterTeleport = false;
+
+	/**
+	* Conduct teleportation if the movement of either fixed end point of the cable is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Teleport", meta=(UIMin = "0"))
+	float TeleportDistanceThreshold = 500;
+
+	/**
+	* Rotation threshold in degrees.
+	* Conduct teleportation if the cable's rotation is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Teleport", meta = (UIMin = "0"))
+	float TeleportRotationThreshold = 0;
+
+	/**
+	* Teleport the cable particles on reattaching any end of the cable.
+	**/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teleport")
+	bool bTeleportAfterReattach = false;
+
 private:
 
 	/** Solve the cable spring constraints */
@@ -183,6 +210,17 @@ private:
 	/** Array of cable particles */
 	TArray<FCableParticle>	Particles;
 
+	/** Previous cable state for teleport corrections */
+	FTransform LastTransform;
+	FTransform LastEndPointTransform;
+	FVector LastEndPoint;
+	FVector LastEndLocation;
+	FVector LastStartPoint;
+	bool bLastStartAttached;
+	bool bLastEndAttached;
+	
+	/** Perform checks and corrections on particle positions for teleports */
+	void DoTeleportCorrections(const FVector& StartPosition, const FVector& EndPosition);
 
 	friend class FCableSceneProxy;
 };
