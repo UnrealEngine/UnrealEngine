@@ -161,7 +161,7 @@ void ExportDebugViewPS(
 			FNaniteView NaniteView = GetNaniteView(0);
 
 			FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
-			FInstanceSceneData InstanceData				= GetInstanceSceneData(VisibleCluster, false);
+			FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 			FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 			FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
 			FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);

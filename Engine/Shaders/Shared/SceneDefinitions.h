@@ -6,6 +6,7 @@
 
 #pragma once
 
+#define ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND 1
 
 // GPUCULL_TODO: Eventually we need to remove this workaround
 #define VF_TREAT_INSTANCE_ID_OFFSET_AS_PRIMITIVE_ID_FLAG (1U << 31U)

@@ -31,7 +31,7 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 		float4 ShadowMapUVScaleBias = float4(1, 1, 0, 0);
 
 		uint LightmapDataIndex = PrimitiveData.LightmapDataIndex + MeshLODIndex;
-		if (LightmapDataIndex < GPUSceneNumLightmapDataItems)
+		if (LightmapDataIndex < GetSceneData().NumLightmapDataItems)
 		{
 			FLightmapSceneData LightmapData = GetLightmapData(LightmapDataIndex);
 			
@@ -151,7 +151,7 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 	}
 }
 
-void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint InstanceId, FInstanceSceneData InstanceData, uint InstanceSceneDataSOAStride)
+void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint InstanceId, FInstanceSceneData InstanceData)
 {
 	uint DataIdx = 0;
 	// PositionHigh, Flags
@@ -183,7 +183,7 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 
 	uint CustomDataCount = 0;
 	uint InstanceRelativeId = 0;
-	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, InstanceSceneDataSOAStride, InstanceRelativeId, CustomDataCount);
+	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, InstanceRelativeId, CustomDataCount);
 	FInstancePayloadDataOffsets Offsets = GetInstancePayloadDataOffsets(InstanceData.PrimitiveId, InstanceData.Flags, InstanceRelativeId);
 
 #if ALLOW_STATIC_LIGHTING

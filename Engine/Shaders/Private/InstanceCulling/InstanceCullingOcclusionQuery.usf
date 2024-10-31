@@ -35,7 +35,6 @@
 RWBuffer<uint> RWVisibilityMask;
 
 uint NumInstances;
-uint InstanceSceneDataSOAStride;
 uint ViewMask;
 float OcclusionSlop;
 int2 HZBViewRectSize;
@@ -48,7 +47,7 @@ int2 HZBViewRectSize;
 
 EInstanceVisibilityStatus GetInstanceDataAndVisibility(uint InstanceId, out FInstanceSceneData OutInstanceData)
 {
-	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, InstanceSceneDataSOAStride);
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 
 	OutInstanceData = InstanceData;
 

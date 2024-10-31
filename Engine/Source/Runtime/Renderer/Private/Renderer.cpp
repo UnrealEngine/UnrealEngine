@@ -233,9 +233,9 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			ShaderParameters.GPUSceneInstancePayloadData = GraphBuilder.CreateSRV(InstancePayloadDataBuffer);
 			ShaderParameters.GPUSceneLightmapData = GraphBuilder.CreateSRV(LightmapSceneDataBuffer);
 			ShaderParameters.GPUSceneLightData = GraphBuilder.CreateSRV(DummyBufferLight);
-			ShaderParameters.InstanceDataSOAStride = 1;
-			ShaderParameters.NumInstances = 1;
-			ShaderParameters.NumScenePrimitives = 1;
+			ShaderParameters.CommonParameters.GPUSceneInstanceDataSOAStride = 1;
+			ShaderParameters.CommonParameters.GPUSceneMaxAllocatedInstanceId = 1;
+			ShaderParameters.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 1;
 			
 			SceneUniforms.Set(SceneUB::GPUScene, ShaderParameters);
 		}

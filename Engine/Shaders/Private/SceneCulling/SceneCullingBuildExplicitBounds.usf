@@ -68,14 +68,14 @@ void ComputeExplicitCellBounds(uint3 GroupId : SV_GroupID, uint GroupThreadIndex
 
 			uint PrimitiveId;
 			uint InstanceFlags;
-			LoadInstancePrimitiveIdAndFlags(InstanceId, Scene.GPUScene.InstanceDataSOAStride, PrimitiveId, InstanceFlags);
+			LoadInstancePrimitiveIdAndFlags(InstanceId, PrimitiveId, InstanceFlags);
 
 			if (PrimitiveId == INVALID_PRIMITIVE_ID)
 			{
 				continue;
 			}
 
-			FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride, false);
+			FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 			
 			float3 RelBoundsMin;
 			float3 RelBoundsMax;

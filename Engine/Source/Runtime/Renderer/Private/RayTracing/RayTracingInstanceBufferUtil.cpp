@@ -361,9 +361,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FRayTracingBuildInstanceBufferCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUSceneInstanceSceneData)
-		SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUSceneInstancePayloadData)
-		SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUScenePrimitiveSceneData)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParametersRHI, GPUSceneParameters)
 
 		SHADER_PARAMETER_UAV(RWStructuredBuffer, InstancesDescriptors)
 		SHADER_PARAMETER_SRV(StructuredBuffer<FRayTracingInstanceDescriptorInput>, InputInstanceDescriptors)
@@ -374,8 +372,6 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 
 		SHADER_PARAMETER(uint32, NumInstances)
 		SHADER_PARAMETER(uint32, InputDescOffset)
-
-		SHADER_PARAMETER(uint32, InstanceSceneDataSOAStride)
 
 		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
@@ -456,10 +452,7 @@ void BuildRayTracingInstanceBuffer(
 
 	if (GPUScene)
 	{
-		PassParams.InstanceSceneDataSOAStride = GPUScene->InstanceSceneDataSOAStride;
-		PassParams.GPUSceneInstanceSceneData = GPUScene->InstanceSceneDataBuffer->GetSRV();
-		PassParams.GPUSceneInstancePayloadData = GPUScene->InstancePayloadDataBuffer->GetSRV();
-		PassParams.GPUScenePrimitiveSceneData = GPUScene->PrimitiveBuffer->GetSRV();
+		PassParams.GPUSceneParameters = GPUScene->GetShaderParametersRHI();
 	}
 
 	if (CullingParameters)

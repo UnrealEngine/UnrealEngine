@@ -25,8 +25,8 @@
 	#define USE_GLOBAL_GPU_SCENE_DATA 0
 #endif
 
-#ifndef USE_GLOBAL_GPU_SCENE_DATA_RW
-	#define USE_GLOBAL_GPU_SCENE_DATA_RW 0
+#ifndef USE_GPU_SCENE_DATA_RW
+	#define USE_GPU_SCENE_DATA_RW 0
 #endif
 
 #ifndef USES_PER_INSTANCE_CUSTOM_DATA
@@ -328,8 +328,8 @@ FInstanceSceneData WaveReadLaneAt(FInstanceSceneData In, uint SrcIndex)
 // no access to global buffers
 #elif USE_GLOBAL_GPU_SCENE_DATA
 StructuredBuffer<float4> GPUScenePrimitiveSceneData;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-#if !USE_GLOBAL_GPU_SCENE_DATA_RW_UB
+#elif USE_GPU_SCENE_DATA_RW
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 RWStructuredBuffer<float4> GPUScenePrimitiveSceneDataRW;
 #endif
 
@@ -344,13 +344,13 @@ float4 LoadPrimitivePrimitiveSceneDataElement(uint PrimitiveIndex, uint ItemInde
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	checkStructuredBufferAccessSlow(GPUScenePrimitiveSceneData, TargetIdx);
 	return GPUScenePrimitiveSceneData[TargetIdx];
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
-	checkStructuredBufferAccessSlow(GPUSceneWriter.GPUScenePrimitiveSceneDataRW, TargetIdx);
-	return GPUSceneWriter.GPUScenePrimitiveSceneDataRW[TargetIdx];
-#else
+#elif USE_GPU_SCENE_DATA_RW
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 	checkStructuredBufferAccessSlow(GPUScenePrimitiveSceneDataRW, TargetIdx);
 	return GPUScenePrimitiveSceneDataRW[TargetIdx];
+#else
+	checkStructuredBufferAccessSlow(GPUSceneWriter.GPUScenePrimitiveSceneDataRW, TargetIdx);
+	return GPUSceneWriter.GPUScenePrimitiveSceneDataRW[TargetIdx];
 #endif
 
 #else
@@ -589,39 +589,87 @@ StructuredBuffer<float4> GPUSceneInstanceSceneData;
 StructuredBuffer<float4> GPUSceneInstancePayloadData;
 uint GPUSceneFrameNumber;
 uint GPUSceneMaxPersistentPrimitiveIndex;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-#if !USE_GLOBAL_GPU_SCENE_DATA_RW_UB
+uint GPUSceneInstanceDataSOAStride;
+uint GPUSceneMaxAllocatedInstanceId;
+uint GPUSceneNumLightmapDataItems;
+#elif USE_GPU_SCENE_DATA_RW
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 RWStructuredBuffer<float4> GPUSceneInstanceSceneDataRW;
 RWStructuredBuffer<float4> GPUSceneInstancePayloadDataRW;
 uint GPUSceneFrameNumber;
-uint GPUSceneInstanceSceneDataSOAStride;
+uint GPUSceneInstanceDataSOAStride;
 uint GPUSceneMaxPersistentPrimitiveIndex;
+uint GPUSceneMaxAllocatedInstanceId;
+uint GPUSceneNumLightmapDataItems;
 #endif
 #endif
+
+struct FSceneData
+{
+	uint FrameNumber;
+	/** Upper bound that includes all the IDs of allocated primitives in the Scene (NOT dynamic). This is always >= the number of primitives in the scene as there may be holes. */
+	uint MaxPersistentPrimitiveIndex;
+	/** Upper bound that includes all the IDs of ALL allocated instances (scene & dynamic). This is always >= the number of instances in the scene as there may be holes. */
+	uint MaxAllocatedInstanceId;
+
+	uint InstanceDataSOAStride;
+	uint NumLightmapDataItems;
+};
+
+FSceneData GetSceneData()
+{
+	FSceneData SceneData;
+#if USE_GLOBAL_GPU_SCENE_DATA
+	SceneData.FrameNumber = GPUSceneFrameNumber;
+	SceneData.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	SceneData.MaxPersistentPrimitiveIndex = GPUSceneMaxPersistentPrimitiveIndex;
+	SceneData.MaxAllocatedInstanceId = GPUSceneMaxAllocatedInstanceId;
+	SceneData.NumLightmapDataItems = GPUSceneNumLightmapDataItems;
+#elif USE_GPU_SCENE_DATA_RW
+
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
+	SceneData.FrameNumber = GPUSceneFrameNumber;
+	SceneData.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	SceneData.MaxPersistentPrimitiveIndex = GPUSceneMaxPersistentPrimitiveIndex;
+	SceneData.MaxAllocatedInstanceId = GPUSceneMaxAllocatedInstanceId;
+	SceneData.NumLightmapDataItems = GPUSceneNumLightmapDataItems;
+#else
+	SceneData.FrameNumber = GPUSceneWriter.GPUSceneFrameNumber;
+	SceneData.InstanceDataSOAStride = GPUSceneWriter.GPUSceneInstanceDataSOAStride;
+	SceneData.MaxPersistentPrimitiveIndex = GPUSceneWriter.GPUSceneMaxPersistentPrimitiveIndex;
+	SceneData.MaxAllocatedInstanceId = GPUSceneWriter.GPUSceneMaxAllocatedInstanceId;
+	SceneData.NumLightmapDataItems = GPUSceneWriter.GPUSceneNumLightmapDataItems;
+#endif
+
+#else
+	SceneData.FrameNumber = Scene.GPUScene.GPUSceneFrameNumber;
+	SceneData.InstanceDataSOAStride = Scene.GPUScene.GPUSceneInstanceDataSOAStride;
+	SceneData.MaxPersistentPrimitiveIndex = Scene.GPUScene.GPUSceneMaxPersistentPrimitiveIndex;
+	SceneData.MaxAllocatedInstanceId = Scene.GPUScene.GPUSceneMaxAllocatedInstanceId;
+	SceneData.NumLightmapDataItems = Scene.GPUScene.GPUSceneNumLightmapDataItems;
+#endif
+	return SceneData;
+}
 
 uint GetGPUSceneFrameNumber()
 {
-#if USE_GLOBAL_GPU_SCENE_DATA
-	return GPUSceneFrameNumber;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-
-#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
-	return GPUSceneWriter.GPUSceneFrameNumber;
-#else
-	return GPUSceneFrameNumber;
-#endif
-#else
-	return Scene.GPUScene.GPUSceneFrameNumber;
-#endif
+	return GetSceneData().FrameNumber;
 }
 
-uint GetSceneMaxPersistentPrimitiveIndex()
+/**
+ * Function to calculate the instance data index in the instance data buffer given the instance ID and array index.
+ */
+uint CalcInstanceDataIndex(uint InstanceId, uint ArrayIndex, uint InstanceDataSOAStride)
 {
-#if USE_GLOBAL_GPU_SCENE_DATA || USE_GLOBAL_GPU_SCENE_DATA_RW
-	return GPUSceneMaxPersistentPrimitiveIndex;
-#else
-	return Scene.GPUScene.GPUSceneMaxPersistentPrimitiveIndex;
-#endif
+	return InstanceDataSOAStride * ArrayIndex + InstanceId;
+}
+
+/**
+ * Function to calculate the instance data index in the instance data buffer given the instance ID and array index
+ */
+uint CalcInstanceDataIndex(uint InstanceId, uint ArrayIndex)
+{
+	return CalcInstanceDataIndex(InstanceId, ArrayIndex, GetSceneData().InstanceDataSOAStride);
 }
 
 float4 LoadInstanceSceneDataElement(uint Index)
@@ -630,16 +678,21 @@ float4 LoadInstanceSceneDataElement(uint Index)
 	return 0; // FIXME LoadInstanceSceneDataElement for UBO case
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneInstanceSceneData[Index];
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
+#elif USE_GPU_SCENE_DATA_RW
 
-#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
-	return GPUSceneWriter.GPUSceneInstanceSceneDataRW[Index];
-#else
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 	return GPUSceneInstanceSceneDataRW[Index];
+#else
+	return GPUSceneWriter.GPUSceneInstanceSceneDataRW[Index];
 #endif
 #else
 	return Scene.GPUScene.GPUSceneInstanceSceneData[Index];
 #endif
+}
+
+float4 LoadInstanceSceneDataElement(uint InstanceId, uint ArrayIndex)
+{
+	return LoadInstanceSceneDataElement(CalcInstanceDataIndex(InstanceId, ArrayIndex));
 }
 
 float4 LoadInstancePayloadDataElement(uint Index)
@@ -648,12 +701,12 @@ float4 LoadInstancePayloadDataElement(uint Index)
 	return 0; // FIXME LoadInstancePayloadDataElement for UBO case
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneInstancePayloadData[Index];
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
+#elif USE_GPU_SCENE_DATA_RW
 
-#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
-	return GPUSceneWriter.GPUSceneInstancePayloadDataRW[Index];
-#else
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 	return GPUSceneInstancePayloadDataRW[Index];
+#else
+	return GPUSceneWriter.GPUSceneInstancePayloadDataRW[Index];
 #endif
 #else
 	return Scene.GPUScene.GPUSceneInstancePayloadData[Index];
@@ -888,9 +941,9 @@ uint PackPrimitiveIdAndInstanceFlags(uint PrimitiveId, uint InstanceFlags)
 	return (PrimitiveId & PRIMITIVE_ID_MASK) | (InstanceFlags << PRIMITIVE_ID_NUM_BITS);
 }
 
-void LoadInstancePrimitiveIdAndFlags(uint InstanceId, uint SOAStride, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
+void LoadInstancePrimitiveIdAndFlags(uint InstanceId, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
 {
-	const uint PackedPrimitiveIdAndFlags = asuint(LoadInstanceSceneDataElement(0 * SOAStride + InstanceId).x);
+	const uint PackedPrimitiveIdAndFlags = asuint(LoadInstanceSceneDataElement(InstanceId, 0).x);
 	UnpackPrimitiveIdAndInstanceFlags(PackedPrimitiveIdAndFlags, OutPrimitiveId, OutInstanceFlags);
 }
 
@@ -906,9 +959,9 @@ uint PackInstanceRelativeIdAndCustomDataCount(uint RelativeId, uint CustomDataCo
 	return (RelativeId & INSTANCE_RELATIVE_ID_MASK) | (CustomDataCount << INSTANCE_RELATIVE_ID_NUM_BITS);
 }
 
-void LoadInstanceRelativeIdAndCustomDataCount(uint InstanceId, uint SOAStride, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
+void LoadInstanceRelativeIdAndCustomDataCount(uint InstanceId, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
 {
-	const uint PackedRelativeIdAndCustomDataCount = asuint(LoadInstanceSceneDataElement(0 * SOAStride + InstanceId).y);
+	const uint PackedRelativeIdAndCustomDataCount = asuint(LoadInstanceSceneDataElement(InstanceId, 0).y);
 	UnpackInstanceRelativeIdAndCustomDataCount(PackedRelativeIdAndCustomDataCount, OutPrimitiveId, OutInstanceFlags);
 }
 
@@ -1044,7 +1097,7 @@ void ComputeInstanceDerivedData(inout FInstanceSceneData InstanceData, float3 Po
 	InstanceData.WorldToLocal								= MakeDFInverseMatrix(PositionHigh, RelativeWorldToLocal);
 }
 
-FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bCheckValid = true)
+FInstanceSceneData GetInstanceSceneDataInternal(uint InstanceId, bool bCheckValid)
 {
 	FInstanceSceneData InstanceData = (FInstanceSceneData)0;
 
@@ -1055,7 +1108,7 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 	//
 
 	// Only process valid instances
-	LoadInstancePrimitiveIdAndFlags(InstanceId, SOAStride, InstanceData.PrimitiveId, InstanceData.Flags);
+	LoadInstancePrimitiveIdAndFlags(InstanceId, InstanceData.PrimitiveId, InstanceData.Flags);
 	InstanceData.ValidInstance = InstanceData.PrimitiveId != INVALID_PRIMITIVE_ID &&
 								 ((InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HIDDEN) == 0u);
 
@@ -1063,7 +1116,7 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 	if (!bCheckValid || InstanceData.ValidInstance)
 	{
 		uint CustomDataCount;
-		LoadInstanceRelativeIdAndCustomDataCount(InstanceId, SOAStride, InstanceData.RelativeId, CustomDataCount);
+		LoadInstanceRelativeIdAndCustomDataCount(InstanceId, InstanceData.RelativeId, CustomDataCount);
 
 		FInstancePayloadDataOffsets Offsets 	= GetInstancePayloadDataOffsets(InstanceData.PrimitiveId, InstanceData.Flags, InstanceData.RelativeId);
 	
@@ -1071,16 +1124,16 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 		InstanceData.CustomDataCount			= CustomDataCount;
 		InstanceData.CustomDataOffset			= Offsets.CustomData;
 	#endif
-		InstanceData.LastUpdateSceneFrameNumber	= asuint(LoadInstanceSceneDataElement(0 * SOAStride + InstanceId).z);
-		InstanceData.RandomID					= LoadInstanceSceneDataElement(0 * SOAStride + InstanceId).w;
+		InstanceData.LastUpdateSceneFrameNumber	= asuint(LoadInstanceSceneDataElement(InstanceId, 0).z);
+		InstanceData.RandomID					= LoadInstanceSceneDataElement(InstanceId, 0).w;
 
 		FPrimitiveSceneData PrimitiveData		= GetPrimitiveData(InstanceData.PrimitiveId);
 
 		float3 PositionHigh 					= PrimitiveData.PositionHigh;
 
 	#if PLATFORM_ALLOW_SCENE_DATA_COMPRESSED_TRANSFORMS
-		uint4  RotationScale					= asuint(LoadInstanceSceneDataElement(1 * SOAStride + InstanceId));
-		float3 Translation						= LoadInstanceSceneDataElement(2 * SOAStride + InstanceId).xyz;
+		uint4  RotationScale					= asuint(LoadInstanceSceneDataElement(InstanceId, 1));
+		float3 Translation						= LoadInstanceSceneDataElement(InstanceId, 2).xyz;
 		float3 Scale = 0;
 		float4x4 LocalToRelativeWorld			= DecodeTransform( RotationScale, Translation, Scale );
 
@@ -1089,9 +1142,9 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 	#else
 		float4x4 LocalToRelativeWorld			= transpose(
 													float4x4(
-														LoadInstanceSceneDataElement(1 * SOAStride + InstanceId),
-														LoadInstanceSceneDataElement(2 * SOAStride + InstanceId),
-														LoadInstanceSceneDataElement(3 * SOAStride + InstanceId),
+														LoadInstanceSceneDataElement(InstanceId, 1),
+														LoadInstanceSceneDataElement(InstanceId, 2),
+														LoadInstanceSceneDataElement(InstanceId, 3),
 														float4(0.0f, 0.0f, 0.0f, 1.0f)
 													));
 	#endif
@@ -1186,6 +1239,16 @@ FInstanceSceneData GetInstanceSceneData(uint InstanceId, uint SOAStride, bool bC
 	}
 
 	return InstanceData;
+}
+
+FInstanceSceneData GetInstanceSceneData(uint InstanceId)
+{
+	return GetInstanceSceneDataInternal(InstanceId, true);
+}
+
+FInstanceSceneData GetInstanceSceneDataUnchecked(uint InstanceId)
+{
+	return GetInstanceSceneDataInternal(InstanceId, false);
 }
 
 // Instance culling flags
@@ -1289,7 +1352,7 @@ FSceneDataIntermediates GetSceneDataIntermediates(uint InstanceIdOffset, uint Dr
 	}
 #endif
 
-	Intermediates.InstanceData = GetInstanceSceneData(Intermediates.InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	Intermediates.InstanceData = GetInstanceSceneData(Intermediates.InstanceId);
 	Intermediates.PrimitiveId = Intermediates.InstanceData.PrimitiveId;
 	Intermediates.Primitive = GetPrimitiveData(Intermediates.PrimitiveId);
 #endif //SHADER_USES_PRIMITIVE_UBO
@@ -1328,7 +1391,7 @@ FSceneDataIntermediates GetSceneDataIntermediates()
 
 #if USE_GLOBAL_GPU_SCENE_DATA
 StructuredBuffer<FLightSceneData> GPUSceneLights;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
+#elif USE_GPU_SCENE_DATA_RW
 RWStructuredBuffer<FLightSceneData> GPUSceneLightsRW;
 #endif
 
@@ -1336,7 +1399,7 @@ FLightSceneData GetLightSceneData(int LightId)
 {
 #if USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneLights[LightId];
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
+#elif USE_GPU_SCENE_DATA_RW
 	return GPUSceneLightsRW[LightId];
 #else
 	return Scene.GPUScene.GPUSceneLightData[LightId];

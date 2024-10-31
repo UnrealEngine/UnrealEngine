@@ -46,7 +46,7 @@ bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, int Virtual
 bool GetCachePrimitiveAsDynamic(uint PersistentPrimitiveIndex)
 {
 	// Dynamic primitives are not tracked, so we treat them as dynamic since they can't be cached by definition.
-	if (PersistentPrimitiveIndex >= GetSceneMaxPersistentPrimitiveIndex())
+	if (PersistentPrimitiveIndex >= GetSceneData().MaxPersistentPrimitiveIndex)
 	{
 		return true;
 	}
@@ -83,7 +83,7 @@ bool ShouldCacheInstanceAsStatic(uint InstanceId, bool bViewUncached, bool bAllo
 		return false;
 	}
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, false);
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 	// TODO: Move this also to the per-instance bit vector?
 	// Whole primitive decision takes precentence

@@ -249,7 +249,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(PackedMaterialFlags);
 
 		FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
-		FInstanceSceneData InstanceData				= GetInstanceSceneData(VisibleCluster, false);
+		FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 		FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
 		FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 		FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
@@ -737,7 +737,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			UnpackVisPixel(PickedVisPixel, PickedDepthInt, PickedVisibleClusterIndex, PickedTriIndex);
 
 			FVisibleCluster PickedVisibleCluster	= GetVisibleCluster(PickedVisibleClusterIndex);
-			FInstanceSceneData PickedInstanceData	= GetInstanceSceneData(PickedVisibleCluster, false);
+			FInstanceSceneData PickedInstanceData	= GetInstanceSceneDataUnchecked(PickedVisibleCluster);
 
 			bool bPicked = false;
 			switch (GetPickingDomain())
@@ -835,7 +835,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(PackedMaterialFlags);
 
 		FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
-		FInstanceSceneData InstanceData				= GetInstanceSceneData(VisibleCluster, false);
+		FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 		FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
 		FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 		FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);

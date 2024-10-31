@@ -590,7 +590,10 @@ void FCachedRayTracingSceneData::SetupViewAndSceneUniformBufferFromSceneRenderSt
 			GPUSceneInstanceDataBuffer = GraphBuilder.ConvertToExternalBuffer(RDGInstanceSceneDataBuffer);
 			GPUScene.GPUSceneInstanceSceneData = GraphBuilder.CreateSRV(RDGInstanceSceneDataBuffer);
 			GPUSceneInstanceDataSOAStride = InstanceSceneData.Num();
-			GPUScene.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+			GPUScene.CommonParameters.GPUSceneInstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+			GPUScene.CommonParameters.GPUSceneFrameNumber = 0u;
+			GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = InstanceSceneData.Num();
+			GPUScene.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 0;
 		}
 
 		{
@@ -808,7 +811,10 @@ void FCachedRayTracingSceneData::RestoreCachedBuffers(FRDGBuilder& GraphBuilder,
 
 	check(GPUSceneInstanceDataBuffer.IsValid())
 	GPUScene.GPUSceneInstanceSceneData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GPUSceneInstanceDataBuffer));
-	GPUScene.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	GPUScene.CommonParameters.GPUSceneInstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	GPUScene.CommonParameters.GPUSceneFrameNumber = 0u;
+	GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = GPUSceneInstanceDataSOAStride;
+	GPUScene.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 0;
 
 	check(GPUSceneInstancePayloadDataBuffer.IsValid())
 	GPUScene.GPUSceneInstancePayloadData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GPUSceneInstancePayloadDataBuffer));
@@ -2135,7 +2141,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 			TRACE_CPUPROFILER_EVENT_SCOPE(InstanceIdsIdentityBuffer);
 
 			TArray<uint32, SceneRenderingAllocator> InstanceIdsIdentity;
-			for (uint32 Index = 0U; Index < FMath::Max(1U, SceneUniforms.Get(SceneUB::GPUScene).InstanceDataSOAStride); ++Index)
+			for (uint32 Index = 0U; Index < FMath::Max(1U, SceneUniforms.Get(SceneUB::GPUScene).CommonParameters.GPUSceneInstanceDataSOAStride); ++Index)
 			{
 				InstanceIdsIdentity.Add(Index);
 			}

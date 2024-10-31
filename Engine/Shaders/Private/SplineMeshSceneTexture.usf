@@ -9,7 +9,6 @@ RWTexture2D<float4> SplineRotTextureOut;
 StructuredBuffer<uint> InstanceIdLookup;
 StructuredBuffer<uint> UpdateRequests;
 uint NumUpdateRequests;
-uint InstanceDataSOAStride;
 float TextureHeight;
 float TextureHeightInv;
 
@@ -28,7 +27,7 @@ void FillTexture(uint3 GroupId : SV_GroupID, uint GroupThreadId : SV_GroupThread
 		return;
 	}
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, InstanceDataSOAStride, false);
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SPLINE_MESH) == 0 ||

@@ -25,7 +25,7 @@ struct FNaniteTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(PrimitiveID);
 		uint PrimitiveInstanceIndex = 0; // TODO
 		uint InstanceId = PrimitiveData.InstanceSceneDataOffset + PrimitiveInstanceIndex;
-		FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+		FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 
 		// TODO: implement support for intersection with procedural primitives
 

@@ -57,7 +57,7 @@ struct FVertexFactoryInterpolantsVSToPS
 
 void GetNaniteMaterialSceneData(FVisibleCluster VisibleCluster, inout FPrimitiveSceneData PrimitiveData, inout FInstanceSceneData InstanceData)
 {
-	InstanceData	= GetInstanceSceneData(VisibleCluster, false);
+	InstanceData	= GetInstanceSceneDataUnchecked(VisibleCluster);
 	PrimitiveData	= GetPrimitiveData(InstanceData.PrimitiveId);
 
 #if USE_SPLINEDEFORM
@@ -1006,7 +1006,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
 	const uint GPUSceneInstanceId = GetInstanceUserData();
-	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	FVertexFactoryInput Input = (FVertexFactoryInput)0;
 	VF_GPUSCENE_SET_INPUT_FOR_RT(Input, GPUSceneInstanceId, InstanceSceneData.RelativeId);

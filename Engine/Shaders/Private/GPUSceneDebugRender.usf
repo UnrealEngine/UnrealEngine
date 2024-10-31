@@ -85,12 +85,12 @@ void AddFlag(inout FShaderPrintContext Context, bool bEnabled)
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]
 void GPUSceneDebugRenderCS(uint InstanceID : SV_DispatchThreadID)
 {
-	if (InstanceID >= Scene.GPUScene.NumInstances)
+	if (InstanceID >= GetSceneData().MaxAllocatedInstanceId)
 	{
 		return;
 	}
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceID, Scene.GPUScene.InstanceDataSOAStride);
+	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceID);
 
 	// Early out on invalid ID
 	if (InstanceData.PrimitiveId == 0xFFFFFFFFu)
@@ -99,7 +99,7 @@ void GPUSceneDebugRenderCS(uint InstanceID : SV_DispatchThreadID)
 	}
 
 	// Only show updated
-	if (bDrawUpdatedOnly && InstanceData.LastUpdateSceneFrameNumber != GetGPUSceneFrameNumber())
+	if (bDrawUpdatedOnly && InstanceData.LastUpdateSceneFrameNumber != GetSceneData().FrameNumber)
 	{
 		return;
 	}
@@ -124,9 +124,9 @@ void GPUSceneDebugRenderCS(uint InstanceID : SV_DispatchThreadID)
 	const uint BitsPerWord = 32U;
 	const uint Mask = 1U << (InstanceData.PrimitiveId % BitsPerWord);
 
-	bool bIsSelected = (InstanceData.PrimitiveId < Scene.GPUScene.NumScenePrimitives && (SelectedPrimitiveFlags[InstanceData.PrimitiveId / BitsPerWord] & Mask) != 0U);
+	bool bIsSelected = (InstanceData.PrimitiveId < GetSceneData().MaxPersistentPrimitiveIndex && (SelectedPrimitiveFlags[InstanceData.PrimitiveId / BitsPerWord] & Mask) != 0U);
 
-	//float4 InstanceBoundColor = InstanceData.PrimitiveId < NumScenePrimitives ? float4(0.3f, 1.0f, 0.5f, 1.0f) : float4(0.3f, 0.3f, 0.3f, 0.5f);
+	//float4 InstanceBoundColor = InstanceData.PrimitiveId < GetSceneData().MaxPersistentPrimitiveIndex ? float4(0.3f, 1.0f, 0.5f, 1.0f) : float4(0.3f, 0.3f, 0.3f, 0.5f);
 	float4 InstanceBoundColor = float4(ColorSilver.xyz, 0.5f);
 
 	if (bDrawAll)

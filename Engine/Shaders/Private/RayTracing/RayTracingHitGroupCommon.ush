@@ -118,7 +118,7 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 #if NANITE_RAY_TRACING
 	const uint GPUSceneInstanceIndex = GetInstanceUserData();
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex, Scene.GPUScene.InstanceDataSOAStride);
+	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 	const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;

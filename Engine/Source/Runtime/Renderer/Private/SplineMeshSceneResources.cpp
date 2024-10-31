@@ -113,7 +113,6 @@ class FSplineMeshTextureFillCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InstanceIdLookup)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, UpdateRequests)
 		SHADER_PARAMETER(uint32, NumUpdateRequests)
-		SHADER_PARAMETER(uint32, InstanceDataSOAStride)
 		SHADER_PARAMETER(float, TextureHeight)
 		SHADER_PARAMETER(float, TextureHeightInv)
 	END_SHADER_PARAMETER_STRUCT()
@@ -544,7 +543,6 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 	PassParameters->InstanceIdLookup = SceneData->GetInstanceIdLookupSRV(GraphBuilder, bForceUpdate);
 	PassParameters->UpdateRequests = GraphBuilder.CreateSRV(UpdateRequestBuffer);
 	PassParameters->NumUpdateRequests = NumUpdateRequests;
-	PassParameters->InstanceDataSOAStride = Scene.GPUScene.InstanceSceneDataSOAStride;
 	PassParameters->TextureHeight = Extent.Y;
 	PassParameters->TextureHeightInv = InvExtent.Y;
 

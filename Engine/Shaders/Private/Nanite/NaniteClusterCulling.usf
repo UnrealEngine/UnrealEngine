@@ -378,7 +378,7 @@ struct FNaniteTraversalClusterCullCallback
 
 		NaniteView = GetNaniteView(CandidateNode.ViewId);
 
-		InstanceData = GetInstanceSceneData(CandidateNode.InstanceId, false);
+		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
 	}
 
 	uint GetHierarchyNodeOffset()
@@ -656,7 +656,7 @@ struct FNaniteTraversalClusterCullCallback
 	void ProcessCluster(uint4 PackedCluster)
 	{
 		FVisibleCluster VisibleCluster = UnpackVisibleCluster(PackedCluster, false);
-		FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster.InstanceId, false);
+		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster.InstanceId);
 		FNaniteView NaniteView = GetNaniteView(VisibleCluster.ViewId);
 		FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);

@@ -3769,7 +3769,7 @@ FRenderer::FRenderer(
 
 	const uint32 VisibleClusterSize = NANITE_MAX_VISIBLE_CLUSTER_SIZE_DWORDS * 4;
 	
-	PageConstants.X					= Scene.GPUScene.InstanceSceneDataSOAStride;
+	PageConstants.X					= 0;
 	PageConstants.Y					= Nanite::GStreamingManager.GetMaxStreamingPages();
 	
 	QueueState						= GraphBuilder.CreateBuffer( FRDGBufferDesc::CreateStructuredDesc( (6*2 + 1) * sizeof(uint32), 1), TEXT("Nanite.QueueState"));

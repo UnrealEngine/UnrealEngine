@@ -12,14 +12,9 @@
 	#define DISABLE_DISPLACEMENT_BOUNDS 0
 #endif
 
-FInstanceSceneData GetInstanceSceneData(uint InstanceId, bool bCheckValid = true)
+FInstanceSceneData GetInstanceSceneDataUnchecked(inout FVisibleCluster VisibleCluster)
 {
-	return GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride, bCheckValid);
-}
-
-FInstanceSceneData GetInstanceSceneData(inout FVisibleCluster VisibleCluster, bool bCheckValid = true)
-{
-	FInstanceSceneData InstanceData = GetInstanceSceneData( VisibleCluster.InstanceId, Scene.GPUScene.InstanceDataSOAStride, bCheckValid );
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
 
 #if NANITE_IMPOSTERS_SUPPORTED
 	// Couldn't have been stored so signals this is an imposter
@@ -41,7 +36,7 @@ FInstanceDynamicData CalculateInstanceDynamicData( FNaniteView NaniteView, FInst
 	FInstanceDynamicData DynamicData;
 	DynamicData.LocalToTranslatedWorld = LocalToTranslatedWorld;
 	DynamicData.PrevLocalToTranslatedWorld = PrevLocalToTranslatedWorld;
-	DynamicData.bHasMoved = GetGPUSceneFrameNumber() == InstanceData.LastUpdateSceneFrameNumber;
+	DynamicData.bHasMoved = GetSceneData().FrameNumber == InstanceData.LastUpdateSceneFrameNumber;
 
 	return DynamicData;
 }

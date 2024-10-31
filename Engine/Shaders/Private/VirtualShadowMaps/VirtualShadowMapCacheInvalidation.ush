@@ -34,7 +34,7 @@ bool IsValidInstanceAndCastShadows(FInstanceSceneData InstanceSceneData)
 
 bool IsValidInstanceAndCastShadows(uint InstanceId)
 {
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId);
 	return IsValidInstanceAndCastShadows(InstanceSceneData);
 }
 
@@ -149,7 +149,7 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 
 void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, uint OverrideInvalidationFlags)
 {
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId);
 	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
 	InvalidateInstancePages(ProjectionData, InstanceSceneData, OverrideInvalidationFlags);
 }

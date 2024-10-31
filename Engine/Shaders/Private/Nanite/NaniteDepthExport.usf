@@ -119,7 +119,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 			if (NanitePixelVisible)
 			{
 				FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
-				checkSlow(VisibleCluster.InstanceId < PageConstants.x);
+				checkSlow(VisibleCluster.InstanceId < GetSceneData().MaxAllocatedInstanceId);
 
 			#if VELOCITY_EXPORT
 			#if INSTANCED_STEREO
@@ -133,7 +133,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 			#endif
 			#endif
 
-				const FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+				const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 				const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 				const FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 

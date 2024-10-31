@@ -46,11 +46,6 @@
 #include "InstanceCullingLoadBalancer.ush"
 #include "InstanceCullingSetup.ush"
 
-uint InstanceSceneDataSOAStride;
-uint GPUSceneNumInstances;
-uint GPUSceneNumPrimitives;
-uint GPUSceneNumLightmapDataItems;
-
 StructuredBuffer<uint> DrawCommandDescs;
 Buffer<uint> InstanceIdOffsetBuffer;
 StructuredBuffer<uint> ViewIds;
@@ -82,14 +77,14 @@ void WriteDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint InstanceI
 #if SINGLE_INSTANCE_MODE
 	WritePrimitiveDataUBO(Output, Offset, PrimitiveData, MeshLODIndex);
 #else
-	WriteInstanceDataUBO(Output, Offset, InstanceId, InstanceData, InstanceSceneDataSOAStride);
+	WriteInstanceDataUBO(Output, Offset, InstanceId, InstanceData);
 #endif
 }
 #endif //PLATFORM_USES_PRIMITIVE_UBO
 
 void WriteInstance(uint Offset, uint InstanceId, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint ViewIdIndex, uint CullingFlags, uint MeshLODIndex)
 {
-	checkSlow(InstanceId < GPUSceneNumInstances);
+	checkSlow(InstanceId < GetSceneData().MaxAllocatedInstanceId);
 
 #if PLATFORM_USES_PRIMITIVE_UBO
 	WriteDataUBO(InstanceIdsBufferOutMobile, Offset, InstanceId, PrimitiveData, InstanceData, MeshLODIndex);
@@ -102,7 +97,7 @@ void WriteInstance(uint Offset, uint InstanceId, FPrimitiveSceneData PrimitiveDa
 
 void WriteInstanceForCompaction(uint Offset, bool bVisible, uint InstanceId, FInstanceSceneData InstanceData, uint ViewIdIndex, uint CullingFlags)
 {
-	checkSlow(InstanceId < GPUSceneNumInstances);
+	checkSlow(InstanceId < GetSceneData().MaxAllocatedInstanceId);
 
 	uint PackedId = bVisible ? PackInstanceCullingOutput(InstanceId, ViewIdIndex, CullingFlags) : 0xFFFFFFFFU;
 	checkStructuredBufferAccessSlow(CompactInstanceIdsBufferOut, Offset);
@@ -282,7 +277,7 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	//       Then we don't need to add the batch offset (BatchInfo.InstanceDataWriteOffset)
 	const uint InstanceDataOutputOffset = InstanceIdOffsetBuffer[Payload.IndirectArgIndex];
 
-	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, InstanceSceneDataSOAStride);
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 	uint NumVisibleInstances = 0;

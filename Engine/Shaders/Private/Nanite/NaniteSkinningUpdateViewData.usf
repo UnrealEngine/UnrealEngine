@@ -13,7 +13,6 @@
 #include "NaniteSceneCommon.ush"
 
 float DefaultAnimationMinScreenSize;
-uint InstanceDataSOAStride;
 
 // TODO: move to some shared util
 float UnpackUintToNorm(uint Packed, uint MaxNumBits)
@@ -31,7 +30,7 @@ void NaniteSkinningUpdateViewDataCS(uint3 GroupId : SV_GroupID, uint GroupThread
 	}
 	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
 
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId, InstanceDataSOAStride);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId);
 
 	if (InstanceSceneData.ValidInstance)
 	{

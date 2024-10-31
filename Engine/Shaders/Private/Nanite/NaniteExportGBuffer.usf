@@ -90,7 +90,7 @@ void EmitSceneDepthPS(
 	#if VELOCITY_EXPORT || SHADING_MASK_EXPORT
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
 		const FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
-		const FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+		const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 		const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 	#if VELOCITY_EXPORT
 	#if INSTANCED_STEREO
@@ -212,7 +212,7 @@ void EmitCustomDepthStencilPS
 
 	#if WRITE_CUSTOM_STENCIL
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
-		const FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+		const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 		const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 		OutStencil STENCIL_COMPONENT_SWIZZLE = GetCustomStencilValue(PrimitiveData);
@@ -285,7 +285,7 @@ void EmitHitProxyIdPS(
 	if (bValidExport)
 	{
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
-		FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 
 		BRANCH
 		if ((InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_EDITOR_DATA) != 0u)
@@ -344,7 +344,7 @@ void EmitEditorSelectionDepthPS(
 	if (bValidExport)
 	{
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
-		const FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+		const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 #if ONLY_SELECTED
 		const bool bIsSelected = IsInstanceSelected(InstanceData, VisibleCluster, TriIndex);
 		if (!bIsSelected)

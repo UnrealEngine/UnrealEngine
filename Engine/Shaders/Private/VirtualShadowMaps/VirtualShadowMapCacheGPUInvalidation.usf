@@ -155,7 +155,7 @@ void ProcessInvalidationQueueGPUCS(uint3 GroupId : SV_GroupID, uint GroupThreadI
 	}
 
 	FInvalidationItem Item = UnpackInvalidationItem(InvalidationQueue[InvalidationQueueIndex]);
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(Item.InstanceId, Scene.GPUScene.InstanceDataSOAStride);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(Item.InstanceId);
 
 	if (!IsValidInstanceAndCastShadows(InstanceSceneData))
 	{

@@ -72,11 +72,11 @@ TRDGUniformBufferRef<FNaniteShadingUniformParameters> CreateDebugNaniteShadingUn
 	return GraphBuilder.CreateUniformBuffer(UniformParameters);
 }
 
-TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRasterUniformBuffer(FRDGBuilder& GraphBuilder, uint32 InstanceSceneDataSOAStride)
+TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRasterUniformBuffer(FRDGBuilder& GraphBuilder)
 {
 	FNaniteRasterUniformParameters* UniformParameters	= GraphBuilder.AllocParameters<FNaniteRasterUniformParameters>();
 	
-	UniformParameters->PageConstants.X					= InstanceSceneDataSOAStride;
+	UniformParameters->PageConstants.X					= 0;
 	UniformParameters->PageConstants.Y					= Nanite::GStreamingManager.GetMaxStreamingPages();
 	UniformParameters->MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
 	UniformParameters->MaxVisibleClusters				= Nanite::FGlobalResources::GetMaxVisibleClusters();

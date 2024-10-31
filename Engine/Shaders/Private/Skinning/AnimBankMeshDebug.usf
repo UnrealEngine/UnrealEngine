@@ -54,7 +54,7 @@ void LineVS(
 	uint BoneIndex = VertexID >> 1u;
 
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(PersistentPrimitiveIndex);
-	const FInstanceSceneData InstanceData = GetInstanceSceneData(PrimitiveData.InstanceSceneDataOffset + InstanceID, Scene.GPUScene.InstanceDataSOAStride);
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(PrimitiveData.InstanceSceneDataOffset + InstanceID);
 	const FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(PersistentPrimitiveIndex);
 	const FPackedBone PackedBone = GetPackedBone(SkinningHeader, BoneIndex);
 

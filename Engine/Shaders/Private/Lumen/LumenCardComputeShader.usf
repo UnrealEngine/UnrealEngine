@@ -249,7 +249,7 @@ void Main(uint ThreadIndex : SV_GroupIndex, uint GroupID : SV_GroupID)
 	if (VisibleClusterIndex != 0xFFFFFFFF)
 	{
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
-		FInstanceSceneData InstanceData = GetInstanceSceneData(VisibleCluster, false);
+		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
 		FCluster ClusterData = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 		const uint PixelShadingBin = GetMaterialShadingBin(ClusterData, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
 		if (PixelShadingBin == ShadingBin)

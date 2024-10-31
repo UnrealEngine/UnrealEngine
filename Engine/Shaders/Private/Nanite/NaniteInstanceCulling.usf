@@ -308,14 +308,14 @@ void InstanceCull(
 
 		uint PrimitiveId;
 		uint InstanceFlags;
-		LoadInstancePrimitiveIdAndFlags(InstanceId, Scene.GPUScene.InstanceDataSOAStride, PrimitiveId, InstanceFlags);
+		LoadInstancePrimitiveIdAndFlags(InstanceId, PrimitiveId, InstanceFlags);
 
 		if (PrimitiveId == INVALID_PRIMITIVE_ID || (InstanceFlags & INSTANCE_SCENE_DATA_FLAG_HIDDEN) != 0u)
 		{
 			return;
 		}
 
-		FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, false);
+		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 
 		BRANCH
 		if (InstanceData.NaniteRuntimeResourceID == 0xFFFFFFFFu)
@@ -783,14 +783,14 @@ void InstanceCullVSM(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 
 	uint PrimitiveId;
 	uint InstanceFlags;
-	LoadInstancePrimitiveIdAndFlags(InstanceId, Scene.GPUScene.InstanceDataSOAStride, PrimitiveId, InstanceFlags);
+	LoadInstancePrimitiveIdAndFlags(InstanceId, PrimitiveId, InstanceFlags);
 
 	if (PrimitiveId == INVALID_PRIMITIVE_ID || (InstanceFlags & INSTANCE_SCENE_DATA_FLAG_HIDDEN) != 0u)
 	{
 		return;
 	}
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId, false);
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 
 	BRANCH
 	if (InstanceData.NaniteRuntimeResourceID == 0xFFFFFFFFu)

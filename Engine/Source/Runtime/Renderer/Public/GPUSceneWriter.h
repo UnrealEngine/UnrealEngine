@@ -16,6 +16,23 @@ class FMeshElementCollector;
 DECLARE_UNIFORM_BUFFER_STRUCT(FGPUSceneWriterUniformParameters, RENDERER_API)
 
 /**
+ * Note: this should not be in a public header, the above UB exists for this reason but doesn't work on DX11 RHI.
+ */
+
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
+
+// Parameter sub struct that is common to all parameter use-cases
+BEGIN_SHADER_PARAMETER_STRUCT(FGPUSceneCommonParameters, RENDERER_API)
+	SHADER_PARAMETER(uint32, GPUSceneInstanceDataSOAStride)
+	SHADER_PARAMETER(uint32, GPUSceneFrameNumber)
+	SHADER_PARAMETER(int32, GPUSceneMaxAllocatedInstanceId)
+	SHADER_PARAMETER(int32, GPUSceneMaxPersistentPrimitiveIndex)
+	SHADER_PARAMETER(int32, GPUSceneNumLightmapDataItems)
+END_SHADER_PARAMETER_STRUCT()
+
+#endif
+
+/**
  * Deprecated for 5.6!
  * Use SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FGPUSceneWriterUniformParameters, GPUSceneWriterUB) instead.
  */
@@ -24,11 +41,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSceneWriterParameters, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, GPUSceneInstancePayloadDataRW)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, GPUScenePrimitiveSceneDataRW)
 	SHADER_PARAMETER(uint32, GPUSceneInstanceSceneDataSOAStride)
-	SHADER_PARAMETER(uint32, GPUSceneFrameNumber)
 	SHADER_PARAMETER(uint32, GPUSceneNumAllocatedInstances)
 	SHADER_PARAMETER(uint32, GPUSceneNumAllocatedPrimitives)
 
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FGPUSceneWriterUniformParameters, GPUSceneWriterUB)
+#if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
+	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneCommonParameters, CommonParameters)
+#else
+	// This is retained purely for backwards API compatibility
+	SHADER_PARAMETER(uint32, GPUSceneFrameNumber)
+#endif
+
 END_SHADER_PARAMETER_STRUCT()
 
 /** The parameters passed to the GPUScene writer delegate */
