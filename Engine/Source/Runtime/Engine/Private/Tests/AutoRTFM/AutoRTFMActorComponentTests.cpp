@@ -13,6 +13,7 @@
 #include "AutoRTFMTestPrimitiveComponent.h"
 #include "Chaos/Core.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/LevelStreamingPersistent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "PBDRigidsSolver.h"
@@ -102,6 +103,7 @@ protected:
 		{
 			UWorld* World = NewObject<UWorld>();
 			World->CreatePhysicsScene(nullptr);
+			World->InitializeNewWorld();
 
 			UAutoRTFMTestLevel* Level = NewObject<UAutoRTFMTestLevel>();
 			Level->OwningWorld = World;
@@ -109,6 +111,8 @@ protected:
 			UAutoRTFMTestPrimitiveComponent* Component = NewObject<UAutoRTFMTestPrimitiveComponent>(Actor);
 
 			Run(World, Level, Actor, Component);
+
+			World->CleanupWorld();
 
 			if (Component->IsRegistered())
 			{
@@ -465,6 +469,49 @@ AUTORTFM_ACTOR_COMPONENT_TEST(CloseDisregardForGC)
 		});
 
 	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(WorldGetWorldSettings)
+{
+	AWorldSettings* Settings = nullptr;
+
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			Settings = World->GetWorldSettings();
+		});
+
+	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
+	TEST_CHECK_TRUE(Settings);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(WorldProcessLevelStreamingVolumes)
+{
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			World->ProcessLevelStreamingVolumes();
+		});
+
+	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
+{
+	ULevelStreamingPersistent* LevelStreamingPersistent = NewObject<ULevelStreamingPersistent>(
+		World,
+		TEXT("WOWWEE"));
+	LevelStreamingPersistent->SetWorldAsset(World);
+	World->AddStreamingLevel(LevelStreamingPersistent);
+
+	TEST_CHECK_TRUE(World->HasStreamingLevelsToConsider());
+
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			World->BlockTillLevelStreamingCompleted();
+		});
+
+	TEST_CHECK_TRUE(!World->HasStreamingLevelsToConsider());
+
+	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
 }
 
 }  // anonymous namespace

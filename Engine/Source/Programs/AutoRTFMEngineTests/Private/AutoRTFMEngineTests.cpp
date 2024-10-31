@@ -68,6 +68,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					"LogCsvProfiler off, "
 					"LogDeviceProfileManager off, "
 					"LogConfig off, "
+					"LogRHI off, "
 					"AutoRTFMEngineTests on\""));
 		FCommandLine::Set(ToCStr(CmdLineOverride));
 	}
@@ -80,6 +81,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	GEngine = NewObject<UAutoRTFMTestEngine>(GetTransientPackage());
 	GEngine->DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
+	GEngine->WorldSettingsClass = AWorldSettings::StaticClass();
+
+	FGenericDataDrivenShaderPlatformInfo::Initialize();
+
+	// This is a bodge because we can't setup RHI without setting up the engine
+	// for real. So instead we just lie that for all feature levels we are using
+	// SM5 and yolo it'll let our tests progress.
+	for (unsigned Index = 0; Index < ERHIFeatureLevel::Num; Index++)
+	{
+		GShaderPlatformForFeatureLevel[Index] = EShaderPlatform::SP_PCD3D_SM5;
+	}
 
 	UE_LOG(LogAutoRTFMEngineTests, Display, TEXT("AutoRTFMEngineTests"));
 

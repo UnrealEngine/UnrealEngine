@@ -5429,7 +5429,7 @@ void FAsyncLoadingThread::CancelAsyncLoadingInternal()
 
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		PendingRequests.Empty();
 	}
@@ -7483,7 +7483,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Generate new request ID and add it immediately to the global request list (it needs to be there before we exit
 	// this function, otherwise it would be added when the packages are being processed on the async thread).
-	int32 RequestID = IAsyncPackageLoader::GetNextRequestId();
+	const int32 RequestID = IAsyncPackageLoader::GetNextRequestId();
 	TRACE_LOADTIME_BEGIN_REQUEST(RequestID);
 	AddPendingRequest(RequestID);
 

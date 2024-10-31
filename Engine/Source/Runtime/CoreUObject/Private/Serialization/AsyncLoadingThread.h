@@ -12,6 +12,7 @@
 #include "Serialization/AsyncLoading.h"
 #include "Serialization/LoadTimeTracePrivate.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "HAL/Runnable.h"
@@ -76,7 +77,7 @@ struct FAsyncLoadEvent
 /** [EDL] Event queue for the event driven loader */
 struct FAsyncLoadEventQueue
 {
-	//FCriticalSection AsyncLoadEventQueueCritical; //@todoio maybe this doesn't need to be protected by a critical section. 
+	//FTransactionallySafeCriticalSection AsyncLoadEventQueueCritical; //@todoio maybe this doesn't need to be protected by a critical section. 
 	int32 RunningSerialNumber;
 	TArray<FAsyncLoadEvent> EventQueue;
 
@@ -87,7 +88,7 @@ struct FAsyncLoadEventQueue
 
 	FORCEINLINE void AddAsyncEvent(int32 UserPriority, int32 PackageSerialNumber, int32 EventSystemPriority, TFunction<void(FAsyncLoadEventArgs& Args)>&& Payload)
 	{
-		//FScopeLock Lock(&AsyncLoadEventQueueCritical);
+		//UE::TScopeLock Lock(AsyncLoadEventQueueCritical);
 		//@todoio check(FAsyncLoadingThread::IsInAsyncLoadThread());
 		EventQueue.HeapPush(FAsyncLoadEvent(UserPriority, PackageSerialNumber, EventSystemPriority, ++RunningSerialNumber, Forward<TFunction<void(FAsyncLoadEventArgs& Args)>>(Payload)));
 	}
@@ -96,7 +97,7 @@ struct FAsyncLoadEventQueue
 		FAsyncLoadEvent Event;
 		bool bResult = false;
 		{
-			//FScopeLock Lock(&AsyncLoadEventQueueCritical);
+			//UE::TScopeLock Lock(AsyncLoadEventQueueCritical);
 			//@todoio check(FAsyncLoadingThread::IsInAsyncLoadThread());
 			if (EventQueue.Num())
 			{
@@ -312,7 +313,7 @@ private:
 	TSet<int32> PendingRequests;
 #if THREADSAFE_UOBJECTS
 	/** Synchronization object for PendingRequests list */
-	FCriticalSection PendingRequestsCritical;
+	FTransactionallySafeCriticalSection PendingRequestsCritical;
 #endif
 
 	/** [ASYNC/GAME THREAD] Number of package load requests in the async loading queue */
@@ -658,7 +659,7 @@ private:
 	void AddPendingRequest(int32 RequestID)
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		if (!PendingRequests.Contains(RequestID))
 		{
@@ -672,7 +673,7 @@ private:
 	void RemovePendingRequests(TArray<int32>& RequestIDs)
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		for (int32 ID : RequestIDs)
 		{
@@ -712,7 +713,7 @@ private:
 	bool ContainsRequestInternal(int32 RequestID)
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		return PendingRequests.Contains(RequestID);
 	}
@@ -723,7 +724,7 @@ private:
 	bool ContainsAnyRequestInternal(TConstArrayView<int32> RequestIDs)
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		return Algo::AnyOf(RequestIDs, [this](int32 RequestID){ return PendingRequests.Contains(RequestID); });
 	}
@@ -734,7 +735,7 @@ private:
 	bool ContainsAnyRequestInternal(TConstArrayView<std::atomic<int32>> RequestIDs)
 	{
 #if THREADSAFE_UOBJECTS
-		FScopeLock Lock(&PendingRequestsCritical);
+		UE::TScopeLock Lock(PendingRequestsCritical);
 #endif
 		return Algo::AnyOf(RequestIDs, [this](const std::atomic<int32>& RequestID){ return PendingRequests.Contains(RequestID.load(std::memory_order_relaxed)); });
 	}

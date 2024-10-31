@@ -14,6 +14,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 #include "HAL/IConsoleManager.h"
+#include "AutoRTFM/AutoRTFM.h"
 
 static bool GUseOldLoaderAsFallback = false;
 static FAutoConsoleVariableRef CVarGUseOldLoaderAsFallback(
@@ -40,7 +41,7 @@ FThreadSafeCounter IAsyncPackageLoader::NextPackageRequestId;
 
 int32 IAsyncPackageLoader::GetNextRequestId()
 {
-	 return NextPackageRequestId.Increment();
+	return AutoRTFM::Open([] { return NextPackageRequestId.Increment(); });
 }
 
 class FEarlyRegistrationEventsRecorder
