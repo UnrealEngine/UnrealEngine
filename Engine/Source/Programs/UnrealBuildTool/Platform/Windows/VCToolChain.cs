@@ -480,6 +480,9 @@ namespace UnrealBuildTool
 			else if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
 				Arguments.Add("/FC");
+
+				// Add column (in addition to line) to error messages
+				Arguments.Add("/diagnostics:caret");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang() && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
