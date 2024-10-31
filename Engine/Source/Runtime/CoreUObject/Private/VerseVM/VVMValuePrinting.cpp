@@ -304,19 +304,32 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	}
 	else if (IsPlaceholder())
 	{
-		VValue Temp = *this; // Don't have printing path compress
-		VPlaceholder& Placeholder = Temp.AsPlaceholder();
-		Builder.Appendf(UTF8TEXT("Placeholder(0x%" PRIxPTR "->"), &Placeholder);
+		VPlaceholder& Placeholder = AsPlaceholder();
 		VValue Pointee = Placeholder.Follow();
-		if (Pointee.IsPlaceholder())
+		if (Format == EValueStringFormat::Verse || Format == EValueStringFormat::Diagnostic)
 		{
-			Builder.Appendf(UTF8TEXT("0x%" PRIxPTR), &Pointee.AsPlaceholder());
+			if (Pointee.IsPlaceholder())
+			{
+				Builder << UTF8TEXT('_');
+			}
+			else
+			{
+				Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			}
 		}
 		else
 		{
-			Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder.Appendf(UTF8TEXT("Placeholder(0x%" PRIxPTR "->"), &Placeholder);
+			if (Pointee.IsPlaceholder())
+			{
+				Builder.Appendf(UTF8TEXT("0x%" PRIxPTR), &Pointee.AsPlaceholder());
+			}
+			else
+			{
+				Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			}
+			Builder.Append(TEXT(")"));
 		}
-		Builder.Append(TEXT(")"));
 	}
 	else if (IsUninitialized())
 	{
