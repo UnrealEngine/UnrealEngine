@@ -1465,6 +1465,10 @@ private:
 	/** The state of async tracing - abstracted into its own object for easier reference */
 	FWorldAsyncTraceState AsyncTraceState;
 
+#if !UE_BUILD_SHIPPING
+	double AsyncDelegateHitchLoggingLastTimestamp = 0.0;
+#endif //!UE_BUILD_SHIPPING
+
 #if WITH_EDITOR
 	/**	Objects currently being debugged in Kismet	*/
 	FBlueprintToDebuggedObjectMap BlueprintObjectsBeingDebugged;

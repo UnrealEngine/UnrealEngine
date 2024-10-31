@@ -13,8 +13,10 @@
 #include "Misc/Fork.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 
 CSV_DEFINE_CATEGORY(WorldCollision, true);
+DEFINE_LOG_CATEGORY_STATIC(LogWorldCollision, Log, All);
 
 /**
  * Async trace functions
@@ -46,6 +48,21 @@ namespace AsyncTraceCVars
 	{
 		return RunAsyncTraceOnWorkerThread != 0 && (FApp::ShouldUseThreadingForPerformance() || FForkProcessHelper::IsForkedMultithreadInstance());
 	}
+
+	static float AsyncTraceDelegateHitchThresholdMS = -1.0f;
+	static FAutoConsoleVariableRef CVarAsyncTraceDelegateHitchThresholdMS(
+		TEXT("AsyncTraceDelegateHitchThresholdMS"),
+		AsyncTraceDelegateHitchThresholdMS,
+		TEXT("During ResetAsyncTrace, if the delegate dispatch step takes longer than this time (in Milliseconds) then output a list of the delegates to the log\n")
+		TEXT("Value of < 0 will deactivate this functionality"),
+		ECVF_Default);
+
+	static float AsyncTraceDelegateLoggingIntervalSeconds = 30.0f;
+	static FAutoConsoleVariableRef CVarAsyncTraceDelegateLoggingIntervalSeconds(
+		TEXT("AsyncTraceDelegateLoggingIntervalSeconds"),
+		AsyncTraceDelegateLoggingIntervalSeconds,
+		TEXT("If AsyncTraceDelegateHitchThresholdMS is > 0, then this value defines the minimum time in between the hitch logging, so we avoid LogSpam\n"),
+		ECVF_Default);
 }
 
 namespace
@@ -513,18 +530,59 @@ void UWorld::ResetAsyncTrace()
 	WaitForAllAsyncTraceTasks();
 	DataBufferExecuted.bAsyncTasksCompleted = true;
 
+#if !UE_BUILD_SHIPPING
+	FAutoScopedDurationTimer Timer;
+#endif //!UE_BUILD_SHIPPING
+
 	// do run delegates before starting next round
 	for (int32 Idx = 0; Idx != DataBufferExecuted.NumQueuedTraceData; ++Idx)
 	{
-		auto& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TraceData);
+		FTraceDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TraceData);
 		TraceData.Delegate.ExecuteIfBound(FTraceHandle(TraceData.FrameNumber, Idx), TraceData);
 	}
 
 	for (int32 Idx = 0; Idx != DataBufferExecuted.NumQueuedOverlapData; ++Idx)
 	{
-		auto& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.OverlapData);
+		FOverlapDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.OverlapData);
 		TraceData.Delegate.ExecuteIfBound(FTraceHandle(TraceData.FrameNumber, Idx), TraceData);
 	}
+
+#if !UE_BUILD_SHIPPING
+	Timer.Stop();
+
+	//If the delegate dispatch has taken longer than the defined threshold, log data about which delegates were fired
+	const float AsyncTraceDelegateThresholdTimeSeconds = AsyncTraceCVars::AsyncTraceDelegateHitchThresholdMS / 1000.0f;
+	if(AsyncTraceDelegateThresholdTimeSeconds > 0.0f && Timer.GetTime() > AsyncTraceDelegateThresholdTimeSeconds && FPlatformTime::Seconds() > AsyncDelegateHitchLoggingLastTimestamp + AsyncTraceCVars::AsyncTraceDelegateLoggingIntervalSeconds)
+	{
+		AsyncDelegateHitchLoggingLastTimestamp = FPlatformTime::Seconds();
+		UE_LOG(LogWorldCollision , Log, TEXT("ResetAsyncTrace has exceeded budget [Time:%f (s) Budget: %f (s) Over: %f] - Dumping Trace Delegates"), Timer.GetTime(), AsyncTraceDelegateThresholdTimeSeconds, Timer.GetTime() - AsyncTraceDelegateThresholdTimeSeconds);
+
+#if CSV_PROFILER
+		const FCsvProfiler* CSVProfiler = FCsvProfiler::Get();
+
+		if (CSVProfiler && CSVProfiler->IsCapturing())
+		{
+			UE_LOG(LogWorldCollision, Log, TEXT("ResetAsyncTrace for CSVFrame %d"), CSVProfiler->GetCaptureFrameNumber());
+		}
+#endif //CSV_PROFILER
+
+		for (int32 Idx = 0; Idx != DataBufferExecuted.NumQueuedTraceData; ++Idx)
+		{
+			const FTraceDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TraceData);
+			const FName TraceTag = TraceData.CollisionParams.CollisionQueryParam.TraceTag;
+			const UObject* DelegateObject = TraceData.Delegate.GetUObject();
+			UE_LOG(LogWorldCollision, Log, TEXT("--  Trace  -- TraceTag: %s Object: %s"), *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
+		}
+
+		for (int32 Idx = 0; Idx != DataBufferExecuted.NumQueuedOverlapData; ++Idx)
+		{
+			const FOverlapDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.OverlapData);
+			const FName TraceTag = TraceData.CollisionParams.CollisionQueryParam.TraceTag;
+			const UObject* DelegateObject = TraceData.Delegate.GetUObject();
+			UE_LOG(LogWorldCollision, Log, TEXT("-- Overlap -- TraceTag: %s Object: %s"), *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
+		}
+	}
+#endif //!UE_BUILD_SHIPPING
 }
 
 void UWorld::FinishAsyncTrace()
