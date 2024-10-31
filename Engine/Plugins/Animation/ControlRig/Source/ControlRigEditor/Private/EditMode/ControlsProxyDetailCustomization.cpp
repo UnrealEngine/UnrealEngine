@@ -724,6 +724,7 @@ TSharedRef<SWidget> FAnimDetailValueCustomization::MakeDoubleWidget(
 				.MinSliderValue(SliderMinValue)
 				.MaxSliderValue(SliderMaxValue)
 				.SliderExponent(SliderExponent)
+				.PreventThrottling(true)
 				.LinearDeltaSensitivity(1.0)
 				.Delta(Delta)
 				.LabelPadding(FMargin(3))
