@@ -7,8 +7,9 @@
 
 namespace TraceServices
 {
-
 	class FAnalysisSession;
+	class IEditableCounter;
+	class IEditableCounterProvider;
 
 class FGpuProfilerAnalyzer
 	: public UE::Trace::IAnalyzer
@@ -43,10 +44,15 @@ private:
 		uint32 Id = 0;
 		uint32 FrameNumber = 0;
 		TArray<FOpenEvent> Stack[2]; // [0] = breadcrumbs, [1] = work
+		IEditableCounter* NumDrawsCounter;
+		IEditableCounter* NumPrimitivesCounter;
+		uint64 NumDraws = 0;
+		uint64 NumPrimitives = 0;
+		double LastTime = 0.0f;
 	};
 
 public:
-	FGpuProfilerAnalyzer(FAnalysisSession& Session, FTimingProfilerProvider& TimingProfilerProvider);
+	FGpuProfilerAnalyzer(FAnalysisSession& Session, FTimingProfilerProvider& TimingProfilerProvider, IEditableCounterProvider& EditableCounterProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
@@ -58,9 +64,13 @@ private:
 	void BeginEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
 	void EndEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
 
+	void InitCounters(FQueue& FoundQueue);
+	void InitCountersDesc(FQueue& FoundQueue, uint8 Gpu, uint8 Index, const TCHAR* Name);
+
 private:
 	FAnalysisSession& Session;
 	FTimingProfilerProvider& TimingProfilerProvider;
+	IEditableCounterProvider& EditableCounterProvider;
 
 	//////////////////////////////////////////////////
 	// The New GPU Profiler

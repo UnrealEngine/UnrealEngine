@@ -5,6 +5,7 @@
 #include "AnalysisServicePrivate.h"
 #include "Analyzers/CpuProfilerTraceAnalysis.h"
 #include "Analyzers/GpuProfilerTraceAnalysis.h"
+#include "Model/CountersPrivate.h"
 #include "Model/ThreadsPrivate.h"
 #include "Model/TimingProfilerPrivate.h"
 
@@ -28,7 +29,7 @@ void FTimingProfilerModule::OnAnalysisBegin(IAnalysisSession& InSession)
 	TSharedPtr<FTimingProfilerProvider> TimingProfilerProvider = MakeShared<FTimingProfilerProvider>(Session);
 	Session.AddProvider(GetTimingProfilerProviderName(), TimingProfilerProvider, TimingProfilerProvider);
 	Session.AddAnalyzer(new FCpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditableThreadProvider));
-	Session.AddAnalyzer(new FGpuProfilerAnalyzer(Session, *TimingProfilerProvider));
+	Session.AddAnalyzer(new FGpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditCounterProvider(Session)));
 }
 
 void FTimingProfilerModule::GetLoggers(TArray<const TCHAR*>& OutLoggers)
