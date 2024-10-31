@@ -121,6 +121,8 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 	bHiddenInGame = Template->bHiddenInGame;
 	bIsEditorOnly = Template->bIsEditorOnly;
 	bVisible = Template->GetVisibleFlag();
+	bSelectable = Template->bSelectable;
+	bHasPerInstanceHitProxies = Template->bHasPerInstanceHitProxies;
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
 	bEvaluateWorldPositionOffset = Template->bEvaluateWorldPositionOffset;
 	WorldPositionOffsetDisableDistance = Template->WorldPositionOffsetDisableDistance;
@@ -246,6 +248,8 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	bIsEditorOnly == Other.bIsEditorOnly &&
 	bVisible == Other.bVisible &&
 	bVisibleInRayTracing == Other.bVisibleInRayTracing &&
+	bSelectable == Other.bSelectable &&
+	bHasPerInstanceHitProxies == Other.bHasPerInstanceHitProxies &&
 	bEvaluateWorldPositionOffset == Other.bEvaluateWorldPositionOffset &&
 	bReverseCulling == Other.bReverseCulling &&
 	bUseGpuLodSelection == Other.bUseGpuLodSelection &&
@@ -375,6 +379,8 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->bIsEditorOnly = bIsEditorOnly;
 	ISMComponent->SetVisibleFlag(bVisible);
 	ISMComponent->bVisibleInRayTracing = bVisibleInRayTracing;
+	ISMComponent->bSelectable = bSelectable;
+	ISMComponent->bHasPerInstanceHitProxies = bHasPerInstanceHitProxies;
 	ISMComponent->bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
 	ISMComponent->bReverseCulling = bReverseCulling;
 	ISMComponent->bUseGpuLodSelection = bUseGpuLodSelection;

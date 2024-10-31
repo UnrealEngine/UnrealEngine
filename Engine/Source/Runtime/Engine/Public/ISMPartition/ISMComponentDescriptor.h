@@ -168,6 +168,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bVisible : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bSelectable : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bHasPerInstanceHitProxies : 1;
 	
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bEvaluateWorldPositionOffset : 1;
