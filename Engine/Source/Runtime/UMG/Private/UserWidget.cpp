@@ -2378,12 +2378,30 @@ void UUserWidget::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		RemoveObsoleteBindings(BGClass->NamedSlots);
 	}
 
+	// Prevent null extensions from getting serialized
+	for (auto It = Extensions.CreateIterator(); It; ++It)
+	{
+		if (*It == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	Super::PreSave(ObjectSaveContext);
 }
 
 void UUserWidget::PostLoad()
 {
 	Super::PostLoad();
+
+	// Remove null extensions that have been serialized in our widget
+	for (auto It = Extensions.CreateIterator(); It; ++It)
+	{
+		if (*It == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 #if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
