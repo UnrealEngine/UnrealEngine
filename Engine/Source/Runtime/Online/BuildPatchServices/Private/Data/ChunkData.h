@@ -78,6 +78,9 @@ namespace BuildPatchServices
 		// The expected data hash in the header did not match the hash of the data.
 		HashCheckFailed,
 
+		// The size of the file is too big to handle 
+		FileSizeTooBig,
+
 		// The operation was aborted.
 		Aborted
 	};
