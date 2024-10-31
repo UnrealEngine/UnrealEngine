@@ -685,6 +685,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					// NOTE: only the bottom most layer can refract, coatings should never include a refraction lobe
 					Payload.Ior					= BSDF.bIsBottom ? GetRefractionIor(PixelMaterialInputs, Payload.SpecularColor) : 0.0;
 					Payload.MeanFreePath        = BSDF.bIsBottom ? SLAB_SSSMFP(BSDF) : Payload.MeanFreePath;
+					if (Payload.Ior > 0 && Payload.ShadingModelID == SHADINGMODELID_SUBSTRATE)
+					{
+						Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+					}
 #else
 					Payload.Ior                 = 0.0;
 #endif
@@ -747,6 +751,40 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.SetEyeIrisMask(IrisMask);
 					Payload.SetEyeIrisNormal(normalize(EYE_IRISNORMAL(BSDF)));
 					Payload.ShadingModelID = SHADINGMODELID_EYE;
+					break;
+				}
+				case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
+				{
+					Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+					float3 BaseColor = SLW_BASECOLOR(BSDF);
+					float Metallic = SLW_METALLIC(BSDF);
+					float Specular = SLW_SPECULAR(BSDF);
+					float Roughness = SLW_ROUGHNESS(BSDF);
+					float3 Extinction = 0.0;
+#if SUBSTRATE_INLINE_SINGLELAYERWATER
+
+					//float Opacity = SLW_TOPMATERIALOPACITY(BSDF); // TODO: Account for this with an extra random decision?
+					//float3 WaterAlbedo = SLW_WATERALBEDO(BSDF); // TODO: Account for scattering in refractive mediums
+					Extinction = SLW_WATEREXTINCTION(BSDF);
+					//float PhaseG = SLW_WATERPHASEG(BSDF);
+					//float3 ColorBehindWater = SLW_COLORSCALEBEHINDWATER(BSDF);
+#else
+					
+#endif
+					Payload.WeightV             = BSDF.LuminanceWeightV;
+					Payload.TransmittanceN      = BSDF.TransmittanceAboveAlongN;
+					Payload.CoverageAboveAlongN = BSDF.CoverageAboveAlongN;
+
+					Payload.DiffuseColor = ComputeDiffuseAlbedo(BaseColor, Metallic);
+					Payload.SpecularColor = ComputeF0(Specular, BaseColor, Metallic);
+					Payload.RoughnessData.x = MakeRoughnessSafe(Roughness, PackedPayload.GetPathRoughness());
+					Payload.RoughnessData.yz = 0;
+					Payload.Ior = DielectricF0ToIor(DielectricSpecularToF0(Specular));
+					Payload.MeanFreePath = rcp(max(Extinction, 1e-5));
+					Payload.FuzzAmount = 0;
+					Payload.FuzzRoughness = 0;
+					Payload.FuzzColor = 0;
+					Payload.GlintValue = 1;
 					break;
 				}
 				default:
@@ -1347,37 +1385,53 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 		float3 RoughnessData = 0.0;
 		float NoV = 0.0f;
 		float3 LocalSigmaT = 0.0f;
+		float Ior = 0.0;
 		SUBSTRATE_UNROLL_N(SUBSTRATE_CLAMPED_CLOSURE_COUNT)
 		for (int BSDFIdx = 0; BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount; ++BSDFIdx)
 		{
 #define BSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 			if (BSDF.bIsBottom)
 			{
-				// SUBSTRATE_TODO: Also consider the MFP to see how much this slab is contributing to refraction ....
-				F0 = F0RGBToF0(SubstrateGetBSDFSpecularF0(BSDF));
-				RoughnessData.x = SLAB_ROUGHNESS(BSDF);
-				if (BSDF_GETHASHAZINESS(BSDF))
-				{
-					// NOTE: It should be safe to assume that the clearcoat case cannot happen here as it is only triggered by legacy clearcoat materials which are unlikely to have refraction
-					const FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
-					RoughnessData.y = Haziness.Roughness;
-					RoughnessData.z = Haziness.Weight;
-				}
-
 				float3 N = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
-				LocalSigmaT = rcp(max(SLAB_SSSMFP(BSDF), 0.0001));
 				NoV = dot(N, V_World);
-				break;
+				switch (BSDF_GETTYPE(BSDF))
+				{
+					case SUBSTRATE_BSDF_TYPE_SLAB:
+					{
+						// SUBSTRATE_TODO: Also consider the MFP to see how much this slab is contributing to refraction ....
+						F0 = F0RGBToF0(SubstrateGetBSDFSpecularF0(BSDF));
+						RoughnessData.x = SLAB_ROUGHNESS(BSDF);
+						if (BSDF_GETHASHAZINESS(BSDF))
+						{
+							// NOTE: It should be safe to assume that the clearcoat case cannot happen here as it is only triggered by legacy clearcoat materials which are unlikely to have refraction
+							const FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
+							RoughnessData.y = Haziness.Roughness;
+							RoughnessData.z = Haziness.Weight;
+						}
+
+						LocalSigmaT = rcp(max(SLAB_SSSMFP(BSDF), 0.0001));
+#if REFRACTION_USE_INDEX_OF_REFRACTION
+						Ior = GetRefractionIor(PixelMaterialInputs, F0);
+#endif
+						break;
+					}
+					case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
+					{
+						RoughnessData.x = SLW_ROUGHNESS(BSDF);
+						RoughnessData.yz = 0;
+#if SUBSTRATE_INLINE_SINGLELAYERWATER
+						LocalSigmaT = SLW_WATEREXTINCTION(BSDF);
+#endif
+						float F0 = DielectricSpecularToF0(SLW_SPECULAR(BSDF));
+						Ior = DielectricF0ToIor(F0);
+						break;
+					}
+				}
+				break; // Found BSDF bottom, exit loop
 			}
 #undef BSDF
 		}
 
-
-#if REFRACTION_USE_INDEX_OF_REFRACTION
-		float Ior = GetRefractionIor(PixelMaterialInputs, F0);
-#else
-		float Ior = 0.0;
-#endif
 
 #if MATERIAL_ISTHINSURFACE
 		// Thin Glass Fake Caustics

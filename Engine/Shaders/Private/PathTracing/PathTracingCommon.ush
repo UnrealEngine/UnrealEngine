@@ -585,7 +585,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float2 GetHairPrimitiveUV() { return SpecularEdgeColor.xy; }
 	void SetHairPrimitiveUV(float2 UV) { SpecularEdgeColor.xy = UV; }
 
-	float3 GetExtinction() { return rcp(max(MeanFreePath, 0.0001)); }
+	float3 GetExtinction() { return rcp(max(MeanFreePath, 1e-5)); }
 
 	// SHADINGMODELID_THIN_TRANSLUCENT
 	float3 GetTransmittanceColor() { return exp(-GetExtinction() * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM); }
@@ -687,20 +687,12 @@ struct FPathTracingPayload : FMinimalPayload
 
 	bool IsMaterialSolidGlass()
 	{
-#if PATHTRACING_SUBSTRATE_PAYLOAD
-		return ShadingModelID == SHADINGMODELID_SUBSTRATE && HasRefraction();
-#else
 		return ShadingModelID == SHADINGMODELID_SOLID_GLASS;
-#endif
 	}
 
 	bool IsMaterialThinGlass()
 	{
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 		return ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT && HasRefraction();
-#else
-		return ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT && HasRefraction();
-#endif
 	}
 
 	bool IsMaterialTransmissive()
