@@ -1059,6 +1059,16 @@ void ADaySequenceActor::WarpEvaluationRange(FMovieSceneEvaluationRange& InOutRan
 	InOutRange.ResetRange(Range);
 }
 
+bool ADaySequenceActor::GetRunDayCycle() const
+{
+	return bRunDayCycle;
+}
+
+void ADaySequenceActor::SetRunDayCycle(bool bNewRunDayCycle)
+{
+	bRunDayCycle = bNewRunDayCycle;
+}
+
 float ADaySequenceActor::GetDayLength() const
 {
 	return DayLength.ToHours();
@@ -1250,6 +1260,12 @@ void ADaySequenceActor::UnregisterStaticTimeContributor(const UObject* InUserObj
 
 void ADaySequenceActor::Play()
 {
+	if (!bRunDayCycle)
+	{
+		UE_LOG(LogDaySequence, Warning, TEXT("Cannot begin/resume playback while bRunDayCycle is false."));
+		return;
+	}
+
 	UDaySequencePlayer* Player = GetSequencePlayerInternal();
 	UWorld* World = GetWorld();
 	if (HasValidRootSequence() && Player && World && World->IsGameWorld())

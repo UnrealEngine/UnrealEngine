@@ -139,6 +139,18 @@ public:
 	void SetTimeOfDayPreview(float InHours);
 
 	/**
+     * Get bRunDayCycle, a bool that determines whether or not the day cycle can be played back.
+     * @return bRunDayCycle
+     */
+    bool GetRunDayCycle() const;
+
+    /**
+     * Set bRunDayCycle, a bool that determines whether or not the day cycle can be played back.
+     * @param bNewRunDayCycle The new value for bRunDayCycle
+     */
+    void SetRunDayCycle(bool bNewRunDayCycle);
+	
+	/**
 	 * Get the length of each day in hours.
 	 *
 	 * @return float, time in hours.
@@ -489,7 +501,7 @@ protected:
 #endif
 
 	/** Whether or not to run a day cycle. If this is unchecked the day cycle will remain fixed at the time specified by the Initial Time setting */
-	UPROPERTY(EditAnywhere, Category = RuntimeDayCycle)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = SetRunDayCycle, Getter = GetRunDayCycle, Category = RuntimeDayCycle)
 	bool bRunDayCycle;
 
 	UPROPERTY(EditAnywhere, replicated, BlueprintReadWrite, Category = RuntimeDayCycle, meta=(InlineEditConditionToggle))
