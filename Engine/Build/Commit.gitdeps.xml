@@ -90251,6 +90251,66 @@
     <File Name="Engine/Source/ThirdParty/Imath/Deploy/Imath-3.1.9/VS2015/ARM64/lib/Imath-3_1_d.lib" Hash="da8644743dc8fabbebac889a965c27562db5037f" />
     <File Name="Engine/Source/ThirdParty/Imath/Deploy/Imath-3.1.9/VS2015/x64/lib/Imath-3_1.lib" Hash="ef4aadbb90e3bf5219a0af1bfbfee39a7c5cf9c2" />
     <File Name="Engine/Source/ThirdParty/Imath/Deploy/Imath-3.1.9/VS2015/x64/lib/Imath-3_1_d.lib" Hash="92e773313243297c2ce7ce9c76e9035b33bd7213" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/.clang-format" Hash="16828a1f0ad566725be0d0613a5c9e7469cac7c9" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/config/Imath.pc.in" Hash="db885b436b38a23817442be14c0a537f1410234a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/config/ImathConfig.cmake.in" Hash="a0f7edd5fc89c17784e8e3b4a29b730377f751b0" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/config/ImathConfig.h.in" Hash="8dd177d20996fa4bc06e21fac1e2181cc1b4f1fe" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/sonar-project.properties" Hash="47391d305d3000732c6b0745a77b38ad7dd334a4" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/src/python/PyImath.pc.in" Hash="e04d3f15bdfd2689b29ddf04539ebb3b47be21a5" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/src/python/PyImathNumpyTest/pyImathNumpyTest.in" Hash="985e389b06c6bf4eeaa8b9faf411667db585d776" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/src/python/PyImathSpeedTest/pyImathSpeedTest.in" Hash="8cffe59b9d1ae473c9b0e469c61c69732a86d397" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/src/python/PyImathTest/pyImathTest.in" Hash="2abb6a9aadcdba931d62540f568aa846bbe8f46a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/src/python/config/PyImathConfig.h.in" Hash="d0fb960318bf575b18272c7e1e7acc7d9b4c5017" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/Doxyfile.in" Hash="e9faf204429379beb856394d0551f6c99d0069b4" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/PortingGuide.rst" Hash="8d9da661b04583f89f0c6148d10149f9ad7f23b5" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/SymbolVisibility.rst" Hash="b5f3c4638eb771e65aecc124f9d1381c522d339a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/about.rst" Hash="58bf073687ad59eb6a4a49a9bebddc09e88452ee" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes.rst" Hash="937ac9c87437e1dca7d1c004d379d9d063ab2435" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Box.rst" Hash="49f6f442854390fc55571f4db5ca392e1a4e2227" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Color3.rst" Hash="14cdb427855f29886667f89febfa68eee04b4bf3" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Color4.rst" Hash="24bc68cf3793bad1b5b0205191ed738065c85073" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Euler.rst" Hash="4413c63b8538be45ea502d6a8ea9ff5f1d0214cf" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Frustum.rst" Hash="230a5f5f966c125bb99286a261eb3b4362b1b65a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Interval.rst" Hash="f95771fc4c5e305261f48a51306472a042b1dde2" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Line3.rst" Hash="5b0d5fb4bdaf012c1fe7c96506a062471c3b199f" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Matrix22.rst" Hash="5f6a7745f5a82ad67444176b59b80b5969bcc9af" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Matrix33.rst" Hash="e35c76ca269cbaad5c69691878e77b1c5f5befa0" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Matrix44.rst" Hash="1e83f58b223db1e8e6da774d5eccb62588310aec" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Plane3.rst" Hash="a0c1ee1c6a1538d57125a7f178342c883f0d5811" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Quat.rst" Hash="796045404c0885695343227886d2adb1dec8817b" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Rand32.rst" Hash="9ee83bba34603e3ec2efaa42f3851fac4af7d7a4" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Rand48.rst" Hash="8726dab8f1bbc614954d8d60e14f06611633b17f" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Shear6.rst" Hash="6704262f7676f2cd493b3800ab0f652a49ac4cfe" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Sphere3.rst" Hash="86688e8071beb0b865e136a8635566ac30fee998" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Vec2.rst" Hash="f6e0963392e308ac52fb00498f1ad5118a75e454" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Vec3.rst" Hash="0c4bdcdc57d8a4d87dd0868018a41fe8912a957a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/Vec4.rst" Hash="dcd2bfe3c0e2c32a2589c241c4b6636f989035d0" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/float.rst" Hash="bc6b0013b0351ba656d0765b6dde97186ec2b59f" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/half.rst" Hash="88af4d2116a47997c742b87d5b0fcbcaf4cedabf" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/half_c.rst" Hash="83e53cfa7928206d24ff72f18d16b7c6c6f1440f" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/half_class.rst" Hash="b0af1fa33ca71217d9a79bdfc6afff9372f11976" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/half_conversion.rst" Hash="b3bc1b4fc40a508890da5e78aef6f1e3ba4c4145" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/classes/half_limits.rst" Hash="f1c43c417129d69e2142675b416b509c6bc1e508" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/concepts.rst" Hash="59ef32136680b5334b02a6d959296d5b6faab5c2" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions.rst" Hash="7b9d7541583430474396254106feabaa91d59f07" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/box.rst" Hash="907aec93bedb111934f57d877b9d9da1db6cbff9" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/color.rst" Hash="34e3569ff9fb831da8b9e3d8960390bc27673785" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/frame.rst" Hash="85551696bbfcb0510ce499cd037cf550dab90556" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/gl.rst" Hash="1010048e2cbfda80eb70e82a8da7fc3314d6bfb4" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/glu.rst" Hash="dccd1c47a2ead56b21448a13c0b0d6c5d2ee232a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/line.rst" Hash="292b8c7d2def2d3b826061b90fa173d2b3c123d2" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/matrix.rst" Hash="b1e10b0c1d6252c6aa54b4892ed0a18aff27b11d" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/random.rst" Hash="e8b89962e3c28ddeb617e5c2c26a69179305c4a0" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/roots.rst" Hash="543a4e2cacb67e879dd9285e7567f91341fb4587" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/functions/vec.rst" Hash="4d37d00eb506316832352b7d6e245b5daf2fd9dd" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/images/imath-fav.ico" Hash="20fd8ad8e873789e563ede57dad89eb6ff947e1b" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/images/imath-logo-black.png" Hash="9e6e25e6415f3a672ed18127912dcd4dfa1cb8b8" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/images/imath-logo-blue.png" Hash="5efef51d118d46d3b15c2b231d02d067ab74a3ae" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/images/imath-logo-white.png" Hash="cbb84e6f611eeb568af4233832ec36bbdd95df45" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/index.rst" Hash="31b3856e2fc2d409ad48872e304100fcb83b6b7a" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/install.rst" Hash="60aef8f719893c800a83355bf6def4d5dbb2199c" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/license.rst" Hash="f24f059045c39a7b9db441ac659e8114810b4ad8" />
+    <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.12/website/toc_redirect.rst" Hash="22da22eaf2d5eafb3ac9558ade18a0f22221beac" />
     <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.9/.clang-format" Hash="2cce29b599561ed137895c026caace28d00c103e" />
     <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.9/config/Imath.pc.in" Hash="db885b436b38a23817442be14c0a537f1410234a" />
     <File Name="Engine/Source/ThirdParty/Imath/Imath-3.1.9/config/ImathConfig.cmake.in" Hash="a0f7edd5fc89c17784e8e3b4a29b730377f751b0" />
@@ -109948,6 +110008,7 @@
     <Blob Hash="168119d979ce6fed427b3a5b4c4dc21cf855ed73" Size="50" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1366097" />
     <Blob Hash="168206e93a99b8ebb8f737bc2e6f8a20e869f79c" Size="23584" PackHash="1356646e356a511f7a00dbedbbd67d1d541c3006" PackOffset="1255218" />
     <Blob Hash="16821e178ea371f2e7004834aad25a6ed094c614" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="990668" />
+    <Blob Hash="16828a1f0ad566725be0d0613a5c9e7469cac7c9" Size="3608" PackHash="0f4074818f94b3b8e6061421a02db5abff16970a" PackOffset="8" />
     <Blob Hash="16829af73134a9f5c1273cd9966e383611ef67b9" Size="227" PackHash="4dbbcf4a9915d59a71d452356e8f5559c6cd3f71" PackOffset="1228946" />
     <Blob Hash="16832b85c3824764989244994645460d7b4a013f" Size="76901" PackHash="09fb3bbeadd7650838e8af9d24247fc9012d2976" PackOffset="36476" />
     <Blob Hash="1683e4a8abe8948e275d659c036e0ef54aefb200" Size="220" PackHash="c44aa71efe452139feac9277984758de17261a91" PackOffset="2023294" />
@@ -114967,6 +115028,7 @@
     <Blob Hash="2ab8a356f1495acf03b84e953d4b14a8eebe9094" Size="31557" PackHash="63cc5c61dcd6114a1fd639d32d2bbf1990b4745c" PackOffset="1867148" />
     <Blob Hash="2ab8a3d9eca7ad39a9a2394128622000b4c4c6c1" Size="79859" PackHash="6ae8e8a16cbd02124cb7da366d4c86e179987040" PackOffset="729484" />
     <Blob Hash="2aba604f17443f43172825fe90ef102f5d8e9117" Size="3382" PackHash="6d887a652e72b1bf3cf66232668c65f3263403b0" PackOffset="8" />
+    <Blob Hash="2abb6a9aadcdba931d62540f568aa846bbe8f46a" Size="246758" PackHash="0f4074818f94b3b8e6061421a02db5abff16970a" PackOffset="3616" />
     <Blob Hash="2abe7d2a20a22af36a4e6cc22f3aca082199f9be" Size="2087" PackHash="1eb62ae7feec4adaa170ed9f2295bf7252d07fd7" PackOffset="892373" />
     <Blob Hash="2abe94ada23841bea42b17ba0123b9f1bcaee6d8" Size="394" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="555129" />
     <Blob Hash="2abea6e5f78794eb14606b865971ae462942051d" Size="16336" PackHash="e286cc0248301e25ed7ba60f6487bcc4ffa8a78d" PackOffset="913596" />
@@ -128640,6 +128702,7 @@
     <Blob Hash="60adbdc1aa1cb302c5d014a5f746b8159137ec59" Size="14139" PackHash="1fb447744a1929007716adad254eba16e7c312e9" PackOffset="493293" />
     <Blob Hash="60adc192da980b6b79cb5c1725c4dc567f044660" Size="59552" PackHash="ec57b0e1f0c4771740ef1dc92579fc0d46feb866" PackOffset="1932200" />
     <Blob Hash="60aef62297f59e0a5269f7e5cd3b043f71e3a3b2" Size="5900" PackHash="801617cf2a66385a2ce3b78019507c39bb0631be" PackOffset="1842979" />
+    <Blob Hash="60aef8f719893c800a83355bf6def4d5dbb2199c" Size="12077" PackHash="0f4074818f94b3b8e6061421a02db5abff16970a" PackOffset="250374" />
     <Blob Hash="60b0ec49f8cbf9c1879c135eb3614fbd8fde13f9" Size="1396" PackHash="e64b492090700e3e7261c88302ac073e20203205" PackOffset="923255" />
     <Blob Hash="60b1684e20edb8f2b84e9cca41602ae0479accbe" Size="139079448" PackHash="8f4556576ca8d4de5ca13504c22320ec14a612f5" PackOffset="8" />
     <Blob Hash="60b2020364994ed5e01d997e25333133a14e344b" Size="1286" PackHash="2db6c4759939b93a188eafb43cc5fe8e3b423ab4" PackOffset="2012819" />
@@ -169530,6 +169593,7 @@
     <Pack Hash="0f2a3180db41a297bad4c381d31183bc39b73196" Size="1723192" CompressedSize="767688" RemotePath="UnrealEngine-37597644" />
     <Pack Hash="0f38eba68ccb36e945f4e3a6667001acf7ba6bee" Size="5295488" CompressedSize="1898907" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0f3b0d53cb04138f581c9ffec349c88f5b7bdcb7" Size="105104011" CompressedSize="28825447" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="0f4074818f94b3b8e6061421a02db5abff16970a" Size="262451" CompressedSize="39681" RemotePath="UnrealEngine-37646141" />
     <Pack Hash="0f4d411f14c4a394347e4274d30c54a8e7f3bf61" Size="7038462" CompressedSize="1534832" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0f5d021b361b0b222b061b82fd69518bfbe4c86e" Size="19582278" CompressedSize="5762224" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="0f69b2fbdc29223776a3f5ce14e4ef42724d9c1b" Size="2077221" CompressedSize="896769" RemotePath="UnrealEngine-25357016" />
