@@ -139,6 +139,11 @@ void FTimingRegionsSharedState::ShowHideRegionsTrack()
 
 void FTimingRegionsSharedState::ExtendOtherTracksFilterMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InOutMenuBuilder)
 {
+	if (&InSession != TimingView)
+	{
+		return;
+	}
+
 	InOutMenuBuilder.BeginSection("Timing Regions", LOCTEXT("ContextMenu_Section_Regions", "Timing Regions"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FTimingRegionsViewCommands::Get().ShowHideTimingRegionsTrack);
