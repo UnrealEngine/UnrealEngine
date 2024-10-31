@@ -236,10 +236,10 @@ private:
 	uint32 UpdateStreamingSourcesHash;
 	uint32 UpdateStreamingStateCounter;
 
-	// Asynchronous update tasks
+	// Asynchronous update task
 	EAsyncUpdateTaskState AsyncUpdateTaskState;
-	FGraphEventRef AsyncUpdateStreamingStateTask;
-	FGraphEventRef AsyncPostUpdateStreamingStateTask;
+	UE::Tasks::TTask<void> AsyncUpdateStreamingStateTask;
+
 	int32 AsyncShouldSkipUpdateCounter;
 
 	mutable TOptional<TSet<FName>> CachedServerDisallowStreamingOutDataLayers;
