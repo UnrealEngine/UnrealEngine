@@ -1,30 +1,46 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-			xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-			xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-			xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-			xmlns:ui="using:FluentAvalonia.UI.Controls"
-			xmlns:local="using:UnrealToolbox"
-			mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
-			x:Class="UnrealToolbox.AboutPage"
-			Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:local="using:UnrealToolbox"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             x:Class="UnrealToolbox.AboutPage"
+             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
 	<UserControl.Styles>
-		<StyleInclude Source="/Styles.axaml"/>
+		<StyleInclude Source="/Styles.axaml" />
 	</UserControl.Styles>
-	
+
 	<ScrollViewer>
 		<StackPanel Margin="20" Spacing="5">
-
 			<TextBlock Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Margin="0 0 0 0">About</TextBlock>
 
-			<TextBlock Classes="SettingHeader">Version</TextBlock>
+			<Grid Margin="20">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="Auto" MinWidth="180" />
+					<ColumnDefinition Width="*" />
+				</Grid.ColumnDefinitions>
+				<Grid.RowDefinitions>
+					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
+					<RowDefinition Height="Auto" />
+				</Grid.RowDefinitions>
 
-			<Border Classes="Card" Padding="16 6 16 2">
-				<StackPanel Spacing="10" Margin="0 10 20 15">
-					<TextBlock Classes="SettingHelp" Name="_versionText"/>
-				</StackPanel>
-			</Border>
+				<!-- Labels column -->
+				<TextBlock Grid.Row="0" Grid.Column="0" Text="Version:" VerticalAlignment="Center" Margin="0,0,10,10" />
+				<TextBlock Grid.Row="1" Grid.Column="0" Text="Settings and data directory:" VerticalAlignment="Center" Margin="0,0,10,10" />
+				<TextBlock Grid.Row="2" Grid.Column="0" Text="Log file:" VerticalAlignment="Center" Margin="0,0,10,10" />
 
+				<!-- Values column -->
+				<TextBlock Grid.Row="0" Grid.Column="1" Name="_versionText" VerticalAlignment="Center" Margin="0,0,0,10" />
+				<Button Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" Padding="0" Background="Transparent" BorderThickness="0" Name="_settingsDirButton" Cursor="Hand">
+					<TextBlock Name="_settingsDirText" Foreground="Blue" TextDecorations="Underline" />
+				</Button>
+				<Button Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Padding="0" Background="Transparent" BorderThickness="0" Name="_logFileButton" Cursor="Hand">
+					<TextBlock Name="_logFileText" Foreground="Blue" TextDecorations="Underline" />
+				</Button>
+			</Grid>
 		</StackPanel>
 	</ScrollViewer>
 

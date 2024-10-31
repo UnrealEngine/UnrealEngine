@@ -195,9 +195,6 @@ namespace UnrealToolbox
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly ILogger _logger;
 		readonly object _workerThreadLockObject = new object();
-		readonly DirectoryReference _baseDir;
-		readonly DirectoryReference _toolsDir;
-		readonly FileReference _configFile;
 		readonly AsyncEvent _updateEvent;
 		readonly BackgroundTask _updateTask;
 		readonly AsyncEvent _cleanupEvent;
@@ -234,14 +231,8 @@ namespace UnrealToolbox
 
 		public ToolCatalog(IHordeClientProvider hordeClientProvider, ILogger<ToolCatalog> logger)
 		{
-			DirectoryReference? toolsDir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			toolsDir ??= DirectoryReference.GetCurrentDirectory();
-
 			_hordeClientProvider = hordeClientProvider;
 			_logger = logger;
-			_baseDir = DirectoryReference.Combine(toolsDir, "Epic Games", "Unreal Toolbox");
-			_toolsDir = DirectoryReference.Combine(_baseDir, "Tools");
-			_configFile = FileReference.Combine(_baseDir, "Tools.json");
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -255,6 +246,16 @@ namespace UnrealToolbox
 
 			UpdateMainThread();
 		}
+		
+		public static DirectoryReference GetBaseDir()
+		{
+			DirectoryReference? dir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
+			dir ??= DirectoryReference.GetCurrentDirectory();
+			return DirectoryReference.Combine(dir, "Epic Games", "Unreal Toolbox");
+		}
+		
+		public static DirectoryReference GetToolsDir() => DirectoryReference.Combine(GetBaseDir(), "Tools");
+		public static FileReference GetConfigFile() => FileReference.Combine(GetBaseDir(), "Tools.json");
 
 		void PostMainThreadUpdate()
 		{
@@ -346,9 +347,9 @@ namespace UnrealToolbox
 			_updateEvent.Pulse();
 		}
 
-		DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
+		static DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
 		{
-			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
+			return DirectoryReference.Combine(GetToolsDir(), toolId.ToString(), deploymentId.ToString());
 		}
 
 		ToolConfig LoadToolConfig(DirectoryReference toolDir)
@@ -378,7 +379,7 @@ namespace UnrealToolbox
 		{
 			Dictionary<ToolId, Item> items = new Dictionary<ToolId, Item>();
 
-			byte[]? data = FileTransaction.ReadAllBytes(_configFile);
+			byte[]? data = FileTransaction.ReadAllBytes(GetConfigFile());
 			if (data != null)
 			{
 				JsonState? state = JsonSerializer.Deserialize<JsonState>(data, s_jsonSerializerOptions);
@@ -422,8 +423,8 @@ namespace UnrealToolbox
 
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
 
-			DirectoryReference.CreateDirectory(_configFile.Directory);
-			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
+			DirectoryReference.CreateDirectory(GetConfigFile().Directory);
+			await FileTransaction.WriteAllBytesAsync(GetConfigFile(), data, cancellationToken);
 		}
 
 		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)
@@ -753,7 +754,7 @@ namespace UnrealToolbox
 			List<DirectoryInfo> deleteToolDirs = new List<DirectoryInfo>();
 			List<DirectoryInfo> deleteDeploymentDirs = new List<DirectoryInfo>();
 
-			DirectoryInfo baseDirInfo = _toolsDir.ToDirectoryInfo();
+			DirectoryInfo baseDirInfo = GetToolsDir().ToDirectoryInfo();
 			if (baseDirInfo.Exists)
 			{
 				foreach (DirectoryInfo toolDir in baseDirInfo.EnumerateDirectories())
