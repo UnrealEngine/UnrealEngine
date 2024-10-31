@@ -335,8 +335,8 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			}
 
 			// --- Gather filtered actors ---
-			TArray<TSoftObjectPtr<AActor>> CachedFilterActors;
-			if (!Settings->PathTraceParams.ExtractActorFiltersIfNeeded(FilterActorsData, CachedFilterActors, Context))
+			TSet<TObjectKey<AActor>> CachedFilterActors;
+			if (!Settings->PathTraceParams.ExtractLoadedActorFiltersIfNeeded(FilterActorsData, CachedFilterActors, Context))
 			{
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
@@ -356,7 +356,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 					TArray<FHitResult> OutHits;
 					if (World->LineTraceMultiByObjectType(OutHits, StartPosition, EndPosition, ObjectQueryParams, Params))
 					{
-						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&PathTraceParams, OriginatingComponent, OutHits,CachedFilterActors);
+						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&PathTraceParams, OriginatingComponent, OutHits, CachedFilterActors);
 						return !HitResult.IsSet();
 					}
 					else

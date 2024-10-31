@@ -33,7 +33,7 @@ namespace PCGWorldQuery
 			}
 
 			const UPCGData* ActorFilterData = ActorFilterTaggedData.IsEmpty() ? nullptr : ActorFilterTaggedData[0].Data;
-			if (ActorFilterData && !QueryParams.ExtractActorFiltersIfNeeded(ActorFilterData, WorldQueryData->FilterActors, Context))
+			if (ActorFilterData && !QueryParams.ExtractActorFiltersIfNeeded(ActorFilterData, WorldQueryData->ActorFilter.GetFilterActorsMutable(), Context))
 			{
 				PCGLog::LogWarningOnGraph(LOCTEXT("FailExtractActorFilters", "Failed to extract actor filters."));
 			}

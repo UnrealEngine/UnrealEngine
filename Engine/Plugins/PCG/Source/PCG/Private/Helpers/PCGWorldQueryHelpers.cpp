@@ -40,7 +40,7 @@ namespace PCGWorldQueryHelpers
 		const FPCGWorldCommonQueryParams* QueryParams,
 		const UPrimitiveComponent* TriggeredComponent,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences)
 	{
 		check(QueryParams && TriggeredComponent);
 
@@ -116,7 +116,7 @@ namespace PCGWorldQueryHelpers
 
 			if (!bHardExclude && QueryParams->ActorFilterFromInput != EPCGWorldQueryFilter::None)
 			{
-				const bool bFoundMatch = Algo::AnyOf(FilteredActorReferences, [Actor](const TSoftObjectPtr<AActor>& ActorRef) { return ActorRef == Actor; });
+				const bool bFoundMatch = FilteredActorReferences.Contains(TObjectKey<AActor>(Actor));
 				UpdateIncludeExcludeStates(QueryParams->ActorFilterFromInput, bFoundMatch);
 			}
 
@@ -148,7 +148,7 @@ namespace PCGWorldQueryHelpers
 		const FPCGWorldRaycastQueryParams* QueryParams,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
 		const TArray<FHitResult>& HitResults,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences)
 	{
 		check(QueryParams);
 
@@ -181,7 +181,7 @@ namespace PCGWorldQueryHelpers
 		const FPCGWorldVolumetricQueryParams* QueryParams,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
 		const TArray<FOverlapResult>& OverlapResults,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences)
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences)
 	{
 		check(QueryParams);
 

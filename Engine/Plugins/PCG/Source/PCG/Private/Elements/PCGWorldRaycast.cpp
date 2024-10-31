@@ -164,7 +164,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 
 		// --- Gather filtered actors ---
-		if (!Settings->WorldQueryParams.ExtractActorFiltersIfNeeded(FilterActorsData, OutState.CachedFilterActors, Context))
+		if (!Settings->WorldQueryParams.ExtractLoadedActorFiltersIfNeeded(FilterActorsData, OutState.CachedFilterActors, Context))
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Engine/HitResult.h"
 #include "Misc/Optional.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/SoftObjectPtr.h"
 
 #include "PCGWorldQueryHelpers.generated.h"
@@ -53,21 +54,21 @@ namespace PCGWorldQueryHelpers
 		const FPCGWorldCommonQueryParams* QueryParams,
 		const UPrimitiveComponent* TriggeredComponent,
 		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences);
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
 
 	/** Filters through an array of hit results, testing them against raycast query parameters. Optional extra filter predicate. */
 	TOptional<FHitResult> FilterRayHitResults(
 		const FPCGWorldRaycastQueryParams* QueryParams,
 		TWeakObjectPtr<UPCGComponent> OriginatingComponent,
 		const TArray<FHitResult>& HitResults,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences);
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
 
 	/** Filters through an array of overlap results, testing them against raycast query parameters. Optional extra filter predicate. */
 	TOptional<FOverlapResult> FilterOverlapResults(
 		const FPCGWorldVolumetricQueryParams* QueryParams,
 		TWeakObjectPtr<UPCGComponent> OriginatingComponent,
 		const TArray<FOverlapResult>& OverlapResults,
-		const TArrayView<const TSoftObjectPtr<AActor>> FilteredActorReferences);
+		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
 
 	/** Creates hit result attributes based off query params. Can be called before ApplyRayHitMetadata. */
 	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, UPCGMetadata* OutMetadata);

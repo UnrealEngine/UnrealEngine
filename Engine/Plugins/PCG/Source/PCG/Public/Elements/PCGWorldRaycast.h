@@ -102,7 +102,7 @@ namespace FPCGWorldRaycast
 		TArray<FVector> CachedRayOrigins;
 		TArray<FVector> CachedRayVectors;
 		TArray<double> CachedRayLengths;
-		TArray<TSoftObjectPtr<AActor>> CachedFilterActors;
+		TSet<TObjectKey<AActor>> CachedFilterActors;
 	};
 }
 

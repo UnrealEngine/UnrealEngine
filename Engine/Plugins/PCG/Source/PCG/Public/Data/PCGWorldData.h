@@ -7,6 +7,7 @@
 #include "Helpers/PCGWorldQueryHelpers.h"
 
 #include "Engine/EngineTypes.h"
+#include "UObject/ObjectKey.h"
 
 #include "PCGWorldData.generated.h"
 
@@ -121,6 +122,9 @@ struct FPCGWorldCommonQueryParams
 	/** Utility function to extract the Actor Filters from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
 	PCG_API bool ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext = nullptr) const;
 
+	/** Utility function to extract the Actor Filters (from loaded actors) from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	PCG_API bool ExtractLoadedActorFiltersIfNeeded(const UPCGData* InData, TSet<TObjectKey<AActor>>& OutSet, FPCGContext* InContext = nullptr) const;
+
 protected:
 	/** Sets up the data we need to efficiently perform the queries */
 	void Initialize();
@@ -196,7 +200,7 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldRaycastQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldRaycastQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldRaycastQueryParams>
 {
 	enum
 	{
@@ -218,7 +222,7 @@ struct FPCGWorldVolumetricQueryParams : public FPCGWorldCommonQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldVolumetricQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldVolumetricQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldVolumetricQueryParams>
 {
 	enum
 	{
@@ -252,11 +256,41 @@ struct FPCGWorldRayHitQueryParams : public FPCGWorldRaycastQueryParams
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGWorldRayHitQueryParams> : public TStructOpsTypeTraits<FPCGWorldCommonQueryParams>
+struct TStructOpsTypeTraits<FPCGWorldRayHitQueryParams> : public TStructOpsTypeTraitsBase2<FPCGWorldRayHitQueryParams>
 {
 	enum
 	{
 		WithPostSerialize = true,
+	};
+};
+
+USTRUCT()
+struct FPCGWorldQueryActorFilterCache
+{
+	GENERATED_BODY();
+	
+public:
+	PCG_API const TSet<TObjectKey<AActor>>& GetCachedFilterActors() const;
+	TArray<TSoftObjectPtr<AActor>>& GetFilterActorsMutable() { CachedFilterActorsDirty = true; return FilterActors; }
+	const TArray<TSoftObjectPtr<AActor>>& GetFilterActorsConst() const { return FilterActors; }
+	
+private:
+	UPROPERTY()
+	TArray<TSoftObjectPtr<AActor>> FilterActors;
+
+	// Transient data to cache filter actors
+	mutable TSet<TObjectKey<AActor>> CachedFilterActors;
+	mutable FCriticalSection CachedFilterActorsLock;
+	mutable bool CachedFilterActorsDirty = false;
+};
+
+// Not copyable because of the lock, but FilterActors will be copied in the Copy Internal of the data.
+template<>
+struct TStructOpsTypeTraits<FPCGWorldQueryActorFilterCache> : public TStructOpsTypeTraitsBase2<FPCGWorldQueryActorFilterCache>
+{
+	enum
+	{
+		WithCopy = false,
 	};
 };
 
@@ -295,7 +329,7 @@ public:
 	FPCGWorldVolumetricQueryParams QueryParams;
 	
 	UPROPERTY()
-    TArray<TSoftObjectPtr<AActor>> FilterActors;
+	FPCGWorldQueryActorFilterCache ActorFilter;
 };
 
 /** Executes collision queries against world collision. */
@@ -342,5 +376,5 @@ public:
 	FPCGWorldRayHitQueryParams QueryParams;
 	
 	UPROPERTY()
-	TArray<TSoftObjectPtr<AActor>> FilterActors;
+	FPCGWorldQueryActorFilterCache ActorFilter;
 };
