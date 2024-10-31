@@ -46,7 +46,6 @@ FAvaStaggerTool::FAvaStaggerTool(FAvaSequencer& InOwner)
 
 FAvaStaggerTool::~FAvaStaggerTool()
 {
-	UnbindToSequencerSelectionChange();
 }
 
 TObjectPtr<UAvaSequencerStaggerSettings> FAvaStaggerTool::GetSettings() const
