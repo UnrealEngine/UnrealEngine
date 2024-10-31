@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StateTreeTask_FindSlotEntranceLocation.h"
+#include "StateTree/StateTreeTask_FindSlotEntranceLocation.h"
 #include "StateTreeExecutionContext.h"
 #include "SmartObjectSubsystem.h"
 #include "VisualLogger/VisualLogger.h"

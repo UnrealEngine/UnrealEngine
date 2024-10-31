@@ -41,17 +41,17 @@ struct FStateTreeTask_FindSlotEntranceLocation : public FGameplayInteractionStat
 {
 	GENERATED_BODY()
 
-	FStateTreeTask_FindSlotEntranceLocation();
+	GAMEPLAYINTERACTIONSMODULE_API FStateTreeTask_FindSlotEntranceLocation();
 	
 	using FInstanceDataType = FStateTreeTask_FindSlotEntranceLocation_InstanceData;
 
 protected:
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual bool Link(FStateTreeLinker& Linker) override;
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	GAMEPLAYINTERACTIONSMODULE_API virtual bool Link(FStateTreeLinker& Linker) override;
+	GAMEPLAYINTERACTIONSMODULE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	GAMEPLAYINTERACTIONSMODULE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Navigation");
@@ -61,7 +61,7 @@ protected:
 		return UE::StateTree::Colors::Blue;
 	}
 #endif
-	bool UpdateResult(const FStateTreeExecutionContext& Context) const;
+	virtual bool UpdateResult(const FStateTreeExecutionContext& Context) const;
 
 	/** Method to select an entry when multiple entries are present. */
 	UPROPERTY(EditAnywhere, Category="Default")
