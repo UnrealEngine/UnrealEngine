@@ -108,12 +108,11 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 	{
 		FToolMenuSection& SelectionSection = Menu->FindOrAddSection("Selection");
 
-		UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>();
-
-		// Add "Restore Coordinate Space on Switch" checkbox.
+		// Add "Select Only Control Rig Controls" entry.
 		{
-			FUIAction Action;
+			UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>();
 
+			FUIAction Action;
 			Action.ExecuteAction = FExecuteAction::CreateLambda(
 				[Settings]() -> void
 				{

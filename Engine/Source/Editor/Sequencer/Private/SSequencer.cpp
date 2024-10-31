@@ -1724,10 +1724,8 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		{
 			FToolMenuSection& SelectionSection = InMenu->AddSection(TEXT("Selection"));
 
-			FToolMenuEntry ToggleLockViewportSelectionEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleLimitViewportSelection
-				, FText()
-				, FSequencerCommands::Get().ToggleLimitViewportSelection->GetDescription()
-				, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.Local.Small")));
+			FToolMenuEntry ToggleLockViewportSelectionEntry =
+				FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleLimitViewportSelection);
 			ToggleLockViewportSelectionEntry.StyleNameOverride = SequencerToolbarStyleName;
 			SelectionSection.AddEntry(ToggleLockViewportSelectionEntry);
 

@@ -17,6 +17,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "CineCameraActor.h"
+#include "EditorModeManager.h"
 #include "KeyPropertyParams.h"
 #include "ISequencerModule.h"
 #include "LevelSequenceActor.h"
@@ -29,7 +30,9 @@
 #include "Tracks/IMovieSceneTransformOrigin.h"
 #include "MovieSceneToolsProjectSettings.h"
 #include "MovieSceneToolHelpers.h"
+#include "SEditorViewport.h"
 #include "ScopedTransaction.h"
+#include "SequencerCommands.h"
 #include "ToolMenuEntry.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "SequencerSettings.h"
@@ -40,6 +43,7 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "SequencerUtilities.h"
+#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 // @todo sequencer: hack: setting defaults for transform tracks
 
@@ -52,6 +56,72 @@
 
 #define LOCTEXT_NAMESPACE "LevelSequenceEditor"
 
+namespace UE::MovieScene::Private
+{
+
+const FName ViewportToolbarOwnerName = "LevelSequenceEditorViewportToolbar";
+
+FToolMenuEntry CreateToggleViewportSelectionEntry(TWeakPtr<ISequencer> InWeakSequencer)
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicToggleViewportSelection",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[InWeakSequencer](FToolMenuSection& InDynamicSection)
+			{
+				// First attempt to use the non-context Sequencer.
+				TSharedPtr<ISequencer> Sequencer = InWeakSequencer.Pin();
+				if (!Sequencer)
+				{
+					return;
+				}
+
+				if (!Sequencer->GetHostCapabilities().bSupportsViewportSelectability)
+				{
+					return;
+				}
+
+				const TSharedPtr<FUICommandList> CommandList =
+					Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer);
+
+				FToolMenuEntry& Entry = InDynamicSection.AddMenuEntryWithCommandList(
+					FSequencerCommands::Get().ToggleLimitViewportSelection, CommandList
+				);
+				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+
+				if (UUnrealEdViewportToolbarContext* ViewportToolbarContext =
+						InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>())
+				{
+					// Show the entry in the top-level toolbar if we're in Animation Mode (EditMode.ControlRig). Otherwise it will be in the Transform submenu.
+					Entry.SetShowInToolbarTopLevel(TAttribute<bool>::CreateLambda(
+						[WeakViewport = ViewportToolbarContext->Viewport]() -> bool
+						{
+							if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+							{
+								if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
+								{
+									if (FEditorModeTools* ModeTools = Client->GetModeTools())
+									{
+										// Hard-code the mode name instead of using FControlRigEditMode::ModeName to avoid adding a dependency on ControlRigEditor.
+										const FName ControlRigModeName = "EditMode.ControlRig";
+
+										if (ModeTools->GetActiveMode(ControlRigModeName))
+										{
+											return true;
+										}
+									}
+								}
+							}
+
+							return false;
+						}
+					));
+				}
+			}
+		)
+	);
+}
+
+}; // namespace UE::MovieScene::Private
 
 /* Local constants
  *****************************************************************************/
@@ -226,6 +296,23 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 			}
 			// Tell the VR Editor mode that Sequencer has refreshed
 			VRMode->RefreshVREditorSequencer(Sequencer.Get());
+		}
+	}
+
+	// Extend the Level Editor viewport toolbar.
+	{
+		FToolMenuOwnerScoped ScopeOwner(UE::MovieScene::Private::ViewportToolbarOwnerName);
+
+		const FName TransformMenu = "LevelEditor.ViewportToolbar.Transform";
+		UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(TransformMenu);
+
+		FToolMenuSection& SelectionSection = Menu->FindOrAddSection("Selection");
+
+		{
+			FToolMenuEntry Entry = UE::MovieScene::Private::CreateToggleViewportSelectionEntry(Sequencer.ToWeakPtr());
+			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+
+			SelectionSection.AddEntry(Entry);
 		}
 	}
 }
@@ -893,6 +980,9 @@ void FLevelSequenceEditorToolkit::SaveAsset_Execute()
 
 void FLevelSequenceEditorToolkit::OnClose()
 {
+	// Remove the viewport toolbar extensions we added earlier.
+	UToolMenus::Get()->UnregisterOwnerByName(UE::MovieScene::Private::ViewportToolbarOwnerName);
+
 	UWorld* World = PlaybackContext->GetPlaybackContext()->GetWorld();
 	UVREditorMode* VRMode = Cast<UVREditorMode>(GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(World)->FindExtension(UVREditorMode::StaticClass()));
 	if (VRMode != nullptr)
