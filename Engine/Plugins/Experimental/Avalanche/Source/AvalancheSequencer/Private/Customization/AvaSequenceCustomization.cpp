@@ -124,7 +124,7 @@ TSharedRef<SWidget> FAvaSequenceCustomization::MakePlaybackMenu() const
 		const FAvaEaseCurveToolCommands& EaseCurveToolCommands = FAvaEaseCurveToolCommands::Get();
 
 		FToolMenuSection& SequencerSection = ToolMenu->FindOrAddSection(TEXT("AvaSequencerActions"), LOCTEXT("AvaSequencerActions", "Sequence"));
-		SequencerSection.AddMenuEntry(AvaSequencerCommands.StaggerLayerBars);
+		SequencerSection.AddMenuEntry(AvaSequencerCommands.OpenStaggerTool);
 
 		FToolMenuSection& EaseCurveToolSection = ToolMenu->FindOrAddSection(TEXT("AvaEaseCurveToolActions"), LOCTEXT("AvaEaseCurveToolActions", "Ease Curve Tool"));
 		EaseCurveToolSection.AddMenuEntry(EaseCurveToolCommands.QuickEase);

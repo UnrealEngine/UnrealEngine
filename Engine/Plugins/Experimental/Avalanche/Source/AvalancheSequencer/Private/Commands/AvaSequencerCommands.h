@@ -34,5 +34,5 @@ public:
 
 	TSharedPtr<FUICommandInfo> SpawnSequencePlayer;
 
-	TSharedPtr<FUICommandInfo> StaggerLayerBars;
+	TSharedPtr<FUICommandInfo> OpenStaggerTool;
 };

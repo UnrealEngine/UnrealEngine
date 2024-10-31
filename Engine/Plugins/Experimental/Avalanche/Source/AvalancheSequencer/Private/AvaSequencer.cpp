@@ -11,7 +11,6 @@
 #include "Clipboard/AvaSequenceImporter.h"
 #include "Commands/AvaSequencerAction.h"
 #include "Commands/AvaSequencerCommands.h"
-#include "Commands/Stagger/AvaSequencerStagger.h"
 #include "CoreGlobals.h"
 #include "DetailsView/SAvaMarkDetails.h"
 #include "DetailsView/Section/AvaSequencePlaybackDetails.h"
@@ -52,6 +51,7 @@
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Sidebar/SidebarDrawerConfig.h"
+#include "StaggerTool/AvaStaggerTool.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
@@ -129,7 +129,7 @@ FAvaSequencer::FAvaSequencer(IAvaSequencerProvider& InProvider, FAvaSequencerArg
 
 	SequencerActions =
 		{
-			MakeShared<FAvaSequencerStagger>(*this),
+			MakeShared<FAvaStaggerTool>(*this),
 		};
 
 	BindCommands();

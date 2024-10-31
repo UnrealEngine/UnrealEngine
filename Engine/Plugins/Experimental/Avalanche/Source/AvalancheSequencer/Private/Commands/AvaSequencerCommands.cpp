@@ -54,8 +54,8 @@ void FAvaSequencerCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 
-	UI_COMMAND(StaggerLayerBars
-		, "Stagger Layer Bars"
+	UI_COMMAND(OpenStaggerTool
+		, "Stagger Tool..."
 		, "Staggers the selected layer bars"
 		, EUserInterfaceActionType::Button
 		, FInputChord());
