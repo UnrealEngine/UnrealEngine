@@ -320,7 +320,8 @@ private:
 
 		int32 Result = 0;
 
-		UE_AUTORTFM_OPEN
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			Result = FPlatformAtomics::AtomicRead_Relaxed((int32*)&ObjectFlags);
 		};

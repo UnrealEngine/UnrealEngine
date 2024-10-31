@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Net/DataReplication.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Containers/StaticBitArray.h"
 #include "EngineStats.h"
 #include "Engine/World.h"
@@ -400,7 +401,9 @@ void FObjectReplicator::InitRecentProperties(uint8* Source)
 	// If acting as a server and are IsInternalAck, that means we're recording.
 	// In that case, we don't need to create any receiving state, as no one will be sending data to us.
 	ECreateRepStateFlags Flags = (Connection->IsInternalAck() && bIsServer) ? ECreateRepStateFlags::SkipCreateReceivingState : ECreateRepStateFlags::None;
-	UE_AUTORTFM_OPEN
+
+	// Memory validation disabled as this is hot code.
+	UE_AUTORTFM_OPEN_NO_VALIDATION
 	{
 		RepState = LocalRepLayout.CreateRepState(Source, RepChangedPropertyTracker, Flags);
 	};

@@ -76,7 +76,8 @@ struct FTransactionallySafeRWLockDefinition
 		}
 
 		// As the State was constructed in the open, it must be released in the open.
-		AutoRTFM::Open([&] { State = nullptr; });
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION{ State = nullptr; };
 	}
 
 	void ReadLock()
@@ -111,7 +112,8 @@ struct FTransactionallySafeRWLockDefinition
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			AutoRTFM::Open([&]
+			// Memory validation disabled as this is hot code.
+			UE_AUTORTFM_OPEN_NO_VALIDATION
 				{
 					// The transactional system which can increment TransactionalLockCount
 					// is always single-threaded, thus this is safe to check without atomicity.
@@ -121,7 +123,7 @@ struct FTransactionallySafeRWLockDefinition
 					}
 
 					State->TransactionalLockCount += 1;
-				});
+				};
 
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-abort is hit.

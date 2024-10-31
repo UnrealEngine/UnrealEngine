@@ -74,7 +74,8 @@ struct FTransactionallySafeMutexDefinition final
 	{
 		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			AutoRTFM::Open([this]
+			// Memory validation disabled as this is hot code.
+			UE_AUTORTFM_OPEN_NO_VALIDATION
 				{
 					// The transactional system which can increment TransactionalLockCount
 					// is always single-threaded, thus this is safe to check without atomicity.
@@ -84,7 +85,7 @@ struct FTransactionallySafeMutexDefinition final
 					}
 
 					State->TransactionalLockCount += 1;
-				});
+				};
 
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-abort is hit.

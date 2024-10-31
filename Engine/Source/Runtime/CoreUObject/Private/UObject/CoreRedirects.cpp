@@ -1280,7 +1280,8 @@ public:
 	: InternalLock(InLock)
 	, NeedsUnlock(true)
 	{
-		UE_AUTORTFM_OPEN { InternalLock.ReadLock(); };
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION { InternalLock.ReadLock(); };
 		AutoRTFM::PushOnAbortHandler(this, [this] { this->InternalLock.ReadUnlock(); });
 	}
 
@@ -1289,7 +1290,8 @@ public:
 		if (NeedsUnlock)
 		{
 			AutoRTFM::PopOnAbortHandler(this);
-			UE_AUTORTFM_OPEN { InternalLock.ReadUnlock(); };
+			// Memory validation disabled as this is hot code.
+			UE_AUTORTFM_OPEN_NO_VALIDATION { InternalLock.ReadUnlock(); };
 		}
 	}
 protected:

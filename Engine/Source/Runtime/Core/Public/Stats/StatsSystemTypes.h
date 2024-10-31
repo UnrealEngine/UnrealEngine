@@ -1620,7 +1620,11 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounter(TStatId StatId, EStatFlags StatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
-		AutoRTFM::Open([&] { Start(StatId, StatFlags, bAlways, SourceLocation); });
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
+		{
+			Start(StatId, StatFlags, bAlways, SourceLocation);
+		};
 		AutoRTFM::PushOnAbortHandler(this, [this]() { this->Stop(); });
 	}
 
@@ -1635,10 +1639,11 @@ public:
 	FORCEINLINE_STATS ~FScopeCycleCounter()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		AutoRTFM::Open([&]
-			{
-				Stop();
-			});
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
+		{
+			Stop();
+		};
 	}
 
 };

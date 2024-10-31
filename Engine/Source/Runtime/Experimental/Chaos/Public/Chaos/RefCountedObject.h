@@ -37,7 +37,8 @@ public:
 	{
 		bool bIsFirstReference;
 
-		UE_AUTORTFM_OPEN
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			bIsFirstReference = (++NumRefs == 1);
 		};
@@ -54,7 +55,7 @@ public:
 				// After an object gains its initial reference, an AddRef call can be balanced
 				// out with a matching Release.
 				Release();
-			} 
+			}
 		};
 		// TRefCountPtr doesn't use the return value.
 		return 0;
@@ -76,7 +77,8 @@ public:
 	uint32 GetRefCount() const
 	{
 		uint32 Ret;
-		UE_AUTORTFM_OPEN
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			Ret = uint32(NumRefs.load());
 		};

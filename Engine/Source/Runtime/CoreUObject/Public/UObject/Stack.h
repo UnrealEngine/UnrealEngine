@@ -35,7 +35,8 @@ FORCEINLINE void* UeVstackAllocHelper(FVirtualStackAllocator* Allocator, size_t 
 	{
 		// in transactional code we redirect the virtual stack allocator to FMemory::Malloc
 		// until we properly implement a transaction-friendly stack allocator
-		Result = AutoRTFM::Open([Size, Align]
+		// Memory validation disabled as this is hot code.
+		Result = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([Size, Align]
 		{
 			return FMemory::Malloc(Size, Align);
 		});

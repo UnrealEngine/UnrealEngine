@@ -441,18 +441,54 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 		}
 
 		const FWriteLogEntry& Entry = *Iter;
-		const void* Original = Entry.GetOriginal();
-		size_t Size = Entry.GetSize();
-		if (Size <= sizeof(FSmallValue))
-		{
-			FSmallValue Value = 0;
-			memcpy(&Value, Original, Size);
-			SmallValue = SmallValue * 31 + Value;
-		}
-		else
+		const uint8* Original = reinterpret_cast<const uint8*>(Entry.GetOriginal());
+		const size_t Size = Entry.GetSize();
+		if (Size > sizeof(FSmallValue))
 		{
 			Hasher.Update(Original, Size);
+			continue; // Next write
 		}
+
+		const uintptr_t Address = reinterpret_cast<uintptr_t>(Original);
+		switch (Size)
+		{
+			case 8:
+				if (LIKELY((Address & 7) == 0))
+				{
+					uint64 Load = *reinterpret_cast<uint64 const*>(Original);
+					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
+				}
+				break;
+
+			case 4:
+				if (LIKELY((Address & 3) == 0))
+				{
+					uint32 Load = *reinterpret_cast<uint32 const*>(Original);
+					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
+				}
+				break;
+
+			case 2:
+				if (LIKELY((Address & 1) == 0))
+				{
+					uint16 Load = *reinterpret_cast<uint16 const*>(Original);
+					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
+				}
+				break;
+
+			case 1:
+				SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Original[0]);
+				break;
+
+			default:
+				// Unaligned / non-POT write.
+				for (size_t I = 0; I < Size; I++)
+				{
+					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Original[I]);
+				}
+				break;
+		}
+
 	}
 	Hasher.Update(&SmallValue, sizeof(SmallValue));
 

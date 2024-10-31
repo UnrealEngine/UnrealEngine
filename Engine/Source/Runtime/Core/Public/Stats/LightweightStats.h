@@ -59,11 +59,12 @@ public:
 	{
 		if (GCycleStatsShouldEmitNamedEvents && InStatId.IsValidStat())
 		{
-			AutoRTFM::Open([&]
-				{
-					bPop = true;
-					FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.StatString);
-				});
+			// Memory validation disabled as this is hot code.
+			UE_AUTORTFM_OPEN_NO_VALIDATION
+			{
+				bPop = true;
+				FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.StatString);
+			};
 			AutoRTFM::PushOnAbortHandler(this, []() { FPlatformMisc::EndNamedEvent(); });
 		}
 	}
@@ -77,13 +78,14 @@ public:
 	{
 		AutoRTFM::PopOnAbortHandler(this);
 
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
+		{
+			if (bPop)
 			{
-				if (bPop)
-				{
-					FPlatformMisc::EndNamedEvent();
-				}
-			});
+				FPlatformMisc::EndNamedEvent();
+			}
+		};
 	}
 private:
 #if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
