@@ -5,3 +5,4 @@
 
 FName ComputeTaskExecutionGroup::Immediate("Immediate");
 FName ComputeTaskExecutionGroup::EndOfFrameUpdate("EndOfFrameUpdate");
+FName ComputeTaskExecutionGroup::BeginInitViews("BeginInitViews");

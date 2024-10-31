@@ -515,8 +515,11 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 		ExecutionGroupName = ComputeTaskExecutionGroup::Immediate;
 		break;
 	case UMeshDeformerInstance::ExecutionGroup_Default:
-	case UMeshDeformerInstance::ExecutionGroup_EndOfFrameUodate:
+	case UMeshDeformerInstance::ExecutionGroup_EndOfFrameUpdate:
 		ExecutionGroupName = ComputeTaskExecutionGroup::EndOfFrameUpdate;
+		break;
+	case UMeshDeformerInstance::ExecutionGroup_BeginInitViews:
+		ExecutionGroupName = ComputeTaskExecutionGroup::BeginInitViews;
 		break;
 	default:
 		ensure(0);

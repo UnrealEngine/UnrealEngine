@@ -3,6 +3,7 @@
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
 #include "CoreMinimal.h"
+#include "ComputeWorkerInterface.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Stats/Stats.h"
 #include "Misc/MemStack.h"
@@ -4839,6 +4840,14 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 						RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessGuideInterpolation, Parameters);
 					}
 				}
+			}
+		}
+
+		for (IComputeTaskWorker* ComputeTaskWorker : Scene->ComputeTaskWorkers)
+		{
+			if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::BeginInitViews))
+			{
+				ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::BeginInitViews, FeatureLevel);
 			}
 		}
 

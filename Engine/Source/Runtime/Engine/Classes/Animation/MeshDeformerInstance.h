@@ -59,7 +59,8 @@ public:
 	{
 		ExecutionGroup_Default,
 		ExecutionGroup_Immediate,
-		ExecutionGroup_EndOfFrameUodate,
+		ExecutionGroup_EndOfFrameUpdate,
+		ExecutionGroup_BeginInitViews,
 	};
 
 	/** Structure of inputs to EnqueueWork. */

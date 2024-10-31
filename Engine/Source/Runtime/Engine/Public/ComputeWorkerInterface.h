@@ -28,4 +28,5 @@ struct ComputeTaskExecutionGroup
 {
 	static ENGINE_API FName Immediate;
 	static ENGINE_API FName EndOfFrameUpdate;
+	static ENGINE_API FName BeginInitViews;
 };
