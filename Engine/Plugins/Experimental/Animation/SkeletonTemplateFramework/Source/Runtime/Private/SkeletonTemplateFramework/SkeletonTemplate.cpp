@@ -21,7 +21,7 @@ bool USkeletonTemplate::AddNamedAttribute(const FSkeletonNamedAttribute& NewName
 		return false; // Reserved name for denoting unrooted attributes
 	}
 
-	int32 ExistingAttributeIndex = FindNamedAttributeIndex(NewNamedAttribute.Name);
+	const int32 ExistingAttributeIndex = FindNamedAttributeIndex(NewNamedAttribute.Name);
 	if (ExistingAttributeIndex == INDEX_NONE)
 	{
 		NamedAttributes.Add(NewNamedAttribute);
@@ -143,7 +143,7 @@ bool USkeletonTemplate::RemoveNamedAttribute(const FName AttributeToRemoveName, 
 	return true;
 }
 
-bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType)
+bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UClass> NewType)
 {
 	FSkeletonNamedAttribute* NamedAttribute = FindMutableNamedAttribute(AttributeName);
 
@@ -159,6 +159,14 @@ bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const T
 const TArray<FSkeletonNamedAttributeSet>& USkeletonTemplate::GetNamedAttributeSets() const
 {
 	return NamedAttributeSets;
+}
+
+const FSkeletonNamedAttributeSet* const USkeletonTemplate::FindNamedAttributeSet(const FName AttributeSetName) const
+{
+	return NamedAttributeSets.FindByPredicate([AttributeSetName](const FSkeletonNamedAttributeSet& Candidate)
+		{
+			return Candidate.Name == AttributeSetName;
+		});
 }
 
 const FSkeletonNamedAttribute* const USkeletonTemplate::FindNamedAttribute(const FName AttributeName) const
@@ -222,6 +230,14 @@ bool USkeletonTemplate::RemoveAttributeFromSet(const FName AttributeSetName, con
 	return RemoveCount > 0;
 }
 
+FSkeletonNamedAttributeMapping* USkeletonTemplate::FindMutableNamedAttributeMapping(const FName AttributeMappingName)
+{
+	return NamedAttributeMappings.FindByPredicate([AttributeMappingName](const FSkeletonNamedAttributeMapping& Candidate)
+		{
+			return Candidate.Name == AttributeMappingName;
+		});
+}
+
 FSkeletonNamedAttributeSet* USkeletonTemplate::FindMutableNamedAttributeSet(const FName AttributeSetName)
 {
 	return NamedAttributeSets.FindByPredicate([AttributeSetName](const FSkeletonNamedAttributeSet& Candidate)
@@ -253,6 +269,107 @@ const TArray<FSkeletonNamedAttributeMapping>& USkeletonTemplate::GetNamedAttribu
 	return NamedAttributeMappings;
 }
 
+const FSkeletonNamedAttributeMapping* const USkeletonTemplate::FindNamedAttributeMapping(const FName AttributeMappingName) const
+{
+	return NamedAttributeMappings.FindByPredicate([AttributeMappingName](const FSkeletonNamedAttributeMapping& Candidate)
+		{
+			return Candidate.Name == AttributeMappingName;
+		});
+}
+
+bool USkeletonTemplate::AddAttributeMapping(const FName AttributeMappingName)
+{
+	if (const FSkeletonNamedAttributeMapping* const AttributeMapping = FindNamedAttributeMapping(AttributeMappingName))
+	{
+		return false; // Set already exists with that name
+	}
+
+	FSkeletonNamedAttributeMapping NewMapping;
+	NewMapping.Name = AttributeMappingName;
+
+	NamedAttributeMappings.Add(NewMapping);
+	return true;	
+}
+
+bool USkeletonTemplate::RemoveAttributeMapping(const FName AttributeMappingName)
+{
+	const int32 AttributeMappingIndex = FindNamedAttributeMappingIndex(AttributeMappingName);
+	if (AttributeMappingIndex == INDEX_NONE)
+	{
+		return false; // Cannot find set with that name
+	}
+
+	NamedAttributeSets.RemoveAt(AttributeMappingIndex);
+	return true;
+}
+
+bool USkeletonTemplate::RenameNamedAttributeMapping(const FName AttributeMappingName, const FName NewAttributeMappingName)
+{
+	FSkeletonNamedAttributeMapping* AttributeMappingToRename = FindMutableNamedAttributeMapping(AttributeMappingName);
+	if (!AttributeMappingToRename)
+	{
+		return false; // No attribute mapping with old name
+	}
+
+	const FSkeletonNamedAttributeMapping* const ExistingAttributeMapping = FindNamedAttributeMapping(NewAttributeMappingName);
+	if (ExistingAttributeMapping)
+	{
+		return false; // Attribute mapping with new name already exists
+	}
+
+	AttributeMappingToRename->Name = NewAttributeMappingName;
+	return true;
+}
+
+bool USkeletonTemplate::SetNamedAttributeMappingSourceSet(const FName AttributeMappingName, const FName NewSourceSet)
+{
+	FSkeletonNamedAttributeMapping* AttributeMappingToUpdate = FindMutableNamedAttributeMapping(AttributeMappingName);
+	if (!AttributeMappingToUpdate)
+	{
+		return false; // No attribute mapping found
+	}
+
+	if (NewSourceSet != NAME_None)
+	{
+		const FSkeletonNamedAttributeSet* const AttributeSet = FindNamedAttributeSet(NewSourceSet);
+		if (!AttributeSet)
+		{
+			return false; // No attribute set found
+		}
+
+		AttributeMappingToUpdate->SourceAttributeSet = NewSourceSet;
+		AttributeMappingToUpdate->TableData.Reset(); // TODO: Keep table entries for attributes from the old source set that also exist in the new set
+
+		for (const FName& AttributeName : AttributeSet->NamedAttributes)
+		{
+			FSkeletonNamedAttributeMappingEntry NewMappingEntry;
+			NewMappingEntry.AttributeName = AttributeName;
+
+			if (const FSkeletonNamedAttribute* const NamedAttribute = FindNamedAttribute(AttributeName))
+			{
+				const FSkeletonNamedAttributeMappingType* const MappingType = AttributeMappingToUpdate->MappingTypes.FindByPredicate([NamedAttribute](const FSkeletonNamedAttributeMappingType& MappingType)
+				{
+					return MappingType.SourceType == NamedAttribute->Type;
+				});
+
+				if (MappingType)
+				{
+					NewMappingEntry.Value = NewObject<USkeletonTemplateBaseType>(this, MappingType->TargetType);
+				}
+			}
+			
+			AttributeMappingToUpdate->TableData.Add(NewMappingEntry);
+		}
+	}
+	else
+	{
+		AttributeMappingToUpdate->SourceAttributeSet = NAME_None;
+		AttributeMappingToUpdate->TableData.Reset(); // TODO: Keep table entries for attributes from the old source set that also exist in the new set
+	}
+
+	return true;
+}
+
 FSkeletonNamedAttribute* USkeletonTemplate::FindMutableNamedAttribute(const FName AttributeName)
 {
 	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
@@ -269,6 +386,14 @@ int32 USkeletonTemplate::FindNamedAttributeSetIndex(const FName AttributeSetName
 		});
 }
 
+int32 USkeletonTemplate::FindNamedAttributeMappingIndex(const FName AttributeMappingName)
+{
+	return NamedAttributeMappings.IndexOfByPredicate([AttributeMappingName](const FSkeletonNamedAttributeMapping& Candidate)
+		{
+			return Candidate.Name == AttributeMappingName;
+		});
+}
+
 int32 USkeletonTemplate::FindNamedAttributeIndex(const FName AttributeName)
 {
 	return NamedAttributes.IndexOfByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
@@ -277,7 +402,10 @@ int32 USkeletonTemplate::FindNamedAttributeIndex(const FName AttributeName)
 		});
 }
 
-void USkeletonTemplate::SortNamedAttributes()
+// Util function to sort an array topologically for any type with unique FName identifiers and parent identifiers
+// TODO: Will be used if needed to sort entries in sets and mappings similarly to how named mappings are sorted
+template <typename ArrayType>
+void SortByProperty(TArray<ArrayType>& Array, FName ArrayType::*NameProperty, FName ArrayType::*ParentNameProperty, TFunctionRef<ArrayType*(FName)> FindArrayItem)
 {
 	struct Node
 	{
@@ -294,16 +422,16 @@ void USkeletonTemplate::SortNamedAttributes()
 
 	TMap<FName, Node> Graph;
 
-	for (const FSkeletonNamedAttribute& NamedAttribute : NamedAttributes)
+	for (const ArrayType& ArrayItem : Array)
 	{
-		Graph.Add(NamedAttribute.Name, Node(NamedAttribute.Name));
-		Graph.Add(NamedAttribute.ParentName, Node(NamedAttribute.ParentName));
+		Graph.Add(ArrayItem.*NameProperty, Node(ArrayItem.*NameProperty));
+		Graph.Add(ArrayItem.*ParentNameProperty, Node(ArrayItem.*ParentNameProperty));
 	}
 
-	for (const FSkeletonNamedAttribute& NamedAttribute : NamedAttributes)
+	for (const ArrayType& ArrayItem : Array)
 	{
-		Graph[NamedAttribute.ParentName].Children.Add(NamedAttribute.Name);
-		++Graph[NamedAttribute.Name].InDegree;
+		Graph[ArrayItem.*ParentNameProperty].Children.Add(ArrayItem.*NameProperty);
+		++Graph[ArrayItem.*NameProperty].InDegree;
 	}
 
 	TArray<FName> NodeQueue;
@@ -315,14 +443,14 @@ void USkeletonTemplate::SortNamedAttributes()
 		}
 	}
 
-	TArray<FSkeletonNamedAttribute> SortedNamedAttributes;
+	TArray<ArrayType> SortedArray;
 
 	while (!NodeQueue.IsEmpty())
 	{
 		const FName AttributeName = NodeQueue.Pop();
 		if (AttributeName != NAME_None)
 		{
-			SortedNamedAttributes.Add(*FindNamedAttribute(AttributeName));
+			SortedArray.Add(*FindArrayItem(AttributeName));
 		}
 
 		for (const FName& Child : Graph[AttributeName].Children)
@@ -335,6 +463,16 @@ void USkeletonTemplate::SortNamedAttributes()
 		}
 	}
 
-	ensureMsgf(NamedAttributes.Num() == SortedNamedAttributes.Num(), TEXT("Cycle found in the named attribute DAG"));
-	NamedAttributes = SortedNamedAttributes;
+	ensureMsgf(Array.Num() == SortedArray.Num(), TEXT("Cycle found in the named attribute DAG"));
+	Array = SortedArray;
+}
+
+void USkeletonTemplate::SortNamedAttributes()
+{
+	TFunction<FSkeletonNamedAttribute*(FName)> Functor = [this](FName InAttributeName)
+	{
+		return FindMutableNamedAttribute(InAttributeName);
+	};
+
+	SortByProperty<FSkeletonNamedAttribute>(NamedAttributes, &FSkeletonNamedAttribute::Name, &FSkeletonNamedAttribute::ParentName, Functor);
 }

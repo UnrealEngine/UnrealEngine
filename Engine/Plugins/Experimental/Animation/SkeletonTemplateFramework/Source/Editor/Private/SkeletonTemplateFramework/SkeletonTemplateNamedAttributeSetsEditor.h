@@ -15,7 +15,10 @@ namespace UE::Anim::STF
 	class SAttributeSetsTreeView : public SCompoundWidget
 	{
 	public:
+		DECLARE_DELEGATE(FOnNamedAttributeSetsChanged);
+		
 		SLATE_BEGIN_ARGS(SAttributeSetsTreeView) { }
+			SLATE_EVENT(FOnNamedAttributeSetsChanged, OnNamedAttributeSetsChanged);
 		SLATE_END_ARGS()
 
 		struct FTreeItem
@@ -24,12 +27,12 @@ namespace UE::Anim::STF
 			{
 				AttributeSet,
 				Attribute,
-				AttributePart,
 			};
 
 			EType ItemType;
 			FName Name;
 			FName Type;
+			TSharedPtr<FTreeItem> SetItem;
 			TSharedPtr<FTreeItem> Parent;
 			TArray<TSharedPtr<FTreeItem>> Children;
 
@@ -61,5 +64,7 @@ namespace UE::Anim::STF
 		TSharedPtr<FTreeItem> DeferredRenameRequest;
 
 		TObjectPtr<USkeletonTemplate> SkeletonTemplate;
+		
+		FOnNamedAttributeSetsChanged OnNamedAttributeSetsChanged;
 	};
 }

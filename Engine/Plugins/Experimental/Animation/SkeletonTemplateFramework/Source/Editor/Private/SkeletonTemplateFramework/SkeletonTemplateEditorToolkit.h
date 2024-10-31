@@ -11,9 +11,18 @@ namespace UE::Anim::STF
 {
 	class SAttributesTreeView;
 	class SAttributeSetsTreeView;
+	class SAttributeMappingsTreeView;
 }
 
-class FSkeletonTemplateEditorToolkit : public FAssetEditorToolkit
+class ISkeletonTemplateEditorToolkit
+{
+public:
+	virtual ~ISkeletonTemplateEditorToolkit() = default;
+	
+	virtual void SetDetailsObject(TObjectPtr<UObject> InObject) = 0;
+};
+
+class FSkeletonTemplateEditorToolkit : public FAssetEditorToolkit, public ISkeletonTemplateEditorToolkit
 {
 public:
 	void InitEditor(const TArray<UObject*>& InObjects);
@@ -26,17 +35,22 @@ public:
 	FString GetWorldCentricTabPrefix() const override;
 	FLinearColor GetWorldCentricTabColorScale() const override;
 
+	// ISkeletonTemplateEditorToolkit
+	void SetDetailsObject(TObjectPtr<UObject> InObject) override;
+	
 private:
 	TSharedRef<SDockTab> SpawnTabAttributes(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTabAttributeSets(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTabTableView(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTabAttributeMappings(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTabDetails(const FSpawnTabArgs& Args);
 
 	TObjectPtr<USkeletonTemplate> SkeletonTemplate;
 
-	TSharedPtr<IDetailsView> DetailsView;
-
 	TSharedPtr<UE::Anim::STF::SAttributesTreeView> AttributesTreeView;
 
 	TSharedPtr<UE::Anim::STF::SAttributeSetsTreeView> AttributeSetsTreeView;
+
+	TSharedPtr<UE::Anim::STF::SAttributeMappingsTreeView> AttributeMappingsTreeView;
+
+	TSharedPtr<IDetailsView> DetailsView;
 };

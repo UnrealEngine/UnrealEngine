@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "HierarchyTable.h"
+#include "SkeletonTemplateFramework/NamedElementTypes.h"
 
 #include "SkeletonTemplate.generated.h"
 
@@ -23,7 +23,7 @@ struct FSkeletonNamedAttribute
 
 	// The type of the attribute
 	UPROPERTY(EditAnywhere, Category = "Settings")
-	TObjectPtr<const UScriptStruct> Type;
+	TObjectPtr<const UClass> Type;
 };
 
 // A skeleton named attribute set
@@ -44,6 +44,36 @@ struct FSkeletonNamedAttributeSet
 	// Sub-parts are defined per attribute type (e.g. FTransform has rotation/translation/scale sub-parts)
 };
 
+// A struct stored for each entry in a named attribute mapping
+USTRUCT()
+struct FSkeletonNamedAttributeMappingEntry
+{
+	GENERATED_BODY()
+
+	// The attribute in the set that this value relates to
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName AttributeName;
+
+	// The actual payload data for this entry
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<USkeletonTemplateBaseType> Value;
+};
+
+// A mapping struct for each named attribute mapping to describe what payload type to store for each unique type of named attribute
+USTRUCT()
+struct FSkeletonNamedAttributeMappingType
+{
+	GENERATED_BODY()
+
+	// The source named attribute type
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<const UClass> SourceType;
+
+	// The target mapping payload type
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<const UClass> TargetType;
+};
+
 // A skeleton named attribute mapping
 USTRUCT()
 struct FSkeletonNamedAttributeMapping
@@ -58,9 +88,13 @@ struct FSkeletonNamedAttributeMapping
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName SourceAttributeSet;
 
+	// A mapping struct for each named attribute mapping to describe what payload type to store for each unique type of named attribute
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FSkeletonNamedAttributeMappingType> MappingTypes;
+
 	// The hierarchy table that contains the mapping data
 	UPROPERTY(EditAnywhere, Category = "Settings")
-	TObjectPtr<UHierarchyTable> TableData;
+	TArray<FSkeletonNamedAttributeMappingEntry> TableData;
 };
 
 // A skeleton template specifies a list of attributes that skeletons can contain as well
@@ -74,6 +108,8 @@ class USkeletonTemplate : public UObject
 
 public:
 	USkeletonTemplate(const FObjectInitializer& ObjectInitializer);
+
+	// Attributes
 
 	// Returns topologically sorted attributes, i.e. parents are defined before they're referenced by children
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttribute>& GetNamedAttributes() const;
@@ -92,11 +128,15 @@ public:
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveNamedAttribute(const FName AttributeName, const ERemoveNamedAttributeBehavior Behavior = ERemoveNamedAttributeBehavior::MoveChildrenToParent);
 
-	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType);
-
-	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeSet>& GetNamedAttributeSets() const;
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UClass> NewType);
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttribute* const FindNamedAttribute(const FName AttributeName) const;
+
+	// Sets
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeSet>& GetNamedAttributeSets() const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttributeSet* const FindNamedAttributeSet(const FName AttributeSetName) const;
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddAttributeSet(const FName AttributeSetName);
 
@@ -108,17 +148,33 @@ public:
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RenameNamedAttributeSet(const FName AttributeSetName, const FName NewAttributeSetName);
 
+	// Mappings
+
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeMapping>& GetNamedAttributeMappings() const;
 
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttributeMapping* const FindNamedAttributeMapping(const FName AttributeMappingName) const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddAttributeMapping(const FName AttributeMappingName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveAttributeMapping(const FName AttributeMappingName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RenameNamedAttributeMapping(const FName AttributeMappingName, const FName NewAttributeMappingName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeMappingSourceSet(const FName AttributeMappingName, const FName NewSourceSet);
+
 protected:
-	FSkeletonNamedAttribute* FindMutableNamedAttribute(const FName AttributeName);
+	FSkeletonNamedAttributeMapping* FindMutableNamedAttributeMapping(const FName AttributeMappingName);
 
 	FSkeletonNamedAttributeSet* FindMutableNamedAttributeSet(const FName AttributeSetName);
 
+	FSkeletonNamedAttribute* FindMutableNamedAttribute(const FName AttributeName);
+
+	int32 FindNamedAttributeIndex(const FName AttributeName);
+	
 	int32 FindNamedAttributeSetIndex(const FName AttributeSetName);
 	
-	int32 FindNamedAttributeIndex(const FName AttributeName);
-
+	int32 FindNamedAttributeMappingIndex(const FName AttributeMappingName);
+	
 	void SortNamedAttributes();
 
 	// TODO Parent Template Support:

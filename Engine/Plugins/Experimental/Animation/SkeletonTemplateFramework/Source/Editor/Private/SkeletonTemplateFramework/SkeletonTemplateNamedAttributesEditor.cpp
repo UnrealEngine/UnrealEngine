@@ -5,8 +5,8 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "SkeletonTemplateFramework/SkeletonTemplate.h"
-#include "StructViewerFilter.h"
-#include "StructViewerModule.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/STreeView.h"
@@ -15,19 +15,19 @@
 
 namespace UE::Anim::STF
 {
-	struct FOutlinerColumns
+	struct FTemplateNamedAttributesColumns
 	{
 		static const FName NameId;
 		static const FName TypeId;
 	};
 
-	const FName FOutlinerColumns::NameId(TEXT("Name"));
-	const FName FOutlinerColumns::TypeId(TEXT("Type"));
+	const FName FTemplateNamedAttributesColumns::NameId(TEXT("Name"));
+	const FName FTemplateNamedAttributesColumns::TypeId(TEXT("Type"));
 
-	TSharedRef<FNamedElementDragDropOp> FNamedElementDragDropOp::New(TWeakPtr<SAttributesTreeView::FTreeItem> InElement)
+	TSharedRef<FNamedElementDragDropOp> FNamedElementDragDropOp::New(const FName InNamedAttribute)
 	{
 		TSharedRef<FNamedElementDragDropOp> Operation = MakeShared<FNamedElementDragDropOp>();
-		Operation->Element = InElement;
+		Operation->NamedAttribute = InNamedAttribute;
 		Operation->Construct();
 		return Operation;
 	}
@@ -39,7 +39,7 @@ namespace UE::Anim::STF
 			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 			[
 				SNew(STextBlock)
-				.Text(FText::FromName(Element.Pin()->Name))
+				.Text(FText::FromName(NamedAttribute))
 			];
 	}
 
@@ -48,7 +48,7 @@ namespace UE::Anim::STF
 	public:
 		DECLARE_DELEGATE_RetVal_TwoParams(bool /* Success */, FOnRenamed, FName /* Old Name */, FName /* New Name */);
 		DECLARE_DELEGATE_TwoParams(FOnReparented, FName /* Attribute Name */, FName /* New Parent Name */);
-		DECLARE_DELEGATE_RetVal_TwoParams(bool /* Success */, FOnTypeSelected, FName /* Attribute Name */, TObjectPtr<const UScriptStruct> /* New Type */);
+		DECLARE_DELEGATE_RetVal_TwoParams(bool /* Success */, FOnTypeSelected, FName /* Attribute Name */, TObjectPtr<const UClass> /* New Type */);
 	
 		SLATE_BEGIN_ARGS(SNamedElementTableRow) { }
 			SLATE_ARGUMENT(TSharedPtr<SAttributesTreeView::FTreeItem>, NamedElementTreeItem)
@@ -61,7 +61,7 @@ namespace UE::Anim::STF
 		{
 			if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 			{
-				const TSharedRef<FNamedElementDragDropOp> DragDropOp = FNamedElementDragDropOp::New(NamedElementTreeItem);
+				const TSharedRef<FNamedElementDragDropOp> DragDropOp = FNamedElementDragDropOp::New(NamedElementTreeItem->Name);
 				return FReply::Handled().BeginDragDrop(DragDropOp);
 			}
 
@@ -89,7 +89,7 @@ namespace UE::Anim::STF
 				return FReply::Unhandled();
 			}
 
-			OnReparented.ExecuteIfBound(DragDropOp->Element.Pin()->Name, NamedElementTreeItem->Name);
+			OnReparented.ExecuteIfBound(DragDropOp->NamedAttribute, NamedElementTreeItem->Name);
 
 			return FReply::Handled();
 		}
@@ -124,14 +124,14 @@ namespace UE::Anim::STF
 			}
 		}
 
-		void OnStructPicked(const UScriptStruct* InStruct)
+		void OnClassPicked(UClass* InClass)
 		{
 			if (OnRenamed.IsBound())
 			{
-				const bool bSuccess = OnTypeSelected.Execute(NamedElementTreeItem->Name, InStruct);
+				const bool bSuccess = OnTypeSelected.Execute(NamedElementTreeItem->Name, InClass);
 				if (bSuccess)
 				{
-					NamedElementTreeItem->Type = InStruct ? (InStruct->GetFName()) : NAME_None;
+					NamedElementTreeItem->Type = InClass ? (InClass->GetFName()) : NAME_None;
 				}
 			}
 			TypeComboButton->SetIsOpen(false);
@@ -139,21 +139,45 @@ namespace UE::Anim::STF
 
 		TSharedRef<SWidget> GenerateStructPicker()
 		{
-			FStructViewerInitializationOptions Options;
-			Options.bShowUnloadedStructs = true;
+			class FClassFilter : public IClassViewerFilter
+			{
+			public:
+				FClassFilter(const UClass* InBaseType) : BaseType(InBaseType)  { };
+		
+				virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< class FClassViewerFilterFuncs > InFilterFuncs) override
+				{
+					if (InClass->HasMetaData(TEXT("Hidden")))
+					{
+						return false;
+					}
+			
+					return InClass->IsChildOf(BaseType) && InClass != BaseType;
+				}
+				
+				virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const class IUnloadedBlueprintData > InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs)
+				{
+					return false;
+				};
+				
+			private:
+				const UClass* BaseType;
+			};
+			
+			FClassViewerInitializationOptions Options;
 			Options.bShowNoneOption = true;
-			Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
-			Options.DisplayMode = EStructViewerDisplayMode::ListView;
+			Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
+			Options.DisplayMode = EClassViewerDisplayMode::ListView;
+			Options.ClassFilters.Add(MakeShared<FClassFilter>(USkeletonTemplateBaseType::StaticClass()));
 
-			FOnStructPicked OnPicked(FOnStructPicked::CreateRaw(this, &SNamedElementTableRow::OnStructPicked));
+			FOnClassPicked OnPicked(FOnClassPicked::CreateRaw(this, &SNamedElementTableRow::OnClassPicked));
 
-			return FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer")
-				.CreateStructViewer(Options, OnPicked);
+			return FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer")
+				.CreateClassViewer(Options, OnPicked);
 		}
 
 		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 		{
-			if (ColumnName == UE::Anim::STF::FOutlinerColumns::NameId)
+			if (ColumnName == FTemplateNamedAttributesColumns::NameId)
 			{
 				TSharedPtr<SInlineEditableTextBlock> InlineWidget;
 
@@ -179,7 +203,8 @@ namespace UE::Anim::STF
 
 				return HorizontalBox;
 			}
-			else if (ColumnName == UE::Anim::STF::FOutlinerColumns::TypeId)
+
+			if (ColumnName == FTemplateNamedAttributesColumns::TypeId)
 			{
 				return SAssignNew(TypeComboButton, SComboButton)
 					.OnGetMenuContent(this, &SNamedElementTableRow::GenerateStructPicker)
@@ -192,10 +217,8 @@ namespace UE::Anim::STF
 							})
 					];
 			}
-			else
-			{
-				return SNullWidget::NullWidget;
-			}
+
+			return SNullWidget::NullWidget;
 		}
 
 	private:
@@ -222,10 +245,10 @@ namespace UE::Anim::STF
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
-						+SHeaderRow::Column(UE::Anim::STF::FOutlinerColumns::NameId)
+						+SHeaderRow::Column(FTemplateNamedAttributesColumns::NameId)
 							.FillWidth(0.5f)
 							.DefaultLabel(LOCTEXT("NameLabel", "Name"))
-						+SHeaderRow::Column(UE::Anim::STF::FOutlinerColumns::TypeId)
+						+SHeaderRow::Column(FTemplateNamedAttributesColumns::TypeId)
 							.FillWidth(0.5f)
 							.DefaultLabel(LOCTEXT("TypeLabel", "Type"))
 				)
@@ -266,7 +289,7 @@ namespace UE::Anim::STF
 					SkeletonTemplate->ReparentNamedAttribute(AttributeName, NewParentName);
 					RegenerateTreeViewItems();
 				})
-			.OnTypeSelected_Lambda([this](const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType)
+			.OnTypeSelected_Lambda([this](const FName AttributeName, const TObjectPtr<const UClass> NewType)
 				{
 					return SkeletonTemplate->SetNamedAttributeType(AttributeName, NewType);
 				})

@@ -17,14 +17,16 @@
 
 namespace UE::Anim::STF
 {
-	struct FNamedAttributeSetsColumns
+	class FNamedElementDragDropOp;
+
+	struct FTemplateNamedAttributeSetsColumns
 	{
 		static const FName NameId;
 		static const FName TypeId;
 	};
 
-	const FName FNamedAttributeSetsColumns::NameId(TEXT("Name"));
-	const FName FNamedAttributeSetsColumns::TypeId(TEXT("Type"));
+	const FName FTemplateNamedAttributeSetsColumns::NameId(TEXT("Name"));
+	const FName FTemplateNamedAttributeSetsColumns::TypeId(TEXT("Type"));
 
 	class SNamedElementSetTableRow : public SMultiColumnTableRow<TSharedPtr<SAttributeSetsTreeView::FTreeItem>>
 	{
@@ -61,7 +63,7 @@ namespace UE::Anim::STF
 				return FReply::Unhandled();
 			}
 
-			OnAddAttributeToSet.ExecuteIfBound(TreeItem->Name, DragDropOp->Element.Pin()->Name);
+			OnAddAttributeToSet.ExecuteIfBound(TreeItem->Name, DragDropOp->NamedAttribute);
 
 			return FReply::Handled();
 		}
@@ -96,7 +98,7 @@ namespace UE::Anim::STF
 
 		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 		{
-			if (ColumnName == UE::Anim::STF::FNamedAttributeSetsColumns::NameId)
+			if (ColumnName == FTemplateNamedAttributeSetsColumns::NameId)
 			{
 				TSharedPtr<SInlineEditableTextBlock> InlineWidget;
 
@@ -109,6 +111,15 @@ namespace UE::Anim::STF
 						]
 					+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::GetBrush("LevelEditor.Tabs.Outliner"))
+								.Visibility(TreeItem->ItemType == SAttributeSetsTreeView::FTreeItem::EType::AttributeSet ? EVisibility::Visible : EVisibility::Collapsed)
+						]
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 						[
 							SAssignNew(InlineWidget, SInlineEditableTextBlock)
 								.Text_Lambda([this]()
@@ -122,7 +133,8 @@ namespace UE::Anim::STF
 
 				return HorizontalBox;
 			}
-			else if (ColumnName == UE::Anim::STF::FNamedAttributeSetsColumns::TypeId)
+
+			if (ColumnName == FTemplateNamedAttributeSetsColumns::TypeId)
 			{
 				if (TreeItem->ItemType == SAttributeSetsTreeView::FTreeItem::EType::AttributeSet)
 				{
@@ -137,10 +149,8 @@ namespace UE::Anim::STF
 							});
 				}
 			}
-			else
-			{
-				return SNullWidget::NullWidget;
-			}
+			
+			return SNullWidget::NullWidget;
 		}
 
 	private:
@@ -152,6 +162,7 @@ namespace UE::Anim::STF
 	void SAttributeSetsTreeView::Construct(const FArguments& InArgs, TObjectPtr<USkeletonTemplate> InSkeletonTemplate)
 	{
 		SkeletonTemplate = InSkeletonTemplate;
+		OnNamedAttributeSetsChanged = InArgs._OnNamedAttributeSetsChanged;
 
 		ChildSlot
 		[
@@ -165,10 +176,10 @@ namespace UE::Anim::STF
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
-						+SHeaderRow::Column(UE::Anim::STF::FNamedAttributeSetsColumns::NameId)
+						+SHeaderRow::Column(FTemplateNamedAttributeSetsColumns::NameId)
 							.FillWidth(0.5f)
 							.DefaultLabel(LOCTEXT("NameLabel", "Name"))
-						+SHeaderRow::Column(UE::Anim::STF::FNamedAttributeSetsColumns::TypeId)
+						+SHeaderRow::Column(FTemplateNamedAttributeSetsColumns::TypeId)
 							.FillWidth(0.5f)
 							.DefaultLabel(LOCTEXT("TypeLabel", "Type"))
 				)
@@ -205,13 +216,34 @@ namespace UE::Anim::STF
 				.TreeItem(Item)
 				.OnAddAttributeToSet_Lambda([this, Item](const FName AttributeSet, const FName AttributeName)
 					{
-						SkeletonTemplate->AddAttributeToSet(AttributeSet, AttributeName);
-						TreeView->SetItemExpansion(Item, true);
+						SkeletonTemplate->AddAttributeToSet(AttributeSet, AttributeName);					
 						RegenerateTreeViewItems();
+
+						for (TSharedPtr<FTreeItem> TreeItem : GetAllTreeItems())
+						{
+							if (TreeItem->Name == AttributeName)
+							{
+								TSharedPtr<FTreeItem> ParentTreeItem = TreeItem->Parent;
+								while (ParentTreeItem)
+								{
+									TreeView->SetItemExpansion(ParentTreeItem, true);
+									ParentTreeItem = ParentTreeItem->Parent;
+								}
+								
+								break;
+							}
+						}
+
+						OnNamedAttributeSetsChanged.ExecuteIfBound();
 					})
 				.OnRenamed_Lambda([this](const FName OldName, const FName NewName) -> bool
 				{
-					return SkeletonTemplate->RenameNamedAttributeSet(OldName, NewName);
+					const bool bSuccess = SkeletonTemplate->RenameNamedAttributeSet(OldName, NewName);
+					if (bSuccess)
+					{
+						OnNamedAttributeSetsChanged.ExecuteIfBound();
+					}
+					return bSuccess;
 				});
 		}
 		else
@@ -256,6 +288,7 @@ namespace UE::Anim::STF
 							{
 								SkeletonTemplate->RemoveAttributeSet(SelectedItem->Name);
 								RegenerateTreeViewItems();
+								OnNamedAttributeSetsChanged.ExecuteIfBound();
 							})
 						));
 
@@ -270,15 +303,12 @@ namespace UE::Anim::STF
 						FUIAction(
 							FExecuteAction::CreateLambda([this, SelectedItem]()
 							{
-								SkeletonTemplate->RemoveAttributeFromSet(SelectedItem->Parent->Name, SelectedItem->Name);
+								SkeletonTemplate->RemoveAttributeFromSet(SelectedItem->SetItem->Name, SelectedItem->Name);
 								RegenerateTreeViewItems();
 							})
 						));
 
 					break;
-				}
-				case FTreeItem::EType::AttributePart:
-				{
 				}
 			}
 		}
@@ -302,6 +332,8 @@ namespace UE::Anim::STF
 								DeferredRenameRequest = Item;
 							}
 						}
+
+						OnNamedAttributeSetsChanged.ExecuteIfBound();
 					})
 				));
 		}
@@ -341,6 +373,7 @@ namespace UE::Anim::STF
 		// Rebuild items
 		{
 			RootItems.Reset();
+			TMap<FName, TSharedPtr<FTreeItem>> AttributesItemMap;
 	
 			for (const FSkeletonNamedAttributeSet& NamedAttributeSet : SkeletonTemplate->GetNamedAttributeSets())
 			{
@@ -349,15 +382,34 @@ namespace UE::Anim::STF
 				SetItem->ItemType = FTreeItem::EType::AttributeSet;
 				SetItem->Type = NAME_None;
 
-				for (const FName AttributeName : NamedAttributeSet.NamedAttributes)
+				for (const FName& AttributeName : NamedAttributeSet.NamedAttributes)
 				{
+					const FSkeletonNamedAttribute* NamedAttribute = SkeletonTemplate->FindNamedAttribute(AttributeName);
+					if (!ensure(NamedAttribute))
+					{
+						continue;
+					}
+
+					TSharedPtr<FTreeItem>* ParentItem = AttributesItemMap.Find(NamedAttribute->ParentName);
+
 					TSharedPtr<FTreeItem> AttributeItem = MakeShared<FTreeItem>();
 					AttributeItem->Name = AttributeName;
 					AttributeItem->ItemType = FTreeItem::EType::Attribute;
-					AttributeItem->Type = SkeletonTemplate->FindNamedAttribute(AttributeName)->Type.GetFName();
-					AttributeItem->Parent = SetItem;
+					AttributeItem->Type = NamedAttribute->Type.GetFName();
+					AttributeItem->SetItem = SetItem;
 
-					SetItem->Children.Add(AttributeItem);
+					if (ParentItem)
+					{
+						AttributeItem->Parent = *ParentItem;
+						(*ParentItem)->Children.Add(AttributeItem);
+					}
+					else
+					{
+						AttributeItem->Parent = SetItem;
+						SetItem->Children.Add(AttributeItem);
+					}
+					
+					AttributesItemMap.Add(AttributeName, AttributeItem);
 				}
 
 				RootItems.Add(SetItem);

@@ -7,6 +7,7 @@
 #include "SkeletonTemplateFramework/SkeletonTemplate.h"
 #include "SkeletonTemplateFramework/SkeletonTemplateNamedAttributesEditor.h"
 #include "SkeletonTemplateFramework/SkeletonTemplateNamedAttributeSetsEditor.h"
+#include "SkeletonTemplateFramework/SkeletonTemplateNamedAttributeMappingsEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonTemplateEditorToolkit"
@@ -17,14 +18,14 @@ namespace UE::Anim::STF
 	{
 		static const FName AttributesId;
 		static const FName AttributeSetsId;
-		static const FName TableViewId;
+		static const FName AttributeMappingsId;
 		static const FName DetailsId;
 	};
 }
 
 const FName UE::Anim::STF::FEditorTabs::AttributesId(TEXT("Attributes"));
 const FName UE::Anim::STF::FEditorTabs::AttributeSetsId(TEXT("AttributeSets"));
-const FName UE::Anim::STF::FEditorTabs::TableViewId(TEXT("TableView"));
+const FName UE::Anim::STF::FEditorTabs::AttributeMappingsId(TEXT("AttributeMappings"));
 const FName UE::Anim::STF::FEditorTabs::DetailsId(TEXT("Details"));
 
 void FSkeletonTemplateEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
@@ -60,7 +61,7 @@ void FSkeletonTemplateEditorToolkit::InitEditor(const TArray<UObject*>& InObject
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(0.5f)
-				->AddTab(FEditorTabs::TableViewId, ETabState::OpenedTab)
+				->AddTab(FEditorTabs::AttributeMappingsId, ETabState::OpenedTab)
 			)
 			->Split
 			(
@@ -94,10 +95,11 @@ void FSkeletonTemplateEditorToolkit::RegisterTabSpawners(const TSharedRef<class 
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	
-	InTabManager->RegisterTabSpawner(FEditorTabs::TableViewId, FOnSpawnTab::CreateSP(this, &FSkeletonTemplateEditorToolkit::SpawnTabTableView))
-		.SetDisplayName(LOCTEXT("TableViewTabMenu_Description", "Table View"))
-		.SetTooltipText(LOCTEXT("TableViewTabMenu_ToolTip", "Shows the table view panel"))
-		.SetGroup(WorkspaceMenuCategoryRef);
+	InTabManager->RegisterTabSpawner(FEditorTabs::AttributeMappingsId, FOnSpawnTab::CreateSP(this, &FSkeletonTemplateEditorToolkit::SpawnTabAttributeMappings))
+		.SetDisplayName(LOCTEXT("AttributeMappingsTabMenu_Description", "Attribute Mappings"))
+		.SetTooltipText(LOCTEXT("AttributeMappingsTabMenu_Description", "Shows the attribute mappings view panel"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(FEditorTabs::DetailsId, FOnSpawnTab::CreateSP(this, &FSkeletonTemplateEditorToolkit::SpawnTabDetails))
 		.SetDisplayName(LOCTEXT("DetailsTabMenu_Description", "Details"))
@@ -113,7 +115,8 @@ void FSkeletonTemplateEditorToolkit::UnregisterTabSpawners(const TSharedRef<clas
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
 	InTabManager->UnregisterTabSpawner(FEditorTabs::AttributesId);
-	InTabManager->UnregisterTabSpawner(FEditorTabs::TableViewId);
+	InTabManager->UnregisterTabSpawner(FEditorTabs::AttributeSetsId);
+	InTabManager->UnregisterTabSpawner(FEditorTabs::AttributeMappingsId);
 	InTabManager->UnregisterTabSpawner(FEditorTabs::DetailsId);
 }
 
@@ -137,6 +140,18 @@ FLinearColor FSkeletonTemplateEditorToolkit::GetWorldCentricTabColorScale() cons
 	return FLinearColor::White;
 }
 
+void FSkeletonTemplateEditorToolkit::SetDetailsObject(TObjectPtr<UObject> InObject)
+{
+	if (InObject)
+	{
+		DetailsView->SetObjects(TArray{ InObject });
+	}
+	else
+	{
+		DetailsView->SetObjects(TArray<TObjectPtr<UObject>>{ SkeletonTemplate });
+	}
+}
+
 TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabAttributes(const FSpawnTabArgs& Args)
 {
 	return SNew(SDockTab)
@@ -150,12 +165,22 @@ TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabAttributeSets(const
 	return SNew(SDockTab)
 		[
 			SAssignNew(AttributeSetsTreeView, UE::Anim::STF::SAttributeSetsTreeView, SkeletonTemplate)
+				.OnNamedAttributeSetsChanged_Lambda([this]()
+				{
+					if (AttributeMappingsTreeView)
+					{
+						AttributeMappingsTreeView->OnNamedAttributeSetsChanged();
+					}
+				})
 		];
 }
 
-TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabTableView(const FSpawnTabArgs& Args)
+TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabAttributeMappings(const FSpawnTabArgs& Args)
 {
-	return SNew(SDockTab);
+	return SNew(SDockTab)
+		[
+			SAssignNew(AttributeMappingsTreeView, UE::Anim::STF::SAttributeMappingsTreeView, SkeletonTemplate, this)
+		];
 }
 
 TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabDetails(const FSpawnTabArgs& Args)
@@ -164,6 +189,11 @@ TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabDetails(const FSpaw
 	
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bShowObjectLabel = false;
+	DetailsViewArgs.bAllowFavoriteSystem = false;
 	
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->SetObjects(TArray<UObject*>{ SkeletonTemplate });

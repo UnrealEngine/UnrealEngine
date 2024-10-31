@@ -66,10 +66,10 @@ namespace UE::Anim::STF
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FNamedElementDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FNamedElementDragDropOp> New(TWeakPtr<SAttributesTreeView::FTreeItem> InElement);
+		static TSharedRef<FNamedElementDragDropOp> New(const FName InNamedAttribute);
 
 		TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
-		TWeakPtr<SAttributesTreeView::FTreeItem> Element;
+		FName NamedAttribute;
 	};
 }
