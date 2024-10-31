@@ -94,7 +94,7 @@ protected:
 	/**
 	* Serializes a single object
 	*/
-	COREUOBJECT_API void SerializeObject(UObject* ObjectToSerialize);
+	COREUOBJECT_API virtual void SerializeObject(UObject* ObjectToSerialize);
 
 	/** Initial object to start the reference search from */
 	UObject* SearchObject = nullptr;
