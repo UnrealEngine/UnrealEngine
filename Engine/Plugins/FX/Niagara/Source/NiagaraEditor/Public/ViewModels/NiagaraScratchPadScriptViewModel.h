@@ -85,6 +85,7 @@ public:
 	NIAGARAEDITOR_API bool HasUnappliedChanges() const;
 
 	NIAGARAEDITOR_API void ApplyChanges();
+	NIAGARAEDITOR_API void ApplyChangesAndSave();
 
 	NIAGARAEDITOR_API void DiscardChanges();
 

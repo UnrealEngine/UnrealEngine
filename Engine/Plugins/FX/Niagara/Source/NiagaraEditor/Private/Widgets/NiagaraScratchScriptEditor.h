@@ -71,7 +71,12 @@ private:
 	FReply OnApplyButtonClicked()
 	{
 		ScriptViewModel.Pin()->ApplyChanges();
+		return FReply::Handled();
+	}
 
+	FReply OnApplyAndSaveButtonClicked()
+	{
+		ScriptViewModel.Pin()->ApplyChangesAndSave();
 		return FReply::Handled();
 	}
 

@@ -12,6 +12,7 @@
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "FileHelpers.h"
 #include "ScopedTransaction.h"
 #include "Framework/Commands/UICommandList.h"
 
@@ -259,6 +260,15 @@ void FNiagaraScratchPadScriptViewModel::ApplyChanges()
 	TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel = StaticCastSharedRef<FNiagaraScratchPadScriptViewModel>(ViewModel);
 	OnHasUnappliedChangesChangedDelegate.Broadcast();
 	OnChangesAppliedDelegate.Broadcast(ScratchPadScriptViewModel);
+}
+
+void FNiagaraScratchPadScriptViewModel::ApplyChangesAndSave()
+{
+	ApplyChanges();
+
+	const bool bCheckDirty = false;
+	const bool bPromptToSave = false;
+	FEditorFileUtils::PromptForCheckoutAndSave({ OriginalScript->GetPackage() }, bCheckDirty, bPromptToSave);
 }
 
 void FNiagaraScratchPadScriptViewModel::DiscardChanges()

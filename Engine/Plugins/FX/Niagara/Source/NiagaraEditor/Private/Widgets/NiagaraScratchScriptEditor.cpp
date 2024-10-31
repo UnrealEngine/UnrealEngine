@@ -55,6 +55,36 @@ void SNiagaraScratchPadScriptEditor::Construct(const FArguments& InArgs, TShared
 					]
 				]
 				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 3.0f, 5.0f, 3.0f)
+				[
+					SNew(SButton)
+					.OnClicked(this, &SNiagaraScratchPadScriptEditor::OnApplyAndSaveButtonClicked)
+					.ToolTipText(LOCTEXT("ApplyAndSaveButtonToolTip", "Apply the current changes to this script and save.  This will update the selection stack UI and compile neccessary scripts."))
+					.IsEnabled(this, &SNiagaraScratchPadScriptEditor::GetApplyButtonIsEnabled)
+					.ContentPadding(FMargin(3.0f, 0.0f))
+					.Content()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f, 2.0f, 2.0f, 2.0f)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("AssetEditor.Apply"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(2.0f, 2.0f, 2.0f, 3.0f)
+						[
+							SNew(STextBlock)
+							.TextStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.ScratchPad.EditorHeaderText")
+							.Text(LOCTEXT("ApplyAndSaveButtonLabel", "Apply & Save"))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				.Padding(5, 0, 2, 0)
 				.AutoWidth()
