@@ -2611,9 +2611,7 @@ public:
 	{
 		if (InControlElement && bUsePreferredEulerAngles)
 		{
-			{
-				return InControlElement->Settings.bUsePreferredRotationOrder;
-			}
+			return InControlElement->Settings.bUsePreferredRotationOrder;
 		}
 		return false;
 	}
@@ -2622,9 +2620,7 @@ public:
 	{
 		if (InControlElement)
 		{
-			{
-				InControlElement->Settings.bUsePreferredRotationOrder = bVal;
-			}
+			InControlElement->Settings.bUsePreferredRotationOrder = bVal;
 		}
 	}
 
