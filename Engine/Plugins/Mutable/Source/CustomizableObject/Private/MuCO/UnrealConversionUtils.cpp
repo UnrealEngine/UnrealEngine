@@ -15,6 +15,13 @@
 
 class USkeleton;
 
+TAutoConsoleVariable<int32> CVarMutableInitSkinWightProfileData(
+	TEXT("mutable.InitSkinWeightProfileData"),
+	1,
+	TEXT("0 - Do not initialize SkinWeightProfilesData buffer by default")
+	TEXT("1 - Initialize on streamable SkeletalMeshes")
+	TEXT("2 - Initialize on all generated SkeletalMeshes"));
+
 namespace UnrealConversionUtils
 {
 	// Hidden functions only used internally to aid other functions
@@ -459,6 +466,18 @@ namespace UnrealConversionUtils
 		FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, IndexCount * ElementSize);
 
 		return true;
+	}
+
+
+	void InitSkinWeightProfilesData(FSkeletalMeshLODRenderData& LODResource, bool bIsStreamableMesh)
+	{
+		const int32 InitProfileDataMode = CVarMutableInitSkinWightProfileData.GetValueOnAnyThread();
+		const bool bInitSkinWeightProfilesData = (InitProfileDataMode == 1 && bIsStreamableMesh) || InitProfileDataMode == 2;
+
+		if (bInitSkinWeightProfilesData)
+		{
+			LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
+		}
 	}
 
 

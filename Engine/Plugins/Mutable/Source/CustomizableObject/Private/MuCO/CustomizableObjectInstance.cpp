@@ -5129,6 +5129,8 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 			LOD.FirstBoneMap,
 			MeshSurfacesMetadata);
 
+		UnrealConversionUtils::InitSkinWeightProfilesData(LODResource, OperationData->bStreamMeshLODs);
+
 		if (LODResource.bStreamedDataInlined) // Non-streamable LOD
 		{
 			// Copy Vertices

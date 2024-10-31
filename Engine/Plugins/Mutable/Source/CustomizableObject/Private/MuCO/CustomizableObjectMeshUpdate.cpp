@@ -273,6 +273,13 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 			return;
 		}
 
+		if (MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0)
+		{
+			check(false);
+			Abort();
+			return;
+		}
+
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
 		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh, true);
 		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh);
@@ -281,6 +288,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 		// SkinWeightProfilesData
 		// MorphTargets (MorphTargetVertexInfoBuffers)
 		// Clothing (ClothVertexBuffer)
+		UnrealConversionUtils::InitSkinWeightProfilesData(LODResource, true /* bIsStreamableMesh */);
 
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 	}

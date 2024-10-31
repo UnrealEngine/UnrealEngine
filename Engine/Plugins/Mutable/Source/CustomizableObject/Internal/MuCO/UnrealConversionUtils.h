@@ -91,6 +91,17 @@ namespace UnrealConversionUtils
 	
 
 	/**
+	 *Initializes the LODResource's SkinWeightProfilesData buffer.
+	 * @param LODResource - LODRenderData to be updated.
+	 * @param bIsStreamableMesh - If StreamMeshLODs is enabled for the outer SkeletalMesh.
+	 */
+	void InitSkinWeightProfilesData(
+		FSkeletalMeshLODRenderData& LODResource,
+		bool bIsStreamableMesh
+	);
+
+
+	/**
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
 	 * @param LODResource - LODRenderData to be updated.
 	 * @param InProfileName - Name of the profile to generate.
