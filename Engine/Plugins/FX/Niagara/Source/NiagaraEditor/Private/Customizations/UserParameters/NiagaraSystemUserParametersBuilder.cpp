@@ -327,7 +327,7 @@ FReply FNiagaraSystemUserParameterBuilder::SummonHierarchyEditor() const
 	return FReply::Unhandled();
 }
 
-void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserParameter) const
+void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserParameter)
 {
 	FScopedTransaction Transaction(LOCTEXT("DeleteParameterTransaction", "Deleted user parameter"));
 	System->Modify();
@@ -339,6 +339,10 @@ void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserPa
 
 	Cast<UNiagaraSystemEditorData>(System->GetEditorData())->UserParameterHierarchy->Modify();
 	System->HandleVariableRemoved(UserParameter, true);
+
+	UserParamToWidgetMap.Empty();
+	
+	Rebuild();
 }
 
 TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::CreateUserParameterNameWidget(FNiagaraVariable UserParameter)

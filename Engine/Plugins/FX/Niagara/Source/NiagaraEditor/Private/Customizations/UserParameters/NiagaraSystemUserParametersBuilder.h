@@ -44,7 +44,7 @@ private:
 	void AddParameter(FNiagaraVariable NewParameter) const;
 	void OnParameterAdded(FNiagaraVariable UserParameter);
 	bool OnAllowMakeType(const FNiagaraTypeDefinition& InType) const;
-	void DeleteParameter(FNiagaraVariable UserParameter) const;
+	void DeleteParameter(FNiagaraVariable UserParameter);
 
 	virtual TSharedRef<SWidget> CreateUserParameterNameWidget(FNiagaraVariable UserParameter) override;
 	
