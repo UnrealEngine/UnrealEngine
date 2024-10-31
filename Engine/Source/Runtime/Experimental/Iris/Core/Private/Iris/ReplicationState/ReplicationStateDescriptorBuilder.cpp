@@ -356,7 +356,7 @@ private:
 	EReplicationStateTraits BuildReplicationStateTraits(const FBuilderContext& Context) const;
 
 	static FRepTag GetRepTagFromProperty(const FMemberCacheEntry& MemberCacheEntry, const FMemberProperty& Property);
-
+	static uint32 GetRepIndexCount(const TConstArrayView<FMemberProperty>& Members);
 	void FinalizeDescriptor(FReplicationStateDescriptor* Descriptor, FBuilderContext& Context) const;
 
 	TRefCountPtr<const FReplicationStateDescriptor> GetDescriptorForStructProperty(const FMemberProperty& MemberProperty, FReplicationStateDescriptorRegistry* DescriptorRegistry) const;
@@ -1253,12 +1253,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberLifetimeConditionDes
 
 void FPropertyReplicationStateDescriptorBuilder::BuildMemberRepIndexToMemberDescriptors(FReplicationStateMemberRepIndexToMemberIndexDescriptor* MemberRepIndexToMemberIndexDescriptors, FReplicationStateDescriptor* Descriptor) const
 {
-	uint16 MaxRepIndex = 0;
-	for (const FMemberProperty& Member : Members)
-	{
-		MaxRepIndex = FPlatformMath::Max(MaxRepIndex, Member.Property->RepIndex);
-	}
-	const uint32 RepIndexCount = static_cast<uint32>(MaxRepIndex) + 1U;
+	const uint32 RepIndexCount = GetRepIndexCount(MakeConstArrayView(Members));
 
 	// Faster way of setting all the MemberIndex values to InvalidEntry
 	{
@@ -1266,11 +1261,16 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberRepIndexToMemberDesc
 		FPlatformMemory::Memset(MemberRepIndexToMemberIndexDescriptors, 0xFF, RepIndexCount*sizeof(FReplicationStateMemberRepIndexToMemberIndexDescriptor));
 	}
 
+	const FProperty* LastProperty = nullptr;
+	uint16 ArrayIndex = 0;
 	for (const FMemberProperty& Info : Members)
 	{
+		ArrayIndex = (LastProperty && Info.Property == LastProperty ? uint16(ArrayIndex + 1) : uint16(0));
+		LastProperty = Info.Property;
+		CA_ASSUME(Info.Property != nullptr);
 
 		const SIZE_T MemberIndex = &Info - Members.GetData();
-		const uint16 RepIndex = Info.Property->RepIndex;
+		const uint16 RepIndex = Info.Property->RepIndex + ArrayIndex;
 		checkSlow(RepIndex < RepIndexCount);
 		MemberRepIndexToMemberIndexDescriptors[RepIndex].MemberIndex = static_cast<uint16>(MemberIndex);
 	}
@@ -1535,6 +1535,12 @@ EReplicationStateTraits FPropertyReplicationStateDescriptorBuilder::BuildReplica
 		Traits |= EReplicationStateTraits::SupportsDeltaCompression;
 	}
 
+	// For the main replication state for functions we do EReplicationStateTraits::HasPushBasedDirtiness even though it does not have any members.
+	if (Context.MemberFunctionCache.Num() && Members.Num() == 0)
+	{
+		Traits |= EReplicationStateTraits::HasPushBasedDirtiness;
+	}
+
 	Traits |= EReplicationStateTraits::NeedsRefCount;
 
 	return Traits;
@@ -1647,12 +1653,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 	{
 		if (Members.Num() > 0)
 		{
-			uint16 MaxRepIndex = 0;
-			for (const FMemberProperty& Member : Members)
-			{
-				MaxRepIndex = FPlatformMath::Max(MaxRepIndex, Member.Property->RepIndex);
-			}
-			const uint32 RepIndexCount = static_cast<uint32>(MaxRepIndex) + 1U;
+			const uint32 RepIndexCount = GetRepIndexCount(MakeConstArrayView(Members));
 			FMemoryLayoutUtil::AddToLayout<FReplicationStateMemberRepIndexToMemberIndexDescriptor>(Layout, LayoutData.MemberRepIndexToMemberIndexDescriptorsSizeAndOffset, RepIndexCount);
 		}
 	}
@@ -2153,6 +2154,25 @@ FRepTag FPropertyReplicationStateDescriptorBuilder::GetRepTagFromProperty(const 
 #endif
 
 	return GetInvalidRepTag();
+}
+
+uint32 FPropertyReplicationStateDescriptorBuilder::GetRepIndexCount(const TConstArrayView<FMemberProperty>& Members)
+{
+	uint16 MaxRepIndex = 0;
+	{
+		const FProperty* LastProperty = nullptr;
+		uint16 ArrayIndex = 0;
+		for (const FMemberProperty& Member : Members)
+		{
+			ArrayIndex = (LastProperty && Member.Property == LastProperty ? uint16(ArrayIndex + 1) : uint16(0));
+			LastProperty = Member.Property;
+			CA_ASSUME(Member.Property != nullptr);
+			MaxRepIndex = FPlatformMath::Max(MaxRepIndex, static_cast<uint16>(Member.Property->RepIndex + ArrayIndex));
+		}
+	}
+	
+	const uint32 RepIndexCount = static_cast<uint32>(MaxRepIndex) + 1U;
+	return RepIndexCount;
 }
 
 void FPropertyReplicationStateDescriptorBuilder::GetPropertyPathName(const FProperty* Property, FString& PathName)
@@ -2686,9 +2706,11 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	{
 		FPropertyReplicationStateDescriptorBuilder::FMemberProperty MemberProperty;
 		const FProperty* Property = RepRecord.Property;
+
+		const int32 RepIndex = static_cast<int32>(Property->RepIndex);
 	
 		// If we are building a class descriptor for a single property we only include the property matching the index
-		if (bSingleProperty && ((int32)Property->RepIndex != Parameters.SinglePropertyIndex))
+		if (bSingleProperty && (RepIndex != Parameters.SinglePropertyIndex))
 		{
 			continue;
 		}

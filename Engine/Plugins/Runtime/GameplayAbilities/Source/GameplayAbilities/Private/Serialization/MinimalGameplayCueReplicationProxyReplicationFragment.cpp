@@ -49,6 +49,13 @@ FMinimalGameplayCueReplicationProxyReplicationFragment::FMinimalGameplayCueRepli
 
 		SrcReplicationState = MakeUnique<FPropertyReplicationState>(InDescriptor);
 	}
+
+#if WITH_PUSH_MODEL
+	if (EnumHasAnyFlags(InDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
+	{
+		Traits |= EReplicationFragmentTraits::HasPushBasedDirtiness;
+	}
+#endif
 	
 	if (EnumHasAnyFlags(InTraits, EReplicationFragmentTraits::CanReceive))
 	{

@@ -695,6 +695,19 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 		const uint16 ExpectedArrayIndex = (MemberIt % UTestReplicationStateDescriptor_TestClassWithCArray::ArrayElementCount);
 		UE_NET_ASSERT_EQ(MemberPropertyDescriptor.ArrayIndex, ExpectedArrayIndex);
 	}
+
+	// There should be a RepIndex per CArray element. There are two arrays with ArrayElementCount elements each.
+	UE_NET_ASSERT_EQ(uint32(Descriptor->RepIndexCount), 2U*UTestReplicationStateDescriptor_TestClassWithCArray::ArrayElementCount);
+
+	// Each rep index should point to an identical member index as the class only has C arrays
+	{
+		const FReplicationStateMemberRepIndexToMemberIndexDescriptor* RepIndexDescriptor = Descriptor->MemberRepIndexToMemberIndexDescriptors;
+		UE_NET_ASSERT_NE(RepIndexDescriptor, nullptr);
+		for (uint16 RepIndexIt = 0, RepIndexEndIt = 2*UTestReplicationStateDescriptor_TestClassWithCArray::ArrayElementCount; RepIndexIt != RepIndexEndIt; ++RepIndexIt)
+		{
+			UE_NET_ASSERT_EQ(RepIndexDescriptor[RepIndexIt].MemberIndex, RepIndexIt);
+		}
+	}
 }
 
 UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestClassWithStructWithCArray)
@@ -1184,6 +1197,61 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 	UE_NET_ASSERT_EQ(SerializerDescriptors[0].Serializer, &UE_NET_GET_SERIALIZER(FFieldPathNetSerializer));
 }
 
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithOnlyPushBasedPropertiesHasPushBasedDirtinessTrait)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithOnlyPushBasedProperties::StaticClass());
+	UE_NET_ASSERT_GE(Descriptors.Num(), 1);
+
+	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
+	{
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+	}
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithNeverReplicatePropertiesHasPushBasedDirtinessTrait)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithOnlyPropertiesThatNeverReplicates::StaticClass());
+
+	// If a descriptor is created at all it is expected to have the HasPushBasedDirtiness trait 
+	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
+	{
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+	}
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesHasPushBasedDirtinessTrait)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedProperties::StaticClass());
+	UE_NET_ASSERT_GE(Descriptors.Num(), 1);
+
+	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
+	{
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+	}
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctionsHasPushBasedDirtinessTrait)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions::StaticClass());
+	UE_NET_ASSERT_GE(Descriptors.Num(), 2);
+
+	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
+	{
+		UE_NET_ASSERT_TRUE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+	}
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedPropertiesDoesNotHavePushBasedDirtinessTrait)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedProperties::StaticClass());
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+
+	for (const FReplicationStateDescriptor* TheDescriptor : Descriptors)
+	{
+		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(TheDescriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness));
+	}
+}
+
 }
 
 // Function definitions
@@ -1418,3 +1486,76 @@ void UTestReplicationStateDescriptor_TestClassWithFieldPathProperty::GetLifetime
 	DOREPLIFETIME(ThisClass, FieldPathProperty);
 }
 
+void UTestReplicationStateDescriptor_TestClassWithOnlyPushBasedProperties::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedC, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassWithOnlyPropertiesThatNeverReplicates::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = false;
+	LifetimeParams.Condition = COND_Never;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesC, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedProperties::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedC, LifetimeParams);
+
+
+	LifetimeParams.bIsPushBased = false;
+	LifetimeParams.Condition = COND_Never;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesC, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedC, LifetimeParams);
+
+
+	LifetimeParams.bIsPushBased = false;
+	LifetimeParams.Condition = COND_Never;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNeverReplicatesC, LifetimeParams);
+}
+
+void UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions::ClientUnrealiableFunction_Implementation(int32 Param)
+{
+}
+
+void UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions::ServerReliableFunction_Implementation(int32 Param)
+{
+}
+
+void UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedProperties::GetLifetimeReplicatedProps(TArray<FLifetimeProperty> & OutLifetimeProps) const
+{
+	FDoRepLifetimeParams LifetimeParams;
+	LifetimeParams.bIsPushBased = true;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntPushBasedC, LifetimeParams);
+
+
+	LifetimeParams.bIsPushBased = false;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedA, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedB, LifetimeParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedC, LifetimeParams);
+}

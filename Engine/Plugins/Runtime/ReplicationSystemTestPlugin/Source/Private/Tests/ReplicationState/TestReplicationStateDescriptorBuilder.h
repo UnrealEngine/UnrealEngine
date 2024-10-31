@@ -749,3 +749,116 @@ public:
 	TFieldPath<FProperty> FieldPathProperty;
 };
 
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithOnlyPushBasedProperties : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedB;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedC;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithOnlyPropertiesThatNeverReplicates : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesA;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesB;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesC;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedProperties : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedB;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedC;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesA;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesB;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesC;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithPushBasedPropertiesAndNeverReplicatedPropertiesAndFunctions : public UObject
+{
+	GENERATED_BODY()
+
+protected:
+	UFUNCTION(Client, unreliable)
+	void ClientUnrealiableFunction(int32 Param);
+
+	UFUNCTION(Server, reliable)
+	void ServerReliableFunction(int32 Param);
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedB;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedC;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesA;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesB;
+
+	UPROPERTY(Replicated)
+	int32 IntNeverReplicatesC;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedProperties : public UObject
+{
+	GENERATED_BODY()
+
+private:
+	UPROPERTY(Replicated)
+	int32 IntPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedB;
+
+	UPROPERTY(Replicated)
+	int32 IntPushBasedC;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBasedA;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBasedB;
+
+	UPROPERTY(Replicated)
+	int32 IntNotPushBasedC;
+};
