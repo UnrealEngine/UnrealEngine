@@ -87,7 +87,7 @@ void FColorStructCustomization::MakeHeaderRow(TSharedRef<class IPropertyHandle>&
 	if (InStructPropertyHandle->HasMetaData("InlineColorPicker"))
 	{
 		ColorWidget = CreateInlineColorPicker(StructWeakHandlePtr);
-		ContentWidth = 384.0f;
+		ContentWidth = 492.0f;
 	}
 	else
 	{

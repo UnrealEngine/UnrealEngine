@@ -30,7 +30,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SColorBlock)
 		: _Color(FLinearColor::White)
-		, _AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.AlphaBackground"))
+		, _AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
 		, _CornerRadius(0.0f)
 		, _ColorIsHSV(false)
 		, _ShowBackgroundForAlpha(false)

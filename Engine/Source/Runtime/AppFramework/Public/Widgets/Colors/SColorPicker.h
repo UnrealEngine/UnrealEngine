@@ -267,8 +267,8 @@ private:
 	// Callback for getting the start color of a color spin box gradient.
 	APPFRAMEWORK_API FLinearColor GetGradientStartColor(EColorPickerChannels Channel) const;
 
-	// Callback for handling expansion of the 'Advanced' area.
-	APPFRAMEWORK_API void HandleAdvancedAreaExpansionChanged(bool Expanded);
+	// Callback for getting the array of colors for a color spin box gradient.
+	APPFRAMEWORK_API TArray<FLinearColor> GetGradientColors(EColorPickerChannels Channel) const;
 
 	// Callback for getting the visibility of the alpha channel portion in color blocks.
 	APPFRAMEWORK_API EVisibility HandleAlphaColorBlockVisibility() const;
