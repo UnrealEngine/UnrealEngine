@@ -1645,6 +1645,7 @@ struct alignas(16) FNiagaraGlobalParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
+	NIAGARA_API static FSHAHash GetStructHash();
 #endif
 
 	float WorldDeltaTime = 0.0f;
@@ -1665,6 +1666,7 @@ struct alignas(16) FNiagaraSystemParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
+	NIAGARA_API static FSHAHash GetStructHash();
 #endif
 
 	float EngineTimeSinceRendered = 0.0f;
@@ -1695,6 +1697,7 @@ struct alignas(16) FNiagaraOwnerParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
+	NIAGARA_API static FSHAHash GetStructHash();
 #endif
 
 	FMatrix44f	EngineLocalToWorld = FMatrix44f::Identity;
@@ -1726,6 +1729,7 @@ struct alignas(16) FNiagaraEmitterParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
+	NIAGARA_API static FSHAHash GetStructHash();
 #endif
 
 	int32 EmitterNumParticles = 0;
