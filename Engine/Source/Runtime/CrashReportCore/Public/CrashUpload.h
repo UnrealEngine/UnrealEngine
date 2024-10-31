@@ -298,7 +298,7 @@ private:
 	uint32 PayloadSize = 0;
 
 	/** Reports uploaded */
-	uint32 ReportCount;
+	uint32 ReportCount = 0;
 
 	/** Duration of compression + upload */
 	double Duration = 0.0;
