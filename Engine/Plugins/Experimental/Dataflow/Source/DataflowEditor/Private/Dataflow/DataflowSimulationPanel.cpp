@@ -167,7 +167,7 @@ FReply SDataflowSimulationPanel::OnClick_Record()
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		PreviewScene->UpdateSimulationCache();
+		PreviewScene->RecordSimulationCache();
 	}
 	return FReply::Handled();
 }

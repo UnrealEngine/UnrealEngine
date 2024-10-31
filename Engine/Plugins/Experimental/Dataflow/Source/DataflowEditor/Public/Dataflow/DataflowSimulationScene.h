@@ -42,7 +42,7 @@ public:
 	FTransform BlueprintTransform = FTransform::Identity;
 
 	/** Caching asset to be used to record the simulation  */
-	UPROPERTY(EditAnywhere, Category="Caching", DisplayName="CacheCollection")
+	UPROPERTY(EditAnywhere, Category="Caching", DisplayName="Cache Collection")
 	TObjectPtr<UChaosCacheCollection> CacheAsset = nullptr;
 
 	/** Caching params used to record the simulation */
@@ -50,7 +50,7 @@ public:
 	FDataflowPreviewCacheParams CacheParams;
 
 	/** Geometry cache asset used to extract skeletal mesh results from simulation */
-	UPROPERTY(EditAnywhere, Category = "Geometry", DisplayName="GeometryCache", meta=(EditCondition = "CacheAsset != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry", DisplayName="Geometry Cache", meta=(EditCondition = "CacheAsset != nullptr"))
 	TObjectPtr<UGeometryCache> GeometryCacheAsset = nullptr;
 
 	/** SkeletalMesh interpolated from simulation. This should match the SkeletalMesh used in GenerateSurfaceBindings node */
@@ -131,8 +131,8 @@ public:
 	/** Update Scene in response to the SceneDescription changing */
 	void SceneDescriptionPropertyChanged(const FName& PropertyName);
 
-	/** Update the simulation cache */
-	void UpdateSimulationCache();
+	/** Record the simulation cache */
+	void RecordSimulationCache();
 
 	/** Get the simulation time range */
 	const FVector2f& GetTimeRange() const {return TimeRange;}
@@ -152,6 +152,9 @@ public:
 	int32 GetPreviewLOD() const;
 
 private:
+
+	/** Update the simulation cache at some point in time (loading/recording)*/
+	void UpdateSimulationCache(float& DeltaSeconds);
 
 	/** Bind the scene selection to the components */
 	void BindSceneSelection();
@@ -180,7 +183,11 @@ private:
 	/** Handle for the delegate */
 	FDelegateHandle OnObjectsReinstancedHandle;
 
+	/** Preview LOD used in the simulation viewport */
 	int32 CurrentPreviewLOD = INDEX_NONE;
+
+	/** Boolean to check if we are recording the cache or not */
+	bool bIsRecordingCache = false;
 };
 
 

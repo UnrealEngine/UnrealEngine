@@ -73,22 +73,23 @@ struct DATAFLOWNODES_API FDataflowCollectionAddScalarVertexPropertyNode : public
 
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
 
+	
 public:
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
 	/** The name to be set as a weight map attribute. */
-	UPROPERTY(EditAnywhere, Category = "Vertex Attribute")
+	UPROPERTY(EditAnywhere, Category = "Vertex Attribute", meta = (DisplayName = "Attribute"))
 	FString Name;
 
-	UPROPERTY(meta = (DisplayName = "AttributeKey", DataflowOutput))
+	UPROPERTY(meta = (DisplayName = "AttributeKey", DataflowInput, DataflowOutput, DataflowPassthrough = "AttributeKey"))
 	FCollectionAttributeKey AttributeKey;
 
 	UPROPERTY()
 	TArray<float> VertexWeights;
 
-	UPROPERTY(EditAnywhere, Category = "Vertex Attribute")
+	UPROPERTY(EditAnywhere, Category = "Vertex Attribute", meta = (DisplayName = "Group"))
 	FScalarVertexPropertyGroup TargetGroup;
 
 	FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

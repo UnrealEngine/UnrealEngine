@@ -559,21 +559,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Only used when forcing types on connection in order to make sure the node properly refreshes the rest of its connection accordingly if there's any dependencies between their types
 	DATAFLOWCORE_API void NotifyConnectionTypeChanged(FDataflowConnection* Connection);
 
+	// returns true if the input type was changed successfully
+	DATAFLOWCORE_API bool SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference, FName NewType);
+
+	// returns true if the output type was changed successfully
+	DATAFLOWCORE_API bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType);
+
 protected:
 	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; };
 	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) { return false; }
-
-	// returns true if the input type was changed successfully
-	DATAFLOWCORE_API bool SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference, FName NewType);
 
 	template <typename T>
 	bool SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference)
 	{
 		return SetInputConcreteType(InputReference, TDataflowPolicyTypeName<T>::GetName());
 	}
-
-	// returns true if the output type was changed successfully
-	DATAFLOWCORE_API bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType);
 
 	template <typename T>
 	bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference)

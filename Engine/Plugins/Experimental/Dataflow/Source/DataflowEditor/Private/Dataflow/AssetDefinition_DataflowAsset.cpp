@@ -181,14 +181,14 @@ FAssetOpenSupport UAssetDefinition_DataflowAsset::GetAssetOpenSupport(const FAss
 
 EAssetCommandResult UAssetDefinition_DataflowAsset::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	if (bCanEditDataflow)
+	TArray<UDataflow*> DataflowObjects = OpenArgs.LoadObjects<UDataflow>();
+
+	// For now the dataflow editor only works on one asset at a time
+	ensure(DataflowObjects.Num() == 0 || DataflowObjects.Num() == 1);
+
+	if (DataflowObjects.Num() == 1)
 	{
-		TArray<UDataflow*> DataflowObjects = OpenArgs.LoadObjects<UDataflow>();
-
-		// For now the dataflow editor only works on one asset at a time
-		ensure(DataflowObjects.Num() == 0 || DataflowObjects.Num() == 1);
-
-		if (DataflowObjects.Num() == 1)
+		if (bCanEditDataflow || DataflowObjects[0]->Type == EDataflowType::Simulation)
 		{
 			UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 			UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
@@ -200,18 +200,18 @@ EAssetCommandResult UAssetDefinition_DataflowAsset::OpenAssets(const FAssetOpenA
 				return EAssetCommandResult::Handled;
 			}
 		}
-	}
-	else
-	{
-		TSharedRef<SMessageDialog> MessageDialog = SNew(SMessageDialog)
-			.Title(FText(LOCTEXT("Dataflow_OpenAssetDialog_Title", "Dataflow Asset")))
-			.Message(LOCTEXT("Dataflow_OpenAssetDialog_Text", "Dataflow assets can only be changed while editing assets using them (Cloth, Flesh, Geometry Collection, ...)"))
-			.Buttons({
-				SMessageDialog::FButton(LOCTEXT("Ok", "Ok"))
-				.SetPrimary(true)
-			});
-		MessageDialog->ShowModal();
-		return EAssetCommandResult::Handled;
+		else
+		{
+			TSharedRef<SMessageDialog> MessageDialog = SNew(SMessageDialog)
+				.Title(FText(LOCTEXT("Dataflow_OpenAssetDialog_Title", "Dataflow Asset")))
+				.Message(LOCTEXT("Dataflow_OpenAssetDialog_Text", "Dataflow assets can only be changed while editing assets using them (Cloth, Flesh, Geometry Collection, ...)"))
+				.Buttons({
+					SMessageDialog::FButton(LOCTEXT("Ok", "Ok"))
+					.SetPrimary(true)
+				});
+			MessageDialog->ShowModal();
+			return EAssetCommandResult::Handled;
+		}
 	}
 	return EAssetCommandResult::Unhandled;
 }

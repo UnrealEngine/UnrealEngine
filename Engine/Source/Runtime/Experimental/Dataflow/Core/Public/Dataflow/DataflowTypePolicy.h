@@ -16,6 +16,7 @@ struct TDataflowPolicyTypeName
 {
 };
 
+#define UE_DATAFLOW_MAKE_STRING(x) #x
 #define UE_DATAFLOW_POLICY_DECLARE_TYPENAME(TType) \
 template<> \
 struct TDataflowPolicyTypeName<TType> \
@@ -24,7 +25,15 @@ struct TDataflowPolicyTypeName<TType> \
 	{ \
 		return TEXT(#TType); \
 	} \
-};
+}; \
+template<> \
+struct TDataflowPolicyTypeName<TArray<TType>> \
+{  \
+	FORCEINLINE static const TCHAR* GetName() \
+	{ \
+		return TEXT(UE_DATAFLOW_MAKE_STRING(TArray<TType>)); \
+	} \
+}; 
 
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(bool)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(uint8)
@@ -47,6 +56,14 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector4)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector2f)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector3f)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FVector4f)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FQuat)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FQuat4f)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FLinearColor)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntPoint)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntVector3)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FIntVector4)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FRotator)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FTransform)
 
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowTransformSelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowVertexSelection)
@@ -173,11 +190,23 @@ struct FDataflowNumericTypePolicy :
 {
 };
 
-struct FDataflowVectorTypePolicy:
-	public TDataflowMultiTypePolicy<FVector2D, FVector, FVector4, FVector2f, FVector3f, FVector4f>
+struct FDataflowNumericArrayPolicy: 
+	public TDataflowMultiTypePolicy<TArray<double>, TArray<float>, TArray<int64>,
+		TArray<uint64>, TArray<int32>, TArray<uint32>, TArray<int16>, TArray<uint16>, TArray<int8>, TArray<uint8>>
 {
 };
 
+struct FDataflowVectorTypePolicy:
+	public TDataflowMultiTypePolicy<FVector2D, FVector, FVector4, FVector2f, FVector3f, FVector4f, FQuat, FQuat4f, FLinearColor, FIntPoint, FIntVector, FIntVector4, FRotator>
+{
+};
+
+struct FDataflowVectorArrayPolicy:
+	public TDataflowMultiTypePolicy<TArray<FVector2D>, TArray<FVector>, TArray<FVector4>,
+		TArray<FVector2f>, TArray<FVector3f>, TArray<FVector4f>, TArray<FQuat>, TArray<FQuat4f>,
+		TArray<FLinearColor>, TArray<FIntPoint>, TArray<FIntVector>, TArray<FIntVector4>, TArray<FRotator>>
+{
+};
 
 struct FDataflowStringTypePolicy :
 	public TDataflowMultiTypePolicy<FString, FName>
@@ -186,6 +215,11 @@ struct FDataflowStringTypePolicy :
 
 struct FDataflowSelectionTypePolicy :
 	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection>
+{
+};
+
+struct FDataflowStringArrayPolicy :
+	public TDataflowMultiTypePolicy<TArray<FString>, TArray<FName>>
 {
 };
 
@@ -209,6 +243,7 @@ struct FDataflowStringConvertibleTypePolicy : IDataflowTypePolicy
 			|| FDataflowNumericTypePolicy::SupportsTypeStatic(InType)
 			|| FDataflowVectorTypePolicy::SupportsTypeStatic(InType)
 			|| TDataflowSingleTypePolicy<bool>::SupportsTypeStatic(InType)
+			|| TDataflowSingleTypePolicy<FTransform>::SupportsTypeStatic(InType)
 			;
 	}
 
@@ -219,6 +254,7 @@ struct FDataflowStringConvertibleTypePolicy : IDataflowTypePolicy
 			|| FDataflowNumericTypePolicy::VisitPolicyByType(RequestedType, Visitor)
 			|| FDataflowVectorTypePolicy::VisitPolicyByType(RequestedType, Visitor)
 			|| TDataflowSingleTypePolicy<bool>::VisitPolicyByType(RequestedType, Visitor)
+			|| TDataflowSingleTypePolicy<FTransform>::VisitPolicyByType(RequestedType, Visitor)
 			;
 	}
 
@@ -384,6 +420,30 @@ struct FDataflowConverter<FVector4>
 		{
 			To = FVector4{ (double)From.X, (double)From.Y, (double)From.Z, (double)From.W };
 		}
+		else if constexpr (std::is_same_v<TFromType, FQuat4f> || std::is_same_v<TFromType, FQuat>)
+		{
+			To = FVector4{ (double)From.X, (double)From.Y, (double)From.Z, (double)From.W };
+		}
+		else if constexpr (std::is_same_v<TFromType, FLinearColor>)
+		{
+			To = FVector4 {(double)From.R, (double)From.G, (double)From.B, (double)From.A };
+		}
+		else if constexpr (std::is_same_v<TFromType, FIntVector3>)
+		{
+			To = FVector4 {(double)From.X, (double)From.Y, (double)From.Z, 0};
+		}
+		else if constexpr (std::is_same_v<TFromType, FIntVector4>)
+		{
+			To = FVector4 {(double)From.X, (double)From.Y, (double)From.Z, (double)From.W};
+		}
+		else if constexpr (std::is_same_v<TFromType, FIntPoint>)
+		{
+			To = FVector4 {(double)From.X, (double)From.Y, 0, 0};
+		}
+		else if constexpr (std::is_same_v<TFromType, FRotator>)
+		{
+			To = FVector4 {(double)From.Pitch, (double)From.Yaw, (double)From.Roll, 0};
+		}
 		else
 		{
 			To = From;
@@ -413,13 +473,40 @@ struct FDataflowConverter<FVector4>
 		{
 			To = FVector4f{ (float)From.X, (float)From.Y, (float)From.Z, (float)From.W };
 		}
+		else if constexpr (std::is_same_v<TToType, FQuat>)
+		{
+			To = FQuat{ From.X, From.Y, From.Z, From.W };
+		}
+		else if constexpr (std::is_same_v<TToType, FQuat4f>)
+		{
+			To = FQuat4f{ (float)From.X, (float)From.Y, (float)From.Z, (float)From.W };
+		}
+		else if constexpr (std::is_same_v<TToType, FLinearColor>)
+		{
+			To = FLinearColor{ (float)From.X, (float)From.Y, (float)From.Z, (float)From.W };
+		}
+		else if constexpr (std::is_same_v<TToType, FIntPoint>)
+		{
+			To = FIntPoint{ (int32)From.X, (int32)From.Y };
+		}
+		else if constexpr (std::is_same_v<TToType, FIntVector3>)
+		{
+			To = FIntVector3{ (int32)From.X, (int32)From.Y, (int32)From.Z };
+		}
+		else if constexpr (std::is_same_v<TToType, FIntVector4>)
+		{
+			To = FIntVector4{ (int32)From.X, (int32)From.Y, (int32)From.Z, (int32)From.W };
+		}
+		else if constexpr (std::is_same_v<TToType, FRotator>)
+		{
+			To = FRotator{ (double)From.X, (double)From.Y, (double)From.Z};
+		}
 		else
 		{
 			To = From;
 		}
 	}
 };
-
 
 template <>
 struct FDataflowConverter<FDataflowSelection>
@@ -434,5 +521,29 @@ struct FDataflowConverter<FDataflowSelection>
 	static void To(const FDataflowSelection& From, TToType& To)
 	{
 		To.Initialize(From);
+	}
+};
+
+template <typename ArrayType>
+struct FDataflowConverter<TArray<ArrayType>>
+{
+	template <typename TFromType>
+	static void From(const TFromType& From, TArray<ArrayType>& To)
+	{
+		To.SetNum(From.Num());
+		for (int32 ArrayIndex = 0; ArrayIndex < From.Num(); ++ArrayIndex)
+		{
+			FDataflowConverter<ArrayType>::From(From[ArrayIndex], To[ArrayIndex]);
+		}
+	}
+
+	template <typename TToType>
+	static void To(const TArray<ArrayType>& From, TToType& To)
+	{
+		To.SetNum(From.Num());
+		for (int32 ArrayIndex = 0; ArrayIndex < From.Num(); ++ArrayIndex)
+		{
+			FDataflowConverter<ArrayType>::To(From[ArrayIndex], To[ArrayIndex]);
+		}
 	}
 };

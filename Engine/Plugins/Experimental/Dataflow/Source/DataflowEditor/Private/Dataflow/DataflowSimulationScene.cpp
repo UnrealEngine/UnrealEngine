@@ -213,11 +213,56 @@ void FDataflowSimulationScene::CreateSimulationScene()
 	SetPreviewLOD(PreviewLOD);
 }
 
-void FDataflowSimulationScene::UpdateSimulationCache()
+void FDataflowSimulationScene::RecordSimulationCache()
 {
-	if(SimulationGenerator.IsValid())
+	if(SceneDescription->CacheParams.bAsyncCaching)
 	{
-		SimulationGenerator->RequestGeneratorAction(UE::Dataflow::EDataflowGeneratorActions::StartGenerate);
+		if(SimulationGenerator.IsValid())
+		{
+			SimulationGenerator->RequestGeneratorAction(UE::Dataflow::EDataflowGeneratorActions::StartGenerate);
+		}
+	}
+	else
+	{
+		bIsRecordingCache = true;
+        SimulationTime = TimeRange[0];
+		if(AChaosCacheManager* CacheManager = Cast<AChaosCacheManager>(RootSceneActor))
+		{
+			GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(true);
+			CacheManager->CacheMode = ECacheMode::Record;
+			CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
+			CacheManager->BeginEvaluate();
+		}
+	}
+}
+
+void FDataflowSimulationScene::UpdateSimulationCache(float& DeltaSeconds)
+{
+	if(RootSceneActor)
+	{
+		AChaosCacheManager* CacheManager = Cast<AChaosCacheManager>(RootSceneActor);
+		if(!bIsRecordingCache)
+		{
+			// Update the cached simulation at some point in time
+			CacheManager->SetStartTime(SimulationTime);
+		}
+		else
+		{
+			DeltaSeconds = 1.0f / SceneDescription->CacheParams.FrameRate;
+			SimulationTime += DeltaSeconds;
+
+			if(SimulationTime >= TimeRange[1])
+			{
+				bIsRecordingCache = false;
+				CacheManager->EndEvaluate();
+
+				GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(false);
+						
+				CacheManager->CacheMode = ECacheMode::None;
+				CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
+				CacheManager->BeginEvaluate();
+			}
+		}
 	}
 }
 
@@ -245,6 +290,7 @@ int32 FDataflowSimulationScene::GetPreviewLOD() const
 
 void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 {
+	float DeltaTime = DeltaSeconds;
 	if(const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		if (const TObjectPtr<UDataflow> DataflowGraph = EditorContent->GetDataflowAsset())
@@ -265,16 +311,14 @@ void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 		// Load the cache at some point in time
 		if(SceneDescription->CacheAsset)
 		{
-			// Update the cached simulation at some point in time
-			if(RootSceneActor)
-			{
-				Cast<AChaosCacheManager>(RootSceneActor)->SetStartTime(SimulationTime);
-			}
+			// Update the simulation cache (loading/recording)
+			UpdateSimulationCache(DeltaTime);
+			
 			// Update all the skelmesh animations at the simulation time
 			UE::Dataflow::UpdateSkeletonAnimation(PreviewActor, SimulationTime);
 		}
 	}
-	GetWorld()->Tick(ELevelTick::LEVELTICK_All, DeltaSeconds);
+	GetWorld()->Tick(ELevelTick::LEVELTICK_All, DeltaTime);
 }
 
 void FDataflowSimulationScene::AddReferencedObjects(FReferenceCollector& Collector)

@@ -116,8 +116,9 @@ FDataflowCollectionAddScalarVertexPropertyNode::FDataflowCollectionAddScalarVert
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&AttributeKey);
 	RegisterOutputConnection(&Collection, &Collection);
-	RegisterOutputConnection(&AttributeKey);
+	RegisterOutputConnection(&AttributeKey, &AttributeKey);
 }
 
 TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionAddScalarVertexPropertyNode::GetRenderParametersImpl() const
@@ -130,15 +131,25 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 {
 	using namespace UE::Dataflow;
 
+	// Get the pin value if plugged
+	FCollectionAttributeKey Key = GetValue(Context, &AttributeKey, AttributeKey);
+
+	// If nothing set used the local value
+	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
+	{
+		Key.Group = TargetGroup.Name.ToString();
+		Key.Attribute = Name;
+	}
+
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
 		// Evaluate in collection
 		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 
-		if (!Name.IsEmpty())
+		if (!Key.Attribute.IsEmpty())
 		{
-			const FName InName(Name);
-			const FName InGroup = TargetGroup.Name;
+			const FName InName(Key.Attribute);
+			const FName InGroup(Key.Group);
 			TManagedArray<float>& Scalar = InCollection.AddAttribute<float>(InName, InGroup);
 
 			const int32 MaxWeightIndex = FMath::Min(VertexWeights.Num(), Scalar.Num());
@@ -162,7 +173,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&AttributeKey))
 	{
-		SetValue(Context, FCollectionAttributeKey(Name,"Vertices"), &AttributeKey);
+		SetValue(Context, MoveTemp(Key), &AttributeKey);
 	}
 }
 
