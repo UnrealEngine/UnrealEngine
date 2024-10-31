@@ -31,9 +31,14 @@ namespace Chaos
 		FCollisionObjectQueryParams ObjectParams;
 	};
 
-	struct FOverlapQueryData
+	struct FQueryShape
 	{
 		FCollisionShape CollisionShape;
+	};
+
+	struct FOverlapQueryData
+	{
+		FQueryShape QueryShape;
 		FTransform GeomPose;
 	};
 
@@ -47,7 +52,7 @@ namespace Chaos
 	{
 		FVector Start;
 		FVector End;
-		FCollisionShape CollisionShape;
+		FQueryShape QueryShape;
 		FQuat GeomRot;
 	};
 }
