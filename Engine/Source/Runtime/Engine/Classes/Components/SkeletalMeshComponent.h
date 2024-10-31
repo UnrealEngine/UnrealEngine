@@ -336,6 +336,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Components|SkeletalMesh")
 	ENGINE_API USkeletalMesh* GetSkeletalMeshAsset() const;
 
+	/** Sets the SkeletalMeshAsset to the current SkeletalMesh. */
+	void RefreshSkeletalMeshAsset();
+
 	/** Gets the shared bone container used between all owned anim instances. Creates it on the first call. */
 	ENGINE_API TSharedPtr<struct FBoneContainer> GetSharedRequiredBones();
 

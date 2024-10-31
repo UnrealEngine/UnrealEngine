@@ -380,6 +380,15 @@ USkeletalMesh* USkeletalMeshComponent::GetSkeletalMeshAsset() const
 	return Cast<USkeletalMesh>(GetSkinnedAsset());
 }
 
+void USkeletalMeshComponent::RefreshSkeletalMeshAsset()
+{
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SkeletalMeshAsset = GetSkeletalMeshAsset();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
 TSharedPtr<FBoneContainer> USkeletalMeshComponent::GetSharedRequiredBones()
 {
 	if (!SharedRequiredBones)
@@ -480,12 +489,8 @@ void USkeletalMeshComponent::PostLoad()
 		bOverrideMinLod = true;
 	}
 
-#if WITH_EDITORONLY_DATA
 	// Update property alias
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SkeletalMeshAsset = GetSkeletalMeshAsset();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
+	RefreshSkeletalMeshAsset();
 }
 
 void USkeletalMeshComponent::PostInitProperties()
