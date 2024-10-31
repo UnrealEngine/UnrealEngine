@@ -138,7 +138,7 @@ struct MASSLOD_API FMassVisualizationChunkFragment : public FMassChunkFragment
 	GENERATED_BODY();
 
 	/**
-	 * Fetched existing chunk fragment to know if there is a possibility of a an entity that is visible
+	 * Fetched existing chunk fragment to know if there is a possibility of an entity that is visible.
 	 * In the case that there is not chunk information, we cannot assume that all entities are not visible.
 	 *
 	 * @param Context of the execution from the entity sub system
@@ -146,7 +146,8 @@ struct MASSLOD_API FMassVisualizationChunkFragment : public FMassChunkFragment
 	 */
 	static bool AreAnyEntitiesVisibleInChunk(const FMassExecutionContext& Context)
 	{
-		return Context.GetChunkFragment<FMassVisualizationChunkFragment>().AreAnyEntitiesVisible();
+		const FMassVisualizationChunkFragment* ChunkFragment = Context.GetChunkFragmentPtr<FMassVisualizationChunkFragment>();
+		return ChunkFragment == nullptr || ChunkFragment->AreAnyEntitiesVisible();
 	}
 
 	/**
