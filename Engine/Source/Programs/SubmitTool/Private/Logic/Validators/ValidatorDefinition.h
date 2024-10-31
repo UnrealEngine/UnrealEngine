@@ -292,6 +292,15 @@ struct FUBTValidatorDefinition : public FValidatorRunExecutableDefinition
 };
 
 USTRUCT()
+struct FPackageDataValidatorDefinition : public FValidatorDefinition
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FString> ExcludedExtensions;
+};
+
+USTRUCT()
 struct FVirtualizationToolDefinition : public FValidatorRunExecutableDefinition
 {
 	GENERATED_BODY()

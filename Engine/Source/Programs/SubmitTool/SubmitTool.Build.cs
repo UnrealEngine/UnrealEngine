@@ -29,7 +29,8 @@ public class SubmitTool : ModuleRules
 				"JsonUtilities",
 				"Analytics",
 				"AnalyticsET",
-				"PakFile"
+				"PakFile",
+				"Virtualization"
 			}
 		);
 

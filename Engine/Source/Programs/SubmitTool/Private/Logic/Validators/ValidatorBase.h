@@ -28,6 +28,7 @@ namespace SubmitToolParseConstants
 	const FString CustomValidator = TEXT("CustomValidator");
 	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
 	const FString PreflightValidator = TEXT("PreflightValidator");
+	const FString PackageDataValidator = TEXT("PackageDataValidator");
 	const FString InvalidateNode = TEXT("Invalidated");
 	const FString VirtualizationToolOp = TEXT("VirtualizationTool");
 };
