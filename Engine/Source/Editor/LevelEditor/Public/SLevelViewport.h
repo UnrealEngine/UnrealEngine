@@ -970,6 +970,9 @@ private:
 protected:
 	void LockActorInternal(AActor* NewActorToLock);
 
+	/** Can be overriden by derived classes to add new context objects to the new toolbar */
+	virtual void ExtendToolbarContext(FToolMenuContext& InToolMenuContext) {};
+
 public:
 	static bool GetCameraInformationFromActor(AActor* Actor, FMinimalViewInfo& out_CameraInfo);
 

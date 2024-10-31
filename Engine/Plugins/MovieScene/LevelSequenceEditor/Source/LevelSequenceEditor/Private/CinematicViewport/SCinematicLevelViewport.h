@@ -4,7 +4,10 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "LevelEditorViewport.h"
+#include "Subsystems/PanelExtensionSubsystem.h"
 
+class SFilmOverlay;
+class SFilmOverlayOptions;
 namespace ETextCommit { enum Type : int; }
 struct FOptionalSize;
 
@@ -70,6 +73,8 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FAssetEditorViewportLayout>, ParentLayout)
 		/** Ptr to this viewport's parent level editor */
 		SLATE_ARGUMENT(TWeakPtr<ILevelEditor>, ParentLevelEditor)
+
+		SLATE_ARGUMENT(TWeakPtr<SCinematicPreviewViewport>, PreviewViewport)
 	SLATE_END_ARGS()
 
 	/** Access this viewport's viewport client */
@@ -83,6 +88,13 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+
+	const TSharedPtr<SFilmOverlay>& GetOverlayWidget()
+	{
+		return OverlayWidget;
+	}
+
+	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 private:
 
 	/** Set up this viewport to operate on the specified toolkit */
@@ -170,4 +182,7 @@ private:
 
 	/** The level editor viewport client for this viewport */
 	TSharedPtr<FCinematicViewportClient> ViewportClient;
+
+	/** The overlay widget */
+	TSharedPtr<SFilmOverlay> OverlayWidget;
 };

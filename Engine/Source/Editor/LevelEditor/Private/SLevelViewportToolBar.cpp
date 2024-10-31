@@ -276,6 +276,16 @@ void SLevelViewportToolBar::Construct( const FArguments& InArgs )
 						.Visibility(ViewportRef, &SLevelViewport::GetTransformToolbarVisibility)
 					]
 					+ SHorizontalBox::Slot()
+					.Padding(ToolbarSlotPadding)
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SExtensionPanel)
+						.ExtensionPanelID("LevelViewportToolBar.RightmostExtension")
+						.ExtensionContext(ExtensionContextObject)
+					]
+					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
 					.AutoWidth()
 					.Padding(ToolbarSlotPadding)

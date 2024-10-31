@@ -2107,6 +2107,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 			ContextObject->LevelViewport = SharedThis(this);
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
+
+		ExtendToolbarContext(ViewportToolbarContext);
 	}
 
 	// clang-format off
