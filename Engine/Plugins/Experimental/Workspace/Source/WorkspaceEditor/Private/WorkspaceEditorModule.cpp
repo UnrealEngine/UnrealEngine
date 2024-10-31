@@ -150,22 +150,33 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 
 bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InWorkspaceAsset, FWorkspaceAssetRegistryExports& OutExports)
 {
-	const FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(InWorkspaceAsset.PackageName.ToString());
-	FARFilter Filter;
-	Filter.bRecursivePaths = true;
-	Filter.bIncludeOnlyOnDiskAssets = true;
-	Filter.PackagePaths.Add(*ExternalObjectsPath);
-
-	TArray<FAssetData> AssetDataEntries;
-	const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
-	AssetRegistry.GetAssets(Filter, AssetDataEntries);
-
-	for (const FAssetData& AssetDataEntry : AssetDataEntries)
+	constexpr bool bLoadAsset = false;
+	if(UWorkspace* Workspace = Cast<UWorkspace>(InWorkspaceAsset.FastGetAsset(bLoadAsset)))
 	{
-		FSoftObjectPath SoftObjectPath(AssetDataEntry.GetTagValueRef<FString>(UWorkspaceAssetEntry::ExportsAssetRegistryTag));
-		if(SoftObjectPath.IsValid())
+		for(UWorkspaceAssetEntry* WorkspaceAssetEntry : Workspace->AssetEntries)
 		{
-			OutExports.Assets.Add({SoftObjectPath});
+			OutExports.Assets.Add({WorkspaceAssetEntry->Asset.ToSoftObjectPath()});
+		}
+	}
+	else
+	{
+		const FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(InWorkspaceAsset.PackageName.ToString());
+		FARFilter Filter;
+		Filter.bRecursivePaths = true;
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		Filter.PackagePaths.Add(*ExternalObjectsPath);
+
+		TArray<FAssetData> AssetDataEntries;
+		IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		AssetRegistry.GetAssets(Filter, AssetDataEntries);
+
+		for (const FAssetData& AssetDataEntry : AssetDataEntries)
+		{
+			FSoftObjectPath SoftObjectPath(AssetDataEntry.GetTagValueRef<FString>(UWorkspaceAssetEntry::ExportsAssetRegistryTag));
+			if(SoftObjectPath.IsValid())
+			{
+				OutExports.Assets.Add({SoftObjectPath});
+			}
 		}
 	}
 
