@@ -183,6 +183,10 @@ namespace uba
 					continue;
 				if (!((CompressedObjFileHeader*)preload.objMem)->IsValid())
 				{
+					// Ok, this is backwards.. but it could be that the file on server's disk is compressed..
+					// but it is decompressed in client's cas.. in that case dir table has the size of the compressed file.. 
+					// and since detoured code will provide decompressed file it also needs to provide decompressed size
+					preload.fileInfo->size = objFileSize.QuadPart;
 					preload.event.Set();
 					continue;
 				}
@@ -290,14 +294,15 @@ namespace uba
 			}
 		}
 
-		void Wait(const StringKey& key)
+		bool Wait(const StringKey& key)
 		{
 			auto findIt = m_preloadedObjFiles.find(key);
 			if (findIt == m_preloadedObjFiles.end())
-				return;
+				return false;
 			Preload& preload = findIt->second;
 			TimerScope ts(g_stats.waitDecompress);
 			preload.event.IsSet();
+			return true;
 		}
 
 		struct Preload

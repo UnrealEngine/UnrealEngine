@@ -1785,15 +1785,21 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 	const wchar_t* originalName = nullptr;
 #endif
 
+	u64 fileSize = InvalidValue;
+
 	if (isDetouredHandle(hFile))
 	{
 		DetouredHandle& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
 		entryOffset = dh.dirTableOffset;
 
+		FileObject& fo = *dh.fileObject;
+		FileInfo& fi = *fo.fileInfo;
+		fileSize = fi.size;
+
 		if (entryOffset == ~u32(0) && trueHandle == INVALID_HANDLE_VALUE)
 		{
-			MemoryFile* mf = dh.fileObject->fileInfo->memoryFile;
+			MemoryFile* mf = fi.memoryFile;
 			UBA_ASSERTF(mf, L"GetFileInformationByHandleEx called on file %s which has no entry offset or real handle", HandleToName(hFile));
 
 			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(MEMORY) (%u) %llu (%ls)", fileInformationClass, uintptr_t(hFile), HandleToName(hFile));
@@ -1812,7 +1818,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 				auto& data = *(FILE_STANDARD_INFO*)lpFileInformation;
 				data.EndOfFile = ToLargeInteger(mf->writtenSize);
 				data.AllocationSize = ToLargeInteger(mf->committedSize);
-				data.DeletePending = dh.fileObject->deleteOnClose;
+				data.DeletePending = fo.deleteOnClose;
 				data.NumberOfLinks = 1;
 				data.Directory = false;
 				return TRUE;
@@ -1863,8 +1869,10 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		}
 		else if (fileInformationClass == FileStandardInfo)
 		{
+			if (fileSize == InvalidValue)  // Always use FileInfo size if available since file could be decompressed and then directory info is wrong
+				fileSize = entryInfo.size;
 			auto& data = *(FILE_STANDARD_INFO*)lpFileInformation;
-			data.EndOfFile = ToLargeInteger(entryInfo.size);
+			data.EndOfFile = ToLargeInteger(fileSize);
 			data.AllocationSize = ToLargeInteger(entryInfo.size);
 			data.DeletePending = false;
 			data.NumberOfLinks = 1;
@@ -2067,7 +2075,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 				return TRUE;
 			}
 		}
-		UBA_ASSERT(dh.trueHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, TC("GetFileInformationByHandle needs true handle for %ls"), HandleToName(hFile));
 		trueHandle = dh.trueHandle;
 	}
 
@@ -2358,8 +2366,10 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 	{
 		auto& dh = asDetouredHandle(hFile);
 		auto fo = dh.fileObject;
-		UBA_ASSERT(fo && fo->fileInfo->originalName);
-		const wchar_t* fileName = fo->fileInfo->originalName;
+		UBA_ASSERT(fo);
+		auto& fi = *fo->fileInfo;
+		UBA_ASSERT(fi.originalName);
+		const wchar_t* fileName = fi.originalName;
 
 		if (dwFlags == 0 || dwFlags == 2)
 		{

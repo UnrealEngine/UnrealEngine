@@ -547,7 +547,12 @@ namespace uba
 
 		virtual bool StoreFileCompressed(const StringView& fileName) const
 		{
-			return fileName.EndsWith(TC(".obj"));
+			return fileName.EndsWith(TC(".obj")); // Extra obj file for msvc
+		}
+
+		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
+		{
+			return fileName.IsEmpty() || fileName.EndsWith(TC(".o")) || fileName.EndsWith(TC(".obj"));
 		}
 	};
 

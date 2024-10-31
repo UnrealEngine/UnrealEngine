@@ -17,8 +17,6 @@ namespace uba
 		if (fileSize == 0)
 			return ToCasKey(hasher, storeCompressed);
 
-		UBA_ASSERTF(fileSize < sizeof(CompressedObjFileHeader) || !((CompressedObjFileHeader*)fileMem)->IsValid(), TC("CalculateCasKey should never run on compressed file"));
-
 		#ifndef __clang_analyzer__
 
 		if (fileSize > BufferSlotSize) // Note that when filesize is larger than BufferSlotSize the hash becomes a hash of hashes

@@ -737,7 +737,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	StringBuffer<> fileNameLower(fileName);
 	fileNameLower.MakeLower();
-	StringKey fileNameKey;
+	StringKey fileNameKey = ToStringKey(fileNameLower);
+
+	bool wasPreload = g_objFilesPreloader.Wait(fileNameKey); // Wait for on-going preload if existing
+
 
 	if (createFileName)// && (keepInMemory || canDetour))
 	{
@@ -749,7 +752,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			if ((!isWrite || TODO_DELETE_failIfNotExists) && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
 			{
 				CHECK_PATH(fileNameLower.data);
-				fileNameKey = ToStringKey(fileNameLower);
 				dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName.data, fileName.count, checkIfDir);
 
 				bool allowEarlyOut = true;
@@ -793,7 +795,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				if (allowEarlyOut && !useContent && !isWriteAttributes)
+				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload)
 				{
 					auto dh = new DetouredHandle(HandleType_File);
 					dh->fileObject = new FileObject();
@@ -899,12 +901,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	if (fileNameKey == StringKeyZero)
-	{
-		if (!keepInMemory || !isWrite) // we might get \\pipe\ here... 
-			CHECK_PATH(fileNameLower.data);
-		fileNameKey = ToStringKey(fileNameLower);
-	}
+	if (!keepInMemory || !isWrite) // we might get \\pipe\ here... 
+		CHECK_PATH(fileNameLower.data);
 
 	const wchar_t* lpFileName = fileName.data;
 	u32 closeId = 0;
@@ -933,8 +931,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	}
 	else
 	{
-		g_objFilesPreloader.Wait(fileNameKey); // Wait for on-going preload if existing
-
 		if (!info.originalName)
 			info.originalName = g_memoryBlock.Strdup(fileName.data);
 		if (isWrite)
@@ -1636,5 +1632,13 @@ BOOLEAN Detoured_RtlValidateHeap(HANDLE HeapPtr, ULONG Flags, PVOID Block)
 	//return true;
 	return True_RtlValidateHeap(HeapPtr, Flags, Block);
 }
+
+NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNICODE_STRING ntpath, PWSTR* file_part, VOID* reserved)
+{
+	auto res = True_RtlDosPathNameToNtPathName_U_WithStatus(dos_path, ntpath, file_part, reserved);
+	//DEBUG_LOG_TRUE(L"Detoured_RtlDosPathNameToNtPathName_U_WithStatus", L"-> %s", ToString(res).data);
+	return res;
+}
+
 
 #endif

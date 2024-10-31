@@ -30,7 +30,9 @@ namespace uba
 			networkBackend = &info.networkBackend;
 			networkBackendMem = new NetworkBackendMemory(info.logWriter);
 			bool ctorSuccess = true;
-			networkClient = new NetworkClient(ctorSuccess, { info.logWriter });
+			NetworkClientCreateInfo ncci(info.logWriter);
+			ncci.workerCount = Min(info.maxProcessorCount, 8u);
+			networkClient = new NetworkClient(ctorSuccess, ncci);
 			if (!ctorSuccess)
 				return false;
 
@@ -57,6 +59,7 @@ namespace uba
 				sessionClientInfo.maxProcessCount = info.maxProcessorCount;
 				sessionClientInfo.rootDir = clientRootDir.data;
 				sessionClientInfo.deleteSessionsOlderThanSeconds = 1;
+				sessionClientInfo.name.Append("Agent").AppendValue(info.index);
 
 				sessionClient = new SessionClient(sessionClientInfo);
 				sessionClient->Start();

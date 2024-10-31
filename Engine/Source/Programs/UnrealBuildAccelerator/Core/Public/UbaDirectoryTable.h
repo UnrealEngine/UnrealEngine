@@ -293,6 +293,7 @@ namespace uba
 					auto fileIt = directory->files.find(fileNameKey);
 					if (fileIt != directory->files.end())
 					{
+						UBA_ASSERT(fileIt->second != ~0u);
 						BinaryReader reader(m_memory, fileIt->second);
 						StringBuffer<> fileName;
 						reader.ReadString(fileName);
