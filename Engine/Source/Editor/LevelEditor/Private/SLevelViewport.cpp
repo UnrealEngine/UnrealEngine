@@ -104,7 +104,7 @@
 #include "EditorViewportCommands.h"
 #include "FunctionalUIScreenshotTest.h"
 #include "SkeletalRenderPublic.h"
-#include "ViewportToolbar/LevelEditorViewportToolbarSections.h"
+#include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 

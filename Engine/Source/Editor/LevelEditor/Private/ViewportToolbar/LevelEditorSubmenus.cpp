@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ViewportToolbar/LevelEditorViewportToolbarSections.h"
+#include "ViewportToolbar/LevelEditorSubmenus.h"
 
 #include "Bookmarks/BookmarkUI.h"
 #include "Bookmarks/IBookmarkTypeTools.h"

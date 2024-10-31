@@ -63,7 +63,7 @@
 #include "Styling/ToolBarStyle.h"
 #include "PlatformInfo.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "ViewportToolbar/LevelEditorViewportToolbarSections.h"
+#include "ViewportToolbar/LevelEditorSubmenus.h"
 
 FName FLevelEditorToolBar::SecondaryModeToolbarName("LevelEditor.SecondaryToolbar");
 
