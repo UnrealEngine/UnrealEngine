@@ -413,6 +413,16 @@ public:
 	}
 
 	/**
+	 * Returns the total number of bytes used by the array
+	 *
+	 * @returns Total number of bytes used by the array.
+	 */
+	FORCEINLINE int64 NumBytes() const
+	{
+		return ArrayShape.Total() * sizeof(ElementType);
+	}
+
+	/**
 	 * Returns the number of elements in a dimension.
 	 *
 	 * @returns Number of elements in array.
@@ -775,6 +785,16 @@ public:
 	FORCEINLINE int64 Num() const
 	{
 		return ArrayShape.Total();
+	}
+
+	/**
+	 * Returns the total number of bytes used by the array
+	 *
+	 * @returns Total number of bytes used by the array.
+	 */
+	FORCEINLINE int64 NumBytes() const
+	{
+		return ArrayShape.Total() * sizeof(ElementType);
 	}
 
 	/**
