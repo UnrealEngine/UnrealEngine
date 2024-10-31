@@ -64,7 +64,16 @@ namespace HordeServer.Perforce
 
 					PrintRecord<byte[]> printRecord = printRecordResponse.Data;
 
-					Uri uri = new Uri($"perforce://{cluster}{printRecord.DepotFile}");
+					Uri uri;
+					try
+					{
+						uri = new Uri($"perforce://{cluster}{printRecord.DepotFile}");
+					}
+					catch (Exception ex)
+					{
+						return BadRequest($"Unable to create URI for cluster '{cluster}', file '{printRecord.DepotFile}': {ex.Message}");
+					}
+
 					files.Add(uri, printRecord.Contents);
 				}
 			}
