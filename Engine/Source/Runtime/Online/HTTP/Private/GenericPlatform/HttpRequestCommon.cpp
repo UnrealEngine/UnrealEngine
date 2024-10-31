@@ -23,13 +23,6 @@ TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly(
 
 }
 
-TAutoConsoleVariable<bool> CVarHttpSetGeneralFailureReasonFromCommonCode(
-	TEXT("http.SetGeneralFailureReasonFromCommonCode"),
-	true,
-	TEXT("Temporary hotfixable cvar: when enabled, set general failure reason from common code instead."),
-	ECVF_SaveForNextBoot
-);
-
 FHttpRequestCommon::FHttpRequestCommon()
 	: RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
 	, ActivityTimeoutAt(0.0)
@@ -109,7 +102,7 @@ bool FHttpRequestCommon::PreCheck() const
 	return true;
 }
 
-bool FHttpRequestCommon::WillTriggerMockFailure()
+bool FHttpRequestCommon::TriggerMockFailure()
 {
 	TOptional<int32> MockResponseCode = FHttpModule::Get().GetHttpManager().GetMockFailure(GetURL());
 	if (MockResponseCode.IsSet())
@@ -125,6 +118,10 @@ bool FHttpRequestCommon::WillTriggerMockFailure()
 					RequestPtr->FinishRequestNotInHttpManager();
 				}
 			}, HttpConnectionTimeout);
+
+			// Connect timeout mocking will trigger FinishRequest after a delay, still make sure total timeout 
+			// works when mocking connect timeout
+			StartTotalTimeoutTimer();
 		}
 		else
 		{
@@ -167,11 +164,8 @@ bool FHttpRequestCommon::PreProcess()
 		return false;
 	}
 
-	if (WillTriggerMockFailure())
+	if (TriggerMockFailure())
 	{
-		// Connect timeout mocking will trigger FinishRequest after a delay, still make sure total timeout 
-		// works when mocking connect timeout
-		StartTotalTimeoutTimer();
 		return false;
 	}
 
@@ -267,36 +261,34 @@ void FHttpRequestCommon::HandleRequestSucceed(TSharedPtr<IHttpResponse> InRespon
 
 	LogResponse(InResponse);
 
-	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, true);
 	FHttpModule::Get().GetHttpManager().RecordStatTimeToConnect(ConnectTime);
+
+	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, true);
 }
 
 void FHttpRequestCommon::HandleRequestFailed(TSharedPtr<IHttpResponse> InResponse)
 {
-	if (CVarHttpSetGeneralFailureReasonFromCommonCode.GetValueOnAnyThread())
+	if (FailureReason == EHttpFailureReason::None) // Failure reason was not set by platform, will set it here
 	{
-		if (FailureReason == EHttpFailureReason::None) // Failure reason was not set by platform, will set it here
+		if (bCanceled)
 		{
-			if (bCanceled)
-			{
-				SetFailureReason(EHttpFailureReason::Cancelled);
-			}
-			else if (bTimedOut)
-			{
-				SetFailureReason(EHttpFailureReason::TimedOut);
-			}
-			else if (!bUsePlatformActivityTimeout && bActivityTimedOut)
-			{
-				SetFailureReason(EHttpFailureReason::ConnectionError);
-			}
-			else
-			{
-				SetFailureReason(EHttpFailureReason::Other);
-			}
+			SetFailureReason(EHttpFailureReason::Cancelled);
 		}
-
-		SetStatus(EHttpRequestStatus::Failed);
+		else if (bTimedOut)
+		{
+			SetFailureReason(EHttpFailureReason::TimedOut);
+		}
+		else if (!bUsePlatformActivityTimeout && bActivityTimedOut)
+		{
+			SetFailureReason(EHttpFailureReason::ConnectionError);
+		}
+		else
+		{
+			SetFailureReason(EHttpFailureReason::Other);
+		}
 	}
+
+	SetStatus(EHttpRequestStatus::Failed);
 
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, false);
 }

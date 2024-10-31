@@ -19,8 +19,6 @@
 #include <openssl/ssl.h>
 #endif
 
-extern TAutoConsoleVariable<bool> CVarHttpSetGeneralFailureReasonFromCommonCode;
-
 TAutoConsoleVariable<bool> CVarHttpCurlSetResponseCodeWhenMarkAsCompleted(
 	TEXT("http.CurlSetResponseCodeWhenMarkAsCompleted"),
 	true,
@@ -1297,78 +1295,27 @@ void FCurlHttpRequest::FinishRequest()
 			}
 		}
 
-		if (CVarHttpSetGeneralFailureReasonFromCommonCode.GetValueOnAnyThread())
+		if (bCurlRequestCompleted)
 		{
-			if (bCurlRequestCompleted)
+			switch (CurlCompletionResult)
 			{
-				switch (CurlCompletionResult)
-				{
-				case CURLE_COULDNT_CONNECT:
-				case CURLE_OPERATION_TIMEDOUT:
-				case CURLE_COULDNT_RESOLVE_PROXY:
-				case CURLE_COULDNT_RESOLVE_HOST:
-				case CURLE_SSL_CONNECT_ERROR:
+			case CURLE_COULDNT_CONNECT:
+			case CURLE_OPERATION_TIMEDOUT:
+			case CURLE_COULDNT_RESOLVE_PROXY:
+			case CURLE_COULDNT_RESOLVE_HOST:
+			case CURLE_SSL_CONNECT_ERROR:
 #if WITH_CURL_XCURL
-				case CURLE_SEND_ERROR:
+			case CURLE_SEND_ERROR:
 #endif
-					// report these as connection errors (safe to retry)
-					SetFailureReason(EHttpFailureReason::ConnectionError);
-					break;
-				default:
-					break;
-				}
-			}
-
-			HandleRequestFailed(Response);
-		}
-		else
-		{
-			SetStatus(EHttpRequestStatus::Failed);
-
-			// Mark last request attempt as completed but failed
-			if (bCanceled)
-			{
-				SetFailureReason(EHttpFailureReason::Cancelled);
-			}
-			else if (bTimedOut)
-			{
-				SetFailureReason(EHttpFailureReason::TimedOut);
-			}
-			else if (bActivityTimedOut)
-			{
+				// report these as connection errors (safe to retry)
 				SetFailureReason(EHttpFailureReason::ConnectionError);
+				break;
+			default:
+				break;
 			}
-			else if (bCurlRequestCompleted)
-			{
-				switch (CurlCompletionResult)
-				{
-				case CURLE_COULDNT_CONNECT:
-				case CURLE_OPERATION_TIMEDOUT:
-				case CURLE_COULDNT_RESOLVE_PROXY:
-				case CURLE_COULDNT_RESOLVE_HOST:
-				case CURLE_SSL_CONNECT_ERROR:
-	#if WITH_CURL_XCURL
-				case CURLE_SEND_ERROR:
-	#endif
-					// report these as connection errors (safe to retry)
-					SetFailureReason(EHttpFailureReason::ConnectionError);
-					break;
-				default:
-					SetFailureReason(EHttpFailureReason::Other);
-				}
-			}
-			else
-			{
-				SetFailureReason(EHttpFailureReason::Other);
-			}
-
-			// Call delegate with failure
-			OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), Response, false);
-
-			//Delegate needs to know about the errors -- so clear out Response (since connection failed) afterwards...
-			ResponseCommon = nullptr;
-			TotalBytesRead = 0;
 		}
+
+		HandleRequestFailed(Response);
 	}
 }
 

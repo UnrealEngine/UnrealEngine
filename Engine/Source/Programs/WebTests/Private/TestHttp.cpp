@@ -432,6 +432,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error throu
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
 		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, ExpectedTimeoutDuration, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
+		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
 	});
 	HttpRequest->ProcessRequest();
 }
@@ -447,7 +448,90 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock response failure throu
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 503);
+		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
 	});
+	HttpRequest->ProcessRequest();
+}
+
+// Test the cases when http request wasn't added into http manager and completed, but user code reset the HttpRequest 
+// in the complete callback, so it will be destroyed because that's the only reference. 
+// Verify there is no more access from http code after the complete callback in such scenarios(FinishRequestNotInHttpManager)
+class FEarlyCompleteHttpFixture : public FWaitUntilCompleteHttpFixture
+{
+public:
+	~FEarlyCompleteHttpFixture()
+	{
+		while (HttpRequest.IsValid())
+		{
+			TickHttpManager();
+		}
+	}
+
+	TSharedPtr<IHttpRequest> HttpRequest;
+};
+
+TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during complete callback for mock failures", HTTP_TAG)
+{
+	// When use retry manager, the request adapter will keep the shared ptr of the request impl, which can't reproduce the deletion
+	if (bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	CVarHttpUrlPatternsToMockFailure->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
+
+	HttpRequest = CreateRequest();
+
+	SECTION("For mock failure with status code")
+	{
+		HttpRequest->SetURL(TEXT("https://www.unrealengine.com/"));
+	}
+	SECTION("For mock failure with connection error")
+	{
+		HttpModule->HttpConnectionTimeout = 2.0f;
+		HttpRequest->SetURL(TEXT("https://www.epicgames.com/"));
+	}
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr InHttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+		HttpRequest.Reset();
+	});
+
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during complete callback in pre process phase", HTTP_TAG)
+{
+	// When use retry manager, the request adapter will keep the shared ptr of the request impl, which can't reproduce the deletion
+	if (bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	HttpRequest = CreateRequest();
+
+	SECTION("For pre check failure when verb was set to empty")
+	{
+		HttpRequest->SetURL(TEXT("https://www.unrealengine.com/"));
+		HttpRequest->SetVerb(TEXT(""));
+	}
+	SECTION("For setup failure")
+	{
+		FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadNonExist.dat");
+		HttpRequest->SetURL(UrlStreamUpload());
+		HttpRequest->SetVerb(TEXT("PUT"));
+		HttpRequest->SetHeader(TEXT("Content-Disposition"), TEXT("attachment;filename=TestStreamUploadNonExist.dat"));
+		HttpRequest->SetContentAsStreamedFile(Filename);
+	}
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr InHttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		HttpRequest.Reset();
+	});
+
 	HttpRequest->ProcessRequest();
 }
 
@@ -1194,6 +1278,24 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from file
 		CHECK(bSucceeded);
 		CHECK(HttpResponse->GetResponseCode() == 200);
 		IFileManager::Get().Delete(*Filename);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from invalid file by PUT will fail", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadNonExist.dat");
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlStreamUpload());
+	HttpRequest->SetVerb(TEXT("PUT"));
+	HttpRequest->SetHeader(TEXT("Content-Disposition"), TEXT("attachment;filename=TestStreamUploadNonExist.dat"));
+	HttpRequest->SetContentAsStreamedFile(Filename);
+	HttpRequest->OnProcessRequestComplete().BindLambda([Filename](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(!bSucceeded);
+		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Other);
+		CHECK(!HttpResponse);
 	});
 	HttpRequest->ProcessRequest();
 }

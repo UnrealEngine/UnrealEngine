@@ -11,8 +11,6 @@
 #include "Misc/App.h"
 #include "Misc/Base64.h"
 
-extern TAutoConsoleVariable<bool> CVarHttpSetGeneralFailureReasonFromCommonCode;
-
 /**
  * Class to hold data from delegate implementation notifications.
  */
@@ -888,15 +886,7 @@ void FAppleHttpRequest::FinishRequest()
 			ResponseCommon = nullptr;
 		}
 
-		if (CVarHttpSetGeneralFailureReasonFromCommonCode.GetValueOnAnyThread())
-		{
-			HandleRequestFailed(ResponseCommon);
-		}
-		else
-		{
-			SetStatus(EHttpRequestStatus::Failed);
-			OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), ResponseCommon, bSucceeded);
-		}
+		HandleRequestFailed(ResponseCommon);
 	}
 }
 
