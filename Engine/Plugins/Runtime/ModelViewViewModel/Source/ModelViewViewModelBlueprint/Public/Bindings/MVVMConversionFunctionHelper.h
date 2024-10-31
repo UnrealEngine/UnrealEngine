@@ -125,7 +125,9 @@ namespace UE::MVVM::ConversionFunctionHelper
 	/** Is the node an async node. */
 	MODELVIEWVIEWMODELBLUEPRINT_API bool IsAsyncNode(const TSubclassOf<UK2Node> Node);
 
+	UE_DEPRECATED(5.6, "This function is deprecated and will always return false.")
 	MODELVIEWVIEWMODELBLUEPRINT_API bool IsNodeMarkedToKeepConnections(const UK2Node* Node);
+	UE_DEPRECATED(5.6, "This function is deprecated and is not taken into consideration anymore.")
 	MODELVIEWVIEWMODELBLUEPRINT_API void MarkNodeToKeepConnections(const UK2Node* Node);
 
 } //namespace

@@ -335,8 +335,6 @@ UEdGraph* UMVVMBlueprintViewCondition::CreateWrapperGraphInternal()
 
 	UMVVMK2Node_IsConditionValid* BranchNode = Cast<UMVVMK2Node_IsConditionValid>(UE::MVVM::ConversionFunctionHelper::InsertEarlyExitBranchNode(CreateSetterGraphResult.GetValue().NewGraph, UMVVMK2Node_IsConditionValid::StaticClass()));
 
-	UE::MVVM::ConversionFunctionHelper::MarkNodeToKeepConnections(BranchNode);
-
 	const UEdGraphSchema* GraphSchema = GetDefault<UMVVMConversionFunctionGraphSchema>();
 	{
 		GraphSchema->TrySetDefaultValue(*BranchNode->GetOperationPin(), UEnum::GetValueAsString(ConditionOperation));
