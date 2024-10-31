@@ -21,7 +21,7 @@ enum class EMassLookAtMode : uint8
 	LookAtEntity,
 };
 
-/** Gifferent gaze modes applied on top of the look at mode. */
+/** Different gaze modes applied on top of the look at mode. */
 UENUM()
 enum class EMassLookAtGazeMode : uint8
 {
