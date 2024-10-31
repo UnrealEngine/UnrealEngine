@@ -8,47 +8,39 @@ using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
 
-namespace Horde.Commands
+namespace HordeCmd.Commands.Tools;
+
+[Command("tool", "upload", "Uploads a tool from a local directory")]
+class ToolUpload(IHordeClient hordeClient, HttpStorageClient storageClient) : Command
 {
-	[Command("tool", "upload", "Uploads a tool from a local directory")]
-	class ToolUpload : Command
+	[CommandLine("-Id=", Required = true)]
+	[Description("Identifier for the tool to upload")]
+	public ToolId ToolId { get; set; }
+	
+	[CommandLine("-Version=")]
+	[Description("Optional version number for the new upload")]
+	public string? Version { get; set; }
+	
+	[CommandLine("-InputDir=", Required = true)]
+	[Description("Directory containing files to upload for the tool")]
+	public DirectoryReference InputDir { get; set; } = null!;
+	
+	/// <inheritdoc/>
+	public override async Task<int> ExecuteAsync(ILogger logger)
 	{
-		[CommandLine("-Id=")]
-		[Description("Identifier for the tool to upload")]
-		public ToolId ToolId { get; set; }
-
-		[CommandLine("-Version=")]
-		[Description("Optional version number for the new upload")]
-		public string? Version { get; set; }
-
-		[CommandLine("-InputDir=")]
-		[Description("Directory containing files to upload for the tool")]
-		public DirectoryReference InputDir { get; set; } = null!;
-
-		readonly HordeHttpClient _hordeHttpClient;
-		readonly HttpStorageClient _storageClient;
-
-		public ToolUpload(HordeHttpClient httpClient, HttpStorageClient storageClient)
+		IStorageNamespace storageNamespace = storageClient.GetNamespaceWithPath($"api/v1/tools/{ToolId}");
+		
+		IHashedBlobRef<DirectoryNode> target;
+		await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())
 		{
-			_hordeHttpClient = httpClient;
-			_storageClient = storageClient;
+			target = await writer.WriteFilesAsync(InputDir);
 		}
-
-		/// <inheritdoc/>
-		public override async Task<int> ExecuteAsync(ILogger logger)
-		{
-			IStorageNamespace storageNamespace = _storageClient.GetNamespaceWithPath($"api/v1/tools/{ToolId}");
-
-			IHashedBlobRef<DirectoryNode> target;
-			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())
-			{
-				target = await writer.WriteFilesAsync(InputDir);
-			}
-
-			ToolDeploymentId deploymentId = await _hordeHttpClient.CreateToolDeploymentAsync(ToolId, Version, null, null, target.GetRefValue());
-			logger.LogInformation("Created deployment {DeploymentId}", deploymentId);
-
-			return 0;
-		}
+		
+		using HordeHttpClient httpClient = hordeClient.CreateHttpClient();
+		logger.LogInformation("Horde server URL {ServerUrl}", httpClient.BaseUrl);
+		ToolDeploymentId deploymentId = await httpClient.CreateToolDeploymentAsync(ToolId, Version, null, null, target.GetRefValue());
+		logger.LogInformation("Created deployment {DeploymentId}", deploymentId);
+		
+		return 0;
 	}
 }

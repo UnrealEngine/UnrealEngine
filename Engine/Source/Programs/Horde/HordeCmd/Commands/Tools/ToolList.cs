@@ -5,27 +5,25 @@ using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
 
-namespace Horde.Commands
+namespace HordeCmd.Commands.Tools;
+
+[Command("tool", "list", "List all tools available for download")]
+class ToolList(IHordeClient hordeClient) : Command
 {
-	[Command("tool", "list", "List all tools available for download")]
-	class ToolList : Command
+	/// <inheritdoc/>
+	public override async Task<int> ExecuteAsync(ILogger logger)
 	{
-		readonly HordeHttpClient _hordeHttpClient;
-
-		public ToolList(HordeHttpClient httpClient)
+		using HordeHttpClient httpClient = hordeClient.CreateHttpClient();
+		logger.LogInformation("Horde server URL {ServerUrl}", httpClient.BaseUrl);
+		GetToolsSummaryResponse response = await httpClient.GetToolsAsync();
+		
+		logger.LogInformation("  ---------------------------------------------------------------------------------------------");
+		logger.LogInformation("  {ToolId,-30} {Deployment,-30} {Version,-15}", "ID", "DeploymentId", "Version");
+		logger.LogInformation("  ---------------------------------------------------------------------------------------------");
+		foreach (GetToolSummaryResponse tool in response.Tools)
 		{
-			_hordeHttpClient = httpClient;
+			logger.LogInformation("  {ToolId,-30} {Deployment,-30} {Version,-15}", tool.Id, tool.DeploymentId, tool.Version);
 		}
-
-		/// <inheritdoc/>
-		public override async Task<int> ExecuteAsync(ILogger logger)
-		{
-			GetToolsSummaryResponse response = await _hordeHttpClient.GetToolsAsync();
-			foreach (GetToolSummaryResponse tool in response.Tools)
-			{
-				logger.LogInformation("  {ToolId,-30} {Deployment,-30} {Version,-15}", tool.Id, tool.DeploymentId, tool.Version);
-			}
-			return 0;
-		}
+		return 0;
 	}
 }
