@@ -806,6 +806,11 @@ struct FMassInstancedStaticMeshInfoArrayViewAccessDetector
 		return InstancedStaticMeshInfos.IsValidIndex(Index);
 	}
 
+	int32 Num() const
+	{
+		return InstancedStaticMeshInfos.Num();
+	}
+
 private:
 	TArrayView<FMassInstancedStaticMeshInfo> InstancedStaticMeshInfos;
 	const FRWRecursiveAccessDetector* AccessDetector;

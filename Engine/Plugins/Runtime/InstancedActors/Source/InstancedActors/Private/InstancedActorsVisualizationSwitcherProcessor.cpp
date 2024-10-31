@@ -64,7 +64,9 @@ void UInstancedActorsVisualizationSwitcherProcessor::SwitchEntityMeshDesc(FMassI
 		// and 'forget' about it.
 		if (RepresentationFragment.PrevRepresentation == EMassRepresentationType::StaticMeshInstance)
 		{
-			if (RepresentationFragment.StaticMeshDescHandle.IsValid())
+			if (ensureMsgf(RepresentationFragment.StaticMeshDescHandle.IsValid(), TEXT("Switching visualization while StaticMeshDescHandle is invalid"))
+				&& ensureMsgf(ISMInfosView.IsValidIndex(RepresentationFragment.StaticMeshDescHandle.ToIndex()), TEXT("Switching visualization while StaticMeshDescHandle is not a valid ISMInfo index, %d out of %d")
+					, RepresentationFragment.StaticMeshDescHandle.ToIndex(), ISMInfosView.Num()))
 			{
 				FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[RepresentationFragment.StaticMeshDescHandle.ToIndex()];
 
