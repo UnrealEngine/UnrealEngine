@@ -16,6 +16,7 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "ProfilingDebugging/StallDetector.h"
 
 
@@ -450,7 +451,7 @@ void FShaderCompileThreadRunnable::PushCompletedJobsToManager()
 			const double ElapsedTime = FPlatformTime::Seconds() - CurrentWorkerInfo.StartTime;
 
 			Manager->WorkersBusyTime += ElapsedTime;
-			COOK_STAT(ShaderCompilerCookStats::AsyncCompileTimeSec += ElapsedTime);
+			COOK_STAT(AtomicDoubleFetchAdd(ShaderCompilerCookStats::AsyncCompileTimeSec, ElapsedTime, std::memory_order_relaxed));
 
 
 			CurrentWorkerInfo.FinishTime = FPlatformTime::Seconds();
@@ -792,7 +793,7 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 void FShaderCompileThreadRunnable::CompileDirectlyThroughDll()
 {
 	// If we aren't compiling through workers, so we can just track the serial time here.
-	COOK_STAT(FScopedDurationTimer CompileTimer (ShaderCompilerCookStats::AsyncCompileTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer CompileTimer(ShaderCompilerCookStats::AsyncCompileTimeSec));
 
 	FScopeLock WorkerScopeLock(&WorkerInfosLock);
 	for (int32 WorkerIndex = 0; WorkerIndex < WorkerInfos.Num(); WorkerIndex++)
@@ -1237,7 +1238,7 @@ int32 FShaderCompileThreadRunnable::CompilingLoop()
 					}
 
 					Manager->WorkersBusyTime += ElapsedTime;
-					COOK_STAT(ShaderCompilerCookStats::AsyncCompileTimeSec += ElapsedTime);
+					COOK_STAT(AtomicDoubleFetchAdd(ShaderCompilerCookStats::AsyncCompileTimeSec, ElapsedTime, std::memory_order_relaxed));
 				}, CompileTasks);
 			// num active threads is up to the task system; as long as we return non-zero
 			// this will indicate to the caller that pending jobs remain

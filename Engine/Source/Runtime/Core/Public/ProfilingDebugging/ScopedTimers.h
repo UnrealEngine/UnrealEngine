@@ -11,6 +11,19 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/ThreadSafeCounter64.h"
 
+#include <atomic>
+
+/**
+ * Implements the same behavior as std::atomic<double>.fetch_add(double Delta), which is only available in c++20.
+ * This function will be deprecated and callsites will replace it with std::atomic<double>.fetch_add when versions
+ * earlier than c++20 are deprecated.
+ * 
+ * Atomically adds Delta to Value, using the given MemoryOrder for the ReadModifyWrite of the new value.
+ * @return The value before the finally successful addition.
+ */
+double AtomicDoubleFetchAdd(std::atomic<double>& Value, double Delta,
+	std::memory_order MemoryOrder = std::memory_order_seq_cst);
+
 /**
  * Utility stopwatch class for tracking the duration of some action (tracks 
  * time in seconds and adds it to the specified variable on destruction).
@@ -85,6 +98,65 @@ public:
 
 private:
 	double AccumulatorValue;
+};
+
+
+/**
+ * Utility stopwatch class for tracking the duration of some action (tracks time in seconds and adds it to the
+ * specified variable on destruction), when the storage is std::atomic<double>.
+ */
+class FDurationAtomicTimer
+{
+public:
+	explicit FDurationAtomicTimer(std::atomic<double>& AccumulatorIn,
+		std::memory_order InMemoryOrder = std::memory_order_relaxed)
+		: StartTime(FPlatformTime::Seconds())
+		, Accumulator(AccumulatorIn)
+		, MemoryOrder(InMemoryOrder)
+	{}
+
+	double Start()
+	{
+		StartTime = FPlatformTime::Seconds();
+		return StartTime;
+	}
+
+	double Stop()
+	{
+		double StopTime = FPlatformTime::Seconds();
+		AtomicDoubleFetchAdd(Accumulator, StopTime - StartTime, MemoryOrder);
+		StartTime = StopTime;
+
+		return StopTime;
+	}
+
+protected:
+	/** Start time, captured in ctor. */
+	double StartTime;
+	/** Time variable to update. */
+	std::atomic<double>& Accumulator;
+	/** Memory order specified in constructor and passed to fetch_add. */
+	std::memory_order MemoryOrder;
+};
+
+/**
+ * Utility class for tracking the duration of a scoped action (the user doesn't have to call Start() and
+ * Stop() manually), when the storage is std::atomic<double>.
+ */
+class FScopedDurationAtomicTimer : public FDurationAtomicTimer
+{
+public:
+	explicit FScopedDurationAtomicTimer(std::atomic<double>& AccumulatorIn,
+		std::memory_order InMemoryOrder = std::memory_order_relaxed)
+		: FDurationAtomicTimer(AccumulatorIn, InMemoryOrder)
+	{
+	}
+
+	/** Dtor, updating seconds with time delta. */
+	~FScopedDurationAtomicTimer()
+	{
+		Stop();
+	}
 };
 
 /**
@@ -239,6 +311,29 @@ private:
 	double LocalTime;
 	double& TotalTime;
 };
+
+
+inline double AtomicDoubleFetchAdd(std::atomic<double>& Value, double Delta,
+	std::memory_order MemoryOrder)
+{
+	double Expected = Value.load(std::memory_order_relaxed);
+	double Desired;
+	std::memory_order ReadModifyWriteMemoryOrder =
+		MemoryOrder == std::memory_order_relaxed ? std::memory_order_relaxed
+		: MemoryOrder == std::memory_order_acq_rel ? std::memory_order_acq_rel
+		: std::memory_order_seq_cst;
+
+	bool bExchangeSucceeded = false;
+	do
+	{
+		Desired = Expected + Delta;
+		bExchangeSucceeded = Value.compare_exchange_weak(Expected, Desired,
+			/* success order */ ReadModifyWriteMemoryOrder,
+			/* failure order */ std::memory_order_relaxed);
+	} while (!bExchangeSucceeded);
+
+	return Expected;
+}
 
 #if NO_LOGGING
 #define UE_SCOPED_TIMER(Title, Category, Verbosity)

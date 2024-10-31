@@ -550,20 +550,20 @@ namespace ShaderCompiler
 #if ENABLE_COOK_STATS
 namespace ShaderCompilerCookStats
 {
-	static double BlockingTimeSec = 0.0;
-	static double GlobalBeginCompileShaderTimeSec = 0.0;
-	static int32 GlobalBeginCompileShaderCalls = 0;
-	static double ProcessAsyncResultsTimeSec = 0.0;
-	double AsyncCompileTimeSec = 0.0;
+	static std::atomic<double> BlockingTimeSec = 0.0;
+	static std::atomic<double> GlobalBeginCompileShaderTimeSec = 0.0;
+	static std::atomic<int32> GlobalBeginCompileShaderCalls = 0;
+	static std::atomic<double> ProcessAsyncResultsTimeSec = 0.0;
+	std::atomic<double> AsyncCompileTimeSec = 0.0;
 
 	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
 		{
 			AddStat(TEXT("ShaderCompiler"), FCookStatsManager::CreateKeyValueArray(
-				TEXT("BlockingTimeSec"), BlockingTimeSec,
-				TEXT("AsyncCompileTimeSec"), AsyncCompileTimeSec,
-				TEXT("GlobalBeginCompileShaderTimeSec"), GlobalBeginCompileShaderTimeSec,
-				TEXT("GlobalBeginCompileShaderCalls"), GlobalBeginCompileShaderCalls,
-				TEXT("ProcessAsyncResultsTimeSec"), ProcessAsyncResultsTimeSec
+				TEXT("BlockingTimeSec"), BlockingTimeSec.load(std::memory_order_relaxed),
+				TEXT("AsyncCompileTimeSec"), AsyncCompileTimeSec.load(std::memory_order_relaxed),
+				TEXT("GlobalBeginCompileShaderTimeSec"), GlobalBeginCompileShaderTimeSec.load(std::memory_order_relaxed),
+				TEXT("GlobalBeginCompileShaderCalls"), GlobalBeginCompileShaderCalls.load(std::memory_order_relaxed),
+				TEXT("ProcessAsyncResultsTimeSec"), ProcessAsyncResultsTimeSec.load(std::memory_order_relaxed)
 			));
 		});
 }
@@ -1667,7 +1667,7 @@ void FShaderCompilingManager::BlockOnShaderMapCompletion(const TArray<int32>& Sh
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::BlockOnShaderMapCompletion);
 
-	COOK_STAT(FScopedDurationTimer BlockingTimer(ShaderCompilerCookStats::BlockingTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer BlockingTimer(ShaderCompilerCookStats::BlockingTimeSec));
 	if (bAllowAsynchronousShaderCompiling)
 	{
 		// Calculate how many shader jobs there are total to provide the slow task with the correct amount of work.
@@ -1800,7 +1800,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::BlockOnAllShaderMapCompletion);
 
-	COOK_STAT(FScopedDurationTimer BlockingTimer(ShaderCompilerCookStats::BlockingTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer BlockingTimer(ShaderCompilerCookStats::BlockingTimeSec));
 	if (bAllowAsynchronousShaderCompiling)
 	{
 		// Calculate how many shader jobs there are total to provide the slow task with the correct amount of work.
@@ -2660,7 +2660,7 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::ProcessAsyncResults)
 
-	COOK_STAT(FScopedDurationTimer Timer(ShaderCompilerCookStats::ProcessAsyncResultsTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer Timer(ShaderCompilerCookStats::ProcessAsyncResultsTimeSec));
 	check(IsInGameThread());
 
 	const double StartTime = FPlatformTime::Seconds();
@@ -3038,8 +3038,8 @@ void GlobalBeginCompileShader(
 	LLM_SCOPE_BYTAG(ShaderCompiler);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(GlobalBeginCompileShader);
-	COOK_STAT(ShaderCompilerCookStats::GlobalBeginCompileShaderCalls++);
-	COOK_STAT(FScopedDurationTimer DurationTimer(ShaderCompilerCookStats::GlobalBeginCompileShaderTimeSec));
+	COOK_STAT(ShaderCompilerCookStats::GlobalBeginCompileShaderCalls.fetch_add(1, std::memory_order_relaxed));
+	COOK_STAT(FScopedDurationAtomicTimer DurationTimer(ShaderCompilerCookStats::GlobalBeginCompileShaderTimeSec));
 
 	const EShaderPlatform ShaderPlatform = EShaderPlatform(Target.Platform);
 	const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
