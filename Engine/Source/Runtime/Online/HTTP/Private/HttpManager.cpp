@@ -248,7 +248,6 @@ static void CheckNoDuplicatedProtocol(FStringView UrlStringView)
 	if (FoundIndex != INDEX_NONE)
 	{
 		FStringView Domain = UrlStringView.RightChop(FoundIndex + Delimiter.Len());
-		checkf(!Domain.StartsWith(UrlStringView.Left(FoundIndex + Delimiter.Len())), TEXT("Duplicated protocol in url: %.*s"), UrlStringView.Len(), UrlStringView.GetData());
 		UE_CLOG(Domain.Contains(Delimiter), LogHttp, Warning, TEXT("Duplicated delimiter '://' found in url %.*s, is that intended?"), UrlStringView.Len(), UrlStringView.GetData());
 	}
 }

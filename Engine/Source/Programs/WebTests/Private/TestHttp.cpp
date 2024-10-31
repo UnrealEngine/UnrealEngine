@@ -223,15 +223,16 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue whe
 	HttpModule->GetHttpManager().Tick(0.0f);
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Duplicated scheme protocol will trigger check", HTTP_TAG)
+TEST_CASE_METHOD(FHttpModuleTestFixture, "Duplicated scheme protocol will trigger warning", HTTP_TAG)
 {
+	// TODO: find a way to catch expected warning log instead
 	DisableWarningsInThisTest();
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	CHECK(HttpRequest->GetVerb() == TEXT("GET"));
 
 	HttpRequest->SetURL(TEXT("https://https://www.epicgames.com"));
-	REQUIRE_CHECK_MSG("Duplicated protocol", HttpRequest->ProcessRequest());
+	HttpRequest->ProcessRequest();
 }
 
 TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing streaming http requests with timeout.", HTTP_TAG)
