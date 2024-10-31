@@ -178,7 +178,7 @@ public:
 		int64 NumPixels = Dimensions.Num();
 		for (int64 k = 0; k < NumPixels; ++k)
 		{
-			ConvertedImageOut.Image[k] = ConvertFunc(Image[k]);
+			ConvertedImageOut.SetPixel(k, ConvertFunc(Image[k]));
 		}
 	}
 
