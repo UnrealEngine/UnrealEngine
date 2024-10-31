@@ -336,6 +336,15 @@ void UCurveEditorSettings::SetTreeViewWidth(float InTreeViewWidth)
 	}
 }
 
+void UCurveEditorSettings::SetMarqueePointSensitivity(float InMarqueePointSensitivity)
+{
+	if (InMarqueePointSensitivity != MarqueePointSensitivity)
+	{
+		MarqueePointSensitivity = InMarqueePointSensitivity;
+		SaveConfig();
+	}
+}
+
 void UCurveEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FName PropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;

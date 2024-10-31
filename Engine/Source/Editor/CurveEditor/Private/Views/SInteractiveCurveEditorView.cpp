@@ -943,6 +943,8 @@ bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& W
 	FVector Start, End, StartToEnd;
 	FBox WidgetRectangleBox(FVector(WidgetRectangle.Left, WidgetRectangle.Top, 0), FVector(WidgetRectangle.Right, WidgetRectangle.Bottom, 0));
 
+	const float PointOverlapSensitivity = CurveEditor->GetSettings()->GetMarqueePointSensitivity();
+	
 	// Iterate through all of our points and see which points the marquee overlaps. Both of these coordinate systems
 	// are in screen space pixels.  Also check tangent lines
 	bool bFound = false;
@@ -953,7 +955,8 @@ bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& W
 			const FCurvePointInfo& Point = DrawParams.Points[PointIndex];
 
 			const FKeyDrawInfo& DrawInfo = DrawParams.GetKeyDrawInfo(Point.Type, PointIndex);
-			FSlateRect PointRect = FSlateRect::FromPointAndExtent(Point.ScreenPosition - DrawInfo.ScreenSize/2, DrawInfo.ScreenSize);
+			const FVector2d CollisionScreenSize = DrawInfo.ScreenSize * PointOverlapSensitivity;
+			const FSlateRect PointRect = FSlateRect::FromPointAndExtent(Point.ScreenPosition - CollisionScreenSize/2, CollisionScreenSize);
 
 			if (FSlateRect::DoRectanglesIntersect(PointRect, WidgetRectangle))
 			{

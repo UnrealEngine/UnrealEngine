@@ -180,6 +180,11 @@ public:
 	/** Sets the tree view width percentage */
 	void SetTreeViewWidth(float InTreeViewWidth);
 
+	/** Gets how sensitive the selection marquee should be when selecting points. */
+	float GetMarqueePointSensitivity() const { return FMath::Clamp(MarqueePointSensitivity, 0.f, 1.f); }
+	/** Sets how sensitive the selection marquee should be when selecting points. */
+	void SetMarqueePointSensitivity(float InMarqueePointSensitivity);
+
 protected:
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -233,6 +238,16 @@ protected:
 
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	float TreeViewWidth;
+
+	/**
+	 * Determines how close you must move the selection marque to the center of a point in order to select it.
+	 * 
+	 * This is the percentage of point's center to the point's widget border that must be overlapped with the marquee in order for the point to be selected.
+	 * 1.0 means as soon as marquee overlaps any portion of the point.
+	 * 0.0 means you must touch the point's center to select it.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float MarqueePointSensitivity = 0.45f;
 
 private:
 	FOnCustomColorsChanged OnCustomColorsChangedEvent;
