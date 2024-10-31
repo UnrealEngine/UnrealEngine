@@ -309,6 +309,9 @@ namespace Gauntlet
 
 			bool AllTestsPassed = ExecuteTests(ContextOptions, AllTestNodes);
 
+			// Tear down accounts
+			TeardownAccounts();
+
 			// dispose now, not during shutdown gc, because this runs commands...
 			DevicePool.Instance.Dispose();
 
@@ -474,6 +477,15 @@ namespace Gauntlet
 			{
 				AccountPool.Instance.RegisterAccount(new EpicAccount(Username, Password));
 			}
+		}
+
+		/// <summary>
+		/// TearDown the account pool that was SetUp for tests.
+		/// </summary>
+		/// <returns></returns>
+		protected virtual void TeardownAccounts()
+		{
+			AccountPool.Shutdown();
 		}
 
 		protected void SetupDevices(UnrealTargetPlatform DefaultPlatform, UnrealTestOptions Options)
