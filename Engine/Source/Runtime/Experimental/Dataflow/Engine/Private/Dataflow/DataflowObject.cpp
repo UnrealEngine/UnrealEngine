@@ -47,6 +47,14 @@ UDataflow::UDataflow(const FObjectInitializer& ObjectInitializer)
 	, Dataflow(new UE::Dataflow::FGraph())
 {}
 
+void UDataflow::BeginDestroy()
+{
+	BeginDestroyEvent.Broadcast(this);
+	BeginDestroyEvent.Clear();
+	
+	Super::BeginDestroy();
+}
+
 void UDataflow::EvaluateTerminalNodeByName(FName NodeName, UObject* Asset)
 {
 	ensureAlwaysMsgf(false, TEXT("Deprecated use the dataflow blueprint library from now on"));

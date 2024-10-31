@@ -167,7 +167,7 @@ protected:
  * It contains the per instance deformer variable state and local state for each of the graphs in the deformer.
  */
 UCLASS(BlueprintType)
-class UOptimusDeformerInstance : public UMeshDeformerInstance
+class OPTIMUSCORE_API UOptimusDeformerInstance : public UMeshDeformerInstance
 {
 	GENERATED_BODY()
 

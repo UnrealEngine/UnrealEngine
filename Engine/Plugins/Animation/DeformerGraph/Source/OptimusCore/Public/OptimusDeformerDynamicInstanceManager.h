@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Animation/MeshDeformerInstance.h"
+#include "Animation/MeshDeformerProducer.h"
 #include "OptimusDeformerDynamicInstanceManager.generated.h"
-
 
 class UControlRig;
 class UOptimusDeformerInstance;
@@ -42,28 +42,45 @@ public:
 	/** InstanceManager is an intermediate instance, call this function to get the instance for the deformer that created this instance manager */
 	UMeshDeformerInstance* GetInstanceForSourceDeformer() override;
 
-	/** Remove associated deformer instances when the rig is removed */
-	void OnControlRigBeginDestroy(UControlRig* InControlRig);
-
+	/** Begin destroying the managaer */
 	void BeginDestroy() override;
 
-	void AddRigDeformer(UControlRig* InControlRig, FGuid InInstanceGuid, UOptimusDeformer* InDeformer);
-	UOptimusDeformerInstance* GetRigDeformer(FGuid InInstanceGuid);
-	void EnqueueRigDeformer(FGuid InInstanceGuid, EOptimusDeformerExecutionPhase InExecutionPhase, int32 InExecutionGroup);
+	/** Remove associated deformer instances when the object is removed */
+	void OnObjectBeginDestroy(IMeshDeformerProducer* InObject);
+
+	/** Add a producer defomer to the manager (from game thread) */
+	void AddProducerDeformer(IMeshDeformerProducer* InProducer, FGuid InInstanceGuid, UOptimusDeformer* InDeformer);
+
+	/** Get the object deformer given a guid */
+	UOptimusDeformerInstance* GetDeformerInstance(FGuid InInstanceGuid);
 	
+	/** Enqueue an object deformer instance to be executed later (from anim/physics... threads )*/
+	void EnqueueProducerDeformer(FGuid InInstanceGuid, EOptimusDeformerExecutionPhase InExecutionPhase, int32 InExecutionGroup);
+
 	UPROPERTY()
 	TObjectPtr<UOptimusDeformerInstance> DefaultInstance;
 
+	UE_DEPRECATED(5.6, "This property is going to be deleted and replaced by the private member GuidToInstanceMap")
 	UPROPERTY()
 	TMap<FGuid, TObjectPtr<UOptimusDeformerInstance>> GuidToRigDeformerInstanceMap;
 
-	TMap<TWeakObjectPtr<UControlRig>, TArray<FGuid>> RigToInstanceGuidsMap;
+private:
 
-	// Freshly created deformer instances should be initialized before dispatch 
-	TArray<FGuid> RigDeformerInstancePendingInit;
+	/** Guid to deformer instance map*/
+	UPROPERTY()
+	TMap<FGuid, TObjectPtr<UOptimusDeformerInstance>> GuidToInstanceMap;
+	
+	/** Object ptr to deformer guids map */
+	TMap<TWeakObjectPtr<UObject>, TArray<FGuid>> ProducerToGuidsMap;
 
-	// Instances per execution group per execution phase
-	TMap<EOptimusDeformerExecutionPhase, TMap<int32, TArray<FGuid>>> InstanceQueueMap;
+	/** Freshly created deformer instances should be initialized before dispatch */
+	TArray<FGuid> GuidsPendingInit;
+
+	/** Instances per execution group per execution phase */
+	TMap<EOptimusDeformerExecutionPhase, TMap<int32, TArray<FGuid>>> ExecutionQueueMap;
+
+	/** Enqueue critical section to be thread safe */
+	FCriticalSection EnqueueCriticalSection;
 };
 
 

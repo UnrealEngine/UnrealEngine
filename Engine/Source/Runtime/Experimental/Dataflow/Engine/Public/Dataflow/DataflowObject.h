@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
+#include "Animation/MeshDeformerInstance.h"
+#include "Animation/MeshDeformerProducer.h"
 #include "Dataflow/DataflowPreview.h"
 #include "Dataflow/DataflowCore.h"
 #include "EdGraph/EdGraph.h"
@@ -67,7 +69,7 @@ enum class EDataflowType : uint8
 *
 */
 UCLASS(BlueprintType, customconstructor, MinimalAPI)
-class UDataflow : public UEdGraph
+class UDataflow : public UEdGraph, public IMeshDeformerProducer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -90,6 +92,14 @@ public:
 
 	/** Simulation tag to use in the node registry */
 	static const inline FString SimulationTag = TEXT("DataflowSimulationTag");
+
+	//~ Begin UObject interface
+	virtual void BeginDestroy() override;
+	//~ End UObject interface
+
+	//~ Begin IMeshDeformerProducer interface
+	DATAFLOWENGINE_API virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
+	//~ End IMeshDeformerProducer interface
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Evaluation")
@@ -180,6 +190,10 @@ private:
 	/** Used to disable per-node serialization when serializing a transaction */
 	bool bEnablePerNodeTransactionSerialization = true;
 #endif
+
+private:
+	/** Broadcasts a notification just before the dataflow is destroyed. */
+	FMeshDeformerBeginDestroyEvent BeginDestroyEvent;
 };
 
 

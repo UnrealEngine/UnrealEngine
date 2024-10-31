@@ -297,7 +297,7 @@ FRigUnit_AddOptimusDeformer_Execute()
 			// This might change in the future depending on how per-LOD instance is implemented
 			if (UOptimusDeformerDynamicInstanceManager* DeformerInstanceManager = Cast<UOptimusDeformerDynamicInstanceManager>(ComponentToProcess->GetMeshDeformerInstanceForLOD(0)))
 			{
-				DeformerInstanceManager->EnqueueRigDeformer(DeformerInstanceGuid, SettingsTraitPtr->ExecutionPhase, SettingsTraitPtr->ExecutionGroup);
+				DeformerInstanceManager->EnqueueProducerDeformer(DeformerInstanceGuid, SettingsTraitPtr->ExecutionPhase, SettingsTraitPtr->ExecutionGroup);
 			}	
 		}
 		
@@ -345,9 +345,9 @@ FRigUnit_AddOptimusDeformer_Execute()
 										if (UOptimusDeformerDynamicInstanceManager* DeformerInstanceManager = Cast<UOptimusDeformerDynamicInstanceManager>(ComponentToProcess->GetMeshDeformerInstanceForLOD(0)))
 										{
 											UControlRig* Rig = WeakRig.Get();
-											if (!DeformerInstanceManager->GetRigDeformer(DeformerInstanceGuid))
+											if (!DeformerInstanceManager->GetDeformerInstance(DeformerInstanceGuid))
 											{
-												DeformerInstanceManager->AddRigDeformer(Rig, DeformerInstanceGuid, DeformerGraph);
+												DeformerInstanceManager->AddProducerDeformer(Rig, DeformerInstanceGuid, DeformerGraph);
 											}
 										}
 									}
@@ -367,7 +367,7 @@ FRigUnit_AddOptimusDeformer_Execute()
 					{
 						if (DeformerInstanceGuid.IsValid())
 						{
-							if (UOptimusDeformerInstance* DeformerInstance = DeformerInstanceManager->GetRigDeformer(DeformerInstanceGuid))
+							if (UOptimusDeformerInstance* DeformerInstance = DeformerInstanceManager->GetDeformerInstance(DeformerInstanceGuid))
 							{
 								VariableTrait->SetValue(DeformerInstance);
 							}

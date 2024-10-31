@@ -18,6 +18,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AttributesRuntime.h"
+#include "Animation/MeshDeformerInstance.h"
+#include "Animation/MeshDeformerProducer.h"
 #include "Rigs/RigModuleDefines.h"
 
 #if WITH_EDITOR
@@ -47,7 +49,7 @@ CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
 UCLASS(Blueprintable, Abstract, editinlinenew)
-class CONTROLRIG_API UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider
+class CONTROLRIG_API UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider, public IMeshDeformerProducer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -205,11 +207,15 @@ public:
 	virtual void BeginDestroy() override;
 	// END UObject interface
 
-	DECLARE_EVENT_OneParam(UControlRig, FControlRigBeginDestroyEvent, class UControlRig*);
-	FControlRigBeginDestroyEvent& OnBeginDestroy() {return BeginDestroyEvent;};
+	using FControlRigBeginDestroyEvent = FMeshDeformerBeginDestroyEvent;
+
+	//~ Begin IMeshDeformerProducer interface
+	virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
+	//~ End IMeshDeformerProducer interface
+	
 private:
 	/** Broadcasts a notification just before the controlrig is destroyed. */
-	FControlRigBeginDestroyEvent BeginDestroyEvent;
+	FMeshDeformerBeginDestroyEvent BeginDestroyEvent;
 	
 public:	
 	
