@@ -183,7 +183,12 @@ namespace UE
 			// That global is only meant to be set and read from the game-thread...
 			// otherwise it could interfere with normal operations coming from
 			// other threads like async loading, etc...
-			return IsInGameThread() && GIsSavingPackage;
+			// We need to do a volatile read otherwise Clang/LLVM can decide to do
+			// some crazy optim where both GIsSavingPackage and IsInGameThread()
+			// are read into registry and evaluated together instead of going
+			// one after the other like we want to to avoid touching the GIsSavingPackage
+			// value from other threads and causing TSAN warnings.
+			return IsInGameThread() && *(volatile bool*)&GIsSavingPackage;
 		}
 		return InOuter->GetPackage()->HasAnyPackageFlags(PKG_IsSaving);
 	}

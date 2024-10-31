@@ -918,7 +918,7 @@ void FUdpMessageProcessor::LookupAndCacheMessageType(TSharedPtr<FUdpReassembledM
 		{
 			ReassembledMessage->SetMessageTypeInfo(*TypeInfo);
 		}
-		else if (!GIsSavingPackage && !IsGarbageCollecting())
+		else if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 		{
 			// Otherwise we have to look up the object by calling FindObjectSafe.  This can fail in GC and package save.
 			// Thus we only do this in not saving / GC cases.
@@ -932,7 +932,7 @@ void FUdpMessageProcessor::LookupAndCacheMessageType(TSharedPtr<FUdpReassembledM
 void FUdpMessageProcessor::DeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo)
 {
 	// Do not deliver message while saving or garbage collecting since those deliveries will fail anyway...
-	if (ReassembledMessage->GetMessageTypeInfo() == nullptr && (GIsSavingPackage || IsGarbageCollecting()))
+	if (ReassembledMessage->GetMessageTypeInfo() == nullptr && (UE::IsSavingPackage() || IsGarbageCollecting()))
 	{
 		UE_LOG(LogUdpMessaging, Verbose, TEXT("Skipping delivery of %s"), *ReassembledMessage->Describe());
 		return;

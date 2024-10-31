@@ -362,7 +362,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 	else
 	{
 #if WITH_EDITOR
-		const bool bCanFollowRedirects = !GIsSavingPackage;
+		const bool bCanFollowRedirects = !UE::IsSavingPackage();
 #else
 		const bool bCanFollowRedirects = bAlwaysFollowRedirects;
 #endif

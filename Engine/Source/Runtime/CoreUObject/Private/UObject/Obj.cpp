@@ -197,7 +197,7 @@ UObject* UObject::GetDefaultSubobjectByName(FName ToFind)
 {
 	UObject* Object = nullptr;
 	// If it is safe use the faster StaticFindObjectFast rather than searching all the subobjects
-	if (!GIsSavingPackage && !IsGarbageCollecting())
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		Object = StaticFindObjectFast(UObject::StaticClass(), this, ToFind);
 		if (Object && !Object->IsDefaultSubobject())

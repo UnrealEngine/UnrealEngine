@@ -694,7 +694,7 @@ UObject* FSoftObjectPath::ResolveObject() const
 {
 	// Don't try to resolve if we're saving a package because StaticFindObject can't be used here
 	// and we usually don't want to force references to weak pointers while saving.
-	if (IsNull() || GIsSavingPackage)
+	if (IsNull() || UE::IsSavingPackage())
 	{
 		return nullptr;
 	}

@@ -417,7 +417,7 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 		if (NextClass < ImportedClassPaths.Num())
 		{
 			// EDITORDOMAIN_TODO: Remove the clauses !IsInGameThread || GIsSavingPackage once FindObject no longer asserts if GIsSavingPackage
-			if (bHasTriedPrecacheClassDigests || !IsInGameThread() || GIsSavingPackage)
+			if (bHasTriedPrecacheClassDigests || !IsInGameThread() || UE::IsSavingPackage())
 			{
 				return FPackageDigest(FPackageDigest::EStatus::MissingClass,
 					FName(WriteToString<256>(ImportedClassPaths[NextClass]).ToView()));
