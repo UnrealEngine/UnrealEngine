@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
+#include "ToolMenuMisc.h"
 
 class FExtender;
 class IPreviewProfileController;
@@ -44,4 +45,8 @@ FToolMenuEntry CreateSettingsSubmenu();
 
 void ExtendViewModesSubmenu(FName InViewModesSubmenuName);
 TSharedRef<FExtender> GetViewModesLegacyExtenders(const TWeakPtr<SAnimationEditorViewportTabBody>& InViewport);
+
+void AddPhysicsMenu(FName InPhysicsSubmenuName, FToolMenuInsert InInsertPosition);
+void FillPhysicsSubmenu(UToolMenu* InMenu);
+TSharedRef<SWidget> GeneratePhysicsMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab, const TSharedPtr<FExtender>& MenuExtender);
 } // namespace UE::AnimationEditor

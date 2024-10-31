@@ -1368,6 +1368,93 @@ TSharedRef<FExtender> UE::AnimationEditor::GetViewModesLegacyExtenders(const TWe
 	return Extender;
 }
 
+void UE::AnimationEditor::AddPhysicsMenu(FName InPhysicsSubmenuName, FToolMenuInsert InInsertPosition)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InPhysicsSubmenuName);
+	if (!Submenu)
+	{
+		return;
+	}
+
+	if (FToolMenuSection* RightSection = Submenu->FindSection("Right"))
+	{
+		RightSection->AddDynamicEntry(
+			"PhysicsDynamic",
+			FNewToolMenuSectionDelegate::CreateLambda(
+				[InInsertPosition](FToolMenuSection& InSection)
+				{
+					TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab =
+						Private::GetAnimationEditorViewportTab(InSection);
+					if (!ViewportTab)
+					{
+						return;
+					}
+
+					if (TSharedPtr<SAnimationEditorViewport> ViewportWidget =
+							StaticCastSharedPtr<SAnimationEditorViewport>(ViewportTab->GetViewportWidget()))
+					{
+						// Only show physics sub menu when needed
+						if (ViewportWidget->IsPhysicsEditor())
+						{
+							FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+								"Physics",
+								LOCTEXT("PhysicsLabel", "Physics"),
+								LOCTEXT("PhysicsTooltip", "Physics Options. Use this to control the physics of the scene."),
+								FNewToolMenuDelegate::CreateLambda(
+									[](UToolMenu* Submenu) -> void
+									{
+										UE::AnimationEditor::FillPhysicsSubmenu(Submenu);
+									}
+								)
+							);
+
+							Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Persona.AssetClass.Physics");
+							Entry.ToolBarData.LabelOverride = FText();
+							Entry.InsertPosition = InInsertPosition;
+
+							InSection.AddEntry(Entry);
+						}
+					}
+				}
+			)
+		);
+	}
+}
+
+void UE::AnimationEditor::FillPhysicsSubmenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = Private::GetAnimationEditorViewportTab(InMenu);
+	TSharedRef<SWidget> PhysicsMenuWidget = GeneratePhysicsMenuWidget(ViewportTab, InMenu->Context.GetAllExtenders());
+
+	InMenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitWidget("Physics", PhysicsMenuWidget, FText()));
+}
+
+TSharedRef<SWidget> UE::AnimationEditor::GeneratePhysicsMenuWidget(
+	const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab, const TSharedPtr<FExtender>& MenuExtender
+)
+{
+	if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTabPinned = InAnimEditorViewportTab.Pin())
+	{
+		static const FName MenuName("Persona.AnimViewportPhysicsMenu");
+		if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+		{
+			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
+			Menu->AddSection("AnimViewportPhysicsMenu", LOCTEXT("ViewMenu_AnimViewportPhysicsMenu", "Physics Menu"));
+		}
+
+		FToolMenuContext MenuContext(ViewportTabPinned->GetCommandList(), MenuExtender);
+		ViewportTabPinned->GetAssetEditorToolkit()->InitToolMenuContext(MenuContext);
+		return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
+	}
+
+	return SNullWidget::NullWidget;
+}
+
 TSharedRef<SWidget> UE::AnimationEditor::CreateFollowModeMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab
 )
 {

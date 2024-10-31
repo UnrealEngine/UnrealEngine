@@ -470,18 +470,7 @@ TSharedRef<SWidget> SAnimViewportToolBar::GenerateViewMenu() const
 
 TSharedRef<SWidget> SAnimViewportToolBar::GeneratePhysicsMenu() const
 {
-	static const FName MenuName("Persona.AnimViewportPhysicsMenu");
-	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
-	{
-		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
-		Menu->AddSection("AnimViewportPhysicsMenu", LOCTEXT("ViewMenu_AnimViewportPhysicsMenu", "Physics Menu"));
-	}
-
-	TSharedPtr<FExtender> MenuExtender = FExtender::Combine(Extenders);
-	TSharedPtr<SAnimationEditorViewportTabBody> PinnedViewport = Viewport.Pin();
-	FToolMenuContext MenuContext(PinnedViewport->GetCommandList(), MenuExtender);
-	PinnedViewport->GetAssetEditorToolkit()->InitToolMenuContext(MenuContext);
-	return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
+	return UE::AnimationEditor::GeneratePhysicsMenuWidget(Viewport, FExtender::Combine(Extenders));
 }
 
 TSharedRef<SWidget> SAnimViewportToolBar::GenerateCharacterMenu() const

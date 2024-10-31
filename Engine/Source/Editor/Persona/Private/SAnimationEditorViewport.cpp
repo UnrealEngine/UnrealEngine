@@ -243,6 +243,12 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			RightSection.AddEntry(UE::AnimationEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::AnimationEditor::CreateLODSubmenu());
 			RightSection.AddEntry(UE::AnimationEditor::CreateSettingsSubmenu());
+
+			// Add the "Physics" sub menu (only shown when bShowPhysicsMenu is true)
+			{
+				FToolMenuInsert PhysicsSubmenuInsert("LOD", EToolMenuInsertType::Before);
+				UE::AnimationEditor::AddPhysicsMenu(ViewportToolbarName, PhysicsSubmenuInsert);
+			}
 		}
 	}
 

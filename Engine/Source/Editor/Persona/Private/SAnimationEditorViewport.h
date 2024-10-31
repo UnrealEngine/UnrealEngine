@@ -94,6 +94,7 @@ public:
 	/** Get the viewport toolbar widget */
 	TSharedPtr<SAnimViewportToolBar> GetViewportToolbar() const { return ViewportToolbar; }
 
+	bool IsPhysicsEditor() const { return bShowPhysicsMenu; }
 protected:
 	// SEditorViewport interface
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
