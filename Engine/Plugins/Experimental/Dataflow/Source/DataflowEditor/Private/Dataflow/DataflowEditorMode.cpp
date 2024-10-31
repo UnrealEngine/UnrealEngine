@@ -84,6 +84,8 @@ void UDataflowEditorMode::Enter()
 {
 	UBaseCharacterFXEditorMode::Enter();
 
+	FViewport::ViewportResizedEvent.AddUObject(this, &UDataflowEditorMode::ViewportResized);
+
 	// Register gizmo ContextObject for use inside interactive tools
 	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
 
@@ -505,15 +507,15 @@ void UDataflowEditorMode::RefocusConstructionViewportClient()
 void UDataflowEditorMode::RefocusSimulationViewportClient()
 {
 	TSharedPtr<FDataflowSimulationViewportClient, ESPMode::ThreadSafe> PinnedVC = SimulationViewportClient.Pin();
-	if (PinnedVC.IsValid())
+	if (PinnedVC.IsValid() && SimulationScene)
 	{
 		// This will happen in FocusViewportOnBox anyways; do it now to get a consistent end result
 		PinnedVC->ToggleOrbitCamera(false);
 
-		const FBox SceneBounds = SceneBoundingBox();
+		const FBox SceneBounds = SimulationScene->GetBoundingBox();
 
-		// 3D space
-		PinnedVC->SetInitialViewTransform(ELevelViewportType::LVT_Perspective, FVector(0, 150, 200), FRotator(0, 0, 0), DEFAULT_ORTHOZOOM);
+		// Set up camera for an angled view by default 
+		PinnedVC->SetInitialViewTransform(ELevelViewportType::LVT_Perspective, FVector(0.0, 0.0, 0.0), FRotator(-15.0, -40.0, 0.0), DEFAULT_ORTHOZOOM);
 
 		constexpr bool bInstant = true;
 		PinnedVC->FocusViewportOnBox(SceneBounds, bInstant);
@@ -646,25 +648,38 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 	}
 }
 
-void UDataflowEditorMode::ConstructionViewportResized(FViewport* ConstructionViewport, uint32 /*Unused*/)
+void UDataflowEditorMode::ViewportResized(FViewport* Viewport, uint32 /*Unused*/)
 {
-	// We'd like to call RefocusConstructionViewportClient() when the viewport is first created, however in Ortho mode the
-	// viewport needs to have non-zero size for FocusViewportOnBox() to work properly. So we wait until the viewport is resized here.
-	if (bShouldFocusConstructionView && ConstructionViewport && ConstructionViewport->GetSizeXY().X > 0 && ConstructionViewport->GetSizeXY().Y > 0)
-	{
-		RefocusConstructionViewportClient();
-		bShouldFocusConstructionView = false;
-	}
-}
+	// We'd like to call Refocus*ViewportClient() when the viewport is first created, however the viewport needs to have non-zero size for FocusViewportOnBox() to work properly. 
+	// So we wait until the viewport is resized and call it here.
 
-void UDataflowEditorMode::SimulationViewportResized(FViewport* SimulationViewport, uint32 /*Unused*/)
-{
-	// We'd like to call RefocusConstructionViewportClient() when the viewport is first created, however in Ortho mode the
-	// viewport needs to have non-zero size for FocusViewportOnBox() to work properly. So we wait until the viewport is resized here.
-	if (bShouldFocusSimulationView && SimulationViewport && SimulationViewport->GetSizeXY().X > 0 && SimulationViewport->GetSizeXY().Y > 0)
+	// Construction
+
+	if (TSharedPtr<FDataflowConstructionViewportClient> PinnedConstructionViewportClient = ConstructionViewportClient.Pin())
 	{
-		RefocusSimulationViewportClient();
-		bShouldFocusSimulationView = false;
+		if (PinnedConstructionViewportClient->Viewport == Viewport)
+		{
+			if (bShouldFocusConstructionView && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0)
+			{
+				RefocusConstructionViewportClient();
+				bShouldFocusConstructionView = false;
+				return;
+			}
+		}
+	}
+
+	// Simulation
+
+	if (TSharedPtr<FDataflowSimulationViewportClient> PinnedSimulationViewportClient = SimulationViewportClient.Pin())
+	{
+		if (PinnedSimulationViewportClient->Viewport == Viewport)
+		{
+			if (bShouldFocusSimulationView && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0)
+			{
+				RefocusSimulationViewportClient();
+				bShouldFocusSimulationView = false;
+			}
+		}
 	}
 }
 
@@ -902,26 +917,12 @@ void UDataflowEditorMode::SetConstructionViewportClient(TWeakPtr<FDataflowConstr
 	{
 		VC->SetConstructionViewMode(ConstructionViewMode);
 		VC->SetToolCommandList(ToolCommandList);
-
-		if (VC->Viewport)
-		{
-			VC->Viewport->ViewportResizedEvent.AddUObject(this, &UDataflowEditorMode::ConstructionViewportResized);
-		}
 	}
 }
 
 void UDataflowEditorMode::SetSimulationViewportClient(TWeakPtr<FDataflowSimulationViewportClient, ESPMode::ThreadSafe> InViewportClient)
 {
 	SimulationViewportClient = InViewportClient;
-
-	TSharedPtr<FDataflowSimulationViewportClient> VC = SimulationViewportClient.Pin();
-	if (VC.IsValid())
-	{
-		if (VC->Viewport)
-		{
-			VC->Viewport->ViewportResizedEvent.AddUObject(this, &UDataflowEditorMode::SimulationViewportResized);
-		}
-	}
 }
 
 void UDataflowEditorMode::InitializeContextObject()

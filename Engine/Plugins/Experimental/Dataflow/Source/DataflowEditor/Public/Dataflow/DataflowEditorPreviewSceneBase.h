@@ -40,7 +40,7 @@ public:
 	const TSharedPtr<FAssetEditorModeManager>& GetDataflowModeManager() const { return DataflowModeManager; }
 	
 	/** Build the scene bounding box */
-	FBox GetBoundingBox() const;
+	virtual FBox GetBoundingBox() const;
 
 	/** Tick data flow scene */
 	virtual void TickDataflowScene(const float DeltaSeconds) {}

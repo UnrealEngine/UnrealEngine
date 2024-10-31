@@ -214,9 +214,7 @@ private:
 	bool bShouldFocusConstructionView = true;
 	bool bShouldFocusSimulationView = true;
 
-	//@todo(Dataflow) : Move to Construction and Simulaiton
-	void ConstructionViewportResized(FViewport* ConstructionViewport, uint32 Unused);
-	void SimulationViewportResized(FViewport* ConstructionViewport, uint32 Unused);
+	void ViewportResized(FViewport* Viewport, uint32 Unused);
 
 	// Dataflow node type whose corresponding tool should be started on the next Tick
 	FName NodeTypeForPendingToolStart;

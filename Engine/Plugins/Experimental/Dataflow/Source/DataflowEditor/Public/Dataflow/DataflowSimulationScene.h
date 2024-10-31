@@ -104,6 +104,9 @@ public:
 	/** Check if the preview scene can run simulation */
 	virtual bool CanRunSimulation() const { return true; }
 
+	/** Get the bounding box for the selected components or the entire sim scene */
+	virtual FBox GetBoundingBox() const override;
+
 	/** Get the scene description used in the preview scene widget */
 	UDataflowSimulationSceneDescription* GetPreviewSceneDescription() const { return SceneDescription; }
 

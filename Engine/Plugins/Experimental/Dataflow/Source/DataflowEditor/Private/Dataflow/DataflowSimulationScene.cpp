@@ -288,6 +288,35 @@ int32 FDataflowSimulationScene::GetPreviewLOD() const
 	return CurrentPreviewLOD;
 }
 
+FBox FDataflowSimulationScene::GetBoundingBox() const
+{
+	FBox SceneBounds(ForceInitToZero);
+	if (DataflowModeManager.IsValid())
+	{
+		USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents();
+
+		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+		const int32 NumSelected = SelectedComponents->GetSelectedObjects(SelectedObjects);
+
+		if (NumSelected > 0)
+		{
+			for (const TWeakObjectPtr<const UObject> SelectedObject : SelectedObjects)
+			{
+				if (const UPrimitiveComponent* const SelectedComponent = Cast<const UPrimitiveComponent>(SelectedObject))
+				{
+					SceneBounds += SelectedComponent->Bounds.GetBox();
+				}
+			}
+		}
+		else
+		{
+			constexpr bool bIncludeNonColliding = true;
+			SceneBounds += PreviewActor->GetComponentsBoundingBox(bIncludeNonColliding);
+		}
+	}
+	return SceneBounds;
+}
+
 void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 {
 	float DeltaTime = DeltaSeconds;
