@@ -661,12 +661,7 @@ FSlateColor SGraphNode::GetNodeTitleIconColor() const
 
 FLinearColor SGraphNode::GetNodeTitleTextColor() const
 {
-	FLinearColor ReturnTextColor = FLinearColor::White;
-	if(!GraphNode->IsNodeEnabled() || GraphNode->IsDisplayAsDisabledForced() || GraphNode->IsNodeUnrelated())
-	{
-		ReturnTextColor *= FLinearColor(1.0f, 1.0f, 1.0f, 0.3f); 
-	}
-	return ReturnTextColor;
+	return GetNodeObj()->GetNodeTitleTextColor();
 }
 
 FSlateColor SGraphNode::GetNodeCommentColor() const

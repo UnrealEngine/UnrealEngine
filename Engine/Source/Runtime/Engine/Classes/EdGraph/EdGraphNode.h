@@ -760,6 +760,11 @@ public:
 	ENGINE_API virtual FLinearColor GetNodeCommentColor() const;
 
 	/**
+	 * Gets the  color of a node's title text
+	 */
+	ENGINE_API virtual FLinearColor GetNodeTitleTextColor() const;
+
+	/**
 	 * Gets the draw color of a node's body tine
 	 */
 	ENGINE_API virtual FLinearColor GetNodeBodyTintColor() const;

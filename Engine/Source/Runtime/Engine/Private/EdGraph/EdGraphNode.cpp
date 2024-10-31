@@ -579,6 +579,16 @@ FLinearColor UEdGraphNode::GetNodeTitleColor() const
 	return FLinearColor(0.4f, 0.62f, 1.0f);
 }
 
+FLinearColor UEdGraphNode::GetNodeTitleTextColor() const
+{
+	FLinearColor ReturnTextColor = FLinearColor::White;
+	if (!IsNodeEnabled() || IsDisplayAsDisabledForced() || IsNodeUnrelated())
+	{
+		ReturnTextColor *= FLinearColor(1.0f, 1.0f, 1.0f, 0.3f);
+	}
+	return ReturnTextColor;
+}
+
 FLinearColor UEdGraphNode::GetNodeCommentColor() const
 {
 	return FLinearColor::White;
