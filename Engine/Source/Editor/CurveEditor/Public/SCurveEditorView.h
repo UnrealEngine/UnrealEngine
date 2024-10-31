@@ -277,6 +277,20 @@ public:
 	{ return false; }
 
 	/**
+	 * Tries to retrieve all curve points that overlap the rectangle.
+	 * If no points are found, selects the overlapping curves instead.
+	 *
+	 * @param WidgetRectangle  The rectangle to hit test against. May not hit points that would exist outside of the view's visible bounds.
+	 * @param OutPoints        (required) pointer to an array to populate with overlapping points
+	 * 
+	 * @return Whether anything was selected.
+	 */
+	bool GetPointsThenCurveWithinWidgetRange(const FSlateRect& WidgetRectangle, TArray<FCurvePointHandle>* OutPoints) const
+	{
+		return GetPointsWithinWidgetRange(WidgetRectangle, OutPoints) || GetCurveWithinWidgetRange(WidgetRectangle, OutPoints);
+	}
+
+	/**
 	 * Retrieve the id of the hovered curve
 	 */
 	virtual TOptional<FCurveModelID> GetHoveredCurve() const { return TOptional<FCurveModelID>(); }
