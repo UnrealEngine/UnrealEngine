@@ -641,6 +641,7 @@ void FCookWorkerServer::TickWaitForDisconnect()
 		UE_CLOG(!bTerminateImmediately, LogCook, Warning,
 			TEXT("CookWorker process of CookWorkerServer %d failed to disconnect within %.0f seconds; we will terminate it."),
 			ProfileId, WaitForDisconnectTimeout);
+		bNeedCrashDiagnostics = true;
 		ShutdownRemoteProcess();
 		SendToState(EConnectStatus::LostConnection);
 	}
