@@ -33,7 +33,12 @@ void FPreLoadScreenBase::InitSettingsFromConfig(const FString& ConfigFileName)
         //Parse background display time
         float TimeToDisplayEachBackground = 5.0f;
         Config->GetFloat(*UIConfigSection, TEXT("TimeToDisplayEachBackground"), TimeToDisplayEachBackground);
-        FPreLoadSettingsContainerBase::Get().TimeToDisplayEachBackground = TimeToDisplayEachBackground;
+    	FPreLoadSettingsContainerBase::Get().TimeToDisplayEachBackground = TimeToDisplayEachBackground;
+    	
+    	//Parse time to update the downloaded data size
+    	float TimeToUpdateDownloadedDataSize = 0.0f;
+    	Config->GetFloat(*UIConfigSection, TEXT("TimeToUpdateDownloadedDataSize"), TimeToUpdateDownloadedDataSize);
+    	FPreLoadSettingsContainerBase::Get().TimeToUpdateDownloadedDataSize = TimeToUpdateDownloadedDataSize;
     	
         //Parse time to recheck notifications time
         float TimeToRecheckNotificationsPermission = 1.0f;

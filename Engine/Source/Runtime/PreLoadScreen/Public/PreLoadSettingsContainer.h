@@ -150,6 +150,7 @@ public:
 	PRELOADSCREEN_API virtual void SetShouldLoadBrushes(bool bInShouldLoadBrushes);
 
     float TimeToDisplayEachBackground;
+	float TimeToUpdateDownloadedDataSize;
 	float TimeToRecheckNotificationsPermission;
 	float TimeToShowNotificationsPermissionModal;
     
