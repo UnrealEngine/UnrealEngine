@@ -676,7 +676,7 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 		}
 
 		const int32 UnscaledSpawnAmount = EvaluateDistribution(SpawnInfo.Amount, RandomStream, RendererBindings, DefaultSpawnAmount);
-		const int32 SpawnAmount = FMath::FloorToInt(float(UnscaledSpawnAmount) * EmitterData->SpawnCountScale);
+		const int32 SpawnAmount = UnscaledSpawnAmount > 0 ? FMath::Max(FMath::FloorToInt(float(UnscaledSpawnAmount) * EmitterData->SpawnCountScale), 1) : 0;
 		if (SpawnAmount <= 0)
 		{
 			continue;
