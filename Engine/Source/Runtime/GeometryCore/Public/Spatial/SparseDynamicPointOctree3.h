@@ -212,6 +212,35 @@ public:
 		double MaxDistance = TNumericLimits<double>::Max()) const;
 
 	/**
+	 * Find closest point in the tree, relative to a query point, within a search distance
+	 * 
+	 * @param QueryPt Find the point closest to this query point
+	 * @param DistanceThreshold Limit the search to this distance
+	 * @param PredicateFunc Return true if point should be included (i.e., this is a filter)
+	 * @param DistSqFunc User-provided squared distance between the point with the given ID and the QueryPt
+	 * @param TempBuffer Optional temporary buffer to store a queue of cells (to avoid memory allocations)
+	 * @return The ID of the closest point, or INDEX_NONE if no point was found
+	 */
+	int32 FindClosestPoint(FVector3d QueryPt, double DistanceThreshold,
+		TFunctionRef<bool(int32)> PredicateFunc, TFunctionRef<double(int32)> DistSqFunc,
+		TArray<const FSparsePointOctreeCell*>* TempBuffer = nullptr) const;
+
+	/**
+	 * Find the K closest point in the tree, relative to a query point, within a search distance
+	 *
+	 * @param QueryPt Find the points closest to this query point
+	 * @param DistanceThreshold Limit the search to this distance
+	 * @param NumToFind The maximum number of closest points to find
+	 * @param FoundPoints The found closest points will be added to this array
+	 * @param PredicateFunc Return true if point should be included (i.e., this is a filter)
+	 * @param DistSqFunc User-provided squared distance between the point with the given ID and the QueryPt
+	 * @param TempBuffer Optional temporary buffer to store a queue of cells (to avoid memory allocations)
+	 */
+	void FindKClosestPoints(FVector3d QueryPt, double DistanceThreshold, int32 NumToFind,
+		TArray<TPair<int32, double>>& FoundPoints, TFunctionRef<bool(int32)> PredicateFunc, TFunctionRef<double(int32)> DistSqFunc,
+		TArray<const FSparsePointOctreeCell*>* TempBuffer = nullptr) const;
+
+	/**
 	 * Collect PointIDs from all the cells with bounding boxes that intersect Bounds,
 	 * where PredicateFunc passes
 	 * @param Bounds query box
@@ -335,9 +364,20 @@ protected:
 	inline FVector3i PointToIndex(uint32 Level, const FVector3d& Position) const
 	{
 		double CellWidth = GetCellWidth(Level);
-		int32 i = (int32)FMathd::Floor(Position.X / CellWidth);
-		int32 j = (int32)FMathd::Floor(Position.Y / CellWidth);
-		int32 k = (int32)FMathd::Floor(Position.Z / CellWidth);
+
+		// Converts to an int32 in such a way that values outside of the representable
+		//  range ends up at the min and max values of the representable range.
+		auto SafeDoubleToInt32Floor = [](double Value)
+		{
+			return static_cast<int32>(FMath::Clamp(
+				FMathd::Floor(Value),
+				static_cast<double>(TNumericLimits<int32>::Lowest()),
+				static_cast<double>(TNumericLimits<int32>::Max())));
+		};
+		
+		int32 i = SafeDoubleToInt32Floor(Position.X / CellWidth);
+		int32 j = SafeDoubleToInt32Floor(Position.Y / CellWidth);
+		int32 k = SafeDoubleToInt32Floor(Position.Z / CellWidth);
 		return FVector3i(i, j, k);
 	}
 
@@ -379,6 +419,10 @@ protected:
 
 	inline double FindNearestRayCellIntersection(const FSparsePointOctreeCell& Cell, const FRay3d& Ray) const;
 
+private:
+	// Helper to iterate over the root cells within a radius. Note the RootFn can return a refined search radius squared, which will let the iteration visit fewer root cells.
+	// RootFn is passed the current squared search radius, and returns the (possibly smaller) squared search radius.
+	void IterateRootsInRadius(FVector3d QueryPt, double InitialRadius, TFunctionRef<double(double RadSq, const FSparsePointOctreeCell& Root)> RootFn) const;
 };
 
 
