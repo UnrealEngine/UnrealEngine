@@ -1,0 +1,368 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AsyncMessageSystemBase.h"
+#include "AsyncMessageSystemLogs.h"
+#include "CoreGlobals.h"
+#include "Misc/App.h"
+#include "NativeGameplayTags.h"
+
+FAsyncMessageSystemBase::~FAsyncMessageSystemBase()
+{
+	// Make sure that you call the "Shutdown" function on your message system to allow it to clean up before destruction!
+	ensureMsgf(bIsShuttingDown == true, TEXT("A message system was destructed but did not have its shutdown function called"));
+}
+
+FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
+	const FAsyncMessageId MessageId,
+	FMessageCallbackFunc&& Callback,
+	const FAsyncMessageBindingOptions& Options /* = {} */)
+{
+	const FAsyncMessageHandle OutHandle = GenerateNextValidMessageHandle(MessageId);
+	
+	const bool bWasSuccessfullyBound = BindListener_Impl(OutHandle, MessageId, MoveTemp(Callback), Options);
+	
+	return bWasSuccessfullyBound ? OutHandle : FAsyncMessageHandle::Invalid;
+}
+
+void FAsyncMessageSystemBase::UnbindListener(const FAsyncMessageHandle& HandleToUnbind)
+{
+	UnbindListener_Impl(HandleToUnbind);
+}
+
+bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId MessageId, FConstStructView PayloadData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::QueueMessageForBroadcast);
+	return QueueMessageForBroadcast_Impl(MessageId, MoveTemp(PayloadData));
+}
+
+void FAsyncMessageSystemBase::ProcessMessageQueueForBinding(const FAsyncMessageBindingOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessMessageQueueForBinding);
+
+	// Handle any pre-processing which may need to happen before sending messages. This could include
+	// binding listeners, removing old handles, and more.
+	PreProcessMessagesQueue(Options);
+
+	// Actually process the messages
+	ProcessMessageQueueForBinding_Impl(Options);
+}
+
+void FAsyncMessageSystemBase::Startup()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::Startup);
+	
+	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Startup..."), __func__);
+	
+	checkf(bIsShuttingDown == false, TEXT("Attempting to restart a message system is not supported."));
+	
+	Startup_Impl();
+}
+
+void FAsyncMessageSystemBase::Shutdown()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::Shutdown);
+	
+	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Shutdown..."), __func__);
+	
+	// Flag this message system as being shut down so that we don't
+	// attempt to queue any more messages or start any new tasks
+	bIsShuttingDown = true;
+
+	Shutdown_Impl();
+}
+
+///////////////////////////////////////////////////////////
+// Virtual Implementations
+
+bool FAsyncMessageSystemBase::BindListener_Impl(const FAsyncMessageHandle& HandleToBindTo, const FAsyncMessageId MessageId, FMessageCallbackFunc&& Callback, const FAsyncMessageBindingOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::BindListener_Impl);
+	
+	// Do not allow the binding of new listeners during the shutdown of this message system
+	if (bIsShuttingDown)
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind an message listener to message '%s' during shutdown."),
+			__func__, *MessageId.ToString());
+		
+		return false;
+	}
+
+	// Don't allow you to bind to an invalid message id
+	if (!MessageId.IsValid())
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind an message listener to invalid message name '%s'"),
+			__func__, *MessageId.ToString());
+		
+		return false;
+	}
+
+	if (!HandleToBindTo.IsValid())
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind message '%s' to invalid handle '%s'"),
+			__func__, *MessageId.ToString(), *HandleToBindTo.ToString());
+		
+		return false;
+	}
+
+	// Let the message store know that this message will be listened for by this binding option
+	MessageStore.AddMessageToBinding(MessageId, Options);
+
+	FAsyncMessageIndividualListener ListenerData
+		{
+			.Handle = HandleToBindTo,
+			.Callback = MoveTemp(Callback)
+		};
+
+	// Queue this listener for binding the next time that this system is processed.
+	PendingBoundListenerQueue.Enqueue(
+		FPendingBoundListener<FMessageCallbackFunc> 
+		{
+			.MessageId = MessageId, 
+			.Data = MoveTemp(ListenerData), 
+			.Options = Options 
+		});
+
+	// Successfully queued for binding
+	return true;
+}
+
+void FAsyncMessageSystemBase::UnbindListener_Impl(const FAsyncMessageHandle& HandleToUnbind)
+{	
+	MessageHandlesPendingRemoval.Enqueue(HandleToUnbind);
+}
+
+bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageId MessageId, FConstStructView PayloadData)
+{
+	// Do not allow the queue of new listeners during the shutdown of this message system
+	if (bIsShuttingDown)
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to queue an message '%s' during shutdown. The message will not be queued"),
+			__func__, *MessageId.ToString());
+		
+		return false;
+	}
+
+	// Don't allow you to queue an invalid message id
+	if (!MessageId.IsValid())
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to queue an invalid message id  '%s', the message will not be queued"),
+			__func__, *MessageId.ToString());
+		
+		return false;
+	}
+	
+	// Keep in mind that this function will likely be called from many different threads.
+	// That is why we store our message message queue in a TMpscQueue, because there are multiple
+	// producers (the systems queuing messages) and one consumer (this message system, processing them)
+
+	// The message system will only store WEAK pointers to the bound listeners, and only VIEWS to the payload data.
+	// This means that it is the responsibility of the system calling this "Queue" function to maintain ownership
+	// of the payload data and ensure that it is in scope for any listeners that may want to access it.
+
+	// Note: We have FStructView here, which should give us some reflected data about the type of
+	// payload we are receiving.
+
+	const uint64 QueueTime = FApp::GetCurrentTime();
+	const uint64 QueuedFrame = GFrameCounter;
+	const uint32 ThreadQueuedFrom = FPlatformTLS::GetCurrentThreadId();
+	const uint32 MessageSequence = NextMessageSequence++;
+	
+	uint32 NumQueuesAddedTo = 0u;
+	TSet<FAsyncMessageBindingOptions> BoundTypes;
+	
+	// Push a new async message for this message and all it's parents.
+	FAsyncMessage NewMessage
+		(
+			/* .MessageId= */ MessageId,
+			/* .MessageSourceId= */ MessageId,
+			/* .QueueTime= */ QueueTime,
+			/* .QueueFrame= */ QueuedFrame,
+			/* .ThreadQueuedFrom= */ ThreadQueuedFrom,
+			/* .SequenceId= */ MessageSequence,		
+			/* Payload= */ MoveTemp(PayloadData)		// <--- Note: The payload data is going to be copied for each message in the queue
+		);
+			
+	// Queue this message to the parent message
+	NumQueuesAddedTo += MessageStore.EnqueueMessage(MoveTemp(NewMessage), OUT BoundTypes);
+	
+	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] message '%s' was added to %u binding queues"), 
+		__func__, *MessageId.ToString(), NumQueuesAddedTo);
+
+	// Let subclasses know that an message was just queued and for what binding options. This allows them to 
+	// do things like spin up async tasks (or UE::Tasks) in order to start processing that message queue
+	PostQueueMessage(MessageId, BoundTypes);
+	
+	// Return true if there were any bound listeners to this message. 
+	// False if the message was not added to any message queues
+	return NumQueuesAddedTo > 0;
+}
+
+void FAsyncMessageSystemBase::PreProcessMessagesQueue(const FAsyncMessageBindingOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::PreProcessMessagesQueue);
+
+	// Remove any message handles that have been unbound
+	ProcessUnbindHandleRequests();
+
+	// Process any deferred bindings which have been requested
+	ProcessListenersPendingBinding();	
+}
+
+void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMessageBindingOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessMessageQueueForBinding_Impl);
+	
+	// Reset the message sequence ID which we are processing this frame
+	NextMessageSequence = 0;
+
+	// Lock the message listener maps so that listeners don't get added/removed
+	// in the middle of processing, which would cause a data race
+	FScopeLock ListenerLock(&MessageListenerMapCS);
+	
+	uint32 ProcessedMessages = 0;
+	uint32 MessagesCalled = 0;
+	
+	// Pop off of the message queue and process each message
+	TOptional<FAsyncMessage> OptionalNextMessage = MessageStore.GetNextMessageForBindingOption(Options);
+	while (OptionalNextMessage.IsSet())
+	{
+		FAsyncMessage& Message = OptionalNextMessage.GetValue();
+
+		// TODO: If we define a "lifetime" for messages, we could grab the current frame/time
+		// here and check against it to see if enough time has passed and we should just "throw
+		// out" the message
+		//
+		//const double CurrentTime = FApp::GetCurrentTime();
+		//const uint64 CurrentFrame = GFrameCounter;
+		
+		// For each message in the heirarchy of this message...
+		FAsyncMessageId::WalkMessageHierarchy(Message.GetMessageId(), [&](const FAsyncMessageId CurrentMessageId)
+		{
+			// Set this message ID to the current message id
+			Message.SetMessageId(CurrentMessageId);
+			
+			// If we know of any bound listeners to this message, notify them.
+			if (FAsyncMessageBoundData* BoundData = BoundMessageListenerMap.Find(Message.GetMessageId()))
+			{
+				// Look for any listeners associated with this binding option
+				if (TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>* Listeners = BoundData->ListenerMap.Find(Options))
+				{
+					for (const FAsyncMessageIndividualListener<FMessageCallbackFunc>& Listener : *Listeners)
+					{
+						// As long as the callback for this listener is valid, broadcast it
+						if (Listener.Callback)
+						{
+							// Broadcast to the listener!					
+							Listener.Callback(Message);
+						
+							MessagesCalled++;	
+						}
+						// Otherwise, this callback is no long valid (the lambda may have gone out of scope)
+						// and we should unbind it so that we don't bother trying to call it again
+						else
+						{
+							UnbindListener(Listener.Handle);
+						}
+					}
+				}
+			}
+		});
+		
+		OptionalNextMessage = MessageStore.GetNextMessageForBindingOption(Options);
+	}
+
+	UE_CLOG(ProcessedMessages > 0, LogAsyncMessageSystem, VeryVerbose, TEXT("[%hs] Processed %u messages. Called %u message listeners."), 
+		__func__, ProcessedMessages, MessagesCalled);
+}
+
+void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessUnbindHandleRequests);
+
+	if (MessageHandlesPendingRemoval.IsEmpty())
+	{
+		return;
+	}
+
+	FScopeLock MessageListenerMapLock(&MessageListenerMapCS);
+
+	TOptional<FAsyncMessageHandle> HandleToRemoveOpt = MessageHandlesPendingRemoval.Dequeue();
+	while (HandleToRemoveOpt.IsSet())
+	{
+		FAsyncMessageHandle& HandleToRemove = HandleToRemoveOpt.GetValue();
+
+		if (FAsyncMessageBoundData* FoundBindingData = BoundMessageListenerMap.Find(HandleToRemove.GetBoundMessageId()))
+		{
+			// Check the listener map for this message...
+			for (auto& BindingPair : FoundBindingData->ListenerMap)
+			{
+				TArray<FAsyncMessageIndividualListener<FMessageCallbackFunc>>& Listeners = BindingPair.Value;
+
+				// Remove any listeners whose handles have been marked for unbinding
+				for (int32 i = Listeners.Num() - 1; i >= 0; --i)
+				{
+					if (Listeners[i].Handle == HandleToRemove)
+					{
+						MessageStore.RemoveMessageFromBinding(Listeners[i].Handle.GetBoundMessageId(), BindingPair.Key);
+						Listeners.RemoveAt(i);
+					}
+				}
+			}
+		}
+
+		// Get the next handle to remove
+		HandleToRemoveOpt = MessageHandlesPendingRemoval.Dequeue();
+	}
+}
+
+void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessListenersPendingBinding);
+
+	if (PendingBoundListenerQueue.IsEmpty())
+	{
+		return;
+	}
+
+	// We will lock the listener map and binding of messages to allow for multiple threads
+	// to add listeners at the same time safely
+	FScopeLock ListenerLock(&MessageListenerMapCS);
+
+	// Iterate through the pending listeners and add them to our BoundMessageListenerMap Map.
+	TOptional<FPendingBoundListener<FMessageCallbackFunc>> ListenerToBind = PendingBoundListenerQueue.Dequeue();
+	while (ListenerToBind.IsSet())
+	{
+		FAsyncMessageBoundData& MessageData = BoundMessageListenerMap.FindOrAdd(ListenerToBind->MessageId);
+
+		// Add a new listener which we can broadcast the callback to later
+		MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
+
+		ListenerToBind = PendingBoundListenerQueue.Dequeue();
+	}
+}
+
+FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId)
+{
+	// Increment to the next handle, checking if its value is zero.
+	// If the value is zero, that means that we have hit uint32 max and overflowed back around
+	// and we should increment the handle again to get a valid index
+	uint32 HandleValue = ++NextMessageHandleId;
+	if (HandleValue == 0)
+	{
+		HandleValue = ++NextMessageHandleId;
+		
+		// It is likely non-fatal if the number of handles has grown this pointer because the older handles will
+		// be safe to be re-used, but log a warning here in case
+		UE_LOG(LogAsyncMessageSystem, Warning, TEXT("The Async Message Handle index has been wrapped!"));
+	}
+	
+	return FAsyncMessageHandle(HandleValue, ForMessageId);
+}
+
+// Dev test function only to test creation of valid handles, just to make unit testing easier.
+#if WITH_DEV_AUTOMATION_TESTS
+FAsyncMessageHandle FAsyncMessageSystemBase::GenerateHandleAtIndex(const uint32 Index, const FAsyncMessageId& ForId)
+{
+	return FAsyncMessageHandle(Index, ForId);
+}
+#endif

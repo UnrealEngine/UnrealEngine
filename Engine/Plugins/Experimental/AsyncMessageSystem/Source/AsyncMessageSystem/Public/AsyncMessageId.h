@@ -1,0 +1,93 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/NameTypes.h"			// For FName
+#include "Containers/UnrealString.h"	// For FString
+#include "GameplayTagContainer.h"		// For FGameplayTag
+
+#include "AsyncMessageId.generated.h"
+
+/**
+ * Represents a single message which can be bound to and queued in the async message system.
+ *
+ * This ID is what you use to bind to (listen for) messages which are being broadcast, as well as
+ * actually queue the message for broadcasting.
+ *
+ * Internally this is simply a FGameplayTag, which is how this Message's parent hierarchy is determinted.  
+ */
+USTRUCT(BlueprintType)
+struct ASYNCMESSAGESYSTEM_API FAsyncMessageId final
+{
+	GENERATED_BODY()
+
+public:
+	FAsyncMessageId() = default;
+
+	/**
+	 * Constructs a MessageId from the given FName.
+	 *
+	 * Note: This will internally be requesting a gameplay tag representation of this Fname, and will ensure if it is not found.
+	 * 
+	 * @param MessageName The FName representation of this MessageId
+	 */
+	FAsyncMessageId(const FName MessageName);
+	
+	/**
+	 * Constructs a FAsyncMessageId from the FName assocaited with the given Gameplay Tag. 
+	 * 
+	 * @param MessageTag The gameplay tag to construct a Message Id from
+	 */
+	FAsyncMessageId(const FGameplayTag& MessageTag);
+	~FAsyncMessageId() = default;
+
+	/**
+	 * @return True if this is a valid MessageId which can be used to bind and queue messages.
+	 */
+	[[nodiscard]] bool IsValid() const;
+
+	/**
+	 * @return The raw FName which represents this MessageId 
+	 */
+	[[nodiscard]] FName GetMessageName() const;
+
+	/**
+	 * @return FString representation of this MessageId 
+	 */
+	[[nodiscard]] FString ToString() const;
+
+	/**
+	* Returns the parent of this async message. The parent is parsed out of the underlying FName which represents this message by '.' delimeters.
+	* 
+	* For example, the parent of "message.id.test" is "message.id" , and the parent of "message.id" is "message". If there are no '.' delimeters in the
+	* message's name then it does not have a parent, and this will return FAsyncMessageId::Invalid
+	*/
+	[[nodiscard]] FAsyncMessageId GetParentMessageId() const;	
+
+	bool operator==(const FAsyncMessageId& Other) const;
+	bool operator!=(const FAsyncMessageId& Other) const;
+	ASYNCMESSAGESYSTEM_API friend uint32 GetTypeHash(const FAsyncMessageId& InMapping);
+	
+	/**
+	 * Represents an invalid message ID which cannot be bound to.
+	 */
+	static const FAsyncMessageId Invalid;
+
+	/**
+	 * Walks up the parent heirarchy of the given Startingmessage. This will iterate up the parent message chain
+	 * and calling the given ForEachMessageFunc for it so long as it is valid.
+	 *
+	 * This does include the given starting message!
+	 */
+	static void WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunction<void(const FAsyncMessageId MessageId)> ForEachMessageFunc);
+	
+protected:
+	
+	/**
+	 * The FName which represents this async message ID
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Messages")
+	FGameplayTag InternalMessageTag;
+};
+
+
