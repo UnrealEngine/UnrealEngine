@@ -420,6 +420,27 @@ namespace AutomationTool.Tests
 		}
 
 		[TestMethod]
+		public void CompileWarningErrorMacroMatcher()
+		{
+			// Visual C++ error & warning emitted via COMPILE_WARNING & COMPILE_ERROR
+			{
+				string[] lines =
+				{
+					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(249): warning: Some developer's custom warning message.",
+					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(250): error: Some developer's custom error message.",
+				};
+
+				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
+				Assert.AreEqual(2, logEvents.Count);
+
+				Assert.AreEqual(LogLevel.Warning, logEvents[0].Level);
+				Assert.AreEqual(KnownLogEvents.Compiler, logEvents[0].Id);
+				Assert.AreEqual(LogLevel.Error, logEvents[1].Level);
+				Assert.AreEqual(KnownLogEvents.Compiler, logEvents[1].Id);
+			}
+		}
+
+		[TestMethod]
 		public void WarningsAsErrorsEventMatcher()
 		{
 			// Visual C++ error
