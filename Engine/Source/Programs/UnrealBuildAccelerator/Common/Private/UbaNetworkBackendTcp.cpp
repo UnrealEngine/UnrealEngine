@@ -300,7 +300,7 @@ namespace uba
 				{
 					ThreadListen(logger, e);
 					return 0;
-				});
+				}, TC("UbaTcpListen"));
 		}
 
 		bool success = true;
@@ -435,7 +435,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket);
 			auto& conn = *it;
-			conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; });
+			conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; }, TC("UbaTcpRecv"));
 			lock.Leave();
 
 			if (!entry.connectedFunc(&conn, remoteSockAddr))
@@ -685,7 +685,7 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		auto it = m_connections.emplace(m_connections.end(), logger, socketFd);
 		auto& conn = *it;
-		conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; });
+		conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; }, TC("UbaTcpRecv"));
 		lock.Leave();
 
 		if (!connectedFunc(&conn, remoteSocketAddr, timedOut))

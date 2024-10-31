@@ -165,7 +165,7 @@ namespace uba
 				m_memRequiredToSpawn = Min(u64(double(m_memTotal) * double(100 - info.memWaitLoadPercent) / 100.0), 35ull * 1024 * 1024 * 1024);
 			}
 
-			m_memoryThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; });
+			m_memoryThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemoryTrackerLoop"));
 		}
 
 		#if PLATFORM_WINDOWS

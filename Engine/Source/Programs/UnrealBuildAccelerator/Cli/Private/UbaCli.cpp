@@ -184,11 +184,13 @@ namespace uba
 		bool printSummary = false;
 		bool populateCache = false;
 		bool writeCacheSummary = false;
+		bool logToFile = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
 		TString testCompress;
 		TString testDecompress;
+		TString addCas;
 
 		u32 loopCount = 1;
 
@@ -323,6 +325,10 @@ namespace uba
 						return PrintHelp(TC("Invalid value for -port"));
 				}
 			}
+			else if (name.Equals(TC("-log")))
+			{
+				logToFile = true;
+			}
 			else if (name.Equals(TC("-loop")))
 			{
 				if (!value.Parse(loopCount))
@@ -386,6 +392,10 @@ namespace uba
 			{
 				deleteCas = true;
 			}
+			else if (name.Equals(TC("-addcas")))
+			{
+				addCas = value.data;
+			}
 			else if (name.Equals(TC("-getcas")))
 			{
 				getCas = true;
@@ -444,6 +454,7 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
 
+		bool exit = false;
 		if (deleteCas)
 		{
 			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter)).DeleteAllCas();
@@ -453,6 +464,19 @@ namespace uba
 				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
 				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter)).DeleteAllCas();
 			}
+			exit = true;
+		}
+
+		if (!addCas.empty())
+		{
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			storageInfo.casCapacityBytes = 0;
+			storageInfo.storeCompressed = storeCompressed;
+			StorageImpl storage(storageInfo);
+			CasKey casKey;
+			if (!storage.StoreCasFile(casKey, addCas.c_str(), CasKeyZero, false, false))
+				return false;
+			exit = true;
 		}
 
 		if (checkCas)
@@ -461,7 +485,9 @@ namespace uba
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
-			return storage.CheckCasContent(DefaultProcessorCount);
+			if (!storage.CheckCasContent(DefaultProcessorCount))
+				return false;
+			exit = true;
 		}
 
 		if (!checkFileTable.empty())
@@ -472,7 +498,9 @@ namespace uba
 			StorageImpl storage(storageInfo);
 			if (!storage.LoadCasTable())
 				return false;
-			return storage.CheckFileTable(checkFileTable.data(), DefaultProcessorCount);
+			if (!storage.CheckFileTable(checkFileTable.data(), DefaultProcessorCount))
+				return false;
+			exit = true;
 		}
 
 		if (checkCas2) // Creates a storage server and storage client and transfer _all_ cas files over network
@@ -500,7 +528,7 @@ namespace uba
 			if (!client.Init(cii))
 				return false;
 			bool success = true;
-			WorkManagerImpl workManager(DefaultProcessorCount);
+			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWorker(CheckCas2)"));
 			storageServer.TraverseAllCasFiles([&](const CasKey& casKey, u64 size)
 				{
 					workManager.AddWork([&, casKey]()
@@ -514,7 +542,9 @@ namespace uba
 						}, 1, TC(""));
 				});
 			workManager.FlushWork();
-			return success;
+			if (!success)
+				return false;
+			exit = true;
 		}
 
 #if UBA_USE_AWS
@@ -533,14 +563,14 @@ namespace uba
 			}
 			else
 				logger.Info(TC("Seems like we are not running inside aws."));
-			return true;
+			exit = true;
 		}
 #endif
 		
 		u64 testCompressOriginalSize = 0;
 		if (!testCompress.empty())
 		{
-			WorkManagerImpl workManager(DefaultProcessorCount);
+			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWorker(TestCompress)"));
 
 			FileAccessor fa(logger, testCompress.c_str());
 			if (!fa.OpenMemoryRead())
@@ -565,11 +595,12 @@ namespace uba
 				return false;
 			if (testDecompress.empty())
 				return true;
+			exit = true;
 		}
 
 		if (!testDecompress.empty())
 		{
-			WorkManagerImpl workManager(DefaultProcessorCount);
+			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWorker(TestDecompress)"));
 
 			FileAccessor fa(logger, testDecompress.c_str());
 			if (!fa.OpenMemoryRead())
@@ -617,8 +648,13 @@ namespace uba
 				reader.Skip(compressedBlockSize);
 			}
 
-			return faDest.Close();
+			if (!faDest.Close())
+				return false;
+			exit = true;
 		}
+
+		if (exit)
+			return true;
 
 		if (commandType == CommandType_NotSet)
 		{
@@ -682,12 +718,17 @@ namespace uba
 
 		// TODO: Change workdir to make it full
 
+		#if UBA_DEBUG
+		logToFile = true;
+		#endif
 
 		StringBuffer<> logFile;
-		#if UBA_DEBUG
-		logFile.count = GetFullPathNameW(g_rootDir.data, logFile.capacity, logFile.data, nullptr);
-		logFile.EnsureEndsWithSlash().Append(TC("DebugLog.log"));
-		#endif
+		if (logToFile)
+		{
+			logFile.count = GetFullPathNameW(g_rootDir.data, logFile.capacity, logFile.data, nullptr);
+			logFile.EnsureEndsWithSlash().Append(TC("DebugLog.log"));
+			logger.Info(TC("Logging to file: %s"), logFile.data);
+		}
 
 		#if PLATFORM_WINDOWS
 		SetConsoleCtrlHandler(ConsoleHandler, TRUE);
@@ -795,7 +836,7 @@ namespace uba
 		}
 
 
-		if (isRemote)
+		if (true)//isRemote)
 		{
 			if (!storageServer.m_casTableLoaded)
 				if (!storageServer.LoadCasTable(true))
@@ -872,6 +913,8 @@ namespace uba
 			return true;
 		};
 
+		const tchar* clientZone = TC("DummyZone");
+
 		auto RunWithClient = [&](const Function<bool()>& func, u32 clientCount)
 			{
 				Vector<Client> clients;
@@ -879,7 +922,8 @@ namespace uba
 				u32 clientIndex = 0;
 				for (auto& c : clients)
 				{
-					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, TC("DummyZone"), maxProcessCount/u32(clients.size()), clientIndex++};
+					u32 maxProcessor = Min(maxProcessCount/u32(clients.size()), 32u);
+					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, clientZone, maxProcessor, clientIndex++};
 					if (!c.Init(cii))
 						return false;
 				}
@@ -983,7 +1027,10 @@ namespace uba
 				};
 
 			if (commandType == CommandType_Agent)
-				return RunWithClient([&]() { return RunQueue(); }, maxProcessCount == 1 ? 1 : 4);
+			{
+				u32 clientCount = maxProcessCount == 1 ? 1 : 4;
+				return RunWithClient([&]() { return RunQueue(); }, clientCount);
+			}
 			else
 				return RunQueue();
 		};

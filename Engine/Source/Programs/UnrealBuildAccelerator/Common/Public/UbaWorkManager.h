@@ -40,7 +40,7 @@ namespace uba
 	class WorkManagerImpl : public WorkManager
 	{
 	public:
-		WorkManagerImpl(u32 workerCount);
+		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWorker"));
 		virtual ~WorkManagerImpl();
 		virtual void AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority = false) override;
 		virtual u32 GetWorkerCount() override;

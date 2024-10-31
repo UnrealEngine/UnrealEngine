@@ -1722,7 +1722,7 @@ namespace uba
 			};
 
 		m_logger.Info(TC("Traverse cas database..."));
-		WorkManagerImpl workManager(workerCount);
+		WorkManagerImpl workManager(workerCount, TC("UbaWorker(CheckCasContent)"));
 		u32 entryCount = 0;
 		u32 errorCount = 0;
 		u64 newestWrittenError = 0;
@@ -1797,7 +1797,7 @@ namespace uba
 	bool StorageImpl::CheckFileTable(const tchar* searchPath, u32 workerCount)
 	{
 		m_logger.Info(TC("Searching %s to check files against file table..."), searchPath);
-		WorkManagerImpl workManager(workerCount);
+		WorkManagerImpl workManager(workerCount, TC("UbaWorker(CheckFileTable)"));
 
 		List<TString> directories;
 		directories.push_back(searchPath);
@@ -1907,7 +1907,7 @@ namespace uba
 	{
 		u32 deleteCount = 0;
 
-		WorkManagerImpl workManager(GetLogicalProcessorCount());
+		WorkManagerImpl workManager(GetLogicalProcessorCount(), TC("UbaWorker(DeleteCas)"));
 		{
 			Atomic<u32> atomicDeleteCount;
 			TraverseDir(m_logger, m_rootDir.data, [&](const DirectoryEntry& e)

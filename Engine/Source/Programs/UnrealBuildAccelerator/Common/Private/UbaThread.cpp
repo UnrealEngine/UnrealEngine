@@ -44,9 +44,9 @@ namespace uba
 	{
 	}
 
-	Thread::Thread(Function<u32()>&& func)
+	Thread::Thread(Function<u32()>&& func, const tchar* description)
 	{
-		Start(std::move(func));
+		Start(std::move(func), description);
 	}
 
 	Thread::~Thread()
@@ -54,11 +54,13 @@ namespace uba
 		Wait();
 	}
 
-	void Thread::Start(Function<u32()>&& f)
+	void Thread::Start(Function<u32()>&& f, const tchar* description)
 	{
 		m_func = std::move(f);
 #if PLATFORM_WINDOWS
 		m_handle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { return ((Thread*)p)->m_func(); }, this, 0, NULL);
+		if (description)
+			SetThreadDescription(m_handle, description);
 		AlternateThreadGroupAffinity(m_handle);
 #else
 		int err = 0;

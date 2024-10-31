@@ -23,11 +23,11 @@ namespace uba
 
 	struct WorkManagerImpl::Worker
 	{
-		Worker(WorkManagerImpl& manager) : m_workAvailable(false)
+		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(false)
 		{
 			m_loop = true;
 			manager.PushWorker(this);
-			m_thread.Start([&]() { ThreadWorker(manager); return 0; });
+			m_thread.Start([&]() { ThreadWorker(manager); return 0; }, workerDesc);
 		}
 		~Worker()
 		{
@@ -82,12 +82,12 @@ namespace uba
 		Thread m_thread;
 	};
 
-	WorkManagerImpl::WorkManagerImpl(u32 workerCount)
+	WorkManagerImpl::WorkManagerImpl(u32 workerCount, const tchar* workerDesc)
 	{
 		m_workers.resize(workerCount);
 		m_activeWorkerCount = workerCount;
 		for (u32 i = 0; i != workerCount; ++i)
-			m_workers[i] = new Worker(*this);
+			m_workers[i] = new Worker(*this, workerDesc);
 	}
 
 	WorkManagerImpl::~WorkManagerImpl()

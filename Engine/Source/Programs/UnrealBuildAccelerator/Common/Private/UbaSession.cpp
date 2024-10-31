@@ -1667,7 +1667,7 @@ namespace uba
 		GetSystemInfo(systemInfo);
 		m_trace.SessionAdded(0, {}, buf, systemInfo.data);
 		m_traceThreadEvent.Create(true);
-		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; });
+		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; }, TC("UbaTraceLoop"));
 	}
 
 	bool Session::StopTrace(const tchar* writeFile)

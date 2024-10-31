@@ -119,7 +119,7 @@ namespace uba
 		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture) { RemoteSlotAvailable(isCrossArchitecture); });
 
 		m_loop = true;
-		m_thread.Start([this]() { ThreadLoop(); return 0; });
+		m_thread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaSchedulerLoop"));
 	}
 
 	void Scheduler::Stop()

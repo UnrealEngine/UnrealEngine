@@ -15,9 +15,9 @@ namespace uba
 	{
 	public:
 		Thread();
-		Thread(Function<u32()>&& func);
+		Thread(Function<u32()>&& func, const tchar* description = nullptr);
 		~Thread();
-		void Start(Function<u32()>&& func);
+		void Start(Function<u32()>&& func, const tchar* description = nullptr);
 		bool Wait(u32 milliseconds = ~0u, Event* wakeupEvent = nullptr);
 		bool GetGroupAffinity(GroupAffinity& out);
 

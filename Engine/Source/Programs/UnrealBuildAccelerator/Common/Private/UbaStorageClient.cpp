@@ -122,7 +122,7 @@ namespace uba
 
 		u64 start = GetTime();
 
-		WorkManagerImpl workManager(workerCount);
+		WorkManagerImpl workManager(workerCount, TC("UbaWorker(PopulateCasFromDirs)"));
 		ReaderWriterLock lock;
 		bool success = true;
 		UnorderedSet<u64> seenIds;
@@ -819,16 +819,14 @@ namespace uba
 
 		auto unmapGuard = MakeGuard([&](){ if (isPersistentMapping) UnmapViewOfFile(m_logger, fileMem, fileSize, fileName); });
 
-		CasKey casKey;
+		CasKey casKey = CalculateCasKey(fileMem, fileSize, storeCompressed);
+		if (casKey == CasKeyZero)
+			return false;
 
 		bool isTemporaryStorage = true; // This function is currently only used for temporary storage (output from client)
 		//UBA_ASSERT(wcsstr(fileName, TC("\\output\\"))); // Just make sure our assumption is correct :)
 		if (isTemporaryStorage)
 		{
-			casKey = CalculateCasKey(fileMem, fileSize, storeCompressed);
-			if (casKey == CasKeyZero)
-				return false;
-
 			if (keepMappingInMemory)
 			{
 				SCOPED_WRITE_LOCK(m_localStorageFilesLock, lock);

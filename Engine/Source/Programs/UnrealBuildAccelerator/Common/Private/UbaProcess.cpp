@@ -209,7 +209,7 @@ namespace uba
 					ThreadRun(environment);
 					ThreadExit();
 					return 0;
-				});
+				}, startInfo.description);
 		else
 		{
 			ThreadRun(environment);

@@ -57,7 +57,7 @@ namespace uba
 		{
 			m_context = new WorkerContext(server);
 			m_loop = true;
-			m_thread.Start([&]() { ThreadWorker(server); return 0; });
+			m_thread.Start([&]() { ThreadWorker(server); return 0; }, TC("UbaWorker(NetworkServer)"));
 		}
 
 		void Stop(NetworkServer& server)
