@@ -73,6 +73,13 @@ bool UEditorTransformGizmoSource::GetVisible() const
 		{
 			return false;
 		}
+
+		const bool bEngineShowFlagsModeWidget = ViewportClient->EngineShowFlags.ModeWidgets && !ViewportClient->EngineShowFlags.Game;
+		if (!bEngineShowFlagsModeWidget)
+		{
+			return false;
+		}
+		
 		return CanInteract();
 	}
 	return false;

@@ -516,7 +516,7 @@ FInputRayHit UTransformGizmo::CanBeginClickDragSequence(const FInputDeviceRay& P
 {
 	FInputRayHit RayHit;
 		
-	if (CanInteract() && HitTarget)
+	if (IsVisible() && CanInteract() && HitTarget)
 	{
 		RayHit = HitTarget->IsHit(PressPos);
 		ETransformGizmoPartIdentifier HitPart;
