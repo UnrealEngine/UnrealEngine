@@ -12,6 +12,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/FrameValue.h"
 #include "CommonUIActionRouterBase.generated.h"
 
 class SWidget;
@@ -247,11 +248,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	mutable TArray<FKey> HeldKeys;
 
-	/** A wrapper around TArray that keeps RootList sorted by PaintLayer during insertion */
+	/** A wrapper around TArray that keeps RootList sorted by PaintLayer */
 	struct FActionDomainSortedRootList
 	{
-		TArray<FActivatableTreeRootRef> RootList;
-
+		TArray<FActivatableTreeRootRef>& GetRootList()
+		{
+			if (!bDidSortThisFrame.TryGetValue(false))
+			{
+				// Make sure the list sorting is always up to date
+				Sort();
+			}
+			return RootList;
+		}
+		const TArray<FActivatableTreeRootRef>& GetRootList() const
+		{
+			if (!bDidSortThisFrame.TryGetValue(false))
+			{
+				// Make sure the list sorting is always up to date
+				const_cast<FActionDomainSortedRootList*>(this)->Sort();
+			}
+			return RootList;
+		}
+		
 		// Inserts RootNode into RootList based on its paint layer
 		void Add(FActivatableTreeRootRef RootNode);
 
@@ -260,6 +278,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Trivial Contains check
 		bool Contains(FActivatableTreeRootRef RootNode) const;
+		
+		void Sort();
+
+	private:
+		TArray<FActivatableTreeRootRef> RootList;
+		TFrameValue<bool> bDidSortThisFrame;
 	};
 
 	TMap<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList> ActionDomainRootNodes;

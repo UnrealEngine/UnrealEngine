@@ -390,7 +390,7 @@ TArray<const UWidget*> UCommonUIActionRouterBase::GatherActiveAnalogScrollRecipi
 			{
 				if (const FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
 				{
-					for (const FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+					for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 					{
 						// only return the first of the root nodes that's in the sorted root list in action domain order.
 						if (RootNode->IsReceivingInput() && RootNode->DoesWidgetSupportActivationFocus())
@@ -422,7 +422,7 @@ TArray<FUIActionBindingHandle> UCommonUIActionRouterBase::GatherActiveBindings()
 		{
 			if (const FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
 			{
-				for (const FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+				for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 				{
 					if (RootNode->IsReceivingInput() && RootNode->IsWidgetActivated())
 					{
@@ -784,7 +784,7 @@ void UCommonUIActionRouterBase::HandleRootNodeActivated(TWeakPtr<FActivatableTre
 				{
 					if (FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
 					{
-						for (FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+						for (FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 						{
 							if (RootNode->IsReceivingInput())
 							{
@@ -858,7 +858,7 @@ void UCommonUIActionRouterBase::HandlePostGarbageCollect()
 
 	for (TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
 	{
-		for (TArray<FActivatableTreeRootRef>::TIterator Iter = Pair.Value.RootList.CreateIterator(); Iter; ++Iter)
+		for (TArray<FActivatableTreeRootRef>::TIterator Iter = Pair.Value.GetRootList().CreateIterator(); Iter; ++Iter)
 		{
 			if (!Iter->Get().IsWidgetValid())
 			{
@@ -896,7 +896,7 @@ bool UCommonUIActionRouterBase::ProcessInputOnActionDomains(ECommonInputMode Act
 		bool bInputEventHandledInDomain = false;
 		bool bDomainHadActiveRoots = false;
 
-		for (const FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+		for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 		{
 			if (RootNode->IsWidgetActivated())
 			{
@@ -944,7 +944,7 @@ EProcessHoldActionResult UCommonUIActionRouterBase::ProcessHoldInputOnActionDoma
 		bool bInputEventHandledInDomain = false;
 		bool bDomainHadActiveRoots = false;
 
-		for (const FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+		for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 		{
 			if (RootNode->IsReceivingInput() && HoldActionResult == EProcessHoldActionResult::Unhandled)
 			{
@@ -1370,7 +1370,7 @@ FActivatableTreeNodePtr UCommonUIActionRouterBase::FindNode(const UCommonActivat
 				
 		for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
 		{
-			for (const FActivatableTreeRootRef& RootNode : Pair.Value.RootList)
+			for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
 			{
 				FActivatableTreeNodePtr FoundNode = FindNodeRecursive(RootNode, *Widget);
 				if (FoundNode.IsValid())
@@ -1503,7 +1503,7 @@ void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 		{
 			if (FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
 			{
-				for (FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+				for (FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
 				{
 					// only root nodes that are actively receiving input and supports widget activation focus
 					// should update leaf nodes and have input config applied. This will also update focus.
@@ -1806,13 +1806,8 @@ static const FAutoConsoleCommandWithWorld DumpInputConfigCommand(
 
 void UCommonUIActionRouterBase::FActionDomainSortedRootList::Add(FActivatableTreeRootRef RootNode)
 {
-	auto SortFunc = [](const FActivatableTreeRootRef& A, const FActivatableTreeRootRef& B) 
-		{
-			return A->GetLastPaintLayer() > B->GetLastPaintLayer();
-		};
-
 	RootList.Add(RootNode);
-	RootList.Sort(SortFunc);
+	Sort();
 }
 
 int32 UCommonUIActionRouterBase::FActionDomainSortedRootList::Remove(FActivatableTreeRootRef RootNode)
@@ -1823,5 +1818,16 @@ int32 UCommonUIActionRouterBase::FActionDomainSortedRootList::Remove(FActivatabl
 bool UCommonUIActionRouterBase::FActionDomainSortedRootList::Contains(FActivatableTreeRootRef RootNode) const
 {
 	return RootList.Contains(RootNode);
+}
+
+void UCommonUIActionRouterBase::FActionDomainSortedRootList::Sort()
+{
+	auto SortFunc = [](const FActivatableTreeRootRef& A, const FActivatableTreeRootRef& B) 
+	{
+		return A->GetLastPaintLayer() > B->GetLastPaintLayer();
+	};
+
+	RootList.Sort(SortFunc);
+	bDidSortThisFrame = true;
 }
 
