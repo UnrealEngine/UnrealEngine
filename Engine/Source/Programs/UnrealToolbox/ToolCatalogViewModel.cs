@@ -3,6 +3,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace UnrealToolbox
@@ -175,15 +176,13 @@ namespace UnrealToolbox
 			ShowUpdate = _item.Latest != null && _item.Current != null && _item.Latest.Id != _item.Current.Id;
 			ShowRemove = _item.Current != null;
 		}
-
-		public static void ShowLog()
+		
+		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Avalonia cannot call static methods as a binding")]
+		public void ShowLog()
 		{
 			if (OperatingSystem.IsWindows() && Program.LogFile != null)
 			{
-				ProcessStartInfo info = new ProcessStartInfo();
-				info.FileName = Program.LogFile.FullName;
-				info.UseShellExecute = true;
-				Process.Start(info);
+				Process.Start(new ProcessStartInfo(Program.LogFile.FullName) { UseShellExecute = true });
 			}
 		}
 

@@ -510,7 +510,7 @@ namespace UnrealToolbox
 				int exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, cancellationToken);
 				if (exitCode != 0)
 				{
-					pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode}).", deploymentInfo);
+					pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode})", deploymentInfo, ShowLogLink: true);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 					return;
 				}
