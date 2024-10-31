@@ -18,6 +18,7 @@ public:
 	virtual ELoadingMode GetLoadingMode() const override { return ELoadingMode::Custom; }
 	virtual bool PreRun(UWorld* World, FPackageSourceControlHelper& PackageHelper) override;
 	virtual bool RunInternal(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper) override;
+	virtual bool CanProcessNonPartitionedWorlds() const { return true; }
 	// UWorldPartitionBuilder interface end
 
 private:

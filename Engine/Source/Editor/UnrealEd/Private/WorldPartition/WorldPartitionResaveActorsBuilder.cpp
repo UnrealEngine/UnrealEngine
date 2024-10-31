@@ -5,6 +5,7 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "PackageSourceControlHelper.h"
 #include "SourceControlHelpers.h"
 #include "Engine/Level.h"
@@ -199,287 +200,346 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 	if (ActorClasses.IsEmpty())
 	{
 		return false;
-	}	
+	}
+
+	TArray<FString> PackagesToDelete;
+	TArray<FString> DirtyActorDescsOld;
+	TArray<FString> DirtyActorDescsNew;
 
 	UWorldPartition* WorldPartition = World->GetWorldPartition();
 	if (!WorldPartition)
 	{
-		UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to retrieve WorldPartition."));
-		return false;
-	}
-
-	if (bSwitchActorPackagingSchemeToReduced)
-	{
-		if (World->PersistentLevel->GetActorPackagingScheme() == EActorPackagingScheme::Reduced)
+		if (!World->PersistentLevel->bUseExternalActors)
 		{
-			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using the reduced actor packaging scheme."));
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot work on maps not using one file per actor."));
 			return false;
 		}
 
-		World->PersistentLevel->ActorPackagingScheme = EActorPackagingScheme::Reduced;
-	}
-
-	if (bEnableActorFolders)
-	{
-		if (World->PersistentLevel->IsUsingActorFolders())
+		if (bSwitchActorPackagingSchemeToReduced)
 		{
-			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using actor folder objects."));
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot switch actor packaging scheme on non-partitioned worlds."));
 			return false;
 		}
 
-		World->PersistentLevel->SetUseActorFolders(true);
-		World->PersistentLevel->bFixupActorFoldersAtLoad = false;
-	}
-
-	TArray<FString> PackagesToDelete;
-
-	TArray<FString> DirtyActorDescsOld;
-	TArray<FString> DirtyActorDescsNew;
-
-	if (bSwitchActorPackagingSchemeToReduced)
-	{
-		World->PersistentLevel->ActorPackagingScheme = EActorPackagingScheme::Reduced;
-
-		// Build clusters
-		TArray<TPair<FGuid, TArray<FGuid>>> ActorsWithRefs;
-		for (FActorDescContainerInstanceCollection::TIterator<> Iterator(WorldPartition); Iterator; ++Iterator)
+		if (bEnableActorFolders)
 		{
-			ActorsWithRefs.Emplace(Iterator->GetGuid(), Iterator->GetReferences());
+			UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Cannot enable actor folders non-partitioned worlds."));
+			return false;
 		}
 
-		TArray<TArray<FGuid>> Clusters = GenerateObjectsClusters(ActorsWithRefs);
-
-		TSet<FWorldPartitionReference> LoadedReferences;
-		TArray<UPackage*> PackagesToSave;
-		for (const TArray<FGuid>& Cluster : Clusters)
+		if (UActorDescContainer* LevelContainer = UActorDescContainerSubsystem::GetChecked().RegisterContainer(UActorDescContainer::FInitializeParams{ World->GetPackage()->GetLoadedPath().GetPackageFName() }))
 		{
-			// Load actor clusters
-			TArray<FWorldPartitionReference> ActorReferences;
-			ActorReferences.Reserve(Cluster.Num());
-			for (const FGuid& ActorGuid : Cluster)
+			TArray<UPackage*> PackagesToSave;
+			for (FActorDescList::TIterator<> ActorDescIterator(LevelContainer); ActorDescIterator; ++ActorDescIterator)
 			{
-				ActorReferences.Emplace(WorldPartition, ActorGuid);
-			}
-			LoadedReferences.Append(ActorReferences);
-
-			// Change packaging of all actors in the current cluster
-			for (FWorldPartitionReference& ActorReference : ActorReferences)
-			{
-				const FWorldPartitionActorDescInstance* ActorDescInstance = *ActorReference;
-				AActor* Actor = ActorReference.GetActor();
-
-				if (!Actor)
-				{
-					PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
-					continue;
-				}
-				else
+				if (AActor* Actor = FindObject<AActor>(World->PersistentLevel, *ActorDescIterator->GetActorName().ToString()))
 				{
 					UPackage* Package = Actor->GetExternalPackage();
 					check(Package);
 
+					if (bResaveDirtyActorDescsOnly)
+					{
+						TUniquePtr<FWorldPartitionActorDesc> NewActorDesc = Actor->CreateActorDesc();
+
+						if (!ActorDescIterator->IsResaveNeeded() && !ActorDescIterator->ShouldResave(NewActorDesc.Get()))
+						{
+							continue;
+						}
+
+						if (bDiffDirtyActorDescs)
+						{
+							DirtyActorDescsOld.Add(ActorDescIterator->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
+							DirtyActorDescsNew.Add(NewActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
+						}
+
+						UE_LOG(LogWorldPartitionResaveActorsBuilder, Log, TEXT("Package %s needs to be resaved."), *Package->GetName());
+					}
+
 					if (!bReportOnly)
 					{
-						// Always mark this package for deletion, as it will contain a temporary redirector to fixup references
-						PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
-
-						// Move actor back into world's package
-						Actor->SetPackageExternal(false);
-
-						// Gather dependant objects that also needs to be moved along with the actor
-						TArray<UObject*> DependantObjects;
-						ForEachObjectWithPackage(Package, [&DependantObjects](UObject* Object)
-						{
-							if (!Cast<UMetaData>(Object))
-							{
-								DependantObjects.Add(Object);
-							}
-							return true;
-						}, false);
-
-						// Move dependant objects into the new world package temporarily
-						for (UObject* DependantObject : DependantObjects)
-						{
-							DependantObject->Rename(nullptr, WorldPackage, REN_NonTransactional | REN_DontCreateRedirectors);
-						}
-
-						// Move actor in its new package
-						Actor->SetPackageExternal(true);
-
-						// Also move dependant objects into the new package
-						UPackage* NewActorPackage = Actor->GetExternalPackage();
-						for (UObject* DependantObject : DependantObjects)
-						{
-							DependantObject->Rename(nullptr, NewActorPackage, REN_NonTransactional | REN_DontCreateRedirectors);
-						}
-
-						PackagesToSave.Add(NewActorPackage);
+						PackagesToSave.Add(Package);
 					}
 				}
 			}
 
-			if (FWorldPartitionHelpers::ShouldCollectGarbage())
-			{
-				if (!UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper))
-				{
-					return false;
-				}
+			UActorDescContainerSubsystem::GetChecked().UnregisterContainer(LevelContainer);
 
-				PackagesToSave.Empty();
-				LoadedReferences.Empty();
-				FWorldPartitionHelpers::DoCollectGarbage();
+			if (!UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper))
+			{
+				return false;
 			}
 		}
-
-		// Save last batch
-		if (!UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper))
-		{
-			return false;
-		}
-		PackagesToSave.Empty();
-		LoadedReferences.Empty();
-		FWorldPartitionHelpers::DoCollectGarbage();
 	}
 	else
 	{
-		if (bResaveBlueprints)
+		if (bSwitchActorPackagingSchemeToReduced)
 		{
-			// Resave blueprints top-down from the class hierarchy
-			FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
-
-			TArray<FTopLevelAssetPath> ClassesToResave;
-			TMap<FTopLevelAssetPath, TArray<FTopLevelAssetPath>> ClassHierarchy;
-			for (auto& [ClassPath, ParentClassPath] : ClassDescRegistry.GetParentClassMap())
+			if (World->PersistentLevel->GetActorPackagingScheme() == EActorPackagingScheme::Reduced)
 			{
-				ClassHierarchy.FindOrAdd(ParentClassPath).Add(ClassPath);
-
-				if (!ClassPath.ToString().StartsWith(TEXT("/Script/")) && ParentClassPath.ToString().StartsWith(TEXT("/Script/")))
-				{
-					ClassesToResave.Add(ClassPath);
-				}
+				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using the reduced actor packaging scheme."));
+				return false;
 			}
 
-			TArray<UPackage*> PackagesToSave;
-			while (!ClassesToResave.IsEmpty())
-			{
-				for (const FTopLevelAssetPath& ClassToResave : ClassesToResave)
-				{
-					UPackage* ClassPackage = LoadPackage(nullptr, *ClassToResave.GetPackageName().ToString(), LOAD_None);
+			World->PersistentLevel->ActorPackagingScheme = EActorPackagingScheme::Reduced;
+		}
 
-					if (!ClassPackage)
+		if (bEnableActorFolders)
+		{
+			if (World->PersistentLevel->IsUsingActorFolders())
+			{
+				UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("World is already using actor folder objects."));
+				return false;
+			}
+
+			World->PersistentLevel->SetUseActorFolders(true);
+			World->PersistentLevel->bFixupActorFoldersAtLoad = false;
+		}
+
+		if (bSwitchActorPackagingSchemeToReduced)
+		{
+			World->PersistentLevel->ActorPackagingScheme = EActorPackagingScheme::Reduced;
+
+			// Build clusters
+			TArray<TPair<FGuid, TArray<FGuid>>> ActorsWithRefs;
+			for (FActorDescContainerInstanceCollection::TIterator<> Iterator(WorldPartition); Iterator; ++Iterator)
+			{
+				ActorsWithRefs.Emplace(Iterator->GetGuid(), Iterator->GetReferences());
+			}
+
+			TArray<TArray<FGuid>> Clusters = GenerateObjectsClusters(ActorsWithRefs);
+
+			TSet<FWorldPartitionReference> LoadedReferences;
+			TArray<UPackage*> PackagesToSave;
+			for (const TArray<FGuid>& Cluster : Clusters)
+			{
+				// Load actor clusters
+				TArray<FWorldPartitionReference> ActorReferences;
+				ActorReferences.Reserve(Cluster.Num());
+				for (const FGuid& ActorGuid : Cluster)
+				{
+					ActorReferences.Emplace(WorldPartition, ActorGuid);
+				}
+				LoadedReferences.Append(ActorReferences);
+
+				// Change packaging of all actors in the current cluster
+				for (FWorldPartitionReference& ActorReference : ActorReferences)
+				{
+					const FWorldPartitionActorDescInstance* ActorDescInstance = *ActorReference;
+					AActor* Actor = ActorReference.GetActor();
+
+					if (!Actor)
 					{
-						UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to load package for class '%s'"), *ClassToResave.ToString());
+						PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
+						continue;
+					}
+					else
+					{
+						UPackage* Package = Actor->GetExternalPackage();
+						check(Package);
+
+						if (!bReportOnly)
+						{
+							// Always mark this package for deletion, as it will contain a temporary redirector to fixup references
+							PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
+
+							// Move actor back into world's package
+							Actor->SetPackageExternal(false);
+
+							// Gather dependant objects that also needs to be moved along with the actor
+							TArray<UObject*> DependantObjects;
+							ForEachObjectWithPackage(Package, [&DependantObjects](UObject* Object)
+							{
+								if (!Cast<UMetaData>(Object))
+								{
+									DependantObjects.Add(Object);
+								}
+								return true;
+							}, false);
+
+							// Move dependant objects into the new world package temporarily
+							for (UObject* DependantObject : DependantObjects)
+							{
+								DependantObject->Rename(nullptr, WorldPackage, REN_NonTransactional | REN_DontCreateRedirectors);
+							}
+
+							// Move actor in its new package
+							Actor->SetPackageExternal(true);
+
+							// Also move dependant objects into the new package
+							UPackage* NewActorPackage = Actor->GetExternalPackage();
+							for (UObject* DependantObject : DependantObjects)
+							{
+								DependantObject->Rename(nullptr, NewActorPackage, REN_NonTransactional | REN_DontCreateRedirectors);
+							}
+
+							PackagesToSave.Add(NewActorPackage);
+						}
+					}
+				}
+
+				if (FWorldPartitionHelpers::ShouldCollectGarbage())
+				{
+					if (!UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper))
+					{
 						return false;
 					}
 
-					PackagesToSave.Add(ClassPackage);
-
-					if (FWorldPartitionHelpers::HasExceededMaxMemory())
-					{
-						UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper, true);
-						FWorldPartitionHelpers::DoCollectGarbage();
-						PackagesToSave.Empty();
-					}
-				}
-
-				const TArray<FTopLevelAssetPath> ParentClasses = MoveTemp(ClassesToResave);
-
-				for (const FTopLevelAssetPath& ParentClass : ParentClasses)
-				{
-					ClassesToResave += ClassHierarchy.FindRef(ParentClass);
+					PackagesToSave.Empty();
+					LoadedReferences.Empty();
+					FWorldPartitionHelpers::DoCollectGarbage();
 				}
 			}
 
-			UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper);
+			// Save last batch
+			if (!UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper))
+			{
+				return false;
+			}
+			PackagesToSave.Empty();
+			LoadedReferences.Empty();
 			FWorldPartitionHelpers::DoCollectGarbage();
 		}
-
-		TArray<UPackage*> PackagesToSave;
-
-		FWorldPartitionHelpers::FForEachActorWithLoadingParams ForEachActorWithLoadingParams;
-
-		ForEachActorWithLoadingParams.ActorClasses = ActorClasses;
-
-		ForEachActorWithLoadingParams.FilterActorDesc = [this](const FWorldPartitionActorDesc* ActorDesc) -> bool
+		else
 		{
-			for (const FName& ActorTag : ActorDesc->GetTags())
+			if (bResaveBlueprints)
 			{
-				if (ActorTags.Contains(ActorTag))
+				// Resave blueprints top-down from the class hierarchy
+				FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
+
+				TArray<FTopLevelAssetPath> ClassesToResave;
+				TMap<FTopLevelAssetPath, TArray<FTopLevelAssetPath>> ClassHierarchy;
+				for (auto& [ClassPath, ParentClassPath] : ClassDescRegistry.GetParentClassMap())
 				{
-					return true;
+					ClassHierarchy.FindOrAdd(ParentClassPath).Add(ClassPath);
+
+					if (!ClassPath.ToString().StartsWith(TEXT("/Script/")) && ParentClassPath.ToString().StartsWith(TEXT("/Script/")))
+					{
+						ClassesToResave.Add(ClassPath);
+					}
 				}
+
+				TArray<UPackage*> PackagesToSave;
+				while (!ClassesToResave.IsEmpty())
+				{
+					for (const FTopLevelAssetPath& ClassToResave : ClassesToResave)
+					{
+						UPackage* ClassPackage = LoadPackage(nullptr, *ClassToResave.GetPackageName().ToString(), LOAD_None);
+
+						if (!ClassPackage)
+						{
+							UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to load package for class '%s'"), *ClassToResave.ToString());
+							return false;
+						}
+
+						PackagesToSave.Add(ClassPackage);
+
+						if (FWorldPartitionHelpers::HasExceededMaxMemory())
+						{
+							UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper, true);
+							FWorldPartitionHelpers::DoCollectGarbage();
+							PackagesToSave.Empty();
+						}
+					}
+
+					const TArray<FTopLevelAssetPath> ParentClasses = MoveTemp(ClassesToResave);
+
+					for (const FTopLevelAssetPath& ParentClass : ParentClasses)
+					{
+						ClassesToResave += ClassHierarchy.FindRef(ParentClass);
+					}
+				}
+
+				UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper);
+				FWorldPartitionHelpers::DoCollectGarbage();
 			}
+
+			TArray<UPackage*> PackagesToSave;
+
+			FWorldPartitionHelpers::FForEachActorWithLoadingParams ForEachActorWithLoadingParams;
+
+			ForEachActorWithLoadingParams.ActorClasses = ActorClasses;
+
+			ForEachActorWithLoadingParams.FilterActorDesc = [this](const FWorldPartitionActorDesc* ActorDesc) -> bool
+			{
+				for (const FName& ActorTag : ActorDesc->GetTags())
+				{
+					if (ActorTags.Contains(ActorTag))
+					{
+						return true;
+					}
+				}
 			
-			for (auto [PropertyName, PropertyValue] : ActorProperties)
-			{
-				FName Value;
-				if (ActorDesc->GetProperty(PropertyName, &Value))
+				for (auto [PropertyName, PropertyValue] : ActorProperties)
 				{
-					if (Value == PropertyValue)
+					FName Value;
+					if (ActorDesc->GetProperty(PropertyName, &Value))
 					{
-						return true;
+						if (Value == PropertyValue)
+						{
+							return true;
+						}
 					}
 				}
-			}
 
-			return ActorTags.IsEmpty() && ActorProperties.IsEmpty();
-		};
+				return ActorTags.IsEmpty() && ActorProperties.IsEmpty();
+			};
 
-		ForEachActorWithLoadingParams.OnPreGarbageCollect = [&PackagesToSave, &PackageHelper]()
-		{
-			UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper, true);
-			PackagesToSave.Empty();
-		};
+			ForEachActorWithLoadingParams.OnPreGarbageCollect = [&PackagesToSave, &PackageHelper]()
+			{
+				UWorldPartitionBuilder::SavePackages(PackagesToSave, PackageHelper, true);
+				PackagesToSave.Empty();
+			};
 
-		FWorldPartitionHelpers::ForEachActorWithLoading(WorldPartition, [this, &PackagesToDelete, &PackagesToSave, &DirtyActorDescsOld, &DirtyActorDescsNew](const FWorldPartitionActorDescInstance* ActorDescInstance)
-		{
-			AActor* Actor = ActorDescInstance->GetActor();
+			FWorldPartitionHelpers::ForEachActorWithLoading(WorldPartition, [this, &PackagesToDelete, &PackagesToSave, &DirtyActorDescsOld, &DirtyActorDescsNew](const FWorldPartitionActorDescInstance* ActorDescInstance)
+			{
+				AActor* Actor = ActorDescInstance->GetActor();
 			
-			if (!Actor)
-			{
-				PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
-			}
-			else
-			{
-				if (bEnableActorFolders)
+				if (!Actor)
 				{
-					if (!Actor->CreateOrUpdateActorFolder())
+					PackagesToDelete.Add(ActorDescInstance->GetActorPackage().ToString());
+				}
+				else
+				{
+					if (bEnableActorFolders)
 					{
-						UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to create actor folder for actor %s."), *Actor->GetName());
-						return true;
+						if (!Actor->CreateOrUpdateActorFolder())
+						{
+							UE_LOG(LogWorldPartitionResaveActorsBuilder, Error, TEXT("Failed to create actor folder for actor %s."), *Actor->GetName());
+							return true;
+						}
+					}
+
+					UPackage* Package = Actor->GetExternalPackage();
+					check(Package);
+
+					if (bResaveDirtyActorDescsOnly)
+					{
+						const FWorldPartitionActorDesc* ActorDesc = ActorDescInstance->GetActorDesc();
+						TUniquePtr<FWorldPartitionActorDesc> NewActorDesc = Actor->CreateActorDesc();
+
+						if (!ActorDesc->IsResaveNeeded() && !ActorDesc->ShouldResave(NewActorDesc.Get()))
+						{
+							return true;
+						}
+
+						if (bDiffDirtyActorDescs)
+						{
+							DirtyActorDescsOld.Add(ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
+							DirtyActorDescsNew.Add(NewActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
+						}
+
+						UE_LOG(LogWorldPartitionResaveActorsBuilder, Log, TEXT("Package %s needs to be resaved."), *Package->GetName());
+					}
+
+					if (!bReportOnly)
+					{
+						PackagesToSave.Add(Package);
 					}
 				}
 
-				UPackage* Package = Actor->GetExternalPackage();
-				check(Package);
-
-				if (bResaveDirtyActorDescsOnly)
-				{
-					const FWorldPartitionActorDesc* ActorDesc = ActorDescInstance->GetActorDesc();
-					TUniquePtr<FWorldPartitionActorDesc> NewActorDesc = Actor->CreateActorDesc();
-
-					if (!ActorDesc->IsResaveNeeded() && !ActorDesc->ShouldResave(NewActorDesc.Get()))
-					{
-						return true;
-					}
-
-					if (bDiffDirtyActorDescs)
-					{
-						DirtyActorDescsOld.Add(ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
-						DirtyActorDescsNew.Add(NewActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::ForDiff));
-					}
-
-					UE_LOG(LogWorldPartitionResaveActorsBuilder, Log, TEXT("Package %s needs to be resaved."), *Package->GetName());
-				}
-
-				if (!bReportOnly)
-				{
-					PackagesToSave.Add(Package);
-				}
-			}
-
-			return true;
-		}, ForEachActorWithLoadingParams);
+				return true;
+			}, ForEachActorWithLoadingParams);
+		}
 	}
 
 	if (bDiffDirtyActorDescs && DirtyActorDescsOld.Num())

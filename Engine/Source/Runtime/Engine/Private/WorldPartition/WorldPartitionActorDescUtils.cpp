@@ -194,7 +194,7 @@ void FWorldPartitionActorDescUtils::AppendAssetDataTagsFromActor(const AActor* I
 	if (!InActor->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
 	{
 		// If the actor is not added to a world, we can't retrieve its bounding volume, so try to get the existing one
-		if (ULevel* Level = InActor->GetLevel(); !Level || !Level->Actors.Contains(InActor))
+		if (!InActor->HasActorRegisteredAllComponents())
 		{
 			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 

@@ -50,8 +50,8 @@ public:
 	ContainerType* RegisterContainer(const typename UActorDescContainer::FInitializeParams& InitParams) { return ContainerManager.RegisterContainer<ContainerType>(InitParams); }
 	UActorDescContainer* GetActorDescContainer(const FString& InContainerName) { return ContainerManager.GetActorDescContainer(InContainerName); }
 	const UActorDescContainer* GetActorDescContainer(const FString& InContainerName) const { return ContainerManager.GetActorDescContainer(InContainerName); }
-	void RegisterContainer(UActorDescContainer* Container) { ContainerManager.RegisterContainer(Container); }
-	void UnregisterContainer(UActorDescContainer* Container) { ContainerManager.UnregisterContainer(Container); }
+	ENGINE_API void RegisterContainer(UActorDescContainer* Container) { ContainerManager.RegisterContainer(Container); }
+	ENGINE_API void UnregisterContainer(UActorDescContainer* Container) { ContainerManager.UnregisterContainer(Container); }
 	FBox GetContainerBounds(const FString& ContainerName, bool bIsEditorBounds = false) const { return ContainerManager.GetContainerBounds(ContainerName, bIsEditorBounds); }
 	ENGINE_API void UpdateContainerBounds(const FString& ContainerName) { ContainerManager.UpdateContainerBounds(ContainerName); }
 	void SetContainerPackage(UActorDescContainer* Container, FName ContainerPackageName) { ContainerManager.SetContainerPackage(Container, ContainerPackageName); }
@@ -77,20 +77,19 @@ private:
 	FContainerUpdatedEvent OnContainerUpdated;
 	FContainerReplacedEvent OnContainerReplaced;
 
-	class FContainerManager
+	class ENGINE_API FContainerManager
 	{
 		FContainerManager(UActorDescContainerSubsystem* InOwner)
 			: Owner(InOwner)
-		{
-
-		}
+		{}
 
 		FContainerManager()
-			: Owner(nullptr) {}
+			: Owner(nullptr)
+		{}
 
 		friend class UActorDescContainerSubsystem;
 
-		struct FRegisteredContainer
+		struct ENGINE_API FRegisteredContainer
 		{
 			FRegisteredContainer()
 				: Container(nullptr)
