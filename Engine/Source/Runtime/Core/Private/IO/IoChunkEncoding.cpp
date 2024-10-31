@@ -230,7 +230,7 @@ bool FIoChunkEncoding::Decode(
 	return Decode(Params, EncodedBlocks, OutRawData);
 }
 
-bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView EncodedBlocks, FMutableMemoryView OutRawData)
+bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView EncodedBlocks, FMutableMemoryView OutRawData, EIoDecodeFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FIoChunkEncoding::Decode);
 
@@ -280,7 +280,9 @@ bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView 
 		DecryptedBlockBuffer = MakeUnique<uint8[]>(DecryptedScratchBufferSize);
 	}
 
+	const bool bForceTempBuffer = EnumHasAnyFlags(Flags, EIoDecodeFlags::WriteOnly);
 	const bool bVerifyBlocks = BlockHash.IsEmpty() == false;
+
 	for (uint32 BlockIndex = FirstBlockIndex; BlockIndex <= LastBlockIndex; BlockIndex++)
 	{
 		const uint64 RawBlockSize = BlockIndex == BlockCount - 1 ? LastRawBlockSize : BlockSize;
@@ -314,7 +316,7 @@ bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView 
 
 		if (CompressedBlockSize < RawBlockSize)
 		{
-			if (RawBlockReadSize == RawBlockSize)
+			if (RawBlockReadSize == RawBlockSize && !bForceTempBuffer)
 			{
 				if (!FCompression::UncompressMemory(Params.CompressionFormat, OutRawData.GetData(), int32(RawBlockReadSize), BlockView.GetData(), CompressedBlockSize))
 				{

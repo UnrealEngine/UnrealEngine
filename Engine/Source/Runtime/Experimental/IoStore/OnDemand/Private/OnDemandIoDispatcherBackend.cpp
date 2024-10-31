@@ -193,6 +193,13 @@ static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
 	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
 );
 
+bool GIasEnableWriteOnlyDecoding = false;
+static FAutoConsoleVariableRef CVar_WriteOnlyDecoding(
+	TEXT("ias.EnableWriteOnlyDecoding"),
+	GIasEnableWriteOnlyDecoding,
+	TEXT("Enables the use of 'WriteOnly' flag when decoding to buffers with the 'HardwareTargetBuffer' flag")
+);
+
 
 // These priorities are indexed using the cvar below
 static UE::Tasks::ETaskPriority GCompleteMaterializeTaskPriorities[] =
@@ -1252,8 +1259,11 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::DecodeBlocks);
 			const uint64 RawSize = FMath::Min<uint64>(Request->Options.GetSize(), ChunkRequest->Params.ChunkInfo.RawSize());
 			Request->CreateBuffer(RawSize);
-			DecodingParams.RawOffset = Request->Options.GetOffset(); 
-			bDecoded = FIoChunkEncoding::Decode(DecodingParams, Chunk.GetView(), Request->GetBuffer().GetMutableView());
+			DecodingParams.RawOffset = Request->Options.GetOffset();
+
+			const EIoDecodeFlags Options = GIasEnableWriteOnlyDecoding && EnumHasAnyFlags(Request->Options.GetFlags(), EIoReadOptionsFlags::HardwareTargetBuffer) ? EIoDecodeFlags::WriteOnly : EIoDecodeFlags::None;
+
+			bDecoded = FIoChunkEncoding::Decode(DecodingParams, Chunk.GetView(), Request->GetBuffer().GetMutableView(), Options);
 
 			if (!bDecoded)
 			{

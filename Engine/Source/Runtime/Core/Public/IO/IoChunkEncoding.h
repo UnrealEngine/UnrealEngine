@@ -5,6 +5,7 @@
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "Memory/MemoryView.h"
+#include "Misc/EnumClassFlags.h"
 #include "UObject/NameTypes.h"
 
 class FIoBuffer;
@@ -37,6 +38,16 @@ struct FIoChunkDecodingParams
 	TConstArrayView<uint32> EncodedBlockSize;
 	TConstArrayView<FIoBlockHash> BlockHash;
 };
+
+/** Additional options for FIoChunkEncoding::Decode calls */
+enum class EIoDecodeFlags : uint8
+{
+	None		= 0,
+	/** Avoid operations that read from the output buffer provided. This option may use more temp scratch memory */
+	WriteOnly	= 1 << 0
+};
+
+ENUM_CLASS_FLAGS(EIoDecodeFlags);
 
 /**
  * Encodes data into a set of encrypted and compressed blocks.
@@ -74,7 +85,7 @@ public:
 
 	static CORE_API bool Encode(const FIoChunkEncodingParams& Params, FMemoryView RawData, FIoBuffer& OutEncodedData);
 	static CORE_API bool Encode(const FIoChunkEncodingParams& Params, FMemoryView RawData, FIoBuffer& OutHeader, FIoBuffer& OutEncodedBlocks);
-	static CORE_API bool Decode(const FIoChunkDecodingParams& Params, FMemoryView EncodedBlocks, FMutableMemoryView OutRawData);
+	static CORE_API bool Decode(const FIoChunkDecodingParams& Params, FMemoryView EncodedBlocks, FMutableMemoryView OutRawData, EIoDecodeFlags Flags = EIoDecodeFlags::None);
 	static CORE_API bool Decode(FMemoryView EncodedData, FName CompressionFormat, FMemoryView EncryptionKey, FMutableMemoryView OutRawData, uint64 Offset = 0);
 
 	static CORE_API TIoStatusOr<FIoOffsetAndLength> GetChunkRange(uint64 TotalRawSize, uint32 RawBlockSize, TConstArrayView<uint32> EncodedBlockSize, uint64 RawOffset, uint64 RawSize);
