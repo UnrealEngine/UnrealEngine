@@ -3261,6 +3261,12 @@ void USkeletalMeshComponent::SetAnimInstanceClass(class UClass* NewClass)
 	}
 }
 
+void USkeletalMeshComponent::SetEnableAnimation(bool bNewEnableAnimation)
+{
+	bEnableAnimation = bNewEnableAnimation;
+	PrimaryComponentTick.bRunOnAnyThread = !bEnableAnimation;
+}
+
 UAnimInstance* USkeletalMeshComponent::GetAnimInstance() const
 {
 	return AnimScriptInstance;
