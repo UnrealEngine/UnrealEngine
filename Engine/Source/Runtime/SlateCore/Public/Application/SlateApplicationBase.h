@@ -428,7 +428,7 @@ public:
 	/**
 	 * Sets keyboard focus to the specified widget.  The widget must be allowed to receive keyboard focus.
 	 *
-	 * @param  InWidget WidgetPath to the Widget to being focused
+	 * @param  InFocusPath WidgetPath to the Widget to being focused
 	 * @param InCause The reason that keyboard focus is changing
 	 * @return true if the widget is now focused, false otherwise.
 	 */
@@ -438,16 +438,26 @@ public:
 	 * Sets user focus to the specified widget.  The widget must be allowed to receive focus.
 	 *
 	 * @param InUserIndex Index of the user that we want to change the focus of.
-	 * @param InWidget WidgetPath to the Widget to being focused.
+	 * @param InFocusPath WidgetPath to the Widget to being focused.
 	 * @param InCause The reason that focus is changing.
 	 * @return true if the widget is now focused, false otherwise.
 	 */
 	virtual bool SetUserFocus(const uint32 InUserIndex, const FWidgetPath& InFocusPath, const EFocusCause InCause) = 0;
 
 	/**
+	 * Sets the focus for the specified user to the specified widget unless that user is focused on a descendant.  The widget must be allowed to receive focus.
+	 *
+	 * @param InUserIndex Index of the user that we want to change the focus of.
+	 * @param InFocusPath WidgetPath to the Widget to being focused.
+	 * @param InCause The reason that focus is changing.
+	 * @return true if the widget or a descendant is now focused, false otherwise.
+	 */
+	virtual bool SetUserFocusAllowingDescendantFocus(const uint32 InUserIndex, const FWidgetPath& InFocusPath, const EFocusCause InCause) = 0;
+
+	/**
 	 * Sets the focus for all users to the specified widget.  The widget must be allowed to receive focus.
 	 *
-	 * @param InWidget WidgetPath to the Widget to being focused.
+	 * @param InFocusPath WidgetPath to the Widget to being focused.
 	 * @param InCause The reason that focus is changing.
 	 */
 	virtual void SetAllUserFocus(const FWidgetPath& InFocusPath, const EFocusCause InCause) = 0;

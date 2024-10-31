@@ -261,6 +261,7 @@ public:
 		, _IsPopupWindow( false )
 		, _IsTopmostWindow( false )
 		, _FocusWhenFirstShown(true)
+		, _FocusUserIndex( INDEX_NONE )
 		, _ActivationPolicy( EWindowActivationPolicy::Always )
 		, _UseOSWindowBorder( false )
 		, _HasCloseButton( true )
@@ -324,6 +325,9 @@ public:
 
 		/** Should this window be focused immediately after it is shown? */
 		SLATE_ARGUMENT( bool, FocusWhenFirstShown )
+
+		/** The index of the user that should focus this window on activation. INDEX_NONE for all users */
+		SLATE_ARGUMENT( int32, FocusUserIndex )
 
 		/** When should this window be activated upon being shown? */
 		SLATE_ARGUMENT( EWindowActivationPolicy, ActivationPolicy )
@@ -1344,6 +1348,9 @@ protected:
 
 	/** The expected maximum height of the window.  May be used for performance optimization when bSizeWillChangeOften is set. */
 	int32 ExpectedMaxHeight;
+
+	/** The index of the user that should focus this window on activation. INDEX_NONE for all users */
+	int32 FocusUserIndex;
 
 	// The window title bar.
 	TSharedPtr<IWindowTitleBar> TitleBar;

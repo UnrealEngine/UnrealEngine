@@ -250,6 +250,7 @@ void SWindow::Construct(const FArguments& InArgs)
 	this->bIsPopupWindow = InArgs._IsPopupWindow;
 	this->bIsTopmostWindow = InArgs._IsTopmostWindow;
 	this->bFocusWhenFirstShown = InArgs._FocusWhenFirstShown;
+	this->FocusUserIndex = InArgs._FocusUserIndex;
 	this->bHasOSWindowBorder = InArgs._UseOSWindowBorder;
 	this->bHasCloseButton = InArgs._HasCloseButton;
 	this->bHasMinimizeButton = InArgs._SupportsMinimize;
@@ -1674,7 +1675,7 @@ bool SWindow::OnIsActiveChanged( const FWindowActivateEvent& ActivateEvent )
 		else if (SupportsKeyboardFocus())
 		{
 			// If we have no specific widget to focus then cache the currently focused widget so we can restore its focus when we regain focus
-			WidgetFocusedOnDeactivate = FSlateApplicationBase::Get().GetKeyboardFocusedWidget();
+			WidgetFocusedOnDeactivate = (FocusUserIndex == INDEX_NONE) ? FSlateApplicationBase::Get().GetKeyboardFocusedWidget() : FSlateApplicationBase::Get().GetUserFocusedWidget(FocusUserIndex);
 			if (!WidgetFocusedOnDeactivate.IsValid())
 			{
 				WidgetFocusedOnDeactivate = FSlateApplicationBase::Get().GetUserFocusedWidget(0);
@@ -1696,7 +1697,14 @@ bool SWindow::OnIsActiveChanged( const FWindowActivateEvent& ActivateEvent )
 				FWidgetPath WidgetToFocusPath;
 				if (FSlateWindowHelper::FindPathToWidget(JustThisWindow, PinnedWidgetToFocus.ToSharedRef(), WidgetToFocusPath))
 				{
-					FSlateApplicationBase::Get().SetAllUserFocus(WidgetToFocusPath, EFocusCause::WindowActivate);
+					if (FocusUserIndex == INDEX_NONE)
+					{
+						FSlateApplicationBase::Get().SetAllUserFocus(WidgetToFocusPath, EFocusCause::WindowActivate);
+					}
+					else
+					{
+						FSlateApplicationBase::Get().SetUserFocus(FocusUserIndex, WidgetToFocusPath, EFocusCause::WindowActivate);
+					}
 				}
 			}
 
@@ -1708,7 +1716,14 @@ bool SWindow::OnIsActiveChanged( const FWindowActivateEvent& ActivateEvent )
 				TSharedRef<SWidget> WindowWidgetToFocus = WidgetFocusedOnDeactivate.IsValid() ? WidgetFocusedOnDeactivate.Pin().ToSharedRef() : AsShared();
 				if (FSlateWindowHelper::FindPathToWidget(JustThisWindow, WindowWidgetToFocus, WindowWidgetPath))
 				{
-					FSlateApplicationBase::Get().SetAllUserFocusAllowingDescendantFocus(WindowWidgetPath, EFocusCause::WindowActivate);
+					if (FocusUserIndex == INDEX_NONE)
+					{
+						FSlateApplicationBase::Get().SetAllUserFocusAllowingDescendantFocus(WindowWidgetPath, EFocusCause::WindowActivate);
+					}
+					else
+					{
+						FSlateApplicationBase::Get().SetUserFocusAllowingDescendantFocus(FocusUserIndex, WindowWidgetPath, EFocusCause::WindowActivate);
+					}
 				}
 			}
 		}
@@ -2042,6 +2057,7 @@ SWindow::SWindow()
 	, bShouldShowWindowContentDuringOverlay( false )
 	, ExpectedMaxWidth( INDEX_NONE )
 	, ExpectedMaxHeight( INDEX_NONE )
+	, FocusUserIndex( INDEX_NONE )
 	, TitleBar()
 	, bIsDrawingEnabled( true )
 	
