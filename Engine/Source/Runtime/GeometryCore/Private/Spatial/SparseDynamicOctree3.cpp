@@ -312,6 +312,79 @@ int32 FSparseDynamicOctree3::FindNearestHitObject(const FRay3d& Ray,
 
 
 
+// helper to find the root-level cells that could intersect with a given query object, specialized for range queries
+TArray<const FSparseOctreeCell*, TInlineAllocator<32>> FSparseDynamicOctree3::InitializeQueryQueue(
+	const FAxisAlignedBox3d& RangeBounds,
+	TFunctionRef<bool(const FAxisAlignedBox3d& CellBounds)> BoundsOverlapFn,
+	bool bCheckOverlapFnInRangeBounds) const
+{
+	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> Queue;
+
+	// Skip range iteration if there are not many root cells -- should be faster to just directly iterate all the root cells in that case
+	constexpr int32 MinCountForRangeQuery = 10;
+	if (RootCells.GetCount() > MinCountForRangeQuery)
+	{
+		FVector3d RootBoundExpand(RootDimension * MaxExpandFactor);
+		FVector3i RootMinIndex = PointToIndex(0, RangeBounds.Min - RootBoundExpand);
+		FVector3i RootMaxIndex = PointToIndex(0, RangeBounds.Max + RootBoundExpand);
+		
+		// Clamp our iteration to only the range of allocated cells. Do it only in the appropriate
+		//  direction for the max/min (e.g. don't clamp min to be <= allocated max, to make it easier
+		//  to detect when we were entirely out of allocated bounds).
+		FAxisAlignedBox3i IndexBounds = RootCells.GetBoundsInclusive();
+		RootMinIndex = Max(RootMinIndex, IndexBounds.Min);
+		RootMaxIndex = Min(RootMaxIndex, IndexBounds.Max);
+		
+		// See if the range bounds were outside of the allocated bounds entirely. This check isn't
+		//  strictly necessary since the RangeIteration call below shouldn't do anything if Max < Min,
+		//  but we'll be explicit about this.
+		for (int i = 0; i < 3; ++i)
+		{
+			if (RootMinIndex[i] > RootMaxIndex[i])
+			{
+				return Queue;
+			}
+		}
+		
+		// Double-check that there are enough root cells that we are likely to save time by local iteration,
+		//  since we could have a huge iteration range but only a couple cells allocated in that range.
+		// Use double for the query size here to avoid overflow.
+		FVector3d QuerySize(RootMaxIndex - RootMinIndex + FVector3i(1, 1, 1));
+		if (RootCells.GetCount() > QuerySize.X * QuerySize.Y * QuerySize.Z) // There are enough root cells that we could save time by local iteration
+		{
+			if (bCheckOverlapFnInRangeBounds)
+			{
+				RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [&Queue, &BoundsOverlapFn, this](uint32 RootCellID)
+				{
+					const FSparseOctreeCell* RootCell = &Cells[RootCellID];
+					if (BoundsOverlapFn(GetCellBox(*RootCell, MaxExpandFactor)))
+					{
+						Queue.Add(&Cells[RootCellID]);
+					}
+				});
+			}
+			else
+			{
+				RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [&Queue, this](uint32 RootCellID)
+				{
+					// No need to check bound intersection since we're only iterating over cells that are in bounds
+					Queue.Add(&Cells[RootCellID]);
+				});
+			}
+			return Queue;
+		}
+	}
+
+	RootCells.AllocatedIteration([&Queue, &BoundsOverlapFn, this](const uint32* RootCellID)
+	{
+		const FSparseOctreeCell* RootCell = &Cells[*RootCellID];
+		if (BoundsOverlapFn(GetCellBox(*RootCell, MaxExpandFactor)))
+		{
+			Queue.Add(&Cells[*RootCellID]);
+		}
+	});
+	return Queue;
+}
 
 void FSparseDynamicOctree3::ContainmentQuery(
 	const FVector3d& Point,
@@ -496,19 +569,52 @@ void FSparseDynamicOctree3::ParallelRangeQuery(
 		ObjectIDs.Add(ObjectID);
 	}
 
-	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> Queue = InitializeQueryQueue(Bounds);
+	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> RelevantRootCells = InitializeQueryQueue(Bounds);
+
+	ParallelCollectObjectsInOverlappingCells(RelevantRootCells, 
+		[&Bounds](const FAxisAlignedBox3d& CellBounds) { return CellBounds.Intersects(Bounds); }, 
+		ObjectIDs);
+}
+
+void FSparseDynamicOctree3::ParallelRangeQuery(
+	const FAxisAlignedBox3d& RangeBoundsHint,
+	TFunctionRef<bool(const FAxisAlignedBox3d& CellBounds)> BoundsOverlapFn, 
+	TArray<int32>& ObjectIDs) const
+{
+	// Same as the box version above, except that (aside from using different overlap
+	//  criteria) our root cell initialization still needs to call BoundsOverlapFn
+	//  inside RangeBoundsHint.
+
+	// always collect spill objects
+	for (int ObjectID : SpillObjectSet)
+	{
+		ObjectIDs.Add(ObjectID);
+	}
+
+	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> RelevantRootCells = InitializeQueryQueue(
+		RangeBoundsHint, BoundsOverlapFn, true);
+
+	ParallelCollectObjectsInOverlappingCells(RelevantRootCells, BoundsOverlapFn, ObjectIDs);
+
+}
+
+void FSparseDynamicOctree3::ParallelCollectObjectsInOverlappingCells(
+	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> RelevantRootCells,
+	TFunctionRef<bool(const FAxisAlignedBox3d& CellBounds)> BoundsOverlapFn,
+	TArray<int32>& ObjectIDs) const
+{
 
 	// parallel strategy here is to collect each rootcell subtree into a separate
 	// array, and then merge them. Although this means we do some dynamic memory
 	// allocation, it's much faster than trying to lock ObjectIDs on every Add(),
 	// which results in crazy lock contention
 	FCriticalSection ObjectIDsLock;
-	ParallelFor(Queue.Num(), [&](int32 qi)
+	ParallelFor(RelevantRootCells.Num(), [&](int32 qi)
 	{
 		TArray<int32> LocalObjectIDs;
-		const FSparseOctreeCell* RootCell = Queue[qi];
-		BranchRangeQuery(RootCell, Bounds, LocalObjectIDs);
-		
+		const FSparseOctreeCell* RootCell = RelevantRootCells[qi];
+		BranchRangeQuery(RootCell, BoundsOverlapFn, LocalObjectIDs);
+
 		ObjectIDsLock.Lock();
 		for (int32 ObjectID : LocalObjectIDs)
 		{
@@ -555,7 +661,17 @@ int FSparseDynamicOctree3::ParallelOverlapAnyQuery(const FAxisAlignedBox3d& Shap
 
 void FSparseDynamicOctree3::BranchRangeQuery(
 	const FSparseOctreeCell* ParentCell,
-	const FAxisAlignedBox3d& Bounds,
+	const FAxisAlignedBox3d& BoundsIn,
+	TArray<int>& ObjectIDs) const
+{
+	BranchRangeQuery(ParentCell, 
+		[&BoundsIn](const FAxisAlignedBox3d& CellBounds) { return CellBounds.Intersects(BoundsIn); }, 
+		ObjectIDs);
+}
+
+void FSparseDynamicOctree3::BranchRangeQuery(
+	const FSparseOctreeCell* ParentCell, 
+	TFunctionRef<bool(const FAxisAlignedBox3d&)> BoundsOverlapFn, 
 	TArray<int>& ObjectIDs) const
 {
 	TArray<const FSparseOctreeCell*, TInlineAllocator<32>> Queue;
@@ -576,7 +692,7 @@ void FSparseDynamicOctree3::BranchRangeQuery(
 			if (CurCell->HasChild(k))
 			{
 				const FSparseOctreeCell* ChildCell = &Cells[CurCell->GetChildCellID(k)];
-				if (GetCellBox(*ChildCell, MaxExpandFactor).Intersects(Bounds))
+				if (BoundsOverlapFn(GetCellBox(*ChildCell, MaxExpandFactor)))
 				{
 					Queue.Add(ChildCell);
 				}
