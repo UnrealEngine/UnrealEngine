@@ -200,6 +200,27 @@ struct STATETREEMODULE_API FStateTreePropertyPath : public FPropertyBindingPath
 };
 
 
+USTRUCT()
+struct UE_DEPRECATED(all, "Use FStateTreePropertyPath instead.") STATETREEMODULE_API FStateTreeEditorPropertyPath
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	/** Handle of the struct this property path is relative to. */
+	UPROPERTY()
+	FGuid StructID;
+
+	/** Property path segments */
+	UPROPERTY()
+	TArray<FString> Path;
+
+	bool IsValid() const
+	{
+		return StructID.IsValid();
+	}
+#endif // WITH_EDITORONLY_DATA
+};
+
 /**
  * Representation of a property binding in StateTree
  */
@@ -235,6 +256,10 @@ FStateTreePropertyPathBinding(FConstStructView InFunctionNodeStruct, const FStat
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITORONLY_DATA
+	void PostSerialize(const FArchive& Ar);
+#endif // WITH_EDITORONLY_DATA
+
 	const FStateTreePropertyPath& GetSourcePath() const { return SourcePropertyPath; }
 	const FStateTreePropertyPath& GetTargetPath() const { return TargetPropertyPath; }
 
@@ -266,8 +291,27 @@ private:
 	/**	Instance of bound PropertyFunction. */
 	UPROPERTY()
 	FInstancedStruct PropertyFunctionNode;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	FStateTreeEditorPropertyPath SourcePath_DEPRECATED;
+
+	UPROPERTY()
+	FStateTreeEditorPropertyPath TargetPath_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FStateTreePropertyPathBinding> : public TStructOpsTypeTraitsBase2<FStateTreePropertyPathBinding>
+{
+	enum 
+	{
+		WithPostSerialize = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
 
 /**
  * Representation of a property reference binding in StateTree.
