@@ -18,7 +18,7 @@ enum class EBuildEvent
     TopLevelDefinition
 };
 
-// In the future, for other types of events (e.g. memory calculation) this can be expanded to accomodate other types of statistics
+// In the future, for other types of events (e.g. memory calculation) this can be expanded to accommodate other types of statistics
 // that aren't just a simple "number of events".
 struct VERSECOMPILER_API SBuildEventInfo
 {
