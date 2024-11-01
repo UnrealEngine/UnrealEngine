@@ -2858,6 +2858,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::FXAA, false);
 		PassSequence.Finalize();
 	}
+
+	AddPostProcessMaterialPass(BL_SceneColorBeforeBloom, false);
 	
 	if (PassSequence.IsEnabled(EPass::Tonemap))
 	{
