@@ -95,6 +95,49 @@ FString FRigElementKey::ToPythonString() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigComponentKey
+////////////////////////////////////////////////////////////////////////////////
+
+void FRigComponentKey::Serialize(FArchive& Ar)
+{
+	if (Ar.IsSaving() || Ar.IsObjectReferenceCollector() || Ar.IsCountingMemory())
+	{
+		Save(Ar);
+	}
+	else if (Ar.IsLoading())
+	{
+		Load(Ar);
+	}
+	else
+	{
+		// remove due to FPIEFixupSerializer hitting this checkNoEntry();
+	}
+}
+
+void FRigComponentKey::Save(FArchive& Ar)
+{
+	Ar << Name;
+	Ar << ElementKey;
+}
+
+void FRigComponentKey::Load(FArchive& Ar)
+{
+	Ar << Name;
+	Ar << ElementKey;
+}
+
+FString FRigComponentKey::ToPythonString() const
+{
+#if WITH_EDITOR
+	return FString::Printf(TEXT("unreal.RigComponentKey(element_key=%s, name='%s')"),
+		*ElementKey.ToPythonString(),
+		*Name.ToString());
+#else
+	return FString();
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // FRigElementKeyAndIndex
 ////////////////////////////////////////////////////////////////////////////////
 

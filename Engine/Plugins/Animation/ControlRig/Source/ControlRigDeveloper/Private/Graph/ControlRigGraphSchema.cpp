@@ -31,7 +31,12 @@ FLinearColor UControlRigGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinT
 				return FLinearColor(0.0, 0.6588, 0.9490);
 			}
 
-			if (Struct == FRigElementKey::StaticStruct() || Struct == FRigPose::StaticStruct())
+			if (Struct == FRigComponentKey::StaticStruct())
+			{
+				return FLinearColor(0.0, 0.6588 * 0.7, 0.9490 * 0.7);
+			}
+
+			if (Struct == FRigPose::StaticStruct())
 			{
 				return FLinearColor(0.0, 0.3588, 0.5490);
 			}

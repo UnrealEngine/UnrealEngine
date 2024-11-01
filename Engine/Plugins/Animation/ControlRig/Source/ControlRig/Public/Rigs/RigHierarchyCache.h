@@ -204,6 +204,19 @@ public:
 		}
 	}
 
+	FCachedRigComponent(const FRigComponentKey& InKey, const URigHierarchy* InHierarchy, bool bForceStoreName = false)
+	: CachedElement(InKey.ElementKey, InHierarchy, bForceStoreName)
+	, Name(NAME_None)
+	, Index(UINT16_MAX)
+	, Component(nullptr)
+	{
+		UpdateCache(InKey, InHierarchy);
+		if(bForceStoreName)
+		{
+			Name = InKey.Name;
+		}
+	}
+
 	bool IsValid() const
 	{
 		return GetIndex() != INDEX_NONE && CachedElement.IsValid();
@@ -250,6 +263,16 @@ public:
 
 	const FRigElementKey& GetResolvedElementKey() const;
 
+	FRigComponentKey GetComponentKey() const
+	{
+		return FRigComponentKey(GetElementKey(), GetName());
+	}
+
+	FRigComponentKey GetResolvedComponentKey() const
+	{
+		return FRigComponentKey(GetResolvedElementKey(), GetName());
+	}
+
 	const FName& GetName() const
 	{
 		return Name;
@@ -282,6 +305,8 @@ public:
 	bool UpdateCache(const URigHierarchy* InHierarchy);
 
 	bool UpdateCache(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
+
+	bool UpdateCache(const FRigComponentKey& InKey, const URigHierarchy* InHierarchy);
 
 	friend uint32 GetTypeHash(const FCachedRigComponent& CachedComponent)
 	{

@@ -1498,14 +1498,13 @@ public:
 	FRigElementKey(const FString& InKeyString)
 	{
 		FString TypeStr, NameStr;
-		check(InKeyString.Split(TEXT("("), &TypeStr, &NameStr));
+		verify(InKeyString.Split(TEXT("("), &TypeStr, &NameStr));
 		NameStr.RemoveFromEnd(TEXT(")"));
 		Name = *NameStr;
 
 		const UEnum* ElementTypeEnum = StaticEnum<ERigElementType>();
 		Type = (ERigElementType)ElementTypeEnum->GetValueByName(*TypeStr);
 		check(Type > ERigElementType::None && Type < ERigElementType::All);
-		
 	}
 
 	void Serialize(FArchive& Ar);
@@ -1625,6 +1624,122 @@ public:
 		}
 		
 		return FString();
+	}
+
+	FString ToPythonString() const;
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigComponentKey
+{
+public:
+	
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Hierarchy", meta = (DisplayName="Item"))
+	FRigElementKey ElementKey;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Hierarchy", meta = (CustomWidget = "ComponentName"))
+	FName Name;
+
+	FRigComponentKey()
+		: ElementKey()
+		, Name(NAME_None)
+	{
+	}
+
+	FRigComponentKey(const FRigElementKey& InElementKey, const FName& InName)
+		: ElementKey(InElementKey)
+		, Name(InName)
+	{}
+
+	FRigComponentKey(const FString& InKeyString)
+	{
+		FString KeyString = InKeyString;
+		KeyString.RemoveFromStart(TEXT("Component("));
+		KeyString.RemoveFromEnd(TEXT(")"));
+		FString NameStr, ElementKeyStr;
+		verify(KeyString.Split(TEXT(","), &NameStr, &ElementKeyStr));
+		Name = *NameStr;
+		ElementKey = FRigElementKey(ElementKeyStr);
+	}
+	
+	void Serialize(FArchive& Ar);
+	void Save(FArchive& Ar);
+	void Load(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigComponentKey& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	bool IsValid() const
+	{
+		return Name.IsValid() && Name != NAME_None && ElementKey.IsValid();
+	}
+
+	explicit operator bool() const
+	{
+		return IsValid();
+	}
+
+	void Reset()
+	{
+		ElementKey.Reset();
+		Name = NAME_None;
+	}
+
+	friend uint32 GetTypeHash(const FRigComponentKey& Key)
+	{
+		return GetTypeHash(Key.Name) * 15 + GetTypeHash(Key.ElementKey);
+	}
+
+	friend uint32 GetTypeHash(const TArrayView<const FRigComponentKey>& Keys)
+	{
+		uint32 Hash = (uint32)(Keys.Num() * 17 + 3);
+		for (const FRigComponentKey& Key : Keys)
+		{
+			Hash += GetTypeHash(Key);
+		}
+		return Hash;
+	}
+
+	friend uint32 GetTypeHash(const TArray<FRigComponentKey>& Keys)
+	{
+		return GetTypeHash(TArrayView<const FRigComponentKey>(Keys.GetData(), Keys.Num()));
+	}
+
+	bool operator ==(const FRigComponentKey& Other) const
+	{
+		return Name == Other.Name && ElementKey == Other.ElementKey;
+	}
+
+	bool operator !=(const FRigComponentKey& Other) const
+	{
+		return Name != Other.Name || ElementKey != Other.ElementKey;
+	}
+
+	bool operator <(const FRigComponentKey& Other) const
+	{
+		if (ElementKey < Other.ElementKey)
+		{
+			return true;
+		}
+		return Name.LexicalLess(Other.Name);
+	}
+
+	bool operator >(const FRigComponentKey& Other) const
+	{
+		if (ElementKey > Other.ElementKey)
+		{
+			return true;
+		}
+		return Other.Name.LexicalLess(Name);
+	}
+
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("Component(%s,%s)"), *Name.ToString(), *ElementKey.ToString());
 	}
 
 	FString ToPythonString() const;

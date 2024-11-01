@@ -4639,7 +4639,7 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 			{
 				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
 			}
-			else if(const FRigBaseComponent* Component = Element->GetComponentByName(ComponentName))
+			else if(const FRigBaseComponent* Component = Element->FindComponent(ComponentName))
 			{
 				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Component);
 			}

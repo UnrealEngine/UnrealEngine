@@ -706,6 +706,20 @@ public:
 	}
 
 	/**
+	 * Returns a component for a given key or nullptr.
+	 * @param InKey The key of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	const FRigBaseComponent* FindComponent(const FRigComponentKey& InKey) const;
+
+	/**
+	 * Returns a component for a given key or nullptr.
+	 * @param InKey The key of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	FRigBaseComponent* FindComponent(const FRigComponentKey& InKey);
+
+	/**
 	 * Returns a component at a given index or nullptr.
 	 * @param InIndex The index of the component to retrieve.
 	 * @return The retrieved component or nullptr.

@@ -714,19 +714,21 @@ struct CONTROLRIG_API FRigComponentHandle
 public:
 
 	FRigComponentHandle()
-		: ElementHandle()
-		, ComponentName(NAME_None)
-	{}
+		: Key()
+	{
+	}
 
-	FRigComponentHandle(URigHierarchy* InHierarchy, const FRigElementKey& InKey, const FName& InComponentName);
+	FRigComponentHandle(URigHierarchy* InHierarchy, const FRigComponentKey& InKey);
 	FRigComponentHandle(URigHierarchy* InHierarchy, const FRigBaseComponent* InComponent);
 
 	bool IsValid() const { return Get() != nullptr; }
 	operator bool() const { return IsValid(); }
 	
-	const URigHierarchy* GetHierarchy() const { return ElementHandle.GetHierarchy(); }
-	URigHierarchy* GetHierarchy() { return ElementHandle.GetHierarchy(); }
-	const FRigElementKey& GetElementKey() const { return ElementHandle.GetKey(); }
+	const URigHierarchy* GetHierarchy() const { return Hierarchy.Get(); }
+	URigHierarchy* GetHierarchy() { return Hierarchy.Get(); }
+	const FRigElementKey& GetElementKey() const { return Key.ElementKey; }
+	const FRigComponentKey& GetComponentKey() const { return Key; }
+	const FName& GetComponentName() const { return Key.Name; }
 
 	const FRigBaseComponent* Get() const;
 	FRigBaseComponent* Get();
@@ -757,8 +759,8 @@ public:
 
 private:
 
-	FRigElementHandle ElementHandle;
-	FName ComponentName;
+	TWeakObjectPtr<URigHierarchy> Hierarchy;
+	FRigComponentKey Key;
 };
 
 USTRUCT(BlueprintType)
@@ -908,21 +910,21 @@ public:
 	int32 NumComponents() const;
 	const FRigBaseComponent* GetComponent(int32 InIndex) const;
 	FRigBaseComponent* GetComponent(int32 InIndex);
-	const FRigBaseComponent* GetComponentByName(const FName& InName) const;
-	FRigBaseComponent* GetComponentByName(const FName& InName);
-	const FRigBaseComponent* GetComponentOfType(const UScriptStruct* InComponentStruct) const;
-	FRigBaseComponent* GetComponentOfType(const UScriptStruct* InComponentStruct);
+	const FRigBaseComponent* FindComponent(const FName& InName) const;
+	FRigBaseComponent* FindComponent(const FName& InName);
+	const FRigBaseComponent* GetFirstComponent(const UScriptStruct* InComponentStruct) const;
+	FRigBaseComponent* GetFirstComponent(const UScriptStruct* InComponentStruct);
 
 	template<typename T>
-	const T* GetComponent() const
+	const T* GetFirstComponent() const
 	{
-		return Cast<T>(GetComponentOfType(T::StaticStruct()));
+		return Cast<T>(GetFirstComponent(T::StaticStruct()));
 	}
 
 	template<typename T>
-	T* GetComponent()
+	T* GetFirstComponent()
 	{
-		return Cast<T>(GetComponentOfType(T::StaticStruct()));
+		return Cast<T>(GetFirstComponent(T::StaticStruct()));
 	}
 
 	virtual int32 GetNumTransforms() const { return 0; }

@@ -881,23 +881,23 @@ bool URigHierarchyController::SetControlSettings(FRigElementKey InKey, FRigContr
 	return true;
 }
 
-FName URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent, bool bSetupUndo, bool bPrintPythonCommand)
+FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
-		return NAME_None;
+		return FRigComponentKey();
 	}
 	
 	if(InComponentStruct == nullptr)
 	{
 		ReportError(TEXT("The passed component struct is nullptr."));
-		return NAME_None;
+		return FRigComponentKey();
 	}
 
 	if(InName.IsNone())
 	{
 		ReportError(TEXT("The passed name is None."));
-		return NAME_None;
+		return FRigComponentKey();
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
@@ -907,7 +907,7 @@ FName URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FN
 	if(Element == nullptr)
 	{
 		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-		return NAME_None;
+		return FRigComponentKey();
 	}
 
 #if WITH_EDITOR
@@ -919,8 +919,12 @@ FName URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FN
 	}
 #endif
 
-	const FRigBaseComponent* NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
-	(void)SetComponentContent(NewComponent->GetFName(), NewComponent->GetElementKey(), InContent, false, false);
+	FRigBaseComponent* NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
+	NewComponent->CreatedAtInstructionIndex = CurrentInstructionIndex;
+	if(!InContent.IsEmpty())
+	{
+		(void)SetComponentContent(NewComponent->GetKey(), InContent, false, false);
+	}
 	Hierarchy->IncrementTopologyVersion();
 	Notify(ERigHierarchyNotification::ComponentAdded, NewComponent);
 
@@ -941,36 +945,29 @@ FName URigHierarchyController::AddComponent(UScriptStruct* InComponentStruct, FN
 	}
 #endif
 
-	return NewComponent->GetFName();
+	return NewComponent->GetKey();
 }
 
-bool URigHierarchyController::RemoveComponent(FName InName, FRigElementKey InElement, bool bSetupUndo, bool bPrintPythonCommand)
+bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
 		return false;
 	}
 	
-	if(InName.IsNone())
+	if(!InComponent.IsValid())
 	{
-		ReportError(TEXT("The passed name is None."));
+		ReportError(TEXT("The passed component key is invalid."));
 		return false;
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 	
-	FRigBaseElement* Element = Hierarchy->Find(InElement);
-	if(Element == nullptr)
-	{
-		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-		return false;
-	}
-
-	FRigBaseComponent* Component = Element->GetComponentByName(InName);
+	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
 	if(Component == nullptr)
 	{
-		ReportErrorf(TEXT("The component '%s' cannot be found on element '%s'."), *InName.ToString(), *InElement.ToString());
+		ReportErrorf(TEXT("The component '%s' cannot be found."), *InComponent.ToString());
 		return false;
 	}
 
@@ -995,7 +992,7 @@ bool URigHierarchyController::RemoveComponent(FName InName, FRigElementKey InEle
 		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
 		{
 			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.remove_component('%s', %s"), *InName.ToString(), *InElement.ToPythonString()));
+				FString::Printf(TEXT("hierarchy_controller.remove_component(%s"), *InComponent.ToPythonString()));
 		}
 	}
 #endif
@@ -1003,33 +1000,32 @@ bool URigHierarchyController::RemoveComponent(FName InName, FRigElementKey InEle
 	return true;
 }
 
-bool URigHierarchyController::SetComponentContent(FName InName, FRigElementKey InElement, const FString& InContent, bool bSetupUndo, bool bPrintPythonCommand)
+bool URigHierarchyController::SetComponentContent(FRigComponentKey InComponent, const FString& InContent, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
 		return false;
 	}
 	
-	if(InName.IsNone())
+	if(!InComponent.IsValid())
 	{
-		ReportError(TEXT("The passed name is None."));
+		ReportError(TEXT("The passed component key is valid."));
+		return false;
+	}
+
+	if(InContent.IsEmpty())
+	{
+		ReportError(TEXT("The passed content is empty."));
 		return false;
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 	
-	FRigBaseElement* Element = Hierarchy->Find(InElement);
-	if(Element == nullptr)
-	{
-		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-		return false;
-	}
-
-	FRigBaseComponent* Component = Element->GetComponentByName(InName);
+	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
 	if(Component == nullptr)
 	{
-		ReportErrorf(TEXT("The component '%s' cannot be found on element '%s'."), *InName.ToString(), *InElement.ToString());
+		ReportErrorf(TEXT("The component '%s' cannot be found."), *InComponent.ToString());
 		return false;
 	}
 
@@ -1065,7 +1061,7 @@ bool URigHierarchyController::SetComponentContent(FName InName, FRigElementKey I
 		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
 		{
 			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.set_component_content('%s', %s, '%s'"), *InName.ToString(), *InElement.ToPythonString(), *InContent));
+				FString::Printf(TEXT("hierarchy_controller.set_component_content( %s, '%s'"), *InComponent.ToPythonString(), *InContent));
 		}
 	}
 #endif

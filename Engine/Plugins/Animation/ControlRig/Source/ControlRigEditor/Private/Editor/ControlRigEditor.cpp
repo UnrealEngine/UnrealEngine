@@ -4065,6 +4065,12 @@ void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, U
 
 			break;
 		}
+		case ERigHierarchyNotification::ComponentAdded:
+		case ERigHierarchyNotification::ComponentRemoved:
+		{
+			OnHierarchyChanged();
+			break;
+		}
 		default:
 		{
 			break;
@@ -4119,7 +4125,7 @@ void FControlRigEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotification 
         FRigBaseElement* Element = WeakHierarchy.Get()->Find(Key);
 		if(Element)
 		{
-			Component = Element->GetComponentByName(ComponentName);
+			Component = Element->FindComponent(ComponentName);
 		}
 
 		switch(InNotif)

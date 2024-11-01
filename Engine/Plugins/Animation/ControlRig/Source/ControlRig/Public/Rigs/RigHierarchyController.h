@@ -294,30 +294,28 @@ public:
 	 * @return The name of the newly created component
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	FName AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent = TEXT(""), bool bSetupUndo = false, bool bPrintPythonCommand = false);
+	FRigComponentKey AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent = TEXT(""), bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
      * Removes a component from the hierarchy
-     * @param InName The name of the component to remove
-     * @param InElement The element the component belongs to
+     * @param InComponent The component to remove
      * @param bSetupUndo If set to true the stack will record the change for undo / redo
      * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
      * @return True if the component was removed successfully
      */
     UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-    bool RemoveComponent(FName InName, FRigElementKey InElement, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+    bool RemoveComponent(FRigComponentKey InComponent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
 	 * Updates the content of a component in the hierarchy
-	 * @param InName The name of the component
-	 * @param InElement The element the component belongs to
+	 * @param InComponent The component to change the content for
 	 * @param InContent The serialized text default for the component
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
 	 * @return True if the component was updated correctly
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool SetComponentContent(FName InName, FRigElementKey InElement, const FString& InContent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+	bool SetComponentContent(FRigComponentKey InComponent, const FString& InContent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
 	 * Imports an existing skeleton to the hierarchy

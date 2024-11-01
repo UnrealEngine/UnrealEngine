@@ -181,12 +181,12 @@ FRigBaseComponent* FRigBaseElement::GetComponent(int32 InIndex)
 	return nullptr;
 }
 
-const FRigBaseComponent* FRigBaseElement::GetComponentByName(const FName& InName) const
+const FRigBaseComponent* FRigBaseElement::FindComponent(const FName& InName) const
 {
-	return const_cast<FRigBaseElement*>(this)->GetComponentByName(InName);
+	return const_cast<FRigBaseElement*>(this)->FindComponent(InName);
 }
 
-FRigBaseComponent* FRigBaseElement::GetComponentByName(const FName& InName)
+FRigBaseComponent* FRigBaseElement::FindComponent(const FName& InName)
 {
 	if(!ComponentIndices.IsEmpty())
 	{
@@ -207,12 +207,12 @@ FRigBaseComponent* FRigBaseElement::GetComponentByName(const FName& InName)
 	return nullptr;
 }
 
-const FRigBaseComponent* FRigBaseElement::GetComponentOfType(const UScriptStruct* InComponentStruct) const
+const FRigBaseComponent* FRigBaseElement::GetFirstComponent(const UScriptStruct* InComponentStruct) const
 {
-	return const_cast<FRigBaseElement*>(this)->GetComponentOfType(InComponentStruct);
+	return const_cast<FRigBaseElement*>(this)->GetFirstComponent(InComponentStruct);
 }
 
-FRigBaseComponent* FRigBaseElement::GetComponentOfType(const UScriptStruct* InComponentStruct)
+FRigBaseComponent* FRigBaseElement::GetFirstComponent(const UScriptStruct* InComponentStruct)
 {
 	if(!ComponentIndices.IsEmpty())
 	{
@@ -626,32 +626,32 @@ FRigBaseElement* FRigElementHandle::Get()
 // FRigComponentHandle
 ////////////////////////////////////////////////////////////////////////////////
 
-FRigComponentHandle::FRigComponentHandle(URigHierarchy* InHierarchy, const FRigElementKey& InKey, const FName& InComponentName)
-: ElementHandle(InHierarchy, InKey)
-, ComponentName(InComponentName)
+FRigComponentHandle::FRigComponentHandle(URigHierarchy* InHierarchy, const FRigComponentKey& InKey)
+: Hierarchy(InHierarchy)
+, Key(InKey)
 {
 }
 
 FRigComponentHandle::FRigComponentHandle(URigHierarchy* InHierarchy, const FRigBaseComponent* InComponent)
-: ElementHandle(InHierarchy, InComponent->GetElement())
-, ComponentName(InComponent->GetFName())
+: Hierarchy(InHierarchy)
+, Key(InComponent->GetKey())
 {
 }
 
 const FRigBaseComponent* FRigComponentHandle::Get() const
 {
-	if(const FRigBaseElement* Element = ElementHandle.Get())
+	if(const URigHierarchy* CurrentHierarchy = Hierarchy.Get())
 	{
-		return Element->GetComponentByName(ComponentName);
+		return CurrentHierarchy->FindComponent(Key);
 	}
 	return nullptr;
 }
 
 FRigBaseComponent* FRigComponentHandle::Get()
 {
-	if(FRigBaseElement* Element = ElementHandle.Get())
+	if(URigHierarchy* CurrentHierarchy = Hierarchy.Get())
 	{
-		return Element->GetComponentByName(ComponentName);
+		return CurrentHierarchy->FindComponent(Key);
 	}
 	return nullptr;
 }

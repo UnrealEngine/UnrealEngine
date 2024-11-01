@@ -121,7 +121,7 @@ bool FCachedRigComponent::UpdateCache(const FRigElementKey& InKey, const FName& 
 			{
 				if(const FRigBaseElement* Element = CachedElement.GetElement())
 				{
-					Component = Element->GetComponentByName(InName);
+					Component = Element->FindComponent(InName);
 					if(Component)
 					{
 						Index = Component->GetIndexInHierarchy();
@@ -140,6 +140,11 @@ bool FCachedRigComponent::UpdateCache(const FRigElementKey& InKey, const FName& 
 		return IsValid();
 	}
 	return false;
+}
+
+bool FCachedRigComponent::UpdateCache(const FRigComponentKey& InKey, const URigHierarchy* InHierarchy)
+{
+	return UpdateCache(InKey.ElementKey, InKey.Name, InHierarchy);
 }
 
 bool FCachedRigComponent::IsIdentical(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy)

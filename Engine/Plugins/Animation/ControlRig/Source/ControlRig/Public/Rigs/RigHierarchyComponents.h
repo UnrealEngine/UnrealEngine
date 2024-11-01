@@ -51,20 +51,16 @@ public:
 	FRigBaseComponent& operator=(const FRigBaseComponent& InOther)
 	{
 		// We purposefully do not copy any non-UPROPERTY entries, including Element
-		Name = InOther.Name;
+		Key = InOther.Key;
 		CachedNameString.Reset();
 		IndexInElement = InOther.IndexInElement;
 		IndexInHierarchy = InOther.IndexInHierarchy;
-		ElementKey = InOther.ElementKey;
 		CreatedAtInstructionIndex = InOther.CreatedAtInstructionIndex;
 		bSelected = InOther.bSelected;
 		return *this;
 	}
 	
 protected:
-
-	// Only derived types should be able to construct this one.
-	explicit FRigBaseComponent(FRigBaseElement* InElement);
 
 	static bool IsClassOf(const FRigBaseComponent* InComponent)
 	{
@@ -74,17 +70,14 @@ protected:
 	// ReSharper disable once CppUE4ProbableMemoryIssuesWithUObject
 	FRigBaseElement* Element = nullptr;
 	
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
-	FName Name = FName(NAME_None);
-
-	UPROPERTY(BlueprintReadOnly, Transient, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	FRigComponentKey Key;
+	
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 IndexInHierarchy = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, Transient, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 IndexInElement = INDEX_NONE;
-
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
-	FRigElementKey ElementKey;
 
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
@@ -98,12 +91,13 @@ public:
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigBaseComponent::StaticStruct(); }
 
-	const FName& GetFName() const { return Name; }
+	const FRigComponentKey& GetKey() const { return Key; }
+	const FName& GetFName() const { return Key.Name; }
 	const FString& GetName() const
 	{
-		if(CachedNameString.IsEmpty() && !Name.IsNone())
+		if(CachedNameString.IsEmpty() && !Key.Name.IsNone())
 		{
-			CachedNameString = Name.ToString();
+			CachedNameString = Key.Name.ToString();
 		}
 		return CachedNameString;
 	}
@@ -114,7 +108,7 @@ public:
 	bool IsSelected() const { return bSelected; }
 	int32 GetCreatedAtInstructionIndex() const { return CreatedAtInstructionIndex; }
 	bool IsProcedural() const { return CreatedAtInstructionIndex != INDEX_NONE; }
-	const FRigElementKey& GetElementKey() const { return ElementKey; }
+	const FRigElementKey& GetElementKey() const { return Key.ElementKey; }
 	const FRigBaseElement* GetElement() const { return Element; }
 	FRigBaseElement* GetElement() { return Element; }
 

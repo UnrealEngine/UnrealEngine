@@ -10,12 +10,6 @@
 // FRigBaseComponent
 ////////////////////////////////////////////////////////////////////////////////
 
-FRigBaseComponent::FRigBaseComponent(FRigBaseElement* InElement)
-	: Element(InElement)
-	, ElementKey(InElement->GetKey())
-{
-}
-
 FRigBaseComponent::~FRigBaseComponent()
 {
 }
@@ -35,13 +29,11 @@ bool FRigBaseComponent::Serialize(FArchive& Ar)
 
 void FRigBaseComponent::Save(FArchive& Ar)
 {
-	Ar << Name;
-	Ar << ElementKey;
+	Ar << Key;
 }
 
 void FRigBaseComponent::Load(FArchive& Ar)
 {
-	Ar << Name;
+	Ar << Key;
 	CachedNameString.Reset();
-	Ar << ElementKey;
 }

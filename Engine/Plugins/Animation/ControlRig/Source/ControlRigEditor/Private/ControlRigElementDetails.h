@@ -308,12 +308,21 @@ public:
 
 protected:
 
+	void CustomizeComponents(IDetailLayoutBuilder& DetailBuilder);
 	void CustomizeMetadata(IDetailLayoutBuilder& DetailBuilder);
 
 	TArray<FPerElementInfo> PerElementInfos;
 	FDelegateHandle MetadataHandle;
 	TArray<FControlRigInteractionScope*> InteractionScopes;
-	
+
+	struct FSharedComponent
+	{
+		FRigComponentHandle Handle;
+		const UScriptStruct* ScriptStruct = nullptr;
+		bool bIsProcedural = false;
+	};
+	TArray<FSharedComponent> SharedComponents;
+
 	TSharedPtr<SButton> SelectParentElementButton;
 };
 

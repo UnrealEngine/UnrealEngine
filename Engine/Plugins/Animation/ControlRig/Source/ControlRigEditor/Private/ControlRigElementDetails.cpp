@@ -26,6 +26,7 @@
 #include "StructViewerFilter.h"
 #include "StructViewerModule.h"
 #include "Widgets/SRigVMGraphPinEnumPicker.h"
+#include "IStructureDataProvider.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigElementDetails"
 
@@ -893,6 +894,7 @@ void FRigBaseElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		!IsAnyElementOfType(ERigElementType::Connector) &&
 		!IsAnyElementOfType(ERigElementType::Socket))
 	{
+		CustomizeComponents(DetailBuilder);
 		CustomizeMetadata(DetailBuilder);
 	}
 }
@@ -1291,6 +1293,211 @@ FReply FRigBaseElementDetails::OnSelectElementClicked(const FRigElementKey& InKe
 		}	
 	}
 	return FReply::Handled();
+}
+
+class FRigComponentStructProvider : public IStructureDataProvider
+{
+public:
+	FRigComponentStructProvider(URigHierarchy* InHierarchy)
+		: HierarchyPtr(InHierarchy)
+	{
+	}
+	
+	virtual ~FRigComponentStructProvider() override {}
+
+	int32 Num() const
+	{
+		return ComponentIndices.Num();
+	}
+
+	const FRigBaseComponent* GetComponent(int32 InIndex) const
+	{
+		if(URigHierarchy* Hierarchy = GetHierarchy())
+		{
+			return Hierarchy->GetComponent(ComponentIndices[InIndex]);
+		}
+		return nullptr;
+	}
+
+	URigHierarchy* GetHierarchy() const
+	{
+		if(HierarchyPtr.IsValid())
+		{
+			return HierarchyPtr.Get();
+		}
+		return nullptr;
+	}
+
+	void Reset()
+	{
+		HierarchyPtr.Reset();
+		ComponentIndices.Reset();
+	}
+
+	void AddComponent(const FRigBaseComponent* InComponent)
+	{
+		ComponentIndices.AddUnique(InComponent->GetIndexInHierarchy());
+	}
+	
+	virtual bool IsValid() const override
+	{
+		return GetHierarchy() && Num() != 0;
+	}
+	
+	virtual const UStruct* GetBaseStructure() const override
+	{
+		if(Num() > 0)
+		{
+			if(const FRigBaseComponent* Component = GetComponent(0))
+			{
+				return Component->GetScriptStruct();
+			}
+		}
+		return nullptr;
+	}
+
+	virtual void GetInstances(TArray<TSharedPtr<FStructOnScope>>& OutInstances, const UStruct* ExpectedBaseStructure) const override
+	{
+		for(int32 Index = 0; Index < Num(); Index++)
+		{
+			if(const FRigBaseComponent* Component = GetComponent(Index))
+			{
+				check(Component->GetScriptStruct() == ExpectedBaseStructure);
+				uint8* Memory = reinterpret_cast<uint8*>(const_cast<FRigBaseComponent*>(Component));
+				OutInstances.Add(MakeShareable(new FStructOnScope(ExpectedBaseStructure, Memory)));
+			}
+		}
+	}
+
+	virtual bool IsPropertyIndirection() const override
+	{
+		return false;
+	}
+
+protected:
+
+	mutable TWeakObjectPtr<URigHierarchy> HierarchyPtr;
+	TArray<int32> ComponentIndices;
+};
+
+void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBuilder)
+{
+	if(PerElementInfos.IsEmpty())
+	{
+		return;
+	}
+
+	URigHierarchy* Hierarchy = PerElementInfos[0].GetHierarchy();
+	if(Hierarchy == nullptr)
+	{
+		return;
+	}
+
+	if(const FRigBaseElement* Element = PerElementInfos[0].GetElement<>())
+	{
+		for(int32 ComponentIndex = 0; ComponentIndex < Element->NumComponents(); ComponentIndex++)
+		{
+			if(const FRigBaseComponent* Component = Element->GetComponent(ComponentIndex))
+			{
+				FSharedComponent SharedComponent;
+				SharedComponent.Handle = FRigComponentHandle(Hierarchy, Component);
+				SharedComponent.ScriptStruct = Component->GetScriptStruct();
+				// todo: we need to discuss if procedural components should be disabled for editing?
+				//SharedComponent.bIsProcedural = Component->IsProcedural();
+				SharedComponents.Add(SharedComponent);
+			}
+		}
+	}
+	
+	for(int32 ElementIndex = 1; ElementIndex < PerElementInfos.Num(); ElementIndex++)
+	{
+		if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
+		{
+			// remove any missing or type-mismatching component from the list to display
+			SharedComponents.RemoveAll([Element](const FSharedComponent& SharedComponent) -> bool {
+				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
+				{
+					return Component->GetScriptStruct() != SharedComponent.ScriptStruct;
+				}
+				return true;
+			});
+
+			// update the procedural flag in case any component is procedural
+			// todo: we need to discuss if procedural components should be disabled for editing?
+			/*
+			for(FSharedComponent& SharedComponent : SharedComponents)
+			{
+				if(SharedComponent.bIsProcedural)
+				{
+					continue;
+				}
+				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
+				{
+					if(Component->IsProcedural())
+					{
+						SharedComponent.bIsProcedural = true;
+					}
+				}
+			}
+			*/
+		}
+	}
+
+	if(SharedComponents.IsEmpty())
+	{
+		return;
+	}
+
+	for(FSharedComponent& SharedComponent : SharedComponents)
+	{
+		TSharedPtr<FRigComponentStructProvider> StructProvider = MakeShareable(new FRigComponentStructProvider(Hierarchy));
+		for(int32 ElementIndex = 0; ElementIndex < PerElementInfos.Num(); ElementIndex++)
+		{
+			if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
+			{
+				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
+				{
+					StructProvider->AddComponent(Component);
+				}
+			}
+		}
+
+		if(StructProvider->Num() == 0)
+		{
+			continue;
+		}
+
+		const FName ComponentName = SharedComponent.Handle.GetComponentName();
+		const FText DisplayName = FText::Format(LOCTEXT("ComponentCategoryTitleFormat", "{0} Component"), FText::FromName(ComponentName));
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(ComponentName, DisplayName);
+
+		TArray<IDetailPropertyRow*> DetailPropertyRows;
+		Category.AddAllExternalStructureProperties(StructProvider, EPropertyLocation::Default, &DetailPropertyRows);
+
+		for(IDetailPropertyRow* DetailPropertyRow : DetailPropertyRows)
+		{
+			if(SharedComponent.bIsProcedural)
+			{
+				DetailPropertyRow->IsEnabled(false);
+			}
+			DetailPropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this, ComponentName]()
+			{
+				for(int32 ElementIndex = 0; ElementIndex < PerElementInfos.Num(); ElementIndex++)
+				{
+					if(URigHierarchy* Hierarchy = PerElementInfos[ElementIndex].GetHierarchy())
+					{
+						if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
+						{
+							if(const FRigBaseComponent* Component = Element->FindComponent(ComponentName))
+							{
+								Hierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
+							}
+						}
+					}
+				}
+			}));
+		}
+	}
 }
 
 void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuilder)
@@ -2801,6 +3008,7 @@ void FRigBoneElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 {
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeTransform(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	CustomizeMetadata(DetailBuilder);
 }
 
@@ -2814,6 +3022,7 @@ void FRigControlElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	CustomizeShape(DetailBuilder);
 	CustomizeAvailableSpaces(DetailBuilder);
 	CustomizeAnimationChannels(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	CustomizeMetadata(DetailBuilder);
 }
 
@@ -5654,6 +5863,7 @@ void FRigNullElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 {
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeTransform(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	CustomizeMetadata(DetailBuilder);
 }
 
@@ -5662,6 +5872,7 @@ void FRigConnectorElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeSettings(DetailBuilder);
 	//CustomizeTransform(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	//CustomizeMetadata(DetailBuilder);
 }
 
@@ -5730,6 +5941,7 @@ void FRigSocketElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeSettings(DetailBuilder);
 	CustomizeTransform(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	CustomizeMetadata(DetailBuilder);
 }
 
@@ -6052,6 +6264,7 @@ void FRigPhysicsElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeSettings(DetailBuilder);
 	CustomizeTransform(DetailBuilder);
+	CustomizeComponents(DetailBuilder);
 	CustomizeMetadata(DetailBuilder);
 }
 

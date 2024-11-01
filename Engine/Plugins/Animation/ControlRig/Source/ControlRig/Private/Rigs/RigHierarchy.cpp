@@ -967,7 +967,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 			}
 			const int32 TargetComponentIndex = ElementComponents.Add(InHierarchy->ElementComponents[SourceComponentIndex]);
 			FRigBaseComponent* TargetComponent = ElementComponents[TargetComponentIndex].GetMutablePtr<FRigBaseComponent>();
-			TargetComponent->Element = Find(TargetComponent->ElementKey);
+			TargetComponent->Element = Find(TargetComponent->GetElementKey());
 			TargetComponent->IndexInHierarchy = TargetComponentIndex;
 			TargetComponent->IndexInElement = TargetComponent->Element->ComponentIndices.Add(TargetComponent->IndexInHierarchy);
 		}
@@ -1429,6 +1429,24 @@ bool URigHierarchy::IsProcedural(const FRigBaseElement* InElement) const
 		return false;
 	}
 	return InElement->IsProcedural();
+}
+
+const FRigBaseComponent* URigHierarchy::FindComponent(const FRigComponentKey& InKey) const
+{
+	if(const FRigBaseElement* Element = Find(InKey.ElementKey))
+	{
+		return Element->FindComponent(InKey.Name);
+	}
+	return nullptr;
+}
+
+FRigBaseComponent* URigHierarchy::FindComponent(const FRigComponentKey& InKey)
+{
+	if(FRigBaseElement* Element = Find(InKey.ElementKey))
+	{
+		return Element->FindComponent(InKey.Name);
+	}
+	return nullptr;
 }
 
 const FRigBaseComponent* URigHierarchy::GetComponent(int32 InIndex) const
@@ -3790,7 +3808,7 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 					{			
 						if(const FRigBaseElement* ListeningElement = ListeningHierarchy->Find( Element->GetKey()))
 						{
-							if(const FRigBaseComponent* ListeningComponent = ListeningElement->GetComponentByName(InComponent->GetFName()))
+							if(const FRigBaseComponent* ListeningComponent = ListeningElement->FindComponent(InComponent->GetFName()))
 							{
 								ListeningHierarchy->Notify(InNotifType, ListeningComponent);
 							}
@@ -3970,7 +3988,7 @@ void URigHierarchy::SendQueuedNotifications()
 		Subject.Element = Find(Entry.Key);
 		if(Subject.Element)
 		{
-			Subject.Component = Subject.Element->GetComponentByName(Entry.ComponentName);
+			Subject.Component = Subject.Element->FindComponent(Entry.ComponentName);
 			if(Subject.Component)
 			{
 				Subject.Element = nullptr;
@@ -5956,7 +5974,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	FRigName UniqueName = SanitizedName;
 
 	int32 Suffix = 1;
-	while (InElement->GetComponentByName(UniqueName) != nullptr)
+	while (InElement->FindComponent(UniqueName) != nullptr)
 	{
 		FString BaseString = SanitizedName.GetName();
 		if (BaseString.Len() > GetMaxNameLength() - 4)
@@ -5967,9 +5985,8 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	}
 	
 	FRigBaseComponent* Component = ElementComponents[ComponentIndex].GetMutablePtr<FRigBaseComponent>();
-	Component->Name = UniqueName;
+	Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName);
 	Component->Element = InElement;
-	Component->ElementKey = InElement->GetKey();
 	Component->IndexInHierarchy = ComponentIndex;
 	Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
 
