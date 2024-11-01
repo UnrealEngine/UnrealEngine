@@ -12,10 +12,7 @@ class UActorComponent;
 
 struct FPhysScene_AsyncPhysicsStateJobQueue
 {
-	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene)
-		: PhysScene(InPhysicScene)
-	{}
-
+	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene);
 	~FPhysScene_AsyncPhysicsStateJobQueue();
 
 	enum class EJobType
@@ -86,11 +83,14 @@ private:
 	void WaitForAsyncTasksExecution();
 	bool AreAsyncTasksExecuted() const;
 	void OnAsyncTasksExecuted();
+	void OnUpdateLevelStreamingDone();
+	void TriggerIsReadyToRunAsyncTasksEvent();
 
 	FPhysScene* PhysScene;
 	using FJobs = TUniquePtr<FJobSet>;
 	FJobs PendingJobs;
 	TArray<FJobs> PipedJobs;
 	TArray<UE::Tasks::FTask> PipeTasks;
+	TOptional<UE::Tasks::FTaskEvent> IsReadyToRunAsyncTasksEvent;
 	UE::Tasks::FPipe Pipe{ TEXT("FPhysScene::AsyncCreatePhysicStateQueue") };
 };

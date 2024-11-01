@@ -7,8 +7,15 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/World.h"
 
+FPhysScene_AsyncPhysicsStateJobQueue::FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene)
+	: PhysScene(InPhysicScene)
+{
+	PhysScene->GetOwningWorld()->OnAllLevelsChanged().AddRaw(this, &FPhysScene_AsyncPhysicsStateJobQueue::OnUpdateLevelStreamingDone);
+}
+
 FPhysScene_AsyncPhysicsStateJobQueue::~FPhysScene_AsyncPhysicsStateJobQueue()
 {
+	PhysScene->GetOwningWorld()->OnAllLevelsChanged().RemoveAll(this);
 	Launch();
 	WaitForAsyncTasksExecution();
 	OnAsyncTasksExecuted();
@@ -59,6 +66,7 @@ void FPhysScene_AsyncPhysicsStateJobQueue::OnAsyncTasksExecuted()
 	}
 	PipedJobs.Reset();
 	PipeTasks.Reset();
+	IsReadyToRunAsyncTasksEvent.Reset();
 }
 
 bool FPhysScene_AsyncPhysicsStateJobQueue::AreAsyncTasksExecuted() const
@@ -91,8 +99,27 @@ void FPhysScene_AsyncPhysicsStateJobQueue::Launch()
 	// Move Jobs to the async queue
 	FJobs& NewJobs = PipedJobs.Emplace_GetRef();
 	NewJobs = MoveTemp(PendingJobs);
+	if (!IsReadyToRunAsyncTasksEvent)
+	{
+		IsReadyToRunAsyncTasksEvent.Emplace(UE_SOURCE_LOCATION);
+	}
 	// Launch a new task in the pipe
-	PipeTasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION, [this, NewJobs = NewJobs.Get()]() { NewJobs->Execute(); }, UE::Tasks::ETaskPriority::BackgroundHigh));
+	PipeTasks.Emplace(Pipe.Launch(UE_SOURCE_LOCATION, [this, NewJobs = NewJobs.Get()]() { NewJobs->Execute(); }, *IsReadyToRunAsyncTasksEvent, UE::Tasks::ETaskPriority::BackgroundHigh));
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::OnUpdateLevelStreamingDone()
+{
+	TriggerIsReadyToRunAsyncTasksEvent();
+	
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::TriggerIsReadyToRunAsyncTasksEvent()
+{
+	if (IsReadyToRunAsyncTasksEvent)
+	{
+		IsReadyToRunAsyncTasksEvent->Trigger();
+		IsReadyToRunAsyncTasksEvent.Reset();
+	}
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::WaitForAsyncTasksExecution()
@@ -100,6 +127,7 @@ void FPhysScene_AsyncPhysicsStateJobQueue::WaitForAsyncTasksExecution()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncTaskQueue::WaitForAsyncTasksExecution);
 	check(IsInGameThread());
 
+	TriggerIsReadyToRunAsyncTasksEvent();
 	UE::Tasks::Wait(PipeTasks);
 }
 
