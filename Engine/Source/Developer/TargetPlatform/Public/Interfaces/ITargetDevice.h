@@ -110,6 +110,10 @@ namespace TargetDeviceTypes
 		case ETargetDeviceTypes::Tablet:
 			return FString("Tablet");
 
+		case ETargetDeviceTypes::HMD:
+			return FString("HMD");
+
+		case ETargetDeviceTypes::Indeterminate:
 		default:
 			return FString("Indeterminate");
 		}
@@ -143,6 +147,7 @@ namespace TargetDeviceConnectionTypes
 		case ETargetDeviceConnectionTypes::Proprietary:
 			return FString("Proprietary");
 
+		case ETargetDeviceConnectionTypes::Unknown:
 		default:
 			return FString("Unknown");
 		}
