@@ -1160,6 +1160,9 @@ private:
 #endif // WITH_EDITORONLY_DATA
 public:
 
+	ENGINE_API UMaterial();
+	ENGINE_API UMaterial(FVTableHelper& Helper);
+
 	//~ Begin UMaterialInterface Interface.
 	ENGINE_API virtual UMaterial* GetMaterial() override;
 	ENGINE_API virtual const UMaterial* GetMaterial() const override;
@@ -1393,6 +1396,7 @@ public:
 	
 private:
 
+	void SetInitialValues();
 
 	/** Handles setting up an annotation for this object if a flag has changed value */
 	void MarkUsageFlagDirty(EMaterialUsage Usage, bool CurrentValue, bool NewValue);

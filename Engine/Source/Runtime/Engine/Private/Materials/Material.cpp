@@ -1024,9 +1024,28 @@ bool UMaterial::IsDefaultMaterial() const
 	return bDefault;
 }
 
+UMaterial::UMaterial()
+	: Super()
+	, ReleasedByRT(true)
+{
+	SetInitialValues();
+}
+
 UMaterial::UMaterial(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ReleasedByRT(true)
+{
+	SetInitialValues();
+}
+
+UMaterial::UMaterial(FVTableHelper& Helper)
+	: Super(Helper)
+	, ReleasedByRT(true)
+{
+	SetInitialValues();
+}
+
+void UMaterial::SetInitialValues()
 {
 	BlendMode = BLEND_Opaque;
 	ShadingModel = MSM_DefaultLit;
