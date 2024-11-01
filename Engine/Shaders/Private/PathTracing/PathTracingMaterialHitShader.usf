@@ -1181,6 +1181,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		if (Ior > 0.0)
 		{
 			// Our material is a blend between glass and default_lit -- use stochastic blending between the two
+			Payload.TransparencyColor = 0.0;
 			if (PackedPayload.GetStochasticSlabRand() < Payload.BSDFOpacity)
 			{
 				// solid case - keep default_lit shading model
@@ -1190,9 +1191,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 				// glass
 				// we are using actual refraction, so disable transparency
 				Payload.Ior = Ior;
-				Payload.TransparencyColor = 0.0;
 				Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
-
 			}
 			Payload.BSDFOpacity = 1.0; // cancels out with the probability of selecting the lobe
 		}
