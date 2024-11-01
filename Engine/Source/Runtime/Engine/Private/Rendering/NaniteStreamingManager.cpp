@@ -1858,7 +1858,8 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 		uint32 ChildIndex = Fixup.GetChildIndex();
 		uint32 ChildStartReference = bUninstall ? 0xFFFFFFFFu : ( ( TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS ) | Fixup.GetClusterGroupPartStartIndex() );
 		uint32 Offset = ( size_t )&( ( (FPackedHierarchyNode*)0 )[ HierarchyNodeIndex ].Misc1[ ChildIndex ].ChildStartReference );
-		Hierarchy.UploadBuffer.Add( HierarchyOffset + (Offset / sizeof( uint32 )), &ChildStartReference );
+
+		AddHierarchyUpdate( HierarchyOffset + (Offset / sizeof( uint32 )), ChildStartReference );
 	}
 }
 
@@ -1906,6 +1907,22 @@ void FStreamingManager::FlushClusterLeafFlagUpdates(FRDGBuilder& GraphBuilder, F
 {
 	AddPass_UpdateClusterLeafFlags(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), ClusterLeafFlagUpdates);
 	ClusterLeafFlagUpdates.Empty();
+}
+
+void FStreamingManager::AddHierarchyUpdate(uint32 BufferOffset, uint32 Value)
+{
+	HierarchyUpdates.Add({ BufferOffset, Value });
+}
+
+void FStreamingManager::FlushHierarchyUpdates(FRDGBuilder& GraphBuilder)
+{
+	Hierarchy.UploadBuffer.Init(GraphBuilder, HierarchyUpdates.Num(), sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
+	for (const FHierarchyUpdate& Update : HierarchyUpdates)
+	{
+		Hierarchy.UploadBuffer.Add(Update.Offset, &Update.Value);
+	}
+	Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer));
+	HierarchyUpdates.Empty();
 }
 
 void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
@@ -2772,8 +2789,8 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 		// Prepare buffers for upload
 		const uint32 NumPages = AsyncState.NumReadyPages;
 		PageUploader->Init(GraphBuilder, NumPages, TotalPageSize, MaxStreamingPages);
-		// TODO: Nanite-Assemblies: The required upload size can be bigger now, need to either calc conservative max or dynamically size
-		Hierarchy.UploadBuffer.Init(GraphBuilder, 2 * NumPages * NANITE_MAX_CLUSTERS_PER_PAGE, sizeof(uint32), false, TEXT("Nanite.HierarchyUploadBuffer"));	// Allocate enough to load all selected pages and evict old pages
+		
+		check(HierarchyUpdates.Num() == 0);
 		check(ClusterLeafFlagUpdates.Num() == 0);
 	}
 	
@@ -3450,7 +3467,7 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 
 		const FRDGBufferRef ClusterPageDataBuffer = GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer);
 		PageUploader->ResourceUploadTo(GraphBuilder, ClusterPageDataBuffer);
-		Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer));
+		FlushHierarchyUpdates(GraphBuilder);
 		FlushClusterLeafFlagUpdates(GraphBuilder, ClusterPageDataBuffer);
 
 	#if !DEBUG_TRANSCODE_PAGES_REPEATEDLY

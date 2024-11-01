@@ -212,6 +212,12 @@ private:
 		uint8		MaxHierarchyDepth = 0xFF;
 	};
 
+	struct FHierarchyUpdate
+	{
+		uint32 Offset = INDEX_NONE;
+		uint32 Value = 0u;
+	};
+
 	TArray<FRootPageInfo>	RootPageInfos;
 	TArray<uint8>			RootPageVersions;
 	
@@ -219,6 +225,7 @@ private:
 	FHeapBuffer				Hierarchy;
 	FHeapBuffer				ImposterData;
 	TArray<uint32>			ClusterLeafFlagUpdates;
+	TArray<FHierarchyUpdate> HierarchyUpdates;
 	
 	TPimplPtr<class FHierarchyDepthManager>	HierarchyDepthManager;
 	uint32					MaxHierarchyLevels = 0;
@@ -330,6 +337,9 @@ private:
 
 	void AddClusterLeafFlagUpdate(uint32 MaxStreamingPages, uint32 GPUPageIndex, uint32 ClusterIndex, uint32 NumClusters, bool bReset, bool bUninstall);
 	void FlushClusterLeafFlagUpdates(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
+
+	void AddHierarchyUpdate(uint32 BufferOffset, uint32 Value);
+	void FlushHierarchyUpdates(FRDGBuilder& GraphBuilder);
 
 	void ResetStreamingStateCPU();
 	void UpdatePageConfiguration();
