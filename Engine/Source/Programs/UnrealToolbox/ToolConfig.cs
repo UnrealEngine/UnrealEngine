@@ -16,6 +16,11 @@ namespace UnrealToolbox
 		/// Whether the install/uninstall for this tool needs to be triggered manually
 		/// </summary>
 		public bool ManualInstall { get; set; }
+		
+		/// <summary>
+		/// Whether the install/uninstall for this tool needs administrator or root privileges
+		/// </summary>
+		public bool RequiresElevation { get; set; } = false;
 
 		/// <summary>
 		/// Command to run when installing
