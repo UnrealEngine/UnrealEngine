@@ -276,7 +276,7 @@ namespace HordeServer.Artifacts
 			{
 				return Forbid(ArtifactAclAction.ReadArtifact, artifact.StreamId);
 			}
-			if (!locator.WithinFolder(artifact.RefName.Text))
+			if (!locator.WithinFolder(new Utf8String(ArtifactCollection.GetArtifactPath(artifact.StreamId, artifact.Type))) && !locator.WithinFolder(artifact.RefName.Text))
 			{
 				return BadRequest("Invalid blob id for artifact");
 			}
