@@ -227,7 +227,8 @@ FVolumeLightSampleSetup RectLight_PrepareLightVolumeSample(
 		// now clip the sphere of influence against the plane of the quad and adjust the near/far distance depending on the sign
 		float3 N = GetNormal(LightId);
 
-		ClipRayByPlane(RayOrigin, RayDirection, N, Center, T.x, T.y);
+		// NOTE: push quad's plane slightly forward to avoid samples that would lie too close to the light
+		ClipRayByPlane(RayOrigin, RayDirection, N, Center + N * 0.001, T.x, T.y);
 
 		const float3 C = GetColor(LightId);
 		const float Width = GetWidth(LightId);
