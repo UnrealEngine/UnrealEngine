@@ -3,7 +3,6 @@
 using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Leases;
-using EpicGames.Perforce.Managed;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using HordeAgent.Services;
@@ -120,12 +119,6 @@ namespace HordeAgent.Leases
 			catch (OperationCanceledException) when (_cancellationSource.IsCancellationRequested)
 			{
 				logger.LogInformation("Lease {LeaseId} cancelled", Id);
-			}
-			catch (InsufficientSpaceException ex)
-			{
-				logger.LogError(ex, "{Message}", ex.Message);
-				span.SetStatus(Status.Error);
-				span.RecordException(ex);
 			}
 			catch (Exception ex)
 			{
