@@ -2555,3 +2555,20 @@ FProperty* UStruct::FindPropertyByName(FName InName) const
 
 	return nullptr;
 }
+
+FProperty* UStruct::FindPropertyByOffset(int32 Offset, FProperty* FirstPropertyForSearch) const
+{
+	check(!FirstPropertyForSearch || (FirstPropertyForSearch->GetOwnerStruct() == PropertyLink->GetOwnerStruct()));
+
+	FProperty* FirstProperty = FirstPropertyForSearch ? FirstPropertyForSearch : PropertyLink;
+
+	for (FProperty* Property = FirstProperty; Property != nullptr; Property = Property->PropertyLinkNext)
+	{
+		if (Property->GetOffset_ForInternal() == Offset)
+		{
+			return Property;
+		}
+	}
+
+	return nullptr;
+}
