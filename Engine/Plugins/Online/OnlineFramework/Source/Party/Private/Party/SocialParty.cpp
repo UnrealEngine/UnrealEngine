@@ -1117,6 +1117,7 @@ void USocialParty::HandlePartyLeft(const FUniqueNetId& LocalUserId, const FOnlin
 
 void USocialParty::HandlePartyMemberExited(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId, EMemberExitedReason ExitReason)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialParty_HandlePartyMemberExited);
 	if (PartyId == GetPartyId())
 	{
 		if (TObjectPtr<UPartyMember>* FoundPartyMember = PartyMembersById.Find(MemberId.AsShared()))
@@ -1136,7 +1137,10 @@ void USocialParty::HandlePartyMemberExited(const FUniqueNetId& LocalUserId, cons
 				UPartyMember& LeftMember = **FoundPartyMember;
 				PartyMembersById.Remove(FUniqueNetIdRepl(MemberId.AsShared()));
 
-				OnPartyMemberLeft().Broadcast(&LeftMember, ExitReason);
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialParty_HandlePartyMemberExited_Delegates);
+					OnPartyMemberLeft().Broadcast(&LeftMember, ExitReason);
+				}
 
 				TOptional<FString> SessionType = FPartyPlatformSessionManager::GetOssPartySessionType(LeftMember.GetPlatformOssName());
 				if (SessionType)

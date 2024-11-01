@@ -930,6 +930,7 @@ void FPartyPlatformSessionMonitor::HandlePartyMemberInitialized(UPartyMember* In
 
 void FPartyPlatformSessionMonitor::HandlePartyMemberLeft(UPartyMember* OldMember, const EMemberExitedReason ExitReason)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FPartyPlatformSessionMonitor_HandlePartyMemberLeft);
 	const FUniqueNetIdRepl PartyMemberPlatformUniqueId = OldMember->GetRepData().GetPlatformDataUniqueId();
 
 	if (PartyMemberPlatformUniqueId.IsValid())
@@ -955,7 +956,7 @@ void FPartyPlatformSessionMonitor::HandlePartyMemberLeft(UPartyMember* OldMember
 
 void FPartyPlatformSessionMonitor::HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialParty_HandleCreateSessionComplete);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FPartyPlatformSessionMonitor_HandleCreateSessionComplete);
 	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor created platform session SessionName=[%s], bWasSuccessful=[%d]"), *SessionName.ToString(), bWasSuccessful);
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
