@@ -197,12 +197,13 @@ class TLockFreeFixedSizeAllocator
 public:
 	TLockFreeFixedSizeAllocator()
 	{
-		checkf(AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
+		checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
 	}
 
 	/** Destructor, returns all memory via FMemory::Free **/
 	~TLockFreeFixedSizeAllocator()
 	{
+		AutoRTFM::PopAllOnAbortHandlers(this);
 		UE_AUTORTFM_ONCOMMIT(this)
 		{
 			check(GetNumUsed() == 0);

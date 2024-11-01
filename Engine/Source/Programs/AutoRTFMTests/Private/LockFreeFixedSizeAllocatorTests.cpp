@@ -43,6 +43,21 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 		REQUIRE(1 == Allocator.GetNumFree());
 	}
 
+	SECTION("Transact(new(ALockFreeFixedSizeAllocator), Allocate, delete(Allocator), Abort)")
+	{
+		void* Blob = nullptr;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			ALockFreeFixedSizeAllocator* Allocator = new ALockFreeFixedSizeAllocator();
+			Blob = Allocator->Allocate();
+			delete Allocator;
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(nullptr == Blob);
+	}
+
 	SECTION("Transact(Transact(Allocate, Abort), Allocate)")
 	{
 		ALockFreeFixedSizeAllocator Allocator;

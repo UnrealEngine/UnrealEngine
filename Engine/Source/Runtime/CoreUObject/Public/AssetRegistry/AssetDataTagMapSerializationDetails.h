@@ -86,7 +86,7 @@ namespace FixedTagPrivate
 
 		explicit FStore(uint32 InIndex) : Index(InIndex)
 		{
-			checkf(AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
+			checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
 		}
 
 		~FStore();
