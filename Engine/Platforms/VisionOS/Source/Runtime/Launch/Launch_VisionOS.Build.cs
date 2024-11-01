@@ -8,5 +8,6 @@ public class Launch_VisionOS : Launch
 {
 	public Launch_VisionOS(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("Swift");
 	}
 }

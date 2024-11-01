@@ -353,7 +353,7 @@ namespace UnrealBuildTool
 			{
 				MacToolChainSettings Settings = new MacToolChainSettings(false, Logger);
 				CompilerPath = FileReference.Combine(Settings.ToolchainDir, "clang++");
-				SysRootPath = Settings.GetSDKPath();
+				SysRootPath = Settings.GetSDKPath(UnrealArch.Host.Value);
 			}
 			else
 			{
@@ -725,14 +725,10 @@ namespace UnrealBuildTool
 					throw new BuildException($"Unsupported C++ standard type set: {CppStandard}");
 			}
 
-			if (HostPlatform == UnrealTargetPlatform.Win64)
-			{
-				OutFile.AddField("intelliSenseMode", "msvc-x64");
-			}
-			else
-			{
-				OutFile.AddField("intelliSenseMode", "clang-x64");
-			}
+			string CompilerPrefix = HostPlatform == UnrealTargetPlatform.Win64 ? "msvc" : "clang";
+			string ArchSuffix = UnrealArch.Host.Value.bIsX64 ? "x64" : "arm64";
+			// make msvc-x64, clang-arm64, etc
+			OutFile.AddField("intelliSenseMode", $"{CompilerPrefix}-{ArchSuffix}");
 
 			if (bUseVSCodeExtension)
 			{

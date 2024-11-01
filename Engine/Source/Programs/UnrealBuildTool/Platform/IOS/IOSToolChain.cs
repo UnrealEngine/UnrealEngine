@@ -17,13 +17,13 @@ namespace UnrealBuildTool
 {
 	class IOSToolChainSettings : AppleToolChainSettings
 	{
-		public IOSToolChainSettings(ILogger Logger)
-			: this("iPhoneOS", "iPhoneSimulator", "ios", Logger)
+		public IOSToolChainSettings(IOSProjectSettings ProjectSettings, ILogger Logger)
+			: this("iPhoneOS", "iPhoneSimulator", "ios", ProjectSettings, Logger)
 		{
 		}
 
-		protected IOSToolChainSettings(string DevicePlatformName, string SimulatorPlatformName, string TargetOSName, ILogger Logger)
-			: base(DevicePlatformName, SimulatorPlatformName, TargetOSName, true, Logger)
+		protected IOSToolChainSettings(string DevicePlatformName, string SimulatorPlatformName, string TargetOSName, IOSProjectSettings ProjectSettings, ILogger Logger)
+			: base(DevicePlatformName, SimulatorPlatformName, TargetOSName, ProjectSettings.RuntimeVersion, true, Logger)
 		{
 		}
 	}
@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 		protected IOSProjectSettings ProjectSettings;
 
 		public IOSToolChain(ReadOnlyTargetRules? Target, IOSProjectSettings InProjectSettings, ClangToolChainOptions ToolchainOptions, ILogger InLogger)
-			: this(Target, InProjectSettings, () => new IOSToolChainSettings(InLogger), ToolchainOptions, InLogger)
+			: this(Target, InProjectSettings, () => new IOSToolChainSettings(InProjectSettings, InLogger), ToolchainOptions, InLogger)
 		{
 		}
 
@@ -70,18 +70,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		private const string IOSArchiver = "libtool";
 
-		private IOSToolChainSettings Settings => (IOSToolChainSettings)ToolChainSettings.Value;
-
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
 			FileReference CompilerPath = FileReference.Combine(Settings.ToolchainDir, IOSCompiler);
 			FileReference ArchiverPath = FileReference.Combine(Settings.ToolchainDir, IOSArchiver);
-			return new AppleToolChainInfo(UnrealTargetPlatform.IOS, IOSToolChainSettings.XcodeDeveloperDir, CompilerPath, ArchiverPath, Logger);
-		}
-
-		public override string GetSDKVersion()
-		{
-			return Settings.SDKVersionFloat.ToString();
+			return new AppleToolChainInfo(UnrealTargetPlatform.IOS, ApplePlatformSDK.DeveloperDir, CompilerPath, ArchiverPath, Logger);
 		}
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
@@ -227,12 +220,6 @@ namespace UnrealBuildTool
 
 			Arguments.Add($"-isysroot \"{Settings.GetSDKPath(CompileEnvironment.Architecture)}\"");
 
-			string MinVersionParam = GetXcodeMinVersionParam(CompileEnvironment.Architecture);
-			if (MinVersionParam != "")
-			{
-				Arguments.Add($"-m{MinVersionParam}={ProjectSettings.RuntimeVersion}");
-			}
-
 			// Add additional frameworks so that their headers can be found
 			foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 			{
@@ -301,11 +288,6 @@ namespace UnrealBuildTool
 			RunExecutableAndWait("mkdir", String.Format("-p \"{0}\"", Path), out ResultsText);
 		}
 
-		public virtual string GetXcodeMinVersionParam(UnrealArch Architecture)
-		{
-			return (Architecture != UnrealArch.IOSSimulator) ? "iphoneos-version-min" : "iphonesimulator-version-min";
-		}
-
 		public string GetAdditionalLinkerFlags(CppConfiguration InConfiguration)
 		{
 			if (InConfiguration != CppConfiguration.Shipping)
@@ -327,11 +309,7 @@ namespace UnrealBuildTool
 			Arguments.Add($" -isysroot \"{SDKPath}\"");
 
 			Arguments.Add("-dead_strip");
-			string MinVersionParam = GetXcodeMinVersionParam(LinkEnvironment.Architecture);
-			if (MinVersionParam != "")
-			{
-				Arguments.Add($"-m{MinVersionParam}={ProjectSettings.RuntimeVersion}");
-			}
+			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 			Arguments.Add("-Wl-no_pie");
 			Arguments.Add("-stdlib=libc++");
 			Arguments.Add("-ObjC");
@@ -470,7 +448,7 @@ namespace UnrealBuildTool
 
 				// allow for auto-linked swift libs to be found
 				// @todo Mac will need this too - a lot of this code should probably be moved up to AppleToolChain and shared
-				LinkCommandArguments += $" -L{ToolChainSettings.Value.GetSDKPath(LinkEnvironment.Architecture)}/usr/lib/swift";
+				LinkCommandArguments += $" -L{Settings.GetSDKPath(LinkEnvironment.Architecture)}/usr/lib/swift";
 			}
 
 			// Handle additional framework assets that might need to be shadowed
@@ -1293,7 +1271,7 @@ namespace UnrealBuildTool
 			}
 
 			string FabricPath = Unreal.EngineDirectory + "/Intermediate/UnzippedFrameworks/Crashlytics/Fabric.embeddedframework";
-			if (Directory.Exists(FabricPath) && Unreal.IsBuildMachine())
+			if (Directory.Exists(FabricPath) && UnrealBuildBase.Unreal.IsBuildMachine())
 			{
 				//string PlistFile = ProjectDir + "/Intermediate/IOS/" + ProjectName + "-Info.plist";
 				Process FabricProcess = new Process();
@@ -1603,7 +1581,7 @@ namespace UnrealBuildTool
 						Writer.WriteLine(String.Format("rm -rf \"{0}\"", FrameworkPayloadDirectory));
 
 						// Build the framework wrapper
-						CmdLine = FileReference.Combine(AppleToolChainSettings.XcodeDeveloperDir, "usr/bin/xcodebuild").FullName +
+						CmdLine = FileReference.Combine(ApplePlatformSDK.DeveloperDir, "usr/bin/xcodebuild").FullName +
 							" -project \"" + WrapperProject + "\"" +
 								" -configuration \"" + ConfigName + "\"" +
 							" -scheme '" + SchemeName + "'" +
@@ -1616,7 +1594,7 @@ namespace UnrealBuildTool
 					else
 					{
 						// code sign the project
-						CmdLine = FileReference.Combine(AppleToolChainSettings.XcodeDeveloperDir, "usr/bin/xcodebuild").FullName +
+						CmdLine = FileReference.Combine(ApplePlatformSDK.DeveloperDir, "usr/bin/xcodebuild").FullName +
 							" -workspace \"" + XcodeWorkspaceDir + "\"" +
 								" -configuration \"" + ConfigName + "\"" +
 							" -scheme '" + SchemeName + "'" +

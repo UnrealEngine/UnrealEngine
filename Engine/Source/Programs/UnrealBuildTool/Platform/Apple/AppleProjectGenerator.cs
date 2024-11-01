@@ -146,11 +146,10 @@ namespace UnrealBuildTool
 			{
 				if (Platform == UnrealTargetPlatform.Mac)
 				{
-					return MacToolChain.Settings.GetSDKPath().FullName;
+					return ApplePlatformSDK.GetPlatformSDKDirectory("MacOSX").FullName;
 				}
 
-				// Resolves to AppleToolChainSettings.GetSDKPath() which is not overridden
-				return new IOSToolChainSettings(Logger).GetSDKPath(Architecture).FullName;
+				return ApplePlatformSDK.GetPlatformSDKDirectory(Architecture == UnrealArch.IOSSimulator ? "iPhoneSimulator" : "iPhoneOS").FullName;
 			}
 		}
 	}

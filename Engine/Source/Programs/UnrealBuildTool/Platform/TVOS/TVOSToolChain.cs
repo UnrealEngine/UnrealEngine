@@ -6,7 +6,8 @@ namespace UnrealBuildTool
 {
 	class TVOSToolChainSettings : IOSToolChainSettings
 	{
-		public TVOSToolChainSettings(ILogger Logger) : base("AppleTVOS", "AppleTVSimulator", "tvos", Logger)
+		public TVOSToolChainSettings(IOSProjectSettings ProjectSettings, ILogger Logger) 
+			: base("AppleTVOS", "AppleTVSimulator", "tvos", ProjectSettings, Logger)
 		{
 		}
 	}
@@ -14,13 +15,8 @@ namespace UnrealBuildTool
 	class TVOSToolChain : IOSToolChain
 	{
 		public TVOSToolChain(ReadOnlyTargetRules InTarget, TVOSProjectSettings InProjectSettings, ILogger InLogger)
-			: base(InTarget, InProjectSettings, () => new TVOSToolChainSettings(InLogger), ClangToolChainOptions.None, InLogger)
+			: base(InTarget, InProjectSettings, () => new TVOSToolChainSettings(InProjectSettings, InLogger), ClangToolChainOptions.None, InLogger)
 		{
-		}
-
-		public override string GetXcodeMinVersionParam(UnrealArch Architecture)
-		{
-			return "tvos-version-min";
 		}
 	}
 }

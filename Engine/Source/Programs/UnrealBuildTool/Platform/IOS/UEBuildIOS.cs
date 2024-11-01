@@ -369,15 +369,16 @@ namespace UnrealBuildTool
 			{
 				switch (MinimumIOSVersion)
 				{
-					case "IOS_Minimum":
 					case "IOS_15":
 						return "15.0";
 					case "IOS_16":
 						return "16.0";
 					case "IOS_17":
 						return "17.0";
+					case "IOS_Minimum":
 					default:
-						return "15.0";
+						// default to the UE min in IOS_SDK.json
+						return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
 				}
 			}
 		}

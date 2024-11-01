@@ -9,7 +9,7 @@ namespace UnrealBuildTool
 	{
 		// @todo get these from ini or whatever
 		public override string RuntimeDevices => "7";
-		public override string RuntimeVersion => "1.0";
+		public override string RuntimeVersion => UEBuildPlatformSDK.GetSDKForPlatform("VisionOS")!.GetSoftwareInfo()!.Min!;
 
 		public VisionOSProjectSettings(FileReference? ProjectFile, string? Bundle)
 			: base(ProjectFile, UnrealTargetPlatform.VisionOS, Bundle)
@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 		{
 			VisionOSProjectSettings ProjectSettings = ((VisionOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.VisionOS)).ReadProjectSettings(Target.ProjectFile);
 			VisionOSToolChain NewToolChain = new VisionOSToolChain(Target, ProjectSettings, Logger);
-			SDKVersionFloat = NewToolChain.GetSDKVersionFloat();
+			SDKVersionFloat = NewToolChain.SDKVersionFloat;
 			return NewToolChain;
 		}
 

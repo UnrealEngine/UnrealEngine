@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 			PListData = PListData.Replace("${EXECUTABLE_NAME}", ExeName).
 				Replace("${APP_NAME}", FinalBundleID).
 				Replace("${ICON_NAME}", GameName).
-				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChain.Settings.MinMacDeploymentVersion(TargetType)).
+				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(TargetType)).
 				Replace("${BUNDLE_VERSION}", BundleVersion);
 
 			if (!Directory.Exists(IntermediateDirectory))

@@ -21,17 +21,19 @@ namespace UnrealBuildTool
 	public abstract class AppleToolChainSettings
 	{
 		/// <summary>
-		/// Which developer directory to root from? If this is "xcode-select", UBT will query for the currently selected Xcode
+		/// Cached copy of ApplePlatformSDK.GetToolchainDirectory, for existing code to work
 		/// </summary>
-		public static DirectoryReference XcodeDeveloperDir => _XcodeDeveloperDir!;
-
-		// This is not expected to be used before we've made any Settings options, so XcodeDeveloperDir will assert if it's used too early
-		private static DirectoryReference? _XcodeDeveloperDir = null;
+		public DirectoryReference ToolchainDir => ApplePlatformSDK.GetToolchainDirectory();
 
 		/// <summary>
-		/// Directory for the developer binaries
+		/// Name for Xcode plaform directory under Toolchains
 		/// </summary>
-		public DirectoryReference ToolchainDir;
+		public string PlatformDirName;
+		
+		/// <summary>
+		/// Name for Xcode simulator platform directory under Toolchains
+		/// </summary>
+		public string SimulatorPlatformDirName = "";
 
 		/// <summary>
 		/// A portion of the target "tuple"
@@ -39,14 +41,36 @@ namespace UnrealBuildTool
 		private string TargetOSName;
 
 		/// <summary>
-		/// The version of the iOS SDK to target at build time.
+		/// The name apple uses for SDK directories
+		/// </summary>
+		private string TargetSDKName;
+
+		/// <summary>
+		/// The version of the SDK being used to build with
 		/// </summary>
 		public string SDKVersion;
 
 		/// <summary>
-		/// The version in a floating point value for easy comparison
+		/// The version of the iOS SDK to target at build time.
 		/// </summary>
-		public readonly float SDKVersionFloat = 0.0f;
+		public string MinTargetVersion;
+
+		/// <summary>
+		/// The build version in a floating point value for easy comparison
+		/// </summary>
+		public readonly float SDKVersionFloat;
+
+		/// <summary>
+		/// The target version in a floating point value for easy comparison
+		/// </summary>
+		public readonly float MinTargetVersionFloat;
+
+		/// <summary>
+		/// For platforms that need a different min version for editor vs game, this can be overridden
+		/// </summary>
+		/// <param name="Type"></param>
+		/// <returns></returns>
+		public virtual string GetTargetVersionForTargetType(TargetType Type) => MinTargetVersion;
 
 		/// <summary>
 		/// Cache SDK dir for device and simulator (for non-Mac)
@@ -60,33 +84,34 @@ namespace UnrealBuildTool
 		/// <param name="OSPrefix">SDK name (like "MacOSX")</param>
 		/// <param name="SimulatorOSPrefix">Sinulator SDK name (like "iPhoneOSSimulator")</param>
 		/// <param name="TargetOSName">Platform name used in the -target parameter</param>
+		/// <param name="TargetOSVersion">min OS version this project wants to target (not what it's being built with)</param>
 		/// <param name="bVerbose"></param>
 		/// <param name="Logger"></param>
-		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, bool bVerbose, ILogger Logger)
+		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
 		{
 			this.TargetOSName = TargetOSName;
-
-			if (_XcodeDeveloperDir == null)
-			{
-				SelectXcode(bVerbose, Logger);
-			}
+			this.TargetSDKName = OSPrefix;
+			PlatformDirName = OSPrefix.ToLower();
 
 			// set up directories
-			ToolchainDir = DirectoryReference.Combine(XcodeDeveloperDir, "Toolchains/XcodeDefault.xctoolchain/usr/bin");
-			SDKDir = DirectoryReference.Combine(XcodeDeveloperDir, $"Platforms/{OSPrefix}.platform/Developer/SDKs/{OSPrefix}.sdk");
+			SDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(OSPrefix);
 			if (SimulatorOSPrefix != null)
 			{
-				SimulatorSDKDir = DirectoryReference.Combine(XcodeDeveloperDir, $"Platforms/{SimulatorOSPrefix}.platform/Developer/SDKs/{SimulatorOSPrefix}.sdk");
+				SimulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(SimulatorOSPrefix);
+				SimulatorPlatformDirName = SimulatorOSPrefix.ToLower();
 			}
 
-			// use one up fro the SDK dir to look in for the version'd name directories next to the SDK dir
-			SDKVersion = SelectSDK(SDKDir.ParentDirectory!, OSPrefix, bVerbose, Logger);
+			MinTargetVersion = TargetOSVersion;
+			MinTargetVersionFloat = Single.Parse(MinTargetVersion, System.Globalization.CultureInfo.InvariantCulture);
 
-			// convert to float for easy comparison
-			SDKVersionFloat = Single.Parse(SDKVersion, System.Globalization.CultureInfo.InvariantCulture);
+			// cache some info for this OS
+			SDKVersion = ApplePlatformSDK.GetPlatformSDKVersion(OSPrefix) ?? "";
+			SDKVersionFloat = ApplePlatformSDK.GetPlatformSDKVersionFloat(OSPrefix);
 
 			// Xcode sdk files are not allowed to be transferred over the network, ensure UBA will not do so
-			EpicGames.UBA.Utils.RegisterDisallowedPaths(XcodeDeveloperDir.FullName);
+			EpicGames.UBA.Utils.RegisterDisallowedPaths(ApplePlatformSDK.DeveloperDir.FullName);
+
+			TestXcode(bVerbose, Logger);
 		}
 
 		/// <summary>
@@ -108,13 +133,16 @@ namespace UnrealBuildTool
 		/// Gets the string used by xcode to taget a platform and version (will return something like "arm64-apple-ios17.0-simulator"
 		/// </summary>
 		/// <param name="Architecture"></param>
+		/// <param name="Platform"></param>
+		/// <param name="TargetType"></param>
 		/// <returns></returns>
-		public string GetTargetTuple(UnrealArch Architecture)
+		public virtual string GetTargetTuple(UnrealArch Architecture, UnrealTargetPlatform Platform, TargetType TargetType)
 		{
 			string Prefix = Architecture.AppleName;
 			string Suffix = (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator) ? "-simulator" : "";
+			string TargetVersion = GetTargetVersionForTargetType(TargetType);
 
-			return $"{Prefix}-apple-{TargetOSName}{SDKVersion}{Suffix}";
+			return $"{Prefix}-apple-{TargetOSName}{TargetVersion}{Suffix}";
 		}
 
 		/// <summary>
@@ -123,19 +151,9 @@ namespace UnrealBuildTool
 		/// <param name="bVerbose"></param>
 		/// <param name="Logger"></param>
 		/// <exception cref="BuildException"></exception>
-		public static void SelectXcode(bool bVerbose, ILogger Logger)
+		private static void TestXcode(bool bVerbose, ILogger Logger)
 		{
-			// on the Mac, run xcode-select directly.
-			int ReturnCode;
-			string XcodeSelectResult = Utils.RunLocalProcessAndReturnStdOut("xcode-select", "--print-path", null, out ReturnCode);
-			if (ReturnCode != 0)
-			{
-				string? MinVersion = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Mac)!.GetSDKInfo("Sdk")!.Min;
-				throw new BuildException($"We were unable to find your build tools (via 'xcode-select --print-path'). Please install Xcode, version {MinVersion} or later");
-			}
-
-			_XcodeDeveloperDir = new DirectoryReference(XcodeSelectResult);
-
+			DirectoryReference XcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
 			// make sure we get a full path
 			if (DirectoryReference.Exists(XcodeDeveloperDir) == false)
 			{
@@ -158,7 +176,7 @@ namespace UnrealBuildTool
 			// Installed engine requires Xcode 13
 			if (Unreal.IsEngineInstalled())
 			{
-				string? InstalledSdkVersion = UnrealBuildBase.ApplePlatformSDK.InstalledSDKVersion;
+				string? InstalledSdkVersion = ApplePlatformSDK.InstalledXcodeVersion.Value;
 				if (String.IsNullOrEmpty(InstalledSdkVersion))
 				{
 					throw new BuildException("Unable to get xcode version");
@@ -168,73 +186,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Building for macOS, iOS and tvOS requires Xcode 13.4.1 or newer, Xcode " + InstalledSdkVersion + " detected");
 				}
 			}
-		}
-
-		private static string SelectSDK(DirectoryReference BaseSDKDir, string OSPrefix, bool bVerbose, ILogger Logger)
-		{
-			string PlatformSDKVersion = "";
-			try
-			{
-				// loop over the subdirs and parse out the version
-				int MaxSDKVersionMajor = 0;
-				int MaxSDKVersionMinor = 0;
-				string? MaxSDKVersionString = null;
-				foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(BaseSDKDir))
-				{
-					string SubDirName = Path.GetFileNameWithoutExtension(SubDir.GetDirectoryName());
-					if (SubDirName.StartsWith(OSPrefix))
-					{
-						// get the SDK version from the directory name
-						string SDKString = SubDirName.Replace(OSPrefix, "");
-						int Major = 0;
-						int Minor = 0;
-
-						// parse it into whole and fractional parts (since 10.10 > 10.9 in versions, but not in math)
-						try
-						{
-							string[] Tokens = SDKString.Split(".".ToCharArray());
-							if (Tokens.Length == 2)
-							{
-								Major = Int32.Parse(Tokens[0]);
-								Minor = Int32.Parse(Tokens[1]);
-							}
-						}
-						catch (Exception)
-						{
-							// weirdly formatted SDKs
-							continue;
-						}
-
-						// update largest SDK version number
-						if (Major > MaxSDKVersionMajor || (Major == MaxSDKVersionMajor && Minor > MaxSDKVersionMinor))
-						{
-							MaxSDKVersionString = SDKString;
-							MaxSDKVersionMajor = Major;
-							MaxSDKVersionMinor = Minor;
-						}
-					}
-				}
-
-				// use the largest version
-				if (MaxSDKVersionString != null)
-				{
-					PlatformSDKVersion = MaxSDKVersionString;
-				}
-			}
-			catch (Exception Ex)
-			{
-				// on any exception, just use the backup version
-				Logger.LogInformation("Triggered an exception while looking for SDK directory in Xcode.app");
-				Logger.LogInformation("{Ex}", Ex.ToString());
-			}
-
-			if (bVerbose && !ProjectFileGenerator.bGenerateProjectFiles)
-			{
-				Logger.LogInformation("Compiling with {Os} SDK {Sdk}", OSPrefix, PlatformSDKVersion);
-			}
-
-			return PlatformSDKVersion;
-		}
+		}		
 	}
 
 	abstract class AppleToolChain : ClangToolChain
@@ -280,7 +232,15 @@ namespace UnrealBuildTool
 			public VersionNumber AppleClangVersion => VersionNumber.Parse(base.QueryClangVersion().ToString());
 		}
 
-		public Lazy<AppleToolChainSettings> ToolChainSettings;
+		private Lazy<AppleToolChainSettings> ToolChainSettings;
+		
+		protected AppleToolChainSettings Settings => ToolChainSettings.Value;
+
+
+		/// <summary>
+		/// The SDK version being used to compile with the toolchain
+		/// </summary>
+		public float SDKVersionFloat => Settings.SDKVersionFloat;
 
 		public readonly ReadOnlyTargetRules? Target;
 
@@ -310,6 +270,11 @@ namespace UnrealBuildTool
 			return "-arch " + String.Join('+', InArchitectures.Architectures.Select(x => x.AppleName));
 		}
 
+		public override string GetSDKVersion()
+		{
+			return Settings.SDKVersion;
+		}
+
 		protected DirectoryReference GetMacDevSrcRoot()
 		{
 			return Unreal.EngineSourceDirectory;
@@ -321,6 +286,9 @@ namespace UnrealBuildTool
 			{
 				return new CPPOutput();
 			}
+
+			// log some iseful info
+			Log.TraceInformationOnce($"Compiling with {CompileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
 
 			List<string> GlobalArguments = new();
 
@@ -606,6 +574,8 @@ namespace UnrealBuildTool
 
 			Arguments.Add("-fmessage-length=0");
 			Arguments.Add("-fpascal-strings");
+
+			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 		}
 
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
@@ -662,8 +632,8 @@ namespace UnrealBuildTool
 			Arguments.Add($"-o \"{OutputFile}\"");
 
 			// platform settings
-			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture)}");
-			Arguments.Add($"-sdk {ToolChainSettings.Value.GetSDKPath(CompileEnvironment.Architecture)}");
+			Arguments.Add($"-target {Settings.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			Arguments.Add($"-sdk {Settings.GetSDKPath(CompileEnvironment.Architecture)}");
 
 			// misc settings copied from Xcode
 			Arguments.Add("-Xllvm");
@@ -721,7 +691,7 @@ namespace UnrealBuildTool
 				Arguments.Add($"-import-objc-header \"{Unreal.EngineDirectory}/Source/Runtime/Launch/Private/IOS/UECppToSwift.h\"");
 
 				// platform settings
-				Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture)}");
+				Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 				Arguments.Add($"-sdk {ToolChainSettings.Value.GetSDKPath(CompileEnvironment.Architecture)}");
 
 				Arguments.Add($"-swift-version 5");
@@ -952,7 +922,7 @@ namespace UnrealBuildTool
 				List<string> Arguments = new()
 				{
 					"UBT_NO_POST_DEPLOY=true",
-					FileReference.Combine(AppleToolChainSettings.XcodeDeveloperDir, "usr/bin/xcodebuild").FullName,
+					FileReference.Combine(ApplePlatformSDK.DeveloperDir, "usr/bin/xcodebuild").FullName,
 					Action,
 					$"-workspace \"{XcodeProject.FullName}\"",
 					$"-scheme \"{SchemeName}\"",
