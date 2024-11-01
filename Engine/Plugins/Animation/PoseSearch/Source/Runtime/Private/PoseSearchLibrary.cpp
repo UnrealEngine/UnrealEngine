@@ -978,7 +978,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 					}
 				}
 
-				const FAnimationAssetSampler Sampler(AnimationAsset);
+				const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
 				for (int32 i = 0; i < 2; ++i)
 				{
 					const float FuturePoseExtractionTime = FutureAnimationTime + (i - 1) * FiniteDelta;

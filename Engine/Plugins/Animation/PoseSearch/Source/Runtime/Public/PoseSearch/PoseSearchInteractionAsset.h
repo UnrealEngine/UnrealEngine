@@ -54,7 +54,7 @@ public:
 	UPROPERTY(Transient, EditAnywhere, Category = "Debug", meta = (EditCondition=bEnableDebugWarp, EditConditionHides))
 	TArray<FTransform> DebugWarpOffsets;
 
-	// used to test warping: 0 - no warping applied, 1 - full warping/aligment applied
+	// used to test warping: 0 - no warping applied, 1 - full warping/alignment applied
 	// test warping actors will be offsetted by Items::DebugWarpOffset transforms from the original
 	// UMultiAnimAsset::GetOrigin() definition and warped accordingly with CalculateWarpTransforms
 	// following the rotation and translation weights defined in Items::WarpingWeightRotation and

@@ -21,9 +21,12 @@ static bool GVarPoseSearchInteractionShowIslands = false;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionShowIslands(TEXT("a.PoseSearchInteraction.ShowIslands"), GVarPoseSearchInteractionShowIslands, TEXT("Show Pose Search Interaction Islands"));
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
+static int32 GVarPoseSearchInteractionIslandResultPolicy = 1;
+static FAutoConsoleVariableRef CVarPoseSearchInteractionIslandResultPolicy(TEXT("a.PoseSearchInteraction.IslandResultPolicy"), GVarPoseSearchInteractionIslandResultPolicy, TEXT("0: only best result is valid\n1: assign from best to worst result"));
+
 // Utils functions
 ///////////////////////////////////////////////////////////
-static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, int32 SearchIndex, const FInteractionSearchContext& SearchContext)
+static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, int32 SearchIndex)
 {
 	FInteractionSearchResult InteractionSearchResult;
 	static_cast<FSearchResult&>(InteractionSearchResult) = SearchResult;
@@ -31,35 +34,110 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	return InteractionSearchResult;
 }
 
-static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, TConstArrayView<FSearchResult> PoseSearchResults, TConstArrayView<FInteractionSearchContext> SearchContexts)
+typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<64, TMemStackSetAllocator<>>> FVisitedAnimContexts;
+
+static bool IsPoseSearchResultUsable(int32 SearchIndex, TConstArrayView<FSearchResult> PoseSearchResults, TConstArrayView<FInteractionSearchContext> SearchContexts, const FVisitedAnimContexts& VisitedAnimContexts)
 {
-	// WIP!
-	// @todo: figure out multiple policies to use the most characters? right now only the best search is "valid" with the most characters
-	int32 BestSearchIndex = INDEX_NONE;
-	for (int32 SearchIndex = 0; SearchIndex < PoseSearchResults.Num(); ++SearchIndex)
+	if (!PoseSearchResults[SearchIndex].IsValid())
 	{
-		if (PoseSearchResults[SearchIndex].IsValid())
+		return false;
+	}
+
+	for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
+	{
+		if (const UObject* ValidSearchAnimContext = SearchAnimContext.Get())
 		{
-			if (BestSearchIndex == INDEX_NONE)
+			if (VisitedAnimContexts.Find(ValidSearchAnimContext))
 			{
-				BestSearchIndex = SearchIndex;
+				return false;
 			}
-			else if (SearchContexts[SearchIndex].Roles.Num() > SearchContexts[BestSearchIndex].Roles.Num())
-			{
-				BestSearchIndex = SearchIndex;
-			}
-			else if (SearchContexts[SearchIndex].Roles.Num() == SearchContexts[BestSearchIndex].Roles.Num() &&
-				PoseSearchResults[SearchIndex].PoseCost < PoseSearchResults[BestSearchIndex].PoseCost)
-			{
-				BestSearchIndex = SearchIndex;
-			}
+		}
+		else
+		{
+			return false;
 		}
 	}
 
-	if (BestSearchIndex != INDEX_NONE)
+	return true;
+}
+
+static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, TConstArrayView<FSearchResult> PoseSearchResults, TConstArrayView<FInteractionSearchContext> SearchContexts)
+{
+	SearchResults.Reset();
+
+	if (!PoseSearchResults.IsEmpty())
 	{
-		SearchResults.SetNum(1, EAllowShrinking::No);
-		SearchResults[0] = InitSearchResult(PoseSearchResults[BestSearchIndex], BestSearchIndex, SearchContexts[BestSearchIndex]);
+		TArray<int32, TMemStackAllocator<>> SortedPoseSearchResults;
+		SortedPoseSearchResults.SetNum(PoseSearchResults.Num());
+		for (int32 Index = 0; Index < PoseSearchResults.Num(); ++Index)
+		{
+			SortedPoseSearchResults[Index] = Index;
+		}
+
+		SortedPoseSearchResults.StableSort([&SearchContexts, &PoseSearchResults](int32 IndexA, int32 IndexB)
+			{
+				const bool IsValidA = PoseSearchResults[IndexA].IsValid();
+				const bool IsValidB = PoseSearchResults[IndexB].IsValid();
+
+				if (IsValidA && !IsValidB)
+				{
+					return true;
+				}
+
+				if (!IsValidA && IsValidB)
+				{
+					return false;
+				}
+
+				if (!IsValidA && !IsValidB)
+				{
+					return true;
+				}
+
+				const int32 NumRolesA = SearchContexts[IndexA].Roles.Num();
+				const int32 NumRolesB = SearchContexts[IndexB].Roles.Num();
+
+				if (NumRolesA > NumRolesB)
+				{
+					return true;
+				}
+
+				if (NumRolesA < NumRolesB)
+				{
+					return false;
+				}
+
+				return PoseSearchResults[IndexA].PoseCost < PoseSearchResults[IndexB].PoseCost;
+			});
+
+		if (GVarPoseSearchInteractionIslandResultPolicy == 0)
+		{
+			// only best, valid with the highest cardinality in roles, result is valid
+			const int32 BestSearchIndex = SortedPoseSearchResults[0];
+			if (PoseSearchResults[BestSearchIndex].IsValid())
+			{
+				SearchResults.SetNum(1, EAllowShrinking::No);
+				SearchResults[0] = InitSearchResult(PoseSearchResults[BestSearchIndex], BestSearchIndex);
+			}
+		}
+		else
+		{
+			// assign from best to worst result
+			FVisitedAnimContexts VisitedAnimContexts;
+			for (int32 SearchIndex : SortedPoseSearchResults)
+			{
+				if (IsPoseSearchResultUsable(SearchIndex, PoseSearchResults, SearchContexts, VisitedAnimContexts))
+				{
+					SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchIndex));
+					
+					for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
+					{
+						check(SearchAnimContext.Get());
+						VisitedAnimContexts.Add(SearchAnimContext.Get());
+					}
+				}
+			}
+		}
 	}
 }
 

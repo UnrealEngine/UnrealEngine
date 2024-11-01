@@ -117,3 +117,9 @@ public:
 
 	uint32 GetBranchInId() const;
 };
+
+UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Warping"))
+class POSESEARCH_API UAnimNotifyState_PoseSearchWarping : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+};

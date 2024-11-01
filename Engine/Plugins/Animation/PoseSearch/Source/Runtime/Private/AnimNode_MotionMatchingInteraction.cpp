@@ -5,6 +5,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "HAL/IConsoleManager.h"
+#include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "PoseSearch/PoseSearchInteractionIsland.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
@@ -142,6 +143,44 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 			const FInteractionSearchContext InteractionSearchContext = UPoseSearchInteractionLibrary::FindSearchContext_AnyThread(Output.AnimInstanceProxy->GetAnimInstanceObject());
 			if (InteractionSearchContext.IsValid())
 			{
+				// calculating the animation time we want the full alignment transforms from
+				float WarpingTransformsExtractionTime = GetAccumulatedTime();
+				
+				// time to full warp alignment in seconds
+				float TimeToFullAlignment = 0.f;
+
+				// time after full alignment. if 0 it means we're still in full alignment, > 0 we can start relaxing the warping
+				float TimePastFullAlignment = 0.f;
+				if (const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(CurrentResult.Role))
+				{
+					// @todo: support multiple UAnimNotifyState_PoseSearchWarping?
+					// sampler used only to extract the notify states. RootTransformOrigin can be set as Identity, since will not be relevant
+					const FAnimationAssetSampler SequenceBaseSampler(AnimationAsset, FTransform::Identity, CurrentResult.BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+					for (const FAnimNotifyEvent& NotifyEvent : SequenceBaseSampler.GetAllAnimNotifyEvents())
+					{
+						if (NotifyEvent.NotifyStateClass->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchWarping>())
+						{
+							const float NotifyEventStartTime = NotifyEvent.GetTime();
+							const float NotifyEventEndTime = NotifyEventStartTime + NotifyEvent.GetDuration();
+
+							if (WarpingTransformsExtractionTime > NotifyEventEndTime)
+							{
+								TimePastFullAlignment = WarpingTransformsExtractionTime - NotifyEventEndTime;
+							}
+							 
+							if (NotifyEventStartTime > WarpingTransformsExtractionTime)
+							{
+								TimeToFullAlignment = NotifyEventStartTime - WarpingTransformsExtractionTime;
+								WarpingTransformsExtractionTime = NotifyEventStartTime;
+							}
+							
+							break;
+						}
+					}
+				}
+
+				// @todo: predicting ActorTransforms TimeToFullAlignment in the future! Maybe by using the trajectories..
+				
 				// populating ActorTransforms containing all the SkelMeshComponent transforms of all the characters involved into this interaction,
 				// to be able to calculate the required warp transform for this actor via UMultiAnimAsset::CalculateWarpTransforms
 				check(InteractionSearchContext.CheckForConsistency());
@@ -159,7 +198,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 					{
 						CurrentResultRoleIndex = MultiAnimAssetRoleIndex;
 					}
-					
+
 					if (const int32* InteractionSearchContextRoleIndex = InteractionSearchContextRoleToIndex.Find(MultiAnimAssetRole))
 					{
 						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InteractionSearchContext.AnimContexts[*InteractionSearchContextRoleIndex].Get()))
@@ -181,20 +220,23 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 
 				if (bAllRolesResolved && CurrentResultRoleIndex != INDEX_NONE)
 				{
+					
 					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorRootBoneTransforms;
 					FullAlignedActorRootBoneTransforms.SetNum(MultiAnimAsset->GetNumRoles());
 
-					MultiAnimAsset->CalculateWarpTransforms(GetAccumulatedTime(), ActorTransforms, FullAlignedActorRootBoneTransforms);
+					MultiAnimAsset->CalculateWarpTransforms(WarpingTransformsExtractionTime, ActorTransforms, FullAlignedActorRootBoneTransforms);
 
 					const FTransform& FullAlignedActorRootBoneTransform = FullAlignedActorRootBoneTransforms[CurrentResultRoleIndex];
 
 					const FTransform RootBoneTransform = Output.AnimInstanceProxy->GetSkelMeshComponent()->GetBoneTransform(RootBoneIndexType);
 					FTransform WarpRootMotionTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(RootBoneTransform);
-
+					 
 					check(WarpRootMotionTransform.IsRotationNormalized());
 
-					const float DampenWarpingTranslation = WarpingTranslationHalflife > 0.f ? DamperImplicit(WarpingTranslationHalflife, CachedDeltaTime) : 1.f;
-					const float DampenWarpingRotation = WarpingRotationHalfLife > 0.f ? DamperImplicit(WarpingRotationHalfLife, CachedDeltaTime) : 1.f;
+					// @todo: use TimePastFullAlignment to "blend out" the warping transform
+					const float RatioToFullAlignment = TimeToFullAlignment > UE_KINDA_SMALL_NUMBER ? CachedDeltaTime / TimeToFullAlignment : UE_BIG_NUMBER;
+					const float DampenWarpingTranslation = FMath::Min(RatioToFullAlignment, WarpingTranslationHalflife > 0.f ? DamperImplicit(WarpingTranslationHalflife, CachedDeltaTime) : 1.f);
+					const float DampenWarpingRotation = FMath::Min(RatioToFullAlignment, WarpingRotationHalfLife > 0.f ? DamperImplicit(WarpingRotationHalfLife, CachedDeltaTime) : 1.f);
 
 					WarpRootMotionTransform.SetTranslation(WarpRootMotionTransform.GetTranslation() * DampenWarpingTranslation);
 					WarpRootMotionTransform.SetRotation(FQuat::Slerp(FQuat::Identity, WarpRootMotionTransform.GetRotation(), DampenWarpingRotation));

@@ -247,14 +247,16 @@ void FAssetIndexer::Process(int32 AssetIdx)
 		float CostAddend = SamplingContext.BaseCostBias;
 		bool bBlockTransition = false;
 
-		AssetSamplers.ExtractPoseSearchNotifyStates(SampleTime, [&bBlockTransition, &CostAddend](const UAnimNotifyState_PoseSearchBase* PoseSearchNotify)
+		AssetSamplers.ExtractPoseSearchNotifyStates(SampleTime, [&bBlockTransition, &CostAddend](const UAnimNotifyState_PoseSearchBase* PoseSearchBase)
 			{
-				if (PoseSearchNotify->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchBlockTransition>())
+				if (PoseSearchBase->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchBlockTransition>())
 				{
 					bBlockTransition = true;
 				}
-				else if (const UAnimNotifyState_PoseSearchModifyCost* ModifyCostNotify = Cast<const UAnimNotifyState_PoseSearchModifyCost>(PoseSearchNotify))
+				else if (PoseSearchBase->GetClass()->IsChildOf<UAnimNotifyState_PoseSearchModifyCost>())
 				{
+					const UAnimNotifyState_PoseSearchModifyCost* ModifyCostNotify = Cast<const UAnimNotifyState_PoseSearchModifyCost>(PoseSearchBase);
+					check(ModifyCostNotify);
 					CostAddend = ModifyCostNotify->CostAddend;
 				}
 				return true;
