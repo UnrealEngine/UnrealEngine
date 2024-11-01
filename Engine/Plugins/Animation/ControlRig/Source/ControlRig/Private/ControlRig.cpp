@@ -3273,7 +3273,7 @@ void UControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMes
 	{
 		SetBoneInitialTransformsFromAnimInstance(InSkelMeshComp->GetAnimInstance());
 	}
-	else
+	else if(InSkelMeshComp->GetSkeletalMeshAsset())
 	{
 		SetBoneInitialTransformsFromSkeletalMesh(InSkelMeshComp->GetSkeletalMeshAsset());
 	}
