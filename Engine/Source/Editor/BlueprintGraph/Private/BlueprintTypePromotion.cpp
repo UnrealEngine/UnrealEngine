@@ -118,7 +118,15 @@ bool FTypePromotion::IsValidPromotion(const FEdGraphPinType& A, const FEdGraphPi
 	{
 		const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 
-		return K2Schema->SearchForAutocastFunction(A, B).IsSet();
+		const TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> Res = K2Schema->SearchForAutocastFunction(A, B);
+		
+		const UFunction* AutoFunc =
+			Res.IsSet() ?
+			Res->FunctionOwner->FindFunctionByName(Res->TargetFunction) :
+			nullptr;
+
+		// We can only use this conversion function for promotion if it is not marked to ignore it
+		return AutoFunc != nullptr && !AutoFunc->HasMetaData(FBlueprintMetadata::MD_IgnoreTypePromotion);
 	}
 	else
 	{
