@@ -96,6 +96,8 @@ public:
 		FResources& Resources,
 		FInputMeshData& InputMeshData,
 		FOutputMeshData* OutFallbackMeshData,
+		FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,
 		FInputAssemblyData* InputAssemblyData) override;
 
@@ -233,7 +235,8 @@ static float BuildCoarseRepresentation(
 	FStaticMeshSectionArray& Sections,
 	uint8& NumTexCoords,
 	uint32 TargetNumTris,
-	float TargetError)
+	float TargetError,
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings)
 {
 	TargetNumTris = FMath::Max( TargetNumTris, 64u );
 
@@ -257,7 +260,7 @@ static float BuildCoarseRepresentation(
 
 	// FindDAGCut also produces error when TargetError is non-zero but this only happens for LOD0 whose MaxDeviation is always zero.
 	// Don't use the old weights for LOD0 since they change the error calculation and hence, change the meaning of TargetError.
-	const float OutError = CoarseRepresentation.Simplify( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ) );
+	const float OutError = CoarseRepresentation.Simplify( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ), RayTracingFallbackBuildSettings );
 
 	FStaticMeshSectionArray OldSections = Sections;
 
@@ -519,11 +522,19 @@ static void BuildFallbackMesh(
 	const FInputAssemblyData* InputAssemblyData,
 	const FMeshNaniteSettings& Settings,
 	bool bFallbackIsReduced,
-	IBuilderModule::FOutputMeshData& OutFallbackMeshData)
+	IBuilderModule::FOutputMeshData& OutFallbackMeshData,
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr)
 {
 	// Determine fallback parameters
-	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * Settings.FallbackPercentTriangles);
-	const float FallbackTargetError = Settings.FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
+	float FallbackPercentTriangles = Settings.FallbackPercentTriangles;
+	float FallbackRelativeError = Settings.FallbackRelativeError;
+	if (RayTracingFallbackBuildSettings)
+	{
+		FallbackPercentTriangles = RayTracingFallbackBuildSettings->FallbackPercentTriangles;
+		FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
+	}
+	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
+	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
 
 	const uint32 FallbackStartTime = FPlatformTime::Cycles();
 
@@ -573,7 +584,8 @@ static void BuildFallbackMesh(
 			FallbackSections,
 			InputMeshData.NumTexCoords,
 			FallbackTargetNumTris,
-			FallbackTargetError
+			FallbackTargetError,
+			RayTracingFallbackBuildSettings
 		);
 
 		// Fixup mesh section info with new coarse mesh ranges, while respecting original ordering and keeping materials
@@ -628,6 +640,8 @@ bool FBuilderModule::Build(
 	FResources& Resources,
 	IBuilderModule::FInputMeshData& InputMeshData,
 	IBuilderModule::FOutputMeshData* OutFallbackMeshData,
+	IBuilderModule::FOutputMeshData* OutRayTracingFallbackMeshData,
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 	const FMeshNaniteSettings& Settings,
 	FInputAssemblyData* InputAssemblyData)
 {
@@ -656,6 +670,24 @@ bool FBuilderModule::Build(
 	if (OutFallbackMeshData != nullptr)
 	{
 		BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced, *OutFallbackMeshData);
+	}
+
+	if (OutRayTracingFallbackMeshData && RayTracingFallbackBuildSettings)
+	{
+		const bool bRayTracingFallbackIsReduced =
+			bIsAssembly ||
+			Settings.KeepPercentTriangles < 1.0f ||
+			Settings.TrimRelativeError > 0.0f ||
+			RayTracingFallbackBuildSettings->IsFallbackReduced();
+
+		if (bRayTracingFallbackIsReduced || !OutFallbackMeshData || bFallbackIsReduced)
+		{
+			BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bRayTracingFallbackIsReduced, *OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings);
+		}
+		else
+		{
+			*OutRayTracingFallbackMeshData = *OutFallbackMeshData;
+		}
 	}
 
 	{

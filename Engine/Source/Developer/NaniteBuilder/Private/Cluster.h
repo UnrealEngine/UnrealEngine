@@ -18,6 +18,7 @@ namespace Nanite
 
 class FClusterDAG;
 class FRayTracingScene;
+struct FRayTracingFallbackBuildSettings;
 
 struct FVertexFormat
 {
@@ -99,7 +100,7 @@ public:
 
 	FCluster( const FClusterDAG& DAG, TArrayView< const uint32 > Children );
 
-	float		Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0 );
+	float		Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError = 0.0f, uint32 LimitNumTris = 0, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings = nullptr );
 	FAdjacency	BuildAdjacency() const;
 	void		Split( FGraphPartitioner& Partitioner, const FAdjacency& Adjacency ) const;
 	void		Bound();

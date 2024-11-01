@@ -1168,6 +1168,11 @@ public:
 		bUseLegacyTangentScaling = bInUseLegacyTangentScaling;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	/** Settings related to building Ray Tracing Proxy data. */
+	UPROPERTY(EditAnywhere, Category = RayTracingProxySettings)
+	FMeshRayTracingProxySettings RayTracingProxySettings;
+
 #endif // WITH_EDITORONLY_DATA
 
 	/**

@@ -172,6 +172,12 @@ static TAutoConsoleVariable<bool> CVarStaticMeshDefaultMeshPaintTextureSupport(
 	TEXT("Default setting for whether static mesh assets support mesh paint textures."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarStaticMeshRayTracingProxies(
+	TEXT("r.StaticMesh.RayTracingProxies"),
+	true,
+	TEXT("Whether to use dedicated ray tracing LODs."),
+	ECVF_ReadOnly);
+
 #if ENABLE_COOK_STATS
 namespace StaticMeshCookStats
 {
@@ -3489,6 +3495,20 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		if (IsRayTracingEnableOnDemandSupported())
 		{
 			KeySuffix += TEXT("_RBR");
+		}
+		
+		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && Mesh->RayTracingProxySettings.bEnabled)
+		{
+			TempBytes.Reset();
+			FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
+			SerializeRayTracingProxySettingsForDDC(Ar, Mesh->RayTracingProxySettings);
+
+			const uint8* SettingsAsBytes = TempBytes.GetData();
+			KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
+			for (int32 ByteIndex = 0; ByteIndex < TempBytes.Num(); ++ByteIndex)
+			{
+				ByteToHex(SettingsAsBytes[ByteIndex], KeySuffix);
+			}
 		}
 	}
 	else

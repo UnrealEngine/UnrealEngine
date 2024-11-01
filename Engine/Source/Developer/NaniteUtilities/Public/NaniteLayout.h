@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "NaniteDefinitions.h"
 #include "PropertyHandle.h"
+#include "PropertyCustomizationHelpers.h"
 #include "IDetailGroup.h"
 #include "IDetailChildrenBuilder.h"
 #include "DetailWidgetRow.h"

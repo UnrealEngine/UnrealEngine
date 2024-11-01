@@ -530,6 +530,8 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 			*Data->ResourcesPtr.Get(),
 			InputMeshData,
 			nullptr, // OutFallbackMeshData
+			nullptr, // OutRayTracingFallbackMeshData
+			nullptr, // RayTracingFallbackBuildSettings
 			NaniteSettings)
 		)
 	{

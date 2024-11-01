@@ -171,6 +171,8 @@ static bool BuildNanite(
 		NaniteResources,
 		InputMeshData,
 		nullptr, // OutFallbackMeshData
+		nullptr, // OutRayTracingFallbackMeshData
+		nullptr, // RayTracingFallbackBuildSettings
 		NaniteSettings))
 	{
 		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for skeletal mesh. See previous line(s) for details."));

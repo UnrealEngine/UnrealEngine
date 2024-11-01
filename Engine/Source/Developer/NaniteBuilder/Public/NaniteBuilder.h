@@ -35,6 +35,20 @@ struct FInputAssemblyData
 	TArray<FBuiltPartData> Parts;
 };
 
+struct FRayTracingFallbackBuildSettings
+{
+	float FallbackPercentTriangles = 1.0f;
+	float FallbackRelativeError = 2.0f;
+	float FoliageOverOcclusionBias = 0.0f;
+
+	bool IsFallbackReduced() const
+	{
+		return FallbackPercentTriangles < 1.0f
+			|| FallbackRelativeError > 0.0f
+			|| FoliageOverOcclusionBias > 0.0f;
+	}
+};
+
 class IBuilderModule : public IModuleInterface
 {
 public:
@@ -93,6 +107,8 @@ public:
 		FResources& Resources,
 		FInputMeshData& InputMeshData,
 		FOutputMeshData* OutFallbackMeshData,
+		FOutputMeshData* OutRayTracingFallbackMeshData,
+		const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings,
 		const FMeshNaniteSettings& Settings,
 		FInputAssemblyData* AssemblyData = nullptr)
 	{

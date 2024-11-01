@@ -23,6 +23,7 @@ class FAssetThumbnailPool;
 class FDetailWidgetRow;
 class FLevelOfDetailSettingsLayout;
 class FNaniteStaticMeshLayout;
+class FRayTracingProxySettingsLayout;
 class FStaticMeshEditor;
 class IDetailCategoryBuilder;
 class IDetailChildrenBuilder;
@@ -65,6 +66,9 @@ private:
 
 	/** Nanite settings for the details panel. */
 	TSharedPtr<FNaniteStaticMeshLayout> NaniteSettings;
+
+	/** Nanite settings for the details panel. */
+	TSharedPtr<FRayTracingProxySettingsLayout> RayTracingProxySettings;
 
 	/** Static mesh editor */
 	class FStaticMeshEditor& StaticMeshEditor;
@@ -676,3 +680,60 @@ private:
 	FDelegateHandle OnAssetPostLODImportDelegateHandle;
 };
 
+/**
+ * Window for Ray Tracing Proxy settings.
+ */
+class FRayTracingProxySettingsLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FRayTracingProxySettingsLayout>
+{
+public:
+	FRayTracingProxySettingsLayout(FStaticMeshEditor& StaticMeshEditor);
+	virtual ~FRayTracingProxySettingsLayout();
+
+	const FMeshRayTracingProxySettings& GetSettings() const;
+	void UpdateSettings(const FMeshRayTracingProxySettings& InSettings);
+
+	/** Returns true if settings have been changed and an Apply is needed to update the asset. */
+	bool IsApplyNeeded() const;
+
+	/** Apply current Nanite settings to the mesh. */
+	void ApplyChanges();
+
+private:
+	FReply OnApply();
+
+	ECheckBoxState IsEnabledChecked() const;
+	void OnEnabledChanged(ECheckBoxState NewState);
+
+	float GetFallbackPercentTriangles() const;
+	void OnFallbackPercentTrianglesChanged(float NewValue);
+	void OnFallbackPercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType);
+
+	float GetFallbackRelativeError() const;
+	void OnFallbackRelativeErrorChanged(float NewValue);
+	void OnFallbackRelativeErrorCommitted(float NewValue, ETextCommit::Type TextCommitType);
+
+	float GetLOD1PercentTriangles() const;
+	void OnLOD1PercentTrianglesChanged(float NewValue);
+	void OnLOD1PercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType);
+
+	float GetFoliageOverOcclusionBias() const;
+	void OnFoliageOverOcclusionBiasChanged(float NewValue);
+	void OnFoliageOverOcclusionBiasCommitted(float NewValue, ETextCommit::Type TextCommitType);
+
+	bool ShouldEnable() const;
+
+	/** IDetailCustomNodeBuilder Interface*/
+	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override {}
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+	virtual void Tick(float DeltaTime) override {}
+	virtual bool RequiresTick() const override { return false; }
+	virtual FName GetName() const override { static FName RayTracingProxySettingsName("RayTracingProxySettings"); return RayTracingProxySettingsName; }
+	virtual bool InitiallyCollapsed() const override { return true; }
+
+private:
+	/** The Static Mesh Editor this tool is associated with. */
+	FStaticMeshEditor& StaticMeshEditor;
+
+	FMeshRayTracingProxySettings RayTracingProxySettings;
+};

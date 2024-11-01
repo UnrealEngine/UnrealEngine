@@ -3180,6 +3180,57 @@ public:
 	}
 };
 
+USTRUCT(BlueprintType)
+struct FMeshRayTracingProxySettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** If true, Ray Tracing Proxy data will be generated. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
+	uint8 bEnabled : 1;
+
+	/** Which heuristic to use when generating the fallback mesh. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
+	ENaniteFallbackTarget FallbackTarget = ENaniteFallbackTarget::Auto;
+	
+	/** Percentage of triangles to keep from source mesh for fallback. 1.0 = no reduction, 0.0 = no triangles. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
+	float FallbackPercentTriangles = 1.0f;
+
+	/** Reduce until at least this amount of error is reached relative to size of the mesh */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
+	float FallbackRelativeError = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float LOD1PercentTriangles = 0.15f;
+	
+	/** A bias to reduce foliage over occlusion in Lumen GI. 0: no adjustment, 1: full strength. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float FoliageOverOcclusionBias = 0.0f;
+
+public:
+	FMeshRayTracingProxySettings()
+	: bEnabled(false)
+	{}
+
+	/** Equality operator. */
+	bool operator==(const FMeshRayTracingProxySettings& Other) const
+	{
+		return bEnabled == Other.bEnabled &&
+			Other.FallbackTarget == FallbackTarget &&
+			Other.FallbackPercentTriangles == FallbackPercentTriangles &&
+			Other.FallbackRelativeError == FallbackRelativeError &&
+			Other.LOD1PercentTriangles == LOD1PercentTriangles &&
+			Other.FoliageOverOcclusionBias == FoliageOverOcclusionBias;
+	}
+
+	/** Inequality operator. */
+	bool operator!=(const FMeshRayTracingProxySettings& Other) const
+	{
+		return !(*this == Other);
+	}
+};
+
 /** The network role of an actor on a local/remote network context */
 UENUM(BlueprintType)
 enum ENetRole : int
@@ -4105,5 +4156,6 @@ enum class ELevelCollectionType : uint8
 #if WITH_EDITOR
 
 ENGINE_API void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSettings, bool bIsNaniteForceEnabled);
+ENGINE_API void SerializeRayTracingProxySettingsForDDC(FArchive& Ar, FMeshRayTracingProxySettings& Settings);
 
 #endif

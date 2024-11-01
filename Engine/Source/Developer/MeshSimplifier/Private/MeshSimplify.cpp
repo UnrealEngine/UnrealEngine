@@ -1058,6 +1058,132 @@ float FMeshSimplifier::Simplify(
 	return MaxError;
 }
 
+void FMeshSimplifier::ShrinkTriGroupWithMostSurfaceAreaLoss(float ShrinkAmount)
+{
+	int32 ShrinkMaterialIndex = INDEX_NONE;
+	float ShrinkSurfaceArea = 0.0f;
+	for (int32 MaterialIndex = 0; MaterialIndex < PerMaterialDeltas.Num(); ++MaterialIndex)
+	{
+		if (PerMaterialDeltas[MaterialIndex].SurfaceArea < ShrinkSurfaceArea)
+		{
+			ShrinkMaterialIndex = MaterialIndex;
+			ShrinkSurfaceArea = PerMaterialDeltas[MaterialIndex].SurfaceArea;
+		}
+	}
+
+	if (ShrinkMaterialIndex == INDEX_NONE)
+		return;
+
+	constexpr uint32 NoCenterId = 0;
+	constexpr uint32 CenterIdMask = 0x7fffffff;
+	constexpr uint32 VertexLockedMask = 0x80000000;
+
+	TArray<FVector4f> IslandCenters;
+	TArray<uint32> VertToCenter;
+	TArray<uint32> PendingTris;
+	TBitArray<> TriVisited;
+
+	VertToCenter.SetNumZeroed(NumVerts);
+	TriVisited.Init(false, NumTris);
+
+	auto ShouldVisitTri = [&](uint32 TriIndex)
+	{
+		return !TriVisited[TriIndex] && !TriRemoved[TriIndex] && (MaterialIndexes[TriIndex] & 0xffffff) == ShrinkMaterialIndex;
+	};
+
+	// Find all islands and accumulate vertex positions to compute averages later
+	for (uint32 TriIndex = 0; TriIndex < NumTris; ++TriIndex)
+	{
+		if (!ShouldVisitTri(TriIndex))
+		{
+			continue;
+		}
+
+		// Start a new island
+		const uint32 CenterId = IslandCenters.AddZeroed() + 1;
+		FVector4f& CurCenter = IslandCenters.Last();
+
+		PendingTris.Add(TriIndex);
+		TriVisited[TriIndex] = true;
+
+		while (PendingTris.Num() > 0)
+		{
+			const uint32 CurTriIndex = PendingTris.Pop(EAllowShrinking::No);
+
+			for (uint32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+			{
+				const uint32 EdgeIndex = CurTriIndex * 3 + CornerIndex;
+
+				const uint32 VertIndex0 = Indexes[EdgeIndex];
+				const uint32 VertIndex1 = Indexes[Cycle3(EdgeIndex)];
+
+				const FVector3f& Position0 = GetPosition(VertIndex0);
+				const FVector3f& Position1 = GetPosition(VertIndex1);
+
+				const uint32 Hash = HashPosition(Position1);
+
+				if (VertToCenter[VertIndex0] == NoCenterId)
+				{
+					// First time seeing this vertex. Mark it and accumulate position
+					VertToCenter[VertIndex0] = CenterId;
+					CurCenter += FVector4f(Position0, 1.f);
+				}
+				else if ((VertToCenter[VertIndex0] & CenterIdMask) != CenterId)
+				{
+					// Lock vertex shared by multiple islands. Is it better to split into two verts?
+					VertToCenter[VertIndex0] = MAX_uint32;
+				}
+
+				if (CornerFlags[EdgeIndex] & LockedVertMask)
+				{
+					VertToCenter[VertIndex0] |= VertexLockedMask;
+				}
+
+				// Visit adjacent triangles if haven't already
+				for (uint32 Corner = CornerHash.First(Hash); CornerHash.IsValid(Corner); Corner = CornerHash.Next(Corner))
+				{
+					const uint32 OtherVertIndex0 = Indexes[Corner];
+					const uint32 OtherVertIndex1 = Indexes[Cycle3(Corner)];
+
+					if (Position0 == GetPosition(OtherVertIndex1) && Position1 == GetPosition(OtherVertIndex0))
+					{
+						// Found matching edge.
+						const uint32 OtherTriIndex = Corner / 3;
+
+						if (ShouldVisitTri(OtherTriIndex))
+						{
+							PendingTris.Add(OtherTriIndex);
+							TriVisited[OtherTriIndex] = true;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Compute average positions for all islands
+	for (FVector4f& Center : IslandCenters)
+	{
+		Center.X /= Center.W;
+		Center.Y /= Center.W;
+		Center.Z /= Center.W;
+	}
+
+	// Lerp vertices to corresponding island centers
+	for (uint32 VertIndex = 0; VertIndex < NumVerts; ++VertIndex)
+	{
+		const uint32 CenterId = VertToCenter[VertIndex];
+
+		if (CenterId != NoCenterId && (CenterId & VertexLockedMask) == 0)
+		{
+			FVector3f& Position = GetPosition(VertIndex);
+			const FVector3f Center(IslandCenters[CenterId - 1]);
+
+			Position = FMath::Lerp(Position, Center, ShrinkAmount);
+		}
+	}
+}
+
 void FMeshSimplifier::PreserveSurfaceArea()
 {
 	int32 DilateMaterialIndex = INDEX_NONE;

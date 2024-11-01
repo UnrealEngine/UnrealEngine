@@ -6,6 +6,7 @@
 #include "VectorUtil.h"
 #include "MatrixUtil.h"
 #include "ClusterDAG.h"
+#include "NaniteBuilder.h"
 
 namespace Nanite
 {
@@ -428,7 +429,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const uint32 > Children 
 	check( MaterialIndexes.Num() > 0 );
 }
 
-float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError, uint32 LimitNumTris )
+float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float TargetError, uint32 LimitNumTris, const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings )
 {
 	if( ( TargetNumTris >= NumTris && TargetError == 0.0f ) || LimitNumTris >= NumTris )
 	{
@@ -568,8 +569,12 @@ float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float Ta
 	check( Simplifier.GetRemainingNumVerts() > 0 );
 	check( Simplifier.GetRemainingNumTris() > 0 );
 
+	if ( RayTracingFallbackBuildSettings && RayTracingFallbackBuildSettings->FoliageOverOcclusionBias > 0.0f )
+	{
+		Simplifier.ShrinkTriGroupWithMostSurfaceAreaLoss(RayTracingFallbackBuildSettings->FoliageOverOcclusionBias);
+	}
 #if !NANITE_VOXEL_DATA
-	if( DAG.Settings.bPreserveArea )
+	else if( DAG.Settings.bPreserveArea )
 		Simplifier.PreserveSurfaceArea();
 #endif
 

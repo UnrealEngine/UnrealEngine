@@ -211,6 +211,15 @@ void FStaticMeshDetails::CustomizeDetails( class IDetailLayoutBuilder& DetailBui
 	NaniteSettings = MakeShareable(new FNaniteStaticMeshLayout(StaticMeshEditor));
 	NaniteSettings->AddToDetailsPanel(DetailBuilder);
 
+	// Hide the existing RayTracingProxySettings property so we can use the customization instead
+	TSharedRef<IPropertyHandle> RayTracingProxySettingsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings));
+	RayTracingProxySettingsProperty->MarkHiddenByCustomization();
+
+	RayTracingProxySettings = MakeShareable(new FRayTracingProxySettingsLayout(StaticMeshEditor));
+	
+	IDetailCategoryBuilder& RayTracingCategory = DetailBuilder.EditCategory("RayTracing");
+	RayTracingCategory.AddCustomBuilder(RayTracingProxySettings.ToSharedRef());
+
 	TSharedRef<IPropertyHandle> BodyProp = DetailBuilder.GetProperty(UStaticMesh::GetBodySetupName());
 	BodyProp->MarkHiddenByCustomization();
 
@@ -5225,6 +5234,344 @@ bool FLevelOfDetailSettingsLayout::IsNaniteEnabled() const
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh != nullptr);
 	return StaticMesh->IsNaniteEnabled();
+}
+
+/////////////////////////////////
+// FRayTracingProxySettingsLayout
+/////////////////////////////////
+
+FRayTracingProxySettingsLayout::FRayTracingProxySettingsLayout(FStaticMeshEditor& InStaticMeshEditor)
+	: StaticMeshEditor(InStaticMeshEditor)
+{
+	const UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
+	check(StaticMesh);
+	RayTracingProxySettings = StaticMesh->RayTracingProxySettings;
+}
+
+FRayTracingProxySettingsLayout::~FRayTracingProxySettingsLayout()
+{
+}
+
+const FMeshRayTracingProxySettings& FRayTracingProxySettingsLayout::GetSettings() const
+{
+	return RayTracingProxySettings;
+}
+
+void FRayTracingProxySettingsLayout::UpdateSettings(const FMeshRayTracingProxySettings& InSettings)
+{
+	RayTracingProxySettings = InSettings;
+}
+
+bool FRayTracingProxySettingsLayout::IsApplyNeeded() const
+{
+	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
+	check(StaticMesh);
+	return StaticMesh->RayTracingProxySettings != RayTracingProxySettings;
+}
+
+void FRayTracingProxySettingsLayout::ApplyChanges()
+{
+	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
+	check(StaticMesh);
+
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("StaticMeshName"), FText::FromString(StaticMesh->GetName()));
+		FScopedSlowTask SlowTask(0, FText::Format(LOCTEXT("ApplyRayTracingChanges", "Applying changes to {StaticMeshName}..."), Args), true);
+		SlowTask.MakeDialog();
+
+		StaticMesh->Modify();
+		StaticMesh->RayTracingProxySettings = RayTracingProxySettings;
+
+		FProperty* ChangedProperty = FindFProperty<FProperty>(UStaticMesh::StaticClass(), GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings));
+		FPropertyChangedEvent Event(ChangedProperty);
+		StaticMesh->PostEditChangeProperty(Event);
+	}
+
+
+	StaticMeshEditor.RefreshTool();
+}
+
+FReply FRayTracingProxySettingsLayout::OnApply()
+{
+	ApplyChanges();
+	return FReply::Handled();
+}
+
+ECheckBoxState FRayTracingProxySettingsLayout::IsEnabledChecked() const
+{
+	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
+	return RayTracingProxySettings.bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FRayTracingProxySettingsLayout::OnEnabledChanged(ECheckBoxState NewState)
+{
+	RayTracingProxySettings.bEnabled = NewState == ECheckBoxState::Checked ? true : false;
+}
+
+float FRayTracingProxySettingsLayout::GetFallbackPercentTriangles() const
+{
+	return RayTracingProxySettings.FallbackPercentTriangles * 100.0f; // Display fraction as percentage.
+}
+
+void FRayTracingProxySettingsLayout::OnFallbackPercentTrianglesChanged(float NewValue)
+{
+	RayTracingProxySettings.FallbackPercentTriangles = NewValue * 0.01f;
+}
+
+void FRayTracingProxySettingsLayout::OnFallbackPercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.RayTracingProxySettings"), TEXT("FallbackPercentTriangles"), FString::Printf(TEXT("%.1f"), NewValue));
+	}
+	OnFallbackPercentTrianglesChanged(NewValue);
+}
+
+float FRayTracingProxySettingsLayout::GetFallbackRelativeError() const
+{
+	return RayTracingProxySettings.FallbackRelativeError;
+}
+
+void FRayTracingProxySettingsLayout::OnFallbackRelativeErrorChanged(float NewValue)
+{
+	RayTracingProxySettings.FallbackRelativeError = NewValue;
+}
+
+void FRayTracingProxySettingsLayout::OnFallbackRelativeErrorCommitted(float NewValue, ETextCommit::Type TextCommitType)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.RayTracingProxySettings"), TEXT("FallbackRelativeError"), FString::Printf(TEXT("%.1f"), NewValue));
+	}
+	OnFallbackRelativeErrorChanged(NewValue);
+}
+
+float FRayTracingProxySettingsLayout::GetLOD1PercentTriangles() const
+{
+	return RayTracingProxySettings.LOD1PercentTriangles * 100.0f; // Display fraction as percentage.
+}
+
+void FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesChanged(float NewValue)
+{
+	RayTracingProxySettings.LOD1PercentTriangles = NewValue * 0.01f;
+}
+
+void FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.RayTracingProxySettings"), TEXT("LOD1PercentTriangles"), FString::Printf(TEXT("%.1f"), NewValue));
+	}
+	OnLOD1PercentTrianglesChanged(NewValue);
+}
+
+float FRayTracingProxySettingsLayout::GetFoliageOverOcclusionBias() const
+{
+	return RayTracingProxySettings.FoliageOverOcclusionBias;
+}
+
+void FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasChanged(float NewValue)
+{
+	RayTracingProxySettings.FoliageOverOcclusionBias = NewValue;
+}
+
+void FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasCommitted(float NewValue, ETextCommit::Type TextCommitType)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.RayTracingProxySettings"), TEXT("FoliageOverOcclusionBias"), FString::Printf(TEXT("%.2f"), NewValue));
+	}
+	OnFoliageOverOcclusionBiasChanged(NewValue);
+}
+
+void FRayTracingProxySettingsLayout::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+{
+	NodeRow.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("RayTracingProxySettings", "Ray Tracing Proxy Settings"))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	];
+}
+
+bool FRayTracingProxySettingsLayout::ShouldEnable() const
+{
+	const UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
+	return StaticMesh && StaticMesh->bSupportRayTracing && StaticMesh->NaniteSettings.bEnabled;
+}
+
+void FRayTracingProxySettingsLayout::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	TAttribute<bool> SupportRayTracingAttr = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateRaw(this, &FRayTracingProxySettingsLayout::ShouldEnable));
+
+	TSharedPtr<SCheckBox> RayTracingProxyEnabledCheck;
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("Enabled", "Enabled"))
+		.RowTag("EnabledRayTracingSupport")
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("EnabledRayTracingSupport", "Enable RayTracing Proxy Support"))
+		]
+		.ValueContent()
+		[
+			SAssignNew(RayTracingProxyEnabledCheck, SCheckBox)
+			.IsChecked(this, &FRayTracingProxySettingsLayout::IsEnabledChecked)
+			.OnCheckStateChanged(this, &FRayTracingProxySettingsLayout::OnEnabledChanged)
+		]
+		.IsEnabled(SupportRayTracingAttr);
+	}
+
+	TAttribute<bool> RayTracingProxyEnabledAttr = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda(
+		[this, RayTracingProxyEnabledCheck]()
+		{
+			return ShouldEnable() && RayTracingProxyEnabledCheck->IsChecked();
+		}));
+
+	{
+		TSharedRef<FStructOnScope> TempStruct = MakeShared<FStructOnScope>(FMeshRayTracingProxySettings::StaticStruct());
+		FMeshRayTracingProxySettings::StaticStruct()->CopyScriptStruct(TempStruct->GetStructMemory(), &RayTracingProxySettings, 1);
+		IDetailPropertyRow* PropertyRow = ChildrenBuilder.AddExternalStructureProperty(TempStruct, GET_MEMBER_NAME_CHECKED(FMeshRayTracingProxySettings, FallbackTarget));
+		PropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(
+			[this, TempStruct]
+			{
+				FMeshRayTracingProxySettings* TempStruct2 = (FMeshRayTracingProxySettings*)TempStruct->GetStructMemory();
+				RayTracingProxySettings.FallbackTarget = TempStruct2->FallbackTarget;
+			}
+		));
+		PropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda(
+			[this, TempStruct]
+			{
+				FMeshRayTracingProxySettings* TempStruct2 = (FMeshRayTracingProxySettings*)TempStruct->GetStructMemory();
+				RayTracingProxySettings.FallbackTarget = TempStruct2->FallbackTarget;
+			}
+		));
+		PropertyRow->IsEnabled(RayTracingProxyEnabledAttr);
+	}
+
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("FallbackTrianglePercent", "Fallback Triangle Percent"))
+		.RowTag("FallbackTrianglePercent")
+		.IsEnabled(RayTracingProxyEnabledAttr)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("FallbackTrianglePercent", "Fallback Triangle Percent"))
+			.ToolTipText(LOCTEXT("FallbackTrianglePercentTooltip", "Reduce until no more than this percentage of triangles remain when generating a fallback\nmesh that will be used anywhere the full detail Nanite data can't,\nincluding platforms that don't support Nanite rendering."))
+		]
+		.ValueContent()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SSpinBox<float>)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.MinValue(0.0f)
+			.MaxValue(100.0f)
+			.Value(this, &FRayTracingProxySettingsLayout::GetFallbackPercentTriangles)
+			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnFallbackPercentTrianglesChanged)
+			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnFallbackPercentTrianglesCommitted)
+		]
+		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([this]()
+		{
+			return RayTracingProxySettings.FallbackTarget == ENaniteFallbackTarget::PercentTriangles ? EVisibility::Visible : EVisibility::Hidden;
+		})));
+	}
+
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("FallbackRelativeError", "Fallback Relative Error"))
+		.RowTag("FallbackRelativeError")
+		.IsEnabled(RayTracingProxyEnabledAttr)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("FallbackRelativeError", "Fallback Relative Error"))
+			.ToolTipText(LOCTEXT("FallbackRelativeErrorTooltip", "Reduce until at least this amount of error is reached relative to its size\nwhen generating a fallback mesh that will be used anywhere the full detail Nanite data can't,\nincluding platforms that don't support Nanite rendering."))
+		]
+		.ValueContent()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SSpinBox<float>)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.MinValue(0.0f)
+			.Value(this, &FRayTracingProxySettingsLayout::GetFallbackRelativeError)
+			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnFallbackRelativeErrorChanged)
+			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnFallbackRelativeErrorCommitted)
+		]
+		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([this]()
+		{
+			return RayTracingProxySettings.FallbackTarget == ENaniteFallbackTarget::RelativeError ? EVisibility::Visible : EVisibility::Hidden;
+		})));
+	}
+
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("LOD1PercentTriangles", "LOD1 Percent Triangles"))
+		.RowTag("LOD1PercentTriangles")
+		.IsEnabled(RayTracingProxyEnabledAttr)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("LOD1PercentTriangles", "LOD1 Percent Triangles"))
+			.ToolTipText(LOCTEXT("LOD1PercentTrianglesTooltip", "Percentage of triangles to keep in ray tracing proxy LOD 1."))
+		]
+		.ValueContent()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SSpinBox<float>)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.MinValue(0.0f)
+			.MaxValue(100.0f)
+			.Value(this, &FRayTracingProxySettingsLayout::GetLOD1PercentTriangles)
+			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesChanged)
+			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnLOD1PercentTrianglesCommitted)
+		];
+	}
+
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("FoliageOverOcclusionBias", "Foliage OverOcclusion Bias"))
+		.RowTag("FoliageOverOcclusionBias")
+		.IsEnabled(RayTracingProxyEnabledAttr)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("FoliageOverOcclusionBias", "Foliage OverOcclusion Bias"))
+			.ToolTipText(LOCTEXT("FoliageOverOcclusionBiasTooltip", "A bias to reduce foliage over occlusion in Lumen GI. 0: no adjustment, 1: full strength."))
+		]
+		.ValueContent()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SSpinBox<float>)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.MinValue(0.0f)
+			.MaxValue(1.0f)
+			.Value(this, &FRayTracingProxySettingsLayout::GetFoliageOverOcclusionBias)
+			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasChanged)
+			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasCommitted)
+		];
+	}
+
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("ApplyChanges", "Apply Changes"))
+		.RowTag("ApplyChanges")
+		.ValueContent()
+		.HAlign(HAlign_Left)
+		[
+			SNew(SButton)
+			.OnClicked(this, &FRayTracingProxySettingsLayout::OnApply)
+			.IsEnabled(this, &FRayTracingProxySettingsLayout::IsApplyNeeded)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ApplyChanges", "Apply Changes"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		];
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

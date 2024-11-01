@@ -666,6 +666,8 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 		*OutRenderData.NaniteResourcesPtr.Get(),
 		InputMeshData,
 		nullptr, // OutFallbackMeshData
+		nullptr, // OutRayTracingFallbackMeshData
+		nullptr, // RayTracingFallbackBuildSettings
 		NaniteSettings))
 	{
 		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for geometry collection. See previous line(s) for details."));

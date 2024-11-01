@@ -223,6 +223,16 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 	}
 }
 
+void SerializeRayTracingProxySettingsForDDC(FArchive& Ar, FMeshRayTracingProxySettings& Settings)
+{
+	FArchive_Serialize_BitfieldBool(Ar, Settings.bEnabled);
+	Ar << Settings.FallbackTarget;
+	Ar << Settings.FallbackPercentTriangles;
+	Ar << Settings.FallbackRelativeError;
+	Ar << Settings.LOD1PercentTriangles;
+	Ar << Settings.FoliageOverOcclusionBias;
+}
+
 #endif
 
 /// @endcond
