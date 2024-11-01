@@ -817,9 +817,10 @@ namespace UnrealBuildTool
 		/// <param name="AllModules">Other modules to validate against, if needed</param>
 		public virtual bool ValidateModuleIncludePaths(UEBuildModule Module, ReadOnlyTargetRules Target, IEnumerable<UEBuildModule> AllModules)
 		{
-			if (Module.Rules.ModuleIncludePathWarningLevel <= WarningLevel.Off
-				&& Module.Rules.ModuleIncludePrivateWarningLevel <= WarningLevel.Off
-				&& Module.Rules.ModuleIncludeSubdirectoryWarningLevel <= WarningLevel.Off)
+			CppCompileWarnings ModuleWarningSettings = Module.Rules.CppCompileWarningSettings;
+			if (ModuleWarningSettings.ModuleIncludePathWarningLevel <= WarningLevel.Off
+				&& ModuleWarningSettings.ModuleIncludePrivateWarningLevel <= WarningLevel.Off
+				&& ModuleWarningSettings.ModuleIncludeSubdirectoryWarningLevel <= WarningLevel.Off)
 			{
 				return false;
 			}
@@ -827,11 +828,11 @@ namespace UnrealBuildTool
 			bool AnyErrors = false;
 			void LoggerFunc(string? message, params object?[] args)
 			{
-				if (Module.Rules.ModuleIncludePathWarningLevel == WarningLevel.Warning)
+				if (ModuleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Warning)
 				{
 					Logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (Module.Rules.ModuleIncludePathWarningLevel == WarningLevel.Error)
+				else if (ModuleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Error)
 				{
 					Logger.LogError($"Error: {message}", args);
 					AnyErrors = true;
@@ -840,11 +841,11 @@ namespace UnrealBuildTool
 
 			void LoggerFuncPrivate(string? message, params object?[] args)
 			{
-				if (Module.Rules.ModuleIncludePrivateWarningLevel == WarningLevel.Warning)
+				if (ModuleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Warning)
 				{
 					Logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (Module.Rules.ModuleIncludePrivateWarningLevel == WarningLevel.Error)
+				else if (ModuleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Error)
 				{
 					Logger.LogError($"Error: {message}", args);
 					AnyErrors = true;
@@ -853,11 +854,11 @@ namespace UnrealBuildTool
 
 			void LoggerFuncSubDir(string? message, params object?[] args)
 			{
-				if (Module.Rules.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Warning)
+				if (ModuleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Warning)
 				{
 					Logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (Module.Rules.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Error)
+				else if (ModuleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Error)
 				{
 					Logger.LogError($"Error: {message}", args);
 					AnyErrors = true;

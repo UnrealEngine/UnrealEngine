@@ -37,10 +37,28 @@ namespace UnrealBuildTool
 		/// </summary>
 		#region Read-only accessor properties
 #pragma warning disable CS1591
+		#region -- Compiler Warning Settings --
+
 		public WarningLevel ShadowVariableWarningLevel => _inner.ShadowVariableWarningLevel;
 		public WarningLevel UndefinedIdentifierWarningLevel => _inner.UndefinedIdentifierWarningLevel;
 		public WarningLevel UnsafeTypeCastWarningLevel => _inner.UnsafeTypeCastWarningLevel;
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel => _inner.SwitchUnhandledEnumeratorWarningLevel;
+
+		#endregion -- Compiler Warning Settings --
+
+		#region -- Performance Warning Settings --
+
+		public WarningLevel PCHPerformanceIssueWarningLevel => _inner.PCHPerformanceIssueWarningLevel;
+
+		#endregion -- Performance Warning Settings --
+
+		#region -- Rules Validation Warning Settings --
+
+		public WarningLevel ModuleIncludePathWarningLevel => _inner.ModuleIncludePathWarningLevel;
+		public WarningLevel ModuleIncludePrivateWarningLevel => _inner.ModuleIncludePrivateWarningLevel;
+		public WarningLevel ModuleIncludeSubdirectoryWarningLevel => _inner.ModuleIncludeSubdirectoryWarningLevel;
+
+		#endregion -- Rules Validation Warning Settings --
 #pragma warning restore C1591
 		#endregion
 	}

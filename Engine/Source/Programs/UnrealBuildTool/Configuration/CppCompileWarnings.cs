@@ -37,11 +37,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public WarningLevel ShadowVariableWarningLevel
 		{
-			get => ResolveWarning((BuildSettingsVersion x) => (x >= BuildSettingsVersion.V2) ? WarningLevel.Error : (ParentCppCompileWarnings != null ? ParentCppCompileWarnings.ShadowVariableWarningLevel : WarningLevel.Default), ParentCppCompileWarnings?.ShadowVariableWarningLevel, _shadowVariableWarningLevelPrivate);
-			set => _shadowVariableWarningLevelPrivate = value;
+			get => ResolveWarning((BuildSettingsVersion x) => (x >= BuildSettingsVersion.V2) ? WarningLevel.Error : (ParentCppCompileWarnings != null ? ParentCppCompileWarnings.ShadowVariableWarningLevel : WarningLevel.Default), ParentCppCompileWarnings?.ShadowVariableWarningLevel, _shadowVariableWarningLevel);
+			set => _shadowVariableWarningLevel = value;
 		}
-
-		private WarningLevel _shadowVariableWarningLevelPrivate;
+		private WarningLevel _shadowVariableWarningLevel;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32)
@@ -50,11 +49,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public WarningLevel UnsafeTypeCastWarningLevel
 		{
-			get => ResolveWarning(null, ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _unsafeTypeCastWarningLevelPrivate);
-			set => _unsafeTypeCastWarningLevelPrivate = value;
+			get => ResolveWarning(null, ParentCppCompileWarnings?.UnsafeTypeCastWarningLevel, _unsafeTypeCastWarningLevel);
+			set => _unsafeTypeCastWarningLevel = value;
 		}
-
-		private WarningLevel _unsafeTypeCastWarningLevelPrivate;
+		private WarningLevel _unsafeTypeCastWarningLevel;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
@@ -64,11 +62,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public WarningLevel UndefinedIdentifierWarningLevel
 		{
-			get => ResolveWarning(null, ParentCppCompileWarnings?.UndefinedIdentifierWarningLevel, _undefinedIdentifierWarningLevelPrivate);
-			set => _undefinedIdentifierWarningLevelPrivate = value;
+			get => ResolveWarning(null, ParentCppCompileWarnings?.UndefinedIdentifierWarningLevel, _undefinedIdentifierWarningLevel);
+			set => _undefinedIdentifierWarningLevel = value;
 		}
-
-		private WarningLevel _undefinedIdentifierWarningLevelPrivate;
+		private WarningLevel _undefinedIdentifierWarningLevel;
 
 		/// <summary>
 		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
@@ -78,13 +75,68 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel
 		{
-			get => ResolveWarning(null, ParentCppCompileWarnings?.SwitchUnhandledEnumeratorWarningLevel, _switchUnhandledEnumeratorWarningLevelPrivate);
-			set => _switchUnhandledEnumeratorWarningLevelPrivate = value;
+			get => ResolveWarning(null, ParentCppCompileWarnings?.SwitchUnhandledEnumeratorWarningLevel, _switchUnhandledEnumeratorWarningLevel);
+			set => _switchUnhandledEnumeratorWarningLevel = value;
 		}
+		private WarningLevel _switchUnhandledEnumeratorWarningLevel;
 
-		private WarningLevel _switchUnhandledEnumeratorWarningLevelPrivate;
+		#endregion -- Compiler Warning Settings --
 
-		#endregion  -- Compiler Warning Settings --
+		#region -- Performance Warning Settings --
+
+		/// <summary>
+		/// Indicates what warning/error level to treat potential PCH performance issues.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-PCHPerformanceIssueWarningLevel=")]
+		public WarningLevel PCHPerformanceIssueWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.PCHPerformanceIssueWarningLevel, _pchPerformanceIssueWarningLevel);
+			set => _pchPerformanceIssueWarningLevel = value;
+		}
+		private WarningLevel _pchPerformanceIssueWarningLevel;
+
+		#endregion -- Performance Warning Settings --
+
+		#region -- Rules Validation Warning Settings --
+
+		/// <summary>
+		/// How to treat general module include path validation messages
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-ModuleIncludePathWarningLevel=")]
+		public WarningLevel ModuleIncludePathWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.ModuleIncludePathWarningLevel, _moduleIncludePathWarningLevel);
+			set => _moduleIncludePathWarningLevel = value;
+		}
+		private WarningLevel _moduleIncludePathWarningLevel;
+
+		/// <summary>
+		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-ModuleIncludePrivateWarningLevel=")]
+		public WarningLevel ModuleIncludePrivateWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.ModuleIncludePrivateWarningLevel, _moduleIncludePrivateWarningLevel);
+			set => _moduleIncludePrivateWarningLevel = value;
+		}
+		private WarningLevel _moduleIncludePrivateWarningLevel;
+
+		/// <summary>
+		/// How to treat unnecessary module sub-directory include path validation messages
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-ModuleIncludeSubdirectoryWarningLevel=")]
+		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.ModuleIncludeSubdirectoryWarningLevel, _moduleIncludeSubdirectoryWarningLevel);
+			set => _moduleIncludePrivateWarningLevel = value;
+		}
+		private WarningLevel _moduleIncludeSubdirectoryWarningLevel;
+
+		#endregion -- Rules Validation Warning Settings --
 
 		#region -- Constructors --
 
@@ -220,10 +272,20 @@ namespace UnrealBuildTool
 		private void ApplyTargetDefaults()
 		{
 			_logger?.LogTrace("Applying default C++ Compiler warnings for the Target({TargetName}) context.", BuildContextProvider?._targetRulesPrivate?.Name);
-			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
-			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
-			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Error;
-			_switchUnhandledEnumeratorWarningLevelPrivate = WarningLevel.Off;
+
+			// Compiler Warning Settings
+			_shadowVariableWarningLevel = WarningLevel.Warning;
+			_unsafeTypeCastWarningLevel = WarningLevel.Off;
+			_undefinedIdentifierWarningLevel = WarningLevel.Error;
+			_switchUnhandledEnumeratorWarningLevel = WarningLevel.Off;
+
+			// Performance Warning Settings
+			_pchPerformanceIssueWarningLevel = WarningLevel.Off;
+
+			// Rules Validation Warning Settings
+			_moduleIncludePathWarningLevel = WarningLevel.Off;
+			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
+			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
 		}
 
 		/// <summary>
@@ -233,10 +295,20 @@ namespace UnrealBuildTool
 		private void ApplyDefaults()
 		{
 			_logger?.LogTrace("Applying default C++ Compiler warnings for the default construction context.");
-			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
-			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
-			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Off;
-			_switchUnhandledEnumeratorWarningLevelPrivate = WarningLevel.Off;
+
+			// Compiler Warning Settings
+			_shadowVariableWarningLevel = WarningLevel.Warning;
+			_unsafeTypeCastWarningLevel = WarningLevel.Off;
+			_undefinedIdentifierWarningLevel = WarningLevel.Off;
+			_switchUnhandledEnumeratorWarningLevel = WarningLevel.Off;
+
+			// Performance Warning Settings
+			_pchPerformanceIssueWarningLevel = WarningLevel.Off;
+
+			// Rules Validation Warning Settings
+			_moduleIncludePathWarningLevel = WarningLevel.Off;
+			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
+			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
 		}
 
 		#endregion -- Private API --

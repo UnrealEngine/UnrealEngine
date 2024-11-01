@@ -1830,7 +1830,7 @@ namespace UnrealBuildTool
 		/// C++ Warnings settings object used by the target
 		/// </summary>
 		[ConfigSubObject]
-		public CppCompileWarnings CppCompileWarningSettings {get; init;}
+		public CppCompileWarnings CppCompileWarningSettings { get; init; }
 
 		/// <summary>
 		/// Forces shadow variable warnings to be treated as errors on platforms that support it.
@@ -1877,30 +1877,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat potential PCH performance issues.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-PCHPerformanceIssueWarningLevel=")]
-		public WarningLevel PCHPerformanceIssueWarningLevel { get; set; } = WarningLevel.Off;
+		public WarningLevel PCHPerformanceIssueWarningLevel
+		{
+			get => CppCompileWarningSettings.PCHPerformanceIssueWarningLevel;
+			set => CppCompileWarningSettings.PCHPerformanceIssueWarningLevel = value;
+		}
 
 		/// <summary>
 		/// How to treat general module include path validation messages
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludePathWarningLevel=")]
-		public WarningLevel ModuleIncludePathWarningLevel { get; set; } = WarningLevel.Off;
+		public WarningLevel ModuleIncludePathWarningLevel
+		{
+			get => CppCompileWarningSettings.ModuleIncludePathWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludePathWarningLevel = value;
+		}
 
 		/// <summary>
 		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludePrivateWarningLevel=")]
-		public WarningLevel ModuleIncludePrivateWarningLevel { get; set; } = WarningLevel.Off;
+		public WarningLevel ModuleIncludePrivateWarningLevel
+		{
+			get => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel = value;
+		}
 
 		/// <summary>
 		/// How to treat unnecessary module sub-directory include path validation messages
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ModuleIncludeSubdirectoryWarningLevel=")]
-		public WarningLevel ModuleIncludeSubdirectoryWarningLevel { get; set; } = WarningLevel.Off;
+		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
+		{
+			get => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel = value;
+		}
 
 		/// <summary>
 		/// Print out files that are included by each source file

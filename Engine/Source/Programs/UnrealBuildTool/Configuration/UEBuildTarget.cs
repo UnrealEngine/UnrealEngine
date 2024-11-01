@@ -4067,11 +4067,11 @@ namespace UnrealBuildTool
 			}
 
 			// Throw warnings/errors if there are PCH performance issues
-			if (Target.PCHPerformanceIssueWarningLevel != WarningLevel.Off)
+			if (Target.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel != WarningLevel.Off)
 			{
 				bool bFoundIssues = false;
-				LogLevel PCHLoggerLevel = Target.PCHPerformanceIssueWarningLevel == WarningLevel.Warning ? LogLevel.Warning : LogLevel.Error;
-				string Prefix = Target.PCHPerformanceIssueWarningLevel == WarningLevel.Warning ? "Warning:" : "Error:";
+				LogLevel PCHLoggerLevel = Target.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel == WarningLevel.Warning ? LogLevel.Warning : LogLevel.Error;
+				string Prefix = Target.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel == WarningLevel.Warning ? "Warning:" : "Error:";
 				for (int SharedPCHIndex = NumSharedPCHs - 1; SharedPCHIndex >= 0; SharedPCHIndex--)
 				{
 					// Throw warnings or errors if there are module settings that could result in PCH performance issues

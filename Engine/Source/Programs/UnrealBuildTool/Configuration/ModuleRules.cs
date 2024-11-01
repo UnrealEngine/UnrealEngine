@@ -985,36 +985,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		public WarningLevel ModuleIncludePathWarningLevel
 		{
-			get => (ModuleIncludePathWarningLevelPrivate == WarningLevel.Default) ? Target.ModuleIncludePathWarningLevel : ModuleIncludePathWarningLevelPrivate;
-			set => ModuleIncludePathWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.ModuleIncludePathWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludePathWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="ModuleIncludePathWarningLevel"/>
-		private WarningLevel ModuleIncludePathWarningLevelPrivate;
 
 		/// <summary>
 		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 		/// </summary>
 		public WarningLevel ModuleIncludePrivateWarningLevel
 		{
-			get => (ModuleIncludePrivateWarningLevelPrivate == WarningLevel.Default) ? Target.ModuleIncludePrivateWarningLevel : ModuleIncludePrivateWarningLevelPrivate;
-			set => ModuleIncludePrivateWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="ModuleIncludePrivateWarningLevel"/>
-		private WarningLevel ModuleIncludePrivateWarningLevelPrivate;
 
 		/// <summary>
 		/// How to treat unnecessary module sub-directory include path validation messages
 		/// </summary>
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
 		{
-			get => (ModuleIncludeSubdirectoryWarningLevelPrivate == WarningLevel.Default) ? Target.ModuleIncludeSubdirectoryWarningLevel : ModuleIncludeSubdirectoryWarningLevelPrivate;
-			set => ModuleIncludeSubdirectoryWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
+			set => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="ModuleIncludeSubdirectoryWarningLevel"/>
-		private WarningLevel ModuleIncludeSubdirectoryWarningLevelPrivate;
 
 		/// <summary>
 		/// Disable all static analysis - clang, msvc, pvs-studio.
