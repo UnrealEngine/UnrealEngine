@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/LockFreeList.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
 #include "Stats/Stats.h"
@@ -85,15 +86,30 @@ public:
 
 	LockFreeLinkAllocator_TLSCache()
 	{
-		check(IsInGameThread());
-		TlsSlot = FPlatformTLS::AllocTlsSlot();
-		check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
+		checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
+
+		UE_AUTORTFM_OPEN
+		{
+			check(IsInGameThread());
+			TlsSlot = FPlatformTLS::AllocTlsSlot();
+			check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
+		};
+		AutoRTFM::PushOnAbortHandler(this, [this]
+		{
+			FPlatformTLS::FreeTlsSlot(TlsSlot);
+			TlsSlot = FPlatformTLS::InvalidTlsSlot;
+		});
 	}
+	
 	/** Destructor, leaks all of the memory **/
 	~LockFreeLinkAllocator_TLSCache()
 	{
-		FPlatformTLS::FreeTlsSlot(TlsSlot);
-		TlsSlot = FPlatformTLS::InvalidTlsSlot;
+		AutoRTFM::PopAllOnAbortHandlers(this);
+		UE_AUTORTFM_ONCOMMIT(this)
+		{
+			FPlatformTLS::FreeTlsSlot(TlsSlot);
+			TlsSlot = FPlatformTLS::InvalidTlsSlot;
+		};
 	}
 
 	/**
@@ -104,6 +120,19 @@ public:
 	*/
 	TLinkPtr Pop()
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			TLinkPtr Ptr = AutoRTFM::Open([&]
+			{
+				return Pop();
+			});
+			AutoRTFM::PushOnAbortHandler(this, [this, Ptr]
+			{
+				Push(Ptr);
+			});
+			return Ptr;
+		}
+
 		FThreadLocalCache& TLS = GetTLS();
 
 		if (!TLS.PartialBundle)
@@ -149,6 +178,15 @@ public:
 	*/
 	void Push(TLinkPtr Item)
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(this, Item)
+			{
+				return Push(Item);
+			};
+			return;
+		}
+
 		FThreadLocalCache& TLS = GetTLS();
 		if (TLS.NumPartial >= NUM_PER_BUNDLE)
 		{

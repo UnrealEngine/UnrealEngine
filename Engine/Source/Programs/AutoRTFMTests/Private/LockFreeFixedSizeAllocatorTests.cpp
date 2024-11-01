@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
+#include "Containers/LockFreeList.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/ThreadSafeCounter64.h"
 
@@ -264,5 +266,113 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 		REQUIRE(1 == NumUsed);
 
 		Allocator.Free(Blob);
+	}
+
+	SECTION("Transact(Open(Allocate, Free), Allocate, Free)")
+	{
+		ALockFreeFixedSizeAllocator Allocator;
+
+		AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Open([&]
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				});
+
+				void* Blob = Allocator.Allocate();
+				Allocator.Free(Blob);
+			});
+
+		REQUIRE(0 == Allocator.GetNumUsed());
+		REQUIRE(1 == Allocator.GetNumFree());
+	}
+
+	SECTION("Transact(Allocate, Free, Open(Allocate, Free))")
+	{
+		ALockFreeFixedSizeAllocator Allocator;
+
+		AutoRTFM::Testing::Commit([&]
+			{
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				}
+				AutoRTFM::Open([&]
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				});
+			});
+
+		REQUIRE(0 == Allocator.GetNumUsed());
+		REQUIRE(2 == Allocator.GetNumFree());
+	}
+
+	SECTION("Allocate, Free, Transact(Open(Allocate, Free), Allocate, Free)")
+	{
+		ALockFreeFixedSizeAllocator Allocator;
+		{
+			void* Blob = Allocator.Allocate();
+			Allocator.Free(Blob);
+		}
+		AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Open([&]
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				});
+
+				void* Blob = Allocator.Allocate();
+				Allocator.Free(Blob);
+			});
+
+		REQUIRE(0 == Allocator.GetNumUsed());
+		REQUIRE(1 == Allocator.GetNumFree());
+	}
+
+	SECTION("Allocate, Free, Transact(Allocate, Free, Open(Allocate, Free))")
+	{
+		ALockFreeFixedSizeAllocator Allocator;
+		{
+			void* Blob = Allocator.Allocate();
+			Allocator.Free(Blob);
+		}
+		AutoRTFM::Testing::Commit([&]
+			{
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				}
+				AutoRTFM::Open([&]
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				});
+			});
+
+		REQUIRE(0 == Allocator.GetNumUsed());
+		REQUIRE(2 == Allocator.GetNumFree());
+	}
+
+	// Specific test for SOL-7378
+	SECTION("Transact(TLockFreePointerListFIFO::Ctor, Open(Allocate, Free), TLockFreePointerListFIFO::Dtor)")
+	{
+		ALockFreeFixedSizeAllocator Allocator;
+
+		AutoRTFM::Testing::Commit([&]
+			{
+				TLockFreePointerListFIFO<int, 64> FIFO;
+				
+				AutoRTFM::Open([&]
+				{
+					void* Blob = Allocator.Allocate();
+					Allocator.Free(Blob);
+				});
+			});
+
+		REQUIRE(0 == Allocator.GetNumUsed());
+		REQUIRE(1 == Allocator.GetNumFree());
 	}
 }
