@@ -589,7 +589,10 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 			SplineData = *Input->SplineData;
 
 			// New spline data means we need to reset our spline key cache
-			SplineKeyCache.Reset();
+			if (!bUseAccurateIntegrationForSplines)
+			{
+				SplineKeyCache.Reset();
+			}
 
 			// New spline data also means that any internal storage of water particles
 			// might be out of date. Clear all data that potentially contains references
@@ -610,8 +613,11 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 			BuoyancySettings = MoveTemp(Input->BuoyancySettings);
 
 			// Set key cache properties
-			SplineKeyCache.SetGridSize(BuoyancySettings->SplineKeyCacheGridSize);
-			SplineKeyCache.SetCacheLimit(BuoyancySettings->SplineKeyCacheLimit);
+			if (!bUseAccurateIntegrationForSplines)
+			{
+				SplineKeyCache.SetGridSize(BuoyancySettings->SplineKeyCacheGridSize);
+				SplineKeyCache.SetCacheLimit(BuoyancySettings->SplineKeyCacheLimit);
+			}
 		}
 	}
 
@@ -626,7 +632,7 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 	if (bBuoyancyDebugDraw)
 	{
 		// If we're using spline key cache grid, debug draw all cached points
-		if (BuoyancySettings->bSplineKeyCacheGrid)
+		if (BuoyancySettings->bSplineKeyCacheGrid && !bUseAccurateIntegrationForSplines)
 		{
 			SplineKeyCache.ForEachSplineKey([this](const FBuoyancyWaterSplineData& WaterSpline, const FVector& LocalPos, float SplineKey)
 			{
@@ -905,7 +911,7 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 			WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyConstantSplineSampler(WaterSpline, ClosestPoint, ClosestPointDerivative, ClosestSplineKey, WaterN));
 
 #if ENABLE_DRAW_DEBUG
-			if (bBuoyancyDebugDraw)
+			if (bBuoyancyDebugDraw && !bUseAccurateIntegrationForSplines)
 			{
 				// Spline Color
 				const FColor SplineColor = FColor::Cyan;
@@ -990,17 +996,33 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 {		
 	const Chaos::FReal DeltaSeconds = GetDeltaTime_Internal();	
 
-	float SubmergedVol;
-	Chaos::FVec3 SubmergedCoM;
-	Chaos::FVec3 WorldForce;
-	Chaos::FVec3 WorldTorque;		
-	float TotalParticleVol;
+	float SubmergedVol = 0;
+	Chaos::FVec3 SubmergedCoM = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 WorldForce = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 WorldTorque = Chaos::FVec3::ZeroVector;
+	float TotalParticleVol = 0;
 	
-	BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
-		Interaction.RigidParticle, Interaction.WaterParticle,
-		WaterSampler,
-		Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag,
-		TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
+	if (!Interaction.WaterSampler.IsValid())
+	{
+		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction "));
+		return;
+	}
+	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSpline)
+	{
+		BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
+			Interaction.RigidParticle, Interaction.WaterParticle,
+			StaticCastSharedPtr<FBuoyancyConstantSplineSampler>(Interaction.WaterSampler),
+			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag,
+			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);		
+	}
+	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater)
+	{
+		BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
+			Interaction.RigidParticle, Interaction.WaterParticle,
+			StaticCastSharedPtr<FBuoyancyShallowWaterSampler>(Interaction.WaterSampler),
+			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag,
+			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
+	}
 
 	// Apply forces to the particle
 	{
