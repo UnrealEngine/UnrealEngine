@@ -18,12 +18,40 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 	, URigVMController* InFocusedController
 	, URigVMGraph* InFocusedModel
 	, URigVMFunctionLibrary* InLocalFunctionLibrary
-	, IRigVMGraphFunctionHost* InGraphFunctionHost)
+	, IRigVMGraphFunctionHost* InGraphFunctionHost
+	, bool bSetupUndoRedo
+	, bool bPrintPythonCommands)
+
 {
-	bool bPastePerformed = false;
+	if (bSetupUndoRedo)
+	{
+		InFocusedController->OpenUndoBracket(TEXT("Paste Nodes."));
+	}
 
-	InFocusedController->OpenUndoBracket(TEXT("Pasted Nodes."));
+	TArray<FName> NodeNamesCreated = ImportNodesFromText(PasteLocation, TextToImport, InFocusedController, InFocusedModel, InLocalFunctionLibrary, InGraphFunctionHost);
 
+	const bool bPastePerformed = NodeNamesCreated.Num() > 0;
+	if (bPastePerformed)
+	{
+		InFocusedController->CloseUndoBracket();
+	}
+	else
+	{
+		InFocusedController->CancelUndoBracket();
+	}
+
+	return bPastePerformed;
+}
+
+RIGVMEDITOR_API TArray<FName> ImportNodesFromText(const FVector2D& PasteLocation
+	, const FString& TextToImport
+	, URigVMController* InFocusedController
+	, URigVMGraph* InFocusedModel
+	, URigVMFunctionLibrary* InLocalFunctionLibrary
+	, IRigVMGraphFunctionHost* InGraphFunctionHost
+	, bool bSetupUndoRedo
+	, bool bPrintPythonCommands)
+{
 	TGuardValue<FRigVMController_RequestLocalizeFunctionDelegate> RequestLocalizeDelegateGuard(
 		InFocusedController->RequestLocalizeFunctionDelegate,
 		FRigVMController_RequestLocalizeFunctionDelegate::CreateLambda([InFocusedController, InLocalFunctionLibrary, InGraphFunctionHost](FRigVMGraphFunctionIdentifier& InFunctionToLocalize)
@@ -35,7 +63,12 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 			})
 	);
 
-	TArray<FName> NodeNames = InFocusedController->ImportNodesFromText(TextToImport, true, true);
+	if (bSetupUndoRedo)
+	{
+		InFocusedController->OpenUndoBracket(TEXT("Import Nodes."));
+	}
+
+	TArray<FName> NodeNames = InFocusedController->ImportNodesFromText(TextToImport, bSetupUndoRedo, bPrintPythonCommands);
 
 	if (NodeNames.Num() > 0)
 	{
@@ -72,16 +105,22 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 			check(Node);
 
 			FVector2D Position = Node->GetPosition();
-			InFocusedController->SetNodePositionByName(NodeName, PasteLocation + Position - Bounds.GetCenter(), true, false, true);
+			InFocusedController->SetNodePositionByName(NodeName, PasteLocation + Position - Bounds.GetCenter(), bSetupUndoRedo, false, bPrintPythonCommands);
 		}
 
-		InFocusedController->SetNodeSelection(NodesToSelect);
-		InFocusedController->CloseUndoBracket();
-
-		bPastePerformed = true;
+		InFocusedController->SetNodeSelection(NodesToSelect, bSetupUndoRedo, bPrintPythonCommands);
+		
+		if (NodeNames.Num() > 0)
+		{
+			InFocusedController->CloseUndoBracket();
+		}
+		else
+		{
+			InFocusedController->CancelUndoBracket();
+		}
 	}
 
-	return bPastePerformed;
+	return NodeNames;
 }
 
 RIGVMEDITOR_API void OnRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier& InFunction

@@ -617,6 +617,34 @@ public:
 };
 
 /**
+ * An action setting a node's title in the graph.
+ */
+USTRUCT()
+struct FRigVMSetNodeTitleAction : public FRigVMBaseAction
+{
+	GENERATED_BODY()
+
+public:
+
+	FRigVMSetNodeTitleAction();
+	FRigVMSetNodeTitleAction(URigVMController* InController, URigVMNode* InNode, const FString& InNewTitle);
+	virtual ~FRigVMSetNodeTitleAction() = default;
+	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeTitleAction::StaticStruct(); }
+	virtual bool Merge(const FRigVMBaseAction* Other);
+	virtual bool Undo() override;
+	virtual bool Redo() override;
+
+	UPROPERTY()
+	FString NodePath;
+
+	UPROPERTY()
+	FString OldTitle;
+
+	UPROPERTY()
+	FString NewTitle;
+};
+
+/**
  * An action setting a node's color in the graph.
  */
 USTRUCT()

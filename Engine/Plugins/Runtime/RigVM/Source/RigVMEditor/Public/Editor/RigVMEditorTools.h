@@ -19,7 +19,18 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 	, URigVMController* InFocusedController
 	, URigVMGraph* InFocusedModel
 	, URigVMFunctionLibrary* InLocalFunctionLibrary
-	, IRigVMGraphFunctionHost* InGraphFunctionHost);
+	, IRigVMGraphFunctionHost* InGraphFunctionHost
+	, bool bSetupUndoRedo = true
+	, bool bPrintPythonCommands = false);
+
+RIGVMEDITOR_API TArray<FName> ImportNodesFromText(const FVector2D& PasteLocation
+	, const FString& TextToImport
+	, URigVMController* InFocusedController
+	, URigVMGraph* InFocusedModel
+	, URigVMFunctionLibrary* InLocalFunctionLibrary
+	, IRigVMGraphFunctionHost* InGraphFunctionHost
+	, bool bSetupUndoRedo = true
+	, bool bPrintPythonCommands = false);
 
 RIGVMEDITOR_API void OnRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier& InFunction
 	, URigVMController* InTargetController

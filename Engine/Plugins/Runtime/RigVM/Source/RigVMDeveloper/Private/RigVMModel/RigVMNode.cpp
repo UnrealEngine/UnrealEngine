@@ -595,6 +595,11 @@ FString URigVMNode::GetNodeTitle() const
 	return GetName();
 }
 
+const FString& URigVMNode::GetNodeTitleRaw() const
+{
+	return NodeTitle;
+}
+
 FVector2D URigVMNode::GetPosition() const
 {
 	return Position;

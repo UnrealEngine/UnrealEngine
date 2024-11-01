@@ -147,6 +147,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	virtual FString GetNodeTitle() const;
 
+	// Returns currently node title set in the node, without any transformations
+	// Warning : The raw title might be ignored by some nodes overrides to GetNodeTitle
+	const FString& GetNodeTitleRaw() const;
+
 	// Returns the 2d position of this node - used for UI.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	FVector2D GetPosition() const;

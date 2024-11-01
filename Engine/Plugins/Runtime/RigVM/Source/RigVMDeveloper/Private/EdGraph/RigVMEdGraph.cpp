@@ -405,6 +405,7 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 		}
 		case ERigVMGraphNotifType::NodeDescriptionChanged:
 		case ERigVMGraphNotifType::NodeCategoryChanged:
+		case ERigVMGraphNotifType::NodeTitleChanged:
 		{
 			if (URigVMNode* ModelNode = Cast<URigVMNode>(InSubject))
 			{

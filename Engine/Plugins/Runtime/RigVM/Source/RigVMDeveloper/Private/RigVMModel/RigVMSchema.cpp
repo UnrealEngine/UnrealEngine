@@ -469,6 +469,13 @@ bool URigVMSchema::CanResizeNode(URigVMController* InController, const URigVMNod
 	return InNode->IsA<URigVMCommentNode>();
 }
 
+bool URigVMSchema::CanSetNodeTitle(URigVMController* InController, const URigVMNode* InNode) const
+{
+	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	return false;
+}
+
 bool URigVMSchema::CanRecolorNode(URigVMController* InController, const URigVMNode* InNode, const FLinearColor& InNewColor) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY

@@ -79,6 +79,9 @@ public:
 	// Returns true if a node can resized to a new size
 	virtual bool CanResizeNode(URigVMController* InController, const URigVMNode* InNode, const FVector2D& InNewSize = {100, 100}) const;
 
+	// Returns true if a node supports setting a node title
+	virtual bool CanSetNodeTitle(URigVMController* InController, const URigVMNode* InNode) const;
+
 	// Returns true if a node can recolored to a new color
 	virtual bool CanRecolorNode(URigVMController* InController, const URigVMNode* InNode, const FLinearColor& InNewColor = FLinearColor::White) const;
 

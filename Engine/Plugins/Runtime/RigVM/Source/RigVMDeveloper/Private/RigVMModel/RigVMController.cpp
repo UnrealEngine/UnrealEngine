@@ -4050,6 +4050,17 @@ FString URigVMController::ExportNodesToText(const TArray<FName>& InNodeNames, bo
 	return MoveTemp(Archive);
 }
 
+FString URigVMController::ExportNodeToText(const URigVMNode* InNode, bool bIncludeExteriorLinks)
+{
+	TArray<FName> AllNodeNames;
+	if (InNode != nullptr)
+	{
+		AllNodeNames.Add(InNode->GetFName());
+	}
+
+	return ExportNodesToText(AllNodeNames, bIncludeExteriorLinks);
+}
+
 FString URigVMController::ExportSelectedNodesToText(bool bIncludeExteriorLinks)
 {
 	if (!IsValidGraph())
@@ -7512,6 +7523,73 @@ bool URigVMController::SetNodeSizeByName(const FName& InNodeName, const FVector2
 
 	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
 	return SetNodeSize(Node, InSize, bSetupUndoRedo, bMergeUndoAction, bPrintPythonCommand);
+}
+
+bool URigVMController::SetNodeTitle(URigVMNode* InNode, const FString InNodeTitle, bool bSetupUndoRedo, bool bMergeUndoAction, bool bPrintPythonCommand)
+{
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	if (!IsValidNodeForGraph(InNode))
+	{
+		return false;
+	}
+
+	if (!GetSchema()->CanSetNodeTitle(this, InNode))
+	{
+		return false;
+	}
+
+	FRigVMSetNodeTitleAction Action;
+	if (bSetupUndoRedo)
+	{
+		Action = FRigVMSetNodeTitleAction(this, InNode, InNodeTitle);
+		Action.SetTitle(FString::Printf(TEXT("Set Node Title")));
+		GetActionStack()->BeginAction(Action);
+	}
+
+	InNode->NodeTitle = InNodeTitle;
+	Notify(ERigVMGraphNotifType::NodeTitleChanged, InNode);
+
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->EndAction(Action, bMergeUndoAction);
+	}
+
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+		const FString NodePath = GetSchema()->GetSanitizedPinPath(InNode->GetNodePath());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').set_node_title_by_name('%s', %s)"),
+				*GraphName,
+				*NodePath,
+				*InNodeTitle));
+	}
+
+	return true;
+}
+
+bool URigVMController::SetNodeTitleByName(const FName& InNodeName, const FString InNodeTitle, bool bSetupUndoRedo, bool bMergeUndoAction)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	return SetNodeTitle(Node, InNodeTitle, bSetupUndoRedo, bMergeUndoAction);
 }
 
 bool URigVMController::SetNodeColor(URigVMNode* InNode, const FLinearColor& InColor, bool bSetupUndoRedo, bool bMergeUndoAction, bool bPrintPythonCommand)

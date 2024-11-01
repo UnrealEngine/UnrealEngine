@@ -712,6 +712,60 @@ bool FRigVMSetNodeSizeAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
+FRigVMSetNodeTitleAction::FRigVMSetNodeTitleAction()
+	: FRigVMBaseAction(nullptr)
+	, OldTitle()
+	, NewTitle()
+{
+}
+
+FRigVMSetNodeTitleAction::FRigVMSetNodeTitleAction(URigVMController* InController, URigVMNode* InNode, const FString& InNewTitle)
+	: FRigVMBaseAction(InController)
+	, NodePath(InNode->GetNodePath())
+	, OldTitle(InNode->GetNodeTitleRaw())
+	, NewTitle(InNewTitle)
+{
+}
+
+bool FRigVMSetNodeTitleAction::Merge(const FRigVMBaseAction* Other)
+{
+	if (!FRigVMBaseAction::Merge(Other))
+	{
+		return false;
+	}
+
+	const FRigVMSetNodeTitleAction* Action = (const FRigVMSetNodeTitleAction*)Other;
+	if (NodePath != Action->NodePath)
+	{
+		return false;
+	}
+
+	NewTitle = Action->NewTitle;
+	return true;
+}
+
+bool FRigVMSetNodeTitleAction::Undo()
+{
+	if (!FRigVMBaseAction::Undo())
+	{
+		return false;
+	}
+	return GetController()->SetNodeTitleByName(*NodePath, OldTitle, false);
+}
+
+bool FRigVMSetNodeTitleAction::Redo()
+{
+	if (!CanUndoRedo())
+	{
+		return false;
+	}
+	if (!GetController()->SetNodeTitleByName(*NodePath, NewTitle, false))
+	{
+		return false;
+	}
+	return FRigVMBaseAction::Redo();
+}
+
 FRigVMSetNodeColorAction::FRigVMSetNodeColorAction()
 : FRigVMBaseAction(nullptr)
 , OldColor(FLinearColor::Black)

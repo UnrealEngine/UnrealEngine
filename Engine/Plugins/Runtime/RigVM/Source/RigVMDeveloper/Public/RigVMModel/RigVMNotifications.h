@@ -23,6 +23,7 @@ enum class ERigVMGraphNotifType : uint8
 	NodeSelectionChanged, // The set of selected nodes has changed (Subject == nullptr)
 	NodePositionChanged, // A node's position has changed (Subject == URigVMNode)
 	NodeSizeChanged, // A node's size has changed (Subject == URigVMNode)
+	NodeTitleChanged, // A node's title has changed (Subject == URigVMNode)
 	NodeColorChanged, // A node's color has changed (Subject == URigVMNode)
 	PinAdded, // A pin has been added to a given node (Subject == URigVMPin)
 	PinRemoved, // A pin has been removed from a given node (Subject == URigVMPin)

@@ -618,6 +618,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	FString ExportNodesToText(const TArray<FName>& InNodeNames, bool bIncludeExteriorLinks = false);
 
+	// Exports the given node as text
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	FString ExportNodeToText(const URigVMNode* InNode, bool bIncludeExteriorLinks = false);
+
 	// Exports the selected nodes as text
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	FString ExportSelectedNodesToText(bool bIncludeExteriorLinks = false);
@@ -738,6 +742,16 @@ public:
 	// This causes a NodeSizeChanged modified event.
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	bool SetNodeSizeByName(const FName& InNodeName, const FVector2D& InSize, bool bSetupUndoRedo = true, bool bMergeUndoAction = false, bool bPrintPythonCommand = false);
+
+	// Sets the raw node title of a node in the graph.
+	// Some nodes generate customs node titles that override this setting.
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool SetNodeTitle(URigVMNode* InNode, const FString InNodeTitle, bool bSetupUndoRedo = true, bool bMergeUndoAction = false, bool bPrintPythonCommand = false);
+
+	// Sets the raw node title of a node in the graph.
+	// Some nodes generate customs node titles that override this setting.
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool SetNodeTitleByName(const FName& InNodeName, const FString InNodeTitle, bool bSetupUndoRedo = true, bool bMergeUndoAction = false);
 
 	// Sets the color of a node in the graph.
 	// This causes a NodeColorChanged modified event.
