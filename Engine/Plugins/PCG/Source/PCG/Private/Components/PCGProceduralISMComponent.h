@@ -192,22 +192,88 @@ public:
 	TArray<TObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
 
 	UPROPERTY()
-	int32 NumInstances = 0;
+	int32 NumInstances;
 
 	UPROPERTY()
-	int32 NumCustomFloats = 0;
+	int32 NumCustomFloats;
 
 	UPROPERTY()
 	FBox LocalBounds;
 
 	UPROPERTY()
-	int32 InstanceStartCullDistance = 0;
+	int32 InstanceStartCullDistance;
 
 	UPROPERTY()
-	int32 InstanceEndCullDistance = 0;
+	int32 InstanceEndCullDistance;
 
 	UPROPERTY()
 	TArray<FName> ComponentTags;
+
+	UPROPERTY()
+	TEnumAsByte<EComponentMobility::Type> Mobility;
+		
+	UPROPERTY()
+	ERuntimeVirtualTextureMainPassType VirtualTextureRenderPassType;
+	
+	UPROPERTY()
+	FLightingChannels LightingChannels;
+
+	UPROPERTY()
+	ERendererStencilMask CustomDepthStencilWriteMask;
+
+	UPROPERTY()
+	int32 VirtualTextureCullMips;
+
+	UPROPERTY()
+	int32 TranslucencySortPriority;
+
+	UPROPERTY()
+	int32 CustomDepthStencilValue;
+
+	UPROPERTY()
+	uint8 bCastShadow : 1;
+
+	UPROPERTY()
+	uint8 bEmissiveLightSource : 1;
+		
+	UPROPERTY()
+	uint8 bCastDynamicShadow : 1;
+
+	UPROPERTY()
+	uint8 bCastStaticShadow : 1;
+
+	UPROPERTY()
+	uint8 bCastContactShadow : 1;
+
+	UPROPERTY()
+	uint8 bCastShadowAsTwoSided : 1;
+
+	UPROPERTY()
+	uint8 bCastHiddenShadow : 1;
+
+	UPROPERTY()
+	uint8 bReceivesDecals : 1;
+
+	UPROPERTY()
+	uint8 bUseAsOccluder : 1;
+
+	UPROPERTY()
+	uint8 bRenderCustomDepth : 1;
+
+	UPROPERTY()
+	uint8 bEvaluateWorldPositionOffset : 1;
+
+	UPROPERTY()
+	uint8 bReverseCulling : 1;
+
+	UPROPERTY()
+	int32 WorldPositionOffsetDisableDistance;
+
+	UPROPERTY()
+	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
+
+	UPROPERTY()
+	TEnumAsByte<enum EDetailMode> DetailMode;
 };
 
 struct FPCGProceduralISMCBuilderParameters
