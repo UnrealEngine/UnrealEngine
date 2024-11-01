@@ -70,20 +70,38 @@ void UTextureGraphInstance::Update(MixUpdateCyclePtr InCycle)
 	
 }
 
-void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraph>& Parent)
+void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraphBase>& Parent)
 {
 	this->ParentTextureGraph = Parent;
 	if (Parent == nullptr)
 	{
-		RuntimeGraph = nullptr;
-		Settings = nullptr;
+		Construct("");
 		InputParams.Empty();
 	}
 	else
 	{
 		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(Parent->Graph(), GetTransientPackage()));
 		Settings = DuplicateObject(Parent->GetSettings(), this);
+
+		// copy InputParams from Parent if it is an instance
+		if (Parent.IsA<UTextureGraphInstance>())
+		{
+			InputParams = Cast<UTextureGraphInstance>(Parent)->InputParams;	
+		}
+		else
+		{
+			InputParams = Graph()->GetInputParamsVarMap();
+		}
 	}
+}
+
+UTG_Graph* UTextureGraphInstance::Graph()
+{
+	if (!RuntimeGraph && ParentTextureGraph)
+	{
+		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage()));
+	}
+	return RuntimeGraph.Get();
 }
 
 void UTextureGraphInstance::Initialize()

@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "AdvancedPreviewSceneModule.h"
 #include "Templates/UniquePtr.h"
 #include "Tickable.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Misc/NotifyHook.h"
 #define LOCTEXT_NAMESPACE "TextureGraphExporter"
 class UTextureGraphInstance;
 class UTextureGraphBase;
@@ -15,6 +17,7 @@ struct FTG_ExporterUtility
 {
 	// Initializes the global state of the exporter (commands, tab spawners, etc):
 	FTG_ExporterUtility();
+	void Cleanup();
 
 	// Destructor declaration purely so that we can pimpl:
 	~FTG_ExporterUtility();
@@ -61,12 +64,13 @@ struct FTG_ExporterCommands : public TCommands<FTG_ExporterCommands>
 	TSharedPtr<FUICommandInfo> Show3DPreviewSettings;
 	TSharedPtr<FUICommandInfo> ShowParameters;
 	TSharedPtr<FUICommandInfo> ShowExportSettings;
+	TSharedPtr<FUICommandInfo> ShowDetails;
 
 };
 class UTG_Node;
 class UTG_Graph;
 
-struct FTG_InstanceImpl: public FTickableGameObject, public FGCObject
+struct FTG_InstanceImpl: public FTickableGameObject, public FGCObject, public FNotifyHook
 {
 	friend class FTG_Exporter;
 	friend class FTG_InstanceEditor;
@@ -86,6 +90,7 @@ public:
 	void 											SetMesh(class UMeshComponent* InPreviewMesh, class UWorld* InWorld);
 	void 											SetViewportPreviewMesh();
 	void											UpdatePreviewMesh();
+	void											CleanupSlateReferences();
 
 private:
 	TObjectPtr<UTextureGraphInstance>				TextureGraphInstance;
@@ -95,6 +100,15 @@ private:
 	TSharedPtr<class IDetailsView>					ParametersView;
 	TSharedPtr<class IDetailsView>					ExportSettingsView;
 	TSharedPtr<class IDetailsView>					PreviewSettingsView;
+	TSharedPtr<class IDetailsView>					PreviewSceneSettingsView;
+	
+	/** Scene preview settings widget */
+	TSharedPtr<SWidget>								AdvancedPreviewSettingsWidget;
+	
+	TWeakPtr<SDockTab>								PreviewSceneSettingsDockTab;
+	
+	FAdvancedPreviewSceneModule::FOnPreviewSceneChanged OnPreviewSceneChangedDelegate;
+	
 // Tracking the active viewports in this editor.
 	TSharedPtr<class FEditorViewportTabContent>		ViewportTabContent;
 
@@ -116,21 +130,34 @@ private:
 
 	virtual TStatId									GetStatId() const override;
 
+	/** Post edit change notify for properties. */
+	virtual void									NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
+	
 	// Inherited via FGCObject
 	virtual void									AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString									GetReferencerName() const override { return TEXT("FTextureGraphExporter");}
 
 private:
+	
+	/** Builds the sub-tools that are a part of the texture graph editor. */
+	void											BuildSubTools();
+	
+	/** Called when the Viewport Layout has changed. */
+	void											OnEditorLayoutChanged();
+	
 	TSharedRef<SDockTab>							SpawnTab_Viewport(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_ParameterDefaults(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_NodePreview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_ExportSettings(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab>							SpawnTab_TG_Properties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab>							SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args);
 	TSharedPtr<class STG_EditorViewport>			GetEditorViewport() const;
 	
 	bool 											SetPreviewAsset(UObject* InAsset);
 	TSharedRef<class IDetailsView>					GetDetailsView() const { return DetailsView.ToSharedRef(); }
 	TSharedRef<class IDetailsView>					GetPreviewSettingsView() const { return PreviewSettingsView.ToSharedRef(); }
+	TSharedRef<class IDetailsView>					GetPreviewSceneSettingsView() const { return PreviewSceneSettingsView.ToSharedRef(); }
 	TSharedRef<class IDetailsView>					GetExportSettingsView() const { return ExportSettingsView.ToSharedRef(); }
 	TSharedRef<class IDetailsView>					GetParametersView() const { return ParametersView.ToSharedRef(); }
 	void											OnViewportMaterialChanged();

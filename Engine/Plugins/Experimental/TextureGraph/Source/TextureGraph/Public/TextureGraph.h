@@ -89,15 +89,15 @@ public:
 	
 	/** Parent Texture Graph. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=TextureGraphInstance, AssetRegistrySearchable)
-	TObjectPtr<UTextureGraph> ParentTextureGraph;
+	TObjectPtr<UTextureGraphBase> ParentTextureGraph; 
 
 	virtual void Construct(FString Name) override;
 
 	void CopyParamsToRuntimeGraph();
 	void Update(MixUpdateCyclePtr InCycle) override;
-	void SetParent(const TObjectPtr<UTextureGraph>& Parent);
+	void SetParent(const TObjectPtr<UTextureGraphBase>& Parent);
 	
-	virtual const UTG_Graph* Graph() const { return RuntimeGraph.Get(); }
-	virtual UTG_Graph* Graph() { return RuntimeGraph.Get(); }
+	virtual const UTG_Graph* Graph() const override { return RuntimeGraph.Get(); };
+	virtual UTG_Graph* Graph() override;
 	void Initialize();
 };

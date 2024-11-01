@@ -69,6 +69,7 @@ void FTG_ExporterCommands::RegisterCommands()
 	UI_COMMAND(Show3DPreviewSettings, "3D Preview Settings", "Toggles visibility of the 3D Preview Settings window", EUserInterfaceActionType::Check, FInputChord());
 	UI_COMMAND(ShowParameters, "Parameters", "Toggles visibility of the Parameters window", EUserInterfaceActionType::Check, FInputChord());
 	UI_COMMAND(ShowExportSettings, "Export Settings", "Toggles visibility of the Export Settings window", EUserInterfaceActionType::Check, FInputChord());
+	UI_COMMAND(ShowDetails, "Property Settings", "Toggles visibility of the Property Detail Settings window", EUserInterfaceActionType::Check, FInputChord());
 }
 FTG_InstanceImpl::FTG_InstanceImpl() :
 	TargetExportSettings(MakeShared<FExportSettings>())
@@ -81,37 +82,55 @@ FTG_InstanceImpl::~FTG_InstanceImpl()
 	DetailsView.Reset();
 	ExportSettingsView.Reset();
 	PreviewSettingsView.Reset();
+	PreviewSceneSettingsView.Reset();
 	ParametersView.Reset();
 
 	// cleanup UI
-	if (Parameters && Parameters->IsValidLowLevelFast())
+	if (Parameters && Parameters->IsValidLowLevel())
 	{
 		Parameters->Parameters.Empty();
 		Parameters = nullptr;
 	}
-	if (ExportSettings && ExportSettings->IsValidLowLevelFast())
+	if (ExportSettings  && ExportSettings->IsValidLowLevel())
 	{
 		ExportSettings->OutputExpressionsInfos.Empty();
 		ExportSettings = nullptr;
 	}
 	OutputNodesComboBoxWidget.Reset();
+
 }
 
 void FTG_InstanceImpl::Cleanup()
 {
-	if (TextureGraphInstance && TextureGraphInstance->IsValidLowLevelFast())
+	if (TextureGraphInstance && TextureGraphInstance->IsValidLowLevel())
 	{
 		// cleanup events
-		TextureGraphInstance->GetSettings()->GetViewportSettings().OnViewportMaterialChangedEvent.RemoveAll(this);
-		TextureGraphInstance->GetSettings()->GetViewportSettings().OnMaterialMappingChangedEvent.RemoveAll(this);
-		TextureGraphInstance->GetSettings()->OnPreviewMeshChangedEvent.RemoveAll(this);
-		TextureGraphInstance->Graph()->OnGraphChangedDelegate.RemoveAll(this);
+		if (UMixSettings* Settings = TextureGraphInstance->GetSettings())
+		{
+			Settings->GetViewportSettings().OnViewportMaterialChangedEvent.RemoveAll(this);
+			Settings->GetViewportSettings().OnMaterialMappingChangedEvent.RemoveAll(this);
+			Settings->OnPreviewMeshChangedEvent.RemoveAll(this);
+		}
+		if (UTG_Graph* Graph = TextureGraphInstance->Graph())
+		{
+			TextureGraphInstance->FlushInvalidations();
+			Graph->OnGraphChangedDelegate.RemoveAll(this);
+		}
 		TextureGraphInstance->OnRenderDone.Unbind();
 		TextureGraphInstance = nullptr;
 	}
 
 	OutputNodesList.Empty();
 	SelectedNode = nullptr;
+}
+
+void FTG_InstanceImpl::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	if(PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UTextureGraphInstance, ParentTextureGraph))
+	{
+		TextureGraphInstance->SetParent(TextureGraphInstance->ParentTextureGraph);
+		SetTextureGraphToExport(TextureGraphInstance);
+	}
 }
 
 void FTG_InstanceImpl::RegisterTabSpawners(const TSharedPtr<FTabManager> InTabManager)
@@ -132,13 +151,18 @@ void FTG_InstanceImpl::RegisterTabSpawners(const TSharedPtr<FTabManager> InTabMa
 		.SetDisplayName(LOCTEXT("PreviewSettingsTab", "3D Preview Settings"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
-	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSceneSettingsTabId, FOnSpawnTab::CreateRaw(this, &FTG_InstanceImpl::SpawnTab_PreviewSettings))
+	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSceneSettingsTabId, FOnSpawnTab::CreateRaw(this, &FTG_InstanceImpl::SpawnTab_PreviewSceneSettings))
 			.SetDisplayName(LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings"))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 	
 	InTabManager->RegisterTabSpawner(FTG_EditorTabs::OutputTabId, FOnSpawnTab::CreateRaw(this, &FTG_InstanceImpl::SpawnTab_ExportSettings))
 		.SetDisplayName(LOCTEXT("ExportSettingsTab", "Export Settings"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+	
+	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PropertiesTabId, FOnSpawnTab::CreateRaw(this, &FTG_InstanceImpl::SpawnTab_TG_Properties))
+		.SetDisplayName(LOCTEXT("DetailsTab", "Details"))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+	
 }
 
 void FTG_InstanceImpl::UnregisterTabSpawners(const TSharedPtr<FTabManager> InTabManager)
@@ -149,6 +173,7 @@ void FTG_InstanceImpl::UnregisterTabSpawners(const TSharedPtr<FTabManager> InTab
 	InTabManager->UnregisterTabSpawner(FTG_EditorTabs::OutputTabId);
 	InTabManager->UnregisterTabSpawner(FTG_EditorTabs::PreviewSettingsTabId);
 	InTabManager->UnregisterTabSpawner(FTG_EditorTabs::PreviewSceneSettingsTabId);
+	InTabManager->UnregisterTabSpawner(FTG_EditorTabs::PropertiesTabId);
 }
 
 void FTG_InstanceImpl::SetMesh(class UMeshComponent* InPreviewMesh, class UWorld* InWorld)
@@ -177,12 +202,11 @@ TSharedPtr<STG_EditorViewport> FTG_InstanceImpl::GetEditorViewport() const
 
 	return nullptr;
 }
-
 TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_PreviewSettings(const FSpawnTabArgs& Args)
 {
 	check(Args.GetTabId() == FTG_EditorTabs::PreviewSettingsTabId);
 
-	TSharedPtr<SDockTab> SettingsTab = SNew(SDockTab)
+	TSharedPtr<SDockTab> PreviewSettingsTab = SNew(SDockTab)
 		[
 			PreviewSettingsView.ToSharedRef()
 		];
@@ -192,8 +216,30 @@ TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_PreviewSettings(const FSpawnTabA
 		GetPreviewSettingsView()->SetObject(TextureGraphInstance->GetSettings(), true);
 	}
 
-	return SettingsTab.ToSharedRef();
+	return PreviewSettingsTab.ToSharedRef();
 }
+
+TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args)
+{
+	check( Args.GetTabId() == FTG_EditorTabs::PreviewSceneSettingsTabId );
+	return SAssignNew(PreviewSceneSettingsDockTab, SDockTab)
+		.Label( LOCTEXT("TG_EditorPreviewSceneSettings_TabTitle", "Preview Scene Settings") )
+		[
+			AdvancedPreviewSettingsWidget.IsValid() ? AdvancedPreviewSettingsWidget.ToSharedRef() : SNullWidget::NullWidget
+		];
+}
+
+TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_TG_Properties(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == FTG_EditorTabs::PropertiesTabId);
+
+	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
+		[
+			DetailsView.ToSharedRef()
+		];
+	return DetailsTab.ToSharedRef();
+}
+
 TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_ExportSettings(const FSpawnTabArgs& Args)
 {
 	check(Args.GetTabId() == FTG_EditorTabs::OutputTabId);
@@ -250,6 +296,7 @@ TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_Viewport(const FSpawnTabArgs& Ar
 
 	// Create a new tab
 	ViewportTabContent = MakeShared<FEditorViewportTabContent>();
+	ViewportTabContent->OnViewportTabContentLayoutChanged().AddRaw(this, &FTG_InstanceImpl::OnEditorLayoutChanged);
 
 	const FString LayoutId = FString("TG_EditorViewport");
 	ViewportTabContent->Initialize(MakeViewportFunc, DockableTab, LayoutId);
@@ -259,7 +306,26 @@ TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_Viewport(const FSpawnTabArgs& Ar
 	
 	return DockableTab;
 }
+void FTG_InstanceImpl::BuildSubTools()
+{
+	FAdvancedPreviewSceneModule& AdvancedPreviewSceneModule = FModuleManager::LoadModuleChecked<FAdvancedPreviewSceneModule>("AdvancedPreviewScene");
+	
+	TArray<FAdvancedPreviewSceneModule::FDetailDelegates> Delegates;
+	Delegates.Add({ OnPreviewSceneChangedDelegate });
+	AdvancedPreviewSettingsWidget = AdvancedPreviewSceneModule.CreateAdvancedPreviewSceneSettingsWidget(GetEditorViewport()->GetPreviewScene(), nullptr, TArray<FAdvancedPreviewSceneModule::FDetailCustomizationInfo>(),  TArray<FAdvancedPreviewSceneModule::FPropertyTypeCustomizationInfo>(), Delegates);
+	
+	if (PreviewSceneSettingsDockTab.IsValid())
+	{
+		PreviewSceneSettingsDockTab.Pin()->SetContent(AdvancedPreviewSettingsWidget.ToSharedRef());
+	}
+}
 
+void FTG_InstanceImpl::OnEditorLayoutChanged()
+{
+	BuildSubTools();
+	
+	OnPreviewSceneChangedDelegate.Broadcast(GetEditorViewport()->GetPreviewScene());
+}
 TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_ParameterDefaults(const FSpawnTabArgs& Args)
 {
 	check(Args.GetTabId() == FTG_EditorTabs::ParameterDefaultsTabId);
@@ -341,6 +407,12 @@ void FTG_InstanceImpl::UpdatePreviewMesh()
 	}
 }
 
+void FTG_InstanceImpl::CleanupSlateReferences()
+{
+	ViewportTabContent.Reset();
+	AdvancedPreviewSettingsWidget.Reset();
+}
+
 // Function to generate combo box items
 TSharedRef<SWidget> FTG_InstanceImpl::GenerateOutputComboItem(TSharedPtr<FName> InItem)
 {
@@ -399,13 +471,17 @@ void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureG
 	//Exporter gets notified when rendering is done
 	TextureGraphInstance->OnRenderDone.BindRaw(this, &FTG_InstanceImpl::OnRenderingDone);
 	
+	DetailsView->SetObject(TextureGraphInstance, true);
+	
 	UpdateParametersUI();
 
 	UpdateExportSettingsUI();
 
 	// Update list of output nodes in 2d View
 	OutputNodesList.Empty();
-	TextureGraphInstance->Graph()->ForEachNodes(
+	if (UTG_Graph* Graph = TextureGraphInstance->Graph())
+	{
+		Graph->ForEachNodes(
 		[&](const UTG_Node* node, uint32 index)
 		{
 			if(UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(node->GetExpression()))
@@ -413,7 +489,9 @@ void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureG
 				OutputNodesList.Add(MakeShared<FName>(OutputExpression->GetTitleName()));			
 			}
 		});
-	
+		
+		Graph->OnGraphChangedDelegate.AddRaw(this, &FTG_InstanceImpl::OnGraphChanged);
+	}
 	if (OutputNodesComboBoxWidget.IsValid())
 	{
 		if (!OutputNodesList.IsEmpty())
@@ -428,7 +506,7 @@ void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureG
 	ViewportSettings.OnViewportMaterialChangedEvent.AddRaw(this, &FTG_InstanceImpl::OnViewportMaterialChanged);
 	ViewportSettings.OnMaterialMappingChangedEvent.AddRaw(this, &FTG_InstanceImpl::OnMaterialMappingChanged);
 	TextureGraphInstance->GetSettings()->OnPreviewMeshChangedEvent.AddRaw(this, &FTG_InstanceImpl::SetViewportPreviewMesh);
-	TextureGraphInstance->Graph()->OnGraphChangedDelegate.AddRaw(this, &FTG_InstanceImpl::OnGraphChanged);
+
 	GetPreviewSettingsView()->SetObject(TextureGraphInstance->GetSettings(), true);
 
 	UpdatePreviewMesh();
@@ -451,7 +529,7 @@ void FTG_InstanceImpl::OnGraphChanged(UTG_Graph* InGraph, UTG_Node* InNode, bool
 
 TSharedRef<FTabManager::FLayout> FTG_InstanceImpl::GetDefaultLayout()
 {
-	return FTabManager::NewLayout("Standalone_TextureGraphExporter_Layout_v1")
+	return FTabManager::NewLayout("Standalone_TextureGraphExporter_Layout_v2")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -469,7 +547,9 @@ TSharedRef<FTabManager::FLayout> FTG_InstanceImpl::GetDefaultLayout()
 					->Split
 					(
 						FTabManager::NewStack()
+						->AddTab(FTG_EditorTabs::PropertiesTabId, ETabState::OpenedTab)
 						->AddTab(FTG_EditorTabs::OutputTabId, ETabState::OpenedTab)
+						->SetForegroundTab(FTG_EditorTabs::OutputTabId)
 					)
 				)
 				->Split
@@ -495,7 +575,6 @@ TSharedRef<FTabManager::FLayout> FTG_InstanceImpl::GetDefaultLayout()
 
 void FTG_InstanceImpl::Initialize()
 {
-	
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs ParameterViewArgs;
 	ParameterViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
@@ -514,7 +593,14 @@ void FTG_InstanceImpl::Initialize()
 	SettingsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	SettingsViewArgs.bHideSelectionTip = true;
 	PreviewSettingsView = PropertyEditorModule.CreateDetailView(SettingsViewArgs);
-		
+	
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bShowObjectLabel = false;
+	DetailsViewArgs.bHideSelectionTip = true;
+	DetailsViewArgs.NotifyHook = this;
+	DetailsViewArgs.ColumnWidth = 0.70;
+	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	
 }
 
@@ -562,38 +648,41 @@ void FTG_InstanceImpl::UpdateExportSettingsUI()
 	// recreate export settings UI
 	ExportSettings = NewObject<UTG_ExportSettings>(TextureGraphInstance);
 	
-	UTG_Graph* Graph = TextureGraphInstance->Graph();
-
-	Graph->ForEachNodes([&](const UTG_Node* node, uint32 index)
+	if (UTG_Graph* Graph = TextureGraphInstance->Graph())
 	{
-		if (UTG_Expression_Output* OutputExpression = dynamic_cast<UTG_Expression_Output*>(node->GetExpression()))
+		Graph->ForEachNodes([&](const UTG_Node* node, uint32 index)
 		{
-			ExportSettings->OutputExpressionsInfos.Add(FOutputExpressionInfo{OutputExpression->GetTitleName(), node->GetId()});
-		}
-	});
-
+			if (UTG_Expression_Output* OutputExpression = dynamic_cast<UTG_Expression_Output*>(node->GetExpression()))
+			{
+				ExportSettings->OutputExpressionsInfos.Add(FOutputExpressionInfo{OutputExpression->GetTitleName(), node->GetId()});
+			}
+		});
+	}
 	GetExportSettingsView()->SetObject(ExportSettings);
 }
 void FTG_InstanceImpl::UpdateParametersUI()
 {
-	UTG_Graph* Graph = TextureGraphInstance->Graph();
-	FTG_Ids Ids = Graph->GetParamIds();
-
+	
 	// Create a new object to set for the view.
 	Parameters = NewObject<UTG_Parameters>();
 
-	for (const FTG_Id& id : Ids)
+	if (UTG_Graph* Graph = TextureGraphInstance->Graph())
 	{
-		UTG_Pin* Pin = Graph->GetPin(id);
+		FTG_Ids Ids = Graph->GetParamIds();
 
-		if (Pin && (Pin->IsInput() || Pin->IsSetting()))
+		for (const FTG_Id& id : Ids)
 		{
-			FTG_ParameterInfo Info{ id, Pin->GetAliasName() };
-			Parameters->Parameters.Add(Info);
-		}
-	}
-	Parameters->TextureGraph = Graph;
+			UTG_Pin* Pin = Graph->GetPin(id);
 
+			if (Pin && (Pin->IsInput() || Pin->IsSetting()))
+			{
+				FTG_ParameterInfo Info{ id, Pin->GetAliasName() };
+				Parameters->Parameters.Add(Info);
+			}
+		}
+		Parameters->TextureGraph = Graph;
+	}
+	
 	GetParametersView()->SetObject(Parameters);
 }
 void FTG_InstanceImpl::Tick(float DeltaTime)
@@ -626,26 +715,34 @@ FTG_ExporterUtility::FTG_ExporterUtility()
 	: Impl(MakeUnique<FTG_InstanceImpl>())
 {
 	const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-
+	
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FTG_EditorTabs::TextureExporterTabId, FOnSpawnTab::CreateRaw(this, &FTG_ExporterUtility::CreateTGExporterTab))
 		.SetDisplayName(NSLOCTEXT("TextureGraphExporter", "TabTitle", "Texture Graph Exporter"))
 		.SetTooltipText(NSLOCTEXT("TextureGraphExporter", "TooltipText", "Open the Texture Graph Exporter tab."))
 		.SetGroup(MenuStructure.GetDeveloperToolsMiscCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D"));
+
+	FSlateApplication::Get().OnPreShutdown().AddRaw(this, &FTG_ExporterUtility::Cleanup);
+	
+}
+
+void FTG_ExporterUtility::Cleanup()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		if (TGExporterTabManager.IsValid())
+		{
+			Impl->CleanupSlateReferences();
+			Impl->UnregisterTabSpawners(TGExporterTabManager);
+		}
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FTG_EditorTabs::TextureExporterTabId);
+	}
+	
+	FSlateApplication::Get().OnPreShutdown().RemoveAll(this);
 }
 
 FTG_ExporterUtility::~FTG_ExporterUtility()
 {
-	if (FSlateApplication::IsInitialized())
-	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FTG_EditorTabs::TextureExporterTabId);
-	}
-
-	if (TGExporterTabManager.IsValid())
-	{
-		Impl->UnregisterTabSpawners(TGExporterTabManager);
-		FGlobalTabmanager::Get()->UnregisterTabSpawner(FTG_EditorTabs::TextureExporterTabId);
-	}
 }
 
 TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArgs& Args)
@@ -683,7 +780,6 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 				OwningTabManager->CloseAllAreas();
 			}
 			Impl->Cleanup();
-			
 		}
 		, TGExporterTabManagerWeak
 	));
@@ -820,6 +916,23 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 				FTG_EditorTabs::OutputTabId
 			)
 		);
+
+	CommandList->MapAction(
+			FTG_ExporterCommands::Get().ShowDetails,
+			FExecuteAction::CreateStatic(
+				ToggleTabVisibility,
+				TGExportManagerWeak,
+				FTG_EditorTabs::PropertiesTabId
+			),
+			FCanExecuteAction::CreateStatic(
+				[]() { return true; }
+			),
+			FIsActionChecked::CreateStatic(
+				IsTabVisible,
+				TGExportManagerWeak,
+				FTG_EditorTabs::PropertiesTabId
+			)
+		);
 	
 	FMenuBarBuilder MenuBarBuilder(CommandList);
 	MenuBarBuilder.AddPullDownMenu(
@@ -831,6 +944,7 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 			Builder.AddMenuEntry(FTG_ExporterCommands::Get().Show3DPreviewSettings);
 			Builder.AddMenuEntry(FTG_ExporterCommands::Get().Show3DPreview);
 			Builder.AddMenuEntry(FTG_ExporterCommands::Get().ShowExportSettings);
+			Builder.AddMenuEntry(FTG_ExporterCommands::Get().ShowDetails);
 			})
 	);
 	
@@ -859,7 +973,10 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 	
 	// Tell tab-manager about the multi-box for platforms with a global menu bar
 	TGExporterTabManager->SetMenuMultiBox(MenuBarBuilder.GetMultiBox(), MenuBarWidget);
-	
+
+	TextureGraphInstance = NewObject<UTextureGraphInstance>();
+	TextureGraphInstance->Construct(FString());
+	Impl->SetTextureGraphToExport(TextureGraphInstance);
 	return NomadTab;
 }
 
@@ -873,7 +990,11 @@ void FTG_ExporterUtility::SetTextureGraphToExport(UTextureGraphBase* InTextureGr
 	}
 	else if (InTextureGraph->IsA<UTextureGraphInstance>())
 	{
-		TextureGraphInstance = Cast<UTextureGraphInstance>(InTextureGraph);
+		TextureGraphInstance = DuplicateObject(Cast<UTextureGraphInstance>(InTextureGraph), GetTransientPackage());
+		if (!InTextureGraph->Graph())
+		{
+			TextureGraphInstance->Construct(FString());
+		}
 	}
 	
 	// force open export window

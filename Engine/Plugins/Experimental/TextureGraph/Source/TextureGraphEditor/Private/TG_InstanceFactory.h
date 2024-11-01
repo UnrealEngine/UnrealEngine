@@ -12,7 +12,7 @@ class UTG_InstanceFactory : public UFactory
 	GENERATED_BODY()
 public:
 	UPROPERTY()
-	TObjectPtr<class UTextureGraph> InitialParent;
+	TObjectPtr<class UTextureGraphBase> InitialParent;
 	
 	UTG_InstanceFactory();
 	UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn);

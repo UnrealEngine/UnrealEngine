@@ -86,7 +86,7 @@ public:
 	TSharedRef<class IDetailsView>					GetDetailView() const { return DetailsView.ToSharedRef(); }
 	
 	// Widget Accessors
-	TSharedRef<class IDetailsView>					GetSettingsView() const { return SettingsView.ToSharedRef(); }
+	TSharedRef<class IDetailsView>					GetPreviewSettingsView() const { return PreviewSettingsView.ToSharedRef(); }
 
 	// Widget Accessors
 	TSharedRef<class IDetailsView>					GetOutputView() const { return OutputView.ToSharedRef(); }
@@ -259,7 +259,7 @@ private:
 	TSharedRef<SDockTab>							SpawnTab_ParameterDefaults(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_NodePreview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_Output(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab>							SpawnTab_Settings(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab>							SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_Errors(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab>							SpawnTab_TextureDetails(const FSpawnTabArgs& Args);
 
@@ -295,7 +295,7 @@ private:
 	TSharedPtr<class IDetailsView>					DetailsView;
 	
 	/** Settings View */
-	TSharedPtr<class IDetailsView>					SettingsView;
+	TSharedPtr<class IDetailsView>					PreviewSettingsView;
 
 	/** Output View */
 	TSharedPtr<class IDetailsView>					OutputView;

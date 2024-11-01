@@ -7,7 +7,6 @@
 #include "TG_GraphEvaluation.generated.h"
 class UTG_Graph;
 class UTG_Node;
-
 	
 USTRUCT()
 struct TEXTUREGRAPH_API FVarArgument
@@ -40,6 +39,47 @@ struct TStructOpsTypeTraits<FVarArgument> : public TStructOpsTypeTraitsBase2<FVa
 		WithSerializer = true,  // Enables the use of a custom Serialize method
 	};
 };
+
+struct TEXTUREGRAPH_API FTG_OutputVarMap
+{
+	struct TEXTUREGRAPH_API FOutputVarArgument
+	{
+		FTG_Var* Var;
+		FTG_Argument Argument;
+	};
+	
+	TMap<FName, FOutputVarArgument> VarArguments;
+
+	FTG_Var* GetVar(FName Name)
+	{
+		auto Element = VarArguments.Find(Name);
+		
+		if (Element)
+		{
+			return Element->Var;
+		}
+
+		return nullptr;
+	}
+
+	const FTG_Argument* GetVarArgument(FName Name)
+	{
+		auto Element = VarArguments.Find(Name);
+		
+		if (Element)
+		{
+			return &Element->Argument;
+		}
+
+		return nullptr;
+	}
+
+	void Empty()
+	{
+		VarArguments.Empty();
+	}
+};
+
 USTRUCT()
 struct TEXTUREGRAPH_API FTG_VarMap
 {
@@ -87,7 +127,7 @@ struct TEXTUREGRAPH_API FTG_EvaluationContext
 	// in and out buckets of vars passed as the arguments to the expression evaluate call
 	// For each node/expression, these are populated in the traverse/evaluate call in TG_Graph
 	FTG_VarMap			Inputs;
-	FTG_VarMap			Outputs;
+	FTG_OutputVarMap	Outputs;
 	
 	// These are the Ids of the Vars connected as Param to an upper Graph
 	// These are persistent in the scope of a graph evaluation

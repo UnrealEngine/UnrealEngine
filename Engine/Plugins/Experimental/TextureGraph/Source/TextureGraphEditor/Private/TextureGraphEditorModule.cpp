@@ -64,6 +64,8 @@ void FTextureGraphEditorModule::ShutdownModule()
 {
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.
+
+	
 	UnRegisterAllAssetTypeActions();
 	FTG_EditorCommands::Unregister();
 	FTG_ExporterCommands::Unregister();
@@ -89,11 +91,6 @@ void FTextureGraphEditorModule::ShutdownModule()
 	FTG_Style::Unregister();
 	
 	ShutdownTextureGraphEngine();
-}
-
-void FTextureGraphEditorModule::PreUnloadCallback()
-{
-	TG_Exporter.Reset();
 }
 
 void FTextureGraphEditorModule::StartTextureGraphEngine()

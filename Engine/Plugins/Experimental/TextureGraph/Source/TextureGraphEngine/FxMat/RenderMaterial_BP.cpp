@@ -25,7 +25,7 @@ TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> FMaterialInstanceStaticS
 	{
 		MISSPMap = MakeShared<FMaterialInstanceStaticSwitchPermutationMap>();
 
-		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(InMaterial);
+		TStrongObjectPtr<UMaterialInstanceConstant> MIC = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>(InMaterial));
 #if WITH_EDITOR
 		InMaterial->GetStaticParameterValues(MISSPMap->DefaultStaticParameterSet);
 		MISSPMap->DefaultKey = MISSPMap->KeyFromStaticSwitchParameters(MISSPMap->DefaultStaticParameterSet.StaticSwitchParameters);
@@ -44,12 +44,12 @@ TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> FMaterialInstanceStaticS
 
 UMaterialInterface* FMaterialInstanceStaticSwitchPermutationMap::GetRootMaterial()
 {
-	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
+	TStrongObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
 	if (MICP)
 	{
 		// Use the FIRST MIC that initiated the MISWPermutationMap as the "root Material" 
 		// in order to preserve the default values
-		return Cast<UMaterialInterface>((*MICP));
+		return Cast<UMaterialInterface>(MICP->Get());
 	}
 	return nullptr;
 }
@@ -72,10 +72,10 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 
 	int32 Key = KeyFromStaticSwitchParameters(Parameters);
 
-	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
+	TStrongObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
 	if (!MICP)
 	{
-		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(GetRootMaterial());
+		TStrongObjectPtr<UMaterialInstanceConstant> MIC = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>(GetRootMaterial()));
 #if WITH_EDITOR
 		MIC->SetParentEditorOnly(GetRootMaterial());
 		MIC->ClearParameterValuesEditorOnly();
@@ -90,7 +90,7 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 #endif
 		PermutationsMap.Add(Key, MIC);
 
-		return MIC;
+		return MIC.Get();
 	}
 	else
 	{

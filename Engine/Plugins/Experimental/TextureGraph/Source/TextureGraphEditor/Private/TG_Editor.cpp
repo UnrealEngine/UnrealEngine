@@ -108,7 +108,7 @@ void FTG_Editor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabM
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));*/
 
-	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSceneSettingsTabId, FOnSpawnTab::CreateSP(this, &FTG_Editor::SpawnTab_PreviewSettings))
+	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSceneSettingsTabId, FOnSpawnTab::CreateSP(this, &FTG_Editor::SpawnTab_PreviewSceneSettings))
 		.SetDisplayName(LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
@@ -128,7 +128,7 @@ void FTG_Editor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabM
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));*/
 
-	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FTG_Editor::SpawnTab_Settings))
+	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FTG_Editor::SpawnTab_PreviewSettings))
 		.SetDisplayName(LOCTEXT("PreviewSettingsTab", "3D Preview Settings"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
@@ -232,9 +232,9 @@ void FTG_Editor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< cla
 	SettingsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	SettingsViewArgs.bHideSelectionTip = true;
 	SettingsViewArgs.NotifyHook = this;
-	SettingsView = PropertyEditorModule.CreateDetailView(SettingsViewArgs);
+	PreviewSettingsView = PropertyEditorModule.CreateDetailView(SettingsViewArgs);
 
-	SettingsView->OnFinishedChangingProperties().AddSP(this, &FTG_Editor::OnFinishedChangingSettings);
+	PreviewSettingsView->OnFinishedChangingProperties().AddSP(this, &FTG_Editor::OnFinishedChangingSettings);
 
 	// Output details view
 	FDetailsViewArgs OutputViewArgs;
@@ -1029,10 +1029,8 @@ TSharedRef<SDockTab> FTG_Editor::SpawnTab_Find(const FSpawnTabArgs& Args)
 	return SNew(SDockTab);
 }
 
-TSharedRef<SDockTab> FTG_Editor::SpawnTab_PreviewSettings(const FSpawnTabArgs& Args)
+TSharedRef<SDockTab> FTG_Editor::SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args)
 {
-	check(Args.GetTabId() == FTG_EditorTabs::PreviewSceneSettingsTabId);
-
 	check( Args.GetTabId() == FTG_EditorTabs::PreviewSceneSettingsTabId );
 	return SAssignNew(PreviewSceneSettingsDockTab, SDockTab)
 		.Label( LOCTEXT("TG_EditorPreviewSceneSettings_TabTitle", "Preview Scene Settings") )
@@ -1140,18 +1138,18 @@ FReply FTG_Editor::OnExportClick()
 	return FReply::Handled();
 }
 
-TSharedRef<SDockTab> FTG_Editor::SpawnTab_Settings(const FSpawnTabArgs& Args)
+TSharedRef<SDockTab> FTG_Editor::SpawnTab_PreviewSettings(const FSpawnTabArgs& Args)
 {
 	check(Args.GetTabId() == FTG_EditorTabs::PreviewSettingsTabId);
 
-	TSharedPtr<SDockTab> SettingsTab = SNew(SDockTab)
+	TSharedPtr<SDockTab> PreviewSettingsTab = SNew(SDockTab)
 		[
-			SettingsView.ToSharedRef()
+			PreviewSettingsView.ToSharedRef()
 		];
 
-	GetSettingsView()->SetObject(EditedTextureGraph->GetSettings(), true);
+	GetPreviewSettingsView()->SetObject(EditedTextureGraph->GetSettings(), true);
 
-	return SettingsTab.ToSharedRef();
+	return PreviewSettingsTab.ToSharedRef();
 }
 
 TSharedRef<SDockTab> FTG_Editor::SpawnTab_Errors(const FSpawnTabArgs& Args)

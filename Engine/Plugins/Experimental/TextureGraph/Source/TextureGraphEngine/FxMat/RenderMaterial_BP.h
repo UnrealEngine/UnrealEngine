@@ -17,7 +17,7 @@ struct TEXTUREGRAPHENGINE_API FMaterialInstanceStaticSwitchPermutationMap
 {
 	int32												DefaultKey = 0;
 	FStaticParameterSet									DefaultStaticParameterSet;
-	TMap<int32, TObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
+	TMap<int32, TStrongObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
 
 	static TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> Create(UMaterialInterface* InMaterial);
 	UMaterialInterface*				GetRootMaterial();

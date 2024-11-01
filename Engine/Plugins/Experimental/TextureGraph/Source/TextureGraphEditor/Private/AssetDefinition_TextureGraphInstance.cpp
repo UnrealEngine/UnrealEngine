@@ -10,6 +10,7 @@
 #include "ToolMenus.h"
 #include "IAssetTools.h"
 #include "ToolMenuSection.h"
+#include "TG_InstanceFactory.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 
 #define LOCTEXT_NAMESPACE "UAssetDefinition_TextureGraphInstance"
@@ -50,7 +51,22 @@ namespace MenuExtension_TextureGraphInstance
 			
 		}
 	}
-
+	static void ExecuteNewTextureGraphInstance(const FToolMenuContext& InContext)
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			
+			IAssetTools::Get().CreateAssetsFrom<UTextureGraphInstance>(
+				CBContext->LoadSelectedObjects<UTextureGraphInstance>(), UTextureGraphInstance::StaticClass(), TEXT("_Inst"), [](UTextureGraphInstance* SourceObject)
+				{
+					UTG_InstanceFactory* Factory = NewObject<UTG_InstanceFactory>();
+					Factory->InitialParent = SourceObject;
+					return Factory;
+				}
+			);
+			
+		}
+	}
 	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []{ 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{
@@ -73,9 +89,21 @@ namespace MenuExtension_TextureGraphInstance
 						}
 					}
 				}));
-			}
 
-			
+				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
+					{
+						{
+							const TAttribute<FText> Label = LOCTEXT("TextureGraph_NewInstance", "Create Texture Graph Instance");
+							const TAttribute<FText> ToolTip = LOCTEXT("TextureGraph_NewInstanceTooltip", "Creates a parameterized Texture Graph Instance using this Texture Graph as a base");
+							const FSlateIcon Icon = FSlateIcon();
+							const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewTextureGraphInstance);
+							InSection.AddMenuEntry("TextureGraph_NewInstance", Label, ToolTip, Icon, UIAction);
+						}
+					}
+				}));
+			}
 		}));
 	});
 }

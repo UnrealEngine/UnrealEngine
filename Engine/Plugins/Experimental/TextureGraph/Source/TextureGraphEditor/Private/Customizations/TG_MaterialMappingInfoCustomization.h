@@ -49,14 +49,17 @@ public:
 		UTextureGraphBase* TextureGraph = Cast<UTextureGraphBase>(MixSettings->Mix());
 
 		OutComboBoxStrings.Add(MakeShared<FString>("None"));		
-		TextureGraph->Graph()->ForEachNodes(
-			[&](const UTG_Node* node, uint32 index)
+		if (TextureGraph->Graph())
 		{
-			if(UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(node->GetExpression()))
+			TextureGraph->Graph()->ForEachNodes(
+			[&](const UTG_Node* node, uint32 index)
 			{
-				OutComboBoxStrings.Add(MakeShared<FString>(OutputExpression->GetTitleName().ToString()));			
-			}
-		});
+				if(UTG_Expression_Output* OutputExpression = Cast<UTG_Expression_Output>(node->GetExpression()))
+				{
+					OutComboBoxStrings.Add(MakeShared<FString>(OutputExpression->GetTitleName().ToString()));			
+				}
+			});
+		}
 	}
 
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override

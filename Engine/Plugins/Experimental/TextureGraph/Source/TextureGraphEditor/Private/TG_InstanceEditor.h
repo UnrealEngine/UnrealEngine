@@ -3,19 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AdvancedPreviewSceneModule.h"
 #include "ITG_Editor.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EditorUndoClient.h"
 #include "Misc/NotifyHook.h"
-#include "AssetEditorViewportLayout.h"
-#include "EditorViewportTabContent.h"
-#include "IDetailsView.h"
-#include "Export/TextureExporter.h"
-
-#include "TG_Parameter.h"
-#include "EdGraph/TG_EdGraphNode.h"
-#include "STG_Palette.h"
 #include "GraphEditor.h"
 
 class UTextureGraphInstance;
@@ -34,7 +25,7 @@ struct FGraphAppearanceInfo;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTextureGraphInstanceEditor, Log, All);
 
-class FTG_InstanceEditor : public ITG_Editor, public FGCObject, public FTickableGameObject, public FEditorUndoClient, public FNotifyHook
+class FTG_InstanceEditor : public ITG_Editor, public FGCObject, public FTickableGameObject, public FEditorUndoClient
 {
 protected:
 	virtual void RefreshViewport() override;
@@ -62,9 +53,6 @@ public:
 
 	virtual											~FTG_InstanceEditor() override;
 
-	/** Post edit change notify for properties. */
-	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
-	
 	// Inherited via ITG_Editor
 	virtual FLinearColor							GetWorldCentricTabColorScale() const override;
 	virtual FName									GetToolkitFName() const override;
@@ -76,7 +64,7 @@ public:
 
 	virtual FString									GetReferencerName() const override { return TEXT("FTextureScriptEditor");}
 
-	class UMixInterface*							GetTextureGraphInterface() const override;
+	virtual class UMixInterface*					GetTextureGraphInterface() const override;
 
 	// Inherited via FTickableGameObject
 	virtual void									Tick(float DeltaTime) override;
@@ -96,14 +84,10 @@ public:
 	virtual void									OnClose() override;
 	// ~End FAssetEditorToolkit interface
 
-	// Widget Accessors
-	TSharedRef<class IDetailsView>					GetDetailView() const { return DetailsView.ToSharedRef(); }
 private:
 	//	FDateTime										SessionStartTime;
 
 private:
-	/** Property View */
-	TSharedPtr<class IDetailsView>					DetailsView;
 	
 	TUniquePtr<struct FTG_InstanceImpl>				InstanceImpl;
 	

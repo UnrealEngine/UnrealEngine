@@ -171,13 +171,13 @@ void UTG_Expression_TextureGraph::OnTextureGraphPreSave(UObject* Object, FObject
 	// every editor should check if your texture graph is dependent on the object being saved
 	UTextureGraph* GraphBeingSaved = Cast<UTextureGraph>(Object);
 	UTextureGraph* ParentGraph = GetTypedOuter<UTextureGraph>();
+
 	// if object being saved is our linked TextureGraph, 
 	// and this expression's graph is NOT the same as the graph being saved, we re-create
-	if (GraphBeingSaved && TextureGraph && 
+	if (GraphBeingSaved && TextureGraph && ParentGraph &&
 		GraphBeingSaved != ParentGraph )
 	{
 		
-		check (ParentGraph);
 		// if graph being saved is not ourself, and there is a cyclic dependency
 		bool bSameGraphs = GraphBeingSaved->GetOuter() == TextureGraph->GetOuter();
 		if (bSameGraphs || ParentGraph->IsDependentOn(GraphBeingSaved))
@@ -353,7 +353,7 @@ void UTG_Expression_TextureGraph::Evaluate(FTG_EvaluationContext* InContext)
 bool UTG_Expression_TextureGraph::Validate(MixUpdateCyclePtr Cycle)
 {
 	// if TextureGraph is already in execution list then
-	UTextureGraph* ParentGraph = CastChecked<UTextureGraph>(GetOutermostObject());
+	UTextureGraph* ParentGraph = Cast<UTextureGraph>(GetOutermostObject());
 
 	if((TextureGraph &&  Cycle->ContainsMix(TextureGraph)) ||
 		(ParentGraph && ParentGraph->HasCyclicDependency()))

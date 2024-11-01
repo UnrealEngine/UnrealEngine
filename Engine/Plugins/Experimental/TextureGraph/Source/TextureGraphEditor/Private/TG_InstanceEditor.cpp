@@ -4,11 +4,8 @@
 
 #include "TextureGraphEditorModule.h"
 #include "TextureGraph.h"
-#include "TG_EditorTabs.h"
-#include "STG_EditorViewport.h"
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "DetailsViewArgs.h"
 #include "Editor.h"
 
 #include "Framework/Application/SlateApplication.h"
@@ -20,7 +17,6 @@
 #include "Widgets/Text/STextBlock.h"
 #include <Toolkits/AssetEditorToolkit.h>
 
-#include "EdGraph/TG_EditorErrorReporter.h"
 #include "Model/Mix/MixInterface.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
@@ -47,34 +43,14 @@ void FTG_InstanceEditor::SetMesh(class UMeshComponent* InPreviewMesh, class UWor
 
 void FTG_InstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
-	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_TG_Editor", "Texture Graph Instance Editor"));
-	auto WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
-
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
-
-	InTabManager->RegisterTabSpawner(FTG_EditorTabs::PropertiesTabId, FOnSpawnTab::CreateSP(this, &FTG_InstanceEditor::SpawnTab_TG_Properties))
-		.SetDisplayName(LOCTEXT("DetailsTab", "Details"))
-		.SetGroup( WorkspaceMenuCategoryRef )
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
-	
 	InstanceImpl->RegisterTabSpawners(InTabManager);
 }
 
 void FTG_InstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	InstanceImpl->UnregisterTabSpawners(InTabManager);
-	InTabManager->UnregisterTabSpawner(FTG_EditorTabs::PropertiesTabId);
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
-}
-TSharedRef<SDockTab> FTG_InstanceEditor::SpawnTab_TG_Properties(const FSpawnTabArgs& Args)
-{
-	check(Args.GetTabId() == FTG_EditorTabs::PropertiesTabId);
-
-	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
-		[
-			DetailsView.ToSharedRef()
-		];
-	return DetailsTab.ToSharedRef();
 }
 
 void FTG_InstanceEditor::OnTextureGraphPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
@@ -93,14 +69,6 @@ void FTG_InstanceEditor::InitEditor(const EToolkitMode::Type Mode, const TShared
 		InTextureGraph->Initialize();
 	}
 	
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	DetailsViewArgs.bShowObjectLabel = false;
-	DetailsViewArgs.bHideSelectionTip = true;
-	DetailsViewArgs.NotifyHook = this;
-	DetailsViewArgs.ColumnWidth = 0.70;
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	
 	InstanceImpl = MakeUnique<FTG_InstanceImpl>();
 	InstanceImpl->Initialize();
 
@@ -109,7 +77,6 @@ void FTG_InstanceEditor::InitEditor(const EToolkitMode::Type Mode, const TShared
     
 	InstanceImpl->SetTextureGraphToExport(InTextureGraph);
 	
-	DetailsView->SetObject(TextureGraphInstance, true);
 
 // 	// Add analytics tag
 // 	if (FEngineAnalytics::IsAvailable())
@@ -125,18 +92,8 @@ FTG_InstanceEditor::FTG_InstanceEditor()
 
 FTG_InstanceEditor::~FTG_InstanceEditor()
 {
-	DetailsView.Reset();
 	InstanceImpl.Reset();
 	TextureGraphInstance = nullptr;
-}
-
-void FTG_InstanceEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
-{
-	if(PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UTextureGraphInstance, ParentTextureGraph))
-	{
-		TextureGraphInstance->SetParent(TextureGraphInstance->ParentTextureGraph);
-		InstanceImpl->SetTextureGraphToExport(TextureGraphInstance);
-	}
 }
 
 FLinearColor FTG_InstanceEditor::GetWorldCentricTabColorScale() const
@@ -164,7 +121,7 @@ void FTG_InstanceEditor::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(TextureGraphInstance);
 }
 
-class UMixInterface* FTG_InstanceEditor::GetTextureGraphInterface() const
+UMixInterface* FTG_InstanceEditor::GetTextureGraphInterface() const
 {
 	return TextureGraphInstance;
 }
