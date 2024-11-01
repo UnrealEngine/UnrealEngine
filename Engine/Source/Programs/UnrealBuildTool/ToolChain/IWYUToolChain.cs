@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			CompileEnvironment.ShadowVariableWarningLevel = WarningLevel.Off;
+			CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
 			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
 			Arguments.Add("-Wno-undefined-bool-conversion");
 			Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");

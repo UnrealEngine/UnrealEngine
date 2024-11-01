@@ -4082,7 +4082,7 @@ namespace UnrealBuildTool
 						foreach (PrecompiledHeaderInstance UnsafeTypeCastWarningInstance in SharedPCH.Instances.Where(instance => instance.Modules.First().Rules.UnsafeTypeCastWarningLevel == WarningLevel.Warning))
 						{
 							CppCompileEnvironment UpdatedCppCompileEnvironment = new CppCompileEnvironment(UnsafeTypeCastWarningInstance.CompileEnvironment);
-							UpdatedCppCompileEnvironment.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+							UpdatedCppCompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 							foreach (PrecompiledHeaderInstance UnsafeTypeCastErrorInstance in SharedPCH.Instances.Where(instance => instance.Modules.First().Rules.UnsafeTypeCastWarningLevel == WarningLevel.Error))
 							{
 								if (UEBuildModuleCPP.IsCompatibleForSharedPCH(UnsafeTypeCastErrorInstance.CompileEnvironment, UpdatedCppCompileEnvironment))
@@ -5225,10 +5225,7 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.bEnableObjCExceptions = Rules.bForceEnableObjCExceptions || Rules.bCompileAgainstEditor;
 			GlobalCompileEnvironment.DefaultWarningLevel = Rules.DefaultWarningLevel;
 			GlobalCompileEnvironment.DeprecationWarningLevel = Rules.DeprecationWarningLevel;
-			GlobalCompileEnvironment.ShadowVariableWarningLevel = Rules.CppCompileWarningSettings.ShadowVariableWarningLevel;
-			GlobalCompileEnvironment.UnsafeTypeCastWarningLevel = Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
-			GlobalCompileEnvironment.UndefinedIdentifierWarningLevel = Rules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
-			GlobalCompileEnvironment.SwitchUnhandledEnumeratorWarningLevel = Rules.CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel;
+			GlobalCompileEnvironment.CppCompileWarnings = Rules.CppCompileWarningSettings.CloneAsWriteable();
 			GlobalCompileEnvironment.bRetainFramePointers = Rules.bRetainFramePointers;
 			GlobalCompileEnvironment.bWarningsAsErrors = Rules.bWarningsAsErrors;
 			GlobalCompileEnvironment.OptimizationLevel = Rules.OptimizationLevel;

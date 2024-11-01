@@ -357,24 +357,10 @@ namespace UnrealBuildTool
 		public WarningLevel DeprecationWarningLevel = WarningLevel.Warning;
 
 		/// <summary>
-		/// Whether to warn about the use of shadow variables
+		/// The compiler warnings associacted with the compile environment.
 		/// </summary>
-		public WarningLevel ShadowVariableWarningLevel = WarningLevel.Warning;
+		public CppCompileWarnings CppCompileWarnings;
 
-		/// <summary>
-		/// How to treat unsafe implicit type cast warnings (e.g., double->float or int64->int32)
-		/// </summary>
-		public WarningLevel UnsafeTypeCastWarningLevel = WarningLevel.Off;
-
-		/// <summary>
-		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
-		/// </summary>
-		public WarningLevel UndefinedIdentifierWarningLevel = WarningLevel.Off;
-
-		/// <summary>
-		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
-		/// </summary>
-		public WarningLevel SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Off;
 
 		/// <summary>
 		/// Whether to treat all warnings as errors
@@ -755,6 +741,7 @@ namespace UnrealBuildTool
 			SharedUserIncludePaths = new HashSet<DirectoryReference>();
 			SharedSystemIncludePaths = new HashSet<DirectoryReference>();
 			ModuleInterfacePaths = new HashSet<DirectoryReference>();
+			CppCompileWarnings = new CppCompileWarnings();
 		}
 
 		/// <summary>
@@ -787,10 +774,7 @@ namespace UnrealBuildTool
 			bEnableObjCAutomaticReferenceCounting = Other.bEnableObjCAutomaticReferenceCounting;
 			DefaultWarningLevel = Other.DefaultWarningLevel;
 			DeprecationWarningLevel = Other.DeprecationWarningLevel;
-			ShadowVariableWarningLevel = Other.ShadowVariableWarningLevel;
-			UnsafeTypeCastWarningLevel = Other.UnsafeTypeCastWarningLevel;
-			SwitchUnhandledEnumeratorWarningLevel = Other.SwitchUnhandledEnumeratorWarningLevel;
-			UndefinedIdentifierWarningLevel = Other.UndefinedIdentifierWarningLevel;
+			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Other.CppCompileWarnings);
 			bWarningsAsErrors = Other.bWarningsAsErrors;
 			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;
 			StaticAnalyzerCheckers = new HashSet<string>(Other.StaticAnalyzerCheckers);

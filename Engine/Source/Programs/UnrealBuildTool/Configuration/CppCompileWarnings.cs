@@ -126,7 +126,27 @@ namespace UnrealBuildTool
 		{
 			BuildContextProvider = new BuildSystemContext(contextObject);
 			ParentCppCompileWarnings = parentCompilerWarnings;
+
 			_logger = logger;
+		}
+
+		/// <summary>
+		/// Default constructor that uses the <see cref="DefaultBuildContextProvider"/>, and uses <see cref="CppCompileEnvironment"/> default settings 
+		/// </summary>
+		public CppCompileWarnings()
+		{
+			BuildContextProvider = new BuildSystemContext(new DefaultBuildContextProvider());
+			ApplyDefaults();
+		}
+
+		/// <summary>
+		/// Creates a memberwise shallow-copy of the provided object.
+		/// </summary>
+		/// <param name="other">The instance to clone.</param>
+		/// <returns>A clone of the provided <see cref="CppCompileWarnings"/>.</returns>
+		internal static CppCompileWarnings CreateShallowCopy(CppCompileWarnings other)
+		{
+			return (CppCompileWarnings)other.MemberwiseClone();
 		}
 
 		#endregion -- Constructors --
@@ -194,12 +214,28 @@ namespace UnrealBuildTool
 			return resolvedWarning;
 		}
 
+		/// <summary>
+		/// Default settings for the target context.
+		/// </summary>
 		private void ApplyTargetDefaults()
 		{
 			_logger?.LogTrace("Applying default C++ Compiler warnings for the Target({TargetName}) context.", BuildContextProvider?._targetRulesPrivate?.Name);
 			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
 			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
 			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Error;
+			_switchUnhandledEnumeratorWarningLevelPrivate = WarningLevel.Off;
+		}
+
+		/// <summary>
+		/// Default settings for the no-arg constructor <see cref="CppCompileWarnings()"/>.
+		/// </summary>
+		/// <remarks>Defaults for the default compile environment state at <see cref="BuildSettingsVersion.V5"/> from <see cref="CppCompileEnvironment"/>.</remarks>
+		private void ApplyDefaults()
+		{
+			_logger?.LogTrace("Applying default C++ Compiler warnings for the default construction context.");
+			_shadowVariableWarningLevelPrivate = WarningLevel.Warning;
+			_unsafeTypeCastWarningLevelPrivate = WarningLevel.Off;
+			_undefinedIdentifierWarningLevelPrivate = WarningLevel.Off;
 			_switchUnhandledEnumeratorWarningLevelPrivate = WarningLevel.Off;
 		}
 

@@ -1090,13 +1090,13 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
 				// Disable shadow variable warnings
-				if (CompileEnvironment.ShadowVariableWarningLevel == WarningLevel.Off)
+				if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Off)
 				{
 					Arguments.Add("/wd4456"); // 4456 - declaration of 'LocalVariable' hides previous local declaration
 					Arguments.Add("/wd4458"); // 4458 - declaration of 'parameter' hides class member
 					Arguments.Add("/wd4459"); // 4459 - declaration of 'LocalVariable' hides global declaration
 				}
-				else if (CompileEnvironment.ShadowVariableWarningLevel == WarningLevel.Error)
+				else if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Error)
 				{
 					Arguments.Add("/we4456"); // 4456 - declaration of 'LocalVariable' hides previous local declaration
 					Arguments.Add("/we4458"); // 4458 - declaration of 'parameter' hides class member
@@ -1104,9 +1104,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (CompileEnvironment.UndefinedIdentifierWarningLevel != WarningLevel.Off && !CompileEnvironment.bPreprocessOnly)
+			if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel != WarningLevel.Off && !CompileEnvironment.bPreprocessOnly)
 			{
-				if (CompileEnvironment.UndefinedIdentifierWarningLevel == WarningLevel.Error)
+				if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error)
 				{
 					Arguments.Add("/we4668");
 				}
@@ -1116,9 +1116,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (CompileEnvironment.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
+			if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
 			{
-				if (CompileEnvironment.UndefinedIdentifierWarningLevel == WarningLevel.Error)
+				if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error)
 				{
 					Arguments.Add("/we4061");
 				}
@@ -1134,7 +1134,7 @@ namespace UnrealBuildTool
 			//@TODO: FLOATPRECISION: Consider doing the following as well:
 			//   4267: 'var' : conversion from 'size_t' to 'type', possible loss of data
 			//   4305: 'identifier' : truncation from 'type1' to 'type2'
-			WarningLevel EffectiveCastWarningLevel = (Target.Platform == UnrealTargetPlatform.Win64) ? CompileEnvironment.UnsafeTypeCastWarningLevel : WarningLevel.Off;
+			WarningLevel EffectiveCastWarningLevel = (Target.Platform == UnrealTargetPlatform.Win64) ? CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel : WarningLevel.Off;
 			if (EffectiveCastWarningLevel == WarningLevel.Error)
 			{
 				Arguments.Add("/we4244");

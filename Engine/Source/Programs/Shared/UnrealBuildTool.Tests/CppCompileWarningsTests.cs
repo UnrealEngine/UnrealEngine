@@ -18,6 +18,51 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
+		public void TestDefaultBuildSettings()
+		{
+			CppCompileWarnings defaultBuildSettings = new CppCompileWarnings();
+
+			Assert.AreEqual(WarningLevel.Warning, defaultBuildSettings.ShadowVariableWarningLevel);
+			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UndefinedIdentifierWarningLevel);
+			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UnsafeTypeCastWarningLevel);
+			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel);
+		}
+
+		[TestMethod]
+		public void TestClonedMutableReturn()
+		{
+			CppCompileWarnings defaultBuildSettings = new CppCompileWarnings();
+			defaultBuildSettings.ShadowVariableWarningLevel = WarningLevel.Error;
+			defaultBuildSettings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+			defaultBuildSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel= WarningLevel.Warning;
+
+			ReadOnlyCppCompileWarnings wrapper = new ReadOnlyCppCompileWarnings(defaultBuildSettings);
+
+			CppCompileWarnings cloned = wrapper.CloneAsWriteable();
+
+			{
+				Assert.AreEqual(defaultBuildSettings.ShadowVariableWarningLevel, cloned.ShadowVariableWarningLevel);
+				Assert.AreEqual(defaultBuildSettings.UndefinedIdentifierWarningLevel, cloned.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(defaultBuildSettings.UnsafeTypeCastWarningLevel, cloned.UnsafeTypeCastWarningLevel);
+				Assert.AreEqual(defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel, cloned.SwitchUnhandledEnumeratorWarningLevel);
+			}
+
+			// Modify and assert != to each other - the same underyling reference has not been returned
+			{
+				cloned.ShadowVariableWarningLevel = WarningLevel.Warning;
+				cloned.UndefinedIdentifierWarningLevel = WarningLevel.Error;
+				cloned.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+				cloned.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
+
+				Assert.AreNotEqual(defaultBuildSettings.ShadowVariableWarningLevel, cloned.ShadowVariableWarningLevel);
+				Assert.AreNotEqual(defaultBuildSettings.UndefinedIdentifierWarningLevel, cloned.UndefinedIdentifierWarningLevel);
+				Assert.AreNotEqual(defaultBuildSettings.UnsafeTypeCastWarningLevel, cloned.UnsafeTypeCastWarningLevel);
+				Assert.AreNotEqual(defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel, cloned.SwitchUnhandledEnumeratorWarningLevel);
+			}
+		}
+
+		[TestMethod]
 		public void TestContextBuildSettingsOverride()
 		{
 			TestBuildSettingsProvider buildContextProvider = new TestBuildSettingsProvider();

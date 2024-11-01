@@ -24,6 +24,15 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Clones the <see cref="ReadOnlyCppCompileWarnings"/> as a writeable <see cref="CppCompileWarnings"/>.
+		/// </summary>
+		/// <returns>A writeable clone of the <see cref="ReadOnlyCppCompileWarnings"/>.</returns>
+		internal CppCompileWarnings CloneAsWriteable()
+		{
+			return CppCompileWarnings.CreateShallowCopy(_inner);
+		}
+
+		/// <summary>
 		/// Accessors for fields on the inner CppCompileWarnings instance
 		/// </summary>
 		#region Read-only accessor properties

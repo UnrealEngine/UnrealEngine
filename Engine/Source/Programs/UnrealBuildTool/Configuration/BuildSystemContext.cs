@@ -14,6 +14,18 @@ namespace UnrealBuildTool
 		public BuildSettingsVersion GetBuildSettings();
 	}
 
+	/// <summary>
+	/// The default provider that will just specify the <see cref="BuildSettingsVersion.V5"/> as a default.
+	/// </summary>
+	public class DefaultBuildContextProvider : IBuildContextProvider
+	{
+		/// <inheritdoc/>
+		public BuildSettingsVersion GetBuildSettings()
+		{
+			return BuildSettingsVersion.V5;
+		}
+	}
+
 	#region -- Adapters for IBuildContextProvider -- 
 
 	internal class ModuleRulesBuildSettingsProvider : IBuildContextProvider

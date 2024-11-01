@@ -122,21 +122,21 @@ namespace UnrealBuildTool
 			else
 			{
 				// https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
-				if (CompileEnvironment.ShadowVariableWarningLevel != WarningLevel.Off)
+				if (CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel != WarningLevel.Off)
 				{
-					Arguments.Add("-Wshadow" + ((CompileEnvironment.ShadowVariableWarningLevel == WarningLevel.Error) ? "" : " -Wno-error=shadow"));
+					Arguments.Add("-Wshadow" + ((CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel == WarningLevel.Error) ? "" : " -Wno-error=shadow"));
 				}
 			}
 
 			// https://clang.llvm.org/docs/DiagnosticsReference.html#wundef
-			if (CompileEnvironment.UndefinedIdentifierWarningLevel != WarningLevel.Off)
+			if (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel != WarningLevel.Off)
 			{
-				Arguments.Add("-Wundef" + (CompileEnvironment.UndefinedIdentifierWarningLevel == WarningLevel.Error ? "" : " -Wno-error=undef"));
+				Arguments.Add("-Wundef" + (CompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel == WarningLevel.Error ? "" : " -Wno-error=undef"));
 			}
 
-			if (CompileEnvironment.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
+			if (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel != WarningLevel.Off)
 			{
-				Arguments.Add("-Wswitch-enum" + (CompileEnvironment.SwitchUnhandledEnumeratorWarningLevel == WarningLevel.Error ? "" : " -Wno-error=switch-enum"));
+				Arguments.Add("-Wswitch-enum" + (CompileEnvironment.CppCompileWarnings.SwitchUnhandledEnumeratorWarningLevel == WarningLevel.Error ? "" : " -Wno-error=switch-enum"));
 			}
 
 			// Note: This should be kept in sync with PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS in ClangPlatformCompilerPreSetup.h
@@ -149,14 +149,14 @@ namespace UnrealBuildTool
 				//"sign-conversion",	<-- too many hits right now, probably want it eventually
 			};
 
-			if (CompileEnvironment.UnsafeTypeCastWarningLevel == WarningLevel.Error)
+			if (CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel == WarningLevel.Error)
 			{
 				foreach (string Warning in UnsafeTypeCastWarningList)
 				{
 					Arguments.Add("-W" + Warning);
 				}
 			}
-			else if (CompileEnvironment.UnsafeTypeCastWarningLevel == WarningLevel.Warning)
+			else if (CompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel == WarningLevel.Warning)
 			{
 				foreach (string Warning in UnsafeTypeCastWarningList)
 				{
