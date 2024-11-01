@@ -82,8 +82,8 @@ protected:
 	TObjectPtr<UInputAction> FlyInputAction;
 
 public:
-	// Whether or not we author our movement inputs relative to whatever base we're standing on, or leave them in world space
-	UPROPERTY(BlueprintReadWrite, Category=MoverExamples)
+	// Whether or not we author our movement inputs relative to whatever base we're standing on, or leave them in world space. Only applies if standing on a base of some sort.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MoverExamples)
 	bool bUseBaseRelativeMovement = true;
 	
 	/**

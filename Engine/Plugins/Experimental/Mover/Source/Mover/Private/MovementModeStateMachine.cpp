@@ -116,7 +116,7 @@ void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bS
 	if (DesiredNextModeName != NAME_None)
 	{ 
 		const FName NextModeName          = QueuedModeTransition->GetNextModeName();
-		const bool bShouldNextModeReenter = QueuedModeTransition->ShoulReenter();
+		const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
 
 		if ((NextModeName != NAME_None) &&
 		    (NextModeName != DesiredNextModeName || bShouldReenter != bShouldNextModeReenter))
@@ -489,7 +489,7 @@ void UMovementModeStateMachine::ConstructDefaultModes()
 void UMovementModeStateMachine::AdvanceToNextMode()
 {
 	const FName NextModeName = QueuedModeTransition->GetNextModeName();
-	const bool bShouldNextModeReenter = QueuedModeTransition->ShoulReenter();
+	const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
 
 	if ((NextModeName != NAME_None && Modes.Contains(NextModeName)) &&
 		(CurrentModeName != NextModeName || bShouldNextModeReenter))
