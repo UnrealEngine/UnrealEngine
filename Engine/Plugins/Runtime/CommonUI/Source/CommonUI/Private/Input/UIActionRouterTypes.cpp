@@ -1470,6 +1470,12 @@ void FActivatableTreeRoot::ApplyLeafmostNodeConfig()
 		return;
 	}
 #endif
+	if (!CanSetInputConfigAndFocus())
+	{
+		UE_LOG(LogUIActionRouter, Log, TEXT("Didn't apply input config for leaf-most node of root node [%s] because it's not the active action domain node"), *GetNameSafe(GetWidget()));
+		return;
+	}
+
 	if (FActivatableTreeNodePtr PinnedLeafmostNode = LeafmostActiveNode.Pin())
 	{
 		GetActionRouter().SetActiveActivationMetadata(PinnedLeafmostNode->FindActivationMetadata());
@@ -1498,8 +1504,37 @@ void FActivatableTreeRoot::ApplyLeafmostNodeConfig()
 	}
 }
 
+bool FActivatableTreeRoot::IsAnActionDomainRoot() const
+{
+	for (const TPair<TObjectPtr<UCommonInputActionDomain>, UCommonUIActionRouterBase::FActionDomainSortedRootList>& Pair : GetActionRouter().ActionDomainRootNodes)
+	{
+		if (Pair.Value.Contains(SharedThis(const_cast<FActivatableTreeRoot*>(this))))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FActivatableTreeRoot::IsActiveActionDomainRoot() const
+{
+	return GetActionRouter().FindActiveActionDomainRootNode().Get() == this;
+}
+
+bool FActivatableTreeRoot::CanSetInputConfigAndFocus() const
+{
+	return !IsAnActionDomainRoot() || IsActiveActionDomainRoot();
+}
+
 void FActivatableTreeRoot::FocusLeafmostNode()
 {
+	if (!CanSetInputConfigAndFocus())
+	{
+		UE_LOG(LogUIActionRouter, Log, TEXT("%s cannot focus its leaf most node because another node has priority"), *GetNameSafe(GetWidget()));
+		return;
+	}
+
 	check(LeafmostActiveNode.IsValid());
 	if (!LeafmostActiveNode.IsValid())
 	{

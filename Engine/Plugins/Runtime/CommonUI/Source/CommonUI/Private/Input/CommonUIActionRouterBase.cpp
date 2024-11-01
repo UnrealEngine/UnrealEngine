@@ -382,25 +382,9 @@ TArray<const UWidget*> UCommonUIActionRouterBase::GatherActiveAnalogScrollRecipi
 	{
 		return ActiveRootNode->GatherScrollRecipients();
 	}
-	else
+	else if (FActivatableTreeRootPtr RootNode = FindActiveActionDomainRootNode())
 	{
-		if (const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable())
-		{
-			for (const UCommonInputActionDomain* ActionDomain : ActionDomainTable->ActionDomains)
-			{
-				if (const FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
-				{
-					for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
-					{
-						// only return the first of the root nodes that's in the sorted root list in action domain order.
-						if (RootNode->IsReceivingInput() && RootNode->DoesWidgetSupportActivationFocus())
-						{
-							return RootNode->GatherScrollRecipients();
-						}
-					}
-				}
-			}
-		}
+		return RootNode->GatherScrollRecipients();
 	}
 
 	return TArray<const UWidget*>();
@@ -774,35 +758,12 @@ void UCommonUIActionRouterBase::HandleRootNodeActivated(TWeakPtr<FActivatableTre
 		{
 			ActivatedRoot->SetCanReceiveInput(true);
 			ActivatedRoot->OnLeafmostActiveNodeChanged.BindUObject(this, &UCommonUIActionRouterBase::HandleLeafmostActiveNodeChanged);
-			
-			if (const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable())
-			{
-				// We find the first root node that is receiving input and bail early. 
-				// The action domains and root lists are sorted so we should end up with a node with a higher paint layer
-				// or we just stop at the activated root node and make sure it's leaf node is updated.
-				for (const UCommonInputActionDomain* ActionDomain : ActionDomainTable->ActionDomains)
-				{
-					if (FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
-					{
-						for (FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
-						{
-							if (RootNode->IsReceivingInput())
-							{
-								if (RootNode == ActivatedRoot && !ActiveRootNode.IsValid())
-								{
-									if (RootNode->DoesWidgetSupportActivationFocus())
-									{
-										// This will allow us to update the leaf node config on the activated root.
-										ActivatedRoot->UpdateLeafNode();
-									}
 
-									OnBoundActionsUpdated().Broadcast();
-								}
-								break;
-							}
-						}
-					}
-				}
+			if (!ActiveRootNode.IsValid() && ActivatedRoot == FindActiveActionDomainRootNode())
+			{
+				// This will allow us to update the leaf node config on the activated root.
+				ActivatedRoot->UpdateLeafNode();
+				OnBoundActionsUpdated().Broadcast();
 			}
 		}
 	}
@@ -1488,7 +1449,6 @@ void UCommonUIActionRouterBase::SetActiveUIInputConfig(const FUIInputConfig& New
 void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 {
 	// We don't want to refresh if there is an activated root node as we don't want input mode changes
-	bool bActivatedRootNodeExists = false;
 	for (const FActivatableTreeRootRef& Root : RootNodes)
 	{
 		if (Root->IsWidgetActivated())
@@ -1499,27 +1459,17 @@ void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 
 	if (const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable())
 	{
-		for (const UCommonInputActionDomain* ActionDomain : ActionDomainTable->ActionDomains)
+		if (FActivatableTreeRootPtr RootNode = FindActiveActionDomainRootNode())
 		{
-			if (FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
+			if (!RootNode->UpdateLeafmostActiveNode(RootNode))
 			{
-				for (FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
-				{
-					// only root nodes that are actively receiving input and supports widget activation focus
-					// should update leaf nodes and have input config applied. This will also update focus.
-					if (RootNode->IsReceivingInput() && RootNode->DoesWidgetSupportActivationFocus())
-					{
-						if (!RootNode->UpdateLeafmostActiveNode(RootNode))
-						{
-							RootNode->ApplyLeafmostNodeConfig();
-						}
-						return;
-					}
-				}
+				RootNode->ApplyLeafmostNodeConfig();
 			}
 		}
-
-		SetActiveUIInputConfig(FUIInputConfig(ActionDomainTable->InputMode, ActionDomainTable->MouseCaptureMode), ActionDomainTable);
+		else
+		{
+			SetActiveUIInputConfig(FUIInputConfig(ActionDomainTable->InputMode, ActionDomainTable->MouseCaptureMode), ActionDomainTable);
+		}
 	}
 }
 
@@ -1671,6 +1621,28 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 void UCommonUIActionRouterBase::SetActiveActivationMetadata(const FActivationMetadata& NewConfig)
 {
 	OnActivationMetadataChanged().Broadcast(NewConfig);
+}
+
+FActivatableTreeRootPtr UCommonUIActionRouterBase::FindActiveActionDomainRootNode() const
+{
+	if (const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable())
+	{
+		for (const UCommonInputActionDomain* ActionDomain : ActionDomainTable->ActionDomains)
+		{
+			if (const FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
+			{
+				for (const FActivatableTreeRootRef& RootNode : SortedRootList->GetRootList())
+				{
+					if (RootNode->IsReceivingInput() && RootNode->DoesWidgetSupportActivationFocus())
+					{
+						return RootNode;
+					}
+				}
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 void UCommonUIActionRouterBase::HandleActivatableWidgetRebuilding(UCommonActivatableWidget& RebuildingWidget)

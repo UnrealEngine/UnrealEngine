@@ -175,6 +175,10 @@ private:
 	FActivatableTreeNodePtr FindNodeRecursive(const FActivatableTreeNodePtr& CurrentNode, const UCommonActivatableWidget& Widget) const;
 	FActivatableTreeNodePtr FindNodeRecursive(const FActivatableTreeNodePtr& CurrentNode, const TSharedPtr<SWidget>& Widget) const;
 	void SetActiveActivationMetadata(const FActivationMetadata& NewConfig);
+
+	// Returns the top-most active root that is receiving input
+	// Action Domain's analogue to ActiveRootNode
+	FActivatableTreeRootPtr FindActiveActionDomainRootNode() const;
 	
 	void HandleActivatableWidgetRebuilding(UCommonActivatableWidget& RebuildingWidget);
 	void ProcessRebuiltWidgets();

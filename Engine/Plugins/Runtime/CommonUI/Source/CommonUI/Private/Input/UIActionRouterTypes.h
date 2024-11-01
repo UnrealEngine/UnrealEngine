@@ -201,6 +201,10 @@ public:
 
 	void ApplyLeafmostNodeConfig();
 
+	bool IsAnActionDomainRoot() const;
+	bool IsActiveActionDomainRoot() const;
+	bool CanSetInputConfigAndFocus() const;
+
 protected:
 	virtual void Init() override;
 
