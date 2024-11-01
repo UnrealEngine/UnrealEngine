@@ -3,8 +3,7 @@
 #pragma once
 
 #include "ControlFlowNode.h"
-
-template <typename OptionalType> struct TOptional;
+#include "Misc/OptionalFwd.h"
 
 class UObject;
 class FControlFlowTask_Branch;
