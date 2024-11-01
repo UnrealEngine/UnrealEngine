@@ -43,6 +43,13 @@ protected:
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGSubgraphDepthMode Mode = EPCGSubgraphDepthMode::Depth;
+
+	// In the case of recursive depth, it is possible to target the current graph (0), the parent graph (1) or other graphs upstream (2+).
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ClampMin = "0", EditCondition = "Mode == EPCGSubgraphDepthMode::RecursiveDepth", EditConditionHides, PCG_Overridable))
+	int DistanceRelativeToUpstreamGraph = 0;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == EPCGSubgraphDepthMode::RecursiveDepth", EditConditionHides))
+	bool bQuietInvalidDepthQueries = false;
 };
 
 class FPCGGetSubgraphDepthElement : public IPCGElement
