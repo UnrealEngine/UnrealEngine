@@ -1,17 +1,12 @@
 {
 	"manualInstall": true,
+	"requiresElevation": true,
 	"installCommand": {
-		"fileName": "msiexec.exe",
-		"arguments": [
-			"/i",
-			"UnrealHordeAgent.msi"
-		]
+		"fileName": "HordeAgent.exe",
+		"arguments": ["setup", "install"]
 	},
 	"uninstallCommand": {
-		"fileName": "msiexec.exe",
-		"arguments": [
-			"/x",
-			"UnrealHordeAgent.msi"
-		]
+		"fileName": "HordeAgent.exe",
+		"arguments": ["setup", "uninstall", "-UseRegistryPath=true"]
 	}
 }
