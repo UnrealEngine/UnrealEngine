@@ -68,6 +68,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("VertexColor"), LOCTEXT("VertexColor", "VertexColor"), FModeType::Advanced, NANITE_VISUALIZE_VERTEX_COLOR, true);
 		AddVisualizationMode(TEXT("MeshPaintTexture"), LOCTEXT("MeshPaintTexture", "Mesh Paint Texture"), FModeType::Advanced, NANITE_VISUALIZE_MESH_PAINT_TEXTURE, true);
 		AddVisualizationMode(TEXT("Voxels"), LOCTEXT("Voxels", "Voxels"), FModeType::Advanced, NANITE_VISUALIZE_VOXELS, false);
+		AddVisualizationMode(TEXT("Assemblies"), LOCTEXT("Assemblies", "Assemblies"), FModeType::Advanced, NANITE_VISUALIZE_ASSEMBLIES, false);
 
 		ConfigureConsoleCommand();
 

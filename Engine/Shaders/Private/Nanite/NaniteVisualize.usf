@@ -461,6 +461,21 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		{
 			Result = IntToColor(VisibleCluster.PageIndex);
 		}
+		else if (VisualizeMode == NANITE_VISUALIZE_ASSEMBLIES)
+		{
+			if (IsValidAssemblyTransformIndex(VisibleCluster.AssemblyTransformIndex))
+			{
+				Result = IntToColor(VisibleCluster.AssemblyTransformIndex) * 0.8 + 0.2;
+			}
+			else if (InstanceData.NaniteAssemblyTransformOffset != 0xFFFFFFFFu)
+			{
+				Result = float3(0.2f, 0, 0);
+			}
+			else
+			{
+				Result = float3(0.15f, 0.15f, 0.15f);
+			}
+		}
 		else if (VisualizeMode == NANITE_VISUALIZE_PRIMITIVES)
 		{
 			Result = IntToColor(InstanceData.PrimitiveId) * 0.8;
