@@ -266,19 +266,36 @@ public:
 	{
 		if constexpr (Mode == ERefCountingMode::ThreadSafe)
 		{
-			// Incrementing a reference count with relaxed ordering is always safe because no other action is taken
-			// in response to the increment, so there's nothing to order with.
-
-			AutoRTFM::OnCommit([this]
+			uint32 Refs;
+			UE_AUTORTFM_OPEN
 			{
-#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-				// We do a regular SC increment here because it maps to an _InterlockedIncrement (lock inc).
-				// The codegen for a relaxed fetch_add is actually much worse under MSVC (lock xadd).
-				++RefCount;
-#else
-				RefCount.fetch_add(1, std::memory_order_relaxed);
-#endif
-			});
+				Refs = RefCount++;
+			};
+
+			// If we are inside a transaction, a rollback must undo our refcount bump.
+			// In general, this is best handled by Release(). However, there is one case 
+			// that needs to be handled with special care. A brand-new object has a
+			// refcount of zero, and a rollback must return it to this zero-refcount state.
+			// However, calling AddRef() followed by Release() would not accomplish this;
+			// instead, it would free the object entirely! We need to guard against this,
+			// since it could lead to a double-free, so we detect the zero-reference case
+			// and special-case it.
+			if (Refs == 0)
+			{
+				UE_AUTORTFM_ONABORT(this)
+				{
+					--RefCount;
+					// The refcount is likely zero now, but leaving the object alive isn't a leak.
+					// We are restoring the object back to its initial "just-created" state.
+				};
+			}
+			else
+			{
+				UE_AUTORTFM_ONABORT(this)
+				{
+					Release();
+				};
+			}
 		}
 		else
 		{
@@ -291,26 +308,25 @@ public:
 
 	uint32 Release() const
 	{
+		checkSlow(RefCount > 0);
+
 		if constexpr (Mode == ERefCountingMode::ThreadSafe)
 		{
-			AutoRTFM::OnCommit([this]
+			UE_AUTORTFM_ONCOMMIT(this)
 			{
-				// std::memory_order_acq_rel is used here so that, if we do end up executing the destructor, it's not possible
-				// for side effects from executing the destructor end up being visible before we've determined that the 
-				// reference count is actually zero.
-
+				// std::memory_order_acq_rel is used here so that, if we do end up executing the
+				// destructor, it's not possible for side effects from executing the destructor end up
+				// being visible before we've determined that the reference count is actually zero.
 				uint32 OldCount = RefCount.fetch_sub(1, std::memory_order_acq_rel);
 				checkSlow(OldCount > 0);
 				if (OldCount == 1)
 				{
 					T::StaticDestroyObject(static_cast<const T*>(this));
 				}
-			});
+			};
 		}
 		else
 		{
-			checkSlow(RefCount > 0);
-
 			if (--RefCount == 0)
 			{
 				T::StaticDestroyObject(static_cast<const T*>(this));

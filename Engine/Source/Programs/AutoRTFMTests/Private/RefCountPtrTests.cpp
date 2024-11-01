@@ -11,18 +11,24 @@ namespace
 		RefCountedInt(int InValue) : Value(InValue) {}
 		int Value;
 	};
+
+	struct RefCountedMixinInt : public TRefCountingMixin<RefCountedMixinInt>
+	{
+		RefCountedMixinInt(int InValue) : Value(InValue) {}
+		int Value;
+	};
 }
 
-TEST_CASE("RefCountPtr.PreviouslyAllocated")
+TEMPLATE_TEST_CASE("PreviouslyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt)
 {
 	SECTION("Using new T()")
 	{
-		TRefCountPtr<RefCountedInt> Foo(new RefCountedInt(42));
+		TRefCountPtr<TestType> Foo(new TestType(42));
 
 		AutoRTFM::Commit([&]
 		{
 			// Make a copy to bump the reference count.
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Copy = Foo;
 			Copy->Value = 13;
 		});
 
@@ -32,12 +38,12 @@ TEST_CASE("RefCountPtr.PreviouslyAllocated")
 
 	SECTION("Using MakeRefCount<T>")
 	{
-		TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
+		TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 
 		AutoRTFM::Commit([&]
 		{
 			// Make a copy to bump the reference count.
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Copy = Foo;
 			Copy->Value = 13;
 		});
 
@@ -46,16 +52,16 @@ TEST_CASE("RefCountPtr.PreviouslyAllocated")
 	}
 }
 
-TEST_CASE("RefCountPtr.AbortWithPreviouslyAllocated")
+TEMPLATE_TEST_CASE("AbortWithPreviouslyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt)
 {
 	SECTION("Using new T()")
 	{
-		TRefCountPtr<RefCountedInt> Foo(new RefCountedInt(42));
+		TRefCountPtr<TestType> Foo(new TestType(42));
 
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
 			// Make a copy to bump the reference count.
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Copy = Foo;
 			Copy->Value = 13;
 
 			AutoRTFM::AbortTransaction();
@@ -67,12 +73,12 @@ TEST_CASE("RefCountPtr.AbortWithPreviouslyAllocated")
 
 	SECTION("Using MakeRefCount<T>")
 	{
-		TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
+		TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
 			// Make a copy to bump the reference count.
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Copy = Foo;
 			Copy->Value = 13;
 
 			AutoRTFM::AbortTransaction();
@@ -83,7 +89,7 @@ TEST_CASE("RefCountPtr.AbortWithPreviouslyAllocated")
 	}
 }
 
-TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
+TEMPLATE_TEST_CASE("AbortWithNewlyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt)
 {
 	int Result = 42;
 
@@ -91,7 +97,7 @@ TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
 	{
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
-			TRefCountPtr<RefCountedInt> Foo(new RefCountedInt(42));
+			TRefCountPtr<TestType> Foo(new TestType(42));
 			Result = Foo->Value;
 			AutoRTFM::AbortTransaction();
 		}));
@@ -101,8 +107,8 @@ TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
 	{
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
-			TRefCountPtr<RefCountedInt> Foo(new RefCountedInt(42));
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Foo(new TestType(42));
+			TRefCountPtr<TestType> Copy = Foo;
 			Result = Copy->Value;
 			AutoRTFM::AbortTransaction();
 		}));
@@ -112,7 +118,7 @@ TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
 	{
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
-			TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
+			TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 			Result = Foo->Value;
 			AutoRTFM::AbortTransaction();
 		}));
@@ -122,8 +128,8 @@ TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
 	{
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 		{
-			TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
-			TRefCountPtr<RefCountedInt> Copy = Foo;
+			TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
+			TRefCountPtr<TestType> Copy = Foo;
 			Result = Copy->Value;
 			AutoRTFM::AbortTransaction();
 		}));
@@ -132,9 +138,9 @@ TEST_CASE("RefCountPtr.AbortWithNewlyAllocated")
 	REQUIRE(Result == 42);
 }
 
-TEST_CASE("RefCountPtr.OnCommitCapturingRefCountPtr")
+TEMPLATE_TEST_CASE("OnCommitCapturingRefCountPtr", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt)
 {
-	TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
+	TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 
 	SECTION("Committing")
 	{
@@ -164,9 +170,9 @@ TEST_CASE("RefCountPtr.OnCommitCapturingRefCountPtr")
 	}
 }
 
-TEST_CASE("RefCountPtr.OnAbortCapturingRefCountPtr")
+TEMPLATE_TEST_CASE("OnAbortCapturingRefCountPtr", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt)
 {
-	TRefCountPtr<RefCountedInt> Foo = MakeRefCount<RefCountedInt>(42);
+	TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 
 	SECTION("Committing")
 	{
