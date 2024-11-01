@@ -3253,6 +3253,11 @@ void UGeometryCollectionComponent::OnUpdateTransform(EUpdateTransformFlags Updat
 		MarkRenderTransformDirty();
 		MarkRenderDynamicDataDirty();
 	}
+	
+	if (bForceUpdateActiveTransforms)
+	{
+		RebaseDynamicCollectionTransformsOnNewWorldTransform();
+	}
 }
 
 bool UGeometryCollectionComponent::HasAnySockets() const
