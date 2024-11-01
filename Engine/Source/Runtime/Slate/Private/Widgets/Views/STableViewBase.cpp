@@ -351,8 +351,8 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			{
 				if (ReGenerateResults.ExactNumLinesOnScreen < 1.0f)
 				{
-					// We are be observing a single row which is larger than the available visible area, so we should calculate thumb size based on that
-					const double VisibleSizeFraction = AllottedGeometry.GetLocalSize().Y / ReGenerateResults.LengthOfGeneratedItems;
+					// We are observing a single row which is larger than the available visible area, so we should calculate thumb size based on that
+					const double VisibleSizeFraction = (Orientation == Orient_Vertical ? AllottedGeometry.GetLocalSize().Y : AllottedGeometry.GetLocalSize().X) / ReGenerateResults.LengthOfGeneratedItems / NumItemLines;
 					const double ThumbSizeFraction = FMath::Min(VisibleSizeFraction, 1.0);
 					const double OffsetFraction = CurrentScrollOffset / NumItemsBeingObserved;
 					ScrollBar->SetState( OffsetFraction, ThumbSizeFraction );
