@@ -11,6 +11,13 @@
 #include "MuCO/CustomizableObject.h"
 
 
+static TAutoConsoleVariable<bool> CVarCustomizableComponentPrivateNullptr(
+	TEXT("mutable.CustomizableComponentPrivateNullptr"),
+	true,
+	TEXT("Rollback. If true, force create the private part after the serialization."),
+	ECVF_Scalability);
+
+
 UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
 {
 	// This object may get instantiated into a level, as a part of UCustomizableSkeletalComponent, so needs to be public to ensure
@@ -47,6 +54,17 @@ void UCustomizableSkeletalComponentPrivate::CreateCustomizableObjectInstanceUsag
 
 UCustomizableSkeletalComponent::UCustomizableSkeletalComponent()
 {
+}
+
+void UCustomizableSkeletalComponent::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	
+	// Somehow we got some assets serialized with Private = nullptr. Fix them.
+	if (Ar.IsLoading() && !Private && CVarCustomizableComponentPrivateNullptr.GetValueOnAnyThread())
+	{
+		Private = NewObject<UCustomizableSkeletalComponentPrivate>(this, FName("Private"), RF_Public);
+	}
 }
 
 
