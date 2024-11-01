@@ -220,6 +220,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TArray<TObjectPtr<UOptimusNodePin>> SubPins;
 
-	UPROPERTY(Transient)
 	FName DisplayName;
 };

@@ -47,8 +47,12 @@ FName Optimus::FUniqueNameGenerator::GetUniqueName(FName InName)
 
 FName Optimus::GetSanitizedNameForHlsl(FName InName)
 {
-	// Sanitize the name
 	FString Name = InName.ToString();
+
+	// Remove spaces
+	Name.ReplaceInline(TEXT(" "), TEXT(""));
+
+	// Replace other bad characters with "_" 
 	for (int32 i = 0; i < Name.Len(); ++i)
 	{
 		TCHAR& C = Name[i];
