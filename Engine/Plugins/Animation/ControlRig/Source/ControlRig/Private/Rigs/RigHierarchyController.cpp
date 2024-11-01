@@ -2395,7 +2395,7 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 	InElementToAdd->SubIndex = Hierarchy->Num(InElementToAdd->Key.Type);
 	InElementToAdd->Index = Hierarchy->Elements.Add(InElementToAdd);
 	Hierarchy->ElementsPerType[URigHierarchy::RigElementTypeToFlatIndex(InElementToAdd->GetKey().Type)].Add(InElementToAdd);
-	Hierarchy->IndexLookup.Add(InElementToAdd->Key, InElementToAdd->Index);
+	Hierarchy->ElementIndexLookup.Add(InElementToAdd->Key, InElementToAdd->Index);
 	Hierarchy->AllocateDefaultElementStorage(InElementToAdd, true);
 	Hierarchy->IncrementTopologyVersion();
 
@@ -2564,9 +2564,9 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 	const int32 NumTypeElementsRemoved = Hierarchy->ElementsPerType[URigHierarchy::RigElementTypeToFlatIndex(InElement->GetKey().Type)].Remove(InElement);
 	ensure(NumTypeElementsRemoved == 1);
 
-	const int32 NumLookupsRemoved = Hierarchy->IndexLookup.Remove(InElement->Key);
+	const int32 NumLookupsRemoved = Hierarchy->ElementIndexLookup.Remove(InElement->Key);
 	ensure(NumLookupsRemoved == 1);
-	for(TPair<FRigElementKey, int32>& Pair : Hierarchy->IndexLookup)
+	for(TPair<FRigElementKey, int32>& Pair : Hierarchy->ElementIndexLookup)
 	{
 		if(Pair.Value > InElement->Index)
 		{
@@ -2807,6 +2807,7 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 	}
 
 	const FRigElementKey OldKey = InElement->GetKey();
+	TArray<FRigComponentKey> OldComponentKeys = InElement->GetComponentKeys();
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 
@@ -2820,18 +2821,32 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 
 	{
 		// create a temp copy of the map and remove the current item's key
-		TMap<FRigElementKey, int32> TemporaryMap = Hierarchy->IndexLookup;
+		TMap<FRigElementKey, int32> TemporaryMap = Hierarchy->ElementIndexLookup;
 		TemporaryMap.Remove(OldKey);
    
-		TGuardValue<TMap<FRigElementKey, int32>> MapGuard(Hierarchy->IndexLookup, TemporaryMap);
+		TGuardValue<TMap<FRigElementKey, int32>> MapGuard(Hierarchy->ElementIndexLookup, TemporaryMap);
 		InElement->Key.Name = GetSafeNewName(InName, InElement->GetType());
 		InElement->CachedNameString.Reset();
 	}
 	
 	const FRigElementKey NewKey = InElement->GetKey();
 
-	Hierarchy->IndexLookup.Remove(OldKey);
-	Hierarchy->IndexLookup.Add(NewKey, InElement->Index);
+	Hierarchy->ElementIndexLookup.Remove(OldKey);
+	Hierarchy->ElementIndexLookup.Add(NewKey, InElement->Index);
+
+	for(const FRigComponentKey& ComponentKey : OldComponentKeys)
+	{
+		Hierarchy->ComponentIndexLookup.Remove(ComponentKey);
+	}
+	for(int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
+	{
+		FRigBaseComponent* Component = InElement->GetComponent(ComponentIndex);
+		if(ensure(Component))
+		{
+			Component->Key.ElementKey = NewKey;
+			Hierarchy->ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
+		}
+	}
 
 	// update all multi parent elements' index lookups
 	for (FRigBaseElement* Element : Hierarchy->Elements)
@@ -2935,7 +2950,7 @@ bool URigHierarchyController::ReorderElement(FRigBaseElement* InElement, int32 I
 		FRigBaseElement* Element = LocalElements[LocalIndex];
 		Hierarchy->Elements[GlobalIndex] = Element;
 		Element->Index = GlobalIndex;
-		Hierarchy->IndexLookup.FindOrAdd(Element->Key) = GlobalIndex;
+		Hierarchy->ElementIndexLookup.FindOrAdd(Element->Key) = GlobalIndex;
 	}
 
 	Notify(ERigHierarchyNotification::ElementReordered, InElement);

@@ -443,7 +443,7 @@ public:
 			}
 		}
 		
-		if(const int32* Index = IndexLookup.Find(InKey))
+		if(const int32* Index = ElementIndexLookup.Find(InKey))
 		{
 			return *Index;
 		}
@@ -718,6 +718,14 @@ public:
 	 * @return The retrieved component or nullptr.
 	 */
 	FRigBaseComponent* FindComponent(const FRigComponentKey& InKey);
+
+	/**
+	 * Returns the index of a component or INDEX_NONE
+	 * @param InComponentKey The key of the component to look up
+	 * @param bFollowRedirector If True the element key will be resolved using the element redirector
+	 * @return The index of the component
+	 */
+	int32 GetComponentIndex(const FRigComponentKey& InComponentKey, bool bFollowRedirector = true) const;
 
 	/**
 	 * Returns a component at a given index or nullptr.
@@ -4475,8 +4483,11 @@ private:
 		}
 	};
 
-	// Managed lookup from Key to Index
-	TMap<FRigElementKey, int32> IndexLookup;
+	// Managed lookup from Element Key to Index
+	TMap<FRigElementKey, int32> ElementIndexLookup;
+
+	// Managed lookup from Component Key to Index
+	TMap<FRigComponentKey, int32> ComponentIndexLookup;
 
 	TMap<FRigElementKey, FString> UserDefinedElementName;
 

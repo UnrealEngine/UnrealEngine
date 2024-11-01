@@ -233,6 +233,21 @@ FRigBaseComponent* FRigBaseElement::GetFirstComponent(const UScriptStruct* InCom
 	return nullptr;
 }
 
+TArray<FRigComponentKey> FRigBaseElement::GetComponentKeys() const
+{
+	TArray<FRigComponentKey> Keys;
+	Keys.Reserve(NumComponents());
+	for(int32 ComponentIndex = 0; ComponentIndex < NumComponents(); ComponentIndex++)
+	{
+		const FRigBaseComponent* Component = GetComponent(ComponentIndex);
+		if(ensure(Component))
+		{
+			Keys.Add(Component->GetKey());
+		}
+	}
+	return Keys;
+}
+
 
 void FRigBaseElement::InitializeFrom(const FRigBaseElement* InOther)
 {

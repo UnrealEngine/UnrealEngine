@@ -1414,8 +1414,9 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 		if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
 		{
 			// remove any missing or type-mismatching component from the list to display
-			SharedComponents.RemoveAll([Element](const FSharedComponent& SharedComponent) -> bool {
-				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
+			SharedComponents.RemoveAll([Element, Hierarchy](const FSharedComponent& SharedComponent) -> bool {
+				const FRigComponentKey ComponentKey(Element->GetKey(), SharedComponent.Handle.GetComponentName());
+				if(const FRigBaseComponent* Component = Hierarchy->FindComponent(ComponentKey))
 				{
 					return Component->GetScriptStruct() != SharedComponent.ScriptStruct;
 				}
@@ -1453,12 +1454,10 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 		TSharedPtr<FRigComponentStructProvider> StructProvider = MakeShareable(new FRigComponentStructProvider(Hierarchy));
 		for(int32 ElementIndex = 0; ElementIndex < PerElementInfos.Num(); ElementIndex++)
 		{
-			if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
+			const FRigComponentKey ComponentKey(PerElementInfos[ElementIndex].Element.GetKey(), SharedComponent.Handle.GetComponentName());
+			if(const FRigBaseComponent* Component = Hierarchy->FindComponent(ComponentKey))
 			{
-				if(const FRigBaseComponent* Component = Element->FindComponent(SharedComponent.Handle.GetComponentName()))
-				{
-					StructProvider->AddComponent(Component);
-				}
+				StructProvider->AddComponent(Component);
 			}
 		}
 
@@ -1486,12 +1485,10 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 				{
 					if(URigHierarchy* Hierarchy = PerElementInfos[ElementIndex].GetHierarchy())
 					{
-						if(const FRigBaseElement* Element = PerElementInfos[ElementIndex].GetElement<>())
+						const FRigComponentKey ComponentKey(PerElementInfos[ElementIndex].Element.GetKey(), ComponentName);
+						if(const FRigBaseComponent* Component = Hierarchy->FindComponent(ComponentKey))
 						{
-							if(const FRigBaseComponent* Component = Element->FindComponent(ComponentName))
-							{
-								Hierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
-							}
+							Hierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
 						}
 					}
 				}

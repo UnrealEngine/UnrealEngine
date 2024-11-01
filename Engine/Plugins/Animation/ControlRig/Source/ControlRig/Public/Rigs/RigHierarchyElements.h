@@ -914,6 +914,7 @@ public:
 	FRigBaseComponent* FindComponent(const FName& InName);
 	const FRigBaseComponent* GetFirstComponent(const UScriptStruct* InComponentStruct) const;
 	FRigBaseComponent* GetFirstComponent(const UScriptStruct* InComponentStruct);
+	TArray<FRigComponentKey> GetComponentKeys() const;
 
 	template<typename T>
 	const T* GetFirstComponent() const

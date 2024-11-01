@@ -119,17 +119,10 @@ bool FCachedRigComponent::UpdateCache(const FRigElementKey& InKey, const FName& 
 		{
 			if(CachedElement.UpdateCache(InKey, InHierarchy))
 			{
-				if(const FRigBaseElement* Element = CachedElement.GetElement())
+				Component = InHierarchy->FindComponent({InKey, InName});
+				if(Component)
 				{
-					Component = Element->FindComponent(InName);
-					if(Component)
-					{
-						Index = Component->GetIndexInHierarchy();
-					}
-					else
-					{
-						Invalidate();
-					}
+					Index = Component->GetIndexInHierarchy();
 				}
 				else
 				{

@@ -4613,36 +4613,33 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 		return;
 	}
 	
-	FRigElementKey Key;
-	FName ComponentName = NAME_None;
+	FRigElementKey ElementKey;
+	FRigComponentKey ComponentKey;
 	if(InSubject.Element)
 	{
-		Key = InSubject.Element->GetKey();
+		ElementKey = InSubject.Element->GetKey();
 	}
 	else if(InSubject.Component)
 	{
-		Key = InSubject.Component->GetElementKey();
-		ComponentName = InSubject.Component->GetFName();
+		ElementKey = InSubject.Component->GetElementKey();
+		ComponentKey = InSubject.Component->GetKey();
 	}
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy = InHierarchy;
 	
-	FFunctionGraphTask::CreateAndDispatchWhenReady([this, InNotif, WeakHierarchy, Key, ComponentName]()
+	FFunctionGraphTask::CreateAndDispatchWhenReady([this, InNotif, WeakHierarchy, ElementKey, ComponentKey]()
 	{
 		if(!WeakHierarchy.IsValid())
 		{
 			return;
 		}
-		if (const FRigBaseElement* Element = WeakHierarchy.Get()->Find(Key))
+		if(const FRigBaseComponent* Component = WeakHierarchy.Get()->FindComponent(ComponentKey))
 		{
-			if(ComponentName.IsNone())
-			{
-				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
-			}
-			else if(const FRigBaseComponent* Component = Element->FindComponent(ComponentName))
-			{
-				OnHierarchyModified(InNotif, WeakHierarchy.Get(), Component);
-			}
+			OnHierarchyModified(InNotif, WeakHierarchy.Get(), Component);
+		}
+		else if (const FRigBaseElement* Element = WeakHierarchy.Get()->Find(ElementKey))
+		{
+			OnHierarchyModified(InNotif, WeakHierarchy.Get(), Element);
 		}
 		
 	}, TStatId(), NULL, ENamedThreads::GameThread);
