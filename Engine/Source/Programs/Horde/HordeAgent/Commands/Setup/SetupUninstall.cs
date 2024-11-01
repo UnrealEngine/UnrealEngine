@@ -18,6 +18,10 @@ class SetupUninstallCommand : Command
 	[Description("Whether to show full stack trace on errors (true/false)")]
 	public string? ShowStackTrace { get; set; } = "false";
 	
+	[CommandLine("-UseRegistryPath=")]
+	[Description("Use uninstall string as specified in registry")]
+	public string? UseRegistryPath { get; set; } = "false";
+	
 	/// <summary>
 	/// Uninstall the agent from Windows 
 	/// </summary>
@@ -31,14 +35,17 @@ class SetupUninstallCommand : Command
 			return Task.FromResult(1);
 		}
 		
+		bool useRegistryPath = UseRegistryPath != null && UseRegistryPath.Equals("true", StringComparison.OrdinalIgnoreCase);
+		bool showStackTrace = ShowStackTrace != null && ShowStackTrace.Equals("true", StringComparison.OrdinalIgnoreCase);
+		
 		try
 		{
-			Uninstall(logger);
+			Uninstall(useRegistryPath, logger);
 		}
 		catch (InstallException e)
 		{
 			logger.LogError("Uninstall failed: {Reason}", e.Message);
-			if (ShowStackTrace != null && ShowStackTrace.Equals("true", StringComparison.OrdinalIgnoreCase))
+			if (showStackTrace)
 			{
 				throw;
 			}
@@ -50,15 +57,26 @@ class SetupUninstallCommand : Command
 	}
 	
 	[SupportedOSPlatform("windows")]
-	private static void Uninstall(ILogger logger)
+	private static void Uninstall(bool useRegistryPath, ILogger logger)
 	{
+		if (!UserSecurityUtils.IsAdministrator())
+		{
+			throw new InstallException("Administrator access is required for uninstalling");
+		}
+		
+		DirectoryReference installDir = useRegistryPath ? SetupInstallCommand.GetUninstallLocation() : new DirectoryReference(AppContext.BaseDirectory);
+		if (!SetupInstallCommand.ContainsHordeAgentExecutable(installDir))
+		{
+			throw new InstallException($"Directory to uninstall does not contain Horde agent executable");
+		}
+		
 		logger.LogInformation("Uninstalling Horde agent...");
 		InstallServiceCommand.StopAndDeleteWindowsService(logger);
 		SetupInstallCommand.RemoveFirewallPortRule(SetupInstallCommand.FirewallRuleName);
 		SetupInstallCommand.UnregisterAppForUninstall();
 		
 		// Remove directory containing agent binaries
-		logger.LogInformation("Deleting dir {AgentDir}", AppContext.BaseDirectory);
-		SetupInstallCommand.RunSelfDeleteScript(new DirectoryReference(AppContext.BaseDirectory), Environment.ProcessId);
+		logger.LogInformation("Deleting dir {AgentDir}", installDir.FullName);
+		SetupInstallCommand.RunSelfDeleteScript(installDir, Environment.ProcessId);
 	}
 }

@@ -117,9 +117,9 @@ class SetupInstallCommand : Command
 		}
 		
 		DirectoryReference.CreateDirectory(destinationDir);
-		if (!FileReference.Exists(FileReference.Combine(sourceDir, HordeAgentDll)))
+		if (!ContainsHordeAgentExecutable(sourceDir))
 		{
-			throw new InstallException($"Source directory does not contain {HordeAgentDll}");
+			throw new InstallException($"Source directory is missing either {HordeAgentDll} or {HordeAgentExe}");
 		}
 		
 		logger.LogInformation("Copying files...");
@@ -211,6 +211,13 @@ class SetupInstallCommand : Command
 		}
 	}
 	
+	internal static bool ContainsHordeAgentExecutable(DirectoryReference dir)
+	{
+		bool containsDll = FileReference.Exists(FileReference.Combine(dir, HordeAgentDll));
+		bool containsExe = FileReference.Exists(FileReference.Combine(dir, HordeAgentExe));
+		return containsDll || containsExe;
+	}
+	
 	internal static void RemoveFirewallPortRule(string name)
 	{
 		RunProcessSilently("netsh", $"advfirewall firewall delete rule name=\"{name}\"");
@@ -278,6 +285,19 @@ class SetupInstallCommand : Command
 		
 		key.DeleteSubKeyTree(appName, false);
 		return true;
+	}
+	
+	[SupportedOSPlatform("windows")]
+	public static DirectoryReference GetUninstallLocation()
+	{
+		const string RegKeyPath = $"{UninstallKeyPath}\\{UninstallAppName}";
+		using RegistryKey? key = Registry.LocalMachine.OpenSubKey(RegKeyPath, true);
+		if (key?.GetValue("InstallLocation") is string uninstallString)
+		{
+			return new DirectoryReference(uninstallString);
+		}
+		
+		throw new InstallException($"Unable to open registry key {RegKeyPath}");
 	}
 	
 	/// <summary>
