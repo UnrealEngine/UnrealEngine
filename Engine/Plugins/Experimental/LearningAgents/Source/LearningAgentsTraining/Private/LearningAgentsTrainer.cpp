@@ -200,5 +200,14 @@ FString FLearningAgentsTrainerProcessSettings::GetIntermediatePath() const
 
 FString FLearningAgentsTrainerProcessSettings::GetCustomTrainerModulePath() const
 {
+#if WITH_EDITOR
 	return CustomTrainerModulePath.Path;
+#else
+	if (NonEditorCustomTrainerModulePath.IsEmpty())
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetCustomTrainerModulePath: NonEditorCustomTrainerModulePath not set"));
+	}
+
+	return NonEditorCustomTrainerModulePath;
+#endif
 }
