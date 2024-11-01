@@ -3413,6 +3413,7 @@ public:
 				return 2.0f;
 			}
 
+			case WalkableSlope_Max:
 			default:
 			{
 				return InWalkableFloorZ;

@@ -110,6 +110,7 @@ public:
 		{
 		default:
 		case ESlateColorStylingMode::UseColor_Foreground:
+		case ESlateColorStylingMode::UseColor_UseStyle:
 			return InWidgetStyle.GetForegroundColor();
 			break;
 

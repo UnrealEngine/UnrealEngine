@@ -188,4 +188,4 @@ template <typename T>
 
 // Use this when inside type that has GetTypeHash() (no in-parameters) implemented. It makes GetTypeHash dispatch in global namespace
 template <typename T>
-[[nodiscard]] FORCEINLINE uint32 GetTypeHashHelper(const T& V) { return GetTypeHash(V); }
+[[nodiscard]] FORCEINLINE uint32 GetTypeHashHelper(const T& V) { return static_cast<uint32>(GetTypeHash(V)); }

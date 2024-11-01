@@ -116,6 +116,7 @@ inline const TCHAR* ToString(EStaticMeshAsyncProperties Value)
 			return TEXT("HiResSourceModel");
 		case EStaticMeshAsyncProperties::UseLegacyTangentScaling:
 			return TEXT("UseLegacyTangentScaling");
+		case EStaticMeshAsyncProperties::All:
 		default: 
 			check(false); 
 			return TEXT("Unknown");

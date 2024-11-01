@@ -31,6 +31,7 @@ inline bool IsSdfFontRasterizationMode(EFontRasterizationMode Mode)
 		case EFontRasterizationMode::Sdf:
 		case EFontRasterizationMode::SdfApproximation:
 			return true;
+		case EFontRasterizationMode::Bitmap:
 		default:
 			return false;
 	}

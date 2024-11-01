@@ -129,6 +129,7 @@ struct FCollisionShape
 				SetCapsule(FVector3f(Extent));
 			}
 			break;
+		case ECollisionShape::Line:
 		default:
 			ShapeType = InShapeType;
 		}
@@ -240,6 +241,7 @@ struct FCollisionShape
 					InflatedShape.SetCapsule(FMath::Max(Capsule.Radius + Inflation, 0), FMath::Max(Capsule.HalfHeight + Inflation, 0));
 				}
 				break;
+			case ECollisionShape::Line:
 			default:
 				{
 					// do not inflate for unsupported shapes
@@ -267,6 +269,7 @@ struct FCollisionShape
 			{
 				return FString::Printf(TEXT("Capsule=(Radius=%3.3f HalfHeight=%3.3f)"), Capsule.Radius, Capsule.HalfHeight);
 			}
+		case ECollisionShape::Line:
 		default:
 			{
 				return TEXT("Line");

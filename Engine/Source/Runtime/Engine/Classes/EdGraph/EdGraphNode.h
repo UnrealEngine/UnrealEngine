@@ -108,6 +108,7 @@ inline const TCHAR* const LexToString(const EEdGraphPinDirection State)
 		return TEXT("Input");
 	case EEdGraphPinDirection::EGPD_Output:
 		return TEXT("Output");
+	case EEdGraphPinDirection::EGPD_MAX:
 	default:
 		break;
 	}
