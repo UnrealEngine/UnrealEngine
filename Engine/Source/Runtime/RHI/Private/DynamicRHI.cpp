@@ -778,6 +778,7 @@ FDefaultRHIRenderQueryPool::~FDefaultRHIRenderQueryPool()
 FRHIPooledRenderQuery FDefaultRHIRenderQueryPool::AllocateQuery()
 {
 	check(IsInParallelRenderingThread());
+	UE::TScopeLock Lock(QueriesMutex);
 	if (Queries.Num() > 0)
 	{
 		return FRHIPooledRenderQuery(this, Queries.Pop());
@@ -798,7 +799,8 @@ void FDefaultRHIRenderQueryPool::ReleaseQuery(TRefCountPtr<FRHIRenderQuery>&& Qu
 {
 	check(IsInParallelRenderingThread());
 	checkf(Query.IsValid(), TEXT("Only release valid queries"));
-
+	
+	UE::TScopeLock Lock(QueriesMutex);
 	Queries.Push(MoveTemp(Query));
 	check(!Query.IsValid());
 }

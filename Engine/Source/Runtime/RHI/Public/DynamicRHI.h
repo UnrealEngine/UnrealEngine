@@ -109,6 +109,7 @@ private:
 	const ERenderQueryType QueryType;
 	uint32 AllocatedQueries = 0;
 	TArray<TRefCountPtr<FRHIRenderQuery>> Queries;
+	UE::FMutex QueriesMutex;
 };
 
 struct FRHICalcTextureSizeResult
