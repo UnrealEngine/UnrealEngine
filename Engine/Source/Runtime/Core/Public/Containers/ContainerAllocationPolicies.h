@@ -1274,7 +1274,7 @@ public:
 		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// Ensure the requested allocation will fit in the inline data area.
-			check(CurrentMax <= NumInlineElements);
+			check(NewMax <= NumInlineElements);
 			return NumInlineElements;
 		}
 
