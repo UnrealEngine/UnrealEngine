@@ -37,8 +37,50 @@ public:
 
 	// Sets up the named attributes using the provided template
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool InitializeFrom(const TObjectPtr<USkeletonTemplate> InTemplate, const TObjectPtr<USkeleton> InSkeleton);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttribute* const FindNamedAttribute(const FName AttributeName) const;
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API TObjectPtr<USkeleton> GetSkeleton() const;
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API TObjectPtr<USkeletonTemplate> GetSkeletonTemplate() const;
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttribute>& GetNamedAttributes() const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeSet>& GetNamedAttributeSets() const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeMapping>& GetNamedAttributeMappings() const;
+
+	// Returns the array containing all schema named attributes that are not currently bound
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API TArray<FSkeletonNamedAttribute> GetUnboundSchemaNamedAttributes() const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonAttributeBinding* const FindAttributeBinding(const FName BindingAttributeName) const;
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool BindAttribute(const FName BindingAttributeName, const FName TemplateAttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool UnbindTemplateNamedAttribute(const FName TemplateAttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool UnbindBindingNamedAttribute(const FName BindingAttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API void GetChildNamedAttributes(const FName BindingAttributeName, TArray<FName>& OutChildren);
+
+	// Sets
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddNamedAttributeToSet(const FName AttributeSetName, const FName AttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveNamedAttributeFromSet(const FName AttributeSetName, const FName AttributeName);
+
+	// Mappings
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttributeMapping* const FindNamedAttributeMapping(const FName AttributeMappingName) const;
 	
 protected:
+
+	FSkeletonNamedAttributeSet* FindMutableNamedAttributeSet(const FName AttributeSetName);
+	
+	int32 FindAttributeBindingIndex(const FName BindingAttributeName) const;
+
+	FSkeletonNamedAttributeMappingEntry CreateDefaultMappingEntry(const FSkeletonNamedAttributeMapping& AttributeMapping, const FSkeletonNamedAttribute& NamedAttribute);
+
 	// The skeleton template to bind
 	// We inherit everything from our parent template, allowing us to override things as needed
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -54,7 +96,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FSkeletonAttributeBinding> AttributeBindings;
 
-	// The list of attributes within this binding (includes attributes from the template and any unmapped entries from the skeleton)
+	// The list of attributes within this binding, includes all entries from the skeleton
 	UPROPERTY(VisibleAnywhere, Category = "Settings")
 	TArray<FSkeletonNamedAttribute> NamedAttributes;
 

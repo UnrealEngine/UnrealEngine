@@ -5,6 +5,9 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SkeletonTemplateFramework/SkeletonBinding.h"
+#include "SkeletonTemplateFramework/SkeletonBindingNamedAttributesEditor.h"
+#include "SkeletonTemplateFramework/SkeletonBindingNamedAttributeSetsEditor.h"
+#include "SkeletonTemplateFramework/SkeletonBindingNamedAttributeMappingsEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonBindingEditorToolkit"
@@ -137,19 +140,40 @@ FLinearColor FSkeletonBindingEditorToolkit::GetWorldCentricTabColorScale() const
 	return FLinearColor::White;
 }
 
+void FSkeletonBindingEditorToolkit::SetDetailsObject(TObjectPtr<UObject> InObject)
+{
+	if (InObject)
+	{
+		DetailsView->SetObjects(TArray{ InObject });
+	}
+	else
+	{
+		DetailsView->SetObjects(TArray<TObjectPtr<UObject>>{ SkeletonBinding });
+	}
+}
+
 TSharedRef<SDockTab> FSkeletonBindingEditorToolkit::SpawnTabAttributes(const FSpawnTabArgs& Args)
 {
-	return SNew(SDockTab);
+	return SNew(SDockTab)
+		[
+			SAssignNew(AttributeBindingsTreeView, UE::Anim::STF::SAttributeBindingsTreeView, SkeletonBinding)
+		];
 }
 
 TSharedRef<SDockTab> FSkeletonBindingEditorToolkit::SpawnTabAttributeSets(const FSpawnTabArgs& Args)
 {
-	return SNew(SDockTab);
+	return SNew(SDockTab)
+		[
+			SAssignNew(BindingSetsTreeView, UE::Anim::STF::SBindingSetsTreeView, SkeletonBinding)
+		];
 }
 
 TSharedRef<SDockTab> FSkeletonBindingEditorToolkit::SpawnTabAttributeMappings(const FSpawnTabArgs& Args)
 {
-	return SNew(SDockTab);
+	return SNew(SDockTab)
+		[
+			SAssignNew(BindingMappingsTreeView, UE::Anim::STF::SBindingMappingsTreeView, SkeletonBinding, this)
+		];
 }
 
 TSharedRef<SDockTab> FSkeletonBindingEditorToolkit::SpawnTabDetails(const FSpawnTabArgs& Args)

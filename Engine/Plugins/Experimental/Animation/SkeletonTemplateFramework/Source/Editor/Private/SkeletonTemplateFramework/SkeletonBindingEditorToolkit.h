@@ -9,12 +9,20 @@ class USkeletonBinding;
 class SDockTab;
 namespace UE::Anim::STF
 {
-	class SAttributesTreeView;
-	class SAttributeSetsTreeView;
-	class SAttributeMappingsTreeView;
+	class SAttributeBindingsTreeView;
+	class SBindingSetsTreeView;
+	class SBindingMappingsTreeView;
 }
 
-class FSkeletonBindingEditorToolkit : public FAssetEditorToolkit
+class ISkeletonBindingEditorToolkit
+{
+public:
+	virtual ~ISkeletonBindingEditorToolkit() = default;
+	
+	virtual void SetDetailsObject(TObjectPtr<UObject> InObject) = 0;
+};
+
+class FSkeletonBindingEditorToolkit : public FAssetEditorToolkit, public ISkeletonBindingEditorToolkit
 {
 public:
 	void InitEditor(const TArray<UObject*>& InObjects);
@@ -27,6 +35,9 @@ public:
 	FString GetWorldCentricTabPrefix() const override;
 	FLinearColor GetWorldCentricTabColorScale() const override;
 
+	// ISkeletonTemplateEditorToolkit
+	void SetDetailsObject(TObjectPtr<UObject> InObject) override;
+
 private:
 	TSharedRef<SDockTab> SpawnTabAttributes(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTabAttributeSets(const FSpawnTabArgs& Args);
@@ -36,4 +47,10 @@ private:
 	TObjectPtr<USkeletonBinding> SkeletonBinding;
 
 	TSharedPtr<IDetailsView> DetailsView;
+
+	TSharedPtr<UE::Anim::STF::SAttributeBindingsTreeView> AttributeBindingsTreeView;
+
+	TSharedPtr<UE::Anim::STF::SBindingSetsTreeView> BindingSetsTreeView;
+
+	TSharedPtr<UE::Anim::STF::SBindingMappingsTreeView> BindingMappingsTreeView;
 };
