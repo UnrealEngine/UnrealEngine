@@ -51,6 +51,12 @@ namespace Gauntlet
 		/// </summary>
 		public IConfigOption<UnrealAppConfig> Options;
 
+
+		/// <summary>
+		/// Unique tag for logging purposes
+		/// </summary>
+		public string Tag;
+
 		/// <summary>
 		/// Command line that this role will use
 		/// </summary>
