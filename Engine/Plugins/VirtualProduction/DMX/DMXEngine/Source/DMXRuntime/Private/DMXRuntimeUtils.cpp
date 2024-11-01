@@ -4,7 +4,7 @@
 
 #include "Library/DMXLibrary.h"
 #include "Library/DMXEntityFixturePatch.h"
-
+#include "Algo/Find.h"
 #include "Algo/MaxElement.h"
 #include "Internationalization/Regex.h"
 
@@ -156,99 +156,86 @@ FString FDMXRuntimeUtils::GenerateUniqueNameFromExisting(const TSet<FString>& In
 		InDesiredName = TEXT("New");
 	}
 
-	auto GetBaseNameLambda([](const FString InName) -> FString
+	// If the desired name is unique, just use that.
+	if (Algo::Find(InExistingNames, InDesiredName) == nullptr)
+	{
+		return InDesiredName;
+	}
+
+	// Create a unique name
+	FName UniqueName = [&InDesiredName]()
 		{
-			const FRegexPattern BaseNamePattern(TEXT("(\\w*)_\\d*"));
-			FRegexMatcher Regex(BaseNamePattern, *InName);
-			if (Regex.FindNext())
+			int32 Len = InDesiredName.Len();
+			while (Len > 0 && FChar::IsDigit(InDesiredName[Len - 1]))
 			{
-				return Regex.GetCaptureGroup(1);
+				--Len;
 			}
-			return InName;
-		});
 
-	auto GetIndexStringLambda([](const FString& InName, FString& OutIndexString) -> bool
-	{
-		const FRegexPattern IndexPattern(TEXT("\\w*_(\\d*)"));
-		FRegexMatcher Regex(IndexPattern, *InName);
-		if (Regex.FindNext())
+			int32 Number;
+			if (!LexTryParseString(Number, *InDesiredName.RightChop(Len)))
+			{
+				return FName(*InDesiredName.Left(Len));
+			}
+
+			if (Len > 0 && InDesiredName[Len - 1] == TCHAR('_'))
+			{
+				--Len;
+			}
+
+			return FName(*InDesiredName.Left(Len), Number++);
+		}();
+
+	const auto IsUniqueLambda = [MinNumDigitsInPostfix](TArray<FString> Others, const FName& InName)
 		{
-			OutIndexString = Regex.GetCaptureGroup(1);
+			const FString NameString = InName.ToString();
+
+			const FString& PlainNameString = InName.GetPlainNameString();
+			const int32 Number = InName.GetNumber();
+			const FString PossibleNameString = FString::Printf(TEXT("%s_%0*d"), *PlainNameString, MinNumDigitsInPostfix, Number);
+
+			for (const FString& Other : Others)
+			{
+				if (NameString == Other ||
+					PossibleNameString == Other)
+				{
+					return false;
+				}
+			}
+
 			return true;
-		}
-		return false;
-	});
+		};
 
-	FString DesiredName = InDesiredName;
-	DesiredName.RemoveSpacesInline();
-	const FString DesiredBaseName = GetBaseNameLambda(DesiredName);
-
-	TSet<FString> ConflictingNames;
-	ConflictingNames.Reserve(InExistingNames.Num());
-	for (const FString& OtherName : InExistingNames)
-	{
-		const FString OtherBaseName = GetBaseNameLambda(OtherName);
-		if (OtherBaseName.Equals(DesiredBaseName))
+	// Only test names that start with the plain name string to optimize for performance
+	TArray<FString> ExistingNames;
+	Algo::TransformIf(InExistingNames, ExistingNames,
+		[UniqueNameString = UniqueName.GetPlainNameString()](const FString& ExistingName)
 		{
-			ConflictingNames.Add(OtherName);
-		}
-	}
-
-	TSet<FString> ExistingIndexStrings;
-	ExistingIndexStrings.Reserve(ConflictingNames.Num());
-	for (const FString& ExistingName : ConflictingNames)
-	{
-		FString IndexString;
-		if (GetIndexStringLambda(ExistingName, IndexString))
+			return ExistingName.StartsWith(UniqueNameString);
+		},
+		[](const FString& ExistingName)
 		{
-			ExistingIndexStrings.Add(IndexString);
-		}
-	}
-
-	int32 NewIndex = 0;
-	const FString* const MaxIndexStringPtr = Algo::MaxElementBy(ExistingIndexStrings, [](const FString& IndexString)
-		{
-			int32 Index = INDEX_NONE;
-			LexTryParseString(Index, *IndexString);
-			return Index;
+			return ExistingName;
 		});
 
-	if (MaxIndexStringPtr &&
-		LexTryParseString(NewIndex, **MaxIndexStringPtr))
-	{
-		// Increment the trailing index string
-		NewIndex++;
-		FString NewIndexString = FString::FromInt(NewIndex);
-		while(NewIndexString.Len() < MinNumDigitsInPostfix)
+	// Sort in descending order to optimize for performance
+	Algo::Sort(ExistingNames, [](const FString& NameA, const FString& NameB)
 		{
-			NewIndexString = FString(TEXT("0")) + NewIndexString;
-		}
+			return NameA > NameB;
+		});
 
-		const FRegexPattern BaseNamePattern(TEXT("(\\w*)_\\d*"));
-		FRegexMatcher Regex(BaseNamePattern, *DesiredName);
+	while (!IsUniqueLambda(ExistingNames, UniqueName))
+	{
+		UniqueName.SetNumber(UniqueName.GetNumber() + 1);
+	}
 
-		const FString BaseName = Regex.FindNext() ? Regex.GetCaptureGroup(1) : DesiredName;
-		return BaseName + TEXT("_") + NewIndexString;
+	const int32 UniqueNumber = UniqueName.GetNumber();
+	if (UniqueNumber == 0)
+	{
+		return UniqueName.ToString();
 	}
 	else
 	{
-		// Use the alreay appended index
-		FString DesiredIndexString;
-		if (GetIndexStringLambda(DesiredName, DesiredIndexString) &&
-			LexTryParseString(NewIndex, *DesiredIndexString))
-		{
-			return DesiredName;
-		}
-		else
-		{
-			FString NewPostfix;
-			while (NewPostfix.Len() < MinNumDigitsInPostfix)
-			{
-				NewPostfix = NewPostfix + FString(TEXT("0"));
-			}
-
-			return DesiredName.EndsWith(TEXT("_")) ? DesiredName + NewPostfix : DesiredName + TEXT("_") + NewPostfix;
-		}
+		return FString::Printf(TEXT("%s_%0*d"), *UniqueName.GetPlainNameString(), MinNumDigitsInPostfix, UniqueName.GetNumber());
 	}
 }
 

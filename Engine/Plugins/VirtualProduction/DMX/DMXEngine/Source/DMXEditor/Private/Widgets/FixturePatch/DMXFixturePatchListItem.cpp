@@ -5,6 +5,7 @@
 #include "Algo/MinElement.h"
 #include "DMXEditor.h"
 #include "DMXFixturePatchSharedData.h"
+#include "DMXRuntimeUtils.h"
 #include "Library/DMXEntityFixturePatch.h"
 #include "Library/DMXEntityReference.h"
 #include "Library/DMXLibrary.h"
@@ -62,8 +63,11 @@ void FDMXFixturePatchListItem::SetFixturePatchName(const FString& InDesiredName,
 		const FScopedTransaction SetFixturePatchNameTransaction(LOCTEXT("SetFixturePatchNameTransaction", "Set Fixture Patch Name"));
 		FixturePatch->PreEditChange(UDMXEntityFixturePatch::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDMXEntity, Name)));
 
-		FixturePatch->SetName(InDesiredName);
-		OutNewName = FixturePatch->Name;
+		// Fixture Patches require to have a unique name to work with sequencer.
+		UDMXLibrary* DMXLibrary = FixturePatch->GetParentLibrary();
+		OutNewName = DMXLibrary ? FDMXRuntimeUtils::FindUniqueEntityName(DMXLibrary, UDMXEntityFixturePatch::StaticClass(), InDesiredName) : TEXT("Invalid Fixture Patch");
+
+		FixturePatch->SetName(OutNewName);
 
 		FixturePatch->PostEditChange();
 	}

@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Algo/MaxElement.h"
+#include "DMXRuntimeUtils.h"
 #include "GameFramework/Actor.h"
 #include "Library/DMXEntityFixturePatch.h"
 #include "Library/DMXLibrary.h"
@@ -432,7 +433,7 @@ namespace UE::RemoteControl::DMX
 				FixturePatch = UDMXEntityFixturePatch::CreateFixturePatchInLibrary(FixturePatchConstructionParams);
 				check(FixturePatch);
 
-				FixturePatch->Name = GetDesiredName();
+				FixturePatch->Name = FDMXRuntimeUtils::FindUniqueEntityName(&DMXLibrary, UDMXEntityFixturePatch::StaticClass(), GetDesiredName());
 			}
 
 			if (FixturePatch && FixtureType)
