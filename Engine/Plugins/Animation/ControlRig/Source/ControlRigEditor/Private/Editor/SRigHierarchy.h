@@ -146,7 +146,10 @@ private:
 	TWeakPtr<FControlRigEditor> ControlRigEditor;
 
 	FRigTreeDisplaySettings DisplaySettings;
-	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; } 
+	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
+
+	// struct for import hierarchy dialog (not on stack to allow non-modal dialog)
+	FRigHierarchyImportSettings ImportSettings;
 
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;

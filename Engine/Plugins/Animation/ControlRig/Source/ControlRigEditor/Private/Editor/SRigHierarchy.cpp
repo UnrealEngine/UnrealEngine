@@ -532,30 +532,29 @@ EVisibility SRigHierarchy::IsSearchbarVisible() const
 
 FReply SRigHierarchy::OnImportSkeletonClicked()
 {
-	FRigHierarchyImportSettings Settings;
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigHierarchyImportSettings::StaticStruct(), (uint8*)&Settings));
+	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
 
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
 	KismetInspector->ShowSingleStruct(StructToDisplay);
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([&Settings, this] ()
+	DialogArguments.OnOkPressed_Lambda([this] ()
 	{
-		if (Settings.Mesh != nullptr)
+		if (ImportSettings.Mesh != nullptr)
 		{
 			if(ControlRigBlueprint->IsControlRigModule())
 			{
-				//ControlRigBlueprint->SetPreviewMesh(Settings.Mesh);
-				UpdateMesh(Settings.Mesh, true);
+				UpdateMesh(ImportSettings.Mesh, true);
 			}
 			else
 			{
-				ImportHierarchy(FAssetData(Settings.Mesh));
+				ImportHierarchy(FAssetData(ImportSettings.Mesh));
 			}
 		}
 	});
-	
-	SGenericDialogWidget::OpenDialog(LOCTEXT("ControlRigHierarchyImport", "Import Hierarchy"), KismetInspector, DialogArguments, true);
+
+	constexpr bool bAsModalDialog = false;
+	SGenericDialogWidget::OpenDialog(LOCTEXT("ControlRigHierarchyImport", "Import Hierarchy"), KismetInspector, DialogArguments, bAsModalDialog);
 
 	return FReply::Handled();
 }

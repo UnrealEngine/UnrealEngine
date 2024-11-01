@@ -170,12 +170,8 @@ struct FIKRigHierarchyImportSettings
 {
 	GENERATED_BODY()
 
-	FIKRigHierarchyImportSettings()
-	: Mesh(nullptr)
-	{}
-
 	UPROPERTY(EditAnywhere, Category = "Hierachy Import")
-	TObjectPtr<USkeletalMesh> Mesh;
+	TObjectPtr<USkeletalMesh> Mesh = nullptr;
 };
 
 typedef SBaseHierarchyTreeView<FIKRigTreeElement> SIKRigSkeletonTreeView;
@@ -315,6 +311,8 @@ private:
 	void SetExpansionRecursive(TSharedPtr<FIKRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	void FillContextMenu(FMenuBuilder& MenuBuilder);
 	/** END tree view callbacks */
+
+	FIKRigHierarchyImportSettings ImportSettings;
 
 	friend SIKRigHierarchyItem;
 	friend FIKRigEditorController;

@@ -731,16 +731,15 @@ bool SIKRigHierarchy::IsSkeletonLoaded() const
 
 FReply SIKRigHierarchy::OnImportSkeletonClicked() const
 {
-	FIKRigHierarchyImportSettings Settings;
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FIKRigHierarchyImportSettings::StaticStruct(), (uint8*)&Settings));
+	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FIKRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
 
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
 	KismetInspector->ShowSingleStruct(StructToDisplay);
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([&Settings, this] ()
+	DialogArguments.OnOkPressed_Lambda([this] ()
 	{
-		if (Settings.Mesh == nullptr)
+		if (ImportSettings.Mesh == nullptr)
 		{
 			return;
 		}
@@ -751,10 +750,11 @@ FReply SIKRigHierarchy::OnImportSkeletonClicked() const
 			return;
 		}
 
-		Controller->AssetController->SetSkeletalMesh(Settings.Mesh);
+		Controller->AssetController->SetSkeletalMesh(ImportSettings.Mesh);
 	});
 
-	SGenericDialogWidget::OpenDialog(LOCTEXT("IKRigHierarchyImport", "Import Hierarchy"), KismetInspector, DialogArguments, true);
+	constexpr bool bAsModalDialog = false;
+	SGenericDialogWidget::OpenDialog(LOCTEXT("IKRigHierarchyImport", "Import Hierarchy"), KismetInspector, DialogArguments, bAsModalDialog);
 
 	return FReply::Handled();
 }
