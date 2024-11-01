@@ -123,6 +123,10 @@ class ENGINE_API URuntimeHashSetExternalStreamingObject : public URuntimeHashExt
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+	virtual void DumpStateLog(FHierarchicalLogArchive& Ar) override;
+#endif
+
 public:
 	//~ Begin UObject Interface
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

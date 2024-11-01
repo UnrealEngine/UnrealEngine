@@ -126,6 +126,53 @@ void URuntimeHashSetExternalStreamingObject::DestroyPartitionsSpatialIndex() con
 	}
 }
 
+#if WITH_EDITOR
+void URuntimeHashSetExternalStreamingObject::DumpStateLog(FHierarchicalLogArchive& Ar)
+{
+	Super::DumpStateLog(Ar);
+
+	TArray<const UWorldPartitionRuntimeCell*> StreamingCells;
+	for (const FRuntimePartitionStreamingData& StreamingData : RuntimeStreamingData)
+	{
+		auto HandleStreamingCell = [&StreamingCells](UWorldPartitionRuntimeCell* StreamingCell)
+		{
+			if (!StreamingCell->IsAlwaysLoaded() || !IsRunningCookCommandlet())
+			{
+				StreamingCells.Add(StreamingCell);
+			}
+		};
+
+		for (UWorldPartitionRuntimeCell* StreamingCell : StreamingData.SpatiallyLoadedCells)
+		{
+			HandleStreamingCell(StreamingCell);
+		}
+
+		for (UWorldPartitionRuntimeCell* StreamingCell : StreamingData.NonSpatiallyLoadedCells)
+		{
+			HandleStreamingCell(StreamingCell);
+		}
+	}
+				
+	StreamingCells.Sort([this](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B)
+	{
+		if (A.IsAlwaysLoaded() ==  B.IsAlwaysLoaded())
+		{
+			return A.GetFName().LexicalLess(B.GetFName());
+		}
+
+		return A.IsAlwaysLoaded() > B.IsAlwaysLoaded();
+	});
+
+	for (const UWorldPartitionRuntimeCell* StreamingCell : StreamingCells)
+	{
+		FHierarchicalLogArchive::FIndentScope CellIndentScope = Ar.PrintfIndent(TEXT("Content of Cell %s (%s)"), *StreamingCell->GetDebugName(), *StreamingCell->GetName());
+		StreamingCell->DumpStateLog(Ar);
+	}
+
+	Ar.Printf(TEXT(""));
+}
+#endif
+
 void URuntimeHashSetExternalStreamingObject::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 #if WITH_EDITOR
