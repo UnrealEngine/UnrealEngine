@@ -235,7 +235,11 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 			UE::TScopeLock Lock(RegisteredTypesLock);
 			if (ensure(RegisteredTypes.IsValidIndex(NewType.RegisteredTypeDefIndex)))
 			{
-				*RegisteredTypes[NewType.RegisteredTypeDefIndex] = NewType;
+				TUniquePtr<FNiagaraTypeDefinition>& TypePtr = RegisteredTypes[NewType.RegisteredTypeDefIndex];
+				if (!TypePtr->IsValid())
+				{
+					*TypePtr = NewType;
+				}
 			}
 		}
 	}
