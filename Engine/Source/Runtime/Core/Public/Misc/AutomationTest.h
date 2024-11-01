@@ -1941,9 +1941,13 @@ public:
 	CORE_API bool TestEqual(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestEqual(const TCHAR* What, FStringView Actual, FStringView Expected);
 	CORE_API bool TestEqual(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
+	CORE_API bool TestEqual(const TCHAR* What, const FText Actual, const FText Expected);
+	CORE_API bool TestEqual(const TCHAR* What, const FName Actual, const FName Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, FStringView Actual, FStringView Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
+	CORE_API bool TestNotEqual(const TCHAR* What, const FText Actual, const FText Expected);
+	CORE_API bool TestNotEqual(const TCHAR* What, const FName Actual, const FName Expected);
 
 	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
 	CORE_API bool TestEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);

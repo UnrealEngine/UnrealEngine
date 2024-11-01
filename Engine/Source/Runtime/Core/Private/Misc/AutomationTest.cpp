@@ -1915,6 +1915,28 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, FStringView Actual, FStri
 	return true;
 }
 
+bool FAutomationTestBase::TestEqual(const TCHAR* What, const FText Actual, const FText Expected)
+{
+	if (!Actual.EqualToCaseIgnored(Actual))
+	{
+		AddError(FString::Printf(TEXT("Expected '%s' to be %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
+		return false;
+	}
+
+	return true;
+}
+
+bool FAutomationTestBase::TestEqual(const TCHAR* What, const FName Actual, const FName Expected)
+{
+	if (!Actual.IsEqual(Expected))
+	{
+		AddError(FString::Printf(TEXT("Expected '%s' to be %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
+		return false;
+	}
+
+	return true;
+}
+
 bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
 {
 	bool bAreDifferent = (Actual && Expected) ? (FCString::Stricmp(Actual, Expected) != 0) : (Actual != Expected);
@@ -1966,6 +1988,28 @@ bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const double Actual, c
 		AddError(FString::Printf(TEXT("Expected '%s' to be unequal to %f, but it was %f and within tolerance %f."), What, Expected, Actual, Tolerance), 1);
 		return false;
 	}
+	return true;
+}
+
+bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const FText Actual, const FText Expected)
+{
+	if (Actual.EqualToCaseIgnored(Actual))
+	{
+		AddError(FString::Printf(TEXT("Expected '%s' to differ from %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
+		return false;
+	}
+
+	return true;
+}
+
+bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const FName Actual, const FName Expected)
+{
+	if (Actual.IsEqual(Expected))
+	{
+		AddError(FString::Printf(TEXT("Expected '%s' to differ from %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
+		return false;
+	}
+
 	return true;
 }
 
