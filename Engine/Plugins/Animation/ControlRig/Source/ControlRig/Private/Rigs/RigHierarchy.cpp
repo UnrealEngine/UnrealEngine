@@ -6009,7 +6009,10 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	}
 
 	int32 Suffix = 1;
-	while (ExistingNames.Contains(UniqueName))
+	while (ExistingNames.ContainsByPredicate([UniqueName](const FName& ExistingName) -> bool
+	{
+		return ExistingName == UniqueName.GetFName();
+	}))
 	{
 		FString BaseString = SanitizedName.GetName();
 		if (BaseString.Len() > GetMaxNameLength() - 4)
@@ -6020,7 +6023,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	}
 	
 	FRigBaseComponent* Component = ElementComponents[ComponentIndex].GetMutablePtr<FRigBaseComponent>();
-	Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName);
+	Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName.GetFName());
 	Component->Element = InElement;
 	Component->IndexInHierarchy = ComponentIndex;
 	Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
