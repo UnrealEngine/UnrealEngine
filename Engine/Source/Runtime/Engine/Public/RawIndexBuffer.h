@@ -502,7 +502,7 @@ public:
 	{
 		if (CachedNumIndices)
 		{
-			// Need to cache number of indices from the source array *before* RHICreateIndexBuffer is called
+			// Need to cache number of indices from the source array *before* RHICreateBuffer is called
 			// because it will empty the source array.
 			CachedNumIndices = Indices.Num();
 
