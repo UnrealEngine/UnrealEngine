@@ -92,7 +92,7 @@ void FAutoUnwrapUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		check(GeomCollection.IsValid());
 
 		// this is used as reference for the gutter size that is expressed in pixels for a specific resolution 
-		constexpr int32 ReferenceResolution = 4096;
+		constexpr int32 ReferenceResolution = 512;
 		constexpr bool bRecreateUVsForDegenerateIslands = true;
 
 		if (IsConnected(&FaceSelection))

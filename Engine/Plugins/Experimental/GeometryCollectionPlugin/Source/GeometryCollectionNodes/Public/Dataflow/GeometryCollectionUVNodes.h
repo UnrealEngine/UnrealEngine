@@ -59,7 +59,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
 	int32 UVChannel = 0;
 
-	/** Gutter Size in pixels for a 4096x4096 reference resolution */
+	/** Approximate space to leave between UV islands, measured in texels for 512x512 texture */
 	UPROPERTY(EditAnywhere, Category = Options)
 	int32 GutterSize = 1;
 
