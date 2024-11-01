@@ -274,6 +274,45 @@ namespace Chaos
 			);
 		}
 
+		// Solves X * A = B (or A.Multiply(X) = B) using Gaussian elimination, writing the result
+		// into X. Returns true if there is a solution, false otherwise.
+		inline bool Solve(FVec3& X, const FMatrix33& A, const FVec3& B)
+		{
+			const FReal Determinant = A.Determinant();
+			if (FMath::IsNearlyZero(Determinant))
+			{
+				return false;
+			}
+
+			// Matrix33 stores in columns...
+			const FVec3 C0 = A.GetColumn(0);
+			const FVec3 C1 = A.GetColumn(1);
+			const FVec3 C2 = A.GetColumn(2);
+
+			// All reference material represents the problem in row form. 
+			// Form the 3x4 augmented matrix
+			FVec4 R0(C0.X, C1.X, C2.X, B.X);
+			FVec4 R1(C0.Y, C1.Y, C2.Y, B.Y);
+			FVec4 R2(C0.Z, C1.Z, C2.Z, B.Z);
+
+			// Now apply row operations to reduce it to echelon form: Ones along the diagonal, and
+			// zeros in the bottom left.
+			R0 *= 1 / R0[0];  // Make (0, 0) = 1
+			R1 -= R0 * R1[0]; // Make (1, 0) = 0
+			R2 -= R0 * R2[0]; // Make (2, 0) = 0
+
+			R1 *= 1 / R1[1];  // Make (1, 1) = 1
+			R2 -= R1 * R2[1]; // Make (2, 1) = 0
+
+			R2 *= 1 / R2[2]; // Make (2, 2) = 1
+
+			// R is now in echelon form, so we can work up from the bottom to calculate result
+			X[2] = R2[3];
+			X[1] = R1[3] - R1[2] * X[2];
+			X[0] = R0[3] - (R0[1] * X[1] + R0[2] * X[2]);
+			return true;
+		}
+
 		/**
 		 * Concatenate two transforms. This returns a transform that logically applies R then L.
 		 */
@@ -296,6 +335,12 @@ namespace Chaos
 			// @todo(ccaulfield): optimize ComputeWorldSpaceInertia
 			return ComputeWorldSpaceInertia(CoMRotation, FMatrix33(I.X, I.Y, I.Z));
 		}
+
+		// Given a body with world orientation Q, world angular velocity W, local moments of inertia
+		// I, this calculates the new angular velocity it should have after integrating forwards by
+		// Dt, considering the gyroscopic torques.
+		FVec3 GetAngularVelocityAdjustedForGyroscopicTorques(
+			const FRotation3& Q, const FVec3& I, const FVec3& W, const FReal Dt);
 
 		/**
 		 * Calculate the matrix that maps a constraint position error to constraint position and rotation corrections.

@@ -263,7 +263,12 @@ namespace Chaos
 				const FReal LinearDrag = FMath::Min(FReal(1), Particle.LinearEtherDrag() * Dt);
 				const FReal AngularDrag = FMath::Min(FReal(1), Particle.AngularEtherDrag() * Dt);
 				const FVec3 V = FMath::Lerp(Particle.GetV() + DV, TargetV, LinearDrag);
-				const FVec3 W = FMath::Lerp(Particle.GetW() + DW, TargetW, AngularDrag);
+				FVec3 W = FMath::Lerp(Particle.GetW() + DW, TargetW, AngularDrag);
+
+				if (Particle.GyroscopicTorqueEnabled())
+				{
+					W = Utilities::GetAngularVelocityAdjustedForGyroscopicTorques(RCoM, Particle.I(), W, Dt);
+				}
 
 				// New position
 				const FVec3 PCoM = XCoM + V * Dt;

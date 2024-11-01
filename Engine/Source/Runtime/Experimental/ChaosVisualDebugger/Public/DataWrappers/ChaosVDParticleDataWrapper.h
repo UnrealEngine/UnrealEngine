@@ -86,6 +86,7 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 		  bInertiaConditioningEnabled(false), 
 		  GravityGroupIndex(0),
 		  bMACDEnabled(false), 
+		  bGyroscopicTorqueEnabled(false),
 		  PositionSolverIterationCount(8),
 		  VelocitySolverIterationCount(1),
 		  ProjectionSolverIterationCount(1)
@@ -103,6 +104,7 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 		bInertiaConditioningEnabled = Other.GetInertiaConditioningEnabled();
 		GravityGroupIndex = Other.GetGravityGroupIndex();
 		bMACDEnabled = Other.GetMACDEnabled();
+		bGyroscopicTorqueEnabled = Other.GetGyroscopicTorqueEnabled();
 
 		bHasValidData = true;
 	}
@@ -119,6 +121,8 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 	int32 GravityGroupIndex;
 	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
 	bool bMACDEnabled;
+	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
+	bool bGyroscopicTorqueEnabled;
 	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
 	uint8 PositionSolverIterationCount;
 	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")

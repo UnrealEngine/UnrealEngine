@@ -535,6 +535,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added support for display name in the Visual Logger
 		VisualLoggerSupportDisplayName,
 
+		// Added support for the GyroscopicTorque flag in CVD
+		GyroscopicTorquesSupportInChaosVisualDebugger,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

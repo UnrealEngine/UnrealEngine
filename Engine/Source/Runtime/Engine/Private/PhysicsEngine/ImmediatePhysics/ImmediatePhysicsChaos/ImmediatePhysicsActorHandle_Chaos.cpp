@@ -261,6 +261,7 @@ namespace ImmediatePhysics_Chaos
 					Dynamic->SetGravityEnabled(BodyInstance->bEnableGravity);
 					Dynamic->SetGravityGroupIndex(BodyInstance->GravityGroupIndex);
 					Dynamic->SetUpdateKinematicFromSimulation(BodyInstance->bUpdateKinematicFromSimulation);
+					Dynamic->SetGyroscopicTorqueEnabled(BodyInstance->bGyroscopicTorqueEnabled);
 				}
 				Dynamic->SetDisabled(true);
 			}

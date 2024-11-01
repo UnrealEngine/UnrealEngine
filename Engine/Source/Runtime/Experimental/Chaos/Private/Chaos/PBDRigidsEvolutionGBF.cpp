@@ -855,6 +855,14 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 				const FReal AngularMultiplier = FMath::Max(FReal(0), FReal(1) - AngularDrag);
 				W *= AngularMultiplier;
 
+				// Apply gyroscopic as a velocity change. This could be applied before the clamps, or after,
+				// but the user might be surprised to see an angular velocity that exceeds the clamp
+				// so do it before.
+				if (Particle.GyroscopicTorqueEnabled())
+				{
+					W = Utilities::GetAngularVelocityAdjustedForGyroscopicTorques(Particle.RCom(), Particle.I(), W, Dt);
+				}
+
 				FReal LinearSpeedSq = V.SizeSquared();
 				if (LinearSpeedSq > Particle.MaxLinearSpeedSq())
 				{

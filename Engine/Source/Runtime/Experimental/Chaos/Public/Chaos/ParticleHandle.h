@@ -1288,6 +1288,16 @@ public:
 		PBDRigidParticles->ControlFlags(ParticleIdx).SetUpdateKinematicFromSimulation(bUpdateKinematicFromSimulation);
 	}
 
+	inline bool GyroscopicTorqueEnabled() const
+	{
+		return ControlFlags().GetGyroscopicTorqueEnabled();
+	}
+
+	inline void SetGyroscopicTorqueEnabled(bool bEnabled)
+	{
+		PBDRigidParticles->ControlFlags(ParticleIdx).SetGyroscopicTorqueEnabled(bEnabled);
+	}
+
 	inline bool CCDEnabled() const
 	{
 		return ControlFlags().GetCCDEnabled();
@@ -3397,6 +3407,12 @@ public:
 	void SetUpdateKinematicFromSimulation(const bool bUpdateKinematicFromSimulation)
 	{
 		MMiscData.Modify(true, MDirtyFlags, Proxy, [bUpdateKinematicFromSimulation](auto& Data) { Data.SetUpdateKinematicFromSimulation(bUpdateKinematicFromSimulation); });
+	}
+
+	bool GyroscopicTorqueEnabled() const { return MMiscData.Read().GyroscopicTorqueEnabled(); }
+	void SetGyroscopicTorqueEnabled(const bool bGyroscopicTorqueEnabled)
+	{
+		MMiscData.Modify(true, MDirtyFlags, Proxy, [bGyroscopicTorqueEnabled](auto& Data) { Data.SetGyroscopicTorqueEnabled(bGyroscopicTorqueEnabled); });
 	}
 
 	bool OneWayInteraction() const { return MMiscData.Read().OneWayInteraction(); }

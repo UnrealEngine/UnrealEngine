@@ -2718,6 +2718,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="Physics")
 	ENGINE_API virtual bool GetUpdateKinematicFromSimulation() const;
 
+	/** Enabled/disables whether this body is affected by gyroscopic torque, mainly useful for long/thin objects that spin */
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	ENGINE_API void SetGyroscopicTorqueEnabled(bool bInGyroscopicTorqueEnabled);
+
+	/** Returns whether this component is affected by gyroscopic torque. */
+	UFUNCTION(BlueprintPure, Category = "Physics")
+	ENGINE_API virtual bool GetGyroscopicTorqueEnabled() const;
+
 	/** Sets the linear damping of this component. */
 	UFUNCTION(BlueprintCallable, Category="Physics")
 	ENGINE_API virtual void SetLinearDamping(float InDamping);

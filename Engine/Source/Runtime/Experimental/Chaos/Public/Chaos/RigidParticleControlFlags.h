@@ -33,6 +33,9 @@ namespace Chaos
 		bool GetUpdateKinematicFromSimulation() const { return Flags.bUpdateKinematicFromSimulation; }
 		FRigidParticleControlFlags& SetUpdateKinematicFromSimulation(const bool bUpdateKinematicFromSimulation) { Flags.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation; return *this; }
 
+		bool GetGyroscopicTorqueEnabled() const { return Flags.bGyroscopicTorqueEnabled; }
+		FRigidParticleControlFlags& SetGyroscopicTorqueEnabled(const bool bEnabled) { Flags.bGyroscopicTorqueEnabled = bEnabled; return *this; }
+
 		int32 GetGravityGroupIndex() const { return Flags.GravityGroupIndex; }
 		FRigidParticleControlFlags& SetGravityGroupIndex(const int32 GravityGroupIndex) 
 		{ 
@@ -81,6 +84,7 @@ namespace Chaos
 			FStorage GravityGroupIndex : 3;
 			FStorage bUpdateKinematicFromSimulation : 1;
 			FStorage bMACDEnabled : 1;
+			FStorage bGyroscopicTorqueEnabled : 1;
 			// Add new properties above this line
 			// Change FStorage typedef if we exceed the max bits
 		};

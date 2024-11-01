@@ -38,6 +38,11 @@ bool FChaosVDFRigidParticleControlFlags::Serialize(FArchive& Ar)
 		Ar << ProjectionSolverIterationCount;
 	}
 
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::GyroscopicTorquesSupportInChaosVisualDebugger)
+	{
+		Ar << bGyroscopicTorqueEnabled;
+	}
+
 	return !Ar.IsError();
 }
 

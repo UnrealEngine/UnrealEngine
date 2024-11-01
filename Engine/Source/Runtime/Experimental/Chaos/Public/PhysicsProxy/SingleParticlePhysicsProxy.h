@@ -459,6 +459,30 @@ public:
 		});
 	}
 
+	bool GyroscopicTorqueEnabled() const
+	{
+		return Read([](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->GyroscopicTorqueEnabled();
+				}
+
+				return false;
+			});
+	}
+
+	void SetGyroscopicTorqueEnabled(const bool InGyroscopicTorqueEnabled)
+	{
+		Write([InGyroscopicTorqueEnabled](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->SetGyroscopicTorqueEnabled(InGyroscopicTorqueEnabled);
+				}
+			});
+	}
+
 	bool CCDEnabled() const
 	{
 		return Read([](auto* Particle)

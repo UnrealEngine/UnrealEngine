@@ -572,6 +572,25 @@ bool UPrimitiveComponent::GetUpdateKinematicFromSimulation() const
 	return false;
 }
 
+void UPrimitiveComponent::SetGyroscopicTorqueEnabled(bool bEnable)
+{
+	FBodyInstance* BI = GetBodyInstance();
+	if (BI)
+	{
+		BI->SetGyroscopicTorqueEnabled(bEnable);
+	}
+}
+
+bool UPrimitiveComponent::GetGyroscopicTorqueEnabled() const
+{
+	FBodyInstance* BI = GetBodyInstance();
+	if (BI)
+	{
+		return BI->bGyroscopicTorqueEnabled;
+	}
+	return false;
+}
+
 void UPrimitiveComponent::SetLinearDamping(float InDamping)
 {
 	FBodyInstance* BI = GetBodyInstance();

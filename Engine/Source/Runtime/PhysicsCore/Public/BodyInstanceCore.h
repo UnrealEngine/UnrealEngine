@@ -42,6 +42,10 @@ struct FBodyInstanceCore
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category = Physics)
 	uint8 bUpdateKinematicFromSimulation : 1;
 
+	/** Enabled/disables whether this body is affected by gyroscopic torque, mainly useful for long/thin objects that spin */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Physics)
+	uint8 bGyroscopicTorqueEnabled : 1;
+
 	/** If true and is attached to a parent, the two bodies will be joined into a single rigid body. Physical settings like collision profile and body settings are determined by the root */
 	UPROPERTY(EditAnywhere,AdvancedDisplay,BlueprintReadWrite,Category = Physics,meta = (editcondition = "!bSimulatePhysics"))
 	uint8 bAutoWeld : 1;

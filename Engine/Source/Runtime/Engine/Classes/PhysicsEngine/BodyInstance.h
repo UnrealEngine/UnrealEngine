@@ -995,6 +995,8 @@ public:
 	ENGINE_API void SetGravityGroupIndex(int32 NewGravityGroupIndex);
 	/** Enables/disables whether this body, when kinematic, is updated from the simulation rather than when setting the kinematic target. */
 	ENGINE_API void SetUpdateKinematicFromSimulation(bool bUpdateKinematicFromSimulation);
+	/** Enabled/disables whether this body is affected by gyroscopic torque, mainly useful for long/thin objects that spin */
+	ENGINE_API void SetGyroscopicTorqueEnabled(bool bInGyroscopicTorqueEnabled);
 	/** Enables/disables contact modification */
 	ENGINE_API void SetContactModification(bool bNewContactModification);
 	/** Enables/disabled smoothed edge collisions */
