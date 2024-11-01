@@ -12,6 +12,7 @@
 #include "Iris/ReplicationSystem/TypedReplicationFragment.h"
 #include "Templates/UniquePtr.h"
 #include "Net/Core/NetBitArray.h"
+#include "Net/Core/PushModel/PushModelMacros.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorMacros.h"
 #include "ReplicatedTestObject.generated.h"
 
@@ -28,6 +29,7 @@ UCLASS()
 class UReplicatedTestObject : public UObject
 {
 	GENERATED_BODY()
+	REPLICATED_BASE_CLASS(UReplicatedTestObject)
 
 public:
 	// Register the fragments for this object
