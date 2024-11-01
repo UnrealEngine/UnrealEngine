@@ -26,7 +26,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ControlRig",
+			"Name": "RigVM",
 			"Enabled": true
 		}
 	],
