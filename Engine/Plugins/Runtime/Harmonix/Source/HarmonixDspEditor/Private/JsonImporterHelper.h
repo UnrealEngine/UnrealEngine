@@ -71,7 +71,7 @@ public:
 	static bool TryGetObject(TSharedPtr<FJsonValue> Field, TSharedPtr<FJsonObject>& OutObject);
 
 	// shortcut to reading a number as a bool
-	static bool TryGetBool(TSharedPtr<FJsonValue> Field, bool& OutBool, bool Defalut = false);
+	static bool TryGetBool(TSharedPtr<FJsonValue> Field, bool& OutBool, bool Default = false);
 
 	static bool TryGetString(TSharedPtr<FJsonValue> Field, FString& OutString, const FString& Default = kEmptyString);
 
