@@ -815,7 +815,7 @@ void SSpinBox<NumericType>::SetSliderExponent(const TAttribute<float>& InSliderE
 
 template <typename NumericType>
 float SSpinBox<NumericType>::GetMinDesiredWidth() const
-{ return SliderExponent.Get(); }
+{ return MinDesiredWidth.Get(); }
 
 template <typename NumericType>
 void SSpinBox<NumericType>::SetMinDesiredWidth(const TAttribute<float>& InMinDesiredWidth)
