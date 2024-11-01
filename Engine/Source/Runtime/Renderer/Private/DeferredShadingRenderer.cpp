@@ -2267,7 +2267,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 			GatherAndSortLightsTask.Wait();
 
-			if (ViewFamily.EngineShowFlags.Lighting && !ViewFamily.EngineShowFlags.PathTracing)
+			if (!ViewFamily.EngineShowFlags.PathTracing)
 			{
 				ComputeLightGridOutput = PrepareForwardLightData(GraphBuilder, true, *SortedLightSet);
 
