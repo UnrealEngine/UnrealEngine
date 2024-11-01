@@ -755,7 +755,7 @@ int GetPathTracingDebugVisualizationMode() {
 		PathTracingDebugModes.Emplace(FName(TEXT("DecalGridCount"))	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT		);
 		PathTracingDebugModes.Emplace(FName(TEXT("DecalGridAxis"))	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
 		PathTracingDebugModes.Emplace(FName(TEXT("VolumeLightCount"))	, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
-		
+		PathTracingDebugModes.Emplace(FName(TEXT("HitKind"))            , PATH_TRACER_DEBUG_VIZ_HITKIND                 );
 	}
 	FString DebugMode = CVarPathTracingDebugVisualize.GetValueOnRenderThread();
 	if (!DebugMode.IsEmpty())

@@ -233,6 +233,10 @@ PathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				Color *= abs(dot(WorldNormal, Ray.Direction));
 				return MakeResult(Color, 0.0, Z);
 			}
+			case PATH_TRACER_DEBUG_VIZ_HITKIND:
+			{
+				return MakeResult((PackedPayload.IsFrontFace() ? float3(0, 1, 0) : float3(1, 0, 0)) * abs(dot(WorldNormal, Ray.Direction)), 0.0, Z);
+			}
 		}
 
 		FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, Ray);
