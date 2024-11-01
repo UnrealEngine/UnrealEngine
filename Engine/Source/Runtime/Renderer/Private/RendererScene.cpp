@@ -5654,7 +5654,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 		if (Cmd.IsDelete())
 		{
-			DeletedPrimitiveSceneInfos.Add(Cmd.GetSceneInfo());
+			FPrimitiveSceneInfo* SceneInfo = Cmd.GetSceneInfo();
+			SceneInfo->bPendingDelete = true;
+
+			DeletedPrimitiveSceneInfos.Add(SceneInfo);
 			// Skip those that were added & removed in the same frame
 			if (!Cmd.IsAdd())
 			{
@@ -5963,6 +5966,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	const auto QueueAddStaticMeshes = [&](FPrimitiveSceneInfo* SceneInfo)
 	{
+		if (SceneInfo->bPendingDelete)
+		{
+			UE_LOG(LogRenderer, Fatal, TEXT("SceneInfo %s is marked for deletion but is being queued for static mesh updates. This is a race condition and will crash."), *SceneInfo->Proxy->GetOwnerName().ToString());
+		}
+
 		if (!SceneInfo->bPendingAddStaticMeshes)
 		{
 			SceneInfo->bPendingAddStaticMeshes = 1;
@@ -6348,7 +6356,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = Item.SceneInfo;
 			const FUpdateInstanceCommand &UpdateInstance = Item.Payload;
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
-			
+
 			QueueFlushVirtualTexture(PrimitiveSceneInfo);
 
 			// TODO: no need to do this if only the payload size changed, we only need it because the MDC stores the instance count!

@@ -669,6 +669,9 @@ private:
 	/** True if the primitive is queued to have static meshes built. */
 	bool bPendingAddStaticMeshes : 1;
 
+	/** True if the primitive is queued for deletion. */
+	bool bPendingDelete : 1 = false;
+
 	/** True if the primitive is queued to have its virtual texture flushed. */
 	bool bPendingFlushVirtualTexture : 1;
 
