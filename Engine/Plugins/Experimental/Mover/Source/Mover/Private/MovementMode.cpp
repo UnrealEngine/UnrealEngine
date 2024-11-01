@@ -46,6 +46,11 @@ void UBaseMovementMode::DoRegister(const FName ModeName)
 
 void UBaseMovementMode::DoUnregister()
 {
+	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+	{
+		Transition->DoUnregister();
+	}
+
 	OnUnregistered();
 }
 
