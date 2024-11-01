@@ -1260,3 +1260,13 @@ bool UAbilitySystemBlueprintLibrary::NotEqual_GameplayAbilitySpecHandle(const FG
 {
 	return A != B;
 }
+
+float UAbilitySystemBlueprintLibrary::Conv_ScalableFloatToFloat(const FScalableFloat& Input, float Level)
+{
+	return Input.GetValueAtLevel(Level);
+}
+
+double UAbilitySystemBlueprintLibrary::Conv_ScalableFloatToDouble(const FScalableFloat& Input, float Level)
+{
+	return static_cast<double>(Input.GetValueAtLevel(Level));
+}
