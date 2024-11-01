@@ -958,18 +958,12 @@ void FScene::RefreshRayTracingMeshCommandCache()
 
 void FScene::RefreshRayTracingInstances()
 {
-	// Re-cache all current primitives
-	FPrimitiveSceneInfo::UpdateCachedRayTracingInstances(this, Primitives);
-}
-
-void FPrimitiveSceneInfo::UpdateCachedRayTracingInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
-{
 	if (IsRayTracingEnabled())
 	{
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_UpdateCachedRayTracingInstances, FColor::Turquoise);
 		checkf(GRHISupportsMultithreadedShaderCreation, TEXT("Raytracing code needs the ability to create shaders from task threads."));
 
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
+		for (FPrimitiveSceneInfo* SceneInfo : Primitives)
 		{
 			const int32 PrimitiveIndex = SceneInfo->GetIndex();
 
@@ -979,20 +973,20 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingInstances(FScene* Scene, const T
 				const int32 RayTracingGroupId = SceneInfo->Proxy->GetRayTracingGroupId();
 				if (RayTracingGroupId != -1)
 				{
-					SceneRayTracingGroupId = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
+					SceneRayTracingGroupId = PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
 				}
 
-				check(Scene->PrimitiveRayTracingGroupIds[PrimitiveIndex] == SceneRayTracingGroupId);
+				check(PrimitiveRayTracingGroupIds[PrimitiveIndex] == SceneRayTracingGroupId);
 				check(SceneInfo->CoarseMeshStreamingHandle == SceneInfo->Proxy->GetCoarseMeshStreamingHandle());
 			}
 #endif
 
 			FRayTracingInstance CachedRayTracingInstance;
-			ERayTracingPrimitiveFlags& Flags = Scene->PrimitiveRayTracingFlags[PrimitiveIndex];
+			ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[PrimitiveIndex];
 
 			// Write flags
 			Flags = SceneInfo->Proxy->GetCachedRayTracingInstance(CachedRayTracingInstance);
-			UpdateCachedRayTracingInstance(SceneInfo, CachedRayTracingInstance, Flags);
+			FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(SceneInfo, CachedRayTracingInstance, Flags);
 		}
 	}
 }

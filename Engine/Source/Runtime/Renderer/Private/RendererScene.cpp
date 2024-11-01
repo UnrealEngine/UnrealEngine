@@ -6336,12 +6336,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 
-#if RHI_RAYTRACING
-	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> RayTracingPrimitivesToUpdate;
-	RayTracingPrimitivesToUpdate.Reserve(UpdatedInstances.Num());
-	bool bUpdateCachedRayTracingInstances = false;
-#endif
-
 	// Updating step of instance update. Note that instance IDs are not allocated at this point.
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UpdatePrimitiveInstances);
@@ -6381,8 +6375,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #if RHI_RAYTRACING
 			if (!PrimitiveSceneInfo->bPendingAddStaticMeshes)
 			{
-				RayTracingPrimitivesToUpdate.Add(PrimitiveSceneInfo);
-				bUpdateCachedRayTracingInstances = true;
+				UpdateCachedRayTracingState(PrimitiveSceneProxy);
 			}
 #endif
 
@@ -6492,13 +6485,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		FPrimitiveSceneInfo::AddToScene(this, SceneInfosWithAddToScene);
 	}
-
-#if RHI_RAYTRACING
-	if (bUpdateCachedRayTracingInstances)
-	{
-		FPrimitiveSceneInfo::UpdateCachedRayTracingInstances(this, RayTracingPrimitivesToUpdate);
-	}
-#endif
 
 	for (const FLevelCommand& Command : LevelCommands)
 	{
