@@ -19,24 +19,14 @@ struct FAnimNextGraphContextData : public FAnimNextModuleContextData
 
 	FAnimNextGraphContextData() = default;
 
-	FAnimNextGraphContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance, const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& InLatentHandles, void* InDestinationBasePtr, bool bInIsFrozen)
+	FAnimNextGraphContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance)
 		: FAnimNextModuleContextData(InModuleInstance, InInstance)
-		, LatentHandles(InLatentHandles)
-		, DestinationBasePtr(InDestinationBasePtr)
-		, bIsFrozen(bInIsFrozen)
 	{
 	}
 
 	const FAnimNextGraphInstance& GetGraphInstance() const { return static_cast<const FAnimNextGraphInstance&>(GetDataInterfaceInstance()); }
-	const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& GetLatentHandles() const { return LatentHandles; }
-	void* GetDestinationBasePtr() const { return DestinationBasePtr; }
-	bool IsFrozen() const { return bIsFrozen; }
 
 private:
-	TConstArrayView<UE::AnimNext::FLatentPropertyHandle> LatentHandles;
-	void* DestinationBasePtr = nullptr;
-	bool bIsFrozen = false;
-
 	friend struct FAnimNextGraphInstance;
 	friend struct FAnimNextExecuteContext;
 };

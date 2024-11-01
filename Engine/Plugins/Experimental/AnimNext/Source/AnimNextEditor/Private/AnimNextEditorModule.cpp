@@ -45,6 +45,7 @@
 #include "DataInterface/AnimNextDataInterface.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Logging/MessageLog.h"
+#include "Graph/AnimNextEdGraphCustomization.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Variables/SVariablesView.h"
 #include "Variables/VariableOverrideCommands.h"
@@ -118,6 +119,11 @@ void FAnimNextEditorModule::StartupModule()
 					return MakeShared<FAnimNextEdGraphNodeCustomization>(InWorkspaceEditor);
 				}));
 
+			InDetailsView->RegisterInstancedCustomPropertyLayout(UAnimNextEdGraph::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+				{
+					return MakeShared<FAnimNextEdGraphCustomization>();
+				}));
+		
 			TArray<UScriptStruct*> StructsToCustomize = {
 				TBaseStructure<FVector>::Get(),
 				TBaseStructure<FVector2D>::Get(),

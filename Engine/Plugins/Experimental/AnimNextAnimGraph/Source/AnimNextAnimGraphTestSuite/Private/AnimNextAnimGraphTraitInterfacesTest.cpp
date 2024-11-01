@@ -520,6 +520,7 @@ bool FAnimationAnimNextRuntimeTest_IHierarchy::RunTest(const FString& InParamete
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
+		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -588,6 +589,7 @@ bool FAnimationAnimNextRuntimeTest_IHierarchy::RunTest(const FString& InParamete
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_IHierarchy -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph
@@ -733,6 +735,7 @@ bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
+		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -786,6 +789,7 @@ bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_IUpdate -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph
@@ -874,6 +878,7 @@ bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameter
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
+		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -928,6 +933,7 @@ bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameter
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_IEvaluate -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph
@@ -1011,6 +1017,7 @@ bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InPa
 		// Write our graph
 		TArray<uint8> GraphSharedDataArchiveBuffer;
 		TArray<TObjectPtr<UObject>> GraphReferencedObjects;
+		TArray<FSoftObjectPath> GraphReferencedSoftObjects;
 		{
 			FTraitWriter TraitWriter;
 
@@ -1064,6 +1071,7 @@ bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InPa
 			AddErrorIfFalse(TraitWriter.GetErrorState() == FTraitWriter::EErrorState::None, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Failed to write traits");
 			GraphSharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
 			GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+			GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
 		}
 
 		// Read our graph

@@ -8,6 +8,7 @@
 #include "EdGraphUtilities.h"
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditorModule.h"
+#include "PropertyEditorModule.h"
 #include "TraitStackEditor.h"
 #include "UncookedOnlyUtils.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
@@ -21,6 +22,8 @@
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariablesEditor.h"
 #include "Graph/TraitEditorTabSummoner.h"
+#include "Traits/AnimNextCallFunctionSharedDataDetails.h"
+#include "Traits/CallFunction.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
@@ -40,6 +43,11 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			GetMutableDefault<UAnimNextAnimGraphSettings>());
 
 		FPublicVariablesImpl::Register();
+
+		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FAnimNextCallFunctionSharedData::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionSharedDataDetails>(); }));
 
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 
@@ -102,7 +110,13 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 				WorkspaceEditorModule.UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextAnimationGraphOutlinerData::StaticStruct()->GetFName()));
 			}
 		}
-		
+
+		if(FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			PropertyModule.UnregisterCustomClassLayout("AnimNextCallFunctionSharedData");
+		}
+
 		IModularFeatures::Get().UnregisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());
 		TraitStackEditor.Reset();
 

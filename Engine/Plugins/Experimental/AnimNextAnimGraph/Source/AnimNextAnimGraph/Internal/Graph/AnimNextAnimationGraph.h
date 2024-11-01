@@ -140,6 +140,11 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> GraphReferencedObjects;
 
+	// This is a list of all referenced soft objects in the graph shared data
+	// Used to serialize the soft objects correctly as we dont use FArchiveUObject
+	UPROPERTY()
+	TArray<FSoftObjectPath> GraphReferencedSoftObjects;
+
 	// The entry point that this graph defaults to using
 	UPROPERTY(EditAnywhere, Category = "Graph")
 	FName DefaultEntryPoint = FRigUnit_AnimNextGraphRoot::DefaultEntryPoint;

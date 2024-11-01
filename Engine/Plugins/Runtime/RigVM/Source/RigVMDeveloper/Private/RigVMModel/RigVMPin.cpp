@@ -726,16 +726,6 @@ bool URigVMPin::ShouldOnlyShowSubPins() const
 	{
 		if(const URigVMNode* Node = GetNode())
 		{
-			if(IsStruct())
-			{
-				// Never show sub-pins for custom import/export text as we cant do memberwise manipulations in the graph via text
-				// This change is to allow things like FUniversalObjectLocator (with its native text serialization) to be used on RigVM pins.
-				if((GetScriptStruct()->StructFlags & (STRUCT_ExportTextItemNative | STRUCT_ImportTextItemNative)) != 0)
-				{
-					return false;
-				}
-			}
-
 			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
 			{
 				if(const UScriptStruct* Struct = UnitNode->GetScriptStruct())
@@ -772,15 +762,6 @@ bool URigVMPin::ShouldHideSubPins() const
 	{
 		if(const URigVMNode* Node = GetNode())
 		{
-			if(IsStruct())
-			{
-				// Hide sub-pins for custom import/export text as we cant do memberwise manipulations in the graph via text
-				if((GetScriptStruct()->StructFlags & (STRUCT_ExportTextItemNative | STRUCT_ImportTextItemNative)) != 0)
-				{
-					return true;
-				}
-			}
-
 			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
 			{
 				if(const UScriptStruct* Struct = UnitNode->GetScriptStruct())
@@ -850,11 +831,6 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 					ElementDefaultValue = TEXT("\"") + ElementDefaultValue + TEXT("\"");
 				}
 
-				// if default value is empty, VM may believe that the array is smaller than # of sub-pins 
-				// since VM determines the array size by counting the number of element default values.
-				// see URigVMCompiler::FindOrAddRegister() for how pin default values are put into VM memory
-				ensure(!ElementDefaultValue.IsEmpty());
-
 				ElementDefaultValues.Add(ElementDefaultValue);
 			}
 			if (ElementDefaultValues.Num() == 0)
@@ -870,40 +846,48 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 	{
 		static const FString EmptyStructDefaultValue = TEXT("()");
 		
-		// for trait pins, there are cases where a pin is not created for a property (see ShouldCreatePinForProperty())
-		// so we store the value of that property in the default value of the struct pin containing that property
-		// as a result, to retrieve the default value we need to combine the default value on the struct pin, with additional overrides in the available sub pins
-		if (SubPins.Num() > 0 || IsTraitPin())
+		if((GetScriptStruct()->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) != 0)
 		{
-			FString FinalDefaultValue = DefaultValue;
-			
-			// root trait pin store their default value in a separate property bag so that
-			// things like soft object ptr can be used and tracked in a uproperty
-			if (IsTraitPin() && IsRootPin())
+			// If the struct has a native import/export, then its default value must be used verbatim (subpins are not displayed)
+			return DefaultValue;
+		}
+		else
+		{
+			// for trait pins, there are cases where a pin is not created for a property (see ShouldCreatePinForProperty())
+			// so we store the value of that property in the default value of the struct pin containing that property
+			// as a result, to retrieve the default value we need to combine the default value on the struct pin, with additional overrides in the available sub pins
+			if (SubPins.Num() > 0 || IsTraitPin())
 			{
-				FRigVMTraitDefaultValueStruct* DefaultValueStructPtr = GetNode()->TraitDefaultValues.Find(GetName());
-				if (ensure(DefaultValueStructPtr))
+				FString FinalDefaultValue = DefaultValue;
+				
+				// root trait pin store their default value in a separate property bag so that
+				// things like soft object ptr can be used and tracked in a uproperty
+				if (IsTraitPin() && IsRootPin())
 				{
-					FinalDefaultValue = DefaultValueStructPtr->GetValue();
+					FRigVMTraitDefaultValueStruct* DefaultValueStructPtr = GetNode()->TraitDefaultValues.Find(GetName());
+					if (ensure(DefaultValueStructPtr))
+					{
+						FinalDefaultValue = DefaultValueStructPtr->GetValue();
+					}
 				}
+
+				for (const URigVMPin* SubPin : SubPins)
+				{
+					FString MemberDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
+					if (SubPin->IsStringType() && !MemberDefaultValue.IsEmpty())
+					{
+						MemberDefaultValue = TEXT("\"") + MemberDefaultValue + TEXT("\"");
+					}
+					else if (MemberDefaultValue.IsEmpty() || MemberDefaultValue == TEXT("()"))
+					{
+						continue;
+					}
+
+					URigVMController::OverrideDefaultValueMember(SubPin->GetName(), MemberDefaultValue, FinalDefaultValue);
+				}
+
+				return !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyStructDefaultValue;
 			}
-
-			for (const URigVMPin* SubPin : SubPins)
-			{
-				FString MemberDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
-				if (SubPin->IsStringType() && !MemberDefaultValue.IsEmpty())
-				{
-					MemberDefaultValue = TEXT("\"") + MemberDefaultValue + TEXT("\"");
-				}
-				else if (MemberDefaultValue.IsEmpty() || MemberDefaultValue == TEXT("()"))
-				{
-					continue;
-				}
-
-				URigVMController::OverrideDefaultValueMember(SubPin->GetName(), MemberDefaultValue, FinalDefaultValue);
-			}
-
-			return !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyStructDefaultValue;
 		}
 
 		// special case certain pin types to adapt their values from
@@ -1057,8 +1041,9 @@ bool URigVMPin::IsValidDefaultValue(const FString& InDefaultValue) const
 			FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
 			{
 				// force logging to the error pipe for error detection
-				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity()); 
-				ScriptStruct->ImportText(*Value, TempStructBuffer.GetData(), nullptr, PPF_None, &ErrorPipe, ScriptStruct->GetName()); 
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+				// Note we use PPF_UseDeprecatedProperties as if a deprecated property is encountered this call will otherwise fail via the ErrorPipe
+				ScriptStruct->ImportText(*Value, TempStructBuffer.GetData(), nullptr, PPF_UseDeprecatedProperties, &ErrorPipe, ScriptStruct->GetName()); 
 			}
 
 			ScriptStruct->DestroyStruct(TempStructBuffer.GetData());
