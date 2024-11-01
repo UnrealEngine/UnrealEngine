@@ -47,7 +47,7 @@ class FILEUTILITIES_API FZipArchiveWriter
 	{
 		if (Size)
 		{
-			void* Dst = &Buffer[Buffer.AddUninitialized(Size)];
+			void* Dst = &Buffer[Buffer.AddUninitialized(IntCastChecked<int32>(Size))];
 			FMemory::Memcpy(Dst, Src, Size);
 		}
 	}
