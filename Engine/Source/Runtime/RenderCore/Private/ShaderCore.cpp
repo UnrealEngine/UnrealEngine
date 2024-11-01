@@ -4195,6 +4195,14 @@ FStringView FShaderCompileJob::GetFinalSourceView() const
 	}
 }
 
+void FShaderCompileJob::AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation) const
+{
+	OutDiagnostics += FString::Printf(
+		TEXT("%sJob [%d/%d]: %s (PermutationId=%d)\n"),
+		Indentation == nullptr ? TEXT("") : Indentation, InJobIndex + 1, InNumJobs, *Input.GenerateShaderName(), Key.PermutationId
+	);
+}
+
 FShaderPipelineCompileJob::FShaderPipelineCompileJob(int32 NumStages)
 	: FShaderCommonCompileJob(Type, 0u, 0u, EShaderCompileJobPriority::Num)
 {
@@ -4266,5 +4274,19 @@ void FShaderPipelineCompileJob::AppendDebugName(FStringBuilderBase& OutName) con
 	{
 		StageJobs[Index]->AppendDebugName(OutName);
 		OutName << TEXT("\n");
+	}
+}
+
+void FShaderPipelineCompileJob::AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation) const
+{
+	FString NewIndentation = Indentation == nullptr ? TEXT("") : Indentation;
+	OutDiagnostics += FString::Printf(
+		TEXT("%sPipeline Job [%d/%d] (PermutationId=%d):\n"),
+		*NewIndentation, InJobIndex + 1, InNumJobs, Key.PermutationId
+	);
+	NewIndentation += TEXT("  ");
+	for (int32 StageJobIndex = 0; StageJobIndex < StageJobs.Num(); ++StageJobIndex)
+	{
+		StageJobs[StageJobIndex]->AppendDiagnostics(OutDiagnostics, StageJobIndex, StageJobs.Num(), *NewIndentation);
 	}
 }

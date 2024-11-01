@@ -43,6 +43,13 @@ static FAutoConsoleVariableRef CVarShaderCompilerMemoryLimit(
 	TEXT("By default 0, effectively disabling the limitation. If this is non-zero, it must be greater than or equal to 1024 since shader compilation must be granted at least 1024 MiB of memory in total."),
 	ECVF_ReadOnly);
 
+int32 GShaderWorkerStateChangeHeartbeat = 15 * 60;
+static TAutoConsoleVariable<int32> CVarShaderWorkerStateChangeHeartbeat(
+	TEXT("r.ShaderCompiler.WorkerHeartbeat"),
+	GShaderWorkerStateChangeHeartbeat,
+	TEXT("Number of seconds until an unchanged state of compile workers will dump their state to diagnose hung shader compile jobs. Default is 15 * 60 seconds."),
+	ECVF_Default);
+
 extern bool GShaderCompilerDumpWorkerDiagnostics;
 
 // Configuration to retry shader compile through workers after a worker has been abandoned
@@ -155,13 +162,38 @@ struct FShaderCompileWorkerInfo
 };
 
 FShaderCompileThreadRunnableBase::FShaderCompileThreadRunnableBase(FShaderCompilingManager* InManager)
-	: Manager(InManager)
+	: WorkerStateHash(0)
+	, WorkerStateChangeTimestamp(-1.0)
+	, Manager(InManager)
 	, Thread(nullptr)
 	, MinPriorityIndex(0)
 	, MaxPriorityIndex(NumShaderCompileJobPriorities - 1)
 	, bForceFinish(false)
 {
 }
+
+bool FShaderCompileThreadRunnableBase::WorkerStateHeartbeat(uint64 InWorkerStateHash)
+{
+	// Reset worker state hash if it has changed or requested to reset (value of 0)
+	const double CurrentTimestamp = FPlatformTime::Seconds();
+	if (InWorkerStateHash == 0 || InWorkerStateHash != WorkerStateHash || WorkerStateChangeTimestamp < 0.0)
+	{
+		WorkerStateHash = InWorkerStateHash;
+		WorkerStateChangeTimestamp = CurrentTimestamp;
+	}
+
+	// Report warning when hearbeat failed and reset timer
+	const double ElapsedTimeSinceWorkerStateChanged = CurrentTimestamp - WorkerStateChangeTimestamp;
+	if (ElapsedTimeSinceWorkerStateChanged > (double)GShaderWorkerStateChangeHeartbeat)
+	{
+		UE_LOG(LogShaderCompilers, Warning, TEXT("No shader compile worker state change in %.2f seconds"), ElapsedTimeSinceWorkerStateChanged);
+		WorkerStateChangeTimestamp = CurrentTimestamp;
+		return false;
+	}
+
+	return true;
+}
+
 void FShaderCompileThreadRunnableBase::StartThread()
 {
 	if (Manager->bAllowAsynchronousShaderCompiling && !FPlatformProperties::RequiresCookedData())
@@ -1180,8 +1212,53 @@ FShaderCompileMemoryUsage FShaderCompileThreadRunnable::GetExternalWorkerMemoryU
 	return MemoryUsage;
 }
 
+static void LogShaderCompileWorkerDiagnostics(const TArray<TUniquePtr<FShaderCompileWorkerInfo>>& InWorkerInfos)
+{
+	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker Diagnostics ======="));
+
+	FString JobDiagnostics;
+
+	for (int32 WorkerIndex = 0; WorkerIndex < InWorkerInfos.Num(); ++WorkerIndex)
+	{
+		const TUniquePtr<FShaderCompileWorkerInfo>& WorkerInfo = InWorkerInfos[WorkerIndex];
+		if (!WorkerInfo->QueuedJobs.IsEmpty())
+		{
+			JobDiagnostics.Empty();
+
+			for (int32 JobIndex = 0; JobIndex < WorkerInfo->QueuedJobs.Num(); ++JobIndex)
+			{
+				WorkerInfo->QueuedJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, WorkerInfo->QueuedJobs.Num(), TEXT("  "));
+			}
+
+			UE_LOG(
+				LogShaderCompilers, Display, TEXT("Worker [%d/%d]: bAvailable=%d, bComplete=%d, bIssuedTasksToWorker=%d, bLaunchedWorker=%d\n%s"),
+				WorkerIndex + 1, InWorkerInfos.Num(), (int32)WorkerInfo->bAvailable, (int32)WorkerInfo->bComplete, (int32)WorkerInfo->bIssuedTasksToWorker, (int32)WorkerInfo->bLaunchedWorker, *JobDiagnostics
+			);
+		}
+	}
+}
+
 int32 FShaderCompileThreadRunnable::CompilingLoop()
 {
+	// Generate hash over all worker states to detect hung shader compile jobs
+	TMemoryHasher<FXxHash64Builder, FXxHash64> WorkerStateHasher;
+	bool bHasAnyJobs = false;
+
+	for (const TUniquePtr<FShaderCompileWorkerInfo>& WorkerInfo : WorkerInfos)
+	{
+		WorkerStateHasher << WorkerInfo->bAvailable << WorkerInfo->bComplete << WorkerInfo->bIssuedTasksToWorker << WorkerInfo->bLaunchedWorker;
+		for (const auto& Job : WorkerInfo->QueuedJobs)
+		{
+			bHasAnyJobs = true;
+			WorkerStateHasher << Job->InputHash;
+		}
+	}
+
+	if (!WorkerStateHeartbeat(bHasAnyJobs ? WorkerStateHasher.Finalize().Hash : 0))
+	{
+		LogShaderCompileWorkerDiagnostics(WorkerInfos);
+	}
+
 	if (!Manager->bAllowCompilingThroughWorkers && CVarCompileParallelInProcess.GetValueOnAnyThread())
 	{
 		int32 NumJobs = Manager->GetNumPendingJobs();

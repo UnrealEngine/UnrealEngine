@@ -23,13 +23,6 @@ namespace DistributedShaderCompilerVariables
 		TEXT("Smaller number of shaders will compile locally."),
 		ECVF_Default);
 
-	static int32 GDistributedControllerTimeout = 15 * 60;
-	static FAutoConsoleVariableRef CVarDistributedControllerTimeout(
-		TEXT("r.ShaderCompiler.DistributedControllerTimeout"),
-		GDistributedControllerTimeout,
-		TEXT("Maximum number of seconds we expect to pass between getting distributed controller complete a task (this is used to detect problems with the distribution controllers).")
-	);
-
 	static int32 GDistributedJobDescriptionLevel = 1;
 	static FAutoConsoleVariableRef CVarDistributedJobDescriptionLevel(
 		TEXT("r.ShaderCompiler.DistributedJobDescriptionLevel"),
@@ -71,7 +64,6 @@ public:
 FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompilingManager* InManager, IDistributedBuildController& InController)
 	: FShaderCompileThreadRunnableBase(InManager)
 	, NumDispatchedJobs(0)
-	, LastTimeTaskCompleted(FPlatformTime::Seconds())
 	, bIsHung(false)
 	, CachedController(InController)
 {
@@ -282,6 +274,32 @@ TArray<FString> FShaderCompileDistributedThreadRunnable_Interface::GetDependency
 	return Dependencies;
 }
 
+static void LogShaderCompileWorkerDistributedDiagnostics(const TSparseArray<FDistributedShaderCompilerTask*>& InDispatchedTasks)
+{
+	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker-Distributed Diagnostics ======="));
+
+	FString JobDiagnostics;
+
+	for (int32 TaskIndex = 0; TaskIndex < InDispatchedTasks.Num(); ++TaskIndex)
+	{
+		FDistributedShaderCompilerTask* Task = InDispatchedTasks[TaskIndex];
+		if (!Task->ShaderJobs.IsEmpty())
+		{
+			JobDiagnostics.Empty();
+
+			for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
+			{
+				Task->ShaderJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num(), TEXT("  "));
+			}
+
+			UE_LOG(
+				LogShaderCompilers, Display, TEXT("Task [%d/%d]:\n%s"),
+				TaskIndex + 1, InDispatchedTasks.Num(), *JobDiagnostics
+			);
+		}
+	}
+}
+
 int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 {
 	TArray<FShaderCommonCompileJobPtr> PendingJobs;
@@ -304,12 +322,6 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				break;
 			}
 		}
-	}
-
-	// if we don't have any dispatched jobs, reset the completion timer
-	if (DispatchedTasks.Num() == 0)
-	{
-		LastTimeTaskCompleted = FPlatformTime::Seconds();
 	}
 
 	if (PendingJobs.Num() > 0)
@@ -415,19 +427,32 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		}
 	}
 
+	TMemoryHasher<FXxHash64Builder, FXxHash64> WorkerStateHasher;
+	bool bHasAnyJobs = false;
+
 	for (auto Iter = DispatchedTasks.CreateIterator(); Iter; ++Iter)
 	{
 		bool bOutputFileReadFailed = true;
 
 		FDistributedShaderCompilerTask* Task = *Iter;
-		if (!Task->Future.IsReady())
+
+		bHasAnyJobs = bHasAnyJobs || !Task->ShaderJobs.IsEmpty();
+
+		// Add jobs input hashes to the current state hash
+		bool bIsTaskReady = Task->Future.IsReady();
+		WorkerStateHasher << bIsTaskReady;
+		for (const FShaderCommonCompileJobPtr& Job : Task->ShaderJobs)
+		{
+			WorkerStateHasher << Job->InputHash;
+		}
+
+		if (!bIsTaskReady)
 		{
 			continue;
 		}
 
 		FDistributedBuildTaskResult Result = Task->Future.Get();
 		NumDispatchedJobs -= Task->ShaderJobs.Num();
-		LastTimeTaskCompleted = FPlatformTime::Seconds();
 
 		if (Result.ReturnCode != 0)
 		{
@@ -506,16 +531,10 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	// Yield for a short while to stop this thread continuously polling the disk.
 	FPlatformProcess::Sleep(0.01f);
 
-	// normally we expect to have at least one task in 5 minutes, although there could be edge cases
-	double TimeSinceLastCompletedTask = FPlatformTime::Seconds() - LastTimeTaskCompleted;
-	if (TimeSinceLastCompletedTask >= DistributedShaderCompilerVariables::GDistributedControllerTimeout)
+	// Check if shader jobs have not changed in too long
+	if (!WorkerStateHeartbeat(bHasAnyJobs ? WorkerStateHasher.Finalize().Hash : 0))
 	{
-		if (!bIsHung)
-		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Distributed compilation controller didn't receive a completed task in %f seconds!"), TimeSinceLastCompletedTask);
-			bIsHung = true;
-			// TODO: resubmit the hung jobs
-		}
+		LogShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
 	}
 
 	// Return true if there is more work to be done.

@@ -137,6 +137,12 @@ class FShaderCompileThreadRunnableBase : public FRunnable
 {
 	friend class FShaderCompilingManager;
 
+	/** 64-bit hash value of the worker states to detect hung shader compile jobs. */
+	uint64 WorkerStateHash;
+
+	/** Timestamp of the last point in time the worker states have changed. */
+	double WorkerStateChangeTimestamp;
+
 protected:
 	/** The manager for this thread */
 	class FShaderCompilingManager* Manager;
@@ -162,6 +168,12 @@ protected:
 	{
 		return TEXT("ShaderCompilingThread");
 	}
+
+	/**
+	Returns false if the new worker state hash hasn't changed in a certain period of time. If false, a warning is printed.
+	An input hash of 0 will always succeed and effectively reset the timer. A value of 0 should be used when no jobs are pending.
+	*/
+	bool WorkerStateHeartbeat(uint64 InWorkerStateHash);
 
 public:
 	FShaderCompileThreadRunnableBase(class FShaderCompilingManager* InManager);
@@ -342,9 +354,6 @@ class FShaderCompileDistributedThreadRunnable_Interface : public FShaderCompileT
 	uint32 NumDispatchedJobs;
 
 	TSparseArray<class FDistributedShaderCompilerTask*> DispatchedTasks;
-
-	/** Last time we received a task back. */
-	double LastTimeTaskCompleted;
 
 	/** Whether we consider this controller hung / out of order. */
 	bool bIsHung;
