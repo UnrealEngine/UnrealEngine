@@ -23,6 +23,7 @@
 	#define UE_OBJECT_PTR_GC_BARRIER 1
 #endif
 
+
 /** 
  * Wrapper macro for use in places where code needs to allow for a pointer type that could be a TObjectPtr<T> or a raw object pointer during a transitional period.
  * The coding standard disallows general use of the auto keyword, but in wrapping it in this macro, we have a record
