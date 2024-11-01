@@ -286,9 +286,18 @@ EPCGChangeType UPCGSpawnActorSettings::GetChangeTypeForProperty(const FName& InP
 		ChangeType |= EPCGChangeType::Structural;
 	}
 	
+	ChangeType |= DataLayerSettings.GetChangeTypeForProperty(InPropertyName);
+
 	return ChangeType;
 }
 #endif // WITH_EDITOR
+
+TArray<FPCGPinProperties> UPCGSpawnActorSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties = DefaultPointInputPinProperties();
+	PinProperties.Append(DataLayerSettings.InputPinProperties());
+	return PinProperties;
+}
 
 TObjectPtr<UPCGGraphInterface> UPCGSpawnActorNode::GetSubgraphInterface() const
 {
@@ -823,7 +832,8 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	SpawnDefaultActorParams.bForceStaticMobility = false; // Always respect the actor's mobility
 
 #if WITH_EDITOR
-	SpawnDefaultActorParams.DataLayerInstances = TargetActor->GetDataLayerInstances();
+	int32 DataLayerCrc;
+	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
 #endif
 
 	const bool bForceCallGenerate = (Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::ForceGenerate);
@@ -846,6 +856,13 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		SingleInputCollection.ComputeCrcs(/*bFullDataCrc=*/false);
 
 		GetDependenciesCrc(SingleInputCollection, Settings, Context->SourceComponent.Get(), InputDependenciesCrc);
+
+#if WITH_EDITOR
+		if (DataLayerCrc != 0)
+		{
+			InputDependenciesCrc.Combine(DataLayerCrc);
+		}
+#endif
 
 		if (InputDependenciesCrc.IsValid())
 		{

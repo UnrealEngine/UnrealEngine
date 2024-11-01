@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSubgraph.h"
+#include "Helpers/PCGDataLayerHelpers.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "PCGSpawnActor.generated.h"
@@ -88,6 +89,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
 	bool bWarnOnIdenticalSpawn = true;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	FPCGDataLayerSettings DataLayerSettings;
+
 protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (OnlyPlaceable, DisallowCreateNew))
 	TSubclassOf<AActor> TemplateActorClass = nullptr;
@@ -133,7 +137,7 @@ protected:
 #if WITH_EDITOR	
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return DefaultPointInputPinProperties(); }
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return DefaultPointOutputPinProperties(); }
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface

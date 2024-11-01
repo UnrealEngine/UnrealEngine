@@ -104,18 +104,32 @@ namespace PCGAttributeAccessorHelpers
 	 * @return true if it succeeded.
 	 */
 	template <typename T, typename AllocatorType>
-	bool ExtractAllValues(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<T, AllocatorType>& OutArray, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible)
+	bool ExtractAllValues(const UPCGData* InData, const FPCGAttributePropertyInputSelector& InSelector, TArray<T, AllocatorType>& OutArray, FPCGContext* Context = nullptr, EPCGAttributeAccessorFlags GetFlags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false)
 	{
 		// TODO: Provide a version that take advantage of compressed attributes (Keys + Values)
 		
 		const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InData);
 
-		TUniquePtr<const IPCGAttributeAccessor> Accessor = CreateConstAccessor(InData, Selector);
+		TUniquePtr<const IPCGAttributeAccessor> Accessor = CreateConstAccessor(InData, Selector, bQuiet);
+		if (!Accessor.IsValid())
+		{
+			if (!bQuiet)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
+			}
+			return false;
+		}
+
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = CreateConstKeys(InData, Selector);
-		if (!Accessor.IsValid() || !Keys.IsValid())
+		if (!Keys.IsValid())
 		{
 			PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
 			return false;
+		}
+
+		if (Keys->GetNum() < 1)
+		{
+			return true;
 		}
 			
 		if constexpr (std::is_trivially_copyable_v<T>)

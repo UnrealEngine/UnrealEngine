@@ -11,6 +11,7 @@
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGActorHelpers.h"
+#include "Helpers/PCGDataLayerHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "Engine/Blueprint.h"
@@ -111,10 +112,23 @@ FPCGElementPtr UPCGCreateTargetActor::CreateElement() const
 	return MakeShared<FPCGCreateTargetActorElement>();
 }
 
+#if WITH_EDITOR
+EPCGChangeType UPCGCreateTargetActor::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	ChangeType |= DataLayerSettings.GetChangeTypeForProperty(InPropertyName);
+
+	return ChangeType;
+}
+#endif
+
 TArray<FPCGPinProperties> UPCGCreateTargetActor::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 	PinProperties.Add(PCGObjectPropertyOverrideHelpers::CreateObjectPropertiesOverridePin(PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, PCGCreateTargetActorConstants::ActorPropertyOverridesTooltip));
+	PinProperties.Append(DataLayerSettings.InputPinProperties());
+
 	return PinProperties;
 }
 
@@ -370,7 +384,8 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetActor->GetWorld(), Settings->TemplateActorClass, Transform, SpawnParams);
 	
 #if WITH_EDITOR
-	SpawnDefaultActorParams.DataLayerInstances = TargetActor->GetDataLayerInstances();
+	int32 DataLayerCrc;
+	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
 #endif
 
 	UPCGManagedActors* ReusableResource = nullptr;
@@ -385,6 +400,13 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			// but for future reference if we want to have better reusing and stable generation across, we need to fix this.
 			FPCGDataCollection EmptyCollection;
 			GetDependenciesCrc(EmptyCollection, Settings, Context->SourceComponent.Get(), Context->DependenciesCrc);
+
+#if WITH_EDITOR
+			if (DataLayerCrc != 0)
+			{
+				Context->DependenciesCrc.Combine(DataLayerCrc);
+			}
+#endif
 		}
 
 		if (Context->DependenciesCrc.IsValid())

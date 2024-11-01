@@ -71,6 +71,7 @@ enum class EPCGSettingsType : uint8
 	Reroute,
 	GPU,
 	DynamicMesh,
+	DataLayers,
 };
 
 #if WITH_EDITOR
