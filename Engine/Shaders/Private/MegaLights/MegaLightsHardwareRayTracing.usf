@@ -94,7 +94,15 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 
 #if DEBUG_MODE
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
-		LightingContext.bForceClosestHitShader = bDebug && DebugMode == DEBUG_MODE_VISUALIZE_TRACING;
+		if (bDebug && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		{
+			LightingContext.bForceClosestHitShader = true;
+		}
+#endif
+
+#if SUPPORT_CONTINUATION
+		// Need to evaluate CHS as this pass depends on TraceResult.bAlphaMasked
+		LightingContext.bForceClosestHitShader = true;
 #endif
 
 #if MANY_LIGHTS_EVALUATE_MATERIALS
