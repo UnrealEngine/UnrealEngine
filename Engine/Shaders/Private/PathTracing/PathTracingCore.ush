@@ -942,6 +942,10 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		// prepare next step around the loop
 		// retrace the exact same ray with TMin one ulp past the hit we just found
 		PathState.Ray.TMin = asfloat(asuint(PackedPayload.HitT) + 1);
+		if (!(PathState.Ray.TMin < PathState.Ray.TMax))
+		{
+			break;
+		}
 
 		if (all(PathState.PathThroughput == 0))
 		{
