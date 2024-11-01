@@ -144,7 +144,9 @@ namespace Chaos
 		TVector<EJointMotionType, 3> LinearMotionTypes;
 		FReal LinearLimit;
 
+		// Order is twist, swing1, swing2 
 		TVector<EJointMotionType, 3> AngularMotionTypes;
+		// The values here are in radians
 		FVec3 AngularLimits;
 
 		bool bSoftLinearLimitsEnabled;

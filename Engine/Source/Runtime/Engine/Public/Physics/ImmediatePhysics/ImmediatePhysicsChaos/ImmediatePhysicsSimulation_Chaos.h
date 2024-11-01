@@ -12,6 +12,9 @@
 namespace Chaos
 {
 	class FPBDJointSettings;
+	class FPBDJointSolverSettings;
+	class FPBDCollisionSolverSettings;
+	class FCollisionDetectorSettings;
 }
 
 namespace ImmediatePhysics_Chaos
@@ -81,9 +84,22 @@ namespace ImmediatePhysics_Chaos
 		 */
 		ENGINE_API void SetRewindVelocities(bool bRewindVelocities);
 
-		/** Advance the simulation by DeltaTime */
-		ENGINE_API void Simulate(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity);
-		void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity) { Simulate(DeltaTime, MaxStepTime, MaxSubSteps, InGravity); }
+		/** 
+		 * Advance the simulation by DeltaTime. If settings are passed in they will be used, 
+		 * otherwise they will be taken from CVars 
+		 */
+		ENGINE_API void Simulate(
+			FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
+			Chaos::FPBDJointSolverSettings* JointSolverSettings = nullptr, 
+			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
+			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr);
+		void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
+			Chaos::FPBDJointSolverSettings* JointSolverSettings = nullptr,
+			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
+			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr)
+		{
+			Simulate(DeltaTime, MaxStepTime, MaxSubSteps, InGravity, JointSolverSettings, CollisionSolverSettings, CollisionDetectorSettings);
+		}
 
 		ENGINE_API void InitSimulationSpace(
 			const FTransform& Transform);

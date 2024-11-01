@@ -626,12 +626,13 @@ namespace ImmediatePhysics_Chaos
 	// Currently sets up potential collision with ActorHandle and all dynamics
 	void FSimulation::AddToCollidingPairs(FActorHandle* ActorHandle)
 	{
+		bool bCouldBeDynamic = ActorHandle->CouldBeDynamic();
 		using namespace Chaos;
 		FGeometryParticleHandle* Particle0 = ActorHandle->GetParticle();
 		for (FActorHandle* OtherActorHandle : Implementation->ActorHandles)
 		{
 			FGeometryParticleHandle* Particle1 = OtherActorHandle->GetParticle();
-			if ((OtherActorHandle != ActorHandle) && OtherActorHandle->CouldBeDynamic())
+			if ((OtherActorHandle != ActorHandle) && (bCouldBeDynamic || OtherActorHandle->CouldBeDynamic()))
 			{
 				Implementation->PotentiallyCollidingPairs.Emplace(FParticlePair(Particle0, Particle1));
 			}
@@ -887,7 +888,11 @@ namespace ImmediatePhysics_Chaos
 		Implementation->Evolution.SetRewindVelocities(bRewindVelocities);
 	}
 
-	void FSimulation::Simulate(FReal InDeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity)
+	void FSimulation::Simulate(
+		FReal InDeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
+		Chaos::FPBDJointSolverSettings* JointSolverSettings, 
+		Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings,
+		Chaos::FCollisionDetectorSettings* CollisionDetectorSettings)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ImmediateSimulate_Chaos);
 		CVD_SCOPE_TRACE_SOLVER_FRAME(FSimulation, *this);
@@ -905,18 +910,24 @@ namespace ImmediatePhysics_Chaos
 		// Calculate number of steps to run
 		int32 NumSteps = FMath::Clamp(FMath::RoundToInt32(DeltaTime / StepTime), 1, MaxSubSteps);
 
-		// TEMP: overrides
-		{
-			SetSolverSettings(
-				ChaosImmediate_Evolution_FixedStepTime,
-				ChaosImmediate_Collision_CullDistance,
-				ChaosImmediate_Collision_MaxDepenetrationVelocity,
-				ChaosImmediate_Joint_UseLinearSolver,
-				ChaosImmediate_Evolution_PositionIterations,
-				ChaosImmediate_Evolution_VelocityIterations,
-				ChaosImmediate_Evolution_ProjectionIterations,
-				ChaosImmediate_Collision_UseManifolds);
+		// These are overrides, so only apply if > 0. 
+		SetSolverSettings(
+			ChaosImmediate_Evolution_FixedStepTime,
+			ChaosImmediate_Collision_CullDistance,
+			ChaosImmediate_Collision_MaxDepenetrationVelocity,
+			ChaosImmediate_Joint_UseLinearSolver,
+			ChaosImmediate_Evolution_PositionIterations,
+			ChaosImmediate_Evolution_VelocityIterations,
+			ChaosImmediate_Evolution_ProjectionIterations,
+			ChaosImmediate_Collision_UseManifolds);
 
+		if (JointSolverSettings)
+		{
+			Implementation->Joints.LinearConstraints.SetSettings(*JointSolverSettings);
+			Implementation->Joints.NonLinearConstraints.SetSettings(*JointSolverSettings);
+		}
+		else
+		{
 			FPBDJointSolverSettings JointsSettings = Implementation->Joints.LinearConstraints.GetSettings();
 			JointsSettings.SwingTwistAngleTolerance = ChaosImmediate_Joint_SwingTwistAngleTolerance;
 			JointsSettings.PositionTolerance = ChaosImmediate_Joint_PositionTolerance;
@@ -947,7 +958,14 @@ namespace ImmediatePhysics_Chaos
 			JointsSettings.bSortEnabled = true;
 			Implementation->Joints.LinearConstraints.SetSettings(JointsSettings);
 			Implementation->Joints.NonLinearConstraints.SetSettings(JointsSettings);
+		}
 
+		if (CollisionSolverSettings)
+		{
+			Implementation->Collisions.SetSolverSettings(*CollisionSolverSettings);
+		}
+		else
+		{
 			Implementation->Collisions.SetPositionFrictionIterations(ChaosImmediate_Collision_NumPositionFrictionIterations);
 			Implementation->Collisions.SetVelocityFrictionIterations(ChaosImmediate_Collision_NumVelocityFrictionIterations);
 			Implementation->Collisions.SetPositionShockPropagationIterations(ChaosImmediate_Collision_NumPositionShockPropagationIterations);
@@ -958,20 +976,27 @@ namespace ImmediatePhysics_Chaos
 			Implementation->Collisions.SetCollisionsEnabled(ChaosImmediate_Collision_Enabled != 0);
 
 			Implementation->Evolution.SetConstraintContainerPriority(Implementation->Collisions.GetContainerId(), ChaosImmediate_Collision_Priority);
+		}
 
+		if (CollisionDetectorSettings)
+		{
+			Implementation->Collisions.SetDetectorSettings(*CollisionDetectorSettings);
+		}
+		else
+		{
 			FCollisionDetectorSettings DetectorSettings = Implementation->Collisions.GetDetectorSettings();
 			DetectorSettings.bAllowManifoldReuse = false;
 			DetectorSettings.bDeferNarrowPhase = (ChaosImmediate_Collision_DeferNarrowPhase != 0);;
 			Implementation->Collisions.SetDetectorSettings(DetectorSettings);
+		}
 
-			if (ChaosImmediate_Evolution_StepTime > 0)
-			{
-				StepTime = ChaosImmediate_Evolution_StepTime;
-			}
-			if (ChaosImmediate_Evolution_NumSteps > 0)
-			{
-				NumSteps = ChaosImmediate_Evolution_NumSteps;
-			}
+		if (ChaosImmediate_Evolution_StepTime > 0)
+		{
+			StepTime = ChaosImmediate_Evolution_StepTime;
+		}
+		if (ChaosImmediate_Evolution_NumSteps > 0)
+		{
+			NumSteps = ChaosImmediate_Evolution_NumSteps;
 		}
 
 		// Fixed timestep mode DT (Only used if > 0.0f)

@@ -11,8 +11,6 @@ namespace Chaos
 	class FPBDCollisionSolverSettings
 	{
 	public:
-		UE_NONCOPYABLE(FPBDCollisionSolverSettings);
-
 		FPBDCollisionSolverSettings()
 			: MaxPushOutVelocity(0)
 			, DepenetrationVelocity(0)

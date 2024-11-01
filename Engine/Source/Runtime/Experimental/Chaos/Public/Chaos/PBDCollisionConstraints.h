@@ -299,6 +299,11 @@ public:
 
 	const FPBDCollisionSolverSettings& GetSolverSettings() const { return SolverSettings; }
 
+	void SetSolverSettings(const FPBDCollisionSolverSettings& InSettings)
+	{
+		SolverSettings = InSettings;
+	}
+
 	const FCollisionDetectorSettings& GetDetectorSettings() const { return DetectorSettings; }
 
 	void SetDetectorSettings(const FCollisionDetectorSettings& InSettings)
