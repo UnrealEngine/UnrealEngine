@@ -158,4 +158,17 @@ void LogSaveCommandLineUtf8(int Argc, char** Argv);
 			UNSYNC_BREAK();     \
 	}
 
+#define UNSYNC_BREAK_ON_ERROR_LEVEL(LogLevel)              \
+	{                                                      \
+		if (LogLevel == ELogLevel::Error && GBreakOnError) \
+			UNSYNC_BREAK();                                \
+	}
+
+#define UNSYNC_BREAK_ON_WARNING_LEVEL(LogLevel)                \
+	{                                                          \
+		if (LogLevel == ELogLevel::Warning && GBreakOnWarning) \
+			UNSYNC_BREAK();                                    \
+	}
+
+
 }  // namespace unsync
