@@ -1035,7 +1035,7 @@ public:
 		const FOodleTextureVTable * VTable = GetOodleTextureVTable(DesiredOodleTextureSdkVersion);
 		if (VTable == nullptr)
 		{
-			UE_LOG(LogTextureFormatOodle,Warning,
+			UE_LOG(LogTextureFormatOodle,Display,
 				TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
 				*DesiredOodleTextureSdkVersion.ToString(),
 				*OodleTextureVersionLatest.ToString()
