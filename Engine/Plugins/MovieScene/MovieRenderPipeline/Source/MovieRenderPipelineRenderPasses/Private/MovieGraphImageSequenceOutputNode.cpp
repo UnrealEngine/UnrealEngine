@@ -161,7 +161,7 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		
 		bool bQuantizationEncodeSRGB = true;
 #if WITH_OCIO
-		if (FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(Payload, InPipeline, InRawFrameData->EvaluatedConfig.Get(), OCIOConfiguration, OCIOContext, TileImageTask->PixelPreProcessors))
+		if (FMovieGraphOCIOHelper::GenerateOcioPixelPreProcessor(Payload, InPipeline, InRawFrameData->EvaluatedConfig.Get(), ParentNode->OCIOConfiguration, ParentNode->OCIOContext, TileImageTask->PixelPreProcessors))
 		{
 			// We assume that any encoding on the output transform should be done by OCIO
 			bQuantizationEncodeSRGB = false;
