@@ -197,9 +197,21 @@ struct FDynamicMeshCollection
 			bHasBounds = false;
 		}
 
+		void AddMeshToCollectionFaceMapping(int32 MeshFaceIndex, int32 CollectionFaceIndex)
+		{
+			MeshToCollectionFaceMapping.Add(MeshFaceIndex, CollectionFaceIndex);
+		}
+
+		int32 GetCollectionFaceFromMeshFace(int32 MeshFaceIndex) const
+		{
+			return MeshToCollectionFaceMapping.FindRef(MeshFaceIndex, INDEX_NONE);
+		}
+
 	private:
 		bool bHasBounds = false;
 		UE::Geometry::FAxisAlignedBox3d Bounds;
+		// optional face mapping from the mesh to the collection ( see bGenerateMeshToCollectionFaceMapping option )
+		TMap<int32, int32> MeshToCollectionFaceMapping;
 	};
 	TIndirectArray<FMeshData> Meshes;
 	UE::Geometry::FAxisAlignedBox3d Bounds;
@@ -210,6 +222,7 @@ struct FDynamicMeshCollection
 	bool bSkipInvisible = false;
 	// If false, Transforms passed to Init are interpreted as relative to the parent bone transform. If true, Transforms are all in the same 'global' / component-relative space
 	bool bComponentSpaceTransforms = false;
+	bool bGenerateMeshToCollectionFaceMapping = false;
 	
 	FDynamicMeshCollection() {}
 

@@ -2636,6 +2636,12 @@ void FDynamicMeshCollection::InitTemplate(const FGeometryCollection* Collection,
 			{
 				continue;
 			}
+
+			if (bGenerateMeshToCollectionFaceMapping)
+			{
+				MeshData.AddMeshToCollectionFaceMapping(TID, Idx);
+			}
+
 			Mesh.Attributes()->GetMaterialID()->SetValue(TID, Collection->MaterialID[Idx]);
 			AugmentedDynamicMesh::SetVisibility(Mesh, TID, Collection->Visible[Idx]);
 			AugmentedDynamicMesh::SetInternal(Mesh, TID, Collection->Internal[Idx]);

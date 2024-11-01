@@ -212,6 +212,28 @@ bool PLANARCUT_API TextureSpecifiedFaces(
 	FProgressCancel* Progress = nullptr
 );
 
+/**
+ * Generate a texture for specified groups of faces based on chosen BakeAttributes and AttributeSettings
+ *
+ * @param TargetUVLayer		Which UV layer to take UV coordinates from when creating the new texture
+ * @param Collection		The collection to be create a new texture for
+ * @param GutterSize		Number of texels to fill outside of UV island borders (values are copied from nearest inside pt)
+ * @param BakeAttributes	Which attributes to bake into which color channel
+ * @param AttributeSettings	Settings for the BakeAttributes
+ * @param TextureOut		Texture to write to
+ * @param ToTextureTriangles boolean Array that indicate what face from the collection is to be baked
+ * @param WhichMaterials	If non-empty, apply texture to the listed material IDs
+ */
+bool PLANARCUT_API TextureSpecifiedFaces(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	int32 GutterSize,
+	UE::Geometry::FIndex4i BakeAttributes,
+	const FTextureAttributeSettings& AttributeSettings,
+	UE::Geometry::TImageBuilder<FVector4f>& TextureOut,
+	TArrayView<bool> ToTextureTriangles,
+	FProgressCancel* Progress = nullptr
+);
 
 UE_DEPRECATED(5.3, "Use TextureSpecifiedFaces instead")
 bool PLANARCUT_API TextureInternalSurfaces(

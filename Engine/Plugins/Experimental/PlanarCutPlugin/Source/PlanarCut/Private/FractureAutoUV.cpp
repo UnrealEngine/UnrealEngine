@@ -667,7 +667,36 @@ bool TextureSpecifiedFaces(
 )
 {
 	TArray<bool> ToTextureTriangles;
-	int32 NumTextureTris = SetActiveTriangles(&Collection, ToTextureTriangles, true, TargetFaces, WhichMaterials);
+	SetActiveTriangles(&Collection, ToTextureTriangles, true, TargetFaces, WhichMaterials);
+
+	return TextureSpecifiedFaces(
+		TargetUVLayer,
+		Collection,
+		GutterSize,
+		BakeAttributes,
+		AttributeSettings,
+		TextureOut,
+		ToTextureTriangles,
+		Progress);
+}
+
+bool TextureSpecifiedFaces(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	int32 GutterSize,
+	FIndex4i BakeAttributes,
+	const FTextureAttributeSettings& AttributeSettings,
+	TImageBuilder<FVector4f>& TextureOut,
+	TArrayView<bool> ToTextureTriangles,
+	FProgressCancel* Progress
+)
+{
+	int32 NumTextureTris = 0;
+	for (const bool& bSelected : ToTextureTriangles)
+	{
+		NumTextureTris += (bSelected) ? 1 : 0;
+	}
+
 	FGeomFlatUVMesh UVMesh(TargetUVLayer, &Collection, ToTextureTriangles, NumTextureTris);
 
 	FImageOccupancyMap OccupancyMap;
@@ -717,31 +746,29 @@ bool TextureSpecifiedFaces(
 		float(CurvatureIdx > -1) * CurvatureWorkPer * NumMeshes;
 	const float WorkIncr = AmountOfWork > 0 ? 0.9f / AmountOfWork : 0.f;
 
-	FDynamicMeshCollection CollectionMeshes(&Collection, TransformIndices, FTransform::Identity, false);
+	FDynamicMeshCollection CollectionMeshes;
+	CollectionMeshes.bGenerateMeshToCollectionFaceMapping = true;
+	CollectionMeshes.Init(&Collection, TransformIndices, FTransform::Identity, false);
 	if (bNeedsDynamicMeshes)
 	{
-		TSet<int32> TargetMaterials;
-		for (int32 MatID : WhichMaterials)
-		{
-			TargetMaterials.Add(MatID);
-		}
-
-		// To bake only internal faces, unset texture on everything else
+		// To bake only selected faces, unset texture on everything else
 		for (int MeshIdx = 0; MeshIdx < CollectionMeshes.Meshes.Num(); MeshIdx++)
 		{
-			int32 TransformIdx = CollectionMeshes.Meshes[MeshIdx].TransformIndex;
-			FDynamicMesh3& Mesh = CollectionMeshes.Meshes[MeshIdx].AugMesh;
+			FDynamicMeshCollection::FMeshData& MeshData = CollectionMeshes.Meshes[MeshIdx];
+			int32 TransformIdx = MeshData.TransformIndex;
+			FDynamicMesh3& Mesh = MeshData.AugMesh;
 			FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), true);
 			AugmentedDynamicMesh::InitializeOverlayToPerVertexUVs(Mesh, 1, TargetUVLayer); // build an overlay w/ *only* the uv layer we care about
 			FDynamicMeshUVOverlay* UV = Mesh.Attributes()->PrimaryUV();
 			for (int TID : Mesh.TriangleIndicesItr())
 			{
-				bool bIsTextureTri = IsTriActive(
-					AugmentedDynamicMesh::GetVisibility(Mesh, TID), AugmentedDynamicMesh::GetInternal(Mesh, TID),
-					Mesh.Attributes()->GetMaterialID()->GetValue(TID), TargetMaterials, true, TargetFaces);
-				if (!bIsTextureTri)
+				const int32 CollectionFaceIndex = MeshData.GetCollectionFaceFromMeshFace(TID);
+				if (ensure(CollectionFaceIndex != INDEX_NONE && ToTextureTriangles.IsValidIndex(CollectionFaceIndex)))
 				{
-					UV->UnsetTriangle(TID);
+					if (ToTextureTriangles[CollectionFaceIndex] == false)
+					{
+						UV->UnsetTriangle(TID);
+					}
 				}
 			}
 		}
