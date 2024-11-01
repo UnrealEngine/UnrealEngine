@@ -72,6 +72,7 @@
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "Misc/UObjectTestUtils.h"
 
 // This flag enables some expensive class tree validation that is meant to catch mutations of 
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints 
@@ -4326,18 +4327,6 @@ FAutoConsoleCommandWithWorldAndArgs GCmdListBadScriptStructs(
 		{
 			FStructUtils::AttemptToFindUninitializedScriptStructMembers();
 		}));
-
-class FAutomationTestUObjectClassBase : public FAutomationTestBase
-{
-public:
-	FAutomationTestUObjectClassBase(const FString& InName, const bool bInComplexTask)
-		: FAutomationTestBase(InName, bInComplexTask)
-		{ }
-
-	virtual bool SuppressLogErrors() override { return false; }
-	virtual bool SuppressLogWarnings() override { return true; }
-	virtual bool ElevateLogWarningsToErrors() override { return false; }
-};
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FAutomationTestAttemptToFindUninitializedScriptStructMembers, FAutomationTestUObjectClassBase, "UObject.Class AttemptToFindUninitializedScriptStructMembers", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool FAutomationTestAttemptToFindUninitializedScriptStructMembers::RunTest(const FString& Parameters)
