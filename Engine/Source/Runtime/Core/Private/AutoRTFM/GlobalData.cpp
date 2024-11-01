@@ -51,7 +51,7 @@ void InitializeGlobalDataIfNecessary()
         {
             GlobalData = new FGlobalData;
             FContext::InitializeGlobalData();
-            char Buffer[128];
+            static char Buffer[128];
             snprintf(Buffer, sizeof(Buffer), "%s=%p", EnvName, GlobalData);
             putenv(Buffer);
         }
