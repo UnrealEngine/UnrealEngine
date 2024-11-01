@@ -164,7 +164,7 @@ FORCEINLINE void BlendPose<ETransformBlendMode::Overwrite>(const FCompactPose& S
 #if INTEL_ISPC
 	if (bAnim_BlendPoseOverwrite_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				ResultPose.GetMutableBones().GetData(),
@@ -192,7 +192,7 @@ FORCEINLINE void BlendPose<ETransformBlendMode::Accumulate>(const FCompactPose& 
 #if INTEL_ISPC
 	if (bAnim_BlendPoseAccumulate_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				ResultPose.GetMutableBones().GetData(),
@@ -987,7 +987,7 @@ void FAnimationRuntime::LerpBoneTransforms(TArray<FTransform>& A, const TArray<F
 #if INTEL_ISPC
 	if (bAnim_LerpBoneTransforms_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				A.GetData(),
@@ -1089,7 +1089,7 @@ void FAnimationRuntime::ConvertPoseToAdditive(FCompactPose& TargetPose, const FC
 #if INTEL_ISPC
 	if (bAnim_ConvertPoseToAdditive_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				TargetPose.GetMutableBones().GetData(),
@@ -1120,7 +1120,7 @@ void FAnimationRuntime::ConvertPoseToMeshRotation(FCompactPose& LocalPose)
 #if INTEL_ISPC
 	if (bAnim_ConvertPoseToMeshRotation_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				LocalPose.GetMutableBones().GetData(),
@@ -1151,7 +1151,7 @@ void FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(FCompactPose& Pose)
 #if INTEL_ISPC
 	if (bAnim_ConvertMeshRotationPoseToLocalSpace_ISPC_Enabled)
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 		{
 			AutoRTFM::RecordOpenWrite(
 				Pose.GetMutableBones().GetData(),
@@ -1243,7 +1243,7 @@ void FAnimationRuntime::AccumulateLocalSpaceAdditivePoseInternal(FCompactPose& B
 #if INTEL_ISPC
 			if (bAnim_AccumulateLocalSpaceAdditivePose_ISPC_Enabled)
 			{
-				UE_AUTORTFM_OPEN
+				UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 				{
 					AutoRTFM::RecordOpenWrite(
 						BasePose.GetMutableBones().GetData(),
@@ -1935,7 +1935,7 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 #if INTEL_ISPC
 		if (bAnim_BlendPosesPerBoneFilter_ISPC_Enabled)
 		{
-			UE_AUTORTFM_OPEN
+			UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 			{
 				AutoRTFM::RecordOpenWrite(
 					OutPose.GetMutableBones().GetData(),
@@ -2021,7 +2021,7 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 #if INTEL_ISPC
 		if (bAnim_BlendPosesPerBoneFilter_ISPC_Enabled)
 		{
-			UE_AUTORTFM_OPEN
+			UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 			{
 				AutoRTFM::RecordOpenWrite(
 					OutPose.GetMutableBones().GetData(),
@@ -2098,7 +2098,7 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 #if INTEL_ISPC
 		if (bAnim_BlendPosesPerBoneFilter_ISPC_Enabled)
 		{
-			UE_AUTORTFM_OPEN
+			UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 			{
 				AutoRTFM::RecordOpenWrite(
 					OutPose.GetMutableBones().GetData(),
@@ -2175,7 +2175,7 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 #if INTEL_ISPC
 		if (bAnim_BlendPosesPerBoneFilter_ISPC_Enabled)
 		{
-			UE_AUTORTFM_OPEN
+			UE_AUTORTFM_OPEN_NO_VALIDATION // Open writes are recorded
 			{
 				AutoRTFM::RecordOpenWrite(
 					OutPose.GetMutableBones().GetData(),
