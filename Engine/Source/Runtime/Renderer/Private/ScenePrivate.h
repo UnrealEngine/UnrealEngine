@@ -809,8 +809,7 @@ public:
 
 	uint32		PendingPrevFrameNumber;
 	uint32		PrevFrameNumber;
-	float		LastRenderTime;
-	float		LastRenderTimeDelta;
+	double		LastRenderTime;
 	float		MotionBlurTimeScale;
 	float		MotionBlurTargetDeltaTime;
 	FMatrix44f	PrevViewMatrixForOcclusionQuery;
@@ -1226,12 +1225,7 @@ public:
 	// called every frame after the view state was updated
 	void UpdateLastRenderTime(const FSceneViewFamily& Family)
 	{
-		// The editor can trigger multiple update calls within a frame
-		if(Family.Time.GetRealTimeSeconds() != LastRenderTime)
-		{
-			LastRenderTimeDelta = Family.Time.GetRealTimeSeconds() - LastRenderTime;
-			LastRenderTime = Family.Time.GetRealTimeSeconds();
-		}
+		LastRenderTime = Family.Time.GetRealTimeSeconds();
 	}
 
 	// InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
