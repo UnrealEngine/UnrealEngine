@@ -7,7 +7,7 @@ namespace UE::Private
 {
 
 FPrettyJsonWriter::FPrettyJsonWriter(FArchive* const InStream, int32 InitialIndentLevel)
-	: TJsonWriter<ANSICHAR, TPrettyJsonPrintPolicySingleNewLine>(InStream, InitialIndentLevel)
+	: TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicySingleNewLine>(InStream, InitialIndentLevel)
 {
 }
 

@@ -8,20 +8,20 @@ namespace UE::Private
 {
 
 struct TPrettyJsonPrintPolicySingleNewLine
-	: public TPrettyJsonPrintPolicy<ANSICHAR>
+	: public TPrettyJsonPrintPolicy<UTF8CHAR>
 {
 	static inline void WriteLineTerminator(FArchive* Stream)
 	{
-		TJsonPrintPolicy<ANSICHAR>::WriteString(Stream, FStringView(TEXT("\n")));
+		TJsonPrintPolicy<UTF8CHAR>::WriteString(Stream, FStringView(TEXT("\n")));
 	}
 };
 
 // Extending TJsonWriter to get some control over whitespace and tabbing:
-struct FPrettyJsonWriter : public TJsonWriter<ANSICHAR, TPrettyJsonPrintPolicySingleNewLine>
+struct FPrettyJsonWriter : public TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicySingleNewLine>
 {
-	using Super = TJsonWriter<ANSICHAR, TPrettyJsonPrintPolicySingleNewLine>;
+	using Super = TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicySingleNewLine>;
 	using PrintPolicy = TPrettyJsonPrintPolicySingleNewLine;
-	using CharType = ANSICHAR;
+	using CharType = UTF8CHAR;
 
 	FPrettyJsonWriter(FArchive* const InStream, int32 InitialIndentLevel);
 
