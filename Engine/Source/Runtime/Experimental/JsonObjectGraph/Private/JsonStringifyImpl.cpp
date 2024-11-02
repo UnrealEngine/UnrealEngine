@@ -957,7 +957,7 @@ bool FJsonStringifyImpl::IsDeltaEncoding() const
 	return !EnumHasAnyFlags(WriteOptions.Flags, EJsonStringifyFlags::DisableDeltaEncoding);
 }
 
-FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, TFunctionRef<void()> Prefix)
+FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, const TFunction<void()>& Prefix)
 	: Owner(To)
 	, Outer(To->CurrentScope)
 	, PendingPrefix(Prefix)
@@ -965,7 +965,7 @@ FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, TFuncti
 	To->CurrentScope = this;
 }
 
-FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, TFunctionRef<void()> Prefix, TFunctionRef<void()> Postfix)
+FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, const TFunction<void()>& Prefix, const TFunction<void()>& Postfix)
 	: Owner(To)
 	, Outer(To->CurrentScope)
 	, PendingPrefix(Prefix)
