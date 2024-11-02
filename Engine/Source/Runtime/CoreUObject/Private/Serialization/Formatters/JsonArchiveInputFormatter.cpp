@@ -569,7 +569,10 @@ void FJsonArchiveInputFormatter::Serialize(void* Data, uint64 DataSize)
 	TArray<uint8> Buffer;
 	Serialize(Buffer);
 	check(Buffer.Num() == DataSize);
-	memcpy(Data, Buffer.GetData(), DataSize);
+	if (DataSize)
+	{
+		memcpy(Data, Buffer.GetData(), DataSize);
+	}
 }
 
 FString FJsonArchiveInputFormatter::EscapeFieldName(const TCHAR* Name)
