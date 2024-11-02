@@ -30,8 +30,5 @@ public class VerseCompiler : ModuleRules
 		//}
 
 		bDisableAutoRTFMInstrumentation = true;
-
-		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

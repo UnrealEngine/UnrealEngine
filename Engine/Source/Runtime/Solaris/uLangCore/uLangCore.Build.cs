@@ -80,8 +80,5 @@ public class uLangCore : ModuleRules
 		{
 			PublicRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Binaries", Target.Platform.ToString()));
 		}
-
-		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

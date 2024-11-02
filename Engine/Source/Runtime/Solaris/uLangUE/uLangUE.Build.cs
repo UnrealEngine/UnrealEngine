@@ -15,8 +15,5 @@ public class uLangUE : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]{
 			"Core",
 		});
-
-		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }
