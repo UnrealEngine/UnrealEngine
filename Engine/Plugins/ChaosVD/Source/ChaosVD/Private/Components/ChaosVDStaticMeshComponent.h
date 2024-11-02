@@ -72,7 +72,7 @@ protected:
 	bool UpdateGeometryKey(uint32 NewHandleGeometryKey);
 
 	EChaosVDMeshAttributesFlags MeshComponentAttributeFlags = EChaosVDMeshAttributesFlags::None;
-	uint8 CurrentGeometryKey = 0;
+	uint32 CurrentGeometryKey = 0;
 	bool bIsMeshReady = false;
 	bool bIsOwningParticleSelected = false;
 	FChaosVDMeshReadyDelegate MeshReadyDelegate;
