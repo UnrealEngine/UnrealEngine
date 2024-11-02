@@ -12,7 +12,7 @@ struct FNodeDebugData;
 
 namespace UE::AnimationWarping
 {
-class FRootOffsetProvider : public UE::Anim::IGraphMessage
+class ANIMATIONWARPINGRUNTIME_API FRootOffsetProvider : public UE::Anim::IGraphMessage
 {
 	DECLARE_ANIMGRAPH_MESSAGE(FRootOffsetProvider);
 
