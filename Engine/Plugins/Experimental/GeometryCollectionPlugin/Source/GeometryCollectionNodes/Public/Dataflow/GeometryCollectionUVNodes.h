@@ -56,11 +56,11 @@ private:
 	FDataflowFaceSelection FaceSelection;
 
 	/** UV channel to unwrap into ( 0 by default ) */
-	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
 	int32 UVChannel = 0;
 
 	/** Approximate space to leave between UV islands, measured in texels for 512x512 texture */
-	UPROPERTY(EditAnywhere, Category = Options)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (ClampMin = 1, UIMin = 1))
 	int32 GutterSize = 1;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
