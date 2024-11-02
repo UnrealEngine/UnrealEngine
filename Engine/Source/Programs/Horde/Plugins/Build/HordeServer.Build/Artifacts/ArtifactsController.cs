@@ -607,6 +607,9 @@ namespace HordeServer.Artifacts
 			Uri baseUri = new Uri(_serverInfo.ServerUrl, $"api/v2/artifacts/{artifact.Id}");
 
 			ArtifactDescriptor descriptor = new ArtifactDescriptor(baseUri, new RefName("default"), fileFilter);
+			descriptor.Name = artifact.Name.ToString();
+			descriptor.Type = artifact.Type.ToString();
+			descriptor.Description = artifact.Description;
 			descriptor.Keys = new List<string>(artifact.Keys);
 			descriptor.Metadata = new List<string>(artifact.Metadata);
 

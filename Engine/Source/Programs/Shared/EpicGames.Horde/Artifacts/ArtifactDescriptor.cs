@@ -17,6 +17,21 @@ namespace EpicGames.Horde.Storage
 	public class ArtifactDescriptor
 	{
 		/// <summary>
+		/// Name of the artifact
+		/// </summary>
+		public string? Name { get; set; }
+
+		/// <summary>
+		/// Type of the artifact
+		/// </summary>
+		public string? Type { get; set; }
+
+		/// <summary>
+		/// Artifact description 
+		/// </summary>
+		public string? Description { get; set; }
+
+		/// <summary>
 		/// Base URL for downloading from
 		/// </summary>
 		public Uri BaseUrl { get; set; }
