@@ -13,7 +13,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace UnrealToolbox.Plugins.HordeProxy
 {
-	class HordeProxyPlugin : ITrayAppPlugin
+	class HordeProxyPlugin : IToolboxPlugin
 	{
 		readonly BackgroundTask _serverTask;
 		readonly IHordeClientProvider _hordeClientProvider;
@@ -93,8 +93,8 @@ namespace UnrealToolbox.Plugins.HordeProxy
 		{
 		}
 
-		public TrayAppPluginStatus GetStatus()
-			=> TrayAppPluginStatus.Default;
+		public ToolboxPluginStatus GetStatus()
+			=> ToolboxPluginStatus.Default;
 
 		async Task RunServerAsync(CancellationToken cancellationToken)
 		{

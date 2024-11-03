@@ -15,11 +15,11 @@ using System.Text.Json.Serialization;
 
 namespace UnrealToolbox.Plugins.HordeAgent
 {
-	class HordeAgentPlugin : ITrayAppPlugin
+	class HordeAgentPlugin : IToolboxPlugin
 	{
 		record struct IdleStat(string Name, long Value, long MinValue);
 
-		readonly ITrayAppHost _host;
+		readonly IToolboxPluginHost _host;
 		readonly IToolCatalog _toolCatalog;
 		readonly ILogger _logger;
 
@@ -36,8 +36,8 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 		AgentSettingsMessage? _agentSettings;
 
-		TrayAppPluginStatus? _status;
-		TrayAppPluginStatus? _reportStatus; // Updated with _status when nothing is currently being installed
+		ToolboxPluginStatus? _status;
+		ToolboxPluginStatus? _reportStatus; // Updated with _status when nothing is currently being installed
 
 		public string Name => "Horde Agent";
 
@@ -75,7 +75,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			}
 		}
 
-		public HordeAgentPlugin(ITrayAppHost host, ToolCatalog toolCatalog, ILogger<HordeAgentPlugin> logger)
+		public HordeAgentPlugin(IToolboxPluginHost host, ToolCatalog toolCatalog, ILogger<HordeAgentPlugin> logger)
 		{
 			_host = host;
 			_toolCatalog = toolCatalog;
@@ -233,7 +233,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			else if (!status.Healthy)
 			{				
 				string message = String.IsNullOrEmpty(status.Detail) ? "Error. Check logs." : status.Detail.Length > 100 ? status.Detail.Substring(0, 100) : status.Detail;
-				_status = new TrayAppPluginStatus(TrayAppPluginState.Error, message);
+				_status = new ToolboxPluginStatus(TrayAppPluginState.Error, message);
 				
 				if (_settings.Mode != AgentMode.Disabled)
 				{
@@ -254,33 +254,33 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			else if (status.NumLeases > 0)
 			{
 				string message = status.NumLeases == 1 ? "Currently handling 1 lease" : $"Currently handling {status.NumLeases} leases";
-				_status = new TrayAppPluginStatus(TrayAppPluginState.Busy, message);
+				_status = new ToolboxPluginStatus(TrayAppPluginState.Busy, message);
 			}
 			else if (_enabled)
 			{
 				string message = "Agent is operating normally";
-				_status = new TrayAppPluginStatus(TrayAppPluginState.Ok, message);
+				_status = new ToolboxPluginStatus(TrayAppPluginState.Ok, message);
 			}
 			else
 			{
 				string message = "Agent is paused";
-				_status = new TrayAppPluginStatus(TrayAppPluginState.Paused, message);
+				_status = new ToolboxPluginStatus(TrayAppPluginState.Paused, message);
 			}
 			_host.UpdateStatus();
 		}
 
-		public TrayAppPluginStatus GetStatus()
+		public ToolboxPluginStatus GetStatus()
 		{
 			if (_settings.Mode == AgentMode.Disabled)
 			{
-				return TrayAppPluginStatus.Default;
+				return ToolboxPluginStatus.Default;
 			}
 
 			if (!_toolCatalog.Items.Any(x => x.Pending != null && !x.Pending.Failed))
 			{
 				_reportStatus = _status;
 			}
-			return _reportStatus ?? TrayAppPluginStatus.Default;
+			return _reportStatus ?? ToolboxPluginStatus.Default;
 		}
 
 		async Task StatusTaskAsync(CancellationToken cancellationToken)

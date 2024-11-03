@@ -17,15 +17,15 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Reported status of a plugin
 	/// </summary>
-	record class TrayAppPluginStatus(TrayAppPluginState State, string? Message = null)
+	record class ToolboxPluginStatus(TrayAppPluginState State, string? Message = null)
 	{
-		public static TrayAppPluginStatus Default { get; } = new TrayAppPluginStatus(TrayAppPluginState.Undefined);
+		public static ToolboxPluginStatus Default { get; } = new ToolboxPluginStatus(TrayAppPluginState.Undefined);
 	}
 
 	/// <summary>
 	/// Plugin for the tray app
 	/// </summary>
-	interface ITrayAppPlugin : IAsyncDisposable
+	interface IToolboxPlugin : IAsyncDisposable
 	{
 		/// <summary>
 		/// Name of the plugin to show in the settings page
@@ -46,7 +46,7 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Get the current status of this plugin
 		/// </summary>
-		TrayAppPluginStatus GetStatus();
+		ToolboxPluginStatus GetStatus();
 
 		/// <summary>
 		/// Determines if the plugin should be shown in the settings page

@@ -5,7 +5,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Interface for the tray app host application
 	/// </summary>
-	interface ITrayAppHost
+	interface IToolboxPluginHost
 	{
 		/// <summary>
 		/// Notifies the host that a status change has ocurred

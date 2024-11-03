@@ -18,7 +18,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Main application class
 	/// </summary>
-	public sealed partial class App : Application, ITrayAppHost, IAsyncDisposable
+	public sealed partial class App : Application, IToolboxPluginHost, IAsyncDisposable
 	{
 		readonly ServiceProvider _serviceProvider;
 		readonly ILogger _logger;
@@ -44,13 +44,13 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
-			serviceCollection.AddSingleton<ITrayAppHost>(this);
+			serviceCollection.AddSingleton<IToolboxPluginHost>(this);
 			serviceCollection.AddSingleton<SelfUpdateService>();
 			serviceCollection.AddSingleton<ToolboxNotificationManager>();
 
 			// Configure plugins
-			serviceCollection.AddSingleton<ITrayAppPlugin, HordeAgentPlugin>();
-			serviceCollection.AddSingleton<ITrayAppPlugin, HordeProxyPlugin>();
+			serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
+			serviceCollection.AddSingleton<IToolboxPlugin, HordeProxyPlugin>();
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
@@ -162,7 +162,7 @@ namespace UnrealToolbox
 			TrayIcon trayIcon = TrayIcon.GetIcons(this)![0];
 			trayIcon.Menu = contextMenu;
 
-			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{
 				plugin.PopulateContextMenu(contextMenu);
 			}
@@ -238,7 +238,7 @@ namespace UnrealToolbox
 		private void RefreshPlugins()
 		{
 			bool update = false;
-			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{
 				update |= plugin.Refresh();
 			}
@@ -319,9 +319,9 @@ namespace UnrealToolbox
 			TrayAppPluginState state = TrayAppPluginState.Undefined;
 			List<string> messages = new List<string>();
 
-			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{
-				TrayAppPluginStatus status = plugin.GetStatus();
+				ToolboxPluginStatus status = plugin.GetStatus();
 
 				if (status.State >= state)
 				{

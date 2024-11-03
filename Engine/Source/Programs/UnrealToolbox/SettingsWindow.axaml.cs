@@ -14,8 +14,8 @@ namespace UnrealToolbox
 	partial class SettingsWindow : Window
 	{
 		readonly IServiceProvider? _serviceProvider;
-		readonly Dictionary<string, ITrayAppPlugin> _typeToPlugin = new Dictionary<string, ITrayAppPlugin>();
-		readonly Dictionary<ITrayAppPlugin, Control> _pluginPages = new Dictionary<ITrayAppPlugin, Control>();
+		readonly Dictionary<string, IToolboxPlugin> _typeToPlugin = new Dictionary<string, IToolboxPlugin>();
+		readonly Dictionary<IToolboxPlugin, Control> _pluginPages = new Dictionary<IToolboxPlugin, Control>();
 
 		AboutPage? _aboutPage;
 		GeneralSettingsPage? _generalSettingsPage;
@@ -47,7 +47,7 @@ namespace UnrealToolbox
 				_navView.MenuItems.Clear();
 				_navView.MenuItems.Add(new NavigationViewItem() { Content = "General", IconSource = new SymbolIconSource() { Symbol = Symbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
 
-				foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+				foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 				{
 					if (plugin.HasSettingsPage())
 					{
@@ -74,7 +74,7 @@ namespace UnrealToolbox
 			if (_serviceProvider != null)
 			{
 				bool updated = false;
-				foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+				foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 				{
 					updated |= plugin.Refresh();
 				}
@@ -100,7 +100,7 @@ namespace UnrealToolbox
 				SettingsContext context = new SettingsContext(this, _serviceProvider!);
 
 				string? typeName = (string?)nvi.Tag;
-				if (typeName != null && _typeToPlugin.TryGetValue(typeName, out ITrayAppPlugin? plugin))
+				if (typeName != null && _typeToPlugin.TryGetValue(typeName, out IToolboxPlugin? plugin))
 				{
 					Control pluginPage = CreatePluginPage(plugin, context);
 					_navView.Content = pluginPage;
@@ -118,7 +118,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		private Control CreatePluginPage(ITrayAppPlugin plugin, SettingsContext context)
+		private Control CreatePluginPage(IToolboxPlugin plugin, SettingsContext context)
 		{
 			Control? pluginPage;
 			if (!_pluginPages.TryGetValue(plugin, out pluginPage))
