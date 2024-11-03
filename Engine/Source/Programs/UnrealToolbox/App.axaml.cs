@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.HordeAgent;
 using UnrealToolbox.Plugins.HordeProxy;
 
@@ -49,6 +50,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolboxNotificationManager>();
 
 			// Configure plugins
+			serviceCollection.AddSingleton<IToolboxPlugin, ArtifactsPlugin>();
 			serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
 			serviceCollection.AddSingleton<IToolboxPlugin, HordeProxyPlugin>();
 
