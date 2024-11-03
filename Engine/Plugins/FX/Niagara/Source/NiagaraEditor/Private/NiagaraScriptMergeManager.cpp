@@ -1095,7 +1095,10 @@ void FNiagaraEmitterMergeAdapter::GatherFunctionCallNodes(TArray<UNiagaraNodeFun
 	ParticleUpdateStack->GatherFunctionCallNodes(OutFunctionCallNodes);
 	for (TSharedRef<FNiagaraEventHandlerMergeAdapter> EventHandler : EventHandlers)
 	{
-		EventHandler->GetEventStack()->GatherFunctionCallNodes(OutFunctionCallNodes);
+		if (TSharedPtr<FNiagaraScriptStackMergeAdapter> EventStack = EventHandler->GetEventStack())
+		{
+			EventStack->GatherFunctionCallNodes(OutFunctionCallNodes);
+		}
 	}
 	for (TSharedRef<FNiagaraSimulationStageMergeAdapter> SimulationStage : SimulationStages)
 	{
