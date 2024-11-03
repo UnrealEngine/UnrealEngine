@@ -49,6 +49,16 @@ namespace EpicGames.Horde.Storage.Nodes
 		public static LeafChunkedDataNodeOptions Default { get; } = new LeafChunkedDataNodeOptions(32 * 1024, 256 * 1024, 64 * 1024);
 
 		/// <summary>
+		/// Window size to use when scanning for split points
+		/// </summary>
+		public int WindowSize => MinSize;
+
+		/// <summary>
+		/// Accessor for the BuzHash chunking threshold
+		/// </summary>
+		public uint Threshold => BuzHash.GetThreshold(TargetSize - MinSize);
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="size">Fixed size chunks to use</param>

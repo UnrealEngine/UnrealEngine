@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -46,6 +47,43 @@ namespace EpicGames.Core.Tests
 
 				rollingHash = BuzHash.Sub(rollingHash, bytes.AsSpan(idx - WindowLength, WindowStep), WindowLength);
 			}
+		}
+
+		[TestMethod]
+		public void Candidates()
+		{
+			Random random = new Random(0);
+
+			byte[] bytes = new byte[16 * 1024 * 1024];
+			random.NextBytes(bytes);
+
+			const int MinSize = 16 * 1024;
+			const int TargetSize = 32 * 1024;
+			const int MaxSize = 128 * 1024;
+
+			List<(int Offset, uint Hash)> expected = BuzHash.FindSplitPoints(bytes, MinSize, MaxSize, TargetSize);
+			List<(int Offset, uint Hash)> candidates = BuzHash.FindCandidateSplitPoints(bytes, MinSize, BuzHash.GetThreshold(TargetSize - MinSize));
+
+			int idx = 0;
+
+			int lastOffset = 0;
+			foreach ((int offset, _) in candidates)
+			{
+				while (offset >= lastOffset + MaxSize)
+				{
+					Assert.AreEqual(lastOffset + MaxSize, expected[idx].Offset);
+					idx++;
+					lastOffset = lastOffset + MaxSize;
+				}
+				if (offset >= lastOffset + MinSize)
+				{
+					Assert.AreEqual(offset, expected[idx].Offset);
+					idx++;
+					lastOffset = offset;
+				}
+			}
+
+			Assert.AreEqual(idx, expected.Count);
 		}
 	}
 }

@@ -360,6 +360,36 @@ namespace EpicGames.Horde.Storage.Nodes
 			return new LeafChunkedData(hash, leafNodeRefs);
 		}
 
+		internal static async Task<LeafChunkedData> CreateFromChunkerOutputAsync(IBlobWriter writer, ChunkerOutput output, UpdateStats? updateStats, CancellationToken cancellationToken)
+		{
+			using Blake3.Hasher hasher = Blake3.Hasher.New();
+
+			List<ChunkedDataNodeRef> leafNodeRefs = new List<ChunkedDataNodeRef>();
+
+			int sizeSinceProgressUpdate = 0;
+			while (await output.MoveNextAsync(cancellationToken))
+			{
+				ReadOnlyMemory<byte> data = output.Data;
+				writer.WriteFixedLengthBytes(data.Span);
+				hasher.Update(data.Span);
+
+				sizeSinceProgressUpdate += data.Length;
+				if (sizeSinceProgressUpdate > 512 * 1024)
+				{
+					updateStats?.Update(0, sizeSinceProgressUpdate);
+					sizeSinceProgressUpdate = 0;
+				}
+
+				IHashedBlobRef<LeafChunkedDataNode> blobHandle = await writer.CompleteAsync<LeafChunkedDataNode>(LeafChunkedDataNodeConverter.BlobType, cancellationToken);
+				leafNodeRefs.Add(new ChunkedDataNodeRef(data.Length, output.RollingHash, blobHandle));
+			}
+
+			updateStats?.Update(1, sizeSinceProgressUpdate);
+
+			IoHash hash = IoHash.FromBlake3(hasher);
+			return new LeafChunkedData(hash, leafNodeRefs);
+		}
+
 		/// <summary>
 		/// Determines how much data to append to an existing leaf node
 		/// </summary>

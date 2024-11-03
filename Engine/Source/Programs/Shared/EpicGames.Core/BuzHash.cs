@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 
 namespace EpicGames.Core
@@ -61,8 +62,8 @@ namespace EpicGames.Core
 		/// Resets the state of the 
 		/// </summary>
 		public void Reset()
-		{ 
-			_state = 0; 
+		{
+			_state = 0;
 		}
 
 		/// <summary>
@@ -203,6 +204,76 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Finds split points from a buffer.
+		/// </summary>
+		/// <param name="span">Memory to find chunk points for</param>
+		/// <param name="minSize">Minimum size for each chunk</param>
+		/// <param name="maxSize">Maximum size for each chunk</param>
+		/// <param name="targetSize">Target size for each chunk</param>
+		/// <returns>List of chunk offsets and hashes</returns>
+		public static List<(int, uint)> FindSplitPoints(ReadOnlySpan<byte> span, int minSize, int maxSize, int targetSize)
+		{
+			List<(int, uint)> chunkPoints = new List<(int, uint)>();
+
+			int offset = 0;
+			for (; ; )
+			{
+				int length = BuzHash.FindChunkLength(span[offset..], minSize, maxSize, targetSize, out uint rollingHash);
+
+				offset += length;
+				if (offset >= span.Length)
+				{
+					break;
+				}
+
+				chunkPoints.Add((offset, rollingHash));
+			}
+
+			return chunkPoints;
+		}
+
+		/// <summary>
+		/// Finds candidate chunk points from a buffer, ignoring minimum/maximum chunk sizes.
+		/// Can be used to precalculate chunking points when hashing in parallel.
+		/// </summary>
+		/// <param name="span">Memory to find chunk points for</param>
+		/// <param name="windowSize">Size of the hash window</param>
+		/// <param name="threshold">Threshold below which to add a chunk point</param>
+		/// <returns>List of chunk offsets and hashes</returns>
+		public static unsafe List<(int, uint)> FindCandidateSplitPoints(ReadOnlySpan<byte> span, int windowSize, uint threshold)
+		{
+			List<(int, uint)> offsets = new List<(int, uint)>();
+			if (span.Length < windowSize)
+			{
+				return offsets;
+			}
+
+			uint state = Add(0, span[0..windowSize]);
+
+			ReadOnlySpan<byte> prev = span.Slice(0, span.Length - windowSize);
+			ReadOnlySpan<byte> next = span.Slice(windowSize);
+
+			fixed (uint* table = s_table)
+			fixed (byte* prevPtr = prev)
+			fixed (byte* nextPtr = next)
+			{
+				uint hash = state;
+				for (int idx = 0; idx < prev.Length; idx++)
+				{
+					if (hash < threshold)
+					{
+						offsets.Add((idx + windowSize, hash));
+					}
+					hash ^= Rol32(table[prevPtr[idx]], windowSize - 1);
+					hash = Rol32(hash, 1) ^ table[nextPtr[idx]];
+				}
+				state = hash;
+			}
+
+			return offsets;
+		}
+
+		/// <summary>
 		/// Gets the current hash value
 		/// </summary>
 		/// <returns>The current hash value</returns>
@@ -259,7 +330,7 @@ namespace EpicGames.Core
 			rollingHash = BuzHash.Add(0, inputData.Slice(0, length));
 
 			// Get the threshold for the rolling hash to split the output
-			uint rollingHashThreshold = (uint)((1L << 32) / (targetSize-minSize));
+			uint rollingHashThreshold = (uint)((1L << 32) / (targetSize - minSize));
 
 			// Step through the rest of the data which is completely contained in appendData.
 			if (length < inputData.Length)

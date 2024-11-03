@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -489,7 +490,14 @@ namespace EpicGames.Horde.Storage.Nodes
 					// Partition them up into parallel writers
 					List<(int Start, int Count)> partitions = ComputePartitions(batch, batchSize);
 					LeafChunkedData[] leafChunkedFiles = new LeafChunkedData[batch.Count];
-					await Parallel.ForEachAsync(partitions, cancellationToken, (filePartition, ctx) => CreateLeafChunkNodesAsync(writer, batch, leafChunkedFiles, filePartition.Start, filePartition.Count, updateStats, options, cancellationToken));
+					if (partitions.Count == 1)
+					{
+						await CreateLeafChunkNodesAsync(writer, batch, leafChunkedFiles, 0, batch.Count, updateStats, options, cancellationToken);
+					}
+					else
+					{
+						await Parallel.ForEachAsync(partitions, cancellationToken, (filePartition, ctx) => CreateLeafChunkNodesAsync(writer, batch, leafChunkedFiles, filePartition.Start, filePartition.Count, updateStats, options, cancellationToken));
+					}
 
 					// Write all the interior nodes and generate the directory update
 					for (int idx = 0; idx < batch.Count; idx++)
@@ -546,15 +554,40 @@ namespace EpicGames.Horde.Storage.Nodes
 		static async ValueTask CreateLeafChunkNodesAsync(IBlobWriter writer, IReadOnlyList<FileInfo> files, LeafChunkedData[] leafChunks, int start, int count, UpdateStats? updateStats, ChunkingOptions options, CancellationToken cancellationToken)
 		{
 			await using IBlobWriter writerFork = writer.Fork();
+
+			byte[] buffer = new byte[20 * 1024 * 1024];
+			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			{
+				ContentChunker chunker = new ParallelBuzHashChunker(pipeline, buffer, options.LeafOptions);
+				_ = pipeline.AddTask(ctx => WriteInputsAsync(files, start, count, chunker.SourceWriter, ctx));
+				_ = pipeline.AddTask(ctx => HandleOutputsAsync(chunker.OutputReader, writerFork, leafChunks, updateStats, ctx));
+				await pipeline.WaitForCompletionAsync();
+			}
+
+			await writerFork.FlushAsync(cancellationToken);
+		}
+
+		static async Task WriteInputsAsync(IReadOnlyList<FileInfo> files, int start, int count, ChannelWriter<ChunkerSource> sourceWriter, CancellationToken cancellationToken)
+		{
 			for (int idx = start; idx < start + count; idx++)
 			{
-				FileInfo file = files[idx];
-				using (Stream stream = file.OpenRead())
+				FileChunkerSource source = new FileChunkerSource(files[idx], idx);
+				await sourceWriter.WriteAsync(source, cancellationToken);
+			}
+			sourceWriter.Complete();
+		}
+
+		static async Task HandleOutputsAsync(ChannelReader<ChunkerOutput> outputReader, IBlobWriter writerFork, LeafChunkedData[] leafChunks, UpdateStats? updateStats, CancellationToken cancellationToken)
+		{
+			while (await outputReader.WaitToReadAsync(cancellationToken))
+			{
+				ChunkerOutput? output;
+				if (outputReader.TryRead(out output))
 				{
-					leafChunks[idx] = await LeafChunkedDataNode.CreateFromStreamAsync(writerFork, stream, options.LeafOptions, updateStats, cancellationToken);
+					int idx = (int)output.UserData!;
+					leafChunks[idx] = await LeafChunkedDataNode.CreateFromChunkerOutputAsync(writerFork, output, updateStats, cancellationToken);
 				}
 			}
-			await writerFork.FlushAsync(cancellationToken);
 		}
 
 		/// <summary>
