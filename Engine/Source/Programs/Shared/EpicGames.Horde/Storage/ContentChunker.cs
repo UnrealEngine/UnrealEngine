@@ -8,7 +8,6 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Nodes;
-using ZstdSharp.Unsafe;
 
 namespace EpicGames.Horde.Storage
 {
