@@ -2896,6 +2896,27 @@ void UActorComponent::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		uint8 ComponentFlags = 0;
+
+		if (Ar.IsSaving())
+		{
+			ComponentFlags |= bHasBeenCreated	<< 0;
+			ComponentFlags |= bHasBegunPlay		<< 1;
+		}
+
+		Ar << ComponentFlags;
+
+		if (Ar.IsLoading())
+		{
+			bHasBeenCreated	= (ComponentFlags >> 0) & 1;
+			bHasBegunPlay	= (ComponentFlags >> 1) & 1;
+		}
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 void UActorComponent::PostApplyToComponent()
