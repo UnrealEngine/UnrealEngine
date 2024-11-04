@@ -42,6 +42,8 @@ public:
 	{
 		float BackgroundDownloadProgressPercent = 0.0f;
 		float ProgressPercent = 0.0f;
+		int32 InstalledBundlesCount = 0;
+		int32 TotalBundlesCount = 0;
 		ECombinedBundleStatus CombinedStatus = ECombinedBundleStatus::Unknown;
 		EInstallBundlePauseFlags CombinedPauseFlags = EInstallBundlePauseFlags::None;
 		bool bIsPaused = false;
@@ -81,8 +83,7 @@ private:
 	INSTALLBUNDLEMANAGER_API void OnBundleInstallComplete(FInstallBundleRequestResultInfo CompletedBundleInfo);
 	INSTALLBUNDLEMANAGER_API void OnBundleInstallPauseChanged(FInstallBundlePauseInfo PauseInfo);
 	
-	INSTALLBUNDLEMANAGER_API float GetCombinedProgressPercent() const;
-	INSTALLBUNDLEMANAGER_API float GetBackgroundDownloadProgressPercent() const;
+	INSTALLBUNDLEMANAGER_API void UpdateCombinedProgress();
 	
 private:
 	//All bundles we need including pre-reqs
