@@ -12,7 +12,7 @@ public class VSPerfExternalProfiler : ModuleRules
 
 		// We on purpose is not adding any public include paths since we don't want to affect core's rsp/definition files
 
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "x64", "VSPerfExternalProfiler.lib"));
+		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.ToString(), "VSPerfExternalProfiler.lib"));
 
 	}
 }
