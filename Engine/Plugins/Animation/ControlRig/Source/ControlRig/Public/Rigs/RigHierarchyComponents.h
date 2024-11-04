@@ -70,10 +70,19 @@ protected:
 	// ReSharper disable once CppUE4ProbableMemoryIssuesWithUObject
 	FRigBaseElement* Element = nullptr;
 	
+	UPROPERTY(BlueprintReadOnly, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	FRigComponentKey Key;
+	
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 IndexInHierarchy = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 IndexInElement = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	bool bSelected = false;
 
 	mutable FString CachedNameString;
