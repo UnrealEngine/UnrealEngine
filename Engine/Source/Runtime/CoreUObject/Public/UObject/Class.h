@@ -496,13 +496,8 @@ public:
 	/** Searches property link chain for a property with the specified name */
 	COREUOBJECT_API FProperty* FindPropertyByName(FName InName) const;
 
-	/**
-	 * Searches the property link chain for a property with the specified offset
-	 *
-	 * @param	Offset						offset of the property to find
-	 * @param	FirstPropertyForSearch		starts iterating over properties starting with this one
-	 */
-	COREUOBJECT_API FProperty* FindPropertyByOffset(int32 Offset, FProperty* FirstPropertyForSearch = nullptr) const;
+	 /** Internal API that searches the property link chain for a property with the specified offset */
+	UE_INTERNAL COREUOBJECT_API FProperty* FindPropertyByOffset(int32 Offset) const;
 
 	/**
 	 * Creates new copies of components
