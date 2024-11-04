@@ -7,6 +7,7 @@
  *	use in multiple files where the enum can't be mapped to a specific file.
  */
 
+#include "Misc/EnumClassFlags.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"
@@ -4152,6 +4153,19 @@ enum class ELevelCollectionType : uint8
 
 	MAX
 };
+
+enum class EPackageAutoSaveType : uint8
+{
+	/** No auto-save is happening */
+	None = 0,
+	/** The auto-save is happening to a transient directory (eg, the Saved/Autosaves directory) and doesn't directly replace the persistent project content */
+	Transient = 1 << 0,
+	/** The auto-save is happening directly to the persistent project content, though a backup may still be made in a transient directory */
+	Persistent = 1 << 1,
+	/** The auto-save is happening for any reason */
+	Any = Transient | Persistent,
+};
+ENUM_CLASS_FLAGS(EPackageAutoSaveType);
 
 #if WITH_EDITOR
 

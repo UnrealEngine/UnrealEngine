@@ -840,11 +840,11 @@ void UUnrealEdEngine::OnPostWindowsMessage(FViewport* Viewport, uint32 Message)
 	}		
 }
 
-bool UUnrealEdEngine::IsAutosaving() const
+bool UUnrealEdEngine::IsAutosaving(const EPackageAutoSaveType AutoSaveType) const
 {
 	if (PackageAutoSaver)
 	{
-		return PackageAutoSaver->IsAutoSaving();
+		return PackageAutoSaver->IsAutoSaving(AutoSaveType);
 	}
 	
 	return false;

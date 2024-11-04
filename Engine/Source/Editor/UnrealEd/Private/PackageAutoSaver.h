@@ -39,7 +39,7 @@ public:
 	virtual bool HasPackagesToRestore() const override;
 	virtual void OfferToRestorePackages() override;
 	virtual void OnPackagesDeleted(const TArray<UPackage*>& DeletedPackages) override;
-	virtual bool IsAutoSaving() const override { return bIsAutoSaving; }
+	virtual bool IsAutoSaving(const EPackageAutoSaveType AutoSaveType = EPackageAutoSaveType::Transient) const override { return EnumHasAnyFlags(CurrentAutoSaveType, AutoSaveType); }
 	virtual void DisableRestorePromptAndDeclinePackageRecovery() override { bAutoDeclineRecovery = true; }
 
 private:
@@ -122,7 +122,7 @@ private:
 	float AutoSaveCount;
 
 	/** If we are currently auto-saving */
-	bool bIsAutoSaving;
+	EPackageAutoSaveType CurrentAutoSaveType = EPackageAutoSaveType::None;
 
 	/** Flag for whether auto-save warning notification has been launched */
 	bool bAutoSaveNotificationLaunched;
@@ -159,4 +159,7 @@ private:
 
 	/** Restore information that was loaded following a crash */
 	TMap<FString, TPair<FString, FString>> PackagesThatCanBeRestored;
+
+	/** The cached state of the uncontrolled packages changelist, the last time OnUncontrolledChangelistModuleChanged was called. This may be stale in-between frames, but is very fast to query */
+	TMap<FName, FString> CachedUncontrolledPackages;
 };

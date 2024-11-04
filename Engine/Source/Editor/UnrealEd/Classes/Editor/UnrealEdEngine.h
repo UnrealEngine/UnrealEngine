@@ -194,7 +194,7 @@ public:
 	UNREALED_API virtual void CloseEditor() override;
 
 	
-	UNREALED_API virtual bool IsAutosaving() const override;
+	UNREALED_API virtual bool IsAutosaving(const EPackageAutoSaveType AutoSaveType = EPackageAutoSaveType::Transient) const override;
 	//~ End UEditorEngine Interface 
 	
 	//~ Begin FExec Interface

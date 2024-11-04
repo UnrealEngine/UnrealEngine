@@ -684,7 +684,7 @@ void UEditorValidatorSubsystem::LogAssetValidationSummary(FMessageLog& DataValid
 void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList, bool bProceduralSave) const
 {
 	// Only validate if enabled and not auto saving
-	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving())
+	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving(EPackageAutoSaveType::Any))
 	{
 		return;
 	}
@@ -724,7 +724,7 @@ void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList,
 void UEditorValidatorSubsystem::ValidateSavedPackage(FName PackageName, bool bProceduralSave)
 {
 	// Only validate if enabled and not auto saving
-	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving())
+	if (!GetDefault<UDataValidationSettings>()->bValidateOnSave || GEditor->IsAutosaving(EPackageAutoSaveType::Any))
 	{
 		return;
 	}

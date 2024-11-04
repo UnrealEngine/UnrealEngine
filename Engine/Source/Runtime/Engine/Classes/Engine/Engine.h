@@ -3519,8 +3519,8 @@ public:
 	virtual bool AreEditorAnalyticsEnabled() const { return false; }
 	virtual void CreateStartupAnalyticsAttributes( TArray<struct FAnalyticsEventAttribute>& StartSessionAttributes ) const {}
 	
-	/** @return true if the engine is autosaving a package */
-	virtual bool IsAutosaving() const { return false; }
+	/** @return true if the engine is autosaving a package (default is to only check for transient auto-saves for legacy reasons) */
+	virtual bool IsAutosaving(const EPackageAutoSaveType AutoSaveType = EPackageAutoSaveType::Transient) const { return false; }
 
 	virtual bool ShouldDoAsyncEndOfFrameTasks() const { return false; }
 

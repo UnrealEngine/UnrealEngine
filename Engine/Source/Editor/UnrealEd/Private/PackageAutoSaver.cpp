@@ -116,7 +116,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogPackageAutoSaver, Log, All);
 FPackageAutoSaver::FPackageAutoSaver()
 	: AutoSaveIndex(0)
 	, AutoSaveCount(0.0f)
-	, bIsAutoSaving(false)
 	, bDelayingDueToFailedSave(false)
 	, bAutoDeclineRecovery(FParse::Param(FCommandLine::Get(), TEXT("AutoDeclinePackageRecovery")))
 {
@@ -269,7 +268,7 @@ void FPackageAutoSaver::AttemptAutoSave()
 
 			if (LoadingSavingSettings->AutoSaveMethod == EAutoSaveMethod::BackupAndRestore)
 			{
-				TGuardValue<bool> IsAutoSavingScope(bIsAutoSaving, true);
+				TGuardValue<EPackageAutoSaveType> IsAutoSavingScope(CurrentAutoSaveType, EPackageAutoSaveType::Transient);
 
 				SlowTask.EnterProgressFrame(50);
 
@@ -374,7 +373,8 @@ void FPackageAutoSaver::AttemptAutoSave()
 
 				if (PackagesToSave.Num() > 0)
 				{
-					// Note: The in-place save does a regular save of dirty packages, so it doesn't set the bIsAutoSaving flag since it functions like a user-initiated save
+					TGuardValue<EPackageAutoSaveType> IsAutoSavingScope(CurrentAutoSaveType, EPackageAutoSaveType::Persistent);
+
 					bool bSuccess = false;
 					{
 						ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
@@ -630,7 +630,7 @@ void FPackageAutoSaver::OnPackagesDeleted(const TArray<UPackage*>& DeletedPackag
 
 void FPackageAutoSaver::OnPackageDirtyStateUpdated(UPackage* Pkg)
 {
-	if (!IsAutoSaving())
+	if (!IsAutoSaving(EPackageAutoSaveType::Transient))
 	{
 		PackagesPendingUpdate.Add(Pkg);
 	}
@@ -638,7 +638,7 @@ void FPackageAutoSaver::OnPackageDirtyStateUpdated(UPackage* Pkg)
 
 void FPackageAutoSaver::OnMarkPackageDirty(UPackage* Pkg, bool bWasDirty)
 {
-	if (!IsAutoSaving())
+	if (!IsAutoSaving(EPackageAutoSaveType::Transient))
 	{
 		PackagesPendingUpdate.Add(Pkg);
 	}
@@ -647,7 +647,7 @@ void FPackageAutoSaver::OnMarkPackageDirty(UPackage* Pkg, bool bWasDirty)
 void FPackageAutoSaver::OnPackageSaved(const FString& Filename, UPackage* Pkg, FObjectPostSaveContext ObjectSaveContext)
 {
 	// If this has come from an auto-save, update the last known filename in the user dirty list so that we can offer is up as a restore file later
-	if (IsAutoSaving())
+	if (IsAutoSaving(EPackageAutoSaveType::Transient))
 	{
 		if (FString* const AutoSaveFilename = DirtyPackagesForUserSave.Find(Pkg))
 		{
