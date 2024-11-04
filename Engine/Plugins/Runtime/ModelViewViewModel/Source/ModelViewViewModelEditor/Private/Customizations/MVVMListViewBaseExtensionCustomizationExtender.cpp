@@ -54,7 +54,11 @@ void FMVVMListViewBaseExtensionCustomizationExtender::CustomizeDetails(IDetailLa
 					MVVMCategory.GetDefaultProperties(ListEntryProperties);
 					TSharedRef<IPropertyHandle>* EntryClassPtr = ListEntryProperties.FindByPredicate( [](const TSharedRef<IPropertyHandle> Property) 
 					{ 
-						return Property->GetPropertyDisplayName().EqualToCaseIgnored(FText::FromString(TEXT("Entry Widget Class"))); 
+						if (Property->GetProperty())
+						{
+      						return Property->GetProperty()->GetName() == TEXT("EntryWidgetClass");
+      					}
+						return false;
 					});
 
 					check(EntryClassPtr);
