@@ -64,37 +64,16 @@ namespace mu
         return s_imageFormatData[ uint8(format) ];
     }
 
-	void FMipmapGenerationSettings::Serialise(OutputArchive& Arch) const
+	void FMipmapGenerationSettings::Serialise(FOutputArchive& Arch) const
 	{
-		uint32 Version = 1;
-		Arch << Version;
-
 		Arch << FilterType;
 		Arch << AddressMode;
 	}
 
-	void FMipmapGenerationSettings::Unserialise(InputArchive& Arch)
+	void FMipmapGenerationSettings::Unserialise(FInputArchive& Arch)
 	{
-		uint32 Version = 0;
-		Arch >> Version;
-
-		check(Version <= 1);
-
-		if (Version < 1)
-		{
-			float SharpenFactor = 0.0f;
-			Arch >> SharpenFactor;
-
-			Arch >> FilterType;
-
-			bool bDitherMipmapAlpha = false;
-			Arch >> bDitherMipmapAlpha;
-		}
-		else
-		{
-			Arch >> FilterType;
-			Arch >> AddressMode;
-		}
+		Arch >> FilterType;
+		Arch >> AddressMode;
 	}
 }
 

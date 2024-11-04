@@ -18,13 +18,13 @@ namespace mu
 	MUTABLE_IMPLEMENT_NODE( NodeMeshConstant );
 
 
-	Ptr<Mesh> NodeMeshConstant::GetValue() const
+	TSharedPtr<FMesh> NodeMeshConstant::GetValue() const
 	{
 		return m_pD->Value;
 	}
 
 
-	void NodeMeshConstant::SetValue( Ptr<Mesh> pValue )
+	void NodeMeshConstant::SetValue( TSharedPtr<FMesh> pValue )
 	{
 		m_pD->Value = pValue;
 
@@ -36,13 +36,13 @@ namespace mu
     }
 
 
-	void NodeMeshConstant::AddMorph(const FString& Name, Ptr<Mesh> Morphed)
+	void NodeMeshConstant::AddMorph(const FString& Name, TSharedPtr<FMesh> Morphed)
 	{
 		m_pD->Morphs.Add({Name,Morphed});
 	}
 
 
-	Ptr<Mesh> NodeMeshConstant::FindMorph(const FString& Name) const
+	TSharedPtr<FMesh> NodeMeshConstant::FindMorph(const FString& Name) const
 	{
 		for (Private::FMorph& Morph : m_pD->Morphs )
 		{

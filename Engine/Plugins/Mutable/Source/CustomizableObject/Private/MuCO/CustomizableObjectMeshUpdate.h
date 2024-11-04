@@ -16,22 +16,22 @@ class UCustomizableObjectSkeletalMesh;
 
 namespace mu 
 { 
-	class Parameters;
+	class FParameters;
 }
 
 struct FMutableMeshOperationData
 {
 	/** Mutable */
-	mu::Ptr<mu::System> System;
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
-	mu::Ptr<const mu::Parameters> Parameters;
+	TSharedPtr<mu::FSystem> System;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<const mu::FParameters> Parameters;
 	int32 State = -1;
 
 	// IDs of the meshes to generate per LOD.
 	TArray<mu::FResourceID> MeshIDs;
 
 	// Meshes generated per LOD
-	TArray<mu::MeshPtrConst> Meshes;
+	TArray<TSharedPtr<const mu::FMesh>> Meshes;
 
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
@@ -71,7 +71,7 @@ private:
 	/** Cancels the MeshUpdate task. */
 	void CancelMeshUpdate(const FContext& Context);
 
-	/** Converts from mu::Mesh to FSkeletalMeshLODRenderData. */
+	/** Converts from mu::FMesh to FSkeletalMeshLODRenderData. */
 	void ConvertMesh(const FContext& Context);
 
 	/** TODO: Stream priority. */

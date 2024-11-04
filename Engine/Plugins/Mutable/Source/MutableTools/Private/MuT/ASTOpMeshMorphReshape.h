@@ -28,7 +28,7 @@ struct FProgram;
 		ASTOpMeshMorphReshape(const ASTOpMeshMorphReshape&) = delete;
 		~ASTOpMeshMorphReshape();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_MORPHRESHAPE; }
+		EOpType GetOpType() const override { return EOpType::ME_MORPHRESHAPE; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

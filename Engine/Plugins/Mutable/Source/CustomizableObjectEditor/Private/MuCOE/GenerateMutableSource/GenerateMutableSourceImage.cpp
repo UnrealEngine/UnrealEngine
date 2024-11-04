@@ -118,12 +118,12 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 			}
 			else
 			{
-				mu::Ptr<mu::Image> ImageConstant = GenerateImageConstant(BaseTexture, GenerationContext, false);
+				TSharedPtr<mu::FImage> ImageConstant = GenerateImageConstant(BaseTexture, GenerationContext, false);
 
 				mu::Ptr<mu::NodeImageConstant> ConstantImageNode = new mu::NodeImageConstant;
-				ConstantImageNode->SetValue( ImageConstant.get() );
+				ConstantImageNode->SetValue( ImageConstant );
 				
-				int32 TotalMips = mu::Image::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
+				int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
 				int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
 				int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
 				ConstantImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
@@ -219,13 +219,13 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 
 		if (Texture)
 		{
-			mu::Ptr<mu::Image> ImageConstant = GenerateImageConstant(Texture, GenerationContext, false);
-			ImageNode->SetValue(ImageConstant.get());
+			TSharedPtr<mu::FImage> ImageConstant = GenerateImageConstant(Texture, GenerationContext, false);
+			ImageNode->SetValue(ImageConstant);
 
 			const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture, nullptr, ReferenceTextureSize);
 			Result = ResizeTextureByNumMips(ImageNode, MipsToSkip);
 
-			int32 TotalMips = mu::Image::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
+			int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
 			int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
 			int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
 			ImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
@@ -901,7 +901,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 			mu::Ptr<mu::NodeImageConstant> ImageNode = new mu::NodeImageConstant();
 			Result = ImageNode;
 
-			ImageNode->SetValue(GenerateImageConstant(BaseTexture, GenerationContext, true).get());
+			ImageNode->SetValue(GenerateImageConstant(BaseTexture, GenerationContext, true));
 		}
 		else
 		{
@@ -1044,7 +1044,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 				if (bSuccess)
 				{
 					// Generating a new data table if not exists
-					mu::TablePtr Table = nullptr;
+					mu::Ptr<mu::FTable> Table = nullptr;
 					Table = GenerateMutableSourceTable(DataTable, TypedNodeTable, GenerationContext);
 
 					if (Table)
@@ -1125,7 +1125,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 								ImageTableNode->ReferenceImageDesc = ImageDesc;
 
 								// Calculate the number of mips to tag as high res for this image.
-								int32 TotalMips = mu::Image::GetMipmapCount(ImageDesc.m_size[0], ImageDesc.m_size[1]);
+								int32 TotalMips = mu::FImage::GetMipmapCount(ImageDesc.m_size[0], ImageDesc.m_size[1]);
 								int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - GenerationContext.Options.MinDiskMips);
 								int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
 								ImageTableNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;

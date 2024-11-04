@@ -19,9 +19,9 @@ namespace mu
 
 		static FNodeType s_type;
 
-		FString m_name;
-		FString m_uid;
-		int32 m_defaultValue = 0;
+		FString Name;
+		FString UID;
+		int32 DefaultValue = 0;
 
 		struct FOption
 		{
@@ -29,9 +29,9 @@ namespace mu
 			float value;
 		};
 
-		TArray<FOption> m_options;
+		TArray<FOption> Options;
 
-		TArray<Ptr<NodeRange>> m_ranges;
+		TArray<Ptr<NodeRange>> Ranges;
 	};
 
 }

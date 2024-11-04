@@ -20,7 +20,7 @@ namespace mu
 	//! It only converts position and normal data.
 	//! Reference version, that can be optimized with some assumptions on how Vertex IDs are generated.
 	//---------------------------------------------------------------------------------------------
-	inline TSharedPtr<UE::Geometry::FDynamicMesh3> MutableToDynamicMesh(const Mesh* MutableMesh, TArray<int>& VertexMutableToDyn)
+	inline TSharedPtr<UE::Geometry::FDynamicMesh3> MutableToDynamicMesh(const FMesh* MutableMesh, TArray<int>& VertexMutableToDyn)
 	{
 		if (!MutableMesh)
 		{
@@ -78,7 +78,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//! Apply an example geometric operation (twist)
 	//---------------------------------------------------------------------------------------------
-	inline void UpdateMutableMesh(Mesh* MutableMesh, const UE::Geometry::FDynamicMesh3* DynMesh, const TArray<int>& VertexMutableToDyn)
+	inline void UpdateMutableMesh(FMesh* MutableMesh, const UE::Geometry::FDynamicMesh3* DynMesh, const TArray<int>& VertexMutableToDyn)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DynamicMeshToMutable);
 
@@ -105,7 +105,7 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     //! Apply an example geometric operation (twist)
     //---------------------------------------------------------------------------------------------
-    inline void MeshGeometryOperation(Mesh* Result, const Mesh* MeshA, const Mesh* MeshB, float ScalarA, float ScalarB, bool& bOutSuccess)
+    inline void MeshGeometryOperation(FMesh* Result, const FMesh* MeshA, const FMesh* MeshB, float ScalarA, float ScalarB, bool& bOutSuccess)
     {
 		MUTABLE_CPUPROFILER_SCOPE(MeshGeometryOperation);
 		bOutSuccess = true;

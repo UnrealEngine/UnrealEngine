@@ -101,9 +101,8 @@ void SMutableParametersWidget::Tick(const FGeometry& AllottedGeometry, const dou
 		
 		
 		// Use the parameter descriptor to know what parameter value determines the amount of values this one has
-		mu::FParameterDesc& ParameterDescription = MutableParameters->GetPrivate()->m_pModel->GetPrivate()->m_program.
-															m_parameters[ParamIndex];
-		TArray<uint32> Ranges = ParameterDescription.m_ranges;
+		mu::FParameterDesc& ParameterDescription = MutableParameters->GetPrivate()->Model->GetPrivate()->Program.Parameters[ParamIndex];
+		TArray<uint32> Ranges = ParameterDescription.Ranges;
 		if (Ranges.Num() >= 1)
 		{
 			if (Ranges.Num() > 1)
@@ -122,7 +121,7 @@ void SMutableParametersWidget::Tick(const FGeometry& AllottedGeometry, const dou
 			// grab only first value (first dimension)
 			const uint32 RangeIdx = Ranges[Dimension];
 			// Get the parameter that controls the amount of values of current parameter
-			const int32 ParameterControllingValueCount = MutableParameters->GetPrivate()->m_pModel->GetPrivate()->m_program.m_ranges[RangeIdx].m_dimensionParameter;
+			const int32 ParameterControllingValueCount = MutableParameters->GetPrivate()->Model->GetPrivate()->Program.Ranges[RangeIdx].DimensionParameter;
 
 			// If a parameter index has been reported then we know that another parameter's value determines the amount of values we have
 			if (ParameterControllingValueCount >= 0)
@@ -159,7 +158,7 @@ void SMutableParametersWidget::Tick(const FGeometry& AllottedGeometry, const dou
 			// Iterate over all the values for the parameter and show them. Updating their value is managed by the UI
 			for (int32 Position = 0; Position < PositionCount; Position++)
 			{
-				mu::RangeIndexPtr RangeIndex = MutableParameters->NewRangeIndex(ParamIndex);
+				TSharedPtr<mu::FRangeIndex> RangeIndex = MutableParameters->NewRangeIndex(ParamIndex);
 				RangeIndex->SetPosition(Dimension,Position);
 			
 				// Show position data if more than one is set to avoid UI clutter
@@ -216,8 +215,8 @@ void SMutableParametersWidget::ScheduleUpdateIfRequired(const int32& InParameter
 {
 	// Update the ui to display the new amount of values we want to show for the multidimensional values if this parameter's value
 	// controls the amount of values another parameter has.
-	const bool bIsRangeSize = MutableParameters->GetPrivate()->m_pModel->GetPrivate()->m_program.m_ranges.ContainsByPredicate([InParameterIndex](const mu::FRangeDesc& r)
-		{ return r.m_dimensionParameter == InParameterIndex; });
+	const bool bIsRangeSize = MutableParameters->GetPrivate()->Model->GetPrivate()->Program.Ranges.ContainsByPredicate([InParameterIndex](const mu::FRangeDesc& r)
+		{ return r.DimensionParameter == InParameterIndex; });
 
 	// Schedule update since we know the value does change the amount of values shown by another parameter (multivalue parameter)
 	if (bIsRangeSize && !bIsPendingUpdate)
@@ -227,7 +226,7 @@ void SMutableParametersWidget::ScheduleUpdateIfRequired(const int32& InParameter
 }
 
 
-void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 ParamIndex, TSharedPtr<SHorizontalBox> ParameterHorizontalBox,  mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 ParamIndex, TSharedPtr<SHorizontalBox> ParameterHorizontalBox, const TSharedPtr<const mu::FRangeIndex>& RangeIndex)
 {
 	switch (MutableParameters->GetType(ParamIndex) )
 	{
@@ -290,7 +289,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 
 			OptionNamesAttribute.Empty();
 
-			const int32 Value = MutableParameters->GetIntValue( ParamIndex , RangeIndex);
+			const int32 Value = MutableParameters->GetIntValue( ParamIndex, RangeIndex.Get());
 			const int32 ValueIndex = MutableParameters->GetIntValueIndex( ParamIndex, Value );
 			for (int32 i = 0; i < ValueCount; ++i)
 			{
@@ -315,7 +314,7 @@ void SMutableParametersWidget::GenerateAndAttachParameterSlate(const int32 Param
 						SNew(STextBlock)
 						.Text_Lambda([this, ParamIndex, RangeIndex, OptionNamesAttribute]() -> FText
 						{
-							const int32 Value = MutableParameters ? MutableParameters->GetIntValue(ParamIndex, RangeIndex) : 0;
+							const int32 Value = MutableParameters ? MutableParameters->GetIntValue(ParamIndex, RangeIndex.Get()) : 0;
 							const int32 ValueIndex = MutableParameters ? MutableParameters->GetIntValueIndex(ParamIndex, Value) : 0;
 
 							return FText::FromString(*OptionNamesAttribute[ValueIndex]);
@@ -428,7 +427,7 @@ EVisibility SMutableParametersWidget::GetParameterVisibility(int32 ParamIndex) c
 }
 
 
-ECheckBoxState SMutableParametersWidget::GetBoolParameterValue(int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex) const
+ECheckBoxState SMutableParametersWidget::GetBoolParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 {
 	if ( !MutableParameters 
 		|| ParamIndex>=MutableParameters->GetCount()
@@ -437,11 +436,11 @@ ECheckBoxState SMutableParametersWidget::GetBoolParameterValue(int32 ParamIndex,
 		return ECheckBoxState::Undetermined;
 	}	
 	
-	return MutableParameters->GetBoolValue(ParamIndex,RangeIndex) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return MutableParameters->GetBoolValue(ParamIndex,RangeIndex.Get()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 
-void SMutableParametersWidget::OnBoolParameterChanged(ECheckBoxState InCheckboxState, int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::OnBoolParameterChanged(ECheckBoxState InCheckboxState, int32 ParamIndex,  TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -450,13 +449,13 @@ void SMutableParametersWidget::OnBoolParameterChanged(ECheckBoxState InCheckboxS
 		return;
 	}
 
-	MutableParameters->SetBoolValue( ParamIndex, InCheckboxState==ECheckBoxState::Checked, RangeIndex );
+	MutableParameters->SetBoolValue( ParamIndex, InCheckboxState==ECheckBoxState::Checked, RangeIndex.Get() );
 
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }
 
 
-TOptional<float> SMutableParametersWidget::GetFloatParameterValue(int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const
+TOptional<float> SMutableParametersWidget::GetFloatParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -465,11 +464,11 @@ TOptional<float> SMutableParametersWidget::GetFloatParameterValue(int32 ParamInd
 		return TOptional<float>();
 	}
 
-	return MutableParameters->GetFloatValue(ParamIndex,RangeIndex);
+	return MutableParameters->GetFloatValue(ParamIndex, RangeIndex.Get());
 }
 
 
-void SMutableParametersWidget::OnFloatParameterChanged(float InValue, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::OnFloatParameterChanged(float InValue, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -478,7 +477,7 @@ void SMutableParametersWidget::OnFloatParameterChanged(float InValue, int32 Para
 		return;
 	}
 
-	MutableParameters->SetFloatValue(ParamIndex, InValue, RangeIndex);
+	MutableParameters->SetFloatValue(ParamIndex, InValue, RangeIndex.Get());
 	
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }
@@ -493,7 +492,7 @@ void SMutableParametersWidget::OnFloatParameterCommitted(float Value, ETextCommi
 }
 
 
-TOptional<int32> SMutableParametersWidget::GetIntParameterValue (int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const
+TOptional<int32> SMutableParametersWidget::GetIntParameterValue (int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -502,7 +501,7 @@ TOptional<int32> SMutableParametersWidget::GetIntParameterValue (int32 ParamInde
 		return TOptional<int32>();
 	}
 
-	int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeIndex);
+	int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeIndex.Get());
 	int32 ValueIndex = MutableParameters->GetIntValueIndex(ParamIndex, Value);
 
 	return ValueIndex;
@@ -529,7 +528,7 @@ TOptional<int32> SMutableParametersWidget::GetIntParameterValueMax(int32 ParamIn
 }
 
 
-void SMutableParametersWidget::OnIntParameterChanged(int32 InValue, int32 ParamIndex, TSharedPtr<SSearchableComboBox> Combo, mu::RangeIndexPtrConst RangeIndex )
+void SMutableParametersWidget::OnIntParameterChanged(int32 InValue, int32 ParamIndex, TSharedPtr<SSearchableComboBox> Combo, TSharedPtr<const mu::FRangeIndex> RangeIndex )
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -542,7 +541,7 @@ void SMutableParametersWidget::OnIntParameterChanged(int32 InValue, int32 ParamI
 	if (InValue >= 0 && InValue < MutableParameters->GetIntPossibleValueCount(ParamIndex))
 	{
 		int32 RealValue = MutableParameters->GetIntPossibleValue(ParamIndex, InValue);
-		MutableParameters->SetIntValue(ParamIndex, RealValue,RangeIndex);
+		MutableParameters->SetIntValue(ParamIndex, RealValue, RangeIndex.Get());
 		
 		// Update the text combo if any
 		if (Combo)
@@ -559,7 +558,7 @@ void SMutableParametersWidget::OnIntParameterChanged(int32 InValue, int32 ParamI
 }
 
 
-void SMutableParametersWidget::OnIntParameterTextChanged(TSharedPtr<FString> Selection, ESelectInfo::Type, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::OnIntParameterTextChanged(TSharedPtr<FString> Selection, ESelectInfo::Type, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!Selection
 		|| !MutableParameters
@@ -573,7 +572,7 @@ void SMutableParametersWidget::OnIntParameterTextChanged(TSharedPtr<FString> Sel
 	if (ValueIndex >= 0 && ValueIndex < MutableParameters->GetIntPossibleValueCount(ParamIndex))
 	{
 		int32 RealValue = MutableParameters->GetIntPossibleValue(ParamIndex, ValueIndex);
-		MutableParameters->SetIntValue(ParamIndex, RealValue,RangeIndex);
+		MutableParameters->SetIntValue(ParamIndex, RealValue, RangeIndex.Get());
 		
 		OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 		
@@ -588,7 +587,7 @@ TSharedRef<SWidget> SMutableParametersWidget::OnGenerateWidgetIntParameter(TShar
 }
 
 
-FLinearColor SMutableParametersWidget::GetColorParameterValue(int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const
+FLinearColor SMutableParametersWidget::GetColorParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -598,20 +597,20 @@ FLinearColor SMutableParametersWidget::GetColorParameterValue(int32 ParamIndex, 
 	}
 
 	FVector4f Result;
-	MutableParameters->GetColourValue(ParamIndex, Result, RangeIndex);
+	MutableParameters->GetColourValue(ParamIndex, Result, RangeIndex.Get());
 
 	return Result;
 }
 
 
-FReply SMutableParametersWidget::OnColorBlockMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex)
+FReply SMutableParametersWidget::OnColorBlockMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
 		return FReply::Unhandled();
 	}
 
-	FLinearColor Col = GetColorParameterValue(ParamIndex,RangeIndex);
+	FLinearColor Col = GetColorParameterValue(ParamIndex, RangeIndex);
 
 	FColorPickerArgs args;
 	args.bIsModal = true;
@@ -625,7 +624,7 @@ FReply SMutableParametersWidget::OnColorBlockMouseButtonDown(const FGeometry& My
 }
 
 
-void SMutableParametersWidget::OnSetColorFromColorPicker(FLinearColor NewColor, int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::OnSetColorFromColorPicker(FLinearColor NewColor, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -634,13 +633,13 @@ void SMutableParametersWidget::OnSetColorFromColorPicker(FLinearColor NewColor, 
 		return;
 	}
 	
-	MutableParameters->SetColourValue(ParamIndex, NewColor, RangeIndex);
+	MutableParameters->SetColourValue(ParamIndex, NewColor, RangeIndex.Get());
 
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }
 
 
-TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorLocation(EAxis::Type Axis, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const
+TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorLocation(EAxis::Type Axis, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 { 
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -655,13 +654,13 @@ TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorLocation(EAxis::
 	FVector3f Up;
 	FVector3f Scale;
 	float Angle;
-	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle , RangeIndex);
+	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle , RangeIndex.Get());
 
 	return Pos[ Axis-EAxis::X ];
 }
 
 
-void SMutableParametersWidget::SetProjectorLocation(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type Axis, bool bCommitted, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::SetProjectorLocation(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type Axis, bool bCommitted, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -670,7 +669,7 @@ void SMutableParametersWidget::SetProjectorLocation(FVector::FReal NewValue, ETe
 		return;
 	}
 	
-	//mu::RangeIndexPtr UpdatedRange = RangeIndexPayload.GetRangeIndex();
+	//TSharedPtr<mu::FRangeIndex> UpdatedRange = RangeIndexPayload.GetRangeIndex();
 	
 	mu::EProjectorType Type;
 	FVector3f Pos;
@@ -678,17 +677,17 @@ void SMutableParametersWidget::SetProjectorLocation(FVector::FReal NewValue, ETe
 	FVector3f Up;
 	FVector3f Scale;
 	float Angle;
-	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex);
+	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex.Get());
 
 	Pos[Axis - EAxis::X] = NewValue;
 
-	MutableParameters->SetProjectorValue(ParamIndex, Pos, Dir, Up, Scale, Angle, RangeIndex);
+	MutableParameters->SetProjectorValue(ParamIndex, Pos, Dir, Up, Scale, Angle, RangeIndex.Get());
 
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }
 
 
-TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorScale(EAxis::Type Axis, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const
+TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorScale(EAxis::Type Axis, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex) const
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -703,13 +702,13 @@ TOptional<FVector::FReal> SMutableParametersWidget::GetProjectorScale(EAxis::Typ
 	FVector3f Up;
 	FVector3f Scale;
 	float Angle;
-	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex);
+	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex.Get());
 
 	return Scale[Axis - EAxis::X];
 }
 
 
-void SMutableParametersWidget::SetProjectorScale(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type Axis, bool bCommitted, int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex)
+void SMutableParametersWidget::SetProjectorScale(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type Axis, bool bCommitted, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> RangeIndex)
 {
 	if (!MutableParameters
 		|| ParamIndex >= MutableParameters->GetCount()
@@ -725,11 +724,11 @@ void SMutableParametersWidget::SetProjectorScale(FVector::FReal NewValue, ETextC
 	FVector3f Up;
 	FVector3f Scale;
 	float Angle;
-	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex);
+	MutableParameters->GetProjectorValue(ParamIndex, &Type, &Pos, &Dir, &Up, &Scale, &Angle, RangeIndex.Get());
 
 	Scale[Axis - EAxis::X] = NewValue;
 
-	MutableParameters->SetProjectorValue(ParamIndex, Pos, Dir, Up, Scale, Angle, RangeIndex);
+	MutableParameters->SetProjectorValue(ParamIndex, Pos, Dir, Up, Scale, Angle, RangeIndex.Get());
 
 	OnParametersValueChanged.ExecuteIfBound(ParamIndex);
 }

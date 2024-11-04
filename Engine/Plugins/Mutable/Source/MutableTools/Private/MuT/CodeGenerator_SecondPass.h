@@ -3,19 +3,22 @@
 #pragma once
 
 #include "HAL/PlatformCrt.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/AST.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/Compiler.h"
 #include "MuT/Node.h"
-#include "map"
-#include "set"
-
+#include "Containers/Set.h"
+#include "Containers/Map.h"
 
 namespace mu
 {
+	inline bool SetsEquals(const TSet<int32>& Left, const TSet<int32>& Right)
+	{
+		return Left.Num() == Right.Num() && Left.Includes(Right);
+	}
+
 
 	/** Second pass of the code generation process.
      * It solves surface and modifier conditions from tags and variations
@@ -41,43 +44,49 @@ namespace mu
         //!
         struct FConditionGenerationKey
         {
-            size_t tagOrSurfIndex = 0;
-            set<size_t> posSurf;
-            set<size_t> negSurf;
-            set<size_t> posTag;
-            set<size_t> negTag;
+            int32 tagOrSurfIndex = 0;
+			TSet<int32> posSurf;
+            TSet<int32> negSurf;
+            TSet<int32> posTag;
+            TSet<int32> negTag;
 
-            inline bool operator<(const FConditionGenerationKey& o) const
-            {
-                if (tagOrSurfIndex<o.tagOrSurfIndex) return true;
-                if (tagOrSurfIndex>o.tagOrSurfIndex) return false;
-                if (posSurf<o.posSurf) return true;
-                if (posSurf>o.posSurf) return false;
-                if (negSurf<o.negSurf) return true;
-                if (negSurf>o.negSurf) return false;
-                if (posTag<o.posTag) return true;
-                if (posTag>o.posTag) return false;
-                if (negTag<o.negTag) return true;
-                if (negTag>o.negTag) return false;
-                return false;
-            }
-        };
+			friend FORCEINLINE uint32 GetTypeHash(const FConditionGenerationKey& InKey)
+			{
+				uint32 KeyHash = 0;
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.tagOrSurfIndex));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.posSurf.Num()));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.negSurf.Num()));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.posTag.Num()));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.negTag.Num()));
+				return KeyHash;
+			}
+
+			FORCEINLINE bool operator==(const FConditionGenerationKey& Other) const
+			{
+				if (tagOrSurfIndex != Other.tagOrSurfIndex) return false;
+				if (!SetsEquals(posSurf, Other.posSurf)) return false;
+				if (!SetsEquals(negSurf, Other.negSurf)) return false;
+				if (!SetsEquals(posTag, Other.posTag)) return false;
+				if (!SetsEquals(negTag, Other.negTag)) return false;
+				return true;
+			}
+			
+		};
 
         // List of surfaces that activate or deactivate every tag, or another surface that activates a tag in this set.
-		// \TODO: Change to UE containers
-		TArray< set<size_t> > SurfacesPerTag;
-		TArray< set<size_t> > TagsPerTag;
+		TArray< TSet<int32> > SurfacesPerTag;
+		TArray< TSet<int32> > TagsPerTag;
 
-        std::map<FConditionGenerationKey,Ptr<ASTOp>> TagConditionGenerationCache;
+        TMap<FConditionGenerationKey,Ptr<ASTOp>> TagConditionGenerationCache;
 
         UniqueOpPool m_opPool;
 
         //!
-        Ptr<ASTOp> GenerateTagCondition( size_t tagIndex,
-                                         const set<size_t>& posSurf,
-                                         const set<size_t>& negSurf,
-                                         const set<size_t>& posTag,
-                                         const set<size_t>& negTag );
+        Ptr<ASTOp> GenerateTagCondition( int32 tagIndex,
+                                         const TSet<int32>& posSurf,
+                                         const TSet<int32>& negSurf,
+                                         const TSet<int32>& posTag,
+                                         const TSet<int32>& negTag );
 
         /** Generate Surface, Edit or Modifier condition.
     	 * @param Index Surface, Edit, Component or Modifier index.
@@ -87,13 +96,13 @@ namespace mu
     	 * @param negSurf already visited Surfaces, Edits, or Modifiers that participate negatively in the condition.
       	 * @param posSurf Tags that already belong to the condition (positively).
 		 * @param negSurf Tags that already belong to the condition (negatively). */
-        Ptr<ASTOp> GenerateDataCodition(size_t Index,
+        Ptr<ASTOp> GenerateDataCodition(int32 Index,
 									        const TArray<FString>& PositiveTags,
 											const TArray<FString>& NegativeTags,
-                                            const set<size_t>& posSurf,
-                                            const set<size_t>& negSurf,
-                                            const set<size_t>& posTag,
-                                            const set<size_t>& negTag);
+                                            const TSet<int32>& posSurf,
+                                            const TSet<int32>& negSurf,
+                                            const TSet<int32>& posTag,
+                                            const TSet<int32>& negTag);
     };
 
 }

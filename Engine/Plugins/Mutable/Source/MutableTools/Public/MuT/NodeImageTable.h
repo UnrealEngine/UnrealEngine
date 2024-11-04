@@ -21,7 +21,7 @@ namespace mu
 
 		FString ParameterName;
 
-		Ptr<Table> Table;
+		Ptr<FTable> Table;
 
 		FString ColumnName;
 

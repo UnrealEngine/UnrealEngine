@@ -38,15 +38,15 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     SubtreeSearchConstantVisitor::SubtreeSearchConstantVisitor( FProgram& program,
                                                                 OP::ADDRESS constant,
-                                                                OP_TYPE optype )
-        : m_program( program ),
-          m_constant( constant ),
-          m_opType( optype )
+                                                                EOpType optype )
+        : Program( program ),
+          Constant( constant ),
+          OpType( optype )
     {
-        m_visited.SetNum( program.m_opAddress.Num() );
-        if ( m_visited.Num() )
+        Visited.SetNum( program.OpAddress.Num() );
+        if ( Visited.Num() )
         {
-            FMemory::Memset( &m_visited[0], 0, m_visited.Num() );
+            FMemory::Memset( &Visited[0], 0, Visited.Num() );
         }
     }
 
@@ -61,7 +61,7 @@ namespace mu
         bool found = false;
 
         TArray< TPair<bool,int> > pending;
-        pending.Reserve(m_program.m_opAddress.Num()/4);
+        pending.Reserve(Program.OpAddress.Num()/4);
 
 		pending.Add({ false,root });
 
@@ -74,29 +74,29 @@ namespace mu
                 // Item indicating we finished with all the children of a parent.
 
                 // Propagate the "found" state upwards
-                m_visited[item.Value]=1;
+                Visited[item.Value]=1;
 
-                //OP cop = m_program.m_code[item.Value];
-                ForEachReference( m_program, (OP::ADDRESS)item.Value, [&](OP::ADDRESS ref)
+                //OP cop = Program.m_code[item.Value];
+                ForEachReference( Program, (OP::ADDRESS)item.Value, [&](OP::ADDRESS ref)
                 {
-                    if (ref && m_visited[ref]==2)
+                    if (ref && Visited[ref]==2)
                     {
-                        m_visited[item.Value]=2;
+                        Visited[item.Value]=2;
                     }
                 });
             }
             else
             {
-                if ( !m_visited[item.Value] )
+                if ( !Visited[item.Value] )
                 {
-                    OP_TYPE thisOpType = m_program.GetOpType(item.Value);
-                    if ( m_opType == thisOpType )
+                    EOpType thisOpType = Program.GetOpType(item.Value);
+                    if ( OpType == thisOpType )
                     {
-						OP::ResourceConstantArgs args = m_program.GetOpArgs<OP::ResourceConstantArgs>(item.Value);
-                        if ( m_constant == args.value )
+						OP::ResourceConstantArgs args = Program.GetOpArgs<OP::ResourceConstantArgs>(item.Value);
+                        if ( Constant == args.value )
                         {
                             found = true;
-                            m_visited[item.Value] = 2;
+                            Visited[item.Value] = 2;
                         }
                     }
 
@@ -104,10 +104,10 @@ namespace mu
                     {
 						pending.Add({ true,item.Value });
 
-                        //OP cop = m_program.m_code[item.Value];
-                        ForEachReference( m_program, item.Value, [&](OP::ADDRESS ref)
+                        //OP cop = Program.m_code[item.Value];
+                        ForEachReference( Program, item.Value, [&](OP::ADDRESS ref)
                         {
-                            if (ref && !m_visited[ref])
+                            if (ref && !Visited[ref])
                             {
 								pending.Add({ false,ref });
                             }
@@ -116,7 +116,7 @@ namespace mu
                 }
                 else
                 {
-                    found = (m_visited[item.Value]==2);
+                    found = (Visited[item.Value]==2);
                 }
             }
         }
@@ -134,20 +134,20 @@ namespace mu
     {
     public:
 
-        GatherParametersVisitor( FProgram& program, OP::ADDRESS constant, OP_TYPE opType )
+        GatherParametersVisitor( FProgram& program, OP::ADDRESS constant, EOpType opType )
             : m_constSearch( program, constant, opType )
         {
             MUTABLE_CPUPROFILER_SCOPE(GatherParametersVisitor);
 
 			TArray<int> currentParams;
-            currentParams.SetNumZeroed( program.m_parameters.Num() );
+            currentParams.SetNumZeroed( program.Parameters.Num() );
             SetDefaultState(currentParams);
 
             // TODO: we can optimize by precalculating what ops have the required optype below
-            m_opType = opType;
-            m_constant = constant;
+            OpType = opType;
+            Constant = constant;
 
-            m_allParams.SetNumZeroed( program.m_parameters.Num() );
+            m_allParams.SetNumZeroed( program.Parameters.Num() );
             FullTraverse( program );
 
             for (int32 i=0; i<m_allParams.Num(); ++i )
@@ -168,14 +168,14 @@ namespace mu
             {
                 switch ( program.GetOpType(at) )
                 {
-                case OP_TYPE::NU_CONDITIONAL:
-                case OP_TYPE::SC_CONDITIONAL:
-                case OP_TYPE::CO_CONDITIONAL:
-                case OP_TYPE::IM_CONDITIONAL:
-                case OP_TYPE::ME_CONDITIONAL:
-                case OP_TYPE::LA_CONDITIONAL:
-                case OP_TYPE::IN_CONDITIONAL:
-				case OP_TYPE::ED_CONDITIONAL:
+                case EOpType::NU_CONDITIONAL:
+                case EOpType::SC_CONDITIONAL:
+                case EOpType::CO_CONDITIONAL:
+                case EOpType::IM_CONDITIONAL:
+                case EOpType::ME_CONDITIONAL:
+                case EOpType::LA_CONDITIONAL:
+                case EOpType::IN_CONDITIONAL:
+				case EOpType::ED_CONDITIONAL:
                 {
 					OP::ConditionalArgs args = program.GetOpArgs<OP::ConditionalArgs>(at);
 
@@ -200,13 +200,13 @@ namespace mu
                     break;
                 }
 
-                case OP_TYPE::NU_SWITCH:
-                case OP_TYPE::SC_SWITCH:
-                case OP_TYPE::CO_SWITCH:
-                case OP_TYPE::IM_SWITCH:
-                case OP_TYPE::ME_SWITCH:
-                case OP_TYPE::LA_SWITCH:
-				case OP_TYPE::ED_SWITCH:
+                case EOpType::NU_SWITCH:
+                case EOpType::SC_SWITCH:
+                case EOpType::CO_SWITCH:
+                case EOpType::IM_SWITCH:
+                case EOpType::ME_SWITCH:
+                case EOpType::LA_SWITCH:
+				case EOpType::ED_SWITCH:
                 {
 					const uint8* data = program.GetOpArgsPointer(at);
 					
@@ -230,12 +230,12 @@ namespace mu
                 default:
                 {
                     // If we hit the constant we are analysing
-                    if ( m_opType == OP_TYPE::ME_CONSTANT
+                    if ( OpType == EOpType::ME_CONSTANT
                          &&
-                         program.GetOpType(at) == m_opType )
+                         program.GetOpType(at) == OpType )
                     {
 						OP::MeshConstantArgs args = program.GetOpArgs<OP::MeshConstantArgs>(at);
-                        if ( args.value == m_constant )
+                        if ( args.value == Constant )
                         {
                             // Accumulate the currently relevant parameters
                             const TArray<int>& currentParams = GetCurrentState();
@@ -245,10 +245,10 @@ namespace mu
                             }
                         }
                     }
-                    else if ( program.GetOpType(at) == m_opType )
+                    else if ( program.GetOpType(at) == OpType )
                     {
 						OP::ResourceConstantArgs args = program.GetOpArgs<OP::ResourceConstantArgs>(at);
-                        if ( args.value == m_constant )
+                        if ( args.value == Constant )
                         {
                             // Accumulate the currently relevant parameters
                             const TArray<int>& currentParams = GetCurrentState();
@@ -276,8 +276,8 @@ namespace mu
 
     private:
 
-        OP::ADDRESS m_constant;
-        OP_TYPE m_opType;
+        OP::ADDRESS Constant;
+        EOpType OpType;
 
 		TArray<int> m_allParams;
 
@@ -300,7 +300,7 @@ namespace mu
 
             // TODO: Use statically sized vectors (std::array)
             //vector<bool> initial( Count, true );
-            //std::fill( m_supportedFormats.begin(), m_supportedFormats.end(), initial );
+            //std::fill( SupportedFormats.begin(), SupportedFormats.end(), initial );
 
 			TArray<bool> defaultState;
 			defaultState.SetNumZeroed(int32(EImageFormat::Count));
@@ -322,44 +322,44 @@ namespace mu
             // Can we use the cache?
             if (allFalse)
             {
-                if (m_visited.count(node))
+                if (Visited.Contains(node))
                 {
                     return false;
                 }
 
-                m_visited.insert(node);
+                Visited.Add(node);
             }
 
             switch ( node->GetOpType() )
             {
-            case OP_TYPE::IM_CONSTANT:
+            case EOpType::IM_CONSTANT:
             {
                 // Remove unsupported formats
 				const ASTOpConstantResource* op = static_cast<const ASTOpConstantResource*>(node.get());
-                if (!m_supportedFormats.count(op))
+                if (!SupportedFormats.Contains(op))
                 {
 					TArray<bool> initial;
 					initial.Init( true, int32(EImageFormat::Count) );
-                    m_supportedFormats.insert( std::make_pair(op, std::move(initial)) );
+                    SupportedFormats.Add( op, std::move(initial) );
                 }
 
                 for ( unsigned f=0; f< unsigned(EImageFormat::Count); ++f )
                 {
                     if ( !currentFormats[f] )
                     {
-                        m_supportedFormats[op][f] = false;
+                        SupportedFormats[op][f] = false;
                     }
                 }
                 recurse = false;
                 break;
             }
 
-            case OP_TYPE::IM_SWITCH:
-            case OP_TYPE::IM_CONDITIONAL:
+            case EOpType::IM_SWITCH:
+            case EOpType::IM_CONDITIONAL:
                 // Switches and conditionals don't change the supported formats
                 break;
 
-            case OP_TYPE::IM_COMPOSE:
+            case EOpType::IM_COMPOSE:
             {
                 recurse = false;
 				const ASTOpImageCompose* op = static_cast<const ASTOpImageCompose*>(node.get());
@@ -378,7 +378,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOUR:
             {
                 recurse = false;
 				const ASTOpImageLayerColor* op = static_cast<const ASTOpImageLayerColor*>(node.get());
@@ -397,7 +397,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_LAYER:
+            case EOpType::IM_LAYER:
             {
                 recurse = false;
 				const ASTOpImageLayer* op = static_cast<const ASTOpImageLayer*>(node.get());
@@ -416,7 +416,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_MULTILAYER:
+            case EOpType::IM_MULTILAYER:
             {
                 recurse = false;
 				const ASTOpImageMultiLayer* op = static_cast<const ASTOpImageMultiLayer*>(node.get());
@@ -435,7 +435,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_DISPLACE:
+            case EOpType::IM_DISPLACE:
             {
                 recurse = false;
 				const ASTOpFixed* op = static_cast<const ASTOpFixed*>(node.get());
@@ -479,12 +479,12 @@ namespace mu
 
         //! Result of this visitor:
         //! Formats known to be supported by every constant image.
-        std::unordered_map< Ptr<const ASTOpConstantResource>, TArray<bool> > m_supportedFormats;
+        TMap< Ptr<const ASTOpConstantResource>, TArray<bool> > SupportedFormats;
 
     private:
 
         //! Cache. Only valid is current formats are all false.
-        std::unordered_set<Ptr<ASTOp>> m_visited;
+        TSet<Ptr<ASTOp>> Visited;
 
     };
 
@@ -523,7 +523,7 @@ namespace mu
             switch ( node->GetOpType() )
             {
 
-            case OP_TYPE::ME_CONSTANT:
+            case EOpType::ME_CONSTANT:
             {
                 // Accumulate necessary semantics
 				const ASTOpConstantResource* op = static_cast<const ASTOpConstantResource*>(node.get());
@@ -544,9 +544,9 @@ namespace mu
             }
 
             // TODO: These could probably optimise something
-            //case OP_TYPE::IM_RASTERMESH: break;
+            //case EOpType::IM_RASTERMESH: break;
 
-            case OP_TYPE::ME_DIFFERENCE:
+            case EOpType::ME_DIFFERENCE:
             {
                 recurse = false;
 
@@ -560,7 +560,7 @@ namespace mu
                 break;
              }
 
-            case OP_TYPE::ME_REMOVEMASK:
+            case EOpType::ME_REMOVEMASK:
             {
                 recurse = false;
 
@@ -576,7 +576,7 @@ namespace mu
                 break;
              }
 
-            case OP_TYPE::ME_MORPH:
+            case EOpType::ME_MORPH:
             {
                 recurse = false;
 
@@ -589,7 +589,7 @@ namespace mu
                 break;
              }
 
-            case OP_TYPE::ME_APPLYLAYOUT:
+            case EOpType::ME_APPLYLAYOUT:
             {
                 recurse = false;
 
@@ -603,7 +603,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::ME_PROJECT:
+			case EOpType::ME_PROJECT:
 			{
 				recurse = false;
 
@@ -617,7 +617,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_RASTERMESH:
+			case EOpType::IM_RASTERMESH:
 			{
 				recurse = false;
 
@@ -634,7 +634,7 @@ namespace mu
 				break;
 			}
 
-            case OP_TYPE::ME_EXTRACTLAYOUTBLOCK:
+            case EOpType::ME_EXTRACTLAYOUTBLOCK:
             {
                 recurse = false;
 
@@ -649,7 +649,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::LA_FROMMESH:
+			case EOpType::LA_FROMMESH:
 			{
 				recurse = false;
 
@@ -662,7 +662,7 @@ namespace mu
 				break;
 			}
 
-            case OP_TYPE::IN_ADDMESH:
+            case EOpType::IN_ADDMESH:
             {
                 recurse = false;
 
@@ -699,7 +699,7 @@ namespace mu
     //---------------------------------------------------------------------------------------------
 
     // Todo: move to its own file
-    inline void MeshRemoveUnusedBufferSemantics( Mesh* pMesh, uint64 usedSemantics )
+    inline void MeshRemoveUnusedBufferSemantics( FMesh* pMesh, uint64 usedSemantics )
     {
         // right now we only remove entire buffers if no channel is used
         // TODO: remove from inside the buffer?
@@ -751,10 +751,10 @@ namespace mu
         // See if we can convert some constants to more efficient formats
         ASTOp::Traverse_BottomUp_Unique_NonReentrant( roots, [&](Ptr<ASTOp>& n)
         {
-            if (n->GetOpType()==OP_TYPE::IM_CONSTANT)
+            if (n->GetOpType()==EOpType::IM_CONSTANT)
             {
-				ASTOpConstantResource* typed = static_cast<ASTOpConstantResource*>(n.get());
-                Ptr<const Image> pOld = static_cast<const Image*>(typed->GetValue().get());
+				ASTOpConstantResource* Typed = static_cast<ASTOpConstantResource*>(n.get());
+                TSharedPtr<const FImage> pOld = StaticCastSharedPtr<const FImage>(Typed->GetValue());
 
 				FImageOperator ImOp = FImageOperator::GetDefault( Options->GetPrivate()->ImageFormatFunc );
 
@@ -766,14 +766,14 @@ namespace mu
 					// of data loading. 
 					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolour instruction?
 					Ptr<ASTOpFixed> NewColor = new ASTOpFixed;
-					NewColor->op.type = OP_TYPE::CO_CONSTANT;
+					NewColor->op.type = EOpType::CO_CONSTANT;
 					NewColor->op.args.ColourConstant.value[0] = PlainColor[0];
 					NewColor->op.args.ColourConstant.value[1] = PlainColor[1];
 					NewColor->op.args.ColourConstant.value[2] = PlainColor[2];
 					NewColor->op.args.ColourConstant.value[3] = PlainColor[3];
 
 					Ptr<ASTOpFixed> NewPlain = new ASTOpFixed;
-					NewPlain->op.type = OP_TYPE::IM_PLAINCOLOUR;
+					NewPlain->op.type = EOpType::IM_PLAINCOLOUR;
 					NewPlain->SetChild( NewPlain->op.args.ImagePlainColour.colour, NewColor );
 					NewPlain->op.args.ImagePlainColour.format = pOld->GetFormat();
 					NewPlain->op.args.ImagePlainColour.size[0] = pOld->GetSizeX();
@@ -783,28 +783,28 @@ namespace mu
 					ASTOp::Replace(n, NewPlain);
 
 				}
-				else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::L_UBitRLE] )
+				else if ( accFormat.SupportedFormats[Typed][(int32)EImageFormat::L_UBitRLE] )
                 {
-                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::L_UBitRLE );
+                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UBitRLE );
 
                     // Only replace if the compression was worth!
                     int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
                     {
-                        typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
+						Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
                     }
                 }
-                else if ( accFormat.m_supportedFormats[typed][(int32)EImageFormat::L_UByteRLE] )
+                else if ( accFormat.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE] )
                 {
-                    ImagePtr pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.get(), EImageFormat::L_UByteRLE );
+                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UByteRLE );
 
                     // Only replace if the compression was worth!
 					int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
                     {
-                        typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
+                        Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
                     }
                 }
             }
@@ -818,12 +818,12 @@ namespace mu
         // See if we can remove some buffers from the constants
         ASTOp::Traverse_BottomUp_Unique_NonReentrant( roots, [&](Ptr<ASTOp>& n)
         {
-            if (n->GetOpType()==OP_TYPE::ME_CONSTANT)
+            if (n->GetOpType()==EOpType::ME_CONSTANT)
             {
-				ASTOpConstantResource* typed = static_cast<ASTOpConstantResource*>(n.get());
-                Ptr<Mesh> pMesh = static_cast<const Mesh*>(typed->GetValue().get())->Clone();
-                MeshRemoveUnusedBufferSemantics( pMesh.get(), meshSemanticsVisitor.m_requiredSemantics[typed]);
-                typed->SetValue(pMesh, OptimizeOptions.DiskCacheContext);
+				ASTOpConstantResource* Typed = static_cast<ASTOpConstantResource*>(n.get());
+                TSharedPtr<FMesh> Mesh = static_cast<const FMesh*>(Typed->GetValue().Get())->Clone();
+                MeshRemoveUnusedBufferSemantics(Mesh.Get(), meshSemanticsVisitor.m_requiredSemantics[Typed]);
+				Typed->SetValue(Mesh, OptimizeOptions.DiskCacheContext);
             }
         });
 

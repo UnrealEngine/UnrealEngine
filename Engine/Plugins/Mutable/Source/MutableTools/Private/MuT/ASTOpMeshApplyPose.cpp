@@ -74,11 +74,11 @@ namespace mu
 			if (base) args.base = base->linkedAddress;
 			if (pose) args.pose = pose->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_APPLYPOSE);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_APPLYPOSE);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -94,11 +94,11 @@ namespace mu
 			return nullptr;
 		}
 
-		OP_TYPE MeshType = MeshAt->GetOpType();
+		EOpType MeshType = MeshAt->GetOpType();
 
 		switch (MeshType)
 		{
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				Ptr<ASTOpMeshAddTags> New = mu::Clone<ASTOpMeshAddTags>(MeshAt);
 				if (New->Source)

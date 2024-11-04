@@ -19,14 +19,14 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void NodeImageConstant::SetValue(const Image* Value)
+	void NodeImageConstant::SetValue(TSharedPtr<const FImage> Value)
 	{
-		Proxy = new ResourceProxyMemory<Image>(Value);
+		Proxy = new TResourceProxyMemory<FImage>(Value);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	void NodeImageConstant::SetValue(Ptr<ResourceProxy<Image>> InProxy)
+	void NodeImageConstant::SetValue(Ptr<TResourceProxy<FImage>> InProxy)
 	{
 		Proxy = InProxy;
 	}

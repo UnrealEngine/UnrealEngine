@@ -72,10 +72,10 @@ namespace mu
 				Args.source = Source->linkedAddress;
 			}
 
-			linkedAddress = OP::ADDRESS(Program.m_opAddress.Num());
-			Program.m_opAddress.Add((uint32)Program.m_byteCode.Num());
-			AppendCode(Program.m_byteCode, OP_TYPE::ME_OPTIMIZESKINNING);
-			AppendCode(Program.m_byteCode, Args);
+			linkedAddress = OP::ADDRESS(Program.OpAddress.Num());
+			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, EOpType::ME_OPTIMIZESKINNING);
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -142,7 +142,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::ME_APPLYLAYOUT:
+		case EOpType::ME_APPLYLAYOUT:
 		{
 			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
 			NewOp->SetChild(NewOp->op.args.MeshApplyLayout.mesh, Visit(NewOp->children[NewOp->op.args.MeshApplyLayout.mesh].child(), CurrentSinkOp));
@@ -150,7 +150,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_ADDTAGS:
+		case EOpType::ME_ADDTAGS:
 		{
 			Ptr<ASTOpMeshAddTags> NewOp = mu::Clone<ASTOpMeshAddTags>(at);
 			NewOp->Source = Visit(NewOp->Source.child(), CurrentSinkOp);
@@ -158,7 +158,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_CONDITIONAL:
+		case EOpType::ME_CONDITIONAL:
 		{
 			Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(at);
 			NewOp->yes = Visit(NewOp->yes.child(), CurrentSinkOp);
@@ -167,7 +167,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_SWITCH:
+		case EOpType::ME_SWITCH:
 		{
 			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
 			NewOp->def = Visit(NewOp->def.child(), CurrentSinkOp);

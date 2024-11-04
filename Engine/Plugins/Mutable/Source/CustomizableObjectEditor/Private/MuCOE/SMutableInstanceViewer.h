@@ -59,7 +59,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	/** Set the Mutable Instance to be used for this widget */
-	void SetInstance(const mu::Ptr<const mu::Instance>&, const TSharedPtr<const mu::Model>&, const mu::Ptr<const mu::Parameters>&, const mu::Ptr<mu::System>&);
+	void SetInstance(const TSharedPtr<const mu::FInstance>&, const TSharedPtr<const mu::FModel>&, const TSharedPtr<const mu::FParameters>&, const mu::FSystem&);
 
 	
 	/** */
@@ -69,7 +69,7 @@ public:
 private:
 
 	/** Data backend for the widget. It represents the Instance that is being "displayed" */
-	mu::Ptr<const mu::Instance> MutableInstance = nullptr;
+	TSharedPtr<const mu::FInstance> MutableInstance = nullptr;
 
 	/** Splitter used to separate the two sides of the slate (tables and viewport) */
 	TSharedPtr<SSplitter> SpaceSplitter;

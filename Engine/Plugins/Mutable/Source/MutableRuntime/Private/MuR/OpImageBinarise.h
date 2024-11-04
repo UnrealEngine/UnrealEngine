@@ -14,7 +14,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//!
 	//---------------------------------------------------------------------------------------------
-	inline void ImageBinarise(Image* DestImage, const Image* AImage, float Threshold)
+	inline void ImageBinarise(FImage* DestImage, const FImage* AImage, float Threshold)
 	{
 		if (!AImage || !DestImage)
 		{

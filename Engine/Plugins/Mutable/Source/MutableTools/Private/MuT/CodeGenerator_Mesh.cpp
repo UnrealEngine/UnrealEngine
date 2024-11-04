@@ -108,7 +108,7 @@ namespace mu
 
     //---------------------------------------------------------------------------------------------
 	void CodeGenerator::PrepareMeshForLayout( const FGeneratedLayout& GeneratedLayout,
-		Ptr<Mesh> Mesh,
+		TSharedPtr<FMesh> Mesh,
 		int32 LayoutChannel,
 		const void* errorContext,
 		const FMeshGenerationOptions& MeshOptions,
@@ -126,7 +126,7 @@ namespace mu
 		check(GeneratedLayout.Layout->Blocks.IsEmpty() || GeneratedLayout.Layout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
 
 		// 
-		Ptr<const Layout> Layout = GeneratedLayout.Layout;
+		TSharedPtr<const FLayout> Layout = GeneratedLayout.Layout;
 		Mesh->AddLayout(Layout);
 
 		const int32 NumVertices = Mesh->GetVertexCount();
@@ -155,7 +155,7 @@ namespace mu
 		TArray<int32> OverlappingBlocks;
 		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
-			bool bBlockHasMask = GeneratedLayout.Source->Blocks[BlockIndex].Mask.get() != nullptr;
+			bool bBlockHasMask = GeneratedLayout.Source->Blocks[BlockIndex].Mask != nullptr;
 
 			// Fill the block rect
 			FIntVector2 Min = Layout->Blocks[BlockIndex].Min;
@@ -271,7 +271,7 @@ namespace mu
 			VertexToFaceMap.Reserve(NumVertices);
 			Triangles.SetNumUninitialized(NumTriangles);
 
-			MeshCreateCollapsedVertexMap(Mesh.get(), CollapsedVertices);
+			MeshCreateCollapsedVertexMap(Mesh.Get(), CollapsedVertices);
 		}
 
 		TArray<int32> ConflictiveTriangles;
@@ -314,7 +314,7 @@ namespace mu
 					// First: Assign the vertices to masked blocks in order
 					for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
 					{
-						const mu::Image* Mask = GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.get();
+						const mu::FImage* Mask = GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.Get();
 						if (Mask)
 						{
 							// First discard with block limits.
@@ -804,7 +804,7 @@ namespace mu
 			if (Node->Layout)
 			{
 				// Generate the layout with blocks to extract
-				Ptr<const Layout> Layout = GenerateLayout(Node->Layout, 0);
+				TSharedPtr<const FLayout> Layout = GenerateLayout(Node->Layout, 0);
 				BaseOptions.OverrideLayouts.Empty();
 				BaseOptions.OverrideLayouts.Add({ Layout, Node->Layout });
 			}
@@ -831,7 +831,7 @@ namespace mu
 
         // Generate the code
         Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::ME_INTERPOLATE;
+        op->op.type = EOpType::ME_INTERPOLATE;
         OutResult.MeshOp = op;
 
         // Factor
@@ -914,7 +914,7 @@ namespace mu
     {
         NodeMeshSwitch::Private& node = *SwitchNode->GetPrivate();
 
-        if (node.m_options.Num() == 0)
+        if (node.Options.Num() == 0)
         {
             // No options in the switch!
             // TODO
@@ -923,7 +923,7 @@ namespace mu
         }
 
         Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-        op->type = OP_TYPE::ME_SWITCH;
+        op->type = EOpType::ME_SWITCH;
 
         // Factor
         if ( node.m_pParameter )
@@ -938,11 +938,11 @@ namespace mu
 
         // Options
 		bool bFirstValidConnectionFound = false;
-        for ( int32 t=0; t< node.m_options.Num(); ++t )
+        for ( int32 t=0; t< node.Options.Num(); ++t )
         {
 			FMeshGenerationOptions TargetOptions = InOptions;
 
-            if ( node.m_options[t] )
+            if ( node.Options[t] )
             {
 				// Take the layouts from the first non-null connection.
 				// \TODO: Take them from the first connection that actually returns layouts?
@@ -952,7 +952,7 @@ namespace mu
 				}
 				
 				FMeshGenerationResult BranchResults;
-                GenerateMesh(TargetOptions, BranchResults, node.m_options[t] );
+                GenerateMesh(TargetOptions, BranchResults, node.Options[t] );
 
                 Ptr<ASTOp> branch = BranchResults.MeshOp;
                 op->cases.Emplace((int16)t,op,branch);
@@ -977,10 +977,10 @@ namespace mu
 		int32 t = 0;
 		bool bFirstRowGenerated = false;
 
-		Ptr<ASTOp> Op = GenerateTableSwitch<NodeMeshTable, ETableColumnType::Mesh, OP_TYPE::ME_SWITCH>(*TableNode,
+		Ptr<ASTOp> Op = GenerateTableSwitch<NodeMeshTable, ETableColumnType::Mesh, EOpType::ME_SWITCH>(*TableNode,
 			[this, &NewResult, &bFirstRowGenerated, &InOptions] (const NodeMeshTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
 			{
-				mu::Ptr<mu::Mesh> pMesh = node.Table->GetPrivate()->Rows[row].Values[colIndex].Mesh;
+				TSharedPtr<mu::FMesh> pMesh = node.Table->GetPrivate()->Rows[row].Values[colIndex].Mesh;
 				FMeshGenerationResult BranchResults;
 
 				if (pMesh)
@@ -1100,7 +1100,7 @@ namespace mu
             }
 
             Ptr<ASTOpConditional> conditional = new ASTOpConditional;
-            conditional->type = OP_TYPE::ME_CONDITIONAL;
+            conditional->type = EOpType::ME_CONDITIONAL;
             conditional->no = currentMeshOp;
             conditional->yes = variationMeshOp;            
             conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
@@ -1121,7 +1121,7 @@ namespace mu
         NodeMeshConstant::Private& Node = *InNode->GetPrivate();
 
         Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-		ConstantOp->Type = OP_TYPE::ME_CONSTANT;
+		ConstantOp->Type = EOpType::ME_CONSTANT;
 		ConstantOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
 		OutResult.BaseMeshOp = ConstantOp;
 		OutResult.MeshOp = ConstantOp;
@@ -1129,11 +1129,11 @@ namespace mu
 
 		bool bIsOverridingLayouts = !InOptions.OverrideLayouts.IsEmpty();
 
-        Ptr<Mesh> pMesh = Node.Value.get();
+        TSharedPtr<FMesh> pMesh = Node.Value;
 		if (!pMesh)
 		{
 			// This data is required
-			MeshPtr EmptyMesh = new Mesh();
+			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
 			ConstantOp->SetValue(EmptyMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
 			EmptyMesh->MeshIDPrefix = ConstantOp->GetValueHash();
 
@@ -1146,7 +1146,7 @@ namespace mu
 		if (pMesh->IsReference())
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->type = OP_TYPE::ME_REFERENCE;
+			ReferenceOp->type = EOpType::ME_REFERENCE;
 			ReferenceOp->ID = pMesh->GetReferencedMesh();
 			ReferenceOp->bForceLoad = pMesh->IsForceLoad();
 
@@ -1160,7 +1160,7 @@ namespace mu
 		TArray<FString> Tags = pMesh->Tags;
 		if (Tags.Num())
 		{
-			Ptr<Mesh> TaglessMesh = CloneOrTakeOver(pMesh.get());
+			TSharedPtr<FMesh> TaglessMesh = CloneOrTakeOver(pMesh);
 			TaglessMesh->Tags.SetNum(0, EAllowShrinking::No);
 			pMesh = TaglessMesh;
 		}
@@ -1220,7 +1220,7 @@ namespace mu
 				{
 					for (int32 l = 0; l < DuplicateOf.Mesh->GetLayoutCount(); ++l)
 					{
-						const Layout* DuplicatedLayout = DuplicateOf.Mesh->GetLayout(l);
+						TSharedPtr<const FLayout> DuplicatedLayout = DuplicateOf.Mesh->GetLayout(l);
 						OutResult.GeneratedLayouts.Add({ DuplicatedLayout,0 });
 					}
 				}
@@ -1232,7 +1232,7 @@ namespace mu
 		else
 		{
 			// We need to clone the mesh in the node because we will modify it.
-			Ptr<Mesh> ClonedMesh = pMesh->Clone();
+			TSharedPtr<FMesh> ClonedMesh = pMesh->Clone();
 			ClonedMesh->EnsureSurfaceData();
 
 			ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
@@ -1292,7 +1292,7 @@ namespace mu
 					for (int32 LayoutIndex = 0; LayoutIndex < InOptions.OverrideLayouts.Num(); ++LayoutIndex)
 					{
 						const FGeneratedLayout& OverrideData = InOptions.OverrideLayouts[LayoutIndex];
-						Ptr<const Layout> GeneratedLayout = OverrideData.Layout;
+						TSharedPtr<const FLayout> GeneratedLayout = OverrideData.Layout;
 						const void* Context = InOptions.OverrideContext.Get(InNode->GetMessageContext());
 
 						// In this case we need the layout block ids to use the ids in the parent layout, and not be prefixed with
@@ -1344,7 +1344,7 @@ namespace mu
             op->Source = baseResult.MeshOp;
             op->Flags = 0;
 
-            Ptr<Mesh> FormatMesh = new Mesh();
+            TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
 
             if (node.VertexBuffers.GetBufferCount())
             {
@@ -1364,7 +1364,7 @@ namespace mu
 			}
 
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-            cop->Type = OP_TYPE::ME_CONSTANT;
+            cop->Type = EOpType::ME_CONSTANT;
             cop->SetValue( FormatMesh, CompilerOptions->OptimisationOptions.DiskCacheContext );
 			if (baseResult.BaseMeshOp)
 			{
@@ -1469,7 +1469,7 @@ namespace mu
 			op->vertexSelectionBoneMaxRadius = ClipNode->Parameters.MaxEffectRadius;
         }
  
-        // Parameters
+        // FParameters
         op->dist = ClipNode->Parameters.DistanceToPlane;
         op->factor = ClipNode->Parameters.LinearityFactor;
 
@@ -1482,7 +1482,7 @@ namespace mu
                                                    const NodeMeshClipWithMesh* ClipNode)
     {
         Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::ME_CLIPWITHMESH;
+        op->op.type = EOpType::ME_CLIPWITHMESH;
 
         // Base
         if (ClipNode->Source)

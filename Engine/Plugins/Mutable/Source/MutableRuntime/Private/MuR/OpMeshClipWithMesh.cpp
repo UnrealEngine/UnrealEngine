@@ -26,7 +26,7 @@ namespace mu { namespace
     //! Create a map from vertices into vertices, collapsing vertices that have the same position, 
 	//! This version uses UE Containers to return.	
     //---------------------------------------------------------------------------------------------
-	void MeshCreateCollapsedVertexMap(const Mesh* pMesh, TArray<int32>& OutCollapsedVertices, TArray<FVector3f>& OutVertices)
+	void MeshCreateCollapsedVertexMap(const FMesh* pMesh, TArray<int32>& OutCollapsedVertices, TArray<FVector3f>& OutVertices)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshCreateCollapsedVertexMap);
 
@@ -80,7 +80,7 @@ namespace mu { namespace
     //---------------------------------------------------------------------------------------------
     //! Return true if a mesh is closed
     //---------------------------------------------------------------------------------------------
-  //  bool MeshIsClosed( const Mesh* pMesh )
+  //  bool MeshIsClosed( const FMesh* pMesh )
   //  {
   //      MUTABLE_CPUPROFILER_SCOPE(MeshIsClosed);
 
@@ -148,7 +148,7 @@ namespace mu { namespace
     //---------------------------------------------------------------------------------------------
     //! Remove all unused vertices from a mesh, and fix its index buffers.
     //---------------------------------------------------------------------------------------------
-    void MeshRemoveUnusedVertices( Mesh* pMesh )
+    void MeshRemoveUnusedVertices( FMesh* pMesh )
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveUnusedVertices);
 
@@ -320,7 +320,7 @@ namespace mu { namespace
         return NumIntersections;
     }
 
-	void MeshUVMaskClassifyVertices(TBitArray<>& VertexClipped, const Mesh* Base, const Image* Mask, const uint8 LayoutIndex)
+	void MeshUVMaskClassifyVertices(TBitArray<>& VertexClipped, const FMesh* Base, const FImage* Mask, const uint8 LayoutIndex)
 	{
 		using namespace UE::Geometry;
 
@@ -371,7 +371,7 @@ namespace mu { namespace
 	}
 
 
-	void MeshLayoutMaskClassifyVertices(TBitArray<>& VertexClipped, const Mesh* Base, const Layout* Mask, const uint8 LayoutIndex)
+	void MeshLayoutMaskClassifyVertices(TBitArray<>& VertexClipped, const FMesh* Base, const FLayout* Mask, const uint8 LayoutIndex)
 	{
 		using namespace UE::Geometry;
 
@@ -434,7 +434,7 @@ namespace mu { namespace
 
 
 	/** Make a mask with the indices of the vertices with 0 in the IncludedVertices array. */
-	void CreateMask(Mesh* Result, const Mesh* Base, const TArray<uint8>& IncludedVertices)
+	void CreateMask(FMesh* Result, const FMesh* Base, const TArray<uint8>& IncludedVertices)
 	{
 		int32 MaskVertexCount = 0;
 		for (uint8 b : IncludedVertices)
@@ -500,7 +500,7 @@ namespace mu { namespace
 namespace mu
 {
     /** Core Geometry version */
-    void MeshClipMeshClassifyVertices(TBitArray<>& VertexInClipMesh, const Mesh* pBase, const Mesh* pClipMesh)
+    void MeshClipMeshClassifyVertices(TBitArray<>& VertexInClipMesh, const FMesh* pBase, const FMesh* pClipMesh)
     {
 		using namespace UE::Geometry;
 
@@ -685,7 +685,7 @@ namespace mu
         }
     }	
 
-    void MeshClipWithMesh(Mesh* Result, const Mesh* pBase, const Mesh* pClipMesh, bool& bOutSuccess)
+    void MeshClipWithMesh(FMesh* Result, const FMesh* pBase, const FMesh* pClipMesh, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshClipWithMesh);
 		bOutSuccess = true;
@@ -740,7 +740,7 @@ namespace mu
     }
 
 
-	void MeshMaskClipMesh(Mesh* Result, const Mesh* pBase, const Mesh* pClipMesh, bool& bOutSuccess)
+	void MeshMaskClipMesh(FMesh* Result, const FMesh* pBase, const FMesh* pClipMesh, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshMaskClipMesh);
 
@@ -787,7 +787,7 @@ namespace mu
     }
 
 
-	void MakeMeshMaskFromUVMask(Mesh* Result, const Mesh* Base, const Mesh* BaseForUVs, const Image* Mask, uint8 LayoutIndex, bool& bOutSuccess)
+	void MakeMeshMaskFromUVMask(FMesh* Result, const FMesh* Base, const FMesh* BaseForUVs, const FImage* Mask, uint8 LayoutIndex, bool& bOutSuccess)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshMaskUVMask);
 
@@ -832,7 +832,7 @@ namespace mu
 	}
 
 
-	void MakeMeshMaskFromLayout(Mesh* Result, const Mesh* Base, const Mesh* BaseForUVs, const Layout* Mask, uint8 LayoutIndex, bool& bOutSuccess)
+	void MakeMeshMaskFromLayout(FMesh* Result, const FMesh* Base, const FMesh* BaseForUVs, const FLayout* Mask, uint8 LayoutIndex, bool& bOutSuccess)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MakeMeshMaskFromLayout);
 
@@ -877,7 +877,7 @@ namespace mu
 	}
 
 
-	void MeshMaskDiff(Mesh* Result, const Mesh* pBase, const Mesh* pFragment, bool& bOutSuccess)
+	void MeshMaskDiff(FMesh* Result, const FMesh* pBase, const FMesh* pFragment, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshMaskDiff);
 		bOutSuccess = true;
@@ -911,7 +911,7 @@ namespace mu
             }
         }
         float tolerance = 1e-5f * aabbox.size.Length();
-        Mesh::FVertexMatchMap vertexMap;
+        FMesh::FVertexMatchMap vertexMap;
         pFragment->GetVertexMap( *pBase, vertexMap, tolerance );
 
 

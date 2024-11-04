@@ -11,8 +11,8 @@
 class UCustomizableObjectSystemPrivate;
 class UCustomizableObject;
 
-/** An implementation of mu::ExtensionDataStreamer designed to work with the Customizable Object integration */
-class CUSTOMIZABLEOBJECT_API FUnrealExtensionDataStreamer : public mu::ExtensionDataStreamer
+/** An implementation of mu::FExtensionDataStreamer designed to work with the Customizable Object integration */
+class CUSTOMIZABLEOBJECT_API FUnrealExtensionDataStreamer : public mu::FExtensionDataStreamer
 {
 public:
 	FUnrealExtensionDataStreamer(const TWeakObjectPtr<UCustomizableObjectSystemPrivate>& InSystemPrivateWeak);
@@ -23,7 +23,7 @@ public:
 	FUnrealExtensionDataStreamer& operator=(const FUnrealExtensionDataStreamer& Other) = delete;
 
 	/**
-	 * Note that *only* the functions from the mu::ExtensionDataStreamer interface may be called
+	 * Note that *only* the functions from the mu::FExtensionDataStreamer interface may be called
 	 * from other threads. All other functions may only be called from the Game thread.
 	 */
 
@@ -48,12 +48,12 @@ public:
 	/** Cancels all loads requested by StartLoad that haven't yet completed. */
 	void CancelPendingLoads();
 
-	/** mu::ExtensionDataStreamer interface */
-	virtual mu::ExtensionDataPtr CloneExtensionData(const mu::ExtensionDataPtrConst& Source) override;
+	/** mu::FExtensionDataStreamer interface */
+	virtual TSharedPtr<mu::FExtensionData> CloneExtensionData(const TSharedPtr<const mu::FExtensionData>& Source) override;
 	
 	virtual TSharedRef<const mu::FExtensionDataLoadHandle> StartLoad(
-		const mu::ExtensionDataPtrConst& Data,
-		TArray<mu::ExtensionDataPtrConst>& OutUnloadedConstants) override;
+		const TSharedPtr<const mu::FExtensionData>& Data,
+		TArray<TSharedPtr<const mu::FExtensionData>>& OutUnloadedConstants) override;
 
 private:
 	/** Queued up on the Game thread to start the async load */

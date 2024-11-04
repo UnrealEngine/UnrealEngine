@@ -18,7 +18,7 @@
 //-------------------------------------------------------------------------------------------------
 namespace
 {
-	void ConvertTextureUnrealPlatformToMutable(mu::Image* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
+	void ConvertTextureUnrealPlatformToMutable(mu::FImage* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
 	{		
 		check(Texture->GetPlatformData()->Mips[MipmapsToSkip].BulkData.IsBulkDataLoaded());
 
@@ -82,7 +82,7 @@ mu::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureFormat)
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(mu::Ptr<mu::Image>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetImageAsync);
@@ -132,9 +132,9 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 			check(MipIndex >= 0);
 			
 			// In the editor the src data can be directly accessed
-			mu::Ptr<mu::Image> Image = new mu::Image();
+			TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>();
 
-			EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.get(), *SourceTextureData, MipIndex);
+			EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), *SourceTextureData, MipIndex);
 			if (Error != EUnrealToMutableConversionError::Success)
 			{
 				// This could happen in the editor, because some source textures may have changed while there was a background compilation.
@@ -180,7 +180,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 			int32 SizeY = TextureToLoad->GetSizeY() >> MipIndex;
 
 			check(LODs == 1);
-			mu::Ptr<mu::Image> Image = new mu::Image(SizeX, SizeY, LODs, MutImageFormat, mu::EInitializationType::NotInitialized);
+			TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>(SizeX, SizeY, LODs, MutImageFormat, mu::EInitializationType::NotInitialized);
 			TArrayView<uint8> MutImageDataView = Image->DataStorage.GetLOD(0);
 
 			// In a packaged game the bulk data has to be loaded
@@ -333,7 +333,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(mu::Ptr<mu::Image>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -345,7 +345,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 
 #if WITH_EDITOR
 
-	mu::Ptr<mu::Image> Image = new mu::Image();
+	TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>();
 
 	FScopeLock Lock(&RuntimeReferencedLock);
 	
@@ -365,7 +365,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), SourceTextureData.GetSource().GetNumMips() - 1);
 	check(MipIndex >= 0);
 	
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.get(), SourceTextureData, MipIndex);
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), SourceTextureData, MipIndex);
 	if (Error != EUnrealToMutableConversionError::Success)
 	{
 		// This could happen in the editor, because some source textures may have changed while updating.
@@ -474,9 +474,9 @@ mu::FImageDesc FUnrealMutableResourceProvider::GetImageDesc(FName Id, uint8 Mipm
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(FName Id, TFunction<void(mu::Ptr<mu::Mesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
 {
-	// TODO: This is a stub function where Mesh Parameters would be supported.
+	// TODO: This is a stub function where Mesh FParameters would be supported.
 
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -489,13 +489,13 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 	// No USkeletalMesh was provided, cannot do anything, just provide a dummy mesh
 	UE_LOG(LogMutable, Warning, TEXT("No USkeletalMesh was provided for an application-specific mesh parameter."));
 
-	mu::Ptr<mu::Mesh> Dummy = new mu::Mesh;
+	TSharedPtr<mu::FMesh> Dummy = MakeShared<mu::FMesh>();
 	ResultCallback( Dummy );
 	return Invoke(TrivialReturn);
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(mu::Ptr<mu::Mesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
 {
 	// TODO: This is a stub function where referenced Meshes would be supported.
 
@@ -507,7 +507,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 		};
 
-	mu::Ptr<mu::Mesh> Mesh = new mu::Mesh();
+	TSharedPtr<mu::FMesh> Mesh = MakeShared<mu::FMesh>();
 
 	// Not supported outside editor yet.
 	UE_LOG(LogMutable, Warning, TEXT("Failed to get referenced mesh. Not implemented yet."));
@@ -565,7 +565,7 @@ void FUnrealMutableResourceProvider::CacheImage(FName Id, bool bUser)
 				case UCustomizableSystemImageProvider::ValueType::Raw:
 					{
 						FIntVector desc = Provider->GetTextureParameterValueSize(Id);
-						mu::Ptr<mu::Image> pResult = new mu::Image(desc[0], desc[1], 1, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::Black);
+						TSharedPtr<mu::FImage> pResult = MakeShared<mu::FImage>(desc[0], desc[1], 1, mu::EImageFormat::RGBA_UByte, mu::EInitializationType::Black);
 						Provider->GetTextureParameterValueData(Id, pResult->GetLODData(0));
 
 						ImageInfo = FUnrealMutableImageInfo(pResult);
@@ -577,11 +577,11 @@ void FUnrealMutableResourceProvider::CacheImage(FName Id, bool bUser)
 				case UCustomizableSystemImageProvider::ValueType::Unreal:
 					{
 						UTexture2D* UnrealTexture = Provider->GetTextureParameterValue(Id);
-						mu::Ptr<mu::Image> pResult = new mu::Image();
+						TSharedPtr<mu::FImage> pResult = MakeShared<mu::FImage>();
 
 #if WITH_EDITOR
 						FMutableSourceTextureData Tex(*UnrealTexture);
-						EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(pResult.get(), Tex, 0);
+						EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(pResult.Get(), Tex, 0);
 						if (Error != EUnrealToMutableConversionError::Success)
 						{
 							// This could happen in the editor, because some source textures may have changed while there was a background compilation.
@@ -589,7 +589,7 @@ void FUnrealMutableResourceProvider::CacheImage(FName Id, bool bUser)
 							UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for [%s]. Some textures may be corrupted."), *UnrealTexture->GetName());
 						}
 #else
-						ConvertTextureUnrealPlatformToMutable(pResult.get(), UnrealTexture, 0);
+						ConvertTextureUnrealPlatformToMutable(pResult.Get(), UnrealTexture, 0);
 #endif
 
 						ImageInfo = FUnrealMutableImageInfo(pResult);
@@ -678,7 +678,7 @@ void FUnrealMutableResourceProvider::ClearCache(bool bUser)
 }
 
 
-void FUnrealMutableResourceProvider::CacheImages(const mu::Parameters& Parameters)
+void FUnrealMutableResourceProvider::CacheImages(const mu::FParameters& Parameters)
 {
 	const int32 NumParams = Parameters.GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < NumParams; ++ParamIndex)
@@ -696,8 +696,8 @@ void FUnrealMutableResourceProvider::CacheImages(const mu::Parameters& Parameter
 		const int32 NumValues = Parameters.GetValueCount(ParamIndex);
 		for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
 		{
-			mu::Ptr<const mu::RangeIndex> Range = Parameters.GetValueIndex(ParamIndex, ValueIndex);
-			const FName TextureId = Parameters.GetImageValue(ParamIndex, Range);
+			TSharedPtr<const mu::FRangeIndex> Range = Parameters.GetValueIndex(ParamIndex, ValueIndex);
+			const FName TextureId = Parameters.GetImageValue(ParamIndex, Range.Get());
 
 			CacheImage(TextureId, false);
 		}
@@ -705,7 +705,7 @@ void FUnrealMutableResourceProvider::CacheImages(const mu::Parameters& Parameter
 }
 
 
-void FUnrealMutableResourceProvider::UnCacheImages(const mu::Parameters& Parameters)
+void FUnrealMutableResourceProvider::UnCacheImages(const mu::FParameters& Parameters)
 {
 	const int32 NumParams = Parameters.GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < NumParams; ++ParamIndex)
@@ -723,8 +723,8 @@ void FUnrealMutableResourceProvider::UnCacheImages(const mu::Parameters& Paramet
 		const int32 NumValues = Parameters.GetValueCount(ParamIndex);
 		for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
 		{
-			mu::Ptr<const mu::RangeIndex> Range = Parameters.GetValueIndex(ParamIndex, ValueIndex);
-			const FName TextureId = Parameters.GetImageValue(ParamIndex, Range);
+			TSharedPtr<const mu::FRangeIndex> Range = Parameters.GetValueIndex(ParamIndex, ValueIndex);
+			const FName TextureId = Parameters.GetImageValue(ParamIndex, Range.Get());
 
 			UnCacheImage(TextureId, false);
 		}
@@ -733,7 +733,7 @@ void FUnrealMutableResourceProvider::UnCacheImages(const mu::Parameters& Paramet
 
 
 #if WITH_EDITOR
-void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedRef<const mu::Model>& Model, const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures)
+void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedRef<const mu::FModel>& Model, const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures)
 {
 	check(IsInGameThread());
 	
@@ -760,7 +760,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TSharedR
 #endif
 
 
-mu::ImagePtr FUnrealMutableResourceProvider::CreateDummy()
+TSharedPtr<mu::FImage> FUnrealMutableResourceProvider::CreateDummy()
 {
 	// Create a dummy image
 	const int32 Size = DUMMY_IMAGE_DESC.m_size[0];
@@ -773,7 +773,7 @@ mu::ImagePtr FUnrealMutableResourceProvider::CreateDummy()
 	uint8 Colors[CheckerTileCount][4] = {{255, 255, 0, 0}, {0, 0, 255, 0}};
 #endif
 
-	mu::ImagePtr pResult = new mu::Image(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, mu::EInitializationType::NotInitialized);
+	TSharedPtr<mu::FImage> pResult = MakeShared<mu::FImage>(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, mu::EInitializationType::NotInitialized);
 
 	check(pResult->GetLODCount() == 1);
 	check(pResult->GetFormat() == mu::EImageFormat::RGBA_UByte || pResult->GetFormat() == mu::EImageFormat::BGRA_UByte);
@@ -846,7 +846,7 @@ void FUnrealMutableResourceProvider::AddReferencedObjects(FReferenceCollector& C
 }
 
 
-FUnrealMutableResourceProvider::FUnrealMutableImageInfo::FUnrealMutableImageInfo(const mu::ImagePtr& InImage)
+FUnrealMutableResourceProvider::FUnrealMutableImageInfo::FUnrealMutableImageInfo(const TSharedPtr<mu::FImage>& InImage)
 {
 	check(IsInGameThread())
 	

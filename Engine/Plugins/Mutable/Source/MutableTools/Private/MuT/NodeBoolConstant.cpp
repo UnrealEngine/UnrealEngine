@@ -30,13 +30,13 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	bool NodeBoolConstant::GetValue() const
 	{
-		return m_pD->m_value;
+		return m_pD->Value;
 	}
 
 	//---------------------------------------------------------------------------------------------
 	void NodeBoolConstant::SetValue( bool v )
 	{
-		m_pD->m_value = v;
+		m_pD->Value = v;
 	}
 
 

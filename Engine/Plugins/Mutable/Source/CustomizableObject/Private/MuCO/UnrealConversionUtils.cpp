@@ -170,7 +170,7 @@ namespace UnrealConversionUtils
 
 	void SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::MeshPtrConst InMutableMesh,
+		const mu::FMesh* InMutableMesh,
 		const TArray<mu::FBoneName>& InBoneMap,
 		const TMap<mu::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
 		const int32 InFirstBoneMapIndex,
@@ -239,7 +239,7 @@ namespace UnrealConversionUtils
 
 	void InitVertexBuffersWithDummyData(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh,
+		const mu::FMesh* InMutableMesh,
 		const bool bAllowCPUAccess)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitVertexBuffersWithDummyData);
@@ -331,7 +331,7 @@ namespace UnrealConversionUtils
 
 	void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::MeshPtrConst MutableMesh,
+		const mu::FMesh* MutableMesh,
 		const bool bAllowCPUAccess)
 
 	{
@@ -423,7 +423,7 @@ namespace UnrealConversionUtils
 	}
 
 		
-	void InitIndexBuffersWithDummyData(FSkeletalMeshLODRenderData& LODResource, const mu::Ptr<const mu::Mesh> InMutableMesh)
+	void InitIndexBuffersWithDummyData(FSkeletalMeshLODRenderData& LODResource, const mu::FMesh* InMutableMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitIndexBuffersWithDummyData);
 
@@ -439,7 +439,7 @@ namespace UnrealConversionUtils
 
 	bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh)
+		const mu::FMesh* InMutableMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableIndexBuffers);
 

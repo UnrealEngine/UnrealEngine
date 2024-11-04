@@ -29,21 +29,21 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarParameter::SetName( const FString& Name )
 	{
-		m_pD->m_name = Name;
+		m_pD->Name = Name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarParameter::SetUid( const FString& Uid )
 	{
-		m_pD->m_uid = Uid;
+		m_pD->UID = Uid;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarParameter::SetDefaultValue( float v )
 	{
-		m_pD->m_defaultValue = v;
+		m_pD->DefaultValue = v;
 	}
 
 
@@ -51,17 +51,17 @@ namespace mu
     void NodeScalarParameter::SetRangeCount( int i )
     {
         check(i>=0);
-        m_pD->m_ranges.SetNum(i);
+        m_pD->Ranges.SetNum(i);
     }
 
 
     //---------------------------------------------------------------------------------------------
     void NodeScalarParameter::SetRange( int i, NodeRangePtr pRange )
     {
-        check( i>=0 && i<int(m_pD->m_ranges.Num()) );
-        if ( i>=0 && i<int(m_pD->m_ranges.Num()) )
+        check( i>=0 && i<int(m_pD->Ranges.Num()) );
+        if ( i>=0 && i<int(m_pD->Ranges.Num()) )
         {
-            m_pD->m_ranges[i] = pRange;
+            m_pD->Ranges[i] = pRange;
         }
     }
 

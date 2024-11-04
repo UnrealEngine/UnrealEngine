@@ -95,16 +95,16 @@ namespace mu
 			args.FilterType = FilterType;
 			if (Source) args.source = Source->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSemantic(const FModelOptimizationOptions& options, int32 Pass) const
+	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		mu::Ptr<ASTOp> at;
 
@@ -125,7 +125,7 @@ namespace mu
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	mu::Ptr<ASTOp> ASTOpImageMipmap::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& context) const
 	{
 		mu::Ptr<ASTOp> at;
 
@@ -133,7 +133,7 @@ namespace mu
 		switch (sourceAt->GetOpType())
 		{
 
-		case OP_TYPE::IM_BLANKLAYOUT:
+		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Set the mipmap generation on the blank layout operation
 			Ptr<ASTOpFixed> mop = mu::Clone<ASTOpFixed>(sourceAt);
@@ -143,7 +143,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Set the mipmap generation on the plaincolour operation
 			Ptr<ASTOpFixed> mop = mu::Clone<ASTOpFixed>(sourceAt);
@@ -152,7 +152,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PIXELFORMAT:
+		case EOpType::IM_PIXELFORMAT:
 		{
 			// Swap unless the mipmap operation builds only the tail or is compressed.
 			// Otherwise, we could fall in a loop of swapping mipmaps and pixelformats.
@@ -286,50 +286,50 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	mu::Ptr<ASTOp> Sink_ImageMipmapAST::Apply(const ASTOpImageMipmap* InRoot)
 	{
-		m_root = InRoot;
+		Root = InRoot;
 		OldToNew.Empty();
 
-		if (m_root->bOnlyTail)
+		if (Root->bOnlyTail)
 		{
 			return nullptr;
 		}
 
 		mu::Ptr<ASTOp> newSource;
-		m_initialSource = m_root->Source.child();
+		InitialSource = Root->Source.child();
 
 		// Before sinking, see if it is worth splitting into miptail and mip.
-		if (!m_root->bPreventSplitTail
+		if (!Root->bPreventSplitTail
 			// \TODO: Review this: It seems it fails for a BC1 8x4 texture having blockSize=4, and level=0
 			&&
 			// No need to split if there is no difference between the levels considering blocks
-			m_root->Levels != m_root->BlockLevels 
+			Root->Levels != Root->BlockLevels 
 			)
 		{
 			// the block mipmaps can be done before composition is done.
-			mu::Ptr<ASTOpImageMipmap> newMip = mu::Clone<ASTOpImageMipmap>(m_root);
-			newMip->Levels = m_root->BlockLevels;
-			newMip->BlockLevels = m_root->BlockLevels;
+			mu::Ptr<ASTOpImageMipmap> newMip = mu::Clone<ASTOpImageMipmap>(Root);
+			newMip->Levels = Root->BlockLevels;
+			newMip->BlockLevels = Root->BlockLevels;
 			newMip->bOnlyTail = false;
 
 			// the smallest mipmaps after the composition is done.
-			mu::Ptr<ASTOpImageMipmap> topMipOp = mu::Clone<ASTOpImageMipmap>(m_root);
+			mu::Ptr<ASTOpImageMipmap> topMipOp = mu::Clone<ASTOpImageMipmap>(Root);
 			topMipOp->bOnlyTail = true;
 
 			// Proceed
-			topMipOp->Source = Visit(m_initialSource, newMip.get());
+			topMipOp->Source = Visit(InitialSource, newMip.get());
 
 			newSource = topMipOp;
 		}
 		else
 		{
 			// Proceed
-			newSource = Visit(m_initialSource, m_root);
+			newSource = Visit(InitialSource, Root);
 		}
 
-		m_root = nullptr;
+		Root = nullptr;
 
 		// If there is any change, it is the new root.
-		if (newSource != m_initialSource)
+		if (newSource != InitialSource)
 		{
 			return newSource;
 		}
@@ -356,7 +356,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::IM_CONDITIONAL:
+		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
 			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
@@ -366,7 +366,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
@@ -379,7 +379,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_COMPOSE:
+		case EOpType::IM_COMPOSE:
 		{
 			const ASTOpImageCompose* typedAt = static_cast<const ASTOpImageCompose*>(at.get());
 			if (!currentMipmapOp->bOnlyTail
@@ -403,7 +403,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PATCH:
+		case EOpType::IM_PATCH:
 		{
 			if (!currentMipmapOp->bOnlyTail)
 			{
@@ -479,10 +479,10 @@ namespace mu
 		}
 
 		// end on line, replace with mipmap
-		if (at == newAt && at != m_initialSource)
+		if (at == newAt && at != InitialSource)
 		{
 			mu::Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(currentMipmapOp);
-			check(newOp->GetOpType() == OP_TYPE::IM_MIPMAP);
+			check(newOp->GetOpType() == EOpType::IM_MIPMAP);
 
 			newOp->Source = at;
 

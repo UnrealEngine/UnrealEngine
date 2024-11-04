@@ -93,24 +93,24 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_REMOVEMASK);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_REMOVEMASK);
 
 			OP::ADDRESS sourceAt = source ? source->linkedAddress : 0;
-			AppendCode(program.m_byteCode, sourceAt);
+			AppendCode(program.ByteCode, sourceAt);
 
-			AppendCode(program.m_byteCode, FaceCullStrategy);
+			AppendCode(program.ByteCode, FaceCullStrategy);
 
-			AppendCode(program.m_byteCode, (uint16)removes.Num());
+			AppendCode(program.ByteCode, (uint16)removes.Num());
 			for (const TPair<ASTChild, ASTChild>& b : removes)
 			{
 				OP::ADDRESS condition = b.Key ? b.Key->linkedAddress : 0;
-				AppendCode(program.m_byteCode, condition);
+				AppendCode(program.ByteCode, condition);
 
 				OP::ADDRESS remove = b.Value ? b.Value->linkedAddress : 0;
-				AppendCode(program.m_byteCode, remove);
+				AppendCode(program.ByteCode, remove);
 			}
 		}
 	}
@@ -129,14 +129,14 @@ namespace mu
 
 			mu::Ptr<ASTOp> Apply(const ASTOpMeshRemoveMask* root)
 			{
-				m_root = root;
+				Root = root;
 				m_oldToNew.Empty();
 
-				m_initialSource = root->source.child();
-				mu::Ptr<ASTOp> newSource = Visit(m_initialSource);
+				InitialSource = root->source.child();
+				mu::Ptr<ASTOp> newSource = Visit(InitialSource);
 
 				// If there is any change, it is the new root.
-				if (newSource != m_initialSource)
+				if (newSource != InitialSource)
 				{
 					return newSource;
 				}
@@ -146,8 +146,8 @@ namespace mu
 
 		protected:
 
-			const ASTOpMeshRemoveMask* m_root;
-			mu::Ptr<ASTOp> m_initialSource;
+			const ASTOpMeshRemoveMask* Root;
+			mu::Ptr<ASTOp> InitialSource;
 			TMap<mu::Ptr<ASTOp>, mu::Ptr<ASTOp>> m_oldToNew;
 			TArray<mu::Ptr<ASTOp>> m_newOps;
 
@@ -172,7 +172,7 @@ namespace mu
 				switch (at->GetOpType())
 				{
 
-				case OP_TYPE::ME_MORPH:
+				case EOpType::ME_MORPH:
 				{
 					mu::Ptr<ASTOpMeshMorph> newOp = mu::Clone<ASTOpMeshMorph>(at);
 					newOp->Base = Visit(newOp->Base.child());
@@ -180,7 +180,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_ADDTAGS:
+				case EOpType::ME_ADDTAGS:
 				{
 					mu::Ptr<ASTOpMeshAddTags> newOp = mu::Clone<ASTOpMeshAddTags>(at);
 					newOp->Source = Visit(newOp->Source.child());
@@ -189,7 +189,7 @@ namespace mu
 				}
 
 				// disabled to avoid code explosion (or bug?) TODO
-//            case OP_TYPE::ME_CONDITIONAL:
+//            case EOpType::ME_CONDITIONAL:
 //            {
 //                Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
 //                newOp->yes = Visit(newOp->yes.child());
@@ -198,7 +198,7 @@ namespace mu
 //                break;
 //            }
 
-//            case OP_TYPE::ME_SWITCH:
+//            case EOpType::ME_SWITCH:
 //            {
 //                auto newOp = mu::Clone<ASTOpSwitch>(at);
 //                newOp->def = Visit(newOp->def.child());
@@ -213,9 +213,9 @@ namespace mu
 				default:
 				{
 					//
-					if (at != m_initialSource)
+					if (at != InitialSource)
 					{
-						Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(m_root);
+						Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(Root);
 						newOp->source = at;
 						newAt = newOp;
 					}
@@ -250,10 +250,10 @@ namespace mu
 					continue;
 				}
 
-				OP_TYPE RemoveType = removes[RemoveIndex].Value->GetOpType();
+				EOpType RemoveType = removes[RemoveIndex].Value->GetOpType();
 				switch (RemoveType)
 				{
-				case OP_TYPE::ME_ADDTAGS:
+				case EOpType::ME_ADDTAGS:
 				{
 					// It can be ignored.
 					if (!NewOp)

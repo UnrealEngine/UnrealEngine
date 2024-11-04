@@ -12,7 +12,7 @@ namespace mu
 	//! Create a diff from the mesh vertices. The meshes must have the same amount of vertices.
 	//! If the channel list is empty all the channels will be compared.
 	//---------------------------------------------------------------------------------------------
-    inline void MeshDifference( Mesh* Result, const Mesh* pBase, const Mesh* pTarget,
+    inline void MeshDifference( FMesh* Result, const FMesh* pBase, const FMesh* pTarget,
                                    int32 numChannels,
                                    const EMeshBufferSemantic* semantics,
                                    const int32* semanticIndices,

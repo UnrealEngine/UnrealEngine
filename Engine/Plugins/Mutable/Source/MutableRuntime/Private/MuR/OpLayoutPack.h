@@ -5,8 +5,8 @@
 
 namespace mu
 {
-	class Layout;
+	class FLayout;
 
-	extern void LayoutPack3(Layout* pResult, const Layout* pSourceLayout);
+	extern void LayoutPack3(FLayout* Result, const FLayout* SourceLayout);
 
 }

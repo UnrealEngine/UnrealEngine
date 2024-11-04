@@ -31,7 +31,7 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr MutableTable, const FString& ColumnName, const FString& RowName, const uint32 RowId, uint8* CellData, const FProperty* ColumnProperty,
+bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::FTable> MutableTable, const FString& ColumnName, const FString& RowName, const uint32 RowId, uint8* CellData, const FProperty* ColumnProperty,
 	const int LODIndexConnected, const int32 SectionIndexConnected, int32 LODIndex, int32 SectionIndex, uint32 SectionMetadataId, const bool bOnlyConnectedLOD, FMutableGraphGenerationContext& GenerationContext)
 {
 	int32 CurrentColumn;
@@ -61,8 +61,8 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 					CurrentColumn = MutableTable->AddColumn(MutableColumnName, mu::ETableColumnType::Mesh);
 				}
 
-				mu::MeshPtr EmptySkeletalMesh = nullptr;
-				MutableTable->SetCell(CurrentColumn, RowId, EmptySkeletalMesh.get());
+				TSharedPtr<mu::FMesh> EmptySkeletalMesh = nullptr;
+				MutableTable->SetCell(CurrentColumn, RowId, EmptySkeletalMesh);
 
 				return true;
 			}
@@ -279,7 +279,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 
 			//TODO: Add AnimBp physics to Tables.
 			constexpr bool bIsReference = false;
-			mu::Ptr<mu::Mesh> MutableMesh = GenerateMutableMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected, 
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected, 
 																LODIndex, SectionIndex, MeshUniqueTags, SectionMetadataId, GenerationContext, TableNode, ReferenceSkeletalMesh, bIsReference);
 
 			if (MutableMesh)
@@ -321,7 +321,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 					AddTagToMutableMeshUnique(*MutableMesh, MeshTag);
 				}
 
-				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh.get(), SkeletalMesh);
+				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh, SkeletalMesh);
 			}
 			else
 			{
@@ -390,12 +390,12 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 			}
 
 			constexpr bool bIsReference = false;
-			mu::MeshPtr MutableMesh = GenerateMutableMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, SectionIndex, CurrentLOD, SectionIndex, 
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableMesh(StaticMesh, TSoftClassPtr<UAnimInstance>(), CurrentLOD, SectionIndex, CurrentLOD, SectionIndex, 
 														  FString(), 0, GenerationContext, TableNode, nullptr, bIsReference);
 
 			if (MutableMesh)
 			{
-				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh.get(), StaticMesh);
+				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh, StaticMesh);
 			}
 			else
 			{
@@ -436,7 +436,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 			}
 
 			const bool bIsPassthroughTexture = TableNode->GetColumnImageMode(PinName) == ETableTextureType::PASSTHROUGH_TEXTURE;
-			mu::Ptr<mu::ResourceProxyMemory<mu::Image>> Proxy = new mu::ResourceProxyMemory<mu::Image>(GenerateImageConstant(Texture, GenerationContext, bIsPassthroughTexture));
+			mu::Ptr<mu::TResourceProxyMemory<mu::FImage>> Proxy = new mu::TResourceProxyMemory<mu::FImage>(GenerateImageConstant(Texture, GenerationContext, bIsPassthroughTexture));
 			MutableTable->SetCell(CurrentColumn, RowId, Proxy.get());
 		}
 
@@ -568,7 +568,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 				}
 
 				bool bIsPassthroughTexture = false;
-				mu::Ptr<mu::ResourceProxyMemory<mu::Image>> Proxy = new mu::ResourceProxyMemory<mu::Image>(GenerateImageConstant(ParameterTexture, GenerationContext, bIsPassthroughTexture));
+				mu::Ptr<mu::TResourceProxyMemory<mu::FImage>> Proxy = new mu::TResourceProxyMemory<mu::FImage>(GenerateImageConstant(ParameterTexture, GenerationContext, bIsPassthroughTexture));
 				MutableTable->SetCell(ColumnIndex, RowId, Proxy.get());
 
 				return true;
@@ -594,8 +594,8 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 				TArray<FTransform> ArrayTransform;
 				UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh, ArrayBoneName, ArrayTransform);
 
-				mu::Ptr<mu::Mesh> MutableMesh = new mu::Mesh();
-				mu::Ptr<mu::Skeleton> MutableSkeleton = new mu::Skeleton;
+				TSharedPtr<mu::FMesh> MutableMesh = MakeShared<mu::FMesh>();
+				TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
 
 				MutableMesh->SetSkeleton(MutableSkeleton);
 				MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
@@ -611,7 +611,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::TablePtr
 					MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], mu::EBoneUsageFlags::Skinning);
 				}
 
-				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh.get());
+				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh);
 			}
 		}
 
@@ -913,7 +913,7 @@ TArray<FName> GetRowsToCompile(const UDataTable& DataTable, const UCustomizableO
 }
 
 
-bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UEdGraphPin* Pin, mu::TablePtr MutableTable, const FString& DataTableColumnName, const FProperty* ColumnProperty,
+bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UEdGraphPin* Pin, mu::Ptr<mu::FTable> MutableTable, const FString& DataTableColumnName, const FProperty* ColumnProperty,
 	const int32 LODIndexConnected, const int32 SectionIndexConnected, const int32 LODIndex, const int32 SectionIndex, uint32 SectionMetadataId, const bool bOnlyConnectedLOD, FMutableGraphGenerationContext& GenerationContext)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateTableColumn);
@@ -1094,7 +1094,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 }
 
 
-mu::TablePtr GenerateMutableSourceTable(const UDataTable* DataTable, const UCustomizableObjectNodeTable* TableNode, FMutableGraphGenerationContext& GenerationContext)
+mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, const UCustomizableObjectNodeTable* TableNode, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(DataTable && TableNode);
 
@@ -1131,7 +1131,7 @@ mu::TablePtr GenerateMutableSourceTable(const UDataTable* DataTable, const UCust
 		return CachedTable->GeneratedTable;
 	}
 
-	mu::TablePtr MutableTable = new mu::Table();
+	mu::Ptr<mu::FTable> MutableTable = new mu::FTable();
 
 	if (const UScriptStruct* TableStruct = DataTable->GetRowStruct())
 	{

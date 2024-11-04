@@ -175,7 +175,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 
 	// Create a mutable image from the platform data.
 	mu::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SrcTex->GetPlatformData()->PixelFormat, SrcTex->HasAlphaChannel());
-	mu::Ptr<mu::Image> PlatformImage = new mu::Image(sx, sy, 1, MutableFormat, mu::EInitializationType::NotInitialized);
+	TSharedPtr<mu::FImage> PlatformImage = MakeShared<mu::FImage>(sx, sy, 1, MutableFormat, mu::EInitializationType::NotInitialized);
 
 	constexpr int32 MipIndex = 0;
 	const uint8* SourceData = reinterpret_cast<const uint8*>(SrcTex->GetPlatformData()->Mips[MipIndex].BulkData.LockReadOnly());
@@ -203,7 +203,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 
 	mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
 	int32 Quality = 4; // Doesn't matter for decompression.
-	mu::Ptr<mu::Image> UncompressedImage = ImOp.ImagePixelFormat(Quality, PlatformImage.get(), UncompressedMutableFormat);
+	TSharedPtr<mu::FImage> UncompressedImage = ImOp.ImagePixelFormat(Quality, PlatformImage.Get(), UncompressedMutableFormat);
 
 	// Copy the decompressed data to the texture source data
 	int32 SourceDataSize = DupTex->Source.CalcMipSize(MipIndex);

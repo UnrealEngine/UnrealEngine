@@ -25,9 +25,9 @@ UMutableTextureMipDataProviderFactory::UMutableTextureMipDataProviderFactory(con
 FMutableUpdateContext::FMutableUpdateContext(
 	const FString& InCustomizableObjectPathName,
 	const FString& InInstancePathName,
-	mu::Ptr<mu::System> InSystem,
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> InModel,
-	mu::Ptr<const mu::Parameters> InParameters,
+	TSharedPtr<mu::FSystem> InSystem,
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel,
+	TSharedPtr<const mu::FParameters> InParameters,
 	int32 InState) :
 	CustomizableObjectPathName(InCustomizableObjectPathName),
 	InstancePathName(InInstancePathName),
@@ -67,19 +67,19 @@ const FString& FMutableUpdateContext::GetInstancePathName() const
 }
 
 
-mu::Ptr<mu::System> FMutableUpdateContext::GetSystem() const
+TSharedPtr<mu::FSystem> FMutableUpdateContext::GetSystem() const
 {
 	return System;
 }
 
 
-TSharedPtr<mu::Model, ESPMode::ThreadSafe> FMutableUpdateContext::GetModel() const
+TSharedPtr<mu::FModel, ESPMode::ThreadSafe> FMutableUpdateContext::GetModel() const
 {
 	return Model;
 }
 
 
-mu::Ptr<const mu::Parameters> FMutableUpdateContext::GetParameters() const
+TSharedPtr<const mu::FParameters> FMutableUpdateContext::GetParameters() const
 {
 	return Parameters;
 }
@@ -91,7 +91,7 @@ int32 FMutableUpdateContext::GetState() const
 }
 
 
-const TArray<mu::Ptr<const mu::Image>>& FMutableUpdateContext::GetImageParameterValues() const
+const TArray<TSharedPtr<const mu::FImage>>& FMutableUpdateContext::GetImageParameterValues() const
 {
 	return ImageParameterValues;
 }
@@ -149,9 +149,9 @@ namespace Impl
 
 		// This runs in a worker thread.
 		check(OperationData.IsValid());
-		check(OperationData->UpdateContext->GetSystem().get());
+		check(OperationData->UpdateContext->GetSystem());
 		check(OperationData->UpdateContext->GetModel());
-		check(OperationData->UpdateContext->GetParameters().get());
+		check(OperationData->UpdateContext->GetParameters());
 
 		if (!OperationData.IsValid())
 		{
@@ -160,8 +160,8 @@ namespace Impl
 
 		TRACE_BEGIN_REGION(UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION);
 		
-		mu::Ptr<mu::System> System = OperationData->UpdateContext->GetSystem();
-		const TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->GetModel();
+		TSharedPtr<mu::FSystem> System = OperationData->UpdateContext->GetSystem();
+		const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->GetModel();
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
@@ -193,10 +193,10 @@ namespace Impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		mu::Instance::ID InstanceID = System->NewInstance(Model);
+		mu::FInstance::FID InstanceID = System->NewInstance(Model);
 		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a single UpdateImage"), InstanceID)
 
-		mu::Ptr<const mu::Instance> Instance;
+		TSharedPtr<const mu::FInstance> Instance;
 
 		// Main instance generation step
 		{
@@ -216,7 +216,7 @@ namespace Impl
 		// runtime cannot remember all the resources it has built, and only remembers a fixed amount.
 		mu::FResourceID MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
 
-		UE::Tasks::TTask<mu::Ptr<const mu::Image>> GetImageTask = 
+		UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask = 
 				System->GetImage(InstanceID, MipImageID, ImageRef.BaseMip + OperationData->MipsToSkip, ImageRef.LOD);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
@@ -224,7 +224,7 @@ namespace Impl
 				{
 					check(GetImageTask.IsCompleted());
 
-					mu::Ptr<const mu::Image> ResultImage = GetImageTask.GetResult();
+					TSharedPtr<const mu::FImage> ResultImage = GetImageTask.GetResult();
 
 					check(ResultImage);
 
@@ -241,7 +241,7 @@ namespace Impl
 						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image."));
 
 						// Force the right number of mips. The missing data will be black.
-						mu::Ptr<mu::Image> NewImage = new mu::Image(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), mu::EInitializationType::Black);
+						TSharedPtr<mu::FImage> NewImage = MakeShared<mu::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), mu::EInitializationType::Black);
 
 						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
 						check(!NewImage->DataStorage.IsEmpty());
@@ -444,7 +444,7 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 		// The counter must be zero meaning the Mutable image operation has finished
 		check(SyncOptions.Counter->GetValue() == 0);
 
-		mu::Ptr<const mu::Image> Image = OperationData->Result;
+		TSharedPtr<const mu::FImage> Image = OperationData->Result;
 		
 		int32 ImageLODCount = 0;
 		if (Image)

@@ -44,7 +44,7 @@ namespace mu
 		}
 	}
 
-	void ComputeMeshNormals(Mesh& DestMesh)
+	void ComputeMeshNormals(FMesh& DestMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ComputeMeshNormals);
 

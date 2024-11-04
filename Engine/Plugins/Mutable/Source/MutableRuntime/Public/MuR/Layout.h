@@ -81,13 +81,12 @@ namespace mu
 	};
 
 
-    //! \brief Image block layout class.
-    //!
-    //! It contains the information about what blocks are defined in a texture layout (texture
-    //! coordinates set from a mesh).
-    //! It is usually not necessary to use this objects, except for some advanced cases.
-	//! \ingroup runtime
-    class MUTABLERUNTIME_API Layout : public Resource
+    /** Image block layout class.
+    * It contains the information about what blocks are defined in a texture layout (texture
+    * coordinates set from a mesh).
+    * It is usually not necessary to use this objects, except for some advanced cases.
+	*/
+    class MUTABLERUNTIME_API FLayout : public FResource
 	{
 	public:
 
@@ -113,17 +112,15 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		Layout();
-
 		//! Deep clone this layout.
-		Ptr<Layout> Clone() const;
+		TSharedPtr<FLayout> Clone() const;
 
 		//! Serialisation
-		static void Serialise( const Layout* p, OutputArchive& arch );
-		static Ptr<Layout> StaticUnserialise( InputArchive& arch );
+		static void Serialise( const FLayout* p, FOutputArchive& arch );
+		static TSharedPtr<FLayout> StaticUnserialise( FInputArchive& arch );
 
 		//! Full compare
-		bool operator==( const Layout& other ) const;
+		bool operator==( const FLayout& other ) const;
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -166,22 +163,18 @@ namespace mu
 		//! Set the texture layout packing strategy
 		EPackStrategy GetLayoutPackingStrategy() const;
 
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~Layout() {}
 
 	public:
 
 
 		//!
-		void Serialise(OutputArchive& arch) const;
+		void Serialise(FOutputArchive& arch) const;
 
 		//!
-		void Unserialise(InputArchive& arch);
+		void Unserialise(FInputArchive& arch);
 
 		//!
-		bool IsSimilar(const Layout& o) const;
+		bool IsSimilar(const FLayout& o) const;
 
 		/** Find a block by id. This converts the "absolute" id to a relative index to the layout blocks. Return -1 if not found. */
 		int32 FindBlock(uint64 Id) const;

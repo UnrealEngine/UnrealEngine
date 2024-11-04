@@ -32,8 +32,8 @@ template <typename FuncType> class TFunctionRef;
 // Forward declaration of Mutable classes necessary for the interface
 namespace mu
 {
-	class Model;
-	class Parameters;
+	class FModel;
+	class FParameters;
 }
 
 
@@ -316,11 +316,11 @@ public:
 	FMutableLODSettings LODSettings;
 	
 private:
-	// mu::ExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantAlwaysLoaded
+	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantAlwaysLoaded
 	UPROPERTY()
 	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
 
-	// mu::ExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantStreamed
+	// mu::FExtensionData::Index is an index into this array when mu::ExtensionData::Origin is ConstantStreamed
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
 

@@ -72,7 +72,7 @@ void UProjectorParameter::SelectProjector(const FString& InParamName, const int3
 void UProjectorParameter::UnselectProjector()
 {
 	ParamName = "";
-	RangeIndex = -1;	
+	RangeIndex = -1;
 }
 
 

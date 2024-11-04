@@ -92,7 +92,7 @@ namespace mu
                                    uint8* pDestDataB);
 
 
-	inline void UncompressRLE_L(const Image* BaseImage, Image* DestImage)
+	inline void UncompressRLE_L(const FImage* BaseImage, FImage* DestImage)
 	{
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -110,7 +110,7 @@ namespace mu
 		}
 	}
 
-    inline void CompressRLE_L(const Image* BaseImage, Image* DestImage)
+    inline void CompressRLE_L(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -144,7 +144,7 @@ namespace mu
         }
     }
 
-    inline void CompressRLE_L1(const Image* BaseImage, Image* DestImage)
+    inline void CompressRLE_L1(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -178,7 +178,7 @@ namespace mu
         }
     }
 
-    inline void UncompressRLE_L1(const Image* BaseImage, Image* DestImage)
+    inline void UncompressRLE_L1(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -196,7 +196,7 @@ namespace mu
 		}
     }
 
-    inline void CompressRLE_RGB(const Image* BaseImage, Image* DestImage)
+    inline void CompressRLE_RGB(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -230,7 +230,7 @@ namespace mu
         }
     }
 
-    inline void UncompressRLE_RGB(const Image* BaseImage, Image* DestImage)
+    inline void UncompressRLE_RGB(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -248,7 +248,7 @@ namespace mu
         }
     }
 
-    inline void CompressRLE_RGBA(const Image* BaseImage, Image* DestImage)
+    inline void CompressRLE_RGBA(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());
@@ -282,7 +282,7 @@ namespace mu
         }
     }
 
-    inline void UncompressRLE_RGBA(const Image* BaseImage, Image* DestImage)
+    inline void UncompressRLE_RGBA(const FImage* BaseImage, FImage* DestImage)
     {
 		check(DestImage->GetLODCount() <= BaseImage->GetLODCount());
 		check(DestImage->GetSize() == BaseImage->GetSize());

@@ -26,17 +26,12 @@ namespace mu
 {
 
 	// Forward references
-	class Layout;
-    class Skeleton;
-    class PhysicsBody;
-
-	class Mesh;
-    typedef Ptr<Mesh> MeshPtr;
-    typedef Ptr<const Mesh> MeshPtrConst;
+	class FLayout;
+    class FSkeleton;
+    class FPhysicsBody;
 
 	struct FSurfaceSubMesh
-	{
-		
+	{		
 		int32 VertexBegin = 0;
 		int32 VertexEnd = 0;
 		int32 IndexBegin = 0;
@@ -71,8 +66,8 @@ namespace mu
 				Lhs.SubMeshes == Rhs.SubMeshes;
 		}
 
-		inline void Serialise(OutputArchive& Arch) const;
-		inline void Unserialise(InputArchive& Arch);
+		inline void Serialise(FOutputArchive& Arch) const;
+		inline void Unserialise(FInputArchive& Arch);
 	};
 
 
@@ -166,13 +161,12 @@ namespace mu
 	};
 
 
-    //! \brief Mesh object containing any number of buffers with any number of channels.
-    //! The buffers can be per-index or per-vertex.
-    //! The mesh also includes layout information for every texture channel for internal usage, and
-    //! it can be ignored.
-    //! The meshes are always assumed to be triangle list primitives.
-    //! \ingroup runtime
-    class MUTABLERUNTIME_API Mesh : public Resource
+    /** Mesh object containing any number of buffers with any number of channels.
+	* The buffers can be per-index or per-vertex.
+    * The mesh also includes layout information for every texture channel for internal usage, and it can be ignored.
+    * The meshes are always assumed to be triangle list primitives.
+    */
+    class MUTABLERUNTIME_API FMesh : public FResource
     {
 	public:
 
@@ -185,20 +179,20 @@ namespace mu
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static Ptr<Mesh> CreateAsReference(uint32 ID, bool bForceLoad);
+		static TSharedPtr<FMesh> CreateAsReference(uint32 ID, bool bForceLoad);
 
         /** Deep clone this mesh. */
-        Ptr<Mesh> Clone() const;
+        TSharedPtr<FMesh> Clone() const;
 		
 		/** Clone with flags allowing to not include some parts in the cloned mesh */
-		Ptr<Mesh> Clone(EMeshCopyFlags Flags) const;
+		TSharedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
 
 		/** Copy form another mesh. */
-		void CopyFrom(const Mesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
+		void CopyFrom(const FMesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
 
         /** Serialisation */
-        static void Serialise(const Mesh* InMesh, OutputArchive& Arch );
-        static Ptr<Mesh> StaticUnserialise(InputArchive& Arch);
+        static void Serialise(const FMesh* InMesh, FOutputArchive& Arch );
+        static TSharedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -269,34 +263,34 @@ namespace mu
         //! \{
 
         //!
-        void AddLayout( Ptr<const Layout> pLayout );
+        void AddLayout( TSharedPtr<const FLayout> );
 
         //!
         int32 GetLayoutCount() const;
 
         //!
-        const Layout* GetLayout( int32 i ) const;
+		TSharedPtr<const FLayout> GetLayout( int32 Index) const;
 
         //!
-        void SetLayout( int32 i, Ptr<const Layout> );
+        void SetLayout( int32 Index, TSharedPtr<const FLayout> );
         //! \}
 
         //! \name Skeleton information
         //! \{
 
-        void SetSkeleton( Ptr<const Skeleton> );
-        Ptr<const Skeleton> GetSkeleton() const;
+        void SetSkeleton(TSharedPtr<const FSkeleton> );
+		TSharedPtr<const FSkeleton> GetSkeleton() const;
 
         //! \}
 
         //! \name PhysicsBody information
         //! \{
 
-        void SetPhysicsBody( Ptr<const PhysicsBody> );
-        Ptr<const PhysicsBody> GetPhysicsBody() const;
+        void SetPhysicsBody(TSharedPtr<const FPhysicsBody> );
+		TSharedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		int32 AddAdditionalPhysicsBody(Ptr<const PhysicsBody> Body);
-		Ptr<const PhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
+		int32 AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody>);
+		TSharedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
 		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
 
         //! \}
@@ -305,16 +299,16 @@ namespace mu
         //! \{
 
         //!
-        void SetTagCount( int32 count );
+        void SetTagCount( int32 Count );
 
         //!
         int32 GetTagCount() const;
 
         //!
-        const FString& GetTag( int32 tagIndex ) const;
+        const FString& GetTag( int32 TagIndex ) const;
 
         //!
-        void SetTag( int32 tagIndex, const FString& Name );
+        void SetTag( int32 TagIndex, const FString& Name );
 
 		//!
 		void AddStreamedResource(uint64 ResourceId);
@@ -326,7 +320,7 @@ namespace mu
 		int32 FindBonePose(const FBoneName& BoneName) const;
 		
 		//!
-		void SetBonePoseCount(int32 count);
+		void SetBonePoseCount(int32 Count);
 
 		//!
 		int32 GetBonePoseCount() const;
@@ -366,12 +360,6 @@ namespace mu
          * mesh building, or instance updating.
 		 */
         uint32 GetId() const;
-
-
-    protected:
-
-        /** Forbidden. Manage with the Ptr<> template. */
-		~Mesh() {}
 
     
 	public:
@@ -413,17 +401,17 @@ namespace mu
 		 * This skeleton and physics body are not owned and may be used by other meshes, so it cannot be modified
 		 * once the mesh has been fully created.
 		 */
-		Ptr<const Skeleton> Skeleton;
-		Ptr<const PhysicsBody> PhysicsBody;
+		TSharedPtr<const FSkeleton> Skeleton;
+		TSharedPtr<const FPhysicsBody> PhysicsBody;
 
 		/** Additional physics bodies referenced by the mesh that don't merge. */
-		TArray<Ptr<const mu::PhysicsBody>> AdditionalPhysicsBodies;
+		TArray<TSharedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
 
 		/** 
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
 		 * other meshes, so they need to be cloned and replaced if a modification is needed.
 		 */
-		TArray<Ptr<const Layout>> Layouts;		
+		TArray<TSharedPtr<const FLayout>> Layouts;		
 
 		TArray<FString> Tags;
 
@@ -438,8 +426,8 @@ namespace mu
 			EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
 			FTransform3f BoneTransform;
 
-			inline void Serialise(OutputArchive& arch) const;
-			inline void Unserialise(InputArchive& arch);
+			inline void Serialise(FOutputArchive& arch) const;
+			inline void Unserialise(FInputArchive& arch);
 
 			inline bool operator==(const FBonePose& Other) const
 			{
@@ -456,61 +444,61 @@ namespace mu
 		/** Array containing the bonemaps of all surfaces in the mesh. */
 		TArray<FBoneName> BoneMap;
 
-		inline void Serialise(OutputArchive& arch) const;
+		inline void Serialise(FOutputArchive& arch) const;
 
-		inline void Unserialise(InputArchive& arch);
+		inline void Unserialise(FInputArchive& arch);
 
 
-		inline bool operator==(const Mesh& o) const
+		inline bool operator==(const FMesh& Other) const
 		{
 			bool bEqual = true;
 
-			if (bEqual) bEqual = (ReferenceID == o.ReferenceID);
-			if (bEqual) bEqual = (MeshIDPrefix == o.MeshIDPrefix);
-			if (bEqual) bEqual = (IndexBuffers == o.IndexBuffers);
-			if (bEqual) bEqual = (VertexBuffers == o.VertexBuffers);
-			if (bEqual) bEqual = (Layouts.Num() == o.Layouts.Num());
-			if (bEqual) bEqual = (BonePoses.Num() == o.BonePoses.Num());
-			if (bEqual) bEqual = (BoneMap.Num() == o.BoneMap.Num());
-			if (bEqual && Skeleton != o.Skeleton)
+			if (bEqual) bEqual = (ReferenceID == Other.ReferenceID);
+			if (bEqual) bEqual = (MeshIDPrefix == Other.MeshIDPrefix);
+			if (bEqual) bEqual = (IndexBuffers == Other.IndexBuffers);
+			if (bEqual) bEqual = (VertexBuffers == Other.VertexBuffers);
+			if (bEqual) bEqual = (Layouts.Num() == Other.Layouts.Num());
+			if (bEqual) bEqual = (BonePoses.Num() == Other.BonePoses.Num());
+			if (bEqual) bEqual = (BoneMap.Num() == Other.BoneMap.Num());
+			if (bEqual && Skeleton != Other.Skeleton)
 			{
-				if (Skeleton && o.Skeleton)
+				if (Skeleton && Other.Skeleton)
 				{
-					bEqual = (*Skeleton == *o.Skeleton);
+					bEqual = (*Skeleton == *Other.Skeleton);
 				}
 				else
 				{
 					bEqual = false;
 				}
 			}
-			if (bEqual) bEqual = (StreamedResources == o.StreamedResources);
-			if (bEqual) bEqual = (Surfaces == o.Surfaces);
-			if (bEqual) bEqual = (Tags == o.Tags);
-			if (bEqual) bEqual = (SkeletonIDs == o.SkeletonIDs);
+			if (bEqual) bEqual = (StreamedResources == Other.StreamedResources);
+			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
+			if (bEqual) bEqual = (Tags == Other.Tags);
+			if (bEqual) bEqual = (SkeletonIDs == Other.SkeletonIDs);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)
 			{
-				bEqual &= (*Layouts[i]) == (*o.Layouts[i]);
+				bEqual &= (*Layouts[i]) == (*Other.Layouts[i]);
 			}
 
-			bEqual &= AdditionalBuffers.Num() == o.AdditionalBuffers.Num();
+			bEqual &= AdditionalBuffers.Num() == Other.AdditionalBuffers.Num();
 			for (int32 i = 0; bEqual && i < AdditionalBuffers.Num(); ++i)
 			{
-				bEqual &= AdditionalBuffers[i] == o.AdditionalBuffers[i];
+				bEqual &= AdditionalBuffers[i] == Other.AdditionalBuffers[i];
 			}
 
-			bEqual &= BonePoses.Num() == o.BonePoses.Num();
+			bEqual &= BonePoses.Num() == Other.BonePoses.Num();
 			for (int32 i = 0; bEqual && i < BonePoses.Num(); ++i)
 			{
-				bEqual &= BonePoses[i] == o.BonePoses[i];
+				bEqual &= BonePoses[i] == Other.BonePoses[i];
 			}
 
-			if (bEqual) bEqual = BoneMap == o.BoneMap;
+			if (bEqual) bEqual = BoneMap == Other.BoneMap;
 
-			bEqual &= AdditionalPhysicsBodies.Num() == o.AdditionalPhysicsBodies.Num();
+			bEqual &= AdditionalPhysicsBodies.Num() == Other.AdditionalPhysicsBodies.Num();
 			for (int32 i = 0; bEqual && i < AdditionalPhysicsBodies.Num(); ++i)
 			{
-				bEqual &= *AdditionalPhysicsBodies[i] == *o.AdditionalPhysicsBodies[i];
+				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
 			}
 
 			return bEqual;
@@ -520,7 +508,7 @@ namespace mu
 		 * Compare the mesh with another one, but ignore internal data like generated vertex
 		 * indices.
 		 */
-		bool IsSimilar(const Mesh& Other, bool bCompareLayouts) const;
+		bool IsSimilar(const FMesh& Other, bool bCompareLayouts) const;
 
 
 		/**
@@ -538,16 +526,16 @@ namespace mu
 			bool DoMatch(int32 Vertex, int32 OtherVertex) const;
 		};
 
-		void GetVertexMap(const Mesh& Other, FVertexMatchMap& VertexMap, float Tolerance = 1e-3f) const;
+		void GetVertexMap(const FMesh& Other, FVertexMatchMap& VertexMap, float Tolerance = 1e-3f) const;
 
 		/** Compare the vertex attributes to check if they match. */
-		UE::Math::TIntVector3<uint32> GetFaceVertexIndices(int32 f) const;
+		UE::Math::TIntVector3<uint32> GetFaceVertexIndices(int32 FaceIndex) const;
 
 		/** 
 		 * Return true if the given mesh has the same vertex and index formats, and in the same
 		 * buffer structure.
 		 */
-		bool HasCompatibleFormat(const Mesh* Other) const;
+		bool HasCompatibleFormat(const FMesh* Other) const;
 
 		/** Update the flags identifying the mesh format as some of the optimised formats. */
 		void ResetStaticFormatFlags() const;

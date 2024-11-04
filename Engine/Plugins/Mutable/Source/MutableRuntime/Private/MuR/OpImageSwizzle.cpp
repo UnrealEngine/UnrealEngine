@@ -6,7 +6,7 @@
 
 namespace mu
 {
-	void ImageSwizzle(Image* Result, const Ptr<const Image> Sources[], const uint8 Channels[])
+	void ImageSwizzle(FImage* Result, const TSharedPtr<const FImage> Sources[], const uint8 Channels[])
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageSwizzle);
 
@@ -44,7 +44,7 @@ namespace mu
 
 		for (int32 Channel = 0; Channel < NumDestChannels; ++Channel)
 		{
-			const Image* Src = Sources[Channel].get();
+			const FImage* Src = Sources[Channel].Get();
 			
 			const int32 DestChannel = Format == EImageFormat::BGRA_UByte && Channel < 3
 								    ? FMath::Abs(Channel - 2)
@@ -218,7 +218,7 @@ namespace mu
 		}
 	}
 
-	Ptr<Image> FImageOperator::ImageSwizzle(EImageFormat Format, const Ptr<const Image> Sources[], const uint8 Channels[])
+	TSharedPtr<FImage> FImageOperator::ImageSwizzle(EImageFormat Format, const TSharedPtr<const FImage> Sources[], const uint8 Channels[])
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageSwizzle);
 
@@ -240,9 +240,9 @@ namespace mu
 		const FImageSize ResultSize = Sources[FirstValidSourceIndex]->GetSize();
 		const int32 ResultNumLODs = Sources[FirstValidSourceIndex]->GetLODCount();
 
-		Ptr<Image> Dest = CreateImage(ResultSize.X, ResultSize.Y, ResultNumLODs, Format, EInitializationType::Black);
+		TSharedPtr<FImage> Dest = CreateImage(ResultSize.X, ResultSize.Y, ResultNumLODs, Format, EInitializationType::Black);
 
-		mu::ImageSwizzle(Dest.get(), Sources, Channels);
+		mu::ImageSwizzle(Dest.Get(), Sources, Channels);
 
 		return Dest;
 	}

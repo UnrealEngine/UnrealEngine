@@ -31,7 +31,7 @@ public:
 	ASTOpAddExtensionData(const ASTOpAddExtensionData&) = delete;
 	~ASTOpAddExtensionData();
 
-	OP_TYPE GetOpType() const override { return OP_TYPE::IN_ADDEXTENSIONDATA; }
+	EOpType GetOpType() const override { return EOpType::IN_ADDEXTENSIONDATA; }
 	uint64 Hash() const override;
 	void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
 	bool IsEqual(const ASTOp& OtherUntyped) const override;

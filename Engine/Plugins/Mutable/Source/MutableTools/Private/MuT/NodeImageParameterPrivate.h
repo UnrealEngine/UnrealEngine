@@ -16,11 +16,11 @@ namespace mu
 
 		static FNodeType s_type;
 
-    	FName m_defaultValue;
-		FString m_name;
-		FString m_uid;
+    	FName DefaultValue;
+		FString Name;
+		FString UID;
 
-		TArray<Ptr<NodeRange>> m_ranges;
+		TArray<Ptr<NodeRange>> Ranges;
 	};
 
 }

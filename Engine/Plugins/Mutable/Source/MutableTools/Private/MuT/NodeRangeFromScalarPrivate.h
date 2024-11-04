@@ -19,7 +19,7 @@ namespace mu
 		static FNodeType s_type;
 
         NodeScalarPtr m_pSize;
-        FString m_name;
+        FString Name;
 	};
 
 

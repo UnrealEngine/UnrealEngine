@@ -51,10 +51,10 @@ namespace Private
 {
 	struct FImageRasterInvokeArgs
 	{
-		const Mesh* MeshPtr;
-		Image* ImagePtr;
-		const Image* SourcePtr;
-		const Image* MaskPtr;
+		const FMesh* MeshPtr;
+		FImage* ImagePtr;
+		const FImage* SourcePtr;
+		const FImage* MaskPtr;
 		bool bIsRGBFadingEnabled;
 		bool bIsAlphaFadingEnabled;
 		ESamplingMethod SamplingMethod;
@@ -174,7 +174,7 @@ namespace Private
 
 	public:
 		static FProjectedPixelProcessorContext MakeContext(
-			const Image* Source,
+			const FImage* Source,
 			const uint8* InTargetData,
 			const uint8* InMaskData,
 			bool bInIsRGBFadingEnabled, bool bInIsAlphaFadingEnabled,
@@ -626,7 +626,7 @@ namespace Private
 	};
 	
 	//-------------------------------------------------------------------------------------------------
-	FORCENOINLINE void ImageRasterProjected_Optimised(const Mesh* pMesh, Image* pImage,
+	FORCENOINLINE void ImageRasterProjected_Optimised(const FMesh* pMesh, FImage* pImage,
 		TTriangleRasterPixelProcRefType<4> PixelProc, 
 		float FadeEnd,
 		UE::Math::TIntVector2<uint16> CropMin, UE::Math::TIntVector2<uint16> UncroppedSize,
@@ -738,7 +738,7 @@ namespace Private
 				}
 			}
 
-			pImage->m_flags |= Image::IF_HAS_RELEVANCY_MAP;
+			pImage->Flags |= FImage::IF_HAS_RELEVANCY_MAP;
 			pImage->RelevancyMinY = uint16(FMath::FloorToFloat(MinY));
 			pImage->RelevancyMaxY = uint16(FMath::Min( int32(FMath::CeilToFloat(MaxY)), SizeY - 1));
 		}
@@ -746,7 +746,7 @@ namespace Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	FORCENOINLINE void ImageRasterProjected_OptimisedWrapping(const Mesh* pMesh, Image* pImage, 
+	FORCENOINLINE void ImageRasterProjected_OptimisedWrapping(const FMesh* pMesh, FImage* pImage, 
 		TTriangleRasterPixelProcRefType<4> PixelProc, 
 		float FadeEnd,
 		uint64 BlockId,
@@ -928,9 +928,9 @@ namespace Private
 
 
 //-------------------------------------------------------------------------------------------------
-void ImageRasterProjectedPlanar(const Mesh* pMesh, Image* pImage,
-	const Image* pSource,
-	const Image* pMask,
+void ImageRasterProjectedPlanar(const FMesh* pMesh, FImage* pImage,
+	const FImage* pSource,
+	const FImage* pMask,
 	bool bIsRGBFadingEnabled, bool bIsAlphaFadingEnabled,
 	ESamplingMethod SamplingMethod,
 	float FadeStart, float FadeEnd, float MipInterpolationFactor,
@@ -1143,8 +1143,8 @@ void ImageRasterProjectedPlanar(const Mesh* pMesh, Image* pImage,
 
 
 //-------------------------------------------------------------------------------------------------
-void ImageRasterProjectedWrapping( const Mesh* pMesh, Image* pImage,
-	const Image* pSource, const Image* pMask,
+void ImageRasterProjectedWrapping( const FMesh* pMesh, FImage* pImage,
+	const FImage* pSource, const FImage* pMask,
 	bool bIsRGBFadingEnabled, bool bIsAlphaFadingEnabled,
 	ESamplingMethod SamplingMethod,
 	float FadeStart, float FadeEnd, float MipInterpolationFactor,
@@ -1356,8 +1356,8 @@ void ImageRasterProjectedWrapping( const Mesh* pMesh, Image* pImage,
 }
 
 //-------------------------------------------------------------------------------------------------
-void ImageRasterProjectedCylindrical( const Mesh* pMesh, Image* pImage,
-	const Image* pSource, const Image* pMask,
+void ImageRasterProjectedCylindrical( const FMesh* pMesh, FImage* pImage,
+	const FImage* pSource, const FImage* pMask,
 	bool bIsRGBFadingEnabled, bool bIsAlphaFadingEnabled,
 	ESamplingMethod SamplingMethod,
 	float FadeStart, float FadeEnd, float MipInterpolationFactor,
@@ -1569,7 +1569,7 @@ void ImageRasterProjectedCylindrical( const Mesh* pMesh, Image* pImage,
 }
 
 float ComputeProjectedFootprintBestMip(
-	const Mesh* pMesh, const FProjector& Projector, const FVector2f& TargetSize, const FVector2f& SourceSize)
+	const FMesh* pMesh, const FProjector& Projector, const FVector2f& TargetSize, const FVector2f& SourceSize)
 {
 	// Compute projected mesh footprint on the traget image and extract a optimal mip for source image.
 	const bool bIsPlanarProjection = Projector.type == EProjectorType::Planar;
@@ -1694,7 +1694,7 @@ float ComputeProjectedFootprintBestMip(
 UE_DISABLE_OPTIMIZATION
 
 #undef assert
-int* assert_aux = 0;
+int32* assert_aux = 0;
 #define assert(x) if((x) == 0) assert_aux[0] = 1;
 #endif
 
@@ -1704,7 +1704,7 @@ constexpr float vert_collapse_eps = 0.0001f;
 //---------------------------------------------------------------------------------------------
 //! Create a map from vertices into vertices, collapsing vertices that have the same position
 //---------------------------------------------------------------------------------------------
-inline void MeshCreateCollapsedVertexMap( const Mesh* pMesh,
+inline void MeshCreateCollapsedVertexMap( const FMesh* pMesh,
 	TArray<int32>& CollapsedVertices,
 	TMultiMap<int32, int32>& CollapsedVerticesMap,
 	TArray<FVector3f>& OutVertices)
@@ -1763,8 +1763,8 @@ inline void MeshCreateCollapsedVertexMap( const Mesh* pMesh,
 
 struct AdjacentFaces
 {
-	int faces[3];
-	int newVertices[3];
+	int32 faces[3];
+	int32 newVertices[3];
 	bool changesUVIsland[3];
 
 	AdjacentFaces()
@@ -1782,13 +1782,13 @@ struct AdjacentFaces
 		changesUVIsland[2] = false;
 	}
 
-	void addConnectedFace(int newConnectedFace, int newVertex, bool changesUVIslandParam)
+	void addConnectedFace(int32 newConnectedFace, int32 newVertex, bool changesUVIslandParam)
 	{
 #ifdef DEBUG_PROJECTION
 		assert( newConnectedFace >= 0 );
 #endif
 
-		for (int i = 0; i < 3; ++i)
+		for (int32 i = 0; i < 3; ++i)
 		{
 			if (faces[i] == newConnectedFace)
 			{
@@ -1796,7 +1796,7 @@ struct AdjacentFaces
 			}
 		}
 
-		for (int i = 0; i < 3; ++i)
+		for (int32 i = 0; i < 3; ++i)
 		{
 			if (faces[i] == -1)
 			{
@@ -1886,11 +1886,11 @@ float getTriangleRatio(const FVector2f& a, const FVector2f& b, const FVector2f& 
 
 struct NeighborFace
 {
-	int neighborFace;
-	int newVertex;
-	int previousFace;
-	int numUVIslandChanges = 0;
-	int step;
+	int32 neighborFace;
+	int32 newVertex;
+	int32 previousFace;
+	int32 numUVIslandChanges = 0;
+	int32 step;
 	bool changesUVIsland;
 
 	friend bool operator <(const NeighborFace& a, const NeighborFace& b)
@@ -1905,12 +1905,12 @@ struct NeighborFace
 };
 
 
-void getEdgeHorizontalLength( int edgeVert0, int edgeVert1, int opposedVert,
+void getEdgeHorizontalLength( int32 edgeVert0, int32 edgeVert1, int32 opposedVert,
                               const FOptimizedVertex* pVertices,
                               float &out_uvSpaceLen, float &out_objSpaceLen,
                               float& out_midEdgePointFraction)
 {
-	const int oldVertices[2] = { edgeVert0, edgeVert1 };
+	const int32 oldVertices[2] = { edgeVert0, edgeVert1 };
 
 	const FVector2f& edge0_oldUVSpace = pVertices[oldVertices[0]].Uv;
 	const FVector2f& edge1_oldUVSpace = pVertices[oldVertices[1]].Uv;
@@ -1984,13 +1984,13 @@ static_assert( sizeof(PROJECTED_VERTEX)==16, "Unexpected struct size" );
 
 
 //-------------------------------------------------------------------------------------------------
-void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int vertexCount,
-                                  const uint32* pIndices, int faceCount,
+void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int32 vertexCount,
+                                  const uint32* pIndices, int32 faceCount,
                                   const FVector3f& projectorPosition, const FVector3f& projectorDirection,
                                   const FVector3f& projectorSide, const FVector3f& projectorUp,
                                   const FVector3f& projectorScale,
-                                  FOptimizedVertex* pResultVertices, int& currentVertex,
-                                  uint32* pResultIndices, int& currentIndex)
+                                  FOptimizedVertex* pResultVertices, int32& currentVertex,
+                                  uint32* pResultIndices, int32& currentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshProject_Optimised_Planar)
 
@@ -2000,7 +2000,7 @@ void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int vertexC
 	TArray<PROJECTED_VERTEX> projectedPositions;
 	projectedPositions.SetNumZeroed(vertexCount);
 
-    for ( int v=0; v<vertexCount; ++v )
+    for ( int32 v=0; v<vertexCount; ++v )
     {
         float x = FVector3f::DotProduct(pVertices[v].Position - projectorPosition, projectorSide) / projectorScale[0] + 0.5f;
         float y = FVector3f::DotProduct(pVertices[v].Position - projectorPosition, projectorUp) / projectorScale[1] + 0.5f;
@@ -2022,11 +2022,11 @@ void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int vertexC
     }
 
     // Iterate the faces
-    for ( int f=0; f<faceCount; ++f )
+    for ( int32 f=0; f<faceCount; ++f )
     {
-        int i0 = pIndices[f*3+0];
-        int i1 = pIndices[f*3+1];
-        int i2 = pIndices[f*3+2];
+        int32 i0 = pIndices[f*3+0];
+        int32 i1 = pIndices[f*3+1];
+        int32 i2 = pIndices[f*3+2];
 
         // Approximate test: discard the triangle if any of the 6 planes entirely discards all the vertices.
         // This will let some triangles through that could be discarded with a precise test.
@@ -2040,7 +2040,7 @@ void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int vertexC
         if ( !discarded )
         {
             // This face is required.
-            for (int v=0;v<3;++v)
+            for (int32 v=0;v<3;++v)
             {
                 uint32 i = pIndices[f*3+v];
                 if (oldToNewVertex[i]<0)
@@ -2068,13 +2068,13 @@ void MeshProject_Optimised_Planar(const FOptimizedVertex* pVertices, int vertexC
 
 
 //-------------------------------------------------------------------------------------------------
-void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int vertexCount,
-                                       const uint32* pIndices, int faceCount,
+void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int32 vertexCount,
+                                       const uint32* pIndices, int32 faceCount,
                                        const FVector3f& projectorPosition, const FVector3f& projectorDirection,
                                        const FVector3f& projectorSide, const FVector3f& projectorUp,
                                        const FVector3f& projectorScale,
-                                       FOptimizedVertex* pResultVertices, int& currentVertex,
-                                       uint32* pResultIndices, int& currentIndex)
+                                       FOptimizedVertex* pResultVertices, int32& currentVertex,
+                                       uint32* pResultIndices, int32& currentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshProject_Optimised_Cylindrical)
 
@@ -2089,7 +2089,7 @@ void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int ve
     float height = projectorScale[0];
 	FMatrix44f WorldToCylinder(projectorDirection, projectorSide, projectorUp,FVector3f(0,0,0));
 
-    for ( int v=0; v<vertexCount; ++v )
+    for ( int32 v=0; v<vertexCount; ++v )
     {
         // Cylinder is along the X axis
 
@@ -2112,11 +2112,11 @@ void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int ve
     }
 
     // Iterate the faces
-    for ( int f=0; f<faceCount; ++f )
+    for ( int32 f=0; f<faceCount; ++f )
     {
-        int i0 = pIndices[f*3+0];
-        int i1 = pIndices[f*3+1];
-        int i2 = pIndices[f*3+2];
+        int32 i0 = pIndices[f*3+0];
+        int32 i1 = pIndices[f*3+1];
+        int32 i2 = pIndices[f*3+2];
 
         // Approximate test: discard the triangle if any of the 3 "planes" (top, bottom and radius)
         // entirely discards all the vertices.
@@ -2133,7 +2133,7 @@ void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int ve
         if ( !discarded )
         {
             // This face is required.
-            for (int v=0;v<3;++v)
+            for (int32 v=0;v<3;++v)
             {
                 uint32 i = pIndices[f*3+v];
                 if (oldToNewVertex[i]<0)
@@ -2161,17 +2161,17 @@ void MeshProject_Optimised_Cylindrical(const FOptimizedVertex* pVertices, int ve
 }
 
 //-------------------------------------------------------------------------------------------------
-void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
+void MeshProject_Optimised_Wrapping(const FMesh* pMesh,
                                     const FVector3f& projectorPosition, const FVector3f& projectorDirection,
                                     const FVector3f& projectorSide, const FVector3f& projectorUp,
                                     const FVector3f& projectorScale,
                                     FOptimizedVertex* pResultVertices, uint64* pResultLayoutBlockIds, int32& currentVertex,
-                                    uint32* pResultIndices, int& currentIndex)
+                                    uint32* pResultIndices, int32& currentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshProject_Optimised_Wrapping)
     
 		// Get the vertices
-    int vertexCount = pMesh->GetVertexCount();
+    int32 vertexCount = pMesh->GetVertexCount();
 	check(pMesh->GetVertexBuffers().GetElementSize(0) == sizeof(FOptimizedVertex));
 	check(pMesh->GetVertexBuffers().Buffers.Num() == 2);
 	const FOptimizedVertex* pVertices = reinterpret_cast<const FOptimizedVertex*>(pMesh->GetVertexBuffers().GetBufferData(0));
@@ -2181,7 +2181,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
     // Get the indices
     check(pMesh->GetIndexBuffers().GetElementSize(0) == 4);
 	const uint32* pIndices = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
-    int faceCount = pMesh->GetFaceCount();
+    int32 faceCount = pMesh->GetFaceCount();
 
 	TArray<PROJECTED_VERTEX> projectedPositions;
 	projectedPositions.SetNum(vertexCount);
@@ -2190,18 +2190,18 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
     const float maxDist = 100000.f; // TODO: This should be proportional to the mesh bounding box size.
     float min_t = maxDist;
     float rayLength = maxDist;
-    int intersectedFace = -1;
-	TSet<int> processedVertices;
+    int32 intersectedFace = -1;
+	TSet<int32> processedVertices;
     FVector3f projectionPlaneNormal;
     FVector3f out_intersection;
 
 	TArray<AdjacentFaces> faceConnectivity;
 	faceConnectivity.SetNum(faceCount);
-    TSet<int> processedFaces;
+    TSet<int32> processedFaces;
 	processedFaces.Reserve(faceCount/4);
-	TSet<int> discardedWrapAroundFaces;
+	TSet<int32> discardedWrapAroundFaces;
 	discardedWrapAroundFaces.Reserve(faceCount/16);
-	TArray<int> faceStep;
+	TArray<int32> faceStep;
 	faceStep.SetNum(faceCount);
 
     // Map vertices to the one they are collapsed to because they are very similar, if they aren't collapsed then they are mapped to themselves
@@ -2211,14 +2211,14 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
     MeshCreateCollapsedVertexMap(pMesh, collapsedVertexMap, collapsedVertsMap, vertices);
 
     // Used to speed up connectivity building
-	TMultiMap<int, int> vertToFacesMap;
+	TMultiMap<int32, int32> vertToFacesMap;
 	vertToFacesMap.Reserve(vertexCount);
 
-    for (int f = 0; f < faceCount; ++f)
+    for (int32 f = 0; f < faceCount; ++f)
     {
-        int i0 = pIndices[f * 3 + 0];
-        int i1 = pIndices[f * 3 + 1];
-        int i2 = pIndices[f * 3 + 2];
+        int32 i0 = pIndices[f * 3 + 0];
+        int32 i1 = pIndices[f * 3 + 1];
+        int32 i2 = pIndices[f * 3 + 2];
 
         vertToFacesMap.Add(collapsedVertexMap[i0], f);
         vertToFacesMap.Add(collapsedVertexMap[i1], f);
@@ -2230,11 +2230,11 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 
     // Trace a ray in the projection direction to find the face that will be projected planarly and be the root of the unfolding
     // Also build face connectivity information
-    for (int f = 0; f < faceCount; ++f)
+    for (int32 f = 0; f < faceCount; ++f)
     {
-        int i0 = pIndices[f * 3 + 0];
-        int i1 = pIndices[f * 3 + 1];
-        int i2 = pIndices[f * 3 + 2];
+        int32 i0 = pIndices[f * 3 + 0];
+        int32 i1 = pIndices[f * 3 + 1];
+        int32 i2 = pIndices[f * 3 + 2];
 
 		FVector3f rayStart = projectorPosition;
 		FVector3f rayEnd = projectorPosition + projectorDirection * maxDist;
@@ -2261,32 +2261,32 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
         }
 
         // Face connectivity info
-        for (int i = 0; i < 3; ++i)
+        for (int32 i = 0; i < 3; ++i)
         {
-            int v = collapsedVertexMap[pIndices[f * 3 + i]];
-            //int v = pIndices[f * 3 + i];
+            int32 v = collapsedVertexMap[pIndices[f * 3 + i]];
+            //int32 v = pIndices[f * 3 + i];
 
-			TArray<int,TInlineAllocator<32>> FoundValues;
+			TArray<int32,TInlineAllocator<32>> FoundValues;
 			vertToFacesMap.MultiFind(v, FoundValues);
-            for (int f2 : FoundValues )
+            for (int32 f2 : FoundValues )
             {
                 if (f != f2 && f2 >= 0)
                 {
-                    int commonVertices = 0;
-                    int commonVerticesDifferentIsland = 0;
+                    int32 commonVertices = 0;
+                    int32 commonVerticesDifferentIsland = 0;
                     bool commonMask[3] = { false, false, false };
 
-                    for (int ii = 0; ii < 3; ++ii)
+                    for (int32 ii = 0; ii < 3; ++ii)
                     {
-                        int f_vertex_orig = pIndices[f * 3 + ii];
-                        int f_vertex = collapsedVertexMap[f_vertex_orig];
-                        //int f_vertex = pIndices[f * 3 + ii];
+                        int32 f_vertex_orig = pIndices[f * 3 + ii];
+                        int32 f_vertex = collapsedVertexMap[f_vertex_orig];
+                        //int32 f_vertex = pIndices[f * 3 + ii];
 
-                        for (int j = 0; j < 3; ++j)
+                        for (int32 j = 0; j < 3; ++j)
                         {
-                            int f2_vertex_orig = pIndices[f2 * 3 + j];
-                            int f2_vertex = collapsedVertexMap[f2_vertex_orig];
-                            //int f2_vertex = pIndices[f2 * 3 + j];
+                            int32 f2_vertex_orig = pIndices[f2 * 3 + j];
+                            int32 f2_vertex = collapsedVertexMap[f2_vertex_orig];
+                            //int32 f2_vertex = pIndices[f2 * 3 + j];
 
                             if (f_vertex != -1 && f_vertex == f2_vertex)
                             {
@@ -2305,9 +2305,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 #endif
                     if (commonVertices == 2)
                     {
-                        int newVertex = -1;
+                        int32 newVertex = -1;
 
-                        for (int j = 0; j < 3; ++j)
+                        for (int32 j = 0; j < 3; ++j)
                         {
                             if (!commonMask[j])
                             {
@@ -2369,7 +2369,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 		pendingFaces.Reserve(faceCount/64);
         
 		// \TODO: Bool array to speed up?
-		TSet<int> pendingFacesUnique; // Used to quickly check uniqueness in the pendingFaces queue
+		TSet<int32> pendingFacesUnique; // Used to quickly check uniqueness in the pendingFaces queue
 		pendingFacesUnique.Reserve(faceCount / 64);
 
         //FVector3f hitFaceProjectedNormal;
@@ -2385,18 +2385,18 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
         pendingFaces.HeapPush(neighborFace);
         pendingFacesUnique.Add(intersectedFace);
 
-        int step = 0;
+        int32 step = 0;
         float totalUVAreaCovered = 0.f;
-        TArray<int> oldVertices;
+        TArray<int32> oldVertices;
         oldVertices.Reserve(3);
 
         while (!pendingFaces.IsEmpty())
         {
 			NeighborFace currentFaceStruct;
 			pendingFaces.HeapPop(currentFaceStruct);
-            int currentFace = currentFaceStruct.neighborFace;
+            int32 currentFace = currentFaceStruct.neighborFace;
 #ifdef DEBUG_PROJECTION
-            int newVertexFromQueue = currentFaceStruct.newVertex;
+            int32 newVertexFromQueue = currentFaceStruct.newVertex;
 #endif
             pendingFacesUnique.Remove(currentFace);
 
@@ -2412,9 +2412,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 #endif
 
                 FVector3f outIntersectionBaricentric;
-                int i0 = pIndices[currentFace * 3 + 0];
-                int i1 = pIndices[currentFace * 3 + 1];
-                int i2 = pIndices[currentFace * 3 + 2];
+                int32 i0 = pIndices[currentFace * 3 + 0];
+                int32 i1 = pIndices[currentFace * 3 + 1];
+                int32 i2 = pIndices[currentFace * 3 + 2];
 				FVector3f v3_0 = pVertices[i0].Position;
 				FVector3f v3_1 = pVertices[i1].Position;
 				FVector3f v3_2 = pVertices[i2].Position;
@@ -2460,14 +2460,14 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                 OrigUVs_Origin = outIntersectionUV;
                 GetBarycentricCoords(outIntersectionUV, pVertices[i0].Uv, pVertices[i1].Uv, pVertices[i2].Uv, outIntersectionBaricentric[0], outIntersectionBaricentric[1], outIntersectionBaricentric[2]);
 
-                for (int i = 0; i < 3; ++i)
+                for (int32 i = 0; i < 3; ++i)
                 {
-                    int v = pIndices[currentFace * 3 + i];
+                    int32 v = pIndices[currentFace * 3 + i];
 #ifdef DEBUG_PROJECTION
                     assert(v >= 0 && v < vertexCount);
 #endif
 
-                    int collapsedVert = collapsedVertexMap[v];
+                    int32 collapsedVert = collapsedVertexMap[v];
 
                     processedVertices.Add(collapsedVert);
 
@@ -2494,10 +2494,10 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                 //hitFaceProjectedNormal = (cross<float>(v1 - v0, v2 - v0));
                 hitFaceHasPositiveArea = currentTriangleArea >= 0.f;
 
-                for (int i = 0; i < 3; ++i)
+                for (int32 i = 0; i < 3; ++i)
                 {
-                    int v = pIndices[currentFace * 3 + i];
-                    int collapsedVert = collapsedVertexMap[v];
+                    int32 v = pIndices[currentFace * 3 + i];
+                    int32 collapsedVert = collapsedVertexMap[v];
 
                     projectedPositions[collapsedVert].pos0 = ((projectedPositions[collapsedVert].pos0 - 0.5f) * triangleAreaFactor) + 0.5f;
                     projectedPositions[collapsedVert].pos1 = ((projectedPositions[collapsedVert].pos1 - 0.5f) * triangleAreaFactor) + 0.5f;
@@ -2506,9 +2506,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                                                            projectedPositions[collapsedVert].pos1 >= 0.0f && projectedPositions[collapsedVert].pos1 <= 1.0f;
 
                     // Copy the new info to all the vertices that collapse to the same vertex
-					TArray<int> FoundValues;
+					TArray<int32> FoundValues;
 					collapsedVertsMap.MultiFind(collapsedVert,FoundValues);
-                    for (int otherVert:FoundValues)
+                    for (int32 otherVert:FoundValues)
                     {
                         processedVertices.Add(otherVert);
 
@@ -2534,14 +2534,14 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 #ifdef DEBUG_PROJECTION
                 assert(newVertexFromQueue >= 0);
 #endif
-                int newVertex = -1;
-                //int oldVertices[2] = { -1, -1 };
+                int32 newVertex = -1;
+                //int32 oldVertices[2] = { -1, -1 };
                 oldVertices.Empty();
                 bool reverseOrder = false;
 
-                for (int i = 0; i < 3; ++i)
+                for (int32 i = 0; i < 3; ++i)
                 {
-                    int v = pIndices[currentFace * 3 + i];
+                    int32 v = pIndices[currentFace * 3 + i];
 
                     if (!processedVertices.Contains(collapsedVertexMap[v]))
                     {
@@ -2554,7 +2554,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                     }
                     else
                     {
-                        //int index = oldVertices[0] == -1 ? 0 : 1;
+                        //int32 index = oldVertices[0] == -1 ? 0 : 1;
                         //oldVertices[index] = v;
                         //oldVertices.push_back(collapsedVertexMap[v]);
                         oldVertices.Add(v);
@@ -2563,7 +2563,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 
                 if (reverseOrder && oldVertices.Num() == 2)
                 {
-                    int aux = oldVertices[0];
+                    int32 aux = oldVertices[0];
                     oldVertices[0] = oldVertices[1];
                     oldVertices[1] = aux;
                 }
@@ -2578,15 +2578,15 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                     assert(newVertex < vertexCount && oldVertices[0] < vertexCount && oldVertices[1] < vertexCount);
 #endif
 
-                    int previousFace = currentFaceStruct.previousFace;
+                    int32 previousFace = currentFaceStruct.previousFace;
 #ifdef DEBUG_PROJECTION
                     assert(previousFace >= 0);
                     assert(processedFaces.count(previousFace) == 1);
 #endif
                     // Previous face indices
-                    int pi0 = pIndices[previousFace * 3 + 0];
-                    int pi1 = pIndices[previousFace * 3 + 1];
-                    int pi2 = pIndices[previousFace * 3 + 2];
+                    int32 pi0 = pIndices[previousFace * 3 + 0];
+                    int32 pi1 = pIndices[previousFace * 3 + 1];
+                    int32 pi2 = pIndices[previousFace * 3 + 2];
 
                     // Previous face uv coords
 					FVector2f pv0;
@@ -2598,13 +2598,13 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 					FVector2f pv1_proj;
 					FVector2f pv2_proj;
 
-                    int oldVertices_previousFace[2] = { -1, -1 };
-                    int oldVertex = -1;
+                    int32 oldVertices_previousFace[2] = { -1, -1 };
+                    int32 oldVertex = -1;
 
-                    for (int i = 0; i < 3; ++i)
+                    for (int32 i = 0; i < 3; ++i)
                     {
-                        int v = pIndices[previousFace * 3 + i];
-                        int collapsed_v = collapsedVertexMap[v];
+                        int32 v = pIndices[previousFace * 3 + i];
+                        int32 collapsed_v = collapsedVertexMap[v];
 
                         if (collapsed_v == collapsedVertexMap[oldVertices[0]])
                         {
@@ -2706,7 +2706,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                         projectedPositions[collapsedVertexMap[oldVertices[0]]].xy(), projectedPositions[collapsedVertexMap[oldVertices[1]]].xy()));
 #endif
 
-                    int collapsedNewVertex = collapsedVertexMap[newVertex];
+                    int32 collapsedNewVertex = collapsedVertexMap[newVertex];
                     processedVertices.Add(collapsedNewVertex);
 
                     projectedPositions[collapsedNewVertex].pos0 = newVertex_proj[0];
@@ -2716,9 +2716,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
                                                                 newVertex_proj[1] >= 0.0f && newVertex_proj[1] <= 1.0f;
 
                     // Copy the new info to all the vertices that collapse to the same vertex
-					TArray<int> FoundValues;
+					TArray<int32> FoundValues;
 					collapsedVertsMap.MultiFind(collapsedNewVertex,FoundValues);
-                    for (int otherVert : FoundValues)
+                    for (int32 otherVert : FoundValues)
                     {
                         processedVertices.Add(otherVert);
 
@@ -2740,9 +2740,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 #endif
                 }
 
-                int i0 = collapsedVertexMap[pIndices[currentFace * 3 + 0]];
-                int i1 = collapsedVertexMap[pIndices[currentFace * 3 + 1]];
-                int i2 = collapsedVertexMap[pIndices[currentFace * 3 + 2]];
+                int32 i0 = collapsedVertexMap[pIndices[currentFace * 3 + 0]];
+                int32 i1 = collapsedVertexMap[pIndices[currentFace * 3 + 1]];
+                int32 i2 = collapsedVertexMap[pIndices[currentFace * 3 + 2]];
 
                 FVector2f v0 = projectedPositions[i0].xy();
                 FVector2f v1 = projectedPositions[i1].xy();
@@ -2760,9 +2760,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 
             bool anyVertexInUVSpace = false;
 
-            for (int i = 0; i < 3; ++i)
+            for (int32 i = 0; i < 3; ++i)
             {
-                int v = collapsedVertexMap[pIndices[currentFace * 3 + i]];
+                int32 v = collapsedVertexMap[pIndices[currentFace * 3 + i]];
 
                 if (projectedPositions[v].mask3 == 1) // Is it inside?
                 {
@@ -2773,9 +2773,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 
             bool anyVertexInObjSpaceRange = false;
 
-            for (int i = 0; i < 3; ++i)
+            for (int32 i = 0; i < 3; ++i)
             {
-                int v = pIndices[currentFace * 3 + i];
+                int32 v = pIndices[currentFace * 3 + i];
                 FVector3f r = pVertices[v].Position - out_intersection;
                 float squaredDist = FVector3f::DotProduct(r, r);
 
@@ -2793,10 +2793,10 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 #endif
                 totalUVAreaCovered += fabs(currentTriangleArea);
 
-                for(int i = 0; i < 3; ++i)
+                for(int32 i = 0; i < 3; ++i)
                 {
-                    int neighborFace2 = faceConnectivity[currentFace].faces[i];
-                    int newVertex = faceConnectivity[currentFace].newVertices[i];
+                    int32 neighborFace2 = faceConnectivity[currentFace].faces[i];
+                    int32 newVertex = faceConnectivity[currentFace].newVertices[i];
                     bool changesUVIsland = faceConnectivity[currentFace].changesUVIsland[i];
 
                     if (neighborFace2 >= 0 && !processedFaces.Contains(neighborFace2) && pendingFacesUnique.Contains(neighborFace2) == 0)
@@ -2837,7 +2837,7 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
 	oldToNewVertex.Init(-1,vertexCount);
 
     // Add the projected face
-    for(int f : processedFaces)
+    for(int32 f : processedFaces)
     {
         if (discardedWrapAroundFaces.Contains(f))
         {
@@ -2845,9 +2845,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
         }
 
 #ifdef DEBUG_PROJECTION
-        int i0 = pIndices[f * 3 + 0];
-        int i1 = pIndices[f * 3 + 1];
-        int i2 = pIndices[f * 3 + 2];
+        int32 i0 = pIndices[f * 3 + 0];
+        int32 i1 = pIndices[f * 3 + 1];
+        int32 i2 = pIndices[f * 3 + 2];
 
         assert(processedVertices.count(i0));
         assert(processedVertices.count(i1));
@@ -2864,9 +2864,9 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
         //     projectedPositions[i2][3] > 0.0f )
         {
             // This face is required.
-            for (int v = 0; v < 3; ++v)
+            for (int32 v = 0; v < 3; ++v)
             {
-                int i = pIndices[f * 3 + v];
+                int32 i = pIndices[f * 3 + v];
 #ifdef DEBUG_PROJECTION
                 assert(i >= 0 && i < vertexCount);
 #endif
@@ -2921,58 +2921,11 @@ void MeshProject_Optimised_Wrapping(const Mesh* pMesh,
             }
         }
     }
-
-#ifdef DEBUG_PROJECTION
-    std::ofstream outfile;
-    outfile.open("C:/Users/admin/Documents/uvs.obj", std::ios::out | std::ios::trunc);
-
-    //for (int i = 0; i < currentVertex; ++i)
-    //{
-    //	LogDebug("v %f %f %f\n", pResultVertices[i].Position[0], pResultVertices[i].Position[1], pResultVertices[i].Position[2]);
-    //}
-
-    //for (int i = 0; i < currentIndex; ++i)
-    //{
-    //	LogDebug("f %d\n", pResultIndices[i]);
-    //}
-
-    if (outfile)
-    {
-        for (int i = 0; i < currentVertex; ++i)
-        {
-            outfile << "v " << pResultVertices[i].Position[0] << " " << pResultVertices[i].Position[1] << " " << pResultVertices[i].Position[2] << "\n";
-        }
-
-        for (int i = 0; i < currentVertex; ++i)
-        {
-            outfile << "vt " << pResultVertices[i].Position[0] << " " << 1.f - pResultVertices[i].Position[1] << "\n";
-        }
-
-        for (int i = 0; i < currentIndex / 3; ++i)
-        {
-            int i0 = pResultIndices[3 * i] + 1;
-            int i1 = pResultIndices[3 * i + 1] + 1;
-            int i2 = pResultIndices[3 * i + 2] + 1;
-
-            outfile << "f " << i0 << "/" << i0 << " " << i1 << "/" << i1 << " " << i2 << "/" << i2 << "\n";
-
-            FVector2f v0 = pResultVertices[i0].Position.xy();
-            FVector2f v1 = pResultVertices[i1].Position.xy();
-            FVector2f v2 = pResultVertices[i2].Position.xy();
-
-            outfile << "# Triangle " << i << ", area = " << getTriangleArea(v0, v1, v2) << "\n";
-        }
-
-        outfile << std::endl;
-
-        outfile.close();
-    }
-#endif
-
 }
 
+
 //-------------------------------------------------------------------------------------------------
-void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& projector, bool& bOutSuccess)
+void MeshProject_Optimised(FMesh* Result, const FMesh* pMesh, const FProjector& projector, bool& bOutSuccess)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshProject_Optimised);
 
@@ -2984,17 +2937,16 @@ void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& pr
     FVector3f projectorScale( projector.scale[0], projector.scale[1], projector.scale[2] );
 
     // Create with worse case, shrink later.
-    int vertexCount = pMesh->GetVertexCount();
-    int indexCount = pMesh->GetIndexCount();
-    int currentVertex = 0;
-    int currentIndex = 0;
+    int32 vertexCount = pMesh->GetVertexCount();
+    int32 indexCount = pMesh->GetIndexCount();
+    int32 currentVertex = 0;
+    int32 currentIndex = 0;
 
     // At this point the code generation ensures we are working with layout 0
-    const int layout = 0;
+    const int32 layout = 0;
 
     switch (projector.type)
     {
-
     case EProjectorType::Planar:
     case EProjectorType::Cylindrical:
     {
@@ -3011,7 +2963,7 @@ void MeshProject_Optimised(Mesh* Result, const Mesh* pMesh, const FProjector& pr
         // Get the indices
         check(pMesh->GetIndexBuffers().GetElementSize(0) == 4);
 		const uint32* pIndices = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
-        int faceCount = pMesh->GetFaceCount();
+        int32 faceCount = pMesh->GetFaceCount();
 
         if (projector.type==EProjectorType::Planar)
         {
@@ -3080,7 +3032,7 @@ UE_ENABLE_OPTIMIZATION
 
 
 //-------------------------------------------------------------------------------------------------
-void MeshProject(Mesh* Result, const Mesh* pMesh, const FProjector& projector, bool& bOutSuccess)
+void MeshProject(FMesh* Result, const FMesh* pMesh, const FProjector& projector, bool& bOutSuccess)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshProject);
 
@@ -3111,7 +3063,7 @@ void MeshProject(Mesh* Result, const Mesh* pMesh, const FProjector& projector, b
 
 
 //-------------------------------------------------------------------------------------------------
-void CreateMeshOptimisedForProjection(Mesh* Result, int32 layout)
+void CreateMeshOptimisedForProjection(FMesh* Result, int32 layout)
 {
     Result->GetVertexBuffers().SetBufferCount( 1 );
     Result->GetIndexBuffers().SetBufferCount( 1 );
@@ -3142,7 +3094,7 @@ void CreateMeshOptimisedForProjection(Mesh* Result, int32 layout)
 
 
 //-------------------------------------------------------------------------------------------------
-void CreateMeshOptimisedForWrappingProjection(Mesh* Result, int32 LayoutIndex)
+void CreateMeshOptimisedForWrappingProjection(FMesh* Result, int32 LayoutIndex)
 {
     Result->GetVertexBuffers().SetBufferCount( 2 );
     Result->GetIndexBuffers().SetBufferCount( 1 );

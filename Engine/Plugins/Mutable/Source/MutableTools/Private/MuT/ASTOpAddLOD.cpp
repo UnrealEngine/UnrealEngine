@@ -39,7 +39,7 @@ namespace mu
 
 	uint64 ASTOpAddLOD::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(OP_TYPE::IN_ADDLOD));
+		uint64 res = std::hash<uint64>()(uint64(EOpType::IN_ADDLOD));
 		for (auto& c : lods)
 		{
 			hash_combine(res, c.child().get());
@@ -73,9 +73,9 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::IN_ADDLOD);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::IN_ADDLOD);
 
 			// Calculate LODCount mimicking previous behaviour.
 			// It may be better to leave null LODs if they are null in the AST.
@@ -94,14 +94,14 @@ namespace mu
 				}
 			}
 
-			AppendCode(program.m_byteCode, LODCount);
+			AppendCode(program.ByteCode, LODCount);
 			for (const ASTChild& LOD : lods)
 			{
 				OP::ADDRESS LODAddress = 0;
 				if (LOD)
 				{
 					LODAddress = LOD->linkedAddress;
-					AppendCode(program.m_byteCode, LODAddress);
+					AppendCode(program.ByteCode, LODAddress);
 					if (LODCount == 255)
 					{
 						break;

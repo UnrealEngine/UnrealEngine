@@ -7,10 +7,6 @@
 
 namespace mu { struct FProgram; }
 
-
-#define MUTABLE_HASH_SEED					((uint32)0xcadababa)
-
-
 namespace mu
 {
 	class CompilerOptions;
@@ -25,21 +21,21 @@ namespace mu
     {
     public:
 
-        SubtreeSearchConstantVisitor( FProgram& program, OP::ADDRESS constant, OP_TYPE optype );
+        SubtreeSearchConstantVisitor( FProgram&, OP::ADDRESS Constant, EOpType );
 
         bool Run( OP::ADDRESS root );
 
 
     private:
 
-        FProgram& m_program;
-        OP::ADDRESS m_constant;
-        OP_TYPE m_opType;
+        FProgram& Program;
+        OP::ADDRESS Constant;
+        EOpType OpType;
 
         //! 0: not visited
         //! 1: visited and not found
         //! 2: visited and found
-        TArray<uint8> m_visited;
+        TArray<uint8> Visited;
     };
 
 }

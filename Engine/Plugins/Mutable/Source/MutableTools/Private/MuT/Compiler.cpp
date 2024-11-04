@@ -211,10 +211,10 @@ namespace mu
     Compiler::Compiler( Ptr<CompilerOptions> options )
     {
         m_pD = new Private();
-        m_pD->m_options = options;
-        if (!m_pD->m_options)
+        m_pD->Options = options;
+        if (!m_pD->Options)
         {
-            m_pD->m_options = new CompilerOptions;
+            m_pD->Options = new CompilerOptions;
         }
     }
 
@@ -260,7 +260,7 @@ namespace mu
                     switch (Node->GetOpType())
                     {
 
-                    case OP_TYPE::IN_ADDMESH:
+                    case EOpType::IN_ADDMESH:
                     {
                         Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
                         if (bRemoveMeshes && TypedNode)
@@ -269,7 +269,7 @@ namespace mu
                         }
                         break;
                     }
-                    case OP_TYPE::IN_ADDIMAGE:
+                    case EOpType::IN_ADDIMAGE:
                     {
                         Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
                         if (bRemoveImages && TypedNode)
@@ -297,7 +297,7 @@ namespace mu
     }
 
     //---------------------------------------------------------------------------------------------
-	TSharedPtr<Model> Compiler::Compile( const Ptr<Node>& pNode )
+	TSharedPtr<FModel> Compiler::Compile( const Ptr<Node>& pNode )
     {
         MUTABLE_CPUPROFILER_SCOPE(Compile);
 
@@ -305,7 +305,7 @@ namespace mu
         Ptr<ErrorLog> genErrorLog;
 		TArray<FParameterDesc> Parameters;
         {
-            CodeGenerator gen( m_pD->m_options->GetPrivate() );
+            CodeGenerator gen( m_pD->Options->GetPrivate() );
 
             gen.GenerateRoot( pNode );
 
@@ -337,9 +337,9 @@ namespace mu
 			{
 				bool operator()(const FParameterDesc& A, const FParameterDesc& B) const
 				{
-					if (A.m_name < B.m_name) return true;
-					if (A.m_name > B.m_name) return false;
-					return A.m_uid < B.m_uid;
+					if (A.Name < B.Name) return true;
+					if (A.Name > B.Name) return false;
+					return A.UID < B.UID;
 				}
 			};
 			
@@ -347,7 +347,7 @@ namespace mu
 			Parameters.Sort(SortPredicate);
 		}
 
-        mu::Private::RemoveDisabledAddInstanceOpsValues(m_pD->m_options, states);
+        mu::Private::RemoveDisabledAddInstanceOpsValues(m_pD->Options, states);
 
         // Slow AST code verification for debugging.
         //TArray<Ptr<ASTOp>> roots;
@@ -359,54 +359,54 @@ namespace mu
 
         // Optimize the generated code
         {
-            CodeOptimiser optimiser( m_pD->m_options, states );
+            CodeOptimiser optimiser( m_pD->Options, states );
             optimiser.OptimiseAST( );
         }
 
         // Link the Program and generate state data.
-		TSharedPtr<Model> pResult = MakeShared<Model>();
-        FProgram& Program = pResult->GetPrivate()->m_program;
+		TSharedPtr<FModel> pResult = MakeShared<FModel>();
+        FProgram& Program = pResult->GetPrivate()->Program;
 
-		check(Program.m_parameters.IsEmpty());
-		Program.m_parameters = Parameters;
+		check(Program.Parameters.IsEmpty());
+		Program.Parameters = Parameters;
 
 		// Preallocate ample memory
-		Program.m_byteCode.Reserve(16 * 1024 * 1024);
-		Program.m_opAddress.Reserve(1024 * 1024);
+		Program.ByteCode.Reserve(16 * 1024 * 1024);
+		Program.OpAddress.Reserve(1024 * 1024);
 
 		// Keep the link options outside the scope because it is also used to cache constant data that has already been 
 		// added and could be reused across states.
-		FImageOperator ImOp = FImageOperator::GetDefault(m_pD->m_options->GetPrivate()->ImageFormatFunc);
+		FImageOperator ImOp = FImageOperator::GetDefault(m_pD->Options->GetPrivate()->ImageFormatFunc);
 		FLinkerOptions LinkerOptions(ImOp);
 
 		for(FStateCompilationData& s: states )
         {
-			LinkerOptions.MinTextureResidentMipCount = m_pD->m_options->GetPrivate()->MinTextureResidentMipCount;
+			LinkerOptions.MinTextureResidentMipCount = m_pD->Options->GetPrivate()->MinTextureResidentMipCount;
 
             if (s.root)
             {
-				s.state.m_root = ASTOp::FullLink(s.root, Program, &LinkerOptions);
+				s.state.Root = ASTOp::FullLink(s.root, Program, &LinkerOptions);
             }
             else
             {
-                s.state.m_root = 0;
+                s.state.Root = 0;
             }
         }
 
-		Program.m_byteCode.Shrink();
-		Program.m_opAddress.Shrink();
+		Program.ByteCode.Shrink();
+		Program.OpAddress.Shrink();
 
         // Set the runtime parameter indices.
         for(FStateCompilationData& s: states )
         {
-            for ( int32 p=0; p<s.nodeState.RuntimeParams.Num(); ++p )
+            for ( int32 RuntimeParameterIndex=0; RuntimeParameterIndex <s.nodeState.RuntimeParams.Num(); ++RuntimeParameterIndex)
             {
                 int32 paramIndex = -1;
-                for ( int32 i=0; paramIndex<0 && i<Program.m_parameters.Num(); ++i )
+                for ( int32 i=0; paramIndex<0 && i<Program.Parameters.Num(); ++i )
                 {
-                    if ( Program.m_parameters[i].m_name
+                    if ( Program.Parameters[i].Name
                          ==
-                         s.nodeState.RuntimeParams[p] )
+                         s.nodeState.RuntimeParams[RuntimeParameterIndex] )
                     {
                         paramIndex = (int)i;
                     }
@@ -422,7 +422,7 @@ namespace mu
 						"The state [%s] refers to a parameter [%s]  that has not been found in the model. This error can be "
 						"safely dismissed in case of partial compilation."), 
 						*s.nodeState.Name,
-						*s.nodeState.RuntimeParams[p]);
+						*s.nodeState.RuntimeParams[RuntimeParameterIndex]);
                     m_pD->ErrorLog->GetPrivate()->Add(Temp, ELMT_WARNING, pNode->GetMessageContext() );
                 }
             }
@@ -444,9 +444,9 @@ namespace mu
                 {
                     // Find the index in the model parameter list
                     int paramIndex = -1;
-                    for ( int32 i=0; paramIndex<0 && i<Program.m_parameters.Num(); ++i )
+                    for ( int32 i=0; paramIndex<0 && i<Program.Parameters.Num(); ++i )
                     {
-                        if ( Program.m_parameters[i].m_name == b )
+                        if ( Program.Parameters[i].Name == b )
                         {
                             paramIndex = (int)i;
                         }
@@ -475,19 +475,19 @@ namespace mu
             // Sort for performance and determinism
             s.state.m_dynamicResources.Sort();
 
-            Program.m_states.Add(s.state);
+            Program.States.Add(s.state);
         }
 
-		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.m_opAddress.Num()));
+		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.OpAddress.Num()));
 
         // Merge the log in the right order
         genErrorLog->Merge( m_pD->ErrorLog.get() );
         m_pD->ErrorLog = genErrorLog.get();
 
 		// Pack data
-		m_pD->GenerateRoms(pResult.Get(), m_pD->m_options.get(), LinkerOptions.AdditionalData );
+		m_pD->GenerateRoms(pResult.Get(), LinkerOptions.AdditionalData );
 
-		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.m_opAddress.Num()));
+		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.OpAddress.Num()));
 
         return pResult;
     }
@@ -524,14 +524,14 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void Compiler::Private::GenerateRoms(Model* p, const CompilerOptions* Options, const FLinkerOptions::FAdditionalData& AdditionalData )
+	void Compiler::Private::GenerateRoms(FModel* Model, const FLinkerOptions::FAdditionalData& AdditionalData )
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(GenerateRoms);
 
 		uint64 EmbeddedDataBytesLimit = Options->GetPrivate()->EmbeddedDataBytesLimit;
 
-		mu::FProgram& Program = p->GetPrivate()->m_program;
+		mu::FProgram& Program = Model->GetPrivate()->Program;
 
 		// These are used for logging only.
 		int32 NumRoms = 0;
@@ -543,7 +543,7 @@ namespace mu
 
 		// Maximum number of roms
 		int32 MaxRomCount = Program.ConstantImageLODs.Num() + Program.ConstantMeshes.Num();
-		Program.m_roms.Reserve(MaxRomCount);
+		Program.Roms.Reserve(MaxRomCount);
 
 		TSet<uint32> UsedIds;
 		UsedIds.Reserve(MaxRomCount);
@@ -558,15 +558,15 @@ namespace mu
 			ParallelFor(Program.ConstantImageLODs.Num(),
 				[EmbeddedDataBytesLimit, &Program, &RomDatas](uint32 ResourceIndex)
 				{
-					TPair<int32, Ptr<const Image>>& ResData = Program.ConstantImageLODs[ResourceIndex];
+					TPair<int32, TSharedPtr<const FImage>>& ResData = Program.ConstantImageLODs[ResourceIndex];
 
 					// This shouldn't have been serialised with rom support before.
 					check(ResData.Key < 0);
 
 					// Serialize to find out final size of this rom
-					OutputSizeStream SizeStream;
-					OutputArchive MemoryArch(&SizeStream);
-					Image::Serialise(ResData.Value.get(), MemoryArch);
+					FOutputSizeStream SizeStream;
+					FOutputArchive MemoryArch(&SizeStream);
+					FImage::Serialise(ResData.Value.Get(), MemoryArch);
 
 					// If the resource uses less memory than the threshold, don't save it in a separate rom.
 					if (SizeStream.GetBufferSize() <= EmbeddedDataBytesLimit)
@@ -580,7 +580,7 @@ namespace mu
 					RomData.Size = SizeStream.GetBufferSize();
 					RomData.Flags = ERomFlags::None;
 
-					const Image* Resource = ResData.Value.get();
+					const FImage* Resource = ResData.Value.Get();
 					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(Resource->GetLODData(0)), Resource->GetLODDataSize(0));
 					RomData.Id = GetTypeHash(FullHash);
 				});
@@ -663,9 +663,9 @@ namespace mu
 				// Ensure that the Id is unique
 				EnsureUniqueRomId(UsedIds, RomData.Id);
 
-				int32 RomIndex = Program.m_roms.Add(RomData);
+				int32 RomIndex = Program.Roms.Add(RomData);
 
-				TPair<int32, Ptr<const Image>>& ResData = Program.ConstantImageLODs[ResourceIndex];
+				TPair<int32, TSharedPtr<const FImage>>& ResData = Program.ConstantImageLODs[ResourceIndex];
 				ResData.Key = RomIndex;
 			}
 		}
@@ -678,13 +678,13 @@ namespace mu
 			ParallelFor(Program.ConstantMeshes.Num(),
 				[EmbeddedDataBytesLimit, &Program, &RomDatas](uint32 ResourceIndex)
 				{
-					TPair<int32, Ptr<const Mesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
+					TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
 
 					// This shouldn't have been serialised with rom support before.
 					check(ResData.Key < 0);
 
 					// Serialize to memory, to find out final size of this rom
-					const Mesh* Resource = ResData.Value.get();
+					const FMesh* Resource = ResData.Value.Get();
 					int32 ApproximateSize = Resource->GetDataSize();
 
 					// If the resource uses less memory than the threshold, don't save it in a separate rom.
@@ -693,9 +693,9 @@ namespace mu
 						return;
 					}
 
-					OutputMemoryStream MemStream(ApproximateSize + 64 * 1024);
-					OutputArchive MemoryArch(&MemStream);
-					Mesh::Serialise(ResData.Value.get(), MemoryArch);
+					FOutputMemoryStream MemStream(ApproximateSize + 64 * 1024);
+					FOutputArchive MemoryArch(&MemStream);
+					FMesh::Serialise(ResData.Value.Get(), MemoryArch);
 
 					FRomData& RomData = RomDatas[ResourceIndex];
 					RomData.ResourceType = DT_MESH;
@@ -704,7 +704,7 @@ namespace mu
 					RomData.Flags = ERomFlags::None;
 
 					// Ensure that the Id is unique
-					uint64 FullHash = CityHash64(static_cast<const char*>(MemStream.GetBuffer()), MemStream.GetBufferSize());
+					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(MemStream.GetBuffer()), MemStream.GetBufferSize());
 					RomData.Id = GetTypeHash(FullHash);
 				});
 		}
@@ -730,9 +730,9 @@ namespace mu
 				// Ensure that the Id is unique
 				EnsureUniqueRomId(UsedIds, RomData.Id);
 
-				int32 RomIndex = Program.m_roms.Add(RomData);
+				int32 RomIndex = Program.Roms.Add(RomData);
 
-				TPair<int32, Ptr<const Mesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
+				TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
 				ResData.Key = RomIndex;
 			}
 		}

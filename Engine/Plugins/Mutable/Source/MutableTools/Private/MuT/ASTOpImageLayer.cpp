@@ -57,7 +57,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpImageLayer::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(GetOpType());
+		uint64 res = std::hash<EOpType>()(GetOpType());
 		hash_combine(res, base.child().get());
 		hash_combine(res, blend.child().get());
 		hash_combine(res, mask.child().get());
@@ -107,10 +107,10 @@ namespace mu
 			if (blend) args.blended = blend->linkedAddress;
 			if (mask) args.mask = mask->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
@@ -191,7 +191,7 @@ namespace mu
 		}
 
 		// Convert to image layer color if blend is plain
-		if (!at && blendAt && blendAt->GetOpType() == OP_TYPE::IM_PLAINCOLOUR)
+		if (!at && blendAt && blendAt->GetOpType() == EOpType::IM_PLAINCOLOUR)
 		{
 			// TODO: May some flags be supported?
 			if (Flags == 0)
@@ -260,7 +260,7 @@ namespace mu
 
 					switch (CurrentBlend->GetOpType())
 					{
-					case OP_TYPE::IM_LAYERCOLOUR:
+					case EOpType::IM_LAYERCOLOUR:
 					{
 						const ASTOpImageLayerColor* BlendLayer = static_cast<const ASTOpImageLayerColor*>(CurrentBlend.get());
 						if (BlendLayer->blendTypeAlpha == EBlendType::BT_NONE)
@@ -271,7 +271,7 @@ namespace mu
 						break;
 					}
 
-					case OP_TYPE::IM_LAYER:
+					case EOpType::IM_LAYER:
 					{
 						const ASTOpImageLayer* BlendLayer = static_cast<const ASTOpImageLayer*>(CurrentBlend.get());
 						if (BlendLayer->blendTypeAlpha == EBlendType::BT_NONE)
@@ -296,7 +296,7 @@ namespace mu
 				switch (CurrentMask->GetOpType())
 				{
 
-				case OP_TYPE::IM_DISPLACE:
+				case EOpType::IM_DISPLACE:
 				{
 					const ASTOpFixed* MaskDisplace = static_cast<const ASTOpFixed*>(CurrentMask.get());
 					const ASTOpFixed* BlendDisplace = static_cast<const ASTOpFixed*>(CurrentBlend.get());
@@ -313,7 +313,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::IM_RASTERMESH:
+				case EOpType::IM_RASTERMESH:
 				{
 					const ASTOpImageRasterMesh* MaskRaster = static_cast<const ASTOpImageRasterMesh*>(CurrentMask.get());
 					const ASTOpImageRasterMesh* BlendRaster = static_cast<const ASTOpImageRasterMesh*>(CurrentBlend.get());
@@ -339,7 +339,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::IM_RESIZE:
+				case EOpType::IM_RESIZE:
 				{
 					const ASTOpFixed* MaskResize = static_cast<const ASTOpFixed*>(CurrentMask.get());
 					const ASTOpFixed* BlendResize = static_cast<const ASTOpFixed*>(CurrentBlend.get());
@@ -362,7 +362,7 @@ namespace mu
 				}
 			}
 
-			if (CurrentMask && CurrentMask->GetOpType() == OP_TYPE::IM_SWIZZLE)
+			if (CurrentMask && CurrentMask->GetOpType() == EOpType::IM_SWIZZLE)
 			{
 				// End of the possible mask expression chain match should have a swizzle selecting the alpha.
 				const ASTOpImageSwizzle* MaskSwizzle = static_cast<const ASTOpImageSwizzle*>(CurrentMask.get());
@@ -390,7 +390,7 @@ namespace mu
 		if (!at)
 		{
 			// Is the base a swizzle expanding alpha from a texture?
-			if (baseAt->GetOpType() == OP_TYPE::IM_SWIZZLE)
+			if (baseAt->GetOpType() == EOpType::IM_SWIZZLE)
 			{
 				const ASTOpImageSwizzle* TypedBase = static_cast<const ASTOpImageSwizzle*>(baseAt.get());
 				bool bAreAllAlpha = true;
@@ -410,7 +410,7 @@ namespace mu
 			}
 
 			// Is the mask a swizzle expanding alpha from a texture?
-			if (!at && maskAt && maskAt->GetOpType() == OP_TYPE::IM_SWIZZLE)
+			if (!at && maskAt && maskAt->GetOpType() == EOpType::IM_SWIZZLE)
 			{
 				const ASTOpImageSwizzle* TypedBase = static_cast<const ASTOpImageSwizzle*>(maskAt.get());
 				bool bAreAllAlpha = true;
@@ -430,7 +430,7 @@ namespace mu
 			}
 
 			// Is the blend a swizzle selecting alpha?
-			if (Pass>0 && !at && blendAt && blendAt->GetOpType() == OP_TYPE::IM_SWIZZLE && Flags==0)
+			if (Pass>0 && !at && blendAt && blendAt->GetOpType() == EOpType::IM_SWIZZLE && Flags==0)
 			{
 				const ASTOpImageSwizzle* TypedBlend = static_cast<const ASTOpImageSwizzle*>(blendAt.get());
 				if (TypedBlend->Format==EImageFormat::L_UByte
@@ -546,12 +546,12 @@ namespace mu
 		}
 
 		// Promote conditions from the base
-		OP_TYPE baseType = baseAt->GetOpType();
+		EOpType baseType = baseAt->GetOpType();
 		switch (baseType)
 		{
 			// Seems to cause operation explosion in optimizer in bandit model.
 			// moved to generic sink in the default.
-//            case OP_TYPE::IM_CONDITIONAL:
+//            case EOpType::IM_CONDITIONAL:
 //            {
 //                m_modified = true;
 
@@ -569,7 +569,7 @@ namespace mu
 //                break;
 //            }
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// Warning:
 			// It seems to cause data explosion in optimizer in some models. Because
@@ -633,9 +633,9 @@ namespace mu
 //                OP templateOp = program.m_code[at];
 
 //                CloneNeutralPartialTreeVisitor neutral;
-//                OP_TYPE supportedOps[] = {
-//                    OP_TYPE::IM_CONDITIONAL,
-//                    OP_TYPE::NONE
+//                EOpType supportedOps[] = {
+//                    EOpType::IM_CONDITIONAL,
+//                    EOpType::NONE
 //                };
 //                auto newRoot = neutral.Apply
 //                         (
@@ -658,11 +658,11 @@ namespace mu
 		// If we failed to optimize so far, see if it is worth optimizing the blended branch only.
 		if (!at && blendAt)
 		{
-			OP_TYPE BlendType = blendAt->GetOpType();
+			EOpType BlendType = blendAt->GetOpType();
 			switch (BlendType)
 			{
 
-			case OP_TYPE::IM_SWITCH:
+			case EOpType::IM_SWITCH:
 			{
 				const ASTOpSwitch* BlendSwitch = static_cast<const ASTOpSwitch*>(blendAt.get());
 
@@ -673,7 +673,7 @@ namespace mu
 					if (BlendSwitch->cases[v].branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (BlendSwitch->cases[v].branch->GetOpType() == OP_TYPE::IM_PLAINCOLOUR)
+						if (BlendSwitch->cases[v].branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
 						{
 							bWorthSinking = true;
 							break;
@@ -685,7 +685,7 @@ namespace mu
 				{
 					bool bMaskIsCompatibleSwitch = false;
 					const ASTOpSwitch* MaskSwitch = nullptr;
-					if (maskAt && maskAt->GetOpType()== OP_TYPE::IM_SWITCH)
+					if (maskAt && maskAt->GetOpType()== EOpType::IM_SWITCH)
 					{
 						MaskSwitch = static_cast<const ASTOpSwitch*>(maskAt.get());
 						bMaskIsCompatibleSwitch = MaskSwitch->IsCompatibleWith(BlendSwitch);
@@ -733,11 +733,11 @@ namespace mu
 		// If we failed to optimize so far, see if it is worth optimizing the mask branch only.
 		if (!at && maskAt)
 		{
-			OP_TYPE MaskType = maskAt->GetOpType();
+			EOpType MaskType = maskAt->GetOpType();
 			switch (MaskType)
 			{
 
-			case OP_TYPE::IM_SWITCH:
+			case EOpType::IM_SWITCH:
 			{
 				const ASTOpSwitch* MaskSwitch = static_cast<const ASTOpSwitch*>(maskAt.get());
 
@@ -748,7 +748,7 @@ namespace mu
 					if (MaskSwitch->cases[v].branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (MaskSwitch->cases[v].branch->GetOpType() == OP_TYPE::IM_PLAINCOLOUR)
+						if (MaskSwitch->cases[v].branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
 						{
 							bWorthSinking = true;
 							break;

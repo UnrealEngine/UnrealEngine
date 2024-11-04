@@ -400,8 +400,8 @@ public:
 		return true;
 	}
 
-	void Serialise(OutputArchive& Arch) const;
-	void Unserialise(InputArchive& Arch);
+	void Serialise(FOutputArchive& Arch) const;
+	void Unserialise(FInputArchive& Arch);
 };
 
 }

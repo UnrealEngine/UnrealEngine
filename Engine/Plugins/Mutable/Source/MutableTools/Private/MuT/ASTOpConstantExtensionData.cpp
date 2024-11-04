@@ -37,7 +37,7 @@ mu::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncRef MapChild) const
 //-------------------------------------------------------------------------------------------------
 uint64 ASTOpConstantExtensionData::Hash() const
 {
-	return std::hash<uint64>()(Value.get() != nullptr ? Value->Hash() : 0ll);
+	return std::hash<uint64>()(Value != nullptr ? Value->Hash() : 0ll);
 }
 
 
@@ -51,10 +51,10 @@ void ASTOpConstantExtensionData::Link(FProgram& Program, FLinkerOptions* Options
 
 		Args.value = Program.AddConstant(Value);
 
-		linkedAddress = (OP::ADDRESS)Program.m_opAddress.Num();
-		Program.m_opAddress.Add((uint32_t)Program.m_byteCode.Num());
-		AppendCode(Program.m_byteCode, OP_TYPE::ED_CONSTANT);
-		AppendCode(Program.m_byteCode, Args);
+		linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+		Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+		AppendCode(Program.ByteCode, EOpType::ED_CONSTANT);
+		AppendCode(Program.ByteCode, Args);
 	}
 }
 

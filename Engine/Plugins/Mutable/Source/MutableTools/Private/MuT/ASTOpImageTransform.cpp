@@ -59,7 +59,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpImageTransform::Hash() const
 	{
-		uint64 Res = std::hash<OP_TYPE>()(OP_TYPE::IM_TRANSFORM);
+		uint64 Res = std::hash<EOpType>()(EOpType::IM_TRANSFORM);
 		hash_combine(Res, Base.child().get());
 		hash_combine(Res, OffsetX.child().get());
 		hash_combine(Res, OffsetY.child().get());
@@ -130,10 +130,10 @@ namespace mu
 			Args.SourceSizeX = SourceSizeX;
 			Args.SourceSizeY = SourceSizeY;
 
-			linkedAddress = (OP::ADDRESS)Program.m_opAddress.Num();
-			Program.m_opAddress.Add((uint32_t)Program.m_byteCode.Num());
-			AppendCode(Program.m_byteCode, OP_TYPE::IM_TRANSFORM);
-			AppendCode(Program.m_byteCode, Args);
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, EOpType::IM_TRANSFORM);
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

@@ -369,7 +369,7 @@ namespace mu
 		OutL = FMath::Max(0.0f, (Centroids[0] - Centroids[1]).Length() - (OutR0 + OutR1));
 	}
 
-	inline void ApplyToVertices(Mesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const FShapeMeshDescriptorApply& Shape, bool bSkipNormalReshape)
+	inline void ApplyToVertices(FMesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const FShapeMeshDescriptorApply& Shape, bool bSkipNormalReshape)
 	{
 		check(Mesh);
 		check(Mesh->GetVertexCount() == BindingData.Num());
@@ -469,7 +469,7 @@ namespace mu
 		}
 	}
 
-	inline void ApplyToPose(Mesh* Result, 
+	inline void ApplyToPose(FMesh* Result, 
 			TArrayView<const FReshapePointBindingData> BindingData, 
 			TArrayView<const int32> BoneIndices,
 			const FShapeMeshDescriptorApply& Shape)
@@ -522,8 +522,8 @@ namespace mu
 	}
 
 	inline void ApplyToPhysicsBodies(
-			PhysicsBody& PBody, int32& InOutNumProcessedBindPoints, 
-			const Mesh& BaseMesh, 
+			FPhysicsBody& PBody, int32& InOutNumProcessedBindPoints, 
+			const FMesh& BaseMesh, 
 			TArrayView<const FReshapePointBindingData> BindingData, 
 			TArrayView<const int32> UsedIndices, 
 			const FShapeMeshDescriptorApply& Shape)
@@ -662,7 +662,7 @@ namespace mu
 	}
 
 	inline void ApplyToAllPhysicsBodies(
-		Mesh& OutNewMesh, const Mesh& BaseMesh, 
+		FMesh& OutNewMesh, const FMesh& BaseMesh, 
 		TArrayView<const FReshapePointBindingData> BindingData,
 		TArrayView<const int32> UsedIndices,
 		TArrayView<const int32> BodyOffsets,
@@ -675,7 +675,7 @@ namespace mu
 
 		int32 NumProcessedBindPoints = 0;
 
-		auto ApplyPhysicsBody = [&](PhysicsBody& OutBody, int32 IndicesBegin, int32 IndicesEnd) -> void
+		auto ApplyPhysicsBody = [&](FPhysicsBody& OutBody, int32 IndicesBegin, int32 IndicesEnd) -> void
 		{
 			TArrayView<const int32> BodyUsedIndices(UsedIndices.GetData() + IndicesBegin, IndicesEnd - IndicesBegin);
 
@@ -690,7 +690,7 @@ namespace mu
 		// Apply main physics body
 		if (BaseMesh.PhysicsBody)
 		{
-			Ptr<PhysicsBody> NewBody = BaseMesh.PhysicsBody->Clone();
+			TSharedPtr<FPhysicsBody> NewBody = BaseMesh.PhysicsBody->Clone();
 			ApplyPhysicsBody(*NewBody, 0, BodyOffsets[1]);
 			OutNewMesh.PhysicsBody = NewBody;
 		}
@@ -699,7 +699,7 @@ namespace mu
 		// Apply additional physics bodies
 		for (int32 I = 1; I < PhysicsBodiesNum; ++I)
 		{	
-			Ptr<PhysicsBody> NewBody = BaseMesh.AdditionalPhysicsBodies[I - 1]->Clone();
+			TSharedPtr<FPhysicsBody> NewBody = BaseMesh.AdditionalPhysicsBodies[I - 1]->Clone();
 			ApplyPhysicsBody(*NewBody, BodyOffsets[I], BodyOffsets[I + 1]);
 			OutNewMesh.AdditionalPhysicsBodies[I - 1] = NewBody;
 		}
@@ -711,7 +711,7 @@ namespace mu
 	//! Rebuild the (previously bound) mesh data for a new shape.
 	//! Proof-of-concept implementation.
 	//---------------------------------------------------------------------------------------------
-	inline void MeshApplyShape(Mesh* Result, const Mesh* BaseMesh, const Mesh* ShapeMesh, EMeshBindShapeFlags BindFlags, bool& bOutSuccess)
+	inline void MeshApplyShape(FMesh* Result, const FMesh* BaseMesh, const FMesh* ShapeMesh, EMeshBindShapeFlags BindFlags, bool& bOutSuccess)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshApplyReshape);
 
@@ -748,13 +748,13 @@ namespace mu
 		const FMeshBufferSet& VB = BaseMesh->GetVertexBuffers();
 		VB.FindChannel(EMeshBufferSemantic::BarycentricCoords, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
 		
-		Ptr<Mesh> TempMesh = nullptr;
-		Mesh* VerticesReshapeMesh = Result;
+		TSharedPtr<FMesh> TempMesh = nullptr;
+		FMesh* VerticesReshapeMesh = Result;
 		
 		if (bApplyLaplacian)
 		{
-			TempMesh = new Mesh();
-			VerticesReshapeMesh = TempMesh.get();
+			TempMesh = MakeShared<FMesh>();
+			VerticesReshapeMesh = TempMesh.Get();
 		}
 
 		// Copy Without VertexBuffers or AdditionalBuffers
@@ -920,7 +920,7 @@ namespace mu
 		// order of operation is important.
 
 		// Transform physics volumes based on the deformed sampling points.
-		const PhysicsBody* OldPhysicsBody = Result->PhysicsBody.get();
+		const FPhysicsBody* OldPhysicsBody = Result->PhysicsBody.Get();
 		const int32 AdditionalPhysicsBodiesNum = Result->AdditionalPhysicsBodies.Num();
 
 		if (bReshapePhysicsVolumes && (OldPhysicsBody || AdditionalPhysicsBodiesNum))

@@ -55,14 +55,14 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = Typed->Name;
+			param.Name = Typed->Name;
 			const TCHAR* CStr = ToCStr(Typed->Uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Matrix;
-			param.m_defaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Matrix;
+			param.DefaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::MA_PARAMETER;
+			op->type = EOpType::MA_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges

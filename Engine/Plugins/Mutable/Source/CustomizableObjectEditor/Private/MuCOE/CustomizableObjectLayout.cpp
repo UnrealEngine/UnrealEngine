@@ -137,7 +137,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 			Block.bIsAutomatic = true;
 			Block.Id = FGuid::NewGuid();
 
-			mu::Ptr<mu::Image> Mask = LayoutNode->Blocks[i].Mask;
+			TSharedPtr<mu::FImage> Mask = LayoutNode->Blocks[i].Mask;
 			if (Mask)
 			{
 				UTexture2D* UnrealImage = NewObject<UTexture2D>(UTexture2D::StaticClass());

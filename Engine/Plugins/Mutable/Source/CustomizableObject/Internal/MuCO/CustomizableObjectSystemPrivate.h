@@ -188,7 +188,7 @@ class FMutablePendingInstanceWork
 
 	TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs> PendingInstanceDiscards;
 
-	TSet<mu::Instance::ID> PendingIDsToRelease;
+	TSet<mu::FInstance::FID> PendingIDsToRelease;
 
 public:
 	// Returns the number of pending instance updates, LOD Updates and discards.
@@ -216,13 +216,13 @@ public:
 		return PendingInstanceDiscards.CreateIterator();
 	}
 
-	TSet<mu::Instance::ID>::TIterator GetIDsToReleaseIterator()
+	TSet<mu::FInstance::FID>::TIterator GetIDsToReleaseIterator()
 	{
 		return PendingIDsToRelease.CreateIterator();
 	}
 
 	void AddDiscard(const FMutablePendingInstanceDiscard& TaskToEnqueue);
-	void AddIDRelease(mu::Instance::ID IDToRelease);
+	void AddIDRelease(mu::FInstance::FID IDToRelease);
 
 	void RemoveAllUpdatesAndDiscardsAndReleases();
 };
@@ -348,7 +348,7 @@ struct FInstanceUpdateData
 		int32 BaseMip;
 		
 		uint16 FullImageSizeX, FullImageSizeY;
-		mu::Ptr<const mu::Image> Image;
+		TSharedPtr<const mu::FImage> Image;
 		TWeakObjectPtr<UTexture2D> Cached;
 
 		bool bIsPassThrough = false;
@@ -397,7 +397,7 @@ struct FInstanceUpdateData
 	struct FLOD
 	{		
 		mu::FResourceID MeshID;
-		mu::Ptr<const mu::Mesh> Mesh;
+		TSharedPtr<const mu::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;
@@ -488,7 +488,7 @@ struct FInstanceUpdateData
 
 	struct FNamedExtensionData
 	{
-		mu::ExtensionDataPtrConst Data;
+		TSharedPtr<const mu::FExtensionData> Data;
 		FName Name;
 	};
 	TArray<FNamedExtensionData> ExtendedInputPins;
@@ -559,8 +559,8 @@ private:
 
 public:
 	/** Instance parameters at the time of the operation request. */
-	mu::Ptr<mu::Parameters> Parameters; 
-	mu::Ptr<mu::System> MutableSystem;
+	TSharedPtr<mu::FParameters> Parameters; 
+	TSharedPtr<mu::FSystem> MutableSystem;
 
 	bool bOnlyUpdateIfNotGenerated = false;
 	bool bIgnoreCloseDist = false;
@@ -587,10 +587,10 @@ public:
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
 
-	mu::Instance::ID InstanceID = 0; // Redundant
-	mu::Ptr<const mu::Instance> MutableInstance;
+	mu::FInstance::FID InstanceID = 0; // Redundant
+	TSharedPtr<const mu::FInstance> MutableInstance;
 
-	TSharedPtr<mu::Model> Model;
+	TSharedPtr<mu::FModel> Model;
 
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO
@@ -718,7 +718,7 @@ public:
 	static UCustomizableObjectSystem* SSystem;
 
 	// Pointer to the lower level mutable system that actually does the work.
-	mu::Ptr<mu::System> MutableSystem;
+	TSharedPtr<mu::FSystem> MutableSystem;
 
 	/** Store the last streaming memory size in bytes, to change it when it is safe. */
 	uint64 LastWorkingMemoryBytes = 0;
@@ -800,7 +800,7 @@ public:
 	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
 
 	// Init the async release of a Mutable Core Instance ID and all the temp resources associated with it
-	void InitInstanceIDRelease(mu::Instance::ID IDToRelease);
+	void InitInstanceIDRelease(mu::FInstance::FID IDToRelease);
 
 	void GetMipStreamingConfig(const UCustomizableObjectInstance& Instance, bool& bOutNeverStream, int32& OutMipsToSkip) const;
 	
@@ -932,5 +932,5 @@ namespace impl
 
 
 /** Set OnlyLOD to -1 to generate all mips */
-CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(mu::Ptr<const mu::Image> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
+CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const mu::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
 

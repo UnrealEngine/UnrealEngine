@@ -18,17 +18,17 @@ class UTexture2D;
 
 
 /** Implementation of a mutable core provider for image parameters that are application-specific. */
-class FUnrealMutableResourceProvider : public mu::ExternalResourceProvider, public FGCObject
+class FUnrealMutableResourceProvider : public mu::FExternalResourceProvider, public FGCObject
 {
 
 public:
 	// mu::ExternalResourceProvider interface
 	// Thread: worker
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(mu::Ptr<mu::Image>)>& ResultCallback) override;
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(mu::Ptr<mu::Image>)>& ResultCallback) override;
+	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
+	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
 	virtual mu::FImageDesc GetImageDesc(FName Id, uint8 MipmapsToSkip) override;
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(mu::Ptr<mu::Mesh>)>& ResultCallback) override;
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(mu::Ptr<mu::Mesh>)>& ResultCallback) override;
+	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
+	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
 
 	
 	// Own interface	
@@ -45,11 +45,11 @@ public:
 	 * @param bUser if true, removes a references from the user reference counter. If false, removes a reference from the system reference counter. */
 	void ClearCache(bool bUser);
 
-	void CacheImages(const mu::Parameters& Parameters);
-	void UnCacheImages(const mu::Parameters& Parameters);
+	void CacheImages(const mu::FParameters& Parameters);
+	void UnCacheImages(const mu::FParameters& Parameters);
 
 #if WITH_EDITOR
-	void CacheRuntimeReferencedImages(const TSharedRef<const mu::Model>& Model, const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures);
+	void CacheRuntimeReferencedImages(const TSharedRef<const mu::FModel>& Model, const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures);
 #endif
 	
 	/** List of actual image providers that have been registered to the CustomizableObjectSystem. */
@@ -66,11 +66,11 @@ private:
 	{
 		FUnrealMutableImageInfo() = default;
 
-		FUnrealMutableImageInfo(const mu::ImagePtr& InImage);
+		FUnrealMutableImageInfo(const TSharedPtr<mu::FImage>& InImage);
 
 		FUnrealMutableImageInfo(UTexture2D& Texture);
 
-		mu::ImagePtr Image;
+		TSharedPtr<mu::FImage> Image;
 
 #if WITH_EDITOR
 		TSharedPtr<FMutableSourceTextureData> SourceTextureData;
@@ -91,7 +91,7 @@ private:
 			mu::FImageDesc(mu::FImageSize(32, 32), mu::EImageFormat::RGBA_UByte, 1);
 
 	/** This will be called if an image Id has been requested by Mutable core but it has not been provided by any provider. */
-	static mu::ImagePtr CreateDummy();
+	static TSharedPtr<mu::FImage> CreateDummy();
 	static mu::FImageDesc CreateDummyDesc();
 
 	/** Map of Ids to external textures that may be required for any instance or Mutable texture mip under construction.
@@ -103,7 +103,7 @@ private:
 	struct FRuntimeReferencedImages
 	{
 		TArray<FMutableSourceTextureData> SourceTextures;
-		TWeakPtr<const mu::Model> Model;
+		TWeakPtr<const mu::FModel> Model;
 	};
 	
 	TMap<const void*, FRuntimeReferencedImages> RuntimeReferencedImages;

@@ -12,7 +12,7 @@ namespace mu
 {
 
 
-    inline void MeshApplyLayout( Mesh* Applied, const Layout* InLayout, int32 TexCoordsIndex )
+    inline void MeshApplyLayout( FMesh* Applied, const FLayout* InLayout, int32 TexCoordsIndex )
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshApplyLayout);
 

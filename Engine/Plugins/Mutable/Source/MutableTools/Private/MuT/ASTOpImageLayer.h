@@ -43,7 +43,7 @@ namespace mu
 		ASTOpImageLayer(const ASTOpImageLayer&) = delete;
 		~ASTOpImageLayer();
 
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::IM_LAYER; }
+		virtual EOpType GetOpType() const override { return EOpType::IM_LAYER; }
 		virtual uint64 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

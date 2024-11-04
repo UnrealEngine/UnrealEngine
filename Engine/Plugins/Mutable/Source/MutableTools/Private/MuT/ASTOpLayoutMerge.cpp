@@ -84,10 +84,10 @@ namespace mu
 			if (Base) args.Base = Base->linkedAddress;
 			if (Added) args.Added = Added->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

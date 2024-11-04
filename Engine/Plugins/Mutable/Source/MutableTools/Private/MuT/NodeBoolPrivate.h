@@ -23,7 +23,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-		bool m_value;
+		bool Value;
 	};
 
 
@@ -33,11 +33,11 @@ namespace mu
 
 		static FNodeType s_type;
 
-		bool m_defaultValue;
-		FString m_name;
-		FString m_uid;
+		bool DefaultValue;
+		FString Name;
+		FString UID;
 
-        TArray<Ptr<NodeRange>> m_ranges;
+        TArray<Ptr<NodeRange>> Ranges;
 	};
 
 

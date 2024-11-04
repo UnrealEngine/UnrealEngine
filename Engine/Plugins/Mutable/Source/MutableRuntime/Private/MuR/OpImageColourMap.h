@@ -10,7 +10,7 @@
 namespace mu
 {
 
-	inline void ImageColourMap(Image* DestImage, const Image* SourceImage, const Image* MaskImage, const Image* MapImage, bool bOnlyOneMip)
+	inline void ImageColourMap(FImage* DestImage, const FImage* SourceImage, const FImage* MaskImage, const FImage* MapImage, bool bOnlyOneMip)
 	{
 		check(SourceImage->GetSizeX() == MaskImage->GetSizeX());
 		check(SourceImage->GetSizeY() == MaskImage->GetSizeY());

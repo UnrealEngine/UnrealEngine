@@ -9,7 +9,7 @@
 
 class FExtensionDataCompilerInterface;
 
-/** Customizable Object graph nodes that output ExtensionData should implement this interface */
+/** Customizable Object graph nodes that output FExtensionData should implement this interface */
 UINTERFACE()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectExtensionNode : public UInterface
 {
@@ -21,6 +21,6 @@ class ICustomizableObjectExtensionNode
 	GENERATED_BODY()
 
 public:
-	/** Generate a mu::Node that produces ExtensionData */
+	/** Generate a mu::Node that produces FExtensionData */
 	virtual mu::Ptr<mu::NodeExtensionData> GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const = 0;
 };

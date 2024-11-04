@@ -9,13 +9,13 @@
 
 namespace mu
 {
-	class Mesh;
+	class FMesh;
 
 	/** Remove a list of vertices and related faces from a mesh. The list of vertices is stored in a specially formatted Mask mesh. 
 	 * If bRemoveIfAllVerticesCulled is true, a face is remove if all its vertices have the bit set in VerticesToCull.
 	 * If bRemoveIfAllVerticesCulled is false, remove a face if at least one vertex is removed.
 	 */
-	extern void MeshRemoveMask(Mesh* Result, const Mesh* Source, const Mesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess);
+	extern void MeshRemoveMask(FMesh* Result, const FMesh* Source, const FMesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess);
 
 	/** 
 	 * Remove a set of vertices and related faces from a mesh in-place. VertexToCull is a bitset where if bit i-th is set, 
@@ -23,10 +23,10 @@ namespace mu
 	 * If bRemoveIfAllVerticesCulled is true, a face is remove if all its vertices have the bit set in VerticesToCull. 
 	 * If bRemoveIfAllVerticesCulled is false, remove a face if at least one vertex is removed.
 	 */
-	extern void MeshRemoveVerticesWithCullSet(Mesh* Result, const TBitArray<>& VerticesToCull, bool bRemoveIfAllVerticesCulled);
+	extern void MeshRemoveVerticesWithCullSet(FMesh* Result, const TBitArray<>& VerticesToCull, bool bRemoveIfAllVerticesCulled);
 
 	/**
 	 * Recreates the Surface and Surfaces Submeshes given a set of vertices and faces remaining after mesh removal.
 	 */
-	extern void MeshRemoveRecreateSurface(Mesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces);
+	extern void MeshRemoveRecreateSurface(FMesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces);
 }

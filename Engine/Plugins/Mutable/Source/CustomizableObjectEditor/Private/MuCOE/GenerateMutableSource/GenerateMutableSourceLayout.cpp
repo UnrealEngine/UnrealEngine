@@ -83,7 +83,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 	else
 	{
 		// Convert the UE mesh in the layout into a Mutable mesh.
-		mu::Ptr<mu::Mesh> MutableMesh = nullptr;
+		TSharedPtr<mu::FMesh> MutableMesh = nullptr;
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(UnrealLayout->GetMesh()))
 		{
@@ -144,10 +144,10 @@ mu::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationConte
 		GenerationContext.AddParticipatingObject(*UnrealBlock.Mask);
 
 		// In the editor the src data can be directly accessed
-		mu::Ptr<mu::Image> MaskImage = new mu::Image();
+		TSharedPtr<mu::FImage> MaskImage = MakeShared<mu::FImage>();
 
 		FMutableSourceTextureData Tex(*UnrealBlock.Mask);
-		EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(MaskImage.get(), Tex, 0);
+		EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(MaskImage.Get(), Tex, 0);
 		if (Error != EUnrealToMutableConversionError::Success)
 		{
 			// This should never happen, so details are not necessary.

@@ -33,7 +33,7 @@ void SMutableMeshViewport::Tick(const FGeometry& AllottedGeometry, const double 
 	SEditorViewport::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
-void SMutableMeshViewport::SetMesh(const mu::MeshPtrConst& InMesh)
+void SMutableMeshViewport::SetMesh(const TSharedPtr<const mu::FMesh>& InMesh)
 {
 	if (InMesh == MutableMesh)
 	{
@@ -111,7 +111,7 @@ void SMutableMeshViewport::SendMeshToViewport()
 bool SMutableMeshViewport::GenerateUnrealMesh()
 {
 	// Convert the provided mutable mesh to unreal with heavy aid of the Reference Skeletal Mesh
-	USkeletalMesh* GeneratedSkeletalMesh = MutableMeshPreviewUtils::GenerateSkeletalMeshFromMutableMesh(MutableMesh);
+	USkeletalMesh* GeneratedSkeletalMesh = MutableMeshPreviewUtils::GenerateSkeletalMeshFromMutableMesh(MutableMesh.Get());
 	
 	if (!GeneratedSkeletalMesh)
 	{

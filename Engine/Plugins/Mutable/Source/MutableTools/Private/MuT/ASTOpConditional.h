@@ -21,7 +21,7 @@ struct FProgram;
 	public:
 
 		//! Type of switch
-		OP_TYPE type;
+		EOpType type;
 
 		//! Boolean expression
 		ASTChild condition;
@@ -36,7 +36,7 @@ struct FProgram;
 		ASTOpConditional(const ASTOpConditional&) = delete;
 		~ASTOpConditional() override;
 
-		virtual OP_TYPE GetOpType() const override { return type; }
+		virtual EOpType GetOpType() const override { return type; }
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual uint64 Hash() const override;

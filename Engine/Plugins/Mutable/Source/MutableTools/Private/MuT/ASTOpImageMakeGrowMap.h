@@ -27,7 +27,7 @@ namespace mu
 		ASTOpImageMakeGrowMap(const ASTOpImageMakeGrowMap&) = delete;
 		~ASTOpImageMakeGrowMap();
 
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::IM_MAKEGROWMAP; }
+		virtual EOpType GetOpType() const override { return EOpType::IM_MAKEGROWMAP; }
 		virtual uint64 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

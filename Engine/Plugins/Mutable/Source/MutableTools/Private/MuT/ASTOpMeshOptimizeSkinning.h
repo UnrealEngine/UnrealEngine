@@ -27,7 +27,7 @@ namespace mu
 		~ASTOpMeshOptimizeSkinning() override;
 
 		// ASTOp interface
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::ME_OPTIMIZESKINNING; }
+		virtual EOpType GetOpType() const override { return EOpType::ME_OPTIMIZESKINNING; }
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp&) const override;

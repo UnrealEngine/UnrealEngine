@@ -30,14 +30,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
     NodeBool* NodeImageConditional::GetParameter() const
 	{
-        return m_pD->m_parameter.get();
+        return m_pD->Parameter.get();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
     void NodeImageConditional::SetParameter( NodeBool* pNode )
 	{
-        m_pD->m_parameter = pNode;
+        m_pD->Parameter = pNode;
 	}
 
 

@@ -27,7 +27,7 @@ struct FProgram;
 
 		ASTOpConstantBool(bool value = true);
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::BO_CONSTANT; }
+		EOpType GetOpType() const override { return EOpType::BO_CONSTANT; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

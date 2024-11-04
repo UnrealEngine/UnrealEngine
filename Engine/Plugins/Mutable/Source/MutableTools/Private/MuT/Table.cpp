@@ -19,14 +19,14 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	Table::Table()
+	FTable::FTable()
 	{
 		m_pD = new Private();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	Table::~Table()
+	FTable::~FTable()
 	{
         check( m_pD );
 		delete m_pD;
@@ -34,25 +34,25 @@ namespace mu
 	}
 
 
-	Table::Private* Table::GetPrivate() const
+	FTable::Private* FTable::GetPrivate() const
 	{
 		return m_pD;
 	}
 
 
-	void Table::SetName( const FString& InName )
+	void FTable::SetName( const FString& InName )
 	{
 		m_pD->Name = InName;
 	}
 
 
-	const FString& Table::GetName() const
+	const FString& FTable::GetName() const
 	{
 		return m_pD->Name;
 	}
 
 
-	int32 Table::AddColumn(const FString& Name, ETableColumnType type )
+	int32 FTable::AddColumn(const FString& Name, ETableColumnType type )
 	{
 		int32 result = m_pD->Columns.Num();
 
@@ -73,7 +73,7 @@ namespace mu
 	}
 
 
-	int32 Table::FindColumn(const FString& Name ) const
+	int32 FTable::FindColumn(const FString& Name ) const
 	{
 		int32 res = -1;
 
@@ -89,7 +89,7 @@ namespace mu
 	}
 
 
-    void Table::AddRow( uint32 id )
+    void FTable::AddRow( uint32 id )
 	{
 		check( m_pD->FindRow(id)<0 );
 
@@ -100,7 +100,7 @@ namespace mu
 	}
 
 
-    void Table::SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext)
+    void FTable::SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -113,7 +113,7 @@ namespace mu
 	}
 
 
-    void Table::SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext)
+    void FTable::SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -126,7 +126,7 @@ namespace mu
 	}
 
 
-    void Table::SetCell(int32 Column, uint32 RowId, ResourceProxy<Image>* Value, const void* ErrorContext)
+    void FTable::SetCell(int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -139,7 +139,7 @@ namespace mu
 	}
 
 
-    void Table::SetCell( int32 Column, uint32 RowId, Mesh* Value, const void* ErrorContext )
+    void FTable::SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext )
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -152,7 +152,7 @@ namespace mu
 	}
 
 
-    void Table::SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext )
+    void FTable::SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext )
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );

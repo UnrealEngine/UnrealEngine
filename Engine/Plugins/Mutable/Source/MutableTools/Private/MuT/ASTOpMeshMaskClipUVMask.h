@@ -29,7 +29,7 @@ namespace mu
 		ASTOpMeshMaskClipUVMask(const ASTOpMeshMaskClipUVMask&) = delete;
 		~ASTOpMeshMaskClipUVMask();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_MASKCLIPUVMASK; }
+		EOpType GetOpType() const override { return EOpType::ME_MASKCLIPUVMASK; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

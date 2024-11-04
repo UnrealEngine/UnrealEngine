@@ -38,7 +38,7 @@ namespace mu
 
 	uint64 ASTOpMeshTransform::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(OP_TYPE::ME_TRANSFORM);
+		uint64 res = std::hash<EOpType>()(EOpType::ME_TRANSFORM);
 		hash_combine(res, source.child().get());
 		return res;
 	}
@@ -71,11 +71,11 @@ namespace mu
 
 			args.matrix = program.AddConstant(matrix);
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_TRANSFORM);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_TRANSFORM);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

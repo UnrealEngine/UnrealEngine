@@ -9,12 +9,9 @@
 namespace mu
 {
     /** Settings class that can be used to create a customised System instance. */
-    class MUTABLERUNTIME_API Settings : public RefCounted
+    class MUTABLERUNTIME_API FSettings
     {
     public:
-
-        /** Create new settings with the default values as explained in each method below. */
-        Settings();
 
         /** Record internal profiling data. Disabled by default. */
         void SetProfile( bool bEnabled );
@@ -39,17 +36,6 @@ namespace mu
         * 4 - Maximum, with no time limits.
         */
         void SetImageCompressionQuality( int32 Quality );
-
-        // Interface pattern
-        Settings( const Settings& ) = delete;
-        Settings( Settings&& ) = delete;
-        Settings& operator=(const Settings&) = delete;
-        Settings& operator=(Settings&&) = delete;
-
-    protected:
-
-        /** Forbidden.Manage with the Ptr<> template. */
-        ~Settings() override;
 
     public:
 

@@ -12,7 +12,7 @@ namespace mu
 
 	/** Invert the colour (RGB or L) components of an image. Leave alpha untouched. */
 	template<bool bUseVectorImpl = false>
-	inline void ImageInvert(Image* AImage)
+	inline void ImageInvert(FImage* AImage)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageInvertInPlace);
 			

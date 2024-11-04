@@ -23,10 +23,10 @@ namespace mu
 
     private:
 
-		Ptr<CompilerOptions> m_options;
+		Ptr<CompilerOptions> Options;
 
         //!
-		TArray<FStateCompilationData>& m_states;
+		TArray<FStateCompilationData>& States;
 
         //! The max number of optimize iterations is shared across several stages now.
         //! This is how many are left
@@ -52,7 +52,7 @@ namespace mu
     {
     public:
 
-        FindOpTypeVisitor(const TArray<OP_TYPE>& types)
+        FindOpTypeVisitor(const TArray<EOpType>& types)
             : m_typesToFind(types)
         {
         }
@@ -62,9 +62,9 @@ namespace mu
 
     private:
 
-        TArray<OP_TYPE> m_typesToFind;
+        TArray<EOpType> m_typesToFind;
 
-		TArray< TPair<bool,OP::ADDRESS> > m_pending;
+		TArray< TPair<bool,OP::ADDRESS> > Pending;
 
         // 0 not visited
         // 1 children pending
@@ -149,12 +149,10 @@ namespace mu
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Scan the code in the given subtree and return true if a state runtime parameters is
-    //! found.
-    //! Intermediate data is used betwen calls to apply, so don't remove program code or directly
-    //! change the instructions. Adding new instructions is ok.
-    //---------------------------------------------------------------------------------------------
+    /** Scan the code in the given subtree and return true if a state runtime parameters is found.
+    * Intermediate data is used betwen calls to apply, so don't remove program code or directly
+    * change the instructions. Adding new instructions is ok.
+	*/
     class RuntimeParameterVisitorAST
     {
     public:
@@ -165,41 +163,41 @@ namespace mu
 
     private:
 
-        const FStateCompilationData* m_pState;
+        const FStateCompilationData* State;
 
         //!
-        struct PENDING_ITEM
+        struct FPendingItem
         {
             //! 0: indicate subtree pending
             //! 1: indicate children finished
-            uint8_t itemType;
+            uint8 ItemType;
 
             //! 0: everything is relevant
             //! 1: only layouts are relevant
-            uint8_t onlyLayoutsRelevant;
+            uint8 OnlyLayoutsRelevant;
 
             //! Address to visit
-            Ptr<ASTOp> at;
+            Ptr<ASTOp> At;
         };
 
         //!
-        vector< PENDING_ITEM > m_pending;
+        TArray< FPendingItem > Pending;
 
         //! Possible op state
-        enum class OP_STATE : uint8_t
+        enum class EOpState : uint8
         {
-            NOT_VISITED = 0,
-            CHILDREN_PENDING_FULL,
-            CHILDREN_PENDING_PARTIAL,
-            VISITED_HASRUNTIME,
-            VISITED_FULL_DOESNTHAVERUNTIME,
-            VISITED_PARTIAL_DOESNTHAVERUNTIME
+            NotVisited = 0,
+            ChildrenPendingFull,
+            ChildrenPendingPartial,
+            VisitedHasRuntime,
+            VisitedFullDoesntHaveRuntime,
+            VisitedPartialDoesntHaveRuntime
         };
 
-        std::unordered_map<Ptr<ASTOp>,OP_STATE> m_visited;
+        TMap<Ptr<ASTOp>, EOpState> Visited;
 
         //!
-        void AddIfNeeded( const PENDING_ITEM& item );
+        void AddIfNeeded( const FPendingItem& item );
 
     };
 
@@ -263,40 +261,39 @@ namespace mu
     extern Ptr<ASTOp> EnsureValidMask( Ptr<ASTOp> mask, Ptr<ASTOp> base );
 
 
-    //---------------------------------------------------------------------------------------------
-    //! Calculate all the parameters found relevant under a particular operation. This may not
-    //! incldue all the parameters in the subtree (if because of the operations they are not
-    //! relevant)
-    //! It has an internal cache, so don't reuse if the program changes.
-    //---------------------------------------------------------------------------------------------
+    /** Calculate all the parameters found relevant under a particular operation.This may not
+    * incldue all the parameters in the subtree (if because of the operations they are not
+    * relevant)
+    * It has an internal cache, so don't reuse if the program changes.
+	*/
     class SubtreeRelevantParametersVisitorAST
     {
     public:
 
-        void Run( Ptr<ASTOp> root );
+        void Run( Ptr<ASTOp> Root );
 
         //! After Run, list of relevant parameters.
-        TSet< FString > m_params;
+        TSet< FString > Parameters;
 
     private:
 
         struct FState
         {
-            Ptr<ASTOp> op;
+            Ptr<ASTOp> Op;
             bool bOnlyLayoutIsRelevant=false;
 
-			FState( Ptr<ASTOp> o=nullptr, bool l=false) : op(o), bOnlyLayoutIsRelevant(l) {}
+			FState( Ptr<ASTOp> o=nullptr, bool l=false) : Op(o), bOnlyLayoutIsRelevant(l) {}
 
             bool operator==(const FState& o) const
             {
-                return  op == o.op &&
+                return  Op == o.Op &&
 					bOnlyLayoutIsRelevant == o.bOnlyLayoutIsRelevant;
             }
 
 			friend FORCEINLINE uint32 GetTypeHash(const FState& InKey)
 			{
 				uint32 KeyHash = 0;
-				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.op.get()));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.Op.get()));
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.bOnlyLayoutIsRelevant));
 				return KeyHash;
 			}

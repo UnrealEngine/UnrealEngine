@@ -29,7 +29,7 @@ struct FProgram;
 		ASTOpMeshApplyPose(const ASTOpMeshApplyPose&) = delete;
 		~ASTOpMeshApplyPose();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_APPLYPOSE; }
+		EOpType GetOpType() const override { return EOpType::ME_APPLYPOSE; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

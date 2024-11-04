@@ -34,7 +34,7 @@ public:
 		ParameterIndex = -1;
 	}
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	int StateIndex;
 	int ParameterIndex;
 
@@ -48,7 +48,7 @@ public:
 		}
 		else
 		{
-			mu::ParametersPtr TempParams = mu::Model::NewParameters(Model);
+			TSharedPtr<mu::FParameters> TempParams = mu::FModel::NewParameters(Model);
 			res = TempParams->GetName( ParameterIndex );
 		}
 

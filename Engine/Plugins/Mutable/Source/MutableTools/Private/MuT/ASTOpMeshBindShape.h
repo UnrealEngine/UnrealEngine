@@ -45,7 +45,7 @@ namespace mu
 		ASTOpMeshBindShape(const ASTOpMeshBindShape&) = delete;
 		~ASTOpMeshBindShape();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_BINDSHAPE; }
+		EOpType GetOpType() const override { return EOpType::ME_BINDSHAPE; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

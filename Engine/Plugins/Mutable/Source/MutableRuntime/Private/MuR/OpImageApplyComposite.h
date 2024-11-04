@@ -49,7 +49,7 @@ namespace mu
 		return  (Value << ChannelShift) | (Base & ResMask); 
 	}
 
-	inline void ImageNormalComposite(Image* pResult, const Image* pBase, const Image* pNormal, ECompositeImageMode mode, float power)
+	inline void ImageNormalComposite(FImage* pResult, const FImage* pBase, const FImage* pNormal, ECompositeImageMode mode, float power)
 	{
 		if (mode == ECompositeImageMode::CIM_Disabled)
 		{

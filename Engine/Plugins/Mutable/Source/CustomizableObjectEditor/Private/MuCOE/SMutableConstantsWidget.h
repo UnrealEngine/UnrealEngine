@@ -35,7 +35,7 @@ struct FMutableConstantElement
 */
 struct FMutableConstantImageElement : public FMutableConstantElement
 {
-	mu::ImagePtrConst ImagePtr = nullptr;
+	TSharedPtr<const mu::FImage> ImagePtr;
 };
 
 /**
@@ -43,7 +43,7 @@ struct FMutableConstantImageElement : public FMutableConstantElement
 */
 struct FMutableConstantMeshElement : public FMutableConstantElement
 {
-	mu::MeshPtrConst MeshPtr = nullptr;
+	TSharedPtr<const mu::FMesh> MeshPtr;
 };
 
 /**
@@ -59,7 +59,7 @@ struct FMutableConstantStringElement : public FMutableConstantElement
 */
 struct FMutableConstantLayoutElement : public FMutableConstantElement
 {
-	mu::Ptr<const mu::Layout> Layout = nullptr;
+	TSharedPtr<const mu::FLayout> Layout;
 };
 
 /**
@@ -67,7 +67,7 @@ struct FMutableConstantLayoutElement : public FMutableConstantElement
 */
 struct FMutableConstantSkeletonElement : public FMutableConstantElement
 {
-	mu::SkeletonPtrConst Skeleton = nullptr;
+	TSharedPtr<const mu::FSkeleton> Skeleton;
 };
 
 /**

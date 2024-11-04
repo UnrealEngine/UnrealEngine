@@ -18,15 +18,9 @@
 
 namespace mu
 {
-	// Forward declarations
-	class Image;
-
-	typedef Ptr<Image> ImagePtr;
-	typedef Ptr<const Image> ImagePtrConst;
-
-    //! \brief 2D image resource with mipmaps.
-	//! \ingroup runtime
-    class MUTABLERUNTIME_API Image : public Resource
+    /** 2D image resource with mipmaps.
+	*/
+    class MUTABLERUNTIME_API FImage : public FResource
 	{
 	public:
 
@@ -34,7 +28,7 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		Image();
+		FImage();
 
 		//! Constructor from the size and format.
 		//! It will allocate the memory for the image, but its content will be undefined.
@@ -44,14 +38,14 @@ namespace mu
         //!         base level. It must be a number between 1 and the maximum possible levels, which
         //!         depends on the image size.
         //! \param format Pixel format.
-        Image(uint32 SizeX, uint32 SizeY, uint32 lods, EImageFormat Format, EInitializationType InitType);
+		FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static Ptr<Image> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
+		static TSharedPtr<FImage> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
-		static void Serialise( const Image* p, OutputArchive& arch );
-		static Ptr<Image> StaticUnserialise( InputArchive& arch );
+		static void Serialise( const FImage*, FOutputArchive& );
+		static TSharedPtr<FImage> StaticUnserialise( FInputArchive& );
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -96,13 +90,7 @@ namespace mu
 
         //! Return the size in bytes of a specific LOD of the image.
         int32 GetLODDataSize(int32 LODIndex) const;
-
-
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~Image() {}
-
+		
 	public:
 
 		// This used to be the data in the private implementation of the image interface
@@ -130,7 +118,7 @@ namespace mu
 		} EImageFlags;
 
 		/** Persistent flags with some image properties. The meaning will depend of every context. */
-		mutable uint8 m_flags = 0;
+		mutable uint8 Flags = 0;
 
 		/** Non-persistent relevancy map. */
 		uint16 RelevancyMinY = 0;
@@ -146,24 +134,24 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Deep clone.
-		Ptr<Image> Clone() const
+		TSharedPtr<FImage> Clone() const
 		{
 			LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 			MUTABLE_CPUPROFILER_SCOPE(ImageClone)
 
-			Ptr<Image> pResult = new Image();
+			TSharedPtr<FImage> Result = MakeShared<FImage>();
 
-			pResult->m_flags = m_flags;
-			pResult->RelevancyMinY = RelevancyMinY;
-			pResult->RelevancyMaxY = RelevancyMaxY;
-			pResult->DataStorage = DataStorage;
-			pResult->ReferenceID = ReferenceID;
+			Result->Flags = Flags;
+			Result->RelevancyMinY = RelevancyMinY;
+			Result->RelevancyMaxY = RelevancyMaxY;
+			Result->DataStorage = DataStorage;
+			Result->ReferenceID = ReferenceID;
 
-			return pResult;
+			return Result;
 		}
 
 		//! Copy another image.
-		void Copy(const Image* Other)
+		void Copy(const FImage* Other)
 		{
 			LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 			MUTABLE_CPUPROFILER_SCOPE(Copy);
@@ -173,14 +161,14 @@ namespace mu
 				return;
 			}
 
-			m_flags = Other->m_flags;
+			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
 			ReferenceID = Other->ReferenceID;
 		}
 
-		void CopyMove(Image* Other)
+		void CopyMove(FImage* Other)
 		{
 			LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 			MUTABLE_CPUPROFILER_SCOPE(CopyMove);
@@ -190,7 +178,7 @@ namespace mu
 				return;
 			}
 
-			m_flags = Other->m_flags;
+			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			ReferenceID = Other->ReferenceID;
@@ -200,13 +188,13 @@ namespace mu
 
 
 		//!
-		void Serialise(OutputArchive& arch) const;
+		void Serialise(FOutputArchive&) const;
 
 		//!
-		void Unserialise(InputArchive& arch);
+		void Unserialise(FInputArchive&);
 
 		//!
-		inline bool operator==(const Image& Other) const
+		inline bool operator==(const FImage& Other) const
 		{
 			return 
 				(DataStorage == Other.DataStorage) &&
@@ -216,7 +204,7 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Sample the image and return an RGB colour.
-		FVector4f Sample(FVector2f coords) const;
+		FVector4f Sample(FVector2f Coords) const;
 
 		//! Calculate the size of the image data in bytes, regardless of what is allocated in
 		//! m_data, only using the image descriptions. For non-block-compressed images, it returns
@@ -236,7 +224,7 @@ namespace mu
 		int32 GetMipsDataSize() const;
 
 		//! See if all the pixels in the image are equal and return the colour.
-		bool IsPlainColour(FVector4f& colour) const;
+		bool IsPlainColour(FVector4f& Colour) const;
 
 		//! See if all the pixels in the alpha channel are the max value of the pixel format
 		//! (white).
@@ -251,8 +239,8 @@ namespace mu
 		static int32 GetMipmapCount(int32 SizeX, int32 SizeY);
 
 		//! Get the rect inside the image bounding the non-black content of the image.
-		void GetNonBlackRect(FImageRect& rect) const;
-		void GetNonBlackRect_Reference(FImageRect& rect) const;
+		void GetNonBlackRect(FImageRect& OutRect) const;
+		void GetNonBlackRect_Reference(FImageRect& OutRect) const;
 	};
 
 	/** This struct contains image operations that may need to allocate and free temporary images to work.
@@ -261,9 +249,9 @@ namespace mu
 	struct FImageOperator
 	{
 		/** Common callback used for functions that can create temporary images. */
-		typedef TFunction<Ptr<Image>(int32, int32, int32, EImageFormat, EInitializationType)> FImageCreateFunc;
-		typedef TFunction<void(Ptr<Image>&)> FImageReleaseFunc;
-		typedef TFunction<Ptr<Image>(const Image*)> FImageCloneFunc;
+		typedef TFunction<TSharedPtr<FImage>(int32, int32, int32, EImageFormat, EInitializationType)> FImageCreateFunc;
+		typedef TFunction<void(TSharedPtr<FImage>&)> FImageReleaseFunc;
+		typedef TFunction<TSharedPtr<FImage>(const FImage*)> FImageCloneFunc;
 
 		FImageCreateFunc CreateImage;
 		FImageReleaseFunc ReleaseImage;
@@ -272,7 +260,7 @@ namespace mu
 		/** Interface to override the internal mutable image pixel format conversion functions.
 		* Arguments match the FImageOperator::ImagePixelFormat function.
 		*/
-		typedef TFunction<void(bool&, int32, Image*, const Image*, int32)> FImagePixelFormatFunc;
+		typedef TFunction<void(bool&, int32, FImage*, const FImage*, int32)> FImagePixelFormatFunc;
 		FImagePixelFormatFunc FormatImageOverride;
 
 		FImageOperator(FImageCreateFunc Create, FImageReleaseFunc Release, FImageCloneFunc Clone, FImagePixelFormatFunc FormatOverride) : CreateImage(Create), ReleaseImage(Release), CloneImage(Clone), FormatImageOverride(FormatOverride) {};
@@ -281,9 +269,9 @@ namespace mu
 		static FImageOperator GetDefault( const FImagePixelFormatFunc& InFormatOverride )
 		{
 			return FImageOperator(
-				[](int32 x, int32 y, int32 m, EImageFormat f, EInitializationType i) { return new Image(x, y, m, f, i); },
-				[](Ptr<Image>& i) {i = nullptr; },
-				[](const Image* i) { return i->Clone(); },
+				[](int32 x, int32 y, int32 m, EImageFormat f, EInitializationType i) { return MakeShared<FImage>(x, y, m, f, i); },
+				[](TSharedPtr<FImage>& In) {In = nullptr; },
+				[](const FImage* In) { return In->Clone(); },
 				InFormatOverride
 			);
 		}
@@ -294,33 +282,33 @@ namespace mu
 		* \param onlyLOD If different than -1, only the specified lod level will be converted in the returned image.
 		* \return nullptr if the conversion failed, usually because not enough memory was allocated in the result. This is only checked for RLE compression.
 		*/
-		MUTABLERUNTIME_API Ptr<Image> ImagePixelFormat(int32 Quality, const Image* Base, EImageFormat TargetFormat, int32 OnlyLOD = -1);
+		MUTABLERUNTIME_API TSharedPtr<FImage> ImagePixelFormat(int32 Quality, const FImage* Base, EImageFormat TargetFormat, int32 OnlyLOD = -1);
 
 		/** Convert an image to another pixel format.
 		* \warning Not all format conversions are implemented.
 		* \param onlyLOD If different than -1, only the specified lod level will be converted in the returned image.
 		* \return false if the conversion failed, usually because not enough memory was allocated in the result. This is only checked for RLE compression.
 		*/
-		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, Image* Result, const Image* Base, int32 OnlyLOD = -1);
-		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, Image* Result, const Image* Base, int32 BeginResultLOD, int32 BeginBaseLOD, int32 NumLODs);
+		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, FImage* Result, const FImage* Base, int32 OnlyLOD = -1);
+		MUTABLERUNTIME_API void ImagePixelFormat(bool& bOutSuccess, int32 Quality, FImage* Result, const FImage* Base, int32 BeginResultLOD, int32 BeginBaseLOD, int32 NumLODs);
 
-		MUTABLERUNTIME_API Ptr<Image> ImageSwizzle(EImageFormat Format, const Ptr<const Image> Sources[], const uint8 Channels[]);
+		MUTABLERUNTIME_API TSharedPtr<FImage> ImageSwizzle(EImageFormat Format, const TSharedPtr<const FImage> Sources[], const uint8 Channels[]);
 
 		/** */
-		MUTABLERUNTIME_API Ptr<Image> ExtractMip(const Image* From, int32 Mip);
+		MUTABLERUNTIME_API TSharedPtr<FImage> ExtractMip(const FImage* From, int32 Mip);
 
 		/** Bilinear filter image resize. */
-		MUTABLERUNTIME_API void ImageResizeLinear(Image* Dest, int32 ImageCompressionQuality, const Image* Base);
+		MUTABLERUNTIME_API void ImageResizeLinear(FImage* Dest, int32 ImageCompressionQuality, const FImage* Base);
 
 		/** Fill the image with a plain colour. */
-		void FillColor(Image* Image, FVector4f Color);
+		void FillColor(FImage* Image, FVector4f Color);
 
 		/** Support struct to keep preallocated data required for some mipmap operations. */
 		struct FScratchImageMipmap
 		{
-			Ptr<Image> Uncompressed;
-			Ptr<Image> UncompressedMips;
-			Ptr<Image> CompressedMips;
+			TSharedPtr<FImage> Uncompressed;
+			TSharedPtr<FImage> UncompressedMips;
+			TSharedPtr<FImage> CompressedMips;
 		};
 
 		/** Generate the mipmaps for images.
@@ -328,32 +316,32 @@ namespace mu
 		* them in Dest (the full chain is spit in two images). Otherwise generate the mips missing
 		* from Base up to LevelCount and append them in Dest to the already generated Base's mips.
 		*/
-		void ImageMipmap(int32 CompressionQuality, Image* Dest, const Image* Base,
+		void ImageMipmap(int32 CompressionQuality, FImage* Dest, const FImage* Base,
 			int32 StartLevel, int32 LevelCount,
 			const FMipmapGenerationSettings&, bool bGenerateOnlyTail = false);
 
 		/** Mipmap separating the worst case treatment in 3 steps to manage allocations of temp data. */
-		void ImageMipmap_PrepareScratch(const Image* DestImage, int32 StartLevel, int32 LevelCount, FScratchImageMipmap&);
-		void ImageMipmap(FImageOperator::FScratchImageMipmap&, int32 CompressionQuality, Image* Dest, const Image* Base,
+		void ImageMipmap_PrepareScratch(const FImage* DestImage, int32 StartLevel, int32 LevelCount, FScratchImageMipmap&);
+		void ImageMipmap(FImageOperator::FScratchImageMipmap&, int32 CompressionQuality, FImage* Dest, const FImage* Base,
 			int32 LevelStart, int32 LevelCount,
 			const FMipmapGenerationSettings&, bool bGenerateOnlyTail = false);
 		void ImageMipmap_ReleaseScratch(FScratchImageMipmap&);
 
 		/** */
-		MUTABLERUNTIME_API bool ImageCrop(Image* Cropped, int32 CompressionQuality, const Image* Base, const box<FIntVector2>& Rect);
+		MUTABLERUNTIME_API bool ImageCrop(TSharedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* Base, const box<FIntVector2>& Rect);
 
 		/** */
-		void ImageCompose(Image* Base, const Image* Block, const box<FIntVector2>& Rect);
+		void ImageCompose(FImage* Base, const FImage* Block, const box<FIntVector2>& Rect);
 
 	};
 
 	/** Update all the mipmaps in the image from the data in the base one.
 	* Only the mipmaps already existing in the image are updated.
 	*/
-	MUTABLERUNTIME_API void ImageMipmapInPlace(int32 CompressionQuality, Image* Base, const FMipmapGenerationSettings&);
+	MUTABLERUNTIME_API void ImageMipmapInPlace(int32 CompressionQuality, FImage* Base, const FMipmapGenerationSettings&);
 
 	/** */
-	MUTABLERUNTIME_API void ImageSwizzle(Image* Result, const Ptr<const Image> Sources[], const uint8 Channels[]);
+	MUTABLERUNTIME_API void ImageSwizzle(FImage* Result, const TSharedPtr<const FImage> Sources[], const uint8 Channels[]);
 
 	MUTABLERUNTIME_API inline EImageFormat GetUncompressedFormat(EImageFormat Format)
 	{
@@ -393,24 +381,39 @@ namespace mu
 		return Result;
 	}
 
-	//---------------------------------------------------------------------------------------------
-	//! Use with care.
-	//---------------------------------------------------------------------------------------------
+	/** */
 	template<class T>
-	Ptr<T> CloneOrTakeOver( const T* source )
+	TSharedPtr<T> CloneOrTakeOver(const TSharedPtr<T>& Source)
 	{
-		Ptr<T> result;
-		if (source->IsUnique())
+		TSharedPtr<T> Result;
+		if (Source.IsUnique())
 		{
-			result = const_cast<T*>(source);
+			Result = ConstCastSharedPtr<T>(Source);
 		}
 		else
 		{
-			result = source->Clone();
+			Result = Source->Clone();
 		}
 
-		return result;
+		return Result;
 	}
-	
+
+	/** */
+	template<class T>
+	TSharedPtr<T> CloneOrTakeOver(const TSharedPtr<const T>& Source)
+	{
+		TSharedPtr<T> Result;
+		if (Source.IsUnique())
+		{
+			Result = ConstCastSharedPtr<T>(Source);
+		}
+		else
+		{
+			Result = Source->Clone();
+		}
+
+		return Result;
+	}
+
 }
 

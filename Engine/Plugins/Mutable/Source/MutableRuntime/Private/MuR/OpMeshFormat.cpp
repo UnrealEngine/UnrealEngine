@@ -526,20 +526,20 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	void MeshFormat
 	(
-		Mesh* Result, 
-		const Mesh* PureSource,
-		const Mesh* Format,
-		bool keepSystemBuffers,
-		bool formatVertices,
-		bool formatIndices,
-		bool ignoreMissingChannels,
+		FMesh* Result, 
+		const FMesh* Source,
+		const FMesh* Format,
+		bool bKeepSystemBuffers,
+		bool bFormatVertices,
+		bool bFormatIndices,
+		bool bIgnoreMissingChannels,
 		bool& bOutSuccess
 	)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshFormat);
 		bOutSuccess = true;
 
-		if (!PureSource) 
+		if (!Source) 
 		{
 			check(false);
 			bOutSuccess = false;	
@@ -553,13 +553,11 @@ namespace mu
 			return;
 		}
 
-		Ptr<const Mesh> Source = PureSource;
-
 		Result->CopyFrom(*Format);
 		Result->MeshIDPrefix = Source->MeshIDPrefix;
 
 		// Make sure that the bone indices will fit in this format, or extend it.
-		if (formatVertices)
+		if (bFormatVertices)
 		{
 			const FMeshBufferSet& VertexBuffers = Source->GetVertexBuffers();
 
@@ -621,21 +619,21 @@ namespace mu
 			}
 		}
 
-		if (formatVertices)
+		if (bFormatVertices)
 		{
 			FormatBufferSet(Source->GetVertexBuffers(), Result->GetVertexBuffers(),
-				keepSystemBuffers, ignoreMissingChannels, true, Source->MeshIDPrefix);
+				bKeepSystemBuffers, bIgnoreMissingChannels, true, Source->MeshIDPrefix);
 		}
 		else
 		{
 			Result->VertexBuffers = Source->GetVertexBuffers();
 		}
 
-		if (formatIndices)
+		if (bFormatIndices)
 		{
 			// \todo Make sure that the vertex indices will fit in this format, or extend it.
-			FormatBufferSet(Source->GetIndexBuffers(), Result->GetIndexBuffers(), keepSystemBuffers,
-				ignoreMissingChannels, false);
+			FormatBufferSet(Source->GetIndexBuffers(), Result->GetIndexBuffers(), bKeepSystemBuffers,
+				bIgnoreMissingChannels, false);
 		}
 		else
 		{
@@ -647,7 +645,7 @@ namespace mu
 		Result->SetPhysicsBody(Source->GetPhysicsBody());
 
 		Result->Layouts.Empty();
-		for (const Ptr<const Layout>& Layout : Source->Layouts)
+		for (const TSharedPtr<const FLayout>& Layout : Source->Layouts)
 		{
 			Result->Layouts.Add(Layout->Clone());
 		}
@@ -672,7 +670,7 @@ namespace mu
 	}
 
 
-	void MeshOptimizeBuffers( Mesh* InMesh )
+	void MeshOptimizeBuffers( FMesh* InMesh )
 	{
 		if (!InMesh)
 		{

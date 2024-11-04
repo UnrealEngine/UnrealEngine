@@ -112,7 +112,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	
 	// GHet the total size of the streaming data of the model ---------------------------------------------- //
 	{
-		const TSharedPtr<const mu::Model> MutableModel = ToTestCustomizableObject->GetPrivate()->GetModel();
+		const TSharedPtr<const mu::FModel> MutableModel = ToTestCustomizableObject->GetPrivate()->GetModel();
 		check (MutableModel);
 
 		// Roms ---------------------- //

@@ -106,7 +106,7 @@ void FCustomizableObjectMeshStreamIn::DoCancelMeshUpdate(const FContext& Context
 
 namespace impl
 {
-	void Task_Mutable_UpdateMesh_End(const TSharedPtr<FMutableMeshOperationData> OperationData, TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task, mu::Instance::ID InstanceID)
+	void Task_Mutable_UpdateMesh_End(const TSharedPtr<FMutableMeshOperationData> OperationData, TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task, mu::FInstance::FID InstanceID)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateMesh_End);
 
@@ -127,7 +127,7 @@ namespace impl
 	void Task_Mutable_UpdateMesh_Loop(
 		const TSharedPtr<FMutableMeshOperationData> OperationData,
 		TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task,
-		mu::Instance::ID InstanceID,
+		mu::FInstance::FID InstanceID,
 		int32 LODIndex)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateMesh_Loop);
@@ -139,7 +139,7 @@ namespace impl
 		}
 
 		const mu::FResourceID MeshID = OperationData->MeshIDs[LODIndex];
-		UE::Tasks::TTask<mu::Ptr<const mu::Mesh>> GetMeshTask = OperationData->System->GetMesh(InstanceID, MeshID);
+		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask = OperationData->System->GetMesh(InstanceID, MeshID);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]() mutable
 			{
@@ -156,8 +156,8 @@ namespace impl
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateMesh);
 		TRACE_BEGIN_REGION(UE_MUTABLE_UPDATE_MESH_REGION);
 
-		mu::SystemPtr System = OperationData->System;
-		const TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model = OperationData->Model;
+		TSharedPtr<mu::FSystem> System = OperationData->System;
+		const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = OperationData->Model;
 
 #if WITH_EDITOR
 		// Recompiling a CO in the editor will invalidate the previously generated Model. Check that it is valid before accessing the streamed data.
@@ -169,14 +169,14 @@ namespace impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		mu::Instance::ID InstanceID = System->NewInstance(Model);
+		mu::FInstance::FID InstanceID = System->NewInstance(Model);
 		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a mesh update"), InstanceID);
 
 		// LOD mask, set to all ones to build all LODs
 		const uint32 LODMask = 0xFFFFFFFF;
 
 		// Main instance generation step
-		mu::Ptr<const mu::Instance> Instance = System->BeginUpdate(InstanceID, OperationData->Parameters, OperationData->State, LODMask);
+		TSharedPtr<const mu::FInstance> Instance = System->BeginUpdate(InstanceID, OperationData->Parameters, OperationData->State, LODMask);
 		check(Instance);
 
 		Task_Mutable_UpdateMesh_Loop(OperationData, Task, InstanceID, OperationData->PendingFirstLODIdx);
@@ -264,7 +264,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 
 	for (int32 LODIndex = PendingFirstLODIdx; LODIndex < CurrentFirstLODIdx; ++LODIndex)
 	{
-		mu::MeshPtrConst MutableMesh = OperationData->Meshes[LODIndex];
+		TSharedPtr<const mu::FMesh> MutableMesh = OperationData->Meshes[LODIndex];
 
 		if (!MutableMesh)
 		{
@@ -281,8 +281,8 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 		}
 
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
-		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh, true);
-		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh);
+		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), true);
+		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get());
 
 		// TODO PERE: Implement missing buffers
 		// SkinWeightProfilesData

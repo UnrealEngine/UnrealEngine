@@ -94,7 +94,7 @@ namespace mu
         Ptr<ErrorLog> ErrorLog;
 
         /** */
-        Ptr<CompilerOptions> m_options;
+        Ptr<CompilerOptions> Options;
 
 		/** Store for additional data generated during compilation, but not necessary for the runtime. */
 		struct FAdditionalData
@@ -111,7 +111,7 @@ namespace mu
 		};
 
 		//!
-		void GenerateRoms(Model*, const CompilerOptions*, const FLinkerOptions::FAdditionalData&);
+		void GenerateRoms(FModel*, const FLinkerOptions::FAdditionalData&);
 
     };
 

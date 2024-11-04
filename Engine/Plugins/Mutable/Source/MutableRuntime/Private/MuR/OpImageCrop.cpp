@@ -8,22 +8,23 @@
 
 namespace mu
 {
-	bool FImageOperator::ImageCrop( Image* InCropped, int32 CompressionQuality, const Image* InBase, const box< FIntVector2 >& Rect)
+	bool FImageOperator::ImageCrop(TSharedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* InBase, const box< FIntVector2 >& Rect)
 	{
-		Ptr<const Image> Base = InBase;
-		Ptr<Image> BaseReformat;
-		Ptr<Image> Cropped = InCropped;
+		check(InBase);
 
-		EImageFormat BaseFormat = Base->GetFormat();
+		TSharedPtr<FImage> BaseReformat;
+		TSharedPtr<FImage> Cropped = OutCropped;
+
+		EImageFormat BaseFormat = InBase->GetFormat();
 		EImageFormat UncompressedFormat = GetUncompressedFormat(BaseFormat);
 
 		if (BaseFormat != UncompressedFormat)
 		{
 			// Compressed formats need decompression + compression after crop			
 			// \TODO: This may use some additional untracked memory locally in this function.
-			BaseReformat = ImagePixelFormat(CompressionQuality, Base.get(), UncompressedFormat);
-			Base = BaseReformat;
-			Cropped = CreateImage(InCropped->GetSizeX(), InCropped->GetSizeY(), InCropped->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized);
+			BaseReformat = ImagePixelFormat(CompressionQuality, InBase, UncompressedFormat);
+			InBase = BaseReformat.Get();
+			Cropped = CreateImage(OutCropped->GetSizeX(), OutCropped->GetSizeY(), OutCropped->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized);
         }
 
 		// In case the base is smaller than the crop extension, make it as if the base extends indefinitely
@@ -35,7 +36,7 @@ namespace mu
 
 		const FImageFormatData& finfo = GetImageFormatData(UncompressedFormat);
 
-		check(Base && Cropped);
+		check(Cropped);
 		check(Cropped->GetSizeX() == Rect.size[0]);
 		check(Cropped->GetSizeY() == Rect.size[1]);
 
@@ -43,8 +44,8 @@ namespace mu
 		bool bCorrect =
 				(Rect.min[0] >= 0 && Rect.min[1] >= 0) &&
 				(Rect.size[0] >= 0 && Rect.size[1] >= 0) &&
-				(Rect.min[0] + Rect.size[0] <= Base->GetSizeX()) &&
-				(Rect.min[1] + Rect.size[1] <= Base->GetSizeY());
+				(Rect.min[0] + Rect.size[0] <= InBase->GetSizeX()) &&
+				(Rect.min[1] + Rect.size[1] <= InBase->GetSizeY());
 
 		if (!bCorrect)
 		{
@@ -62,10 +63,10 @@ namespace mu
 	
 		const uint32 BytesPerPixel = finfo.BytesPerBlock;
 
-        const uint8* BaseBuf = Base->GetLODData(0);
+        const uint8* BaseBuf = InBase->GetLODData(0);
         uint8* CropBuf = Cropped->GetLODData(0);
 
-		FImageSize BaseSize = Base->GetSize(); 
+		FImageSize BaseSize = InBase->GetSize();
 		FImageSize CroppedSize = Cropped->GetSize();
 
 		FIntRect BaseRect = FIntRect(
@@ -88,7 +89,7 @@ namespace mu
 			ReleaseImage(BaseReformat);
 
 			bool bSuccess = false;
-			ImagePixelFormat(bSuccess, CompressionQuality, InCropped, Cropped.get());
+			ImagePixelFormat(bSuccess, CompressionQuality, OutCropped.Get(), Cropped.Get());
 			check(bSuccess);
 
 			ReleaseImage(Cropped);

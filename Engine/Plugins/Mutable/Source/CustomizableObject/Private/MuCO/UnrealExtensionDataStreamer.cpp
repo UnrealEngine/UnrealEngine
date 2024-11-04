@@ -95,15 +95,15 @@ void FUnrealExtensionDataStreamer::CancelPendingLoads()
 	PendingLoads.Empty();
 }
 
-mu::ExtensionDataPtr FUnrealExtensionDataStreamer::CloneExtensionData(const mu::ExtensionDataPtrConst& Source)
+TSharedPtr<mu::FExtensionData> FUnrealExtensionDataStreamer::CloneExtensionData(const TSharedPtr<const mu::FExtensionData>& Source)
 {
 	unimplemented();
 	return nullptr;
 }
 
 TSharedRef<const mu::FExtensionDataLoadHandle> FUnrealExtensionDataStreamer::StartLoad(
-	const mu::ExtensionDataPtrConst& Data,
-	TArray<mu::ExtensionDataPtrConst>& OutUnloadedConstants)
+	const TSharedPtr<const mu::FExtensionData>& Data,
+	TArray<TSharedPtr<const mu::FExtensionData>>& OutUnloadedConstants)
 {
 	// Note that this can be called from any thread
 
@@ -157,7 +157,7 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 	const TSharedRef<mu::FExtensionDataLoadHandle>& LoadHandle)
 {
 	check(IsInGameThread());
-	check(LoadHandle->Data->Origin == mu::ExtensionData::EOrigin::ConstantStreamed);
+	check(LoadHandle->Data->Origin == mu::FExtensionData::EOrigin::ConstantStreamed);
 
 	UCustomizableObjectSystemPrivate* SystemPrivate = SystemPrivateWeak.Get();
 	if (!SystemPrivate)
@@ -204,7 +204,7 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 	TargetsToStream.Add(StreamedData.GetPath().ToSoftObjectPath());
 
 	check(SystemPrivate->ExtensionDataStreamer);
-	TFunction<void()> OnLoadComplete = [ExtensionDataStreamer = SystemPrivate->ExtensionDataStreamer, ObjectToLoadFor, LoadHandle]()
+	TFunction<void()> OnLoadComplete = [FExtensionDataStreamer = SystemPrivate->ExtensionDataStreamer, ObjectToLoadFor, LoadHandle]()
 	{
 		UCustomizableObject* Object = ObjectToLoadFor.Get();
 		if (!Object)
@@ -213,7 +213,7 @@ TSharedPtr<FStreamableHandle> FUnrealExtensionDataStreamer::StartLoadOnGameThrea
 			return;
 		}
 
-		ExtensionDataStreamer->NotifyLoadCompleted(Object, LoadHandle);
+		FExtensionDataStreamer->NotifyLoadCompleted(Object, LoadHandle);
 	};
 
 	const bool bManageActiveHandle = false;

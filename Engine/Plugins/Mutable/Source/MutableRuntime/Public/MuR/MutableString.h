@@ -13,7 +13,7 @@ namespace mu
 {
 
     /** Container for text string data. */
-    class MUTABLERUNTIME_API String : public Resource
+    class MUTABLERUNTIME_API String : public FResource
 	{
 	public:
 
@@ -24,7 +24,7 @@ namespace mu
 		String(const FString&);
 
 		//! Deep clone this string.
-		Ptr<String> Clone() const;
+		TSharedPtr<String> Clone() const;
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -35,11 +35,6 @@ namespace mu
 
 		//! Get the string data.
 		const FString& GetValue() const;
-
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~String() {}
 
 	public:
 

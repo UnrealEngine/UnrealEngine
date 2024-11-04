@@ -9,8 +9,8 @@
 
 namespace mu
 {
-    inline void MeshExtractFromVertices( const Mesh* Source,
-                                         Mesh* Result,
+    inline void MeshExtractFromVertices( const FMesh* Source,
+                                         FMesh* Result,
                                          const TArray<int32>& OldToNew,
                                          const TArray<int32>& NewToOld )
     {
@@ -123,7 +123,7 @@ namespace mu
 
 
 	/** Extract all vertices that have a layout block from the passed list on the given channel. */
-    inline void MeshExtractLayoutBlock(Mesh* Result, const Mesh* Source,
+    inline void MeshExtractLayoutBlock(FMesh* Result, const FMesh* Source,
                                            uint32 LayoutIndex,
                                            uint16 BlockCount,
                                            const uint64* BlockIds, bool& bOutSuccess)
@@ -203,7 +203,7 @@ namespace mu
 	}
 
 	/** Extract all vertices that have a valid layout block on the given channel. */
-	inline void MeshExtractLayoutBlock(Mesh* Result, const Mesh* Source, uint32 LayoutIndex, bool& bOutSuccess)
+	inline void MeshExtractLayoutBlock(FMesh* Result, const FMesh* Source, uint32 LayoutIndex, bool& bOutSuccess)
 	{
 		check(Source);
 		bOutSuccess = true;

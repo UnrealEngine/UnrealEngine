@@ -4,7 +4,6 @@
 
 // HEADER_UNIT_SKIP - 
 
-#include "MuR/MutableMemory.h"
 #include "MuR/Ptr.h"
 
 #include "HAL/PlatformAtomics.h"
@@ -80,12 +79,15 @@ namespace mu
 		}
 	}
 
-	class MUTABLERUNTIME_API Resource : public RefCounted
+	class MUTABLERUNTIME_API FResource
 	{
 	public:
 
 		/** Return the size in bytes of all the LODs of the image. */
 		virtual int32 GetDataSize() const = 0;
+
+		/** */
+		virtual ~FResource() {}
 
 	};
 }

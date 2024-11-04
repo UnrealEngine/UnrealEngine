@@ -9,7 +9,7 @@
 namespace mu
 {
 	template<bool bUseVectorImpl = false>
-	inline void ImageSaturate(Image* AImage, float Factor)
+	inline void ImageSaturate(FImage* AImage, float Factor)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageSaturateInplace);
 

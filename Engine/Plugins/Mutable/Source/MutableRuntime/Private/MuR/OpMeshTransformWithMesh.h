@@ -6,9 +6,9 @@
 
 namespace mu
 {
-class Mesh;
+class FMesh;
 
 /**  */
-extern void MeshTransformWithMesh(Mesh* Result, const Mesh* SourceMesh, const Mesh* BoundingMesh, const FMatrix44f& Transform, bool& bOutSuccess);
+extern void MeshTransformWithMesh(FMesh* Result, const FMesh* SourceMesh, const FMesh* BoundingMesh, const FMatrix44f& Transform, bool& bOutSuccess);
 
 }

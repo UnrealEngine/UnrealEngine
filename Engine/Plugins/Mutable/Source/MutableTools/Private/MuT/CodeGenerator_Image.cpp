@@ -170,7 +170,7 @@ namespace mu
 		const NodeImageConstant& node = *InNode;
 		
         // TODO: check duplicates
-        Ptr<const Image> pImage;
+        TSharedPtr<const FImage> pImage;
 		if (node.Proxy)
 		{
 			pImage = node.Proxy->Get();
@@ -189,7 +189,7 @@ namespace mu
 		if (pImage->IsReference())
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->type = OP_TYPE::IM_REFERENCE;
+			ReferenceOp->type = EOpType::IM_REFERENCE;
 			ReferenceOp->ID = pImage->GetReferencedTexture();
 			ReferenceOp->bForceLoad = pImage->IsForceLoad();
 			ReferenceOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
@@ -206,7 +206,7 @@ namespace mu
 		else
 		{
 			Ptr<ASTOpConstantResource> op = new ASTOpConstantResource();
-			op->Type = OP_TYPE::IM_CONSTANT;
+			op->Type = EOpType::IM_CONSTANT;
 			op->SetValue(pImage, CompilerOptions->OptimisationOptions.DiskCacheContext);
 			op->SourceDataDescriptor = InNode->SourceDataDescriptor;
 			Result.op = op;
@@ -281,19 +281,19 @@ namespace mu
         if ( !it )
         {
             op = new ASTOpParameter();
-            op->type = OP_TYPE::IM_PARAMETER;
+            op->type = EOpType::IM_PARAMETER;
 
-			op->parameter.m_name = node.m_name;
-        	const TCHAR* CStr = ToCStr(node.m_uid);
-        	op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-        	op->parameter.m_type = EParameterType::Image;
-        	op->parameter.m_defaultValue.Set<FParamImageType>(node.m_defaultValue);
+			op->parameter.Name = node.Name;
+        	const TCHAR* CStr = ToCStr(node.UID);
+        	op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+        	op->parameter.Type = EParameterType::Image;
+        	op->parameter.DefaultValue.Set<FParamImageType>(node.DefaultValue);
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
@@ -317,7 +317,7 @@ namespace mu
 
         Ptr<ASTOpImageLayer> op = new ASTOpImageLayer();
 
-        op->blendType = node.m_type;
+        op->blendType = node.Type;
 
         // Base image
         Ptr<ASTOp> base;
@@ -393,7 +393,7 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayerColour);
 
         Ptr<ASTOpImageLayerColor> op = new ASTOpImageLayerColor();
-		op->blendType = node.m_type;
+		op->blendType = node.Type;
 
         // Base image
         Ptr<ASTOp> base;
@@ -463,7 +463,7 @@ namespace mu
 
         Ptr<ASTOpImageMultiLayer> op = new ASTOpImageMultiLayer();
 
-		op->blendType = node.m_type;
+		op->blendType = node.Type;
 
         // Base image
         Ptr<ASTOp> base;
@@ -697,7 +697,7 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageInterpolate);
 
         Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_INTERPOLATE;
+        op->op.type = EOpType::IM_INTERPOLATE;
 
         // Factor
         if ( Node* pFactor = node.m_pFactor.get() )
@@ -911,7 +911,7 @@ namespace mu
 		const NodeImageSaturate::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_SATURATE;
+        op->op.type = EOpType::IM_SATURATE;
 
 
         // Source image
@@ -954,7 +954,7 @@ namespace mu
 		const NodeImageLuminance::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_LUMINANCE;
+        op->op.type = EOpType::IM_LUMINANCE;
 
         // Source image
         Ptr<ASTOp> base;
@@ -982,7 +982,7 @@ namespace mu
 		const NodeImageColourMap::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_COLOURMAP;
+        op->op.type = EOpType::IM_COLOURMAP;
 
         // Base image
         Ptr<ASTOp> base ;
@@ -1050,7 +1050,7 @@ namespace mu
 		const NodeImageGradient::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_GRADIENT;
+        op->op.type = EOpType::IM_GRADIENT;
 
         // First colour
         Ptr<ASTOp> colour0 = 0;
@@ -1091,7 +1091,7 @@ namespace mu
 		const NodeImageBinarise::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_BINARISE;
+        op->op.type = EOpType::IM_BINARISE;
 
         // A image
         Ptr<ASTOp> a;
@@ -1162,7 +1162,7 @@ namespace mu
         if ( node.m_relative )
         {
             Ptr<ASTOpFixed> op = new ASTOpFixed();
-            op->op.type = OP_TYPE::IM_RESIZEREL;
+            op->op.type = EOpType::IM_RESIZEREL;
             op->op.args.ImageResizeRel.factor[0] = node.m_sizeX;
             op->op.args.ImageResizeRel.factor[1] = node.m_sizeY;
             op->SetChild( op->op.args.ImageResizeRel.source, base);
@@ -1192,7 +1192,7 @@ namespace mu
 			}
 
             Ptr<ASTOpFixed> op = new ASTOpFixed();
-            op->op.type = OP_TYPE::IM_RESIZE;
+            op->op.type = EOpType::IM_RESIZE;
             op->op.args.ImageResize.size[0] = (uint16)FinalImageSize[0];
             op->op.args.ImageResize.size[1] = (uint16)FinalImageSize[1];
             op->SetChild( op->op.args.ImageResize.source, base);
@@ -1253,7 +1253,7 @@ namespace mu
 
 
         Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = OP_TYPE::IM_PLAINCOLOUR;
+        op->op.type = EOpType::IM_PLAINCOLOUR;
         op->SetChild( op->op.args.ImagePlainColour.colour, base);
 		op->op.args.ImagePlainColour.format = node.Format;
 		op->op.args.ImagePlainColour.size[0] = FinalImageSize[0];
@@ -1271,7 +1271,7 @@ namespace mu
 
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageSwitch);
 
-        if (node.m_options.Num() == 0)
+        if (node.Options.Num() == 0)
 		{
 			// No options in the switch!
             Ptr<ASTOp> missingOp = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
@@ -1280,7 +1280,7 @@ namespace mu
 		}
 
         Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-        op->type = OP_TYPE::IM_SWITCH;
+        op->type = EOpType::IM_SWITCH;
 
 		// Variable value
 		if ( node.m_pParameter )
@@ -1294,14 +1294,14 @@ namespace mu
 		}
 
 		// Options
-        for ( std::size_t t=0; t< node.m_options.Num(); ++t )
+        for ( std::size_t t=0; t< node.Options.Num(); ++t )
         {
             Ptr<ASTOp> branch;
 
-            if (node.m_options[t])
+            if (node.Options[t])
             {
 				FImageGenerationResult BaseResult;
-				GenerateImage(Options, BaseResult, node.m_options[t]);
+				GenerateImage(Options, BaseResult, node.Options[t]);
 				branch = BaseResult.op;
 			}
             else
@@ -1329,7 +1329,7 @@ namespace mu
         //if (desc.m_size[0]!=0 && desc.m_size[1]!=0)
         //{
         //    Ptr<ASTOpFixed> sop = new ASTOpFixed();
-        //    sop->op.type = OP_TYPE::IM_RESIZE;
+        //    sop->op.type = EOpType::IM_RESIZE;
         //    sop->op.args.ImageResize.size[0] = desc.m_size[0];
         //    sop->op.args.ImageResize.size[1] = desc.m_size[1];
         //    sop->SetChild( sop->op.args.ImageResize.source, switchAt );
@@ -1338,7 +1338,7 @@ namespace mu
 
         //{
         //    Ptr<ASTOpFixed> fop = new ASTOpFixed();
-        //    fop->op.type = OP_TYPE::IM_PIXELFORMAT;
+        //    fop->op.type = EOpType::IM_PIXELFORMAT;
         //    fop->op.args.ImagePixelFormat.format = desc.m_format;
         //    fop->SetChild( fop->op.args.ImagePixelFormat.source, switchAt );
         //    switchAt = fop;
@@ -1354,12 +1354,12 @@ namespace mu
 		const NodeImageConditional::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpConditional> op = new ASTOpConditional();
-        op->type = OP_TYPE::IM_CONDITIONAL;
+        op->type = EOpType::IM_CONDITIONAL;
 
         // Condition
-        if ( node.m_parameter )
+        if ( node.Parameter )
         {
-            op->condition = Generate_Generic( node.m_parameter.get(), Options);
+            op->condition = Generate_Generic( node.Parameter.get(), Options);
         }
         else
         {
@@ -1390,7 +1390,7 @@ namespace mu
         // Mesh project operation
         //------------------------------
         Ptr<ASTOpFixed> ProjectOp = new ASTOpFixed();
-		ProjectOp->op.type = OP_TYPE::ME_PROJECT;
+		ProjectOp->op.type = EOpType::ME_PROJECT;
 
         Ptr<ASTOp> LastMeshOp = ProjectOp;
 
@@ -1431,7 +1431,7 @@ namespace mu
 			GenerateMesh( MeshOptions, MeshResult, node.m_pMesh );
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			
-			Ptr<const Layout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(node.m_layout) ? MeshResult.GeneratedLayouts[node.m_layout].Layout : nullptr;
+			TSharedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(node.m_layout) ? MeshResult.GeneratedLayouts[node.m_layout].Layout : nullptr;
 			if (Layout && Layout->Blocks.IsValidIndex(LayoutBlockIndex))
 			{
 				GeneratedLayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
@@ -1459,10 +1459,10 @@ namespace mu
                 // For wrapping projector we need the entire mesh. The actual project operation
                 // will remove the faces that are not in the layout block we are generating.
                 Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-                cop->Type = OP_TYPE::ME_CONSTANT;
+                cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
-				Ptr<Mesh> FormatMeshResult = new Mesh();
-				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.get(), node.m_layout);
+				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.Get(), node.m_layout);
 
                 cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
 
@@ -1490,11 +1490,11 @@ namespace mu
 
                 // Reformat the mesh to a more efficient format for this operation
                 Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-                cop->Type = OP_TYPE::ME_CONSTANT;
+                cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
 
-				Ptr<Mesh> FormatMeshResult = new Mesh();
-                CreateMeshOptimisedForProjection(FormatMeshResult.get(), node.m_layout);
+				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+                CreateMeshOptimisedForProjection(FormatMeshResult.Get(), node.m_layout);
 
                 cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
 
@@ -1513,9 +1513,9 @@ namespace mu
         else
         {
             // This argument is required
-            Ptr<const Mesh> TempMesh = new Mesh();
+            TSharedPtr<const FMesh> TempMesh = MakeShared<FMesh>();
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-            cop->Type = OP_TYPE::ME_CONSTANT;
+            cop->Type = EOpType::ME_CONSTANT;
             cop->SetValue(TempMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
 			ProjectOp->SetChild(ProjectOp->op.args.MeshProject.mesh, cop );
             ErrorLog->GetPrivate()->Add( "Projector mesh not set.", ELMT_ERROR, InNode->GetMessageContext() );
@@ -1681,7 +1681,7 @@ namespace mu
 			}
 
 			Ptr<ASTOpFixed> DisplaceOp = new ASTOpFixed();
-			DisplaceOp->op.type = OP_TYPE::IM_DISPLACE;
+			DisplaceOp->op.type = EOpType::IM_DISPLACE;
 			DisplaceOp->SetChild(DisplaceOp->op.args.ImageDisplace.displacementMap, MakeGrowMapOp);
 			DisplaceOp->SetChild(DisplaceOp->op.args.ImageDisplace.source, ImageRasterOp);
 
@@ -1764,7 +1764,7 @@ namespace mu
 		const NodeImageInvert::Private& node = *InNode->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::IM_INVERT;
+		op->op.type = EOpType::IM_INVERT;
 
 		// A image
 		Ptr<ASTOp> a;
@@ -1838,7 +1838,7 @@ namespace mu
 
 
             Ptr<ASTOpConditional> conditional = new ASTOpConditional;
-            conditional->type = OP_TYPE::IM_CONDITIONAL;
+            conditional->type = EOpType::IM_CONDITIONAL;
             conditional->no = currentOp;
             conditional->yes = variationOp;
             conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
@@ -1863,7 +1863,7 @@ namespace mu
         if ( desc.m_size[0] != 0 && desc.m_size[1] != 0 )
         {
             Ptr<ASTOpFixed> sop = new ASTOpFixed();
-            sop->op.type = OP_TYPE::IM_RESIZE;
+            sop->op.type = EOpType::IM_RESIZE;
             sop->op.args.ImageResize.size[0] = desc.m_size[0];
             sop->op.args.ImageResize.size[1] = desc.m_size[1];
             sop->SetChild( sop->op.args.ImageResize.source, currentOp );
@@ -1886,13 +1886,13 @@ namespace mu
 	{
 		const NodeImageTable& node = *InNode;
 
-		Result.op = GenerateTableSwitch<NodeImageTable, ETableColumnType::Image, OP_TYPE::IM_SWITCH>(node,
+		Result.op = GenerateTableSwitch<NodeImageTable, ETableColumnType::Image, EOpType::IM_SWITCH>(node,
 			[this, InNode, Options](const NodeImageTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
 			{
 				const FTableValue& CellData = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				Ptr<const Image> pImage = nullptr;
+				TSharedPtr<const FImage> pImage = nullptr;
 
-				if (Ptr<ResourceProxy<Image>> pProxyImage = CellData.ProxyImage)
+				if (Ptr<TResourceProxy<FImage>> pProxyImage = CellData.ProxyImage)
 				{
 					pImage = pProxyImage->Get();
 				}
@@ -1909,7 +1909,7 @@ namespace mu
 				else
 				{
 					Ptr<NodeImageConstant> ImageConst = new NodeImageConstant();
-					ImageConst->SetValue(pImage.get());
+					ImageConst->SetValue(pImage);
 
 					// TODO: We probably want to get the data tags from the table row.
 					ImageConst->SourceDataDescriptor = InNode->SourceDataDescriptor;
@@ -1930,7 +1930,7 @@ namespace mu
 						// Use a relative resize, because at this point we may be generating a layout block and not the full image
 						float Factor = FMath::Min(MaxTextureSize / (float)(pImage->GetSizeX()), MaxTextureSize / (float)(pImage->GetSizeY()));
 						Ptr<ASTOpFixed> op = new ASTOpFixed();
-						op->op.type = OP_TYPE::IM_RESIZEREL;
+						op->op.type = EOpType::IM_RESIZEREL;
 						op->op.args.ImageResizeRel.factor[0] = Factor;
 						op->op.args.ImageResizeRel.factor[1] = Factor;
 						op->SetChild(op->op.args.ImageResizeRel.source, ImageOp);
@@ -1943,7 +1943,7 @@ namespace mu
 	}
 
 
-	Ptr<Image> CodeGenerator::GenerateMissingImage(EImageFormat Format)
+	TSharedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
 	{
 		// Create the image node if it hasn't been created yet.
 		if (!MissingImage[SIZE_T(Format)])
@@ -1951,7 +1951,7 @@ namespace mu
 			// Make a checkered debug image
 			const FImageSize Size(16, 16);
 
-			Ptr<Image> GeneratedImage = new Image(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
+			TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
 
 			switch (Format)
 			{
@@ -2030,7 +2030,7 @@ namespace mu
 			MissingImage[(SIZE_T)Format] = GeneratedImage;
 		}
 
-		return MissingImage[(SIZE_T)Format].get();
+		return MissingImage[(SIZE_T)Format];
 	}
 
 
@@ -2041,10 +2041,10 @@ namespace mu
 		ErrorLog->GetPrivate()->Add( Msg, ELMT_ERROR, errorContext );
 
 		// Make a checkered debug image
-		Ptr<Image> GeneratedImage = GenerateMissingImage( format );
+		TSharedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
 
 		Ptr<NodeImageConstant> pNode = new NodeImageConstant();
-		pNode->SetValue(GeneratedImage.get());
+		pNode->SetValue(GeneratedImage);
 
 		FImageGenerationResult Result;
 		GenerateImage(Options, Result, pNode);
@@ -2122,7 +2122,7 @@ namespace mu
 			if (UE::Math::TIntVector2<int32>(at->GetImageDesc().m_size) != size)
 			{
 				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = OP_TYPE::IM_RESIZE;
+				op->op.type = EOpType::IM_RESIZE;
 				op->SetChild(op->op.args.ImageResize.source, at);
 				op->op.args.ImageResize.size[0] = size[0];
 				op->op.args.ImageResize.size[1] = size[1];

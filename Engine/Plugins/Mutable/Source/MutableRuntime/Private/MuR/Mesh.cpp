@@ -19,19 +19,19 @@ MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EShapeBindingMethod);
 MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EVertexColorUsage);
 
 
-void Mesh::Serialise(const Mesh* MeshPtr, OutputArchive& Arch)
+void FMesh::Serialise(const FMesh* MeshPtr, FOutputArchive& Arch)
 {
     //MeshPtr->m_pD->CheckIntegrity();
     Arch << *MeshPtr;
 }
 
 
-Ptr<Mesh> Mesh::StaticUnserialise(InputArchive& Arch)
+TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 {
     MUTABLE_CPUPROFILER_SCOPE(MeshUnserialise)
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-    Ptr<Mesh> Result = new Mesh();
+    TSharedPtr<FMesh> Result = MakeShared<FMesh>();
     Arch >> *Result;
 
     //Result->m_pD->CheckIntegrity();
@@ -40,9 +40,9 @@ Ptr<Mesh> Mesh::StaticUnserialise(InputArchive& Arch)
 }
 
 
-Ptr<Mesh> Mesh::CreateAsReference(uint32 ID,  bool bForceLoad)
+TSharedPtr<FMesh> FMesh::CreateAsReference(uint32 ID,  bool bForceLoad)
 {
-	Ptr<Mesh> Result = new Mesh;
+	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
 	Result->ReferenceID = ID;
 
 	EnumAddFlags(Result->Flags, EMeshFlags::IsResourceReference);
@@ -55,31 +55,31 @@ Ptr<Mesh> Mesh::CreateAsReference(uint32 ID,  bool bForceLoad)
 }
 
 
-bool Mesh::IsReference() const
+bool FMesh::IsReference() const
 {
 	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceReference);
 }
 
 
-bool Mesh::IsForceLoad() const
+bool FMesh::IsForceLoad() const
 {
 	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceForceLoad);
 }
 
 
-uint32 Mesh::GetReferencedMesh() const
+uint32 FMesh::GetReferencedMesh() const
 {
 	ensure(IsReference());
 	return ReferenceID;
 }
 
 
-Ptr<Mesh> Mesh::Clone() const
+TSharedPtr<FMesh> FMesh::Clone() const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-    Ptr<Mesh> Result = new Mesh();
+    TSharedPtr<FMesh> Result = MakeShared<FMesh>();
 
     Result->InternalId = InternalId;
 	Result->Flags = Flags;
@@ -118,12 +118,12 @@ Ptr<Mesh> Mesh::Clone() const
 }
 
 
-Ptr<Mesh> Mesh::Clone(EMeshCopyFlags InFlags) const
+TSharedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-	Ptr<Mesh> Result = new Mesh();
+	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
 
     Result->InternalId = InternalId;
 	Result->MeshIDPrefix = MeshIDPrefix;
@@ -209,7 +209,7 @@ Ptr<Mesh> Mesh::Clone(EMeshCopyFlags InFlags) const
 }
 
 
-void Mesh::CopyFrom(const Mesh& From, EMeshCopyFlags InFlags)
+void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 {
     //MUTABLE_CPUPROFILER_SCOPE(CopyFrom);
 
@@ -297,31 +297,31 @@ void Mesh::CopyFrom(const Mesh& From, EMeshCopyFlags InFlags)
 }
 
 
-uint32 Mesh::GetId() const
+uint32 FMesh::GetId() const
 {
     return InternalId;
 }
 
 
-int Mesh::GetVertexCount() const
+int FMesh::GetVertexCount() const
 {
     return GetVertexBuffers().GetElementCount();
 }
 
 
-FMeshBufferSet& Mesh::GetVertexBuffers()
+FMeshBufferSet& FMesh::GetVertexBuffers()
 {
     return VertexBuffers;
 }
 
 
-const FMeshBufferSet& Mesh::GetVertexBuffers() const
+const FMeshBufferSet& FMesh::GetVertexBuffers() const
 {
     return VertexBuffers;
 }
 
 
-bool Mesh::AreVertexIdsImplicit() const
+bool FMesh::AreVertexIdsImplicit() const
 {
 	// Is there a buffer for vertex ids?
 	int32 BufferIndex = -1;
@@ -332,7 +332,7 @@ bool Mesh::AreVertexIdsImplicit() const
 }
 
 
-bool Mesh::AreVertexIdsExplicit() const
+bool FMesh::AreVertexIdsExplicit() const
 {
 	// Is there a buffer for vertex ids?
 	int32 BufferIndex = -1;
@@ -352,7 +352,7 @@ bool Mesh::AreVertexIdsExplicit() const
 }
 
 
-void Mesh::MakeVertexIdsRelative()
+void FMesh::MakeVertexIdsRelative()
 {
 	check(AreVertexIdsImplicit());
 
@@ -374,7 +374,7 @@ void Mesh::MakeVertexIdsRelative()
 }
 
 
-void Mesh::MakeIdsExplicit()
+void FMesh::MakeIdsExplicit()
 {
 	MUTABLE_CPUPROFILER_SCOPE(Mesh_MakeIdsExplicit);
 
@@ -438,37 +438,37 @@ void Mesh::MakeIdsExplicit()
 }
 
 
-mu::Ptr<const Skeleton> Mesh::GetSkeleton() const
+TSharedPtr<const FSkeleton> FMesh::GetSkeleton() const
 {
     return Skeleton;
 }
 
 
-void Mesh::SetSkeleton(Ptr<const mu::Skeleton> InSkeleton)
+void FMesh::SetSkeleton(TSharedPtr<const FSkeleton> InSkeleton)
 {
     Skeleton = InSkeleton;
 }
 
 
-mu::Ptr<const PhysicsBody> Mesh::GetPhysicsBody() const
+TSharedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 {
     return PhysicsBody;
 }
 
 
-void Mesh::SetPhysicsBody(Ptr<const mu::PhysicsBody> InPhysicsBody)
+void FMesh::SetPhysicsBody(TSharedPtr<const FPhysicsBody> InPhysicsBody)
 {
     PhysicsBody = InPhysicsBody;
 }
 
 
-int32 Mesh::AddAdditionalPhysicsBody(Ptr<const mu::PhysicsBody> Body)
+int32 FMesh::AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody> Body)
 {
 	return AdditionalPhysicsBodies.Add(Body);
 }
 
 
-Ptr<const PhysicsBody> Mesh::GetAdditionalPhysicsBody(int32 Index) const
+TSharedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
 {
 	check(AdditionalPhysicsBodies.IsValidIndex(Index));
 
@@ -476,37 +476,37 @@ Ptr<const PhysicsBody> Mesh::GetAdditionalPhysicsBody(int32 Index) const
 }
 
 
-int32 Mesh::GetFaceCount() const
+int32 FMesh::GetFaceCount() const
 {
     return GetIndexBuffers().GetElementCount() / 3;
 }
 
 
-int32 Mesh::GetIndexCount() const
+int32 FMesh::GetIndexCount() const
 {
     return GetIndexBuffers().GetElementCount();
 }
 
 
-FMeshBufferSet& Mesh::GetIndexBuffers()
+FMeshBufferSet& FMesh::GetIndexBuffers()
 {
     return IndexBuffers;
 }
 
 
-const FMeshBufferSet& Mesh::GetIndexBuffers() const
+const FMeshBufferSet& FMesh::GetIndexBuffers() const
 {
     return IndexBuffers;
 }
 
 
-int32 Mesh::GetSurfaceCount() const
+int32 FMesh::GetSurfaceCount() const
 {
     return Surfaces.Num();
 }
 
 
-void Mesh::GetSurface(
+void FMesh::GetSurface(
 		int32 SurfaceIndex,
         int32& OutFirstVertex, int32& OutVertexCount,
     	int32& OutFirstIndex, int32& OutIndexCount,
@@ -558,7 +558,7 @@ void Mesh::GetSurface(
 }
 
 
-uint32 Mesh::GetSurfaceId(int32 SurfaceIndex) const
+uint32 FMesh::GetSurfaceId(int32 SurfaceIndex) const
 {
     if (SurfaceIndex >= 0 && SurfaceIndex < Surfaces.Num())
     {
@@ -570,28 +570,28 @@ uint32 Mesh::GetSurfaceId(int32 SurfaceIndex) const
 }
 
 
-void Mesh::AddLayout(Ptr<const Layout> InLayout)
+void FMesh::AddLayout(TSharedPtr<const FLayout> InLayout)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
     Layouts.Add(InLayout);
 }
 
 
-int32 Mesh::GetLayoutCount() const
+int32 FMesh::GetLayoutCount() const
 {
     return Layouts.Num();
 }
 
 
-const Layout* Mesh::GetLayout(int32 LayoutIndex) const
+TSharedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 
-    return Layouts[LayoutIndex].get();
+    return Layouts[LayoutIndex];
 }
 
 
-void Mesh::SetLayout(int32 LayoutIndex, Ptr<const Layout> InLayout)
+void FMesh::SetLayout(int32 LayoutIndex, TSharedPtr<const FLayout> InLayout)
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 
@@ -599,20 +599,20 @@ void Mesh::SetLayout(int32 LayoutIndex, Ptr<const Layout> InLayout)
 }
 
 
-int32 Mesh::GetTagCount() const
+int32 FMesh::GetTagCount() const
 {
     return Tags.Num();
 }
 
 
-void Mesh::SetTagCount(int32 Count)
+void FMesh::SetTagCount(int32 Count)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
     Tags.SetNum(Count);
 }
 
 
-const FString& Mesh::GetTag(int32 TagIndex) const
+const FString& FMesh::GetTag(int32 TagIndex) const
 {
     check(Tags.IsValidIndex(TagIndex));
 
@@ -628,7 +628,7 @@ const FString& Mesh::GetTag(int32 TagIndex) const
 }
 
 
-void Mesh::SetTag(int32 TagIndex, const FString& Name)
+void FMesh::SetTag(int32 TagIndex, const FString& Name)
 {
     check(Tags.IsValidIndex(TagIndex));
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -640,38 +640,38 @@ void Mesh::SetTag(int32 TagIndex, const FString& Name)
 }
 
 
-void Mesh::AddStreamedResource(uint64 ResourceId)
+void FMesh::AddStreamedResource(uint64 ResourceId)
 {
 	StreamedResources.AddUnique(ResourceId);
 }
 
 
-const TArray<uint64>& Mesh::GetStreamedResources() const
+const TArray<uint64>& FMesh::GetStreamedResources() const
 {
 	return StreamedResources;
 }
 
 
-int32 Mesh::FindBonePose(const FBoneName& BoneId) const
+int32 FMesh::FindBonePose(const FBoneName& BoneId) const
 {
 	return BonePoses.IndexOfByPredicate([BoneId](const FBonePose& Pose) { return Pose.BoneId == BoneId; });
 }
 
 
-void mu::Mesh::SetBonePoseCount(int32 count)
+void mu::FMesh::SetBonePoseCount(int32 count)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 	BonePoses.SetNum(count);
 }
 
 
-int32 mu::Mesh::GetBonePoseCount() const
+int32 mu::FMesh::GetBonePoseCount() const
 {
 	return BonePoses.Num();
 }
 
 
-void mu::Mesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
+void mu::FMesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
 {
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
@@ -681,59 +681,59 @@ void mu::Mesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Tr
 }
 
 
-const FBoneName& Mesh::GetBonePoseId(int32 Index) const
+const FBoneName& FMesh::GetBonePoseId(int32 Index) const
 {
 	check(BonePoses.IsValidIndex(Index));
 	return BonePoses[Index].BoneId;
 }
 
 
-void mu::Mesh::GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const
+void mu::FMesh::GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const
 {
 	check(BoneIndex >= 0 && BoneIndex < BonePoses.Num());
 	Transform = BoneIndex > INDEX_NONE ? BonePoses[BoneIndex].BoneTransform : FTransform3f::Identity;
 }
 
 
-EBoneUsageFlags Mesh::GetBoneUsageFlags(int32 BoneIndex) const
+EBoneUsageFlags FMesh::GetBoneUsageFlags(int32 BoneIndex) const
 {
 	check(BoneIndex >= 0 && BoneIndex < BonePoses.Num());
 	return BoneIndex > INDEX_NONE ? BonePoses[BoneIndex].BoneUsageFlags : EBoneUsageFlags::None;
 }
 
 
-void Mesh::SetBoneMap(const TArray<FBoneName>& InBoneMap)
+void FMesh::SetBoneMap(const TArray<FBoneName>& InBoneMap)
 {
 	BoneMap = InBoneMap;
 }
 
 
-const TArray<FBoneName>& Mesh::GetBoneMap() const
+const TArray<FBoneName>& FMesh::GetBoneMap() const
 {
 	return BoneMap;
 }
 
 
-int32 Mesh::GetSkeletonIDsCount() const
+int32 FMesh::GetSkeletonIDsCount() const
 {
     return SkeletonIDs.Num();
 }
 
 
-int32 Mesh::GetSkeletonID(int32 SkeletonIndex) const
+int32 FMesh::GetSkeletonID(int32 SkeletonIndex) const
 {
 	return SkeletonIDs.IsValidIndex(SkeletonIndex) ? SkeletonIDs[SkeletonIndex] : INDEX_NONE;
 }
 
 
-void Mesh::AddSkeletonID(int32 SkeletonID)
+void FMesh::AddSkeletonID(int32 SkeletonID)
 {
 	check(SkeletonID != INDEX_NONE);
 	SkeletonIDs.AddUnique(SkeletonID);
 }
 
 
-int32 Mesh::GetDataSize() const
+int32 FMesh::GetDataSize() const
 {
 	// TODO: review if other mesh fields like additional physics assets
 	// are relevant and add them to the count.
@@ -745,7 +745,7 @@ int32 Mesh::GetDataSize() const
 		AdditionalBuffersSize += AdditionalBuffer.Value.GetDataSize();
 	}
 
-	return sizeof(Mesh)
+	return sizeof(FMesh)
 		+ IndexBuffers.GetDataSize()
 		+ VertexBuffers.GetDataSize()
 		+ BonePoses.Num() * sizeof(FBonePose)
@@ -753,7 +753,7 @@ int32 Mesh::GetDataSize() const
 }
 
 
-bool Mesh::HasCompatibleFormat(const Mesh* Other) const
+bool FMesh::HasCompatibleFormat(const FMesh* Other) const
 {
     bool bCompatible = true;
 
@@ -798,7 +798,7 @@ bool Mesh::HasCompatibleFormat(const Mesh* Other) const
 }
 
 
-UE::Math::TIntVector3<uint32> Mesh::GetFaceVertexIndices(int32 FaceIndex) const
+UE::Math::TIntVector3<uint32> FMesh::GetFaceVertexIndices(int32 FaceIndex) const
 {
 	UE::Math::TIntVector3<uint32> Result;
 
@@ -818,7 +818,7 @@ UE::Math::TIntVector3<uint32> Mesh::GetFaceVertexIndices(int32 FaceIndex) const
 }
 
 
-bool Mesh::FVertexMatchMap::DoMatch(int32 Vertex, int32 OtherVertex) const
+bool FMesh::FVertexMatchMap::DoMatch(int32 Vertex, int32 OtherVertex) const
 {
 	if (Vertex >= 0 && Vertex < FirstMatch.Num())
 	{
@@ -843,7 +843,7 @@ bool Mesh::FVertexMatchMap::DoMatch(int32 Vertex, int32 OtherVertex) const
 }
 
 
-void Mesh::GetVertexMap(const Mesh& Other, FVertexMatchMap& VertexMap, float Tolerance) const
+void FMesh::GetVertexMap(const FMesh& Other, FVertexMatchMap& VertexMap, float Tolerance) const
 {
     int32 VertexCount = VertexBuffers.GetElementCount();
     VertexMap.FirstMatch.SetNum(VertexCount);
@@ -944,7 +944,7 @@ void Mesh::GetVertexMap(const Mesh& Other, FVertexMatchMap& VertexMap, float Tol
 }
 
 
-void Mesh::EnsureSurfaceData()
+void FMesh::EnsureSurfaceData()
 {
 	if (!Surfaces.Num() && VertexBuffers.GetElementCount())
 	{
@@ -961,7 +961,7 @@ void Mesh::EnsureSurfaceData()
 }
 
 
-void Mesh::ResetBufferIndices()
+void FMesh::ResetBufferIndices()
 {
 	VertexBuffers.ResetBufferIndices();
 	IndexBuffers.ResetBufferIndices();
@@ -970,7 +970,7 @@ void Mesh::ResetBufferIndices()
 MUTABLE_IMPLEMENT_POD_SERIALISABLE(FSurfaceSubMesh);
 MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 
-void FMeshSurface::Serialise(OutputArchive& Arch) const
+void FMeshSurface::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SubMeshes;
 
@@ -980,7 +980,7 @@ void FMeshSurface::Serialise(OutputArchive& Arch) const
 }
 
 
-void FMeshSurface::Unserialise(InputArchive& Arch)
+void FMeshSurface::Unserialise(FInputArchive& Arch)
 {
 	Arch >> SubMeshes;
 
@@ -990,7 +990,7 @@ void FMeshSurface::Unserialise(InputArchive& Arch)
 }
 
 
-void Mesh::FBonePose::Serialise(OutputArchive& Arch) const
+void FMesh::FBonePose::Serialise(FOutputArchive& Arch) const
 {
 	Arch << BoneId;
 	Arch << BoneUsageFlags;
@@ -998,7 +998,7 @@ void Mesh::FBonePose::Serialise(OutputArchive& Arch) const
 }
 
 
-void Mesh::FBonePose::Unserialise(InputArchive& Arch)
+void FMesh::FBonePose::Unserialise(FInputArchive& Arch)
 {
 	Arch >> BoneId;
 	Arch >> BoneUsageFlags;
@@ -1006,11 +1006,8 @@ void Mesh::FBonePose::Unserialise(InputArchive& Arch)
 }
 
 
-void Mesh::Serialise(OutputArchive& Arch) const
+void FMesh::Serialise(FOutputArchive& Arch) const
 {
-	uint32 Version = 23;
-	Arch << Version;
-
 	Arch << IndexBuffers;
 	Arch << VertexBuffers;
 	Arch << AdditionalBuffers;
@@ -1037,12 +1034,8 @@ void Mesh::Serialise(OutputArchive& Arch) const
 }
 
 
-void Mesh::Unserialise(InputArchive& Arch)
+void FMesh::Unserialise(FInputArchive& Arch)
 {
-	uint32 Version;
-	Arch >> Version;
-	check(Version == 23);
-
 	Arch >> IndexBuffers;
 	Arch >> VertexBuffers;
 	Arch >> AdditionalBuffers;
@@ -1072,7 +1065,7 @@ void Mesh::Unserialise(InputArchive& Arch)
 }
 
 
-bool Mesh::IsSimilar(const Mesh& Other, bool bCompareLayouts) const
+bool FMesh::IsSimilar(const FMesh& Other, bool bCompareLayouts) const
 {
 	// Some meshes are just vertex indices (masks) we don't consider them for similarity,
 	// because the kind of vertex channel data they store is the kind that is ignored.
@@ -1137,7 +1130,7 @@ bool Mesh::IsSimilar(const Mesh& Other, bool bCompareLayouts) const
 }
 
 
-void Mesh::CheckIntegrity() const
+void FMesh::CheckIntegrity() const
 {
 #ifdef MUTABLE_DEBUG
 
@@ -1301,7 +1294,7 @@ void Mesh::CheckIntegrity() const
 }
 
 
-static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
+static bool StaticMeshFormatIdentify_Project(const FMesh* InMesh)
 {
     // This format is used internally for the mesh project
     bool bResult = true;
@@ -1370,7 +1363,7 @@ static bool StaticMeshFormatIdentify_Project(const Mesh* InMesh)
 }
 
 
-static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
+static bool StaticMeshFormatIdentify_ProjectWrapping(const FMesh* InMesh)
 {
     // This format is used internally for the mesh project
     bool bResult = true;
@@ -1453,7 +1446,7 @@ static bool StaticMeshFormatIdentify_ProjectWrapping(const Mesh* InMesh)
 }
 
 
-void Mesh::ResetStaticFormatFlags() const
+void FMesh::ResetStaticFormatFlags() const
 {
 	EnumRemoveFlags(Flags, EMeshFlags::ProjectFormat);
 	EnumRemoveFlags(Flags, EMeshFlags::ProjectWrappingFormat);
@@ -1545,7 +1538,7 @@ namespace
 }
 
 
-void Mesh::Log( FString& out, int32 BufferElementLimit)
+void FMesh::Log( FString& out, int32 BufferElementLimit)
 {
     out += "Mesh:\n";
 

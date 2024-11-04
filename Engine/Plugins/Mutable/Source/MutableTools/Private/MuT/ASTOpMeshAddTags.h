@@ -30,7 +30,7 @@ namespace mu
 		virtual ~ASTOpMeshAddTags() override;
 
 		// ASTOp interface
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::ME_ADDTAGS; }
+		virtual EOpType GetOpType() const override { return EOpType::ME_ADDTAGS; }
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;

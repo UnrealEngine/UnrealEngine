@@ -36,7 +36,7 @@ namespace mu
 		FVector3f* OutScale,
 		float* OutProjectionAngle ) const
 	{
-        if (OutType) *OutType = m_pD->m_type;
+        if (OutType) *OutType = m_pD->Type;
 
         if (OutPos) *OutPos = m_pD->m_position;
         if (OutDir) *OutDir = m_pD->m_direction;
@@ -50,7 +50,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
     void NodeProjectorConstant::SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle )
 	{
-        m_pD->m_type = type;
+        m_pD->Type = type;
 		m_pD->m_position = pos;
 		m_pD->m_direction = dir;
 		m_pD->m_up = up;

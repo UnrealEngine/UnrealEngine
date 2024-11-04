@@ -68,11 +68,11 @@ class Node;
 		Ptr<ASTOpConstantExtensionData> Op = new ASTOpConstantExtensionData();
 		OutResult.Op = Op;
 
-		ExtensionDataPtrConst Data = Constant->Value;
+		TSharedPtr<const FExtensionData> Data = Constant->Value;
 		if (!Data)
 		{
 			// Data can't be null, so make an empty one
-			Data = new ExtensionData();
+			Data = MakeShared<FExtensionData>();
 			
 			// Log an error message
 			ErrorLog->GetPrivate()->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());
@@ -94,7 +94,7 @@ class Node;
 		}
 
 		Ptr<ASTOpSwitch> Op = new ASTOpSwitch;
-		Op->type = OP_TYPE::ED_SWITCH;
+		Op->type = EOpType::ED_SWITCH;
 
 		// Variable name
 		if (Switch->Parameter)
@@ -176,7 +176,7 @@ class Node;
 			}
 
 			Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
-			Conditional->type = OP_TYPE::ED_CONDITIONAL;
+			Conditional->type = EOpType::ED_CONDITIONAL;
 			Conditional->no = CurrentOp;
 			Conditional->yes = VariationOp;
 			Conditional->condition = FirstPass.Tags[TagIndex].GenericCondition;

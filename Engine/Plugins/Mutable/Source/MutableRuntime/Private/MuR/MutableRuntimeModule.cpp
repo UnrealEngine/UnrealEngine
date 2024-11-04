@@ -2,27 +2,41 @@
 
 #include "MuR/MutableRuntimeModule.h"
 
-#include "HAL/UnrealMemory.h"
-#include "Logging/LogMacros.h"
-#include "Misc/AssertionMacros.h"
 #include "Modules/ModuleManager.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Platform.h"
+#include "MuR/BlockCompression/Miro/Miro.h"
 
 IMPLEMENT_MODULE(FMutableRuntimeModule, MutableRuntime);
 
 DEFINE_LOG_CATEGORY(LogMutableCore);
 
+namespace
+{
+	static int32 SInitialized = 0;
+	static int32 SFinalized = 0;
+}
+
 
 void FMutableRuntimeModule::StartupModule()
 {
-	mu::Initialize();
+	if (!SInitialized)
+	{
+		SInitialized = 1;
+		SFinalized = 0;
+
+		miro::initialize();
+	}
 }
 
 
 void FMutableRuntimeModule::ShutdownModule()
 {
-	// Finalize the mutable runtime in this module
-	mu::Finalize();
+	if (SInitialized && !SFinalized)
+	{
+		miro::finalize();
+
+		SFinalized = 1;
+		SInitialized = 0;
+	}
 }
 

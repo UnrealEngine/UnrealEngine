@@ -26,7 +26,7 @@ struct FProgram;
 
 	public:
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::PR_CONSTANT; }
+		EOpType GetOpType() const override { return EOpType::PR_CONSTANT; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

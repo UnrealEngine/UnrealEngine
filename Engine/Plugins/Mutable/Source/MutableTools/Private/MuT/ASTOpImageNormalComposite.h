@@ -27,7 +27,7 @@ struct FProgram;
 		ASTOpImageNormalComposite(const ASTOpImageNormalComposite&) = delete;
 		~ASTOpImageNormalComposite();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::IM_NORMALCOMPOSITE; }
+		EOpType GetOpType() const override { return EOpType::IM_NORMALCOMPOSITE; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

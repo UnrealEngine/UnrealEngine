@@ -77,14 +77,14 @@ namespace mu
     {
         Ptr<ASTOp> at;
 
-        OP_TYPE type = GetOpType();
+        EOpType type = GetOpType();
         switch ( type )
         {
 
-        case OP_TYPE::BO_NOT:
+        case EOpType::BO_NOT:
         {
 			Ptr<ASTOp> sourceAt = children[op.args.BoolNot.source].child();
-            if  ( sourceAt->GetOpType() == OP_TYPE::BO_CONSTANT )
+            if  ( sourceAt->GetOpType() == EOpType::BO_CONSTANT )
             {
                 Ptr<ASTOpConstantBool> newAt = new ASTOpConstantBool();
                 newAt->value = !newAt->value;
@@ -93,7 +93,7 @@ namespace mu
             break;
         }
 
-        case OP_TYPE::BO_AND:
+        case EOpType::BO_AND:
         {
             bool changed = false;
 			Ptr<ASTOp> aAt = children[op.args.BoolBinary.a].child();
@@ -108,7 +108,7 @@ namespace mu
                 at = aAt;
                 changed = true;
             }
-            else if ( aAt->GetOpType() == OP_TYPE::BO_CONSTANT )
+            else if ( aAt->GetOpType() == EOpType::BO_CONSTANT )
             {
                 if (static_cast<const ASTOpConstantBool*>(aAt.get())->value)
                 {
@@ -121,7 +121,7 @@ namespace mu
                     changed = true;
                 }
             }
-            else if ( bAt->GetOpType() == OP_TYPE::BO_CONSTANT )
+            else if ( bAt->GetOpType() == EOpType::BO_CONSTANT )
             {
                 if (static_cast<const ASTOpConstantBool*>(bAt.get())->value)
                 {
@@ -175,7 +175,7 @@ namespace mu
             break;
         }
 
-        case OP_TYPE::BO_OR:
+        case EOpType::BO_OR:
         {
             bool changed = false;
 			Ptr<ASTOp> aAt = children[op.args.BoolBinary.a].child();
@@ -190,7 +190,7 @@ namespace mu
                 at = aAt;
                 changed = true;
             }
-            else if ( aAt->GetOpType() == OP_TYPE::BO_CONSTANT )
+            else if ( aAt->GetOpType() == EOpType::BO_CONSTANT )
             {
                 if (static_cast<const ASTOpConstantBool*>(aAt.get())->value)
                 {
@@ -203,7 +203,7 @@ namespace mu
                     changed = true;
                 }
             }
-            else if ( bAt->GetOpType() == OP_TYPE::BO_CONSTANT )
+            else if ( bAt->GetOpType() == EOpType::BO_CONSTANT )
             {
                 if (static_cast<const ASTOpConstantBool*>(bAt.get())->value)
                 {
@@ -258,7 +258,7 @@ namespace mu
             break;
         }
 
-		case OP_TYPE::CO_SWIZZLE:
+		case EOpType::CO_SWIZZLE:
 		{
 			// Optimizations that can be applied per-channel
 			{
@@ -276,7 +276,7 @@ namespace mu
 					{
 
 						// Swizzle + swizzle = swizzle
-					case OP_TYPE::CO_SWIZZLE:
+					case EOpType::CO_SWIZZLE:
 					{
 						if (!NewAt)
 						{
@@ -304,7 +304,7 @@ namespace mu
 			{
 				// Optimizations that depend on all channels.
 				bool bAllChannelsSameType = true;
-				OP_TYPE AllChannelsType = OP_TYPE::NONE;
+				EOpType AllChannelsType = EOpType::NONE;
 				for (int32 ChannelIndex = 0; ChannelIndex < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++ChannelIndex)
 				{
 					Ptr<ASTOp> Candidate = children[op.args.ColourSwizzle.sources[ChannelIndex]].child();
@@ -328,12 +328,12 @@ namespace mu
 				{
 					switch (AllChannelsType)
 					{
-					case OP_TYPE::CO_FROMSCALARS:
+					case EOpType::CO_FROMSCALARS:
 					{
 						// We can remove the swizzle and replace it with a new FromScalars actually swizzling the inputs.
 
 						Ptr<ASTOpFixed> NewAt = new ASTOpFixed();
-						NewAt->op.type = OP_TYPE::CO_FROMSCALARS;
+						NewAt->op.type = EOpType::CO_FROMSCALARS;
 
 						for (int32 ChannelIndex = 0; ChannelIndex < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++ChannelIndex)
 						{
@@ -360,17 +360,17 @@ namespace mu
 		}
 
 		//-------------------------------------------------------------------------------------
-		case OP_TYPE::IM_RESIZEREL:
+		case EOpType::IM_RESIZEREL:
 		{
 			Ptr<ASTOp> sourceAt = children[op.args.ImageResizeRel.source].child();
 
 			// The instruction can be sunk
-			OP_TYPE sourceType = sourceAt->GetOpType();
+			EOpType sourceType = sourceAt->GetOpType();
 			switch (sourceType)
 			{
 			// This is done here instead of in the OptimizeSize step to prevent removing 
 			// resize_rel too early.
-			case OP_TYPE::IM_RESIZE:
+			case EOpType::IM_RESIZE:
 			{
 				Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(sourceAt.get());
 				NewOp->op.args.ImageResize.size[0] = int16(NewOp->op.args.ImageResize.size[0] * op.args.ImageResizeRel.factor[0]);
@@ -390,22 +390,22 @@ namespace mu
 		}
 
         //-------------------------------------------------------------------------------------
-        case OP_TYPE::IM_PIXELFORMAT:
-		case OP_TYPE::IM_SWIZZLE:
-		case OP_TYPE::IM_LAYER:
+        case EOpType::IM_PIXELFORMAT:
+		case EOpType::IM_SWIZZLE:
+		case EOpType::IM_LAYER:
 		{
 			check(false); // moved to its own operation class
 			break;
 		}
 
 		//-------------------------------------------------------------------------------------
-		case OP_TYPE::ME_MASKDIFF:
+		case EOpType::ME_MASKDIFF:
 		{
 			Ptr<ASTOp> Fragment = children[op.args.MeshMaskDiff.fragment].child();
-			OP_TYPE FragmentType = Fragment->GetOpType();
+			EOpType FragmentType = Fragment->GetOpType();
 			switch (FragmentType)
 			{
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Tags in the fragment can be ignored.
 				const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(Fragment.get());
@@ -415,7 +415,7 @@ namespace mu
 				at = NewAt;
 				break;
 			}
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// Move the mask diff down all the paths
 				Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(Fragment.get());
@@ -449,13 +449,13 @@ namespace mu
 		}
 
 		//-------------------------------------------------------------------------------------
-		case OP_TYPE::ME_APPLYLAYOUT:
+		case EOpType::ME_APPLYLAYOUT:
 		{
 			Ptr<ASTOp> Base = children[op.args.MeshApplyLayout.mesh].child();
-			OP_TYPE BaseType = Base->GetOpType();
+			EOpType BaseType = Base->GetOpType();
 			switch (BaseType)
 			{
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Add the tags after layout
 				Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(Base);
@@ -524,11 +524,11 @@ namespace mu
     {
         Ptr<ASTOp> at;
 
-        OP_TYPE type = GetOpType();
+        EOpType type = GetOpType();
         switch ( type )
         {
 
-        case OP_TYPE::ME_PROJECT:
+        case EOpType::ME_PROJECT:
         {
             auto sourceAt = children[op.args.MeshProject.mesh].child();
             if (!sourceAt) { break; }
@@ -536,13 +536,13 @@ namespace mu
             auto projectorAt = children[op.args.MeshProject.projector].child();
             if (!projectorAt) { break; }
 
-            OP_TYPE sourceType = sourceAt->GetOpType();
+            EOpType sourceType = sourceAt->GetOpType();
             switch ( sourceType )
             {
 
-            case OP_TYPE::ME_CONDITIONAL:
+            case EOpType::ME_CONDITIONAL:
             {
-                if (projectorAt->GetOpType()==OP_TYPE::PR_CONSTANT)
+                if (projectorAt->GetOpType()==EOpType::PR_CONSTANT)
                 {
                     // We move the project down the two paths
                     auto nop = mu::Clone<ASTOpConditional>(sourceAt);
@@ -560,9 +560,9 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::ME_SWITCH:
+            case EOpType::ME_SWITCH:
             {
-                if (projectorAt->GetOpType()==OP_TYPE::PR_CONSTANT)
+                if (projectorAt->GetOpType()==EOpType::PR_CONSTANT)
                 {
                     // Move the format down all the paths
                     auto nop = mu::Clone<ASTOpSwitch>(sourceAt);
@@ -590,7 +590,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Add the tags after layout
 				Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(sourceAt);
@@ -617,9 +617,9 @@ namespace mu
         //-----------------------------------------------------------------------------------------
         //-----------------------------------------------------------------------------------------
         //-----------------------------------------------------------------------------------------
-		case OP_TYPE::IM_SWIZZLE:
-		case OP_TYPE::LA_REMOVEBLOCKS:
-		case OP_TYPE::IM_RASTERMESH:
+		case EOpType::IM_SWIZZLE:
+		case EOpType::LA_REMOVEBLOCKS:
+		case EOpType::IM_RASTERMESH:
 		{
 			// Moved to their own operation class
 			check(false);
@@ -630,7 +630,7 @@ namespace mu
         //-----------------------------------------------------------------------------------------
         //-----------------------------------------------------------------------------------------
         //-----------------------------------------------------------------------------------------
-        case OP_TYPE::IM_DISPLACE:
+        case EOpType::IM_DISPLACE:
         {
 			Ptr<ASTOp> OriginalAt = at;
 			Ptr<ASTOp> sourceAt = children[op.args.ImageDisplace.source].child();
@@ -639,9 +639,9 @@ namespace mu
             switch ( sourceAt->GetOpType() )
             {
 
-            case OP_TYPE::IM_CONDITIONAL:
+            case EOpType::IM_CONDITIONAL:
             {
-                if (displaceMapAt->GetOpType()==OP_TYPE::IM_CONDITIONAL)
+                if (displaceMapAt->GetOpType()==EOpType::IM_CONDITIONAL)
                 {
 					const ASTOpConditional* typedSource = static_cast<const ASTOpConditional*>(sourceAt.get());
 					const ASTOpConditional* typedDisplacementMap = static_cast<const ASTOpConditional*>(displaceMapAt.get());
@@ -666,9 +666,9 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_SWITCH:
+            case EOpType::IM_SWITCH:
             {
-                if (displaceMapAt->GetOpType()==OP_TYPE::IM_SWITCH)
+                if (displaceMapAt->GetOpType()==EOpType::IM_SWITCH)
                 {
 					const ASTOpSwitch* typedSource = static_cast<const ASTOpSwitch*>(sourceAt.get());
 					const ASTOpSwitch* typedDisplacementMap = static_cast<const ASTOpSwitch*>(displaceMapAt.get());
@@ -780,17 +780,17 @@ namespace mu
 
         Ptr<ASTOp> Apply( const ASTOp* root )
         {
-            m_root = root;
+            Root = root;
             OldToNew.Empty();
 
-            check(root->GetOpType()==OP_TYPE::IM_RESIZEREL);
+            check(root->GetOpType()==EOpType::IM_RESIZEREL);
 
 			const ASTOpFixed* typedRoot = static_cast<const ASTOpFixed*>(root);
-            m_initialSource = typedRoot->children[typedRoot->op.args.ImageResizeRel.source].child();
-            Ptr<ASTOp> newSource = Visit( m_initialSource, typedRoot );
+            InitialSource = typedRoot->children[typedRoot->op.args.ImageResizeRel.source].child();
+            Ptr<ASTOp> newSource = Visit( InitialSource, typedRoot );
 
             // If there is any change, it is the new root.
-            if (newSource!=m_initialSource)
+            if (newSource!=InitialSource)
             {
                 return newSource;
             }
@@ -800,8 +800,8 @@ namespace mu
 
     protected:
 
-        const ASTOp* m_root;
-        Ptr<ASTOp> m_initialSource;
+        const ASTOp* Root;
+        Ptr<ASTOp> InitialSource;
         //! For each operation we sink, the map from old instructions to new instructions.
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
@@ -823,7 +823,7 @@ namespace mu
 			switch (at->GetOpType())
 			{
 
-			case OP_TYPE::IM_CONDITIONAL:
+			case EOpType::IM_CONDITIONAL:
 			{
 				// We move the mask creation down the two paths
 				auto newOp = mu::Clone<ASTOpConditional>(at);
@@ -833,7 +833,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_PIXELFORMAT:
+			case EOpType::IM_PIXELFORMAT:
 			{
 				// \todo: only if shrinking?
 				Ptr<ASTOpImagePixelFormat> newOp = mu::Clone<ASTOpImagePixelFormat>(at);
@@ -842,7 +842,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_SWITCH:
+			case EOpType::IM_SWITCH:
 			{
 				// We move the mask creation down all the paths
 				Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
@@ -855,7 +855,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_SWIZZLE:
+			case EOpType::IM_SWIZZLE:
 			{
 				Ptr<ASTOpImageSwizzle> newOp = mu::Clone<ASTOpImageSwizzle>(at);
 				for (int s = 0; s < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++s)
@@ -870,7 +870,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_COMPOSE:
+			case EOpType::IM_COMPOSE:
 			{
 				// We can only optimise if the layout grid blocks size in pixels is
 				// still an integer after relative scale
@@ -912,7 +912,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_PATCH:
+			case EOpType::IM_PATCH:
 			{
 				Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
 
@@ -928,7 +928,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_MIPMAP:
+			case EOpType::IM_MIPMAP:
 			{
 				Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(at.get());
 				Ptr<ASTOp> baseOp = newOp->Source.child();
@@ -937,7 +937,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_INTERPOLATE:
+			case EOpType::IM_INTERPOLATE:
 			{
 				Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 
@@ -952,7 +952,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_MULTILAYER:
+			case EOpType::IM_MULTILAYER:
 			{
 				Ptr<ASTOpImageMultiLayer> nop = mu::Clone<ASTOpImageMultiLayer>(at);
 				nop->base = Visit(nop->base.child(), currentSinkingOp);
@@ -962,7 +962,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_LAYER:
+			case EOpType::IM_LAYER:
 			{
 				Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
 
@@ -979,7 +979,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_LAYERCOLOUR:
+			case EOpType::IM_LAYERCOLOUR:
 			{
 				Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
 
@@ -993,7 +993,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_DISPLACE:
+			case EOpType::IM_DISPLACE:
 			{
 				Ptr<ASTOpFixed> nop = mu::Clone<ASTOpFixed>(at);
 
@@ -1004,7 +1004,7 @@ namespace mu
 				nop->SetChild(nop->op.args.ImageDisplace.displacementMap, Visit(mapOp, currentSinkingOp));
 
 				// Make sure we don't scale a constant displacement map, which is very wrong.
-				if (mapOp->GetOpType() == OP_TYPE::IM_MAKEGROWMAP)
+				if (mapOp->GetOpType() == EOpType::IM_MAKEGROWMAP)
 				{
 					newAt = nop;
 				}
@@ -1016,7 +1016,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_MAKEGROWMAP:
+			case EOpType::IM_MAKEGROWMAP:
 			{
 				Ptr<ASTOpImageMakeGrowMap> nop = mu::Clone<ASTOpImageMakeGrowMap>(at);
 				Ptr<ASTOp> maskOp = nop->Mask.child();
@@ -1025,7 +1025,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_INVERT:
+			case EOpType::IM_INVERT:
 			{
 				Ptr<ASTOpFixed> nop = mu::Clone<ASTOpFixed>(at);
 				Ptr<ASTOp> maskOp = nop->children[nop->op.args.ImageInvert.base].child();
@@ -1034,7 +1034,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_SATURATE:
+			case EOpType::IM_SATURATE:
 			{
 				Ptr<ASTOpFixed> nop = mu::Clone<ASTOpFixed>(at);
 				Ptr<ASTOp> maskOp = nop->children[nop->op.args.ImageSaturate.base].child();
@@ -1043,7 +1043,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_TRANSFORM:
+			case EOpType::IM_TRANSFORM:
 			{
 				// It can only sink in the transform if it doesn't have it's own size.
 				const ASTOpImageTransform* TypedAt = static_cast<const ASTOpImageTransform*>(at.get());
@@ -1058,7 +1058,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_RASTERMESH:
+			case EOpType::IM_RASTERMESH:
 			{
 				Ptr<ASTOpImageRasterMesh> nop = mu::Clone<ASTOpImageRasterMesh>(at);
 				Ptr<ASTOp> maskOp = nop->mask.child();
@@ -1081,10 +1081,10 @@ namespace mu
 			}
 
 			// end on line, replace with sinking op
-			if (at == newAt && at != m_initialSource)
+			if (at == newAt && at != InitialSource)
 			{
 				Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(currentSinkingOp);
-				check(newOp->GetOpType() == OP_TYPE::IM_RESIZEREL);
+				check(newOp->GetOpType() == EOpType::IM_RESIZEREL);
 
 				newOp->SetChild(newOp->op.args.ImageResizeRel.source, at);
 
@@ -1103,20 +1103,20 @@ namespace mu
     {
         Ptr<ASTOp> at;
 
-        OP_TYPE type = GetOpType();
+        EOpType type = GetOpType();
         switch ( type )
         {
 
         //-------------------------------------------------------------------------------------
-        case OP_TYPE::IM_RESIZE:
+        case EOpType::IM_RESIZE:
         {
             auto sourceAt = children[op.args.ImageResize.source].child();
 
             // The instruction can be sunk
-            OP_TYPE sourceType = sourceAt->GetOpType();
+            EOpType sourceType = sourceAt->GetOpType();
             switch ( sourceType )
             {
-            case OP_TYPE::IM_RESIZE:
+            case EOpType::IM_RESIZE:
             {
                 // Keep top resize
                 Ptr<const ASTOpFixed> sourceOp = static_cast<const ASTOpFixed*>(sourceAt.get());
@@ -1128,7 +1128,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_PLAINCOLOUR:
+            case EOpType::IM_PLAINCOLOUR:
             {
                 // Set the size in the children and remove resize
 				Ptr<ASTOpFixed> sourceOp = mu::Clone<ASTOpFixed>(sourceAt.get());
@@ -1139,7 +1139,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::IM_TRANSFORM:
+			case EOpType::IM_TRANSFORM:
 			{
 				// Set the size in the children and remove resize
 				Ptr<ASTOpImageTransform> sourceOp = mu::Clone<ASTOpImageTransform>(sourceAt.get());
@@ -1149,7 +1149,7 @@ namespace mu
 				break;
 			}
 
-            case OP_TYPE::IM_CONDITIONAL:
+            case EOpType::IM_CONDITIONAL:
             {
                 // We move the resize down the two paths
                 auto newOp = mu::Clone<ASTOpConditional>(sourceAt);
@@ -1166,7 +1166,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_SWITCH:
+            case EOpType::IM_SWITCH:
             {
                 // Move the resize down all the paths
                 Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(sourceAt);
@@ -1192,7 +1192,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::IM_SWIZZLE:
+			case EOpType::IM_SWIZZLE:
 			{
 				Ptr<ASTOpImageSwizzle> newOp = mu::Clone<ASTOpImageSwizzle>(sourceAt);
 				for (int s = 0; s < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++s)
@@ -1209,7 +1209,7 @@ namespace mu
 				break;
 			}
 
-            case OP_TYPE::IM_COMPOSE:
+            case EOpType::IM_COMPOSE:
             {
                 Ptr<ASTOpImageCompose> newOp = mu::Clone<ASTOpImageCompose>(sourceAt);
 
@@ -1232,7 +1232,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_RASTERMESH:
+            case EOpType::IM_RASTERMESH:
             {
                 Ptr<ASTOpImageRasterMesh> newOp = mu::Clone<ASTOpImageRasterMesh>(sourceAt);
 
@@ -1264,7 +1264,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_INTERPOLATE:
+            case EOpType::IM_INTERPOLATE:
             {
                 Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
 
@@ -1283,7 +1283,7 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::IM_INVERT:
+			case EOpType::IM_INVERT:
 			{
 				Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(sourceAt);
 				Ptr<ASTOp> BaseAt = NewOp->children[NewOp->op.args.ImageInvert.base].child();
@@ -1297,7 +1297,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_PIXELFORMAT:
+			case EOpType::IM_PIXELFORMAT:
 			{				
 				// \todo: only if shrinking?
 				
@@ -1321,7 +1321,7 @@ namespace mu
 				break;
 			}
 
-            case OP_TYPE::IM_LAYER:
+            case EOpType::IM_LAYER:
             {
                 Ptr<ASTOpImageLayer> newOp = mu::Clone<ASTOpImageLayer>(sourceAt);
 
@@ -1345,7 +1345,7 @@ namespace mu
                 break;
             }
 
-            case OP_TYPE::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOUR:
             {
                 Ptr<ASTOpImageLayerColor> newOp = mu::Clone<ASTOpImageLayerColor>(sourceAt);
 
@@ -1365,14 +1365,14 @@ namespace mu
                 break;
             }
 
-			case OP_TYPE::IM_DISPLACE:
+			case EOpType::IM_DISPLACE:
 			{
 				// In the size optimization phase we can optimize the resize with the displace
 				// because the constants have not been collapsed yet.
 				// We will still check it and sink the size directly below the IM_MAKEGROWMAP op
 				Ptr<ASTOpFixed> SourceTyped = static_cast<ASTOpFixed*>(sourceAt.get());
-				Ptr<ASTOp> OriginalDisplacementMapOp = SourceTyped->children[SourceTyped->op.args.ImageDisplace.displacementMap].m_child;
-				if (OriginalDisplacementMapOp->GetOpType() == OP_TYPE::IM_MAKEGROWMAP)
+				Ptr<ASTOp> OriginalDisplacementMapOp = SourceTyped->children[SourceTyped->op.args.ImageDisplace.displacementMap].Child;
+				if (OriginalDisplacementMapOp->GetOpType() == EOpType::IM_MAKEGROWMAP)
 				{
 					Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
 
@@ -1404,16 +1404,16 @@ namespace mu
 
 
         //-------------------------------------------------------------------------------------
-        case OP_TYPE::IM_RESIZEREL:
+        case EOpType::IM_RESIZEREL:
         {
             auto sourceAt = children[op.args.ImageResizeRel.source].child();
 
             // The instruction can be sunk
-            OP_TYPE sourceType = sourceAt->GetOpType();
+            EOpType sourceType = sourceAt->GetOpType();
             switch ( sourceType )
             {
 
-			case OP_TYPE::IM_BLANKLAYOUT:
+			case EOpType::IM_BLANKLAYOUT:
 			{
 				Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
 
@@ -1429,7 +1429,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_PLAINCOLOUR:
+			case EOpType::IM_PLAINCOLOUR:
 			{
 				Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(sourceAt);
 
@@ -1440,7 +1440,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::IM_TRANSFORM:
+			case EOpType::IM_TRANSFORM:
 			{
 				// We can only optimize here if we know the transform result size, otherwise, we will sink the op in the sinker.
 				const ASTOpImageTransform* typedAt = static_cast<const ASTOpImageTransform*>(sourceAt.get());
@@ -1458,7 +1458,7 @@ namespace mu
 				// Don't combine. ResizeRel sometimes can resize more children than Resize can do. (see RasterMesh)
 				// It can be combined in an optimization step further in the process, when normal sizes may have been 
 				// optimized already (see OptimizeSemantic)
-//                case OP_TYPE::IM_RESIZE:
+//                case EOpType::IM_RESIZE:
 //                {
 //                    break;
 //                }
@@ -1479,7 +1479,7 @@ namespace mu
 
 
         //-------------------------------------------------------------------------------------
-        case OP_TYPE::IM_RESIZELIKE:
+        case EOpType::IM_RESIZELIKE:
         {
             Ptr<ImageSizeExpression> sourceSize =
                     children[op.args.ImageResizeLike.source]->GetImageSizeExpression();
@@ -1494,7 +1494,7 @@ namespace mu
             else if ( sizeSourceSize->type == ImageSizeExpression::ISET_CONSTANT )
             {
                 Ptr<ASTOpFixed> newAt = new ASTOpFixed;
-                newAt->op.type = OP_TYPE::IM_RESIZE;
+                newAt->op.type = EOpType::IM_RESIZE;
                 newAt->SetChild( newAt->op.args.ImageResize.source, children[op.args.ImageResizeLike.source] );
                 newAt->op.args.ImageResize.size[0] = sizeSourceSize->size[0];
                 newAt->op.args.ImageResize.size[1] = sizeSourceSize->size[1];
@@ -1504,12 +1504,12 @@ namespace mu
             {
                 // TODO
                 // Skip intermediate ops until the layout
-//                    if ( program.m_code[sizeSourceAt].type != OP_TYPE::IM_BLANKLAYOUT )
+//                    if ( program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
 //                    {
 //                        m_modified = true;
 
 //                        OP blackLayoutOp;
-//                        blackLayoutOp.type = OP_TYPE::IM_BLANKLAYOUT;
+//                        blackLayoutOp.type = EOpType::IM_BLANKLAYOUT;
 //                        blackLayoutOp.args.ImageBlankLayout.layout = sizeSourceSize->layout;
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[0] = sizeSourceSize->factor[0];
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[1] = sizeSourceSize->factor[1];

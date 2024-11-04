@@ -37,7 +37,7 @@ struct FProgram;
 		ASTOpMeshClipMorphPlane(const ASTOpMeshClipMorphPlane&) = delete;
 		virtual ~ASTOpMeshClipMorphPlane();
 
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::ME_CLIPMORPHPLANE; }
+		virtual EOpType GetOpType() const override { return EOpType::ME_CLIPMORPHPLANE; }
 		virtual uint64 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

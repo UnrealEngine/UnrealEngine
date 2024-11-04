@@ -8,20 +8,20 @@
 namespace mu
 {
 
-ExtensionDataPtr NullExtensionDataStreamer::CloneExtensionData(const ExtensionDataPtrConst& Source)
+TSharedPtr<FExtensionData> NullExtensionDataStreamer::CloneExtensionData(const TSharedPtr<const FExtensionData>& Source)
 {
 	// Note that these appear to be valid and should be good enough for testing, but they won't be
 	// usable since we're not copying the actual data pointed to by Source.
 
-	ExtensionDataPtr Result = new ExtensionData();
+	TSharedPtr<FExtensionData> Result = MakeShared<FExtensionData>();
 	Result->Index = NextIndex;
 	NextIndex++;
-	Result->Origin = ExtensionData::EOrigin::Runtime;
+	Result->Origin = FExtensionData::EOrigin::Runtime;
 
 	return Result;
 }
 
-TSharedRef<const FExtensionDataLoadHandle> NullExtensionDataStreamer::StartLoad(const ExtensionDataPtrConst& Data, TArray<ExtensionDataPtrConst>& OutUnloadedConstants)
+TSharedRef<const FExtensionDataLoadHandle> NullExtensionDataStreamer::StartLoad(const TSharedPtr<const FExtensionData>& Data, TArray<TSharedPtr<const FExtensionData>>& OutUnloadedConstants)
 {
 	OutUnloadedConstants.Reset();
 

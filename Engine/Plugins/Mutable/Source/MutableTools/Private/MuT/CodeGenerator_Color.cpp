@@ -122,7 +122,7 @@ namespace mu
 		const NodeColourConstant& node = *Typed;
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::CO_CONSTANT;
+		op->op.type = EOpType::CO_CONSTANT;
 		op->op.args.ColourConstant.value[0] = node.Value.X;
 		op->op.args.ColourConstant.value[1] = node.Value.Y;
 		op->op.args.ColourConstant.value[2] = node.Value.Z;
@@ -144,10 +144,10 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.Name;
+			param.Name = node.Name;
 			const TCHAR* CStr = ToCStr(node.Uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Color;
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Color;
 
 			FParamColorType Value;
 			Value[0] =  node.DefaultValue[0];
@@ -155,10 +155,10 @@ namespace mu
 			Value[2] = node.DefaultValue[2];
 			Value[3] = node.DefaultValue[3];
 
-			param.m_defaultValue.Set<FParamColorType>(Value);
+			param.DefaultValue.Set<FParamColorType>(Value);
 			
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::CO_PARAMETER;
+			op->type = EOpType::CO_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
@@ -196,7 +196,7 @@ namespace mu
 		}
 
 		Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-		op->type = OP_TYPE::CO_SWITCH;
+		op->type = EOpType::CO_SWITCH;
 
 		// Variable value
 		if (node.Parameter)
@@ -279,7 +279,7 @@ namespace mu
 
 
 			Ptr<ASTOpConditional> conditional = new ASTOpConditional;
-			conditional->type = OP_TYPE::CO_CONDITIONAL;
+			conditional->type = EOpType::CO_CONDITIONAL;
 			conditional->no = currentOp;
 			conditional->yes = variationOp;
 			conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
@@ -298,7 +298,7 @@ namespace mu
 
 		// Generate the code
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::CO_SAMPLEIMAGE;
+		op->op.type = EOpType::CO_SAMPLEIMAGE;
 
 		// Source image
 		int32 ComponentId = -1; // TODO.
@@ -368,7 +368,7 @@ namespace mu
 		const NodeColourFromScalars& node = *Typed;
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::CO_FROMSCALARS;
+		op->op.type = EOpType::CO_FROMSCALARS;
 
 		FScalarGenerationResult ChildResult;
 
@@ -438,7 +438,7 @@ namespace mu
 		const NodeColourArithmeticOperation& node = *Typed;
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::CO_ARITHMETIC;
+		op->op.type = EOpType::CO_ARITHMETIC;
 
 		switch (node.Operation)
 		{
@@ -487,7 +487,7 @@ namespace mu
 	{
 		const NodeColourTable& node = *Typed;
 
-		result.op = GenerateTableSwitch<NodeColourTable, ETableColumnType::Color, OP_TYPE::CO_SWITCH>(node,
+		result.op = GenerateTableSwitch<NodeColourTable, ETableColumnType::Color, EOpType::CO_SWITCH>(node,
 			[this, &Options](const NodeColourTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
 			{
 				Ptr<NodeColourConstant> CellData = new NodeColourConstant();

@@ -32,14 +32,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeBoolParameter::SetName( const FString& strName )
 	{
-		m_pD->m_name = strName;
+		m_pD->Name = strName;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeBoolParameter::SetDefaultValue( bool v )
 	{
-		m_pD->m_defaultValue = v;
+		m_pD->DefaultValue = v;
 	}
 
 
@@ -47,17 +47,17 @@ namespace mu
     void NodeBoolParameter::SetRangeCount( int i )
     {
         check(i>=0);
-        m_pD->m_ranges.SetNum(i);
+        m_pD->Ranges.SetNum(i);
     }
 
 
     //---------------------------------------------------------------------------------------------
     void NodeBoolParameter::SetRange( int i, NodeRangePtr pRange )
     {
-        check( i>=0 && i<int(m_pD->m_ranges.Num()) );
-        if ( i>=0 && i<int(m_pD->m_ranges.Num()) )
+        check( i>=0 && i<int(m_pD->Ranges.Num()) );
+        if ( i>=0 && i<int(m_pD->Ranges.Num()) )
         {
-            m_pD->m_ranges[i] = pRange;
+            m_pD->Ranges[i] = pRange;
         }
     }
 

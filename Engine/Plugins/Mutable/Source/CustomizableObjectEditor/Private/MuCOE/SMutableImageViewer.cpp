@@ -262,7 +262,7 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 		{
 			// If the image format is not supported in the editor platform (for instance, it is a mobile-specific format)
 			// convert the mutable image to a generic format so that it can be previewed.
-			mu::Ptr<const mu::Image> ImageToConvert = MutableImage;
+			TSharedPtr<const mu::FImage> ImageToConvert = MutableImage;
 
 			// \TODO: This test is a bit weak
 			if (MutableImage->GetFormat() >= mu::EImageFormat::ASTC_4x4_RGB_LDR
@@ -271,7 +271,7 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 			{
 				mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
 				int32 Quality = 4;
-				ImageToConvert = ImOp.ImagePixelFormat(Quality, MutableImage.get(), mu::GetUncompressedFormat(MutableImage->GetFormat()) );
+				ImageToConvert = ImOp.ImagePixelFormat(Quality, MutableImage.Get(), mu::GetUncompressedFormat(MutableImage->GetFormat()) );
 			}
 
 			// Should we extract a single channel?
@@ -300,7 +300,7 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 }
 
 
-void SMutableImageViewer::SetImage(const mu::ImagePtrConst& InMutableImage, int32 CurrentLOD)
+void SMutableImageViewer::SetImage(const TSharedPtr<const mu::FImage>& InMutableImage, int32 CurrentLOD)
 {
 	MutableImage = InMutableImage;
 	CurrentVisibleLOD = CurrentLOD;

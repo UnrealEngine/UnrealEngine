@@ -10,7 +10,7 @@ class ITableRow;
 
 #define LOCTEXT_NAMESPACE "MutableSkeletonViewer"
 
-/** Row on the tree representing the bone structure of the mu::Mesh. It represents the UI side of the BoneDefinition */
+/** Row on the tree representing the bone structure of the mu::FMesh. It represents the UI side of the BoneDefinition */
 class SMutableMeshBoneTreeRow : public STableRow<TSharedPtr<FBoneDefinition>>
 {
 public:
@@ -91,7 +91,7 @@ void SMutableSkeletonViewer::Construct(const FArguments& InArgs)
 	SetSkeleton(InArgs._Skeleton);
 }
 
-void SMutableSkeletonViewer::SetSkeleton(mu::SkeletonPtrConst InSkeleton)
+void SMutableSkeletonViewer::SetSkeleton(TSharedPtr<const mu::FSkeleton> InSkeleton)
 {
 	if (InSkeleton != Skeleton)
 	{

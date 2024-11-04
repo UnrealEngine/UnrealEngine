@@ -23,7 +23,7 @@
 
 namespace mu 
 { 
-	class Model;
+	class FModel;
 	struct FBoneName;
 }
 
@@ -901,7 +901,7 @@ namespace MutablePrivate
 
 	struct CUSTOMIZABLEOBJECT_API FMutableCachedPlatformData
 	{
-		/** Serialized mu::Model */
+		/** Serialized mu::FModel */
 		TArray64<uint8> ModelData;
 
 		/** Serialized FModelResources */
@@ -928,7 +928,7 @@ namespace MutablePrivate
 	 *  Resources will be split into two buckets for non-optional and optional BulkData.
 	 */
 	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithFileLimit(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
 		TArray<FFile>& OutBulkDataFiles);
@@ -936,7 +936,7 @@ namespace MutablePrivate
 	/** Generate the list of BulkData files with a soft restriction to the size of the files.
 	 */
 	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithSizeLimit(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		const ITargetPlatform* TargetPlatform,
 		uint64 TargetBulkDataFileBytes,
@@ -946,7 +946,7 @@ namespace MutablePrivate
 	 * the streamable's FileIds and Offsets.
 	 */
 	void GenerateBulkDataFilesList(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& StreamableBulkData,
 		bool bUseRomTypeAndFlagsToFilter,
 		TFunctionRef<void(const FFileCategoryID&, const FClassifyNode&, TArray<FFile>&)> CreateFileList,
@@ -1037,24 +1037,24 @@ struct FModelResources
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
 
-	/** Skeletons used by the compiled mu::Model. */
+	/** Skeletons used by the compiled mu::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USkeleton>> Skeletons;
 
-	/** Materials used by the compiled mu::Model */
+	/** Materials used by the compiled mu::FModel */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
 
-	/** PassThrough textures used by the mu::Model. */
+	/** PassThrough textures used by the mu::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture>> PassThroughTextures;
 
-	/** PassThrough meshes used by the mu::Model. */
+	/** PassThrough meshes used by the mu::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USkeletalMesh>> PassThroughMeshes;
 
 #if WITH_EDITORONLY_DATA
-	/** Runtime referenced textures used by the mu::Model. */
+	/** Runtime referenced textures used by the mu::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeReferencedTextures;
 #endif
@@ -1241,7 +1241,7 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 {
 	GENERATED_BODY()
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> MutableModel;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> MutableModel;
 
 	/** Stores streamable data info to be used by MutableModel In-Game. Cooked resources. */
 	UPROPERTY()
@@ -1267,9 +1267,9 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 
 public:
 	/** Must be called after unlocking the CustomizableObject. */
-	void SetModel(const TSharedPtr<mu::Model, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
-	const TSharedPtr<mu::Model, ESPMode::ThreadSafe>& GetModel();
-	const TSharedPtr<const mu::Model, ESPMode::ThreadSafe> GetModel() const;
+	void SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
+	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
+	const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
 
 	const FModelResources& GetModelResources() const;
 
@@ -1288,7 +1288,7 @@ public:
 	bool IsLocked() const;
 
 	/** Modify the provided mutable parameters so that the forced values for the given customizable object state are applied. */
-	void ApplyStateForcedValuesToParameters(int32 State, mu::Parameters* Parameters);
+	void ApplyStateForcedValuesToParameters(int32 State, mu::FParameters* Parameters);
 
 	int32 FindParameter(const FString& Name) const;
 	int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;
@@ -1322,7 +1322,7 @@ public:
 #endif
 	
 	/** Rebuild ParameterProperties from the current compiled model. */
-	void UpdateParameterPropertiesFromModel(const TSharedPtr<mu::Model>& Model);
+	void UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model);
 
 	void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
 
@@ -1365,7 +1365,7 @@ public:
 
 	void SetIsChildObject(bool bIsChildObject);
 
-	/** Return the names used by mutable to identify which mu::Image should be considered of LowPriority. */
+	/** Return the names used by mutable to identify which mu::FImage should be considered of LowPriority. */
 	void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
 
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
@@ -1572,6 +1572,8 @@ public:
 		FixesForMeshSectionMultipleOutputs,
 
 		ImageParametersInServerBuilds,
+
+		RemovedUnnecessarySerializationVersioning,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

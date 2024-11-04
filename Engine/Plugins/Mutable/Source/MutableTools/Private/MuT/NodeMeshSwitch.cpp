@@ -45,23 +45,23 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeMeshSwitch::SetOptionCount( int t )
 	{
-		m_pD->m_options.SetNum(t);
+		m_pD->Options.SetNum(t);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	NodeMeshPtr NodeMeshSwitch::GetOption( int t ) const
 	{
-		check( t>=0 && t<m_pD->m_options.Num() );
-		return m_pD->m_options[t].get();
+		check( t>=0 && t<m_pD->Options.Num() );
+		return m_pD->Options[t].get();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeMeshSwitch::SetOption( int t, NodeMeshPtr pNode )
 	{
-		check( t>=0 && t<m_pD->m_options.Num() );
-		m_pD->m_options[t] = pNode;
+		check( t>=0 && t<m_pD->Options.Num() );
+		m_pD->Options[t] = pNode;
 	}
 
 }

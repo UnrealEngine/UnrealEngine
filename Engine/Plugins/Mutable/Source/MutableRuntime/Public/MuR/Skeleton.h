@@ -11,18 +11,9 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 
-// Remove when removin deprecated data
-#include <string>
-
 
 namespace mu
 {	
-	// Forward references
-    class Skeleton;
-
-    typedef Ptr<Skeleton> SkeletonPtr;
-    typedef Ptr<const Skeleton> SkeletonPtrConst;
-
 	// Bone name identifier
 	struct FBoneName
 	{
@@ -32,14 +23,14 @@ namespace mu
 		// Hash built from the bone name (FString)
 		uint32 Id = 0;
 
-		inline void Serialise(OutputArchive& arch) const
+		inline void Serialise(FOutputArchive& Arch) const
 		{
-			arch << Id;
+			Arch << Id;
 		}
 
-		inline void Unserialise(InputArchive& arch)
+		inline void Unserialise(FInputArchive& Arch)
 		{
-			arch >> Id;
+			Arch >> Id;
 		}
 
 		//!
@@ -55,9 +46,8 @@ namespace mu
 	}
 
 
-    //! \brief Skeleton object.
-	//! \ingroup runtime
-    class MUTABLERUNTIME_API Skeleton : public RefCounted
+    /** Skeleton object. */
+	class MUTABLERUNTIME_API FSkeleton
 	{
 	public:
 
@@ -65,14 +55,12 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		Skeleton() {}
-
         //! Deep clone this skeleton.
-        Ptr<Skeleton> Clone() const;
+        TSharedPtr<FSkeleton> Clone() const;
 
 		//! Serialisation
-        static void Serialise( const Skeleton* p, OutputArchive& arch );
-        static Ptr<Skeleton> StaticUnserialise( InputArchive& arch );
+        static void Serialise( const FSkeleton*, FOutputArchive& );
+        static TSharedPtr<FSkeleton> StaticUnserialise( FInputArchive& );
 
 
 		//-----------------------------------------------------------------------------------------
@@ -81,15 +69,15 @@ namespace mu
 
         //! @return - Number of bones in the Skeleton
 		int32 GetBoneCount() const;
-        void SetBoneCount(int32 c);
+        void SetBoneCount(int32 Count);
 
 		//! @return - FName of the bone at 'Index'. Only valid in the editor
 		const FName GetDebugName(int32 Index) const;
 		void SetDebugName(const int32 Index, const FName BoneName);
 
         //! Get and set the parent bone of each bone. The parent can be -1 if the bone is a root.
-        int32 GetBoneParent(int32 boneIndex) const;
-        void SetBoneParent(int32 boneIndex, int32 parentBoneIndex);
+        int32 GetBoneParent(int32 BoneIndex) const;
+        void SetBoneParent(int32 BoneIndex, int32 ParentBoneIndex);
 
 		//! @return - BoneName of the Bone at 'Index'.
 		const FBoneName& GetBoneName(int32 Index) const;
@@ -99,16 +87,7 @@ namespace mu
 		int32 FindBone(const FBoneName& BoneName) const;
 		
 
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~Skeleton() {}
-
 	public:
-
-		//! Deprecated
-		TArray<std::string> m_bones_DEPRECATED;
-		TArray<FTransform3f> m_boneTransforms_DEPRECATED;
 
 		//! DEBUG. FNames of the bones. Only valid in the editor. Do not serialize.
 		TArray<FName> DebugBoneNames;
@@ -121,16 +100,16 @@ namespace mu
 		TArray<int16> BoneParents;
 
 		//!
-		void Serialise(OutputArchive& arch) const;
+		void Serialise(FOutputArchive&) const;
 
 		//!
-		void Unserialise(InputArchive& arch);
+		void Unserialise(FInputArchive&);
 
 		//!
-		inline bool operator==(const Skeleton& o) const
+		inline bool operator==(const FSkeleton& Other) const
 		{
-			return BoneIds == o.BoneIds
-				&& BoneParents == o.BoneParents;
+			return BoneIds == Other.BoneIds
+				&& BoneParents == Other.BoneParents;
 		}
 	};
 

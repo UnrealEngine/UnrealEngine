@@ -23,7 +23,7 @@ template <class SCALAR> class vec4;
 	public:
 
 		//! Type of switch
-		OP_TYPE type;
+		EOpType type;
 
 		//! Variable whose value will be used to choose the switch branch.
 		ASTChild variable;
@@ -59,7 +59,7 @@ template <class SCALAR> class vec4;
 		~ASTOpSwitch() override;
 
 		// ASTOp interface
-		virtual OP_TYPE GetOpType() const override { return type; }
+		virtual EOpType GetOpType() const override { return type; }
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;

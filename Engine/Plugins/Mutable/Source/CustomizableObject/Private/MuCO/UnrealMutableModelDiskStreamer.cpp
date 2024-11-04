@@ -40,13 +40,13 @@ void UnrealMutableOutputStream::Write(const void* pData, uint64 size)
 #endif
 
 //-------------------------------------------------------------------------------------------------
-UnrealMutableInputStream::UnrealMutableInputStream(FArchive& ar)
+FUnrealMutableInputStream::FUnrealMutableInputStream(FArchive& ar)
 	: m_ar(ar)
 {
 }
 
 
-void UnrealMutableInputStream::Read(void* pData, uint64 size)
+void FUnrealMutableInputStream::Read(void* pData, uint64 size)
 {
 	m_ar.Serialize(pData, size);
 }
@@ -94,7 +94,7 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 	if (!bAlreadyStreaming)
 	{
 		FObjectData NewData;
-		NewData.Model = TWeakPtr<const mu::Model>(CustomizableObject->GetPrivate()->GetModel());
+		NewData.Model = TWeakPtr<const mu::FModel>(CustomizableObject->GetPrivate()->GetModel());
 		NewData.ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 
 		if (!NewData.ModelStreamableBulkData || NewData.ModelStreamableBulkData->ModelStreamables.IsEmpty())
@@ -213,7 +213,7 @@ FAutoConsoleVariableRef CVarStreamPriority(
 	TEXT(""));
 
 
-mu::ModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(const mu::Model* Model, uint32 Key, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback)
+mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(const mu::FModel* Model, uint32 Key, void* Buffer, uint64 Size, TFunction<void(bool bSuccess)>* CompletionCallback)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFile);
 
@@ -269,10 +269,10 @@ mu::ModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(cons
 
 		Request.BulkReadRequest = MakeShareable(BulkData.CreateStreamingRequest(
 			Block->Offset,
-			size,
+			Size,
 			(EAsyncIOPriorityAndFlags)StreamPriority,
 			&IOCallback,
-			reinterpret_cast<uint8*>(pBuffer)));
+			reinterpret_cast<uint8*>(Buffer)));
 	}
 	else
 	{
@@ -305,21 +305,21 @@ mu::ModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(cons
 			ReadRequest.DDCReadRequest = MakeShared<FRequestOwner>(EPriority::High);
 
 			GetCache().Get(MakeArrayView(&Request, 1), *ReadRequest.DDCReadRequest.Get(),
-				[CompletionCallbackCapture = *CompletionCallback, Block, ResourceId, pBuffer, size](FCacheGetResponse&& Response)
+				[CompletionCallbackCapture = *CompletionCallback, Block, ResourceId, Buffer, Size](FCacheGetResponse&& Response)
 				{
 					bool bSuccess = Response.Status == EStatus::Ok;
 					if (bSuccess)
 					{
 						const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(ResourceId).GetData();
-						if (size < CompressedBuffer.GetRawSize())
+						if (Size < CompressedBuffer.GetRawSize())
 						{
-							check(CompressedBuffer.GetRawSize() >= Block->Offset + size);
+							check(CompressedBuffer.GetRawSize() >= Block->Offset + Size);
 							FSharedBuffer DecompressedBuffer = CompressedBuffer.Decompress();
-							FMemory::Memcpy(pBuffer, reinterpret_cast<const uint8*>(DecompressedBuffer.GetData()) + Block->Offset, size);
+							FMemory::Memcpy(Buffer, reinterpret_cast<const uint8*>(DecompressedBuffer.GetData()) + Block->Offset, Size);
 						}
 						else
 						{
-							check(CompressedBuffer.TryDecompressTo(MakeMemoryView(pBuffer, size)));
+							check(CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size)));
 						}
 					}
 					else
@@ -384,10 +384,10 @@ mu::ModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(cons
 
 			ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
 				BulkDataOffsetInFile + Block->Offset,
-				size,
+				Size,
 				(EAsyncIOPriorityAndFlags)StreamPriority,
 				ReadRequest.FileCallback.Get(),
-				reinterpret_cast<uint8*>(pBuffer)));
+				reinterpret_cast<uint8*>(Buffer)));
 
 			ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
 		}
@@ -399,7 +399,7 @@ mu::ModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(cons
 }
 
 
-bool FUnrealMutableModelBulkReader::IsReadCompleted(mu::ModelReader::FOperationID OperationId)
+bool FUnrealMutableModelBulkReader::IsReadCompleted(mu::FModelReader::FOperationID OperationId)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::IsReadCompleted);
 
@@ -430,7 +430,7 @@ bool FUnrealMutableModelBulkReader::IsReadCompleted(mu::ModelReader::FOperationI
 }
 
 
-bool FUnrealMutableModelBulkReader::EndRead(mu::ModelReader::FOperationID OperationId)
+bool FUnrealMutableModelBulkReader::EndRead(mu::FModelReader::FOperationID OperationId)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::EndRead);
 

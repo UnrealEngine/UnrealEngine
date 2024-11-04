@@ -25,7 +25,7 @@ namespace mu
 		ASTOpLayoutMerge(const ASTOpLayoutMerge&) = delete;
 		~ASTOpLayoutMerge();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::LA_MERGE; }
+		EOpType GetOpType() const override { return EOpType::LA_MERGE; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

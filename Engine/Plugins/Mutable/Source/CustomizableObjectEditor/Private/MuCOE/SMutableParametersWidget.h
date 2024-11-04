@@ -23,7 +23,7 @@ struct FPointerEvent;
 DECLARE_DELEGATE_OneParam(FOnMutableParameterValueChanged, int32);
 
 
-/**  This widget displays and allows edition of a set of parameter values for the lower level Mutable Parameters 
+/**  This widget displays and allows edition of a set of parameter values for the lower level Mutable FParameters 
 * object. It is meant to be used for tools and debugging and it doesn't have any knowledge of Customizable Objects
 * and the additional parameter details stored there.
 */
@@ -33,8 +33,8 @@ public:
 
 	SLATE_BEGIN_ARGS(SMutableParametersWidget) {}
 
-	/** Parameters to show and edit. */
-	SLATE_ARGUMENT_DEFAULT(mu::ParametersPtr, Parameters) { nullptr };
+	/** FParameters to show and edit. */
+	SLATE_ARGUMENT_DEFAULT(TSharedPtr<mu::FParameters>, Parameters) { nullptr };
 
 	/** Called when any parameter value has changed, with the parameter index as argument.  */
 	SLATE_EVENT(FOnMutableParameterValueChanged, OnParametersValueChanged)
@@ -49,7 +49,7 @@ public:
 private:
 
 	/** Reference to the mutable parameters. */
-	mu::ParametersPtr MutableParameters;
+	TSharedPtr<mu::FParameters> MutableParameters;
 
 	/** Is true, the parameter object has changed and we need to update. */
 	bool bIsPendingUpdate = false;
@@ -76,32 +76,32 @@ private:
 	/** Generate a new slate for the provided parameter index and attaches it to the also provided Horizontal box slate.
 	 * @param ParamIndex The index of the mutable parameter to represent using a slate object.
 	 * @param ParameterHorizontalBox The Horizontal box slate object to contain the newly generated slate object representing the parameter.
-	 * @param RangeIndex Range object pointing at the parameters' target dimension and position. Providing a nullptr is expected for parameters with
+	 * @param FRangeIndex Range object pointing at the parameters' target dimension and position. Providing a nullptr is expected for parameters with
 	 * a single value (not a multivalue parameter)
 	 * This object can also represent single value parameters but must be provided in either case.
 	 */
-	void GenerateAndAttachParameterSlate(const int32 ParamIndex, TSharedPtr<SHorizontalBox> ParameterHorizontalBox, mu::RangeIndexPtrConst RangeIndex);
+	void GenerateAndAttachParameterSlate(const int32 ParamIndex, TSharedPtr<SHorizontalBox> ParameterHorizontalBox, const TSharedPtr<const mu::FRangeIndex>&);
 	
 	/** Internal UI callbacks. */
 	EVisibility GetParameterVisibility(int32 ParamIndex) const;
-	ECheckBoxState GetBoolParameterValue(int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const;
-	void OnBoolParameterChanged(ECheckBoxState CheckboxState, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
-	TOptional<float> GetFloatParameterValue(int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const;
-	void OnFloatParameterChanged(float Value, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
+	ECheckBoxState GetBoolParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> ) const;
+	void OnBoolParameterChanged(ECheckBoxState CheckboxState, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
+	TOptional<float> GetFloatParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>) const;
+	void OnFloatParameterChanged(float Value, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex> );
 	void OnFloatParameterCommitted(float Value, ETextCommit::Type CommitType, int32 ParamIndex);
-	FLinearColor GetColorParameterValue(int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const;
-	FReply OnColorBlockMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
-	void OnSetColorFromColorPicker(FLinearColor NewColor, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
-	TOptional<int32> GetIntParameterValue(int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex) const;
+	FLinearColor GetColorParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>) const;
+	FReply OnColorBlockMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
+	void OnSetColorFromColorPicker(FLinearColor NewColor, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
+	TOptional<int32> GetIntParameterValue(int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>) const;
 	TOptional<int32> GetIntParameterValueMax(int32 ParamIndex) const;
-	void OnIntParameterChanged(int32 Value, int32 ParamIndex, TSharedPtr<SSearchableComboBox> Combo,  mu::RangeIndexPtrConst RangeIndex);
-	void OnIntParameterTextChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
+	void OnIntParameterChanged(int32 Value, int32 ParamIndex, TSharedPtr<SSearchableComboBox> Combo, TSharedPtr<const mu::FRangeIndex>);
+	void OnIntParameterTextChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
 	TSharedRef<SWidget> OnGenerateWidgetIntParameter(TSharedPtr<FString> InItem) const;
 
 	/** Projector UI callbacks */
-	TOptional<FVector::FReal> GetProjectorLocation(EAxis::Type Axis, int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex) const;
-	void SetProjectorLocation(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type, bool bCommitted, int32 ParamIndex,  mu::RangeIndexPtrConst RangeIndex);
-	TOptional<FVector::FReal> GetProjectorScale(EAxis::Type Axis, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex) const;
-	void SetProjectorScale(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type, bool bCommitted, int32 ParamIndex, mu::RangeIndexPtrConst RangeIndex);
+	TOptional<FVector::FReal> GetProjectorLocation(EAxis::Type Axis, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>) const;
+	void SetProjectorLocation(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type, bool bCommitted, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
+	TOptional<FVector::FReal> GetProjectorScale(EAxis::Type Axis, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>) const;
+	void SetProjectorScale(FVector::FReal NewValue, ETextCommit::Type, EAxis::Type, bool bCommitted, int32 ParamIndex, TSharedPtr<const mu::FRangeIndex>);
 
 };

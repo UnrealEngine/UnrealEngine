@@ -24,7 +24,7 @@ namespace mu
 	public:
 
 		//! Type of switch
-		OP_TYPE type = OP_TYPE::NONE;
+		EOpType type = EOpType::NONE;
 		
 		/** */
 		bool bForceLoad = false;
@@ -43,7 +43,7 @@ namespace mu
 		// Own interface
 
 		// ASTOp interface
-		virtual OP_TYPE GetOpType() const override { return type; }
+		virtual EOpType GetOpType() const override { return type; }
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

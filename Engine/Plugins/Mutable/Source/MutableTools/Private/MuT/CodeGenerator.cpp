@@ -313,15 +313,15 @@ namespace mu
 		Ptr<ASTOp> result;
 
         FParameterDesc param;
-        param.m_name = CacheKey.ParameterName;
+        param.Name = CacheKey.ParameterName;
 
-        if (param.m_name.Len() == 0)
+        if (param.Name.Len() == 0)
         {
-            param.m_name = CacheKey.Table->GetName();
+            param.Name = CacheKey.Table->GetName();
         }
         
-		param.m_type = EParameterType::Int;
-        param.m_defaultValue.Set<FParamIntType>(0);
+		param.Type = EParameterType::Int;
+        param.DefaultValue.Set<FParamIntType>(0);
 
 		// Add the possible values
 		{
@@ -340,10 +340,10 @@ namespace mu
 			if (bAddNoneOption)
 			{
 				FParameterDesc::FIntValueDesc nullValue;
-				nullValue.m_value = -1;
-				nullValue.m_name = "None";
-				param.m_possibleValues.Add(nullValue);
-				param.m_defaultValue.Set<FParamIntType>(nullValue.m_value);
+				nullValue.Value = -1;
+				nullValue.Name = "None";
+				param.PossibleValues.Add(nullValue);
+				param.DefaultValue.Set<FParamIntType>(nullValue.Value);
 			}
 
 			// Add every row
@@ -353,31 +353,31 @@ namespace mu
 			for (int32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
 			{
 				FParameterDesc::FIntValueDesc value;
-				value.m_value = RowIndex;
+				value.Value = RowIndex;
 
 				if (nameCol > -1)
 				{
-					value.m_name = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[nameCol].String;
+					value.Name = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[nameCol].String;
 				}
 
-				param.m_possibleValues.Add(value);
+				param.PossibleValues.Add(value);
 
 				// Set the first row as the default one (if there is none option)
 				if (RowIndex == 0 && !bAddNoneOption)
 				{
-					param.m_defaultValue.Set<FParamIntType>(value.m_value);
+					param.DefaultValue.Set<FParamIntType>(value.Value);
 				}
 				
 				// Set the selected row as default (if exists)
-				if (value.m_name == DefaultRowName)
+				if (value.Name == DefaultRowName)
 				{
-					param.m_defaultValue.Set<FParamIntType>(value.m_value);
+					param.DefaultValue.Set<FParamIntType>(value.Value);
 				}
             }
         }
 
 		Ptr<ASTOpParameter> op = new ASTOpParameter();
-		op->type = OP_TYPE::NU_PARAMETER;
+		op->type = EOpType::NU_PARAMETER;
 		op->parameter = param;
 
 		FirstPass.ParameterNodes.Add(InNode, op);
@@ -386,16 +386,16 @@ namespace mu
 	}
 
 
-	Ptr<const Layout> CodeGenerator::GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix)
+	TSharedPtr<const FLayout> CodeGenerator::GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix)
 	{
-		Ptr<const Layout>* it = GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
+		TSharedPtr<const FLayout>* it = GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
 
 		if (it)
 		{
 			return *it;
 		}
 
-		Ptr<Layout> GeneratedLayout = new Layout;
+		TSharedPtr<FLayout> GeneratedLayout = MakeShared<FLayout>();
 		GeneratedLayout->Size = SourceLayout->Size;
 		GeneratedLayout->MaxSize = SourceLayout->MaxSize;
 		GeneratedLayout->Strategy = SourceLayout->Strategy;
@@ -427,7 +427,7 @@ namespace mu
 
 	Ptr<ASTOp> CodeGenerator::GenerateImageBlockPatch(Ptr<ASTOp> InBlockOp,
 		const NodeModifierSurfaceEdit::FTexture& Patch,
-		Ptr<Image> PatchMask,
+		TSharedPtr<FImage> PatchMask,
 		Ptr<ASTOp> conditionAd,
 		const FImageGenerationOptions& ImageOptions )
 	{
@@ -464,7 +464,7 @@ namespace mu
 			Ptr<ASTOp> RectConstantOp;
 			{
 				Ptr<NodeImageConstant> pNode = new NodeImageConstant();
-				pNode->SetValue(PatchMask.get());
+				pNode->SetValue(PatchMask);
 
 				FImageGenerationOptions ConstantOptions(-1);
 				FImageGenerationResult ConstantResult;
@@ -505,7 +505,7 @@ namespace mu
 			Ptr<ASTOp> conditionalAd;
 			{
 				Ptr<ASTOpConditional> op = new ASTOpConditional();
-				op->type = OP_TYPE::IM_CONDITIONAL;
+				op->type = EOpType::IM_CONDITIONAL;
 				op->no = InBlockOp;
 				op->yes = FinalOp;
 				op->condition = conditionAd;
@@ -592,7 +592,7 @@ namespace mu
 		}
 
 		Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();
-		InstanceOp->type = OP_TYPE::IN_ADDCOMPONENT;
+		InstanceOp->type = EOpType::IN_ADDCOMPONENT;
 		InstanceOp->instance = Options.BaseInstance;
 		InstanceOp->value = LODsOp;
 		InstanceOp->ExternalId = node.Id;
@@ -611,12 +611,12 @@ namespace mu
 			{
 				// TODO: This could be done earlier?
 				Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-				ConditionOp->op.type = OP_TYPE::BO_AND;
+				ConditionOp->op.type = EOpType::BO_AND;
 				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, Component.ObjectCondition);
 				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, Component.ComponentCondition);
 
 				Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
-				IfOp->type = OP_TYPE::IN_CONDITIONAL;
+				IfOp->type = EOpType::IN_CONDITIONAL;
 				IfOp->no = Options.BaseInstance;
 				IfOp->yes = Result.op;
 				IfOp->condition = ConditionOp;
@@ -639,7 +639,7 @@ namespace mu
 		}
 
 		Ptr<ASTOpSwitch> Op = new ASTOpSwitch();
-		Op->type = OP_TYPE::IN_SWITCH;
+		Op->type = EOpType::IN_SWITCH;
 
 		// Variable value
 		if (Node->Parameter)
@@ -723,7 +723,7 @@ namespace mu
 			}
 
 			Ptr<ASTOpConditional> Conditional = new ASTOpConditional;
-			Conditional->type = OP_TYPE::IN_CONDITIONAL;
+			Conditional->type = EOpType::IN_CONDITIONAL;
 			Conditional->no = CurrentMeshOp;
 			Conditional->yes = VariationMeshOp;
 			Conditional->condition = FirstPass.Tags[TagIndex].GenericCondition;
@@ -753,7 +753,7 @@ namespace mu
 		}
 
 		Ptr<ASTOpFixed> BaseImage = new ASTOpFixed;
-		BaseImage->op.type = OP_TYPE::IM_PLAINCOLOUR;
+		BaseImage->op.type = EOpType::IM_PLAINCOLOUR;
 		BaseImage->op.args.ImagePlainColour.size[0] = Size[0];
 		BaseImage->op.args.ImagePlainColour.size[1] = Size[1];
 		BaseImage->op.args.ImagePlainColour.format = Format;
@@ -791,10 +791,10 @@ namespace mu
 	}
 
 
-	Ptr<Image> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
+	TSharedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
 	{
 		// Create a patching mask for the block
-		Ptr<Image> PatchMask;
+		TSharedPtr<FImage> PatchMask;
 
 		FIntVector2 SourceTextureSize = { GridSize[0] * BlockPixelsX, GridSize[1] * BlockPixelsY };
 
@@ -817,7 +817,7 @@ namespace mu
 				FInt32Point BlockSize = BlockRectInPixels.Size();
 				if (!PatchMask)
 				{
-					PatchMask = new mu::Image(BlockSize[0], BlockSize[1], 1, mu::EImageFormat::L_UByte, mu::EInitializationType::Black);
+					PatchMask = MakeShared<FImage>(BlockSize[0], BlockSize[1], 1, mu::EImageFormat::L_UByte, mu::EInitializationType::Black);
 				}
 
 				uint8* Pixels = PatchMask->GetMipData(0);
@@ -986,7 +986,7 @@ namespace mu
 				else
 				{
 					Ptr<ASTOpConstantResource> ConstantLayoutOp = new ASTOpConstantResource();
-					ConstantLayoutOp->Type = OP_TYPE::LA_CONSTANT;
+					ConstantLayoutOp->Type = EOpType::LA_CONSTANT;
 
 					ConstantLayoutOp->SetValue(
 							SurfaceReferenceLayouts[LayoutIndex].Layout, 
@@ -1035,7 +1035,7 @@ namespace mu
 					else
 					{
 						Ptr<ASTOpConstantResource> LayoutFragmentConstantOp = new ASTOpConstantResource();
-						LayoutFragmentConstantOp->Type = OP_TYPE::LA_CONSTANT;
+						LayoutFragmentConstantOp->Type = EOpType::LA_CONSTANT;
 
 						LayoutFragmentConstantOp->SetValue(
 								ExtraLayoutsData.GeneratedLayouts[LayoutIndex].Layout,
@@ -1050,7 +1050,7 @@ namespace mu
 						if (ExtraLayoutsData.Condition)
 						{
 							Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-							ConditionalOp->type = OP_TYPE::LA_CONDITIONAL;
+							ConditionalOp->type = EOpType::LA_CONDITIONAL;
 							ConditionalOp->no = SurfaceLayoutOps[LayoutIndex];
 							ConditionalOp->yes = LayoutMergeOp;
 							ConditionalOp->condition = ExtraLayoutsData.Condition;
@@ -1101,7 +1101,7 @@ namespace mu
 				// Create the expression to apply the layout to the mesh
 				{
 					Ptr<ASTOpFixed> ApplyLayoutOp = new ASTOpFixed();
-					ApplyLayoutOp->op.type = OP_TYPE::ME_APPLYLAYOUT;
+					ApplyLayoutOp->op.type = EOpType::ME_APPLYLAYOUT;
 					ApplyLayoutOp->SetChild(ApplyLayoutOp->op.args.MeshApplyLayout.mesh, LastMeshOp);
 					ApplyLayoutOp->SetChild(ApplyLayoutOp->op.args.MeshApplyLayout.layout, SurfaceLayoutOps[LayoutIndex]);
 					ApplyLayoutOp->op.args.MeshApplyLayout.channel = (uint16)LayoutIndex;
@@ -1263,7 +1263,7 @@ namespace mu
 						}
 
 						Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-						op->type = OP_TYPE::IN_ADDIMAGE;
+						op->type = EOpType::IN_ADDIMAGE;
 						op->instance = LastSurfOp;
 						op->value = imageAd;
 						op->name = SurfaceNode->Images[ImageIndex].Name;
@@ -1280,11 +1280,11 @@ namespace mu
 						}
 						else
 						{
-							const Layout* pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout.get();
+							TSharedPtr<const FLayout> pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout;
 							check(pLayout);
 
 							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-							op->type = OP_TYPE::IN_ADDIMAGE;
+							op->type = EOpType::IN_ADDIMAGE;
 							op->instance = LastSurfOp;
 
 							// Image
@@ -1311,7 +1311,7 @@ namespace mu
 							Ptr<ASTOp> imageAd;
 							{
 								BlankImageOp = new ASTOpFixed();
-								BlankImageOp->op.type = OP_TYPE::IM_BLANKLAYOUT;
+								BlankImageOp->op.type = EOpType::IM_BLANKLAYOUT;
 								BlankImageOp->SetChild(BlankImageOp->op.args.ImageBlankLayout.layout, MeshResults.LayoutOps[LayoutIndex]);
 								// The rest ok the op will be completed below
 								BlankImageOp->op.args.ImageBlankLayout.mipmapCount = 0;
@@ -1491,7 +1491,7 @@ namespace mu
 				if (Ptr<NodeColour> pVectorNode = SurfaceNode->Vectors[t].Vector)
 				{
 					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-					op->type = OP_TYPE::IN_ADDVECTOR;
+					op->type = EOpType::IN_ADDVECTOR;
 					op->instance = LastSurfOp;
 
 					// Vector
@@ -1515,7 +1515,7 @@ namespace mu
 				if (NodeScalarPtr pScalarNode = SurfaceNode->Scalars[t].Scalar)
 				{
 					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-					op->type = OP_TYPE::IN_ADDSCALAR;
+					op->type = EOpType::IN_ADDSCALAR;
 					op->instance = LastSurfOp;
 
 					// Scalar
@@ -1537,7 +1537,7 @@ namespace mu
 				if (NodeStringPtr pStringNode = SurfaceNode->Strings[t].String)
 				{
 					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-					op->type = OP_TYPE::IN_ADDSTRING;
+					op->type = EOpType::IN_ADDSTRING;
 					op->instance = LastSurfOp;
 
 					FStringGenerationResult StringResult;
@@ -1609,7 +1609,7 @@ namespace mu
                 }
 
                 Ptr<ASTOpInstanceAdd> SurfaceOp = new ASTOpInstanceAdd();
-				SurfaceOp->type = OP_TYPE::IN_ADDSURFACE;
+				SurfaceOp->type = EOpType::IN_ADDSURFACE;
 				SurfaceOp->name = its.Node->Name;
 				SurfaceOp->instance = lastCompOp;
 
@@ -1626,7 +1626,7 @@ namespace mu
 
                 {
                     Ptr<ASTOpConditional> op = new ASTOpConditional();
-                    op->type = OP_TYPE::IN_CONDITIONAL;
+                    op->type = EOpType::IN_CONDITIONAL;
                     op->no = lastCompOp;
                     op->yes = SurfaceOp;
                     op->condition = SurfaceConditionOp;
@@ -1641,7 +1641,7 @@ namespace mu
                     Ptr<ASTOp> added = its.ResultMeshOp;
  
                     Ptr<ASTOpFixed> mop = new ASTOpFixed();
-                    mop->op.type = OP_TYPE::ME_MERGE;
+                    mop->op.type = EOpType::ME_MERGE;
                     mop->SetChild(mop->op.args.MeshMerge.base, lastMeshOp );
                     mop->SetChild(mop->op.args.MeshMerge.added, added );
                     mop->op.args.MeshMerge.newSurfaceID = surfaceID;
@@ -1651,7 +1651,7 @@ namespace mu
                 if (SurfaceConditionOp)
                 {
                     Ptr<ASTOpConditional> op = new ASTOpConditional();
-                    op->type = OP_TYPE::ME_CONDITIONAL;
+                    op->type = EOpType::ME_CONDITIONAL;
                     op->no = lastMeshOp;
                     op->yes = mergeAd;
                     op->condition = SurfaceConditionOp;
@@ -1676,7 +1676,7 @@ namespace mu
         // Add the component mesh
         {
             Ptr<ASTOpInstanceAdd> iop = new ASTOpInstanceAdd();
-            iop->type = OP_TYPE::IN_ADDMESH;
+            iop->type = EOpType::IN_ADDMESH;
             iop->instance = lastCompOp;
             iop->value = lastMeshOp;
 
@@ -1836,7 +1836,7 @@ namespace mu
 				if (SavedOp.Condition.get())
 				{
 					Ptr<ASTOpConditional> ConditionOp = new ASTOpConditional();
-					ConditionOp->type = OP_TYPE::IN_CONDITIONAL;
+					ConditionOp->type = EOpType::IN_CONDITIONAL;
 					ConditionOp->no = RootOp;
 					ConditionOp->yes = ExtensionPinOp;
 					ConditionOp->condition = ASTChild(ConditionOp, SavedOp.Condition);
@@ -2082,7 +2082,7 @@ namespace mu
 					BaseMeshResult.ExtraMeshLayouts[EditIndex] = data;
 
 					Ptr<ASTOpFixed> mop = new ASTOpFixed();
-					mop->op.type = OP_TYPE::ME_MERGE;
+					mop->op.type = EOpType::ME_MERGE;
 					mop->SetChild(mop->op.args.MeshMerge.base, LastMeshOp);
 					mop->SetChild(mop->op.args.MeshMerge.added, AddedMeshOp);
 					// will merge the meshes under the same surface
@@ -2092,7 +2092,7 @@ namespace mu
 					if (m.FinalCondition)
 					{
 						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = OP_TYPE::ME_CONDITIONAL;
+						conditionalAd->type = EOpType::ME_CONDITIONAL;
 						conditionalAd->no = LastMeshOp;
 						conditionalAd->yes = mop;
 						conditionalAd->condition = m.FinalCondition;
@@ -2138,7 +2138,7 @@ namespace mu
 					GenerateMesh(RemoveMeshOptions, removeResults, pRemove);
 
 					Ptr<ASTOpFixed> maskOp = new ASTOpFixed();
-					maskOp->op.type = OP_TYPE::ME_MASKDIFF;
+					maskOp->op.type = EOpType::ME_MASKDIFF;
 
 					// By default, remove from the base
 					Ptr<ASTOp> removeFrom = BaseMeshResult.BaseMeshOp;
@@ -2173,7 +2173,7 @@ namespace mu
 
 				check(OriginalMeshNode);
 
-				Ptr<Mesh> TargetMesh = OriginalMeshNode->FindMorph(Edit->MeshMorph);
+				TSharedPtr<FMesh> TargetMesh = OriginalMeshNode->FindMorph(Edit->MeshMorph);
 				if (!TargetMesh)
 				{
 					continue;
@@ -2182,7 +2182,7 @@ namespace mu
 				{
 					// Target mesh
 					Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
-					TargetMeshOp->Type = OP_TYPE::ME_CONSTANT;
+					TargetMeshOp->Type = EOpType::ME_CONSTANT;
 					TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
 					TargetMeshOp->SourceDataDescriptor = OriginalMeshNode->SourceDataDescriptor;
 
@@ -2234,7 +2234,7 @@ namespace mu
 					if (m.FinalCondition)
 					{
 						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = OP_TYPE::ME_CONDITIONAL;
+						conditionalAd->type = EOpType::ME_CONDITIONAL;
 						conditionalAd->no = LastMeshOp;
 						conditionalAd->yes = morphAd;
 						conditionalAd->condition = m.FinalCondition;
@@ -2260,7 +2260,7 @@ namespace mu
 				Ptr<ASTOpMeshMaskClipMesh> op = new ASTOpMeshMaskClipMesh();
 				op->source = PreModifiersMesh;
 
-				// Parameters
+				// FParameters
 				FMeshGenerationOptions ClipOptions( Options.ComponentId );
 				ClipOptions.bLayouts = false;
 				ClipOptions.State = Options.State;
@@ -2300,9 +2300,9 @@ namespace mu
 				// TODO: Optimize, by caching.
 				// TODO: Optimize by formatting and keeping only UVs
 				check(OriginalMeshNode);
-				const Mesh* OriginalMesh = OriginalMeshNode->GetPrivate()->Value.get();
+				const FMesh* OriginalMesh = OriginalMeshNode->GetPrivate()->Value.Get();
 				Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource();
-				UVMeshOp->Type = OP_TYPE::ME_CONSTANT;
+				UVMeshOp->Type = EOpType::ME_CONSTANT;
 				UVMeshOp->SetValue(OriginalMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
 				UVMeshOp->SourceDataDescriptor = OriginalMeshNode->SourceDataDescriptor;
 
@@ -2318,7 +2318,7 @@ namespace mu
 
 				if (TypedClipNode->ClipMask)
 				{
-					// Parameters to generate the mask image
+					// FParameters to generate the mask image
 					FImageGenerationOptions ClipOptions(Options.ComponentId);
 					ClipOptions.ImageLayoutStrategy = CompilerOptions::TextureLayoutStrategy::None;
 					ClipOptions.LayoutBlockId = FLayoutBlock::InvalidBlockId;
@@ -2340,10 +2340,10 @@ namespace mu
 				else if (TypedClipNode->ClipLayout)
 				{
 					// Generate the layout with blocks to extract
-					Ptr<const Layout> Layout = GenerateLayout(TypedClipNode->ClipLayout, 0);
+					TSharedPtr<const FLayout> Layout = GenerateLayout(TypedClipNode->ClipLayout, 0);
 
 					Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
-					LayoutOp->Type = OP_TYPE::LA_CONSTANT;
+					LayoutOp->Type = EOpType::LA_CONSTANT;
 					LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
 					op->MaskLayout = LayoutOp;
 				}
@@ -2422,7 +2422,7 @@ namespace mu
 					op->vertexSelectionBoneMaxRadius = TypedNode->Parameters.MaxEffectRadius;
 				}
 
-				// Parameters
+				// FParameters
 				op->dist = TypedNode->Parameters.DistanceToPlane;
 				op->factor = TypedNode->Parameters.LinearityFactor;
 
@@ -2431,7 +2431,7 @@ namespace mu
 				Ptr<ASTOp> fullCondition = m.FinalCondition;
 
 				Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-				ConditionalOp->type = OP_TYPE::ME_CONDITIONAL;
+				ConditionalOp->type = EOpType::ME_CONDITIONAL;
 				ConditionalOp->no = LastMeshOp;
 				ConditionalOp->yes = modifiedMeshOp;
 				ConditionalOp->condition = fullCondition;
@@ -2482,7 +2482,7 @@ namespace mu
 				Ptr<ASTOp> FullCondition = M.FinalCondition;
 
 				Ptr<ASTOpConditional> Op = new ASTOpConditional();
-				Op->type = OP_TYPE::ME_CONDITIONAL;
+				Op->type = EOpType::ME_CONDITIONAL;
 				Op->no = LastMeshOp;
 				Op->yes = ModifiedMeshOp;
 				Op->condition = FullCondition;
@@ -2513,7 +2513,7 @@ namespace mu
 					
 					if (TypedTransformNode->BoundingMesh)
 					{
-						// Parameters
+						// FParameters
 						FMeshGenerationOptions MeshOptions(Options.ComponentId);
 						MeshOptions.bLayouts = false;
 						MeshOptions.State = Options.State;
@@ -2533,7 +2533,7 @@ namespace mu
 					if (m.FinalCondition)
 					{
 						Ptr<ASTOpConditional> conditionalAd = new ASTOpConditional();
-						conditionalAd->type = OP_TYPE::ME_CONDITIONAL;
+						conditionalAd->type = EOpType::ME_CONDITIONAL;
 						conditionalAd->no = LastMeshOp;
 						conditionalAd->yes = transformOp;
 						conditionalAd->condition = m.FinalCondition;
@@ -2593,7 +2593,7 @@ namespace mu
 				if (MatchingEdit->PatchImage.get())
 				{
 					// Does the current block need to be patched? Find out by building a mask.
-					Ptr<Image> PatchMask = GenerateImageBlockPatchMask(*MatchingEdit, GridSize, LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, RectInCells);
+					TSharedPtr<FImage> PatchMask = GenerateImageBlockPatchMask(*MatchingEdit, GridSize, LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, RectInCells);
 
 					if (PatchMask)
 					{
@@ -2690,7 +2690,7 @@ namespace mu
 				}
 				else
 				{
-					Ptr<const Layout> pExtendLayout = ExtraLayouts[LayoutIndex].Layout;
+					TSharedPtr<const FLayout> pExtendLayout = ExtraLayouts[LayoutIndex].Layout;
 
 					Ptr<ASTOp> lastBase = LastImageOp;
 
@@ -2748,7 +2748,7 @@ namespace mu
 					{
 						Ptr<ASTOp> conditionalAd;
 						Ptr<ASTOpConditional> cop = new ASTOpConditional();
-						cop->type = OP_TYPE::IM_CONDITIONAL;
+						cop->type = EOpType::IM_CONDITIONAL;
 						cop->no = LastImageOp;
 						cop->yes = lastBase;
 						cop->condition = m.FinalCondition;

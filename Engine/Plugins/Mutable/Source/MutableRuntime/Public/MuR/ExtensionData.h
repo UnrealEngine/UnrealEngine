@@ -9,20 +9,15 @@
 
 namespace mu
 {
-	//! ExtensionData represents data types that Mutable doesn't support natively.
-	//!
-	//! Extensions can provide data, and functionality to operate on that data, without Mutable
-	//! needing to know what the data refers to.
-
-	class ExtensionData;
-	typedef Ptr<ExtensionData> ExtensionDataPtr;
-	typedef Ptr<const ExtensionData> ExtensionDataPtrConst;
-
-	class MUTABLERUNTIME_API ExtensionData : public Resource
+	/** ExtensionData represents data types that Mutable doesn't support natively.
+	* Extensions can provide data, and functionality to operate on that data, without Mutable
+	* needing to know what the data refers to.
+	*/
+	class MUTABLERUNTIME_API FExtensionData : public FResource
 	{
 	public:
-		static void Serialise(const ExtensionData* Data, OutputArchive& Archive);
-		static ExtensionDataPtr StaticUnserialise(InputArchive& Archive);
+		static void Serialise(const FExtensionData* Data, FOutputArchive& Archive);
+		static TSharedPtr<FExtensionData> StaticUnserialise(FInputArchive& Archive);
 
 		// Resource interface
 		int32 GetDataSize() const override;
@@ -30,10 +25,10 @@ namespace mu
 		//! A stable hash of the contents
 		uint32 Hash() const;
 
-		void Serialise(OutputArchive& Archive) const;
-		void Unserialise(InputArchive& Archive);
+		void Serialise(FOutputArchive& Archive) const;
+		void Unserialise(FInputArchive& Archive);
 
-		inline bool operator==(const ExtensionData& Other) const
+		inline bool operator==(const FExtensionData& Other) const
 		{
 			const bool bResult =
 				Other.Index == Index

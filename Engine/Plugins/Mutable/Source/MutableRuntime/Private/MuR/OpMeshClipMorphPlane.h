@@ -71,7 +71,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//! Reference version
 	//---------------------------------------------------------------------------------------------
-	inline void MeshClipMorphPlane(Mesh* Result, const Mesh* pBase, const FVector3f& Origin, const FVector3f& Normal, float Dist, float Factor, float Radius,
+	inline void MeshClipMorphPlane(FMesh* Result, const FMesh* pBase, const FVector3f& Origin, const FVector3f& Normal, float Dist, float Factor, float Radius,
 		float Radius2, float Angle, const FShape& SelectionShape, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess, 
 		const FBoneName* BoneId = nullptr, float VertexSelectionBoneMaxRadius = -1.f)
 	{
@@ -101,7 +101,7 @@ namespace mu
 
 		TArray<FVertexBoneInfo> VertexInfo;
 
-        Ptr<const Skeleton> BaseSkeleton = pBase->GetSkeleton();
+        TSharedPtr<const FSkeleton> BaseSkeleton = pBase->GetSkeleton();
 
 		TBitArray<> AffectedBoneMapIndices;
 		const int32 BaseBoneIndex = BaseSkeleton && BoneId ? BaseSkeleton->FindBone(*BoneId) : INDEX_NONE;

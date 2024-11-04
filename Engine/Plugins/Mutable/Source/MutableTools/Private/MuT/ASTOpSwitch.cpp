@@ -65,14 +65,14 @@ namespace mu
 	{
 		switch (type)
 		{
-		case OP_TYPE::NU_SWITCH:
-		case OP_TYPE::SC_SWITCH:
-		case OP_TYPE::CO_SWITCH:
-		case OP_TYPE::IM_SWITCH:
-		case OP_TYPE::ME_SWITCH:
-		case OP_TYPE::LA_SWITCH:
-		case OP_TYPE::IN_SWITCH:
-		case OP_TYPE::ED_SWITCH:
+		case EOpType::NU_SWITCH:
+		case EOpType::SC_SWITCH:
+		case EOpType::CO_SWITCH:
+		case EOpType::IM_SWITCH:
+		case EOpType::ME_SWITCH:
+		case EOpType::LA_SWITCH:
+		case EOpType::IN_SWITCH:
+		case EOpType::ED_SWITCH:
 			break;
 		default:
 			// Unexpected type
@@ -171,22 +171,22 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 
 			OP::ADDRESS VarAddress = variable ? variable->linkedAddress : 0;
 			OP::ADDRESS DefAddress = def ? def->linkedAddress : 0;
 
-			AppendCode(program.m_byteCode, type);
-			AppendCode(program.m_byteCode, VarAddress);
-			AppendCode(program.m_byteCode, DefAddress);
-			AppendCode(program.m_byteCode, (uint32_t)cases.Num());
+			AppendCode(program.ByteCode, type);
+			AppendCode(program.ByteCode, VarAddress);
+			AppendCode(program.ByteCode, DefAddress);
+			AppendCode(program.ByteCode, (uint32_t)cases.Num());
 
 			for (const FCase& Case : cases)
 			{
 				OP::ADDRESS CaseBranchAddress = Case.branch ? Case.branch->linkedAddress : 0;
-				AppendCode(program.m_byteCode, Case.condition);
-				AppendCode(program.m_byteCode, CaseBranchAddress);
+				AppendCode(program.ByteCode, Case.condition);
+				AppendCode(program.ByteCode, CaseBranchAddress);
 			}
 		}
 	}
@@ -294,7 +294,7 @@ namespace mu
 	{
 		switch (type)
 		{
-		case OP_TYPE::LA_SWITCH:
+		case EOpType::LA_SWITCH:
 		{
 			Ptr<ASTOp> child = GetFirstValidValue();
 			if (!child)
@@ -326,7 +326,7 @@ namespace mu
 	{
 		switch (type)
 		{
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			Ptr<ASTOp> child = GetFirstValidValue();
 			if (!child)
@@ -354,7 +354,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	bool ASTOpSwitch::GetNonBlackRect(FImageRect& maskUsage) const
 	{
-		if (type == OP_TYPE::IM_SWITCH)
+		if (type == EOpType::IM_SWITCH)
 		{
 			FImageRect local;
 			bool localValid = false;
@@ -416,7 +416,7 @@ namespace mu
 	mu::Ptr<ASTOp> ASTOpSwitch::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
 		// Constant condition?
-		if (variable->GetOpType() == OP_TYPE::NU_CONSTANT)
+		if (variable->GetOpType() == EOpType::NU_CONSTANT)
 		{
 			Ptr<ASTOp> Branch = def.child();
 
@@ -436,23 +436,23 @@ namespace mu
 			return Branch;
 		}
 
-		else if (variable->GetOpType() == OP_TYPE::NU_PARAMETER)
+		else if (variable->GetOpType() == EOpType::NU_PARAMETER)
 		{
 			// If all the branches for the possible values are the same op remove the instruction
 			const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(variable.child().get());
 			check(ParamOp);
-			check(!ParamOp->parameter.m_possibleValues.IsEmpty());
+			check(!ParamOp->parameter.PossibleValues.IsEmpty());
 
 			bool bFirstValue = true;
 			bool bAllSame = true;
 			Ptr<ASTOp> SameBranch = nullptr;
-			for (const FParameterDesc::FIntValueDesc& Value : ParamOp->parameter.m_possibleValues)
+			for (const FParameterDesc::FIntValueDesc& Value : ParamOp->parameter.PossibleValues)
 			{
 				// Look for the switch branch it would take
 				Ptr<ASTOp> Branch = def.child();
 				for (const FCase& Case : cases)
 				{
-					if (Case.condition == Value.m_value)
+					if (Case.condition == Value.Value)
 					{
 						Branch = Case.branch.child();
 						break;

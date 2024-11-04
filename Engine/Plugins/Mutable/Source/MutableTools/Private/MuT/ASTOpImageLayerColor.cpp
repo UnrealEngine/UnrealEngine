@@ -52,7 +52,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpImageLayerColor::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(GetOpType());
+		uint64 res = std::hash<EOpType>()(GetOpType());
 		hash_combine(res, base.child().get());
 		hash_combine(res, color.child().get());
 		hash_combine(res, mask.child().get());
@@ -103,10 +103,10 @@ namespace mu
 			if (color) args.colour = color->linkedAddress;
 			if (mask) args.mask = mask->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
@@ -205,7 +205,7 @@ namespace mu
 			bool bAlphaUnchanged = blendTypeAlpha == EBlendType::BT_NONE;
 
 			FVector4f ColorConst(0,0,0,1);
-			if (!color || color.child()->GetOpType()==OP_TYPE::CO_CONSTANT)
+			if (!color || color.child()->GetOpType()==EOpType::CO_CONSTANT)
 			{
 				if (color)
 				{
@@ -277,7 +277,7 @@ namespace mu
 		if (!at)
 		{
 			// Is the base a swizzle getting expanding alpha from the same texture?
-			if (base.child()->GetOpType() == OP_TYPE::IM_SWIZZLE)
+			if (base.child()->GetOpType() == EOpType::IM_SWIZZLE)
 			{
 				const ASTOpImageSwizzle* TypedBase = static_cast<const ASTOpImageSwizzle*>(base.child().get());
 				bool bAreAllSameAlpha = true;
@@ -328,12 +328,12 @@ namespace mu
 		auto maskAt = mask.child();
 
 		// Promote conditions from the base
-		OP_TYPE baseType = baseAt->GetOpType();
+		EOpType baseType = baseAt->GetOpType();
 		switch (baseType)
 		{
 			// Seems to cause operation explosion in optimizer in bandit model.
 			// moved to generic sink in the default.
-//            case OP_TYPE::IM_CONDITIONAL:
+//            case EOpType::IM_CONDITIONAL:
 //            {
 //                m_modified = true;
 
@@ -351,7 +351,7 @@ namespace mu
 //                break;
 //            }
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// Warning:
 			// It seems to cause data explosion in optimizer in some models. Because
@@ -390,7 +390,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_DISPLACE:
+		case EOpType::IM_DISPLACE:
 		{
 			// Mask not supported yet. If there is a mask it wouldn't be correct to sink
 			// unless the mask was a similar displace.
@@ -410,7 +410,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_RASTERMESH:
+		case EOpType::IM_RASTERMESH:
 		{
 			// Mask not supported yet. If there is a mask it wouldn't be correct to sink.				
 			if (maskAt)

@@ -25,7 +25,7 @@ namespace mu
 		ASTOpLayoutRemoveBlocks(const ASTOpLayoutRemoveBlocks&) = delete;
 		~ASTOpLayoutRemoveBlocks();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::LA_REMOVEBLOCKS; }
+		EOpType GetOpType() const override { return EOpType::LA_REMOVEBLOCKS; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

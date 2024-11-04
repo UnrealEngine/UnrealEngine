@@ -13,7 +13,7 @@
 
 namespace mu
 {
-	class Mesh;
+	class FMesh;
 	class FMeshBufferSet;
 	struct FBoneName;
 }
@@ -42,7 +42,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh,
+		const mu::FMesh* InMutableMesh,
 		const TArray<mu::FBoneName>& InBoneMap,
 		const TMap<mu::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
 		const int32 InFirstBoneMapIndex,
@@ -56,7 +56,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void InitVertexBuffersWithDummyData(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh,
+		const mu::FMesh* InMutableMesh,
 		const bool bAllowCPUAccess);
 
 	/** Performs a copy of the data found on the vertex buffers on the mutable mesh to the buffers of the skeletal mesh
@@ -66,7 +66,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh,
+		const mu::FMesh* InMutableMesh,
 		const bool bAllowCPUAccess);
 
 	
@@ -77,7 +77,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API void InitIndexBuffersWithDummyData(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh);
+		const mu::FMesh* InMutableMesh);
 
 	/**
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
@@ -87,7 +87,7 @@ namespace UnrealConversionUtils
 	 */
 	CUSTOMIZABLEOBJECT_API bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::Ptr<const mu::Mesh> InMutableMesh);
+		const mu::FMesh* InMutableMesh);
 	
 
 	/**

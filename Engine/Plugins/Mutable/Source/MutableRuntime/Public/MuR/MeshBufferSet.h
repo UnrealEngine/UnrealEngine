@@ -5,7 +5,6 @@
 #include "MuR/Serialisation.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformMath.h"
-#include "MuR/MutableMemory.h"
 
 #include "MuR/MemoryTrackingAllocationPolicy.h"
 
@@ -181,8 +180,8 @@ namespace mu
 		TMemoryTrackedArray<uint8> Data;
 		uint32 ElementSize = 0;
 
-		void Serialise(mu::OutputArchive& Arch) const;
-		inline void Unserialise(mu::InputArchive& Arch);
+		void Serialise(mu::FOutputArchive& Arch) const;
+		inline void Unserialise(mu::FInputArchive& Arch);
 
 		inline bool operator==(const FMeshBuffer& Other) const
 		{
@@ -232,8 +231,8 @@ namespace mu
 		uint32 ElementCount = 0;
 		TArray<FMeshBuffer> Buffers;
 
-		void Serialise(OutputArchive& Arch) const;
-		void Unserialise(InputArchive& Arch);
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 
 		inline bool operator==(const FMeshBufferSet& Other) const
 		{

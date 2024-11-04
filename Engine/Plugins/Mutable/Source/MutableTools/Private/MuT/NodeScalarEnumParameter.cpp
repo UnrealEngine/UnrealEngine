@@ -27,64 +27,64 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	const FString& NodeScalarEnumParameter::GetName() const
 	{
-		return m_pD->m_name;
+		return m_pD->Name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarEnumParameter::SetName( const FString& strName )
 	{
-		m_pD->m_name = strName;
+		m_pD->Name = strName;
 	}
 
 
 	const FString& NodeScalarEnumParameter::GetUid() const
 	{
-		return m_pD->m_uid;
+		return m_pD->UID;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarEnumParameter::SetUid( const FString& strUid )
 	{
-		m_pD->m_uid = strUid;
+		m_pD->UID = strUid;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	int NodeScalarEnumParameter::GetDefaultValueIndex() const
 	{
-		return m_pD->m_defaultValue;
+		return m_pD->DefaultValue;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarEnumParameter::SetDefaultValueIndex( int i )
 	{
-		m_pD->m_defaultValue = i;
+		m_pD->DefaultValue = i;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarEnumParameter::SetValueCount( int i )
 	{
-		m_pD->m_options.SetNum(i);
+		m_pD->Options.SetNum(i);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	int NodeScalarEnumParameter::GetValueCount() const
 	{
-		return (int)m_pD->m_options.Num();
+		return (int)m_pD->Options.Num();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarEnumParameter::SetValue( int i, float value, const FString& strName )
 	{
-		check( i>=0 && i<(int)m_pD->m_options.Num() );
-		m_pD->m_options[i].name = strName;
-		m_pD->m_options[i].value = value;
+		check( i>=0 && i<(int)m_pD->Options.Num() );
+		m_pD->Options[i].name = strName;
+		m_pD->Options[i].value = value;
 	}
 
 
@@ -92,17 +92,17 @@ namespace mu
     void NodeScalarEnumParameter::SetRangeCount( int i )
     {
         check(i>=0);
-        m_pD->m_ranges.SetNum(i);
+        m_pD->Ranges.SetNum(i);
     }
 
 
     //---------------------------------------------------------------------------------------------
     void NodeScalarEnumParameter::SetRange( int i, NodeRangePtr pRange )
     {
-        check( i>=0 && i<int(m_pD->m_ranges.Num()) );
-        if ( i>=0 && i<int(m_pD->m_ranges.Num()) )
+        check( i>=0 && i<int(m_pD->Ranges.Num()) );
+        if ( i>=0 && i<int(m_pD->Ranges.Num()) )
         {
-            m_pD->m_ranges[i] = pRange;
+            m_pD->Ranges[i] = pRange;
         }
     }
 

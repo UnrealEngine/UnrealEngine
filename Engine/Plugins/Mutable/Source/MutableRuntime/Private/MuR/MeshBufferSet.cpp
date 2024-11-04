@@ -61,13 +61,13 @@ namespace mu
 		return s_meshBufferFormatData[uint32(Format)];
 	}
 
-	void FMeshBufferSet::Serialise(OutputArchive& Arch) const
+	void FMeshBufferSet::Serialise(FOutputArchive& Arch) const
 	{
 		Arch << ElementCount;
 		Arch << Buffers;
 	}
 
-	void FMeshBufferSet::Unserialise(InputArchive& Arch)
+	void FMeshBufferSet::Unserialise(FInputArchive& Arch)
 	{
 		Arch >> ElementCount;
 		Arch >> Buffers;
@@ -656,14 +656,14 @@ namespace mu
 		return false;
 	}
 
-	void FMeshBuffer::Serialise(OutputArchive& Arch) const
+	void FMeshBuffer::Serialise(FOutputArchive& Arch) const
 	{
 		Arch << Channels;
 		Arch << Data;
 		Arch << ElementSize;
 	}
 
-	void FMeshBuffer::Unserialise(InputArchive& Arch)
+	void FMeshBuffer::Unserialise(FInputArchive& Arch)
 	{
 		Arch >> Channels;
 		Arch >> Data;

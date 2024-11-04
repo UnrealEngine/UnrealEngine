@@ -81,7 +81,7 @@ namespace
 	 * @param MeshPtr Pointer to the mesh whose channels we want to count
 	 * @return : the amount of channels found.
 	 */
-	int32 GetMeshChannelCount (mu::Ptr<const mu::Mesh> MeshPtr)
+	int32 GetMeshChannelCount (TSharedPtr<const mu::FMesh> MeshPtr)
 	{
 		check(MeshPtr)
 
@@ -135,7 +135,7 @@ public:
 		// The amount of mesh vertex buffer and image buffer channels
 		if (ColumnName == MeshConstantTitles::MeshChannels)
 		{
-			mu::Ptr<const mu::Mesh> Mesh = RowElement->MeshPtr.get();
+			TSharedPtr<const mu::FMesh> Mesh = RowElement->MeshPtr;
 			const int32 ChannelCount =  GetMeshChannelCount(Mesh);
 			const FText ChannelCountText = FText::AsNumber(ChannelCount);
 			return SNew(STextBlock).Text(ChannelCountText);
@@ -144,7 +144,7 @@ public:
 		// The amount of indices of the mesh
 		if (ColumnName == MeshConstantTitles::MeshIndices)
 		{
-			mu::Ptr<const mu::Mesh> Mesh = RowElement->MeshPtr.get();
+			TSharedPtr<const mu::FMesh> Mesh = RowElement->MeshPtr;
 			const FText IndexCount = FText::AsNumber(Mesh->GetIndexCount());
 			return SNew(STextBlock).Text(IndexCount);
 		}
@@ -152,7 +152,7 @@ public:
 		// The amount of vertices of the mesh
 		if (ColumnName == MeshConstantTitles::MeshVertices)
 		{
-			mu::Ptr<const mu::Mesh> Mesh = RowElement->MeshPtr.get();
+			TSharedPtr<const mu::FMesh> Mesh = RowElement->MeshPtr;
 			const FText VertexCount = FText::AsNumber(Mesh->GetVertexCount());
 			return SNew(STextBlock).Text(VertexCount);
 		}
@@ -160,7 +160,7 @@ public:
 		// Memory used by the mesh 
 		if (ColumnName == MeshConstantTitles::MeshMemory)
 		{
-			mu::Ptr<const mu::Mesh> Mesh = RowElement->MeshPtr.get();
+			TSharedPtr<const mu::FMesh> Mesh = RowElement->MeshPtr;
 			const FText SizeAsText = GenerateTextForSize(Mesh->GetDataSize());
 			return SNew(STextBlock).Text(SizeAsText);
 		}
@@ -244,7 +244,7 @@ public:
 	{
 		check(RowElement);
 
-		const mu::Image* Image = RowElement->ImagePtr.get();
+		const mu::FImage* Image = RowElement->ImagePtr.Get();
 		
 		// Index
 		if (ColumnName == ImageConstantTitles::ImageID)
@@ -1153,14 +1153,14 @@ void SMutableConstantsWidget::LoadConstantStrings()
 {
 	check (MutableProgramPtr);
 
-	const int32 ConstantsCount = MutableProgramPtr->m_constantStrings.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantStrings.Num();
 	ConstantStringElements.Empty(ConstantsCount);
 	uint64 ConstantStringsAccumulatedSize = 0;
 	
 	for (int32 StringAddressIndex = 0; StringAddressIndex < ConstantsCount; StringAddressIndex++)
 	{
 		TSharedPtr<FMutableConstantStringElement> ConstantStringElement = MakeShared<FMutableConstantStringElement>();
-		ConstantStringElement->MutableString = MutableProgramPtr->m_constantStrings[StringAddressIndex];
+		ConstantStringElement->MutableString = MutableProgramPtr->ConstantStrings[StringAddressIndex];
 		ConstantStringElement->IndexOnSourceVector = StringAddressIndex;
 		
 		// Cache resource size
@@ -1196,7 +1196,7 @@ void SMutableConstantsWidget::LoadConstantImages()
 		TSharedPtr<FMutableConstantImageElement> ConstantImageElement = MakeShared<FMutableConstantImageElement>();
 
 		MutableProgramPtr->GetConstant(ImageIndex, ConstantImageElement->ImagePtr, 0,
-			[this](int32 x, int32 y, int32 m, mu::EImageFormat f, mu::EInitializationType i) { return new mu::Image(x, y, m, f, i); });
+			[this](int32 x, int32 y, int32 m, mu::EImageFormat f, mu::EInitializationType i) { return MakeShared<mu::FImage>(x, y, m, f, i); });
 
 		ConstantImageElement->IndexOnSourceVector = ImageIndex;
 		
@@ -1233,8 +1233,8 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:
-		//mu::OutputMemoryStream Stream;
-		//mu::OutputArchive Archive{ &Stream };
+		//mu::FOutputMemoryStream Stream;
+		//mu::FOutputArchive Archive{ &Stream };
 		//ConstantMeshElement->MeshPtr->Serialise(Archive);
 		//uint64 OtherSize = Stream.GetBufferSize();
 
@@ -1251,16 +1251,16 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 void SMutableConstantsWidget::LoadConstantLayouts()
 {
 	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->m_constantLayouts.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantLayouts.Num();
 	ConstantLayoutElements.Empty(ConstantsCount);
 	
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
 	
 	for (int32 LayoutIndex = 0; LayoutIndex < ConstantsCount; LayoutIndex++)
 	{		
 		TSharedPtr<FMutableConstantLayoutElement> ConstantLayoutElement = MakeShared<FMutableConstantLayoutElement>();
-		ConstantLayoutElement->Layout = MutableProgramPtr->m_constantLayouts[LayoutIndex];
+		ConstantLayoutElement->Layout = MutableProgramPtr->ConstantLayouts[LayoutIndex];
 		ConstantLayoutElement->IndexOnSourceVector = LayoutIndex;
 		
 		// Cache resource for later GetBufferSize() call
@@ -1276,16 +1276,16 @@ void SMutableConstantsWidget::LoadConstantLayouts()
 void SMutableConstantsWidget::LoadConstantSkeletons()
 {
 	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->m_constantSkeletons.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantSkeletons.Num();
 	ConstantSkeletonElements.Empty(ConstantsCount);
 
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
 	
 	for (int32 SkeletonIndex = 0; SkeletonIndex < ConstantsCount; SkeletonIndex++)
 	{
 		TSharedPtr<FMutableConstantSkeletonElement> ConstantSkeletonElement = MakeShared<FMutableConstantSkeletonElement>();
-		ConstantSkeletonElement->Skeleton = MutableProgramPtr->m_constantSkeletons[SkeletonIndex];
+		ConstantSkeletonElement->Skeleton = MutableProgramPtr->ConstantSkeletons[SkeletonIndex];
 		ConstantSkeletonElement->IndexOnSourceVector = SkeletonIndex;
 		
 		ConstantSkeletonElement->Skeleton->Serialise(Archive);
@@ -1300,16 +1300,16 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 void SMutableConstantsWidget::LoadConstantProjectors()
 {
 	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->m_constantProjectors.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantProjectors.Num();
 	ConstantProjectorElements.Empty(ConstantsCount);
 
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
 	
 	for (int32 ProjectorIndex = 0; ProjectorIndex < ConstantsCount; ProjectorIndex++)
 	{
 		TSharedPtr<FMutableConstantProjectorElement> ConstantProjectorElement = MakeShared<FMutableConstantProjectorElement>();
-		ConstantProjectorElement->Projector = &(MutableProgramPtr->m_constantProjectors[ProjectorIndex]);
+		ConstantProjectorElement->Projector = &(MutableProgramPtr->ConstantProjectors[ProjectorIndex]);
 		ConstantProjectorElement->IndexOnSourceVector = ProjectorIndex;
 		
 		ConstantProjectorElement->Projector->Serialise(Archive);
@@ -1324,16 +1324,16 @@ void SMutableConstantsWidget::LoadConstantProjectors()
 void SMutableConstantsWidget::LoadConstantMatrices()
 {
 	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->m_constantMatrices.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantMatrices.Num();
 	ConstantMatrixElements.Empty(ConstantsCount);
 
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
 	
 	for (int32 MatrixIndex = 0; MatrixIndex < ConstantsCount; MatrixIndex++)
 	{
 		TSharedPtr<FMutableConstantMatrixElement> ConstantMatrixElement = MakeShared<FMutableConstantMatrixElement>();
-		ConstantMatrixElement->Matrix = MutableProgramPtr->m_constantMatrices[MatrixIndex];
+		ConstantMatrixElement->Matrix = MutableProgramPtr->ConstantMatrices[MatrixIndex];
 		ConstantMatrixElement->IndexOnSourceVector = MatrixIndex;
 		
 		Archive << ConstantMatrixElement->Matrix;
@@ -1348,16 +1348,16 @@ void SMutableConstantsWidget::LoadConstantMatrices()
 void SMutableConstantsWidget::LoadConstantShapes()
 {
 	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->m_constantShapes.Num();
+	const int32 ConstantsCount = MutableProgramPtr->ConstantShapes.Num();
 	ConstantShapeElements.Empty(ConstantsCount);
 
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};	
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};	
 	
 	for (int32 ShapeIndex = 0; ShapeIndex < ConstantsCount; ShapeIndex++)
 	{
 		TSharedPtr<FMutableConstantShapeElement> ConstantShapeElement = MakeShared<FMutableConstantShapeElement>();
-		ConstantShapeElement->Shape = &(MutableProgramPtr->m_constantShapes[ShapeIndex]);
+		ConstantShapeElement->Shape = &(MutableProgramPtr->ConstantShapes[ShapeIndex]);
 		ConstantShapeElement->IndexOnSourceVector = ShapeIndex;
 		
 		ConstantShapeElement->Shape->Serialise(Archive);
@@ -1375,8 +1375,8 @@ void SMutableConstantsWidget::LoadConstantCurves()
 	const int32 ConstantsCount = MutableProgramPtr->ConstantCurves.Num();
 	ConstantCurveElements.Empty(ConstantsCount);
 	
-	mu::OutputMemoryStream Stream;
-	mu::OutputArchive Archive{&Stream};
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
 	
 	for (int32 CurveIndex = 0; CurveIndex < ConstantsCount; CurveIndex++)
 	{

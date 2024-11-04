@@ -61,10 +61,10 @@ namespace mu
 			Args.ForceLoad = bForceLoad ? 1 : 0;
 			Args.ImageDesc = ImageDesc;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, type);
-			AppendCode(program.m_byteCode, Args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, type);
+			AppendCode(program.ByteCode, Args);
 		}
 	}
 
@@ -82,7 +82,7 @@ namespace mu
 		switch (type)
 		{
 
-		case OP_TYPE::IM_REFERENCE:
+		case EOpType::IM_REFERENCE:
 		{
 			*pBlockX = 0;
 			*pBlockY = 0;
@@ -101,7 +101,7 @@ namespace mu
 		switch (type)
 		{
 
-		case OP_TYPE::IM_REFERENCE:
+		case EOpType::IM_REFERENCE:
 		{
 			// We didn't find any layout.
 			*pBlockX = 0;

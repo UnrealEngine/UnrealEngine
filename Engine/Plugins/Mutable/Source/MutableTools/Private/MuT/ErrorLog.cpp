@@ -349,13 +349,13 @@ namespace mu
 		TEXT("LA_FROMMESH	   "),
 	};
 
-	static_assert(sizeof(s_opNames) / sizeof(void*) == int32(OP_TYPE::COUNT));
+	static_assert(sizeof(s_opNames) / sizeof(void*) == int32(EOpType::COUNT));
 
     // clang-format on
 
-    const TCHAR* GetOpName( OP_TYPE type )
+    const TCHAR* GetOpName( EOpType type )
     {
-        //check( type>=0 && type<(int32)OP_TYPE::COUNT );
+        //check( type>=0 && type<(int32)EOpType::COUNT );
         return s_opNames[(int32)type];
     }
 

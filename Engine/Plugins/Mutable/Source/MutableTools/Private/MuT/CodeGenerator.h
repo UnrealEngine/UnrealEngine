@@ -8,7 +8,6 @@
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/MutableMath.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
@@ -45,7 +44,7 @@
 namespace mu
 {
 	class ASTOpParameter;
-	class Layout;
+	class FLayout;
 	class NodeColourArithmeticOperation;
 	class NodeColourConstant;
 	class NodeColourFromScalars;
@@ -243,13 +242,13 @@ namespace mu
 		*/
 		struct FGeneratedConstantMesh
 		{
-			Ptr<Mesh> Mesh;
+			TSharedPtr<FMesh> Mesh;
 			Ptr<ASTOp> LastMeshOp;
 		};
 		TMap<uint64,TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
 
         /** List of image resources for every image formats that have been generated so far as palceholders for missing images. */
-        Ptr<Image> MissingImage[size_t(EImageFormat::Count)];
+        TSharedPtr<FImage> MissingImage[size_t(EImageFormat::Count)];
 
 
         //! List of already used vertex ID groups that must be unique.
@@ -307,7 +306,7 @@ namespace mu
 		/** The key for generated tables is made of the source table and a parameter name. */
 		struct FTableCacheKey
 		{
-			Ptr<const Table> Table;
+			Ptr<const FTable> Table;
 			FString ParameterName;
 
 			friend FORCEINLINE uint32 GetTypeHash(const FTableCacheKey& InKey)
@@ -370,7 +369,7 @@ namespace mu
         Ptr<ASTOp> GenerateMissingBoolCode(const TCHAR* strWhere, bool value, const void* errorContext );
 
         //!
-		template<class NODE_TABLE, ETableColumnType TYPE, OP_TYPE OPTYPE, typename F>
+		template<class NODE_TABLE, ETableColumnType TYPE, EOpType OPTYPE, typename F>
 		Ptr<ASTOp> GenerateTableSwitch( const NODE_TABLE& node, F&& GenerateOption );
 
 
@@ -396,7 +395,7 @@ namespace mu
 
 			/** Layout block that we are trying to generate if any. */
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
-			Ptr<const Layout> LayoutToApply;
+			TSharedPtr<const FLayout> LayoutToApply;
 
 			friend FORCEINLINE uint32 GetTypeHash(const FImageGenerationOptions& InKey)
 			{
@@ -405,7 +404,7 @@ namespace mu
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.ImageLayoutStrategy));
 				KeyHash = HashCombineFast(KeyHash, GetTypeHash(InKey.RectSize));
 				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.LayoutBlockId));
-				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.LayoutToApply.get()));
+				KeyHash = HashCombineFast(KeyHash, ::GetTypeHash(InKey.LayoutToApply.Get()));
 				return KeyHash;
 			}
 
@@ -472,7 +471,7 @@ namespace mu
 		void GenerateImage_Transform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageTransform*);
 
 		//!
-		Ptr<Image> GenerateMissingImage(EImageFormat);
+		TSharedPtr<FImage> GenerateMissingImage(EImageFormat);
 
 		//!
 		Ptr<ASTOp> GenerateMissingImageCode(const TCHAR* strWhere, EImageFormat, const void* errorContext, const FImageGenerationOptions& Options);
@@ -493,10 +492,10 @@ namespace mu
 		Ptr<ASTOp> ApplyTiling(Ptr<ASTOp> Source, UE::Math::TIntVector2<int32> Size, EImageFormat Format);
 
 		/** Generate a layout block-sized image with a mask including all pixels in the blocks defined in the patch node. */
-		Ptr<Image> GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
+		TSharedPtr<FImage> GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
 
 		/** Generate all the operations to apply the block patching on top of the BlockOp, and masking with PatchMask. */
-		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, Ptr<Image> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
+		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, TSharedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
 
         //-----------------------------------------------------------------------------------------
         // Meshes
@@ -504,7 +503,7 @@ namespace mu
 		/** */
 		struct FGeneratedLayout
 		{
-			Ptr<const Layout> Layout;
+			TSharedPtr<const FLayout> Layout;
 			Ptr<const NodeLayout> Source;
 
 			FORCEINLINE bool operator==(const FGeneratedLayout& Other) const
@@ -630,7 +629,7 @@ namespace mu
 
 			FORCEINLINE bool operator==(const FGeneratedLayoutKey& Other) const = default;
 		};
-		TMap<FGeneratedLayoutKey, Ptr<const Layout>> GeneratedLayouts;
+		TMap<FGeneratedLayoutKey, TSharedPtr<const FLayout>> GeneratedLayouts;
 
         void GenerateMesh(const FMeshGenerationOptions&, FMeshGenerationResult& result, const NodeMeshPtrConst&);
         void GenerateMesh_Constant(const FMeshGenerationOptions&, FMeshGenerationResult&, const NodeMeshConstant* );
@@ -651,14 +650,14 @@ namespace mu
 		void GenerateMesh_ClipDeform(const FMeshGenerationOptions&, FMeshGenerationResult&, const NodeMeshClipDeform*);
 
 		//-----------------------------------------------------------------------------------------
-		void PrepareMeshForLayout(const FGeneratedLayout&, Ptr<Mesh>,
+		void PrepareMeshForLayout(const FGeneratedLayout&, TSharedPtr<FMesh>,
 			int32 currentLayoutChannel,
 			const void* errorContext,
 			const FMeshGenerationOptions&,
 			bool bUseAbsoluteBlockIds);
 
 		//!
-		Ptr<const Layout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
+		TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
 
 		struct FExtensionDataGenerationResult
 		{
@@ -806,7 +805,7 @@ namespace mu
         void GenerateSurface( FSurfaceGenerationResult&, const FSurfaceGenerationOptions&, Ptr<const NodeSurfaceNew> );
 
 		//-----------------------------------------------------------------------------------------
-		// Default Table Parameters
+		// Default Table FParameters
 		Ptr<ASTOp> GenerateDefaultTableValue(ETableColumnType NodeType);
 
 
@@ -866,10 +865,10 @@ namespace mu
 
 	
     //---------------------------------------------------------------------------------------------
-    template<class NODE_TABLE, ETableColumnType TYPE, OP_TYPE OPTYPE, typename F>
+    template<class NODE_TABLE, ETableColumnType TYPE, EOpType OPTYPE, typename F>
     Ptr<ASTOp> CodeGenerator::GenerateTableSwitch( const NODE_TABLE& node, F&& GenerateOption )
     {
-        Ptr<const Table> NodeTable = node.Table;
+        Ptr<const FTable> NodeTable = node.Table;
         Ptr<ASTOp> Variable;
 
 		FTableCacheKey CacheKey = FTableCacheKey{ node.Table, node.ParameterName };

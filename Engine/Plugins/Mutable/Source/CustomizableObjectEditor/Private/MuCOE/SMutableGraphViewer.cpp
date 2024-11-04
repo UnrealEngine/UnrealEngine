@@ -655,9 +655,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		mu::NodeImageSwitch* ImageSwitchVar = StaticCast<mu::NodeImageSwitch*>(ParentNode);
 		mu::NodeImageSwitch::Private* Private = ImageSwitchVar->GetPrivate();
 		AddChildFunc(Private->m_pParameter.get(), FString::Printf(TEXT("PARAM")));
-		for (int32 OptionIndex = 0; OptionIndex < Private->m_options.Num(); OptionIndex++)
+		for (int32 OptionIndex = 0; OptionIndex < Private->Options.Num(); OptionIndex++)
 		{
-			AddChildFunc(Private->m_options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+			AddChildFunc(Private->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
 		}
 	}
 
@@ -731,9 +731,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		mu::NodeScalarEnumParameter* ScalarEnumParameterVar = StaticCast<mu::NodeScalarEnumParameter*>(ParentNode);
 		mu::NodeScalarEnumParameter::Private* Private = ScalarEnumParameterVar->GetPrivate();
-		for (int32 RangeIndex = 0; RangeIndex < Private->m_ranges.Num(); RangeIndex++)
+		for (int32 RangeIndex = 0; RangeIndex < Private->Ranges.Num(); RangeIndex++)
 		{
-			AddChildFunc(Private->m_ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+			AddChildFunc(Private->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
@@ -771,9 +771,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		mu::NodeScalarParameter* ScalarParameterVar = StaticCast<mu::NodeScalarParameter*>(ParentNode);
 		mu::NodeScalarParameter::Private* Private = ScalarParameterVar->GetPrivate();
-		for (int32 RangeIndex = 0; RangeIndex < Private->m_ranges.Num(); RangeIndex++)
+		for (int32 RangeIndex = 0; RangeIndex < Private->Ranges.Num(); RangeIndex++)
 		{
-			AddChildFunc(Private->m_ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+			AddChildFunc(Private->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 
@@ -816,9 +816,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		mu::NodeProjectorParameter* ProjectorParameterVar = StaticCast<mu::NodeProjectorParameter*>(ParentNode);
 		mu::NodeProjectorParameter::Private* Private = ProjectorParameterVar->GetPrivate();
-		for (int32 RangeIndex = 0; RangeIndex < Private->m_ranges.Num(); RangeIndex++)
+		for (int32 RangeIndex = 0; RangeIndex < Private->Ranges.Num(); RangeIndex++)
 		{
-			AddChildFunc(Private->m_ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+			AddChildFunc(Private->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
 		}
 	}
 

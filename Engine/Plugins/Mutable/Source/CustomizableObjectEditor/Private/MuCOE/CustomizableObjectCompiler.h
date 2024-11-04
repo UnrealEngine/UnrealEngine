@@ -131,7 +131,7 @@ private:
 	/** Array used to protect from garbage collection those COs loaded asynchronously */
 	TArray<TObjectPtr<UObject>> ArrayGCProtect;
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
 	// Protected from GC with FCustomizableObjectCompiler::AddReferencedObjects

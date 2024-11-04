@@ -34,19 +34,19 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeProjectorParameter::SetName( const FString& strName )
 	{
-		m_pD->m_name = strName;
+		m_pD->Name = strName;
 	}
 
 
 	const FString& NodeProjectorParameter::GetUid() const
 	{
-		return m_pD->m_uid;
+		return m_pD->UID;
 	}
 
 
 	void NodeProjectorParameter::SetUid( const FString& strUid )
 	{
-		m_pD->m_uid = strUid;
+		m_pD->UID = strUid;
 	}
 
 
@@ -58,7 +58,7 @@ namespace mu
 		FVector3f scale,
 		float projectionAngle )
 	{
-        m_pD->m_type = type;
+        m_pD->Type = type;
         m_pD->m_position = pos;
 		m_pD->m_direction = dir;
 		m_pD->m_up = up;
@@ -71,17 +71,17 @@ namespace mu
     void NodeProjectorParameter::SetRangeCount( int i )
     {
         check(i>=0);
-        m_pD->m_ranges.SetNum(i);
+        m_pD->Ranges.SetNum(i);
     }
 
 
     //---------------------------------------------------------------------------------------------
     void NodeProjectorParameter::SetRange( int i, NodeRangePtr pRange )
     {
-        check( i>=0 && i<m_pD->m_ranges.Num() );
-        if ( i>=0 && i<m_pD->m_ranges.Num() )
+        check( i>=0 && i<m_pD->Ranges.Num() );
+        if ( i>=0 && i<m_pD->Ranges.Num() )
         {
-            m_pD->m_ranges[i] = pRange;
+            m_pD->Ranges[i] = pRange;
         }
     }
 

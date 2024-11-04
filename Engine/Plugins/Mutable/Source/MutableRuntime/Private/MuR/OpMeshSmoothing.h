@@ -444,7 +444,7 @@ namespace mu
 		return MakeTuple(MoveTemp(VertexRingsOffsets), MoveTemp(VertexRings));
 	}
 
-	inline void SmoothMeshLaplacian(Mesh& DstMesh, const Mesh& SrcMesh, int32 Iterations = 1)
+	inline void SmoothMeshLaplacian(FMesh& DstMesh, const FMesh& SrcMesh, int32 Iterations = 1)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshSmoothing_SmoothMeshLaplacian);
 

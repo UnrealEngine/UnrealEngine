@@ -17,10 +17,10 @@ MUTABLETOOLS_API extern void PrepareUnrealCompression();
 void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& bOutHasAlpha, mu::EImageFormat Format);
 
 /** */
-void MutableToImageCore(const mu::Image* InMutable, FImage& CoreImage, int32 LOD);
+void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD);
 
 /** */
-bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::Image* Mutable, int32 LOD);
+bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::FImage* Mutable, int32 LOD);
 
 /** Convert an Unreal platform pixel format to Mutable. */
 MUTABLETOOLS_API extern mu::EImageFormat UnrealToMutablePixelFormat(EPixelFormat PlatformFormat, bool bHasAlpha);
@@ -32,4 +32,4 @@ MUTABLETOOLS_API extern mu::EImageFormat QualityAndPerformanceFix(mu::EImageForm
 * Can be called from any thread.
 * PrepareUnrealCompression needs to be called from the game thread once prior to using this function. 
 */
-MUTABLETOOLS_API extern void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::Image* Target, const mu::Image* Source, int32 OnlyLOD);
+MUTABLETOOLS_API extern void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target, const mu::FImage* Source, int32 OnlyLOD);

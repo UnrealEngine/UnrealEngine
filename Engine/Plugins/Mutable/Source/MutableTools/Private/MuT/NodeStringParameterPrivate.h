@@ -18,13 +18,13 @@ namespace mu
 
 		static FNodeType s_type;
 
-		FString m_defaultValue;
-		FString m_name;
-		FString m_uid;
+		FString DefaultValue;
+		FString Name;
+		FString UID;
 
         TArray<Ptr<NodeImage>> m_additionalImages;
 
-		TArray<Ptr<NodeRange>> m_ranges;
+		TArray<Ptr<NodeRange>> Ranges;
 
 	};
 

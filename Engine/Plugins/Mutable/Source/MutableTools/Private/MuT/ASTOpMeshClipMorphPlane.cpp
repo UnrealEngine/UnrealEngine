@@ -88,8 +88,8 @@ namespace mu
 
 			if (source) args.source = source->linkedAddress;
 
-			args.morphShape = (OP::ADDRESS)program.m_constantShapes.Num();
-			program.m_constantShapes.Add(morphShape);
+			args.morphShape = (OP::ADDRESS)program.ConstantShapes.Num();
+			program.ConstantShapes.Add(morphShape);
 
 			args.FaceCullStrategy = FaceCullStrategy;
 
@@ -108,11 +108,11 @@ namespace mu
 			args.factor = factor;
 			args.maxBoneRadius = vertexSelectionBoneMaxRadius;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_CLIPMORPHPLANE);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_CLIPMORPHPLANE);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -127,13 +127,13 @@ namespace mu
 			return nullptr;
 		}
 
-		OP_TYPE SourceType = source.child()->GetOpType();
+		EOpType SourceType = source.child()->GetOpType();
 
 		// Optimize only the mesh parameter
 		switch (SourceType)
 		{
 
-		case OP_TYPE::ME_ADDTAGS:
+		case EOpType::ME_ADDTAGS:
 		{
 			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(source.child());
 

@@ -56,11 +56,11 @@ FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<m
 }
 
 
-mu::Ptr<mu::Image> FCustomizableObjectCompileRunnable::LoadResourceReferenced(int32 ID)
+TSharedPtr<mu::FImage> FCustomizableObjectCompileRunnable::LoadResourceReferenced(int32 ID)
 {
 	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
 
-	mu::Ptr<mu::Image> Image;
+	TSharedPtr<mu::FImage> Image;
 	if (!ReferencedTextures.IsValidIndex(ID))
 	{
 		// The id is not valid for this CO
@@ -72,9 +72,9 @@ mu::Ptr<mu::Image> FCustomizableObjectCompileRunnable::LoadResourceReferenced(in
 	FMutableSourceTextureData& TextureData = ReferencedTextures[ID];
 
 	// In the editor the src data can be directly accessed
-	Image = new mu::Image();
+	Image = MakeShared<mu::FImage>();
 	int32 MipmapsToSkip = 0;
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.get(), TextureData, MipmapsToSkip);
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip);
 
 	if (Error != EUnrealToMutableConversionError::Success)
 	{
@@ -160,12 +160,12 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 		CompilerOptions->SetImagePixelFormatOverride( UnrealPixelFormatFunc );
 	}
 
-	CompilerOptions->SetReferencedResourceCallback([this](int32 ID, TSharedPtr<mu::Ptr<mu::Image>> ResolvedImage, bool bRunImmediatlyIfPossible)
+	CompilerOptions->SetReferencedResourceCallback([this](int32 ID, TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
 		{
 			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
 				[ID,ResolvedImage,this]()
 				{
-					mu::Ptr<mu::Image> Result = LoadResourceReferenced(ID);
+					TSharedPtr<mu::FImage> Result = LoadResourceReferenced(ID);
 					*ResolvedImage = Result;
 				},
 				LowLevelTasks::ETaskPriority::BackgroundLow
@@ -286,7 +286,7 @@ void FCustomizableObjectCompileRunnable::Tick()
 
 
 FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest,
-	TSharedPtr<mu::Model> InModel,
+	TSharedPtr<mu::FModel> InModel,
 	FModelResources& InModelResources,
 	TSharedPtr<FModelStreamableBulkData> InModelStreamables)
 {
@@ -412,15 +412,14 @@ void FCustomizableObjectSaveDDRunnable::CachePlatfromData()
 		}
 	}
 
-
 	// Cache Model and Model Roms
 	{
 		FMemoryWriter64 ModelMemoryWriter(PlatformData.ModelData);
 		FUnrealMutableModelBulkWriterCook Streamer(&ModelMemoryWriter, &PlatformData.ModelStreamableData);
 
-		// Serialize mu::Model and streamable resources 
+		// Serialize mu::FModel and streamable resources 
 		constexpr bool bDropData = true;
-		mu::Model::Serialise(Model.Get(), Streamer, bDropData);
+		mu::FModel::Serialise(Model.Get(), Streamer, bDropData);
 	}
 }
 

@@ -33,12 +33,12 @@ namespace mu
 	* - saved to a disk file compressed or uncompressed.
 	*/
 	template<class R>
-	class MUTABLETOOLS_API ResourceProxyTempFile : public ResourceProxy<R>
+	class MUTABLETOOLS_API ResourceProxyTempFile : public TResourceProxy<R>
 	{
 	private:
 
 		/** Actual resource to store. If the pointer is valid, it wasn't worth dumping to disk or compressing. */
-		Ptr<const R> Resource;
+		TSharedPtr<const R> Resource;
 
 		/** Temp filename used if it was necessary. */
 		FString FileName;
@@ -60,7 +60,7 @@ namespace mu
 
 	public:
 
-		ResourceProxyTempFile(const R* InResource, FProxyFileContext& InOptions)
+		ResourceProxyTempFile(TSharedPtr<const R> InResource, FProxyFileContext& InOptions)
 			: Options(InOptions)
 		{
 			if (!InResource)
@@ -70,13 +70,13 @@ namespace mu
 
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-			OutputMemoryStream stream(128*1024);
-			OutputArchive arch(&stream);
-			R::Serialise(InResource, arch);
+			FOutputMemoryStream Stream(128*1024);
+			FOutputArchive Arch(&Stream);
+			R::Serialise(InResource.Get(), Arch);
 
-			UncompressedSize = stream.GetBufferSize();
+			UncompressedSize = Stream.GetBufferSize();
 
-			if (stream.GetBufferSize() <= Options.MinProxyFileSize)
+			if (Stream.GetBufferSize() <= Options.MinProxyFileSize)
 			{
 				// Not worth compressing or caching to disk
 				Resource = InResource;
@@ -88,13 +88,13 @@ namespace mu
 				constexpr bool bEnableCompression = true;
 				if (bEnableCompression)
 				{
-					int64 CompressedBufferSize = FOodleDataCompression::CompressedBufferSizeNeeded(stream.GetBufferSize());
-					CompressedBufferSize = FMath::Max(CompressedBufferSize, int64(stream.GetBufferSize() / 2));
+					int64 CompressedBufferSize = FOodleDataCompression::CompressedBufferSizeNeeded(Stream.GetBufferSize());
+					CompressedBufferSize = FMath::Max(CompressedBufferSize, int64(Stream.GetBufferSize() / 2));
 					CompressedBuffer.SetNumUninitialized(CompressedBufferSize);
 
 					CompressedSize = FOodleDataCompression::CompressParallel(
 						CompressedBuffer.GetData(), CompressedBufferSize,
-						stream.GetBuffer(), stream.GetBufferSize(),
+						Stream.GetBuffer(), Stream.GetBufferSize(),
 						FOodleDataCompression::ECompressor::Kraken,
 						FOodleDataCompression::ECompressionLevel::SuperFast,
 						true // CompressIndependentChunks
@@ -143,7 +143,7 @@ namespace mu
 					else
 					{
 						FileSize = UncompressedSize;
-						ResourceFile->Write((const uint8*)stream.GetBuffer(), FileSize);
+						ResourceFile->Write(Stream.GetBuffer(), FileSize);
 					}
 
 					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
@@ -169,11 +169,11 @@ namespace mu
 			}
 		}
 
-		Ptr<const R> Get() override
+		TSharedPtr<const R> Get() override
 		{
 			FScopeLock Lock(&Mutex);
 
-			Ptr<const R> Result;
+			TSharedPtr<const R> Result;
 			if (Resource)
 			{
 				// Cached as is
@@ -181,19 +181,19 @@ namespace mu
 			}
 			else if (!CompressedBuffer.Num() && !FileName.IsEmpty())
 			{
-				IFileHandle* resourceFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FileName);
-				check(resourceFile);
+				IFileHandle* ResourceFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FileName);
+				check(ResourceFile);
 
 				CompressedBuffer.SetNumUninitialized(FileSize);
-				resourceFile->Read(CompressedBuffer.GetData(), FileSize);
-				delete resourceFile;
+				ResourceFile->Read(CompressedBuffer.GetData(), FileSize);
+				delete ResourceFile;
 
 				bool bCompressed = FileSize != UncompressedSize;
 
 				if (!bCompressed)
 				{
-					InputMemoryStream stream(CompressedBuffer.GetData(), FileSize);
-					InputArchive arch(&stream);
+					FInputMemoryStream stream(CompressedBuffer.GetData(), FileSize);
+					FInputArchive arch(&stream);
 					Result = R::StaticUnserialise(arch);
 
 					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
@@ -216,8 +216,8 @@ namespace mu
 
 				if (bSuccess)
 				{
-					InputMemoryStream stream(UncompressedBuf.GetData(), UncompressedSize);
-					InputArchive arch(&stream);
+					FInputMemoryStream stream(UncompressedBuf.GetData(), UncompressedSize);
+					FInputArchive arch(&stream);
 					Result = R::StaticUnserialise(arch);
 				}
 
@@ -280,7 +280,7 @@ namespace mu
 	namespace
 	{
 		/** Adds a constant image data to a program and returns its constant index. */
-		int32 AddConstantImage(FProgram& Program, const Ptr<const Image>& pImage, FLinkerOptions& Options)
+		int32 AddConstantImage(FProgram& Program, const TSharedPtr<const FImage>& pImage, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
 
@@ -292,7 +292,7 @@ namespace mu
 			int32 FirstLODIndexIndex = Program.ConstantImageLODIndices.Num();
 
 			FImageOperator& ImOp = Options.ImageOperator;
-			Ptr<const Image> pMip;
+			TSharedPtr<const FImage> pMip;
 
 			if (!Options.bSeparateImageMips)
 			{
@@ -302,11 +302,11 @@ namespace mu
 			{
 				// We may want the full mipmaps for fragments of images, regardless of the resident mip size, for intermediate operations.
 				// \TODO: Calculate the mip ranges that makes sense to store.
-				int32 MaxMipmaps = Image::GetMipmapCount(pImage->GetSizeX(), pImage->GetSizeY());
+				int32 MaxMipmaps = FImage::GetMipmapCount(pImage->GetSizeX(), pImage->GetSizeY());
 				MipsToStore = MaxMipmaps;
 
 				// Some images cannot be resized or mipmaped
-				bool bCannotBeScaled = pImage->m_flags & Image::IF_CANNOT_BE_SCALED;
+				bool bCannotBeScaled = pImage->Flags & FImage::IF_CANNOT_BE_SCALED;
 				if (bCannotBeScaled)
 				{
 					// Store only the mips that we have already calculated. We assume we have calculated them correctly.
@@ -319,12 +319,12 @@ namespace mu
 				}
 				else
 				{
-					pMip = ImOp.ExtractMip(pImage.get(), 0);
+					pMip = ImOp.ExtractMip(pImage.Get(), 0);
 				}
 			}
 
 			// Temporary uncompressed version of the image, if we need to generate the mips and the source is compressed.
-			Ptr<const Image> UncompressedMip;
+			TSharedPtr<const FImage> UncompressedMip;
 			EImageFormat UncompressedFormat = GetUncompressedFormat( pMip->GetFormat() );
 
 			for (int32 Mip = 0; Mip < MipsToStore; ++Mip)
@@ -348,7 +348,7 @@ namespace mu
 
 				if (MipIndex<0)
 				{
-					MipIndex = Program.ConstantImageLODs.Add(TPair<int32, Ptr<const Image>>(-1, pMip));
+					MipIndex = Program.ConstantImageLODs.Add(TPair<int32, TSharedPtr<const FImage>>(-1, pMip));
 					Options.ImageConstantMipMap.Add(pMip, MipIndex);
 				}
 
@@ -357,11 +357,11 @@ namespace mu
 				// Generate next mip if necessary
 				if (Mip + 1 < MipsToStore)
 				{
-					Ptr<Image> NewMip;
+					TSharedPtr<FImage> NewMip;
 					if (Mip+1 < pImage->GetLODCount())
 					{
 						// Extract directly from source image
-						NewMip = ImOp.ExtractMip(pImage.get(), Mip + 1);
+						NewMip = ImOp.ExtractMip(pImage.Get(), Mip + 1);
 					}
 					else
 					{
@@ -372,15 +372,15 @@ namespace mu
 
 							if (!UncompressedMip)
 							{
-								UncompressedMip = ImOp.ImagePixelFormat(Quality, pMip.get(), UncompressedFormat);
+								UncompressedMip = ImOp.ImagePixelFormat(Quality, pMip.Get(), UncompressedFormat);
 							}
 
-							UncompressedMip = ImOp.ExtractMip(UncompressedMip.get(), 1);
-							NewMip = ImOp.ImagePixelFormat(Quality, UncompressedMip.get(), pMip->GetFormat());
+							UncompressedMip = ImOp.ExtractMip(UncompressedMip.Get(), 1);
+							NewMip = ImOp.ImagePixelFormat(Quality, UncompressedMip.Get(), pMip->GetFormat());
 						}
 						else
 						{
-							NewMip = ImOp.ExtractMip(pMip.get(), 1);
+							NewMip = ImOp.ExtractMip(pMip.Get(), 1);
 						}
 					}
 					check(NewMip);
@@ -407,34 +407,34 @@ namespace mu
 
 		if (!linkedAddress && !bLinkedAndNull)
 		{
-			if (Type == OP_TYPE::ME_CONSTANT)
+			if (Type == EOpType::ME_CONSTANT)
 			{
 				OP::MeshConstantArgs args;
 				FMemory::Memset(&args, 0, sizeof(args));
 
-				Ptr<Mesh> MeshData = static_cast<const Mesh*>(GetValue().get())->Clone();
+				TSharedPtr<FMesh> MeshData = static_cast<const FMesh*>(GetValue().Get())->Clone();
 				check(MeshData);
 
 				args.skeleton = -1;
-				if (Ptr<const Skeleton> pSkeleton = MeshData->GetSkeleton())
+				if (TSharedPtr<const FSkeleton> pSkeleton = MeshData->GetSkeleton())
 				{
-					args.skeleton = program.AddConstant(pSkeleton.get());
+					args.skeleton = program.AddConstant(pSkeleton);
 					MeshData->SetSkeleton(nullptr);
 				}
 
 				args.physicsBody = -1;
-				if (Ptr<const PhysicsBody> pPhysicsBody = MeshData->GetPhysicsBody())
+				if (TSharedPtr<const FPhysicsBody> pPhysicsBody = MeshData->GetPhysicsBody())
 				{
-					args.physicsBody = program.AddConstant(pPhysicsBody.get());
+					args.physicsBody = program.AddConstant(pPhysicsBody);
 					MeshData->SetPhysicsBody(nullptr);
 				}
 
 				// Use a map-based deduplication
-				mu::Ptr<const mu::Mesh> Key = MeshData;
+				TSharedPtr<const FMesh> Key = MeshData;
 				const int32* IndexPtr = Options->MeshConstantMap.Find(Key);
 				if (!IndexPtr)
 				{
-					args.value = program.AddConstant(MeshData.get());
+					args.value = program.AddConstant(MeshData);
 
 					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 					check(DataDescIndex == args.value);
@@ -446,10 +446,10 @@ namespace mu
 					args.value = *IndexPtr;
 				}
 
-				linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-				program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-				AppendCode(program.m_byteCode, Type);
-				AppendCode(program.m_byteCode, args);
+				linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+				program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+				AppendCode(program.ByteCode, Type);
+				AppendCode(program.ByteCode, args);
 			}
 			else
 			{
@@ -460,9 +460,9 @@ namespace mu
 
 				switch (Type)
 				{
-				case OP_TYPE::IM_CONSTANT:
+				case EOpType::IM_CONSTANT:
 				{
-					Ptr<const Image> pTyped = static_cast<const Image*>(GetValue().get());
+					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(GetValue());
 					check(pTyped);
 
 					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
@@ -480,9 +480,9 @@ namespace mu
 
 					break;
 				}
-				case OP_TYPE::LA_CONSTANT:
+				case EOpType::LA_CONSTANT:
 				{
-					Ptr<const Layout> pTyped = static_cast<const Layout*>(GetValue().get());
+					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(GetValue());
 					check(pTyped);
 					args.value = program.AddConstant(pTyped);
 					break;
@@ -493,10 +493,10 @@ namespace mu
 
 				if (bValidData)
 				{
-					linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-					program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-					AppendCode(program.m_byteCode, Type);
-					AppendCode(program.m_byteCode, args);
+					linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+					program.OpAddress.Add((uint32)program.ByteCode.Num());
+					AppendCode(program.ByteCode, Type);
+					AppendCode(program.ByteCode, args);
 				}
 				else
 				{
@@ -518,10 +518,10 @@ namespace mu
 	{
 		FImageDesc Result;
 
-		if (Type == OP_TYPE::IM_CONSTANT)
+		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache to avoid disk loading
-			Ptr<const Image> ConstImage = static_cast<const Image*>(GetValue().get());
+			TSharedPtr<const FImage> ConstImage = StaticCastSharedPtr<const FImage>(GetValue());
 			Result.m_format = ConstImage->GetFormat();
 			Result.m_lods = ConstImage->GetLODCount();
 			Result.m_size = ConstImage->GetSize();
@@ -539,9 +539,9 @@ namespace mu
 	{
 		switch (Type)
 		{
-		case OP_TYPE::LA_CONSTANT:
+		case EOpType::LA_CONSTANT:
 		{
-			Ptr<const Layout> pLayout = static_cast<const Layout*>(GetValue().get());
+			TSharedPtr<const FLayout> pLayout = StaticCastSharedPtr<const FLayout>(GetValue());
 			check(pLayout);
 
 			if (pLayout)
@@ -573,7 +573,7 @@ namespace mu
 		switch (Type)
 		{
 
-		case OP_TYPE::IM_CONSTANT:
+		case EOpType::IM_CONSTANT:
 		{
 			// We didn't find any layout.
 			*pBlockX = 0;
@@ -590,10 +590,10 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	bool ASTOpConstantResource::GetNonBlackRect(FImageRect& maskUsage) const
 	{
-		if (Type == OP_TYPE::IM_CONSTANT)
+		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache
-			Ptr<const Image> pMask = static_cast<const Image*>(GetValue().get());
+			TSharedPtr<const FImage> pMask = StaticCastSharedPtr<const FImage>(GetValue());
 			pMask->GetNonBlackRect(maskUsage);
 			return true;
 		}
@@ -609,17 +609,17 @@ namespace mu
 		switch (Type)
 		{
 
-		case OP_TYPE::IM_CONSTANT:
+		case EOpType::IM_CONSTANT:
 		{
-			Ptr<const Image> pImage = static_cast<const Image*>(GetValue().get());
+			const FImage* pImage = static_cast<const FImage*>(GetValue().Get());
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
 				colour = FVector4f(0.0f,0.0f,0.0f,1.0f);
 			}
-			else if (pImage->m_flags & Image::IF_IS_PLAIN_COLOUR_VALID)
+			else if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR_VALID)
 			{
-				if (pImage->m_flags & Image::IF_IS_PLAIN_COLOUR)
+				if (pImage->Flags & FImage::IF_IS_PLAIN_COLOUR)
 				{
 					res = true;
 					colour = pImage->Sample(FVector2f(0, 0));
@@ -634,10 +634,10 @@ namespace mu
 				if (pImage->IsPlainColour(colour))
 				{
 					res = true;
-					pImage->m_flags |= Image::IF_IS_PLAIN_COLOUR;
+					pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR;
 				}
 
-				pImage->m_flags |= Image::IF_IS_PLAIN_COLOUR_VALID;
+				pImage->Flags |= FImage::IF_IS_PLAIN_COLOUR_VALID;
 			}
 			break;
 		}
@@ -664,7 +664,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<const RefCounted> ASTOpConstantResource::GetValue() const
+	TSharedPtr<const FResource> ASTOpConstantResource::GetValue() const
 	{
 		if (LoadedValue)
 		{
@@ -675,11 +675,11 @@ namespace mu
 			switch (Type)
 			{
 
-			case OP_TYPE::IM_CONSTANT:
+			case EOpType::IM_CONSTANT:
 			{
-				Ptr<ResourceProxy<Image>> typedProxy = static_cast<ResourceProxy<Image>*>(Proxy.get());
-				Ptr<const Image> r = typedProxy->Get();
-				return r;
+				Ptr<TResourceProxy<FImage>> typedProxy = static_cast<TResourceProxy<FImage>*>(Proxy.get());
+				TSharedPtr<const FImage> Resource = typedProxy->Get();
+				return Resource;
 			}
 
 			default:
@@ -693,72 +693,72 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConstantResource::SetValue(const Ptr<const RefCounted>& v, FProxyFileContext* DiskCacheContext)
+	void ASTOpConstantResource::SetValue(const TSharedPtr<const FResource>& Value, FProxyFileContext* DiskCacheContext)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_SetValue);
 
 		switch (Type)
 		{
-		case OP_TYPE::IM_CONSTANT:
+		case EOpType::IM_CONSTANT:
 		{
-			Ptr<const Image> r = static_cast<const Image*>(v.get());
+			TSharedPtr<const FImage> Resource = StaticCastSharedPtr<const FImage>(Value);
 
-			OutputHashStream stream;
+			FOutputHashStream stream;
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Serialize);
-				OutputArchive arch(&stream);
-				Image::Serialise(r.get(), arch);
+				FOutputArchive arch(&stream);
+				FImage::Serialise(Resource.Get(), arch);
 			}
 
 			ValueHash = stream.GetHash();
 
 			if (DiskCacheContext)
 			{
-				Proxy = new ResourceProxyTempFile<Image>(r.get(), *DiskCacheContext);
+				Proxy = new ResourceProxyTempFile<FImage>(Resource, *DiskCacheContext);
 			}
 			else
 			{
-				LoadedValue = r;
+				LoadedValue = Resource;
 			}
 			break;
 		}
 
-		case OP_TYPE::ME_CONSTANT:
+		case EOpType::ME_CONSTANT:
 		{
-			Ptr<const Mesh> r = static_cast<const Mesh*>(v.get());
+			TSharedPtr<const FMesh> Resource = StaticCastSharedPtr<const FMesh>(Value);
 
-			OutputHashStream stream;
+			FOutputHashStream stream;
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Serialize);
-				OutputArchive arch(&stream);
-				Mesh::Serialise(r.get(), arch);
+				FOutputArchive arch(&stream);
+				FMesh::Serialise(Resource.Get(), arch);
 			}
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = v;
+			LoadedValue = Resource;
 			break;
 		}
 
-		case OP_TYPE::LA_CONSTANT:
+		case EOpType::LA_CONSTANT:
 		{
-			Ptr<const Layout> r = static_cast<const Layout*>(v.get());
+			TSharedPtr<const FLayout> Resource = StaticCastSharedPtr<const FLayout>(Value);
 
-			OutputHashStream stream;
+			FOutputHashStream stream;
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Serialize);
-				OutputArchive arch(&stream);
-				Layout::Serialise(r.get(), arch);
+				FOutputArchive arch(&stream);
+				FLayout::Serialise(Resource.Get(), arch);
 			}
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = v;
+			LoadedValue = Resource;
 			break;
 		}
 
 		default:
-			LoadedValue = v;
+			LoadedValue = Value;
 			break;
 		}
 	}
@@ -766,13 +766,13 @@ namespace mu
 
 	mu::Ptr<ImageSizeExpression> ASTOpConstantResource::GetImageSizeExpression() const
 	{
-		if (Type==OP_TYPE::IM_CONSTANT)
+		if (Type==EOpType::IM_CONSTANT)
 		{
-			Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
-			pRes->type = ImageSizeExpression::ISET_CONSTANT;
-			Ptr<const Image> pConst = static_cast<const Image*>(GetValue().get());
-			pRes->size = pConst->GetSize();
-			return pRes;
+			Ptr<ImageSizeExpression> Res = new ImageSizeExpression;
+			Res->type = ImageSizeExpression::ISET_CONSTANT;
+			TSharedPtr<const FImage> Const = StaticCastSharedPtr<const FImage>(GetValue());
+			Res->size = Const->GetSize();
+			return Res;
 		}
 
 		return nullptr;

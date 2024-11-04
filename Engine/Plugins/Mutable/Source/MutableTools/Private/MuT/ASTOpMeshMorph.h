@@ -35,7 +35,7 @@ namespace mu
 		~ASTOpMeshMorph() override;
 
 		// ASTOp interface
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_MORPH; }
+		EOpType GetOpType() const override { return EOpType::ME_MORPH; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

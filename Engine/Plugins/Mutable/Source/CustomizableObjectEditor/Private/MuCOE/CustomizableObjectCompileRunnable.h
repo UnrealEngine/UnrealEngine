@@ -50,12 +50,12 @@ private:
 	struct FReferenceResourceRequest
 	{
 		int32 ID = -1;
-		TSharedPtr<mu::Ptr<mu::Image>> ResolvedImage;
+		TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage;
 		TSharedPtr<UE::Tasks::FTaskEvent> CompletionEvent;
 	};
 	TQueue<FReferenceResourceRequest, EQueueMode::Mpsc> PendingResourceReferenceRequests;
 
-	mu::Ptr<mu::Image> LoadResourceReferenced(int32 ID);
+	TSharedPtr<mu::FImage> LoadResourceReferenced(int32 ID);
 
 
 public:
@@ -75,7 +75,7 @@ public:
 
 	void Tick();
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 
 	FCompilationOptions Options;
 	
@@ -92,7 +92,7 @@ class FCustomizableObjectSaveDDRunnable : public FRunnable
 {
 public:
 
-	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<mu::Model> InModel, FModelResources& ModelResources, TSharedPtr<FModelStreamableBulkData> ModelStreamables);
+	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<mu::FModel> InModel, FModelResources& ModelResources, TSharedPtr<FModelStreamableBulkData> ModelStreamables);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -130,7 +130,7 @@ private:
 
 public:
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<FModelStreamableBulkData> ModelStreamables;
 
 	// Cached platform data

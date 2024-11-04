@@ -29,21 +29,21 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
     void NodeImageParameter::SetName( const FString& Name )
 	{
-		m_pD->m_name = Name;
+		m_pD->Name = Name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeImageParameter::SetUid(const FString& Uid)
 	{
-		m_pD->m_uid = Uid;
+		m_pD->UID = Uid;
 	}
 
 	
 	//---------------------------------------------------------------------------------------------
 	void NodeImageParameter::SetDefaultValue(FName Value)
 	{
-    	m_pD->m_defaultValue = Value;
+    	m_pD->DefaultValue = Value;
 	}
 
 
@@ -51,17 +51,17 @@ namespace mu
 	void NodeImageParameter::SetRangeCount(int i)
 	{
 		check(i >= 0);
-		m_pD->m_ranges.SetNum(i);
+		m_pD->Ranges.SetNum(i);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeImageParameter::SetRange(int i, NodeRangePtr pRange)
 	{
-		check(i >= 0 && i<int(m_pD->m_ranges.Num()));
-		if (i >= 0 && i<int(m_pD->m_ranges.Num()))
+		check(i >= 0 && i<int(m_pD->Ranges.Num()));
+		if (i >= 0 && i<int(m_pD->Ranges.Num()))
 		{
-			m_pD->m_ranges[i] = pRange;
+			m_pD->Ranges[i] = pRange;
 		}
 	}
 

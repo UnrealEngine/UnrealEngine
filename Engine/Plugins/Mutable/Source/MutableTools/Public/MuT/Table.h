@@ -10,12 +10,9 @@
 namespace mu
 {
 	// Forward declarations
-	class Table;
-	typedef Ptr<Table> TablePtr;
-	typedef Ptr<const Table> TablePtrConst;
-
-	class Mesh;
-	class Image;
+	class FTable;
+	class FMesh;
+	class FImage;
 
 	/** Types of the values for the table cells. */
 	enum class ETableColumnType : uint32
@@ -33,11 +30,11 @@ namespace mu
 	//! colours, etc. for every column. It is useful to define a big number of similarly structured
 	//! objects, by using the NodeDatabase in a model expression.
 	//! \ingroup model
-	class MUTABLETOOLS_API Table : public RefCounted
+	class MUTABLETOOLS_API FTable : public RefCounted
 	{
 	public:
 
-		Table();
+		FTable();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
@@ -59,8 +56,8 @@ namespace mu
 		//!
         void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
         void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
-		void SetCell( int32 Column, uint32 RowId, ResourceProxy<Image>* Value, const void* ErrorContext = nullptr);
-		void SetCell( int32 Column, uint32 RowId, Mesh* Value, const void* ErrorContext = nullptr);
+		void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);
+		void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
         void SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext = nullptr);
 
 
@@ -73,7 +70,7 @@ namespace mu
 	protected:
 
 		//! Forbidden. Manage with the Ptr<> template.
-		~Table();
+		~FTable();
 
 	private:
 

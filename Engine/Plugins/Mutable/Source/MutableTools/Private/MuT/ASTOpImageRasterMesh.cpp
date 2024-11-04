@@ -81,7 +81,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpImageRasterMesh::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(GetOpType());
+		uint64 res = std::hash<EOpType>()(GetOpType());
 		hash_combine(res, mesh.child().get());
 		hash_combine(res, image.child().get());
 		hash_combine(res, angleFadeProperties.child().get());
@@ -160,10 +160,10 @@ namespace mu
 			if (mask) args.mask = mask->linkedAddress;
 			if (projector) args.projector = projector->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
@@ -239,11 +239,11 @@ namespace mu
 		Ptr<ASTOp> sourceAt = mesh.child();
 		Ptr<ASTOp> imageAt = image.child();
 
-		OP_TYPE sourceType = sourceAt->GetOpType();
+		EOpType sourceType = sourceAt->GetOpType();
 		switch (sourceType)
 		{
 
-		case OP_TYPE::ME_PROJECT:
+		case EOpType::ME_PROJECT:
 		{
 			// If we are rastering just the UV layout (to create a mask) we don't care about
 			// mesh project operations, which modify only the positions.
@@ -260,7 +260,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_INTERPOLATE:
+		case EOpType::ME_INTERPOLATE:
 		{
 			// TODO: should be sink only if no imageAt?
 			auto typedSource = static_cast<const ASTOpFixed*>(sourceAt.get());
@@ -270,7 +270,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_MORPH:
+		case EOpType::ME_MORPH:
 		{
 			// TODO: should be sink only if no imageAt?
 			const ASTOpMeshMorph* typedSource = static_cast<const ASTOpMeshMorph*>(sourceAt.get());
@@ -280,7 +280,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_ADDTAGS:
+		case EOpType::ME_ADDTAGS:
 		{
 			// Ignore tags
 			const ASTOpMeshAddTags* typedSource = static_cast<const ASTOpMeshAddTags*>(sourceAt.get());
@@ -290,10 +290,10 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_CONDITIONAL:
+		case EOpType::ME_CONDITIONAL:
 		{
 			auto nop = mu::Clone<ASTOpConditional>(sourceAt.get());
-			nop->type = OP_TYPE::IM_CONDITIONAL;
+			nop->type = EOpType::IM_CONDITIONAL;
 
 			Ptr<ASTOpImageRasterMesh> aOp = mu::Clone<ASTOpImageRasterMesh>(this);
 			aOp->mesh = nop->yes.child();
@@ -307,11 +307,11 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_SWITCH:
+		case EOpType::ME_SWITCH:
 		{
 			// Make an image for every path
 			auto nop = mu::Clone<ASTOpSwitch>(sourceAt.get());
-			nop->type = OP_TYPE::IM_SWITCH;
+			nop->type = EOpType::IM_SWITCH;
 
 			if (nop->def)
 			{
@@ -342,15 +342,15 @@ namespace mu
 		// If we didn't optimize the mesh child, try to optimize the image child.
 		if (OriginalAt == at && imageAt)
 		{
-			OP_TYPE imageType = imageAt->GetOpType();
+			EOpType imageType = imageAt->GetOpType();
 			switch (imageType)
 			{
 
 				// TODO: Implement for image conditionals.
-				//case OP_TYPE::ME_CONDITIONAL:
+				//case EOpType::ME_CONDITIONAL:
 				//{
 				//	auto nop = mu::Clone<ASTOpConditional>(sourceAt.get());
-				//	nop->type = OP_TYPE::IM_CONDITIONAL;
+				//	nop->type = EOpType::IM_CONDITIONAL;
 
 				//	Ptr<ASTOpFixed> aOp = mu::Clone<ASTOpFixed>(this);
 				//	aOp->SetChild(aOp->op.args.ImageRasterMesh.mesh, nop->yes);
@@ -364,7 +364,7 @@ namespace mu
 				//	break;
 				//}
 
-			case OP_TYPE::IM_SWITCH:
+			case EOpType::IM_SWITCH:
 			{
 				// TODO: Do this only if the projector is constant?
 

@@ -94,10 +94,10 @@ namespace mu
 			args.power = Power;
 			args.mode = Mode;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::IM_NORMALCOMPOSITE);
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::IM_NORMALCOMPOSITE);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

@@ -39,14 +39,14 @@ namespace mu
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRichCurveKey);
 
 	
-    void operator<<(OutputArchive& arch, const FString& t)
+    void operator<<(FOutputArchive& arch, const FString& t)
     {
 	    const TArray<TCHAR>& Data = t.GetCharArray();
     	arch << Data;
     }
 
 
-    void operator>>(InputArchive& arch, FString& t)
+    void operator>>(FInputArchive& arch, FString& t)
     {
 		TArray<TCHAR> Data;
     	arch >> Data;
@@ -55,52 +55,40 @@ namespace mu
     }
 
 
-	void operator<<(OutputArchive& arch, const FRichCurve& t)
+	void operator<<(FOutputArchive& arch, const FRichCurve& t)
 	{
 		arch << t.Keys;
 	}
 
 
-	void operator>>(InputArchive& arch, FRichCurve& t)
+	void operator>>(FInputArchive& arch, FRichCurve& t)
 	{
 		arch >> t.Keys;
 	}
 
 
-    void operator<<(OutputArchive& arch, const FName& v)
+    void operator<<(FOutputArchive& arch, const FName& v)
     {
 	    arch << v.ToString();
     }
 
 
-    void operator>>(InputArchive& arch, FName& v)
+    void operator>>(FInputArchive& arch, FName& v)
     {
 	    FString Temp;
 	    arch >> Temp;
 	    v = FName(Temp);
     }
 	
-
-	void operator>> ( InputArchive& arch, std::string& v )
-    {
-    	uint32 size;
-    	arch >> size;
-    	v.resize( size );
-    	if (size)
-    	{
-    		arch.Stream->Read( &v[0], (unsigned)size*sizeof(char) );
-    	}
-    }
-
 	
-	void operator<<(OutputArchive& Arch, const bool& T)
+	void operator<<(FOutputArchive& Arch, const bool& T)
     {
     	uint8 S = T ? 1 : 0;
     	Arch.Stream->Write(&S, sizeof(uint8));
     }
 
 
-	void operator>>(InputArchive& Arch, bool& T)
+	void operator>>(FInputArchive& Arch, bool& T)
     {
     	uint8 S;
     	Arch.Stream->Read(&S, sizeof(uint8));
@@ -108,18 +96,14 @@ namespace mu
     }
 
 	
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    InputMemoryStream::InputMemoryStream( const void* InBuffer, uint64 InSize )
+    FInputMemoryStream::FInputMemoryStream( const void* InBuffer, uint64 InSize )
     {
         Buffer = InBuffer;
         Size = InSize;
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void InputMemoryStream::Read( void* Data, uint64 InSize)
+    void FInputMemoryStream::Read( void* Data, uint64 InSize)
     {
         if (InSize)
         {
@@ -132,10 +116,7 @@ namespace mu
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    OutputMemoryStream::OutputMemoryStream(uint64 Reserve )
+    FOutputMemoryStream::FOutputMemoryStream(uint64 Reserve )
     {
         if (Reserve)
         {
@@ -144,8 +125,7 @@ namespace mu
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void OutputMemoryStream::Write( const void* Data, uint64 Size)
+    void FOutputMemoryStream::Write( const void* Data, uint64 Size)
     {
         if (Size)
         {
@@ -156,141 +136,71 @@ namespace mu
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    const void* OutputMemoryStream::GetBuffer() const
+    const uint8* FOutputMemoryStream::GetBuffer() const
     {
-        const void* pResult = 0;
+        const uint8* Result = nullptr;
 
         if (Buffer.Num() )
         {
-            pResult = Buffer.GetData();
+            Result = Buffer.GetData();
         }
 
-        return pResult;
+        return Result;
     }
 
 
-	//---------------------------------------------------------------------------------------------
-	uint64 OutputMemoryStream::GetBufferSize() const
+	int32 FOutputMemoryStream::GetBufferSize() const
     {
         return Buffer.Num();
     }
 
 
-	//---------------------------------------------------------------------------------------------
-	void OutputMemoryStream::Reset()
+	void FOutputMemoryStream::Reset()
 	{
 		Buffer.SetNum(0,EAllowShrinking::No);
 	}
 
 
-    //-------------------------------------------------------------------------------------------------
-    //-------------------------------------------------------------------------------------------------
-    //-------------------------------------------------------------------------------------------------
-    void OutputSizeStream::Write( const void*, uint64 size )
+	void FOutputSizeStream::Write( const void*, uint64 size )
     {
         WrittenBytes += size;
     }
 
-	uint64 OutputSizeStream::GetBufferSize() const
+
+	uint64 FOutputSizeStream::GetBufferSize() const
     {
         return WrittenBytes;
     }
 
 
-	//-------------------------------------------------------------------------------------------------
-	void OutputHashStream::Write(const void* Data, uint64 size)
+	void FOutputHashStream::Write(const void* Data, uint64 size)
 	{
 		Hash = CityHash64WithSeed(reinterpret_cast<const char*>(Data), size, Hash);
 	}
 
 
-	uint64 OutputHashStream::GetHash() const
+	uint64 FOutputHashStream::GetHash() const
 	{
 		return Hash;
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	InputArchive::InputArchive( InputStream* InStream )
+ 	FInputArchive::FInputArchive( FInputStream* InStream )
 	{
 		Stream = InStream;
 	}
 
 
-    //---------------------------------------------------------------------------------------------
-    Ptr<ResourceProxy<Image>> InputArchive::NewImageProxy()
+    Ptr<TResourceProxy<FImage>> FInputArchive::NewImageProxy()
     {
         return nullptr;
     }
 
 
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	OutputArchive::OutputArchive( OutputStream* InStream )
+	FOutputArchive::FOutputArchive( FOutputStream* InStream )
 	{
 		Stream = InStream;
 	}
-
-
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    InputArchiveWithProxies::InputArchiveWithProxies( InputStream* s, ProxyFactory* f )
-        : InputArchive( s )
-    {
-        Factory = f;
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-    Ptr<ResourceProxy<Image>> InputArchiveWithProxies::NewImageProxy()
-    {
-        // Similar to Ptr serisalisation in SerialisationPrivate
-        Ptr<ResourceProxy<Image>> p;
-        {
-            int32 id;
-            (*this) >> id;
-
-            if ( id == -1 )
-            {
-                // We consumed the serialisation, so we need to return something.
-                class ImageProxyNull : public ResourceProxy<Image>
-                {
-                public:
-                    ImagePtrConst Get() override
-                    {
-                        return nullptr;
-                    }
-                };
-                p = new ImageProxyNull();
-            }
-            else
-            {
-                if ( id < ProxyHistory.Num() )
-                {
-                    p = ProxyHistory[id];
-
-                    // If the pointer was nullptr it means the position in history is used, but not set
-                    // yet: we have a smart pointer loop which is very bad.
-                    check( p );
-                }
-                else
-                {
-                    // Ids come in order.
-                    ProxyHistory.SetNum(id+1);
-
-                    p = Factory->NewImageProxy(*this);
-                    ProxyHistory[id] = p;
-                }
-            }
-        }
-
-        return p;
-    }
 
 }
 

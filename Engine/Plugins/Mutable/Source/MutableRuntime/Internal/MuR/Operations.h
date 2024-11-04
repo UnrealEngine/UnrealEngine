@@ -18,7 +18,7 @@ namespace mu
 {
 
     //!
-    enum class OP_TYPE : uint16
+    enum class EOpType : uint16
     {
         //-----------------------------------------------------------------------------------------
         // No operation
@@ -1021,7 +1021,7 @@ namespace mu
 
             ADDRESS name;
 
-            // Index in the FProgram::m_parameterLists with the parameters that are relevant
+            // Index in the FProgram::ParameterLists with the parameters that are relevant
             // for whatever is added by this operation. This is used only for resources like
             // images or meshes.
             ADDRESS relevantParametersListIndex;
@@ -1029,12 +1029,12 @@ namespace mu
 
 		struct InstanceAddExtensionDataArgs
 		{
-			// This is a reference to an op that produces the Instance that the ExtensionData will
+			// This is a reference to an op that produces the Instance that the FExtensionData will
 			// be added to.
 			ADDRESS Instance;
-			// An op that produces the ExtensionData to add to the Instance
+			// An op that produces the FExtensionData to add to the Instance
 			ADDRESS ExtensionData;
-			// The name to associate with the ExtensionData
+			// The name to associate with the FExtensionData
 			//
 			// This is an index into the string table
 			ADDRESS ExtensionDataName;
@@ -1073,7 +1073,7 @@ namespace mu
         //-------------------------------------------------------------------------------------
         t_OP()
         {
-            type = OP_TYPE::NONE;
+            type = EOpType::NONE;
             unused = 0;
 			FMemory::Memzero( &args, sizeof(args) );
         }
@@ -1096,7 +1096,7 @@ namespace mu
             return false;
         }
 
-        OP_TYPE type;
+        EOpType type;
 
         typedef enum
         {
@@ -1225,11 +1225,11 @@ namespace mu
 		bool supportedBasePixelFormats[uint8(EImageFormat::Count)];
     };
 
-	MUTABLERUNTIME_API extern const FOpDesc& GetOpDesc( OP_TYPE type );
+	MUTABLERUNTIME_API extern const FOpDesc& GetOpDesc( EOpType type );
 
 
     //!
-    inline static DATATYPE GetOpDataType( OP_TYPE type )
+    inline static DATATYPE GetOpDataType( EOpType type )
     {
 		return GetOpDesc(type).type;
     }
@@ -1241,24 +1241,24 @@ namespace mu
 	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& program, OP::ADDRESS at, const TFunctionRef<void(OP::ADDRESS)> );
 
 	//!
-	MUTABLERUNTIME_API inline OP_TYPE GetSwitchForType( DATATYPE d )
+	MUTABLERUNTIME_API inline EOpType GetSwitchForType( DATATYPE d )
     {
         switch (d)
         {
-        case DT_INSTANCE: return OP_TYPE::IN_SWITCH;
-        case DT_MESH: return OP_TYPE::ME_SWITCH;
-		case DT_IMAGE: return OP_TYPE::IM_SWITCH;
-		case DT_LAYOUT: return OP_TYPE::LA_SWITCH;
-        case DT_COLOUR: return OP_TYPE::CO_SWITCH;
-        case DT_SCALAR: return OP_TYPE::SC_SWITCH;
-        case DT_INT: return OP_TYPE::NU_SWITCH;
-		case DT_EXTENSION_DATA: return OP_TYPE::ED_SWITCH;
+        case DT_INSTANCE: return EOpType::IN_SWITCH;
+        case DT_MESH: return EOpType::ME_SWITCH;
+		case DT_IMAGE: return EOpType::IM_SWITCH;
+		case DT_LAYOUT: return EOpType::LA_SWITCH;
+        case DT_COLOUR: return EOpType::CO_SWITCH;
+        case DT_SCALAR: return EOpType::SC_SWITCH;
+        case DT_INT: return EOpType::NU_SWITCH;
+		case DT_EXTENSION_DATA: return EOpType::ED_SWITCH;
 
         default:
 			check(false);
 			break;
         }
-        return OP_TYPE::NONE;
+        return EOpType::NONE;
     }
 }
 

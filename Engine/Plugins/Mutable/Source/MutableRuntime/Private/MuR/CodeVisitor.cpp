@@ -24,19 +24,19 @@ namespace mu
 		// Not cached
 		MUTABLE_CPUPROFILER_SCOPE(SubtreeParametersVisitor);
 
-		Visited.SetNum(Program.m_opAddress.Num());
-		if (Program.m_opAddress.Num())
+		Visited.SetNum(Program.OpAddress.Num());
+		if (Program.OpAddress.Num())
 		{
 			FMemory::Memzero(&Visited[0], Visited.Num());
 		}
 
-		CurrentParams.SetNum(Program.m_parameters.Num());
+		CurrentParams.SetNum(Program.Parameters.Num());
 		if (CurrentParams.Num())
 		{
 			FMemory::Memzero(CurrentParams.GetData(), CurrentParams.GetAllocatedSize());
 		}
 
-		Pending.Reserve(Program.m_opAddress.Num() / 4);
+		Pending.Reserve(Program.OpAddress.Num() / 4);
 		Pending.Add(Root);
 
 		while (Pending.Num())
@@ -49,13 +49,13 @@ namespace mu
 
 				switch (Program.GetOpType(at))
 				{
-				case OP_TYPE::NU_PARAMETER:
-				case OP_TYPE::SC_PARAMETER:
-				case OP_TYPE::BO_PARAMETER:
-				case OP_TYPE::CO_PARAMETER:
-				case OP_TYPE::PR_PARAMETER:
-				case OP_TYPE::IM_PARAMETER:
-				case OP_TYPE::ST_PARAMETER:
+				case EOpType::NU_PARAMETER:
+				case EOpType::SC_PARAMETER:
+				case EOpType::BO_PARAMETER:
+				case EOpType::CO_PARAMETER:
+				case EOpType::PR_PARAMETER:
+				case EOpType::IM_PARAMETER:
+				case EOpType::ST_PARAMETER:
 					CurrentParams[Program.GetOpArgs<OP::ParameterArgs>(at).variable]++;
 					break;
 

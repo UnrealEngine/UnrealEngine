@@ -42,7 +42,7 @@ bool ASTOpAddExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 
 uint64 ASTOpAddExtensionData::Hash() const
 {
-	uint64 Result = std::hash<uint64>()(uint64(OP_TYPE::IN_ADDEXTENSIONDATA));
+	uint64 Result = std::hash<uint64>()(uint64(EOpType::IN_ADDEXTENSIONDATA));
 	
 	hash_combine(Result, Instance.child().get());
 	hash_combine(Result, ExtensionData.child().get());
@@ -92,10 +92,10 @@ void ASTOpAddExtensionData::Link(FProgram& Program, FLinkerOptions*)
 	check(ExtensionDataName.Len() > 0);
 	Args.ExtensionDataName = Program.AddConstant(ExtensionDataName);
 
-	linkedAddress = (OP::ADDRESS)Program.m_opAddress.Num();
-	Program.m_opAddress.Add((uint32_t)Program.m_byteCode.Num());
-	AppendCode(Program.m_byteCode, OP_TYPE::IN_ADDEXTENSIONDATA);
-	AppendCode(Program.m_byteCode, Args);
+	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+	AppendCode(Program.ByteCode, EOpType::IN_ADDEXTENSIONDATA);
+	AppendCode(Program.ByteCode, Args);
 }
 
 }

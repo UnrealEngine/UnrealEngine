@@ -109,10 +109,10 @@ namespace mu
 				args.sourceChannels[i] = SourceChannels[i];
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
@@ -132,7 +132,7 @@ namespace mu
 			switch (candidate->GetOpType())
 			{
 			// Swizzle
-			case OP_TYPE::IM_SWIZZLE:
+			case EOpType::IM_SWIZZLE:
 			{
 				if (!sat)
 				{
@@ -148,7 +148,7 @@ namespace mu
 			}
 
 			// Format
-			case OP_TYPE::IM_PIXELFORMAT:
+			case EOpType::IM_PIXELFORMAT:
 			{
 				// We can remove the format if its source is already an uncompressed format
 				ASTOpImagePixelFormat* typedCandidate = static_cast<ASTOpImagePixelFormat*>(candidate.get());
@@ -186,7 +186,7 @@ namespace mu
 		//---------------------------------------------------------------------------------------------
 		void ReplaceAllSources(Ptr<ASTOpImageSwizzle>& op, Ptr<ASTOp>& value)
 		{
-			check(op->GetOpType() == OP_TYPE::IM_SWIZZLE);
+			check(op->GetOpType() == EOpType::IM_SWIZZLE);
 			for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 			{
 				if (op->Sources[c])
@@ -256,7 +256,7 @@ namespace mu
 			}
 		}
 
-		OP_TYPE sourceType = channelSourceAt->GetOpType();
+		EOpType sourceType = channelSourceAt->GetOpType();
 
 		if (bAllChannelsAreTheSame)
 		{
@@ -275,9 +275,9 @@ namespace mu
 				&&
 				Sources[0] == Sources[1] && Sources[0] == Sources[2]
 				&&
-				Sources[0] && Sources[0]->GetOpType() == OP_TYPE::IM_MULTILAYER
+				Sources[0] && Sources[0]->GetOpType() == EOpType::IM_MULTILAYER
 				&&
-				Sources[3] && Sources[3]->GetOpType() == OP_TYPE::IM_MULTILAYER
+				Sources[3] && Sources[3]->GetOpType() == EOpType::IM_MULTILAYER
 				&&
 				SourceChannels[0] == 0 && SourceChannels[1] == 1 && SourceChannels[2] == 2 && SourceChannels[3] == 0
 				)
@@ -334,9 +334,9 @@ namespace mu
 				&&
 				Sources[0] == Sources[1] && (Sources[0] == Sources[2] || !Sources[2])
 				&&
-				Sources[0] && Sources[0]->GetOpType() == OP_TYPE::IM_LAYER
+				Sources[0] && Sources[0]->GetOpType() == EOpType::IM_LAYER
 				&&
-				Sources[3] && Sources[3]->GetOpType() == OP_TYPE::IM_LAYER
+				Sources[3] && Sources[3]->GetOpType() == EOpType::IM_LAYER
 				&&
 				SourceChannels[0] == 0 && SourceChannels[1] == 1 && (SourceChannels[2] == 2 || !Sources[2] ) && SourceChannels[3] == 0
 				)
@@ -386,7 +386,7 @@ namespace mu
 
 
 			// If the channels are compatible switches, we can still sink the swizzle.
-			if (!at && sourceType == OP_TYPE::IM_SWITCH)
+			if (!at && sourceType == EOpType::IM_SWITCH)
 			{
 				const ASTOpSwitch* FirstSwitch = static_cast<const ASTOpSwitch*>(Sources[0].child().get());
 				check(FirstSwitch);
@@ -447,7 +447,7 @@ namespace mu
 			}
 
 			// Swizzle down compatible displaces.
-			if (!at && sourceType == OP_TYPE::IM_DISPLACE)
+			if (!at && sourceType == EOpType::IM_DISPLACE)
 			{
 				const ASTOpFixed* FirstDisplace = static_cast<const ASTOpFixed*>(Sources[0].child().get());
 				check(FirstDisplace);
@@ -490,7 +490,7 @@ namespace mu
 			}
 
 			// Swizzle down compatible raster meshes.
-			if (!at && sourceType == OP_TYPE::IM_RASTERMESH)
+			if (!at && sourceType == EOpType::IM_RASTERMESH)
 			{
 				const ASTOpImageRasterMesh* FirstRasterMesh = static_cast<const ASTOpImageRasterMesh*>(Sources[0].child().get());
 				check(FirstRasterMesh);
@@ -564,7 +564,7 @@ namespace mu
 			}
 
 			// Swizzle down compatible image transforms.
-			if (!at && sourceType == OP_TYPE::IM_TRANSFORM)
+			if (!at && sourceType == EOpType::IM_TRANSFORM)
 			{
 				const ASTOpImageTransform* FirstTransform = static_cast<const ASTOpImageTransform*>(Sources[0].child().get());
 				check(FirstTransform);
@@ -619,7 +619,7 @@ namespace mu
 			}
 
 			// Swizzle down compatible resizes.
-			//if (!at && sourceType == OP_TYPE::IM_RESIZE)
+			//if (!at && sourceType == EOpType::IM_RESIZE)
 			//{
 			//	const ASTOpFixed* FirstResize = static_cast<const ASTOpFixed*>(Sources[0].child().get());
 			//	check(FirstResize);
@@ -666,7 +666,7 @@ namespace mu
 			//}
 
 			// Swizzle down compatible pixelformats.
-			if (!at && sourceType == OP_TYPE::IM_PIXELFORMAT && bSameChannelOrder)
+			if (!at && sourceType == EOpType::IM_PIXELFORMAT && bSameChannelOrder)
 			{
 				const ASTOpImagePixelFormat* FirstFormat = static_cast<const ASTOpImagePixelFormat*>(Sources[0].child().get());
 				check(FirstFormat);
@@ -697,11 +697,11 @@ namespace mu
 			}
 
 			// Swizzle down plaincolours.
-			if (!at && sourceType == OP_TYPE::IM_PLAINCOLOUR)
+			if (!at && sourceType == EOpType::IM_PLAINCOLOUR)
 			{
 				Ptr<ASTOpFixed> NewPlain = mu::Clone<ASTOpFixed>(channelSourceAt);
 				Ptr<ASTOpFixed> NewSwizzle = new ASTOpFixed;
-				NewSwizzle->op.type = OP_TYPE::CO_SWIZZLE;
+				NewSwizzle->op.type = EOpType::CO_SWIZZLE;
 				for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
 				{
 					if (Sources[c])
@@ -726,7 +726,7 @@ namespace mu
 		//	&&
 		//	Sources[0] && Sources[0]==Sources[1] && Sources[0]==Sources[2]
 		//	&&
-		//	Sources[3] && Sources[3]->GetOpType()==OP_TYPE::IM_LAYERCOLOUR
+		//	Sources[3] && Sources[3]->GetOpType()==EOpType::IM_LAYERCOLOUR
 		//	)
 		//{
 		//	// Move the swizzle down all the paths
@@ -752,7 +752,7 @@ namespace mu
 		//	&&
 		//	Sources[0] && Sources[0] == Sources[1] && Sources[0] == Sources[2]
 		//	&&
-		//	Sources[3] && Sources[3]->GetOpType() == OP_TYPE::IM_LAYER)
+		//	Sources[3] && Sources[3]->GetOpType() == EOpType::IM_LAYER)
 		//{
 		//	// Move the swizzle down all the paths
 		//	Ptr<ASTOpImageLayer> NewLayer = mu::Clone<ASTOpImageLayer>(Sources[3].child());
@@ -778,7 +778,7 @@ namespace mu
 			&& 
 			(!Sources[2] || Sources[0] == Sources[2])
 			&&
-			Sources[0]->GetOpType() == OP_TYPE::IM_LAYERCOLOUR
+			Sources[0]->GetOpType() == EOpType::IM_LAYERCOLOUR
 			&& 
 			!(Sources[3]==Sources[0]) )
 		{
@@ -805,7 +805,7 @@ namespace mu
 
 			for (int32 Channel = 0; Channel < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++Channel)
 			{
-				if (Sources[Channel] && SourceChannels[Channel]==3 && Sources[Channel]->GetOpType() == OP_TYPE::IM_SATURATE)
+				if (Sources[Channel] && SourceChannels[Channel]==3 && Sources[Channel]->GetOpType() == EOpType::IM_SATURATE)
 				{
 					// Remove the saturate for this channel
 					if (!NewSwizzle)
@@ -828,7 +828,7 @@ namespace mu
 			&&
 			Sources[0]
 			&&
-			Sources[0]->GetOpType() == OP_TYPE::IM_SATURATE 
+			Sources[0]->GetOpType() == EOpType::IM_SATURATE 
 			&&
 			(Sources[0] == Sources[1]) && (Sources[0] == Sources[2])
 			&&
@@ -881,7 +881,7 @@ namespace mu
 			&&
 			SourceChannels[0] == 0 && SourceChannels[1] == 1 && SourceChannels[2] == 2
 			&&
-			Sources[3] && Sources[3]->GetOpType() == OP_TYPE::IM_LAYER
+			Sources[3] && Sources[3]->GetOpType() == EOpType::IM_LAYER
 			)
 		{
 			const ASTOpImageLayer* OldLayer = static_cast<const ASTOpImageLayer*>(Sources[3].child().get());
@@ -897,7 +897,7 @@ namespace mu
 						bUpdated = false;
 						switch (Op->GetOpType())
 						{
-						case OP_TYPE::IM_PIXELFORMAT:
+						case EOpType::IM_PIXELFORMAT:
 						{
 							const ASTOpImagePixelFormat* Typed = static_cast<const ASTOpImagePixelFormat*>(Op.get());
 							Op = Typed->Source.child();
@@ -953,7 +953,7 @@ namespace mu
 		// \TODO: Make more general.
 		if (!at
 			&&
-			Sources[3] && Sources[3]->GetOpType() == OP_TYPE::IM_LAYER
+			Sources[3] && Sources[3]->GetOpType() == EOpType::IM_LAYER
 			)
 		{
 			ASTOpImageLayer* OldLayer = static_cast<ASTOpImageLayer*>(Sources[3].child().get());
@@ -963,10 +963,10 @@ namespace mu
 				&&
 				SourceChannels[3] == 0
 				&&
-				OldLayer->blend->GetOpType()==OP_TYPE::IM_PIXELFORMAT )
+				OldLayer->blend->GetOpType()==EOpType::IM_PIXELFORMAT )
 			{
 				const ASTOpImagePixelFormat* OldFormat = static_cast<const ASTOpImagePixelFormat*>(OldLayer->blend.child().get());
-				if (OldFormat->Source->GetOpType() == OP_TYPE::IM_SWIZZLE
+				if (OldFormat->Source->GetOpType() == EOpType::IM_SWIZZLE
 					&&
 					(
 						OldFormat->Format == EImageFormat::RGB_UByte
@@ -1132,7 +1132,7 @@ namespace mu
 		Root = InRoot;
 		OldToNew.Reset();
 
-		check(Root->GetOpType() == OP_TYPE::IM_SWIZZLE);
+		check(Root->GetOpType() == EOpType::IM_SWIZZLE);
 
 		// This sinker only works assuming all swizzle channels come from the same image operation.
 		bool bAllChannelsAreTheSame = true;
@@ -1189,7 +1189,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::IM_CONDITIONAL:
+		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
 			auto newOp = mu::Clone<ASTOpConditional>(at);
@@ -1199,7 +1199,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
@@ -1212,7 +1212,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_COMPOSE:
+		case EOpType::IM_COMPOSE:
 		{
 			Ptr<ASTOpImageCompose> newOp = mu::Clone<ASTOpImageCompose>(at);
 			newOp->Base = Visit(newOp->Base.child(), CurrentSwizzleOp);
@@ -1221,7 +1221,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PATCH:
+		case EOpType::IM_PATCH:
 		{
 			Ptr<ASTOpImagePatch> newOp = mu::Clone<ASTOpImagePatch>(at);
 			newOp->base = Visit(newOp->base.child(), CurrentSwizzleOp);
@@ -1230,7 +1230,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_MIPMAP:
+		case EOpType::IM_MIPMAP:
 		{
 			Ptr<ASTOpImageMipmap> newOp = mu::Clone<ASTOpImageMipmap>(at);
 			newOp->Source = Visit(newOp->Source.child(), CurrentSwizzleOp);
@@ -1238,7 +1238,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_INTERPOLATE:
+		case EOpType::IM_INTERPOLATE:
 		{
 			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 
@@ -1253,7 +1253,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYER:
+		case EOpType::IM_LAYER:
 		{
 			Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
@@ -1262,14 +1262,14 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOUR:
 		{
 			Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
 			nop->base = Visit(nop->base.child(), CurrentSwizzleOp);
 
 			// We need to swizzle the colour too
 			Ptr<ASTOpFixed> NewColorOp = new ASTOpFixed;
-			NewColorOp->op.type = OP_TYPE::CO_SWIZZLE;
+			NewColorOp->op.type = EOpType::CO_SWIZZLE;
 			for (int i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
 				NewColorOp->SetChild(NewColorOp->op.args.ColourSwizzle.sources[i], nop->color);
@@ -1281,7 +1281,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_DISPLACE:
+		case EOpType::IM_DISPLACE:
 		{
 			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
 
@@ -1293,7 +1293,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_INVERT:
+		case EOpType::IM_INVERT:
 		{
 			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
 
@@ -1305,7 +1305,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_RASTERMESH:
+		case EOpType::IM_RASTERMESH:
 		{
 			Ptr<ASTOpImageRasterMesh> NewOp = mu::Clone<ASTOpImageRasterMesh>(at);
 
@@ -1328,7 +1328,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_TRANSFORM:
+		case EOpType::IM_TRANSFORM:
 		{
 			Ptr<ASTOpImageTransform> nop = mu::Clone<ASTOpImageTransform>(at);
 			nop->Base = Visit(nop->Base.child(), CurrentSwizzleOp);
@@ -1336,7 +1336,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PIXELFORMAT:
+		case EOpType::IM_PIXELFORMAT:
 		{
 			// If we are not changing channel order, just remove the swizzle and adjust the format.
 			bool bSameChannelOrder = true;
@@ -1358,7 +1358,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_BLANKLAYOUT:
+		case EOpType::IM_BLANKLAYOUT:
 		{
 			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
 
@@ -1378,7 +1378,7 @@ namespace mu
 		if (at == newAt && at != InitialSource)
 		{
 			mu::Ptr<ASTOpImageSwizzle> NewOp = mu::Clone<ASTOpImageSwizzle>(CurrentSwizzleOp);
-			check(NewOp->GetOpType() == OP_TYPE::IM_SWIZZLE);
+			check(NewOp->GetOpType() == EOpType::IM_SWIZZLE);
 
 			ReplaceAllSources(NewOp, at);
 

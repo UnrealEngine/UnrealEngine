@@ -7,7 +7,7 @@
 #include "CustomizableObjectNodeExtensionDataConstant.generated.h"
 
 /**
- * A base class for nodes that output a constant ExtensionData.
+ * A base class for nodes that output a constant FExtensionData.
  *
  * This is typically used to import an Unreal asset into the Customizable Object graph.
  */

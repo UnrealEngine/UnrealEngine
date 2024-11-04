@@ -46,7 +46,7 @@ namespace mu
 
 	uint64 ASTOpImageCrop::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(OP_TYPE::IM_CROP);
+		uint64 res = std::hash<EOpType>()(EOpType::IM_CROP);
 		hash_combine(res, Source.child().get());
 		hash_combine(res, Min[0]);
 		hash_combine(res, Min[1]);
@@ -86,10 +86,10 @@ namespace mu
 			args.sizeX = Size[0];
 			args.sizeY = Size[1];
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::IM_CROP);
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::IM_CROP);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -177,10 +177,10 @@ namespace mu
 		Ptr<ASTOp> sourceAt = Source.child();
 
 		// The instruction can be sunk
-		OP_TYPE sourceType = sourceAt->GetOpType();
+		EOpType sourceType = sourceAt->GetOpType();
 		switch (sourceType)
 		{
-		case OP_TYPE::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOUR:
 		{
 			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(sourceAt.get());
 			NewOp->op.args.ImagePlainColour.size[0] = Size[0];
@@ -208,7 +208,7 @@ namespace mu
 		switch (sourceAt->GetOpType())
 		{
 			// In case we have other operations with special optimisation rules.
-		case OP_TYPE::NONE:
+		case EOpType::NONE:
 			break;
 
 		default:
@@ -227,16 +227,16 @@ namespace mu
 
 	Ptr<ASTOp> Sink_ImageCropAST::Apply(const ASTOpImageCrop* InRoot)
 	{
-		check(InRoot->GetOpType() == OP_TYPE::IM_CROP);
+		check(InRoot->GetOpType() == EOpType::IM_CROP);
 
-		m_root = InRoot;
+		Root = InRoot;
 		OldToNew.Reset();
 
-		m_initialSource = InRoot->Source.child();
-		Ptr<ASTOp> newSource = Visit(m_initialSource, InRoot);
+		InitialSource = InRoot->Source.child();
+		Ptr<ASTOp> newSource = Visit(InitialSource, InRoot);
 
 		// If there is any change, it is the new root.
-		if (newSource != m_initialSource)
+		if (newSource != InitialSource)
 		{
 			return newSource;
 		}
@@ -261,7 +261,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::IM_CONDITIONAL:
+		case EOpType::IM_CONDITIONAL:
 		{
 			// We move down the two paths
 			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
@@ -271,7 +271,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// We move down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
@@ -284,7 +284,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PIXELFORMAT:
+		case EOpType::IM_PIXELFORMAT:
 		{
 			Ptr<ASTOpImagePixelFormat> nop = mu::Clone<ASTOpImagePixelFormat>(at);
 			nop->Source = Visit(nop->Source.child(), currentCropOp);
@@ -292,7 +292,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PATCH:
+		case EOpType::IM_PATCH:
 		{
 			const ASTOpImagePatch* typedPatch = static_cast<const ASTOpImagePatch*>(at.get());
 
@@ -341,7 +341,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_CROP:
+		case EOpType::IM_CROP:
 		{
 			// We can combine the two crops into a possibly smaller crop
 			const ASTOpImageCrop* childCrop = static_cast<const ASTOpImageCrop*>(at.get());
@@ -395,7 +395,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYER:
+		case EOpType::IM_LAYER:
 		{
 			// We move the op down the arguments
 			Ptr<ASTOpImageLayer> nop = mu::Clone<ASTOpImageLayer>(at);
@@ -413,7 +413,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOUR:
 		{
 			// We move the op down the arguments
 			Ptr<ASTOpImageLayerColor> nop = mu::Clone<ASTOpImageLayerColor>(at);
@@ -428,7 +428,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_DISPLACE:
+		case EOpType::IM_DISPLACE:
 		{
 			// We move the op down the arguments
 			Ptr<ASTOpFixed> nop = mu::Clone<ASTOpFixed>(at);
@@ -443,7 +443,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_RASTERMESH:
+		case EOpType::IM_RASTERMESH:
 		{
 			// We add cropping data to the raster mesh if it doesn't have any
 			// \TODO: Is is possible to hit 2 crops on a raster mesh? Combine the crop.
@@ -470,7 +470,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_INTERPOLATE:
+		case EOpType::IM_INTERPOLATE:
 		{
 			// Move the op  down all the paths
 			auto newOp = mu::Clone<ASTOpFixed>(at);
@@ -491,10 +491,10 @@ namespace mu
 		}
 
 		// end on line, replace with crop
-		if (at == newAt && at != m_initialSource && !skipSinking)
+		if (at == newAt && at != InitialSource && !skipSinking)
 		{
 			Ptr<ASTOpImageCrop> newOp = mu::Clone<ASTOpImageCrop>(currentCropOp);
-			check(newOp->GetOpType() == OP_TYPE::IM_CROP);
+			check(newOp->GetOpType() == EOpType::IM_CROP);
 
 			newOp->Source = at;
 

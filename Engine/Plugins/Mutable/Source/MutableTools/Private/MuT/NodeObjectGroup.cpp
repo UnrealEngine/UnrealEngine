@@ -60,14 +60,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	NodeObjectGroup::CHILD_SELECTION NodeObjectGroup::GetSelectionType() const
 	{
-		return m_pD->m_type;
+		return m_pD->Type;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeObjectGroup::SetSelectionType( CHILD_SELECTION t )
 	{
-		m_pD->m_type = t;
+		m_pD->Type = t;
 	}
 
 

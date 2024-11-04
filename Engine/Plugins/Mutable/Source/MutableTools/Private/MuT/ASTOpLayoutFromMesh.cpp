@@ -87,11 +87,11 @@ namespace mu
 			args.LayoutIndex = LayoutIndex;
 			if (Mesh) args.Mesh = Mesh->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -154,7 +154,7 @@ namespace mu
 				switch (at->GetOpType())
 				{
 
-				case OP_TYPE::ME_MORPH:
+				case EOpType::ME_MORPH:
 				{
 					// Sink, ignoring the op
 					const ASTOpMeshMorph* Typed = static_cast<const ASTOpMeshMorph*>(at.get());
@@ -162,7 +162,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_FORMAT:
+				case EOpType::ME_FORMAT:
 				{
 					// Sink, ignoring the op
 					const ASTOpMeshFormat* Typed = static_cast<const ASTOpMeshFormat*>(at.get());
@@ -170,7 +170,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_APPLYSHAPE:
+				case EOpType::ME_APPLYSHAPE:
 				{
 					// Sink, ignoring the op
 					const ASTOpMeshApplyShape* Typed = static_cast<const ASTOpMeshApplyShape*>(at.get());
@@ -178,7 +178,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_BINDSHAPE:
+				case EOpType::ME_BINDSHAPE:
 				{
 					// Sink, ignoring the op
 					const ASTOpMeshBindShape* Typed = static_cast<const ASTOpMeshBindShape*>(at.get());
@@ -186,7 +186,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_ADDTAGS:
+				case EOpType::ME_ADDTAGS:
 				{
 					// Sink, ignoring the op
 					const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(at.get());
@@ -194,7 +194,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_INTERPOLATE:
+				case EOpType::ME_INTERPOLATE:
 				{
 					// Sink, ignoring the op
 					const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(at.get());
@@ -202,20 +202,20 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_CONDITIONAL:
+				case EOpType::ME_CONDITIONAL:
 				{
 					Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(at);
-					NewConditional->type = OP_TYPE::LA_CONDITIONAL;
+					NewConditional->type = EOpType::LA_CONDITIONAL;
 					NewConditional->yes = Visit(NewConditional->yes.child(), CurrentSinkingOp);
 					NewConditional->no = Visit(NewConditional->no.child(), CurrentSinkingOp);
 					newAt = NewConditional;
 					break;
 				}
 
-				case OP_TYPE::ME_SWITCH:
+				case EOpType::ME_SWITCH:
 				{
 					Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
-					NewOp->type = OP_TYPE::LA_SWITCH;
+					NewOp->type = EOpType::LA_SWITCH;
 					NewOp->def = Visit(NewOp->def.child(), CurrentSinkingOp);
 					for (ASTOpSwitch::FCase& c : NewOp->cases)
 					{
@@ -225,7 +225,7 @@ namespace mu
 					break;
 				}
 
-				case OP_TYPE::ME_MERGE:
+				case EOpType::ME_MERGE:
 				{
 					const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(at.get());
 

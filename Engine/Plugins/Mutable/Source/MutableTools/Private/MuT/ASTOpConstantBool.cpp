@@ -39,7 +39,7 @@ namespace mu
 
 	uint64 ASTOpConstantBool::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(OP_TYPE::BO_CONSTANT));
+		uint64 res = std::hash<uint64>()(uint64(EOpType::BO_CONSTANT));
 		hash_combine(res, value);
 		return res;
 	}
@@ -61,11 +61,11 @@ namespace mu
 			memset(&args, 0, sizeof(args));
 			args.value = value;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//        program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::BO_CONSTANT);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::BO_CONSTANT);
+			AppendCode(program.ByteCode, args);
 		}
 	}
 

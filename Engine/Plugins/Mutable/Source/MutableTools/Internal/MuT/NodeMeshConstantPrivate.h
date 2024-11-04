@@ -17,14 +17,14 @@ namespace mu
 
 		static FNodeType s_type;
 
-		Ptr<Mesh> Value;
+		TSharedPtr<FMesh> Value;
 
 		TArray<Ptr<NodeLayout>> Layouts;
 
 		struct FMorph
 		{
 			FString Name;
-			Ptr<Mesh> MorphedMesh;
+			TSharedPtr<FMesh> MorphedMesh;
 		};
 
 		TArray<FMorph> Morphs;

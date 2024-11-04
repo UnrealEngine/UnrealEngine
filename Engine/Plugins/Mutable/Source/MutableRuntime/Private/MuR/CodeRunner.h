@@ -9,7 +9,6 @@
 #include "MuR/ExtensionDataStreamer.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Operations.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
@@ -33,9 +32,9 @@ namespace mu::MemoryCounters
 
 namespace  mu
 {
-	class Model;
-	class Parameters;
-	class RangeIndex;
+	class FModel;
+	class FParameters;
+	class FRangeIndex;
 
     /** Code execution of the mutable virtual machine. */
     class CodeRunner : public TSharedFromThis<CodeRunner>
@@ -45,28 +44,28 @@ namespace  mu
 
 	public:
 		static TSharedRef<CodeRunner> Create(
-				const Ptr<const Settings>&, 
-				class System::Private*, 
+				const FSettings&, 
+				class FSystem::Private*, 
 				EExecutionStrategy,
-				const TSharedPtr<const Model>&, 
-				const Parameters* pParams,
+				const TSharedPtr<const FModel>&, 
+				const FParameters* pParams,
 				OP::ADDRESS at, uint32 lodMask, uint8 executionOptions, int32 InImageLOD, FScheduledOp::EType);
 
 		// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
 		explicit CodeRunner(FPrivateToken, 
-			const Ptr<const Settings>&, 
-			class System::Private*, 
+			const FSettings&, 
+			class FSystem::Private*, 
 			EExecutionStrategy,
-			const TSharedPtr<const Model>&, 
-			const Parameters* pParams,
+			const TSharedPtr<const FModel>&, 
+			const FParameters* pParams,
 			OP::ADDRESS at, uint32 lodMask, uint8 executionOptions, int32 InImageLOD, FScheduledOp::EType);
 
     protected:
 		struct FProfileContext
 		{
 			uint32 NumRunOps = 0;
-			uint32 RunOpsPerType[int32(OP_TYPE::COUNT)] = {};
+			uint32 RunOpsPerType[int32(EOpType::COUNT)] = {};
 		};
 
         /** Type of data sometimes stored in the code runner heap to pass info between operation stages. */
@@ -108,37 +107,38 @@ namespace  mu
 					float MipValue;
 				} ImageTransform;
 			};
-            Ptr<RefCounted> Resource;
+
+			TSharedPtr<const FResource> Resource;
         };
 
 		// Assertion to know when FScheduledOpData size changes. It is ok to modifiy if needed. 
-		static_assert(sizeof(FScheduledOpData) == 4*4 + sizeof(Ptr<RefCounted>), "FScheduledOpData size changed.");
+		static_assert(sizeof(FScheduledOpData) == 4*4+sizeof(TSharedPtr<FResource>), "FScheduledOpData size changed.");
 
 
-        Ptr<RangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, const Parameters*, const Model*, int32 ParameterIndex );
+        TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, const FParameters*, const FModel*, int32 ParameterIndex );
 
-        void RunCode( const FScheduledOp&, const Parameters*, const TSharedPtr<const Model>&, uint32 LodMask);
+        void RunCode( const FScheduledOp&, const FParameters*, const TSharedPtr<const FModel>&, uint32 LodMask);
 
-        void RunCode_Conditional(const FScheduledOp&, const Model* );
-        void RunCode_Switch(const FScheduledOp&, const Model* );
-        void RunCode_Instance(const FScheduledOp&, const Model*, uint32 LodMask );
-        void RunCode_InstanceAddResource(const FScheduledOp&, const TSharedPtr<const Model>& Model, const Parameters* );
+        void RunCode_Conditional(const FScheduledOp&, const FModel* );
+        void RunCode_Switch(const FScheduledOp&, const FModel* );
+        void RunCode_Instance(const FScheduledOp&, const FModel*, uint32 LodMask );
+        void RunCode_InstanceAddResource(const FScheduledOp&, const TSharedPtr<const FModel>& Model, const FParameters* );
 
 		/** Return false incase of failure. */
-        bool RunCode_ConstantResource(const FScheduledOp&, const Model* );
+        bool RunCode_ConstantResource(const FScheduledOp&, const FModel* );
 
-        void RunCode_Mesh(const FScheduledOp&, const Model* );
-        void RunCode_Image(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Layout(const FScheduledOp&, const Model* );
-        void RunCode_Bool(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Int(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Scalar(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_String(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Colour(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Projector(const FScheduledOp&, const Parameters*, const Model* );
-        void RunCode_Matrix(const FScheduledOp&, const Parameters*, const Model* );
+        void RunCode_Mesh(const FScheduledOp&, const FModel* );
+        void RunCode_Image(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Layout(const FScheduledOp&, const FModel* );
+        void RunCode_Bool(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Int(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Scalar(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_String(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Colour(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Projector(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Matrix(const FScheduledOp&, const FParameters*, const FModel* );
 
-		void RunCodeImageDesc(const FScheduledOp&, const Parameters*, const Model*, uint32 LodMask);
+		void RunCodeImageDesc(const FScheduledOp&, const FParameters*, const FModel*, uint32 LodMask);
 
     public:
 
@@ -152,20 +152,20 @@ namespace  mu
 		};
 
 		/** Load an external image asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
-		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(Ptr<Image>)>& ResultCallback);
+		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback);
  	    mu::FImageDesc GetExternalImageDesc(FName Id, uint8 MipmapsToSkip);
 
 		/** Load an external mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
-		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, TFunction<void(Ptr<Mesh>)>& ResultCallback);
+		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback);
 
 		/** Settings that may affect the execution of some operations, like image conversion quality. */
-		Ptr<const Settings> m_pSettings;
+		FSettings Settings;
 
     protected:
         //! Heap of intermediate data pushed by some instructions and referred by others.
         //! It is not released until no operations are pending.
-		TArray<FScheduledOpData> m_heapData;
-		TArray<FImageDesc> m_heapImageDesc;
+		TArray<FScheduledOpData> HeapData;
+		TArray<FImageDesc> HeapImageDesc;
 
 		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
 		int32 ImageLOD;
@@ -253,7 +253,7 @@ namespace  mu
 			using StreamingDataContainerType = TArray<uint8, FDefaultMemoryTrackingAllocator<MemoryCounters::FStreamingMemoryCounter>>;
 
 			int32 RomIndex = -1;
-			ModelReader::FOperationID m_streamID = -1;
+			FModelReader::FOperationID m_streamID = -1;
 			StreamingDataContainerType m_streamBuffer;
 			UE::Tasks::FTask Event;
 		};
@@ -278,13 +278,13 @@ namespace  mu
 		class FLoadExtensionDataTask : public CodeRunner::FIssuedTask
 		{
 		public:
-			FLoadExtensionDataTask(const FScheduledOp& InOp, const ExtensionDataPtrConst& InExtensionData, int32 InModelConstantIndex)
+			FLoadExtensionDataTask(const FScheduledOp& InOp, const TSharedPtr<const FExtensionData>& InExtensionData, int32 InModelConstantIndex)
 				: FIssuedTask(InOp)
 				, Data(InExtensionData)
 				, ModelConstantIndex(InModelConstantIndex)
 			{
-				check(Data.get());
-				check(Data->Origin == ExtensionData::EOrigin::ConstantStreamed);
+				check(Data.Get());
+				check(Data->Origin == FExtensionData::EOrigin::ConstantStreamed);
 			}
 
 			// FIssuedTask interface
@@ -293,8 +293,8 @@ namespace  mu
 			virtual bool IsComplete(CodeRunner*) override;
 
 		private:
-			ExtensionDataPtrConst Data;
-			// The index of this constant in FProgram::m_constantExtensionData
+			TSharedPtr<const FExtensionData> Data;
+			// The index of this constant in FProgram::ConstantExtensionData
 			int32 ModelConstantIndex;
 
 			TSharedPtr<const FExtensionDataLoadHandle> LoadHandle;
@@ -418,7 +418,7 @@ namespace  mu
 		int32 GetInternalMemoryBytes() const
 		{
 			return sizeof(CodeRunner) 
-				+ m_heapData.GetAllocatedSize() + m_heapImageDesc.GetAllocatedSize()
+				+ HeapData.GetAllocatedSize() + HeapImageDesc.GetAllocatedSize()
 				+ ClosedTasks.GetAllocatedSize() + OpenTasks.GetAllocatedSize() + ScheduledStagePerOp.GetAllocatedSize()
 				// this contains smart pointers, approximate size like this:
 				+ IssuedTasks.Max() * ( sizeof(FIssuedTask) + 16);
@@ -451,176 +451,176 @@ namespace  mu
 
 		inline bool LoadBool(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetBool(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetBool(From);
 		}
 
 		inline float LoadInt(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetInt(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetInt(From);
 		}
 
 		inline float LoadScalar(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetScalar(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetScalar(From);
 		}
 
 		inline FVector4f LoadColor(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetColour(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetColour(From);
 		}
 
     	inline FMatrix44f LoadMatrix(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
 		}
 
-		inline Ptr<const String> LoadString(const FCacheAddress& From)
+		inline TSharedPtr<const String> LoadString(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetString(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetString(From);
 		}
 
 		inline FProjector LoadProjector(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetProjector(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetProjector(From);
 		}
 
-		inline Ptr<const Mesh> LoadMesh(const FCacheAddress& From)
+		inline TSharedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.LoadMesh(From);
+			return System->WorkingMemoryManager.LoadMesh(From);
 		}
 
-		inline Ptr<const Image> LoadImage(const FCacheAddress& From)
+		inline TSharedPtr<const FImage> LoadImage(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.LoadImage(From);
+			return System->WorkingMemoryManager.LoadImage(From);
 		}
 
-		inline Ptr<const Layout> LoadLayout(const FCacheAddress& From)
+		inline TSharedPtr<const FLayout> LoadLayout(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetLayout(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetLayout(From);
 		}
 
-		inline Ptr<const Instance> LoadInstance(const FCacheAddress& From)
+		inline TSharedPtr<const FInstance> LoadInstance(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetInstance(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstance(From);
 		}
 
-		inline Ptr<const ExtensionData> LoadExtensionData(const FCacheAddress& From)
+		inline TSharedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From)
 		{
-			return m_pSystem->WorkingMemoryManager.CurrentInstanceCache->GetExtensionData(From);
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetExtensionData(From);
 		}
 
 		inline void StoreValidDesc(const FCacheAddress& To)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetValidDesc(To);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetValidDesc(To);
 		}
 
 		inline void StoreBool(const FCacheAddress& To, bool Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetBool(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetBool(To, Value);
 		}
 
 		inline void StoreInt(const FCacheAddress& To, int32 Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetInt(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetInt(To, Value);
 		}
 
 		inline void StoreScalar(const FCacheAddress& To, float Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetScalar(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetScalar(To, Value);
 		}
 
-		inline void StoreString(const FCacheAddress& To, Ptr<const String> Value)
+		inline void StoreString(const FCacheAddress& To, TSharedPtr<const String> Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetString(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetString(To, Value);
 		}
 
 		inline void StoreColor(const FCacheAddress& To, const FVector4f& Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetColour(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetColour(To, Value);
 		}
 
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
 		}
     	
 		inline void StoreProjector(const FCacheAddress& To, const FProjector& Value)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetProjector(To, Value);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetProjector(To, Value);
 		}
 
-		inline void StoreMesh(const FCacheAddress& To, Ptr<const Mesh> Resource)
+		inline void StoreMesh(const FCacheAddress& To, TSharedPtr<const FMesh> Resource)
 		{
-			m_pSystem->WorkingMemoryManager.StoreMesh(To, Resource);
+			System->WorkingMemoryManager.StoreMesh(To, Resource);
 		}
 
-		inline void StoreImage(const FCacheAddress& To, Ptr<const Image> Resource)
+		inline void StoreImage(const FCacheAddress& To, TSharedPtr<const FImage> Resource)
 		{
-			m_pSystem->WorkingMemoryManager.StoreImage(To, Resource);
+			System->WorkingMemoryManager.StoreImage(To, Resource);
 		}
 
-		inline void StoreLayout(const FCacheAddress& To, Ptr<const Layout> Resource)
+		inline void StoreLayout(const FCacheAddress& To, TSharedPtr<const FLayout> Resource)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetLayout(To, Resource);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetLayout(To, Resource);
 		}
 
-		inline void StoreInstance(const FCacheAddress& To, Ptr<const Instance> Resource)
+		inline void StoreInstance(const FCacheAddress& To, TSharedPtr<const FInstance> Resource)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetInstance(To, Resource);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetInstance(To, Resource);
 		}
 
-		inline void StoreExtensionData(const FCacheAddress& To, Ptr<const ExtensionData> Resource)
+		inline void StoreExtensionData(const FCacheAddress& To, TSharedPtr<const FExtensionData> Resource)
 		{
-			m_pSystem->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource);
 		}
 
-		inline Ptr<Image> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
+		inline TSharedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
 		{
-			Ptr<Image> Result = m_pSystem->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);
+			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);
 			return MoveTemp(Result);
 		}
 
-		Ptr<Image> CreateImageLike(const Image* Ref, EInitializationType Init)
+		TSharedPtr<FImage> CreateImageLike(const FImage* Ref, EInitializationType Init)
 		{
-			Ptr<Image> Result = m_pSystem->WorkingMemoryManager.CreateImage(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
+			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
 			return MoveTemp(Result);
 		}
 
 		/** Ref will be nulled and relesed in any case. */
-		inline Ptr<Image> CloneOrTakeOver(Ptr<const Image>& Ref)
+		inline TSharedPtr<FImage> CloneOrTakeOver(TSharedPtr<const FImage>& Ref)
 		{
-			Ptr<Image> Result = m_pSystem->WorkingMemoryManager.CloneOrTakeOver(Ref);
+			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CloneOrTakeOver(Ref);
 			return MoveTemp(Result);
 		}
 
-		inline void Release(Ptr<const Image>& Resource)
+		inline void Release(TSharedPtr<const FImage>& Resource)
 		{
-			return m_pSystem->WorkingMemoryManager.Release(Resource);
+			return System->WorkingMemoryManager.Release(Resource);
 		}
 
-		inline void Release(Ptr<Image>& Resource)
+		inline void Release(TSharedPtr<FImage>& Resource)
 		{
-			return m_pSystem->WorkingMemoryManager.Release(Resource);
+			return System->WorkingMemoryManager.Release(Resource);
 		}
 
-		[[nodiscard]] inline Ptr<Mesh> CreateMesh(int32 BudgetReserveSize = 0)
+		[[nodiscard]] inline TSharedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
 		{
-			return m_pSystem->WorkingMemoryManager.CreateMesh(BudgetReserveSize);
+			return System->WorkingMemoryManager.CreateMesh(BudgetReserveSize);
 		}
 
-		[[nodiscard]] inline Ptr<Mesh> CloneOrTakeOver(Ptr<const Mesh>& Ref)
+		[[nodiscard]] inline TSharedPtr<FMesh> CloneOrTakeOver(TSharedPtr<const FMesh>& Ref)
 		{
-			return m_pSystem->WorkingMemoryManager.CloneOrTakeOver(Ref);
+			return System->WorkingMemoryManager.CloneOrTakeOver(Ref);
 		}
 
-		inline void Release(Ptr<const Mesh>& Resource)
+		inline void Release(TSharedPtr<const FMesh>& Resource)
 		{
-			m_pSystem->WorkingMemoryManager.Release(Resource);
+			System->WorkingMemoryManager.Release(Resource);
 		}
 
-		inline void Release(Ptr<Mesh>& Resource)
+		inline void Release(TSharedPtr<FMesh>& Resource)
 		{
-			m_pSystem->WorkingMemoryManager.Release(Resource);
+			System->WorkingMemoryManager.Release(Resource);
 		}
 
 	// TODO: protect this.
@@ -631,10 +631,10 @@ namespace  mu
 		*/
 		bool bUnrecoverableError = false;
 
-		System::Private* m_pSystem = nullptr;
-		TSharedPtr<const Model> m_pModel = nullptr;
-		const Parameters* m_pParams = nullptr;
-		uint32 m_lodMask = 0;
+		FSystem::Private* System = nullptr;
+		TSharedPtr<const FModel> Model = nullptr;
+		const FParameters* Params = nullptr;
+		uint32 LODMask = 0;
 
     private:
     	struct FRomLoadOps
@@ -718,7 +718,7 @@ namespace  mu
 
 			if (dep.Type == FScheduledOp::EType::Full)
 			{
-				m_pSystem->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(at);
+				System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(at);
 			}
 		}
 
@@ -743,7 +743,7 @@ namespace  mu
 			else
 			{
 				// We could wait. Let's see if we have enough memory to issue tasks anyway.
-				bool bHaveEnoughMemory = !m_pSystem->WorkingMemoryManager.IsMemoryBudgetFull();
+				bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
 				if (bHaveEnoughMemory)
 				{
 					return  true;
@@ -770,20 +770,20 @@ namespace  mu
 			},
 
 			// Release
-			[Runner](Ptr<Image>& i)
+			[Runner](TSharedPtr<FImage>& i)
 			{
 				Runner->Release(i);
 			},
 
 			// Clone
-			[Runner](const Image* i)
+			[Runner](const FImage* i)
 			{
-				Ptr<Image> New = Runner->CreateImage(i->GetSizeX(), i->GetSizeY(), i->GetLODCount(), i->GetFormat(), EInitializationType::NotInitialized);
+				TSharedPtr<FImage> New = Runner->CreateImage(i->GetSizeX(), i->GetSizeY(), i->GetLODCount(), i->GetFormat(), EInitializationType::NotInitialized);
 				New->Copy(i);
 				return New;
 			},
 
-			Runner->m_pSystem->ImagePixelFormatOverride
+			Runner->System->ImagePixelFormatOverride
 		);
 	}
 

@@ -33,7 +33,7 @@ namespace mu
 		~ASTOpMeshRemoveMask() override;
 
 		// ASTOp interface
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_REMOVEMASK; }
+		EOpType GetOpType() const override { return EOpType::ME_REMOVEMASK; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

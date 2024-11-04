@@ -11,15 +11,15 @@ namespace mu
 {
 
 	//---------------------------------------------------------------------------------------------
-	inline Ptr<Layout> LayoutFromMesh_RemoveBlocks(const Mesh* InMesh, int32 InLayoutIndex)
+	inline TSharedPtr<FLayout> LayoutFromMesh_RemoveBlocks(const FMesh* InMesh, int32 InLayoutIndex)
 	{
 		if (!InMesh || InMesh->GetLayoutCount() <= InLayoutIndex)
 		{
 			return nullptr;
 		}
 
-		const Layout* Source = InMesh->GetLayout(InLayoutIndex);
-		Ptr<Layout> pResult;
+		TSharedPtr<const FLayout> Source = InMesh->GetLayout(InLayoutIndex);
+		TSharedPtr<FLayout> pResult;
 
 		UntypedMeshBufferIteratorConst itBlocks(InMesh->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, InLayoutIndex);
 		if (itBlocks.GetFormat() == EMeshBufferFormat::UInt16)
@@ -118,10 +118,10 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	inline Ptr<Layout> LayoutRemoveBlocks(const Layout* Source, const Layout* ReferenceLayout)
+	inline TSharedPtr<FLayout> LayoutRemoveBlocks(const FLayout* Source, const FLayout* ReferenceLayout)
 	{
 		// Remove blocks that are not in the mesh
-		Ptr<Layout> pResult = Source->Clone();
+		TSharedPtr<FLayout> pResult = Source->Clone();
 		int32 DestBlockIndex = 0;
 		for (int32 BlockIndexInSource = 0; BlockIndexInSource < pResult->Blocks.Num(); ++BlockIndexInSource)
 		{
@@ -141,9 +141,9 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	inline Ptr<Layout> LayoutMerge(const Layout* pA, const Layout* pB )
+	inline TSharedPtr<FLayout> LayoutMerge(const FLayout* pA, const FLayout* pB )
 	{
-		Ptr<Layout> pResult = pA->Clone();
+		TSharedPtr<FLayout> pResult = pA->Clone();
 
 		for ( const FLayoutBlock& Block: pB->Blocks )
 		{

@@ -32,7 +32,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//!
 	//---------------------------------------------------------------------------------------------
-	inline void ImageMakeGrowMap(Image* ResultImage, const Image* MaskImage, int32 InBorder)
+	inline void ImageMakeGrowMap(FImage* ResultImage, const FImage* MaskImage, int32 InBorder)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageMakeGrowMap);
 
@@ -57,10 +57,11 @@ namespace mu
 			FMemory::Memset(Buffer.GetData(), ZeroOffset, Buffer.Num());
 		}
 
-		Ptr<const Image> ThisMask = MaskImage;
+		TSharedPtr<const FImage> ThisMaskCopy;
+		const FImage* ThisMask = MaskImage;
 		for (int32 B = 0; B < InBorder; ++B)
 		{
-			Ptr<Image> NextMask = ThisMask->Clone();
+			TSharedPtr<FImage> NextMask = ThisMask->Clone();
 
 			for(int32 CurrentMip = 0; CurrentMip < MipCount; ++CurrentMip)
 			{ 
@@ -127,13 +128,14 @@ namespace mu
 				ParallelFor(MipSize.Y, ProcessRow);
 			}
 
-			ThisMask = NextMask;
+			ThisMaskCopy = NextMask;
+			ThisMask = ThisMaskCopy.Get();
 		}
 
 	}
 
 
-	inline void ImageDisplace(Image* ResultImage, const Image* SourceImage, const Image* MapImage)
+	inline void ImageDisplace(FImage* ResultImage, const FImage* SourceImage, const FImage* MapImage)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageDisplace)
 
@@ -357,7 +359,7 @@ namespace mu
 
 
 		// Update the relevancy data of the image for the worst case. 
-		if (ResultImage->m_flags & Image::EImageFlags::IF_HAS_RELEVANCY_MAP)
+		if (ResultImage->Flags & FImage::EImageFlags::IF_HAS_RELEVANCY_MAP)
 		{
 			// Displace can encode at max MUTABLE_GROW_BORDER_VALUE pixels away according to "border" in MakeGrowMap.
 			ResultImage->RelevancyMinY = FMath::Max(int32(ResultImage->RelevancyMinY) - MUTABLE_GROW_BORDER_VALUE, 0);

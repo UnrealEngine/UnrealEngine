@@ -15,7 +15,7 @@
 #include "CustomizableObjectMipDataProvider.generated.h"
 
 enum EPixelFormat : uint8;
-namespace mu { class Parameters; }
+namespace mu { class FParameters; }
 namespace mu { class System; }
 
 class FThreadSafeCounter;
@@ -31,8 +31,8 @@ class FMutableUpdateContext
 public:
 	FMutableUpdateContext() = default;
 	
-	FMutableUpdateContext(const FString& InCustomizableObjectPathName, const FString& InInstancePathName, mu::Ptr<mu::System> InSystem,
-		TSharedPtr<mu::Model, ESPMode::ThreadSafe> InModel, mu::Ptr<const mu::Parameters> InParameters, int32 InState);
+	FMutableUpdateContext(const FString& InCustomizableObjectPathName, const FString& InInstancePathName, TSharedPtr<mu::FSystem> InSystem,
+		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel, TSharedPtr<const mu::FParameters> InParameters, int32 InState);
 
 	~FMutableUpdateContext();
 
@@ -40,15 +40,15 @@ public:
 
 	const FString& GetInstancePathName() const;
 	
-	mu::Ptr<mu::System> GetSystem() const;
+	TSharedPtr<mu::FSystem> GetSystem() const;
 	
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> GetModel() const;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> GetModel() const;
 
-	mu::Ptr<const mu::Parameters> GetParameters() const;
+	TSharedPtr<const mu::FParameters> GetParameters() const;
 	
 	int32 GetState() const;
 
-	const TArray<mu::Ptr<const mu::Image>>& GetImageParameterValues() const;
+	const TArray<TSharedPtr<const mu::FImage>>& GetImageParameterValues() const;
 
 	// Benchmarking Utility data (it may not always be present)
 	FString CapturedDescriptor;
@@ -58,12 +58,12 @@ private:
 	FString CustomizableObjectPathName;
 	FString InstancePathName;
 
-	mu::Ptr<mu::System> System;
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
-	mu::Ptr<const mu::Parameters> Parameters;
+	TSharedPtr<mu::FSystem> System;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<const mu::FParameters> Parameters;
 	int32 State = -1;
 
-	TArray<mu::Ptr<const mu::Image>> ImageParameterValues;
+	TArray<TSharedPtr<const mu::FImage>> ImageParameterValues;
 };
 
 
@@ -90,7 +90,7 @@ struct FMutableImageOperationData
 
 	TSharedPtr<FMutableUpdateContext> UpdateContext;
 
-	mu::ImagePtrConst Result;
+	TSharedPtr<const mu::FImage> Result;
 
 	TArray<FMutableMipUpdateLevel> Levels;
 

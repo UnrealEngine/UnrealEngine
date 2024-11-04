@@ -7,7 +7,7 @@
 namespace mu
 {
 
-	void FImageOperator::ImageCompose(Image* Base, const Image* Block, const box< FIntVector2 >& Rect)
+	void FImageOperator::ImageCompose(FImage* Base, const FImage* Block, const box< FIntVector2 >& Rect)
 	{
 		check(Base && Block);
 		check(Base != Block);
@@ -40,14 +40,14 @@ namespace mu
 			MUTABLE_CPUPROFILER_SCOPE(ImageCompose_SubBlock_Fix);
 			EImageFormat UncompressedFormat = GetUncompressedFormat(OriginalFormat);
 			constexpr int32 Quality = 0;
-			Ptr<Image> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
-			Ptr<Image> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
-			ImageCompose(TempBase.get(), TempBlock.get(), Rect);
+			TSharedPtr<FImage> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
+			TSharedPtr<FImage> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
+			ImageCompose(TempBase.Get(), TempBlock.Get(), Rect);
 			ReleaseImage(TempBlock);
-			Ptr<Image> NewBase = ImagePixelFormat(Quality, TempBase.get(), OriginalFormat);
+			TSharedPtr<FImage> NewBase = ImagePixelFormat(Quality, TempBase.Get(), OriginalFormat);
 			ReleaseImage(TempBase);
 			// ImageCompose above may have reduced the LODs because of the block lods.
-			Base->CopyMove(NewBase.get());
+			Base->CopyMove(NewBase.Get());
 			ReleaseImage(NewBase);
 			return;
 		}

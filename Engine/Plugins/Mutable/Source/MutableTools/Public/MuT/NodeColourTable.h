@@ -19,7 +19,7 @@ namespace mu
 	public:
 
 		FString ParameterName;
-		Ptr<Table> Table;
+		Ptr<FTable> Table;
 		FString ColumnName;
 		bool bNoneOption = false;
 		FString DefaultRowName;

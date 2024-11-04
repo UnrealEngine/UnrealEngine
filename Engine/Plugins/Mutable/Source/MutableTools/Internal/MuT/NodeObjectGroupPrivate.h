@@ -22,7 +22,7 @@ namespace mu
 		FString Name;
 		FString Uid;
 
-		CHILD_SELECTION m_type;
+		CHILD_SELECTION Type;
 
 		//! Set the child selection type
 		void SetSelectionType( CHILD_SELECTION );

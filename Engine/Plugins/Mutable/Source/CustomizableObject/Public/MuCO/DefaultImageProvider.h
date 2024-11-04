@@ -11,7 +11,7 @@ class UCustomizableObjectInstance;
 
 namespace mu
 {
-	class Parameters;
+	class FParameters;
 }
 
 /** Simple image provider that translates UTexture2D to Mutable IDs.

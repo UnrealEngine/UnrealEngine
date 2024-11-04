@@ -10,7 +10,6 @@
 #include "MuCO/DefaultImageProvider.h"
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuR/Model.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 
@@ -507,7 +506,7 @@ void FCustomizableObjectInstanceDescriptor::SetBuildParameterRelevancy(const boo
 }
 
 
-mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
+TSharedPtr<mu::FParameters> FCustomizableObjectInstanceDescriptor::GetParameters() const
 {
 	if (!CustomizableObject)
 	{
@@ -525,7 +524,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 		return nullptr;
 	}
 
-	mu::ParametersPtr MutableParameters = mu::Model::NewParameters( CustomizableObject->GetPrivate()->GetModel() );
+	TSharedPtr<mu::FParameters> MutableParameters = mu::FModel::NewParameters( CustomizableObject->GetPrivate()->GetModel() );
 
 	const int32 ParamCount = MutableParameters->GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)
@@ -556,7 +555,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			{
 				if (IntParameter.ParameterName.Equals(Name, ESearchCase::CaseSensitive) || (Uid.IsValid() && IntParameter.Id == Uid))
 				{
-					if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 					{
 						for (int32 RangeIndex = 0; RangeIndex < IntParameter.ParameterRangeValueNames.Num(); ++RangeIndex)
 						{
@@ -564,7 +563,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 
 							const FString& RangeValueName = IntParameter.ParameterRangeValueNames[RangeIndex];
 							const int32 Value = CustomizableObject->FindIntParameterValue(ParamIndex, RangeValueName);
-							MutableParameters->SetIntValue(ParamIndex, Value, RangeIdxPtr);
+							MutableParameters->SetIntValue(ParamIndex, Value, RangeIdxPtr.Get());
 						}
 					}
 					else
@@ -586,12 +585,12 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			{
 				if (FloatParameter.ParameterName == Name || (Uid.IsValid() && FloatParameter.Id == Uid))
 				{
-					if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 					{
 						for (int32 RangeIndex = 0; RangeIndex < FloatParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetFloatValue(ParamIndex, FloatParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr);
+							MutableParameters->SetFloatValue(ParamIndex, FloatParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
@@ -642,7 +641,7 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			{
 				if (ProjectorParameter.ParameterName == Name || (Uid.IsValid() && ProjectorParameter.Id == Uid))
 				{
-					auto CopyProjector = [&MutableParameters, ParamIndex](const FCustomizableObjectProjector& Value, const mu::RangeIndexPtr RangeIdxPtr = nullptr)
+					auto CopyProjector = [&MutableParameters, ParamIndex](const FCustomizableObjectProjector& Value, const mu::FRangeIndex* RangeIdxPtr = nullptr)
 					{
 						switch (Value.ProjectionType)
 						{
@@ -681,12 +680,12 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 
 					CopyProjector(ProjectorParameter.Value);
 
-					if (const mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					if (const TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 					{
 						for (int32 RangeIndex = 0; RangeIndex < ProjectorParameter.RangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							CopyProjector(ProjectorParameter.RangeValues[RangeIndex], RangeIdxPtr);
+							CopyProjector(ProjectorParameter.RangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 				}
@@ -701,12 +700,12 @@ mu::ParametersPtr FCustomizableObjectInstanceDescriptor::GetParameters() const
 			{
 				if (TextureParameter.ParameterName == Name || (Uid.IsValid() && TextureParameter.Id == Uid))
 				{
-					if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 					{
 						for (int32 RangeIndex = 0; RangeIndex < TextureParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetImageValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr);
+							MutableParameters->SetImageValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
@@ -786,7 +785,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 		return;
 	}
 
-	mu::ParametersPtr MutableParameters = mu::Model::NewParameters(CustomizableObject->GetPrivate()->GetModel());
+	TSharedPtr<mu::FParameters> MutableParameters = mu::FModel::NewParameters(CustomizableObject->GetPrivate()->GetModel());
 
 	int32 ParamCount = MutableParameters->GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)
@@ -849,7 +848,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 					return false;
 				};
 				
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex)) // Is multidimensional
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex)) // Is multidimensional
 				{
 					// Get num of ranges (layers) from the instance
 					int32 ValueCount = Result->ParameterRangeValueNames.Num();
@@ -864,7 +863,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 						}
 						else
 						{
-							const int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeIdxPtr);
+							const int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeIdxPtr.Get());
 							const FString AuxParameterValueName = CustomizableObject->FindIntParameterValueName(ParamIndex, Value);
 							Param.ParameterRangeValueNames.Add(AuxParameterValueName);
 						}
@@ -894,13 +893,13 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			} 
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
 
 					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
 					{	
-						const mu::RangeIndexPtr RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						const TSharedPtr<mu::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
 						const int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
 
 						if (!Param.ParameterRangeValueNames.IsValidIndex(RangeIndex))
@@ -908,7 +907,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 							Param.ParameterRangeValueNames.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValueNames.Num());
 						}
 
-						const int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeValueIdxPtr);
+						const int32 Value = MutableParameters->GetIntValue(ParamIndex, RangeValueIdxPtr.Get());
 						const FString AuxParameterValueName = CustomizableObject->FindIntParameterValueName(ParamIndex, Value);
 						Param.ParameterRangeValueNames[RangeIndex] = AuxParameterValueName;
 					}
@@ -938,7 +937,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			
 			if (FCustomizableObjectFloatParameterValue* Result = OldFloatParameters.FindByPredicate(FindByNameAndUid))
 			{	
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					Param.ParameterRangeValues = Result->ParameterRangeValues;
 				}
@@ -949,13 +948,13 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			} 
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
 
 					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
 					{	
-						mu::RangeIndexPtr RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						TSharedPtr<mu::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
 						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
 
 						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
@@ -963,7 +962,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 							Param.ParameterRangeValues.AddDefaulted(RangeIndex + 1 - Param.ParameterRangeValues.Num());
 						}
 
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetFloatValue(ParamIndex, RangeValueIdxPtr);
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetFloatValue(ParamIndex, RangeValueIdxPtr.Get());
 					}
 				}
 				else
@@ -1044,7 +1043,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			
 			if (FCustomizableObjectProjectorParameterValue* Result = OldProjectorParameters.FindByPredicate(FindByNameAndUid))
 			{	
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					Param.RangeValues = Result->RangeValues;
 					Param.Value.ProjectionType = DefaultProjectorValue.ProjectionType;
@@ -1062,7 +1061,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			} 
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
-				auto GetProjector = [&MutableParameters, ParamIndex](FCustomizableObjectProjector &Value, const mu::RangeIndexPtr RangeIndex = nullptr)
+				auto GetProjector = [&MutableParameters, ParamIndex](FCustomizableObjectProjector &Value, const TSharedPtr<mu::FRangeIndex> RangeIndex = nullptr)
 				{
 					mu::EProjectorType Type;
 					MutableParameters->GetProjectorValue(ParamIndex,
@@ -1072,7 +1071,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 						&Value.Up,
 						&Value.Scale,
 						&Value.Angle,
-						RangeIndex);
+						RangeIndex.Get());
 					
 					Value.ProjectionType = ProjectorUtils::GetEquivalentProjectorType(Type);
 					if (Value.ProjectionType == ECustomizableObjectProjectorType::Cylindrical)
@@ -1088,13 +1087,13 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 
 				GetProjector(Param.Value);
 
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
 
 					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
 					{	
-						mu::RangeIndexPtr RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						TSharedPtr<mu::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
 						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
 
 						if (!Param.RangeValues.IsValidIndex(RangeIndex))
@@ -1124,7 +1123,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			
 			if (FCustomizableObjectTextureParameterValue* Result = OldTextureParameters.FindByPredicate(FindByNameAndUid))
 			{	
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					Param.ParameterRangeValues = Result->ParameterRangeValues;
 				}
@@ -1135,13 +1134,13 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			} 
 			else // Not found in Instance Parameters. Use Mutable Parameters.
 			{
-				if (mu::RangeIndexPtr RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
 					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
 
 					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
 					{	
-						mu::RangeIndexPtr RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						TSharedPtr<mu::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
 						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
 
 						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
@@ -1155,7 +1154,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 							}
 						}
 
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetImageValue(ParamIndex, RangeValueIdxPtr);
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetImageValue(ParamIndex, RangeValueIdxPtr.Get());
 					}
 				}
 				else

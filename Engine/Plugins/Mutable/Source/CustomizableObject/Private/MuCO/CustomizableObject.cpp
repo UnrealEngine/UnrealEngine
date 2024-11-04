@@ -551,11 +551,11 @@ void UCustomizableObjectPrivate::LoadModelStreamableBulk(FArchive& MemoryReader,
 
 void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader)
 {
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> LoadedModel;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadedModel;
 
-	UnrealMutableInputStream Stream(MemoryReader);
-	mu::InputArchive Arch(&Stream);
-	LoadedModel = mu::Model::StaticUnserialise(Arch);
+	FUnrealMutableInputStream Stream(MemoryReader);
+	mu::FInputArchive Arch(&Stream);
+	LoadedModel = mu::FModel::StaticUnserialise(Arch);
 
 	SetModel(LoadedModel, GenerateIdentifier(*GetPublic()));
 }
@@ -1197,7 +1197,7 @@ FString UCustomizableObject::GetDesc()
 {
 	int32 States = GetStateCount();
 	int32 Params = GetParameterCount();
-	return FString::Printf(TEXT("%d States, %d Parameters"), States, Params);
+	return FString::Printf(TEXT("%d States, %d FParameters"), States, Params);
 }
 
 
@@ -1205,7 +1205,7 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 {
 	UE_LOG(LogMutable, Verbose, TEXT("Saving embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
 
-	TSharedPtr<mu::Model> Model = GetModel();
+	TSharedPtr<mu::FModel> Model = GetModel();
 
 	int32 InternalVersion = Model ? CurrentSupportedVersion : -1;
 	Ar << InternalVersion;
@@ -1215,8 +1215,8 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 		// Serialise the entire model, but unload the streamable data first.
 		{
 			UnrealMutableOutputStream Stream(Ar);
-			mu::OutputArchive Arch(&Stream);
-			mu::Model::Serialise(Model.Get(), Arch);
+			mu::FOutputArchive Arch(&Stream);
+			mu::FModel::Serialise(Model.Get(), Arch);
 		}
 
 		UE_LOG(LogMutable, Verbose, TEXT("Saved embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
@@ -1237,9 +1237,9 @@ void UCustomizableObjectPrivate::LoadEmbeddedData(FArchive& Ar)
 	if (ensure(CurrentSupportedVersion == InternalVersion))
 	{		
 		// Load model
-		UnrealMutableInputStream Stream(Ar);
-		mu::InputArchive Arch(&Stream);
-		TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model = mu::Model::StaticUnserialise(Arch);
+		FUnrealMutableInputStream Stream(Ar);
+		mu::FInputArchive Arch(&Stream);
+		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = mu::FModel::StaticUnserialise(Arch);
 
 		SetModel(Model, FGuid());
 	}
@@ -1553,11 +1553,11 @@ const FString & UCustomizableObject::GetParameterName(int32 ParamIndex) const
 }
 
 
-void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TSharedPtr<mu::Model>& Model)
+void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model)
 {
 	if (Model)
 	{
-		mu::ParametersPtr MutableParameters = mu::Model::NewParameters(Model);
+		TSharedPtr<mu::FParameters> MutableParameters = mu::FModel::NewParameters(Model);
 		const int32 NumParameters = MutableParameters->GetCount();
 
 		TArray<int32> TypedParametersCount;
@@ -1854,7 +1854,7 @@ float UCustomizableObject::GetFloatParameterDefaultValue(const FString& InParame
 		return FCustomizableObjectFloatParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1874,7 +1874,7 @@ int32 UCustomizableObject::GetIntParameterDefaultValue(const FString& InParamete
 		return FCustomizableObjectIntParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1894,7 +1894,7 @@ bool UCustomizableObject::GetBoolParameterDefaultValue(const FString& InParamete
 		return FCustomizableObjectBoolParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1914,7 +1914,7 @@ FLinearColor UCustomizableObject::GetColorParameterDefaultValue(const FString& I
 		return FCustomizableObjectVectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1937,7 +1937,7 @@ FTransform UCustomizableObject::GetTransformParameterDefaultValue(const FString&
 		return FCustomizableObjectTransformParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1974,7 +1974,7 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 		return FCustomizableObjectProjectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -1999,7 +1999,7 @@ FName UCustomizableObject::GetTextureParameterDefaultValue(const FString& InPara
 		return FCustomizableObjectTextureParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
-	const TSharedPtr<const mu::Model>& Model = GetPrivate()->GetModel();
+	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
@@ -2035,7 +2035,7 @@ bool UCustomizableObject::IsParameterMultidimensional(const int32& InParamIndex)
 }
 
 
-void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(int32 State, mu::Parameters* Parameters)
+void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(int32 State, mu::FParameters* Parameters)
 {
 	const FString& StateName = GetPublic()->GetStateName(State);
 	const FMutableStateData* StateData = GetModelResources().StateUIDataMap.Find(StateName);
@@ -2052,7 +2052,7 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(int32 State,
 			continue;
 		}
 
-		bool bIsMultidimensional = Parameters->NewRangeIndex(ForcedParameterIndex).get() != nullptr;
+		bool bIsMultidimensional = Parameters->NewRangeIndex(ForcedParameterIndex) != nullptr;
 		if (!bIsMultidimensional)
 		{
 			switch (GetParameterType(ForcedParameterIndex))
@@ -2259,7 +2259,7 @@ void UModelStreamableData::Serialize(FArchive& Ar)
 }
 
 
-void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::Model, ESPMode::ThreadSafe>& Model, const FGuid Id)
+void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Id)
 {
 	if (MutableModel == Model
 #if WITH_EDITOR
@@ -2289,13 +2289,13 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::Model, ESPMode::T
 }
 
 
-const TSharedPtr<mu::Model, ESPMode::ThreadSafe>& UCustomizableObjectPrivate::GetModel()
+const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& UCustomizableObjectPrivate::GetModel()
 {
 	return MutableModel;
 }
 
 
-const TSharedPtr<const mu::Model, ESPMode::ThreadSafe> UCustomizableObjectPrivate::GetModel() const
+const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> UCustomizableObjectPrivate::GetModel() const
 {
 	return MutableModel;
 }
@@ -2613,7 +2613,7 @@ namespace MutablePrivate
 	}
 	
 	void GenerateBulkDataFilesListWithFileLimit(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
 		TArray<FFile>& OutBulkDataFiles)
@@ -2760,7 +2760,7 @@ namespace MutablePrivate
 	
 
 	void GenerateBulkDataFilesListWithSizeLimit(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		const ITargetPlatform* TargetPlatform,
 		uint64 TargetBulkDataFileBytes,
@@ -2847,7 +2847,7 @@ namespace MutablePrivate
 
 
 	void GenerateBulkDataFilesList(
-		TSharedPtr<const mu::Model, ESPMode::ThreadSafe> Model,
+		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		bool bUseRomTypeAndFlagsToFilter,
 		TFunctionRef<void(const FFileCategoryID&, const FClassifyNode&, TArray<FFile>&)> CreateFileList,
@@ -3230,7 +3230,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 			LoadModel(ModelReader);
 		}
 
-		TSharedPtr<mu::Model> Model = GetModel();
+		TSharedPtr<mu::FModel> Model = GetModel();
 		TSharedPtr<FModelStreamableBulkData> ModelStreamables = GetModelStreamableBulkData(Options.bIsCooking);
 
 		// Cache CookedPlatfomData. 

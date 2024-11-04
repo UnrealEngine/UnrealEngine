@@ -75,19 +75,19 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_MORPH);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_MORPH);
 
 			OP::ADDRESS FactorAt = Factor ? Factor->linkedAddress : 0;
-			AppendCode(program.m_byteCode, FactorAt);
+			AppendCode(program.ByteCode, FactorAt);
 
 			OP::ADDRESS BaseAt = Base ? Base->linkedAddress : 0;
-			AppendCode(program.m_byteCode, BaseAt);
+			AppendCode(program.ByteCode, BaseAt);
 
 			OP::ADDRESS TargetAt = Target ? Target->linkedAddress : 0;
-			AppendCode(program.m_byteCode, TargetAt);
+			AppendCode(program.ByteCode, TargetAt);
 		}
 	}
 
@@ -103,11 +103,11 @@ namespace mu
 		}
 
 		// Base optimizations
-		OP_TYPE BaseType = Base.child()->GetOpType();
+		EOpType BaseType = Base.child()->GetOpType();
 		switch (BaseType)
 		{
 
-		case OP_TYPE::ME_ADDTAGS:
+		case EOpType::ME_ADDTAGS:
 		{
 			// Add the base tags after morphing
 			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(Base.child());
@@ -132,11 +132,11 @@ namespace mu
 		if (!NewOp && Target)
 		{
 			// Target optimizations
-			OP_TYPE MorphType = Target.child()->GetOpType();
+			EOpType MorphType = Target.child()->GetOpType();
 			switch (MorphType)
 			{
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Ignore the morph target tags
 				const ASTOpMeshAddTags* AddTags = static_cast<const ASTOpMeshAddTags*>(Target.child().get());

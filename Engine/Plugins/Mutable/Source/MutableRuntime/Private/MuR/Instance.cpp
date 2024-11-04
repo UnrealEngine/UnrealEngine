@@ -14,7 +14,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	Instance::Instance()
+	FInstance::FInstance()
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		m_pD = new Private();
@@ -22,57 +22,57 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	Instance::~Instance()
+	FInstance::~FInstance()
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
         check( m_pD );
 		delete m_pD;
-		m_pD = 0;
+		m_pD = nullptr;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	Instance::Private* Instance::GetPrivate() const
+	FInstance::Private* FInstance::GetPrivate() const
 	{
 		return m_pD;
 	}
 
 
     //---------------------------------------------------------------------------------------------
-    InstancePtr Instance::Clone() const
+    TSharedPtr<FInstance> FInstance::Clone() const
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-        InstancePtr pResult = new Instance();
+		TSharedPtr<FInstance> Result = MakeShared<FInstance>();
 
-        *pResult->GetPrivate() = *m_pD;
+        *Result->GetPrivate() = *m_pD;
 
-        return pResult;
+        return Result;
     }
 
 
 	//---------------------------------------------------------------------------------------------
-	int32 Instance::GetDataSize() const
+	int32 FInstance::GetDataSize() const
 	{
 		return 16 + sizeof(Private) + m_pD->Components.GetAllocatedSize() + m_pD->ExtensionData.GetAllocatedSize();
 	}
 
 
     //---------------------------------------------------------------------------------------------
-    Instance::ID Instance::GetId() const
+    FInstance::FID FInstance::GetId() const
     {
         return m_pD->Id;
     }
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::GetComponentCount() const
+    int32 FInstance::GetComponentCount() const
     {
 		return m_pD->Components.Num();
     }
 
 
 	//---------------------------------------------------------------------------------------------
-	int32 Instance::GetLODCount( int32 ComponentIndex ) const
+	int32 FInstance::GetLODCount( int32 ComponentIndex ) const
 	{
 		if (m_pD->Components.IsValidIndex(ComponentIndex))
 		{
@@ -84,7 +84,7 @@ namespace mu
 
 	
 	//---------------------------------------------------------------------------------------------
-	uint16 Instance::GetComponentId( int32 ComponentIndex ) const
+	uint16 FInstance::GetComponentId( int32 ComponentIndex ) const
 	{
 		if (m_pD->Components.IsValidIndex(ComponentIndex))
 		{
@@ -100,7 +100,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::GetSurfaceCount( int32 ComponentIndex, int32 LODIndex ) const
+    int32 FInstance::GetSurfaceCount( int32 ComponentIndex, int32 LODIndex ) const
     {
 		if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex))
@@ -117,7 +117,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    uint32 Instance::GetSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    uint32 FInstance::GetSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
         if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex) &&
@@ -135,7 +135,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::FindSurfaceById(int32 ComponentIndex, int32 LODIndex, uint32 id ) const
+    int32 FInstance::FindSurfaceById(int32 ComponentIndex, int32 LODIndex, uint32 id ) const
     {
 		if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex))
@@ -158,7 +158,7 @@ namespace mu
 
 	
 	//---------------------------------------------------------------------------------------------
-	void Instance::FindBaseSurfaceBySharedId(int32 CompIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const
+	void FInstance::FindBaseSurfaceBySharedId(int32 CompIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const
 	{
 		if (m_pD->Components.IsValidIndex(CompIndex))
 		{
@@ -184,7 +184,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	int32 Instance::GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
+	int32 FInstance::GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
 		if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex) &&
@@ -202,7 +202,7 @@ namespace mu
 	
 
     //---------------------------------------------------------------------------------------------
-    uint32 Instance::GetSurfaceCustomId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    uint32 FInstance::GetSurfaceCustomId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
         if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex) &&
@@ -220,7 +220,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    int32 Instance::GetImageCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    int32 FInstance::GetImageCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -231,7 +231,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    int32 Instance::GetVectorCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    int32 FInstance::GetVectorCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -242,7 +242,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    int32 Instance::GetScalarCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    int32 FInstance::GetScalarCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -253,7 +253,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+    int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -264,7 +264,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-	FResourceID Instance::GetMeshId(int32 ComponentIndex, int32 LODIndex ) const
+	FResourceID FInstance::GetMeshId(int32 ComponentIndex, int32 LODIndex ) const
     {
         check(m_pD->Components.IsValidIndex(ComponentIndex));
         check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -274,7 +274,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FResourceID Instance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
+	FResourceID FInstance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -286,7 +286,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    FName Instance::GetImageName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const
+    FName FInstance::GetImageName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -298,7 +298,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FVector4f Instance::GetVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
+	FVector4f FInstance::GetVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -310,7 +310,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FName Instance::GetVectorName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
+	FName FInstance::GetVectorName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -322,7 +322,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    float Instance::GetScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const
+    float FInstance::GetScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -334,7 +334,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FName Instance::GetScalarName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
+	FName FInstance::GetScalarName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
 	{
 		check(m_pD->Components.IsValidIndex(ComponentIndex));
 		check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -346,7 +346,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    FString Instance::GetString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const
+    FString FInstance::GetString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const
     {
         check(m_pD->Components.IsValidIndex(ComponentIndex));
         check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -364,7 +364,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-	FName Instance::GetStringName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex) const
+	FName FInstance::GetStringName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex) const
     {
         check(m_pD->Components.IsValidIndex(ComponentIndex));
         check(m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
@@ -381,14 +381,14 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-	int32 Instance::GetExtensionDataCount() const
+	int32 FInstance::GetExtensionDataCount() const
 	{
 		return m_pD->ExtensionData.Num();
 	}
 
 
     //---------------------------------------------------------------------------------------------
-	void Instance::GetExtensionData(int32 Index, Ptr<const class ExtensionData>& OutExtensionData, FName& OutName) const
+	void FInstance::GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const
 	{
 		check(m_pD->ExtensionData.IsValidIndex(Index));
 
@@ -398,7 +398,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-	int32 Instance::Private::AddComponent()
+	int32 FInstance::Private::AddComponent()
 	{
 		int32 result = Components.Emplace();
 		return result;
@@ -406,7 +406,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddLOD( int32 ComponentIndex )
+    int32 FInstance::Private::AddLOD( int32 ComponentIndex )
     {
         // Automatically create the necessary lods and components
         while (ComponentIndex >= Components.Num())
@@ -419,7 +419,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddSurface( int32 ComponentIndex, int32 LODIndex )
+    int32 FInstance::Private::AddSurface( int32 ComponentIndex, int32 LODIndex )
     {
         // Automatically create the necessary lods and components
         while (ComponentIndex >= Components.Num())
@@ -436,7 +436,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    void Instance::Private::SetSurfaceName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name)
+    void FInstance::Private::SetSurfaceName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name)
     {
         // Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -458,7 +458,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void Instance::Private::SetMesh(int32 ComponentIndex, int32 LODIndex, FResourceID meshId, FName Name)
+	void FInstance::Private::SetMesh(int32 ComponentIndex, int32 LODIndex, FResourceID meshId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -477,7 +477,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FResourceID imageId, FName Name)
+    int32 FInstance::Private::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FResourceID imageId, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -499,7 +499,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f& vec, FName Name)
+    int32 FInstance::Private::AddVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f& vec, FName Name)
 	{
 		// Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -521,7 +521,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float sca, FName Name)
+    int32 FInstance::Private::AddScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float sca, FName Name)
     {
         // Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -543,7 +543,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    int32 Instance::Private::AddString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name)
+    int32 FInstance::Private::AddString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name)
     {
         // Automatically create the necessary lods and components
 		while (ComponentIndex >= Components.Num())
@@ -565,7 +565,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-	void Instance::Private::AddExtensionData(const Ptr<const class ExtensionData>& Data, FName Name)
+	void FInstance::Private::AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name)
 	{
 		check(Data);
 

@@ -27,7 +27,7 @@ public:
 
 	ASTOpConstantMatrix(FMatrix44f value = FMatrix44f::Identity);
 
-	OP_TYPE GetOpType() const override { return OP_TYPE::MA_CONSTANT; }
+	EOpType GetOpType() const override { return EOpType::MA_CONSTANT; }
 	uint64 Hash() const override;
 	void ForEachChild(const TFunctionRef<void(ASTChild&)>) override {}
 	bool IsEqual(const ASTOp& otherUntyped) const override;

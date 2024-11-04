@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "MuR/MutableMemory.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/AST.h"
@@ -29,7 +28,7 @@
 
 namespace mu
 {
-	class Layout;
+	class FLayout;
 	struct FObjectState;
 
 	/** First pass of the code generation process.
@@ -189,7 +188,7 @@ namespace mu
         typedef TArray< TPair<FObjectState, const Node*> > StateList;
         StateList States;
 
-		/** Parameters added for every node. */
+		/** FParameters added for every node. */
 		TMap< Ptr<const Node>, Ptr<ASTOpParameter> > ParameterNodes;
 
 	private:

@@ -53,10 +53,10 @@ private: // Private Variables
 	FString CustomizableObjectPathName;
 	FString InstancePathName;
 
-	TSharedPtr<mu::Model, ESPMode::ThreadSafe> Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	
 	/** Instance parameters at the time of creation. */
-	mu::Ptr<mu::Parameters> Parameters;
+	TSharedPtr<mu::FParameters> Parameters;
 	int32 State = -1;
 
 	/** Mesh IDs per LOD */

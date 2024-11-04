@@ -7,12 +7,12 @@
 namespace mu
 {
 
-/** A stub implementation that can be used if there's no valid ExtensionDataStreamer */
-class NullExtensionDataStreamer : public ExtensionDataStreamer
+/** A stub implementation that can be used if there's no valid FExtensionDataStreamer */
+class NullExtensionDataStreamer : public FExtensionDataStreamer
 {
 public:
-	virtual ExtensionDataPtr CloneExtensionData(const ExtensionDataPtrConst& Source) override;
-	virtual TSharedRef<const FExtensionDataLoadHandle> StartLoad(const ExtensionDataPtrConst& Data, TArray<ExtensionDataPtrConst>& OutUnloadedConstants) override;
+	virtual TSharedPtr<FExtensionData> CloneExtensionData(const TSharedPtr<const FExtensionData>& Source) override;
+	virtual TSharedRef<const FExtensionDataLoadHandle> StartLoad(const TSharedPtr<const FExtensionData>& Data, TArray<TSharedPtr<const FExtensionData>>& OutUnloadedConstants) override;
 
 private:
 	int32 NextIndex = 0;

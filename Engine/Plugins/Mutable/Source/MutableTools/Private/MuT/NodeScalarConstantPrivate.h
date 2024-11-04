@@ -16,7 +16,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-		float m_value;
+		float Value;
 	};
 
 

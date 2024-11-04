@@ -68,8 +68,8 @@ public:
 UENUM()
 enum class ENodePinMode
 {
-	Mutable UMETA(ToolTip = "All Material Texture Parameters go through Mutable."),
-	Passthrough UMETA(ToolTip = "All Material Texture Parameters are not modified by Mutable.")
+	Mutable UMETA(ToolTip = "All Material Texture FParameters go through Mutable."),
+	Passthrough UMETA(ToolTip = "All Material Texture FParameters are not modified by Mutable.")
 };
 
 
@@ -78,8 +78,8 @@ UENUM()
 enum class EPinMode
 {
 	Default UMETA(DisplayName = "Node Defined", ToolTip = "Use node's \"Default Texture Parameter Mode\"."),
-	Mutable UMETA(ToolTip = "The Material Texture Parameters goes through Mutable."),
-	Passthrough UMETA(ToolTip = "The Material Texture Parameters is not modified by Mutable.")
+	Mutable UMETA(ToolTip = "The Material Texture FParameters goes through Mutable."),
+	Passthrough UMETA(ToolTip = "The Material Texture FParameters is not modified by Mutable.")
 };
 
 
@@ -178,7 +178,7 @@ private:
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TObjectPtr<UMaterialInterface> Material = nullptr;
 
-	UPROPERTY(EditAnywhere, Category=CustomizableObject, DisplayName = "Default Texture Parameter Mode", Meta = (ToolTip = "All Mateiral Texture Parameters set to \"Node Defined\" will use this mode."))
+	UPROPERTY(EditAnywhere, Category=CustomizableObject, DisplayName = "Default Texture Parameter Mode", Meta = (ToolTip = "All Mateiral Texture FParameters set to \"Node Defined\" will use this mode."))
 	ENodePinMode TextureParametersMode = ENodePinMode::Passthrough;
 
 	UPROPERTY()

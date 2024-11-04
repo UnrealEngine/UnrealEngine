@@ -80,24 +80,24 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_DIFFERENCE);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_DIFFERENCE);
 
 			OP::ADDRESS BaseAt = Base ? Base->linkedAddress : 0;
-			AppendCode(program.m_byteCode, BaseAt);
+			AppendCode(program.ByteCode, BaseAt);
 
 			OP::ADDRESS TargetAt = Target ? Target->linkedAddress : 0;
-			AppendCode(program.m_byteCode, TargetAt);
+			AppendCode(program.ByteCode, TargetAt);
 
-			AppendCode(program.m_byteCode, (uint8)bIgnoreTextureCoords);
+			AppendCode(program.ByteCode, (uint8)bIgnoreTextureCoords);
 
-			AppendCode(program.m_byteCode, (uint8)Channels.Num());
+			AppendCode(program.ByteCode, (uint8)Channels.Num());
 			for (const FChannel& b : Channels)
 			{
-				AppendCode(program.m_byteCode, b.Semantic);
-				AppendCode(program.m_byteCode, b.SemanticIndex);
+				AppendCode(program.ByteCode, b.Semantic);
+				AppendCode(program.ByteCode, b.SemanticIndex);
 			}
 		}
 	}
@@ -120,8 +120,8 @@ namespace mu
 			return nullptr;
 		}
 
-		OP_TYPE BaseType = BaseAt->GetOpType();
-		OP_TYPE TargetType = TargetAt->GetOpType();
+		EOpType BaseType = BaseAt->GetOpType();
+		EOpType TargetType = TargetAt->GetOpType();
 
 		// See if both base and target have an operation that can be optimized in a combined way
 		if (BaseType == TargetType)
@@ -129,7 +129,7 @@ namespace mu
 			switch (BaseType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// If the switch variable and structure is the same
 				const ASTOpSwitch* BaseSwitch = static_cast<const ASTOpSwitch*>(BaseAt.get());
@@ -167,7 +167,7 @@ namespace mu
 			}
 
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				const ASTOpConditional* BaseConditional = static_cast<const ASTOpConditional*>(BaseAt.get());
 				const ASTOpConditional* TargetConditional = static_cast<const ASTOpConditional*>(TargetAt.get());
@@ -214,7 +214,7 @@ namespace mu
 			switch (BaseType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BaseAt);
@@ -240,7 +240,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(BaseAt);
@@ -263,7 +263,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				Ptr<ASTOpMeshAddTags> NewAdd = mu::Clone<ASTOpMeshAddTags>(BaseAt);
 
@@ -291,7 +291,7 @@ namespace mu
 			switch (TargetType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(TargetAt);
@@ -317,7 +317,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(TargetAt);
@@ -340,7 +340,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Ignore tags in this branch
 				const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(TargetAt.get());

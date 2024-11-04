@@ -31,7 +31,7 @@ namespace mu
 		ASTOpMeshGeometryOperation(const ASTOpMeshGeometryOperation&) = delete;
 		~ASTOpMeshGeometryOperation();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_GEOMETRYOPERATION; }
+		EOpType GetOpType() const override { return EOpType::ME_GEOMETRYOPERATION; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

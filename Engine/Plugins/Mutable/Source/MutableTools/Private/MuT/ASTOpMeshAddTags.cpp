@@ -63,17 +63,17 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 
-			Program.m_opAddress.Add((uint32)Program.m_byteCode.Num());
-			AppendCode(Program.m_byteCode, OP_TYPE::ME_ADDTAGS);
+			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, EOpType::ME_ADDTAGS);
 			OP::ADDRESS SourceAt = Source ? Source->linkedAddress : 0;
-			AppendCode(Program.m_byteCode, SourceAt);
-			AppendCode(Program.m_byteCode, (uint16)Tags.Num());
+			AppendCode(Program.ByteCode, SourceAt);
+			AppendCode(Program.ByteCode, (uint16)Tags.Num());
 			for (const FString& Tag : Tags)
 			{
 				OP::ADDRESS TagConstantAddress = Program.AddConstant(Tag);
-				AppendCode(Program.m_byteCode, TagConstantAddress);
+				AppendCode(Program.ByteCode, TagConstantAddress);
 			}
 		}
 	}

@@ -23,7 +23,7 @@ namespace mu
 	public:
 
 		//! Type of parameter
-		OP_TYPE type;
+		EOpType type;
 
 		//!
 		FParameterDesc parameter;
@@ -38,7 +38,7 @@ namespace mu
 
 		~ASTOpParameter() override;
 
-		OP_TYPE GetOpType() const override { return type; }
+		EOpType GetOpType() const override { return type; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

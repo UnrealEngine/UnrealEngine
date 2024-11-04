@@ -2,14 +2,12 @@
 
 #pragma once
 
-#include "MuT/Platform.h"
 #include "MuT/Compiler.h"
 #include "MuT/NodeImage.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/MutableMath.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Operations.h"
 #include "MuR/ParametersPrivate.h"
 #include "MuR/Ptr.h"
@@ -27,10 +25,6 @@
 
 #include <array>
 #include <atomic>
-#include <unordered_map>
-#include <unordered_set>
-#include <set>
-
 
 namespace std
 {
@@ -253,7 +247,7 @@ namespace mu
 		bool bSeparateImageMips = true;
 
 		/** Structure used to speedup mesh constant comparison. */
-		struct FDeduplicationMeshFuncs : TDefaultMapHashableKeyFuncs<Ptr<const Mesh>, int32, false>
+		struct FDeduplicationMeshFuncs : TDefaultMapHashableKeyFuncs<TSharedPtr<const FMesh>, int32, false>
 		{
 			static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
 			{
@@ -262,7 +256,7 @@ namespace mu
 
 			static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 			{
-				const mu::Mesh* Data = Key.get();
+				const mu::FMesh* Data = Key.Get();
 				return HashCombineFast(
 					::GetTypeHash(Data->VertexBuffers.GetElementCount()),
 					::GetTypeHash(Data->IndexBuffers.GetElementCount())
@@ -270,10 +264,10 @@ namespace mu
 			}
 		};
 
-		TMap<Ptr<const Mesh>, int32, FDefaultSetAllocator, FDeduplicationMeshFuncs> MeshConstantMap;
+		TMap<TSharedPtr<const FMesh>, int32, FDefaultSetAllocator, FDeduplicationMeshFuncs> MeshConstantMap;
 
 		/** Structure used to speedup image mip comparison. */
-		struct FDeduplicationImageFuncs : TDefaultMapHashableKeyFuncs<Ptr<const Image>, int32, false>
+		struct FDeduplicationImageFuncs : TDefaultMapHashableKeyFuncs<TSharedPtr<const FImage>, int32, false>
 		{
 			static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
 			{
@@ -282,7 +276,7 @@ namespace mu
 
 			static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 			{
-				const mu::Image* Data = Key.get();
+				const mu::FImage* Data = Key.Get();
 				uint32 Hash = HashCombineFast(::GetTypeHash(Data->GetFormat()), GetTypeHash(Data->GetSize()));
 
 				TArrayView<const uint8> DataView = Data->DataStorage.GetLOD(0);
@@ -293,7 +287,7 @@ namespace mu
 			}
 		};
 
-		TMap<Ptr<const Image>, int32, FDefaultSetAllocator, FDeduplicationImageFuncs> ImageConstantMipMap;
+		TMap<TSharedPtr<const FImage>, int32, FDefaultSetAllocator, FDeduplicationImageFuncs> ImageConstantMipMap;
 
 		/** Image operation functions, so that they can be overriden. */
 		FImageOperator& ImageOperator;
@@ -343,8 +337,8 @@ namespace mu
 
 	protected:
 
-		const ASTOpImageCrop* m_root = nullptr;
-		Ptr<ASTOp> m_initialSource;
+		const ASTOpImageCrop* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
 		//! For each operation we sink, the map from old instructions to new instructions.
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
@@ -361,8 +355,8 @@ namespace mu
 
 	protected:
 
-		const ASTOpImagePixelFormat* m_root = nullptr;
-		Ptr<ASTOp> m_initialSource;
+		const ASTOpImagePixelFormat* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
 		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const ASTOpImagePixelFormat* currentFormatOp);
@@ -395,8 +389,8 @@ namespace mu
 
 	protected:
 
-		const ASTOpMeshFormat* m_root = nullptr;
-		Ptr<ASTOp> m_initialSource;
+		const ASTOpMeshFormat* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
 		Ptr<ASTOp> Visit(const Ptr<ASTOp>& Op, const ASTOpMeshFormat* CurrentSinkOp);
@@ -429,8 +423,8 @@ namespace mu
 
 	protected:
 
-		const ASTOpMeshExtractLayoutBlocks* m_root = nullptr;
-		Ptr<ASTOp> m_initialSource;
+		const ASTOpMeshExtractLayoutBlocks* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
 		Ptr<ASTOp> Visit(const Ptr<ASTOp>& at, const ASTOpMeshExtractLayoutBlocks* currentFormatOp);
@@ -446,8 +440,8 @@ namespace mu
 
 	protected:
 
-		const ASTOpImageMipmap* m_root = nullptr;
-		Ptr<ASTOp> m_initialSource;
+		const ASTOpImageMipmap* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
 
 		//! For each operation we sink, the map from old instructions to new instructions.
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
@@ -481,47 +475,47 @@ namespace mu
 
         // move constructor
         ASTChild(ASTChild&& rhs)
-             : m_parent(rhs.m_parent)
-             , m_child(rhs.m_child)
-             , m_parentIndexInChild(rhs.m_parentIndexInChild)
+             : Parent(rhs.Parent)
+             , Child(rhs.Child)
+             , ParentIndexInChild(rhs.ParentIndexInChild)
         {
-            rhs.m_parent=nullptr;
-            rhs.m_child.reset();
+            rhs.Parent=nullptr;
+            rhs.Child.reset();
         }
 
         // Move assignment
-        ASTChild& operator=( ASTChild&& rhs );
+        ASTChild& operator=( ASTChild&& );
 
-        ASTChild& operator=( const Ptr<ASTOp>& c );
+        ASTChild& operator=( const Ptr<ASTOp>& );
 
         inline explicit operator bool() const
         {
-            return m_child.get()!=nullptr;
+            return Child.get()!=nullptr;
         }
 
         inline Ptr<class ASTOp>& child()
         {
-            return m_child;
+            return Child;
         }
 
         inline const Ptr<class ASTOp>& child() const
         {
-            return m_child;
+            return Child;
         }
 
         inline const Ptr<class ASTOp>& operator->() const
         {
-            return m_child;
+            return Child;
         }
 
         inline bool operator==(const ASTChild& o) const
         {
-            return m_child==o.m_child;
+            return Child==o.Child;
         }
 
-        class ASTOp* m_parent;
-        Ptr<class ASTOp> m_child;
-        int32 m_parentIndexInChild = 0;
+        class ASTOp* Parent;
+        Ptr<class ASTOp> Child;
+        int32 ParentIndexInChild = 0;
 
     private:
 
@@ -555,7 +549,7 @@ namespace mu
         virtual ~ASTOp() {}
 
         //! Get the operation type
-        virtual OP_TYPE GetOpType() const = 0;
+        virtual EOpType GetOpType() const = 0;
 
         //! Validate that everything is fine with this tree
         virtual void Assert();
@@ -596,17 +590,17 @@ namespace mu
 
 		inline bool IsConstantOp() const
 		{
-			OP_TYPE Type = GetOpType();
-			return Type == OP_TYPE::BO_CONSTANT
-				|| Type == OP_TYPE::NU_CONSTANT
-				|| Type == OP_TYPE::SC_CONSTANT
-				|| Type == OP_TYPE::CO_CONSTANT
-				|| Type == OP_TYPE::IM_CONSTANT
-				|| Type == OP_TYPE::ME_CONSTANT
-				|| Type == OP_TYPE::LA_CONSTANT
-				|| Type == OP_TYPE::PR_CONSTANT
-				|| Type == OP_TYPE::ST_CONSTANT
-				|| Type == OP_TYPE::ED_CONSTANT
+			EOpType Type = GetOpType();
+			return Type == EOpType::BO_CONSTANT
+				|| Type == EOpType::NU_CONSTANT
+				|| Type == EOpType::SC_CONSTANT
+				|| Type == EOpType::CO_CONSTANT
+				|| Type == EOpType::IM_CONSTANT
+				|| Type == EOpType::ME_CONSTANT
+				|| Type == EOpType::LA_CONSTANT
+				|| Type == EOpType::PR_CONSTANT
+				|| Type == EOpType::ST_CONSTANT
+				|| Type == EOpType::ED_CONSTANT
 				;
 		}
 
@@ -722,6 +716,16 @@ namespace mu
 				TFunctionRef<bool(Ptr<ASTOp>&)> f
             );
 
+
+		template<typename STATE>
+		struct FKeyFuncs : BaseKeyFuncs<TPair<Ptr<ASTOp>, STATE>, Ptr<ASTOp>, false>
+		{
+			static Ptr<ASTOp> GetSetKey(TPair<Ptr<ASTOp>, STATE> Element) { return Element.Key; }
+			static bool Matches(const Ptr<ASTOp>& lhs, const Ptr<ASTOp>& rhs) { return lhs == rhs || *lhs == *rhs; }
+			static uint32 GetKeyHash(const Ptr<ASTOp>& Key) { return Key->Hash(); }
+		};
+
+
         //! Kind of top-down, but really not.
         //! This version is slighlty faster, but doesn't support recursive traversals so
         //! use it only in controlled cases.
@@ -734,8 +738,8 @@ namespace mu
         {
             if (!root) { return; }
 
-            TArray<TPair<Ptr<ASTOp>,STATE>> pending;
-			pending.Emplace( root, initialState );
+            TArray<TPair<Ptr<ASTOp>,STATE>> Pending;
+			Pending.Emplace( root, initialState );
 
 
             struct custom_partial_hash
@@ -745,29 +749,28 @@ namespace mu
                     return std::hash<const void*>()(k.first.get());
                 }
             };
+            TSet<TPair<Ptr<ASTOp>,STATE>, FKeyFuncs<STATE>> Traversed;
 
-            std::unordered_set<std::pair<Ptr<ASTOp>,STATE>, custom_partial_hash> traversed;
-
-            while (!pending.IsEmpty())
+            while (!Pending.IsEmpty())
             {
-				TPair<Ptr<ASTOp>,STATE> current = pending.Pop();
+				TPair<Ptr<ASTOp>,STATE> current = Pending.Pop();
 
                 // It could have been completed in another branch
-				auto iti = traversed.insert({ current.Key,current.Value });
-                if (iti.second)
+				bool bAlreadyAdded = false;
+				Traversed.Add({ current.Key,current.Value }, &bAlreadyAdded);
+                if (!bAlreadyAdded)
                 {
                     // Process. State in current.Value may change
-                    bool recurse = f(current.Key,current.Value,pending);
+                    bool bRecurse = f(current.Key,current.Value,Pending);
 
                     // Recurse children
-                    if (recurse)
+                    if (bRecurse)
                     {
                         current.Key->ForEachChild([&]( ASTChild& c )
                         {
-							std::pair<Ptr<ASTOp>, STATE> TraverseKey(c.m_child, current.Value);
-							if (c.m_child && !traversed.count(TraverseKey))
+							if (c.Child && !Traversed.Contains(c.Child))
                             {
-								pending.Emplace( c.m_child, current.Value );
+								Pending.Emplace( c.Child, current.Value );
                             }
                         });
                     }
@@ -936,80 +939,80 @@ namespace mu
     private:
 
         //! States found so far
-        TArray<STATE> m_states;
+        TArray<STATE> States;
 
-        //! Index of the current state, from the m_states TArray.
-        int m_currentState;
+        //! Index of the current state, from the States TArray.
+        int32 CurrentState;
 
-        struct PENDING
+        struct FPending
         {
-            PENDING()
+			FPending()
             {
-                stateIndex = 0;
+                StateIndex = 0;
             }
-            PENDING(Ptr<ASTOp> _at, int _stateIndex)
+			FPending(Ptr<ASTOp> InAt, int32 InStateIndex)
             {
-                at = _at;
-                stateIndex = _stateIndex;
+                At = InAt;
+                StateIndex = InStateIndex;
             }
 
-            Ptr<ASTOp> at;
-            int stateIndex;
+            Ptr<ASTOp> At;
+            int32 StateIndex;
         };
 
-        TArray<PENDING> m_pending;
+        TArray<FPending> Pending;
 
-        //! List of traversed nodes with the state in which they were traversed.
-        std::multimap<Ptr<ASTOp>,int> m_traversed;
+        //! List of Traversed nodes with the state in which they were Traversed.
+        TMultiMap<Ptr<ASTOp>,int32> Traversed;
 
     protected:
 
         //!
         const STATE& GetCurrentState() const
         {
-            return m_states[m_currentState];
+            return States[CurrentState];
         }
 
         //!
         STATE GetDefaultState() const
         {
-            return m_states[0];
+            return States[0];
         }
 
         //! For manual recursion that changes the state for a specific path.
-        void RecurseWithState(const Ptr<ASTOp>& at, const STATE& newState)
+        void RecurseWithState(const Ptr<ASTOp>& InAt, const STATE& NewState)
         {
-            if(at)
+            if(InAt)
             {
-                auto it = m_states.Find(newState);
-                if (it==INDEX_NONE)
+				int32 Index = States.Find(NewState);
+                if (Index==INDEX_NONE)
                 {
-                    m_states.Add(newState);
+                    States.Add(NewState);
                 }
-                int stateIndex = m_states.Find(newState);
+                int32 StateIndex = States.Find(NewState);
 
-                m_pending.Add( PENDING(at,stateIndex) );
+                Pending.Add( FPending(InAt,StateIndex) );
             }
         }
 
         //! For manual recursion that doesn't change the state for a specific path.
-        void RecurseWithCurrentState(const Ptr<ASTOp>& at)
+        void RecurseWithCurrentState(const Ptr<ASTOp>& InAt)
         {
-            if(at)
+            if(InAt)
             {
-                m_pending.Emplace( at, m_currentState );
+                Pending.Emplace(InAt, CurrentState );
             }
         }
 
         //! Can be called from visit to set the state to visit all children ops
-        void SetCurrentState(const STATE& newState)
+        void SetCurrentState(const STATE& NewState)
         {
-            auto it = m_states.Find(newState);
-            if (it==INDEX_NONE)
+			int32 Index = States.Find(NewState);
+            if (Index == INDEX_NONE)
             {
-                m_states.Add(newState);
+                States.Add(NewState);
             }
-            m_currentState = m_states.Find(newState);
+            CurrentState = States.Find(NewState);
         }
 
     public:
@@ -1018,53 +1021,54 @@ namespace mu
         virtual ~Visitor_TopDown_Unique_Const() {}
 
         //!
-        void Traverse(const ASTOpList& roots, const STATE& initialState)
+        void Traverse(const ASTOpList& Roots, const STATE& InitialState)
         {
-            m_pending.Empty();
-            m_states.Empty();
-            m_states.Add(initialState);
-            m_currentState = 0;
+            Pending.Empty();
+            States.Empty();
+            States.Add(InitialState);
+            CurrentState = 0;
 
-            for( const auto& r: roots)
+            for( const Ptr<ASTOp>& Root: Roots)
             {
-                if (r)
+                if (Root)
                 {
-                    m_pending.Add( PENDING(r,m_currentState) );
+                    Pending.Add(FPending(Root,CurrentState) );
                 }
             }
 
-            while (m_pending.Num())
+            while (Pending.Num())
             {
-                PENDING item = m_pending.Pop();
+                FPending Item = Pending.Pop();
 
-                auto thisNodeRange = m_traversed.equal_range(item.at);
-                bool visitedInThisState = false;
-                for (auto it=thisNodeRange.first; it!=thisNodeRange.second; ++it)
+				TArray<int32> Found;
+                Traversed.MultiFind(Item.At, Found);
+                bool bVisitedInThisState = false;
+                for (int32 Value: Found)
                 {
-                    if (it->second==item.stateIndex)
+                    if (Value==Item.StateIndex)
                     {
-                        visitedInThisState = true;
+                        bVisitedInThisState = true;
                         break;
                     }
                 }
 
                 // It could have been completed in another branch
-                if (!visitedInThisState)
+                if (!bVisitedInThisState)
                 {
-                    m_traversed.insert( std::make_pair(item.at,item.stateIndex) );
+					Traversed.Add( Item.At, Item.StateIndex);
 
                     // Process
-                    m_currentState = item.stateIndex;
-                    bool recurse = Visit(item.at);
+                    CurrentState = Item.StateIndex;
+                    bool bRecurse = Visit(Item.At);
 
                     // Recurse children
-                    if (recurse)
+                    if (bRecurse)
                     {
-                        item.at->ForEachChild([&]( ASTChild& c )
+                        Item.At->ForEachChild([&]( ASTChild& c )
                         {
                             if (c)
                             {
-                                m_pending.Add( PENDING(c.child(),m_currentState) );
+                                Pending.Add( FPending(c.child(), CurrentState) );
                             }
                         });
                     }
@@ -1097,32 +1101,32 @@ namespace mu
     private:
 
         //! Operations to be processed
-        TArray< TPair<bool,Ptr<ASTOp>> > m_pending;
+        TArray< TPair<bool,Ptr<ASTOp>> > Pending;
 
         //! Map for visited operations
-        std::unordered_map<Ptr<ASTOp>,Ptr<ASTOp>> m_oldToNew;
+        TMap<Ptr<ASTOp>,Ptr<ASTOp>> OldToNew;
 
         //!
-        inline Ptr<ASTOp> GetOldToNew( const Ptr<ASTOp>& old ) const
+        inline Ptr<ASTOp> GetOldToNew( const Ptr<ASTOp>& Old ) const
         {
             Ptr<ASTOp> n;
-            auto it = m_oldToNew.find(old);
-            if (it!=m_oldToNew.end())
+			const Ptr<ASTOp>* it = OldToNew.Find(Old);
+            if (it)
             {
-                n = it->second;
+                n = *it;
             }
 
-            it = m_oldToNew.find(n);
-            while (it!=m_oldToNew.end() && it->second.get()!=nullptr && it->second!=n)
+            it = OldToNew.Find(n);
+            while (it && it->get()!=nullptr && *it!=n)
             {
-                n = it->second;
-                it = m_oldToNew.find(n);
+                n = *it;
+                it = OldToNew.Find(n);
             }
 
             return n;
         }
 
-        //! Process all the pending operations and visit all children if necessary
+        //! Process all the Pending operations and visit all children if necessary
         void Process();
 
     };
@@ -1148,7 +1152,7 @@ namespace mu
 
         ~ASTOpFixed() override;
 
-		virtual OP_TYPE GetOpType() const override { return op.type; }
+		virtual EOpType GetOpType() const override { return op.type; }
 
 		virtual Ptr<ASTOp> Clone( MapChildFuncRef mapChild ) const override;
 		virtual void ForEachChild( const TFunctionRef<void(ASTChild&)> f ) override;
@@ -1245,17 +1249,17 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     inline void ASTChild::AddParent()
     {
-        m_parentIndexInChild = m_child->m_parents.Num();
-        m_child->m_parents.Add(m_parent);
+        ParentIndexInChild = Child->m_parents.Num();
+        Child->m_parents.Add(Parent);
     }
 
     //---------------------------------------------------------------------------------------------
     inline void ASTChild::ClearParent()
     {
-        check( m_parentIndexInChild<m_child->m_parents.Num() );
+        check( ParentIndexInChild<Child->m_parents.Num() );
 		// Can't do this, because the indices are stored in children.
-		//m_child->m_parents.RemoveAtSwap(m_parentIndexInChild);
-		m_child->m_parents[m_parentIndexInChild] = nullptr;
+		//Child->m_parents.RemoveAtSwap(ParentIndexInChild);
+		Child->m_parents[ParentIndexInChild] = nullptr;
 	}
 
 
@@ -1281,29 +1285,34 @@ namespace mu
             }
         };
 
+		struct FKeyFuncs : BaseKeyFuncs<Ptr<ASTOp>, Ptr<ASTOp>, false>
+		{
+			static KeyInitType GetSetKey(ElementInitType Element) { return Element; }
+			static bool Matches(const Ptr<ASTOp>& lhs, const Ptr<ASTOp>& rhs) { return lhs==rhs || *lhs == *rhs; }
+			static uint32 GetKeyHash(const Ptr<ASTOp>& Key) { return Key->Hash(); }
+		};
+
         // Existing ops, per type
-        std::unordered_set<Ptr<ASTOp>,op_pointer_hash,op_pointer_equal> visited[(int)OP_TYPE::COUNT];
+        TSet<Ptr<ASTOp>, FKeyFuncs> Visited[(int32)EOpType::COUNT];
 
     public:
 
-        bool m_disabled = false;
+        bool bDisabled = false;
 
-        Ptr<ASTOp> Add( const Ptr<ASTOp>& n )
+        Ptr<ASTOp> Add( const Ptr<ASTOp>& Op )
         {
-            if (m_disabled) return n;
+			if (bDisabled)
+			{
+				return Op;
+			}
 
-            if (!n) return nullptr;
+			if (!Op)
+			{
+				return nullptr;
+			}
 
-            auto& container = visited[(int)n->GetOpType()];
-            auto it = container.insert(n);
-            if( !it.second )
-            {
-                return *it.first;
-            }
-            else
-            {
-                return n;
-            }
+			TSet<Ptr<ASTOp>, FKeyFuncs>& Container = Visited[(int32)Op->GetOpType()];
+            return Container.FindOrAdd(Op);
         }
     };
 

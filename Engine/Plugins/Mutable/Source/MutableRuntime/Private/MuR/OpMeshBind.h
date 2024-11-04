@@ -363,7 +363,7 @@ namespace mu
 	//! Colour {1,1,1,1} is reserved for the non rigid cluster
     //---------------------------------------------------------------------------------------------
 	
-	inline void FindRigidClusters(const Mesh* Mesh, const FMeshBindColorChannelUsageMasks& ColorUsageMasks, TArray<TArray<int32>>& OutClusters, int32& OutNonRigidClusterIdx)
+	inline void FindRigidClusters(const FMesh* Mesh, const FMeshBindColorChannelUsageMasks& ColorUsageMasks, TArray<TArray<int32>>& OutClusters, int32& OutNonRigidClusterIdx)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshFindRigidClusters);
 		
@@ -421,7 +421,7 @@ namespace mu
 	}
 	
 	inline void FindBindingForCluster( 
-			const Mesh* BaseMesh, FShapeMeshTree& ShapeMeshTree,
+			const FMesh* BaseMesh, FShapeMeshTree& ShapeMeshTree,
 			const TArray<int32>& Cluster, FReshapeVertexBindingData& OutBindingData, float BindTolerance)
 	{
 		const UntypedMeshBufferIteratorConst ItPositionBase(BaseMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
@@ -441,7 +441,7 @@ namespace mu
 	}
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> BindPhysicsBodies( 
-			TArray<const PhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const Mesh* pMesh, 
+			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh* pMesh, 
 			const TArray<FBoneName>& PhysicsToDeform )
 	{
 		TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> ReturnValue;
@@ -457,7 +457,7 @@ namespace mu
 		BodiesToDeformOffsets[0] = 0;
 		for (int32 PhysicsBodyIndex = 0; PhysicsBodyIndex < NumPhysicsBodies; ++PhysicsBodyIndex)
 		{
-			if (const PhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex])
+			if (const FPhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex])
 			{
 				const int32 NumBodies = PhysicsBodies[PhysicsBodyIndex]->GetBodyCount();
 				for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
@@ -481,7 +481,7 @@ namespace mu
 			TArrayView<int32> BodyIndices = TArrayView<int32>(
 				BodiesToDeformIndices.GetData() + IndicesBegin, IndicesEnd - IndicesBegin);
 
-			const PhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex];
+			const FPhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex];
 		
 			int32 BodyNumPoints = 0;
 			for (const int32 I : BodyIndices)
@@ -518,7 +518,7 @@ namespace mu
 
 		for (int32 PhysicsBodyIndex = 0; PhysicsBodyIndex < NumPhysicsBodies; ++PhysicsBodyIndex)
 		{
-			const PhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex];
+			const FPhysicsBody* Body = PhysicsBodies[PhysicsBodyIndex];
 
 			const int32 IndicesBegin = BodiesToDeformOffsets[PhysicsBodyIndex];
 			const int32 IndicesEnd = BodiesToDeformOffsets[PhysicsBodyIndex + 1];
@@ -703,7 +703,7 @@ namespace mu
 	}
 
 	inline TArray<FReshapeVertexBindingData> BindVerticesReshape(
-			const Mesh* BaseMesh, FShapeMeshTree& ShapeMeshTree, const FMeshBindColorChannelUsageMasks& ColorUsageMasks)	
+			const FMesh* BaseMesh, FShapeMeshTree& ShapeMeshTree, const FMeshBindColorChannelUsageMasks& ColorUsageMasks)	
 	{
 	
 		UE::Geometry::FAxisAlignedBox3d ShapeAABBox = ShapeMeshTree.GetBoundingBox();
@@ -799,7 +799,7 @@ namespace mu
 		return BindData;
 	}
 
-	inline void GenerateAndAddLaplacianData(Mesh& InOutMesh)
+	inline void GenerateAndAddLaplacianData(FMesh& InOutMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateLaplacianData);
 
@@ -917,7 +917,7 @@ namespace mu
 
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>> BindPose(
-			const Mesh* Mesh, FShapeMeshTree& ShapeMeshTree, const TArray<FBoneName>& BonesToDeform )
+			const FMesh* Mesh, FShapeMeshTree& ShapeMeshTree, const TArray<FBoneName>& BonesToDeform )
 	{
 		UE::Geometry::FAxisAlignedBox3d ShapeAABBox = ShapeMeshTree.GetBoundingBox();
 
@@ -996,8 +996,8 @@ namespace mu
     //! Generate the mesh-shape binding data
     //---------------------------------------------------------------------------------------------
     inline void MeshBindShapeReshape(
-			Mesh* Result,
-			const Mesh* BaseMesh, const Mesh* ShapeMesh, 
+			FMesh* Result,
+			const FMesh* BaseMesh, const FMesh* ShapeMesh, 
 			const TArray<FBoneName>& BonesToDeform, const TArray<FBoneName>& PhysicsToDeform,
 			EMeshBindShapeFlags BindFlags, FMeshBindColorChannelUsages ColorChannelUsages,
 			bool& bOutSuccess)
@@ -1168,21 +1168,21 @@ namespace mu
 			Result->AdditionalBuffers.Emplace(EMeshBufferType::SkeletonDeformBinding, MoveTemp(SkeletonBuffer));
 		}
 
-		const PhysicsBody* ResultPhysicsBody = Result->PhysicsBody.get();
+		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
 		if (bReshapePhysics && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()) && PhysicsToDeform.Num())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
 			// Gather bodies respecting order, firts main physics body then additional bodies.
 			// Null entries are need to be able to mantin that order.  
-			TArray<const PhysicsBody*> PhysicsBodiesToBind;
+			TArray<const FPhysicsBody*> PhysicsBodiesToBind;
 			{
 				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
 
 				PhysicsBodiesToBind.Add(ResultPhysicsBody);
-				for (const Ptr<const PhysicsBody>& Body : Result->AdditionalPhysicsBodies)
+				for (const TSharedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
 				{
-					PhysicsBodiesToBind.Add(Body.get());
+					PhysicsBodiesToBind.Add(Body.Get());
 				}
 			}
 
@@ -1373,7 +1373,7 @@ namespace mu
 	}
 	
 	inline TArray<FClipDeformVertexBindingData> BindVerticesClipDeform(
-			const Mesh* BaseMesh, 
+			const FMesh* BaseMesh, 
 			FShapeMeshTree& ShapeMeshTree, 
 			EShapeBindingMethod BindingMethod )
 	{	
@@ -1443,7 +1443,7 @@ namespace mu
 		return BindData;
 	}
 
-    inline void MeshBindShapeClipDeform(Mesh* Result, const Mesh* BaseMesh, const Mesh* ShapeMesh, EShapeBindingMethod BindingMethod, bool& bOutSuccess)
+    inline void MeshBindShapeClipDeform(FMesh* Result, const FMesh* BaseMesh, const FMesh* ShapeMesh, EShapeBindingMethod BindingMethod, bool& bOutSuccess)
     {
 		MUTABLE_CPUPROFILER_SCOPE(MeshBindShapeClipDeform);
 	

@@ -30,7 +30,7 @@ public:
 	ASTOpMeshTransformWithBoundingMesh(const ASTOpMeshTransformWithBoundingMesh&) = delete;
 	~ASTOpMeshTransformWithBoundingMesh() override;
 
-	OP_TYPE GetOpType() const override { return OP_TYPE::ME_TRANSFORMWITHMESH; }
+	EOpType GetOpType() const override { return EOpType::ME_TRANSFORMWITHMESH; }
 	uint64 Hash() const override;
 	bool IsEqual(const ASTOp& otherUntyped) const override;
 	Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

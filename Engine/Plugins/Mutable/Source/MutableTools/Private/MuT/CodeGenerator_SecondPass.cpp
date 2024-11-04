@@ -27,22 +27,22 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> SecondPassGenerator::GenerateTagCondition(size_t tagIndex,
-		const set<size_t>& posSurf,
-		const set<size_t>& negSurf,
-		const set<size_t>& posTag,
-		const set<size_t>& negTag)
+	mu::Ptr<ASTOp> SecondPassGenerator::GenerateTagCondition(int32 tagIndex,
+		const TSet<int32>& posSurf,
+		const TSet<int32>& negSurf,
+		const TSet<int32>& posTag,
+		const TSet<int32>& negTag)
 	{
 		FirstPassGenerator::FTag& t = FirstPass->Tags[tagIndex];
 
 		// If this tag is already in the list of positive tags, return true as condition
-		if (posTag.find(tagIndex) != posTag.end())
+		if (posTag.Contains(tagIndex))
 		{
 			return m_opPool.Add(new ASTOpConstantBool(true));
 		}
 
 		// If this tag is already in the list of negative tags, return false as condition
-		if (negTag.find(tagIndex) != negTag.end())
+		if (negTag.Contains(tagIndex))
 		{
 			return m_opPool.Add(new ASTOpConstantBool(false));
 		}
@@ -54,16 +54,16 @@ namespace mu
 		//    key.posSurf = posSurf;
 		//    key.negTag = negTag;
 		//    key.posTag = posTag;
-		for (auto s : negTag) { if (TagsPerTag[tagIndex].count(s) > 0) { key.negTag.insert(s); } }
-		for (auto s : posTag) { if (TagsPerTag[tagIndex].count(s) > 0) { key.posTag.insert(s); } }
-		for (auto s : negSurf) { if (SurfacesPerTag[tagIndex].count(s) > 0) { key.negSurf.insert(s); } }
-		for (auto s : posSurf) { if (SurfacesPerTag[tagIndex].count(s) > 0) { key.posSurf.insert(s); } }
+		for (auto s : negTag) { if (TagsPerTag[tagIndex].Contains(s)) { key.negTag.Add(s); } }
+		for (auto s : posTag) { if (TagsPerTag[tagIndex].Contains(s)) { key.posTag.Add(s); } }
+		for (auto s : negSurf) { if (SurfacesPerTag[tagIndex].Contains(s)) { key.negSurf.Add(s); } }
+		for (auto s : posSurf) { if (SurfacesPerTag[tagIndex].Contains(s)) { key.posSurf.Add(s); } }
 
 		{
-			auto it = TagConditionGenerationCache.find(key);
-			if (it != TagConditionGenerationCache.end())
+			Ptr<ASTOp>* Found = TagConditionGenerationCache.Find(key);
+			if (Found)
 			{
-				return it->second;
+				return *Found;
 			}
 		}
 		
@@ -72,14 +72,14 @@ namespace mu
 		// Condition expression for all the surfaces that activate the tag
 		for (int32 surfIndex : t.Surfaces)
 		{
-			if (posSurf.find(surfIndex) != posSurf.end())
+			if (posSurf.Contains(surfIndex))
 			{
 				// This surface is already a positive requirement higher up in the condition so
 				// we can ignore it here.
 				continue;
 			}
 
-			if (negSurf.find(surfIndex) != negSurf.end())
+			if (negSurf.Contains(surfIndex))
 			{
 				// This surface is a negative requirement higher up in the condition so
 				// this branch never be true.
@@ -89,7 +89,7 @@ namespace mu
 			const FirstPassGenerator::FSurface& surface = FirstPass->Surfaces[surfIndex];
 
 			auto PositiveTags = posTag;
-			PositiveTags.insert(tagIndex);
+			PositiveTags.Add(tagIndex);
 
 			Ptr<ASTOp> surfCondition = GenerateDataCodition(surfIndex,
 				FirstPass->Surfaces[surfIndex].PositiveTags,
@@ -100,7 +100,7 @@ namespace mu
 				negTag);
 
 			// If the surface is a constant false, we can skip adding it
-			if (surfCondition && surfCondition->GetOpType()==OP_TYPE::BO_CONSTANT)
+			if (surfCondition && surfCondition->GetOpType()==EOpType::BO_CONSTANT)
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(surfCondition.get());
 				if (constOp->value == false)
@@ -113,7 +113,7 @@ namespace mu
 			if (surfCondition)
 			{
 				Ptr<ASTOpFixed> f = new ASTOpFixed();
-				f->op.type = OP_TYPE::BO_AND;
+				f->op.type = EOpType::BO_AND;
 				f->SetChild(f->op.args.BoolBinary.a, surface.ObjectCondition);
 				f->SetChild(f->op.args.BoolBinary.b, surfCondition);
 				fullCondition = m_opPool.Add(f);
@@ -131,7 +131,7 @@ namespace mu
 			else
 			{
 				Ptr<ASTOpFixed> o = new ASTOpFixed();
-				o->op.type = OP_TYPE::BO_OR;
+				o->op.type = EOpType::BO_OR;
 				o->SetChild(o->op.args.BoolBinary.a, fullCondition);
 				o->SetChild(o->op.args.BoolBinary.b, c);
 				c = m_opPool.Add(o);
@@ -141,28 +141,28 @@ namespace mu
 			//PartialOptimise( c, CompilerOptions->OptimisationOptions );
 		}
 
-		TagConditionGenerationCache.insert(std::make_pair<>(key, c));
+		TagConditionGenerationCache.Add(key, c);
 
 		return c;
 	}
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> SecondPassGenerator::GenerateDataCodition(size_t Index,
+	mu::Ptr<ASTOp> SecondPassGenerator::GenerateDataCodition(int32 Index,
 		const TArray<FString>& PositiveTags,
 		const TArray<FString>& NegativeTags,
-		const set<size_t>& posSurf,
-		const set<size_t>& negSurf,
-		const set<size_t>& posTag,
-		const set<size_t>& negTag)
+		const TSet<int32>& posSurf,
+		const TSet<int32>& negSurf,
+		const TSet<int32>& posTag,
+		const TSet<int32>& negTag)
 	{
 		// If this surface is already in the list of positive surfaces, return true as condition
-		if (posSurf.find(Index) != posSurf.end())
+		if (posSurf.Contains(Index))
 		{
 			return m_opPool.Add(new ASTOpConstantBool(true));
 		}
 
 		// If this surface is already in the list of negative surfaces, return false as condition
-		if (negSurf.find(Index) != negSurf.end())
+		if (negSurf.Contains(Index))
 		{
 			return m_opPool.Add(new ASTOpConstantBool(false));
 		}
@@ -179,10 +179,10 @@ namespace mu
 				return m_opPool.Add(new ASTOpConstantBool(false));
 			}
 
-			size_t tagIndex = it - &FirstPass->Tags[0];
+			int32 tagIndex = int32(it - &FirstPass->Tags[0]);
 
-			set<size_t> positiveSurfacesVisited = posSurf;
-			positiveSurfacesVisited.insert(Index);
+			TSet<int32> positiveSurfacesVisited = posSurf;
+			positiveSurfacesVisited.Add(Index);
 
 			Ptr<ASTOp> tagCondition = GenerateTagCondition(tagIndex,
 				positiveSurfacesVisited,
@@ -201,7 +201,7 @@ namespace mu
 			// If the tag is a constant ...
 			bool isConstant = false;
 			bool constantValue = false;
-			if (tagCondition->GetOpType()==OP_TYPE::BO_CONSTANT)
+			if (tagCondition->GetOpType()==EOpType::BO_CONSTANT)
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(tagCondition.get());
 				isConstant = true;
@@ -217,7 +217,7 @@ namespace mu
 				else
 				{
 					Ptr<ASTOpFixed> o = new ASTOpFixed;
-					o->op.type = OP_TYPE::BO_AND;
+					o->op.type = EOpType::BO_AND;
 					o->SetChild(o->op.args.BoolBinary.a, tagCondition);
 					o->SetChild(o->op.args.BoolBinary.b, c);
 					c = m_opPool.Add(o);
@@ -248,13 +248,13 @@ namespace mu
 				continue;
 			}
 
-			size_t tagIndex = it - FirstPass->Tags.GetData();
+			int32 tagIndex = int32(it - FirstPass->Tags.GetData());
 
-			set<size_t> positiveSurfacesVisited = negSurf;
-			set<size_t> negativeSurfacesVisited = posSurf;
-			negativeSurfacesVisited.insert(Index);
-			set<size_t> positiveTagsVisited = negTag;
-			set<size_t> negativeTagsVisited = posTag;
+			TSet<int32> positiveSurfacesVisited = negSurf;
+			TSet<int32> negativeSurfacesVisited = posSurf;
+			negativeSurfacesVisited.Add(Index);
+			TSet<int32> positiveTagsVisited = negTag;
+			TSet<int32> negativeTagsVisited = posTag;
 			Ptr<ASTOp> tagCondition = GenerateTagCondition(tagIndex,
 				positiveSurfacesVisited,
 				negativeSurfacesVisited,
@@ -274,7 +274,7 @@ namespace mu
 			// If the tag is a constant ...
 			bool isConstant = false;
 			bool constantValue = false;
-			if (tagCondition && tagCondition->GetOpType()== OP_TYPE::BO_CONSTANT)
+			if (tagCondition && tagCondition->GetOpType()== EOpType::BO_CONSTANT)
 			{
 				const ASTOpConstantBool* constOp = static_cast<const ASTOpConstantBool*>(tagCondition.get());
 				isConstant = true;
@@ -285,7 +285,7 @@ namespace mu
 			if (!isConstant && tagCondition)
 			{
 				Ptr<ASTOpFixed> n = new ASTOpFixed;
-				n->op.type = OP_TYPE::BO_NOT;
+				n->op.type = EOpType::BO_NOT;
 				n->SetChild(n->op.args.BoolNot.source, tagCondition);
 
 				if (!c)
@@ -295,7 +295,7 @@ namespace mu
 				else
 				{
 					Ptr<ASTOpFixed> o = new ASTOpFixed;
-					o->op.type = OP_TYPE::BO_AND;
+					o->op.type = EOpType::BO_AND;
 					o->SetChild(o->op.args.BoolBinary.a, n);
 					o->SetChild(o->op.args.BoolBinary.b, c);
 					c = m_opPool.Add(o);
@@ -329,31 +329,30 @@ namespace mu
 		SurfacesPerTag.SetNum(FirstPass->Tags.Num());
 		TagsPerTag.Empty();
 		TagsPerTag.SetNum(FirstPass->Tags.Num());
-		for (size_t t = 0; t < FirstPass->Tags.Num(); ++t)
+		for (int32 t = 0; t < FirstPass->Tags.Num(); ++t)
 		{
-			set<size_t> pendingSurfs;
-			for (size_t s : FirstPass->Tags[t].Surfaces)
+			TSet<int32> PendingSurfaces;
+			for (int32 s : FirstPass->Tags[t].Surfaces)
 			{
-				pendingSurfs.insert(s);
+				PendingSurfaces.Add(s);
 			}
 
-			set<size_t> processedSurfs;
-			while (!pendingSurfs.empty())
+			TSet<int32> processedSurfs;
+			while (!PendingSurfaces.IsEmpty())
 			{
-				size_t cs = *pendingSurfs.begin();
-				pendingSurfs.erase(pendingSurfs.begin());
+				int32 cs = *PendingSurfaces.begin();
+				PendingSurfaces.Remove(cs);
 
-				if (std::find(processedSurfs.begin(), processedSurfs.end(), cs)
-					!= processedSurfs.end())
+				if (processedSurfs.Contains(cs))
 				{
 					continue;
 				}
 
-				processedSurfs.insert(cs);
+				processedSurfs.Add(cs);
 
-				SurfacesPerTag[t].insert(cs);
+				SurfacesPerTag[t].Add(cs);
 
-				auto& csurf = FirstPass->Surfaces[cs];
+				FirstPassGenerator::FSurface& csurf = FirstPass->Surfaces[cs];
 				for (const FString& sct : csurf.PositiveTags)
 				{
 					const FirstPassGenerator::FTag* it = FirstPass->Tags.FindByPredicate([&](const FirstPassGenerator::FTag& e) { return e.Tag == sct; });
@@ -363,15 +362,15 @@ namespace mu
 						continue;
 					}
 
-					size_t ct = it - &FirstPass->Tags[0];
+					int32 ct = int32(it - &FirstPass->Tags[0]);
 
-					TagsPerTag[t].insert(ct);
+					TagsPerTag[t].Add(ct);
 
-					for (size_t s : FirstPass->Tags[ct].Surfaces)
+					for (int32 s : FirstPass->Tags[ct].Surfaces)
 					{
-						if (SurfacesPerTag[t].find(s) != SurfacesPerTag[t].end())
+						if (SurfacesPerTag[t].Contains(s))
 						{
-							pendingSurfs.insert(s);
+							PendingSurfaces.Add(s);
 						}
 					}
 				}
@@ -386,13 +385,13 @@ namespace mu
 
 					size_t ct = it - &FirstPass->Tags[0];
 
-					TagsPerTag[t].insert(ct);
+					TagsPerTag[t].Add(ct);
 
 					for (size_t s : FirstPass->Tags[ct].Surfaces)
 					{
-						if (SurfacesPerTag[t].find(s) != SurfacesPerTag[t].end())
+						if (SurfacesPerTag[t].Contains(s))
 						{
-							pendingSurfs.insert(s);
+							PendingSurfaces.Add(s);
 						}
 					}
 				}
@@ -400,9 +399,9 @@ namespace mu
 		}
 
 		// Create the conditions for every surface, modifier, component and individual tag.
-		TagConditionGenerationCache.clear();
+		TagConditionGenerationCache.Reset();
 
-		set<size_t> Empty;
+		TSet<int32> Empty;
 
 		for (int32 SurfaceIndex = 0; SurfaceIndex < FirstPass->Surfaces.Num(); ++SurfaceIndex)
 		{
@@ -416,7 +415,7 @@ namespace mu
 					Empty, Empty, Empty, Empty);
 
 				Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-				ConditionOp->op.type = OP_TYPE::BO_AND;
+				ConditionOp->op.type = EOpType::BO_AND;
 				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, Surface.ObjectCondition);
 				ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, c);
 
@@ -435,7 +434,7 @@ namespace mu
 			//		Empty, Empty, Empty, Empty);
 
 			//	Ptr<ASTOpFixed> OpAnd = new ASTOpFixed;
-			//	OpAnd->op.type = OP_TYPE::BO_AND;
+			//	OpAnd->op.type = EOpType::BO_AND;
 			//	OpAnd->SetChild(OpAnd->op.args.BoolBinary.a, Edit.Condition);
 			//	OpAnd->SetChild(OpAnd->op.args.BoolBinary.b, c);
 			//	c = m_opPool.Add(OpAnd);
@@ -453,7 +452,7 @@ namespace mu
 				Empty, Empty, Empty, Empty);
 			
 			Ptr<ASTOpFixed> ConditionOp = new ASTOpFixed();
-			ConditionOp->op.type = OP_TYPE::BO_AND;
+			ConditionOp->op.type = EOpType::BO_AND;
 			ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.a, FirstPass->Modifiers[ModifierIndex].ObjectCondition);
 			ConditionOp->SetChild(ConditionOp->op.args.BoolBinary.b, c);
 

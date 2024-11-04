@@ -13,7 +13,6 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpParameter.h"
-#include "MuT/Platform.h"
 #include "MuT/ErrorLogPrivate.h"
 #include "Trace/Detail/Channel.h"
 
@@ -30,10 +29,10 @@ namespace mu
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 ASTChild::ASTChild(ASTOp* p, const Ptr<ASTOp>& c)
-    : m_parent(p)
-    , m_child(c)
+    : Parent(p)
+    , Child(c)
 {
-    if (m_parent && m_child.get())
+    if (Parent && Child.get())
     {
         AddParent();
     }
@@ -46,7 +45,7 @@ ASTChild::ASTChild( const Ptr<ASTOp>& p, const Ptr<ASTOp>& c)
 
 ASTChild::~ASTChild()
 {
-    if (m_child && m_parent)
+    if (Child && Parent)
     {
         ClearParent();
     }
@@ -54,16 +53,16 @@ ASTChild::~ASTChild()
 
 ASTChild& ASTChild::operator=( const Ptr<ASTOp>& c )
 {
-    if (c!=m_child)
+    if (c!=Child)
     {
-        if (m_child && m_parent)
+        if (Child && Parent)
         {
             ClearParent();
         }
 
-        m_child = c;
+        Child = c;
 
-        if (m_child && m_parent)
+        if (Child && Parent)
         {
             AddParent();
         }
@@ -74,11 +73,11 @@ ASTChild& ASTChild::operator=( const Ptr<ASTOp>& c )
 
 ASTChild& ASTChild::operator=( ASTChild&& rhs )
 {
-    m_parent = rhs.m_parent;
-    m_parentIndexInChild = rhs.m_parentIndexInChild;
-    m_child = rhs.m_child;
-    rhs.m_parent=nullptr;
-    rhs.m_child.reset();
+    Parent = rhs.Parent;
+    ParentIndexInChild = rhs.ParentIndexInChild;
+    Child = rhs.Child;
+    rhs.Parent=nullptr;
+    rhs.Child.reset();
 
     return *this;
 }
@@ -145,7 +144,7 @@ void ASTOp::Assert()
             bool foundInParent = false;
             parent->ForEachChild([&](ASTChild&c)
             {
-                if (c && c.m_child.get()==this)
+                if (c && c.Child.get()==this)
                 {
                     foundInParent = true;
                 }
@@ -171,8 +170,8 @@ void ASTOp::Assert()
 //                }
 //            });
 //            check(found);
-            check( c.m_parentIndexInChild < size_t(c.child()->m_parents.Num()) );
-            check( c.child()->m_parents[c.m_parentIndexInChild]==this );
+            check( c.ParentIndexInChild < size_t(c.child()->m_parents.Num()) );
+            check( c.child()->m_parents[c.ParentIndexInChild]==this );
         }
      });
 }
@@ -218,7 +217,7 @@ mu::Ptr<ASTOp> ASTOp::DeepClone( const Ptr<ASTOp>& root )
 {
     MUTABLE_CPUPROFILER_SCOPE(AST_DeepClone);
 
-    std::unordered_map<Ptr<const ASTOp>,Ptr<ASTOp>> visited;
+    TMap<Ptr<const ASTOp>,Ptr<ASTOp>> Visited;
 
     MapChildFunc m = [&](const Ptr<ASTOp>&n)
     {
@@ -226,21 +225,21 @@ mu::Ptr<ASTOp> ASTOp::DeepClone( const Ptr<ASTOp>& root )
 		{
 			return Ptr<ASTOp>();
 		}
-		std::unordered_map<Ptr<const ASTOp>, Ptr<ASTOp>>::const_iterator it = visited.find(n);
-        check(it!=visited.end());
-        return it->second;
+		const Ptr<ASTOp>* it = Visited.Find(n);
+        check(it);
+        return *it;
     };
 
     Ptr<ASTOp> r = root;
-    Traverse_BottomUp_Unique( r, [&](Ptr<ASTOp> n)
+    Traverse_BottomUp_Unique( r, [&](Ptr<ASTOp> Op)
     {
-        Ptr<ASTOp> cloned = n->Clone( m );
-        visited[n] = cloned;
+        Ptr<ASTOp> Cloned = Op->Clone( m );
+        Visited.Add(Op, Cloned);
     });
 
-	std::unordered_map<Ptr<const ASTOp>, Ptr<ASTOp>>::const_iterator it = visited.find(r);
-    check(it!=visited.end());
-    return it->second;
+	const Ptr<ASTOp>* it = Visited.Find(r);
+    check(it);
+    return *it;
 }
 
 
@@ -267,7 +266,7 @@ void ASTOp::LogHistogram( ASTOpList& roots )
 {
     (void)roots;
 
- //   uint64 CountPerType[(int)OP_TYPE::COUNT];
+ //   uint64 CountPerType[(int)EOpType::COUNT];
  //   FMemory::Memzero(CountPerType,sizeof(CountPerType));
 
  //   size_t count=0;
@@ -280,16 +279,16 @@ void ASTOp::LogHistogram( ASTOpList& roots )
  //       return true;
  //   });
 
-	//TArray< TPair<uint64, OP_TYPE> > Sorted;
-	//Sorted.SetNum((int)OP_TYPE::COUNT);
- //   for (int i=0; i<(int)OP_TYPE::COUNT; ++i)
+	//TArray< TPair<uint64, EOpType> > Sorted;
+	//Sorted.SetNum((int)EOpType::COUNT);
+ //   for (int i=0; i<(int)EOpType::COUNT; ++i)
  //   {
- //       Sorted[i].Value = (OP_TYPE)i;
+ //       Sorted[i].Value = (EOpType)i;
  //       Sorted[i].Key = CountPerType[i];
  //   }
 
 
-	//Sorted.Sort( [](const TPair<uint64, OP_TYPE>& a, const TPair<uint64, OP_TYPE>& b)
+	//Sorted.Sort( [](const TPair<uint64, EOpType>& a, const TPair<uint64, EOpType>& b)
  //   {
  //       return a.Key >b.Key;
  //   });
@@ -306,7 +305,7 @@ void ASTOp::LogHistogram( ASTOpList& roots )
 	//Traverse_TopDown_Unique( roots,
 	//	[&](const Ptr<ASTOp>& n)
 	//	{
-	//		if (n->GetOpType() == OP_TYPE::IM_MULTILAYER)
+	//		if (n->GetOpType() == EOpType::IM_MULTILAYER)
 	//		{
 	//			Ptr<const ASTOpImageMultiLayer> Typed = static_cast<const ASTOpImageMultiLayer*>(n.get());
 	//			Ptr<const ASTOp> Base = Typed->base.child();
@@ -317,7 +316,7 @@ void ASTOp::LogHistogram( ASTOpList& roots )
 	//			UE_LOG(LogMutableCore, Log, TEXT("    base is type %s:"), s_opNames[(int)Base->GetOpType()]);
 	//			if (Constant)
 	//			{
-	//				int Format = int( ((mu::Image*)Constant->GetValue().get())->GetFormat() );
+	//				int Format = int( ((mu::FImage*)Constant->GetValue().get())->GetFormat() );
 	//				UE_LOG(LogMutableCore, Log, TEXT("    constant image format is %d:"), Format);
 	//			}
 	//			else
@@ -396,9 +395,9 @@ void ASTOp::Traverse_TopDown_Unique( const TArray<Ptr<ASTOp>>& roots, TFunctionR
             {
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && !traversed.Contains(c.m_child))
+                    if (c && !traversed.Contains(c.Child))
                     {
-                        pending.Enqueue( c.m_child );
+                        pending.Enqueue( c.Child );
                     }
                 });
             }
@@ -436,9 +435,9 @@ void ASTOp::Traverse_TopDown_Unique_Imprecise( const TArray<Ptr<ASTOp>>& roots, 
             {
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && !traversed.Contains(c.m_child))
+                    if (c && !traversed.Contains(c.Child))
                     {
-                        pending.Enqueue( c.m_child );
+                        pending.Enqueue( c.Child );
                     }
                 });
             }
@@ -485,9 +484,9 @@ void ASTOp::Traverse_TopRandom_Unique_NonReentrant( const TArray<Ptr<ASTOp>>& ro
             {
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && c.m_child->m_traverseIndex!=traverseIndex)
+                    if (c && c.Child->m_traverseIndex!=traverseIndex)
                     {
-                        pending.Add( c.m_child );
+                        pending.Add( c.Child );
                     }
                 });
             }
@@ -500,26 +499,25 @@ void ASTOp::Traverse_TopRandom_Unique_NonReentrant( const TArray<Ptr<ASTOp>>& ro
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Visitor_TopDown_Unique_Cloning::Traverse( Ptr<ASTOp>& root )
+void Visitor_TopDown_Unique_Cloning::Traverse( Ptr<ASTOp>& InOutRoot )
 {
     // Visit the given root
-    if (root)
+    if (InOutRoot)
     {
-		m_pending.Add({ false,root });
+		Pending.Add({ false,InOutRoot });
 
         Process();
 
-        root = GetOldToNew(root);
+		InOutRoot = GetOldToNew(InOutRoot);
     }
 }
 
 
-
 void Visitor_TopDown_Unique_Cloning::Process()
 {
-    while ( m_pending.Num() )
+    while ( Pending.Num() )
     {
-        TPair<bool,Ptr<ASTOp>> item = m_pending.Pop();
+        TPair<bool,Ptr<ASTOp>> item = Pending.Pop();
 
         Ptr<ASTOp> at = item.Value;
 
@@ -534,12 +532,12 @@ void Visitor_TopDown_Unique_Cloning::Process()
             bool childChanged = false;
             cop->ForEachChild( [&](ASTChild& ref)
             {
-				std::unordered_map<Ptr<ASTOp>, Ptr<ASTOp>>::iterator it = m_oldToNew.find(ref.m_child);
-                if ( ref && it!=m_oldToNew.end() && it->second.get()!=nullptr )
+				const Ptr<ASTOp>* it = OldToNew.Find(ref.Child);
+                if ( ref && it && it->get()!=nullptr )
                 {
-                    auto oldRef = ref.m_child;
-                    ref=GetOldToNew(ref.m_child);
-                    if (ref.m_child!=oldRef)
+                    auto oldRef = ref.Child;
+                    ref=GetOldToNew(ref.Child);
+                    if (ref.Child!=oldRef)
                     {
                         childChanged = true;
                     }
@@ -549,14 +547,14 @@ void Visitor_TopDown_Unique_Cloning::Process()
             // If any child changed, we need to replace this instruction
             if ( childChanged )
             {
-                m_oldToNew[at]=cop;
+                OldToNew.Add(at,cop);
             }
 
         }
         else
         {
-			std::unordered_map<Ptr<ASTOp>, Ptr<ASTOp>>::iterator it = m_oldToNew.find(at);
-            if (it==m_oldToNew.end())
+			const Ptr<ASTOp>* it = OldToNew.Find(at);
+            if (!it)
             {
 				Ptr<ASTOp> initialAt = at;
 
@@ -566,12 +564,12 @@ void Visitor_TopDown_Unique_Cloning::Process()
                     bool childChanged = false;
                     cop->ForEachChild( [&](ASTChild& ref)
                     {
-						std::unordered_map<Ptr<ASTOp>, Ptr<ASTOp>>::iterator ito = m_oldToNew.find(ref.m_child);
-                        if ( ref && ito!=m_oldToNew.end() && ito->second.get()!=nullptr )
+						const Ptr<ASTOp>* ito = OldToNew.Find(ref.Child);
+                        if ( ref && ito && ito->get()!=nullptr )
                         {
-							Ptr<ASTOp> oldRef = ref.m_child;
-                            ref=GetOldToNew(ref.m_child);
-                            if (ref.m_child!=oldRef)
+							Ptr<ASTOp> oldRef = ref.Child;
+                            ref=GetOldToNew(ref.Child);
+                            if (ref.Child!=oldRef)
                             {
                                 childChanged = true;
                             }
@@ -581,30 +579,25 @@ void Visitor_TopDown_Unique_Cloning::Process()
                     // If any child changed, we need to re-add this instruction
                     if ( childChanged )
                     {
-                        m_oldToNew[at]=cop;
-                        at = cop;
+						OldToNew.Add(at, cop);
+						at = cop;
                     }
                 }
 
-                //Ptr<ASTOp> test1 = at->Clone();
-                //check(*test1==*at);
-
                 bool processChildren = true;
 				Ptr<ASTOp> newAt = Visit( at, processChildren );
-                m_oldToNew[initialAt]=newAt;
-
-                //check(*test1==*at);
+				OldToNew.Add(initialAt,newAt);
 
                 // Proceed with children
                 if (processChildren)
                 {
-					m_pending.Add({ true, newAt });
+					Pending.Add({ true, newAt });
 
                     at->ForEachChild( [&](ASTChild& ref)
                     {
-                        if (ref && m_oldToNew.find(ref.m_child)==m_oldToNew.end())
+                        if (ref && !OldToNew.Contains(ref.Child))
                         {
-							m_pending.Add({ false,ref.m_child });
+							Pending.Add({ false,ref.Child });
                         }
                     });
                 }
@@ -657,9 +650,9 @@ void ASTOp::Traverse_BottomUp_Unique_NonReentrant
                 // ...after the children are processed
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && c.m_child->m_traverseIndex!=traverseIndex )
+                    if (c && c.Child->m_traverseIndex!=traverseIndex )
                     {
-						std::pair<Ptr<ASTOp>, int32> e = std::make_pair<>(c.m_child,0);
+						std::pair<Ptr<ASTOp>, int32> e = std::make_pair<>(c.Child,0);
                         pending.Add( e );
                     }
                 });
@@ -719,9 +712,9 @@ void ASTOp::Traverse_BottomUp_Unique_NonReentrant
                 // ...after the children are processed
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && accept(c.m_child.get()) && c.m_child->m_traverseIndex!=traverseIndex )
+                    if (c && accept(c.Child.get()) && c.Child->m_traverseIndex!=traverseIndex )
                     {
-                        pending.Add( std::make_pair<>(c.m_child,0) );
+                        pending.Add( std::make_pair<>(c.Child,0) );
                     }
                 });
             }
@@ -781,9 +774,9 @@ void ASTOp::Traverse_BottomUp_Unique
                 // ...after the children are processed
                 pCurrent->ForEachChild([&]( ASTChild& c )
                 {
-                    if (c && accept(c.m_child.get()) && !Traversed.Find(c.m_child) )
+                    if (c && accept(c.Child.get()) && !Traversed.Find(c.Child) )
                     {
-                        Pending.Add( std::make_pair<>(c.m_child,0) );
+                        Pending.Add( std::make_pair<>(c.Child,0) );
                     }
                 });
             }
@@ -848,7 +841,7 @@ void ASTOp::Replace( const Ptr<ASTOp>& node, const Ptr<ASTOp>& other )
         {
             p->ForEachChild( [=](ASTChild& c)
             {
-                if(c.m_child==node)
+                if(c.Child==node)
                 {
                     c = other;
                 }
@@ -931,27 +924,27 @@ void ASTOp::LinkRange(FProgram& program,
 	{
 		if (range.rangeSize->linkedRange < 0)
 		{
-			check(program.m_ranges.Num() < 255);
-			range.rangeSize->linkedRange = int8(program.m_ranges.Num());
+			check(program.Ranges.Num() < 255);
+			range.rangeSize->linkedRange = int8(program.Ranges.Num());
 			FRangeDesc rangeData;
-			rangeData.m_name = range.rangeName;
-			rangeData.m_uid = range.rangeUID;
+			rangeData.Name = range.rangeName;
+			rangeData.UID = range.rangeUID;
 
 			// Try to see if a parameter directly controls de size of the range. This is used
 			// to store hint data for instance generation in tools or randomizers that want to
 			// support multilayer, but it is not critical otherwise.
 			int32 EstimatedSizeParameter = -1;
-			if ( range.rangeSize->GetOpType() == OP_TYPE::SC_PARAMETER
+			if ( range.rangeSize->GetOpType() == EOpType::SC_PARAMETER
 				||
-				range.rangeSize->GetOpType() == OP_TYPE::NU_PARAMETER )
+				range.rangeSize->GetOpType() == EOpType::NU_PARAMETER )
 			{
 				const ASTOpParameter* ParamOp = static_cast<const ASTOpParameter*>(range.rangeSize.child().get());
 
 				EstimatedSizeParameter = ParamOp->LinkedParameterIndex;
 			}
-			rangeData.m_dimensionParameter = EstimatedSizeParameter;
+			rangeData.DimensionParameter = EstimatedSizeParameter;
 
-			program.m_ranges.Add(rangeData);
+			program.Ranges.Add(rangeData);
 		}
 		rangeSize = range.rangeSize->linkedAddress;
 		rangeId = uint16(range.rangeSize->linkedRange);
@@ -1003,7 +996,7 @@ void ASTOpFixed::Link( FProgram& program, FLinkerOptions* )
         // Fix the linked op and generate children
         ForEachReference(lop, [&](OP::ADDRESS* pChildOp)
         {
-            Ptr<ASTOp> pASTChild = children[*pChildOp].m_child;
+            Ptr<ASTOp> pASTChild = children[*pChildOp].Child;
             if (pASTChild)
             {
                 *pChildOp = pASTChild->linkedAddress;
@@ -1014,18 +1007,18 @@ void ASTOpFixed::Link( FProgram& program, FLinkerOptions* )
             }
         });
 
-        linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();        
-        program.m_opAddress.Add((uint32)program.m_byteCode.Num());
+        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();        
+        program.OpAddress.Add((uint32)program.ByteCode.Num());
 
-        AppendCode(program.m_byteCode,lop.type);
-        if (lop.type==OP_TYPE::ME_MERGE)
+        AppendCode(program.ByteCode,lop.type);
+        if (lop.type==EOpType::ME_MERGE)
         {
-            AppendCode(program.m_byteCode,lop.args.MeshMerge);
+            AppendCode(program.ByteCode,lop.args.MeshMerge);
         }
         else
         {
             // Generic encoding
-            AppendCode(program.m_byteCode,lop.args);
+            AppendCode(program.ByteCode,lop.args);
         }
     }
 }
@@ -1088,28 +1081,28 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
         }
     }
 
-    OP_TYPE type = op.type;
+    EOpType type = op.type;
 
     switch ( type )
     {
 
-    case OP_TYPE::NONE:
+    case EOpType::NONE:
         break;
 
-    case OP_TYPE::IM_SATURATE:
+    case EOpType::IM_SATURATE:
         res = GetImageDesc( op.args.ImageSaturate.base, returnBestOption, context );
         break;
 
-    case OP_TYPE::IM_LUMINANCE:
+    case EOpType::IM_LUMINANCE:
         res = GetImageDesc( op.args.ImageLuminance.base,returnBestOption, context );
         res.m_format = EImageFormat::L_UByte;
         break;
 
-    case OP_TYPE::IM_INTERPOLATE:
+    case EOpType::IM_INTERPOLATE:
         res = GetImageDesc(op.args.ImageInterpolate.targets[0], returnBestOption, context );
         break;
 
-    case OP_TYPE::IM_PLAINCOLOUR:
+    case EOpType::IM_PLAINCOLOUR:
         res.m_format = EImageFormat(op.args.ImagePlainColour.format);
         res.m_size[0] = op.args.ImagePlainColour.size[0];
         res.m_size[1] = op.args.ImagePlainColour.size[1];
@@ -1117,7 +1110,7 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
         check( res.m_format != EImageFormat::None );
         break;
 
-    case OP_TYPE::IM_RESIZE:
+    case EOpType::IM_RESIZE:
         res = GetImageDesc( op.args.ImageResize.source, returnBestOption, context );
 
         res.m_size = FImageSize
@@ -1127,13 +1120,13 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
             );
         break;
 
-    case OP_TYPE::IM_RESIZEREL:
+    case EOpType::IM_RESIZEREL:
         res = GetImageDesc( op.args.ImageResizeRel.source, returnBestOption, context );
         res.m_size[0] = (uint16)( res.m_size[0]*op.args.ImageResizeRel.factor[0] );
         res.m_size[1] = (uint16)( res.m_size[1]*op.args.ImageResizeRel.factor[1] );
         break;
 
-    case OP_TYPE::IM_RESIZELIKE:
+    case EOpType::IM_RESIZELIKE:
         res = GetImageDesc( op.args.ImageResizeLike.source, returnBestOption, context );
         if (op.args.ImageResizeLike.sizeSource)
         {
@@ -1141,33 +1134,33 @@ FImageDesc ASTOpFixed::GetImageDesc( bool returnBestOption, FGetImageDescContext
         }
         break;
 
-    case OP_TYPE::IM_GRADIENT:
+    case EOpType::IM_GRADIENT:
         res.m_size[0] = op.args.ImageGradient.size[0];
         res.m_size[1] = op.args.ImageGradient.size[1];
         res.m_format = EImageFormat::RGB_UByte;
         break;
 
-    case OP_TYPE::IM_BLANKLAYOUT:
+    case EOpType::IM_BLANKLAYOUT:
         // TODO: We would need to process the layout to find the grid size, and then use
         // the block size with it.
         res.m_size = FImageSize(0,0);
         res.m_format = op.args.ImageBlankLayout.format;
         break;
 
-    case OP_TYPE::IM_BINARISE:
+    case EOpType::IM_BINARISE:
         res = GetImageDesc( op.args.ImageBinarise.base, returnBestOption, context );
         res.m_format = EImageFormat::L_UByte;
         break;
 
-    case OP_TYPE::IM_DISPLACE:
+    case EOpType::IM_DISPLACE:
         res = GetImageDesc( op.args.ImageDisplace.source, returnBestOption, context );
         break;
 
-	case OP_TYPE::IM_INVERT:
+	case EOpType::IM_INVERT:
 		res = GetImageDesc(op.args.ImageInvert.base, returnBestOption, context);
 		break;
 
-	case OP_TYPE::IM_COLOURMAP:
+	case EOpType::IM_COLOURMAP:
 		res = GetImageDesc( op.args.ImageColourMap.base, returnBestOption, context );
 		break;
 
@@ -1190,7 +1183,7 @@ void ASTOpFixed::GetLayoutBlockSize( int* pBlockX, int* pBlockY )
     switch ( op.type )
     {
     
-	case OP_TYPE::IM_RESIZEREL:
+	case EOpType::IM_RESIZEREL:
 	{
 		GetLayoutBlockSize(op.args.ImageResizeRel.source, pBlockX, pBlockY);
 		(*pBlockX) = int(float(*pBlockX) * op.args.ImageResizeRel.factor[0]);
@@ -1199,7 +1192,7 @@ void ASTOpFixed::GetLayoutBlockSize( int* pBlockX, int* pBlockY )
 		break;
 	}
 
-	case OP_TYPE::IM_RESIZE:
+	case EOpType::IM_RESIZE:
 	{
 		GetLayoutBlockSize(op.args.ImageResize.source, pBlockX, pBlockY);
 
@@ -1223,14 +1216,14 @@ void ASTOpFixed::GetLayoutBlockSize( int* pBlockX, int* pBlockY )
 		break;
 	}
 
-	case OP_TYPE::IM_BLANKLAYOUT:
+	case EOpType::IM_BLANKLAYOUT:
 	{
 		*pBlockX = int(op.args.ImageBlankLayout.blockSize[0]);
 		*pBlockY = int(op.args.ImageBlankLayout.blockSize[1]);
 		break;
 	}
 
-	case OP_TYPE::IM_PLAINCOLOUR:
+	case EOpType::IM_PLAINCOLOUR:
 	{
 		*pBlockX = 0;
 		*pBlockY = 0;
@@ -1265,7 +1258,7 @@ ASTOp::FBoolEvalResult ASTOpFixed::EvaluateBool( ASTOpList& facts, FEvaluateBool
     FBoolEvalResult result = BET_UNKNOWN;
     switch(op.type)
     {
-    case OP_TYPE::BO_NOT:
+    case EOpType::BO_NOT:
     {
         if (children[op.args.BoolNot.source])
         {
@@ -1282,7 +1275,7 @@ ASTOp::FBoolEvalResult ASTOpFixed::EvaluateBool( ASTOpList& facts, FEvaluateBool
         break;
     }
 
-    case OP_TYPE::BO_EQUAL_INT_CONST:
+    case EOpType::BO_EQUAL_INT_CONST:
     {
         int32 intValue = op.args.BoolEqualScalarConst.constant;
         const Ptr<ASTOp>& intExp = children[op.args.BoolEqualScalarConst.value].child();
@@ -1303,7 +1296,7 @@ ASTOp::FBoolEvalResult ASTOpFixed::EvaluateBool( ASTOpList& facts, FEvaluateBool
         break;
     }
 
-    case OP_TYPE::BO_AND:
+    case EOpType::BO_AND:
     {
         const Ptr<ASTOp>& a = children[op.args.BoolBinary.a].child();
         const Ptr<ASTOp>& b = children[op.args.BoolBinary.b].child();
@@ -1345,7 +1338,7 @@ ASTOp::FBoolEvalResult ASTOpFixed::EvaluateBool( ASTOpList& facts, FEvaluateBool
         break;
     }
 
-    case OP_TYPE::BO_OR:
+    case EOpType::BO_OR:
     {
         const Ptr<ASTOp>& a = children[op.args.BoolBinary.a].child();
         const Ptr<ASTOp>& b = children[op.args.BoolBinary.b].child();
@@ -1403,12 +1396,12 @@ int ASTOpFixed::EvaluateInt( ASTOpList& /*facts*/, bool &unknown ) const
 
     switch (GetOpType())
     {
-    case OP_TYPE::NU_CONSTANT:
+    case EOpType::NU_CONSTANT:
         unknown = false;
         return op.args.IntConstant.value;
         break;
 
-    case OP_TYPE::SC_CONSTANT:
+    case EOpType::SC_CONSTANT:
         unknown = false;
         return (int)op.args.ScalarConstant.value;
         break;
@@ -1437,7 +1430,7 @@ bool ASTOpFixed::IsImagePlainConstant(FVector4f& colour) const
     switch( op.type )
     {
 
-    case OP_TYPE::IM_BLANKLAYOUT:
+    case EOpType::IM_BLANKLAYOUT:
         res = true;
         colour[0] = 0;
         colour[1] = 0;
@@ -1445,19 +1438,19 @@ bool ASTOpFixed::IsImagePlainConstant(FVector4f& colour) const
         colour[3] = 0;
         break;
 
-    case OP_TYPE::IM_RESIZE:
+    case EOpType::IM_RESIZE:
         res = children[op.args.ImageResize.source]->IsImagePlainConstant( colour );
         break;
 
-    case OP_TYPE::IM_RESIZEREL:
+    case EOpType::IM_RESIZEREL:
         res = children[op.args.ImageResizeRel.source]->IsImagePlainConstant( colour );
         break;
 
-    case OP_TYPE::IM_RESIZELIKE:
+    case EOpType::IM_RESIZELIKE:
         res = children[op.args.ImageResizeLike.source]->IsImagePlainConstant(  colour );
         break;
 
-    case OP_TYPE::IM_PLAINCOLOUR:
+    case EOpType::IM_PLAINCOLOUR:
         res = children[op.args.ImagePlainColour.colour]->IsColourConstant( colour );
         break;
 
@@ -1478,7 +1471,7 @@ bool ASTOpFixed::IsColourConstant(FVector4f& colour) const
     bool res = false;
     switch( op.type )
     {
-    case OP_TYPE::CO_CONSTANT:
+    case EOpType::CO_CONSTANT:
         res = true;
         colour[0] = op.args.ColourConstant.value[0];
         colour[1] = op.args.ColourConstant.value[1];
@@ -1486,10 +1479,10 @@ bool ASTOpFixed::IsColourConstant(FVector4f& colour) const
         colour[3] = op.args.ColourConstant.value[3];
         break;
 
-    case OP_TYPE::CO_SAMPLEIMAGE:
-    case OP_TYPE::CO_SWIZZLE:
-    case OP_TYPE::CO_FROMSCALARS:
-    case OP_TYPE::CO_ARITHMETIC:
+    case EOpType::CO_SAMPLEIMAGE:
+    case EOpType::CO_SWIZZLE:
+    case EOpType::CO_FROMSCALARS:
+    case EOpType::CO_ARITHMETIC:
 
     default:
         // TODO: Improve this test with more operations
@@ -1507,10 +1500,10 @@ mu::Ptr<ImageSizeExpression> ASTOpFixed::GetImageSizeExpression() const
 {
     Ptr<ImageSizeExpression> pRes = new ImageSizeExpression;
 
-    OP_TYPE type = GetOpType();
+    EOpType type = GetOpType();
     switch ( type )
     {
-    case OP_TYPE::NONE:
+    case EOpType::NONE:
     {
         pRes->type = ImageSizeExpression::ISET_CONSTANT;
         pRes->size[0]=0;
@@ -1518,13 +1511,13 @@ mu::Ptr<ImageSizeExpression> ASTOpFixed::GetImageSizeExpression() const
         break;
     }
 
-    case OP_TYPE::IM_RESIZE:
+    case EOpType::IM_RESIZE:
         pRes->type = ImageSizeExpression::ISET_CONSTANT;
         pRes->size[0] = op.args.ImageResize.size[0];
         pRes->size[1] = op.args.ImageResize.size[1];
         break;
 
-    case OP_TYPE::IM_RESIZEREL:
+    case EOpType::IM_RESIZEREL:
         if ( children[op.args.ImageResizeRel.source] )
         {
             pRes = children[op.args.ImageResizeRel.source].child()->GetImageSizeExpression();
@@ -1542,75 +1535,75 @@ mu::Ptr<ImageSizeExpression> ASTOpFixed::GetImageSizeExpression() const
         }
         break;
 
-    case OP_TYPE::IM_RESIZELIKE:
+    case EOpType::IM_RESIZELIKE:
         if ( children[op.args.ImageResizeLike.sizeSource] )
         {
             pRes = children[op.args.ImageResizeLike.sizeSource].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_PLAINCOLOUR:
+    case EOpType::IM_PLAINCOLOUR:
         pRes->type = ImageSizeExpression::ISET_CONSTANT;
         pRes->size[0] = op.args.ImagePlainColour.size[0];
         pRes->size[1] = op.args.ImagePlainColour.size[1];
         break;
 
-    case OP_TYPE::IM_BLANKLAYOUT:
+    case EOpType::IM_BLANKLAYOUT:
         pRes->type = ImageSizeExpression::ISET_LAYOUTFACTOR;
         pRes->layout = children[op.args.ImageBlankLayout.layout].child();
         pRes->factor[0] = op.args.ImageBlankLayout.blockSize[0];
         pRes->factor[1] = op.args.ImageBlankLayout.blockSize[1];
         break;
 
-    case OP_TYPE::IM_INTERPOLATE:
+    case EOpType::IM_INTERPOLATE:
         if ( children[op.args.ImageInterpolate.targets[0]] )
         {
             pRes = children[op.args.ImageInterpolate.targets[0]].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_SATURATE:
+    case EOpType::IM_SATURATE:
         if ( children[op.args.ImageSaturate.base] )
         {
             pRes = children[op.args.ImageSaturate.base].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_LUMINANCE:
+    case EOpType::IM_LUMINANCE:
         if ( children[op.args.ImageLuminance.base] )
         {
             pRes = children[op.args.ImageLuminance.base].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_BINARISE:
+    case EOpType::IM_BINARISE:
         if ( children[op.args.ImageBinarise.base] )
         {
             pRes = children[op.args.ImageBinarise.base].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_COLOURMAP:
+    case EOpType::IM_COLOURMAP:
         if ( children[op.args.ImageColourMap.base] )
         {
             pRes = children[op.args.ImageColourMap.base].child()->GetImageSizeExpression();
         }
         break;
 
-    case OP_TYPE::IM_GRADIENT:
+    case EOpType::IM_GRADIENT:
         pRes->type = ImageSizeExpression::ISET_CONSTANT;
         pRes->size[0] = op.args.ImageGradient.size[0];
         pRes->size[1] = op.args.ImageGradient.size[1];
         break;
 
-    case OP_TYPE::IM_DISPLACE:
+    case EOpType::IM_DISPLACE:
         if ( children[op.args.ImageDisplace.source] )
         {
             pRes = children[op.args.ImageDisplace.source].child()->GetImageSizeExpression();
         }
         break;
 
-	case OP_TYPE::IM_INVERT:
+	case EOpType::IM_INVERT:
 		if (children[op.args.ImageInvert.base])
 		{
 			pRes = children[op.args.ImageInvert.base].child()->GetImageSizeExpression();
@@ -1648,26 +1641,26 @@ FSourceDataDescriptor ASTOpFixed::GetSourceDataDescriptor(FGetSourceDataDescript
 	}
 
 	// Calculate
-	OP_TYPE Type = op.type;
+	EOpType Type = op.type;
 
 	switch (Type)
 	{
 
-	case OP_TYPE::NONE:
-	case OP_TYPE::IM_PLAINCOLOUR:
-	case OP_TYPE::IM_GRADIENT:
-	case OP_TYPE::IM_BLANKLAYOUT:
+	case EOpType::NONE:
+	case EOpType::IM_PLAINCOLOUR:
+	case EOpType::IM_GRADIENT:
+	case EOpType::IM_BLANKLAYOUT:
 		break;
 
-	case OP_TYPE::IM_SATURATE:
+	case EOpType::IM_SATURATE:
 		Result = GetSourceDataDescriptor(op.args.ImageSaturate.base, Context);
 		break;
 
-	case OP_TYPE::IM_LUMINANCE:
+	case EOpType::IM_LUMINANCE:
 		Result = GetSourceDataDescriptor(op.args.ImageLuminance.base, Context);
 		break;
 
-	case OP_TYPE::IM_INTERPOLATE:
+	case EOpType::IM_INTERPOLATE:
 	{
 		for (int32 SourceIndex = 0; SourceIndex < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++SourceIndex)
 		{
@@ -1677,55 +1670,55 @@ FSourceDataDescriptor ASTOpFixed::GetSourceDataDescriptor(FGetSourceDataDescript
 		break;
 	}
 
-	case OP_TYPE::IM_RESIZE:
+	case EOpType::IM_RESIZE:
 		Result = GetSourceDataDescriptor(op.args.ImageResize.source, Context);
 		break;
 
-	case OP_TYPE::IM_RESIZEREL:
+	case EOpType::IM_RESIZEREL:
 		Result = GetSourceDataDescriptor(op.args.ImageResizeRel.source, Context);
 		break;
 
-	case OP_TYPE::IM_RESIZELIKE:
+	case EOpType::IM_RESIZELIKE:
 		Result = GetSourceDataDescriptor(op.args.ImageResizeLike.source, Context);
 		break;
 
-	case OP_TYPE::IM_BINARISE:
+	case EOpType::IM_BINARISE:
 		Result = GetSourceDataDescriptor(op.args.ImageBinarise.base, Context);
 		break;
 
-	case OP_TYPE::IM_DISPLACE:
+	case EOpType::IM_DISPLACE:
 		Result = GetSourceDataDescriptor(op.args.ImageDisplace.source, Context);
 		break;
 
-	case OP_TYPE::IM_INVERT:
+	case EOpType::IM_INVERT:
 		Result = GetSourceDataDescriptor(op.args.ImageInvert.base, Context);
 		break;
 
-	case OP_TYPE::IM_COLOURMAP:
+	case EOpType::IM_COLOURMAP:
 		Result = GetSourceDataDescriptor(op.args.ImageColourMap.base, Context);
 		break;
-	case OP_TYPE::ME_APPLYLAYOUT:
+	case EOpType::ME_APPLYLAYOUT:
 		Result = GetSourceDataDescriptor(op.args.MeshApplyLayout.mesh, Context);
 		break;	
-	case OP_TYPE::ME_MERGE:
+	case EOpType::ME_MERGE:
 		Result = GetSourceDataDescriptor(op.args.MeshMerge.base, Context);
 		break;	
-	case OP_TYPE::ME_INTERPOLATE:
+	case EOpType::ME_INTERPOLATE:
 		Result = GetSourceDataDescriptor(op.args.MeshInterpolate.base, Context);
 		break;	
-	case OP_TYPE::ME_MASKDIFF:
+	case EOpType::ME_MASKDIFF:
 		Result = GetSourceDataDescriptor(op.args.MeshMaskDiff.source, Context);
 		break;	
-	case OP_TYPE::ME_CLIPMORPHPLANE:
+	case EOpType::ME_CLIPMORPHPLANE:
 		Result = GetSourceDataDescriptor(op.args.MeshClipMorphPlane.source, Context);
 		break;	
-	case OP_TYPE::ME_CLIPWITHMESH:
+	case EOpType::ME_CLIPWITHMESH:
 		Result = GetSourceDataDescriptor(op.args.MeshClipWithMesh.source, Context);
 		break;	
-	case OP_TYPE::ME_SETSKELETON:
+	case EOpType::ME_SETSKELETON:
 		Result = GetSourceDataDescriptor(op.args.MeshSetSkeleton.source, Context);
 		break;	
-	case OP_TYPE::ME_PROJECT:
+	case EOpType::ME_PROJECT:
 		Result = GetSourceDataDescriptor(op.args.MeshProject.mesh, Context);
 		break;
 	default:

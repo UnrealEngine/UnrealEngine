@@ -7,7 +7,7 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeImage.h"
-
+#include "Templates/SharedPointer.h"
 
 namespace mu
 {
@@ -17,7 +17,7 @@ namespace mu
 	typedef Ptr<NodeMeshConstant> NodeMeshConstantPtr;
 	typedef Ptr<const NodeMeshConstant> NodeMeshConstantPtrConst;
 
-	class Mesh;
+	class FMesh;
 	class NodeLayout;
 
 	//! Node that outputs a constant mesh.
@@ -44,16 +44,16 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Get the constant mesh that will be returned.
-		Ptr<Mesh> GetValue() const;
+		TSharedPtr<FMesh> GetValue() const;
 
 		//! Set the constant mesh that will be returned.
-		void SetValue(Ptr<Mesh>);
+		void SetValue(TSharedPtr<FMesh>);
 
 		/** */
-		void AddMorph(const FString& Name, Ptr<Mesh>);
+		void AddMorph(const FString& Name, TSharedPtr<FMesh>);
 
 		/** */
-		Ptr<Mesh> FindMorph(const FString& Name) const;
+		TSharedPtr<FMesh> FindMorph(const FString& Name) const;
 
 		//! Get the number of layouts defined in this mesh.
 		int32 GetLayoutCount() const;

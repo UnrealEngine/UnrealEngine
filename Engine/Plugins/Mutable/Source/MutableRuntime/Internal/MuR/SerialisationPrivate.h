@@ -14,18 +14,15 @@
 #include "Math/Transform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Types.h"
-
-#include <string>
 
 
 namespace mu
 {	
 
     //!
-    class MUTABLERUNTIME_API InputMemoryStream : public InputStream
+    class MUTABLERUNTIME_API FInputMemoryStream : public FInputStream
     {
     public:
 
@@ -36,11 +33,11 @@ namespace mu
         //! Create the stream using an external buffer.
         //! The buffer will not be owned by this object, so it cannot be deallocated while this
         //! objects is in use.
-        InputMemoryStream( const void* pBuffer, uint64 size );
+        FInputMemoryStream( const void* pBuffer, uint64 size );
 
 
         //-----------------------------------------------------------------------------------------
-        // InputStream interface
+        // FInputStream interface
         //-----------------------------------------------------------------------------------------
         void Read( void* pData, uint64 size ) override;
 
@@ -55,12 +52,12 @@ namespace mu
 
 
 #define MUTABLE_IMPLEMENT_POD_SERIALISABLE(Type)				     \
-    void DLLEXPORT operator<<(OutputArchive& Arch, const Type& T)    \
+    void DLLEXPORT operator<<(FOutputArchive& Arch, const Type& T)    \
     {																 \
         Arch.Stream->Write(&T, sizeof(Type));						 \
     }																 \
                                                                      \
-    void DLLEXPORT operator>>(InputArchive& Arch, Type& T)		     \
+    void DLLEXPORT operator>>(FInputArchive& Arch, Type& T)		     \
     {																 \
         Arch.Stream->Read(&T, sizeof(Type));						 \
     }																 \
@@ -68,7 +65,7 @@ namespace mu
 
 #define MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(Type)                        \
     template<class Alloc>                                                      \
-	void operator<<(OutputArchive& Arch, const TArray<Type, Alloc>& V)         \
+	void operator<<(FOutputArchive& Arch, const TArray<Type, Alloc>& V)         \
 	{                                                                          \
 		uint32 Num = uint32(V.Num());                                          \
 		Arch << Num;                                                           \
@@ -79,7 +76,7 @@ namespace mu
 	}                                                                          \
                                                                                \
     template<class Alloc>                                                      \
-	void operator>>(InputArchive& Arch, TArray<Type, Alloc>& V)                \
+	void operator>>(FInputArchive& Arch, TArray<Type, Alloc>& V)                \
 	{                                                                          \
 		uint32 Num;                                                            \
 		Arch >> Num;                                                           \
@@ -92,7 +89,7 @@ namespace mu
 
 	/** TVariant custom serialize. Based on the default serialization. */
 	template <typename... Ts>
-	void operator<<(OutputArchive& Ar, const TVariant<Ts...>& Variant)
+	void operator<<(FOutputArchive& Ar, const TVariant<Ts...>& Variant)
 	{
 		const uint8 Index = static_cast<uint8>(Variant.GetIndex());
 		Ar << Index;
@@ -108,7 +105,7 @@ namespace mu
 	struct TVariantLoadFromInputArchiveCaller
 	{
 		/** Default construct the type and load it from the FArchive */
-		static void Load(InputArchive& Ar, VariantType& OutVariant)
+		static void Load(FInputArchive& Ar, VariantType& OutVariant)
 		{
 			OutVariant.template Emplace<T>();
 			Ar >> OutVariant.template Get<T>();
@@ -123,9 +120,9 @@ namespace mu
 		static_assert((std::is_default_constructible<Ts>::value && ...), "Each type in TVariant template parameter pack must be default constructible in order to use FArchive serialization");
 
 		/** Load the type at the specified index from the FArchive and emplace it into the TVariant */
-		static void Load(SIZE_T TypeIndex, InputArchive& Ar, VariantType& OutVariant)
+		static void Load(SIZE_T TypeIndex, FInputArchive& Ar, VariantType& OutVariant)
 		{
-			static constexpr void(*Loaders[])(InputArchive&, VariantType&) = { &TVariantLoadFromInputArchiveCaller<Ts, VariantType>::Load... };
+			static constexpr void(*Loaders[])(FInputArchive&, VariantType&) = { &TVariantLoadFromInputArchiveCaller<Ts, VariantType>::Load... };
 			check(TypeIndex < UE_ARRAY_COUNT(Loaders));
 			Loaders[TypeIndex](Ar, OutVariant);
 		}
@@ -133,7 +130,7 @@ namespace mu
 
 	
 	template <typename... Ts>
-	void operator>>(InputArchive& Ar, TVariant<Ts...>& Variant)
+	void operator>>(FInputArchive& Ar, TVariant<Ts...>& Variant)
 	{
 		uint8 Index;
 		Ar >> Index;
@@ -143,13 +140,13 @@ namespace mu
 	}
 
 #define MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(Type)						\
-        void DLLEXPORT operator<<(OutputArchive& Arch, const Type& T)   \
+        void DLLEXPORT operator<<(FOutputArchive& Arch, const Type& T)   \
 		{																\
             uint32 V = (uint32)T;                                       \
             Arch.Stream->Write(&V, sizeof(uint32));					\
 		}																\
 																		\
-        void DLLEXPORT operator>>(InputArchive& Arch, Type& T)   		\
+        void DLLEXPORT operator>>(FInputArchive& Arch, Type& T)   		\
 		{																\
             uint32 V;													\
             Arch.Stream->Read(&V, sizeof(uint32));					\
@@ -157,21 +154,21 @@ namespace mu
 		}																\
 
     template<typename T0, typename T1>
-    inline void operator<<(OutputArchive& Arch, const std::pair<T0, T1>& V)
+    inline void operator<<(FOutputArchive& Arch, const std::pair<T0, T1>& V)
     {
         Arch << V.first;
         Arch << V.second;
     }
 
     template<typename T0, typename T1>
-    inline void operator>>(InputArchive& Arch, std::pair<T0, T1>& V)
+    inline void operator>>(FInputArchive& Arch, std::pair<T0, T1>& V)
     {
         Arch >> V.first;
         Arch >> V.second;
     }
 	
 	template<typename T, uint32 Size, uint32 Align> 
-    void operator<<(OutputArchive& Arch, const TStaticArray<T, Size, Align>& V)
+    void operator<<(FOutputArchive& Arch, const TStaticArray<T, Size, Align>& V)
 	{
 		for (int32 I = 0; I < Size; ++I)
 		{
@@ -180,7 +177,7 @@ namespace mu
 	}
 
 	template<typename T, uint32 Size, uint32 Align> 
-    void operator>>(InputArchive& Arch, TStaticArray<T, Size, Align>& V)
+    void operator>>(FInputArchive& Arch, TStaticArray<T, Size, Align>& V)
 	{
 		for (uint32 I = 0; I < Size; ++I)
 		{
@@ -191,7 +188,7 @@ namespace mu
 
 	//---------------------------------------------------------------------------------------------
 	template< typename K, typename T >
-	inline void operator<< (OutputArchive& Arch, const TMap<K, T>& V)
+	inline void operator<< (FOutputArchive& Arch, const TMap<K, T>& V)
 	{
 		Arch << (uint32)V.Num();
 		for (const TPair<K, T>& Element : V)
@@ -202,7 +199,7 @@ namespace mu
 	}
 
 	template< typename K, typename T >
-	inline void operator>> (InputArchive& Arch, TMap<K, T>& V)
+	inline void operator>> (FInputArchive& Arch, TMap<K, T>& V)
 	{
 		uint32 Num;
 		Arch >> Num;
@@ -240,65 +237,65 @@ namespace mu
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FMatrix44f);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FRichCurveKey);
 
-	
+
 	//---------------------------------------------------------------------------------------------
 	template< typename T >
-	inline void operator<< ( OutputArchive& arch, const Ptr<const T>& p )
+	inline void operator<< (FOutputArchive& Arch, const TSharedPtr<const T>& Ptr)
 	{
-		if (!p.get())
+		if (!Ptr)
 		{
-            arch << (int32)-1;
+			Arch << (int32)-1;
 		}
 		else
 		{
-            int32* it = arch.History.Find(p.get());
+			int32* it = Arch.History.Find(Ptr.Get());
 
-			if ( !it )
+			if (!it)
 			{
-                int32 id = arch.History.Num();
-                arch.History.Add( p.get(), id );
-				arch << id;
-				T::Serialise( p.get(), arch );
+				int32 Id = Arch.History.Num();
+				Arch.History.Add(Ptr.Get(), Id);
+				Arch << Id;
+				T::Serialise(Ptr.Get(), Arch);
 			}
 			else
 			{
-				arch << *it;
+				Arch << *it;
 			}
 		}
 	}
 
 	template< typename T >
-	inline void operator>> ( InputArchive& arch, Ptr<const T>& p )
+	inline void operator>> (FInputArchive& Arch, TSharedPtr<const T>& Ptr)
 	{
-        int32 id;
-		arch >> id;
+		int32 Id;
+		Arch >> Id;
 
-		if ( id == -1 )
+		if (Id == -1)
 		{
-			p = 0;
+			Ptr.Reset();
 		}
 		else
 		{
-			if ( id < arch.History.Num() )
+			if (Id < Arch.History.Num())
 			{
-				p = static_cast<T*>( arch.History[id].get() );
+				Ptr = StaticCastSharedPtr<T>(Arch.History[Id]);
 
-				// If the pointer was 0 it means the position in history is used, but not set yet
+				// If the pointer was null it means the position in history is used, but not set yet
 				// option 1: we have a smart pointer loop which is very bad.
 				// option 2: the resource in this Ptr is also pointed by a Proxy that has absorbed it
-				//			 and this reference should also be a proxy instead of a ptr.
-                check( p );
+				//			 and this reference should also be a proxy instead of a pointer.
+				check(Ptr);
 			}
 			else
 			{
-                // Ids come in order, but they may have been absorbed outside in some serialisations
-                // like proxies.
-                //check( id == (int)arch.>History.size() );
-                arch.History.SetNum( id+1 );
+				// Ids come in order, but they may have been absorbed outside in some serialisations
+				// like proxies.
+				//check( Id == Arch.>History.Num() );
+				Arch.History.SetNum(Id + 1, EAllowShrinking::No);
 
-				Ptr<T> t = T::StaticUnserialise( arch );
-				p = t;
-				arch.History[id] = t;
+				TSharedPtr<T> Temp = T::StaticUnserialise(Arch);
+				Ptr = Temp;
+				Arch.History[Id] = Temp;
 			}
 		}
 	}
@@ -306,13 +303,13 @@ namespace mu
 
 	//---------------------------------------------------------------------------------------------
 	template< typename T >
-	inline void operator<< ( OutputArchive& arch, const Ptr<T>& p )
+	inline void operator<< ( FOutputArchive& arch, const Ptr<T>& p )
 	{
 		operator<<( arch, (const Ptr<const T>&) p );
 	}
 
 	template< typename T >
-	inline void operator>> ( InputArchive& arch, Ptr<T>& p )
+	inline void operator>> ( FInputArchive& arch, Ptr<T>& p )
 	{
 		operator>>( arch, (Ptr<const T>&) p );
 	}
@@ -321,13 +318,13 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	template<typename T0, typename T1> inline void operator<<(OutputArchive& arch, const TPair<T0,T1>& v)
+	template<typename T0, typename T1> inline void operator<<(FOutputArchive& arch, const TPair<T0,T1>& v)
 	{
 		arch << v.Key;
 		arch << v.Value;
 	}
 
-	template<typename T0, typename T1> inline void operator>>(InputArchive& arch, TPair<T0, T1>& v)
+	template<typename T0, typename T1> inline void operator>>(FInputArchive& arch, TPair<T0, T1>& v)
 	{
 		arch >> v.Key;
 		arch >> v.Value;
@@ -337,7 +334,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	// TODO: As POD?
 	template< typename T >
-	inline void operator<< (OutputArchive& arch, const UE::Math::TQuat<T>& v)
+	inline void operator<< (FOutputArchive& arch, const UE::Math::TQuat<T>& v)
 	{		
 		arch << v.X;
 		arch << v.Y;
@@ -346,7 +343,7 @@ namespace mu
 	}
 
 	template< typename T >
-	inline void operator>> (InputArchive& arch, UE::Math::TQuat<T>& v)
+	inline void operator>> (FInputArchive& arch, UE::Math::TQuat<T>& v)
 	{
 		arch >> v.X;
 		arch >> v.Y;
@@ -358,7 +355,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	// TODO: As POD?
 	template< typename T >
-	inline void operator<< (OutputArchive& arch, const UE::Math::TVector<T>& v)
+	inline void operator<< (FOutputArchive& arch, const UE::Math::TVector<T>& v)
 	{
 		arch << v.X;
 		arch << v.Y;
@@ -366,7 +363,7 @@ namespace mu
 	}
 
 	template< typename T >
-	inline void operator>> (InputArchive& arch, UE::Math::TVector<T>& v)
+	inline void operator>> (FInputArchive& arch, UE::Math::TVector<T>& v)
 	{
 		arch >> v.X;
 		arch >> v.Y;
@@ -376,7 +373,7 @@ namespace mu
 
 	//---------------------------------------------------------------------------------------------
 	template< typename T >
-	inline void operator<< (OutputArchive& arch, const UE::Math::TTransform<T>& v)
+	inline void operator<< (FOutputArchive& arch, const UE::Math::TTransform<T>& v)
 	{
 		arch << v.GetRotation();
 		arch << v.GetTranslation();
@@ -384,7 +381,7 @@ namespace mu
 	}
 
 	template< typename T >
-	inline void operator>> (InputArchive& arch, UE::Math::TTransform<T>& v)
+	inline void operator>> (FInputArchive& arch, UE::Math::TTransform<T>& v)
 	{
 		UE::Math::TQuat<T> Rot;
 		UE::Math::TVector<T> Trans;

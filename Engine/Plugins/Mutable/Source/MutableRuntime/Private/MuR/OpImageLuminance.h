@@ -10,7 +10,7 @@
 namespace mu
 {
 
-	inline void ImageLuminance(Image* DestImage, const Image* AImage)
+	inline void ImageLuminance(FImage* DestImage, const FImage* AImage)
 	{
 		check(DestImage && AImage && DestImage->GetFormat() == EImageFormat::L_UByte);
 

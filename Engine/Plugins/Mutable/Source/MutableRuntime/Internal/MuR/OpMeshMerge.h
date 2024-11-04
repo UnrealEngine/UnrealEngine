@@ -14,14 +14,14 @@ namespace mu
 
 	struct FMeshMergeScratchMeshes
 	{
-		Ptr<Mesh> FirstReformat;
-		Ptr<Mesh> SecondReformat;
+		TSharedPtr<FMesh> FirstReformat;
+		TSharedPtr<FMesh> SecondReformat;
 	};
 
 	//---------------------------------------------------------------------------------------------
 	//! Merge two meshes into one new mesh
 	//---------------------------------------------------------------------------------------------
-	inline void MeshMerge(Mesh* Result, const Mesh* pFirst, const Mesh* pSecond, bool bMergeSurfaces, FMeshMergeScratchMeshes& ScratchMeshes)
+	inline void MeshMerge(FMesh* Result, const FMesh* pFirst, const FMesh* pSecond, bool bMergeSurfaces, FMeshMergeScratchMeshes& ScratchMeshes)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshMerge);
 
@@ -128,7 +128,7 @@ namespace mu
 							{
 							case EMeshBufferFormat::UInt16:
 							{
-								for (int v = 0; v < FirstCount; ++v)
+								for (int32 v = 0; v < FirstCount; ++v)
 								{
 									*(uint32_t*)pDest = *(const uint16*)pSource;
 									pSource += FirstIndexBuffer.ElementSize;
@@ -139,7 +139,7 @@ namespace mu
 
 							case EMeshBufferFormat::UInt8:
 							{
-								for (int v = 0; v < FirstCount; ++v)
+								for (int32 v = 0; v < FirstCount; ++v)
 								{
 									*(uint32_t*)pDest = *(const uint8_t*)pSource;
 									pSource += FirstIndexBuffer.ElementSize;
@@ -162,7 +162,7 @@ namespace mu
 
 							case EMeshBufferFormat::UInt8:
 							{
-								for (int v = 0; v < FirstCount; ++v)
+								for (int32 v = 0; v < FirstCount; ++v)
 								{
 									*(uint16*)pDest = *(const uint8_t*)pSource;
 									pSource += FirstIndexBuffer.ElementSize;
@@ -202,7 +202,7 @@ namespace mu
 						case EMeshBufferFormat::NInt32:
 						case EMeshBufferFormat::NUInt32:
 						{
-							for (int v = 0; v < SecondCount; ++v)
+							for (int32 v = 0; v < SecondCount; ++v)
 							{
 								*(uint32_t*)pDest = firstVertexCount + *(const uint32_t*)pSource;
 								pSource += SecondIndexBuffer.ElementSize;
@@ -216,7 +216,7 @@ namespace mu
 						case EMeshBufferFormat::NInt16:
 						case EMeshBufferFormat::NUInt16:
 						{
-							for (int v = 0; v < SecondCount; ++v)
+							for (int32 v = 0; v < SecondCount; ++v)
 							{
 								*(uint16*)pDest = uint16(firstVertexCount) + *(const uint16*)pSource;
 								pSource += SecondIndexBuffer.ElementSize;
@@ -230,7 +230,7 @@ namespace mu
 						case EMeshBufferFormat::NInt8:
 						case EMeshBufferFormat::NUInt8:
 						{
-							for (int v = 0; v < SecondCount; ++v)
+							for (int32 v = 0; v < SecondCount; ++v)
 							{
 								*(uint8_t*)pDest = uint8_t(firstVertexCount) + *(const uint8_t*)pSource;
 								pSource += SecondIndexBuffer.ElementSize;
@@ -259,7 +259,7 @@ namespace mu
 							case EMeshBufferFormat::NInt16:
 							case EMeshBufferFormat::NUInt16:
 							{
-								for (int v = 0; v < SecondCount; ++v)
+								for (int32 v = 0; v < SecondCount; ++v)
 								{
 									*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint16*)pSource;
 									pSource += SecondIndexBuffer.ElementSize;
@@ -273,7 +273,7 @@ namespace mu
 							case EMeshBufferFormat::NInt8:
 							case EMeshBufferFormat::NUInt8:
 							{
-								for (int v = 0; v < SecondCount; ++v)
+								for (int32 v = 0; v < SecondCount; ++v)
 								{
 									*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint8_t*)pSource;
 									pSource += SecondIndexBuffer.ElementSize;
@@ -299,7 +299,7 @@ namespace mu
 							case EMeshBufferFormat::NInt8:
 							case EMeshBufferFormat::NUInt8:
 							{
-								for (int v = 0; v < SecondCount; ++v)
+								for (int32 v = 0; v < SecondCount; ++v)
 								{
 									*(uint16*)pDest = uint16(firstVertexCount) + *(const uint8_t*)pSource;
 									pSource += SecondIndexBuffer.ElementSize;
@@ -336,17 +336,17 @@ namespace mu
 			Result->Layouts.SetNum(ResultLayoutCount);
 			for (int32 LayoutIndex = 0; LayoutIndex < ResultLayoutCount; ++LayoutIndex)
 			{
-				Ptr<Layout> pR;
+				TSharedPtr<FLayout> pR;
 				
 				if (LayoutIndex < pFirst->Layouts.Num())
 				{
-					const Layout* pF = pFirst->Layouts[LayoutIndex].get();
+					const FLayout* pF = pFirst->Layouts[LayoutIndex].Get();
 					pR = pF->Clone();
 				}
 
 				if (LayoutIndex < pSecond->Layouts.Num())
 				{
-					const Layout* pS = pSecond->Layouts[LayoutIndex].get();
+					const FLayout* pS = pSecond->Layouts[LayoutIndex].Get();
 					if (!pR)
 					{
 						pR = pS->Clone();
@@ -386,16 +386,16 @@ namespace mu
 		if (bMergeSkeletons)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(MergeSkeleton);
-			Ptr<Skeleton> pResultSkeleton;
+			TSharedPtr<FSkeleton> ResultSkeleton;
 
-			mu::SkeletonPtrConst pFirstSkeleton = pFirst->GetSkeleton();
-			mu::SkeletonPtrConst pSecondSkeleton = pSecond->GetSkeleton();
+			TSharedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();
+			TSharedPtr<const FSkeleton> SecondSkeleton = pSecond->GetSkeleton();
 
-			const int32 NumBonesFirst = pFirstSkeleton ? pFirstSkeleton->GetBoneCount() : 0;
-			const int32 NumBonesSecond = pSecondSkeleton ? pSecondSkeleton->GetBoneCount() : 0;
+			const int32 NumBonesFirst = FirstSkeleton ? FirstSkeleton->GetBoneCount() : 0;
+			const int32 NumBonesSecond = SecondSkeleton ? SecondSkeleton->GetBoneCount() : 0;
 
-			pResultSkeleton = pFirstSkeleton ? pFirstSkeleton->Clone() : new Skeleton;
-			Result->SetSkeleton(pResultSkeleton);
+			ResultSkeleton = FirstSkeleton ? FirstSkeleton->Clone() : MakeShared<FSkeleton>();
+			Result->SetSkeleton(ResultSkeleton);
 
 			TArray<uint16> SecondToResultBoneIndices;
 			SecondToResultBoneIndices.SetNumUninitialized(NumBonesSecond);
@@ -403,20 +403,20 @@ namespace mu
 			// Merge pSecond and build the remap array 
 			for (int32 SecondBoneIndex = 0; SecondBoneIndex < NumBonesSecond; ++SecondBoneIndex)
 			{
-				const FBoneName& BoneNameId = pSecondSkeleton->BoneIds[SecondBoneIndex];
-				int32 Index = pResultSkeleton->FindBone(BoneNameId);
+				const FBoneName& BoneNameId = SecondSkeleton->BoneIds[SecondBoneIndex];
+				int32 Index = ResultSkeleton->FindBone(BoneNameId);
 
 				// Add a new bone
 				if (Index == INDEX_NONE)
 				{
-					Index = pResultSkeleton->BoneIds.Add(BoneNameId);
+					Index = ResultSkeleton->BoneIds.Add(BoneNameId);
 
 					// Add an incorrect index, to be fixed below in case the parent index is later in the bone array.
-					pResultSkeleton->BoneParents.Add(pSecondSkeleton->BoneParents[SecondBoneIndex]);
+					ResultSkeleton->BoneParents.Add(SecondSkeleton->BoneParents[SecondBoneIndex]);
 #if WITH_EDITOR
-					if (pSecondSkeleton->DebugBoneNames.IsValidIndex(SecondBoneIndex))
+					if (SecondSkeleton->DebugBoneNames.IsValidIndex(SecondBoneIndex))
 					{
-						pResultSkeleton->DebugBoneNames.Add(pSecondSkeleton->DebugBoneNames[SecondBoneIndex]);
+						ResultSkeleton->DebugBoneNames.Add(SecondSkeleton->DebugBoneNames[SecondBoneIndex]);
 					}
 #endif
 				}
@@ -425,12 +425,12 @@ namespace mu
 			}
 
 			// Fix second mesh bone parents
-			for (int32 ob = NumBonesFirst; ob < pResultSkeleton->BoneParents.Num(); ++ob)
+			for (int32 ob = NumBonesFirst; ob < ResultSkeleton->BoneParents.Num(); ++ob)
 			{
-				int16 secondMeshIndex = pResultSkeleton->BoneParents[ob];
+				int16 secondMeshIndex = ResultSkeleton->BoneParents[ob];
 				if (secondMeshIndex != INDEX_NONE)
 				{
-					pResultSkeleton->BoneParents[ob] = SecondToResultBoneIndices[secondMeshIndex];
+					ResultSkeleton->BoneParents[ob] = SecondToResultBoneIndices[secondMeshIndex];
 				}
 			}
 		}
@@ -549,17 +549,17 @@ namespace mu
 			Result->BonePoses = pFirst->BonePoses;
 
 			// Add or override bone poses
-			for (const Mesh::FBonePose& SecondBonePose : pSecond->BonePoses)
+			for (const FMesh::FBonePose& SecondBonePose : pSecond->BonePoses)
 			{
 				const int32 ResultBoneIndex = Result->FindBonePose(SecondBonePose.BoneId);
 
 				if (ResultBoneIndex != INDEX_NONE)
 				{
-					Mesh::FBonePose& ResultBonePose = Result->BonePoses[ResultBoneIndex];
+					FMesh::FBonePose& ResultBonePose = Result->BonePoses[ResultBoneIndex];
 
 					// TODO: Not sure how to tune this priority, review it.
 					// For now use a similar strategy as before. 
-					auto ComputeBoneMergePriority = [](const Mesh::FBonePose& BonePose)
+					auto ComputeBoneMergePriority = [](const FMesh::FBonePose& BonePose)
 					{
 						return (EnumHasAnyFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Skinning) ? 1 : 0) +
 							(EnumHasAnyFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Reshaped) ? 1 : 0);
@@ -589,7 +589,7 @@ namespace mu
 			MUTABLE_CPUPROFILER_SCOPE(PhysicsBodies);
 
 			// Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal, have same bone and customId and its properies are identical.	
-			auto AppendPhysicsBodiesUnique = [](PhysicsBody& OutPhysicsBody, const PhysicsBody& InPhysicsBody) -> bool
+			auto AppendPhysicsBodiesUnique = [](FPhysicsBody& OutPhysicsBody, const FPhysicsBody& InPhysicsBody) -> bool
 			{
 				TArray<FBoneName>& OutBones = OutPhysicsBody.BoneIds;
 				TArray<int32>& OutCustomIds = OutPhysicsBody.BodiesCustomIds;
@@ -661,22 +661,22 @@ namespace mu
 				return bModified;
 			};
 
-			TTuple<const PhysicsBody*, bool> SharedResultPhysicsBody = Invoke([&]()
-				-> TTuple<const PhysicsBody*, bool>
+			TTuple<TSharedPtr<const FPhysicsBody>, bool> SharedResultPhysicsBody = Invoke([&]()
+				-> TTuple<TSharedPtr<const FPhysicsBody>, bool>
 			{
 				if (pFirst->GetPhysicsBody() == pSecond->GetPhysicsBody())
 				{
-					return MakeTuple(pFirst->GetPhysicsBody().get(), true);
+					return MakeTuple(pFirst->GetPhysicsBody(), true);
 				}
 
 				if (pFirst->GetPhysicsBody() && !pSecond->GetPhysicsBody())
 				{
-					return MakeTuple(pFirst->GetPhysicsBody().get(), true);
+					return MakeTuple(pFirst->GetPhysicsBody(), true);
 				}
 
 				if (!pFirst->GetPhysicsBody() && pSecond->GetPhysicsBody())
 				{
-					return MakeTuple(pSecond->GetPhysicsBody().get(), true);
+					return MakeTuple(pSecond->GetPhysicsBody(), true);
 				}
 
 				return MakeTuple(nullptr, false);
@@ -691,7 +691,7 @@ namespace mu
 			{
 				check(pFirst->GetPhysicsBody() && pSecond->GetPhysicsBody());
 
-				Ptr<PhysicsBody> MergedResultPhysicsBody = pFirst->GetPhysicsBody()->Clone();
+				TSharedPtr<FPhysicsBody> MergedResultPhysicsBody = pFirst->GetPhysicsBody()->Clone();
 
 				MergedResultPhysicsBody->bBodiesModified =
 					AppendPhysicsBodiesUnique(*MergedResultPhysicsBody, *pSecond->GetPhysicsBody()) ||
@@ -712,8 +712,8 @@ namespace mu
 			{
 				const int32 CustomIdToMerge = pSecond->AdditionalPhysicsBodies[Index]->CustomId;
 
-				const mu::Ptr<const PhysicsBody>* Found = pFirst->AdditionalPhysicsBodies.FindByPredicate(
-					[CustomIdToMerge](const Ptr<const mu::PhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
+				const TSharedPtr<const FPhysicsBody>* Found = pFirst->AdditionalPhysicsBodies.FindByPredicate(
+					[CustomIdToMerge](const TSharedPtr<const FPhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
 
 				// TODO: current usages do not expect collisions, but same Id collision with bodies modified in differnet ways
 				// may need to be contemplated at some point.
@@ -1098,12 +1098,12 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     //!
     //---------------------------------------------------------------------------------------------
-    inline void ExtendSkeleton( Skeleton* pBase, const Skeleton* pOther )
+    inline void ExtendSkeleton( FSkeleton* pBase, const FSkeleton* pOther )
     {
-        TMap<int,int> otherToResult;
+        TMap<int32,int32> otherToResult;
 
-        int initialBones = pBase->GetBoneCount();
-		for (int b = 0; pOther && b < pOther->GetBoneCount(); ++b)
+        int32 initialBones = pBase->GetBoneCount();
+		for (int32 b = 0; pOther && b < pOther->GetBoneCount(); ++b)
 		{
 			int32 resultBoneIndex = pBase->FindBone(pOther->GetBoneName(b));
 			if (resultBoneIndex < 0)
@@ -1129,7 +1129,7 @@ namespace mu
 		}
 
         // Fix bone parent indices of the bones added from pOther
-        for ( int b=initialBones;b<pBase->GetBoneCount(); ++b)
+        for ( int32 b=initialBones;b<pBase->GetBoneCount(); ++b)
         {
             int16_t sourceIndex = pBase->BoneParents[b];
             if (sourceIndex>=0)
@@ -1143,7 +1143,7 @@ namespace mu
     //---------------------------------------------------------------------------------------------
     //! Return null if there is no need to remap the mesh
     //---------------------------------------------------------------------------------------------
-    inline void MeshRemapSkeleton(Mesh* Result, const Mesh* SourceMesh, const Skeleton* Skeleton, bool& bOutSuccess)
+    inline void MeshRemapSkeleton(FMesh* Result, const FMesh* SourceMesh, TSharedPtr<const FSkeleton> Skeleton, bool& bOutSuccess)
     {
 		bOutSuccess = true;
 

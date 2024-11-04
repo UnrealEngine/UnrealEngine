@@ -29,7 +29,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeStringConstant::SetValue( const FString& v )
 	{
-		m_pD->m_value = v;
+		m_pD->Value = v;
 	}
 
 

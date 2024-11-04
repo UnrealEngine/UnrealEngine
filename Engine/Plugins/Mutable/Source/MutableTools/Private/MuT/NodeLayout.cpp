@@ -19,7 +19,7 @@ namespace mu
 	FNodeType NodeLayout::StaticType = FNodeType(Node::EType::Layout, Node::GetStaticType() );
 
 
-	void NodeLayout::GenerateLayoutBlocks(const Ptr<Mesh>& Mesh, int32 LayoutIndex )
+	void NodeLayout::GenerateLayoutBlocks(const TSharedPtr<FMesh>& Mesh, int32 LayoutIndex )
 	{
 		if (!(Mesh && LayoutIndex >= 0 && Size.X > 0 && Size.Y > 0))
 		{
@@ -225,7 +225,7 @@ namespace mu
 	}
 
 
-	void NodeLayout::GenerateLayoutBlocksFromUVIslands(const Ptr<Mesh>& Mesh, int32 LayoutIndex, bool bMergeChildBlocks)
+	void NodeLayout::GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>& Mesh, int32 LayoutIndex, bool bMergeChildBlocks)
 	{
 		if (!(Mesh && LayoutIndex >= 0 && Size.X > 0 && Size.Y > 0))
 		{
@@ -247,7 +247,7 @@ namespace mu
 		VertexToFaceMap.Reserve(NumVertices*4);
 
 		// Find Unique Vertices
-		MeshCreateCollapsedVertexMap(Mesh.get(), CollapsedVertices);
+		MeshCreateCollapsedVertexMap(Mesh.Get(), CollapsedVertices);
 
 		UntypedMeshBufferIteratorConst ItIndices(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 		for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
@@ -487,7 +487,7 @@ namespace mu
 			// TODO: Size?
 			int32 SizeX = 1024;
 			int32 SizeY = 1024;
-			Ptr<Image> Mask = new Image(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
+			TSharedPtr<FImage> Mask = MakeShared<FImage>(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
 			const TArrayView<uint8> ImageData = Mask->DataStorage.GetLOD(0);
 
 			for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
@@ -525,8 +525,8 @@ namespace mu
 			}
 
 			// TODO: Clamp UV islands always?
-			ImageGrow(Mask.get());
-			ImageGrow(Mask.get());
+			ImageGrow(Mask.Get());
+			ImageGrow(Mask.Get());
 
 			Block.Mask = Mask;
 		}

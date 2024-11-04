@@ -277,7 +277,7 @@ void SMutableInstanceViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableInstanceViewer::SetInstance(const mu::InstancePtrConst& InInstance, const TSharedPtr<const mu::Model>& Model, const mu::Ptr<const mu::Parameters>& Parameters, const mu::Ptr<mu::System>& System)
+void SMutableInstanceViewer::SetInstance(const TSharedPtr<const mu::FInstance>& InInstance, const TSharedPtr<const mu::FModel>& Model, const TSharedPtr<const mu::FParameters>& Parameters, const mu::FSystem& System)
 {
 	if (InInstance != MutableInstance)
 	{
@@ -312,7 +312,7 @@ void SMutableInstanceViewer::SetInstance(const mu::InstancePtrConst& InInstance,
 					// Generate the mesh to get some data
 					{
 						mu::OP::ADDRESS MeshRootAddress = mu::GetResourceIDRoot(MeshId);
-						mu::Ptr<const mu::Mesh> MutableMesh = System->GetPrivate()->BuildMesh(Model, Parameters.get(), MeshRootAddress);
+						TSharedPtr<const mu::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(Model, Parameters.Get(), MeshRootAddress);
 						if (MutableMesh && MutableMesh->IsReference())
 						{
 							NewLOD->MeshId = FText::Format(

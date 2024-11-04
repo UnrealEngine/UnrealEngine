@@ -29,13 +29,13 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	float NodeScalarConstant::GetValue() const
 	{
-		return m_pD->m_value;
+		return m_pD->Value;
 	}
 
 	//---------------------------------------------------------------------------------------------
 	void NodeScalarConstant::SetValue( float v )
 	{
-		m_pD->m_value = v;
+		m_pD->Value = v;
 	}
 
 

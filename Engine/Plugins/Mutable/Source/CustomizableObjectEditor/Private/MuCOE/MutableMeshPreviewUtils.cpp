@@ -10,6 +10,7 @@
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Skeleton.h"
+#include "MuR/Mesh.h"
 #include "MuR/OpMeshFormat.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObject.h"
@@ -29,10 +30,10 @@ namespace MutableMeshPreviewUtils
 		 * @return An identical mutable mesh to the provided one in terms of data but with the buffer structure that UE
 		 * requires
 		 */
-		mu::MeshPtrConst GenerateCompatibleMutableMesh(mu::MeshPtrConst InMutableMesh)
+		TSharedPtr<const mu::FMesh> GenerateCompatibleMutableMesh(const mu::FMesh* InMutableMesh)
 		{
 			// 1) Generate a mutable mesh to be the one hosting the buffer format we desire (it will be required for 
-			mu::MeshPtr FormattedMutableMesh = new::mu::Mesh();
+			TSharedPtr<mu::FMesh> FormattedMutableMesh = MakeShared<mu::FMesh>();
 			mu::FMeshBufferSet& FormattedVertexBuffers = FormattedMutableMesh->GetVertexBuffers();
 			mu::FMeshBufferSet& FormattedIndexBuffers = FormattedMutableMesh->GetIndexBuffers();
 			
@@ -173,10 +174,10 @@ namespace MutableMeshPreviewUtils
 			// Skeletal mesh is ready to be used as an argument for the process of reformatting the Mutable Mesh we want to preview
 
 			// 3) Call mu::MeshFormat to get the mesh with the wanted buffer structure to have the data of the original mesh
-			mu::Ptr<mu::Mesh> FormatResult = new mu::Mesh();
+			TSharedPtr<mu::FMesh> FormatResult = MakeShared<mu::FMesh>();
 
 			bool bOutSuccess = false;
-			mu::MeshFormat(FormatResult.get(), InMutableMesh.get(), FormattedMutableMesh.get(),
+			mu::MeshFormat(FormatResult.Get(), InMutableMesh, FormattedMutableMesh.Get(),
 				false, true, true, false,
 				bOutSuccess);
 		
@@ -190,7 +191,7 @@ namespace MutableMeshPreviewUtils
 		 * badly located inside the buffer set.
 		 * @return True if the buffers are where they should be, false if not correctly placed or missing.
 		 */
-		bool AreVertexBuffersCorrectlyLocated(const mu::MeshPtrConst InMutableMesh, bool bLogFindingsToConsole = false )
+		bool AreVertexBuffersCorrectlyLocated(const mu::FMesh* InMutableMesh, bool bLogFindingsToConsole = false )
 		{
 			bool bCanBeConverted = true;
 
@@ -281,7 +282,7 @@ namespace MutableMeshPreviewUtils
 		 * @param OutSkeletalMesh - The skeletal mesh whose skeleton we want to generate.
 		 * @return True if the operation could be performed successfully, false if not.
 		 */
-		bool BuildSkeletalMeshSkeletonData(mu::MeshPtrConst InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		bool BuildSkeletalMeshSkeletonData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			if (!InMutableMesh || !OutSkeletalMesh)
 			{
@@ -339,7 +340,7 @@ namespace MutableMeshPreviewUtils
 		 * @param InMutableMesh - The reference mutable mesh to be reading data from
 		 * @param OutSkeletalMesh - The skeletal mesh to be getting it's materials set up.
 		 */
-		void BuildSkeletalMeshElementData(const mu::MeshPtrConst InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		void BuildSkeletalMeshElementData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			// Set up Unreal's default material
 			UMaterialInterface* UnrealMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -366,7 +367,7 @@ namespace MutableMeshPreviewUtils
 		 * @param OutSkeletalMesh - The skeletal mesh to set up.
 		 * @return True if the operation could be performed successfully, false if not.
 		 */
-		bool BuildSkeletalMeshRenderData(const mu::MeshPtrConst InMutableMesh, USkeletalMesh* OutSkeletalMesh)
+		bool BuildSkeletalMeshRenderData(const mu::FMesh* InMutableMesh, USkeletalMesh* OutSkeletalMesh)
 		{
 			OutSkeletalMesh->SetHasVertexColors(false);
 
@@ -432,12 +433,14 @@ namespace MutableMeshPreviewUtils
 	 * Publicly accessible functions of MutableMeshPreviewUtils
 	 */
 
-	USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(mu::MeshPtrConst InMutableMesh)
+	USkeletalMesh* GenerateSkeletalMeshFromMutableMesh(const mu::FMesh* InMutableMesh)
 	{
 		if (!InMutableMesh)
 		{
 			return nullptr;
 		}
+
+		TSharedPtr<const mu::FMesh> MeshCopy;
 
 		// Buffer structures checks and corrective operations
 		{
@@ -451,7 +454,8 @@ namespace MutableMeshPreviewUtils
 				       ));
 				
 				// Since we know the mesh does not have the required buffer structure do format it to match our requirements
-				InMutableMesh = GenerateCompatibleMutableMesh(InMutableMesh);
+				MeshCopy = GenerateCompatibleMutableMesh(InMutableMesh);
+				InMutableMesh = MeshCopy.Get();
 
 				// If the conversion was required then make sure all went well
 				if (!AreVertexBuffersCorrectlyLocated(InMutableMesh,true))

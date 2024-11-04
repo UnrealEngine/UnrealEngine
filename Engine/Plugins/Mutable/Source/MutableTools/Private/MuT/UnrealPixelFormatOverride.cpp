@@ -140,23 +140,27 @@ void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& b
 }
 
 
-void MutableToImageCore(const mu::Image* InMutable, FImage& CoreImage, int32 LOD)
+void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MutableToImageCore);
 
-	mu::Ptr<const mu::Image> Mutable = InMutable;
+	TSharedPtr<const mu::FImage> TempImage;
 
 	ERawImageFormat::Type CoreImageFormat;
-	switch (Mutable->GetFormat())
+	switch (InMutable->GetFormat())
 	{
-	case mu::EImageFormat::BGRA_UByte: CoreImageFormat = ERawImageFormat::BGRA8; break;
-		//case mu::EImageFormat::L_UByte: CoreImageFormat = ERawImageFormat::G8; break;
+	case mu::EImageFormat::BGRA_UByte: 
+		CoreImageFormat = ERawImageFormat::BGRA8; 
+		break;
+		
+	//case mu::EImageFormat::L_UByte: CoreImageFormat = ERawImageFormat::G8; break;
 
 	default:
 	{
 		// Unsupported format: force conversion
 		mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
-		Mutable = ImOp.ImagePixelFormat(4, InMutable, mu::EImageFormat::BGRA_UByte,LOD);
+		TempImage = ImOp.ImagePixelFormat(4, InMutable, mu::EImageFormat::BGRA_UByte,LOD);
+		InMutable = TempImage.Get();
 		// We are extracting one LOD, so always access LOD 0 of the resulting mutable image 
 		LOD = 0;
 		CoreImageFormat = ERawImageFormat::BGRA8;
@@ -165,13 +169,13 @@ void MutableToImageCore(const mu::Image* InMutable, FImage& CoreImage, int32 LOD
 
 	}
 
-	FIntVector2 MipSize = Mutable->CalculateMipSize(LOD);
+	FIntVector2 MipSize = InMutable->CalculateMipSize(LOD);
 	CoreImage.Init(MipSize.X, MipSize.Y, CoreImageFormat, EGammaSpace::Linear);
-	FMemory::Memcpy(CoreImage.RawData.GetData(), Mutable->GetMipData(LOD), CoreImage.GetImageSizeBytes());
+	FMemory::Memcpy(CoreImage.RawData.GetData(), InMutable->GetMipData(LOD), CoreImage.GetImageSizeBytes());
 }
 
 
-bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::Image* Mutable, int32 LOD)
+bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::FImage* Mutable, int32 LOD)
 {
 	TArrayView<uint8> MutableView = Mutable->DataStorage.GetLOD(LOD);
 
@@ -251,7 +255,7 @@ mu::EImageFormat QualityAndPerformanceFix(mu::EImageFormat Format)
 }
 
 
-void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::Image* Target, const mu::Image* Source, int32 OnlyLOD)
+void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target, const mu::FImage* Source, int32 OnlyLOD)
 {
 	// If this fails, PrepareUnrealCompression wasn't called before.
 	check(STextureFormatManager);

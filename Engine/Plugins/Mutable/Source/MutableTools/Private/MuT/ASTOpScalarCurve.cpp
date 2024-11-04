@@ -33,7 +33,7 @@ namespace mu
 
 	uint64 ASTOpScalarCurve::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(size_t(OP_TYPE::SC_CURVE));
+		uint64 res = std::hash<uint64>()(size_t(EOpType::SC_CURVE));
 		hash_combine(res, Curve.Keys.Num());
 		return res;
 	}
@@ -68,11 +68,11 @@ namespace mu
 			args.time = time ? time->linkedAddress : 0;
 			args.curve = program.AddConstant(Curve);
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::SC_CURVE);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::SC_CURVE);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

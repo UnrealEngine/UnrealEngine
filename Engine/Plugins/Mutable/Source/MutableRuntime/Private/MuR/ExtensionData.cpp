@@ -10,19 +10,19 @@ namespace mu
 {
 
 //---------------------------------------------------------------------------------------------
-void ExtensionData::Serialise(const ExtensionData* Data, OutputArchive& Archive)
+void FExtensionData::Serialise(const FExtensionData* Data, FOutputArchive& Archive)
 {
 	Archive << *Data;
 }
 
 
 //---------------------------------------------------------------------------------------------
-ExtensionDataPtr ExtensionData::StaticUnserialise(InputArchive& Archive)
+TSharedPtr<FExtensionData> FExtensionData::StaticUnserialise(FInputArchive& Archive)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ExtensionDataUnserialise);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-	ExtensionDataPtr Result = new ExtensionData();
+	TSharedPtr<FExtensionData> Result = MakeShared<FExtensionData>();
 	Archive >> *Result;
 
 	return Result;
@@ -30,7 +30,7 @@ ExtensionDataPtr ExtensionData::StaticUnserialise(InputArchive& Archive)
 
 
 //---------------------------------------------------------------------------------------------
-uint32 ExtensionData::Hash() const
+uint32 FExtensionData::Hash() const
 {
 	uint32 Result = ::GetTypeHash(Index);
 	Result = HashCombine(Result, ::GetTypeHash((uint8)Origin));
@@ -40,7 +40,7 @@ uint32 ExtensionData::Hash() const
 
 
 //---------------------------------------------------------------------------------------------
-void ExtensionData::Serialise(OutputArchive& Archive) const
+void FExtensionData::Serialise(FOutputArchive& Archive) const
 {
 	Archive << Index;
 
@@ -50,7 +50,7 @@ void ExtensionData::Serialise(OutputArchive& Archive) const
 
 
 //---------------------------------------------------------------------------------------------
-void ExtensionData::Unserialise(InputArchive& Archive)
+void FExtensionData::Unserialise(FInputArchive& Archive)
 {
 	Archive >> Index;
 
@@ -61,9 +61,9 @@ void ExtensionData::Unserialise(InputArchive& Archive)
 
 
 //---------------------------------------------------------------------------------------------
-int32 ExtensionData::GetDataSize() const
+int32 FExtensionData::GetDataSize() const
 {
-	return sizeof(ExtensionData);
+	return sizeof(FExtensionData);
 }
 
 

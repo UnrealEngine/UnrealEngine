@@ -28,7 +28,7 @@ namespace mu
 {
 	/** */
 	template< int32 NC >
-	void ImageMagnifyX(Image* Dest, const Image* Base)
+	void ImageMagnifyX(FImage* Dest, const FImage* Base)
 	{
 		int32 BaseSizeX = Base->GetSizeX();
 		int32 DestSizeX = Dest->GetSizeX();
@@ -74,7 +74,7 @@ namespace mu
 
 
 	/** */
-	void ImageMagnifyX(Image* Dest, const Image* Base)
+	void ImageMagnifyX(FImage* Dest, const FImage* Base)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageMagnifyX)
 
@@ -112,7 +112,7 @@ namespace mu
 
 	/** General image minimisation. */
 	template< int32 NC >
-	void ImageMinifyX(Image* Dest, const Image* Base)
+	void ImageMinifyX(FImage* Dest, const FImage* Base)
 	{
 		int32 BaseSizeX = Base->GetSizeX();
 		int32 DestSizeX = Dest->GetSizeX();
@@ -193,7 +193,7 @@ namespace mu
 	//! Optimised for whole factors
 	//---------------------------------------------------------------------------------------------
 	template< int32 NC, int32 FACTOR >
-	void ImageMinifyX_Exact(Image* Dest, const Image* Base)
+	void ImageMinifyX_Exact(FImage* Dest, const FImage* Base)
 	{
 		int32 BaseSizeX = Base->GetSizeX();
 		int32 DestSizeX = Dest->GetSizeX();
@@ -242,7 +242,7 @@ namespace mu
 	}
 
 	template<>
-	void ImageMinifyX_Exact<4, 2>(Image* Dest, const Image* Base)
+	void ImageMinifyX_Exact<4, 2>(FImage* Dest, const FImage* Base)
 	{
 		int32 BaseSizeX = Base->GetSizeX();
 		int32 DestSizeX = Dest->GetSizeX();
@@ -316,7 +316,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//! Image minify X version hub.
 	//---------------------------------------------------------------------------------------------
-	void ImageMinifyX(Image* Dest, const Image* Base)
+	void ImageMinifyX(FImage* Dest, const FImage* Base)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageMinifyX)
 
@@ -389,7 +389,7 @@ namespace mu
 	//!
 	//---------------------------------------------------------------------------------------------
 	template< int32 NC >
-	void ImageMagnifyY(Image* Dest, const Image* Base)
+	void ImageMagnifyY(FImage* Dest, const FImage* Base)
 	{
 		if (!Base || !Dest ||
 			!Base->GetSizeX() || !Base->GetSizeY() || !Dest->GetSizeX() || !Dest->GetSizeY())
@@ -467,7 +467,7 @@ namespace mu
 	}
 
 
-	void ImageMagnifyY(Image* Dest, const Image* Base)
+	void ImageMagnifyY(FImage* Dest, const FImage* Base)
 	{
 		check(Dest->GetSizeY() > Base->GetSizeY());
 		check(Dest->GetSizeX() == Base->GetSizeX());
@@ -507,7 +507,7 @@ namespace mu
 	//!
 	//---------------------------------------------------------------------------------------------
 	template< int32 NC >
-	void ImageMinifyY(Image* Dest, const Image* Base)
+	void ImageMinifyY(FImage* Dest, const FImage* Base)
 	{
 		int32 BaseSizeY = Base->GetSizeY();
 		int32 DestSizeY = Dest->GetSizeY();
@@ -589,7 +589,7 @@ namespace mu
 	//!
 	//---------------------------------------------------------------------------------------------
 	template< int32 NC, int32 FACTOR >
-	void ImageMinifyY_Exact(Image* Dest, const Image* Base)
+	void ImageMinifyY_Exact(FImage* Dest, const FImage* Base)
 	{
 		int32 DestSizeY = Dest->GetSizeY();
 		int32 SizeX = Base->GetSizeX();
@@ -637,7 +637,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//! Image minify Y version hub.
 	//---------------------------------------------------------------------------------------------
-	void ImageMinifyY(Image* Dest, const Image* Base)
+	void ImageMinifyY(FImage* Dest, const FImage* Base)
 	{
 		check(Dest->GetSizeY() < Base->GetSizeY());
 		check(Dest->GetSizeX() == Base->GetSizeX());
@@ -905,7 +905,7 @@ namespace
 	}
 
 	template<bool bUseVectorImpl>
-	void ImageResizeLinearDownByLessThanTwo(Image* Dest, const Image* InBase)
+	void ImageResizeLinearDownByLessThanTwo(FImage* Dest, const FImage* InBase)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageResizeLinearDownByLessThanTwo);
 
@@ -1136,11 +1136,11 @@ namespace
 	}
 }
 
-	void FImageOperator::ImageResizeLinear(Image* Dest, int32 ImageCompressionQuality, const Image* InBase)
+	void FImageOperator::ImageResizeLinear(FImage* Dest, int32 ImageCompressionQuality, const FImage* InBase)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageResizeLinear);
 
-		check(!(InBase->m_flags & Image::IF_CANNOT_BE_SCALED));
+		check(!(InBase->Flags & FImage::IF_CANNOT_BE_SCALED));
 
 		const FImageSize BaseSize = FImageSize(InBase->GetSizeX(), InBase->GetSizeY());
 		const FImageSize DestSize = FImageSize(Dest->GetSizeX(), Dest->GetSizeY());
@@ -1168,36 +1168,38 @@ namespace
 			const EImageFormat BaseUncompressedFormat = GetUncompressedFormat(InBase->GetFormat());
 			const EImageFormat DestFormat = Dest->GetFormat();
 			
-			Ptr<Image> DecompressedDest = Dest;
+			TSharedPtr<FImage> TempImage;
+			FImage* DecompressedDest = Dest;
 			if (DestFormat != BaseUncompressedFormat)
 			{
-				DecompressedDest = CreateImage(DestSize.X, DestSize.Y, 1, BaseUncompressedFormat, EInitializationType::NotInitialized);
+				TempImage = CreateImage(DestSize.X, DestSize.Y, 1, BaseUncompressedFormat, EInitializationType::NotInitialized);
+				DecompressedDest = TempImage.Get();
 			}
 		
 			if (bEnableVectorImplementationForSmallResizes)
 			{
 				constexpr bool bUseVectorImpl = true;
-				ImageResizeLinearDownByLessThanTwo<bUseVectorImpl>(DecompressedDest.get(), InBase);
+				ImageResizeLinearDownByLessThanTwo<bUseVectorImpl>(DecompressedDest, InBase);
 			}
 			else
 			{
 				constexpr bool bUseVectorImpl = false;
-				ImageResizeLinearDownByLessThanTwo<bUseVectorImpl>(DecompressedDest.get(), InBase);
+				ImageResizeLinearDownByLessThanTwo<bUseVectorImpl>(DecompressedDest, InBase);
 			}
 
 			if (DestFormat != BaseUncompressedFormat)
 			{
 				bool bSuccess = false;
-				ImagePixelFormat(bSuccess, ImageCompressionQuality, Dest, DecompressedDest.get());
+				ImagePixelFormat(bSuccess, ImageCompressionQuality, Dest, DecompressedDest);
 				check(bSuccess);
 
-				ReleaseImage(DecompressedDest);
+				ReleaseImage(TempImage);
 			}
 		}
 		else
 		{
-			ImagePtrConst Base = InBase;
-			ImagePtr BaseReformat;
+			const FImage* Base = InBase;
+			TSharedPtr<FImage> BaseReformat;
 			
 			// Shouldn't happen! But if it does...
 			const EImageFormat SourceFormat = Base->GetFormat();
@@ -1205,50 +1207,50 @@ namespace
 			if (SourceFormat != UncompressedFormat)
 			{
 				BaseReformat = ImagePixelFormat(ImageCompressionQuality, InBase, UncompressedFormat);
-				Base = BaseReformat;
+				Base = BaseReformat.Get();
 			}
 
 			const EImageFormat BaseFormat = Base->GetFormat();
 
 			// First resize X
-			ImagePtr Temp;
+			TSharedPtr<FImage> Temp;
 			if (DestSize[0] > BaseSize[0])
 			{
 				Temp = CreateImage(DestSize[0], BaseSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
-				ImageMagnifyX(Temp.get(), Base.get());
+				ImageMagnifyX(Temp.Get(), Base);
 			}
 			else if (DestSize[0] < BaseSize[0])
 			{
 				Temp = CreateImage(DestSize[0], BaseSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
-				ImageMinifyX(Temp.get(), Base.get());
+				ImageMinifyX(Temp.Get(), Base);
 			}
 			else
 			{
-				Temp = CloneImage(Base.get());
+				Temp = CloneImage(Base);
 			}
 
 			// No lonegr needed. Should be only set if a reformat has been done. 
 			check(!(SourceFormat == UncompressedFormat) || !BaseReformat);
 			if (BaseReformat)
 			{
-				check(Base == BaseReformat);
+				check(Base == BaseReformat.Get());
 				ReleaseImage(BaseReformat);
 				BaseReformat = nullptr;
 				Base = nullptr;
 			}
 
 			// Now resize Y
-			ImagePtr Temp2;
+			TSharedPtr<FImage> Temp2;
 			if (DestSize[1] > BaseSize[1])
 			{
 				Temp2 = CreateImage(DestSize[0], DestSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
-				ImageMagnifyY(Temp2.get(), Temp.get());
+				ImageMagnifyY(Temp2.Get(), Temp.Get());
 				ReleaseImage(Temp);
 			}
 			else if (DestSize[1] < BaseSize[1])
 			{
 				Temp2 = CreateImage(DestSize[0], DestSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
-				ImageMinifyY(Temp2.get(), Temp.get());
+				ImageMinifyY(Temp2.Get(), Temp.Get());
 				ReleaseImage(Temp);
 			}
 			else
@@ -1261,20 +1263,20 @@ namespace
 			// Reset format if it was changed to scale
 			if (SourceFormat != UncompressedFormat)
 			{
-				Ptr<Image> OldTemp = Temp2;
-				Temp2 = ImagePixelFormat(ImageCompressionQuality, Temp2.get(), SourceFormat);
+				TSharedPtr<FImage> OldTemp = Temp2;
+				Temp2 = ImagePixelFormat(ImageCompressionQuality, Temp2.Get(), SourceFormat);
 				ReleaseImage(OldTemp);
 			}
 
-			Dest->CopyMove(Temp2.get());
+			Dest->CopyMove(Temp2.Get());
 			ReleaseImage(Temp2);
 			Temp2 = nullptr;
 		}
 		
 		// Update the relevancy data of the image.
-		if (InBase->m_flags & Image::EImageFlags::IF_HAS_RELEVANCY_MAP)
+		if (InBase->Flags & FImage::EImageFlags::IF_HAS_RELEVANCY_MAP)
 		{
-			Dest->m_flags |= Image::EImageFlags::IF_HAS_RELEVANCY_MAP;
+			Dest->Flags |= FImage::EImageFlags::IF_HAS_RELEVANCY_MAP;
 
 			float FactorY = float(DestSize[1]) / float(BaseSize[1]);
 

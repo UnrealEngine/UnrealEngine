@@ -72,14 +72,14 @@ namespace mu
 	{
 		switch (type)
 		{
-		case OP_TYPE::IN_ADDMESH:
-		case OP_TYPE::IN_ADDIMAGE:
-		case OP_TYPE::IN_ADDVECTOR:
-		case OP_TYPE::IN_ADDSCALAR:
-		case OP_TYPE::IN_ADDSTRING:
-		case OP_TYPE::IN_ADDSURFACE:
-		case OP_TYPE::IN_ADDCOMPONENT:
-		case OP_TYPE::IN_ADDLOD:
+		case EOpType::IN_ADDMESH:
+		case EOpType::IN_ADDIMAGE:
+		case EOpType::IN_ADDVECTOR:
+		case EOpType::IN_ADDSCALAR:
+		case EOpType::IN_ADDSTRING:
+		case EOpType::IN_ADDSURFACE:
+		case EOpType::IN_ADDCOMPONENT:
+		case EOpType::IN_ADDLOD:
 			break;
 		default:
 			// Unexpected type
@@ -113,8 +113,8 @@ namespace mu
 			if (instance) args.instance = instance->linkedAddress;
 			if (value) args.value = value->linkedAddress;
 
-			if (type == OP_TYPE::IN_ADDIMAGE ||
-				type == OP_TYPE::IN_ADDMESH)
+			if (type == EOpType::IN_ADDIMAGE ||
+				type == EOpType::IN_ADDMESH)
 			{
 				// Find out relevant parameters. \todo: this may be optimised by reusing partial
 				// values in a LINK_CONTEXT or similar
@@ -122,12 +122,12 @@ namespace mu
 				visitor.Run(value.child());
 
 				TArray<uint16> params;
-				for (const FString& paramName : visitor.m_params)
+				for (const FString& paramName : visitor.Parameters)
 				{
-					for (int32 i = 0; i < program.m_parameters.Num(); ++i)
+					for (int32 i = 0; i < program.Parameters.Num(); ++i)
 					{
-						const auto& param = program.m_parameters[i];
-						if (param.m_name == paramName)
+						const auto& param = program.Parameters[i];
+						if (param.Name == paramName)
 						{
 							params.Add(uint16(i));
 							break;
@@ -137,7 +137,7 @@ namespace mu
 
 				params.Sort();
 
-				auto it = program.m_parameterLists.Find(params);
+				auto it = program.ParameterLists.Find(params);
 
 				if (it != INDEX_NONE)
 				{
@@ -145,15 +145,15 @@ namespace mu
 				}
 				else
 				{
-					args.relevantParametersListIndex = uint32_t(program.m_parameterLists.Num());
-					program.m_parameterLists.Add(params);
+					args.relevantParametersListIndex = uint32_t(program.ParameterLists.Num());
+					program.ParameterLists.Add(params);
 				}
 			}
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, type);
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, type);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -166,7 +166,7 @@ namespace mu
 		switch (type)
 		{
 
-		case OP_TYPE::IN_ADDMESH:
+		case EOpType::IN_ADDMESH:
 		{
 			Ptr<ASTOp> ValueAt = value.child();
 			if (!ValueAt)
@@ -174,21 +174,21 @@ namespace mu
 				break;
 			}
 
-			OP_TYPE ValueType = ValueAt->GetOpType();
+			EOpType ValueType = ValueAt->GetOpType();
 			switch (ValueType)
 			{
 
 			// We want to move the conditional up the op graph because this way the mesh root operation
 			// can easily match other mesh root operations in the program. This is important because this operation
 			// address is used for caching, and avoiding duplicate mesh work with multi-components.
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				const ASTOpConditional* TypedValue = static_cast<const ASTOpConditional*>(ValueAt.get());
 
 				bool bCanSink = !instance.child();
 
 				const ASTOpConditional* TypedSource = nullptr;
-				if (instance.child() && instance.child()->GetOpType() == OP_TYPE::IN_CONDITIONAL)
+				if (instance.child() && instance.child()->GetOpType() == EOpType::IN_CONDITIONAL)
 				{
 					TypedSource = static_cast<const ASTOpConditional*>(instance.child().get());
 					if (TypedSource->condition == TypedValue->condition)
@@ -200,7 +200,7 @@ namespace mu
 				if (bCanSink)
 				{
 					Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(ValueAt);
-					NewOp->type = OP_TYPE::IN_CONDITIONAL;
+					NewOp->type = EOpType::IN_CONDITIONAL;
 
 					Ptr<ASTOpInstanceAdd> TrueOp = mu::Clone<ASTOpInstanceAdd>(this);
 					TrueOp->instance = TypedSource ? TypedSource->yes.child() : nullptr; 
@@ -219,7 +219,7 @@ namespace mu
 
 			// I don't think we have switches at this point but if we did, it would be interesting to optimize
 			// for the same reasons 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// TODO
 				break;

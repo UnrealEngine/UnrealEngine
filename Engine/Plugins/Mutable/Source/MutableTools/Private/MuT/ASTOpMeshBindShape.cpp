@@ -177,21 +177,21 @@ namespace mu
 				Args.shape = Shape->linkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_BINDSHAPE);
-			AppendCode(program.m_byteCode, Args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_BINDSHAPE);
+			AppendCode(program.ByteCode, Args);
 
-			AppendCode(program.m_byteCode, (int32)BonesToDeform.Num());
+			AppendCode(program.ByteCode, (int32)BonesToDeform.Num());
 			for (const FBoneName& S : BonesToDeform)
 			{
-				AppendCode(program.m_byteCode, S);
+				AppendCode(program.ByteCode, S);
 			}
 
-			AppendCode(program.m_byteCode, (int32)PhysicsToDeform.Num());
+			AppendCode(program.ByteCode, (int32)PhysicsToDeform.Num());
 			for (const FBoneName& S : PhysicsToDeform)
 			{
-				AppendCode(program.m_byteCode, S);
+				AppendCode(program.ByteCode, S);
 			}
 		}
 	}
@@ -214,8 +214,8 @@ namespace mu
 			return nullptr;
 		}
 
-		OP_TYPE MeshType = MeshAt->GetOpType();
-		OP_TYPE ShapeType = ShapeAt->GetOpType();
+		EOpType MeshType = MeshAt->GetOpType();
+		EOpType ShapeType = ShapeAt->GetOpType();
 
 		// See if both mesh and shape have an operation that can be optimized in a combined way
 		if (MeshType == ShapeType)
@@ -223,7 +223,7 @@ namespace mu
 			switch (MeshType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// If the switch variable and structure is the same
 				const ASTOpSwitch* MeshSwitch = static_cast<const ASTOpSwitch*>(MeshAt.get());
@@ -261,7 +261,7 @@ namespace mu
 			}
 
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				const ASTOpConditional* MeshConditional = static_cast<const ASTOpConditional*>(MeshAt.get());
 				const ASTOpConditional* ShapeConditional = static_cast<const ASTOpConditional*>(ShapeAt.get());
@@ -308,7 +308,7 @@ namespace mu
 			switch (MeshType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
@@ -334,7 +334,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(MeshAt);
@@ -357,7 +357,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_REMOVEMASK:
+			case EOpType::ME_REMOVEMASK:
 			{
 				// We bind something that could have a part removed: we can reorder to bind the entire mesh
 				// and apply remove later at runtime.
@@ -374,7 +374,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				Ptr<ASTOpMeshAddTags> New = mu::Clone<ASTOpMeshAddTags>(MeshAt);
 				if (New->Source)
@@ -401,7 +401,7 @@ namespace mu
 			switch (ShapeType)
 			{
 
-			case OP_TYPE::ME_SWITCH:
+			case EOpType::ME_SWITCH:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(ShapeAt);
@@ -427,7 +427,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_CONDITIONAL:
+			case EOpType::ME_CONDITIONAL:
 			{
 				// Move the operation down all the paths
 				Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(ShapeAt);
@@ -450,7 +450,7 @@ namespace mu
 				break;
 			}
 
-			case OP_TYPE::ME_ADDTAGS:
+			case EOpType::ME_ADDTAGS:
 			{
 				// Ignore the tags in the shape
 				Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);

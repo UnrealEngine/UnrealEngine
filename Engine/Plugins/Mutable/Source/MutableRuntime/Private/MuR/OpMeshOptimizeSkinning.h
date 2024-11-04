@@ -14,7 +14,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//!
 	//---------------------------------------------------------------------------------------------
-	inline void MeshOptimizeSkinning(Mesh* Result, const Mesh* InMesh, bool& bOutSuccess)
+	inline void MeshOptimizeSkinning(FMesh* Result, const FMesh* InMesh, bool& bOutSuccess)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshOptimizeSkinning);
 

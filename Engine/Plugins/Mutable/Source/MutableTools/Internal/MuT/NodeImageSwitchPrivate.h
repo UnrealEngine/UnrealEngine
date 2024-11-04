@@ -18,7 +18,7 @@ namespace mu
 		static FNodeType s_type;
 
 		NodeScalarPtr m_pParameter;
-		TArray<NodeImagePtr> m_options;
+		TArray<NodeImagePtr> Options;
 	};
 
 

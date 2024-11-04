@@ -370,11 +370,8 @@ namespace mu
 		}
 	}
 
-	void FImageDataStorage::Serialise(OutputArchive& Arch) const
+	void FImageDataStorage::Serialise(FOutputArchive& Arch) const
 	{
-		int32 Version = 0;
-		Arch << Version;
-		
 		Arch << ImageSize.X;
 		Arch << ImageSize.Y;
 		Arch << ImageFormat;
@@ -391,13 +388,8 @@ namespace mu
 		Arch << CompactedTailOffsets;
 	}
 
-	void FImageDataStorage::Unserialise(InputArchive& Arch)
+	void FImageDataStorage::Unserialise(FInputArchive& Arch)
 	{
-		int32 Version;
-		Arch >> Version;
-
-		check(Version == 0);
-	
 		Arch >> ImageSize.X;
 		Arch >> ImageSize.Y;
 		Arch >> ImageFormat;

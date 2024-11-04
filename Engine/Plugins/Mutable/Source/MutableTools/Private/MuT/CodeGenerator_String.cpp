@@ -69,7 +69,7 @@ namespace mu
 		const NodeStringConstant::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpConstantString> op = new ASTOpConstantString();
-		op->value = node.m_value;
+		op->value = node.Value;
 
 		result.op = op;
 	}
@@ -86,21 +86,21 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.m_name;
-			const TCHAR* CStr = ToCStr(node.m_uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Float;
-			param.m_defaultValue.Set<FParamStringType>(node.m_defaultValue);
+			param.Name = node.Name;
+			const TCHAR* CStr = ToCStr(node.UID);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Float;
+			param.DefaultValue.Set<FParamStringType>(node.DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::ST_PARAMETER;
+			op->type = EOpType::ST_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 

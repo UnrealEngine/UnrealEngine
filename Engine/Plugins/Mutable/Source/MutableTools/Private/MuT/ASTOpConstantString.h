@@ -23,7 +23,7 @@ struct FProgram;
 		FString value;
 
 	public:
-		OP_TYPE GetOpType() const override { return OP_TYPE::ST_CONSTANT; }
+		EOpType GetOpType() const override { return EOpType::ST_CONSTANT; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

@@ -87,11 +87,11 @@ namespace mu
 			args.formatIfAlpha = FormatIfAlpha;
 			if (Source) args.source = Source->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::IM_PIXELFORMAT);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::IM_PIXELFORMAT);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}
@@ -126,10 +126,10 @@ namespace mu
 		//bool isBlockFormat = GetImageFormatData( format ).PixelsPerBlockX!=0;
 
 		// The instruction can be sunk
-		OP_TYPE sourceType = sourceAt ? sourceAt->GetOpType() : OP_TYPE::NONE;
+		EOpType sourceType = sourceAt ? sourceAt->GetOpType() : EOpType::NONE;
 		switch (sourceType)
 		{
-		case OP_TYPE::IM_PIXELFORMAT:
+		case EOpType::IM_PIXELFORMAT:
 		{
 			// Keep only the top pixel format
 			const ASTOpImagePixelFormat* typedSource = static_cast<const ASTOpImagePixelFormat*>(sourceAt.get());
@@ -139,7 +139,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_DISPLACE:
+		case EOpType::IM_DISPLACE:
 		{
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
@@ -155,7 +155,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_INVERT:
+		case EOpType::IM_INVERT:
 		{
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
@@ -171,7 +171,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_RASTERMESH:
+		case EOpType::IM_RASTERMESH:
 		{
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat
@@ -189,7 +189,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_BLANKLAYOUT:
+		case EOpType::IM_BLANKLAYOUT:
 		{
 			// Just make sure the layout format is the right one and forget the op
 			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
@@ -207,7 +207,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOUR:
 		{
 			// Just make sure the format is the right one and forget the op
 			auto nop = mu::Clone<ASTOpFixed>(sourceAt);
@@ -341,18 +341,18 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	mu::Ptr<ASTOp> Sink_ImagePixelFormatAST::Apply(const ASTOpImagePixelFormat* root)
 	{
-		m_root = root;
+		Root = root;
 		OldToNew.Reset();
 
-		check(root->GetOpType() == OP_TYPE::IM_PIXELFORMAT);
+		check(root->GetOpType() == EOpType::IM_PIXELFORMAT);
 
-		m_initialSource = m_root->Source.child();
-		mu::Ptr<ASTOp> newSource = Visit(m_initialSource, m_root);
+		InitialSource = Root->Source.child();
+		mu::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
 
-		m_root = nullptr;
+		Root = nullptr;
 
 		// If there is any change, it is the new root.
-		if (newSource != m_initialSource)
+		if (newSource != InitialSource)
 		{
 			return newSource;
 		}
@@ -381,7 +381,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::IM_CONDITIONAL:
+		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the op down the two paths
 			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
@@ -391,7 +391,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// We move the op down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
@@ -404,7 +404,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_COMPOSE:
+		case EOpType::IM_COMPOSE:
 		{
 			if (isBlockFormat)
 			{
@@ -428,7 +428,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_PATCH:
+		case EOpType::IM_PATCH:
 		{
 			if (isBlockFormat)
 			{
@@ -444,7 +444,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_MIPMAP:
+		case EOpType::IM_MIPMAP:
 		{
 			const ASTOpImageMipmap* typedSource = static_cast<const ASTOpImageMipmap*>(at.get());
 
@@ -462,7 +462,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_INTERPOLATE:
+		case EOpType::IM_INTERPOLATE:
 		{
 			// This op doesn't support compressed formats
 			if (!bIsCompressedFormat)
@@ -482,7 +482,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYER:
+		case EOpType::IM_LAYER:
 		{
 			if (GetOpDesc(at->GetOpType()).supportedBasePixelFormats[(size_t)format])
 			{
@@ -497,7 +497,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOUR:
 		{
 			if (GetOpDesc(at->GetOpType()).supportedBasePixelFormats[(size_t)format])
 			{
@@ -517,10 +517,10 @@ namespace mu
 		}
 
 		// end on tree branch, replace with format
-		if (at == newAt && at != m_initialSource)
+		if (at == newAt && at != InitialSource)
 		{
 			mu::Ptr<ASTOpImagePixelFormat> newOp = mu::Clone<ASTOpImagePixelFormat>(currentFormatOp);
-			check(newOp->GetOpType() == OP_TYPE::IM_PIXELFORMAT);
+			check(newOp->GetOpType() == EOpType::IM_PIXELFORMAT);
 
 			newOp->Source = at;
 

@@ -33,7 +33,7 @@ struct FProgram;
 		ASTOpScalarCurve(const ASTOpScalarCurve&) = delete;
 		~ASTOpScalarCurve() override;
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::SC_CURVE; }
+		EOpType GetOpType() const override { return EOpType::SC_CURVE; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

@@ -9,7 +9,7 @@
 
 namespace mu
 {
-    void MeshRemoveRecreateSurface(Mesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces)
+    void MeshRemoveRecreateSurface(FMesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveRecreateSurface);
 		TArray<FSurfaceSubMesh, TInlineAllocator<32>> OrigSubMeshes;
@@ -77,19 +77,19 @@ namespace mu
     };
 
 
-    void ExtractVertexIndexIntervals( TArray<FIdInterval>& intervals, const Mesh* pSource )
+    void ExtractVertexIndexIntervals( TArray<FIdInterval>& intervals, const FMesh* Source )
     {
-		MeshVertexIdIteratorConst itVI( pSource );
+		MeshVertexIdIteratorConst itVI(Source);
 		FIdInterval current;
-		current.idStart = Mesh::InvalidVertexId;
+		current.idStart = FMesh::InvalidVertexId;
 		current.idPosition = 0;
 		current.size = 0;
-		for ( int32 sv=0; sv<pSource->GetVertexBuffers().GetElementCount(); ++sv )
+		for ( int32 sv=0; sv< Source->GetVertexBuffers().GetElementCount(); ++sv )
         {
             uint64 id = itVI.Get();
             ++itVI;
 
-            if (current.idStart== Mesh::InvalidVertexId)
+            if (current.idStart== FMesh::InvalidVertexId)
             {
                 current.idStart = id;
                 current.idPosition = sv;
@@ -111,7 +111,7 @@ namespace mu
             }
         }
 
-        if (current.idStart!= Mesh::InvalidVertexId)
+        if (current.idStart!= FMesh::InvalidVertexId)
         {
             intervals.Add(current);
         }
@@ -133,7 +133,7 @@ namespace mu
 
     // TODO: Remove once the new implementation is proven to be faster for all cases and does not present 
     // any problem. For now keep it as a reference.
-	//void MeshRemoveVerticesWithMap( Mesh* Result, const TBitArray<>& RemovedVertices)
+	//void MeshRemoveVerticesWithMap( FMesh* Result, const TBitArray<>& RemovedVertices)
 	//{
     //    uint32 RemovedVertexCount = RemovedVertices.Num();
 
@@ -337,7 +337,7 @@ namespace mu
     //    MeshRemoveRecreateSurface(Result, UsedVertices, UsedFaces);
     //}
 
-    void MeshRemoveVerticesWithCullSet(Mesh* Result, const TBitArray<>& VerticesToCull, bool bRemoveIfAllVerticesCulled)
+    void MeshRemoveVerticesWithCullSet(FMesh* Result, const TBitArray<>& VerticesToCull, bool bRemoveIfAllVerticesCulled)
     { 
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveVerticesWithCullSet);
 		
@@ -572,7 +572,7 @@ namespace mu
 		MeshRemoveRecreateSurface(Result, UsedVertices, UsedFaces);
     }
 
-	void MeshRemoveMask(Mesh* Result, const Mesh* Source, const Mesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess)
+	void MeshRemoveMask(FMesh* Result, const FMesh* Source, const FMesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveMask);
 		bOutSuccess = true;

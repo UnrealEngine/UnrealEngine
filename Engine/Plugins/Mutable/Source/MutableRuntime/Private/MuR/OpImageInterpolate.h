@@ -10,7 +10,7 @@
 namespace mu
 {
 
-    inline void ImageInterpolate(Image* DestImage, const Image* BImage, float Factor)
+    inline void ImageInterpolate(FImage* DestImage, const FImage* BImage, float Factor)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageInterpolate)
 

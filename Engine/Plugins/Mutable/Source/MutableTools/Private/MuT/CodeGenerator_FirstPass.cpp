@@ -383,7 +383,7 @@ namespace mu
 		{
 			// Create a comparison operation as the boolean parameter for the child
 			Ptr<ASTOpFixed> ParamOp = new ASTOpFixed();
-			ParamOp->op.type = OP_TYPE::BO_EQUAL_INT_CONST;
+			ParamOp->op.type = EOpType::BO_EQUAL_INT_CONST;
 			ParamOp->SetChild(ParamOp->op.args.BoolEqualScalarConst.value, ScalarResult.op);
 			ParamOp->op.args.BoolEqualScalarConst.constant = (int16)t;
 
@@ -391,7 +391,7 @@ namespace mu
 			if (CurrentCondition.Last().ObjectCondition)
 			{
 				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = OP_TYPE::BO_AND;
+				op->op.type = EOpType::BO_AND;
 				op->SetChild(op->op.args.BoolBinary.a, CurrentCondition.Last().ObjectCondition);
 				op->SetChild(op->op.args.BoolBinary.b, ParamOp);
 				ParamOp = op;
@@ -515,7 +515,7 @@ namespace mu
 		{
 			// Create a comparison operation as the boolean parameter for the child
 			Ptr<ASTOpFixed> ParamOp = new ASTOpFixed();
-			ParamOp->op.type = OP_TYPE::BO_EQUAL_INT_CONST;
+			ParamOp->op.type = EOpType::BO_EQUAL_INT_CONST;
 			ParamOp->SetChild(ParamOp->op.args.BoolEqualScalarConst.value, ScalarResult.op);
 			ParamOp->op.args.BoolEqualScalarConst.constant = (int16)t;
 
@@ -523,7 +523,7 @@ namespace mu
 			if (CurrentCondition.Last().ObjectCondition)
 			{
 				Ptr<ASTOpFixed> op = new ASTOpFixed();
-				op->op.type = OP_TYPE::BO_AND;
+				op->op.type = EOpType::BO_AND;
 				op->SetChild(op->op.args.BoolBinary.a, CurrentCondition.Last().ObjectCondition);
 				op->SetChild(op->op.args.BoolBinary.b, ParamOp);
 				ParamOp = op;
@@ -615,24 +615,24 @@ namespace mu
 
 		// Prepare the enumeration parameter if necessary
         Ptr<ASTOpParameter> enumOp;
-        if (Private->m_type==NodeObjectGroup::CS_ALWAYS_ONE ||
-			Private->m_type==NodeObjectGroup::CS_ONE_OR_NONE )
+        if (Private->Type==NodeObjectGroup::CS_ALWAYS_ONE ||
+			Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
         {
             Ptr<ASTOpParameter> op = new ASTOpParameter();
-            op->type = OP_TYPE::NU_PARAMETER;
+            op->type = EOpType::NU_PARAMETER;
 
-            op->parameter.m_name = Private->Name;
+            op->parameter.Name = Private->Name;
 			const TCHAR* CStr = ToCStr(Private->Uid);
-			op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-            op->parameter.m_type = EParameterType::Int;
-            op->parameter.m_defaultValue.Set<FParamIntType>(Private->DefaultValue);
+			op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+            op->parameter.Type = EParameterType::Int;
+            op->parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
 
-            if (Private->m_type==NodeObjectGroup::CS_ONE_OR_NONE )
+            if (Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
             {
                 FParameterDesc::FIntValueDesc nullValue;
-                nullValue.m_value = -1;
-                nullValue.m_name = "None";
-                op->parameter.m_possibleValues.Add( nullValue );
+                nullValue.Value = -1;
+                nullValue.Name = "None";
+                op->parameter.PossibleValues.Add( nullValue );
             }
 
 			ParameterNodes.Add(InNode, op);
@@ -648,7 +648,7 @@ namespace mu
             {
                 // Overwrite the implicit condition
                 Ptr<ASTOp> paramOp = 0;
-                switch (Private->m_type )
+                switch (Private->Type )
                 {
                     case NodeObjectGroup::CS_TOGGLE_EACH:
                     {           
@@ -662,13 +662,13 @@ namespace mu
 						{
 							// Create a new boolean parameter
 							Ptr<ASTOpParameter> op = new ASTOpParameter();
-							op->type = OP_TYPE::BO_PARAMETER;
+							op->type = EOpType::BO_PARAMETER;
 
-							op->parameter.m_name = pChildNode->GetName();
+							op->parameter.Name = pChildNode->GetName();
 							const TCHAR* CStr = ToCStr(pChildNode->GetUid());
-							op->parameter.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-							op->parameter.m_type = EParameterType::Bool;
-							op->parameter.m_defaultValue.Set<FParamBoolType>(false);
+							op->parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+							op->parameter.Type = EParameterType::Bool;
+							op->parameter.DefaultValue.Set<FParamBoolType>(false);
 
 							ParameterNodes.Add(pChildNode, op);
 
@@ -693,15 +693,15 @@ namespace mu
                     {
                         // Add the option to the enumeration parameter
                         FParameterDesc::FIntValueDesc value;
-                        value.m_value = (int16)t;
-                        value.m_name = pChildNode->GetName();
-                        enumOp->parameter.m_possibleValues.Add( value );
+                        value.Value = (int16)t;
+                        value.Name = pChildNode->GetName();
+                        enumOp->parameter.PossibleValues.Add( value );
 
                         check(enumOp);
 
                         // Create a comparison operation as the boolean parameter for the child
                         Ptr<ASTOpFixed> op = new ASTOpFixed();
-                        op->op.type = OP_TYPE::BO_EQUAL_INT_CONST;
+                        op->op.type = EOpType::BO_EQUAL_INT_CONST;
                         op->SetChild( op->op.args.BoolEqualScalarConst.value, enumOp);
                         op->op.args.BoolEqualScalarConst.constant = (int16_t)t;
 
@@ -717,7 +717,7 @@ namespace mu
                 if (CurrentCondition.Last().ObjectCondition)
                 {
                     Ptr<ASTOpFixed> op = new ASTOpFixed();
-                    op->op.type = OP_TYPE::BO_AND;
+                    op->op.type = EOpType::BO_AND;
                     op->SetChild( op->op.args.BoolBinary.a,CurrentCondition.Last().ObjectCondition);
                     op->SetChild( op->op.args.BoolBinary.b,paramOp);
                     paramOp = op;

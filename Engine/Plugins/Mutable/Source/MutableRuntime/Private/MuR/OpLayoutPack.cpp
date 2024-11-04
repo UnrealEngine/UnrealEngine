@@ -385,7 +385,7 @@ namespace mu
 	}
 
 
-    void LayoutPack3( Layout* pResult, const Layout* pSourceLayout )
+    void LayoutPack3( FLayout* pResult, const FLayout* pSourceLayout )
     {
 		MUTABLE_CPUPROFILER_SCOPE(MeshLayoutPack3);
 

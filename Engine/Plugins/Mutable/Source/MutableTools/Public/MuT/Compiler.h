@@ -14,12 +14,7 @@ namespace mu
 {
     // Forward declarations
     class Compiler;
-    typedef Ptr<Compiler> CompilerPtr;
-    typedef Ptr<const Compiler> CompilerPtrConst;
-
-    class Model;
-    using ModelPtr=Ptr<Model>;
-    using ModelPtrConst=Ptr<const Model>;
+    class FModel;
 
     class Transform;
     using TransformPtr=Ptr<Transform>;
@@ -32,7 +27,7 @@ namespace mu
     class Node;
     class NodeTransformedObject;
 
-	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<Ptr<Image>>, bool)> FReferencedResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedResourceFunc;
 
     //! \brief Options used to compile the models with a compiler.
     class MUTABLETOOLS_API CompilerOptions : public RefCounted
@@ -65,7 +60,7 @@ namespace mu
         void SetUseDiskCache( bool bEnabled );
 
 		//! Set the quality for the image compression algorithms. The level value is used internally
-		//! with System::SetImagecompressionQuality
+		//! with FSystem::SetImagecompressionQuality
 		void SetImageCompressionQuality(int32 Quality);
 
 		/** Set the image tiling strategy :
@@ -138,61 +133,20 @@ namespace mu
 		bool bOnlyFirstLOD = false;
 		ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
 
-        void Serialise( OutputArchive& arch ) const
+        void Serialise( FOutputArchive& arch ) const
         {
-            const int32_t ver = 4;
-            arch << ver;
-
 			arch << FirstLOD;
 			arch << bOnlyFirstLOD;
             arch << TextureCompressionStrategy;
 			arch << NumExtraLODsToBuildAfterFirstLOD;
         }
 
-
-        void Unserialise( InputArchive& arch )
+        void Unserialise( FInputArchive& arch )
         {
-            int32_t ver = 0;
-            arch >> ver;
-			check(ver <= 4);
-
-			if (ver >= 2)
-			{
-				arch >> FirstLOD;
-			}
-			else
-			{
-				FirstLOD = 0;
-			}
-
+			arch >> FirstLOD;
             arch >> bOnlyFirstLOD;
-
-			if (ver >= 4)
-			{
-				arch >> TextureCompressionStrategy;
-			}
-			else
-			{
-				bool bAvoidRuntimeCompression;
-				arch >> bAvoidRuntimeCompression;
-				TextureCompressionStrategy = bAvoidRuntimeCompression ? ETextureCompressionStrategy::DontCompressRuntime : ETextureCompressionStrategy::None;
-			}
-
-			if (ver == 3)
-			{
-				int32 OldNumExtraLODsToBuildAfterFirstLOD;
-				arch >> OldNumExtraLODsToBuildAfterFirstLOD;
-				NumExtraLODsToBuildAfterFirstLOD = OldNumExtraLODsToBuildAfterFirstLOD;
-			}
-			else if (ver >= 4)
-			{
-				arch >> NumExtraLODsToBuildAfterFirstLOD;
-			}
-			else
-			{
-				NumExtraLODsToBuildAfterFirstLOD = 0;
-			}
-
+			arch >> TextureCompressionStrategy;
+			arch >> NumExtraLODsToBuildAfterFirstLOD;
 		}
     };
 
@@ -222,7 +176,7 @@ namespace mu
         Compiler( Ptr<CompilerOptions> Options=nullptr );
 
         //! Compile the expression into a run-time model.
-		TSharedPtr<Model> Compile( const Ptr<Node>& pNode );
+		TSharedPtr<FModel> Compile( const Ptr<Node>& pNode );
 
         //! Return the log of messages of all the compile operations executed so far.
         ErrorLogPtrConst GetLog() const;

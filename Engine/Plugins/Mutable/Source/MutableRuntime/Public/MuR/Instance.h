@@ -11,18 +11,12 @@
 
 namespace mu
 {
-	class Instance;
 
-	typedef Ptr<Instance> InstancePtr;
-	typedef Ptr<const Instance> InstancePtrConst;
-
-
-    //! \brief A customised object created from a model and a set of parameter values.
-    //!
-    //! It corresponds to an "engine object" but the contents of its data depends on the Model, and
-    //! it may contain any number of LODs, components, surfaces, meshes and images, even none.
-	//! \ingroup runtime
-	class MUTABLERUNTIME_API Instance : public Resource
+    /** A customised object created from a model and a set of parameter values.
+    * It corresponds to an "engine object" but the contents of its data depends on the Model, and
+    * it may contain any number of LODs, components, surfaces, meshes and images, even none.
+	*/
+	class MUTABLERUNTIME_API FInstance : public FResource
 	{
 	public:
 
@@ -30,25 +24,28 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		Instance();
+		FInstance();
 
         //! Clone this instance
-        Ptr<Instance> Clone() const;
+		TSharedPtr<FInstance> Clone() const;
 
 		// Resource interface
 		int32 GetDataSize() const override;
+
+		/** */
+		~FInstance();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
         //! Type for the instance unique identifiers.
-        typedef uint32 ID;
+        typedef uint32 FID;
 
         //! Get a unique identifier for this instance. It doesn't change during the entire
         //! lifecycle of each instance. This identifier can be used in the System methods to update
         //! or release the instance.
-        Instance::ID GetId() const;
+        FInstance::FID GetId() const;
 
 		//! Get the number of components of this instance.
 		int32 GetComponentCount() const;
@@ -193,7 +190,7 @@ namespace mu
 		//! \param Index Index of the ExtensionData to fetch
 		//! \param OutExtensionData Receives the ExtensionData
 		//! \param OutName Receives the name associated with the ExtensionData. Guaranteed to be a valid string of non-zero length.
-		void GetExtensionData(int32 Index, Ptr<const class ExtensionData>& OutExtensionData, FName& OutName) const;
+		void GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
 
         //-----------------------------------------------------------------------------------------
 		// Interface pattern
@@ -201,11 +198,6 @@ namespace mu
 		class Private;
 
 		Private* GetPrivate() const;
-
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~Instance();
 
 	private:
 

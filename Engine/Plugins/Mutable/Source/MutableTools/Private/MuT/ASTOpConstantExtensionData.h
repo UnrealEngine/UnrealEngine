@@ -11,29 +11,27 @@
 
 namespace mu
 {
-struct FProgram;
 
+	struct FProgram;
 
-//---------------------------------------------------------------------------------------------
-//! A constant ExtensionData
-//---------------------------------------------------------------------------------------------
-class ASTOpConstantExtensionData final : public ASTOp
-{
-public:
+	/** A constant ExtensionData. */
+	class ASTOpConstantExtensionData final : public ASTOp
+	{
+	public:
 
-	//!
-	ExtensionDataPtrConst Value;
+		//!
+		TSharedPtr<const FExtensionData> Value;
 
-public:
+	public:
 
-	// ASTOp interface
-	OP_TYPE GetOpType() const override { return OP_TYPE::ED_CONSTANT; }
-	void ForEachChild(const TFunctionRef<void(ASTChild&)>) override {}
-	bool IsEqual(const ASTOp& OtherUntyped) const override;
-	Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
-	uint64 Hash() const override;
-	void Link(FProgram& Program, FLinkerOptions*) override;
-};
+		// ASTOp interface
+		EOpType GetOpType() const override { return EOpType::ED_CONSTANT; }
+		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override {}
+		bool IsEqual(const ASTOp& OtherUntyped) const override;
+		Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
+		uint64 Hash() const override;
+		void Link(FProgram& Program, FLinkerOptions*) override;
+	};
 
 
 }

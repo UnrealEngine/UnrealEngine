@@ -13,7 +13,7 @@ namespace mu
 {
 
 	// Forward definitions
-	class Mesh;
+	class FMesh;
 	class NodeMesh;
 	typedef Ptr<NodeMesh> NodeMeshPtr;
 	typedef Ptr<const NodeMesh> NodeMeshPtrConst;
@@ -66,7 +66,7 @@ namespace mu
 
 	/** Create a map from vertices into vertices, collapsing vertices that have the same position.
 	*/
-	extern void MeshCreateCollapsedVertexMap(const mu::Mesh* Mesh, TArray<int32>& CollapsedVertices);
+	extern void MeshCreateCollapsedVertexMap(const mu::FMesh* Mesh, TArray<int32>& CollapsedVertices);
 
 }
 

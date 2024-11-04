@@ -14,80 +14,67 @@ namespace mu {
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FLayoutBlock);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FLayoutBlock);
 
-	//---------------------------------------------------------------------------------------------
-	Layout::Layout()
+
+	void FLayout::Serialise( const FLayout* In, FOutputArchive& Arch )
 	{
+		Arch << *In;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::Serialise( const Layout* p, OutputArchive& arch )
-	{
-		arch << *p;
-	}
-
-
-	//---------------------------------------------------------------------------------------------
-	Ptr<Layout> Layout::StaticUnserialise( InputArchive& arch )
+	TSharedPtr<FLayout> FLayout::StaticUnserialise( FInputArchive& Arch )
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		Ptr<Layout> pResult = new Layout();
-		arch >> *pResult;
-		return pResult;
+		TSharedPtr<FLayout> Result = MakeShared<FLayout>();
+		Arch >> *Result;
+		return Result;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	Ptr<Layout> Layout::Clone() const
+	TSharedPtr<FLayout> FLayout::Clone() const
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		Ptr<Layout> pResult = new Layout();
-		pResult->Size = Size;
-		pResult->MaxSize = MaxSize;
-		pResult->Blocks = Blocks;
-		pResult->Strategy = Strategy;
-		pResult->ReductionMethod = ReductionMethod;
-		return pResult;
+		TSharedPtr<FLayout> Result = MakeShared<FLayout>();
+		Result->Size = Size;
+		Result->MaxSize = MaxSize;
+		Result->Blocks = Blocks;
+		Result->Strategy = Strategy;
+		Result->ReductionMethod = ReductionMethod;
+		return Result;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	bool Layout::operator==( const Layout& o ) const
+	bool FLayout::operator==( const FLayout& Other ) const
 	{
-		return (Size == o.Size) &&
-			(MaxSize == o.MaxSize) &&
-			(Blocks == o.Blocks) &&
-			(Strategy == o.Strategy) &&
+		return (Size == Other.Size) &&
+			(MaxSize == Other.MaxSize) &&
+			(Blocks == Other.Blocks) &&
+			(Strategy == Other.Strategy) &&
 			// maybe this is not needed
-			(ReductionMethod==o.ReductionMethod);
+			(ReductionMethod == Other.ReductionMethod);
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	int32 Layout::GetDataSize() const
+	int32 FLayout::GetDataSize() const
 	{
-		return sizeof(Layout) + Blocks.GetAllocatedSize();
+		return sizeof(FLayout) + Blocks.GetAllocatedSize();
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	FIntPoint Layout::GetGridSize() const
+	FIntPoint FLayout::GetGridSize() const
 	{
 		return FIntPoint(Size[0], Size[1]);
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::SetGridSize( int32 sizeX, int32 sizeY )
+	void FLayout::SetGridSize( int32 SizeX, int32 SizeY )
 	{
-		check( sizeX>=0 && sizeY>=0 );
-		Size[0] = (uint16)sizeX;
-		Size[1] = (uint16)sizeY;
+		check( SizeX>=0 && SizeY>=0 );
+		Size[0] = (uint16)SizeX;
+		Size[1] = (uint16)SizeY;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::GetMaxGridSize(int32* SizeX, int32* SizeY) const
+	void FLayout::GetMaxGridSize(int32* SizeX, int32* SizeY) const
 	{
 		check(SizeX && SizeY);
 
@@ -99,47 +86,41 @@ namespace mu {
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::SetMaxGridSize(int32 sizeX, int32 sizeY)
+	void FLayout::SetMaxGridSize(int32 SizeX, int32 SizeY)
 	{
-		check(sizeX >= 0 && sizeY >= 0);
-		MaxSize[0] = (uint16)sizeX;
-		MaxSize[1] = (uint16)sizeY;
+		check(SizeX >= 0 && SizeY >= 0);
+		MaxSize[0] = (uint16)SizeX;
+		MaxSize[1] = (uint16)SizeY;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	int32 Layout::GetBlockCount() const
+	int32 FLayout::GetBlockCount() const
 	{
 		return Blocks.Num();
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::SetBlockCount( int32 n )
+	void FLayout::SetBlockCount( int32 Count )
 	{
-		check( n>=0 );
+		check(Count >=0 );
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		Blocks.SetNum( n );
+		Blocks.SetNum(Count);
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::SetLayoutPackingStrategy(EPackStrategy InStrategy)
+	void FLayout::SetLayoutPackingStrategy(EPackStrategy InStrategy)
 	{
 		Strategy = InStrategy;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	EPackStrategy Layout::GetLayoutPackingStrategy() const
+	EPackStrategy FLayout::GetLayoutPackingStrategy() const
 	{
 		return Strategy;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void Layout::Serialise(OutputArchive& arch) const
+	void FLayout::Serialise(FOutputArchive& arch) const
 	{
 		arch << Size;
 		arch << Blocks;
@@ -150,8 +131,7 @@ namespace mu {
 	}
 
 	
-	//---------------------------------------------------------------------------------------------
-	void Layout::Unserialise(InputArchive& arch)
+	void FLayout::Unserialise(FInputArchive& arch)
 	{
 		arch >> Size;
 		arch >> Blocks;
@@ -166,16 +146,15 @@ namespace mu {
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	bool Layout::IsSimilar(const Layout& o) const
+	bool FLayout::IsSimilar(const FLayout& Other) const
 	{
-		if (Size != o.Size || MaxSize != o.MaxSize ||
-			Blocks.Num() != o.Blocks.Num() || Strategy != o.Strategy)
+		if (Size != Other.Size || MaxSize != Other.MaxSize ||
+			Blocks.Num() != Other.Blocks.Num() || Strategy != Other.Strategy)
 			return false;
 
 		for (int32 i = 0; i < Blocks.Num(); ++i)
 		{
-			if (!Blocks[i].IsSimilar(o.Blocks[i])) return false;
+			if (!Blocks[i].IsSimilar(Other.Blocks[i])) return false;
 		}
 
 		return true;
@@ -183,8 +162,7 @@ namespace mu {
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	int32 Layout::FindBlock(uint64 Id) const
+	int32 FLayout::FindBlock(uint64 Id) const
 	{
 		for (int32 i = 0; i < Blocks.Num(); ++i)
 		{
@@ -198,8 +176,7 @@ namespace mu {
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	bool Layout::IsSingleBlockAndFull() const
+	bool FLayout::IsSingleBlockAndFull() const
 	{
 		if (Blocks.Num() == 1
 			&& Blocks[0].Min == FIntVector2(0, 0)
@@ -209,7 +186,6 @@ namespace mu {
 		}
 		return false;
 	}
-
 
 }
 

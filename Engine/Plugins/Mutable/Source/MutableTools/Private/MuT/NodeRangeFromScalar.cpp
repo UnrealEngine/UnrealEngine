@@ -45,14 +45,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
     const FString& NodeRangeFromScalar::GetName() const
 	{
-        return m_pD->m_name;
+        return m_pD->Name;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
     void NodeRangeFromScalar::SetName( const FString& strName )
 	{
-        m_pD->m_name = strName;
+        m_pD->Name = strName;
 	}
 
 }

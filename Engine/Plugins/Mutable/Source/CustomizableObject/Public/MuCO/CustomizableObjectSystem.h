@@ -251,26 +251,26 @@ public:
 	void SetImagePixelFormatOverride(const mu::FImageOperator::FImagePixelFormatFunc&);
 #endif
 
-	/** [Texture Parameters] Get a list of all the possible values for external texture parameters according to the various providers registered with RegisterImageProvider. */
+	/** [Texture FParameters] Get a list of all the possible values for external texture parameters according to the various providers registered with RegisterImageProvider. */
 	TArray<FCustomizableObjectExternalTexture> GetTextureParameterValues();
 
-	/** [Texture Parameters] Add a new image provider to the CustomizableObject System. This will be queried for when an external image ID is provided to mutable in an Texture Parameter node. */
+	/** [Texture FParameters] Add a new image provider to the CustomizableObject System. This will be queried for when an external image ID is provided to mutable in an Texture Parameter node. */
 	void RegisterImageProvider(UCustomizableSystemImageProvider* Provider);
 
-	/** [Texture Parameters] Remove a previously registered provider. */
+	/** [Texture FParameters] Remove a previously registered provider. */
 	void UnregisterImageProvider(UCustomizableSystemImageProvider* Provider);
 
-	/** [Texture Parameters] Interface to actually cache Images in the Mutable system and make them available at run-time.
+	/** [Texture FParameters] Interface to actually cache Images in the Mutable system and make them available at run-time.
 		Any cached image has to be registered by an Image provider before caching it.
 		Have in mind that once an image has been cached, it will spend memory according to its size, except in the case
 		of images of type UCustomizableSystemImageProvider::ValueType::Unreal_Deferred, where only a very small amount of
 		memory is used and the real texel data is loaded when needed during an update and then immediately discarded */
 
-	/** [Texture Parameters] Cache an image which has to have been previously registered by an Image provider with the parameter id. */
+	/** [Texture FParameters] Cache an image which has to have been previously registered by an Image provider with the parameter id. */
 	void CacheImage(FName ImageId);
-	/** [Texture Parameters] Remove an image from the cache. */
+	/** [Texture FParameters] Remove an image from the cache. */
 	void UnCacheImage(FName ImageId);
-	/** [Texture Parameters] Remove all images from the cache. */
+	/** [Texture FParameters] Remove all images from the cache. */
 	void ClearImageCache();
 
 	// Show a warning on-screen and via a notification (if in Editor) and log an error when a CustomizableObject is

@@ -20,11 +20,11 @@ namespace mu
 
 		static FNodeType s_type;
 
-		float m_defaultValue = 0.0f;
-		FString m_name;
-		FString m_uid;
+		float DefaultValue = 0.0f;
+		FString Name;
+		FString UID;
 
-		TArray<Ptr<NodeRange>> m_ranges;
+		TArray<Ptr<NodeRange>> Ranges;
 	};
 
 }

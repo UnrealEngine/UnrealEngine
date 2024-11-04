@@ -20,7 +20,7 @@ namespace mu
 	public:
 
 		/** */
-		Ptr<ResourceProxy<Image>> Proxy;
+		Ptr<TResourceProxy<FImage>> Proxy;
 		
 		/** */
 		FSourceDataDescriptor SourceDataDescriptor;
@@ -39,10 +39,10 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
         //! Set the image to be output by this node
-        void SetValue( const Image* );
+        void SetValue(TSharedPtr<const FImage>);
 
         //! Set the image proxy that will provide the image for this node when necessary
-        void SetValue( Ptr<ResourceProxy<Image>> pImage );
+        void SetValue( Ptr<TResourceProxy<FImage>> );
 
 	protected:
 

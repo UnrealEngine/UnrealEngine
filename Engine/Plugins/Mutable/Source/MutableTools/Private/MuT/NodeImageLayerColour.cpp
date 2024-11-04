@@ -67,14 +67,14 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	EBlendType NodeImageLayerColour::GetBlendType() const
 	{
-		return m_pD->m_type;
+		return m_pD->Type;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeImageLayerColour::SetBlendType(EBlendType t)
 	{
-		m_pD->m_type = t;
+		m_pD->Type = t;
 	}
 
 }

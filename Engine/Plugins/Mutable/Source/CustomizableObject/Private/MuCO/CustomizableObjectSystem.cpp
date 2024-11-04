@@ -169,7 +169,7 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	
 	check(MutableSystem);
 	
-	InInstance.GetCustomizableObject()->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor.GetState(), Parameters.get());
+	InInstance.GetCustomizableObject()->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor.GetState(), Parameters.Get());
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	System->GetPrivate()->CacheTextureParameters(CapturedDescriptor.GetTextureParameters());
@@ -433,7 +433,7 @@ void FMutablePendingInstanceWork::AddDiscard(const FMutablePendingInstanceDiscar
 }
 
 
-void FMutablePendingInstanceWork::AddIDRelease(mu::Instance::ID IDToRelease)
+void FMutablePendingInstanceWork::AddIDRelease(mu::FInstance::FID IDToRelease)
 {
 	PendingIDsToRelease.Add(IDToRelease);
 }
@@ -534,12 +534,11 @@ void UCustomizableObjectSystem::InitSystem()
 	Private->LastWorkingMemoryBytes = CVarWorkingMemoryKB->GetInt() * 1024;
 	Private->LastGeneratedResourceCacheSize = CVarGeneratedResourcesCacheSize.GetValueOnGameThread();
 
-	const mu::Ptr<mu::Settings> pSettings = new mu::Settings;
-	check(pSettings);
-	pSettings->SetProfile(false);
-	pSettings->SetWorkingMemoryBytes(Private->LastWorkingMemoryBytes);
+	mu::FSettings Settings;
+	Settings.SetProfile(false);
+	Settings.SetWorkingMemoryBytes(Private->LastWorkingMemoryBytes);
 	Private->ExtensionDataStreamer = MakeShared<FUnrealExtensionDataStreamer>(Private);
-	Private->MutableSystem = new mu::System(pSettings, Private->ExtensionDataStreamer);
+	Private->MutableSystem = MakeShared<mu::FSystem>(Settings, Private->ExtensionDataStreamer);
 	check(Private->MutableSystem);
 
 	Private->Streamer = MakeShared<FUnrealMutableModelBulkReader>();
@@ -821,7 +820,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 			if (SystemPrivate)
 			{
-				// Cache new Texture Parameters
+				// Cache new Texture FParameters
 				SystemPrivate->CacheTextureParameters(PrivateInstance->CommittedDescriptor.GetTextureParameters());
 			}
 			
@@ -1323,7 +1322,7 @@ void UCustomizableObjectSystemPrivate::InitDiscardResourcesSkeletalMesh(UCustomi
 }
 
 
-void UCustomizableObjectSystemPrivate::InitInstanceIDRelease(mu::Instance::ID IDToRelease)
+void UCustomizableObjectSystemPrivate::InitInstanceIDRelease(mu::FInstance::FID IDToRelease)
 {
 	check(IsInGameThread());
 
@@ -1660,7 +1659,7 @@ namespace impl
 		check(SystemPrivate->Streamer != nullptr);
 		SystemPrivate->Streamer->PrepareStreamingForObject(Operation->Instance->GetCustomizableObject());			
 
-		const mu::Ptr<mu::System> MutableSystem = SystemPrivate->MutableSystem;
+		const TSharedPtr<mu::FSystem> MutableSystem = SystemPrivate->MutableSystem;
 		
 		if (Operation->bLiveUpdateMode)
 		{
@@ -1685,7 +1684,7 @@ namespace impl
 			UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] "), Operation->InstanceID);
 		}
 
-		Operation->MutableInstance = MutableSystem->BeginUpdate(Operation->InstanceID, Operation->Parameters, Operation->GetCapturedDescriptor().GetState(), mu::System::AllLODs);
+		Operation->MutableInstance = MutableSystem->BeginUpdate(Operation->InstanceID, Operation->Parameters, Operation->GetCapturedDescriptor().GetState(), mu::FSystem::AllLODs);
 		Operation->NumInstanceComponents = Operation->MutableInstance->GetComponentCount();
 	}
 
@@ -1757,7 +1756,7 @@ namespace impl
 				const FInstanceUpdateData::FImage& Image = OperationData->InstanceUpdateData.Images[Surface.FirstImage+ImageIndex];
 
 				const FName KeyName = Image.Name;
-				mu::ImagePtrConst MutableImage = Image.Image;
+				TSharedPtr<const mu::FImage> MutableImage = Image.Image;
 
 				// If the image is null, it must be in the cache (or repeated in this instance), and we don't need to do anything here.
 				if (MutableImage)
@@ -1798,7 +1797,7 @@ namespace impl
 			{
 				FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD+LODIndex];
 
-				mu::Ptr<const mu::Mesh> Mesh = LOD.Mesh;
+				TSharedPtr<const mu::FMesh> Mesh = LOD.Mesh;
 				if (!Mesh || Mesh->IsReference())
 				{
 					continue;
@@ -2102,10 +2101,10 @@ namespace impl
 			OperationData->RelevantParametersInProgress.Reset();
 		}
 
-		// Copy ExtensionData Object node input from the Instance to the InstanceUpdateData
+		// Copy FExtensionData Object node input from the Instance to the InstanceUpdateData
 		for (int32 ExtensionDataIndex = 0; ExtensionDataIndex < OperationData->MutableInstance->GetExtensionDataCount(); ExtensionDataIndex++)
 		{
-			mu::Ptr<const mu::ExtensionData> ExtensionData;
+			TSharedPtr<const mu::FExtensionData> ExtensionData;
 			FName Name;
 			OperationData->MutableInstance->GetExtensionData(ExtensionDataIndex, ExtensionData, Name);
 
@@ -2129,7 +2128,7 @@ namespace impl
 		double StartTime,
 		const TSharedRef<TArray<FGetImageData>>& GetImagesData,
 		int32 GetImageIndex,
-		UE::Tasks::TTask<mu::Ptr<const mu::Image>> GetImageTask)
+		UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMeshes_GetImage_Post)
 
@@ -2178,7 +2177,7 @@ namespace impl
 
 		const FGetImageData& ImageData = (*GetImagesData)[GetImageIndex];
 		
-		UE::Tasks::TTask<mu::Ptr<const mu::Image>> GetImageTask = OperationData->MutableSystem->GetImage(OperationData->InstanceID, ImageData.ImageID, 0, 0);
+		UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(OperationData->InstanceID, ImageData.ImageID, 0, 0);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_Mutable_GetMeshes_GetImage_Post"), [=]()
 		{
@@ -2200,7 +2199,7 @@ namespace impl
 		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
 		const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
 
-		const mu::Instance* MutableInstance = OperationData->MutableInstance.get();
+		const mu::FInstance* MutableInstance = OperationData->MutableInstance.Get();
 
 		TArray<int32> SurfacesSharedId;
 
@@ -2390,7 +2389,7 @@ namespace impl
 		double StartTime,
 		const TSharedRef<TArray<FGetMeshData>>& GetMeshesData,
 		int32 GetMeshIndex,
-		UE::Tasks::TTask<mu::Ptr<const mu::Mesh>> GetMeshTask)
+		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_MutableGetMeshes_GetMesh_Post)
 
@@ -2440,7 +2439,7 @@ namespace impl
 		}
 		
 		const FGetMeshData& MeshData = (*GetMeshesData)[GetMeshIndex];
-		UE::Tasks::TTask<mu::Ptr<const mu::Mesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(OperationData->InstanceID, MeshData.MeshID);
+		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(OperationData->InstanceID, MeshData.MeshID);
 		
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]()
 		{
@@ -2485,7 +2484,7 @@ namespace impl
 			}
 
 			// Main instance generation step
-			const mu::Instance* Instance = OperationData->MutableInstance.get(); // TODO GMTFuture remove
+			const mu::FInstance* Instance = OperationData->MutableInstance.Get(); // TODO GMTFuture remove
 			if (!Instance)
 			{
 				UE_LOG(LogMutable, Warning, TEXT("An Instace update has failed."));
@@ -2605,7 +2604,7 @@ namespace impl
     	double StartTime,
     	const TSharedPtr<TArray<mu::FResourceID>>& ImagesInThisInstance,
     	int32 ImageIndex,
-    	UE::Tasks::TTask<mu::Ptr<const mu::Image>> GetImageTask,
+    	UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask,
     	int32 MipSizeX,
 		int32 MipSizeY,
 		int32 FullLODContent,
@@ -2625,7 +2624,7 @@ namespace impl
 		{
 			// Generate a correctly-sized but empty image instead, to avoid crashes.
 			UE_LOG(LogMutable, Warning, TEXT("Mutable generated a wrongly-sized image %llu."), Image.ImageID);
-			Image.Image = new mu::Image(MipSizeX, MipSizeY, FullLODContent - MipsToSkip, Image.Image->GetFormat(), mu::EInitializationType::Black);
+			Image.Image = MakeShared<mu::FImage>(MipSizeX, MipSizeY, FullLODContent - MipsToSkip, Image.Image->GetFormat(), mu::EInitializationType::Black);
 		}
 
 		// We need one mip or the complete chain. Otherwise there was a bug.
@@ -2643,7 +2642,7 @@ namespace impl
 			UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image %llu."), Image.ImageID);
 
 			// Force the right number of mips. The missing data will be black.
-			const mu::Ptr<mu::Image> NewImage = new mu::Image(Image.Image->GetSizeX(), Image.Image->GetSizeY(), FullMipCount, Image.Image->GetFormat(), mu::EInitializationType::Black);
+			const TSharedPtr<mu::FImage> NewImage = MakeShared<mu::FImage>(Image.Image->GetSizeX(), Image.Image->GetSizeY(), FullMipCount, Image.Image->GetFormat(), mu::EInitializationType::Black);
 			check(NewImage);	
 			// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
 			check(!NewImage->DataStorage.IsEmpty());
@@ -2725,14 +2724,14 @@ namespace impl
 		const int32 MipSizeY = FMath::Max(Image.FullImageSizeY >> MipsToSkip, 1);
 		if (MipsToSkip > 0 && CustomizableObjectSystemPrivateData->EnableSkipGenerateResidentMips != 0 && OperationData->LowPriorityTextures.Find(Image.Name.ToString()) != INDEX_NONE)
 		{
-			mu::Ptr<const mu::Image> NewImage = new mu::Image(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, ImageDesc.m_format, mu::EInitializationType::Black);
+			TSharedPtr<const mu::FImage> NewImage = MakeShared<mu::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, ImageDesc.m_format, mu::EInitializationType::Black);
 
-			UE::Tasks::TTask<mu::Ptr<const mu::Image>> DummyTask = UE::Tasks::MakeCompletedTask<mu::Ptr<const mu::Image>>(NewImage);
+			UE::Tasks::TTask<TSharedPtr<const mu::FImage>> DummyTask = UE::Tasks::MakeCompletedTask<TSharedPtr<const mu::FImage>>(NewImage);
 			Task_Mutable_GetImages_GetImage_Post(OperationData, StartTime, ImagesInThisInstance, ImageIndex, DummyTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip);
 		}
 		else
 		{
-			const UE::Tasks::TTask<mu::Ptr<const mu::Image>> GetImageTask = OperationData->MutableSystem->GetImage(OperationData->InstanceID, Image.ImageID, Image.BaseMip + MipsToSkip, Image.BaseLOD);
+			const UE::Tasks::TTask<TSharedPtr<const mu::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(OperationData->InstanceID, Image.ImageID, Image.BaseMip + MipsToSkip, Image.BaseLOD);
 			
 			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_Mutable_GetImages_GetImage_Post"), [=]()
 			{
@@ -2794,7 +2793,7 @@ namespace impl
 
 
 	// This runs in a worker thread.
-	void Task_Mutable_ReleaseInstance(mu::Instance::ID InstanceID, mu::Ptr<mu::System> MutableSystem, bool bLiveUpdateMode)
+	void Task_Mutable_ReleaseInstance(mu::FInstance::FID InstanceID, TSharedPtr<mu::FSystem> MutableSystem, bool bLiveUpdateMode)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_ReleaseInstance)
 
@@ -2822,7 +2821,7 @@ namespace impl
 
 
 	// This runs in a worker thread.
-	void Task_Mutable_ReleaseInstanceID(const mu::Instance::ID InstanceID, const mu::Ptr<mu::System>& MutableSystem)
+	void Task_Mutable_ReleaseInstanceID(const mu::FInstance::FID InstanceID, const TSharedPtr<mu::FSystem>& MutableSystem)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_ReleaseInstanceID)
 
@@ -2977,7 +2976,7 @@ namespace impl
 		// Next Task: Release Mutable. We need this regardless if we cancel or not
 		//-------------------------------------------------------------		
 		{
-			const mu::Ptr<mu::System> MutableSystem = CustomizableObjectSystemPrivateData->MutableSystem;
+			const TSharedPtr<mu::FSystem> MutableSystem = CustomizableObjectSystemPrivateData->MutableSystem;
 			CustomizableObjectSystemPrivateData->MutableTaskGraph.AddMutableThreadTask(
 				TEXT("Task_Mutable_ReleaseInstance"),
 				[InstanceID = OperationData->InstanceID, MutableSystem, bLiveUpdateMode = OperationData->bLiveUpdateMode]()
@@ -3105,7 +3104,7 @@ namespace impl
 		// guaranteed that the next CO program hasn't started yet, we need to call ClearActiveObject
 		// and CancelPendingLoads on SystemPrivateData->ExtensionDataStreamer.
 		//
-		// ExtensionDataStreamer->AreAnyLoadsPending should return false if the program succeeded.
+		// FExtensionDataStreamer->AreAnyLoadsPending should return false if the program succeeded.
 		//
 		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
 		// its own loads on exit (maybe it should?)
@@ -3167,14 +3166,14 @@ namespace impl
 
 
 	/** Enqueue the release ID operation in the Mutable queue */
-	void Task_Game_ReleaseInstanceID(const mu::Instance::ID IDToRelease)
+	void Task_Game_ReleaseInstanceID(const mu::FInstance::FID IDToRelease)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_ReleaseInstanceID)
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
 		UCustomizableObjectSystemPrivate* SystemPrivateData = System->GetPrivate();
 
-		const mu::Ptr<mu::System> MutableSystem = SystemPrivateData->MutableSystem;
+		const TSharedPtr<mu::FSystem> MutableSystem = SystemPrivateData->MutableSystem;
 
 		// Task: Release Instance ID
 		//-------------------------------------------------------------
@@ -3341,7 +3340,7 @@ namespace impl
 			bCancel = true;
 		}
 
-		mu::Ptr<const mu::Parameters> Parameters = Operation->Parameters;
+		TSharedPtr<const mu::FParameters> Parameters = Operation->Parameters;
 		if (!Parameters)
 		{
 			bCancel = true;

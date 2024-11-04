@@ -78,16 +78,16 @@ namespace mu
 
 	struct NamedExtensionData
 	{
-		Ptr<const ExtensionData> Data;
+		TSharedPtr<const FExtensionData> Data;
 		FName Name;
 	};
 
-	class Instance::Private
+	class FInstance::Private
 	{
 	public:
 
         //!
-        Instance::ID Id = 0;
+        FInstance::FID Id = 0;
 
 		//!
 		TArray<FInstanceComponent,TInlineAllocator<4>> Components;
@@ -106,6 +106,6 @@ namespace mu
         int32 AddString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 		
 		// Data must be non-null
-		void AddExtensionData(const Ptr<const class ExtensionData>& Data, FName Name);
+		void AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name);
     };
 }

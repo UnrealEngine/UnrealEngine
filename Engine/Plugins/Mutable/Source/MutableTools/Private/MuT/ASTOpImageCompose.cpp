@@ -59,7 +59,7 @@ bool ASTOpImageCompose::IsEqual(const ASTOp& otherUntyped) const
 //-------------------------------------------------------------------------------------------------
 uint64 ASTOpImageCompose::Hash() const
 {
-	uint64 res = std::hash<OP_TYPE>()(OP_TYPE::IM_COMPOSE);
+	uint64 res = std::hash<EOpType>()(EOpType::IM_COMPOSE);
     hash_combine( res, Layout.child().get() );
 	hash_combine(res, Base.child().get());
 	hash_combine(res, BlockImage.child().get());
@@ -107,10 +107,10 @@ void ASTOpImageCompose::Link( FProgram& program, FLinkerOptions*)
 		if (Mask) args.mask = Mask->linkedAddress;
         args.BlockId = BlockId;
 
-        linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-        program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-        AppendCode(program.m_byteCode,OP_TYPE::IM_COMPOSE);
-        AppendCode(program.m_byteCode,args);
+        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+        program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+        AppendCode(program.ByteCode,EOpType::IM_COMPOSE);
+        AppendCode(program.ByteCode,args);
     }
 
 }
@@ -235,14 +235,14 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 	mu::Ptr<ASTOp> layoutAt = Layout.child();
 	if (layoutAt
 		&&
-		layoutAt->GetOpType() == OP_TYPE::LA_CONSTANT
+		layoutAt->GetOpType() == EOpType::LA_CONSTANT
 		&&
 		baseAt
 		&&
 		blockAt)
 	{
 		const ASTOpConstantResource* typedLayout = static_cast<const ASTOpConstantResource*>(layoutAt.get());
-		mu::Ptr<const mu::Layout> pLayout = static_cast<const mu::Layout*>(typedLayout->GetValue().get());
+		const mu::FLayout* pLayout = static_cast<const mu::FLayout*>(typedLayout->GetValue().Get());
 
 		// Constant single-block full layout?
 		if (pLayout->GetBlockCount() == 1
@@ -280,7 +280,7 @@ mu::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FModelOptimizationOptio
 				baseDesc.m_size[1] != 0)
 			{
 				mu::Ptr<ASTOpFixed> resize = new ASTOpFixed;
-				resize->op.type = OP_TYPE::IM_RESIZE;
+				resize->op.type = EOpType::IM_RESIZE;
 				resize->op.args.ImageResize.size[0] = baseDesc.m_size[0];
 				resize->op.args.ImageResize.size[1] = baseDesc.m_size[1];
 				resize->SetChild(resize->op.args.ImageResize.source, at);

@@ -44,30 +44,30 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	void NodeImageSwitch::SetOptionCount( int t )
 	{
-		m_pD->m_options.SetNum(t);
+		m_pD->Options.SetNum(t);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	int NodeImageSwitch::GetOptionCount() const 
 	{
-		return int(m_pD->m_options.Num());
+		return int(m_pD->Options.Num());
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	NodeImagePtr NodeImageSwitch::GetOption( int t ) const
 	{
-		check( t>=0 && t<(int)m_pD->m_options.Num() );
-		return m_pD->m_options[t].get();
+		check( t>=0 && t<(int)m_pD->Options.Num() );
+		return m_pD->Options[t].get();
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void NodeImageSwitch::SetOption( int t, NodeImagePtr pNode )
 	{
-		check( t>=0 && t<(int)m_pD->m_options.Num() );
-		m_pD->m_options[t] = pNode;
+		check( t>=0 && t<(int)m_pD->Options.Num() );
+		m_pD->Options[t] = pNode;
 	}
 
 

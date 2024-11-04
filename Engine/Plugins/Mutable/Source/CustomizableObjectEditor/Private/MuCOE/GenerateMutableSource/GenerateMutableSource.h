@@ -24,7 +24,6 @@
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/Table.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
@@ -617,7 +616,7 @@ public:
 	struct FGeneratedDataTablesData
 	{
 		// Pointer to the generated mutable Table
-		mu::Ptr<mu::Table> GeneratedTable;
+		mu::Ptr<mu::FTable> GeneratedTable;
 
 		// Table Node used to fill this info
 		const UCustomizableObjectNodeTable* ReferenceNode;
@@ -736,7 +735,7 @@ public:
 		FKey Key;
 
 		/** Generated mesh. */
-		mu::Ptr<mu::Mesh> Generated;
+		TSharedPtr<mu::FMesh> Generated;
 	};
 	TArray<FGeneratedMeshData> GeneratedMeshes;
 
@@ -744,7 +743,7 @@ public:
 	{
 		FString PinName;
 		FName PinType;
-		const mu::Ptr<mu::Table> Table;
+		const mu::Ptr<mu::FTable> Table;
 		const UCustomizableObjectNodeTable* TableNode;
 
 		bool operator==(const FGeneratedTableImageData& Other) const
@@ -766,7 +765,7 @@ public:
 	TArray<TArray<UCustomizableObjectNodeGroupProjectorParameter*>> CurrentGroupProjectors;
 
 	/** Find a mesh if already generated for a given source and flags. */
-	mu::Ptr<mu::Mesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
+	TSharedPtr<mu::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
 
 	/** Add a resource to the streamed resources array.
 	  * OutStreamedResourceContainer - Container to store the streamed resource.
@@ -1070,9 +1069,9 @@ mu::NodeMeshApplyPosePtr CreateNodeMeshApplyPose(FMutableGraphGenerationContext&
 
 
 /** Adds Tag to MutableMesh uniquely, returns the index were the tag has been inserted or the index where an intance of the tag has been found */
-int32 AddTagToMutableMeshUnique(mu::Mesh& MutableMesh, const FString& Tag);
+int32 AddTagToMutableMeshUnique(mu::FMesh& MutableMesh, const FString& Tag);
 
-void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, mu::Ptr<mu::Mesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext);
+void AddSocketTagsToMesh(const USkeletalMesh* SourceMesh, TSharedPtr<mu::FMesh> MutableMesh, FMutableGraphGenerationContext& GenerationContext);
 
 // Generates the tag for an animation instance
 FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName& SlotIndex);
@@ -1092,8 +1091,8 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 // Max texture size of the texture with per platform MaxTextureSize and LODBias applied.
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings, uint8 SurfaceLODBias = 0);
 
-mu::Ptr<mu::Image> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
-mu::Ptr<mu::Mesh> GenerateMeshConstant(USkeletalMesh*, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<mu::FMesh> GenerateMeshConstant(USkeletalMesh*, FMutableGraphGenerationContext&, bool bIsReference);
 
 /** Generates a mutable image descriptor from an unreal engine texture */
 mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);

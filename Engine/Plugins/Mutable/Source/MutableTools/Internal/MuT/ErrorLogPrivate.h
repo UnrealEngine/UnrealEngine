@@ -40,7 +40,7 @@ namespace mu
 	};
 
 
-    extern const TCHAR* GetOpName( OP_TYPE type );
+    extern const TCHAR* GetOpName( EOpType type );
 
 }
 

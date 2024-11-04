@@ -17,7 +17,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-        Ptr<NodeBool> m_parameter;
+        Ptr<NodeBool> Parameter;
         NodeImagePtr m_true;
         NodeImagePtr m_false;
 

@@ -20,7 +20,7 @@ namespace mu
 		NodeImagePtr m_pMask;
         NodeImagePtr m_pBlended;
         NodeRangePtr m_pRange;
-		EBlendType m_type;
+		EBlendType Type;
 
 	};
 

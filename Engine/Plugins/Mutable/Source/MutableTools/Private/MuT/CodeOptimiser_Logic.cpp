@@ -24,15 +24,15 @@ namespace mu
 //        IntExpressionPtr pRes = new IntExpression;
 
 //        const OP& op = program.m_code[at];
-//        OP_TYPE type = op.type;
+//        EOpType type = op.type;
 //        switch ( type )
 //        {
-//        case OP_TYPE::NU_CONSTANT:
+//        case EOpType::NU_CONSTANT:
 //            pRes->type = IntExpression::IET_CONSTANT;
 //            pRes->value = op.args.IntConstant.value;
 //            break;
 
-//        case OP_TYPE::NU_PARAMETER:
+//        case EOpType::NU_PARAMETER:
 //            pRes->type = IntExpression::IET_PARAMETER;
 //            pRes->parameter = op.args.Parameter.variable;
 //            break;
@@ -54,46 +54,46 @@ namespace mu
 //                                         const FProgram& program,
 //                                         BOOL_EXPRESSION_CACHE* cache )
 //    {
-//        if (cache && (size_t)at<=cache->m_values.size() && cache->m_values[at])
+//        if (cache && (size_t)at<=cache->Values.size() && cache->Values[at])
 //        {
-//            return cache->m_values[at];
+//            return cache->Values[at];
 //        }
 
 //        BoolExpressionPtr pRes = new BoolExpression;
 
 //        const OP& op = program.m_code[at];
-//        OP_TYPE type = (OP_TYPE)op.type;
+//        EOpType type = (EOpType)op.type;
 //        switch ( type )
 //        {
-//        case OP_TYPE::BO_CONSTANT:
+//        case EOpType::BO_CONSTANT:
 //            pRes->type = op.args.BoolConstant.value
 //                ? BoolExpression::BET_TRUE
 //                : BoolExpression::BET_FALSE;
 //            break;
 
-//        case OP_TYPE::BO_PARAMETER:
+//        case EOpType::BO_PARAMETER:
 //            pRes->type = BoolExpression::BET_PARAMETER;
 //            pRes->parameter = op.args.Parameter.variable;
 //            break;
 
-//        case OP_TYPE::BO_AND:
+//        case EOpType::BO_AND:
 //            pRes->type = BoolExpression::BET_AND;
 //            pRes->a = GetBoolExpression( op.args.BoolBinary.a, program, cache );
 //            pRes->b = GetBoolExpression( op.args.BoolBinary.b, program, cache );
 //            break;
 
-//        case OP_TYPE::BO_OR:
+//        case EOpType::BO_OR:
 //            pRes->type = BoolExpression::BET_OR;
 //            pRes->a = GetBoolExpression( op.args.BoolBinary.a, program, cache );
 //            pRes->b = GetBoolExpression( op.args.BoolBinary.b, program, cache );
 //            break;
 
-//        case OP_TYPE::BO_NOT:
+//        case EOpType::BO_NOT:
 //            pRes->type = BoolExpression::BET_NOT;
 //            pRes->a = GetBoolExpression( op.args.BoolNot.source, program, cache );
 //            break;
 
-//        case OP_TYPE::BO_EQUAL_INT_CONST:
+//        case EOpType::BO_EQUAL_INT_CONST:
 //            pRes->type = BoolExpression::BET_INT_EQUAL_CONST;
 //            pRes->intExp = GetIntExpression( op.args.BoolEqualScalarConst.value, program );
 //            pRes->intValue = op.args.BoolEqualScalarConst.constant;
@@ -107,11 +107,11 @@ namespace mu
 
 //        if (cache)
 //        {
-//            if (cache->m_values.size()<program.m_opAddress.Num())
+//            if (cache->Values.size()<program.OpAddress.Num())
 //            {
-//                cache->m_values.resize(program.m_opAddress.Num());
+//                cache->Values.resize(program.OpAddress.Num());
 //            }
-//            cache->m_values[at]=pRes;
+//            cache->Values[at]=pRes;
 //        }
 
 //        return pRes;
@@ -124,7 +124,7 @@ namespace mu
 //    void LogicCallstackGather::Apply( FProgram& program, int state )
 //    {
 //        MUTABLE_CPUPROFILER_SCOPE(LogicCallstackGather);
-//        Traverse( program.m_states[state].m_root, program );
+//        Traverse( program.States[state].Root, program );
 //    }
 
 
@@ -132,20 +132,20 @@ namespace mu
 //    void LogicCallstackGather::Visit( OP::ADDRESS at, FProgram& program )
 //    {
 //        // We traverse top down
-//        OP_TYPE type = (OP_TYPE)program.m_code[at].type;
+//        EOpType type = (EOpType)program.m_code[at].type;
 //        OP::ARGS args = program.m_code[at].args;
 
 //        switch ( type )
 //        {
 
 //        //-----------------------------------------------------------------------------------------
-//        case OP_TYPE::NU_CONDITIONAL:
-//        case OP_TYPE::SC_CONDITIONAL:
-//        case OP_TYPE::CO_CONDITIONAL:
-//        case OP_TYPE::IM_CONDITIONAL:
-//        case OP_TYPE::ME_CONDITIONAL:
-//        case OP_TYPE::LA_CONDITIONAL:
-//        case OP_TYPE::IN_CONDITIONAL:
+//        case EOpType::NU_CONDITIONAL:
+//        case EOpType::SC_CONDITIONAL:
+//        case EOpType::CO_CONDITIONAL:
+//        case EOpType::IM_CONDITIONAL:
+//        case EOpType::ME_CONDITIONAL:
+//        case EOpType::LA_CONDITIONAL:
+//        case EOpType::IN_CONDITIONAL:
 //        {
 //            m_factsPerCallstack[at].push_back( m_facts );
 
@@ -182,19 +182,19 @@ namespace mu
 //            break;
 //        }
 
-//        case OP_TYPE::NU_SWITCH:
-//        case OP_TYPE::SC_SWITCH:
-//        case OP_TYPE::CO_SWITCH:
-//        case OP_TYPE::IM_SWITCH:
-//        case OP_TYPE::VO_SWITCH:
-//        case OP_TYPE::ME_SWITCH:
-//        case OP_TYPE::LA_SWITCH:
+//        case EOpType::NU_SWITCH:
+//        case EOpType::SC_SWITCH:
+//        case EOpType::CO_SWITCH:
+//        case EOpType::IM_SWITCH:
+//        case EOpType::VO_SWITCH:
+//        case EOpType::ME_SWITCH:
+//        case EOpType::LA_SWITCH:
 //        {
 //            m_factsPerCallstack[at].push_back( m_facts );
 
 //            IntExpressionPtr pValue = GetIntExpression( args.Switch.variable, program );
 
-//            const auto& options = program.m_constantSwitches[args.Switch.options].m_options;
+//            const auto& options = program.m_constantSwitches[args.Switch.options].Options;
 //            for ( size_t i=0; i<options.size(); ++i )
 //            {
 //                if ( options[i].at )
@@ -247,7 +247,7 @@ namespace mu
 //        m_callstacks.Apply( program, state );
 
 //        m_modified = false;
-//        Traverse( program.m_states[state].m_root, program );
+//        Traverse( program.States[state].Root, program );
 
 //        return m_modified;
 //    }
@@ -258,20 +258,20 @@ namespace mu
 //    {
 //        // We traverse top down
 
-//        OP_TYPE type = (OP_TYPE)program.m_code[at].type;
+//        EOpType type = (EOpType)program.m_code[at].type;
 //        OP::ARGS args = program.m_code[at].args;
 
 //        switch ( type )
 //        {
 
 //        //-----------------------------------------------------------------------------------------
-//        case OP_TYPE::NU_CONDITIONAL:
-//        case OP_TYPE::SC_CONDITIONAL:
-//        case OP_TYPE::CO_CONDITIONAL:
-//        case OP_TYPE::IM_CONDITIONAL:
-//        case OP_TYPE::ME_CONDITIONAL:
-//        case OP_TYPE::LA_CONDITIONAL:
-//        case OP_TYPE::IN_CONDITIONAL:
+//        case EOpType::NU_CONDITIONAL:
+//        case EOpType::SC_CONDITIONAL:
+//        case EOpType::CO_CONDITIONAL:
+//        case EOpType::IM_CONDITIONAL:
+//        case EOpType::ME_CONDITIONAL:
+//        case EOpType::LA_CONDITIONAL:
+//        case EOpType::IN_CONDITIONAL:
 //        {
 //            BOOL_EXPRESSION_CACHE localBoolExpressionCache;
 //            BoolExpressionPtr pCond = GetBoolExpression( args.Conditional.condition, program, &localBoolExpressionCache );
@@ -313,13 +313,13 @@ namespace mu
 //            break;
 //        }
 
-////        case OP_TYPE::NU_SWITCH:
-////        case OP_TYPE::SC_SWITCH:
-////        case OP_TYPE::CO_SWITCH:
-////        case OP_TYPE::IM_SWITCH:
-////        case OP_TYPE::VO_SWITCH:
-////        case OP_TYPE::ME_SWITCH:
-////        case OP_TYPE::LA_SWITCH:
+////        case EOpType::NU_SWITCH:
+////        case EOpType::SC_SWITCH:
+////        case EOpType::CO_SWITCH:
+////        case EOpType::IM_SWITCH:
+////        case EOpType::VO_SWITCH:
+////        case EOpType::ME_SWITCH:
+////        case EOpType::LA_SWITCH:
 ////        {
 ////            IntExpressionPtr pValue = GetIntExpression( args.Switch.variable, program );
 
@@ -397,9 +397,9 @@ namespace mu
 //    //---------------------------------------------------------------------------------------------
 //    bool LogicOptimiser::Apply( FProgram& program, int state )
 //    {
-//        m_initialCodeSize = program.m_opAddress.Num();
+//        m_initialCodeSize = program.OpAddress.Num();
 //        m_modified = false;
-//        Traverse( program.m_states[state].m_root, program );
+//        Traverse( program.States[state].Root, program );
 
 //        return m_modified;
 //    }
@@ -410,14 +410,14 @@ namespace mu
 //    {
 //        // Sanity stop
 //        const int sanityFactor = 4;
-//        if ( program.m_opAddress.Num()>m_initialCodeSize*sanityFactor)
+//        if ( program.OpAddress.Num()>m_initialCodeSize*sanityFactor)
 //        {
 //            return at;
 //        }
 
 //        // We traverse top down
 
-//        OP_TYPE type = (OP_TYPE)program.m_code[at].type;
+//        EOpType type = (EOpType)program.m_code[at].type;
 //        OP::ARGS args = program.m_code[at].args;
 
 //        // We only apply it to instances, for performance reasons.
@@ -430,13 +430,13 @@ namespace mu
 //        {
 
 //        //-----------------------------------------------------------------------------------------
-////        case OP_TYPE::NU_CONDITIONAL:
-////        case OP_TYPE::SC_CONDITIONAL:
-////        case OP_TYPE::CO_CONDITIONAL:
-////        case OP_TYPE::IM_CONDITIONAL:
-////        case OP_TYPE::ME_CONDITIONAL:
-////        case OP_TYPE::LA_CONDITIONAL:
-//        case OP_TYPE::IN_CONDITIONAL:
+////        case EOpType::NU_CONDITIONAL:
+////        case EOpType::SC_CONDITIONAL:
+////        case EOpType::CO_CONDITIONAL:
+////        case EOpType::IM_CONDITIONAL:
+////        case EOpType::ME_CONDITIONAL:
+////        case EOpType::LA_CONDITIONAL:
+//        case EOpType::IN_CONDITIONAL:
 //        {
 //            BoolExpressionPtr pCond = GetBoolExpression( args.Conditional.condition, program, &m_boolExpressionCache );
 
@@ -487,13 +487,13 @@ namespace mu
 //            break;
 //        }
 
-////        case OP_TYPE::NU_SWITCH:
-////        case OP_TYPE::SC_SWITCH:
-////        case OP_TYPE::CO_SWITCH:
-////        case OP_TYPE::IM_SWITCH:
-////        case OP_TYPE::VO_SWITCH:
-////        case OP_TYPE::ME_SWITCH:
-////        case OP_TYPE::LA_SWITCH:
+////        case EOpType::NU_SWITCH:
+////        case EOpType::SC_SWITCH:
+////        case EOpType::CO_SWITCH:
+////        case EOpType::IM_SWITCH:
+////        case EOpType::VO_SWITCH:
+////        case EOpType::ME_SWITCH:
+////        case EOpType::LA_SWITCH:
 ////        {
 ////            IntExpressionPtr pValue = GetIntExpression( args.Switch.variable, program );
 
@@ -584,7 +584,7 @@ namespace mu
 //        case IET_CONSTANT:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::NU_CONSTANT;
+//            op.type = EOpType::NU_CONSTANT;
 //            op.args.IntConstant.value = value;
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -593,7 +593,7 @@ namespace mu
 //        case IET_PARAMETER:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::NU_PARAMETER;
+//            op.type = EOpType::NU_PARAMETER;
 //            op.args.Parameter.variable = parameter;
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -760,7 +760,7 @@ namespace mu
 //        case BET_TRUE:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_CONSTANT;
+//            op.type = EOpType::BO_CONSTANT;
 //            op.args.BoolConstant.value = true;
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -769,7 +769,7 @@ namespace mu
 //        case BET_FALSE:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_CONSTANT;
+//            op.type = EOpType::BO_CONSTANT;
 //            op.args.BoolConstant.value = false;
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -778,7 +778,7 @@ namespace mu
 //        case BET_NOT:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_NOT;
+//            op.type = EOpType::BO_NOT;
 //            op.args.BoolNot.source = a->GenerateCode( program, cache );
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -787,7 +787,7 @@ namespace mu
 //        case BET_AND:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_AND;
+//            op.type = EOpType::BO_AND;
 //            op.args.BoolBinary.a = a->GenerateCode( program, cache );
 //            op.args.BoolBinary.b = b->GenerateCode( program, cache );
 //            at = program.AddOpUnique( op, cache );
@@ -797,7 +797,7 @@ namespace mu
 //        case BET_OR:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_OR;
+//            op.type = EOpType::BO_OR;
 //            op.args.BoolBinary.a = a->GenerateCode( program, cache );
 //            op.args.BoolBinary.b = b->GenerateCode( program, cache );
 //            at = program.AddOpUnique( op, cache );
@@ -808,7 +808,7 @@ namespace mu
 //        case BET_PARAMETER:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_PARAMETER;
+//            op.type = EOpType::BO_PARAMETER;
 //            op.args.Parameter.variable = parameter;
 //            at = program.AddOpUnique( op, cache );
 //            break;
@@ -818,7 +818,7 @@ namespace mu
 //        case BET_INT_EQUAL_CONST:
 //        {
 //            OP op;
-//            op.type = OP_TYPE::BO_EQUAL_INT_CONST;
+//            op.type = EOpType::BO_EQUAL_INT_CONST;
 //            op.args.BoolEqualScalarConst.value = intExp->GenerateCode( program, cache );
 //            op.args.BoolEqualScalarConst.constant = (int16_t)intValue;
 //            at = program.AddOpUnique( op, cache );
@@ -1015,11 +1015,11 @@ namespace mu
             {
                 bool recurse = true;
 
-                if (n->GetOpType()==OP_TYPE::IN_CONDITIONAL)
+                if (n->GetOpType()==EOpType::IN_CONDITIONAL)
                 {
 					ASTOpConditional* topConditional = static_cast<ASTOpConditional*>(n.get());
 					Ptr<ASTOp> yes = topConditional->yes.child();
-                    if (yes && yes->GetOpType()==OP_TYPE::IN_ADDSURFACE)
+                    if (yes && yes->GetOpType()==EOpType::IN_ADDSURFACE)
                     {
 						ASTOpInstanceAdd* addSurface = static_cast<ASTOpInstanceAdd*>(yes.get());
 
@@ -1028,7 +1028,7 @@ namespace mu
                         {
                             ended = true;
 							Ptr<ASTOp> base = addSurface->instance.child();
-                            if ( base && base->GetOpType()==OP_TYPE::IN_CONDITIONAL )
+                            if ( base && base->GetOpType()==EOpType::IN_CONDITIONAL )
                             {
 								ASTOpConditional* bottomConditional = static_cast<ASTOpConditional*>(base.get());
 
@@ -1074,11 +1074,11 @@ namespace mu
                     }
                 }
 
-                else if (n->GetOpType()==OP_TYPE::ME_CONDITIONAL)
+                else if (n->GetOpType()==EOpType::ME_CONDITIONAL)
                 {
 					ASTOpConditional* topConditional = static_cast<ASTOpConditional*>(n.get());
                     Ptr<ASTOp> yes = topConditional->yes.child();
-                    if ( yes && yes->GetOpType()==OP_TYPE::ME_MERGE )
+                    if ( yes && yes->GetOpType()==EOpType::ME_MERGE )
                     {
                         Ptr<ASTOpFixed> merge = static_cast<ASTOpFixed*>(yes.get());
 
@@ -1087,7 +1087,7 @@ namespace mu
                         {
                             ended = true;
 							Ptr<ASTOp> base = merge->children[merge->op.args.MeshMerge.base].child();
-                            if ( base && base->GetOpType()==OP_TYPE::ME_CONDITIONAL )
+                            if ( base && base->GetOpType()==EOpType::ME_CONDITIONAL )
                             {
 								ASTOpConditional* bottomConditional = static_cast<ASTOpConditional*>(base.get());
 
@@ -1130,7 +1130,7 @@ namespace mu
                     }
 
 // todo, since the move to aggregated remove mask op
-//                    else if ( yes->GetOpType()==OP_TYPE::ME_REMOVEMASK )
+//                    else if ( yes->GetOpType()==EOpType::ME_REMOVEMASK )
 //                    {
 //                        Ptr<ASTOpFixed> remove = dynamic_cast<ASTOpFixed*>(yes.get());
 
@@ -1139,7 +1139,7 @@ namespace mu
 //                        {
 //                            ended = true;
 //                            auto base = remove->children[remove->op.args.MeshRemoveMask.source].child();
-//                            if ( base && base->GetOpType()==OP_TYPE::ME_CONDITIONAL )
+//                            if ( base && base->GetOpType()==EOpType::ME_CONDITIONAL )
 //                            {
 //                                auto bottomConditional = dynamic_cast<ASTOpConditional*>(base.get());
 
@@ -1204,7 +1204,7 @@ namespace mu
 
                 if (topConditional && topConditional->condition)
                 {
-                    if ( topConditional->condition->GetOpType()==OP_TYPE::BO_EQUAL_INT_CONST
+                    if ( topConditional->condition->GetOpType()==EOpType::BO_EQUAL_INT_CONST
                          &&
                          topConditional->no
                          &&
@@ -1234,7 +1234,7 @@ namespace mu
                                  &&
                                  conditional->condition
                                  &&
-                                 conditional->condition->GetOpType()==OP_TYPE::BO_EQUAL_INT_CONST )
+                                 conditional->condition->GetOpType()==EOpType::BO_EQUAL_INT_CONST )
                             {
 								ASTOpFixed* compare = static_cast<ASTOpFixed*>(conditional->condition.child().get());
                                 check(compare);
@@ -1295,7 +1295,7 @@ namespace mu
                 if (topSwitch)
                 {
                     bool first = true;
-					OP_TYPE caseType = OP_TYPE::NONE;
+					EOpType caseType = EOpType::NONE;
                     for (const ASTOpSwitch::FCase& c:topSwitch->cases)
                     {
                         if ( c.branch )
@@ -1309,7 +1309,7 @@ namespace mu
                             {
                                 if (caseType!=c.branch->GetOpType())
                                 {
-                                    caseType=OP_TYPE::NONE;
+                                    caseType=EOpType::NONE;
                                     break;
                                 }
                             }
@@ -1317,7 +1317,7 @@ namespace mu
                     }
 
                     // todo, since the move to aggregated remove mask op
-//                    if (caseType==OP_TYPE::ME_REMOVEMASK)
+//                    if (caseType==EOpType::ME_REMOVEMASK)
 //                    {
 //                        // Is the source of all remove operations the default option in the switch?
 //                        auto source = topSwitch->def.child();
@@ -1349,7 +1349,7 @@ namespace mu
 //                            newSwitch->def = nullptr;
 
 //                            Ptr<ASTOpFixed> newRemove = new ASTOpFixed();
-//                            newRemove->op.type = OP_TYPE::ME_REMOVEMASK;
+//                            newRemove->op.type = EOpType::ME_REMOVEMASK;
 //                            newRemove->SetChild( newRemove->op.args.MeshRemoveMask.mask, newSwitch );
 //                            newRemove->SetChild( newRemove->op.args.MeshRemoveMask.source, source);
 

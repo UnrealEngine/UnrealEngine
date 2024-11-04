@@ -59,8 +59,8 @@ namespace mu
 	uint64 ASTOpParameter::Hash() const
 	{
 		uint64 res = std::hash<uint64>()(uint64(type));
-		hash_combine(res, parameter.m_type);
-		hash_combine(res, parameter.m_name.Len());
+		hash_combine(res, parameter.Type);
+		hash_combine(res, parameter.Name.Len());
 		return res;
 	}
 
@@ -79,7 +79,7 @@ namespace mu
 			OP::ParameterArgs args;
 			FMemory::Memzero(&args, sizeof(args));
 
-			LinkedParameterIndex = Program.m_parameters.Find(parameter);
+			LinkedParameterIndex = Program.Parameters.Find(parameter);
 
 			// If this fails, it means an ASTOpParameter was created at code generation time, but not registered into the
 			// parameters map in the CodeGenerator_FirstPass.
@@ -92,14 +92,14 @@ namespace mu
 				OP::ADDRESS sizeAt = 0;
 				uint16 rangeId = 0;
 				LinkRange(Program, d, sizeAt, rangeId);
-				Program.m_parameters[LinkedParameterIndex].m_ranges.Add(rangeId);
+				Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 
-			Program.m_opAddress.Add((uint32)Program.m_byteCode.Num());
-			AppendCode(Program.m_byteCode, type);
-			AppendCode(Program.m_byteCode, args);
+			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, type);
+			AppendCode(Program.ByteCode, args);
 		}
 	}
 
@@ -111,7 +111,7 @@ namespace mu
 		// Check the facts, in case we have the value for our parameter.
 		for (const auto& f : facts)
 		{
-			if (f->GetOpType() == OP_TYPE::BO_EQUAL_INT_CONST)
+			if (f->GetOpType() == EOpType::BO_EQUAL_INT_CONST)
 			{
 				const auto typedFact = static_cast<const ASTOpFixed*>(f.get());
 				auto value = typedFact->children[typedFact->op.args.BoolEqualScalarConst.value].child();
@@ -135,14 +135,14 @@ namespace mu
 	ASTOp::FBoolEvalResult ASTOpParameter::EvaluateBool(ASTOpList& /*facts*/,
 		FEvaluateBoolCache*) const
 	{
-		check(type == OP_TYPE::BO_PARAMETER);
+		check(type == EOpType::BO_PARAMETER);
 		return BET_UNKNOWN;
 	}
 
 
 	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext*) const
 	{
-		check(type == OP_TYPE::IM_PARAMETER);
+		check(type == EOpType::IM_PARAMETER);
 		return FImageDesc();
 	}
 

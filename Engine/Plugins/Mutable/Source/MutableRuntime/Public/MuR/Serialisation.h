@@ -2,10 +2,7 @@
 
 #pragma once
 
-#include <string>
-
 #include "HAL/Platform.h"
-#include "MuR/MutableMemory.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/MutableMath.h"
@@ -17,64 +14,64 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Templates/SharedPointer.h"
 
 namespace mu
 {    
-    class Image;
-	class Model;
+    class FImage;
+	class FModel;
 
-#define MUTABLE_DEFINE_POD_SERIALISABLE(Type)					   \
-	void DLLEXPORT operator<<(OutputArchive& Arch, const Type& T); \
-	void DLLEXPORT operator>>(InputArchive& Arch, Type& T);		   \
+#define MUTABLE_DEFINE_POD_SERIALISABLE(Type)									\
+	void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
+	void DLLEXPORT operator>>(mu::FInputArchive& Arch, Type& T);
 
-#define MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(Type)					\
-	template<typename Alloc>                                            \
-	void operator<<(OutputArchive& Arch, const TArray<Type, Alloc>& V);	\
-	                                                                    \
-	template<typename Alloc>                                            \
-	void operator>>(InputArchive& Arch, TArray<Type, Alloc>& V);        \
+#define MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(Type)							\
+	template<typename Alloc>													\
+	void operator<<(mu::FOutputArchive& Arch, const TArray<Type, Alloc>& V);	\
+	template<typename Alloc>													\
+	void operator>>(mu::FInputArchive& Arch, TArray<Type, Alloc>& V);
 
-#define MUTABLE_DEFINE_ENUM_SERIALISABLE(Type)					   \
-    void DLLEXPORT operator<<(OutputArchive& Arch, const Type& T); \
-    void DLLEXPORT operator>>(InputArchive& Arch, Type& T);		   \
+#define MUTABLE_DEFINE_ENUM_SERIALISABLE(Type)									\
+    void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
+    void DLLEXPORT operator>>(mu::FInputArchive& Arch, Type& T);
 	
 	
     /** This repesents a handle to Mutable resource. */
     template<class R>
-    class ResourceProxy : public RefCounted
+    class TResourceProxy : public RefCounted
     {
     public:
 
-        virtual Ptr<const R> Get() = 0;
+        virtual TSharedPtr<const R> Get() = 0;
 
     };
 
 
 	/** Proxy implementation that always has the resource loaded in memory. */
 	template<class R>
-	class ResourceProxyMemory : public ResourceProxy<R>
+	class TResourceProxyMemory : public TResourceProxy<R>
 	{
 	private:
 
-		Ptr<const R> m_resource;
+		TSharedPtr<const R> Resource;
 
 	public:
 
-		ResourceProxyMemory(const Ptr<const R>& i)
+		TResourceProxyMemory(const TSharedPtr<const R>& InResource)
 		{
-			m_resource = i;
+			Resource = InResource;
 		}
 
-		// ResourceProxy interface
-		Ptr<const R> Get() override
+		// TResourceProxy interface
+		TSharedPtr<const R> Get() override
 		{
-			return m_resource;
+			return Resource;
 		}
 	};
 
 
 	/** */
-	class MUTABLERUNTIME_API ModelReader
+	class MUTABLERUNTIME_API FModelReader
     {
     public:
 
@@ -83,7 +80,7 @@ namespace mu
         //-----------------------------------------------------------------------------------------
 
         //! Ensure virtual destruction.
-        virtual ~ModelReader() {}
+        virtual ~FModelReader() {}
 
         //-----------------------------------------------------------------------------------------
         // Reading interface
@@ -104,7 +101,7 @@ namespace mu
 		//! \return a previously unused identifier, now used for this operation, that can be used in
 		//! calls to the other methods of this interface. If the return value is negative it indicates
 		//! an unrecoverable error.
-		virtual FOperationID BeginReadBlock(const mu::Model*, uint32 BlockKey, void* Buffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
+		virtual FOperationID BeginReadBlock(const FModel*, uint32 BlockKey, void* Buffer, uint64 Size, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
 
         //! Check if a data request operation has been completed.
         //! This is a weak check than *may* return true if the given operation has completed, but
@@ -124,7 +121,7 @@ namespace mu
 
 
 	/** */
-	class MUTABLERUNTIME_API ModelWriter
+	class MUTABLERUNTIME_API FModelWriter
 	{
 	public:
 
@@ -133,7 +130,7 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Ensure virtual destruction.
-		virtual ~ModelWriter() {}
+		virtual ~FModelWriter() {}
 
 		//-----------------------------------------------------------------------------------------
 		// Writing interface
@@ -156,7 +153,7 @@ namespace mu
 		//! There must be a file open with OpenWriteFile before calling this.
 		//! \param pBuffer pointer to the data that will be written to the file.
 		//! \param size size of the data to write on the file, in bytes.
-		virtual void Write(const void* pBuffer, uint64 size) = 0;
+		virtual void Write(const void* Buffer, uint64 Size) = 0;
 
 		//! \brief Close the file open for writing in a previous call to OpenWriteFile in this
 		//! object.
@@ -167,12 +164,12 @@ namespace mu
 
 
     /** Interface for any input stream to be use with InputArchives. */
-    class MUTABLERUNTIME_API InputStream
+    class MUTABLERUNTIME_API FInputStream
     {
     public:
 
 		/** Ensure virtual destruction. */
-		virtual ~InputStream() {}
+		virtual ~FInputStream() {}
 
         /** Read a byte buffer
          * \param pData destination buffer, must have at least size bytes allocated.
@@ -183,12 +180,12 @@ namespace mu
 
 
     /** Interface for any output stream to be used with OutputArchives. */
-    class MUTABLERUNTIME_API OutputStream
+    class MUTABLERUNTIME_API FOutputStream
     {
     public:
 
         /** Ensure virtual destruction. */
-        virtual ~OutputStream() {}
+        virtual ~FOutputStream() {}
 
         /** Write a byte buffer
          * \param pData source buffer where data will be read from.
@@ -200,42 +197,42 @@ namespace mu
 
 
     /** Archive containing data to be deserialised. */
-    class MUTABLERUNTIME_API InputArchive
+    class MUTABLERUNTIME_API FInputArchive
     {
     public:
 
         /** Construct form an input stream.The stream will not be owned by the archive and the
          * caller must make sure it is not modified or destroyed while serialisation is happening.
 		 */
-        InputArchive( InputStream* );
+        FInputArchive( FInputStream* );
 
 		/** Ensure virtual destruction. */
-		virtual ~InputArchive() {}
+		virtual ~FInputArchive() {}
 
         //
-        virtual Ptr<ResourceProxy<Image>> NewImageProxy();
+        virtual Ptr<TResourceProxy<FImage>> NewImageProxy();
 
 		/** Not owned. */
-		InputStream* Stream = nullptr;
+		FInputStream* Stream = nullptr;
 
 		/** Already read pointers. */
-		TArray< Ptr<RefCounted> > History;
+		TArray< TSharedPtr<void> > History;
 
     };
 
 
     /** Archive where data can be serialised to. */
-    class MUTABLERUNTIME_API OutputArchive
+    class MUTABLERUNTIME_API FOutputArchive
     {
     public:
 
         /** Construct form an output stream.The stream will not be owned by the archive and the
          * caller must make sure it is not modified or destroyed while serialisation is happening.
 		 */
-        OutputArchive( OutputStream* );
+        FOutputArchive( FOutputStream* );
 
 		/** Not owned. */
-		OutputStream* Stream;
+		FOutputStream* Stream = nullptr;
 
 		/** Already written pointers and their ids. */
 		TMap< const void*, int32 > History;
@@ -243,46 +240,17 @@ namespace mu
     };
 
 
-    /** */
-    class MUTABLERUNTIME_API InputArchiveWithProxies : public InputArchive
-    {
-    public:
-
-        class ProxyFactory
-        {
-        public:
-          virtual ~ProxyFactory() {}
-          virtual Ptr<ResourceProxy<Image>> NewImageProxy(InputArchive& arch) = 0;
-        };
-
-    public:
-
-        /** Construct form an input stream.The stream will not be owned by the archive and the
-         * caller must make sure it is not modified or destroyed while serialisation is happening.
-		 */
-        InputArchiveWithProxies( InputStream*, ProxyFactory*  );
-
-        // InputArchive interface
-        virtual Ptr<ResourceProxy<Image>> NewImageProxy() override;
-
-    private:
-
-		TArray< Ptr<ResourceProxy<Image>> > ProxyHistory;
-		ProxyFactory* Factory = nullptr;
-	};
-
-
     //!
-    class MUTABLERUNTIME_API OutputMemoryStream : public OutputStream
+    class MUTABLERUNTIME_API FOutputMemoryStream : public FOutputStream
     {
     public:
 
         /** Create the stream with an optional buffer size in bytes.
 		* The internal buffer will be enlarged as much as necessary.
 		*/
-        OutputMemoryStream( uint64 Reserve = 0 );
+        FOutputMemoryStream( uint64 Reserve = 0 );
 
-        // OutputStream interface
+        // FOutputStream interface
         virtual void Write( const void* Data, uint64 Size ) override;
 
         // Own interface
@@ -290,10 +258,10 @@ namespace mu
         /** Get the serialised data buffer pointer. This pointer invalidates after a Write
          * operation has been done, and you need to get it again.
 		 */
-        const void* GetBuffer() const;
+        const uint8* GetBuffer() const;
 
         /** Get the amount of data in the stream, in bytes. */
-        uint64 GetBufferSize() const;
+        int32 GetBufferSize() const;
 
 		/** Clear the internal buffer. */
 		void Reset();
@@ -306,12 +274,12 @@ namespace mu
 
 
 	/** This stream doesn't store any data: it just counts the amount of data serialised. */
-	class MUTABLERUNTIME_API OutputSizeStream : public OutputStream
+	class MUTABLERUNTIME_API FOutputSizeStream : public FOutputStream
 	{
 	public:
 
-		// OutputStream interface
-		void Write(const void* pData, uint64 size) override;
+		// FOutputStream interface
+		void Write(const void* Data, uint64 Size) override;
 
 		// Own interface
 
@@ -326,12 +294,12 @@ namespace mu
 
 
 	/** This stream doesn't store any data: it just calculates of a hash of the data as it receives it. */
-	class MUTABLERUNTIME_API OutputHashStream : public OutputStream
+	class MUTABLERUNTIME_API FOutputHashStream : public FOutputStream
 	{
 	public:
 
-		// OutputStream interface
-		void Write(const void* pData, uint64 size) override;
+		// FOutputStream interface
+		void Write(const void* Data, uint64 Size) override;
 
 		// Own interface
 
@@ -346,13 +314,13 @@ namespace mu
 
 
 	template<typename Type>
-	void operator<<(OutputArchive& Arch, const Type& Value)
+	void operator<<(FOutputArchive& Arch, const Type& Value)
 	{
         Value.Serialise(Arch);
 	}
 
 	template<typename Type>
-	void operator>>(InputArchive& Arch, Type& Value)
+	void operator>>(FInputArchive& Arch, Type& Value)
 	{
         Value.Unserialise(Arch);
 	}
@@ -404,25 +372,22 @@ namespace mu
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FVector4f);
 	
 	//---------------------------------------------------------------------------------------------
-	MUTABLERUNTIME_API void operator<<(OutputArchive& arch, const FString& t);
-	
-	MUTABLERUNTIME_API void operator>>(InputArchive& arch, FString& t);
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FString&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FString&);
 
 	//---------------------------------------------------------------------------------------------
-	MUTABLERUNTIME_API void operator<<(OutputArchive& arch, const FRichCurve& t);
-
-	MUTABLERUNTIME_API void operator>>(InputArchive& arch, FRichCurve& t);
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FRichCurve&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FRichCurve&);
 
 
 	//---------------------------------------------------------------------------------------------
-	MUTABLERUNTIME_API void operator<<(OutputArchive& arch, const FName& v);
-
-	MUTABLERUNTIME_API void operator>>(InputArchive& arch, FName& v);
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FName&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FName&);
 
 
 	//---------------------------------------------------------------------------------------------
 	template<typename T, typename Alloc> 
-	void operator<<(OutputArchive& Arch, const TArray<T, Alloc>& V)
+	void operator<<(FOutputArchive& Arch, const TArray<T, Alloc>& V)
 	{
 		const uint32 Num = (uint32)V.Num();
 		Arch << Num;
@@ -434,7 +399,7 @@ namespace mu
 	}
 
 	template<typename T, typename Alloc> 
-	void operator>>(InputArchive& Arch, TArray<T, Alloc>& V)
+	void operator>>(FInputArchive& Arch, TArray<T, Alloc>& V)
 	{
 		uint32 Num;
 		Arch >> Num;
@@ -446,12 +411,9 @@ namespace mu
 		}
 	}
 
-	
-	MUTABLERUNTIME_API void operator>> ( InputArchive& arch, std::string& v );
 
 	// Bool size is not a standard
-	MUTABLERUNTIME_API void operator<<(OutputArchive& Arch, const bool& T);
-
-	MUTABLERUNTIME_API void operator>>(InputArchive& Arch, bool& T);
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const bool&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, bool&);
 }
 

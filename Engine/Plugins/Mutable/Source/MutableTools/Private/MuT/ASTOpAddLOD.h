@@ -26,7 +26,7 @@ struct FProgram;
 		ASTOpAddLOD(const ASTOpAddLOD&) = delete;
 		~ASTOpAddLOD();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::IN_ADDLOD; }
+		EOpType GetOpType() const override { return EOpType::IN_ADDLOD; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

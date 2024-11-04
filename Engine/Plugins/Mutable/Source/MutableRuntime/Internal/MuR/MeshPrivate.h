@@ -11,41 +11,40 @@
 
 #include "CoreFwd.h"
 
-
 namespace mu
 {
 
 	//---------------------------------------------------------------------------------------------
 	inline void GetMeshBuf
 		(
-			Mesh* pMesh,
-			EMeshBufferSemantic semantic,
+			FMesh* Mesh,
+			EMeshBufferSemantic Semantic,
 			EMeshBufferFormat expectedFormat,
-			int expectedComponents,
-            uint8_t*& pBuf,
-			int& elemSize
+			int32 expectedComponents,
+            uint8*& pBuf,
+			int32& elemSize
 		)
 	{
 		// Avoid unreferenced parameter warnings
 		(void)expectedFormat;
 		(void)expectedComponents;
 
-		int buffer = -1;
-		int channel = -1;
-		pMesh->GetVertexBuffers().FindChannel( semantic, 0, &buffer, &channel );
-		check( buffer>=0 && channel>=0 );
+		int32 BufferIndex = -1;
+		int32 ChannelIndex = -1;
+		Mesh->GetVertexBuffers().FindChannel( Semantic, 0, &BufferIndex, &ChannelIndex );
+		check( BufferIndex>=0 && ChannelIndex>=0 );
 
 		EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-		int realSemanticIndex = 0;
+		int32 realSemanticIndex = 0;
 		EMeshBufferFormat format = EMeshBufferFormat::None;
-		int components = 0;
-		int offset = 0;
-		pMesh->GetVertexBuffers().GetChannel( buffer, channel, &realSemantic, &realSemanticIndex, &format, &components, &offset );
-		check( realSemantic == semantic );
+		int32 components = 0;
+		int32 offset = 0;
+		Mesh->GetVertexBuffers().GetChannel( BufferIndex, ChannelIndex, &realSemantic, &realSemanticIndex, &format, &components, &offset );
+		check( realSemantic == Semantic );
 		check( format == expectedFormat );
 		check( components == expectedComponents );
-		elemSize = pMesh->GetVertexBuffers().GetElementSize( buffer );
-		pBuf = pMesh->GetVertexBuffers().GetBufferData( buffer );
+		elemSize = Mesh->GetVertexBuffers().GetElementSize( BufferIndex );
+		pBuf = Mesh->GetVertexBuffers().GetBufferData( BufferIndex );
 		pBuf += offset;
 	}
 
@@ -53,41 +52,41 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	inline void GetMeshBuf
 		(
-			const Mesh* pMesh,
-			EMeshBufferSemantic semantic,
+			const FMesh* Mesh,
+			EMeshBufferSemantic Semantic,
 			EMeshBufferFormat expectedFormat,
-			int expectedComponents,
-            const uint8_t*& pBuf,
-			int& elemSize
+			int32 expectedComponents,
+            const uint8*& pBuf,
+			int32& elemSize
 		)
 	{
 		// Avoid unreferenced parameter warnings
 		(void)expectedFormat;
 		(void)expectedComponents;
 
-		int buffer = -1;
-		int channel = -1;
-		pMesh->GetVertexBuffers().FindChannel( semantic, 0, &buffer, &channel );
-		check( buffer>=0 && channel>=0 );
+		int32 BufferIndex = -1;
+		int32 ChannelIndex = -1;
+		Mesh->GetVertexBuffers().FindChannel( Semantic, 0, &BufferIndex, &ChannelIndex );
+		check( BufferIndex>=0 && ChannelIndex>=0 );
 
 		EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-		int realSemanticIndex = 0;
+		int32 realSemanticIndex = 0;
 		EMeshBufferFormat format = EMeshBufferFormat::None;
-		int components = 0;
-		int offset = 0;
-		pMesh->GetVertexBuffers().GetChannel
-				( buffer, channel, &realSemantic, &realSemanticIndex, &format, &components, &offset );
-		check( realSemantic == semantic );
+		int32 components = 0;
+		int32 offset = 0;
+		Mesh->GetVertexBuffers().GetChannel
+				( BufferIndex, ChannelIndex, &realSemantic, &realSemanticIndex, &format, &components, &offset );
+		check( realSemantic == Semantic );
 		check( format == expectedFormat );
 		check( components == expectedComponents );
-		elemSize = pMesh->GetVertexBuffers().GetElementSize( buffer );
-		pBuf = pMesh->GetVertexBuffers().GetBufferData( buffer );
+		elemSize = Mesh->GetVertexBuffers().GetElementSize( BufferIndex );
+		pBuf = Mesh->GetVertexBuffers().GetBufferData( BufferIndex );
 		pBuf += offset;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	//! Class to iterate a specific buffer channel of unknown type
+	//! Class to iterate a specific BufferIndex ChannelIndex of unknown type
 	//---------------------------------------------------------------------------------------------
 	class UntypedMeshBufferIteratorConst;
 
@@ -96,76 +95,76 @@ namespace mu
 	public:
 		inline UntypedMeshBufferIterator()
 		{
-			m_format = EMeshBufferFormat::None;
-			m_components = 0;
-			m_elementSize = 0;
-			m_pBuf = 0;
+			Format = EMeshBufferFormat::None;
+			Components = 0;
+			ElementSize = 0;
+			Buffer = 0;
 		}
 
 
 		inline UntypedMeshBufferIterator
 			(
-				FMeshBufferSet& bufferSet,
-				EMeshBufferSemantic semantic,
-				int semanticIndex = 0
+				FMeshBufferSet& BufferSet,
+				EMeshBufferSemantic Semantic,
+				int32 SemanticIndex = 0
 			)
 		{
-			int buffer = -1;
-			int channel = -1;
-			bufferSet.FindChannel( semantic, semanticIndex, &buffer, &channel );
+			int32 BufferIndex = -1;
+			int32 ChannelIndex = -1;
+			BufferSet.FindChannel( Semantic, SemanticIndex, &BufferIndex, &ChannelIndex );
 
-			if ( buffer>=0 && channel>=0 )
+			if ( BufferIndex>=0 && ChannelIndex>=0 )
 			{
 				EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-				int realSemanticIndex = 0;
-				m_format = EMeshBufferFormat::None;
-				m_components = 0;
-				int offset = 0;
-				bufferSet.GetChannel
+				int32 realSemanticIndex = 0;
+				Format = EMeshBufferFormat::None;
+				Components = 0;
+				int32 offset = 0;
+				BufferSet.GetChannel
 						(
-							buffer, channel,
+							BufferIndex, ChannelIndex,
 							&realSemantic, &realSemanticIndex,
-							&m_format, &m_components,
+							&Format, &Components,
 							&offset
 						);
-				check( realSemantic == semantic );
-				check( realSemanticIndex == semanticIndex );
+				check( realSemantic == Semantic );
+				check( realSemanticIndex == SemanticIndex );
 
-				m_elementSize = bufferSet.GetElementSize( buffer );
+				ElementSize = BufferSet.GetElementSize( BufferIndex );
 
-				m_pBuf = bufferSet.GetBufferData( buffer );
-				m_pBuf += offset;
+				Buffer = BufferSet.GetBufferData( BufferIndex );
+				Buffer += offset;
 			}
 			else
 			{
-				m_format = EMeshBufferFormat::None;
-				m_components = 0;
-				m_elementSize = 0;
-				m_pBuf = 0;
+				Format = EMeshBufferFormat::None;
+				Components = 0;
+				ElementSize = 0;
+				Buffer = 0;
 			}
 		}
 
-        inline uint8_t* ptr() const
+        inline uint8* ptr() const
 		{
-			return m_pBuf;
+			return Buffer;
 		}
 
 		inline void operator++()
 		{
-			m_pBuf += m_elementSize;
+			Buffer += ElementSize;
 		}
 
-		inline void operator++(int)
+		inline void operator++(int32)
 		{
-			m_pBuf += m_elementSize;
+			Buffer += ElementSize;
 		}
 
-		inline void operator+=( int c )
+		inline void operator+=( int32 c )
 		{
-			m_pBuf += c*m_elementSize;
+			Buffer += c*ElementSize;
 		}
 
-		inline UntypedMeshBufferIterator operator+(int c) const
+		inline UntypedMeshBufferIterator operator+(int32 c) const
 		{
 			UntypedMeshBufferIterator res = *this;
 			res += c;
@@ -173,40 +172,40 @@ namespace mu
 			return res;
 		}
 
-		inline std::size_t operator-( const UntypedMeshBufferIterator& other ) const
+		inline SIZE_T operator-( const UntypedMeshBufferIterator& Other ) const
 		{
 			// Special degenerate case.
-			if (m_elementSize == 0)
+			if (ElementSize == 0)
 			{
 				return 0;
 			}
-			check( other.m_elementSize == m_elementSize );
-			check( (ptr()-other.ptr()) % m_elementSize == 0 );
-			return (ptr()-other.ptr()) / m_elementSize;
+			check( Other.ElementSize == ElementSize );
+			check( (ptr()-Other.ptr()) % ElementSize == 0 );
+			return (ptr()-Other.ptr()) / ElementSize;
 		}
 
-		inline int GetElementSize() const
+		inline int32 GetElementSize() const
 		{
-			return m_elementSize;
+			return ElementSize;
 		}
 
 		inline EMeshBufferFormat GetFormat() const
 		{
-			return m_format;
+			return Format;
 		}
 
-		inline int GetComponents() const
+		inline int32 GetComponents() const
 		{
-			return m_components;
+			return Components;
 		}
 
         FVector4f GetAsVec4f() const
         {
 			FVector4f res;
 
-            for (int c=0; c< FMath::Min(m_components,4); ++c)
+            for (int32 c=0; c< FMath::Min(Components,4); ++c)
             {
-                ConvertData( c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format );
+                ConvertData( c, &res[0], EMeshBufferFormat::Float32, ptr(), Format );
             }
 
             return res;
@@ -215,9 +214,9 @@ namespace mu
 		FVector3f GetAsVec3f() const
 		{
 			FVector3f res = { 0,0,0 };
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), Format);
 			}
 			return res;
 		}
@@ -225,9 +224,9 @@ namespace mu
 		FVector3d GetAsVec3d() const
 		{
 			FVector3d res = { 0,0,0 };
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float64, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float64, ptr(), Format);
 			}
 			return res;
 		}
@@ -235,9 +234,9 @@ namespace mu
 		FVector2f GetAsVec2f() const
 		{
 			FVector2f res = {0.0f, 0.0f};
-			for (int32 c = 0; c < FMath::Min(m_components, 2); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 2); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), Format);
 			}
 
 			return res;
@@ -246,82 +245,82 @@ namespace mu
 		uint32 GetAsUINT32() const
 		{
 			uint32 res;
-			ConvertData(0, &res, EMeshBufferFormat::UInt32, ptr(), m_format);
+			ConvertData(0, &res, EMeshBufferFormat::UInt32, ptr(), Format);
 			return res;
 		}
 
 		uint64 GetAsUINT64() const
 		{
 			uint64 res;
-			ConvertData(0, &res, EMeshBufferFormat::UInt64, ptr(), m_format);
+			ConvertData(0, &res, EMeshBufferFormat::UInt64, ptr(), Format);
 			return res;
 		}
 
-		void SetFromUINT32(uint32_t v)
+		void SetFromUINT32(uint32 v)
 		{
-			ConvertData(0, ptr(), m_format, &v, EMeshBufferFormat::UInt32);
+			ConvertData(0, ptr(), Format, &v, EMeshBufferFormat::UInt32);
 		}
 
 		void SetFromVec3f(const FVector3f& v)
 		{
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, ptr(), m_format, &v, EMeshBufferFormat::Float32);
+				ConvertData(c, ptr(), Format, &v, EMeshBufferFormat::Float32);
 			}
 		}
 
 		void SetFromVec3d(const FVector3d& v)
 		{
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, ptr(), m_format, &v, EMeshBufferFormat::Float64);
+				ConvertData(c, ptr(), Format, &v, EMeshBufferFormat::Float64);
 			}
 		}
 
 	protected:
 
-		int m_elementSize;
-        uint8_t* m_pBuf;
-		EMeshBufferFormat m_format;
-		int m_components;
+		int32 ElementSize;
+        uint8* Buffer;
+		EMeshBufferFormat Format;
+		int32 Components;
 	};
 
 
 	//---------------------------------------------------------------------------------------------
-	//! Class to iterate a specific buffer channel with known type
+	//! Class to iterate a specific BufferIndex ChannelIndex with known type
 	//---------------------------------------------------------------------------------------------
-	template<EMeshBufferFormat FORMAT, class CTYPE, int COMPONENTS>
+	template<EMeshBufferFormat FORMAT, class CTYPE, int32 COMPONENTS>
 	class MeshBufferIteratorConst;
 
-	template<EMeshBufferFormat FORMAT, class CTYPE, int COMPONENTS>
+	template<EMeshBufferFormat FORMAT, class CTYPE, int32 COMPONENTS>
 	class MUTABLERUNTIME_API MeshBufferIterator : public UntypedMeshBufferIterator
 	{
 	public:
 		inline MeshBufferIterator
 			(
-				FMeshBufferSet& bufferSet,
-				EMeshBufferSemantic semantic,
-				int semanticIndex = 0
+				FMeshBufferSet& BufferSet,
+				EMeshBufferSemantic Semantic,
+				int32 SemanticIndex = 0
 			)
-			: UntypedMeshBufferIterator( bufferSet, semantic, semanticIndex )
+			: UntypedMeshBufferIterator( BufferSet, Semantic, SemanticIndex )
 		{
-			if (m_pBuf)
+			if (Buffer)
 			{
 				// Extra checks
-				int buffer = -1;
-				int channel = -1;
-				bufferSet.FindChannel(semantic, semanticIndex, &buffer, &channel);
+				int32 BufferIndex = -1;
+				int32 ChannelIndex = -1;
+				BufferSet.FindChannel(Semantic, SemanticIndex, &BufferIndex, &ChannelIndex);
 				
-				if (buffer >= 0 && channel >= 0)
+				if (BufferIndex >= 0 && ChannelIndex >= 0)
 				{
 					EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-					int realSemanticIndex = 0;
+					int32 realSemanticIndex = 0;
 					EMeshBufferFormat format = EMeshBufferFormat::None;
-					int components = 0;
-					int offset = 0;
-					bufferSet.GetChannel
+					int32 components = 0;
+					int32 offset = 0;
+					BufferSet.GetChannel
 					(
-						buffer, channel,
+						BufferIndex, ChannelIndex,
 						&realSemantic, &realSemanticIndex,
 						&format, &components,
 						&offset
@@ -330,19 +329,19 @@ namespace mu
 					if (format!=FORMAT || components!=COMPONENTS)
 					{
 						// Invalidate
-						m_format = EMeshBufferFormat::None;
-						m_components = 0;
-						m_elementSize = 0;
-						m_pBuf = nullptr;
+						Format = EMeshBufferFormat::None;
+						Components = 0;
+						ElementSize = 0;
+						Buffer = nullptr;
 					}
 				}
 				else
 				{
 					// Invalidate
-					m_format = EMeshBufferFormat::None;
-					m_components = 0;
-					m_elementSize = 0;
-					m_pBuf = nullptr;
+					Format = EMeshBufferFormat::None;
+					Components = 0;
+					ElementSize = 0;
+					Buffer = nullptr;
 				}
 			}
 		}
@@ -350,10 +349,10 @@ namespace mu
 		// \TODO: Replace this with safer sized-typed access.
 		inline CTYPE* operator*()
 		{
-			return reinterpret_cast<CTYPE*>(m_pBuf);
+			return reinterpret_cast<CTYPE*>(Buffer);
 		}
 
-		inline MeshBufferIterator<FORMAT,CTYPE,COMPONENTS> operator+(int c) const
+		inline MeshBufferIterator<FORMAT,CTYPE,COMPONENTS> operator+(int32 c) const
 		{
 			MeshBufferIterator<FORMAT,CTYPE,COMPONENTS> res = *this;
 			res += c;
@@ -364,7 +363,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	//! Class to iterate a specific buffer channel of unknown type
+	//! Class to iterate a specific BufferIndex ChannelIndex of unknown type
 	//---------------------------------------------------------------------------------------------
 	class MUTABLERUNTIME_API UntypedMeshBufferIteratorConst
 	{
@@ -378,111 +377,111 @@ namespace mu
 
 		inline UntypedMeshBufferIteratorConst
 			(
-				const FMeshBufferSet& bufferSet,
-				EMeshBufferSemantic semantic,
-				int semanticIndex = 0
+				const FMeshBufferSet& BufferSet,
+				EMeshBufferSemantic Semantic,
+				int32 SemanticIndex = 0
 			)
 		{
-			int buffer = -1;
-			int channel = -1;
-			bufferSet.FindChannel( semantic, semanticIndex, &buffer, &channel );
+			int32 BufferIndex = -1;
+			int32 ChannelIndex = -1;
+			BufferSet.FindChannel( Semantic, SemanticIndex, &BufferIndex, &ChannelIndex );
 
-			if ( buffer>=0 && channel>=0 )
+			if ( BufferIndex>=0 && ChannelIndex>=0 )
 			{
-				EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-				int realSemanticIndex = 0;
-				m_format = EMeshBufferFormat::None;
-				m_components = 0;
-				int offset = 0;
-				bufferSet.GetChannel
+				EMeshBufferSemantic RealSemantic = EMeshBufferSemantic::None;
+				int32 RealSemanticIndex = 0;
+				Format = EMeshBufferFormat::None;
+				Components = 0;
+				int32 offset = 0;
+				BufferSet.GetChannel
 						(
-							buffer, channel,
-							&realSemantic, &realSemanticIndex,
-							&m_format, &m_components,
+							BufferIndex, ChannelIndex,
+							&RealSemantic, &RealSemanticIndex,
+							&Format, &Components,
 							&offset
 						);
-				check( realSemantic == semantic );
-				check( realSemanticIndex == semanticIndex );
+				check( RealSemantic == Semantic );
+				check( RealSemanticIndex == SemanticIndex );
 
-				m_elementSize = bufferSet.GetElementSize( buffer );
+				ElementSize = BufferSet.GetElementSize( BufferIndex );
 
-				m_pBuf = bufferSet.GetBufferData( buffer );
-				m_pBuf += offset;
+				Buffer = BufferSet.GetBufferData( BufferIndex );
+				Buffer += offset;
 			}
 			else
 			{
-				m_format = EMeshBufferFormat::None;
-				m_components = 0;
-				m_elementSize = 0;
-				m_pBuf = nullptr;
+				Format = EMeshBufferFormat::None;
+				Components = 0;
+				ElementSize = 0;
+				Buffer = nullptr;
 			}
 		}
 
-        inline const uint8_t* ptr() const
+        inline const uint8* ptr() const
 		{
-			return m_pBuf;
+			return Buffer;
 		}
 
 		inline void operator++()
 		{
-			m_pBuf += m_elementSize;
+			Buffer += ElementSize;
 		}
 
-		inline void operator++(int)
+		inline void operator++(int32)
 		{
-			m_pBuf += m_elementSize;
+			Buffer += ElementSize;
 		}
 
-		inline void operator+=( int c )
+		inline void operator+=( int32 c )
 		{
-			m_pBuf += c*m_elementSize;
+			Buffer += c*ElementSize;
 		}
 
-		inline std::size_t operator-( const UntypedMeshBufferIterator& other ) const
+		inline SIZE_T operator-( const UntypedMeshBufferIterator& Other ) const
 		{
 			// Special degenerate case.
-			if (m_elementSize == 0)
+			if (ElementSize == 0)
 			{
 				return 0;
 			}
-			check( other.GetElementSize() == m_elementSize );
-			check( (ptr()-other.ptr()) % m_elementSize == 0 );
-			return (ptr()-other.ptr()) / m_elementSize;
+			check( Other.GetElementSize() == ElementSize );
+			check( (ptr()-Other.ptr()) % ElementSize == 0 );
+			return (ptr()-Other.ptr()) / ElementSize;
 		}
 
-		inline std::size_t operator-( const UntypedMeshBufferIteratorConst& other ) const
+		inline SIZE_T operator-( const UntypedMeshBufferIteratorConst& Other ) const
 		{
 			// Special degenerate case.
-			if (m_elementSize == 0)
+			if (ElementSize == 0)
 			{
 				return 0;
 			}
-			check( other.GetElementSize() == m_elementSize );
-			check( (ptr()-other.ptr()) % m_elementSize == 0 );
-			return (ptr()-other.ptr()) / m_elementSize;
+			check( Other.GetElementSize() == ElementSize );
+			check( (ptr()-Other.ptr()) % ElementSize == 0 );
+			return (ptr()-Other.ptr()) / ElementSize;
 		}
 
-		inline int GetElementSize() const
+		inline int32 GetElementSize() const
 		{
-			return m_elementSize;
+			return ElementSize;
 		}
 
         inline EMeshBufferFormat GetFormat() const
         {
-            return m_format;
+            return Format;
         }
 
         inline int32 GetComponents() const
         {
-            return m_components;
+            return Components;
         }
 
 		FVector4f GetAsVec4f() const
 		{
 			FVector4f res(0.0f,0.0f,0.0f,0.0f);
-			for (int c = 0; c < FMath::Min(m_components, 4); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 4); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), Format);
 			}
 			return res;
 		}
@@ -490,9 +489,9 @@ namespace mu
 		FVector3f GetAsVec3f() const
 		{
 			FVector3f res = { 0,0,0 };
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), Format);
 			}
 			return res;
 		}
@@ -500,9 +499,9 @@ namespace mu
 		FVector3d GetAsVec3d() const
 		{
 			FVector3d res = { 0,0,0 };
-			for (int c = 0; c < FMath::Min(m_components, 3); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 3); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float64, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float64, ptr(), Format);
 			}
 			return res;
 		}
@@ -510,9 +509,9 @@ namespace mu
 		FVector2f GetAsVec2f() const
 		{
 			FVector2f res = {0.0f, 0.0f};
-			for (int32 c = 0; c < FMath::Min(m_components, 2); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, 2); ++c)
 			{
-				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), m_format);
+				ConvertData(c, &res[0], EMeshBufferFormat::Float32, ptr(), Format);
 			}
 
 			return res;
@@ -521,26 +520,26 @@ namespace mu
 		uint32 GetAsUINT32() const
 		{
 			uint32 res = 0;
-			ConvertData(0, &res, EMeshBufferFormat::UInt32, ptr(), m_format);
+			ConvertData(0, &res, EMeshBufferFormat::UInt32, ptr(), Format);
 			return res;
 		}
 
 		uint64 GetAsUINT64() const
 		{
 			uint64 res;
-			ConvertData(0, &res, EMeshBufferFormat::UInt64, ptr(), m_format);
+			ConvertData(0, &res, EMeshBufferFormat::UInt64, ptr(), Format);
 			return res;
 		}
 
 		void GetAsInt32Vec(int32* Data, int32 Count) const
 		{
-			for (int32 c = 0; c < FMath::Min(m_components, Count); ++c)
+			for (int32 c = 0; c < FMath::Min(Components, Count); ++c)
 			{
-				ConvertData(c, Data, EMeshBufferFormat::Int32, ptr(), m_format);
+				ConvertData(c, Data, EMeshBufferFormat::Int32, ptr(), Format);
 			}
 		}
 
-        inline UntypedMeshBufferIteratorConst operator+(int c) const
+        inline UntypedMeshBufferIteratorConst operator+(int32 c) const
         {
             UntypedMeshBufferIteratorConst res = *this;
             res += c;
@@ -549,19 +548,19 @@ namespace mu
 
 	protected:
 
-		int m_elementSize = 0;
-        const uint8_t* m_pBuf = nullptr;
-		EMeshBufferFormat m_format = EMeshBufferFormat::None;
-		int m_components = 0;
+		int32 ElementSize = 0;
+        const uint8* Buffer = nullptr;
+		EMeshBufferFormat Format = EMeshBufferFormat::None;
+		int32 Components = 0;
 	};
 
 
 
 
 	//---------------------------------------------------------------------------------------------
-	//! Class to iterate a specific buffer channel of a constant buffer set
+	//! Class to iterate a specific BufferIndex ChannelIndex of a constant BufferIndex set
 	//---------------------------------------------------------------------------------------------
-	template<EMeshBufferFormat FORMAT, class CTYPE, int COMPONENTS>
+	template<EMeshBufferFormat FORMAT, class CTYPE, int32 COMPONENTS>
 	class MUTABLERUNTIME_API MeshBufferIteratorConst : public UntypedMeshBufferIteratorConst
 	{
 	public:
@@ -573,29 +572,29 @@ namespace mu
 
 		inline MeshBufferIteratorConst
 			(
-				const FMeshBufferSet& bufferSet,
-				EMeshBufferSemantic semantic,
-				int semanticIndex = 0
+				const FMeshBufferSet& BufferSet,
+				EMeshBufferSemantic Semantic,
+				int32 SemanticIndex = 0
 			)
-			: UntypedMeshBufferIteratorConst( bufferSet, semantic, semanticIndex )
+			: UntypedMeshBufferIteratorConst( BufferSet, Semantic, SemanticIndex )
 		{
-			if (m_pBuf)
+			if (Buffer)
 			{
 				// Extra checks
-				int buffer = -1;
-				int channel = -1;
-				bufferSet.FindChannel(semantic, semanticIndex, &buffer, &channel);
+				int32 BufferIndex = -1;
+				int32 ChannelIndex = -1;
+				BufferSet.FindChannel(Semantic, SemanticIndex, &BufferIndex, &ChannelIndex);
 
-				if (buffer >= 0 && channel >= 0)
+				if (BufferIndex >= 0 && ChannelIndex >= 0)
 				{
 					EMeshBufferSemantic realSemantic = EMeshBufferSemantic::None;
-					int realSemanticIndex = 0;
+					int32 realSemanticIndex = 0;
 					EMeshBufferFormat format = EMeshBufferFormat::None;
-					int components = 0;
-					int offset = 0;
-					bufferSet.GetChannel
+					int32 components = 0;
+					int32 offset = 0;
+					BufferSet.GetChannel
 					(
-						buffer, channel,
+						BufferIndex, ChannelIndex,
 						&realSemantic, &realSemanticIndex,
 						&format, &components,
 						&offset
@@ -604,29 +603,29 @@ namespace mu
 					if (format!=FORMAT || components!=COMPONENTS)
 					{
 						// Invalidate
-						m_format = EMeshBufferFormat::None;
-						m_components = 0;
-						m_elementSize = 0;
-						m_pBuf = nullptr;
+						Format = EMeshBufferFormat::None;
+						Components = 0;
+						ElementSize = 0;
+						Buffer = nullptr;
 					}
 				}
 				else
 				{
 					// Invalidate
-					m_format = EMeshBufferFormat::None;
-					m_components = 0;
-					m_elementSize = 0;
-					m_pBuf = nullptr;
+					Format = EMeshBufferFormat::None;
+					Components = 0;
+					ElementSize = 0;
+					Buffer = nullptr;
 				}
 			}
 		}
 
 		inline const CTYPE* operator*() const
 		{
-			return reinterpret_cast<const CTYPE*>(m_pBuf);
+			return reinterpret_cast<const CTYPE*>(Buffer);
 		}
 
-		inline MeshBufferIteratorConst<FORMAT,CTYPE,COMPONENTS> operator+(int c) const
+		inline MeshBufferIteratorConst<FORMAT,CTYPE,COMPONENTS> operator+(int32 c) const
 		{
 			MeshBufferIteratorConst<FORMAT,CTYPE,COMPONENTS> res = *this;
 			res += c;
@@ -636,7 +635,9 @@ namespace mu
 	};
 
 
-	/** */
+	/** Iterator for vertex Ids.
+	* The lifecycle of the iterator cannot exceed the mesh lifecycle. 
+	*/
 	class MUTABLERUNTIME_API MeshVertexIdIteratorConst
 	{
 	private:
@@ -645,9 +646,9 @@ namespace mu
 		int32 CurrentIdIndex=0;
 
 		/** */
-		Ptr<const Mesh> Mesh;
+		const FMesh* Mesh=nullptr;
 
-		/** Buffer iterator in case there is an actual Id buffer. */
+		/** Buffer iterator in case there is an actual Id BufferIndex. */
 		UntypedMeshBufferIteratorConst BufferIterator;
 
 	public:
@@ -656,7 +657,7 @@ namespace mu
 		{
 		}
 
-		inline MeshVertexIdIteratorConst( const mu::Mesh* InMesh )
+		inline MeshVertexIdIteratorConst( const FMesh* InMesh )
 		{
 			if (!InMesh)
 			{
@@ -705,7 +706,7 @@ namespace mu
 			}
 		}
 
-		inline MeshVertexIdIteratorConst operator+(int c) const
+		inline MeshVertexIdIteratorConst operator+(int32 c) const
 		{
 			MeshVertexIdIteratorConst res = *this;
 			res += c;
@@ -726,7 +727,7 @@ namespace mu
 			check(Mesh);
 			check(CurrentIdIndex < Mesh->GetVertexCount());
 
-			uint64 Id=Mesh::InvalidVertexId;
+			uint64 Id=FMesh::InvalidVertexId;
 
 			// Is it implicit?
 			if (!BufferIterator.ptr())
@@ -738,7 +739,7 @@ namespace mu
 			// Is it relative?
 			else if (BufferIterator.GetFormat() == EMeshBufferFormat::UInt32)
 			{
-				// There is a buffer storing IDs without prefix because it is the same for all vertices.
+				// There is a BufferIndex storing IDs without prefix because it is the same for all vertices.
 				uint32 RelativeId = BufferIterator.GetAsUINT32();
 				Id = (uint64(Mesh->MeshIDPrefix) << 32) | uint64(RelativeId);
 			}

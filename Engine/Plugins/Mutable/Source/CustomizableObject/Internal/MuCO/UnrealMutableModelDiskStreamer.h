@@ -14,16 +14,16 @@ class IAsyncReadFileHandle;
 class IAsyncReadRequest;
 class IBulkDataIORequest;
 class UCustomizableObject;
-namespace mu { class Model; }
+namespace mu { class FModel; }
 struct FMutableStreamableBlock;
 
-class UnrealMutableInputStream : public mu::InputStream
+class FUnrealMutableInputStream : public mu::FInputStream
 {
 public:
 
-	UnrealMutableInputStream(FArchive& ar);
+	FUnrealMutableInputStream(FArchive& ar);
 
-	// mu::InputStream interface
+	// mu::FInputStream interface
 	void Read(void* pData, uint64 size) override;
 
 private:
@@ -32,7 +32,7 @@ private:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkReader : public mu::ModelReader
+class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkReader : public mu::FModelReader
 {
 public:
 	// 
@@ -60,7 +60,7 @@ public:
 	void EndStreaming();
 
 	// mu::ModelReader interface
-	FOperationID BeginReadBlock(const mu::Model*, uint32 key0, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
+	FOperationID BeginReadBlock(const mu::FModel*, uint32 key0, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
 	bool IsReadCompleted(FOperationID) override;
 	bool EndRead(FOperationID) override;
 
@@ -80,7 +80,7 @@ protected:
 	/** Streaming data for one object. */
 	struct FObjectData
 	{
-		TWeakPtr<const mu::Model> Model;
+		TWeakPtr<const mu::FModel> Model;
 
 		FString BulkFilePrefix;
 		TMap<FOperationID, FReadRequest> CurrentReadRequests;
@@ -107,13 +107,13 @@ protected:
 
 #if WITH_EDITOR
 
-class UnrealMutableOutputStream : public mu::OutputStream
+class UnrealMutableOutputStream : public mu::FOutputStream
 {
 public:
 
 	UnrealMutableOutputStream(FArchive& ar);
 
-	// mu::OutputStream interface
+	// mu::FOutputStream interface
 	void Write(const void* pData, uint64 size) override;
 
 private:
@@ -122,13 +122,13 @@ private:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterEditor : public mu::ModelWriter
+class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterEditor : public mu::FModelWriter
 {
 public:
 	// 
 	FUnrealMutableModelBulkWriterEditor(FArchive* InMainDataArchive = nullptr, FArchive* InStreamedDataArchive = nullptr);
 
-	// mu::ModelWriter interface
+	// mu::FModelWriter interface
 	void OpenWriteFile(uint32 BlockKey) override;
 	void Write(const void* pBuffer, uint64 size) override;
 	void CloseWriteFile() override;
@@ -147,13 +147,13 @@ protected:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterCook : public mu::ModelWriter
+class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterCook : public mu::FModelWriter
 {
 public:
 	// 
 	FUnrealMutableModelBulkWriterCook(FArchive* InMainDataArchive = nullptr, MutablePrivate::FModelStreamableData* InStreamedData = nullptr);
 
-	// mu::ModelWriter interface
+	// mu::FModelWriter interface
 	void OpenWriteFile(uint32 BlockKey) override;
 	void Write(const void* pBuffer, uint64 size) override;
 	void CloseWriteFile() override;

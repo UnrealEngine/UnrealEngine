@@ -8,7 +8,7 @@ mu::ASTOpConstantMatrix::ASTOpConstantMatrix(FMatrix44f InitValue) : value(InitV
 
 uint64 mu::ASTOpConstantMatrix::Hash() const
 {
-	uint64 res = std::hash<uint64>()(uint64(OP_TYPE::MA_CONSTANT));
+	uint64 res = std::hash<uint64>()(uint64(EOpType::MA_CONSTANT));
 	hash_combine(res, value.ComputeHash());
 	return res;
 }
@@ -38,9 +38,9 @@ void mu::ASTOpConstantMatrix::Link(FProgram& program, FLinkerOptions* Options)
 		OP::MatrixConstantArgs args;
 		args.value = program.AddConstant(value);
 
-		linkedAddress = static_cast<OP::ADDRESS>(program.m_opAddress.Num());
-		program.m_opAddress.Add(static_cast<uint32_t>(program.m_byteCode.Num()));
-		AppendCode(program.m_byteCode, OP_TYPE::MA_CONSTANT);
-		AppendCode(program.m_byteCode, args);
+		linkedAddress = static_cast<OP::ADDRESS>(program.OpAddress.Num());
+		program.OpAddress.Add(static_cast<uint32_t>(program.ByteCode.Num()));
+		AppendCode(program.ByteCode, EOpType::MA_CONSTANT);
+		AppendCode(program.ByteCode, args);
 	}
 }

@@ -50,7 +50,7 @@ namespace mu
 		ASTOpImageRasterMesh(const ASTOpImageRasterMesh&) = delete;
 		~ASTOpImageRasterMesh();
 
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::IM_RASTERMESH; }
+		virtual EOpType GetOpType() const override { return EOpType::IM_RASTERMESH; }
 		virtual uint64 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

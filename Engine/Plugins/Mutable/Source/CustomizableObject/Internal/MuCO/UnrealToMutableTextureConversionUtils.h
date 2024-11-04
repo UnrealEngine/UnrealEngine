@@ -33,7 +33,7 @@ private:
 
 namespace mu
 {
-	class Image;
+	class FImage;
 }
 
 // Forward declarations
@@ -48,6 +48,6 @@ enum class EUnrealToMutableConversionError
     Unknown
 };
 
-CUSTOMIZABLEOBJECT_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::Image* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+CUSTOMIZABLEOBJECT_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
 
 #endif

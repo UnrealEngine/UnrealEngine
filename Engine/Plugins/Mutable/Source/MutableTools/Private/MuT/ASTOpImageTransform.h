@@ -43,7 +43,7 @@ struct FProgram;
 		ASTOpImageTransform(const ASTOpImageTransform&) = delete;
 		~ASTOpImageTransform();
 
-		virtual OP_TYPE GetOpType() const override { return OP_TYPE::IM_TRANSFORM; }
+		virtual EOpType GetOpType() const override { return EOpType::IM_TRANSFORM; }
 		virtual uint64 Hash() const override;
 		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;

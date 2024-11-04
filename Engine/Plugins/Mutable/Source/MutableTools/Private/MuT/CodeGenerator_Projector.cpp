@@ -28,7 +28,7 @@ namespace mu
 	FProjector ProjectorFromNode(const NodeProjectorConstant::Private& node)
 	{
 		FProjector p;
-		p.type = node.m_type;
+		p.type = node.Type;
 		p.position[0] = node.m_position[0];
 		p.position[1] = node.m_position[1];
 		p.position[2] = node.m_position[2];
@@ -113,23 +113,23 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.m_name;
-			const TCHAR* CStr = ToCStr(node.m_uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Projector;
+			param.Name = node.Name;
+			const TCHAR* CStr = ToCStr(node.UID);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Projector;
 
 			FProjector p = ProjectorFromNode(node);
-			param.m_defaultValue.Set<FParamProjectorType>(p);
+			param.DefaultValue.Set<FParamProjectorType>(p);
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::PR_PARAMETER;
+			op->type = EOpType::PR_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
@@ -140,7 +140,7 @@ namespace mu
 			op = *it;
 		}
 
-		const FProjector& Projector = op->parameter.m_defaultValue.Get<FParamProjectorType>();
+		const FProjector& Projector = op->parameter.DefaultValue.Get<FParamProjectorType>();
 		result.type = Projector.type;
 		result.op = op;
 	}

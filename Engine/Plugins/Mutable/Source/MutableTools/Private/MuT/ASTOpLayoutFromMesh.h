@@ -25,7 +25,7 @@ namespace mu
 		ASTOpLayoutFromMesh(const ASTOpLayoutFromMesh&) = delete;
 		~ASTOpLayoutFromMesh();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::LA_FROMMESH; }
+		EOpType GetOpType() const override { return EOpType::LA_FROMMESH; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

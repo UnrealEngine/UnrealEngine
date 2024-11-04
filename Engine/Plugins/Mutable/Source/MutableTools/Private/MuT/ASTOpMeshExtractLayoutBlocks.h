@@ -36,7 +36,7 @@ namespace mu
 		~ASTOpMeshExtractLayoutBlocks() override;
 
 		// ASTOp interface
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_EXTRACTLAYOUTBLOCK; }
+		EOpType GetOpType() const override { return EOpType::ME_EXTRACTLAYOUTBLOCK; }
 		uint64 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;

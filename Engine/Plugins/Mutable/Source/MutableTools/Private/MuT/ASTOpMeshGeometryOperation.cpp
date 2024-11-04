@@ -81,11 +81,11 @@ namespace mu
 			if (scalarA) args.scalarA = scalarA->linkedAddress;
 			if (scalarB) args.scalarB = scalarB->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_GEOMETRYOPERATION);
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_GEOMETRYOPERATION);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

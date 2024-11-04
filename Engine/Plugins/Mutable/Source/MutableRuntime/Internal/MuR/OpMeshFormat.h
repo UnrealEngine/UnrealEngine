@@ -6,7 +6,7 @@
 
 namespace mu
 {
-	class Mesh;
+	class FMesh;
 	class FMeshBufferSet;
 	struct FMeshBuffer;
 
@@ -17,9 +17,9 @@ namespace mu
 	*/
 	MUTABLERUNTIME_API extern void MeshFormat
 		(
-			Mesh* Result,
-			const Mesh* Source,
-			const Mesh* Format,
+			FMesh* Result,
+			const FMesh* Source,
+			const FMesh* Format,
 			bool bKeepSystemBuffers,
 			bool bFormatVertices,
 			bool bFormatIndices,
@@ -32,6 +32,6 @@ namespace mu
     void MeshFormatBuffer( const FMeshBufferSet& Source, FMeshBuffer& Result, int32 ResultElementOffset, bool bHasSpecialSemantics, uint32 IDPrefix);
 
 	/** Try to reduce the mesh size by reducing the component count, and data type of some buffers. */
-	void MeshOptimizeBuffers( Mesh* );
+	void MeshOptimizeBuffers( FMesh* );
 
 }

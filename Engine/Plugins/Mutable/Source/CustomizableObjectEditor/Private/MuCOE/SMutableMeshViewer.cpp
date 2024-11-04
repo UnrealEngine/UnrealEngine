@@ -198,7 +198,7 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableMeshViewer::SetMesh(const mu::MeshPtrConst& InMesh)
+void SMutableMeshViewer::SetMesh(const TSharedPtr<const mu::FMesh>& InMesh)
 {
 	if (InMesh != MutableMesh)
 	{
@@ -217,7 +217,7 @@ void SMutableMeshViewer::SetMesh(const mu::MeshPtrConst& InMesh)
 			OnMeshChanged();
 
 			// Skeleton slate viewer update
-			if (mu::SkeletonPtrConst MutableSkeleton = MutableMesh->GetSkeleton())
+			if (TSharedPtr<const mu::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
 			{
 				MutableSkeletonViewer->SetSkeleton(MutableSkeleton);
 
@@ -590,7 +590,7 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateBufferChannelsListView(
 
 void SMutableMeshViewer::OnMeshChanged()
 {
-	// Cache the data accessible from the mu::Mesh to be later used by the UI
+	// Cache the data accessible from the mu::FMesh to be later used by the UI
 	FillTargetBufferSetDataArray(MutableMesh->GetVertexBuffers(), VertexBuffers, VertexBuffersSlateView);
 	FillTargetBufferSetDataArray(MutableMesh->GetIndexBuffers(), IndexBuffers, IndexBuffersSlateView);
 

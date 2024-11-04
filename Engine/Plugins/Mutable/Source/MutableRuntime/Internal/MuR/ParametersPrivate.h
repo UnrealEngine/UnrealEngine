@@ -9,10 +9,7 @@
 #include "MuR/SerialisationPrivate.h"
 #include "MuR/Operations.h"
 #include "MuR/Image.h"
-
 #include "MuR/Model.h"
-
-#include <string>
 
 namespace mu
 {
@@ -123,13 +120,13 @@ namespace Private
         }
 
 		//!
-		void Serialise(OutputArchive& Arch) const
+		void Serialise(FOutputArchive& Arch) const
 		{
 			Arch << Get();
 		}
 
 		//!
-		void Unserialise(InputArchive& Arch)
+		void Unserialise(FInputArchive& Arch)
 		{
 			Arch >> Get();
 		} 
@@ -162,7 +159,7 @@ namespace Private
 
 
         //!
-        void Serialise( OutputArchive& arch ) const
+        void Serialise( FOutputArchive& arch ) const
         {
             arch << type;
             arch << position;
@@ -173,7 +170,7 @@ namespace Private
         }
 
         //!
-        void Unserialise( InputArchive& arch )
+        void Unserialise( FInputArchive& arch )
         {
             arch >> type;
             arch >> position;
@@ -218,7 +215,7 @@ namespace Private
 		
 
 		//!
-		void Serialise(OutputArchive& arch) const
+		void Serialise(FOutputArchive& arch) const
 		{
 			arch << position;
 			arch << up;
@@ -228,7 +225,7 @@ namespace Private
 		}
 
 		//!
-		void Unserialise(InputArchive& arch)
+		void Unserialise(FInputArchive& arch)
 		{
 			arch >> position;
 			arch >> up;
@@ -284,205 +281,169 @@ namespace Private
 
     struct FParameterDesc
     {
-        FString m_name;
+        FString Name;
 
         //! Unique id (provided externally, so no actual guarantee that it is unique.)
-		FGuid m_uid;
+		FGuid UID;
 
-        EParameterType m_type = EParameterType::None;
+        EParameterType Type = EParameterType::None;
 
-        FParameterValue m_defaultValue;
+        FParameterValue DefaultValue;
 
         //! Ranges, if the parameter is multi-dimensional. The indices refer to the Model's program
         //! vector of range descriptors.
-		TArray<uint32> m_ranges;
+		TArray<uint32> Ranges;
 
         //! Possible values of the parameter in case of being an integer, and its names
         struct FIntValueDesc
         {
-            int16 m_value;
-			FString m_name;
+            int16 Value;
+			FString Name;
 
             //!
-            bool operator==( const FIntValueDesc& other ) const
+            bool operator==( const FIntValueDesc& Other ) const
             {
-                return m_value==other.m_value &&
-                        m_name==other.m_name;
+                return Value== Other.Value &&
+						Name== Other.Name;
             }
 
             //!
-            void Serialise( OutputArchive& arch ) const
+            void Serialise( FOutputArchive& Arch ) const
             {
-                arch << m_value;
-                arch << m_name;
+				Arch << Value;
+				Arch << Name;
             }
 
             //!
-            void Unserialise( InputArchive& arch )
+            void Unserialise( FInputArchive& Arch)
             {
-                arch >> m_value;
-                arch >> m_name;
+				Arch >> Value;
+				Arch >> Name;
             }
         };
 
         //! For integer parameters, this contains the description of the possible values.
         //! If empty, the integer may have any value.
-		TArray<FIntValueDesc> m_possibleValues;
+		TArray<FIntValueDesc> PossibleValues;
 
         //!
         bool operator==( const FParameterDesc& other ) const
         {
-            return m_name == other.m_name && m_uid == other.m_uid && m_type == other.m_type &&
-                   m_defaultValue == other.m_defaultValue &&
-                   m_ranges == other.m_ranges &&
-                   m_possibleValues == other.m_possibleValues;
+            return Name == other.Name && UID == other.UID && Type == other.Type &&
+                   DefaultValue == other.DefaultValue &&
+                   Ranges == other.Ranges &&
+                   PossibleValues == other.PossibleValues;
         }
 
         //!
-        void Serialise( OutputArchive& arch ) const
+        void Serialise( FOutputArchive& arch ) const
         {
-            const int32 ver = 10;
-            arch << ver;
-
-			arch << m_name;
-			arch << m_uid;
-            arch << m_type;
-            arch << m_defaultValue;
-            arch << m_ranges;
-            arch << m_possibleValues;
+			arch << Name;
+			arch << UID;
+            arch << Type;
+            arch << DefaultValue;
+            arch << Ranges;
+            arch << PossibleValues;
         }
 
         //!
-        void Unserialise( InputArchive& arch )
+        void Unserialise( FInputArchive& arch )
         {
-            int32 ver;
-            arch >> ver;
-            check( ver == 10 );
-
-			arch >> m_name;
-			arch >> m_uid;
-            arch >> m_type;
-			arch >> m_defaultValue;
-            arch >> m_ranges;
-			arch >> m_possibleValues;
+			arch >> Name;
+			arch >> UID;
+            arch >> Type;
+			arch >> DefaultValue;
+            arch >> Ranges;
+			arch >> PossibleValues;
         }
     };
 
 
     struct FRangeDesc
     {
-		FString m_name;
-		FString m_uid;
+		FString Name;
+		FString UID;
 
 		/** Parameter that controls the size of this range, if any. */
-		int32 m_dimensionParameter = -1;
+		int32 DimensionParameter = -1;
 
         //!
         bool operator==( const FRangeDesc& other ) const
         {
-            return m_name==other.m_name
+            return Name==other.Name
 				&&
-				m_uid == other.m_uid 
+				UID == other.UID 
 				&&
-				m_dimensionParameter == other.m_dimensionParameter;
+				DimensionParameter == other.DimensionParameter;
         }
 
         //!
-        void Serialise( OutputArchive& arch ) const
+        void Serialise( FOutputArchive& Arch ) const
         {
-            const uint32 ver = 3;
-            arch << ver;
-
-            arch << m_name;
-            arch << m_uid;
-			arch << m_dimensionParameter;
+			Arch << Name;
+			Arch << UID;
+			Arch << DimensionParameter;
         }
 
         //!
-        void Unserialise( InputArchive& arch )
+        void Unserialise( FInputArchive& Arch)
         {
-            uint32 ver;
-            arch >> ver;
-            check( ver == 3 );
-
-			arch >> m_name;
-			arch >> m_uid;
-			arch >> m_dimensionParameter;
+			Arch >> Name;
+			Arch >> UID;
+			Arch >> DimensionParameter;
         }
     };
 
 
-    class MUTABLERUNTIME_API RangeIndex::Private
+    class MUTABLERUNTIME_API FParameters::Private
     {
     public:
 
-        //! Run-time data
-        Ptr<const Parameters> m_pParameters;
-
-        //! Index of the parameter for which we are a range index
-        int m_parameter = -1;
-
-        //! Position in the several dimension of the range, as defined in m_pParameters
-		TArray<int> m_values;
-    };
-
-
-    class MUTABLERUNTIME_API Parameters::Private
-    {
-    public:
-
-        //! Warning: update Parameters::Clone method if this members change.
+        //! Warning: update FParameters::Clone method if this members change.
 
         //! Run-time data
-        TSharedPtr<const Model> m_pModel;
+        TSharedPtr<const FModel> Model;
  
         //! Values for the parameters if they are not multidimensional.
-		TArray<FParameterValue> m_values;
+		TArray<FParameterValue> Values;
 
 
         //! If the parameter is multidemensional, the values are stored here.
-        //! The key of the map is the vector of values stored in a RangeIndex
-		TArray< TMap< TArray<int32>, FParameterValue > > m_multiValues;
+        //! The key of the map is the vector of values stored in a FRangeIndex
+		TArray< TMap< TArray<int32>, FParameterValue > > MultiValues;
 
 
         //!
-        void Serialise( OutputArchive& arch ) const
+        void Serialise( FOutputArchive& arch ) const
         {
-            const uint32 ver = 3;
-            arch << ver;
-
-            arch << m_values;
-            arch << m_multiValues;
+            arch << Values;
+            arch << MultiValues;
         }
 
         //!
-        void Unserialise( InputArchive& arch )
+        void Unserialise( FInputArchive& arch )
         {
-            uint32 ver;
-            arch >> ver;
-			check(ver == 3);
-       
-		    arch >> m_values;
-			arch >> m_multiValues;
+		    arch >> Values;
+			arch >> MultiValues;
         }
 
         //!
         int32 Find( const FString& Name ) const;
 
         //!
-        FProjector GetProjectorValue( int index, const Ptr<const RangeIndex>& pos ) const;
+        FProjector GetProjectorValue( int32 index, const FRangeIndex* ) const;
 
 		/** Return true if the parameter has any multi-dimensional values set. This is independent to if the model
 		* accepts multi-dimensional parameters for this particular parameter.
 		*/
 		inline bool HasMultipleValues(int32 ParamIndex) const
 		{
-			if (ParamIndex >= m_multiValues.Num())
+			if (ParamIndex >= MultiValues.Num())
 			{
 				return false;
 			}
 
-			return m_multiValues[ParamIndex].Num()>0;
+			return MultiValues[ParamIndex].Num()>0;
 		}
     };
 

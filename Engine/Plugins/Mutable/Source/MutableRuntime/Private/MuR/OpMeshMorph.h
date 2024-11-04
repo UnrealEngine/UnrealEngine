@@ -13,7 +13,7 @@ namespace mu
 	/**
 	 * Optimized linear factor version for morphing 2 targets
 	 */
-    inline void MeshMorph2(Mesh* BaseMesh, const Mesh* MinMesh, const Mesh* MaxMesh, const float Factor)
+    inline void MeshMorph2(FMesh* BaseMesh, const FMesh* MinMesh, const FMesh* MaxMesh, const float Factor)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshMorph2);
 
@@ -228,7 +228,7 @@ namespace mu
 		const int32 MinNum = MinMesh ? MinMesh->GetVertexBuffers().GetElementCount() : 0;
 		const int32 MaxNum = MaxMesh ? MaxMesh->GetVertexBuffers().GetElementCount() : 0;
 		const int32 BaseNum = BaseMesh ? BaseMesh->GetVertexBuffers().GetElementCount() : 0;
-		const Mesh* RefTarget = MinNum > 0 ? MinMesh : MaxMesh;
+		const FMesh* RefTarget = MinNum > 0 ? MinMesh : MaxMesh;
 
 		if (BaseNum == 0 || (MinNum + MaxNum) == 0)
 		{
@@ -326,13 +326,13 @@ namespace mu
     }
 
 	//TODO Optimized linear factor version
-	inline void MeshMorph(Mesh* BaseMesh, const Mesh* MorphMesh, float Factor)
+	inline void MeshMorph(FMesh* BaseMesh, const FMesh* MorphMesh, float Factor)
 	{
 		MeshMorph2(BaseMesh, nullptr, MorphMesh, Factor);
 	}
 
     //TODO Optimized Factor-less version
-	inline void MeshMorph(Mesh* BaseMesh, const Mesh* MorphMesh)
+	inline void MeshMorph(FMesh* BaseMesh, const FMesh* MorphMesh)
     {
         // Trust the compiler to remove the factor
 		MeshMorph(BaseMesh, MorphMesh, 1.0f);

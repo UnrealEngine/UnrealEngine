@@ -371,7 +371,7 @@ namespace OpImageMipmapInternal
 	template<int32 PIXEL_SIZE>
 	inline void GenerateMipmapUint8LODRange(
 		int32 SrcLOD, int32 DestLODBegin, int32 DestLODEnd,
-		const Image* SourceImage, Image* DestImage,
+		const FImage* SourceImage, FImage* DestImage,
 		const FMipmapGenerationSettings& Settings)
 	{
 		using namespace OpImageMipmapInternal;
@@ -439,7 +439,7 @@ namespace OpImageMipmapInternal
 	template<int32 PixelSize>
 	inline void GenerateMipmapsBlockCompressedLODRange(
 			int32 SrcLOD, int32 DestLODBegin, int32 DestLODEnd,
-			const Image* SourceImage, Image* DestImage,
+			const FImage* SourceImage, FImage* DestImage,
 			const FMipmapGenerationSettings& Settings)
 	{
 		using namespace OpImageMipmapInternal;
@@ -531,7 +531,7 @@ namespace OpImageMipmapInternal
 	}
 
 
-    void FImageOperator::ImageMipmap_PrepareScratch(const Image* DestImage, int32 StartLevel, int32 LevelCount, FScratchImageMipmap& Scratch )
+    void FImageOperator::ImageMipmap_PrepareScratch(const FImage* DestImage, int32 StartLevel, int32 LevelCount, FScratchImageMipmap& Scratch )
     {
         check(DestImage->GetLODCount() == LevelCount);
 
@@ -609,10 +609,10 @@ namespace OpImageMipmapInternal
 		ReleaseImage(Scratch.CompressedMips);
 	}
 
-	void FImageOperator::ImageMipmap(FScratchImageMipmap& Scratch, int32 CompressionQuality, Image* DestImage, const Image* BaseImage,
+	void FImageOperator::ImageMipmap(FScratchImageMipmap& Scratch, int32 CompressionQuality, FImage* DestImage, const FImage* BaseImage,
 		int32 StartLevel, int32 NumLODs, const FMipmapGenerationSettings& Settings, bool bGenerateOnlyTail)
 	{
-		check(!(BaseImage->m_flags & Image::IF_CANNOT_BE_SCALED));
+		check(!(BaseImage->Flags & FImage::IF_CANNOT_BE_SCALED));
 		check(DestImage->GetFormat() == BaseImage->GetFormat());
 		
 		if (!bGenerateOnlyTail)
@@ -653,7 +653,7 @@ namespace OpImageMipmapInternal
 		if (bIsBlockCompressedFormat && bEnableCompressedMipGenerationMemoryOptimizations)
 		{
 			const EImageFormat DestFormat = Scratch.UncompressedMips->GetFormat();
-			Image* UncompressedImage = Scratch.UncompressedMips.get();
+			FImage* UncompressedImage = Scratch.UncompressedMips.Get();
 	
 			const int32 UncompressedNumLODs = UncompressedImage->GetLODCount();
 
@@ -698,20 +698,20 @@ namespace OpImageMipmapInternal
 			// Bad case.
 			// Uncompress the last mip that we already have
 			bool bSuccess = false;
-			ImagePixelFormat(bSuccess, CompressionQuality, Scratch.Uncompressed.get(), BaseImage, StartLevel);
+			ImagePixelFormat(bSuccess, CompressionQuality, Scratch.Uncompressed.Get(), BaseImage, StartLevel);
 			check(bSuccess);
 
 			// Generate the mipmaps from there on
 			constexpr bool bGenerateOnlyTailForCompressed = true;
 
 			const int32 NumScratchMips = Scratch.UncompressedMips->GetLODCount() + Scratch.Uncompressed->GetLODCount();
-			ImageMipmap(Scratch, CompressionQuality, Scratch.UncompressedMips.get(),
-					Scratch.Uncompressed.get(), 0, NumScratchMips, Settings, bGenerateOnlyTailForCompressed);
+			ImageMipmap(Scratch, CompressionQuality, Scratch.UncompressedMips.Get(),
+					Scratch.Uncompressed.Get(), 0, NumScratchMips, Settings, bGenerateOnlyTailForCompressed);
 
 			// Compress the mipmapped image
 			bSuccess = false;
 			ImagePixelFormat(
-					bSuccess, CompressionQuality, DestImage, Scratch.UncompressedMips.get(), 
+					bSuccess, CompressionQuality, DestImage, Scratch.UncompressedMips.Get(), 
 					StartLevel + 1, 0, Scratch.UncompressedMips->GetLODCount()); 
 			check(bSuccess);
 		}
@@ -744,7 +744,7 @@ namespace OpImageMipmapInternal
 		}
 	}
 
-	void FImageOperator::ImageMipmap(int32 CompressionQuality, Image* Dest, const Image* Base,
+	void FImageOperator::ImageMipmap(int32 CompressionQuality, FImage* Dest, const FImage* Base,
 		int32 StartLevel, int32 LevelCount, const FMipmapGenerationSettings& Settings, bool bGenerateOnlyTail)
 	{
 		FScratchImageMipmap Scratch;
@@ -758,9 +758,9 @@ namespace OpImageMipmapInternal
 	 * Update all the mipmaps in the image from the data in the base one. 
 	 * Only the mipmaps already existing in the image are updated.
 	 */
-	void ImageMipmapInPlace(int32 InImageCompressionQuality, Image* InBase, const FMipmapGenerationSettings& InSettings)
+	void ImageMipmapInPlace(int32 InImageCompressionQuality, FImage* InBase, const FMipmapGenerationSettings& InSettings)
 	{
-		check(!(InBase->m_flags & Image::IF_CANNOT_BE_SCALED));
+		check(!(InBase->Flags & FImage::IF_CANNOT_BE_SCALED));
 
 		int32 LevelCount = InBase->GetLODCount();
 		

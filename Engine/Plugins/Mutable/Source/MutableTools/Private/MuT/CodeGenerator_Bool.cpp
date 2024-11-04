@@ -75,7 +75,7 @@ namespace mu
 		const NodeBoolConstant::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpConstantBool> op = new ASTOpConstantBool();
-		op->value = node.m_value;
+		op->value = node.Value;
 
 		result.op = op;
 	}
@@ -91,21 +91,21 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.m_name;
-			const TCHAR* CStr = ToCStr(node.m_uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Bool;
-			param.m_defaultValue.Set<FParamBoolType>(node.m_defaultValue);
+			param.Name = node.Name;
+			const TCHAR* CStr = ToCStr(node.UID);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Bool;
+			param.DefaultValue.Set<FParamBoolType>(node.DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::BO_PARAMETER;
+			op->type = EOpType::BO_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
@@ -125,7 +125,7 @@ namespace mu
 		const NodeBoolNot::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::BO_NOT;
+		op->op.type = EOpType::BO_NOT;
 
 		FBoolGenerationResult ChildResult;
 		GenerateBool(ChildResult, Options, node.m_pSource);
@@ -140,7 +140,7 @@ namespace mu
 		const NodeBoolAnd::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::BO_AND;
+		op->op.type = EOpType::BO_AND;
 
 		FBoolGenerationResult ChildResult;
 		GenerateBool(ChildResult, Options, node.m_pA);

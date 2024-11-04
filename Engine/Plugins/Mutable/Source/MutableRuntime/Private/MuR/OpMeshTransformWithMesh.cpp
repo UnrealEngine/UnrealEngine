@@ -10,7 +10,7 @@
 
 namespace mu
 {
-void MeshTransformWithMesh(Mesh* Result, const Mesh* SourceMesh, const Mesh* BoundingMesh, const FMatrix44f& Transform, bool& bOutSuccess)
+void MeshTransformWithMesh(FMesh* Result, const FMesh* SourceMesh, const FMesh* BoundingMesh, const FMatrix44f& Transform, bool& bOutSuccess)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshClipWithMesh);
 	bOutSuccess = true;

@@ -80,11 +80,11 @@ namespace mu
 			args.border = Border;
 			if (Mask) args.mask = Mask->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 			//program.m_code.push_back(op);
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, GetOpType());
-			AppendCode(program.m_byteCode, args);
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, GetOpType());
+			AppendCode(program.ByteCode, args);
 		}
 	}
 
@@ -96,7 +96,7 @@ namespace mu
 		switch (Mask.child()->GetOpType())
 		{
 
-		case OP_TYPE::IM_CONDITIONAL:
+		case EOpType::IM_CONDITIONAL:
 		{
 			// We move the format down the two paths
 			Ptr<ASTOpConditional> nop = mu::Clone<ASTOpConditional>(Mask.child());
@@ -113,7 +113,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::IM_SWITCH:
+		case EOpType::IM_SWITCH:
 		{
 			// Move the format down all the paths
 			Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(Mask.child());

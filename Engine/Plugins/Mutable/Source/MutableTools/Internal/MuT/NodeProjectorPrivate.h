@@ -25,7 +25,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-        EProjectorType m_type = EProjectorType::Planar;
+        EProjectorType Type = EProjectorType::Planar;
 		FVector3f m_position;
 		FVector3f m_direction;
 		FVector3f m_up;
@@ -40,10 +40,10 @@ namespace mu
 
 		static FNodeType s_type;
 
-		FString m_name;
-		FString m_uid;
+		FString Name;
+		FString UID;
 
-		TArray<Ptr<NodeRange>> m_ranges;
+		TArray<Ptr<NodeRange>> Ranges;
 	};
 
 

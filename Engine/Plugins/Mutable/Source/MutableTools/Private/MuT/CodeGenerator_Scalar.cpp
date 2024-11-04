@@ -123,8 +123,8 @@ namespace mu
 		const NodeScalarConstant::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::SC_CONSTANT;
-		op->op.args.ScalarConstant.value = node.m_value;
+		op->op.type = EOpType::SC_CONSTANT;
+		op->op.args.ScalarConstant.value = node.Value;
 
 		result.op = op;
 	}
@@ -141,21 +141,21 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.m_name;
-			const TCHAR* CStr = ToCStr(node.m_uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Float;
-			param.m_defaultValue.Set<FParamFloatType>(node.m_defaultValue);
+			param.Name = node.Name;
+			const TCHAR* CStr = ToCStr(node.UID);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Float;
+			param.DefaultValue.Set<FParamFloatType>(node.DefaultValue);
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::SC_PARAMETER;
+			op->type = EOpType::SC_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
@@ -181,28 +181,28 @@ namespace mu
 		if (!it)
 		{
 			FParameterDesc param;
-			param.m_name = node.m_name;
-			const TCHAR* CStr = ToCStr(node.m_uid);
-			param.m_uid.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.m_type = EParameterType::Int;
-			param.m_defaultValue.Set<FParamIntType>(node.m_defaultValue);
+			param.Name = node.Name;
+			const TCHAR* CStr = ToCStr(node.UID);
+			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
+			param.Type = EParameterType::Int;
+			param.DefaultValue.Set<FParamIntType>(node.DefaultValue);
 
-			param.m_possibleValues.SetNum(node.m_options.Num());
-			for (int32 i = 0; i < node.m_options.Num(); ++i)
+			param.PossibleValues.SetNum(node.Options.Num());
+			for (int32 i = 0; i < node.Options.Num(); ++i)
 			{
-				param.m_possibleValues[i].m_value = (int16_t)node.m_options[i].value;
-				param.m_possibleValues[i].m_name = node.m_options[i].name;
+				param.PossibleValues[i].Value = (int16_t)node.Options[i].value;
+				param.PossibleValues[i].Name = node.Options[i].name;
 			}
 
 			op = new ASTOpParameter();
-			op->type = OP_TYPE::NU_PARAMETER;
+			op->type = EOpType::NU_PARAMETER;
 			op->parameter = param;
 
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.m_ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.m_ranges[a]);
+				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 
@@ -233,7 +233,7 @@ namespace mu
 		}
 
 		Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-		op->type = OP_TYPE::SC_SWITCH;
+		op->type = EOpType::SC_SWITCH;
 
 		// Variable value
 		if (node.Parameter)
@@ -323,7 +323,7 @@ namespace mu
 
 
 			Ptr<ASTOpConditional> conditional = new ASTOpConditional;
-			conditional->type = OP_TYPE::SC_CONDITIONAL;
+			conditional->type = EOpType::SC_CONDITIONAL;
 			conditional->no = op;
 			conditional->yes = variationOp;
 			conditional->condition = FirstPass.Tags[tagIndex].GenericCondition;
@@ -362,7 +362,7 @@ namespace mu
 		const NodeScalarArithmeticOperation::Private& node = *Typed->GetPrivate();
 
 		Ptr<ASTOpFixed> op = new ASTOpFixed();
-		op->op.type = OP_TYPE::SC_ARITHMETIC;
+		op->op.type = EOpType::SC_ARITHMETIC;
 
 		switch (node.m_operation)
 		{
@@ -409,7 +409,7 @@ namespace mu
 	{
 		const NodeScalarTable& node = *Typed;
 
-		Ptr<ASTOp> Op = GenerateTableSwitch<NodeScalarTable, ETableColumnType::Scalar, OP_TYPE::SC_SWITCH>(node,
+		Ptr<ASTOp> Op = GenerateTableSwitch<NodeScalarTable, ETableColumnType::Scalar, EOpType::SC_SWITCH>(node,
 			[this,&Options](const NodeScalarTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
 			{
 				NodeScalarConstantPtr pCell = new NodeScalarConstant();

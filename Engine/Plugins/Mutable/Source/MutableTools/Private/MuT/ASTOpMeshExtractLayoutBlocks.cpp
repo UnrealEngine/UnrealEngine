@@ -79,18 +79,18 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
 
-			program.m_opAddress.Add((uint32)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_EXTRACTLAYOUTBLOCK);
+			program.OpAddress.Add((uint32)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::ME_EXTRACTLAYOUTBLOCK);
 			OP::ADDRESS sourceAt = Source ? Source->linkedAddress : 0;
-			AppendCode(program.m_byteCode, sourceAt);
-			AppendCode(program.m_byteCode, (uint16)LayoutIndex);
-			AppendCode(program.m_byteCode, (uint16)Blocks.Num());
+			AppendCode(program.ByteCode, sourceAt);
+			AppendCode(program.ByteCode, (uint16)LayoutIndex);
+			AppendCode(program.ByteCode, (uint16)Blocks.Num());
 
 			for (uint64 Id : Blocks)
 			{
-				AppendCode(program.m_byteCode, Id);
+				AppendCode(program.ByteCode, Id);
 			}
 		}
 	}
@@ -117,15 +117,15 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	mu::Ptr<ASTOp> Sink_MeshExtractLayoutBlocksAST::Apply(const ASTOpMeshExtractLayoutBlocks* root)
 	{
-		m_root = root;
+		Root = root;
 
 		OldToNew.Reset();
 
-		m_initialSource = m_root->Source.child();
-		mu::Ptr<ASTOp> newSource = Visit(m_initialSource, m_root);
+		InitialSource = Root->Source.child();
+		mu::Ptr<ASTOp> newSource = Visit(InitialSource, Root);
 
 		// If there is any change, it is the new root.
-		if (newSource != m_initialSource)
+		if (newSource != InitialSource)
 		{
 			return newSource;
 		}
@@ -148,7 +148,7 @@ namespace mu
 		switch (at->GetOpType())
 		{
 
-		case OP_TYPE::ME_APPLYLAYOUT:
+		case EOpType::ME_APPLYLAYOUT:
 		{
 			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 			newOp->SetChild(newOp->op.args.MeshApplyLayout.mesh, Visit(newOp->children[newOp->op.args.MeshApplyLayout.mesh].child(), currentSinkOp));
@@ -156,7 +156,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_SETSKELETON:
+		case EOpType::ME_SETSKELETON:
 		{
 			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 			newOp->SetChild(newOp->op.args.MeshSetSkeleton.source, Visit(newOp->children[newOp->op.args.MeshSetSkeleton.source].child(), currentSinkOp));
@@ -164,7 +164,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_ADDTAGS:
+		case EOpType::ME_ADDTAGS:
 		{
 			Ptr<ASTOpMeshAddTags> newOp = mu::Clone<ASTOpMeshAddTags>(at);
 			newOp->Source = Visit(newOp->Source.child(), currentSinkOp);
@@ -172,7 +172,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_CLIPMORPHPLANE:
+		case EOpType::ME_CLIPMORPHPLANE:
 		{
 			Ptr<ASTOpMeshClipMorphPlane> newOp = mu::Clone<ASTOpMeshClipMorphPlane>(at);
 			newOp->source = Visit(newOp->source.child(), currentSinkOp);
@@ -180,7 +180,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_MORPH:
+		case EOpType::ME_MORPH:
 		{
 			Ptr<ASTOpMeshMorph> NewOp = mu::Clone<ASTOpMeshMorph>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
@@ -189,7 +189,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_MERGE:
+		case EOpType::ME_MERGE:
 		{
 			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 			newOp->SetChild(newOp->op.args.MeshMerge.base, Visit(newOp->children[newOp->op.args.MeshMerge.base].child(), currentSinkOp));
@@ -198,7 +198,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_APPLYPOSE:
+		case EOpType::ME_APPLYPOSE:
 		{
 			Ptr<ASTOpMeshApplyPose> NewOp = mu::Clone<ASTOpMeshApplyPose>(at);
 			NewOp->base = Visit(NewOp->base.child(), currentSinkOp);
@@ -206,7 +206,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_INTERPOLATE:
+		case EOpType::ME_INTERPOLATE:
 		{
 			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
 			newOp->SetChild(newOp->op.args.MeshInterpolate.base, Visit(newOp->children[newOp->op.args.MeshInterpolate.base].child(), currentSinkOp));
@@ -223,7 +223,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_REMOVEMASK:
+		case EOpType::ME_REMOVEMASK:
 		{
 			// TODO: Make mask smaller?
 			Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(at);
@@ -232,7 +232,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_CONDITIONAL:
+		case EOpType::ME_CONDITIONAL:
 		{
 			Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
 			newOp->yes = Visit(newOp->yes.child(), currentSinkOp);
@@ -241,7 +241,7 @@ namespace mu
 			break;
 		}
 
-		case OP_TYPE::ME_SWITCH:
+		case EOpType::ME_SWITCH:
 		{
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
 			newOp->def = Visit(newOp->def.child(), currentSinkOp);
@@ -255,7 +255,7 @@ namespace mu
 
 		// If we reach here it means the operation type has not bee optimized.
 		default:
-			if (at != m_initialSource)
+			if (at != InitialSource)
 			{
 				mu::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = mu::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
 				newOp->Source = at;

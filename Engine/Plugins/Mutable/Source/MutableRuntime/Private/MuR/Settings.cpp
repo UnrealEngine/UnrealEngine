@@ -2,37 +2,22 @@
 
 #include "MuR/Settings.h"
 
-#include "Misc/AssertionMacros.h"
-
 namespace mu
 {
-  
-	Settings::Settings()
-    {
-    }
 
-
-    Settings::~Settings()
-    {
-    }
-
-
-    //---------------------------------------------------------------------------------------------
-    void Settings::SetProfile( bool bEnabled )
+    void FSettings::SetProfile( bool bEnabled )
     {
         bProfile = bEnabled;
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void Settings::SetWorkingMemoryBytes( uint64 Bytes )
+    void FSettings::SetWorkingMemoryBytes( uint64 Bytes )
     {
         WorkingMemoryBytes = Bytes;
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    void Settings::SetImageCompressionQuality( int32 Quality )
+    void FSettings::SetImageCompressionQuality( int32 Quality )
     {
         ImageCompressionQuality = Quality;
     }

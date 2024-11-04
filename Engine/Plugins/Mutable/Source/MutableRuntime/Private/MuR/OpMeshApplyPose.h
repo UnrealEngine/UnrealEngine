@@ -14,13 +14,13 @@ namespace mu
 	/**
     * Reference version
     */
-    inline void MeshApplyPose(Mesh* Result, const Mesh* BaseMesh, const Mesh* PoseMesh, bool& bOutSuccess)
+    inline void MeshApplyPose(FMesh* Result, const FMesh* BaseMesh, const FMesh* PoseMesh, bool& bOutSuccess)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshApplyPose);
 
 		bOutSuccess = true;
 
-		Ptr<const Skeleton> Skeleton = BaseMesh->GetSkeleton();
+		TSharedPtr<const FSkeleton> Skeleton = BaseMesh->GetSkeleton();
 		if (!Skeleton)
 		{
 			bOutSuccess = false;

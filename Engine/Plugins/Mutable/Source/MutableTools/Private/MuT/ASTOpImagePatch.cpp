@@ -43,7 +43,7 @@ namespace mu
 	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpImagePatch::Hash() const
 	{
-		uint64 res = std::hash<OP_TYPE>()(OP_TYPE::IM_PATCH);
+		uint64 res = std::hash<EOpType>()(EOpType::IM_PATCH);
 		hash_combine(res, base.child().get());
 		hash_combine(res, patch.child().get());
 		return res;
@@ -83,10 +83,10 @@ namespace mu
 			args.minX = location[0];
 			args.minY = location[1];
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::IM_PATCH);
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			AppendCode(program.ByteCode, EOpType::IM_PATCH);
+			AppendCode(program.ByteCode, args);
 		}
 
 	}

@@ -12,16 +12,16 @@
 namespace mu
 {
 
-	Image::Image()
+	FImage::FImage()
 	{
 	}
 
-	Image::Image(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType)
+	FImage::FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType)
 	{
 		Init(SizeX, SizeY, Lods, Format, InitType);
 	}
 	
-	void Image::Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType)
+	void FImage::Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NewImage)
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -31,113 +31,71 @@ namespace mu
 	}
 
 
-	void Image::InitToBlack()
+	void FImage::InitToBlack()
 	{
 		const FImageDesc Desc = DataStorage.MakeImageDesc();
 		DataStorage.Init(Desc, EInitializationType::Black);
 
-		m_flags = 0;
+		Flags = 0;
 		RelevancyMinY = 0;
 		RelevancyMaxY = 0;
 	}
 
 
-	Ptr<Image> Image::CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad)
+	TSharedPtr<FImage> FImage::CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad)
 	{
-		Ptr<Image> Result = new Image;
+		TSharedPtr<FImage> Result = MakeShared<FImage>();
 		Result->ReferenceID = ID;
 	
 		Result->DataStorage.InitVoid(Desc);
 
-		Result->m_flags = EImageFlags::IF_IS_REFERENCE;
+		Result->Flags = EImageFlags::IF_IS_REFERENCE;
 		if (bForceLoad)
 		{
-			Result->m_flags = Result->m_flags | EImageFlags::IF_IS_FORCELOAD;
+			Result->Flags = Result->Flags | EImageFlags::IF_IS_FORCELOAD;
 		}
 
 		return Result;
 	}
 
 
-	void Image::Serialise(const Image* ValuePtr, OutputArchive& Arch)
+	void FImage::Serialise(const FImage* ValuePtr, FOutputArchive& Arch)
 	{
 		Arch << *ValuePtr;
 	}
 
-	void Image::Serialise(OutputArchive& Arch) const
+	void FImage::Serialise(FOutputArchive& Arch) const
 	{
-		uint32 Version = 4;
-		Arch << Version;
-
 		Arch << DataStorage;
 
 		// Remove non-persistent flags.
-		uint8 flags = m_flags & ~IF_HAS_RELEVANCY_MAP;
+		uint8 flags = Flags & ~IF_HAS_RELEVANCY_MAP;
 		Arch << flags;
 	}
 
-	void Image::Unserialise(InputArchive& Arch)
+	void FImage::Unserialise(FInputArchive& Arch)
 	{
-		uint32 Version = 0;
-		Arch >> Version;
-		check(Version <= 4);
-
-		if (Version <= 3)
-		{
-			FImageSize Size;
-			Arch >> Size;
-			
-			uint8 LODs;
-			Arch >> LODs;
-
-			uint8 Format;
-			Arch >> Format;
-
-			FImageArray OldData;
-			Arch >> OldData;
-
-
-			// This does not work for RLE compressed formats.
-			if (!OldData.IsEmpty())
-			{
-				DataStorage.Init(FImageDesc(Size, static_cast<EImageFormat>(Format), LODs), EInitializationType::NotInitialized);
-				check(!DataStorage.IsEmpty());
-				
-				int32 OldDataConsumedOffset = 0;
-				for (FImageArray& Buffer : DataStorage.Buffers)
-				{
-					check(OldData.Num() >= OldDataConsumedOffset + Buffer.Num());
-					FMemory::Memcpy(Buffer.GetData(), OldData.GetData() + OldDataConsumedOffset, Buffer.Num());
-
-					OldDataConsumedOffset += Buffer.Num();
-				}
-			}
-		}
-		else
-		{
-			Arch >> DataStorage;
-		}
-
-		Arch >> m_flags;
+		Arch >> DataStorage;
+		Arch >> Flags;
 	}
 
 
-	Ptr<Image> Image::StaticUnserialise(InputArchive& Arch)
+	TSharedPtr<FImage> FImage::StaticUnserialise(FInputArchive& Arch)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		Ptr<Image> ResultPtr = new Image();
+		TSharedPtr<FImage> ResultPtr = MakeShared<FImage>();
 		Arch >> *ResultPtr;
 		
 		return ResultPtr;
 	}
 
-	int32 Image::GetDataSize() const
+	int32 FImage::GetDataSize() const
 	{
 		return DataStorage.GetAllocatedSize();
 	}
 
-	Ptr<Image> FImageOperator::ExtractMip(const Image* This, int32 Mip)
+	TSharedPtr<FImage> FImageOperator::ExtractMip(const FImage* This, int32 Mip)
 	{
 		if (Mip == 0 && This->GetLODCount() == 1)
 		{
@@ -152,8 +110,8 @@ namespace mu
 		{
 			TArrayView<const uint8> SrcView = This->DataStorage.GetLOD(Mip); 
 
-			Ptr<Image> ResultImage = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
-			ResultImage->m_flags = This->m_flags;
+			TSharedPtr<FImage> ResultImage = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
+			ResultImage->Flags = This->Flags;
 			
 			// Probably an RLE texture, resize.
 			if (ResultImage->DataStorage.IsEmpty())
@@ -172,74 +130,74 @@ namespace mu
 		// We need to generate the mip
 		// \TODO: optimize, quality
 
-		Ptr<Image> Resized = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
-		ImageResizeLinear(Resized.get(), Quality, This);
+		TSharedPtr<FImage> Resized = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
+		ImageResizeLinear(Resized.Get(), Quality, This);
 		
 		//TODO: Do we realy need to extract the mip again? The resized Image looks already to be what we want.
-		Ptr<Image> Result = ExtractMip(Resized.get(), 0);
+		TSharedPtr<FImage> Result = ExtractMip(Resized.Get(), 0);
 		ReleaseImage(Resized);
 
 		return Result;
 	}
 	
-	uint16 Image::GetSizeX() const
+	uint16 FImage::GetSizeX() const
 	{
 		return GetSize().X;
 	}
 
-	uint16 Image::GetSizeY() const
+	uint16 FImage::GetSizeY() const
 	{
 		return GetSize().Y;
 	}
 
-	const FImageSize& Image::GetSize() const
+	const FImageSize& FImage::GetSize() const
 	{
 		return DataStorage.ImageSize;
 	}
 
-	EImageFormat Image::GetFormat() const
+	EImageFormat FImage::GetFormat() const
 	{
 		return DataStorage.ImageFormat;
 	}
 
-	int32 Image::GetLODCount() const
+	int32 FImage::GetLODCount() const
 	{
 		return FMath::Max(1, (int32)DataStorage.NumLODs);
 	}
 
-	const uint8* Image::GetLODData(int32 LOD) const
+	const uint8* FImage::GetLODData(int32 LOD) const
 	{
 		return DataStorage.GetLOD(LOD).GetData();
 	}
 
-	uint8* Image::GetLODData(int32 LOD)
+	uint8* FImage::GetLODData(int32 LOD)
 	{
 		return DataStorage.GetLOD(LOD).GetData();
 	}
 
-	int32 Image::GetLODDataSize(int32 LOD) const
+	int32 FImage::GetLODDataSize(int32 LOD) const
 	{
 		return DataStorage.GetLOD(LOD).Num();
 	}
 
-	bool Image::IsReference() const
+	bool FImage::IsReference() const
 	{
-		return m_flags & EImageFlags::IF_IS_REFERENCE;
+		return Flags & EImageFlags::IF_IS_REFERENCE;
 	}
 
-	bool Image::IsForceLoad() const
+	bool FImage::IsForceLoad() const
 	{
-		return m_flags & EImageFlags::IF_IS_FORCELOAD;
+		return Flags & EImageFlags::IF_IS_FORCELOAD;
 	}
 
 	//---------------------------------------------------------------------------------------------
-	uint32 Image::GetReferencedTexture() const
+	uint32 FImage::GetReferencedTexture() const
 	{
 		ensure(IsReference());
 		return ReferenceID;
 	}
 
-	int32 Image::CalculateDataSize(int32 SizeX, int32 SizeY, int32 LODCount, EImageFormat Format)
+	int32 FImage::CalculateDataSize(int32 SizeX, int32 SizeY, int32 LODCount, EImageFormat Format)
 	{
 		int32 Result = 0;
 
@@ -263,7 +221,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	FIntVector2 Image::CalculateMipSize(int32 Mip) const
+	FIntVector2 FImage::CalculateMipSize(int32 Mip) const
 	{
 		FIntVector2 Result = FIntVector2(GetSizeX(), GetSizeY());
 
@@ -283,7 +241,7 @@ namespace mu
 
 	
 	//---------------------------------------------------------------------------------------------
-	int32 Image::GetMipmapCount(int32 SizeX, int32 SizeY)
+	int32 FImage::GetMipmapCount(int32 SizeX, int32 SizeY)
 	{
 		if (SizeX <= 0 || SizeY <= 0)
 		{
@@ -295,23 +253,23 @@ namespace mu
 	}
 
 
-	const uint8* Image::GetMipData(int32 Mip) const
+	const uint8* FImage::GetMipData(int32 Mip) const
 	{
 		return DataStorage.GetLOD(Mip).GetData();
 	}
 
 
-	uint8* Image::GetMipData(int32 Mip)
+	uint8* FImage::GetMipData(int32 Mip)
 	{
 		return DataStorage.GetLOD(Mip).GetData();
 	}
 
-	int32 Image::GetMipsDataSize() const
+	int32 FImage::GetMipsDataSize() const
 	{
 		return DataStorage.GetDataSize();
 	}
 
-	FVector4f Image::Sample(FVector2f Coords) const
+	FVector4f FImage::Sample(FVector2f Coords) const
 	{
 		FVector4f Result = FVector4f(0.0f);
 
@@ -392,7 +350,7 @@ namespace mu
 	}
 
 	//---------------------------------------------------------------------------------------------
-	bool Image::IsPlainColour(FVector4f& OutColor) const
+	bool FImage::IsPlainColour(FVector4f& OutColor) const
 	{
 		bool Result = true;
 
@@ -488,7 +446,7 @@ namespace mu
 	}
 
 
-	bool Image::IsFullAlpha() const
+	bool FImage::IsFullAlpha() const
 	{
 		const TArrayView<const uint8> DataView = DataStorage.GetLOD(0);
 		
@@ -542,7 +500,7 @@ namespace mu
 	}
 
 
-	void Image::GetNonBlackRect_Reference(FImageRect& Rect) const
+	void FImage::GetNonBlackRect_Reference(FImageRect& Rect) const
 	{
 		const FImageSize Size = GetSize();
 		Rect.min[0] = Rect.min[1] = 0;
@@ -630,7 +588,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    void Image::GetNonBlackRect(FImageRect& rect) const
+    void FImage::GetNonBlackRect(FImageRect& rect) const
     {            
 		// TODO: There is a bug here with cyborg-windows.
 		// Meanwhile do this.
@@ -789,17 +747,17 @@ namespace mu
   //       }
     }
 
-	void Image::ReduceLODsTo(int32 NewLODCount)
+	void FImage::ReduceLODsTo(int32 NewLODCount)
 	{
 		DataStorage.SetNumLODs(NewLODCount);
 	}
 
-	void Image::ReduceLODs(int32 LODsToSkip)
+	void FImage::ReduceLODs(int32 LODsToSkip)
 	{
 		DataStorage.DropLODs(LODsToSkip);
 	}
 
-	void FImageOperator::FillColor(Image* Target, FVector4f Color)
+	void FImageOperator::FillColor(FImage* Target, FVector4f Color)
 	{
 		const EImageFormat Format = Target->GetFormat();
 
@@ -932,7 +890,7 @@ namespace mu
 		{
 			// Generic case that supports compressed formats.
 			const FImageFormatData& FormatData = GetImageFormatData(Format);
-			Ptr<Image> BlockImage = CreateImage(
+			TSharedPtr<FImage> BlockImage = CreateImage(
 						FormatData.PixelsPerBlockX, FormatData.PixelsPerBlockY, 1, EImageFormat::RGBA_UByte, EInitializationType::NotInitialized);
 
 			const uint32 PixelData = 
@@ -948,7 +906,7 @@ namespace mu
 				FMemory::Memcpy(UncompressedBlockData + I*4, &PixelData, 4);
 			}
 
-			Ptr<Image> Converted = ImagePixelFormat(0, BlockImage.get(), Format);
+			TSharedPtr<FImage> Converted = ImagePixelFormat(0, BlockImage.Get(), Format);
 			ReleaseImage(BlockImage);
 
 			const TArrayView<const uint8> BlockView = Converted->DataStorage.GetLOD(0); 

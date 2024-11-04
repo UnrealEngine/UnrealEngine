@@ -27,7 +27,7 @@ namespace mu
 		ASTOpMeshFormat(const ASTOpMeshFormat&) = delete;
 		~ASTOpMeshFormat();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_FORMAT; }
+		EOpType GetOpType() const override { return EOpType::ME_FORMAT; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

@@ -9,61 +9,41 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::Serialise(const PhysicsBody* p, OutputArchive& arch)
+	void FPhysicsBody::Serialise(const FPhysicsBody* p, FOutputArchive& arch)
 	{
 		arch << *p;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<PhysicsBody> PhysicsBody::StaticUnserialise(InputArchive& arch)
+	TSharedPtr<FPhysicsBody> FPhysicsBody::StaticUnserialise(FInputArchive& arch)
 	{
-		mu::Ptr<PhysicsBody> pResult = new PhysicsBody();
+		TSharedPtr<FPhysicsBody> pResult = MakeShared<FPhysicsBody>();
 		arch >> *pResult;
 		return pResult;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FBodyShape::Serialise(OutputArchive& arch) const
+	void FBodyShape::Serialise(FOutputArchive& arch) const
 	{
-		const uint32 ver = 1;
-		arch << ver;
-
 		arch << Name;
 		arch << Flags;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FBodyShape::Unserialise(InputArchive& arch)
+	void FBodyShape::Unserialise(FInputArchive& arch)
 	{
-		uint32 ver;
-		arch >> ver;
-		check(ver <= 1);
-
-		if (ver == 0)
-		{
-			std::string Temp;
-			arch >> Temp;
-			Name = Temp.c_str();
-		}
-		else
-		{
-			arch >> Name;
-		}
-
+		arch >> Name;
 		arch >> Flags;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FSphereBody::Serialise(OutputArchive& arch) const
+	void FSphereBody::Serialise(FOutputArchive& arch) const
 	{
 		FBodyShape::Serialise(arch);
-
-		const uint32 ver = 0;
-		arch << ver;
 
 		arch << Position;
 		arch << Radius;
@@ -71,13 +51,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FSphereBody::Unserialise(InputArchive& arch)
+	void FSphereBody::Unserialise(FInputArchive& arch)
 	{
 		FBodyShape::Unserialise(arch);
-
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
 
 		arch >> Position;
 		arch >> Radius;
@@ -85,12 +61,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FBoxBody::Serialise(OutputArchive& arch) const
+	void FBoxBody::Serialise(FOutputArchive& arch) const
 	{
 		FBodyShape::Serialise( arch );
-
-		const uint32 ver = 0;
-		arch << ver;
 
 		arch << Position;
 		arch << Orientation;
@@ -99,13 +72,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FBoxBody::Unserialise(InputArchive& arch)
+	void FBoxBody::Unserialise(FInputArchive& arch)
 	{
 		FBodyShape::Unserialise( arch );
-
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
 
 		arch >> Position;
 		arch >> Orientation;
@@ -114,12 +83,9 @@ namespace mu
 
 	
 	//-------------------------------------------------------------------------------------------------
-	void FSphylBody::Serialise(OutputArchive& arch) const
+	void FSphylBody::Serialise(FOutputArchive& arch) const
 	{
 		FBodyShape::Serialise( arch );
-
-		const uint32 ver = 0;
-		arch << ver;
 
 		arch << Position;
 		arch << Orientation;
@@ -129,13 +95,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FSphylBody::Unserialise(InputArchive& arch)
+	void FSphylBody::Unserialise(FInputArchive& arch)
 	{
 		FBodyShape::Unserialise( arch );
-
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
 
 		arch >> Position;
 		arch >> Orientation;
@@ -145,12 +107,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FTaperedCapsuleBody::Serialise(OutputArchive& arch) const
+	void FTaperedCapsuleBody::Serialise(FOutputArchive& arch) const
 	{
 		FBodyShape::Serialise( arch );
-
-		const uint32 ver = 0;
-		arch << ver;
 
 		arch << Position;
 		arch << Orientation;
@@ -161,13 +120,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FTaperedCapsuleBody::Unserialise(InputArchive& arch)
+	void FTaperedCapsuleBody::Unserialise(FInputArchive& arch)
 	{
 		FBodyShape::Unserialise( arch );
-			
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
 
 		arch >> Position;
 		arch >> Orientation;
@@ -178,12 +133,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FConvexBody::Serialise(OutputArchive& arch) const
+	void FConvexBody::Serialise(FOutputArchive& arch) const
 	{
 		FBodyShape::Serialise( arch );
-	
-		uint32 ver = 0;
-		arch << ver;
 
 		arch << Vertices;
 		arch << Indices;
@@ -192,13 +144,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FConvexBody::Unserialise(InputArchive& arch)
+	void FConvexBody::Unserialise(FInputArchive& arch)
 	{
 		FBodyShape::Unserialise( arch );
-
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
 
 		arch >> Vertices;
 		arch >> Indices;
@@ -207,11 +155,8 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FPhysicsBodyAggregate::Serialise(OutputArchive& arch) const
+	void FPhysicsBodyAggregate::Serialise(FOutputArchive& arch) const
 	{
-		uint32 ver = 0;
-		arch << ver;
-		
 		arch << Spheres;
 		arch << Boxes;
 		arch << Convex;
@@ -221,12 +166,8 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void FPhysicsBodyAggregate::Unserialise(InputArchive& arch)
+	void FPhysicsBodyAggregate::Unserialise(FInputArchive& arch)
 	{
-		uint32 ver;
-		arch >> ver;
-		check(ver == 0);
-		
 		arch >> Spheres;
 		arch >> Boxes;
 		arch >> Convex;
@@ -236,9 +177,9 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<PhysicsBody> PhysicsBody::Clone() const
+	TSharedPtr<FPhysicsBody> FPhysicsBody::Clone() const
 	{
-		mu::Ptr<PhysicsBody> pResult = new PhysicsBody();
+		TSharedPtr<FPhysicsBody> pResult = MakeShared<FPhysicsBody>();
 
 		pResult->CustomId = CustomId;
 
@@ -253,19 +194,19 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetCustomId(int32 InCustomId)
+	void FPhysicsBody::SetCustomId(int32 InCustomId)
 	{
 		CustomId = InCustomId;
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetCustomId() const
+	int32 FPhysicsBody::GetCustomId() const
 	{
 		return CustomId;
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBodyCount(int32 Count)
+	void FPhysicsBody::SetBodyCount(int32 Count)
 	{
 		Bodies.SetNum(Count);
 		BoneIds.SetNum(Count);
@@ -273,27 +214,27 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetBodyCount() const
+	int32 FPhysicsBody::GetBodyCount() const
 	{
 		return Bodies.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FBoneName& PhysicsBody::GetBodyBoneId(int32 B) const
+	const FBoneName& FPhysicsBody::GetBodyBoneId(int32 B) const
 	{
 		check(BoneIds.IsValidIndex(B));
 		return BoneIds[B];
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBodyBoneId(int32 B, const FBoneName& BoneId)
+	void FPhysicsBody::SetBodyBoneId(int32 B, const FBoneName& BoneId)
 	{
 		check(BoneIds.IsValidIndex(B));
 		BoneIds[B] = BoneId;
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetBodyCustomId(int32 B) const
+	int32 FPhysicsBody::GetBodyCustomId(int32 B) const
 	{
 		check(B >= 0 && B < BodiesCustomIds.Num());
 
@@ -301,7 +242,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBodyCustomId(int32 B, int32 BodyCustomId)
+	void FPhysicsBody::SetBodyCustomId(int32 B, int32 BodyCustomId)
 	{
 		check(B >= 0 && B < BodiesCustomIds.Num());
 
@@ -309,67 +250,67 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetSphereCount(int32 B) const
+	int32 FPhysicsBody::GetSphereCount(int32 B) const
 	{
 		return Bodies[B].Spheres.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetBoxCount(int32 B) const
+	int32 FPhysicsBody::GetBoxCount(int32 B) const
 	{
 		return Bodies[B].Boxes.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetConvexCount(int32 B) const
+	int32 FPhysicsBody::GetConvexCount(int32 B) const
 	{
 		return Bodies[B].Convex.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetSphylCount(int32 B) const
+	int32 FPhysicsBody::GetSphylCount(int32 B) const
 	{
 		return Bodies[B].Sphyls.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	int32 PhysicsBody::GetTaperedCapsuleCount(int32 B) const
+	int32 FPhysicsBody::GetTaperedCapsuleCount(int32 B) const
 	{
 		return Bodies[B].TaperedCapsules.Num();
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphereCount(int32 B, int32 Count)
+	void FPhysicsBody::SetSphereCount(int32 B, int32 Count)
 	{
 		Bodies[B].Spheres.SetNum(Count);
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBoxCount(int32 B, int32 Count)
+	void FPhysicsBody::SetBoxCount(int32 B, int32 Count)
 	{
 		Bodies[B].Boxes.SetNum(Count);
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetConvexCount(int32 B, int32 Count)
+	void FPhysicsBody::SetConvexCount(int32 B, int32 Count)
 	{
 		Bodies[B].Convex.SetNum(Count);
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphylCount(int32 B, int32 Count)
+	void FPhysicsBody::SetSphylCount(int32 B, int32 Count)
 	{
 		Bodies[B].Sphyls.SetNum(Count);
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetTaperedCapsuleCount(int32 B, int32 Count)
+	void FPhysicsBody::SetTaperedCapsuleCount(int32 B, int32 Count)
 	{
 		Bodies[B].TaperedCapsules.SetNum(Count);
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphere(
+	void FPhysicsBody::SetSphere(
 		int32 B, int32 I,
 		FVector3f Position, float Radius)
 	{
@@ -381,7 +322,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBox(
+	void FPhysicsBody::SetBox(
 		int32 B, int32 I,
 		FVector3f Position, FQuat4f Orientation, FVector3f Size)
 	{
@@ -394,7 +335,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetConvexMesh(
+	void FPhysicsBody::SetConvexMesh(
 		int32 B, int32 I,
 		TArrayView<const FVector3f> Vertices, TArrayView<const int32> Indices)
 	{
@@ -406,7 +347,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetConvexTransform(
+	void FPhysicsBody::SetConvexTransform(
 		int32 B, int32 I,
 		const FTransform3f& Transform)
 	{
@@ -418,7 +359,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphyl(
+	void FPhysicsBody::SetSphyl(
 		int32 B, int32 I,
 		FVector3f Position, FQuat4f Orientation, float Radius, float Length)
 	{
@@ -432,7 +373,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphereFlags(int32 B, int32 I, uint32 Flags)
+	void FPhysicsBody::SetSphereFlags(int32 B, int32 I, uint32 Flags)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Spheres.Num());
@@ -441,7 +382,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBoxFlags(int32 B, int32 I, uint32 Flags)
+	void FPhysicsBody::SetBoxFlags(int32 B, int32 I, uint32 Flags)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Boxes.Num());
@@ -450,7 +391,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetConvexFlags(int32 B, int32 I, uint32 Flags)
+	void FPhysicsBody::SetConvexFlags(int32 B, int32 I, uint32 Flags)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Convex.Num());
@@ -459,7 +400,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphylFlags(int32 B, int32 I, uint32 Flags)
+	void FPhysicsBody::SetSphylFlags(int32 B, int32 I, uint32 Flags)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Sphyls.Num());
@@ -468,7 +409,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetTaperedCapsuleFlags(int32 B, int32 I, uint32 Flags)
+	void FPhysicsBody::SetTaperedCapsuleFlags(int32 B, int32 I, uint32 Flags)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].TaperedCapsules.Num());
@@ -477,7 +418,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphereName(int32 B, int32 I, const char* Name)
+	void FPhysicsBody::SetSphereName(int32 B, int32 I, const char* Name)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Spheres.Num());
@@ -486,7 +427,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetBoxName(int32 B, int32 I, const char* Name)
+	void FPhysicsBody::SetBoxName(int32 B, int32 I, const char* Name)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Boxes.Num());
@@ -495,7 +436,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetConvexName(int32 B, int32 I, const char* Name)
+	void FPhysicsBody::SetConvexName(int32 B, int32 I, const char* Name)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Convex.Num());
@@ -504,7 +445,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetSphylName(int32 B, int32 I, const char* Name)
+	void FPhysicsBody::SetSphylName(int32 B, int32 I, const char* Name)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Sphyls.Num());
@@ -513,7 +454,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetTaperedCapsuleName(int32 B, int32 I, const char* Name)
+	void FPhysicsBody::SetTaperedCapsuleName(int32 B, int32 I, const char* Name)
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].TaperedCapsules.Num());
@@ -522,7 +463,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::SetTaperedCapsule(
+	void FPhysicsBody::SetTaperedCapsule(
 		int32 B, int32 I,
 		FVector3f Position, FQuat4f Orientation,
 		float Radius0, float Radius1, float Length)
@@ -538,7 +479,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::GetSphere(
+	void FPhysicsBody::GetSphere(
 		int32 B, int32 I,
 		FVector3f& OutPosition, float& OutRadius) const
 	{
@@ -550,7 +491,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::GetBox(
+	void FPhysicsBody::GetBox(
 		int32 B, int32 I,
 		FVector3f& OutPosition, FQuat4f& OutOrientation, FVector3f& OutSize) const
 	{
@@ -563,7 +504,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::GetConvex(
+	void FPhysicsBody::GetConvex(
 		int32 B, int32 I,
 		TArrayView<const FVector3f>& OutVertices, TArrayView<const int32>& OutIndices,
 		FTransform3f& OutTransform) const
@@ -576,7 +517,7 @@ namespace mu
 		OutTransform = Bodies[B].Convex[I].Transform;
 	}
 
-	void PhysicsBody::GetConvexMeshView(int32 B, int32 I,
+	void FPhysicsBody::GetConvexMeshView(int32 B, int32 I,
 		TArrayView<FVector3f>& OutVerticesView, TArrayView<int32>& OutIndicesView)
 	{
 		check(B >= 0 && B < Bodies.Num());
@@ -586,7 +527,7 @@ namespace mu
 		OutIndicesView = TArrayView<int32>(Bodies[B].Convex[I].Indices.GetData(), Bodies[B].Convex[I].Indices.Num());
 	}
 
-	void PhysicsBody::GetConvexTransform(int32 B, int32 I, FTransform3f& OutTransform) const
+	void FPhysicsBody::GetConvexTransform(int32 B, int32 I, FTransform3f& OutTransform) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Convex.Num());
@@ -595,7 +536,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::GetSphyl(
+	void FPhysicsBody::GetSphyl(
 		int32 B, int32 I,
 		FVector3f& OutPosition, FQuat4f& OutOrientation, float& OutRadius, float& OutLength) const
 	{
@@ -609,7 +550,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::GetTaperedCapsule(
+	void FPhysicsBody::GetTaperedCapsule(
 		int32 B, int32 I,
 		FVector3f& OutPosition, FQuat4f& OutOrientation,
 		float& OutRadius0, float& OutRadius1, float& OutLength) const
@@ -626,7 +567,7 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint32 PhysicsBody::GetSphereFlags(int32 B, int32 I) const
+	uint32 FPhysicsBody::GetSphereFlags(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Spheres.Num());
@@ -635,7 +576,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	uint32 PhysicsBody::GetBoxFlags(int32 B, int32 I) const
+	uint32 FPhysicsBody::GetBoxFlags(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Boxes.Num());
@@ -644,7 +585,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	uint32 PhysicsBody::GetConvexFlags(int32 B, int32 I) const
+	uint32 FPhysicsBody::GetConvexFlags(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Convex.Num());
@@ -653,7 +594,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	uint32 PhysicsBody::GetSphylFlags(int32 B, int32 I) const
+	uint32 FPhysicsBody::GetSphylFlags(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Sphyls.Num());
@@ -662,7 +603,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	uint32 PhysicsBody::GetTaperedCapsuleFlags(int32 B, int32 I) const
+	uint32 FPhysicsBody::GetTaperedCapsuleFlags(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].TaperedCapsules.Num());
@@ -671,7 +612,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FString& PhysicsBody::GetSphereName(int32 B, int32 I) const
+	const FString& FPhysicsBody::GetSphereName(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Spheres.Num());
@@ -680,7 +621,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FString& PhysicsBody::GetBoxName(int32 B, int32 I) const
+	const FString& FPhysicsBody::GetBoxName(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Boxes.Num());
@@ -689,7 +630,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FString& PhysicsBody::GetConvexName(int32 B, int32 I) const
+	const FString& FPhysicsBody::GetConvexName(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Convex.Num());
@@ -698,7 +639,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FString& PhysicsBody::GetSphylName(int32 B, int32 I) const
+	const FString& FPhysicsBody::GetSphylName(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].Sphyls.Num());
@@ -707,7 +648,7 @@ namespace mu
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	const FString& PhysicsBody::GetTaperedCapsuleName(int32 B, int32 I) const
+	const FString& FPhysicsBody::GetTaperedCapsuleName(int32 B, int32 I) const
 	{
 		check(B >= 0 && B < Bodies.Num());
 		check(I >= 0 && I < Bodies[B].TaperedCapsules.Num());
@@ -717,11 +658,8 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::Serialise(OutputArchive& arch) const
+	void FPhysicsBody::Serialise(FOutputArchive& arch) const
 	{
-		uint32 ver = 4;
-		arch << ver;
-        	
 		arch << CustomId;
 		arch << Bodies;
 		arch << BoneIds;
@@ -731,54 +669,12 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void PhysicsBody::Unserialise(InputArchive& arch)
+	void FPhysicsBody::Unserialise(FInputArchive& arch)
 	{
-		uint32 ver;
-		arch >> ver;
-		check(ver <= 4);
-        	
-		if (ver >= 2)
-		{
-			arch >> CustomId;
-		}
-        	
+		arch >> CustomId;        	
 		arch >> Bodies;
-
-		if (ver >= 4)
-		{
-			arch >> BoneIds;
-		}
-		else if (ver == 3)
-		{
-			TArray<uint16> BoneIds_DEPRECATED;
-			arch >> BoneIds_DEPRECATED;
-
-			const int32 NumBoneNames = BoneIds_DEPRECATED.Num();
-			BoneIds.SetNum(NumBoneNames);
-			for (int32 BoneIndex = 0; BoneIndex < NumBoneNames; ++BoneIndex)
-			{
-				BoneIds[BoneIndex].Id = BoneIds_DEPRECATED[BoneIndex];
-			}
-		}
-		else
-		{
-			TArray<std::string> BoneNames;
-			arch >> BoneNames;
-
-			const int32 NumBoneNames = BoneNames.Num();
-			TArray<std::string> UniqueBoneNames;
-			UniqueBoneNames.Reserve(NumBoneNames);
-			BoneIds.Reserve(NumBoneNames);
-			for (int32 BoneIndex = 0; BoneIndex < NumBoneNames; ++BoneIndex)
-			{
-				BoneIds.Add(FBoneName(BoneIndex));
-			}
-		}
+		arch >> BoneIds;
 		arch >> BodiesCustomIds;
-
-		if (ver >= 1)
-		{
-			arch >> bBodiesModified;
-		}
+		arch >> bBodiesModified;
 	}
 }

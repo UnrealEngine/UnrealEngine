@@ -41,19 +41,19 @@ struct FBufferElement
 	TSharedPtr<TArray<TSharedPtr<FBufferChannelElement>>> BufferChannels;
 };
 
-/** Widget designed to show the statistical data from a Mutable Mesh*/
+/** Widget designed to show the statistical data from a Mutable FMesh*/
 class SMutableMeshViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMutableMeshViewer) {}
-		SLATE_ARGUMENT_DEFAULT(mu::MeshPtrConst, Mesh){nullptr};
+		SLATE_ARGUMENT_DEFAULT(TSharedPtr<const mu::FMesh>, Mesh){nullptr};
 	SLATE_END_ARGS()
 
 	/** Builds the widget */
 	void Construct(const FArguments& InArgs);
 
 	/** Set the Mutable Mesh to be used for this widget */
-	void SetMesh(const mu::MeshPtrConst& InMesh);
+	void SetMesh(const TSharedPtr<const mu::FMesh>& InMesh);
 
 	
 	/** Generate a new SListView for all the ChannelElements provided.
@@ -73,7 +73,7 @@ private:
 	TSharedRef<ITableRow> GenerateTagRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Data backend for the widget. It represents the mesh that is being "displayed" */
-	mu::MeshPtrConst MutableMesh = nullptr;
+	TSharedPtr<const mu::FMesh> MutableMesh = nullptr;
 
 	/** Splitter used to separate the two sides of the slate (tables and viewport) */
 	TSharedPtr<SSplitter> SpaceSplitter;

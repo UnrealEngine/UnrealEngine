@@ -13,7 +13,7 @@
 namespace mu
 {
 	void ImageTransform(
-			Image* pDestImage, const Image* pImage,
+			FImage* pDestImage, const FImage* pImage,
 			FTransform2f Transform, float MipFactor, EAddressMode AddressMode, bool bUseVectorImplCvar)
     {
 		MUTABLE_CPUPROFILER_SCOPE(ImageTransform);
@@ -52,7 +52,7 @@ namespace mu
 
 		if (AddressMode == EAddressMode::ClampToBlack)
 		{
-			pDestImage->m_flags |= Image::IF_HAS_RELEVANCY_MAP;
+			pDestImage->Flags |= FImage::IF_HAS_RELEVANCY_MAP;
 			pDestImage->RelevancyMinY = DestCropRect.Min.Y;
 			pDestImage->RelevancyMaxY = FMath::Max(DestCropRect.Max.Y - 1, DestCropRect.Min.Y);
 		}

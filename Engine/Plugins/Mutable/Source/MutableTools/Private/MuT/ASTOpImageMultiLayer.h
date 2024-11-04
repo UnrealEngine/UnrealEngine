@@ -44,7 +44,7 @@ namespace mu
 		ASTOpImageMultiLayer(const ASTOpImageMultiLayer&) = delete;
 		~ASTOpImageMultiLayer();
 
-		OP_TYPE GetOpType() const override { return OP_TYPE::IM_MULTILAYER; }
+		EOpType GetOpType() const override { return EOpType::IM_MULTILAYER; }
 		uint64 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

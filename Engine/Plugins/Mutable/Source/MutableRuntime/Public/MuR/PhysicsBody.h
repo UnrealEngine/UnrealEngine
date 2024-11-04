@@ -31,10 +31,10 @@ namespace mu
 		}
 	
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 
 	struct FSphereBody : FBodyShape
@@ -48,10 +48,10 @@ namespace mu
 		}
 		 
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 	
 	struct FBoxBody : FBodyShape
@@ -66,10 +66,10 @@ namespace mu
 		}
 
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 
 	struct FSphylBody : FBodyShape
@@ -89,10 +89,10 @@ namespace mu
 		}
 		 
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 	
 	struct FTaperedCapsuleBody : FBodyShape
@@ -114,10 +114,10 @@ namespace mu
 		}
 		 
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 	
 	struct FConvexBody : FBodyShape
@@ -136,10 +136,10 @@ namespace mu
 		}
 
 		//!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& arch );
 	};
 	
 	struct FPhysicsBodyAggregate
@@ -160,25 +160,21 @@ namespace mu
 		}
 
 		 //!
-		inline void Serialise( OutputArchive& arch ) const;
+		inline void Serialise( FOutputArchive& ) const;
 
 		//!
-		inline void Unserialise( InputArchive& arch );
+		inline void Unserialise( FInputArchive& );
 	};
 
-	class MUTABLERUNTIME_API PhysicsBody : public RefCounted
+	class MUTABLERUNTIME_API FPhysicsBody
 	{
 	public:
-
-		PhysicsBody() 
-		{
-		}
 		
-		mu::Ptr<PhysicsBody> Clone() const; 
+		TSharedPtr<FPhysicsBody> Clone() const;
 
 		//! Serialisation
-        static void Serialise( const PhysicsBody* p, OutputArchive& arch );
-		static mu::Ptr<PhysicsBody> StaticUnserialise( InputArchive& arch );
+        static void Serialise( const FPhysicsBody*, FOutputArchive& );
+		static TSharedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
 
         //bool operator==( const PhysicsBody& Other ) const;
 
@@ -286,12 +282,6 @@ namespace mu
 		const FString& GetSphylName(int32 B, int32 I) const;
 		const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
 
-	protected:
-		//! Forbidden. Manage with the Ptr<> template.
-		~PhysicsBody()
-		{
-		}
-
 	public:
 		int32 CustomId = -1;
 
@@ -304,16 +294,16 @@ namespace mu
 		bool bBodiesModified = false;
 
         //!
-        inline void Serialise( OutputArchive& arch ) const;
+        inline void Serialise( FOutputArchive& arch ) const;
 
 		//!
-        inline void Unserialise( InputArchive& arch );
+        inline void Unserialise( FInputArchive& arch );
 
 		//!
-		inline bool operator==(const PhysicsBody& Other) const
+		inline bool operator==(const FPhysicsBody& Other) const
         {
         	return CustomId        == Other.CustomId        &&
-				   BoneIds == Other.BoneIds					&&
+				   BoneIds		   == Other.BoneIds			&&
         		   Bodies          == Other.Bodies          &&
         	       BodiesCustomIds == Other.BodiesCustomIds &&
 				   bBodiesModified == Other.bBodiesModified;

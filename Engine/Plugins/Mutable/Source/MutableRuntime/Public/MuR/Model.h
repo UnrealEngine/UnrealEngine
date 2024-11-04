@@ -11,23 +11,11 @@
 
 namespace mu
 {
-	class InputArchive;
-	class ModelWriter;
-	class OutputArchive;
-
-	typedef Ptr<Parameters> ParametersPtr;
-	typedef Ptr<const Parameters> ParametersPtrConst;
-
-    class ModelParametersGenerator;
-
-    typedef Ptr<ModelParametersGenerator> ModelParametersGeneratorPtr;
-    typedef Ptr<const ModelParametersGenerator> ModelParametersGeneratorPtrConst;
-
-    class System;
-
-    typedef Ptr<System> SystemPtr;
-    typedef Ptr<const System> SystemPtrConst;
-
+	class FInputArchive;
+	class FModelWriter;
+	class FOutputArchive;
+	class FSystem;
+    class FModelParametersGenerator;
 
 	/** Flags for the model data chunks. */
 	enum class ERomFlags : uint16
@@ -40,32 +28,31 @@ namespace mu
 	};
 
 
-    //! \brief A Model represents a customisable object with any number of parameters.
-    //!
-    //! When values are given to the parameters, specific Instances can be built, which hold the
-    //! built application-usable data.
-	//! \ingroup runtime
-    class MUTABLERUNTIME_API Model
+    /** A Model represents a customisable object with any number of parameters.
+    * When values are given to the parameters, specific Instances can be built, which hold the
+    * built application-usable data.
+	*/
+    class MUTABLERUNTIME_API FModel
 	{
 	public:
 
 		//-----------------------------------------------------------------------------------------
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
-		Model();
+		FModel();
 
 		//! Don't call directly. Manage with a TSharedPtr.
-		~Model();
+		~FModel();
 
-		static void Serialise( const Model* p, OutputArchive& arch );
-		static TSharedPtr<Model> StaticUnserialise( InputArchive& arch );
+		static void Serialise( const FModel*, FOutputArchive& );
+		static TSharedPtr<FModel> StaticUnserialise( FInputArchive& );
 
 		/** Special serialise operation that serialises the data in separate "files". An object
          * with the ModelStreamer interface is responsible of storing this data and providing
 		 * the "file" concept. 
 		 * If bDropData is set to true, the rom data will be freed as it is serialized.
 		 */
-        static void Serialise( Model* p, ModelWriter& arch, bool bDropData=false );
+        static void Serialise( FModel*, FModelWriter&, bool bDropData=false );
 
 		//! Return true if the model has external data in other files. This kind of models will
 		//! require data streaming when used.
@@ -88,7 +75,7 @@ namespace mu
 		//! Create a set of new parameters of the model with the default values.
 		//! If old parameters are provided, they will be reused when possible instead of the
 		//! default values.
-        static Ptr<Parameters> NewParameters( TSharedPtr<const Model> Model, const Parameters* pOld = nullptr );
+        static TSharedPtr<FParameters> NewParameters( TSharedPtr<const FModel> Model, const FParameters* Old = nullptr );
 
 		/** Return true if the parameter is multi-dimensional */
 		bool IsParameterMultidimensional(int32 ParameterIndex) const;
@@ -103,11 +90,11 @@ namespace mu
 		int32 FindState( const FString& Name ) const;
 
 		//! Get the number of parameters available in a particular state.
-		int32 GetStateParameterCount( int32 stateIndex ) const;
+		int32 GetStateParameterCount( int32 StateIndex ) const;
 
 		//! Get the index of one of the parameters in the given state. The index refers to the
-		//! parameters in a Parameters object obtained from this model with NewParameters.
-		int32 GetStateParameterIndex( int32 stateIndex, int32 paramIndex ) const;
+		//! parameters in a FParameters object obtained from this model with NewParameters.
+		int32 GetStateParameterIndex( int32 StateIndex, int32 ParamIndex ) const;
 
         //! Free memory used by streaming data that may be loaded again when needed.
         void UnloadExternalData();
@@ -181,53 +168,6 @@ namespace mu
 		Private* m_pD;
 
 	};
-
-
-    //! \brief This class enumerates all possible model instances and generates the parameters for
-    //! each of them.
-    //!
-    //! This class can be used to generate all the possible instances of a model, or to generate
-    //! random instances. It only takes into account discrete parameters (bools and ints) but not
-    //! continuous parameters like colours and floats, which may be set to random values.
-    //!
-    //! \ingroup runtime
-    class MUTABLERUNTIME_API ModelParametersGenerator : public RefCounted
-    {
-    public:
-
-        //!
-        ModelParametersGenerator( TSharedPtr<const Model>, System* );
-
-        //! Return the number of different possible instances that can be built from the model.
-        int64 GetInstanceCount();
-
-        //! Return the parameters of one of the possible instances of the model.
-        //! \param index is an index in the range of 0 to GetInstanceCount-1
-        //! \param randomGenerator if not null, this function will be used to generate random values
-        //! for the continuous parameters of the instance.
-        ParametersPtr GetInstance( int64 index, TFunction<float()> RandomGenerator);
-
-        //! Return the parameters of one of a random instance of the model.
-        //! \param randomGenerator This function will be used to generate random values
-        //! for the continuous parameters of the instance.
-        ParametersPtr GetRandomInstance(TFunctionRef<float()> RandomGenerator );
-
-        //-----------------------------------------------------------------------------------------
-        // Interface pattern
-        //-----------------------------------------------------------------------------------------
-        class Private;
-
-        Private* GetPrivate() const;
-
-    protected:
-
-        //! Forbidden. Manage with the Ptr<> template.
-        ~ModelParametersGenerator();
-
-    private:
-
-        Private* m_pD;
-    };
 
 }
 

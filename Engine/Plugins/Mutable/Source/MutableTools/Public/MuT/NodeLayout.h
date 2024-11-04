@@ -12,13 +12,13 @@
 
 namespace mu
 {
-	class Mesh;
+	class FMesh;
 
 	/** Data for a layout block before it is compiled. */
 	struct FSourceLayoutBlock
 	{
 		/** Optional mask image that selects the vertices to include in the block. */
-		Ptr<Image> Mask;
+		TSharedPtr<FImage> Mask;
 
 		FIntVector2 Min = { 0, 0 };
 		FIntVector2 Size = { 0, 0 };
@@ -70,8 +70,8 @@ namespace mu
 		/** Generate the blocks of a layout using the UV of the meshes. 
 		* A list of existing blocks may be provided to specify starting blocks that shouldn't be modified unless it is mandatory because they contain partial face islands. 
 		*/
-		void GenerateLayoutBlocks(const Ptr<Mesh>&, int32 LayoutIndex );
-		void GenerateLayoutBlocksFromUVIslands(const Ptr<Mesh>&, int32 LayoutIndex, bool bMergeChildBlocks);
+		void GenerateLayoutBlocks(const TSharedPtr<FMesh>&, int32 LayoutIndex );
+		void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex, bool bMergeChildBlocks);
 
 	protected:
 

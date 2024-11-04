@@ -17,7 +17,7 @@ namespace mu
 
 		static FNodeType s_type;
 
-		FString m_value;
+		FString Value;
 
 	};
 
