@@ -48,6 +48,9 @@ public class GLTFExporter : ModuleRules
 				"EngineSettings",
 				"Analytics",
 				"Landscape",
+				"InterchangeEngine",
+				"InterchangeCore",
+				"InterchangeFactoryNodes"
 			}
 		);
 

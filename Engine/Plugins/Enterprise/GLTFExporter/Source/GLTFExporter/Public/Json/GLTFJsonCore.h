@@ -32,6 +32,8 @@ struct FGLTFJsonSkin;
 struct FGLTFJsonTexture;
 struct FGLTFJsonBackdrop;
 struct FGLTFJsonLight;
+struct FGLTFJsonLightIES;
+struct FGLTFJsonLightIESInstance;
 struct FGLTFJsonLightMap;
 struct FGLTFJsonSkySphere;
 struct FGLTFJsonEpicLevelVariantSets;

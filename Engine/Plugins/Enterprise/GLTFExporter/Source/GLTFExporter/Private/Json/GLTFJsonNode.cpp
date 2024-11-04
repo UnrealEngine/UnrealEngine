@@ -30,13 +30,23 @@ void FGLTFJsonNode::WriteObject(IGLTFJsonWriter& Writer) const
 		Writer.Write(TEXT("mesh"), Mesh);
 	}
 
-	if (Light != nullptr)
+	if (Light != nullptr
+		|| (LightIESInstance != nullptr && LightIESInstance->HasValue()))
 	{
 		Writer.StartExtensions();
 
-		Writer.StartExtension(EGLTFJsonExtension::KHR_LightsPunctual);
-		Writer.Write(TEXT("light"), Light);
-		Writer.EndExtension();
+		if (Light != nullptr)
+		{
+			Writer.StartExtension(EGLTFJsonExtension::KHR_LightsPunctual);
+			Writer.Write(TEXT("light"), Light);
+			Writer.EndExtension();
+		}
+		
+		if ((LightIESInstance != nullptr && LightIESInstance->HasValue())) {
+			Writer.StartExtension(EGLTFJsonExtension::EXT_LightsIES);
+			LightIESInstance->WriteObject(Writer);
+			Writer.EndExtension();
+		}
 
 		Writer.EndExtensions();
 	}

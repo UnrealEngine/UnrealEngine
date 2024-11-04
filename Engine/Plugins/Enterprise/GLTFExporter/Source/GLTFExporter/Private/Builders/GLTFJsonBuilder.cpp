@@ -103,6 +103,16 @@ FGLTFJsonLight* FGLTFJsonBuilder::AddLight()
 	return JsonRoot.Lights.Add();
 }
 
+FGLTFJsonLightIES* FGLTFJsonBuilder::AddLightIES()
+{
+	return JsonRoot.LightIESs.Add();
+}
+
+FGLTFJsonLightIESInstance* FGLTFJsonBuilder::AddLightIESInstance()
+{
+	return JsonRoot.LightIESInstances.Add();
+}
+
 FGLTFJsonMaterialVariant* FGLTFJsonBuilder::AddMaterialVariant()
 {
 	return JsonRoot.MaterialVariants.Add();

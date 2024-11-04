@@ -13,6 +13,7 @@ struct GLTFEXPORTER_API FGLTFJsonNode : FGLTFJsonTransform, IGLTFJsonIndexedObje
 	FGLTFJsonSkin*   Skin;
 	FGLTFJsonMesh*   Mesh;
 	FGLTFJsonLight*  Light;
+	FGLTFJsonLightIESInstance*  LightIESInstance;
 
 	TArray<FGLTFJsonNode*> Children;
 
@@ -28,6 +29,7 @@ protected:
 		, Skin(nullptr)
 		, Mesh(nullptr)
 		, Light(nullptr)
+		, LightIESInstance(nullptr)
 	{
 	}
 };

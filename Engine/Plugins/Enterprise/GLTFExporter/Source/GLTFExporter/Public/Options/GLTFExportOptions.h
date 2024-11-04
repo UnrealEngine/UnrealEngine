@@ -153,7 +153,9 @@ class GLTFEXPORTER_API UGLTFExportOptions : public UObject
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = Scene)
 	bool bExportHiddenInGame;
 
-	/** If enabled, export directional, point, and spot light components. Uses extension KHR_lights_punctual. */
+	/** If enabled, export directional, point, and spot light components. Uses extension KHR_lights_punctual.
+	* Also exports IES light profiles using the EXT_lights_ies extension.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = Scene)
 	bool bExportLights;
 

@@ -97,6 +97,8 @@ public:
 
 	FGLTFJsonCamera* AddUniqueCamera(const UCameraComponent* CameraComponent);
 	FGLTFJsonLight* AddUniqueLight(const ULightComponent* LightComponent);
+	FGLTFJsonLightIES* AddUniqueLightIES(const ULightComponent* LightComponent);
+	FGLTFJsonLightIESInstance* AddUniqueLightIESInstance(const ULightComponent* LightComponent);
 
 	FGLTFJsonMaterialVariant* AddUniqueMaterialVariant(const UVariant* Variant);
 
@@ -156,6 +158,8 @@ public:
 
 	TUniquePtr<IGLTFCameraConverter> CameraConverter = MakeUnique<FGLTFCameraConverter>(*this);
 	TUniquePtr<IGLTFLightConverter> LightConverter = MakeUnique<FGLTFLightConverter>(*this);
+	TUniquePtr<IGLTFLightIESConverter> LightIESConverter = MakeUnique<FGLTFLightIESConverter>(*this);
+	TUniquePtr<FGLTFLightIESInstanceConverter> LightIESInstanceConverter = MakeUnique<FGLTFLightIESInstanceConverter>(*this);
 	TUniquePtr<IGLTFMaterialVariantConverter> MaterialVariantConverter = MakeUnique<FGLTFMaterialVariantConverter>(*this);
 
 private:

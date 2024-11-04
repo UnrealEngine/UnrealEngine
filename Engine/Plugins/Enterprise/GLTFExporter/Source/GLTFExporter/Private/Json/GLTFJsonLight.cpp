@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Json/GLTFJsonLight.h"
+#include "Json/GLTFJsonBufferView.h"
 
 void FGLTFJsonSpotLight::WriteObject(IGLTFJsonWriter& Writer) const
 {
@@ -46,4 +47,37 @@ void FGLTFJsonLight::WriteObject(IGLTFJsonWriter& Writer) const
 			Writer.Write(TEXT("spot"), Spot);
 		}
 	}
+}
+
+void FGLTFJsonLightIES::WriteObject(IGLTFJsonWriter& Writer) const
+{
+	if (!Name.IsEmpty())
+	{
+		Writer.Write(TEXT("name"), Name);
+	}
+
+	if (!URI.IsEmpty())
+	{
+		Writer.Write(TEXT("uri"), URI);
+	}
+
+	if (BufferView && !MimeType.IsEmpty())
+	{
+		Writer.Write(TEXT("mimeType"), MimeType);
+	}
+
+	if (BufferView != nullptr)
+	{
+		Writer.Write(TEXT("bufferView"), BufferView);
+	}
+}
+
+void FGLTFJsonLightIESInstance::WriteObject(IGLTFJsonWriter& Writer) const
+{
+	if (!FMath::IsNearlyEqual(Multiplier, 1, Writer.DefaultTolerance))
+	{
+		Writer.Write(TEXT("multiplier"), Multiplier);
+	}
+
+	Writer.Write(TEXT("light"), LightIES);
 }

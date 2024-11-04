@@ -43,6 +43,8 @@ struct GLTFEXPORTER_API FGLTFJsonRoot : IGLTFJsonObject
 	TGLTFJsonIndexedObjectArray<FGLTFJsonSkin>       Skins;
 	TGLTFJsonIndexedObjectArray<FGLTFJsonTexture>    Textures;
 	TGLTFJsonIndexedObjectArray<FGLTFJsonLight>      Lights;
+	TGLTFJsonIndexedObjectArray<FGLTFJsonLightIES>   LightIESs;
+	TGLTFJsonIndexedObjectArray<FGLTFJsonLightIESInstance>  LightIESInstances;
 	TGLTFJsonIndexedObjectArray<FGLTFJsonMaterialVariant>   MaterialVariants;
 
 	FGLTFJsonRoot()

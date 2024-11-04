@@ -5,6 +5,7 @@
 enum class EGLTFJsonExtension
 {
 	KHR_LightsPunctual,
+	EXT_LightsIES,
 	KHR_MaterialsClearCoat,
 	KHR_MaterialsEmissiveStrength,
 	KHR_MaterialsUnlit,

@@ -43,6 +43,13 @@ void FGLTFJsonRoot::WriteObject(IGLTFJsonWriter& Writer) const
 			Writer.EndExtension();
 		}
 
+		if (LightIESs.Num() > 0)
+		{
+			Writer.StartExtension(EGLTFJsonExtension::EXT_LightsIES);
+			Writer.Write(TEXT("lights"), LightIESs);
+			Writer.EndExtension();
+		}
+
 		Writer.EndExtensions();
 	}
 

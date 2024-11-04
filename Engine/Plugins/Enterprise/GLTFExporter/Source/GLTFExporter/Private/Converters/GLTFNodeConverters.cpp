@@ -282,9 +282,16 @@ void FGLTFComponentConverter::ConvertComponentSpecialization(const USceneCompone
 		{
 			// TODO: conversion of light direction should be done in separate converter
 			FGLTFJsonNode* LightNode = Builder.AddNode();
-			LightNode->Name = FGLTFNameUtilities::GetName(LightComponent);
+			LightNode->Name = TEXT("LightNode_") + FGLTFNameUtilities::GetName(LightComponent);
 			LightNode->Rotation = FGLTFCoreUtilities::GetLocalLightRotation();
+
 			LightNode->Light = Builder.AddUniqueLight(LightComponent);
+
+			if (LightComponent->IESTexture)
+			{
+				LightNode->LightIESInstance = Builder.AddUniqueLightIESInstance(LightComponent);
+			}
+
 			Node->Children.Add(LightNode);
 		}
 	}

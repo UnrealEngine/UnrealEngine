@@ -577,6 +577,30 @@ FGLTFJsonLight* FGLTFConvertBuilder::AddUniqueLight(const ULightComponent* Light
 	return LightConverter->GetOrAdd(LightComponent);
 }
 
+FGLTFJsonLightIES* FGLTFConvertBuilder::AddUniqueLightIES(const ULightComponent* LightComponent)
+{
+	if (LightComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	//light are recorded on AddUniqueLight.
+
+	return LightIESConverter->GetOrAdd(LightComponent);	
+}
+
+FGLTFJsonLightIESInstance* FGLTFConvertBuilder::AddUniqueLightIESInstance(const ULightComponent* LightComponent)
+{
+	if (LightComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	//light are recorded on AddUniqueLight.
+
+	return LightIESInstanceConverter->GetOrAdd(LightComponent);
+}
+
 FGLTFJsonMaterialVariant* FGLTFConvertBuilder::AddUniqueMaterialVariant(const UVariant* Variant)
 {
 	if (Variant == nullptr)
