@@ -44,6 +44,16 @@ namespace UE::RemoteObject::Private
 	UObject* FindObject(FRemoteObjectId ObjectId);
 
 	/**
+	* Registers a stub for a remote object that is known to be owned by a specific server
+	*/
+	void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId);
+
+	/**
+	* Registers object for sharing, marking it as owned by the current server
+	*/
+	void RegisterSharedObject(UObject* Object);
+
+	/**
 	* Finds remote object stub
 	*/
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId);

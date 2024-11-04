@@ -82,7 +82,7 @@ public:
 		return nullptr;
 	}
 
-	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id)
+	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id, FRemoteServerId OwnerServerId = FRemoteServerId())
 	{
 		using namespace UE::RemoteObject::Handle;
 
@@ -92,7 +92,7 @@ public:
 		{
 			Stub = new FRemoteObjectStub();
 			Stub->Id = Id;
-			Stub->RemoteServerId = Id.GetServerId();
+			Stub->RemoteServerId = OwnerServerId.IsValid() ? OwnerServerId : Id.GetServerId();
 		}		
 		return Stub;
 	}
@@ -152,6 +152,17 @@ void InitRemoteObjects()
 	}
 
 	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::WaitForServersToSync);
+}
+
+void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId)
+{
+	ObjectMaps->FindOrAddRemoteObjectStub(ObjectId, OwnerServerId);
+}
+
+void RegisterSharedObject(UObject* Object)
+{
+	MapObject(Object);
+	MarkAsLocal(Object);
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)

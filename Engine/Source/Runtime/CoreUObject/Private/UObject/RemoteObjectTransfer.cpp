@@ -290,6 +290,16 @@ void MigrateObjectToRemoteServer(UObject* Object, FRemoteServerId DestinationSer
 	}
 }
 
+void RegisterSharedObject(UObject* Object)
+{
+	UE::RemoteObject::Private::RegisterSharedObject(Object);
+}
+
+void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId OwnerServerId)
+{
+	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, OwnerServerId);
+}
+
 void MigrateObjectToRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 {
 	using namespace UE::RemoteObject::Handle;
