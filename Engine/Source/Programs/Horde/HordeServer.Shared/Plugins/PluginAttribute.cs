@@ -15,6 +15,11 @@ namespace HordeServer.Plugins
 		public string Name { get; }
 
 		/// <summary>
+		/// Whether the plugin should be enabled by default
+		/// </summary>
+		public bool EnabledByDefault { get; set; } = true;
+
+		/// <summary>
 		/// Type containing server settings for this plugin. Will be injected into a <see cref="Microsoft.Extensions.Options.IOptions{TOptions}"/>
 		/// object in the service container, as well as (optionally) the constructor for the the concrete plugin startup object.
 		/// </summary>

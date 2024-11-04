@@ -38,7 +38,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HordeServer
 {
 	/// <summary>
-	/// Entry point for the storage plugin
+	/// Entry point for the build plugin
 	/// </summary>
 	[Plugin("Build", GlobalConfigType = typeof(BuildConfig), ServerConfigType = typeof(BuildServerConfig))]
 	public class BuildPlugin : IPluginStartup
@@ -225,7 +225,7 @@ namespace HordeServer
 	}
 
 	/// <summary>
-	/// Helper methods for storage config
+	/// Helper methods for build config
 	/// </summary>
 	public static class BuildPluginExtensions
 	{

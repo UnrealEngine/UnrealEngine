@@ -255,7 +255,7 @@ namespace HordeServer
 			HashSet<string> missingPlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach ((string name, PluginServerConfig pluginConfig) in pluginConfigs)
 			{
-				if (pluginConfig.Enabled)
+				if (pluginConfig.Enabled ?? true)
 				{
 					missingPlugins.Add(name);
 				}
@@ -273,8 +273,13 @@ namespace HordeServer
 						PluginAttribute? pluginAttribute = type.GetCustomAttribute<PluginAttribute>();
 						if (pluginAttribute != null)
 						{
-							PluginServerConfig? pluginConfig;
-							if (!pluginConfigs.TryGetValue(pluginAttribute.Name, out pluginConfig) || pluginConfig.Enabled)
+							bool? enabled = null;
+							if (pluginConfigs.TryGetValue(pluginAttribute.Name, out PluginServerConfig? pluginConfig))
+							{
+								enabled = pluginConfig.Enabled;
+							}
+							
+							if (enabled ?? pluginAttribute.EnabledByDefault)
 							{
 								logger.LogDebug("Added plugin '{Plugin}'", pluginAttribute.Name);
 								pluginCollection.Add(type);
