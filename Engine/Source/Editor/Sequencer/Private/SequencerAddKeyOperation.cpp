@@ -175,12 +175,12 @@ bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSha
 	return false;
 }
 
-void FAddKeyOperation::Commit(FFrameNumber KeyTime, ISequencer& InSequencer)
+void FAddKeyOperation::Commit(FFrameNumber KeyTime, ISequencer& InSequencer, TArray<FAddKeyResult>* OutResults)
 {
 	for (TTuple<ISequencerTrackEditor*, FKeyOperation>& Pair : OperationsByTrackEditor)
 	{
 		Pair.Value.InitializeOperation(KeyTime);
-		Pair.Key->ProcessKeyOperation(KeyTime, Pair.Value, InSequencer);
+		Pair.Key->ProcessKeyOperation(KeyTime, Pair.Value, InSequencer, OutResults);
 	}
 
 	InSequencer.UpdatePlaybackRange();

@@ -1231,11 +1231,11 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 	return FTransformData(CurrentTransform.GetLocation(), CurrentTransform.GetRotation().Rotator(), CurrentTransform.GetScale3D());
 }
 
-void F3DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer)
+void F3DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
 	using namespace UE::Sequencer;
 
-	auto Iterator = [this, InKeyTime, &Operation, &InSequencer](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
+	auto Iterator = [this, InKeyTime, &Operation, &InSequencer, OutResults](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
 	{
 		FGuid ObjectBinding = Track->FindObjectBindingGuid();
 		if (ObjectBinding.IsValid())
@@ -1244,19 +1244,18 @@ void F3DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const 
 			{
 				if (UObject* Object = WeakObject.Get())
 				{
-					this->ProcessKeyOperation(Object, Operations, InSequencer, InKeyTime);
+					this->ProcessKeyOperation(Object, Operations, InSequencer, InKeyTime, OutResults);
 					return;
 				}
 			}
 		}
 
 		// Default behavior
-		FKeyOperation::ApplyOperations(InKeyTime, Operations, ObjectBinding, InSequencer);
+		FKeyOperation::ApplyOperations(InKeyTime, Operations, ObjectBinding, InSequencer, OutResults);
 	};
 
 	Operation.IterateOperations(Iterator);
 }
-
 
 int32 GetPreviousKey(FMovieSceneDoubleChannel& Channel, FFrameNumber Time)
 {
@@ -1548,7 +1547,7 @@ void F3DTransformTrackEditor::OnTransformPropertyChanged(const FPropertyChangedP
 	AnimatablePropertyChanged(FOnKeyProperty::CreateLambda(KeyProperty));
 }
 
-void F3DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime)
+void F3DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
 	using namespace UE::MovieScene;
 	using namespace UE::Sequencer;
@@ -1598,12 +1597,28 @@ void F3DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayVi
 					}
 
 					EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, KeyTime, InSequencer.GetKeyInterpolation());
-					AddKeyToChannel(Channel, KeyTime, Value, Interpolation);
+					FKeyHandle KeyHandle = AddKeyToChannel(Channel, KeyTime, Value, Interpolation);
+
+					if (OutResults)
+					{
+						FAddKeyResult Result;
+						Result.KeyArea = KeyArea;
+						Result.KeyHandle = KeyHandle;
+						OutResults->Add(Result);
+					}
 				}
 			}
 			else
 			{
-				KeyArea->AddOrUpdateKey(KeyTime, FGuid(), InSequencer);
+				FKeyHandle KeyHandle = KeyArea->AddOrUpdateKey(KeyTime, FGuid(), InSequencer);
+
+				if (OutResults)
+				{
+					FAddKeyResult Result;
+					Result.KeyArea = KeyArea;
+					Result.KeyHandle = KeyHandle;
+					OutResults->Add(Result);
+				}
 			}
 		}
 	}

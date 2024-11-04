@@ -66,24 +66,32 @@ void FKeyOperation::InitializeOperation(FFrameNumber InKeyTime)
 	}
 }
 
-void FKeyOperation::ApplyDefault(FFrameNumber InKeyTime, ISequencer& InSequencer) const
+void FKeyOperation::ApplyDefault(FFrameNumber InKeyTime, ISequencer& InSequencer, TArray<FAddKeyResult>* OutResults) const
 {
-	auto Iterator = [InKeyTime, &InSequencer](UMovieSceneTrack* Track, TArrayView<const FKeySectionOperation> Operations)
+	auto Iterator = [InKeyTime, &InSequencer, &OutResults](UMovieSceneTrack* Track, TArrayView<const FKeySectionOperation> Operations)
 	{
-		ApplyOperations(InKeyTime, Operations, Track->FindObjectBindingGuid(), InSequencer);
+		ApplyOperations(InKeyTime, Operations, Track->FindObjectBindingGuid(), InSequencer, OutResults);
 	};
 
 	IterateOperations(Iterator);
 }
 
-void FKeyOperation::ApplyOperations(FFrameNumber InKeyTime, TArrayView<const FKeySectionOperation> InOperations, const FGuid& ObjectBindingID, ISequencer& InSequencer)
+void FKeyOperation::ApplyOperations(FFrameNumber InKeyTime, TArrayView<const FKeySectionOperation> InOperations, const FGuid& ObjectBindingID, ISequencer& InSequencer, TArray<FAddKeyResult>* OutResults)
 {
 	// @todo: Do we even want to support multiple???
 	for (const FKeySectionOperation& Operation : InOperations)
 	{
 		for (TSharedPtr<IKeyArea> KeyArea : Operation.KeyAreas)
 		{
-			KeyArea->AddOrUpdateKey(InKeyTime, ObjectBindingID, InSequencer);
+			FKeyHandle KeyHandle = KeyArea->AddOrUpdateKey(InKeyTime, ObjectBindingID, InSequencer);
+
+			if (OutResults)
+			{
+				FAddKeyResult Result;
+				Result.KeyArea = KeyArea;
+				Result.KeyHandle = KeyHandle;
+				OutResults->Add(Result);
+			}
 		}
 	}
 }

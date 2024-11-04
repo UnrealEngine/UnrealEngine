@@ -158,11 +158,11 @@ FWidgetTransform F2DTransformTrackEditor::RecomposeTransform(const FWidgetTransf
 	return InTransform;
 }
 
-void F2DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer)
+void F2DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult> *OutResults)
 {
 	using namespace UE::Sequencer;
 
-	auto Iterator = [this, InKeyTime, &Operation, &InSequencer](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
+	auto Iterator = [this, InKeyTime, &Operation, &InSequencer, OutResults](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
 	{
 		FGuid ObjectBinding = Track->FindObjectBindingGuid();
 		if (ObjectBinding.IsValid())
@@ -171,20 +171,20 @@ void F2DTransformTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const 
 			{
 				if (UObject* Object = WeakObject.Get())
 				{
-					this->ProcessKeyOperation(Object, Operations, InSequencer, InKeyTime);
+					this->ProcessKeyOperation(Object, Operations, InSequencer, InKeyTime, OutResults);
 					return;
 				}
 			}
 		}
 
 		// Default behavior
-		FKeyOperation::ApplyOperations(InKeyTime, Operations, ObjectBinding, InSequencer);
+		FKeyOperation::ApplyOperations(InKeyTime, Operations, ObjectBinding, InSequencer, OutResults);
 	};
 
 	Operation.IterateOperations(Iterator);
 }
 
-void F2DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime)
+void F2DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult> *OutResults)
 {
 	using namespace UE::Sequencer;
 
@@ -221,7 +221,15 @@ void F2DTransformTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, TArrayVi
 
 				if (Handle.GetChannelTypeName() == FMovieSceneFloatChannel::StaticStruct()->GetFName())
 				{
-					AddKeyToChannel(static_cast<FMovieSceneFloatChannel*>(Channel), KeyTime, Value, InSequencer.GetKeyInterpolation());
+					FKeyHandle KeyHandle = AddKeyToChannel(static_cast<FMovieSceneFloatChannel*>(Channel), KeyTime, Value, InSequencer.GetKeyInterpolation());
+
+					if (OutResults)
+					{
+						FAddKeyResult Result;
+						Result.KeyArea = KeyArea;
+						Result.KeyHandle = KeyHandle;
+						OutResults->Add(Result);
+					}
 				}
 			}
 		}

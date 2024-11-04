@@ -365,17 +365,22 @@ double FSubTrackEditor::UnwindChannel(const double& OldValue, double NewValue)
 	return NewValue;
 }
 
-void FSubTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer)
+void FSubTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
-	auto Iterator = [this, InKeyTime, &InSequencer](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
+	using namespace UE::Sequencer;
+
+	auto Iterator = [this, InKeyTime, &InSequencer, OutResults](UMovieSceneTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> Operations)
 	{
-		this->ProcessKeyOperationInternal(Operations, InSequencer, InKeyTime);
+		this->ProcessKeyOperationInternal(Operations, InSequencer, InKeyTime, OutResults);
 	};
 
 	Operation.IterateOperations(Iterator);
 }
-void FSubTrackEditor::ProcessKeyOperationInternal(TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime)
+
+void FSubTrackEditor::ProcessKeyOperationInternal(TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
+	using namespace UE::Sequencer;
+
 	for (int32 Index = 0; Index < SectionsToKey.Num(); ++Index)
 	{
 		for (TSharedPtr<IKeyArea> KeyArea : SectionsToKey[Index].KeyAreas)
@@ -431,12 +436,28 @@ void FSubTrackEditor::ProcessKeyOperationInternal(TArrayView<const UE::Sequencer
 					}
 
 					EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, KeyTime, InSequencer.GetKeyInterpolation());
-					AddKeyToChannel(Channel, KeyTime, Value, Interpolation);
+					FKeyHandle KeyHandle = AddKeyToChannel(Channel, KeyTime, Value, Interpolation);
+
+					if (OutResults)
+					{
+						FAddKeyResult Result;
+						Result.KeyArea = KeyArea;
+						Result.KeyHandle = KeyHandle;
+						OutResults->Add(Result);
+					}
 				}
 			}
 			else
 			{
-				KeyArea->AddOrUpdateKey(KeyTime, FGuid(), InSequencer);
+				FKeyHandle KeyHandle = KeyArea->AddOrUpdateKey(KeyTime, FGuid(), InSequencer);
+				
+				if (OutResults)
+				{
+					FAddKeyResult Result;
+					Result.KeyArea = KeyArea;
+					Result.KeyHandle = KeyHandle;
+					OutResults->Add(Result);
+				}
 			}
 		}
 	}

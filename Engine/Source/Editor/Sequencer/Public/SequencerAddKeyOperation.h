@@ -61,8 +61,9 @@ struct SEQUENCER_API FAddKeyOperation
 	 *
 	 * @param InKeyTime     The time to add keys at
 	 * @param InSequencer   The sequencer instance that is performing this operations
+	 * &param OutResults    The key handles that were added with this operation
 	 */
-	void Commit(FFrameNumber InKeyTime, ISequencer& InSequencer);
+	void Commit(FFrameNumber InKeyTime, ISequencer& InSequencer, TArray<FAddKeyResult> *OutResults = nullptr);
 
 private:
 

@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
+#include "Curves/KeyHandle.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Guid.h"
@@ -24,6 +25,12 @@ namespace UE
 {
 namespace Sequencer
 {
+
+struct SEQUENCER_API FAddKeyResult
+{
+	TSharedPtr<IKeyArea> KeyArea;
+	FKeyHandle KeyHandle;
+};
 
 /**
  * Structure defining a section that needs to be keyed by specific channels
@@ -63,9 +70,9 @@ struct FKeyOperation
 	 *
 	 * @param InKeyTime      The time at which to add keys
 	 * @param InSequencer    The current sequencer instance that is adding the keys
+	 * @param OutResults     The key handles that were added with this operation
 	 */
-	SEQUENCER_API void ApplyDefault(FFrameNumber InKeyTime, ISequencer& InSequencer) const;
-
+	SEQUENCER_API void ApplyDefault(FFrameNumber InKeyTime, ISequencer& InSequencer, TArray<FAddKeyResult>* OutResults = nullptr) const;
 
 	/**
 	 * Apply a specific set of section operations
@@ -73,8 +80,9 @@ struct FKeyOperation
 	 * @param InKeyTime      The time at which to add keys
 	 * @param InOperations   The operations to apply
 	 * @param InSequencer    The current sequencer instance that is adding the keys
+	 * @param OutResults     The key handles that were added with this operation
 	 */
-	SEQUENCER_API static void ApplyOperations(FFrameNumber InKeyTime, TArrayView<const FKeySectionOperation> InOperations, const FGuid& ObjectBindingID, ISequencer& InSequencer);
+	SEQUENCER_API static void ApplyOperations(FFrameNumber InKeyTime, TArrayView<const FKeySectionOperation> InOperations, const FGuid& ObjectBindingID, ISequencer& InSequencer, TArray<FAddKeyResult>* OutResults = nullptr);
 
 public:
 

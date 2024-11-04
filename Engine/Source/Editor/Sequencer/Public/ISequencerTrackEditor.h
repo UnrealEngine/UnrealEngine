@@ -10,6 +10,7 @@
 #include "ISequencerSection.h"
 #include "MovieSceneTrack.h"
 #include "SequencerKeyParams.h"
+#include "SequencerAddKeyOperation.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModelPtr.h"
@@ -108,8 +109,9 @@ public:
 	 * @param InKeyTime   The time at which to add keys
 	 * @param Operation   Structure containing all the sections and channels to key
 	 * @param InSequencer The sequencer UI that is applying the key operation
+	 * @param OutResults  The key handles that were added with this operation
 	 */
-	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer) { Operation.ApplyDefault(InKeyTime, InSequencer); }
+	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults = nullptr) { Operation.ApplyDefault(InKeyTime, InSequencer, OutResults); }
 
 	/**
 	 * Add a new track to the sequence.

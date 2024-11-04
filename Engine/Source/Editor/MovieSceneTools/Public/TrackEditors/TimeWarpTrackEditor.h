@@ -8,6 +8,8 @@
 #include "MVVM/Extensions/DynamicExtensionContainer.h"
 #include "MVVM/Extensions/ITimeDomainExtension.h"
 
+namespace UE::Sequencer { struct FAddKeyResult; }
+
 namespace UE::Sequencer
 {
 
@@ -72,7 +74,7 @@ public:
 
 private:
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer) override;
+	virtual void ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults = nullptr) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 
