@@ -25,7 +25,7 @@ struct APPLICATIONCORE_API FMacPlatformApplicationMisc : public FGenericPlatform
     static void UpdateApplicationMenu();
     static void LanguageChanged();
 	static void UpdateWindowMenu();
-    static void UpdateCocoaButtons();
+    static void UpdateCocoaWindows();
 	static struct FLinearColor GetScreenPixelColor(const FVector2D& InScreenPos, float InGamma = 1.0f);
 	static float GetDPIScaleFactorAtPoint(float X, float Y);
 	static bool IsHighDPIModeEnabled() { return bIsHighResolutionCapable && IsHighDPIAwarenessEnabled(); }

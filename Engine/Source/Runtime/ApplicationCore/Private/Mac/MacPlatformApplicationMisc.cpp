@@ -498,7 +498,7 @@ void FMacPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 					
 					UpdateApplicationMenu();
 					UpdateWindowMenu();
-					UpdateCocoaButtons();
+					UpdateCocoaWindows();
 				}, NSDefaultRunLoopMode, false);
 
 				UpdateCachedMacMenuStateCb();
@@ -582,7 +582,7 @@ void FMacPlatformApplicationMisc::UpdateWindowMenu()
 }
 
 
-void FMacPlatformApplicationMisc::UpdateCocoaButtons()
+void FMacPlatformApplicationMisc::UpdateCocoaWindows()
 {
 	MacApplication->GetWindowsArrayMutex().Lock();
 
@@ -599,12 +599,22 @@ void FMacPlatformApplicationMisc::UpdateCocoaButtons()
                 CloseButton.enabled = false;
                 MinimizeButton.enabled = false;
                 MaximizeButton.enabled = false;
+
+            	if (!Window->GetDefinition().IsModalWindow)
+            	{
+            		Window->GetWindowHandle().styleMask &= ~NSWindowStyleMaskResizable;
+            	}
             }
             else if(!bMacApplicationModalMode)
             {
                 CloseButton.enabled = Window->GetDefinition().HasCloseButton;
                 MinimizeButton.enabled = Window->GetDefinition().SupportsMinimize;
                 MaximizeButton.enabled = Window->GetDefinition().SupportsMaximize;
+            	
+            	if (!Window->GetDefinition().IsModalWindow && (Window->GetDefinition().SupportsMaximize || Window->GetDefinition().HasSizingFrame))
+            	{
+            		Window->GetWindowHandle().styleMask |= NSWindowStyleMaskResizable;
+            	}
             }
         }
     }
