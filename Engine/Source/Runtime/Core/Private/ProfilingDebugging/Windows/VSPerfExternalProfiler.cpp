@@ -1,27 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ProfilingDebugging/ExternalProfiler.h"
+
+#if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING && UE_EXTERNAL_PROFILING_ENABLED
+
 #include "CoreTypes.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AssertionMacros.h"
-#include "ProfilingDebugging/ExternalProfiler.h"
 #include "Features/IModularFeatures.h"
 #include "Templates/UniquePtr.h"
 
-// Not all versions of Visual Studio include the profiler SDK headers
-#if WITH_VS_PERF_PROFILER && UE_EXTERNAL_PROFILING_ENABLED
-
-#ifdef __clang__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wextra-tokens"
-#endif
-
-#define VSPERF_NO_DEFAULT_LIB	// Don't use #pragma lib to import the library, we'll handle this stuff ourselves
-#define PROFILERAPI				// We won't be statically importing anything (we're dynamically binding), so define PROFILERAPI to a empty value
-#include <vsperf.h>				// NOTE: This header is in <Visual Studio install directory>/Team Tools/Performance Tools/x64/PerfSDK
-
-#ifdef __clang__
-#pragma clang diagnostic pop
-#endif
+bool VSPerfInitialize();
+void VSPerfDeinitialize();
+bool VsPerfStartProfile();
+bool VsPerfStopProfile();
 
 /**
  * Visual Studio Profiler implementation of FExternalProfiler
@@ -33,9 +25,6 @@ public:
 
 	/** Constructor */
 	FVSPerfExternalProfiler()
-		: DLLHandle( NULL )
-		, StopProfileFunction( NULL )
-		, StartProfileFunction( NULL )
 	{
 		// Register as a modular feature
 		IModularFeatures::Get().RegisterModularFeature( FExternalProfiler::GetFeatureName(), this );
@@ -45,11 +34,7 @@ public:
 	/** Destructor */
 	virtual ~FVSPerfExternalProfiler()
 	{
-		if( DLLHandle != NULL )
-		{
-			FPlatformProcess::FreeDllHandle( DLLHandle );
-			DLLHandle = NULL;
-		}
+		VSPerfDeinitialize();
 		IModularFeatures::Get().UnregisterModularFeature( FExternalProfiler::GetFeatureName(), this );
 	}
 
@@ -69,9 +54,8 @@ public:
 	/** Pauses profiling. */
 	virtual void ProfilerPauseFunction() override
 	{
-		const int ProcessOrThreadId = PROFILE_CURRENTID;
-		PROFILE_COMMAND_STATUS Result = StopProfileFunction( PROFILE_GLOBALLEVEL, ProcessOrThreadId );
-		if( Result != PROFILE_OK )
+		bool Result = VsPerfStopProfile();
+		if(!Result)
 		{
 			// ...
 		}
@@ -81,9 +65,8 @@ public:
 	/** Resumes profiling. */
 	virtual void ProfilerResumeFunction() override
 	{
-		const int ProcessOrThreadId = PROFILE_CURRENTID;
-		PROFILE_COMMAND_STATUS Result = StartProfileFunction( PROFILE_GLOBALLEVEL, ProcessOrThreadId );
-		if( Result != PROFILE_OK )
+		bool Result = VsPerfStartProfile();
+		if(!Result)
 		{
 			// ...
 		}
@@ -99,60 +82,8 @@ public:
 	 */
 	bool Initialize()
 	{
-		check( DLLHandle == NULL );
-
-		// Try to load the VSPerf DLL
-		// NOTE: VSPerfXXX.dll is installed into /Windows/System32 when Visual Studio is installed.  The XXX is the version number of
-		// Visual Studio.  For example, for Visual Studio 2013, the file name is VSPerf120.dll.
-#if _MSC_VER >= 1930
-		DLLHandle = FPlatformProcess::GetDllHandle(TEXT("VSPerf170.dll"));	// Visual Studio 2022
-#elif _MSC_VER >= 1920
-		DLLHandle = FPlatformProcess::GetDllHandle(TEXT("VSPerf160.dll"));	// Visual Studio 2019
-#elif _MSC_VER >= 1910
-		DLLHandle = FPlatformProcess::GetDllHandle(TEXT("VSPerf150.dll"));	// Visual Studio 2017
-#elif _MSC_VER >= 1900
-		DLLHandle = FPlatformProcess::GetDllHandle(TEXT("VSPerf140.dll"));	// Visual Studio 2015
-#elif _MSC_VER >= 1800
-		DLLHandle = FPlatformProcess::GetDllHandle(TEXT("VSPerf120.dll"));	// Visual Studio 2013
-#else
-		// Older versions of Visual Studio did not support profiling, or did not include the profiling tools with the professional edition
-#endif
-
-		if( DLLHandle != NULL )
-		{
-			// Get API function pointers of interest
-			{
-				StopProfileFunction = (StopProfileFunctionPtr)FPlatformProcess::GetDllExport( DLLHandle, TEXT( "StopProfile" ) );
-				StartProfileFunction = (StartProfileFunctionPtr)FPlatformProcess::GetDllExport( DLLHandle, TEXT( "StartProfile" ) );
-			}
-
-			if( StopProfileFunction == NULL || StartProfileFunction == NULL )
-			{
-				// Couldn't find the functions we need.  VSPerf support will not be active.
-				FPlatformProcess::FreeDllHandle( DLLHandle );
-				DLLHandle = NULL;
-				StopProfileFunction = NULL;
-				StartProfileFunction = NULL;
-			}
-		}
-
-		return DLLHandle != NULL;
+		return VSPerfInitialize();
 	}
-
-
-private:
-
-
-	/** DLL handle for VSPerf.DLL */
-	void* DLLHandle;
-
-	/** Pointer to StopProfile function. */
-	typedef PROFILE_COMMAND_STATUS( *StopProfileFunctionPtr )( PROFILE_CONTROL_LEVEL Level, unsigned int dwId );
-	StopProfileFunctionPtr StopProfileFunction;
-
-	/** Pointer to StartProfile function. */
-	typedef PROFILE_COMMAND_STATUS( *StartProfileFunctionPtr )( PROFILE_CONTROL_LEVEL Level, unsigned int dwId );
-	StartProfileFunctionPtr StartProfileFunction;
 };
 
 
@@ -175,4 +106,4 @@ namespace VSPerfProfiler
 }
 
 
-#endif	// WITH_VS_PERF_PROFILER && UE_EXTERNAL_PROFILING_ENABLED
+#endif	// UE_EXTERNAL_PROFILING_ENABLED

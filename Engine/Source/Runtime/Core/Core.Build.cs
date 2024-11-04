@@ -218,31 +218,12 @@ public class Core : ModuleRules
 			// Enabling more crash information on Desktop platforms.
 			PublicDefinitions.Add("WITH_ADDITIONAL_CRASH_CONTEXTS=1");
 		}
-		
-		// On Windows platform, VSPerfExternalProfiler.cpp needs access to "VSPerf.h".  This header is included with Visual Studio, but it's not in a standard include path.
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
-			bool VSPerfDefined = false;
-			string VisualStudioInstallation = Target.WindowsPlatform.IDEDir;
-			if (VisualStudioInstallation != null && VisualStudioInstallation != string.Empty && Directory.Exists(VisualStudioInstallation))
-			{
-				string SubFolderName = "x64/PerfSDK/";
-				string PerfIncludeDirectory = Path.Combine(VisualStudioInstallation, String.Format("Team Tools/Performance Tools/{0}", SubFolderName));
-
-				if (File.Exists(Path.Combine(PerfIncludeDirectory, "VSPerf.h"))
-					&& Target.Configuration != UnrealTargetConfiguration.Shipping)
-				{
-					PrivateIncludePaths.Add(PerfIncludeDirectory);
-					PublicDefinitions.Add("WITH_VS_PERF_PROFILER=1");
-					VSPerfDefined = true;
-				}
-			}
-
-			if (!VSPerfDefined)
-			{
-				PublicDefinitions.Add("WITH_VS_PERF_PROFILER=0");
-			}
+			PrivateDependencyModuleNames.Add("VSPerfExternalProfiler");
 		}
+
 
 		// Superluminal instrumentation support, if one has it installed
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
