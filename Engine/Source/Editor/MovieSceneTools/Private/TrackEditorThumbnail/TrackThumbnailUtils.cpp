@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditorThumbnail/TrackThumbnailUtils.h"
 
@@ -8,6 +8,11 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "MovieSceneToolsUserSettings.h"
 #include "SceneViewExtension.h"
+
+static TAutoConsoleVariable<int32> CVarSequencerUsePostProcessThumbnails(
+	TEXT("Sequencer.UsePostProcessThumbnails"),
+	0, TEXT("Enable post process in thumbnails."),
+	ECVF_Default);
 
 namespace UE::MoveSceneTools
 {
@@ -86,7 +91,7 @@ namespace UE::MoveSceneTools
 
 		FSceneView* NewView = new FSceneView(ViewInitOptions);
 		ViewFamily.Views.Add(NewView);
-		if (OverridePostProcessSettings)
+		if (OverridePostProcessSettings && CVarSequencerUsePostProcessThumbnails->GetInt() > 0)
 		{
 			FPostProcessSettings ProcessSettings = *OverridePostProcessSettings;
 			
