@@ -224,38 +224,9 @@ public class Core : ModuleRules
 			PrivateDependencyModuleNames.Add("VSPerfExternalProfiler");
 		}
 
-
-		// Superluminal instrumentation support, if one has it installed
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
-			string SuperluminalInstallDir = OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Superluminal\Performance", "InstallDir", null) as string : null;
-			if (String.IsNullOrEmpty(SuperluminalInstallDir))
-			{
-				SuperluminalInstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Superluminal/Performance");
-			}
-
-			string SuperluminalApiDir = Path.Combine(SuperluminalInstallDir, "API/");
-			string SubFolderName = "lib/x64/";
-			string SuperluminalLibDir = Path.Combine(SuperluminalApiDir, SubFolderName);
-
-			if (Target.Configuration != UnrealTargetConfiguration.Shipping &&
-				File.Exists(Path.Combine(SuperluminalApiDir, "include/Superluminal/PerformanceAPI_capi.h")))
-			{
-				if (Target.bDebugBuildsActuallyUseDebugCRT == true && Target.Configuration == UnrealTargetConfiguration.Debug)
-				{
-					PublicAdditionalLibraries.Add(Path.Combine(SuperluminalLibDir, "PerformanceAPI_MDd.lib"));
-				}
-				else
-				{
-					PublicAdditionalLibraries.Add(Path.Combine(SuperluminalLibDir, "PerformanceAPI_MD.lib"));
-				}
-				PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=1");
-				PrivateIncludePaths.Add(Path.Combine(SuperluminalApiDir, "include/"));
-			}
-			else
-			{
-				PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=0");
-			}
+			PrivateDependencyModuleNames.Add("SuperLuminal");
 		}
 
 		// Detect if the Concurrency Viewer Extension is installed
@@ -265,7 +236,7 @@ public class Core : ModuleRules
 			string VisualStudioInstallation = Target.WindowsPlatform.IDEDir;
 			if (VisualStudioInstallation != null && VisualStudioInstallation != string.Empty && Directory.Exists(VisualStudioInstallation))
 			{
-				string SubFolderName = @"Common7\IDE\Extensions\jcn3iwfw.vp2\SDK\Native\Inc";
+				string SubFolderName = @"Common7\IDE\Extensions\rf2nfg00.o0t\SDK\Native\Inc";
 				string IncludeDirectory = Path.Combine(VisualStudioInstallation, SubFolderName);
 
 				if (File.Exists(Path.Combine(IncludeDirectory, "cvmarkers.h"))

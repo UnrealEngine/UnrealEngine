@@ -1,17 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ProfilingDebugging/ExternalProfiler.h"
+
+#if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING && UE_EXTERNAL_PROFILING_ENABLED
+
 #include "CoreTypes.h"
 #include "HAL/PlatformProcess.h"
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
-#include "ProfilingDebugging/ExternalProfiler.h"
 #include "Features/IModularFeatures.h"
 #include "Templates/UniquePtr.h"
 
-#if WITH_SUPERLUMINAL_PROFILER && UE_EXTERNAL_PROFILING_ENABLED
-
-#define PERFORMANCEAPI_ENABLED 1
-#include "Superluminal/PerformanceAPI_capi.h"
+void SuperLuminalStartScopedEventWide(const wchar_t* Text, uint32_t Color) {}
+void SuperLuminalStartScopedEvent(const char* Text, uint32_t Color) {}
+void SuperLuminalEndScopedEvent() {}
 
 // Use a custom color pack function here because our colors are full intensity
 //  and are painful/difficult to read behind text in the app's flame graph
@@ -54,19 +56,19 @@ public:
 	/** Starts a scoped event specific to the profiler. */
 	virtual void StartScopedEvent(const struct FColor& Color, const TCHAR* Text) override
 	{
-		PerformanceAPI_BeginEvent_Wide(Text, nullptr, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
+		SuperLuminalStartScopedEventWide(Text, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
 	}
 
 	/** Starts a scoped event specific to the profiler. */
 	virtual void StartScopedEvent(const struct FColor& Color, const ANSICHAR* Text) override
 	{
-		PerformanceAPI_BeginEvent(Text, nullptr, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
+		SuperLuminalStartScopedEvent(Text, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
 	}
 
 	/** Ends a scoped event specific to the profiler. */
 	virtual void EndScopedEvent() override
 	{
-		PerformanceAPI_EndEvent();
+		SuperLuminalEndScopedEvent();
 	}
 
 	/** Dead code stripper will cull our static below unless we do something. */
