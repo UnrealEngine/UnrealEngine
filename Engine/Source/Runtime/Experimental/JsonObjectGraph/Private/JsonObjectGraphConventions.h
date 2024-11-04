@@ -11,7 +11,10 @@
 // 'Package' level conventions, these are used at the root level:
 #define UE_JSON_ROOT_OBJECTS_KEY_TCHAR TEXT("__RootObjects")
 
+#define UE_JSON_PACKAGE_SUMMARY_KEY_TCHAR TEXT("__PackageSummary")
+
 #define UE_JSON_CUSTOM_VERSIONS_KEY_TCHAR TEXT("__CustomVersions")
+#define UE_JSON_PACKAGE_NAME_KEY_TCHAR TEXT("__PackageName")
 
 // UObject instance conventions:
 #define UE_JSON_OBJECT_INSTANCE_KEY_TCHAR TEXT("__UObject")
@@ -27,9 +30,6 @@
 #define UE_JSON_OBJECT_REF_PREFIX "uobject:"
 #define UE_JSON_FIELD_REF_PREFIX "ffield:"
 #define UE_JSON_REF_NONE "None"
-#define UE_JSON_DOMAIN_IDENTIFIER_NATIVE "__native__"
-#define UE_JSON_DOMAIN_IDENTIFIER_FILE "__file__"
-#define UE_JSON_REF_POSTFIX ".uasset"
 
 // Conventions related to encoding generic intrinsic types (TMap and TOptional):
 #define UE_JSON_TMAP_KEY_KEY_TCHAR TEXT("Key")

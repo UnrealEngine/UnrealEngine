@@ -67,7 +67,10 @@ private:
 	TArray<uint8> StructuredDataToJson(const UObject* Object, int32 InitialIndentLevel);
 #endif// WITH_TEXT_ARCHIVE_SUPPORT
 
+	void WritePackageSummary();
+
 	bool IsDeltaEncoding() const;
+	bool ShouldWritePackageSummary() const;
 
 	const FJsonStringifyOptions& WriteOptions;
 
@@ -103,6 +106,7 @@ private:
 	TArray<const UObject*> RootObjects;
 	TSet<const UObject*> ObjectsToExport;
 	TSet<const UObject*> ObjectsExported;
+	FName PackageName;
 
 	TArray<FCustomVersion> Versions;
 };

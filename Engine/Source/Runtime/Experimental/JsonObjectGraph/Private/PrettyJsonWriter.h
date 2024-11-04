@@ -51,6 +51,7 @@ struct FPrettyJsonWriter : public TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicySi
 	void WriteNewlineAndArrayEnd();
 	void WriteLineTerminator();
 	void HACK_SetPreviousTokenWritten();
+	void HACK_SetPreviousTokenWrittenSquareClose();
 
 	void WriteCommaAndNewlineIfNeeded();
 };

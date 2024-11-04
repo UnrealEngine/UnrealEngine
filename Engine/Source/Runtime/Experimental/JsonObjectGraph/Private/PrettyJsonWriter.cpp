@@ -149,6 +149,11 @@ void FPrettyJsonWriter::HACK_SetPreviousTokenWritten()
 	PreviousTokenWritten = EJsonToken::CurlyOpen; 
 }
 
+void FPrettyJsonWriter::HACK_SetPreviousTokenWrittenSquareClose()
+{
+	PreviousTokenWritten = EJsonToken::SquareClose;
+}
+
 void FPrettyJsonWriter::WriteCommaAndNewlineIfNeeded()
 {
 	if (PreviousTokenWritten != EJsonToken::CurlyOpen && 
