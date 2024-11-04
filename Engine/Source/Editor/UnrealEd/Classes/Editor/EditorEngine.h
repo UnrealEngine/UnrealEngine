@@ -2231,6 +2231,11 @@ public:
 	UNREALED_API void AddPackagesToDefaultChangelist(TArray<FString>& InPackageNames);
 
 	/**
+	 * Add the given file(s) to the deferred add list processed by RunDeferredMarkForAddFiles.
+	 */
+	UNREALED_API void AddDeferredMarkForAddFiles(TArrayView<const FString> Files);
+
+	/**
 	 * Will run a batch mark for add source control operation for files recently saved if source control is enabled
 	 * @param	bool	Unused param to for the function to be used as a delegate when source control dialog is closed.
 	 */

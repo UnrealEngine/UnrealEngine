@@ -4157,6 +4157,11 @@ bool UEditorEngine::IsPackageOKToSave(UPackage* InPackage, const FString& InFile
 	return true;
 }
 
+void UEditorEngine::AddDeferredMarkForAddFiles(TArrayView<const FString> Files)
+{
+	DeferredFilesToAddToSourceControl.Append(Files);
+}
+
 void UEditorEngine::RunDeferredMarkForAddFiles(bool)
 {
 	if (DeferredFilesToAddToSourceControl.IsEmpty())

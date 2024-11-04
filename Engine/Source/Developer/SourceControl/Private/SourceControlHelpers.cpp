@@ -1323,14 +1323,37 @@ bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPac
 {
 	auto RevertOperation = [bRevertAll](const TArray<FString>& InPackagesToRevert) -> bool
 	{
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-
-		auto OperationCompleteCallback = FSourceControlOperationComplete::CreateLambda([](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
+		auto OperationCompleteCallback = FSourceControlOperationComplete::CreateLambda([InPackagesToRevert](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
 		{
 			if (Operation->GetName() == TEXT("Revert"))
 			{
 				TSharedRef<FRevert> RevertOperation = StaticCastSharedRef<FRevert>(Operation);
 				ISourceControlModule::Get().GetOnFilesDeleted().Broadcast(RevertOperation->GetDeletedFiles());
+
+				// The revert may have caused added files to return to an uncontrolled state when not deleting newly added files
+				// Handle that here, and return any newly uncontrolled files to the default uncontrolled changelist so they're not left in limbo
+				if (GEditor && !RevertOperation->ShouldDeleteNewFiles())
+				{
+					TArray<FSourceControlStateRef> SCStates;
+					if (ISourceControlModule::Get().GetProvider().GetState(InPackagesToRevert, SCStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
+					{
+						TArray<FString> NewlyUncontrolledFiles;
+						for (const FSourceControlStateRef SCState : SCStates)
+						{
+							if (!SCState->IsSourceControlled())
+							{
+								NewlyUncontrolledFiles.Add(SCState->GetFilename());
+							}
+						}
+
+						if (NewlyUncontrolledFiles.Num() > 0)
+						{
+							FScopedDisableSourceControl DisableSourceControl;
+							GEditor->AddDeferredMarkForAddFiles(NewlyUncontrolledFiles);
+							GEditor->RunDeferredMarkForAddFiles();
+						}
+					}
+				}
 			}
 		});
 
@@ -1341,7 +1364,7 @@ bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPac
 			RevertOperation->SetRevertAll(true);
 		}
 
-		return SourceControlProvider.Execute(RevertOperation, InPackagesToRevert, EConcurrency::Synchronous, OperationCompleteCallback) == ECommandResult::Succeeded;
+		return ISourceControlModule::Get().GetProvider().Execute(RevertOperation, InPackagesToRevert, EConcurrency::Synchronous, OperationCompleteCallback) == ECommandResult::Succeeded;
 	};
 
 	return ApplyOperationAndReloadPackages(InPackagesToRevert,RevertOperation, bReloadWorld);
