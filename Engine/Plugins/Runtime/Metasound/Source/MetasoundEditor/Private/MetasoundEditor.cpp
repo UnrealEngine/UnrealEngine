@@ -3,12 +3,8 @@
 #include "MetasoundEditor.h"
 
 #include "Algo/AnyOf.h"
+#include "AudioAnalyzerRack.h"
 #include "AudioDevice.h"
-#include "AudioMaterialSlate/SAudioMaterialMeter.h"
-#include "AudioMeterStyle.h"
-#include "AudioOscilloscope.h"
-#include "AudioSpectrumAnalyzer.h"
-#include "AudioVectorscope.h"
 #include "AudioWidgetsEnums.h"
 #include "Components/AudioComponent.h"
 #include "DetailLayoutBuilder.h"
@@ -987,9 +983,12 @@ namespace Metasound
 			.SetGroup(WorkspaceMenuCategoryRef)
 			.SetIcon(FSlateIcon("MetaSoundStyle", "MetasoundEditor.Metasound.Icon"));
 
-			InTabManager->RegisterTabSpawner(TabNamesPrivate::Analyzers, FOnSpawnTab::CreateLambda([InAnalyzerWidget = BuildAnalyzerWidget()](const FSpawnTabArgs&)
+			InTabManager->RegisterTabSpawner(TabNamesPrivate::Analyzers, FOnSpawnTab::CreateLambda([InAnalyzerRack = AnalyzerRack](const FSpawnTabArgs&)
 			{
-				return SNew(SDockTab).Label(LOCTEXT("MetasoundAnalyzersTitle", "Analyzers")) [ InAnalyzerWidget.ToSharedRef() ];
+				TSharedRef<SDockTab> DockTab = SNew(SDockTab).Label(LOCTEXT("MetasoundAnalyzersTitle", "Analyzers"));
+				TSharedRef<SWidget> AnalyzerRackWidget = InAnalyzerRack->CreateWidget(DockTab);
+				DockTab->SetContent(AnalyzerRackWidget);
+				return DockTab;
 			}))
 			.SetDisplayName(LOCTEXT("AnalyzersTab", "Analyzers"))
 			.SetGroup(WorkspaceMenuCategoryRef)
@@ -1048,59 +1047,6 @@ namespace Metasound
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Pages);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Interfaces);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Find);
-		}
-
-		TSharedPtr<SWidget> FEditor::BuildAnalyzerWidget() const
-		{
-			if (!OutputMeter.IsValid() || !OutputOscilloscope.IsValid() || !OutputVectorscope.IsValid() || !OutputSpectrumAnalyzer.IsValid())
-			{
-				return SNullWidget::NullWidget->AsShared();
-			}
-
-			const ISlateStyle* MetaSoundStyle = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle");
-			FLinearColor BackgroundColor = FLinearColor::Transparent;
-			if (ensure(MetaSoundStyle))
-			{
-				BackgroundColor = MetaSoundStyle->GetColor("MetasoundEditor.Analyzers.BackgroundColor");
-			}
-
-			return SNew(SOverlay)
-			+ SOverlay::Slot()
-			[
-				SNew(SColorBlock)
-				.Color(BackgroundColor)
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SSplitter)
-				.Orientation(Orient_Vertical)
-				+ SSplitter::Slot()
-				.Value(0.5f)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Fill)
-					[
-						OutputMeter->GetWidget()
-					]
-				]
-				+ SSplitter::Slot()
-				.Value(0.15f)
-				[
-					OutputOscilloscope->GetPanelWidget()
-				]
-				+ SSplitter::Slot()
-				.Value(0.15f)
-				[
-					OutputVectorscope->GetPanelWidget()
-				]
-				+ SSplitter::Slot()
-				.Value(0.15f)
-				[
-					OutputSpectrumAnalyzer->GetWidget()
-				]
-			];
 		}
 
 		bool FEditor::IsPlaying() const
@@ -1744,182 +1690,29 @@ namespace Metasound
 
 		void FEditor::CreateAnalyzers(UMetaSoundSource& MetaSoundSource)
 		{
-			const ISlateStyle* StyleSet = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle");
-			if (ensure(GEditor) && ensure(StyleSet))
+			if (!AnalyzerRack.IsValid())
 			{
-				const Audio::FDeviceId AudioDeviceId = GEditor->GetMainAudioDeviceID();
-				constexpr UAudioBus* DefaultBus = nullptr;
+				using namespace AudioWidgets;
 
-				if (!OutputMeter.IsValid())
+				// Set params so that rack layout is stored specific to Metasound Editor and the Metasound Editor styles are used for analyzer widgets:
+				const FAudioAnalyzerRack::FRackConstructParams Params
 				{
-					const FName MaterialMeterStyleName("AudioMaterialMeter.Style");
-					if (StyleSet->HasWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName))
-					{
-						const FAudioMaterialMeterStyle& AudioMaterialMeterStyle = StyleSet->GetWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName);
-						OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, AudioMaterialMeterStyle, DefaultBus);
-					}
-					else
-					{
-						const FAudioMeterDefaultColorStyle& MeterDefaultColorStyle = StyleSet->GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
-						OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, DefaultBus, &MeterDefaultColorStyle);
-					}
-				}
-				else if (OutputMeter->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
-				{
-					OutputMeter->Init(MetaSoundSource.NumChannels, AudioDeviceId, DefaultBus);
-				}
-
-				const uint32 MetaSoundNumChannels = static_cast<uint32>(MetaSoundSource.NumChannels);
-
-				// Init Oscilloscope
-				constexpr float OscilloscopeTimeWindowMs     = 10.0f;
-				constexpr float OscilloscopeMaxTimeWindowMs  = 10.0f;
-				constexpr float OscilloscopeAnalysisPeriodMs = 10.0f;
-				constexpr EAudioPanelLayoutType OscilloscopePanelLayoutType = EAudioPanelLayoutType::Basic;
-
-				if (!OutputOscilloscope.IsValid())
-				{
-					OutputOscilloscope = MakeShared<AudioWidgets::FAudioOscilloscope>(AudioDeviceId,
-						MetaSoundNumChannels,
-						OscilloscopeTimeWindowMs,
-						OscilloscopeMaxTimeWindowMs,
-						OscilloscopeAnalysisPeriodMs,
-						OscilloscopePanelLayoutType,
-						&StyleSet->GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"));
-				}
-				else if (OutputOscilloscope->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
-				{
-					OutputOscilloscope->CreateAudioBus(MetaSoundNumChannels);
-					OutputOscilloscope->CreateDataProvider(AudioDeviceId, OscilloscopeTimeWindowMs, OscilloscopeMaxTimeWindowMs, OscilloscopeAnalysisPeriodMs, OscilloscopePanelLayoutType);
-					OutputOscilloscope->CreateOscilloscopeWidget(MetaSoundNumChannels, OscilloscopePanelLayoutType, &StyleSet->GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"));
-				}
-
-				// Init Vectorscope
-				constexpr float VectorscopeTimeWindowMs     = 30.0f;
-				constexpr float VectorscopeMaxTimeWindowMs  = 30.0f;
-				constexpr float VectorscopeAnalysisPeriodMs = 10.0f;
-				constexpr EAudioPanelLayoutType VectorscopePanelLayoutType = EAudioPanelLayoutType::Basic;
-
-				if (!OutputVectorscope.IsValid())
-				{
-					OutputVectorscope = MakeShared<AudioWidgets::FAudioVectorscope>(AudioDeviceId,
-						MetaSoundNumChannels,
-						VectorscopeTimeWindowMs,
-						VectorscopeMaxTimeWindowMs,
-						VectorscopeAnalysisPeriodMs,
-						VectorscopePanelLayoutType,
-						&StyleSet->GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"));
-				}
-				else if (OutputVectorscope->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
-				{
-					OutputVectorscope->CreateAudioBus(MetaSoundNumChannels);
-					OutputVectorscope->CreateDataProvider(AudioDeviceId, VectorscopeTimeWindowMs, VectorscopeMaxTimeWindowMs, VectorscopeAnalysisPeriodMs);
-					OutputVectorscope->CreateVectorscopeWidget(VectorscopePanelLayoutType, &StyleSet->GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"));
-				}
-
-				if (!OutputSpectrumAnalyzer.IsValid())
-				{
-					AudioWidgets::FAudioSpectrumAnalyzerParams Params;
-					Params.NumChannels = MetaSoundSource.NumChannels;
-					Params.AudioDeviceId = AudioDeviceId;
-
-					Params.Ballistics.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.Ballistics;
-						});
-					Params.AnalyzerType.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.AnalyzerType;
-						});
-					Params.FFTAnalyzerFFTSize.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.FFTAnalyzerFFTSize;
-						});
-					Params.CQTAnalyzerFFTSize.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.CQTAnalyzerFFTSize;
-						});
-					Params.TiltExponent.BindLambda([]()
-						{
-							const EAudioSpectrumPlotTilt TiltSpectrum = GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.TiltSpectrum;
-							return SAudioSpectrumPlot::GetTiltExponentValue(TiltSpectrum);
-						});
-					Params.FrequencyAxisPixelBucketMode.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.PixelPlotMode;
-						});
-					Params.FrequencyAxisScale.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.FrequencyScale;
-						});
-					Params.bDisplayFrequencyAxisLabels.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.bDisplayFrequencyAxisLabels;
-						});
-					Params.bDisplaySoundLevelAxisLabels.BindLambda([]()
-						{
-							return GetDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.bDisplaySoundLevelAxisLabels;
-						});
-
-					Params.OnBallisticsMenuEntryClicked.BindLambda([](EAudioSpectrumAnalyzerBallistics SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.Ballistics = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnAnalyzerTypeMenuEntryClicked.BindLambda([](EAudioSpectrumAnalyzerType SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.AnalyzerType = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnFFTAnalyzerFFTSizeMenuEntryClicked.BindLambda([](EFFTSize SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.FFTAnalyzerFFTSize = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnCQTAnalyzerFFTSizeMenuEntryClicked.BindLambda([](EConstantQFFTSizeEnum SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.CQTAnalyzerFFTSize = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnTiltSpectrumMenuEntryClicked.BindLambda([](EAudioSpectrumPlotTilt SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.TiltSpectrum = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnFrequencyAxisPixelBucketModeMenuEntryClicked.BindLambda([](EAudioSpectrumPlotFrequencyAxisPixelBucketMode SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.PixelPlotMode = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnFrequencyAxisScaleMenuEntryClicked.BindLambda([](EAudioSpectrumPlotFrequencyAxisScale SelectedValue)
-						{
-							GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings.FrequencyScale = SelectedValue;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnDisplayFrequencyAxisLabelsButtonToggled.BindLambda([]()
-						{
-							FMetasoundEditorSpectrumAnalyzerSettings& SpectrumAnalyzerSettings = GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings;
-							SpectrumAnalyzerSettings.bDisplayFrequencyAxisLabels = !SpectrumAnalyzerSettings.bDisplayFrequencyAxisLabels;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.OnDisplaySoundLevelAxisLabelsButtonToggled.BindLambda([]()
-						{
-							FMetasoundEditorSpectrumAnalyzerSettings& SpectrumAnalyzerSettings = GetMutableDefault<UMetasoundEditorSettings>()->SpectrumAnalyzerSettings;
-							SpectrumAnalyzerSettings.bDisplaySoundLevelAxisLabels = !SpectrumAnalyzerSettings.bDisplaySoundLevelAxisLabels;
-							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
-						});
-					Params.PlotStyle = &StyleSet->GetWidgetStyle<FAudioSpectrumPlotStyle>("AudioSpectrumPlot.Style");
-					OutputSpectrumAnalyzer = MakeShared<AudioWidgets::FAudioSpectrumAnalyzer>(Params);
-				}
-				else if (OutputSpectrumAnalyzer->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
-				{
-					OutputSpectrumAnalyzer->Init(MetaSoundSource.NumChannels, AudioDeviceId, nullptr);
-				}
-
-				return;
+					.TabManagerLayoutName = TEXT("MetasoundEditor_FAudioAnalyzerRack_v0"),
+					.StyleSet = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"),
+					.EditorSettingsClass = UMetasoundEditorSettings::StaticClass(),
+				};
+				AnalyzerRack = MakeShared<FAudioAnalyzerRack>(Params);
 			}
 
-			DestroyAnalyzers();
+			if (ensure(GEditor))
+			{
+				// Init (or reinit) the analyzer rack with the correct num channels:
+				AnalyzerRack->Init(MetaSoundSource.NumChannels, GEditor->GetMainAudioDeviceID());
+			}
+			else
+			{
+				AnalyzerRack->DestroyAnalyzers();
+			}
 		}
 
 		TSharedRef<SWidget> FEditor::CreateAuditionMenuOptions()
@@ -2165,10 +1958,10 @@ namespace Metasound
 
 		void FEditor::DestroyAnalyzers()
 		{
-			OutputMeter.Reset();
-			OutputOscilloscope.Reset();
-			OutputVectorscope.Reset();
-			OutputSpectrumAnalyzer.Reset();
+			if (AnalyzerRack.IsValid())
+			{
+				AnalyzerRack->DestroyAnalyzers();
+			}
 		}
 
 		void FEditor::ExtendToolbarInternal()
@@ -2612,22 +2405,7 @@ namespace Metasound
 					{
 						SetPreviewID(PreviewComp->GetUniqueID());
 
-						if (UAudioBus* AudioBus = OutputMeter->GetAudioBus())
-						{
-							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
-						}
-
-						if (UAudioBus* AudioBus = OutputOscilloscope->GetAudioBus())
-						{
-							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
-						}
-
-						if (UAudioBus* AudioBus = OutputVectorscope->GetAudioBus())
-						{
-							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
-						}
-
-						if (UAudioBus* AudioBus = OutputSpectrumAnalyzer->GetAudioBus())
+						if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
 						{
 							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
 						}
@@ -2655,39 +2433,7 @@ namespace Metasound
 					})
 				);
 
-				TSharedPtr<SAudioMeterBase> OutputMeterWidget = OutputMeter->GetWidget<SAudioMeterBase>();
-				if (OutputMeterWidget.IsValid())
-				{
-					if (!OutputMeterWidget->bIsActiveTimerRegistered)
-					{
-						OutputMeterWidget->RegisterActiveTimer(0.0f,
-							FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
-							{
-								if (IsPlaying())
-								{
-									return EActiveTimerReturnType::Continue;
-								}
-								else
-								{
-									TSharedRef<SAudioMeterBase> MeterRef = OutputMeter->GetWidget<SAudioMeterBase>();
-									MeterRef->bIsActiveTimerRegistered = false;
-									return EActiveTimerReturnType::Stop;
-								}
-							})
-						);
-						OutputMeterWidget->bIsActiveTimerRegistered = true;
-					}
-				}
-
-				if (OutputOscilloscope.IsValid())
-				{
-					OutputOscilloscope->StartProcessing();
-				}
-
-				if (OutputVectorscope.IsValid())
-				{
-					OutputVectorscope->StartProcessing();
-				}
+				AnalyzerRack->StartProcessing();
 			}
 		}
 

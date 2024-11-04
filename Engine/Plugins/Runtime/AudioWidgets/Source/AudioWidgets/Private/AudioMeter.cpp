@@ -8,6 +8,7 @@
 #include "AudioWidgetsStyle.h"
 #include "SAudioMeter.h"
 #include "UObject/UObjectGlobals.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMeter)
 
@@ -170,6 +171,14 @@ const FAudioMeterDefaultColorStyle& FAudioMeterDefaultColorStyle::GetDefault()
 
 namespace AudioWidgets
 {
+	const FAudioAnalyzerRackUnitTypeInfo FAudioMeter::RackUnitTypeInfo
+	{
+		.TypeName = TEXT("FAudioMeter"),
+		.DisplayName = LOCTEXT("AudioMeterDisplayName", "Meter"),
+		.OnMakeAudioAnalyzerRackUnit = FOnMakeAudioAnalyzerRackUnit::CreateStatic(&MakeRackUnit),
+		.VerticalSizeCoefficient = 0.5f,
+	};
+
 	FAudioMeter::FAudioMeter(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus)
 		: FAudioMeter(InNumChannels, InWorld.GetAudioDevice().GetDeviceID(), InExternalAudioBus)
 	{
@@ -299,6 +308,38 @@ namespace AudioWidgets
 		Settings.Reset();
 
 		bUseExternalAudioBus = false;
+	}
+
+	TSharedRef<SDockTab> FAudioMeter::SpawnTab(const FSpawnTabArgs& Args) const
+	{
+		return SNew(SDockTab)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			.Label(RackUnitTypeInfo.DisplayName)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Fill)
+					[
+						GetWidget()
+					]
+			];
+	}
+
+	TSharedRef<IAudioAnalyzerRackUnit> FAudioMeter::MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params)
+	{
+		// If we have an AudioMaterialMeterStyle create as an AudioMaterialMeter, otherwise create as a standard Slate meter:
+		const FName MaterialMeterStyleName("AudioMaterialMeter.Style");
+		if (Params.StyleSet->HasWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName))
+		{
+			const FAudioMaterialMeterStyle& AudioMaterialMeterStyle = Params.StyleSet->GetWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName);
+			return MakeShared<FAudioMeter>(Params.AudioBusInfo.AudioBus->GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, AudioMaterialMeterStyle, Params.AudioBusInfo.AudioBus);
+		}
+		else
+		{
+			const FAudioMeterDefaultColorStyle& MeterDefaultColorStyle = Params.StyleSet->GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
+			return MakeShared<FAudioMeter>(Params.AudioBusInfo.AudioBus->GetNumChannels(), Params.AudioBusInfo.AudioDeviceId, Params.AudioBusInfo.AudioBus, &MeterDefaultColorStyle);
+		}
 	}
 } // namespace AudioWidgets
 #undef LOCTEXT_NAMESPACE

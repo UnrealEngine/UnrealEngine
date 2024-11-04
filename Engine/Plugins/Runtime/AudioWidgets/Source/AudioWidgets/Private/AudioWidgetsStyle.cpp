@@ -171,6 +171,8 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 	Set("SampledSequenceVectorViewer.Style", FSampledSequenceVectorViewerStyle());
 	Set("TriggerThresholdLine.Style", FTriggerThresholdLineStyle());
 
+	Set("AudioAnalyzerRack.BackgroundColor", FLinearColor::Transparent);
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 void FAudioWidgetsStyle::SetResources()

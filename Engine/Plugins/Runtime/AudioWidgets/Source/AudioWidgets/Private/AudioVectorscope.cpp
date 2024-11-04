@@ -3,19 +3,41 @@
 #include "AudioVectorscope.h"
 
 #include "SAudioVectorscopePanelWidget.h"
+#include "Widgets/Docking/SDockTab.h"
+
+#define LOCTEXT_NAMESPACE "FAudioVectorscope"
 
 namespace AudioWidgets
 {
+	const FAudioAnalyzerRackUnitTypeInfo FAudioVectorscope::RackUnitTypeInfo
+	{
+		.TypeName = TEXT("FAudioVectorscope"),
+		.DisplayName = LOCTEXT("AudioVectorscopeDisplayName", "Vectorscope"),
+		.OnMakeAudioAnalyzerRackUnit = FOnMakeAudioAnalyzerRackUnit::CreateStatic(&MakeRackUnit),
+		.VerticalSizeCoefficient = 0.25f,
+	};
+
 	FAudioVectorscope::FAudioVectorscope(Audio::FDeviceId InAudioDeviceId,
 		const uint32 InNumChannels,
 		const float InTimeWindowMs,
 		const float InMaxTimeWindowMs,
 		const float InAnalysisPeriodMs,
 		const EAudioPanelLayoutType InPanelLayoutType,
-		const FAudioVectorscopePanelStyle* InPanelStyle)
+		const FAudioVectorscopePanelStyle* InPanelStyle,
+		TObjectPtr<UAudioBus> InExternalAudioBus)
 	{
 		VectorscopePanelStyle = InPanelStyle ? *InPanelStyle : FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle");
-		CreateAudioBus(InNumChannels);
+
+		if (InExternalAudioBus != nullptr)
+		{
+			ensure(InExternalAudioBus->GetNumChannels() == InNumChannels);
+			AudioBus = TStrongObjectPtr(InExternalAudioBus.Get());
+		}
+		else
+		{
+			CreateAudioBus(InNumChannels);
+		}
+		
 		CreateDataProvider(InAudioDeviceId, InTimeWindowMs, InMaxTimeWindowMs, InAnalysisPeriodMs);
 		CreateVectorscopeWidget(InPanelLayoutType);
 	}
@@ -83,4 +105,36 @@ namespace AudioWidgets
 	{
 		return VectorscopePanelWidget.ToSharedRef();
 	}
+
+	void FAudioVectorscope::SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo)
+	{
+		AudioBus = TStrongObjectPtr(AudioBusInfo.AudioBus.Get());
+		CreateDataProvider(AudioBusInfo.AudioDeviceId, RackUnitTimeWindowMs, RackUnitMaxTimeWindowMs, RackUnitAnalysisPeriodMs);
+		CreateVectorscopeWidget(RackUnitPanelLayoutType);
+	}
+
+	TSharedRef<SDockTab> FAudioVectorscope::SpawnTab(const FSpawnTabArgs& Args) const
+	{
+		return SNew(SDockTab)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			.Label(RackUnitTypeInfo.DisplayName)
+			[
+				GetPanelWidget()
+			];
+	}
+
+	TSharedRef<IAudioAnalyzerRackUnit> FAudioVectorscope::MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params)
+	{
+		return MakeShared<FAudioVectorscope>(
+			Params.AudioBusInfo.AudioDeviceId,
+			Params.AudioBusInfo.AudioBus->GetNumChannels(),
+			RackUnitTimeWindowMs,
+			RackUnitMaxTimeWindowMs,
+			RackUnitAnalysisPeriodMs,
+			RackUnitPanelLayoutType,
+			&Params.StyleSet->GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"),
+			Params.AudioBusInfo.AudioBus);
+	}
 } // namespace AudioWidgets
+
+#undef LOCTEXT_NAMESPACE

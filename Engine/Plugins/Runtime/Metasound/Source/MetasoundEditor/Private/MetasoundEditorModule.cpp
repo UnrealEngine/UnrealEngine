@@ -201,6 +201,7 @@ namespace Metasound
 
 				// Audio Widgets
 				{
+					const FLinearColor& AnalyzerBackgroundColor = GetColor("MetasoundEditor.Analyzers.BackgroundColor");
 					const FLinearColor& AnalyzerForegroundColor = GetColor("MetasoundEditor.Analyzers.ForegroundColor");
 
 					// Add static overrides for these widget styles:
@@ -219,6 +220,8 @@ namespace Metasound
 					Set("AudioVectorscope.PanelStyle", FAudioVectorscopePanelStyle()
 						.SetVectorViewerStyle(FSampledSequenceVectorViewerStyle()
 							.SetLineColor(AnalyzerForegroundColor)));
+
+					Set("AudioAnalyzerRack.BackgroundColor", AnalyzerBackgroundColor);
 
 					// Add dynamic overrides for the widget style types with settings overrides:
 					AddDynamicLoadedWidgetStyle<FAudioMaterialKnobStyle>([]() { return GetDefault<UMetasoundEditorSettings>()->KnobStyleOverride; });

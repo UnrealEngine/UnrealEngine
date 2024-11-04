@@ -8,6 +8,7 @@
 #include "DSP/EnvelopeFollower.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SynesthesiaSpectrumAnalysisFactory.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FAudioSpectrumAnalyzer"
 
@@ -41,7 +42,47 @@ namespace AudioWidgets
 			constexpr float DCMeanSquare = 1.0f;
 			return DCMeanSquare / WindowedDCMeanSquare;
 		}
+
+		/**
+		 * Light wrapper for accessing settings for the analyzer rack unit. Can be passed by value.
+		 */
+		class FRackUnitSettingsHelper
+		{
+		public:
+			FRackUnitSettingsHelper(const FProperty& InSettingsProperty)
+				: SettingsProperty(InSettingsProperty)
+			{
+				//
+			}
+
+			FSpectrumAnalyzerRackUnitSettings* GetRackUnitSettings() const
+			{
+				UObject* EditorSettingsObject = GetEditorSettingsObject();
+				return SettingsProperty.ContainerPtrToValuePtr<FSpectrumAnalyzerRackUnitSettings>(EditorSettingsObject);
+			}
+
+			void SaveConfig() const
+			{
+				GetEditorSettingsObject()->SaveConfig();
+			}
+
+		private:
+			UObject* GetEditorSettingsObject() const
+			{
+				return SettingsProperty.GetOwnerClass()->GetDefaultObject();
+			}
+
+			const FProperty& SettingsProperty;
+		};
 	}
+
+	const FAudioAnalyzerRackUnitTypeInfo FAudioSpectrumAnalyzer::RackUnitTypeInfo
+	{
+		.TypeName = TEXT("FAudioSpectrumAnalyzer"),
+		.DisplayName = LOCTEXT("AudioSpectrumAnalyzerDisplayName", "Spectrum Analyzer"),
+		.OnMakeAudioAnalyzerRackUnit = FOnMakeAudioAnalyzerRackUnit::CreateStatic(&MakeRackUnit),
+		.VerticalSizeCoefficient = 0.25f,
+	};
 
 	FAudioSpectrumAnalyzer::FAudioSpectrumAnalyzer(const FAudioSpectrumAnalyzerParams& Params)
 		: SpectrumAnalysisSettings(NewObject<USynesthesiaSpectrumAnalysisSettings>())
@@ -548,6 +589,125 @@ namespace AudioWidgets
 		ConstantQAnalyzer.Reset();
 	}
 
+	TSharedRef<SDockTab> FAudioSpectrumAnalyzer::SpawnTab(const FSpawnTabArgs& Args) const
+	{
+		return SNew(SDockTab)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			.Label(RackUnitTypeInfo.DisplayName)
+			[
+				GetWidget()
+			];
+	}
+
+	TSharedRef<IAudioAnalyzerRackUnit> FAudioSpectrumAnalyzer::MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params)
+	{
+		using namespace AudioSpectrumAnalyzerPrivate;
+
+		FAudioSpectrumAnalyzerParams AnalyzerParams;
+		AnalyzerParams.NumChannels = Params.AudioBusInfo.AudioBus->GetNumChannels();
+		AnalyzerParams.AudioDeviceId = Params.AudioBusInfo.AudioDeviceId;
+		AnalyzerParams.ExternalAudioBus = Params.AudioBusInfo.AudioBus;
+
+		if (Params.EditorSettingsClass != nullptr)
+		{
+			// If we have been given a valid editor settings class, bind analyzer options to the settings:
+			const FProperty* SpectrumAnalyzerSettingsProperty = Params.EditorSettingsClass->FindPropertyByName("SpectrumAnalyzerSettings");
+			if (SpectrumAnalyzerSettingsProperty != nullptr)
+			{
+				const FRackUnitSettingsHelper SettingsHelper(*SpectrumAnalyzerSettingsProperty);
+
+				AnalyzerParams.Ballistics.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->Ballistics;
+					});
+				AnalyzerParams.AnalyzerType.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->AnalyzerType;
+					});
+				AnalyzerParams.FFTAnalyzerFFTSize.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->FFTAnalyzerFFTSize;
+					});
+				AnalyzerParams.CQTAnalyzerFFTSize.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->CQTAnalyzerFFTSize;
+					});
+				AnalyzerParams.TiltExponent.BindLambda([=]()
+					{
+						const EAudioSpectrumPlotTilt TiltSpectrum = SettingsHelper.GetRackUnitSettings()->TiltSpectrum;
+						return SAudioSpectrumPlot::GetTiltExponentValue(TiltSpectrum);
+					});
+				AnalyzerParams.FrequencyAxisPixelBucketMode.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->PixelPlotMode;
+					});
+				AnalyzerParams.FrequencyAxisScale.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->FrequencyScale;
+					});
+				AnalyzerParams.bDisplayFrequencyAxisLabels.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->bDisplayFrequencyAxisLabels;
+					});
+				AnalyzerParams.bDisplaySoundLevelAxisLabels.BindLambda([=]()
+					{
+						return SettingsHelper.GetRackUnitSettings()->bDisplaySoundLevelAxisLabels;
+					});
+
+				AnalyzerParams.OnBallisticsMenuEntryClicked.BindLambda([=](EAudioSpectrumAnalyzerBallistics SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->Ballistics = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnAnalyzerTypeMenuEntryClicked.BindLambda([=](EAudioSpectrumAnalyzerType SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->AnalyzerType = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnFFTAnalyzerFFTSizeMenuEntryClicked.BindLambda([=](EFFTSize SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->FFTAnalyzerFFTSize = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnCQTAnalyzerFFTSizeMenuEntryClicked.BindLambda([=](EConstantQFFTSizeEnum SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->CQTAnalyzerFFTSize = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnTiltSpectrumMenuEntryClicked.BindLambda([=](EAudioSpectrumPlotTilt SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->TiltSpectrum = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnFrequencyAxisPixelBucketModeMenuEntryClicked.BindLambda([=](EAudioSpectrumPlotFrequencyAxisPixelBucketMode SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->PixelPlotMode = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnFrequencyAxisScaleMenuEntryClicked.BindLambda([=](EAudioSpectrumPlotFrequencyAxisScale SelectedValue)
+					{
+						SettingsHelper.GetRackUnitSettings()->FrequencyScale = SelectedValue;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnDisplayFrequencyAxisLabelsButtonToggled.BindLambda([=]()
+					{
+						FSpectrumAnalyzerRackUnitSettings* SpectrumAnalyzerSettings = SettingsHelper.GetRackUnitSettings();
+						SpectrumAnalyzerSettings->bDisplayFrequencyAxisLabels = !SpectrumAnalyzerSettings->bDisplayFrequencyAxisLabels;
+						SettingsHelper.SaveConfig();
+					});
+				AnalyzerParams.OnDisplaySoundLevelAxisLabelsButtonToggled.BindLambda([=]()
+					{
+						FSpectrumAnalyzerRackUnitSettings* SpectrumAnalyzerSettings = SettingsHelper.GetRackUnitSettings();
+						SpectrumAnalyzerSettings->bDisplaySoundLevelAxisLabels = !SpectrumAnalyzerSettings->bDisplaySoundLevelAxisLabels;
+						SettingsHelper.SaveConfig();
+					});
+			}
+		}
+
+		AnalyzerParams.PlotStyle = &Params.StyleSet->GetWidgetStyle<FAudioSpectrumPlotStyle>("AudioSpectrumPlot.Style");
+
+		return MakeShared<FAudioSpectrumAnalyzer>(AnalyzerParams);
+	}
 } // namespace AudioWidgets
 
 #undef LOCTEXT_NAMESPACE

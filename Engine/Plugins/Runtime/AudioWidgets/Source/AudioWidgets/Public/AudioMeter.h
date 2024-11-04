@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioAnalyzer.h"
+#include "AudioAnalyzerRack.h"
 #include "AudioDefines.h"
 #include "AudioMeterStyle.h"
 #include "AudioMeterTypes.h"
@@ -187,9 +188,11 @@ protected:
 
 namespace AudioWidgets
 {
-	class AUDIOWIDGETS_API FAudioMeter
+	class AUDIOWIDGETS_API FAudioMeter : public IAudioAnalyzerRackUnit
 	{
 	public:
+		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+
 		UE_DEPRECATED(5.4, "Use the FAudioMeter constructor that uses Audio::FDeviceId.")
 		FAudioMeter(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr); 
 		
@@ -216,10 +219,21 @@ namespace AudioWidgets
 
 		void Init(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus);
 
+		// Begin IAudioAnalyzerRackUnit overrides.
+		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override
+		{
+			Init(AudioBusInfo.AudioBus->GetNumChannels(), AudioBusInfo.AudioDeviceId, AudioBusInfo.AudioBus);
+		}
+
+		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		// End IAudioAnalyzerRackUnit overrides.
+
 	protected:
 		void OnMeterOutput(UMeterAnalyzer* InMeterAnalyzer, int32 ChannelIndex, const FMeterResults& InMeterResults);
 
 	private:
+		static TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
+
 		void Teardown();
 
 		/** Metasound analyzer object. */

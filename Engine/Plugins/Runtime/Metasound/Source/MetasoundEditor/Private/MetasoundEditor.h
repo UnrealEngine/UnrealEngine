@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioMeter.h"
-#include "AudioMeterStyle.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EditorUndoClient.h"
 #include "Framework/Commands/UICommandList.h"
@@ -16,9 +14,7 @@
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
-#include "Meter.h"
 #include "Misc/NotifyHook.h"
-#include "SAudioMeter.h"
 #include "SGraphActionMenu.h"
 #include "SGraphPanel.h"
 #include "SMetasoundPalette.h"
@@ -40,9 +36,7 @@
 // Forward Declarations
 namespace AudioWidgets
 {
-	class FAudioOscilloscope;
-	class FAudioVectorscope;
-	class FAudioSpectrumAnalyzer;
+	class FAudioAnalyzerRack;
 }
 
 class FTabManager;
@@ -69,7 +63,6 @@ class UMetasoundEditorGraph;
 class UMetasoundEditorGraphNode;
 
 struct FGraphActionNode;
-struct FMeterResults;
 struct FPropertyChangedEvent;
 
 
@@ -514,8 +507,6 @@ namespace Metasound::Editor
 		/** Create new graph editor widget */
 		void CreateGraphEditorWidget(UObject& MetaSound);
 
-		TSharedPtr<SWidget> BuildAnalyzerWidget() const;
-
 		void EditObjectSettings();
 
 		void NotifyAssetPrimeComplete();
@@ -556,17 +547,8 @@ namespace Metasound::Editor
 		/** Metasound graph members menu */
 		TSharedPtr<SGraphActionMenu> GraphMembersMenu;
 
-		/** Meter used in the analyzer tab for auditioning preview output. */
-		TSharedPtr<AudioWidgets::FAudioMeter> OutputMeter;
-
-		/** Oscilloscope used in the analyzer tab for visualizing preview output. */
-		TSharedPtr<AudioWidgets::FAudioOscilloscope> OutputOscilloscope;
-
-		/** Vectorscope used in the analyzer tab for visualizing preview output. */
-		TSharedPtr<AudioWidgets::FAudioVectorscope> OutputVectorscope;
-
-		/** Spectrum analyzer used in the analyzer tab for auditioning preview output. */
-		TSharedPtr<AudioWidgets::FAudioSpectrumAnalyzer> OutputSpectrumAnalyzer;
+		/** Displayed in the analyzer tab for visualizing preview output. */
+		TSharedPtr<AudioWidgets::FAudioAnalyzerRack> AnalyzerRack;
 
 		/** Find in MetaSound widget. */
 		TSharedPtr<SFindInMetasound> FindWidget;

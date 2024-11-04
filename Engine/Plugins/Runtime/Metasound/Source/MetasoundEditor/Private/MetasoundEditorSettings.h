@@ -100,39 +100,6 @@ struct FMetasoundAnalyzerAnimationSettings
 	float WireScalarMax = 4.5f;
 };
 
-USTRUCT()
-struct FMetasoundEditorSpectrumAnalyzerSettings
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	EAudioSpectrumAnalyzerBallistics Ballistics = EAudioSpectrumAnalyzerBallistics::Digital;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	EAudioSpectrumAnalyzerType AnalyzerType = EAudioSpectrumAnalyzerType::CQT;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (DisplayName = "FFT Size (FFT Analyzer)"))
-	EFFTSize FFTAnalyzerFFTSize = EFFTSize::Max;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (DisplayName = "FFT Size (CQT Analyzer)"))
-	EConstantQFFTSizeEnum CQTAnalyzerFFTSize = EConstantQFFTSizeEnum::XXLarge;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	EAudioSpectrumPlotTilt TiltSpectrum = EAudioSpectrumPlotTilt::NoTilt;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	EAudioSpectrumPlotFrequencyAxisPixelBucketMode PixelPlotMode = EAudioSpectrumPlotFrequencyAxisPixelBucketMode::Average;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	EAudioSpectrumPlotFrequencyAxisScale FrequencyScale = EAudioSpectrumPlotFrequencyAxisScale::Logarithmic;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	bool bDisplayFrequencyAxisLabels = false;
-
-	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
-	bool bDisplaySoundLevelAxisLabels = false;
-};
-
 UCLASS(config=EditorPerProjectUserSettings)
 class METASOUNDEDITOR_API UMetasoundEditorSettings : public UObject
 {
@@ -256,7 +223,7 @@ public:
 
 	/** Settings for metasound output spectrum analyzer widget */
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
-	FMetasoundEditorSpectrumAnalyzerSettings SpectrumAnalyzerSettings;
+	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
 
 	/** Widget type to show on input nodes by default */
 	UPROPERTY(EditAnywhere, config, Category = General)
