@@ -18,12 +18,6 @@
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
 
-namespace UE::RemoteObject::Transfer
-{
-	extern FRemoteObjectId GNextRequestedObjectId;
-	extern UObject* GNextRequestedDestinationOuter;
-}
-
 namespace UE::RemoteObject::Private
 {
 
@@ -172,7 +166,6 @@ void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
 	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
 	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference);
 	ObjectMaps->FindOrAddRemoteObjectStub(Object, DestinationServerId);
-	ObjectMaps->UnmapObject(Object);
 }
 
 void MarkAsLocal(UObject* Object)
@@ -278,19 +271,14 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 		UObject* Outer = Object ? Object->GetOuter() : ObjectMaps->FindObject(Stub->OuterId);
 
-		// ensure the global writes are put into the Open so after we abort we can read them
-		UE_AUTORTFM_OPEN
-		{
-			GNextRequestedObjectId = Stub->Id;
-			GNextRequestedDestinationOuter = Outer;
+		MigrateObjectFromRemoteServer(Stub->Id, Stub->RemoteServerId, Outer);
 
-			UE_LOG(LogObj, Warning, TEXT("Aborting transaction, need obj id %s on server %s"),
-				*Stub->Id.ToString(),
-				*Stub->RemoteServerId.ToString());
-		};
+		// if running transactionally, we will have aborted and not reached here
 
-		AutoRTFM::AbortTransaction();
+		// if running non-transactionally, object migrated immediately, so we just re-resolve
+		return ResolveObject(Stub, RefType);
 	}
+
 	return Object;
 }
 

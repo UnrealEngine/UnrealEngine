@@ -17,6 +17,12 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void ExecuteTransactional(const TFunction<void(void)>& Work);
 
 	/**
+	* (Advanced API) Adds the remote object to the current transaction's requested object list, causing
+	* the object to be migrated to this server. Does not abort the transaction if the object isn't yet local
+	*/
+	COREUOBJECT_API void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter);
+
+	/**
 	* Called when remote object data has been received from a remote server
 	* @param ObjectId Remote object id
 	* @param RemoteServerId Server that sent object data
@@ -52,6 +58,15 @@ namespace UE::RemoteObject::Transfer
 	* @param DestinationServerId Id of a remote server to receive the object
 	*/
 	COREUOBJECT_API void MigrateObjectToRemoteServer(FRemoteObjectId Id, FRemoteServerId DestinationServerId);
+	
+	/**
+	* Migrates an object from a remote server (temp function)
+	* @param ObjectId Remote object id
+	* @param CurrentOwnerServerId Id of a remote server that currently owns the object
+	* @param DestinationOuter Optional outer the migrated object should be reparented to
+	* @return Migrated object
+	*/
+	COREUOBJECT_API void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, UObject* DestinationOuter = nullptr);
 
 	/**
 	* Utility that converts FRemoteObjectId to TObjectPtr of a given type. Will not resolve the object if it's not local.
