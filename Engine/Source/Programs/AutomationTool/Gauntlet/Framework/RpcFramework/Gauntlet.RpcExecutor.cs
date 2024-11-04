@@ -805,10 +805,19 @@ namespace Gauntlet
 				HttpResponseMessage RpcResponse = ExecutorClient.Send(RpcRequest);
 				return RpcResponse;
 			}
-			catch (Exception e)
+			catch (Exception Error)
 			{
+				string Message = $"CallRpc failed with following exception: {Error}";
+
 				Log.SuspendECErrorParsing();
-				Log.Info($"CallRpc failed with the following exception: {e}");
+				if (InTarget.IsInvalidated())
+				{
+					Log.Verbose(Message);
+				}
+				else
+				{
+					Log.Info(Message);
+				}
 				Log.ResumeECErrorParsing();
 				return null;
 			}
@@ -860,11 +869,20 @@ namespace Gauntlet
 				HttpResponseMessage RpcResponse = ExecutorClient.Send(RpcRequest);
         		return RpcResponse;
         	}
-        	catch (Exception e)
+        	catch (Exception Error)
         	{
-        		Log.SuspendECErrorParsing();
-        		Log.Info(String.Format("CallRpc failed with following exception: {0}", e.Message));
-        		Log.ResumeECErrorParsing();
+				string Message = $"CallRpc failed with following exception: {Error}";
+
+				Log.SuspendECErrorParsing();
+				if (InTarget.IsInvalidated())
+				{
+					Log.Verbose(Message);
+				}
+				else
+				{
+					Log.Info(Message);
+				}
+				Log.ResumeECErrorParsing();
         		return null;
         	}
         }

@@ -29,6 +29,8 @@ namespace Gauntlet
 		/// </summary>
 		public bool HasSentMessage = false;
 		public bool IsDeferStart = false;
+		protected bool bIsInvalidated = false;
+
 
 		public RpcTarget(string InIpAddress, int InPort, string InName, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
@@ -134,6 +136,15 @@ namespace Gauntlet
 			return string.Format(Format, Args);
 		}
 
+		public void SetIsInvalidated(bool InIsInvalidated = true)
+		{
+			bIsInvalidated = InIsInvalidated;
+		}
+
+		public bool IsInvalidated()
+		{
+			return bIsInvalidated;
+		}
 	}
 
 	public class RpcTargetRegistry
