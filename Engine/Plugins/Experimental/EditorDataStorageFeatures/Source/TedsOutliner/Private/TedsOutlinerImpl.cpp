@@ -85,6 +85,7 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	, InitialQueryDescription(InParams.QueryDescription)
 	, HierarchyData(InParams.HierarchyData)
 	, SelectionSetName(InParams.SelectionSetOverride)
+	, bForceShowParents(InParams.bForceShowParents)
 	, SceneOutlinerMode(InMode)
 	, SceneOutliner(InParams.SceneOutliner)
 {
@@ -186,7 +187,7 @@ void FTedsOutlinerImpl::SetSelection(const TArray<DataStorage::RowHandle>& InSel
 	}
 }
 
-TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::RowHandle InRowHandle, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) const
+TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::RowHandle InRowHandle, const STableRow<FSceneOutlinerTreeItemPtr>& InRow, bool bIsInteractable) const
 {
 	// Find the best matching label widget for a given list of columns
 	auto CreateWidgetConstructor = [this](TArray<TWeakObjectPtr<const UScriptStruct>>& ColumnTypes) -> TSharedPtr<FTypedElementWidgetConstructor>
@@ -222,13 +223,15 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::Row
 	
 	using namespace DataStorage::Queries;
 	// Query description to pass as metadata to allow the label column to be writable
-	static FQueryDescription MetaDataQueryDescription = Select().ReadWrite<FTypedElementLabelColumn>().Where().Compile();
+	static FQueryDescription MetaDataQueryReadWrite = Select().ReadWrite<FTypedElementLabelColumn>().Where().Compile();
+	static FQueryDescription MetaDataQueryRead = Select().ReadOnly<FTypedElementLabelColumn>().Where().Compile();
 
 	// Create a widget for this row using the given widget constructor
-	auto CreateWidget = [InRowHandle, this, &InRow](const TSharedPtr<FTypedElementWidgetConstructor>& WidgetConstructor) -> TSharedPtr<SWidget>
+	auto CreateWidget = [InRowHandle, this, &InRow, bIsInteractable](const TSharedPtr<FTypedElementWidgetConstructor>& WidgetConstructor) -> TSharedPtr<SWidget>
 	{
 		// Create metadata for the query
-		FQueryMetaDataView QueryMetaDataView(MetaDataQueryDescription);
+		FQueryMetaDataView QueryMetaDataView = bIsInteractable ?
+			FQueryMetaDataView(MetaDataQueryReadWrite) : FQueryMetaDataView(MetaDataQueryRead);
 
 		RowHandle UiRowHandle = Storage->AddRow(Storage->FindTable(DataStorage::TableViewerUtils::GetWidgetTableName()));
 
@@ -492,6 +495,11 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	}
 
 	return ParentRowHandle;
+}
+
+bool FTedsOutlinerImpl::ShouldForceShowParentRows()
+{
+	return bForceShowParents;
 }
 
 void FTedsOutlinerImpl::OnItemAdded(DataStorage::RowHandle ItemRowHandle)

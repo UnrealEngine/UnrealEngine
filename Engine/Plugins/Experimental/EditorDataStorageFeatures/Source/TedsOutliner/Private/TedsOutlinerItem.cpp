@@ -58,13 +58,13 @@ FString FTedsOutlinerTreeItem::GetDisplayString() const
 
 bool FTedsOutlinerTreeItem::CanInteract() const
 {
-	return true; // TEDS-Outliner TODO: check item constness from TEDS maybe?
+	return Flags.bInteractive;
 }
 
 TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner,
 	const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	return TedsOutlinerImpl->CreateLabelWidgetForItem(RowHandle, InRow);
+	return TedsOutlinerImpl->CreateLabelWidgetForItem(RowHandle, InRow, CanInteract());
 }
 
 void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)

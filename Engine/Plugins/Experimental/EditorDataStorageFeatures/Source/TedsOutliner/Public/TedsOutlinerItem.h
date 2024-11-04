@@ -20,8 +20,14 @@ struct FTedsOutlinerTreeItem : ISceneOutlinerTreeItem
 public:
 	
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FFilterPredicate, const DataStorage::RowHandle);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FInteractivePredicate, const DataStorage::RowHandle);
 
 	TEDSOUTLINER_API bool Filter(FFilterPredicate Pred) const
+	{
+		return Pred.Execute(RowHandle);
+	}
+
+	TEDSOUTLINER_API bool GetInteractiveState(FInteractivePredicate Pred) const
 	{
 		return Pred.Execute(RowHandle);
 	}

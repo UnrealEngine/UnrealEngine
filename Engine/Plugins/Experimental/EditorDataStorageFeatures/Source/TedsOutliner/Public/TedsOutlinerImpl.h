@@ -74,6 +74,7 @@ struct FTedsOutlinerParams
 	, QueryDescription()
 	, bUseDefaultTedsFilters(false)
 	, bShowRowHandleColumn(true)
+	, bForceShowParents(true)
 	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
 	, CellWidgetPurposes{TEXT("SceneOutliner.Cell"), TEXT("General.Cell")}
 	{}
@@ -93,6 +94,9 @@ struct FTedsOutlinerParams
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
+
+	// If true, parent nodes will be remain visible if a child passes all filters even if the parent fails a filter
+	bool bForceShowParents;
 
 	// If specified, this is how the TEDS Outliner will handle hierarchies. If not specified - there will be no hierarchies shown as a
 	// parent-child relation in the tree view
@@ -141,7 +145,7 @@ public:
 	void SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows);
 
 	// Helper function to create a label widget for a given row
-	TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle InRowHandle, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) const;
+	TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle InRowHandle, const STableRow<FSceneOutlinerTreeItemPtr>& InRow, bool bIsInteractable = true) const;
 
 	// Get the hierarchy data associated with this table viewer
 	const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();
@@ -164,8 +168,11 @@ public:
 	// Get the parent row for a given row
 	DataStorage::RowHandle GetParentRow(DataStorage::RowHandle InRowHandle);
 
+	bool ShouldForceShowParentRows();
+
 	// Recompile all queries used by this table viewer
 	void RecompileQueries();
+
 
 protected:
 	
@@ -219,6 +226,9 @@ protected:
 	
 	TOptional<FName> SelectionSetName;
 	bool bSelectionDirty = false;
+
+	// If true, parent nodes will remain visible if a child passes all filters even if the parent fails a filter
+	bool bForceShowParents = true;
 	
 	// Ticker for selection updates so we don't fire the delegate multiple times in one frame for multi select
 	FTSTicker::FDelegateHandle TickerHandle;

@@ -8,6 +8,7 @@
 
 DECLARE_DELEGATE_OneParam(FOnTedsRowSelected, UE::Editor::DataStorage::RowHandle RowHandle);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterTedsRow, const UE::Editor::DataStorage::RowHandle RowHandle);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldInteractTedsRow, const UE::Editor::DataStorage::RowHandle RowHandle);
 
 /*
 * Picking mode for TEDs Scene Outliner Widgets. Based off of FActorPickingMode
