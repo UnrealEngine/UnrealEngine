@@ -426,7 +426,7 @@ public:
 protected:
 	FFrame3d LastBrushFrameWorld;
 	FFrame3d LastBrushFrameLocal;
-	int32 LastBrushTriangleID;
+	int32 LastBrushTriangleID = IndexConstants::InvalidID;
 
 	const FFrame3d& GetBrushFrameWorld() const { return LastBrushFrameWorld; }
 	const FFrame3d& GetBrushFrameLocal() const { return LastBrushFrameLocal; }
