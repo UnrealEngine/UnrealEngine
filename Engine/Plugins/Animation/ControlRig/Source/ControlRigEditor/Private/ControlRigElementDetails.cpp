@@ -129,6 +129,26 @@ void RigElementKeyDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStruct
 			}
 		}
 	}
+
+	UControlRigGraph* RigGraph = nullptr;
+	if(OutBlueprint)
+	{
+		for (UEdGraph* Graph : OutBlueprint->UbergraphPages)
+		{
+			RigGraph = Cast<UControlRigGraph>(Graph);
+			if (RigGraph)
+			{
+				break;
+			}
+		}
+	}
+
+	// only allow blueprints with at least one rig graph
+	if (RigGraph == nullptr)
+	{
+		OutBlueprint = nullptr;
+	}
+
 }
 
 UControlRigBlueprint* RigElementDetails_GetBlueprintFromHierarchy(URigHierarchy* InHierarchy)
@@ -316,25 +336,6 @@ void FRigElementKeyDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStruct
 {
 	BlueprintBeingCustomized = nullptr;
 	RigElementKeyDetails_GetCustomizedInfo(InStructPropertyHandle, BlueprintBeingCustomized);
-
-	UControlRigGraph* RigGraph = nullptr;
-	if(BlueprintBeingCustomized)
-	{
-		for (UEdGraph* Graph : BlueprintBeingCustomized->UbergraphPages)
-		{
-			RigGraph = Cast<UControlRigGraph>(Graph);
-			if (RigGraph)
-			{
-				break;
-			}
-		}
-	}
-
-	// only allow blueprints with at least one rig graph
-	if (RigGraph == nullptr)
-	{
-		BlueprintBeingCustomized = nullptr;
-	}
 
 	if (BlueprintBeingCustomized == nullptr)
 	{
@@ -548,6 +549,194 @@ FReply FRigElementKeyDetails::OnSelectInHierarchyClicked()
 		}	
 	}
 	return FReply::Handled();
+}
+
+void FRigComponentKeyDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	BlueprintBeingCustomized = nullptr;
+	RigElementKeyDetails_GetCustomizedInfo(InStructPropertyHandle, BlueprintBeingCustomized);
+
+	HeaderRow
+	.NameContent()
+	[
+		InStructPropertyHandle->CreatePropertyNameWidget()
+	];
+
+	if (BlueprintBeingCustomized == nullptr)
+	{
+		HeaderRow
+		.ValueContent()
+		[
+			InStructPropertyHandle->CreatePropertyValueWidget(false)
+		];
+	}
+}
+
+void FRigComponentKeyDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (InStructPropertyHandle->IsValidHandle())
+	{
+		BlueprintBeingCustomized = nullptr;
+		RigElementKeyDetails_GetCustomizedInfo(InStructPropertyHandle, BlueprintBeingCustomized);
+
+		ElementKeyHandle = InStructPropertyHandle->GetChildHandle(TEXT("ElementKey"));
+		NameHandle = InStructPropertyHandle->GetChildHandle(TEXT("Name"));
+
+		// only fill the children if the blueprint cannot be found
+		if (BlueprintBeingCustomized == nullptr || !ElementKeyHandle.IsValid() || !NameHandle.IsValid())
+		{
+			uint32 NumChildren = 0;
+			InStructPropertyHandle->GetNumChildren(NumChildren);
+			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ChildIndex++)
+			{
+				StructBuilder.AddProperty(InStructPropertyHandle->GetChildHandle(ChildIndex).ToSharedRef());
+			}
+		}
+		else
+		{
+			ElementKeyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
+			{
+				UpdateComponentNameList();
+			}));
+			
+			StructBuilder
+			.AddProperty(ElementKeyHandle.ToSharedRef());
+
+			StructBuilder
+			.AddProperty(NameHandle.ToSharedRef())
+			.CustomWidget()
+			.NameContent()
+			[
+				NameHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					SAssignNew(SearchableComboBox, SSearchableComboBox)
+					.OptionsSource(&ComponentNameList)
+					.OnSelectionChanged(this, &FRigComponentKeyDetails::OnComponentNameChanged)
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
+					{
+						return SNew(STextBlock)
+						.Text(FText::FromString(InItem.IsValid() ? *InItem : FString()))
+						.Font(IDetailLayoutBuilder::GetDetailFont());
+					})
+					.Content()
+					[
+						SNew(STextBlock)
+						.Text(this, &FRigComponentKeyDetails::GetComponentNameAsText)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+				]
+			];
+		}
+	}
+
+	UpdateComponentNameList();
+}
+
+FRigElementKey FRigComponentKeyDetails::GetElementKey() const
+{
+	FRigElementKey ElementKey;
+	if (ElementKeyHandle.IsValid())
+	{
+		void* ElementKeyData = nullptr;
+		if(ElementKeyHandle->GetValueData(ElementKeyData) == FPropertyAccess::Success)
+		{
+			ElementKey = *static_cast<const FRigElementKey*>(ElementKeyData);
+		}
+	}
+	return ElementKey;
+}
+
+FString FRigComponentKeyDetails::GetComponentName() const
+{
+	FString ElementNameStr;
+	if (NameHandle.IsValid())
+	{
+		for(int32 ObjectIndex = 0; ObjectIndex < NameHandle->GetNumPerObjectValues(); ObjectIndex++)
+		{
+			FString PerObjectValue;
+			NameHandle->GetPerObjectValue(ObjectIndex, PerObjectValue);
+
+			if(ObjectIndex == 0)
+			{
+				ElementNameStr = PerObjectValue;
+			}
+			else if(ElementNameStr != PerObjectValue)
+			{
+				return ControlRigDetailsMultipleValues.ToString();
+			}
+		}
+	}
+	return ElementNameStr;
+}
+
+void FRigComponentKeyDetails::SetComponentName(FString InName)
+{
+	if (NameHandle.IsValid())
+	{
+		NameHandle->SetValue(InName);
+	}
+}
+
+void FRigComponentKeyDetails::OnComponentNameChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionInfo)
+{
+	if (InItem.IsValid())
+	{
+		SetComponentName(*InItem);
+	}
+	else
+	{
+		SetComponentName(FString());
+	}
+}
+
+FText FRigComponentKeyDetails::GetComponentNameAsText() const
+{
+	return FText::FromString(GetComponentName());
+}
+
+void FRigComponentKeyDetails::UpdateComponentNameList()
+{
+	if(BlueprintBeingCustomized == nullptr)
+	{
+		return;
+	}
+	
+	const FRigElementKey ElementKey = GetElementKey();
+	if(!ElementKey.IsValid())
+	{
+		return;
+	}
+
+	URigHierarchy* Hierarchy = BlueprintBeingCustomized->Hierarchy;
+	if(UControlRig* RigBeingDebugged = Cast<UControlRig>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
+	{
+		Hierarchy = RigBeingDebugged->GetHierarchy();
+	}
+
+	TArray<FRigComponentKey> ComponentKeys = Hierarchy->GetComponentKeys(ElementKey);
+	ComponentKeys.Sort();
+	
+	ComponentNameList.Reset();
+	ComponentNameList.Emplace(new FString(FName(NAME_None).ToString()));
+	for(const FRigComponentKey& ComponentKey : ComponentKeys)
+	{
+		ComponentNameList.Emplace(new FString(ComponentKey.Name.ToString()));
+	}
+
+	if(SearchableComboBox.IsValid())
+	{
+		SearchableComboBox->RefreshOptions();
+	}
 }
 
 void FRigComputedTransformDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

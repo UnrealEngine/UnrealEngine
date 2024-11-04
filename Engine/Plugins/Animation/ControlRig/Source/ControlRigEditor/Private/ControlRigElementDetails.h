@@ -134,6 +134,37 @@ protected:
 	TSharedPtr<SRigElementKeyWidget> RigElementKeyWidget;
 };
 
+class FRigComponentKeyDetails : public IPropertyTypeCustomization
+{
+public:
+
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShareable(new FRigComponentKeyDetails);
+	}
+
+	/** IPropertyTypeCustomization interface */
+	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+
+protected:
+
+	FRigElementKey GetElementKey() const;
+	FString GetComponentName() const;
+	void SetComponentName(FString InName);
+	void OnComponentNameChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionInfo);
+	FText GetComponentNameAsText() const;
+	void UpdateComponentNameList();
+	
+	TSharedPtr<IPropertyHandle> ElementKeyHandle;
+	TSharedPtr<IPropertyHandle> NameHandle;
+	UControlRigBlueprint* BlueprintBeingCustomized;
+	
+	TArray<TSharedPtr<FString>> ComponentNameList;
+	TSharedPtr<SSearchableComboBox> SearchableComboBox;
+
+};
+
 UENUM()
 enum class ERigElementDetailsTransformComponent : uint8
 {

@@ -797,6 +797,12 @@ public:
 	int32 NumComponents(FRigElementKey InElement) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	TArray<FRigComponentKey> GetComponentKeys(FRigElementKey InElement) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FRigComponentKey GetComponentKey(FRigElementKey InElement, int32 InComponentIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
 	FName GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const;
 	
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)

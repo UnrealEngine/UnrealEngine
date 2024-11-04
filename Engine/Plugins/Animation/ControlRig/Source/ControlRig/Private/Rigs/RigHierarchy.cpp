@@ -1517,6 +1517,27 @@ int32 URigHierarchy::NumComponents(FRigElementKey InElement) const
 	return 0;
 }
 
+TArray<FRigComponentKey> URigHierarchy::GetComponentKeys(FRigElementKey InElement) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		return Element->GetComponentKeys();
+	}
+	return {};
+}
+
+FRigComponentKey URigHierarchy::GetComponentKey(FRigElementKey InElement, int32 InComponentIndex) const
+{
+	if(const FRigBaseElement* Element = Find(InElement))
+	{
+		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
+		{
+			return Component->GetKey();
+		}
+	}
+	return FRigComponentKey();
+}
+
 FName URigHierarchy::GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const
 {
 	if(const FRigBaseElement* Element = Find(InElement))
@@ -2097,6 +2118,10 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 	{
 		return FRigName();
 	}
+	
+	FRigName SanitizedName = InPotentialNewDisplayName;
+	SanitizeName(SanitizedName);
+	FRigName Name = SanitizedName;
 
 	TArray<FRigElementKey> KeysToCheck;
 	if(InParentElement.IsValid())
@@ -2119,10 +2144,6 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 			}
 		}
 	}
-
-	FRigName SanitizedName = InPotentialNewDisplayName;
-	SanitizeName(SanitizedName);
-	FRigName Name = SanitizedName;
 
 	TArray<FString> DisplayNames;
 	Algo::Transform(KeysToCheck, DisplayNames, [this](const FRigElementKey& InKey) -> FString

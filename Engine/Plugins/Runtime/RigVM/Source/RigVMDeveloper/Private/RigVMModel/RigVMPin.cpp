@@ -1308,7 +1308,7 @@ FString URigVMPin::GetMetaData(FName InKey) const
 			}
 		}
 	}
-	else if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(GetNode()))
+	if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(GetNode()))
 	{
 		if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
 		{
