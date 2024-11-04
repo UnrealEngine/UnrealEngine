@@ -176,7 +176,7 @@ namespace PCGAttributeAccessorHelpers
 			return false;
 		}
 
-		if (!ensureMsgf(Keys->GetNum() == InValues.GetNum(), TEXT("Number of values passed (%d) mismatches with the number of keys (%d)"), Keys->GetNum(), InValues.GetNum()))
+		if (!ensureMsgf(Keys->GetNum() == InValues.Num(), TEXT("Number of values passed (%d) mismatches with the number of keys (%d)"), Keys->GetNum(), InValues.Num()))
 		{
 			return false;
 		}

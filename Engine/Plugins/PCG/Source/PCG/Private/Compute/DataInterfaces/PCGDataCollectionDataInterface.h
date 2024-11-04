@@ -126,7 +126,7 @@ public:
 	FReadbackCallback AsyncReadbackCallback_RenderThread;
 
 protected:
-	int SizeBytes = -1;
+	uint32 SizeBytes = 0;
 
 	EPCGReadbackMode ReadbackMode;
 

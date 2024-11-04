@@ -11,6 +11,7 @@ class UPCGDataBinding;
 class UPCGMetadata;
 class UPCGPin;
 class UPCGSettings;
+struct FPCGContext;
 enum class EPCGMetadataTypes : uint8;
 
 enum class EPCGUnpackDataCollectionResult
@@ -115,6 +116,7 @@ struct FPCGDataDesc
 	FPCGDataDesc(const UPCGData* InData, const TMap<FName, FPCGKernelAttributeIDAndType>& InGlobalAttributeLookupTable, const TArray<FString>& InStringTable);
 
 	uint64 ComputePackedSize() const;
+	bool HasMetadataAttributes() const;
 
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
@@ -149,7 +151,7 @@ struct FPCGDataCollectionDesc
 	void PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const TArray<FString>& InStringTable, TArray<uint32>& OutPackedDataCollection) const;
 
 	/** Unpack a buffer of 8-bit uints to a data collection. */
-	EPCGUnpackDataCollectionResult UnpackDataCollection(const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
+	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
 
 	/** Compute total number of processing elements of the given type. */
 	uint32 ComputeDataElementCount(EPCGDataType InDataType) const;
