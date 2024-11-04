@@ -163,7 +163,19 @@ void UClothMeshSelectionToolBuilder::GetSupportedConstructionViewModes(const UDa
 			return;
 		}
 		
-		if (SelectionNode->Group.Name == ClothCollectionGroup::SimVertices2D.ToString() || SelectionNode->Group.Name == ClothCollectionGroup::SimVertices3D.ToString() || SelectionNode->Group.Name == ClothCollectionGroup::SimFaces.ToString())
+		if (SelectionNode->Group.Name == ClothCollectionGroup::SimVertices2D.ToString())
+		{
+			Modes.Add(Sim2DMode);
+			return;
+		}
+
+		if (SelectionNode->Group.Name == ClothCollectionGroup::SimVertices3D.ToString())
+		{
+			Modes.Add(Sim3DMode);
+			return;
+		}
+
+		if (SelectionNode->Group.Name == ClothCollectionGroup::SimFaces.ToString())
 		{
 			Modes.Add(Sim2DMode);
 			Modes.Add(Sim3DMode);
@@ -188,12 +200,27 @@ void UClothMeshSelectionToolBuilder::GetSupportedConstructionViewModes(const UDa
 
 bool UClothMeshSelectionToolBuilder::CanSceneStateChange(const UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState) const
 {
-	return false;
+	return ActiveTool->IsA<UClothMeshSelectionTool>();
 }
 
 void UClothMeshSelectionToolBuilder::SceneStateChanged(UInteractiveTool* ActiveTool, const FToolBuilderState& SceneState)
 {
 	check(CanSceneStateChange(ActiveTool, SceneState));
+
+	UClothMeshSelectionTool* const SelectionTool = Cast<UClothMeshSelectionTool>(ActiveTool);
+	checkf(SelectionTool, TEXT("Expected the ActiveTool to be UClothMeshSelectionTool"));
+
+	UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, GetTargetRequirements());
+	check(Target);
+	check(Target->IsValid());
+	SelectionTool->SetTarget(Target);
+	check(SelectionTool->GetTargetWorld() == SceneState.World);
+	SelectionTool->NotifyTargetChanged();
+
+	// These are likely to be empty functions but are called here for completeness (see UInteractiveToolManager::ActivateToolInternal())
+	PostBuildTool(ActiveTool, SceneState);
+	PostSetupTool(ActiveTool, SceneState);
+
 }
 
 void UClothMeshSelectionToolBuilder::GetSupportedViewModes(const UDataflowContextObject& ContextObject, TArray<UE::Chaos::ClothAsset::EClothPatternVertexType>& Modes) const

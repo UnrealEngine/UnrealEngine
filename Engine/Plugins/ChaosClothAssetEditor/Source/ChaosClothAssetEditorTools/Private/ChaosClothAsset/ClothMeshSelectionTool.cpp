@@ -148,7 +148,8 @@ bool UClothMeshSelectionMechanic::UpdateSelection(const FRay& WorldRay, FVector3
 
 // ------------------- Tool -------------------
 	
-void UClothMeshSelectionTool::Setup()
+
+void UClothMeshSelectionTool::InitializeSculptMeshFromTarget()
 {
 	using namespace UE::Geometry;
 
@@ -156,7 +157,11 @@ void UClothMeshSelectionTool::Setup()
 	// Preview 
 	//
 
-	// Create the preview mesh
+	// (Re-)Create the preview mesh
+	if (PreviewMesh)
+	{
+		PreviewMesh->Disconnect();
+	}
 	PreviewMesh = NewObject<UPreviewMesh>(this, TEXT("PreviewMesh"));
 	PreviewMesh->CreateInWorld(GetTargetWorld(), FTransform::Identity);
 
@@ -184,6 +189,51 @@ void UClothMeshSelectionTool::Setup()
 	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	PreviewMesh->UpdatePreview(UE::ToolTarget::GetDynamicMeshCopy(Target));
 	PreviewMesh->SetVisible(true);
+
+	// Hide input target mesh
+	UE::ToolTarget::HideSourceObject(Target);
+
+	// Setup non-manifold mapping if necessary
+	if (DataflowContextObject)
+	{
+		ensure(DataflowContextObject->IsUsingInputCollection());
+		if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
+		{
+			PreviewMesh->ProcessMesh([this, ClothCollection](const FDynamicMesh3& Mesh)
+			{
+				using namespace UE::Chaos::ClothAsset;
+				const UE::Geometry::FNonManifoldMappingSupport NonManifoldMapping(Mesh);
+
+				bHasNonManifoldMapping = NonManifoldMapping.IsNonManifoldVertexInSource();
+
+				if (bHasNonManifoldMapping)
+				{
+					const FCollectionClothConstFacade Cloth(ClothCollection.ToSharedRef());
+					check(Cloth.IsValid());
+
+					const TConstArrayView<int32> SimVertex3DLookup = Cloth.GetSimVertex3DLookup();
+
+					DynamicMeshToSelection.SetNumUninitialized(Mesh.VertexCount());
+					SelectionToDynamicMesh.Reset();
+					SelectionToDynamicMesh.SetNum(Cloth.GetNumSimVertices3D());
+					for (int32 DynamicMeshVert = 0; DynamicMeshVert < Mesh.VertexCount(); ++DynamicMeshVert)
+					{
+						DynamicMeshToSelection[DynamicMeshVert] = NonManifoldMapping.GetOriginalNonManifoldVertexID(DynamicMeshVert);
+						SelectionToDynamicMesh[DynamicMeshToSelection[DynamicMeshVert]].Add(DynamicMeshVert);
+					}
+				}
+			});
+		}
+	}
+}
+
+
+
+void UClothMeshSelectionTool::Setup()
+{
+	using namespace UE::Geometry;
+
+	InitializeSculptMeshFromTarget();
 
 	//
 	// SelectionMechanic
@@ -252,41 +302,6 @@ void UClothMeshSelectionTool::Setup()
 		return SelectionMechanic->GetActiveSelection().IsSelectedTriangle(Mesh, Topology.Get(), TriangleID);
 	});
 
-	// Hide input target mesh
-	UE::ToolTarget::HideSourceObject(Target);
-
-	// Setup non-manifold mapping if necessary
-	if (DataflowContextObject)
-	{
-		ensure(DataflowContextObject->IsUsingInputCollection());
-		if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
-		{
-			PreviewMesh->ProcessMesh([this, ClothCollection](const FDynamicMesh3& Mesh)
-			{
-				using namespace UE::Chaos::ClothAsset;
-				const FNonManifoldMappingSupport NonManifoldMapping(Mesh);
-
-				bHasNonManifoldMapping = NonManifoldMapping.IsNonManifoldVertexInSource();
-
-				if (bHasNonManifoldMapping)
-				{
-					const FCollectionClothConstFacade Cloth(ClothCollection.ToSharedRef());
-					check(Cloth.IsValid());
-
-					const TConstArrayView<int32> SimVertex3DLookup = Cloth.GetSimVertex3DLookup();
-
-					DynamicMeshToSelection.SetNumUninitialized(Mesh.VertexCount());
-					SelectionToDynamicMesh.Reset();
-					SelectionToDynamicMesh.SetNum(Cloth.GetNumSimVertices3D());
-					for (int32 DynamicMeshVert = 0; DynamicMeshVert < Mesh.VertexCount(); ++DynamicMeshVert)
-					{
-						DynamicMeshToSelection[DynamicMeshVert] = NonManifoldMapping.GetOriginalNonManifoldVertexID(DynamicMeshVert);
-						SelectionToDynamicMesh[DynamicMeshToSelection[DynamicMeshVert]].Add(DynamicMeshVert);
-					}
-				}
-			});
-		}
-	}
 
 
 	//
@@ -634,5 +649,48 @@ void UClothMeshSelectionTool::ApplyAction(EClothMeshSelectionToolActions ActionT
 	}
 }
 
+void UClothMeshSelectionTool::NotifyTargetChanged()
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	//
+	// The target mesh has changed due to a view mode change. We will transfer the current in-progress selection to the new mesh.
+	// First, temporarily save the existing selection
+	// 
+
+	const FGroupTopologySelection CurrentSelection = SelectionMechanic->GetActiveSelection();
+
+	//
+	// Now re-initialize everything that depends on the mesh
+	//
+
+	InitializeSculptMeshFromTarget();
+
+	PreviewMesh->ProcessMesh([this](const FDynamicMesh3& Mesh)
+	{
+		Topology = MakeUnique<UE::Geometry::FTriangleGroupTopology>(&Mesh, true);
+
+		SelectionMechanic->Initialize(&Mesh,
+			FTransform3d(),
+			GetTargetWorld(),
+			Topology.Get(),
+			[this]() { return PreviewMesh->GetSpatial(); });
+	});
+
+	PreviewMesh->EnableSecondaryTriangleBuffers([this](const FDynamicMesh3* Mesh, int32 TriangleID)
+	{
+		return SelectionMechanic->GetActiveSelection().IsSelectedTriangle(Mesh, Topology.Get(), TriangleID);
+	});
+
+	SelectionMechanic->NotifyMeshChanged(true);
+
+	//
+	// Copy saved values back to the new preview mesh
+	//
+
+	constexpr bool bBroadcastChange = false;
+	SelectionMechanic->SetSelection(CurrentSelection, bBroadcastChange);
+	GetToolManager()->PostInvalidation();
+}
 
 #undef LOCTEXT_NAMESPACE

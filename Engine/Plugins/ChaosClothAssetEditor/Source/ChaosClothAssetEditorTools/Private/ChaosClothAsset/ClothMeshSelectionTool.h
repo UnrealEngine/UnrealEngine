@@ -155,12 +155,12 @@ private:
 
 	FChaosClothAssetSelectionNode_v2* SelectionNodeToUpdate = nullptr;
 	TSet<int32> InputSelectionSet;
-	//
-	// Action support
-	//
 
 public:
+
 	virtual void RequestAction(EClothMeshSelectionToolActions ActionType);
+
+	void NotifyTargetChanged();
 
 	UPROPERTY()
 	TObjectPtr<UClothMeshSelectionToolActions> ActionsProps;
@@ -170,5 +170,6 @@ private:
 	EClothMeshSelectionToolActions PendingAction;
 	virtual void ApplyAction(EClothMeshSelectionToolActions ActionType);
 
+	void InitializeSculptMeshFromTarget();
 };
 
