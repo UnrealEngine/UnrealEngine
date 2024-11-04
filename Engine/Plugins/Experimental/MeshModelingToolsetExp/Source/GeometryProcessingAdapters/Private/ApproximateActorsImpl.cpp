@@ -468,6 +468,14 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 		SolidMesh.DiscardAttributes();
 	}
 
+	// if solid mesh has no triangles, something has gone wrong
+	if (SolidMesh.TriangleCount() == 0)
+	{
+		UE_LOG(LogApproximateActors, Warning, TEXT("Solidify mesh has no triangles - unable to generate mesh"));
+		Result->ResultCode = IGeometryProcessing_ApproximateActors::EResultCode::MeshGenerationFailed;
+		return Result;
+	}
+
 	// CurResultMesh will point to the "current" result and we will update this pointer as we
 	// step through various stages of the generation process
 	FDynamicMesh3* CurResultMesh = &SolidMesh;		
