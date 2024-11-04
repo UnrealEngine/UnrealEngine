@@ -17,7 +17,8 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"RenderCore",
 					"RHI",
-					"PCG"
+					"PCG",
+					"ModelingOperators"
 				});
 
 			PrivateDependencyModuleNames.AddRange(
