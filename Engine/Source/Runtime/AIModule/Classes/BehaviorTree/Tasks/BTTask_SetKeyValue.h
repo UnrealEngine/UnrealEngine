@@ -38,7 +38,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 private:
-	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear))
+	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear, ForceRebuildProperty="Value"))
 	TSubclassOf<UObject> BaseClass = UObject::StaticClass();
 
 	UPROPERTY(EditAnywhere, Category = Blackboard)
@@ -61,7 +61,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 private:
-	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear))
+	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear, ForceRebuildProperty = "Value"))
 	TObjectPtr<UEnum> EnumType;
 
 	UPROPERTY(EditAnywhere, Category = Blackboard)
@@ -148,7 +148,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 private:
-	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear))
+	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (AllowAbstract = "true", NoClear, ForceRebuildProperty = "Value"))
 	TSubclassOf<UObject> BaseClass = UObject::StaticClass();
 
 	UPROPERTY(EditAnywhere, Category = Blackboard)
@@ -187,7 +187,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 private:
-	UPROPERTY(EditAnywhere, Category = Blackboard)
+	UPROPERTY(EditAnywhere, Category = Blackboard, meta = (ForceRebuildProperty = "Value"))
 	TObjectPtr<UScriptStruct> StructType;
 
 	UPROPERTY(EditAnywhere, Category = Blackboard)

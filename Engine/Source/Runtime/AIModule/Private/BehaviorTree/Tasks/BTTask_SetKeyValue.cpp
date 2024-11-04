@@ -45,7 +45,7 @@ UBTTask_SetKeyValueClass::UBTTask_SetKeyValueClass(const FObjectInitializer& Obj
 
 UBTTask_SetKeyValueEnum::UBTTask_SetKeyValueEnum(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 {
-	NodeName = "Set Class Key";
+	NodeName = "Set Enum Key";
 	// Since there are no good default value for enum don't add a filter and allow none as a value so the key isn't bound to a random key.
 	INIT_TASK_NODE_NOTIFY_FLAGS();
 }
