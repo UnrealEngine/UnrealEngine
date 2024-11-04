@@ -184,6 +184,8 @@ namespace EpicGames.MsBuild
 			Dictionary<string, string> globalProperties = new Dictionary<string, string>
 			{
 				{ "EngineDir", hook.EngineDirectory.FullName },
+				{ "EnginePath", hook.EngineDirectory.FullName },
+				{ "EpicGamesMsBuild", "true" },
 #if DEBUG
 				{ "Configuration", "Debug" },
 #else

@@ -29,8 +29,7 @@ fi
 
 MSBuild_Verbosity="${1:-quiet}"
 
-# Check to see if the files in the UnrealBuildTool, EpicGames.Build, EpicGames.Core, or UnrealBuildTool
-# directory have changed.
+# Check to see if the files in the UnrealBuildTool solution have changed
 
 mkdir -p ../Intermediate/Build
 

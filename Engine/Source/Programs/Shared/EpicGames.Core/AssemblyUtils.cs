@@ -78,10 +78,13 @@ namespace EpicGames.Core
 
 		private static void RefreshAssemblyCache(string rootDirectory, string pattern = "*.dll")
 		{
-			// Initialize our cache of assemblies by enumerating all files in the given folder.
-			foreach (string discoveredAssembly in Directory.EnumerateFiles(rootDirectory, pattern, SearchOption.AllDirectories))
+			if (Directory.Exists(rootDirectory))
 			{
-				AddFileToAssemblyCache(discoveredAssembly);
+				// Initialize our cache of assemblies by enumerating all files in the given folder.
+				foreach (string discoveredAssembly in Directory.EnumerateFiles(rootDirectory, pattern, SearchOption.AllDirectories))
+				{
+					AddFileToAssemblyCache(discoveredAssembly);
+				}
 			}
 		}
 
