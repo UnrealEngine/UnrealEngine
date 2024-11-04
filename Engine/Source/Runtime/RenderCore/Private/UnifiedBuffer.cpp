@@ -23,7 +23,6 @@ enum class EByteBufferResourceType
 	StructuredBuffer,
 	Uint_Buffer,
 	Uint4Aligned_Buffer,
-	Float4_Texture,
 	Count
 };
 
@@ -87,7 +86,6 @@ class FByteBufferShader : public FGlobalShader
 		SHADER_PARAMETER_UAV(RWBuffer<float4>, DstBuffer)
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<float4>, DstStructuredBuffer4x)
 		SHADER_PARAMETER_UAV(RWByteAddressBuffer, DstByteAddressBuffer)
-		SHADER_PARAMETER_UAV(RWTexture2D<float4>, DstTexture)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -130,7 +128,6 @@ class FMemcpyCS : public FByteBufferShader
 		SHADER_PARAMETER_SRV(Buffer<float4>, SrcBuffer)
 		SHADER_PARAMETER_SRV(StructuredBuffer<float4>, SrcStructuredBuffer4x)
 		SHADER_PARAMETER_SRV(ByteAddressBuffer, SrcByteAddressBuffer)
-		SHADER_PARAMETER_SRV(Texture2D<float4>, SrcTexture)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER( FMemcpyCS, "/Engine/Private/ByteBuffer.usf", "MemcpyCS", SF_Compute );
@@ -166,8 +163,7 @@ enum class EResourceType
 {
 	BUFFER,
 	STRUCTURED_BUFFER,
-	BYTEBUFFER,
-	TEXTURE // NOTE: Deprecated
+	BYTEBUFFER
 };
 
 template<typename ResourceType>
@@ -185,28 +181,11 @@ struct ResourceTypeTraits<FRWBufferStructured>
 	static const EResourceType Type = EResourceType::STRUCTURED_BUFFER;
 };
 
-// NOTE: Deprecated
-template<>
-struct ResourceTypeTraits<FTextureRWBuffer>
-{
-	static const EResourceType Type = EResourceType::TEXTURE;
-};
-
 template<>
 struct ResourceTypeTraits<FRWByteAddressBuffer>
 {
 	static const EResourceType Type = EResourceType::BYTEBUFFER;
 };
-
-static uint32 CalculateFloat4sPerLine()
-{
-	// This is a remnant from when primitive scene data used textures to scatter upload, and should be removed once
-	// texture uploads have been fully deprecated
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	uint16 PrimitivesPerTextureLine = (uint16)FMath::Min((int32)MAX_uint16, (int32)GMaxTextureDimensions) / FScatterUploadBuffer::PrimitiveDataStrideInFloat4s;
-	return PrimitivesPerTextureLine * FScatterUploadBuffer::PrimitiveDataStrideInFloat4s;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -240,7 +219,6 @@ class FRDGByteBufferShader : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, DstStructuredBuffer2x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, DstStructuredBuffer1x)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DstByteAddressBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DstTexture)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -264,7 +242,6 @@ class FRDGMemcpyCS : public FRDGByteBufferShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, SrcStructuredBuffer2x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SrcStructuredBuffer1x)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcByteAddressBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SrcTexture)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FRDGMemcpyCS, "/Engine/Private/ByteBuffer.usf", "MemcpyCS", SF_Compute);
@@ -311,8 +288,6 @@ EResourceType GetResourceType(FRDGViewableResource* Resource)
 	check(Resource);
 	switch (Resource->Type)
 	{
-	case ERDGViewableResourceType::Texture:
-		return EResourceType::TEXTURE;
 	case ERDGViewableResourceType::Buffer:
 		return GetBufferType(GetAsBuffer(Resource));
 	}
@@ -392,11 +367,6 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 		};
 		break;
 	}
-	case EResourceType::TEXTURE:
-		ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-		PassParameters->DstTexture = GetAs<FRDGTextureUAV>(UAV);
-		PassParameters->Float4sPerLine = CalculateFloat4sPerLine();
-		break;
 	default:
 		checkNoEntry();
 	}
@@ -415,13 +385,6 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 }
 
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, const FMemsetResourceParams& Params)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MemsetResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), Params);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void MemsetResource(FRDGBuilder& GraphBuilder, FRDGTextureUAV* UAV, const FMemsetResourceParams& Params)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MemsetResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), Params);
@@ -498,12 +461,6 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 			PassParameters->SrcBuffer                      = GetAs<FRDGBufferSRV>(SRV);
 			PassParameters->Common.DstBuffer               = GetAs<FRDGBufferUAV>(UAV);
 			break;
-		case EResourceType::TEXTURE:
-			ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-			PassParameters->SrcTexture                     = GetAs<FRDGTextureSRV>(SRV);
-			PassParameters->Common.DstTexture              = GetAs<FRDGTextureUAV>(UAV);
-			PassParameters->Common.Float4sPerLine          = CalculateFloat4sPerLine();
-			break;
 		default:
 			checkNoEntry();
 		}
@@ -525,13 +482,6 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 }
 
 void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, FRDGBufferSRV* SRV, const FMemcpyResourceParams& Params)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MemcpyResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), static_cast<FRDGShaderResourceView*>(SRV), Params);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGTextureUAV* UAV, FRDGTextureSRV* SRV, const FMemcpyResourceParams& Params)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MemcpyResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), static_cast<FRDGShaderResourceView*>(SRV), Params);
@@ -787,16 +737,6 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstRes
 		Parameters.ScatterStructuredBuffer = ScatterBufferSRV;
 		Parameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
-	else if (DstResourceType == EResourceType::TEXTURE)
-	{
-		ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-
-		Parameters.UploadStructuredBuffer4x = UploadBufferSRV;
-		Parameters.ScatterStructuredBuffer = ScatterBufferSRV;
-		Parameters.Common.DstTexture = GraphBuilder.CreateUAV(GetAsTexture(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
-
-		Parameters.Common.Float4sPerLine = CalculateFloat4sPerLine();
-	}
 
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRDGScatterCopyCS::ResourceTypeDim>((int)ResourceTypeEnum);
@@ -824,14 +764,6 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRD
 	ScatterCopyResource(GraphBuilder, static_cast<FRDGViewableResource*>(DstResource), ScatterBufferSRV, UploadBufferSRV, Params);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGTexture* DstResource, FRDGBufferSRV* ScatterBufferSRV, FRDGBufferSRV* UploadBufferSRV, const FScatterCopyParams &Params)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ScatterCopyResource(GraphBuilder, static_cast<FRDGViewableResource*>(DstResource), ScatterBufferSRV, UploadBufferSRV, Params);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-
 
 void FRDGScatterUploadBuffer::Init(FRDGBuilder& GraphBuilder, uint32 NumElements, uint32 InNumBytesPerElement, bool bInFloat4Buffer, const TCHAR* Name)
 {
@@ -1069,16 +1001,6 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 		Parameters.ScatterStructuredBuffer = ScatterBufferSRV;
 		Parameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
-	else if (DstResourceType == EResourceType::TEXTURE)
-	{
-		ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-
-		Parameters.UploadStructuredBuffer4x = UploadBufferSRV;
-		Parameters.ScatterStructuredBuffer = ScatterBufferSRV;
-		Parameters.Common.DstTexture = GraphBuilder.CreateUAV(GetAsTexture(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
-
-		Parameters.Common.Float4sPerLine = CalculateFloat4sPerLine();
-	}
 
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRDGScatterCopyCS::ResourceTypeDim>((int)ResourceTypeEnum);
@@ -1168,13 +1090,6 @@ void MemsetResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, 
 
 		Parameters.DstStructuredBuffer4x = DstBuffer.UAV;
 	}
-	else if (ResourceTypeTraits<ResourceType>::Type == EResourceType::TEXTURE)
-	{
-		ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-
-		Parameters.DstTexture = DstBuffer.UAV;
-		Parameters.Float4sPerLine = CalculateFloat4sPerLine();
-	}
 
 	FMemcpyCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FMemcpyCS::ResourceTypeDim >((int)ResourceTypeEnum);
@@ -1234,14 +1149,6 @@ void MemcpyResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, 
 			Parameters.SrcBuffer = SrcBuffer.SRV;
 			Parameters.Common.DstBuffer = DstBuffer.UAV;
 		}
-		else if (ResourceTypeTraits<ResourceType>::Type == EResourceType::TEXTURE)
-		{
-			ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-
-			Parameters.SrcTexture = SrcBuffer.SRV;
-			Parameters.Common.DstTexture = DstBuffer.UAV;
-			Parameters.Common.Float4sPerLine = CalculateFloat4sPerLine();
-		}
 		else
 		{
 			check(false);
@@ -1260,42 +1167,6 @@ void MemcpyResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, 
 
 	if(!bAlreadyInUAVOverlap)
 		RHICmdList.EndUAVOverlap(DstBuffer.UAV);
-}
-
-// NOTE: Deprecated
-RENDERCORE_API bool ResizeResourceIfNeeded(FRHICommandList& RHICmdList, FTextureRWBuffer& Texture, uint32 NumBytes, const TCHAR* DebugName)
-{
-	check((NumBytes & 15) == 0);
-	uint32 Float4sPerLine = CalculateFloat4sPerLine();
-	uint32 BytesPerLine = Float4sPerLine * 16;
-
-	EPixelFormat BufferFormat = PF_A32B32G32R32F;
-	uint32 BytesPerElement = GPixelFormats[BufferFormat].BlockBytes;
-
-	uint32 NumLines = (NumBytes + BytesPerLine - 1) / BytesPerLine;
-
-	if (Texture.NumBytes == 0)
-	{
-		Texture.Initialize2D(DebugName, BytesPerElement, Float4sPerLine, NumLines, PF_A32B32G32R32F, TexCreate_RenderTargetable | TexCreate_UAV);
-		return true;
-	}
-	else if ((NumLines * Float4sPerLine * BytesPerElement) != Texture.NumBytes)
-	{
-		FTextureRWBuffer NewTexture;
-		NewTexture.Initialize2D(DebugName, BytesPerElement, Float4sPerLine, NumLines, PF_A32B32G32R32F, TexCreate_RenderTargetable | TexCreate_UAV);
-
-		FMemcpyResourceParams Params;
-		Params.Count = NumBytes / BytesPerElement;
-		Params.SrcOffset = 0;
-		Params.DstOffset = 0;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MemcpyResource(RHICmdList, NewTexture, Texture, Params);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		Texture = NewTexture;
-		return true;
-	}
-
-	return false;
 }
 
 template<>
@@ -1403,8 +1274,7 @@ RENDERCORE_API bool ResizeResourceIfNeeded(FRHICommandList& RHICmdList, FRWBuffe
 	return false;
 }
 
-template<>
-RENDERCORE_API bool ResizeResourceSOAIfNeeded<FRWBufferStructured>(FRHICommandList& RHICmdList, FRWBufferStructured& Buffer, const FResizeResourceSOAParams& Params, const TCHAR* DebugName)
+RENDERCORE_API bool ResizeResourceSOAIfNeeded(FRHICommandList& RHICmdList, FRWBufferStructured& Buffer, const FResizeResourceSOAParams& Params, const TCHAR* DebugName)
 {
 	const uint32 BytesPerElement = 16;
 
@@ -1772,16 +1642,6 @@ void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const R
 		Parameters.ScatterStructuredBuffer = ScatterBuffer.SRV;
 		Parameters.Common.DstBuffer = DstBuffer.UAV;
 	}
-	else if (ResourceTypeTraits<ResourceType>::Type == EResourceType::TEXTURE)
-	{
-		ResourceTypeEnum = EByteBufferResourceType::Float4_Texture;
-
-		Parameters.UploadStructuredBuffer4x = UploadBuffer.SRV;
-		Parameters.ScatterStructuredBuffer = ScatterBuffer.SRV;
-		Parameters.Common.DstTexture = DstBuffer.UAV;
-
-		Parameters.Common.Float4sPerLine = CalculateFloat4sPerLine();
-	}
 
 	FByteBufferShader::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FByteBufferShader::ResourceTypeDim>((int)ResourceTypeEnum);
@@ -1815,7 +1675,6 @@ void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const R
 template RENDERCORE_API void MemsetResource<FRWBufferStructured>(FRHICommandList& RHICmdList, const FRWBufferStructured& DstBuffer, const FMemsetResourceParams& Params);
 template RENDERCORE_API void MemsetResource<FRWByteAddressBuffer>(FRHICommandList& RHICmdList, const FRWByteAddressBuffer& DstBuffer, const FMemsetResourceParams& Params);
 
-template RENDERCORE_API void MemcpyResource<FTextureRWBuffer>(FRHICommandList& RHICmdList, const FTextureRWBuffer& DstBuffer, const FTextureRWBuffer& SrcBuffer, const FMemcpyResourceParams& Params, bool bAlreadyInUAVOverlap);
 template RENDERCORE_API void MemcpyResource<FRWBuffer>(FRHICommandList& RHICmdList, const FRWBuffer& DstBuffer, const FRWBuffer& SrcBuffer, const FMemcpyResourceParams& Params, bool bAlreadyInUAVOverlap);
 template RENDERCORE_API void MemcpyResource<FRWBufferStructured>(FRHICommandList& RHICmdList, const FRWBufferStructured& DstBuffer, const FRWBufferStructured& SrcBuffer, const FMemcpyResourceParams& Params, bool bAlreadyInUAVOverlap);
 template RENDERCORE_API void MemcpyResource<FRWByteAddressBuffer>(FRHICommandList& RHICmdList, const FRWByteAddressBuffer& DstBuffer, const FRWByteAddressBuffer& SrcBuffer, const FMemcpyResourceParams& Params, bool bAlreadyInUAVOverlap);
@@ -1823,6 +1682,3 @@ template RENDERCORE_API void MemcpyResource<FRWByteAddressBuffer>(FRHICommandLis
 template RENDERCORE_API void FScatterUploadBuffer::ResourceUploadTo<FRWBuffer>(FRHICommandList& RHICmdList, const FRWBuffer& DstBuffer, bool bFlush);
 template RENDERCORE_API void FScatterUploadBuffer::ResourceUploadTo<FRWBufferStructured>(FRHICommandList& RHICmdList, const FRWBufferStructured& DstBuffer, bool bFlush);
 template RENDERCORE_API void FScatterUploadBuffer::ResourceUploadTo<FRWByteAddressBuffer>(FRHICommandList& RHICmdList, const FRWByteAddressBuffer& DstBuffer, bool bFlush);
-
-// NOTE: Deprecated
-template RENDERCORE_API void FScatterUploadBuffer::ResourceUploadTo<FTextureRWBuffer>(FRHICommandList& RHICmdList, const FTextureRWBuffer& DstBuffer, bool bFlush);

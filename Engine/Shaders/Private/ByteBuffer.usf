@@ -7,7 +7,6 @@
 #define RESOURCE_TYPE_STRUCTURED_BUFFER			(1)
 #define RESOURCE_TYPE_UINT_BUFFER				(2)
 #define RESOURCE_TYPE_UINT4_ALIGNED_BUFFER		(3)
-#define RESOURCE_TYPE_FLOAT4_TEXTURE			(4)
 
 #define STRUCTURED_ELEMENT_SIZE_UINT1 (0)
 #define STRUCTURED_ELEMENT_SIZE_UINT2 (1)
@@ -76,11 +75,6 @@ struct FUint8
 	RWStructuredBuffer<uint4>	DstStructuredBuffer4x;
 	RWStructuredBuffer<FUint8>	DstStructuredBuffer8x;
 	
-#elif RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_TEXTURE
-	StructuredBuffer<uint>			ScatterStructuredBuffer;
-	Texture2D<float4>				SrcTexture;
-	StructuredBuffer<float4>		UploadStructuredBuffer4x;
-	RWTexture2D<float4>				DstTexture;
 #elif RESOURCE_TYPE == RESOURCE_TYPE_UINT_BUFFER || RESOURCE_TYPE == RESOURCE_TYPE_UINT4_ALIGNED_BUFFER
 	ByteAddressBuffer				ScatterByteAddressBuffer;
 	ByteAddressBuffer				SrcByteAddressBuffer;
@@ -125,15 +119,6 @@ void MemsetBufferCS( uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	{
 		DstByteAddressBuffer.Store( DstIndex * 4, Value );
 	}
-#elif RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_TEXTURE
-	uint2 IndexTexture;
-	IndexTexture.y = ThreadId / (Float4sPerLine);
-	IndexTexture.x = ThreadId % (Float4sPerLine);
-
-	if (ThreadId < Size)
-	{
-		DstTexture[IndexTexture.xy] = asfloat(Value);
-	}
 #else
 	#error "Not implemented"
 #endif
@@ -153,16 +138,6 @@ void MemcpyCS( uint ThreadId : SV_DispatchThreadID )
 	if( ThreadId < Size )
 	{
 		STRUCTURED_BUFFER_ACCESS(DstStructuredBuffer, DstOffset + ThreadId) = STRUCTURED_BUFFER_ACCESS(SrcStructuredBuffer, SrcOffset + ThreadId);
-	}
-#elif RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_TEXTURE
-	uint2 IndexTexture;
-	IndexTexture.y = ThreadId / (Float4sPerLine);
-	IndexTexture.x = ThreadId % (Float4sPerLine);
-
-	if(ThreadId < Size)
-	{
-		float4 SrcValue = SrcTexture.Load(float3(IndexTexture.x, IndexTexture.y, 0));
-		DstTexture[IndexTexture.xy] = SrcValue;
 	}
 #elif RESOURCE_TYPE == RESOURCE_TYPE_UINT_BUFFER || RESOURCE_TYPE == RESOURCE_TYPE_UINT4_ALIGNED_BUFFER
 	// Size and offsets are in dwords
@@ -217,15 +192,6 @@ void ScatterCopyCS( uint DispatchThreadId : SV_DispatchThreadID )
 		uint SrcIndex = ThreadId;
 		uint4 SrcData = UploadByteAddressBuffer.Load4( SrcIndex * 16 );
 		DstByteAddressBuffer.Store4( DstIndex * 16, SrcData );
-#elif RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_TEXTURE
-		uint DstIndex = ScatterStructuredBuffer[ScatterIndex] * Size + ScatterOffset;
-		uint SrcIndex = ThreadId;
-		uint2 IndexTexture;
-		IndexTexture.y = DstIndex / (Float4sPerLine);
-		IndexTexture.x = DstIndex % (Float4sPerLine);
-
-		float4 srvResourceVal = asfloat(UploadStructuredBuffer4x[SrcIndex]);
-		DstTexture[IndexTexture.xy] = srvResourceVal;
 #elif RESOURCE_TYPE == RESOURCE_TYPE_UINT_BUFFER
 		uint DstIndex = ScatterByteAddressBuffer.Load( ScatterIndex * 4 ) * Size + ScatterOffset;
 		uint SrcIndex = ThreadId;
