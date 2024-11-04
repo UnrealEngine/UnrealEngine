@@ -21,5 +21,8 @@ public class uLangJSON : ModuleRules
 		);
 
 		bDisableAutoRTFMInstrumentation = true;
+
+		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }
