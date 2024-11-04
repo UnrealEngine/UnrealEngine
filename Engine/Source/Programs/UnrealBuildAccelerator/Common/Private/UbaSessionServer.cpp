@@ -624,14 +624,13 @@ namespace uba
 
 		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s%s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str, (isClientArm ? TC(", IsArm: true") : TC("")));
 
-		CasKey clientKeys[2];
-		clientKeys[0] = reader.ReadCasKey();
-		clientKeys[1] = reader.ReadCasKey();
+		CasKey clientAgentKey = reader.ReadCasKey();
+		CasKey clientDetoursKey = reader.ReadCasKey();
 
 		CasKey& detoursBinaryKey = m_detoursBinaryKey[isClientArm];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
 
-		bool binAsVersion = clientKeys[0] != CasKeyZero;
+		bool binAsVersion = clientAgentKey != CasKeyZero;
 		{
 			SCOPED_WRITE_LOCK(m_binKeysLock, lock);
 			if (detoursBinaryKey == CasKeyZero || (binAsVersion && agentBinaryKey == CasKeyZero))
@@ -663,35 +662,47 @@ namespace uba
 				{
 					UBA_ASSERT(IsWindows);
 					dir.Append(PathSeparator).Append(UBA_AGENT_EXECUTABLE);
-					m_storage.StoreCasFile(agentBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed);
+					if (!m_storage.StoreCasFile(agentBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
+					{
+						// This is hacky but uba binary is not copied by ubt anymore.
+						StringBuffer<> dir2(dir);
+						const tchar* engineDir = IsWindows ? TC("\\Engine\\") : TC("/Engine/");
+						const tchar* engineDirPos;
+						if (!dir2.Contains(engineDir, true, &engineDirPos))
+							return m_logger.Error(TC("Failed to find Engine dir in %s"), dir2.data);
+						const tchar* platformStr = TC("Win64");
+						dir2.Resize(engineDirPos - dir2.data + 8).Append(TC("Binaries")).Append(PathSeparator).Append(platformStr).Append(PathSeparator).Append("UnrealBuildAccelerator").Append(PathSeparator);
+						if (IsWindows)
+							dir2.Append(isClientArm ? TC("arm64") : TC("x64")).Append(PathSeparator);
+						dir2.Append(UBA_AGENT_EXECUTABLE);
+						if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
+							return m_logger.Error(TC("Failed to create cas for %s"), dir2.data);
+					}
 				}
 				dir.Resize(dirCount).Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
-				if (!m_storage.StoreCasFile(detoursBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed))
+				if (!m_storage.StoreCasFile(detoursBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
-				UBA_ASSERT(detoursBinaryKey != CasKeyZero);
 			}
 		}
 
-		bool isValidVersion = clientVersion == SessionNetworkVersion;
-		if (binAsVersion)
-			isValidVersion = clientKeys[0] == agentBinaryKey && clientKeys[1] == detoursBinaryKey;
+		StringBuffer<> disconnectResponse;
 
-		writer.WriteBool(isValidVersion);
-
-		if (!isValidVersion)
+		if (binAsVersion && clientAgentKey != agentBinaryKey)
 		{
-			StringBuffer<> response;
-			if (!isValidVersion)
-			{
-				m_logger.Warning(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting %s"), SessionNetworkVersion, clientVersion, name.data);
-				response.Appendf(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting..."), SessionNetworkVersion, clientVersion);
-			}
-			else
-			{
-				m_logger.Warning(TC("UbaAgent binaries mismatch. Disconnecting %s"), name.data);
-				response.Appendf(TC("UbaAgent binaries mismatch. Disconnecting..."));
-			}
-			writer.WriteString(response);
+			m_logger.Warning(TC("UbaAgent binaries mismatch. Disconnecting %s"), name.data);
+			disconnectResponse.Appendf(TC("UbaAgent binaries mismatch. Disconnecting..."));
+		}
+		else if (clientVersion != SessionNetworkVersion)
+		{
+			m_logger.Warning(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting %s"), SessionNetworkVersion, clientVersion, name.data);
+			disconnectResponse.Appendf(TC("Version mismatch. Server is on version %u while client is on %u. Disconnecting..."), SessionNetworkVersion, clientVersion);
+		}
+
+		writer.WriteBool(disconnectResponse.IsEmpty());
+
+		if (!disconnectResponse.IsEmpty())
+		{
+			writer.WriteString(disconnectResponse);
 			writer.WriteCasKey(agentBinaryKey);
 			writer.WriteCasKey(detoursBinaryKey);
 			return true;

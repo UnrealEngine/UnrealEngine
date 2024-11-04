@@ -194,7 +194,7 @@ namespace uba
 #endif
 
 #if UBA_AUTO_UPDATE
-	const tchar* g_ubaAgentBinaries[] = { UBA_AGENT_EXECUTABLE, UBA_DETOURS_LIBRARY };
+	const tchar* g_ubaAgentBinaries[] = { UBA_AGENT_EXECUTABLE }; //, UBA_DETOURS_LIBRARY };
 
 	bool DownloadBinaries(StorageClient& storageClient, CasKey* keys)
 	{
@@ -1275,20 +1275,6 @@ namespace uba
 				loggingThread.Wait();
 			});
 
-			// We got version mismatch and have the cas keys for the needed Agent/Detours binaries
-			if (keys[0] != CasKeyZero)
-			{
-#if UBA_AUTO_UPDATE
-				logger.Info(TC("Downloading new binaries..."));
-				if (!DownloadBinaries(*storageClient, keys))
-					return false;
-				relaunch = true;
-				break;
-#else
-				return false;
-#endif
-			}
-
 			if (quiet)
 				logger.Info(TC("Client session %s started"), sessionClient->GetId());
 			else
@@ -1347,7 +1333,23 @@ namespace uba
 				}
 
 				if (sessionClient->Wait(5*1000, &wakeupSessionWait))
+				{
+					// We got version mismatch and have the cas keys for the needed Agent/Detours binaries
+					if (keys[0] != CasKeyZero)
+					{
+		#if UBA_AUTO_UPDATE
+						logger.Info(TC("Downloading new binaries..."));
+						if (!DownloadBinaries(*storageClient, keys))
+							return false;
+						isTerminating = true;
+						relaunch = true;
+						break;
+		#else
+						return false;
+		#endif
+					}
 					break;
+				}
 
 				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
 				if (auto proxyServer = proxy.server.load())

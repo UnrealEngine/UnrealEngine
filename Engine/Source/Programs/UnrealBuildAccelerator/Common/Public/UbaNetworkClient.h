@@ -53,7 +53,7 @@ namespace uba
 		void RegisterOnDisconnected(const OnDisconnectedFunction& function);
 
 		using OnVersionMismatchFunction = Function<void(const CasKey& exeKey, const CasKey& dllKey)>;
-		void RegisterOnVersionMismatch(const OnVersionMismatchFunction& function);
+		void RegisterOnVersionMismatch(OnVersionMismatchFunction&& function);
 		void InvokeVersionMismatch(const CasKey& exeKey, const CasKey& dllKey);
 
 		u64 GetMessageHeaderSize();

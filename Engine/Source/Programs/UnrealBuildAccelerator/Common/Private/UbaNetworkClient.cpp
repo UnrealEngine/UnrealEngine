@@ -371,9 +371,9 @@ namespace uba
 		m_onDisconnectedFunctions.push_back(function);
 	}
 
-	void NetworkClient::RegisterOnVersionMismatch(const OnVersionMismatchFunction& function)
+	void NetworkClient::RegisterOnVersionMismatch(OnVersionMismatchFunction&& function)
 	{
-		m_versionMismatchFunction = function;
+		m_versionMismatchFunction = std::move(function);
 	}
 
 	void NetworkClient::InvokeVersionMismatch(const CasKey& exeKey, const CasKey& dllKey)
