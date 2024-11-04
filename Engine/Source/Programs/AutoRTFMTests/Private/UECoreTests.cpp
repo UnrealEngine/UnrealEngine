@@ -1437,6 +1437,126 @@ TEST_CASE("UECore.TransactionallySafeReadScopeLock")
 	}
 }
 
+TEST_CASE("UECore.TransactionallySafeRWLockTryWriteLock")
+{
+	SECTION("Outside Transaction")
+	{
+		FTransactionallySafeRWLock RWLock;
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(RWLock.TryWriteLock());
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(RWLock.TryWriteLock());
+				RWLock.WriteUnlock();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Inside Transaction")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+				REQUIRE(RWLock.TryWriteLock());
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+				REQUIRE(RWLock.TryWriteLock());
+				RWLock.WriteUnlock();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Inside Transaction Used In Nested Transaction")
+	{
+		AutoRTFM::ETransactionResult InnerResult = AutoRTFM::ETransactionResult::Committed;
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						REQUIRE(RWLock.TryWriteLock());
+						AutoRTFM::CascadingAbortTransaction();
+					});
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						REQUIRE(RWLock.TryWriteLock());
+						AutoRTFM::AbortTransaction();
+					});
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == InnerResult);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						REQUIRE(RWLock.TryWriteLock());
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						REQUIRE(RWLock.TryWriteLock());
+					});
+
+				RWLock.WriteUnlock();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Multiple TryWriteLocks In Transaction")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeRWLock RWLock;
+				REQUIRE(RWLock.TryWriteLock());
+				REQUIRE(RWLock.TryWriteLock());
+				RWLock.WriteUnlock();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+}
+
+
 TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 {
 	SECTION("Outside Transaction")
