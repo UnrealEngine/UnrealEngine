@@ -35,6 +35,10 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	if (NewSelf)
 	{
 		bZoomed = [super isZoomed];
+		bMinimized = [super isMiniaturized];
+		bKeyWindow = [super isKeyWindow];
+		CachedScreen = [super screen];
+		CachedBackingScaleFactor = [super backingScaleFactor];
 		bIsOnActiveSpace = [super isOnActiveSpace];
 		self.TargetWindowMode = EWindowMode::Windowed;
 		[super setAlphaValue:Opacity];
@@ -262,6 +266,16 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	}
 }
 
+- (void)windowDidBecomeKey:(NSNotification *)notification
+{
+	bKeyWindow = true;
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification
+{
+	bKeyWindow = false;
+}
+
 - (void)windowDidBecomeMain:(NSNotification*)Notification
 {
 	SCOPED_AUTORELEASE_POOL;
@@ -345,6 +359,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 
 - (void)windowDidChangeScreen:(NSNotification*)Notification
 {
+	CachedScreen = [self screen];
 	// The windowdidChangeScreen notification only comes after you finish dragging.
 	// It does however, work fine for handling display arrangement changes that cause a window to go offscreen.
 	if (bDisplayReconfiguring)
@@ -427,6 +442,11 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 			}
 		}
 	}, @[ NSDefaultRunLoopMode ], false);
+}
+
+- (void)windowDidChangeBackingProperties:(NSNotification *)notification
+{
+	CachedBackingScaleFactor = [self backingScaleFactor];
 }
 
 - (void)windowWillStartLiveResize:(NSNotification*)Notification
@@ -572,6 +592,16 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 		default:
 			return true;
 	}
+}
+
+- (void)windowDidMiniaturize:(NSNotification *)notification
+{
+	bMinimized = true;
+}
+
+- (void)windowDidDeminiaturize:(NSNotification *)notification
+{
+	bMinimized = false;
 }
 
 @end

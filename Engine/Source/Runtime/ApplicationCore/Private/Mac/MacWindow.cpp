@@ -403,7 +403,9 @@ bool FMacWindow::IsMaximized() const
 bool FMacWindow::IsMinimized() const
 {
 	SCOPED_AUTORELEASE_POOL;
-	return WindowHandle.miniaturized;
+	// @TODO: UE-227397
+	// Currently using cached property to avoid triggering a MainThreadChecker issue.
+	return WindowHandle->bMinimized;
 }
 
 bool FMacWindow::IsVisible() const
@@ -456,7 +458,9 @@ bool FMacWindow::IsPointInWindow( int32 X, int32 Y ) const
 	SCOPED_AUTORELEASE_POOL;
 
 	bool PointInWindow = false;
-	if (!WindowHandle.miniaturized)
+	// @TODO: UE-227397
+	// Currently using cached property to avoid triggering a MainThreadChecker issue.
+	if (!WindowHandle->bMinimized)
 	{
 		NSRect WindowFrame = [WindowHandle frame];
 		WindowFrame.size = [WindowHandle openGLFrame].size;
@@ -477,7 +481,9 @@ bool FMacWindow::IsPointInWindow( int32 X, int32 Y ) const
 		}
 		if (bScreensHaveSeparateSpaces)
 		{
-			NSRect ScreenFrame = [[WindowHandle screen] frame];
+			// @TODO: UE-227397
+			// Currently using cached property to avoid triggering a MainThreadChecker issue.
+			NSRect ScreenFrame = WindowHandle->CachedScreen.frame;
 			NSRect Intersection = NSIntersectionRect(ScreenFrame, WindowFrame);
 			VisibleFrame.size = Intersection.size;
 			VisibleFrame.origin.x = Intersection.origin.x - WindowFrame.origin.x;
@@ -502,25 +508,27 @@ int32 FMacWindow::GetWindowBorderSize() const
 
 bool FMacWindow::IsForegroundWindow() const
 {
-	return WindowHandle.keyWindow;
+	// @TODO: UE-227397
+	// Currently using cached property to avoid triggering a MainThreadChecker issue.
+	return WindowHandle->bKeyWindow;
 }
 
 void FMacWindow::SetText(const TCHAR* const Text)
 {
 	SCOPED_AUTORELEASE_POOL;
-	if (FString(WindowHandle.title) != FString(Text))
-	{
-		CFStringRef CFName = FPlatformString::TCHARToCFString( Text );
-		MainThreadCall(^{
-			SCOPED_AUTORELEASE_POOL;
+	MainThreadCall(^{
+		if (FString(WindowHandle.title) != FString(Text))
+		{
+			CFStringRef CFName = FPlatformString::TCHARToCFString( Text );
+
 			[WindowHandle setTitle: (NSString*)CFName];
 			if (IsRegularWindow())
 			{
 				[NSApp changeWindowsItem: WindowHandle title: (NSString*)CFName filename: NO];
 			}
 			CFRelease( CFName );
-		}, UnrealNilEventMode, true);
-	}
+		}
+	}, UnrealNilEventMode, true);
 }
 
 bool FMacWindow::IsRegularWindow() const
@@ -530,7 +538,9 @@ bool FMacWindow::IsRegularWindow() const
 
 float FMacWindow::GetDPIScaleFactor() const
 {
-	return FPlatformApplicationMisc::IsHighDPIModeEnabled() ? (float)WindowHandle.backingScaleFactor : 1.0f;
+	// @TODO: UE-227397
+	// Currently using cached property to avoid triggering a MainThreadChecker issue.
+	return FPlatformApplicationMisc::IsHighDPIModeEnabled() ? (float)WindowHandle->CachedBackingScaleFactor : 1.0f;
 }
 
 void FMacWindow::SetNativeWindowButtonsVisibility(bool bVisible)

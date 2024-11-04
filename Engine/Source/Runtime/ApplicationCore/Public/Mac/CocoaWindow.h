@@ -25,6 +25,10 @@
 	bool bZoomed;
 	bool bIsOnActiveSpace;
 	bool bIsBeingResized;
+	bool bMinimized;
+	bool bKeyWindow;
+	NSScreen* CachedScreen;
+	CGFloat CachedBackingScaleFactor;
 }
 
 @property (assign) EWindowMode::Type TargetWindowMode;
