@@ -1267,6 +1267,16 @@ public:
 	}
 
 	/**
+	 * Perform a custom bitwise operation on this bit array with another. This array receives the result and will be sized max(A.Num(), B.Num()).
+	 */
+	template <typename OtherAllocator, typename BinaryOpType>
+	TBitArray& CombineWithBinaryOp(const TBitArray<OtherAllocator>& InOther, EBitwiseOperatorFlags InFlags, BinaryOpType&& InBinaryOp)
+	{
+		UE::Core::Private::BitwiseOperatorImpl(InOther, *this, InFlags, Forward<BinaryOpType>(InBinaryOp));
+		return *this;
+	}
+
+	/**
 	 * Perform a bitwise AND on this bit array with another. This array receives the result and will be sized max(A.Num(), B.Num()).
 	 */
 	template <typename OtherAllocator>
