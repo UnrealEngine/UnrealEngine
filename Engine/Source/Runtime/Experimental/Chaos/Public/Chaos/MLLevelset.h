@@ -12,30 +12,6 @@ struct FKMLLevelSetElem;
 
 namespace Chaos
 {
-// Not actually a collision object. CollisionParticles that are used to update bones used by the FMLLevelSet have this as their geometry
-// It is used to get relative transform between consecutive bones (active joint vs parent of active joint)
-// Note that not necessarily parent  = parent of active joint
-class FMLLevelSetBoneProxy : public FImplicitObject
-{
-public:
-	using FImplicitObject::GetTypeName;
-
-	FMLLevelSetBoneProxy()
-		: FImplicitObject(EImplicitObject::DisableCollisions, ImplicitObjectType::MLLevelSetBone)
-	{}
-
-	static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::MLLevelSetBone; }
-
-	virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
-	{
-		return UE_BIG_NUMBER;
-	}
-
-	virtual uint32 GetTypeHash() const override
-	{
-		return 0;
-	}
-};
 
 struct FMLLevelSetNNEModelData
 {
@@ -74,19 +50,13 @@ class FMLLevelSet final : public FImplicitObject
 	CHAOS_API void BatchPhiWithNormal(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
 		const Softs::FSolverRigidTransform3& SolverToThis, TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals,
 		const Chaos::Softs::FSolverReal CollisionThickness, const int32 MLLevelsetThread, const int32 BatchBegin, const int32 BatchEnd) const;	
-	CHAOS_API void BatchPhiWithNormalWithGreatestInfluenceBone(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
-		const Softs::FSolverRigidTransform3& SolverToThis, TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals,
-		TArray<int32>& OutBatchGreatestInfluenceSolverBones, const Chaos::Softs::FSolverReal CollisionThickness, int32 MLLevelsetThread, int32 BatchBegin, int32 BatchEnd) const;
 
 	CHAOS_API FReal SignedDistance(const FVec3& x) const;
 	CHAOS_API void UpdateActiveBonesRelativeTransforms(TArray<FTransform>& InActiveBonesRelativeTransforms);
 	CHAOS_API void UpdateActiveBonesRelativeTransformsAndUpdateDebugPhi(TArray<FTransform>& InActiveBonesRelativeTransforms);
 	CHAOS_API void UpdateNeuralInferencesNumber(const int32 InNeuralInferencesNumber);
 
-	const TArray<int32>& GetSolverActiveBoneIndices() const { return SolverActiveBoneIndices; }
-	void SetSolverActiveBoneIndices(TArray<int32>&& InSolverActiveBoneIndices) { SolverActiveBoneIndices = MoveTemp(InSolverActiveBoneIndices); }
 	const int32 GetNumberOfActiveBones() const { return ActiveBoneNames.Num(); }
-	void SetSolverParentBoneIndex(int32 InSolverParentBoneIndex) { SolverParentBoneIndex = InSolverParentBoneIndex; }
 
 	const TArray<FName>& GetActiveBoneNames() const { return ActiveBoneNames; }
 	virtual const FAABB3 BoundingBox() const override { return LocalBoundingBox; } 
@@ -187,16 +157,12 @@ class FMLLevelSet final : public FImplicitObject
 	void BuildNNEModel(TObjectPtr<UNNEModelData> InNNEModelData, TSharedPtr<UE::NNE::IModelCPU>& NNEModel);
 	const bool IsFTransformArraysDifferent(TArray<FTransform>& FTransformArr1, TArray<FTransform>& FTransformArr2, FReal Tol = UE_KINDA_SMALL_NUMBER) const;
 
-	// We assume the Greatest Influence Bone is always the parent bone. 
-	const int32 GetGreatestInfluenceBoneSolverIndex() const { return SolverParentBoneIndex; }
 	// We assume the closest active bone joint is always the first active bone. 
 	const int32 GetClosestActiveBoneIndex(const FVec3 ParticlePositionMS) const { return 0; }  
 
   private:
 	//Relative Bone Transform Related Data
-	TArray<FName> ActiveBoneNames; 
-	TArray<int32> SolverActiveBoneIndices; //indices set by the solver for bone transform query
-	int32 SolverParentBoneIndex;
+	TArray<FName> ActiveBoneNames;
 	TArray<FTransform> ActiveBonesRelativeTransforms;
 
 	// NNE ML Model Elements

@@ -15,6 +15,8 @@
 namespace Chaos::Softs
 {
 
+
+
 enum struct ESolverMode : uint8
 {
 	None = 0,
@@ -22,6 +24,43 @@ enum struct ESolverMode : uint8
 	ForceBased = 1 << 1
 };
 ENUM_CLASS_FLAGS(ESolverMode);
+
+/**
+ * Per Group context with information about the current solver configuration.
+ */
+struct FEvolutionGroupContext
+{
+	ESolverMode SolverMode = ESolverMode::None;
+	FSolverReal Dt = (FSolverReal)0.;
+
+	int32 NumPBDIterations = 0;
+	int32 CurrentPBDIteration = INDEX_NONE;
+
+	int32 NumNewtonIterations = 0;
+	int32 CurrentNewtonIteration = INDEX_NONE;
+
+	void Reset()
+	{
+		SolverMode = ESolverMode::None;
+		Dt = (FSolverReal)0.;
+
+		NumPBDIterations = 0;
+		CurrentPBDIteration = INDEX_NONE;
+
+		NumNewtonIterations = 0;
+		CurrentNewtonIteration = INDEX_NONE;
+	}
+
+	void Init(ESolverMode InSolverMode, FSolverReal InDt, int32 InNumPBDIterations, int32 InNumNewtonIterations)
+	{
+		SolverMode = InSolverMode;
+		Dt = InDt;
+		NumPBDIterations = InNumPBDIterations;
+		CurrentPBDIteration = INDEX_NONE;
+		NumNewtonIterations = InNumNewtonIterations;
+		CurrentNewtonIteration = INDEX_NONE;
+	}
+};
 
 /**
  * Solver can contain multiple "Groups". Groups do not interact with each other. 
@@ -32,7 +71,7 @@ ENUM_CLASS_FLAGS(ESolverMode);
  * A Group can contain multiple "SoftBodies". SoftBodies can interact but have different 
  * constraint rules/forces.
  */
-class FEvolution 
+class FEvolution
 {
 public:
 
@@ -57,6 +96,17 @@ public:
 	const TSet<uint32>& GetActiveGroups() const { return ActiveGroups; }
 	CHAOS_API int32 NumActiveParticles() const;
 
+	const FEvolutionGroupContext& GetGroupContext(uint32 GroupId) const
+	{
+		return Groups.SolverContexts[GroupId];
+	}
+
+	// Convenience method to get by SoftBodyId
+	const FEvolutionGroupContext& GetGroupContextForSoftBody(int32 SoftBodyId) const
+	{
+		return Groups.SolverContexts[SoftBodies.GroupId[SoftBodyId]];
+	}
+
 	/** 
 	 * Add a SoftBody to a Group.
 	 * 
@@ -79,7 +129,7 @@ public:
 	const TSet<int32>& GetGroupActiveSoftBodies(uint32 GroupId) const { return Groups.ActiveSoftBodies[GroupId]; }
 	int32 GetLastLinearSolveIterations(int32 SoftBodyId) const { return SoftBodies.LinearSystems[SoftBodyId].GetLastSolveIterations(); }
 	FSolverReal GetLastLinearSolveError(int32 SoftBodyId) const { return SoftBodies.LinearSystems[SoftBodyId].GetLastSolveError(); }
-
+	
 	/**
 	 * Add Collision particle range to a group.
 	 * 
@@ -162,42 +212,52 @@ public:
 		return AllocateRules(SoftBodyId, NumRules, SoftBodies.PostSubstepConstraintRules);
 	}
 
+	// Presubstep init methods (always run at beginning of substep)
 	TArrayView<ParallelInitFunc> GetPreSubstepParallelInitRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PreSubstepParallelInits);
 	}
+	// PBD Rules that apply external forces (only run if doing PBD)
 	TArrayView<PBDConstraintRuleFunc> GetPBDExternalForceRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PBDExternalForceRules);
 	}
+	// Post initial guess init methods (always run after kinematic and initial guess update, before any solving.) 
 	TArrayView<ParallelInitFunc> GetPostInitialGuessParallelInitRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PostInitialGuessParallelInits);
 	}
+	// Rules that run once per substep after all initial guess and initialization is done.
 	TArrayView<ConstraintRuleFunc> GetPreSubstepConstraintRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PreSubstepConstraintRules);
 	}
+	// Normal per-iteration PBD rules (only run if doing PBD)
 	TArrayView<PBDConstraintRuleFunc> GetPerIterationPBDConstraintRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PerIterationPBDConstraintRules);
 	}
+	// Collision per-iteration PBD rules (only run if doing PBD)
 	TArrayView<PBDCollisionConstraintRuleFunc> GetPerIterationCollisionPBDConstraintRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PerIterationCollisionPBDConstraintRules);
 	}
+	// Normal per-iteration PBD rules that run after collisions (only run if doing PBD)
 	TArrayView<PBDConstraintRuleFunc> GetPerIterationPostCollisionsPBDConstraintRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PerIterationPostCollisionsPBDConstraintRules);
 	}
+	// Linear system rules (only run if doing ForceBased)
 	TArrayView<UpdateLinearSystemFunc> GetUpdateLinearSystemRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.UpdateLinearSystemRules);
 	}
+	// Linear system collision rules (only run if doing ForceBased)
 	TArrayView<UpdateLinearSystemCollisionsFunc> GetUpdateLinearSystemCollisionsRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.UpdateLinearSystemCollisionsRules);
 	}
+	// Post substep rules (always run at end of substep)
 	TArrayView<ConstraintRuleFunc> GetPostSubstepConstraintRulesRange(int32 SoftBodyId)
 	{
 		return GetRules(SoftBodyId, SoftBodies.PostSubstepConstraintRules);
@@ -212,8 +272,6 @@ public:
 	bool GetDoQuasistatics() const { return bDoQuasistatics; }
 	void SetDisableTimeDependentNumIterations(bool bDisable) { bDisableTimeDependentNumIterations = bDisable; }
 	CHAOS_API void SetSolverProperties(const FCollectionPropertyConstFacade& PropertyCollection);
-	bool DoCollisionPerTimestep() const { return bDoCollisionPerTimestep; }
-	void SetDoCollisionPerTimestep(bool bInDoCollisionPerTimestep) { bDoCollisionPerTimestep = bInDoCollisionPerTimestep; }
 
 private:
 
@@ -360,6 +418,7 @@ private:
 			TArrayCollection::AddArray(&SoftBodies);
 			TArrayCollection::AddArray(&ActiveSoftBodies);
 			TArrayCollection::AddArray(&ActiveCollisionParticleRanges);
+			TArrayCollection::AddArray(&SolverContexts);
 		}
 		
 		void Reset()
@@ -378,6 +437,7 @@ private:
 		TArrayCollectionArray<TArray<int32>> SoftBodies;
 		TArrayCollectionArray<TSet<int32>> ActiveSoftBodies;
 		TArrayCollectionArray<TSet<int32>> ActiveCollisionParticleRanges;
+		TArrayCollectionArray<FEvolutionGroupContext> SolverContexts;
 	};
 
 	// Wrapper around FEvolutionLinearSystemSolverParameters that knows how to read a property collection
@@ -438,7 +498,6 @@ private:
 	bool bDoQuasistatics;
 	FSolverReal SolverFrequency; 
 	FLinearSystemParameters LinearSystemParameters; // Per-solver parameters that need to be passed to the linear system solver
-	bool bDoCollisionPerTimestep = false; // Use PlanarConstraints
 
 
 	// Per-Particle data

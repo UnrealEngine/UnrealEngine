@@ -64,7 +64,9 @@ public:
 
 	CHAOS_API FWeightedLatticeImplicitObject(FWeightedLatticeImplicitObject&& Other);
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FWeightedLatticeImplicitObject() override = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual const FAABB3 BoundingBox() const override { return LocalBoundingBox; }
 	const TArrayND<FWeightedLatticeInfluenceData, 3>& GetBoneData() const { return BoneData; }
@@ -72,8 +74,15 @@ public:
 	const TArrayND<bool, 3>& GetEmptyCells() const { return EmptyCells; }
 	const TUniformGrid<FReal, 3>& GetGrid() const { return Grid; }
 	const TArray<FName>& GetUsedBones() const { return UsedBones; }
-	const TArray<int32>& GetSolverBoneIndices() const { return SolverBoneIndices; }
-	void SetSolverBoneIndices(TArray<int32>&& InSolverBoneIndices) { SolverBoneIndices = MoveTemp(InSolverBoneIndices); }
+
+	UE_DEPRECATED(5.6, "SolverBoneIndices are no longer stored on WeightedLatticeImplicitObjects")
+		const TArray<int32>& GetSolverBoneIndices() const
+	{
+		static TArray<int32> Dummy;
+		return Dummy;
+	}
+	UE_DEPRECATED(5.6, "SolverBoneIndices are no longer stored on WeightedLatticeImplicitObjects")
+	void SetSolverBoneIndices(TArray<int32>&& InSolverBoneIndices) { }
 
 	CHAOS_API virtual void Serialize(FChaosArchive& Ar) override;
 
@@ -167,6 +176,7 @@ protected:
 	TArrayND<bool, 3> EmptyCells;
 
 	// Context-specific data (e.g., data a specific solver will need to do DeformPoints)
+	UE_DEPRECATED(5.6, "SolverBoneIndices are deprecated")
 	TArray<int32> SolverBoneIndices; // indices set by the solver for bone transform query
 
 	// Non-serialized deforming data
@@ -219,10 +229,11 @@ public:
 	// Batch calls used by cloth.
 	// Note that if x is in an empty cell / outside the deformed lattice, Phi will be UE_BIG_NUMBER and Normal will be unchanged (BatchNormals will be resized using SetNumUninitialized, so it may be left uninitialized)
 	// GreatestInfluenceBone will not be calculated (and set to INDEX_NONE) if Phi is >= Thickness.
+	// GreatestInfluenceBone is an index into UsedBones
 	// All outputs will be unchanged (and possibly uninitialized) for points with InvM == 0.
 	void BatchPhiWithNormalAndGreatestInfluenceBone(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
 		const Softs::FSolverRigidTransform3& SolverToThis, const Softs::FSolverReal Thickness,
-		TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals, TArray<int32>& OutBatchGreatestInfluenceSolverBones) const;
+		TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals, TArray<int32>& OutBatchGreatestInfluenceBones) const;
 
 	// Batch calls used by cloth.
 	// Note that if x is in an empty cell / outside the deformed lattice, Phi will be UE_BIG_NUMBER and Normal will be unchanged (BatchNormals will be resized using SetNumUninitialized, so it may be left uninitialized)
@@ -245,6 +256,7 @@ public:
 	}
 
 private:
+
 	// Serialized data
 	ObjectType Object;
 
@@ -316,16 +328,16 @@ private:
 };
 
 // Not actually a collision object. CollisionParticles that are used to update bones used by the FWeightedLatticeImplicitObject have this as their geometry
-class FWeightedLatticeBoneProxy : public FImplicitObject
+class UE_DEPRECATED(5.6, "FWeightedLatticeBoneProxy have been deprecated. Do not use.") FWeightedLatticeBoneProxy : public FImplicitObject
 {
 public:
 	using FImplicitObject::GetTypeName;
 
 	FWeightedLatticeBoneProxy()
-		: FImplicitObject(EImplicitObject::DisableCollisions, ImplicitObjectType::WeightedLatticeBone)
+		: FImplicitObject(EImplicitObject::DisableCollisions, ImplicitObjectType::Unknown)
 	{}
 
-	static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::WeightedLatticeBone; }
+	static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::Unknown; }
 
 	virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
 	{

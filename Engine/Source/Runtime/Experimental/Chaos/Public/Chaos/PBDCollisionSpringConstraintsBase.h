@@ -6,6 +6,7 @@
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/PBDKinematicTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
 #include "Containers/Set.h"
 
@@ -48,23 +49,12 @@ public:
 		const FSolverVec2 InKinematicColliderFrictionCoefficient = FSolverVec2(DefaultKinematicColliderFrictionCoefficient),
 		const FSolverReal InProximityStiffness = DefaultProximityStiffness);
 
-	UE_DEPRECATED(5.4, "Use constructor with SelfCollisionLayers")
-	FPBDCollisionSpringConstraintsBase(
-		const int32 InOffset,
-		const int32 InNumParticles,
-		const FTriangleMesh& InTriangleMesh,
-		const TArray<FSolverVec3>* InReferencePositions,
-		TSet<TVec2<int32>>&& InDisabledCollisionElements,
-		const FSolverReal InThickness = BackCompatThickness,
-		const FSolverReal InStiffness = BackCompatStiffness,
-		const FSolverReal InFrictionCoefficient = BackCompatFrictionCoefficient)
-		: FPBDCollisionSpringConstraintsBase(InOffset, InNumParticles, InTriangleMesh, InReferencePositions, MoveTemp(InDisabledCollisionElements),
-			TConstArrayView<FRealSingle>(), TConstArrayView<FRealSingle>(), TConstArrayView<int32>(), FSolverVec2(InThickness), InStiffness, InFrictionCoefficient)
-	{}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FPBDCollisionSpringConstraintsBase() {}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	void ResetKinematicCollider()
+	{
+		KinematicCollisions.Reset();
+	}
 
 	template<typename SpatialAccelerator, typename SolverParticlesOrRange>
 	UE_DEPRECATED(5.4, "Use Init with CollidableSubMesh. This method is much less efficient as it recreates the CollidableSubMesh each call.")
@@ -79,15 +69,11 @@ public:
 
 	const TArray<TVec4<int32>>& GetConstraints() const 
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Constraints;  
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	const TArray<FSolverVec3>& GetBarys() const 
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Barys;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_DEPRECATED(5.4, "Thickness is now weighted.")
@@ -100,27 +86,19 @@ public:
 	bool GetGlobalIntersectionAnalysis() const { return bGlobalIntersectionAnalysis; }
 	const TArray<bool>& GetFlipNormals() const 
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FlipNormal;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	const TArray<int32>& GetKinematicCollidingParticles() const { return KinematicCollidingParticles; }
-	const TArray<TMap<int32, FSolverReal>>& GetKinematicColliderTimers() const { return KinematicColliderTimers; }
+	const TArray<int32>& GetKinematicCollidingParticles() const { return KinematicCollisions.GetCollidingParticles(); }
+	const TArray<TMap<int32, FSolverReal>>& GetKinematicColliderTimers() const { return KinematicCollisions.GetTimers(); }
 	const FTriangleMesh& GetTriangleMesh() const { return TriangleMesh; }
 
-	UE_DEPRECATED(5.4, "Thickness is now weighted.")
-	void SetThickness(FSolverReal InThickness) 
-	{ 
-		SetThicknessWeighted(FSolverVec2(InThickness));
-	}
 	void SetThicknessWeighted(const FSolverVec2 InThickness) { ThicknessWeighted.SetWeightedValue(FSolverVec2::Max(InThickness, FSolverVec2(0.f))); }
 	void SetFrictionCoefficient(FSolverReal InFrictionCoefficient) { FrictionCoefficient = InFrictionCoefficient; }
 
 	template<typename SolverParticlesOrRange>
 	void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex) const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TVector<int32, 4>& Constraint = Constraints[ConstraintIndex];
 		const int32 Index1 = Constraint[0];
 		const int32 Index2 = Constraint[1];
@@ -143,7 +121,6 @@ public:
 		{
 			Particles.P(Index4) -= Particles.InvM(Index4) * Barys[ConstraintIndex][2] * Delta;
 		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	template<typename SolverParticlesOrRange>
@@ -197,32 +174,29 @@ protected:
 	FSolverReal Stiffness; // (0-1 compliance for PBD)
 	FSolverReal FrictionCoefficient; 
 	bool bOnlyCollideKinematics;
-	FSolverReal KinematicColliderThickness;
-	FSolverReal KinematicColliderStiffness;
+
 	FPBDFlatWeightMap KinematicColliderFrictionCoefficient;
+	FPBDKinematicTriangleMeshCollisions KinematicCollisions;
+
+	UE_DEPRECATED(5.6, "Use KinematicCollisions.Thickness instead")
+	FSolverReal KinematicColliderThickness;
+	UE_DEPRECATED(5.6, "Use KinematicCollisions.Stiffness instead")
+	FSolverReal KinematicColliderStiffness;
+
 	FSolverReal ProximityStiffness; // (actual spring stiffness for force-based solver)
-
-	UE_DEPRECATED(5.4, "Use ThicknessWeighted instead")
-	FSolverReal Thickness;
-
-	UE_DEPRECATED(5.4, "Constraints will be made private")
-	TArray<TVec4<int32>> Constraints;
-	UE_DEPRECATED(5.4, "Barys will be made private")
-	TArray<FSolverVec3> Barys;
-	UE_DEPRECATED(5.4, "FlipNormal will be made private")
-	TArray<bool> FlipNormal;
 
 	CHAOS_API void UpdateCollisionLayers(const TConstArrayView<int32>& InFaceCollisionLayers);
 
 	int32 GetNumParticles() const { return NumParticles; }
 
 private:
+
+	TArray<TVec4<int32>> Constraints;
+	TArray<FSolverVec3> Barys;
+	TArray<bool> FlipNormal;
+
 	template<typename SolverParticlesOrRange>
 	void ApplyDynamicConstraints(SolverParticlesOrRange& InParticles, const FSolverReal Dt) const;
-
-	template<typename SolverParticlesOrRange>
-	void ApplyKinematicConstraints(SolverParticlesOrRange& InParticles, const FSolverReal Dt) const;
-
 
 	const FTriangleMesh& TriangleMesh;
 	const TArray<FSolverVec3>* ReferencePositions;
@@ -237,12 +211,6 @@ private:
 	};
 	TArray<EConstraintType> ConstraintTypes;
 
-	static constexpr int32 MaxKinematicConnectionsPerPoint = 3;
-	// Parallel arrays (for ISPC SOA)
-	TArray<int32> KinematicCollidingParticles;
-	TArray<TVector<int32, MaxKinematicConnectionsPerPoint>> KinematicColliderElements;
-
-	TArray<TMap<int32, FSolverReal>> KinematicColliderTimers; // Keep constraints for a cvar-defined time after it's moved out of proximity. Helps reduce jitter.
 
 	int32 Offset;
 	int32 NumParticles;
@@ -250,15 +218,13 @@ private:
 };
 }  // End namespace Chaos::Softs
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #if !defined(CHAOS_COLLISION_SPRING_ISPC_ENABLED_DEFAULT)
 #define CHAOS_COLLISION_SPRING_ISPC_ENABLED_DEFAULT 1
 #endif
-
-// Support ISPC enable/disable in non-shipping builds
-#if !INTEL_ISPC || UE_BUILD_SHIPPING
-static constexpr bool bChaos_CollisionSpring_ISPC_Enabled = INTEL_ISPC && CHAOS_COLLISION_SPRING_ISPC_ENABLED_DEFAULT;
-#else
-extern CHAOS_API bool bChaos_CollisionSpring_ISPC_Enabled;
 #endif
+
+UE_DEPRECATED(5.6, "This variable has been renamed bChaos_KinematicTriangleMesh_ISPC_Enabled")
+static constexpr bool bChaos_CollisionSpring_ISPC_Enabled = false;
 
 #endif

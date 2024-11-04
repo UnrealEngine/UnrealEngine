@@ -199,7 +199,9 @@ FWeightedLatticeImplicitObject::FWeightedLatticeImplicitObject(const FWeightedLa
 	, Grid(Other.Grid)
 	, UsedBones(Other.UsedBones)
 	, ReferenceRelativeTransforms(Other.ReferenceRelativeTransforms)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, SolverBoneIndices(Other.SolverBoneIndices)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, LocalBoundingBox(Other.LocalBoundingBox)
 {
 	BoneData.Copy(Other.BoneData);
@@ -740,8 +742,7 @@ void TWeightedLatticeImplicitObject<TConcrete>::BatchPhiWithNormalAndGreatestInf
 			Phis[Index] = (Softs::FSolverReal)PhiWithNormalAndSurfacePoint(RigidSpacePosition, Normal, SurfaceCoord, bIncludeEmptyCellsFalse);
 			Normals[Index] = Softs::FSolverVec3(Normal);
 			const Softs::FSolverReal Penetration = Thickness - Phis[Index]; // This is related to the Normal impulse
-			const int32 StrongestBone = Penetration > (Softs::FSolverReal)0. ? SurfaceCoord.GreatestInfluenceBone(GetBoneData()) : INDEX_NONE;
-			GreatestInfluenceSolverBones[Index] = SolverBoneIndices.IsValidIndex(StrongestBone) ? SolverBoneIndices[StrongestBone] : INDEX_NONE;
+			GreatestInfluenceSolverBones[Index] = Penetration > (Softs::FSolverReal)0. ? SurfaceCoord.GreatestInfluenceBone(GetBoneData()) : INDEX_NONE;
 		}
 	});
 }

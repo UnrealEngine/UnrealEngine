@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
+#include "ChaosCloth/ChaosClothComplexColliders.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
@@ -9,9 +10,10 @@
 #include "Chaos/SoftsEvolution.h"
 #include "Chaos/PBDEvolution.h"
 #include "Chaos/PBDFlatWeightMap.h"
-#include "Chaos/WeightedLatticeImplicitObject.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/MLLevelset.h" 
+#include "Chaos/SkinnedTriangleMesh.h"
+#include "Chaos/WeightedLatticeImplicitObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #if INTEL_ISPC
 #include "ChaosClothingSimulationSolver.ispc.generated.h"
@@ -87,6 +89,7 @@ namespace ClothingSimulationSolverDefault
 	static const int32 MinNumSubsteps = 1;
 	static const FRealSingle DynamicSubstepDeltaTime = 0.f;
 	static const bool bEnableNumSelfCollisionSubsteps = false;
+	static const bool bUseSelfCollisionSubstepsForSkinnedTriangleMeshes = true;
 	static const int32 NumSelfCollisionSubsteps = 1;
 	static const FRealSingle SolverFrequency = 60.f;
 	static const FRealSingle SelfCollisionThickness = 2.f;
@@ -212,12 +215,17 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 			[this](Softs::FSolverParticlesRange& ParticlesInput, const Softs::FSolverReal Dt, const Softs::FSolverReal LocalTime)
 		{
 			Softs::FPAndInvM* const PAndInvM = ParticlesInput.GetPAndInvM().GetData();
+			Softs::FSolverVec3* const V = ParticlesInput.GetV().GetData();
 			const Softs::FSolverVec3* const InterpPos = ParticlesInput.GetConstArrayView(InterpolatedAnimationPositions).GetData();
+			const Softs::FSolverVec3* const AnimV = ParticlesInput.GetConstArrayView(AnimationVelocities).GetData();
 			for (int32 Index = 0; Index < ParticlesInput.GetRangeSize(); ++Index)
 			{
 				if (PAndInvM[Index].InvM == (FSolverReal)0.)
 				{
 					PAndInvM[Index].P = InterpPos[Index];  // X is the step initial condition, here it's P that needs to be updated so that constraints works with the correct step target
+
+					// This could be set per frame since we currently use linear interpolation, but it's cleaner to set here.
+					V[Index] = AnimV[Index];
 				}
 			}
 		});
@@ -248,41 +256,12 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 				const Softs::FSolverVec3 Axis = Delta.GetRotationAxis();
 				W[Index] = (Softs::FSolverVec3)Axis * Angle / Dt;
 				R[Index] = NewR;
+			}
 
-				if (TWeightedLatticeImplicitObject<FLevelSet>* SkinnedLevelSet =
-					const_cast<FImplicitObject*>(ParticlesInput.GetGeometry(Index).GetReference())->GetObject<TWeightedLatticeImplicitObject<FLevelSet>>	())
-				{
-					const TArray<int32>& SubBoneIndices = SkinnedLevelSet->GetSolverBoneIndices();
-					const FTransform RootTransformInv = TRigidTransform<FReal, 3>(X[Index], R[Index]).Inverse();
-					TArray<FTransform> SubBoneTransforms;
-					SubBoneTransforms.SetNum(SubBoneIndices.Num());
-					for (int32 SubBoneIdx = 0; SubBoneIdx < SubBoneIndices.Num(); ++SubBoneIdx)
-					{
-						const int32 SubBoneIndexLocal = SubBoneIndices[SubBoneIdx] - ParticlesInput.GetOffset();
-						checkSlow(SubBoneIndexLocal < Index);
-						const Softs::FSolverCollisionParticlesRange& ConstParticlesInput = ParticlesInput;
-						SubBoneTransforms[SubBoneIdx] = TRigidTransform<FReal, 3>(ParticlesInput.X(SubBoneIndexLocal), ConstParticlesInput.R(SubBoneIndexLocal)) * RootTransformInv;
-					}
-					SkinnedLevelSet->DeformPoints(SubBoneTransforms);
-					SkinnedLevelSet->UpdateSpatialHierarchy();
-				}
-				
-				if (FMLLevelSet* MLLevelSet =
-					const_cast<FImplicitObject*>(ParticlesInput.GetGeometry(Index).GetReference())->GetObject<FMLLevelSet>())
-				{
-					const TArray<int32>& ActiveBoneIndices = MLLevelSet->GetSolverActiveBoneIndices();
-					TArray<FTransform> ActiveBoneTransforms;
-					ActiveBoneTransforms.SetNum(ActiveBoneIndices.Num());
-					const FTransform RootTransform = TRigidTransform<FReal, 3>(X[Index], R[Index]);
-					for (int32 ActiveBoneIndex = 0; ActiveBoneIndex < ActiveBoneIndices.Num(); ++ActiveBoneIndex)
-					{
-						const int32 ActiveBoneIndexLocal = ActiveBoneIndices[ActiveBoneIndex] - ParticlesInput.GetOffset();
-						checkSlow(ActiveBoneIndexLocal < Index);
-						const FTransform ActiveBoneTransform = TRigidTransform<FReal, 3>(X[ActiveBoneIndexLocal], R[ActiveBoneIndexLocal]);
-						ActiveBoneTransforms[ActiveBoneIndex] = ActiveBoneTransform.GetRelativeTransform(RootTransform);
-					}
-					MLLevelSet->UpdateActiveBonesRelativeTransforms(ActiveBoneTransforms);
-				}
+			const int32 CollisionRangeId = ParticlesInput.GetRangeId();
+			if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
+			{
+				Colliders->KinematicUpdate(ParticlesInput, Dt, Alpha);
 			}
 		});
 	}
@@ -327,6 +306,8 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 			[this](Softs::FSolverParticles& ParticlesInput, const Softs::FSolverReal Dt, const Softs::FSolverReal LocalTime, const int32 Index)
 		{
 			ParticlesInput.P(Index) = InterpolatedAnimationPositions[Index];  // X is the step initial condition, here it's P that needs to be updated so that constraints works with the correct step target
+			// This could be set per frame since we currently use linear interpolation, but it's cleaner to set here.
+			ParticlesInput.V(Index) = AnimationVelocities[Index];
 		});
 
 		PBDEvolution->SetCollisionKinematicUpdateFunction(
@@ -346,22 +327,6 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 			const Softs::FSolverVec3 Axis = Delta.GetRotationAxis();
 			ParticlesInput.W(Index) = (Softs::FSolverVec3)Axis * Angle / Dt;
 			ParticlesInput.SetR(Index, NewR);
-
-			if (TWeightedLatticeImplicitObject<FLevelSet>* SkinnedLevelSet =
-				const_cast<FImplicitObject*>(ParticlesInput.GetGeometry(Index).GetReference())->GetObject<TWeightedLatticeImplicitObject<FLevelSet>>())
-			{
-				const TArray<int32>& SubBoneIndices = SkinnedLevelSet->GetSolverBoneIndices();
-				const FTransform RootTransformInv = TRigidTransform<FReal, 3>(ParticlesInput.GetX(Index), ParticlesInput.GetR(Index)).Inverse();
-				TArray<FTransform> SubBoneTransforms;
-				SubBoneTransforms.SetNum(SubBoneIndices.Num());
-				for (int32 SubBoneIdx = 0; SubBoneIdx < SubBoneIndices.Num(); ++SubBoneIdx)
-				{
-					checkSlow(SubBoneIndices[SubBoneIdx] < Index);
-					SubBoneTransforms[SubBoneIdx] = TRigidTransform<FReal, 3>(ParticlesInput.GetX(SubBoneIndices[SubBoneIdx]), ParticlesInput.GetR(SubBoneIndices[SubBoneIdx])) * RootTransformInv;
-				}
-				SkinnedLevelSet->DeformPoints(SubBoneTransforms);
-				SkinnedLevelSet->UpdateSpatialHierarchy();
-			}
 		});
 	}
 }
@@ -822,8 +787,21 @@ int32 FClothingSimulationSolver::AddCollisionParticles(int32 NumCollisionParticl
 			}
 			// Size has changed. Remove the recycled collision range and reallocate some new particles
 			Evolution->RemoveCollisionParticleRange(RecycledCollisionRangeId);
+			ComplexColliders.Remove(RecycledCollisionRangeId);
+			const TArray<int32>& GroupSoftBodies = Evolution->GetGroupSoftBodies(GroupId);
+			for (int32 SoftBodyId : GroupSoftBodies)
+			{
+				if (TUniquePtr<FClothConstraints>* ClothConstraints = ClothsConstraints.Find(SoftBodyId))
+				{
+					check(ClothConstraints);
+					(*ClothConstraints)->OnCollisionRangeRemoved(RecycledCollisionRangeId);
+				}
+			}
 		}
 		CollisionRangeId = Evolution->AddCollisionParticleRange(GroupId, NumCollisionParticles, bActivateFalse);
+
+		// Add an empty ComplexColliders
+		ComplexColliders.Emplace(CollisionRangeId, MakeUnique<FClothComplexColliders>(Evolution.Get(), CollisionRangeId));
 	}
 	else
 	{
@@ -1739,6 +1717,11 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 					CollisionParticles.X(Index) = OldCollisionTransformsView[Index].GetTranslation();
 					CollisionParticles.SetR(Index, OldCollisionTransformsView[Index].GetRotation());
 				}
+				if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
+				{
+					Colliders->ApplyPreSimulationTransforms(GroupSpaceTransform, DeltaLocalSpaceLocation, CollisionParticles.GetConstArrayView(OldCollisionTransforms),
+						CollisionParticles.GetConstArrayView(CollisionTransforms), DeltaTime);
+				}
 			}
 		}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPreUpdate);
 	}
@@ -1865,13 +1848,22 @@ void FClothingSimulationSolver::PreSubstep( const Softs::FSolverReal Interpolati
 		{
 			const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
 			const TSet<int32>& ActiveSoftBodies = Evolution->GetGroupActiveSoftBodies(GroupId);
+
+			bool bDoTriangleMeshUpdate = false;
+
 			for (const int32 SoftBodyId : ActiveSoftBodies)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationSolver_ParticlePreSubstepKinematicInterpolation);
 				SCOPE_CYCLE_COUNTER(STAT_ChaosClothParticlePreSubstepKinematicInterpolation);
 				Softs::FSolverParticlesRange& Particles = Evolution->GetSoftBodyParticles(SoftBodyId);
 
-				GetClothConstraints(SoftBodyId).SetSkipSelfCollisionInit(!bDetectSelfCollisions);
+				FClothConstraints& Constraints = GetClothConstraints(SoftBodyId);
+
+				Constraints.SetSkipSelfCollisionInit(!bDetectSelfCollisions);
+				if (const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& TriMeshConstraint = Constraints.GetSkinnedTriangleCollisionsConstraint())
+				{
+					bDoTriangleMeshUpdate |= TriMeshConstraint->IsEnabled() && (!TriMeshConstraint->GetUseSelfCollisionSubstepsForSkinnedTriangleMeshes() || bDetectSelfCollisions);
+				}
 #if INTEL_ISPC
 				if (bRealTypeCompatibleWithISPC && bChaos_PreSubstepInterpolation_ISPC_Enabled)  // TODO: Make the ISPC works with both Single and Double depending on the FSolverReal type
 				{
@@ -1905,6 +1897,16 @@ void FClothingSimulationSolver::PreSubstep( const Softs::FSolverReal Interpolati
 					}, Particles.GetRangeSize() < ClothSolverMinParallelBatchSize);
 				}
 			}
+			
+			const TSet<int32>& ActiveCollisionRanges = Evolution->GetGroupActiveCollisionParticleRanges(GroupId);
+			for (const int32 CollisionRangeId : ActiveCollisionRanges)
+			{
+				if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
+				{
+					Colliders->SetSkipSkinnedTriangleMeshKinematicUpdate(!bDoTriangleMeshUpdate);
+				}
+			}
+
 		}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPreUpdate);
 
 		{
@@ -2047,6 +2049,13 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 		Swap(OldCollisionTransforms, CollisionTransforms);
 		Swap(OldAnimationPositions, AnimationPositions);
 		Swap(OldAnimationNormals, AnimationNormals);
+		for (TPair<int32, TUniquePtr<FClothComplexColliders>>& Collider : ComplexColliders)
+		{
+			if (Collider.Value)
+			{
+				Collider.Value->SwapBuffersForFrameFlip();
+			}
+		}
 
 		// Clear external collisions so that they can be re-added
 		CollisionParticlesSize = 0;

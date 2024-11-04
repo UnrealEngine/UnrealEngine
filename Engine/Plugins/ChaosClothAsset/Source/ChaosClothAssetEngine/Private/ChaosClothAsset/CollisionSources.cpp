@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosClothAsset/CollisionSources.h"
 
-#include "Chaos/Levelset.h"
-#include "Chaos/WeightedLatticeImplicitObject.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
@@ -160,19 +158,18 @@ namespace UE::Chaos::ClothAsset
 				if (SkinnedAsset && PhysicsAsset)
 				{
 					// Extract collisions
-					TArray<::Chaos::FClothingSimulationCollider::FLevelSetCollisionData> LevelSetCollisions;
-					TArray<::Chaos::FClothingSimulationCollider::FSkinnedLevelSetCollisionData> SkinnedLevelSetCollisions;
-					TArray<::Chaos::FClothingSimulationCollider::FMLLevelSetCollisionData> MLLevelSetCollisions;
+					// Currently not handling extended collision data
+					::Chaos::FClothCollisionDataExtended ExtendedData;
+					TArray<int32> UsedSubBoneIndices;
 
 					constexpr bool bSkipMissingBones = true;
 					::Chaos::FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 						PhysicsAsset,
 						&SkinnedAsset->GetRefSkeleton(),
 						CachedCollisionData,
-						LevelSetCollisions,
-						SkinnedLevelSetCollisions,
-						MLLevelSetCollisions,
+						ExtendedData,
 						CachedUsedBoneIndices,
+						UsedSubBoneIndices,
 						bUseSphylsOnly,
 						bSkipMissingBones);
 				}

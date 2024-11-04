@@ -5,20 +5,71 @@
 #include "Containers/ContainersFwd.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
+#include "Chaos/Levelset.h"
+#include "Chaos/SkinnedTriangleMesh.h"
+#include "Chaos/WeightedLatticeImplicitObject.h"
+#include "Misc/EnumRange.h"
 
 class USkeletalMeshComponent;
 class UClothingAssetCommon;
 class UPhysicsAsset;
 class FClothingSimulationContextCommon;
+struct FReferenceSkeleton;
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+// These classes never actually existed.
 class FLevelSetCollisionData;
 class FSkinnedLevelSetCollisionData;
-struct FReferenceSkeleton;
+#endif
 
 namespace Chaos
 {
 	class FClothingSimulationSolver;
 	class FClothingSimulationCloth;
 	template<typename T> class TWeightedLatticeImplicitObject;
+
+	struct FLevelSetCollisionData
+	{
+		const TSharedPtr<Chaos::FLevelSet, ESPMode::ThreadSafe> LevelSet;
+		FTransform Transform;
+		int32 BoneIndex;
+	};
+
+	struct FSkinnedLevelSetCollisionData
+	{
+		const TRefCountPtr<Chaos::TWeightedLatticeImplicitObject<Chaos::FLevelSet>> WeightedLevelSet;
+		int32 BoneIndex;
+		TArray<int32> MappedSkinnedBones;
+	};
+
+	struct FMLLevelSetCollisionData
+	{
+		const TSharedPtr<Chaos::FMLLevelSet> MLLevelSet;
+		int32 BoneIndex;
+		TArray<int32> MappedActiveBoneIndices;
+	};
+
+	struct FSkinnedTriangleMeshCollisionData
+	{
+		const TRefCountPtr<Chaos::FSkinnedTriangleMesh> SkinnedTriangleMesh;
+		int32 BoneIndex;
+		TArray<int32> MappedSkinnedBones;
+	};
+
+	struct FClothCollisionDataExtended
+	{
+		TArray<FLevelSetCollisionData> LevelSets;
+		TArray<FSkinnedLevelSetCollisionData> SkinnedLevelSets;
+		TArray<FMLLevelSetCollisionData> MLLevelSets;
+		TArray<FSkinnedTriangleMeshCollisionData> SkinnedTriangleMeshes;
+
+		void Reset()
+		{
+			LevelSets.Reset();
+			SkinnedLevelSets.Reset();
+			MLLevelSets.Reset();
+			SkinnedTriangleMeshes.Reset();
+		}
+	};
 
 	// Collider simulation node
 	class FClothingSimulationCollider final
@@ -29,28 +80,13 @@ namespace Chaos
 			LODless = 0,  // Global LODless collision slot filled with physics collisions
 			External,  // External collision slot added/removed at every frame
 			LODs,  // LODIndex based start slot for LODs collisions
+			Count
 		};
 
-		struct FLevelSetCollisionData
-		{
-			const TSharedPtr<Chaos::FLevelSet, ESPMode::ThreadSafe> LevelSet;
-			FTransform Transform;
-			int32 BoneIndex;
-		};
-
-		struct FSkinnedLevelSetCollisionData
-		{
-			const TRefCountPtr<Chaos::TWeightedLatticeImplicitObject<Chaos::FLevelSet>> WeightedLevelSet;
-			int32 BoneIndex;
-			TArray<int32> MappedSkinnedBones;
-		};
-
-		struct FMLLevelSetCollisionData
-		{
-			const TSharedPtr<Chaos::FMLLevelSet> MLLevelSet;
-			int32 ParentBoneIndex;
-			TArray<int32> MappedActiveBoneIndices;
-		};
+		UE_DEPRECATED(5.6, "FLevelSetCollisionData has been moved out of this class.")
+		typedef Chaos::FLevelSetCollisionData FLevelSetCollisionData;
+		UE_DEPRECATED(5.6, "FSkinnedLevelSetCollisionData has been moved out of this class.")
+		typedef Chaos::FSkinnedLevelSetCollisionData FSkinnedLevelSetCollisionData;
 
 		CHAOSCLOTH_API FClothingSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton);
 		CHAOSCLOTH_API ~FClothingSimulationCollider();
@@ -100,13 +136,15 @@ namespace Chaos
 		// ---- End of the debugging and visualization functions ----
 
 		// Extract all collisions from the physics asset into a more cloth friendly format
-		UE_DEPRECATED(5.5, "Use the version that includes MLLevelSetCollisions.")
+		UE_DEPRECATED(5.6, "Use the version that uses FClothCollisionDataExtended.")
 		CHAOSCLOTH_API static void ExtractPhysicsAssetCollision(
 			const UPhysicsAsset* PhysicsAsset,
 			const FReferenceSkeleton* ReferenceSkeleton,
 			FClothCollisionData& ClothCollisionData,
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			TArray<FLevelSetCollisionData>& LevelSetCollisions,
 			TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<int32>& UsedBoneIndices,
 			bool bUseSphylOnly = false,
 			bool bSkipMissingBones = false);
@@ -116,21 +154,20 @@ namespace Chaos
 			const UPhysicsAsset* PhysicsAsset,
 			const FReferenceSkeleton* ReferenceSkeleton,
 			FClothCollisionData& ClothCollisionData,
-			TArray<FLevelSetCollisionData>& LevelSetCollisions,
-			TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
-			TArray<FMLLevelSetCollisionData>& MLLevelSetCollisions,
-			TArray<int32>& UsedBoneIndices,
+			FClothCollisionDataExtended& ClothCollisionDataExtended,
+			TArray<int32>& UsedBoneIndices, // Bones that correspond with bodies
+			TArray<int32>& UsedSubBoneIndices, // Bones used by extended type's internal bones, e.g., FSkinnedTriangleMeshCollisionData::MappedSkinnedBones
 			bool bUseSphylOnly = false,
 			bool bSkipMissingBones = false);
+
+		// Return the collision particle range ID for the specified type if valid. If ECollisionDataType::LODs is asked, then the offset returned is for the current LOD.
+		CHAOSCLOTH_API int32 GetCollisionRangeId(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const;
 
 	private:	
 		CHAOSCLOTH_API int32 GetNumGeometries(int32 InSlotIndex) const;
 
 		// Return the collision particle range ID for the specified slot being LODLess, external, or any of the LODs collision.
 		CHAOSCLOTH_API int32 GetCollisionRangeId(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, int32 InSlotIndex) const;
-
-		// Return the collision particle range ID for the specified type if valid. If ECollisionDataType::LODs is asked, then the offset returned is for the current LOD.
-		CHAOSCLOTH_API int32 GetCollisionRangeId(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const;
 
 		// Return the collision particle  range ID and number of geometries for the specified type if valid. If ECollisionDataType::LODs is asked, then the offset returned is for the current LOD.
 		CHAOSCLOTH_API bool GetCollisionRangeIdAndNumGeometries(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType, int32& OutCollisionRangeId, int32& OutNumGeometries) const;
@@ -154,3 +191,5 @@ namespace Chaos
 		FReal Scale = 1.f;
 	};
 } // namespace Chaos
+
+ENUM_RANGE_BY_COUNT(Chaos::FClothingSimulationCollider::ECollisionDataType, Chaos::FClothingSimulationCollider::ECollisionDataType::Count);

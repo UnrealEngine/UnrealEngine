@@ -2,6 +2,7 @@
 #include "ChaosCloth/ChaosClothConstraints.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
+#include "ChaosCloth/ChaosClothComplexColliders.h"
 #include "Chaos/PBDSpringConstraints.h"
 #include "Chaos/XPBDSpringConstraints.h"
 #include "Chaos/XPBDStretchBiasElementConstraints.h"
@@ -19,6 +20,7 @@
 #include "Chaos/PBDShapeConstraints.h"
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
+#include "Chaos/PBDKinematicTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshIntersections.h"
 #include "Chaos/PBDEvolution.h"
@@ -363,7 +365,6 @@ FClothConstraints::FClothConstraints()
 	, NumUpdateLinearSystemRules(0)
 	, NumUpdateLinearSystemCollisionsRules(0)
 
-	, OldAnimationPositions_Deprecated(nullptr)
 	, ConstraintInitOffset(INDEX_NONE)
 	, ConstraintRuleOffset(INDEX_NONE)
 	, PostCollisionConstraintRuleOffset(INDEX_NONE)
@@ -420,7 +421,6 @@ void FClothConstraints::Initialize(
 	Evolution = nullptr;
 	PBDEvolution = InEvolution;
 	AnimationPositions = &InInterpolatedAnimationPositions;
-	OldAnimationPositions_Deprecated = nullptr;
 	AnimationNormals = &InInterpolatedAnimationNormals;
 	AnimationVelocities = &InAnimationVelocities;
 	ParticleOffset = InParticleOffset;
@@ -449,6 +449,18 @@ void FClothConstraints::Enable(bool bEnable)
 	{
 		check(PBDEvolution);
 		PBDEvolution->ActivateConstraintPostprocessingsRange(PostprocessingConstraintRuleOffset, bEnable);
+	}
+}
+
+void FClothConstraints::OnCollisionRangeRemoved(int32 CollisionRangeId)
+{
+	if (CollisionConstraint)
+	{
+		CollisionConstraint->OnCollisionRangeRemoved(CollisionRangeId);
+	}
+	if (SkinnedTriangleCollisionsConstraint)
+	{
+		SkinnedTriangleCollisionsConstraint->OnCollisionRangeRemoved(CollisionRangeId);
 	}
 }
 
@@ -782,7 +794,8 @@ void FClothConstraints::AddRules(
 	Softs::FSolverReal MeshScale, bool bEnabled,
 	const FTriangleMesh* MultiResCoarseLODMesh,
 	const int32 MultiResCoarseLODParticleRangeId,
-	const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint)
+	const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint,
+	const TArray<const FClothComplexColliders*>& ComplexColliders)
 {
 	// Self collisions
 	CreateSelfCollisionConstraints(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, TriangleMesh);
@@ -823,7 +836,7 @@ void FClothConstraints::AddRules(
 		}
 
 		// Body collisions
-		CreateCollisionConstraint(ConfigProperties, MeshScale);
+		CreateCollisionConstraint(ConfigProperties, MeshScale, WeightMaps, ComplexColliders);
 
 		//Multires Springs
 		CreateMultiresConstraint(ConfigProperties, WeightMaps, TriangleMesh, MultiResCoarseLODMesh, MultiResCoarseLODParticleRangeId);
@@ -1384,12 +1397,24 @@ void FClothConstraints::CreateExternalForces(
 
 void FClothConstraints::CreateCollisionConstraint(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	Softs::FSolverReal MeshScale)
+	Softs::FSolverReal MeshScale,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const TArray<const FClothComplexColliders*>& ComplexColliders)
 {
 	if (Evolution)
 	{
 		// Always create collision constraint
 		check(LastSubframeCollisionTransformsCCD);
+
+		TMap<Softs::FParticleRangeIndex, Softs::FPBDComplexColliderBoneData> ComplexBoneData;
+		for (const FClothComplexColliders* Colliders : ComplexColliders)
+		{
+			if (Colliders)
+			{
+				Colliders->ExtractComplexColliderBoneData(ComplexBoneData);
+			}
+		}
+
 		CollisionConstraint = MakeShared<Softs::FPBDSoftBodyCollisionConstraint>(
 			*LastSubframeCollisionTransformsCCD,
 			ConfigProperties,
@@ -1397,21 +1422,34 @@ void FClothConstraints::CreateCollisionConstraint(
 			CollisionParticleCollided,
 			CollisionContacts,
 			CollisionNormals,
-			CollisionPhis
+			CollisionPhis,
+			ComplexBoneData
 			);
 		++NumCollisionConstraintRules;
 		++NumUpdateLinearSystemCollisionsRules;
-		if (bDoPlanarCollisionConstraints) 
-		{
-			CollisionConstraint->SetDoCollisionPerTimestep(true);
-			XPlanarConstraints = MakeShared<Softs::TXPBDPlanarConstraints<FSolverReal>>();
-			XPlanarConstraints->SetTolerance(PlanarCollisionTol);
-			XPlanarConstraints->SetStiffness(PlanarCollisionStiffness);
-			++NumConstraintRules;
-			++NumConstraintInits;
-			Evolution->SetDoCollisionPerTimestep(true);
-		}
 
+		SkinnedTriangleCollisionsConstraint = MakeShared<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>(
+			NumParticles,
+			WeightMaps,
+			ConfigProperties
+		);
+
+		for (const FClothComplexColliders* Colliders : ComplexColliders)
+		{
+			if (Colliders)
+			{
+				const int32 NumMeshes = Colliders->GetNumSkinnedTriangleMeshes();
+				for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+				{
+					SkinnedTriangleCollisionsConstraint->AddSkinnedTriangleMesh(
+						Softs::FParticleRangeIndex(Colliders->GetCollisionRangeId(), Colliders->GetSkinnedTriangleMeshIndex(MeshIndex)),
+						FSkinnedTriangleMeshPtr(Colliders->GetSkinnedTriangleMesh(MeshIndex)),
+						Colliders->GetSkinnedTriangleMeshVelocities(MeshIndex));
+				}
+			}
+		}
+		++NumConstraintInits;
+		++NumPostCollisionConstraintRules;
 	}
 }
 
@@ -1684,8 +1722,37 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 
 	if (CollisionConstraint)
 	{
-		RuleCreator.AddPerIterationCollisionPBDConstraintRule_Apply(CollisionConstraint.Get());
+		RuleCreator.AddPerIterationCollisionPBDConstraintRule(
+			[this](Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt, const TArray<Softs::FSolverCollisionParticlesRange>& CollisionParticles)
+			{
+				const Softs::FEvolutionGroupContext& Context = Evolution->GetGroupContextForSoftBody(Particles.GetRangeId());
+
+				if (Context.NumPBDIterations == 1)
+				{
+					// When only doing one PBDIteration, there's no need for planar constraints.
+					CollisionConstraint->Apply(Particles, Dt, CollisionParticles);
+				}
+				else
+				{
+					CollisionConstraint->ApplyWithPlanarConstraints(Particles, Dt, CollisionParticles, Context.CurrentPBDIteration == 0);
+				}
+			});
 		RuleCreator.AddUpdateLinearSystemCollisionsRule_UpdateLinearSystem(CollisionConstraint.Get());
+	}
+
+	if (SkinnedTriangleCollisionsConstraint)
+	{
+		RuleCreator.AddPostInitialGuessParallelInitRule(
+			[this](const Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::ESolverMode SolverMode)
+			{
+				if (bSkipSelfCollisionInit && SkinnedTriangleCollisionsConstraint->GetUseSelfCollisionSubstepsForSkinnedTriangleMeshes())
+				{
+					return;
+				}
+				SkinnedTriangleCollisionsConstraint->Init(Particles, Dt);
+			});
+		constexpr bool bPostCollisions = true;
+		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(SkinnedTriangleCollisionsConstraint.Get());
 	}
 
 	if (SelfCollisionInit && SelfCollisionConstraints)
@@ -1761,20 +1828,6 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 				LongRangeConstraints->ApplyProperties(Dt, NumLRAIterations);
 				LongRangeConstraints->Apply(Particles, Dt);  // Run the LRA constraint only once per timestep
 			}
-		});
-	}
-	if (bDoPlanarCollisionConstraints)
-	{
-		RuleCreator.AddPerIterationPBDConstraintRule(
-			[this](Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt)
-		{
-			XPlanarConstraints->Apply(Particles, Dt, CollisionConstraint->GetCollisionIndices(), CollisionConstraint->GetCollisionTargets(), CollisionConstraint->GetCollisionNormalsOutput());
-		});
-
-		RuleCreator.AddPostInitialGuessParallelInitRule(
-			[this](const Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::ESolverMode SolverMode)
-		{
-			XPlanarConstraints->Init(Particles, Dt, CollisionConstraint->GetCollisionIndices().Num());
 		});
 	}
 }
@@ -2284,13 +2337,20 @@ void FClothConstraints::Update(
 	{
 		AnimDriveConstraints->SetProperties(ConfigProperties, WeightMaps);
 	}
-	if (SelfCollisionConstraints)
-	{
-		SelfCollisionConstraints->SetProperties(ConfigProperties, WeightMaps, FaceIntMaps);
-	}
+	bool bSelfCollisionInitCollidableSubMeshWillRebuild = false;
 	if (SelfCollisionInit)
 	{
 		SelfCollisionInit->SetProperties(ConfigProperties, FaceSets);
+		bSelfCollisionInitCollidableSubMeshWillRebuild = SelfCollisionInit->GetCollidableSubMeshDirty();
+	}
+	if (SelfCollisionConstraints)
+	{
+		SelfCollisionConstraints->SetProperties(ConfigProperties, WeightMaps, FaceIntMaps);
+		if (bSelfCollisionInitCollidableSubMeshWillRebuild)
+		{
+			// Kinematic collider indices will change on rebuild. Reset any existing constraints.
+			SelfCollisionConstraints->ResetKinematicCollider();
+		}
 	}
 	if (SelfCollisionSphereConstraints)
 	{
@@ -2328,6 +2388,10 @@ void FClothConstraints::Update(
 		const bool bWriteCCDContacts = WriteCCDContacts ? WriteCCDContacts->GetBool() : false;
 		CollisionConstraint->SetProperties(ConfigProperties);
 		CollisionConstraint->SetWriteDebugContacts(bWriteCCDContacts);
+	}
+	if (SkinnedTriangleCollisionsConstraint)
+	{
+		SkinnedTriangleCollisionsConstraint->SetProperties(ConfigProperties, WeightMaps);
 	}
 }
 

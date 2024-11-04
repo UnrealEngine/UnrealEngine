@@ -25,6 +25,7 @@
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/PBDSpringConstraints.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
+#include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/SoftsExternalForces.h"
 #include "Chaos/SoftsMultiResConstraints.h"
 #include "Chaos/XPBDBendingConstraints.h"
@@ -968,6 +969,45 @@ namespace Chaos
 		}
 	}
 
+	static void DrawSkinnedTriangleMesh(FPrimitiveDrawInterface* PDI, const FMaterialRenderProxy* MaterialRenderProxy, const FClothingSimulationSolver* Solver, const FLinearColor& Color, const FSkinnedTriangleMesh& Mesh)
+	{
+#if WITH_EDITOR
+		if (PDI && MaterialRenderProxy)
+		{
+			const FColor ColorRGB = Color.ToFColorSRGB();
+			FDynamicMeshBuilder MeshBuilder(PDI->View->GetFeatureLevel());
+			const TArray<Softs::FSolverVec3>& Positions = Mesh.GetLocalPositions();
+			for (const Softs::FSolverVec3& Pos : Positions)
+			{
+				MeshBuilder.AddVertex(FDynamicMeshVertex(FVector3f(Pos), FVector2f(0.f), ColorRGB));
+			}
+			const TArray<TVec3<int32>>& Elements = Mesh.GetTriangleMesh().GetElements();
+			for (const TVec3<int32>& Element : Elements)
+			{
+				MeshBuilder.AddTriangle(Element[0], Element[1], Element[2]);
+			}
+
+			const FMatrix LocalSimSpaceToWorld = GetLocalSpaceToWorld(*Solver);
+			MeshBuilder.Draw(PDI, LocalSimSpaceToWorld, MaterialRenderProxy, SDPG_World, false, false);
+		}
+		else
+#endif
+		{
+			const TArray<Softs::FSolverVec3>& Positions = Mesh.GetLocalPositions();
+			const TArray<TVec3<int32>>& Elements = Mesh.GetTriangleMesh().GetElements();
+			for (const TVec3<int32>& Element : Elements)
+			{
+				const FVector Pos0 = GetWorldPosition(*Solver, Positions[Element.X]);
+				const FVector Pos1 = GetWorldPosition(*Solver, Positions[Element.Y]);
+				const FVector Pos2 = GetWorldPosition(*Solver, Positions[Element.Z]);
+
+				DrawLine(PDI, Pos0, Pos1, Color);
+				DrawLine(PDI, Pos1, Pos2, Color);
+				DrawLine(PDI, Pos2, Pos0, Color);
+			}
+		}
+	}
+
 	void FClothVisualizationNoGC::DrawBounds(FPrimitiveDrawInterface* PDI) const
 	{
 		if (!Solver)
@@ -1439,7 +1479,7 @@ namespace Chaos
 		}
 	}
 
-	void FClothVisualizationNoGC::DrawCollision(FPrimitiveDrawInterface* PDI) const
+	void FClothVisualizationNoGC::DrawCollision(FPrimitiveDrawInterface* PDI, bool bWireframe) const
 	{
 		if (!Solver)
 		{
@@ -1447,7 +1487,7 @@ namespace Chaos
 		}
 
 		auto DrawCollision =
-			[this, PDI](const FClothingSimulationCollider* Collider, const FClothingSimulationCloth* Cloth, FClothingSimulationCollider::ECollisionDataType CollisionDataType)
+			[this, PDI, bWireframe](const FClothingSimulationCollider* Collider, const FClothingSimulationCloth* Cloth, FClothingSimulationCollider::ECollisionDataType CollisionDataType)
 			{
 				static const FLinearColor GlobalColor(FColor::Cyan);
 				static const FLinearColor DynamicColor(FColor::Orange);
@@ -1567,6 +1607,18 @@ namespace Chaos
 								DrawMLLevelSet(PDI, CombinedTransform, MaterialRenderProxy, MLLevelSet);
 							}
 							break;
+						case ImplicitObjectType::SkinnedTriangleMesh:
+						{
+							const FSkinnedTriangleMesh& Mesh = Object->GetObjectChecked<FSkinnedTriangleMesh>();
+							const FMaterialRenderProxy* MaterialRenderProxy =
+#if WITH_EDITOR
+								!bWireframe && FMaterials::GetInstance().GetClothMaterialColor() ? FMaterials::GetInstance().GetClothMaterialColor()->GetRenderProxy() : nullptr;
+#else
+								nullptr;
+#endif
+							DrawSkinnedTriangleMesh(PDI, MaterialRenderProxy, Solver, Color, Mesh);
+
+						}
 						default:
 							DrawCoordinateSystem(PDI, Rotation, Position);  // Draw everything else as a coordinate for now
 							break;

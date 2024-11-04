@@ -64,8 +64,6 @@ CHAOS_API FMLLevelSet::FMLLevelSet(TObjectPtr<UNNEModelData> InNNESignedDistance
 FMLLevelSet::FMLLevelSet(FMLLevelSet&& Other)
 	: FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::MLLevelSet)
 	, ActiveBoneNames(MoveTemp(Other.ActiveBoneNames))
-	, SolverActiveBoneIndices(MoveTemp(Other.SolverActiveBoneIndices))
-	, SolverParentBoneIndex(Other.SolverParentBoneIndex)
 	, ActiveBonesRelativeTransforms(MoveTemp(Other.ActiveBonesRelativeTransforms))
 
 	, NNESignedDistanceModel(Other.NNESignedDistanceModel)
@@ -102,9 +100,7 @@ Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometry() const
 	FMLLevelSet* Copy = new FMLLevelSet();
 
 	Copy->ActiveBoneNames = ActiveBoneNames;
-	Copy->SolverActiveBoneIndices = SolverActiveBoneIndices;
 	Copy->ActiveBonesRelativeTransforms = ActiveBonesRelativeTransforms;
-	Copy->SolverParentBoneIndex = SolverParentBoneIndex;
 
 	Copy->NNESignedDistanceModel = NNESignedDistanceModel;
 	Copy->SignedDistanceNeuralInferences = SignedDistanceNeuralInferences;
@@ -138,9 +134,7 @@ Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometryWithScale(const FVec3& Scale)
 	FMLLevelSet* Copy = new FMLLevelSet();
 
 	Copy->ActiveBoneNames = ActiveBoneNames;
-	Copy->SolverActiveBoneIndices = SolverActiveBoneIndices;
 	Copy->ActiveBonesRelativeTransforms = ActiveBonesRelativeTransforms;
-	Copy->SolverParentBoneIndex = SolverParentBoneIndex;
 
 	Copy->NNESignedDistanceModel = NNESignedDistanceModel;
 	Copy->SignedDistanceNeuralInferences = SignedDistanceNeuralInferences;
@@ -755,193 +749,5 @@ void FMLLevelSet::BatchPhiWithNormal(const TConstArrayView<Softs::FPAndInvM> PAn
 		Normal.SafeNormalize(EpsilonForSafeNormalization);
 		NormalsOut[Index] = (Softs::FSolverVec3)Normal;
 	}	
-}
-
-void FMLLevelSet::BatchPhiWithNormalWithGreatestInfluenceBone(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
-	const Softs::FSolverRigidTransform3& SolverToThis, TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals, 
-	TArray<int32>& OutBatchGreatestInfluenceSolverBone, const Chaos::Softs::FSolverReal CollisionThickness, 
-	int32 MLLevelsetThread, int32 BatchBegin, int32 BatchEnd) const
-{	
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMLLevelSet_BatchPhiWithNormal);
-	const uint32 ModelInputShapeSize = 3;  // XYZ coordinates wrt local bounding box
-	const uint32 ModelOutputShapeSize = 1; // At the moment there is a single output (SignedDistance).
-	const Chaos::Softs::FSolverReal MaxPhiValue = 2 * SignedDistanceScaling;
-	const float DeltaForFiniteDifferenceForNormalCalc = SignedDistanceScaling / float(100.0); //delta for finite differencing
-
-	const int32 NumParticles = BatchEnd - BatchBegin;
-	const Softs::FPAndInvM* const PAndInvM = PAndInvMArray.GetData();
-	Softs::FSolverReal* const Phis = OutBatchPhis.GetData();
-	Softs::FSolverVec3* const NormalsOut = OutBatchNormals.GetData();
-	int32* const GreatestInfluenceSolverBones = OutBatchGreatestInfluenceSolverBone.GetData();
-
-	//Query the phi/signed distance values on the cloth
-	TArray<float, TAlignedHeapAllocator<64>> MLInputForPhis;
-	MLInputForPhis.SetNum(NumParticles * ModelInputShapeSize);
-	TArray<float, TAlignedHeapAllocator<64>> MLOutputForPhis;
-
-	TArray<int32> ParticlesInsideTheGridIndexes;
-	ParticlesInsideTheGridIndexes.SetNum(NumParticles);
-	TArray<TArray<float, TAlignedHeapAllocator<64>>> MLWeightsIn;
-	ComputeSignedDistanceNetworkWeightsInput(MLWeightsIn);
-		
-	TArray<FVector3f> TrainingGridVectorsScaled;
-	TrainingGridVectorsScaled.SetNum(3);
-	for (int32 Index = 0; Index < 3; Index++)
-	{
-		TrainingGridVectorsScaled[Index] = TrainingGridUnitAxesXYZ[Index] / TrainingGridAxesLengthsXYZ[Index];
-	}
-
-	int32 InteriorParticlesIndex = 0;
-	for (int32 Index = BatchBegin; Index < BatchEnd; Index++)
-	{
-		OutBatchPhis[Index] = MaxPhiValue;
-
-		if (PAndInvM[Index].InvM == (Softs::FSolverReal)0.)
-		{
-			continue;
-		}
-
-		const FVec3 RigidSpacePosition(SolverToThis.TransformPositionNoScale(PAndInvM[Index].P));
-
-		// only query points inside of the grid
-		if (LocalBoundingBox.Contains(RigidSpacePosition))
-		{
-			const int32 ClosestBoneJointIndex = GetClosestActiveBoneIndex(RigidSpacePosition);
-			const FVector3f LocalGridCornerShift = (FVector3f)ActiveBonesRelativeTransforms[ClosestBoneJointIndex].GetTranslation() - (FVector3f)ActiveBonesReferenceTranslations[ClosestBoneJointIndex];
-			const FVector3f LocalGridCornerShifted = TrainingGridMin + LocalGridCornerShift;
-
-			TVector<FRealSingle, 3> LocationMSShifted = RigidSpacePosition - LocalGridCornerShifted;
-			for (int32 j = 0; j < 3; j++)
-			{
-				MLInputForPhis[InteriorParticlesIndex * ModelInputShapeSize + j] = TrainingGridVectorsScaled[j][0] * LocationMSShifted[0] + TrainingGridVectorsScaled[j][1] * LocationMSShifted[1] + TrainingGridVectorsScaled[j][2] * LocationMSShifted[2];
-			}
-			ParticlesInsideTheGridIndexes[InteriorParticlesIndex] = Index;
-			InteriorParticlesIndex++;
-		}
-		GreatestInfluenceSolverBones[Index] = GetGreatestInfluenceBoneSolverIndex();;
-	}
-
-	MLInputForPhis.SetNum(InteriorParticlesIndex * ModelInputShapeSize);
-	MLOutputForPhis.SetNum(InteriorParticlesIndex * ModelOutputShapeSize);
-	ParticlesInsideTheGridIndexes.SetNum(InteriorParticlesIndex);
-
-	if (SignedDistanceNeuralInferences[MLLevelsetThread].IsValid())
-	{
-		SignedDistanceNeuralInferences[MLLevelsetThread].RunInference(MLInputForPhis, MLOutputForPhis, ModelInputShapeSize, ModelOutputShapeSize, MLWeightsIn);
-	}	
-
-	TArray<int32> NegativePhiValueIndices;
-	NegativePhiValueIndices.SetNumUninitialized(NumParticles);
-
-	// Only Calculate Normals of those particles which are inside of the Body
-	int32 NumberOfNegativePhis = 0;
-	for (int32 IndexML = 0; IndexML < ParticlesInsideTheGridIndexes.Num(); IndexML++)
-	{
-		int32 Index = ParticlesInsideTheGridIndexes[IndexML];
-		Phis[Index] = SignedDistanceScaling * MLOutputForPhis[IndexML * ModelOutputShapeSize];
-		if (Phis[Index] < CollisionThickness)
-		{
-			NegativePhiValueIndices[NumberOfNegativePhis] = Index;
-			NumberOfNegativePhis++;
-		}
-	}
-	NegativePhiValueIndices.SetNum(NumberOfNegativePhis);
-
-	TArray<int32> CorrectZoneIndices;
-	int32 NumberOfCorrectZoneIndices = 0;
-
-	if (bUseIncorrectZoneModel)
-	{
-		TArray<float, TAlignedHeapAllocator<64>> MLInputForIncorrectZone;
-		TArray<float, TAlignedHeapAllocator<64>> MLOutputForIncorrectZone;
-		const int32 ModelOutputShapeSizeForIncorrectZone = 1;
-
-		MLInputForIncorrectZone.SetNumUninitialized(NegativePhiValueIndices.Num() * ModelInputShapeSize);
-		MLOutputForIncorrectZone.SetNumUninitialized(NegativePhiValueIndices.Num() * ModelOutputShapeSizeForIncorrectZone);
-		CorrectZoneIndices.SetNumUninitialized(NegativePhiValueIndices.Num());
-
-		for (int32 NegativePhiIndex = 0; NegativePhiIndex < NegativePhiValueIndices.Num(); NegativePhiIndex++)
-		{
-			int32 Index = NegativePhiValueIndices[NegativePhiIndex];
-			const FVec3 PositionLocal(SolverToThis.TransformPositionNoScale(PAndInvM[Index].P));
-			const int32 ClosestBoneJointIndex = GetClosestActiveBoneIndex(PositionLocal);
-			const FVector3f LocalGridCornerShift = (FVector3f)ActiveBonesRelativeTransforms[ClosestBoneJointIndex].GetTranslation() - (FVector3f)ActiveBonesReferenceTranslations[ClosestBoneJointIndex];
-			const FVector3f LocalGridCornerShifted = TrainingGridMin + LocalGridCornerShift;
-
-			TVector<FRealSingle, 3> LocationMSShifted = PositionLocal - LocalGridCornerShifted;
-			for (int32 j = 0; j < 3; j++)
-			{
-				MLInputForIncorrectZone[NegativePhiIndex * ModelInputShapeSize + j] = TrainingGridVectorsScaled[j][0] * LocationMSShifted[0] + TrainingGridVectorsScaled[j][1] * LocationMSShifted[1] + TrainingGridVectorsScaled[j][2] * LocationMSShifted[2];
-			}
-		}
-		TArray<TArray<float, TAlignedHeapAllocator<64>>> NetworkWeightsInputForIncorrectZone;
-		ComputeIncorrectZoneNetworkWeightsInput(NetworkWeightsInputForIncorrectZone);
-		IncorrectZoneNeuralInferences[MLLevelsetThread].RunInference(MLInputForIncorrectZone, MLOutputForIncorrectZone, ModelInputShapeSize, ModelOutputShapeSizeForIncorrectZone, NetworkWeightsInputForIncorrectZone);
-		
-		for (int32 NegativePhiIndex = 0; NegativePhiIndex < NegativePhiValueIndices.Num(); NegativePhiIndex++)
-		{
-			int32 Index = NegativePhiValueIndices[NegativePhiIndex];
-			if (MLOutputForIncorrectZone[NegativePhiIndex] > 0)
-			{
-				CorrectZoneIndices[NumberOfCorrectZoneIndices] = Index;
-				NumberOfCorrectZoneIndices++;
-			}
-			else
-			{
-				Phis[Index] = MaxPhiValue;
-			}
-		}
-		CorrectZoneIndices.SetNum(NumberOfCorrectZoneIndices);
-	}
-	else
-	{
-		CorrectZoneIndices = MoveTemp(NegativePhiValueIndices);
-	}
-	
-	TArray<float, TAlignedHeapAllocator<64>> MLInputForNormals;
-	MLInputForNormals.SetNum(CorrectZoneIndices.Num() * ModelInputShapeSize * ModelInputShapeSize);
-	TArray<float, TAlignedHeapAllocator<64>> MLOutputForNormals;
-	MLOutputForNormals.SetNum(CorrectZoneIndices.Num() * ModelInputShapeSize * ModelOutputShapeSize);
-	
-	for (int32 CorrectZoneIndex = 0; CorrectZoneIndex < CorrectZoneIndices.Num(); CorrectZoneIndex++)
-	{
-		int32 Index = CorrectZoneIndices[CorrectZoneIndex];
-
-		const FVec3 RigidSpacePosition(SolverToThis.TransformPositionNoScale(PAndInvM[Index].P));
-		const int32 ClosestBoneJointIndex = GetClosestActiveBoneIndex(RigidSpacePosition);
-		const FVector3f LocalGridCornerShift = (FVector3f)ActiveBonesRelativeTransforms[ClosestBoneJointIndex].GetTranslation() - (FVector3f)ActiveBonesReferenceTranslations[ClosestBoneJointIndex];
-		const FVector3f LocalGridCornerShifted = TrainingGridMin + LocalGridCornerShift;
-		TVector<FRealSingle, 3> LocationMSShifted = RigidSpacePosition - LocalGridCornerShifted;
-
-		for (uint32 NormalDirectionIndex = 0; NormalDirectionIndex < 3; NormalDirectionIndex++)
-		{
-			for (uint32 i = 0; i < ModelInputShapeSize; i++)
-			{
-				MLInputForNormals[CorrectZoneIndex * ModelInputShapeSize * ModelInputShapeSize + NormalDirectionIndex * ModelInputShapeSize + i] =
-					TrainingGridUnitAxesXYZ[i].Dot(LocationMSShifted) / TrainingGridAxesLengthsXYZ[i];
-				MLInputForNormals[CorrectZoneIndex * ModelInputShapeSize * ModelInputShapeSize + NormalDirectionIndex * ModelInputShapeSize + i] +=
-					DeltaForFiniteDifferenceForNormalCalc * float(TrainingGridUnitAxesXYZ[i][NormalDirectionIndex]) / TrainingGridAxesLengthsXYZ[i];
-			}
-		}
-	}
-
-	if (SignedDistanceNeuralInferences[MLLevelsetThread].IsValid())
-	{
-		SignedDistanceNeuralInferences[MLLevelsetThread].RunInference(MLInputForNormals, MLOutputForNormals, ModelInputShapeSize, ModelOutputShapeSize, MLWeightsIn);
-	}
-
-	for (int32 CorrectZoneIndex = 0; CorrectZoneIndex < CorrectZoneIndices.Num(); CorrectZoneIndex++)
-	{
-		int32 Index = CorrectZoneIndices[CorrectZoneIndex];
-		FVec3 Normal;
-		for (int32 i = 0; i < 3; i++)
-		{
-			Normal[i] = (SignedDistanceScaling * MLOutputForNormals[CorrectZoneIndex * ModelInputShapeSize * ModelOutputShapeSize + ModelOutputShapeSize * i] - Phis[Index]) / DeltaForFiniteDifferenceForNormalCalc;
-		}
-
-		constexpr FReal EpsilonForSafeNormalization = 1.0e-8;
-		Normal.SafeNormalize(EpsilonForSafeNormalization);
-		NormalsOut[Index] = (Softs::FSolverVec3)Normal;
-	}
 }
 }

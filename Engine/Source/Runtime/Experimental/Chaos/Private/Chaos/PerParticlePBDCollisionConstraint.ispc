@@ -28,8 +28,6 @@ enum ImplicitObjectType
 	TaperedCapsule,
 	MLLevelSet,
 	SkinnedTriangleMesh,
-	WeightedLatticeBone,
-	MLLevelSetBone,
 	WeightedLatticeLevelSetType = 38, //== LevelSet | IsWeightedLattice (cannot use expressions like this in ISPC)
 
 
@@ -206,6 +204,24 @@ export uniform int32 ExportHack_PerParticlePBDCollisionConstraintStructs(
 )
 {
 	return 0;
+}
+
+static inline uniform bool IsComplexBatchCollider(const uniform uint8 CollisionType)
+{
+	return CollisionType == WeightedLatticeLevelSetType || CollisionType == MLLevelSet;
+}
+
+static inline uniform bool IsSimpleCollider(const uniform uint8 CollisionType)
+{
+	if(IsComplexBatchCollider(CollisionType))
+	{
+		return false;
+	}
+	if(CollisionType == SkinnedTriangleMesh)
+	{
+		return false;
+	}
+	return true;
 }
 
 static inline FReal SafeNormalize(FVector &Direction)
@@ -586,11 +602,92 @@ static inline void PhiWithNormalConvex(const uniform uint8 *uniform TypedObjectP
 	}
 }
 
-extern "C" unmasked void GetPhiWithNormal(const uniform uint8 *uniform CollisionParticles, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
-extern "C" unmasked void GetPhiWithNormalAndVelocityBone(const uniform uint8 *uniform CollisionParticles, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, uniform int *uniform VelocityBone, const uniform int i, const uniform float Thickness, const uniform int ProgramCount, const uniform int Mask);
-extern "C" unmasked void GetPhiWithNormalCollisionParticleRange(const uniform uint8 *uniform CollisionParticlesRange, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
-extern "C" unmasked void GetPhiWithNormalAndVelocityBoneCollisionParticleRange(const uniform uint8 *uniform CollisionParticlesRange, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, uniform int *uniform VelocityBone, const uniform int i, const uniform float Thickness, const uniform int ProgramCount, const uniform int Mask);
+static inline bool GetSimplePhiWithNormal(const FVector3f& PhiWithNormalInputFloat, const uniform uint8 Type, const uniform uint8 *uniform Ptr, const uniform uint8 *uniform TypedPtr, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin, float& Phi, FVector3f& Normal)
+{
+	switch(Type)
+	{
+	case Sphere:
+		{
+			FVector NormalReal;
+			FReal PhiReal;
+			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
 
+			const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
+			PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
+			Phi = (varying float)PhiReal;
+			Normal = ConvertVector3NativeTo3f(NormalReal);
+			return true;
+		}
+	case Capsule:
+		{
+			FVector NormalReal;
+			FReal PhiReal;
+			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
+
+			const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
+			PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
+			Phi = (varying float)PhiReal;
+			Normal = ConvertVector3NativeTo3f(NormalReal);
+			return true;
+		}
+	case Union:
+		{
+			FVector NormalReal;
+			FReal PhiReal;
+			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
+
+			PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
+			Phi = (varying float)PhiReal;
+			Normal = ConvertVector3NativeTo3f(NormalReal);
+			return true;
+		}
+	case TaperedCapsule:
+		{
+			FVector NormalReal;
+			FReal PhiReal;
+			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
+			PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
+			Phi = (varying float)PhiReal;
+			Normal = ConvertVector3NativeTo3f(NormalReal);
+			return true;
+		}
+	case Convex:
+		{
+			PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
+			return true;
+		}
+	default:
+		return false;
+	}
+	return false;
+}
+
+template<typename ColliderVecType>
+static inline void ApplyFriction(FVector3f& P, const FVector3f& X, const FVector3f& NormalWorld, const float MaxFrictionCorrection, const uniform float Dt, const ColliderVecType& CollisionX, const ColliderVecType& CollisionV, const ColliderVecType& CollisionW, FVector3f& ColliderVelocityAtPoint)
+{
+	const FVector3f VectorToPoint = P - CollisionX;
+	ColliderVelocityAtPoint = CollisionV + VectorCross(CollisionW, VectorToPoint);
+
+	const FVector3f RelativeDisplacement = (P - X) - ColliderVelocityAtPoint * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
+	const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
+	const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
+	const float PositionCorrection = min(MaxFrictionCorrection, RelativeDisplacementTangentLength);
+	const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
+	P = P - (CorrectionRatio * RelativeDisplacementTangent);
+}
+
+template<typename ColliderVecType>
+static inline void ApplyFriction(FVector3f& P, const FVector3f& X, const FVector3f& NormalWorld, const float MaxFrictionCorrection, const uniform float Dt, const ColliderVecType& CollisionX, const ColliderVecType& CollisionV, const ColliderVecType& CollisionW)
+{
+	FVector3f ColliderVelocityAtPoint;
+	ApplyFriction(P, X, NormalWorld, MaxFrictionCorrection, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
+}
+
+extern "C" unmasked void GetPhiWithNormal(const uniform uint8 *uniform CollisionParticles, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
+extern "C" unmasked void GetPhiWithNormalCollisionParticleRange(const uniform uint8 *uniform CollisionParticlesRange, const uniform float *uniform V, uniform float *uniform Normal, uniform float *uniform Phi, const uniform int i, const uniform int ProgramCount, const uniform int Mask);
+
+
+// Legacy cloth with friction
 export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPandInvM[],
 													const uniform FVector3f ParticlesX[],
 													const uniform FVector3f CollisionV[],
@@ -654,9 +751,6 @@ export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPan
 			const FVector3f TranslatedVec = P - CollisionX[i];
 			const FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-			FVector NormalReal;
-			FReal PhiReal;
 			FVector3f Normal;
 			float Phi;
 
@@ -665,85 +759,14 @@ export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPan
 			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
 			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
 
-			int32 VelocityBone = i;
-			switch(Type)
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
 			{
-			case Sphere:
+				uniform int IMMask;
+				if(IM != 0)
 				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
+					IMMask = lanemask();
 				}
-			case Capsule:
-				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Union:
-				{
-					PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case TaperedCapsule:
-				{
-					PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Convex:
-				{
-					PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
-					break;
-				}
-			case WeightedLatticeBone:
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			case WeightedLatticeLevelSetType:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
-					GetPhiWithNormalAndVelocityBone(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, (uniform int *uniform)&VelocityBone, i, PerGroupThickness, programCount, IMMask);
-					break;
-				}
-			case MLLevelSetBone:
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			case MLLevelSet:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
-					GetPhiWithNormalAndVelocityBone(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, (uniform int *uniform)&VelocityBone, i, PerGroupThickness, programCount, IMMask);
-					break;
-				}
-			default:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
-
-					GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-					break;
-				}
+				GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
 			}
 
 			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
@@ -752,180 +775,9 @@ export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPan
 				// TransformVector. Scale is 1 so that part can be removed.
 				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
 				P = P + (Penetration * NormalWorld);
-				if(Type == WeightedLatticeLevelSetType)
-				{
-					#pragma ignore warning(perf)
-					const FVector3f CollisionXVal = CollisionX[VelocityBone];
-					const FVector3f VectorToPoint = P - CollisionXVal;
-					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-					
-					#pragma ignore warning(perf)
-					const FVector3f CollisionVVal = CollisionV[VelocityBone];
-					#pragma ignore warning(perf)
-					const FVector3f CollisionWVal = CollisionW[VelocityBone];
-					const FVector3f RelativeDisplacement = (P - X) - (CollisionVVal + VectorCross(CollisionWVal, VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-					const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-					const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-
-					const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-					const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-					P = P - (CorrectionRatio * RelativeDisplacementTangent);
 				
-				}
-				else
-				{
-					const FVector3f VectorToPoint = P - CollisionX[i];
-					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-
-					const FVector3f RelativeDisplacement = (P - X) - (CollisionV[i] + VectorCross(CollisionW[i], VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-					const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-					const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-
-					const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-					const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-					P = P - (CorrectionRatio * RelativeDisplacementTangent);
-				}
-			}
-		}
-
-		if(IM != 0)
-		{
-			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
-		}
-	}
-}
-
-export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f ParticlesPandInvM[],
-													const uniform FVector3f ParticlesX[],
-													const uniform FVector3f CollisionV[],
-													const uniform FVector3f CollisionX[],
-													const uniform FVector3f CollisionW[],
-													const uniform FVector4f CollisionR[],
-													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
-													const uniform uint8 *uniform CollisionParticlesRange,
-													const uniform uint8 *uniform Geometry,
-													const uniform int SizeofFImplicitObject,
-													const uniform int OffsetofGeometryType,
-													const uniform int OffsetOfMargin,
-													const uniform float Dt,
-													const uniform int InnerCollisionCount,
-													const uniform int OuterParticleBatchBegin,
-													const uniform int OuterParticleBatchEnd)
-{
-	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
-	{
-		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
-		varying FVector3f P;
-		varying float IM;
-		UnzipPandInvM(PandInvM, P, IM);
-
-		if(all(IM == 0))
-		{
-			continue;
-		}
-
-		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
-		{
-
-			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
-			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
-			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
-			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
-
-			if(Type == WeightedLatticeBone || Type == WeightedLatticeLevelSetType || Type == MLLevelSet || Type == MLLevelSetBone)
-			{
-				continue;
-			}
-
-			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
-			const FVector3f TranslatedVec = P - CollisionX[i];
-			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
-			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-			FVector NormalReal;
-			FReal PhiReal;
-			FVector3f Normal;
-			float Phi;
-
-			switch(Type)
-			{
-			case Sphere:
-				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Capsule:
-				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Union:
-				{
-					PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case TaperedCapsule:
-				{
-					PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Convex:
-				{
-					PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
-					break;
-				}
-			case WeightedLatticeBone:
-			case WeightedLatticeLevelSetType: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			case MLLevelSet:
-			case MLLevelSetBone: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			default:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
-
-					GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-					break;
-				}
-			}
-
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
-			if(Penetration > 0.0f)
-			{
-				// TransformVector. Scale is 1 so that part can be removed.
-				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
-				P = P + (Penetration * NormalWorld);
-				const FVector3f VectorToPoint = P - CollisionX[i];
 				const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-
-				const FVector3f RelativeDisplacement = (P - X) - (CollisionV[i] + VectorCross(CollisionW[i], VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-				const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-				const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-
-				const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-				const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-				P = P - (CorrectionRatio * RelativeDisplacementTangent);
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
 			}
 		}
 
@@ -936,65 +788,7 @@ export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f 
 	}
 }
 
-export void ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(uniform FVector4f ParticlesPandInvM[],
-													const uniform FVector3f ParticlesX[],
-													const uniform int CollisionIndex,
-													const uniform float BatchPhis[],
-													const uniform FVector3f BatchNormals[],
-													const uniform int BatchVelocityBones[],
-													const uniform FVector3f CollisionV[],
-													const uniform FVector3f CollisionX[],
-													const uniform FVector3f CollisionW[],
-													const uniform FVector4f& CollisionR,
-													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
-													const uniform float Dt,
-													const uniform int InnerCollisionCount,
-													const uniform int OuterParticleBatchBegin,
-													const uniform int OuterParticleBatchEnd)
-{
-	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
-	{
-		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
-		varying FVector3f P;
-		varying float IM;
-		UnzipPandInvM(PandInvM, P, IM);
-
-		const float Phi = BatchPhis[Index];
-
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
-		if(IM != 0 && Penetration > 0.0f)
-		{
-			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
-
-			// TransformVector. Scale is 1 so that part can be removed.
-			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
-			P = P + (Penetration * NormalWorld);
-
-			const int VelocityBone = BatchVelocityBones[Index] >= 0 && BatchVelocityBones[Index] < InnerCollisionCount ? BatchVelocityBones[Index] : CollisionIndex;
-
-			#pragma ignore warning(perf)
-			const FVector3f CollisionXVal = CollisionX[VelocityBone];
-			const FVector3f VectorToPoint = P - CollisionXVal;
-			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-					
-			#pragma ignore warning(perf)
-			const FVector3f CollisionVVal = CollisionV[VelocityBone];
-			#pragma ignore warning(perf)
-			const FVector3f CollisionWVal = CollisionW[VelocityBone];
-			const FVector3f RelativeDisplacement = (P - X) - (CollisionVVal + VectorCross(CollisionWVal, VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-			const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-			const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-
-			const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-			const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-			P = P - (CorrectionRatio * RelativeDisplacementTangent);
-			
-			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
-		}
-	}
-}
-
+// Legacy cloth no friction
 export void ApplyPerParticleCollisionNoFriction(uniform FVector4f ParticlesPandInvM[],
 												const uniform FVector3f ParticlesX[],
 												const uniform FVector3f CollisionV[],
@@ -1057,9 +851,6 @@ export void ApplyPerParticleCollisionNoFriction(uniform FVector4f ParticlesPandI
 			const FVector3f TranslatedVec = P - CollisionX[i];
 			const FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-			FVector NormalReal;
-			FReal PhiReal;
 			FVector3f Normal;
 			float Phi;
 
@@ -1067,60 +858,16 @@ export void ApplyPerParticleCollisionNoFriction(uniform FVector4f ParticlesPandI
 			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
 			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
 			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
-
-			switch(Type)
+			
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
 			{
-			case Sphere:
+				uniform int IMMask;
+				if(IM != 0)
 				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
+					IMMask = lanemask();
 				}
-			case Capsule:
-				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Union:
-				{
-					PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case TaperedCapsule:
-				{
-					PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Convex:
-				{
-					PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
-					break;
-				}
-			case WeightedLatticeBone:
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			default:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
 
-					GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-					break;
-				}
+				GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
 			}
 
 			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
@@ -1139,11 +886,429 @@ export void ApplyPerParticleCollisionNoFriction(uniform FVector4f ParticlesPandI
 	}
 }
 
-export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f ParticlesPandInvM[],
+export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f ParticlesPandInvM[],
+													const uniform FVector3f ParticlesX[],
+													const uniform FVector3f CollisionV[],
+													const uniform FVector3f CollisionX[],
+													const uniform FVector3f CollisionW[],
+													const uniform FVector4f CollisionR[],
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform uint8 *uniform CollisionParticlesRange,
+													const uniform uint8 *uniform Geometry,
+													const uniform int SizeofFImplicitObject,
+													const uniform int OffsetofGeometryType,
+													const uniform int OffsetOfMargin,
+													const uniform float Dt,
+													const uniform int InnerCollisionCount,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+		{
+			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+			if(!IsSimpleCollider(Type))
+			{
+				continue;
+			}
+
+			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+			const FVector3f TranslatedVec = P - CollisionX[i];
+			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+			FVector3f Normal;
+			float Phi;
+			
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			{
+				uniform int IMMask;
+				if(IM != 0)
+				{
+					IMMask = lanemask();
+				}
+
+				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+			}
+
+			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+			if(Penetration > 0.0f)
+			{
+				// TransformVector. Scale is 1 so that part can be removed.
+				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
+				P = P + (Penetration * NormalWorld);
+
+				const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i]);
+			}
+		}
+
+		if(IM != 0)
+		{
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstraints(uniform FVector4f ParticlesPandInvM[],
+													uniform bool HasPlanarData[],
+													uniform FVector3f PlanarDataPositions[],
+													uniform FVector3f PlanarDataNormals[],
+													uniform FVector3f PlanarDataVelocities[],
+													const uniform FVector3f ParticlesX[],
+													const uniform FVector3f CollisionV[],
+													const uniform FVector3f CollisionX[],
+													const uniform FVector3f CollisionW[],
+													const uniform FVector4f CollisionR[],
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform uint8 *uniform CollisionParticlesRange,
+													const uniform uint8 *uniform Geometry,
+													const uniform int SizeofFImplicitObject,
+													const uniform int OffsetofGeometryType,
+													const uniform int OffsetOfMargin,
+													const uniform float Dt,
+													const uniform int InnerCollisionCount,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		varying bool bHasPlanarData = false;
+		varying FVector3f PlanarP;
+		varying FVector3f PlanarN;
+		varying FVector3f PlanarV;
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+		{
+			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+			if(!IsSimpleCollider(Type))
+			{
+				continue;
+			}
+
+			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+			const FVector3f TranslatedVec = P - CollisionX[i];
+			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+			FVector3f Normal;
+			float Phi;
+			
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			{
+				uniform int IMMask;
+				if(IM != 0)
+				{
+					IMMask = lanemask();
+				}
+
+				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+			}
+
+			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+			if(Penetration > 0.0f)
+			{
+				// TransformVector. Scale is 1 so that part can be removed.
+				PlanarN = VectorQuaternionRotateVector(CollisionR[i], Normal);
+				P = P + (Penetration * PlanarN);
+
+				bHasPlanarData = true;
+				PlanarP = P;
+				const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+				ApplyFriction(P, X, PlanarN, Penetration * PerGroupFriction, Dt, CollisionX[i], CollisionV[i], CollisionW[i], PlanarV);
+			}
+		}
+
+		if(IM != 0)
+		{
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+
+			if(bHasPlanarData)
+			{
+				HasPlanarData[Index] = true;
+				VectorStore(&PlanarDataPositions[extract(Index,0)], PlanarP);
+				VectorStore(&PlanarDataNormals[extract(Index,0)], PlanarN);
+				VectorStore(&PlanarDataVelocities[extract(Index,0)], PlanarV);
+			}
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionFastFriction(uniform FVector4f ParticlesPandInvM[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform FVector3f& CollisionV,
+													const uniform FVector3f& CollisionX,
+													const uniform FVector3f& CollisionW,
+													const uniform FVector4f& CollisionR,
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform float Dt,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+				
+			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+			ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX, CollisionV, CollisionW);
+			
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBones(uniform FVector4f ParticlesPandInvM[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform int BatchVelocityBones[],
+													const uniform FVector3f& CollisionV,
+													const uniform FVector3f& CollisionX,
+													const uniform FVector3f& CollisionW,
+													const uniform FVector4f& CollisionR,
+													const uniform int MappedBoneIndices[],
+													const uniform int NumMappedBones,
+													const uniform FVector3f ColliderBoneV[],
+													const uniform FVector3f ColliderBoneX[],
+													const uniform FVector3f ColliderBoneW[],
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform float Dt,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+				
+			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+
+			const int32 VelocityBone = BatchVelocityBones[Index];
+			if(VelocityBone >= 0 && VelocityBone < NumMappedBones)
+			{				
+				#pragma ignore warning(perf)
+				const int32 MappedIndex = MappedBoneIndices[VelocityBone];
+				
+				const FVector3f ColliderV = VectorGather(&ColliderBoneV[MappedIndex]);
+				const FVector3f ColliderX = VectorGather(&ColliderBoneX[MappedIndex]);
+				const FVector3f ColliderW = VectorGather(&ColliderBoneW[MappedIndex]);
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, ColliderX, ColliderV, ColliderW);
+			}
+			else
+			{
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX, CollisionV, CollisionW);
+			}
+			
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionFastFrictionAndGeneratePlanarConstraints(uniform FVector4f ParticlesPandInvM[],
+													uniform bool HasPlanarData[],
+													uniform FVector3f PlanarDataPositions[],
+													uniform FVector3f PlanarDataNormals[],
+													uniform FVector3f PlanarDataVelocities[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform FVector3f& CollisionV,
+													const uniform FVector3f& CollisionX,
+													const uniform FVector3f& CollisionW,
+													const uniform FVector4f& CollisionR,
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform float Dt,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+			
+			HasPlanarData[Index] = true;
+			VectorStore(&PlanarDataPositions[extract(Index,0)], P);
+			VectorStore(&PlanarDataNormals[extract(Index,0)], NormalWorld);
+
+			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+			FVector3f SurfaceVelocity;
+			ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX, CollisionV, CollisionW, SurfaceVelocity);
+
+			VectorStore(&PlanarDataVelocities[extract(Index,0)], SurfaceVelocity);
+			
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBonesAndGeneratePlanarConstraints(uniform FVector4f ParticlesPandInvM[],
+													uniform bool HasPlanarData[],
+													uniform FVector3f PlanarDataPositions[],
+													uniform FVector3f PlanarDataNormals[],
+													uniform FVector3f PlanarDataVelocities[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform int BatchVelocityBones[],
+													const uniform FVector3f& CollisionV,
+													const uniform FVector3f& CollisionX,
+													const uniform FVector3f& CollisionW,
+													const uniform FVector4f& CollisionR,
+													const uniform int MappedBoneIndices[],
+													const uniform int NumMappedBones,
+													const uniform FVector3f ColliderBoneV[],
+													const uniform FVector3f ColliderBoneX[],
+													const uniform FVector3f ColliderBoneW[],
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform float Dt,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+			
+			HasPlanarData[Index] = true;
+			VectorStore(&PlanarDataPositions[extract(Index,0)], P);
+			VectorStore(&PlanarDataNormals[extract(Index,0)], NormalWorld);
+
+			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+			FVector3f SurfaceVelocity;
+			const int32 VelocityBone = BatchVelocityBones[Index];
+			if(VelocityBone >= 0 && VelocityBone < NumMappedBones)
+			{				
+				#pragma ignore warning(perf)
+				const int32 MappedIndex = MappedBoneIndices[VelocityBone];
+				
+				const FVector3f ColliderV = VectorGather(&ColliderBoneV[MappedIndex]);
+				const FVector3f ColliderX = VectorGather(&ColliderBoneX[MappedIndex]);
+				const FVector3f ColliderW = VectorGather(&ColliderBoneW[MappedIndex]);
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, ColliderX, ColliderV, ColliderW, SurfaceVelocity);
+			}
+			else
+			{
+				ApplyFriction(P, X, NormalWorld, Penetration * PerGroupFriction, Dt, CollisionX, CollisionV, CollisionW, SurfaceVelocity);
+			}
+
+			VectorStore(&PlanarDataVelocities[extract(Index,0)], SurfaceVelocity);
+			
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f ParticlesPandInvM[],
 												const uniform FVector3f ParticlesX[],
-												const uniform FVector3f CollisionV[],
 												const uniform FVector3f CollisionX[],
-												const uniform FVector3f CollisionW[],
 												const uniform FVector4f CollisionR[],
 												const uniform float PerGroupThickness,
 												const uniform uint8 *uniform CollisionParticlesRange,
@@ -1151,7 +1316,6 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 												const uniform int SizeofFImplicitObject,
 												const uniform int OffsetofGeometryType,
 												const uniform int OffsetOfMargin,
-												const uniform float Dt,
 												const uniform int InnerCollisionCount,
 												const uniform int OuterParticleBatchBegin,
 												const uniform int OuterParticleBatchEnd)
@@ -1176,82 +1340,27 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
 			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
 
-			if(Type == WeightedLatticeBone || Type == WeightedLatticeLevelSetType || Type == MLLevelSet || Type == MLLevelSetBone)
+			if(!IsSimpleCollider(Type))
 			{
 				continue;
 			}
 
 			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
 			const FVector3f TranslatedVec = P - CollisionX[i];
-			const FVector4f InverseR = QuatInverse(CollisionR[i]);
+			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-			FVector NormalReal;
-			FReal PhiReal;
 			FVector3f Normal;
 			float Phi;
-
-
-			switch(Type)
+			
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
 			{
-			case Sphere:
+				uniform int IMMask;
+				if(IM != 0)
 				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
+					IMMask = lanemask();
 				}
-			case Capsule:
-				{
-					const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-					PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Union:
-				{
-					PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case TaperedCapsule:
-				{
-					PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
-					Phi = (varying float)PhiReal;
-					Normal = ConvertVector3NativeTo3f(NormalReal);
-					break;
-				}
-			case Convex:
-				{
-					PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
-					break;
-				}
-			case WeightedLatticeBone:
-			case WeightedLatticeLevelSetType: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			case MLLevelSet:
-			case MLLevelSetBone: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
-				{
-					Phi = PerGroupThickness + 10;
-					break;
-				}
-			default:
-				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
 
-					GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-					break;
-				}
+				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
 			}
 
 			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
@@ -1270,12 +1379,20 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 	}
 }
 
-export void ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(uniform FVector4f ParticlesPandInvM[],
-												const uniform float BatchPhis[],
-												const uniform FVector3f BatchNormals[],
-												const uniform FVector4f& CollisionR,
+export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraints(uniform FVector4f ParticlesPandInvM[],
+												uniform bool HasPlanarData[],
+												uniform FVector3f PlanarDataPositions[],
+												uniform FVector3f PlanarDataNormals[],
+												const uniform FVector3f ParticlesX[],
+												const uniform FVector3f CollisionX[],
+												const uniform FVector4f CollisionR[],
 												const uniform float PerGroupThickness,
-												const uniform float Dt,
+												const uniform uint8 *uniform CollisionParticlesRange,
+												const uniform uint8 *uniform Geometry,
+												const uniform int SizeofFImplicitObject,
+												const uniform int OffsetofGeometryType,
+												const uniform int OffsetOfMargin,
+												const uniform int InnerCollisionCount,
 												const uniform int OuterParticleBatchBegin,
 												const uniform int OuterParticleBatchEnd)
 {
@@ -1287,6 +1404,92 @@ export void ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(uniform FVect
 		varying float IM;
 		UnzipPandInvM(PandInvM, P, IM);
 
+		varying bool bHasPlanarData = false;
+		varying FVector3f PlanarP;
+		varying FVector3f PlanarN;
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
+		{
+			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+			if(!IsSimpleCollider(Type))
+			{
+				continue;
+			}
+
+			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
+			const FVector3f TranslatedVec = P - CollisionX[i];
+			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
+			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
+			FVector3f Normal;
+			float Phi;
+			
+			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			{
+				uniform int IMMask;
+				if(IM != 0)
+				{
+					IMMask = lanemask();
+				}
+
+				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+			}
+
+			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+			if(Penetration > 0.0f)
+			{
+				// TransformVector. Scale is 1 so that part can be removed.
+				PlanarN = VectorQuaternionRotateVector(CollisionR[i], Normal);
+				P = P + (Penetration * PlanarN);
+
+				bHasPlanarData = true;
+				PlanarP = P;
+			}
+		}
+
+		if(IM != 0)
+		{
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+
+			if(bHasPlanarData)
+			{
+				HasPlanarData[Index] = true;
+				VectorStore(&PlanarDataPositions[extract(Index,0)], PlanarP);
+				VectorStore(&PlanarDataNormals[extract(Index,0)], PlanarN);
+			}
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionNoFriction(uniform FVector4f ParticlesPandInvM[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform FVector4f& CollisionR,
+													const uniform float PerGroupThickness,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
 		const float Phi = BatchPhis[Index];
 
 		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
@@ -1297,6 +1500,51 @@ export void ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(uniform FVect
 			// TransformVector. Scale is 1 so that part can be removed.
 			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
 			P = P + (Penetration * NormalWorld);
+			
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleBatchCollisionNoFrictionAndGeneratePlanarConstraints(uniform FVector4f ParticlesPandInvM[],
+													uniform bool HasPlanarData[],
+													uniform FVector3f PlanarDataPositions[],
+													uniform FVector3f PlanarDataNormals[],
+													const uniform FVector3f ParticlesX[],
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform FVector4f& CollisionR,
+													const uniform float PerGroupThickness,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		if(all(IM == 0))
+		{
+			continue;
+		}
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+			
+			HasPlanarData[Index] = true;
+			VectorStore(&PlanarDataPositions[extract(Index,0)], P);
+			VectorStore(&PlanarDataNormals[extract(Index,0)], NormalWorld);
+			
 			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 		}
 	}

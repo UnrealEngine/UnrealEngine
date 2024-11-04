@@ -6,12 +6,6 @@
 
 namespace Chaos::Softs {
 
-bool bPostTimestepCollisionUpdate = false;
-#if !UE_BUILD_SHIPPING
-static FAutoConsoleVariableRef CVarClothbPostTimestepCollisionUpdate(TEXT("p.Chaos.Cloth.PostTimestepCollisionUpdate"), bPostTimestepCollisionUpdate, TEXT("Do collision update at the end of the timestep instead of the beginning [def: false]"));
-
-#endif
-
 namespace Private
 {
 namespace EvolutionSolverDefault
@@ -225,7 +219,7 @@ int32 FEvolution::AddSoftBody(uint32 GroupId, int32 NumParticles, bool bEnable)
 	else
 	{
 		SoftBodyId = SoftBodies.AddSoftBody();
-		SoftBodies.ParticleRanges[SoftBodyId] = FSolverParticlesRange::AddParticleRange(Particles, NumParticles);
+		SoftBodies.ParticleRanges[SoftBodyId] = FSolverParticlesRange::AddParticleRange(Particles, NumParticles, SoftBodyId);
 	}
 
 	Groups.SoftBodies[GroupId].Emplace(SoftBodyId);
@@ -328,7 +322,7 @@ int32 FEvolution::AddCollisionParticleRange(uint32 GroupId, int32 NumParticles, 
 	else
 	{
 		CollisionRangeId = CollisionRanges.AddRange();
-		CollisionRanges.ParticleRanges[CollisionRangeId] = FSolverCollisionParticlesRange::AddParticleRange(CollisionParticles, NumParticles);
+		CollisionRanges.ParticleRanges[CollisionRangeId] = FSolverCollisionParticlesRange::AddParticleRange(CollisionParticles, NumParticles, CollisionRangeId);
 	}
 
 	// Set properties
@@ -420,7 +414,20 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal);
 
+	FEvolutionGroupContext& Context = Groups.SolverContexts[GroupId];
+	Context.Reset();
+
 	TArray<FSolverCollisionParticlesRange> ActiveCollisionRanges = GetActiveCollisionParticles(GroupId);
+	{
+		// Collision kinematic update
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_CollisionKinematicUpdate);
+		check(CollisionKinematicUpdate);
+		for (FSolverCollisionParticlesRange& ActiveRange : ActiveCollisionRanges)
+		{
+			CollisionKinematicUpdate(ActiveRange, Dt, Time);
+		}
+	}
+
 	// Right now, typically groups only have one active softbody in them, so don't parallelize softbodies
 	for (const int32 SoftBodyId : Groups.ActiveSoftBodies[GroupId])
 	{
@@ -435,6 +442,8 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 			(NumPBDIterations > 0 ? ESolverMode::PBD : ESolverMode::None) |
 			(bDoNewtonUpdate ? ESolverMode::ForceBased : ESolverMode::None);
 		check(SolverMode != ESolverMode::None);
+
+		Context.Init(SolverMode, Dt, NumPBDIterations, bDoNewtonUpdate ? NumNewtonIterations : 0);
 
 		// PreSubstepParallelInits + LocalDamping
 		const bool bDoLocalDamping = SoftBodies.LocalDampings[SoftBodyId] > (FSolverReal)0.;
@@ -465,15 +474,6 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 			check(KinematicUpdate);
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_KinematicUpdates);
 			KinematicUpdate(SoftBodies.ParticleRanges[SoftBodyId], Dt, Time);
-		}
-		{
-			// Collision kinematic update
-			TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_CollisionKinematicUpdate);
-			check(CollisionKinematicUpdate);
-			for (FSolverCollisionParticlesRange& ActiveRange : ActiveCollisionRanges)
-			{
-				CollisionKinematicUpdate(ActiveRange, Dt, Time);
-			}
 		}
 
 		// PBD initial guess
@@ -516,19 +516,6 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 		}
 
 		{
-			if (bDoCollisionPerTimestep && !bPostTimestepCollisionUpdate)		
-			{	
-				// Presubstep Collision Rules
-				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PreSubstepCollisionRules);
-				TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
-				for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
-				{
-					ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
-				}		
-			}
-		}
-
-		{
 			// Parallel Inits
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PostInitialGuessParallelInits);
 			TConstArrayView<ParallelInitFunc> ConstraintParallelInits(SoftBodies.PostInitialGuessParallelInits[SoftBodyId]);
@@ -552,21 +539,19 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 			{
 				// Iteration loop
 				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_IterationLoop);
-				for (int32 i = 0; i < NumPBDIterations; ++i)
+				for (Context.CurrentPBDIteration = 0; Context.CurrentPBDIteration < NumPBDIterations; ++Context.CurrentPBDIteration)
 				{
+
 					TConstArrayView<PBDConstraintRuleFunc> PerIterationConstraintRules(SoftBodies.PerIterationPBDConstraintRules[SoftBodyId]);
 					for (const PBDConstraintRuleFunc& ConstraintRule : PerIterationConstraintRules)
 					{
 						ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt);
 					}
 
-					if (!bDoCollisionPerTimestep)
+					TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
+					for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
 					{
-						TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
-						for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
-						{
-							ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
-						}
+						ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
 					}
 
 					TConstArrayView<PBDConstraintRuleFunc> PerIterationPostCollisionsConstraintRules(SoftBodies.PerIterationPostCollisionsPBDConstraintRules[SoftBodyId]);
@@ -593,18 +578,6 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 		{
 			Private::CopyVtoVPrev(SoftBodies.ParticleRanges[SoftBodyId]);
 		}
-
-		{
-			if (bDoCollisionPerTimestep && bPostTimestepCollisionUpdate)		
-			{	
-				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PostSubstepCollisionRules);
-				TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
-				for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
-				{
-					ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
-				}		
-			}
-		}
 		
 		// Linear system update... currently we don't have any cross-softbody constraints. 
 		// If we did, the linear system would need to live at the group level.
@@ -614,10 +587,10 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 			check(LinearSystemRules.Num());
 			TConstArrayView<UpdateLinearSystemCollisionsFunc> LinearSystemCollisionRules(SoftBodies.UpdateLinearSystemCollisionsRules[SoftBodyId]);
 			check(NumNewtonIterations > 0);
-			for (int32 NewtonIteration = 0; NewtonIteration < NumNewtonIterations; ++NewtonIteration)
+			for (Context.CurrentNewtonIteration = 0; Context.CurrentNewtonIteration < NumNewtonIterations; ++Context.CurrentNewtonIteration)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_NewtonIteration);
-				SoftBodies.LinearSystems[SoftBodyId].Init(SoftBodies.ParticleRanges[SoftBodyId], Dt, NewtonIteration == 0, LinearSystemParameters);
+				SoftBodies.LinearSystems[SoftBodyId].Init(SoftBodies.ParticleRanges[SoftBodyId], Dt, Context.CurrentNewtonIteration == 0, LinearSystemParameters);
 
 				for (const UpdateLinearSystemFunc& LinearSystemRule : LinearSystemRules)
 				{

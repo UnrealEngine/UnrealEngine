@@ -62,6 +62,9 @@ namespace Chaos
 bool bClothUseTimeStepSmoothing = true;
 FAutoConsoleVariableRef CVarClothUseTimeStepSmoothing(TEXT("p.ChaosCloth.UseTimeStepSmoothing"), bClothUseTimeStepSmoothing, TEXT("Use time step smoothing to avoid jitter during drastic changes in time steps."));
 
+bool bClothUseLegacyEvolution = true;
+FAutoConsoleVariableRef CVarClothUseLegacyEvolution(TEXT("p.ChaosCloth.UseLegacyEvolution"), bClothUseLegacyEvolution, TEXT("Use legacy underlying evolution as opposed to the new evolution shared with the ChaosClothAsset."));
+
 #if CHAOS_DEBUG_DRAW
 namespace ClothingSimulationCVar
 {
@@ -136,6 +139,7 @@ namespace ClothingSimulationConsole
 					bChaos_XPBDSpring_ISPC_Enabled =
 					bChaos_XPBDBending_ISPC_Enabled =
 					bChaos_MultiRes_ISPC_Enabled =
+					bChaos_KinematicTriangleMesh_ISPC_Enabled =
 					bEnableISPC;
 				return;
 			}
@@ -291,7 +295,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void FClothingSimulation::Initialize()
 {
 	// Create solver
-	Solver = MakeUnique<FClothingSimulationSolver>();
+	constexpr FClothingSimulationConfig* InConfig = nullptr;
+	Solver = MakeUnique<FClothingSimulationSolver>(InConfig, bClothUseLegacyEvolution);
 
 	// Assign the solver to the visualization
 	Visualization.SetSolver(Solver.Get());

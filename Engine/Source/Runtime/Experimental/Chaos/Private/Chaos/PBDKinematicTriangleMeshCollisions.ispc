@@ -3,6 +3,7 @@
 #define EXPLICIT_VECTOR4 1
 
 #include "Math/Vector.isph"
+#include "Math/Transform.isph"
 #include "Chaos/PBDSofts.isph"
 
 static inline FVector3f ProjectToP01(const FVector3f& P0, const FVector3f& P1, float Size10, float ProjP1, FVector3f& Bary)
@@ -175,12 +176,85 @@ static inline FVector3f FindClosestPointAndBaryOnTriangle(const FVector3f& P0, c
 	return Bary.V[0] * P0 + Bary.V[1] * P1 + Bary.V[2] * P2;
 }
 
-export void ApplyKinematicCollisionSpringConstraints(
+export void ApplyKinematicTriangleCollisions(
 			uniform FVector4f PandInvM[],
-			const uniform FVector3f ParticlesX[],
+			const uniform FVector3f KinematicPositions[],
 			const uniform int32 KinematicCollidingParticles[],
 			const uniform FIntVector KinematicColliderElements[],
 			const uniform FIntVector TriangleMeshElements[],
+			const uniform float Height,
+			const uniform float OneOverTangentialFalloffDist,
+			const uniform float MaxDepth,
+			const uniform float KinematicColliderStiffness,
+			const uniform int32 NumConstraints)
+{
+	foreach(Index = 0...NumConstraints)
+	{
+		const int32 Index1 = KinematicCollidingParticles[Index];
+
+		const FVector4f PandInvM1 = VectorGather(&PandInvM[Index1]);
+		varying FVector3f P1;
+		varying float IM;
+		UnzipPandInvM(PandInvM1, P1, IM);
+
+		const varying FIntVector Elements = VectorLoad(&KinematicColliderElements[extract(Index,0)]);
+
+		for(uniform int32 EIndex = 0; EIndex < 3; ++EIndex)
+		{
+			const varying int32 ElementIndex = Elements.V[EIndex];
+			if(ElementIndex == -1)
+			{
+				break;
+			}
+
+			const FIntVector Element = VectorGather(&TriangleMeshElements[ElementIndex]);
+
+			const varying int32 Index2 = Element.V[0];
+			const varying int32 Index3 = Element.V[1];
+			const varying int32 Index4 = Element.V[2];
+		
+			const varying FVector3f P2 = VectorGather(&KinematicPositions[Index2]);
+			const varying FVector3f P3 = VectorGather(&KinematicPositions[Index3]);
+			const varying FVector3f P4 = VectorGather(&KinematicPositions[Index4]);
+
+			const varying FVector3f Normal = GetTriangleNormalFlipped(P2, P3, P4);
+
+			varying FVector3f Bary;
+			const varying FVector3f P = FindClosestPointAndBaryOnTriangle(P2, P3, P4, P1, Bary);
+			const varying FVector3f Difference = P1 - P;
+			const varying float NormalDifference = VectorDot(Difference, Normal);
+			if(NormalDifference >= Height || NormalDifference < MaxDepth)
+			{
+				continue;
+			}
+
+			const varying float TangentialDifference = VectorSize(Difference - NormalDifference * Normal);
+			const uniform float TangentialFalloffMultiplier = 1.5f;
+			const varying float TangentialFalloff = 1.f - TangentialDifference * OneOverTangentialFalloffDist;
+			if(TangentialFalloff <= 0.f)
+			{
+				continue;
+			}
+
+			const float NormalDelta = Height - NormalDifference;
+			const FVector3f RepulsionDelta = KinematicColliderStiffness * TangentialFalloff * NormalDelta *  Normal;
+
+			P1 = P1 + RepulsionDelta;
+		}
+
+		VectorScatter(&PandInvM[Index1], SetVector4(P1, IM));
+	}
+}
+
+export void ApplyKinematicTriangleCollisionsWithFriction(
+			uniform FVector4f PandInvM[],
+			const uniform FVector3f ParticlesX[],
+			const uniform FVector3f KinematicPositions[],
+			const uniform FVector3f KinematicVelocities[],
+			const uniform int32 KinematicCollidingParticles[],
+			const uniform FIntVector KinematicColliderElements[],
+			const uniform FIntVector TriangleMeshElements[],
+			const uniform float Dt,
 			const uniform float Height,
 			const uniform float OneOverTangentialFalloffDist,
 			const uniform float MaxDepth,
@@ -213,16 +287,9 @@ export void ApplyKinematicCollisionSpringConstraints(
 			const varying int32 Index3 = Element.V[1];
 			const varying int32 Index4 = Element.V[2];
 		
-			const varying FVector4f PandInvM2 = VectorGather(&PandInvM[Index2]);
-			const varying FVector4f PandInvM3 = VectorGather(&PandInvM[Index3]);
-			const varying FVector4f PandInvM4 = VectorGather(&PandInvM[Index4]);
-
-			varying FVector3f P2, P3, P4;
-			varying float IM2, IM3, IM4;
-		
-			UnzipPandInvM(PandInvM2, P2, IM2);
-			UnzipPandInvM(PandInvM3, P3, IM3);
-			UnzipPandInvM(PandInvM4, P4, IM4);
+			const varying FVector3f P2 = VectorGather(&KinematicPositions[Index2]);
+			const varying FVector3f P3 = VectorGather(&KinematicPositions[Index3]);
+			const varying FVector3f P4 = VectorGather(&KinematicPositions[Index4]);
 
 			const varying FVector3f Normal = GetTriangleNormalFlipped(P2, P3, P4);
 
@@ -248,41 +315,40 @@ export void ApplyKinematicCollisionSpringConstraints(
 
 			P1 = P1 + RepulsionDelta;
 
-			if (KinematicColliderFrictionCoefficient > 0)
-			{
-				const FVector3f X1 = VectorGather(&ParticlesX[Index1]);
-				const FVector3f X2 = VectorGather(&ParticlesX[Index2]);
-				const FVector3f X3 = VectorGather(&ParticlesX[Index3]);
-				const FVector3f X4 = VectorGather(&ParticlesX[Index4]);
-				const FVector3f X = Bary.V[0] * X2 + Bary.V[1] * X3 + Bary.V[2] * X4;
-				const FVector3f RelativeDisplacement = (P1 - X1) - (P - X);
-				const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement,Normal) * Normal;
-				const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-				const float PositionCorrection = min(NormalDelta * KinematicColliderFrictionCoefficient, RelativeDisplacementTangentLength);
-				const float CorrectionRatio = RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER ? 0.f : PositionCorrection / RelativeDisplacementTangentLength;
-				const FVector3f FrictionDelta = -CorrectionRatio * RelativeDisplacementTangent;
+			const FVector3f X1 = VectorGather(&ParticlesX[Index1]);
+			const FVector3f V2 = VectorGather(&KinematicVelocities[Index2]);
+			const FVector3f V3 = VectorGather(&KinematicVelocities[Index3]);
+			const FVector3f V4 = VectorGather(&KinematicVelocities[Index4]);
+			const FVector3f V = Bary.V[0] * V2 + Bary.V[1] * V3 + Bary.V[2] * V4;
+			const FVector3f RelativeDisplacement = (P1 - X1) - V * Dt;
+			const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement,Normal) * Normal;
+			const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
+			const float PositionCorrection = min(NormalDelta * KinematicColliderFrictionCoefficient, RelativeDisplacementTangentLength);
+			const float CorrectionRatio = RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER ? 0.f : PositionCorrection / RelativeDisplacementTangentLength;
+			const FVector3f FrictionDelta = -CorrectionRatio * RelativeDisplacementTangent;
 
-				P1 = P1 + FrictionDelta;
-			}
+			P1 = P1 + FrictionDelta;
 		}
 
 		VectorScatter(&PandInvM[Index1], SetVector4(P1, IM));
 	}
 }
 
-export void ApplyKinematicCollisionSpringConstraintsWithKinematicFrictionMap(
+export void ApplyKinematicTriangleCollisionsWithFrictionMap(
 			uniform FVector4f PandInvM[],
 			const uniform FVector3f ParticlesX[],
+			const uniform FVector3f KinematicPositions[],
+			const uniform FVector3f KinematicVelocities[],
 			const uniform int32 KinematicCollidingParticles[],
 			const uniform FIntVector KinematicColliderElements[],
 			const uniform FIntVector TriangleMeshElements[],
+			const uniform float Dt,
 			const uniform float Height,
 			const uniform float OneOverTangentialFalloffDist,
 			const uniform float MaxDepth,
 			const uniform float KinematicColliderStiffness, 
 			const uniform FVector2f& KinematicColliderFrictionCoefficientOffsetRange, 
 			const uniform float KinematicColliderFrictionCoefficientMapValues[],
-			const uniform int32 ParticleOffset,
 			const uniform int32 NumConstraints)
 {
 	foreach(Index = 0...NumConstraints)
@@ -297,7 +363,7 @@ export void ApplyKinematicCollisionSpringConstraintsWithKinematicFrictionMap(
 		const varying FIntVector Elements = VectorLoad(&KinematicColliderElements[extract(Index,0)]);
 		
 		#pragma ignore warning(perf)
-		const varying float FrictionMapValue = KinematicColliderFrictionCoefficientMapValues[Index1 - ParticleOffset];
+		const varying float FrictionMapValue = KinematicColliderFrictionCoefficientMapValues[Index1];
 		const varying float FrictionCoefficient = KinematicColliderFrictionCoefficientOffsetRange.V[0] + FrictionMapValue * KinematicColliderFrictionCoefficientOffsetRange.V[1];
 
 		for(uniform int32 EIndex = 0; EIndex < 3; ++EIndex)
@@ -314,16 +380,9 @@ export void ApplyKinematicCollisionSpringConstraintsWithKinematicFrictionMap(
 			const varying int32 Index3 = Element.V[1];
 			const varying int32 Index4 = Element.V[2];
 		
-			const varying FVector4f PandInvM2 = VectorGather(&PandInvM[Index2]);
-			const varying FVector4f PandInvM3 = VectorGather(&PandInvM[Index3]);
-			const varying FVector4f PandInvM4 = VectorGather(&PandInvM[Index4]);
-
-			varying FVector3f P2, P3, P4;
-			varying float IM2, IM3, IM4;
-		
-			UnzipPandInvM(PandInvM2, P2, IM2);
-			UnzipPandInvM(PandInvM3, P3, IM3);
-			UnzipPandInvM(PandInvM4, P4, IM4);
+			const varying FVector3f P2 = VectorGather(&KinematicPositions[Index2]);
+			const varying FVector3f P3 = VectorGather(&KinematicPositions[Index3]);
+			const varying FVector3f P4 = VectorGather(&KinematicPositions[Index4]);
 
 			const varying FVector3f Normal = GetTriangleNormalFlipped(P2, P3, P4);
 
@@ -349,15 +408,14 @@ export void ApplyKinematicCollisionSpringConstraintsWithKinematicFrictionMap(
 
 			P1 = P1 + RepulsionDelta;
 
-
 			if (FrictionCoefficient > 0)
 			{
 				const FVector3f X1 = VectorGather(&ParticlesX[Index1]);
-				const FVector3f X2 = VectorGather(&ParticlesX[Index2]);
-				const FVector3f X3 = VectorGather(&ParticlesX[Index3]);
-				const FVector3f X4 = VectorGather(&ParticlesX[Index4]);
-				const FVector3f X = Bary.V[0] * X2 + Bary.V[1] * X3 + Bary.V[2] * X4;
-				const FVector3f RelativeDisplacement = (P1 - X1) - (P - X);
+				const FVector3f V2 = VectorGather(&KinematicVelocities[Index2]);
+				const FVector3f V3 = VectorGather(&KinematicVelocities[Index3]);
+				const FVector3f V4 = VectorGather(&KinematicVelocities[Index4]);
+				const FVector3f V = Bary.V[0] * V2 + Bary.V[1] * V3 + Bary.V[2] * V4;
+				const FVector3f RelativeDisplacement = (P1 - X1) - V * Dt;
 				const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement,Normal) * Normal;
 				const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
 				const float PositionCorrection = min(NormalDelta * FrictionCoefficient, RelativeDisplacementTangentLength);
@@ -372,9 +430,9 @@ export void ApplyKinematicCollisionSpringConstraintsWithKinematicFrictionMap(
 	}
 }
 
-export void ApplyKinematicCollisionSpringConstraintsWithMaps(
+export void ApplyKinematicTriangleCollisionsWithMaps(
 			uniform FVector4f PandInvM[],
-			const uniform FVector3f ParticlesX[],
+			const uniform FVector3f KinematicPositions[],
 			const uniform int32 KinematicCollidingParticles[],
 			const uniform FIntVector KinematicColliderElements[],
 			const uniform FIntVector TriangleMeshElements[],
@@ -383,11 +441,7 @@ export void ApplyKinematicCollisionSpringConstraintsWithMaps(
 			const uniform float KinematicColliderThickness,
 			const uniform float KinematicColliderFalloffMultiplier,
 			const uniform float KinematicColliderMaxDepthMultiplier,
-			const uniform float KinematicColliderStiffness, 
-			const uniform bool bKinematicColliderFrictionHasMap,
-			const uniform FVector2f& KinematicColliderFrictionCoefficientOffsetRange, 
-			const uniform float KinematicColliderFrictionCoefficientMapValues[],
-			const uniform int32 ParticleOffset,
+			const uniform float KinematicColliderStiffness,
 			const uniform int32 NumConstraints)
 {
 	foreach(Index = 0...NumConstraints)
@@ -402,7 +456,92 @@ export void ApplyKinematicCollisionSpringConstraintsWithMaps(
 		const varying FIntVector Elements = VectorLoad(&KinematicColliderElements[extract(Index,0)]);
 		
 		#pragma ignore warning(perf)
-		const varying float ThicknessMapValue = ParticleThicknessMapValues[Index1 - ParticleOffset];
+		const varying float ThicknessMapValue = ParticleThicknessMapValues[Index1];
+		const varying float ParticleThickness = ParticleThicknessOffsetRange.V[0] + ThicknessMapValue * ParticleThicknessOffsetRange.V[1];
+		const float Height = ParticleThickness + KinematicColliderThickness;
+		const float OneOverTangentialFalloffDist = 1.f / max(KinematicColliderFalloffMultiplier * Height, FLOAT_KINDA_SMALL_NUMBER);
+		const float MaxDepth = -Height * KinematicColliderMaxDepthMultiplier;
+
+		for(uniform int32 EIndex = 0; EIndex < 3; ++EIndex)
+		{
+			const varying int32 ElementIndex = Elements.V[EIndex];
+			if(ElementIndex == -1)
+			{
+				break;
+			}
+
+			const FIntVector Element = VectorGather(&TriangleMeshElements[ElementIndex]);
+
+			const varying int32 Index2 = Element.V[0];
+			const varying int32 Index3 = Element.V[1];
+			const varying int32 Index4 = Element.V[2];
+		
+			const varying FVector3f P2 = VectorGather(&KinematicPositions[Index2]);
+			const varying FVector3f P3 = VectorGather(&KinematicPositions[Index3]);
+			const varying FVector3f P4 = VectorGather(&KinematicPositions[Index4]);
+
+			const varying FVector3f Normal = GetTriangleNormalFlipped(P2, P3, P4);
+
+			varying FVector3f Bary;
+			const varying FVector3f P = FindClosestPointAndBaryOnTriangle(P2, P3, P4, P1, Bary);
+			const varying FVector3f Difference = P1 - P;
+			const varying float NormalDifference = VectorDot(Difference, Normal);
+			if(NormalDifference >= Height || NormalDifference < MaxDepth)
+			{
+				continue;
+			}
+
+			const varying float TangentialDifference = VectorSize(Difference - NormalDifference * Normal);
+			const uniform float TangentialFalloffMultiplier = 1.5f;
+			const varying float TangentialFalloff = 1.f - TangentialDifference * OneOverTangentialFalloffDist;
+			if(TangentialFalloff <= 0.f)
+			{
+				continue;
+			}
+
+			const float NormalDelta = Height - NormalDifference;
+			const FVector3f RepulsionDelta = KinematicColliderStiffness * TangentialFalloff * NormalDelta *  Normal;
+
+			P1 = P1 + RepulsionDelta;
+		}
+
+		VectorScatter(&PandInvM[Index1], SetVector4(P1, IM));
+	}
+}
+
+export void ApplyKinematicTriangleCollisionsWithFrictionAndMaps(
+			uniform FVector4f PandInvM[],
+			const uniform FVector3f ParticlesX[],
+			const uniform FVector3f KinematicPositions[],
+			const uniform FVector3f KinematicVelocities[],
+			const uniform int32 KinematicCollidingParticles[],
+			const uniform FIntVector KinematicColliderElements[],
+			const uniform FIntVector TriangleMeshElements[],
+			const uniform FVector2f& ParticleThicknessOffsetRange,
+			const uniform float ParticleThicknessMapValues[],
+			const uniform float Dt,
+			const uniform float KinematicColliderThickness,
+			const uniform float KinematicColliderFalloffMultiplier,
+			const uniform float KinematicColliderMaxDepthMultiplier,
+			const uniform float KinematicColliderStiffness, 
+			const uniform bool bKinematicColliderFrictionHasMap,
+			const uniform FVector2f& KinematicColliderFrictionCoefficientOffsetRange, 
+			const uniform float KinematicColliderFrictionCoefficientMapValues[],
+			const uniform int32 NumConstraints)
+{
+	foreach(Index = 0...NumConstraints)
+	{
+		const int32 Index1 = KinematicCollidingParticles[Index];
+
+		const FVector4f PandInvM1 = VectorGather(&PandInvM[Index1]);
+		varying FVector3f P1;
+		varying float IM;
+		UnzipPandInvM(PandInvM1, P1, IM);
+
+		const varying FIntVector Elements = VectorLoad(&KinematicColliderElements[extract(Index,0)]);
+		
+		#pragma ignore warning(perf)
+		const varying float ThicknessMapValue = ParticleThicknessMapValues[Index1];
 		const varying float ParticleThickness = ParticleThicknessOffsetRange.V[0] + ThicknessMapValue * ParticleThicknessOffsetRange.V[1];
 		const float Height = ParticleThickness + KinematicColliderThickness;
 		const float OneOverTangentialFalloffDist = 1.f / max(KinematicColliderFalloffMultiplier * Height, FLOAT_KINDA_SMALL_NUMBER);
@@ -412,7 +551,7 @@ export void ApplyKinematicCollisionSpringConstraintsWithMaps(
 		if(bKinematicColliderFrictionHasMap)
 		{
 			#pragma ignore warning(perf)
-			const varying float FrictionMapValue = KinematicColliderFrictionCoefficientMapValues[Index1 - ParticleOffset];
+			const varying float FrictionMapValue = KinematicColliderFrictionCoefficientMapValues[Index1];
 			FrictionCoefficient += FrictionMapValue * KinematicColliderFrictionCoefficientOffsetRange.V[1];
 		}
 
@@ -430,16 +569,9 @@ export void ApplyKinematicCollisionSpringConstraintsWithMaps(
 			const varying int32 Index3 = Element.V[1];
 			const varying int32 Index4 = Element.V[2];
 		
-			const varying FVector4f PandInvM2 = VectorGather(&PandInvM[Index2]);
-			const varying FVector4f PandInvM3 = VectorGather(&PandInvM[Index3]);
-			const varying FVector4f PandInvM4 = VectorGather(&PandInvM[Index4]);
-
-			varying FVector3f P2, P3, P4;
-			varying float IM2, IM3, IM4;
-		
-			UnzipPandInvM(PandInvM2, P2, IM2);
-			UnzipPandInvM(PandInvM3, P3, IM3);
-			UnzipPandInvM(PandInvM4, P4, IM4);
+			const varying FVector3f P2 = VectorGather(&KinematicPositions[Index2]);
+			const varying FVector3f P3 = VectorGather(&KinematicPositions[Index3]);
+			const varying FVector3f P4 = VectorGather(&KinematicPositions[Index4]);
 
 			const varying FVector3f Normal = GetTriangleNormalFlipped(P2, P3, P4);
 
@@ -469,11 +601,11 @@ export void ApplyKinematicCollisionSpringConstraintsWithMaps(
 			if (FrictionCoefficient > 0)
 			{
 				const FVector3f X1 = VectorGather(&ParticlesX[Index1]);
-				const FVector3f X2 = VectorGather(&ParticlesX[Index2]);
-				const FVector3f X3 = VectorGather(&ParticlesX[Index3]);
-				const FVector3f X4 = VectorGather(&ParticlesX[Index4]);
-				const FVector3f X = Bary.V[0] * X2 + Bary.V[1] * X3 + Bary.V[2] * X4;
-				const FVector3f RelativeDisplacement = (P1 - X1) - (P - X);
+				const FVector3f V2 = VectorGather(&KinematicVelocities[Index2]);
+				const FVector3f V3 = VectorGather(&KinematicVelocities[Index3]);
+				const FVector3f V4 = VectorGather(&KinematicVelocities[Index4]);
+				const FVector3f V = Bary.V[0] * V2 + Bary.V[1] * V3 + Bary.V[2] * V4;
+				const FVector3f RelativeDisplacement = (P1 - X1) - V * Dt;
 				const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement,Normal) * Normal;
 				const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
 				const float PositionCorrection = min(NormalDelta * FrictionCoefficient, RelativeDisplacementTangentLength);

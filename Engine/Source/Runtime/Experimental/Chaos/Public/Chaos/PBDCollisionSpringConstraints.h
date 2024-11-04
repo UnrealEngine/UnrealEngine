@@ -128,9 +128,6 @@ public:
 			{
 				ThicknessWeighted.SetWeightedValue(WeightedValue);
 			}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Thickness = GetMaxThickness();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		if (IsSelfCollisionStiffnessMutable(PropertyCollection))
 		{
@@ -158,11 +155,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		if (IsSelfCollisionKinematicColliderThicknessMutable(PropertyCollection))
 		{
-			KinematicColliderThickness = FMath::Max(GetSelfCollisionKinematicColliderThickness(PropertyCollection), 0.f);
+			KinematicCollisions.SetColliderThickness(FMath::Max(GetSelfCollisionKinematicColliderThickness(PropertyCollection), 0.f));
 		}
 		if (IsSelfCollisionKinematicColliderStiffnessMutable(PropertyCollection))
 		{
-			KinematicColliderStiffness = FMath::Clamp((FSolverReal)GetSelfCollisionKinematicColliderStiffness(PropertyCollection), 0.f, 1.f);
+			KinematicCollisions.SetStiffness(FMath::Clamp((FSolverReal)GetSelfCollisionKinematicColliderStiffness(PropertyCollection), 0.f, 1.f));
 		}
 		if (IsSelfCollisionKinematicColliderFrictionMutable(PropertyCollection))
 		{

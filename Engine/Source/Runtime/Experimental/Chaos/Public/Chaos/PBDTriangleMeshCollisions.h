@@ -386,6 +386,8 @@ public:
 		return NumContourMinimizationPostSteps;
 	}
 
+	bool GetCollidableSubMeshDirty() const { return bCollidableSubMeshDirty; }
+
 	const FTriangleSubMesh& GetCollidableSubMesh() const { return CollidableSubMesh; }
 	UE_DEPRECATED(5.4, "Use GetDynamicSpatialHash or GetKinematicColliderSpatialHash")
 	const FTriangleMesh::TSpatialHashType<FSolverReal>& GetSpatialHash() const { return DynamicSubMeshSpatialHash; }

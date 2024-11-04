@@ -18,6 +18,7 @@ namespace UE::Chaos::ClothAsset
 		inline static constexpr float Pressure = 0.0f;
 		inline static constexpr int32 Layer = INDEX_NONE;
 		inline static constexpr float CollisionThickness = 1.0f;
+		inline static constexpr float ClothCollisionThickness = 0.f;
 		inline static constexpr float SelfFriction = 0.0f;
 		inline static constexpr float SelfCollisionThickness = 0.5f;
 	};

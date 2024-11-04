@@ -23,8 +23,9 @@ static_assert(ispc::ImplicitObjectType::Capsule == Chaos::ImplicitObjectType::Ca
 static_assert(ispc::ImplicitObjectType::Union == Chaos::ImplicitObjectType::Union);
 static_assert(ispc::ImplicitObjectType::TaperedCapsule == Chaos::ImplicitObjectType::TaperedCapsule);
 static_assert(ispc::ImplicitObjectType::Convex == Chaos::ImplicitObjectType::Convex);
-static_assert(ispc::ImplicitObjectType::WeightedLatticeBone == Chaos::ImplicitObjectType::WeightedLatticeBone);
 static_assert(ispc::ImplicitObjectType::IsWeightedLattice == Chaos::ImplicitObjectType::IsWeightedLattice);
+static_assert(ispc::ImplicitObjectType::MLLevelSet == Chaos::ImplicitObjectType::MLLevelSet);
+static_assert(ispc::ImplicitObjectType::SkinnedTriangleMesh == Chaos::ImplicitObjectType::SkinnedTriangleMesh);
 static_assert(ispc::ImplicitObjectType::WeightedLatticeLevelSetType == (Chaos::ImplicitObjectType::IsWeightedLattice | Chaos::ImplicitObjectType::LevelSet));
 static_assert(sizeof(ispc::TArray) == sizeof(TArray<int>));
 // Sphere
@@ -136,53 +137,6 @@ extern "C" void GetPhiWithNormal(const uint8* CollisionParticles, const FSolverR
 
 			FVec3 ImplicitNormal;
 			Phi[Index] = (FSolverReal)C.GetGeometry(i)->PhiWithNormal(FVec3(V), ImplicitNormal);
-			FSolverVec3 Norm(ImplicitNormal);
-
-			// aos_to_soa3
-			Normal[Index] = Norm.X;
-			Normal[Index + ProgramCount] = Norm.Y;
-			Normal[Index + 2 * ProgramCount] = Norm.Z;
-		}
-	}
-}
-
-// Helper function to call PhiWithNormal and return data to ISPC
-extern "C" void GetPhiWithNormalAndVelocityBone(const uint8 * CollisionParticles, const FSolverReal * InV, FSolverReal * Normal, FSolverReal * Phi, int32 * VelocityBone, const int32 i, const FSolverReal Thickness, const int32 ProgramCount, const int32 Mask)
-{
-	const FSolverCollisionParticles& C = *(const FSolverCollisionParticles*)CollisionParticles;
-
-	for (int32 Index = 0; Index < ProgramCount; ++Index)
-	{
-		if (Mask & (1 << Index))
-		{
-			FSolverVec3 V;
-
-			// aos_to_soa3
-			V.X = InV[Index];
-			V.Y = InV[Index + ProgramCount];
-			V.Z = InV[Index + 2 * ProgramCount];
-
-			VelocityBone[Index] = i;
-
-			FVec3 ImplicitNormal;
-			if (const TWeightedLatticeImplicitObject<FLevelSet>* LevelSet = C.GetGeometry(i)->GetObject< TWeightedLatticeImplicitObject<FLevelSet> >())
-			{
-				FWeightedLatticeImplicitObject::FEmbeddingCoordinate SurfaceCoord;
-				Phi[Index] = (FSolverReal)LevelSet->PhiWithNormalAndSurfacePoint(FVec3(V), ImplicitNormal, SurfaceCoord);
-				const FSolverReal Penetration = Thickness - Phi[Index]; // This is related to the Normal impulse
-				if (Penetration > (FSolverReal)0.)
-				{
-					const int32 StrongestBone = SurfaceCoord.GreatestInfluenceBone(LevelSet->GetBoneData());
-					if (StrongestBone != INDEX_NONE)
-					{
-						VelocityBone[Index] = LevelSet->GetSolverBoneIndices()[StrongestBone];
-					}
-				}
-			}
-			else
-			{
-				Phi[Index] = (FSolverReal)C.GetGeometry(i)->PhiWithNormal(FVec3(V), ImplicitNormal);
-			}
 			FSolverVec3 Norm(ImplicitNormal);
 
 			// aos_to_soa3

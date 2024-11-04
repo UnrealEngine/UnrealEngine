@@ -331,9 +331,23 @@ void FClothingSimulationCloth::FLODData::Add(FClothingSimulationSolver* Solver, 
 	// Setup solver constraints
 	FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
 
+	TArray<const FClothComplexColliders*> ComplexColliders;
+	for (const FClothingSimulationCollider* const Collider : Cloth->GetColliders())
+	{
+		check(Collider);
+		for (FClothingSimulationCollider::ECollisionDataType CollisionType : TEnumRange<FClothingSimulationCollider::ECollisionDataType>())
+		{
+			const int32 CollisionRangeId = Collider->GetCollisionRangeId(Solver, Cloth, CollisionType);
+			if (const FClothComplexColliders* const ComplexCollider = Solver->GetComplexColliders(CollisionRangeId))
+			{
+				ComplexColliders.Add(ComplexCollider);
+			}
+		}
+	}
+
 	// Create constraints
 	const bool bEnabled = false;  // Set constraint disabled by default
-	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint);
+	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders);
 
 	// Update LOD stats
 	const TConstArrayView<Softs::FSolverReal> InvMasses(Solver->GetParticleInvMasses(ParticleRangeId), NumParticles);
@@ -605,6 +619,12 @@ void FClothingSimulationCloth::Add(FClothingSimulationSolver* Solver)
 {
 	check(Solver);
 
+	// Add Colliders. Do this first because the colliders need to be there to create constraints inside LODData::Add
+	for (FClothingSimulationCollider* Collider : Colliders)
+	{
+		Collider->Add(Solver, this);
+	}
+
 	// Can't add a cloth twice to the same solver
 	check(!LODIndices.Find(Solver));
 
@@ -622,12 +642,6 @@ void FClothingSimulationCloth::Add(FClothingSimulationSolver* Solver)
 	for (int32 Index = 0; Index < LODData.Num(); ++Index)
 	{
 		LODData[Index]->Add(Solver, this, Index);
-	}
-
-	// Add Colliders
-	for (FClothingSimulationCollider* Collider : Colliders)
-	{
-		Collider->Add(Solver, this);
 	}
 }
 

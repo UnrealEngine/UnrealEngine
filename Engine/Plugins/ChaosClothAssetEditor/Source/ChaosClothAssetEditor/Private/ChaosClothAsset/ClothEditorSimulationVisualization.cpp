@@ -245,9 +245,18 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
-			Visualization.DrawCollision(PDI);
+			constexpr bool bForceWireframe = false;
+			Visualization.DrawCollision(PDI, bForceWireframe);
 		}),
 		LOCTEXT("ChaosVisName_Collision", "Collisions"), 
+		LOCTEXT("ChaosVisName_Collision_ToolTip", "Draws the collision bodies the simulation is currently using")),
+	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
+			constexpr bool bForceWireframe = true;
+			Visualization.DrawCollision(PDI, bForceWireframe);
+		}),
+		LOCTEXT("ChaosVisName_CollisionWireframe", "Collisions (Force Wireframe)"),
 		LOCTEXT("ChaosVisName_Collision_ToolTip", "Draws the collision bodies the simulation is currently using")),
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
