@@ -77,7 +77,8 @@ void FComputeGraphTaskWorker::Abort(const UObject* InOwnerPointer)
 
 bool FComputeGraphTaskWorker::HasWork(FName InExecutionGroupName) const
 {
-	if (!ActiveAsyncReadbacks.IsEmpty())
+	// Currently poll readbacks once at end of frame.
+	if (!ActiveAsyncReadbacks.IsEmpty() && InExecutionGroupName == ComputeTaskExecutionGroup::EndOfFrameUpdate)
 	{
 		return true;
 	}
@@ -101,11 +102,17 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 		UpdateReadbacks();
 	}
 
+	TArray<FGraphInvocation> const* FoundGraphInvocations = GraphInvocationsPerGroup.Find(InExecutionGroupName);
+	if (!FoundGraphInvocations || FoundGraphInvocations->Num() == 0)
+	{
+		return;
+	}
+
 	// Reset our scratch memory arrays.
 	SubmitDescs.Reset();
 	Shaders.Reset();
 
-	TArray<FGraphInvocation> const& GraphInvocations = GraphInvocationsPerGroup.FindChecked(InExecutionGroupName);
+	TArray<FGraphInvocation> const& GraphInvocations = *FoundGraphInvocations;
 	for (int32 GraphIndex = 0; GraphIndex < GraphInvocations.Num(); ++GraphIndex)
 	{
 		FGraphInvocation const& GraphInvocation = GraphInvocations[GraphIndex];
