@@ -30,7 +30,7 @@ public:
 	const FExternalDataLayerUID GetExternalDataLayerUID() const { return FExternalDataLayerUID(ExternalDataLayerUID); }
 
 	static ENGINE_API UDeletedObjectPlaceholder* Create(UObject* InOuter, UPackage* InPackage, const UObject* InOriginalObject);
-	static ENGINE_API UDeletedObjectPlaceholder* FindInPackage(UPackage* InPackage);
+	static ENGINE_API UDeletedObjectPlaceholder* FindInPackage(const UPackage* InPackage);
 	static ENGINE_API UDeletedObjectPlaceholder* RemoveFromPackage(UPackage* InPackage);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FObjectCreated, const UDeletedObjectPlaceholder*);

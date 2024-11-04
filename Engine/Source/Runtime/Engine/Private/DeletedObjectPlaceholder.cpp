@@ -55,7 +55,7 @@ UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::RemoveFromPackage(UPackage
 	return nullptr;
 }
 
-UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::FindInPackage(UPackage* InPackage)
+UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::FindInPackage(const UPackage* InPackage)
 {
 	if (IsRunningCommandlet())
 	{
