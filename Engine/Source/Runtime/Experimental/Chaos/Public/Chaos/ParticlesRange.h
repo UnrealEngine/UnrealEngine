@@ -12,6 +12,19 @@ struct FParticleRangeIndex
 {
 	int32 RangeId;
 	int32 ParticleIndex;
+
+	FParticleRangeIndex() = default;
+	~FParticleRangeIndex() = default;
+	FParticleRangeIndex(const FParticleRangeIndex&) = default;
+	FParticleRangeIndex(FParticleRangeIndex&&) = default;
+	FParticleRangeIndex& operator=(const FParticleRangeIndex&) = default;
+	FParticleRangeIndex& operator=(FParticleRangeIndex&&) = default;
+
+	FParticleRangeIndex(const int32 InRangeId, const int32 InParticleIndex)
+		: RangeId(InRangeId)
+		, ParticleIndex(InParticleIndex)
+	{}
+
 	bool operator<(const FParticleRangeIndex& Other) const
 	{
 		if (RangeId != Other.RangeId)
