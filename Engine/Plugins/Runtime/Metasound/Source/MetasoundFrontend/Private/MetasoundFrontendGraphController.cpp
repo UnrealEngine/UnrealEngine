@@ -1276,7 +1276,8 @@ namespace Metasound
 				if (ensure(IDataTypeRegistry::Get().IsLiteralTypeSupported(Desc->TypeName, InLiteral.GetType())))
 				{
 					const FGuid TargetPageID = IDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*Desc);
-					const FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindConstDefaultChecked(TargetPageID);
+					FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindDefaultChecked(TargetPageID);
+					DefaultLiteral = InLiteral;
 					return true;
 				}
 				else
