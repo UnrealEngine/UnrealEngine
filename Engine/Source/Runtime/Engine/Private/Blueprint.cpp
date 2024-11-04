@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "BlueprintCompilationManager.h"
+#include "Blueprints/BlueprintDependencies.h"
 #include "Engine/SCS_Node.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/ComponentEditorUtils.h"
@@ -398,6 +399,13 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Cache the BP for use (immediate, since we're about to save)
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
 	}
+	
+#if WITH_EDITORONLY_DATA
+	if (ObjectSaveContext.IsCooking())
+	{
+		PreSaveCook(ObjectSaveContext);
+	}
+#endif
 }
 
 void UBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
@@ -863,6 +871,35 @@ void UBlueprint::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld,
 		}
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void UBlueprint::PreSaveCook(FObjectPreSaveContext ObjectSaveContext)
+{
+	using namespace UE::Cook;
+	const UClass* const CurrentGeneratedClass = GeneratedClass;
+	if (!CurrentGeneratedClass)
+	{
+		return; // macro blueprints, blueprints in invalid state
+	}
+	const UClass* const SuperClass = CurrentGeneratedClass->GetSuperClass();
+	if(!SuperClass)
+	{
+		return; // does this ever happen? unlikely
+	}
+
+	// We don't yet support gathering all kinds of dependencies (e.g. called functions, 
+	// read/written properties, delegate signatures, structs, API) but DOBP
+	// only depend on their inherited values so it should be relatively easy to 
+	// record dependencies for them:
+	if (!FBlueprintEditorUtils::IsDataOnlyBlueprint(this))
+	{
+		return;
+	}
+
+	ObjectSaveContext.AddCookBuildDependency(
+		UE::Private::BlueprintDependencies::RecordCookDependencies(this));
+}
+#endif
 
 UClass* UBlueprint::GetBlueprintClass() const
 {

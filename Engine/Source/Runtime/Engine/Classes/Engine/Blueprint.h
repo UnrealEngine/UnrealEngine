@@ -898,6 +898,9 @@ private:
 	/** Sets the current object being debugged */
 	ENGINE_API void DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister);
 	
+#if WITH_EDITORONLY_DATA
+	void PreSaveCook(FObjectPreSaveContext ObjectSaveContext);
+#endif
 public:
 
 	/** @return the current object being debugged, which can be nullptr */
