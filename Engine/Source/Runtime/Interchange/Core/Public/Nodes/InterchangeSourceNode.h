@@ -48,6 +48,7 @@ public:
 	static INTERCHANGECORE_API UInterchangeSourceNode* FindOrCreateUniqueInstance(UInterchangeBaseNodeContainer* NodeContainer);
 
 	/* This function should be use by pipelines to avoid creating a node. If the unique instance doesn't exist, returns nullptr. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | source")
 	static INTERCHANGECORE_API const UInterchangeSourceNode* GetUniqueInstance(const UInterchangeBaseNodeContainer* NodeContainer);
 
 	/** Query the source frame rate numerator. */

@@ -43,7 +43,6 @@ public:
 	}
 
 	/** Get the class this node creates. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Texture")
 	virtual UClass* GetObjectClass() const override
 	{
 		// This function should always be overridden by the sub texture factory node

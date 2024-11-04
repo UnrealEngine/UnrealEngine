@@ -57,7 +57,6 @@ public:
 	}
 
 	/** Get the class this node creates. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
 	virtual class UClass* GetObjectClass() const override
 	{
 		ensure(bIsNodeClassInitialized);

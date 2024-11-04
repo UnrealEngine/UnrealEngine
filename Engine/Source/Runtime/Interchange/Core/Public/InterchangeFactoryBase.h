@@ -79,6 +79,7 @@ public:
 	/**
 	 * Return the asset type this factory can create.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Factory")
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() { return EInterchangeFactoryAssetType::None; }
 
 	/**
@@ -310,6 +311,7 @@ public:
 	 * Fills the OutSourceFilenames array with the list of source files contained in the asset source data.
 	 * Returns true if the operation was successful.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Factory")
 	virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const
 	{
 		return false;
@@ -318,6 +320,7 @@ public:
 	/**
 	 * Sets the object's source at the specified index to the given SourceFileName.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Factory")
 	virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const
 	{
 		return false;

@@ -546,17 +546,20 @@ public:
 	/**
 	 * Returns the list of supported formats for a given translator type.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API TArray<FString> GetSupportedFormats(const EInterchangeTranslatorType ForTranslatorType) const;
 
 	/**
 	 * Returns the list of formats supporting the specified translator asset type.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API TArray<FString> GetSupportedAssetTypeFormats(const EInterchangeTranslatorAssetType ForTranslatorAssetType, const EInterchangeTranslatorType ForTranslatorType = EInterchangeTranslatorType::Invalid, bool bStrictMatchTranslatorType = false) const;
 
 	/**
 	 * Returns the list of supported formats for a given Object.
 	 * 
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API TArray<FString> GetSupportedFormatsForObject(const UObject* Object, int32 SourceFileIndex) const;
 
 	/**
@@ -567,6 +570,7 @@ public:
 	 * Otherwise, returns true only if the translator supports level import
 	 * @Note: Temporary until FBX level import is production ready
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API bool CanTranslateSourceData(const UInterchangeSourceData* SourceData, bool bSceneImportOnly = false) const;
 
 	/**
@@ -574,6 +578,7 @@ public:
 	 * @Param Object - The object we want to reimport.
 	 * @Param OutFilenames - An array that is filled with the object's source filenames if the operation is successful.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API bool CanReimport(const UObject* Object, TArray<FString>& OutFilenames) const;
 
 	/**
@@ -768,11 +773,13 @@ public:
 	 * @Param SourceData - The source data that you want a translator for.
 	 * @return return a matching translator, or nullptr if no translators exist for the source data.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API UInterchangeTranslatorBase* GetTranslatorForSourceData(const UInterchangeSourceData* SourceData) const;
 
 	/**
 	 * Return true if Interchange is actively importing or exporting, or false otherwise.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API bool IsInterchangeActive();
 
 	/**
@@ -780,6 +787,7 @@ public:
 	 * If Interchange is active, it will display a notification to let the user know they can cancel the asynchronous import/export
 	 * to be able to complete the operation they requested. (This is called by the exit editor operation.)
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API bool WarnIfInterchangeIsActive();
 
 	/**
@@ -801,6 +809,7 @@ public:
 	 * Return true if the object is being imported, or false otherwise. If the user imports multiple file in the same folder, it's possible to
 	 * have the same asset name in two different files.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API bool IsObjectBeingImported(UObject* Object) const;
 
 	/**
@@ -854,11 +863,13 @@ protected:
 	 * We use this if the user cancels the work or if the editor exits.
 	 * @note - This is a asynchronous call. Tasks will be completed (canceled) soon.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API void CancelAllTasks();
 
 	/**
 	 * Wait synchronously until all tasks are done.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	INTERCHANGEENGINE_API void WaitUntilAllTasksDone(bool bCancel);
 
 

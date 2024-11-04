@@ -224,6 +224,7 @@ public:
 	/**
 	 * Return the UClass of the object we represent, so we can find the factory/writer.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API virtual class UClass* GetObjectClass() const;
 
 	/**

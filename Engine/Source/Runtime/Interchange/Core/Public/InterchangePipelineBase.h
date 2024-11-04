@@ -413,6 +413,7 @@ public:
 	}
 
 	/** Fill the list of all asset this pipeline can create */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
 	INTERCHANGECORE_API virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
 	{
 		return;
@@ -488,7 +489,10 @@ public:
 	static INTERCHANGECORE_API FName GetResultsPropertyName();
 
 	bool CanEditPropertiesStates() { return bAllowPropertyStatesEdition; }
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
 	bool IsReimportContext() { return bIsReimportContext; }
+
 	bool IsShowEssentials() { return bIsShowEssentials; }
 
 #if WITH_EDITOR
@@ -529,6 +533,7 @@ public:
 	 * We will reuse this pipeline when reimporting the asset.
 	 * If false, it's probably a debug helper pipeline that we do not want to save into assets.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
 	INTERCHANGECORE_API virtual bool SupportReimport() const { return true; }
 
 	/*

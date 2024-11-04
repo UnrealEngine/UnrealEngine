@@ -30,7 +30,6 @@ public:
 	}
 
 	/** Get the class this node want to create */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
 	virtual class UClass* GetObjectClass() const override;
 
 	/**

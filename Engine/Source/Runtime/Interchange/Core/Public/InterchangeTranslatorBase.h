@@ -63,6 +63,7 @@ class UInterchangeTranslatorBase : public UObject
 public:
 
 	/** return true if the translator can translate the given source data. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	INTERCHANGECORE_API virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const;
 
 	/**
@@ -73,12 +74,16 @@ public:
 	INTERCHANGECORE_API virtual bool IsThreadSafe() const { return true; }
 
 	/** Specifies the capabilities of a translator. */
-	virtual EInterchangeTranslatorType GetTranslatorType() const { return EInterchangeTranslatorType::Assets; }
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
+	INTERCHANGECORE_API virtual EInterchangeTranslatorType GetTranslatorType() const { return EInterchangeTranslatorType::Assets; }
 
 	bool DoesSupportAssetType(EInterchangeTranslatorAssetType AssetType) const { return EnumHasAllFlags(GetSupportedAssetTypes(), AssetType); }
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	INTERCHANGECORE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const PURE_VIRTUAL(UInterchangeTranslatorBase::GetSupportedAssetTypes, return EInterchangeTranslatorAssetType::None;);
 
 	/** List of formats supported by the translator. Each entry is of the form "ext;Description" where ext is the file extension. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	INTERCHANGECORE_API virtual TArray<FString> GetSupportedFormats() const PURE_VIRTUAL(UInterchangeTranslatorBase::GetSupportedExtensions, return TArray<FString>(););
 
 	/**
@@ -127,7 +132,6 @@ public:
 		return nullptr;
 	}
 
-
 	void AddMessage(UInterchangeResult* Item) const
 	{
 		if (ensure(Results) && ensure(SourceData))
@@ -137,7 +141,6 @@ public:
 		}
 	}
 	
-
 	void SetResultsContainer(UInterchangeResultsContainer* InResults)
 	{
 		Results = InResults;
@@ -146,6 +149,7 @@ public:
 	/**
 	 * Get the associated source data for this translator.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	const UInterchangeSourceData* GetSourceData() const
 	{
 		return SourceData;
@@ -154,11 +158,13 @@ public:
 	/**
 	 * Return this translator settings
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	INTERCHANGECORE_API virtual UInterchangeTranslatorSettings* GetSettings() const { return nullptr; }
 
 	/**
 	 * Reimport will set the settings if they exist in UInterchangeAssetImportData
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
 	INTERCHANGECORE_API virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) { }
 
 	UPROPERTY()

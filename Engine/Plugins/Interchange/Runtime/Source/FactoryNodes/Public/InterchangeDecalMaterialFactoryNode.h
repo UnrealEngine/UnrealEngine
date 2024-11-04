@@ -13,7 +13,6 @@ class INTERCHANGEFACTORYNODES_API UInterchangeDecalMaterialFactoryNode : public 
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Decal")
 	UClass* GetObjectClass()const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Decal")

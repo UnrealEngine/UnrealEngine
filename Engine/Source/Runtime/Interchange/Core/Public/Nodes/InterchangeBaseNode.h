@@ -209,11 +209,13 @@ public:
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API virtual FString GetTypeName() const;
 
 	/**
 	 * Icon name, used to retrieve the brush when we display the node in any UI.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API virtual FName GetIconName() const;
 
 #if WITH_EDITOR
@@ -444,7 +446,6 @@ public:
 	 * Set the parent unique ID.
 	 */
 	UE_DEPRECATED(5.1, "This function should not be use - Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync")
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API bool SetParentUid(const FString& ParentUid);
 
 	/**

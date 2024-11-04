@@ -44,7 +44,6 @@ public:
 	virtual FString GetTypeName() const override;
 
 	/** Get the class this node creates. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
 	virtual class UClass* GetObjectClass() const override;
 
 public:

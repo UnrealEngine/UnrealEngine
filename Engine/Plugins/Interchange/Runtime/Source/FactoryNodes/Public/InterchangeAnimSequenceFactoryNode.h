@@ -75,7 +75,6 @@ public:
 #endif //WITH_EDITOR
 
 	/** Get the class this node creates. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
 	virtual class UClass* GetObjectClass() const override;
 
 public:
