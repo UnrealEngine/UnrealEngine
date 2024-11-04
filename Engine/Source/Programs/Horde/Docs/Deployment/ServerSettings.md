@@ -126,10 +126,10 @@ Name | Description
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
-`secrets` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the secrets plugin
 `ddc` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the ddc plugin
-`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
+`secrets` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
+`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
 
 ## AnalyticsServerConfig
@@ -296,6 +296,8 @@ Name | Description
 `minSize` | `integer`<br>Minimum chunk size
 `maxSize` | `integer`<br>Maximum chunk size. Chunks will be split on this boundary if another match is not found.
 `targetSize` | `integer`<br>Target chunk size for content-slicing
+`windowSize` | `integer`<br>Window size to use when scanning for split points
+`threshold` | `integer`<br>Accessor for the BuzHash chunking threshold
 
 ## InteriorChunkedDataNodeOptions
 
