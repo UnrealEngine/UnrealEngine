@@ -1874,7 +1874,11 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 								FCanExecuteAction(),
 								FIsActionChecked::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { return ContentBrowser.Pin()->bSourcesViewExpanded; })),
 							EUserInterfaceActionType::ToggleButton
-						);
+						)
+						.InsertPosition =
+							UE::Editor::ContentBrowser::IsNewStyleEnabled()
+							? FToolMenuInsert(NAME_None, EToolMenuInsertType::First)
+							: FToolMenuInsert();
 					}
 				}
 			}

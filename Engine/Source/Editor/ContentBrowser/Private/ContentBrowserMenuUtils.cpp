@@ -211,7 +211,7 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 		ContentMenuInsert.Position = EToolMenuInsertType::After;
 	}
 
-	FToolMenuSection& Section = UE::Editor::ContentBrowser::IsNewStyleEnabled() ? InMenu->FindOrAddSection("Show") : InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
+	FToolMenuSection& Section = InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
 
 	// New style omits the "Show" prefix
 	const FText ShowCppLabel = UE::Editor::ContentBrowser::IsNewStyleEnabled() ?  LOCTEXT("ShowCppClassesOption_NewStyle", "C++ Classes") : LOCTEXT("ShowCppClassesOption", "Show C++ Classes");
