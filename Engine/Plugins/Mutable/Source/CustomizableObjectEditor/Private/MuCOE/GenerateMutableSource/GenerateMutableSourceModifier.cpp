@@ -327,28 +327,6 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 			{
 				mu::Ptr<mu::NodeMesh> MeshPtr = AddMeshNode;
 
-				const TArray<UCustomizableObjectLayout*> Layouts = TypedNodeExt->GetLayouts();
-
-				if (Layouts.Num())
-				{
-					mu::Ptr<mu::NodeMeshFragment> MeshFrag = new mu::NodeMeshFragment();
-
-					MeshFrag->SourceMesh = MeshPtr;
-					//TODO: Implement support for multiple UV channels (e.g. Add warning for vertices which have a block in a layout but not in the other)
-					MeshFrag->LayoutIndex = 0;
-
-					// For this case we don't want to create another layout: we will use the one defined in the mesh to be added since we want to add
-					// any block defined there.
-					//bool bWasEmpty = false;
-					//MeshFrag->Layout = CreateMutableLayoutNode(GenerationContext, Layouts[MeshFrag->LayoutIndex], true, bWasEmpty);
-
-					MeshPtr = MeshFrag;
-				}
-				else
-				{
-					GenerationContext.Log(LOCTEXT("ExtendMaterialLayoutMissing", "Skeletal Mesh without Layout Node linked to an Extend Material. A 4x4 layout will be added as default layout."), Node);
-				}
-
 				mu::Ptr<mu::NodeMeshFormat> MeshFormat = new mu::NodeMeshFormat();
 				SetSurfaceFormat(GenerationContext,
 					MeshFormat->GetVertexBuffers(), MeshFormat->GetIndexBuffers(), MeshData,

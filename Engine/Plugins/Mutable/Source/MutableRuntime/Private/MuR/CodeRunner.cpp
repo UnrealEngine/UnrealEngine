@@ -1907,8 +1907,8 @@ namespace mu
             FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) );
             data += sizeof(OP::ADDRESS);
 
-            uint16 layout;
-			FMemory::Memcpy( &layout, data, sizeof(uint16) );
+            uint16 LayoutIndex;
+			FMemory::Memcpy( &LayoutIndex, data, sizeof(uint16) );
             data += sizeof(uint16);
 
             uint16 blockCount;
@@ -1948,11 +1948,11 @@ namespace mu
 
 					if (blockCount > 0)
 					{
-						MeshExtractLayoutBlock(Result.Get(), Source.Get(), layout, blockCount, blocks, bOutSuccess);
+						MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, blockCount, blocks, bOutSuccess);
 					}
 					else
 					{
-						MeshExtractLayoutBlock(Result.Get(), Source.Get(), layout, bOutSuccess);
+						MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, bOutSuccess);
 					}
 
 					if (!bOutSuccess)

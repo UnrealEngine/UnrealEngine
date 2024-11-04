@@ -132,8 +132,6 @@ namespace mu
 		const int32 NumVertices = Mesh->GetVertexCount();
 		const int32 NumBlocks = Layout->GetBlockCount();
 
-		bool bIsSingleFullBlock = (NumBlocks == 1) && (Layout->Blocks[0].Min == FIntVector2(0, 0) && Layout->Blocks[0].Size == Layout->Size);
-
 		// Find block ids for each block in the grid. Calculate a grid size that contains all blocks
 		FIntPoint LayoutGrid = Layout->GetGridSize();
 		FIntPoint WorkingGrid = LayoutGrid;
@@ -266,7 +264,7 @@ namespace mu
 		TMultiMap<int32, uint32> VertexToFaceMap;
 
 		// Find Unique Vertices
-		if (!bIsSingleFullBlock && MeshOptions.bClampUVIslands)
+		if (MeshOptions.bClampUVIslands)
 		{
 			VertexToFaceMap.Reserve(NumVertices);
 			Triangles.SetNumUninitialized(NumTriangles);
@@ -357,7 +355,7 @@ namespace mu
 			const uint16 BlockIndexV1 = AssignOneVertex(Index1);
 			const uint16 BlockIndexV2 = AssignOneVertex(Index2);
 
-			if (!bIsSingleFullBlock && MeshOptions.bClampUVIslands)
+			if (MeshOptions.bClampUVIslands)
 			{
 				if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
 				{

@@ -2053,6 +2053,7 @@ namespace mu
 					// Store the data necessary to apply modifiers for the pre-normal operations stage.
 					FMeshGenerationOptions MergedMeshOptions(Options);
 					MergedMeshOptions.ActiveTags = Edit->EnableTags; // TODO: Append to current?
+					MergedMeshOptions.bEnsureAllVerticesHaveLayoutBlock = false;
 
 					if (SharedMeshResults)
 					{
@@ -2062,6 +2063,51 @@ namespace mu
 
 					FMeshGenerationResult AddResults;
 					GenerateMesh(MergedMeshOptions, AddResults, pAdd);
+
+					// Warn about discrepancies on layout strategy between the added and the base
+					int32 LayoutIndexThatHasBlocks = -1;
+					{
+						if (BaseMeshResult.GeneratedLayouts.Num() != AddResults.GeneratedLayouts.Num())
+						{
+							// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+							FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
+							ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, Edit->GetMessageContext(), ErrorContext);
+						}
+
+						for (int32 LayoutIndex = 0; LayoutIndex < BaseMeshResult.GeneratedLayouts.Num(); ++LayoutIndex)
+						{
+							if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
+								&&
+								BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != EPackStrategy::Overlay)
+							{
+								LayoutIndexThatHasBlocks = LayoutIndex;
+							}
+
+							if (BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout
+								&&
+								AddResults.GeneratedLayouts.IsValidIndex(LayoutIndex)
+								&&
+								AddResults.GeneratedLayouts[LayoutIndex].Layout
+								&&
+								BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != AddResults.GeneratedLayouts[LayoutIndex].Layout->Strategy)
+							{
+								// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+								FString Msg = FString::Printf(TEXT("Extended mesh section layout [%d] is using a different strategy than the section being extended. The base strategy will be used."), LayoutIndex);
+								ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, Edit->GetMessageContext(), ErrorContext);
+							}
+						}
+					}
+
+					// Add the operation to extract the relevant layout blocks if necessary
+					// TODO: Handle multiple layouts defining blocks: what to extract?
+					if (LayoutIndexThatHasBlocks>=0)
+					{
+						Ptr<ASTOpMeshExtractLayoutBlocks> ExtractOp = new ASTOpMeshExtractLayoutBlocks();
+						ExtractOp->Source = AddResults.MeshOp;
+						ExtractOp->LayoutIndex = LayoutIndexThatHasBlocks;
+
+						AddResults.MeshOp = ExtractOp;
+					}
 
 					// Apply the modifier for the post-normal operations stage to the added mesh
 					FMeshGenerationOptions ModifierOptions(Options);

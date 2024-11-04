@@ -2173,7 +2173,7 @@ void FCustomizableInstanceDetails::OnProjectorTextureParameterComboBoxChanged(TS
 {
 	if (Selection.IsValid())
 	{
-		FScopedTransaction LocalTransaction(LOCTEXT("SelectProjectorImage", "Select Projecto Image"));
+		FScopedTransaction LocalTransaction(LOCTEXT("SelectProjectorImage", "Select Projector Image"));
 		CustomInstance->Modify();
 		CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection, RangeIndex);
 		UpdateInstance();
