@@ -414,7 +414,14 @@ void UPhysicsDrivenWalkingMode::OnSimulationTick(const FSimulationTickParams& Pa
 	else
 	{
 		// No water or floor not found
-		SwitchToState(CommonLegacySettings->AirMovementModeName, Params, OutputState);
+		float TimeSinceSupported = MaxUnsupportedTimeBeforeFalling;
+		SimBlackboard->TryGet(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
+		TimeSinceSupported += DeltaSeconds;
+		SimBlackboard->Set(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
+		if (TimeSinceSupported >= MaxUnsupportedTimeBeforeFalling)
+		{
+			SwitchToState(CommonLegacySettings->AirMovementModeName, Params, OutputState);
+		}
 	}
 }
 
