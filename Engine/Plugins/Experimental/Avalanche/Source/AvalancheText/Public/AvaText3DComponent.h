@@ -78,10 +78,6 @@ public:
 	const FVector2D& GetTiling() const { return Tiling; }
 
 	UFUNCTION(BlueprintSetter)
-	AVALANCHETEXT_API void SetCustomMaterial(UMaterialInterface* InCustomMaterial);
-	UMaterialInterface* GetCustomMaterial() const { return CustomMaterial; }
-
-	UFUNCTION(BlueprintSetter)
 	AVALANCHETEXT_API void SetTranslucencyStyle(EAvaTextTranslucency InTranslucencyStyle);
 	EAvaTextTranslucency GetTranslucencyStyle() const { return TranslucencyStyle; }
 
@@ -200,7 +196,6 @@ protected:
 	void RetrieveSolidMaterialInstances();
 	void RetrieveGradientMaterialInstance();
 	void RetrieveTexturedMaterialInstance();
-	void RetrieveCustomMaterialReference();
 
 	void RetrieveTranslucentMaterialParameters();
 	void RetrieveMaskedMaterialParameters(const UMaterialInstanceDynamic* InMaterialInstance);
@@ -325,9 +320,6 @@ private:
 	UPROPERTY(EditAnywhere, Getter="GetTiling", Setter="SetTiling", Category="Style", meta=(Delta=0.1, EditCondition="ColoringStyle == EAvaTextColoringStyle::FromTexture", EditConditionHides, DisplayAfter="Text", AllowPrivateAccess="true"))
 	FVector2D Tiling;
 
-	UPROPERTY(EditAnywhere, Getter="GetCustomMaterial", Setter="SetCustomMaterial", Category="Style", meta=(EditCondition="ColoringStyle == EAvaTextColoringStyle::CustomMaterial", EditConditionHides, DisplayAfter="Text", AllowPrivateAccess="true"))
-	TObjectPtr<UMaterialInterface> CustomMaterial = nullptr;
-
 	UPROPERTY(EditAnywhere, Getter="GetTranslucencyStyle", Setter="SetTranslucencyStyle", Category="Style", meta=(EditCondition="ColoringStyle != EAvaTextColoringStyle::CustomMaterial", EditConditionHides,DisplayAfter="Text", AllowPrivateAccess="true"))
 	EAvaTextTranslucency TranslucencyStyle = EAvaTextTranslucency::None;
 
@@ -346,7 +338,7 @@ private:
 	UPROPERTY(EditAnywhere, Getter="GetMaskRotation", Setter="SetMaskRotation", Category="Style", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="MaskOrientation == EAvaMaterialMaskOrientation::Custom && TranslucencyStyle == EAvaTextTranslucency::GradientMask", EditConditionHides, DisplayAfter="Text", AllowPrivateAccess="true"))
 	float MaskRotation = 0.0f;
 
-	UPROPERTY(EditAnywhere, Getter="GetIsUnlit", Setter="SetIsUnlit", Category="Style", meta=(EditCondition="ColoringStyle != EAvaTextColoringStyle::Custom", EditConditionHides, DisplayAfter="Text", AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Getter="GetIsUnlit", Setter="SetIsUnlit", Category="Style", meta=(EditCondition="ColoringStyle != EAvaTextColoringStyle::CustomMaterial", EditConditionHides, DisplayAfter="Text", AllowPrivateAccess="true"))
 	bool bIsUnlit = true;
 
 #if WITH_EDITOR

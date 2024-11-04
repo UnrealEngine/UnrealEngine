@@ -196,15 +196,6 @@ void UAvaText3DComponent::SetTiling(const FVector2D InTiling)
 	}
 }
 
-void UAvaText3DComponent::SetCustomMaterial(UMaterialInterface* InCustomMaterial)
-{
-	if (CustomMaterial != InCustomMaterial)
-	{
-		CustomMaterial = InCustomMaterial;
-		RefreshMaterialInstances();
-	}
-}
-
 void UAvaText3DComponent::SetTranslucencyStyle(EAvaTextTranslucency InTranslucencyStyle)
 {
 	if (TranslucencyStyle != InTranslucencyStyle)
@@ -645,49 +636,14 @@ void UAvaText3DComponent::SetupCustomMaterial()
 	TexturedTextMaterialInstance = nullptr;
 	GradientTextMaterialInstance = nullptr;
 
-	if (CustomMaterial && IsMarkedForMaterialRefresh())
+	if (IsMarkedForMaterialRefresh())
 	{
 		RemoveRefreshReason(EAvaTextRefreshReason::MaterialInstancesChange);
 
-		UE::AvaText::Private::PatchMaterial(
-			this
-			, &UText3DComponent::GetFrontMaterial
-			, &UText3DComponent::SetFrontMaterial
-			, GradientTextMaterialInstance);
-
-		if (UMaterialInstanceDynamic* CustomMaterialAsInstance = Cast<UMaterialInstanceDynamic>(CustomMaterial))
-		{
-			UE::AvaText::Private::PatchMaterial(
-				this
-				, &UText3DComponent::GetFrontMaterial
-				, &UText3DComponent::SetFrontMaterial
-				, CustomMaterialAsInstance);
-
-			UE::AvaText::Private::PatchMaterial(
-				this
-				, &UText3DComponent::GetExtrudeMaterial
-				, &UText3DComponent::SetExtrudeMaterial
-				, CustomMaterialAsInstance);
-
-			UE::AvaText::Private::PatchMaterial(
-				this
-				, &UText3DComponent::GetBevelMaterial
-				, &UText3DComponent::SetBevelMaterial
-				, CustomMaterialAsInstance);
-
-			UE::AvaText::Private::PatchMaterial(
-				this
-				, &UText3DComponent::GetBackMaterial
-				, &UText3DComponent::SetBackMaterial
-				, CustomMaterialAsInstance);
-		}
-		else
-		{
-			SetFrontMaterial(CustomMaterial);
-			SetExtrudeMaterial(CustomMaterial);
-			SetBevelMaterial(CustomMaterial);
-			SetBackMaterial(CustomMaterial);
-		}
+		SetFrontMaterial(FrontMaterial);
+		SetExtrudeMaterial(ExtrudeMaterial);
+		SetBevelMaterial(BevelMaterial);
+		SetBackMaterial(BackMaterial);
 	}
 }
 
@@ -936,7 +892,6 @@ void UAvaText3DComponent::RetrieveCurrentMaterials()
 			break;
 
 		case EAvaTextColoringStyle::CustomMaterial: 
-			RetrieveCustomMaterialReference();
 			break;
 	}
 }
@@ -969,7 +924,6 @@ void UAvaText3DComponent::RetrieveCurrentColoringStyle()
 		else // if there is no match, best guess is custom material
 		{
 			ColoringStyle = EAvaTextColoringStyle::CustomMaterial;
-			CustomMaterial = CurrentFrontMaterial;
 			TranslucencyStyle = EAvaTextTranslucency::None;
 		}
 	}
@@ -1074,16 +1028,6 @@ void UAvaText3DComponent::RetrieveTexturedMaterialInstance()
 
 		RetrieveTranslucentMaterialParameters();
 	}
-}
-
-void UAvaText3DComponent::RetrieveCustomMaterialReference()
-{
-	if (!FrontMaterial)
-	{
-		return;
-	}
-
-	CustomMaterial = FrontMaterial;
 }
 
 void UAvaText3DComponent::RetrieveTranslucentMaterialParameters()
@@ -1209,7 +1153,6 @@ void UAvaText3DComponent::RegisterOnPropertyChangeFunctions()
 		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, Text), &UAvaText3DComponent::RefreshGeometry);
 		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, bEnforceUpperCase), &UAvaText3DComponent::RefreshFormatting);
 
-		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, CustomMaterial), &UAvaText3DComponent::RefreshMaterialInstances);
 		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, ColoringStyle), &UAvaText3DComponent::RefreshMaterialInstances);
 		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, MainTexture), &UAvaText3DComponent::RefreshMaterialInstances);
 		PropertyChangeFunctions.Add(GET_MEMBER_NAME_CHECKED(UAvaText3DComponent, Tiling), &UAvaText3DComponent::RefreshMaterialInstances);
