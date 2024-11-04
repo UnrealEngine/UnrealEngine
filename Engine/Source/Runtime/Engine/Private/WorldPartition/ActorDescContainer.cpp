@@ -383,6 +383,8 @@ void UActorDescContainer::RegisterActorDescriptor(FWorldPartitionActorDesc* Acto
 	ActorDesc->SetContainer(this);
 		
 	ActorsByName.Add(ActorDesc->GetActorName(), ActorsByGuid.FindChecked(ActorDesc->GetGuid()));
+
+	UE_LOG(LogWorldPartition, Verbose, TEXT("\tRegistered actor descriptor '%s'"), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Verbose));
 }
 
 void UActorDescContainer::UnregisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc)
