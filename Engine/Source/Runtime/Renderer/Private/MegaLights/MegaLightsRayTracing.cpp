@@ -243,7 +243,8 @@ namespace MegaLights
 		FRDGBuilder& GraphBuilder,
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
-		const FMegaLightsParameters& MegaLightsParameters);
+		const FMegaLightsParameters& MegaLightsParameters,
+		bool bCompactForScreenSpaceTraces);
 
 	FCompactedTraceParameters CompactMegaLightsVolumeTraces(
 		const FViewInfo& View,
@@ -262,7 +263,8 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelAllocator)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
+		SHADER_PARAMETER(uint32, CompactForScreenSpaceTraces)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -374,8 +376,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FHairVoxelTraceParameters, HairVoxelTraceParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleUVTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, LightSampleRayDistance)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
 		SHADER_PARAMETER(float, RayTracingBias)
 		SHADER_PARAMETER(float, RayTracingEndBias)
 		SHADER_PARAMETER(float, RayTracingNormalBias)
@@ -521,8 +522,7 @@ class FSoftwareRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FHairVoxelTraceParameters, HairVoxelTraceParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleUVTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, LightSampleRayDistance)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -620,8 +620,7 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FCompactedTraceParameters, CompactedTraceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleUVTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWLightSampleRayDistance)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHZBScreenTraceParameters, HZBScreenTraceParameters)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, MaxTraceDistance)
@@ -673,8 +672,8 @@ class FVirtualShadowMapTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FCompactedTraceParameters, CompactedTraceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, LightSampleRayDistance)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -780,16 +779,14 @@ namespace MegaLights
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FHairVoxelTraceParameters& HairVoxelTraceParameters,
 		FRDGTextureRef LightSamples,
-		FRDGTextureRef LightSampleUV,
-		FRDGTextureRef LightSampleRayDistance,
+		FRDGTextureRef LightSampleRays,
 		FHardwareRayTraceLightSamples::FParameters* PassParameters)
 	{
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->HairVoxelTraceParameters = HairVoxelTraceParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
-		PassParameters->LightSampleUVTexture = LightSampleUV;
-		PassParameters->LightSampleRayDistance = LightSampleRayDistance;
+		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
 		PassParameters->RayTracingBias = CVarMegaLightsHardwareRayTracingBias.GetValueOnRenderThread();
 		PassParameters->RayTracingEndBias = CVarMegaLightsHardwareRayTracingEndBias.GetValueOnRenderThread();
 		PassParameters->RayTracingNormalBias = CVarMegaLightsHardwareRayTracingNormalBias.GetValueOnRenderThread();
@@ -841,8 +838,9 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 	const FViewInfo& View,
 	FRDGBuilder& GraphBuilder,
 	const FIntPoint SampleBufferSize,
-	FRDGTextureRef LightSamples,
-	const FMegaLightsParameters& MegaLightsParameters)
+	FRDGTextureRef LightSampleRays,
+	const FMegaLightsParameters& MegaLightsParameters,
+	bool bCompactForScreenSpaceTraces)
 {
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), SampleBufferSize.X * SampleBufferSize.Y),
 		TEXT("MegaLightsParameters.CompactedTraceTexelData"));
@@ -862,7 +860,8 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		PassParameters->RWCompactedTraceTexelData = GraphBuilder.CreateUAV(CompactedTraceTexelData, PF_R32_UINT);
 		PassParameters->RWCompactedTraceTexelAllocator = GraphBuilder.CreateUAV(CompactedTraceTexelAllocator, PF_R32_UINT);
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->LightSamples = LightSamples;
+		PassParameters->LightSampleRays = LightSampleRays;
+		PassParameters->CompactForScreenSpaceTraces = bCompactForScreenSpaceTraces ? 1 : 0;
 
 		const bool bWaveOps = MegaLights::UseWaveOps(View.GetShaderPlatform())
 			&& GRHIMinimumWaveSize <= 32
@@ -986,8 +985,7 @@ void MegaLights::RayTraceLightSamples(
 	const FVirtualShadowMapArray* VirtualShadowMapArray,
 	const FIntPoint SampleBufferSize,
 	FRDGTextureRef LightSamples,
-	FRDGTextureRef LightSampleUV,
-	FRDGTextureRef LightSampleRayDistance,
+	FRDGTextureRef LightSampleRays,
 	FIntVector VolumeSampleBufferSize,
 	FRDGTextureRef VolumeLightSamples,
 	const FMegaLightsParameters& MegaLightsParameters)
@@ -1001,13 +999,15 @@ void MegaLights::RayTraceLightSamples(
 			View,
 			GraphBuilder,
 			SampleBufferSize,
-			LightSamples,
-			MegaLightsParameters);
+			LightSampleRays,
+			MegaLightsParameters,
+			/*bCompactForScreenSpaceTraces*/ false);
 
 		FVirtualShadowMapTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualShadowMapTraceLightSamplesCS::FParameters>();
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
+		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
 		PassParameters->VirtualShadowMapSamplingParameters = VirtualShadowMapArray->GetSamplingParameters(GraphBuilder, ViewIndex);
 
 		FVirtualShadowMapTraceLightSamplesCS::FPermutationDomain PermutationVector;
@@ -1029,15 +1029,15 @@ void MegaLights::RayTraceLightSamples(
 			View,
 			GraphBuilder,
 			SampleBufferSize,
-			LightSamples,
-			MegaLightsParameters);
+			LightSampleRays,
+			MegaLightsParameters,
+			/*bCompactForScreenSpaceTraces*/ true);
 
 		FScreenSpaceRayTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceRayTraceLightSamplesCS::FParameters>();
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
-		PassParameters->LightSampleUVTexture = LightSampleUV;
-		PassParameters->RWLightSampleRayDistance = GraphBuilder.CreateUAV(LightSampleRayDistance);
+		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
 		PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
@@ -1057,10 +1057,6 @@ void MegaLights::RayTraceLightSamples(
 			CompactedTraceParameters.IndirectArgs,
 			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 	}
-	else
-	{
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LightSampleRayDistance), 0.0f);
-	}
 
 	const bool bHairVoxelTraces = HairStrands::HasViewHairStrandsData(View)
 		&& HairStrands::HasViewHairStrandsVoxelData(View)
@@ -1079,8 +1075,9 @@ void MegaLights::RayTraceLightSamples(
 			View,
 			GraphBuilder,
 			SampleBufferSize,
-			LightSamples,
-			MegaLightsParameters);
+			LightSampleRays,
+			MegaLightsParameters,
+			/*bCompactForScreenSpaceTraces*/ false);
 
 		FCompactedTraceParameters CompactedVolumeTraceParameters;
 		if (VolumeLightSamples && CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnRenderThread() != 0)
@@ -1109,8 +1106,7 @@ void MegaLights::RayTraceLightSamples(
 					MegaLightsParameters,
 					HairVoxelTraceParameters,
 					LightSamples,
-					LightSampleUV,
-					LightSampleRayDistance,
+					LightSampleRays,
 					PassParameters);
 
 				FHardwareRayTraceLightSamples::FPermutationDomain PermutationVector;
@@ -1189,14 +1185,15 @@ void MegaLights::RayTraceLightSamples(
 				}
 			}
 
-			if(bEvaluateMaterials)
+			if (bEvaluateMaterials)
 			{
 				FCompactedTraceParameters RetraceCompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 					View,
 					GraphBuilder,
 					SampleBufferSize,
-					LightSamples,
-					MegaLightsParameters);
+					LightSampleRays,
+					MegaLightsParameters,
+					/*bCompactForScreenSpaceTraces*/ false);
 
 				FHardwareRayTraceLightSamples::FParameters* PassParameters = GraphBuilder.AllocParameters<FHardwareRayTraceLightSamples::FParameters>();
 				MegaLights::SetHardwareRayTracingPassParameters(
@@ -1206,8 +1203,7 @@ void MegaLights::RayTraceLightSamples(
 					MegaLightsParameters,
 					HairVoxelTraceParameters,
 					LightSamples,
-					LightSampleUV,
-					LightSampleRayDistance,
+					LightSampleRays,
 					PassParameters);
 
 				FHardwareRayTraceLightSamples::FPermutationDomain PermutationVector;
@@ -1241,8 +1237,7 @@ void MegaLights::RayTraceLightSamples(
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
 				PassParameters->HairVoxelTraceParameters = HairVoxelTraceParameters;
 				PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
-				PassParameters->LightSampleRayDistance = LightSampleRayDistance;
-				PassParameters->LightSampleUVTexture = LightSampleUV;
+				PassParameters->LightSampleRays = LightSampleRays;
 
 				FSoftwareRayTraceLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FSoftwareRayTraceLightSamplesCS::FHairVoxelTraces>(bHairVoxelTraces);

@@ -7,7 +7,7 @@
 #include "../SceneTextureParameters.ush"
 #if USE_STOCHASTIC
 #include "../BlueNoise.ush"
-#include "../MegaLights/MegaLights.ush"
+#include "LumenSceneDirectLightingStochastic.ush"
 #include "../MegaLights/MegaLightsRayTracing.ush"
 #endif
 #include "LumenCardCommon.ush"

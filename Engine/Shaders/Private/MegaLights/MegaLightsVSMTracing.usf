@@ -11,6 +11,7 @@
 #include "MegaLightsRayTracing.ush"
 
 RWTexture2D<uint> RWLightSamples;
+RWTexture2D<uint> RWLightSampleRays;
 
 Buffer<uint> CompactedTraceTexelAllocator;
 Buffer<uint> CompactedTraceTexelData;
@@ -86,7 +87,11 @@ void VirtualShadowMapTraceLightSamplesCS(
 				SceneWorldNormal
 			);
 
-			LightSample.bVisible = VSMResult.bValid && VSMResult.ShadowFactor > 0.5f;
+			if (!VSMResult.bValid || VSMResult.ShadowFactor < 0.5f)
+			{
+				LightSample.bVisible = false;
+			}
+
 #else
 			FLightShaderParameters LightParameters = ConvertFromLocal(LocalLightData);
 
@@ -106,10 +111,17 @@ void VirtualShadowMapTraceLightSamplesCS(
 				Settings
 			);
 
-			LightSample.bVisible = Result.ShadowFactor > 0.5f;
+			if (!Result.bValid || Result.ShadowFactor < 0.5f)
+			{
+				LightSample.bVisible = false;
+			}
 #endif
 
-			LightSample.bCompleted = true;
+			// Mark sample as complete to skip continuation
+			FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
+			LightSampleRay.bCompleted = true;
+
+			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 	}

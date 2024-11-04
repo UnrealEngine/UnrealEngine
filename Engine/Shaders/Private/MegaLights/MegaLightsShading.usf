@@ -39,7 +39,6 @@ StructuredBuffer<uint> TileData;
 uint TileDataStride;
 
 Texture2D<uint> LightSamples;
-Texture2D<uint> LightSampleUVTexture;
 
 float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
@@ -58,7 +57,7 @@ void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], 
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
 		if (LightSample.bVisible)
-		{
+		{	
 			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
 		}
 		else if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)

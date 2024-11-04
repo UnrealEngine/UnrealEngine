@@ -66,9 +66,8 @@ bool IsTexturedLightTileType(uint TileType)
 #define DOWNSAMPLE_FACTOR			2
 #define TILE_SIZE					8
 // Limited by PackLightSample and PackCandidateLightSample
-#define MAX_LOCAL_LIGHT_NUM			4096
+#define MAX_LOCAL_LIGHT_NUM			65536
 #define MAX_LOCAL_LIGHT_INDEX		(MAX_LOCAL_LIGHT_NUM - 1)
-#define SHARED_LIGHT_MASK_SIZE		(MAX_LOCAL_LIGHT_NUM / 32)
 #define VISIBLE_LIGHT_HASH_SIZE		4 // 4 uints
 
 #if DEBUG_MODE
@@ -119,10 +118,7 @@ struct FLightSample
 	uint LocalLightIndex;
 	float Weight;
 	bool bVisible;
-	bool bCompleted; // Whether tracing was completed
-	bool bGuidedAsVisible;
 	bool bGuidedAsPartiallyVisibleLight;
-	bool bSupportScreenTrace;
 };
 
 FLightSample InitLightSample()
@@ -131,52 +127,67 @@ FLightSample InitLightSample()
 	LightSample.LocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 	LightSample.Weight = 0.0f;
 	LightSample.bVisible = false;
-	LightSample.bCompleted = true;
-	LightSample.bGuidedAsVisible = true;
 	LightSample.bGuidedAsPartiallyVisibleLight = false;
-	LightSample.bSupportScreenTrace = true;
 	return LightSample;
 }
 
 uint PackLightSample(FLightSample LightSample)
 {
-	uint PackedLightSample = LightSample.LocalLightIndex & 0xFFF;
-	PackedLightSample |= LightSample.bVisible ? 0x8000 : 0;
-	PackedLightSample |= LightSample.bCompleted ? 0x4000 : 0;
-	PackedLightSample |= LightSample.bGuidedAsVisible ? 0x2000 : 0;
-	PackedLightSample |= LightSample.bGuidedAsPartiallyVisibleLight ? 0x1000 : 0;
-	PackedLightSample |= LightSample.bSupportScreenTrace ? 0x10000 : 0;
-	PackedLightSample |= (f32tof16(LightSample.Weight) & 0xFFFE) << 16;
+	uint PackedLightSample = LightSample.LocalLightIndex & 0x7FFF;
+	PackedLightSample |= (f32tof16(LightSample.Weight) & 0x7FFE) << 16;
+	PackedLightSample |= LightSample.bGuidedAsPartiallyVisibleLight ? 0x10000 : 0;
+	PackedLightSample |= LightSample.bVisible ? 0x80000000 : 0;
 	return PackedLightSample;
 }
 
 FLightSample UnpackLightSample(uint PackedLightSample)
 {
-	FLightSample LightSample;
-	LightSample.LocalLightIndex = PackedLightSample & 0xFFF;
-	LightSample.bVisible = PackedLightSample & 0x8000 ? true : false;
-	LightSample.bCompleted = PackedLightSample & 0x4000 ? true : false;
-	LightSample.bGuidedAsVisible = PackedLightSample & 0x2000 ? true : false;
-	LightSample.bGuidedAsPartiallyVisibleLight = PackedLightSample & 0x1000 ? true : false;
-	LightSample.bSupportScreenTrace = PackedLightSample & 0x10000 ? true : false;
-	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0xFFFE);
+	FLightSample LightSample = InitLightSample();
+	LightSample.LocalLightIndex = PackedLightSample & 0x7FFF;
+	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0x7FFE);
+	LightSample.bGuidedAsPartiallyVisibleLight = PackedLightSample & 0x10000 ? true : false;
+	LightSample.bVisible = PackedLightSample & 0x80000000 ? true : false;
 	return LightSample;
 }
 
-uint PackLightSampleUV(float2 UV)
+struct FLightSampleRay
 {
-	uint V;
-	V = uint(UV.x * 255.0f + 0.5f);
-	V |= uint(UV.y * 255.0f + 0.5f) << 8;
-	return V;
+	float RayDistance;			// Distance traversed by ray
+	float2 UV;
+	bool bCompleted;			// Whether tracing was completed
+	bool bSupportScreenTrace;
+};
+
+FLightSampleRay InitLightSampleRay()
+{
+	FLightSampleRay LightSampleRay;
+	LightSampleRay.UV = 0.5f;
+	LightSampleRay.RayDistance = 0.0f;
+	LightSampleRay.bCompleted = true;
+	LightSampleRay.bSupportScreenTrace = true;
+	return LightSampleRay;
 }
 
-float2 UnpackLightSampleUV(uint V)
+uint PackLightSampleRay(FLightSampleRay LightSampleRay)
 {
-	float2 UV;
-	UV.x = (V & 0xFF) / 255.0f;
-	UV.y = (V >> 8) / 255.0f;
-	return UV;
+	uint Packed = 0;
+	Packed = f32tof16(LightSampleRay.RayDistance);
+	Packed |= uint(LightSampleRay.UV.x * 0x7F + 0.5f) << 16;
+	Packed |= uint(LightSampleRay.UV.y * 0x7F + 0.5f) << 23;
+	Packed |= LightSampleRay.bCompleted          ? 0x40000000 : 0;
+	Packed |= LightSampleRay.bSupportScreenTrace ? 0x80000000 : 0;
+	return Packed;
+}
+
+FLightSampleRay UnpackLightSampleRay(uint Packed)
+{
+	FLightSampleRay LightSampleRay = InitLightSampleRay();
+	LightSampleRay.RayDistance = f16tof32(Packed);
+	LightSampleRay.UV.x = ((Packed >> 16) & 0x7F) / float(0x7F);
+	LightSampleRay.UV.y = ((Packed >> 23) & 0x7F) / float(0x7F);
+	LightSampleRay.bCompleted          = Packed & 0x40000000 ? true : false;
+	LightSampleRay.bSupportScreenTrace = Packed & 0x80000000 ? true : false;
+	return LightSampleRay;
 }
 
 uint MegaLightsStateFrameIndex;

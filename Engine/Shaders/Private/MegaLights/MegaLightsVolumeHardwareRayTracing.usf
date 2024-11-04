@@ -108,7 +108,6 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 
 		if (TraceResult.bHit)
 		{
-			LightSample.bCompleted = true;
 			LightSample.bVisible = false;
 			RWVolumeLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}

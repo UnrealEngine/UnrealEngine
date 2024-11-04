@@ -116,7 +116,7 @@ uint DebugLightId;
 RWTexture2D<float> RWDownsampledSceneDepth;
 RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
 RWTexture2D<uint> RWLightSamples;
-RWTexture2D<uint> RWLightSampleUV;
+RWTexture2D<uint> RWLightSampleRays;
 
 Texture2D MegaLightsDepthHistory;
 float4 HistoryScreenPositionScaleBias;
@@ -136,9 +136,14 @@ float LightWasHiddenPDFWeightScale;
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
 
+uint2 GetSampleCoord(uint2 DownsampledScreenCoord, uint LightSampleX, uint LightSampleY)
+{
+	return DownsampledScreenCoord * NumSamplesPerPixel + uint2(LightSampleX, LightSampleY);
+}
+
 uint2 GetSampleCoord(uint2 DownsampledScreenCoord, uint LightSampleIndex)
 {
-	return DownsampledScreenCoord * NumSamplesPerPixel + uint2(LightSampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, LightSampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);
+	return GetSampleCoord(DownsampledScreenCoord, LightSampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, LightSampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);
 }
 
 bool GetLightVisibility(uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], uint PrevLocalLightIndex)
@@ -488,8 +493,11 @@ void GenerateLightSamplesCS(
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++LightSampleIndex)
 				{
 					FLightSample LightSample = InitLightSample();
+					FLightSampleRay LightSampleRay = InitLightSampleRay();
+					bool bGuidedAsVisible = true;
 
 					FCandidateLightSample CandidateLightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex]);
+					LightSample.bVisible = true;
 					LightSample.LocalLightIndex = CandidateLightSample.LocalLightIndex;
 					LightSample.Weight = CandidateLightSample.Weight;
 
@@ -497,16 +505,16 @@ void GenerateLightSamplesCS(
 					FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
 					uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
-					float2 LightSampleUV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
+					LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
 
-					// Disble screen tracing on hair material as it is very noisy and can cause light leak when light and view are opposed.
-					LightSample.bSupportScreenTrace = !Material.bIsHair;
+					// Disable screen tracing on hair material as it is very noisy and can cause light leak when light and view are opposed.
+					LightSampleRay.bSupportScreenTrace = !Material.bIsHair;
 
 					#if GUIDE_BY_HISTORY
 					if (bHasValidHistory && LocalLightData.PrevLocalLightIndex >= 0)
 					{
 						uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, LocalLightData.PrevLocalLightIndex);
-						LightSample.bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
+						bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
 
 						if (GuideByHistoryMode == 2)
 						{
@@ -523,52 +531,50 @@ void GenerateLightSamplesCS(
 								// Warp samples across Y to fit desired distribution
 								float SplitY = (Weight00 + Weight01) / (Weight00 + Weight10 + Weight01 + Weight11);
 
-								if (LightSampleUV.x < SplitY)
+								if (LightSampleRay.UV.x < SplitY)
 								{
-									LightSampleUV.x = LightSampleUV.x / SplitY;
-									LightSampleUV.x *= 0.5f;
+									LightSampleRay.UV.x = LightSampleRay.UV.x / SplitY;
+									LightSampleRay.UV.x *= 0.5f;
 								}
 								else
 								{
-									LightSampleUV.x = (LightSampleUV.x - SplitY) / (1.0f - SplitY);
-									LightSampleUV.x = LightSampleUV.x * 0.5f + 0.5f;
+									LightSampleRay.UV.x = (LightSampleRay.UV.x - SplitY) / (1.0f - SplitY);
+									LightSampleRay.UV.x = LightSampleRay.UV.x * 0.5f + 0.5f;
 								}
 
 								// Warp samples across X to fit desired distribution
-								float SplitX = LightSampleUV.x < 0.5f ? (Weight00 / (Weight00 + Weight01)) : (Weight10 / (Weight10 + Weight11));
-								if (LightSampleUV.y < SplitX)
+								float SplitX = LightSampleRay.UV.x < 0.5f ? (Weight00 / (Weight00 + Weight01)) : (Weight10 / (Weight10 + Weight11));
+								if (LightSampleRay.UV.y < SplitX)
 								{
-									LightSampleUV.y = LightSampleUV.y / SplitX;
-									LightSampleUV.y *= 0.5f;
+									LightSampleRay.UV.y = LightSampleRay.UV.y / SplitX;
+									LightSampleRay.UV.y *= 0.5f;
 								}
 								else
 								{
-									LightSampleUV.y = (LightSampleUV.y - SplitX) / (1.0f - SplitX);
-									LightSampleUV.y = LightSampleUV.y * 0.5f + 0.5f;
+									LightSampleRay.UV.y = (LightSampleRay.UV.y - SplitX) / (1.0f - SplitX);
+									LightSampleRay.UV.y = LightSampleRay.UV.y * 0.5f + 0.5f;
 								}
 
 								float SelectedWeight;
-								if (LightSampleUV.x < 0.5f)
+								if (LightSampleRay.UV.x < 0.5f)
 								{
-									SelectedWeight = LightSampleUV.y < 0.5f ? Weight00 : Weight01;
+									SelectedWeight = LightSampleRay.UV.y < 0.5f ? Weight00 : Weight01;
 								}
 								else
 								{
-									SelectedWeight = LightSampleUV.y < 0.5f ? Weight10 : Weight11;
+									SelectedWeight = LightSampleRay.UV.y < 0.5f ? Weight10 : Weight11;
 								}
 
 								// Fixup weights to match new sample distribution
 								float PerLightWeightSum = Weight00 + Weight10 + Weight01 + Weight11;
 								float Normalization = LightSample.Weight / PerLightWeightSum;
+								bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
 								LightSample.Weight = SelectedWeight * Normalization * 4.0f;
-								LightSample.bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
 								LightSample.bGuidedAsPartiallyVisibleLight = true;
 							}
 						}
 					}
 					#endif
-
-					RWLightSampleUV[SampleCoord] = PackLightSampleUV(LightSampleUV);
 
 					#if DEBUG_MODE
 					if (Debug.bActive)
@@ -585,13 +591,13 @@ void GenerateLightSamplesCS(
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x8 ? 1000 : 0;
 						Print(Debug.Context, VisibleInLastFrameMaskDebug, FontValue);
 
-						Print(Debug.Context, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue);
+						Print(Debug.Context, bGuidedAsVisible ? 1u : 0u, FontValue);
 						Print(Debug.Context, LightSample.bGuidedAsPartiallyVisibleLight ? 1u : 0u, FontValue);
-						Print(Debug.Context, LightSampleUV, FontValue);
+						Print(Debug.Context, LightSampleRay.UV, FontValue);
 						if (DebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 						{
 							const uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
-							const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
+							const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 							float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
 							AddLineTWS(Debug.Context, TranslatedWorldPosition, TranslatedWorldPosition + LightSampleTrace.Direction * LightSampleTrace.Distance, RayColor);
 						}
@@ -601,12 +607,12 @@ void GenerateLightSamplesCS(
 					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 					{
 						const bool bCastShadows = UnpackCastShadow(asuint(LocalLightData.LightDirectionAndShadowMask.w));
-						LightSample.bVisible = true;
-						LightSample.bCompleted = bCastShadows ? false : true;
+						LightSampleRay.bCompleted = bCastShadows ? false : true;
 						LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_PIXEL_1D * LightSample.Weight);
 					}
 
-					RWLightSamples[GetSampleCoord(DownsampledScreenCoord, LightSampleIndex)] = PackLightSample(LightSample);
+					RWLightSamples[SampleCoord] = PackLightSample(LightSample);
+					RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
 				}
 			}
 			else
@@ -644,8 +650,9 @@ void ClearLightSamplesCS(
 			{
 				for (uint LightSampleX = 0; LightSampleX < NumSamplesPerPixel.x; ++LightSampleX)
 				{
-					FLightSample LightSample = InitLightSample();
-					RWLightSamples[DownsampledScreenCoord * NumSamplesPerPixel + uint2(LightSampleX, LightSampleY)] = PackLightSample(LightSample);
+					const uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleX, LightSampleY);
+					RWLightSamples[SampleCoord] = PackLightSample(InitLightSample());
+					RWLightSampleRays[SampleCoord] = PackLightSampleRay(InitLightSampleRay());
 				}
 			}
 		}

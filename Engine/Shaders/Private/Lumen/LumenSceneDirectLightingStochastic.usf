@@ -16,7 +16,7 @@
 
 #include "../Common.ush"
 #include "../BlueNoise.ush"
-#include "../MegaLights/MegaLights.ush"
+#include "LumenSceneDirectLightingStochastic.ush"
 #include "../MegaLights/MegaLightsRayTracing.ush"
 #include "../DeferredLightingCommon.ush"
 #include "../IntersectionUtils.ush"
@@ -353,7 +353,7 @@ void GenerateLightSamplesCS(
 			// 2.2 Sample lights - 1 texel per lane
 			{
 				uint LocalLightIndices[NUM_SAMPLES_PER_PIXEL_1D];
-				float3 SampleDiffuseLighting[NUM_SAMPLES_PER_PIXEL_1D];;
+				float3 SampleDiffuseLighting[NUM_SAMPLES_PER_PIXEL_1D];
 				FLightSample LightSamples[NUM_SAMPLES_PER_PIXEL_1D];
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++LightSampleIndex)
 				{

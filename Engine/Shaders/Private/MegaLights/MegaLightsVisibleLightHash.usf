@@ -4,7 +4,7 @@
 #include "MegaLights.ush"
 
 Texture2D<uint> LightSamples;
-Texture2D<uint> LightSampleUVTexture;
+Texture2D<uint> LightSampleRays;
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
 RWStructuredBuffer<uint> RWVisibleLightMaskHash;
@@ -62,11 +62,11 @@ void VisibleLightHashCS(
 
 					// Mark light mask
 					{
-						float2 LightSampleUV = UnpackLightSampleUV(LightSampleUVTexture[SampleCoord]);
+						FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
 						uint2 RandomCoord;
-						RandomCoord.x = LightSampleUV.x > 0.5f ? 1 : 0;
-						RandomCoord.y = LightSampleUV.y > 0.5f ? 1 : 0;
+						RandomCoord.x = LightSampleRay.UV.x > 0.5f ? 1 : 0;
+						RandomCoord.y = LightSampleRay.UV.y > 0.5f ? 1 : 0;
 
 						uint WrappedLocalLightIndex = (Hash >> 16) % 32;
 						uint DWORDIndex = WrappedLocalLightIndex / 8;

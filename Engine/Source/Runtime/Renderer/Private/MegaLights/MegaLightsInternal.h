@@ -82,8 +82,7 @@ namespace MegaLights
 		const FVirtualShadowMapArray* VirtualShadowMapArray,
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
-		FRDGTextureRef LightSampleUV,
-		FRDGTextureRef LightSampleRayDistance,
+		FRDGTextureRef LightSampleRays,
 		FIntVector VolumeSampleBufferSize,
 		FRDGTextureRef VolumeLightSamples,
 		const FMegaLightsParameters& MegaLightsParameters

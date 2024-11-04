@@ -28,9 +28,8 @@ RaytracingAccelerationStructure TLAS;
 #endif
 
 RWTexture2D<uint> RWLightSamples;
-Texture2D<uint> LightSampleUVTexture;
+RWTexture2D<uint> RWLightSampleRays;
 
-Texture2D<float> LightSampleRayDistance;
 Buffer<uint> CompactedTraceTexelData;
 Buffer<uint> CompactedTraceTexelAllocator;
 Texture2D<float> DownsampledSceneDepth;
@@ -60,14 +59,13 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 
 		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
-		float2 LightSampleUV = UnpackLightSampleUV(LightSampleUVTexture[SampleCoord]);
-		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
-		const float LightSampleRayMinT = LightSampleRayDistance[SampleCoord];
+		FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
+		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = LightSampleTrace.Direction;
-		Ray.TMin = max(LightSampleRayMinT - RayTracingPullbackBias, RayTracingBias);
+		Ray.TMin = max(LightSampleRay.RayDistance - RayTracingPullbackBias, RayTracingBias);
 		Ray.TMax = max(Ray.TMin, LightSampleTrace.Distance - RayTracingEndBias);
 
 		ApplyPositionBias(Ray.Origin, Ray.Direction, SceneWorldNormal, RayTracingNormalBias);
@@ -176,7 +174,10 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		else
 		{
-			LightSample.bCompleted = true; // mark sample as complete to skip continuation
+			// Mark sample as complete to skip continuation
+			LightSampleRay.bCompleted = true;
+			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
+
 			if (TraceResult.bHit)
 			{
 				LightSample.bVisible = false;
@@ -186,7 +187,6 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 #else
 		if (TraceResult.bHit) // if not using continuation, only need to write to RWLightSamples on hits
 		{
-			LightSample.bCompleted = true;
 			LightSample.bVisible = false;
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
