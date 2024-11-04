@@ -57,7 +57,6 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 				OutCumulativeMove.PreferredMode = MoveStep.PreferredMode;
 			}
 
-			OutCumulativeMove.PreferredMode = MoveStep.PreferredMode;
 			OutCumulativeMove.LinearVelocity += MoveStep.LinearVelocity;
 			OutCumulativeMove.AngularVelocity += MoveStep.AngularVelocity;
 		}
