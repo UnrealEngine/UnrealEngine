@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "Units/RigUnit.h"
+#include "Units/RigDispatchFactory.h"
+#include "RigUnit_Component.generated.h"
+
+USTRUCT(meta=(Abstract, Category="Hierarchy", NodeColor="0.462745, 1,0, 0.329412", Varying))
+struct CONTROLRIG_API FRigDispatch_ComponentBase : public FRigDispatchFactory
+{
+	GENERATED_BODY()
+
+	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
+	virtual UScriptStruct* GetExecuteContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
+	virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
+
+#if WITH_EDITOR
+	virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+#endif
+
+protected:
+
+	virtual bool IsMutable() const { return false; }
+	static bool IsTypeSupported(const TRigVMTypeIndex& InTypeIndex);
+	static const TRigVMTypeIndex& GetElementKeyType();
+	static const TRigVMTypeIndex& GetComponentKeyType();
+
+	mutable TArray<FRigVMTemplateArgumentInfo> Infos;
+	mutable TArray<FRigVMExecuteArgument> ExecuteInfos;
+
+	mutable int32 NameArgIndex = INDEX_NONE;
+	mutable int32 ItemArgIndex = INDEX_NONE;
+	mutable int32 KeyArgIndex = INDEX_NONE;
+	mutable int32 ComponentArgIndex = INDEX_NONE;
+	mutable int32 SuccessArgIndex = INDEX_NONE;
+
+	static inline const FLazyName ExecuteArgName = FLazyName(TEXT("Execute"));
+	static inline const FLazyName NameArgName = FLazyName(TEXT("Name"));
+	static inline const FLazyName ItemArgName = FLazyName(TEXT("Item"));
+	static inline const FLazyName KeyArgName = FLazyName(TEXT("Key"));
+	static inline const FLazyName ComponentArgName = FLazyName(TEXT("Component"));
+	static inline const FLazyName SuccessArgName = FLazyName(TEXT("Success"));
+};
+
+/**
+ * Break / Decompose node for a hierarchy component
+ */
+USTRUCT(meta=(DisplayName="Spawn Component"))
+struct CONTROLRIG_API FRigDispatch_SpawnComponent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+
+protected:
+
+	virtual bool IsMutable() const override { return true; }
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
+
+/**
+ * Break / Decompose node for a hierarchy component
+ */
+USTRUCT(meta=(DisplayName="Get Component"))
+struct CONTROLRIG_API FRigDispatch_GetComponentContent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+
+protected:
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
+
+/**
+ * Set the content of a component
+ */
+USTRUCT(meta=(DisplayName="Set Component"))
+struct CONTROLRIG_API FRigDispatch_SetComponentContent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+
+protected:
+
+	virtual bool IsMutable() const override { return true; }
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
