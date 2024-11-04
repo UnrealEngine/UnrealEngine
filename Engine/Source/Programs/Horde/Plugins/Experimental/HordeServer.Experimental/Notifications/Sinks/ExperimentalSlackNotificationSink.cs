@@ -13,7 +13,6 @@ using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using ZstdSharp.Unsafe;
 
 namespace HordeServer.Notifications.Sinks
 {
