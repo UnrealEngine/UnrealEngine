@@ -42,8 +42,7 @@ namespace UE::MovieScene
  */
 struct MOVIESCENETRACKS_API FViewportSettingsPlaybackCapability
 {
-	/** Playback capability ID */
-	static TPlaybackCapabilityID<FViewportSettingsPlaybackCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FViewportSettingsPlaybackCapability)
 
 	/*
 	 * Set the perspective viewport settings

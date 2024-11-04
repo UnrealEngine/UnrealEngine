@@ -5,7 +5,7 @@
 namespace UE::MovieScene
 {
 
-TPlaybackCapabilityID<FEventTriggerControlPlaybackCapability> FEventTriggerControlPlaybackCapability::ID = TPlaybackCapabilityID<FEventTriggerControlPlaybackCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FEventTriggerControlPlaybackCapability)
 
 bool FEventTriggerControlPlaybackCapability::IsDisablingEventTriggers(FFrameTime& OutDisabledUntilTime) const
 {

@@ -39,7 +39,7 @@ namespace UE::MovieScene
 	 */
 	struct FPlayerIndexPlaybackCapability
 	{
-		static TPlaybackCapabilityID<FPlayerIndexPlaybackCapability> ID;
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FPlayerIndexPlaybackCapability)
 
 		static MOVIESCENE_API IMovieScenePlayer* GetPlayer(TSharedRef<const FSharedPlaybackState> Owner);
 		static MOVIESCENE_API uint16 GetPlayerIndex(TSharedRef<const FSharedPlaybackState> Owner);

@@ -5,7 +5,7 @@
 namespace UE::MovieScene
 {
 
-TPlaybackCapabilityID<IEventContextsPlaybackCapability> IEventContextsPlaybackCapability::ID = TPlaybackCapabilityID<IEventContextsPlaybackCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(IEventContextsPlaybackCapability)
 
 }  // namespace UE::MovieScene
 

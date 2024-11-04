@@ -5,7 +5,7 @@
 namespace UE::MovieScene
 {
 
-TPlaybackCapabilityID<FCameraCutPlaybackCapability> FCameraCutPlaybackCapability::ID = TPlaybackCapabilityID<FCameraCutPlaybackCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FCameraCutPlaybackCapability)
 
 } // namespace UE::MovieScene
 

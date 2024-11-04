@@ -26,7 +26,7 @@ class IMovieScenePlaybackClient
 public:
 	GENERATED_BODY()
 
-	MOVIESCENE_API static UE::MovieScene::TPlaybackCapabilityID<IMovieScenePlaybackClient> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, IMovieScenePlaybackClient)
 
 	/**
 	 * Locate bound objects that relate to the specified binding ID

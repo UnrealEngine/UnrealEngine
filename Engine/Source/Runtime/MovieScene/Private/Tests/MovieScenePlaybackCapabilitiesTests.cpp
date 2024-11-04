@@ -31,10 +31,10 @@ struct FTestSimpleCapability
 		++TimesDestroyed;
 	}
 
-	static TPlaybackCapabilityID<FTestSimpleCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestSimpleCapability)
 };
 
-TPlaybackCapabilityID<FTestSimpleCapability> FTestSimpleCapability::ID = TPlaybackCapabilityID<FTestSimpleCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestSimpleCapability)
 
 int32 FTestSimpleCapability::TimesDestroyed = 0;
 
@@ -42,10 +42,10 @@ struct FTestOtherSimpleCapability
 {
 	float FloatValue = 0.f;
 
-	static TPlaybackCapabilityID<FTestOtherSimpleCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestOtherSimpleCapability)
 };
 
-TPlaybackCapabilityID<FTestOtherSimpleCapability> FTestOtherSimpleCapability::ID = TPlaybackCapabilityID<FTestOtherSimpleCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestOtherSimpleCapability)
 
 // Interface capability and sample implementation.
 struct FTestCapabilityBase
@@ -60,10 +60,10 @@ struct FTestCapabilityBase
 	virtual FString GetStringValue() { return FString(); }
 	virtual void DoSomething() = 0;
 
-	static TPlaybackCapabilityID<FTestCapabilityBase> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestCapabilityBase)
 };
 
-TPlaybackCapabilityID<FTestCapabilityBase> FTestCapabilityBase::ID = TPlaybackCapabilityID<FTestCapabilityBase>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestCapabilityBase)
 
 int32 FTestCapabilityBase::TimesDestroyedBase = 0;
 
@@ -97,10 +97,10 @@ struct FTestInvalidatableCapability : IPlaybackCapability
 		++TimesInvalidated;
 	}
 
-	static TPlaybackCapabilityID<FTestInvalidatableCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestInvalidatableCapability)
 };
 
-TPlaybackCapabilityID<FTestInvalidatableCapability> FTestInvalidatableCapability::ID = TPlaybackCapabilityID<FTestInvalidatableCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FTestInvalidatableCapability)
 
 // Derived version of the simple test capability, but with specific destructor counter
 struct FTestSimpleCapabilityDerived : FTestSimpleCapability

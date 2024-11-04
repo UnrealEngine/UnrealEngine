@@ -5,7 +5,7 @@
 namespace UE::MovieScene
 {
 
-TPlaybackCapabilityID<FViewportSettingsPlaybackCapability> FViewportSettingsPlaybackCapability::ID = TPlaybackCapabilityID<FViewportSettingsPlaybackCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FViewportSettingsPlaybackCapability)
 
 } // namespace UE::MovieScene
 

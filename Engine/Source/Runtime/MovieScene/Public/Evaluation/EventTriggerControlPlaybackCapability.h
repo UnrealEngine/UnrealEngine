@@ -12,8 +12,7 @@ namespace UE::MovieScene
 /** Playback capability for controlling how events are triggered */
 struct MOVIESCENE_API FEventTriggerControlPlaybackCapability
 {
-	/** Playback capability ID */
-	static TPlaybackCapabilityID<FEventTriggerControlPlaybackCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FEventTriggerControlPlaybackCapability)
 
 	/**
 	 * Returns whether triggering events should be temporarily disabled.

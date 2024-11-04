@@ -4,6 +4,7 @@
 
 namespace UE::MovieScene
 {
-	const TPlaybackCapabilityID<FCameraCutViewTargetCacheCapability> FCameraCutViewTargetCacheCapability::ID
-		= TPlaybackCapabilityID<FCameraCutViewTargetCacheCapability>::Register();
+
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FCameraCutViewTargetCacheCapability)
+
 }

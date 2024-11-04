@@ -51,7 +51,7 @@ public:
 
 	using FSharedPlaybackState = UE::MovieScene::FSharedPlaybackState;
 
-	static MOVIESCENE_API UE::MovieScene::TPlaybackCapabilityID<FMovieSceneSpawnRegister> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, FMovieSceneSpawnRegister)
 
 	MOVIESCENE_API FMovieSceneSpawnRegister();
 	MOVIESCENE_API FMovieSceneSpawnRegister(const FMovieSceneSpawnRegister&);

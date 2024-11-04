@@ -12,8 +12,7 @@ namespace UE::MovieScene
 {
 	struct FCameraCutViewTargetCacheCapability
 	{
-		/** Playback capability ID */
-		static const TPlaybackCapabilityID<FCameraCutViewTargetCacheCapability> ID;
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FCameraCutViewTargetCacheCapability)
 		
 		/** The last evaluated view target. */
 		TWeakObjectPtr<UCameraComponent> LastViewTargetCamera;

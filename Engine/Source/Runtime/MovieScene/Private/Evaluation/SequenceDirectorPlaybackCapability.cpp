@@ -10,7 +10,7 @@
 namespace UE::MovieScene
 {
 
-TPlaybackCapabilityID<FSequenceDirectorPlaybackCapability> FSequenceDirectorPlaybackCapability::ID = TPlaybackCapabilityID<FSequenceDirectorPlaybackCapability>::Register();
+UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FSequenceDirectorPlaybackCapability)
 
 FString FSequenceDirectorPlaybackCapability::FDirectorInstanceCache::GetReferencerName() const
 {

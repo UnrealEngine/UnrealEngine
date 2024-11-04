@@ -5,8 +5,10 @@
 #include "CoreTypes.h"
 #include "Evaluation/IMovieScenePlaybackCapability.h"
 #include "EntitySystem/RelativePtr.h"
+#include "MovieSceneFwd.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/PointerIsConvertibleFromTo.h"
+#include <type_traits>
 
 class IMovieScenePlayer;
 class IMovieScenePlaybackClient;
@@ -195,11 +197,16 @@ struct TPlaybackCapabilityStorageTraits<TSharedPtr<CapabilityType>, CapabilityTy
  */
 struct FPlaybackCapabilityHeader
 {
+#if UE_MOVIESCENE_ENTITY_DEBUG
+	// Extra debugging field.
+	IPlaybackCapabilityDebuggingTypedPtr* DebugPtr = nullptr;
+#endif
+
 	// 2 Bytes
 	TRelativePtr<void, uint16> Capability;
 
-	// 1 Byte
-	uint8 Sizeof = 0;
+	// 2 Bytes
+	uint16 Sizeof = 0;
 
 	// 1 Byte
 	uint8 Alignment = 0;
@@ -405,6 +412,9 @@ protected:
 			// further down), and the base pointer may have changed too (if we re-allocated the buffer)
 			void* NewCapabilityPtr = this->Memory + NewCapabilityOffsets[NewIndex];
 			NewHeaderPtr->Capability = TRelativePtr<void, uint16>(this->Memory, NewCapabilityPtr);
+
+			// The new header will share its debugging pointer with the old header at this point. But the old
+			// header will be gone when we free the entire old memory buffer after step 6.
 		};
 
 		// Step 4
@@ -423,16 +433,24 @@ protected:
 			void* NewCapabilityPtr = Memory + NewCapabilityOffsets[Index];
 			StorageType* NewCapabilityTypedPtr = reinterpret_cast<StorageType*>(NewCapabilityPtr);
 
+			static_assert(sizeof(StorageType) <= MAX_uint16, "Can't store a playback capability with a size above 65535 bits. Store it as a raw or shared pointer.");
+			static_assert(alignof(StorageType) <= MAX_uint8, "Can't store a playback capability with an alignment above 255 bits. Store it as a raw or shared pointer.");
+
 			new (NewHeaderPtr) FPlaybackCapabilityHeader(); // Reset to default constructor
-															//
+
 			NewHeaderPtr->Capability.Reset(Memory, NewCapabilityPtr);
-			NewHeaderPtr->Sizeof = sizeof(StorageType);
-			NewHeaderPtr->Alignment = alignof(StorageType);
+			NewHeaderPtr->Sizeof = static_cast<uint16>(sizeof(StorageType));
+			NewHeaderPtr->Alignment = static_cast<uint8>(alignof(StorageType));
 			NewHeaderPtr->StorageMode = FStorageTraits::GetStorageMode();
-			// The poPtrinter offset is whatever we need to add to the capability pointer in order to get
+			// The pointer offset is whatever we need to add to the capability pointer in order to get
 			// a pointer to capability type itself (in case the storage type is a sub-class of it)
 			// We only need it if the capability object is stored inline inside our memory buffer.
 			NewHeaderPtr->PointerOffset = FStorageTraits::ComputePointerOffset(NewCapabilityTypedPtr);
+
+#if UE_MOVIESCENE_ENTITY_DEBUG
+			// Set the debug pointer.
+			NewHeaderPtr->DebugPtr = new TPlaybackCapabilityDebuggingTypedPtr<StorageType>(NewCapabilityTypedPtr);
+#endif
 		}
 		--Index;
 
@@ -469,7 +487,7 @@ protected:
 
 		// Get the header for this capability
 		const int32 Index = GetCapabilityIndex(CapabilityBit);
-		const FPlaybackCapabilityHeader& Header = GetHeader(static_cast<uint8>(Index));
+		FPlaybackCapabilityHeader& Header = GetHeader(static_cast<uint8>(Index));
 
 		// Check that we are overwriting the same storage mode
 		using FStorageTraits = TPlaybackCapabilityStorageTraits<StorageType, CapabilityType>;
@@ -507,10 +525,22 @@ protected:
 		// new helper functions on the header.
 		Helpers[Index] = TPlaybackCapabilityHelpers<StorageType>::GetHelpers();
 
+#if UE_MOVIESCENE_ENTITY_DEBUG
+		// Update the debug pointer.
+		delete Header.DebugPtr;
+		Header.DebugPtr = new TPlaybackCapabilityDebuggingTypedPtr<StorageType>(TypedCapabilityPtr);
+#endif
+
 		return true;
 	}
 
 	const FPlaybackCapabilityHeader& GetHeader(uint8 Index) const
+	{
+		check(Index < Num);
+		return reinterpret_cast<FPlaybackCapabilityHeader*>(Memory)[Index];
+	}
+
+	FPlaybackCapabilityHeader& GetHeader(uint8 Index)
 	{
 		check(Index < Num);
 		return reinterpret_cast<FPlaybackCapabilityHeader*>(Memory)[Index];
@@ -542,6 +572,41 @@ protected:
 	TArray<FPlaybackCapabilityHelpers> Helpers;
 };
 
+namespace Internal
+{
+
+/** Gets the type of the playback capability ID in a backwards compatible way. */
+template<typename T, typename = void>
+struct TPlaybackCapabilityIDType {};
+
+/** Getter for the new GetPlaybackCapabilityID method. */
+template<typename T>
+struct TPlaybackCapabilityIDType<
+	T,
+	std::enable_if_t<
+		std::is_assignable_v<FPlaybackCapabilityID, decltype(T::GetPlaybackCapabilityID())>
+		>>
+{
+	using Type = std::decay_t<decltype(T::GetPlaybackCapabilityID())>;
+
+	static Type Get() { return T::GetPlaybackCapabilityID(); }
+};
+
+/** Getter for the old ID static field. */
+template<typename T>
+struct TPlaybackCapabilityIDType<
+	T,
+	std::enable_if_t<
+		std::is_assignable_v<FPlaybackCapabilityID, decltype(T::ID)>
+		>>
+{
+	using Type = std::decay_t<decltype(T::ID)>;
+
+	static Type Get() { return T::ID; }
+};
+
+}  // namespace Internal
+
 /**
  * Actual playback capabilities container.
  */
@@ -561,7 +626,7 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T>
 	bool HasCapability() const
 	{
-		uint32 CapabilityBit = 1 << T::ID.Index;
+		uint32 CapabilityBit = 1 << Internal::TPlaybackCapabilityIDType<T>::Get().Index;
 		return FPlaybackCapabilitiesImpl::HasCapability(CapabilityBit);
 	}
 
@@ -571,10 +636,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	{
 		// T must be the base capability type, and not a sub-class, because we are returning a pointer to it,
 		// and we can't check what sort of sub-class we have or not.
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		static_assert(std::is_same<T, typename CapabilityIDType::CapabilityType>::value, "You must pass the actual playback capability type as a template parameter, not a sub-class.");
 
-		const TPlaybackCapabilityID<T> CapabilityID(T::ID);
+		const TPlaybackCapabilityID<T> CapabilityID(Internal::TPlaybackCapabilityIDType<T>::Get());
 		uint32 CapabilityBit = 1 << CapabilityID.Index;
 		FPlaybackCapabilityPtr Ptr = FPlaybackCapabilitiesImpl::FindCapability(CapabilityBit);
 		return Ptr.ResolveOptional<T>();
@@ -586,10 +651,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	{
 		// T must be the base capability type, and not a sub-class, because we are returning a reference to it,
 		// and we can't check what sort of sub-class we have or not.
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		static_assert(std::is_same<T, typename CapabilityIDType::CapabilityType>::value, "You must pass the actual playback capability type as a template parameter, not a sub-class.");
 
-		const TPlaybackCapabilityID<T> CapabilityID(T::ID);
+		const TPlaybackCapabilityID<T> CapabilityID(Internal::TPlaybackCapabilityIDType<T>::Get());
 		uint32 CapabilityBit = 1 << CapabilityID.Index;
 		FPlaybackCapabilityPtr Ptr = FPlaybackCapabilitiesImpl::GetCapabilityChecked(CapabilityBit);
 		return Ptr.ResolveChecked<T>();
@@ -605,10 +670,21 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T, typename ...ArgTypes>
 	T& AddCapability(ArgTypes&&... InArgs)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoAddCapability<T>(T::ID, Forward<ArgTypes>(InArgs)...);
+		CapabilityType& NewCapability = DoAddCapability<T>(Internal::TPlaybackCapabilityIDType<T>::Get(), Forward<ArgTypes>(InArgs)...);
+		return static_cast<T&>(NewCapability);
+	}
+
+	/**
+	 * As per AsCapability, but with an explicit capability ID. This is useful when the first template 
+	 * parameter doesn't have a single static member called ID providing the capability ID.
+	 */
+	template<typename T, typename U, typename ...ArgTypes>
+	T& AddCapability(const TPlaybackCapabilityID<U> CapabilityID, ArgTypes&&... InArgs)
+	{
+		U& NewCapability = DoAddCapability<T>(CapabilityID, Forward<ArgTypes>(InArgs)...);
 		return static_cast<T&>(NewCapability);
 	}
 
@@ -620,10 +696,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T>
 	T& AddCapabilityRaw(T* InPointer)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoAddCapability<CapabilityType*>(T::ID, static_cast<CapabilityType*>(InPointer));
+		CapabilityType& NewCapability = DoAddCapability<CapabilityType*>(Internal::TPlaybackCapabilityIDType<T>::Get(), static_cast<CapabilityType*>(InPointer));
 		return static_cast<T&>(NewCapability);
 	}
 	
@@ -635,10 +711,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T>
 	T& AddCapabilityShared(TSharedRef<T> InSharedRef)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoAddCapability<TSharedPtr<CapabilityType>>(T::ID, StaticCastSharedRef<CapabilityType>(InSharedRef));
+		CapabilityType& NewCapability = DoAddCapability<TSharedPtr<CapabilityType>>(Internal::TPlaybackCapabilityIDType<T>::Get(), StaticCastSharedRef<CapabilityType>(InSharedRef));
 		return static_cast<T&>(NewCapability);
 	}
 
@@ -652,10 +728,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T, typename ...ArgTypes>
 	T& OverwriteCapability(ArgTypes&&... InArgs)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoOverwriteCapability<T>(T::ID, Forward<ArgTypes>(InArgs)...);
+		CapabilityType& NewCapability = DoOverwriteCapability<T>(Internal::TPlaybackCapabilityIDType<T>::Get(), Forward<ArgTypes>(InArgs)...);
 		return static_cast<T&>(NewCapability);
 	}
 
@@ -666,10 +742,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T>
 	T& OverwriteCapabilityRaw(T* InPointer)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoOverwriteCapability<CapabilityType*>(T::ID, static_cast<CapabilityType*>(InPointer));
+		CapabilityType& NewCapability = DoOverwriteCapability<CapabilityType*>(Internal::TPlaybackCapabilityIDType<T>::Get(), static_cast<CapabilityType*>(InPointer));
 		return static_cast<T&>(NewCapability);
 	}
 	
@@ -680,10 +756,10 @@ struct FPlaybackCapabilities : FPlaybackCapabilitiesImpl
 	template<typename T>
 	T& OverwriteCapabilityShared(TSharedRef<T> InSharedRef)
 	{
-		using CapabilityIDType = decltype(T::ID);
+		using CapabilityIDType = Internal::TPlaybackCapabilityIDType<T>::Type;
 		using CapabilityType = typename CapabilityIDType::CapabilityType;
 
-		CapabilityType& NewCapability = DoOverwriteCapability<TSharedPtr<CapabilityType>>(T::ID, StaticCastSharedRef<CapabilityType>(InSharedRef));
+		CapabilityType& NewCapability = DoOverwriteCapability<TSharedPtr<CapabilityType>>(Internal::TPlaybackCapabilityIDType<T>::Get(), StaticCastSharedRef<CapabilityType>(InSharedRef));
 		return static_cast<T&>(NewCapability);
 	}
 

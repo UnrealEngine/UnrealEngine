@@ -18,8 +18,7 @@ struct FSharedPlaybackState;
  */
 struct MOVIESCENE_API FSequenceDirectorPlaybackCapability
 {
-	/** Playback capability ID */
-	static TPlaybackCapabilityID<FSequenceDirectorPlaybackCapability> ID;
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FSequenceDirectorPlaybackCapability)
 
 	/** Remove all director blueprint instances */
 	void ResetDirectorInstances();
