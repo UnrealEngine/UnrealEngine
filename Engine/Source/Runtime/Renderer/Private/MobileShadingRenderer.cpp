@@ -795,7 +795,13 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 
 		View.BeginRenderView();
 
+		const bool bRenderVelocityInDepthPrePass = (Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
+
 		auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+		if (bRenderVelocityInDepthPrePass)
+		{
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, ERenderTargetLoadAction::EClear);
+		}
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, EMobileSceneTextureSetupMode::None);
@@ -811,25 +817,31 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			PassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 			PassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
 			PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			if (bRenderVelocityInDepthPrePass)
+			{
+				PassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
+			}
 		}
 
 		View.ParallelMeshDrawCommandPasses[EMeshPass::DepthPass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+		if (bRenderVelocityInDepthPrePass)
+		{
+			View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, VelocityInstanceCullingDrawParams);
+		}
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("FullDepthPrepass"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, PassParameters, &View](FRHICommandList& RHICmdList)
+			[this, PassParameters, &View, bRenderVelocityInDepthPrePass](FRHICommandList& RHICmdList)
 			{
 				RenderPrePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
+				if (bRenderVelocityInDepthPrePass)
+				{
+					RenderVelocityPass(RHICmdList, View, &VelocityInstanceCullingDrawParams);
+				}
 			});
-	}
-
-	// Do not check for bShouldRenderVelocities here to avoid dropping velocity primitives from depth pre-pass
-	if (Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity) 
-	{
-		// Render the velocities and depth of movable objects
-		RenderVelocities(GraphBuilder, InViews, SceneTextures, EVelocityPass::Opaque, false);
 	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)

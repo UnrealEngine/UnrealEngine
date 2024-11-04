@@ -2721,6 +2721,8 @@ protected:
 	void RenderMaskedPrePass(FRHICommandList& RHICmdList, const FViewInfo& View);
 	void RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FSceneTextures& SceneTextures, bool bIsSceneCaptureRenderPass=false);
 
+	void RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams);
+
 	void RenderMobileLocalLightsBuffer(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLights);
 
 	void RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures, bool bIncludeTranslucent);
@@ -2831,6 +2833,7 @@ private:
 	FInstanceCullingDrawParams TranslucencyInstanceCullingDrawParams;
 	FInstanceCullingDrawParams MeshDecalSceneColorInstanceCullingDrawParams;
 	FInstanceCullingDrawParams MeshDecalSceneColorAndGBufferInstanceCullingDrawParams;
+	FInstanceCullingDrawParams VelocityInstanceCullingDrawParams;
 
 	const FViewInfo* CachedView = nullptr;
 };

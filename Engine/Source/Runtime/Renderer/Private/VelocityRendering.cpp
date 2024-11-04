@@ -355,6 +355,21 @@ void FSceneRenderer::RenderVelocities(
 
 }
 
+void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
+{
+	checkSlow(RHICmdList.IsInsideRenderPass());
+
+	SCOPED_NAMED_EVENT(FMobileSceneRenderer_RenderVelocityPass, FColor::Emerald);
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RenderVelocities, "MobileRenderVelocityPass");
+	SCOPED_GPU_STAT(RHICmdList, RenderVelocities);
+
+	SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderVelocityPass);
+
+	SetStereoViewport(RHICmdList, View);
+	View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity].Draw(RHICmdList, InstanceCullingDrawParams);
+}
+
 EPixelFormat FVelocityRendering::GetFormat(EShaderPlatform ShaderPlatform)
 {
 	// Lumen needs velocity depth
