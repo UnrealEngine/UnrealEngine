@@ -29,9 +29,9 @@ public:
 	const FString& GetDisplayName() const { return DisplayName; }
 	const FExternalDataLayerUID GetExternalDataLayerUID() const { return FExternalDataLayerUID(ExternalDataLayerUID); }
 
-	static UDeletedObjectPlaceholder* Create(ULevel* InLevel, UPackage* InPackage, const UObject* InOriginalObject);
-	static UDeletedObjectPlaceholder* FindInPackage(UPackage* InPackage);
-	static UDeletedObjectPlaceholder* RemoveFromPackage(UPackage* InPackage);
+	static ENGINE_API UDeletedObjectPlaceholder* Create(UObject* InOuter, UPackage* InPackage, const UObject* InOriginalObject);
+	static ENGINE_API UDeletedObjectPlaceholder* FindInPackage(UPackage* InPackage);
+	static ENGINE_API UDeletedObjectPlaceholder* RemoveFromPackage(UPackage* InPackage);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FObjectCreated, const UDeletedObjectPlaceholder*);
 	static ENGINE_API FObjectCreated OnObjectCreated;

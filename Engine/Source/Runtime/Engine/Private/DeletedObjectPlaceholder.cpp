@@ -4,7 +4,6 @@
 
 #if WITH_EDITOR
 
-#include "Engine/Level.h"
 #include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
@@ -16,17 +15,17 @@ bool UDeletedObjectPlaceholder::IsAsset() const
 	return IsPackageExternal() && !GetPackage()->HasAnyFlags(RF_Transient) && !HasAnyFlags(RF_ClassDefaultObject) && !GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor) && !AActor::FindActorInPackage(GetExternalPackage());
 }
 
-UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::Create(ULevel* InLevel, UPackage* InPackage, const UObject* InOriginalObject)
+UDeletedObjectPlaceholder* UDeletedObjectPlaceholder::Create(UObject* InOuter, UPackage* InPackage, const UObject* InOriginalObject)
 {
 	if (IsRunningCommandlet())
 	{
 		return nullptr;
 	}
-	check(InLevel);
+	check(InOuter);
 	check(InOriginalObject);
 	check(!UDeletedObjectPlaceholder::FindInPackage(InPackage));
 	const AActor* OriginalActor = Cast<AActor>(InOriginalObject);
-	UDeletedObjectPlaceholder* DeletedObjectPlaceholder = NewObject<UDeletedObjectPlaceholder>(InLevel, NAME_None, RF_Standalone | RF_Transactional | RF_Transient);
+	UDeletedObjectPlaceholder* DeletedObjectPlaceholder = NewObject<UDeletedObjectPlaceholder>(InOuter, NAME_None, RF_Standalone | RF_Transactional | RF_Transient);
 	DeletedObjectPlaceholder->SetExternalPackage(InPackage);
 	DeletedObjectPlaceholder->OriginalObject = InOriginalObject;
 	DeletedObjectPlaceholder->DisplayName = OriginalActor ? OriginalActor->GetActorLabel() : InOriginalObject->GetName();
