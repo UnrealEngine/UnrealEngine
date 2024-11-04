@@ -135,7 +135,7 @@ namespace {
 					AppendGlitch(
 						DefinitionAst,
 						EDiagnostic::ErrSyntax_InternalError,
-						"To few arguments for localization");
+						"Too few arguments for localization");
 					return;
 				}
 

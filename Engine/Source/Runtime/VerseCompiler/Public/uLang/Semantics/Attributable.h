@@ -24,6 +24,8 @@ struct SAttribute
 
     TSRef<CExpressionBase> _Expression;
     EType _Type;
+
+    VERSECOMPILER_API TOptional<CUTF8String> GetTextValue() const;
 };
 
 VERSECOMPILER_API bool IsAttributeHack(const SAttribute&, const CClass* AttributeClass, const CSemanticProgram&);

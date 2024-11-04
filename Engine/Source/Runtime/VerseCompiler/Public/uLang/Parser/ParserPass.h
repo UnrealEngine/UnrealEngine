@@ -5,11 +5,6 @@
 
 namespace uLang
 {
-
-/// Used as the identifiers for any string interpolation expressions.
-static constexpr char ConcatenateIdentifierText[] = "Concatenate";
-static constexpr char ToStringIdentifierText[] = "ToString";
-
 class VERSECOMPILER_API CParserPass : public IParserPass
 {
 public:

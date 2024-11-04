@@ -46,6 +46,32 @@ bool IsAttributeHack(const SAttribute& Attribute, const CFunction* AttributeFunc
     return false;
 }
 
+TOptional<CUTF8String> SAttribute::GetTextValue() const
+{
+    if (_Expression->GetNodeType() == EAstNodeType::Invoke_Invocation)
+    {
+        const CExprInvocation& AttrInvocation = static_cast<const CExprInvocation&>(*_Expression);
+        if (AttrInvocation.GetArgument()->GetNodeType() != EAstNodeType::Invoke_MakeTuple)
+        {
+            const CExpressionBase& Argument = *AttrInvocation.GetArgument();
+            const EAstNodeType ArgumentNodeType = Argument.GetNodeType();
+            if (ArgumentNodeType == EAstNodeType::Literal_String)
+            {
+                return CUTF8String(static_cast<const CExprString&>(Argument)._String);
+            }
+            else if (ArgumentNodeType == EAstNodeType::Invoke_Type)
+            {
+                const CExprInvokeType& InvokeType = static_cast<const CExprInvokeType&>(Argument);
+                if (InvokeType._Argument->GetNodeType() == EAstNodeType::Literal_String)
+                {
+                    return CUTF8String(static_cast<const CExprString&>(*InvokeType._Argument)._String);
+                }
+            }
+        }
+    }
+    return {};
+}
+
 bool CAttributable::HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     return FindAttributeExpr(AttributeClass, Program) != nullptr;
@@ -228,55 +254,7 @@ TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const TArray<SAttrib
             {
                 if (AttrInvocation.GetArgument()->GetNodeType() != EAstNodeType::Invoke_MakeTuple)
                 {
-                    const CExpressionBase& Argument = *AttrInvocation.GetArgument();
-                    const EAstNodeType ArgumentNodeType = Argument.GetNodeType();
-                    if (ArgumentNodeType == EAstNodeType::Literal_String)
-                    {
-                        TextValue = CUTF8String(static_cast<const CExprString&>(Argument)._String);
-                        break;
-                    }
-                    else if (ArgumentNodeType == EAstNodeType::Invoke_Type)
-                    {
-                        const CExprInvokeType& InvokeType = static_cast<const CExprInvokeType&>(Argument);
-                        if (InvokeType._Argument->GetNodeType() == EAstNodeType::Literal_String)
-                        {
-                            TextValue = CUTF8String(static_cast<const CExprString&>(*InvokeType._Argument)._String);
-                            break;
-                        }
-                    }
-                    // NOTE: (yiliang.siew) Example: this branch is hit when we have multi-line `@doc` attributes.
-                    else if (ArgumentNodeType == EAstNodeType::Invoke_Invocation)
-                    {
-                        CUTF8StringBuilder TextBuilder;
-                        const CExprInvocation& InvocationType = static_cast<const CExprInvocation&>(Argument);
-                        const TSPtr<CExpressionBase>& InvocationArgument = InvocationType.GetArgument();
-                        if (!InvocationArgument.IsValid() || InvocationArgument->GetNodeType() != EAstNodeType::Invoke_MakeTuple)
-                        {
-                            continue;
-                        }
-                        const CExprMakeTuple& MakeTupleType = static_cast<const CExprMakeTuple&>(*InvocationArgument);
-                        for (const TSPtr<CExpressionBase>& SubExpr : MakeTupleType.GetSubExprs())
-                        {
-                            if (!SubExpr.IsValid())
-                            {
-                                continue;
-                            }
-                            // NOTE: (yiliang.siew) This is a HACK that is specifically for `@doc` attributes, since the
-                            // macro invocation syntax is the only way to make multi-line doc comments work right now.
-                            const EAstNodeType SubExprNodeType = SubExpr->GetNodeType();
-                            if (SubExprNodeType == EAstNodeType::Invoke_Invocation && AttributeClass->GetScopeName().AsStringView() == "doc_attribute")
-                            {
-                                TextBuilder.Append('\n');
-                            }
-                            else if (SubExprNodeType == EAstNodeType::Literal_String)
-                            {
-                                const CExprString& TheString = static_cast<const CExprString&>(*SubExpr);
-                                TextBuilder.Append(TheString._String);
-                            }
-                        }
-                        TextValue = TextBuilder.MoveToString();
-                        break;
-                    }
+                    return Attr.GetTextValue();
                 }
             }
         }

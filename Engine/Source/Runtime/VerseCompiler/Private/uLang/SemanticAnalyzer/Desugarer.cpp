@@ -808,120 +808,65 @@ private:
                     }
                     else if (const Vst::InterpolatedString* RhsInterpolatedString = ValueNode->AsNullable<Vst::InterpolatedString>())
                     {
-
-                        // The code uses GetSourceText() on the interpolated string. This is incorrect since escape characters are not decoded.
-                        // Neither is there any check that only the available arguments are used, and no complicated expressions or any other identifiers that are in scope.
-                        // A better solution is to create the localization string from the arguments to Concatenate, evaluating any constant expressions, and verify that the rest are one of the arguments.
-                        // This is way to much work for SOL-3734. The code here is a minimal fix which interprets any unicode escapes and escape characters.
-                        // Better than before but far from perfect.
-                        bool bInterpolateOnlyUtf8 = true;
+                        bool bHasNonLiteralInterpolants = false;
                         CUTF8StringBuilder DecodedString;
-                        const CUTF8String& RawString = RhsInterpolatedString->GetSourceText();
 
-                        for (int32_t Ix = 0, IxEnd = RawString.ByteLen(); Ix < IxEnd; ++Ix)
+                        for (const TSRef<Vst::Node>& RhsChildNode : RhsInterpolatedString->GetChildren())
                         {
-                            UTF8Char Char = RawString[Ix];
-                            if (Char == '\\')
+                            auto AppendInvalidInterpolantError = [&]()
                             {
-                                if (Ix + 1 >= IxEnd)
-                                {
-                                    // If this one triggers then the parser accepted an incorrect escape.
-                                    AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesEscape, "Incomplete escape character");
-                                }
-                                else
-                                {
-                                    // From parser
-                                    // Special := '\'|'{'|'}'|'#'|'<'|'>'|'&'|'~'
-                                    // CharEsc := '\' ('r'|'n'|'t'|'''|'"'|Special)
-                                    ++Ix;
-                                    switch (RawString[Ix])
-                                    {
-                                    case '\\': case '{': case '}': case '#': case '<': case '>': case '&': case '~': case '\'': case '"':
-                                        DecodedString.Append(RawString[Ix]);
-                                        break;
-                                    case 'r':
-                                        DecodedString.Append('\r');
-                                        break;
-                                    case 'n':
-                                        DecodedString.Append('\n');
-                                        break;
-                                    case 't':
-                                        DecodedString.Append('\t');
-                                        break;
-                                    default:
-                                        // If this one triggers then the parser understands more escape characters than this code does.
-                                        AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesEscape, CUTF8String("Escaped character '%c' not recognized in localized message", RawString[Ix]));
-                                        DecodedString.Append(RawString[Ix]);
-                                    }
-                                }
+                                AppendGlitch(RhsChildNode, EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message strings may only contain string and character literals, and interpolated arguments.");
+                            };
+
+                            if (Vst::StringLiteral* StringLiteral = RhsChildNode->AsNullable<Vst::StringLiteral>())
+                            {
+                                DecodedString.Append(StringLiteral->GetSourceText());
                             }
-                            else if (Char == '{')
+                            else if (Vst::Interpolant* Interpolant = RhsChildNode->AsNullable<Vst::Interpolant>())
                             {
-                                if (Ix + 2 < IxEnd && RawString[Ix + 1] == '0' && RawString[Ix + 2] == 'u')
-                                {   // Decode code point, parser ensures that terminating '}' must be in string.
-                                    UniCodePoint CodePoint = 0;
-                                    Ix += 3;
-                                    for (; Ix < IxEnd; ++Ix)
+                                const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
+                                TSRefArray<CExpressionBase> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+
+                                if (DesugaredInterpolantArgs.Num() == 0)
+                                {
+                                    // Ignore interpolants that contained no syntax other than whitespace or comment trivia.
+                                }
+                                else if (DesugaredInterpolantArgs.Num() == 1)
+                                {
+                                    TSRef<CExpressionBase> InterpolantArg = DesugaredInterpolantArgs[0];
+                                    if (CExprChar* Char = AsNullable<CExprChar>(InterpolantArg))
                                     {
-                                        UTF8Char UnicodeChar = RawString[Ix];
-                                        if (UnicodeChar == '}')
-                                        {
-                                            SUTF8CodePoint Utf8 = CUnicode::EncodeUTF8(CodePoint);
-                                            DecodedString.Append(CUTF8StringView(Utf8.Units, Utf8.Units + Utf8.NumUnits));
-                                            break;
-                                        }
-                                        else
-                                        {
-                                            UTF8Char LowerChar = CUnicode::ToLower_ASCII(UnicodeChar);
-                                            if (CUnicode::IsDigitASCII(LowerChar))
-                                            {
-                                                CodePoint = CodePoint * 16 + LowerChar - '0';
-                                            }
-                                            else if (LowerChar >= 'a' && LowerChar <= 'f')
-                                            {
-                                                CodePoint = CodePoint * 16 + LowerChar - 'a' + 10;
-                                            }
-                                            else
-                                            {
-                                                AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesEscape, "Localized string failed to convert unicode escape");
-                                                return AddMapping(DefinitionVst, TSRef<CExprError>::New());
-                                            }
-                                        }
+                                        DecodedString.Append(Char->AsString());
                                     }
-                                } 
-                                else if (Ix + 1 < IxEnd && CUnicode::IsIdentifierStart(RawString[Ix + 1]))
-                                {   // Only accept identifier, parse ensures that terminating '}' must be in string.
-                                    bInterpolateOnlyUtf8 = false;
-                                    DecodedString.Append(Char);
-                                    Ix += 1;
-                                    for (; Ix < IxEnd; ++Ix)
+                                    else if (CExprIdentifierUnresolved* Identifier = AsNullable<CExprIdentifierUnresolved>(InterpolantArg))
                                     {
-                                        UTF8Char IdentifierChar = RawString[Ix];
-                                        DecodedString.Append(IdentifierChar);
-                                        if (IdentifierChar == '}')
+                                        DecodedString.Append('{');
+                                        if (Identifier->Qualifier() || Identifier->Context())
                                         {
-                                            break;
+                                            AppendGlitch(InterpolantArg->GetMappedVstNode(), EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message string interpolated arguments must not be qualified.");
                                         }
-                                        else if (!CUnicode::IsIdentifierTail(IdentifierChar))
-                                        {
-                                            AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesEscape, "Localized string failed to convert parse escaped identifier");
-                                            return AddMapping(DefinitionVst, TSRef<CExprError>::New());
-                                        }
+                                        // Note: this does not verify that the identifier is an argument to the <localizes> function.
+                                        DecodedString.Append(Identifier->_Symbol.AsStringView());
+                                        DecodedString.Append('}');
+                                        bHasNonLiteralInterpolants = true;
+                                    }
+                                    else
+                                    {
+                                        AppendInvalidInterpolantError();
                                     }
                                 }
                                 else
                                 {
-                                    AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesEscape, "Localized string only understands unicode escape and argument identifiers");
-                                    return AddMapping(DefinitionVst, TSRef<CExprError>::New());
+                                    AppendInvalidInterpolantError();
                                 }
                             }
                             else
                             {
-                                DecodedString.Append(Char);
+                                AppendInvalidInterpolantError();
                             }
                         }
 
-                        if (MaybeLocalizedArgs || bInterpolateOnlyUtf8)
+                        if (MaybeLocalizedArgs || !bHasNonLiteralInterpolants)
                         {
                             MessageKeyVst = MaybeLocalizedIdentifier;
                             MessageDefaultText = DecodedString.MoveToString();
@@ -1013,7 +958,7 @@ private:
             // Looks like a named parameter
             DefinitionAst->SetName(Name);
         }
-        return AddMapping(DefinitionVst, DefinitionAst);
+        return AddMapping(DefinitionVst, Move(DefinitionAst));
     }
 
     TSRef<CExpressionBase> DesugarAssignment(const Vst::Assignment& AssignmentVst)
@@ -1610,9 +1555,9 @@ private:
     }
 
     // The extra optional VstNode parameter is used when the string literal is created from a temporary StringLiteralNode. 
-    TSRef<CExpressionBase> DesugarStringLiteral(const Vst::StringLiteral& StringLiteralNode, const Vst::Node* VstNode = nullptr)
+    TSRef<CExprString> DesugarStringLiteral(const Vst::StringLiteral& StringLiteralNode)
     {
-        return AddMapping(VstNode ? *VstNode : StringLiteralNode, TSRef<CExprString>::New(StringLiteralNode.GetSourceText()));
+        return AddMapping(StringLiteralNode, TSRef<CExprString>::New(StringLiteralNode.GetSourceText()));
     }
 
     TSRef<CExpressionBase> DesugarPathLiteral(const Vst::PathLiteral& PathLiteralNode)
@@ -1622,68 +1567,84 @@ private:
 
     TSRef<CExpressionBase> DesugarInterpolatedString(const Vst::InterpolatedString& InterpolatedStringNode)
     {
-        if(InterpolatedStringNode.GetChildCount() == 1)
+        const CSymbol ToStringSymbol = _Symbols.AddChecked("ToString");
+
+        TSRefArray<CExpressionBase> DesugaredChildren;
+        TSPtr<CExprString> TailString;
+        for (const TSRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
         {
-            const TSRef<Vst::Node>& PrePostCall = InterpolatedStringNode.GetChildren()[0];
-            // For any empty string interpolations used to define multi-line string literals, we just elide the empty interpolation
-            // invocations and form a single string literal from the splices before and after it.
-            if (PrePostCall->IsA<Vst::PrePostCall>())
+            if (Vst::StringLiteral* StringLiteral = ChildNode->AsNullable<Vst::StringLiteral>())
             {
-                const Vst::NodeArray& PrePostCallChildren = PrePostCall->GetChildren();
-                if (PrePostCallChildren.Num() == 2
-                    && PrePostCallChildren[0]->IsA<Vst::Identifier>()
-                    && PrePostCallChildren[0]->As<Vst::Identifier>().GetSourceText() == uLang::ConcatenateIdentifierText
-                    && PrePostCallChildren[1]->IsA<Vst::Clause>()
-                    && PrePostCallChildren[1]->GetChildCount() > 0)
+                if (TailString)
                 {
-                    TSRefArray<Vst::Node> AccumulatedNodes;
-                    AccumulatedNodes.Reserve(8); // Arbitrary choice
-                    CUTF8StringBuilder AccumulatedString;
-                    Verse::SLocus AccumulatedLocus = {};
-                    for (const TSRef<Vst::Node>& CurNode : PrePostCallChildren[1]->GetChildren())
+                    TailString->_String += StringLiteral->GetSourceText();
+                }
+                else
+                {
+                    TSRef<CExprString> StringLiteralAst = DesugarStringLiteral(*StringLiteral);
+                    TailString = StringLiteralAst;
+                    DesugaredChildren.Add(Move(StringLiteralAst));
+                }
+            }
+            else if (Vst::Interpolant* Interpolant = ChildNode->AsNullable<Vst::Interpolant>())
+            {
+                const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
+                TSRefArray<CExpressionBase> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+
+                // Ignore interpolants that only contained whitespace and comments.
+                if (DesugaredInterpolantArgs.Num())
+                {
+                    if (DesugaredInterpolantArgs.Num() == 1 && DesugaredInterpolantArgs[0]->GetNodeType() == EAstNodeType::Literal_Char)
                     {
-                        AccumulatedLocus = AccumulatedLocus.IsEmpty() ? CurNode->Whence() : AccumulatedLocus |= CurNode->Whence();
-                        if (CurNode->IsA<Vst::StringLiteral>())
+                        const CExprChar& Char = static_cast<const CExprChar&>(*DesugaredInterpolantArgs[0]);
+                        if (TailString)
                         {
-                            AccumulatedString.Append(CurNode->As<Vst::StringLiteral>().GetSourceText());
-                        }
-                        else if (CurNode->IsA<Vst::PrePostCall>()
-                                 && CurNode->GetChildCount() == 2
-                                 && CurNode->GetChildren()[0]->IsA<Vst::Identifier>()
-                                 && CurNode->GetChildren()[0]->As<Vst::Identifier>().GetSourceText() == uLang::ToStringIdentifierText
-                                 && CurNode->GetChildren()[1]->IsA<Vst::Clause>()
-                                 && CurNode->GetChildren()[1]->GetChildCount() == 0)
-                        {
-                            continue;
+                            TailString->_String += Char.AsString();
                         }
                         else
                         {
-                            AccumulatedNodes.Add(TSRef<Vst::StringLiteral>::New(AccumulatedLocus, AccumulatedString.MoveToString()));
-                            AccumulatedString.Reset();
-                            AccumulatedLocus.Reset();
-                            AccumulatedNodes.Add(CurNode);
+                            TSRef<CExprString> StringLiteralAst = TSRef<CExprString>::New(Char.AsString());
+                            TailString = StringLiteralAst;
+                            DesugaredChildren.Add(Move(StringLiteralAst));
                         }
                     }
-                    if (!AccumulatedString.IsEmpty())
+                    else
                     {
-                        AccumulatedNodes.Add(TSRef<Vst::StringLiteral>::New(AccumulatedLocus, AccumulatedString.MoveToString()));
-                    }
-
-                    // This indicates that only empty interpolation invocations were present, in which case we coalesce this
-                    // to a single string literal.
-                    if (AccumulatedNodes.Num() == 1 && AccumulatedNodes[0]->IsA<Vst::StringLiteral>())
-                    {
-                        // Need to use InterpolatedStringNode as Vst, since there is nothing keeping the one used to create the literal alive
-                        return DesugarStringLiteral({AccumulatedNodes[0]->As<Vst::StringLiteral>()}, &InterpolatedStringNode);
+                        TSRef<CExpressionBase> ToStringArg = MakeExpressionFromExpressionList(Move(DesugaredInterpolantArgs), InterpolantArgClause.GetForm(), InterpolantArgClause, false);
+                        TSRef<CExprInvocation> ToStringInvocation = TSRef<CExprInvocation>::New(
+                            CExprInvocation::EBracketingStyle::Parentheses,
+                            TSRef<CExprIdentifierUnresolved>::New(ToStringSymbol),
+                            ToStringArg);
+                        DesugaredChildren.Add(AddMapping(*Interpolant, Move(ToStringInvocation)));
+                        TailString.Reset();
                     }
                 }
             }
-
-            return DesugarExpressionVst(*InterpolatedStringNode.GetChildren()[0]);
+            else
+            {
+                AppendGlitch(ChildNode, EDiagnostic::ErrSemantic_Internal, CUTF8String("Unexpected InterpolatedString child node %s", Vst::GetNodeTypeName(ChildNode->GetElementType())));
+            }
         }
 
-        AppendGlitch(&InterpolatedStringNode, EDiagnostic::ErrSemantic_Unsupported, "The interpolation syntax is not supported.");
-        return AddMapping(InterpolatedStringNode, TSRef<CExprError>::New());
+        const CSymbol ConcatenateSymbol = _Symbols.AddChecked("Concatenate");
+
+        if (DesugaredChildren.Num() == 1)
+        {
+            return DesugaredChildren[0];
+        }
+        else if (DesugaredChildren.Num())
+        {
+            TSRef<CExpressionBase> ConcatenateArgs = TSRef<CExprMakeTuple>::New(Move(DesugaredChildren));
+            TSRef<CExprInvocation> ConcatenateInvocation = TSRef<CExprInvocation>::New(
+                CExprInvocation::EBracketingStyle::Parentheses,
+                TSRef<CExprIdentifierUnresolved>::New(ConcatenateSymbol),
+                ConcatenateArgs);
+            return AddMapping(InterpolatedStringNode, Move(ConcatenateInvocation));
+        }
+        else
+        {
+            return AddMapping(InterpolatedStringNode, TSRef<CExprString>::New(""));
+        }
     }
 
     TSRef<CExpressionBase> DesugarLambda(const Vst::Lambda& LambdaVst)
@@ -1874,24 +1835,28 @@ private:
         return Block;
     }
 
-    TSRef<CExpressionBase> DesugarExpressionListAsExpression(const Vst::Node& Node, Vst::Clause::EForm Form, bool bReciprocalVstMapping = true)
+    TSRef<CExpressionBase> MakeExpressionFromExpressionList(TSRefArray<CExpressionBase>&& DesugaredExpressions, Vst::Clause::EForm Form, const Vst::Node& OriginNode, bool bReciprocalVstMapping = true)
     {
-        TSRefArray<CExpressionBase> DesugaredChildren = DesugarExpressionList(Node.GetChildren());
-        if (DesugaredChildren.Num() == 1)
+        if (DesugaredExpressions.Num() == 1)
         {
             // If this is a single expression, return it directly.
-            return DesugaredChildren[0];
+            return DesugaredExpressions[0];
         }
         else if (Form == Vst::Clause::EForm::NoSemicolonOrNewline)
         {
             // If this is an empty or comma separated list, create a tuple for the subexpressions.
-            return WrapExpressionListInTuple(Move(DesugaredChildren), Node, bReciprocalVstMapping);
+            return WrapExpressionListInTuple(Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
         }
         else
         {
             // Otherwise, create a code block for the subexpressions.
-            return WrapExpressionListInCodeBlock(Move(DesugaredChildren), Node, bReciprocalVstMapping);
+            return WrapExpressionListInCodeBlock(Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
         }
+    }
+
+    TSRef<CExpressionBase> DesugarExpressionListAsExpression(const Vst::Node& Node, Vst::Clause::EForm Form, bool bReciprocalVstMapping = true)
+    {
+        return MakeExpressionFromExpressionList(DesugarExpressionList(Node.GetChildren()), Form, Node, bReciprocalVstMapping);
     }
 
     TSRef<CExprCodeBlock> DesugarClauseAsCodeBlock(const Vst::Clause& Clause)
@@ -1982,7 +1947,8 @@ private:
         _Diagnostics.AppendGlitch(SGlitchResult(uLang::ForwardArg<ResultArgsType>(ResultArgs)...), SGlitchLocus(VstNode));
     }
     
-    TSRef<CExpressionBase> AddMapping(const Vst::Node& VstNode, TSRef<CExpressionBase>&& AstNode)
+    template<typename ExpressionType>
+    TSRef<ExpressionType> AddMapping(const Vst::Node& VstNode, TSRef<ExpressionType>&& AstNode)
     {
         VstNode.AddMapping(AstNode.Get());
         return Move(AstNode);
@@ -2070,6 +2036,7 @@ private:
         case Vst::NodeType::CharLiteral:                return DesugarCharLiteral(static_cast<const Vst::CharLiteral&>(VstNode));
         case Vst::NodeType::StringLiteral:              return DesugarStringLiteral(static_cast<const Vst::StringLiteral&>(VstNode));
         case Vst::NodeType::PathLiteral:                return DesugarPathLiteral(static_cast<const Vst::PathLiteral&>(VstNode));
+        case Vst::NodeType::Interpolant:                goto unexpected_node_type;
         case Vst::NodeType::InterpolatedString:         return DesugarInterpolatedString(static_cast<const Vst::InterpolatedString&>(VstNode));
         case Vst::NodeType::Lambda:                     return DesugarLambda(static_cast<const Vst::Lambda&>(VstNode));
         case Vst::NodeType::Control:                    return DesugarControl(static_cast<const Vst::Control&>(VstNode));

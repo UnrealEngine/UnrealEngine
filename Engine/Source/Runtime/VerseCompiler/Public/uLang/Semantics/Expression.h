@@ -632,7 +632,7 @@ public:
 
 
 /**
- * Character literal - 'H' '\n' '{0c00}' '{0u1f600}'
+ * Character literal - 'H' '\n' '{0o00}' '{0u1f600}'
  **/
 class VERSECOMPILER_API CExprChar : public CExpressionBase
 {
@@ -653,6 +653,25 @@ public:
         if(_Type == EType::UTF8CodeUnit)
         {
             ULANG_ASSERTF(_CodePoint <= 0xFF, "utf8 code units must be <= 0xFF");
+        }
+    }
+
+    CUTF8String AsString() const
+    {
+        switch (_Type)
+        {
+        case CExprChar::EType::UTF8CodeUnit:
+        {
+            const UTF8Char CodeUnit = {static_cast<UTF8Char>(_CodePoint)};
+            return CUTF8StringView(&CodeUnit, &CodeUnit + 1);
+        }
+        case CExprChar::EType::UnicodeCodePoint:
+        {
+            SUTF8CodePoint Utf8 = CUnicode::EncodeUTF8(_CodePoint);
+            return CUTF8StringView(Utf8.Units, Utf8.Units + Utf8.NumUnits);
+        }
+        default:
+            ULANG_UNREACHABLE();
         }
     }
 

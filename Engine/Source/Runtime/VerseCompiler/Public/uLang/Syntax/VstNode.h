@@ -1584,12 +1584,21 @@ namespace Vst
         PathLiteral(const CUTF8StringView& InPath, const SLocus& Whence) : CAtom(InPath, StaticType, Whence) {}
     };
 
-    struct InterpolatedString : public CAtom
+    struct Interpolant : public Node
+    {
+        static const Vst::NodeType StaticType = NodeType::Interpolant;
+
+        Interpolant(const SLocus& Whence)
+            : Node(StaticType, Whence)
+        {}
+    };
+
+    struct InterpolatedString : public Node
     {
         static const Vst::NodeType StaticType = NodeType::InterpolatedString;
 
-        InterpolatedString(const SLocus& Whence, const CUTF8StringView& SyntaxSource)
-            : CAtom(SyntaxSource, StaticType, Whence)
+        InterpolatedString(const SLocus& Whence)
+            : Node(StaticType, Whence)
         {}
     };
 

@@ -25,7 +25,8 @@ DECL_NODE( FloatLiteral       , 0                , INT32_MAX  , Nowhere         
 DECL_NODE( CharLiteral        , 0                , INT32_MAX  , Nowhere               , Default             , true      )\
 DECL_NODE( StringLiteral      , 0                , INT32_MAX  , Nowhere               , Default             , true      )\
 DECL_NODE( PathLiteral        , 0                , INT32_MAX  , Nowhere               , Default             , true      )\
-DECL_NODE( InterpolatedString , 1                , INT32_MAX  , Nowhere               , Default             , true      )\
+DECL_NODE( Interpolant        , 1                , INT32_MAX  , Nowhere               , Default             , false     )\
+DECL_NODE( InterpolatedString , 1                , INT32_MAX  , Anywhere              , Default             , false     )\
 DECL_NODE( Lambda             , 2                , INT32_MAX  , Nowhere               , Default             , false     )\
 DECL_NODE( Control            , 1                , INT32_MAX  , Nowhere               , Default             , false     )\
 DECL_NODE( Macro              , 0                , INT32_MAX  , Anywhere              , Default             , false     )\

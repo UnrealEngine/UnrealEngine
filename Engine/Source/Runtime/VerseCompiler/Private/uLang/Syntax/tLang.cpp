@@ -1259,13 +1259,6 @@ namespace Verse
             os.Append(node.GetStringValue());
         }
 
-        void visit(const Vst::InterpolatedString& node)
-        {
-            os.Append("\"");
-            os.Append(node.GetStringValue());
-            os.Append("\"");
-        }
-
         void PrintClause(const Vst::Clause& Clause)
         {
             if (Clause.GetChildCount() == 0
@@ -1309,6 +1302,34 @@ namespace Verse
                     os.Append('}');
                 }
             }
+        }
+
+        void visit(const Vst::Interpolant& node)
+        {
+            ULANG_ERRORF("Unexpected Interpolant node");
+        }
+
+        void visit(const Vst::InterpolatedString& node)
+        {
+            os.Append("\"");
+            for (const TSRef<Vst::Node>& Child : node.GetChildren())
+            {
+                if (const Vst::StringLiteral* StringLiteral = Child->AsNullable<Vst::StringLiteral>())
+                {
+                    os.Append(uLang::VerseStringEscaping::EscapeString(StringLiteral->GetStringValue()));
+                }
+                else if (const Vst::Interpolant* Interpolant = Child->AsNullable<Vst::Interpolant>())
+                {
+                    os.Append("{");
+                    PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>());
+                    os.Append("}");
+                }
+                else
+                {
+                    ULANG_ERRORF("Unexpected InterpolatedString VST node child %s", GetNodeTypeName(Child->GetElementType()));
+                }
+            }
+            os.Append("\"");
         }
 
         void visit(const Vst::Lambda& node)

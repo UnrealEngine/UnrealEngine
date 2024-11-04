@@ -870,22 +870,8 @@ namespace uLang
             return BlockAsClause;
         }
 
-        //-------------------------------------------------------------------------------------------------
-        // mode::Open   - Call function that cannot fail: Func(X) / Func of X
-        // mode::Closed   - Call function that may fail:    Func[X] / Func at X
-        // mode::With - Attach specifier to expression: Expr<specifier> / Expr with specifier
-        // mode::None - error if instantiated
-        result_t Call(const snippet& Snippet, mode Mode, const syntax_t& ReceiverSyntax, const block_t& CallBlock) const
+        TSRef<Clause> MakeParameterClause(const block_t& CallBlock) const
         {
-            // Re categorize Mode:with `<>` as syntax element with appended specifier
-            if (Mode == mode::With)
-            {
-                AppendSpecifier(ReceiverSyntax, CallBlock);
-                return ReceiverSyntax;
-            }
-            const SLocus Whence = AsLocus(Snippet);
-            const bool bCanFail = (Mode == mode::Closed);  // Func[]
-
             // This handles adding comments for things like `F(G<#Comment#>) := 0`
             TSRefArray<Node> FinalCallBlockElements;
             bool bUseMutatedBlockElements = false;
@@ -923,10 +909,29 @@ namespace uLang
             }
 
             // Is there a way in which CallBlock.Specifiers may be filled - and then processed?
-            TSRef<Clause> ParametersClause(TSRef<Clause>::New(
+            return TSRef<Clause>::New(
                 bUseMutatedBlockElements ? FinalCallBlockElements : CallBlock.Elements,
                 AsLocus(CallBlock.BlockSnippet),
-                AsClauseForm(CallBlock)));
+                AsClauseForm(CallBlock));
+        }
+
+        //-------------------------------------------------------------------------------------------------
+        // mode::Open   - Call function that cannot fail: Func(X) / Func of X
+        // mode::Closed   - Call function that may fail:    Func[X] / Func at X
+        // mode::With - Attach specifier to expression: Expr<specifier> / Expr with specifier
+        // mode::None - error if instantiated
+        result_t Call(const snippet& Snippet, mode Mode, const syntax_t& ReceiverSyntax, const block_t& CallBlock) const
+        {
+            // Re categorize Mode:with `<>` as syntax element with appended specifier
+            if (Mode == mode::With)
+            {
+                AppendSpecifier(ReceiverSyntax, CallBlock);
+                return ReceiverSyntax;
+            }
+            const SLocus Whence = AsLocus(Snippet);
+            const bool bCanFail = (Mode == mode::Closed);  // Func[]
+
+            TSRef<Clause> ParametersClause = MakeParameterClause(CallBlock);
 
             if (ReceiverSyntax->IsA<PrePostCall>())
             {
@@ -1045,88 +1050,34 @@ namespace uLang
         // Form string from StringLiteral, StringInterpolate
         result_t String(const snippet& Snippet, const syntaxes_t& Splices) const
         {
-            const int32_t SpliceNum = Splices.Num();
-
-            //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // Empty string
-            if (SpliceNum == 0)
+            // Special case empty or literal strings without any interpolants to just produce a StringLiteral node.
+            if (Splices.Num() == 0)
             {
                 return TSRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), "");
             }
+            else if (Splices.Num() == 1 && Splices[0]->IsA<Verse::Vst::StringLiteral>())
+            {
+                return Splices[0];
+            }
 
             // Note that Snippet includes any surrounding double quotes so crop so that it is similar to `StringLiteral()`
-            snippet UnquotedSnipppet = CropSnippet1(Snippet);
-            SLocus  UnquotedLocus = AsLocus(UnquotedSnipppet);
-
-            //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // Simple string literal or single interpolated value like "{SomeInt}"
-            if (SpliceNum == 1)
-            {
-                if(Splices[0]->IsA<Verse::Vst::StringLiteral>())
-                {
-                    return Splices[0];
-                }
-                else
-                {
-                    // Wrap in a InterpolatedString node so extra processing can be done on it
-                    const TSRef<InterpolatedString> InterpolatedStringNode = TSRef<InterpolatedString>::New(UnquotedLocus, AsStringView(UnquotedSnipppet.Text));
-                    InterpolatedStringNode->AppendChild(Splices[0]);
-                    return InterpolatedStringNode;
-                }
-            }
-            //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // Interpolated string
-            result_t CallResult = Call(UnquotedSnipppet, mode::Open, TSRef<Identifier>::New(ConcatenateIdentifierText, AsLocus0(UnquotedSnipppet)), block_t{UnquotedSnipppet, Splices});
-            if (!CallResult)
-            {
-                return CallResult;
-            }
-
-            // Force the clause for the interpolated string to have no semicolons or newlines, since that would not be valid syntax anyway.
-            const Node* PPC = CallResult->Get();
-            if (PPC->IsA<PrePostCall>() && PPC->GetChildren()[1]->IsA<Verse::Vst::Clause>())
-            {
-                PPC->GetChildren()[1]->As<Verse::Vst::Clause>().SetForm(Verse::Vst::Clause::EForm::NoSemicolonOrNewline);
-            }
+            snippet UnquotedSnippet = CropSnippet1(Snippet);
+            SLocus  UnquotedLocus = AsLocus(UnquotedSnippet);
 
             // Wrap in a InterpolatedString node so extra processing can be done on it
-            const TSRef<InterpolatedString> InterpolatedStringNode = TSRef<InterpolatedString>::New(UnquotedLocus, AsStringView(UnquotedSnipppet.Text));
-            InterpolatedStringNode->AppendChild(*CallResult);
+            const TSRef<InterpolatedString> InterpolatedStringNode = TSRef<InterpolatedString>::New(UnquotedLocus);
+            InterpolatedStringNode->AppendChildren(Splices);
 
             return InterpolatedStringNode;
-
         }
 
         //-------------------------------------------------------------------------------------------------
         // Interpolation expression within quoted string or markup
         result_t StringInterpolate(const snippet& Snippet, place Place, bool bBrace, const block_t& Block) const
         {
-            if (Place == place::String)
-            {
-                // Can make different call than `ToString()` here if needed.
-                //if (Block.Elements.IsFilled() && Block.Elements.Last()->IsA<CharLiteral>() && Block.Elements.Last()->As<CharLiteral>()._Format == CharLiteral::EFormat::UnicodeCodePoint)
-                //{
-                //    // Cannot use `ToString` because it conflicts with other types via overloading.
-                //    return Call(Snippet, mode::Open, TSRef<Identifier>::New("ToStringFromChar32", AsLocus0(Snippet)), Block);
-                //}
-                // Generate conversion call here:
-                return Call(Snippet, mode::Open, TSRef<Identifier>::New(ToStringIdentifierText, AsLocus0(Snippet)), Block);
-            }
-
-            if (Place != place::Content)
-            {
-                return NewGlitch(
-                    AsLocus(Snippet),
-                    EDiagnostic::ErrSyntax_Unimplemented,
-                    CUTF8String(
-                        "`%.*s` %s is not supported here",
-                        Verse::Grammar::Length(Snippet.Text),
-                        Snippet.Text.Start,
-                        bBrace ? "interpolation" : "markup"));
-            }
-
-            // Seems like markup
-            return Call(Snippet, mode::Open, TSRef<Identifier>::New("ToMarkup", AsLocus0(Snippet)), Block);
+            TSRef<Interpolant> InterpolantNode = TSRef<Interpolant>::New(AsLocus(Snippet));
+            InterpolantNode->AppendChild(MakeParameterClause(Block));
+            return InterpolantNode;
         }
 
         //-------------------------------------------------------------------------------------------------
