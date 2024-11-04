@@ -144,7 +144,6 @@ void UK2Node_GetInputActionValue::ExpandNode(class FKismetCompilerContext& Compi
 	TArray<UEdGraphPin*> LinkedTo(ReturnValue->LinkedTo);
 	for (UEdGraphPin* EachLink : LinkedTo)
 	{
-		// TODO: Batch connections by conversion node type so conversion node is only hit once.
 		Schema->TryCreateConnection(AccessorNode->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue), EachLink);
 	}
 }
