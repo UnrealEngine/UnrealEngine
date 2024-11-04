@@ -13,6 +13,7 @@
 #include "VulkanBarriers.h"
 #include "VulkanTransientResourceAllocator.h"
 #include "RHICoreStats.h"
+#include "RHILockTracker.h"
 
 int32 GVulkanSubmitOnTextureUnlock = 1;
 static FAutoConsoleVariableRef CVarVulkanSubmitOnTextureUnlock(
@@ -37,22 +38,6 @@ static FAutoConsoleVariableRef CVarVulkanDepthStencilForceStorageBit(
 
 extern int32 GVulkanLogDefrag;
 
-static FCriticalSection GTextureMapLock;
-
-struct FTextureLock
-{
-	FRHIResource* Texture;
-	uint32 MipIndex;
-	uint32 LayerIndex;
-
-	FTextureLock(FRHIResource* InTexture, uint32 InMipIndex, uint32 InLayerIndex = 0)
-		: Texture(InTexture)
-		, MipIndex(InMipIndex)
-		, LayerIndex(InLayerIndex)
-	{
-	}
-};
-
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 inline ELLMTagVulkan GetMemoryTagForTextureFlags(ETextureCreateFlags UEFlags)
 {
@@ -60,18 +45,6 @@ inline ELLMTagVulkan GetMemoryTagForTextureFlags(ETextureCreateFlags UEFlags)
 	return bRenderTarget ? ELLMTagVulkan::VulkanRenderTargets : ELLMTagVulkan::VulkanTextures;
 }
 #endif // ENABLE_LOW_LEVEL_MEM_TRACKER
-
-inline bool operator == (const FTextureLock& A, const FTextureLock& B)
-{
-	return A.Texture == B.Texture && A.MipIndex == B.MipIndex && A.LayerIndex == B.LayerIndex;
-}
-
-inline uint32 GetTypeHash(const FTextureLock& Lock)
-{
-	return GetTypeHash(Lock.Texture) ^ (Lock.MipIndex << 16) ^ (Lock.LayerIndex << 8);
-}
-
-static TMap<FTextureLock, VulkanRHI::FStagingBuffer*> GPendingLockedBuffers;
 
 static const VkImageTiling GVulkanViewTypeTilingMode[VK_IMAGE_VIEW_TYPE_RANGE_SIZE] =
 {
@@ -863,17 +836,8 @@ void FVulkanTexture::GetMipStride(uint32 MipIndex, uint32& Stride)
 	Stride = NumBlocksX * BlockBytes;
 }
 
-void FVulkanTexture::GetMipOffset(uint32 MipIndex, uint32& Offset)
-{
-	uint32 offset = Offset = 0;
-	for(uint32 i = 0; i < MipIndex; i++)
-	{
-		GetMipSize(i, offset);
-		Offset += offset;
-	}
-}
 
-void FVulkanTexture::GetMipSize(uint32 MipIndex, uint32& MipBytes)
+void FVulkanTexture::GetMipSize(uint32 MipIndex, uint64& MipBytes)
 {
 	// Calculate the dimensions of mip-map level.
 	const FRHITextureDesc& Desc = GetDesc();
@@ -1244,148 +1208,79 @@ FTextureRHIRef FVulkanDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* OldTe
 	return NewTexture;
 }
 
-void* FVulkanDynamicRHI::RHILockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, uint64* OutLockedByteCount)
+static FCriticalSection GTextureMapLock;
+
+FRHILockTextureResult FVulkanDynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureRHI);
-	check(Texture);
 
-	VulkanRHI::FStagingBuffer** StagingBuffer = nullptr;
+	FVulkanTexture* Texture = ResourceCast(Arguments.Texture);
+
+	FRHILockTextureResult Result{};
+	Texture->GetMipSize(Arguments.MipIndex, Result.ByteCount);
+	Texture->GetMipStride(Arguments.MipIndex, Result.Stride);
+
+	VulkanRHI::FStagingBuffer* StagingBuffer = Device->GetStagingManager().AcquireBuffer(Result.ByteCount);
 	{
 		FScopeLock Lock(&GTextureMapLock);
-		StagingBuffer = &GPendingLockedBuffers.FindOrAdd(FTextureLock(TextureRHI, MipIndex));
-		checkf(!*StagingBuffer, TEXT("Can't lock the same texture twice!"));
+		GRHILockTracker.Lock(Arguments, reinterpret_cast<void*>(StagingBuffer), false);
 	}
 
-	// No locks for read allowed yet
-	check(LockMode == RLM_WriteOnly);
-
-	uint32 BufferSize = 0;
-	DestStride = 0;
-	Texture->GetMipSize(MipIndex, BufferSize);
-	Texture->GetMipStride(MipIndex, DestStride);
-	*StagingBuffer = Device->GetStagingManager().AcquireBuffer(BufferSize);
-
-	if (OutLockedByteCount)
-	{
-		*OutLockedByteCount = BufferSize;
-	}
-
-	void* Data = (*StagingBuffer)->GetMappedPointer();
-	return Data;
+	Result.Data = StagingBuffer->GetMappedPointer();
+	
+	return Result;
 }
 
-void FVulkanDynamicRHI::InternalUnlockTexture2D(bool bFromRenderingThread, FRHITexture* TextureRHI, uint32 MipIndex, bool bLockWithinMiptail)
+static uint32 GetVulkanArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
+{
+	if (Desc.IsTextureCube())
+	{
+		return Arguments.FaceIndex + Arguments.ArrayIndex * 6;
+	}
+
+	if (Desc.IsTextureArray())
+	{
+		return Arguments.ArrayIndex;
+	}
+
+	return 0;
+}
+
+void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureRHI);
-	check(Texture);
-
-	VkDevice LogicalDevice = Device->GetInstanceHandle();
 
 	VulkanRHI::FStagingBuffer* StagingBuffer = nullptr;
 	{
 		FScopeLock Lock(&GTextureMapLock);
-		bool bFound = GPendingLockedBuffers.RemoveAndCopyValue(FTextureLock(TextureRHI, MipIndex), StagingBuffer);
-		checkf(bFound, TEXT("Texture was not locked!"));
+		const FRHILockTracker::FTextureLockParams Params = GRHILockTracker.Unlock(Arguments);
+		StagingBuffer = reinterpret_cast<VulkanRHI::FStagingBuffer*>(Params.Data);
+		checkf(StagingBuffer, TEXT("Texture was not locked!"));
 	}
 
+	FVulkanTexture* Texture = ResourceCast(Arguments.Texture);
 	const FRHITextureDesc& Desc = Texture->GetDesc();
-	const EPixelFormat Format = Desc.Format;
-	uint32 MipWidth = FMath::Max<uint32>(Desc.Extent.X >> MipIndex, 0);
-	uint32 MipHeight = FMath::Max<uint32>(Desc.Extent.Y >> MipIndex, 0);
+
+	const uint32 ArrayIndex = GetVulkanArrayIndex(Arguments, Desc);
+
+	uint32 MipWidth  = FMath::Max<uint32>(Desc.Extent.X >> Arguments.MipIndex, 0);
+	uint32 MipHeight = FMath::Max<uint32>(Desc.Extent.Y >> Arguments.MipIndex, 0);
+
 	ensure(!(MipHeight == 0 && MipWidth == 0));
+
 	MipWidth = FMath::Max<uint32>(MipWidth, 1);
 	MipHeight = FMath::Max<uint32>(MipHeight, 1);
-	uint32 LayerCount = Texture->GetNumberOfArrayLevels();
 
-	VkBufferImageCopy Region;
-	FMemory::Memzero(Region);
-	//#todo-rco: Might need an offset here?
-	//Region.bufferOffset = 0;
-	//Region.bufferRowLength = 0;
-	//Region.bufferImageHeight = 0;
-	Region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	Region.imageSubresource.mipLevel = MipIndex;
-	//Region.imageSubresource.baseArrayLayer = 0;
-	Region.imageSubresource.layerCount = LayerCount;
-	Region.imageExtent.width = MipWidth;
-	Region.imageExtent.height = MipHeight;
-	Region.imageExtent.depth = 1;
+	VkBufferImageCopy Region{};
 
-	FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-	if (!bFromRenderingThread || (RHICmdList.Bypass() || !IsRunningRHIInSeparateThread()))
-	{
-		FVulkanTexture::InternalLockWrite(Device->GetImmediateContext(), Texture, Region, StagingBuffer);
-	}
-	else
-	{
-		check(IsInRenderingThread());
-		ALLOC_COMMAND_CL(RHICmdList, FRHICommandLockWriteTexture)(Texture, Region, StagingBuffer);
-	}
-}
-
-void* FVulkanDynamicRHI::RHILockTexture2DArray(FRHITexture* TextureRHI,uint32 TextureIndex,uint32 MipIndex,EResourceLockMode LockMode,uint32& DestStride,bool bLockWithinMiptail)
-{
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureRHI);
-	check(Texture);
-
-	VulkanRHI::FStagingBuffer** StagingBuffer = nullptr;
-	{
-		FScopeLock Lock(&GTextureMapLock);
-		StagingBuffer = &GPendingLockedBuffers.FindOrAdd(FTextureLock(TextureRHI, MipIndex, TextureIndex));
-		checkf(!*StagingBuffer, TEXT("Can't lock the same texture twice!"));
-	}
-
-	// No locks for read allowed yet
-	check(LockMode == RLM_WriteOnly);
-
-	uint32 BufferSize = 0;
-	DestStride = 0;
-	Texture->GetMipSize(MipIndex, BufferSize);
-	Texture->GetMipStride(MipIndex, DestStride);
-	*StagingBuffer = Device->GetStagingManager().AcquireBuffer(BufferSize);
-
-	void* Data = (*StagingBuffer)->GetMappedPointer();
-	return Data;
-}
-
-void FVulkanDynamicRHI::RHIUnlockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureRHI);
-	check(Texture);
-
-	VkDevice LogicalDevice = Device->GetInstanceHandle();
-
-	VulkanRHI::FStagingBuffer* StagingBuffer = nullptr;
-	{
-		FScopeLock Lock(&GTextureMapLock);
-		bool bFound = GPendingLockedBuffers.RemoveAndCopyValue(FTextureLock(TextureRHI, MipIndex, TextureIndex), StagingBuffer);
-		checkf(bFound, TEXT("Texture was not locked!"));
-	}
-
-	const FRHITextureDesc& Desc = Texture->GetDesc();
-	const EPixelFormat Format = Desc.Format;
-	const uint32 MipWidth = FMath::Max<uint32>(Desc.Extent.X >> MipIndex, 1);
-	const uint32 MipHeight = FMath::Max<uint32>(Desc.Extent.Y >> MipIndex, 1);
-
-	VkBufferImageCopy Region;
-	FMemory::Memzero(Region);
-	//#todo-rco: Might need an offset here?
-	//Region.bufferOffset = 0;
-	//Region.bufferRowLength = 0;
-	//Region.bufferImageHeight = 0;
 	Region.imageSubresource.aspectMask = Texture->GetPartialAspectMask();
-	Region.imageSubresource.mipLevel = MipIndex;
-	Region.imageSubresource.baseArrayLayer = TextureIndex;
+	Region.imageSubresource.mipLevel = Arguments.MipIndex;
+	Region.imageSubresource.baseArrayLayer = ArrayIndex;
 	Region.imageSubresource.layerCount = 1;
 	Region.imageExtent.width = MipWidth;
 	Region.imageExtent.height = MipHeight;
 	Region.imageExtent.depth = 1;
 
-	FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 	if (RHICmdList.Bypass() || !IsRunningRHIInSeparateThread())
 	{
 		FVulkanTexture::InternalLockWrite(Device->GetImmediateContext(), Texture, Region, StagingBuffer);
@@ -1396,6 +1291,7 @@ void FVulkanDynamicRHI::RHIUnlockTexture2DArray(FRHITexture* TextureRHI, uint32 
 		ALLOC_COMMAND_CL(RHICmdList, FRHICommandLockWriteTexture)(Texture, Region, StagingBuffer);
 	}
 }
+
 
 void FVulkanDynamicRHI::InternalUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
 {
@@ -1575,13 +1471,12 @@ FVulkanTexture::FVulkanTexture(FRHICommandListBase* RHICmdList, FVulkanDevice& I
 		check(InCreateDesc.ArraySize == 1);  //not implemented
 
 		CpuReadbackBuffer = new FVulkanCpuReadbackBuffer;
-		uint32 Size = 0;
+		uint64 Size = 0;
 		for (uint32 Mip = 0; Mip < InCreateDesc.NumMips; ++Mip)
 		{
-			uint32 LocalSize;
+			uint64 LocalSize = 0;
 			GetMipSize(Mip, LocalSize);
 			CpuReadbackBuffer->MipOffsets[Mip] = Size;
-			CpuReadbackBuffer->MipSize[Mip] = LocalSize;
 			Size += LocalSize;
 		}
 
@@ -2362,81 +2257,6 @@ bool FVulkanTexture::GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) c
 	OutResourceInfo = FRHIResourceInfo();
 	OutResourceInfo.VRamAllocation.AllocationSize = GetMemorySize();
 	return true;
-}
-
-/*-----------------------------------------------------------------------------
-	Cubemap texture support.
------------------------------------------------------------------------------*/
-
-void* FVulkanDynamicRHI::RHILockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureCubeRHI);
-	check(Texture);
-
-	VulkanRHI::FStagingBuffer** StagingBuffer = nullptr;
-	{
-		FScopeLock Lock(&GTextureMapLock);
-		StagingBuffer = &GPendingLockedBuffers.FindOrAdd(FTextureLock(TextureCubeRHI, MipIndex));
-		checkf(!*StagingBuffer, TEXT("Can't lock the same texture twice!"));
-	}
-
-	uint32 BufferSize = 0;
-	DestStride = 0;
-	Texture->GetMipSize(MipIndex, BufferSize);
-	Texture->GetMipStride(MipIndex, DestStride);
-	*StagingBuffer = Device->GetStagingManager().AcquireBuffer(BufferSize);
-
-	void* Data = (*StagingBuffer)->GetMappedPointer();
-	return Data;
-}
-
-void FVulkanDynamicRHI::RHIUnlockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
-	FVulkanTexture* Texture = ResourceCast(TextureCubeRHI);
-	check(Texture);
-
-	VkDevice LogicalDevice = Device->GetInstanceHandle();
-
-	VulkanRHI::FStagingBuffer* StagingBuffer = nullptr;
-	{
-		FScopeLock Lock(&GTextureMapLock);
-		bool bFound = GPendingLockedBuffers.RemoveAndCopyValue(FTextureLock(TextureCubeRHI, MipIndex), StagingBuffer);
-		checkf(bFound, TEXT("Texture was not locked!"));
-	}
-
-	const FRHITextureDesc& Desc = Texture->GetDesc();
-	uint32 MipWidth = FMath::Max<uint32>(Desc.Extent.X >> MipIndex, 0);
-	uint32 MipHeight = FMath::Max<uint32>(Desc.Extent.Y >> MipIndex, 0);
-	ensure(!(MipHeight == 0 && MipWidth == 0));
-	MipWidth = FMath::Max<uint32>(MipWidth, 1);
-	MipHeight = FMath::Max<uint32>(MipHeight, 1);
-
-	VkBufferImageCopy Region;
-	FMemory::Memzero(Region);
-	//#todo-rco: Might need an offset here?
-	//Region.bufferOffset = 0;
-	//Region.bufferRowLength = 0;
-	//Region.bufferImageHeight = 0;
-	Region.imageSubresource.aspectMask = Texture->GetPartialAspectMask();
-	Region.imageSubresource.mipLevel = MipIndex;
-	Region.imageSubresource.baseArrayLayer = ArrayIndex * 6 + FaceIndex;
-	Region.imageSubresource.layerCount = 1;
-	Region.imageExtent.width = MipWidth;
-	Region.imageExtent.height = MipHeight;
-	Region.imageExtent.depth = 1;
-
-	FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-	if (RHICmdList.Bypass() || !IsRunningRHIInSeparateThread())
-	{
-		FVulkanTexture::InternalLockWrite(Device->GetImmediateContext(), Texture, Region, StagingBuffer);
-	}
-	else
-	{
-		check(IsInRenderingThread());
-		ALLOC_COMMAND_CL(RHICmdList, FRHICommandLockWriteTexture)(Texture, Region, StagingBuffer);
-	}
 }
 
 void FVulkanDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)

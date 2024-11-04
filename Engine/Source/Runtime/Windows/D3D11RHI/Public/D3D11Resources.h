@@ -10,6 +10,7 @@
 #include "ShaderCore.h"
 #include "Windows/D3D11ThirdParty.h"
 
+class FD3D11DynamicRHI;
 typedef ID3D11DeviceContext FD3D11DeviceContext;
 
 template <>
@@ -278,10 +279,10 @@ public:
 	* Locks one of the texture's mip-maps.
 	* @return A pointer to the specified texture data.
 	*/
-	D3D11RHI_API void* Lock(class FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride, bool bForceLockDeferred = false, uint64* OutLockedByteCount = nullptr);
+	FRHILockTextureResult Lock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& Arguments, bool bForceLockDeferred);
 
 	/** Unlocks a previously locked mip-map. */
-	D3D11RHI_API void Unlock(class FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 ArrayIndex);
+	void Unlock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& Arguments);
 
 private:
 	//Resource handle for use by IHVs for SLI and other purposes.

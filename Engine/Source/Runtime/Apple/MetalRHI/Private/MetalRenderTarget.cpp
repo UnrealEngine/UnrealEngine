@@ -291,12 +291,12 @@ void FMetalDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 	}
 	
 	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
-    
-	uint32 Stride = 0;
+
+	FRHILockTextureResult Result = Surface->Lock(FRHILockTextureArgs::Lock2D(Surface, 0, RLM_ReadOnly, false), false);
+
 	OutWidth = Surface->GetSizeX();
 	OutHeight = Surface->GetSizeY();
-		
-	OutData = Surface->Lock(0, 0, RLM_ReadOnly, Stride);
+	OutData = Result.Data;
 }
 
 void FMetalDynamicRHI::RHIUnmapStagingSurface(FRHITexture* TextureRHI, uint32 GPUIndex)
@@ -304,7 +304,7 @@ void FMetalDynamicRHI::RHIUnmapStagingSurface(FRHITexture* TextureRHI, uint32 GP
     MTL_SCOPED_AUTORELEASE_POOL;
     
     FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
-    Surface->Unlock(0, 0, false);
+    Surface->Unlock(FRHILockTextureArgs::Lock2D(Surface, 0, RLM_ReadOnly, false));
 }
 
 void FMetalDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace,int32 ArrayIndex,int32 MipIndex)

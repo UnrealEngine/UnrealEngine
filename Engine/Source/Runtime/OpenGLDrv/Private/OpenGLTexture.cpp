@@ -1457,32 +1457,6 @@ FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Textu
 	return NewTexture;
 }
 
-void* FOpenGLDynamicRHI::RHILockTexture2D(FRHITexture* TextureRHI,uint32 MipIndex,EResourceLockMode LockMode,uint32& DestStride,bool bLockWithinMiptail, uint64* OutLockedByteCount)
-{
-	FOpenGLTexture* Texture = ResourceCast(TextureRHI);
-	if (OutLockedByteCount)
-	{
-		*OutLockedByteCount = Texture->GetLockSize(MipIndex, 0, LockMode, DestStride);
-	}
-
-	return Texture->Lock(MipIndex, 0, LockMode, DestStride);
-}
-
-void FOpenGLDynamicRHI::RHIUnlockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	ResourceCast(TextureRHI)->Unlock(MipIndex, 0);
-}
-
-void* FOpenGLDynamicRHI::RHILockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	return ResourceCast(TextureRHI)->Lock(MipIndex, TextureIndex, LockMode, DestStride);
-}
-
-void FOpenGLDynamicRHI::RHIUnlockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	ResourceCast(TextureRHI)->Unlock(MipIndex, TextureIndex);
-}
-
 void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
 {
 	const FPixelFormatInfo& FormatInfo = GPixelFormats[TextureRHI->GetFormat()];
@@ -1699,15 +1673,6 @@ void FOpenGLDynamicRHI::InvalidateUAVResourceInCache(GLuint Resource)
 /*-----------------------------------------------------------------------------
 	Cubemap texture support.
 -----------------------------------------------------------------------------*/
-void* FOpenGLDynamicRHI::RHILockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	return ResourceCast(TextureCubeRHI)->Lock(MipIndex, FaceIndex + 6 * ArrayIndex, LockMode, DestStride);
-}
-
-void FOpenGLDynamicRHI::RHIUnlockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	ResourceCast(TextureCubeRHI)->Unlock(MipIndex, FaceIndex + ArrayIndex * 6);
-}
 
 void FOpenGLDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {
@@ -1879,174 +1844,83 @@ FTextureRHIRef FOpenGLDynamicRHI::RHICreateAliasedTexture(FTextureRHIRef& Source
 	return new FOpenGLTexture(*ResourceCast(SourceTexture), *Name, FOpenGLTexture::AliasResource);
 }
 
-void* FOpenGLDynamicRHI::LockTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush, uint64* OutLockedByteCount)
+static uint32 GetGLArrayIndex(const FRHILockTextureArgs& Arguments)
+{
+	const FRHITextureDesc& Desc = Arguments.Texture->GetDesc();
+
+	if (Desc.IsTextureCube())
+	{
+		return Arguments.FaceIndex + Arguments.ArrayIndex * 6;
+	}
+
+	if (Desc.IsTextureArray())
+	{
+		return Arguments.ArrayIndex;
+	}
+
+	return 0;
+}
+
+FRHILockTextureResult FOpenGLDynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	check(IsInRenderingThread());
-	check(LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-	void* Result;
-	uint32 MipBytes = 0;
-	if (LockMode != RLM_WriteOnly)
+	check(Arguments.LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
+
+	FOpenGLTexture* Texture = ResourceCast(Arguments.Texture);
+	const uint32 ArrayIndex = GetGLArrayIndex(Arguments);
+
+	FRHILockTextureResult Result;
+
+	if (Arguments.LockMode == RLM_ReadOnly)
 	{
-		RHICmdList.EnqueueLambda([this, &Result, Texture, MipIndex, LockMode, &DestStride, bLockWithinMiptail, OutLockedByteCount](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([this, &Result, Texture, MipIndex = Arguments.MipIndex, ArrayIndex](FRHICommandListImmediate&)
 		{
-			Result = this->RHILockTexture2D(Texture, MipIndex, LockMode, DestStride, bLockWithinMiptail, OutLockedByteCount);
+			Result.Data = Texture->Lock(MipIndex, ArrayIndex, RLM_ReadOnly, Result.Stride);
 		});
+
 		RHITHREAD_GLTRACE_BLOCKING;
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, 0, LockMode, DestStride);
+		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, ArrayIndex, RLM_ReadOnly, Result.Stride);
 	}
 	else
 	{
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, 0, LockMode, DestStride);
-		Result = FMemory::Malloc(MipBytes, 16);
-	}
-	check(Result);
-
-	if (OutLockedByteCount)
-	{
-		*OutLockedByteCount = MipBytes;
+		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, 0, RLM_WriteOnly, Result.Stride);
+		Result.Data = FMemory::Malloc(Result.ByteCount, 16);
 	}
 
-	GLLockTracker.Lock(Texture, Result, 0, MipIndex, DestStride, MipBytes, LockMode);
+	check(Result.Data);
+	GLLockTracker.Lock(Texture, Result.Data, ArrayIndex, Arguments.MipIndex, Result.Stride, Result.ByteCount, Arguments.LockMode);
 	return Result;
 }
 
-void FOpenGLDynamicRHI::UnlockTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 MipIndex, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush)
+void FOpenGLDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	check(IsInRenderingThread());
-	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, 0, MipIndex);
-	if (Params.LockMode != RLM_WriteOnly)
+
+	FOpenGLTexture* Texture = ResourceCast(Arguments.Texture);
+	const uint32 ArrayIndex = GetGLArrayIndex(Arguments);
+
+	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, ArrayIndex, Arguments.MipIndex);
+	if (Params.LockMode == RLM_ReadOnly)
 	{
 		GLLockTracker.TotalMemoryOutstanding = 0;
-		RHICmdList.EnqueueLambda([this, Texture, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([this, Texture, MipIndex = Arguments.MipIndex, ArrayIndex](FRHICommandListImmediate&)
 		{
-			this->RHIUnlockTexture2D(Texture, MipIndex, bLockWithinMiptail);
+			Texture->Unlock(MipIndex, ArrayIndex);
 		});
 	}
 	else
 	{
-		RHICmdList.EnqueueLambda([this, Params, Texture, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([this, Params, Texture, MipIndex = Arguments.MipIndex, ArrayIndex](FRHICommandListImmediate&)
 		{
-			uint32 DestStride;
-			uint64 LockedByteCount = ~0ULL;
-			uint8* TexMem = (uint8*)this->RHILockTexture2D(Texture, MipIndex, Params.LockMode, DestStride, bLockWithinMiptail, &LockedByteCount);
-			check(LockedByteCount != ~0ULL);
-			uint8* BuffMem = (uint8*)Params.Buffer;
+			uint32 DestStride = 0;
+			void* DestinationMemory = Texture->Lock(MipIndex, ArrayIndex, RLM_WriteOnly, DestStride);
 			check(DestStride == Params.Stride);
-			check(LockedByteCount >= Params.BufferSize);
-			FMemory::Memcpy(TexMem, BuffMem, Params.BufferSize);
+
+			FMemory::Memcpy(DestinationMemory, Params.Buffer, Params.BufferSize);
 			FMemory::Free(Params.Buffer);
-			this->RHIUnlockTexture2D(Texture, MipIndex, bLockWithinMiptail);
-		});
-	}
-}
 
-void* FOpenGLDynamicRHI::RHILockTextureCubeFace_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	check(IsInRenderingThread());
-	check(LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-	void* Result;
-	uint32 MipBytes = 0;
-	if (LockMode != RLM_WriteOnly)
-	{
-		RHICmdList.EnqueueLambda([this, &Result, Texture, FaceIndex, ArrayIndex, MipIndex, LockMode, &DestStride, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			Result = this->RHILockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-		});
-		RHITHREAD_GLTRACE_BLOCKING;
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, 0, LockMode, DestStride);
-	}
-	else
-	{
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, 0, LockMode, DestStride);
-		Result = FMemory::Malloc(MipBytes, 16);
-	}
-	check(Result);
-	GLLockTracker.Lock(Texture, Result, ArrayIndex, MipIndex, DestStride, MipBytes, LockMode);
-	return Result;
-}
-
-void FOpenGLDynamicRHI::RHIUnlockTextureCubeFace_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	check(IsInRenderingThread());
-
-	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, ArrayIndex, MipIndex);
-	if (Params.LockMode != RLM_WriteOnly)
-	{
-		GLLockTracker.TotalMemoryOutstanding = 0;
-		RHICmdList.EnqueueLambda([this, Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			this->RHIUnlockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail);
-		});
-	}
-	else
-	{
-		RHICmdList.EnqueueLambda([this, Params, Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			uint32 DestStride;
-			uint8* TexMem = (uint8*)this->RHILockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, bLockWithinMiptail);
-			uint8* BuffMem = (uint8*)Params.Buffer;
-			check(DestStride == Params.Stride);
-			FMemory::Memcpy(TexMem, BuffMem, Params.BufferSize);
-			FMemory::Free(Params.Buffer);
-			this->RHIUnlockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail);
-		});
-	}
-}
-
-void* FOpenGLDynamicRHI::LockTexture2DArray_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	check(IsInRenderingThread());
-	check(LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-	void* Result;
-	uint32 MipBytes = 0;
-
-	if (LockMode != RLM_WriteOnly)
-	{
-		RHICmdList.EnqueueLambda([this, &Result, Texture, ArrayIndex, MipIndex, LockMode, &DestStride, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			Result = this->RHILockTexture2DArray(Texture, ArrayIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-		});
-		RHITHREAD_GLTRACE_BLOCKING;
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, ArrayIndex, LockMode, DestStride);
-	}
-	else
-	{
-		MipBytes = ResourceCast(Texture)->GetLockSize(MipIndex, ArrayIndex, LockMode, DestStride);
-		Result = FMemory::Malloc(MipBytes, 16);
-	}
-	check(Result);
-
-	GLLockTracker.Lock(Texture, Result, ArrayIndex, MipIndex, DestStride, MipBytes, LockMode);
-	return Result;
-}
-
-void FOpenGLDynamicRHI::UnlockTexture2DArray_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	check(IsInRenderingThread());
-	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, ArrayIndex, MipIndex);
-	if (Params.LockMode != RLM_WriteOnly)
-	{
-		GLLockTracker.TotalMemoryOutstanding = 0;
-		RHICmdList.EnqueueLambda([this, Texture, ArrayIndex, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			this->RHIUnlockTexture2DArray(Texture, ArrayIndex, MipIndex, bLockWithinMiptail);
-		});
-	}
-	else
-	{
-		RHICmdList.EnqueueLambda([this, Params, Texture, ArrayIndex, MipIndex, bLockWithinMiptail](FRHICommandListImmediate&)
-		{
-			uint32 DestStride;
-			uint8* TexMem = (uint8*)this->RHILockTexture2DArray(Texture, ArrayIndex, MipIndex, Params.LockMode, DestStride, bLockWithinMiptail);
-			uint8* BuffMem = (uint8*)Params.Buffer;
-			check(DestStride == Params.Stride);
-			FMemory::Memcpy(TexMem, BuffMem, Params.BufferSize);
-			FMemory::Free(Params.Buffer);
-			this->RHIUnlockTexture2DArray(Texture, ArrayIndex, MipIndex, bLockWithinMiptail);
+			Texture->Unlock(MipIndex, ArrayIndex);
 		});
 	}
 }

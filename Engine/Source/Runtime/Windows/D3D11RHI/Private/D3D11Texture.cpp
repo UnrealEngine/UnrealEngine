@@ -986,45 +986,64 @@ FTextureRHIRef FD3D11DynamicRHI::AsyncReallocateTexture2D_RenderThread(
 	return NewTexture2D;
 }
 
-void* FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride, bool bForceLockDeferred, uint64* OutLockedByteCount)
+static uint32 GetD3D11ArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
+{
+	if (Desc.IsTextureCube())
+	{
+		const uint32 D3DFace = GetD3D11CubeFace(static_cast<ECubeFace>(Arguments.FaceIndex));
+		return D3DFace + Arguments.ArrayIndex * 6;
+	}
+
+	if (Desc.IsTextureArray())
+	{
+		return Arguments.ArrayIndex;
+	}
+
+	return 0;
+}
+
+FRHILockTextureResult FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& Arguments, bool bForceLockDeferred)
 {
 	check(!IsTexture3D()); // Only 2D texture locks are implemented
 
 	SCOPE_CYCLE_COUNTER(STAT_D3D11LockTextureTime);
 
+	const FRHITextureDesc& Desc = this->GetDesc();
+
+	const uint32 ArrayIndex = GetD3D11ArrayIndex(Arguments, Desc);
+
 	// Calculate the subresource index corresponding to the specified mip-map.
-	const uint32 Subresource = D3D11CalcSubresource(MipIndex,ArrayIndex,this->GetNumMips());
+	const uint32 Subresource = D3D11CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);
 
 	// Calculate the dimensions of the mip-map.
-	const uint32 BlockSizeX = GPixelFormats[this->GetFormat()].BlockSizeX;
-	const uint32 BlockSizeY = GPixelFormats[this->GetFormat()].BlockSizeY;
-	const uint32 BlockBytes = GPixelFormats[this->GetFormat()].BlockBytes;
-	const uint32 MipSizeX = FMath::Max(this->GetSizeX() >> MipIndex,BlockSizeX);
-	const uint32 MipSizeY = FMath::Max(this->GetSizeY() >> MipIndex,BlockSizeY);
+	const uint32 BlockSizeX = GPixelFormats[Desc.Format].BlockSizeX;
+	const uint32 BlockSizeY = GPixelFormats[Desc.Format].BlockSizeY;
+	const uint32 BlockBytes = GPixelFormats[Desc.Format].BlockBytes;
+
+	const uint32 MipSizeX = FMath::Max(uint32(Desc.Extent.X) >> Arguments.MipIndex, BlockSizeX);
+	const uint32 MipSizeY = FMath::Max(uint32(Desc.Extent.Y) >> Arguments.MipIndex, BlockSizeY);
 	const uint32 NumBlocksX = (MipSizeX + BlockSizeX - 1) / BlockSizeX;
 	const uint32 NumBlocksY = (MipSizeY + BlockSizeY - 1) / BlockSizeY;
 	const uint32 MipBytes = NumBlocksX * NumBlocksY * BlockBytes;
 
-	if (OutLockedByteCount)
-	{
-		*OutLockedByteCount = MipBytes;
-	}
+	FRHILockTextureResult Result;
 
 	FD3D11LockedData LockedData;
-	if( LockMode == RLM_WriteOnly )
+	if (Arguments.LockMode == RLM_WriteOnly)
 	{
-		if (!bForceLockDeferred && EnumHasAnyFlags(GetDesc().Flags, TexCreate_CPUWritable))
+		if (!bForceLockDeferred && EnumHasAnyFlags(Desc.Flags, TexCreate_CPUWritable))
 		{
-			D3D11_MAPPED_SUBRESOURCE MappedTexture;
+			D3D11_MAPPED_SUBRESOURCE MappedTexture{};
 			VERIFYD3D11RESULT_EX(D3DRHI->GetDeviceContext()->Map(GetResource(), Subresource, D3D11_MAP_WRITE, 0, &MappedTexture), D3DRHI->GetDevice());
+
 			LockedData.SetData(MappedTexture.pData);
-			LockedData.Pitch = DestStride = MappedTexture.RowPitch;
+			LockedData.Pitch = MappedTexture.RowPitch;
 		}
 		else
 		{
 			// If we're writing to the texture, allocate a system memory buffer to receive the new contents.
 			LockedData.AllocData(MipBytes);
-			LockedData.Pitch = DestStride = NumBlocksX * BlockBytes;
+			LockedData.Pitch = NumBlocksX * BlockBytes;
 			LockedData.bLockDeferred = true;
 		}
 	}
@@ -1034,8 +1053,9 @@ void* FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 Arra
 		// If we're reading from the texture, we create a staging resource, copy the texture contents to it, and map it.
 
 		// Create the staging texture.
-		D3D11_TEXTURE2D_DESC StagingTextureDesc;
+		D3D11_TEXTURE2D_DESC StagingTextureDesc{};
 		GetD3D11Texture2D()->GetDesc(&StagingTextureDesc);
+
 		StagingTextureDesc.Width = MipSizeX;
 		StagingTextureDesc.Height = MipSizeY;
 		StagingTextureDesc.MipLevels = 1;
@@ -1044,12 +1064,15 @@ void* FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 Arra
 		StagingTextureDesc.BindFlags = 0;
 		StagingTextureDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 		StagingTextureDesc.MiscFlags = 0;
+
+		const FString StagingTextureName = FString::Printf(TEXT("%s_Staging"), *GetName().ToString());
+
 		TRefCountPtr<ID3D11Texture2D> StagingTexture;
 		VERIFYD3D11CREATETEXTURERESULT(
-			D3DRHI->GetDevice()->CreateTexture2D(&StagingTextureDesc,NULL,StagingTexture.GetInitReference()),
-			GetDesc().Format,
-			this->GetSizeX(),
-			this->GetSizeY(),
+			D3DRHI->GetDevice()->CreateTexture2D(&StagingTextureDesc, NULL, StagingTexture.GetInitReference()),
+			Desc.Format,
+			Desc.Extent.X,
+			Desc.Extent.Y,
 			this->GetSizeZ(),
 			StagingTextureDesc.Format,
 			1,
@@ -1063,18 +1086,19 @@ void* FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 Arra
 			0,
 			0,
 			D3DRHI->GetDevice(),
-			*FString::Printf(TEXT("%s_Staging"), *GetName().ToString())
-			);
+			*StagingTextureName
+		);
 		LockedData.StagingResource = StagingTexture;
 
 		// Copy the mip-map data from the real resource into the staging resource
-		D3DRHI->GetDeviceContext()->CopySubresourceRegion(StagingTexture,0,0,0,0,GetResource(),Subresource,NULL);
+		D3DRHI->GetDeviceContext()->CopySubresourceRegion(StagingTexture, 0, 0, 0, 0, GetResource(), Subresource, NULL);
 
 		// Map the staging resource, and return the mapped address.
-		D3D11_MAPPED_SUBRESOURCE MappedTexture;
-		VERIFYD3D11RESULT_EX(D3DRHI->GetDeviceContext()->Map(StagingTexture,0,D3D11_MAP_READ,0,&MappedTexture), D3DRHI->GetDevice());
+		D3D11_MAPPED_SUBRESOURCE MappedTexture{};
+		VERIFYD3D11RESULT_EX(D3DRHI->GetDeviceContext()->Map(StagingTexture, 0, D3D11_MAP_READ, 0, &MappedTexture), D3DRHI->GetDevice());
+
 		LockedData.SetData(MappedTexture.pData);
-		LockedData.Pitch = DestStride = MappedTexture.RowPitch;
+		LockedData.Pitch = MappedTexture.RowPitch;
 	}
 
 	// Add the lock to the outstanding lock list.
@@ -1090,23 +1114,30 @@ void* FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 Arra
 		});
 	}
 
-	return (void*)LockedData.GetData();
+	Result.Data = LockedData.GetData();
+	Result.ByteCount = MipBytes;
+	Result.Stride = LockedData.Pitch;
+
+	return Result;
 }
 
-void FD3D11Texture::Unlock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 ArrayIndex)
+void FD3D11Texture::Unlock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& Arguments)
 {
 	check(!IsTexture3D()); // Only 2D texture locks are implemented
 
 	SCOPE_CYCLE_COUNTER(STAT_D3D11UnlockTextureTime);
 
+	const FRHITextureDesc& Desc = this->GetDesc();
+	const uint32 ArrayIndex = GetD3D11ArrayIndex(Arguments, Desc);
+
 	// Calculate the subresource index corresponding to the specified mip-map.
-	const uint32 Subresource = D3D11CalcSubresource(MipIndex,ArrayIndex,this->GetNumMips());
+	const uint32 Subresource = D3D11CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);
 
 	// Find the object that is tracking this lock and remove it from outstanding list
 	FD3D11LockedData LockedData;
 	verifyf(D3DRHI->RemoveLockedData(FD3D11LockedKey(GetResource(), Subresource), LockedData), TEXT("Texture is not locked"));
 
-	if (!LockedData.bLockDeferred && EnumHasAnyFlags(GetDesc().Flags, TexCreate_CPUWritable))
+	if (!LockedData.bLockDeferred && EnumHasAnyFlags(Desc.Flags, TexCreate_CPUWritable))
 	{
 		D3DRHI->GetDeviceContext()->Unmap(GetResource(), 0);
 	}
@@ -1122,81 +1153,42 @@ void FD3D11Texture::Unlock(FD3D11DynamicRHI* D3DRHI, uint32 MipIndex, uint32 Arr
 	}
 }
 
-void* FD3D11DynamicRHI::RHILockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, uint64* OutLockedByteCount)
+FRHILockTextureResult FD3D11DynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
-	check(TextureRHI);
-	FD3D11Texture* Texture = ResourceCast(TextureRHI);
-	ConditionalClearShaderResource(Texture, false);
-	return Texture->Lock(this, MipIndex, 0, LockMode, DestStride, false /* bForceLockDeferred */, OutLockedByteCount);
-}
-
-void* FD3D11DynamicRHI::LockTexture2D_RenderThread(
-	class FRHICommandListImmediate& RHICmdList,
-	FRHITexture* Texture,
-	uint32 MipIndex,
-	EResourceLockMode LockMode,
-	uint32& DestStride,
-	bool bLockWithinMiptail,
-	bool bNeedsDefaultRHIFlush,
-	uint64* OutLockedByteCount)
-{
-	void *LockedTexture = nullptr;
+	FD3D11Texture* Texture = ResourceCast(Arguments.Texture);
 
 	if (ShouldNotEnqueueRHICommand())
 	{
-		LockedTexture = RHILockTexture2D(Texture, MipIndex, LockMode, DestStride, bLockWithinMiptail, OutLockedByteCount);
+		ConditionalClearShaderResource(Texture, false);
+		return Texture->Lock(this, Arguments, false /* bForceLockDeferred */);
 	}
-	else if (LockMode == RLM_ReadOnly)
+
+	if (Arguments.LockMode == RLM_ReadOnly)
 	{
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		LockedTexture = RHILockTexture2D(Texture, MipIndex, LockMode, DestStride, bLockWithinMiptail, OutLockedByteCount);
+
+		ConditionalClearShaderResource(Texture, false);
+		return Texture->Lock(this, Arguments, false /* bForceLockDeferred */);
 	}
-	else
-	{
-		FD3D11Texture* TextureD3D11 = ResourceCast(Texture);
-		LockedTexture = TextureD3D11->Lock(this, MipIndex, 0, LockMode, DestStride, true, OutLockedByteCount);
-	}
-	return LockedTexture;
+
+	return Texture->Lock(this, Arguments, true /* bForceLockDeferred */);
 }
 
-void FD3D11DynamicRHI::RHIUnlockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, bool bLockWithinMiptail)
+void FD3D11DynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
-	check(TextureRHI);
-	FD3D11Texture* Texture = ResourceCast(TextureRHI);
-	Texture->Unlock(this, MipIndex, 0);
-}
+	FD3D11Texture* Texture = ResourceCast(Arguments.Texture);
 
-void FD3D11DynamicRHI::UnlockTexture2D_RenderThread(
-	class FRHICommandListImmediate& RHICmdList,
-	FRHITexture* Texture,
-	uint32 MipIndex,
-	bool bLockWithinMiptail,
-	bool bNeedsDefaultRHIFlush)
-{
 	if (ShouldNotEnqueueRHICommand())
 	{
-		RHIUnlockTexture2D(Texture, MipIndex, bLockWithinMiptail);
+		Texture->Unlock(this, Arguments);
 	}
 	else
 	{
-		RunOnRHIThread([this, Texture, MipIndex, bLockWithinMiptail]()
+		RunOnRHIThread([this, Texture, Arguments]()
 		{
-			RHIUnlockTexture2D(Texture, MipIndex, bLockWithinMiptail);
+			Texture->Unlock(this, Arguments);
 		});
 	}
-}
-
-void* FD3D11DynamicRHI::RHILockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	FD3D11Texture* Texture = ResourceCast(TextureRHI);
-	ConditionalClearShaderResource(Texture, false);
-	return Texture->Lock(this, MipIndex, TextureIndex, LockMode, DestStride);
-}
-
-void FD3D11DynamicRHI::RHIUnlockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	FD3D11Texture* Texture = ResourceCast(TextureRHI);
-	Texture->Unlock(this, MipIndex, TextureIndex);
 }
 
 void FD3D11DynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
@@ -1298,72 +1290,6 @@ void FD3D11DynamicRHI::RHIEndUpdateTexture3D(FRHICommandListBase& RHICmdList, FU
 /*-----------------------------------------------------------------------------
 	Cubemap texture support.
 -----------------------------------------------------------------------------*/
-
-void* FD3D11DynamicRHI::RHILockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	FD3D11Texture* TextureCube = ResourceCast(TextureCubeRHI);
-	ConditionalClearShaderResource(TextureCube, false);
-	uint32 D3DFace = GetD3D11CubeFace((ECubeFace)FaceIndex);
-	return TextureCube->Lock(this, MipIndex, D3DFace + ArrayIndex * 6, LockMode, DestStride);
-}
-
-void* FD3D11DynamicRHI::RHILockTextureCubeFace_RenderThread(
-	class FRHICommandListImmediate& RHICmdList,
-	FRHITexture* Texture,
-	uint32 FaceIndex,
-	uint32 ArrayIndex,
-	uint32 MipIndex,
-	EResourceLockMode LockMode,
-	uint32& DestStride,
-	bool bLockWithinMiptail)
-{
-	void *LockedTexture = nullptr;
-
-	if (ShouldNotEnqueueRHICommand())
-	{
-		LockedTexture = RHILockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-	}
-	else if (LockMode == RLM_ReadOnly)
-	{
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		LockedTexture = RHILockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-	}
-	else
-	{
-		FD3D11Texture* TextureCube = ResourceCast(Texture);
-		const uint32 D3DFace = GetD3D11CubeFace((ECubeFace)FaceIndex);
-		LockedTexture = TextureCube->Lock(this, MipIndex, D3DFace + ArrayIndex * 6, LockMode, DestStride, true);
-	}
-	return LockedTexture;
-}
-
-void FD3D11DynamicRHI::RHIUnlockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	FD3D11Texture* TextureCube = ResourceCast(TextureCubeRHI);
-	uint32 D3DFace = GetD3D11CubeFace((ECubeFace)FaceIndex);
-	TextureCube->Unlock(this, MipIndex, D3DFace + ArrayIndex * 6);
-}
-
-void FD3D11DynamicRHI::RHIUnlockTextureCubeFace_RenderThread(
-	class FRHICommandListImmediate& RHICmdList,
-	FRHITexture* Texture,
-	uint32 FaceIndex,
-	uint32 ArrayIndex,
-	uint32 MipIndex,
-	bool bLockWithinMiptail)
-{
-	if (ShouldNotEnqueueRHICommand())
-	{
-		RHIUnlockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail);
-	}
-	else
-	{
-		RunOnRHIThread([this, Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail]()
-		{
-			RHIUnlockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail);
-		});
-	}
-}
 
 void FD3D11DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {

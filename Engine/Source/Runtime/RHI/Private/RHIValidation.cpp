@@ -972,6 +972,48 @@ void* FValidationRHI::RHILockBufferMGPU(class FRHICommandListBase& RHICmdList, F
 	return RHI->RHILockBufferMGPU(RHICmdList, Buffer, GPUIndex, Offset, SizeRHI, LockMode);
 }
 
+FRHILockTextureResult FValidationRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
+{
+	FRHITexture* Texture = Arguments.Texture;
+	const FRHITextureDesc& Desc = Arguments.Texture->GetDesc();
+
+	RHI_VALIDATION_CHECK(Arguments.MipIndex < Desc.NumMips, TEXT("Out of bounds MipIndex"));
+
+	switch (Desc.Dimension)
+	{
+	case ETextureDimension::Texture2D:
+		RHI_VALIDATION_CHECK(Arguments.ArrayIndex == 0, TEXT("Texture2D locks do not support array indexing"));
+		RHI_VALIDATION_CHECK(Arguments.FaceIndex == 0, TEXT("Texture2D locks do not support face indexing"));
+		break;
+	case ETextureDimension::Texture2DArray:
+		RHI_VALIDATION_CHECK(Arguments.ArrayIndex < Desc.ArraySize, TEXT("Texture2DArray lock out of bounds ArrayIndex"));
+		RHI_VALIDATION_CHECK(Arguments.FaceIndex == 0, TEXT("Texture2DArray locks do not support face indexing"));
+		break;
+	case ETextureDimension::Texture3D:
+		RHI_VALIDATION_CHECK(false, TEXT("Texture3D locks have not been fully tested"));
+		RHI_VALIDATION_CHECK(Arguments.FaceIndex == 0, TEXT("Texture3D locks do not support face indexing"));
+		break;
+	case ETextureDimension::TextureCube:
+		RHI_VALIDATION_CHECK(Arguments.ArrayIndex == 0, TEXT("TextureCube locks do not support array indexing"));
+		RHI_VALIDATION_CHECK(Arguments.FaceIndex < 6, TEXT("TextureCube lock out of bounds FaceIndex"));
+		break;
+	case ETextureDimension::TextureCubeArray:
+		RHI_VALIDATION_CHECK(Arguments.ArrayIndex < Desc.ArraySize, TEXT("Out of bounds ArrayIndex"));
+		RHI_VALIDATION_CHECK(Arguments.FaceIndex < 6, TEXT("TextureCubeArray lock out of bounds Face Index"));
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	return RHI->RHILockTexture(RHICmdList, Arguments);
+}
+
+void FValidationRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
+{
+	return RHI->RHIUnlockTexture(RHICmdList, Arguments);
+}
+
 class FRHIValidationQueueScope
 {
 	RHIValidation::FOpQueueState* Prev;

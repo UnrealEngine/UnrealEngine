@@ -388,7 +388,6 @@ struct FVulkanCpuReadbackBuffer
 {
 	VkBuffer Buffer;
 	uint32 MipOffsets[MAX_TEXTURE_MIP_COUNT];
-	uint32 MipSize[MAX_TEXTURE_MIP_COUNT];
 };
 
 class FVulkanView
@@ -659,15 +658,10 @@ public:
 	 */
 	void GetMipStride(uint32 MipIndex, uint32& Stride);
 
-	/*
-	 * Returns the memory offset to the texture's mip-map.
-	 */
-	void GetMipOffset(uint32 MipIndex, uint32& Offset);
-
 	/**
 	* Returns how much memory a single mip uses.
 	*/
-	void GetMipSize(uint32 MipIndex, uint32& MipBytes);
+	void GetMipSize(uint32 MipIndex, uint64& MipBytes);
 
 	inline VkImageViewType GetViewType() const
 	{

@@ -121,6 +121,82 @@ struct FRHICalcTextureSizeResult
 	uint32 Align;
 };
 
+struct FRHILockedTextureDesc
+{
+	FRHITexture* Texture = nullptr;
+	uint32       FaceIndex = 0;
+	uint32       ArrayIndex = 0;
+	uint32       MipIndex = 0;
+
+	bool operator==(const FRHILockedTextureDesc& Other) const
+	{
+		return Texture    == Other.Texture
+			&& FaceIndex  == Other.FaceIndex
+			&& ArrayIndex == Other.ArrayIndex
+			&& MipIndex   == Other.MipIndex;
+	}
+	bool operator!=(const FRHILockedTextureDesc& Other) const
+	{
+		return !(*this == Other);
+	}
+};
+
+struct FRHILockTextureArgs : public FRHILockedTextureDesc
+{
+	static inline FRHILockTextureArgs Lock2D(FRHITexture* InTexture, uint32 InMipIndex, EResourceLockMode InLockMode, bool bInLockWithinMiptail, bool bFlushRHIThread = true)
+	{
+		FRHILockTextureArgs Result;
+
+		Result.Texture = InTexture;
+		Result.LockMode = InLockMode;
+		Result.MipIndex = InMipIndex;
+		Result.bLockWithinMiptail = bInLockWithinMiptail;
+		Result.bNeedsDefaultRHIFlush = bFlushRHIThread;
+
+		return Result;
+	}
+	static inline FRHILockTextureArgs Lock2DArray(FRHITexture* InTexture, uint32 InArrayIndex, uint32 InMipIndex, EResourceLockMode InLockMode, bool bInLockWithinMiptail)
+	{
+		FRHILockTextureArgs Result;
+
+		Result.Texture = InTexture;
+		Result.LockMode = InLockMode;
+		Result.ArrayIndex = InArrayIndex;
+		Result.MipIndex = InMipIndex;
+		Result.bLockWithinMiptail = bInLockWithinMiptail;
+
+		return Result;
+	}
+	static inline FRHILockTextureArgs LockCubeFace(FRHITexture* InTexture, uint32 InFaceIndex, uint32 InArrayIndex, uint32 InMipIndex, EResourceLockMode InLockMode, bool bInLockWithinMiptail)
+	{
+		FRHILockTextureArgs Result;
+
+		Result.Texture = InTexture;
+		Result.LockMode = InLockMode;
+		Result.FaceIndex = InFaceIndex;
+		Result.ArrayIndex = InArrayIndex;
+		Result.MipIndex = InMipIndex;
+		Result.bLockWithinMiptail = bInLockWithinMiptail;
+
+		return Result;
+	}
+
+	EResourceLockMode LockMode = RLM_Num;
+	bool              bLockWithinMiptail = false;
+	bool              bNeedsDefaultRHIFlush = false;
+
+protected:
+	// Default constructor restricted to use in static functions
+	FRHILockTextureArgs() = default;
+};
+
+struct FRHILockTextureResult
+{
+	void*  Data      = nullptr;
+	uint64 ByteCount = 0;
+	uint32 Stride    = 0;
+};
+
 /** The interface which is implemented by the dynamically bound RHI. */
 class FDynamicRHI
 {
@@ -479,47 +555,8 @@ public:
 	// NP: Note that no RHI currently implements this as an async call, we should simplify the API.
 	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) = 0;
 
-	/**
-	* Locks an RHI texture's mip-map for read/write operations on the CPU
-	* @param Texture - the RHI texture resource to lock, must not be 0
-	* @param MipIndex - index of the mip level to lock
-	* @param LockMode - Whether to lock the texture read-only instead of write-only
-	* @param DestStride - output to retrieve the textures row stride (pitch)
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	* @return pointer to the CPU accessible resource data
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHILockTexture2D(FRHITexture* Texture, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, uint64* OutLockedByteCount = nullptr) = 0;
-
-	/**
-	* Unlocks a previously locked RHI texture resource
-	* @param Texture - the RHI texture resource to unlock, must not be 0
-	* @param MipIndex - index of the mip level to unlock
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void RHIUnlockTexture2D(FRHITexture* Texture, uint32 MipIndex, bool bLockWithinMiptail) = 0;
-
-	/**
-	* Locks an RHI texture's mip-map for read/write operations on the CPU
-	* @param Texture - the RHI texture resource to lock
-	* @param MipIndex - index of the mip level to lock
-	* @param LockMode - Whether to lock the texture read-only instead of write-only
-	* @param DestStride - output to retrieve the textures row stride (pitch)
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	* @return pointer to the CPU accessible resource data
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHILockTexture2DArray(FRHITexture* Texture, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail) = 0;
-
-	/**
-	* Unlocks a previously locked RHI texture resource
-	* @param Texture - the RHI texture resource to unlock
-	* @param MipIndex - index of the mip level to unlock
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void RHIUnlockTexture2DArray(FRHITexture* Texture, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail) = 0;
+	virtual FRHILockTextureResult RHILockTexture  (FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
+	virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
 
 	/**
 	* Updates a region of a 2D texture from system memory
@@ -555,26 +592,6 @@ public:
 	*/
 	virtual void RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion, uint32 SourceRowPitch, uint32 SourceDepthPitch, const uint8* SourceData) = 0;
 
-	/**
-	* Locks an RHI texture's mip-map for read/write operations on the CPU
-	* @param Texture - the RHI texture resource to lock
-	* @param MipIndex - index of the mip level to lock
-	* @param LockMode - Whether to lock the texture read-only instead of write-only.
-	* @param DestStride - output to retrieve the textures row stride (pitch)
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	* @return pointer to the CPU accessible resource data
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHILockTextureCubeFace(FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail) = 0;
-
-	/**
-	* Unlocks a previously locked RHI texture resource
-	* @param Texture - the RHI texture resource to unlock
-	* @param MipIndex - index of the mip level to unlock
-	* @param bLockWithinMiptail - for platforms that support packed miptails allow locking of individual mip levels within the miptail
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void RHIUnlockTextureCubeFace(FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail) = 0;
 
 	// FlushType: Thread safe
 	virtual void RHIBindDebugLabelName(FRHICommandListBase& RHICmdList,FRHITexture* Texture, const TCHAR* Name) = 0;
@@ -876,21 +893,12 @@ public:
 
 	RHI_API virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus);
 
-	RHI_API virtual void* LockTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush = true, uint64* OutLockedByteCount = nullptr);
-	RHI_API virtual void UnlockTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 MipIndex, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush = true);
-
-	RHI_API virtual void* LockTexture2DArray_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail);
-	RHI_API virtual void UnlockTexture2DArray_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail);
-
 	RHI_API virtual FUpdateTexture3DData RHIBeginUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion);
 	RHI_API virtual void RHIEndUpdateTexture3D(FRHICommandListBase& RHICmdList, FUpdateTexture3DData& UpdateData);
 
 	RHI_API virtual void RHIEndMultiUpdateTexture3D(FRHICommandListBase& RHICmdList, TArray<FUpdateTexture3DData>& UpdateDataArray);
 
 	RHI_API virtual FRHIShaderLibraryRef RHICreateShaderLibrary_RenderThread(class FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FString FilePath, FString Name);
-
-	RHI_API virtual void* RHILockTextureCubeFace_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail);
-	RHI_API virtual void RHIUnlockTextureCubeFace_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail);
 
 	RHI_API virtual void RHIMapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight);
 	RHI_API virtual void RHIUnmapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 GPUIndex);

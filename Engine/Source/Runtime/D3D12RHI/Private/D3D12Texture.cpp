@@ -1509,7 +1509,23 @@ void FD3D12Texture::AliasResources(FD3D12Texture* Texture)
 	}
 }
 
-void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride, uint64* OutLockedByteCount)
+static uint32 GetD3D12ArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
+{
+	if (Desc.IsTextureCube())
+	{
+		const uint32 D3DFace = GetD3D12CubeFace(static_cast<ECubeFace>(Arguments.FaceIndex));
+		return D3DFace + Arguments.ArrayIndex * 6;
+	}
+
+	if (Desc.IsTextureArray())
+	{
+		return Arguments.ArrayIndex;
+	}
+
+	return 0;
+}
+
+FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12LockTextureTime);
 
@@ -1519,8 +1535,11 @@ void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex,
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
 
+	const FRHITextureDesc& Desc = GetDesc();
+	const uint32 ArrayIndex = GetD3D12ArrayIndex(Arguments, Desc);
+
 	// Calculate the subresource index corresponding to the specified mip-map.
-	const uint32 Subresource = CalcSubresource(MipIndex, ArrayIndex, this->GetNumMips());
+	const uint32 Subresource = CalcSubresource(Arguments.MipIndex, ArrayIndex, this->GetNumMips());
 
 	check(LockedMap.Find(Subresource) == nullptr);
 	TUniquePtr<FD3D12LockedResource> LockedResource = MakeUnique<FD3D12LockedResource>(Device);
@@ -1537,25 +1556,18 @@ void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex,
 	// Store the footprint information so we don't have to recompute it in Unlock.
 	LockedResource->Footprint = PlacedFootprint.Footprint;
 
-	DestStride = LockedResource->Footprint.RowPitch;
+	FRHILockTextureResult Result;
+	Result.Stride = LockedResource->Footprint.RowPitch;
+
 	const uint64 SubresourceSize = LockedResource->Footprint.RowPitch * LockedResource->Footprint.Height * LockedResource->Footprint.Depth;
-	if (OutLockedByteCount)
-	{
-		*OutLockedByteCount = SubresourceSize;
-	}
+	Result.ByteCount = SubresourceSize;
 
-#if !PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
-	void* RawTextureMemory = (void*)ResourceLocation.GetGPUVirtualAddress();
-#endif
-
-	void* Data = nullptr;
-
-	if (FD3D12DynamicRHI::GetD3DRHI()->HandleSpecialLock(Data, MipIndex, ArrayIndex, this, LockMode, DestStride, OutLockedByteCount))
+	if (FD3D12DynamicRHI::GetD3DRHI()->HandleSpecialLock(Result, this, Arguments))
 	{
 		// nothing left to do...
-		check(Data != nullptr);
+		check(Result.Data != nullptr);
 	}
-	else if (LockMode == RLM_WriteOnly)
+	else if (Arguments.LockMode == RLM_WriteOnly)
 	{
 		// If we're writing to the texture, allocate a system memory buffer to receive the new contents.
 		// Use an upload heap to copy data to a default resource.
@@ -1565,10 +1577,10 @@ void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex,
 		if (nullptr == pData)
 		{
 			check(false);
-			return nullptr;
+			return Result;
 		}
 
-		Data = LockedResource->ResourceLocation.GetMappedBaseAddress();
+		Result.Data = LockedResource->ResourceLocation.GetMappedBaseAddress();
 	}
 	else
 	{
@@ -1590,7 +1602,7 @@ void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex,
 		CD3DX12_TEXTURE_COPY_LOCATION DestCopyLocation(StagingTexture->GetResource(), PlacedFootprint);
 		CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(GetResource()->GetResource(), Subresource);
 
-		RHICmdList.EnqueueLambda([this, DestCopyLocation, SourceCopyLocation](FRHICommandListImmediate& ExecutingCmdList)
+		RHICmdList.EnqueueLambda([this, DestCopyLocation, SourceCopyLocation](FRHICommandListBase& ExecutingCmdList)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, 0);
 			FScopedResourceBarrier ScopeResourceBarrierSource(Context, GetResource(), &ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
@@ -1606,15 +1618,15 @@ void* FD3D12Texture::Lock(FRHICommandListImmediate& RHICmdList, uint32 MipIndex,
 		});
 
 		// We need to execute the command list so we can read the data from the map below
-		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.GetAsImmediate().SubmitAndBlockUntilGPUIdle();
 
-		Data = LockedResource->ResourceLocation.GetMappedBaseAddress();
+		Result.Data = LockedResource->ResourceLocation.GetMappedBaseAddress();
 	}
 
 	LockedMap.Emplace(Subresource, MoveTemp(LockedResource));
 
-	check(Data != nullptr);
-	return Data;
+	check(Result.Data != nullptr);
+	return Result;
 }
 
 void FD3D12Texture::UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex, uint32 DestX, uint32 DestY, uint32 DestZ, const D3D12_TEXTURE_COPY_LOCATION& SourceCopyLocation)
@@ -1784,18 +1796,21 @@ void FD3D12Texture::InitializeTextureData(FRHICommandListBase& RHICmdList, const
 	});
 }
 
-void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, uint32 MipIndex, uint32 ArrayIndex)
+void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12UnlockTextureTime);
 	check(IsHeadLink());
 
+	const FRHITextureDesc& Desc = GetDesc();
+	const uint32 ArrayIndex = GetD3D12ArrayIndex(Arguments, Desc);
+
 	// Calculate the subresource index corresponding to the specified mip-map.
-	const uint32 Subresource = CalcSubresource(MipIndex, ArrayIndex, GetNumMips());
+	const uint32 Subresource = CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);
 
 	TUniquePtr<FD3D12LockedResource> LockedResource = LockedMap.FindAndRemoveChecked(Subresource);
 	check(LockedResource);
 
-	if (FD3D12DynamicRHI::GetD3DRHI()->HandleSpecialUnlock(RHICmdList, MipIndex, this))
+	if (FD3D12DynamicRHI::GetD3DRHI()->HandleSpecialUnlock(RHICmdList, this, Arguments))
 	{
 		// nothing left to do...
 	}
@@ -1934,86 +1949,17 @@ void FD3D12Texture::GetReadBackHeapDesc(D3D12_PLACED_SUBRESOURCE_FOOTPRINT& OutF
 	}
 }
 
-void* FD3D12DynamicRHI::LockTexture2D_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush, uint64* OutLockedByteCount)
+FRHILockTextureResult FD3D12DynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
-	check(TextureRHI);
-	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	return Texture->Lock(RHICmdList, MipIndex, 0, LockMode, DestStride, OutLockedByteCount);
+	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(Arguments.Texture);
+	return Texture->Lock(RHICmdList, Arguments);
 }
 
-void FD3D12DynamicRHI::UnlockTexture2D_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, bool bLockWithinMiptail, bool bNeedsDefaultRHIFlush)
+void FD3D12DynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
-	check(TextureRHI);
-	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	Texture->Unlock(RHICmdList, MipIndex, 0);
+	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(Arguments.Texture);
+	Texture->Unlock(RHICmdList, Arguments);
 }
-
-void* FD3D12DynamicRHI::LockTexture2DArray_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	check(TextureRHI);
-	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	return Texture->Lock(RHICmdList, MipIndex, TextureIndex, LockMode, DestStride);
-}
-
-void FD3D12DynamicRHI::UnlockTexture2DArray_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	check(TextureRHI);
-	FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	Texture->Unlock(RHICmdList, MipIndex, TextureIndex);
-}
-
-void* FD3D12DynamicRHI::RHILockTextureCubeFace_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	check(TextureRHI);
-	FD3D12Texture* TextureCube = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	uint32 D3DFace = GetD3D12CubeFace((ECubeFace)FaceIndex);
-	return TextureCube->Lock(RHICmdList, MipIndex, D3DFace + ArrayIndex * 6, LockMode, DestStride);
-}
-
-void FD3D12DynamicRHI::RHIUnlockTextureCubeFace_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	check(TextureRHI);
-	FD3D12Texture* TextureCube = FD3D12DynamicRHI::ResourceCast(TextureRHI);
-	uint32 D3DFace = GetD3D12CubeFace((ECubeFace)FaceIndex);
-	TextureCube->Unlock(RHICmdList, MipIndex, D3DFace + ArrayIndex * 6);
-}
-
-
-
-void* FD3D12DynamicRHI::RHILockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail, uint64* OutLockedByteCount)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHILockTexture2D is unimplemented and should never be called. Use LockTexture2D_RenderThread."));
-	return nullptr;
-}
-
-void FD3D12DynamicRHI::RHIUnlockTexture2D(FRHITexture* TextureRHI, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHIUnlockTexture2D is unimplemented and should never be called. Use UnlockTexture2D_RenderThread."));
-}
-
-void* FD3D12DynamicRHI::RHILockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHILockTexture2DArray is unimplemented and should never be called. Use LockTexture2DArray_RenderThread."));
-	return nullptr;
-}
-
-void FD3D12DynamicRHI::RHIUnlockTexture2DArray(FRHITexture* TextureRHI, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHIUnlockTexture2DArray is unimplemented and should never be called. Use UnlockTexture2DArray_RenderThread."));
-}
-
-void* FD3D12DynamicRHI::RHILockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHIUnlockTexture2DArray is unimplemented and should never be called. Use UnlockTexture2DArray_RenderThread."));
-	return nullptr;
-}
-
-void FD3D12DynamicRHI::RHIUnlockTextureCubeFace(FRHITexture* TextureCubeRHI, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("RHIUnlockTextureCubeFace is unimplemented and should never be called. Use RHIUnlockTextureCubeFace_RenderThread."));
-}
-
-
 
 void FD3D12DynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
 {
