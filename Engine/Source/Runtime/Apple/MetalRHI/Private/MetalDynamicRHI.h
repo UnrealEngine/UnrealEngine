@@ -233,6 +233,7 @@ private:
 	{
 		TArray<FMetalDeferredDeleteObject> DeferredDeleteObjects;
 		TArray<TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe>> WaitFences;
+		bool bWaitExtraFrame = false;
 	};
 	
 	TArray<FDeferredDeleteData> DeferredDeleteQueue;

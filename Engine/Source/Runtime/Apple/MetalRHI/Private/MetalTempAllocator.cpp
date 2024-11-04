@@ -44,12 +44,20 @@ FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
 		TempBuffer->Buffer = Device.GetDevice()->newBuffer(BufferSize, 
 														MTL::ResourceCPUCacheModeWriteCombined |
 														MTL::ResourceStorageModeShared);
+		
+		if(!TempBuffer->Buffer)
+		{
+			UE_LOG(LogMetal, Fatal, TEXT("Failed to allocate MTL::Buffer in MetalTempAllocator::Allocate"));
+		}
 	}
 	
 	FMetalBufferPtr Buffer = FMetalBufferPtr(new FMetalBuffer(TempBuffer->Buffer, NS::Range(TempBuffer->Offset, AlignedSize), this));
 	TempBuffer->Offset += AlignedSize;
 	
-	check(Buffer);
+	if(!Buffer)
+	{
+		UE_LOG(LogMetal, Fatal, TEXT("Failed to allocate FMetalBuffer in MetalTempAllocator::Allocate"));
+	}
 	
 	return Buffer;
 }

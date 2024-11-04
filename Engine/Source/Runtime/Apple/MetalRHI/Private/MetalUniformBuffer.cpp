@@ -53,11 +53,15 @@ void FMetalSuballocatedUniformBuffer::Update(const void* Contents)
 void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 {    
 	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
-	FMetalBufferPtr Buffer = Allocator->Allocate(GetSize());
-	// copy contents into backing
-	BackingBuffer = Buffer;
 	
-	uint8* ConstantSpace = reinterpret_cast<uint8*>(Buffer->Contents());
+	BackingBuffer = Allocator->Allocate(GetSize());
+	
+	if(!BackingBuffer)
+	{
+		UE_LOG(LogMetal, Fatal, TEXT("BackingBuffer returned from MetalTempAllocator::Allocate is nullptr"));
+	}
+	
+	uint8* ConstantSpace = reinterpret_cast<uint8*>(BackingBuffer->Contents());
 	FMemory::Memcpy(ConstantSpace, Contents, GetSize());
 	LastFrameUpdated = Device.GetFrameNumberRHIThread();
 }

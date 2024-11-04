@@ -55,6 +55,13 @@ static TAutoConsoleVariable<bool> CVarEnableMetalPSOFileCacheWhenPrecachingActiv
 	TEXT("true: Allow both PSO file cache and precaching."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<bool> CVarEnableMetalDeferredDeleteLatency(
+	TEXT("r.Metal.EnableMetalDeferredDeleteLatency"),
+	true,
+	TEXT("false: No added latency on deferred delete \n")
+	TEXT("true: Extra latency on deferred delete"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 extern int32 GMetalResourcePurgeOnDelete;
 
 static void ValidateTargetedRHIFeatureLevelExists(EShaderPlatform Platform)
@@ -1540,6 +1547,13 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 			break;
 		}
 		
+		if(Data.bWaitExtraFrame)
+		{
+			Data.bWaitExtraFrame = false;
+			Index++;
+			continue;
+		}
+		
 		for(FMetalDeferredDeleteObject& Object : Data.DeferredDeleteObjects)
 		{	
 			switch (Object.Storage.GetIndex())
@@ -1622,7 +1636,12 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 
 void FMetalDynamicRHI::RHIProcessDeleteQueue()
 {
-	FDeferredDeleteData NewData;	
+	FDeferredDeleteData NewData;
+
+	if(CVarEnableMetalDeferredDeleteLatency.GetValueOnAnyThread() > 0)
+	{
+		NewData.bWaitExtraFrame = true;
+	}
 	GatherDeferredDeleteObjects(NewData.DeferredDeleteObjects, NewData.WaitFences);
 	
 	DeferredDeleteQueue.Add(MoveTemp(NewData));
