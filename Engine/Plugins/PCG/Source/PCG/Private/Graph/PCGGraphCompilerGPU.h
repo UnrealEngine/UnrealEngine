@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 
 class FPCGGraphCompiler;
+class UPCGComputeDataInterface;
 class UPCGComputeGraph;
 class UPCGGraph;
 class UPCGPin;
@@ -23,6 +24,7 @@ private:
 	using FNodePin = TTuple<FPCGTaskId, /*Pin label*/FName, /*Pin is input*/bool>;
 	using FOriginalToVirtualPin = TMap<FNodePin, /*Virtual pin label*/FName>;
 	using FTaskToSuccessors = TMap<FPCGTaskId, TArray<FPCGTaskId>>;
+	using FPinToDataInterface = TMap<TPair</*Node task*/FPCGTaskId, /*Pin label*/FName>, UPCGComputeDataInterface*>;
 
 	/** Identifies connected sets of GPU nodes, giving each a non - zero ID value. */
 	static void LabelConnectedGPUNodeIslands(
@@ -52,22 +54,21 @@ private:
 		FOriginalToVirtualPin& OutOriginalToVirtualPin,
 		TMap<TSoftObjectPtr<const UPCGPin>, FName>& OutOutputCPUPinToVirtualPin);
 
-	/** Wires in a compute graph element alongside each set of GPU compatible nodes. The tasks for each node will be culled later. */
-	static void WireGPUGraphNode(
+	/** Wires in a compute graph task alongside each set of GPU compatible nodes. The tasks for each node will be culled later. */
+	static void WireComputeGraphTask(
 		FPCGTaskId InGPUGraphTaskId,
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
 		const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors,
-		const FOriginalToVirtualPin& InOriginalToVirtualPin,
-		const TMap<TSoftObjectPtr<const UPCGPin>, FName>& InOutputCPUPinToVirtualPin);
+		const FOriginalToVirtualPin& InOriginalToVirtualPin);
 	
-	/** Compiles a compute graph. */
-	static void BuildGPUGraphTask(
+	/** Creates compute graph with all resources and data interfaces and sets up the compute graph task. */
+	static void BuildComputeGraphTask(
 		FPCGGPUCompilationContext& InOutContext,
+		FPCGTaskId InGPUGraphTaskId,
 		UPCGGraph* InGraph,
 		uint32 InGridSize,
 		uint32 InComputeGraphIndex,
-		FPCGTaskId InGPUGraphTaskId,
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
@@ -75,14 +76,26 @@ private:
 		const FOriginalToVirtualPin& InOriginalToVirtualPin,
 		const TMap<TSoftObjectPtr<const UPCGPin>, FName>& InOutputCPUPinToVirtualPin);
 
-	static UPCGComputeGraph* CompileComputeGraph(
+	/** Creates and configures all data interfaces for the graph. */
+	static void CreateDataInterfaces(
 		FPCGGPUCompilationContext& InOutContext,
-		UPCGGraph* InGraph,
+		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
-		TArray<FPCGGraphTask>& InOutCompiledTasks,
 		const FOriginalToVirtualPin& InOriginalToVirtualPin,
-		const TMap<TSoftObjectPtr<const UPCGPin>, FName>& InOutputCPUPinToVirtualPin);
+		UPCGComputeGraph* InOutComputeGraph, // In
+		FPinToDataInterface& InOutPinToDataInterface);
+
+	/** Builds the compute graph from the input tasks and data interfaces. */
+	static void CompileComputeGraph(
+		FPCGGPUCompilationContext& InOutContext,
+		const TArray<FPCGGraphTask>& InCompiledTasks,
+		const TSet<FPCGTaskId>& InCollapsedTasks,
+		const TSet<FPCGTaskId>& InAllGPUCompatibleTasks,
+		const FTaskToSuccessors& InTaskSuccessors,
+		const FOriginalToVirtualPin& InOriginalToVirtualPin,
+		const FPinToDataInterface& InOutputPinToDataInterface,
+		UPCGComputeGraph* InOutComputeGraph);
 };
 #endif // WITH_EDITOR
