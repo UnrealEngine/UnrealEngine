@@ -327,7 +327,7 @@ FLinearColor UCurveEditorSettings::GetNextRandomColor()
 	return Color;
 }
 
-void UCurveEditorSettings::SetTreeViewWidth(float InTreeViewWidth)
+void UCurveEditorSettings::SetTreeViewWidth(const float InTreeViewWidth)
 {
 	if (InTreeViewWidth != TreeViewWidth)
 	{
@@ -336,11 +336,20 @@ void UCurveEditorSettings::SetTreeViewWidth(float InTreeViewWidth)
 	}
 }
 
-void UCurveEditorSettings::SetMarqueePointSensitivity(float InMarqueePointSensitivity)
+void UCurveEditorSettings::SetMarqueePointSensitivity(const float InMarqueePointSensitivity)
 {
 	if (InMarqueePointSensitivity != MarqueePointSensitivity)
 	{
 		MarqueePointSensitivity = InMarqueePointSensitivity;
+		SaveConfig();
+	}
+}
+
+void UCurveEditorSettings::SetMaxNumHorizontalSelectionLinesPerCurve(const float InValue)
+{
+	if (InValue != MaxNumHorizontalSelectionLinesPerCurve)
+	{
+		MaxNumHorizontalSelectionLinesPerCurve = InValue;
 		SaveConfig();
 	}
 }

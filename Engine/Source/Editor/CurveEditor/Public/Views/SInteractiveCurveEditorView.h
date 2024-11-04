@@ -43,6 +43,7 @@ struct FGeometry;
 struct FOptionalSize;
 struct FPointerEvent;
 struct FKeyAttributes;
+struct FKeyHandleSet;
 
 namespace CurveViewConstants
 {
@@ -138,7 +139,13 @@ protected:
 	void DrawGridLines(TSharedRef<FCurveEditor> CurveEditor, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const;
 	void DrawCurves(TSharedRef<FCurveEditor> CurveEditor, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
 	void DrawBufferedCurves(TSharedRef<FCurveEditor> CurveEditor, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
+	void DrawDottedVisualizationLine(TSharedRef<FCurveEditor> InCurveEditor, const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InBaseLayerId) const;
 
+	/** Updates the keys that will be drawn with dotted lines. */
+	void UpdatedKeysWithDottedLines(const FCurveEditor& InCurveEditor) const;
+	/** Picks which keys will have dotted lines drawn for them. By default, each curve picks the key in the user selection with the highest peak. */
+	virtual void PickPointsToPlaceDottedLineOn(const int32 InMaxLinesPerCurve, const FCurveModel& InCurveModel, const FKeyHandleSet& InUserSelectedKeys, TArray<FKeyHandle>& OutKeysWithDottedLines) const;
+	
 	FSlateColor GetCurveCaptionColor() const;
 	FText GetCurveCaption() const;
 
@@ -196,6 +203,15 @@ protected:
 
 	/** Background tint for this widget */
 	FLinearColor BackgroundTint;
+
+	/**
+	 * We draw a horizontal dotted line on the keys that a user selects.
+	 * This makes it easier for the user to see a selected key's value in relation to other keys.
+	 * The  per-curve upper limit of dotted lines that are drawn is configured in UCurveEditorSettings::MaxNumHorizontalSelectionLinesPerCurve.
+	 *
+	 * This is called in OnPaint, which is const. Mutable is a workaround.
+	 */
+	mutable TMap<FCurveModelID, TArray<FKeyHandle>> CurvesToKeysWithDottedLines;
 
 private:
 

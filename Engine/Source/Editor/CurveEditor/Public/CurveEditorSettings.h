@@ -185,6 +185,11 @@ public:
 	/** Sets how sensitive the selection marquee should be when selecting points. */
 	void SetMarqueePointSensitivity(float InMarqueePointSensitivity);
 
+	/** Gets how sensitive the selection marquee should be when selecting points. */
+	float GetMaxNumHorizontalSelectionLinesPerCurve() const { return MaxNumHorizontalSelectionLinesPerCurve; }
+	/** Sets how sensitive the selection marquee should be when selecting points. */
+	void SetMaxNumHorizontalSelectionLinesPerCurve(float InValue);
+
 protected:
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -248,6 +253,9 @@ protected:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float MarqueePointSensitivity = 0.45f;
+
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (ClampMin = 0))
+	int32 MaxNumHorizontalSelectionLinesPerCurve = 1;
 
 private:
 	FOnCustomColorsChanged OnCustomColorsChangedEvent;
