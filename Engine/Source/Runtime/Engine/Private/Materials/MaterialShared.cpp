@@ -106,6 +106,12 @@ static TAutoConsoleVariable<bool> CVarUsingUseNewMaterialTranslatorPrototype(
 	TEXT("Controls whether to enable the new material translator prototype (WIP) ."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarDisableVRSForCustomPrimitiveData(
+	TEXT("r.VRS.DisableForCustomPrimitiveData"),
+	true,
+	TEXT("Controls whether or not to disable VRS for materials using Custom Primitive Data."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 bool IsUsingNewMaterialTranslatorPrototype()
 {
 	return CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
@@ -1762,9 +1768,11 @@ bool FMaterialResource::HasMaterialAttributesConnected() const { return (Materia
 #endif
 EMaterialShadingRate FMaterialResource::GetShadingRate() const { return Material->ShadingRate; }
 bool FMaterialResource::IsVariableRateShadingAllowed() const {
+	const bool bDisableForCustomPrimitiveData = Material->HasCustomPrimitiveData() && CVarDisableVRSForCustomPrimitiveData.GetValueOnAnyThread();
+
 	return Material->bAllowVariableRateShading
 		&& !IsMasked()								// When using pixel discard, coarse shading causes the whole block to get discarded resulting in noticeable artifacts
-		&& !Material->HasCustomPrimitiveData();		// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters
+		&& !bDisableForCustomPrimitiveData;			// When using custom primitive data, Nanite can't determine which primitive ID to use for shading clusters, leading to edge artifacts
 }
 FString FMaterialResource::GetBaseMaterialPathName() const { return Material->GetPathName(); }
 FString FMaterialResource::GetDebugName() const
