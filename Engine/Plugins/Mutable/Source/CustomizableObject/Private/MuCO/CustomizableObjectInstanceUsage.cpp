@@ -631,7 +631,12 @@ void UCustomizableObjectInstanceUsagePrivate::Tick(float DeltaTime)
 
 		USkeletalMesh* SkeletalMesh = nullptr;
 
-		const bool bInstanceGenerated = CustomizableObjectInstance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success;
+		bool bInstanceGenerated = CustomizableObjectInstance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success;
+		
+#if WITH_EDITOR
+		bInstanceGenerated = bInstanceGenerated && !IsNetMode(NM_DedicatedServer);
+#endif
+		
 		if (bInstanceGenerated)
 		{
 			// Generated SkeletalMesh to set, can be null if the component is empty
@@ -652,6 +657,10 @@ void UCustomizableObjectInstanceUsagePrivate::Tick(float DeltaTime)
 		if (bInstanceGenerated || SkeletalMesh)
 		{
 			SetSkeletalMeshAndOverrideMaterials(*Parent, SkeletalMesh, *CustomizableObjectInstance, nullptr, nullptr);
+		}
+		else
+		{
+			SetPendingSetSkeletalMesh(false);
 		}
 	}
 }
