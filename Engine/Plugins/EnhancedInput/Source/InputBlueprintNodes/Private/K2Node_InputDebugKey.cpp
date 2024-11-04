@@ -16,6 +16,7 @@
 #include "GameFramework/InputSettings.h"
 #include "Editor.h"								// for FEditorDelegates::OnEnableGestureRecognizerChanged
 #include "Blueprint/UserWidget.h"
+#include "BlueprintNodeTemplateCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputDebugKey)
 
@@ -39,6 +40,52 @@ UK2Node_InputDebugKey::UK2Node_InputDebugKey(const FObjectInitializer& ObjectIni
 
 	// Show the development only banner to warn the user they're not going to get the benefits of this node in a shipping build
 	SetEnabledState(ENodeEnabledState::DevelopmentOnly, false);
+}
+
+UInputDebugKeyEventNodeSpawner* UInputDebugKeyEventNodeSpawner::Create(TSubclassOf<UEdGraphNode> const NodeClass, const FKey& InDebugKey)
+{
+	check(NodeClass != nullptr);
+	check(NodeClass->IsChildOf<UEdGraphNode>());
+	
+	UInputDebugKeyEventNodeSpawner* NodeSpawner = NewObject<UInputDebugKeyEventNodeSpawner>(GetTransientPackage());
+	NodeSpawner->NodeClass = NodeClass;
+	NodeSpawner->DebugKey = InDebugKey;
+	
+	return NodeSpawner;
+}
+
+UEdGraphNode* UInputDebugKeyEventNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+{
+	check(ParentGraph != nullptr);
+	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(ParentGraph);
+	
+	if (!FBlueprintNodeTemplateCache::IsTemplateOuter(ParentGraph))
+	{
+		// Look to see if a node for this input action already exists. If it does, just return that
+		// which will jump the focus to it.
+		if (UK2Node* PreExistingNode = FindExistingNode(Blueprint))
+		{
+			return PreExistingNode;
+		}		
+	}
+	
+	return Super::Invoke(ParentGraph, Bindings, Location);
+}
+
+UK2Node* UInputDebugKeyEventNodeSpawner::FindExistingNode(const UBlueprint* Blueprint) const
+{
+	TArray<UK2Node_InputDebugKey*> AllDebugKeyNodes;
+	FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node_InputDebugKey>(Blueprint, AllDebugKeyNodes);
+
+	for (UK2Node_InputDebugKey* Node : AllDebugKeyNodes)
+	{
+		if (Node->InputKey == DebugKey)
+		{
+			return Node;
+		}
+	}
+	
+	return nullptr;
 }
 
 void UK2Node_InputDebugKey::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -135,14 +182,6 @@ FText UK2Node_InputDebugKey::GetKeyText() const
 
 FText UK2Node_InputDebugKey::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	// TODO: The menu title version makes it very confusing to separate from the basic input system's key bindings.
-#if 0
-	if (TitleType == ENodeTitleType::MenuTitle)
-	{
-		return GetKeyText();
-	}
-#endif 
-
 	if (CachedNodeTitle.IsOutOfDate(this))
 	{
 		FFormatNamedArguments Args;
@@ -408,7 +447,7 @@ void UK2Node_InputDebugKey::GetMenuActions(FBlueprintActionDatabaseRegistrar& Ac
 				continue;
 			}
 
-			UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
+			UBlueprintNodeSpawner* NodeSpawner = UInputDebugKeyEventNodeSpawner::Create(GetClass(), Key);
 			check(NodeSpawner != nullptr);
 
 			NodeSpawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeInputNodeLambda, Key);

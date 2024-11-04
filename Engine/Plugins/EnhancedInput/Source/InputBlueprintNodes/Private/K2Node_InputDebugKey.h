@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintNodeSpawner.h"
 #include "EdGraph/EdGraphNodeUtils.h"
 #include "K2Node.h"
 #include "K2Node_EventNodeInterface.h"
@@ -13,6 +14,26 @@ struct FBlueprintNodeSignature;
 
 class FBlueprintActionDatabaseRegistrar;
 class FKismetCompilerContext;
+
+/**
+ * A node spawner which will check if there is already adebug key event node (UInputDebugKeyEventNodeSpawner)
+ * before spawning a new one in the graph. This makes the behavior of debug key nodes the same as other
+ * event nodes. 
+ */
+UCLASS(Transient)
+class UInputDebugKeyEventNodeSpawner final : public UBlueprintNodeSpawner
+{
+	GENERATED_BODY()
+public:
+	static UInputDebugKeyEventNodeSpawner* Create(TSubclassOf<UEdGraphNode> const NodeClass, const FKey& DebugKey);
+private:
+	virtual UEdGraphNode* Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const override;
+
+	UK2Node* FindExistingNode(const UBlueprint* Blueprint) const;
+
+	UPROPERTY()
+	FKey DebugKey = EKeys::Invalid;
+};
 
 UCLASS()
 class INPUTBLUEPRINTNODES_API UK2Node_InputDebugKey : public UK2Node, public IK2Node_EventNodeInterface

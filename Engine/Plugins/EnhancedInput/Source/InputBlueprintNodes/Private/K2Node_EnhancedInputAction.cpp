@@ -23,6 +23,7 @@
 #include "EnhancedInputEditorSettings.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
+#include "BlueprintNodeTemplateCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_EnhancedInputAction)
 
@@ -58,6 +59,61 @@ void ForEachEventPinName(TFunctionRef<void(ETriggerEvent Event, FName PinName)> 
 			PinLambda(ETriggerEvent(EventEnum->GetValueByIndex(i)), *EventEnum->GetNameStringByIndex(i));
 		}
 	}
+}
+
+UInputActionEventNodeSpawner* UInputActionEventNodeSpawner::Create(TSubclassOf<UEdGraphNode> const NodeClass, TObjectPtr<const UInputAction> InAction)
+{
+	check(NodeClass != nullptr);
+	check(NodeClass->IsChildOf<UEdGraphNode>());
+	check(InAction != nullptr);
+	
+	UInputActionEventNodeSpawner* NodeSpawner = NewObject<UInputActionEventNodeSpawner>(GetTransientPackage());
+	NodeSpawner->NodeClass = NodeClass;
+	NodeSpawner->WeakActionPtr = InAction;
+	
+	return NodeSpawner;
+}
+
+UEdGraphNode* UInputActionEventNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindingSet const& Bindings, FVector2D const Location) const
+{
+	check(ParentGraph != nullptr);
+	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(ParentGraph);
+	
+	if (!FBlueprintNodeTemplateCache::IsTemplateOuter(ParentGraph))
+	{
+		// Look to see if a node for this input action already exists. If it does, just return that
+		// which will jump the focus to it.
+		if (UK2Node* PreExistingNode = FindExistingNode(Blueprint))
+		{
+			return PreExistingNode;
+		}		
+	}
+	
+	return Super::Invoke(ParentGraph, Bindings, Location);
+}
+
+UK2Node* UInputActionEventNodeSpawner::FindExistingNode(const UBlueprint* Blueprint) const
+{
+	// We don't want references to node spawners to be keeping any input action assets from GC
+	// if you unload a plugin for example, so we keep it as a weak pointer.
+	TStrongObjectPtr<const UInputAction> ActionPtr = WeakActionPtr.Pin();
+	if (!ActionPtr)
+	{
+		return nullptr;
+	}
+	
+	TArray<UK2Node_EnhancedInputAction*> AllInputActionNodes;
+	FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node_EnhancedInputAction>(Blueprint, AllInputActionNodes);
+
+	for (UK2Node_EnhancedInputAction* Node : AllInputActionNodes)
+	{
+		if (Node->InputAction == ActionPtr)
+		{
+			return Node;
+		}
+	}
+	
+	return nullptr;
 }
 
 void UK2Node_EnhancedInputAction::AllocateDefaultPins()
@@ -442,13 +498,13 @@ void UK2Node_EnhancedInputAction::GetMenuActions(FBlueprintActionDatabaseRegistr
 		AssetRegistry.GetAssetsByClass(UInputAction::StaticClass()->GetClassPathName(), ActionAssets, true);
 		for (const FAssetData& ActionAsset : ActionAssets)
 		{
-			UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
-			check(NodeSpawner != nullptr);
-
 			if (FPackageName::GetPackageMountPoint(ActionAsset.PackageName.ToString()) != NAME_None)
 			{
 				if (const UInputAction* Action = Cast<const UInputAction>(ActionAsset.GetAsset()))
 				{
+					UBlueprintNodeSpawner* NodeSpawner = UInputActionEventNodeSpawner::Create(GetClass(), Action);
+					check(NodeSpawner != nullptr);
+					
 					NodeSpawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeInputNodeLambda, TWeakObjectPtr<const UInputAction>(Action));
 					ActionRegistrar.AddBlueprintAction(Action, NodeSpawner);
 				}
