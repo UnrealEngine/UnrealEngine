@@ -4246,12 +4246,6 @@ void UCookOnTheFlyServer::ReleaseCookedPlatformData(UE::Cook::FPackageData& Pack
 {
 	using namespace UE::Cook;
 
-	if (PackageData.GetSaveSubState() == ESaveSubState::StartSave)
-	{
-		PackageData.CheckCookedPlatformDataEmpty();
-		return;
-	}
-
 	TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
 	if (!GenerationHelper)
 	{
@@ -4261,88 +4255,92 @@ void UCookOnTheFlyServer::ReleaseCookedPlatformData(UE::Cook::FPackageData& Pack
 		GenerationHelper->FindInfo(PackageData) : nullptr;
 
 	// For every BeginCacheForCookedPlatformData call we made we need to call ClearAllCachedCookedPlatformData
-	if (ReleaseSaveReason == EStateChangeReason::Completed)
+	// No need to check for CookedPlatformData if in the StartSave state; we can not have any in that case
+	if (PackageData.GetSaveSubState() > ESaveSubState::StartSave)
 	{
-		// Since we have completed CookedPlatformData, we know we called BeginCacheForCookedPlatformData on all
-		// objects in the package, and none are pending
-		UE_SCOPED_HIERARCHICAL_COOKTIMER(ClearAllCachedCookedPlatformData);
-		for (FCachedObjectInOuter& CachedObjectInOuter : PackageData.GetCachedObjectsInOuter())
+		if (ReleaseSaveReason == EStateChangeReason::Completed)
 		{
-			UObject* Object = CachedObjectInOuter.Object.Get();
-			if (Object)
+			// Since we have completed CookedPlatformData, we know we called BeginCacheForCookedPlatformData on all
+			// objects in the package, and none are pending
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(ClearAllCachedCookedPlatformData);
+			for (FCachedObjectInOuter& CachedObjectInOuter : PackageData.GetCachedObjectsInOuter())
 			{
-				FPendingCookedPlatformData::ClearCachedCookedPlatformData(Object, PackageData,
-					true /* bCompletedSuccesfully */);
-			}
-		}
-	}
-	else 
-	{
-		// This is a slower but more general flow that can handle releasing whether or not we called SavePackage
-		// Note that even after we return from this function, some objects with pending IsCachedCookedPlatformDataLoaded
-		// calls may still exist for this Package in PendingCookedPlatformDatas
-		// and this PackageData may therefore still have GetNumPendingCookedPlatformData > 0
-		// We have only called BeginCacheForCookedPlatformData on Object,Platform pairs up to GetCookedPlatformDataNextIndex.
-		// Further, some of those calls might still be pending.
-
-		// Find all pending BeginCacheForCookedPlatformData for this FPackageData
-		TMap<UObject*, TArray<FPendingCookedPlatformData*>> PendingObjects;
-		PackageDatas->ForEachPendingCookedPlatformData(
-		[&PendingObjects, &PackageData](FPendingCookedPlatformData& PendingCookedPlatformData)
-		{
-			if (&PendingCookedPlatformData.PackageData == &PackageData && !PendingCookedPlatformData.PollIsComplete())
-			{
-				UObject* Object = PendingCookedPlatformData.Object.Get();
-				check(Object); // Otherwise PollIsComplete would have returned true
-				check(!PendingCookedPlatformData.bHasReleased); // bHasReleased should be false since PollIsComplete returned false
-				PendingObjects.FindOrAdd(Object).Add(&PendingCookedPlatformData);
-			}
-		});
-
-
-		// Iterate over all objects in the FPackageData up to GetCookedPlatformDataNextIndex
-		TArray<FCachedObjectInOuter>& CachedObjects = PackageData.GetCachedObjectsInOuter();
-		for (int32 ObjectIndex = 0; ObjectIndex < PackageData.GetCookedPlatformDataNextIndex(); ++ObjectIndex)
-		{
-			UObject* Object = CachedObjects[ObjectIndex].Object.Get();
-			if (!Object)
-			{
-				continue;
-			}
-			TArray<FPendingCookedPlatformData*>* PendingDatas = PendingObjects.Find(Object);
-			if (!PendingDatas || PendingDatas->Num() == 0)
-			{
-				// No pending BeginCacheForCookedPlatformData calls for this object; clear it now.
-				FPendingCookedPlatformData::ClearCachedCookedPlatformData(Object, PackageData,
-					false /* bCompletedSuccesfully */);
-			}
-			else
-			{
-				// For any pending Objects, we add a CancelManager to the FPendingCookedPlatformData to call
-				// ClearAllCachedCookedPlatformData when the pending Object,Platform pairs for that object completes.
-				FPendingCookedPlatformDataCancelManager* CancelManager = new FPendingCookedPlatformDataCancelManager();
-				CancelManager->NumPendingPlatforms = PendingDatas->Num();
-				for (FPendingCookedPlatformData* PendingCookedPlatformData : *PendingDatas)
+				UObject* Object = CachedObjectInOuter.Object.Get();
+				if (Object)
 				{
-					// We never start a new package until after clearing the previous cancels, so all of the
-					// FPendingCookedPlatformData for the PlatformData we are cancelling can not have been cancelled before.
-					// We would leak the CancelManager if we overwrote it here.
-					check(PendingCookedPlatformData->CancelManager == nullptr);
-					// If bHasReleased on the PendingCookedPlatformData were already true, we would leak the CancelManager
-					// because the PendingCookedPlatformData would never call Release on it.
-					check(!PendingCookedPlatformData->bHasReleased);
-					PendingCookedPlatformData->CancelManager = CancelManager;
+					FPendingCookedPlatformData::ClearCachedCookedPlatformData(Object, PackageData,
+						true /* bCompletedSuccesfully */);
 				}
 			}
 		}
+		else
+		{
+			// This is a slower but more general flow that can handle releasing whether or not we called SavePackage
+			// Note that even after we return from this function, some objects with pending IsCachedCookedPlatformDataLoaded
+			// calls may still exist for this Package in PendingCookedPlatformDatas
+			// and this PackageData may therefore still have GetNumPendingCookedPlatformData > 0
+			// We have only called BeginCacheForCookedPlatformData on Object,Platform pairs up to GetCookedPlatformDataNextIndex.
+			// Further, some of those calls might still be pending.
+
+			// Find all pending BeginCacheForCookedPlatformData for this FPackageData
+			TMap<UObject*, TArray<FPendingCookedPlatformData*>> PendingObjects;
+			PackageDatas->ForEachPendingCookedPlatformData(
+				[&PendingObjects, &PackageData](FPendingCookedPlatformData& PendingCookedPlatformData)
+				{
+					if (&PendingCookedPlatformData.PackageData == &PackageData && !PendingCookedPlatformData.PollIsComplete())
+					{
+						UObject* Object = PendingCookedPlatformData.Object.Get();
+						check(Object); // Otherwise PollIsComplete would have returned true
+						check(!PendingCookedPlatformData.bHasReleased); // bHasReleased should be false since PollIsComplete returned false
+						PendingObjects.FindOrAdd(Object).Add(&PendingCookedPlatformData);
+					}
+				});
+
+
+			// Iterate over all objects in the FPackageData up to GetCookedPlatformDataNextIndex
+			TArray<FCachedObjectInOuter>& CachedObjects = PackageData.GetCachedObjectsInOuter();
+			for (int32 ObjectIndex = 0; ObjectIndex < PackageData.GetCookedPlatformDataNextIndex(); ++ObjectIndex)
+			{
+				UObject* Object = CachedObjects[ObjectIndex].Object.Get();
+				if (!Object)
+				{
+					continue;
+				}
+				TArray<FPendingCookedPlatformData*>* PendingDatas = PendingObjects.Find(Object);
+				if (!PendingDatas || PendingDatas->Num() == 0)
+				{
+					// No pending BeginCacheForCookedPlatformData calls for this object; clear it now.
+					FPendingCookedPlatformData::ClearCachedCookedPlatformData(Object, PackageData,
+						false /* bCompletedSuccesfully */);
+				}
+				else
+				{
+					// For any pending Objects, we add a CancelManager to the FPendingCookedPlatformData to call
+					// ClearAllCachedCookedPlatformData when the pending Object,Platform pairs for that object completes.
+					FPendingCookedPlatformDataCancelManager* CancelManager = new FPendingCookedPlatformDataCancelManager();
+					CancelManager->NumPendingPlatforms = PendingDatas->Num();
+					for (FPendingCookedPlatformData* PendingCookedPlatformData : *PendingDatas)
+					{
+						// We never start a new package until after clearing the previous cancels, so all of the
+						// FPendingCookedPlatformData for the PlatformData we are cancelling can not have been cancelled before.
+						// We would leak the CancelManager if we overwrote it here.
+						check(PendingCookedPlatformData->CancelManager == nullptr);
+						// If bHasReleased on the PendingCookedPlatformData were already true, we would leak the CancelManager
+						// because the PendingCookedPlatformData would never call Release on it.
+						check(!PendingCookedPlatformData->bHasReleased);
+						PendingCookedPlatformData->CancelManager = CancelManager;
+					}
+				}
+			}
+		}
+
+		PackageData.ClearCookedPlatformData();
 	}
 
 	if (GenerationInfo)
 	{
 		GenerationHelper->ResetSaveState(*GenerationInfo, PackageData.GetPackage(), ReleaseSaveReason, NewState);
 	}
-
-	PackageData.ClearCookedPlatformData();
 
 	if (ReleaseSaveReason != EStateChangeReason::RecreateObjectCache)
 	{

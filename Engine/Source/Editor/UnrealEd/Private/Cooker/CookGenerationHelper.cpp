@@ -1684,10 +1684,10 @@ void FGenerationHelper::PreGarbageCollectGCLifetimeData()
 	}
 
 	// We should either uninitialize or destroy after the garbage collect.
-	// We should not uninitialize unless the Generator package is going to be collected, but we are in a state
-	// where nothing in the cooker is depending on the package anymore (all generator and generated packages are
-	// not in the save state or are stalled) so we do expect the generator package to be garbage collected by the
-	// upcoming GC.
+	// Usually we should not uninitialize unless the Generator package is going to be collected, but in this case we
+	// are in a state where nothing in the cooker is depending on the package anymore (all generator and generated
+	// packages are not in the save state or are stalled) so we do expect the generator package to be garbage
+	// collected by the upcoming GC.
 	// But for that to happen we have to drop our references to it from this FGenerationHelper, so we need
 	// to uninitialize. Also mark that we should check for generator garbage collect in PostGarbageCollect.
 	// Depending on the Splitter class, it may tolerate failure to GC the Generator package, in which case we
@@ -2015,7 +2015,7 @@ void FCookGenerationInfo::Uninitialize()
 {
 	// Check that we have left the save state first, since other assertions assume we have left the save state
 	checkf(PackageData->GetSaveSubState() == ESaveSubState::StartSave,
-		TEXT("Cooker bug: Expected FCookGenerationInfo::Uninitialize to not be called for a package still in the save state, ")
+		TEXT("Cooker bug: Expected FCookGenerationInfo::Uninitialize to not be called for a package in an active save state, ")
 		TEXT("but %s package %s has SaveSubState %s."),
 		bGenerator ? TEXT("generator") : TEXT("generated"), *GetPackageName(),
 		LexToString(PackageData->GetSaveSubState()));
@@ -2027,7 +2027,12 @@ void FCookGenerationInfo::Uninitialize()
 	PackageDependencies.Empty();
 	// Keep PackageData; it is allowed in the uninitialized state
 	KeepReferencedPackages.Empty();
-	check(CachedObjectsInOuterInfo.IsEmpty()); // We can not still be in the save state, so this should be empty
+	// CachedObjectsInOuterInfo should have been cleared before uninitialize, either by leaving the save state, or
+	// calling ReleaseCookedPlatformData.
+	checkf(CachedObjectsInOuterInfo.IsEmpty(),
+		TEXT("Cooker bug: Expected FCookGenerationInfo::Uninitialize to not be called for a package in an active save state, ")
+		TEXT("but %s package %s has non-empty CachedObjectsInOuterInfo."),
+		bGenerator ? TEXT("generator") : TEXT("generated"), *GetPackageName());
 	// Keep SavedOnWorker; it is allowed in the uninitialized state
 	bCreateAsMap = false;
 	bHasCreatedPackage = false;
