@@ -832,7 +832,7 @@ private:
 	/** ID for the chunk this pakfile is part of. INDEX_NONE if this isn't a pak chunk (derived from filename) */
 	int32 PakchunkIndex;
 
-	class IMappedFileHandle* MappedFileHandle;
+	TSharedPtr<IMappedFileHandle> MappedFileHandle;
 	FCriticalSection MappedFileHandleCriticalSection;
 
 	/** The type of cache this pak file should have */

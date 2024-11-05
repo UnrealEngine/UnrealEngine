@@ -71,7 +71,7 @@ void FMetalBuffer::Release()
 {
     check(!GIsRHIInitialized || (OnFreePolicy != FreePolicy::Owner || bMarkedDeleted));
     
-	if (OnFreePolicy == FreePolicy::BufferAllocator || Allocator)
+	if (OnFreePolicy == FreePolicy::BufferAllocator)
 	{
 		check(Allocator);
 		Allocator->ReleaseBuffer(this);

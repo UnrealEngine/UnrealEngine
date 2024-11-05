@@ -57,7 +57,7 @@ static TAutoConsoleVariable<bool> CVarEnableMetalPSOFileCacheWhenPrecachingActiv
 
 static TAutoConsoleVariable<bool> CVarEnableMetalDeferredDeleteLatency(
 	TEXT("r.Metal.EnableMetalDeferredDeleteLatency"),
-	true,
+	false,
 	TEXT("false: No added latency on deferred delete \n")
 	TEXT("true: Extra latency on deferred delete"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);

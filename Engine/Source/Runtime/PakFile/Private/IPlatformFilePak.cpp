@@ -3905,23 +3905,19 @@ public:
 
 class FMappedFilePakProxy final : public IMappedFileHandle
 {
-	IMappedFileHandle* LowerLevel;
+	TSharedPtr<IMappedFileHandle> LowerLevel;
 	int64 OffsetInPak;
 	int64 PakSize;
 	FString DebugFilename;
 public:
-	FMappedFilePakProxy(IMappedFileHandle* InLowerLevel, int64 InOffset, int64 InSize, int64 InPakSize, const TCHAR* InDebugFilename)
+	FMappedFilePakProxy(TSharedPtr<IMappedFileHandle> InLowerLevel, int64 InOffset, int64 InSize, int64 InPakSize, const TCHAR* InDebugFilename)
 		: IMappedFileHandle(InSize)
-		, LowerLevel(InLowerLevel)
+		, LowerLevel(MoveTemp(InLowerLevel))
 		, OffsetInPak(InOffset)
 		, PakSize(InPakSize)
 		, DebugFilename(InDebugFilename)
 	{
 		check(PakSize >= 0);
-	}
-	virtual ~FMappedFilePakProxy()
-	{
-		// we don't own lower level, it is shared
 	}
 	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
@@ -4625,7 +4621,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 				return MakeError(Result.StealError());
 			}
 
-			PakEntry->MappedFileHandle = Result.StealValue().Release();
+			PakEntry->MappedFileHandle = TSharedPtr<IMappedFileHandle>(Result.StealValue().Release());
 		}
 
 		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename));

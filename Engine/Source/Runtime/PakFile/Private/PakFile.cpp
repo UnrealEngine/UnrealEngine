@@ -186,7 +186,6 @@ FPakFile::FPakFile(FArchive* Archive)
 
 FPakFile::~FPakFile()
 {
-	delete MappedFileHandle;
 }
 
 bool FPakFile::PassedSignatureChecks() const

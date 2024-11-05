@@ -507,7 +507,8 @@ public:
 
 	~FIOSMappedFileHandle()
 	{
-		check(!NumOutstandingRegions); // can't delete the file before you delete all outstanding regions
+		// can't delete the file before you delete all outstanding regions
+		UE_CLOG(NumOutstandingRegions, LogIOS, Fatal, TEXT("Cleaning mapped file with alive mapped regions."));
 		close(FileHandle);
 	}
 	
