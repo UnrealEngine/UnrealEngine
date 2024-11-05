@@ -393,6 +393,8 @@ public:
 		SLATE_ARGUMENT(bool, bUseSuccessFailIcons)
 		/** When true the larger bolder font will be used to display the message */
 		SLATE_ARGUMENT(bool, bUseLargeFont)
+		/** Controls whether or not to display the copy to clipboard button */
+		SLATE_ARGUMENT(bool, bUseCopyToClipboard)
 		/** When set this forces the width of the box, used to stop resizeing on text change */
 		SLATE_ARGUMENT(FOptionalSize, WidthOverride)
 		/** When set this will display a check box on the notification; handles getting the current check box state */
@@ -448,13 +450,47 @@ public:
 
 		// Container for the text and optional interactive widgets (buttons, check box, and hyperlink)
 		TSharedRef<SVerticalBox> InteractiveWidgetsBox = SNew(SVerticalBox);
+		TSharedRef<SWidget> CopyToClipboardButton = SNullWidget::NullWidget;
+
+		if (InArgs._bUseCopyToClipboard)
+		{
+			SAssignNew(CopyToClipboardButton, SBorder)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Top)
+			.Padding(0.f)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("CopyToClipboard", "Copy to Clipboard"))
+				.OnClicked(this, &SNotificationItemImpl::OnCopyTextToClipboard)
+				.ContentPadding(0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Clipboard"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			];
+		}
 
 		InteractiveWidgetsBox->AddSlot()
 		[
-			SAssignNew(MyTextBlock, STextBlock)
-			.Text(Text)
-			.Font(FAppStyle::Get().GetFontStyle(TEXT("NotificationList.FontBold")))
-			.WrapTextAt(InArgs._WidthOverride.IsSet() ? InArgs._WidthOverride.Get()-50.0f : 0.0f )
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SAssignNew(MyTextBlock, STextBlock)
+				.Text(Text)
+				.Font(FAppStyle::Get().GetFontStyle(TEXT("NotificationList.FontBold")))
+				.WrapTextAt(InArgs._WidthOverride.IsSet() ? InArgs._WidthOverride.Get()-50.0f : 0.0f )
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.Padding(0.f)
+			[
+				CopyToClipboardButton
+			]
 		];
 
 		InteractiveWidgetsBox->AddSlot()
@@ -631,6 +667,23 @@ protected:
 		return HyperlinkText.Get();
 	}
 
+	/* Used to fetch the text to copy to the clipboard */
+	FText GetClipboardText() const
+	{
+		FTextBuilder ClipboardTextBuilder;
+		if (Text.IsSet())
+		{
+			ClipboardTextBuilder.AppendLine(Text.Get());
+		}
+
+		if (SubText.IsSet())
+		{
+			ClipboardTextBuilder.AppendLine(SubText.Get());
+		}
+
+		return ClipboardTextBuilder.ToText();
+	}
+
 private:
 
 	/* Used as a wrapper for the callback, this means any code calling it does not require access to FReply type */
@@ -644,6 +697,12 @@ private:
 	void OnHyperlinkClicked() const
 	{
 		Hyperlink.ExecuteIfBound();
+	}
+
+	FReply OnCopyTextToClipboard() const
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*GetClipboardText().ToString());
+		return FReply::Handled();
 	}
 
 protected:
@@ -825,6 +884,7 @@ TSharedRef<SNotificationItem> SNotificationList::AddNotification(const FNotifica
 				.bUseThrobber(Info.bUseThrobber)
 				.bUseSuccessFailIcons(Info.bUseSuccessFailIcons)
 				.bUseLargeFont(Info.bUseLargeFont)
+				.bUseCopyToClipboard(Info.bUseCopyToClipboard)
 				.WidthOverride(Info.WidthOverride)
 				.CheckBoxState(Info.CheckBoxState)
 				.CheckBoxStateChanged(Info.CheckBoxStateChanged)

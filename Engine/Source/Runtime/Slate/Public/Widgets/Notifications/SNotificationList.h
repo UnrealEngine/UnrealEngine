@@ -170,6 +170,7 @@ struct FNotificationInfo
 		bUseThrobber(false),
 		bUseSuccessFailIcons(false),
 		bUseLargeFont(false),
+		bUseCopyToClipboard(false),
 		WidthOverride(320.0f),
 		bFireAndForget(true),
 		CheckBoxState(ECheckBoxState::Unchecked),
@@ -184,6 +185,7 @@ struct FNotificationInfo
 	 * Shows a "Copy to Clipboard" hyperlink that when clicked copies the text and sub-text to the operating system clipboard
 	 * @note Text and SubText must be set prior to calling this method for them to be included
 	 */
+	UE_DEPRECATED(5.6, "Use the flag bUseCopyToClipboard instead.")
 	SLATE_API void ShowCopyToClipboadHyperlink();
 
 	/** If set, overrides the entire content of the notification with this widget */
@@ -218,6 +220,9 @@ struct FNotificationInfo
 
 	/** When true the larger bolder font will be used to display the message */
 	bool bUseLargeFont;
+
+	/** Controls whether or not to display the copy to clipboard button */
+	bool bUseCopyToClipboard;
 
 	/** When set this forces the width of the box, used to stop resizing on text change */
 	FOptionalSize WidthOverride;

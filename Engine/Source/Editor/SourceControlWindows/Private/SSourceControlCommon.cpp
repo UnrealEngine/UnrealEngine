@@ -515,20 +515,39 @@ void ExecuteUncontrolledChangelistOperationWithSlowTaskWrapper(const FText& Mess
 	ExecuteChangelistOperationWithSlowTaskWrapper(Message, UncontrolledChangelistTask);
 }
 
-/** Displays toast notification to report the status of task. */
-void DisplaySourceControlOperationNotification(const FText& Message, SNotificationItem::ECompletionState CompletionState)
+TOptional<FNotificationInfo> ConstructSourceControlOperationNotification(const FText& Message)
 {
 	if (Message.IsEmpty())
 	{
-		return;
+		return {};
 	}
-
-	FMessageLog("SourceControl").Message(CompletionState == SNotificationItem::ECompletionState::CS_Fail ? EMessageSeverity::Error : EMessageSeverity::Info, Message);
 
 	FNotificationInfo NotificationInfo(Message);
 	NotificationInfo.ExpireDuration = 6.0f;
 	NotificationInfo.Hyperlink = FSimpleDelegate::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FName("OutputLog")); });
 	NotificationInfo.HyperlinkText = LOCTEXT("ShowOutputLogHyperlink", "Show Output Log");
+	
+	return NotificationInfo;
+}
+
+/** Displays toast notification to report the status of task. */
+void DisplaySourceControlOperationNotification(const FText& Message, SNotificationItem::ECompletionState CompletionState)
+{
+	if (TOptional<FNotificationInfo> NotificationInfo = ConstructSourceControlOperationNotification(Message))
+	{
+		DisplaySourceControlOperationNotification(NotificationInfo.GetValue(), CompletionState);
+	}
+}
+
+void DisplaySourceControlOperationNotification(const FNotificationInfo& NotificationInfo, SNotificationItem::ECompletionState CompletionState)
+{
+	if (!NotificationInfo.Text.IsSet())
+	{
+		return;
+	}
+
+	FMessageLog("SourceControl").Message(CompletionState == SNotificationItem::ECompletionState::CS_Fail ? EMessageSeverity::Error : EMessageSeverity::Info, NotificationInfo.Text.Get());
+
 	FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(CompletionState);
 }
 

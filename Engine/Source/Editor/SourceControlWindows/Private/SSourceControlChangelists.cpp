@@ -2485,7 +2485,13 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 				{
 					if (InResult == ECommandResult::Succeeded)
 					{
-						SSourceControlCommon::DisplaySourceControlOperationNotification(SubmitChangelistOperation->GetSuccessMessage(), SNotificationItem::CS_Success);
+						TOptional<FNotificationInfo> NotificationInfo = SSourceControlCommon::ConstructSourceControlOperationNotification(SubmitChangelistOperation->GetSuccessMessage());
+						if (NotificationInfo)
+						{
+							NotificationInfo->bUseCopyToClipboard = true;
+							SSourceControlCommon::DisplaySourceControlOperationNotification(NotificationInfo.GetValue(), SNotificationItem::CS_Success);
+						}
+
 						bCheckinSuccess = true;
 					}
 					else if (InResult == ECommandResult::Failed)

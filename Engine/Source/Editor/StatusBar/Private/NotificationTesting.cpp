@@ -68,7 +68,10 @@ static void TestNotifications()
 {
 	static const float Timeout = 15.0f;
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 0.0f, [](float DeltaTime)
+	int Delay = 0;
+
+	// Text only
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
 			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 1")));
 			NotificationInfo.FadeInDuration = 2.0f;
@@ -81,9 +84,26 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 2.0f, [](float DeltaTime)
+	// SubText 
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
 			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 2")));
+			NotificationInfo.FadeInDuration = 2.0f;
+			NotificationInfo.FadeOutDuration = 2.0f;
+			NotificationInfo.ExpireDuration = Timeout;
+
+			NotificationInfo.SubText = FText::FromString(TEXT("SubText Test"));
+
+			auto Notification = FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+			Notification->ExpireAndFadeout();
+
+			return false;
+		});
+
+	// Throbber
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
+		{
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 3")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -96,9 +116,10 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 3.0f, [](float DeltaTime)
+	// Success icon
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
-			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 3")));
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 4")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -111,9 +132,10 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 4.0f, [](float DeltaTime)
+	// Failure icon
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
-			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 4")));
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 5")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -126,9 +148,10 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 5.0f, [](float DeltaTime)
+	// Checkbox
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
-			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 5")));
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 6")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -144,9 +167,10 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 6.0f, [](float DeltaTime)
+	// Hyperlink
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
-			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 6")));
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 7")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -161,9 +185,10 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 7.0f, [](float DeltaTime)
+	// Buttons
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
-			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 7")));
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 8")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
@@ -180,12 +205,31 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 8.0f, [](float DeltaTime)
+	// Copy to Clipboard
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
+		{
+			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Test Notification 9")));
+			NotificationInfo.FadeInDuration = 2.0f;
+			NotificationInfo.FadeOutDuration = 2.0f;
+			NotificationInfo.ExpireDuration = Timeout;
+
+			NotificationInfo.bUseCopyToClipboard = true;
+
+			auto Notification = FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+			Notification->ExpireAndFadeout();
+
+			return false;
+		});
+
+	// Everything
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
 			FNotificationInfo NotificationInfo(FText::FromString(TEXT("Everything Under The Sun. This one also has a lot of text which should wrap to the next line")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
+
+			NotificationInfo.SubText = FText::FromString(TEXT("SubText Test"));
 
 			NotificationInfo.CheckBoxText = FText::FromString(TEXT("Don't ask again"));
 			NotificationInfo.CheckBoxState = ECheckBoxState::Checked;
@@ -196,7 +240,7 @@ static void TestNotifications()
 
 			NotificationInfo.bUseSuccessFailIcons = true;
 			NotificationInfo.bUseThrobber = true;
-
+			NotificationInfo.bUseCopyToClipboard = true;
 
 			FNotificationButtonInfo Button1(FText::FromString("OK"), FText::GetEmpty(), FSimpleDelegate());
 			FNotificationButtonInfo Button2(FText::FromString("CANCEL"), FText::GetEmpty(), FSimpleDelegate());
@@ -213,12 +257,15 @@ static void TestNotifications()
 			return false;
 		});
 
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), 9.0f, [](float DeltaTime)
+	// Everything overflowing
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("TestNotifications"), (float)Delay++, [](float DeltaTime)
 		{
 			FNotificationInfo NotificationInfo(FText::FromString(TEXT("This one has a lot of text on the buttons which should overflow properly")));
 			NotificationInfo.FadeInDuration = 2.0f;
 			NotificationInfo.FadeOutDuration = 2.0f;
 			NotificationInfo.ExpireDuration = Timeout;
+
+			NotificationInfo.SubText = FText::FromString(TEXT("This one also has a lot of subtext which should wrap to the next line"));
 
 			NotificationInfo.CheckBoxText = FText::FromString(TEXT("This is a checkbox with a lot of text. Hover over it to read the full text in the tooltip."));
 			NotificationInfo.CheckBoxState = ECheckBoxState::Checked;
@@ -229,7 +276,7 @@ static void TestNotifications()
 
 			NotificationInfo.bUseSuccessFailIcons = true;
 			NotificationInfo.bUseThrobber = true;
-
+			NotificationInfo.bUseCopyToClipboard = true;
 
 			FNotificationButtonInfo Button1(FText::FromString("This is a button with a lot of text. Hover over it to read the full text in the tooltip."), FText::GetEmpty(), FSimpleDelegate());
 			FNotificationButtonInfo Button2(FText::FromString("This is another button with a lot of text. Hover over it to read the full text in the tooltip."), FText::GetEmpty(), FSimpleDelegate());

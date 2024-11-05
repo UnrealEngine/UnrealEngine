@@ -410,7 +410,11 @@ namespace SSourceControlCommon
 
 	void ExecuteChangelistOperationWithSlowTaskWrapper(const FText& Message, const TFunction<void()>& ChangelistTask);
 	void ExecuteUncontrolledChangelistOperationWithSlowTaskWrapper(const FText& Message, const TFunction<void()>& UncontrolledChangelistTask);
+	
 	void DisplaySourceControlOperationNotification(const FText& Message, SNotificationItem::ECompletionState CompletionState);
+	void DisplaySourceControlOperationNotification(const FNotificationInfo& NotificationInfo, SNotificationItem::ECompletionState CompletionState);
+	TOptional<FNotificationInfo> ConstructSourceControlOperationNotification(const FText& Message);
+
 	bool OpenConflictDialog(const TArray<FSourceControlStateRef>& InFilesConflicts);
 }
 
