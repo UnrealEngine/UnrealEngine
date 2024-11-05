@@ -198,7 +198,7 @@ namespace ImmediatePhysics_Chaos
 
 
 		// UE Disables Soft Limits when the Limit is less than some threshold. This is not necessary in Chaos but for now we also do it for parity's sake (See FLinearConstraint::UpdateLinearLimit_AssumesLocked).
-		if (JointSettings.LinearLimit < RB_MinSizeToLockDOF)
+		if (JointSettings.LinearLimit < RB_MinSizeToLockDOF && !Profile.LinearLimit.bSoftConstraint)
 		{
 			for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
 			{
