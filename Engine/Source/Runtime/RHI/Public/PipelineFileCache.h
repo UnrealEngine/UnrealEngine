@@ -6,6 +6,7 @@
 #include "Containers/List.h"
 #include "Containers/StringView.h"
 #include "RHI.h"
+#include "RHIShaderBindingLayout.h"
 
 DECLARE_STATS_GROUP(TEXT("ShaderPipelineCache"),STATGROUP_PipelineStateCache, STATCAT_Advanced);
 
@@ -175,6 +176,7 @@ struct FPipelineCacheFileFormatPSO
 		FSHAHash ShaderHash;
 		uint32 DeprecatedMaxPayloadSizeInBytes = 0;
 		EShaderFrequency Frequency = SF_RayGen;
+		FRHIShaderBindingLayout ShaderBindingLayout;
 		
 		FPipelineFileCacheRayTracingDesc() = default;
 		FPipelineFileCacheRayTracingDesc(const FRayTracingPipelineStateInitializer& Initializer, const FRHIRayTracingShader* ShaderRHI);
@@ -186,14 +188,14 @@ struct FPipelineCacheFileFormatPSO
 
 		friend uint32 GetTypeHash(const FPipelineFileCacheRayTracingDesc& Desc)
 		{
-			return GetTypeHash(Desc.ShaderHash) ^
-				GetTypeHash(Desc.Frequency);
+			return HashCombineFast(GetTypeHash(Desc.ShaderHash), HashCombineFast(GetTypeHash(Desc.Frequency), GetTypeHash(Desc.ShaderBindingLayout)));
 		}
 
 		bool operator == (const FPipelineFileCacheRayTracingDesc& Other) const
 		{
 			return ShaderHash == Other.ShaderHash &&
-				Frequency == Other.Frequency;
+				Frequency == Other.Frequency &&
+				ShaderBindingLayout == Other.ShaderBindingLayout;
 		}
 	};
 	enum class DescriptorType : uint32

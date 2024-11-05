@@ -84,12 +84,13 @@ enum class EPipelineCacheFileFormatVersions : uint32
 	BeforeStableCacheVersioning = 26,
 	RemovingLineAA = 27,
 	AddingDepthBounds = 28,
+	AddRTPSOShaderBindingLayout = 29,
 };
 
 const uint64 FPipelineCacheFileFormatMagic = 0x5049504543414348; // PIPECACH
 const uint64 FPipelineCacheTOCFileFormatMagic = 0x544F435354415232; // TOCSTAR2
 const uint64 FPipelineCacheEOFFileFormatMagic = 0x454F462D4D41524B; // EOF-MARK
-const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::AddingDepthBounds;
+const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::AddRTPSOShaderBindingLayout;
 const int32  FPipelineCacheGraphicsDescPartsNum = 67; // parser will expect this number of parts in a description string
 
 /**
@@ -1412,6 +1413,12 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 			uint32 Frequency = uint32(Info.RayTracingDesc.Frequency);
 			Ar << Frequency;
 			Info.RayTracingDesc.Frequency = EShaderFrequency(Frequency);
+			
+			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::AddRTPSOShaderBindingLayout)
+			{
+				// Serialize RHIShaderBindingLayout
+				Ar << Info.RayTracingDesc.ShaderBindingLayout;		
+			}
 			
 			break;
 		}
@@ -4357,21 +4364,52 @@ bool FPipelineFileCacheManager::MergePipelineFileCaches(FString const& PathA, FS
 FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::FPipelineFileCacheRayTracingDesc(const FRayTracingPipelineStateInitializer& Initializer, const FRHIRayTracingShader* ShaderRHI)
 : ShaderHash(ShaderRHI->GetHash())
 , Frequency(ShaderRHI->GetFrequency())
+, ShaderBindingLayout(Initializer.ShaderBindingLayout ? *Initializer.ShaderBindingLayout : FRHIShaderBindingLayout())
 {
 }
 
 FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::HeaderLine() const
 {
-	return FString(TEXT("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency"));
+	FString Result(TEXT("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency,ShaderBindingLayout-Hash,ShaderBindingLayout-Flags,ShaderBindingLayout-NumUBEntries"));
+	for (int32 Index = 0; Index < FRHIShaderBindingLayout::MaxUniformBufferEntries; Index++)
+	{
+		Result += FString::Printf(TEXT(",%s%d,%s%d,%s%d,%s%d,%s%d,%s%d")
+			, TEXT("ShaderBindingLayout-UBEntry-Name"), Index
+			, TEXT("ShaderBindingLayout-UBEntry-RegisterSpace"), Index
+			, TEXT("ShaderBindingLayout-UBEntry-CBVResourceIndex"), Index
+			, TEXT("ShaderBindingLayout-UBEntry-BaseSRVResourceIndex"), Index
+			, TEXT("ShaderBindingLayout-UBEntry-BaseUAVResourceIndex"), Index
+			, TEXT("ShaderBindingLayout-UBEntry-BaseSamplerResourceIndex"), Index
+		);
+	}
+
+	return Result;
 }
 
 FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::ToString() const
 {
-	return FString::Printf(TEXT("%s,%d,%d")
+	FString Result = FString::Printf(TEXT("%s,%d,%d,%d,%d,%d")
 		, *ShaderHash.ToString()
 		, DeprecatedMaxPayloadSizeInBytes
 		, uint32(Frequency)
+		, ShaderBindingLayout.GetHash()
+		, ShaderBindingLayout.GetFlags()
+		, ShaderBindingLayout.GetNumUniformBufferEntries()
 	);
+
+	for (uint32 Index = 0; Index < FRHIShaderBindingLayout::MaxUniformBufferEntries; Index++)
+	{
+		FRHIUniformBufferShaderBindingLayout Entry = Index < ShaderBindingLayout.GetNumUniformBufferEntries() ? ShaderBindingLayout.GetUniformBufferEntry(Index) : FRHIUniformBufferShaderBindingLayout();
+		Result += FString::Printf(TEXT(",%s,%d,%d,%d,%d,%d")
+			, Entry.LayoutName.Len() > 0 ? *Entry.LayoutName : TEXT("None")
+			, Entry.RegisterSpace
+			, Entry.CBVResourceIndex
+			, Entry.BaseSRVResourceIndex
+			, Entry.BaseUAVResourceIndex
+			, Entry.BaseSamplerResourceIndex
+		);
+	}
+	return Result;
 }
 
 void FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::AddToReadableString(TReadableStringBuilder& OutBuilder) const
@@ -4401,16 +4439,51 @@ void FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::FromString(c
 	TArray<FString> Parts;
 	Src.TrimStartAndEnd().ParseIntoArray(Parts, TEXT(","));
 
+	// make sure we have required number of parts
+	if (Parts.Num() != (6 + 6 * FRHIShaderBindingLayout::MaxUniformBufferEntries))
+	{
+		return;
+	}
+
 	ShaderHash.FromString(Parts[0]);
 
 	// Not used, but kept for back-compatibility
 	LexFromString(DeprecatedMaxPayloadSizeInBytes, Parts[1]);
 
+	uint32 Temp = 0;
+	LexFromString(Temp, Parts[2]);
+	Frequency = EShaderFrequency(Temp);
+
+	uint32 ShaderBiningLayoutHash;
+	LexFromString(ShaderBiningLayoutHash, Parts[3]);
+
+	LexFromString(Temp, Parts[4]);
+	EShaderBindingLayoutFlags ShaderBindingLayoutFlags = (EShaderBindingLayoutFlags) Temp;
+
+	uint32 ShaderBindingLayoutNumUniformBuffers;
+	LexFromString(ShaderBindingLayoutNumUniformBuffers, Parts[5]);
+
+	uint32 CurrentPartIndex = 6;
+	TArray<FRHIUniformBufferShaderBindingLayout> ShaderBindingLayoutUBEntries;
+	ShaderBindingLayoutUBEntries.SetNum(ShaderBindingLayoutNumUniformBuffers);
+	for (uint32 UBEntryIndex = 0; UBEntryIndex < ShaderBindingLayoutNumUniformBuffers; ++UBEntryIndex)
 	{
-		uint32 Temp = 0;
-		LexFromString(Temp, Parts[2]);
-		Frequency = EShaderFrequency(Temp);
+		FRHIUniformBufferShaderBindingLayout& UBEntry = ShaderBindingLayoutUBEntries[UBEntryIndex];
+		UBEntry.LayoutName = Parts[CurrentPartIndex++];
+		LexFromString(Temp, Parts[CurrentPartIndex++]);
+		UBEntry.RegisterSpace = Temp;
+		LexFromString(Temp, Parts[CurrentPartIndex++]);
+		UBEntry.CBVResourceIndex = Temp;
+		LexFromString(Temp, Parts[CurrentPartIndex++]);
+		UBEntry.BaseSRVResourceIndex = Temp;
+		LexFromString(Temp, Parts[CurrentPartIndex++]);
+		UBEntry.BaseUAVResourceIndex = Temp;
+		LexFromString(Temp, Parts[CurrentPartIndex++]);
+		UBEntry.BaseSamplerResourceIndex = Temp;
 	}	
+
+	ShaderBindingLayout = FRHIShaderBindingLayout(ShaderBindingLayoutFlags, ShaderBindingLayoutUBEntries);
+	check(ShaderBindingLayout.GetHash() == ShaderBiningLayoutHash);
 }
 
 bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc const& Desc)

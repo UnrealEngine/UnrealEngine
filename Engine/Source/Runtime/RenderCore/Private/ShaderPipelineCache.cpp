@@ -1138,31 +1138,32 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				if (RayTracingShader.IsValid())
 				{
 					FRayTracingPipelineStateInitializer Initializer;
-						Initializer.bPartial = true; // Indicates that this RTPSO is used only as input for later RTPSO linking step (not for rendering)						
-						Initializer.MaxPayloadSizeInBytes = RayTracingShader->RayTracingPayloadSize;
+					Initializer.bPartial = true; // Indicates that this RTPSO is used only as input for later RTPSO linking step (not for rendering)						
+					Initializer.MaxPayloadSizeInBytes = RayTracingShader->RayTracingPayloadSize;
+					Initializer.ShaderBindingLayout = PSO.RayTracingDesc.ShaderBindingLayout.GetNumUniformBufferEntries() > 0 ? &PSO.RayTracingDesc.ShaderBindingLayout : nullptr;
 
-						FRHIRayTracingShader* ShaderTable[] =
-						{
-							RayTracingShader.GetReference()
-						};
+					FRHIRayTracingShader* ShaderTable[] =
+					{
+						RayTracingShader.GetReference()
+					};
 
-						switch (PSO.RayTracingDesc.Frequency)
-						{
-						case SF_RayGen:
-							Initializer.SetRayGenShaderTable(ShaderTable);
-							break;
-						case SF_RayMiss:
-							Initializer.SetMissShaderTable(ShaderTable);
-							break;
-						case SF_RayHitGroup:
-							Initializer.SetHitGroupTable(ShaderTable);
-							break;
-						case SF_RayCallable:
-							Initializer.SetCallableTable(ShaderTable);
-							break;
-						default:
-							checkNoEntry();
-						}
+					switch (PSO.RayTracingDesc.Frequency)
+					{
+					case SF_RayGen:
+						Initializer.SetRayGenShaderTable(ShaderTable);
+						break;
+					case SF_RayMiss:
+						Initializer.SetMissShaderTable(ShaderTable);
+						break;
+					case SF_RayHitGroup:
+						Initializer.SetHitGroupTable(ShaderTable);
+						break;
+					case SF_RayCallable:
+						Initializer.SetCallableTable(ShaderTable);
+						break;
+					default:
+						checkNoEntry();
+					}
 
 					FRayTracingPipelineState* RayTracingPipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
 					bOk = RayTracingPipeline != nullptr;
