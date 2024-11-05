@@ -386,13 +386,19 @@ FRigElementKey URigHierarchyController::AddControl(
 
 		if(!NewElement->Settings.DisplayName.IsNone())
 		{
-			NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, NewElement->Settings.DisplayName); 
+			// avoid self name collision
+			FName DesiredDisplayName = NAME_None;
+			Swap(DesiredDisplayName, NewElement->Settings.DisplayName);
+			
+			NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, DesiredDisplayName); 
 		}
 		else if(Hierarchy->HasExecuteContext())
 		{
 			const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 			if(!CRContext.GetRigModuleNameSpace().IsEmpty())
 			{
+				// avoid self name collision
+				NewElement->Settings.DisplayName = NAME_None;
 				NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, InName);
 			}
 		}
@@ -2978,6 +2984,8 @@ FName URigHierarchyController::SetDisplayName(FRigControlElement* InControlEleme
 		ParentElementKey = ParentElement->GetKey();
 	}
 
+	// avoid self name collision
+	InControlElement->Settings.DisplayName = NAME_None;
 	const FName DisplayName = Hierarchy->GetSafeNewDisplayName(ParentElementKey, InDisplayName);
 	InControlElement->Settings.DisplayName = DisplayName;
 
@@ -3196,10 +3204,14 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 		{
 			if(!ControlElement->Settings.DisplayName.IsNone())
 			{
+				// avoid self name collision
+				FName DesiredDisplayName = NAME_None;
+				Swap(DesiredDisplayName, ControlElement->Settings.DisplayName);
+				
 				ControlElement->Settings.DisplayName =
 					Hierarchy->GetSafeNewDisplayName(
 						InParent->GetKey(),
-						ControlElement->Settings.DisplayName);
+						DesiredDisplayName);
 			}
 		}
 		

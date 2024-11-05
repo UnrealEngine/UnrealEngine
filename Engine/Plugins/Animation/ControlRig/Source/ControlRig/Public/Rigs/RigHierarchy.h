@@ -5063,6 +5063,8 @@ private:
 	
 	void EnsureCacheValidityImpl();
 
+	static FName GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate);
+
 	// NOTE: it is not safe to read or write the execute context without locking it first as the
 	// FRigHierarchyExecuteContextBracket can change the context from the main thread (from sequencer for example)
 	// at the same time that a control rig is being evaluated on an animation thread.

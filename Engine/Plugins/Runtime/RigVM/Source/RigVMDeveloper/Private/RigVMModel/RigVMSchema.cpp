@@ -785,14 +785,23 @@ FName URigVMSchema::GetUniqueName(const FName& InName, TFunction<bool(const FNam
 	FString SanitizedPrefix = InName.ToString();
 	SanitizeName(SanitizedPrefix, bAllowPeriod, bAllowSpace);
 
-	int32 NameSuffix = 0;
-	FString Name = SanitizedPrefix;
-	while (!IsNameAvailablePredicate(*Name))
+	static constexpr int32 InitialSuffix = 2; // offset since FName uses 0 as the indicator that there's no number suffix, plus we want to start with index 1. 
+	int32 NameSuffix = InitialSuffix; 
+	FName Name = *SanitizedPrefix;
+
+	while (!IsNameAvailablePredicate(Name))
 	{
+		if(NameSuffix == InitialSuffix)
+		{
+			Name = FName(Name, NameSuffix);
+		}
+		else
+		{
+			Name.SetNumber(NameSuffix);
+		}
 		NameSuffix++;
-		Name = FString::Printf(TEXT("%s_%d"), *SanitizedPrefix, NameSuffix);
 	}
-	return *Name;
+	return Name;
 }
 
 void URigVMSchema::SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct)

@@ -2108,21 +2108,18 @@ FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigE
 		}
 	}
 
-	FRigName Name = SanitizedName;
-
-	int32 Suffix = 1;
-	while (!IsNameAvailable(Name, InType))
+	if (SanitizedName.Len() > GetMaxNameLength() - 4)
 	{
-		FString BaseString = SanitizedName.GetName();
-		if (BaseString.Len() > GetMaxNameLength() - 4)
-		{
-			BaseString.LeftChopInline(BaseString.Len() - (GetMaxNameLength() - 4));
-		}
-		Name.SetName(FString::Printf(TEXT("%s_%d"), *BaseString, ++Suffix));
+		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - 4)));
 	}
 
+	const FName UniqueName = FRigName(GetUniqueName(*SanitizedName.GetName(), [this, InType](const FName& InName) -> bool
+	{
+		return IsNameAvailable(InName, InType);
+	}));
+
 	bAllowNameSpaceWhenSanitizingName = false;
-	return Name;
+	return FRigName(UniqueName);
 }
 
 FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName) const
@@ -2131,55 +2128,91 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 	{
 		return FRigName();
 	}
-	
+
+	static const int32 ControlElementIndex = RigElementTypeToFlatIndex(ERigElementType::Control); 
+
 	FRigName SanitizedName = InPotentialNewDisplayName;
 	SanitizeName(SanitizedName);
-	FRigName Name = SanitizedName;
+
+	// this can be nullptr - and that's ok.
+	const FRigBaseElement* ParentElement = Find(InParentElement);
 
 	TArray<FRigElementKey> KeysToCheck;
-	if(InParentElement.IsValid())
+
+	// two paths: if the children are up2date, rely on the previously cached children.
+	if(ChildElementCacheTopologyVersion == TopologyVersion)
 	{
-		KeysToCheck = GetChildren(InParentElement);
+		if(InParentElement.IsValid())
+		{
+			const TConstArrayView<FRigBaseElement*> Children = GetChildren(ParentElement);
+			for(const FRigBaseElement* ChildElement : Children)
+			{
+				if(ChildElement->IsA<FRigControlElement>())
+				{
+					KeysToCheck.Add(ChildElement->GetKey());
+				}
+			}
+		}
+		else
+		{
+			// get all of the root control elements
+			for(const FRigBaseElement* Element : ElementsPerType[ControlElementIndex])
+			{
+				if(GetNumberOfParents(Element) == 0)
+				{
+					KeysToCheck.Add(Element->GetKey());
+				}
+			}
+		}
 	}
 	else
 	{
-		// get all of the root elements
-		for(const FRigBaseElement* Element : Elements)
+		// if we enter here we need to find the children for us. first we'll visit all elements
+		// and will check for a name collision there. if there is a collision we can rely on the code
+		// path based on the KeysToCheck
+		bool bHasNameCollision = false;
+		KeysToCheck.Reserve(10);
+		
+		for(const FRigBaseElement* Element : ElementsPerType[ControlElementIndex])
 		{
-			if(!Element->IsA<FRigTransformElement>())
+			if(GetFirstParent(Element) == ParentElement)
 			{
-				continue;
-			}
-			
-			if(GetNumberOfParents(Element) == 0)
-			{
+				if(CastChecked<FRigControlElement>(Element)->Settings.DisplayName == SanitizedName.GetFName())
+				{
+					bHasNameCollision = true;
+				}
 				KeysToCheck.Add(Element->GetKey());
 			}
 		}
+
+		// early exit - we haven't hit any name collision anywhere
+		if(!bHasNameCollision)
+		{
+			return SanitizedName;
+		}
+	}
+
+	if (SanitizedName.Len() > GetMaxNameLength() - 4)
+	{
+		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - 4)));
 	}
 
 	TArray<FString> DisplayNames;
 	Algo::Transform(KeysToCheck, DisplayNames, [this](const FRigElementKey& InKey) -> FString
 	{
-		if(const FRigBaseElement* BaseElement = Find(InKey))
+		if(const FRigControlElement* ControlElement = Find<FRigControlElement>(InKey))
 		{
-			return BaseElement->GetDisplayName().ToString();
+			return ControlElement->GetDisplayName().ToString();
 		}
 		return FString();
 	});
 
-	int32 Suffix = 1;
-	while (DisplayNames.Contains(Name.GetName()))
+	const FName UniqueName = FRigName(GetUniqueName(*SanitizedName.GetName(), [this, &DisplayNames](const FName& InName) -> bool
 	{
-		FString BaseString = SanitizedName.GetName();
-		if (BaseString.Len() > GetMaxNameLength() - 4)
-		{
-			BaseString.LeftChopInline(BaseString.Len() - (GetMaxNameLength() - 4));
-		}
-		Name.SetName(FString::Printf(TEXT("%s_%d"), *BaseString, ++Suffix));
-	}
+		return !DisplayNames.Contains(InName);
+	}));
 
-	return Name;
+	return UniqueName;
 }
 
 FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeNameSpace) const
@@ -7353,6 +7386,27 @@ void URigHierarchy::EnsureCacheValidityImpl()
 			}
 		}
 	});
+}
+
+FName URigHierarchy::GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate)
+{
+	static constexpr int32 InitialSuffix = 3; // offset since FName uses 0 as the indicator that there's no number suffix, plus we want to start with index 2. 
+	int32 NameSuffix = InitialSuffix; 
+	FName Name = InName;
+
+	while (!IsNameAvailablePredicate(Name))
+	{
+		if(NameSuffix == InitialSuffix)
+		{
+			Name = FName(Name, NameSuffix);
+		}
+		else
+		{
+			Name.SetNumber(NameSuffix);
+		}
+		NameSuffix++;
+	}
+	return Name;
 }
 
 #if WITH_EDITOR
