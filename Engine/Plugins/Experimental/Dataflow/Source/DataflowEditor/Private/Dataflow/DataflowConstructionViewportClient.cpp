@@ -19,13 +19,14 @@
 #include "Selection.h"
 #include "SGraphPanel.h"
 #include "SNodePanel.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
 
 #define LOCTEXT_NAMESPACE "DataflowConstructionViewportClient"
 
 FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditorModeTools* InModeTools,
                                                              FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
                                                              const TWeakPtr<SEditorViewport> InEditorViewportWidget)
-	: FEditorViewportClient(InModeTools, InPreviewScene, InEditorViewportWidget)
+	: FDataflowEditorViewportClientBase(InModeTools, InPreviewScene, bCouldTickScene, InEditorViewportWidget)
 {
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
@@ -46,11 +47,6 @@ void FDataflowConstructionViewportClient::SetToolCommandList(TWeakPtr<FUICommand
 {
 	ToolCommandList = InToolCommandList;
 }
-
-//const UInputBehaviorSet* FDataflowConstructionViewportClient::GetInputBehaviors() const
-//{
-//	return BehaviorSet;
-//}
 
 void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 {
@@ -86,7 +82,11 @@ bool FDataflowConstructionViewportClient::InputKey(const FInputKeyEventArgs& Eve
 void FDataflowConstructionViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY)
 {
 	Super::ProcessClick(View, HitProxy, Key, Event, HitX, HitY);
+	OnViewportClicked(HitProxy);
+}
 
+void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
+{
 	auto EnableToolForSelectedNode = [&](USelection* SelectedComponents)
 	{
 		if (TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())

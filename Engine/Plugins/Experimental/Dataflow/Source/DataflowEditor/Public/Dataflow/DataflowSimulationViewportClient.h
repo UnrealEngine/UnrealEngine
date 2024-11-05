@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EditorViewportClient.h"
+#include "Dataflow/DataflowEditorViewportClientBase.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowComponentSelectionState.h"
 #include "Dataflow/DataflowContent.h"
@@ -16,12 +16,11 @@ class FTransformGizmoDataBinder;
 class FDataflowPreviewSceneBase;
 class UInputBehaviorSet;
 
-class DATAFLOWEDITOR_API FDataflowSimulationViewportClient : public FEditorViewportClient //, public IInputBehaviorSource
+class DATAFLOWEDITOR_API FDataflowSimulationViewportClient : public FDataflowEditorViewportClientBase
 {
-//@todo(brice) : Add BehaviorUI support
 
 public:
-	using Super = FEditorViewportClient;
+	using Super = FDataflowEditorViewportClientBase;
 
 	FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
@@ -40,6 +39,9 @@ public:
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowSimulationViewportClient"); }
 
 private:
+
+	// FDataflowEditorViewportClientBase
+	virtual void OnViewportClicked(HHitProxy* HitProxy) override;
 
 	// FEditorViewportClient interface
 	virtual void Tick(float DeltaSeconds) override;

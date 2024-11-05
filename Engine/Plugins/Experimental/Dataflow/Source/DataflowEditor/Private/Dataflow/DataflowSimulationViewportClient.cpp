@@ -22,7 +22,7 @@
 FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorModeTools* InModeTools,
                                                              FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
                                                              const TWeakPtr<SEditorViewport> InEditorViewportWidget)
-	: FEditorViewportClient(InModeTools, InPreviewScene, InEditorViewportWidget)
+	: FDataflowEditorViewportClientBase(InModeTools, InPreviewScene, bCouldTickScene, InEditorViewportWidget)
 {
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
@@ -44,11 +44,6 @@ void FDataflowSimulationViewportClient::SetToolCommandList(TWeakPtr<FUICommandLi
 	ToolCommandList = InToolCommandList;
 }
 
-//const UInputBehaviorSet* FDataflowSimulationViewportClient::GetInputBehaviors() const
-//{
-//	return BehaviorSet;
-//}
-
 void FDataflowSimulationViewportClient::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -61,7 +56,11 @@ void FDataflowSimulationViewportClient::Tick(float DeltaSeconds)
 void FDataflowSimulationViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY)
 {
 	Super::ProcessClick(View, HitProxy, Key, Event, HitX, HitY);
+	OnViewportClicked(HitProxy);
+}
 
+void FDataflowSimulationViewportClient::OnViewportClicked(HHitProxy* HitProxy)
+{
 	USelection* SelectedComponents = ModeTools->GetSelectedComponents();
 	
 	TArray<UPrimitiveComponent*> PreviouslySelectedComponents;

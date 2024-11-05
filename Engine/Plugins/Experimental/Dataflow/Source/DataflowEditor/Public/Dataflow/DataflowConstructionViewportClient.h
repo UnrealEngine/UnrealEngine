@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EditorViewportClient.h"
+#include "Dataflow/DataflowEditorViewportClientBase.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowComponentSelectionState.h"
 #include "Dataflow/DataflowContent.h"
@@ -24,10 +24,10 @@ namespace UE::Dataflow
 	class IDataflowConstructionViewMode;
 }
 
-class DATAFLOWEDITOR_API FDataflowConstructionViewportClient : public FEditorViewportClient
+class DATAFLOWEDITOR_API FDataflowConstructionViewportClient : public FDataflowEditorViewportClientBase
 {
 public:
-	using Super = FEditorViewportClient;
+	using Super = FDataflowEditorViewportClientBase;
 
 	FDataflowConstructionViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
@@ -55,6 +55,9 @@ public:
 	FOnSelectionChangedMulticast OnSelectionChangedMulticast;
 
 private:
+
+	// FDataflowEditorViewportClientBase
+	virtual void OnViewportClicked(HHitProxy* HitProxy) override;
 
 	// FEditorViewportClient interface
 	virtual void Tick(float DeltaSeconds) override;
