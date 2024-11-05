@@ -856,7 +856,7 @@ static PAS_ALWAYS_INLINE uintptr_t pas_segregated_page_try_find_allocated_object
        could make this even faster. */
     for (;;) {
         uintptr_t num_bits_just_considered;
-        uint64_t* word64_ptr;
+        char* word64_ptr;
         uint64_t word64;
 
         if (verbose) {
@@ -870,7 +870,7 @@ static PAS_ALWAYS_INLINE uintptr_t pas_segregated_page_try_find_allocated_object
            faulting before the beginning of alloc_bits!
 
            Oh yeah, did I mention that none of this works on big endian? */
-        word64_ptr = (uint64_t*)((char*)page->alloc_bits + word64_offset);
+        word64_ptr = (char*)page->alloc_bits + word64_offset;
         PAS_TESTING_ASSERT((uintptr_t)word64_ptr >= (uintptr_t)page);
         memcpy(&word64, word64_ptr, sizeof(uint64_t));
 

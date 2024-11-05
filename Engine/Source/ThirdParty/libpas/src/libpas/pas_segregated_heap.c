@@ -2097,10 +2097,13 @@ pas_segregated_heap_ensure_size_directory_for_size(
                         sizeof(pas_segregated_heap_medium_directory_tuple) * new_capacity,
                         PAS_ALIGNOF(pas_segregated_heap_medium_directory_tuple),
                         "pas_segregated_heap_rare_data/medium_directories");
-            
-                    memcpy(new_directories, medium_directories,
-                           sizeof(pas_segregated_heap_medium_directory_tuple)
-                           * rare_data->num_medium_directories);
+
+                    if (medium_directories)
+                    {
+                        memcpy(new_directories, medium_directories,
+                               sizeof(pas_segregated_heap_medium_directory_tuple)
+                               * rare_data->num_medium_directories);
+                    }
             
                     pas_fence(); /* This fences is probably not needed but it's cheap in this context
                                     and adds some sanity. */

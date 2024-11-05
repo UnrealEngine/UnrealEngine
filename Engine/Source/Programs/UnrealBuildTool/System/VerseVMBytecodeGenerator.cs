@@ -404,7 +404,7 @@ namespace UnrealBuildTool
 				S.Append("    }\n");
 
 				S.Append("};\n");
-				S.Append($"static_assert(alignof({Inst.CppName}) >= 8);\n\n");
+				S.Append($"static_assert(alignof({Inst.CppName}) == OpAlignment);\n\n");
 			}
 
 			// Emit captures structs.

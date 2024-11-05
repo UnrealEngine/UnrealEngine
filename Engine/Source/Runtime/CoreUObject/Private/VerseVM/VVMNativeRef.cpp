@@ -317,23 +317,24 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			V_DIE_UNLESS(Value.IsCellOfType<VArrayBase>());
 			VArrayBase& Array = Value.StaticCast<VArrayBase>();
 			// Unpack to temporary storage first
-			TStringBuilderWithBuffer<char, 64> TempStorage;
-			TempStorage.AddUninitialized(VerseStruct->GetStructureSize()); // Uses heap memory if inline storage is exceeded
+			TArray<std::byte, TInlineAllocator<64>> TempStorage;
+			TempStorage.AddUninitialized(VerseStruct->GetStructureSize() + VerseStruct->GetMinAlignment() - 1); // Uses heap memory if inline storage is exceeded
+			std::byte* AlignedTempStorage = Align(TempStorage.GetData(), VerseStruct->GetMinAlignment());       // Make sure the buffer is properly aligned
 			FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
-				StructProperty->InitializeValue(TempStorage.GetData());
+				StructProperty->InitializeValue(AlignedTempStorage);
 			});
 			OP_RESULT_HELPER(Result);
 			TFieldIterator<FProperty> Iterator(VerseStruct);
 			for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
 			{
-				FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, TempStorage.GetData(), *Iterator, Array.GetValue(Index));
+				FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, AlignedTempStorage, *Iterator, Array.GetValue(Index));
 				OP_RESULT_HELPER(ElemResult);
 			}
 			// Upon success, copy temporary storage to final destination
-			return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, &TempStorage] {
+			return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, AlignedTempStorage] {
 				void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-				StructProperty->CopyCompleteValue(ValuePtr, TempStorage.GetData());
-				StructProperty->DestroyValue(TempStorage.GetData());
+				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
+				StructProperty->DestroyValue(AlignedTempStorage);
 			});
 		}
 	}

@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Misc/StructBuilder.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "VVMBytecode.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
@@ -74,32 +75,32 @@ struct VProcedure : VCell
 
 	// Trailing array layout computation
 
-	FNamedParam* GetNamedParamsBegin() { return BitCast<FNamedParam*>(&Trailing); }
+	FNamedParam* GetNamedParamsBegin() { return BitCast<FNamedParam*>(BitCast<std::byte*>(this) + GetLayout().NamedParamsOffset); }
 	FNamedParam* GetNamedParamsEnd() { return GetNamedParamsBegin() + NumNamedParameters; }
 
-	TWriteBarrier<VValue>* GetConstantsBegin() { return BitCast<TWriteBarrier<VValue>*>(GetNamedParamsEnd()); }
+	TWriteBarrier<VValue>* GetConstantsBegin() { return BitCast<TWriteBarrier<VValue>*>(BitCast<std::byte*>(this) + GetLayout().ConstantsOffset); }
 	TWriteBarrier<VValue>* GetConstantsEnd() { return GetConstantsBegin() + NumConstants; }
 
-	FOp* GetOpsBegin() { return BitCast<FOp*>(GetConstantsEnd()); }
-	FOp* GetOpsEnd() { return BitCast<FOp*>(BitCast<uint8*>(GetOpsBegin()) + NumOpBytes); }
+	FOp* GetOpsBegin() { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset); }
+	FOp* GetOpsEnd() { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset + NumOpBytes); }
 	bool ContainsPC(FOp* PC)
 	{
 		return GetOpsBegin() <= PC && PC < GetOpsEnd();
 	}
 
-	FValueOperand* GetOperandsBegin() { return BitCast<FValueOperand*>(GetOpsEnd()); }
+	FValueOperand* GetOperandsBegin() { return BitCast<FValueOperand*>(BitCast<std::byte*>(this) + GetLayout().OperandsOffset); }
 	FValueOperand* GetOperandsEnd() { return GetOperandsBegin() + NumOperands; }
 
-	FLabelOffset* GetLabelsBegin() { return BitCast<FLabelOffset*>(GetOperandsEnd()); }
+	FLabelOffset* GetLabelsBegin() { return BitCast<FLabelOffset*>(BitCast<std::byte*>(this) + GetLayout().LabelsOffset); }
 	FLabelOffset* GetLabelsEnd() { return GetLabelsBegin() + NumLabels; }
 
-	FUnwindEdge* GetUnwindEdgesBegin() { return BitCast<FUnwindEdge*>(GetLabelsEnd()); }
+	FUnwindEdge* GetUnwindEdgesBegin() { return BitCast<FUnwindEdge*>(BitCast<std::byte*>(this) + GetLayout().UnwindEdgesOffset); }
 	FUnwindEdge* GetUnwindEdgesEnd() { return GetUnwindEdgesBegin() + NumUnwindEdges; }
 
-	FOpLocation* GetOpLocationsBegin() { return BitCast<FOpLocation*>(GetUnwindEdgesEnd()); }
+	FOpLocation* GetOpLocationsBegin() { return BitCast<FOpLocation*>(BitCast<std::byte*>(this) + GetLayout().OpLocationsOffset); }
 	FOpLocation* GetOpLocationsEnd() { return GetOpLocationsBegin() + NumOpLocations; }
 
-	FRegisterName* GetRegisterNamesBegin() { return BitCast<FRegisterName*>(GetOpLocationsEnd()); }
+	FRegisterName* GetRegisterNamesBegin() { return BitCast<FRegisterName*>(BitCast<std::byte*>(this) + GetLayout().RegisterNamesOffset); }
 	FRegisterName* GetRegisterNamesEnd() { return GetRegisterNamesBegin() + NumRegisterNames; }
 
 	// In bytes.
@@ -151,16 +152,8 @@ struct VProcedure : VCell
 		uint32 NumOpLocations,
 		uint32 NumRegisterNames)
 	{
-		const size_t NumBytes = offsetof(VProcedure, Trailing)
-							  + sizeof(FNamedParam) * NumNamedParameters
-							  + sizeof(TWriteBarrier<VValue>) * NumConstants
-							  + NumOpBytes
-							  + sizeof(FValueOperand) * NumOperands
-							  + sizeof(FLabelOffset) * NumLabels
-							  + sizeof(FUnwindEdge) * NumUnwindEdges
-							  + sizeof(FOpLocation) * NumOpLocations
-							  + sizeof(FRegisterName) * NumRegisterNames;
-		return *new (Context.AllocateFastCell(NumBytes)) VProcedure(
+		FLayout Layout = CalcLayout(NumNamedParameters, NumConstants, NumOpBytes, NumOperands, NumLabels, NumUnwindEdges, NumOpLocations, NumRegisterNames);
+		return *new (Context.AllocateFastCell(Layout.TotalSize)) VProcedure(
 			Context,
 			FilePath,
 			Name,
@@ -179,6 +172,51 @@ struct VProcedure : VCell
 	static void SerializeImpl(VProcedure*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 
 private:
+	struct FLayout
+	{
+		int32 NamedParamsOffset;
+		int32 ConstantsOffset;
+		int32 OpsOffset;
+		int32 OperandsOffset;
+		int32 LabelsOffset;
+		int32 UnwindEdgesOffset;
+		int32 OpLocationsOffset;
+		int32 RegisterNamesOffset;
+		int32 TotalSize;
+	};
+
+	static FLayout CalcLayout(
+		uint32 NumNamedParameters,
+		uint32 NumConstants,
+		uint32 NumOpBytes,
+		uint32 NumOperands,
+		uint32 NumLabels,
+		uint32 NumUnwindEdges,
+		uint32 NumOpLocations,
+		uint32 NumRegisterNames)
+	{
+		FStructBuilder StructBuilder;
+		StructBuilder.AddMember(offsetof(VProcedure, Trailing), alignof(VProcedure));
+
+		FLayout Layout;
+		Layout.NamedParamsOffset = StructBuilder.AddMember(sizeof(FNamedParam) * NumNamedParameters, alignof(FNamedParam));
+		Layout.ConstantsOffset = StructBuilder.AddMember(sizeof(TWriteBarrier<VValue>) * NumConstants, alignof(TWriteBarrier<VValue>));
+		Layout.OpsOffset = StructBuilder.AddMember(NumOpBytes, OpAlignment);
+		Layout.OperandsOffset = StructBuilder.AddMember(sizeof(FValueOperand) * NumOperands, alignof(FValueOperand));
+		Layout.LabelsOffset = StructBuilder.AddMember(sizeof(FLabelOffset) * NumLabels, alignof(FLabelOffset));
+		Layout.UnwindEdgesOffset = StructBuilder.AddMember(sizeof(FUnwindEdge) * NumUnwindEdges, alignof(FUnwindEdge));
+		Layout.OpLocationsOffset = StructBuilder.AddMember(sizeof(FOpLocation) * NumOpLocations, alignof(FOpLocation));
+		Layout.RegisterNamesOffset = StructBuilder.AddMember(sizeof(FRegisterName) * NumRegisterNames, alignof(FRegisterName));
+		Layout.TotalSize = StructBuilder.GetSize();
+
+		return Layout;
+	}
+
+	FLayout GetLayout() const
+	{
+		return CalcLayout(NumNamedParameters, NumConstants, NumOpBytes, NumOperands, NumLabels, NumUnwindEdges, NumOpLocations, NumRegisterNames);
+	}
+
 	VProcedure(
 		FAllocationContext Context,
 		VUniqueString& FilePath,

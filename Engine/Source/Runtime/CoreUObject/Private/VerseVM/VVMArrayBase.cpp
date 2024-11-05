@@ -33,7 +33,7 @@ bool VArrayBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunc
 
 	if (DetermineCombinedType(GetArrayType(), OtherArray.GetArrayType()) != EArrayType::VValue)
 	{
-		return FMemory::Memcmp(GetData(), OtherArray.GetData(), ByteLength()) == 0;
+		return !Num() || FMemory::Memcmp(GetData(), OtherArray.GetData(), ByteLength()) == 0;
 	}
 	else
 	{
@@ -54,7 +54,10 @@ VValue VArrayBase::MeltImpl(FAllocationContext Context)
 	if (ArrayType != EArrayType::VValue)
 	{
 		VMutableArray& MeltedArray = VMutableArray::New(Context, Num(), Num(), ArrayType);
-		FMemory::Memcpy(MeltedArray.GetData(), GetData(), ByteLength());
+		if (Num())
+		{
+			FMemory::Memcpy(MeltedArray.GetData(), GetData(), ByteLength());
+		}
 		return MeltedArray;
 	}
 

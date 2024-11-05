@@ -67,7 +67,10 @@ VValue VMutableArray::FreezeImpl(FAllocationContext Context)
 	VArray& FrozenArray = VArray::New(Context, Num(), ArrayType);
 	if (ArrayType != EArrayType::VValue)
 	{
-		FMemory::Memcpy(FrozenArray.GetData(), GetData(), ByteLength());
+		if (Num())
+		{
+			FMemory::Memcpy(FrozenArray.GetData(), GetData(), ByteLength());
+		}
 	}
 	else
 	{

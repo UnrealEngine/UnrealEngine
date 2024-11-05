@@ -300,7 +300,10 @@ protected:
 		, Buffer(Context, VBuffer(Context, String.Len(), EArrayType::Char8))
 	{
 		SetIsDeeplyMutable();
-		FMemory::Memcpy(GetData(), String.GetData(), String.Len());
+		if (String.Len())
+		{
+			FMemory::Memcpy(GetData(), String.GetData(), String.Len());
+		}
 	}
 
 	void SetNullTerminator()

@@ -34,7 +34,10 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	{
 		uint32 NewCapacity = Capacity() * 2;
 		VBuffer NewBuffer = VBuffer(Context, Num(), NewCapacity, GetArrayType());
-		FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
+		if (Num())
+		{
+			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
+		}
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
 		SetBufferWithStoreBarrier(Context, NewBuffer);
 	}
@@ -55,23 +58,29 @@ template <typename T>
 inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 {
 	checkSlow(GetArrayType() != EArrayType::None && GetArrayType() != EArrayType::VValue && GetArrayType() == Array.GetArrayType());
-	const uint32 NewNumValues = Num() + Array.Num();
-	uint32 Capacity = this->Capacity();
-	if (NewNumValues > Capacity)
+	if (Array.Num())
 	{
-		Capacity = NewNumValues * 2;
-		VBuffer NewBuffer = VBuffer(Context, NewNumValues, Capacity, GetArrayType());
-		FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
-		// We need the store of the array type in the buffer to happen
-		// before the GC sees the new buffer.
-		SetBufferWithStoreBarrier(Context, NewBuffer);
-	}
-	FMemory::Memcpy(GetData<T>() + Num(), Array.GetData<T>(), Array.ByteLength());
-	// We don't need to barrier here because the GC doesn't mark primitive arrays.
-	Buffer.Get().GetHeader()->NumValues = NewNumValues;
-	if (::Verse::IsNullTerminatedString(GetArrayType()))
-	{
-		SetNullTerminator();
+		const uint32 NewNumValues = Num() + Array.Num();
+		uint32 Capacity = this->Capacity();
+		if (NewNumValues > Capacity)
+		{
+			Capacity = NewNumValues * 2;
+			VBuffer NewBuffer = VBuffer(Context, NewNumValues, Capacity, GetArrayType());
+			if (Num())
+			{
+				FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
+			}
+			// We need the store of the array type in the buffer to happen
+			// before the GC sees the new buffer.
+			SetBufferWithStoreBarrier(Context, NewBuffer);
+		}
+		FMemory::Memcpy(GetData<T>() + Num(), Array.GetData<T>(), Array.ByteLength());
+		// We don't need to barrier here because the GC doesn't mark primitive arrays.
+		Buffer.Get().GetHeader()->NumValues = NewNumValues;
+		if (::Verse::IsNullTerminatedString(GetArrayType()))
+		{
+			SetNullTerminator();
+		}
 	}
 }
 

@@ -24,18 +24,24 @@ VArray& VArray::Concat(FRunningContext Context, VArrayBase& Lhs, VArrayBase& Rhs
 	VArray& NewArray = VArray::New(Context, Lhs.Num() + Rhs.Num(), NewArrayType);
 	if (NewArrayType != EArrayType::VValue)
 	{
-		FMemory::Memcpy(NewArray.GetData(), Lhs.GetData(), Lhs.ByteLength());
-		switch (NewArrayType)
+		if (Lhs.Num())
 		{
-			case EArrayType::Int32:
-				FMemory::Memcpy(NewArray.GetData<int32>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
-				break;
-			case EArrayType::Char8:
-				FMemory::Memcpy(NewArray.GetData<UTF8CHAR>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
-				break;
-			case EArrayType::Char32:
-				FMemory::Memcpy(NewArray.GetData<UTF32CHAR>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
-				break;
+			FMemory::Memcpy(NewArray.GetData(), Lhs.GetData(), Lhs.ByteLength());
+		}
+		if (Rhs.Num())
+		{
+			switch (NewArrayType)
+			{
+				case EArrayType::Int32:
+					FMemory::Memcpy(NewArray.GetData<int32>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
+					break;
+				case EArrayType::Char8:
+					FMemory::Memcpy(NewArray.GetData<UTF8CHAR>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
+					break;
+				case EArrayType::Char32:
+					FMemory::Memcpy(NewArray.GetData<UTF32CHAR>() + Lhs.Num(), Rhs.GetData(), Rhs.ByteLength());
+					break;
+			}
 		}
 		return NewArray;
 	}

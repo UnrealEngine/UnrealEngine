@@ -38,7 +38,9 @@ enum class EOperandRole : uint8
 // We align the bytecode stream to 8 bytes so we don't see tearing from the collector,
 // and in the future other concurrent threads, when writing to a VValue/pointer sized
 // entry.
-struct alignas(8) FOp
+constexpr uint8 OpAlignment = alignof(void*);
+
+struct alignas(OpAlignment) FOp
 {
 	const EOpcode Opcode;
 
