@@ -70,6 +70,11 @@ FMargin FDetailsDisplayManager::GetTablePadding() const
 	return Style ? Style->GetTablePadding(bIsScrollBarNeeded) : 0;
 }
 
+TSharedRef<SWidget> FDetailsDisplayManager::ConstructDetailTreeOverlay()
+{
+	return SNullWidget::NullWidget;
+}
+
 void FDetailsDisplayManager::UpdatePropertyForCategory(FName InCategoryObjectName, FProperty* Property, bool bAddProperty)
 {
 	TSet<FProperty*> Set;

@@ -452,6 +452,8 @@ protected:
 	TSharedPtr<SDetailTree> DetailTree;
 	/** Root tree nodes visible in the tree */
 	FDetailNodeList RootTreeNodes;
+	/** A container for external overlays provided by display managers. */
+	TSharedPtr<SBox> ExternalOverlayContainer;
 	/** Delegate executed to determine if a property should be visible */
 	FIsPropertyVisible IsPropertyVisibleDelegate;
 	/** Delegate executed to determine if a custom row should be visible. */

@@ -474,6 +474,15 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 			.Image(FAppStyle::GetBrush("Searching.SearchActiveBorder"))
 			.Visibility_Lambda([this]() { return (this->GetFilterBoxVisibility() == EVisibility::Visible) && this->HasActiveSearch() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 		]
+		+ SOverlay::Slot()
+		[
+			SAssignNew(ExternalOverlayContainer, SBox)
+			.Visibility(DisplayManager.IsValid() && DisplayManager->SupportsDetailTreeOverlay() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed)
+			.Content()
+			[
+				DisplayManager.IsValid() && DisplayManager->SupportsDetailTreeOverlay() ? DisplayManager->ConstructDetailTreeOverlay() : SNullWidget::NullWidget
+			]
+		]
 	];
 
 	ChildSlot
@@ -1605,6 +1614,7 @@ const FDetailsViewStyleKey& SDetailsView::GetStyleKey()
 
 void SDetailsView::RefreshDisplayManager()
 {
+	TSharedPtr<FDetailsDisplayManager> OldDisplayManager = DisplayManager;
 	if (ObjectFilter.IsValid())
 	{
 		DisplayManager = ObjectFilter->GetDisplayManager();
@@ -1612,6 +1622,19 @@ void SDetailsView::RefreshDisplayManager()
 	if (!DisplayManager.IsValid())
 	{
 		DisplayManager = MakeShared<FDetailsDisplayManager>();
+	}
+	if (OldDisplayManager != DisplayManager && ExternalOverlayContainer.IsValid())
+	{
+		if (DisplayManager->SupportsDetailTreeOverlay())
+		{
+			ExternalOverlayContainer->SetVisibility(EVisibility::SelfHitTestInvisible);
+			ExternalOverlayContainer->SetContent(DisplayManager->ConstructDetailTreeOverlay());
+		}
+		else
+		{
+			ExternalOverlayContainer->SetVisibility(EVisibility::Collapsed);
+			ExternalOverlayContainer->SetContent(SNullWidget::NullWidget);
+		}
 	}
 }
 

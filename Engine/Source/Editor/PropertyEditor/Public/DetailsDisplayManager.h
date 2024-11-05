@@ -93,6 +93,17 @@ public:
 	FMargin GetTablePadding() const;
 
 	/**
+	 * Returns whether or not this display manager provides a widget to overlay over the detail tree.  This can be used to facilitate interactions like drag and drop.
+	 */
+	PROPERTYEDITOR_API virtual bool SupportsDetailTreeOverlay() const { return false; }
+
+	/**
+	 * Returns a widget which will be put in an overlay slot which is over the detail tree portion of the widget.
+	 * @note Implementations must manage hit test visibility of the supplied widget carefully to prevent blocking UI interactions with the detail tree widgets.
+	 */
+	PROPERTYEDITOR_API virtual TSharedRef<SWidget> ConstructDetailTreeOverlay();
+
+	/**
 	 * If TSharedRef<FComplexPropertyNode> Node has a valid UObject instance, add an empty properties
 	 * Category to the DetailLayoutBuilder
 	 *
