@@ -70,8 +70,9 @@ namespace Private
 			AddingPipelineCacheVersion = 5,
 			AddingDepthBounds = 6,
 			AddedWorkGraphFrequencies = 7,
+			AddRTPSOShaderBindingLayout = 8,
 
-			Current = AddedWorkGraphFrequencies
+			Current = AddRTPSOShaderBindingLayout
 		};
 
 		/** Magic to reject other files */
