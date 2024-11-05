@@ -3,7 +3,7 @@
 #include "API.h"
 #include "Catch2Includes.h"
 
-#include <AutoRTFM/AutoRTFM.h>
+#include <AutoRTFM/AutoRTFMTesting.h>
 #include <memory>
 #include <thread>
 
@@ -1138,4 +1138,98 @@ TEST_CASE("API.IsOnCurrentTransactionStack")
 			REQUIRE(AutoRTFM::IsOnCurrentTransactionStack(&OnInnermostStackInTransaction));
 		});
 	});
+}
+
+TEST_CASE("API.CascadingRetryTransaction")
+{
+	SECTION("Callback not called outside transaction")
+	{
+		AutoRTFM::CascadingRetryTransaction([&] { FAIL("Unreachable"); });
+	}
+
+	SECTION("Non-nested committed transaction")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			if (bFirst)
+			{
+				bFirst = false;
+				AutoRTFM::CascadingRetryTransaction([&]
+				{
+					// The write above would have been undone.
+					REQUIRE(bFirst);
+					bFirst = false;
+				});
+			}
+		});
+		REQUIRE(!bFirst);
+	}
+
+	SECTION("Non-nested aborted transaction")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Abort([&]
+		{
+			if (bFirst)
+			{
+				bFirst = false;
+				AutoRTFM::CascadingRetryTransaction([&]
+				{
+					// The write above would have been undone.
+					REQUIRE(bFirst);
+					bFirst = false;
+				});
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bFirst);
+	}
+
+	SECTION("Nested committed transaction")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				if (bFirst)
+				{
+					bFirst = false;
+					AutoRTFM::CascadingRetryTransaction([&]
+					{
+						// The write above would have been undone.
+						REQUIRE(bFirst);
+						bFirst = false;
+					});
+				}
+			});
+		});
+		REQUIRE(!bFirst);
+	}
+
+	SECTION("Nested aborted transaction")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				if (bFirst)
+				{
+					bFirst = false;
+					AutoRTFM::CascadingRetryTransaction([&]
+					{
+						// The write above would have been undone.
+						REQUIRE(bFirst);
+						bFirst = false;
+					});
+				}
+
+				AutoRTFM::AbortTransaction();
+			});
+		});
+		REQUIRE(!bFirst);
+	}
 }

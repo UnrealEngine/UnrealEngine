@@ -457,6 +457,13 @@ AUTORTFM_CORE_API void RTFM_autortfm_record_open_write(void*, size_t)
 	UE_LOG(LogAutoRTFM, Fatal, TEXT("The function `autortfm_record_open_write` was called from closed code."));
 }
 
+AUTORTFM_CORE_API void RTFM_CascadingRetryTransactionInternal(TFunction<void()> && RunAfterAbortBeforeRetryWork)
+{
+	FContext* Context = FContext::Get();
+	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->CascadingRetryTransaction(true, MoveTemp(RunAfterAbortBeforeRetryWork));
+}
+
 AUTORTFM_CORE_API void RTFM_OnCommitInternal(TFunction<void()> && Work)
 {
 	FContext* Context = FContext::Get();
@@ -779,6 +786,14 @@ extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 	else
 	{
 		return false;
+	}
+}
+
+void ForTheRuntime::CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_CascadingRetryTransactionInternal(MoveTemp(RunAfterAbortBeforeRetryWork));
 	}
 }
 

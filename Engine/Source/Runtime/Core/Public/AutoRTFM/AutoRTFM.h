@@ -469,6 +469,7 @@ enum class EMemoryValidationLevel : uint8_t
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
+	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TFunction<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TFunction<void()>&& Work);
 	UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TFunction<void()>&& Work);
@@ -788,6 +789,31 @@ template<typename FunctorType> [[nodiscard]] static UE_AUTORTFM_FORCEINLINE ECon
 			AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor),
 			const_cast<void*>(static_cast<const void*>(&Functor))));
 }
+
+#if UE_AUTORTFM
+// Force a transaction nest to be retried. Once the transaction has aborted,
+// it will call `RunAfterAbortBeforeRetryWork`, before retrying the
+// transaction. This is an expensive operation and should thus be used with
+// extreme caution. If this is called outside of a transaction then the
+// `RunAfterAbortBeforeRetryWork` callback is never executed.
+template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetryTransaction(FunctorType&& RunAfterAbortBeforeRetryWork)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::CascadingRetryTransactionInternal(std::forward<FunctorType>(RunAfterAbortBeforeRetryWork));
+	}
+}
+#else
+// Force a transaction nest to be retried. Once the transaction has aborted,
+// it will call `RunAfterAbortBeforeRetryWork`, before retrying the
+// transaction. This is an expensive operation and should thus be used with
+// extreme caution. If this is called outside of a transaction then the
+// `RunAfterAbortBeforeRetryWork` callback is never executed.
+template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetryTransaction(FunctorType&& RunAfterAbortBeforeRetryWork)
+{
+	UE_AUTORTFM_UNUSED(RunAfterAbortBeforeRetryWork);
+}
+#endif
 
 #if UE_AUTORTFM
 // Have some work happen when this transaction commits. For nested transactions,

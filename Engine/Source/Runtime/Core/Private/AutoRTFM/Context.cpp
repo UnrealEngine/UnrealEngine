@@ -189,13 +189,19 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, bool bIsCascading)
 		}
 	}
 
-	
 	if (bIsClosed)
 	{
 		Throw();
 	}
 
 	return Result;
+}
+
+void FContext::CascadingRetryTransaction(bool bIsClosed, TFunction<void()>&& RunAfterAbortBeforeRetryWork)
+{
+	ASSERT(!CascadingRetryTransactionWork);
+	CascadingRetryTransactionWork = MoveTemp(RunAfterAbortBeforeRetryWork);
+	AbortTransaction(bIsClosed, true);
 }
 
 bool FContext::IsAborting() const
@@ -474,6 +480,24 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				break;
 
 			case EContextStatus::AbortedByCascade:
+				if (CascadingRetryTransactionWork)
+				{
+					// If we get here, it means we are retrying our transaction nest
+					// after a cascade. So clean up the transaction to get it ready
+					// for re-execution.
+					ClearTransactionStatus();
+					CurrentTransaction->Reset();
+
+					// Then call the retry callback to do whatever work the user
+					// required be done before we attempt to re-execute.
+					CascadingRetryTransactionWork();
+					CascadingRetryTransactionWork.Reset();
+
+					// Then get rolling!
+					CurrentTransaction->SetClosedActive();
+					continue;
+				}
+
 				Result = ETransactionResult::AbortedByCascade;
 				break;
 
