@@ -128,22 +128,6 @@ static bool HasInstallCacheDirectory()
 {
 	return FPaths::HasProjectPersistentDownloadDir();
 }
-///////////////////////////////////////////////////////////////////////////////
-static void SplitHostUrl(const FStringView& Url, FStringView& OutHost, FStringView& OutRemainder)
-{
-	OutHost = OutRemainder = FStringView();
-
-	if (Url.StartsWith(TEXTVIEW("http")))
-	{
-		int32 Delim = INDEX_NONE;
-		ensure(Url.FindChar(':', Delim));
-		const int32 ProtocolDelim = Delim + 3;
-		ensure(Url.RightChop(ProtocolDelim).FindChar('/', Delim));
-		OutHost = Url.Left(ProtocolDelim + Delim);
-	}
-
-	OutRemainder = Url.RightChop(OutHost.Len());
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 static FAnsiStringBuilderBase& GetChunkUrl(
@@ -1087,19 +1071,19 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 	}
 
 	bool bAnyPendingEncryptionKey = false;
-	bool bFoundContainers = false;
+	TArray<FString> ExistingContainers;
 
 	// Find containers matching the mount ID
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
-		for (FSharedOnDemandContainer& Container : Containers)
+		for (const FSharedOnDemandContainer& Container : Containers)
 		{
 			if (Container->MountId != Args.MountId)
 			{
 				continue;
 			}
 			
-			bFoundContainers = true;
+			ExistingContainers.Add(Container->Name);
 			
 			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
 			{
@@ -1108,22 +1092,13 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		}
 	}
 
-	if (bFoundContainers)
-	{
-		if (bAnyPendingEncryptionKey)
-		{
-			return EIoErrorCode::PendingEncryptionKey;
-		}
-		return EIoErrorCode::Ok;
-	}
-
 	// Containers haven't been created yet, do it now
 	TArray<FSharedOnDemandContainer> RequestedContainers;
 	const FStringView TocPath = FPathViews::GetExtension(Args.TocRelativeUrl).IsEmpty() ? Args.TocRelativeUrl : FPathViews::GetPath(Args.TocRelativeUrl);
 
 	if (Args.Toc)
 	{
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, ExistingContainers, RequestedContainers);
 	}
 	else if (Args.FilePath.IsEmpty() == false)
 	{
@@ -1139,7 +1114,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
 
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, ExistingContainers, RequestedContainers);
 	}
 	else if (Args.HostGroup.IsEmpty() == false && Args.TocRelativeUrl.IsEmpty() == false)
 	{
@@ -1164,7 +1139,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
 
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, ExistingContainers, RequestedContainers);
 	}
 	
 	TAnsiStringBuilder<512> ChunkUrlBuilder;
@@ -1501,7 +1476,9 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 					
 					if (!HttpResponse.IsOk())
 					{
-						Status = FIoStatus(EIoErrorCode::ReadError);
+						Status = FIoStatus(EIoErrorCode::ReadError) << 
+							FString::Printf(TEXT("HTTP Status %u, "), HttpResponse.StatusCode) << 
+							HttpResponse.Reason;
 						return;
 					}
 
@@ -1728,6 +1705,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 	FStringView TocPath,
 	FOnDemandToc& Toc,
 	FOnDemandHostGroup HostGroup,
+	const TArray<FString>& ExistingContainers,
 	TArray<FSharedOnDemandContainer>& Out)
 {
 	static FName AssetClassName(TEXT("OnDemandIoStore"));
@@ -1766,6 +1744,11 @@ void FOnDemandIoStore::CreateContainersFromToc(
 
 	for (FOnDemandTocContainerEntry& ContainerEntry : Toc.Containers)
 	{
+		if (ExistingContainers.Contains(ContainerEntry.ContainerName))
+		{
+			continue;
+		}
+
 		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
 		Container->HostGroup			= HostGroup;
 		Container->Name					= MoveTemp(ContainerEntry.ContainerName);

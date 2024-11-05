@@ -34,7 +34,7 @@ struct FOnDemandHostGroup::FImpl
 };
 
 FOnDemandHostGroup::FOnDemandHostGroup()
-	: Impl(new FImpl())
+	: Impl(MakeShared<FImpl>())
 {
 }
 
@@ -103,7 +103,7 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(FAnsiStringView Url)
 		FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 	}
 
-	FSharedImpl Impl(new FImpl());
+	FSharedImpl Impl = MakeShared<FImpl>();
 	Impl->HostUrls.Add(FAnsiString(Url));
 	Impl->PrimaryIndex = 0;
 
@@ -122,7 +122,7 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsi
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("No URLs specified"));
 	}
 
-	FSharedImpl Impl(new FImpl());
+	FSharedImpl Impl = MakeShared<FImpl>();
 	FString		Reason;
 
 	for (const FAnsiString& Url : Urls)
@@ -152,28 +152,29 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("No URLs specified"));
 	}
 
-	FSharedImpl Impl(new FImpl());
+	FSharedImpl Impl = MakeShared<FImpl>();
 	FString		Reason;
 
 	for (const FString& Url : Urls)
 	{
-		FAnsiString AnsiUrl(StringCast<ANSICHAR>(*Url));
-		FAnsiStringView UrlView = AnsiUrl;
+		FStringView UrlView = Url;
 
-		if (UrlView.EndsWith('/'))
+		if (UrlView.EndsWith(TEXT('/')))
 		{
 			UrlView.RemoveSuffix(1);
 		}
+
+		FAnsiString AnsiUrl(StringCast<ANSICHAR>(UrlView.GetData(), UrlView.Len()));
 
 		if (Private::ValidateUrl(AnsiUrl, Reason) == false)
 		{
 			return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 		}
-		Impl->HostUrls.Emplace(AnsiUrl);
+		Impl->HostUrls.Emplace(MoveTemp(AnsiUrl));
 	}
-	Impl->PrimaryIndex = 0; 
+	Impl->PrimaryIndex = 0;
 
-	return FOnDemandHostGroup(MoveTemp(Impl)); 
+	return FOnDemandHostGroup(MoveTemp(Impl));
 }
 
 } //namespace UE::IoStore

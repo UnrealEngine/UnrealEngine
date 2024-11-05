@@ -333,6 +333,7 @@ private:
 								FStringView TocPath,
 								FOnDemandToc& Toc,
 								FOnDemandHostGroup HostGroup,
+								const TArray<FString>& ExistingContainers,
 								TArray<FSharedOnDemandContainer>& Out);
 
 	FSharedInstallCache					InstallCache;
