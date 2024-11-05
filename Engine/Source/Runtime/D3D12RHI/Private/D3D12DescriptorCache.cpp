@@ -159,14 +159,14 @@ void FD3D12DescriptorCache::OpenCommandList()
 		LocalSamplerHeap.OpenCommandList();
 	}
 
-	if (CurrentViewHeap)
-	{
-		CurrentViewHeap->OpenCommandList();
-	}
-
 	if (!IsUsingBindlessSamplers())
 	{
 		SwitchToGlobalSamplerHeap();
+	}
+
+	if (CurrentViewHeap)
+	{
+		CurrentViewHeap->OpenCommandList();
 	}
 
 	// Make sure the heaps are set
