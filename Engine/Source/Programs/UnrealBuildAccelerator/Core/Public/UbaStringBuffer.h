@@ -63,8 +63,8 @@ namespace uba
 		StringBufferBase& MakeLower();
 
 		bool Parse(u64& out);
-		bool Parse(u32& out);
-		bool Parse(u16& out);
+		bool Parse(u32& out, u64 offset = 0);
+		bool Parse(u16& out, u64 offset = 0);
 		bool Parse(float& out);
 		u32 Parse(char* out, u64 outCapacity); // Note, return value contains length + null termination.. zero if failed
 
