@@ -27,7 +27,8 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Linux"
-			]
+			],
+			"TargetDenyList":  [ "Server" ]
 		}
 	],
 	"Plugins": [
