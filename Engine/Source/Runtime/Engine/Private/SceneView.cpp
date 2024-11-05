@@ -1661,6 +1661,9 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(LocalExposureDetailStrength);
 		LERP_PP(LocalExposureBlurredLuminanceBlend);
 		LERP_PP(LocalExposureBlurredLuminanceKernelSizePercent);
+		SET_PP(LocalExposureUseSoftThresholds);
+		LERP_PP(LocalExposureHighlightThresholdSmoothness);
+		LERP_PP(LocalExposureShadowThresholdSmoothness);
 		LERP_PP(LocalExposureMiddleGreyBias);
 		LERP_PP(LensFlareIntensity);
 		LERP_PP(LensFlareTint);

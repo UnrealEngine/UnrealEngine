@@ -94,14 +94,42 @@ float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition
 		{
 			if (BaseCentered - LocalExposure_HighlightThreshold > 0)
 			{
-				OutValue = lerp(OutValue, float3(0,1,0), DiagonalStripesPattern(SvPosition.xy, 32.0f));
+				float ThresholdFade = 1.0f;
+
+				if (LocalExposure_bUseSoftThreshold)
+				{
+					if (LocalExposure_bSoftThresholdUseSmoothStep)
+					{
+						ThresholdFade = smoothstep(LocalExposure_HighlightThreshold, LocalExposure_HighlightThreshold + 1.0f / (1.0f - LocalExposure_HighlightThresholdSmoothness), BaseCentered);
+					}
+					else
+					{
+						ThresholdFade = saturate((BaseCentered - LocalExposure_HighlightThreshold) * (1.0f - LocalExposure_HighlightThresholdSmoothness));
+					}
+				}
+
+				OutValue = lerp(OutValue, float3(0,1,0), ThresholdFade * DiagonalStripesPattern(SvPosition.xy, 32.0f));
 			}
 		}
 		else
 		{
 			if (BaseCentered + LocalExposure_ShadowThreshold < 0)
 			{
-				OutValue = lerp(OutValue, float3(1,0,0), DiagonalStripesPattern(SvPosition.xy, 32.0f));
+				float ThresholdFade = 1.0f;
+
+				if (LocalExposure_bUseSoftThreshold)
+				{
+					if (LocalExposure_bSoftThresholdUseSmoothStep)
+					{
+						ThresholdFade = smoothstep(LocalExposure_ShadowThreshold, LocalExposure_ShadowThreshold + 1.0f / (1.0f - LocalExposure_ShadowThresholdSmoothness), abs(BaseCentered));
+					}
+					else
+					{
+						ThresholdFade = saturate((abs(BaseCentered) - LocalExposure_ShadowThreshold) * (1.0f - LocalExposure_ShadowThresholdSmoothness));
+					}
+				}
+
+				OutValue = lerp(OutValue, float3(1,0,0), ThresholdFade * DiagonalStripesPattern(SvPosition.xy, 32.0f));
 			}
 		}
 	}

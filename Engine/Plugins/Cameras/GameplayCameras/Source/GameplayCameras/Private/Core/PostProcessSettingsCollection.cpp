@@ -128,6 +128,9 @@ void FPostProcessSettingsCollection::OverrideChanged(const FPostProcessSettings&
 		UE_SET_PP(LocalExposureDetailStrength);
 		UE_SET_PP(LocalExposureBlurredLuminanceBlend);
 		UE_SET_PP(LocalExposureBlurredLuminanceKernelSizePercent);
+		UE_SET_PP(LocalExposureUseSoftThresholds);
+		UE_SET_PP(LocalExposureHighlightThresholdSmoothness);
+		UE_SET_PP(LocalExposureShadowThresholdSmoothness);
 		UE_SET_PP(LocalExposureMiddleGreyBias);
 		UE_SET_PP(LensFlareIntensity);
 		UE_SET_PP(LensFlareTint);
@@ -431,6 +434,9 @@ void FPostProcessSettingsCollection::InternalLerpChanged(const FPostProcessSetti
 		UE_LERP_PP(LocalExposureDetailStrength);
 		UE_LERP_PP(LocalExposureBlurredLuminanceBlend);
 		UE_LERP_PP(LocalExposureBlurredLuminanceKernelSizePercent);
+		UE_SET_PP(LocalExposureUseSoftThresholds);
+		UE_LERP_PP(LocalExposureHighlightThresholdSmoothness);
+		UE_LERP_PP(LocalExposureShadowThresholdSmoothness);
 		UE_LERP_PP(LocalExposureMiddleGreyBias);
 		UE_LERP_PP(LensFlareIntensity);
 		UE_LERP_PP(LensFlareTint);

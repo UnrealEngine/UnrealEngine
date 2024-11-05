@@ -13,16 +13,10 @@
 #include "ShaderCompilerCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
-static TAutoConsoleVariable<bool> CVarLocalExposureSoftThreshold(
-	TEXT("r.LocalExposure.SoftThreshold"),
+static TAutoConsoleVariable<bool> CVarLocalExposureSoftThresholdSmoothstep(
+	TEXT("r.LocalExposure.SoftThreshold.Smoothstep"),
 	false,
-	TEXT("Whether to use soft thresholds."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarLocalExposureSoftThresholdStrength(
-	TEXT("r.LocalExposure.SoftThreshold.Strength"),
-	1.0f,
-	TEXT(""),
+	TEXT("Whether to use smoothstep when calculating soft thresholds."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarExposureFusionTargetLuminance(
@@ -272,8 +266,10 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntP
 	Parameters.BilateralGridUVScale = LocalExposureBilateralGridUVScale;
 	Parameters.HighlightThreshold = Settings.LocalExposureHighlightThreshold;
 	Parameters.ShadowThreshold = Settings.LocalExposureShadowThreshold;
-	Parameters.bUseSoftThreshold = CVarLocalExposureSoftThreshold.GetValueOnRenderThread() ? 1.0f : 0.0f;
-	Parameters.SoftThresholdStrength = CVarLocalExposureSoftThresholdStrength.GetValueOnRenderThread();
+	Parameters.bUseSoftThreshold = Settings.LocalExposureUseSoftThresholds;
+	Parameters.bSoftThresholdUseSmoothStep = CVarLocalExposureSoftThresholdSmoothstep.GetValueOnRenderThread();
+	Parameters.HighlightThresholdSmoothness = Settings.LocalExposureHighlightThresholdSmoothness;
+	Parameters.ShadowThresholdSmoothness = Settings.LocalExposureShadowThresholdSmoothness;
 	return Parameters;
 }
 
