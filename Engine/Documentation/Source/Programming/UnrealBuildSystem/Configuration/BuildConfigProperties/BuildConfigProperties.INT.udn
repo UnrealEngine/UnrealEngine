@@ -58,6 +58,14 @@ $ UndefinedIdentifierWarningLevel : Indicates what warning/error level to treat 
 
 $ SwitchUnhandledEnumeratorWarningLevel : Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
 
+$ PCHPerformanceIssueWarningLevel : Indicates what warning/error level to treat potential PCH performance issues.
+
+$ ModuleIncludePathWarningLevel : How to treat general module include path validation messages
+
+$ ModuleIncludePrivateWarningLevel : How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
+
+$ ModuleIncludeSubdirectoryWarningLevel : How to treat unnecessary module sub-directory include path validation messages
+
 $ DefaultWarningLevel : Default treatment of uncategorized warnings
 
 $ DeprecationWarningLevel : Level to report deprecation warnings as errors
@@ -105,14 +113,6 @@ $ bValidateFormatStrings : Emits compilation errors for incorrect UE_LOG format 
 $ bWarningsAsErrors : Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
 
 $ bUndefinedIdentifierErrors : Forces the use of undefined identifiers in conditional expressions to be treated as errors.
-
-$ PCHPerformanceIssueWarningLevel : Indicates what warning/error level to treat potential PCH performance issues.
-
-$ ModuleIncludePathWarningLevel : How to treat general module include path validation messages
-
-$ ModuleIncludePrivateWarningLevel : How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
-
-$ ModuleIncludeSubdirectoryWarningLevel : How to treat unnecessary module sub-directory include path validation messages
 
 $ bRetainFramePointers : Forces frame pointers to be retained this is usually required when you want reliable callstacks e.g. mallocframeprofiler
 
