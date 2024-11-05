@@ -14,3 +14,8 @@ TConstArrayView<FSupportsStructNetSerializerConfig> UReplicationStateDescriptorC
 {
 	return MakeArrayView(SupportsStructNetSerializerList);
 }
+
+TConstArrayView<FReplicationStateDescriptorClassPushModelConfig> UReplicationStateDescriptorConfig::GetEnsureFullyPushModelClassNames() const
+{
+	return MakeArrayView(EnsureFullyPushModelClassNames);
+}

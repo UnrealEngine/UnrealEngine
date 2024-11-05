@@ -7,6 +7,16 @@
 #include "ReplicationStateDescriptorConfig.generated.h"
 
 USTRUCT()
+struct FReplicationStateDescriptorClassPushModelConfig
+{
+	GENERATED_BODY()
+	
+	/** Short class name, e.g. PlayerController. */
+	UPROPERTY()
+	FName ClassName;
+};
+
+USTRUCT()
 struct FSupportsStructNetSerializerConfig
 {
 	GENERATED_BODY()
@@ -27,6 +37,10 @@ class UReplicationStateDescriptorConfig : public UObject
 
 public:
 	IRISCORE_API TConstArrayView<FSupportsStructNetSerializerConfig> GetSupportsStructNetSerializerList() const;
+	
+	IRISCORE_API TConstArrayView<FReplicationStateDescriptorClassPushModelConfig> GetEnsureFullyPushModelClassNames() const;
+
+	inline bool EnsureAllClassesAreFullyPushModel() const;
 
 protected:
 	UReplicationStateDescriptorConfig();
@@ -37,4 +51,17 @@ private:
 	 */
 	UPROPERTY(Config)
 	TArray<FSupportsStructNetSerializerConfig> SupportsStructNetSerializerList;
+
+	/** Which classes should ensure they are fully push model. */
+	UPROPERTY(Config)
+	TArray<FReplicationStateDescriptorClassPushModelConfig> EnsureFullyPushModelClassNames;
+
+	/** If you want to be alerted of all classes not being fully push model. */
+	UPROPERTY(Config)
+	bool bEnsureAllClassesAreFullyPushModel = false;
 };
+
+bool UReplicationStateDescriptorConfig::EnsureAllClassesAreFullyPushModel() const
+{
+	return bEnsureAllClassesAreFullyPushModel;
+}

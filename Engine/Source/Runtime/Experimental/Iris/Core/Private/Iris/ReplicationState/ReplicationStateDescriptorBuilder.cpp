@@ -2,6 +2,7 @@
 
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "CoreTypes.h"
+#include "Containers/Set.h"
 #include "Iris/Core/BitTwiddling.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
@@ -194,9 +195,12 @@ public:
 	static EMemberPropertyTraits GetHasObjectReferenceTraits(const FNetSerializer* NetSerializer);
 	static void GetIrisPropertyTraits(FMemberProperty& OutMemberProperty, const FProperty* Property, const TArray<FLifetimeProperty>* LifeTimeProperties, UClass* ObjectClass);
 
+	static bool ShouldValidateIsFullyPushModel(const UClass* Class);
+
 public:
 	enum class EDescriptorType : unsigned
 	{
+		Invalid,
 		Class,
 		Struct,
 		Function,
@@ -211,9 +215,10 @@ public:
 		const uint8* DefaultStateSourceData = nullptr;
 		// When building default state we need the ReplicationSystem in order to capture exports.
 		UReplicationSystem* ReplicationSystem = nullptr;
-		EDescriptorType DescriptorType;
-		uint32 bIsInitState : 1;
-		uint32 bAllMembersAreReplicated : 1;
+		EDescriptorType DescriptorType = EDescriptorType::Invalid;
+		bool bIsInitState = false;
+		bool bAllMembersAreReplicated = false;
+		bool bShouldValidateIsFullyPushModel = false;
 	};
 
 	void AddMemberProperty(const FMemberProperty& Info) { Members.Add(Info); }
@@ -365,6 +370,7 @@ private:
 	TRefCountPtr<const FReplicationStateDescriptor> CreateDescriptorForProperty(const FString& DescriptorName, const FProperty* Property, const FReplicationStateDescriptorBuilder::FParameters& Parameters) const;
 
 	static bool ValidateStructPropertyDescriptor(const FMemberProperty& MemberProperty, const FReplicationStateDescriptor* Descriptor);
+	void ValidateIsFullyPushModelClassDescriptor(const FBuilderContext& Context, const FReplicationStateDescriptor* Descriptor);
 
 	// Helpers
 	static void GetPropertyPathName(const FProperty* Property, FString& PathName);
@@ -373,7 +379,11 @@ private:
 	TArray<FMemberProperty> Members;
 	TArray<FMemberFunction> Functions;
 	FStructInfo StructInfo;
+
+	static TSet<FName> UniqueClassNames;
 };
+
+TSet<FName> FPropertyReplicationStateDescriptorBuilder::UniqueClassNames;
 
 TRefCountPtr<const FReplicationStateDescriptor> FPropertyReplicationStateDescriptorBuilder::GetDescriptorForStructProperty(const FMemberProperty& MemberProperty, FReplicationStateDescriptorRegistry* DescriptorRegistry) const
 {
@@ -450,6 +460,76 @@ bool FPropertyReplicationStateDescriptorBuilder::ValidateStructPropertyDescripto
 	}
 
 	return true;
+}
+
+bool FPropertyReplicationStateDescriptorBuilder::ShouldValidateIsFullyPushModel(const UClass* Class)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	// If we have processed this class before there's no need to verify it's push basedness again.
+	bool bAlreadyInSet = false;
+	UniqueClassNames.Emplace(Class->GetFName(), &bAlreadyInSet);
+	if (bAlreadyInSet)
+	{
+		return false;
+	}
+
+	const UReplicationStateDescriptorConfig* ReplicationStateDescriptorConfig = GetDefault<UReplicationStateDescriptorConfig>();
+	if (ReplicationStateDescriptorConfig->EnsureAllClassesAreFullyPushModel())
+	{
+		return true;
+	}
+
+	if (const FReplicationStateDescriptorClassPushModelConfig* ClassConfig = ReplicationStateDescriptorConfig->GetEnsureFullyPushModelClassNames().FindByPredicate([ClassName = Class->GetFName()](const FReplicationStateDescriptorClassPushModelConfig& ClassConfig) { return ClassConfig.ClassName == ClassName; }))
+	{
+		return true;
+	}
+
+ 	return false;
+#endif
+}
+
+void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDescriptor(const FBuilderContext& Context, const FReplicationStateDescriptor* Descriptor)
+{
+	if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasPushBasedDirtiness))
+	{
+		return;
+	}
+
+	// A class and its descriptors is expected to be validated at most once. We want to report all of the failing descriptors because the user has explicitly requested us to.
+	ensureAlwaysMsgf(false, TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. This prevents the class from being fully push based. See log for additional details."), ToCStr(Descriptor->DebugName), (Context.BuildParams.PathName ? Context.BuildParams.PathName->ToString() : TEXT("UNKNOWN")));
+
+	// Try to figure out the cause of the lack of push based trait
+	if (!Members.IsEmpty())
+	{
+		TStringBuilder<2048> Message;
+		Message.Appendf(TEXT("Members of ReplicationStateDescriptor %s lacking HasPushBasedDirtiness trait:\n"), ToCStr(Descriptor->DebugName));
+		for (const FMemberProperty& Member : Members)
+		{
+			if (!EnumHasAnyFlags(Member.Traits, EMemberPropertyTraits::HasPushBasedDirtiness))
+			{
+				if (Member.Property)
+				{
+					Message.Appendf(TEXT("Member property name: %s\n"), ToCStr(Member.Property->GetName()));
+				}
+				else if (const FReplicationStateMemberDebugDescriptor* DebugDescriptor = Descriptor->MemberDebugDescriptors)
+				{
+					const SIZE_T MemberIndex = &Member - Members.GetData();
+					Message.Appendf(TEXT("Member debug name: %s\n"), ToCStr(DebugDescriptor[MemberIndex].DebugName));
+				}
+				else
+				{
+					Message.Appendf(TEXT("Member index: %u\n"), unsigned(&Member - Members.GetData()));
+				}
+			}
+		}
+		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("%s"), Message.ToString());
+	}
+	else
+	{
+		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. No additional info."), ToCStr(Descriptor->DebugName), Context.BuildParams.PathName ? Context.BuildParams.PathName->ToString() : TEXT(""));
+	}
 }
 
 
@@ -1835,6 +1915,11 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 			}
 		}
 
+		if (Context.BuildParams.bShouldValidateIsFullyPushModel)
+		{
+			ValidateIsFullyPushModelClassDescriptor(Context, Descriptor);
+		}
+
 		return TRefCountPtr<const FReplicationStateDescriptor>(Descriptor);
 	}
 	else
@@ -2843,6 +2928,8 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 	// For-loop with CurrentClass initialized to InObjectClass causes static analysis warnings.
 	CA_ASSUME(InObjectClass != nullptr);
 
+	const bool bShouldValidateIsFullyPushModel = FPropertyReplicationStateDescriptorBuilder::ShouldValidateIsFullyPushModel(InObjectClass);
+
 	// Build state descriptors
 	FLazyGetPathNameHelper LazyPathName;
 
@@ -2859,6 +2946,8 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 			BuildParameters.bIsInitState = (BuilderTypeIndex == InitPropertyReplicationStateBuilderIndex);
 			// We set this to false for the time being for all replication states
 			BuildParameters.bAllMembersAreReplicated = false;
+			BuildParameters.bShouldValidateIsFullyPushModel = bShouldValidateIsFullyPushModel;
+
 			TRefCountPtr<const FReplicationStateDescriptor> Descriptor = Builders[BuilderTypeIndex].Build(InObjectClass->GetName() + InternalPropertyReplicationStateTypes[BuilderTypeIndex].NamePostFix, Parameters.DescriptorRegistry, BuildParameters);
 			CreatedDescriptors.Add(Descriptor);
 		}
