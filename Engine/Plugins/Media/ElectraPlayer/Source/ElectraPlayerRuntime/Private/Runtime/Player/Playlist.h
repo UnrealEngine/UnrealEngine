@@ -11,8 +11,7 @@ namespace Electra
 		enum class EListType
 		{
 			Main,
-			Variant,
-			Master = Main
+			Variant
 		};
 
 		static const TCHAR* const GetPlaylistTypeString(EListType InListType)

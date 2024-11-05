@@ -185,7 +185,7 @@ private:
 		enum class EType
 		{
 			OpenSource,
-			ReceivedMasterPlaylist,
+			ReceivedMainPlaylist,
 			ReceivedPlaylists,
 			TracksChanged,
 			PlaylistDownload,
@@ -224,9 +224,9 @@ private:
 		FPlayerMetricEvent_OpenSource(const FString& InURL) : FPlayerMetricEventBase(EType::OpenSource), URL(InURL) {}
 		FString URL;
 	};
-	struct FPlayerMetricEvent_ReceivedMasterPlaylist : public FPlayerMetricEventBase
+	struct FPlayerMetricEvent_ReceivedMainPlaylist : public FPlayerMetricEventBase
 	{
-		FPlayerMetricEvent_ReceivedMasterPlaylist(const FString& InEffectiveURL) : FPlayerMetricEventBase(EType::ReceivedMasterPlaylist), EffectiveURL(InEffectiveURL) {}
+		FPlayerMetricEvent_ReceivedMainPlaylist(const FString& InEffectiveURL) : FPlayerMetricEventBase(EType::ReceivedMainPlaylist), EffectiveURL(InEffectiveURL) {}
 		FString EffectiveURL;
 	};
 	struct FPlayerMetricEvent_PlaylistDownload : public FPlayerMetricEventBase
@@ -330,8 +330,8 @@ private:
 	// Methods from IAdaptiveStreamingPlayerMetrics
 	virtual void ReportOpenSource(const FString& URL) override
 	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_OpenSource>(URL)); }
-	virtual void ReportReceivedMasterPlaylist(const FString& EffectiveURL) override
-	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_ReceivedMasterPlaylist>(EffectiveURL)); }
+	virtual void ReportReceivedMainPlaylist(const FString& EffectiveURL) override
+	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_ReceivedMainPlaylist>(EffectiveURL)); }
 	virtual void ReportReceivedPlaylists() override
 	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::ReceivedPlaylists)); }
 	virtual void ReportTracksChanged() override
@@ -692,7 +692,7 @@ private:
 			LastError.Empty();
 			LastState = "Empty";
 			TimeAtOpen = -1.0;
-			TimeToLoadMasterPlaylist = -1.0;
+			TimeToLoadMainPlaylist = -1.0;
 			TimeToLoadStreamPlaylists = -1.0;
 			InitialBufferingDuration = -1.0;
 			InitialVideoStreamBitrate = 0;
@@ -740,7 +740,7 @@ private:
 		FString					LastError;
 		FString					LastState;		// "Empty", "Opening", "Preparing", "Buffering", "Idle", "Ready", "Playing", "Paused", "Seeking", "Rebuffering", "Ended"
 		double					TimeAtOpen;
-		double					TimeToLoadMasterPlaylist;
+		double					TimeToLoadMainPlaylist;
 		double					TimeToLoadStreamPlaylists;
 		double					InitialBufferingDuration;
 		int32					InitialVideoStreamBitrate;
@@ -819,7 +819,7 @@ private:
 
 	void HandleDeferredPlayerEvents();
 	void HandlePlayerEventOpenSource(const FString& URL);
-	void HandlePlayerEventReceivedMasterPlaylist(const FString& EffectiveURL);
+	void HandlePlayerEventReceivedMainPlaylist(const FString& EffectiveURL);
 	void HandlePlayerEventReceivedPlaylists();
 	void HandlePlayerEventTracksChanged();
 	void HandlePlayerEventPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats);

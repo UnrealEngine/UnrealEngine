@@ -468,7 +468,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 						bRequestNow = false;
 						UpdateRequested.Empty();
 						// Send a fake update message to the player to have it evaluate the media timeline again.
-						PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(FErrorDetail(), nullptr, Playlist::EListType::Master, Playlist::ELoadType::Update));
+						PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(FErrorDetail(), nullptr, Playlist::EListType::Main, Playlist::ELoadType::Update));
 					}
 				}
 				else
@@ -538,7 +538,7 @@ void FPlaylistReaderDASH::CheckForMPDUpdate()
 				}
 #endif
 				PlaylistLoadRequest->CompleteCallback.BindThreadSafeSP(AsShared(), &FPlaylistReaderDASH::ManifestUpdateDownloadCompleted);
-				
+
 				bIsMPDUpdateInProgress = true;
 				EnqueueResourceRequest(MoveTemp(PlaylistLoadRequest));
 			}
@@ -640,11 +640,11 @@ void FPlaylistReaderDASH::SetStreamInbandEventUsage(EStreamType InStreamType, bo
 {
 	switch(InStreamType)
 	{
-		case EStreamType::Video: 
-			bInbandEventByStreamType[0] = bUsesInbandDASHEvents; 
+		case EStreamType::Video:
+			bInbandEventByStreamType[0] = bUsesInbandDASHEvents;
 			break;
-		case EStreamType::Audio: 
-			bInbandEventByStreamType[1] = bUsesInbandDASHEvents; 
+		case EStreamType::Audio:
+			bInbandEventByStreamType[1] = bUsesInbandDASHEvents;
 			break;
 		default:
 			break;
@@ -808,7 +808,7 @@ void FPlaylistReaderDASH::InternalSetup()
 	// Get the minimum MPD update time limit.
 	MinTimeBetweenUpdates = PlayerSessionServices->GetOptionValue(DASH::OptionKey_MinTimeBetweenMPDUpdates).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000));
 
-	// Setup the playlist load request for the master playlist.
+	// Setup the playlist load request for the main playlist.
 	TSharedPtrTS<FMPDLoadRequestDASH> PlaylistLoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
 	PlaylistLoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::MPD;
 	FURL_RFC3986 UrlParser;
@@ -1141,7 +1141,7 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 		{
 			return;
 		}
-		
+
 		const HTTP::FConnectionInfo* ConnInfo = Request->GetConnectionInfo();
 		if (!ConnInfo)
 		{
@@ -1165,7 +1165,7 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 			}
 		}
 
-		PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(ConnInfo, Playlist::EListType::Master, Playlist::ELoadType::Initial));
+		PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(ConnInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial));
 
 		FString XML;
 		LastErrorDetail = GetXMLResponseString(XML, Request);
@@ -1316,8 +1316,8 @@ void FPlaylistReaderDASH::FinishManifestBuildingAfterTimesync(bool bGotTheTime)
 		RequestsLock.Unlock();
 	}
 
-	// Notify that the "master playlist" has been parsed, successfully or not. If we still need to resolve remote entities this is not an error!
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(!LastErrorDetail.IsTryAgain() ? LastErrorDetail : FErrorDetail(), InitialTimesync.ConnInfo.Get(), Playlist::EListType::Master, Playlist::ELoadType::Initial));
+	// Notify that the "main playlist" has been parsed, successfully or not. If we still need to resolve remote entities this is not an error!
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(!LastErrorDetail.IsTryAgain() ? LastErrorDetail : FErrorDetail(), InitialTimesync.ConnInfo.Get(), Playlist::EListType::Main, Playlist::ELoadType::Initial));
 	if (LastErrorDetail.IsOK())
 	{
 		// Notify that the "variant playlists" are ready. There are no variants in DASH, but this is the trigger that the playlists are all set up and are good to go now.
@@ -1349,7 +1349,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 		{
 			return;
 		}
-		
+
 		const HTTP::FConnectionInfo* ConnInfo = Request->GetConnectionInfo();
 		if (!ConnInfo)
 		{
@@ -1395,7 +1395,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 		}
 		else
 		{
-			PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(ConnInfo, Playlist::EListType::Master, Playlist::ELoadType::Update));
+			PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(ConnInfo, Playlist::EListType::Main, Playlist::ELoadType::Update));
 
 			FString XML;
 			LastErrorDetail = GetXMLResponseString(XML, Request);
@@ -1441,7 +1441,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 						RequestsLock.Unlock();
 					}
 
-					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(!LastErrorDetail.IsTryAgain() ? LastErrorDetail : FErrorDetail(), ConnInfo, Playlist::EListType::Master, Playlist::ELoadType::Update));
+					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(!LastErrorDetail.IsTryAgain() ? LastErrorDetail : FErrorDetail(), ConnInfo, Playlist::EListType::Main, Playlist::ELoadType::Update));
 					if (LastErrorDetail.IsOK())
 					{
 					}

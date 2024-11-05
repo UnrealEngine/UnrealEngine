@@ -94,7 +94,7 @@ private:
 	void LogMessage(IInfoLog::ELevel Level, const FString& Message);
 
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
-	FString MasterPlaylistURL;
+	FString MainPlaylistURL;
 	FString URLFragment;
 	FMediaEvent WorkerThreadQuitSignal;
 	bool bIsWorkerThreadStarted = false;
@@ -144,7 +144,7 @@ FPlaylistReaderMP4::~FPlaylistReaderMP4()
 
 FString FPlaylistReaderMP4::GetURL() const
 {
-	return MasterPlaylistURL;
+	return MainPlaylistURL;
 }
 
 TSharedPtrTS<IManifest> FPlaylistReaderMP4::GetManifest()
@@ -213,7 +213,7 @@ void FPlaylistReaderMP4::LoadAndParse(const FString& URL)
 {
 	FURL_RFC3986 UrlParser;
 	UrlParser.Parse(URL);
-	MasterPlaylistURL = UrlParser.Get(true, false);
+	MainPlaylistURL = UrlParser.Get(true, false);
 	URLFragment = UrlParser.GetFragment();
 
 	StartWorkerThread();
@@ -232,7 +232,7 @@ void FPlaylistReaderMP4::WorkerThread()
 	const TArray<uint32> FirstBoxes { UtilsMP4::Make4CC('f','t','y','p'), UtilsMP4::Make4CC('s','t','y','p'), UtilsMP4::Make4CC('s','i','d','x'), UtilsMP4::Make4CC('f','r','e','e'), UtilsMP4::Make4CC('s','k','i','p') };
 	UtilsMP4::FMP4RootBoxLocator BoxLocator;
 	TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> BoxInfos;
-	bool bGotBoxes = BoxLocator.LocateRootBoxes(BoxInfos, PlayerSessionServices->GetHTTPManager(), MasterPlaylistURL, FirstBoxes, StopAfterBoxes, ReadBoxes, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
+	bool bGotBoxes = BoxLocator.LocateRootBoxes(BoxInfos, PlayerSessionServices->GetHTTPManager(), MainPlaylistURL, FirstBoxes, StopAfterBoxes, ReadBoxes, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
 	{
 		return bAbort;
 	}));
@@ -243,10 +243,10 @@ void FPlaylistReaderMP4::WorkerThread()
 		PostError(BoxLocator.GetErrorMessage(), ERRCODE_MP4_INVALID_FILE, UEMEDIA_ERROR_FORMAT_ERROR);
 	}
 
-	// Notify the download of the "master playlist". This indicates the download only, not the parsing thereof.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(&ConnectionInfo, Playlist::EListType::Master, Playlist::ELoadType::Initial));
-	// Notify that the "master playlist" has been parsed, successfully or not.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Master, Playlist::ELoadType::Initial));
+	// Notify the download of the "main playlist". This indicates the download only, not the parsing thereof.
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(&ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial));
+	// Notify that the "main playlist" has been parsed, successfully or not.
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial));
 	// Failed to get the boxes but was not aborted?
 	if (!bAbort && (!bGotBoxes || bHasErrored))
 	{
@@ -290,7 +290,7 @@ void FPlaylistReaderMP4::WorkerThread()
 					FURL_RFC3986::GetQueryParams(URLFragmentComponents, URLFragment, false);	// The fragment is already URL escaped, so no need to do it again.
 					Manifest->SetURLFragmentComponents(MoveTemp(URLFragmentComponents));
 
-					LastErrorDetail = Manifest->Build(MP4Parser, MasterPlaylistURL, ConnectionInfo);
+					LastErrorDetail = Manifest->Build(MP4Parser, MainPlaylistURL, ConnectionInfo);
 
 					// Notify that the "variant playlists" are ready. There are no variants in an mp4, but this is the trigger that the playlists are all set up and are good to go now.
 					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Variant, Playlist::ELoadType::Initial));

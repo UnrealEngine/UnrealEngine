@@ -97,7 +97,7 @@ namespace Metrics
 	{
 		FPlaylistDownloadStats()
 		{
-			ListType	   = Playlist::EListType::Master;
+			ListType	   = Playlist::EListType::Main;
 			LoadType	   = Playlist::ELoadType::Initial;
 			HTTPStatusCode = 0;
 			RetryNumber    = 0;
@@ -261,9 +261,9 @@ public:
 	virtual void ReportOpenSource(const FString& URL) = 0;
 
 	/**
-	 * Called when the source's master playlist has beed loaded successfully.
+	 * Called when the source's main playlist has beed loaded successfully.
 	 */
-	virtual void ReportReceivedMasterPlaylist(const FString& EffectiveURL) = 0;
+	virtual void ReportReceivedMainPlaylist(const FString& EffectiveURL) = 0;
 
 	/**
 	 * Called when the dependent child playlists have been loaded successfully.

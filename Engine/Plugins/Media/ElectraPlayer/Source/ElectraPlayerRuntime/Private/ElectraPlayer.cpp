@@ -1911,10 +1911,10 @@ void FElectraPlayer::HandleDeferredPlayerEvents()
 				HandlePlayerEventOpenSource(Ev->URL);
 				break;
 			}
-			case FPlayerMetricEventBase::EType::ReceivedMasterPlaylist:
+			case FPlayerMetricEventBase::EType::ReceivedMainPlaylist:
 			{
-				FPlayerMetricEvent_ReceivedMasterPlaylist* Ev = static_cast<FPlayerMetricEvent_ReceivedMasterPlaylist*>(Event.Get());
-				HandlePlayerEventReceivedMasterPlaylist(Ev->EffectiveURL);
+				FPlayerMetricEvent_ReceivedMainPlaylist* Ev = static_cast<FPlayerMetricEvent_ReceivedMainPlaylist*>(Event.Get());
+				HandlePlayerEventReceivedMainPlaylist(Ev->EffectiveURL);
 				break;
 			}
 			case FPlayerMetricEventBase::EType::ReceivedPlaylists:
@@ -2106,15 +2106,15 @@ void FElectraPlayer::HandlePlayerEventOpenSource(const FString& URL)
 	}
 }
 
-void FElectraPlayer::HandlePlayerEventReceivedMasterPlaylist(const FString& EffectiveURL)
+void FElectraPlayer::HandlePlayerEventReceivedMainPlaylist(const FString& EffectiveURL)
 {
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Received master playlist from \"%s\""), InstanceID, *SanitizeMessage(EffectiveURL));
+	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Received main playlist from \"%s\""), InstanceID, *SanitizeMessage(EffectiveURL));
 
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
-	Statistics.AddMessageToHistory(TEXT("Got master playlist"));
-	// Note the time it took to get the master playlist
-	Statistics.TimeToLoadMasterPlaylist = FPlatformTime::Seconds() - Statistics.TimeAtOpen;
+	Statistics.AddMessageToHistory(TEXT("Got main playlist"));
+	// Note the time it took to get the main playlist
+	Statistics.TimeToLoadMainPlaylist = FPlatformTime::Seconds() - Statistics.TimeAtOpen;
 	Statistics.LastState = "Preparing";
 
 
@@ -3043,7 +3043,7 @@ void FElectraPlayer::LogStatistics()
 			"OS: %s\n"\
 			"GPU Adapter: %s\n"
 			"URL: %s\n"\
-			"Time after master playlist loaded: %.3fs\n"\
+			"Time after main playlist loaded: %.3fs\n"\
 			"Time after stream playlists loaded: %.3fs\n"\
 			"Time for initial buffering: %.3fs\n"\
 			"Initial video stream bitrate: %d bps\n"\
@@ -3082,7 +3082,7 @@ void FElectraPlayer::LogStatistics()
 			*FString::Printf(TEXT("%s"), *AnalyticsOSVersion),
 			*PinnedAdapterDelegate->GetVideoAdapterName().TrimStartAndEnd(),
 			*SanitizeMessage(Statistics.InitialURL),
-			Statistics.TimeToLoadMasterPlaylist,
+			Statistics.TimeToLoadMainPlaylist,
 			Statistics.TimeToLoadStreamPlaylists,
 			Statistics.InitialBufferingDuration,
 			Statistics.InitialVideoStreamBitrate,
@@ -3173,7 +3173,7 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("MessageHistory"), MessageHistory));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("LastError"), Statistics.LastError));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("FinalVideoResolution"), FString::Printf(TEXT("%d*%d"), Statistics.CurrentlyActiveResolutionWidth, Statistics.CurrentlyActiveResolutionHeight)));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToMasterPlaylist"), Statistics.TimeToLoadMasterPlaylist));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToMasterPlaylist"), Statistics.TimeToLoadMainPlaylist));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToPlaylists"), Statistics.TimeToLoadStreamPlaylists));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("InitialAvgBufferingBandwidth"), Statistics.InitialBufferingBandwidth.GetAverageBandwidth()));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("InitialAvgBufferingLatency"), Statistics.InitialBufferingBandwidth.GetAverageLatency()));

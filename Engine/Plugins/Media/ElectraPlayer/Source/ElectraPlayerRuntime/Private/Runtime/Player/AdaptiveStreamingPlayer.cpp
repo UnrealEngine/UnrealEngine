@@ -396,8 +396,8 @@ void FAdaptiveStreamingPlayer::FireSyncEvent(TSharedPtrTS<FMetricEvent> Event)
 			case FMetricEvent::EType::OpenSource:
 				Listeners[i]->ReportOpenSource(Event->Param.URL);
 				break;
-			case FMetricEvent::EType::ReceivedMasterPlaylist:
-				Listeners[i]->ReportReceivedMasterPlaylist(Event->Param.URL);
+			case FMetricEvent::EType::ReceivedMainPlaylist:
+				Listeners[i]->ReportReceivedMainPlaylist(Event->Param.URL);
 				break;
 			case FMetricEvent::EType::ReceivedPlaylists:
 				Listeners[i]->ReportReceivedPlaylists();
@@ -2063,7 +2063,7 @@ void FAdaptiveStreamingPlayer::HandleSessionMessage(TSharedPtrTS<IPlayerMessage>
 				{
 					if (pMsg->GetListType() == Playlist::EListType::Main && pMsg->GetLoadType() == Playlist::ELoadType::Initial)
 					{
-						DispatchEvent(FMetricEvent::ReportReceivedMasterPlaylist(pMsg->GetConnectionInfo().EffectiveURL));
+						DispatchEvent(FMetricEvent::ReportReceivedMainPlaylist(pMsg->GetConnectionInfo().EffectiveURL));
 					}
 					else if (pMsg->GetLoadType() == Playlist::ELoadType::Initial)
 					{

@@ -638,7 +638,7 @@ struct FMetricEvent
 	enum class EType
 	{
 		OpenSource,
-		ReceivedMasterPlaylist,
+		ReceivedMainPlaylist,
 		ReceivedPlaylists,
 		TracksChanged,
 		CleanStart,
@@ -737,10 +737,10 @@ struct FMetricEvent
 		Evt->Param.URL = URL;
 		return Evt;
 	}
-	static TSharedPtrTS<FMetricEvent> ReportReceivedMasterPlaylist(const FString& EffectiveURL)
+	static TSharedPtrTS<FMetricEvent> ReportReceivedMainPlaylist(const FString& EffectiveURL)
 	{
 		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
-		Evt->Type = EType::ReceivedMasterPlaylist;
+		Evt->Type = EType::ReceivedMainPlaylist;
 		Evt->Param.URL = EffectiveURL;
 		return Evt;
 	}

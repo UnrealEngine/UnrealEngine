@@ -49,7 +49,7 @@ namespace Electra
 		void ReportBufferingStart(Metrics::EBufferingReason BufferingReason) override;
 		void ReportBufferingEnd(Metrics::EBufferingReason BufferingReason) override;
 		void ReportOpenSource(const FString& URL) override {}
-		void ReportReceivedMasterPlaylist(const FString& EffectiveURL) override {}
+		void ReportReceivedMainPlaylist(const FString& EffectiveURL) override {}
 		void ReportReceivedPlaylists() override {}
 		void ReportTracksChanged() override {}
 		void ReportCleanStart() override {};

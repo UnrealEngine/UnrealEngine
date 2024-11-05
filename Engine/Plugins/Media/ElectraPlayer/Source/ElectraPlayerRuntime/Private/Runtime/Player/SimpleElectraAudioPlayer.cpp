@@ -351,7 +351,7 @@ public:
 			UE_LOG(LogSimpleElectraPlayer, Verbose, TEXT("%s: Opening"), *AssetName);
 		}
 	}
-	void ReportReceivedMasterPlaylist(const FString& InEffectiveURL) override
+	void ReportReceivedMainPlaylist(const FString& InEffectiveURL) override
 	{ }
 	void ReportReceivedPlaylists() override
 	{
