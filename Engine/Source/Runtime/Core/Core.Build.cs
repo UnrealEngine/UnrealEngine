@@ -221,12 +221,14 @@ public class Core : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
-			PrivateDependencyModuleNames.Add("VSPerfExternalProfiler");
-		}
-
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
-		{
+			// Concurrency visualizer extension for visual studio
+			PrivateDependencyModuleNames.Add("ConcurrencyVisualizer");
+			
+			// Super Luminal.
 			PrivateDependencyModuleNames.Add("SuperLuminal");
+			
+			// Visual studio profiler
+			PrivateDependencyModuleNames.Add("VSPerfExternalProfiler");
 		}
 
 		if (Target.bWithDirectXMath && Target.Platform == UnrealTargetPlatform.Win64)
