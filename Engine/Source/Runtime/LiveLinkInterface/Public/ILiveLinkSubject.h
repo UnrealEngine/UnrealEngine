@@ -56,8 +56,12 @@ public:
 	/** Sets the static data for this subject as rebroadcasted */
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) = 0;
 
-	/** Apply this subject's preprocessors to a frame data. */
+	/** Apply this subject's preprocessors to frame data. */
+	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
 	virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) {};
+
+	/** Apply this subject's preprocessors to frame data. Provides static data as a const reference.*/
+	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) {};
 
 	/** Apply a remapper to a frame data. Called after preprocessing.*/
 	virtual void RemapFrame(FLiveLinkSkeletonStaticData& InOutSkeletonData, FLiveLinkAnimationFrameData& InOutFrameData) {}

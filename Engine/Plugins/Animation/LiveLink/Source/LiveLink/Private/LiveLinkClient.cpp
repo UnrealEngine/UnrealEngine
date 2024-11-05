@@ -291,14 +291,14 @@ void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 				// Make a copy of the data for use by the rebroadcaster
 				FLiveLinkFrameDataStruct FrameDataCopy;
 				FrameDataCopy.InitializeWith(InFrameData);
-
+				
+				FLiveLinkStaticDataStruct StaticDataCopy;
+				StaticDataCopy.InitializeWith(InSubject->GetStaticData());
+				
 				if (bPreProcessRebroadcastFrames)
 				{
-					InSubject->PreprocessFrame(FrameDataCopy);
+					InSubject->PreprocessFrame(StaticDataCopy, FrameDataCopy);
 				}
-
-				FLiveLinkStaticDataStruct StaticDataCopy;
-	            StaticDataCopy.InitializeWith(InSubject->GetStaticData());
 
 				TSubclassOf<ULiveLinkRole> SubjectRole = InSubject->GetRole();
 

@@ -77,7 +77,11 @@ public:
 	virtual bool IsRebroadcasted() const override { return bRebroadcastSubject; }
 	virtual bool HasStaticDataBeenRebroadcasted() const override { return bRebroadcastStaticDataSent; }
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bRebroadcastStaticDataSent = bInSent; }
+
+	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
 	virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
+	
+	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct &InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }

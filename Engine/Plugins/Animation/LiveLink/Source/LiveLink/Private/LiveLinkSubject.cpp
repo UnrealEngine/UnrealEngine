@@ -431,20 +431,20 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 		break;
 	}
 
-	//Make sure frame should be inserted. 
-	if(FrameIndex >= 0)
+	// Make sure frame should be inserted. 
+	if (FrameIndex >= 0)
 	{
 		for (ULiveLinkFramePreProcessor::FWorkerSharedPtr PreProcessor : FramePreProcessors)
 		{
-			PreProcessor->PreProcessFrame(InFrameData);
+			PreProcessor->PreProcessFrame(GetStaticData(), InFrameData);
 		}
 
-		//Assign identifier to incoming frame and insert it where it belongs
+		// Assign identifier to incoming frame and insert it where it belongs
 		const FLiveLinkFrameIdentifier ThisFrameIdentifier = NextIdentifier++;
 		ReceivedOrderedFrames.Enqueue(ThisFrameIdentifier);
 		InFrameData.GetBaseData()->FrameId = ThisFrameIdentifier;
 		
-		//Extra verbose logging about new frame being added
+		// Extra verbose logging about new frame being added
 		const FTimecode FrameTC = FTimecode::FromFrameNumber(InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), InFrameData.GetBaseData()->MetaData.SceneTime.Rate);
 		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' adding frame ID %d at index %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), ThisFrameIdentifier, FrameIndex, *FrameTC.ToString(), InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), InFrameData.GetBaseData()->WorldTime.GetSourceTime(), InFrameData.GetBaseData()->WorldTime.GetOffset(), InFrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 		
@@ -469,6 +469,14 @@ void FLiveLinkSubject::PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData)
 	for (ULiveLinkFramePreProcessor::FWorkerSharedPtr PreProcessor : FramePreProcessors)
 	{
 		PreProcessor->PreProcessFrame(InOutFrameData);
+	}
+}
+
+void FLiveLinkSubject::PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData)
+{
+	for (ULiveLinkFramePreProcessor::FWorkerSharedPtr PreProcessor : FramePreProcessors)
+	{
+		PreProcessor->PreProcessFrame(InStaticData, InOutFrameData);
 	}
 }
 
