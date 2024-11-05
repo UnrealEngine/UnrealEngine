@@ -177,7 +177,7 @@ namespace HordeServer.Ddc
 			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			IHashedBlobRef blobRef;
-			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())
+			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter(cancellationToken: cancellationToken))
 			{
 				int contentLength = (int)content.Length;
 				Memory<byte> memory = writer.GetMemory(contentLength).Slice(0, contentLength);

@@ -337,7 +337,7 @@ namespace HordeServer.Tools
 			IStorageNamespace client = _storageService.GetNamespace(toolConfig.NamespaceId);
 
 			IHashedBlobRef<DirectoryNode> nodeRef;
-			await using (IBlobWriter writer = client.CreateBlobWriter($"{tool.Id}/{deploymentId}"))
+			await using (IBlobWriter writer = client.CreateBlobWriter($"{tool.Id}/{deploymentId}", cancellationToken: cancellationToken))
 			{
 				DirectoryNode directoryNode = new DirectoryNode();
 				await directoryNode.CopyFromZipStreamAsync(stream, writer, new ChunkingOptions(), cancellationToken: cancellationToken);

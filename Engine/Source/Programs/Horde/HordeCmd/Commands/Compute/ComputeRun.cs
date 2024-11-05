@@ -159,7 +159,7 @@ namespace Horde.Commands.Compute
 
 		static async Task<BlobLocator> CreateSandboxAsync(FileReference taskFile, IStorageNamespace storage, CancellationToken cancellationToken)
 		{
-			await using IBlobWriter writer = storage.CreateBlobWriter();
+			await using IBlobWriter writer = storage.CreateBlobWriter(cancellationToken: cancellationToken);
 
 			IHashedBlobRef<DirectoryNode> sandbox = await writer.WriteFilesAsync(taskFile.Directory, cancellationToken: cancellationToken);
 			await writer.FlushAsync(cancellationToken);
