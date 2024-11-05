@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"Engine",
 					"DataflowCore",
-					"Chaos"
+					"Chaos",
+					"ImageCore"
 				}
 			);
 		}

@@ -5,6 +5,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
+#include "Dataflow/DataflowTextureAssetNodes.h"
 
 /**
  * The public interface to this module
@@ -15,7 +16,11 @@ public:
 
 	// IModuleInterface interface
 
-	virtual void StartupModule() override { }
+	virtual void StartupModule() override
+	{
+		UE::Dataflow::RegisterTextureAssetNodes();
+	}
+
 	virtual void ShutdownModule() override { }
 
 	virtual bool SupportsDynamicReloading() override

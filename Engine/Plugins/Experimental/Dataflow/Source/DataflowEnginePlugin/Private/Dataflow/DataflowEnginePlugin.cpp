@@ -29,6 +29,7 @@ IMPLEMENT_MODULE( FDataflowEnginePlugin, DataflowEnginePlugin)
 void FDataflowEnginePlugin::StartupModule()
 {
 	UE::Dataflow::ContextCachingCallbacks();
+	FModuleManager::Get().LoadModule("DataflowEngine");
 	FModuleManager::Get().LoadModule("DataflowSimulation");
 }
 
