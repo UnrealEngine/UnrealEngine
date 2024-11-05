@@ -26,6 +26,8 @@ struct WATER_API FWaterCustomVersion
 		FixupUnserializedGerstnerWaves,
 		// Move responsability of updating the Water MPC params to WaterMesh
 		MoveWaterMPCParamsToWaterMesh,
+		// Moved where the default water info material is assigned to prevent blocking async load thread
+		DefaultWaterInfoMaterialAssignmentMoved,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

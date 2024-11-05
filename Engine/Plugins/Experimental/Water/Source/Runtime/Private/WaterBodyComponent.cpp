@@ -47,6 +47,7 @@
 #include "WaterBodyMeshBuilder.h"
 #include "MeshDescription.h"
 #include "Algo/RemoveIf.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "Water"
@@ -113,8 +114,6 @@ UWaterBodyComponent::UWaterBodyComponent(const FObjectInitializer& ObjectInitial
 
 	bFillCollisionUnderneathForNavmesh = false;
 	bCanEverAffectNavigation = false;
-
-	WaterInfoMaterial = GetDefault<UWaterRuntimeSettings>()->GetDefaultWaterInfoMaterial();
 
 #if WITH_EDITORONLY_DATA
 	// Maintain the old default values for deprecated members so delta serialization is still correct when we deprecate them in PostLoad
@@ -280,6 +279,15 @@ void UWaterBodyComponent::SetWaterMaterial(UMaterialInterface* InMaterial)
 	if (WaterMaterial != InMaterial)
 	{
 		WaterMaterial = InMaterial;
+		UpdateMaterialInstances();
+	}
+}
+
+void UWaterBodyComponent::SetWaterInfoMaterial(UMaterialInterface* InMaterial)
+{
+	if (WaterInfoMaterial != InMaterial)
+	{
+		WaterInfoMaterial = InMaterial;
 		UpdateMaterialInstances();
 	}
 }
@@ -1772,6 +1780,17 @@ void UWaterBodyComponent::PostLoad()
 			{
 				WaterEditorServices->TryMarkPackageAsModified(GetPackage());
 			}
+		}
+	}
+
+	if (GetLinkerCustomVersion(FWaterCustomVersion::GUID) < FWaterCustomVersion::DefaultWaterInfoMaterialAssignmentMoved)
+	{
+		// the defaults before this version no longer carry the default provided WaterInfoMaterial from their constructor
+		// so we can detect old data that hasn't been overriden by users by checking if the WaterInfoMaterial is null. 
+		// If a user _had_ overriden the material, it would have been set in ::Serialize.
+		if (WaterInfoMaterial == nullptr)
+		{
+			WaterInfoMaterial = GetDefault<UWaterRuntimeSettings>()->GetDefaultWaterInfoMaterial();
 		}
 	}
 #endif // WITH_EDITOR

@@ -10,6 +10,7 @@
 #include "WaterBodyRiverComponent.h"
 #include "WaterSplineComponent.h"
 #include "WaterZoneActor.h"
+#include "WaterRuntimeSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterBodyActorFactory)
 
@@ -44,6 +45,8 @@ void UWaterBodyActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		WaterBodyComponent->SetWaterStaticMeshMaterial(WaterBodyDefaults->GetWaterStaticMeshMaterial());
 		WaterBodyComponent->SetHLODMaterial(WaterBodyDefaults->GetWaterHLODMaterial());
 		WaterBodyComponent->SetUnderwaterPostProcessMaterial(WaterBodyDefaults->GetUnderwaterPostProcessMaterial());
+
+		WaterBodyComponent->SetWaterInfoMaterial(GetDefault<UWaterRuntimeSettings>()->GetDefaultWaterInfoMaterial());
 
 		UWaterSplineComponent* WaterSpline = WaterBodyComponent->GetWaterSpline();
 		if (ShouldOverrideWaterSplineDefaults(WaterSpline))

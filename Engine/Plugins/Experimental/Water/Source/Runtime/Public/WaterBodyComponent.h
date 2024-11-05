@@ -235,6 +235,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Rendering)
 	void SetWaterMaterial(UMaterialInterface* InMaterial);
 
+	/** Sets the material used to draw the Water Info Texture for this water body */
+	UFUNCTION(BlueprintCallable, Category = Rendering)
+	void SetWaterInfoMaterial(UMaterialInterface* InMaterial);
+
 	/** Sets water static mesh material */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
 	void SetWaterStaticMeshMaterial(UMaterialInterface* InMaterial);
