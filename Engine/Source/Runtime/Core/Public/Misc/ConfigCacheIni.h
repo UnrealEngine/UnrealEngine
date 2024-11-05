@@ -494,7 +494,8 @@ public:
 	{
 		// this must be an ECVF priority
 		int CVarPriority;
-		TMap<FName, FConfigSection> CVarEntriesPerBranch;
+		// tag -> branch -> cvars
+		TMap<FName, TMap<FName, FConfigSection>> CVarEntriesPerBranchPerTag;
 	};
 	
 	// input
@@ -505,7 +506,7 @@ public:
 	TMap<FName, TSet<FString>> ModifiedSectionsPerBranch;
 	TArray<FString> LoadedFiles;
 	
-	// cvars, input/output
+	// section -> tracker
 	TMap<FString, FCVarTracker> CVars;
 };
 
@@ -1103,17 +1104,20 @@ public:
 	 * Additonally, returns the FConfigFIle object that contains just the loaded sections
 	 * Can return the modified sections if the callers wants to reloadconfig on classes
 	 */
-	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker =nullptr);
+	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr);
+	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr);
+
+		UE_DEPRECATED(5.6, "Use AddDynamicLayersToHierarchy that takes a FDynamicLayerInfo list")
 	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker =nullptr);
 	
 	// Add a preloaded string as a dynamic layer (useful for hotfixing)
-	CORE_API bool AddDynamicLayerStringToHierarchy(const FString& Filename, const FString& Contents, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker =nullptr);
+	CORE_API bool AddDynamicLayerStringToHierarchy(const FString& Filename, const FString& Contents, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker=nullptr);
 	
 	/** Removes a dyanmic file from the hierarchy and recalculates the branch's IniMemoryFile
 	 * Can return the modified sections if the callers wants to reloadconfig on classes
 	 */
-	CORE_API bool RemoveDynamicLayerFromHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker =nullptr);
-	CORE_API bool RemoveDynamicLayersFromHierarchy(const TArray<FString>& Filenames, FConfigModificationTracker* ModificationTracker =nullptr);
+	CORE_API bool RemoveDynamicLayerFromHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr);
+	CORE_API bool RemoveDynamicLayersFromHierarchy(const TArray<FString>& Filenames, FConfigModificationTracker* ModificationTracker=nullptr);
 	
 	/** 
 	 * Frees up the static layer memory, which can be useful if a branch is loaded from, cached, and never used again. However,
@@ -1146,7 +1150,7 @@ public:
 private:
 	void InitFiles();
 	
-	void RemoveTagFromHierarchy(FName Tag, FConfigModificationTracker* ModificationTracker);
+	void RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker);
 	
 	friend class FConfigCacheIni;
 	
@@ -1886,7 +1890,9 @@ public:
 	static CORE_API void RegisterPlugin(FName PluginName, const FString& PluginDir, const TArray<FString>& ChildPluginDirs, DynamicLayerPriority Priority, bool bIncludePluginNameInBranchName);
 
 	static CORE_API void AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
+	static CORE_API void AddMultiplePluginsToAllBranches(const TArray<FName>& PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker=nullptr);
+	static CORE_API void RemoveMultipleTagsFromAllBranches(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker=nullptr);
 
 	/**
 	* Initializes configs and plugins for every supported platform on worker threads. This function can be
@@ -1902,11 +1908,10 @@ private:
 
 	/** Serialize a bootstrapping state into or from an archive */
 	CORE_API void SerializeStateForBootstrap_Impl(FArchive& Ar);
-	
-	void DumpFile(FOutputDevice& Ar, const FString& Filename, const FConfigFile& File);
 
-	void AddPluginToBranches(FName PluginName, FConfigModificationTracker* ModificationTracker);
-	void RemoveTagFromBranches(FName Tag, FConfigModificationTracker* ModificationTracker);
+
+	void AddPluginsToBranches(const TArray<FName>& PluginNames, FConfigModificationTracker* ModificationTracker);
+	void RemoveTagsFromBranches(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker);
 
 	/** Does this ConfigBranch IniName appear in our disallowed removal list **/
 	bool IsConfigBranchNameInNeverUnloadList(const FName& ConfigBranchName);
@@ -1944,7 +1949,13 @@ private:
 	static TMap<FName, FPluginInfo*> RegisteredPlugins;
 	TArray<FName> PendingModificationPlugins;
 	static FTransactionallySafeCriticalSection RegisteredPluginsLock;
-	
+
+	// a cache discovered at staging time and loaded from BinaryConfig.ini
+	TSet<FString>* StagedGlobalConfigCache = nullptr;
+	TMap<FName, TSet<FString>> StagedPluginConfigCache;
+	friend bool MakeBinaryConfig(const TCHAR* CmdLine);// @todo remove this and move the code that fills this out, maybe
+
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	static TMap<FName, FConfigCacheIni*> ConfigForPlatform;
 	static FCriticalSection ConfigForPlatformLock;

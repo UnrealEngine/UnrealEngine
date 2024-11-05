@@ -588,7 +588,8 @@ public:
 	 * @param PlatformName The name of the platform this config is made for
 	 * @param StagedPluginsFile A path to a file that contains all plugins that have been staged, and should be evaluated
 	 */
-	virtual bool IntegratePluginsIntoConfig(FConfigCacheIni& ConfigSystem, const TCHAR* EngineIniName, const TCHAR* PlatformName, const TCHAR* StagedPluginsFile) = 0;
+	UE_DEPRECATED(5.6, "This has never worked and is unsafe. Do not call this function")
+	virtual bool IntegratePluginsIntoConfig(FConfigCacheIni& ConfigSystem, const TCHAR* EngineIniName, const TCHAR* PlatformName, const TCHAR* StagedPluginsFile) { return false; }
 
 	/**
 	* Set root directories for where to find binaries for plugins.

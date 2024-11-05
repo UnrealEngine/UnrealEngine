@@ -1301,72 +1301,6 @@ public:
 	}
 };
 
-bool FPluginManager::IntegratePluginsIntoConfig(FConfigCacheIni& ConfigSystem, const TCHAR* EngineIniName, const TCHAR* PlatformName, const TCHAR* StagedPluginsFile)
-{
-	TArray<FString> PluginList;
-	if (!FFileHelper::LoadFileToStringArray(PluginList, StagedPluginsFile))
-	{
-		return false;
-	}
-
-	// track which plugins were staged and are in the binary config - so at runtime, we will still look at other 
-	TArray<FString> IntegratedPlugins;
-
-	// loop over each one
-	for (FString PluginFile : PluginList)
-	{
-		FPaths::MakeStandardFilename(PluginFile);
-
-		FPluginDescriptor Descriptor;
-		FText FailureReason;
-		if (Descriptor.Load(PluginFile, FailureReason))
-		{
-			// @todo: The type isn't quite right here
-			FPlugin Plugin(PluginFile, Descriptor, FPaths::IsUnderDirectory(PluginFile, FPaths::EngineDir()) ? EPluginType::Engine : EPluginType::Project);
-
-			// we perform Mod plugin processing at runtime
-			if (Plugin.GetType() == EPluginType::Mod)
-			{
-				continue;
-			}
-
-			// mark that we have processed this plugin, so runtime will not scan it again
-			IntegratedPlugins.Add(Plugin.Name);
-
-			FString PluginConfigDir = FPaths::GetPath(Plugin.FileName) / TEXT("Config/");
-
-			// override config cache entries with plugin configs (Engine.ini, Game.ini, etc in <PluginDir>\Config\)
-			TArray<FString> PluginConfigs;
-			IFileManager::Get().FindFiles(PluginConfigs, *PluginConfigDir, TEXT("ini"));
-			for (const FString& ConfigFile : PluginConfigs)
-			{
-				FString BaseConfigFile = *FPaths::GetBaseFilename(ConfigFile);
-
-				FConfigBranch* FoundBranch = ConfigSystem.FindBranch(*BaseConfigFile, TEXT(""));
-				if (FoundBranch != nullptr)
-				{
-					UE_LOG(LogPluginManager, Log, TEXT("Found config from plugin[%s] %s"), *Plugin.GetName(), *BaseConfigFile);
-
-					FoundBranch->AddDynamicLayerToHierarchy(FPaths::Combine(PluginConfigDir, ConfigFile));
-				}
-			}
-
-			if (Descriptor.bCanContainContent)
-			{
-				// we need to look up the section each time because other loops could add entries
-				FConfigFile* EngineConfigFile = ConfigSystem.FindConfigFile(EngineIniName);
-				EngineConfigFile->AddUniqueToSection(TEXT("Core.System"), "Paths", Plugin.GetContentDir());
-			}
-		}
-	}
-
-	// record in the config that the plugin inis have been inserted (so we can know at runtime if we have to load plugins or not)
-	FConfigFile* EngineConfigFile = ConfigSystem.FindConfigFile(EngineIniName);
-	EngineConfigFile->SetArray(TEXT("BinaryConfig"), TEXT("BinaryConfigPlugins"), IntegratedPlugins);
-
-	return true;
-}
-
 void FPluginManager::SetBinariesRootDirectories(const FString& InEngineBinariesRootDir, const FString& InProjectBinariesRootDir)
 {
 	EngineBinariesRootDir = InEngineBinariesRootDir;
@@ -1951,25 +1885,21 @@ bool FPluginManager::ConfigureEnabledPlugins()
 			FCriticalSection ConfigCS;
 			FCriticalSection PluginPakCS;
 			
-			struct FPendingConfigFile
-			{
-				FString PluginName;
-				FString PluginConfigDir;
-				FString PluginConfigFile;
-			};
-			FCriticalSection PendingConfigsCS;
-			TMap<FString, TArray<FPendingConfigFile>> PendingConfigs;
-
 			// Mount all the enabled plugins
 			FConfigModificationTracker ChangeTracker;
 			ChangeTracker.bTrackLoadedFiles = true;
 
+			TArray<FName> PluginNames;
+			PluginNames.Reserve(PluginsArray.Num());
+			
 			// walk over each plugin, and add the config files that are named for the plugin
 			// this is a separate loop so that a plugin can modify another plugin's configs in the second loop below
 			for (TSharedRef<FPlugin> PluginPtr : PluginsArray)
 			{
 				FPlugin& Plugin = *PluginPtr;
 				FName PluginName(*Plugin.Name);
+				PluginNames.Add(PluginName);
+				
 				UE_LOG(LogPluginManager, Log, TEXT("Mounting %s plugin %s"), *EnumToString(Plugin.Type), *Plugin.GetName());
 				UE_LOG(LogPluginManager, Verbose, TEXT("Plugin path: %s"), *Plugin.FileName);
 				
@@ -1982,16 +1912,15 @@ bool FPluginManager::ConfigureEnabledPlugins()
 				Context.ConfigFileTag = *Plugin.Name;
 				Context.Load(*Plugin.Name);
 			}
+			
+			// gang up dynamic layer adds as much as possible to reduce the amount of "CalcDiff" calls etc 
+			FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNames);
 
 			// walk over each plugin, modify existing ini's, mount the content, etc
-			ParallelFor(PluginsArray.Num(), [&PluginsArray, &ConfigCS, &PluginPakCS, &PendingConfigsCS, &PendingConfigs, &ConfigFilesPluginsCannotOverride, &ChangeTracker, this](int32 Index)
+			ParallelFor(PluginsArray.Num(), [&PluginsArray, &ConfigCS, &PluginPakCS, &ConfigFilesPluginsCannotOverride, &ChangeTracker, this](int32 Index)
 			{
 				FPlugin& Plugin = *PluginsArray[Index];
 				FName PluginName(*Plugin.Name);
-
-				// handle any overrides for Engine.ini, etc in the plugin
-				FConfigCacheIni::AddPluginToAllBranches(PluginName, &ChangeTracker);
-
 
 				// Build the list of content folders
 				if (Plugin.Descriptor.bCanContainContent)

@@ -2,6 +2,7 @@
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/ConfigHierarchy.h"
 #include "Misc/ConfigUtilities.h"
 #include "Containers/StringView.h"
 #include "Misc/DateTime.h"
@@ -508,7 +509,7 @@ void FixupArrayOfStructKeysForSection(SectionType* Section, const FString& Secti
 /**
  * Check if an ini file exists, allowing a delegate to determine if it will handle loading it
  */
-/*static*/ bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCacheSet)
+/*static*/ bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCacheSet, const TSet<FString>* PrimaryConfigFileCache, const TSet<FString>* SecondaryConfigFileCache)
 {
 	// will any delegates return contents via TSPreLoadConfigFileDelegate()?
 	int32 ResponderCount = 0;
@@ -519,10 +520,17 @@ void FixupArrayOfStructKeysForSection(SectionType* Section, const FString& Secti
 		return true;
 	}
 
-	FString OverriddenIniFile = IniFile;
-	if (OverrideFileFromCommandline(OverriddenIniFile))
+	FString IniFileString = IniFile;
+	if (OverrideFileFromCommandline(IniFileString))
 	{
 		return true;
+	}
+
+	// check staged cache (likely for plugin configs)
+	if (PrimaryConfigFileCache != nullptr || SecondaryConfigFileCache != nullptr)
+	{
+		return (PrimaryConfigFileCache && PrimaryConfigFileCache->Contains(IniFileString)) ||
+			(SecondaryConfigFileCache && SecondaryConfigFileCache->Contains(IniFileString));
 	}
 
 	// So far, testing on cooked consoles, cooked desktop, and the Editor
@@ -533,7 +541,6 @@ void FixupArrayOfStructKeysForSection(SectionType* Section, const FString& Secti
 	// to prevent using the cache in that case ensures full consistency.
 	if (IniCacheSet && FPlatformProperties::RequiresCookedData())
 	{ 
-		const FString IniFileString(IniFile);
 		const bool bFileExistsCached = IniCacheSet->Contains(IniFileString);
 
 		// This code can be uncommented if we expect there are INIs that are not being
@@ -554,6 +561,7 @@ void FixupArrayOfStructKeysForSection(SectionType* Section, const FString& Secti
 	}
 
 	// otherwise just look for the normal file to exist
+	UE_LOG(LogConfig, VeryVerbose, TEXT("Looking for a config file without a staged cache for %s"), IniFile);
 	const bool bFileExistsCached = IFileManager::Get().FileExists(IniFile);
 	return bFileExistsCached;
 }
@@ -1403,6 +1411,7 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 		case FConfigValue::EValueType::Clear:
 			// Remove if present.
 			Section->Remove(Key);
+			Section->CompactStable();
 			break;
 		case FConfigValue::EValueType::ArrayOfStructKey:
 			// track a key to show uniqueness for arrays of structs
@@ -1489,15 +1498,16 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 		{
 			Done = true;
 		}
+		int32 LineLen = TheLine.Len();
 		TCHAR* Start = const_cast<TCHAR*>(*TheLine);
 
 		// Strip trailing spaces from the current line
-		while( *Start && FChar::IsWhitespace(Start[FCString::Strlen(Start)-1]) )
+		while( *Start && FChar::IsWhitespace(Start[LineLen-1]) )
 		{
-			Start[FCString::Strlen(Start)-1] = TEXT('\0');
+			Start[LineLen-1] = TEXT('\0');
+			LineLen--;
 		}
 
-		// look for the ;METADATA line as the first line in the file, which can override passed in settings
 		//@todo (UE-214768) Comment this back in
 		// if (!bHasHandledMetadata)
 		// {
@@ -1519,11 +1529,13 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 			
 		// }
 		// If the first character in the line is [ and last char is ], this line indicates a section name
-		if( *Start=='[' && Start[FCString::Strlen(Start)-1]==']' )
+		if( *Start=='[' && Start[LineLen-1]==']' )
 		{
 			// Remove the brackets
 			Start++;
-			Start[FCString::Strlen(Start)-1] = TEXT('\0');
+			LineLen--;
+			Start[LineLen-1] = TEXT('\0');
+			LineLen--;
 
 			// If we don't have an existing section by this name, add one
 			CurrentSectionName = Start;
@@ -1590,17 +1602,21 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 				{
 					// Terminate the property name, advancing past the =
 					*Value++ = TEXT('\0');
+					// update LineLen since we just chopped it
+					LineLen = (int32)(Value - Start - 1);
 
 					// strip leading whitespace from the property name
 					while (*Start && FChar::IsWhitespace(*Start))
 					{
 						Start++;
+						LineLen--;
 					}
 
 					// ~ is a packaging and should be skipped at runtime
 					if (Start[0] == '~')
 					{
 						Start++;
+						LineLen--;
 					}
 
 					if (bHandleSymbolCommands)
@@ -1609,6 +1625,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 						if (Cmd == '+' || Cmd == '-' || Cmd == '.' || Cmd == '!' || Cmd == '@' || Cmd == '*')
 						{
 							Start++;
+							LineLen--;
 						}
 						else
 						{
@@ -1626,9 +1643,10 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 					}
 
 					// Strip trailing spaces from the property name.
-					while (*Start && FChar::IsWhitespace(Start[FCString::Strlen(Start)-1]))
+					while (*Start && FChar::IsWhitespace(Start[LineLen-1]))
 					{
-						Start[FCString::Strlen(Start)-1] = TEXT('\0');
+						Start[LineLen-1] = TEXT('\0');
+						LineLen--;
 					}
 
 					const TCHAR* KeyName = Start;
@@ -3088,17 +3106,28 @@ void FConfigBranch::RunOnEachCommandStream(TFunction<void(FConfigCommandStream& 
 }
 
 
-bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker)
+bool FConfigBranch::AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker, TSet<FString>* GlobalConfigFileCache, TSet<FString>* PluginConfigFileCache)
 {
-	if (!DoesConfigFileExistWrapper(*Filename))
+	if (!DoesConfigFileExistWrapper(*Filename, nullptr, GlobalConfigFileCache, PluginConfigFileCache))
 	{
 		return false;
 	}
 
-	return AddDynamicLayersToHierarchy({ Filename }, NAME_None, DynamicLayerPriority::Unknown, ModificationTracker);
+	return AddDynamicLayersToHierarchy({ { Filename, NAME_None, (uint16)DynamicLayerPriority::Unknown } }, ModificationTracker, GlobalConfigFileCache, PluginConfigFileCache);
 }
 
 bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag, DynamicLayerPriority Priority, FConfigModificationTracker* ModificationTracker)
+{
+	TArray<FDynamicLayerInfo> Layers;
+	Layers.Reserve(Filenames.Num());
+	for (const FString& Filename : Filenames)
+	{
+		Layers.Add( { Filename, Tag, (uint16)Priority } );
+	}
+	return AddDynamicLayersToHierarchy(Layers, ModificationTracker);
+}
+
+bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker, TSet<FString>* GlobalConfigFileCache, TSet<FString>* PluginConfigFileCache)
 {
 	static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
 
@@ -3109,19 +3138,19 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames
 	FConfigCommandStream Patch;
 
 	TArray<FConfigCommandStream*> AddedLayers;
-	for (const FString& Filename : Filenames)
+	for (const FDynamicLayerInfo& Layer : Layers)
 	{
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for file: %s"), *Filename);
+		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for file: %s"), *Layer.Filename);
 
-		UE_LOG(LogConfig, Verbose, TEXT("Adding Dynamic layer %s to Branch %s"), *Filename, *IniName.ToString());
+		UE_LOG(LogConfig, Verbose, TEXT("Adding Dynamic layer %s to Branch %s"), *Layer.Filename, *IniName.ToString());
 
-		if (!DoesConfigFileExistWrapper(*Filename))
+		if (!DoesConfigFileExistWrapper(*Layer.Filename, nullptr, GlobalConfigFileCache, PluginConfigFileCache))
 		{
 			UE_LOG(LogConfig, Verbose, TEXT("  .. doesn't exist!"));
 			continue;
 		}
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *Filename);
+		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *Layer.Filename);
 
 		if (AddedLayers.Num() == 0)
 		{
@@ -3131,10 +3160,10 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames
 		
 		// make and read in the layer
 		FConfigCommandStream* DynamicLayer = new FConfigCommandStream;
-		FillFileFromDisk(DynamicLayer, Filename, true);
-		DynamicLayer->Priority = (uint16)Priority;
-		DynamicLayer->Filename = Filename;
-		DynamicLayer->Tag = Tag;
+		FillFileFromDisk(DynamicLayer, Layer.Filename, true);
+		DynamicLayer->Priority = Layer.Priority;
+		DynamicLayer->Filename = Layer.Filename;
+		DynamicLayer->Tag = Layer.Tag;
 
 		// remember in local array, then figure out how to remember it permanently
 		AddedLayers.Add(DynamicLayer);
@@ -3182,8 +3211,10 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames
 					{
 						UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. tracking cvars"), *Pair.Key);
 						
+						TMap<FName, FConfigSection>& PerIniCVarSections = CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Layer.Tag);
+						FConfigSection& TrackedCVarSection = PerIniCVarSections.FindOrAdd(IniName);
+						
 						const FConfigSectionMap& ModifiedCVars = (const FConfigSectionMap&)Pair.Value;  
-						FConfigSection& TrackedCVarSection = CVarTracker->CVarEntriesPerBranch.FindOrAdd(IniName);
 						for (const TPair<FName, FConfigValue>& CVarPair : ModifiedCVars)
 						{
 							UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. .. %s = %s"), *CVarPair.Key.ToString(), *CVarPair.Value.GetSavedValue());
@@ -3195,7 +3226,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FString>& Filenames
 			}
 			if (ModificationTracker->bTrackLoadedFiles)
 			{
-				ModificationTracker->LoadedFiles.Add(Filename);
+				ModificationTracker->LoadedFiles.Add(Layer.Filename);
 			}
 		}
 	}
@@ -3291,7 +3322,7 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 					FConfigSection NewSection;
 					// copy just the SectionMap parts
 					(FConfigSectionMap&)NewSection = (const FConfigSectionMap&)Pair.Value;
-					CVarTracker->CVarEntriesPerBranch.Add(IniName, NewSection);
+					CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Tag).Add(IniName, NewSection);
 				}
 			}
 		}
@@ -3387,15 +3418,15 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 
 }
 
-void FConfigBranch::RemoveTagFromHierarchy(FName Tag, FConfigModificationTracker* ModificationTracker)
+void FConfigBranch::RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker)
 {
 	// gather tagged layers
 	TArray<FString> LayersToRemove;
 	for (DynamicLayerList::TIterator Node(DynamicLayers.GetHead()); Node; ++Node)
 	{
-		if (Node->Tag == Tag)
+		if (Tags.Contains(Node->Tag))
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("Removing dynamic layer %s from branch %s with tag %s"), *Node->Filename, *IniName.ToString(), *Tag.ToString());
+			UE_LOG(LogConfig, Verbose, TEXT("Removing dynamic layer %s from branch %s with tag %s"), *Node->Filename, *IniName.ToString(), *Node->Tag.ToString());
 			// @todo make a version that takes CommandStreams, not Filenames, for speed
 			LayersToRemove.Add(Node->Filename);
 		}
@@ -3445,11 +3476,13 @@ void FConfigBranch::SafeReload()
 		DynamicLayers.RemoveNode(HeadNode, false);
 		EmptiedDynamicLayers.AddTail(HeadNode);
 	}
+	TArray<FDynamicLayerInfo> ReloadInfos;
 	for (FConfigBranch::DynamicLayerList::TIterator Node(EmptiedDynamicLayers.GetHead()); Node; ++Node)
 	{
 		FConfigCommandStream& S = *Node.GetNode()->GetValue();
-		AddDynamicLayersToHierarchy({ S.Filename }, S.Tag, (DynamicLayerPriority)S.Priority);
+		ReloadInfos.Add( { S.Filename, S.Tag, S.Priority } );
 	}
+	AddDynamicLayersToHierarchy(ReloadInfos);
 
 	UE_LOG(LogConfig, Log, TEXT("Branch '%s' had been unloaded. Reloading on-demand took %.2fms"), *IniName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0f);
 }
@@ -4537,29 +4570,44 @@ void FConfigCacheIni::Exit()
 #endif
 }
 
-void FConfigCacheIni::DumpFile(FOutputDevice& Ar, const FString& Filename, const FConfigFile& File)
+static void DumpBranch(FOutputDevice& Ar, const FConfigBranch& Branch)
 {
-	Ar.Logf(TEXT("FileName: %s"), *Filename);
+	Ar.Logf(TEXT("Branch Name: %s"), *Branch.IniName.ToString());
+	Ar.Logf(TEXT("Branch Filename: %s"), *Branch.IniPath);
+	Ar.Logf(TEXT("Branch Static Hierarchy:"));
+	for (const TPair<int32, FString>& Pair: Branch.Hierarchy)
+	{
+		Ar.Logf(TEXT("  %s"), *Pair.Value);
+	}
+	if (Branch.DynamicLayers.GetHead())
+	{
+		Ar.Logf(TEXT("Branch Dynamic Layers:"));
+		for (FConfigBranch::DynamicLayerList::TIterator Node(Branch.DynamicLayers.GetHead()); Node; ++Node)
+		{
+			Ar.Logf(TEXT("  %s"), *Node.GetNode()->GetValue()->Filename);
+		}
+	}
 
+	Ar.Logf(TEXT("Branch Values:"));
 	// sort the sections (and keys below) for easier diffing
 	TArray<FString> SectionKeys;
-	File.GetKeys(SectionKeys);
+	Branch.InMemoryFile.GetKeys(SectionKeys);
 	SectionKeys.Sort();
 	for (const FString& SectionKey : SectionKeys)
 	{
-		const FConfigSection& Sec = File[SectionKey];
+		const FConfigSection* Sec = Branch.InMemoryFile.FindSection(SectionKey);
 		Ar.Logf(TEXT("   [%s]"), *SectionKey);
 
 		TArray<FName> Keys;
-		Sec.GetKeys(Keys);
+		Sec->GetKeys(Keys);
 		Keys.Sort(FNameLexicalLess());
 		for (FName Key : Keys)
 		{
 			TArray<FConfigValue> Values;
-			Sec.MultiFind(Key, Values, true);
+			Sec->MultiFind(Key, Values, true);
 			for (const FConfigValue& Value : Values)
 			{
-				Ar.Logf(TEXT("   %s=%s"), *Key.ToString(), *Value.GetValue());
+				Ar.Logf(TEXT("   %s=%s"), *Key.ToString(), *Value.GetSavedValueForWriting());
 			}
 		}
 
@@ -4573,7 +4621,7 @@ void FConfigCacheIni::Dump(FOutputDevice& Ar, const TCHAR* BaseIniName)
 	{
 		if (BaseIniName == nullptr || Branch.IniName == BaseIniName)
 		{
-			DumpFile(Ar, Branch.IniName.ToString(), Branch.InMemoryFile);
+			DumpBranch(Ar, Branch);
 		}
 	}
 
@@ -4585,7 +4633,7 @@ void FConfigCacheIni::Dump(FOutputDevice& Ar, const TCHAR* BaseIniName)
 	{
 		if (BaseIniName == nullptr || FPaths::GetBaseFilename(Key) == BaseIniName)
 		{
-			DumpFile(Ar, Key, OtherFiles[Key]->InMemoryFile);
+			DumpBranch(Ar, OtherFiles[Key]->InMemoryFile);
 		}
 	}
 }
@@ -5361,6 +5409,19 @@ void FConfigCacheIni::Serialize(FArchive& Ar)
 	Ar << bIsReadyForUse;
 	Ar << Type;
 	Ar << PlatformName;
+	Ar << StagedPluginConfigCache;
+
+	bool bHasGlobalCache = StagedGlobalConfigCache != nullptr;
+	Ar << bHasGlobalCache;
+	if (bHasGlobalCache)
+	{
+		if (Ar.IsLoading()) StagedGlobalConfigCache = new TSet<FString>();
+		// checking for null for SA validation
+		if (StagedGlobalConfigCache != nullptr)
+		{
+			Ar << *StagedGlobalConfigCache;
+		}
+	}
 }
 
 void FConfigCacheIni::SerializeStateForBootstrap_Impl(FArchive& Ar)
@@ -5505,20 +5566,20 @@ FArchive& operator<<(FArchive& Ar, FConfigBranch& ConfigBranch)
 {
 	Ar << ConfigBranch.bIsHierarchical;
 	Ar << ConfigBranch.InMemoryFile;
+	Ar << ConfigBranch.Hierarchy;
+	Ar << ConfigBranch.CombinedStaticLayers;
+	Ar << ConfigBranch.FinalCombinedLayers;
+	Ar << ConfigBranch.IniName;
+	Ar << ConfigBranch.IniPath;
 
 	// needed to count full memory usage
 	if (!Ar.IsPersistent())
 	{
-		Ar << ConfigBranch.IniName;
-		Ar << ConfigBranch.IniPath;
 		Ar << ConfigBranch.Platform;
 		Ar << ConfigBranch.SourceEngineConfigDir;
 		Ar << ConfigBranch.SourceProjectConfigDir;
-		Ar << ConfigBranch.Hierarchy;
 		Ar << ConfigBranch.StaticLayers;
 		Ar << ConfigBranch.SavedLayer;
-		Ar << ConfigBranch.CombinedStaticLayers;
-		Ar << ConfigBranch.FinalCombinedLayers;
 		Ar << ConfigBranch.CommandLineOverrides;
 		Ar << ConfigBranch.RuntimeChanges;
 		for (FConfigBranch::DynamicLayerList::TIterator Node(ConfigBranch.DynamicLayers.GetHead()); Node; ++Node)
@@ -5547,24 +5608,29 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 		return false;
 	}
 
-	UE_LOG(LogInit, Display, TEXT("Loading binary GConfig..."));
+	UE_LOG(LogInit, Display, TEXT("Loading binary GConfig from %lld bytes of data..."), Size);
 
 	// serialize right out of the preloaded data
 	FLargeMemoryReader MemoryReader((uint8*)PreloadedData, Size);
-	FKnownConfigFiles Names;
+	MemoryReader.SetIsPersistent(true);
 	GConfig = new FConfigCacheIni(EConfigCacheType::Temporary, NAME_None /* Platform*/, true /* bInGloballyRegistered */);
 
 	// make an object that we can use to pass to delegates for any extra binary data they want to write
-//	FCoreDelegates::FExtraBinaryConfigData ExtraData(*GConfig, false);
+	FCoreDelegates::FExtraBinaryConfigData ExtraData(*GConfig, false);
 
 	GConfig->Serialize(MemoryReader);
 
-	// Forced to be disk backed so that GameUserSettings does get written out.
+	// fix up some things that weren't saved out
 	GConfig->Type = EConfigCacheType::DiskBacked;
-	MemoryReader << Names;// << ExtraData.Data;
+	for (FConfigBranch& Branch : GConfig->KnownFiles.Branches)
+	{
+		Branch.IniPath = FConfigCacheIni::GetDestIniFilename(*Branch.IniName.ToString(), nullptr, *FPaths::GeneratedConfigDir());
+	}
+	
+	MemoryReader << ExtraData.Data;
 
 	// now let the delegates pull their data out, after GConfig is set up
-//	FCoreDelegates::TSAccessExtraBinaryConfigData().Broadcast(ExtraData);
+	FCoreDelegates::TSAccessExtraBinaryConfigData().Broadcast(ExtraData);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ConfigReadyForUseBroadcast);
@@ -5629,7 +5695,7 @@ static void InitializeConfigRemap()
 		// if there isn't an active project, then skip the project pass
 		if (Pass == 1 && FPaths::ProjectDir() == FPaths::EngineDir())
 		{
-			continue;
+			continue;\
 		}
 		
 		Context.Load(*FPaths::Combine(Pass == 0 ? FPaths::EngineDir() : FPaths::ProjectDir(), TEXT("Config/ConfigRedirects.ini")));
@@ -5659,6 +5725,13 @@ static void InitializeConfigRemap()
 
 void FConfigCacheIni::InitializeConfigSystem()
 {
+	// cache existence of a few key files that may be checked over and over
+	// this could be done with the Staged caches, but this will at least speed up a repeated FilExists check when not using binaryconfig
+	GConfigLayers[0].bHasCheckedExist = true;
+	GConfigLayers[0].bExists = DoesConfigFileExistWrapper(*FString(GConfigLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir()));
+	GPluginLayers[0].bHasCheckedExist = true;
+	GPluginLayers[0].bExists = DoesConfigFileExistWrapper(*FString(GPluginLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir()));
+
 	// assign the G***Ini strings for the known ini's
 	#define ASSIGN_GLOBAL_INI_STRING(IniName) G##IniName##Ini = FString(#IniName);
 		// GEngineIni = FString("Engine")
@@ -5678,11 +5751,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 		// So the safest thing to do is to re-read the file after binary configs load.
 		Context.Load(TEXT("GameUserSettings"), GGameUserSettingsIni);
 
-#if WITH_EDITOR
-		// a cooked editor (cooked cooker more likely) can be initialized from binary config for speed, 
-		// but we still need the other files as well
 		LoadRemainingConfigFiles(Context);
-#endif
 		return;
 	}
 #endif
@@ -6301,130 +6370,169 @@ FTransactionallySafeRWLock FConfigFile::ConfigFileMapLock;
 
 void FConfigCacheIni::AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker)
 {
-	GConfig->AddPluginToBranches(PluginName, ModificationTracker);
+	AddMultiplePluginsToAllBranches({PluginName}, ModificationTracker);
+}
+
+void FConfigCacheIni::RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker)
+{
+	RemoveMultipleTagsFromAllBranches({Tag}, ModificationTracker);
+}
+
+void FConfigCacheIni::AddMultiplePluginsToAllBranches(const TArray<FName>& PluginNames, FConfigModificationTracker* ModificationTracker)
+{
+	GConfig->AddPluginsToBranches(PluginNames, ModificationTracker);
 	
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	FScopeLock Lock(&ConfigForPlatformLock);
 	// need to walk over the other platforms without calling ForPlatform because that could end up loading pending plugins
 	for (auto Pair : ConfigForPlatform)
 	{
-		Pair.Value->PendingModificationPlugins.Add(PluginName);
+		Pair.Value->PendingModificationPlugins.Append(PluginNames);
 	}
 #endif
 }
 
-void FConfigCacheIni::RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker)
+void FConfigCacheIni::RemoveMultipleTagsFromAllBranches(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker)
 {
-	GConfig->RemoveTagFromBranches(Tag, ModificationTracker);
+	GConfig->RemoveTagsFromBranches(Tags, ModificationTracker);
 	
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	// need to walk over the other platforms without calling ForPlatform because that could end up loading pending plugins
 	for (auto Pair : ConfigForPlatform)
 	{
-		Pair.Value->RemoveTagFromBranches(Tag, ModificationTracker);
+		Pair.Value->RemoveTagsFromBranches(Tags, ModificationTracker);
 	}
 #endif
 }
 
-void FConfigCacheIni::AddPluginToBranches(FName PluginName, FConfigModificationTracker* ModificationTracker)
+void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FConfigModificationTracker* ModificationTracker)
 {
 	// @todo make sure we are still pending
 	
-	FPluginInfo* PluginInfo = nullptr;
+	TMap<FConfigBranch*, TArray<FDynamicLayerInfo>> AllDynamicLayers;
+	
+	for (FName PluginName : PluginNames)
 	{
-		UE::TScopeLock Lock(RegisteredPluginsLock);
 		
-		PluginInfo = RegisteredPlugins.FindRef(PluginName);
-		if (PluginInfo == nullptr)
+		FPluginInfo* PluginInfo = nullptr;
 		{
-			UE_LOG(LogConfig, Warning, TEXT("Attempting to load a dynamic plugin (%s) that was not registered ahead of time!"), *PluginName.ToString());
-			return;
-		}
-	}
-	
-	FString PlatformNameStr(PlatformName.ToString());
-	TArray<FString> PluginConfigs;
-	FString PluginConfigDir = FPaths::Combine(PluginInfo->PluginDir, TEXT("Config"));
-	FString PlatformConfigDir = FPaths::Combine(PluginConfigDir, PlatformNameStr);
-	IFileManager::Get().FindFiles(PluginConfigs, *PluginConfigDir, TEXT("ini"));
-	IFileManager::Get().FindFiles(PluginConfigs, *PlatformConfigDir, TEXT("ini"));
-	
-#if !UE_BUILD_SHIPPING
-	for (const FString& F : PluginConfigs)
-	{
-		UE_LOG(LogConfig, Verbose, TEXT("Found config file %s in plugin dir %s"), *F, *PluginInfo->PluginDir);
-	}
-#endif // !UE_BUILD_SHIPPING
-	
-	// if this plugin has any platform extensions, then we need to look in them for files, in so that we can load them
-	// even if there is no platform-less config file in the plugin itself
-	for (FString& ChildPluginDir : PluginInfo->ChildPluginDirs)
-	{
-		if (ChildPluginDir.Contains(*FString::Printf(TEXT("/%s/"), *PlatformNameStr)))
-		{
-			FString PlatformExtConfigDir = FPaths::Combine(ChildPluginDir, TEXT("Config"));
-			IFileManager::Get().FindFiles(PluginConfigs, *PlatformExtConfigDir, TEXT("ini"));
-		}
-	}
-	
-	// make a single context that can be used for all the branches modified by this plugin
-	FConfigContext Context = FConfigContext::ReadIntoConfigSystem(this, PlatformNameStr);
-	Context.bIsForPluginModification = true;
-	Context.PluginModificationPriority = PluginInfo->Priority;
-	Context.bIncludeTagNameInBranchName = PluginInfo->bIncludePluginNameInBranchName;
-	Context.ChangeTracker = ModificationTracker;
-	
-	// find branches that are found in the plugin dir or it's platform dirs
-	FString StrippedPart = PluginInfo->bIncludePluginNameInBranchName ? PluginName.ToString() : FString();
-	FName CurrentPlatform(FPlatformProperties::IniPlatformName());
-	
-	TSet<FName> LoadedBranches;
-	for (const FString& ConfigFilename : PluginConfigs)
-	{
-		FName BranchName = *FPaths::GetBaseFilename(ConfigFilename).Replace(*StrippedPart, TEXT("")).Replace(*PlatformNameStr, TEXT(""));
-		if (LoadedBranches.Contains(BranchName))
-		{
-			continue;
-		}
-		LoadedBranches.Add(BranchName);
-		
-		// if we have been tracking loaded files, and we've already loaded this file, we can skip it (it would be the DefaultMyPlugin.ini type of file)
-		if (ModificationTracker && ModificationTracker->bTrackLoadedFiles)
-		{
-			FString FullPath = FPaths::Combine(PluginConfigDir, ConfigFilename);
-			if (ModificationTracker->LoadedFiles.Contains(FullPath))
+			UE::TScopeLock Lock(RegisteredPluginsLock);
+			
+			PluginInfo = RegisteredPlugins.FindRef(PluginName);
+			if (PluginInfo == nullptr)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("Skipping already loaded file %s"), *FullPath);
-				continue;
+				UE_LOG(LogConfig, Warning, TEXT("Attempting to load a dynamic plugin (%s) that was not registered ahead of time!"), *PluginName.ToString());
+				return;
 			}
 		}
 		
-		// look up the branch to see if we can modify it
-		FConfigBranch* Branch = FindBranch(BranchName, FString());
-		if (Branch == nullptr)
+		FString PluginConfigDir = FPaths::Combine(PluginInfo->PluginDir, TEXT("Config"));
+		FString PlatformNameStr(PlatformName.ToString());
+		TSet<FString> SlowPluginConfigs;
+		// if we already cached this plugin's configs offline, use it
+		TSet<FString>* PluginConfigs = StagedPluginConfigCache.Find(PluginName);
+		bool bNamesAreFullPaths = true;
+		if (PluginConfigs == nullptr)
 		{
-			// don't log out for other platforms, because they are being loadd later and the ModificationTracker doesn't have full context
-			// @todo: removed this because it was causing the FilterPlugin.ini files to be logged _a lot_.
-			UE_CLOG(PlatformName == CurrentPlatform, LogConfig, Verbose, TEXT("Found unknown .ini file %s in plugindir %s"), *ConfigFilename, *PluginInfo->PluginDir);
-			continue;
+			bNamesAreFullPaths = false;
+			PluginConfigs = &SlowPluginConfigs;
+	
+			FString PlatformConfigDir = FPaths::Combine(PluginConfigDir, PlatformNameStr);
+			TArray<FString> LocalConfigs;
+			IFileManager::Get().FindFiles(LocalConfigs, *PluginConfigDir, TEXT("ini"));
+			IFileManager::Get().FindFiles(LocalConfigs, *PlatformConfigDir, TEXT("ini"));
+	
+			// if this plugin has any platform extensions, then we need to look in them for files, in so that we can load them
+			// even if there is no platform-less config file in the plugin itself
+			for (FString& ChildPluginDir : PluginInfo->ChildPluginDirs)
+			{
+				if (ChildPluginDir.Contains(*FString::Printf(TEXT("/%s/"), *PlatformNameStr)))
+				{
+					FString PlatformExtConfigDir = FPaths::Combine(ChildPluginDir, TEXT("Config"));
+					IFileManager::Get().FindFiles(LocalConfigs, *PlatformExtConfigDir, TEXT("ini"));
+				}
+			}
+	
+			SlowPluginConfigs = TSet<FString>(LocalConfigs);
 		}
 		
-		UE_LOG(LogConfig, Verbose, TEXT("Modifying branch %s with plugin ini %s"), *BranchName.ToString(), *ConfigFilename);
+#if !UE_BUILD_SHIPPING
+		for (const FString& F : *PluginConfigs)
+		{
+			UE_LOG(LogConfig, Verbose, TEXT("Found config file %s in plugin dir %s"), *F, *PluginInfo->PluginDir);
+		}
+#endif // !UE_BUILD_SHIPPING
 
-		Context.ConfigFileTag = PluginName;
-		Context.Load(*BranchName.ToString());
+		// make a single context that can be used for all the branches modified by this plugin
+		FConfigContext Context = FConfigContext::ReadIntoConfigSystem(this, PlatformNameStr);
+		Context.bIsForPluginModification = true;
+		Context.PluginModificationPriority = PluginInfo->Priority;
+		Context.bIncludeTagNameInBranchName = PluginInfo->bIncludePluginNameInBranchName;
+		Context.ChangeTracker = ModificationTracker;
+		
+		// find branches that are found in the plugin dir or it's platform dirs
+		FString StrippedPart = PluginInfo->bIncludePluginNameInBranchName ? PluginName.ToString() : FString();
+		FName CurrentPlatform(FPlatformProperties::IniPlatformName());
+		
+		TSet<FName> LoadedBranches;
+		for (const FString& ConfigFilename : *PluginConfigs)
+		{
+			FName BranchName = *FPaths::GetBaseFilename(ConfigFilename).Replace(*StrippedPart, TEXT("")).Replace(*PlatformNameStr, TEXT(""));
+			if (LoadedBranches.Contains(BranchName))
+			{
+				continue;
+			}
+			LoadedBranches.Add(BranchName);
+			
+			// if we have been tracking loaded files, and we've already loaded this file, we can skip it (it would be the DefaultMyPlugin.ini type of file)
+			if (ModificationTracker && ModificationTracker->bTrackLoadedFiles)
+			{
+				FString FullPath = bNamesAreFullPaths ? ConfigFilename : FPaths::Combine(PluginConfigDir, ConfigFilename);
+				if (ModificationTracker->LoadedFiles.Contains(FullPath))
+				{
+					UE_LOG(LogConfig, Verbose, TEXT("Skipping already loaded file %s"), *FullPath);
+					continue;
+				}
+			}
+			
+			// look up the branch to see if we can modify it
+			FConfigBranch* Branch = FindBranch(BranchName, FString());
+			if (Branch == nullptr)
+			{
+				// don't log out for other platforms, because they are being loadd later and the ModificationTracker doesn't have full context
+				// @todo: removed this because it was causing the FilterPlugin.ini files to be logged _a lot_.
+				UE_CLOG(PlatformName == CurrentPlatform, LogConfig, Verbose, TEXT("Found unknown .ini file %s in plugindir %s"), *ConfigFilename, *PluginInfo->PluginDir);
+				continue;
+			}
+			
+			UE_LOG(LogConfig, Verbose, TEXT("Modifying branch %s with plugin ini %s"), *BranchName.ToString(), *ConfigFilename);
+			
+			Context.ConfigFileTag = PluginName;
+			
+			// by setting this, Load will not load the layers, it will just call this function 
+			Context.HandleLayersFunction = [&AllDynamicLayers, Branch](const TArray<FDynamicLayerInfo>& Layers)
+			{
+				AllDynamicLayers.FindOrAdd(Branch).Append(Layers);
+			};
+			Context.Load(*BranchName.ToString());
+		}
+	}
+
+	for (TPair<FConfigBranch*, TArray<FDynamicLayerInfo>> Pair : AllDynamicLayers)
+	{
+		Pair.Key->AddDynamicLayersToHierarchy(Pair.Value, ModificationTracker);
 	}
 }
 
-void FConfigCacheIni::RemoveTagFromBranches(FName Tag, FConfigModificationTracker* ModificationTracker)
+void FConfigCacheIni::RemoveTagsFromBranches(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker)
 {
 	for (uint8 KnownIndex = 0; KnownIndex < (uint8)EKnownIniFile::NumKnownFiles; KnownIndex++)
 	{
-		KnownFiles.Branches[KnownIndex].RemoveTagFromHierarchy(Tag, ModificationTracker);
+		KnownFiles.Branches[KnownIndex].RemoveTagsFromHierarchy(Tags, ModificationTracker);
 	}
 	for (auto& Pair : OtherFiles)
 	{
-		Pair.Value->RemoveTagFromHierarchy(Tag, ModificationTracker);
+		Pair.Value->RemoveTagsFromHierarchy(Tags, ModificationTracker);
 	}
 }
 
@@ -6558,11 +6666,8 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 	}
 
 	{
-		for (FName PluginName : PendingModificationPlugins)
-		{
-			// delayed plugin injection
-			PlatformConfig->AddPluginToBranches(PluginName, nullptr);
-		}
+		// delayed plugin injection
+		PlatformConfig->AddPluginsToBranches(PendingModificationPlugins, nullptr);
 	}
 
 	return PlatformConfig;
@@ -6729,7 +6834,7 @@ class FIniExec : public FSelfRegisteringExec
 				{
 					UE::DynamicConfig::PerformDynamicConfig("HotFixText", [Branch, FileName](FConfigModificationTracker* ChangeTracker)
 					{
-						Branch->AddDynamicLayersToHierarchy({ FileName }, "HotfixTest", DynamicLayerPriority::Hotfix, ChangeTracker);
+						Branch->AddDynamicLayersToHierarchy( { { FileName , "HotfixTest", (uint16)DynamicLayerPriority::Hotfix } }, ChangeTracker);
 					});
 				}
 			}

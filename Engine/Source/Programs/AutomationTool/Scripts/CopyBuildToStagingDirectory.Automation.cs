@@ -1546,6 +1546,9 @@ namespace AutomationScripts
 
 					// Stage plugin config files
 					List<KeyValuePair<StagedFileReference, FileReference>> StagedPlugins = SC.FilesToStage.UFSFiles.Where(x => x.Value.HasExtension(".uplugin")).ToList();
+					List<KeyValuePair<StagedFileReference, FileReference>> GlobalConfigCache = SC.FilesToStage.UFSFiles.Where(x => x.Value.HasExtension(".ini")).ToList();
+					Dictionary<StagedFileReference, List<KeyValuePair<StagedFileReference, FileReference>>> PluginConfigCache = new();
+
 					List<PluginInfo> AvailablePlugins = new List<PluginInfo>();
 					if (StagedPlugins.Count > 0 && PlatformExtensionsToStage.Count > 0)
 					{
@@ -1554,11 +1557,29 @@ namespace AutomationScripts
 					}
 					foreach (KeyValuePair<StagedFileReference, FileReference> StagedPlugin in StagedPlugins)
 					{
-						//PluginDescriptor Descriptor = PluginDescriptor.FromFile(StagedPlugin.Value);
+						PluginDescriptor Descriptor = PluginDescriptor.FromFile(StagedPlugin.Value);
+						bool bTrackConfigs = ShouldCreateBinaryConfig(Params, SC) && !Descriptor.bIsPluginExtension;
+
+						// always insert an entry, even if no configs are found, this tells runtime that there are no 
+						// configs for this plugin, and not to look (we still may look on disk for downloaded plugins, etc)
+						if (bTrackConfigs)
+						{
+							PluginConfigCache.Add(StagedPlugin.Key, new List<KeyValuePair<StagedFileReference, FileReference>> ());
+						}
+
 						DirectoryReference PluginConfigDirectory = DirectoryReference.Combine(StagedPlugin.Value.Directory, "Config");
 						if (DirectoryReference.Exists(PluginConfigDirectory))
 						{
 							SC.StageFiles(StagedFileType.UFS, PluginConfigDirectory, "*.ini", StageFilesSearch.AllDirectories);
+
+							// extensions will be added in the child loop below
+							if (bTrackConfigs)
+							{
+								// add any staged files we just added, to the ini cache (not easy to get the staged files list that we just added)
+								IEnumerable<KeyValuePair<StagedFileReference, FileReference>> PluginConfigs = SC.FilesToStage.UFSFiles
+									.Where(x => x.Value.HasExtension(".ini") && x.Key.IsUnderDirectory(StagedPlugin.Key.Directory));
+								PluginConfigCache[StagedPlugin.Key].AddRange(PluginConfigs);
+							}
 						}
 
 						// look in platform extension locations of this plugin for config files
@@ -1577,7 +1598,16 @@ namespace AutomationScripts
 										if (DirectoryReference.Exists(PlatformConfigDirectory))
 										{
 											// stage info Plugin/Config/PlatformName/
-											SC.StageFiles(StagedFileType.UFS, PlatformConfigDirectory, "*.ini", StageFilesSearch.AllDirectories, StagedDirectoryReference.Combine(StagedPlugin.Key.Directory, "Config", PlatformExtensionToStage));
+											StagedDirectoryReference StagedExtensionDir = StagedDirectoryReference.Combine(StagedPlugin.Key.Directory, "Config", PlatformExtensionToStage);
+											SC.StageFiles(StagedFileType.UFS, PlatformConfigDirectory, "*.ini", StageFilesSearch.AllDirectories, StagedExtensionDir);
+
+											if (bTrackConfigs)
+											{
+												// add any staged files we just added, to the ini cache (not easy to get the staged files list that we just added)
+												IEnumerable<KeyValuePair<StagedFileReference, FileReference>> PluginConfigs = SC.FilesToStage.UFSFiles
+													.Where(x => x.Value.HasExtension(".ini") && x.Key.IsUnderDirectory(StagedExtensionDir));
+												PluginConfigCache[StagedPlugin.Key].AddRange(PluginConfigs);
+											}
 										}
 									}
 								}
@@ -1838,22 +1868,30 @@ namespace AutomationScripts
 					// data from a previous run, but still want to stage executables, etc. SkipPak indicates we _would_ have made a 
 					// pak file, but we aren't this time, so we can assume the binary config is already inside the .pak file (and
 					// the UnrealEditor.exe may not even exist if we are making a target-code-only build on top of existing build)
-					if (Params.GenerateOptimizationData && !Params.SkipPak)
+					if (ShouldCreateBinaryConfig(Params, SC) && !Params.SkipPak)
 					{
+						List<string> ConfigCacheInputFileContents = new List<string>();
+
+						// get the configs that aren't in a plugin
+						var GlobalConfigs = GlobalConfigCache.Where(x => !PluginConfigCache.Any(y => y.Value.Any(z => z.Key == x.Key)));
+						ConfigCacheInputFileContents.AddRange(GlobalConfigs.Select(x => $"  {x.Value}|{x.Key}"));
+
 						// get the list of plugins that need to be processed
-						List<string> PluginFilesForTarget = new List<string>();
-						foreach (KeyValuePair<StagedFileReference, FileReference> StagedPlugin in StagedPlugins)
+						foreach (KeyValuePair<StagedFileReference, List<KeyValuePair<StagedFileReference, FileReference>>> ConfigInfo in PluginConfigCache)
 						{
-							PluginFilesForTarget.Add(StagedPlugin.Value.FullName);
+							// store the plugin name (not path) and any configs it may have had staged
+							ConfigCacheInputFileContents.Add(Path.GetFileNameWithoutExtension(ConfigInfo.Key.Name));
+							ConfigCacheInputFileContents.AddRange(ConfigInfo.Value.Select(x => $"  {x.Value}|{x.Key}"));
 						}
-						FileReference PluginListFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Config", "PluginList.txt");
-						DirectoryReference.CreateDirectory(PluginListFile.Directory);
-						File.WriteAllLines(PluginListFile.FullName, PluginFilesForTarget.ToArray());
+
+						FileReference ConfigCacheInputFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Config", "ConfigCacheInput.txt");
+						DirectoryReference.CreateDirectory(ConfigCacheInputFile.Directory);
+						File.WriteAllLines(ConfigCacheInputFile.FullName, ConfigCacheInputFileContents.ToArray());
 
 						// run the commandlet to generate a binary file
 						String TargetPlatformName = ThisPlatform.GetCookPlatform(Params.DedicatedServer, Params.Client);
 						FileReference OutputFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Config", TargetPlatformName, "BinaryConfig.ini");
-						String UnrealPakParams = String.Format("MakeBinaryConfig -Project=\"{0}\" -Platform={1} -OutputFile=\"{2}\" -StagedPluginsFile=\"{3}\"", SC.RawProjectPath, ConfigHierarchy.GetIniPlatformName(ThisPlatform.IniPlatformType), OutputFile.FullName, PluginListFile.FullName);
+						String UnrealPakParams = String.Format("MakeBinaryConfig -Project=\"{0}\" -Platform={1} -OutputFile=\"{2}\" -StagedPluginsFile=\"{3}\"", SC.RawProjectPath, ConfigHierarchy.GetIniPlatformName(ThisPlatform.IniPlatformType), OutputFile.FullName, ConfigCacheInputFile.FullName);
 
 						RunUnrealPak(Params.RawProjectPath, UnrealPakParams, "MakeBinaryConfig");
 
@@ -5213,6 +5251,20 @@ namespace AutomationScripts
 			}
 
 			return ChunkManifestPath;
+		}
+
+		private static bool ShouldCreateBinaryConfig(ProjectParams Params, DeploymentContext SC)
+		{
+			if (Params.GenerateOptimizationData)
+			{
+				return true;
+			}
+
+			// check the project settings if not set
+			ConfigHierarchy PlatformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
+			bool bMakeBinaryConfig;
+			PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bMakeBinaryConfig", out bMakeBinaryConfig);
+			return bMakeBinaryConfig;
 		}
 
 		private static bool ShouldCreateIoStoreContainerFiles(ProjectParams Params, DeploymentContext SC)

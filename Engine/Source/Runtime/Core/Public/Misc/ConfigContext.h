@@ -234,11 +234,16 @@ public:
 	bool bIsForPluginModification = false;
 	// GameFeaturePlugins have WindowsFooGame.ini, not WindowsGame.ini
 	bool bIncludeTagNameInBranchName = false;
-	
+	bool bIsMakingBinaryConfig = false;
+
 	DynamicLayerPriority PluginModificationPriority;
 
 	// if this is non-null, it contains a set of pre-scanned ini files to use to find files, instead of looking on disk
 	const TSet<FString>* IniCacheSet = nullptr;
+	const TSet<FString>* StagedGlobalConfigCache = nullptr;
+	const TSet<FString>* StagedPluginConfigCache = nullptr;
+	
+	TFunction<void(const TArray<FDynamicLayerInfo>&)> HandleLayersFunction = nullptr;
 
 protected:
 
@@ -265,4 +270,4 @@ private:
 	void LogVariables(const TCHAR* InBaseIniName, const FString& Platform);
 };
 
-bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCacheSet = nullptr);
+bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCacheSet=nullptr, const TSet<FString>* PrimaryConfigFileCache = nullptr, const TSet<FString>* SecondaryConfigFileCache = nullptr);

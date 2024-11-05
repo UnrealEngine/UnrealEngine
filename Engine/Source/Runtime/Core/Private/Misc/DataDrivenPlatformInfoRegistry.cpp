@@ -451,8 +451,15 @@ const TMap<FName, FDataDrivenPlatformInfo>& FDataDrivenPlatformInfoRegistry::Get
 
 				// get the parent to build list later
 				FString IniParent;
-				IniFile.GetString(TEXT("DataDrivenPlatformInfo"), TEXT("IniParent"), IniParent);
-				IniParents.Add(PlatformString, IniParent);
+				bool bSettingPresent = IniFile.GetString(TEXT("DataDrivenPlatformInfo"), TEXT("IniParent"), IniParent);
+				// we want an empty string in here if there is nothing already in it for the platform, however if we have a project
+				// DDPI.ini file, and it doesn't have the setting, it should not overwrite the good value with empty string
+				// so, add empty string if not in map, but only overwrite the engine value if the project value was present (even
+				// if that value is empty string: "IniParent=")
+				if (!IniParents.Contains(PlatformString) || bSettingPresent)
+				{
+					IniParents.Add(PlatformString, IniParent);
+				}
 
 				// get platform name aliases
 				FString PlatformNameAliasesStr;

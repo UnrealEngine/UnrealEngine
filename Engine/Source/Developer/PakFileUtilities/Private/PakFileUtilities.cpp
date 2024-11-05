@@ -5396,21 +5396,90 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 	}
 
 	FString ProjectDir = FPaths::GetPath(ProjectFile);
+	ProjectDir = ProjectDir.Replace(TEXT("\\"), TEXT("/"));
+	ProjectDir = ProjectDir.Replace(*FPaths::RootDir(), TEXT("../../../"));
 
-	FConfigCacheIni Config(EConfigCacheType::Temporary);
+	FConfigCacheIni Config(EConfigCacheType::Temporary, *PlatformName);
 	FConfigContext Context = FConfigContext::ReadIntoConfigSystem(&Config, PlatformName);
 	Context.ProjectConfigDir = FPaths::Combine(ProjectDir, TEXT("Config/"));
+	Context.bIsMakingBinaryConfig = true;
+
+	auto LoadIniCache = [] (FConfigCacheIni& Config, const TArray<FString>&PluginAndConfigsList, bool bUseLocalPaths)
+	{
+		// reset any current cache
+		delete Config.StagedGlobalConfigCache;
+		Config.StagedGlobalConfigCache = nullptr;
+		Config.StagedPluginConfigCache.Empty();
+
+		FName CurrentPlugin = NAME_None;
+		for (const FString& Line : PluginAndConfigsList)
+		{
+			// indented lines are staged paths to config files
+			if (Line.StartsWith(TEXT("  ")))
+			{
+				// a line looks like: "  D:\UE\Engine\Foo.png|Engine/Foo.png"
+				int PipeLoc;
+				Line.FindChar('|', PipeLoc);
+
+				FString CachedPath;
+				if (bUseLocalPaths)
+				{
+					CachedPath = Line.Mid(2, PipeLoc - 2);
+					// must be relative so that the config discovery code matches paths correctly
+					CachedPath = CachedPath.Replace(TEXT("\\"), TEXT("/"));
+					CachedPath = CachedPath.Replace(*FPaths::RootDir(), TEXT("../../../"));
+				}
+				else
+				{
+					CachedPath = FString(TEXT("../../../")) + Line.Mid(PipeLoc + 1);
+				}
+
+				// the first set of lines are configs without a plugin, so those are global
+				if (CurrentPlugin == NAME_None)
+				{
+					if (Config.StagedGlobalConfigCache == nullptr)
+					{
+						Config.StagedGlobalConfigCache = new TSet<FString>();
+					}
+					Config.StagedGlobalConfigCache->Add(CachedPath);
+				}
+				else
+				{
+					Config.StagedPluginConfigCache[CurrentPlugin].Add(CachedPath);
+				}
+			}
+			else
+			{
+				CurrentPlugin = *Line;
+				Config.StagedPluginConfigCache.FindOrAdd(CurrentPlugin);
+			}
+		}
+	};
+
+	// read in the cache of plugin ini files - 
+	TArray<FString> PluginAndConfigsList;
+	if (!FFileHelper::LoadFileToStringArray(PluginAndConfigsList, *StagedPluginsFile))
+	{
+		UE_LOG(LogMakeBinaryConfig, Fatal, TEXT("Failed to load required file %s"), *StagedPluginsFile);
+	}
+
+	// IMPORTANT - we use local paths to config files when reading in the known configs to limit
+	// the binary config to only contain the staged ini files (ie Restricted files that exist when 
+	// building the binary config, but aren't staged, and shouldn't be in the binary)
+	LoadIniCache(Config, PluginAndConfigsList, true);
+
 	Config.InitializeKnownConfigFiles(Context);
 
-	// removing for now, because this causes issues with some plugins not getting ini files merged in
-	// IPluginManager::Get().IntegratePluginsIntoConfig(Config, *GEngineIni, *PlatformName, *StagedPluginsFile);
+	// then we need to save out with staged paths so that runtime can know what files exist in the cache
+	LoadIniCache(Config, PluginAndConfigsList, false);
+	Config.bIsReadyForUse = true;
 
 	// pull out deny list entries
 
 	TArray<FString> KeyDenyListStrings;
 	TArray<FString> SectionsDenyList;
-	GConfig->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("IniKeyDenylist"), KeyDenyListStrings, GGameIni);
-	GConfig->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("IniSectionDenylist"), SectionsDenyList, GGameIni);
+	Config.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("IniKeyDenylist"), KeyDenyListStrings, GGameIni);
+	Config.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("IniSectionDenylist"), SectionsDenyList, GGameIni);
 	TArray<FName> KeysDenyList;
 	for (const FString& Key : KeyDenyListStrings)
 	{

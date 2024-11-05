@@ -27,14 +27,19 @@ public:
 private:
 	int32 GenerateDynamicKey();
 
-	int32 AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex = 0, int32 PlatformIndex = 0);
+	int32 AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags);
 	int32 AddDynamicLayer(const FString& Filename);
 
 	friend class FConfigFile;
 	friend class FConfigContext;
 };
 
-
+struct FDynamicLayerInfo
+{
+	FString Filename;
+	FName Tag;
+	uint16 Priority;
+};
 
 enum class EConfigLayerFlags : int32
 {
@@ -43,6 +48,8 @@ enum class EConfigLayerFlags : int32
 	DedicatedServerOnly = (1 << 2), // replaces Default, Base, and (NOT {PLATFORM} yet) with an empty string
 	NoExpand = (1 << 4),
 	RequiresCustomConfig = (1 << 5), // disabled if no custom config specified
+	UseGlobalConfigCache = (1 << 6),
+	UsePluginConfigCache = (1 << 7),
 };
 ENUM_CLASS_FLAGS(EConfigLayerFlags);
 
@@ -57,6 +64,10 @@ struct FConfigLayer
 	const TCHAR* Path;
 	// Special flag
 	EConfigLayerFlags Flag;
+
+	// Will be cached early on to avoid threading issues
+	uint8 bHasCheckedExist = false;
+	uint8 bExists = false;
 
 };
 

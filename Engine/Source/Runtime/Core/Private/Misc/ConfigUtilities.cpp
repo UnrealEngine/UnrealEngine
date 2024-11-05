@@ -42,13 +42,16 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 			EConsoleVariableFlags Priority = (EConsoleVariableFlags)CVars.CVarPriority;
 
 			// now walk over the updated cvars and set them based on the priority
-			for (const auto& BranchPair : CVars.CVarEntriesPerBranch)
+			for (const auto& TagPair : CVars.CVarEntriesPerBranchPerTag)
 			{
-				const FConfigSection& Section = BranchPair.Value;
-
-				for (const auto& CVarPair : Section)
+				for (const auto& BranchPair : TagPair.Value)
 				{
-					UE::ConfigUtilities::OnSetCVarFromIniEntry(TEXT("DynamicLayer"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue(), Priority, false, false, Tag);
+					const FConfigSection& Section = BranchPair.Value;
+					
+					for (const auto& CVarPair : Section)
+					{
+						UE::ConfigUtilities::OnSetCVarFromIniEntry(TEXT("DynamicLayer"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue(), Priority, false, false, TagPair.Key);
+					}
 				}
 			}
 		}
@@ -102,14 +105,18 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 				UE_LOG(LogConfig, Verbose, TEXT("  Branch: %s, SetBy Priority: %d"), *SectionPair.Key, CVars.CVarPriority);
 
 				// now walk over the updated cvars and set them based on the priority
-				for (const auto& BranchPair : CVars.CVarEntriesPerBranch)
+				for (const auto& TagPair : CVars.CVarEntriesPerBranchPerTag)
 				{
-					UE_LOG(LogConfig, Verbose, TEXT("    Section %s:"), *BranchPair.Key.ToString());
-					const FConfigSection& Section = BranchPair.Value;
-					
-					for (const auto& CVarPair : Section)
+					UE_LOG(LogConfig, Verbose, TEXT("    Tag %s:"), *TagPair.Key.ToString());
+					for (const auto& BranchPair : TagPair.Value)
 					{
-						UE_LOG(LogConfig, Verbose, TEXT("      %s = %s"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue());
+						UE_LOG(LogConfig, Verbose, TEXT("      Section %s:"), *BranchPair.Key.ToString());
+						const FConfigSection& Section = BranchPair.Value;
+						
+						for (const auto& CVarPair : Section)
+						{
+							UE_LOG(LogConfig, Verbose, TEXT("        %s = %s"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue());
+						}
 					}
 				}
 			}
