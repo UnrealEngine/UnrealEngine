@@ -53,6 +53,12 @@ public:
 	MOVIESCENE_API void Initialize(UMovieSceneSequence& RootSequence, IMovieScenePlayer& Player, UMovieSceneCompiledDataManager* InCompiledDataManager);
 
 	/**
+	 * Initialize this template instance as a "dormant" wrapper around an already
+	 * existing shared playback state.
+	 */
+	MOVIESCENE_API void Initialize(TSharedRef<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState);
+
+	/**
 	 * Evaluate this sequence in a synchronous way.
 	 *
 	 * @param Context				Evaluation context containing the time (or range) to evaluate
@@ -127,13 +133,15 @@ private:
 
 private:
 
+	/** The linker that we are using, cached from SharedPlaybackState. */
 	UPROPERTY()
 	TObjectPtr<UMovieSceneEntitySystemLinker> EntitySystemLinker;
 
-	/** The playback state for the hierarchy of sequence instances */
+	/** The playback state for the hierarchy of sequence instances. */
 	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState;
 
-	FMovieSceneSequenceID RootID;
+	/** Whether we should destroy the sequence hierarchy when we are destroyed. */
+	bool bOwnsSharedPlaybackState;
 
 #if WITH_EDITOR
 	EMovieSceneServerClientMask EmulatedNetworkMask;

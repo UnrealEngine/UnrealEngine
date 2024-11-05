@@ -16,6 +16,7 @@
 #include "MovieSceneSequenceID.h"
 #include "Templates/UniquePtr.h"
 
+class FMovieSceneLegacyPlayer;
 class IMovieScenePlayer;
 class UMovieSceneEntitySystemLinker;
 class UObject;
@@ -382,6 +383,7 @@ public:
 private:
 
 	void InitializeLegacyEvaluator();
+	void InitializeLegacyPlayer();
 
 private:
 
@@ -394,6 +396,8 @@ private:
 
 	/** For top-level sequences only - legacy track template evaluator for the entire sequence */
 	TUniquePtr<FMovieSceneTrackEvaluator> LegacyEvaluator;
+	/** For top-level sequences only - legacy player */
+	TUniquePtr<FMovieSceneLegacyPlayer> LegacyPlayer;
 	/** For top-level sequences only - interface for either a flat or hierarchical entity updater */
 	TUniquePtr<ISequenceUpdater> SequenceUpdater;
 	/** For top-level sequences only - a utility class that is used to ensure that volatile sequences are up to date. Only valid in editor, or for sequences that have the volatile flag. */

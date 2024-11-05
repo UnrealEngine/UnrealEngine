@@ -242,9 +242,12 @@ FName UMovieSceneSpawnableActorBindingBase::GetNetAddressableName(TSharedRef<con
 	{
 		AddressingContext = Player->AsUObject();
 	}
-	else if (UObject* PlaybackContext = SharedPlaybackState->GetPlaybackContext())
+	if (!AddressingContext)
 	{
-		AddressingContext = PlaybackContext;
+		if (UObject* PlaybackContext = SharedPlaybackState->GetPlaybackContext())
+		{
+			AddressingContext = PlaybackContext;
+		}
 	}
 
 	if (!AddressingContext)

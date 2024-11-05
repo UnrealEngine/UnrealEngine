@@ -24,7 +24,7 @@ DECLARE_CYCLE_STAT(TEXT("Entire Evaluation Cost"), MovieSceneEval_EntireEvaluati
 
 FMovieSceneRootEvaluationTemplateInstance::FMovieSceneRootEvaluationTemplateInstance()
 	: EntitySystemLinker(nullptr)
-	, RootID(MovieSceneSequenceID::Root)
+	, bOwnsSharedPlaybackState(false)
 {
 #if WITH_EDITOR
 	EmulatedNetworkMask = EMovieSceneServerClientMask::All;
@@ -43,7 +43,8 @@ void FMovieSceneRootEvaluationTemplateInstance::TearDown()
 	SharedPlaybackState.Reset();
 
 	// Avoid redundant work if the linker is being destroyed anyway
-	if (RootInstanceHandle.IsValid() &&
+	if (bOwnsSharedPlaybackState && 
+			RootInstanceHandle.IsValid() &&
 			EntitySystemLinker && 
 			IsValidChecked(EntitySystemLinker) && 
 			!EntitySystemLinker->IsUnreachable() && 
@@ -123,8 +124,6 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 		SharedPlaybackState->GetRootSequence() : nullptr;
 	bReinitialize |= (PreviousRootSequence != &InRootSequence);
 
-	RootID = MovieSceneSequenceID::Root;
-
 	if (bReinitialize)
 	{
 		// Tear down previous sequence first.
@@ -132,7 +131,7 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 			SharedPlaybackState->GetRootInstanceHandle() : FRootInstanceHandle();
 		SharedPlaybackState.Reset();
 
-		if (OldRootInstanceHandle.IsValid())
+		if (OldRootInstanceHandle.IsValid() && bOwnsSharedPlaybackState)
 		{
 			if (PreviousRunner)
 			{
@@ -172,7 +171,16 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 		{
 			Player.PreAnimatedState.Initialize(EntitySystemLinker, NewRootInstanceHandle);
 		}
+
+		bOwnsSharedPlaybackState = true;
 	}
+}
+
+void FMovieSceneRootEvaluationTemplateInstance::Initialize(TSharedRef<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState)
+{
+	EntitySystemLinker = InSharedPlaybackState->GetLinker();
+	SharedPlaybackState = InSharedPlaybackState;
+	bOwnsSharedPlaybackState = false;
 }
 
 void FMovieSceneRootEvaluationTemplateInstance::EvaluateSynchronousBlocking(FMovieSceneContext Context, IMovieScenePlayer& Player)
@@ -425,6 +433,11 @@ UObject* FMovieSceneRootEvaluationTemplateInstance::GetOrCreateDirectorInstance(
 void FMovieSceneRootEvaluationTemplateInstance::PlaybackContextChanged(IMovieScenePlayer& Player)
 {
 	using namespace UE::MovieScene;
+
+	if (!ensure(bOwnsSharedPlaybackState))
+	{
+		return;
+	}
 
 	// Only the playback context changed, so we keep the same sequence, runner, and compiled data manager.
 	UMovieSceneSequence* RootSequence = SharedPlaybackState->GetRootSequence();

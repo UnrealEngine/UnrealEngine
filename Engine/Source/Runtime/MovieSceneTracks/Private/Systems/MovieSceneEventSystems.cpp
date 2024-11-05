@@ -91,13 +91,13 @@ void UMovieSceneEventSystem::TriggerAllEvents()
 
 		FFrameTime SkipUntil;
 		bool bSkipTrigger = false;
-		if (IMovieScenePlayer* Player = FPlayerIndexPlaybackCapability::GetPlayer(SharedPlaybackState))
-		{
-			bSkipTrigger = Player->IsDisablingEventTriggers(SkipUntil);
-		}
-		else if (FEventTriggerControlPlaybackCapability* TriggerControlCapability = SharedPlaybackState->FindCapability<FEventTriggerControlPlaybackCapability>())
+		if (FEventTriggerControlPlaybackCapability* TriggerControlCapability = SharedPlaybackState->FindCapability<FEventTriggerControlPlaybackCapability>())
 		{
 			bSkipTrigger = TriggerControlCapability->IsDisablingEventTriggers(SkipUntil);
+		}
+		else if (IMovieScenePlayer* Player = FPlayerIndexPlaybackCapability::GetPlayer(SharedPlaybackState))
+		{
+			bSkipTrigger = Player->IsDisablingEventTriggers(SkipUntil);
 		}
 
 		if (RootInstance.GetContext().GetDirection() == EPlayDirection::Forwards)
@@ -152,17 +152,17 @@ void UMovieSceneEventSystem::TriggerEvents(TArrayView<const FMovieSceneEventTrig
 	}
 
 	TArray<UObject*> GlobalContexts;
-	if (IMovieScenePlayer* Player = FPlayerIndexPlaybackCapability::GetPlayer(SharedPlaybackState))
+	if (IEventContextsPlaybackCapability* EventContextsCapability = SharedPlaybackState->FindCapability<IEventContextsPlaybackCapability>())
+	{
+		// Query the playback capability first.
+		GlobalContexts = EventContextsCapability->GetEventContexts();
+	}
+	else if (IMovieScenePlayer* Player = FPlayerIndexPlaybackCapability::GetPlayer(SharedPlaybackState))
 	{
 		// Check the player interface first. If implemented, we get what we want. If not, it will fall back to the default
 		// implementation that queries the playback capabality (see below), which covers the cases of a player that uses
 		// the new API.
 		GlobalContexts = Player->GetEventContexts();
-	}
-	else if (IEventContextsPlaybackCapability* EventContextsCapability = SharedPlaybackState->FindCapability<IEventContextsPlaybackCapability>())
-	{
-		// No player... let's query the playback capability.
-		GlobalContexts = EventContextsCapability->GetEventContexts();
 	}
 
 	for (const FMovieSceneEventTriggerData& Event : Events)
