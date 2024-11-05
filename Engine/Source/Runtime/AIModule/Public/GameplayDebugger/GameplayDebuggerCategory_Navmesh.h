@@ -46,8 +46,8 @@ protected:
 		FVector LockedReferenceLocation = FNavigationSystem::InvalidLocation;
 		int32 NumDirtyAreas = 0;
 		int32 NumSuspendedDirtyAreas = 0;
-		uint16 NumRunningTasks = 0;
-		uint16 NumRemainingTasks = 0;
+		int32 NumRunningTasks = 0;
+		int32 NumRemainingTasks = 0;
 		bool bCanChangeReference = false;
 		bool bCanCycleNavigationData = false;
 		bool bIsUsingPlayerActor = false;
