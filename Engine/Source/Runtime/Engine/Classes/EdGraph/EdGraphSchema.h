@@ -693,6 +693,8 @@ struct FGraphSchemaSearchTextWeightInfo
 // Helper struct storing the breakdown of the weights assigned to the search text
 struct FGraphSchemaSearchTextDebugInfo
 {
+	virtual ~FGraphSchemaSearchTextDebugInfo() = default;
+	
 	float TotalWeight = 0.0f;			// Overall weight
 
 	float NodeTitleWeight = 0.0f;		// Weight for the node's title
