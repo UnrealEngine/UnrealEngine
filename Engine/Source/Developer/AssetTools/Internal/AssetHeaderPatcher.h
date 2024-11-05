@@ -15,6 +15,8 @@ DECLARE_DELEGATE_TwoParams(FAssetHeaderPatcherCompletionDelegate, const FString&
 
 UE_INTERNAL struct ASSETTOOLS_API FAssetHeaderPatcher
 {
+	static const EUnrealEngineObjectUE5Version MinimumSupportedUE5FileVersion = EUnrealEngineObjectUE5Version::ADD_SOFTOBJECTPATH_LIST;
+
 	enum class EResult
 	{
 		NotStarted,
