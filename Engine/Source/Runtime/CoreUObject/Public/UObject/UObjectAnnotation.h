@@ -103,15 +103,7 @@ private:
 				if (bAutoRemove)
 #endif
 				{
-					UE_AUTORTFM_OPEN
-					{
-						GUObjectArray.AddUObjectDeleteListener(this);
-					};
-
-					UE_AUTORTFM_ONABORT(this)
-					{
-						GUObjectArray.RemoveUObjectDeleteListener(this);
-					};
+					GUObjectArray.AddUObjectDeleteListener(this);
 				}
 			}
 		}
