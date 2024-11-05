@@ -160,6 +160,7 @@ namespace EpicGames.Horde.Storage
 			readonly SerialBuzHashChunker _pipeline;
 			public readonly ChunkerSource Input;
 
+			public bool _firstOutput = true;
 			public uint _rollingHash;
 			public long _inputOffset;
 			public long _outputOffset;
@@ -237,10 +238,13 @@ namespace EpicGames.Horde.Storage
 
 		async ValueTask<bool> MoveNextAsync(ChunkerSource input, Output output, CancellationToken cancellationToken)
 		{
+			bool firstOutput = output._firstOutput;
+			output._firstOutput = false;
+
 			if (output._outputOffset == output.Input.Length)
 			{
 				output._data = ReadOnlyMemory<byte>.Empty;
-				return false;
+				return firstOutput;
 			}
 			else
 			{
