@@ -216,6 +216,11 @@ FUncontrolledChangelistStatePtr FUncontrolledChangelistsModule::GetDefaultChange
 	return GetChangelistState(FUncontrolledChangelist(FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID));
 }
 
+void FUncontrolledChangelistsModule::HandleChangelistStateModified()
+{
+	OnStateChanged();
+}
+
 bool FUncontrolledChangelistsModule::OnMakeWritable(const FString& InFilename)
 {
 	if (!IsEnabled())
@@ -534,14 +539,17 @@ void FUncontrolledChangelistsModule::MoveFilesToUncontrolledChangelist(const TAr
 	}
 
 	TArray<FString> Filenames;
-	Algo::Transform(InControlledFileStates, Filenames, [](const FSourceControlStateRef& State) { return State->GetFilename(); });
+	if (InControlledFileStates.Num() > 0)
+	{
+		Algo::Transform(InControlledFileStates, Filenames, [](const FSourceControlStateRef& State) { return State->GetFilename(); });
 
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+		TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
 
-	// Revert controlled files
-	RevertOperation->SetSoftRevert(true);
-	SourceControlProvider.Execute(RevertOperation, Filenames);
+		// Revert controlled files
+		RevertOperation->SetSoftRevert(true);
+		SourceControlProvider.Execute(RevertOperation, Filenames);
+	}
 
 	// Removes selected Uncontrolled Files from their Uncontrolled Changelists
 	for (const auto& Pair : UncontrolledChangelistsStateCache)

@@ -61,6 +61,11 @@ public:
 	FUncontrolledChangelistStatePtr GetDefaultChangelistState() const;
 
 	/**
+	 * Called if the state of any Uncontrolled Changelist is modified externally, eg, via the mutable accessors above.
+	 */
+	void HandleChangelistStateModified();
+
+	/**
 	 * Called when file has been made writable. Adds the file to the reconcile list because we don't know yet if it will change.
 	 * @param	InFilename		The file to be reconciled.
 	 * @return True if the file have been handled by the Uncontrolled module.
@@ -100,6 +105,15 @@ public:
 	static inline FUncontrolledChangelistsModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FUncontrolledChangelistsModule>(GetModuleName());
+	}
+
+	/**
+	 * Gets a pointer to the UncontrolledChangelists module, if loaded
+	 * @return A pointer to the UncontrolledChangelists module.
+	 */
+	static inline FUncontrolledChangelistsModule* GetPtr()
+	{
+		return FModuleManager::GetModulePtr<FUncontrolledChangelistsModule>(GetModuleName());
 	}
 
 	/**

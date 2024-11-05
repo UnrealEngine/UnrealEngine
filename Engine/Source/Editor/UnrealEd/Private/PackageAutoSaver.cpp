@@ -22,9 +22,11 @@
 #include "EditorModes.h"
 #include "UnrealEdMisc.h"
 #include "FileHelpers.h"
+#include "FileHelpersInternal.h"
 #include "InterchangeManager.h"
 #include "UncontrolledChangelistsModule.h"
 #include "UnrealEdGlobals.h"
+#include "UObject/Linker.h"
 #include "PackageRestore.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -44,11 +46,46 @@ namespace PackageAutoSaver
 	static bool bUseUncontrolledChangelists = true;
 	static FAutoConsoleVariableRef CVarUseUncontrolledChangelists(TEXT("Editor.AutoSave.UseUncontrolledChangelists"), bUseUncontrolledChangelists, TEXT("True to use uncontrolled changelists (if possible) when using the BackupAndOverwrite auto-save method."));
 
+	static bool bInteractiveSaveManagesUncontrolledChangelist = false;
+	static FAutoConsoleVariableRef CVarInteractiveSaveManagesUncontrolledChangelist(TEXT("Editor.AutoSave.InteractiveSaveManagesUncontrolledChangelist"), bInteractiveSaveManagesUncontrolledChangelist, TEXT("True if an interactive save should manage which entries stay in the auto-save uncontrolled changelist (ie, promoting them to a controlled save, or moving them to the default uncontrolled changelist)."));
+
 	static const FUncontrolledChangelist AutoSaveUncontrolledChangelist(FGuid(0x0D227D90, 0x2AC34632, 0xB1A35533, 0xF3CC134E));
 
 	bool CanUseUncontrolledChangelist()
 	{
 		return bUseUncontrolledChangelists && FUncontrolledChangelistsModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().UsesLocalReadOnlyState();
+	}
+
+	bool ShouldInteractiveSaveManageUncontrolledChangelist(const bool bRequiresSourceControl = true)
+	{
+		return bInteractiveSaveManagesUncontrolledChangelist && (!bRequiresSourceControl || (ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable()));
+	}
+
+	TMap<FName, FString> GetPackagesInUncontrolledChangelist(const bool bUpdateStatus = false)
+	{
+		TMap<FName, FString> UncontrolledPackages;
+
+		if (CanUseUncontrolledChangelist())
+		{
+			if (FUncontrolledChangelistStatePtr AutoSaveUncontrolledChangelistState = FUncontrolledChangelistsModule::Get().GetChangelistState(AutoSaveUncontrolledChangelist))
+			{
+				if (bUpdateStatus && AutoSaveUncontrolledChangelistState->UpdateStatus())
+				{
+					FUncontrolledChangelistsModule::Get().HandleChangelistStateModified();
+				}
+
+				for (const FString& UncontrolledFilename : AutoSaveUncontrolledChangelistState->GetFilenames())
+				{
+					FNameBuilder PackageName;
+					if (FPackageName::TryConvertFilenameToLongPackageName(UncontrolledFilename, PackageName))
+					{
+						UncontrolledPackages.Add(FName(PackageName), UncontrolledFilename);
+					}
+				}
+			}
+		}
+
+		return UncontrolledPackages;
 	}
 }
 
@@ -130,6 +167,19 @@ FPackageAutoSaver::FPackageAutoSaver()
 
 	// Register to detect when an Undo/Redo changes the dirty state of a package
 	FEditorDelegates::PostUndoRedo.AddRaw(this, &FPackageAutoSaver::OnUndoRedo);
+
+	// Register for the dirty sync handling
+	FCoreDelegates::OnEndFrame.AddRaw(this, &FPackageAutoSaver::OnEndFrame);
+	FCoreUObjectDelegates::OnEndLoadPackage.AddRaw(this, &FPackageAutoSaver::OnPackageLoaded);
+	FUncontrolledChangelistsModule::Get().OnUncontrolledChangelistModuleChanged.AddRaw(this, &FPackageAutoSaver::OnUncontrolledChangelistChanged);
+
+	// Register for the interactive checkout handlers
+	UE::FileHelpers::Internal::GetAdditionalInteractiveSavePackageCandidates.AddRaw(this, &FPackageAutoSaver::GetAdditionalInteractiveSavePackageCandidates);
+	UE::FileHelpers::Internal::OnPreInteractiveCheckoutPackages.AddRaw(this, &FPackageAutoSaver::OnPreInteractiveCheckoutPackages);
+	UE::FileHelpers::Internal::OnPostInteractiveCheckoutPackages.AddRaw(this, &FPackageAutoSaver::OnPostInteractiveCheckoutPackages);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyCheckedOut.AddRaw(this, &FPackageAutoSaver::OnPackagesInteractivelyCheckedOut);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyMadeWritable.AddRaw(this, &FPackageAutoSaver::OnPackagesInteractivelyMadeWritable);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyDiscarded.AddRaw(this, &FPackageAutoSaver::OnPackagesInteractivelyDiscarded);
 }
 
 FPackageAutoSaver::~FPackageAutoSaver()
@@ -138,6 +188,20 @@ FPackageAutoSaver::~FPackageAutoSaver()
 	UPackage::PackageMarkedDirtyEvent.RemoveAll(this);
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+
+	FCoreDelegates::OnEndFrame.RemoveAll(this);
+	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
+	if (FUncontrolledChangelistsModule* UncontrolledChangelistsModule = FUncontrolledChangelistsModule::GetPtr())
+	{
+		UncontrolledChangelistsModule->OnUncontrolledChangelistModuleChanged.RemoveAll(this);
+	}
+
+	UE::FileHelpers::Internal::GetAdditionalInteractiveSavePackageCandidates.RemoveAll(this);
+	UE::FileHelpers::Internal::OnPreInteractiveCheckoutPackages.RemoveAll(this);
+	UE::FileHelpers::Internal::OnPostInteractiveCheckoutPackages.RemoveAll(this);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyCheckedOut.RemoveAll(this);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyMadeWritable.RemoveAll(this);
+	UE::FileHelpers::Internal::OnPackagesInteractivelyDiscarded.RemoveAll(this);
 }
 
 void FPackageAutoSaver::UpdateAutoSaveCount(const float DeltaSeconds)
@@ -174,7 +238,7 @@ void FPackageAutoSaver::ForceMinimumTimeTillAutoSave(const float TimeTillAutoSav
 	AutoSaveCount = (MinumumTime < AutoSaveCount) ? MinumumTime : AutoSaveCount;
 }
 
-void FPackageAutoSaver::AttemptAutoSave()
+bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 {
 	const UEditorLoadingSavingSettings* LoadingSavingSettings = GetDefault<UEditorLoadingSavingSettings>();
 	FUnrealEdMisc& UnrealEdMisc = FUnrealEdMisc::Get();
@@ -228,8 +292,9 @@ void FPackageAutoSaver::AttemptAutoSave()
 	}
 
 	// Don't auto-save if disabled or if it is not yet time to auto-save.
-	const bool bTimeToAutosave = (LoadingSavingSettings->bAutoSaveEnable && AutoSaveCount >= LoadingSavingSettings->AutoSaveTimeMinutes * 60.0f);
+	const bool bTimeToAutosave = bForceAutoSave || (LoadingSavingSettings->bAutoSaveEnable && AutoSaveCount >= LoadingSavingSettings->AutoSaveTimeMinutes * 60.0f);
 	bool bAutosaveHandled = false;
+	bool bDidAutoSaveSuccessfully = false;
 
 	if (bTimeToAutosave)
 	{
@@ -240,12 +305,12 @@ void FPackageAutoSaver::AttemptAutoSave()
 		if(!bNeedsAutoSave)
 		{
 			ResetAutoSaveTimer();
-			return;
+			return false;
 		}
 
 		// Don't auto-save during interpolation editing, if there's another slow task
 		// already in progress, or while a PIE world is playing or when doing automated tests.
-		const bool bCanAutosave = CanAutoSave();
+		const bool bCanAutosave = CanAutoSave(bForceAutoSave);
 		if (bCanAutosave)
 		{
 			FScopedSlowTask SlowTask(100.f, NSLOCTEXT("AutoSaveNotify", "PerformingAutoSave_Caption", "Auto-saving out of date packages..."));
@@ -398,6 +463,9 @@ void FPackageAutoSaver::AttemptAutoSave()
 								TSet<FString> EmptyPackageFilenames;
 								for (UPackage* Pkg : PackagesToSave)
 								{
+									// This is processed at the end of the frame, so we can populate it before we run the save
+									PackagesToMakeDirtyIfManagedByAutoSave.Add(Pkg->GetFName());
+
 									FString PackageFilename;
 									if (FPackageName::TryConvertLongPackageNameToFilename(FNameBuilder(Pkg->GetFName()).ToView(), PackageFilename, Pkg->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension()))
 									{
@@ -485,7 +553,7 @@ void FPackageAutoSaver::AttemptAutoSave()
 							}
 
 							// Move any files that the auto-save added to the default uncontrolled changelist to the auto-save specific uncontrolled changelist
-							if (DefaultUncontrolledChangelistState)
+							if (DefaultUncontrolledChangelistState && Provider.IsAvailable())
 							{
 								TSet<FString> PostSaveFilesInDefaultUncontrolledChangelist = TSet<FString>(DefaultUncontrolledChangelistState->GetFilenames());
 								TSet<FString> NewFilesInDefaultUncontrolledChangelist = PostSaveFilesInDefaultUncontrolledChangelist.Difference(PreSaveFilesInDefaultUncontrolledChangelist);
@@ -526,6 +594,8 @@ void FPackageAutoSaver::AttemptAutoSave()
 			const bool bNothingToDo = (MapsSaveResults == EAutosaveContentPackagesResult::NothingToDo && AssetsSaveResults == EAutosaveContentPackagesResult::NothingToDo);
 			const bool bSuccess = (MapsSaveResults != EAutosaveContentPackagesResult::Failure && AssetsSaveResults != EAutosaveContentPackagesResult::Failure && !bNothingToDo);
 			const bool bFailure = (MapsSaveResults == EAutosaveContentPackagesResult::Failure || AssetsSaveResults == EAutosaveContentPackagesResult::Failure);
+
+			bDidAutoSaveSuccessfully = bSuccess;
 
 			// Auto-saved, so close any warning notifications.
 			CloseAutoSaveNotification(
@@ -572,6 +642,8 @@ void FPackageAutoSaver::AttemptAutoSave()
 	{
 		UpdateAutoSaveNotification();
 	}
+
+	return bDidAutoSaveSuccessfully;
 }
 
 void FPackageAutoSaver::LoadRestoreFile()
@@ -686,6 +758,351 @@ void FPackageAutoSaver::OnUndoRedo()
 	bSyncWithDirtyPackageList = true;
 }
 
+void FPackageAutoSaver::OnUncontrolledChangelistChanged()
+{
+	// Any loaded packages in the auto-save changelist should be dirty so that they can be considered for an interactive save
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist();
+		UncontrolledPackages.Num() > 0)
+	{
+		for (const TTuple<FName, FString>& UncontrolledPackagePair : UncontrolledPackages)
+		{
+			PackagesToMakeDirtyIfManagedByAutoSave.Add(UncontrolledPackagePair.Key);
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPackageLoaded(const FEndLoadPackageContext& Context)
+{
+	// Packages in the auto-save uncontrolled changelist should become dirty post-load so that they can be considered for an interactive save
+	for (UPackage* Pkg : Context.LoadedPackages)
+	{
+		PackagesToMakeDirtyIfManagedByAutoSave.Add(Pkg->GetFName());
+	}
+}
+
+void FPackageAutoSaver::OnEndFrame()
+{
+	if (PackagesToMakeDirtyIfManagedByAutoSave.Num() > 0 && PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist();
+			UncontrolledPackages.Num() > 0)
+		{
+			auto FindAndDirtyPackage = [this](const FName PackageName)
+			{
+				if (UPackage* Pkg = FindPackage(nullptr, FNameBuilder(PackageName).ToString());
+					IsValid(Pkg) && !Pkg->IsDirty())
+				{
+					TGuardValue<EPackageAutoSaveType> IsAutoSavingScope(CurrentAutoSaveType, EPackageAutoSaveType::Transient); // Set EPackageAutoSaveType::Transient so this doesn't get re-added to the auto-save queue
+					Pkg->MarkPackageDirty();
+					UE_LOG(LogPackageAutoSaver, Log, TEXT("Package '%s' was marked dirty by the auto-save uncontrolled changelist"), FNameBuilder(Pkg->GetFName()).ToString());
+				}
+			};
+
+			// Iterate whichever is smaller
+			if (PackagesToMakeDirtyIfManagedByAutoSave.Num() <= UncontrolledPackages.Num())
+			{
+				for (const FName PackageName : PackagesToMakeDirtyIfManagedByAutoSave)
+				{
+					if (UncontrolledPackages.Contains(PackageName))
+					{
+						FindAndDirtyPackage(PackageName);
+					}
+				}
+			}
+			else
+			{
+				for (const TTuple<FName, FString>& UncontrolledPackagePair : UncontrolledPackages)
+				{
+					if (PackagesToMakeDirtyIfManagedByAutoSave.Contains(UncontrolledPackagePair.Key))
+					{
+						FindAndDirtyPackage(UncontrolledPackagePair.Key);
+					}
+				}
+			}
+		}
+	}
+
+	PackagesToMakeDirtyIfManagedByAutoSave.Reset();
+}
+
+void FPackageAutoSaver::GetAdditionalInteractiveSavePackageCandidates(TSet<UPackage*>& OutPackages)
+{
+	if (!PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		return;
+	}
+
+	// Strongly hint that any loaded packages in the auto-save changelist should be considered for an interactive save
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist(/*bUpdateStatus*/true);
+		UncontrolledPackages.Num() > 0)
+	{
+		for (const TTuple<FName, FString>& UncontrolledPackagePair : UncontrolledPackages)
+		{
+			if (UPackage* Pkg = FindPackage(nullptr, FNameBuilder(UncontrolledPackagePair.Key).ToString());
+				IsValid(Pkg))
+			{
+				OutPackages.Add(Pkg);
+			}
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPreInteractiveCheckoutPackages(const TArray<UPackage*>& Packages, TSet<FName>& OutReadOnlyPackages)
+{
+	if (!PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		return;
+	}
+
+	// Report that packages in the auto-save uncontrolled changelist are read-only so that PromptToCheckoutPackagesInternal will offer to check them out or make them writable
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist(/*bUpdateStatus*/true);
+		UncontrolledPackages.Num() > 0)
+	{
+		for (UPackage* Pkg : Packages)
+		{
+			if (UncontrolledPackages.Contains(Pkg->GetFName()))
+			{
+				OutReadOnlyPackages.Add(Pkg->GetFName());
+			}
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPostInteractiveCheckoutPackages(const TArray<UPackage*>& Packages, bool bUserResponse)
+{
+	if (!bUserResponse || !PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		return;
+	}
+
+	// Handle any source control adds, as newly added files don't appear in the checkout list since adds usually happen automatically on save
+	TArray<FString> FilesToPotentiallyAdd;
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist();
+		UncontrolledPackages.Num() > 0)
+	{
+		for (UPackage* Pkg : Packages)
+		{
+			if (const FString* PackageFilename = UncontrolledPackages.Find(Pkg->GetFName()))
+			{
+				if (!UPackage::IsEmptyPackage(Pkg) && FPaths::FileExists(*PackageFilename))
+				{
+					FilesToPotentiallyAdd.Add(*PackageFilename);
+				}
+			}
+		}
+	}
+
+	if (FilesToPotentiallyAdd.Num() > 0)
+	{
+		FScopedSlowTask SlowTask(100.0f, NSLOCTEXT("AutoSave", "AddingAutoSavedChanges", "Adding auto-saved changes..."));
+		SlowTask.MakeDialog();
+		SlowTask.EnterProgressFrame(25.0f);
+
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+
+		TArray<FSourceControlStateRef> FileStates;
+		if (Provider.GetState(FilesToPotentiallyAdd, FileStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
+		{
+			TArray<FString> FilesToAdd;
+			TArray<FSourceControlStateRef> FileStatesToAdd;
+			for (const FSourceControlStateRef& FileState : FileStates)
+			{
+				if (!FileState->IsSourceControlled() && !FileState->IsAdded())
+				{
+					FilesToAdd.Add(FileState->GetFilename());
+					FileStatesToAdd.Add(FileState);
+				}
+			}
+			if (FilesToAdd.Num() > 0)
+			{
+				SlowTask.EnterProgressFrame(25.0f);
+
+				if (Provider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToAdd) == ECommandResult::Succeeded)
+				{
+					FUncontrolledChangelistStatePtr AutoSaveUncontrolledChangelistState = FUncontrolledChangelistsModule::Get().GetChangelistState(PackageAutoSaver::AutoSaveUncontrolledChangelist);
+					check(AutoSaveUncontrolledChangelistState);
+
+					if (AutoSaveUncontrolledChangelistState->RemoveFiles(FileStatesToAdd))
+					{
+						FUncontrolledChangelistsModule::Get().HandleChangelistStateModified();
+					}
+				}
+			}
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPackagesInteractivelyCheckedOut(const TArray<UPackage*>& Packages)
+{
+	if (!PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		return;
+	}
+
+	// Remove any now checked out packages from the auto-save uncontrolled changelist
+	TArray<FString> FilesToRemove;
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist();
+		UncontrolledPackages.Num() > 0)
+	{
+		for (UPackage* Pkg : Packages)
+		{
+			if (const FString* PackageFilename = UncontrolledPackages.Find(Pkg->GetFName()))
+			{
+				FilesToRemove.Add(*PackageFilename);
+			}
+		}
+	}
+
+	if (FilesToRemove.Num() > 0)
+	{
+		TArray<FSourceControlStateRef> FileStates;
+		if (ISourceControlModule::Get().GetProvider().GetState(FilesToRemove, FileStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
+		{
+			FUncontrolledChangelistStatePtr AutoSaveUncontrolledChangelistState = FUncontrolledChangelistsModule::Get().GetChangelistState(PackageAutoSaver::AutoSaveUncontrolledChangelist);
+			check(AutoSaveUncontrolledChangelistState);
+
+			if (AutoSaveUncontrolledChangelistState->RemoveFiles(FileStates))
+			{
+				FUncontrolledChangelistsModule::Get().HandleChangelistStateModified();
+			}
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPackagesInteractivelyMadeWritable(const TArray<UPackage*>& Packages)
+{
+	if (!PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist(/*bRequiresSourceControl*/false))
+	{
+		return;
+	}
+
+	// Move any packages the user made writable to the default uncontrolled changelist
+	TArray<FString> FilesToMove;
+	if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist();
+		UncontrolledPackages.Num() > 0)
+	{
+		for (UPackage* Pkg : Packages)
+		{
+			if (const FString* PackageFilename = UncontrolledPackages.Find(Pkg->GetFName()))
+			{
+				FilesToMove.Add(*PackageFilename);
+			}
+		}
+	}
+
+	if (FilesToMove.Num() > 0)
+	{
+		TArray<FSourceControlStateRef> FileStates;
+		if (ISourceControlModule::Get().GetProvider().GetState(FilesToMove, FileStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
+		{
+			FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(TArray<FSourceControlStateRef>(), FileStates, FUncontrolledChangelist(FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID));
+		}
+	}
+}
+
+void FPackageAutoSaver::OnPackagesInteractivelyDiscarded(const TArray<UPackage*>& Packages)
+{
+	if (!PackageAutoSaver::ShouldInteractiveSaveManageUncontrolledChangelist())
+	{
+		return;
+	}
+
+	// Revert any auto-save uncontrolled changes as the user has asked to discard saving them to disk
+	{
+		FScopedSlowTask SlowTask(100.0f, NSLOCTEXT("AutoSave", "DiscardingAutoSavedChanges", "Discarding auto-saved changes..."));
+		SlowTask.MakeDialog();
+
+		TArray<FString> FilesToDiscard;
+		if (const TMap<FName, FString> UncontrolledPackages = PackageAutoSaver::GetPackagesInUncontrolledChangelist(/*bUpdateStatus*/true);
+			UncontrolledPackages.Num() > 0)
+		{
+			auto DetachLinker = [](UPackage* Package)
+			{
+				if (!Package->IsFullyLoaded())
+				{
+					FlushAsyncLoading();
+					Package->FullyLoad();
+				}
+				ResetLoaders(Package);
+			};
+
+			for (UPackage* Pkg : Packages)
+			{
+				if (const FString* PackageFilename = UncontrolledPackages.Find(Pkg->GetFName()))
+				{
+					DetachLinker(Pkg);
+					FilesToDiscard.Add(*PackageFilename);
+				}
+			}
+		}
+
+		if (FilesToDiscard.Num() > 0)
+		{
+			SlowTask.EnterProgressFrame(50.0f);
+
+			ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+
+			TArray<FString> FilesToDelete;
+			TArray<FString> FilesToRevert;
+			TArray<FSourceControlStateRef> FileStates;
+			if (Provider.GetState(FilesToDiscard, FileStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
+			{
+				for (const FSourceControlStateRef& FileState : FileStates)
+				{
+					if (FileState->IsSourceControlled())
+					{
+						FilesToRevert.Add(FileState->GetFilename());
+					}
+					else
+					{
+						FilesToDelete.Add(FileState->GetFilename());
+					}
+				}
+			}
+
+			SlowTask.EnterProgressFrame(25.0f);
+
+			bool bUpdatedChangelistState = false;
+
+			if (FilesToRevert.Num() > 0)
+			{
+				TSharedRef<FSync> ForceSyncOperation = ISourceControlOperation::Create<FSync>();
+				ForceSyncOperation->SetForce(true);
+				ForceSyncOperation->SetLastSyncedFlag(true);
+
+				bUpdatedChangelistState |= Provider.Execute(ForceSyncOperation, FilesToRevert) == ECommandResult::Succeeded;
+			}
+
+			if (FilesToDelete.Num() > 0)
+			{
+				IFileManager& FileManager = IFileManager::Get();
+
+				for (const FString& FileToDelete : FilesToDelete)
+				{
+					const bool bRequireExists = true;
+					const bool bEvenReadOnly = false;
+					const bool bQuiet = false;
+
+					bUpdatedChangelistState |= FileManager.Delete(*FileToDelete, bRequireExists, bEvenReadOnly, bQuiet);
+				}
+
+				ISourceControlModule::Get().GetOnFilesDeleted().Broadcast(FilesToDelete);
+			}
+
+			if (bUpdatedChangelistState)
+			{
+				FUncontrolledChangelistStatePtr AutoSaveUncontrolledChangelistState = FUncontrolledChangelistsModule::Get().GetChangelistState(PackageAutoSaver::AutoSaveUncontrolledChangelist);
+				check(AutoSaveUncontrolledChangelistState);
+
+				if (AutoSaveUncontrolledChangelistState->UpdateStatus())
+				{
+					FUncontrolledChangelistsModule::Get().HandleChangelistStateModified();
+				}
+			}
+		}
+	}
+}
+
 void FPackageAutoSaver::UpdateDirtyListsForPackage(UPackage* Pkg)
 {
 	const UPackage* TransientPackage = GetTransientPackage();
@@ -733,18 +1150,28 @@ void FPackageAutoSaver::UpdateDirtyListsForPackage(UPackage* Pkg)
 	}
 }
 
-bool FPackageAutoSaver::CanAutoSave() const
+bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 {
 	// Don't allow auto-saving if the auto-save wouldn't save anything
 	const bool bPackagesNeedAutoSave = DoPackagesNeedAutoSave();
 
-	double LastInteractionTime = FSlateApplication::Get().GetLastUserInteractionTime();
-
 	const UEditorLoadingSavingSettings* LoadingSavingSettings = GetDefault<UEditorLoadingSavingSettings>();
+	const bool bAutosaveEnabled = LoadingSavingSettings->bAutoSaveEnable && bPackagesNeedAutoSave;
+
+	if (!bAutosaveEnabled)
+	{
+		return false;
+	}
+
+	if (bForceAutoSave)
+	{
+		return true;
+	}
+
+	const double LastInteractionTime = FSlateApplication::Get().GetLastUserInteractionTime();
 	const float InteractionDelay = float(LoadingSavingSettings->AutoSaveInteractionDelayInSeconds);
 
 	const bool bDidInteractRecently = (FApp::GetCurrentTime() - LastInteractionTime) < InteractionDelay;
-	const bool bAutosaveEnabled	= LoadingSavingSettings->bAutoSaveEnable && bPackagesNeedAutoSave;
 	const bool bSlowTask = GIsSlowTask;
 	const bool bPlayWorldValid = GUnrealEd->PlayWorld != nullptr;
 	const bool bAnyMenusVisible	= FSlateApplication::Get().AnyMenusVisible();
@@ -769,8 +1196,7 @@ bool FPackageAutoSaver::CanAutoSave() const
 	// query any active editor modes and allow them to prevent autosave
 	const bool bActiveModesAllowAutoSave = GLevelEditorModeTools().CanAutoSave();
 
-	return (bAutosaveEnabled
-		&& !bSlowTask
+	return !bSlowTask
 		&& !bPlayWorldValid
 		&& !bAnyMenusVisible
 		&& !bAutomationTesting
@@ -782,7 +1208,7 @@ bool FPackageAutoSaver::CanAutoSave() const
 		&& !bIsVREditorActive
 		&& !bIsSequencerPlaying
 		&& !bIsInterchangeActive
-		&& bActiveModesAllowAutoSave);
+		&& bActiveModesAllowAutoSave;
 }
 
 bool FPackageAutoSaver::DoPackagesNeedAutoSave() const

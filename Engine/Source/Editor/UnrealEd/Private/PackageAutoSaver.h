@@ -8,6 +8,7 @@
 #include "IPackageAutoSaver.h"
 
 class FObjectPostSaveContext;
+struct FEndLoadPackageContext;
 struct FTransactionContext;
 
 namespace ECloseNotification
@@ -33,7 +34,7 @@ public:
 	virtual void ResetAutoSaveTimer() override;
 	virtual void ForceAutoSaveTimer() override;
 	virtual void ForceMinimumTimeTillAutoSave(const float TimeTillAutoSave = 10.0f) override;
-	virtual void AttemptAutoSave() override;
+	virtual bool AttemptAutoSave(const bool bForceAutoSave = false) override;
 	virtual void LoadRestoreFile() override;
 	virtual void UpdateRestoreFile(const bool bRestoreEnabled) override;
 	virtual bool HasPackagesToRestore() const override;
@@ -72,6 +73,23 @@ private:
 	void OnUndoRedo();
 
 	/**
+	 * Dirty sync handling for the auto-save uncontrolled changelist.
+	 */
+	void OnUncontrolledChangelistChanged();
+	void OnPackageLoaded(const FEndLoadPackageContext& Context);
+	void OnEndFrame();
+
+	/**
+	 * Interactive checkout handling for the auto-save uncontrolled changelist.
+	 */
+	void GetAdditionalInteractiveSavePackageCandidates(TSet<UPackage*>& OutPackages);
+	void OnPreInteractiveCheckoutPackages(const TArray<UPackage*>& Packages, TSet<FName>& OutReadOnlyPackages);
+	void OnPostInteractiveCheckoutPackages(const TArray<UPackage*>& Packages, bool bUserResponse);
+	void OnPackagesInteractivelyCheckedOut(const TArray<UPackage*>& Packages);
+	void OnPackagesInteractivelyMadeWritable(const TArray<UPackage*>& Packages);
+	void OnPackagesInteractivelyDiscarded(const TArray<UPackage*>& Packages);
+
+	/**
 	 * Update the dirty lists for the current package
 	 *
 	 * @param Pkg The package to update the lists for
@@ -79,7 +97,7 @@ private:
 	void UpdateDirtyListsForPackage(UPackage* Pkg);
 
 	/** @return Returns whether or not the user is able to auto-save. */
-	bool CanAutoSave() const;
+	bool CanAutoSave(const bool bForceAutoSave = false) const;
 
 	/** @return Returns whether or not we would need to perform an auto-save (note: does not check if we can perform an auto-save, only that we should if we could). */
 	bool DoPackagesNeedAutoSave() const;
@@ -160,6 +178,6 @@ private:
 	/** Restore information that was loaded following a crash */
 	TMap<FString, TPair<FString, FString>> PackagesThatCanBeRestored;
 
-	/** The cached state of the uncontrolled packages changelist, the last time OnUncontrolledChangelistModuleChanged was called. This may be stale in-between frames, but is very fast to query */
-	TMap<FName, FString> CachedUncontrolledPackages;
+	/** Set of packages to make dirty if they're being managed by the auto-save uncontrolled changelist */
+	TSet<FName> PackagesToMakeDirtyIfManagedByAutoSave;
 };
