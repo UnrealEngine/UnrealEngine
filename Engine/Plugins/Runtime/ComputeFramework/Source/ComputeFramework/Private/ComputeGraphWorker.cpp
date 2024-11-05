@@ -335,10 +335,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 
 	// Let proxies perform any post-graph-dispatch actions.
 	// TODO: Given few proxies currently implement this method, it may be better to record which proxies require this callback rather than calling on all.
-	for (FSubmitDescription const& SubmitDesc : SubmitDescs)
+	for (FGraphInvocation const& GraphInvocation : GraphInvocations)
 	{
-		const int32 GraphIndex = SubmitDesc.GraphIndex;
-		FGraphInvocation const& GraphInvocation = GraphInvocations[GraphIndex];
 		for (const FComputeDataProviderRenderProxy* Proxy : GraphInvocation.DataProviderRenderProxies)
 		{
 			if (Proxy)

@@ -574,6 +574,8 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 
 			Primitives.Primitives.Add(MISMC->GetComponent());
 
+			Primitives.NumInstancesAllPrimitives += Desc.NumInstances;
+
 			bAnyComponentsSetup = true;
 		}
 	}

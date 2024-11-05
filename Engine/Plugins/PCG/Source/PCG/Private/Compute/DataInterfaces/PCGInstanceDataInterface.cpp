@@ -35,6 +35,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInstanceDataInterface)
 
+#define PCG_INSTANCE_DATA_LOGGING 0
+
 void UPCGInstanceDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
@@ -120,9 +122,6 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider(TObjectPtr<U
 	// If there were 0 input points (or too many input points) for this execution, we will not have created any primitives, so check for null.
 	if (FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(ProducerSettings))
 	{
-		const FPCGDataCollectionDesc InputDataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(ProducerSettings, InputPinProvidingData, Binding);
-		DataProvider->NumInstancesAllPrimitives = InputDataDesc.ComputeDataElementCount(EPCGDataType::Point);
-
 		if (!ensure(FoundPrimitives->Primitives.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
 		{
 			// Last resort - should be clamped earlier during setup and not come to this.
@@ -130,13 +129,8 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider(TObjectPtr<U
 		}
 
 		DataProvider->Primitives = FoundPrimitives->Primitives;
+		DataProvider->NumInstancesAllPrimitives = FoundPrimitives->NumInstancesAllPrimitives;
 		DataProvider->NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
-
-		if (FoundPrimitives->SelectorAttributeId != -1)
-		{
-			// When selecting primitives dynamically (by attribute), we don't know statically how many instances will end up in each primitive, so run worst case.
-			DataProvider->NumInstancesAllPrimitives *= FoundPrimitives->Primitives.Num();
-		}
 	}
 
 	return DataProvider;
@@ -250,6 +244,10 @@ void FPCGInstanceDataProviderProxy::PostGraphDispatch(FRDGBuilder& GraphBuilder)
 			return;
 		}
 
+#if PCG_INSTANCE_DATA_LOGGING
+		UE_LOG(LogPCG, Log, TEXT("\tProcess primitive [%d]:\tPrimitive ID %u\tProxy: %llu"), PrimitiveIndex, SceneInfo->PrimitiveComponentId.PrimIDValue, (uint64)this);
+#endif
+
 		const int32 NumInstancesAllocatedInGPUScene = PrimitiveSceneProxy->GetInstanceDataHeader().NumInstances;
 
 		// Post graph dispatch, the instance data will have been populated. Enqueue a scene update to write the instance data into the scene.
@@ -275,6 +273,15 @@ void FPCGInstanceDataProviderProxy::PostGraphDispatch(FRDGBuilder& GraphBuilder)
 				Parameters->InCustomDataCount = Params.NumCustomDataFloats;
 				Parameters->InPayloadDataFlags = Params.PackedInstanceSceneDataFlags;
 			
+#if PCG_INSTANCE_DATA_LOGGING
+				UE_LOG(LogPCG, Log, TEXT("\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u"),
+					Parameters->InPrimitiveIndex,
+					Parameters->InPrimitiveId,
+					Parameters->InInstanceOffset,
+					Params.InstanceSceneDataOffset,
+					Parameters->InNumInstancesAllocatedInGPUScene);
+#endif
+
 				// We're using a custom compute shader here rather than using a compute graph kernel, because ultimately the scene update will incorporate the
 				// new instance data. In the future we will not write directly to the scene here.
 				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));

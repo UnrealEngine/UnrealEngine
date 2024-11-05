@@ -38,6 +38,9 @@ struct FPCGSpawnerPrimitives
 
 	UPROPERTY()
 	TArray<int32> PrimitiveStringKeys;
+
+	UPROPERTY()
+	uint32 NumInstancesAllPrimitives = 0;
 };
 
 UCLASS(Transient, Category = PCG)
