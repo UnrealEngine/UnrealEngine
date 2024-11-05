@@ -17,19 +17,20 @@ struct FComputeMuscleActivationDataNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FComputeMuscleActivationDataNode, "ComputeMuscleActivationData", "Flesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
 	UPROPERTY(meta = (DataflowInput, DisplayName = "OriginVertexIndices"))
-		TArray<int32> OriginIndicesIn;
+	TArray<int32> OriginIndicesIn;
 
 	UPROPERTY(meta = (DataflowInput, DisplayName = "InsertionVertexIndices"))
-		TArray<int32> InsertionIndicesIn;
+	TArray<int32> InsertionIndicesIn;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
-		float ContractionVolumeScale = 1.f;
+	float ContractionVolumeScale = 1.f;
 
 	FComputeMuscleActivationDataNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)

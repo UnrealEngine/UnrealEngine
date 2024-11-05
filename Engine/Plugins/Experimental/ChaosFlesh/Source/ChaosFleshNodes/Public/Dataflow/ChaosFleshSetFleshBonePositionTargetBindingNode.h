@@ -36,10 +36,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 		ESkeletalBindingMode SkeletalBindingMode = ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget;
 
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.0", EditCondition = "SkeletalBindingMode == ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget", EditConditionHides))
 		float PositionTargetStiffness = 10000.f;
 
-	UPROPERTY(meta = (DataflowInput, DisplayName = "SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "SkeletalMesh"))
 		TObjectPtr<USkeletalMesh> SkeletalMeshIn = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.0", ClampMax = "2.0", UIMin = "0.0", UIMax = "2.0"))
