@@ -858,6 +858,11 @@ public:
 	/** Mutable default image provider. Used by the COIEditor and Instance/Descriptor APIs. */
 	UPROPERTY(Transient)
 	TObjectPtr<UEditorImageProvider> EditorImageProvider = nullptr;
+
+	/** List of objects pending to complete loading. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
+
 #endif
 
 	FLogBenchmarkUtil LogBenchmarkUtil;

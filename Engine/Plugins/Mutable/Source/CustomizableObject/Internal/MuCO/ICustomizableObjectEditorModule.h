@@ -71,7 +71,10 @@ public:
 
 	/** See GraphTraversal::GetRootObject(...) */
 	virtual const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject) const = 0;
-	
+
+	/** Return all the CustomizableObjects related to the given one. */
+	virtual void GetRelatedObjects(UCustomizableObject*, TSet<UCustomizableObject*> OutRelated ) const = 0;
+
 	/**
 	 * Execute this method in order to bake the provided instance. It will schedule a special type of instance update before proceeding with the bake itself.
 	 * @param InTargetInstance The instance we want to bake

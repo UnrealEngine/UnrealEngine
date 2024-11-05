@@ -1361,6 +1361,14 @@ void UCustomizableObjectSystem::ClearResourceCacheProtected()
 
 
 #if WITH_EDITOR
+
+void UCustomizableObjectSystem::AddPendingLoad(UCustomizableObject* CO)
+{
+	check(IsInGameThread());
+	GetPrivate()->ObjectsPendingLoad.AddUnique(CO);
+}
+
+
 bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 {
 	check(InObject != nullptr);
@@ -3619,6 +3627,36 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	{
 		return 0;
 	}
+
+	// See if any COs pending to load can be completed.
+	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )
+	{
+		UCustomizableObject* CO = (*It);
+
+		bool bReady = true;
+
+		if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+		{
+			TSet<UCustomizableObject*> RelatedCustomizableObjects;
+			Module->GetRelatedObjects(CO, RelatedCustomizableObjects);
+
+			for (const UObject* CustObject : RelatedCustomizableObjects)
+			{
+				if (CustObject && !CustObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
+				{
+					bReady = false;
+					break;
+				}
+			}
+		}
+
+		if (bReady)
+		{
+			CO->GetPrivate()->LoadCompiledDataFromDisk();
+			It.RemoveCurrent();
+		}
+	}
+
 #endif
 
 	Private->UpdateStats();
@@ -4392,4 +4430,3 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 
 	return 0;
 }
-

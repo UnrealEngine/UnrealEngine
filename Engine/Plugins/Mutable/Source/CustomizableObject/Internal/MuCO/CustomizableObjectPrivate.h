@@ -1279,8 +1279,6 @@ public:
 
 	void SetModelStreamableBulkData(const TSharedPtr<FModelStreamableBulkData>& StreamableData, bool bIsCooking);
 #endif
-
-	USkeletalMesh* GetRefSkeletalMesh(const FName& ComponentName) const;
 	
 	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData(bool bIsCooking = false);
 

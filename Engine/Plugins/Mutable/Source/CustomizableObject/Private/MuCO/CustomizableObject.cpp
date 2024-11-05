@@ -370,16 +370,7 @@ void UCustomizableObject::PostLoad()
 	if (!IsRunningCookCommandlet())
 	{
 		GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
-	
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		if (AssetRegistryModule.Get().IsLoadingAssets())
-		{
-			AssetRegistryModule.Get().OnFilesLoaded().AddUObject(GetPrivate(), &UCustomizableObjectPrivate::LoadCompiledDataFromDisk);
-		}
-		else
-		{
-			GetPrivate()->LoadCompiledDataFromDisk();
-		}
+		UCustomizableObjectSystem::GetInstance()->AddPendingLoad(this);
 	}
 #endif
 }

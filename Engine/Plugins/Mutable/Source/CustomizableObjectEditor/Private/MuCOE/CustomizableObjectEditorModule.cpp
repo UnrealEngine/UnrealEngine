@@ -687,6 +687,13 @@ const UCustomizableObject* FCustomizableObjectEditorModule::GetRootObject(const 
 }
 
 
+void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO, TSet<UCustomizableObject*> OutRelated) const
+{
+	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CO);
+	GetAllObjectsInGraph(RootObject, OutRelated);
+}
+
+
 void FCustomizableObjectEditorModule::BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig)
 {
 	UCustomizableObjectInstanceBaker* InstanceBaker = NewObject<UCustomizableObjectInstanceBaker>();
