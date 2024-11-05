@@ -314,6 +314,7 @@ namespace UE::ContentBrowser::Private
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ContentBrowserToolBarStyle.SetIconSize(FVector2D(16.0f, 16.0f));
 			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
 		}
 		else

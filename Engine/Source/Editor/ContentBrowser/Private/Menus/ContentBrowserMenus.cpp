@@ -27,6 +27,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
 		UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(NavigationBarMenuName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
 		ToolBar->StyleName = "ContentBrowser.ToolBar";
 
 		ToolBar->AddSection("History")
@@ -225,6 +226,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
 		UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(ToolBarMenuName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
 		ToolBar->StyleName = ToolBarMenuName; // Style name is the same as the menu entry name
 
 		ToolBar->AddSection("New")

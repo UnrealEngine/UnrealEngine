@@ -16,6 +16,7 @@
 
 #include "ContentBrowserMenuContexts.generated.h"
 
+class FAssetViewSortManager;
 class FAssetContextMenu;
 class IAssetTypeActions;
 class SAssetView;
@@ -269,6 +270,17 @@ class CONTENTBROWSER_API UContentBrowserAssetViewContextMenuContext : public UOb
 public:
 	TWeakPtr<SContentBrowser> OwningContentBrowser;
 	TWeakPtr<SAssetView> AssetView;
+};
+
+UCLASS()
+class CONTENTBROWSER_API UContentBrowserAssetSortingContextMenuContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	TWeakPtr<SContentBrowser> OwningContentBrowser;
+	TWeakPtr<SAssetView> AssetView;
+	TWeakPtr<FAssetViewSortManager> AssetViewSortManager;
 };
 
 UCLASS()

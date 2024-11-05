@@ -505,6 +505,73 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 		}));
 	});
 
+FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
+	EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]
+	{
+		static const FName ToolBarName("ContentBrowser.ToolBar");
+		if (UToolMenu* ToolBarMenu = UToolMenus::Get()->ExtendMenu(ToolBarName))
+		{
+			FToolMenuSection& SortSection = ToolBarMenu->FindOrAddSection("Sort");
+			SortSection.InsertPosition = FToolMenuInsert("Search", EToolMenuInsertType::After);
+
+			SortSection.AddDynamicEntry(
+				"Sort",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+					{
+						if (Context->AssetView.IsValid())
+						{
+							const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
+
+							const TAttribute<FSlateIcon> GetIcon = TAttribute<FSlateIcon>::Create(
+								TAttribute<FSlateIcon>::FGetter::CreateSPLambda(
+									AssetView,
+									[WeakMenuContext = MakeWeakObjectPtr(Context)]()
+									{
+										EColumnSortMode::Type ActiveSortMode = EColumnSortMode::Ascending;
+										if (WeakMenuContext.IsValid() && WeakMenuContext->AssetView.IsValid())
+										{
+											const TSharedPtr<SAssetView> AssetViewForIcon = WeakMenuContext->AssetView.Pin();
+											if (const TSharedPtr<FAssetViewSortManager> StrongSortManager = AssetViewForIcon->GetSortManager().Pin())
+											{
+												// @note: we don't use Secondary priorities, so this should change if/when we do
+												ActiveSortMode = StrongSortManager->GetSortMode(EColumnSortPriority::Primary);
+											}
+										}
+
+										return ActiveSortMode == EColumnSortMode::Ascending
+											? FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SortDown")
+											: FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SortUp");
+									}));
+
+							FToolUIAction SortAction;
+							SortAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateSPLambda(
+								AssetView,
+								[AssetView](const FToolMenuContext&)
+								{
+									// Sort button only visible in Tile view mode - others have their own sorting UI representation.
+									return AssetView->IsCurrentViewType(EAssetViewType::Tile);
+								});
+
+							FToolMenuEntry& SortEntry = InSection.AddEntry(
+								FToolMenuEntry::InitComboButton(
+									"Sort",
+									FToolUIActionChoice(SortAction),
+									FNewToolMenuChoice(
+										FNewToolMenuDelegate::CreateSP(
+											AssetView,
+											&SAssetView::PopulateSortingButtonMenu)),
+									FText::GetEmpty(), // Empty as button...
+									LOCTEXT("SortToolTip", "Sorting options for the current asset view."),
+									GetIcon));
+						}
+					}
+				}));
+		}
+	});
+
 FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
@@ -533,8 +600,12 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 								FToolMenuEntry& AssetCountEntry = InSection.AddEntry(
 									FToolMenuEntry::InitWidget(
 										"AssetCount",
-										SNew(STextBlock)
-										.Text(AssetView, &SAssetView::GetAssetCountText),
+										SNew(SBox)
+										.Padding(FMargin(4, 0, 0, 0))
+										[
+											SNew(STextBlock)
+											.Text(AssetView, &SAssetView::GetAssetCountText)
+										],
 										FText::GetEmpty()));
 
 								AssetCountEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;

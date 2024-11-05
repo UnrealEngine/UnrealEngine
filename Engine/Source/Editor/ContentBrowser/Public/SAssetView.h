@@ -490,6 +490,16 @@ public:
 
 	/** True if we have thumbnails that are pending update */
 	bool HasThumbnailsPendingUpdate() const;
+
+	/** Get the underlying sort manager */
+	TWeakPtr<FAssetViewSortManager> GetSortManager() const;
+
+	/** Set's sorting based on the given parameters, using the current value if not specified */
+	void SetSortParameters(
+		const TOptional<const EColumnSortPriority::Type>& InSortPriority,
+		const TOptional<const FName>& InColumnId,
+		const TOptional<const EColumnSortMode::Type>& InNewSortMode);
+
 private:
 
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
@@ -572,8 +582,19 @@ private:
 	/** Registers the menu used by the settings button */
 	static FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
 
+	/** Extend the top toolbar */
+	static FDelayedAutoRegisterHelper ToolBarMenuExtensionRegistration;
+
 	/** Extend the bottom navigation bar */
 	static FDelayedAutoRegisterHelper NavigationBarMenuExtensionRegistration;
+
+	void OnSetSortParameters(const FToolMenuContext& InMenuContext,
+		const TOptional<const EColumnSortPriority::Type> InSortPriority,
+		const TOptional<const FName> InColumnId,
+		const TOptional<const EColumnSortMode::Type> InNewSortMode);
+
+	/** Fill in menu content for when the sorting combo button is clicked */
+	void PopulateSortingButtonMenu(UToolMenu* Menu);
 
 	/** Toggle whether folders should be shown or not */
 	void ToggleShowFolders();
@@ -1144,7 +1165,7 @@ private:
 	FName MajorityAssetType;
 
 	/** The manager responsible for sorting assets in the view */
-	FAssetViewSortManager SortManager;
+	TSharedPtr<FAssetViewSortManager> SortManager;
 
 	/** Flag indicating if we will be filling the empty space in the tile view. */
 	bool bFillEmptySpaceInTileView;
