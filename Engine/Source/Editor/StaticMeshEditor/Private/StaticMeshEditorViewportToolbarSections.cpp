@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditorViewportToolbarSections.h"
 
@@ -244,6 +244,7 @@ void UE::StaticMeshEditor::FillShowSubmenu(UToolMenu* InMenu)
 
 			UnnamedSection.AddMenuEntry(Commands.SetShowNaniteFallback);
 			UnnamedSection.AddMenuEntry(Commands.SetShowDistanceField);
+			UnnamedSection.AddMenuEntry(Commands.SetShowRayTracingFallback);
 
 			FToolMenuSection& MeshComponentsSection =
 				InMenu->FindOrAddSection("MeshComponents", LOCTEXT("MeshComponments", "Mesh Components"));

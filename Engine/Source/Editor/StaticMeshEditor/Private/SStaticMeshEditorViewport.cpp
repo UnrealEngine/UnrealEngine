@@ -25,6 +25,7 @@
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "StaticMeshResources.h"
 
 #define HITPROXY_SOCKET	1
 
@@ -218,7 +219,13 @@ void SStaticMeshEditorViewport::ToggleShowNaniteFallback()
 	if (PreviewMeshComponent)
 	{
 		FComponentReregisterContext ReregisterContext(PreviewMeshComponent);
-		PreviewMeshComponent->bDisplayNaniteFallbackMesh = !PreviewMeshComponent->bDisplayNaniteFallbackMesh;
+		const bool bToggleOn = !PreviewMeshComponent->bDisplayNaniteFallbackMesh;
+		PreviewMeshComponent->bDisplayNaniteFallbackMesh = bToggleOn;
+
+		if (bToggleOn && IsShowRayTracingFallbackChecked())
+		{
+			ToggleShowRayTracingFallback();
+		}
 	}
 }
 
@@ -238,8 +245,14 @@ void SStaticMeshEditorViewport::ToggleShowDistanceField()
 {
 	if (EditorViewportClient)
 	{
-		EditorViewportClient->EngineShowFlags.SetVisualizeMeshDistanceFields(!EditorViewportClient->EngineShowFlags.VisualizeMeshDistanceFields);
+		const bool bToggleOn = !EditorViewportClient->EngineShowFlags.VisualizeMeshDistanceFields;
+		EditorViewportClient->EngineShowFlags.SetVisualizeMeshDistanceFields(bToggleOn);
 		SceneViewport->Invalidate();
+
+		if (bToggleOn && IsShowRayTracingFallbackChecked())
+		{
+			ToggleShowRayTracingFallback();
+		}
 	}
 }
 
@@ -251,6 +264,59 @@ bool SStaticMeshEditorViewport::IsShowDistanceFieldChecked() const
 bool SStaticMeshEditorViewport::IsShowDistanceFieldVisible() const
 {
 	return true;
+}
+
+void SStaticMeshEditorViewport::ToggleShowRayTracingFallback()
+{
+	if (EditorViewportClient)
+	{
+		if (EditorViewportClient->EngineShowFlags.RayTracingDebug)
+		{
+			EditorViewportClient->EngineShowFlags.SetRayTracingDebug(false);
+			EditorViewportClient->CurrentRayTracingDebugVisualizationMode = NAME_None;
+			SetFloorAndEnvironmentVisibility(true);
+		}
+		else
+		{
+			EditorViewportClient->EngineShowFlags.SetRayTracingDebug(true);
+			EditorViewportClient->CurrentRayTracingDebugVisualizationMode = "Barycentrics";
+			SetFloorAndEnvironmentVisibility(false);
+
+			if (IsShowNaniteFallbackChecked())
+			{
+				ToggleShowNaniteFallback();
+			}
+
+			if (IsShowDistanceFieldChecked())
+			{
+				ToggleShowDistanceField();
+			}
+		}
+		SceneViewport->Invalidate();
+	}
+}
+
+bool SStaticMeshEditorViewport::IsShowRayTracingFallbackChecked() const
+{
+	return EditorViewportClient ? EditorViewportClient->EngineShowFlags.RayTracingDebug : false;
+}
+
+bool SStaticMeshEditorViewport::IsShowRayTracingFallbackVisible() const
+{
+	return true;
+}
+
+void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
+{
+	if (IsInViewModeVertexColorChecked() || IsShowRayTracingFallbackChecked())
+	{
+		bVisible = false;
+	}
+
+	if (EditorViewportClient)
+	{
+		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
+	}
 }
 
 FMargin SStaticMeshEditorViewport::GetOverlayMargin() const
@@ -453,7 +519,7 @@ void SStaticMeshEditorViewport::SetViewModeVertexColorSubImplementation(bool bVa
 	EditorViewportClient->EngineShowFlags.SetLighting(!bValue);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(!bValue);
 	EditorViewportClient->EngineShowFlags.SetPostProcessing(!bValue);
-	EditorViewportClient->SetFloorAndEnvironmentVisibility(!bValue);
+	SetFloorAndEnvironmentVisibility(!bValue);
 	PreviewMeshComponent->bDisplayVertexColors = bValue;
 }
 
@@ -500,8 +566,33 @@ bool SStaticMeshEditorViewport::IsInViewModePhysicalMaterialMasksChecked() const
 
 void SStaticMeshEditorViewport::ForceLODLevel(int32 InForcedLOD)
 {
-	PreviewMeshComponent->ForcedLodModel = InForcedLOD;
 	LODSelection = InForcedLOD;
+
+	FStaticMeshRayTracingProxy* RayTracingProxy = nullptr;
+	if (PreviewMeshComponent->GetStaticMesh() && PreviewMeshComponent->GetStaticMesh()->GetRenderData())
+	{
+		RayTracingProxy = PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy;
+	}
+
+	if (IsShowRayTracingFallbackChecked())
+	{
+		PreviewMeshComponent->ForcedLodModel = 0;
+
+		if (RayTracingProxy)
+		{
+			RayTracingProxy->PreviewLODLevel = LODSelection - 1;
+		}
+	}
+	else
+	{
+		PreviewMeshComponent->ForcedLodModel = LODSelection;
+
+		if (RayTracingProxy)
+		{
+			RayTracingProxy->PreviewLODLevel = INDEX_NONE;
+		}
+	}
+	
 	{FComponentReregisterContext ReregisterContext(PreviewMeshComponent);}
 	SceneViewport->Invalidate();
 }
@@ -510,7 +601,19 @@ int32 SStaticMeshEditorViewport::GetLODSelection() const
 {
 	if (PreviewMeshComponent)
 	{
-		return PreviewMeshComponent->ForcedLodModel;
+		if (IsShowRayTracingFallbackChecked())
+		{
+			if (PreviewMeshComponent->GetStaticMesh()
+				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()
+				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy)
+			{
+				return PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel + 1;
+			}
+		}
+		else
+		{
+			return PreviewMeshComponent->ForcedLodModel;
+		}
 	}
 	return 0;
 }
@@ -519,7 +622,19 @@ bool SStaticMeshEditorViewport::IsLODModelSelected(int32 InLODSelection) const
 {
 	if (PreviewMeshComponent)
 	{
-		return (PreviewMeshComponent->ForcedLodModel == InLODSelection) ? true : false;
+		if (IsShowRayTracingFallbackChecked())
+		{
+			if (PreviewMeshComponent->GetStaticMesh()
+				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()
+				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy)
+			{
+				return InLODSelection - 1 == PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel;
+			}
+		}
+		else
+		{
+			return (PreviewMeshComponent->ForcedLodModel == InLODSelection) ? true : false;
+		}
 	}
 	return false;
 }
@@ -528,9 +643,37 @@ void SStaticMeshEditorViewport::OnSetLODModel(int32 InLODSelection)
 {
 	if (PreviewMeshComponent)
 	{
-		PreviewMeshComponent->bOverrideMinLOD = (InLODSelection != 0);
 		LODSelection = InLODSelection;
-		PreviewMeshComponent->SetForcedLodModel(LODSelection);
+
+		FStaticMeshRayTracingProxy* RayTracingProxy = nullptr;
+		if (PreviewMeshComponent->GetStaticMesh() && PreviewMeshComponent->GetStaticMesh()->GetRenderData())
+		{
+			RayTracingProxy = PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy;
+		}
+
+		if (IsShowRayTracingFallbackChecked())
+		{
+			PreviewMeshComponent->bOverrideMinLOD = false;
+			PreviewMeshComponent->SetForcedLodModel(0);
+
+			if (RayTracingProxy)
+			{
+				RayTracingProxy->PreviewLODLevel = LODSelection - 1;
+				PreviewMeshComponent->MarkRenderStateDirty();
+			}
+		}
+		else
+		{
+			PreviewMeshComponent->bOverrideMinLOD = (LODSelection != 0);
+			PreviewMeshComponent->SetForcedLodModel(LODSelection);
+
+			if (RayTracingProxy)
+			{
+				RayTracingProxy->PreviewLODLevel = INDEX_NONE;
+				PreviewMeshComponent->MarkRenderStateDirty();
+			}
+		}
+
 		//PopulateUVChoices();
 		StaticMeshEditorPtr.Pin()->BroadcastOnSelectedLODChanged();
 		RefreshViewport();
@@ -549,7 +692,17 @@ int32 SStaticMeshEditorViewport::GetLODModelCount() const
 {
 	if (PreviewMeshComponent && PreviewMeshComponent->GetStaticMesh())
 	{
-		return PreviewMeshComponent->GetStaticMesh()->GetNumLODs();
+		if (IsShowRayTracingFallbackChecked())
+		{
+			if (StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->RayTracingProxy)
+			{
+				return StaticMesh->GetRenderData()->RayTracingProxy->LODs.Num();
+			}
+		}
+		else
+		{
+			return StaticMesh->GetNumLODs();
+		}
 	}
 	return 0;
 }
@@ -632,6 +785,13 @@ void SStaticMeshEditorViewport::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsShowDistanceFieldChecked),
 		FIsActionButtonVisible::CreateSP(this, &SStaticMeshEditorViewport::IsShowDistanceFieldVisible));
+
+	CommandList->MapAction(
+		Commands.SetShowRayTracingFallback,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::ToggleShowRayTracingFallback),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsShowRayTracingFallbackChecked),
+		FIsActionButtonVisible::CreateSP(this, &SStaticMeshEditorViewport::IsShowRayTracingFallbackVisible));
 
 	CommandList->MapAction(
 		Commands.SetShowWireframe,

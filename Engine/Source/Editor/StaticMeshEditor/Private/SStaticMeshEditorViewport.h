@@ -196,6 +196,14 @@ private:
 
 	bool IsShowDistanceFieldVisible() const;
 
+	void ToggleShowRayTracingFallback();
+
+	bool IsShowRayTracingFallbackChecked() const;
+
+	bool IsShowRayTracingFallbackVisible() const;
+
+	void SetFloorAndEnvironmentVisibility(bool bVisible);
+
 	/** Returns the appropriate margin for the overlay, based on the current viewport toolbar configuration */
 	FMargin GetOverlayMargin() const;
 private:

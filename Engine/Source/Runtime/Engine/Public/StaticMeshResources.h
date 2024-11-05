@@ -740,6 +740,10 @@ struct FStaticMeshRayTracingProxy
 
 	bool bUsingRenderingLODs = false;
 
+#if WITH_EDITORONLY_DATA
+	int32 PreviewLODLevel = INDEX_NONE;
+#endif
+
 	~FStaticMeshRayTracingProxy();
 
 	void InitResources(UStaticMesh* Owner);

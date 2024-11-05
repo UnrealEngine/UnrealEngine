@@ -899,6 +899,35 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 				// Fallback Mesh Information
 				TextItems.Emplace(FText::Format(NSLOCTEXT("UnrealEd", "Fallback_Triangles_F", "Fallback Triangles:  {0}"), StaticMeshTriangleCount));
 				TextItems.Emplace(FText::Format(NSLOCTEXT("UnrealEd", "Fallback_Vertices_F", "Fallback Vertices:  {0}"), StaticMeshVertexCount));
+
+				// Ray Tracing Fallback Mesh Information
+				const FStaticMeshRayTracingProxy* RayTracingProxy = StaticMesh->GetRenderData()->RayTracingProxy;
+				if (RayTracingProxy && !RayTracingProxy->bUsingRenderingLODs && RayTracingProxy->LODs.Num() > 0)
+				{
+					const int32 PreviewLODIndex = FMath::Clamp(RayTracingProxy->PreviewLODLevel, 0, RayTracingProxy->LODs.Num() - 1);
+					const FStaticMeshRayTracingProxyLOD& PreviewLOD = RayTracingProxy->LODs[PreviewLODIndex];
+					const FStaticMeshVertexBuffers* VertexBuffers = RayTracingProxy->LODs[PreviewLODIndex].VertexBuffers;
+					const FRawStaticIndexBuffer* IndexBuffer = RayTracingProxy->LODs[PreviewLODIndex].IndexBuffer;
+
+					uint32 RayTracingFallbackTriangleCount = 0;
+					uint32 RayTracingFallbackVertexCount = 0;
+
+					if (VertexBuffers && IndexBuffer)
+					{
+						RayTracingFallbackTriangleCount = IndexBuffer->GetNumIndices() / 3;
+						RayTracingFallbackVertexCount = VertexBuffers->PositionVertexBuffer.GetNumVertices();
+					}
+
+					if (RayTracingFallbackTriangleCount > 0 && RayTracingFallbackVertexCount > 0)
+					{
+						TextItems.Emplace(FText::Format(
+							NSLOCTEXT("UnrealEd", "RayTracingFallback_Triangles_F", "Ray Tracing Fallback Triangles:  {0}"),
+							FText::AsNumber(RayTracingFallbackTriangleCount)));
+						TextItems.Emplace(FText::Format(
+							NSLOCTEXT("UnrealEd", "RayTracingFallback_Vertices_F", "Ray Tracing Fallback Vertices:  {0}"),
+							FText::AsNumber(RayTracingFallbackVertexCount)));
+					}
+				}
 			}
 		}
 	}

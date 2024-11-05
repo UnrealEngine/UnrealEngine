@@ -37,6 +37,7 @@ public:
 	 /**  */
 	TSharedPtr<FUICommandInfo> SetShowNaniteFallback;
 	TSharedPtr<FUICommandInfo> SetShowDistanceField;
+	TSharedPtr<FUICommandInfo> SetShowRayTracingFallback;
 	TSharedPtr<FUICommandInfo> SetShowWireframe;
 	TSharedPtr<FUICommandInfo> SetShowVertexColor;
 	TSharedPtr<FUICommandInfo> SetShowPhysicalMaterialMasks;

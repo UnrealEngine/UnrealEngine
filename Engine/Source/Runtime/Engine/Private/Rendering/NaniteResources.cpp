@@ -1641,6 +1641,7 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex() const
 	const int32 NumLODs = RayTracingLODs.Num();
 
 	int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? RenderData->GetCurrentFirstLODIdx(ClampedMinLOD) : 0;
+	int32 RayTracingLODBias = CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread();
 
 #if WITH_EDITOR
 	// If coarse mesh streaming mode is set to 2 then we force use the lowest LOD to visualize streamed out coarse meshes
@@ -1648,10 +1649,15 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex() const
 	{
 		RayTracingMinLOD = NumLODs - 1;
 	}
+	else if (RenderData->RayTracingProxy->PreviewLODLevel >= 0)
+	{
+		RayTracingMinLOD = FMath::Max(RayTracingMinLOD, RenderData->RayTracingProxy->PreviewLODLevel);
+		RayTracingLODBias = 0;
+	}
 #endif // WITH_EDITOR
 
 	// TODO: take LOD bias into account when managing BLAS residency
-	RayTracingMinLOD = FMath::Clamp(RayTracingMinLOD + CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread(), RayTracingMinLOD, NumLODs - 1);
+	RayTracingMinLOD = FMath::Clamp(RayTracingMinLOD + RayTracingLODBias, RayTracingMinLOD, NumLODs - 1);
 
 	// find the first valid RT geometry index
 	for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
