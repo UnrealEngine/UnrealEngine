@@ -59,7 +59,6 @@ namespace uba
 
 	ReaderWriterLock g_mappingUidCounterLock;
 	Atomic<u64> g_mappingUidCounter;
-	Atomic<u64> g_mappedViewCounter;
 #endif
 
 	FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)
@@ -255,7 +254,6 @@ namespace uba
 			return nullptr;
 		}
 		u8* res = (u8*)rptr;
-		++g_mappedViewCounter;
 		//UBA_ASSERTF(false, "Failed to map file with fd %i, desiredAccess %u offset %llu, bytesToMap %llu (%s)", fd, desiredAccess, offset, bytesToMap, strerror(errno));
 #endif
 
@@ -304,10 +302,7 @@ namespace uba
 #else
 		UBA_ASSERTF(bytesToUnmap, TC("bytesToUnmap is zero unmapping %p (%s)"), lpBaseAddress, hint);
 		if (munmap((void*)lpBaseAddress, bytesToUnmap) == 0)
-		{
-			--g_mappedViewCounter;
 			return true;
-		}
 		UBA_ASSERT(false);
 		return false;
 #endif

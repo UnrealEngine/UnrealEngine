@@ -27,10 +27,6 @@
 
 namespace uba
 {
-	#if !PLATFORM_WINDOWS
-	extern Atomic<u64> g_mappedViewCounter;
-	#endif
-
 	static constexpr u32 CacheFileVersion = 6;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
@@ -593,10 +589,6 @@ namespace uba
 				m_logger.Info(TC("  Peak connection count: %4u"), peakConnectionCount);
 				auto& sentTimer = m_server.GetTotalSentTimer();
 				m_logger.Info(TC("  Socket sent %u (%s)"), sentTimer.count.load(), BytesToText(m_server.GetTotalSentBytes()).str);
-
-				#if !PLATFORM_WINDOWS
-				m_logger.Info(TC("  Active file mappings: %llu"), g_mappedViewCounter.load());
-				#endif
 
 				//KernelStats& kernelStats = KernelStats::GetGlobal();
 				//kernelStats.Print(m_logger, false);
