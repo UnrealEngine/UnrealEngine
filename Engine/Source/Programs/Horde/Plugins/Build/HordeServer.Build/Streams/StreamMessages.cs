@@ -273,6 +273,7 @@ namespace HordeServer.Streams
 		/// <param name="template">The actual template</param>
 		/// <param name="stepStates">The template step states</param>
 		/// <param name="schedulerTimeZone">The scheduler time zone</param>
+		/// <param name="canRun">Whether the user can run this template</param>
 		public GetTemplateRefResponse(TemplateId id, ITemplateRef templateRef, ITemplate template, List<GetTemplateStepStateResponse>? stepStates, TimeZoneInfo schedulerTimeZone, bool canRun)
 			: base(template)
 		{
