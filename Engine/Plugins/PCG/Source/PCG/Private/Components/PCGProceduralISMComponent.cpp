@@ -45,7 +45,8 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 
 			if (UPCGManagedProceduralISMComponent* Resource = Cast<UPCGManagedProceduralISMComponent>(InResource))
 			{
-				if (Resource->GetSettingsUID() != InSettingsUID || !Resource->CanBeUsed())
+				// Note: Contrary to other managed resources, PISMCs can't be extended after being used so only allow each PISMC to be used once.
+				if (!Resource->CanBeUsed() || !Resource->IsMarkedUnused() || Resource->GetSettingsUID() != InSettingsUID)
 				{
 					return;
 				}
