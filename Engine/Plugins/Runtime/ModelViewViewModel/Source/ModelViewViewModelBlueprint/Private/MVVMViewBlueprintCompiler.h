@@ -60,6 +60,9 @@ public:
 	void AddExtension(UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension);
 	void CleanOldData(UWidgetBlueprintGeneratedClass* ClassToClean, UObject* OldCDO);
 
+	/** Update the list of compiler generated variables to be created by the kismet compiler */
+	void GatherGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+
 	/** Generate variable and public function in the Skeleton class and the generated class */
 	void CreateVariables(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
 	/** Generate function that are hidden from the user (not on the Skeleton class). */
@@ -78,16 +81,18 @@ public:
 private:
 	bool AreStepsValid() const
 	{
-		return bIsCreateVariableStepValid && bIsCreateFunctionsStepValid && bIsPreCompileStepValid && bIsCompileStepValid;
+		return bIsGatherGeneratedVariablesStepValid && bIsCreateVariableStepValid && bIsCreateFunctionsStepValid && bIsPreCompileStepValid && bIsCompileStepValid;
 	}
 
+	// GatherGeneratedVariables
+	void CreateWidgetMap(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+	void CreateBindingList(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+	void CreateEventList(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+	void CreateConditionList(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+	void CreateExtensionList(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+	void CreateRequiredProperties(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context);
+
 	// CreateVariables
-	void CreateWidgetMap(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
-	void CreateBindingList(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
-	void CreateEventList(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
-	void CreateConditionList(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
-	void CreateExtensionList(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
-	void CreateRequiredProperties(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
 	void CreatePublicFunctionsDeclaration(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context);
 
 	// CreateFuntions
@@ -382,6 +387,7 @@ private:
 	FWidgetBlueprintCompilerContext& WidgetBlueprintCompilerContext;
 	TObjectPtr<UMVVMBlueprintView> BlueprintView = nullptr;
 	FCompiledBindingLibraryCompiler BindingLibraryCompiler;
+	bool bIsGatherGeneratedVariablesStepValid = true;
 	bool bIsCreateVariableStepValid = true;
 	bool bIsCreateFunctionsStepValid = true;
 	bool bIsPreCompileStepValid = true;

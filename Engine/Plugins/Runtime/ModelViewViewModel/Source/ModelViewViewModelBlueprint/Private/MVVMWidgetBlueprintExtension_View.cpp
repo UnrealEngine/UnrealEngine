@@ -304,6 +304,14 @@ void UMVVMWidgetBlueprintExtension_View::HandleCleanAndSanitizeClass(UWidgetBlue
 }
 
 
+void UMVVMWidgetBlueprintExtension_View::HandlePopulateGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context)
+{
+	Super::HandlePopulateGeneratedVariables(Context);
+
+	CurrentCompilerContext->GatherGeneratedVariables(Context);
+}
+
+
 void UMVVMWidgetBlueprintExtension_View::HandleCreateClassVariablesFromBlueprint(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context)
 {
 	Super::HandleCreateClassVariablesFromBlueprint(Context);

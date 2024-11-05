@@ -78,6 +78,7 @@ struct FBlueprintViewUserWidgetProperty
 	FName Name;
 	FText DisplayName;
 	FString CategoryName;
+	FGuid Guid;
 	bool bExposeOnSpawn = false;
 	bool bPrivate = false;
 	bool bReadOnly = false;

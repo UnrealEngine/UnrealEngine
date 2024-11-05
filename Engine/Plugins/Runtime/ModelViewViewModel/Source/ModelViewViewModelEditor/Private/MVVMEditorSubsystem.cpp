@@ -190,23 +190,26 @@ namespace UE::MVVM::Private
 
 			if (!BlueprintReferencers.IsEmpty())
 			{
-				static const FTextFormat LoadingWarningFormat = LOCTEXT("LoadingBlueprintReferencersWarningFormat", "Renaming this view model requires loading {0} {0}|plural(one=asset,other=assets).\nDo you want to continue?");
-				const EAppReturnType::Type DialogResult = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LoadingWarningFormat, BlueprintReferencers.Num()));
-				if (DialogResult == EAppReturnType::No)
+				static const FTextFormat LoadingWarningFormat = LOCTEXT("LoadingBlueprintReferencersWarningFormat", "There {0}|plural(one=is,other=are) {0} unloaded {0}|plural(one=asset,other=assets) that might reference this view model.\nDo you want to load the assets to automatically update them now?");
+				const EAppReturnType::Type DialogResult = FMessageDialog::Open(EAppMsgType::YesNoCancel, FText::Format(LoadingWarningFormat, BlueprintReferencers.Num()));
+				if (DialogResult == EAppReturnType::Cancel)
 				{
 					return false;
 				}
-				
-				FScopedSlowTask LoadReferencersSlowTask = FScopedSlowTask(BlueprintReferencers.Num(), LOCTEXT("LoadingRenamedViewModelBindings", "Loading Dependent Blueprints"));
-				
-				constexpr float TimeBeforeDialog = 1.f;
-				LoadReferencersSlowTask.MakeDialogDelayed(TimeBeforeDialog);
-				for (const FAssetData& Asset : BlueprintReferencers)
+
+				if (DialogResult == EAppReturnType::Yes)
 				{
-					LoadReferencersSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("LoadingBlueprintReferencerFormat", "Loading {0}"), FText::FromName(Asset.AssetName)));
+					FScopedSlowTask LoadReferencersSlowTask = FScopedSlowTask(BlueprintReferencers.Num(), LOCTEXT("LoadingRenamedViewModelBindings", "Loading Dependent Blueprints"));
+				
+					constexpr float TimeBeforeDialog = 1.f;
+					LoadReferencersSlowTask.MakeDialogDelayed(TimeBeforeDialog);
+					for (const FAssetData& Asset : BlueprintReferencers)
+					{
+						LoadReferencersSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("LoadingBlueprintReferencerFormat", "Loading {0}"), FText::FromName(Asset.AssetName)));
 					
-					constexpr bool bLoad = true;
-					Asset.FastGetAsset(bLoad);
+						constexpr bool bLoad = true;
+						Asset.FastGetAsset(bLoad);
+					}
 				}
 			}
 		}
@@ -373,6 +376,7 @@ bool UMVVMEditorSubsystem::RenameViewModel(UWidgetBlueprint* WidgetBlueprint, FN
 	if (ViewModelContext && ViewModelContext->bCanRename)
 	{
 		// Load any dependent BPs so that they can update any bindings that include the renamed view model
+		// This is required because FMVVMBlueprintFieldPath::BindingReference did not always serialize the GUID for the generated view model properties, so it could not resolve the field if it was renamed
 		// Do this before starting the transaction so that any changes during load are excluded
 		if (UE::MVVM::Private::LoadBlueprintReferencersForViewModelRename(WidgetBlueprint))
 		{
