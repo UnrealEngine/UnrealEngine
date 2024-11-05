@@ -36,7 +36,8 @@ enum class EDataflowTransferVertexAttributeNodeFalloff : uint8
 UENUM(BlueprintType)
 enum class EDataflowTransferVertexAttributeNodeSourceScale : uint8
 {
-	/** Bounding volume hierarchy cell size based on max edge length of each geometry group*/
+	/** Bounding volume hierarchy cell size based on max edge length of each geometry group. 
+	Only works if there is 1-1 correspondence between source and target geometries, otherwise default to Asset Max Edge*/
 	Component_Edge  UMETA(DisplayName = "Component Max Edge"),
 
 	/** Bounding volume hierarchy cell size based on max edge length of the whole asset*/
@@ -53,7 +54,7 @@ enum class EDataflowTransferVertexAttributeNodeSourceScale : uint8
 UENUM(BlueprintType)
 enum class EDataflowTransferVertexAttributeNodeBoundingVolume : uint8
 {
-	/** Bounding volume on vertices of the source triangle mesh*/
+	/** Bounding volume on vertices of the source mesh*/
 	Vertex UMETA(DisplayName = "Vertex"),
 
 	/** Bounding volume on triangles of the source triangle mesh*/
@@ -97,11 +98,11 @@ public:
 	EDataflowTransferVertexAttributeNodeSourceScale SourceScale = EDataflowTransferVertexAttributeNodeSourceScale::Asset_Bound;
 
 	/* Falloff of source value based on distance from source triangle[default: Squared] */
-	UPROPERTY(EditAnywhere, Category = "Thresholds")
+	UPROPERTY(EditAnywhere, Category = "Thresholds", meta = (EditCondition = "BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle", EditConditionHides))
 	EDataflowTransferVertexAttributeNodeFalloff Falloff = EDataflowTransferVertexAttributeNodeFalloff::None;
 
 	/* Threshold based on distance from source triangle.Values past the threshold will falloff.[Defaults to 1 percent of triangle size(0.01)] */
-	UPROPERTY(EditAnywhere, Category = "Thresholds")
+	UPROPERTY(EditAnywhere, Category = "Thresholds", meta = (EditCondition = "BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle", EditConditionHides))
 	float FalloffThreshold = 0.01f;
 
 	/* Edge multiplier for the Bounding Volume Hierarchy(BVH) target's particle search radius. */
@@ -113,6 +114,10 @@ public:
 		EditCondition = "SourceScale == EDataflowTransferVertexAttributeNodeSourceScale::Asset_Bound",
 		EditConditionHides))
 	float BoundMultiplier = 0.01f;
+
+	/* Suffix of transform names for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
+	UPROPERTY(EditAnywhere, Category = "Transform Name")
+	FString TransformNameSuffix = "_Tet";
 
 	FGeometryCollectionTransferVertexAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
@@ -159,11 +164,11 @@ public:
 	EDataflowTransferVertexAttributeNodeSourceScale SourceScale = EDataflowTransferVertexAttributeNodeSourceScale::Asset_Bound;
 
 	/* Falloff of source value based on distance from source triangle[default: Squared] */
-	UPROPERTY(EditAnywhere, Category = "Thresholds")
+	UPROPERTY(EditAnywhere, Category = "Thresholds", meta = (EditCondition = "BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle", EditConditionHides))
 	EDataflowTransferVertexAttributeNodeFalloff Falloff = EDataflowTransferVertexAttributeNodeFalloff::None;
 
 	/* Threshold based on distance from source triangle.Values past the threshold will falloff.[Defaults to 1 percent of triangle size(0.01)] */
-	UPROPERTY(EditAnywhere, Category = "Thresholds")
+	UPROPERTY(EditAnywhere, Category = "Thresholds", meta = (EditCondition = "BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle", EditConditionHides))
 	float FalloffThreshold = 0.01f;
 
 	/* Edge multiplier for the Bounding Volume Hierarchy(BVH) target's particle search radius. */
@@ -175,6 +180,10 @@ public:
 		EditCondition = "SourceScale == EDataflowTransferVertexAttributeNodeSourceScale::Asset_Bound",
 		EditConditionHides))
 	float BoundMultiplier = 0.01f;
+
+	/* Suffix of transform names for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
+	UPROPERTY(EditAnywhere, Category = "Transform Name")
+	FString TransformNameSuffix = "_Tet";
 
 	FGeometryCollectionTransferVertexSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
