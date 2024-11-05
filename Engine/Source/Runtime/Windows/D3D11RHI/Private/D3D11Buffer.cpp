@@ -306,7 +306,7 @@ void FD3D11DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 	check(BufferRHI);
 	FName DebugName(Name);
 	BufferRHI->SetName(DebugName);
-#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	FD3D11Buffer* BufferD3D = ResourceCast(BufferRHI);
 	if (BufferD3D->Resource != nullptr)
 	{

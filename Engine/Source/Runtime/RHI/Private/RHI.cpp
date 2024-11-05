@@ -2090,7 +2090,7 @@ FRHIUnorderedAccessView* FRHIBufferViewCache::GetOrCreateUAV(FRHICommandListBase
 	return View;
 }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 
 void FRHITextureViewCache::SetDebugName(FRHICommandListBase& RHICmdList, const TCHAR* DebugName)
 {
@@ -2114,7 +2114,7 @@ void FRHITransientTexture::BindDebugLabelName(FRHICommandListBase& RHICmdList)
 {
 	ViewCache.SetDebugName(RHICmdList, GetName());
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	RHICmdList.BindDebugLabelName(GetRHI(), GetName());
 #endif
 }

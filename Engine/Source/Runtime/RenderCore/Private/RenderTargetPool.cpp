@@ -216,7 +216,7 @@ bool FRenderTargetPool::FindFreeElement(FRHICommandListBase& RHICmdList, const F
 		{
 			// we can reuse the same, but the debug name might have changed
 			Current->Desc.DebugName = Name;
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 			if (Current->GetRHI())
 			{
 				RHICmdList.BindDebugLabelName(Current->GetRHI(), Name);
@@ -605,15 +605,15 @@ bool FPooledRenderTarget::OnFrameStart()
 
 void FPooledRenderTarget::SetDebugLabelName(FRHICommandListBase& RHICmdList, const TCHAR* Name)
 {
-#if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	Desc.DebugName = Name;
-#else
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	// For performance, avoid updating name if it happens to be the same (true 90% of the time in testing)
 	if (FCString::Strcmp(Desc.DebugName, Name))
 	{
 		Desc.DebugName = Name;
 		RHICmdList.BindDebugLabelName(GetRHI(), Name);
 	}
+#else
+	Desc.DebugName = Name;
 #endif
 }
 

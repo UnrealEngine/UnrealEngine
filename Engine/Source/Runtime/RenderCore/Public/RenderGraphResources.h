@@ -275,7 +275,7 @@ class FRDGViewableResource
 	: public FRDGResource
 {
 public:
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	virtual ~FRDGViewableResource()
 	{
 		if (bHeapAllocatedDebugName)
@@ -320,7 +320,7 @@ public:
 #endif
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	inline void SetDebugNameIsHeapAllocated()
 	{
 		bHeapAllocatedDebugName = 1;
@@ -329,7 +329,7 @@ public:
 
 	inline bool IsDebugNameHeapAllocated() const
 	{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 		return bHeapAllocatedDebugName;
 #else
 		return false;
@@ -408,7 +408,7 @@ protected:
 	/** If false, the resource needs to be collected. */
 	uint8 bCollectForAllocate : 1;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	/** If true, the debug name passed to the constructor was heap allocated, and needs to be freed in the destructor. */
 	uint8 bHeapAllocatedDebugName : 1;
 #endif
@@ -1295,7 +1295,7 @@ private:
 	// May be UINT64_MAX for regular (non-reserved) buffers or when the entire resource is committed.
 	uint64 CommittedSizeInBytes = UINT64_MAX;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	// Tracks the number of items in ViewCache when the debug Name was updated, so we know if items were added and we need to propagate the debug name to the new items
 	int32 NameUpdatedViewCacheNum = 0;
 #endif

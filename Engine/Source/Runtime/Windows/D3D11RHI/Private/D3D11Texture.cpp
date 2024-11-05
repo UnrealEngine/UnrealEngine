@@ -1298,7 +1298,7 @@ void FD3D11DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 	//todo: require names at texture creation time.
 	FName DebugName(Name);
 	Texture->SetName(DebugName);
-#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	ID3D11Resource* ResourceD3D = Texture->GetResource();
 	if (ResourceD3D != nullptr)
 	{

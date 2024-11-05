@@ -52,7 +52,7 @@ FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewab
 	, bSplitFirstTransition(bInSplitFirstTransition)
 	, bQueuedForUpload(0)
 	, bCollectForAllocate(1)
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	, bHeapAllocatedDebugName(0)
 #endif
 	, TransientExtractionHint(ETransientExtractionHint::None)
@@ -157,9 +157,7 @@ FRDGPooledBuffer::FRDGPooledBuffer(TRefCountPtr<FRHIBuffer> InBuffer, const FRDG
 
 void FRDGPooledBuffer::SetDebugLabelName(FRHICommandListBase& RHICmdList, const TCHAR* InName)
 {
-#if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	Name = InName;
-#else
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	// For performance, avoid updating name if it happens to be the same (true 80% of the time in testing)
 	bool bNameUpdated = false;
 	if (!InName || FCString::Strcmp(Name, InName))
@@ -179,6 +177,8 @@ void FRDGPooledBuffer::SetDebugLabelName(FRHICommandListBase& RHICmdList, const 
 		NameUpdatedViewCacheNum = ViewCacheNum;
 		ViewCache.SetDebugName(RHICmdList, InName);
 	}
+#else
+	Name = InName;
 #endif
 }
 

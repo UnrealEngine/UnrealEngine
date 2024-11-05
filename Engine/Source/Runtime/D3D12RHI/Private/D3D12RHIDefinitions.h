@@ -35,7 +35,7 @@
 #define MAX_ROOT_CBVS	MAX_CBS
 
 #define EXECUTE_DEBUG_COMMAND_LISTS 0
-#define NAME_OBJECTS !(UE_BUILD_SHIPPING || UE_BUILD_TEST)	// Name objects in all builds except shipping
+#define NAME_OBJECTS RHI_USE_RESOURCE_DEBUG_NAME
 #define LOG_PSO_CREATES (0 && STATS)	// Logs Create Pipeline State timings (also requires STATS)
 #define TRACK_RESOURCE_ALLOCATIONS (PLATFORM_WINDOWS && !UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
