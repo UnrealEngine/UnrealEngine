@@ -721,6 +721,35 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 #endif
 }
 
+bool UDeformableTetrahedralComponent::IsSkeletalMeshAnimationCompatible(const USkeletalMeshComponent* SkeletalMeshComponent) const
+{
+	if (SkeletalMeshComponent)
+	{
+		if (const UFleshAsset* FleshAsset = GetRestCollection())
+		{
+			if (const FFleshCollection* Rest = FleshAsset->GetCollection())
+			{
+				GeometryCollection::Facades::FTransformSource TransformSource(*Rest);
+				if (TransformSource.IsValid())
+				{
+					if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+					{
+						if (const USkeleton* Skeleton = SkeletalMesh->GetSkeleton())
+						{
+							TSet<int32> Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString());
+							if (!Roots.IsEmpty() && ensureMsgf(Roots.Num() == 1, TEXT("Error: Only supports a single root per skeleton.(%s)"), *Skeleton->GetName()))
+							{
+								return true;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
 TArray<FVector> UDeformableTetrahedralComponent::GetSkeletalMeshEmbeddedPositions(
 	const ChaosDeformableBindingOption Format,
 	const FTransform TargetDeformationSkeletonOffset,

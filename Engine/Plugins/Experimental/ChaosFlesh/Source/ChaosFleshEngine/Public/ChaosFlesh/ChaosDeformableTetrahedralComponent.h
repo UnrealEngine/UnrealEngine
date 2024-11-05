@@ -141,6 +141,8 @@ public:
 	virtual TArray<FVector3f> GetGeometryCachePositions(const USkeletalMesh* SkeletalMesh) const override;
 
 	virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const override;
+
+	virtual bool IsSkeletalMeshAnimationCompatible(const USkeletalMeshComponent* SkeletalMeshComponent) const override;
 	//~ End IDataflowGeometryCachable Interface
 
 	virtual void SetMaterial(int32 Index, UMaterialInterface* InMaterial) override

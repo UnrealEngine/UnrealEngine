@@ -29,4 +29,7 @@ public:
 
 	/** Get mapping from final mesh vertex index to raw import vertex index */
 	virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const = 0;
+
+	/** Returns true if the asset supports animation update from a skeletal mesh  */
+	virtual bool IsSkeletalMeshAnimationCompatible(const USkeletalMeshComponent* SkeletalMeshComponent) const { return true; };
 };
