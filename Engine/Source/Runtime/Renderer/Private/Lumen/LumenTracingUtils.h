@@ -8,6 +8,7 @@
 #include "IndirectLightRendering.h"
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
+#include "SceneView.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
