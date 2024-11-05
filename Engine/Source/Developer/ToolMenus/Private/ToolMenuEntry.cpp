@@ -46,6 +46,34 @@ FToolMenuEntry& FToolMenuEntry::operator=(const FToolMenuEntry&) = default;
 FToolMenuEntry& FToolMenuEntry::operator=(FToolMenuEntry&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+ECheckBoxState FToolMenuEntry::GetCheckState(const FToolMenuContext& InContext) const
+{
+	{
+		TSharedPtr<const FUICommandList> UnusedCommandList;
+		if (const FUIAction* UIAction = GetActionForCommand(InContext, UnusedCommandList))
+		{
+			return UIAction->GetCheckState();
+		}
+	}
+
+	if (const FUIAction* UIAction = Action.GetUIAction())
+	{
+		return UIAction->GetCheckState();
+	}
+
+	if (const FToolUIAction* ToolUIAction = Action.GetToolUIAction())
+	{
+		return ToolUIAction->GetActionCheckState.Execute(InContext);
+	}
+
+	if (const FToolDynamicUIAction* ToolDynamicUIAction = Action.GetToolDynamicUIAction())
+	{
+		return ToolDynamicUIAction->GetActionCheckState.Execute(InContext);
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
 const FUIAction* FToolMenuEntry::GetActionForCommand(const FToolMenuContext& InContext, TSharedPtr<const FUICommandList>& OutCommandList) const
 {
 	if (Command.IsValid())

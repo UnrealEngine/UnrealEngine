@@ -144,6 +144,12 @@ struct TOOLMENUS_API FToolMenuEntry
 
 	bool IsConstructLegacy() const { return ConstructLegacy.IsBound(); }
 
+	/**
+	 * Get the checked state of this entry by calling underlying commands and delegates.
+	 *
+	 * @return: the checked state of this entry. */
+	ECheckBoxState GetCheckState(const FToolMenuContext& InContext) const;
+
 	const FUIAction* GetActionForCommand(const FToolMenuContext& InContext, TSharedPtr<const FUICommandList>& OutCommandList) const;
 
 	void SetCommandList(const TSharedPtr<const FUICommandList>& InCommandList);
