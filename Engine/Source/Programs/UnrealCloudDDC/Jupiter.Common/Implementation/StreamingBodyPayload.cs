@@ -99,16 +99,6 @@ namespace Jupiter.Common.Implementation
 		{
 			return new FilesystemBufferedPayloadWriter(filesystemTempPayloadRoot);
 		}
-
-		public FileInfo GetBackingFile()
-		{
-			if (_tempFile == null)
-			{
-				throw new Exception("Writable file was closed when fetching backing file");
-			}
-
-			return _tempFile;
-		}
 	}
 
 	/// <summary>
