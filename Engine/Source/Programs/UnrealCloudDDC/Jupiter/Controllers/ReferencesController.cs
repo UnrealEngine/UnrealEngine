@@ -207,6 +207,11 @@ namespace Jupiter.Controllers
 				{
 					case CustomMediaTypeNames.UnrealCompactBinary:
 						{
+							if (_nginxRedirectHelper.CanRedirect(Request, blob))
+							{
+								return _nginxRedirectHelper.CreateActionResult(blob, responseType);
+							}
+
 							// for compact binary we can just serialize our internal object
 							await WriteBody(blob, CustomMediaTypeNames.UnrealCompactBinary);
 
