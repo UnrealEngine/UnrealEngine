@@ -51,7 +51,7 @@ namespace FHttpRetrySystem
 		{}
 
 		/** The domains to use */
-		const TArray<FString> Domains;
+		TArray<FString> Domains;
 		/**
 		 * Index into Domains to attempt
 		 * Domains are cycled through on some errors, and when we succeed on one domain, we remain on that domain until that domain results in an error
@@ -257,10 +257,10 @@ protected:
 
 	// @return true if there is a no formal response to the request
 	// @TODO return true if a variety of 5xx errors are the result of a formal response
-	bool ShouldRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
+	bool ShouldRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const;
 
 	// @return true if retry chances have not been exhausted
-	bool CanRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
+	bool CanRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const;
 
 	// @return true if the retry request has timed out
 	bool HasTimedOut(const FHttpRetryRequestEntry& HttpRetryRequestEntry, const double NowAbsoluteSeconds);
@@ -284,9 +284,9 @@ protected:
 	// @return number of seconds to lockout for
 	float GetLockoutPeriodSeconds(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
 
-	bool RetryLimitForConnectionErrorIsSet(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
-	bool CanRetryForConnectionError(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
-	bool CanRetryInGeneral(const FHttpRetryRequestEntry& HttpRetryRequestEntry);
+	bool RetryLimitForConnectionErrorIsSet(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const;
+	bool CanRetryForConnectionError(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const;
+	bool CanRetryInGeneral(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const;
 
 	// Default configuration for the retry system
 	FRandomFailureRateSetting RandomFailureRate;

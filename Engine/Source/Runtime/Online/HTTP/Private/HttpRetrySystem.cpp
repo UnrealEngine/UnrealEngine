@@ -21,6 +21,13 @@ TAutoConsoleVariable<bool> CVarHttpRetrySystemNonGameThreadSupportEnabled(
 	TEXT("Enable retry system non-game thread support")
 );
 
+TAutoConsoleVariable<bool> CVarHttpAddDomainOfDefaultUrlToRetryDomainsEnabled(
+	TEXT("http.OnlySetUrlFromAltDomainInRetry"),
+	true,
+	TEXT("When enabled, add domain in default url into retry domains"),
+	ECVF_SaveForNextBoot
+);
+
 LLM_DEFINE_TAG(HTTP);
 
 namespace FHttpRetrySystem
@@ -106,8 +113,8 @@ FHttpRetrySystem::FRequest::FRequest(
 	, RetryManager(InManager)
 	, RetryExponentialBackoffCurve(InExponentialBackoffCurve)
 {
-    // if the InRetryTimeoutRelativeSecondsOverride override is being used the value cannot be negative
-    check(!(InRetryTimeoutRelativeSecondsOverride.IsSet()) || (InRetryTimeoutRelativeSecondsOverride.GetValue() >= 0.0));
+	// if the InRetryTimeoutRelativeSecondsOverride override is being used the value cannot be negative
+	check(!(InRetryTimeoutRelativeSecondsOverride.IsSet()) || (InRetryTimeoutRelativeSecondsOverride.GetValue() >= 0.0));
 
 	if (RetryDomains.IsValid())
 	{
@@ -144,6 +151,26 @@ bool FHttpRetrySystem::FRequest::ProcessRequest()
 	TSharedRef<FRequest> RetryRequest = StaticCastSharedRef<FRequest>(AsShared());
 
 	OriginalUrl = HttpRequest->GetURL();
+
+	if (CVarHttpAddDomainOfDefaultUrlToRetryDomainsEnabled.GetValueOnAnyThread())
+	{
+		if (RetryDomains.IsValid() && !RetryDomains->Domains.IsEmpty())
+		{
+			FString OriginalUrlDomainAndPort = FPlatformHttp::GetUrlDomainAndPort(OriginalUrl);
+			int32 Index = RetryDomains->Domains.Find(OriginalUrlDomainAndPort);
+			if (Index == INDEX_NONE)
+			{
+				RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
+			}
+			else if (Index > 0)
+			{
+				RetryDomains->Domains.RemoveAt(Index);
+				RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
+			}
+		}
+	}
+
+	// The ActiveIndex inside FRetryDomains could have been increased before, so to skip the domains failed to connect
 	if (RetryDomains.IsValid())
 	{
 		SetUrlFromRetryDomains();
@@ -367,7 +394,7 @@ TSharedRef<FHttpRetrySystem::FRequest, ESPMode::ThreadSafe> FHttpRetrySystem::FM
 		));
 }
 
-bool FHttpRetrySystem::FManager::ShouldRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry)
+bool FHttpRetrySystem::FManager::ShouldRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const
 {
 	FHttpResponsePtr Response = HttpRetryRequestEntry.Request->GetResponse();
 	if (Response)
@@ -405,24 +432,24 @@ bool FHttpRetrySystem::FManager::ShouldRetry(const FHttpRetryRequestEntry& HttpR
 	return DefaultRetryVerbs.Contains(Verb);
 }
 
-bool FHttpRetrySystem::FManager::RetryLimitForConnectionErrorIsSet(const FHttpRetryRequestEntry& HttpRetryRequestEntry)
+bool FHttpRetrySystem::FManager::RetryLimitForConnectionErrorIsSet(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const
 {
 	return HttpRetryRequestEntry.Request->RetryLimitCountForConnectionErrorOverride.IsSet() || RetryLimitCountForConnectionErrorDefault.IsSet();
 }
 
-bool FHttpRetrySystem::FManager::CanRetryForConnectionError(const FHttpRetryRequestEntry& HttpRetryRequestEntry)
+bool FHttpRetrySystem::FManager::CanRetryForConnectionError(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const
 {
 	uint32 RetryLimitForConnectionError = HttpRetryRequestEntry.Request->RetryLimitCountForConnectionErrorOverride.Get(RetryLimitCountForConnectionErrorDefault.Get(0));
 	return HttpRetryRequestEntry.CurrentRetryCountForConnectionError < RetryLimitForConnectionError;
 }
 
-bool FHttpRetrySystem::FManager::CanRetryInGeneral(const FHttpRetryRequestEntry& HttpRetryRequestEntry)
+bool FHttpRetrySystem::FManager::CanRetryInGeneral(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const
 {
 	uint32 RetryLimit = HttpRetryRequestEntry.Request->RetryLimitCountOverride.Get(RetryLimitCountDefault.Get(0));
 	return HttpRetryRequestEntry.CurrentRetryCount < RetryLimit;
 }
 
-bool FHttpRetrySystem::FManager::CanRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry)
+bool FHttpRetrySystem::FManager::CanRetry(const FHttpRetryRequestEntry& HttpRetryRequestEntry) const
 {
 	if (HttpRetryRequestEntry.Request->GetFailureReason() == EHttpFailureReason::ConnectionError && RetryLimitForConnectionErrorIsSet(HttpRetryRequestEntry))
 	{

@@ -223,6 +223,12 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue whe
 	HttpModule->GetHttpManager().Tick(0.0f);
 }
 
+TEST_CASE("Get domain of url can work well", HTTP_TAG)
+{
+	FString DefaultUrlDomain = FPlatformHttp::GetUrlDomain(TEXT("https://www.epicgames.com/the/relative/path/"));
+	CHECK(DefaultUrlDomain == TEXT("www.epicgames.com"));
+}
+
 TEST_CASE_METHOD(FHttpModuleTestFixture, "Duplicated scheme protocol will trigger warning", HTTP_TAG)
 {
 	// TODO: find a way to catch expected warning log instead
@@ -2197,6 +2203,82 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain to alt domains", HTTP_TAG)
+{
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	CVarHttpUrlPatternsToMockFailure->Set(TEXT("fakedomain->0"));
+
+	HttpModule->HttpConnectionTimeout = 0.1f;
+
+	TQueue<FString>* ExpectedDomainsOrderInRetry = new TQueue<FString>();
+	TArray<FString> AltDomains;
+
+	FString DefautUrl = TEXT("https://www.fakedomain-default.com/webtests/httptests");
+	ExpectedDomainsOrderInRetry->Enqueue(TEXT("www.fakedomain-a.com"));
+	ExpectedDomainsOrderInRetry->Enqueue(TEXT("www.fakedomain-b.com"));
+	ExpectedDomainsOrderInRetry->Enqueue(TEXT("www.fakedomain-default.com"));
+	ExpectedDomainsOrderInRetry->Enqueue(TEXT("www.fakedomain-a.com"));
+
+	SECTION("When default domain is not listed in AltDomains")
+	{
+		AltDomains.Add(TEXT("www.fakedomain-a.com"));
+		AltDomains.Add(TEXT("www.fakedomain-b.com"));
+	}
+	SECTION("When default domain configured as first in AltDomains, retry system will keep the order in the array intead of adding it")
+	{
+		AltDomains.Add(TEXT("www.fakedomain-default.com"));
+		AltDomains.Add(TEXT("www.fakedomain-a.com"));
+		AltDomains.Add(TEXT("www.fakedomain-b.com"));
+	}
+	SECTION("When default domain configured in the middle of AltDomains, retry system will move it to first in the array")
+	{
+		AltDomains.Add(TEXT("www.fakedomain-a.com"));
+		AltDomains.Add(TEXT("www.fakedomain-default.com"));
+		AltDomains.Add(TEXT("www.fakedomain-b.com"));
+	}
+	SECTION("When default domain configured in the end of AltDomains, retry system will move it to first in the array")
+	{
+		AltDomains.Add(TEXT("www.fakedomain-a.com"));
+		AltDomains.Add(TEXT("www.fakedomain-b.com"));
+		AltDomains.Add(TEXT("www.fakedomain-default.com"));
+	}
+
+	FHttpRetrySystem::FRetryDomainsPtr RetryDomains = MakeShared<FHttpRetrySystem::FRetryDomains>(MoveTemp(AltDomains));
+	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		4/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
+		{ EHttpResponseCodes::TooManyRequests }/*InRetryResponseCodes*/,
+		FHttpRetrySystem::FRetryVerbs(),
+		RetryDomains
+	);
+
+	HttpRequest->SetURL(DefautUrl);
+	ExpectingExtraCallbacks = 4;
+	HttpRequest->OnRequestWillRetry().BindLambda([this, ExpectedDomainsOrderInRetry](FHttpRequestPtr HttpRequest, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
+		--ExpectingExtraCallbacks;
+		CHECK(LockoutPeriod == 0);
+		FString ExpectedDomain;
+		ExpectedDomainsOrderInRetry->Dequeue(ExpectedDomain);
+		FString ActualDomain = FPlatformHttp::GetUrlDomain(HttpRequest->GetURL());
+		CHECK(ExpectedDomain == ActualDomain);
+	});
+	HttpRequest->OnProcessRequestComplete().BindLambda([ExpectedDomainsOrderInRetry](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(ExpectedDomainsOrderInRetry->IsEmpty());
+		delete ExpectedDomainsOrderInRetry;
+		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+
+		CHECK(!bSucceeded);
+		REQUIRE(HttpResponse == nullptr);
 	});
 	HttpRequest->ProcessRequest();
 }
