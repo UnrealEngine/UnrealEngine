@@ -228,9 +228,9 @@ private:
 		// Number of times this chunk was requested during its time in the cache.
 		int32 NumTimesTouched;
 
-		uint64 TimeLoadStarted;
+		uint64 TimeLoadStartedCycles = 0;
 		// Amount of time spent loading the audio file.
-		float TimeToLoad;
+		float TimeToLoadMs;
 
 		// This is a cumulative moving average of a chunks location before it was 
 		float AverageLocationInCacheWhenNeeded;
@@ -239,16 +239,21 @@ private:
 		ESoundWaveLoadingBehavior LoadingBehavior;
 		bool bLoadingBehaviorExternallyOverriden;
 
+		// cached format.
+		FName Format;
+		float OffsetInSeconds=0.f;
+
 		// if true, 
 		bool bWasCacheMiss;
 		bool bWasLoadedFromInlineChunk = false;
 		bool bWasInlinedButUnloaded = false;
+		bool bWaveDestroyed = false;
 
 		FCacheElementDebugInfo()
 			: NumTotalChunks(0)
 			, NumTimesTouched(0)
-			, TimeLoadStarted(0)
-			, TimeToLoad(0.0)
+			, TimeLoadStartedCycles(0)
+			, TimeToLoadMs(0.0)
 			, AverageLocationInCacheWhenNeeded(0.0f)
 			, LoadingBehavior(ESoundWaveLoadingBehavior::Uninitialized)
 			, bWasCacheMiss(false)
@@ -259,13 +264,15 @@ private:
 		{
 			NumTotalChunks = 0;
 			NumTimesTouched = 0;
-			TimeLoadStarted = 0;
-			TimeToLoad = 0.0f;
+			TimeLoadStartedCycles = 0;
+			TimeToLoadMs = 0.0f;
 			LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
 			bWasCacheMiss = false;
 			AverageLocationInCacheWhenNeeded = 0.0f;
 			bWasLoadedFromInlineChunk = false;
 			bWasInlinedButUnloaded = false;
+			bWaveDestroyed = false;
+			Format = {};
 		}
 
 	};

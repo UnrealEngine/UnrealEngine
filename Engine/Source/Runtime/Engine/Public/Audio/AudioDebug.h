@@ -6,6 +6,19 @@
 #include "AudioDefines.h"		// For ENABLE_AUDIO_DEBUG
 #include "Audio.h"
 
+namespace Audio
+{
+	// enum shortener for logging.
+	static const TCHAR* ShortEnumString(const TCHAR* InString)
+	{
+		if (const TCHAR* DoubleColon = FCString::Strstr(InString, TEXT("::")))
+		{
+			return DoubleColon + 2;
+		}
+		return InString;
+	}
+}
+
 #if ENABLE_AUDIO_DEBUG
 
  // Forward Declarations
