@@ -142,7 +142,7 @@ bool rcScopedDelete<T>::resizeGrow(int n)
 	if (n > size)
 	{
 		T* newData = (T*)rcAlloc(sizeof(T) * n, RC_ALLOC_TEMP);
-		if (n && newData) rcMemCpy(newData, ptr, sizeof(T) * n);
+		if (n && newData) rcMemCpy(newData, ptr, sizeof(T) * size);
 		rcFree(ptr);
 		ptr = newData;
 		size = n;
