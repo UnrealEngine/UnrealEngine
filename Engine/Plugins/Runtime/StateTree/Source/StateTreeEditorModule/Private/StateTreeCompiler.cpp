@@ -761,7 +761,8 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				continue;
 			}
 
-			if(TaskNode.bIsNodeEnabled)
+			FStateTreeTaskBase& Task = TaskNode.Node.GetMutable<FStateTreeTaskBase>();
+			if(Task.bTaskEnabled)
 			{
 				EnabledTasksNum += 1;
 			}
