@@ -327,4 +327,203 @@ TIoStatusOr<FIoBuffer> FHttpClient::Get(FStringView Url, uint32 RetryCount, EHtt
 	return Get(AnsiUrl, RetryCount, Redirects);
 }
 
+
+FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& InConfig)
+	: Config(InConfig)
+{
+}
+
+TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMultiEndpointHttpClientConfig& Config)
+{
+	return TUniquePtr<FMultiEndpointHttpClient>(new FMultiEndpointHttpClient(Config));
+}
+
+void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
+{
+	FConnection& Connection = GetConnection(Endpoint);
+
+	IssueRequest(FRequest
+	{
+		.OnResponse		= MoveTemp(OnResponse),
+		.RelativeUrl	= FAnsiString(RelativeUrl),
+		.Connection		= Connection,
+		.StartTime		= FPlatformTime::Cycles64(),
+		.Host			= Connection.CurrentHost
+	});
+}
+
+bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
+{
+	EventLoop.Throttle(MaxKiBPerSecond);
+	const uint32 TicketCount = EventLoop.Tick(WaitTimeMs);
+
+	if (Retries.IsEmpty() == false)
+	{
+		const int32 RequestCount = FMath::Min(Retries.Num(), int32(HTTP::FEventLoop::MaxActiveTickets - TicketCount));
+		for (int32 Idx = 0; Idx < RequestCount; Idx++)
+		{
+			IssueRequest(MoveTemp(Retries[Idx]));
+		}
+		Retries.RemoveAtSwap(0, RequestCount);
+	}
+
+	const bool bIsIdle = EventLoop.IsIdle();
+	if (bIsIdle)
+	{
+		// Destroy all non active connection pool(s)
+		for (TUniquePtr<FConnection>& Connection : Connections)
+		{
+			for (int32 Idx = 0, Count = Connection->Pools.Num(); Idx < Count; ++Idx)
+			{
+				if (Idx != Connection->CurrentHost)
+				{
+					Connection->Pools[Idx].Reset();
+				}
+			}
+		}
+	}
+
+	return bIsIdle == false;
+}
+
+void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
+{
+	using namespace UE::IoStore::HTTP;
+
+	check(Request.Connection.HostGroup.IsEmpty() == false);
+	check(Request.Connection.Pools[Request.Connection.CurrentHost].IsValid());
+
+	FAnsiStringView Url				= Request.RelativeUrl;
+	FConnectionPool& ConnectionPool = *Request.Connection.Pools[Request.Connection.CurrentHost];
+
+	auto HttpSink = [this, Request = MoveTemp(Request)](const FTicketStatus& TicketStatus) mutable
+	{
+		const uint64 DurationMs = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime));
+
+		switch (TicketStatus.GetId())
+		{
+			case FTicketStatus::EId::Response:
+			{
+				FResponse& HttpResponse = TicketStatus.GetResponse();
+				Request.StatusCode		= HttpResponse.GetStatusCode();
+				HttpResponse.SetDestination(&Request.Body);
+				break;
+			}
+			case FTicketStatus::EId::Content:
+			case FTicketStatus::EId::Error:
+			case FTicketStatus::EId::Cancelled:
+			{
+				Log(Request);
+
+				const bool bError		= TicketStatus.GetId() == FTicketStatus::EId::Error;
+				const bool bServerError = Request.StatusCode > 499 && Request.StatusCode < 600;
+
+				if ((bError || bServerError) && Request.RetryCount <= Config.MaxRetryCount)
+				{
+					RetryRequest(MoveTemp(Request));
+				}
+				else
+				{
+					FMultiEndpointHttpClientResponse Response
+					{
+						.Body					= MoveTemp(Request.Body),
+						.DurationMilliseconds	= DurationMs,
+						.StatusCode				= Request.StatusCode,
+						.RetryCount				= Request.RetryCount,
+						.HostIndex				= Request.Host
+					};
+
+					if (bError)
+					{
+						Response.Reason = FString(TicketStatus.GetErrorReason());
+					}
+					else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
+					{
+						Response.Reason = TEXT("Cancelled");
+					}
+
+					FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
+					OnResponse(MoveTemp(Response));
+				}
+				break;
+			}
+		}
+	};
+
+	EventLoop.Send(
+		EventLoop.Get(Url, ConnectionPool),
+		MoveTemp(HttpSink));
+}
+
+void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
+{
+	FConnection& Connection = Request.Connection;
+
+	// Try a different host URL after the first retry
+	if (Request.RetryCount > 1 && Request.Host == Request.Connection.CurrentHost)
+	{
+		FAnsiStringView HostUrl = Request.Connection.HostGroup.CycleHost(Connection.CurrentHost);
+		if (Connection.Pools[Connection.CurrentHost].IsValid() == false)
+		{
+			HTTP::FConnectionPool::FParams Params;
+			ensure(Params.SetHostFromUrl(HostUrl) >= 0);
+			if (Config.ReceiveBufferSize >= 0)
+			{
+				Params.RecvBufSize = Config.ReceiveBufferSize;
+			}
+			Params.ConnectionCount = uint16(Config.MaxConnectionCount);
+			Connection.Pools[Connection.CurrentHost] = MakeUnique<HTTP::FConnectionPool>(Params);
+		}
+	}
+
+	Request.StatusCode = 0;
+	Request.RetryCount++;
+	Request.Host = Connection.CurrentHost;
+	Retries.Emplace(MoveTemp(Request));
+}
+
+FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(const FOnDemandHostGroup& HostGroup)
+{
+	for (TUniquePtr<FConnection>& Conn : Connections)
+	{
+		check(Conn.IsValid());
+		if (Conn->HostGroup == HostGroup)
+		{
+			return *Conn;
+		}
+	}
+
+	FConnection& Conn = *Connections.Emplace_GetRef(new FConnection
+	{
+		.HostGroup	= HostGroup,
+	});
+
+	Conn.Pools.SetNum(HostGroup.Hosts().Num());
+	Conn.CurrentHost = HostGroup.PrimaryHostIndex();
+
+	HTTP::FConnectionPool::FParams Params;
+	ensure(Params.SetHostFromUrl(HostGroup.PrimaryHost()) >= 0);
+	if (Config.ReceiveBufferSize >= 0)
+	{
+		Params.RecvBufSize = Config.ReceiveBufferSize;
+	}
+	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
+
+	Conn.Pools[Conn.CurrentHost] = MakeUnique<HTTP::FConnectionPool>(Params);
+	return Conn;
+}
+
+void FMultiEndpointHttpClient::Log(const FRequest& Request)
+{
+	const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime);
+
+	TStringBuilder<512> Sb;
+	Sb << TEXT("GET ")
+		<< Request.Connection.HostGroup.Host(Request.Host)
+		<< Request.RelativeUrl;
+	Sb.Appendf(TEXT(" (Status: %u, %llums, %.2lf KiB)"), Request.StatusCode, DurationMs, double(Request.Body.GetSize()) / 1024.0);
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("%s"), Sb.ToString());
+}
+
 } // namespace UE::IoStore

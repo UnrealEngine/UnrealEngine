@@ -1323,27 +1323,38 @@ void FIoStoreOnDemandModule::InitializeInternal()
 	}
 	else if (!EndpointConfig.ServiceUrls.IsEmpty() && !EndpointConfig.TocPath.IsEmpty())
 	{
-		const FString TocUrl = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath;
-		MountArgs.Emplace(FOnDemandMountArgs
+		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
+		if (HostGroup.IsOk())
 		{
-			.MountId = TocUrl,
-			.Url = TocUrl,
-			.Options = EOnDemandMountOptions::StreamOnDemand
-		});
+			MountArgs.Emplace(FOnDemandMountArgs
+			{
+				.MountId = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath,
+				.TocRelativeUrl = EndpointConfig.TocPath,
+				.HostGroup = HostGroup.ConsumeValueOrDie(),
+				.Options = EOnDemandMountOptions::StreamOnDemand
+			});
+		}
+		else
+		{
+			UE_LOG(LogIas, Error, TEXT("Failed to create host group, reason: '%s'"), *HostGroup.Status().ToString());
+		}
 	}
 
 #if !UE_BUILD_SHIPPING
 	TOptional<FOnDemandInstallArgs> InstallArgs;
 	if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
 	{
+		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
+		check(HostGroup.IsOk());
+
 		if (MountArgs)
 		{
+			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
 			MountArgs.GetValue().Options = EOnDemandMountOptions::InstallOnDemand;
-			MountArgs.GetValue().Url = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath;
+			MountArgs.GetValue().TocRelativeUrl = EndpointConfig.TocPath;
 
 			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(TEXT("AllContent"));
 			InstallArgs.Emplace();
-			InstallArgs->Url = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath;
 			InstallArgs->MountId = MountArgs.GetValue().MountId;
 			InstallArgs->ContentHandle = ContentHandle;
 		}

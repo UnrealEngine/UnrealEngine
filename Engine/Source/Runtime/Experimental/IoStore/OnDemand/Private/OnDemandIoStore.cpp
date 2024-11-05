@@ -169,6 +169,23 @@ static FAnsiStringBuilderBase& GetChunkUrl(
 	return OutUrl;
 }
 
+static FAnsiStringBuilderBase& GetChunkUrl(
+	const FOnDemandContainer& Container,
+	const FOnDemandChunkEntry& Entry,
+	FAnsiStringBuilderBase& OutUrl)
+{
+	OutUrl.Reset();
+	if (!Container.ChunksDirectory.IsEmpty())
+	{
+		OutUrl << "/" << Container.ChunksDirectory;
+	}
+
+	const FString HashString = LexToString(Entry.Hash);
+	OutUrl << "/" << HashString.Left(2) << "/" << HashString << ".iochunk";
+
+	return OutUrl;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 static TIoStatusOr<FIoBuffer> DecodeChunk(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedChunk)
 {
@@ -1102,14 +1119,11 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 	// Containers haven't been created yet, do it now
 	TArray<FSharedOnDemandContainer> RequestedContainers;
-	
-	FStringView Host, TocRelUrl;
-	Private::SplitHostUrl(Args.Url, Host, TocRelUrl);
-	const FStringView TocPath = FPathViews::GetPath(TocRelUrl);
+	const FStringView TocPath = FPathViews::GetExtension(Args.TocRelativeUrl).IsEmpty() ? Args.TocRelativeUrl : FPathViews::GetPath(Args.TocRelativeUrl);
 
 	if (Args.Toc)
 	{
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
 	}
 	else if (Args.FilePath.IsEmpty() == false)
 	{
@@ -1125,15 +1139,23 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
 
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
 	}
-	else if (Args.Url.IsEmpty() == false)
+	else if (Args.HostGroup.IsEmpty() == false && Args.TocRelativeUrl.IsEmpty() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from URL '%s'"), *Args.Url);
+		TStringBuilder<512> Url;
+		Url.Append(Args.HostGroup.PrimaryHost());
+		if (Args.TocRelativeUrl[0] != TEXT('/'))
+		{
+			Url.AppendChar(TEXT('/'));
+		}
+		Url.Append(Args.TocRelativeUrl);
+
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from URL '%s'"), Url.ToString());
 
 		const uint32 RetryCount = 2;
 		const bool bFollowRedirects = true;
-		TIoStatusOr<FOnDemandToc> TocStatus = FOnDemandToc::LoadFromUrl(Args.Url, 2, bFollowRedirects);
+		TIoStatusOr<FOnDemandToc> TocStatus = FOnDemandToc::LoadFromUrl(Url, 2, bFollowRedirects);
 
 		if (!TocStatus.IsOk())
 		{
@@ -1142,7 +1164,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
 
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, RequestedContainers);
+		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, RequestedContainers);
 	}
 	
 	TAnsiStringBuilder<512> ChunkUrlBuilder;
@@ -1177,6 +1199,11 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		// Try fetch and deserialize the container header if the container is used for installing content.
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
 		{
+			if (Container->HostGroup.IsEmpty())
+			{
+				return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("No valid endpoint(s)");
+			}
+
 			const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Container->ContainerId);
 			if (const FOnDemandChunkInfo ChunkInfo = FOnDemandChunkInfo::Find(Container, ChunkId); ChunkInfo.IsValid())
 			{
@@ -1185,7 +1212,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 				const uint32 RetryCount = 2;
 				TIoStatusOr<FIoBuffer> ContainerHeaderChunk = FHttpClient::Get(
-					Private::GetChunkUrl(Host, *Container, ChunkInfo.ChunkEntry(),
+					Private::GetChunkUrl(FString(Args.HostGroup.PrimaryHost()), *Container, ChunkInfo.ChunkEntry(),
 					ChunkUrlBuilder).ToView(),
 					RetryCount,
 					EHttpRedirects::Follow);
@@ -1301,9 +1328,6 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 	}
 
 	TAnsiStringBuilder<512> ChunkUrl;
-	FStringView Host, TocRelUrl;
-	Private::SplitHostUrl(InstallRequest.Args.Url, Host, TocRelUrl);
-
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
 
@@ -1389,12 +1413,11 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 	const int32 MaxConcurrentRequests = 16;
 	int32		ConcurrentRequests = 0;
 
-	FHttpClientConfig HttpConfig;
+	FMultiEndpointHttpClientConfig HttpConfig;
 	HttpConfig.MaxConnectionCount = 8;
 	HttpConfig.MaxRetryCount = 2;
-	HttpConfig.Endpoints.Add(FString(Host));
 
-	TUniquePtr<FHttpClient> HttpClient = FHttpClient::Create(MoveTemp(HttpConfig));
+	TUniquePtr<FMultiEndpointHttpClient> HttpClient = FMultiEndpointHttpClient::Create(MoveTemp(HttpConfig));
 	if (HttpClient.IsValid() == false)
 	{
 		Status = FIoStatusBuilder(EIoErrorCode::InvalidCode) << TEXT("Failed to initialize HTTP client");
@@ -1460,9 +1483,10 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 
 			ConcurrentRequests++;
 			HttpClient->Get(
-				Private::GetChunkUrl(FStringView(), Container, ChunkEntry, ChunkUrl).ToView(),
+				Container.HostGroup,
+				Private::GetChunkUrl(Container, ChunkEntry, ChunkUrl).ToView(),
 				[this, &InstallRequest, &OutResult, ChunkId, ChunkEntry, &ConcurrentRequests]
-				(TIoStatusOr<FIoBuffer> ChunkStatus, uint64 DurationMs) mutable
+				(FMultiEndpointHttpClientResponse&& HttpResponse)
 				{
 					ConcurrentRequests--;
 
@@ -1475,14 +1499,14 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 						return;
 					}
 					
-					if (!ChunkStatus.IsOk())
+					if (!HttpResponse.IsOk())
 					{
-						Status = ChunkStatus.Status();
+						Status = FIoStatus(EIoErrorCode::ReadError);
 						return;
 					}
 
-					FIoBuffer Chunk			= ChunkStatus.ConsumeValueOrDie();
-					const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
+					FIoBuffer& Chunk		= HttpResponse.Body;
+					const FIoHash ChunkHash	= FIoHash::HashBuffer(Chunk.GetView());
 					if (ChunkHash != ChunkEntry.Hash)
 					{
 						Status = FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("Hash mismatch"));
@@ -1703,6 +1727,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 	FStringView MountId,
 	FStringView TocPath,
 	FOnDemandToc& Toc,
+	FOnDemandHostGroup HostGroup,
 	TArray<FSharedOnDemandContainer>& Out)
 {
 	static FName AssetClassName(TEXT("OnDemandIoStore"));
@@ -1742,6 +1767,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 	for (FOnDemandTocContainerEntry& ContainerEntry : Toc.Containers)
 	{
 		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+		Container->HostGroup			= HostGroup;
 		Container->Name					= MoveTemp(ContainerEntry.ContainerName);
 		Container->MountId				= MountId;
 		Container->ChunksDirectory		= StringCast<ANSICHAR>(ChunksDirectory.GetData(), ChunksDirectory.Len());

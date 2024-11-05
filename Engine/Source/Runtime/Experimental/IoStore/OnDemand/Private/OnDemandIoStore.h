@@ -108,6 +108,7 @@ struct FOnDemandContainer
 
 	FAES::FAESKey							EncryptionKey;
 	FSharedContainerHeader					Header;
+	FOnDemandHostGroup						HostGroup;
 	FString									EncryptionKeyGuid;
 	FString									Name;
 	FString									MountId;
@@ -331,6 +332,7 @@ private:
 								FStringView MountId,
 								FStringView TocPath,
 								FOnDemandToc& Toc,
+								FOnDemandHostGroup HostGroup,
 								TArray<FSharedOnDemandContainer>& Out);
 
 	FSharedInstallCache					InstallCache;

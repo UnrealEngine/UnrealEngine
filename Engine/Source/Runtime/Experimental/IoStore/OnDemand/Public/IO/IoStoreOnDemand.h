@@ -9,8 +9,8 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoHash.h"
+#include "IO/OnDemandHostGroup.h"
 #include "IO/PackageId.h"
-#include "IO/IoStatus.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
 #include "Modules/ModuleInterface.h"
@@ -273,17 +273,33 @@ enum class EOnDemandMountOptions
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 
-/** Arguments for mounting on-demand container TOC(s). */
+/** Arguments for mounting on-demand container TOC(s).
+ *
+ * On-demand content can be mounted by providing:
+ * 1. a serialized TOC
+ * 2. a filepath to a TOC on disk
+ * 3. a URL from where to fetch the TOC using HTTP
+ *
+ * The chunk URLs are derived from the provided TOC URL or from the
+ * serialized chunks directory property in the TOC, i.e. if the
+ * TocRelativeUrl is not specified the TOC ChunksDirectory property
+ * needs to form a qualified path from the host.
+ * Example:
+ * http(s)://<Host>/<TocRelativePath>/chunks/<1-Byte Hex>/<hash>.iochunk
+ * http(s)://<Host>/<TOC.ChunksDirectory>/chunks/<1-Byte Hex>/<hash>.iochunk
+ */
 struct FOnDemandMountArgs
 {
 	/** Mount an already serialized TOC. */
 	TUniquePtr<FOnDemandToc> Toc;
 	/** Mandatory ID to be used for unmounting all container file(s) included in the TOC. */
 	FString MountId;
-	/** Download the TOC from the specified URL. */
-	FString Url;
+	/** Relative URL from the primary endpoint from where to download the TOC. */
+	FString TocRelativeUrl;
 	/** Serialize the TOC from the specified file path. */
 	FString FilePath;
+	/** List of URLs from where to download the chunks. */
+	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
 	EOnDemandMountOptions Options = EOnDemandMountOptions::StreamOnDemand;
 };
@@ -321,8 +337,6 @@ struct FOnDemandInstallArgs
 	TArray<FString> TagSets;
 	/** Package ID's to install. */
 	TArray<FPackageId> PackageIds;
-	/** URL from where to download the chunks. */
-	FString Url;
 	/** Content handle. */
 	FOnDemandContentHandle ContentHandle;
 	/** Install options. */

@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "IO/Http/Client.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
+#include "IO/OnDemandHostGroup.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
@@ -76,6 +78,74 @@ private:
 	TArray<TUniquePtr<HTTP::FConnectionPool>> Connections;
 	TArray<FRequestParams> Retries;
 	int32 CurrentEndpoint = INDEX_NONE;
+};
+
+struct FMultiEndpointHttpClientConfig
+{
+	int32			MaxConnectionCount = 4;
+	int32			ReceiveBufferSize = -1;
+	uint32			MaxRetryCount = 0;
+	EHttpRedirects	Redirects = EHttpRedirects::Follow;
+};
+
+struct FMultiEndpointHttpClientResponse
+{
+	const bool	IsOk() const { return StatusCode > 199 && StatusCode < 299; }
+
+	FIoBuffer	Body;
+	FString		Reason;
+	uint64		DurationMilliseconds = 0;
+	uint32		StatusCode = 0;
+	uint32		RetryCount = 0;
+	int32		HostIndex = INDEX_NONE;
+};
+
+class FMultiEndpointHttpClient
+{
+public:
+	UE_NONCOPYABLE(FMultiEndpointHttpClient);
+
+	using FOnHttpResponse = TFunction<void(FMultiEndpointHttpClientResponse&&)>;
+
+	static TUniquePtr<FMultiEndpointHttpClient> Create(const FMultiEndpointHttpClientConfig& Config);
+
+	void Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
+	bool Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond);
+	bool Tick() { return Tick(-1, 0); }
+
+private:
+	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;
+
+	struct FConnection
+	{
+		FOnDemandHostGroup		HostGroup;
+		FHttpConnectionPools	Pools;
+		int32					CurrentHost = INDEX_NONE;
+	};
+
+	struct FRequest
+	{
+		FOnHttpResponse		OnResponse;
+		FAnsiString			RelativeUrl;
+		FIoOffsetAndLength	Range;
+		FConnection&		Connection;
+		FIoBuffer			Body;
+		uint64				StartTime = 0;
+		uint32				RetryCount = 0;
+		uint32				StatusCode = 0;
+		int32				Host = INDEX_NONE;
+	};
+
+									FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
+	void							IssueRequest(FRequest&& Request);
+	void							RetryRequest(FRequest&& Request);
+	FConnection&					GetConnection(const FOnDemandHostGroup& Endpoint);
+	void							Log(const FRequest& Request);
+
+	FMultiEndpointHttpClientConfig	Config;
+	TArray<TUniquePtr<FConnection>>	Connections;
+	HTTP::FEventLoop				EventLoop;
+	TArray<FRequest>				Retries;
 };
 
 } // namespace UE::IoStore
