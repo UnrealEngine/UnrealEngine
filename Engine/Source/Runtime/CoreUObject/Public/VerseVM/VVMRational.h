@@ -30,6 +30,7 @@ struct VRational : VHeapValue
 	static VRational& Div(FAllocationContext Context, VRational& Lhs, VRational& Rhs);
 	static VRational& Neg(FAllocationContext Context, VRational& N);
 	static bool Eq(FAllocationContext Context, VRational& Lhs, VRational& Rhs);
+	static bool Eq(FAllocationContext Context, VRational& Lhs, VInt Rhs);
 	static bool Gt(FAllocationContext Context, VRational& Lhs, VRational& Rhs);
 	static bool Lt(FAllocationContext Context, VRational& Lhs, VRational& Rhs);
 	static bool Gte(FAllocationContext Context, VRational& Lhs, VRational& Rhs);

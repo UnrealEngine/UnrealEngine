@@ -6,6 +6,7 @@
 
 #include "Math/GuardedInt.h"
 #include "VerseVM/VVMInt.h"
+#include "VerseVM/VVMRational.h"
 
 namespace Verse
 {
@@ -129,6 +130,19 @@ inline bool VInt::Eq(FAllocationContext Context, VInt Lhs, VInt Rhs)
 	{
 		return VInt::EqSlowPath(Context, Lhs, Rhs);
 	}
+}
+
+inline bool VInt::Eq(FAllocationContext Context, VInt Lhs, VValue Rhs)
+{
+	if (Rhs.IsInt())
+	{
+		return VInt::Eq(Context, Lhs, Rhs.AsInt());
+	}
+	else if (VRational* RhsRational = Rhs.DynamicCast<VRational>())
+	{
+		return VRational::Eq(Context, *RhsRational, Lhs);
+	}
+	return false;
 }
 
 inline bool VInt::Lt(FAllocationContext Context, VInt Lhs, VInt Rhs)

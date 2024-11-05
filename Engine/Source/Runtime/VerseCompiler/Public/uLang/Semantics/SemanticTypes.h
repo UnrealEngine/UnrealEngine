@@ -269,6 +269,7 @@ public:
     {
         if (Kind == ETypeKind::Comparable
             || Kind == ETypeKind::Logic
+            || Kind == ETypeKind::Rational
             || Kind == ETypeKind::Char8
             || Kind == ETypeKind::Char32
             || Kind == ETypeKind::False)

@@ -257,6 +257,7 @@ private:
             IrNode->_Dependencies.Add(IrDependency);
         }
 
+        TGuardValue<CScope*> ScopeGuard(_Scope, IrNode->_RootModule);
         InitIrMemberDefinitions(*IrNode, AstNode);
         return IrNode;
     }
@@ -847,6 +848,22 @@ private:
                 CoercedValue->IrSetResultType(ResultType);
                 return Move(CoercedValue);
             }
+            else if (ResultNormalType.IsA<CRationalType>() && SourceNormalType.IsA<CIntType>())
+            {
+                TSRef<CExprInvocation> MakeRationalFromInt = NewIrNode<CExprInvocation>(Move(Value));
+
+                const CFunction* MakeRationalFromIntFunction = _Program._MakeRationalFromInt;
+                const CFunctionType* MakeRationalFromIntFunctionType = SemanticTypeUtils::Instantiate(MakeRationalFromIntFunction->_Signature.GetFunctionType());
+                MakeRationalFromInt->SetCallee(TSRef<CExprIdentifierFunction>::New(*MakeRationalFromIntFunction, MakeRationalFromIntFunctionType));
+
+                bool bConstrained = SemanticTypeUtils::Constrain(SourceType, &MakeRationalFromIntFunctionType->GetParamsType());
+                ULANG_ASSERTF(
+                    bConstrained,
+                    "`DivArgumentType` must be a subtype of `DivFunctionType->GetParamsType()`");
+                MakeRationalFromInt->SetResolvedCalleeType(MakeRationalFromIntFunctionType);
+                MakeRationalFromInt->SetResultType(&MakeRationalFromIntFunctionType->GetReturnType());
+                return Move(MakeRationalFromInt);
+            }
             else if (ResultNormalType.GetKind() == SourceNormalType.GetKind())
             {
                 // If coercing from some parametric type to another parametric type of the same kind, the coercion
@@ -1229,6 +1246,10 @@ private:
             return true;
         }
         else if (ResultType.IsA<CTupleType>() && SourceType.GetKind() != Cases<ETypeKind::Unknown, ETypeKind::Tuple>)
+        {
+            return true;
+        }
+        else if (ResultType.IsA<CRationalType>() && SourceType.IsA<CIntType>())
         {
             return true;
         }

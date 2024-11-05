@@ -1196,6 +1196,12 @@ void CSemanticProgram::PopulateCoreAPI()
     _IntLessOp             = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameLess, true);
     _IntLessEqualOp        = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameLessEqual, true);
 
+    _MakeRationalFromInt   = CreateIntrinsicFunction(
+        _Symbols->AddChecked("MakeRationalFromInt"),
+        /*Params =*/{{ValName, _intType}},
+        /*ReturnType =*/_rationalType,
+        ConvergesEffectSet);
+    _MakeRationalFromInt->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
     _RationalCeil          = AddRationalOp(_IntrinsicSymbols._FuncNameCeil);
     _RationalFloor         = AddRationalOp(_IntrinsicSymbols._FuncNameFloor);
 

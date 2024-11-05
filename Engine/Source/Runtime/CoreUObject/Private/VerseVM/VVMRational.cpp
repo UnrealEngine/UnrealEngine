@@ -81,6 +81,15 @@ bool VRational::Eq(FAllocationContext Context, VRational& Lhs, VRational& Rhs)
 		&& VInt::Eq(Context, Lhs.Denominator.Get(), Rhs.Denominator.Get());
 }
 
+bool VRational::Eq(FAllocationContext Context, VRational& Lhs, VInt Rhs)
+{
+	Lhs.Reduce(Context);
+	Lhs.NormalizeSigns(Context);
+
+	return Lhs.Denominator.Get() == VInt(1)
+		&& VInt::Eq(Context, Lhs.Numerator.Get(), Rhs);
+}
+
 bool VRational::Gt(FAllocationContext Context, VRational& Lhs, VRational& Rhs)
 {
 	if (VInt::Eq(Context, Lhs.Denominator.Get(), Rhs.Denominator.Get()))
@@ -235,7 +244,11 @@ uint32 VRational::GetTypeHashImpl()
 		Reduce(Context);
 		NormalizeSigns(Context);
 	}
-	return ::HashCombineFast(GetTypeHash(Numerator.Get()), GetTypeHash(Denominator.Get()));
+
+	const uint32 NumeratorHash = GetTypeHash(Numerator.Get());
+	return Denominator.Get() == VInt(1)
+			 ? NumeratorHash
+			 : ::HashCombineFast(NumeratorHash, GetTypeHash(Denominator.Get()));
 }
 
 void VRational::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

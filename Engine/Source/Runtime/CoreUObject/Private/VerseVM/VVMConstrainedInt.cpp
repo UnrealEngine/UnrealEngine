@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMConstrainedInt.h"
+#include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -20,14 +21,25 @@ inline void VConstrainedInt::VisitReferencesImpl(TVisitor& Visitor)
 
 bool VConstrainedInt::SubsumesImpl(FAllocationContext Context, VValue Value)
 {
-	if (!Value.IsInt())
+	auto SubsumesInt = [&](VInt Int) -> bool {
+		return (GetMin().IsUninitialized() || VInt::Lte(Context, GetMin(), Int))
+			&& (GetMax().IsUninitialized() || VInt::Gte(Context, GetMax(), Int));
+	};
+	if (Value.IsInt())
 	{
-		return false;
+		return SubsumesInt(Value.AsInt());
 	}
+	else if (VRational* Rational = Value.DynamicCast<VRational>())
+	{
+		Rational->Reduce(Context);
+		Rational->NormalizeSigns(Context);
 
-	VInt Int = Value.AsInt();
-	return (GetMin().IsUninitialized() || VInt::Lte(Context, GetMin(), Int))
-		&& (GetMax().IsUninitialized() || VInt::Gte(Context, GetMax(), Int));
+		if (Rational->Denominator.Get() == VInt(1))
+		{
+			return SubsumesInt(Rational->Numerator.Get());
+		}
+	}
+	return false;
 }
 
 void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)

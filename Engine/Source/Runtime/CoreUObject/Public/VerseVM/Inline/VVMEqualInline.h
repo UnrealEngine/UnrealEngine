@@ -7,6 +7,7 @@
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMFloat.h"
+#include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMValue.h"
 
@@ -28,9 +29,13 @@ inline bool VValue::Equal(FAllocationContext Context, VValue Left, VValue Right,
 	{
 		return Left.AsFloat() == Right.AsFloat();
 	}
-	if (Left.IsInt() || Right.IsInt())
+	if (Left.IsInt())
 	{
-		return Left.IsInt() && Right.IsInt() && VInt::Eq(Context, Left.AsInt(), Right.AsInt());
+		return VInt::Eq(Context, Left.AsInt(), Right);
+	}
+	if (Right.IsInt())
+	{
+		return VInt::Eq(Context, Right.AsInt(), Left);
 	}
 	if (Left.IsLogic() || Right.IsLogic())
 	{

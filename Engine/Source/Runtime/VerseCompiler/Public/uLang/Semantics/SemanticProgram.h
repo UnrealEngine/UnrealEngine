@@ -403,6 +403,7 @@ public:
     CFunction* _IntLessOp{nullptr};
     CFunction* _IntLessEqualOp{nullptr};
 
+    CFunction* _MakeRationalFromInt{nullptr};
     CFunction* _RationalCeil{nullptr};
     CFunction* _RationalFloor{nullptr};
 

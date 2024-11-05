@@ -85,6 +85,7 @@ struct VInt : VValue
 	static VInt Neg(FAllocationContext Context, VInt N);
 	static VInt Abs(FAllocationContext Context, VInt N);
 	static bool Eq(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static bool Eq(FAllocationContext Context, VInt Lhs, VValue Rhs);
 	static bool Gt(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool Lt(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool Gte(FAllocationContext Context, VInt Lhs, VInt Rhs);

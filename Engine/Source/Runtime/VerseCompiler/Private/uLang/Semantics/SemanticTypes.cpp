@@ -1895,6 +1895,10 @@ namespace {
         {
             return true;
         }
+        if (NormalType2.IsA<CRationalType>() && NormalType1.IsA<CIntType>())
+        {
+            return true;
+        }
         if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>(); TupleType1 && NormalType2.IsA<CArrayType>() && TupleType1->GetFirstNamedIndex() == TupleType1->Num())
         {
             const CArrayType& ArrayType2 = NormalType2.AsChecked<CArrayType>();
@@ -2749,6 +2753,24 @@ const CClass* JoinClasses(const CClass& Class1, const CClass& Class2)
     return nullptr;
 }
 
+const CTypeBase& JoinInt(CSemanticProgram& Program, const CIntType& IntType1, const CNormalType& Type2)
+{
+    if (const CIntType* IntType2 = Type2.AsNullable<CIntType>())
+    {
+        CIntType::Constraint Min = CMath::Min(IntType1.GetMin(), IntType2->GetMin());
+        CIntType::Constraint Max = CMath::Max(IntType1.GetMax(), IntType2->GetMax());
+        return Program.GetOrCreateConstrainedIntType(Min, Max);
+    }
+    if (Type2.IsA<CRationalType>())
+    {
+        return Type2;
+    }
+    if (Type2.GetComparability() != EComparability::Incomparable)
+    {
+        return Program._comparableType;
+    }
+    return Program._anyType;
+}
 }
 
 const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -2924,6 +2946,8 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         }
         return &Program._anyType;
     }
+    else if (const CIntType* IntType1 = NormalType1.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType1, NormalType2); }
+    else if (const CIntType* IntType2 = NormalType2.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType2, NormalType1); }
     else if (NormalType1.GetKind() != NormalType2.GetKind())
     {
         if (NormalType1.GetComparability() != EComparability::Incomparable && NormalType2.GetComparability() != EComparability::Incomparable)
@@ -3062,17 +3086,6 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Named:
             return &JoinNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>());
 
-        case ETypeKind::Int:
-        {
-            const CIntType& IntType1 = NormalType1.AsChecked<CIntType>();
-            const CIntType& IntType2 = NormalType2.AsChecked<CIntType>();
-
-            CIntType::Constraint Min = CMath::Min(IntType1.GetMin(), IntType2.GetMin());
-            CIntType::Constraint Max = CMath::Max(IntType1.GetMax(), IntType2.GetMax());
-
-            return &Program.GetOrCreateConstrainedIntType(Min, Max);
-        }
-
         case ETypeKind::Float:
         {
             const CFloatType& FloatType1 = NormalType1.AsChecked<CFloatType>();
@@ -3100,6 +3113,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // It shouldn't be possible to reach here for one of the global types; it should be
             // handled by the first Type1==Type2 case.
             ULANG_FALLTHROUGH;
+        case ETypeKind::Int:
         case ETypeKind::Tuple:
         case ETypeKind::Variable:
         default:
@@ -3229,6 +3243,22 @@ TOptional<CTupleType::ElementArray> MeetElements(CSemanticProgram& Program, cons
     int32_t FirstNamedIndex2 = Type2->GetNormalType().IsA<CNamedType>() ? 0 : 1;
     return MeetElements(Program, Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), ElementTypes2, FirstNamedIndex2);
 }
+
+const CTypeBase& MeetInt(CSemanticProgram& Program, const CIntType& IntType1, const CNormalType& Type2)
+{
+    if (const CIntType* IntType2 = Type2.AsNullable<CIntType>())
+    {
+        CIntType::Constraint Min = CMath::Max(IntType1.GetMin(), IntType2->GetMin());
+        CIntType::Constraint Max = CMath::Min(IntType1.GetMax(), IntType2->GetMax());
+        return Program.GetOrCreateConstrainedIntType(Min, Max);
+    }
+    if (Type2.IsA<CRationalType>())
+    {
+        return IntType1;
+    }
+    return Program._falseType;
+}
+
 }
 
 const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -3432,6 +3462,8 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         }
         return &Program.GetOrCreateTupleType(Move(*Elements), TupleType2->GetFirstNamedIndex());
     }
+    else if (const CIntType* IntType1 = NormalType1.AsNullable<CIntType>()) { return &MeetInt(Program, *IntType1, NormalType2); }
+    else if (const CIntType* IntType2 = NormalType2.AsNullable<CIntType>()) { return &MeetInt(Program, *IntType2, NormalType1); }
     else if (NormalType1.GetKind() != NormalType2.GetKind())
     {
         return &Program._falseType;
@@ -3534,17 +3566,6 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Named:
             return &MeetNamed(Program, NormalType1.AsChecked<CNamedType>(), NormalType2.AsChecked<CNamedType>());
 
-        case ETypeKind::Int:
-        {
-            const CIntType& IntType1 = NormalType1.AsChecked<CIntType>();
-            const CIntType& IntType2 = NormalType2.AsChecked<CIntType>();
-
-            CIntType::Constraint Min = CMath::Max(IntType1.GetMin(), IntType2.GetMin());
-			CIntType::Constraint Max = CMath::Min(IntType1.GetMax(), IntType2.GetMax());
-
-            return &Program.GetOrCreateConstrainedIntType(Min, Max);
-        }
-
         case ETypeKind::Float:
         {
             const CFloatType& FloatType1 = NormalType1.AsChecked<CFloatType>();
@@ -3572,6 +3593,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             // It shouldn't be possible to reach here for one of the global types; it should be
             // handled by the first Type1==Type2 case.
             ULANG_FALLTHROUGH;
+        case ETypeKind::Int:
         case ETypeKind::Tuple:
         case ETypeKind::Variable:
         default:
@@ -3863,7 +3885,7 @@ bool IsIntDistinct(const CNormalType& Type1, const CIntType& Int2)
             || (Int1->GetMin() < Int2.GetMin() && Int1->GetMax() < Int2.GetMin())
             || (Int2.GetMin() < Int1->GetMin() && Int2.GetMax() < Int1->GetMin());
     }
-    return true;
+    return !Type1.IsA<CRationalType>();
 }
 
 bool IsFloatDistinct(const CNormalType& Type1, const CFloatType& Float2)
