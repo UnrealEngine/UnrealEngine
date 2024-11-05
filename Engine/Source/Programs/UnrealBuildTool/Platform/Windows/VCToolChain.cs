@@ -1701,43 +1701,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override IEnumerable<DirectoryItem> GetEnvironmentBasePaths(CppCompileEnvironment CompileEnvironment)
-		{
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory);
-			if (Target.ProjectFile != null && (!CompileEnvironment.bUseSharedBuildEnvironment || CompileEnvironment.AllIncludePath.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(Target.ProjectFile.Directory);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory);
-			yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.CompilerDir);
-			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.ToolChainDir);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.WindowsSdkDir);
-		}
-
-		protected override IEnumerable<DirectoryItem> GetEnvironmentBasePaths(LinkEnvironment LinkEnvironment)
-		{
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory);
-			if (Target.ProjectFile != null && LinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(Target.ProjectFile.Directory)))
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(Target.ProjectFile.Directory);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory);
-			yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.CompilerDir);
-			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.ToolChainDir);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(EnvVars.WindowsSdkDir);
-		}
-
 		private VCCompileAction CreateBaseCompileAction(CppCompileEnvironment CompileEnvironment)
 		{
 			VCCompileAction BaseCompileAction = new VCCompileAction(EnvVars);
 
-			IEnumerable<DirectoryItem> rootPaths = GetEnvironmentBasePaths(CompileEnvironment);
+			IEnumerable<DirectoryItem> rootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
 
 			// TODO: Revisit this code. We want to use d1trimfile to make outputs machine independent.
 			// but want to make sure we're not causing any frustration for devs (since __FILE__ will show a relative path with lines below)
@@ -2392,7 +2360,7 @@ namespace UnrealBuildTool
 			foreach (FileItem RCFile in InputFiles)
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths.AddRange(GetEnvironmentBasePaths(CompileEnvironment));
+				CompileAction.RootPaths.AddRange(CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 				CompileAction.CommandDescription = "Resource";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = EnvVars.ResourceCompilerPath;
@@ -2604,7 +2572,7 @@ namespace UnrealBuildTool
 			CompileAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
 			CompileAction.bShouldOutputStatusDescription = false;
 			CompileAction.bCanExecuteRemotely = false; // Incompatible with remote distribution
-			CompileAction.RootPaths.AddRange(GetEnvironmentBasePaths(CompileEnvironment));
+			CompileAction.RootPaths.AddRange(CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 			CompileAction.ArtifactMode = ArtifactMode.Enabled;
 		}
 
@@ -2973,7 +2941,7 @@ namespace UnrealBuildTool
 
 			// Create an action that invokes the linker.
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
-			LinkAction.RootPaths.AddRange(GetEnvironmentBasePaths(LinkEnvironment));
+			LinkAction.RootPaths.AddRange(LinkEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 			string ReadableArch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
 			LinkAction.CommandDescription += $"Link [{ReadableArch}]";
 			LinkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
@@ -3378,6 +3346,21 @@ namespace UnrealBuildTool
 		public override string GetExtraLinkFileExtension()
 		{
 			return Target.WindowsPlatform.Compiler.IsClang() ? "dynlist" : "obj";
+		}
+
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		{
+			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
+			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
+			{
+				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
+				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
+			}
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
 		}
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)

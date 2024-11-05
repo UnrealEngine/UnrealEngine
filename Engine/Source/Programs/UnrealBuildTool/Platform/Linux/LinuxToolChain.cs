@@ -1131,7 +1131,7 @@ namespace UnrealBuildTool
 
 			// Create an action that invokes the linker.
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
-			LinkAction.RootPaths.AddRange(GetEnvironmentBasePaths(LinkEnvironment));
+			LinkAction.RootPaths.AddRange(LinkEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 			LinkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 
 			string LinkCommandString;
@@ -1589,7 +1589,7 @@ namespace UnrealBuildTool
 				{
 					// Create the action to relink the library. This actions does not overwrite the source file so it can be executed in parallel
 					Action RelinkAction = Graph.CreateAction(ActionType.Link);
-					RelinkAction.RootPaths.AddRange(GetEnvironmentBasePaths(LinkEnvironment));
+					RelinkAction.RootPaths.AddRange(LinkEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 					RelinkAction.WorkingDirectory = LinkAction.WorkingDirectory;
 					RelinkAction.StatusDescription = LinkAction.StatusDescription;
 					RelinkAction.CommandDescription = "Relink";

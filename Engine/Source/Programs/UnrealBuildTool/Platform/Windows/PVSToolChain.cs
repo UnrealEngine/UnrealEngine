@@ -640,15 +640,13 @@ namespace UnrealBuildTool
 			Lines.Add(String.Format("Using PVS-Studio {0} at {1} with analysis mode {2} ({3})", AnalyzerVersion, AnalyzerFile, (uint)Settings.ModeFlags, Settings.ModeFlags.ToString()));
 		}
 
-		protected override IEnumerable<DirectoryItem> GetEnvironmentBasePaths(CppCompileEnvironment CompileEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory);
-			if (ProjectFile != null && (!CompileEnvironment.bUseSharedBuildEnvironment || CompileEnvironment.AllIncludePath.Any(x => x.IsUnderDirectory(ProjectFile.Directory))))
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(ProjectFile.Directory);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory);
-			yield return DirectoryItem.GetItemByDirectoryReference(AnalyzerFile.Directory);
+			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			InnerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Extra] = AnalyzerFile.Directory;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Extra] = AnalyzerFile.Directory;
 		}
   
 		public override void SetEnvironmentVariables()

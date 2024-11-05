@@ -1082,7 +1082,7 @@ namespace UnrealBuildTool
 
 			// Create an action that invokes the linker.
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
-			LinkAction.RootPaths.AddRange(GetEnvironmentBasePaths(LinkEnvironment));
+			LinkAction.RootPaths.AddRange(LinkEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
 			LinkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 
 			if (LinkEnvironment.bIsBuildingLibrary)

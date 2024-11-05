@@ -2360,6 +2360,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// Project root path should only be added if the module needs it, to prevent violating shared environment actions
+			if (Target.ProjectFile != null && (!Result.bUseSharedBuildEnvironment || Result.AllIncludePath.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
+			{
+				Result.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+			}
+
 			return Result;
 		}
 

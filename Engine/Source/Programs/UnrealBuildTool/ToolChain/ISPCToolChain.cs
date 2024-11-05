@@ -21,9 +21,9 @@ namespace UnrealBuildTool
 		protected bool bMergeModules = false;
 		protected bool bAllowUbaCompression = false;
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target);
+			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 			ProjectFile = Target.ProjectFile;
 			bMergeModules = Target.bMergeModules;
 			bAllowUbaCompression = Target.bAllowUbaCompression;
@@ -359,26 +359,6 @@ namespace UnrealBuildTool
 			return NormalizeCommandLinePath(Item.Location);
 		}
 
-		protected virtual IEnumerable<DirectoryItem> GetEnvironmentBasePaths(CppCompileEnvironment CompileEnvironment)
-		{
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory);
-			if (ProjectFile != null && (!CompileEnvironment.bUseSharedBuildEnvironment || CompileEnvironment.AllIncludePath.Any(x => x.IsUnderDirectory(ProjectFile.Directory))))
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(ProjectFile.Directory);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory);
-		}
-
-		protected virtual IEnumerable<DirectoryItem> GetEnvironmentBasePaths(LinkEnvironment LinkEnvironment)
-		{
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory);
-			if (ProjectFile != null && LinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(ProjectFile.Directory)))
-			{
-				yield return DirectoryItem.GetItemByDirectoryReference(ProjectFile.Directory);
-			}
-			yield return DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory);
-		}
-
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
 			CPPOutput Result = new CPPOutput();
@@ -441,7 +421,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<DirectoryItem> RootPaths = new(GetEnvironmentBasePaths(CompileEnvironment));
+			IEnumerable<DirectoryItem> RootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
 
 			foreach (FileItem ISPCFile in InputFiles)
 			{
@@ -643,7 +623,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<DirectoryItem> RootPaths = new(GetEnvironmentBasePaths(CompileEnvironment));
+			IEnumerable<DirectoryItem> RootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
 
 			foreach (FileItem ISPCFile in InputFiles)
 			{

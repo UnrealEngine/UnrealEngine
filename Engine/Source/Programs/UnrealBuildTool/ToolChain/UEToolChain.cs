@@ -272,8 +272,13 @@ namespace UnrealBuildTool
 			return Executables.SelectMany(x => PostBuild(Target, x, ExecutableLinkEnvironment, Graph)).ToList();
 		}
 
-		public virtual void SetUpGlobalEnvironment(ReadOnlyTargetRules Target)
+		public virtual void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
+
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 		}
 
 		public virtual void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)

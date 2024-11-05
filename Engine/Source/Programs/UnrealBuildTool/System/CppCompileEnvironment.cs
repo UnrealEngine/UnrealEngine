@@ -150,6 +150,24 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Named root folders
+	/// </summary>
+	enum CppRootPathFolder
+	{
+		Engine,
+		Project,
+		Root,
+
+		Compiler,
+		Toolchain,
+		WinSDK,
+
+		PlatformSDK,
+
+		Extra,
+	}
+
+	/// <summary>
 	/// Encapsulates the compilation output of compiling a set of C++ files.
 	/// </summary>
 	class CPPOutput
@@ -215,6 +233,11 @@ namespace UnrealBuildTool
 		/// Cache of source file metadata
 		/// </summary>
 		public readonly SourceFileMetadataCache MetadataCache;
+
+		/// <summary>
+		/// Root paths for this environment. Used for Clang VFS and UBA
+		/// </summary>
+		public readonly SortedDictionary<CppRootPathFolder, DirectoryReference> RootPaths;
 
 		/// <summary>
 		/// Templates for shared precompiled headers
@@ -735,6 +758,7 @@ namespace UnrealBuildTool
 			this.Configuration = Configuration;
 			this.Architectures = Architectures;
 			this.MetadataCache = MetadataCache;
+			RootPaths = new();
 			SharedPCHs = new List<PrecompiledHeaderTemplate>();
 			UserIncludePaths = new HashSet<DirectoryReference>();
 			SystemIncludePaths = new HashSet<DirectoryReference>();
@@ -754,6 +778,7 @@ namespace UnrealBuildTool
 			Configuration = Other.Configuration;
 			Architectures = new(Other.Architectures);
 			MetadataCache = Other.MetadataCache;
+			RootPaths = new(Other.RootPaths, null);
 			SharedPCHs = Other.SharedPCHs;
 			PrecompiledHeaderIncludeFilename = Other.PrecompiledHeaderIncludeFilename;
 			PrecompiledHeaderAction = Other.PrecompiledHeaderAction;

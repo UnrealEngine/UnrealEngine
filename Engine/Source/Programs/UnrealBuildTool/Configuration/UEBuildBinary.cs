@@ -856,6 +856,12 @@ namespace UnrealBuildTool
 						}
 					}
 
+					// Project root path should only be added if the binary needs it, to prevent violating shared environment actions
+					if (Target.ProjectFile != null && BinaryLinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(Target.ProjectFile.Directory)))
+					{
+						BinaryLinkEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+					}
+
 					// Force a reference to initialize module for this binary
 					if (Module.Rules.bRequiresImplementModule ?? true)
 					{
