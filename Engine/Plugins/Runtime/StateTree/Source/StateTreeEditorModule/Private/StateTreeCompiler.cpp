@@ -1076,6 +1076,15 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				BindingsCompiler.AddSourceStruct(Desc);
 			}
 
+			if (CompactTransition.bTransitionEnabled)
+			{
+				CompactState.bHasTickTriggerTransitions |= Transition.Trigger == EStateTreeTransitionTrigger::OnTick;
+				CompactState.bHasEventTriggerTransitions |= Transition.Trigger == EStateTreeTransitionTrigger::OnEvent;
+				CompactState.bHasSucceededTriggerTransitions |= Transition.Trigger == EStateTreeTransitionTrigger::OnStateCompleted;
+				CompactState.bHasSucceededTriggerTransitions |= Transition.Trigger == EStateTreeTransitionTrigger::OnStateSucceeded;
+				CompactState.bHasFailedTriggerTransitions |= Transition.Trigger == EStateTreeTransitionTrigger::OnStateFailed;
+			}
+
 			const int32 ConditionsBegin = Nodes.Num();
 			if (const auto Validation = UE::StateTree::Compiler::IsValidCount16(ConditionsBegin); Validation.DidFail())
 			{
