@@ -53,21 +53,8 @@ public:
     void RemoveSourceSnippet(const TSRef<ISourceSnippet>& Snippet);
     const CSourceProject::SPackage& FindOrAddSourcePackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
 
-    SBuildResults Build(const SBuildParams& Params);
+    SBuildResults Build(const SBuildParams& Params, TSRef<CDiagnostics> Diagnostics);
 
-    using COnBuildStartedEvent = TEvent<>;
-    COnBuildStartedEvent::Registrar& OnBuildStartedEvent()      { return _OnBuildStartedEvent; }
-
-    using COnDiagnosticEvent = TEvent<const TSRef<SGlitch>&>;
-    COnDiagnosticEvent::Registrar& OnBuildDiagnosticEvent()     { return _OnDiagnosticEvent; }
-
-    using COnBuildCompleteEvent = TEvent<>;
-    COnBuildCompleteEvent::Registrar& OnBuildCompleteEvent()    { return _OnBuildCompleteEvent; }
-
-    using COnBuildStatisticEvent = TEvent<SBuildEventInfo>;
-    COnBuildStatisticEvent::Registrar& OnBuildStatisticEvent() { return _OnBuildStatisticEvent; }
-
-    const TSRef<CDiagnostics>& GetDiagnostics() const           { return _BuildDiagnostics; }
     const TSRef<CToolchain>& GetToolchain() const               { return _Toolchain; }
     const SProgramContext& GetProgramContext() const            { return _ProgramContext; }
     const TSRef<CSourceProject>& GetSourceProject() const       { return _SourceProject; }
@@ -100,15 +87,6 @@ private:
     TSRef<CSourceProject> _SourceProject;
     TUPtr<SPackageUsage> _PackageUsage;
     bool bEnablePackageUsage = false;
-
-    TSRef<CDiagnostics> _BuildDiagnostics;
-    CDiagnostics::COnGlitchEvent::SubscriberId _OnGlitchSubscriberId;
-    CDiagnostics::COnBuildStatisticEvent::SubscriberId _OnBuildStatisticSubscriberId;
-
-    COnBuildStartedEvent _OnBuildStartedEvent;
-    COnDiagnosticEvent _OnDiagnosticEvent;
-    COnBuildCompleteEvent _OnBuildCompleteEvent;
-    COnBuildStatisticEvent _OnBuildStatisticEvent;
 };
 
 } // namespace uLang

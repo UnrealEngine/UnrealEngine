@@ -183,9 +183,6 @@ CProgramBuildManager::CProgramBuildManager(const SBuildManagerParams& Params)
     : _Toolchain(CreateToolchain(MakeToolchainParams(Params._ToolchainOverrides)))
     , _ProgramContext(Params._ExistingProgram.IsValid() ? Params._ExistingProgram.AsRef() : MakeNewSemanticProgram())
     , _SourceProject(TSRef<CSourceProject>::New("ProgramBuildManager"))
-    , _BuildDiagnostics(TSRef<CDiagnostics>::New())
-    , _OnGlitchSubscriberId(_BuildDiagnostics->OnGlitchEvent().Subscribe([this](const TSRef<SGlitch>& Diagnostic) { OnBuildDiagnostic(Diagnostic); }))
-    , _OnBuildStatisticSubscriberId(_BuildDiagnostics->OnBuildStatisticEvent().Subscribe([this](const uLang::SBuildEventInfo& EventInfo) { OnBuildStatistic(EventInfo); }))
 {
 }
 
@@ -221,8 +218,6 @@ ELinkerResult CProgramBuildManager::Link(const SBuildContext& BuildContext)
 
 CProgramBuildManager::~CProgramBuildManager()
 {
-    _BuildDiagnostics->OnGlitchEvent().Unsubscribe(_OnGlitchSubscriberId);
-	_BuildDiagnostics->OnBuildStatisticEvent().Unsubscribe(_OnBuildStatisticSubscriberId);
 }
 
 void CProgramBuildManager::SetSourceProject(const TSRef<CSourceProject>& Project)
@@ -255,12 +250,9 @@ void CProgramBuildManager::EnablePackageUsage(bool bEnable)
     bEnablePackageUsage = bEnable;
 }
 
-SBuildResults CProgramBuildManager::Build(const SBuildParams& Params)
+SBuildResults CProgramBuildManager::Build(const SBuildParams& Params, TSRef<CDiagnostics> Diagnostics)
 {
-    _OnBuildStartedEvent.Broadcast();
-
-    _BuildDiagnostics->Reset();
-    SBuildContext BuildContext(_BuildDiagnostics);
+    SBuildContext BuildContext(Diagnostics);
     BuildContext._Params = Params;
     if (bEnablePackageUsage)
     {
@@ -274,19 +266,6 @@ SBuildResults CProgramBuildManager::Build(const SBuildParams& Params)
     SBuildResults Results = _Toolchain->BuildProject(*_SourceProject, BuildContext, _ProgramContext);
 
     _PackageUsage = Move(BuildContext._PackageUsage);
-
-    _OnBuildCompleteEvent.Broadcast();
-
     return Results;
-}
-
-void CProgramBuildManager::OnBuildDiagnostic(const TSRef<SGlitch>& Diagnostic)
-{
-    _OnDiagnosticEvent.Broadcast(Diagnostic);
-}
-
-void CProgramBuildManager::OnBuildStatistic(const SBuildEventInfo& EventInfo)
-{
-    _OnBuildStatisticEvent.Broadcast(EventInfo);
 }
 } // namespace uLang
