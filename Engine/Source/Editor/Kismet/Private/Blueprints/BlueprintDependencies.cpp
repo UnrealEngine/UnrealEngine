@@ -4,6 +4,7 @@
 
 #include "Engine/Blueprint.h"
 #include "HAL/FileManager.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -40,6 +41,7 @@ static FString HashPackage( const UPackage* Package );
 static FString HashFile(const FString& Filename);
 static bool ReadBytesFromFile(const TCHAR* Filename, TArray64<uint8>& OutBytes);
 
+static void NotCacheable(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
 static void ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
 static void GenerateBlueprintDependencies(const UBlueprint* ForBP, FBlueprintDependencies& OutDependencies);
 static bool LoadBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context, FBlueprintDependencies& OutDependencies);
@@ -126,6 +128,13 @@ static bool UE::Private::ReadBytesFromFile(const TCHAR* Filename, TArray64<uint8
 	FileArchive->Serialize(OutBytes.GetData(), TotalSize);
 	return true;
 }
+
+void UE::Private::NotCacheable(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{	
+	Context.LogInvalidated(
+		TEXT("Package is not yet cacheable"));
+}
+UE_COOK_DEPENDENCY_FUNCTION(NotCacheable, UE::Private::NotCacheable);
 
 // BEGIN PAIR VALIDATE/GENERATE
 void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
@@ -244,9 +253,14 @@ void UE::Private::SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintD
 
 UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependencies(const UBlueprint* BP)
 {
-	if(!BP->ParentClass)
+	if(!BP->ParentClass || 
+		!BP->GeneratedClass ||
+		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()) ||
+		!FBlueprintEditorUtils::IsDataOnlyBlueprint(BP) )
 	{
-		return UE::Cook::FCookDependency();
+		// These BPs cannot yet be cached:
+		return UE::Cook::FCookDependency::Function(
+			UE_COOK_DEPENDENCY_FUNCTION_CALL(NotCacheable), FCbFieldIterator());
 	}
 
 	FBlueprintDependencies Deps;

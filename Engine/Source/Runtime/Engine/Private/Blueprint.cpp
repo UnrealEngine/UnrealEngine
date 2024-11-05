@@ -876,26 +876,6 @@ void UBlueprint::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld,
 void UBlueprint::PreSaveCook(FObjectPreSaveContext ObjectSaveContext)
 {
 	using namespace UE::Cook;
-	const UClass* const CurrentGeneratedClass = GeneratedClass;
-	if (!CurrentGeneratedClass)
-	{
-		return; // macro blueprints, blueprints in invalid state
-	}
-	const UClass* const SuperClass = CurrentGeneratedClass->GetSuperClass();
-	if(!SuperClass)
-	{
-		return; // does this ever happen? unlikely
-	}
-
-	// We don't yet support gathering all kinds of dependencies (e.g. called functions, 
-	// read/written properties, delegate signatures, structs, API) but DOBP
-	// only depend on their inherited values so it should be relatively easy to 
-	// record dependencies for them:
-	if (!FBlueprintEditorUtils::IsDataOnlyBlueprint(this))
-	{
-		return;
-	}
-
 	ObjectSaveContext.AddCookBuildDependency(
 		UE::Private::BlueprintDependencies::RecordCookDependencies(this));
 }
