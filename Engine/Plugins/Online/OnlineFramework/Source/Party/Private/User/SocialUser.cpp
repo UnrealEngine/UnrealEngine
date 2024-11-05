@@ -1198,8 +1198,13 @@ void USocialUser::RequestToJoinParty(const FName& JoinMethod)
 {
 	IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 	FPartyInvitationRecipient Recipient(*GetUserId(ESocialSubsystem::Primary));
-	Recipient.PlatformData = JoinMethod.ToString();
-	PartyInterface->RequestToJoinParty(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), IOnlinePartySystem::GetPrimaryPartyTypeId(), Recipient, FOnRequestToJoinPartyComplete::CreateUObject(this, &USocialUser::HandlePartyRequestToJoinSent, JoinMethod));
+	Recipient.PlatformData = GetRequestToJoinMetadata(JoinMethod.ToString());
+	PartyInterface->RequestToJoinParty(*GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary), IOnlinePartySystem::GetPrimaryPartyTypeId(), Recipient, FOnRequestToJoinPartyComplete::CreateUObject(this, &USocialUser::HandlePartyRequestToJoinSent, JoinMethod, Recipient.PlatformData));
+}
+
+FString USocialUser::GetRequestToJoinMetadata(const FString& ExistingMetadata)
+{
+	return ExistingMetadata;
 }
 
 void USocialUser::AcceptRequestToJoinParty() const
@@ -1221,7 +1226,7 @@ void USocialUser::DismissRequestToJoinParty() const
 	}
 }
 
-void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod)
+void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod, FString Metadata)
 {
 	UE_LOG(LogParty, VeryVerbose, TEXT("%s - User [%s] sent a join request to [%s] with result[%s]"), ANSI_TO_TCHAR(__FUNCTION__), *LocalUserId.ToDebugString(), *PartyLeaderId.ToDebugString(), ToString(Result));
 
@@ -1229,6 +1234,13 @@ void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, 
 	{
 		GetOwningToolkit().OnPartyRequestToJoinSent().Broadcast(*this);
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	HandlePartyRequestToJoinSent(LocalUserId, PartyLeaderId, ExpiresAt, Result, JoinMethod);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod)
+{
 }
 
 TSharedPtr<const IOnlinePartyJoinInfo> USocialUser::GetPartyJoinInfo(const FOnlinePartyTypeId& PartyTypeId) const
