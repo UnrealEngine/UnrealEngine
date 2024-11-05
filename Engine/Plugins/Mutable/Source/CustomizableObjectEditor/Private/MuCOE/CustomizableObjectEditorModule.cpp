@@ -687,7 +687,7 @@ const UCustomizableObject* FCustomizableObjectEditorModule::GetRootObject(const 
 }
 
 
-void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO, TSet<UCustomizableObject*> OutRelated) const
+void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO, TSet<UCustomizableObject*>& OutRelated) const
 {
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CO);
 	GetAllObjectsInGraph(RootObject, OutRelated);
