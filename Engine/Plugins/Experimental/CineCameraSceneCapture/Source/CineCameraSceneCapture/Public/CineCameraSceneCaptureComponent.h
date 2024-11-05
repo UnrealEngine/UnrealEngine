@@ -37,6 +37,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture Settings", AdvancedDisplay)
 	bool bFollowSceneCaptureRenderPath;
 
+	/** Override state for per-view user flags accessible in materials via TestPostVolumeUserFlag node. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture Settings", AdvancedDisplay)
+	bool bOverrideUserFlags;
+
+	/** Per-view user flags accessible in materials via TestPostVolumeUserFlag node, allowing per-view overrides of material behavior. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture Settings", AdvancedDisplay, meta = (EditCondition = "bOverrideUserFlags"))
+	int32 UserFlags;
+
 	/** 
 	* Open Color IO Configuration. Used to apply color transforms.
 	*/
