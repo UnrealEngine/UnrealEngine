@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
+#include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/MallocLeakDetection.h"
@@ -2200,4 +2201,144 @@ TEST_CASE("UECore.PropertyBag")
 	{
 		SS->DestroyStruct(Data);
 	});
+}
+
+TEST_CASE("UECore.FAssetDataTagMapSharedView")
+{
+	SECTION("Loose")
+	{
+		FAssetDataTagMap Loose;
+		Loose.Add(FName("cat"), FString("meow"));
+		Loose.Add(FName("dog"), FString("woof"));
+		SECTION("Copy FAssetDataTagMapSharedView from open")
+		{
+			FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMapSharedView View{Original};
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMapSharedView View{Original};
+					AutoRTFM::AbortTransaction();
+				});
+			}
+			REQUIRE(Original.Contains(FName("cat")));
+			REQUIRE(Original.Contains(FName("dog")));
+		}
+		SECTION("Copy FAssetDataTagMapSharedView from closed")
+		{
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{Original};
+					REQUIRE(View.Contains(FName("cat")));
+					REQUIRE(View.Contains(FName("dog")));
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{Original};
+					AutoRTFM::AbortTransaction();
+				});
+			}
+		}
+		SECTION("Move FAssetDataTagMapSharedView from open")
+		{
+			FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMapSharedView View{MoveTemp(Original)};
+					REQUIRE(View.Contains(FName("cat")));
+					REQUIRE(View.Contains(FName("dog")));
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMapSharedView View{MoveTemp(Original)};
+					AutoRTFM::AbortTransaction();
+				});
+				REQUIRE(Original.Contains(FName("cat")));
+				REQUIRE(Original.Contains(FName("dog")));
+			}
+		}
+		SECTION("Move FAssetDataTagMapSharedView from closed")
+		{
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{MoveTemp(Original)};
+					REQUIRE(View.Contains(FName("cat")));
+					REQUIRE(View.Contains(FName("dog")));
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMapSharedView Original{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{MoveTemp(Original)};
+					AutoRTFM::AbortTransaction();
+				});
+			}
+		}
+		SECTION("Move FAssetDataTagMap from open")
+		{
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMapSharedView View{MoveTemp(Loose)};
+					REQUIRE(View.Contains(FName("cat")));
+					REQUIRE(View.Contains(FName("dog")));
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMapSharedView View{MoveTemp(Loose)};
+					AutoRTFM::AbortTransaction();
+				});
+			}
+		}
+		SECTION("Move FAssetDataTagMap from closed")
+		{
+			SECTION("Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					FAssetDataTagMap ClosedLoose{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{MoveTemp(ClosedLoose)};
+					REQUIRE(View.Contains(FName("cat")));
+					REQUIRE(View.Contains(FName("dog")));
+				});
+			}
+			SECTION("Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					FAssetDataTagMap ClosedLoose{MoveTemp(Loose)};
+					FAssetDataTagMapSharedView View{MoveTemp(ClosedLoose)};
+					AutoRTFM::AbortTransaction();
+				});
+			}
+		}
+	}
 }

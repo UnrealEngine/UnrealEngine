@@ -4,6 +4,7 @@
 
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Misc/PackageName.h"
 #include "Misc/Optional.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -1446,11 +1447,29 @@ FAssetDataTagMapSharedView::FAssetDataTagMapSharedView(const FAssetDataTagMapSha
 {
 	if (IsFixed())
 	{
-		FixedTagPrivate::GStores[Fixed.StoreIndex].AddRef();
+		FixedTagPrivate::FStore* Store = &FixedTagPrivate::GStores[Fixed.StoreIndex];
+		UE_AUTORTFM_OPEN
+		{
+			Store->AddRef();
+		};
+		UE_AUTORTFM_ONABORT(Store)
+		{
+			Store->Release();
+		};
 	}
 	else if (IsLoose())
 	{
-		Loose->RefCount.Increment(); //-V614
+		UE_AUTORTFM_OPEN
+		{
+			Loose->RefCount.Increment(); //-V614
+		};
+		UE_AUTORTFM_ONABORT(Loose = this->Loose)
+		{
+			if (Loose->RefCount.Decrement() == 0)
+			{
+				delete Loose;
+			}
+		};
 	}
 }
 
@@ -1463,7 +1482,15 @@ FAssetDataTagMapSharedView::FAssetDataTagMapSharedView(FAssetDataTagMapSharedVie
 FAssetDataTagMapSharedView::FAssetDataTagMapSharedView(FixedTagPrivate::FMapHandle InFixed)
 	: Fixed(InFixed)
 {
-	FixedTagPrivate::GStores[Fixed.StoreIndex].AddRef();
+	FixedTagPrivate::FStore* Store = &FixedTagPrivate::GStores[Fixed.StoreIndex];
+	UE_AUTORTFM_OPEN
+	{
+		Store->AddRef();
+	};
+	UE_AUTORTFM_ONABORT(Store)
+	{
+		Store->Release();
+	};
 }
 
 FAssetDataTagMapSharedView::FAssetDataTagMapSharedView(FAssetDataTagMap&& InLoose)
@@ -1471,7 +1498,10 @@ FAssetDataTagMapSharedView::FAssetDataTagMapSharedView(FAssetDataTagMap&& InLoos
 	if (InLoose.Num())
 	{
 		Loose = new FAssetDataTagMap(MoveTemp(InLoose));
-		Loose->RefCount.Increment();
+		UE_AUTORTFM_OPEN
+		{
+			Loose->RefCount.Increment();
+		};
 	}
 }
 
@@ -1493,14 +1523,21 @@ FAssetDataTagMapSharedView::~FAssetDataTagMapSharedView()
 {
 	if (IsFixed())
 	{
-		FixedTagPrivate::GStores[Fixed.StoreIndex].Release();
+		FixedTagPrivate::FStore* Store = &FixedTagPrivate::GStores[Fixed.StoreIndex];
+		UE_AUTORTFM_ONCOMMIT(Store)
+		{
+			Store->Release();
+		};
 	}
 	else if (IsLoose())
 	{
-		if (Loose->RefCount.Decrement() == 0)
+		UE_AUTORTFM_ONCOMMIT(Loose = this->Loose)
 		{
-			delete Loose;
-		}
+			if (Loose->RefCount.Decrement() == 0)
+			{
+				delete Loose;
+			}
+		};
 	}
 }
 
