@@ -978,9 +978,14 @@ namespace mu
 
 				SurfaceReferenceLayouts[LayoutIndex] = MeshResults.GeneratedLayouts[LayoutIndex];
 
-				if (SharedMeshResults)
+				bool bSharedHasThisLayout = SharedMeshResults 
+					&& 
+					SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex)
+					&&
+					SharedMeshResults->LayoutOps[LayoutIndex];
+
+				if (bSharedHasThisLayout)
 				{
-					check(SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex));
 					SurfaceLayoutOps[LayoutIndex] = SharedMeshResults->LayoutOps[LayoutIndex];
 				}
 				else

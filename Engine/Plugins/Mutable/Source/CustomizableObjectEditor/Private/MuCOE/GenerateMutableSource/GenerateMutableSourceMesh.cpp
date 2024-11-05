@@ -375,7 +375,7 @@ bool IsSkeletalMeshCompatibleWithRefSkeleton(FMutableComponentInfo& ComponentInf
 			// Different skeletons can't be used if they are incompatible with the reference skeleton.
 			OutErrorMessage = FString::Printf(
 				TEXT("The SkeletalMesh [%s] with Skeleton [%s] is incompatible with the reference mesh [%s] which has [%s]. "
-					"Bone [%s] has a differnt parent on the Skeleton from the reference mesh."),
+					"Bone [%s] has a different parent on the Skeleton from the reference mesh."),
 				*InSkeletalMesh->GetName(), *Skeleton->GetName(),
 				*ComponentInfo.RefSkeletalMesh->GetName(), *ComponentInfo.RefSkeleton->GetName(),
 				*Bone.ExportName);

@@ -676,7 +676,10 @@ void FCustomizableObjectInstanceEditor::OnCustomizableObjectStatusChanged(FCusto
 	{
 		if (CurrentState == FCustomizableObjectStatusTypes::EState::ModelLoaded)
 		{
-			Viewport->CreatePreviewActor(CustomizableObjectInstance);
+			if (Viewport)
+			{
+				Viewport->CreatePreviewActor(CustomizableObjectInstance);
+			}
 			CustomizableObjectInstance->UpdateSkeletalMeshAsync(true, true);
 		}
 		else if (CurrentState == FCustomizableObjectStatusTypes::EState::NoModel)
