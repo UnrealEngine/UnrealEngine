@@ -47,6 +47,7 @@
 #include "MaterialEditorActions.h"
 #include "MaterialGraphNode_Knot.h"
 #include "RenderUtils.h"
+#include "MaterialEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "MaterialGraphSchema"
 
@@ -1239,85 +1240,20 @@ void UMaterialGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& 
 
 #if WITH_EDITORONLY_DATA
 //////////////////////////////////////////////////////////////////////////
-/** CVars for tweaking how the material editor context menu search picks the best match */
-namespace MaterialEditorContextMenuConsoleVariables
-{
-	/** How much weight the node's title has */
-	static float NodeTitleWeight = 20.0f;
-	static FAutoConsoleVariableRef CVarNodeTitleWeight(
-		TEXT("r.MaterialEditor.ContextMenu.NodeTitleWeight"), NodeTitleWeight,
-		TEXT("The amount of weight placed on the search items title"),
-		ECVF_Default);
-
-	/** Weight used to prefer keywords of actions  */
-	static float KeywordWeight = 30.0f;
-	static FAutoConsoleVariableRef CVarKeywordWeight(
-		TEXT("r.MaterialEditor.ContextMenu.KeywordWeight"), KeywordWeight,
-		TEXT("The amount of weight placed on search items keyword"),
-		ECVF_Default);
-
-	/** Weight that a match to a description search has */
-	static float DescriptionWeight = 4.0f;
-	static FAutoConsoleVariableRef CVarDescriptionWeight(
-		TEXT("r.MaterialEditor.ContextMenu.DescriptionWeight"), DescriptionWeight,
-		TEXT("The amount of weight placed on description that match what the user has typed in"),
-		ECVF_Default);
-
-	/** Weight that a match to a category search has */
-	static float CategoryWeight = 4.0f;
-	static FAutoConsoleVariableRef CVarCategoryWeight(
-		TEXT("r.MaterialEditor.ContextMenu.CategoryWeight"), CategoryWeight,
-		TEXT("The amount of weight placed on categories that match what the user has typed in"),
-		ECVF_Default);
-
-	/** The multiplier given if there is an exact localized match to the search term */
-	static float WholeMatchLocalizedWeightMultiplier = 0.5f;
-	static FAutoConsoleVariableRef CVarWholeMatchLocalizedWeightMultiplier(
-		TEXT("r.MaterialEditor.ContextMenu.WholeMatchLocalizedWeightMultiplier"), WholeMatchLocalizedWeightMultiplier,
-		TEXT("The multiplier given if there is an exact localized match to the search term"),
-		ECVF_Default);
-
-	/** The multiplier given if there is an exact match to the search term */
-	static float WholeMatchWeightMultiplier = 0.5f;
-	static FAutoConsoleVariableRef CVarWholeMatchWeightMultiplier(
-		TEXT("r.MaterialEditor.ContextMenu.WholeMatchWeightMultiplier"), WholeMatchWeightMultiplier,
-		TEXT("The multiplier given if there is an exact match to the search term"),
-		ECVF_Default);
-
-	/** The multiplier given if the keyword starts with a term the user typed in */
-	static float StartsWithBonusWeightMultiplier = 4.0f;
-	static FAutoConsoleVariableRef CVarStartsWithBonusWeightMultiplier(
-		TEXT("r.MaterialEditor.ContextMenu.StartsWithBonusWeightMultiplier"), StartsWithBonusWeightMultiplier,
-		TEXT("The multiplier given if the keyword starts with a term the user typed in"),
-		ECVF_Default);
-
-	/** Increasing this will prefer whole percentage matches when comparing the keyword to what the user has typed in */
-	static float PercentageMatchWeightMultiplier = 1.0f;
-	static FAutoConsoleVariableRef CVarPercentageMatchWeightMultiplier(
-		TEXT("r.MaterialEditor.ContextMenu.PercentageMatchWeightMultiplier"), PercentageMatchWeightMultiplier,
-		TEXT("A multiplier for how much weight to give something based on the percentage match it is"),
-		ECVF_Default);
-
-	/** Increasing this weight will give a bonus to shorter matching words */
-	static float ShorterMatchWeight = 10.0f;
-	static FAutoConsoleVariableRef CVarShorterWeight(
-		TEXT("r.MaterialEditor.ContextMenu.ShorterMatchWeight"), ShorterMatchWeight,
-		TEXT("Increasing this weight will make shorter words preferred"),
-		ECVF_Default);
-}
 
 FGraphSchemaSearchWeightModifiers UMaterialGraphSchema::GetSearchWeightModifiers() const
 {
+	const UMaterialEditorSettings* MaterialSettings = GetDefault<UMaterialEditorSettings>();
 	FGraphSchemaSearchWeightModifiers Modifiers;
-	Modifiers.NodeTitleWeight = MaterialEditorContextMenuConsoleVariables::NodeTitleWeight;
-	Modifiers.KeywordWeight = MaterialEditorContextMenuConsoleVariables::KeywordWeight;
-	Modifiers.DescriptionWeight = MaterialEditorContextMenuConsoleVariables::DescriptionWeight;
-	Modifiers.CategoryWeight = MaterialEditorContextMenuConsoleVariables::DescriptionWeight;
-	Modifiers.WholeMatchLocalizedWeightMultiplier = MaterialEditorContextMenuConsoleVariables::WholeMatchLocalizedWeightMultiplier;
-	Modifiers.WholeMatchWeightMultiplier = MaterialEditorContextMenuConsoleVariables::WholeMatchWeightMultiplier;
-	Modifiers.StartsWithBonusWeightMultiplier = MaterialEditorContextMenuConsoleVariables::StartsWithBonusWeightMultiplier;
-	Modifiers.PercentageMatchWeightMultiplier = MaterialEditorContextMenuConsoleVariables::PercentageMatchWeightMultiplier;
-	Modifiers.ShorterMatchWeight = MaterialEditorContextMenuConsoleVariables::ShorterMatchWeight;
+	Modifiers.NodeTitleWeight = MaterialSettings->ContextMenuNodeTitleWeight;
+	Modifiers.KeywordWeight = MaterialSettings->ContextMenuKeywordWeight;
+	Modifiers.DescriptionWeight = MaterialSettings->ContextMenuDescriptionWeight;
+	Modifiers.CategoryWeight = MaterialSettings->ContextMenuDescriptionWeight;
+	Modifiers.WholeMatchLocalizedWeightMultiplier = MaterialSettings->ContextMenuWholeMatchLocalizedWeightMultiplier;
+	Modifiers.WholeMatchWeightMultiplier = MaterialSettings->ContextMenuWholeMatchWeightMultiplier;
+	Modifiers.StartsWithBonusWeightMultiplier = MaterialSettings->ContextMenuStartsWithBonusWeightMultiplier;
+	Modifiers.PercentageMatchWeightMultiplier = MaterialSettings->ContextMenuPercentageMatchWeightMultiplier;
+	Modifiers.ShorterMatchWeight = MaterialSettings->ContextMenuShorterMatchWeight;
 	return Modifiers;
 }
 
@@ -1333,6 +1269,8 @@ float UMaterialGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& 
 	FGraphSchemaSearchWeightModifiers WeightModifiers = GetSearchWeightModifiers();
 	int32 NonLocalizedFirstIndex = CollectSearchTextWeightInfo(InCurrentAction, WeightModifiers, WeightedArrayList, &DebugInfo);
 
+	const UMaterialEditorSettings* MaterialSettings = GetDefault<UMaterialEditorSettings>();
+
 	// Now iterate through all the filter terms and calculate a 'weight' using the values and multipliers
 	for (int32 FilterIndex = 0; FilterIndex < InFilterTerms.Num(); ++FilterIndex)
 	{
@@ -1345,7 +1283,7 @@ float UMaterialGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& 
 			const TArray<FString>& WordArray = *WeightedArrayList[iFindCount].Array;
 			float ArrayWeight = WeightedArrayList[iFindCount].WeightModifier;
 			int32 WholeMatchCount = 0;
-			float WholeMatchMultiplier = (iFindCount < NonLocalizedFirstIndex) ? MaterialEditorContextMenuConsoleVariables::WholeMatchLocalizedWeightMultiplier : MaterialEditorContextMenuConsoleVariables::WholeMatchWeightMultiplier;
+			float WholeMatchMultiplier = (iFindCount < NonLocalizedFirstIndex) ? MaterialSettings->ContextMenuWholeMatchLocalizedWeightMultiplier : MaterialSettings->ContextMenuWholeMatchWeightMultiplier;
 
 			// Count of how many words in this array contain a search term that the user has typed in
 			int32 WordMatchCount = 0;
@@ -1365,7 +1303,7 @@ float UMaterialGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& 
 					// If the word starts with the search term, give it extra boost of weight
 					if (WordArray[iEachWord].StartsWith(EachTermSanitized, ESearchCase::CaseSensitive) || WordArray[iEachWord].StartsWith(EachTerm, ESearchCase::CaseSensitive))
 					{
-						WeightPerWord += ArrayWeight * MaterialEditorContextMenuConsoleVariables::StartsWithBonusWeightMultiplier;
+						WeightPerWord += ArrayWeight * MaterialSettings->ContextMenuStartsWithBonusWeightMultiplier;
 					}
 				}
 
@@ -1381,14 +1319,14 @@ float UMaterialGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& 
 			{
 				// Higher number of matching words contributes to higher weight
 				float PercentMatch = (float)WordMatchCount / (float)WordArray.Num();
-				float PercentMatchWeight = (WeightPerList * PercentMatch * MaterialEditorContextMenuConsoleVariables::PercentageMatchWeightMultiplier);
+				float PercentMatchWeight = (WeightPerList * PercentMatch * MaterialSettings->ContextMenuPercentageMatchWeightMultiplier);
 				WeightPerList += PercentMatchWeight;
 				DebugInfo.PercentMatchWeight += PercentMatchWeight;
 				DebugInfo.PercentMatch += PercentMatch;
 
 				// The shorter the best matched word, the larger bonus it gets
 				float ShorterMatchFactor = (float)EachTerm.Len() / (float)BestMatchCharLength;
-				float ShorterMatchWeight = ShorterMatchFactor * MaterialEditorContextMenuConsoleVariables::ShorterMatchWeight;
+				float ShorterMatchWeight = ShorterMatchFactor * MaterialSettings->ContextMenuShorterMatchWeight;
 				WeightPerList += ShorterMatchWeight;
 				DebugInfo.ShorterMatchWeight += ShorterMatchWeight;
 			}

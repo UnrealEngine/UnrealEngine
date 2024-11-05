@@ -53,6 +53,7 @@
 #include "MaterialCachedData.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Algo/ForEach.h"
+#include "MaterialEditorSettings.h"
 
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
@@ -195,12 +196,7 @@ static TAutoConsoleVariable<int32> CVarMaterialEdMaxDerivedMaterialInstances(
 	TEXT("r.MaterialEditor.MaxDerivedMaterialInstances"),
 	-1,
 	TEXT("Limits amount of derived material instance shown in platform stats. Use negative number to disable the limit. Material editor must be re-opened if changed at runtime."));
-
-TAutoConsoleVariable<bool> CVarMaterialEdAllowIgnoringCompilationErrors(
-	TEXT("r.MaterialEditor.AllowIgnoringCompilationErrors"),
-	true,
-	TEXT("Allow ignoring compilation errors of platform shaders and derived materials."));
-
+ 
 static void InvalidateSubstrateConversionVersion(UMaterial* Material)
 {
 	// The material has been updated, invalid the AutoConversion version
@@ -607,7 +603,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 	GEditor->RegisterForUndo(this);
 
-	MaterialStatsManager = FMaterialStatsUtils::CreateMaterialStats(this, true, CVarMaterialEdAllowIgnoringCompilationErrors.GetValueOnGameThread());
+	MaterialStatsManager = FMaterialStatsUtils::CreateMaterialStats(this, true, GetDefault<UMaterialEditorSettings>()->bAllowIgnoringCompilationErrors);
 	MaterialStatsManager->SetMaterialsDisplayNames({OriginalMaterial->GetName()});
 	MaterialStatsManager->GetOldStatsListing()->OnMessageTokenClicked().AddSP(this, &FMaterialEditor::OnMessageLogLinkActivated);
 

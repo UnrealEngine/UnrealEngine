@@ -105,6 +105,49 @@ class MATERIALEDITOR_API UMaterialEditorSettings : public UObject
 	GENERATED_BODY()
 
 public:
+	
+	/**
+	Allow ignoring compilation errors of platform shaders and derived materials.
+	*/
+	UPROPERTY(config, EditAnywhere, Category = "Editor Defaults", meta = (DisplayName = "Allow Ignoring Compilation Errors"))
+	bool bAllowIgnoringCompilationErrors = true;
+
+	/** The amount of weight placed on the search items title". */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Node Title Weight"))
+	float ContextMenuNodeTitleWeight = 20.0f;
+
+	/** The amount of weight placed on search items keyword. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Keyword Weight"))
+	float ContextMenuKeywordWeight = 30.0f;
+
+	/**  amount of weight placed on description that match what the user has typed in. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Menu description Weight"))
+	float ContextMenuDescriptionWeight = 4.0f;
+
+	/** The amount of weight placed on categories that match what the user has typed. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Category Weight"))
+	float ContextMenuCategoryWeight = 4.0f;
+
+	/** The multiplier given if there is an exact localized match to the search. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Whole Match Localized Weight Multiplier"))
+	float ContextMenuWholeMatchLocalizedWeightMultiplier = 0.5f;
+
+	/** The multiplier given if there is an exact match to the search term. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Whole Match Weight Multiplier"))
+	float ContextMenuWholeMatchWeightMultiplier = 0.5f;
+
+	/** The multiplier given if the keyword starts with a term the user typed in. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Starts With Bonus Weight Multiplier"))
+	float ContextMenuStartsWithBonusWeightMultiplier = 4.0f;
+
+	/** A multiplier for how much weight to give something based on the percentage match it is. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Percentage Match Weight Multiplier"))
+	float ContextMenuPercentageMatchWeightMultiplier = 1.0f;
+
+	/** Increasing this weight will make shorter words preferred. */
+	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Shorter Match Weight"))
+	float ContextMenuShorterMatchWeight = 10.0f;
+
 	/**
 	Offline shader compiler to use.
 	Mali Offline Compiler: Official website address: https://developer.arm.com/products/software-development-tools/graphics-development-tools/mali-offline-compiler/downloads
@@ -139,6 +182,7 @@ public:
 	*/
 	UPROPERTY(config, EditAnywhere, Category = "Offline Shader Compilers", meta = (DisplayName = "Dump All Stats To Compiler Stats Files", EditCondition = "OfflineCompiler == EOfflineShaderCompiler::Adreno"))
 	bool bDumpAll;
+
 protected:
 	// The width (in pixels) of the preview viewport when a material editor is first opened
 	UPROPERTY(config, EditAnywhere, meta=(ClampMin=1, ClampMax=4096), Category="User Interface Domain")
