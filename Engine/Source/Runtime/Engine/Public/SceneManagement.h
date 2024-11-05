@@ -29,7 +29,6 @@
 #include "SceneUtils.h"
 #include "LightmapUniformShaderParameters.h"
 #include "DynamicBufferAllocator.h"
-#include "Rendering/SkyAtmosphereCommonData.h"
 #include "Math/SHMath.h"
 #include "GlobalRenderResources.h"
 
@@ -1966,6 +1965,7 @@ extern ENGINE_API void InitializeSharedSamplerStates();
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "MeshPaintVisualize.h"
+#include "Rendering/SkyAtmosphereCommonData.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneProxies/WindSourceSceneProxy.h"

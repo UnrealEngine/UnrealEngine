@@ -4,6 +4,7 @@
 
 #include "Engine/TextureLightProfile.h"
 #include "LightmapRayTracing.h"
+#include "Rendering/SkyAtmosphereCommonData.h"
 #include "Scene.h"
 #include "RenderGraphBuilder.h"
 #include "ReflectionEnvironment.h"
