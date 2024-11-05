@@ -242,20 +242,6 @@ void RenderExistenceMaskWithLiveShading(
 	FRDGTextureRef& ExistenceMaskTexture
 )
 {
-	if (!HeterogeneousVolumes::UseExistenceMask())
-	{
-		FRDGTextureDesc ExistenceTextureDesc = FRDGTextureDesc::Create3D(
-			FIntVector(1),
-			PF_R8,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling
-		);
-
-		ExistenceMaskTexture = GraphBuilder.CreateTexture(ExistenceTextureDesc, TEXT("HeterogeneousVolumes.ExistenceMaskTexture"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ExistenceMaskTexture), 1.0f);
-		return;
-	}
-
 	FRDGTextureDesc ExistenceTextureDesc = FRDGTextureDesc::Create3D(
 		ExistenceTextureResolution,
 		PF_R8,
@@ -398,12 +384,6 @@ void DilateExistenceMask(
 	FRDGTextureRef& DilatedExistenceTexture
 )
 {
-	if (!HeterogeneousVolumes::UseExistenceMask())
-	{
-		DilatedExistenceTexture = ExistenceTexture;
-		return;
-	}
-
 	FRDGTextureDesc ExistenceTextureDesc = FRDGTextureDesc::Create3D(
 		ExistenceTextureResolution,
 		PF_R8,
@@ -763,33 +743,35 @@ void RenderAmbientOcclusionWithLiveShading(
 	FIntVector AmbientOcclusionTextureResolution = HeterogeneousVolumes::GetAmbientOcclusionResolution(HeterogeneousVolumeInterface, LODValue);
 
 	// Build existence mask
-	FRDGTextureRef ExistenceMaskTexture;
-	RenderExistenceMaskWithLiveShading(
-		GraphBuilder,
-		// Scene
-		Scene,
-		View,
-		SceneTextures,
-		// Object
-		HeterogeneousVolumeInterface,
-		DefaultMaterialRenderProxy,
-		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
-		// Mask
-		AmbientOcclusionTextureResolution,
-		ExistenceMaskTexture
-	);
+	FRDGTextureRef DilatedExistenceMaskTexture = FRDGSystemTextures::Get(GraphBuilder).VolumetricBlack;
+	if (HeterogeneousVolumes::UseExistenceMask())
+	{
+		FRDGTextureRef ExistenceMaskTexture;
+		RenderExistenceMaskWithLiveShading(
+			GraphBuilder,
+			// Scene
+			Scene,
+			View,
+			SceneTextures,
+			// Object
+			HeterogeneousVolumeInterface,
+			DefaultMaterialRenderProxy,
+			PersistentPrimitiveIndex,
+			LocalBoxSphereBounds,
+			// Mask
+			AmbientOcclusionTextureResolution,
+			ExistenceMaskTexture
+		);
 
-	// Dilate by a pixel
-	FRDGTextureRef DilatedExistenceMaskTexture;
-	DilateExistenceMask(
-		GraphBuilder,
-		Scene,
-		View,
-		ExistenceMaskTexture,
-		AmbientOcclusionTextureResolution,
-		DilatedExistenceMaskTexture
-	);
+		DilateExistenceMask(
+			GraphBuilder,
+			Scene,
+			View,
+			ExistenceMaskTexture,
+			AmbientOcclusionTextureResolution,
+			DilatedExistenceMaskTexture
+		);
+	}
 
 	// Calculate ambient occlusion
 	FRDGTextureRef AmbientOcclusionTextureAsFixedPoint;

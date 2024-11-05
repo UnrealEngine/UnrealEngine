@@ -675,35 +675,38 @@ static void RenderLightingCacheWithLiveShading(
 	HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolumeInterface);
 	FIntVector LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolumeInterface, LODValue);
 
-	FRDGTextureRef ExistenceMaskTexture = nullptr;
-	RenderExistenceMaskWithLiveShading(
-		GraphBuilder,
-		// Scene data
-		Scene,
-		View,
-		SceneTextures,
-		// Object data
-		HeterogeneousVolumeInterface,
-		DefaultMaterialRenderProxy,
-		PersistentPrimitiveIndex,
-		LocalBoxSphereBounds,
-		LightingCacheResolution,
-		// Output
-		ExistenceMaskTexture
-	);
+	FRDGTextureRef DilatedExistenceTexture = FRDGSystemTextures::Get(GraphBuilder).VolumetricBlack;
+	if (HeterogeneousVolumes::UseExistenceMask())
+	{
+		FRDGTextureRef ExistenceMaskTexture;
+		RenderExistenceMaskWithLiveShading(
+			GraphBuilder,
+			// Scene data
+			Scene,
+			View,
+			SceneTextures,
+			// Object data
+			HeterogeneousVolumeInterface,
+			DefaultMaterialRenderProxy,
+			PersistentPrimitiveIndex,
+			LocalBoxSphereBounds,
+			LightingCacheResolution,
+			// Output
+			ExistenceMaskTexture
+		);
 
-	FRDGTextureRef DilatedExistenceTexture;
-	DilateExistenceMask(
-		GraphBuilder,
-		// Scene data
-		Scene,
-		View,
-		// Existence texture data
-		ExistenceMaskTexture,
-		LightingCacheResolution,
-		// Output
-		DilatedExistenceTexture
-	);
+		DilateExistenceMask(
+			GraphBuilder,
+			// Scene data
+			Scene,
+			View,
+			// Existence texture data
+			ExistenceMaskTexture,
+			LightingCacheResolution,
+			// Output
+			DilatedExistenceTexture
+		);
+	}
 
 	FMatrix InstanceToLocal = HeterogeneousVolumeInterface->GetInstanceToLocal();
 	FMatrix LocalToWorld = HeterogeneousVolumeInterface->GetLocalToWorld();
