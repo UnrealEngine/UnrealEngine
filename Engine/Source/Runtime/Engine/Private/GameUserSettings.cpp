@@ -835,7 +835,7 @@ void UGameUserSettings::ReloadWindowPositions()
 	FProperty* WindowPositionsProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGameUserSettings, WindowPositions));
 	if (WindowPositionsProperty != nullptr)
 	{
-		LoadConfigIni(true);
+		LoadConfigIni(false);
 		ReloadConfig(GetClass(), *GGameUserSettingsIni, UE::LCPF_None, WindowPositionsProperty);
 	}
 }
