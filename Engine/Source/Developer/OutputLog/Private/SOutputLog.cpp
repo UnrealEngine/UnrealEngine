@@ -547,7 +547,7 @@ FReply SConsoleInputBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKe
 
 void SConsoleInputBox::SetSuggestions(TArray<FConsoleSuggestion>& Elements, FText Highlight)
 {
-	FString SelectionText;
+	TOptional<FString> SelectionText;
 	if (Suggestions.HasSelectedSuggestion())
 	{
 		SelectionText = Suggestions.GetSelectedSuggestion()->Name;
@@ -560,7 +560,7 @@ void SConsoleInputBox::SetSuggestions(TArray<FConsoleSuggestion>& Elements, FTex
 	{
 		Suggestions.SuggestionsList.Add(MakeShared<FConsoleSuggestion>(Elements[i]));
 
-		if (Elements[i].Name == SelectionText)
+		if (SelectionText.IsSet() && Elements[i].Name == SelectionText.GetValue())
 		{
 			Suggestions.SelectedSuggestion = i;
 		}
@@ -2511,3 +2511,5 @@ void FOutputLogFilter::ClearSelectedLogCategories()
 	SelectedLogCategories.Reset();
 }
 #undef LOCTEXT_NAMESPACE
+
+#pragma optimize("", on)
