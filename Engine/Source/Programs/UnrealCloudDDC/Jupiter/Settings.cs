@@ -197,7 +197,7 @@ namespace Jupiter
 		public Dictionary<string, string> StoragePoolBucketOverride { get; set; } = new Dictionary<string, string>();
 
 		public bool? UseArnRegion { get; set; } = null;
-		public bool UseMultiPartUpload { get; set; } = false;
+		public bool UseMultiPartUpload { get; set; } = true;
 		public bool UseMultiPartDownload { get; set; } = false;
 
 		/// <summary>
