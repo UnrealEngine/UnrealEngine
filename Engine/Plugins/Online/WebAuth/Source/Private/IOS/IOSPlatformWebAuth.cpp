@@ -32,11 +32,8 @@
 static NSMutableDictionary* NewSearchDictionary(NSString *EnvironmentName);
 static PresentationContext* PresentationContextProvider = nullptr;
 
-// Returns true if the request is made
 bool FIOSWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &SchemeStr, const FWebAuthSessionCompleteDelegate& Delegate)
 {
-	bool bSessionInProgress = false;
-
 	FTCHARToUTF8 TCUrlStr(*UrlStr);
 	NSString *NSUrlStr = [NSString stringWithUTF8String:TCUrlStr.Get()];
 	NSURL *Url = [NSURL URLWithString:NSUrlStr];
@@ -46,55 +43,67 @@ bool FIOSWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &Schem
 
 	NSLog(@"AuthSessionWithURL Url=[%@], CallbackUrlScheme=[%@]", NSUrlStr, Scheme);
 
-    bSessionInProgress = true;
     AuthSessionCompleteDelegate = Delegate;
 	FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
 
-	ASWebAuthenticationSession* SavedAuthSession = [[ASWebAuthenticationSession alloc] initWithURL:Url callbackURLScheme:Scheme completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
-    {
-		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	dispatch_async(dispatch_get_main_queue(), ^ {
+		ASWebAuthenticationSession* SavedAuthSession = [[ASWebAuthenticationSession alloc] initWithURL:Url callbackURLScheme: Scheme completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
 		{
-			FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
-			// Response received
-			if (callbackURL != nil)
-			{
-				const char *StrCallbackURL = [callbackURL.absoluteString UTF8String];
-				AuthSessionCompleteDelegate.ExecuteIfBound(UTF8_TO_TCHAR(StrCallbackURL), true);
-			}
-			// Empty response
-			else
-			{
-				AuthSessionCompleteDelegate.ExecuteIfBound(FString(), false);
-			}
-			AuthSessionCompleteDelegate = nullptr;
-			return true;
-		}];
-    }];
-
-    check(PresentationContextProvider);
-    SavedAuthSession.presentationContextProvider = PresentationContextProvider;
-
-	OpenUrlHandle = FIOSCoreDelegates::OnOpenURL.AddLambda([this, SchemeStr, SavedAuthSession](UIApplication* application, NSURL* url, NSString* sourceApplication, id annotation)
-	{
-		if (FString(url.scheme) == SchemeStr)
-		{
-			[SavedAuthSession cancel];
-
 			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
-			{
+			 {
 				FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
-				const char* StrCallbackURL = [url.absoluteString UTF8String];
-				AuthSessionCompleteDelegate.ExecuteIfBound(UTF8_TO_TCHAR(StrCallbackURL), true);
+				// Response received
+				if (callbackURL != nil)
+				{
+					const char *StrCallbackURL = [callbackURL.absoluteString UTF8String];
+					AuthSessionCompleteDelegate.ExecuteIfBound(UTF8_TO_TCHAR(StrCallbackURL), true);
+				}
+				// Empty response
+				else
+				{
+					AuthSessionCompleteDelegate.ExecuteIfBound(FString(), false);
+				}
 				AuthSessionCompleteDelegate = nullptr;
 				return true;
 			}];
-		}
+		}];
+		
+		check(PresentationContextProvider);
+		SavedAuthSession.presentationContextProvider = PresentationContextProvider;
+		
+		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+		{
+			OpenUrlHandle = FIOSCoreDelegates::OnOpenURL.AddLambda([this, AppScheme = FString(Scheme), SavedAuthSession](UIApplication* application, NSURL* url, NSString* sourceApplication, id annotation)
+			{
+				if (FString(url.scheme) == AppScheme)
+				{
+					// FORT-809099 : Retain and after calling cancel release SavedAuthSession. This is to avoid a bug in [ASWebAuthenticationSession cancel]
+					// SavedAuthSession will be deallocated inside of cancel because documentation says we should not keep any strong reference to it.
+					// That makes the inner SFAuthenticationSession instance ASWebAuthenticationSession uses to be captured in a deallocated state deep inside the API
+					// When that zombie instance is attempted to be released when the browser UI has transitioned out it may potentially crash.
+					[SavedAuthSession retain];
+					[SavedAuthSession cancel];
+					[SavedAuthSession release];
+					
+					[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+					 {
+						FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
+						const char* StrCallbackURL = [url.absoluteString UTF8String];
+						AuthSessionCompleteDelegate.ExecuteIfBound(UTF8_TO_TCHAR(StrCallbackURL), true);
+						AuthSessionCompleteDelegate = nullptr;
+						return true;
+					}];
+				}
+			});
+			dispatch_async(dispatch_get_main_queue(), ^ {
+				[SavedAuthSession start];
+				[SavedAuthSession release];
+			});
+			return true;
+		}];
 	});
 
-	[SavedAuthSession start];
-    [SavedAuthSession release];
-
-	return bSessionInProgress;
+	return true;
 }
 
 NSMutableDictionary* NewSearchDictionary(NSString *EnvironmentName)
