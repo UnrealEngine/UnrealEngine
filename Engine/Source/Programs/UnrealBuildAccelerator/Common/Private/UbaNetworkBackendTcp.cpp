@@ -707,6 +707,19 @@ namespace uba
 		return true;
 	}
 
+	void NetworkBackendTcp::DeleteConnection(void* connection)
+	{
+		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		for (auto it=m_connections.begin();it!=m_connections.end(); ++it)
+		{
+			Connection& c = *it;
+			if (&c != connection)
+				continue;
+			it = m_connections.erase(it);
+			break;
+		}
+	}
+
 	void NetworkBackendTcp::GetTotalSendAndRecv(u64& outSend, u64& outRecv)
 	{
 		outSend = m_totalSend;

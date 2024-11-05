@@ -291,6 +291,8 @@ namespace uba
 
 		{
 			SCOPED_WRITE_LOCK(m_connectionsLock, lock2);
+			for (auto& c : m_connections)
+				c.backend->DeleteConnection(c.backendConnection);
 			m_connections.clear();
 			m_connectionsIt = m_connections.end();
 		}

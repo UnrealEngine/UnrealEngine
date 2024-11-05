@@ -152,6 +152,11 @@ namespace uba
 		return false;
 	}
 
+	void NetworkBackendMemory::DeleteConnection(void* connection)
+	{
+		//delete m_connection;
+	}
+
 	void NetworkBackendMemory::GetTotalSendAndRecv(u64& outSend, u64& outRecv)
 	{
 		outSend = 0;

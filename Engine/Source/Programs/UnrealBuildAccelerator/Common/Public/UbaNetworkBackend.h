@@ -62,6 +62,9 @@ namespace uba
 		virtual bool Connect(Logger& logger, const tchar* ip, const ConnectedFunc& connectedFunc, u16 port = DefaultPort, bool* timedOut = nullptr) = 0;
 		virtual bool Connect(Logger& logger, const sockaddr& remoteSocketAddr, const ConnectedFunc& connectedFunc, bool* timedOut = nullptr, const tchar* nameHint = nullptr) = 0;
 
+		// Remove connection (user guarantee connection is not referenced anywhere)
+		virtual void DeleteConnection(void* connection) = 0;
+
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) = 0;
 	};
 
