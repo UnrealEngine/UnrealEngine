@@ -254,6 +254,19 @@ void UMVVMWidgetBlueprintExtension_View::HandleBeginCompilation(FWidgetBlueprint
 
 	for (const FMVVMBlueprintViewModelContext& AvailableViewModel : BlueprintView->GetViewModels())
 	{
+#if WITH_EDITORONLY_DATA
+		UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprint();
+		UClass* ViewModelClass = AvailableViewModel.GetViewModelClass();
+		if (WidgetBlueprint && ViewModelClass)
+		{
+			if (UBlueprint* ViewModelBP = Cast<UBlueprint>(ViewModelClass->ClassGeneratedBy))
+			{
+				ViewModelBP->CachedDependents.Add(WidgetBlueprint);
+				WidgetBlueprint->CachedDependencies.Add(ViewModelBP);
+			}
+		}
+#endif // WITH_EDITORONLY_DATA
+		
 		if (AvailableViewModel.InstancedViewModel)
 		{
 			AvailableViewModel.InstancedViewModel->GenerateClass(false);
