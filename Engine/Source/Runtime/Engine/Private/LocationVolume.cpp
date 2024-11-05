@@ -28,6 +28,7 @@ ALocationVolume::ALocationVolume(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
 {
 	GetBrushComponent()->SetGenerateOverlapEvents(false);
+	SetActorEnableCollision(false);
 
 #if WITH_EDITORONLY_DATA
 	bIsSpatiallyLoaded = false;
