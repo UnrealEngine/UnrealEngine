@@ -11,6 +11,7 @@
 #include "Misc/Base64.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/CommandLine.h"
+#include "IO/IoStoreOnDemand.h"
 #include "IPlatformFilePak.h"
 #include "HAL/PlatformFileManager.h"
 #include "PatchCheck.h"
@@ -517,6 +518,15 @@ void FDefaultInstallBundleManager::TickGetContentState()
 				State.FreeSpace = State.FreeSpace ? FMath::Min(State.FreeSpace, SourceState.FreeSpace) : SourceState.FreeSpace;
 			}
 
+			for (const TPair<FName, FInstallBundleContentState>& Pair : State.IndividualBundleStates)
+			{
+				const FBundleInfo* BundleInfo = BundleInfoMap.Find(Pair.Key);
+				if (ensure(BundleInfo) && BundleInfo->bContainsIoStoreOnDemandTocs)
+				{
+					State.BundlesWithIoStoreOnDemand.Add(Pair.Key);
+				}
+			}
+
 			Request->ExecCallbackIfValid(MoveTemp(State));
 			GetContentStateRequests.RemoveAt(iRequest);
 			continue;
@@ -573,7 +583,8 @@ FInstallBundleCombinedInstallState FDefaultInstallBundleManager::GetInstallState
 	for (const FName& BundleName : BundleNames)
 	{
 		EInstallBundleInstallState InstallState = EInstallBundleInstallState::NotInstalled;
-		switch (GetBundleStatus(BundleInfoMap.FindChecked(BundleName)))
+		const FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(BundleName);
+		switch (GetBundleStatus(BundleInfo))
 		{
 		case EBundleState::NotInstalled:
 			InstallState = EInstallBundleInstallState::NotInstalled;
@@ -591,6 +602,11 @@ FInstallBundleCombinedInstallState FDefaultInstallBundleManager::GetInstallState
 		}
 
 		RetVal.IndividualBundleStates.Add(BundleName, InstallState);
+
+		if (BundleInfo.bContainsIoStoreOnDemandTocs)
+		{
+			RetVal.BundlesWithIoStoreOnDemand.Add(BundleName);
+		}
 	}
 
 	static_assert(InstallBundleUtil::CastToUnderlying(EBundleState::Count) == 4, "");
@@ -1265,7 +1281,18 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 		}
 		else if (Request->Result == EInstallBundleResult::OK)
 		{
-			BundleInfo.ContentPaths.ContentPaths.Append(MoveTemp(ResultInfo.ContentPaths));
+			for (FString& ContentPath : ResultInfo.ContentPaths)
+			{
+				// We only need to keep track of the pak paths for unmounting so 
+				// lets save a little memory
+				if (ContentPath.EndsWith(TEXTVIEW(".pak")))
+				{
+					BundleInfo.ContentPaths.ContentPaths.Add(MoveTemp(ContentPath));
+				}
+			}
+			
+			Request->OnDemandMountArgs.Append(MoveTemp(ResultInfo.OnDemandMountArgs));
+
 			BundleInfo.ContentPaths.AdditionalRootDirs.Append(MoveTemp(ResultInfo.AdditionalRootDirs));
 			BundleInfo.ContentPaths.NonUFSShaderLibPaths.Append(MoveTemp(ResultInfo.NonUFSShaderLibPaths));
 			BundleInfo.ContentPaths.ProjectName = ResultInfo.ProjectName;
@@ -1277,6 +1304,9 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 		}
 	}
 	Request->SourceRequestResults.Empty();
+
+	ensureMsgf(!Request->OnDemandMountArgs.IsEmpty() == BundleInfo.bContainsIoStoreOnDemandTocs,
+		TEXT("OnDemandMountArgs should only be provided by bundle sources that set bContainsIoStoreOnDemandTocs"));
 
 	// If there are no content paths, its likely this is a chunk that doesn't exist on the current platfrom, so set bContainsChunks true.
 	// This is a corner case but as far as I know there is no other situation that would allow for an empty bundle that was not chunked.
@@ -1332,6 +1362,26 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Updated Sources for Release Request %s"), *Request->BundleName.ToString());
 		Request->StepResult = EContentRequestStepResult::Done;
 		return;
+	}
+
+	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
+
+	// Only unmount on demand tocs if this is a full release
+	if (BundleInfo.bMountedOnDemandTocs)
+	{
+		check(IOStoreOnDemandModule);
+		FIoStatus UnmountStatus = IOStoreOnDemandModule->Unmount(Request->BundleName.ToString());
+		if (!UnmountStatus.IsOk())
+		{
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error, TEXT("Error unmounting ondemand toc for bundle '%s' : %s"), *BundleInfo.BundleNameString, *UnmountStatus.ToString());
+
+			// Use as a catch-all for something going wrong with IOStore, might want to add another code for this
+			Request->Result = EInstallBundleReleaseResult::ManifestArchiveError;
+			Request->StepResult = EContentRequestStepResult::Done;
+			return;
+		}
+
+		BundleInfo.bMountedOnDemandTocs = false;
 	}
 
 	// Release from any caches that were reserved
@@ -1485,12 +1535,9 @@ void FDefaultInstallBundleManager::TickAsyncMountTasks()
 
 void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 {
-	SCOPED_BOOT_TIMING("FDefaultInstallBundleManager::MountPaks");
-	TRACE_BOOKMARK(TEXT("Start Mount Bundle %s"), *Request->BundleName.ToString());
-
 	check(!Request->bIsCanceled && Request->Result == EInstallBundleResult::OK);
 
-	if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
+	if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount) && Request->OnDemandMountArgs.IsEmpty())
 	{
 		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
 
@@ -1498,27 +1545,32 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		return;
 	}
 
+	SCOPED_BOOT_TIMING("FDefaultInstallBundleManager::MountPaks");
+	TRACE_BOOKMARK(TEXT("Start Mount Bundle %s"), *Request->BundleName.ToString());
+
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 
-	StatsBegin(Request->BundleName, EContentRequestState::Mounting);
+	// Set waiting flag in case aysnc work happens
+	Request->StepResult = EContentRequestStepResult::Waiting;
 
-	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
-
-	TSharedRef<bool> bMountedPaks = MakeShared<bool>(false);
-
-	TUniqueFunction<void()> WorkFunc =
+	auto MountPaksWorkFunc =
 		[ContentPaths = BundleInfo.ContentPaths.ContentPaths
-		, LogVerbosityOverride = Request->LogVerbosityOverride
-		, bMountedPaks]() mutable
+		, LogVerbosityOverride = Request->LogVerbosityOverride]() mutable
 	{
-		bMountedPaks.Get() = MountPaksInList(ContentPaths, LogVerbosityOverride);
+		return MountPaksInList(ContentPaths, LogVerbosityOverride);
 	};
 
-	TUniqueFunction<void()> OnCompleteFunc = [this, Request, bMountedPaks]()
+	auto OnPakMountCompleteFunc = [this, WeakThis = AsWeak(), Request](bool bMountedPaks) mutable
 	{
+		TSharedPtr<IInstallBundleManager> PinnedThis = WeakThis.Pin();
+		if (!PinnedThis)
+		{
+			return;
+		}
+
 		FBundleInfo& BundleInfoLambda = BundleInfoMap.FindChecked(Request->BundleName);
 
-		if (bMountedPaks.Get())
+		if (bMountedPaks)
 		{
 			FCoreDelegates::OnOptimizeMemoryUsageForMountedPaks.Execute();
 		}
@@ -1538,16 +1590,143 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		Request->StepResult = EContentRequestStepResult::Done;
 	};
 
-	bool bIsAsyncMount = EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::AsyncMount);
-	if (!bIsAsyncMount)
+	const bool bIsAsyncMount = EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::AsyncMount);
+	TUniqueFunction<void()> StartMountPaksFunc = 
+		[MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
+		, OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)
+		, bIsAsyncMount]() mutable
 	{
-		WorkFunc();
-		OnCompleteFunc();
+		if (!bIsAsyncMount)
+		{
+			const bool bMountedPaks = MountPaksWorkFunc();
+			OnPakMountCompleteFunc(bMountedPaks);
+		}
+		else
+		{
+			InstallBundleUtil::StartInstallBundleAsyncIOTask(
+				[MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
+				, OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)]() mutable
+			{
+				const bool bMountedPaks = MountPaksWorkFunc();
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc), bMountedPaks]() mutable
+				{
+					OnPakMountCompleteFunc(bMountedPaks);
+				});
+			});
+		}
+	};
+
+	/*
+	* 1 - Optionally, mount On Demand IOStore Tocs, this is always async
+	* 2 - Mount paks, respect EInstallBundleRequestFlags::AsyncMount
+	*/
+
+	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.bMountedOnDemandTocs)
+	{
+		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
+		StatsBegin(Request->BundleName, EContentRequestState::Mounting);
+		StartMountPaksFunc();
+		return;
 	}
-	else
+
+	if (!IOStoreOnDemandModule)
 	{
-		Request->StepResult = EContentRequestStepResult::Waiting;
-		InstallBundleUtil::StartInstallBundleAsyncIOTask(AsyncMountTasks, MoveTemp(WorkFunc), MoveTemp(OnCompleteFunc));
+		IOStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
+		if (!IOStoreOnDemandModule)
+		{
+			Request->Result = EInstallBundleResult::InitializationError;
+			Request->OptionalErrorCode = TEXT("IoStoreOnDemand_Not_Found");
+			Request->StepResult = EContentRequestStepResult::Done;
+			return;
+		}
+	}
+
+	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting OnDemand Tocs for Request %s"), *BundleInfo.BundleNameString);
+	StatsBegin(Request->BundleName, EContentRequestState::Mounting);
+
+	struct FOnDemandMountContext
+	{
+		FContentRequestPtr Request;
+		TArray<UE::IoStore::FOnDemandMountResult> Results;
+		TUniqueFunction<void()> StartMountPaksFunc;
+		TWeakPtr<FDefaultInstallBundleManager> WeakThis;
+
+		~FOnDemandMountContext()
+		{
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, 
+			[Request = Request
+			, StartMountPaksFunc = MoveTemp(StartMountPaksFunc)
+			, Results = MoveTemp(Results)
+			, WeakThis = MoveTemp(WeakThis)]
+			{
+				TSharedPtr<FDefaultInstallBundleManager> PinnedThis = WeakThis.Pin();
+				if (!PinnedThis)
+				{
+					return;
+				}
+
+				for (const UE::IoStore::FOnDemandMountResult& MountResult : Results)
+				{
+					if (!MountResult.Status.IsOk() && MountResult.Status.GetErrorCode() != EIoErrorCode::PendingEncryptionKey)
+					{
+						FString StatusString = MountResult.Status.ToString();
+
+						LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Error mounting on demand toc for '%s' : %s"), *Request->BundleName.ToString(), *StatusString);
+
+						FString ErrorCode = GetIoErrorText(MountResult.Status.GetErrorCode());
+						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+
+						PinnedThis->StatsEnd(Request->BundleName, EContentRequestState::Mounting);
+						TRACE_BOOKMARK(TEXT("Finsihed Mount Bundle %s"), *Request->BundleName.ToString());
+
+						Request->Result = EInstallBundleResult::InstallError;
+						Request->OptionalErrorCode = MoveTemp(ErrorCode);
+						Request->OptionalErrorText = FText::AsCultureInvariant(MountResult.Status.ToString()); // IOStore errors aren't localized 
+						Request->StepResult = EContentRequestStepResult::Done;
+						return;
+					}
+				}
+
+				FBundleInfo& BundleInfo = PinnedThis->BundleInfoMap.FindChecked(Request->BundleName);
+				BundleInfo.bMountedOnDemandTocs  = true;
+
+				if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
+				{
+					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
+
+					PinnedThis->StatsEnd(Request->BundleName, EContentRequestState::Mounting);
+					TRACE_BOOKMARK(TEXT("Finsihed Mount Bundle %s"), *Request->BundleName.ToString());
+					Request->StepResult = EContentRequestStepResult::Done;
+					return;
+				}
+
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
+				StartMountPaksFunc();
+			});
+		}
+	};
+	TSharedRef<FOnDemandMountContext> OnDemandMountContext = MakeShared<FOnDemandMountContext>();
+	OnDemandMountContext->Request = Request;
+	OnDemandMountContext->StartMountPaksFunc = MoveTemp(StartMountPaksFunc);
+	OnDemandMountContext->WeakThis = StaticCastWeakPtr<FDefaultInstallBundleManager>(AsWeak());
+
+	for (TUniquePtr<UE::IoStore::FOnDemandMountArgs>& BundleMountArgs : Request->OnDemandMountArgs)
+	{
+		if (BundleMountArgs->MountId.IsEmpty())
+		{
+			BundleMountArgs->MountId = BundleInfo.BundleNameString;
+		}
+		else if (!ensureMsgf(BundleMountArgs->MountId == BundleInfo.BundleNameString, TEXT("Expected MountId to match bundle name!")))
+		{
+			BundleMountArgs->MountId = BundleInfo.BundleNameString;
+		}
+
+		BundleMountArgs->Options &= ~UE::IoStore::EOnDemandMountOptions::CallbackOnGameThread;
+
+		IOStoreOnDemandModule->Mount(MoveTemp(*BundleMountArgs), [OnDemandMountContext](UE::IoStore::FOnDemandMountResult OnDemandMountResult)
+		{
+			OnDemandMountContext->Results.Add(MoveTemp(OnDemandMountResult));
+		});
 	}
 }
 
@@ -1718,6 +1897,7 @@ void FDefaultInstallBundleManager::FinishRequest(FContentRequestRef Request)
 		ResultInfo.bIsStartup = BundleInfo.bIsStartup;
 		ResultInfo.bContentWasInstalled = Request->bContentWasInstalled;
 		ResultInfo.bContainsChunks = BundleInfo.ContentPaths.bContainsChunks;
+		ResultInfo.bContainsIoStoreOnDemand = BundleInfo.bMountedOnDemandTocs;
 		ResultInfo.OptionalErrorText = Request->OptionalErrorText;
 		ResultInfo.OptionalErrorCode = Request->OptionalErrorCode;
 
@@ -2803,6 +2983,13 @@ EInstallBundleSourceUpdateBundleInfoResult FDefaultInstallBundleManager::OnUpdat
 				// Make sure its not in the cache
 				BundleCache->RemoveBundle(SourceType, UpdateInfoPair.Key);
 			}
+		}
+
+		// This wouldn't ever be expected to change for a particular source,
+		// but I don't have a good way of detected that.
+		if (SourceBundleInfo.bContainsIoStoreOnDemandToc)
+		{
+			BundleInfo.bContainsIoStoreOnDemandTocs = true;
 		}
 
 		if (SourceBundleInfo.Priority < BundleInfo.Priority)
@@ -4712,6 +4899,11 @@ void FDefaultInstallBundleManager::AsyncInit_OnQueryBundleInfoComplete(TSharedRe
 			if (SourceBundleInfo->Priority < Priority)
 			{
 				Priority = SourceBundleInfo->Priority;
+			}
+
+			if (SourceBundleInfo->bContainsIoStoreOnDemandToc)
+			{
+				BundleInfo.bContainsIoStoreOnDemandTocs = true;
 			}
 
 			if (SourceBundleInfo->bIsStartup)

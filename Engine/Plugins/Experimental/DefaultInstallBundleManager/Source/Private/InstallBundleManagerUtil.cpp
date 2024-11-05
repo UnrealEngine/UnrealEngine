@@ -124,11 +124,6 @@ namespace InstallBundleManagerUtil
 			}
 		}
 
-		if (!InstallBundleConfig.GetBool(*Section, TEXT("UseChunkDBs"), OutInfo.bUseChunkDBs))
-		{
-			OutInfo.bUseChunkDBs = false;
-		}
-
 		return true;
 	}
 

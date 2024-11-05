@@ -50,6 +50,7 @@ struct FInstallBundleRequestResultInfo
 	EInstallBundleResult Result = EInstallBundleResult::OK;
 	bool bIsStartup = false;
 	bool bContainsChunks = false;
+	bool bContainsIoStoreOnDemand = false;
 	bool bContentWasInstalled = false;
 
 	// Currently, these just forward BPT Error info

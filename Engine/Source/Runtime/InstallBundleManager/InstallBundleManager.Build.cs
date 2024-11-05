@@ -8,8 +8,9 @@ public class InstallBundleManager : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Core",
 				"ApplicationCore",
+				"Core",
+				"IoStoreOnDemand",
 				"Json"
 			}
 		);

@@ -34,6 +34,42 @@ namespace InstallBundleUtil
 			&& ConnectionType != ENetworkConnectionType::None;
 	}
 
+	bool SplitHostUrl(const FStringView Url, FStringView& OutHost, FStringView& OutRemainder)
+	{
+		OutHost = OutRemainder = FStringView();
+
+		const FStringView ProtoHttp = TEXTVIEW("http://");
+		const FStringView ProtoHttps = TEXTVIEW("https://");
+
+		FStringView Proto;
+		if (Url.StartsWith(ProtoHttp))
+		{
+			Proto = ProtoHttp;
+		}
+		else if (Url.StartsWith(ProtoHttps))
+		{
+			Proto = ProtoHttps;
+		}
+		else
+		{
+			return false;
+		}
+
+		FStringView ProtoChopped = Url.RightChop(Proto.Len());
+
+		int32 DelimPos = INDEX_NONE;
+		if (!ProtoChopped.FindChar(TEXT('/'), DelimPos))
+		{
+			OutHost = ProtoChopped;
+			return !OutHost.IsEmpty();
+		}
+
+		OutHost = Url.Left(Proto.Len() + DelimPos);
+		OutRemainder = Url.RightChop(OutHost.Len());
+
+		return true;
+	}
+
 	const TCHAR* GetInstallBundlePauseReason(EInstallBundlePauseFlags Flags)
 	{
 		// Return the most appropriate reason given the flags

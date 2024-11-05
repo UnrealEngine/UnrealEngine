@@ -368,6 +368,9 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 		return false;
 	}
 
+	SourceBundleInfo.bContainsIoStoreOnDemandToc = Algo::AnyOf(
+		BundleInfo->FilePaths, [](FStringView File) { return File.EndsWith(TEXTVIEW(".uondemandtoc")); });
+
 	// assume the startup bundle is installed. It cannot be uninstalled
 	if (SourceBundleInfo.bIsStartup)
 	{

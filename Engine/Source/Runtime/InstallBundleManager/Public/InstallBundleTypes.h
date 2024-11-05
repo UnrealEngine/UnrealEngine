@@ -112,6 +112,7 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleInstallState Sta
 struct FInstallBundleCombinedInstallState
 {
 	TMap<FName, EInstallBundleInstallState> IndividualBundleStates;
+	TSet<FName> BundlesWithIoStoreOnDemand;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
 	INSTALLBUNDLEMANAGER_API bool GetAnyBundleHasState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
@@ -148,6 +149,8 @@ struct FInstallBundleContentSize
 	}
 };
 
+// TODO: Create a per-source version of this struct so that its clear what data bundle sources
+// are responsible for populating.
 struct FInstallBundleCombinedContentState
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -160,6 +163,8 @@ struct FInstallBundleCombinedContentState
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	TMap<FName, FInstallBundleContentState> IndividualBundleStates;
+	// Bundle Sources don't need to populate this, bundle manager can determine it from init data
+	TSet<FName> BundlesWithIoStoreOnDemand;
 	TMap<FInstallBundleSourceType, FString> CurrentVersion;
 	
 #if !UE_BUILD_SHIPPING
@@ -328,8 +333,7 @@ struct FInstallBundleSourceUpdateBundleInfo
 	FDateTime LastAccessTime = FDateTime::MinValue(); // If cached, used to decide eviction order
 	EInstallBundleInstallState BundleContentState = EInstallBundleInstallState::NotInstalled; // Whether this bundle is up to date
 	bool bIsCached = false; // Whether this bundle should be cached if this source has a bundle cache
-	// TODO: this appears to be unused
-	bool bUseChunkDBs = false; // Whether this bundle should attempt to use ChunkDBs at all
+	bool bContainsIoStoreOnDemandToc = false; // Whether this bundle contains an an IoStoreOnDemand Toc
 };
 
 struct FInstallBundleSourceUpdateBundleInfoResult
@@ -361,8 +365,18 @@ enum class EInstallBundleSourceUpdateBundleInfoResult : uint8
 };
 INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleSourceUpdateBundleInfoResult Result);
 
+namespace UE::IoStore
+{
+	struct FOnDemandMountArgs;
+}
+
 struct FInstallBundleSourceUpdateContentResultInfo
 {
+	INSTALLBUNDLEMANAGER_API FInstallBundleSourceUpdateContentResultInfo();
+	FInstallBundleSourceUpdateContentResultInfo(const FInstallBundleSourceUpdateContentResultInfo&) = delete;
+	INSTALLBUNDLEMANAGER_API FInstallBundleSourceUpdateContentResultInfo(FInstallBundleSourceUpdateContentResultInfo&&);
+	INSTALLBUNDLEMANAGER_API ~FInstallBundleSourceUpdateContentResultInfo();
+
 	FName BundleName;
 	EInstallBundleResult Result = EInstallBundleResult::OK;
 
@@ -375,6 +389,7 @@ struct FInstallBundleSourceUpdateContentResultInfo
 	TArray<FString> AdditionalRootDirs;
 	// Support platforms that need shaderlibs in the physical FS
 	TSet<FString> NonUFSShaderLibPaths;
+	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
 	FString ProjectName;
 
 	uint64 CurrentInstallSize = 0;

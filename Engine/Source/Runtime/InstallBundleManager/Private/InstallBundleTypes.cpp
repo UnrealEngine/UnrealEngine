@@ -6,6 +6,7 @@
 #include "InstallBundleManagerPrivate.h"
 #include "InstallBundleUtils.h"
 #include "InstallBundleManagerInterface.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Misc/CString.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -311,3 +312,7 @@ bool FInstallBundleCombinedContentState::GetAnyBundleHasState(EInstallBundleInst
 
 	return false;
 }
+
+FInstallBundleSourceUpdateContentResultInfo::FInstallBundleSourceUpdateContentResultInfo() = default;
+FInstallBundleSourceUpdateContentResultInfo::FInstallBundleSourceUpdateContentResultInfo(FInstallBundleSourceUpdateContentResultInfo&&) = default;
+FInstallBundleSourceUpdateContentResultInfo::~FInstallBundleSourceUpdateContentResultInfo() = default;

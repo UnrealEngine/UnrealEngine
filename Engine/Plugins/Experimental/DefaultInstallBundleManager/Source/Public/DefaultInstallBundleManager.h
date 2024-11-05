@@ -9,14 +9,14 @@
 #include "Containers/StaticArray.h"
 #include "Templates/ValueOrError.h"
 
-enum class EPatchCheckResult : uint8;
-
 #ifndef INSTALL_BUNDLE_ENABLE_ANALYTICS
 	#define INSTALL_BUNDLE_ENABLE_ANALYTICS (!WITH_EDITOR)
 #endif
 
-class IInstallBundleSource;
+enum class EPatchCheckResult : uint8;
 class IAnalyticsProviderET;
+class IInstallBundleSource;
+namespace UE::IoStore { class FIoStoreOnDemandModule; }
 
 class DEFAULTINSTALLBUNDLEMANAGER_API FDefaultInstallBundleManager : public IInstallBundleManager
 {
@@ -192,16 +192,20 @@ protected:
 		}
 	private:
 		EBundleState BundleStatus = EBundleState::NotInstalled;
-		bool bWaitForPSOCache = false;
 		uint32 InitialShaderPrecompiles = 0;
 	public:
 		FString BundleNameString; // Since FNames do not preserve casing
 		TArray<EBundlePrereqs> Prereqs;
+		TArray<FBundleSourceRelevance> ContributingSources; // Sources contributing to this bundle info		
+		FBundleContentPaths ContentPaths; // Only valid if BundleStatus >= NeedsMount
+		EInstallBundlePriority Priority = EInstallBundlePriority::Low;
+	private:
+		bool bWaitForPSOCache = false;
+	public:
 		bool bReleaseRequired = false; // A bundle source may have done install work so expects a release call
 		bool bIsStartup = false;
-		TArray<FBundleSourceRelevance> ContributingSources; // Sources contributing to this bundle info
-		EInstallBundlePriority Priority = EInstallBundlePriority::Low;
-		FBundleContentPaths ContentPaths; // Only valid if BundleStatus >= NeedsMount
+		bool bContainsIoStoreOnDemandTocs = false;
+		bool bMountedOnDemandTocs = false;
 	};
 
 	// GetBundleStatus protects erroneous accesses of the bundle status before initialization is complete by throwing an assert 
@@ -399,6 +403,9 @@ protected:
 		int RequiredSourceRequestResultsCount = 0;
 		// completion results from each bundle source
 		TMap<FInstallBundleSourceType, FInstallBundleSourceUpdateContentResultInfo> SourceRequestResults;
+
+		TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
+
 		FText OptionalErrorText;
 		FString OptionalErrorCode;
 
@@ -722,6 +729,7 @@ protected:
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle AsyncInit_PatchCheckHandle;
 	FDelegateHandle PatchCheckHandle;
+	UE::IoStore::FIoStoreOnDemandModule* IOStoreOnDemandModule = nullptr;
 	FInstallBundleSourceFactoryFunction InstallBundleSourceFactory;
 
 	TMap<FName, FBundleInfo> BundleInfoMap;

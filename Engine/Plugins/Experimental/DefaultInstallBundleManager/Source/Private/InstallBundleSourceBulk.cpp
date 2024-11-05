@@ -2,6 +2,7 @@
 
 #include "InstallBundleSourceBulk.h"
 
+#include "Algo/AnyOf.h"
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
@@ -500,6 +501,12 @@ void FInstallBundleSourceBulk::AsyncInit_QueryBundleInfo(FInstallBundleSourceQue
 				continue;
 
 			BundleInfo.BundleContentState = GetBundleInstallState(BundleInfo.BundleName);
+
+			if (TArray<FString>* FileList = BulkBuildBundles.Find(BundleInfo.BundleName))
+			{
+				BundleInfo.bContainsIoStoreOnDemandToc = Algo::AnyOf(
+					*FileList, [](FStringView File) { return File.EndsWith(TEXTVIEW(".uondemandtoc")); });
+			}
 
 			FName BundleName = BundleInfo.BundleName;
 			ResultInfo.SourceBundleInfoMap.Add(BundleName, MoveTemp(BundleInfo));
