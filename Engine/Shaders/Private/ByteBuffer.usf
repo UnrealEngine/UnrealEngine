@@ -15,7 +15,6 @@
 
 uint Value;
 uint Size;
-uint Float4sPerLine;
 uint NumScatters;
 uint SrcOffset;
 uint DstOffset;
@@ -125,8 +124,10 @@ void MemsetBufferCS( uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex
 }
 
 [numthreads(64, 1, 1)]
-void MemcpyCS( uint ThreadId : SV_DispatchThreadID ) 
+void MemcpyCS( uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex )
 {
+	const uint ThreadId = GetUnWrappedDispatchThreadId(GroupID, GroupIndex, 64);
+
 #if RESOURCE_TYPE == RESOURCE_TYPE_FLOAT4_BUFFER
 	// Size is in float4s
 	if (ThreadId < Size)
@@ -170,9 +171,9 @@ void MemcpyCS( uint ThreadId : SV_DispatchThreadID )
 }
 
 [numthreads(64, 1, 1)]
-void ScatterCopyCS( uint DispatchThreadId : SV_DispatchThreadID ) 
+void ScatterCopyCS( uint3 GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex )
 {
-	uint ThreadId = DispatchThreadId + SrcOffset;
+	const uint ThreadId = GetUnWrappedDispatchThreadId(GroupID, GroupIndex, 64) + SrcOffset;
 
 	uint ScatterIndex = ThreadId / Size;
 	uint ScatterOffset = ThreadId - ScatterIndex * Size;
