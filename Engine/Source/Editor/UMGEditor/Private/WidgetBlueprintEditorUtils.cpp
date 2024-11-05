@@ -312,6 +312,8 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 		Blueprint->Modify();
 		Widget->Modify();
 
+		Blueprint->OnVariableRenamed(OldObjectName, NewFName);
+
 		// Rename Preview before renaming the template widget so the preview widget can be found
 		UWidget* WidgetPreview = BlueprintEditor->GetReferenceFromTemplate(Widget).GetPreview();
 		if (WidgetPreview)
@@ -553,6 +555,7 @@ void FWidgetBlueprintEditorUtils::DeleteWidgets(TSharedRef<FWidgetBlueprintEdito
 		{
 			UWidget* WidgetTemplate = Item.GetTemplate();
 			WidgetTemplate->SetFlags(RF_Transactional);
+			const FName WidgetName = WidgetTemplate->GetFName();
 			// Find and update all binding references in the widget blueprint
 			for (int32 BindingIndex = Blueprint->Bindings.Num() - 1; BindingIndex >= 0; BindingIndex--)
 			{
@@ -594,11 +597,22 @@ void FWidgetBlueprintEditorUtils::DeleteWidgets(TSharedRef<FWidgetBlueprintEdito
 			// Rename the removed widget to the transient package so that it doesn't conflict with future widgets sharing the same name.
 			WidgetTemplate->Rename(nullptr, GetTransientPackage());
 
+			// Deletion can sometimes happen from replacing a widget with another one with the same name, so only delete the variable data if we no longer have a widget with the same name
+			const bool bHasWidgetWithSameName = Blueprint->GetAllSourceWidgets().ContainsByPredicate([WidgetName](const UWidget* Widget)
+			{
+				return WidgetName == Widget->GetFName();
+			});
+			if (!bHasWidgetWithSameName)
+			{
+				Blueprint->OnVariableRemoved(WidgetName);
+			}
+
 			// Rename all child widgets as well, to the transient package so that they don't conflict with future widgets sharing the same name.
 			TArray<UWidget*> ChildWidgets;
 			UWidgetTree::GetChildWidgets(WidgetTemplate, ChildWidgets);
 			for ( UWidget* Widget : ChildWidgets )
 			{
+				const FName ChildWidgetName = Widget->GetFName();
 				Widget->SetFlags(RF_Transactional);
 				Widget->Modify();
 				if (UsedVariables.Contains(Widget))
@@ -606,6 +620,16 @@ void FWidgetBlueprintEditorUtils::DeleteWidgets(TSharedRef<FWidgetBlueprintEdito
 					FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, Widget->GetFName());
 				}
 				Widget->Rename(nullptr, GetTransientPackage());
+				
+				// Deletion can sometimes happen from replacing a widget with another one with the same name, so only delete the variable data if we no longer have a widget with the same name
+				const bool bHasChildWidgetWithSameName = Blueprint->GetAllSourceWidgets().ContainsByPredicate([ChildWidgetName](const UWidget* Widget)
+				{
+					return ChildWidgetName == Widget->GetFName();
+				});
+				if (!bHasChildWidgetWithSameName)
+				{
+					Blueprint->OnVariableRemoved(ChildWidgetName);
+				}
 			}
 		}
 
@@ -921,6 +945,8 @@ void FWidgetBlueprintEditorUtils::WrapWidgets(TSharedRef<FWidgetBlueprintEditor>
 				UPanelWidget* NewSlotContents = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
 				NewSlotContents->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
 
+				BP->OnVariableAdded(NewSlotContents->GetFName());
+
 				FWidgetBlueprintEditorUtils::ReplaceNamedSlotHostContent(Widget, NamedSlotHost, NewSlotContents);
 
 				NewSlotContents->AddChild(Widget);
@@ -934,6 +960,8 @@ void FWidgetBlueprintEditorUtils::WrapWidgets(TSharedRef<FWidgetBlueprintEditor>
 			{
 				NewWrapperWidget = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
 				NewWrapperWidget->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
+
+				BP->OnVariableAdded(NewWrapperWidget->GetFName());
 
 				CurrentParent->SetFlags(RF_Transactional);
 				CurrentParent->Modify();
@@ -950,6 +978,8 @@ void FWidgetBlueprintEditorUtils::WrapWidgets(TSharedRef<FWidgetBlueprintEditor>
 		{
 			UPanelWidget* NewRootContents = CastChecked<UPanelWidget>(Template->Create(BP->WidgetTree));
 			NewRootContents->SetDesignerFlags(BlueprintEditor->GetCurrentDesignerFlags());
+
+			BP->OnVariableAdded(NewRootContents->GetFName());
 
 			BP->WidgetTree->RootWidget = NewRootContents;
 			NewRootContents->AddChild(Widget);
@@ -1074,10 +1104,29 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 {
 	// @Todo: Needs to deal with bound object in animation tracks
 
-	const FScopedTransaction Transaction(LOCTEXT("ReplaceWidgets", "Replace Widgets"));
-	bool bIsUserWidget = false;
+	FScopedTransaction Transaction(LOCTEXT("ReplaceWidgets", "Replace Widgets"));
 
 	UWidget* WidgetToReplace = Widget.GetTemplate();
+
+	if (!WidgetToReplace)
+	{
+		Transaction.Cancel();
+		return;
+	}
+	
+	// If they are both panel widgets then call the generic ReplaceWidgets function
+	if (WidgetToReplace->IsA<UPanelWidget>())
+	{
+		UClass* ReplacementWidgetClass = BlueprintEditor->GetSelectedTemplate().Get();
+		if (ReplacementWidgetClass && ReplacementWidgetClass->IsChildOf<UPanelWidget>())
+		{
+			TSet<FWidgetReference> ChildWidgetToReplace;
+			ChildWidgetToReplace.Add(Widget);
+			ReplaceWidgets(BlueprintEditor, BP, ChildWidgetToReplace, ReplacementWidgetClass);
+			return;
+		}
+	}
+	
 	UWidget* NewReplacementWidget;
 	if (BlueprintEditor->GetSelectedTemplate().IsValid())
 	{
@@ -1087,7 +1136,6 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 	}
 	else if (BlueprintEditor->GetSelectedUserWidget().GetSoftObjectPath().IsValid())
 	{
-		bIsUserWidget = true;
 		FAssetData WidgetAssetData = BlueprintEditor->GetSelectedUserWidget();
 		TSharedPtr<FWidgetTemplateBlueprintClass> Template = MakeShareable(new FWidgetTemplateBlueprintClass(WidgetAssetData));
 		NewReplacementWidget = Template->Create(BP->WidgetTree);
@@ -1099,19 +1147,6 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 
 	NewReplacementWidget->SetFlags(RF_Transactional);
 	NewReplacementWidget->Modify();
-
-	if (UPanelWidget* ExistingPanel = Cast<UPanelWidget>(WidgetToReplace))
-	{
-		// if they are both panel widgets then call the existing replace function
-		UPanelWidget* ReplacementPanelWidget = Cast<UPanelWidget>(NewReplacementWidget);
-		if (ReplacementPanelWidget)
-		{
-			TSet<FWidgetReference> ChildWidgetToReplace;
-			ChildWidgetToReplace.Add(Widget);
-			ReplaceWidgets(BlueprintEditor, BP, ChildWidgetToReplace, ReplacementPanelWidget->GetClass());
-			return;
-		}
-	}
 	WidgetToReplace->SetFlags(RF_Transactional);
 	WidgetToReplace->Modify();
 
@@ -1119,7 +1154,12 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 	BP->WidgetTree->Modify();
 
 	// We need to check before replacing because the Widget might be deleted, reseting the DesiredFocus
-	bool bReplacingDesiredFocus = IsDesiredFocusWiget(BlueprintEditor, WidgetToReplace);
+	const bool bReplacingDesiredFocus = IsDesiredFocusWiget(BlueprintEditor, WidgetToReplace);
+	// Attempt to keep the same widget name if the types match up
+	const bool bCanKeepName = !WidgetToReplace->IsGeneratedName()
+		&& ((WidgetToReplace->IsA<UPanelWidget>() && NewReplacementWidget->IsA<UPanelWidget>()) || (WidgetToReplace->IsA(NewReplacementWidget->GetClass()) || NewReplacementWidget->IsA(WidgetToReplace->GetClass())));
+	
+	const FName OriginalWidgetName = WidgetToReplace->GetFName();
 
 	// Look if the Widget to replace is a NamedSlot.
 	if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(WidgetToReplace, BP->WidgetTree))
@@ -1131,18 +1171,6 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		CurrentParent->SetFlags(RF_Transactional);
 		CurrentParent->Modify();
 		CurrentParent->ReplaceChild(WidgetToReplace, NewReplacementWidget);
-
-		FString ReplaceName = WidgetToReplace->GetName();
-		bool bIsGeneratedName = WidgetToReplace->IsGeneratedName();
-		// Rename the removed widget to the transient package so that it doesn't conflict with future widgets sharing the same name.
-		WidgetToReplace->Rename(nullptr, GetTransientPackage());
-
-		// Rename the new Widget to maintain the current name if it's not a generic name
-		if (!bIsGeneratedName)
-		{
-			ReplaceName = FindNextValidName(BP->WidgetTree, ReplaceName);
-			NewReplacementWidget->Rename(*ReplaceName, BP->WidgetTree);
-		}
 	}
 	else if (WidgetToReplace == BP->WidgetTree->RootWidget)
 	{
@@ -1153,15 +1181,33 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		return;
 	}
 
-	// Delete the widget that has been replaced
-	TSet<FWidgetReference> WidgetsToDelete;
-	WidgetsToDelete.Add(Widget);
-	DeleteWidgets(BlueprintEditor, BP, WidgetsToDelete);
+	FString NewWidgetName = WidgetToReplace->GetName();
+	// Rename the removed widget to the transient package so that it doesn't conflict with the new widget if we try to keep the same name.
+	WidgetToReplace->Rename(nullptr, GetTransientPackage());
+
+	if (bCanKeepName)
+	{
+		NewWidgetName = FindNextValidName(BP->WidgetTree, NewWidgetName);
+		NewReplacementWidget->Rename(*NewWidgetName, BP->WidgetTree);
+
+		// Since we're attempting to preserve the widget name, we'll also preserve its guid
+		BP->OnVariableRenamed(OriginalWidgetName, NewReplacementWidget->GetFName());
+	}
+	else if (NewReplacementWidget->GetFName() != OriginalWidgetName)
+	{
+		BP->OnVariableRemoved(OriginalWidgetName);
+		BP->OnVariableAdded(NewReplacementWidget->GetFName());
+	}
 
 	if (bReplacingDesiredFocus)
 	{
 		FWidgetBlueprintEditorUtils::SetDesiredFocus(BlueprintEditor, NewReplacementWidget->GetFName());
 	}
+
+	// Delete the widget that has been replaced
+	TSet<FWidgetReference> WidgetsToDelete;
+	WidgetsToDelete.Add(Widget);
+	DeleteWidgets(BlueprintEditor, BP, WidgetsToDelete);
 
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 }
@@ -1368,16 +1414,26 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(TSharedRef<FWidgetBlueprintEdit
 		WidgetToReplace->SetFlags(RF_Transactional);
 		WidgetToReplace->Modify();
 
+		const FName OriginalWidgetName = WidgetToReplace->GetFName();
+
 		// Look if the Widget to replace is a NamedSlot.
 		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = FindNamedSlotHostForContent(WidgetToReplace, BP->WidgetTree))
 		{
-			ReplaceNamedSlotHostContent(WidgetToReplace, NamedSlotHost, NewReplacementWidget);
+			const bool bDidReplace = ReplaceNamedSlotHostContent(WidgetToReplace, NamedSlotHost, NewReplacementWidget);
+			if (!bDidReplace)
+			{
+				continue;
+			}
 		}
 		else if (UPanelWidget* CurrentParent = WidgetToReplace->GetParent())
 		{
 			CurrentParent->SetFlags(RF_Transactional);
 			CurrentParent->Modify();
-			CurrentParent->ReplaceChild(WidgetToReplace, NewReplacementWidget);
+			const bool bDidReplace = CurrentParent->ReplaceChild(WidgetToReplace, NewReplacementWidget);
+			if (!bDidReplace)
+			{
+				continue;
+			}
 		}
 		else if (WidgetToReplace == BP->WidgetTree->RootWidget)
 		{
@@ -1408,17 +1464,28 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(TSharedRef<FWidgetBlueprintEdit
 
 		FString ReplaceName = WidgetToReplace->GetName();
 		const bool bIsGeneratedName = WidgetToReplace->IsGeneratedName();
-
-		// Delete the widget that has been replaced
-		const bool bForceDelete = true;
-		DeleteWidgets(BlueprintEditor, BP, {Item}, bForceDelete);
+		
+		// Rename the removed widget to the transient package so that it doesn't conflict with the new widget if we try to keep the same name.
+		WidgetToReplace->Rename(nullptr, GetTransientPackage());
 
 		// Rename the new Widget to maintain the current name if it's not a generic name
 		if (!bIsGeneratedName)
 		{
 			ReplaceName = FindNextValidName(BP->WidgetTree, ReplaceName);
 			NewReplacementWidget->Rename(*ReplaceName, BP->WidgetTree);
+
+			// Since we're attempting to preserve the widget name, we'll also preserve its guid
+			BP->OnVariableRenamed(OriginalWidgetName, NewReplacementWidget->GetFName());
 		}
+		else if (NewReplacementWidget->GetFName() != OriginalWidgetName)
+		{
+			BP->OnVariableRemoved(OriginalWidgetName);
+			BP->OnVariableAdded(NewReplacementWidget->GetFName());
+		}
+
+		// Delete the widget that has been replaced
+		constexpr bool bForceDelete = true;
+		DeleteWidgets(BlueprintEditor, BP, {Item}, bForceDelete);
 
 		if (bReplacingDesiredFocus)
 		{
@@ -1867,6 +1934,7 @@ TArray<UWidget*> FWidgetBlueprintEditorUtils::PasteWidgetsInternal(TSharedRef<FW
 
 		for (UWidget* NewWidget : PastedWidgets)
 		{
+			BP->OnVariableAdded(NewWidget->GetFName());
 			// Widgets with a null parent mean that they were the root most widget of their selection set when
 			// they were copied and thus we need to paste only the root most widgets.  All their children will be added
 			// automatically.
@@ -1969,7 +2037,8 @@ TArray<UWidget*> FWidgetBlueprintEditorUtils::PasteWidgetsInternal(TSharedRef<FW
 
 			if (ChildWidgetToDelete)
 			{
-				DeleteWidgets(BlueprintEditor, BP, { BlueprintEditor->GetReferenceFromTemplate(ChildWidgetToDelete) });
+				constexpr bool bForceDelete = true;
+				DeleteWidgets(BlueprintEditor, BP, { BlueprintEditor->GetReferenceFromTemplate(ChildWidgetToDelete) }, bForceDelete);
 			}
 		}
 
@@ -1982,6 +2051,7 @@ TArray<UWidget*> FWidgetBlueprintEditorUtils::PasteWidgetsInternal(TSharedRef<FW
 			ParentWidget = BP->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
 			BP->WidgetTree->Modify();
 			BP->WidgetTree->RootWidget = ParentWidget;
+			BP->OnVariableAdded(ParentWidget->GetFName());
 		}
 
 		if (ParentWidget)

@@ -59,8 +59,6 @@ public:
 	virtual ~FWidgetBlueprintCompilerContext();
 
 protected:
-	void ValidateWidgetNames();
-
 	/**
 	 * Checks if the animations' bindings are valid. Shows a compiler warning if any of the animations have a null track, urging the user
 	 * to delete said track to avoid performance hitches when playing said null tracks in large user widgets.
@@ -79,6 +77,7 @@ protected:
 	virtual void CleanAndSanitizeClass(UBlueprintGeneratedClass* ClassToClean, UObject*& InOutOldCDO) override;
 	virtual void SaveSubObjectsFromCleanAndSanitizeClass(FSubobjectCollection& SubObjectsToSave, UBlueprintGeneratedClass* ClassToClean) override;
 	virtual void EnsureProperGeneratedClass(UClass*& TargetClass) override;
+	virtual void PopulateBlueprintGeneratedVariables() override;
 	virtual void CreateClassVariablesFromBlueprint() override;
 	virtual void CopyTermDefaultsToDefaultObject(UObject* DefaultObject);
 	virtual void FinishCompilingClass(UClass* Class) override;
@@ -87,6 +86,7 @@ protected:
 	//~ End FKismetCompilerContext
 
 	void SanitizeBindings(UBlueprintGeneratedClass* Class);
+	void ValidateAndFixUpVariableGuids();
 
 	void VerifyEventReplysAreNotEmpty(FKismetFunctionContext& Context);
 	void VerifyFieldNotifyFunction(FKismetFunctionContext& Context);
@@ -95,6 +95,19 @@ public:
 	UWidgetBlueprint* WidgetBlueprint() const { return Cast<UWidgetBlueprint>(Blueprint); }
 
 	void AddExtension(UWidgetBlueprintGeneratedClass* Class, UWidgetBlueprintGeneratedClassExtension* Extension);
+	void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
+	
+	struct UMGEDITOR_API FPopulateGeneratedVariablesContext
+	{
+	public:
+		void AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const;
+		UWidgetBlueprint* GetWidgetBlueprint() const;
+
+	private:
+		friend FWidgetBlueprintCompilerContext;
+		FPopulateGeneratedVariablesContext(FWidgetBlueprintCompilerContext& InContext);
+		FWidgetBlueprintCompilerContext& Context;
+	};
 
 	struct UMGEDITOR_API FCreateVariableContext
 	{

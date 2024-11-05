@@ -40,6 +40,11 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
+namespace UE::UMG::Editor
+{
+	extern bool bDisplayWidgetVariableGuids;
+}
+
 /**
 *
 */
@@ -239,6 +244,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 				if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 				{
 					Blueprint->WidgetTree->RootWidget = Widget;
+					Blueprint->OnVariableAdded(Widget->GetFName());
 				}
 				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 			}
@@ -283,6 +289,8 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 							NewSlot = Parent->AddChild(Widget);
 						}
 						check(NewSlot);
+
+						Blueprint->OnVariableAdded(Widget->GetFName());
 
 						FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 					}
@@ -441,8 +449,9 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 						}
 					}
 
+					const FName OriginalWidgetName = TemplateWidget->GetFName();
 					UPanelWidget* OriginalParent = TemplateWidget->GetParent();
-					UBlueprint* OriginalBP = nullptr;
+					UWidgetBlueprint* OriginalBP = nullptr;
 
 					// The widget's parent is changing
 					if (OriginalParent != NewParent)
@@ -460,7 +469,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 							OriginalWidgetTree->SetFlags(RF_Transactional);
 							OriginalWidgetTree->Modify();
 
-							OriginalBP = OriginalWidgetTree->GetTypedOuter<UBlueprint>();
+							OriginalBP = OriginalWidgetTree->GetTypedOuter<UWidgetBlueprint>();
 						}
 					}
 
@@ -468,6 +477,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 					
 					if (OriginalBP != nullptr && OriginalBP != Blueprint)
 					{
+						OriginalBP->OnVariableRemoved(OriginalWidgetName);
 						FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(OriginalBP);
 					}
 
@@ -482,6 +492,11 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 						NewSlot = NewParent->AddChild(TemplateWidget);
 					}
 					check(NewSlot);
+					
+					if (OriginalBP != nullptr && OriginalBP != Blueprint)
+					{
+						Blueprint->OnVariableAdded(TemplateWidget->GetFName());
+					}
 
 					// Import the old slot properties
 					FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, DraggedWidget.ExportedSlotProperties);
@@ -1036,6 +1051,7 @@ FReply FNamedSlotModelBase::HandleAcceptDrop(FDragDropEvent const& DragDropEvent
 
 		if (UWidget* DroppingWidget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 		{
+			Blueprint->OnVariableAdded(DroppingWidget->GetFName());
 			DoDrop(NamedSlotHost, DroppingWidget);
 			return FReply::Handled();
 		}
@@ -1267,14 +1283,38 @@ FText FHierarchyWidget::GetImageToolTipText() const
 
 FText FHierarchyWidget::GetLabelToolTipText() const
 {
-	// If the user has provided a name, give a tooltip with the widget type for easy reference
-	UWidget* WidgetTemplate = Item.GetTemplate();
-	if ( WidgetTemplate && !WidgetTemplate->IsGeneratedName() )
+	FText ToolTipText = FText::GetEmpty();
+
+	auto AppendNewLineOrSetValue = [&ToolTipText](const FText& NewText)
 	{
-		return FText::FromString(TEXT( "[" ) + WidgetTemplate->GetClass()->GetDisplayNameText().ToString() + TEXT( "]" ) );
+		static const FTextFormat ToolTipNewLineFormat = LOCTEXT("ToolTipNewLineFormat", "{0}\n\n{1}");
+		ToolTipText = ToolTipText.IsEmpty() ? NewText : FText::Format(ToolTipNewLineFormat, ToolTipText, NewText);
+	};
+
+	if (UWidget* WidgetTemplate = Item.GetTemplate())
+	{
+		// If the user has provided a name, give a tooltip with the widget type for easy reference
+		if (!WidgetTemplate->IsGeneratedName())
+		{
+			AppendNewLineOrSetValue(FText::FromString(TEXT( "[" ) + WidgetTemplate->GetClass()->GetDisplayNameText().ToString() + TEXT( "]" ) ));
+		}
+	
+		if (UE::UMG::Editor::bDisplayWidgetVariableGuids)
+		{
+			TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+			if (WidgetBlueprintEditor.IsValid())
+			{
+				if (const UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
+				{
+					static const FTextFormat VariableGUIDFormat = LOCTEXT("WidgetVariableGUIDFormat", "GUID: {0}");
+					const FGuid VariableGuid = WidgetBlueprint->WidgetVariableNameToGuidMap.FindRef(WidgetTemplate->GetFName());
+					AppendNewLineOrSetValue(FText::Format(VariableGUIDFormat, FText::FromString(VariableGuid.ToString(EGuidFormats::DigitsWithHyphens))));
+				}
+			}
+		}
 	}
 
-	return FText::GetEmpty();
+	return ToolTipText;
 }
 
 void FHierarchyWidget::GetFilterStrings(TArray<FString>& OutStrings) const

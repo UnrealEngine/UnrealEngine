@@ -39,6 +39,11 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
+namespace UE::UMG::Editor
+{
+	extern bool bDisplayWidgetVariableGuids;
+}
+
 const FName FAnimationTabSummoner::TabID(TEXT("Animations"));
 const FName FAnimationTabSummoner::WidgetAnimSequencerDrawerID(TEXT("WidgetAnimSequencer"));
 
@@ -187,6 +192,7 @@ public:
 				SAssignNew(InlineTextBlock, SInlineEditableTextBlock)
 				.Font(FCoreStyle::Get().GetFontStyle("NormalFont"))
 				.Text(this, &SWidgetAnimationListItem::GetMovieSceneText)
+				.ToolTipText(this, &SWidgetAnimationListItem::GetMovieSceneToolTipText)
 				//.HighlightText(InArgs._HighlightText)
 				.OnVerifyTextChanged(this, &SWidgetAnimationListItem::OnVerifyNameTextChanged)
 				.OnTextCommitted(this, &SWidgetAnimationListItem::OnNameTextCommited)
@@ -206,6 +212,23 @@ private:
 		if( ListItem.IsValid() )
 		{
 			return ListItem.Pin()->Animation->GetDisplayName();
+		}
+
+		return FText::GetEmpty();
+	}
+
+	FText GetMovieSceneToolTipText() const
+	{
+		if (UE::UMG::Editor::bDisplayWidgetVariableGuids && ListItem.IsValid() && BlueprintEditor.IsValid())
+		{
+			const UWidgetAnimation* WidgetAnimation = ListItem.Pin()->Animation;
+			const UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
+			if (WidgetAnimation && Blueprint)
+			{
+				static const FTextFormat VariableGUIDFormat = LOCTEXT("WidgetVariableGUIDFormat", "GUID: {0}");
+				const FGuid VariableGuid = Blueprint->WidgetVariableNameToGuidMap.FindRef(WidgetAnimation->GetFName());
+				return FText::Format(VariableGUIDFormat, FText::FromString(VariableGuid.ToString(EGuidFormats::DigitsWithHyphens)));
+			}
 		}
 
 		return FText::GetEmpty();
@@ -261,12 +284,17 @@ private:
 				{
 					Blueprint->Modify();
 					Blueprint->Animations.Add(WidgetAnimation);
+					Blueprint->OnVariableAdded(WidgetAnimation->GetFName());
 					ListItem.Pin()->bNewAnimation = false;
 
 					if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin())
 					{
 						WidgetBlueprintEditorPin->NotifyWidgetAnimListChanged();
 					}
+				}
+				else
+				{
+					Blueprint->OnVariableRenamed(OldFName, NewFName);
 				}
 			}
 
@@ -278,6 +306,7 @@ private:
 			const FScopedTransaction Transaction(LOCTEXT("NewAnimation", "New Animation"));
 			Blueprint->Modify();
 			Blueprint->Animations.Add(WidgetAnimation);
+			Blueprint->OnVariableAdded(WidgetAnimation->GetFName());
 			ListItem.Pin()->bNewAnimation = false;
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 
@@ -852,9 +881,11 @@ private:
 		{
 			const FScopedTransaction Transaction(LOCTEXT("DeleteAnimationTransaction", "Delete Animation"));
 			WidgetBlueprint->Modify();
+			const FName RemovedAnimationName = SelectedAnimation->Animation->GetFName();
 			// Rename the animation and move it to the transient package to avoid collisions.
 			SelectedAnimation->Animation->Rename( NULL, GetTransientPackage() );
 			WidgetAnimations.Remove(SelectedAnimation->Animation);
+			WidgetBlueprint->OnVariableRemoved(RemovedAnimationName);
 
 			UpdateAnimationList();
 		}

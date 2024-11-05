@@ -2,6 +2,7 @@
 
 #include "WidgetBlueprint.h"
 
+#include "Components/NamedSlot.h"
 #include "Components/Widget.h"
 #include "Blueprint/UserWidget.h"
 #include "MovieScene.h"
@@ -38,6 +39,8 @@
 #include "K2Node_Composite.h"
 #include "K2Node_FunctionResult.h"
 #include "Blueprint/WidgetNavigation.h"
+#include "WidgetBlueprintEditorUtils.h"
+#include "WidgetBlueprintExtension.h"
 #include "WidgetEditingProjectSettings.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
@@ -562,6 +565,8 @@ UWidgetBlueprint::UWidgetBlueprint(const FObjectInitializer& ObjectInitializer)
 	, bCanCallInitializedWithoutPlayerContext(false)
 	, TickFrequency(EWidgetTickFrequency::Auto)
 {
+	// Widget GUIDs must be cooked to support fixups at runtime, so enable by default
+	ShouldCookPropertyGuidsValue = EShouldCookBlueprintPropertyGuids::Yes;
 }
 
 void UWidgetBlueprint::ReplaceDeprecatedNodes()
@@ -698,9 +703,6 @@ void UWidgetBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 }
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITORONLY_DATA
 
 void UWidgetBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 {
@@ -981,7 +983,41 @@ bool UWidgetBlueprint::FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults&
 	return true;
 }
 
-#endif
+void UWidgetBlueprint::OnVariableAdded(const FName& VariableName)
+{
+	ensure(!WidgetVariableNameToGuidMap.Contains(VariableName));
+	Modify();
+	WidgetVariableNameToGuidMap.Emplace(VariableName, FGuid::NewGuid());
+}
+
+void UWidgetBlueprint::OnVariableRenamed(const FName& OldName, const FName& NewName)
+{
+	if (OldName == NewName)
+	{
+		return;
+	}
+
+	// We should never have an entry for the new name and always have an entry for the current name
+	ensure(!WidgetVariableNameToGuidMap.Contains(NewName));
+	
+	FGuid VariableGuid;
+	if (ensure(WidgetVariableNameToGuidMap.RemoveAndCopyValue(OldName, VariableGuid)))
+	{
+		Modify();
+		WidgetVariableNameToGuidMap.Emplace(NewName, VariableGuid);
+	}
+	else
+	{
+		OnVariableAdded(NewName);
+	}
+}
+
+void UWidgetBlueprint::OnVariableRemoved(const FName& VariableName)
+{
+	Modify();
+	WidgetVariableNameToGuidMap.Remove(VariableName);
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UWidgetBlueprint::Serialize(FArchive& Ar)
 {

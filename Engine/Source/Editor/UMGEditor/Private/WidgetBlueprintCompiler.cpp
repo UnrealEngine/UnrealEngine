@@ -33,6 +33,38 @@
 
 extern COREUOBJECT_API bool GMinimalCompileOnLoad;
 
+namespace UE::WidgetBlueprintCompiler::Private
+{
+	FProperty* FindChildProperty(const UStruct* Struct, const FName& PropertyName)
+	{
+		for (FField* Field = Struct->ChildProperties; Field != nullptr; Field = Field->Next)
+		{
+			if (Field->GetFName() == PropertyName)
+			{
+				return CastField<FProperty>(Field);
+			}
+		}
+				
+		return nullptr;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FWidgetBlueprintCompiler::FPopulateGeneratedVariablesContext
+FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext::FPopulateGeneratedVariablesContext(FWidgetBlueprintCompilerContext& InContext)
+	: Context(InContext)
+{}
+
+void FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext::AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const
+{
+	Context.AddGeneratedVariable(MoveTemp(VariableDescription));
+}
+
+UWidgetBlueprint* FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext::GetWidgetBlueprint() const
+{
+	return Context.WidgetBlueprint();
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FWidgetBlueprintCompiler::FCreateVariableContext
 FWidgetBlueprintCompilerContext::FCreateVariableContext::FCreateVariableContext(FWidgetBlueprintCompilerContext& InContext)
@@ -268,21 +300,6 @@ void FWidgetBlueprintCompilerContext::CreateFunctionList()
 	}
 }
 
-void FWidgetBlueprintCompilerContext::ValidateWidgetNames()
-{
-	UWidgetBlueprint* WidgetBP = WidgetBlueprint();
-
-	TSharedPtr<FKismetNameValidator> ParentBPNameValidator;
-	if ( WidgetBP->ParentClass != nullptr )
-	{
-		UBlueprint* ParentBP = Cast<UBlueprint>(WidgetBP->ParentClass->ClassGeneratedBy);
-		if ( ParentBP != nullptr )
-		{
-			ParentBPNameValidator = MakeShareable(new FKismetNameValidator(ParentBP));
-		}
-	}
-}
-
 template<typename TOBJ>
 struct FCullTemplateObjectsHelper
 {
@@ -510,13 +527,10 @@ void FWidgetBlueprintCompilerContext::CreateClassVariablesFromBlueprint()
 
 	UClass* ParentClass = WidgetBP->ParentClass;
 
-	ValidateWidgetNames();
-
 	// Build the set of variables based on the variable widgets in the first Widget Tree we find:
 	// in the current blueprint, the parent blueprint, and so on, until we find one.
 	TArray<UWidget*> Widgets;
 	UWidgetBlueprint* WidgetBPToScan = WidgetBP;
-	bool bSkipVariableCreation = false;
 	while (WidgetBPToScan != nullptr)
 	{
 		Widgets = WidgetBPToScan->GetAllSourceWidgets();
@@ -547,10 +561,6 @@ void FWidgetBlueprintCompilerContext::CreateClassVariablesFromBlueprint()
 
 			break;
 		}
-
-		// We don't want to create variables for widgets that are in a parent blueprint. They will be created at the Parent compilation.
-		// But we want them to be added to the Member variable map for validation of the BindWidget property
-		bSkipVariableCreation = true;
 		
 		// Get the parent WidgetBlueprint
 		WidgetBPToScan = WidgetBPToScan->ParentClass && WidgetBPToScan->ParentClass->ClassGeneratedBy 
@@ -558,32 +568,9 @@ void FWidgetBlueprintCompilerContext::CreateClassVariablesFromBlueprint()
 			: nullptr;
 	}
 
-	// Sort the widgets alphabetically
-	Widgets.Sort( []( const UWidget& Lhs, const UWidget& Rhs ) { return Rhs.GetFName().LexicalLess(Lhs.GetFName()); } );
-
 	// Add widget variables
 	for ( UWidget* Widget : Widgets ) 
 	{
-		bool bIsVariable = Widget->bIsVariable;
-
-		// In the event there are bindings for a widget, but it's not marked as a variable, make it one, but hide it from the UI.
-		// we do this so we can use FindField to locate it at runtime.
-		bIsVariable |= WidgetBP->Bindings.ContainsByPredicate([&Widget] (const FDelegateEditorBinding& Binding) {
-			return Binding.ObjectName == Widget->GetName();
-		});
-
-		// All UNamedSlot widgets are automatically variables, so that we can properly look them up quickly with FindField
-		// in UserWidgets.
-		bIsVariable |= Widget->IsA<UNamedSlot>();
-
-		// This code was added to fix the problem of recompiling dependent widgets, not using the newest
-		// class thus resulting in REINST failures in dependent blueprints.
-		UClass* WidgetClass = Widget->GetClass();
-		if ( UBlueprintGeneratedClass* BPWidgetClass = Cast<UBlueprintGeneratedClass>(WidgetClass) )
-		{
-			WidgetClass = BPWidgetClass->GetAuthoritativeClass();
-		}
-
 		// Look in the Parent class properties to find a property with the BindWidget meta tag of the same name and Type.
 		FObjectPropertyBase* ExistingProperty = CastField<FObjectPropertyBase>(ParentClass->FindPropertyByName(Widget->GetFName()));
 		if (ExistingProperty && 
@@ -594,42 +581,19 @@ void FWidgetBlueprintCompilerContext::CreateClassVariablesFromBlueprint()
 			continue;
 		}
 
-		// Skip non-variable widgets
-		if ( !bIsVariable )
+		// Check if the widget has a generated variable
+		for (const FBPVariableDescription& VarDesc : WidgetBP->GeneratedVariables)
 		{
-			continue;
-		}
-
-        // We skip variable creation if the Widget Tree was in the Parent Blueprint.
-		if (bSkipVariableCreation)
-		{
-			continue;
-		}
-
-		FEdGraphPinType WidgetPinType(UEdGraphSchema_K2::PC_Object, NAME_None, WidgetClass, EPinContainerType::None, false, FEdGraphTerminalType());
-		
-		// Always name the variable according to the underlying FName of the widget object
-		FProperty* WidgetProperty = CreateVariable(Widget->GetFName(), WidgetPinType);
-		if ( WidgetProperty != nullptr )
-		{
-			const FString DisplayName = Widget->IsGeneratedName() ? Widget->GetName() : Widget->GetLabelText().ToString();
-			WidgetProperty->SetMetaData(TEXT("DisplayName"), *DisplayName);
-			
-			// Only show variables if they're explicitly marked as variables.
-			if ( Widget->bIsVariable )
+			if (VarDesc.VarName == Widget->GetFName())
 			{
-				WidgetProperty->SetPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_DisableEditOnInstance);
-
-				const FString& CategoryName = Widget->GetCategoryName();
-				
-				// Only include Category metadata for variables (i.e. a visible/editable property); otherwise, UHT will raise a warning if this Blueprint is nativized.
-				WidgetProperty->SetMetaData(TEXT("Category"), *(CategoryName.IsEmpty() ? WidgetBP->GetName() : CategoryName));
+				FProperty* WidgetProperty = UE::WidgetBlueprintCompiler::Private::FindChildProperty(NewClass, VarDesc.VarName);
+				if (ensureMsgf(WidgetProperty, TEXT("The Widget Blueprint [%s] has a generated variable for the widget [%s] but we failed to find a property for it."), *WidgetBP->GetName(), *Widget->GetName()))
+				{
+					WidgetToMemberVariableMap.Add(Widget, WidgetProperty);
+				}
+						
+				break;
 			}
-
-			WidgetProperty->SetPropertyFlags(CPF_Instanced);
-			WidgetProperty->SetPropertyFlags(CPF_RepSkip);
-
-			WidgetToMemberVariableMap.Add(Widget, WidgetProperty);
 		}
 	}
 
@@ -651,22 +615,19 @@ void FWidgetBlueprintCompilerContext::CreateClassVariablesFromBlueprint()
 			// Create variables for widget animation
 			if (WidgetBPToScan == WidgetBP)
 			{
-				FEdGraphPinType WidgetPinType(UEdGraphSchema_K2::PC_Object, NAME_None, Animation->GetClass(), EPinContainerType::None, true, FEdGraphTerminalType());
-				FProperty* AnimationProperty = CreateVariable(Animation->GetFName(), WidgetPinType);
-
-				if (AnimationProperty != nullptr)
+				// Check if the animation has a generated variable
+				for (const FBPVariableDescription& VarDesc : WidgetBP->GeneratedVariables)
 				{
-					const FString DisplayName = Animation->GetDisplayName().ToString();
-					AnimationProperty->SetMetaData(TEXT("DisplayName"), *DisplayName);
-
-					AnimationProperty->SetMetaData(TEXT("Category"), TEXT("Animations"));
-
-					AnimationProperty->SetPropertyFlags(CPF_Transient);
-					AnimationProperty->SetPropertyFlags(CPF_BlueprintVisible);
-					AnimationProperty->SetPropertyFlags(CPF_BlueprintReadOnly);
-					AnimationProperty->SetPropertyFlags(CPF_RepSkip);
-
-					WidgetAnimToMemberVariableMap.Add(Animation, AnimationProperty);
+					if (VarDesc.VarName == Animation->GetFName())
+					{
+						FProperty* AnimationProperty = UE::WidgetBlueprintCompiler::Private::FindChildProperty(NewClass, VarDesc.VarName);
+						if (ensureMsgf(AnimationProperty, TEXT("The Widget Blueprint [%s] has a generated variable for the animation [%s] but we failed to find a property for it."), *WidgetBP->GetName(), *Animation->GetName()))
+						{
+							WidgetAnimToMemberVariableMap.Add(Animation, AnimationProperty);
+						}
+						
+						break;
+					}
 				}
 			}
 		}
@@ -797,6 +758,79 @@ void FWidgetBlueprintCompilerContext::SanitizeBindings(UBlueprintGeneratedClass*
 	}
 
 	WidgetBP->PropertyBindings = AttributeBindings;
+}
+
+void FWidgetBlueprintCompilerContext::ValidateAndFixUpVariableGuids()
+{
+	UWidgetBlueprint* WidgetBP = WidgetBlueprint();
+
+	// If we don't yet have any tracked variable guids, populate them deterministically
+	// The determinism is required so that stable guids are serialized when creating external references to this widget's variables before this widget is resaved
+	if (WidgetBP->WidgetVariableNameToGuidMap.IsEmpty())
+	{
+		WidgetBP->ForEachSourceWidget([WidgetBP](UWidget* Widget)
+		{
+			ensureAlways(!WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()));
+			WidgetBP->WidgetVariableNameToGuidMap.Emplace(Widget->GetFName(), FGuid::NewDeterministicGuid(Widget->GetPathName()));
+		});
+
+		for (UWidgetAnimation* Animation : WidgetBP->Animations)
+		{
+			if (Animation)
+			{
+				ensureAlways(!WidgetBP->WidgetVariableNameToGuidMap.Contains(Animation->GetFName()));
+				WidgetBP->WidgetVariableNameToGuidMap.Emplace(Animation->GetFName(), FGuid::NewDeterministicGuid(Animation->GetPathName()));
+			}
+		}
+	}
+	else
+	{
+		// Validate that our variable guids are properly tracked and fixup issues that may have been caused by missed cases
+
+		// Verify all variables have a stored GUID
+		TSet<FName> SeenVariableNames;
+		WidgetBP->ForEachSourceWidget([WidgetBP, &SeenVariableNames](UWidget* Widget)
+		{
+			if (!ensureAlwaysMsgf(WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()), TEXT("Widget [%s] was added but did not get a GUID"), *Widget->GetName()))
+			{
+				WidgetBP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
+			}
+			SeenVariableNames.Add(Widget->GetFName());
+		});
+
+		for (UWidgetAnimation* Animation : WidgetBP->Animations)
+		{
+			if (Animation)
+			{
+				if (!ensureAlwaysMsgf(WidgetBP->WidgetVariableNameToGuidMap.Contains(Animation->GetFName()), TEXT("Animation [%s] was added but did not get a GUID"), *Animation->GetName()))
+				{
+					WidgetBP->WidgetVariableNameToGuidMap.Add(Animation->GetFName(), FGuid::NewGuid());
+				}
+				SeenVariableNames.Add(Animation->GetFName());
+			}
+		}
+
+		TMap<FGuid, FName> GuidToVariableNameMap;
+
+		// Verify we're only storing GUIDs for variables we still have and that none collide
+		for (auto It = WidgetBP->WidgetVariableNameToGuidMap.CreateIterator(); It; ++It)
+		{
+			if (!ensureAlwaysMsgf(It.Value().IsValid(), TEXT("Variable [%s] has an invalid GUID"), *It.Key().ToString()))
+			{
+				It.Value() = FGuid::NewGuid();
+			}
+			
+			if (ensureAlwaysMsgf(!GuidToVariableNameMap.Contains(It.Value()), TEXT("The variables [%s] and [%s] have the same GUID, delete and recreate one of them to fix this error"), *It.Key().ToString(), *GuidToVariableNameMap[It.Value()].ToString()))
+			{
+				GuidToVariableNameMap.Add(It.Value(), It.Key());
+			}
+
+			if (!ensureAlwaysMsgf(SeenVariableNames.Contains(It.Key()), TEXT("Variable [%s] was deleted but still has a GUID"), *It.Key().ToString()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 }
 
 void FWidgetBlueprintCompilerContext::FixAbandonedWidgetTree(UWidgetBlueprint* WidgetBP)
@@ -1399,6 +1433,110 @@ void FWidgetBlueprintCompilerContext::EnsureProperGeneratedClass(UClass*& Target
 	}
 }
 
+void FWidgetBlueprintCompilerContext::PopulateBlueprintGeneratedVariables()
+{
+	Super::PopulateBlueprintGeneratedVariables();
+
+	ValidateAndFixUpVariableGuids();
+	
+	UWidgetBlueprint* WidgetBP = WidgetBlueprint();
+
+	// Widget Variables
+	{
+		TArray<UWidget*> SortedWidgets = WidgetBP->GetAllSourceWidgets();
+		SortedWidgets.Sort( []( const UWidget& Lhs, const UWidget& Rhs ) { return Rhs.GetFName().LexicalLess(Lhs.GetFName()); } );
+
+		for (UWidget* Widget : SortedWidgets)
+		{
+			// All UNamedSlot widgets are automatically variables, so that we can properly look them up quickly with FindField
+			// in UserWidgets.
+			// In the event there are bindings for a widget, but it's not marked as a variable, make it one, but hide it from the UI.
+			// we do this so we can use FindField to locate it at runtime.
+			const bool bShouldGenerateVariable = Widget->bIsVariable
+				|| Widget->IsA<UNamedSlot>()
+				|| WidgetBP->Bindings.ContainsByPredicate([&Widget] (const FDelegateEditorBinding& Binding) {
+					return Binding.ObjectName == Widget->GetName();
+				});
+
+			if (!bShouldGenerateVariable)
+			{
+				continue;
+			}
+
+			// Look in the Parent class properties to find a property with the BindWidget meta tag of the same name and Type.
+			FObjectPropertyBase* ExistingProperty = CastField<FObjectPropertyBase>(WidgetBP->ParentClass->FindPropertyByName(Widget->GetFName()));
+			if (ExistingProperty && 
+				FWidgetBlueprintEditorUtils::IsBindWidgetProperty(ExistingProperty) && 
+				Widget->IsA(ExistingProperty->PropertyClass))
+			{
+				continue;
+			}
+
+			// This code was added to fix the problem of recompiling dependent widgets, not using the newest
+			// class thus resulting in REINST failures in dependent blueprints.
+			UClass* WidgetClass = Widget->GetClass();
+			if ( UBlueprintGeneratedClass* BPWidgetClass = Cast<UBlueprintGeneratedClass>(WidgetClass) )
+			{
+				WidgetClass = BPWidgetClass->GetAuthoritativeClass();
+			}
+			
+			ensure(WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()));
+
+			FBPVariableDescription WidgetVariableDesc;
+			WidgetVariableDesc.VarName = Widget->GetFName();
+			WidgetVariableDesc.VarGuid = WidgetBP->WidgetVariableNameToGuidMap.FindRef(Widget->GetFName());
+			WidgetVariableDesc.VarType = FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, WidgetClass, EPinContainerType::None, false, FEdGraphTerminalType());
+			WidgetVariableDesc.FriendlyName = Widget->IsGeneratedName() ? Widget->GetName() : Widget->GetLabelText().ToString();
+			WidgetVariableDesc.PropertyFlags = (CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference | CPF_RepSkip);
+		
+			// Only show variables if they're explicitly marked as variables.
+			if (Widget->bIsVariable)
+			{
+				WidgetVariableDesc.PropertyFlags |= (CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_DisableEditOnInstance);
+
+				// Only include Category metadata for variables (i.e. a visible/editable property); otherwise, UHT will raise a warning if this Blueprint is nativized.
+				const FString& CategoryName = Widget->GetCategoryName();
+				WidgetVariableDesc.SetMetaData(TEXT("Category"), *(CategoryName.IsEmpty() ? WidgetBP->GetName() : CategoryName));
+			}
+
+			AddGeneratedVariable(MoveTemp(WidgetVariableDesc));
+		}
+	}
+
+	// Animation Variables
+	{
+		for (UWidgetAnimation* Animation : WidgetBP->Animations)
+		{
+			// BindWidgetAnims already have properties
+			FObjectPropertyBase* ExistingProperty = CastField<FObjectPropertyBase>(WidgetBP->ParentClass->FindPropertyByName(Animation->GetFName()));
+			if (ExistingProperty &&
+				FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(ExistingProperty) &&
+				ExistingProperty->PropertyClass->IsChildOf(UWidgetAnimation::StaticClass()))
+			{
+				continue;
+			}
+
+			ensure(WidgetBP->WidgetVariableNameToGuidMap.Contains(Animation->GetFName()));
+			FBPVariableDescription AnimVariableDesc;
+			AnimVariableDesc.VarName = Animation->GetFName();
+			AnimVariableDesc.VarGuid = WidgetBP->WidgetVariableNameToGuidMap.FindRef(Animation->GetFName());
+			AnimVariableDesc.VarType = FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, Animation->GetClass(), EPinContainerType::None, true, FEdGraphTerminalType());
+			AnimVariableDesc.FriendlyName =  Animation->GetDisplayName().ToString();
+			AnimVariableDesc.PropertyFlags = (CPF_Transient | CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_RepSkip);
+			AnimVariableDesc.SetMetaData(TEXT("Category"), TEXT("Animations"));
+			ensure(!WidgetBP->GeneratedVariables.ContainsByPredicate([&AnimVariableDesc](const FBPVariableDescription& VariableDescription) { return VariableDescription.VarName == AnimVariableDesc.VarName; }));
+			ensure(!AnimVariableDesc.VarGuid.IsValid() || !WidgetBP->GeneratedVariables.ContainsByPredicate([&AnimVariableDesc](const FBPVariableDescription& VariableDescription) { return VariableDescription.VarGuid.IsValid() && VariableDescription.VarGuid == AnimVariableDesc.VarGuid; }));
+			AddGeneratedVariable(MoveTemp(AnimVariableDesc));
+		}
+	}
+
+	FWidgetBlueprintCompilerContext* Self = this;
+	UWidgetBlueprintExtension::ForEachExtension(WidgetBlueprint(), [Self](UWidgetBlueprintExtension* InExtension)
+		{
+			InExtension->PopulateGeneratedVariables(FPopulateGeneratedVariablesContext(*Self));
+		});
+}
+
 void FWidgetBlueprintCompilerContext::SpawnNewClass(const FString& NewClassName)
 {
 	NewWidgetBlueprintClass = FindObject<UWidgetBlueprintGeneratedClass>(Blueprint->GetOutermost(), *NewClassName);
@@ -1474,6 +1612,17 @@ void FWidgetBlueprintCompilerContext::AddExtension(UWidgetBlueprintGeneratedClas
 	check(Class);
 	check(Extension);
 	Class->Extensions.Add(Extension);
+}
+
+void FWidgetBlueprintCompilerContext::AddGeneratedVariable(FBPVariableDescription&& VariableDescription) const
+{
+	UWidgetBlueprint* WidgetBP = WidgetBlueprint();
+	ensureAlwaysMsgf(!WidgetBP->GeneratedVariables.ContainsByPredicate([&VariableDescription](const FBPVariableDescription& TestVar) { return TestVar.VarName == VariableDescription.VarName; }),
+		TEXT("Widget Blueprint [%s] already contains generated variable with name [%s]"), *GetNameSafe(WidgetBP), *VariableDescription.VarName.ToString());
+	ensureAlwaysMsgf(!VariableDescription.VarGuid.IsValid() || !WidgetBP->GeneratedVariables.ContainsByPredicate([&VariableDescription](const FBPVariableDescription& TestVar) { return TestVar.VarGuid.IsValid() && TestVar.VarGuid == VariableDescription.VarGuid; }),
+		TEXT("Attempting to add generated variable [%s] to Widget Blueprint [%s] that has the same GUID as another variable"), *VariableDescription.VarName.ToString(), *GetNameSafe(WidgetBP));
+	
+	WidgetBP->GeneratedVariables.Emplace(MoveTemp(VariableDescription));
 }
 
 #undef LOCTEXT_NAMESPACE
