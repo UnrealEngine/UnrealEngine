@@ -2654,7 +2654,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 	}
 
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
-	int32 NumTotalTasks = 0;
+	int32 NumTotalEnabledTasks = 0;
 
 	const bool bHasEvents = EventQueue && EventQueue->HasEvents();
 
@@ -2747,7 +2747,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 					STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView,
 						TaskResult != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
 						TaskResult);
-				
+
+
 					// TODO: Add more control over which states can control the failed/succeeded result.
 					if (TaskResult != EStateTreeRunStatus::Running)
 					{
@@ -2767,16 +2768,17 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 				}
 				ensureMsgf(bTaskTicked, TEXT("ShouldTickTasks is true but no tasks were tick for State: '%s' inside theStateTree %s."), *State.Name.ToString(), *CurrentStateTree->GetPathName());
 			}
-			NumTotalTasks += State.TasksNum;
+
+			NumTotalEnabledTasks += State.EnabledTasksNum;
 		}
 	}
 
-	if (NumTotalTasks == 0)
+	if (NumTotalEnabledTasks == 0)
 	{
-		// No tasks, done ticking.
+		// No enabled tasks, done ticking. Check from the bottom state in the bottom frame to trigger completion transitions
 		Result = EStateTreeRunStatus::Succeeded;
-		Exec.CompletedFrameIndex = FStateTreeIndex16(0);
-		Exec.CompletedStateHandle = Exec.ActiveFrames.Num() > 0 ? Exec.ActiveFrames[0].ActiveStates.Last() : FStateTreeStateHandle::Invalid;
+		Exec.CompletedFrameIndex = Exec.ActiveFrames.Num() > 0 ? FStateTreeIndex16(Exec.ActiveFrames.Num() - 1) : FStateTreeIndex16::Invalid;
+		Exec.CompletedStateHandle = Exec.ActiveFrames.Num() > 0 ? Exec.ActiveFrames.Last().ActiveStates.Last() : FStateTreeStateHandle::Invalid;
 	}
 
 	return Result;
@@ -3562,6 +3564,13 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 						break;
 					}
 				}
+			}
+
+			// if a valid completion transition has already been found, the remaining transitions in parent frames won't have a higher priority than the found one
+			// so skip the remainder. this also prevented false positive warnings and ensures from STDebugger
+			if (NextTransition.Priority != EStateTreeTransitionPriority::None)
+			{
+				break;
 			}
 		}
 

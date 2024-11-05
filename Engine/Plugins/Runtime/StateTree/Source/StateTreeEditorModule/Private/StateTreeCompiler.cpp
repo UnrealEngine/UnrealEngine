@@ -752,12 +752,18 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		}
 		
 		bool bCreateTaskSucceeded = true;
+		int32 EnabledTasksNum = 0;
 		for (FStateTreeEditorNode& TaskNode : Tasks)
 		{
 			// Silently ignore empty nodes.
 			if (!TaskNode.Node.IsValid())
 			{
 				continue;
+			}
+
+			if(TaskNode.bIsNodeEnabled)
+			{
+				EnabledTasksNum += 1;
 			}
 
 			const FStateTreeDataHandle TaskDataHandle(EStateTreeDataSourceType::ActiveInstanceData, InstanceDataIndex++, CompactStateHandle);
@@ -789,6 +795,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		}
 
 		CompactState.TasksNum = uint8(TasksNum);
+		CompactState.EnabledTasksNum = uint8(EnabledTasksNum);
 		CompactState.InstanceDataNum = uint8(InstanceDataNum);
 
 		if (!CreateBindingsForNodes(Tasks, FStateTreeIndex16(TasksBegin), InstanceStructs))

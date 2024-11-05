@@ -772,6 +772,13 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	UPROPERTY()
 	uint8 TasksNum = 0;
 
+	/**
+	 * Number of enabled tasks
+	 * todo: this should be removed once we finished only compiling enabled elements for StateTree Compiler 
+	 */
+	UPROPERTY()
+	uint8 EnabledTasksNum = 0;
+
 	/** Number of instance data */
 	UPROPERTY()
 	uint8 InstanceDataNum = 0;
