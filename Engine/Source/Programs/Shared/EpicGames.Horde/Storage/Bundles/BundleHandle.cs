@@ -13,6 +13,17 @@ namespace EpicGames.Horde.Storage.Bundles
 	public abstract class BundleHandle
 	{
 		/// <summary>
+		/// Locator for this bundle
+		/// </summary>
+		public BlobLocator Locator { get; }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		protected BundleHandle(BlobLocator locator)
+			=> Locator = locator;
+
+		/// <summary>
 		/// Flush contents of the bundle to storage
 		/// </summary>
 		public abstract ValueTask FlushAsync(CancellationToken cancellationToken = default);
@@ -30,7 +41,11 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// <summary>
 		/// Attempt to get a locator for this bundle
 		/// </summary>
-		public abstract bool TryGetLocator(out BlobLocator locator);
+		public bool TryGetLocator(out BlobLocator locator)
+		{
+			locator = Locator;
+			return true;
+		}
 	}
 
 	/// <summary>
@@ -39,15 +54,14 @@ namespace EpicGames.Horde.Storage.Bundles
 	class FlushedBundleHandle : BundleHandle
 	{
 		readonly BundleStorageNamespace _storageNamespace;
-		readonly BlobLocator _locator;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		public FlushedBundleHandle(BundleStorageNamespace storageNamespace, BlobLocator locator)
+			: base(locator)
 		{
 			_storageNamespace = storageNamespace;
-			_locator = locator;
 		}
 
 		/// <inheritdoc/>
@@ -55,26 +69,19 @@ namespace EpicGames.Horde.Storage.Bundles
 
 		/// <inheritdoc/>
 		public override Task<Stream> OpenAsync(int offset = 0, int? length = null, CancellationToken cancellationToken = default)
-			=> _storageNamespace.Backend.OpenBlobAsync(_locator, offset, length, cancellationToken);
+			=> _storageNamespace.Backend.OpenBlobAsync(Locator, offset, length, cancellationToken);
 
 		/// <inheritdoc/>
 		public override async ValueTask<IReadOnlyMemoryOwner<byte>> ReadAsync(int offset, int? length, CancellationToken cancellationToken = default)
-			=> await _storageNamespace.Backend.ReadBlobAsync(_locator, offset, length, cancellationToken);
+			=> await _storageNamespace.Backend.ReadBlobAsync(Locator, offset, length, cancellationToken);
 
 		/// <inheritdoc/>
-		public override bool TryGetLocator(out BlobLocator locator)
-		{
-			locator = _locator;
-			return true;
-		}
+		public override bool Equals(object? obj) => obj is FlushedBundleHandle other && Locator == other.Locator;
 
 		/// <inheritdoc/>
-		public override bool Equals(object? obj) => obj is FlushedBundleHandle other && _locator == other._locator;
+		public override int GetHashCode() => Locator.GetHashCode();
 
 		/// <inheritdoc/>
-		public override int GetHashCode() => _locator.GetHashCode();
-
-		/// <inheritdoc/>
-		public override string ToString() => _locator.ToString();
+		public override string ToString() => Locator.ToString();
 	}
 }

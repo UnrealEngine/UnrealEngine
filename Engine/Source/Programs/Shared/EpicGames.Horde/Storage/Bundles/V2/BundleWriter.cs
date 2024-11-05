@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Storage.Bundles.V2
 {
@@ -37,7 +38,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			public override async ValueTask<BlobData> ReadExportAsync(int exportIdx, CancellationToken cancellationToken = default)
 			{
-				lock (_bundle.LockObject)
+				lock (_bundle._lockObject)
 				{
 					if (_flushedHandle == null)
 					{
@@ -51,14 +52,14 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				=> _flushedHandle?.TryAppendIdentifier(builder) ?? false;
 		}
 
-		// Fragment of a bundle that needs to be written to storage.
+		// Bundle that has not yet been written to storage.
 		internal sealed class PendingBundleHandle : BundleHandle, IDisposable
 		{
-			readonly object _lockObject = new object();
+			public readonly object _lockObject = new object();
 
+			readonly BundleWriter _outer;
 			readonly BundleStorageNamespace _storageNamespace;
-			readonly string? _basePath;
-			readonly BundleCache _cache;
+			readonly BundleCache _bundleCache;
 			readonly BundleOptions _bundleOptions;
 
 			FlushedBundleHandle? _flushedHandle;
@@ -69,10 +70,8 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			RefCountedMemoryWriter? _encodedPacketWriter;
 			readonly HashSet<BlobLocator> _bundleImports = new HashSet<BlobLocator>();
 
-			/// <summary>
-			/// Object used for locking access to this bundle's state
-			/// </summary>
-			public object LockObject => _lockObject;
+			public Task? _writeTask;
+			public readonly TaskCompletionSource _startWriteTcs = new TaskCompletionSource();
 
 			public FlushedBundleHandle? FlushedHandle => _flushedHandle;
 
@@ -81,14 +80,15 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			/// </summary>
 			public int Length => _encodedPacketWriter?.Length ?? throw new InvalidOperationException("Bundle has been flushed");
 
-			public PendingBundleHandle(BundleStorageNamespace storageNamespace, string? basePath, BundleCache cache, BundleOptions bundleOptions)
+			public PendingBundleHandle(BundleWriter outer, BlobLocator locator)
+				: base(locator)
 			{
-				_storageNamespace = storageNamespace;
-				_basePath = basePath;
-				_cache = cache;
-				_bundleOptions = bundleOptions;
+				_outer = outer;
+				_storageNamespace = _outer._storageNamespace;
+				_bundleCache = _outer._bundleCache;
+				_bundleOptions = _outer._bundleOptions;
 
-				_encodedPacketWriter = new RefCountedMemoryWriter(_cache.Allocator, 65536, nameof(PendingBundleHandle));
+				_encodedPacketWriter = new RefCountedMemoryWriter(_bundleCache.Allocator, 65536, nameof(PendingBundleHandle));
 
 				StartPacket();
 			}
@@ -156,7 +156,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				RuntimeAssert(_packetWriter == null);
 
 				_packetHandle = new PendingPacketHandle(this);
-				_packetWriter = new PacketWriter(this, _packetHandle, _cache.Allocator, _lockObject);
+				_packetWriter = new PacketWriter(this, _packetHandle, _bundleCache.Allocator, _lockObject);
 			}
 
 			void FinishPacket()
@@ -175,7 +175,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 					// Point the packet handle to the encoded data
 					lock (_lockObject)
 					{
-						FlushedPacketHandle flushedPacketHandle = new FlushedPacketHandle(_storageNamespace, this, packetOffset, packetLength, _cache);
+						FlushedPacketHandle flushedPacketHandle = new FlushedPacketHandle(_storageNamespace, this, packetOffset, packetLength, _bundleCache);
 						_packetHandle.CompletePacket(flushedPacketHandle);
 					}
 				}
@@ -188,10 +188,15 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				_packetHandle = null;
 			}
 
-			// Write this bundle to storage
 			public override async ValueTask FlushAsync(CancellationToken cancellationToken = default)
 			{
-				// Check we haven't already flushed this bundle
+				Task writeTask = await _outer.StartWriteAsync(this, cancellationToken);
+				await writeTask.WaitAsync(cancellationToken);
+			}
+
+			// Handle writing the bundle to storage
+			public async Task WriteAsync(CancellationToken cancellationToken = default)
+			{
 				if (_encodedPacketWriter == null)
 				{
 					return;
@@ -211,8 +216,8 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				FlushedBundleHandle flushedHandle;
 				using (ReadOnlySequenceStream stream = new ReadOnlySequenceStream(_encodedPacketWriter.AsSequence()))
 				{
-					BlobLocator locator = await _storageNamespace.Backend.WriteBlobAsync(stream, _bundleImports, _basePath, cancellationToken);
-					flushedHandle = new FlushedBundleHandle(_storageNamespace, locator);
+					await _storageNamespace.Backend.WriteBlobAsync(Locator, stream, _bundleImports, cancellationToken);
+					flushedHandle = new FlushedBundleHandle(_storageNamespace, Locator);
 				}
 
 				// Release all the intermediate data
@@ -267,39 +272,56 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 				return await _flushedHandle.ReadAsync(offset, length, cancellationToken);
 			}
-
-			/// <inheritdoc/>
-			public override bool TryGetLocator(out BlobLocator locator)
-			{
-				if (_flushedHandle == null)
-				{
-					locator = default;
-					return false;
-				}
-				return _flushedHandle.TryGetLocator(out locator);
-			}
 		}
 
 		readonly BundleStorageNamespace _storageNamespace;
 		readonly string? _basePath;
 		readonly BundleOptions _bundleOptions;
 		readonly BundleCache _bundleCache;
+		readonly ILogger _logger;
+		readonly CancellationToken _cancellationToken;
+
+		readonly string _locatorPrefix;
+		int _locatorSuffix;
 
 		PendingBundleHandle _currentBundle;
 
+		readonly AsyncEvent _taskFinished = new AsyncEvent();
+		int _numTasks;
+
 		/// <summary>
-		/// 
+		/// Constructor
 		/// </summary>
-		public BundleWriter(BundleStorageNamespace storageNamespace, string? basePath, BundleCache bundleCache, BundleOptions bundleOptions, BlobSerializerOptions? blobOptions)
+		public BundleWriter(BundleStorageNamespace storageNamespace, string? basePath, BundleCache bundleCache, BundleOptions bundleOptions, BlobSerializerOptions? blobOptions, ILogger logger, CancellationToken cancellationToken)
 			: base(blobOptions)
 		{
+			string instanceSuffix = Guid.NewGuid().ToString("n");
+
 			_storageNamespace = storageNamespace;
 			_basePath = basePath;
 			_bundleOptions = bundleOptions;
 			_bundleCache = bundleCache;
+			_logger = logger;
+			_cancellationToken = cancellationToken;
 
-			_currentBundle = new PendingBundleHandle(storageNamespace, basePath, bundleCache, _bundleOptions);
+			if (String.IsNullOrEmpty(basePath))
+			{
+				_locatorPrefix = instanceSuffix;
+			}
+			else if (basePath.EndsWith("/", StringComparison.Ordinal))
+			{
+				_locatorPrefix = $"{basePath}{instanceSuffix}";
+			}
+			else
+			{
+				_locatorPrefix = $"{basePath}/{instanceSuffix}";
+			}
+
+			_currentBundle = new PendingBundleHandle(this, GetNextLocator());
 		}
+
+		BlobLocator GetNextLocator()
+			=> new BlobLocator($"{_locatorPrefix}_{Interlocked.Increment(ref _locatorSuffix)}");
 
 		/// <inheritdoc/>
 		public override async ValueTask DisposeAsync()
@@ -308,17 +330,78 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			_currentBundle.Dispose();
 		}
 
+		async Task WriteCurrentBundleAsync(CancellationToken cancellationToken = default)
+		{
+			await StartWriteAsync(_currentBundle, cancellationToken);
+			_currentBundle = new PendingBundleHandle(this, GetNextLocator());
+		}
+
+		async Task<Task> StartWriteAsync(PendingBundleHandle bundle, CancellationToken cancellationToken)
+		{
+			lock (bundle._lockObject)
+			{
+				bundle._writeTask ??= Task.Run(() => HandleBundleWriteAsync(bundle), CancellationToken.None);
+			}
+			await bundle._startWriteTcs.Task.WaitAsync(cancellationToken);
+			return bundle._writeTask;
+		}
+
+		async Task HandleBundleWriteAsync(PendingBundleHandle bundle)
+		{
+			Interlocked.Increment(ref _numTasks);
+			try
+			{
+				await _bundleCache.WriteSemaphore.WaitAsync(_cancellationToken);
+				bundle._startWriteTcs.SetResult();
+
+				try
+				{
+					await bundle.WriteAsync(_cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					_logger.LogDebug("Write of {Locator} was cancelled", bundle.Locator);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Error writing {Locator}: {Message}", bundle.Locator, ex.Message);
+				}
+				finally
+				{
+					bundle.Dispose();
+					_bundleCache.WriteSemaphore.Release();
+				}
+			}
+			catch (Exception ex)
+			{
+				bundle._startWriteTcs.SetException(ex);
+			}
+			finally
+			{
+				Interlocked.Decrement(ref _numTasks);
+				_taskFinished.Set();
+			}
+		}
+
 		/// <inheritdoc/>
 		public override async Task FlushAsync(CancellationToken cancellationToken = default)
 		{
-			await _currentBundle.FlushAsync(cancellationToken);
-			_currentBundle.Dispose();
-			_currentBundle = new PendingBundleHandle(_storageNamespace, _basePath, _bundleCache, _bundleOptions);
+			await WriteCurrentBundleAsync(cancellationToken);
+
+			for (; ; )
+			{
+				Task taskFinished = _taskFinished.Task;
+				if (Interlocked.CompareExchange(ref _numTasks, 0, 0) == 0)
+				{
+					break;
+				}
+				await taskFinished.WaitAsync(cancellationToken);
+			}
 		}
 
 		/// <inheritdoc/>
 		public override IBlobWriter Fork()
-			=> new BundleWriter(_storageNamespace, _basePath, _bundleCache, _bundleOptions, Options);
+			=> new BundleWriter(_storageNamespace, _basePath, _bundleCache, _bundleOptions, Options, _logger, _cancellationToken);
 
 		/// <inheritdoc/>
 		public override Memory<byte> GetOutputBuffer(int usedSize, int desiredSize)
@@ -330,7 +413,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			ExportHandle exportHandle = _currentBundle.CompleteExport(type, size, references, aliases);
 			if (_currentBundle.Length > _bundleOptions.MaxBlobSize)
 			{
-				await FlushAsync(cancellationToken);
+				await WriteCurrentBundleAsync(cancellationToken);
 			}
 			return exportHandle;
 		}

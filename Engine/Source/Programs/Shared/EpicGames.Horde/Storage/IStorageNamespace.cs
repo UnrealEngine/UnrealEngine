@@ -37,8 +37,9 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		/// <param name="basePath">Base path for any nodes written from the writer.</param>
 		/// <param name="serializerOptions">Options for serializing classes</param>
+		/// <param name="cancellationToken">Cancellation token used for any buffered blob writes. Blob writers will flush on close, unless this cancellation token is signalled.</param>
 		/// <returns>New writer instance. Must be disposed after use.</returns>
-		IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null);
+		IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default);
 
 		#endregion
 

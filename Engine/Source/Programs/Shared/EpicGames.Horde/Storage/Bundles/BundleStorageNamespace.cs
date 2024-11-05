@@ -25,6 +25,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		readonly BundleOptions _options;
 		readonly PacketReaderStats _packetReaderStats = new PacketReaderStats();
 		readonly Bundles.V1.BundleReader _bundleReader;
+		readonly ILogger _logger;
 
 		internal Bundles.V1.BundleReader BundleReader => _bundleReader;
 
@@ -57,6 +58,7 @@ namespace EpicGames.Horde.Storage.Bundles
 			_cache = cache;
 			_options = options ?? BundleOptions.Default;
 			_bundleReader = new Bundles.V1.BundleReader(this, cache, logger);
+			_logger = logger;
 		}
 
 		/// <summary>
@@ -146,7 +148,7 @@ namespace EpicGames.Horde.Storage.Bundles
 			return locators;
 		}
 
-		#region Nodes
+		#region Blobs
 
 		/// <inheritdoc/>
 		public IBlobRef CreateBlobRef(BlobLocator locator)
@@ -175,7 +177,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		}
 
 		/// <inheritdoc/>
-		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null)
+		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default)
 		{
 			BundleVersion version = _options.MaxVersion;
 			if (version == BundleVersion.LatestV1)
@@ -184,7 +186,7 @@ namespace EpicGames.Horde.Storage.Bundles
 			}
 			else if (version == BundleVersion.LatestV2)
 			{
-				return new Bundles.V2.BundleWriter(this, basePath, _cache, _options, serializerOptions);
+				return new Bundles.V2.BundleWriter(this, basePath, _cache, _options, serializerOptions, _logger, cancellationToken);
 			}
 			else
 			{

@@ -61,6 +61,9 @@ namespace EpicGames.Horde.Storage.Bundles
 		readonly IScopedAsyncCache<BundlePageCacheKey, IReadOnlyMemoryOwner<byte>> _bundlePageCache;
 		readonly MemoryCache? _headerCache;
 		readonly MemoryCache? _packetCache;
+#pragma warning disable CA2213
+		readonly SemaphoreSlim _writeSemaphore;
+#pragma warning restore CA2213
 
 		internal IScopedAsyncCache<PacketReaderCacheKey, PacketReader> PacketReaderCache => _packetReaderCache;
 		internal IScopedAsyncCache<BundlePageCacheKey, IReadOnlyMemoryOwner<byte>> BundlePageCache => _bundlePageCache;
@@ -94,6 +97,11 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// Whether there is a packet cache present
 		/// </summary>
 		public bool HasPacketCache => _packetCache != null;
+
+		/// <summary>
+		/// Semaphore for writing new data
+		/// </summary>
+		public SemaphoreSlim WriteSemaphore => _writeSemaphore;
 
 		/// <summary>
 		/// Constructor
@@ -153,11 +161,15 @@ namespace EpicGames.Horde.Storage.Bundles
 			{
 				_packetCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = options.PacketCacheSize });
 			}
+
+			_writeSemaphore = new SemaphoreSlim(64);
 		}
 
 		/// <inheritdoc/>
 		public ValueTask DisposeAsync()
 		{
+			WriteSemaphore.Dispose();
+
 			_packetReaderCache.Clear();
 			_bundlePageCache.Clear();
 

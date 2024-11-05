@@ -844,7 +844,7 @@ namespace JobDriver.Execution
 				Stopwatch timer = Stopwatch.StartNew();
 
 				IHashedBlobRef<DirectoryNode> rootNodeRef;
-				await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName))
+				await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName, cancellationToken: cancellationToken))
 				{
 					DirectoryNode buildGraphNode = new DirectoryNode();
 					await buildGraphNode.AddFilesAsync(workspaceDir, buildGraphFiles, blobWriter, cancellationToken: cancellationToken);
@@ -1374,7 +1374,7 @@ namespace JobDriver.Execution
 				Stopwatch timer = Stopwatch.StartNew();
 
 				IHashedBlobRef<DirectoryNode> outputNodeRef;
-				await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName))
+				await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName, cancellationToken: cancellationToken))
 				{
 					DirectoryNode outputNode = new DirectoryNode();
 
@@ -1464,7 +1464,7 @@ namespace JobDriver.Execution
 					Stopwatch timer = Stopwatch.StartNew();
 
 					IHashedBlobRef<DirectoryNode> outputNodeRef;
-					await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName))
+					await using (IBlobWriter blobWriter = storage.CreateBlobWriter(artifact.RefName, cancellationToken: cancellationToken))
 					{
 						DirectoryNode outputNode = new DirectoryNode();
 
