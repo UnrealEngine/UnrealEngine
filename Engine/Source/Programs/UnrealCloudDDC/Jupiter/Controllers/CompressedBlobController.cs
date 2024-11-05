@@ -17,6 +17,7 @@ using Jupiter.Implementation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
+using OpenTelemetry.Trace;
 using ContentId = Jupiter.Implementation.ContentId;
 
 namespace Jupiter.Controllers
@@ -62,6 +63,8 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
+
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
 			try
 			{
@@ -228,6 +231,7 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
 
 			try
