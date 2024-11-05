@@ -2711,8 +2711,8 @@ static void WritePages(
 			PackedBoneInfluenceHeaders.SetNumUninitialized(Page.NumClusters);
 		}
 		
-		const uint32 NumPackedClusterDwords = Page.NumClusters * sizeof(FPackedCluster) / sizeof(uint32);
-		const uint32 MaterialTableStartOffsetInDwords = (NANITE_GPU_PAGE_HEADER_SIZE / 4) + NumPackedClusterDwords;
+		check((Page.GpuSizes.GetMaterialTableOffset() & 3) == 0);
+		const uint32 MaterialTableStartOffsetInDwords = Page.GpuSizes.GetMaterialTableOffset() >> 2;
 
 		FPageSections GpuSectionOffsets = Page.GpuSizes.GetOffsets();
 		TMap<FVariableVertex, uint32> UniqueVertices;
