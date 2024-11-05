@@ -516,7 +516,13 @@ namespace HordeServer.Jobs
 				abortedByUserInfo = (await _userCollection.GetCachedUserAsync(job.AbortedByUserId.Value, cancellationToken))?.ToThinApiResponse();
 			}
 
-			GetJobResponse response = CreateGetJobResponse(job, startedByUserInfo, abortedByUserInfo);
+			bool canUpdate = false;
+			if (_buildConfig.Value.TryGetStream(job.StreamId, out StreamConfig? streamConfig))
+			{
+				canUpdate = streamConfig.Authorize(JobAclAction.UpdateJob, User);
+			}
+
+			GetJobResponse response = CreateGetJobResponse(job, startedByUserInfo, abortedByUserInfo, canUpdate);
 			if (includeBatches || includeLabels)
 			{
 				if (includeBatches)
@@ -601,7 +607,7 @@ namespace HordeServer.Jobs
 				&& artifact.Type != ArtifactType.StepTestData;
 		}
 
-		static GetJobResponse CreateGetJobResponse(IJob job, GetThinUserInfoResponse? startedByUserInfo, GetThinUserInfoResponse? abortedByUserInfo)
+		static GetJobResponse CreateGetJobResponse(IJob job, GetThinUserInfoResponse? startedByUserInfo, GetThinUserInfoResponse? abortedByUserInfo, bool canUpdate)
 		{
 			GetJobResponse response = new GetJobResponse(job.Id, job.StreamId, job.TemplateId, job.Name);
 			response.CommitId = job.CommitId;
@@ -631,6 +637,7 @@ namespace HordeServer.Jobs
 			response.UpdateTime = new DateTimeOffset(job.UpdateTimeUtc);
 			response.UseArtifactsV2 = true;
 			response.UpdateIssues = job.UpdateIssues;
+			response.CanUpdate = canUpdate;
 			return response;
 		}
 

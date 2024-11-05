@@ -631,6 +631,11 @@ namespace EpicGames.Horde.Jobs
 		public bool UpdateIssues { get; set; }
 
 		/// <summary>
+		/// Whether the current user is allowed to update this job
+		/// </summary>
+		public bool CanUpdate { get; set; } = true;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public GetJobResponse(JobId jobId, StreamId streamId, TemplateId templateId, string name)
