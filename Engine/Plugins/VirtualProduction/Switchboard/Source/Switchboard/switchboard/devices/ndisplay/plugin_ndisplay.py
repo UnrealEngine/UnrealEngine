@@ -1278,8 +1278,7 @@ class DevicenDisplay(DeviceUnreal):
             dp_cvars.append('gc.AllowIncrementalReachability=1')
 
         # Add user set dp cvars, overriding any of the forced ones.
-        user_dp_cvars = self.csettings['ndisplay_dp_cvars'].get_value(self.name)
-        user_dp_cvars = [cvar.strip() for cvar in user_dp_cvars if len(cvar.strip()) and len(cvar.split('=')) == 2]
+        user_dp_cvars = self.conform_dpcvars(self.csettings['ndisplay_dp_cvars'].get_value(self.name))
         dp_cvars = self.add_or_override_cvars(dp_cvars, user_dp_cvars)
 
         # add accumulated dpcvars to args
