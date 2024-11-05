@@ -914,6 +914,29 @@ FIntPoint UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(UMoviePip
 	return FIntPoint();
 }
 
+FIntRect UMoviePipelineBlueprintLibrary::GetOverscanCropRectangle(const UMoviePipelinePrimaryConfig* InPrimaryConfig, const UMoviePipelineExecutorShot* InPipelineExecutorShot, float DefaultOverscan)
+{
+	if (InPrimaryConfig && InPipelineExecutorShot)
+	{
+		const UMoviePipelineOutputSetting* OutputSetting = InPrimaryConfig->FindSetting<UMoviePipelineOutputSetting>();
+		const UMoviePipelineCameraSetting* CameraSetting = Cast<const UMoviePipelineCameraSetting>(UMoviePipelineBlueprintLibrary::FindOrGetDefaultSettingForShot(UMoviePipelineCameraSetting::StaticClass(), InPrimaryConfig, InPipelineExecutorShot));
+		check(OutputSetting);
+		check(CameraSetting);
+		
+		const FIntPoint OverscannedResolution = Utility_GetEffectiveOutputResolution(CameraSetting->bOverrideCameraOverscan ? CameraSetting->OverscanPercentage : DefaultOverscan, OutputSetting->OutputResolution);
+		
+		FIntRect CropRect;
+
+		// Overscan is symmetrical, so this difference is always evenly divisible by 2.
+		CropRect.Min = (OverscannedResolution - OutputSetting->OutputResolution) / 2;
+		CropRect.Max = CropRect.Min + OutputSetting->OutputResolution;
+
+		return CropRect;
+	}
+
+	return FIntRect();
+}
+
 FIntPoint UMoviePipelineBlueprintLibrary::Utility_GetEffectiveOutputResolution(const float OverscanPercentage, const FIntPoint& InOutputResolution)
 {
 	const float ClampedOverscanPercentage = FMath::Clamp(OverscanPercentage, 0.0f, 1.0f);

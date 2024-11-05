@@ -42,6 +42,7 @@ protected:
 		TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig;
 		const FMovieGraphTraversalContext* TraversalContext;
 		const FMovieGraphPassData* PassData;
+		FIntPoint Resolution;
 		FString FileName;
 		bool bAllowOCIO;
 	};

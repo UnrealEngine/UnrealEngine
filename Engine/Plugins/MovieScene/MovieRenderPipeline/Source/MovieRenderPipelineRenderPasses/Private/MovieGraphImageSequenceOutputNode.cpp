@@ -158,6 +158,17 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		}
 
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+
+		// If the overscan isn't cropped from the final image, offset any composites to the top-left of the original frustum
+		FIntPoint CompositeOffset = FIntPoint::ZeroValue;
+		if (ShouldCropOverscanImpl())
+		{
+			TileImageTask->PixelPreProcessors.Add(FAsyncCropImage(TileImageTask.Get(), Payload->CropRectangle));
+		}
+		else
+		{
+			CompositeOffset = Payload->CropRectangle.Min;
+		}
 		
 		bool bQuantizationEncodeSRGB = true;
 #if WITH_OCIO
@@ -195,13 +206,13 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 			switch (PixelType)
 			{
 			case EImagePixelType::Color:
-				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FColor>(CompositedPass.Value->CopyImageData()));
+				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FColor>(CompositedPass.Value->CopyImageData(), CompositeOffset));
 				break;
 			case EImagePixelType::Float16:
-				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FFloat16Color>(CompositedPass.Value->CopyImageData()));
+				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FFloat16Color>(CompositedPass.Value->CopyImageData(), CompositeOffset));
 				break;
 			case EImagePixelType::Float32:
-				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FLinearColor>(CompositedPass.Value->CopyImageData()));
+				TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FLinearColor>(CompositedPass.Value->CopyImageData(), CompositeOffset));
 				break;
 			}
 		}
@@ -385,7 +396,7 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 			if (CompositedPass.Key.IsBranchAndCameraEqual(RenderData.Key))
 			{
 				// There could be multiple renders within this branch using the composited pass, so we have to copy the image data
-				ImageWriteTask->PixelPreprocessors.FindOrAdd(LayerIndex).Add(TAsyncCompositeImage<FFloat16Color>(CompositedPass.Value->CopyImageData()));
+				ImageWriteTask->PixelPreprocessors.FindOrAdd(LayerIndex).Add(TAsyncCompositeImage<FFloat16Color>(CompositedPass.Value->CopyImageData(), Payload->CropRectangle.Min));
 			}
 		}
 

@@ -183,9 +183,17 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 		
 		if(!OutputWriter)
 		{
+			// If overscan is going to be cropped, use the output resolution from the crop rectangle. Otherwise, use the internal resolution from the
+			// raw render pass data
+			FIntPoint OutputResolution = RenderPassData.Value->GetSize();
+			if (ShouldCropOverscanImpl())
+			{
+				OutputResolution = Payload->SampleState.CropRectangle.Size();
+			}
+			
 			// Create a new writer for this file name (and output format settings)
 			TUniquePtr<MovieRenderPipeline::IVideoCodecWriter> NewWriter = Initialize_GameThread(FinalFilePath,
-				RenderPassData.Value->GetSize(), RenderPassData.Value->GetType(), RenderPassData.Value->GetPixelLayout(),
+				OutputResolution, RenderPassData.Value->GetType(), RenderPassData.Value->GetPixelLayout(),
 				RenderPassData.Value->GetBitDepth(), RenderPassData.Value->GetNumChannels());
 
 			if (NewWriter)
@@ -225,6 +233,13 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 		FMoviePipelineBackgroundMediaTasks Task;
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 
+		FAsyncCropImage CropImagePreprocessor(Payload->SampleState.CropRectangle);
+		if (ShouldCropOverscanImpl())
+		{
+			CropImagePreprocessor(RawRenderPassData);
+			RawRenderPassData = CropImagePreprocessor.OutCroppedImage.Get();
+		}
+		
 		// Making sure that if OCIO is enabled the Quantization won't do additional color conversion.
 		UMoviePipelineColorSetting* ColorSetting = GetPipeline()->GetPipelinePrimaryConfig()->FindSetting<UMoviePipelineColorSetting>();
 		OutputWriter->Get<0>()->bConvertToSrgb = !(ColorSetting && ColorSetting->OCIOConfiguration.bIsEnabled);

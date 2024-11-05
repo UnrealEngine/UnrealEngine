@@ -425,6 +425,13 @@ namespace UE::MovieGraph
 		float OverscanFraction;
 
 		/**
+		 * The rectangle to use to crop the image prior to compositing and output. Used to crop out overscan from appropriate formats, and will
+		 * generally have size equal to the originally requested resolution, whereas internal resolutions such as Backbuffer and Accumulator
+		 * resolutions will be scaled up to include overscan
+		 */
+		FIntRect CropRectangle;
+		
+		/**
 		* If multiple passes are composited on top of a render, the sort order determines the order in which they're composited.
 		* Passes with a low sort order will composite on top of passes with a higher sort order.
 		*/

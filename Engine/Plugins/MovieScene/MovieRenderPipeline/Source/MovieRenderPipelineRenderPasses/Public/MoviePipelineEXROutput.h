@@ -177,6 +177,7 @@ public:
 
 	virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
 	virtual bool IsAlphaAllowed() const override { return true; }
+	virtual bool ShouldCropOverscanImpl() const override { return false; }
 
 public:
 	/**

@@ -85,8 +85,8 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAvidDNxHRNode::Initia
 	
 	FAvidDNxEncoderOptions Options;
 	Options.OutputFilename = InInitializationContext.FileName;
-	Options.Width = InInitializationContext.PassData->Value->GetSize().X;
-	Options.Height = InInitializationContext.PassData->Value->GetSize().Y;
+	Options.Width = InInitializationContext.Resolution.X;
+	Options.Height = InInitializationContext.Resolution.Y;
 	Options.Quality = EvaluatedNode->Quality;
 	Options.FrameRate = EffectiveFrameRate;
 	Options.bCompress = true;

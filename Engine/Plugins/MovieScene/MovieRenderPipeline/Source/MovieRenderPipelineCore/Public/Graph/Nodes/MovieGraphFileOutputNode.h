@@ -83,6 +83,9 @@ protected:
 	virtual void OnAllFramesFinalizedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) {}
 	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph) {}
 	virtual bool IsFinishedWritingToDiskImpl() const { return true; }
+
+	/** Returns whether any overscan should be automatically cropped from the image before compositing and output */
+	virtual bool ShouldCropOverscanImpl() const { return true; }
 	
 	/** Returns the number of evaluated (active) file nodes on the specified branch. */
 	static int32 GetNumFileOutputNodes(const UMovieGraphEvaluatedConfig& InEvaluatedConfig, const FName& InBranchName);

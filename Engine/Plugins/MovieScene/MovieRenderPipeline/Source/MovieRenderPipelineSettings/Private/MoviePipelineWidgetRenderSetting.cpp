@@ -116,8 +116,12 @@ void UMoviePipelineWidgetRenderer::SetupImpl(const MoviePipeline::FMoviePipeline
 
 	// TODO: Add multi-camera support? For now, simply use the default player controller camera overscan
 	const float CameraOverscan = GetPipeline()->GetCachedCameraOverscan(INDEX_NONE);
-	FIntPoint OutputResolution = UMoviePipelineBlueprintLibrary::GetEffectiveOutputResolution(GetPipeline()->GetPipelinePrimaryConfig(), GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()], CameraOverscan);
+	const FIntRect CropRect = UMoviePipelineBlueprintLibrary::GetOverscanCropRectangle(GetPipeline()->GetPipelinePrimaryConfig(), GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()], CameraOverscan);
 
+	// Composited elements should be sized to the original frustum size, as the final image is either cropped to that size, or the composite will be offset
+	// to match the original frustum
+	FIntPoint OutputResolution = CropRect.Size();
+	
 	int32 MaxResolution = GetMax2DTextureDimension();
 	if (OutputResolution.X > MaxResolution || OutputResolution.Y > MaxResolution)
 	{

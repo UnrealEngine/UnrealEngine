@@ -68,6 +68,9 @@ protected:
 	virtual void OnShotFinishedImpl(const UMoviePipelineExecutorShot* InShot, const bool bFlushToDisk = false) {}
 	virtual void OnPipelineFinishedImpl() {}
 	virtual void OnPostTickImpl() {}
+	
+	/** Returns whether any overscan should be automatically cropped from the image before compositing and output */
+	virtual bool ShouldCropOverscanImpl() const { return true; }
 	// ~UMoviePipelineOutputBase
 
 protected:

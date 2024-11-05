@@ -405,6 +405,34 @@ FIntPoint UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(UMovieGraphE
 	return UMoviePipelineBlueprintLibrary::Utility_GetEffectiveOutputResolution(RescaledOverscan, NamedResolution.Resolution);
 }
 
+FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+{
+	if (!InEvaluatedGraph)
+	{
+		FFrame::KismetExecutionMessage(TEXT("InEvaluatedGraph cannot be null."), ELogVerbosity::Error);
+		return FIntRect();
+	}
+	
+	const FIntPoint OverscannedResolution = GetEffectiveOutputResolution(InEvaluatedGraph, DefaultOverscan);
+	
+	constexpr bool bIncludeCDOs = true;
+	const UMovieGraphGlobalOutputSettingNode* OutputSetting = InEvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
+	if (!ensure(OutputSetting))
+	{
+		return FIntRect();
+	}
+
+	const FIntPoint OutputResolution = OutputSetting->OutputResolution.Resolution;
+	
+	FIntRect CropRect;
+
+	// Overscan is symmetrical, so this difference is always evenly divisible by 2.
+	CropRect.Min = (OverscannedResolution - OutputResolution) / 2;
+	CropRect.Max = CropRect.Min + OutputResolution;
+
+	return CropRect;
+}
+
 FText UMovieGraphBlueprintLibrary::GetJobName(const UMovieGraphPipeline* InMovieGraphPipeline)
 {
 	return InMovieGraphPipeline ? FText::FromString(InMovieGraphPipeline->GetCurrentJob()->JobName) : FText();

@@ -205,6 +205,17 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 		TileImageTask->CompressionQuality = 100;
 		TileImageTask->Filename = OutputData.FilePath;
 
+		// If the overscan isn't cropped from the final image, offset any composites to the top-left of the original frustum
+		FIntPoint CompositeOffset = FIntPoint::ZeroValue;
+		if (ShouldCropOverscanImpl())
+		{
+			TileImageTask->PixelPreProcessors.Add(FAsyncCropImage(TileImageTask.Get(), Payload->SampleState.CropRectangle));
+		}
+		else
+		{
+			CompositeOffset = Payload->SampleState.CropRectangle.Min;
+		}
+		
 		TUniquePtr<FImagePixelData> QuantizedPixelData = RenderPassData.Value->CopyImageData();
 		EImagePixelType QuantizedPixelType = QuantizedPixelData->GetType();
 
@@ -242,16 +253,16 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 					continue;
 				}
 
-				// Check that the composite resolution matches the camera resolution to ensure the composite pass doesn't fail.
+				// Check that the composite resolution matches the original frustum resolution to ensure the composite pass doesn't fail.
 				// This can happen if multiple cameras with different amounts of overscan are rendered, since composite passes
 				// don't support rendering at multiple resolutions
 				const FIntPoint CompositeResolution = CompositePass.PixelData->GetSize();
-				const FIntPoint CameraResolution = RenderPassData.Value->GetSize();
-				if (CompositeResolution != CameraResolution)
+				const FIntPoint CameraOutputResolution = Payload->SampleState.CropRectangle.Size();
+				if (CompositeResolution != CameraOutputResolution)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Composite resolution %dx%d does not match camera resolution %dx%d, skipping composite for %s on camera %s"),
+					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Composite resolution %dx%d does not match output resolution %dx%d, skipping composite for %s on camera %s"),
 						CompositeResolution.X, CompositeResolution.Y,
-						CameraResolution.X, CameraResolution.Y,
+						CameraOutputResolution.X, CameraOutputResolution.Y,
 						*CompositePass.PassIdentifier.Name,
 						*RenderPassData.Key.CameraName);
 
@@ -267,13 +278,13 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 				switch (QuantizedPixelType)
 				{
 					case EImagePixelType::Color:
-						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FColor>(MoveTemp(PixelData)));
+						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FColor>(MoveTemp(PixelData), CompositeOffset));
 						break;
 					case EImagePixelType::Float16:
-						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FFloat16Color>(MoveTemp(PixelData)));
+						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FFloat16Color>(MoveTemp(PixelData), CompositeOffset));
 						break;
 					case EImagePixelType::Float32:
-						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FLinearColor>(MoveTemp(PixelData)));
+						TileImageTask->PixelPreProcessors.Add(TAsyncCompositeImage<FLinearColor>(MoveTemp(PixelData), CompositeOffset));
 						break;
 				}
 			}
@@ -298,7 +309,6 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 		RenderPassIteration++;
 	}
 }
-
 
 void UMoviePipelineImageSequenceOutputBase::GetFormatArguments(FMoviePipelineFormatArgs& InOutFormatArgs) const
 {

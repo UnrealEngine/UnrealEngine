@@ -70,8 +70,8 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAppleProResNode::Init
 	
 	FAppleProResEncoderOptions Options;
 	Options.OutputFilename = InInitializationContext.FileName;
-	Options.Width = InInitializationContext.PassData->Value->GetSize().X;
-	Options.Height = InInitializationContext.PassData->Value->GetSize().Y;
+	Options.Width = InInitializationContext.Resolution.X;
+	Options.Height = InInitializationContext.Resolution.Y;
 	Options.FrameRate = EffectiveFrameRate;
 	Options.Codec = EvaluatedNode->Quality;
 	Options.ColorPrimaries = EAppleProResEncoderColorPrimaries::CD_HDREC709; // Force Rec 709 for now

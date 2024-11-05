@@ -71,6 +71,15 @@ public:
 	static FIntPoint GetEffectiveOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
 
 	/**
+	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
+	 * @param InEvaluatedGraph		- The evaluated graph that will provide context for resolving the resolution
+	 * @param DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	 * @return						- The crop rectangle, which will have a resolution matching the requested output resolution
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	static FIntRect GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	
+	/**
 	* Gets the name of the current job.
 	* @param	InMovieGraphPipeline	 - The pipeline to get the job name from.
 	*/

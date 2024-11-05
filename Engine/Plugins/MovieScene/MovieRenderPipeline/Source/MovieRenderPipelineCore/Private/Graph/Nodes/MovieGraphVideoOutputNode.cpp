@@ -85,6 +85,13 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 		const UE::MovieGraph::FMovieGraphSampleState* Payload = RawRenderPassData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
+		FAsyncCropImage CropImagePreprocessor(Payload->CropRectangle);
+		if (ShouldCropOverscanImpl())
+		{
+			CropImagePreprocessor(RawRenderPassData);
+			RawRenderPassData = CropImagePreprocessor.OutCroppedImage.Get();
+		}
+		
 		// Write this frame's beauty pass, and pass along other passes so the encoder can composite them
 		if (RenderPassData.Key.SubResourceName == TEXT("beauty"))
 		{
@@ -283,11 +290,18 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 	
 	if (!OutputWriter)
 	{
+		FIntPoint OutputResolution = InRenderPassData.Value->GetSize();
+		if (ShouldCropOverscanImpl())
+		{
+			OutputResolution = Payload->CropRectangle.Size();
+		}
+		
 		FMovieGraphVideoNodeInitializationContext InitializationContext;
 		InitializationContext.Pipeline = InPipeline;
 		InitializationContext.EvaluatedConfig = EvaluatedConfig;
 		InitializationContext.TraversalContext = &InRawFrameData->TraversalContext;
 		InitializationContext.PassData = &InRenderPassData;
+		InitializationContext.Resolution = OutputResolution;
 		InitializationContext.FileName = FinalFilePath;
 		InitializationContext.bAllowOCIO = Payload->bAllowOCIO;
 

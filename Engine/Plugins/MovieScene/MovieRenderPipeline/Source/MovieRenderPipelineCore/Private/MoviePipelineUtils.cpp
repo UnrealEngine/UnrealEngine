@@ -1226,7 +1226,9 @@ namespace UE
 
 			if (InPrimaryConfig && InPipelineExecutorShot)
 			{
+				const UMoviePipelineOutputSetting* OutputSettings = InPrimaryConfig->FindSetting<UMoviePipelineOutputSetting>();
 				const UMoviePipelineHighResSetting* HighResSettings = Cast<const UMoviePipelineHighResSetting>(UMoviePipelineBlueprintLibrary::FindOrGetDefaultSettingForShot(UMoviePipelineHighResSetting::StaticClass(), InPrimaryConfig, InPipelineExecutorShot));
+				check(OutputSettings);
 				check(HighResSettings);
 
 				FIntPoint BackbufferResolution = FIntPoint(FMath::CeilToInt((float)InEffectiveOutputResolution.X / (float)OutRenderPassMetrics.OriginalTileCounts.X), FMath::CeilToInt((float)InEffectiveOutputResolution.Y / (float)OutRenderPassMetrics.OriginalTileCounts.Y));
@@ -1242,6 +1244,15 @@ namespace UE
 				OutRenderPassMetrics.BackbufferSize = BackbufferResolution;
 				OutRenderPassMetrics.EffectiveOutputResolution = InEffectiveOutputResolution;
 
+
+				FIntRect CropRect;
+
+				// Overscan is symmetrical, so this difference is always evenly divisible by 2.
+				CropRect.Min = (InEffectiveOutputResolution - OutputSettings->OutputResolution) / 2;
+				CropRect.Max = CropRect.Min + OutputSettings->OutputResolution;
+
+				OutRenderPassMetrics.CropRectangle = CropRect;
+				
 				{
 					OutRenderPassMetrics.OverlappedPad = FIntPoint(FMath::CeilToInt(TileResolution.X * HighResSettings->OverlapRatio),
 						FMath::CeilToInt(TileResolution.Y * HighResSettings->OverlapRatio));
