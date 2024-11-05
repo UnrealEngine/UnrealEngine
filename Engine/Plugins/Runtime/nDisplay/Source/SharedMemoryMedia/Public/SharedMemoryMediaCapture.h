@@ -64,11 +64,23 @@ protected:
 
 	//~ End UMediaCapture interface
 
+	UE_DEPRECATED(5.5, "Use the version of AddCopyToSharedGpuTexturePass with FRHICopyTextureInfo.")
+	void AddCopyToSharedGpuTexturePass(FRDGBuilder& GraphBuilder, FRDGTextureRef InSourceTexture, uint32 SharedTextureIdx)
+	{
+		AddCopyToSharedGpuTexturePass(GraphBuilder, InSourceTexture, SharedTextureIdx, FRHICopyTextureInfo());
+	}
+
+	UE_DEPRECATED(5.5, "Use the version of AddInvertAlphaConversionPass with FRHICopyTextureInfo.")
+	void AddInvertAlphaConversionPass(FRDGBuilder& GraphBuilder, const FRDGTextureRef& SourceTexture, FRDGTextureRef DestTexture)
+	{
+		AddInvertAlphaConversionPass(GraphBuilder, SourceTexture, DestTexture, FRHICopyTextureInfo());
+	}
+
 	/** Adds to the graph builder the copy from the input texture to the shared gpu texture that corresponds to the current frame number */
-	void AddCopyToSharedGpuTexturePass(FRDGBuilder& GraphBuilder, FRDGTextureRef InSourceTexture, uint32 SharedTextureIdx);
+	void AddCopyToSharedGpuTexturePass(FRDGBuilder& GraphBuilder, FRDGTextureRef InSourceTexture, uint32 SharedTextureIdx, const FRHICopyTextureInfo& CopyInfo);
 
 	/** Adds a pass to invert the alpha of the texture */
-	void AddInvertAlphaConversionPass(FRDGBuilder& GraphBuilder, const FRDGTextureRef& SourceTexture, FRDGTextureRef DestTexture);
+	void AddInvertAlphaConversionPass(FRDGBuilder& GraphBuilder, const FRDGTextureRef& SourceTexture, FRDGTextureRef DestTexture, const FRHICopyTextureInfo& CopyInfo);
 
 private:
 
