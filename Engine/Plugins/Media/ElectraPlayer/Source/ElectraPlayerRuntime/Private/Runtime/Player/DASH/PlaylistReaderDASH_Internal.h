@@ -8,8 +8,8 @@
 #include "MPDElementsDASH.h"
 #include "Player/Manifest.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
+#include "Player/StreamSegmentReaderCommon.h"
 #include "Utilities/URLParser.h"
-
 
 
 namespace Electra
@@ -134,114 +134,6 @@ public:
 		Dynamic
 	};
 
-	struct FProducerReferenceTimeInfo : public IProducerReferenceTimeInfo
-	{
-		FTimeValue WallclockTime;
-		uint64 PresentationTime = 0;
-		uint32 ID = 0;
-		EType Type = EType::Encoder;
-		bool bInband = false;
-		FTimeValue GetWallclockTime() const override
-		{ return WallclockTime; }
-		uint64 GetPresentationTime() const override
-		{ return PresentationTime; }
-		uint32 GetID() const override
-		{ return ID; }
-		EType GetType() const override
-		{ return Type; }
-		bool GetIsInband() const override
-		{ return bInband; }
-	};
-
-	struct FSegmentInformation
-	{
-		struct FURL
-		{
-			FString URL;
-			FString Range;
-			FString CDN;
-			FString CustomHeader;
-		};
-		struct FInbandEventStream
-		{
-			FString SchemeIdUri;
-			FString Value;
-			int64 PTO = 0;
-			uint32 Timescale = 0;
-		};
-		enum class EContainerType
-		{
-			ISO14496_12,
-			Matroska
-		};
-		EContainerType ContainerType = EContainerType::ISO14496_12;
-		FURL InitializationURL;
-		FURL MediaURL;
-		FTimeValue ATO;
-		FTimeValue PeriodLocalSegmentStartTime;
-		int64 Time = 0;								//!< Time value T in timescale units
-		int64 PTO = 0;								//!< PresentationTimeOffset
-		int64 EPTdelta = 0;
-		int64 Duration = 0;							//!< Duration of the segment. Not necessarily exact if <SegmentTemplate> is used).
-		int64 Number = 0;							//!< Index of the segment.
-		int64 SubIndex = 0;							//!< Subsegment index
-		int64 NumberOfBytes = 0;
-		int64 FirstByteOffset = 0;
-		int64 MediaLocalFirstAUTime = 0;			//!< Time of the first AU to use in this segment in media local time
-		int64 MediaLocalLastAUTime = 0;				//!< Time at which the last AU to use in thie segment ends in media local time
-		int64 MediaLocalFirstPTS = 0;
-		uint32 Timescale = 0;						//!< Local media timescale
-		TMediaOptionalValue<bool> bAvailabilityTimeComplete;
-		bool bLowLatencyChunkedEncodingExpected = false;
-		bool bFrameAccuracyRequired = false;		//!< true if the segment was located for frame accurate seeking.
-		bool bIsSideload = false;					//!< true if this is a side-loaded resource to be fetched and cached.
-		bool bIsLastInPeriod = false;				//!< true if known to be the last segment in the period.
-		bool bMayBeMissing = false;					//!< true if the last segment in <SegmentTemplate> that might not exist.
-		bool bIsMissing = false;					//!< Set to true if known to be missing.
-		bool bSawLMSG = false;						//!< Will be set to true by the stream reader if the 'lmsg' brand was found.
-		TArray<FInbandEventStream> InbandEventStreams;
-		TArray<FProducerReferenceTimeInfo> ProducerReferenceTimeInfos;
-		int64 MeasureLatencyViaReferenceTimeInfoID = -1;
-
-		FTimeValue CalculateASAST(const FTimeValue& AST, const FTimeValue& PeriodStart, bool bIsStatic)
-		{
-			if (bIsStatic)
-			{
-				return AST;
-			}
-			else
-			{
-				if (ATO < FTimeValue::GetPositiveInfinity())
-				{
-					return AST + PeriodStart + FTimeValue(Time - PTO - EPTdelta + Duration, Timescale) - ATO;
-				}
-				// ATO of infinity means the segment is always available, so we return zero time as earliest UTC time.
-				return FTimeValue::GetZero();
-			}
-		}
-		FTimeValue CalculateSAET(const FTimeValue& AST, const FTimeValue& PeriodStart, const FTimeValue& MPDAET, const FTimeValue& TSB, bool bIsStatic)
-		{
-			if (bIsStatic)
-			{
-				// If the MPD has a global availabilityEndTime then that is the end time of the segment as well.
-				if (MPDAET.IsValid())
-				{
-					return MPDAET;
-				}
-				return FTimeValue::GetPositiveInfinity();
-			}
-			else
-			{
-				// If the MPD has a global availabilityEndTime then that is the end time of the segment as well.
-				if (MPDAET.IsValid())
-				{
-					return MPDAET;
-				}
-				return AST + PeriodStart + FTimeValue(Time - PTO - EPTdelta + Duration * 2, Timescale) + (TSB.IsValid() ? TSB : FTimeValue::GetPositiveInfinity());
-			}
-		}
-	};
-
 	struct FSegmentSearchOption
 	{
 		FTimeValue PeriodLocalTime;					//!< Time local in the period to search a segment for.
@@ -272,7 +164,7 @@ public:
 			Gone									//!< Underlying MPD Representation (held by a weak pointer) has gone and the representation is no longer accessible.
 		};
 
-		ESearchResult FindSegment(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions);
+		ESearchResult FindSegment(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions);
 
 		void GetSegmentInformation(TArray<IManifest::IPlayPeriod::FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const TSharedPtrTS<IPlaybackAssetAdaptationSet>& AdaptationSet);
 
@@ -318,17 +210,17 @@ public:
 	private:
 		ESearchResult PrepareSegmentIndex(IPlayerSessionServices* PlayerSessionServices, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions);
 
-		ESearchResult FindSegment_Base_MP4(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
-		ESearchResult FindSegment_Base_MKV(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
-		ESearchResult FindSegment_Template(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
-		ESearchResult FindSegment_Timeline(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate, const TSharedPtrTS<FDashMPD_SegmentTimelineType>& SegmentTimeline);
-		ESearchResult SetupSideloadedFile(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& OutSegmentInfo, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation);
+		ESearchResult FindSegment_Base_MP4(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
+		ESearchResult FindSegment_Base_MKV(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
+		ESearchResult FindSegment_Template(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
+		ESearchResult FindSegment_Timeline(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate, const TSharedPtrTS<FDashMPD_SegmentTimelineType>& SegmentTimeline);
+		ESearchResult SetupSideloadedFile(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation);
 
-		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
-		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
-		FString ApplyTemplateStrings(FString TemplateURL, const FSegmentInformation& InSegmentInfo);
-		void CollectInbandEventStreams(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& InOutSegmentInfo);
-		void SetupProducerReferenceTimeInfo(IPlayerSessionServices* PlayerSessionServices, FSegmentInformation& InOutSegmentInfo);
+		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
+		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
+		FString ApplyTemplateStrings(FString TemplateURL, const FSegmentInformationCommon& InSegmentInfo);
+		void CollectInbandEventStreams(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo);
+		void SetupProducerReferenceTimeInfo(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo);
 
 		void SegmentIndexDownloadComplete(TSharedPtrTS<FMPDLoadRequestDASH> Request, bool bSuccess);
 		friend class FManifestDASHInternal;
