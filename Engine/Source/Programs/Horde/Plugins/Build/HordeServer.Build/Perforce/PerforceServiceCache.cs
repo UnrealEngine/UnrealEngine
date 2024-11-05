@@ -784,18 +784,10 @@ namespace HordeServer.Perforce
 
 						Task task = updateEvent.Task;
 
-						int numResults = 10;
-						await foreach (ICommit commit in FindAsync(minChange, includeMinChange: false, maxResults: numResults, tags: tags, cancellationToken: cancellationToken))
+						await foreach(ICommit commit in FindCachedCommitsInAscendingOrderAsync(minChange, tags, cancellationToken))
 						{
 							yield return commit;
 							minChange = commit.Id.GetPerforceChange();
-							numResults--;
-						}
-
-						if (numResults == 0)
-						{
-							// Query again; received the max requested number of changes.
-							continue;
 						}
 
 						if (subscription == null)
@@ -812,6 +804,36 @@ namespace HordeServer.Perforce
 					if (subscription != null)
 					{
 						await subscription.DisposeAsync();
+					}
+				}
+			}
+
+			async IAsyncEnumerable<ICommit> FindCachedCommitsInAscendingOrderAsync(int minChange, IReadOnlyList<CommitTag>? tags, [EnumeratorCancellation] CancellationToken cancellationToken)
+			{
+				FilterDefinition<CachedCommitDoc> filter = Builders<CachedCommitDoc>.Filter.Eq(x => x.StreamId, StreamConfig.Id);
+				filter &= Builders<CachedCommitDoc>.Filter.Gt(x => x.Number, minChange);
+
+				if (tags != null && tags.Count > 0)
+				{
+					if (tags.Count == 1)
+					{
+						filter &= Builders<CachedCommitDoc>.Filter.AnyEq(x => x.CommitTags, tags[0]);
+					}
+					else
+					{
+						filter &= Builders<CachedCommitDoc>.Filter.AnyIn(x => x.CommitTags, tags);
+					}
+				}
+
+				using (IAsyncCursor<CachedCommitDoc> cursor = await _owner._commits.Find(filter).SortBy(x => x.Number).ToCursorAsync(cancellationToken))
+				{
+					while (await cursor.MoveNextAsync(cancellationToken))
+					{
+						foreach (CachedCommitDoc commit in cursor.Current)
+						{
+							commit.PostLoad(_owner, StreamConfig);
+							yield return commit;
+						}
 					}
 				}
 			}

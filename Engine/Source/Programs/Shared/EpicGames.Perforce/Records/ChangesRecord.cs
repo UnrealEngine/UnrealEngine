@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics;
 
 namespace EpicGames.Perforce
 {
 	/// <summary>
 	/// Contains summary information about a changelist
 	/// </summary>
+	[DebuggerDisplay("{Number}: {Description}")]
 	public class ChangesRecord
 	{
 		/// <summary>
