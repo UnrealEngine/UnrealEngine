@@ -1746,7 +1746,7 @@ void FWidgetBlueprintEditor::UpdatePreview(UBlueprint* InBlueprint, bool bInForc
 	{
 		if (TSharedPtr<ISequencer> Sequencer = SequencerPtr.Pin())
 		{
-			Sequencer->State.ClearObjectCaches(*Sequencer);
+			Sequencer->GetEvaluationState()->ClearObjectCaches(*Sequencer);
 			Sequencer->ForceEvaluate();
 		}
 	}

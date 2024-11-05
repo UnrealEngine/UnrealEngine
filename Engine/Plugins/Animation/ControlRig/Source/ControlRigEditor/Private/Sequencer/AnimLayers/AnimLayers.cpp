@@ -118,7 +118,7 @@ static void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArr
 				{
 					continue;
 				}
-				const FMovieSceneSequenceID& SequenceID = SequencerPtr->State.FindSequenceId(LevelSequence);
+				const FMovieSceneSequenceID& SequenceID = SequencerPtr->GetEvaluationState()->FindSequenceId(LevelSequence);
 
 				for (UMovieSceneTrack* AnyOleTrack : Tracks)
 				{

@@ -2726,7 +2726,7 @@ void ULevelSequenceEditorSubsystem::OnFinishedChangingLocators(const FPropertyCh
 			}
 		}
 
-		Sequencer->State.Invalidate(ObjectBindingID, Sequencer->GetFocusedTemplateID());
+		Sequencer->GetEvaluationState()->Invalidate(ObjectBindingID, Sequencer->GetFocusedTemplateID());
 
 		// Update the object class and DisplayName
 		TArrayView<TWeakObjectPtr<>> ObjectsInCurrentSequence = Sequencer->FindObjectsInCurrentSequence(ObjectBindingID);

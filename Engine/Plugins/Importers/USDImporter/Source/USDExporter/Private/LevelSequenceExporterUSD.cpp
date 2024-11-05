@@ -644,7 +644,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 					AActor* Actor = OutSelectedNonSpawnableActors[Index];
 
 					TArray<FMovieSceneObjectBindingID> Bindings;
-					PinnedSequencer->State.FilterObjectBindings(Actor, *PinnedSequencer, &Bindings);
+					PinnedSequencer->GetEvaluationState()->FilterObjectBindings(Actor, *PinnedSequencer, &Bindings);
 
 					OutSelectedSpawnableBindings.Reserve(Bindings.Num() + OutSelectedSpawnableBindings.Num());
 					for (const FMovieSceneObjectBindingID& Binding : Bindings)
@@ -876,7 +876,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 
 		for (FMovieSceneSequenceID SequenceInstance : *InstancesOfThisSequence)
 		{
-			FMovieSceneObjectCache& ObjectCache = Context.Sequencer->State.GetObjectCache(SequenceInstance);
+			FMovieSceneObjectCache& ObjectCache = Context.Sequencer->GetEvaluationState()->GetObjectCache(SequenceInstance);
 
 			// Possessables
 			int32 NumPossessables = MovieScene->GetPossessableCount();

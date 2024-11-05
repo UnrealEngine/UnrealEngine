@@ -148,8 +148,10 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 			}
 		}
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Player.State.PersistentEntityData.Reset();
 		Player.State.PersistentSharedData.Reset();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		// Build a new linker and immediately attach the runner to it, so that we can find both
 		// when initializing the new root instance and shared playback state.

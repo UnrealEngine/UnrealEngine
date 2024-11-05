@@ -166,7 +166,7 @@ FGuid UTemplateSequence::FindOrAddBinding(UObject* InObject)
 		OutActor->BindingOverride.bOverridesDefault = false;
 
 		Player->Initialize(this, World, FMovieSceneSequencePlaybackSettings());
-		Player->State.AssignSequence(MovieSceneSequenceID::Root, *this, *Player);
+		Player->GetEvaluationState()->AssignSequence(MovieSceneSequenceID::Root, *this, *Player);
 		Player->PlayTo(FMovieSceneSequencePlaybackParams(MovieScene->GetPlaybackRange().GetLowerBoundValue(), EUpdatePositionMethod::Play), FMovieSceneSequencePlayToParams());
 
 		FGuid FoundBinding;

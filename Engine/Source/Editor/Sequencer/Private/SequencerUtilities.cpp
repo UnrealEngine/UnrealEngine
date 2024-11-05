@@ -2735,7 +2735,7 @@ FGuid TryCreateCustomBinding(TSharedPtr<ISequencer> Sequencer, UObject* CustomBi
 				FTransformData TransformData;
 				Sequencer->GetSpawnRegister().SetupDefaultsForSpawnable(SpawnedObject, NewID, TransformData, Sequencer.ToSharedRef(), Sequencer->GetSequencerSettings());
 			}
-			Sequencer->State.Invalidate(NewID, Sequencer->GetFocusedTemplateID());
+			Sequencer->GetEvaluationState()->Invalidate(NewID, Sequencer->GetFocusedTemplateID());
 			Sequencer->ForceEvaluate();
 
 			// We don't call these events in the case bSetupDefaults is false because they may add tracks.
@@ -2950,7 +2950,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 				BindingReferences->AddOrReplaceBinding(NewID, MoveTemp(Locator), InParams.BindingIndex);
 				if (Sequencer)
 				{
-					Sequencer->State.Invalidate(NewID, Sequencer->GetFocusedTemplateID());
+					Sequencer->GetEvaluationState()->Invalidate(NewID, Sequencer->GetFocusedTemplateID());
 				}
 			}
 			else
@@ -3861,8 +3861,10 @@ FGuid FSequencerUtilities::AssignActor(TSharedRef<ISequencer> Sequencer, AActor*
 		// Replace
 		OwnerMovieScene->ReplacePossessable(OldComponentGuid, NewPossessable);
 		OwnerSequence->UnbindPossessableObjects(OldComponentGuid);
-		Sequencer->State.Invalidate(OldComponentGuid, FocusedGuid);
-		Sequencer->State.Invalidate(NewPossessable.GetGuid(), FocusedGuid);
+		
+		FMovieSceneEvaluationState* State = Sequencer->GetEvaluationState();
+		State->Invalidate(OldComponentGuid, FocusedGuid);
+		State->Invalidate(NewPossessable.GetGuid(), FocusedGuid);
 
 		NewComponentGuids.Add(NewPossessable.GetGuid());
 	};
@@ -3932,8 +3934,9 @@ FGuid FSequencerUtilities::AssignActor(TSharedRef<ISequencer> Sequencer, AActor*
 	OwnerMovieScene->ReplacePossessable(InObjectBinding, NewPossessableActor);
 	OwnerSequence->UnbindPossessableObjects(InObjectBinding);
 
-	Sequencer->State.Invalidate(InObjectBinding, Sequencer->GetFocusedTemplateID());
-	Sequencer->State.Invalidate(NewPossessableActor.GetGuid(), Sequencer->GetFocusedTemplateID());
+	FMovieSceneEvaluationState* State = Sequencer->GetEvaluationState();
+	State->Invalidate(InObjectBinding, Sequencer->GetFocusedTemplateID());
+	State->Invalidate(NewPossessableActor.GetGuid(), Sequencer->GetFocusedTemplateID());
 
 	for (const FGuid& NewComponentGuid : NewComponentGuids)
 	{

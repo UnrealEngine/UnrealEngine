@@ -447,8 +447,9 @@ FSlateColor FObjectBindingModel::GetLabelColor() const
 	// Find the last objecting binding ancestor and ask it for the invalid color to use.
 	// e.g. Spawnables don't have valid object bindings when their track hasn't spawned them yet,
 	// so we override the default behavior of red with a gray so that users don't think there is something wrong.
+	FMovieSceneEvaluationState* EvaluationState = Sequencer->GetEvaluationState();
 	TFunction<FSlateColor(const FObjectBindingModel&)> GetObjectBindingAncestorInvalidLabelColor = [&](const FObjectBindingModel& InObjectBindingModel) -> FSlateColor {
-		if (!Sequencer->State.GetBindingActivation(InObjectBindingModel.GetObjectGuid(), OwnerModel->GetSequenceID()))
+		if (!EvaluationState->GetBindingActivation(InObjectBindingModel.GetObjectGuid(), OwnerModel->GetSequenceID()))
 		{
 			return FSlateColor::UseSubduedForeground();
 		}

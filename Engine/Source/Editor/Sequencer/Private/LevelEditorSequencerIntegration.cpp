@@ -481,7 +481,7 @@ void FLevelEditorSequencerIntegration::OnLevelAdded(ULevel* InLevel, UWorld* InW
 		{
 			if (Options.bRequiresLevelEvents)
 			{
-				In.State.ClearObjectCaches(In);
+				In.GetEvaluationState()->ClearObjectCaches(In);
 			}
 		}
 	);
@@ -494,7 +494,7 @@ void FLevelEditorSequencerIntegration::OnLevelRemoved(ULevel* InLevel, UWorld* I
 		{
 			if (Options.bRequiresLevelEvents)
 			{
-				In.State.ClearObjectCaches(In);
+				In.GetEvaluationState()->ClearObjectCaches(In);
 			}
 		}
 	);
@@ -728,7 +728,7 @@ void FLevelEditorSequencerIntegration::OnPreBeginPIE(bool bIsSimulating)
 			{
 				In.OnPlaybackContextChanged();
 				In.RestorePreAnimatedState();
-				In.State.ClearObjectCaches(In);
+				In.GetEvaluationState()->ClearObjectCaches(In);
 				In.RequestEvaluate();
 			}
 		}
@@ -765,7 +765,7 @@ void FLevelEditorSequencerIntegration::OnEndPlayMap()
 			{
 				// Update and clear any stale bindings 
 				In.OnPlaybackContextChanged();
-				In.State.ClearObjectCaches(In);
+				In.GetEvaluationState()->ClearObjectCaches(In);
 				In.ForceEvaluate();
 			}
 		}
@@ -1293,7 +1293,7 @@ void FLevelEditorSequencerIntegration::OnMapChanged(UWorld* World, EMapChangeTyp
 			{
 				In.OnPlaybackContextChanged();
 				In.RestorePreAnimatedState();
-				In.State.ClearObjectCaches(In);
+				In.GetEvaluationState()->ClearObjectCaches(In);
 
 				// Notify data changed to enqueue an evaluate
 				In.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);

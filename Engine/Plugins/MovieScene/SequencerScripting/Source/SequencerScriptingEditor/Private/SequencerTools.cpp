@@ -136,7 +136,7 @@ TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetBoundObjects(U
 	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution);
 	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(SpecifiedRange.GetLowerBoundValue().Value, EUpdatePositionMethod::Play));
 
-	FMovieSceneSequenceID SequenceId = Player->State.FindSequenceId(InSequence);
+	FMovieSceneSequenceID SequenceId = Player->GetEvaluationState()->FindSequenceId(InSequence);
 
 	TArray<FSequencerBoundObjects> BoundObjects;
 	for (FMovieSceneBindingProxy Binding : InBindings)
@@ -171,7 +171,7 @@ TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetObjectBindings
 		for (FMovieSceneObjectBindingID ObjectBinding : ObjectBindings)
 		{
 			FMovieSceneSequenceID SequenceID = ObjectBinding.ResolveSequenceID(MovieSceneSequenceID::Root, *Player);
-			FMovieSceneBindingProxy Binding(ObjectBinding.GetGuid(), Player->State.FindSequence(SequenceID));
+			FMovieSceneBindingProxy Binding(ObjectBinding.GetGuid(), Player->GetEvaluationState()->FindSequence(SequenceID));
 			BoundObjects.Add(FSequencerBoundObjects(Binding, TArray<UObject*>({ Object })));
 		}
 	}
@@ -240,8 +240,9 @@ bool ExportFBXInternal(const FSequencerExportFBXParams& InParams, UMovieSceneSeq
 		}
 	}
 
-	Player->State.AssignSequence(MovieSceneSequenceID::Root, *RootSequence, *Player);
-	FMovieSceneSequenceIDRef Template = Player->State.FindSequenceId(Sequence);
+	FMovieSceneEvaluationState* State = Player->GetEvaluationState();
+	State->AssignSequence(MovieSceneSequenceID::Root, *RootSequence, *Player);
+	FMovieSceneSequenceIDRef Template = State->FindSequenceId(Sequence);
 	UnFbx::FFbxExporter::FLevelSequenceNodeNameAdapter NodeNameAdapter(MovieScene, Player, Template);
 
 	FMovieSceneSequenceHierarchy Hierarchy = FMovieSceneSequenceHierarchy();

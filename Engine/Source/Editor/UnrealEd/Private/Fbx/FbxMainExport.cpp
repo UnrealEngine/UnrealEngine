@@ -1837,8 +1837,10 @@ TRange<FFrameNumber> FLevelSequenceAnimTrackAdapter::GetSequenceRange() const
 		TRange<FFrameNumber> SetRange(OptionalRange.GetValue().Key, (OptionalRange.GetValue().Value));
 		return SetRange;
 	}
-	MovieScenePlayer->State.AssignSequence(MovieSceneSequenceID::Root, *RootMovieSceneSequence, *MovieScenePlayer);
-	FMovieSceneSequenceIDRef Template = MovieScenePlayer->State.FindSequenceId(MovieSceneSequence);
+
+	FMovieSceneEvaluationState* State = MovieScenePlayer->GetEvaluationState();
+	State->AssignSequence(MovieSceneSequenceID::Root, *RootMovieSceneSequence, *MovieScenePlayer);
+	FMovieSceneSequenceIDRef Template = State->FindSequenceId(MovieSceneSequence);
 
 	FMovieSceneSequenceHierarchy Hierarchy = FMovieSceneSequenceHierarchy();
 	UMovieSceneCompiledDataManager::CompileHierarchy(RootMovieSceneSequence, &Hierarchy,EMovieSceneServerClientMask::All);

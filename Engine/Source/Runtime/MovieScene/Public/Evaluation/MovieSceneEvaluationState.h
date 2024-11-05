@@ -80,7 +80,7 @@ namespace UE::MovieScene
 	private:
 		TMap<FMovieSceneEvaluationOperand, FMovieSceneEvaluationOperand> BindingOverrides;
 
-		friend class IMovieScenePlayer;
+		friend class ::IMovieScenePlayer;
 	};
 
 }  // namespace UE::MovieScene

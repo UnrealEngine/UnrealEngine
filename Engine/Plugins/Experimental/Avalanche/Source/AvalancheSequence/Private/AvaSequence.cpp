@@ -31,30 +31,6 @@
 
 #define LOCTEXT_NAMESPACE "AvaSequence"
 
-namespace UE::AvaSequence::Private
-{
-	class FTransientPlayer : public IMovieScenePlayer
-	{
-	public:
-		FTransientPlayer(UAvaSequence& InSequence)
-		{
-			Template.Initialize(InSequence, *this, nullptr);
-			State.AssignSequence(MovieSceneSequenceID::Root, InSequence, *this);
-		}
-
-		//~ Begin IMovieScenePlayer
-		virtual FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override { return Template; }
-		virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override {}
-		virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override {}
-		virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const { return EMovieScenePlayerStatus::Stopped; }
-		virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override {}
-		//~ End IMovieScenePlayer
-
-	private:
-		FMovieSceneRootEvaluationTemplateInstance Template;
-	};
-}
-
 UAvaSequence::UAvaSequence(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 	, Label(TEXT("Sequence"))
@@ -601,24 +577,40 @@ int32 UAvaSequence::UpdateBindings(const FTopLevelAssetPath* InOldContext, const
 
 TArrayView<TWeakObjectPtr<>> UAvaSequence::FindObjectsFromGuid(const FGuid& InGuid)
 {
+	using namespace UE::MovieScene;
+
 	if (!InGuid.IsValid())
 	{
 		return TArrayView<TWeakObjectPtr<>>();
 	}
 
-	UE::AvaSequence::Private::FTransientPlayer Player(*this);
-	return Player.FindBoundObjects(InGuid, MovieSceneSequenceID::Root);
+	FSharedPlaybackStateCreateParams CreateParams;
+	TSharedRef<FSharedPlaybackState> TransientPlaybackState = MakeShared<FSharedPlaybackState>(*this, CreateParams);
+
+	FMovieSceneEvaluationState State;
+	TransientPlaybackState->AddCapabilityRaw(&State);
+	State.AssignSequence(MovieSceneSequenceID::Root, *this, TransientPlaybackState);
+
+	return State.FindBoundObjects(InGuid, MovieSceneSequenceID::Root, TransientPlaybackState);
 }
 
 FGuid UAvaSequence::FindGuidFromObject(UObject* InObject)
 {
+	using namespace UE::MovieScene;
+
 	if (!InObject)
 	{
 		return FGuid();
 	}
 
-	UE::AvaSequence::Private::FTransientPlayer Player(*this);
-	return Player.FindObjectId(*InObject, MovieSceneSequenceID::Root);
+	FSharedPlaybackStateCreateParams CreateParams;
+	TSharedRef<FSharedPlaybackState> TransientPlaybackState = MakeShared<FSharedPlaybackState>(*this, CreateParams);
+
+	FMovieSceneEvaluationState State;
+	TransientPlaybackState->AddCapabilityRaw(&State);
+	State.AssignSequence(MovieSceneSequenceID::Root, *this, TransientPlaybackState);
+
+	return State.FindObjectId(*InObject, MovieSceneSequenceID::Root, TransientPlaybackState);
 }
 
 #if WITH_EDITOR

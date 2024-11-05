@@ -195,7 +195,7 @@ void ATemplateSequenceActor::SetBinding(AActor* Actor, bool bOverridesDefault)
 		const FGuid RootBindingID = TemplateSequenceObject->GetRootObjectBindingID();
 		if (RootBindingID.IsValid())
 		{
-			SequencePlayer->State.Invalidate(RootBindingID, MovieSceneSequenceID::Root);
+			SequencePlayer->GetEvaluationState()->Invalidate(RootBindingID, MovieSceneSequenceID::Root);
 		}
 	}
 }

@@ -233,7 +233,7 @@ void FLevelSequenceEditorSpawnRegister::OnObjectsReplaced(const TMap<UObject*, U
 			NewObject->SetFlags(RF_Transient);
 
 			// Invalidate the binding - it will be resolved if it's ever asked for again
-			Sequencer->State.Invalidate(Pair.Key.BindingId, Pair.Key.TemplateID);
+			Sequencer->GetEvaluationState()->Invalidate(Pair.Key.BindingId, Pair.Key.TemplateID);
 		}
 	}
 }

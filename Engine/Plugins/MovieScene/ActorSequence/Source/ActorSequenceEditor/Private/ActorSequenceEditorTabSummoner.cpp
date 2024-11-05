@@ -592,7 +592,7 @@ public:
 			return;
 		}
 
-		Sequencer->State.ClearObjectCaches(*Sequencer);
+		Sequencer->GetEvaluationState()->ClearObjectCaches(*Sequencer);
 		TSet<UObject*> AllBoundObjects;
 
 		AllBoundObjects.Add(GetOwnerComponent());

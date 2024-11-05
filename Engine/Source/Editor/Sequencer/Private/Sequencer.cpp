@@ -375,7 +375,9 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 		FDelegateHandle OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddLambda([&]
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			State.InvalidateExpiredObjects();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Force re-evaluation since animated state was restored in PreCompile
 			bNeedsEvaluate = true;
@@ -468,7 +470,9 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 			if (bAnythingReplaced)
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				State.InvalidateExpiredObjects();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		});
 		AcquiredResources.Add([=] { FCoreUObjectDelegates::OnObjectsReplaced.Remove(OnObjectsReplacedHandle); });
@@ -1369,10 +1373,12 @@ void FSequencer::FocusSequenceInstance(UMovieSceneSubSection& InSubSection)
 
 	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!State.FindSequence(SequenceID))
 	{
 		State.AssignSequence(SequenceID, *FocusedSequence, *this);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Ensure that the director BP is registered with the action database
 	if (FMovieSceneSequenceEditor* SequenceEditor = FMovieSceneSequenceEditor::Find(FocusedSequence))
@@ -1733,10 +1739,12 @@ void FSequencer::RerunConstructionScripts()
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (TPair<FMovieSceneSequenceID, FGuid> BoundGuid : BoundGuids)
 	{
 		State.Invalidate(BoundGuid.Value, BoundGuid.Key);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FSequencer::GetConstructionScriptActors(UMovieScene* MovieScene, FMovieSceneSequenceIDRef SequenceID, TSet<TWeakObjectPtr<AActor> >& BoundActors, TArray < TPair<FMovieSceneSequenceID, FGuid> >& BoundGuids)
@@ -2683,7 +2691,9 @@ void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChan
 
 	bGlobalMarkedFramesCached = false;
 	bNeedsEvaluate = true;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	State.ClearObjectCaches(*this);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UpdatePlaybackRange();
 	OnMovieSceneDataChangedDelegate.Broadcast(DataChangeType);
@@ -3601,7 +3611,9 @@ void FSequencer::UpdateCachedPlaybackContextAndClient()
 	if (CachedPlaybackContext != NewPlaybackContext || CachedPlaybackClient != NewPlaybackClient)
 	{
 		PrePossessionViewTargets.Reset();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		State.ClearObjectCaches(*this);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RestorePreAnimatedState();
 
 		CachedPlaybackContext = NewPlaybackContext;
@@ -3613,7 +3625,9 @@ void FSequencer::UpdateCachedPlaybackContextAndClient()
 
 void FSequencer::UpdateCachedCameraActors()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const uint32 CurrentStateSerial = State.GetSerialNumber();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (CurrentStateSerial == LastKnownStateSerial)
 	{
 		return;
@@ -3653,7 +3667,9 @@ void FSequencer::UpdateCachedCameraActors()
 					BindingGuids.Add(Possessable.GetGuid());
 				}
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const FMovieSceneObjectCache& ObjectCache = State.GetObjectCache(SequenceID);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				for (const FGuid& BindingGuid : BindingGuids)
 				{
 					for (TWeakObjectPtr<> BoundObject : ObjectCache.IterateBoundObjects(BindingGuid))
@@ -4021,8 +4037,10 @@ FGuid FSequencer::FindUnspawnedObjectGuid(UObject& InObject)
 				// The only way to find the object now is to resolve all the child bindings, and see if they are the same
 				for (const FGuid& ChildGuid : ParentSpawnable->GetChildPossessables())
 				{
-						TArrayView<TWeakObjectPtr<>> BoundObjects = State.FindBoundObjects(ChildGuid, GetFocusedTemplateID(), GetSharedPlaybackState());
-						const bool bHasObject = BoundObjects.Contains(&InObject);
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					TArrayView<TWeakObjectPtr<>> BoundObjects = State.FindBoundObjects(ChildGuid, GetFocusedTemplateID(), GetSharedPlaybackState());
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					const bool bHasObject = BoundObjects.Contains(&InObject);
 					if (bHasObject)
 					{
 						return ChildGuid;
@@ -4802,7 +4820,9 @@ UObject* FSequencer::FindSpawnedObjectOrTemplate(const FGuid& BindingId)
 
 		if (ParentObject)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			TArrayView<TWeakObjectPtr<>> BoundObjects = State.FindBoundObjects(BindingId, GetFocusedTemplateID(), GetSharedPlaybackState());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			for (TWeakObjectPtr<> WeakObj : BoundObjects)
 			{
 				if (UObject* Obj = WeakObj.Get())
@@ -10792,7 +10812,9 @@ void FSequencer::RebindPossessableReferences()
 		}
 
 		TArray<UObject*, TInlineAllocator<1>>& References = AllObjects.FindOrAdd(Possessable.GetGuid());
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArrayView<TWeakObjectPtr<>> BoundObjects = State.FindBoundObjects(Possessable.GetGuid(), GetFocusedTemplateID(), GetSharedPlaybackState());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (TWeakObjectPtr<> WeakObj : BoundObjects)
 		{
 			if (UObject* Obj = WeakObj.Get())

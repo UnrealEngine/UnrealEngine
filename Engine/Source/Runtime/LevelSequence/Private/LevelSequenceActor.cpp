@@ -428,7 +428,7 @@ void ALevelSequenceActor::SetBinding(FMovieSceneObjectBindingID Binding, const T
 		if (GetSequencePlayer())
 		{
 			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->State.Invalidate(Binding.GetGuid(), SequenceID);
+			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
 		}
 	}
 }
@@ -466,7 +466,7 @@ void ALevelSequenceActor::AddBinding(FMovieSceneObjectBindingID Binding, AActor*
 		if (GetSequencePlayer())
 		{
 			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->State.Invalidate(Binding.GetGuid(), SequenceID);
+			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
 		}
 	}
 }
@@ -504,7 +504,7 @@ void ALevelSequenceActor::RemoveBinding(FMovieSceneObjectBindingID Binding, AAct
 		if (GetSequencePlayer())
 		{
 			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->State.Invalidate(Binding.GetGuid(), SequenceID);
+			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
 		}
 	}
 }
@@ -542,7 +542,7 @@ void ALevelSequenceActor::ResetBinding(FMovieSceneObjectBindingID Binding)
 		if (GetSequencePlayer())
 		{
 			FMovieSceneSequenceID SequenceID = Binding.ResolveSequenceID(MovieSceneSequenceID::Root, *GetSequencePlayer());
-			GetSequencePlayer()->State.Invalidate(Binding.GetGuid(), SequenceID);
+			GetSequencePlayer()->GetEvaluationState()->Invalidate(Binding.GetGuid(), SequenceID);
 		}
 	}
 }
@@ -552,7 +552,7 @@ void ALevelSequenceActor::ResetBindings()
 	BindingOverrides->ResetBindings();
 	if (GetSequencePlayer())
 	{
-		GetSequencePlayer()->State.ClearObjectCaches(*GetSequencePlayer());
+		GetSequencePlayer()->GetEvaluationState()->ClearObjectCaches(*GetSequencePlayer());
 	}
 }
 

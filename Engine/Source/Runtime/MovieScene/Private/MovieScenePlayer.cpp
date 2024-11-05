@@ -52,7 +52,9 @@ uint16 FPlayerIndexPlaybackCapability::GetPlayerIndex(TSharedRef<const FSharedPl
 
 UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(IMovieScenePlaybackClient)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IMovieScenePlayer::IMovieScenePlayer()
+	: BindingOverrides(StaticBindingOverrides.BindingOverrides)
 {
 	FTransactionallySafeWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
 
@@ -62,7 +64,9 @@ IMovieScenePlayer::IMovieScenePlayer()
 	UE::MovieScene::GGlobalPlayerUpdateFlags.PadToNum(UniqueIndex + 1, false);
 	UE::MovieScene::GGlobalPlayerUpdateFlags[UniqueIndex] = 0;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IMovieScenePlayer::~IMovieScenePlayer()
 {	
 	FTransactionallySafeWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
@@ -70,6 +74,7 @@ IMovieScenePlayer::~IMovieScenePlayer()
 	UE::MovieScene::GGlobalPlayerUpdateFlags[UniqueIndex] = 0;
 	UE::MovieScene::GGlobalPlayerRegistry.RemoveAt(UniqueIndex, 1);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 IMovieScenePlayer* IMovieScenePlayer::Get(uint16 InUniqueIndex)
 {
@@ -156,7 +161,8 @@ TArrayView<TWeakObjectPtr<>> IMovieScenePlayer::FindBoundObjects(const FGuid& Ob
 
 	if (TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = FindSharedPlaybackState())
 	{
-		return State.FindBoundObjects(ObjectBindingID, SequenceID, SharedPlaybackState.ToSharedRef());
+		FMovieSceneEvaluationState* ActualState = GetEvaluationState();
+		return ActualState->FindBoundObjects(ObjectBindingID, SequenceID, SharedPlaybackState.ToSharedRef());
 	}
 
 	return TArrayView<TWeakObjectPtr<>>();
@@ -193,6 +199,31 @@ TSharedRef<const UE::MovieScene::FSharedPlaybackState> IMovieScenePlayer::GetSha
 {
 	// ToSharedRef will assert if evaluation template isn't initialized
 	return ConstCastSharedRef<const UE::MovieScene::FSharedPlaybackState>(const_cast<IMovieScenePlayer*>(this)->GetEvaluationTemplate().GetSharedPlaybackState().ToSharedRef());
+}
+
+FMovieSceneEvaluationOperand* IMovieScenePlayer::GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand)
+{
+	if (UE::MovieScene::IStaticBindingOverridesPlaybackCapability* ActualOverrides = GetStaticBindingOverrides())
+	{
+		return ActualOverrides->GetBindingOverride(InOperand);
+	}
+	return nullptr;
+}
+
+void IMovieScenePlayer::AddBindingOverride(const FMovieSceneEvaluationOperand& InOperand, const FMovieSceneEvaluationOperand& InOverrideOperand)
+{
+	if (UE::MovieScene::IStaticBindingOverridesPlaybackCapability* ActualOverrides = GetStaticBindingOverrides())
+	{
+		ActualOverrides->AddBindingOverride(InOperand, InOverrideOperand);
+	}
+}
+
+void IMovieScenePlayer::RemoveBindingOverride(const FMovieSceneEvaluationOperand& InOperand)
+{
+	if (UE::MovieScene::IStaticBindingOverridesPlaybackCapability* ActualOverrides = GetStaticBindingOverrides())
+	{
+		ActualOverrides->RemoveBindingOverride(InOperand);
+	}
 }
 
 void IMovieScenePlayer::ResetDirectorInstances()
@@ -266,12 +297,47 @@ FGuid IMovieScenePlayer::CreateBinding(UMovieSceneSequence* InSequence, UObject*
 	return FGuid();
 }
 
+FMovieSceneEvaluationState* IMovieScenePlayer::GetEvaluationState()
+{
+	using namespace UE::MovieScene;
+
+	// Return the playback capability, which is generally the same as the State member variable if
+	// InitializeRootInstance has been called, but that member variable will be removed in the future.
+	// In addition to this, if our underlying type is FMovieSceneLegacyPlayer, the playback capability
+	// is NOT the same as our State member variable.
+	if (TSharedPtr<FSharedPlaybackState> SharedPlaybackState = FindSharedPlaybackState())
+	{
+		return SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>();
+	}
+
+	return nullptr;
+}
+
+UE::MovieScene::IStaticBindingOverridesPlaybackCapability* IMovieScenePlayer::GetStaticBindingOverrides()
+{
+	using namespace UE::MovieScene;
+
+	// Return the playback capability, which is generally the same as "this" if InitializeRootInstance 
+	// has been called, but we want to deprecate the BindingOverrides member field in the future.
+	// In addition to this, if our underlying type is FMovieSceneLegacyPlayer, the playback capability
+	// is NOT the same as "this".
+	if (TSharedPtr<FSharedPlaybackState> SharedPlaybackState = FindSharedPlaybackState())
+	{
+		return SharedPlaybackState->FindCapability<IStaticBindingOverridesPlaybackCapability>();
+	}
+
+	return nullptr;
+}
+
 void IMovieScenePlayer::InitializeRootInstance(TSharedRef<UE::MovieScene::FSharedPlaybackState> NewSharedPlaybackState)
 {
 	using namespace UE::MovieScene;
 
 	NewSharedPlaybackState->AddCapability<FPlayerIndexPlaybackCapability>(UniqueIndex);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	NewSharedPlaybackState->AddCapabilityRaw(&State);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Only add the spawnregister if it is different from the default 'null' register (which does nothing)
 	FMovieSceneSpawnRegister* SpawnRegister = &GetSpawnRegister();
@@ -280,7 +346,7 @@ void IMovieScenePlayer::InitializeRootInstance(TSharedRef<UE::MovieScene::FShare
 		NewSharedPlaybackState->AddCapabilityRaw(SpawnRegister);
 	}
 	NewSharedPlaybackState->AddCapabilityRaw((IObjectBindingNotifyPlaybackCapability*)this);
-	NewSharedPlaybackState->AddCapabilityRaw((IStaticBindingOverridesPlaybackCapability*)this);
+	NewSharedPlaybackState->AddCapabilityRaw(&StaticBindingOverrides);
 
 	if (IMovieScenePlaybackClient* PlaybackClient = GetPlaybackClient())
 	{

@@ -134,7 +134,10 @@ void FMovieSceneTrackEvaluator::Evaluate(FMovieSceneContext Context, IMovieScene
 	CallSetupTearDown(Player, &DelayedRestore);
 
 	// Ensure any null objects are not cached
-	Player.State.InvalidateExpiredObjects();
+	if (FMovieSceneEvaluationState* State = Player.GetEvaluationState())
+	{
+		State->InvalidateExpiredObjects();
+	}
 
 	// Accumulate execution tokens into this structure
 	EvaluateGroup(*GroupToEvaluate, Context, Player);

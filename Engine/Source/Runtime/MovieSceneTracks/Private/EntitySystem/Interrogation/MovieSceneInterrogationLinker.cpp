@@ -878,7 +878,8 @@ FInterrogationChannel FSystemInterrogator::ImportLocalTransforms(USceneComponent
 {
 	check(SceneComponent);
 
-	UMovieSceneSequence* Sequence = InPlayer->State.FindSequence(SequenceID);
+	FMovieSceneEvaluationState* State = InPlayer->GetEvaluationState();
+	UMovieSceneSequence* Sequence = State->FindSequence(SequenceID);
 	if (!Sequence)
 	{
 		return FInterrogationChannel::Invalid();
@@ -902,7 +903,7 @@ FInterrogationChannel FSystemInterrogator::ImportLocalTransforms(USceneComponent
 	}
 
 	// Find the binding that corresponds to the component directly
-	FGuid ObjectBindingID = InPlayer->State.FindCachedObjectId(*SceneComponent, SequenceID, *InPlayer);
+	FGuid ObjectBindingID = State->FindCachedObjectId(*SceneComponent, SequenceID, *InPlayer);
 	if (ObjectBindingID.IsValid())
 	{
 		ImportTransformTracks(*Sequence->GetMovieScene()->FindBinding(ObjectBindingID), Channel);
@@ -912,7 +913,7 @@ FInterrogationChannel FSystemInterrogator::ImportLocalTransforms(USceneComponent
 	AActor* Owner = SceneComponent->GetOwner();
 	if (SceneComponent == Owner->GetRootComponent())
 	{
-		FGuid OwnerObjectBindingID = InPlayer->State.FindCachedObjectId(*Owner, SequenceID, *InPlayer);
+		FGuid OwnerObjectBindingID = State->FindCachedObjectId(*Owner, SequenceID, *InPlayer);
 		if (OwnerObjectBindingID.IsValid())
 		{
 			ImportTransformTracks(*Sequence->GetMovieScene()->FindBinding(OwnerObjectBindingID), Channel);

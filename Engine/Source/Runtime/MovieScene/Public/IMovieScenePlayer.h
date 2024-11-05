@@ -85,7 +85,6 @@ using EMovieSceneCameraCutParams = FMovieSceneCameraCutParams;
  */
 class IMovieScenePlayer 
 	: public UE::MovieScene::IObjectBindingNotifyPlaybackCapability
-	, public UE::MovieScene::IStaticBindingOverridesPlaybackCapability
 {
 public:
 	MOVIESCENE_API IMovieScenePlayer();
@@ -177,26 +176,17 @@ public:
 	/** 
 	 * Retrieves any override for the given operand
 	 */
-	virtual FMovieSceneEvaluationOperand* GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override
-	{
-		return BindingOverrides.Find(InOperand);
-	}
+	FMovieSceneEvaluationOperand* GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand);
 
 	/** 
 	 * Adds an override for the given operand 
 	 */
-	virtual void AddBindingOverride(const FMovieSceneEvaluationOperand& InOperand, const FMovieSceneEvaluationOperand& InOverrideOperand) override
-	{
-		BindingOverrides.Add(InOperand, InOverrideOperand);
-	}
+	void AddBindingOverride(const FMovieSceneEvaluationOperand& InOperand, const FMovieSceneEvaluationOperand& InOverrideOperand);
 
 	/** 
 	 * Removes any override set for the given operand
 	 */
-	virtual void RemoveBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override
-	{
-		BindingOverrides.Remove(InOperand);
-	}
+	void RemoveBindingOverride(const FMovieSceneEvaluationOperand& InOperand);
 
 	/**
 	 * Remove all director blueprint instances
@@ -297,7 +287,9 @@ public:
 	 */
 	FGuid FindObjectId(UObject& InObject, FMovieSceneSequenceIDRef SequenceID)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State.FindObjectId(InObject, SequenceID, GetSharedPlaybackState());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -311,7 +303,9 @@ public:
 	*/
 	FGuid FindCachedObjectId(UObject& InObject, FMovieSceneSequenceIDRef SequenceID)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State.FindCachedObjectId(InObject, SequenceID, GetSharedPlaybackState());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -345,7 +339,9 @@ public:
 	void RestorePreAnimatedState()
 	{
 		PreAnimatedState.RestorePreAnimatedState();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		State.ClearObjectCaches(GetSharedPlaybackState());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -354,9 +350,10 @@ public:
 	void DiscardPreAnimatedState()
 	{
 		PreAnimatedState.DiscardPreAnimatedState();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		State.ClearObjectCaches(GetSharedPlaybackState());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
 
 	/**
 	 * Invalidate any cached state contained within this player causing all entities to be forcibly re-linked and evaluated
@@ -425,22 +422,34 @@ protected:
 	 */
 	MOVIESCENE_API virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const;
 
+public:
+
+	/** Gets the evaluation state that stores global state to do with the playback operation */
+	MOVIESCENE_API FMovieSceneEvaluationState* GetEvaluationState();
+
+	/** Gets the list of binding overrides to use for the sequence */
+	MOVIESCENE_API UE::MovieScene::IStaticBindingOverridesPlaybackCapability* GetStaticBindingOverrides();
 
 public:
 
 	/** Evaluation state that stores global state to do with the playback operation */
+	UE_DEPRECATED(5.6, "Please use GetEvaluationState().")
 	FMovieSceneEvaluationState State;
 
 	/** Container that stores any per-animated state tokens  */
 	FMovieScenePreAnimatedState PreAnimatedState;
 
 	/** List of binding overrides to use for the sequence */
-	TMap<FMovieSceneEvaluationOperand, FMovieSceneEvaluationOperand> BindingOverrides;
+	UE_DEPRECATED(5.6, "Please use GetStaticBindingOverrides().")
+	TMap<FMovieSceneEvaluationOperand, FMovieSceneEvaluationOperand>& BindingOverrides;
 
 private:
 
 	/** Null register that asserts on use */
 	FNullMovieSceneSpawnRegister NullRegister;
+
+	/** Static binding overrides */
+	UE::MovieScene::FStaticBindingOverrides StaticBindingOverrides;
 
 	/** This player's unique Index */
 	uint16 UniqueIndex;

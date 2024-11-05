@@ -152,16 +152,16 @@ void FCompiledDataVolatilityManager::UpdateCachedSignatures()
 	TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = WeakSharedPlaybackState.Pin();
 	FMovieSceneCompiledDataID RootDataID = SharedPlaybackState->GetRootCompiledDataID();
 	UMovieSceneCompiledDataManager* CompiledDataManager = SharedPlaybackState->GetCompiledDataManager();
-	IMovieScenePlayer* Player = FPlayerIndexPlaybackCapability::GetPlayer(SharedPlaybackState.ToSharedRef());
+	FMovieSceneEvaluationState* State = SharedPlaybackState->FindCapability<FMovieSceneEvaluationState>();
 
 	{
 		const FMovieSceneCompiledDataEntry& RootEntry = CompiledDataManager->GetEntryRef(RootDataID);
 		CachedCompilationSignatures.Add(MovieSceneSequenceID::Root, RootEntry.CompiledSignature);
 
 		UMovieSceneSequence* RootSequence = RootEntry.GetSequence();
-		if (RootSequence && Player)
+		if (RootSequence && State)
 		{
-			Player->State.AssignSequence(MovieSceneSequenceID::Root, *RootSequence, Player->GetSharedPlaybackState());
+			State->AssignSequence(MovieSceneSequenceID::Root, *RootSequence, SharedPlaybackState.ToSharedRef());
 		}
 	}
 
@@ -181,9 +181,9 @@ void FCompiledDataVolatilityManager::UpdateCachedSignatures()
 			CachedCompilationSignatures.Add(SubData.Key, SubEntry.CompiledSignature);
 
 			UMovieSceneSequence* Sequence = SubData.Value.GetSequence();
-			if (Sequence && Player)
+			if (Sequence && State)
 			{
-				Player->State.AssignSequence(SubData.Key, *Sequence, Player->GetSharedPlaybackState());
+				State->AssignSequence(SubData.Key, *Sequence, SharedPlaybackState.ToSharedRef());
 			}
 		}
 	}

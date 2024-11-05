@@ -1567,13 +1567,17 @@ TArray<UObject*> UMovieSceneSequencePlayer::GetBoundObjects(FMovieSceneObjectBin
 TArray<FMovieSceneObjectBindingID> UMovieSceneSequencePlayer::GetObjectBindings(UObject* InObject)
 {
 	TArray<FMovieSceneObjectBindingID> Bindings;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	State.FilterObjectBindings(InObject, GetSharedPlaybackState(), &Bindings);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Bindings;
 }
 
 void UMovieSceneSequencePlayer::RequestInvalidateBinding(FMovieSceneObjectBindingID ObjectBinding)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	State.Invalidate(ObjectBinding.GetGuid(), ObjectBinding.GetRelativeSequenceID());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UWorld* UMovieSceneSequencePlayer::GetPlaybackWorld() const
