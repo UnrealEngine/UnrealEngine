@@ -172,7 +172,7 @@ namespace EpicGames.Horde.Tests
 					}
 
 					BundleStorageNamespace storage = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
-					await using (IBlobWriter blobWriter = storage.CreateBlobWriter(cancellationToken: : cancellationToken))
+					await using (IBlobWriter blobWriter = storage.CreateBlobWriter(cancellationToken: cancellationToken))
 					{
 						FileReference file = FileReference.Combine(tempDir, "subdir/hello.txt");
 						if (FileReference.Exists(file))
