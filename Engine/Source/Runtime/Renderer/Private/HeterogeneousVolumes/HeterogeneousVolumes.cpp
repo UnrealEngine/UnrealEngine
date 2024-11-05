@@ -617,28 +617,35 @@ namespace HeterogeneousVolumes
 		);
 	}
 	
-	float CalcLOD(
+	float CalcLODBias(const IHeterogeneousVolumeInterface* HeterogeneousVolume)
+	{
+		return HeterogeneousVolume->GetMipBias() + HeterogeneousVolumes::GetCLODBias();
+	}
+
+	FLODValue CalcLOD(
 		const HeterogeneousVolumes::FLODInfo& LODInfo,
 		const IHeterogeneousVolumeInterface* HeterogeneousVolume
 	)
 	{
 		if (!HeterogeneousVolumes::UseContinuousLOD())
 		{
-			return 0.0f;
+			return FLODValue();
 		}
 
 		FBoxSphereBounds WorldBounds = HeterogeneousVolume->GetBounds();
 		FIntVector VoxelResolution = HeterogeneousVolume->GetVoxelResolution();
 		float VoxelResolutionMin = VoxelResolution.GetMin();
 
-		float LODValue = FMath::Floor(FMath::Log2(VoxelResolutionMin));
+		const float MaxLOD = FMath::Floor(FMath::Log2(VoxelResolutionMin));
+		FLODValue LODValue;
+		LODValue.LOD = MaxLOD;
 		if (!LODInfo.bIsPerspective)
 		{
 			float VolumeRatio = FVector(LODInfo.WorldSceneBounds.BoxExtent / WorldBounds.BoxExtent).Length();
 			float ViewLODValue = FMath::Log2(VolumeRatio) + HeterogeneousVolume->GetMipBias() + HeterogeneousVolumes::GetCLODBias();
 			ViewLODValue = FMath::Max(ViewLODValue, 0);
 
-			LODValue = FMath::Min(ViewLODValue, LODValue);
+			LODValue.LOD = FMath::Min(ViewLODValue, LODValue.LOD);
 		}
 		else if (LODInfo.WorldShadowFrustum.IntersectBox(WorldBounds.Origin, WorldBounds.BoxExtent))
 		{
@@ -656,15 +663,17 @@ namespace HeterogeneousVolumes
 
 			// Clamp LOD to heighten the effect on foreground elements before applying bias controls
 			float ViewLODValue = FMath::Max(FMath::Log2(VoxelResolutionMin / PixelWidthCoverage), 0.0f);
-			ViewLODValue += HeterogeneousVolume->GetMipBias() + HeterogeneousVolumes::GetCLODBias();
 
-			LODValue = FMath::Min(ViewLODValue, LODValue);
+			LODValue.LOD = FMath::Min(ViewLODValue, LODValue.LOD);
 		}
+
+		float TotalBias = HeterogeneousVolume->GetMipBias() + HeterogeneousVolumes::GetCLODBias();
+		LODValue.Bias = FMath::Min(TotalBias, MaxLOD - LODValue.LOD);
 
 		return LODValue;
 	}
 	
-	float CalcLOD(const FSceneView& View, const IHeterogeneousVolumeInterface* HeterogeneousVolume)
+	FLODValue CalcLOD(const FSceneView& View, const IHeterogeneousVolumeInterface* HeterogeneousVolume)
 	{
 		FLODInfo LODInfo;
 		// TODO: Not supporting orthographic projection for now
@@ -681,9 +690,9 @@ namespace HeterogeneousVolumes
 		return CalcLOD(LODInfo, HeterogeneousVolume);
 	}
 
-	float CalcLODFactor(float LODValue)
+	float CalcLODFactor(float LODValue, float LODBias)
 	{
-		return FMath::Pow(2, LODValue);
+		return FMath::Pow(2, LODValue + LODBias);
 	}
 
 	float CalcLODFactor(
@@ -691,16 +700,19 @@ namespace HeterogeneousVolumes
 		const IHeterogeneousVolumeInterface* HeterogeneousVolume
 	)
 	{
-		return CalcLODFactor(CalcLOD(LODInfo, HeterogeneousVolume));
+		FLODValue LODValue = CalcLOD(LODInfo, HeterogeneousVolume);
+		return CalcLODFactor(LODValue.LOD, LODValue.Bias);
 	}
 
 	float CalcLODFactor(const FSceneView& View, const IHeterogeneousVolumeInterface* HeterogeneousVolume)
 	{
-		return CalcLODFactor(CalcLOD(View, HeterogeneousVolume));
+		FLODValue LODValue = CalcLOD(View, HeterogeneousVolume);
+		return CalcLODFactor(LODValue.LOD, LODValue.Bias);
 	}
-	
-	FIntVector GetLightingCacheResolution(const IHeterogeneousVolumeInterface* RenderInterface, float LODFactor)
+
+	FIntVector GetLightingCacheResolution(const IHeterogeneousVolumeInterface* RenderInterface, FLODValue LODValue)
 	{
+		float LODFactor = CalcLODFactor(LODValue.LOD, 0.0f);
 		float OverrideDownsampleFactor = CVarHeterogeneousVolumesLightingCacheDownsampleFactor.GetValueOnRenderThread();
 		float DownsampleFactor = OverrideDownsampleFactor > 0.0 ? OverrideDownsampleFactor : RenderInterface->GetLightingDownsampleFactor() * LODFactor;
 		DownsampleFactor = FMath::Max(DownsampleFactor, 0.125);
@@ -1021,8 +1033,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 					if (HeterogeneousVolumes::GetLightingCacheMode() != 0)
 					{
 						// TODO: Allow option for scalar transmittance to conserve bandwidth
-						float LODFactor = HeterogeneousVolumes::CalcLODFactor(View, HeterogeneousVolume);
-						FIntVector LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolume, LODFactor);
+						HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolume);
+						FIntVector LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolume, LODValue);
 						uint32 NumMips = FMath::Log2(float(FMath::Min(FMath::Min(LightingCacheResolution.X, LightingCacheResolution.Y), LightingCacheResolution.Z))) + 1;
 						FRDGTextureDesc LightingCacheDesc = FRDGTextureDesc::Create3D(
 							LightingCacheResolution,
