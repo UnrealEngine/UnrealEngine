@@ -235,7 +235,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				{
 					foreach ((ExportHandle exportHandle, AliasInfo aliasInfo) in pendingExportAliases)
 					{
-						await _storageNamespace.AddAliasAsync(aliasInfo.Name, exportHandle, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
+						await _storageNamespace.Backend.AddAliasAsync(aliasInfo.Name, exportHandle.GetLocator(), aliasInfo.Rank, aliasInfo.Data, cancellationToken);
 					}
 				}
 			}
