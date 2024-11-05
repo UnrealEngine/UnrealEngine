@@ -228,6 +228,15 @@ public:
 	float GetTimeOfDay() const;
 
 	/**
+	 * Get the current apparent time of day in hours.
+	 * This is distinct from the actual time of day in that it is affected by static time and the day interp curve.
+	 *
+	 * @return float, time in hours
+	 */
+	UFUNCTION(BlueprintCallable, Category="TimeOfDay")
+	float GetApparentTimeOfDay() const;
+
+	/**
 	 * Set the current time of day in hours (server only).
 	 *
 	 * @param InHours time of day in hours

@@ -1200,6 +1200,14 @@ float ADaySequenceActor::GetTimeOfDay() const
 	return Result;
 }
 
+float ADaySequenceActor::GetApparentTimeOfDay() const
+{
+	float Time = HasStaticTimeOfDay() ? GetStaticTimeOfDay() : GetTimeOfDay();
+	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
+	Time = bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
+	return Time;
+}
+
 bool ADaySequenceActor::SetTimeOfDay(float InHours)
 {
 	// Only set time of day if we have a valid playing day sequence.
