@@ -1069,7 +1069,10 @@ void FSlateRHIResourceManager::ReleaseResources()
 
 	DynamicResourceMap.ReleaseResources();
 
-	VectorGraphicsCache->ReleaseResources();
+	if (VectorGraphicsCache != nullptr)
+	{
+		VectorGraphicsCache->ReleaseResources();
+	}
 
 	// Note the base class has texture proxies only which do not need to be released
 }

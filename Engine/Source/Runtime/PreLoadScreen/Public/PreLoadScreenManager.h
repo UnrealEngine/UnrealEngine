@@ -106,6 +106,8 @@ protected:
 	PRELOADSCREEN_API void HandleStopPreLoadScreen();
 	PRELOADSCREEN_API void CleanUpResources();
 
+	static void OnRequestExit();
+
 	//Singleton Instance
 	struct FPreLoadScreenManagerDelete
 	{

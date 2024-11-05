@@ -71,6 +71,14 @@ FPreLoadScreenManager::FPreLoadScreenManager()
 	, bIsEngineLoadingComplete(false)
 {}
 
+void FPreLoadScreenManager::OnRequestExit()
+{
+	if (Instance.IsValid() && ArePreLoadScreensEnabled())
+	{
+		RequestEngineExit(TEXT("Window closed during preload"));
+	}
+}
+
 void FPreLoadScreenManager::Initialize(FSlateRenderer& InSlateRenderer)
 {
 	check(IsInGameThread());
@@ -107,6 +115,9 @@ void FPreLoadScreenManager::Initialize(FSlateRenderer& InSlateRenderer)
 
 	LastRenderTickTime = FPlatformTime::Seconds();
 	LastTickTime = FPlatformTime::Seconds();
+
+	//This delegate will stay registered until another system do it. However, it will do something only for the lifetime of FPreLoadScreenManager.
+	FSlateApplication::Get().SetExitRequestedHandler(FSimpleDelegate::CreateStatic(&FPreLoadScreenManager::OnRequestExit));
 }
 
 void FPreLoadScreenManager::RegisterPreLoadScreen(const TSharedPtr<IPreLoadScreen>& PreLoadScreen)
@@ -162,6 +173,13 @@ void FPreLoadScreenManager::PlayPreLoadScreenAtIndex(int32 Index)
 {
 	check(IsInGameThread());
 
+	if (IsEngineExitRequested())
+	{	//Don't try to display a new preload screen when the engine is closing:
+		//	-as we are closing we don't want to display load feedback, which is the opposite of what we are trying to do (but we cannot actually close in the middle of the init sequence).
+		//	-we may no longer have a SWindow to use for display.
+		return;
+	}
+
 	if (ArePreLoadScreensEnabled())
 	{
 		if (ensureAlwaysMsgf(!HasValidActivePreLoadScreen(), TEXT("Call to FPreLoadScreenManager::PlayPreLoadScreenAtIndex when something is already playing.")))
@@ -203,7 +221,7 @@ void FPreLoadScreenManager::PlayPreLoadScreenAtIndex(int32 Index)
 				ActivePreLoadScreenIndex = INDEX_NONE;
 			}
 		}
-    }
+	}
 }
 
 bool FPreLoadScreenManager::PlayPreLoadScreenWithTag(FName InTag)
@@ -316,8 +334,8 @@ void FPreLoadScreenManager::HandleEngineLoadingPlay()
 				SyncMechanism->Initialize();
 			}
 		}
+		}
 	}
-}
 
 void FPreLoadScreenManager::HandleCustomSplashScreenPlay()
 {
