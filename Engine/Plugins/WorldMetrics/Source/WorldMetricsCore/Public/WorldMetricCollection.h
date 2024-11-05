@@ -32,6 +32,16 @@ public:
 	WORLDMETRICSCORE_API FWorldMetricCollection() = default;
 	WORLDMETRICSCORE_API ~FWorldMetricCollection();
 
+	[[nodiscard]] const UWorldMetricInterface* operator[](int32 Index) const
+	{
+		return Metrics[Index].Get();
+	}
+
+	[[nodiscard]] UWorldMetricInterface* operator[](int32 Index)
+	{
+		return Metrics[Index].Get();
+	}
+
 	/**
 	 * Initializes the collection. Initializing a container with a valid object resets the current collection.
 	 * @param InOuter: the object that must provide a valid World Metrics Subsystem through its world object.
