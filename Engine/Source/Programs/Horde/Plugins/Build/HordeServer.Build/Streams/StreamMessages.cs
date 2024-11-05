@@ -261,6 +261,11 @@ namespace HordeServer.Streams
 		public List<ChangeQueryConfig>? DefaultChange { get; set; }
 
 		/// <summary>
+		/// Whether the user is allowed to create jobs from this template
+		/// </summary>
+		public bool CanRun { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="id">The template ref id</param>
@@ -268,7 +273,7 @@ namespace HordeServer.Streams
 		/// <param name="template">The actual template</param>
 		/// <param name="stepStates">The template step states</param>
 		/// <param name="schedulerTimeZone">The scheduler time zone</param>
-		public GetTemplateRefResponse(TemplateId id, ITemplateRef templateRef, ITemplate template, List<GetTemplateStepStateResponse>? stepStates, TimeZoneInfo schedulerTimeZone)
+		public GetTemplateRefResponse(TemplateId id, ITemplateRef templateRef, ITemplate template, List<GetTemplateStepStateResponse>? stepStates, TimeZoneInfo schedulerTimeZone, bool canRun)
 			: base(template)
 		{
 			Id = id.ToString();
@@ -281,6 +286,7 @@ namespace HordeServer.Streams
 			ChainedJobs = (templateRef.Config.ChainedJobs != null && templateRef.Config.ChainedJobs.Count > 0) ? templateRef.Config.ChainedJobs : null;
 			StepStates = stepStates;
 			DefaultChange = templateRef.Config.DefaultChange;
+			CanRun = canRun;
 		}
 	}
 

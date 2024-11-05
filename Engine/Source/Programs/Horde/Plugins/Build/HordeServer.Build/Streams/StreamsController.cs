@@ -218,8 +218,10 @@ namespace HordeServer.Streams
 						}
 					}
 
+					bool canRun = templateRef.Config.Authorize(JobAclAction.CreateJob, User);
+
 					ITemplate? template = await _templateCollection.GetOrAddAsync(pair.Value.Config);
-					apiTemplateRefs.Add(new GetTemplateRefResponse(pair.Key, pair.Value, template, stepStates, _timeZone));
+					apiTemplateRefs.Add(new GetTemplateRefResponse(pair.Key, pair.Value, template, stepStates, _timeZone, canRun));
 				}
 			}
 
