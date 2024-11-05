@@ -66,6 +66,35 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
+		/// Uploads blob data for a new tool deployment.
+		/// </summary>
+		/// <param name="id">Identifier of the tool to upload</param>
+		/// <param name="locator">Locator for the blob</param>
+		/// <param name="request">Upload request</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		[HttpPut]
+		[Route("/api/v1/tools/{id}/blobs/{*locator}")]
+		public async Task<ActionResult<WriteBlobResponse>> WriteBlobAsync(ToolId id, BlobLocator locator, WriteBlobRequest request, CancellationToken cancellationToken = default)
+		{
+			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
+			if (tool == null)
+			{
+				return NotFound(id);
+			}
+			if (!tool.Authorize(ToolAclAction.UploadTool, User))
+			{
+				return Forbid(ToolAclAction.UploadTool, id);
+			}
+			if (!locator.ToString().StartsWith($"{id}/", StringComparison.Ordinal))
+			{
+				return BadRequest("Tool blobs must start with tool id");
+			}
+
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			return await StorageController.WriteBlobAsync(storageBackend, locator, request, cancellationToken);
+		}
+
+		/// <summary>
 		/// Create a new deployment of the given tool.
 		/// </summary>
 		/// <returns>Information about the registered agent</returns>

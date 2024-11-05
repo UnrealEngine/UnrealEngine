@@ -207,7 +207,7 @@ namespace EpicGames.Horde.Storage.Backends
 						if (!response.IsSuccessStatusCode)
 						{
 							string responseText = await response.Content.ReadAsStringAsync(cancellationToken);
-							throw new StorageException($"Upload to {request.RequestUri} failed ({response.StatusCode}). Response: {responseText}");
+							throw new StorageException($"{request.Method} to {request.RequestUri} failed ({response.StatusCode}). Response: {responseText}");
 						}
 
 						WriteBlobResponse? data = await response.Content.ReadFromJsonAsync<WriteBlobResponse>(cancellationToken: cancellationToken);

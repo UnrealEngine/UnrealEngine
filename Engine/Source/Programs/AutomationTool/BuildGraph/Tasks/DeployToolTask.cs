@@ -146,11 +146,14 @@ namespace AutomationTool.Tasks
 					options.AccessToken = settings.Token;
 				}
 			});
+			serviceCollection.AddLogging(builder => builder.AddProvider(CommandUtils.ServiceProvider.GetRequiredService<ILoggerProvider>()));
 			serviceCollection.AddHttpClient();
 			serviceCollection.AddHorde();
 
 			await using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
-			IHordeClient hordeClient = serviceProvider.GetRequiredService<IHordeClient>();
+			IHordeClient hordeClient = (settings == null) 
+				? CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>()
+				: serviceProvider.GetRequiredService<IHordeClient>();
 
 			using HordeHttpClient hordeHttpClient = hordeClient.CreateHttpClient();
 
@@ -162,7 +165,7 @@ namespace AutomationTool.Tasks
 			IHashedBlobRef handle;
 
 			IStorageNamespace storageNamespace = hordeClient.GetStorageNamespace(toolId);
-			await using (IBlobWriter blobWriter = storageNamespace.CreateBlobWriter(serializerOptions: serializerOptions))
+			await using (IBlobWriter blobWriter = storageNamespace.CreateBlobWriter($"{toolId}", serializerOptions: serializerOptions))
 			{
 				DirectoryNode sandbox = new DirectoryNode();
 				if (_parameters.File != null)
