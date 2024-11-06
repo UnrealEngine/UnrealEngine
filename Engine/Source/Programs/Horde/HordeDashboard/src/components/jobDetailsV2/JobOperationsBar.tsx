@@ -55,7 +55,7 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
       return null;
    }
 
-   const abortDisabled = jobData.state === JobState.Complete;
+   const abortDisabled = jobData.state === JobState.Complete || !jobDetails.template?.canRun;
 
    const seenSteps = new Set<string>();
    const runningSteps = new Set<string>();
@@ -96,8 +96,8 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
    })
 
    
-
-   const retryFailedStepsDisabled = !failedSteps.length;
+   const canRun = jobDetails.template?.canRun ? true : false;
+   const retryFailedStepsDisabled = !failedSteps.length || !canRun;
 
    const pinned = dashboard.jobPinned(jobId);
 
@@ -120,6 +120,7 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
    opsList.push({
       key: 'jobops_edit',
       text: "Edit",
+      disabled: !jobData.canUpdate,
       iconProps: { iconName: "Edit" },
       onClick: () => { setEditShown(true); }
    });
@@ -147,6 +148,7 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
       key: 'jobops_runagain',
       text: "Run Again",
       iconProps: { iconName: "Duplicate" },
+      disabled: !canRun,
       onClick: () => { setParametersState(ParameterState.Clone); }
    });
 
@@ -379,9 +381,9 @@ const StepOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: string }> = o
    }
 
 
-   const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo;
-   const canTryFix = jobDetails.template?.allowPreflights;
-   let canBisect = (step.outcome === JobStepOutcome.Failure || step.outcome === JobStepOutcome.Warnings) && !!jobDetails.template?.allowPreflights;
+   const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo || !jobDetails.template?.canRun;
+   const canTryFix = jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
+   let canBisect = (step.outcome === JobStepOutcome.Failure || step.outcome === JobStepOutcome.Warnings) && !!jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;
 
    if (getSiteConfig().environment === "production") {
       canBisect = false;
@@ -402,7 +404,7 @@ const StepOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: string }> = o
       key: 'stepops_abort',
       text: "Cancel Step",
       iconProps: { iconName: "Cross" },
-      disabled: !!step.finishTime,
+      disabled: !!step.finishTime || !jobData.canUpdate,
       onClick: () => { setShown({ abortShown: true }); }
    });
 

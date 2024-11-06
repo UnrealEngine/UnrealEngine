@@ -977,8 +977,11 @@ class BuildOptions {
                   return;
                }
                templates.push(t);
-            });
+            });            
          }
+
+         templates = templates.filter(t => !!t.canRun);
+         
       } else {
          const query = new URLSearchParams(window.location.search);
          const allowtemplatechange = query.get("allowtemplatechange") === "true";
@@ -2032,7 +2035,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                   </Stack>}
 
                   <Stack grow />
-                  <PrimaryButton text="Start Job" disabled={!template || options.readOnly || options.preview} onClick={() => { onSubmit(); }} />
+                  <PrimaryButton text="Start Job" disabled={!template || !template.canRun || options.readOnly || options.preview} onClick={() => { onSubmit(); }} />
                   <DefaultButton text="Cancel" disabled={false} onClick={() => { options.onClose(); }} />
                </Stack>
             </Stack>

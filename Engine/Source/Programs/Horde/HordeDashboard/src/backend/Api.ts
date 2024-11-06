@@ -1320,6 +1320,9 @@ export type GetJobResponse = {
 
 	/** Custom list of targets for the job, will take precedence over all argument and parameter targets */
 	targets?: string[];
+
+	/**  Whether the current user is allowed to update this job */		
+	canUpdate?: boolean;
 }
 
 /**Request used to update a jobstep */
@@ -2235,6 +2238,9 @@ export type GetTemplateRefResponse = GetTemplateResponseBase & {
 
 	/** List of queries for the default changelist */
 	defaultChange?: ChangeQueryConfig[];
+
+	/** Whether the current user can run the template or not */
+	canRun?: boolean;
 
 }
 
