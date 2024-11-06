@@ -2120,6 +2120,8 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 		SCOPED_SAVETIMER(UPackage_Save_SaveExport);
 		SCOPED_SAVETIMER_TEXT(*WriteToString<128>(GetClassTraceScope(Export.Object), TEXT("_SaveSerialize")));
 
+		UE::FScopedIDOSerializationContext IDOSaveContext(Export.Object, Linker);
+
 		Export.SerialOffset = ExportsArchive.Tell();
 		Linker.CurrentlySavingExport = FPackageIndex::FromExport(ExportIndex);
 		Linker.CurrentlySavingExportObject = Export.Object;
@@ -2133,7 +2135,6 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 		}
 		else
 		{
-			TGuardValue<UObject*> GuardSerializedObject(SerializeContext->SerializedObject, Export.Object);
 			Export.Object->Serialize(Linker);
 #if WITH_EDITOR
 			Export.Object->CookAdditionalFiles(SaveContext.GetFilename(), SaveContext.GetTargetPlatform(),
@@ -2172,8 +2173,6 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 	FLinkerSave* Linker = SaveContext.GetLinker();
 	FScopedSlowTask SlowTask((float)Linker->ExportMap.Num(), FText(), SaveContext.IsUsingSlowTask());
 
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-
 	FStructuredArchive::FRecord ExportsRecord = StructuredArchiveRoot.EnterRecord(TEXT("Exports"));
 
 	// Save exports.
@@ -2190,6 +2189,8 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 		if (Export.Object)
 		{
 			SCOPED_SAVETIMER(UPackage_Save_SaveExport);
+
+			UE::FScopedIDOSerializationContext IDOSaveContext(Export.Object, ExportsRecord.GetUnderlyingArchive());
 
 			// Save the object data.
 			Export.SerialOffset = Linker->Tell();
@@ -2221,8 +2222,6 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 			}
 			else
 			{
-				TGuardValue<UObject*> GuardSerializedObject(SerializeContext->SerializedObject, Export.Object);
-
 				if (bSupportsText)
 				{
 					FStructuredArchive::FRecord ExportRecord = ExportSlot.EnterRecord();
@@ -3053,8 +3052,6 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 ESavePackageResult InnerSave(FSaveContext& SaveContext)
 {
 	SaveContext.SetEDLCookChecker(&FEDLCookCheckerThreadState::Get());
-
-	UE::FScopedIDOSerializationContext IDOSaveContext(!SaveContext.IsCooking());
 
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 3;

@@ -17975,11 +17975,28 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			SavedInstances.Add(pRecord);
 			pRecord->OldInstance = OldInstance;
 			OldInstanceMap.Add(OldInstance->GetPathName(OldObject), SavedInstances.Num() - 1);
-			const uint32 AdditionalPortFlags = Params.bCopyDeprecatedProperties ? PPF_UseDeprecatedProperties : PPF_None;
-			
-			UE::FScopedIDOSerializationContext IDOSaveContext(OldInstance, /*bImpersonate*/ true);
-			
-			FObjectWriter SubObjWriter(OldInstance, pRecord->SavedProperties, true, true, Params.bDoDelta, AdditionalPortFlags);
+
+			FObjectWriter SubObjWriter(pRecord->SavedProperties);
+
+			SubObjWriter.ArIgnoreArchetypeRef = true;
+			SubObjWriter.ArIgnoreClassRef = true;
+			SubObjWriter.ArNoDelta = !Params.bDoDelta;
+			SubObjWriter.ArPortFlags = PPF_None;
+			if (Params.bCopyDeprecatedProperties)
+			{
+				SubObjWriter.ArPortFlags |= PPF_UseDeprecatedProperties;
+			}
+
+		#if USE_STABLE_LOCALIZATION_KEYS
+			if (GIsEditor && !(SubObjWriter.ArPortFlags & (PPF_DuplicateVerbatim | PPF_DuplicateForPIE)))
+			{
+				SubObjWriter.SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(OldInstance));
+			}
+		#endif // USE_STABLE_LOCALIZATION_KEYS
+
+			UE::FScopedIDOSerializationContext IDOSaveContext(OldInstance, SubObjWriter);
+
+			OldInstance->Serialize(SubObjWriter);
 		}
 	}
 

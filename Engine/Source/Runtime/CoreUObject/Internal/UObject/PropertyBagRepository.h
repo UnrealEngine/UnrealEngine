@@ -160,13 +160,11 @@ struct FScopedIDOSerializationContext
 {
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API FScopedIDOSerializationContext(UObject* InObject, FArchive& Archive);
-	COREUOBJECT_API FScopedIDOSerializationContext(UObject* InObject, bool bImpersonate); // assumes save
-	COREUOBJECT_API explicit FScopedIDOSerializationContext(bool bImpersonate); // assumes save
 	COREUOBJECT_API ~FScopedIDOSerializationContext();
 
-	FArchive* Archive = nullptr;
-	UObject* const Object = nullptr;
-	const int64 PreSerializeOffset = 0;
+	FArchive& Archive;
+	UObject* const Object;
+	const int64 PreSerializeOffset;
 	UObject* SavedSerializedObject;
 	bool bSavedTrackSerializedPropertyPath;
 	bool bSavedTrackInitializedProperties;
@@ -174,17 +172,13 @@ struct FScopedIDOSerializationContext
 	bool bSavedTrackUnknownProperties;
 	bool bSavedTrackUnknownEnumNames;
 	bool bSavedImpersonateProperties;
-	bool bCreateIDO = false;
+	bool bCreateIDO;
 
 private:
-	void SaveSerializeContext(FUObjectSerializeContext* SerializeContext);
-	void RestoreSerializeContext(FUObjectSerializeContext* SerializeContext) const;
 	// if we're loading and IDO should be created, this will be called when the context falls out of scope
 	void FinishCreatingInstanceDataObject() const;
 #else
 	inline FScopedIDOSerializationContext(UObject* InObject, FArchive& Archive) {}
-	inline FScopedIDOSerializationContext(UObject* InObject, bool bImpersonate) {}
-	inline explicit FScopedIDOSerializationContext(bool bImpersonate) {}
 #endif
 
 	FScopedIDOSerializationContext(const FScopedIDOSerializationContext&) = delete;

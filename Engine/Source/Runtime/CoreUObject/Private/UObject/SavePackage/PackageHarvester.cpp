@@ -7,6 +7,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
@@ -466,6 +467,7 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 {
 	UObject* Export = InProcessContext.Export;
 	FExportScope HarvesterScope(*this, InProcessContext);
+	UE::FScopedIDOSerializationContext IDOSaveContext(Export, *this);
 
 	// Harvest its class; warn if class is not included
 	UClass* Class = Export->GetClass();

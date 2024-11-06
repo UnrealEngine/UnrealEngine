@@ -871,53 +871,43 @@ void FPropertyBagRepository::CreateInstanceDataObjectUnsafe(UObject* Owner, FPro
 }
 
 FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject, FArchive& InArchive)
-	: Archive(&InArchive)
+	: Archive(InArchive)
 	, Object(InObject)
 	, PreSerializeOffset(InArchive.Tell())
 {
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	SaveSerializeContext(SerializeContext);
 
-	const bool bHasIDOSupport = IsInstanceDataObjectSupportEnabled(Object);
+	// Save the parts of the serialize context that are modified below.
+	SavedSerializedObject = SerializeContext->SerializedObject;
+	bSavedTrackSerializedPropertyPath = SerializeContext->bTrackSerializedPropertyPath;
+	bSavedTrackInitializedProperties = SerializeContext->bTrackInitializedProperties;
+	bSavedTrackSerializedProperties = SerializeContext->bTrackSerializedProperties;
+	bSavedTrackUnknownProperties = SerializeContext->bTrackUnknownProperties;
+	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
+	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
 
-	if (Archive->IsLoading())
-	{
-		bCreateIDO = bHasIDOSupport && !SerializeContext->bImpersonateProperties &&
-			!InObject->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
+	// Disable if cooking because extra data within impersonated objects will not be understood outside of the editor.
+	const bool bHasIDOSupport = !InArchive.IsCooking() && IsInstanceDataObjectSupportEnabled(InObject);
 
-		// Enable creation of a property path name tree to track any property that does not match the current class schema,
-		// except when impersonation is enabled because that implies we are deserializing an IDO.
-		SerializeContext->bTrackSerializedPropertyPath = bCreateIDO;
-		SerializeContext->bTrackUnknownProperties = bCreateIDO;
-		SerializeContext->bTrackUnknownEnumNames = bCreateIDO;
-		SerializeContext->SerializedObject = Object;
+	const bool bIsLoading = InArchive.IsLoading();
 
-		// Enable tracking of initialized properties when loading an IDO, which is implied by impersonation being enabled.
-		const bool bLoadingIDO = bHasIDOSupport && SerializeContext->bImpersonateProperties;
-		// Track property initialization state if IDO feature not enabled
-		SerializeContext->bTrackInitializedProperties = IsInstanceDataObjectSupportEnabled() ? bLoadingIDO : true; 
-		SerializeContext->bTrackSerializedProperties = bLoadingIDO;
-	}
-	else
+	bCreateIDO = bIsLoading && bHasIDOSupport && !SerializeContext->bImpersonateProperties &&
+		!InObject->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
+
+	SerializeContext->SerializedObject = InObject;
+
+	// Enable tracking any property or enum that does not match the current schema when creating an IDO.
+	SerializeContext->bTrackSerializedPropertyPath = bCreateIDO;
+	SerializeContext->bTrackUnknownProperties = bCreateIDO;
+	SerializeContext->bTrackUnknownEnumNames = bCreateIDO;
+
+	SerializeContext->bTrackInitializedProperties = bIsLoading && FInitializedPropertyValueState(InObject).IsTracking();
+	SerializeContext->bTrackSerializedProperties = bIsLoading && FSerializedPropertyValueState(InObject).IsTracking();
+
+	if (!bIsLoading)
 	{
 		SerializeContext->bImpersonateProperties = bHasIDOSupport;
 	}
-}
-
-FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject, bool bImpersonate)
-{
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	SaveSerializeContext(SerializeContext);
-
-	SerializeContext->bImpersonateProperties = bImpersonate && IsInstanceDataObjectSupportEnabled(InObject);
-}
-
-FScopedIDOSerializationContext::FScopedIDOSerializationContext(bool bImpersonate)
-{
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	SaveSerializeContext(SerializeContext);
-
-	SerializeContext->bImpersonateProperties = bImpersonate && IsInstanceDataObjectSupportEnabled();
 }
 
 FScopedIDOSerializationContext::~FScopedIDOSerializationContext()
@@ -927,22 +917,8 @@ FScopedIDOSerializationContext::~FScopedIDOSerializationContext()
 		FinishCreatingInstanceDataObject();
 	}
 
-	RestoreSerializeContext(FUObjectThreadContext::Get().GetSerializeContext());
-}
-
-void FScopedIDOSerializationContext::SaveSerializeContext(FUObjectSerializeContext* SerializeContext)
-{
-	SavedSerializedObject = SerializeContext->SerializedObject;
-	bSavedTrackSerializedPropertyPath = SerializeContext->bTrackSerializedPropertyPath;
-	bSavedTrackInitializedProperties = SerializeContext->bTrackInitializedProperties;
-	bSavedTrackSerializedProperties = SerializeContext->bTrackSerializedProperties;
-	bSavedTrackUnknownProperties = SerializeContext->bTrackUnknownProperties;
-	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
-	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
-}
-
-void FScopedIDOSerializationContext::RestoreSerializeContext(FUObjectSerializeContext* SerializeContext) const
-{
+	// Restore the parts of the serialize context that the constructor modified.
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	SerializeContext->SerializedObject = SavedSerializedObject;
 	SerializeContext->bTrackSerializedPropertyPath = bSavedTrackSerializedPropertyPath;
 	SerializeContext->bTrackInitializedProperties = bSavedTrackInitializedProperties;
@@ -954,28 +930,27 @@ void FScopedIDOSerializationContext::RestoreSerializeContext(FUObjectSerializeCo
 
 void FScopedIDOSerializationContext::FinishCreatingInstanceDataObject() const
 {
-	if (Archive == Object->GetLinker())
+	if (&Archive == Object->GetLinker())
 	{
 		// when using the linker, the repository will handle offsets
-		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, Archive);
+		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, &Archive);
 	}
 	// Check that we haven't already created an IDO for this object so we can skip further work.
 	// This double processing can happen at re-instancing time during CPFUO.
 	else if (FPropertyBagRepository::Get().FindInstanceDataObject(Object) == nullptr)
 	{
-		check(Archive);
-		const int64 PostSerializeOffset = Archive->Tell();
+		const int64 PostSerializeOffset = Archive.Tell();
 	
 		// CreateInstanceDataObject will re-call DstObject->Serialize(*this) so set the seek pointer back before DestObject in the archive
-		Archive->Seek(PreSerializeOffset);
+		Archive.Seek(PreSerializeOffset);
 			
-		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, Archive);
+		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, &Archive);
 
 		// make sure seek pointer is back to where it should be
-		if (!ensure(Archive->Tell() == PostSerializeOffset))
+		if (!ensure(Archive.Tell() == PostSerializeOffset))
 		{
 			// for some reason CreateInstanceDataObject read a different amount of data than expected... reset seek pointer back to where it should be
-			Archive->Seek(PostSerializeOffset);
+			Archive.Seek(PostSerializeOffset);
 		}
 	}
 }
