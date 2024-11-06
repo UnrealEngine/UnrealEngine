@@ -412,7 +412,7 @@ namespace EpicGames.Horde.Storage.Backends
 		}
 
 		/// <inheritdoc/>
-		public async Task WriteRefAsync(RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default)
+		public async Task WriteRefAsync(RefName name, HashedBlobRefValue value, CancellationToken cancellationToken = default)
 		{
 			_logger.LogDebug("Writing ref {RefName} -> {Locator}", name, value.Locator);
 			using (HttpClient httpClient = _createClient())
@@ -468,7 +468,7 @@ namespace EpicGames.Horde.Storage.Backends
 			}
 			foreach (AddRefRequest addRef in request.AddRefs)
 			{
-				await WriteRefAsync(addRef.RefName, new HashedBlobRefValue(addRef.Hash, addRef.Target), addRef.Options, cancellationToken);
+				await WriteRefAsync(addRef.RefName, new HashedBlobRefValue(addRef.Hash, addRef.Target), cancellationToken);
 			}
 			foreach (RemoveRefRequest removeRef in request.RemoveRefs)
 			{

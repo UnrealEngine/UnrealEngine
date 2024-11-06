@@ -195,7 +195,7 @@ namespace EpicGames.Horde.Tests
 			}
 
 			RefName refName = new RefName("testref");
-			await store.WriteRefAsync(refName, rootRef);
+			await store.AddRefAsync(refName, rootRef);
 
 			// Should be stored inline
 			MemoryStorageBackend memoryStore = (MemoryStorageBackend)store.Backend;
@@ -249,7 +249,7 @@ namespace EpicGames.Horde.Tests
 
 				RefName refName = new RefName("ref");
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
-				await storage.WriteRefAsync(refName, rootRef);
+				await storage.AddRefAsync(refName, rootRef);
 			}
 
 			MemoryStorageBackend memoryStore = (MemoryStorageBackend)storage.Backend;

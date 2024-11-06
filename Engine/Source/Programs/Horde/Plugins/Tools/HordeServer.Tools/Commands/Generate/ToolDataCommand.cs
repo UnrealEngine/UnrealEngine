@@ -108,7 +108,7 @@ namespace HordeServer.Commands.Generate
 
 					logger.LogInformation("");
 				}
-				await client.WriteRefAsync(refName, dirNodeRef);
+				await client.AddRefAsync(refName, dirNodeRef);
 			}
 
 			// Update the server config to include the bundled tool

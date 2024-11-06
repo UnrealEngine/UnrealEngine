@@ -1,9 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -96,7 +93,10 @@ namespace EpicGames.Horde.Storage
 
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
-			=> await FlushAsync(_cancellationToken);
+		{
+			await FlushAsync(_cancellationToken);
+			GC.SuppressFinalize(this);
+		}
 
 		/// <inheritdoc/>
 		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null)

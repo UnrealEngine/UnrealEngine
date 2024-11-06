@@ -23,13 +23,11 @@ namespace EpicGames.Horde.Storage.Bundles
 		class StorageWriterImpl : StorageWriter
 		{
 			readonly BundleStorageNamespace _outer;
-			readonly IStorageBackend _storageBackend;
 
 			public StorageWriterImpl(BundleStorageNamespace outer, IStorageBackend storageBackend, CancellationToken cancellationToken)
 				: base(storageBackend, cancellationToken)
 			{
 				_outer = outer;
-				_storageBackend = storageBackend;
 			}
 
 			protected override IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default)

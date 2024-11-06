@@ -170,7 +170,7 @@ namespace EpicGames.Horde.Tests
 				IHashedBlobRef<SimpleNode> rootRef = await writer.WriteBlobAsync(root);
 				await writer.FlushAsync();
 
-				await store.WriteRefAsync(new RefName("test"), rootRef);
+				await store.AddRefAsync(new RefName("test"), rootRef);
 
 				BundleReader reader = new BundleReader(store, BundleCache.None, NullLogger.Instance);
 				await CheckTreeAsync(root);
@@ -228,7 +228,7 @@ namespace EpicGames.Horde.Tests
 			{
 				inputRef = await writer.WriteBlobAsync(new SimpleNode(new ReadOnlySequence<byte>(new byte[] { (byte)123 }), Array.Empty<IHashedBlobRef<SimpleNode>>()));
 			}
-			await store.WriteRefAsync(refName, inputRef);
+			await store.AddRefAsync(refName, inputRef);
 
 			SimpleNode node = await store.ReadRefTargetAsync<SimpleNode>(refName);
 
