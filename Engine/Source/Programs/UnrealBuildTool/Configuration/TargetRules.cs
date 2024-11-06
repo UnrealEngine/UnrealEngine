@@ -1835,6 +1835,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Forces shadow variable warnings to be treated as errors on platforms that support it.
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel")]
 		public WarningLevel ShadowVariableWarningLevel
 		{
 			get => CppCompileWarningSettings.ShadowVariableWarningLevel;
@@ -1852,6 +1853,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32)
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel")]
 		public WarningLevel UnsafeTypeCastWarningLevel 
 		{
 			get => CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
@@ -1868,6 +1870,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel")]
 		public WarningLevel UndefinedIdentifierWarningLevel 
 		{
 			get => CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
@@ -1877,6 +1880,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat potential PCH performance issues.
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel")]
 		public WarningLevel PCHPerformanceIssueWarningLevel
 		{
 			get => CppCompileWarningSettings.PCHPerformanceIssueWarningLevel;
@@ -1886,6 +1890,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat general module include path validation messages
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.ModuleIncludePathWarningLevel")]
 		public WarningLevel ModuleIncludePathWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludePathWarningLevel;
@@ -1895,6 +1900,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.ModuleIncludePrivateWarningLevel")]
 		public WarningLevel ModuleIncludePrivateWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel;
@@ -1904,6 +1910,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat unnecessary module sub-directory include path validation messages
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel")]
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
@@ -3414,7 +3421,7 @@ namespace UnrealBuildTool
 				if (BuildSettingsVersion.V2 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V2)
 				{
 					modifiedSettings.Add(Tuple.Create(String.Format("{0} = false", nameof(bLegacyPublicIncludePaths)), "Omits subfolders from public include paths to reduce compiler command line length. (Previously: true)."));
-					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(ShadowVariableWarningLevel)), "Treats shadowed variable warnings as errors. (Previously: WarningLevel.Warning)."));
+					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(CppCompileWarningSettings.ShadowVariableWarningLevel)), "Treats shadowed variable warnings as errors. (Previously: WarningLevel.Warning)."));
 					modifiedSettings.Add(Tuple.Create(String.Format("{0} = PCHUsageMode.UseExplicitOrSharedPCHs", nameof(ModuleRules.PCHUsage)), "Set in build.cs files to enables IWYU-style PCH model. See https://docs.unrealengine.com/en-US/Programming/BuildTools/UnrealBuildTool/IWYU/index.html. (Previously: PCHUsageMode.UseSharedPCHs)."));
 				}
 

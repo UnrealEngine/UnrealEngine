@@ -944,6 +944,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat shadow variable warnings
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.ShadowVariableWarningLevel")]
 		public WarningLevel ShadowVariableWarningLevel
 		{
 			get => CppCompileWarningSettings.ShadowVariableWarningLevel;
@@ -958,6 +959,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat unsafe implicit type cast warnings (e.g., double->float or int64->int32)
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel")]
 		public WarningLevel UnsafeTypeCastWarningLevel
 		{
 			get => CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
@@ -968,6 +970,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Indicates what warning/error level to treat undefined identifiers in conditional expressions.
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel")]
 		public WarningLevel UndefinedIdentifierWarningLevel
 		{
 			get => CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
@@ -983,6 +986,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat general module include path validation messages
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.ModuleIncludePathWarningLevel")]
 		public WarningLevel ModuleIncludePathWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludePathWarningLevel;
@@ -992,6 +996,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.ModuleIncludePrivateWarningLevel")]
 		public WarningLevel ModuleIncludePrivateWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludePrivateWarningLevel;
@@ -1001,6 +1006,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat unnecessary module sub-directory include path validation messages
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel")]
 		public WarningLevel ModuleIncludeSubdirectoryWarningLevel
 		{
 			get => CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
