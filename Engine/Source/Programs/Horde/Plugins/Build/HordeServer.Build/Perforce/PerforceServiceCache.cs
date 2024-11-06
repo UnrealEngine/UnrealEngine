@@ -697,7 +697,13 @@ namespace HordeServer.Perforce
 						// Expand the range of cached changes if necessary
 						if ((maxResults == null || maxResults.Value > 0) && maxChange > 0)
 						{
-							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxResults, null, cancellationToken))
+							int? maxUnfilteredResults = null;
+							if (tags == null || tags.Count == 0)
+							{
+								maxUnfilteredResults = maxResults;
+							}
+
+							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, cancellationToken))
 							{
 								CachedCommitDoc cachedCommit = await CachedCommitDoc.FromCommitAsync(commit, cancellationToken);
 								await _owner.AddCachedCommitAsync(cachedCommit, cancellationToken);
@@ -708,15 +714,6 @@ namespace HordeServer.Perforce
 								{
 									yield return cachedCommit;
 								}
-
-								maxResults = maxResults.HasValue ? maxResults.Value - 1 : null;
-							}
-
-							if (maxResults == null || maxResults.Value > 0)
-							{
-								int newMinChange = minChange ?? 0;
-								_owner._logger.LogDebug("Extending range for {StreamId} cache to {Change}..", StreamConfig.Id, newMinChange);
-								await _owner._mongoService.UpdateSingletonAsync<CacheState>(x => TryUpdateRange(x, StreamConfig, newMinChange, maxChange), cancellationToken);
 							}
 						}
 					}
