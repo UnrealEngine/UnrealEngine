@@ -40,6 +40,7 @@ namespace InstallBundleUtil
 
 		const FStringView ProtoHttp = TEXTVIEW("http://");
 		const FStringView ProtoHttps = TEXTVIEW("https://");
+		const FStringView ProtoFile = TEXTVIEW("file://");
 
 		FStringView Proto;
 		if (Url.StartsWith(ProtoHttp))
@@ -49,6 +50,10 @@ namespace InstallBundleUtil
 		else if (Url.StartsWith(ProtoHttps))
 		{
 			Proto = ProtoHttps;
+		}
+		else if (Url.StartsWith(ProtoFile))
+		{
+			Proto = ProtoFile;
 		}
 		else
 		{
