@@ -12,8 +12,10 @@ public class ConcurrencyVisualizer : ModuleRules
 
 		// We on purpose is not adding any public include paths since we don't want to affect core's rsp/definition files
 
+		bool UseDebug = Target.bDebugBuildsActuallyUseDebugCRT == true && Target.Configuration == UnrealTargetConfiguration.Debug;
+
 		// Defaults to null implementation
-		string LibName = "ConcurrencyVisualizerNull.lib";
+		string LibName = UseDebug ? "ConcurrencyVisualizerNullDebug.lib" : "ConcurrencyVisualizerNull.lib";
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
@@ -26,7 +28,7 @@ public class ConcurrencyVisualizer : ModuleRules
 				if (File.Exists(Path.Combine(IncludeDirectory, "cvmarkers.h")))
 				{
 					// Extension is installed, let's link to full lib
-					LibName = "ConcurrencyVisualizer.lib";
+					LibName = UseDebug ? "ConcurrencyVisualizerDebug.lib" : "ConcurrencyVisualizer.lib";
 				}
 			}
 		}
