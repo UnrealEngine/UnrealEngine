@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inccsv All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenerateMountPointPayloadManifestCommandlet.h"
 
