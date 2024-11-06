@@ -45,7 +45,9 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakePlotsWidget();
 
 	private:
-		void ResetPlots();
+		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
+		using FPointDataPerCurveMap = TMap<int32, TArray<FPlotCurvePoint>>; // Map of source id to data point array 
+		using FPlotCurveMetadata = SAudioCurveView::FCurveMetadata;
 
 #if WITH_EDITOR
 		void OnPIEStarted(bool bSimulating);
@@ -54,9 +56,16 @@ namespace UE::Audio::Insights
 		void OnPIEResumed(bool bSimulating);
 #else
 		void OnAudioInsightsComponentTabSpawn();
+		void OnSessionAnalysisCompleted();
+		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 #endif // WITH_EDITOR
 
+		void ResetPlots();
 		void UpdatePlotsWidgetsData();
+
+#if !WITH_EDITOR
+		void FilterOfflinePlots(const FString& InFilterString, TMap<int32, FPlotCurveMetadata>& InPlotWidgetMetadataPerCurve);
+#endif // !WITH_EDITOR
 
 #if WITH_EDITOR
 		void UpdateMuteSoloState();
@@ -88,11 +97,6 @@ namespace UE::Audio::Insights
 		void UnregisterTabSpawners();
 
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();
-
-		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
-		// Map of source id to data point array 
-		using FPointDataPerCurveMap = TMap<int32, TArray<FPlotCurvePoint>>;
-		using FPlotCurveMetadata = SAudioCurveView::FCurveMetadata;
 
 		FCheckBoxStyle MuteToggleButtonStyle;
 		FCheckBoxStyle SoloToggleButtonStyle;

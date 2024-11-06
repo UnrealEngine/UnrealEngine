@@ -3,6 +3,7 @@
 
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "Insights/IInsightsManager.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/StoreClient.h"
 #include "TraceServices/Model/Diagnostics.h"
@@ -48,6 +49,14 @@ namespace UE::Audio::Insights
 
 			constexpr float TickDelay = 0.5f; // 500 ms. delay between ticks
 			OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, TickDelay);
+
+			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+			TSharedPtr<::Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
+			if (InsightsManager.IsValid())
+			{
+				InsightsManager->GetSessionAnalysisCompletedEvent().AddSP(this, &FAudioInsightsComponent::OnSessionAnalysisCompletedEvent);
+			}
 		}
 	}
 
@@ -113,6 +122,11 @@ namespace UE::Audio::Insights
 		return DockTab;
 	}
 
+	void FAudioInsightsComponent::OnSessionAnalysisCompletedEvent()
+	{
+		OnSessionAnalysisCompleted.Broadcast();
+	}
+
 	bool FAudioInsightsComponent::GetIsLiveSession() const
 	{
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
@@ -126,6 +140,20 @@ namespace UE::Audio::Insights
 			const UE::Trace::FStoreClient::FSessionInfo* SessionInfo = StoreClient ? StoreClient->GetSessionInfoByTraceId(Session->GetTraceId()) : nullptr;
 
 			return !Session->IsAnalysisComplete() && StoreClient != nullptr && SessionInfo != nullptr;
+		}
+
+		return false;
+	}
+
+	bool FAudioInsightsComponent::IsSessionAnalysisComplete() const
+	{
+		const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
+		if (Session.IsValid())
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			return Session->IsAnalysisComplete();
 		}
 
 		return false;

@@ -25,14 +25,20 @@ namespace UE::Audio::Insights
 		virtual void UnregisterMajorTabs() override;
 
 		bool GetIsLiveSession() const;
+		bool IsSessionAnalysisComplete() const;
 		bool GetIsEditorTrace() const { return bIsEditorTrace; }
 
 		DECLARE_MULTICAST_DELEGATE(FOnTabSpawn);
-		inline static FOnTabSpawn OnTabSpawn;
+		FOnTabSpawn OnTabSpawn;
+
+		DECLARE_MULTICAST_DELEGATE(FOnSessionAnalysisCompleted);
+		FOnSessionAnalysisCompleted OnSessionAnalysisCompleted;
 
 	private:
 		bool CanSpawnTab(const FSpawnTabArgs& Args) const;
 		TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
+
+		void OnSessionAnalysisCompletedEvent();
 
 		bool Tick(float DeltaTime);
 

@@ -19,6 +19,7 @@
 #include "Editor.h"
 #else
 #include "AudioInsightsComponent.h"
+#include "AudioInsightsTimingViewExtender.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -56,8 +57,13 @@ namespace UE::Audio::Insights
 
 	} // namespace MixerSourcePrivate
 
-	const double FMixerSourceDashboardViewFactory::MaxPlotHistorySeconds = 5.0;
-	const int32 FMixerSourceDashboardViewFactory::MaxPlotSources = 16;
+	constexpr double FMixerSourceDashboardViewFactory::MaxPlotHistorySeconds = 5.0;
+
+#if WITH_EDITOR
+	constexpr int32 FMixerSourceDashboardViewFactory::MaxPlotSources = 16;
+#else
+	constexpr int32 FMixerSourceDashboardViewFactory::MaxPlotSources = 64;
+#endif // WITH_EDITOR
 
 	FMixerSourceDashboardViewFactory::FMixerSourceDashboardViewFactory()
 	{
@@ -432,6 +438,21 @@ namespace UE::Audio::Insights
 			GameState = AudioInsightsComponent->GetIsLiveSession() ? EGameState::Running : EGameState::Stopped;
 		}
 	}
+
+	void FMixerSourceDashboardViewFactory::OnSessionAnalysisCompleted()
+	{
+		GameState = EGameState::Stopped;
+	}
+
+	void FMixerSourceDashboardViewFactory::OnTimingViewTimeMarkerChanged(double TimeMarker)
+	{
+		CurrentTimestamp = TimeMarker;
+
+		for (TSharedPtr<SAudioCurveView> PlotWidget : PlotWidgets)
+		{
+			PlotWidget->UpdateYDataRangeFromTimestampRange(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
+		}
+	}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -504,7 +525,11 @@ namespace UE::Audio::Insights
 						BeginTimestamp   = FMath::Min(BeginTimestamp, Timestamp);
 						CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 
+#if WITH_EDITOR
 						const double DataPointTime = Timestamp - BeginTimestamp;
+#else
+						const double DataPointTime = Timestamp;
+#endif // WITH_EDITOR
 
 						DataPoints->Emplace(DataPointTime, Value);
 					}
@@ -515,7 +540,6 @@ namespace UE::Audio::Insights
 			if (bCanAddNewSources && !PlotWidgetMetadataPerCurve->Contains(SourceId))
 			{
 				FPlotCurveMetadata& NewMetadata = PlotWidgetMetadataPerCurve->Add(SourceId);
-				NewMetadata.CurveId = SourceId;
 				NewMetadata.CurveColor = FLinearColor(FColor::MakeRandomColor()); 
 				NewMetadata.DisplayName = FText::FromString(*FSoftObjectPath(SourceDataPoint.Name).GetAssetName());
 				bHasNewMetadata = true;
@@ -531,8 +555,10 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		// Remove old points and set curve data for each widget 
+		// Remove old points and set curve data for each widget
+#if WITH_EDITOR
 		const double PlotDrawLimitTimestamp = CurrentTimestamp - BeginTimestamp - (MaxPlotHistorySeconds + 0.2 /* extra grace time to avoid curve cuts being displayed */);
+#endif // WITH_EDITOR
 
 		for (int32 WidgetIndex = 0; WidgetIndex < NumPlotWidgets; ++WidgetIndex)
 		{
@@ -541,6 +567,7 @@ namespace UE::Audio::Insights
 			const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = *PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumn);
 			if (CurveDataMapPtr.IsValid())
 			{
+#if WITH_EDITOR
 				// Remove points that are older than max history limit from the most recent timestamp
 				for (auto& [CurveId, CurvePoints] : *CurveDataMapPtr)
 				{
@@ -554,11 +581,35 @@ namespace UE::Audio::Insights
 						CurvePoints.RemoveAt(0, FoundIndex, EAllowShrinking::No);
 					}
 				}
+#endif // WITH_EDITOR
 
 				PlotWidgets[WidgetIndex]->SetCurvesPointData(CurveDataMapPtr);
 			}
 		}
 	}
+
+#if !WITH_EDITOR
+	void FMixerSourceDashboardViewFactory::FilterOfflinePlots(const FString& InFilterString, TMap<int32, FPlotCurveMetadata>& InPlotWidgetMetadataPerCurve)
+	{
+		// Reset plots visibility
+		for (auto& [CurveId, CurveMetadata] : InPlotWidgetMetadataPerCurve)
+		{
+			CurveMetadata.CurveColor.A = 1.0f;
+		}
+
+		// Plots that don't match the filter will become transparent
+		if (!InFilterString.IsEmpty())
+		{
+			for (auto& [CurveId, CurveMetadata] : InPlotWidgetMetadataPerCurve)
+			{
+				if (!CurveMetadata.DisplayName.ToString().Contains(InFilterString))
+				{
+					CurveMetadata.CurveColor.A = 0.0f;
+				}
+			}
+		}
+	}
+#endif // !WITH_EDITOR
 
 	const TMap<FName, FMixerSourceDashboardViewFactory::FPlotColumnInfo>& FMixerSourceDashboardViewFactory::GetPlotColumnInfo()
 	{
@@ -662,7 +713,11 @@ namespace UE::Audio::Insights
 		// Create plot widgets
 		auto GetViewRange = [this]()
 		{
+#if WITH_EDITOR
 			if (GameState == EGameState::Stopped || BeginTimestamp == TNumericLimits<double>::Max())
+#else
+			if (BeginTimestamp == TNumericLimits<double>::Max())
+#endif // WITH_EDITOR
 			{
 				return TRange<double>(0, MaxPlotHistorySeconds);
 			}
@@ -678,6 +733,14 @@ namespace UE::Audio::Insights
 
 				CurrentTimestamp += TimestampsDiff;
 			}
+
+#if !WITH_EDITOR
+			const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+			if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
+			{
+				return TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
+			}
+#endif // !WITH_EDITOR
 
 			return TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds - BeginTimestamp, CurrentTimestamp - BeginTimestamp);
 		};
@@ -910,10 +973,6 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SDockTab> FMixerSourceDashboardViewFactory::CreateMixerSourcesTab(const FSpawnTabArgs& Args)
 	{
-#if !WITH_EDITOR
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-#endif // !WITH_EDITOR
-
 		return SNew(SDockTab)
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
@@ -940,11 +999,7 @@ namespace UE::Audio::Insights
 					.AutoWidth()
 					.HAlign(HAlign_Right)
 					[
-#if WITH_EDITOR
 						MakePlotsButtonWidget()
-#else
-						AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession() ? MakePlotsButtonWidget() : SNullWidget::NullWidget
-#endif // WITH_EDITOR
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -996,16 +1051,11 @@ namespace UE::Audio::Insights
 			.SetDisplayName(LOCTEXT("MixerSourceTab_MixerSourcesTable_Name", "Mixer Sources"))
 			.SetGroup(MixerSourcesWorkspace.ToSharedRef())
 			.SetMenuType(ETabSpawnerMenuType::Hidden);
-#if !WITH_EDITOR
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
-#endif // !WITH_EDITOR
-		{
-			MixerSourcesTabManager->RegisterTabSpawner(MixerSourcesPlotsTabName, FOnSpawnTab::CreateSP(this, &FMixerSourceDashboardViewFactory::CreatePlotsTab))
-				.SetDisplayName(LOCTEXT("MixerSourceTab_PlotsTab_Name", "Mixer Sources Plots"))
-				.SetGroup(MixerSourcesWorkspace.ToSharedRef())
-				.SetMenuType(ETabSpawnerMenuType::Hidden);
-		}
+
+		MixerSourcesTabManager->RegisterTabSpawner(MixerSourcesPlotsTabName, FOnSpawnTab::CreateSP(this, &FMixerSourceDashboardViewFactory::CreatePlotsTab))
+			.SetDisplayName(LOCTEXT("MixerSourceTab_PlotsTab_Name", "Mixer Sources Plots"))
+			.SetGroup(MixerSourcesWorkspace.ToSharedRef())
+			.SetMenuType(ETabSpawnerMenuType::Hidden);
 	}
 
 	void FMixerSourceDashboardViewFactory::UnregisterTabSpawners()
@@ -1023,37 +1073,6 @@ namespace UE::Audio::Insights
 	{
 		using namespace MixerSourcePrivate;
 
-		float SizeCoefficient = 0.7f;
-
-#if !WITH_EDITOR
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
-		{
-			SizeCoefficient = 1.0f;
-		}
-#endif // !WITH_EDITOR
-
-		const TSharedRef<FTabManager::FSplitter> TabSplitter = FTabManager::NewSplitter()
-			->SetOrientation(Orient_Vertical)
-			->SetSizeCoefficient(SizeCoefficient)
-			->Split
-			(
-				FTabManager::NewStack()
-				->SetSizeCoefficient(SizeCoefficient)
-				->SetHideTabWell(true)
-				->AddTab(MixerSourcesTableTabName, ETabState::OpenedTab)
-			);
-
-#if !WITH_EDITOR
-		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
-#endif // !WITH_EDITOR
-		{
-			TabSplitter->Split(FTabManager::NewStack()
-				->SetSizeCoefficient(0.3f)
-				->AddTab(MixerSourcesPlotsTabName, ETabState::OpenedTab)
-				->SetHideTabWell(true));
-		}
-
 		return FTabManager::NewLayout("MixerSourceTabsLayout_v2")
 			->AddArea
 			(
@@ -1061,7 +1080,23 @@ namespace UE::Audio::Insights
 				->SetOrientation(Orient_Vertical)
 				->Split
 				(
-					TabSplitter
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.7f)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.7f)
+						->SetHideTabWell(true)
+						->AddTab(MixerSourcesTableTabName, ETabState::OpenedTab)
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.3f)
+						->AddTab(MixerSourcesPlotsTabName, ETabState::OpenedTab)
+						->SetHideTabWell(true)
+					)
 				)
 			);
 	}
@@ -1076,7 +1111,16 @@ namespace UE::Audio::Insights
 		FEditorDelegates::PausePIE.AddSP(this, &FMixerSourceDashboardViewFactory::OnPIEPaused);
 		FEditorDelegates::ResumePIE.AddSP(this, &FMixerSourceDashboardViewFactory::OnPIEResumed);
 #else
-		FAudioInsightsComponent::OnTabSpawn.AddSP(this, &FMixerSourceDashboardViewFactory::OnAudioInsightsComponentTabSpawn);
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+
+		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FMixerSourceDashboardViewFactory::OnTimingViewTimeMarkerChanged);
+
+		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid())
+		{
+			AudioInsightsComponent->OnTabSpawn.AddSP(this, &FMixerSourceDashboardViewFactory::OnAudioInsightsComponentTabSpawn);
+			AudioInsightsComponent->OnSessionAnalysisCompleted.AddSP(this, &FMixerSourceDashboardViewFactory::OnSessionAnalysisCompleted);
+		}
 #endif // WITH_EDITOR
 
 		PlotsWidget = MakePlotsWidget();
@@ -1139,7 +1183,25 @@ namespace UE::Audio::Insights
 			return true;
 		});
 
+#if WITH_EDITOR
 		UpdatePlotsWidgetsData();
+#else
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid())
+		{
+			if (!AudioInsightsComponent->IsSessionAnalysisComplete())
+			{
+				UpdatePlotsWidgetsData();
+			}
+			else
+			{
+				if (InReason == EProcessReason::FilterUpdated && PlotWidgetMetadataPerCurve.IsValid())
+				{
+					FilterOfflinePlots(FilterString, *PlotWidgetMetadataPerCurve);
+				}
+			}
+		}
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 		// Update the mute and solo states if the filter string changes

@@ -20,7 +20,6 @@ public:
 
 	struct FCurveMetadata
 	{
-		int32 CurveId; 
 		FLinearColor CurveColor;
 		FText DisplayName;
 	};
@@ -70,6 +69,10 @@ public:
 	float ValueToLocalY(const FVector2f AllottedLocalSize, const float Value) const;
 	float LocalYToValue(const FVector2f AllottedLocalSize, const float LocalY) const;
 	
+#if !WITH_EDITOR
+	void UpdateYDataRangeFromTimestampRange(const double InLowerBoundTimestamp, const double InUpperBoundTimestamp);
+#endif // !WITH_EDITOR
+
 protected:
 	// SWidget interface
 	virtual FVector2D ComputeDesiredSize(float) const override;
