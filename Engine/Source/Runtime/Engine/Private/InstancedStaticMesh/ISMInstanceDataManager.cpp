@@ -672,7 +672,8 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		ChangeDesc.bPrimitiveTransformChanged = true;
 	}
 
-	FMatrix PrevPrimitiveLocalToWorld = PrimitiveLocalToWorld;
+	// Init previous LocalToWorld to current on inital update
+	FMatrix PrevPrimitiveLocalToWorld = GetState() == ETrackingState::Initial ? ComponentData.PrimitiveLocalToWorld : PrimitiveLocalToWorld;
 	// Update the tracked state
 	PrimitiveLocalToWorld = ComponentData.PrimitiveLocalToWorld;
 	AbsMaxDisplacement = NewAbsMaxDisplacement;
