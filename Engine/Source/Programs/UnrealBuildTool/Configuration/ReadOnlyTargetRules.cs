@@ -423,6 +423,9 @@ namespace UnrealBuildTool
 		public bool bUsePCHFiles => Inner.bUsePCHFiles;
 
 		public bool bDeterministic => Inner.bDeterministic;
+
+		public bool bCompilerVFS => Inner.bCompilerVFS;
+
 		public bool bChainPCHs => Inner.bChainPCHs;
 
 		public bool bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled => Inner.bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled;

@@ -51,7 +51,7 @@ namespace UnrealBuildTool
 			// starting with clang 16.x the directory naming changed to include major version only
 			string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
 			DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath!, "lib", "clang", ClangVersionString, "include");
-			CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath));
+			CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, null));
 
 			string DevPath = ""; //@"include-what-you-use-0.19\vs_projects\bin\RelWithDebInfo";
 
@@ -129,18 +129,20 @@ namespace UnrealBuildTool
 			return new CPPOutput() { ObjectFiles = IwyuFiles };
 		}
 
-		// Include paths must be absolute because we have code gen that can produce includes that looks like this: "../../../Source/Foo/Bar.h"
-		// IWYU combines include path and include and then try to normalize the result. This could result in a path that can't be normalized because there are more
-		// ".." than there are directories to reduce. This silently fails in odd ways
+        // Include paths must be absolute because we have code gen that can produce includes that looks like this: "../../../Source/Foo/Bar.h"
+        // IWYU combines include path and include and then try to normalize the result. This could result in a path that can't be normalized because there are more
+        // ".." than there are directories to reduce. This silently fails in odd ways
 
-		protected override string NormalizeCommandLinePath(FileSystemReference Reference)
+        /// <inheritdoc/>
+        protected override string NormalizeCommandLinePath(FileSystemReference Reference, CppCompileEnvironment? CompileEnvironment)
 		{
 			return Reference.FullName.Replace('\\', '/');
 		}
 
-		protected override string NormalizeCommandLinePath(FileItem Item)
+        /// <inheritdoc/>
+		protected override string NormalizeCommandLinePath(FileItem Item, CppCompileEnvironment? CompileEnvironment)
 		{
-			return Item.FullName.Replace('\\', '/');
+			return NormalizeCommandLinePath(Item.Location, CompileEnvironment);
 		}
 
 		// Code below here is mostly copy-pasted from LinuxToolChain.
@@ -167,8 +169,8 @@ namespace UnrealBuildTool
 			if (ShouldUseLibcxx(CompileEnvironment.Architecture))
 			{
 				Arguments.Add("-nostdinc++");
-				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include")));
-				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1")));
+				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
+				Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
 			}
 
 			Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects

@@ -2080,6 +2080,14 @@ namespace UnrealBuildTool
 		private bool? bDeterministicPrivate;
 
 		/// <summary>
+		/// Experimental work in progress: Set flags to use toolchain virtual file system support, to generate consistent pathing in outputs
+		/// </summary>
+		[CommandLine("-CompilerVFS", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[RequiresUniqueBuildEnvironment]
+		public bool bCompilerVFS { get; set; }
+
+		/// <summary>
 		/// Whether PCHs should be chained when compiling with clang.
 		/// </summary>
 		[CommandLine("-NoPCHChain", Value = "false")]

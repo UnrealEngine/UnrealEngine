@@ -330,7 +330,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Reference">The FileSystemReference to normalize</param>
 		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileSystemReference Reference)
+		protected static string NormalizeCommandLinePath(FileSystemReference Reference)
 		{
 			string path = Reference.FullName;
 			// Try to use a relative path to shorten command line length.
@@ -354,9 +354,35 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Item">The FileItem to normalize</param>
 		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileItem Item)
+		protected static string NormalizeCommandLinePath(FileItem Item)
 		{
 			return NormalizeCommandLinePath(Item.Location);
+		}
+
+		/// <summary>
+		/// Normalize a path for use in a command line, making it relative to Engine/Source if under the root directory
+		/// </summary>
+		/// <param name="Reference">The FileSystemReference to normalize</param>
+		/// <param name="CompileEnvironment">The environment to use for normalization</param>
+		/// <returns>Normalized path as a string</returns>
+		protected virtual string NormalizeCommandLinePath(FileSystemReference Reference, CppCompileEnvironment? CompileEnvironment = null)
+		{
+			if (CompileEnvironment?.GetVfsOverlayPath(Reference, out string? vfsPath) == true)
+			{
+				return vfsPath;
+			}
+			return NormalizeCommandLinePath(Reference);
+		}
+
+		/// <summary>
+		/// Normalize a path for use in a command line, making it relative if under the Root Directory
+		/// </summary>
+		/// <param name="Item">The FileItem to normalize</param>
+		/// <param name="CompileEnvironment">The environment to use for normalization</param>
+		/// <returns>Normalized path as a string</returns>
+		protected virtual string NormalizeCommandLinePath(FileItem Item, CppCompileEnvironment? CompileEnvironment = null)
+		{
+			return NormalizeCommandLinePath(Item.Location, CompileEnvironment);
 		}
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
@@ -447,7 +473,7 @@ namespace UnrealBuildTool
 				List<string> Arguments = new List<string>();
 
 				// Add the ISPC obj file as a prerequisite of the action.
-				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile)}\"");
+				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile, CompileEnvironment)}\"");
 
 				// Add the ISPC h file to the produced item list.
 				FileItem ISPCIncludeHeaderFile = FileItem.GetItemByFileReference(
@@ -485,11 +511,11 @@ namespace UnrealBuildTool
 				}
 
 				// Add the ISPC file to be compiled.
-				Arguments.Add($"-h \"{NormalizeCommandLinePath(ISPCIncludeHeaderFile)}\"");
+				Arguments.Add($"-h \"{NormalizeCommandLinePath(ISPCIncludeHeaderFile, CompileEnvironment)}\"");
 
 				// Generate the included header dependency list
 				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(ISPCFile.AbsolutePath) + ".txt"));
-				Arguments.Add($"-MMM \"{NormalizeCommandLinePath(DependencyListFile)}\"");
+				Arguments.Add($"-MMM \"{NormalizeCommandLinePath(DependencyListFile, CompileEnvironment)}\"");
 				CompileAction.DependencyListFile = DependencyListFile;
 				CompileAction.ProducedItems.Add(DependencyListFile);
 
@@ -653,7 +679,7 @@ namespace UnrealBuildTool
 				List<string> Arguments = new List<string>();
 
 				// Add the ISPC file to be compiled.
-				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile)}\"");
+				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile, CompileEnvironment)}\"");
 
 				List<FileItem> CompiledISPCObjFiles = new List<FileItem>();
 
@@ -709,7 +735,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the output ISPC obj file
-				Arguments.Add($"-o \"{NormalizeCommandLinePath(CompiledISPCObjFileNoISA)}\"");
+				Arguments.Add($"-o \"{NormalizeCommandLinePath(CompiledISPCObjFileNoISA, CompileEnvironment)}\"");
 
 				// Generate the timing info
 				if (CompileEnvironment.bPrintTimingInfo)
@@ -768,10 +794,10 @@ namespace UnrealBuildTool
 							Action PostCompileAction = Graph.CreateAction(ActionType.Compile);
 
 							List<string> PostCompileArgs = new List<string>();
-							PostCompileArgs.Add($"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile)}\"");
+							PostCompileArgs.Add($"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile, CompileEnvironment)}\"");
 							PostCompileArgs.Add("-c");
 							PostCompileArgs.AddRange(CommonArgs);
-							PostCompileArgs.Add($"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile)}\"");
+							PostCompileArgs.Add($"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile, CompileEnvironment)}\"");
 
 							if (bMergeModules)
 							{

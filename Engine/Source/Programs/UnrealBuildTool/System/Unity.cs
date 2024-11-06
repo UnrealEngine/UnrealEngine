@@ -279,7 +279,11 @@ namespace UnrealBuildTool
 				foreach (FileItem CPPFile in UnityFile.Files)
 				{
 					string CPPFileString = CPPFile.AbsolutePath;
-					if (CPPFile.Location.IsUnderDirectory(Unreal.RootDirectory))
+					if (CompileEnvironment.GetVfsOverlayPath(CPPFile.Location, out string? vfsPath))
+					{
+						CPPFileString = vfsPath;
+					}
+					else if (CPPFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 					{
 						CPPFileString = CPPFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 					}

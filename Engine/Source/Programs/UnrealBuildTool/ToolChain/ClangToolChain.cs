@@ -502,20 +502,20 @@ namespace UnrealBuildTool
 			return CompileEnvironment.bUseRTTI ? "-frtti" : "-fno-rtti";
 		}
 
-		protected virtual string GetUserIncludePathArgument(DirectoryReference IncludePath)
+		protected virtual string GetUserIncludePathArgument(DirectoryReference IncludePath, CppCompileEnvironment CompileEnvironment)
 		{
-			return $"-I\"{NormalizeCommandLinePath(IncludePath)}\"";
+			return $"-I\"{NormalizeCommandLinePath(IncludePath, CompileEnvironment)}\"";
 		}
 
-		protected virtual string GetSystemIncludePathArgument(DirectoryReference IncludePath)
+		protected virtual string GetSystemIncludePathArgument(DirectoryReference IncludePath, CppCompileEnvironment? CompileEnvironment)
 		{
-			return $"-isystem\"{NormalizeCommandLinePath(IncludePath)}\"";
+			return $"-isystem\"{NormalizeCommandLinePath(IncludePath, CompileEnvironment)}\"";
 		}
 
 		protected virtual void GetCompileArguments_IncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath)));
-			Arguments.AddRange(CompileEnvironment.SystemIncludePaths.Select(IncludePath => GetSystemIncludePathArgument(IncludePath)));
+			Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath, CompileEnvironment)));
+			Arguments.AddRange(CompileEnvironment.SystemIncludePaths.Select(IncludePath => GetSystemIncludePathArgument(IncludePath, CompileEnvironment)));
 
 			if (ShowIncludes)
 			{
@@ -538,24 +538,24 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected virtual string GetForceIncludeFileArgument(FileReference ForceIncludeFile)
+		protected virtual string GetForceIncludeFileArgument(FileReference ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
 		{
-			return $"-include \"{NormalizeCommandLinePath(ForceIncludeFile)}\"";
+			return $"-include \"{NormalizeCommandLinePath(ForceIncludeFile, CompileEnvironment)}\"";
 		}
 
-		protected virtual string GetForceIncludeFileArgument(FileItem ForceIncludeFile)
+		protected virtual string GetForceIncludeFileArgument(FileItem ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
 		{
-			return GetForceIncludeFileArgument(ForceIncludeFile.Location);
+			return GetForceIncludeFileArgument(ForceIncludeFile.Location, CompileEnvironment);
 		}
 
-		protected virtual string GetIncludePCHFileArgument(FileReference IncludePCHFile)
+		protected virtual string GetIncludePCHFileArgument(FileReference IncludePCHFile, CppCompileEnvironment CompileEnvironment)
 		{
-			return $"-include-pch \"{NormalizeCommandLinePath(IncludePCHFile)}\"";
+			return $"-include-pch \"{NormalizeCommandLinePath(IncludePCHFile, CompileEnvironment)}\"";
 		}
 
-		protected virtual string GetIncludePCHFileArgument(FileItem IncludePCHFile)
+		protected virtual string GetIncludePCHFileArgument(FileItem IncludePCHFile, CppCompileEnvironment CompileEnvironment)
 		{
-			return GetIncludePCHFileArgument(IncludePCHFile.Location);
+			return GetIncludePCHFileArgument(IncludePCHFile.Location, CompileEnvironment);
 		}
 
 		protected virtual void GetCompileArguments_ForceInclude(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -564,14 +564,14 @@ namespace UnrealBuildTool
 			// This needs to be before the other force include paths to ensure clang uses it instead of the source header file.
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
 			{
-				Arguments.Add(GetIncludePCHFileArgument(CompileEnvironment.PrecompiledHeaderFile!));
+				Arguments.Add(GetIncludePCHFileArgument(CompileEnvironment.PrecompiledHeaderFile!, CompileEnvironment));
 			}
 			else if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create && CompileEnvironment.ParentPCHInstance != null)
 			{
-				Arguments.Add(GetIncludePCHFileArgument(CompileEnvironment.ParentPrecompiledHeaderFile!));
+				Arguments.Add(GetIncludePCHFileArgument(CompileEnvironment.ParentPrecompiledHeaderFile!, CompileEnvironment));
 			}
 
-			Arguments.AddRange(CompileEnvironment.ForceIncludeFiles.Select(ForceIncludeFile => GetForceIncludeFileArgument(ForceIncludeFile)));
+			Arguments.AddRange(CompileEnvironment.ForceIncludeFiles.Select(ForceIncludeFile => GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment)));
 		}
 
 		protected virtual string GetSourceFileArgument(FileItem SourceFile)
@@ -682,7 +682,7 @@ namespace UnrealBuildTool
 			{
 				Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
 				DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-				Arguments.Add($"-fprofile-instr-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!))}\"");
+				Arguments.Add($"-fprofile-instr-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment)}\"");
 			}
 			else if (CompileEnvironment.bPGOProfile)
 			{
@@ -884,6 +884,14 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected virtual void GetCompileArguments_VfsOverlay(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (CompileEnvironment.VfsOverlayFile != null)
+			{
+				Arguments.Add($"-Xclang -ivfsoverlay\"{NormalizeCommandLinePath(CompileEnvironment.VfsOverlayFile)}\"");
+			}
+		}
+
 		/// <summary>
 		/// Common compile arguments for all files in a module.
 		/// Override and call base.GetCompileArguments_Global() in derived classes.
@@ -948,6 +956,9 @@ namespace UnrealBuildTool
 		/// <returns>Path to the target file (such as .o)</returns>
 		protected virtual FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
 		{
+			// Add virtual file system overlay arguments if enabled. Will be inserted as the first entry in the list
+			GetCompileArguments_VfsOverlay(CompileEnvironment, Arguments);
+
 			// Add the additional response files
 			foreach (FileItem AdditionalResponseFile in CompileEnvironment.AdditionalResponseFiles)
 			{

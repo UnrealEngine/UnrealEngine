@@ -5,6 +5,8 @@ using System.Linq;
 using System.IO.Enumeration;
 using EpicGames.Core;
 using UnrealBuildBase;
+using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace UnrealBuildTool
 {
@@ -592,6 +594,16 @@ namespace UnrealBuildTool
 		public List<FileItem> ForceIncludeFiles = new List<FileItem>();
 
 		/// <summary>
+		/// Path to a virtual file system overlay file if in use
+		/// </summary>
+		public FileItem? VfsOverlayFile = null;
+
+		/// <summary>
+		/// The root of the clang vfs path
+		/// </summary>
+		public static readonly string ClangVfsRootPath = OperatingSystem.IsWindows() ? "Z:/UE" : "/UE";
+
+		/// <summary>
 		/// List of files that need to be up to date before compile can proceed
 		/// </summary>
 		public List<FileItem> AdditionalPrerequisites = new List<FileItem>();
@@ -844,6 +856,7 @@ namespace UnrealBuildTool
 			ModuleInterfacePaths = new HashSet<DirectoryReference>(Other.ModuleInterfacePaths);
 			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
 			ForceIncludeFiles.AddRange(Other.ForceIncludeFiles);
+			VfsOverlayFile = Other.VfsOverlayFile;
 			AdditionalPrerequisites.AddRange(Other.AdditionalPrerequisites);
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
@@ -892,6 +905,30 @@ namespace UnrealBuildTool
 				}
 			}
 
+			return false;
+		}
+
+		/// <summary>
+		/// Get a virtual filesystem overlay path if in use for a local path
+		/// </summary>
+		/// <param name="reference">The path to convert</param>
+		/// <param name="vfsPath">Out param, the converted path</param>
+		/// <returns>True if the local path can be mapped to a virtual path when enabled, false otherwise</returns>
+		public bool GetVfsOverlayPath(FileSystemReference reference, [NotNullWhen(true)] out string? vfsPath)
+		{
+			if (VfsOverlayFile != null)
+			{
+				foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in RootPaths)
+				{
+					if (!reference.IsUnderDirectory(item.Value))
+					{
+						continue;
+					}
+					vfsPath = $"{ClangVfsRootPath}/{item.Key}/{reference.MakeRelativeTo(item.Value).Replace("\\", "/")}";
+					return true;
+				}
+			}
+			vfsPath = null;
 			return false;
 		}
 	}

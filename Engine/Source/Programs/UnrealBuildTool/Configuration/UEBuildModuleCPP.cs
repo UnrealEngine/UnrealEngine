@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -357,6 +358,34 @@ namespace UnrealBuildTool
 			base.AddModuleToCompileEnvironment(SourceModule, SourceBinary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AdditionalPrerequisites, bLegacyPublicIncludePaths, bLegacyParentIncludePaths);
 		}
 
+		private FileItem CreateVfsOverlayFile(CppCompileEnvironment compileEnvironment, DirectoryReference outputDir, IActionGraphBuilder graph)
+		{
+			FileItem OverlayFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"vfs.json"));
+
+			List<Dictionary<string, object>> jsonRoots = new();
+			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in compileEnvironment.RootPaths)
+			{
+				jsonRoots.Add(new()
+				{
+					["name"] = $"{CppCompileEnvironment.ClangVfsRootPath}/{item.Key}",
+					["type"] = "directory-remap",
+					["external-contents"] = item.Value.FullName.Replace('\\', '/')
+				});
+			}
+
+			Dictionary<string, object> json = new()
+			{
+				["version"] = 0,
+				["use-external-names"] = false,
+				["roots"] = jsonRoots
+			};
+
+			JsonSerializerOptions options = new() { WriteIndented = true };
+			string jsonStr = JsonSerializer.Serialize(json, options);
+			graph.CreateIntermediateTextFile(OverlayFile, jsonStr);
+			return OverlayFile;
+		}
+
 		// UEBuildModule interface.
 		public override List<FileItem> Compile(ReadOnlyTargetRules Target, UEToolChain ToolChain, CppCompileEnvironment BinaryCompileEnvironment, ISourceFileWorkingSet WorkingSet, IActionGraphBuilder Graph, ILogger Logger)
 		{
@@ -365,6 +394,14 @@ namespace UnrealBuildTool
 			List<FileItem> LinkInputFiles = base.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
 
 			CppCompileEnvironment ModuleCompileEnvironment = CreateModuleCompileEnvironment(Target, BinaryCompileEnvironment, Logger);
+
+			// Setup clang virtual file system overlay file if enabled
+			// TODO: Support clang-cl
+			if (Target.bCompilerVFS && !Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			{
+				ModuleCompileEnvironment.VfsOverlayFile = CreateVfsOverlayFile(ModuleCompileEnvironment, IntermediateDirectory, Graph);
+				ModuleCompileEnvironment.AdditionalPrerequisites.Add(ModuleCompileEnvironment.VfsOverlayFile);
+			}
 
 			// If the module is precompiled, read the object files from the manifest
 			if (Rules.bUsePrecompiled && Target.LinkType == TargetLinkType.Monolithic)
