@@ -2,19 +2,32 @@
 
 #pragma once
 
-uint3 UnpackToUint3(uint Value, int3 NumComponentBits)
+uint3 UnpackToUint3(uint Value, uint3 NumComponentBits)
 {
 	return uint3(BitFieldExtractU32(Value, NumComponentBits.x, 0),
 				 BitFieldExtractU32(Value, NumComponentBits.y, NumComponentBits.x),
 				 BitFieldExtractU32(Value, NumComponentBits.z, NumComponentBits.x + NumComponentBits.y));
 }
 
-uint4 UnpackToUint4(uint Value, int4 NumComponentBits)
+uint4 UnpackToUint4(uint Value, uint4 NumComponentBits)
 {
 	return uint4(BitFieldExtractU32(Value, NumComponentBits.x, 0),
 				 BitFieldExtractU32(Value, NumComponentBits.y, NumComponentBits.x),
 				 BitFieldExtractU32(Value, NumComponentBits.z, NumComponentBits.x + NumComponentBits.y),
 				 BitFieldExtractU32(Value, NumComponentBits.w, NumComponentBits.x + NumComponentBits.y + NumComponentBits.z));
+}
+
+float3 UnpackToFloat3(uint Value, uint3 NumComponentBits)
+{
+	checkSlow(NumComponentBits.x + NumComponentBits.y + NumComponentBits.z <= 32u);
+	return float3(BitFieldExtractFloat(Value, NumComponentBits.x, 0),
+				 BitFieldExtractFloat(Value, NumComponentBits.y, NumComponentBits.x),
+				 BitFieldExtractFloat(Value, NumComponentBits.z, NumComponentBits.x + NumComponentBits.y));
+}
+
+float3 UnpackToFloat3(uint Value, uint BitsPerElement)
+{
+	return UnpackToFloat3(Value, uint3(BitsPerElement, BitsPerElement, BitsPerElement));
 }
 
 uint FloatToUIntScaled(float Value, float Scale)
@@ -40,6 +53,69 @@ float4 Unpack_R10G10B10A2_UNORM_To_Float4(uint Packed)
 	Unpacked.z = (float)(((Packed >> 20) & 0x000003FF)) / 1023;
 	Unpacked.w = (float)(((Packed >> 30) & 0x00000003)) / 3;
 	return Unpacked;
+}
+
+/**
+ * Pack normalized, i.e., range [0..1], float value to uint at a certain number of bits, rounding down.
+ */
+uint PackNormToUintFloor(float FloatNorm, uint BitsPerElement)
+{
+	return uint(floor(FloatNorm * float((1u << BitsPerElement) - 1u)));
+}
+
+/**
+ * Pack normalized, i.e., range [0..1], float value to uint at a certain number of bits, rounding up.
+ */
+uint PackNormToUintCeil(float FloatNorm, uint BitsPerElement)
+{
+	return uint(ceil(FloatNorm * float((1u << BitsPerElement) - 1u)));
+}
+
+/**
+ * Pack uint3 into uint at a certain number of bits.
+ */
+uint PackToUint(uint3 Packed3, uint3 NumComponentBits)
+{
+	checkSlow(NumComponentBits.x + NumComponentBits.y + NumComponentBits.z <= 32u);
+	return Packed3.x | (Packed3.y << NumComponentBits.x) | (Packed3.z << (NumComponentBits.x + NumComponentBits.y));
+}
+
+/**
+ * Pack normalized, i.e., range [0..1], float3 value to uint at a certain number of bits per component, rounding down.
+ */
+uint PackNormToUintFloor(float3 FloatNorm, uint3 NumComponentBits)
+{
+	return PackToUint(
+		uint3(
+			PackNormToUintFloor(FloatNorm.x, NumComponentBits.x),
+			PackNormToUintFloor(FloatNorm.y, NumComponentBits.y),
+			PackNormToUintFloor(FloatNorm.z, NumComponentBits.z)
+		),
+		NumComponentBits);
+}
+
+uint PackNormToUintFloor(float3 FloatNorm, uint BitsPerElement)
+{
+	return PackNormToUintFloor(FloatNorm, uint3(BitsPerElement, BitsPerElement, BitsPerElement));
+}
+
+/**
+ * Pack normalized, i.e., range [0..1], float3 value to uint at a certain number of bits per component, rounding up.
+ */
+uint PackNormToUintCeil(float3 FloatNorm, uint3 NumComponentBits)
+{
+	return PackToUint(
+		uint3(
+			PackNormToUintCeil(FloatNorm.x, NumComponentBits.x),
+			PackNormToUintCeil(FloatNorm.y, NumComponentBits.y),
+			PackNormToUintCeil(FloatNorm.z, NumComponentBits.z)
+		), 
+		NumComponentBits);
+}
+
+uint PackNormToUintCeil(float3 FloatNorm, uint BitsPerElement)
+{
+	return PackNormToUintCeil(FloatNorm, uint3(BitsPerElement,BitsPerElement,BitsPerElement));
 }
 
 // Implement BitStreamReader for ByteAddressBuffer (RO), RWByteAddressBuffer (RW) and dynamic choice (RORW).

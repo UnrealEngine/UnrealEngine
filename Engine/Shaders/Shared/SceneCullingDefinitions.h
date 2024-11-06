@@ -2,7 +2,6 @@
 
 #pragma once
 
-
 // 1 + 7 + 24 bits_
 #define  INSTANCE_HIERARCHY_ITEM_CHUNK_COUNT_SHIFT  (24u)
 #define  INSTANCE_HIERARCHY_ITEM_CHUNK_ID_MASK  ((1u << INSTANCE_HIERARCHY_ITEM_CHUNK_COUNT_SHIFT) - 1u)
@@ -33,6 +32,7 @@ struct FCellHeader
 	uint NumItemChunks;
 	uint ItemChunksOffset;
 	uint NumStaticChunks;
+	uint NumDynamicChunks;
 };
 
 inline FCellHeader UnpackCellHeader(FPackedCellHeader Packed)
@@ -40,7 +40,8 @@ inline FCellHeader UnpackCellHeader(FPackedCellHeader Packed)
 	FCellHeader Result;
 	Result.ItemChunksOffset = Packed.ItemChunksOffset;
 	Result.NumStaticChunks = Packed.NumStaticDynamicItemChunks >> 16;
-	Result.NumItemChunks = (Packed.NumStaticDynamicItemChunks & 0xFFFFu) + Result.NumStaticChunks;
+	Result.NumDynamicChunks = Packed.NumStaticDynamicItemChunks & 0xFFFFu;
+	Result.NumItemChunks = Result.NumDynamicChunks + Result.NumStaticChunks;
 	return Result;
 }
 

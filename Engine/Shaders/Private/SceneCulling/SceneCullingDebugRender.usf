@@ -20,7 +20,7 @@ void DebugRender(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(CellId);
 
 		float3 Offset = DFDemote(CellData.BlockData.WorldPos);
-		float4 CellColor = float4(IntToColor(CellId >> NumCellsPerBlockLog2), 1.0f);
+		float4 CellColor = float4(IntToColor(CellId), 1.0f);
 		AddAABBWS(CellData.LocalBoundsCenter.xyz + Offset - CellData.LocalBoundsExtent.xyz, CellData.LocalBoundsCenter.xyz + Offset + CellData.LocalBoundsExtent.xyz, CellColor);
 	}
 }

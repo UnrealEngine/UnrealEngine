@@ -280,7 +280,10 @@ private:
 
 	FScene& Scene;
 	bool bIsEnabled = false;
+	bool bForceFullExplictBoundsBuild = false;
 	bool bUseExplictBounds = false;
+	bool bUseExplicitChunkBounds = false;
+
 	FSpatialHash SpatialHash;
 
 	// Kept in the class for now, since we only want one active at a time anyway.
@@ -320,5 +323,8 @@ private:
 	TPersistentStructuredBuffer<uint32> ItemChunksBuffer;
 	TPersistentStructuredBuffer<uint32> InstanceIdsBuffer;
 	TPersistentStructuredBuffer<FCellBlockData> CellBlockDataBuffer;
-	TPersistentStructuredBuffer<FVector4f> ExplicitCellBoundsBuffer;
+	// 2x bounds per cell, packed into an uint2 each, one for all items, and one for just the static.
+	TPersistentStructuredBuffer<FIntVector4> ExplicitCellBoundsBuffer;
+	// explicit chunk bounds, use the same packing.
+	TPersistentStructuredBuffer<FIntVector2> ExplicitChunkBoundsBuffer;
 };

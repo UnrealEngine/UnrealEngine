@@ -5,7 +5,10 @@
 #include "../Common.ush"
 
 #include "/Engine/Shared/SceneCullingDefinitions.h"
+#include "../BitPacking.ush"
 
+
+#define SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT (8u) // 2x3 components a K bits each
 
 /**
  * Unpacked cell data.
@@ -16,6 +19,7 @@ struct FSceneHiearchyCellData
 	float3 LocalBoundsCenter; // Bounds center is local to the cell block
 	float3 LocalBoundsExtent;
 	uint BlockId;
+	float MaxInstanceRadius;
 
 	FCellBlockData BlockData;
 };
@@ -49,7 +53,34 @@ inline uint CellIndexToBlockId(uint CellIndex)
 }
 
 uint bUseExplicitCellBounds;
-StructuredBuffer<float4> ExplicitCellBounds;
+StructuredBuffer<uint4> ExplicitCellBounds;
+
+struct FAabb
+{
+	float3 Min;
+	float3 Max;
+};
+
+FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
+{
+	FAabb Aabb;
+	Aabb.Min = UnpackToFloat3(Packed.x, BitsPerElement) * SizeScale;
+	Aabb.Max = UnpackToFloat3(Packed.y, BitsPerElement) * SizeScale;
+	return Aabb;
+}
+
+struct FInstanceCellAttributes
+{
+	FAabb Aabb;
+};
+
+FInstanceCellAttributes UnpackInstanceCellAttributes(uint2 Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
+{
+	FInstanceCellAttributes Result;
+	Result.Aabb = UnpackAabb(Packed, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
+
+	return Result;
+}
 
 FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicitBounds = true)
 {
@@ -64,15 +95,22 @@ FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicit
 	CellData.BlockData = GetCellBlockData(CellData.BlockId);
 	const float LevelCellSize = CellData.BlockData.LevelCellSize;
 
-	// TODO: roll half-offset into the block world position?
-	CellData.LocalBoundsCenter = float3(CellData.LocalCellCoord) * LevelCellSize + (LevelCellSize * 0.5f).xxx;
+	CellData.MaxInstanceRadius = LevelCellSize * 0.5f;
 	if (bUseExplicitCellBounds && bAllowExplicitBounds)
 	{
-		CellData.LocalBoundsCenter += ExplicitCellBounds[CellId * 2 + 0].xyz;
-		CellData.LocalBoundsExtent = ExplicitCellBounds[CellId * 2 + 1].xyz;
+		float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
+
+		FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId].xy, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+		//FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId].zw, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+
+		FAabb CellRelativeBounds = InstanceCellAttributes.Aabb;
+		CellData.LocalBoundsCenter = (CellRelativeBounds.Min + CellRelativeBounds.Max) * 0.5f + ImplicitBoundsMin;
+		CellData.LocalBoundsExtent = (CellRelativeBounds.Max - CellRelativeBounds.Min) * 0.5f;
 	}
 	else
 	{
+		// TODO: roll half-offset into the block world position?
+		CellData.LocalBoundsCenter = float3(CellData.LocalCellCoord) * LevelCellSize + (LevelCellSize * 0.5f).xxx;
 		// Note: extent is _not_ half the cell size as we have loose bounds.
 		CellData.LocalBoundsExtent = LevelCellSize;
 	}

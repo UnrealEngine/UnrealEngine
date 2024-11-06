@@ -30,7 +30,7 @@ FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBui
 		ItemChunksRDG = SceneCulling.ItemChunksBuffer.Register(GraphBuilder);
 		InstanceIdsRDG = SceneCulling.InstanceIdsBuffer.Register(GraphBuilder);
 
-		ExplicitCellBoundsRDG = SceneCulling.bUseExplictBounds ? SceneCulling.ExplicitCellBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FVector4f>(GraphBuilder);
+		ExplicitCellBoundsRDG = SceneCulling.bUseExplictBounds ? SceneCulling.ExplicitCellBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FIntVector4>(GraphBuilder);
 
 #if 0
 		// Fully upload the buffers for debugging. 

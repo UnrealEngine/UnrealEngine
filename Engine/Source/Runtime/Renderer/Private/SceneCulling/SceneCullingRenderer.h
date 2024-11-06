@@ -19,7 +19,7 @@ BEGIN_SHADER_PARAMETER_STRUCT( FInstanceHierarchyParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellHeader >, InstanceHierarchyCellHeaders)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceHierarchyItemChunks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceIds)
-	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< float4 >, ExplicitCellBounds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint4 >, ExplicitCellBounds)
 END_SHADER_PARAMETER_STRUCT()
 
 /**
