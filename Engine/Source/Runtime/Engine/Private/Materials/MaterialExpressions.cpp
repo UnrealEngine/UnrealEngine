@@ -19744,17 +19744,10 @@ FLayerNodeId FMaterialLayersFunctions::AppendLayerNode(FLayerNodeId InParent, in
 	if (!CanAppendLayerNode(InParent))
 		return FMaterialLayersFunctionsTree::InvalidId;
 
-	// if new layer node's parent is root then add a L1 group layer and THEN the L2 first node
-	if (InParent == FMaterialLayersFunctionsTree::InvalidId)
-	{
-		const int32 LayerIndex = AppendBlendedLayer();
-		InParent = Tree.AddNode({ LayerIndex, LayerIndex }, InParent, InSiblingIndex);
-	}
-
-	const int32 LayerIndex = AppendBlendedLayer();
+	const int32 PayloadIndex = AppendBlendedLayer();
 
 	// InPayload
-	FLayerNodeId NewNodeId = Tree.AddNode({ LayerIndex, LayerIndex }, InParent, InSiblingIndex);
+	FLayerNodeId NewNodeId = Tree.AddNode({ PayloadIndex, PayloadIndex }, InParent, InSiblingIndex);
 
 	MLFT::Log(this, __FUNCTION__);
 
@@ -19769,12 +19762,8 @@ bool FMaterialLayersFunctions::CanRemoveLayerNode(FLayerNodeId InNodeId) const
 	// Only if really valid
 	if (Tree.IsValidId(InNodeId))
 	{
-		// NOTE: Current design guarantee first sub layer in any layer, and first top layer
-		FLayerNodeId SiblingHead = Tree.GetSiblingHeadId(InNodeId);
-		if (InNodeId != SiblingHead)
-		{
-			return true;
-		}
+		// Must keep the very first Slab / node
+		return Tree.Root != InNodeId;
 	}
 	return false;
 }

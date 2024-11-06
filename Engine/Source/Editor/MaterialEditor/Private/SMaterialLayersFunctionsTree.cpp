@@ -1877,8 +1877,8 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 			FMenuBuilder DetailViewOptions( true, nullptr);
 			DetailViewOptions.AddMenuEntry(
-			LOCTEXT("AddMaterialEvaluation", "Add Material Evaluation"),
-			LOCTEXT("AddMaterialEvaluation_ToolTip", "Add new Material Evaluation to the Substrate tree"),
+			LOCTEXT("AddMaterialSlab", "Add Material Slab"),
+			LOCTEXT("AddMaterialSlab_ToolTip", "Add new Material Slab to the Substrate tree"),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateSP(NestedTree.Get(), &SMaterialSubstrateTree::AddRootNodeLayer)));
 

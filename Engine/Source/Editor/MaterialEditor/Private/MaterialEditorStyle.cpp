@@ -361,6 +361,10 @@ void FSubstrateMaterialEditorStyle::SetupTextStyles(const TSharedRef<FSlateStyle
 
 	Style->Set("Font.Stage.Details.Small.Bold", FTextBlockStyle(NormalTextStyle)
 		.SetFont(IDetailLayoutBuilder::GetDetailFontBold()));
+
+	Style->Set("LayerView.Row.SlabWithoutAttributes",
+		FTextBlockStyle(ComponentNameBigTextStyle)
+		.SetColorAndOpacity(FStyleColors::SelectInactive));
 }
 
 #undef IMAGE_BRUSH

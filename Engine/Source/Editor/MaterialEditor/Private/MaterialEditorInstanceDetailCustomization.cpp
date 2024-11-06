@@ -118,11 +118,14 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 		// we should now gather all sub-stack items to loop through all together
 		TArray<TSharedPtr<FSortedParamData>> AssetStacksCollection;
-		MaterialLayersFunctionsInstance->NestedTree->CollectAssetStackItemsRecursively(SelectedItem, AssetStacksCollection);
+		TArray<uint32> AssetParentNodeCollection;
+		MaterialLayersFunctionsInstance->NestedTree->CollectAssetStackItemsRecursively(SelectedItem, AssetStacksCollection, AssetParentNodeCollection);
 
 		// we go through list of assets
-		for (TSharedPtr<FSortedParamData> AssetItem : AssetStacksCollection)
+		for (int32 Index = 0; Index < AssetStacksCollection.Num(); ++Index)
 		{
+			TSharedPtr<FSortedParamData> AssetItem = AssetStacksCollection[Index];
+			uint32 NodeID = AssetParentNodeCollection[Index];
 
 			for (TSharedPtr<FSortedParamData> GroupParamData : AssetItem->Children)
 			{
@@ -143,7 +146,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 						FSimpleDelegate UpdateThumbnails = FSimpleDelegate::CreateLambda([=, this]()
 							{
-								this->MaterialLayersFunctionsInstance->NestedTree->UpdateThumbnailMaterial(AssetItem->ParameterInfo.Association, AssetItem->ParameterInfo.Index);
+								this->MaterialLayersFunctionsInstance->NestedTree->UpdateThumbnailMaterial(AssetItem->ParameterInfo.Association, NodeID);
 							});
 						GroupPropertyHandle->SetOnPropertyValueChanged(UpdateThumbnails);
 						GroupPropertyHandle->SetOnChildPropertyValueChanged(UpdateThumbnails);

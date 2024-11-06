@@ -650,14 +650,13 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	using FLayerNodePayload = FMaterialLayersFunctionsTree::FPayload; 
 
 	ENGINE_API FLayerNodeId GetNodeParent(FLayerNodeId InNode) const;
-	ENGINE_API FLayerNodeIdArray GetNodeChildren(FLayerNodeId InNode) const;
-	ENGINE_API FLayerNodePayload GetNodePayload(FLayerNodeId InNodeId) const;
 	ENGINE_API int32 GetNodeDepth(FLayerNodeId InNodeId) const;
-
 	// generate the path from the ROOT to the specified node
 	ENGINE_API FLayerNodeIdArray GetNodeParents(FLayerNodeId InNode) const;
 
+	ENGINE_API FLayerNodeIdArray GetNodeChildren(FLayerNodeId InNode) const;
 
+	ENGINE_API FLayerNodePayload GetNodePayload(FLayerNodeId InNodeId) const;
 	ENGINE_API int32 GetLayerFuncIndex(FLayerNodeId InNodeId) const;
 	ENGINE_API int32 GetBlendFuncIndex(FLayerNodeId InNodeId) const;
 

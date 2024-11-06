@@ -173,7 +173,7 @@ public:
 	void CreateGroupsWidget();
 
 	// Adding this noop method for compatibility with the Substrate enabled Material Layer. 
-	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer) {}
+	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) {}
 
 	bool IsLayerVisible(int32 Index) const;
 
