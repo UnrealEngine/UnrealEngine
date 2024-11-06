@@ -510,7 +510,7 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 		ResultInfo.BundleName = Context.BundleName;
 		ResultInfo.Result = EInstallBundleResult::OK;
 		ResultInfo.ContentPaths = BundleInfo->FilePaths;
-		ResultInfo.bContentWasInstalled = (BundleInfo->FilePaths.Num() > 0);
+		ResultInfo.bContentWasInstalled = false;
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
 	else
