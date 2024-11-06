@@ -827,7 +827,6 @@ public:
 		FName NewTagName = FName(*TagToRenameTo);
 
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
-		UGameplayTagsSettings* Settings = GetMutableDefault<UGameplayTagsSettings>();
 
 		FString OldComment, NewComment;
 		FName OldTagSourceName, NewTagSourceName;
@@ -839,6 +838,7 @@ public:
 		DeleteTagRedirector(NewTagName);
 		DeleteTagRedirector(OldTagName);
 
+		const FGameplayTagSource* OldTagSource = nullptr;
 		if (Manager.GetTagEditorData(OldTagName, OldComment, OldTagSourceName, bTagIsExplicit, bTagIsRestricted, bTagAllowsNonRestrictedChildren))
 		{
 			// Add new tag if needed
@@ -852,7 +852,7 @@ public:
 			}
 
 			// Delete old tag if possible, still make redirector if this fails
-			const FGameplayTagSource* OldTagSource = Manager.FindTagSource(OldTagSourceName);
+			OldTagSource = Manager.FindTagSource(OldTagSourceName);
 
 			if (OldTagSource && OldTagSource->SourceTagList)
 			{
@@ -883,11 +883,14 @@ public:
 		Redirect.OldTagName = OldTagName;
 		Redirect.NewTagName = NewTagName;
 
-		Settings->GameplayTagRedirects.AddUnique(Redirect);
+		UGameplayTagsList* ListToUpdate = (OldTagSource && OldTagSource->SourceTagList) ? OldTagSource->SourceTagList : GetMutableDefault<UGameplayTagsSettings>();
+		check(ListToUpdate);
 
-		GameplayTagsUpdateSourceControl(Settings->GetDefaultConfigFilename());
-		Settings->TryUpdateDefaultConfigFile();
-		GConfig->LoadFile(Settings->GetDefaultConfigFilename());
+		ListToUpdate->GameplayTagRedirects.AddUnique(Redirect);
+
+		GameplayTagsUpdateSourceControl(ListToUpdate->ConfigFileName);
+		ListToUpdate->TryUpdateDefaultConfigFile(ListToUpdate->ConfigFileName);
+		GConfig->LoadFile(ListToUpdate->ConfigFileName);
 
 		ShowNotification(FText::Format(LOCTEXT("AddTagRedirect", "Renamed tag {0} to {1}"), FText::FromString(TagToRename), FText::FromString(TagToRenameTo)), 3.0f);
 

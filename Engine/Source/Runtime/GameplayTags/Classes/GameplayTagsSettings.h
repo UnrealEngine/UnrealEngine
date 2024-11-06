@@ -39,6 +39,10 @@ class UGameplayTagsList : public UObject
 	UPROPERTY()
 	FString ConfigFileName;
 
+	/** List of active tag redirects */
+	UPROPERTY(config, EditAnywhere, Category = GameplayTags, meta = (ConfigRestartRequired = true))
+	TArray<FGameplayTagRedirect> GameplayTagRedirects;
+
 	/** List of tags saved to this file */
 	UPROPERTY(config, EditAnywhere, Category = GameplayTags)
 	TArray<FGameplayTagTableRow> GameplayTagList;
@@ -139,10 +143,6 @@ class UGameplayTagsSettings : public UGameplayTagsList
 	/** List of data tables to load tags from */
 	UPROPERTY(config, EditAnywhere, Category = GameplayTags, meta = (AllowedClasses = "/Script/Engine.DataTable"))
 	TArray<FSoftObjectPath> GameplayTagTableList;
-
-	/** List of active tag redirects */
-	UPROPERTY(config, EditAnywhere, Category = GameplayTags, meta = (ConfigRestartRequired = true))
-	TArray<FGameplayTagRedirect> GameplayTagRedirects;
 
 	/** List of most frequently replicated tags */
 	UPROPERTY(config, EditAnywhere, Category = "Advanced Replication")

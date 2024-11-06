@@ -45,11 +45,17 @@ public:
 	/** Sees if the tag name should be redirected to a different tag, returns null if there is no active redirect */
 	const FGameplayTag* RedirectTag(const FName& InTagName) const;
 
+	/** Adds redirects from the specified source. Faster than refreshing the entire list */
+	void AddRedirectsFromSource(const struct FGameplayTagSource* Source);
+
 	/** Refreshes the redirect map after a config change */
 	void RefreshTagRedirects();
 
 private:
 	FGameplayTagRedirectors();
+
+	/** Adds a list of tag redirects to the map */
+	void AddRedirects(const TArray<FGameplayTagRedirect>& Redirects);
 
 	/** The map of ini-configured tag redirectors */
 	TMap<FName, FGameplayTag> TagRedirects;

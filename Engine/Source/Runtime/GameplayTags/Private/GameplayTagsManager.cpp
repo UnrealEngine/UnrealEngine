@@ -402,6 +402,8 @@ void UGameplayTagsManager::AddTagsFromAdditionalLooseIniFiles(const TArray<FStri
 			// since LoadConfig can't take an existing FConfigFile* to load from, we put it into GConfig, then remove it
 			GConfig->Remove(IniFilePath);
 
+			FGameplayTagRedirectors::Get().AddRedirectsFromSource(FoundSource);
+
 #if WITH_EDITOR
 			if (GIsEditor || IsRunningCommandlet()) // Sort tags for UI Purposes but don't sort in -game scenario since this would break compat with noneditor cooked builds
 			{
