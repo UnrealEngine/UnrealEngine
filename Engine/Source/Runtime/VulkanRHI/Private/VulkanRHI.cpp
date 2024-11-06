@@ -987,8 +987,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsParallelRHIExecute = GRHIThreadCvar->GetInt() > 1;
 #endif
 
-		// Disabled since it causes issues in Lumen tests
-		//GRHISupportsUAVFormatAliasing = true;
+		GRHISupportsUAVFormatAliasing = true;
 
 		// Some platforms might only have CPU for an RHI thread, but not for parallel tasks
 		GSupportsParallelRenderingTasksWithSeparateRHIThread = GRHISupportsRHIThread ? FVulkanPlatform::SupportParallelRenderingTasks() : false;
