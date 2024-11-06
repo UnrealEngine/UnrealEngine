@@ -739,6 +739,8 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 		}
 		return Viewport;
 	};
+
+	SimulationViewportClient->RegisterDelegates();
 }
 
 //~ End FBaseAssetToolkit overrides
