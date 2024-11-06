@@ -12,7 +12,6 @@
 #include "Serialization/AsyncLoading.h"
 #include "Serialization/LoadTimeTracePrivate.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "HAL/Runnable.h"
@@ -77,7 +76,7 @@ struct FAsyncLoadEvent
 /** [EDL] Event queue for the event driven loader */
 struct FAsyncLoadEventQueue
 {
-	//FTransactionallySafeCriticalSection AsyncLoadEventQueueCritical; //@todoio maybe this doesn't need to be protected by a critical section. 
+	//FCriticalSection AsyncLoadEventQueueCritical; //@todoio maybe this doesn't need to be protected by a critical section. 
 	int32 RunningSerialNumber;
 	TArray<FAsyncLoadEvent> EventQueue;
 
@@ -313,7 +312,7 @@ private:
 	TSet<int32> PendingRequests;
 #if THREADSAFE_UOBJECTS
 	/** Synchronization object for PendingRequests list */
-	FTransactionallySafeCriticalSection PendingRequestsCritical;
+	FCriticalSection PendingRequestsCritical;
 #endif
 
 	/** [ASYNC/GAME THREAD] Number of package load requests in the async loading queue */

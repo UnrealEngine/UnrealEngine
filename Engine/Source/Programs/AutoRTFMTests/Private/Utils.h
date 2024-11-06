@@ -9,6 +9,23 @@
 namespace AutoRTFMTestUtils
 {
 
+// Temporarily changes the AutoRTFM retry mode for the lifetime of the FScopedRetry object.
+struct FScopedRetry
+{
+	FScopedRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState NewRetry)
+		: OldRetry(AutoRTFM::ForTheRuntime::GetRetryTransaction())
+	{
+		AutoRTFM::ForTheRuntime::SetRetryTransaction(NewRetry);
+	}
+
+	~FScopedRetry()
+	{
+		AutoRTFM::ForTheRuntime::SetRetryTransaction(OldRetry);
+	}
+
+	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState OldRetry;
+};
+
 // A helper class that for the lifetime of the object, intercepts and records UE_LOG warnings.
 class FCaptureWarningContext : private FFeedbackContext
 {

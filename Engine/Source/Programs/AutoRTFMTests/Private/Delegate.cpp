@@ -3,28 +3,12 @@
 #include "Catch2Includes.h"
 #include <AutoRTFM/AutoRTFM.h>
 #include "Delegates/Delegate.h"
-
-// Temporarily changes the AutoRTFM retry mode for the lifetime of the FScopedRetry object.
-struct FScopedRetry
-{
-	FScopedRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState NewRetry)
-		: OldRetry(AutoRTFM::ForTheRuntime::GetRetryTransaction())
-	{
-		AutoRTFM::ForTheRuntime::SetRetryTransaction(NewRetry);
-	}
-
-	~FScopedRetry()
-	{
-		AutoRTFM::ForTheRuntime::SetRetryTransaction(OldRetry);
-	}
-
-	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState OldRetry;
-};
+#include "Utils.h"
 
 TEST_CASE("Delegate.Broadcast")
 {
 	// Tests are sensitive to retries. Disable for these tests.
-	FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+	AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
 
 	TMulticastDelegate<void()> Delegate;
 

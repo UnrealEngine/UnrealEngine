@@ -5,6 +5,7 @@
 #include "Serialization/AsyncLoadingThread.h"
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/EditorPackageLoader.h"
+#include "Serialization/TransactionallySafeAsyncLoading.h"
 #include "UObject/GCObject.h"
 #include "UObject/LinkerLoad.h"
 #include "IO/PackageId.h"
@@ -41,7 +42,7 @@ FThreadSafeCounter IAsyncPackageLoader::NextPackageRequestId;
 
 int32 IAsyncPackageLoader::GetNextRequestId()
 {
-	return AutoRTFM::Open([] { return NextPackageRequestId.Increment(); });
+	return NextPackageRequestId.Increment();
 }
 
 class FEarlyRegistrationEventsRecorder
@@ -247,6 +248,12 @@ void InitAsyncThread()
 
 			GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
 		}
+
+#if UE_AUTORTFM
+		// If we are using AutoRTFM we need to layer a transactionally safe package loader over
+		// whatever loader was to be used.
+		GPackageLoader.Reset(MakeTransactionallySafeAsyncPackageLoader(GPackageLoader.Release()));
+#endif
 	}
 
 	FPlatformAtomics::InterlockedIncrement(&GIsLoaderCreated);

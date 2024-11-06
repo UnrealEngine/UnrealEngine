@@ -14,12 +14,15 @@
 #include "Serialization/CustomVersion.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
+#include "UObject/UObjectGlobals.h"
 #include "MyAutoRTFMTestObject.h"
+#include "Containers/Queue.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Misc/TransactionallySafeMutex.h"
-#include "Containers/Queue.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "StructUtils/PropertyBag.h"
+#include "Utils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutoRTFMTests, Log, All)
 
@@ -2361,6 +2364,178 @@ TEST_CASE("UECore.UE_LOGFMT")
 		AutoRTFM::Testing::Abort([&]
 		{
 			UE_LOGFMT(LogAutoRTFMTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+TEST_CASE("UECore.AsyncLoading")
+{
+	SECTION("LoadPackageAsync")
+	{
+		int32 RequestId = -1;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			RequestId = LoadPackageAsync(Name);
+		});
+
+		FlushAsyncLoading(RequestId);
+	}
+
+	SECTION("FlushAsyncLoading")
+	{
+		FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+		int32 RequestId = LoadPackageAsync(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FlushAsyncLoading(RequestId);
+		});
+	}
+
+	SECTION("CompletionDelegate is called closed")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) { REQUIRE(AutoRTFM::IsClosed()); });
+			int RequestId = LoadPackageAsync(Name, CompletionDelegate);
+			FlushAsyncLoading(RequestId);
+			AutoRTFM::AbortTransaction();
+		});
+	}
+	
+	SECTION("CompletionDelegate aborts")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) { AutoRTFM::AbortTransaction(); });
+			int RequestId = LoadPackageAsync(Name, CompletionDelegate);
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+	}
+	
+	SECTION("FLoadPackageAsyncOptionalParams::CompletionDelegate is called closed")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate.Reset(new FLoadPackageAsyncDelegate());
+			Params.CompletionDelegate->BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) { REQUIRE(AutoRTFM::IsClosed()); });
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			AutoRTFM::AbortTransaction();
+		});
+	}
+	
+	SECTION("FLoadPackageAsyncOptionalParams::CompletionDelegate aborts")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate.Reset(new FLoadPackageAsyncDelegate());
+			Params.CompletionDelegate->BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) { AutoRTFM::AbortTransaction(); });
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+	}
+	
+	SECTION("FLoadPackageAsyncOptionalParams::CompletionDelegate creates UObject")
+	{
+		UMyAutoRTFMTestObject* OpenObject = nullptr;
+		UMyAutoRTFMTestObject* ClosedObject = nullptr;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			ClosedObject = NewObject<UMyAutoRTFMTestObject>();
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate.Reset(new FLoadPackageAsyncDelegate());
+			Params.CompletionDelegate->BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type)
+			{
+				OpenObject = NewObject<UMyAutoRTFMTestObject>();
+				AutoRTFM::AbortTransaction();
+			});
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+
+		REQUIRE(nullptr == ClosedObject);
+		REQUIRE(nullptr == OpenObject);
+	}
+	
+	SECTION("FLoadPackageAsyncOptionalParams::CompletionDelegate calls another LoadPackageAsync")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate.Reset(new FLoadPackageAsyncDelegate());
+			Params.CompletionDelegate->BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type)
+			{
+				int RequestId = LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), MoveTemp(Params));
+				AutoRTFM::AbortTransaction();
+			});
+			int RequestId = LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+	}
+
+	SECTION("Multiple retries because of multiple loads with commit")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		int NumCompletionCallbacks = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) 
+			{
+				// Do this open so we can check how many retries occurred.
+				AutoRTFM::Open([&] { NumCompletionCallbacks++; });
+			});
+
+			TArray<int32> RequestIds;
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+
+			FlushAsyncLoading(RequestIds);
+			REQUIRE(6 == NumCompletionCallbacks);
+		});
+	}
+
+	SECTION("Multiple retries because of multiple loads with abort")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		int NumCompletionCallbacks = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type) 
+			{
+				// Do this open so we can check how many retries occurred.
+				AutoRTFM::Open([&] { NumCompletionCallbacks++; });
+			});
+
+			TArray<int32> RequestIds;
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
+
+			FlushAsyncLoading(RequestIds);
+			REQUIRE(6 == NumCompletionCallbacks);
+
 			AutoRTFM::AbortTransaction();
 		});
 	}
