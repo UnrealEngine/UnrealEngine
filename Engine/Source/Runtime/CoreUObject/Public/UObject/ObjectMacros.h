@@ -1406,6 +1406,9 @@ namespace UM
 		/// [PropertyMetadata] Used for Subclass and SoftClass properties. Indicates the selected class must implement a specific interface
 		MustImplement,
 
+		/// [PropertyMetadata] Used for object properties. Indicates the selected object must be of a class which implements a specific interface
+		ObjectMustImplement,
+
 		/// [PropertyMetadata] Used for numeric properties. Stipulates that the value must be a multiple of the metadata value.
 		Multiple,
 

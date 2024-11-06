@@ -242,7 +242,7 @@ namespace PropertyCustomizationHelpers
 			MetaClass = ObjectProperty->PropertyClass;
 
 			// Verse generated interfaces are not fully supported yet, for now they are stored in FObjectProperty metadata
-			RequiredInterface = ObjectProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+			RequiredInterface = ObjectProperty->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement"));
 
 			if (!RequiredInterface && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Interface))
 			{

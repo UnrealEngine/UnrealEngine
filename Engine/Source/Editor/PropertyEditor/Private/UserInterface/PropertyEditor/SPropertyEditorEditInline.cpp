@@ -275,7 +275,7 @@ TSharedRef<SWidget> SPropertyEditorEditInline::GenerateClassPicker(TSharedRef<IP
 	if (ClassFilter->ObjProperty)
 	{
 		// Verse generated interfaces are not fully supported by yet, for now they are stored in FObjectProperty metadata
-		ClassFilter->InterfaceThatMustBeImplemented = ClassFilter->ObjProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+		ClassFilter->InterfaceThatMustBeImplemented = ClassFilter->ObjProperty->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement"));
 	}
 
 	if (ClassFilter->InterfaceThatMustBeImplemented != nullptr)
