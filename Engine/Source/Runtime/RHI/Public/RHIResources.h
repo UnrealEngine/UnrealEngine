@@ -3349,6 +3349,13 @@ enum class ERayTracingAccelerationStructureFlags
 };
 ENUM_CLASS_FLAGS(ERayTracingAccelerationStructureFlags);
 
+enum class ERayTracingShaderBindingTableLifetime : uint8
+{
+	Transient,						//< SBT will be reallocated each frame
+	Persistent,						//< SBT will be persistently stored and only new or changed bindings will be set
+};
+ENUM_CLASS_FLAGS(ERayTracingShaderBindingTableLifetime);
+
 enum class ERayTracingShaderBindingMode : uint8
 {
 	Disabled	= 0,				//< No binding data at all
@@ -3366,6 +3373,9 @@ ENUM_CLASS_FLAGS(ERayTracingHitGroupIndexingMode);
 
 struct FRayTracingShaderBindingTableInitializer
 {
+	// Defines lifetime of the shader binding table
+	ERayTracingShaderBindingTableLifetime Lifetime = ERayTracingShaderBindingTableLifetime::Transient;
+
 	// Defines which types of binding data needs to be stored in the SBT (Inline and/or RTPSO)
 	ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
 	

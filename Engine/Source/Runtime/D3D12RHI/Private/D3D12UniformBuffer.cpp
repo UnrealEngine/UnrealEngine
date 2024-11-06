@@ -151,6 +151,9 @@ FRHICOMMAND_MACRO(FRHICommandD3D12UpdateUniformBuffer)
 		const uint32 NumBytes = Align(UniformBuffer->GetLayout().ConstantBufferSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
 		UniformBuffer->View->CreateView(&UniformBuffer->ResourceLocation, 0, NumBytes);
 #endif
+
+		// Notify the listeners now that the resource location on the uniform buffer has been updated
+		UniformBuffer->UniformBufferUpdated(CmdList);
 	}
 };
 
@@ -231,6 +234,19 @@ void FD3D12DynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 FD3D12UniformBuffer::~FD3D12UniformBuffer()
 {
 	check(IsInRHIThread() || IsInRenderingThread());
+
+	if (!UpdateListeners.IsEmpty())
+	{
+		//UE_LOG(LogD3D12RHI, Log, TEXT("Deleting uniform buffer %#016llx with GPU address: \"0x%llX\" and %d listeners still registered"), this, ResourceLocation.GetGPUVirtualAddress(), UpdateListeners.Num());
+
+		// Request remove of listener to this uniform buffer - uniform buffers can be deleted before the cached MDCs referencing
+		// the uniform buffers are deleted because requests are still pending for scene proxy removal
+		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
+		{
+			UpdateListener->RemoveListener(this);
+		}
+		UpdateListeners.Empty();
+	}
 
 	int64 BufferSize = ResourceLocation.GetSize();
 	DEC_MEMORY_STAT_BY(STAT_UniformBufferMemory, BufferSize);

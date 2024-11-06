@@ -926,9 +926,21 @@ public:
 	}
 };
 
+class FD3D12UniformBuffer;
+
+/** Resource which might needs to be notified about changes on dependent resources (Views, RTGeometryObject, Cached binding tables) */
+struct ID3D12UniformBufferUpdateListener
+{
+	virtual void RemoveListener(FD3D12UniformBuffer* InUniformBufferToRemove) = 0;
+	virtual void UniformBufferUpdated(FRHICommandListBase& CmdList, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
+};
+
 /** Uniform buffer resource class. */
 class FD3D12UniformBuffer : public FRHIUniformBuffer, public FD3D12DeviceChild, public FD3D12LinkedAdapterObject<FD3D12UniformBuffer>
 {
+private:
+	mutable FCriticalSection UpdateListenersCS;
+	TArray<ID3D12UniformBufferUpdateListener*> UpdateListeners;
 public:
 #if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	class FD3D12ConstantBufferView* View = nullptr;
@@ -953,6 +965,36 @@ public:
 	// Provides public non-const access to ResourceTable.
 	// @todo refactor uniform buffers to perform updates as a member function, so this isn't necessary.
 	TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() { return ResourceTable; }
+		
+	void AddUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		check(!UpdateListeners.Contains(InUpdateListener));
+		UpdateListeners.Add(InUpdateListener);
+	}
+
+	void RemoveUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		uint32 Removed = UpdateListeners.Remove(InUpdateListener);
+
+		checkf(Removed == 1, TEXT("Should have exactly one registered listener during remove (same listener shouldn't registered twice and we shouldn't call this if not registered"));
+	}
+
+	bool HasListeners() const
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		return UpdateListeners.Num() != 0;
+	}
+
+	void UniformBufferUpdated(FRHICommandListBase& CmdList)
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
+		{
+			UpdateListener->UniformBufferUpdated(CmdList, this);
+		}
+	}
 };
 
 class FD3D12Buffer : public FRHIBuffer, public FD3D12BaseShaderResource, public FD3D12LinkedAdapterObject<FD3D12Buffer>

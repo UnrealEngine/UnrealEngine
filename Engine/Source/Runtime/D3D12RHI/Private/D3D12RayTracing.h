@@ -13,6 +13,15 @@ static_assert(sizeof(FD3D12_GPU_VIRTUAL_ADDRESS) == sizeof(D3D12_GPU_VIRTUAL_ADD
 class FD3D12RayTracingPipelineState;
 class FD3D12RayTracingShaderBindingTable;
 
+class FD3D12RayTracingGeometry;
+
+/** Persistent SBT needs to be notified about hit group parameter changes because those are cached in the SBT - if persistent bindless handles are used then this could be removed */
+struct ID3D12RayTracingGeometryUpdateListener
+{
+	virtual void RemoveListener(FD3D12RayTracingGeometry* InGeometry) = 0;
+	virtual void HitGroupParametersUpdated(FD3D12RayTracingGeometry* InGeometry) = 0;
+};
+
 class FD3D12RayTracingGeometry : public FRHIRayTracingGeometry, public FD3D12AdapterChild, public FD3D12ShaderResourceRenameListener, public FNoncopyable
 {
 public:
@@ -88,6 +97,42 @@ public:
 	TArray<D3D12_RAYTRACING_GEOMETRY_DESC, TInlineAllocator<1>> GeometryDescs;
 
 	uint64 AccelerationStructureCompactedSize = 0;
+		
+public:
+
+	void AddUpdateListener(ID3D12RayTracingGeometryUpdateListener* InUpdateListener) const
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		check(!UpdateListeners.Contains(InUpdateListener));
+		UpdateListeners.Add(InUpdateListener);
+	}
+
+	void RemoveUpdateListener(ID3D12RayTracingGeometryUpdateListener* InUpdateListener) const
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		uint32 Removed = UpdateListeners.Remove(InUpdateListener);
+
+		checkf(Removed == 1, TEXT("Should have exactly one registered listener during remove (same listener shouldn't registered twice and we shouldn't call this if not registered"));
+	}
+
+	bool HasListeners() const
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		return UpdateListeners.Num() != 0;
+	}
+
+	void HitGroupParamatersUpdated()
+	{
+		FScopeLock Lock(&UpdateListenersCS);
+		for (ID3D12RayTracingGeometryUpdateListener* UpdateListener : UpdateListeners)
+		{
+			UpdateListener->HitGroupParametersUpdated(this);
+		}
+	}
+
+private:
+	mutable FCriticalSection UpdateListenersCS;
+	mutable TArray<ID3D12RayTracingGeometryUpdateListener*> UpdateListeners;
 };
 
 class FD3D12RayTracingScene : public FRHIRayTracingScene, public FD3D12AdapterChild, public FNoncopyable

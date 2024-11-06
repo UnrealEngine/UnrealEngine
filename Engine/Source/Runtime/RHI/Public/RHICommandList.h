@@ -255,8 +255,16 @@ struct FRayTracingShaderBindings
 	TArray<FRHIShaderParameterResource> BindlessParameters;
 };
 
+enum class ERayTracingLocalShaderBindingType : uint8
+{
+	Persistent,		//< Binding contains persistent data
+	Transient,		//< Binding contains transient data
+	Validation		//< Binding only used for validating persistently stored data in the SBT
+};
+
 struct FRayTracingLocalShaderBindings
 {
+	ERayTracingLocalShaderBindingType BindingType = ERayTracingLocalShaderBindingType::Transient;
 	const FRHIRayTracingGeometry* Geometry = nullptr;
 	uint32 SegmentIndex = 0;
 	uint32 RecordIndex = 0;
